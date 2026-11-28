@@ -32,7 +32,8 @@ type SupplierRepository struct {
 	// Nil means encryption is not configured: UpdateTapinToken then
 	// fails closed (it must never silently store plaintext) while
 	// reads still pass legacy plaintext through. See WithTapinCipher.
-	tokenCipher *tapin.TokenCipher
+	tokenCipher      *tapin.TokenCipher
+	settlementCipher *SettlementAccountCipher
 }
 
 // FindUserByMobile resolves an existing supplier owner/member without trusting a client-supplied supplier ID.
@@ -175,14 +176,10 @@ func (r *SupplierRepository) ListMembers(ctx context.Context, supplierID string)
 	return result, rows.Err()
 }
 
-func (r *SupplierRepository) CreateMember(ctx context.Context, supplierID, invitedBy, fullName, username, mobile, password, roleKey string) (domain.SupplierMember, error) {
+func (r *SupplierRepository) CreateMember(ctx context.Context, supplierID, invitedBy, fullName, username, mobile, roleKey string) (domain.SupplierMember, error) {
 	permissions, ok := SupplierRolePermissions[roleKey]
 	if !ok {
 		return domain.SupplierMember{}, fmt.Errorf("unsupported supplier role")
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return domain.SupplierMember{}, err
 	}
 	var member domain.SupplierMember
 	rawPermissions, _ := json.Marshal(permissions)
@@ -202,7 +199,23 @@ func (r *SupplierRepository) CreateMember(ctx context.Context, supplierID, invit
 	// expression into the UUID columns (42804). The values are real
 	// UUIDs (RegisterSupplier / gen_random_uuid), so the cast cannot
 	// change a row — it only fixes the expression's type.
-	err = r.db.QueryRowContext(ctx, `WITH new_user AS (INSERT INTO users (mobile, full_name, role, is_active, username, password_hash) VALUES ($1, $2, 'supplier', TRUE, $3, $4) RETURNING id), new_member AS (INSERT INTO supplier_members (supplier_id, user_id, role_key, permissions, invited_by) SELECT $5, id::uuid, $6, $7, $8 FROM new_user RETURNING id, supplier_id, user_id, role_key, permissions, is_active), new_capability AS (INSERT INTO user_capabilities (user_id, capability, source_type, source_id) SELECT user_id::uuid, 'supplier', 'supplier_membership', supplier_id FROM new_member ON CONFLICT (user_id, capability) DO NOTHING RETURNING user_id) SELECT id, supplier_id, user_id, role_key, permissions, is_active FROM new_member`, mobile, fullName, username, string(hash), supplierID, roleKey, rawPermissions, invitedBy).Scan(&member.ID, &member.SupplierID, &member.UserID, &member.RoleKey, &rawPermissions, &member.IsActive)
+	err := r.db.QueryRowContext(ctx, `
+		WITH new_user AS (
+			INSERT INTO users (mobile, full_name, role, is_active, username, password_hash)
+			VALUES ($1, $2, 'supplier', TRUE, $3, '')
+			RETURNING id
+		), new_member AS (
+			INSERT INTO supplier_members (supplier_id, user_id, role_key, permissions, invited_by)
+			SELECT $4, id::uuid, $5, $6, $7 FROM new_user
+			RETURNING id, supplier_id, user_id, role_key, permissions, is_active
+		), new_capability AS (
+			INSERT INTO user_capabilities (user_id, capability, source_type, source_id)
+			SELECT user_id::uuid, 'supplier', 'supplier_membership', supplier_id FROM new_member
+			ON CONFLICT (user_id, capability) DO NOTHING
+		)
+		SELECT id, supplier_id, user_id, role_key, permissions, is_active FROM new_member`,
+		mobile, fullName, username, supplierID, roleKey, rawPermissions, invitedBy,
+	).Scan(&member.ID, &member.SupplierID, &member.UserID, &member.RoleKey, &rawPermissions, &member.IsActive)
 	if err != nil {
 		return domain.SupplierMember{}, err
 	}
@@ -296,7 +309,7 @@ func (r *SupplierRepository) decodeStoredTapinToken(stored string) (string, erro
 func (r *SupplierRepository) OwnsSupplierResource(ctx context.Context, supplierID, path string) bool {
 	// This exact collection route has no product identifier. Its handler
 	// reads only the supplier scope already established by the middleware.
-	if path == "/api/v1/supplier/products/implicit-agreements" || path == "/api/v1/supplier/products/variant-workspace" {
+	if path == "/api/v1/supplier/products/implicit-agreements" || path == "/api/v1/supplier/products/variant-workspace" || path == "/api/v1/supplier/products/origin-warehouses" {
 		return true
 	}
 	if strings.HasPrefix(path, "/api/v1/supplier/orders/") {
@@ -4412,10 +4425,26 @@ func (r *SupplierRepository) RespondDiscrepancy(ctx context.Context, supplierID,
 
 // RequestSettlement submits payout request
 func (r *SupplierRepository) RequestSettlement(ctx context.Context, supplierID string, amount int64, shaba, bankName, accountHolder string, clientKeys ...string) (string, error) {
+	return r.requestSettlement(ctx, supplierID, amount, "", shaba, bankName, accountHolder, clientKeys)
+}
+
+func (r *SupplierRepository) RequestSettlementToAccount(ctx context.Context, supplierID string, amount int64, accountID string, clientKeys ...string) (string, error) {
+	id, err := uuid.Parse(accountID)
+	if err != nil || id.String() != accountID {
+		return "", ErrSettlementAccountNotFound
+	}
+	return r.requestSettlement(ctx, supplierID, amount, accountID, "", "", "", clientKeys)
+}
+
+func (r *SupplierRepository) requestSettlement(ctx context.Context, supplierID string, amount int64, accountID, shaba, bankName, accountHolder string, clientKeys []string) (string, error) {
 	if amount <= 0 || amount > pricing.MaxTransportMoney {
 		return "", fmt.Errorf("settlement amount must be positive")
 	}
-	command, err := newFinanceCommand(FinancialAccount{Type: "supplier", ID: supplierID}, "payout-request-v1", clientKeys, []interface{}{amount, shaba, bankName, accountHolder})
+	payload := []interface{}{amount, shaba, bankName, accountHolder}
+	if accountID != "" {
+		payload = []interface{}{amount, accountID}
+	}
+	command, err := newFinanceCommand(FinancialAccount{Type: "supplier", ID: supplierID}, "payout-request-v1", clientKeys, payload)
 	if err != nil {
 		return "", err
 	}
@@ -4444,6 +4473,13 @@ func (r *SupplierRepository) RequestSettlement(ctx context.Context, supplierID s
 	// computation itself is untouched: Earned keeps accruing on read.
 	if approvalStatus == "suspended" {
 		return "", ErrSupplierSuspended
+	}
+	if accountID != "" {
+		destination, err := r.settlementAccountTx(ctx, tx, supplierID, accountID)
+		if err != nil {
+			return "", err
+		}
+		shaba, bankName, accountHolder = destination.Shaba, destination.BankName, destination.AccountHolder
 	}
 	available, err := BalanceTx(ctx, tx, FinancialAccount{Type: "supplier", ID: supplierID})
 	if err != nil {
@@ -4858,6 +4894,7 @@ type SupplierWarehouse struct {
 	Address      string    `json:"address,omitempty"`
 	PostalCode   string    `json:"postalCode,omitempty"`
 	Phone        string    `json:"phone,omitempty"`
+	IsDefault    bool      `json:"isDefault"`
 	IsActive     bool      `json:"isActive"`
 	CreatedAt    time.Time `json:"createdAt"`
 }
@@ -4868,8 +4905,10 @@ func (r *SupplierRepository) ListSupplierWarehouses(ctx context.Context, supplie
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, supplier_id, name, province_name, city_name,
 		       COALESCE(address, ''), COALESCE(postal_code, ''), COALESCE(phone, ''),
-		       is_active, created_at
-		FROM supplier_warehouses WHERE supplier_id = $1 ORDER BY created_at DESC
+		       is_active, created_at,
+		       id = COALESCE((SELECT id FROM supplier_warehouses WHERE supplier_id=$1 AND is_active
+		                      ORDER BY is_default DESC, created_at, id LIMIT 1), '')
+		FROM supplier_warehouses WHERE supplier_id = $1 ORDER BY created_at DESC, id
 	`, supplierID)
 	if err != nil {
 		return nil, err
@@ -4879,7 +4918,7 @@ func (r *SupplierRepository) ListSupplierWarehouses(ctx context.Context, supplie
 	for rows.Next() {
 		var w SupplierWarehouse
 		if err := rows.Scan(&w.ID, &w.SupplierID, &w.Name, &w.ProvinceName, &w.CityName,
-			&w.Address, &w.PostalCode, &w.Phone, &w.IsActive, &w.CreatedAt); err != nil {
+			&w.Address, &w.PostalCode, &w.Phone, &w.IsActive, &w.CreatedAt, &w.IsDefault); err != nil {
 			return nil, err
 		}
 		out = append(out, w)

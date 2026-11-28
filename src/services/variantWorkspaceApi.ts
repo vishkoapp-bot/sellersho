@@ -20,6 +20,7 @@ export interface SupplierVariantWorkRow {
   pendingClear?: boolean;
   canEditStock: boolean;
   stockOriginRequired?: boolean;
+  originWarehouseId?: string;
   canEditCost: boolean;
 }
 

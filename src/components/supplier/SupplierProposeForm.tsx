@@ -237,7 +237,7 @@ export function isProposeMatrixStale(schema: ProductSchema, rows: DraftProductSK
 
 export interface ProposeFormProps {
   warranties: { id: string; name: string }[];
-  myWarehouses: { id: string; name: string; cityName?: string; isActive?: boolean }[];
+  myWarehouses: { id: string; name: string; cityName?: string; isActive?: boolean; isDefault?: boolean }[];
   profileCity: string;
   profileCityConfirmed: boolean;
   sessionToken?: string;
@@ -1068,7 +1068,10 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
             </div>
             <div>
               <label htmlFor={fieldId('fulfillment')} className={labelClass}>روش ارسال</label>
-              <select id={fieldId('fulfillment')} value={fulfillment} onChange={(e) => { setFulfillment(e.target.value); setWarehouseId(''); }} className={inputClass}>
+              <select id={fieldId('fulfillment')} value={fulfillment} onChange={(e) => {
+                setFulfillment(e.target.value);
+                setWarehouseId(e.target.value === 'supplier_direct' ? myWarehouses.find(w => w.isActive && w.isDefault)?.id ?? '' : '');
+              }} className={inputClass}>
                 <option value="warehouse">ارسال از انبار مرکزی</option>
                 <option value="supplier_direct">ارسال مستقیم از من</option>
               </select>
@@ -1084,7 +1087,7 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
                   <option value="">— انباری انتخاب نشده (مبدأ نامشخص) —</option>
                 )}
                 {myWarehouses.filter((w) => w.isActive).map((w) => (
-                  <option key={w.id} value={w.id}>{w.name} — {w.cityName}</option>
+                  <option key={w.id} value={w.id}>{w.name} — {w.cityName}{w.isDefault ? ' (پیش‌فرض)' : ''}</option>
                 ))}
               </select>
               {!profileCityConfirmed && (

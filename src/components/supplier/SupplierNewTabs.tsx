@@ -632,6 +632,15 @@ const TAPIN_SIGNUP_URL = "https://my.tapin.ir/authentication/login?utm_source=se
 
 type TapinTestResult = { kind: "active" | "inactive" | "invalid" | "error"; message: string };
 
+export function tapinConnectionMessage(code: number | undefined, fallback: string): string {
+  switch (code) {
+    case 332: return 'تاپین توکن ذخیره‌شده را نمی‌شناسد. یک توکن معتبر از پنل تاپین بگیر و دوباره ذخیره و آزمایش کن.';
+    case 337: return 'تاپین مجوز این عملیات را نداده است. دسترسی توکن به همین فروشگاه و سرویس تیپاکس را در پنل تاپین بررسی کن.';
+    case 338: return 'تاپین فروشگاه فعالی برای این شناسه پیدا نکرد. شناسهٔ فروشگاه فعالِ متصل به توکن را بررسی کن.';
+    default: return fallback;
+  }
+}
+
 export const SupplierTapinCard: React.FC = () => {
   const { success, error } = useToast();
   const [loading, setLoading] = useState(true);
@@ -706,7 +715,7 @@ export const SupplierTapinCard: React.FC = () => {
       } else if (res.ok) {
         setTestResult({ kind: "inactive", message: res.message });
       } else {
-        setTestResult({ kind: "invalid", message: res.message || res.error || "اتصال برقرار نیست." });
+        setTestResult({ kind: "invalid", message: tapinConnectionMessage(res.providerCode, res.message || res.error || "اتصال برقرار نیست.") });
       }
     } catch (err: any) {
       if (testTimedOutRef.current) {

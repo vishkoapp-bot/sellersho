@@ -296,7 +296,7 @@ func tapinTestSetup(t *testing.T) *tapinRepos {
 			is_receiving_open boolean NOT NULL DEFAULT true,
 			tapin_city_id integer,
 			updated_at timestamp with time zone NOT NULL DEFAULT now())`,
-		`CREATE TABLE supplier_warehouses (id TEXT PRIMARY KEY, supplier_id TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', province_name TEXT, city_name TEXT, address TEXT, postal_code TEXT, phone TEXT, tapin_province_id INT NOT NULL DEFAULT 0, tapin_city_id INT NOT NULL DEFAULT 0, is_active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+		`CREATE TABLE supplier_warehouses (id TEXT PRIMARY KEY, supplier_id TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', province_name TEXT, city_name TEXT, address TEXT, postal_code TEXT, phone TEXT, tapin_province_id INT NOT NULL DEFAULT 0, tapin_city_id INT NOT NULL DEFAULT 0, is_active BOOLEAN NOT NULL DEFAULT TRUE, is_default BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
 		`CREATE TABLE tapin_geo_snapshots (kind TEXT PRIMARY KEY, payload JSONB NOT NULL, fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
 		`CREATE TABLE tapin_boxes (id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', length_cm INT NOT NULL, width_cm INT NOT NULL, height_cm INT NOT NULL, max_weight_grams INT, is_active BOOLEAN NOT NULL DEFAULT TRUE, sort INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
 		`INSERT INTO tapin_boxes (id, title, length_cm, width_cm, height_cm, sort) VALUES ('4','سایز ۴',30,20,20,0), ('3','سایز ۳',20,20,15,1)`,
@@ -386,6 +386,22 @@ func tapinTestSetup(t *testing.T) *tapinRepos {
 }
 
 const tapinQuoteDestQom = `{"province":"قم","city":"قم","address":"خیابان تست","postalCode":"3711111111"}`
+
+func TestTapinSupplierOriginResolvesRegisteredNames(t *testing.T) {
+	rp := tapinTestSetup(t)
+	if _, err := rp.db.Exec(`UPDATE supplier_warehouses SET tapin_province_id = 0, tapin_city_id = 0, city_name = 'ری' WHERE id = 'swh-tapin'`); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	origin, err := rp.tapinRepo.GetSupplierDefaultWarehouseGeo(ctx, "sup-tapin")
+	if err != nil || origin == nil || origin.ID != "swh-tapin" || origin.TapinProvinceID != 1 || origin.TapinCityID != 5 {
+		t.Fatalf("resolve default origin from warehouse names: %+v, %v", origin, err)
+	}
+	origin, err = rp.tapinRepo.GetSupplierWarehouseGeo(ctx, "swh-tapin")
+	if err != nil || origin == nil || origin.TapinProvinceID != 1 || origin.TapinCityID != 5 {
+		t.Fatalf("resolve explicit origin from warehouse names: %+v, %v", origin, err)
+	}
+}
 
 func tapinQuoteRequest(t *testing.T, rp *tapinRepos, itemsJSON, destinationJSON string) *httptest.ResponseRecorder {
 	t.Helper()

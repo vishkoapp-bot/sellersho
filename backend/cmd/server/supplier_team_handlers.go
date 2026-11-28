@@ -4,53 +4,62 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/drup/platform/internal/auth"
+	"github.com/drup/platform/internal/dependencybudget"
+	"github.com/drup/platform/internal/phone"
 	"github.com/drup/platform/internal/repository"
+	"github.com/lib/pq"
 )
 
 const supplierIDKey contextKey = "supplierID"
 
 func supplierPermissionForPath(method, path string) string {
 	path = strings.TrimSuffix(path, "/")
-	// Product identifiers are path data. Their text cannot select a role.
-	const products = "/api/v1/supplier/products"
-	if path == products || strings.HasPrefix(path, products+"/") {
-		_, action, _ := strings.Cut(strings.TrimPrefix(path, products+"/"), "/")
+	if path == "/api/v1/upload/product-image" {
+		return "products.manage"
+	}
+	route, _ := strings.CutPrefix(path, "/api/v1/supplier/")
+	// Resource identifiers can contain route names, so only fixed route
+	// segments may select a permission.
+	section, sub, _ := strings.Cut(route, "/")
+	switch section {
+	case "products":
+		_, action, _ := strings.Cut(sub, "/")
 		if action == "stock" {
 			return "inventory.manage"
 		}
 		return "products.manage"
-	}
-	switch {
-	case path == "/api/v1/supplier/notifications", path == "/api/v1/supplier/notifications/read":
+	case "notifications":
 		return "profile.view"
-	case strings.Contains(path, "/team"):
-		return "supplier.manage"
-	case strings.Contains(path, "/settlement"), strings.Contains(path, "/sales-report"):
+	case "settlement", "sales-report":
 		return "finance.manage"
-	case strings.Contains(path, "/campaigns"):
+	case "campaigns":
 		return "marketing.manage"
-	case strings.HasPrefix(path, "/api/v1/supplier/cartons/"):
-		return "inventory.manage"
-	case strings.Contains(path, "/orders"), strings.Contains(path, "/shipments"), strings.Contains(path, "/warehouse-orders"), strings.Contains(path, "/customer-returns"), strings.Contains(path, "/return-shipping-charges"), strings.Contains(path, "/shipping-methods"), strings.Contains(path, "/shipping-sla"), strings.HasSuffix(path, "/tapin/boxes"):
+	case "orders", "shipments", "warehouse-orders", "customer-returns", "return-shipping-charges", "shipping-methods", "shipping-sla":
 		return "orders.manage"
-	case strings.Contains(path, "/inbounds"), strings.Contains(path, "/discrepancies"), strings.Contains(path, "/inventory"), strings.Contains(path, "/returns"), strings.Contains(path, "/warehouses"), strings.HasSuffix(path, "/stock-share"), strings.HasSuffix(path, "/stock"):
+	case "cartons", "inbounds", "discrepancies", "inventory", "returns", "warehouses", "stock-share":
 		return "inventory.manage"
-	case strings.Contains(path, "/upload/"), strings.Contains(path, "/addons"), strings.Contains(path, "/catalog/review"), strings.Contains(path, "/price-increases"), strings.Contains(path, "/warranties"), strings.Contains(path, "/exclusivity-challenges"):
+	case "addons", "catalog", "price-increases", "warranties", "exclusivity-challenges":
 		return "products.manage"
-	case method == http.MethodGet && path == "/api/v1/supplier/profile":
-		return "profile.view"
-	case method == http.MethodGet && path == "/api/v1/supplier/tapin/settings":
-		// Dispatchers need connection metadata, while updating credentials
-		// still requires management permission.
-		return "orders.manage"
-	default:
-		return "supplier.manage"
+	case "profile":
+		if method == http.MethodGet && sub == "" {
+			return "profile.view"
+		}
+	case "tapin":
+		// Dispatchers need connection metadata and package sizes.
+		if sub == "boxes" || (sub == "settings" && method == http.MethodGet) {
+			return "orders.manage"
+		}
 	}
+	return "supplier.manage"
 }
 
 func supplierProductReadPermissions(method, path string) []string {
@@ -156,35 +165,119 @@ func handleSupplierMembersList(w http.ResponseWriter, r *http.Request, repo *rep
 	json.NewEncoder(w).Encode(members)
 }
 
-func handleSupplierMemberCreate(w http.ResponseWriter, r *http.Request, repo *repository.SupplierRepository) {
+type supplierMemberInviteInput struct {
+	Mobile  string `json:"mobile"`
+	RoleKey string `json:"roleKey"`
+}
+
+func (input *supplierMemberInviteInput) validate(w http.ResponseWriter) bool {
+	input.Mobile = phone.Normalize(input.Mobile)
+	if !phone.IsValid(input.Mobile) {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "شماره موبایل همکار معتبر نیست."})
+		return false
+	}
+	if _, valid := repository.SupplierRolePermissions[input.RoleKey]; !valid {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "نقش انتخاب‌شده معتبر نیست."})
+		return false
+	}
+	return true
+}
+
+func handleSupplierMemberInviteOTP(w http.ResponseWriter, r *http.Request, repo *repository.SupplierRepository, otpService *auth.OTPService) {
 	supplierID, ok := supplierAccess(r, repo, "supplier.manage")
-	if !ok {
+	if !ok || supplierID == "" {
 		http.Error(w, `{"error":"Forbidden"}`, http.StatusForbidden)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
+	var req supplierMemberInviteInput
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "اطلاعات دعوت همکار معتبر نیست."})
+		return
+	}
+	if !req.validate(w) {
+		return
+	}
 	claims := r.Context().Value(userClaimsKey).(*auth.UserClaims)
+	err := otpService.SendSupplierMemberOTP(r.Context(), supplierID, claims.UserID, req.Mobile, req.RoleKey)
+	result := struct {
+		ExpiresIn           int  `json:"expiresIn"`
+		ResendAfter         int  `json:"resendAfter"`
+		DeliveryUnconfirmed bool `json:"deliveryUnconfirmed,omitempty"`
+	}{
+		ExpiresIn:   int(auth.SupplierMemberOTPLifetime / time.Second),
+		ResendAfter: int(auth.OTPResendCooldown / time.Second),
+	}
+	switch {
+	case err == nil:
+		t01WriteJSON(w, http.StatusOK, result)
+	case errors.Is(err, auth.ErrOTPDeliveryUnknown):
+		result.DeliveryUnconfirmed = true
+		t01WriteJSON(w, http.StatusAccepted, result)
+	case errors.Is(err, auth.ErrOTPCooldown):
+		w.Header().Set("Retry-After", strconv.Itoa(result.ResendAfter))
+		t01WriteJSON(w, http.StatusTooManyRequests, map[string]string{"error": "برای ارسال کد دوباره کمی صبر کنید."})
+	case errors.Is(err, auth.ErrOTPStoreUnavailable), errors.Is(err, dependencybudget.ErrOverloaded):
+		t01WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "سرویس ارسال کد موقتاً در دسترس نیست."})
+	default:
+		t01WriteJSON(w, http.StatusBadGateway, map[string]string{"error": "ارسال پیامک تأیید انجام نشد."})
+	}
+}
+
+var supplierMemberUsernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]{3,50}$`)
+var supplierMemberOTPPattern = regexp.MustCompile(`^[0-9]{6}$`)
+
+func handleSupplierMemberCreate(w http.ResponseWriter, r *http.Request, repo *repository.SupplierRepository, otpService *auth.OTPService) {
+	supplierID, ok := supplierAccess(r, repo, "supplier.manage")
+	if !ok || supplierID == "" {
+		http.Error(w, `{"error":"Forbidden"}`, http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
 	var req struct {
+		supplierMemberInviteInput
 		FullName string `json:"fullName"`
 		Username string `json:"username"`
-		Mobile   string `json:"mobile"`
-		Password string `json:"password"`
-		RoleKey  string `json:"roleKey"`
+		Code     string `json:"code"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.FullName) == "" || len(req.FullName) > 100 || !regexp.MustCompile(`^[a-zA-Z0-9_.-]{3,50}$`).MatchString(req.Username) || len(req.Password) < 8 || len(req.Password) > 72 || !regexp.MustCompile(`^09[0-9]{9}$`).MatchString(req.Mobile) {
-		http.Error(w, `{"error":"نام، نام کاربری، موبایل و رمز حداقل ۸ رقمی الزامی است"}`, http.StatusBadRequest)
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "اطلاعات دعوت همکار معتبر نیست."})
 		return
 	}
-	if _, valid := repository.SupplierRolePermissions[req.RoleKey]; !valid {
-		http.Error(w, `{"error":"نقش انتخاب‌شده معتبر نیست"}`, http.StatusBadRequest)
+	if !req.validate(w) {
 		return
 	}
-	member, err := repo.CreateMember(r.Context(), supplierID, claims.UserID, strings.TrimSpace(req.FullName), strings.TrimSpace(req.Username), strings.TrimSpace(req.Mobile), req.Password, req.RoleKey)
+	req.FullName = strings.TrimSpace(req.FullName)
+	req.Username = strings.TrimSpace(req.Username)
+	if req.FullName == "" || utf8.RuneCountInString(req.FullName) > 100 || !supplierMemberUsernamePattern.MatchString(req.Username) {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "نام و نام کاربری معتبر وارد کنید."})
+		return
+	}
+	if !supplierMemberOTPPattern.MatchString(req.Code) {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "کد شش‌رقمی تأیید موبایل الزامی است."})
+		return
+	}
+	claims := r.Context().Value(userClaimsKey).(*auth.UserClaims)
+	verified, err := otpService.VerifySupplierMemberOTP(r.Context(), supplierID, claims.UserID, req.Mobile, req.RoleKey, req.Code)
 	if err != nil {
-		http.Error(w, `{"error":"Could not create supplier team member"}`, http.StatusConflict)
+		t01WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "سرویس تأیید کد موقتاً در دسترس نیست."})
 		return
 	}
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(member)
+	if !verified {
+		t01WriteJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "کد تأیید نادرست یا منقضی شده است."})
+		return
+	}
+	member, err := repo.CreateMember(r.Context(), supplierID, claims.UserID, req.FullName, req.Username, req.Mobile, req.RoleKey)
+	if err != nil {
+		var pgErr *pq.Error
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			t01WriteJSON(w, http.StatusConflict, map[string]string{"error": "این شماره موبایل یا نام کاربری قبلاً ثبت شده است."})
+		} else {
+			writeInternalError(w, err)
+		}
+		return
+	}
+	t01WriteJSON(w, http.StatusCreated, member)
 }
 
 func handleSupplierMemberStatus(w http.ResponseWriter, r *http.Request, repo *repository.SupplierRepository) {

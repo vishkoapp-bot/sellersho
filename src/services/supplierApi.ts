@@ -192,6 +192,18 @@ export interface SupplierStorageFeeCharge {
   estimated?: boolean;
 }
 
+export interface SupplierWarehouseOption {
+  id: string;
+  name: string;
+  cityName: string;
+  provinceName: string;
+  isActive: boolean;
+  isDefault?: boolean;
+  address?: string;
+  postalCode?: string;
+  phone?: string;
+}
+
 export interface SupplierProfileFull {
   id: string;
   name: string;
@@ -494,7 +506,7 @@ export const supplierApi = {
   updateTapinSettings: (payload: { shopId: string; token?: string }) => apiRequest<{ supplierId: string; tapinShopId: string | null; tapinConnected: boolean }>('/supplier/tapin/settings', { method: 'PUT', auth: true, body: JSON.stringify(payload) }),
   deleteTapinSettings: () => apiRequest<{ supplierId: string; tapinShopId: null; tapinConnected: boolean }>('/supplier/tapin/settings', { method: 'DELETE', auth: true }),
   // E6: optional signal lets the Tapin card cancel/time out the manual test; apiRequest still applies its own 15 s bound.
-  testTapinConnection: (signal?: AbortSignal) => apiRequest<{ ok: boolean; serviceActive?: boolean; message: string; error?: string }>('/supplier/tapin/test', { method: 'POST', auth: true, body: JSON.stringify({}), signal }),
+  testTapinConnection: (signal?: AbortSignal) => apiRequest<{ ok: boolean; serviceActive?: boolean; providerCode?: number; message: string; error?: string }>('/supplier/tapin/test', { method: 'POST', auth: true, body: JSON.stringify({}), signal }),
   getTapinBoxes: () => apiRequest<{ success: boolean; boxes: TapinBoxDto[]; defaultBoxId: string }>('/supplier/tapin/boxes', { method: 'GET', auth: true }),
   getTapinLabel: async (shipmentId: string): Promise<Blob> => {
     const token = tokenStore.getToken();
@@ -539,7 +551,9 @@ export const supplierApi = {
     return Array.isArray(data) ? data : (data?.methods ?? data?.data ?? []);
   },
   requestShippingMethod: (method: string) => apiRequest("/supplier/shipping-methods/request", { method: "POST", auth: true, body: JSON.stringify({ method }) }),
-  getMyWarehouses: async (): Promise<any[]> => {
+  getOriginWarehouseOptions: () => apiRequest<Pick<SupplierWarehouseOption, 'id' | 'name' | 'cityName' | 'isDefault'>[]>('/supplier/products/origin-warehouses', { auth: true }),
+  setDefaultWarehouse: (warehouseId: string) => apiRequest<void>(`/supplier/warehouses/${encodeURIComponent(warehouseId)}/default`, { method: 'PUT', auth: true }),
+  getMyWarehouses: async (): Promise<SupplierWarehouseOption[]> => {
     const data = await apiRequest<any>('/supplier/warehouses', { method: 'GET', auth: true });
     return Array.isArray(data) ? data : (data?.warehouses ?? data?.data ?? []);
   },

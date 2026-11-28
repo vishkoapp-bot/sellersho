@@ -115,6 +115,35 @@ func main() {
 	}
 }
 
+func registerSupplierTeamRoutes(mux *http.ServeMux, jwtService *auth.JWTService, repo *repository.SupplierRepository, otpService *auth.OTPService) {
+	guard := RequireSupplierAccess(jwtService, repo)
+	mux.HandleFunc("/api/v1/supplier/team", guard(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			handleSupplierMembersList(w, r, repo)
+		case http.MethodPost:
+			handleSupplierMemberCreate(w, r, repo, otpService)
+		default:
+			writeMethodNotAllowed(w)
+		}
+	}))
+	mux.HandleFunc("/api/v1/supplier/team/invite-otp", guard(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		handleSupplierMemberInviteOTP(w, r, repo, otpService)
+	}))
+	mux.HandleFunc("/api/v1/supplier/team/", guard(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut {
+			writeMethodNotAllowed(w)
+			return
+		}
+		handleSupplierMemberStatus(w, r, repo)
+	}))
+}
+
 func run(signalCtx context.Context) (result error) {
 	cfg, err := config.LoadConfig()
 	if err != nil {
@@ -130,6 +159,12 @@ func run(signalCtx context.Context) (result error) {
 		return fmt.Errorf("tapin token cipher: %w", err)
 	}
 	tapinCipher.WithPreviousKey(cfg.TapinPreviousTokenKey)
+	settlementKey := cfg.TapinTokenKey
+	if !cfg.TapinTokenKeyExplicit {
+		// The generated development Tapin key changes on each process start.
+		settlementKey = cfg.JWTSecret
+	}
+	settlementCipher := repository.NewSettlementAccountCipher(settlementKey, cfg.TapinPreviousTokenKey)
 	startupCtx, stopStartup := context.WithTimeout(signalCtx, cfg.StartupTimeout)
 	defer stopStartup()
 	process := &lifecycle.Process{Grace: cfg.ShutdownGrace}
@@ -228,7 +263,12 @@ func run(signalCtx context.Context) (result error) {
 			return errors.New("capability ownership bootstrap failed; check database availability")
 		}
 		adminRepo = repository.NewAdminRepository(db.DB)
-		supplierRepo = repository.NewSupplierRepository(db.DB).WithTapinCipher(tapinCipher).WithInventoryHolds(redisClient)
+		supplierRepo = repository.NewSupplierRepository(db.DB).WithTapinCipher(tapinCipher).WithInventoryHolds(redisClient).WithSettlementAccountCipher(settlementCipher)
+		if cfg.TapinPreviousTokenKey != "" {
+			if err := supplierRepo.RotateSettlementAccountCipher(startupCtx); err != nil {
+				return errors.New("supplier settlement account key rotation failed; check database and configured keys")
+			}
+		}
 		tapinRepo = repository.NewTapinRepository(db.DB).WithTokenCipher(tapinCipher)
 		warehouseRepo = repository.NewWarehouseRepository(db.DB)
 		shipmentRepo = repository.NewSupplierShipmentRepository(db.DB)
@@ -1272,24 +1312,7 @@ func run(signalCtx context.Context) (result error) {
 		supplierHandlers.HandleApproveProposal(w, r)
 	}))
 
-	mux.HandleFunc("/api/v1/supplier/team", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.Method {
-		case http.MethodGet:
-			handleSupplierMembersList(w, r, supplierRepo)
-		case http.MethodPost:
-			handleSupplierMemberCreate(w, r, supplierRepo)
-		default:
-			writeMethodNotAllowed(w)
-		}
-	}))
-	mux.HandleFunc("/api/v1/supplier/team/", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPut {
-			writeMethodNotAllowed(w)
-			return
-		}
-		handleSupplierMemberStatus(w, r, supplierRepo)
-	}))
+	registerSupplierTeamRoutes(mux, jwtService, supplierRepo, otpService)
 	mux.HandleFunc("/api/v1/supplier/profile", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
@@ -1448,6 +1471,7 @@ func run(signalCtx context.Context) (result error) {
 		http.NotFound(w, r)
 	}))
 	mux.HandleFunc("/api/v1/supplier/cartons/", RequireSupplierAccess(jwtService, supplierRepo)(supplierHandlers.HandleSupplierCartonDetails))
+	mux.HandleFunc("/api/v1/supplier/products/origin-warehouses", RequireSupplierAccess(jwtService, supplierRepo)(supplierHandlers.HandleSupplierOriginWarehouseOptions))
 	mux.HandleFunc("/api/v1/supplier/products/variant-workspace", RequireSupplierAccess(jwtService, supplierRepo)(supplierHandlers.HandleVariantWorkspace))
 	mux.HandleFunc("/api/v1/supplier/inventory/storage-aging", RequireSupplierAccess(jwtService, supplierRepo)(supplierHandlers.HandleSupplierStorageAging))
 	mux.HandleFunc("/api/v1/supplier/inventory", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
@@ -1741,6 +1765,7 @@ func run(signalCtx context.Context) (result error) {
 		}
 		supplierHandlers.HandleRequestSettlement(w, r)
 	}))
+	mux.HandleFunc("/api/v1/supplier/settlement/accounts", RequireSupplierAccess(jwtService, supplierRepo)(supplierHandlers.HandleSettlementAccounts))
 
 	mux.HandleFunc("/api/v1/supplier/settlement/history", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
 		supplierHandlers.HandleGetSettlementHistory(w, r)
@@ -1802,6 +1827,10 @@ func run(signalCtx context.Context) (result error) {
 	}))
 	mux.HandleFunc("/api/v1/supplier/warehouses/", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
 		sub := strings.TrimPrefix(r.URL.Path, "/api/v1/supplier/warehouses/")
+		if id, action, found := strings.Cut(sub, "/"); found && id != "" && action == "default" && r.Method == http.MethodPut {
+			supplierHandlers.HandleSetSupplierDefaultWarehouse(w, r, id)
+			return
+		}
 		if r.Method != http.MethodPut || sub == "" || sub == "central" || strings.Contains(sub, "/") {
 			writeMethodNotAllowed(w)
 			return

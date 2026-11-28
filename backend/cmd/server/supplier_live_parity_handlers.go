@@ -318,9 +318,10 @@ func (h *SupplierHandlers) HandleTapinTest(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":      false,
-			"error":   ue.Message,
-			"message": ue.Message,
+			"ok":           false,
+			"providerCode": ue.Status,
+			"error":        ue.Message,
+			"message":      ue.Message,
 		})
 		return
 	}

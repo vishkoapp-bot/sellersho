@@ -12,6 +12,17 @@ export interface SupplierMember {
   isActive: boolean;
 }
 
+interface SupplierMemberInvite {
+  mobile: string;
+  roleKey: string;
+}
+
+interface SupplierMemberInviteDelivery {
+  expiresIn: number;
+  resendAfter: number;
+  deliveryUnconfirmed?: boolean;
+}
+
 export const SUPPLIER_ROLES = [
   { key: 'products', label: 'مدیریت کالا', description: 'درج کالا، تصاویر، قیمت و شرایط تأمین', permissions: ['products.manage'] },
   { key: 'operations', label: 'عملیات و موجودی', description: 'موجودی، دپو، مغایرت دریافت و ارسال سفارش‌ها', permissions: ['inventory.manage', 'orders.manage'] },
@@ -23,7 +34,10 @@ export const SUPPLIER_ROLES = [
 
 export const supplierTeamApi = {
   list: async (_supplierId: string): Promise<SupplierMember[]> => apiRequest<SupplierMember[]>('/supplier/team', { method: 'GET', auth: true }),
-  create: async (supplierId: string, payload: { fullName: string; username: string; mobile: string; password: string; roleKey: string }): Promise<SupplierMember> => {
+  sendInviteOTP: (payload: SupplierMemberInvite): Promise<SupplierMemberInviteDelivery> => {
+    return apiRequest<SupplierMemberInviteDelivery>('/supplier/team/invite-otp', { method: 'POST', auth: true, body: JSON.stringify(payload) });
+  },
+  create: async (payload: SupplierMemberInvite & { fullName: string; username: string; code: string }): Promise<SupplierMember> => {
     return apiRequest<SupplierMember>('/supplier/team', { method: 'POST', auth: true, body: JSON.stringify(payload) });
   },
   update: async (supplierId: string, id: string, updates: { active?: boolean; roleKey?: string }): Promise<void> => {

@@ -2,12 +2,13 @@ import { Wallet } from 'lucide-react';
 import { SupplierSectionHeading } from './SupplierSectionHeading';
 import React, { useRef, useState } from 'react';
 import { supplierApi } from '../../services/supplierApi';
+import { supplierSettlementApi } from '../../services/supplierSettlementApi';
 import { useToast } from '../../context/ToastContext';
 import { useStore } from '../../context/StoreContext';
-import { isValidIranianSheba } from '../../utils/validators';
 import { useSupplierResource } from './useSupplierResource';
 import { SupplierResourceState } from './SupplierResourceState';
 import { AccountStatement } from '../common/AccountStatement';
+import { latinDigits, SupplierSettlementAccounts } from './SupplierSettlementAccounts';
 
 // Live settlement tab (on): supplier balance, manual bank-transfer
 // withdrawal requests, storage-fee charges (separate endpoint), payout
@@ -15,9 +16,6 @@ import { AccountStatement } from '../common/AccountStatement';
 // AND delivered) - reserved (payout requests still pending review)
 // - paid - return charges - storage fees = available. Supplier money has NO
 // return-window hold; it becomes withdrawable once the order is delivered.
-const latinDigits = (raw: string) =>
-  raw.replace(/[۰-۹٠-٩]/g, digit => String('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'.indexOf(digit) % 10));
-
 function parseSupplierSettlementAmount(raw: string): number {
   const text = latinDigits(raw.trim());
   if (!/^(?:\d+|\d{1,3}(?:[٬, ]\d{3})+)$/.test(text)) return NaN;
@@ -43,44 +41,44 @@ export const SupplierSettlementTab: React.FC = () => {
   const { formatPrice, toPersianDigits } = useStore();
   const { success, error } = useToast();
   const balance = useSupplierResource(supplierApi.getSettlementBalance);
+  const accounts = useSupplierResource(supplierSettlementApi.listAccounts);
   const history = useSupplierResource(supplierApi.getSettlementHistory);
   const fees = useSupplierResource(supplierApi.getStorageFeeCharges);
-  const [shaba, setShaba] = useState('');
-  const [holder, setHolder] = useState('');
+  const [accountId, setAccountId] = useState('');
   const [amount, setAmount] = useState('');
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const [statementRefresh, setStatementRefresh] = useState(0);
-  const [fieldError, setFieldError] = useState<{ name: 'holder' | 'shaba' | 'amount'; message: string } | null>(null);
+  const [amountError, setAmountError] = useState('');
+  const [accountError, setAccountError] = useState('');
+  const savedAccounts = accounts.data ?? [];
+  const selectedId = savedAccounts.some(account => account.id === accountId) ? accountId
+    : savedAccounts.length === 1 ? savedAccounts[0].id : '';
 
-  const editField = (name: 'holder' | 'shaba' | 'amount', value: string) => {
-    if (fieldError?.name === name) setFieldError(null);
-    if (name === 'holder') setHolder(value);
-    else if (name === 'shaba') setShaba(value);
-    else setAmount(value);
+  const selectAccount = (id: string) => {
+    setAccountId(id);
+    setAccountError('');
   };
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submitting.current || balance.loading || !balance.data || balance.error) return;
+    if (submitting.current || balance.loading || !balance.data || balance.error || accounts.loading || accounts.error) return;
+    if (!selectedId) {
+      setAccountError('یکی از حساب‌های بانکی را انتخاب کن.');
+      const firstAccount = Array.from(event.currentTarget.elements).find(element => element instanceof HTMLInputElement && element.name === 'settlement-account');
+      if (firstAccount instanceof HTMLInputElement) firstAccount.focus();
+      return;
+    }
     const value = parseSupplierSettlementAmount(amount);
-    const iban = latinDigits(shaba.replace(/[\s-]/g, '').toUpperCase());
-    const invalid = !holder.trim()
-      ? { name: 'holder', message: 'نام صاحب حساب را وارد کن.' } as const
-      : !isValidIranianSheba(iban)
-        ? { name: 'shaba', message: 'شماره شبا را با IR و ۲۴ رقم بعد از آن وارد کن.' } as const
-        : !Number.isSafeInteger(value) || value <= 0
-          ? { name: 'amount', message: 'مبلغ برداشت را به‌صورت عدد صحیح و مثبت وارد کن.' } as const
-          : null;
-    setFieldError(invalid);
-    if (invalid) {
-      (event.currentTarget.elements.namedItem(invalid.name) as HTMLInputElement | null)?.focus();
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      setAmountError('مبلغ برداشت را به‌صورت عدد صحیح و مثبت وارد کن.');
+      (event.currentTarget.elements.namedItem('amount') as HTMLInputElement | null)?.focus();
       return;
     }
     submitting.current = true;
     setSaving(true);
     try {
-      await supplierApi.requestSettlement(value, iban, '', holder.trim());
+      await supplierSettlementApi.requestWithdrawal(value, selectedId);
       success('درخواست برداشتت ثبت شد؛ تیم مالی بررسی می‌کند.');
       setAmount('');
       setStatementRefresh(value => value + 1);
@@ -109,8 +107,8 @@ export const SupplierSettlementTab: React.FC = () => {
     <div className="space-y-4 pb-6 sm:space-y-5">
       <SupplierSectionHeading title="تسویه‌حساب" description="موجودی‌ات را ببین، برداشت ثبت کن و وضعیت واریز را پیگیری کن." icon={<Wallet />} />
       <SupplierResourceState loading={balance.loading} error={balance.error} retry={balance.reload} />
-      {b && !balance.error && (
-        <div className="grid items-start gap-4 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+        {b && !balance.error && (
           <section className="min-w-0 rounded-[24px] bg-[#2c2050] p-5 text-white shadow-lg shadow-[#2c2050]/15 sm:p-6">
             <h3 className="text-sm font-bold text-[#e8e0fb]">موجودی قابل برداشت</h3>
             <strong className="mt-2 block break-words text-3xl font-black tabular-nums sm:text-4xl">{formatPrice(b.available)} <span className="text-base font-bold text-[#e8e0fb]">تومان</span></strong>
@@ -128,29 +126,28 @@ export const SupplierSettlementTab: React.FC = () => {
               </dl>
             </details>
           </section>
-          <form onSubmit={submit} noValidate className="min-w-0 space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
+        )}
+        <section className="min-w-0 space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
             <h3 className="text-base font-extrabold text-[#261b41]">درخواست برداشت</h3>
-            {b.available <= 0 && <p className="rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-700">موجودی قابل برداشت نداری. برای پیگیری درخواست قبلی، «سوابق برداشت» را ببین. اگر پاسخ ثبت را دریافت نکردی، همان مبلغ و مشخصات را دوباره بفرست.</p>}
-            <fieldset disabled={saving} className="min-w-0 space-y-3">
-            <label className="block text-sm font-bold text-slate-700">نام صاحب حساب
-              <input required maxLength={100} name="holder" value={holder} onChange={event => editField('holder', event.target.value)} aria-invalid={fieldError?.name === 'holder'} aria-describedby={fieldError?.name === 'holder' ? 'supplier-payout-holder-error' : undefined} placeholder="مثلاً: علی رضایی" className="mt-1 min-h-11 w-full rounded-xl border border-[#e6e2f0] bg-[#f8f6fc] px-3 text-sm font-normal focus:bg-white focus-visible:ring-2 focus-visible:ring-brand aria-invalid:border-rose-500" />
-              {fieldError?.name === 'holder' && <span id="supplier-payout-holder-error" role="alert" className="mt-1 block text-xs text-rose-700">{fieldError.message}</span>}
-            </label>
-            <label className="block text-sm font-bold text-slate-700">شماره شبا
-              <input required name="shaba" value={shaba} onChange={event => editField('shaba', event.target.value)} aria-invalid={fieldError?.name === 'shaba'} aria-describedby={fieldError?.name === 'shaba' ? 'supplier-payout-shaba-error supplier-payout-shaba-help' : 'supplier-payout-shaba-help'} placeholder="IR…" dir="ltr" className="mt-1 min-h-11 w-full rounded-xl border border-[#e6e2f0] bg-[#f8f6fc] px-3 text-sm font-normal focus:bg-white focus-visible:ring-2 focus-visible:ring-brand aria-invalid:border-rose-500" />
-              <span id="supplier-payout-shaba-help" className="mt-1 block text-xs font-normal leading-6 text-slate-600"><bdi dir="ltr">IR</bdi> و سپس ۲۴ رقم شمارهٔ شبا را وارد کن.</span>
-              {fieldError?.name === 'shaba' && <span id="supplier-payout-shaba-error" role="alert" className="mt-1 block text-xs text-rose-700">{fieldError.message}</span>}
-            </label>
-            <label className="block text-sm font-bold text-slate-700">مبلغ برداشت (تومان)
-              <input required type="text" inputMode="numeric" name="amount" value={amount} onChange={event => editField('amount', event.target.value)} aria-invalid={fieldError?.name === 'amount'} aria-describedby={fieldError?.name === 'amount' ? 'supplier-payout-amount-error' : undefined} placeholder="چقدر می‌خواهی برداشت کنی؟" className="mt-1 min-h-11 w-full rounded-xl border border-[#e6e2f0] bg-[#f8f6fc] px-3 text-sm font-normal focus:bg-white focus-visible:ring-2 focus-visible:ring-brand aria-invalid:border-rose-500" />
-              {fieldError?.name === 'amount' && <span id="supplier-payout-amount-error" role="alert" className="mt-1 block text-xs text-rose-700">{fieldError.message}</span>}
-            </label>
-            </fieldset>
-            <button disabled={saving || balance.loading} className="min-h-12 w-full rounded-xl bg-brand-deep px-4 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50">{saving ? 'در حال ثبت…' : 'ثبت درخواست برداشت'}</button>
-            <p className="text-xs leading-6 text-slate-600">پس از تأیید، تیم مالی واریز بانکی را انجام می‌دهد و شمارهٔ پیگیری را در سوابق برداشت ثبت می‌کند.</p>
-          </form>
-        </div>
-      )}
+            <SupplierResourceState loading={accounts.loading && !accounts.data} error={accounts.error} retry={accounts.reload} />
+            {accounts.data && !accounts.error && (
+              <SupplierSettlementAccounts accounts={savedAccounts} selectedId={selectedId} onSelect={selectAccount}
+                onAdded={id => { selectAccount(id); success('حساب بانکی ذخیره شد.'); void accounts.reload(); }}
+                disabled={saving || accounts.loading} selectionError={accountError} />
+            )}
+            {savedAccounts.length > 0 && !accounts.error && b && !balance.error && (
+              <form id="supplier-settlement-withdrawal" onSubmit={submit} noValidate className="min-w-0 space-y-3 border-t border-[#e6e2f0] pt-3">
+                {b.available <= 0 && <p className="rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-700">موجودی قابل برداشت نداری. برای پیگیری درخواست قبلی، «سوابق برداشت» را ببین. اگر پاسخ ثبت را دریافت نکردی، همان مبلغ و حساب بانکی را دوباره بفرست.</p>}
+                <label className="block text-sm font-bold text-slate-700">مبلغ برداشت (تومان)
+                  <input required disabled={saving} type="text" inputMode="numeric" name="amount" value={amount} onChange={event => { setAmount(event.target.value); setAmountError(''); }} aria-invalid={!!amountError} aria-describedby={amountError ? 'supplier-payout-amount-error' : undefined} placeholder="چقدر می‌خواهی برداشت کنی؟" className="mt-1 min-h-11 w-full rounded-xl border border-[#e6e2f0] bg-[#f8f6fc] px-3 text-sm font-normal focus:bg-white focus-visible:ring-2 focus-visible:ring-brand aria-invalid:border-rose-500" />
+                  {amountError && <span id="supplier-payout-amount-error" role="alert" className="mt-1 block text-xs text-rose-700">{amountError}</span>}
+                </label>
+                <button disabled={saving || balance.loading || accounts.loading} className="min-h-12 w-full rounded-xl bg-brand-deep px-4 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50">{saving ? 'در حال ثبت…' : 'ثبت درخواست برداشت'}</button>
+                <p className="text-xs leading-6 text-slate-600">پس از تأیید، تیم مالی واریز بانکی را انجام می‌دهد و شمارهٔ پیگیری را در سوابق برداشت ثبت می‌کند.</p>
+              </form>
+            )}
+        </section>
+      </div>
       <section aria-labelledby="supplier-settlement-history" className="space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
         <h3 id="supplier-settlement-history" className="text-base font-extrabold text-[#261b41]">سوابق برداشت</h3>
         <SupplierResourceState loading={history.loading} error={history.error} retry={history.reload} />
@@ -166,6 +163,7 @@ export const SupplierSettlementTab: React.FC = () => {
                     <span className="rounded-lg bg-brand-soft px-2 py-1 text-xs font-bold text-brand-deep">{statusLabel(item.status)}</span>
                   </div>
                   <time dateTime={item.created_at} className="block text-xs text-slate-600">{new Date(item.created_at).toLocaleDateString('fa-IR')}</time>
+                  {item.shaba && <p className="text-xs leading-6 text-slate-600">{item.account_holder && <>{item.account_holder} · </>}شبا <bdi dir="ltr">IR••••{item.shaba.slice(-4)}</bdi></p>}
                   {reference && <p className="text-slate-700">شمارهٔ پیگیری <bdi dir="ltr" className="break-all">{reference}</bdi></p>}
                 </li>
               );

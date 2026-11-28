@@ -103,7 +103,7 @@ func TestSupplierFlowPermissionMatrix(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.role, func(t *testing.T) {
 			suffix := uuid.NewString()[:8]
-			member, err := repo.CreateMember(context.Background(), owner.supplier, owner.user, "Audit "+tc.role, "audit-member-"+suffix, fmt.Sprintf("09%09d", time.Now().UnixNano()%1e9), "SupplierAudit!2026", tc.role)
+			member, err := repo.CreateMember(context.Background(), owner.supplier, owner.user, "Audit "+tc.role, "audit-member-"+suffix, fmt.Sprintf("09%09d", time.Now().UnixNano()%1e9), tc.role)
 			if err != nil {
 				t.Fatal(err)
 			}

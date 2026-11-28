@@ -216,7 +216,7 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
               canManageShipments={canManageShipments}
             />}
             {visibleTab === 'discrepancies' && <SupplierDiscrepanciesTab key={tabDestination ?? 'all'} initialAwaitingOnly={tabDestination === 'awaiting-response'} />}
-            {visibleTab === 'ads' && <SupplierAdsCampaignTab />}
+            {visibleTab === 'ads' && <SupplierAdsCampaignTab onSupport={() => navigateTab('support')} />}
             {visibleTab === 'settlement' && <SupplierSettlementTab key={supplierSession?.supplierId} />}
             {visibleTab === 'team' && <SupplierTeamTab />}
             {visibleTab === 'analytics' && <SupplierAnalyticsTab />}
@@ -224,7 +224,7 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
             {visibleTab === 'customer-returns' && <SupplierCustomerReturnsTab />}
             {visibleTab === 'my-warehouses' && <SupplierMyWarehousesTab />}
             {visibleTab === 'shipping-methods' && <SupplierShippingMethodsTab />}
-            {visibleTab === 'profile' && <SupplierProfileTab />}
+            {visibleTab === 'profile' && <SupplierProfileTab onOpenWarehouses={() => navigateTab('my-warehouses')} />}
             {visibleTab === 'contract' && <SupplierContractTab />}
             {visibleTab === 'support' && <SellerSupportTab role="supplier" />}
           </div>

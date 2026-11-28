@@ -1120,6 +1120,7 @@ func (h *SupplierHandlers) HandleRequestSettlement(w http.ResponseWriter, r *htt
 
 	var req struct {
 		Amount        int64  `json:"amount"`
+		AccountID     string `json:"account_id"`
 		Shaba         string `json:"shaba"`
 		BankName      string `json:"bank_name"`
 		AccountHolder string `json:"account_holder"`
@@ -1129,21 +1130,35 @@ func (h *SupplierHandlers) HandleRequestSettlement(w http.ResponseWriter, r *htt
 		return
 	}
 
-	verification := bank.VerifySheba(req.Shaba)
-	if req.Amount <= 0 || !verification.IsValid || strings.TrimSpace(req.AccountHolder) == "" {
-		http.Error(w, `{"error":"مبلغ، شماره شبای معتبر و نام صاحب حساب را وارد کن."}`, http.StatusBadRequest)
-		return
+	var reqID string
+	var err error
+	if req.AccountID != "" {
+		if req.Amount <= 0 || req.Shaba != "" || req.BankName != "" || req.AccountHolder != "" {
+			http.Error(w, `{"error":"مبلغ معتبر و حساب بانکی مقصد را انتخاب کن."}`, http.StatusBadRequest)
+			return
+		}
+		reqID, err = h.supplierRepo.RequestSettlementToAccount(r.Context(), supplierID, req.Amount, req.AccountID, requestKey)
+	} else {
+		verification := bank.VerifySheba(req.Shaba)
+		if req.Amount <= 0 || !verification.IsValid || strings.TrimSpace(req.AccountHolder) == "" {
+			http.Error(w, `{"error":"مبلغ، شماره شبای معتبر و نام صاحب حساب را وارد کن."}`, http.StatusBadRequest)
+			return
+		}
+		if utf8.RuneCountInString(req.AccountHolder) > 100 {
+			http.Error(w, `{"error":"نام صاحب حساب حداکثر ۱۰۰ نویسه است."}`, http.StatusBadRequest)
+			return
+		}
+		req.Shaba = strings.ToUpper(strings.TrimSpace(req.Shaba))
+		if !strings.HasPrefix(req.Shaba, "IR") {
+			req.Shaba = "IR" + req.Shaba
+		}
+		reqID, err = h.supplierRepo.RequestSettlement(r.Context(), supplierID, req.Amount, req.Shaba, verification.BankName, req.AccountHolder, requestKey)
 	}
-	if utf8.RuneCountInString(req.AccountHolder) > 100 {
-		http.Error(w, `{"error":"نام صاحب حساب حداکثر ۱۰۰ نویسه است."}`, http.StatusBadRequest)
-		return
-	}
-	req.Shaba = strings.ToUpper(strings.TrimSpace(req.Shaba))
-	if !strings.HasPrefix(req.Shaba, "IR") {
-		req.Shaba = "IR" + req.Shaba
-	}
-	reqID, err := h.supplierRepo.RequestSettlement(r.Context(), supplierID, req.Amount, req.Shaba, verification.BankName, req.AccountHolder, requestKey)
 	if err != nil {
+		if errors.Is(err, repository.ErrSettlementAccountNotFound) {
+			http.Error(w, `{"error":"حساب بانکی انتخاب‌شده پیدا نشد."}`, http.StatusNotFound)
+			return
+		}
 		if errors.Is(err, repository.ErrFinancePrincipalUnresolved) {
 			sellerError(w, err)
 			return

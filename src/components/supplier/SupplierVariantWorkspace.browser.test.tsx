@@ -13,6 +13,12 @@ test('mobile supplier recovers an interrupted batch, printed labels and the orig
   const bundle = await build({
     bundle: true, platform: 'browser', format: 'iife', jsx: 'automatic', write: false,
     define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
+    plugins: [{ name: 'supplier-workspace-session', setup(builder) {
+      builder.onResolve({ filter: /context\/StoreContext$/ }, () => ({ path: 'store', namespace: 'workspace-fixture' }));
+      builder.onLoad({ filter: /^store$/, namespace: 'workspace-fixture' }, () => ({
+        contents: 'export const useStore = () => ({ supplierSession: ' + JSON.stringify(session) + ' });',
+      }));
+    } }],
     stdin: {
       loader: 'tsx', resolveDir: process.cwd(),
       contents: [
@@ -26,6 +32,7 @@ test('mobile supplier recovers an interrupted batch, printed labels and the orig
 
   let stock = 5;
   let cost: number | null = null;
+  let originWarehouseId: string | undefined;
   const stockKeys: Array<string | string[] | undefined> = [];
   const costRequests: { key: string | string[] | undefined; payload: unknown }[] = [];
   let costInFlight: () => void;
@@ -36,8 +43,16 @@ test('mobile supplier recovers an interrupted batch, printed labels and the orig
     if (request.url === '/api/v1/supplier/products/variant-workspace') {
       response.end(JSON.stringify({ items: [{
         id: 'sku-a', productId: 'product-a', title: 'کالای نمونه', name: 'آبی', spnc: 'SKU-A', active: true,
-        sellable: stock, reserved: 2, cost, productCost: 1000, canEditStock: true, canEditCost: true,
+        sellable: stock, reserved: 2, cost, productCost: 1000, canEditStock: !!originWarehouseId, canEditCost: true,
+        originWarehouseId, stockOriginRequired: !originWarehouseId,
       }] }));
+    } else if (request.url === '/api/v1/supplier/products/origin-warehouses') {
+      response.end(JSON.stringify([{ id: 'origin-a', name: 'انبار الف', cityName: 'کرج', isDefault: true }]));
+    } else if (request.method === 'PUT' && request.url === '/api/v1/supplier/products/product-a/origin') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      originWarehouseId = JSON.parse(raw).supplierWarehouseId;
+      response.end('{}');
     } else if (request.method === 'PUT' && request.url === '/api/v1/supplier/products/product-a/stock') {
       stockKeys.push(request.headers['idempotency-key']);
       stock = 4;
@@ -86,6 +101,12 @@ test('mobile supplier recovers an interrupted batch, printed labels and the orig
     await page.goto('http://127.0.0.1:' + address.port);
     await click('موجودی و قیمت عمده تنوع‌ها');
     await waitText('کالای نمونه');
+    step = 'set the origin without leaving the workspace';
+    await click('تعیین انبار مبدأ');
+    await page.waitForSelector('dialog[open] option[value="origin-a"]');
+    await click('ذخیرهٔ انبار مبدأ');
+    await waitText('تغییر انبار مبدأ');
+    assert.equal(originWarehouseId, 'origin-a');
     assert.ok(!(await page.$eval('body', element => element.innerText)).includes('فایل الگو'));
     await click('ورود از Excel یا CSV');
     await waitText('فایل الگو');

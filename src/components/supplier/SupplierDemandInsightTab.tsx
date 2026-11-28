@@ -1,174 +1,239 @@
-import { SupplierSectionHeading } from './SupplierSectionHeading';
-import React, { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { ChartNoAxesCombined, Lightbulb, Plus, Search } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { supplierApi } from '../../services/supplierApi';
-import { Search, Plus } from 'lucide-react';
+import { normalizePersianText } from '../../utils/routing';
 import { SupplierEmptyState, SupplierResourceState } from './SupplierResourceState';
+import { SupplierSectionHeading } from './SupplierSectionHeading';
 import { useSupplierResource } from './useSupplierResource';
 
-// اینسایت تقاضا — GET /supplier/search-insight?days=7|30|90.
-// The server computes PLATFORM-WIDE search aggregates and footprint-scopes
-// them to this supplier (their own product titles, brands and category
-// titles); this tab renders exactly what the API returns and does no
-// scoping or guessing of its own.
-
-interface SupplierDemandInsightTabProps {
-  onPropose?: () => void;
-}
-
-const WINDOW_OPTIONS: Array<{ days: number; label: string }> = [
+const WINDOWS = [
   { days: 7, label: '۷ روز اخیر' },
   { days: 30, label: '۳۰ روز اخیر' },
   { days: 90, label: '۹۰ روز اخیر' },
-];
+] as const;
+const SECTIONS = [
+  { id: 'demand', label: 'جستجوهای مرتبط', icon: Search, description: 'تعداد جستجو در بازار و جستجوهایی که هیچ نتیجه‌ای نشان نداده‌اند.', empty: 'جستجوی مرتبط قابل‌نمایشی در این بازه وجود ندارد.' },
+  { id: 'opportunities', label: 'فرصت‌های تأمین', icon: Lightbulb, description: 'برای این جستجوهای مرتبط با برندها یا دسته‌هایت، کالای فعالی در فهرست بازار پیدا نشد.', empty: 'در این بازه فرصتی برای پیشنهاد کالا پیدا نشد.' },
+  { id: 'trend', label: 'روند فروش', icon: ChartNoAxesCombined, description: 'تعداد واحدهای فروخته‌شده در سفارش‌های پرداخت‌شده با دورهٔ قبلیِ هم‌طول مقایسه می‌شود.', empty: 'داده‌ای برای مقایسهٔ فروش در این بازه وجود ندارد.' },
+] as const;
 
-const formatDelta = (value: number): string => {
-  const raw = Math.abs(value).toFixed(1).replace(/\.0$/, '').replace('.', '٫');
-  return raw;
-};
+const normalizeFilter = (value: string) => normalizePersianText(value).replace(/[\s\u200c]+/g, ' ').trim().toLocaleLowerCase('fa-IR');
 
-export const SupplierDemandInsightTab: React.FC<SupplierDemandInsightTabProps> = ({ onPropose }) => {
+const CLEAR_BUTTON = 'min-h-11 rounded-xl border border-slate-200 px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand';
+
+function SearchMetrics({ searches, zeroResultSearches }: { searches: number; zeroResultSearches: number }) {
   const { toPersianDigits } = useStore();
-  const [days, setDays] = useState(30);
+  return (
+    <dl className="grid shrink-0 grid-cols-2 gap-2 text-sm sm:min-w-52">
+      <div className="rounded-lg bg-slate-50 px-2.5 py-1.5">
+        <dt className="text-xs text-slate-600">جستجو</dt>
+        <dd className="mt-0.5 font-extrabold tabular-nums text-slate-900">{toPersianDigits(searches)}</dd>
+      </div>
+      <div className={`rounded-lg px-2.5 py-1.5 ${zeroResultSearches > 0 ? 'bg-amber-50 text-amber-950' : 'bg-slate-50 text-slate-700'}`}>
+        <dt className="text-xs">بی‌نتیجه</dt>
+        <dd className="mt-0.5 font-extrabold tabular-nums">{toPersianDigits(zeroResultSearches)}</dd>
+      </div>
+    </dl>
+  );
+}
+
+export function SupplierDemandInsightTab({ onPropose }: { onPropose?: () => void }) {
+  const { toPersianDigits } = useStore();
+  const [days, setDays] = useState<(typeof WINDOWS)[number]['days']>(30);
+  const [active, setActive] = useState<(typeof SECTIONS)[number]>(SECTIONS[0]);
+  const [query, setQuery] = useState('');
+  const searchInput = useRef<HTMLInputElement>(null);
   const load = useCallback(() => supplierApi.getSearchInsight(days), [days]);
   const { data, loading, error, reload } = useSupplierResource(load);
+
   const topDemand = data?.topDemand ?? [];
-  const unmetInScope = data?.unmetInScope ?? [];
-  const ownProductTrend = data?.ownProductTrend ?? [];
-  const hasAny = topDemand.length > 0 || unmetInScope.length > 0 || ownProductTrend.length > 0;
+  const opportunities = data?.unmetInScope ?? [];
+  const trend = data?.ownProductTrend ?? [];
+  const counts = { demand: topDemand.length, opportunities: opportunities.length, trend: trend.length };
+  const hasData = counts.demand + counts.opportunities + counts.trend > 0;
+  const filter = normalizeFilter(query);
+  const matches = (value: string) => normalizeFilter(value).includes(filter);
+  const visibleDemand = topDemand.filter(item => matches(item.term) || item.matchedProducts?.some(product => matches(product.title)));
+  const visibleOpportunities = opportunities.filter(item => matches(item.term) || item.scopeMatches?.some(scope => matches(scope.name)));
+  const visibleTrend = trend.filter(item => matches(item.title));
+  const visibleCount = { demand: visibleDemand.length, opportunities: visibleOpportunities.length, trend: visibleTrend.length }[active.id];
+  const hasFilteredOutResults = counts[active.id] > 0 && !!filter;
+  const ActiveIcon = active.icon;
 
   return (
     <div className="space-y-4 pb-6 sm:space-y-5">
-      <SupplierSectionHeading title="تقاضای بازار" description="جستجوهای مرتبط با کالاها و دسته‌های فروشگاهت را ببین." icon={<Search />}
-        action={<div role="group" aria-label="بازهٔ زمانی تقاضا" className="flex flex-wrap gap-1 rounded-2xl border border-[#e6e2f0] bg-[#f8f6fc] p-1">
-            {WINDOW_OPTIONS.map((opt) => (
+      <SupplierSectionHeading
+        title="تقاضای بازار"
+        description="جستجوهای بازار سلرشو را که با کالاها، دسته‌ها یا برندهایت مرتبط‌اند ببین."
+        icon={<Search />}
+        action={(
+          <div role="group" aria-label="بازهٔ زمانی تقاضا" className="grid w-full grid-cols-3 gap-1 rounded-2xl border border-[#e6e2f0] bg-[#f8f6fc] p-1 sm:w-auto">
+            {WINDOWS.map(window => (
               <button
-                key={opt.days}
+                key={window.days}
                 type="button"
-                aria-pressed={days === opt.days}
-                onClick={() => setDays(opt.days)}
-                className={`min-h-11 rounded-xl px-3 text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-brand ${days === opt.days ? 'bg-[#382660] text-white' : 'text-slate-700 hover:bg-brand-soft'}`}
+                aria-pressed={days === window.days}
+                onClick={() => setDays(window.days)}
+                className={`min-h-11 rounded-xl px-1.5 text-xs font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:px-3 ${days === window.days ? 'bg-[#382660] text-white' : 'text-slate-700 hover:bg-brand-soft'}`}
               >
-                {opt.label}
+                {window.label}
               </button>
             ))}
-        </div>} />
+          </div>
+        )}
+      />
 
       <SupplierResourceState loading={loading} error={error} retry={reload} />
-      {!loading && !error && data && (!hasAny ? (
-        <SupplierEmptyState icon={<Search />} title="در این بازه جستجویی ثبت نشده است." description="بازهٔ زمانی دیگری انتخاب کن تا جستجوهای مرتبط با کالاها و دسته‌هایت را ببینی." />
-      ) : (
+      {!loading && !error && data && (hasData ? (
         <>
-          <section className="rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-            <h3 className="mb-3 text-base font-extrabold text-[#261b41]">تقاضا برای کالاهای تو</h3>
-            {topDemand.length === 0 ? (
-              <p className="rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-600">در این بازه جستجویی برای کالاها و دسته‌هایت ثبت نشده است.</p>
-            ) : (
-              <div className="overflow-x-auto -mx-4 px-4">
-                <table className="w-full min-w-[420px] text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-right text-slate-700">
-                      <th className="py-2 pl-2 font-bold">عبارت</th>
-                      <th className="py-2 pl-2 font-bold">تعداد جستجو</th>
-                      <th className="py-2 font-bold">بی‌نتیجه</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-50">
-                    {topDemand.map((term) => (
-                      <tr key={term.term}>
-                        <td className="py-2.5 pl-2">
-                          <span className="font-bold text-slate-800">{term.term}</span>
-                          {(term.matchedProducts ?? []).length > 0 && (
-                            <span className="flex flex-wrap gap-1.5 mt-1.5">
-                              {term.matchedProducts.map((p) => (
-                                <span key={p.productId} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-100 py-0.5 pl-2 pr-0.5">
-                                  {p.imageUrl ? (
-                                    <img src={p.imageUrl} alt={p.title} className="w-6 h-6 rounded-md object-contain bg-white border border-slate-100 p-0.5 shrink-0" />
-                                  ) : (
-                                    <span className="w-6 h-6 rounded-md bg-white border border-slate-100 flex items-center justify-center shrink-0">
-                                      <Search className="w-3 h-3 text-slate-300" strokeWidth={1.5} />
-                                    </span>
-                                  )}
-                                  <span className="text-[10px] font-bold text-slate-600 max-w-[140px] truncate">{p.title}</span>
-                                </span>
-                              ))}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 pl-2 text-slate-600">{toPersianDigits(term.searches)}</td>
-                        <td className="py-2.5 text-slate-600">{toPersianDigits(term.zeroResultSearches)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          <div role="group" aria-label="نوع دادهٔ تقاضا" className="grid grid-cols-3 gap-1.5 sm:gap-3">
+            {SECTIONS.map(section => (
+              <button
+                key={section.id}
+                type="button"
+                aria-pressed={active.id === section.id}
+                onClick={() => {
+                  if (active.id !== section.id) {
+                    setActive(section);
+                    setQuery('');
+                  }
+                }}
+                className={`flex min-h-16 min-w-0 flex-col items-start justify-center gap-1 rounded-xl border p-2 text-start text-xs font-bold leading-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-4 sm:text-sm ${active.id === section.id ? 'border-brand bg-brand-soft text-brand-deep' : 'border-[#e6e2f0] bg-white text-slate-700 hover:bg-brand-bg'}`}
+              >
+                <span>{section.label}</span>
+                <span className="inline-flex min-w-6 items-center justify-center rounded-full bg-white px-1.5 text-xs tabular-nums">{toPersianDigits(counts[section.id])}</span>
+              </button>
+            ))}
+          </div>
 
-          <section className="rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-            <h3 className="mb-1 text-base font-extrabold text-[#261b41]">فرصت‌های پیشنهاد کالا</h3>
-            <p className="mb-3 text-sm leading-6 text-slate-600">مشتری‌ها این عبارت‌های مرتبط با دسته‌ها یا برندهایت را جستجو کرده‌اند و کالایی پیدا نکرده‌اند.</p>
-            {unmetInScope.length === 0 ? (
-              <p className="rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-600">در این بازه فرصت تازه‌ای پیدا نشده است.</p>
+          <section aria-labelledby="supplier-demand-results" className="min-w-0 space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-3 shadow-sm sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex min-w-0 flex-1 items-start gap-2">
+                <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-deep"><ActiveIcon className="size-4" /></span>
+                <div className="min-w-0">
+                  <h3 id="supplier-demand-results" className="text-base font-extrabold leading-6 text-[#261b41]">{active.label}</h3>
+                  <p className="mt-1 text-sm leading-6 text-slate-600">{active.description}</p>
+                </div>
+              </div>
+              {counts[active.id] > 0 && (
+                <label className="block w-full text-xs font-bold text-slate-700 sm:w-56">
+                  جستجو در این بخش
+                  <input
+                    type="search"
+                    ref={searchInput}
+                    dir="auto"
+                    value={query}
+                    onChange={event => setQuery(event.target.value)}
+                    placeholder={active.id === 'trend' ? 'نام کالا' : 'واژه یا نام مرتبط'}
+                    className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm font-normal focus-visible:outline-2 focus-visible:outline-brand"
+                  />
+                </label>
+              )}
+            </div>
+
+            {visibleCount === 0 ? (
+              <div className="rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-700">
+                <p role="status">{hasFilteredOutResults ? 'نتیجه‌ای با این فیلتر پیدا نشد.' : active.empty}</p>
+                {hasFilteredOutResults && (
+                  <button type="button" onClick={() => { setQuery(''); searchInput.current?.focus(); }} className={`mt-2 bg-white ${CLEAR_BUTTON}`}>
+                    پاک‌کردن فیلتر
+                  </button>
+                )}
+              </div>
             ) : (
               <>
-                <ul className="divide-y divide-slate-50">
-                  {unmetInScope.map((term) => (
-                    <li key={term.term} className="py-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="min-w-0 break-words text-sm font-bold text-slate-800">{term.term}</span>
-                        <span className="rounded-lg bg-brand-bg px-2 py-1 text-xs text-slate-700">{toPersianDigits(term.searches)} جستجو · {toPersianDigits(term.zeroResultSearches)} بی‌نتیجه</span>
-                      </div>
-                      {(term.scopeMatches ?? []).length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 mt-1.5">
-                          {term.scopeMatches.map((m, i) => (
-                            <span key={`${m.type}-${m.name}-${i}`} className="text-[10px] font-bold bg-brand-soft text-brand-deep px-2 py-0.5 rounded-full">
-                              {m.type === 'category' ? `دسته: ${m.name}` : `برند: ${m.name}`}
-                            </span>
-                          ))}
+                <p role="status" className="sr-only">{toPersianDigits(visibleCount)} مورد برای نمایش</p>
+                {active.id === 'demand' && (
+                  <ul className="divide-y divide-slate-100 border-t border-slate-100">
+                    {visibleDemand.map(item => (
+                      <li key={item.term} className="grid min-w-0 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-5">
+                        <div className="min-w-0">
+                          <p className="text-sm font-extrabold text-slate-900 [overflow-wrap:anywhere]"><bdi>{item.term}</bdi></p>
+                          {!!item.matchedProducts?.length && (
+                            <ul aria-label="کالاهای مرتبط" className="mt-1.5 flex flex-wrap gap-1.5">
+                              {item.matchedProducts.map(product => (
+                                <li key={product.productId} className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs leading-5 text-slate-700">
+                                  {product.imageUrl && <img src={product.imageUrl} loading="lazy" alt="" className="size-6 shrink-0 rounded-md object-contain" />}
+                                  <bdi className="min-w-0 [overflow-wrap:anywhere]">{product.title}</bdi>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
                         </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                {onPropose && (
-                  <button type="button" onClick={onPropose} className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">
-                    <Plus className="w-3.5 h-3.5" strokeWidth={1.5} />
-                    پیشنهاد کالای جدید
-                  </button>
+                        <SearchMetrics searches={item.searches} zeroResultSearches={item.zeroResultSearches} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {active.id === 'opportunities' && (
+                  <>
+                    <ul className="divide-y divide-slate-100 border-y border-slate-100">
+                      {visibleOpportunities.map(item => (
+                        <li key={item.term} className="grid min-w-0 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-5">
+                          <div className="min-w-0">
+                            <p className="text-sm font-extrabold text-slate-900 [overflow-wrap:anywhere]"><bdi>{item.term}</bdi></p>
+                            {!!item.scopeMatches?.length && (
+                              <ul aria-label="دسته‌ها و برندهای مرتبط" className="mt-1.5 flex flex-wrap gap-1.5">
+                                {item.scopeMatches.map(scope => (
+                                  <li key={`${scope.type}-${scope.name}`} className="max-w-full rounded-lg bg-brand-soft px-2 py-1 text-xs leading-5 text-brand-deep [overflow-wrap:anywhere]">
+                                    {scope.type === 'category' ? 'دستهٔ ' : 'برند '}<bdi>{scope.name}</bdi>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                          <SearchMetrics searches={item.searches} zeroResultSearches={item.zeroResultSearches} />
+                        </li>
+                      ))}
+                    </ul>
+                    {onPropose && (
+                      <button type="button" onClick={onPropose} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white hover:bg-[#382660] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:w-auto">
+                        <Plus aria-hidden="true" className="size-4" />
+                        پیشنهاد کالای جدید
+                      </button>
+                    )}
+                  </>
+                )}
+                {active.id === 'trend' && (
+                  <ul className="divide-y divide-slate-100 border-t border-slate-100">
+                    {visibleTrend.map(item => {
+                      const change = item.deltaPct === null ? 'بدون فروش در دورهٔ قبل'
+                        : item.deltaPct === 0 ? 'بدون تغییر'
+                        : `${toPersianDigits(Math.abs(item.deltaPct).toString().replace('.', '٫'))}٪ ${item.deltaPct > 0 ? 'افزایش' : 'کاهش'}`;
+                      return (
+                        <li key={item.productId} className="grid min-w-0 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-5">
+                          <p className="text-sm font-extrabold text-slate-900 [overflow-wrap:anywhere]"><bdi>{item.title}</bdi></p>
+                          <dl className="grid min-w-0 grid-cols-2 gap-2 text-sm sm:min-w-72 sm:grid-cols-[1fr_1fr_auto]">
+                            <div className="rounded-lg bg-slate-50 px-2.5 py-1.5">
+                              <dt className="text-xs text-slate-600">این دوره</dt>
+                              <dd className="mt-0.5 font-extrabold tabular-nums text-slate-900">{toPersianDigits(item.units)}</dd>
+                            </div>
+                            <div className="rounded-lg bg-slate-50 px-2.5 py-1.5">
+                              <dt className="text-xs text-slate-600">دورهٔ قبل</dt>
+                              <dd className="mt-0.5 font-extrabold tabular-nums text-slate-900">{toPersianDigits(item.prevUnits)}</dd>
+                            </div>
+                            <div className={`col-span-2 rounded-lg px-2.5 py-1.5 sm:col-span-1 ${item.deltaPct !== null && item.deltaPct > 0 ? 'bg-emerald-50 text-emerald-900' : item.deltaPct !== null && item.deltaPct < 0 ? 'bg-rose-50 text-rose-900' : 'bg-slate-50 text-slate-700'}`}>
+                              <dt className="text-xs">تغییر فروش</dt>
+                              <dd className="mt-0.5 text-xs font-bold">{change}</dd>
+                            </div>
+                          </dl>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 )}
               </>
             )}
           </section>
-
-          <section className="rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-            <h3 className="mb-3 text-base font-extrabold text-[#261b41]">روند فروش کالاهای تو</h3>
-            {ownProductTrend.length === 0 ? (
-              <p className="rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-600">در این بازه فروشی برای نمایش روند ثبت نشده است.</p>
-            ) : (
-              <ul className="divide-y divide-slate-50">
-                {ownProductTrend.map((item) => (
-                  <li key={item.productId} className="py-2.5 flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-slate-700 truncate">{item.title}</span>
-                    <span className="flex items-center gap-2 shrink-0">
-                      <span className="text-[10px] text-slate-400">{toPersianDigits(item.units)} فروش (دوره قبل: {toPersianDigits(item.prevUnits)})</span>
-                      {item.deltaPct === null ? (
-                        <span className="text-[10px] font-bold bg-sky-50 text-sky-600 px-2 py-0.5 rounded-full">جدید</span>
-                      ) : item.deltaPct > 0 ? (
-                        <span className="text-[10px] font-bold bg-emerald-50 text-emerald-600 px-2 py-0.5 rounded-full">▲ {toPersianDigits(formatDelta(item.deltaPct))}٪</span>
-                      ) : item.deltaPct < 0 ? (
-                        <span className="text-[10px] font-bold bg-rose-50 text-rose-600 px-2 py-0.5 rounded-full">▼ {toPersianDigits(formatDelta(item.deltaPct))}٪</span>
-                      ) : (
-                        <span className="text-[10px] font-bold bg-slate-50 text-slate-500 px-2 py-0.5 rounded-full">بدون تغییر</span>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
         </>
+      ) : (
+        <SupplierEmptyState
+          icon={<Search />}
+          title="در این بازه داده‌ای برای نمایش وجود ندارد."
+          description="برای دیدن جستجوهای مرتبط، فرصت‌های تأمین یا روند فروش، بازهٔ دیگری انتخاب کن."
+        />
       ))}
     </div>
   );
-};
+}

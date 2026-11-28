@@ -33,7 +33,7 @@ func TestSupplierTeamPermissions(t *testing.T) {
 	jwtService := auth.NewJWTService("team-test-secret")
 	for _, role := range []string{"finance", "products", "orders", "operations", "marketing", "manager"} {
 		t.Run(role, func(t *testing.T) {
-			member, err := repo.CreateMember(context.Background(), supplier.ID, owner.ID, role, suffix+role, fmt.Sprintf("09%09d", time.Now().UnixNano()%1e9), "TestTeamPassword!", role)
+			member, err := repo.CreateMember(context.Background(), supplier.ID, owner.ID, role, suffix+role, fmt.Sprintf("09%09d", time.Now().UnixNano()%1e9), role)
 			if err != nil {
 				t.Fatal(err)
 			}

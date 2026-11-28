@@ -24,6 +24,7 @@ export interface WorkspaceRow extends VariantBaseline {
   pendingCost?: number;
   pendingClear?: boolean;
   stockOriginRequired?: boolean;
+  originWarehouseId?: string;
   summary?: boolean;
 }
 
@@ -59,7 +60,7 @@ function formatEditValue(field: VariantField, value: WorkspaceRow[VariantField])
 }
 
 export function VariantWorkspace({
-  role, load, save, onChanged, initiallyOpen = false, attentionOnly = false, onBack, recovery, renderRetired, title,
+  role, load, save, onChanged, initiallyOpen = false, attentionOnly = false, onBack, recovery, renderRetired, renderOrigin, title,
 }: {
   role: VariantWorkspaceRole;
   load: (signal: AbortSignal) => Promise<WorkspaceRow[]>;
@@ -70,6 +71,7 @@ export function VariantWorkspace({
   onBack?: () => void;
   recovery?: VariantBatchRecovery;
   renderRetired?: (codes: string[], acknowledge: () => void) => ReactNode;
+  renderOrigin?: (row: WorkspaceRow, refresh: () => void) => ReactNode;
   title: string;
 }) {
   const [recovered] = useState(() => recovery?.load());
@@ -430,13 +432,16 @@ export function VariantWorkspace({
                       </p>
                     )}
                     {role === 'supplier' && row.stockOriginRequired && (
-                      <p className="col-span-full text-xs text-amber-800">برای اصلاح موجودی، انبار مبدأ فعال لازم است.</p>
+                      <p className="col-span-full text-xs text-amber-800">برای تغییر موجودی، انبار مبدأ فعال لازم است.</p>
                     )}
                   </dl>
                   <button type="button" className={buttonClass + ' col-start-3 row-start-1 inline-flex items-center gap-1 self-center sm:col-start-auto sm:row-start-auto'}
                     aria-label={'ویرایش ' + row.title + ' ' + row.name} aria-controls={target.includes(row.id) ? formId : undefined}
                     onClick={() => showEdit([row.id])}
                     disabled={saving || loading || !editable(row, role)}><Pencil size={14} aria-hidden /> ویرایش</button>
+                  {renderOrigin && !saving && row.canEditCost && !row.summary && <div className="col-span-full">
+                    {renderOrigin(row, () => { setRevision(value => value + 1); onChanged?.(); })}
+                  </div>}
                 </li>
               ))}
             </ul>

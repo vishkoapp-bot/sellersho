@@ -52,11 +52,17 @@ test('supplier sections, navigation history and daily workflows work on mobile a
   const workFilters: string[] = [];
   const orderSearches: string[] = [];
   const warehousePages: string[] = [];
-  const payoutAttempts: { key: string | string[] | undefined; amount: number }[] = [];
+  let showProfileWarehouses = false;
+  let defaultWarehouse = 'north';
+  const payoutAttempts: { key: string | string[] | undefined; body: { amount: number; account_id: string } }[] = [];
+  const accounts: { id: string; account_holder: string; bank_name: string; card_last4: string; shaba_last4: string }[] = [];
+  const accountWrites: unknown[] = [];
   let available = 100000;
   let statementChangesDuringExport = false;
   let failNextProfileRead = false;
   let failNextDemandRead = true;
+  let campaignHistory = false;
+  const campaignMethods: string[] = [];
   let directStatus = 'requested';
   let shipmentStatus = 'draft';
   let deletedPhotos = 0;
@@ -102,9 +108,35 @@ test('supplier sections, navigation history and daily workflows work on mobile a
     else if (path === '/api/v1/supplier/analytics') response.end('{"orderCount":0,"totalBaseAmount":0,"totalQuantity":0,"returns":{"totalReturned":0}}');
     else if (path === '/api/v1/supplier/shipping-methods') response.end(JSON.stringify([{ method: 'direct', status: directStatus }, { method: 'warehouse', status: 'disabled' }]));
     else if (path === '/api/v1/supplier/search-insight' && searchParams.get('days') === '7' && failNextDemandRead) { failNextDemandRead = false; response.statusCode = 503; response.end('{"error":"دریافت داده‌ها انجام نشد"}'); }
-    else if (path === '/api/v1/supplier/search-insight') response.end('{"unmetInScope":[{"term":"کیف چرمی","searches":12,"zeroResultSearches":10}]}');
+    else if (path === '/api/v1/supplier/search-insight') {
+      const windowDays = Number(searchParams.get('days'));
+      response.end(JSON.stringify({
+        windowDays,
+        topDemand: windowDays === 90 ? [] : [
+          { term: 'کیف دستی', searches: 15, zeroResultSearches: 1, matchedProducts: [{ productId: 'a', title: 'کیف دستی مدل کتان' }] },
+          { term: 'کفش سفید', searches: 6, zeroResultSearches: 0, matchedProducts: [] },
+        ],
+        unmetInScope: windowDays === 90 ? [] : [{ term: 'کیف چرمی', searches: 12, zeroResultSearches: 12, scopeMatches: [{ type: 'category', name: 'کیف' }] }],
+        ownProductTrend: windowDays === 90 ? [] : [{ productId: 'a', title: 'کیف دستی مدل کتان', units: 4, prevUnits: 2, deltaPct: 100 }],
+      }));
+    }
+    else if (path.startsWith('/api/v1/supplier/campaigns')) {
+      campaignMethods.push(`${request.method} ${path}`);
+      response.end(JSON.stringify(campaignHistory ? [
+        { id: 'ad-a', campaign_name: 'کیف تابستانی', status: 'active', budget: 125000, cpc_bid: 500, spent_budget: 4000, impressions: 300, clicks: 8 },
+        { id: 'ad-b', campaign_name: 'کفش زمستانی', status: 'paused', budget: 50000, cpc_bid: 500, spent_budget: 0, impressions: 0, clicks: 0 },
+      ] : []));
+    }
     else if (path === '/api/v1/supplier/profile' && failNextProfileRead) { failNextProfileRead = false; response.statusCode = 503; response.end('{"error":"خطای دریافت پروفایل"}'); }
     else if (path === '/api/v1/supplier/profile') response.end('{"name":"تأمین‌کننده نمونه","warehouse_city":"تهران"}');
+    else if (path === '/api/v1/supplier/warehouses') response.end(JSON.stringify(showProfileWarehouses ? [
+      { id: 'north', name: 'انبار شمال', cityName: 'رشت', provinceName: 'گیلان', isActive: true, isDefault: defaultWarehouse === 'north' },
+      { id: 'west', name: 'انبار غرب', cityName: 'کرج', provinceName: 'البرز', isActive: true, isDefault: defaultWarehouse === 'west' },
+    ] : []));
+    else if (path === '/api/v1/supplier/warehouses/west/default' && request.method === 'PUT') {
+      defaultWarehouse = 'west';
+      response.writeHead(204).end();
+    }
     else if (path === '/api/v1/supplier/products') response.end(JSON.stringify([
       { id: 'a', title: 'کیف دستی', brand: 'آبی', stock: 5, supplierBaseCost: 50, reviewsCount: 1, rating: 5 },
       { id: 'b', title: 'کفش سفید', stock: 2, supplierBaseCost: 80 },
@@ -144,10 +176,21 @@ test('supplier sections, navigation history and daily workflows work on mobile a
     }
     else if (path === '/api/v1/supplier/tickets') response.end('{"tickets":[],"nextCursor":"","hasMore":false}');
     else if (path === '/api/v1/supplier/settlement/balance') response.end(JSON.stringify({ available }));
+    else if (path === '/api/v1/supplier/settlement/accounts' && request.method === 'POST') {
+      let body = '';
+      for await (const chunk of request) body += chunk;
+      const account = JSON.parse(body);
+      accountWrites.push(account);
+      const saved = { id: `account-${accounts.length + 1}`, account_holder: account.account_holder, bank_name: 'بانک نمونه', card_last4: account.card_number.slice(-4), shaba_last4: account.shaba.slice(-4) };
+      accounts.unshift(saved);
+      response.writeHead(201);
+      response.end(JSON.stringify(saved));
+    }
+    else if (path === '/api/v1/supplier/settlement/accounts') response.end(JSON.stringify(accounts));
     else if (path === '/api/v1/supplier/settlement/request') {
       let body = '';
       for await (const chunk of request) body += chunk;
-      payoutAttempts.push({ key: request.headers['idempotency-key'], amount: JSON.parse(body).amount });
+      payoutAttempts.push({ key: request.headers['idempotency-key'], body: JSON.parse(body) });
       if (payoutAttempts.length === 1) {
         available = 0;
         response.statusCode = 503;
@@ -363,21 +406,79 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await page.waitForSelector('dialog[open]', { hidden: true });
       checkpoint = 'testing demand insight and opening a proposal';
       await openSection('demand-insight');
+      await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('کفش سفید'));
+      await page.type('main input[type="search"]', 'كيف');
+      await page.waitForFunction(() => {
+        const content = document.querySelector('main')?.innerText ?? '';
+        return content.includes('کیف دستی مدل کتان') && !content.includes('کفش سفید');
+      });
+      await page.type('main input[type="search"]', ' ناموجود');
+      await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('نتیجه‌ای با این فیلتر پیدا نشد'));
+      await click('پاک‌کردن فیلتر');
+      assert.equal(await page.evaluate(() => document.activeElement?.matches('main input[type="search"]')), true);
+      await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('کفش سفید'));
+      await click('روند فروش');
+      await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('دورهٔ قبل'));
+      await click('۹۰ روز اخیر');
+      await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('در این بازه داده‌ای برای نمایش وجود ندارد'));
       await click('۷ روز اخیر');
       await page.waitForSelector('main [role="alert"]');
       assert.ok((await page.$eval('main [aria-label="بازهٔ زمانی تقاضا"] button[aria-pressed="true"]', button => button.textContent))?.includes('۷ روز اخیر'));
       await click('تلاش دوباره');
+      await click('فرصت‌های تأمین');
+      await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('کیف چرمی'));
       await click('پیشنهاد کالای جدید');
       assert.equal(new URL(page.url()).searchParams.get('view'), 'propose');
       await page.waitForSelector('section[aria-label="فرم پیشنهاد کالای جدید"]', { visible: true });
+      checkpoint = 'testing empty advertising history and its support link';
+      await openSection('ads');
+      await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('سابقهٔ تبلیغاتی ثبت نشده است'));
+      await click('رفتن به پشتیبانی');
+      assert.equal(new URL(page.url()).searchParams.get('section'), 'support');
+      await page.waitForFunction(() => document.querySelector('main details summary')?.textContent?.includes('پیام تازه به پشتیبانی'));
+      campaignHistory = true;
+      await openSection('ads');
+      await page.waitForFunction(() => [...document.querySelectorAll('main article')].filter(article => article.querySelector('dl')).length === 2);
+      await page.type('main input[type="search"]', 'كيف');
+      await page.waitForFunction(() => {
+        const content = document.querySelector('main')?.innerText ?? '';
+        return content.includes('کیف تابستانی') && content.includes('وضعیت ثبت‌شده') && !content.includes('کفش زمستانی');
+      });
+      await page.type('main input[type="search"]', ' ناموجود');
+      await click('پاک‌کردن جستجو');
+      await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('کفش زمستانی'));
+      assert.deepEqual(campaignMethods, ['GET /api/v1/supplier/campaigns', 'GET /api/v1/supplier/campaigns']);
       checkpoint = 'validating a withdrawal and the account statement';
       await openSection('settlement');
-      await click('ثبت درخواست برداشت');
+      await click('افزودن حساب بانکی');
+      await click('ذخیره حساب بانکی');
       assert.equal(await page.$eval('input[name="holder"]', input => input.getAttribute('aria-invalid')), 'true');
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('name')), 'holder');
       await page.type('input[name="holder"]', 'Test holder');
-      await click('ثبت درخواست برداشت');
+      await click('ذخیره حساب بانکی');
+      assert.equal(await page.$eval('input[name="card"]', input => input.getAttribute('aria-invalid')), 'true');
+      await page.type('input[name="card"]', '۶۰۳۷ ۹۹۱۲ ۳۴۵۶ ۷۸۹۳');
+      await click('ذخیره حساب بانکی');
       assert.equal(await page.$eval('input[name="shaba"]', input => input.getAttribute('aria-invalid')), 'true');
+      await page.type('input[name="shaba"]', 'IR820540102680020817909002');
+      await click('ذخیره حساب بانکی');
+      await page.waitForSelector('input[name="settlement-account"][value="account-1"]');
+      await click('افزودن حساب بانکی');
+      await page.type('input[name="holder"]', 'Second holder');
+      await page.type('input[name="card"]', '6221060000000004');
+      await page.type('input[name="shaba"]', 'IR050170000000123456789012');
+      await click('ذخیره حساب بانکی');
+      await page.waitForSelector('input[name="settlement-account"][value="account-2"]');
+      assert.equal(accountWrites.length, 2);
+      assert.deepEqual(accountWrites[0], { account_holder: 'Test holder', card_number: '6037991234567893', shaba: 'IR820540102680020817909002' });
+      assert.equal(await page.evaluate(() => document.body.innerText.includes('6037991234567893')), false);
+      const cardAppearance = await page.$eval('input[name="settlement-account"] + span', card => ({
+        rounded: parseFloat(getComputedStyle(card).borderRadius) > 0,
+        gradient: getComputedStyle(card).backgroundImage.includes('linear-gradient'),
+        withinViewport: card.getBoundingClientRect().width < document.documentElement.clientWidth,
+      }));
+      assert.deepEqual(cardAppearance, { rounded: true, gradient: true, withinViewport: true });
+      await page.click('label:has(input[name="settlement-account"][value="account-1"])');
       await page.click('#account-statement > summary');
       await page.waitForFunction(() => document.querySelector('main')?.textContent?.includes('هزینهٔ انبارداری'));
       assert.ok((await page.$eval('#account-statement[open]', detail => detail.textContent))?.includes('2026-11-25'));
@@ -386,7 +487,6 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await page.waitForFunction(() => document.querySelector('#account-statement [role="alert"]')?.textContent?.includes('گردش حساب هنگام دریافت تغییر کرد'));
       await click('تلاش دوباره');
       await page.waitForFunction(() => !document.querySelector('#account-statement [role="alert"]'));
-      await page.type('input[name="shaba"]', 'IR820540102680020817909002');
       await page.type('input[name="amount"]', '-۱٬۰۰۰');
       await click('ثبت درخواست برداشت');
       assert.equal(await page.$eval('input[name="amount"]', input => input.getAttribute('aria-invalid')), 'true');
@@ -396,13 +496,16 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await click('ثبت درخواست برداشت');
       await page.waitForFunction(() => document.body.innerText.includes('پاسخ برداشت دریافت نشد'));
       await page.reload();
-      await page.waitForSelector('input[name="holder"]');
-      await page.type('input[name="holder"]', 'Test holder');
-      await page.type('input[name="shaba"]', 'IR820540102680020817909002');
+      await page.waitForSelector('input[name="settlement-account"][value="account-1"]');
+      assert.equal(await page.$('input[name="holder"]'), null);
+      await click('ثبت درخواست برداشت');
+      assert.ok(await page.$eval('#supplier-settlement-account-error', error => error.textContent?.includes('حساب‌های بانکی')));
+      assert.equal(payoutAttempts.length, 1);
+      await page.click('label:has(input[name="settlement-account"][value="account-1"])');
       await page.type('input[name="amount"]', '١٠٠٬٠٠٠');
       await click('ثبت درخواست برداشت');
       await page.waitForFunction(() => document.body.innerText.includes('درخواست برداشتت ثبت شد'));
-      assert.deepEqual(payoutAttempts.map(attempt => attempt.amount), [100000, 100000]);
+      assert.deepEqual(payoutAttempts.map(attempt => attempt.body), [{ amount: 100000, account_id: 'account-1' }, { amount: 100000, account_id: 'account-1' }]);
       assert.ok(payoutAttempts[0].key);
       assert.equal(payoutAttempts[1].key, payoutAttempts[0].key);
       checkpoint = 'retrying the supplier profile';
@@ -412,6 +515,15 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       assert.equal(await page.$('main input'), null);
       await click('تلاش دوباره');
       await page.waitForFunction(() => [...document.querySelectorAll<HTMLInputElement>('main input')].some(input => input.value === 'تهران'));
+      showProfileWarehouses = true;
+      await openSection('overview');
+      await openSection('profile');
+      const makeDefault = 'button[aria-label="انتخاب انبار غرب به‌عنوان انبار پیش‌فرض"]';
+      await page.waitForSelector(makeDefault);
+      assert.equal(await page.$('main #supplier-profile-city'), null);
+      await page.locator(makeDefault).click();
+      await page.waitForFunction(() => [...document.querySelectorAll('main li')].some(row => row.textContent?.includes('انبار غرب') && row.textContent?.includes('پیش‌فرض') && !row.querySelector('button')));
+      assert.equal(defaultWarehouse, 'west');
 
       checkpoint = 'testing the inventory dialog';
       await openSection('inventory');
@@ -432,6 +544,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
             .catch(cause => { throw new Error(`Unable to open ${id} at ${viewport.width}px (${pageErrors.join(', ')})`, { cause }); });
           // Measure the rendered section after fonts and layout settle.
           // Pending requests from a section we left are unrelated to geometry.
+          if (id === 'demand-insight' || id === 'ads') await page.waitForSelector('main input[type="search"]', { visible: true });
           await page.waitForFunction(() => document.fonts.status === 'loaded', { timeout: 4000 });
           await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${id} overflows at ${viewport.width}px`);

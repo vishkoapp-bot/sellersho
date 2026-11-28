@@ -369,34 +369,38 @@ type SupplierOriginWarehouse struct {
 	TapinCityID     int
 }
 
-// GetSupplierWarehouseGeo reads one warehouse's Tapin geo ids.
+// GetSupplierWarehouseGeo resolves one recorded pickup location.
 func (r *TapinRepository) GetSupplierWarehouseGeo(ctx context.Context, warehouseID string) (*SupplierOriginWarehouse, error) {
+	return r.readSupplierWarehouseGeo(ctx, `WHERE id=$1`, warehouseID)
+}
+
+// GetSupplierDefaultWarehouseGeo prefers the selected default, falling back
+// to the oldest active warehouse for suppliers without a preference.
+func (r *TapinRepository) GetSupplierDefaultWarehouseGeo(ctx context.Context, supplierID string) (*SupplierOriginWarehouse, error) {
+	return r.readSupplierWarehouseGeo(ctx, `WHERE supplier_id=$1 AND is_active
+		ORDER BY is_default DESC, created_at, id LIMIT 1`, supplierID)
+}
+
+func (r *TapinRepository) readSupplierWarehouseGeo(ctx context.Context, where, id string) (*SupplierOriginWarehouse, error) {
 	var w SupplierOriginWarehouse
-	err := r.db.QueryRowContext(ctx,
-		`SELECT id, COALESCE(name, ''), COALESCE(tapin_province_id, 0), COALESCE(tapin_city_id, 0)
-		 FROM supplier_warehouses WHERE id = $1`, warehouseID).Scan(&w.ID, &w.Name, &w.TapinProvinceID, &w.TapinCityID)
+	var province, city string
+	err := r.db.QueryRowContext(ctx, `SELECT id, COALESCE(name, ''), COALESCE(tapin_province_id, 0),
+		COALESCE(tapin_city_id, 0), COALESCE(province_name, ''), COALESCE(city_name, '')
+		FROM supplier_warehouses `+where, id).Scan(&w.ID, &w.Name, &w.TapinProvinceID, &w.TapinCityID, &province, &city)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("load supplier warehouse geo: %w", err)
 	}
-	return &w, nil
-}
-
-// GetSupplierDefaultWarehouseGeo returns the supplier's first active
-// warehouse (the same fallback order_repo uses for origin display).
-func (r *TapinRepository) GetSupplierDefaultWarehouseGeo(ctx context.Context, supplierID string) (*SupplierOriginWarehouse, error) {
-	var w SupplierOriginWarehouse
-	err := r.db.QueryRowContext(ctx,
-		`SELECT id, COALESCE(name, ''), COALESCE(tapin_province_id, 0), COALESCE(tapin_city_id, 0)
-		 FROM supplier_warehouses WHERE supplier_id = $1 AND is_active = TRUE
-		 ORDER BY created_at ASC LIMIT 1`, supplierID).Scan(&w.ID, &w.Name, &w.TapinProvinceID, &w.TapinCityID)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("load supplier default warehouse geo: %w", err)
+	if (w.TapinProvinceID <= 0 || w.TapinCityID <= 0) && province != "" && city != "" {
+		pid, cid, matched, err := r.ResolveDestinationGeo(ctx, province, city)
+		if err != nil {
+			return nil, err
+		}
+		if matched && (w.TapinProvinceID == 0 || w.TapinProvinceID == pid) && (w.TapinCityID == 0 || w.TapinCityID == cid) {
+			w.TapinProvinceID, w.TapinCityID = pid, cid
+		}
 	}
 	return &w, nil
 }
@@ -457,7 +461,7 @@ func (r *TapinRepository) ResolveDestinationGeo(ctx context.Context, provinceNam
 	var payload []byte
 	qerr := r.db.QueryRowContext(ctx,
 		`SELECT payload FROM tapin_geo_snapshots WHERE kind = 'tree'`).Scan(&payload)
-	if qerr == sql.ErrNoRows || len(payload) == 0 {
+	if qerr == sql.ErrNoRows {
 		return 0, 0, false, nil
 	}
 	if qerr != nil {

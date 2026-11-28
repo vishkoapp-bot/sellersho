@@ -40,7 +40,7 @@ func TestSupplierProfileWriteRequiresManagement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	member, err := repo.CreateMember(ctx, supplier.ID, owner.ID, "Inventory member", "inventory-"+suffix, fmt.Sprintf("09%09d", time.Now().UnixNano()%1e9), "FixturePassword!", "operations")
+	member, err := repo.CreateMember(ctx, supplier.ID, owner.ID, "Inventory member", "inventory-"+suffix, fmt.Sprintf("09%09d", time.Now().UnixNano()%1e9), "operations")
 	if err != nil {
 		t.Fatal(err)
 	}

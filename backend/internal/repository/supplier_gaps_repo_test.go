@@ -234,7 +234,7 @@ func TestCreateMemberGrantsSupplierCapabilityImmediately(t *testing.T) {
 		t.Fatalf("seed supplier: %v", err)
 	}
 
-	member, err := repo.CreateMember(ctx, "sup-team", ownerID, "Member One", "memberone", "09120000002", "password123", "orders")
+	member, err := repo.CreateMember(ctx, "sup-team", ownerID, "Member One", "memberone", "09120000002", "orders")
 	if err != nil {
 		t.Fatalf("CreateMember: %v", err)
 	}

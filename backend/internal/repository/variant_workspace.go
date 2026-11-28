@@ -15,25 +15,26 @@ import (
 var ErrVariantWorkspaceConflict = errors.New("variant_workspace_conflict")
 
 type SupplierWorkspaceVariant struct {
-	ID                  string `json:"id"`
-	ProductID           string `json:"productId"`
-	Title               string `json:"title"`
-	Name                string `json:"name"`
-	SPNC                string `json:"spnc"`
-	Sellable            int    `json:"sellable"`
-	Reserved            int    `json:"reserved"`
-	Cost                *int64 `json:"cost"`
-	ProductCost         int64  `json:"productCost"`
-	PendingCost         *int64 `json:"pendingCost,omitempty"`
-	PendingClear        bool   `json:"pendingClear,omitempty"`
-	Active              bool   `json:"active"`
-	CanEditStock        bool   `json:"canEditStock"`
-	StockOriginRequired bool   `json:"stockOriginRequired,omitempty"`
-	Weight              *int   `json:"weight"`
-	LengthMM            *int   `json:"lengthMm"`
-	WidthMM             *int   `json:"widthMm"`
-	HeightMM            *int   `json:"heightMm"`
-	CanEditCost         bool   `json:"canEditCost"`
+	ID                  string  `json:"id"`
+	ProductID           string  `json:"productId"`
+	Title               string  `json:"title"`
+	Name                string  `json:"name"`
+	SPNC                string  `json:"spnc"`
+	Sellable            int     `json:"sellable"`
+	Reserved            int     `json:"reserved"`
+	Cost                *int64  `json:"cost"`
+	ProductCost         int64   `json:"productCost"`
+	PendingCost         *int64  `json:"pendingCost,omitempty"`
+	PendingClear        bool    `json:"pendingClear,omitempty"`
+	Active              bool    `json:"active"`
+	CanEditStock        bool    `json:"canEditStock"`
+	OriginWarehouseID   *string `json:"originWarehouseId,omitempty"`
+	StockOriginRequired bool    `json:"stockOriginRequired,omitempty"`
+	Weight              *int    `json:"weight"`
+	LengthMM            *int    `json:"lengthMm"`
+	WidthMM             *int    `json:"widthMm"`
+	HeightMM            *int    `json:"heightMm"`
+	CanEditCost         bool    `json:"canEditCost"`
 }
 
 func (r *SupplierRepository) ListWorkspaceVariants(ctx context.Context, supplierID string, canStock, canPrice bool) ([]SupplierWorkspaceVariant, error) {
@@ -48,7 +49,7 @@ func (r *SupplierRepository) ListWorkspaceVariants(ctx context.Context, supplier
 		SELECT v.id,p.id,p.title,v.variant_name,v.spnc,
 		       COALESCE(q.sellable,0),COALESCE(q.reserved,0),v.supplier_base_cost,p.supplier_base_cost,
 		       pi.new_reference,COALESCE(pi.clear_on_approve,FALSE),
-		       v.weight_grams,v.length_mm,v.width_mm,v.height_mm,
+		       v.weight_grams,v.length_mm,v.width_mm,v.height_mm,p.origin_supplier_warehouse_id,
 		       p.is_active AND v.is_active,
 		       $2 AND v.inventory_mode='tracked' AND COALESCE(origin.is_active,FALSE),
 		       $2 AND v.inventory_mode='tracked' AND NOT COALESCE(origin.is_active,FALSE)
@@ -70,7 +71,7 @@ func (r *SupplierRepository) ListWorkspaceVariants(ctx context.Context, supplier
 		var row SupplierWorkspaceVariant
 		if err := rows.Scan(&row.ID, &row.ProductID, &row.Title, &row.Name, &row.SPNC,
 			&row.Sellable, &row.Reserved, &row.Cost, &row.ProductCost,
-			&row.PendingCost, &row.PendingClear, &row.Weight, &row.LengthMM, &row.WidthMM, &row.HeightMM, &row.Active, &row.CanEditStock, &row.StockOriginRequired); err != nil {
+			&row.PendingCost, &row.PendingClear, &row.Weight, &row.LengthMM, &row.WidthMM, &row.HeightMM, &row.OriginWarehouseID, &row.Active, &row.CanEditStock, &row.StockOriginRequired); err != nil {
 			return nil, err
 		}
 		row.CanEditCost = canPrice

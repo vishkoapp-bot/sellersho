@@ -4,6 +4,8 @@ export interface VariantEdit {
   cost?: number | null;
   visible?: boolean;
   margin?: number | null;
+  weight?: number | null;
+  dimensions?: string | null;
   reason?: string;
 }
 export type VariantField = Exclude<keyof VariantEdit, 'reason'>;
@@ -43,7 +45,7 @@ const headers = {
   supplier: ['variant_id', 'stock', 'base_cost', 'reason'],
   seller: ['variant_id', 'visibility', 'margin_pct'],
 };
-const editFields: VariantField[] = ['stock', 'cost', 'visible', 'margin'];
+const editFields: VariantField[] = ['stock', 'cost', 'visible', 'margin', 'weight', 'dimensions'];
 type CellRow = { line: number; cells: string[] };
 
 export function variantNumericInput(value: string): string {
@@ -92,7 +94,7 @@ function csvRecords(text: string) {
   return records.filter(row => row.cells.some(value => value.trim()));
 }
 
-export function parseVariantEdit(input: Partial<Record<'stock' | 'base_cost' | 'visibility' | 'margin_pct' | 'reason', string>>): VariantEdit {
+export function parseVariantEdit(input: Partial<Record<'stock' | 'base_cost' | 'visibility' | 'margin_pct' | 'reason' | 'weight' | 'length' | 'width' | 'height', string>>): VariantEdit {
   const edit: VariantEdit = {};
   for (const [header, field, label] of [
     ['stock', 'stock', 'موجودی'],
@@ -109,6 +111,22 @@ export function parseVariantEdit(input: Partial<Record<'stock' | 'base_cost' | '
         && number >= (field === 'stock' ? 0 : 1) && (field !== 'stock' || number <= 2147483647);
     if (!valid) throw new Error(label + ' معتبر نیست.');
     edit[field] = number;
+  }
+  const weight = variantNumericInput(input.weight ?? '');
+  if (weight === 'inherit') edit.weight = null;
+  else if (weight) {
+    const value = Number(weight);
+    if (!/^\d+$/.test(weight) || !Number.isSafeInteger(value) || value < 1 || value > 100000) throw new Error('وزن باید بین ۱ و ۱۰۰٬۰۰۰ گرم باشد.');
+    edit.weight = value;
+  }
+  const dimensions = [input.length, input.width, input.height].map(value => variantNumericInput(value ?? ''));
+  if (dimensions.every(value => value === 'inherit')) edit.dimensions = null;
+  else if (dimensions.some(Boolean)) {
+    const values = dimensions.map(Number);
+    if (dimensions.some(value => !/^\d+$/.test(value)) || values.some(value => value < 1 || value > 300)) {
+      throw new Error('طول، عرض و ارتفاع را کامل وارد کنید (هر کدام ۱ تا ۳۰۰ سانتی‌متر).');
+    }
+    edit.dimensions = values.map(value => value * 10).join('×');
   }
   const visibility = input.visibility?.trim().toLowerCase();
   if (visibility) {
@@ -183,7 +201,8 @@ export function previewVariantEdits(inputs: VariantEditInput[], rows: VariantBas
       else if ((frequencies.get(input.id) ?? 0) > 1) error = 'این شناسه در فایل تکراری است.';
       else if (!editFields.some(field => edit[field] !== undefined)) error = 'برای این تنوع تغییری وارد نشده است.';
       else if (role === 'supplier') {
-        if ((edit.stock !== undefined && current.canEditStock === false) || (edit.cost !== undefined && current.canEditCost === false)) {
+        if ((edit.stock !== undefined && current.canEditStock === false) || (edit.cost !== undefined && current.canEditCost === false)
+          || ((edit.weight !== undefined || edit.dimensions !== undefined) && !current.canEditCost)) {
           error = 'مجوز یا شرایط ویرایش این تنوع فراهم نیست.';
         } else if (edit.stock !== undefined && (!edit.reason || edit.reason.length > 500)) error = 'علت اصلاح موجودی را در حداکثر ۵۰۰ نویسه وارد کنید.';
       } else if (current.canEditSeller === false) error = 'این تنوع در فروشگاه قابل ویرایش نیست.';

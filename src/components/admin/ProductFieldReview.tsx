@@ -5,6 +5,7 @@ import type { ProposedProduct } from '../../types';
 import { formatPrice, toPersianDigits } from '../../utils/formatters';
 import { pointerValue, schemaReviewCaption, selectionReviewChoices, skuReviewLabel, cartLimitCorrectionValue } from '../../utils/productReview';
 import { SupplierProductStructuralCorrection } from '../supplier/SupplierProductStructuralCorrection';
+import { reviewImageSource, SupplierReviewImages, SupplierReviewImageEditor } from '../supplier/SupplierReviewImages';
 export { pointerValue } from '../../utils/productReview';
 const labels: Record<string, string> = { title: 'نام کالا', brand: 'برند', noBrand: 'بدون برند', description: 'توضیحات', specs: 'مشخصات فنی', categorySlug: 'دسته‌بندی', categoryAttributes: 'ویژگی‌های دسته', nicheIds: 'موضوع کالا', barcode: 'بارکد', warranty: 'گارانتی', imageUrl: 'تصویر اصلی', imageUrls: 'تصاویر', stock: 'موجودی', supplierBaseCost: 'قیمت عمده (تومان)', supplier_base_cost: 'قیمت عمده (تومان)', variants: 'تنوع', variant_name: 'نام تنوع', attributes: 'ویژگی', productType: 'نوع محصول', fulfillmentMethod: 'روش ارسال', supplierWarehouseId: 'انبار تأمین‌کننده', weightGrams: 'وزن (گرم)', lengthMm: 'طول (میلی‌متر)', widthMm: 'عرض (میلی‌متر)', heightMm: 'ارتفاع (میلی‌متر)', packagingLengthMm: 'طول بسته', packagingWidthMm: 'عرض بسته', packagingHeightMm: 'ارتفاع بسته', preparationDays: 'آماده‌سازی (روز)', isOriginal: 'اصالت کالا', requestedAttributes: 'ویژگی پیشنهادی', colorId: 'رنگ', brandId: 'برند' };
 Object.assign(labels, { category: labels.categorySlug, supplier_base_cost: labels.supplierBaseCost, supplier_warranty: labels.warranty, preparation_days: labels.preparationDays, images: labels.imageUrls, image: labels.imageUrl, image_url: labels.imageUrl, is_original: labels.isOriginal, niche_ids: labels.nicheIds, length_mm: labels.lengthMm, width_mm: labels.widthMm, height_mm: labels.heightMm, weight_grams: labels.weightGrams, warehouse: 'انبار', suggested_platform_margin: 'حاشیه پیشنهادی پلتفرم', color: 'رنگ', size: 'سایز' });
@@ -18,7 +19,10 @@ export type ReviewField = {
 };
 const valueLabels: Record<string, string> = { simple: 'تکی', variable: 'متغیر', warehouse: 'انبار مرکزی', supplier_direct: 'ارسال مستقیم' };
 const shown = (value: any): string => value === null || value === undefined ? 'ثبت نشده' : typeof value === 'boolean' ? value ? 'بله' : 'خیر' : Array.isArray(value) ? value.map(shown).join('، ') : typeof value === 'object' ? Object.keys(value).length ? Object.entries(value).map(([k, v]) => `${labels[k] || k}: ${shown(v)}`).join('\n') : 'ثبت نشده' : (typeof value === 'string' && Object.prototype.hasOwnProperty.call(valueLabels, value) ? valueLabels[value] : String(value));
-export const isImageReviewField = (fieldKey: string) => /^\/(?:imageUrls|images)\/\d+$|^\/(?:imageUrl|image_url|image)$/.test(fieldKey);
+export const isImageReviewField = (fieldKey: string) =>
+    /^\/(?:variants\/[^/]+\/)?(?:(?:imageUrls|images)\/\d+|imageUrl|image_url|image)$/.test(fieldKey);
+const isImageCollectionReviewField = (fieldKey: string) =>
+    /^\/(?:variants\/[^/]+\/)?(?:imageUrls|images)$/.test(fieldKey);
 /** Pure grouping helper: maps a review field key to its review section. */
 export function fieldSection(fieldKey: string): { id: string; title: string } {
     if (isImageReviewField(fieldKey))
@@ -171,7 +175,7 @@ function ReviewImage({ src, alt }: { src: string; alt: string }) {
 /** Displayable URL for an image review field, or null when its value is not a viewable image. */
 export function imageFieldUrl(field: ReviewField, refs: any): string | null {
     const value = displayReference(field, refs) ?? field.value;
-    return typeof value === 'string' && /^(https?:\/\/|\/static\/)/.test(value) ? value : null;
+    return reviewImageSource(value);
 }
 export function ImageGallery({ fields, refs, title, disabled, readOnly, onDecision, onReason }: {
     fields: ReviewField[];
@@ -243,11 +247,13 @@ export function FieldValue({ field, refs = {} }: { field: ReviewField; refs?: an
         {(variant.supplier_base_cost ?? variant.supplierBaseCost) != null && <p>قیمت عمده: {Number(variant.supplier_base_cost ?? variant.supplierBaseCost).toLocaleString('fa-IR')} تومان</p>}
       </li>)}</ul>;
     }
-    if (isImageReviewField(field.field_key) && typeof value === 'string' && /^(https?:\/\/|\/static\/)/.test(value)) {
+    if (isImageCollectionReviewField(field.field_key)) return <SupplierReviewImages value={value} />;
+    const image = isImageReviewField(field.field_key) ? reviewImageSource(value) : null;
+    if (image) {
       const match = field.field_key.match(/(\d+)$/);
       const num = match ? Number(match[1]) + 1 : 1;
       const alt = refs.proposal?.title ? `تصویر ${num} — ${refs.proposal.title}` : `تصویر کالا ${num}`;
-      return <ReviewImage src={value} alt={alt} />;
+      return <ReviewImage src={image} alt={alt} />;
     }
     return <ExpandableText text={typeof value === 'number' ? value.toLocaleString('fa-IR') : shown(value)} />;
 }
@@ -533,7 +539,9 @@ export function SupplierGranularFeedback({ proposal, fields: initial, onClose, o
     const managedStructural = proposal.schemaVersion === 2 && proposal.productSchema && rejected.some(field => isManaged(field.field_key));
     const changed={...Object.fromEntries(Object.entries(edits).filter(([key,value])=>JSON.stringify(value)!==JSON.stringify(pointerValue(proposal,key)))),...structuralEdits};
     const renderField=(f:ReviewField)=>(<article data-field-key={f.field_key} key={f.field_key} className={`rounded-2xl border p-4 space-y-3 ${f.decision === 'rejected' ? 'border-amber-200 bg-white shadow-sm' : 'border-slate-200 bg-slate-50'}`}><h4 className="text-xs font-bold">{fieldCaption(f, refs)}</h4><div className="rounded-xl bg-slate-50 p-3"><p className="text-[11px] font-bold text-slate-500 mb-1">مقدار فعلی</p><FieldValue field={f} refs={refs}/></div><p className="text-xs">{f.decision === 'approved' ? 'تأیید شده' : f.decision === 'rejected' ? 'نیاز به اصلاح' : 'در انتظار بازبینی'}</p>{f.decision === 'rejected' && <><div className="rounded-xl border border-amber-200 bg-amber-50 p-3"><p className="text-xs font-bold text-amber-900 mb-1">نظر بازبین</p><p className="text-sm leading-7 text-amber-950">{f.reason}</p></div><p className="text-xs font-bold">مقدار اصلاح‌شده</p>{managedStructural && isManaged(f.field_key) ? <p className="text-xs text-violet-800 leading-7">این مورد را در فرم یکپارچهٔ ویژگی‌ها و ترکیب‌ها در پایین اصلاح کنید.</p> : fieldChoices(f, refs).length || /^\/variants\/[^/]+\/selection\/[^/]+$/.test(f.field_key) ? <select aria-label={fieldCaption(f, refs)} disabled={busy} className="w-full border rounded-lg p-2 text-sm" value={String(edits[f.field_key] ?? f.value ?? '')} onChange={e => { const selected = fieldChoices(f, refs).find(v => String(v.value) === e.target.value); if (selected)
-        setEdits(p => ({ ...p, [f.field_key]: selected.value })); }}><option value={String(f.value ?? '')}>{shown(displayReference(f, refs) ?? f.value)}</option>{fieldChoices(f, refs).filter(v => String(v.value) !== String(f.value ?? '')).map(v => <option key={String(v.value)} value={String(v.value)}>{v.label}</option>)}</select> : typeof f.value === 'boolean' ? <select aria-label={fieldCaption(f, refs)} value={String(edits[f.field_key] ?? f.value)} onChange={e => setEdits(p => ({ ...p, [f.field_key]: e.target.value === 'true' }))}><option value="true">بله</option><option value="false">خیر</option></select> : <textarea aria-label={fieldCaption(f, refs)} disabled={busy} rows={f.field_key === '/description' ? 6 : 2} className="w-full border border-slate-300 rounded-xl p-3 text-sm leading-7 focus:border-violet-500 outline-none" value={texts[f.field_key] ?? (typeof f.value === 'object' ? '' : String(f.value ?? ''))} onChange={e => { const text = e.target.value; setTexts(p => ({ ...p, [f.field_key]: text })); let value: any = text; if (/^\/variants\/[^/]+\/(min_cart_qty|max_cart_qty)$/.test(f.field_key)) value = cartLimitCorrectionValue(f.field_key, text); else if (typeof f.value === 'number' || /^\/(packagingLengthMm|packagingWidthMm|packagingHeightMm)$/.test(f.field_key))
+        setEdits(p => ({ ...p, [f.field_key]: selected.value })); }}><option value={String(f.value ?? '')}>{shown(displayReference(f, refs) ?? f.value)}</option>{fieldChoices(f, refs).filter(v => String(v.value) !== String(f.value ?? '')).map(v => <option key={String(v.value)} value={String(v.value)}>{v.label}</option>)}</select> : isImageReviewField(f.field_key) || isImageCollectionReviewField(f.field_key) ?
+      <SupplierReviewImageEditor value={edits[f.field_key] ?? f.value} disabled={busy}
+        single={isImageReviewField(f.field_key)} onChange={images => setEdits(previous => ({ ...previous, [f.field_key]: isImageReviewField(f.field_key) ? images[0] : images }))} /> : typeof f.value === 'boolean' ? <select aria-label={fieldCaption(f, refs)} value={String(edits[f.field_key] ?? f.value)} onChange={e => setEdits(p => ({ ...p, [f.field_key]: e.target.value === 'true' }))}><option value="true">بله</option><option value="false">خیر</option></select> : <textarea aria-label={fieldCaption(f, refs)} disabled={busy} rows={f.field_key === '/description' ? 6 : 2} className="w-full border border-slate-300 rounded-xl p-3 text-sm leading-7 focus:border-violet-500 outline-none" value={texts[f.field_key] ?? (typeof f.value === 'object' ? '' : String(f.value ?? ''))} onChange={e => { const text = e.target.value; setTexts(p => ({ ...p, [f.field_key]: text })); let value: any = text; if (/^\/variants\/[^/]+\/(min_cart_qty|max_cart_qty)$/.test(f.field_key)) value = cartLimitCorrectionValue(f.field_key, text); else if (typeof f.value === 'number' || /^\/(packagingLengthMm|packagingWidthMm|packagingHeightMm)$/.test(f.field_key))
         value = text === '' ? '' : Number(text.replace(/[۰-۹]/g, c => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))));
     else if (f.value && typeof f.value === 'object')
         value = Array.isArray(f.value) ? text.split('\n').filter(Boolean) : Object.fromEntries(text.split('\n').map(l => { const i = l.indexOf(':'); return i < 0 ? [l, ''] : [l.slice(0, i).trim(), l.slice(i + 1).trim()]; })); setEdits(p => ({ ...p, [f.field_key]: value })); }} placeholder={f.field_key.endsWith('/max_cart_qty') ? 'خالی بگذارید تا محدودیت تعداد برداشته شود' : 'مقدار اصلاح‌شده'}/>}</>}</article>);

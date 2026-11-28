@@ -1138,55 +1138,24 @@ func (h *SupplierHandlers) HandleUpdateVariantPhysical(w http.ResponseWriter, r 
 		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
 		return
 	}
-	current, err := h.supplierRepo.GetSupplierVariant(r.Context(), supplierID, productID, variantID)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			http.Error(w, `{"error":"variant not found"}`, http.StatusNotFound)
-			return
-		}
-		writeInternalError(w, err)
-		return
-	}
-	// Merge body over stored values; each key accepts a JSON integer
-	// or explicit null (clear). Anything else is a 400.
-	weight, length, width, height := current.WeightGrams, current.LengthMM, current.WidthMM, current.HeightMM
-	for _, f := range []struct {
-		key string
-		dst **int
-	}{
-		{"weightGrams", &weight},
-		{"lengthMm", &length},
-		{"widthMm", &width},
-		{"heightMm", &height},
-	} {
-		msg, present := raw[f.key]
+	patch := make(map[string]*int)
+	for _, key := range []string{"weightGrams", "lengthMm", "widthMm", "heightMm"} {
+		msg, present := raw[key]
 		if !present {
 			continue
 		}
-		if string(msg) == "null" {
-			*f.dst = nil
-			continue
-		}
-		var n int
+		var n *int
 		if err := json.Unmarshal(msg, &n); err != nil {
 			http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
 			return
 		}
-		// Reject non-integers (e.g. 1.5) that Unmarshal into int
-		// would otherwise silently accept via truncation in older
-		// decoders: re-encode and compare the raw text.
-		var f64 float64
-		if err := json.Unmarshal(msg, &f64); err != nil || f64 != float64(n) {
-			http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
-			return
-		}
-		*f.dst = &n
+		patch[key] = n
 	}
-	if err := repository.ValidateVariantPhysicalValues(weight, length, width, height); err != nil {
+	out, err := h.supplierRepo.PatchVariantPhysical(r.Context(), supplierID, productID, variantID, patch)
+	if errors.Is(err, repository.ErrInvalidVariantPhysicalPatch) {
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
 		return
 	}
-	out, err := h.supplierRepo.UpdateVariantPhysical(r.Context(), supplierID, productID, variantID, weight, length, width, height)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			http.Error(w, `{"error":"variant not found"}`, http.StatusNotFound)

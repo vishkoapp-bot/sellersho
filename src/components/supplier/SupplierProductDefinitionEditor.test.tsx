@@ -2,13 +2,25 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { SupplierProductDefinitionEditor, toggleSchemaAttribute, formatSep, parseSep } from './SupplierProductDefinitionEditor';
+import { SupplierProductDefinitionEditor, applyDraftBulkValues, toggleSchemaAttribute, formatSep, parseSep } from './SupplierProductDefinitionEditor';
 import { buildProductMatrix, serializeProductDraft } from '../../services/productModel';
 import type { CatalogProductAttribute, ProductSchema } from '../../types/productSchema';
 
 const color: CatalogProductAttribute = { id: 'color', name: 'رنگ', source: 'color', values: [{ id: 'r', label: 'قرمز' }, { id: 'b', label: 'آبی' }] };
 const size: CatalogProductAttribute = { id: 'size', name: 'سایز', source: 'local', values: [{ id: 's', label: 'کوچک' }, { id: 'm', label: 'متوسط' }] };
 const emptyVariable: ProductSchema = { version: 2, type: 'variable', attributes: [] };
+
+it('applies shared dimensions only to selected editable variants and can restore inheritance', () => {
+  const rows = buildProductMatrix({ ...emptyVariable, attributes: [{ ...color, role: 'axis' }] }, []);
+  const updated = applyDraftBulkValues(rows, 'dimensions', { lengthCm: '20', widthCm: '10', heightCm: '5' },
+    id => id === rows[0].id);
+  assert.equal(updated[0].lengthCm, '20');
+  assert.deepEqual(updated[1], rows[1]);
+  const inherited = applyDraftBulkValues([updated[0], { ...rows[1], selected: false, weightGrams: '80' }],
+    'weight_grams', { weightGrams: '' }, () => true);
+  assert.equal(inherited[1].weightGrams, '80');
+  assert.equal(inherited[0].lengthCm, '20');
+});
 
 it('keeps requested definitions visible and disables approved values in structural correction', () => {
   const schema: ProductSchema = { version: 2, type: 'variable', attributes: [{ id: 'requested:size', name: 'سایز سفارشی', role: 'axis', source: 'requested', values: [{ id: 'requested:s', label: 'کوچک سفارشی' }] }] };

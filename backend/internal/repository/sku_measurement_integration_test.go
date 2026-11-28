@@ -38,6 +38,19 @@ func inv08Bin(t *testing.T, db *sql.DB, warehouse string, volume, weight int) st
 	return bin
 }
 
+func TestSupplierPartialPhysicalPatchPreservesOtherMeasurements(t *testing.T) {
+	db, f, _, _, sku := inv08Task(t, 1)
+	repo := NewSupplierRepository(db)
+	updated, err := repo.PatchVariantPhysical(context.Background(), f.supplier, f.product, sku, map[string]*int{"weightGrams": nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.WeightGrams != nil || updated.LengthMM == nil || *updated.LengthMM != 100 ||
+		updated.WidthMM == nil || *updated.WidthMM != 100 || updated.HeightMM == nil || *updated.HeightMM != 100 {
+		t.Fatalf("clearing weight changed dimensions: %+v", updated)
+	}
+}
+
 func TestINV08DeclaredSKUOverrideCannotUseParentVerification(t *testing.T) {
 	db, f, warehouse, task, _ := inv08Task(t, 1)
 	wh := NewWarehouseRepository(db)

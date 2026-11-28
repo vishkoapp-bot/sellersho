@@ -10,6 +10,7 @@ import { useToast } from '../../context/ToastContext';
 import { normalizePersianText } from '../../utils/routing';
 import { ContextSupportButton } from '../support/ContextSupportButton';
 import { SupplierCartonDetails } from './SupplierCartonDetails';
+import { renderCartonCode128Svg } from '../../vendor/code128';
 import { CheckCircle2, ChevronDown, Package, Printer, RefreshCw, X, Tag } from 'lucide-react';
 
 const SHIPMENT_STATUS_LABELS: Record<string, string> = { draft: "پیش‌نویس", created: "ثبت‌شده", sent: "ارسال‌شده", partially_received: "بخشی رسیده", in_transit: "در راه انبار", received: "به انبار رسید", qc_passed: "کنترل کیفیت: قبول شد", qc_failed: "کنترل کیفیت: رد شد", cancelled: "لغو شده" };
@@ -34,21 +35,45 @@ const printCartonLabel = (shipment: ShipmentLabel) => {
     doc.documentElement.lang = 'fa';
     doc.documentElement.dir = 'rtl';
     doc.title = 'برچسب کارتن محموله — سلرشو';
-    doc.body.style.cssText = 'padding: 8mm 6mm; text-align: center; font-family: Tahoma, sans-serif';
+    const styles = doc.createElement('style');
+    styles.textContent = `
+      @page { size: 100mm 70mm; margin: 4mm; }
+      * { box-sizing: border-box; }
+      body { margin: 0; color: #111; font: 10pt Tahoma, Arial, sans-serif; }
+      main { max-width: 92mm; margin: 0 auto; border: 1.5pt solid #111; border-radius: 3mm; padding: 4mm; break-inside: avoid; }
+      header { display: flex; justify-content: space-between; align-items: baseline; gap: 3mm; border-bottom: .6pt solid #111; padding-bottom: 2mm; }
+      h1, p { margin: 0; }
+      h1 { font-size: 12pt; }
+      strong { display: block; margin-top: 3mm; text-align: center; font: bold 24pt monospace; letter-spacing: .12em; overflow-wrap: anywhere; }
+      .barcode { display: block; margin: 1mm auto 2mm; max-width: 68mm; }
+      footer { display: grid; gap: 1mm; border-top: .6pt solid #111; padding-top: 2mm; text-align: center; font-size: 9pt; line-height: 1.5; }
+    `;
+    doc.head.append(styles);
     const label = doc.createElement('main');
-    label.style.cssText = 'border: 3px solid #000; padding: 14px 12px';
+    const header = doc.createElement('header');
     const heading = doc.createElement('h1');
-    heading.style.fontSize = '16px';
-    heading.textContent = 'کد کارتن محموله';
+    heading.textContent = 'برچسب محموله انبار';
+    const brand = doc.createElement('span');
+    brand.textContent = 'سلرشو';
+    header.append(heading, brand);
     const code = doc.createElement('strong');
     code.dir = 'ltr';
-    code.style.cssText = 'font: 800 40px monospace; letter-spacing: 0.1em; overflow-wrap: anywhere';
     code.textContent = shipment.shipment_code;
+    label.append(header, code);
+    const barcodeSvg = renderCartonCode128Svg(shipment.shipment_code);
+    if (barcodeSvg) {
+      const barcode = doc.createElement('div');
+      barcode.className = 'barcode';
+      barcode.innerHTML = barcodeSvg;
+      label.append(barcode);
+    }
     const meta = doc.createElement('p');
     meta.textContent = `${(shipment.item_count ?? 0).toLocaleString('fa-IR')} تنوع${created ? ` · ${created}` : ''}`;
     const instruction = doc.createElement('p');
     instruction.textContent = 'این برچسب را روی سطح بیرونی کارتن بچسبانید.';
-    label.append(heading, code, meta, instruction);
+    const footer = doc.createElement('footer');
+    footer.append(meta, instruction);
+    label.append(footer);
     doc.body.append(label);
     win.focus();
     win.print();

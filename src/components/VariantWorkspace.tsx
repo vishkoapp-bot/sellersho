@@ -32,7 +32,7 @@ type FormFields = Parameters<typeof parseVariantEdit>[0];
 const buttonClass = 'min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 const supplierActionClass = 'min-h-11 rounded-xl bg-brand-deep px-3 text-xs font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50';
 const controlClass = 'min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 focus:border-blue-500 focus:outline-none';
-const labels: Record<VariantField, string> = { stock: 'موجودی', cost: 'قیمت عمده', visible: 'نمایش', margin: 'درصد سود' };
+const labels: Record<VariantField, string> = { stock: 'موجودی', cost: 'قیمت عمده', visible: 'نمایش', margin: 'درصد سود', weight: 'وزن', dimensions: 'ابعاد' };
 const outcomeTone = { saved: 'text-emerald-700', pending: 'text-amber-800', error: 'text-rose-700', conflict: 'text-rose-700' };
 
 const money = (value: number | null | undefined) => value == null || value <= 0 ? '—' : formatPrice(value) + ' تومان';
@@ -49,6 +49,8 @@ const editable = (row: WorkspaceRow, role: VariantWorkspaceRole) =>
   !row.summary && (role === 'supplier' ? row.canEditStock || row.canEditCost : row.canEditSeller);
 
 function formatEditValue(field: VariantField, value: WorkspaceRow[VariantField]) {
+  if (field === 'weight') return value == null ? 'ارث از کالا' : count(Number(value)) + ' گرم';
+  if (field === 'dimensions') return value == null ? 'ارث از کالا' : String(value).split('×').map(mm => toPersianDigits(Number(mm) / 10)).join(' × ') + ' سانتی‌متر';
   if (value == null) return field === 'cost' ? 'ارث‌بری از کالا' : field === 'margin' ? 'پیش‌فرض مجاز' : '—';
   if (field === 'visible') return value ? 'نمایش' : 'پنهان';
   if (field === 'stock') return count(Number(value));
@@ -336,6 +338,27 @@ export function VariantWorkspace({
                 {canCost && <label className="text-xs font-bold text-slate-800">قیمت عمده (تومان)
                   <input className={controlClass + ' mt-1'} placeholder="مبلغ یا inherit" value={form.base_cost ?? ''} onChange={event => { setForm({ ...form, base_cost: event.target.value }); setPreview([]); }} />
                 </label>}
+                {canCost && <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 sm:col-span-2">
+                  <p className="text-xs font-bold text-slate-800">وزن و ابعاد تنوع</p>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {([['weight', 'وزن (گرم)'], ['length', 'طول (سانتی‌متر)'], ['width', 'عرض (سانتی‌متر)'], ['height', 'ارتفاع (سانتی‌متر)']] as const).map(([field, label]) => (
+                      <label key={field} className="min-w-0 text-xs font-bold text-slate-800">{label}
+                        <input inputMode="numeric" className={controlClass + ' mt-1'} value={form[field] === 'inherit' ? '' : form[field] ?? ''}
+                          placeholder={form[field] === 'inherit' ? 'ارث از کالا' : 'بدون تغییر'}
+                          onChange={event => { setForm({ ...form, [field]: event.target.value }); setPreview([]); }} />
+                      </label>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" aria-pressed={form.weight === 'inherit'} className={buttonClass}
+                      onClick={() => { setForm({ ...form, weight: form.weight === 'inherit' ? '' : 'inherit' }); setPreview([]); }}>ارث‌بری وزن از کالا</button>
+                    <button type="button" aria-pressed={form.length === 'inherit' && form.width === 'inherit' && form.height === 'inherit'} className={buttonClass}
+                      onClick={() => {
+                        const value = form.length === 'inherit' && form.width === 'inherit' && form.height === 'inherit' ? '' : 'inherit';
+                        setForm({ ...form, length: value, width: value, height: value }); setPreview([]);
+                      }}>ارث‌بری ابعاد از کالا</button>
+                  </div>
+                </div>}
                 {role === 'seller' && <label className="text-xs font-bold text-slate-800">نمایش در فروشگاه
                   <select className={controlClass + ' mt-1'} value={form.visibility ?? ''} onChange={event => { setForm({ ...form, visibility: event.target.value }); setPreview([]); }}>
                     <option value="">بدون تغییر</option><option value="visible">نمایش</option><option value="hidden">پنهان</option>

@@ -10,6 +10,8 @@ async function load(signal: AbortSignal): Promise<WorkspaceRow[]> {
   return rows.map(row => ({
     ...row,
     stock: row.sellable,
+    dimensions: row.lengthMm != null && row.widthMm != null && row.heightMm != null
+      ? [row.lengthMm, row.widthMm, row.heightMm].join("×") : null,
     attention: !row.active || row.sellable <= 5 || row.pendingCost != null,
   }));
 }

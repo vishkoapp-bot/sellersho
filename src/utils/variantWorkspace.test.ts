@@ -2,7 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { readSheet } from 'read-excel-file/node';
-import { canRunVariantEdit, parseVariantCSV, parseVariantWorkbookRows, previewVariantEdits, runVariantEdits, VariantEditConflict, writeVariantCSV } from './variantWorkspace';
+import { canRunVariantEdit, parseVariantCSV, parseVariantEdit, parseVariantWorkbookRows, previewVariantEdits, runVariantEdits, VariantEditConflict, writeVariantCSV } from './variantWorkspace';
+
+test('supplier measurement edits preserve skipped fields and reject incomplete or unauthorized changes', async () => {
+  const edit = parseVariantEdit({ weight: '۱٬۲۰۰', length: '۲۰', width: '۱۰', height: '۵' });
+  assert.deepEqual(edit, { weight: 1200, dimensions: '200×100×50' });
+  assert.deepEqual(parseVariantEdit({ weight: 'inherit' }), { weight: null });
+  assert.throws(() => parseVariantEdit({ length: '۲۰', width: '۱۰' }));
+  const inputs = [{ id: 'sku-1', edit, line: 1 }, { id: 'sku-2', edit, line: 2 }];
+  const preview = previewVariantEdits(inputs, [{ id: 'sku-1', canEditCost: true }, { id: 'sku-2', canEditCost: false }], 'supplier');
+  const applied: string[] = [];
+  await runVariantEdits(preview, 'fixture', async (row, field) => {
+    applied.push(row.id + ':' + field);
+    return { message: 'saved' };
+  });
+  assert.deepEqual(applied, ['sku-1:weight', 'sku-1:dimensions']);
+});
 
 const supplierRows = [
   { id: 'sku-1', stock: 7, cost: 1000 },

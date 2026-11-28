@@ -39,6 +39,88 @@ export const TAX_CLASS_OPTIONS: { value: string; label: string }[] = [
 
 type SKUDetailField = 'stock' | 'supplier_base_cost' | 'weight_grams' | 'dimensions' | 'sale_price' | 'image' | 'shipping_class' | 'tax_class';
 
+export function applyDraftBulkValues(
+  rows: DraftProductSKU[], field: SKUDetailField, patch: Partial<DraftProductSKU>,
+  canEdit: (id: string, field: SKUDetailField) => boolean,
+): DraftProductSKU[] {
+  return rows.map(row => row.active && row.selected !== false && canEdit(row.id, field) ? { ...row, ...patch } : row);
+}
+
+const BULK_FIELDS = {
+  supplier_base_cost: { label: 'قیمت عمده (تومان)', inputs: { cost: 'قیمت عمده (تومان)' } },
+  stock: { label: 'موجودی', inputs: { stock: 'تعداد موجودی' } },
+  weight_grams: { label: 'وزن (گرم)', inputs: { weightGrams: 'وزن (گرم)' }, inherits: true, max: 100000 },
+  dimensions: { label: 'ابعاد (سانتی‌متر)', inputs: { lengthCm: 'طول', widthCm: 'عرض', heightCm: 'ارتفاع' }, inherits: true, max: 300 },
+  shipping_class: { label: 'کلاس حمل‌ونقل', inputs: { shippingClass: 'کلاس حمل‌ونقل' }, options: SHIPPING_CLASS_OPTIONS },
+  tax_class: { label: 'کلاس مالیاتی', inputs: { taxClass: 'کلاس مالیاتی' }, options: TAX_CLASS_OPTIONS },
+};
+
+function BulkSKUDetails({ rows, onRows, canEdit }: {
+  rows: DraftProductSKU[];
+  onRows: (rows: DraftProductSKU[]) => void;
+  canEdit: (id: string, field: SKUDetailField) => boolean;
+}) {
+  type Field = keyof typeof BULK_FIELDS;
+  const [choice, setChoice] = useState<Field | ''>('');
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [inherit, setInherit] = useState(false);
+  const [applied, setApplied] = useState(0);
+  const selected = rows.filter(row => row.active && row.selected !== false);
+  const fields = (Object.keys(BULK_FIELDS) as Field[]).filter(field => selected.some(row => canEdit(row.id, field)));
+  if (!fields.length) return null;
+
+  const field = choice && fields.includes(choice) ? choice : '';
+  const config = field ? BULK_FIELDS[field] : null;
+  const inputs = Object.entries(config?.inputs ?? {});
+  const count = field ? selected.filter(row => canEdit(row.id, field)).length : 0;
+  const inherited = !!(config && 'inherits' in config && inherit);
+  const options = config && 'options' in config ? config.options : null;
+  const limit = config && 'max' in config ? config.max : Number.MAX_SAFE_INTEGER;
+  const valid = !!config && (inherited || !!options || inputs.every(([key]) => {
+    const value = values[key];
+    const number = Number(value);
+    return !!value && Number.isSafeInteger(number) && number >= (field === 'stock' ? 0 : 1) && number <= limit;
+  }));
+  const apply = () => {
+    if (!field || !valid) return;
+    const patch = Object.fromEntries(inputs.map(([key]) => [key, inherited ? '' : values[key] ?? '']));
+    onRows(applyDraftBulkValues(rows, field, patch, canEdit));
+    setApplied(count);
+  };
+  const inputClass = 'mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm';
+  return <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+    <label className="block text-xs font-bold text-slate-800">ویرایش گروهی تنوع‌ها
+      <select aria-label="فیلد ویرایش گروهی" value={field} onChange={event => {
+        setChoice(event.target.value as Field | '');
+        setValues({});
+        setInherit(false);
+        setApplied(0);
+      }} className={inputClass}>
+        <option value="">انتخاب فیلد</option>
+        {fields.map(key => <option key={key} value={key}>{BULK_FIELDS[key].label}</option>)}
+      </select>
+    </label>
+    {field && config && <>
+      {'inherits' in config && <label className="flex min-h-11 items-center gap-2 text-xs font-bold">
+        <input type="checkbox" checked={inherit} onChange={event => { setInherit(event.target.checked); setApplied(0); }} />
+        استفاده از مقدار مشترک کالا
+      </label>}
+      {!inherited && <div className="grid gap-2 sm:grid-cols-3">{inputs.map(([key, label]) => (
+        <label key={key} className="min-w-0 text-xs font-bold">{label}
+          {options ? <select value={values[key] ?? ''} className={inputClass} onChange={event => { setValues({ [key]: event.target.value }); setApplied(0); }}>
+            {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select> : <input inputMode="numeric" className={inputClass} value={formatSep(values[key] ?? '')}
+            onChange={event => { setValues({ ...values, [key]: parseSep(event.target.value) }); setApplied(0); }} />}
+        </label>
+      ))}</div>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-slate-700" role="status">{applied > 0 ? 'برای ' + applied.toLocaleString('fa-IR') + ' تنوع اعمال شد.' : count.toLocaleString('fa-IR') + ' تنوع فعال و قابل ویرایش'}</p>
+        <button type="button" disabled={!valid} onClick={apply} className="min-h-11 rounded-xl bg-brand-deep px-3 text-xs font-bold text-white disabled:opacity-40">اعمال گروهی</button>
+      </div>
+    </>}
+  </div>;
+}
+
 // P0/P1(c)/P2(b) per-variant details, collapsed by default so matrix
 // rows stay as compact as today. Shared by the propose form (draft
 // rows) and the published-variants modal (via the same field names).
@@ -186,8 +268,6 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
     const [requestRole, setRequestRole] = useState<'fixed' | 'axis'>('axis');
     const [newOptions, setNewOptions] = useState<Record<string, string>>({});
     const [page, setPage] = useState(0);
-    const [bulkCost, setBulkCost] = useState('');
-    const [bulkStock, setBulkStock] = useState('');
     // P1(b) manual subset: false = build every combination (today's
     // behaviour); true = only the checked rows are created.
     const [manualMode, setManualMode] = useState(false);
@@ -269,7 +349,7 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
  <button type="button" disabled={!schemaEditable || !attributeListEditable} onClick={() => setRequesting(v => !v)} className="text-xs font-bold text-violet-700">+ درخواست ویژگی یا محور موجودنیست</button>
  {requesting && <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2"><p className="text-xs leading-6">مثلاً «سایز» را با مقدارهای S، M و L درخواست کنید. همین حالا در محصول قابل استفاده است و همراه آن بازبینی می‌شود.</p><input aria-label="نام ویژگی پیشنهادی" value={requestName} onChange={e => setRequestName(e.target.value)} placeholder="نام ویژگی، مثلاً سایز" className="w-full rounded-lg border p-2 text-xs"/><textarea aria-label="مقدارهای ویژگی پیشنهادی" value={requestValues} onChange={e => setRequestValues(e.target.value)} placeholder="هر مقدار در یک خط" className="w-full rounded-lg border p-2 text-xs"/>{productType === 'variable' && <select aria-label="نقش ویژگی پیشنهادی" value={requestRole} onChange={e => setRequestRole(e.target.value as 'fixed' | 'axis')} className="rounded-lg border p-2 text-xs"><option value="axis">محور تنوع</option><option value="fixed">ویژگی ثابت</option></select>}<button type="button" onClick={addRequest} className="rounded-lg bg-amber-900 text-white p-2 text-xs">افزودن درخواست به محصول</button></div>}
  <div className="rounded-xl bg-slate-50 border p-3 space-y-2"><p className="text-xs leading-6">{productType === 'simple' ? 'محصول تکی: یک قیمت و موجودی مستقل.' : `${axes.length} محور × مقدارهای انتخاب‌شده = ${count} ترکیب (نمایش تا ${MAX_MATRIX_ROWS}؛ ثبت تا ${MAX_PRODUCT_COMBINATIONS} ترکیب انتخاب‌شده)`}</p>{productType === 'variable' && <div className="flex flex-wrap gap-3 text-xs"><label className="flex gap-1"><input type="radio" name="subset-mode" checked={!manualMode} onChange={() => setManualMode(false)} />همه‌ی ترکیب‌ها ساخته شوند</label><label className="flex gap-1"><input type="radio" name="subset-mode" checked={manualMode} onChange={() => setManualMode(true)} />فقط ترکیب‌هایی که انتخاب می‌کنم ساخته شوند</label></div>}<button type="button" disabled={!skuStructureEditable || loading || count > MAX_MATRIX_ROWS} onClick={generate} className="rounded-xl bg-violet-700 text-white p-3 text-xs font-bold disabled:opacity-40">ساخت / به‌روزرسانی ترکیب‌ها</button>{rows.length > 0 && !matrixCurrent && <p role="status" className="text-xs text-amber-800">ویژگی‌ها تغییر کرده‌اند؛ ترکیب‌ها را به‌روز کنید. قیمت و موجودی ترکیب‌های مشترک حفظ می‌شود.</p>}</div>
- {rows.length > 0 && <>{manualMode && <div className="flex flex-wrap gap-2 items-center text-xs"><button type="button" onClick={() => onRows(rows.map(v => ({ ...v, selected: true })))} className="border rounded-lg p-2">انتخاب همه</button><button type="button" onClick={() => onRows(rows.map(v => ({ ...v, selected: false })))} className="border rounded-lg p-2">پاک کردن انتخاب</button><span className="text-slate-500">{rows.filter(r => r.selected !== false).length} از {rows.length} ترکیب انتخاب شده</span></div>}<div className="flex flex-wrap gap-2 items-center text-xs"><input aria-label="قیمت گروهی" disabled={!rows.some(row => row.active && canEditSKUValue(row.id, 'supplier_base_cost'))} inputMode="numeric" value={formatSep(bulkCost)} onChange={e => setBulkCost(parseSep(e.target.value))} placeholder="قیمت برای همهٔ فعال‌ها" className="min-w-0 flex-1 border rounded-lg p-2"/><input aria-label="موجودی گروهی" disabled={!rows.some(row => row.active && canEditSKUValue(row.id, 'stock'))} inputMode="numeric" value={formatSep(bulkStock)} onChange={e => setBulkStock(parseSep(e.target.value))} placeholder="موجودی برای همهٔ فعال‌ها" className="min-w-0 flex-1 border rounded-lg p-2"/><button type="button" onClick={() => onRows(rows.map(v => v.active ? { ...v, ...(bulkCost.trim() && canEditSKUValue(v.id, 'supplier_base_cost') ? { cost: bulkCost.replace(/[۰-۹]/g, c => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))) } : {}), ...(bulkStock.trim() && canEditSKUValue(v.id, 'stock') ? { stock: bulkStock.replace(/[۰-۹]/g, c => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))) } : {}) } : v))} className="border rounded-lg p-2">اعمال گروهی</button></div>
+ {rows.length > 0 && <>{manualMode && <div className="flex flex-wrap gap-2 items-center text-xs"><button type="button" onClick={() => onRows(rows.map(v => ({ ...v, selected: true })))} className="border rounded-lg p-2">انتخاب همه</button><button type="button" onClick={() => onRows(rows.map(v => ({ ...v, selected: false })))} className="border rounded-lg p-2">پاک کردن انتخاب</button><span className="text-slate-500">{rows.filter(r => r.selected !== false).length} از {rows.length} ترکیب انتخاب شده</span></div>}{productType === 'variable' && <BulkSKUDetails rows={rows} onRows={onRows} canEdit={canEditSKUValue} />}
  <div className="space-y-2">{rows.slice(page * 20, page * 20 + 20).map(row => <article key={row.id} data-sku-id={row.id} className={`rounded-xl border p-3 space-y-2 ${row.active && row.selected !== false ? 'bg-white' : 'bg-slate-100 opacity-70'}`}><div className="flex flex-wrap justify-between gap-2 text-xs"><strong>{row.name}</strong><span className="flex flex-wrap gap-3"><label className="flex gap-2"><input type="checkbox" disabled={!skuStructureEditable} checked={row.selected !== false} aria-label={'ایجاد ترکیب ' + row.name} onChange={e => onRows(rows.map(v => v.id === row.id ? { ...v, selected: e.target.checked } : v))}/>ایجاد شود</label>{productType === 'variable' && <label className="flex gap-2"><input type="radio" name={defaultGroupId} disabled={!skuStructureEditable || row.selected === false || !row.active} checked={row.isDefault === true && row.selected !== false && row.active} aria-label={'تنوع پیش‌فرض ' + row.name} onChange={() => onRows(rows.map(v => ({ ...v, isDefault: v.id === row.id })))} />پیش‌فرض</label>}<label className="flex gap-2"><input type="checkbox" disabled={!skuStructureEditable} checked={row.active} onChange={e => onRows(rows.map(v => v.id === row.id ? { ...v, active: e.target.checked } : v))}/>این ترکیب موجود است</label></span></div>{canEditSKUSelection && axes.length > 0 && <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">{axes.map(axis => <label key={axis.id} className="text-xs">{axis.name}<select aria-label={'انتخاب ' + axis.name + ' برای ' + row.name} disabled={!canEditSKUSelection(row.id, axis.id)} value={row.selection[axis.id] ?? ''} onChange={e => onRows(rows.map(item => { if (item.id !== row.id)
                 return item; const selection = { ...item.selection, [axis.id]: e.target.value }; const name = axes.map(attribute => `${attribute.name}: ${attribute.values.find(value => value.id === selection[attribute.id])?.label ?? 'انتخاب نشده'}`).join(' / '); return { ...item, selection, name }; }))} className="w-full rounded-lg border p-2 mt-1"><option value="">انتخاب مقدار</option>{axis.values.map(value => <option key={value.id} value={value.id}>{value.label}</option>)}</select></label>)}</div>}{row.active ? <div className="grid grid-cols-2 gap-2"><label className="text-xs">قیمت عمده (تومان)<input aria-label={'قیمت ' + row.name} disabled={row.selected === false || !canEditSKUValue(row.id, 'supplier_base_cost')} inputMode="numeric" value={formatSep(row.cost)} onChange={e => onRows(rows.map(v => v.id === row.id ? { ...v, cost: parseSep(e.target.value) } : v))} className="w-full rounded-lg border p-2 mt-1"/></label><label className="text-xs">موجودی این ترکیب<input aria-label={'موجودی ' + row.name} disabled={row.selected === false || !canEditSKUValue(row.id, 'stock')} inputMode="numeric" value={formatSep(row.stock)} onChange={e => onRows(rows.map(v => v.id === row.id ? { ...v, stock: parseSep(e.target.value) } : v))} className="w-full rounded-lg border p-2 mt-1"/></label></div> : <p className="text-xs">ترکیب ناموجود از فروش کنار گذاشته می‌شود؛ با فعال‌کردن دوباره، اطلاعات واردشده برمی‌گردد.</p>}{row.selected === false && <p className="text-xs">این ترکیب اصلاً ساخته نمی‌شود و در پیشنهاد فرستاده نمی‌شود.</p>}{row.active && row.selected !== false && <VariantDetailsEditor row={row} sessionToken={sessionToken} canEdit={(field) => canEditSKUValue(row.id, field)} onError={setFailure} onChange={(patch) => onRows(rows.map(v => v.id === row.id ? { ...v, ...patch } : v))} />}</article>)}</div>
  <nav aria-label="صفحه‌بندی ترکیب‌ها" className="flex justify-between items-center text-xs"><button type="button" disabled={page === 0} onClick={() => setPage(p => p - 1)} className="border rounded-lg p-2 disabled:opacity-40">قبلی</button><span>صفحهٔ {page + 1} از {pages} — {rows.filter(r => r.active).length} ترکیب فعال · {rows.filter(r => r.selected !== false).length} ترکیب برای ایجاد</span><button type="button" disabled={page + 1 >= pages} onClick={() => setPage(p => p + 1)} className="border rounded-lg p-2 disabled:opacity-40">بعدی</button></nav></>}

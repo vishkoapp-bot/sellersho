@@ -534,6 +534,8 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
       return;
     }
     if (step === 2) {
+      const measurements = validateProposeStep3({ weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm }).filter(item => item.field === 'weightDims');
+      if (measurements.length) { applyFieldErrors(measurements); return; }
       try {
         serializeProductDraft(productSchema, variants);
       } catch (cause) {
@@ -549,7 +551,11 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
     }
     if (step === 3) {
       const errs = validateProposeStep3({ weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm });
-      if (errs.length > 0) { applyFieldErrors(errs); return; }
+      if (errs.length > 0) {
+        if (errs[0].field === 'weightDims') changeStep(2);
+        applyFieldErrors(errs);
+        return;
+      }
       changeStep(4);
     }
   };
@@ -668,7 +674,11 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
     const lenMm = posInt(lengthCm);
     const widMm = posInt(widthCm);
     const heiMm = posInt(heightCm);
-    if (weight === undefined || lenMm === undefined || widMm === undefined || heiMm === undefined) { error('وزن (گرم) و هر سه بُعد کالا (سانتی‌متر) الزامی است؛ بدون آن‌ها پیشنهاد تأیید نمی‌شود.'); return; }
+    if (weight === undefined || lenMm === undefined || widMm === undefined || heiMm === undefined) {
+      changeStep(2);
+      applyFieldErrors(validateProposeStep3({ weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm }).filter(item => item.field === 'weightDims'));
+      return;
+    }
     const packParts = [packLengthCm, packWidthCm, packHeightCm];
     const packFilled = packParts.filter((p) => p.trim() !== '').length;
     if (packFilled > 0 && packFilled < 3) { error('ابعاد بسته‌بندی را کامل وارد کنید: طول، عرض و ارتفاع (سانتی‌متر).'); return; }
@@ -1013,6 +1023,29 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
             <label className="inline-flex items-center gap-2 ml-4 text-xs"><input type="radio" name="productType" checked={productType === 'simple'} onChange={() => setProductType('simple')} />محصول تکی — یک قیمت و موجودی</label>
             <label className="inline-flex items-center gap-2 text-xs"><input type="radio" name="productType" checked={productType === 'variable'} onChange={() => setProductType('variable')} />محصول متغیر — قیمت و موجودی برای هر تنوع</label>
           </fieldset>
+          <fieldset className="space-y-2 border-t border-slate-100 pt-3">
+            <legend className="pe-2 text-sm font-extrabold text-slate-800">وزن و ابعاد مشترک کالا</legend>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div>
+                <label htmlFor={fieldId('weight')} className={labelClass}>وزن (گرم)</label>
+                <input id={fieldId('weight')} ref={refFor('weightDims')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(weightGrams)} onChange={(e) => { setWeightGrams(e.target.value); clearFieldError('weightDims'); }} placeholder="۱٬۲۰۰" className={inputClass + invalidClass('weightDims')} {...invalidProps('weightDims')} />
+              </div>
+              <div>
+                <label htmlFor={fieldId('length')} className={labelClass}>طول (سانتی‌متر)</label>
+                <input id={fieldId('length')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(lengthCm)} onChange={(e) => { setLengthCm(e.target.value); clearFieldError('weightDims'); }} placeholder="۴۰" className={inputClass + invalidClass('weightDims')} {...invalidProps('weightDims')} />
+              </div>
+              <div>
+                <label htmlFor={fieldId('width')} className={labelClass}>عرض (سانتی‌متر)</label>
+                <input id={fieldId('width')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(widthCm)} onChange={(e) => { setWidthCm(e.target.value); clearFieldError('weightDims'); }} placeholder="۳۰" className={inputClass + invalidClass('weightDims')} {...invalidProps('weightDims')} />
+              </div>
+              <div>
+                <label htmlFor={fieldId('height')} className={labelClass}>ارتفاع (سانتی‌متر)</label>
+                <input id={fieldId('height')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(heightCm)} onChange={(e) => { setHeightCm(e.target.value); clearFieldError('weightDims'); }} placeholder="۲۰" className={inputClass + invalidClass('weightDims')} {...invalidProps('weightDims')} />
+              </div>
+            </div>
+            {fieldError('weightDims')}
+            <p className="text-xs leading-6 text-slate-600">این مقادیر برای همهٔ تنوع‌ها استفاده می‌شوند. اگر تنوعی اندازه یا وزن متفاوتی دارد، فقط همان مورد را در جدول تنوع‌ها وارد کنید.</p>
+          </fieldset>
           {step2Error && <p ref={step2AlertRef} role="alert" className="text-[11px] leading-5 text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-2">{step2Error}</p>}
           <SupplierProductDefinitionEditor categorySlug={category?.isLeaf===false?null:category?.slug??null} productType={productType} schema={productSchema} onSchema={(s) => { setProductSchema(s); setStep2Error(null); }} rows={variants} onRows={(r) => { setVariants(r); setStep2Error(null); }} brand={brand} noBrand={noBrand} onBrand={value=>{setBrand(value);setNoBrand(false)}} onNoBrand={setNoBrand} sessionToken={sessionToken} hideBrand />
         </div>
@@ -1062,29 +1095,6 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
               )}
             </div>
           )}
-          <fieldset className="space-y-2 border-t border-slate-100 pt-3">
-            <legend className="pe-2 text-sm font-extrabold text-slate-800">ابعاد و وزن کالا (الزامی)</legend>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <div>
-                <label htmlFor={fieldId('weight')} className={labelClass}>وزن (گرم)</label>
-                <input id={fieldId('weight')} ref={refFor('weightDims')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(weightGrams)} onChange={(e) => { setWeightGrams(e.target.value); clearFieldError('weightDims'); }} placeholder="۱٬۲۰۰" className={inputClass + invalidClass('weightDims')} {...invalidProps('weightDims')} />
-              </div>
-              <div>
-                <label htmlFor={fieldId('length')} className={labelClass}>طول (سانتی‌متر)</label>
-                <input id={fieldId('length')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(lengthCm)} onChange={(e) => { setLengthCm(e.target.value); clearFieldError('weightDims'); }} placeholder="۴۰" className={inputClass + invalidClass('weightDims')} {...invalidProps('weightDims')} />
-              </div>
-              <div>
-                <label htmlFor={fieldId('width')} className={labelClass}>عرض (سانتی‌متر)</label>
-                <input id={fieldId('width')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(widthCm)} onChange={(e) => { setWidthCm(e.target.value); clearFieldError('weightDims'); }} placeholder="۳۰" className={inputClass + invalidClass('weightDims')} {...invalidProps('weightDims')} />
-              </div>
-              <div>
-                <label htmlFor={fieldId('height')} className={labelClass}>ارتفاع (سانتی‌متر)</label>
-                <input id={fieldId('height')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(heightCm)} onChange={(e) => { setHeightCm(e.target.value); clearFieldError('weightDims'); }} placeholder="۲۰" className={inputClass + invalidClass('weightDims')} {...invalidProps('weightDims')} />
-              </div>
-            </div>
-            {fieldError('weightDims')}
-            <p className="text-xs leading-6 text-slate-600">انبار هنگام تحویل اندازه‌ها را بررسی می‌کند. وزن یا ابعاد متفاوت هر تنوع را در جزئیات همان تنوع وارد کن.</p>
-          </fieldset>
           <details open={Boolean(packLengthCm || packWidthCm || packHeightCm)} className="rounded-xl border border-slate-200 px-3">
             <summary className={`min-h-11 cursor-pointer rounded-lg py-3 text-sm font-bold text-slate-700 ${focusClass}`}>ابعاد بسته‌بندی (اختیاری)</summary>
             <div className="grid gap-2 pb-2 sm:grid-cols-3">
@@ -1126,7 +1136,7 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
             )}
             {images.length > 0 ? (
               <div className="space-y-2">
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {images.map((src, i) => (
                     <div key={i} className="relative aspect-square rounded-xl overflow-hidden border border-slate-200 bg-white group">
                       {src ? (
@@ -1138,6 +1148,15 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
                       )}
                       {i === 0 && (
                         <span className="absolute top-1 right-1 bg-amber-400 text-amber-950 text-[8px] font-bold px-1.5 py-0.5 rounded-full">شاخص</span>
+                      )}
+                      {i > 0 && (
+                        <button type="button" onClick={() => setImages(current => {
+                          const selected = current[i];
+                          return selected ? [selected, ...current.filter((_, index) => index !== i)] : current;
+                        })} aria-label={`انتخاب تصویر ${toPersianDigits(i + 1)} به‌عنوان شاخص`}
+                          className="absolute inset-x-1 bottom-1 min-h-8 rounded-lg bg-white/95 px-1 text-[10px] font-bold text-brand-deep shadow-sm focus-visible:ring-2 focus-visible:ring-brand">
+                          شاخص شود
+                        </button>
                       )}
                       <button type="button" onClick={() => removeImage(i)} className="absolute top-1 left-1 p-2 min-h-[32px] min-w-[32px] rounded-lg bg-rose-500 text-white" title="حذف" aria-label={`حذف تصویر ${toPersianDigits(i + 1)}`}>
                         <Trash2 className="w-4 h-4"  strokeWidth={1.5}/>
@@ -1152,7 +1171,7 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
                     </label>
                   )}
                 </div>
-                <p className="text-[10px] text-slate-400">{toPersianDigits(images.length)} تصویر بارگذاری شد • تصویر اول به‌عنوان شاخص استفاده می‌شود</p>
+                <p className="text-[10px] text-slate-400">{toPersianDigits(images.length)} تصویر بارگذاری شد • برای تغییر تصویر شاخص، روی «شاخص شود» بزنید.</p>
                 {images.length === 1 && (
                   <p className="text-[10px] leading-5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-2.5 py-2">گالری این کالا فعلاً تک‌تصویری است؛ چند زاویه و نمای نزدیک اضافه کنید تا خریدار بهتر ببیند.</p>
                 )}
@@ -1185,7 +1204,7 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
             {reviewRow('گارانتی', warranty, 3)}
             {reviewRow('آماده‌سازی', `${formatSep(prepDays) || '۱'} روز`, 3)}
             {reviewRow('ارسال', reviewWarehouse, 3)}
-            {reviewRow('وزن و ابعاد', weightGrams ? `${formatSep(weightGrams)} گرم • ${formatSep(lengthCm)}×${formatSep(widthCm)}×${formatSep(heightCm)} سانتی‌متر` : '—', 3)}
+            {reviewRow('وزن و ابعاد', weightGrams ? `${formatSep(weightGrams)} گرم • ${formatSep(lengthCm)}×${formatSep(widthCm)}×${formatSep(heightCm)} سانتی‌متر` : '—', 2)}
             {reviewRow('بسته‌بندی', packLengthCm && packWidthCm && packHeightCm ? `${formatSep(packLengthCm)}×${formatSep(packWidthCm)}×${formatSep(packHeightCm)} سانتی‌متر` : '—', 3)}
             {reviewRow('اصل بودن', isOriginal ? 'اصل و اورجینال' : 'غیر اصل', 4)}
             {reviewRow('تصاویر', images.length > 0 ? (

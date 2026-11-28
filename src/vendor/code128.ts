@@ -28,9 +28,17 @@ export function encodeCode128B(value: string): number[] {
 
 export function renderCode128Svg(
   value: string,
-  { moduleWidthPx = 2, heightPx = 48 }: { moduleWidthPx?: number; heightPx?: number } = {},
+  settings?: { moduleWidthPx?: number; heightPx?: number },
 ): string {
   if (!UNIT_CODE_PATTERN.test(value)) throw new RangeError('Invalid unit code.');
+  return renderBarcode(value, settings);
+}
+
+export function renderCartonCode128Svg(value: string): string | null {
+  return /^[A-Z0-9]{8}$/.test(value) ? renderBarcode(value, { heightPx: 30 }) : null;
+}
+
+function renderBarcode(value: string, { moduleWidthPx = 2, heightPx = 48 } = {}): string {
   if (!Number.isSafeInteger(moduleWidthPx) || moduleWidthPx < 1 || !Number.isFinite(heightPx) || heightPx <= 0) {
     throw new RangeError('Invalid barcode dimensions.');
   }

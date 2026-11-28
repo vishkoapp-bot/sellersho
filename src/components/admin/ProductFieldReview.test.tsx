@@ -12,6 +12,12 @@ const proposal = {
 };
 const field = (field_key: string, value: any = undefined, decision = 'rejected') => ({ field_key, value, decision, value_hash: 'hash', reason: 'اصلاح شود' });
 
+it('renders both legacy gallery arrays and uploaded relative paths as photos', () => {
+  const html = renderToStaticMarkup(<FieldValue field={field('/images', ['static/uploads/products/one.webp', '/static/uploads/products/two.webp'])} />);
+  assert.match(html, /<img src="\/static\/uploads\/products\/one.webp"/);
+  assert.match(html, /<img src="\/static\/uploads\/products\/two.webp"/);
+});
+
 it('groups review fields into sections for the admin modal', () => {
   assert.equal(fieldSection('/title').id, 'identity');
   assert.equal(fieldSection('/categorySlug').id, 'identity');

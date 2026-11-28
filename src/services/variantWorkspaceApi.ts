@@ -11,6 +11,10 @@ export interface SupplierVariantWorkRow {
   sellable: number;
   reserved: number;
   cost: number | null;
+  weight?: number | null;
+  lengthMm?: number | null;
+  widthMm?: number | null;
+  heightMm?: number | null;
   productCost: number;
   pendingCost?: number;
   pendingClear?: boolean;
@@ -116,6 +120,18 @@ export async function saveSupplierVariantWork(
         throw new Error('رسید ثبت موجودی کامل نیست. همین تغییر را دوباره بررسی کنید.');
       }
       return { message: 'موجودی ثبت شد.', retired: result.retired_printed_codes };
+    }
+    if (field === 'weight' || field === 'dimensions') {
+      const value = row.edit[field];
+      if (value === undefined) throw new Error('مقدار جدید مشخص نیست.');
+      const dimensions = field === 'dimensions' && typeof value === 'string' ? value.split('×').map(Number) : null;
+      const body = field === 'weight' ? { weightGrams: value }
+        : { lengthMm: dimensions?.[0] ?? null, widthMm: dimensions?.[1] ?? null, heightMm: dimensions?.[2] ?? null };
+      const result = await apiRequest<{ id?: string }>(variant + '/physical', {
+        method: 'PUT', auth: true, signal, body: JSON.stringify(body),
+      });
+      if (result?.id !== source.id) throw new Error('رسید تغییر وزن یا ابعاد کامل نیست.');
+      return { message: field === 'weight' ? 'وزن ثبت شد.' : 'ابعاد ثبت شد.' };
     }
     if (field !== 'cost') throw new Error('عملیات ویرایش معتبر نیست.');
     if (row.current?.productCost === undefined || row.edit.cost === undefined) throw new VariantEditConflict('قیمت اولیه یا مقدار جدید مشخص نیست. پیش‌نمایش را دوباره تهیه کنید.');

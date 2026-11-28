@@ -3722,15 +3722,22 @@ func (r *SupplierRepository) ReorderVariantImages(ctx context.Context, supplierI
 	return tx.Commit()
 }
 
+var ErrInvalidVariantPhysicalPatch = errors.New("invalid variant physical data")
+
 // UpdateVariantPhysical sets (or clears, via nil) a variant's weight and
 // dimensions. Nil = inherit from the product. Ownership-checked; the
 // variant must belong to the supplier's product, else sql.ErrNoRows.
 // No admin re-approval (P0 decision D6); weight is not cost.
 func (r *SupplierRepository) UpdateVariantPhysical(ctx context.Context, supplierID, productID, variantID string, weight, length, width, height *int) (SupplierProductVariant, error) {
+	return r.PatchVariantPhysical(ctx, supplierID, productID, variantID, map[string]*int{
+		"weightGrams": weight, "lengthMm": length, "widthMm": width, "heightMm": height,
+	})
+}
+
+// PatchVariantPhysical applies only the supplied fields while holding the row lock.
+// Explicit nil restores inheritance from the parent product.
+func (r *SupplierRepository) PatchVariantPhysical(ctx context.Context, supplierID, productID, variantID string, patch map[string]*int) (SupplierProductVariant, error) {
 	var out SupplierProductVariant
-	if err := ValidateVariantPhysicalValues(weight, length, width, height); err != nil {
-		return out, err
-	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	tx, err := r.db.BeginTx(ctx, nil)
@@ -3744,6 +3751,20 @@ func (r *SupplierRepository) UpdateVariantPhysical(ctx context.Context, supplier
 	var oldWeight, oldLength, oldWidth, oldHeight sql.NullInt64
 	if err = tx.QueryRowContext(ctx, `SELECT v.weight_grams,v.length_mm,v.width_mm,v.height_mm FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.id=$1 AND p.id=$2 AND p.supplier_id=$3`, variantID, productID, supplierID).Scan(&oldWeight, &oldLength, &oldWidth, &oldHeight); err != nil {
 		return out, err
+	}
+	value := func(key string, old sql.NullInt64) *int {
+		if v, ok := patch[key]; ok {
+			return v
+		}
+		if old.Valid {
+			v := int(old.Int64)
+			return &v
+		}
+		return nil
+	}
+	weight, length, width, height := value("weightGrams", oldWeight), value("lengthMm", oldLength), value("widthMm", oldWidth), value("heightMm", oldHeight)
+	if err := ValidateVariantPhysicalValues(weight, length, width, height); err != nil {
+		return out, fmt.Errorf("%w: %s", ErrInvalidVariantPhysicalPatch, err)
 	}
 	same := func(old sql.NullInt64, value *int) bool {
 		return (value == nil && !old.Valid) || (value != nil && old.Valid && old.Int64 == int64(*value))

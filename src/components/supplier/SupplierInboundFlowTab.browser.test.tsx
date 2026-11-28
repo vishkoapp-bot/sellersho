@@ -116,6 +116,27 @@ test('supplier can resume a multi-product carton draft and print only that carto
       await page.waitForFunction(() => document.body.innerText.includes('CARTON01') && document.body.innerText.includes('ثبت ارسال'));
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'محموله‌ها و برچسب‌ها');
       assert.deepEqual((submitted as { items: unknown }).items, [{ variant_id: 'other-sku', expected_qty: 3 }, { variant_id: 'sku', expected_qty: 5 }]);
+      await page.evaluate(() => {
+        window.open = () => {
+          const frame = document.createElement('iframe');
+          frame.hidden = true;
+          frame.id = 'print-preview-fixture';
+          document.body.append(frame);
+          const preview = frame.contentWindow!;
+          preview.print = () => {};
+          preview.focus = () => {};
+          return preview;
+        };
+      });
+      await click('چاپ برچسب کارتن');
+      assert.deepEqual(await page.$eval('#print-preview-fixture', frame => {
+        const doc = (frame as HTMLIFrameElement).contentDocument!;
+        return {
+          code: doc.querySelector('main strong')?.textContent,
+          hasBarcode: !!doc.querySelector('.barcode svg rect'),
+          printSize: doc.querySelector('style')?.textContent?.includes('100mm 70mm'),
+        };
+      }), { code: 'CARTON01', hasBarcode: true, printSize: true });
       const more = await page.waitForSelector('article details summary', { visible: true });
       assert.ok(more);
       const focusCancel = () => page.evaluate(() => {

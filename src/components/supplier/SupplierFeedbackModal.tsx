@@ -1,8 +1,10 @@
 import { SupplierGranularFeedback } from '../admin/ProductFieldReview';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useId } from 'react';
 import { useToast } from '../../context/ToastContext';
 import { supplierApi } from '../../services/supplierApi';
-import { Loader2, CheckCircle2, XCircle, Clock, AlertTriangle } from 'lucide-react';
+import { Loader2, CheckCircle2, XCircle, Clock } from 'lucide-react';
+import { SupplierDialog, SupplierDialogHeading } from './SupplierDialog';
+import { SupplierReviewImages, SupplierReviewImageEditor } from './SupplierReviewImages';
 
 // Live manager-feedback modal (zl): per-field review dossier for one
 // proposal + resubmission of rejected fields. Field rows follow live's
@@ -112,6 +114,7 @@ export const SupplierFeedbackModal: React.FC<{
   onResubmitted?: () => void;
 }> = ({ proposalId, onClose, onResubmitted }) => {
   const { success, error } = useToast();
+  const titleId = useId();
   const [loading, setLoading] = useState(true);
   const [proposal, setProposal] = useState<any>(null);
   const [fields, setFields] = useState<any[]>([]);
@@ -152,7 +155,7 @@ export const SupplierFeedbackModal: React.FC<{
       case 'specs':
         return <textarea className={`${base} min-h-[90px] font-mono`} value={value} onChange={(e) => set(e.target.value)} dir="ltr" placeholder="هر مشخصات در یک خط — قالب: نام: مقدار" />;
       case 'images':
-        return <textarea className={`${base} min-h-[70px] font-mono`} value={value} onChange={(e) => set(e.target.value)} dir="ltr" placeholder="آدرس اینترنتی هر تصویر در یک خط" />;
+        return <SupplierReviewImageEditor value={value} disabled={submitting} onChange={images => set(images.join('\n'))} />;
       case 'variants':
         return <textarea className={`${base} min-h-[90px] font-mono`} value={value} onChange={(e) => set(e.target.value)} dir="rtl" placeholder="هر تنوع در یک خط — قالب: نام تنوع | موجودی | قیمت عمده (تومان، اختیاری) | رنگ: مقدار، سایز: مقدار" />;
       case 'category':
@@ -244,26 +247,18 @@ export const SupplierFeedbackModal: React.FC<{
   };
 
   if (loading) {
-    return (
-      <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center" dir="rtl">
-        <div className="flex items-center justify-center p-12 bg-white rounded-2xl">
-          <Loader2 className="w-8 h-8 animate-spin text-violet-600"  strokeWidth={1.5}/>
-        </div>
-      </div>
-    );
+    return <SupplierDialog titleId={titleId} onDismiss={onClose}>
+      <SupplierDialogHeading id={titleId} title="نتیجه بررسی مدیر" onClose={onClose} />
+      <p role="status" className="flex items-center gap-2 py-4 text-sm text-slate-600"><Loader2 className="size-5 animate-spin" aria-hidden="true" /> در حال بارگذاری</p>
+    </SupplierDialog>;
   }
 
   if (fields.some(f => String(f.field_key).startsWith('/'))) return <SupplierGranularFeedback proposal={proposal} fields={fields} onClose={onClose} onResubmitted={onResubmitted}/>;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-stretch justify-center" dir="rtl">
-      <div className="bg-white w-full max-w-2xl my-0 md:my-6 rounded-none md:rounded-2xl overflow-hidden flex flex-col">
-        <div className="px-5 py-4 border-b bg-gradient-to-l from-amber-50 to-white">
-          <h2 className="font-bold text-lg flex items-center gap-2">
-            <AlertTriangle className="w-5 h-5 text-amber-600"  strokeWidth={1.5}/>
-            نتیجه بررسی مدیر
-          </h2>
-          <p className="text-sm text-stone-500 mt-0.5">{proposal?.title}</p>
+    <SupplierDialog titleId={titleId} onDismiss={submitting ? undefined : onClose} wide>
+      <SupplierDialogHeading id={titleId} title="نتیجه بررسی مدیر" detail={proposal?.title} onClose={onClose} busy={submitting} />
+      <div className="space-y-3">
           {status === 'rejected' && (
             <div className="mt-2 flex items-center gap-2 text-sm bg-red-50 border border-red-200 rounded-xl px-3 py-2">
               <XCircle className="w-4 h-4 text-red-600 shrink-0"  strokeWidth={1.5}/>
@@ -276,14 +271,13 @@ export const SupplierFeedbackModal: React.FC<{
               <span>تبریک! محصول تأیید و به کاتالوگ اضافه شد.</span>
             </div>
           )}
-        </div>
-        <div className="flex-1 overflow-y-auto divide-y">
+        <div className="grid gap-3">
           {FIELDS.slice().sort((a,b)=>Number(fieldByKey[b.key]?.decision==='rejected')-Number(fieldByKey[a.key]?.decision==='rejected')).map((field) => {
             const f = fieldByKey[field.key];
             const decision = f?.decision || 'pending';
             return (
-              <div key={field.key} className={`px-5 py-3.5 ${decision === 'rejected' ? 'bg-red-50/60' : ''}`}>
-                <div className="flex items-center justify-between mb-1.5">
+              <div key={field.key} className={`min-w-0 rounded-xl border border-slate-200 p-3 sm:p-4 ${decision === 'rejected' ? 'bg-red-50/60' : ''}`}>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <p className="font-bold text-sm">{field.label}</p>
                   {decision === 'approved' && (
                     <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 flex items-center gap-1">
@@ -304,7 +298,10 @@ export const SupplierFeedbackModal: React.FC<{
                     </span>
                   )}
                 </div>
-                <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2 my-2"><p className="text-xs text-slate-500 mb-1">مقدار فعلی</p><p className="text-sm whitespace-pre-wrap break-words leading-7">{proposalValue(proposal,field.key)||'ثبت نشده'}</p></div>
+                <div className="rounded-xl bg-slate-50 p-3">
+                  {field.key === 'images' ? <SupplierReviewImages value={proposalValue(proposal, field.key)} />
+                    : <p className="whitespace-pre-wrap break-words text-sm leading-7">{proposalValue(proposal, field.key) || 'ثبت نشده'}</p>}
+                </div>
                 {decision === 'rejected' && f?.reason && (
                   <div className="mt-2 text-sm bg-white border border-red-200 rounded-xl px-3 py-2">
                     <p className="text-xs font-bold text-red-600 mb-1">دلیل مدیر:</p>
@@ -331,8 +328,8 @@ export const SupplierFeedbackModal: React.FC<{
             </div>
           )}
         </div>
-        <div className="border-t px-5 py-3 flex justify-between bg-white">
-          <button type="button" onClick={onClose} className="px-4 py-2 text-sm rounded-xl border">بستن</button>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-white pt-3">
+          <button type="button" onClick={onClose} disabled={submitting} className="min-h-11 rounded-xl border border-slate-200 px-4 text-sm">بستن</button>
           {status === 'rejected' && (
             <button type="button" onClick={resubmit} disabled={submitting} className="px-5 py-2 text-sm font-bold rounded-xl bg-violet-600 text-white flex items-center gap-2 disabled:opacity-50">
               {submitting ? <Loader2 className="w-4 h-4 animate-spin"  strokeWidth={1.5}/> : null}
@@ -341,6 +338,6 @@ export const SupplierFeedbackModal: React.FC<{
           )}
         </div>
       </div>
-    </div>
+    </SupplierDialog>
   );
 };

@@ -89,6 +89,12 @@ test('mobile proposal removes photos by touch, including while another photo upl
         assert.ok(button.width >= 32 && button.height >= 32, `delete target is ${button.width}×${button.height}px`);
       }
       const photos = () => page.$$eval(thumbnails, images => images.map(image => image.getAttribute('src')));
+      const makeCover = await page.waitForSelector('button[aria-label="انتخاب تصویر ۲ به‌عنوان شاخص"]', { timeout: 5000 });
+      assert.ok(makeCover);
+      await makeCover.tap();
+      assert.deepEqual(await photos(), [fixtures[1], fixtures[0]]);
+      assert.equal(await page.$eval('img[alt="تصویر شاخص"]', image => image.getAttribute('src')), fixtures[1]);
+      await page.click('button[aria-label="انتخاب تصویر ۲ به‌عنوان شاخص"]');
       const remove = async (number: '۱' | '۲') => {
         const button = await page.waitForSelector(`button[aria-label="حذف تصویر ${number}"]`, { visible: true, timeout: 5000 });
         assert.ok(button);

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CODE128_PATTERNS, encodeCode128B, renderCode128Svg } from './code128';
+import { CODE128_PATTERNS, encodeCode128B, renderCartonCode128Svg, renderCode128Svg } from './code128';
+
+test('carton labels have a separate validated barcode format', () => {
+  assert.match(renderCartonCode128Svg('BOX27ABC') ?? '', /viewBox="0 0 \d+ 30"/);
+  assert.equal(renderCartonCode128Svg('BOX-27'), null);
+  assert.equal(renderCartonCode128Svg('<script>'), null);
+});
 
 test('encodes the reference vector in Code Set B', () => {
   const data = [36, 16, 38, 25, 17, 33, 22, 16, 13, 56, 16, 16, 16, 17];

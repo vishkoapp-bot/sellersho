@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -18,8 +19,10 @@ import (
 	"github.com/drup/platform/internal/domain"
 	"github.com/drup/platform/internal/ippanel"
 	"github.com/drup/platform/internal/repository"
+	"github.com/drup/platform/internal/testdb"
 	"github.com/drup/platform/internal/testredis"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 func TestSupplierPermissionsUseRouteNotResourceID(t *testing.T) {
@@ -36,10 +39,10 @@ func TestSupplierPermissionsUseRouteNotResourceID(t *testing.T) {
 }
 
 func TestSupplierMemberRegistrationRequiresInviteCode(t *testing.T) {
-	db := setupTestPostgresDB(t)
+	db := supplierInviteTestDB(t)
 	ctx := context.Background()
 	repo := repository.NewSupplierRepository(db)
-	owner, supplier := seedSupplierInviteOwner(t, db, repo)
+	owner, supplier := seedSupplierInviteOwner(t, db)
 
 	payload := fmt.Sprintf(`{"fullName":"Colleague","username":"member-%s","mobile":"%s","roleKey":"orders","password":"synthetic-test-value"}`, uuid.NewString()[:8], supplierInviteFixtureMobile())
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/supplier/team", strings.NewReader(payload))
@@ -54,19 +57,50 @@ func TestSupplierMemberRegistrationRequiresInviteCode(t *testing.T) {
 	}
 }
 
-func seedSupplierInviteOwner(t *testing.T, db *sql.DB, repo *repository.SupplierRepository) (*domain.User, *domain.Supplier) {
+func supplierInviteTestDB(t *testing.T) *sql.DB {
 	t.Helper()
-	ctx := context.Background()
-	suffix := uuid.New().String()[:8]
-	owner, supplier, err := repo.RegisterSupplier(ctx, "Team invite test", "Owner", "invite-"+suffix, "", supplierInviteFixtureMobile(), "", "Tehran")
+	dsn := os.Getenv("SELLERSHO_TEST_DATABASE_URL")
+	root, err := testdb.Open(t, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		_, _ = db.Exec(`DELETE FROM users WHERE id IN (SELECT user_id FROM supplier_members WHERE supplier_id = $1)`, supplier.ID)
-		_, _ = db.Exec(`DELETE FROM suppliers WHERE id = $1`, supplier.ID)
-		_, _ = db.Exec(`DELETE FROM users WHERE id = $1`, owner.ID)
-	})
+	// Other HTTP fixtures rebuild shared tables with varchar IDs. Keep the
+	// login and team checks on the same UUID schema as the migrated service.
+	schema := "supplier_member_invite_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	quoted := pq.QuoteIdentifier(schema)
+	if _, err := root.Exec("CREATE SCHEMA " + quoted); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = root.Exec("DROP SCHEMA " + quoted + " CASCADE") })
+	conn, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal("invalid test database URL")
+	}
+	params := conn.Query()
+	params.Set("search_path", schema)
+	conn.RawQuery = params.Encode()
+	db, err := testdb.Open(t, conn.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(supplierOTPStateTables); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func seedSupplierInviteOwner(t *testing.T, db *sql.DB) (*domain.User, *domain.Supplier) {
+	t.Helper()
+	ctx := context.Background()
+	suffix := uuid.New().String()[:8]
+	owner := &domain.User{ID: uuid.NewString(), Mobile: supplierInviteFixtureMobile()}
+	supplier := &domain.Supplier{ID: "sup-invite-" + suffix}
+	if _, err := db.ExecContext(ctx, `INSERT INTO users(id, mobile, full_name, role, username) VALUES($1,$2,'Owner','supplier',$3)`, owner.ID, owner.Mobile, "invite-"+suffix); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO suppliers(id, owner_user_id, name, approval_status) VALUES($1,$2,'Team invite test','approved')`, supplier.ID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := repository.NewCapabilityRepository(db).Grant(ctx, owner.ID, "supplier", "supplier_ownership", supplier.ID, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -79,12 +113,12 @@ func supplierInviteFixtureMobile() string {
 
 func TestSupplierMemberInviteOTPRegistersAndScopesLogin(t *testing.T) {
 	ctx := context.Background()
-	db := setupTestPostgresDB(t)
+	db := supplierInviteTestDB(t)
 	cache := testredis.Open(t, os.Getenv("SELLERSHO_TEST_REDIS_URL"), os.Getenv("SELLERSHO_TEST_REDIS_TOKEN"))
 	repo := repository.NewSupplierRepository(db)
 	capability := repository.NewCapabilityRepository(db)
-	owner, supplier := seedSupplierInviteOwner(t, db, repo)
-	otherOwner, otherSupplier := seedSupplierInviteOwner(t, db, repo)
+	owner, supplier := seedSupplierInviteOwner(t, db)
+	otherOwner, otherSupplier := seedSupplierInviteOwner(t, db)
 	suffix := uuid.NewString()[:8]
 	finance, err := repo.CreateMember(ctx, supplier.ID, owner.ID, "Finance", "finance-"+suffix, supplierInviteFixtureMobile(), "finance")
 	if err != nil {

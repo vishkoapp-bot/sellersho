@@ -37,6 +37,9 @@ import (
 
 const supplierOTPStateDDL = `
 DROP TABLE IF EXISTS user_capabilities, supplier_members, suppliers, users CASCADE;
+` + supplierOTPStateTables
+
+const supplierOTPStateTables = `
 CREATE TABLE users (
 	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 	mobile VARCHAR(15) UNIQUE NOT NULL,

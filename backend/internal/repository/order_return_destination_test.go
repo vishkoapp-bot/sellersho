@@ -230,6 +230,7 @@ func openReturnDestDB(t *testing.T) *sql.DB {
 			tapin_city_id integer,
 			updated_at timestamp with time zone NOT NULL DEFAULT now())`,
 		`CREATE TABLE supplier_warehouses (id TEXT PRIMARY KEY, supplier_id TEXT, name TEXT, province_name TEXT, city_name TEXT, address TEXT, is_active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			is_default BOOLEAN NOT NULL DEFAULT FALSE,
 			-- TEST-02 round 4: full demanded set (shared-DB pollution repair)
 			phone character varying(20),
 			postal_code character varying(10),

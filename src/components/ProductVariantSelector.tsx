@@ -28,6 +28,11 @@ const LEGACY_ATTRIBUTE_LABELS = new Map([
   ['type', 'نوع'],
 ]);
 
+function ColorSwatch({ color }: { color?: string }) {
+  if (!color || !/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(color)) return null;
+  return <span aria-hidden="true" className="size-5 shrink-0 rounded-full border border-black/25" style={{ backgroundColor: color }} />;
+}
+
 export const ProductVariantSelector: React.FC<ProductVariantSelectorProps> = ({
   product,
   variants,
@@ -60,17 +65,11 @@ export const ProductVariantSelector: React.FC<ProductVariantSelectorProps> = ({
           {axis.values.map((value) => {
             const target = axisOptionVariant(product, selectedId, axis.id, value.id);
             const selected = selection[axis.id] === value.id;
-            // P0: on the colour axis only, a chip whose target variant
-            // has a photo carries a 20×20 thumbnail (an indicator — the
-            // main gallery still swaps on selection).
-            const thumb = axis.id === 'color'
-              ? (target?.imageUrl ?? target?.images?.[0] ?? null)
-              : null;
             return <button key={value.id} type="button" aria-pressed={selected}
               disabled={!target} onClick={() => target && onSelect(target.id)}
               className={chipClass(selected, !target)} style={selected ? selectedStyle : undefined}>
               <span className="flex items-center gap-1.5">
-                {thumb && <img src={thumb} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />}
+                {(axis.source === 'color' || axis.id === 'color') && <ColorSwatch color={value.hexCode} />}
                 <span>{value.label}</span>
               </span>
             </button>;
@@ -123,10 +122,7 @@ export const ProductVariantSelector: React.FC<ProductVariantSelectorProps> = ({
         {visibleVariants.map((variant) => {
           const selected = variant.id === selectedId;
           const unavailable = variant.isActive === false || (product ? !variantPurchasable(product, variant) : variant.inventoryMode === 'tracked' && variant.stock <= 0);
-          // P0: legacy colour variants get the same thumbnail indicator
-          // as the V2 colour axis (only when a colour attribute exists).
-          const isColourVariant = Object.keys(variant.attributes || {}).some((k) => k === 'رنگ' || k.toLowerCase() === 'color');
-          const thumb = isColourVariant ? (variant.imageUrl ?? variant.images?.[0] ?? null) : null;
+          const color = Object.entries(variant.attributes ?? {}).find(([key]) => key === 'رنگ' || key.toLowerCase() === 'color')?.[1];
           return (
             <button
               key={variant.id}
@@ -150,7 +146,7 @@ export const ProductVariantSelector: React.FC<ProductVariantSelectorProps> = ({
               style={selected ? { backgroundColor: fashion ? '#1c1c1a' : '#5d44f8', borderColor: fashion ? '#1c1c1a' : '#5d44f8' } : undefined}
             >
               <span className="flex items-center gap-1.5">
-                {thumb && <img src={thumb} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />}
+                <ColorSwatch color={typeof color === 'string' ? color : undefined} />
                 <span className="block">{labelOf(variant)}</span>
               </span>
             </button>

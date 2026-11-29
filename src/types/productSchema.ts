@@ -1,6 +1,7 @@
 export interface ProductOption {
     id: string;
     label: string;
+    hexCode?: string;
 }
 export interface ProductAttribute {
     id: string;

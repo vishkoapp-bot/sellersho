@@ -39,6 +39,32 @@ it('keeps a normal selectable legacy default SKU and omits inactive SKU chips', 
   assert.doesNotMatch(html, /retired/);
 });
 
+it('uses catalog swatches on color chips while keeping photos out of the selector', () => {
+  const colorProduct: Product = {
+    ...product,
+    productSchema: {
+      ...product.productSchema!,
+      attributes: [{
+        id: 'color', name: 'رنگ', role: 'axis', source: 'color',
+        values: [
+          { id: 'r', label: 'مشکی', hexCode: '#2b2b2b' },
+          { id: 'b', label: 'سفید', hexCode: '#ffffff' },
+          { id: 'unknown', label: 'سفارشی' },
+        ],
+      }],
+    },
+    variants: product.variants!.map(entry => ({ ...entry, images: ['/example.webp'] })),
+  };
+  const html = renderToStaticMarkup(
+    <ProductVariantSelector product={colorProduct} variants={colorProduct.variants!} selectedId="red-s" onSelect={() => {}} />,
+  );
+  assert.match(html, /aria-hidden="true"[^>]*background-color:#2b2b2b/);
+  assert.match(html, /aria-hidden="true"[^>]*background-color:#ffffff/);
+  assert.equal((html.match(/background-color:#(?:2b2b2b|ffffff)/g) ?? []).length, 2);
+  assert.match(html, /سفارشی/);
+  assert.doesNotMatch(html, /<img/);
+});
+
 it('localizes legacy attribute labels and keeps unknown keys selectable', () => {
   for (const [key, value, label] of [
     ['style', 'نگیندار', 'سبک'],

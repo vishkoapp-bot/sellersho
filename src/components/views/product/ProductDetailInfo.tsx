@@ -3,7 +3,7 @@ import { apiRequest } from '../../../services/apiClient';
 import { Product } from '../../../types';
 import { toPersianDigits } from '../../../utils/formatters';
 import { useStore } from '../../../context/StoreContext';
-import { Truck, ShieldCheck, RotateCcw, Star, Package } from 'lucide-react';
+import { Truck, ShieldCheck, RotateCcw, Star } from 'lucide-react';
 import { CampaignDiscountBadge } from '../../../components/common/CampaignDiscountBadge';
 import { productWeightLabel, resolveStockBadge } from '../../../utils/productPurchase';
 import { toPersianDigits as toPersianDigitsFmt } from '../../../utils/formatters';
@@ -153,7 +153,7 @@ export const ProductStockLine: React.FC<{ product: Product; fashion?: boolean; s
 };
 
 export const ProductDetailAssurances: React.FC<{ product: Product; fashion?: boolean; central?: boolean }> = ({ product, fashion = false, central = false }) => {
-  const { currentStore, toPersianDigits } = useStore();
+  const { routeStoreSlug, toPersianDigits } = useStore();
   // Live parity (bundle t3): the return window comes from
   // GET /public/return-window-days (valid 1..365, else null);
   // when the value is missing/failed live renders no number.
@@ -168,36 +168,21 @@ export const ProductDetailAssurances: React.FC<{ product: Product; fashion?: boo
       .catch(() => {});
     return () => { on = false; };
   }, []);
-  const isDropshipperStore = currentStore?.ownerType === 'dropshipper';
   return (
-      <div className={central ? 'central-pdp-assurances' : fashion ? 'bg-white rounded-none p-2.5 space-y-1.5 text-[11px] text-[#737373] border border-[#e5e0d8]' : 'bg-slate-50 rounded-xl p-2.5 space-y-1.5 text-[11px] text-slate-600 border border-slate-200'}>
-        <div className={fashion ? 'flex items-center gap-1.5 text-[#1c1c1a] font-bold' : 'flex items-center gap-1.5 text-brand-deep font-bold'}>
-          <Truck className={fashion ? 'w-4 h-4 text-[#1c1c1a]' : 'w-4 h-4 text-brand-deep'}  strokeWidth={1.5}/>
-          <span>
-            {isDropshipperStore
-              ? 'ارسال با بسته‌بندی ایمن پستی به سراسر کشور'
-              : 'ارسال از انبار مرکزی با بسته‌بندی ایمن'}
-          </span>
-        </div>
-        <div className={`grid grid-cols-2 gap-1 pt-1 border-t ${fashion ? 'border-[#e5e0d8]' : 'border-slate-200'}`}>
-          <span className="flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600"  strokeWidth={1.5}/>
-            {product.supplierWarranty || 'ضمانت اصالت و سلامت'}
-          </span>
-          <span className="flex items-center gap-1">
-            <RotateCcw className={fashion ? 'w-3.5 h-3.5 text-[#737373]' : 'w-3.5 h-3.5 text-blue-600'}  strokeWidth={1.5}/>
-            {returnWindowDays != null ? `${toPersianDigits(returnWindowDays)} روز مهلت تست و بازگشت` : 'مهلت تست و بازگشت'}
-          </span>
-        </div>
-        {/* P0: effective weight/dims of the selected variant (inherits
-            the product's when the variant has none); hidden when empty. */}
-        {!central && productWeightLabel(product) && (
-          <div className="flex items-center gap-1 flex-wrap pt-1">
-            <Package className={fashion ? 'w-3.5 h-3.5 text-[#737373] shrink-0' : 'w-3.5 h-3.5 text-slate-500 shrink-0'} strokeWidth={1.5} />
-            <span>{productWeightLabel(product)}</span>
-          </div>
-        )}
-      </div>
+      <ul aria-label="ارسال و ضمانت" className={`flex flex-wrap gap-x-5 gap-y-2 py-3 text-xs leading-6 ${central ? 'central-pdp-assurances' : fashion ? 'border-t border-[var(--fashion-line)] text-[var(--fashion-muted)]' : 'border-t border-slate-200 text-slate-600'}`}>
+        {!central && routeStoreSlug && <li className="flex items-center gap-1.5">
+          <Truck className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.5} />
+          ارسال پستی به سراسر کشور
+        </li>}
+        <li className="flex items-center gap-1.5">
+          <ShieldCheck className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.5} />
+          {product.supplierWarranty || 'ضمانت اصالت و سلامت'}
+        </li>
+        <li className="flex items-center gap-1.5">
+          <RotateCcw className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.5} />
+          {returnWindowDays != null ? `${toPersianDigits(returnWindowDays)} روز مهلت تست و بازگشت` : 'مهلت تست و بازگشت'}
+        </li>
+      </ul>
   );
 };
 
@@ -268,8 +253,6 @@ export const ProductDetailInfo: React.FC<{ product: Product; fashion?: boolean; 
           )}
         </div>
       )}
-
-      {!central && <ProductDetailAssurances product={product} fashion={fashion} />}
 
       {!central && <>
       {product.discountPercent > 0 && (

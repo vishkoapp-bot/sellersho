@@ -354,26 +354,12 @@
 }
 
 .central-pdp-assurances {
-  display: grid;
-  padding-top: 1rem;
   border-top: 1px solid var(--pdp-line);
-  gap: .625rem;
   color: var(--pdp-muted);
-  font-size: .8125rem;
 }
 
-.central-pdp-assurances > div:first-child,
 .central-pdp-assurances svg {
   color: var(--pdp-forest);
-}
-
-.central-pdp-assurances svg {
-  flex-shrink: 0;
-}
-
-.central-pdp-assurances > div:nth-child(2) {
-  border: 0;
-  gap: .5rem;
 }
 
 .central-pdp-details,

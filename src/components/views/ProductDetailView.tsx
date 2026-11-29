@@ -665,11 +665,9 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
       {/* Gallery */}
       <div className="lg:self-stretch">{gallery}</div>
 
-      {/* Info column — live order: info (with tabs at its end) ->
-          variant box -> buy bar. No sticky bottom bar on desktop. */}
+      {/* Keep selection and purchase together above the supporting details. */}
       <div className="p-3.5 space-y-4 lg:p-0">
         <ProductDetailInfo product={displayProduct} fashion={themed} selectedVariantId={selectedVariant?.id ?? null} />
-        {!themed && <ProductDetailTabs product={displayProduct} />}
         {selectionControls}
         <div ref={buyBarRef} className={buyBarClasses}>
           {buyBarControls}
@@ -679,7 +677,8 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
             {buyBarControls}
           </div>
         )}
-        {themed && <ProductDetailTabs product={displayProduct} fashion />}
+        <ProductDetailAssurances product={displayProduct} fashion={themed} />
+        <ProductDetailTabs product={displayProduct} fashion={themed} />
 
       </div>
       <ProductDetailRelated products={related} fashion={themed} onOpen={openProductDetail} />

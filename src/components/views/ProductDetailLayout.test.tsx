@@ -49,6 +49,12 @@ test('a legacy product defaults to the cheapest real model and ignores links to 
 test('central PDP shows an accessible mobile purchase shortcut with a live subtotal and no duplicate controls', async () => {
   await visit('/product/batch8-product-0', 390, async page => {
     await page.waitForSelector('.central-pdp-mobile-buy button', { visible: true });
+    const assurances = '.central-pdp-purchase ul[aria-label="ارسال و ضمانت"]';
+    const [warranty, returns, ...extra] = await page.$$eval(`${assurances} li`, items => items.map(item => item.textContent?.trim() ?? ''));
+    assert.equal(warranty, 'ضمانت اصالت کالا');
+    assert.match(returns, /مهلت تست و بازگشت/);
+    assert.deepEqual(extra, []);
+    assert.doesNotMatch(await page.$eval('main', element => element.textContent ?? ''), /ارسال از انبار مرکزی با بسته‌بندی ایمن/);
     const shortcut = await page.waitForSelector('.central-pdp-mobile-buy', { visible: true });
     assert.equal(await shortcut?.$eval('strong', node => node.textContent?.trim()), '۱۰۰٬۰۰۰ تومان');
     const padding = await page.evaluate(() => {

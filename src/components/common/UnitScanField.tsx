@@ -5,7 +5,7 @@ import { normalizeUnitScan, type ScannedUnit } from '../../utils/unitScan';
 import { UNIT_CODE_PATTERN } from '../../vendor/code128';
 import { UnitStatusBadge } from './UnitLookup';
 
-export function UnitScanField({ scans, quantity, onChange, disabled, validate, preprinted, onPending }: {
+export function UnitScanField({ scans, quantity, onChange, disabled, validate, preprinted, onPending, priorCodes }: {
   scans: ScannedUnit[];
   quantity: number;
   onChange: (scans: ScannedUnit[]) => void;
@@ -13,6 +13,7 @@ export function UnitScanField({ scans, quantity, onChange, disabled, validate, p
   validate?: (unit: UnitLookupResponse) => string | undefined;
   preprinted?: boolean;
   onPending?: (pending: boolean) => void;
+  priorCodes?: readonly string[];
 }) {
   const [input, setInput] = useState('');
   const [message, setMessage] = useState('');
@@ -24,7 +25,7 @@ export function UnitScanField({ scans, quantity, onChange, disabled, validate, p
     if (pending.current || disabled) return;
     const code = normalizeUnitScan(input);
     if (!UNIT_CODE_PATTERN.test(code)) { setMessage('قالب کد واحد درست نیست'); return; }
-    if (scans.some(unit => unit.code === code)) { setMessage('این واحد قبلاً اسکن شده است.'); return; }
+    if (priorCodes?.includes(code) || scans.some(unit => unit.code === code)) { setMessage('این واحد قبلاً اسکن شده است.'); return; }
     if (scans.length >= quantity) { setMessage('تعداد اسکن از تعداد این ردیف بیشتر است.'); return; }
     setMessage('');
     pending.current = true;

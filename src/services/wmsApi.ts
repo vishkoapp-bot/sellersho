@@ -1,4 +1,4 @@
-import { apiRequest } from './apiClient';
+import { ApiError, apiRequest } from './apiClient';
 import type { PrintLabelPayload } from './unitsApi';
 
 export interface WarehouseBinDto {
@@ -37,6 +37,7 @@ export interface InboundShipmentDto {
   status: string;
   createdAt: string;
   receivedAt?: string;
+  receivedQuantity?: number;
   items?: Array<{ line_id?: string; lineId?: string; productId?: string; product_id?: string; barcode?: string; quantity?: number }>;
   scannedItems?: Array<{ productId?: string; product_id?: string; barcode?: string; quantity?: number }>;
 }
@@ -81,6 +82,7 @@ export interface ShippingManifestDto {
 }
 
 export interface PutawayTaskDto {
+  receiptLineId?: string;
   variantId?: string;
   variantName?: string;
   variantSpnc?: string;
@@ -125,6 +127,31 @@ export interface UnitReceiptResult {
 }
 
 type ReceiptResponse = UnitReceiptResult | { items?: UnitReceiptResult[] };
+
+export interface WarehouseReturnItemDto {
+  order_item_id?: string;
+  orderItemId?: string;
+  qty?: number;
+  quantity?: number;
+  productTitle?: string;
+  product_title?: string;
+}
+
+export interface WarehouseCustomerReturnDto {
+  id?: string;
+  orderId?: string;
+  order_id?: string;
+  orderNumber?: string;
+  status?: string;
+  reason?: string;
+  trackingNumber?: string;
+  returnCode?: string;
+  destinationName?: string;
+  destinationCity?: string;
+  items?: WarehouseReturnItemDto[];
+  orderItems?: WarehouseReturnItemDto[];
+  order_items?: WarehouseReturnItemDto[];
+}
 
 export const wmsApi = {
   printUnits: (body: WarehousePrintUnitsRequest) =>
@@ -173,12 +200,18 @@ export const wmsApi = {
   },
 
   startReceiving: (inboundId: string) => apiRequest<{ success: boolean; status: string }>(`/warehouse/inbounds/${encodeURIComponent(inboundId)}/start-receiving`, { method: 'POST', auth: true }),
-  scanInboundItem: (inboundId: string, payload: { productId?: string; barcode?: string; quantity: number }) => apiRequest<{ success: boolean; scannedCount: number }>(`/warehouse/inbounds/${encodeURIComponent(inboundId)}/scan-item`, { method: 'POST', auth: true, body: JSON.stringify(payload) }),
+  scanInboundItem: (inboundId: string, payload: { productId: string; barcode?: string; cumulativeQuantity: number }) => apiRequest<{ success: boolean; scannedCount: number }>(`/warehouse/inbounds/${encodeURIComponent(inboundId)}/scan-item`, { method: 'POST', auth: true, body: JSON.stringify(payload) }),
   completeReceiving: (inboundId: string) => apiRequest<{ success: boolean; status: string }>(`/warehouse/inbounds/${encodeURIComponent(inboundId)}/complete`, { method: 'POST', auth: true }),
   getQCQueue: (signal?: AbortSignal) => apiRequest<{ success: boolean; queue: QCQueueItemDto[] }>('/warehouse/qc/queue', { method: 'GET', auth: true, signal }),
   completeQC: async (productId: string, payload: { inboundId: string; receiptLineId: string; passedQuantity: number; failedQuantity: number; shortageQuantity: number; defectReason: string; unit_codes?: string[] }) => {
     const result = await apiRequest<{ success: boolean; status: string; unit_codes?: string[] }>(`/warehouse/qc/${encodeURIComponent(productId)}/complete`, { method: 'POST', auth: true, body: JSON.stringify(payload) });
-    if (result?.success !== true || result.status !== 'completed') throw new Error('پاسخ ثبت QC کامل نیست؛ همان نتیجه را دوباره ارسال کنید.');
+    const codes = payload.unit_codes;
+    const echoedCodes = result?.unit_codes;
+    if (result?.success !== true || result.status !== 'completed' ||
+      (echoedCodes !== undefined && (!Array.isArray(echoedCodes) || echoedCodes.some(code => typeof code !== 'string'))) ||
+      (codes?.length && (echoedCodes?.length !== codes.length || codes.some(code => !echoedCodes.includes(code))))) {
+      throw new ApiError(0, 'پاسخ ثبت QC کامل نیست؛ همان نتیجه را دوباره ارسال کنید.');
+    }
     return result;
   },
 
@@ -204,15 +237,36 @@ export const wmsApi = {
   updateBinCapacity: (binCode: string, payload: { capacityVolumeCm3: number; maxWeightGrams?: number; verify: boolean }) => apiRequest(`/warehouse/bins/${encodeURIComponent(binCode)}/capacity`, { method: 'PUT', auth: true, body: JSON.stringify(payload) }),
   recordMeasurement: (productId: string, payload: { variantId?: string; lengthMm: number; widthMm: number; heightMm: number; weightGrams: number; reason: string }) => apiRequest(`/warehouse/products/${encodeURIComponent(productId)}/measurements`, { method: 'POST', auth: true, body: JSON.stringify(payload) }),
   assignPutaway: (productId: string, binLocation: string, quantity: number) => apiRequest<{ taskId: string }>('/warehouse/putaway/' + encodeURIComponent(productId) + '/assign', { method: 'POST', auth: true, body: JSON.stringify({ binLocation, quantity }) }),
-  confirmPutaway: (taskId: string) => apiRequest(`/warehouse/putaway/${encodeURIComponent(taskId)}/confirm`, { method: 'POST', auth: true }),
+  confirmPutaway: async (taskId: string, binLocation: string) => {
+    const result = await apiRequest<{ success: boolean; taskId: string; status: string; binLocation: string }>(`/warehouse/putaway/${encodeURIComponent(taskId)}/confirm`, {
+      method: 'POST', auth: true, body: JSON.stringify({ binLocation }),
+    });
+    if (result?.success !== true || result.taskId !== taskId || result.status !== 'completed' || result.binLocation !== binLocation) {
+      throw new ApiError(0, 'پاسخ تکمیل جانمایی کامل نیست؛ همین جانمایی را دوباره تأیید کنید.');
+    }
+    return result;
+  },
   getPutawayQueue: (signal?: AbortSignal) => apiRequest<{ success: boolean; queue: PutawayTaskDto[] }>('/warehouse/putaway/queue', { method: 'GET', auth: true, signal }),
-  assignPutawayTask: (taskId: string, binLocation: string) => apiRequest(`/warehouse/putaway/tasks/${encodeURIComponent(taskId)}/assign`, { method: 'POST', auth: true, body: JSON.stringify({ binLocation }) }),
+  assignPutawayTask: async (taskId: string, binLocation: string) => {
+    const result = await apiRequest<{ success: boolean; taskId: string; binLocation: string }>(`/warehouse/putaway/tasks/${encodeURIComponent(taskId)}/assign`, { method: 'POST', auth: true, body: JSON.stringify({ binLocation }) });
+    if (result?.success !== true || result.taskId !== taskId || result.binLocation !== binLocation) {
+      throw new ApiError(0, 'پاسخ رزرو قفسه کامل نیست؛ همین قفسه را دوباره رزرو کنید.');
+    }
+    return result;
+  },
   // FIX 17: warehouse new tabs. /warehouses/returns serves
   // customer returns (handleWarehousesReturns);
   // /warehouse/return-backs is the Team 01 stub route.
-  getCustomerReturns: async (): Promise<any[]> => {
-    const data = await apiRequest<any>('/warehouses/returns', { method: 'GET', auth: true });
-    return Array.isArray(data) ? data : (data?.returns ?? data?.data ?? []);
+  getCustomerReturnsPage: async (cursor: string, signal: AbortSignal) => {
+    const query = cursor ? `?${new URLSearchParams({ cursor })}` : '';
+    const data = await apiRequest<WarehouseCustomerReturnDto[] | {
+      returns?: WarehouseCustomerReturnDto[];
+      data?: WarehouseCustomerReturnDto[];
+      nextCursor?: string;
+      hasMore?: boolean;
+    }>(`/warehouses/returns${query}`, { auth: true, signal });
+    if (Array.isArray(data)) return { items: data, nextCursor: '' };
+    return { items: data?.returns ?? data?.data ?? [], nextCursor: data?.hasMore === false ? '' : (data?.nextCursor ?? '') };
   },
   getReturnBacks: async (): Promise<any[]> => {
     const data = await apiRequest<any>('/warehouse/return-backs', { method: 'GET', auth: true });

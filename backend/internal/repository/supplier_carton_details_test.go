@@ -277,7 +277,7 @@ func TestCartonCumulativeScanAfterPriorUnitsPassQC(t *testing.T) {
 	db, red, _ := inv04CanonicalFixture(t)
 	ctx := context.Background()
 	repo := NewSupplierRepository(db)
-	_, _, lines := receiveTestCarton(t, db, true, CartonShipmentItem{red, 2})
+	_, code, lines := receiveTestCarton(t, db, true, CartonShipmentItem{red, 2})
 	line := lines[red]
 	first := "INV04-RED-X0001"
 	second := "INV04-RED-X0002"
@@ -287,6 +287,21 @@ func TestCartonCumulativeScanAfterPriorUnitsPassQC(t *testing.T) {
 	if _, err := NewWarehouseRepository(db).RecordQCLinePassDelta(ctx, line, 1, []string{first}, ""); err != nil {
 		t.Fatal(err)
 	}
+	lookup, err := repo.GetWarehouseShipmentByCode(ctx, code)
+	if err != nil || len(lookup.Items) != 1 {
+		t.Fatalf("partial carton lookup = %+v (%v)", lookup, err)
+	}
+	encoded, err := json.Marshal(lookup.Items[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var item struct {
+		Receipt *UnitReceiptResult `json:"receipt"`
+	}
+	if err := json.Unmarshal(encoded, &item); err != nil || item.Receipt == nil {
+		t.Fatalf("partial carton lookup did not restore its receipt: %s (%v)", encoded, err)
+	}
+	assertReceiveResult(t, *item.Receipt, nil, line, 1, []string{first})
 	got, err := repo.ReceiveInboundLine(ctx, line, 2, []string{first, second}, "")
 	assertReceiveResult(t, got, err, line, 2, []string{first, second})
 	assertReceiveLot(t, db, line, 2, 0, 1)

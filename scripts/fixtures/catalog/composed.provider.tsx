@@ -553,9 +553,9 @@ if (hasWarehouse) {
   ].map(item => ({ ...item, supplierName: 'تأمین‌کننده نمونه', expectedQuantity: 1, receivedQuantity: 1,
     passedQuantity: 0, failedQuantity: 0, shortageQuantity: 0, remainingQuantity: 1, createdAt: '2026-11-20T00:00:00Z' }));
   const putaway = () => [
-    { id: 'other-task', productId: 'other-product', title: 'کالای محمولهٔ دیگر', inboundId: 'other-inbound', status: 'pending', binLocation: '' },
+    { id: 'other-task', productId: 'other-product', title: 'ردیف دیگر همان محموله', inboundId, receiptLineId: 'fixture-sibling-line', status: 'pending', binLocation: '' },
     ...(qualityPassed && !placed ? [{ id: 'carton-task', productId: 'carton-product', title: 'کالای همان کارتن',
-      inboundId, status: reserved ? 'assigned' : 'pending', binLocation: reserved ? 'BIN-57' : '' }] : []),
+      inboundId, receiptLineId: lineId, status: reserved ? 'assigned' : 'pending', binLocation: reserved ? 'BIN-57' : '' }] : []),
   ].map(task => ({ ...task, quantity: 1, measurementStatus: 'verified', lengthMm: 100, widthMm: 100, heightMm: 100, weightGrams: 500 }));
   window.fetch = async (input, options) => {
     const { pathname } = new URL(String(input), window.location.href);
@@ -586,11 +586,11 @@ if (hasWarehouse) {
     if (pathname === '/api/v1/warehouse/putaway/queue') return Response.json({ success: true, queue: putaway() });
     if (pathname === '/api/v1/warehouse/putaway/tasks/carton-task/assign') {
       reserved = JSON.parse(String(options?.body)).binLocation === 'BIN-57';
-      return Response.json({ success: reserved }, { status: reserved ? 200 : 400 });
+      return Response.json({ success: reserved, taskId: 'carton-task', binLocation: 'BIN-57' }, { status: reserved ? 200 : 400 });
     }
     if (pathname === '/api/v1/warehouse/putaway/carton-task/confirm') {
-      placed = reserved;
-      return Response.json({ success: placed }, { status: placed ? 200 : 400 });
+      placed = reserved && JSON.parse(String(options?.body)).binLocation === 'BIN-57';
+      return Response.json({ success: placed, taskId: 'carton-task', binLocation: 'BIN-57', status: 'completed' }, { status: placed ? 200 : 400 });
     }
     if (pathname === '/api/v1/warehouse/bins') return Response.json([
       { binCode: 'BIN-57', warehouseName: 'انبار شهر نمونه', hallName: 'سالن نمونه', aisle: '۱', shelf: '۱',

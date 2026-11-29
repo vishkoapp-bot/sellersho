@@ -94,6 +94,7 @@ test('mobile receipt follows the exact line through quality control, put-away an
     await page.waitForSelector('main section select');
     assert.equal(new URL(page.url()).searchParams.get('section'), 'putaway');
     assert.equal(await page.$eval('main section h3', heading => heading.textContent?.trim()), 'کالای همان کارتن');
+    assert.equal(await page.$eval('main', content => content.textContent?.includes('ردیف دیگر همان محموله')), false);
     await page.select('main section select', 'BIN-57');
     await clickText(page, 'رزرو ظرفیت قفسه', 'main section button');
     await clickText(page, 'تکمیل جانمایی', 'main section button');

@@ -653,13 +653,17 @@ func TestWarehouseQueueDestinationFilter(t *testing.T) {
 		return ret
 	}
 	retSup, retWh := file("supplier"), file("warehouse")
+	shipped := file("warehouse")
+	if err := repo.ShipCustomerReturn(ctx, shipped.ID, "RETURN-TRACKING-1", nil); err != nil {
+		t.Fatalf("ship central return: %v", err)
+	}
 
 	all, err := repo.ListCustomerReturnsForWarehouse(ctx, "")
 	if err != nil {
 		t.Fatalf("unfiltered queue: %v", err)
 	}
-	if len(all) != 2 {
-		t.Fatalf("unfiltered queue = %d returns, want 2", len(all))
+	if len(all) != 3 {
+		t.Fatalf("unfiltered queue = %d returns, want 3 including the shipped return", len(all))
 	}
 	supplierQueue, err := repo.ListCustomerReturnsForWarehouse(ctx, supplierWarehouse)
 	if err != nil {
@@ -672,7 +676,12 @@ func TestWarehouseQueueDestinationFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("central queue: %v", err)
 	}
-	if len(centralQueue) != 1 || centralQueue[0].ID != retWh.ID {
-		t.Fatalf("central queue = %+v, want only the central-destined return", centralQueue)
+	centralByID := make(map[string]CustomerReturn, len(centralQueue))
+	for _, row := range centralQueue {
+		centralByID[row.ID] = row
+	}
+	if len(centralQueue) != 2 || centralByID[retWh.ID].Status != "approved" ||
+		centralByID[shipped.ID].Status != "shipped" || centralByID[shipped.ID].TrackingNumber != "RETURN-TRACKING-1" {
+		t.Fatalf("central queue = %+v, want only the approved and shipped central returns", centralQueue)
 	}
 }

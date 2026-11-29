@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { wmsApi, type UnitReceiptResult } from '../../services/wmsApi';
+import { normalizePersianText } from '../../utils/routing';
 import { completeScan, unitMutationError, type ScannedUnit } from '../../utils/unitScan';
 import { UnitScanField } from '../common/UnitScanField';
 import { WarehouseUnitPrint } from './WarehouseUnitPrint';
@@ -19,7 +20,8 @@ export function WarehouseInboundLineReceipt({ lineId, expected, title, productId
   const [editing, setEditing] = useState(!receipt);
   const [message, setMessage] = useState('');
   const submitting = useRef(false);
-  const value = Number(quantity);
+  const digits = normalizePersianText(quantity.trim());
+  const value = /^\d+$/.test(digits) ? Number(digits) : NaN;
 
   async function receive() {
     if (submitting.current) return;
@@ -67,8 +69,8 @@ export function WarehouseInboundLineReceipt({ lineId, expected, title, productId
         <form onSubmit={event => { event.preventDefault(); void receive(); }} className="space-y-3">
           <label className="block max-w-52 font-bold text-slate-700">
             تعداد کل دریافتی
-            <input type="number" inputMode="numeric" min={receipt ? receipt.quantity + 1 : 1} max={expected || undefined} required
-              value={quantity} disabled={busy} onChange={event => setQuantity(event.target.value)}
+            <input type="text" inputMode="numeric" dir="ltr" required
+              value={quantity} disabled={busy} onChange={event => { setQuantity(event.target.value); setMessage(''); }}
               className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base focus-visible:ring-2 focus-visible:ring-brand" />
           </label>
           <div className="[&_button]:min-h-11 [&_input]:min-h-11 [&_input]:text-base">

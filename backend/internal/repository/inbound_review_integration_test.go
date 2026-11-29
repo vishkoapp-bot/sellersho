@@ -42,13 +42,25 @@ func TestInboundReviewASNCumulativeReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := NewWarehouseRepository(db)
+	total := 0
 	for _, delta := range []int{2, 3, 0} {
 		if delta > 0 {
 			if err := repo.StartReceiving(ctx, "INB-cumulative", "staff"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := repo.ScanItem(ctx, "INB-cumulative", map[string]interface{}{"productId": "legacy", "quantity": float64(delta)}, "staff"); err != nil {
-				t.Fatal(err)
+			total += delta
+			// Two staff can submit the same cumulative count from the same snapshot.
+			results := make(chan error, 2)
+			for range 2 {
+				go func() {
+					_, err := repo.ScanItem(ctx, "INB-cumulative", map[string]interface{}{"productId": "legacy", "cumulativeQuantity": float64(total)}, "staff")
+					results <- err
+				}()
+			}
+			for range 2 {
+				if err := <-results; err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
 		if err := repo.CompleteInbound(ctx, "INB-cumulative", "staff"); err != nil {
@@ -74,6 +86,10 @@ func TestInboundReviewASNCumulativeReceipt(t *testing.T) {
 			}
 			if status != "receiving" {
 				t.Fatalf("partial ASN prematurely closed: %s", status)
+			}
+			var partial int
+			if err := db.QueryRow(`SELECT received_quantity FROM inbound_inventory_lines WHERE shipment_id='INB-cumulative'`).Scan(&partial); err != nil || partial != 2 {
+				t.Fatalf("concurrent cumulative scans applied %d units, want 2 (%v)", partial, err)
 			}
 		}
 

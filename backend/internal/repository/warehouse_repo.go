@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
 	"strings"
 	"time"
 
@@ -52,6 +54,7 @@ type QCQueueItem struct {
 type PutawayQueueItem struct {
 	ReconciliationRequired bool      `json:"reconciliationRequired"`
 	ID                     string    `json:"id"`
+	ReceiptLineID          string    `json:"receiptLineId,omitempty"`
 	ProductID              string    `json:"productId"`
 	VariantID              string    `json:"variantId,omitempty"`
 	VariantName            string    `json:"variantName,omitempty"`
@@ -72,15 +75,18 @@ type PutawayQueueItem struct {
 }
 
 type ReadyToPickOrder struct {
-	ID                string          `json:"id"`
-	OrderNumber       string          `json:"orderNumber"`
-	StoreName         string          `json:"storeName"`
-	CustomerName      string          `json:"customerName"`
-	TotalAmount       int64           `json:"totalAmount"`
-	Status            string          `json:"status"`
-	FulfillmentMethod string          `json:"fulfillmentMethod"`
-	Items             json.RawMessage `json:"items"`
-	CreatedAt         time.Time       `json:"createdAt"`
+	ID                 string          `json:"id"`
+	OrderNumber        string          `json:"orderNumber"`
+	StoreName          string          `json:"storeName"`
+	StoreID            string          `json:"storeId,omitempty"`
+	CustomerName       string          `json:"customerName"`
+	TotalAmount        int64           `json:"totalAmount"`
+	Status             string          `json:"status"`
+	FulfillmentMethod  string          `json:"fulfillmentMethod"`
+	Items              json.RawMessage `json:"items"`
+	InvoiceItems       json.RawMessage `json:"invoiceItems,omitempty"`
+	WaitingForSupplier bool            `json:"waitingForSupplier,omitempty"`
+	CreatedAt          time.Time       `json:"createdAt"`
 	// Invoice/label enrichment (additive): the order's real money figures and
 	// the recipient snapshot, so the packing desk can print a real branded
 	// invoice and a complete shipping label from the queue DTO alone. The
@@ -201,10 +207,15 @@ func (r *WarehouseRepository) ScanItem(ctx context.Context, inboundID string, it
 		productID, _ = itemData["product_id"].(string)
 	}
 	quantity := int(asFloat(itemData["quantity"]))
+	target, hasTarget := itemData["cumulativeQuantity"]
+	cumulative := asFloat(target)
 	if strings.TrimSpace(productID) == "" {
 		return 0, fmt.Errorf("شناسه کالا در اسکن نامعتبر است")
 	}
-	if quantity <= 0 {
+	if hasTarget && (cumulative < 1 || cumulative > 2147483647 || cumulative != math.Trunc(cumulative)) {
+		return 0, fmt.Errorf("تعداد کل دریافتی نامعتبر است")
+	}
+	if !hasTarget && quantity <= 0 {
 		return 0, fmt.Errorf("تعداد اسکن‌شده باید مثبت باشد")
 	}
 
@@ -215,37 +226,61 @@ func (r *WarehouseRepository) ScanItem(ctx context.Context, inboundID string, it
 	defer tx.Rollback()
 
 	var status string
-	var items []byte
+	var items, scans []byte
+	var itemsCount int
 	if err := requireInboundStaffCityTx(ctx, tx, inboundID, true); err != nil {
 		return 0, err
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT status, COALESCE(items,'[]'::jsonb) FROM inbound_shipments WHERE id=$1 FOR UPDATE`, inboundID).Scan(&status, &items); err == sql.ErrNoRows {
+	if err := tx.QueryRowContext(ctx, `SELECT status, COALESCE(items,'[]'::jsonb), COALESCE(scanned_items,'[]'::jsonb), COALESCE(items_count,0)
+		FROM inbound_shipments WHERE id=$1 FOR UPDATE`, inboundID).Scan(&status, &items, &scans, &itemsCount); err == sql.ErrNoRows {
 		return 0, fmt.Errorf("محموله ورودی یافت نشد: %s", inboundID)
 	} else if err != nil {
 		return 0, err
 	}
-	if status != "receiving" && status != "pending" && status != "in_transit" {
+	open := status == "receiving" || status == "pending" || status == "in_transit"
+	if !open && !(hasTarget && status == "received") {
 		return 0, fmt.Errorf("این محموله در وضعیت «%s» قابل اسکن نیست", status)
 	}
-	declared := map[string]bool{}
-	var entries []struct {
-		ProductID       string `json:"productId"`
-		ProductIDLegacy string `json:"product_id"`
-	}
+	var entries []inboundScanEntry
 	if err := json.Unmarshal(items, &entries); err != nil {
 		return 0, err
 	}
-	for _, e := range entries {
-		pid := e.ProductID
-		if pid == "" {
-			pid = e.ProductIDLegacy
-		}
-		if pid != "" {
-			declared[pid] = true
+	declared, known := 0, false
+	for _, entry := range entries {
+		if entry.productID() == productID {
+			known = true
+			declared += entry.Quantity
 		}
 	}
-	if !declared[productID] {
+	if !known {
 		return 0, fmt.Errorf("کالای اسکن‌شده در مانیفست این محموله نیست: %s", productID)
+	}
+	if hasTarget {
+		if len(entries) == 1 && declared == 0 {
+			declared = itemsCount
+		}
+		var recorded []inboundScanEntry
+		if err := json.Unmarshal(scans, &recorded); err != nil {
+			return 0, err
+		}
+		scanned := 0
+		for _, entry := range recorded {
+			if entry.productID() == productID {
+				if entry.Quantity <= 0 || entry.Quantity > 2147483647-scanned {
+					return 0, ErrInboundProvenance
+				}
+				scanned += entry.Quantity
+			}
+		}
+		if cumulative > float64(declared) || cumulative < float64(scanned) || (!open && cumulative != float64(scanned)) {
+			return 0, ErrInboundProvenance
+		}
+		if cumulative == float64(scanned) {
+			return len(recorded), tx.Commit()
+		}
+		itemData = maps.Clone(itemData)
+		itemData["quantity"] = int(cumulative) - scanned
+		delete(itemData, "cumulativeQuantity")
 	}
 
 	itemBytes, err := json.Marshal(itemData)
@@ -281,6 +316,19 @@ func (r *WarehouseRepository) ScanItem(ctx context.Context, inboundID string, it
 	`, inboundID).Scan(&count)
 
 	return count, tx.Commit()
+}
+
+type inboundScanEntry struct {
+	ProductID string `json:"productId"`
+	LegacyID  string `json:"product_id"`
+	Quantity  int    `json:"quantity"`
+}
+
+func (entry inboundScanEntry) productID() string {
+	if entry.ProductID != "" {
+		return entry.ProductID
+	}
+	return entry.LegacyID
 }
 
 // CompleteInbound completes inbound receiving and queues items for QC
@@ -481,6 +529,15 @@ func (r *WarehouseRepository) recordInboundDisposition(ctx context.Context, prod
 	if err := lockWarehouseQCReceiptScopeTx(ctx, tx, shipmentID, productID, selected.ID, selected.Supplier); err != nil {
 		return err
 	}
+	if delta == 0 && codes != nil {
+		replayed, err := replayScannedInboundDispositionTx(ctx, tx, selected.ID, passed, failed, shortage, reason, codes)
+		if err != nil {
+			return err
+		}
+		if replayed {
+			return tx.Commit()
+		}
+	}
 	selection := dispositionUnitSelection{passedEcho: echo}
 	if delta > 0 || codes != nil {
 		prior, err := latestInboundDispositionTx(ctx, tx, selected.ID)
@@ -521,11 +578,7 @@ func applyInboundInventoryTx(ctx context.Context, tx *sql.Tx, inboundID, actor s
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(scanned_items,'[]'::jsonb) FROM inbound_shipments WHERE id=$1`, inboundID).Scan(&raw); err != nil {
 		return err
 	}
-	var scans []struct {
-		Product  string `json:"productId"`
-		Legacy   string `json:"product_id"`
-		Quantity int    `json:"quantity"`
-	}
+	var scans []inboundScanEntry
 	if err := json.Unmarshal(raw, &scans); err != nil {
 		return err
 	}
@@ -538,10 +591,7 @@ func applyInboundInventoryTx(ctx context.Context, tx *sql.Tx, inboundID, actor s
 		known[l.Product] = true
 	}
 	for _, scan := range scans {
-		pid := scan.Product
-		if pid == "" {
-			pid = scan.Legacy
-		}
+		pid := scan.productID()
 		if !known[pid] || scan.Quantity <= 0 || scan.Quantity > 2147483647-quantities[pid] {
 			return ErrInboundProvenance
 		}
@@ -740,11 +790,12 @@ func (r *WarehouseRepository) GetPutawayQueue(ctx context.Context) ([]PutawayQue
 		       COALESCE(pt.inbound_id, ''), COALESCE(pt.bin_location, ''),
 		       pt.quantity, pt.status, pt.created_at, COALESCE(m.length_mm,0), COALESCE(m.width_mm,0), COALESCE(m.height_mm,0), COALESCE(m.weight_grams,0), COALESCE(m.measurement_status,'unverified'),
 		       COALESCE(pt.variant_id::text,''), COALESCE(pv.variant_name,''), COALESCE(pv.spnc,''),
-		       NOT EXISTS(SELECT 1 FROM inbound_putaway_allocations a WHERE a.task_id=pt.id) OR m.product_id IS NULL,COALESCE(m.revision,''),COALESCE(m.source,'')
+		       allocation.task_id IS NULL OR m.product_id IS NULL,COALESCE(m.revision,''),COALESCE(m.source,''),COALESCE(allocation.receipt_line_id,'')
 		FROM putaway_tasks pt
 		LEFT JOIN products p ON pt.product_id = p.id
 		LEFT JOIN product_variants pv ON pv.id::text=pt.variant_id::text
 		LEFT JOIN inventory_effective_measurements m ON m.product_id=pt.product_id AND m.variant_id=COALESCE(pt.variant_id::text,'')
+		LEFT JOIN inbound_putaway_allocations allocation ON allocation.task_id=pt.id
 		WHERE pt.status IN ('pending', 'assigned')
 	`
 	staff := WarehouseStaffID(ctx)
@@ -769,7 +820,7 @@ func (r *WarehouseRepository) GetPutawayQueue(ctx context.Context) ([]PutawayQue
 			&item.InboundID, &item.BinLocation, &item.Quantity, &item.Status, &item.CreatedAt, &item.LengthMM, &item.WidthMM, &item.HeightMM, &item.WeightGrams, &item.MeasurementStatus,
 			&item.VariantID, &item.VariantName, &item.VariantSPNC,
 			&item.ReconciliationRequired,
-			&item.MeasurementRevision, &item.MeasurementSource,
+			&item.MeasurementRevision, &item.MeasurementSource, &item.ReceiptLineID,
 		); err != nil {
 			return nil, err
 		}
@@ -924,8 +975,16 @@ func (r *WarehouseRepository) AssignPutaway(ctx context.Context, productID, binL
 	return tasks[0], nil
 }
 
-// ConfirmPutaway finishes putaway and increases physical bin inventory
+var ErrPutawayBinChanged = errors.New("reserved putaway bin changed")
+
+// ConfirmPutaway finishes putaway and increases physical bin inventory.
 func (r *WarehouseRepository) ConfirmPutaway(ctx context.Context, taskID, actor string) error {
+	return r.ConfirmPutawayAtBin(ctx, taskID, actor, "")
+}
+
+// ConfirmPutawayAtBin verifies the operator's destination under the same locks
+// that protect reassignment and placement. An empty expectation supports legacy callers.
+func (r *WarehouseRepository) ConfirmPutawayAtBin(ctx context.Context, taskID, actor, expectedBin string) error {
 	ctx, done := context.WithTimeout(ctx, 10*time.Second)
 	defer done()
 	if strings.TrimSpace(actor) == "" {
@@ -958,13 +1017,18 @@ func (r *WarehouseRepository) ConfirmPutaway(ctx context.Context, taskID, actor 
 		return err
 	}
 	if taskStatus == "completed" {
-		if WarehouseStaffID(ctx) != "" {
+		if expectedBin != "" || WarehouseStaffID(ctx) != "" {
 			if err = tx.QueryRowContext(ctx, `SELECT bin_code FROM warehouse_placements WHERE task_id=$1 AND warehouse_id=$2`, taskID, allocation.warehouse).Scan(&binCode); err != nil {
 				return warehouseScopeResult(err)
 			}
+		}
+		if WarehouseStaffID(ctx) != "" {
 			if err = lockWarehousePutawayBinScopeTx(ctx, tx, taskID, binCode); err != nil {
 				return err
 			}
+		}
+		if expectedBin != "" && expectedBin != binCode {
+			return ErrPutawayBinChanged
 		}
 		return tx.Commit()
 	}
@@ -988,6 +1052,9 @@ func (r *WarehouseRepository) ConfirmPutaway(ctx context.Context, taskID, actor 
 		if err = lockWarehousePutawayBinScopeTx(ctx, tx, taskID, binCode); err != nil {
 			return err
 		}
+	}
+	if expectedBin != "" && expectedBin != binCode {
+		return ErrPutawayBinChanged
 	}
 	if err = tx.QueryRowContext(ctx, `SELECT pt.product_id,COALESCE(p.supplier_id,''),COALESCE(pt.inbound_id,''),pt.quantity,COALESCE(pt.variant_id::text,''),COALESCE(pt.inventory_source_location_key,'warehouse:'||pt.inbound_id) FROM putaway_tasks pt JOIN products p ON p.id=pt.product_id WHERE pt.id=$1 AND pt.status IN ('pending','assigned') FOR UPDATE`, taskID).Scan(&productID, &supplierID, &inboundID, &quantity, &variantID, &sourceLocation); err != nil {
 		return err
@@ -1075,7 +1142,7 @@ func warehouseOrderStaffCityPredicate(orderID, staffParam string) string {
 	)`, staffParam, orderID)
 }
 
-func (r *WarehouseRepository) getOrdersByStatuses(ctx context.Context, statuses []string) ([]ReadyToPickOrder, error) {
+func (r *WarehouseRepository) getOrdersByStatuses(ctx context.Context, statuses []string, orderID string) ([]ReadyToPickOrder, error) {
 	// ROUTING GATE (Oct 18, 2026): a paid order can only enter the warehouse
 	// queues when the warehouse actually has work on it — order-level
 	// fulfillment_method 'warehouse' or 'mixed'. Supplier-direct-only orders
@@ -1095,6 +1162,18 @@ func (r *WarehouseRepository) getOrdersByStatuses(ctx context.Context, statuses 
 	// are explicit in the UI. The per-item LATERAL keeps exactly one
 	// origin per item (the lowest leg_index) even if a legacy line
 	// was split across several origin rows.
+	invoiceItems := "NULL::jsonb"
+	waitingForSupplier := "FALSE"
+	if len(statuses) == 1 && statuses[0] == "picked" {
+		invoiceItems = `(SELECT jsonb_agg(jsonb_build_object(
+				'orderItemId', oi.id, 'productTitle', p.title, 'variantName', oi.variant_name,
+				'variantSpnc', oi.variant_spnc, 'quantity', oi.quantity, 'unitPrice', oi.final_unit_price
+			) ORDER BY oi.id)
+			FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id WHERE oi.order_id = o.id)`
+	}
+	if len(statuses) == 1 && statuses[0] == "packed" {
+		waitingForSupplier = "COALESCE(o.fulfillment_method, 'warehouse') = 'mixed' AND " + pendingSupplierDispatchSQL
+	}
 	query := `
 		SELECT o.id, o.order_number, o.store_name, o.customer_full_name, o.total_amount, o.status,
 		       COALESCE(o.fulfillment_method, 'warehouse'),
@@ -1103,7 +1182,8 @@ func (r *WarehouseRepository) getOrdersByStatuses(ctx context.Context, statuses 
 		       o.discount_amount, o.shipping_cost, o.payable_amount, o.payment_status,
 		       COALESCE(o.customer_phone, ''), COALESCE(o.customer_province, ''),
 		       COALESCE(o.customer_city, ''), COALESCE(o.customer_address, ''),
-		       COALESCE(o.customer_postal_code, ''), COALESCE(o.tracking_code, '')
+	       COALESCE(o.customer_postal_code, ''), COALESCE(o.tracking_code, ''), COALESCE(o.store_id, ''),
+	       ` + invoiceItems + `, ` + waitingForSupplier + `
 		FROM orders o
 		LEFT JOIN LATERAL (
 			SELECT jsonb_agg(jsonb_build_object(
@@ -1117,16 +1197,25 @@ func (r *WarehouseRepository) getOrdersByStatuses(ctx context.Context, statuses 
                            'originReconciliationRequired',COALESCE(oio.unresolved,TRUE),
 			           'unitPrice', oi.final_unit_price,
 			           'fulfillmentMethod', r.routing,
-			           'binLocation', CASE WHEN COALESCE(pv.inventory_mode,'legacy')='tracked' THEN (
-			               SELECT substring(ib.location_key FROM 5)
+			           'warehouseUnitCodes', CASE WHEN oio.origin_type = 'warehouse' AND oio.has_supplier THEN (
+			               SELECT COALESCE(jsonb_agg(DISTINCT unit.code), '[]'::jsonb)
 			               FROM order_inventory_captures ic
-			               CROSS JOIN LATERAL jsonb_array_elements(ic.allocations) a
-			               JOIN inventory_balances ib ON ib.id=a->>'balanceId'
-			               WHERE ic.order_item_id=oi.id::text AND ib.variant_id=oi.variant_id AND ib.location_type='bin'
-			               ORDER BY ib.id LIMIT 1
-			           ) ELSE (
+			               CROSS JOIN LATERAL jsonb_array_elements(COALESCE(NULLIF(ic.allocations, 'null'::jsonb), '[]'::jsonb)) a
+			               JOIN inventory_balances ib ON ib.id=a->>'balanceId' AND ib.location_type IN ('warehouse','bin')
+			               CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(NULLIF(a->'unit_codes', 'null'::jsonb), '[]'::jsonb)) unit(code)
+			               WHERE ic.order_item_id=oi.id::text
+			           ) END,
+			           'pickLocations', tracked_bins.locations,
+			           'binLocation', CASE WHEN COALESCE(pv.inventory_mode,'legacy')='tracked' THEN
+			               tracked_bins.locations->0->>'binCode'
+			           ELSE (
 			               SELECT wb.bin_code FROM warehouse_bins wb
 			               WHERE wb.product_id = oi.product_id
+			                 AND (oio.origin_type IS DISTINCT FROM 'warehouse' OR EXISTS (
+			                   SELECT 1 FROM order_item_origins bin_origin
+			                   WHERE bin_origin.order_item_id::text=oi.id::text AND bin_origin.origin_type='warehouse'
+			                     AND bin_origin.warehouse_id=wb.warehouse_id
+			                 ))
 			               ORDER BY wb.updated_at DESC LIMIT 1
 			           ) END
 			       )) FILTER (WHERE r.routing = 'warehouse') AS items
@@ -1136,9 +1225,22 @@ func (r *WarehouseRepository) getOrdersByStatuses(ctx context.Context, statuses 
 			LEFT JOIN LATERAL (
 				SELECT CASE WHEN bool_or(origin_type='warehouse') THEN 'warehouse' WHEN bool_or(origin_type='supplier') THEN 'supplier' END AS origin_type,
                 SUM(quantity) FILTER(WHERE origin_type='warehouse') AS warehouse_quantity,
+                bool_or(origin_type='supplier') AS has_supplier,
                 bool_or(origin_type='legacy' OR (origin_type='warehouse' AND warehouse_id IS NULL) OR (origin_type='supplier' AND supplier_warehouse_id IS NULL)) AS unresolved
 				FROM order_item_origins WHERE order_item_id::text=oi.id::text
 			) oio ON true
+			LEFT JOIN LATERAL (
+				SELECT jsonb_agg(jsonb_build_object('binCode', bin.code, 'quantity', bin.qty) ORDER BY bin.code) AS locations
+				FROM (
+					SELECT substring(ib.location_key FROM 5) AS code, SUM((a->>'quantity')::int) AS qty
+					FROM order_inventory_captures ic
+					CROSS JOIN LATERAL jsonb_array_elements(COALESCE(NULLIF(ic.allocations, 'null'::jsonb), '[]'::jsonb)) a
+					JOIN inventory_balances ib ON ib.id=a->>'balanceId'
+					WHERE ic.order_item_id=oi.id::text AND ib.variant_id=oi.variant_id
+					  AND ib.location_type='bin' AND COALESCE(pv.inventory_mode,'legacy')='tracked'
+					GROUP BY 1
+				) bin
+			) tracked_bins ON true
 			CROSS JOIN LATERAL (
 				SELECT CASE
 					WHEN oio.origin_type = 'supplier' THEN 'supplier_direct'
@@ -1163,6 +1265,10 @@ func (r *WarehouseRepository) getOrdersByStatuses(ctx context.Context, statuses 
 		query += warehouseOrderStaffCityPredicate("o.id", "$2")
 		args = append(args, staffID)
 	}
+	if orderID != "" {
+		query += fmt.Sprintf(" AND o.id = $%d", len(args)+1)
+		args = append(args, orderID)
+	}
 	query += ` ORDER BY o.created_at DESC
 		LIMIT 50
 	`
@@ -1175,6 +1281,7 @@ func (r *WarehouseRepository) getOrdersByStatuses(ctx context.Context, statuses 
 	var list []ReadyToPickOrder
 	for rows.Next() {
 		var o ReadyToPickOrder
+		var invoiceItems []byte
 		if err := rows.Scan(
 			&o.ID, &o.OrderNumber, &o.StoreName, &o.CustomerName, &o.TotalAmount, &o.Status,
 			&o.FulfillmentMethod, &o.Items, &o.CreatedAt,
@@ -1182,27 +1289,38 @@ func (r *WarehouseRepository) getOrdersByStatuses(ctx context.Context, statuses 
 			&o.CustomerPhone, &o.CustomerProvince,
 			&o.CustomerCity, &o.CustomerAddress,
 			&o.CustomerPostalCode, &o.TrackingCode,
+			&o.StoreID, &invoiceItems, &o.WaitingForSupplier,
 		); err != nil {
 			return nil, err
 		}
+		o.InvoiceItems = invoiceItems
 		list = append(list, o)
 	}
-	return list, nil
+	return list, rows.Err()
 }
 
 // GetOrdersReadyToPick returns customer orders pending warehouse picking
 func (r *WarehouseRepository) GetOrdersReadyToPick(ctx context.Context) ([]ReadyToPickOrder, error) {
-	return r.getOrdersByStatuses(ctx, []string{"processing", "pending", "picking"})
+	return r.getOrdersByStatuses(ctx, []string{"processing", "pending", "picking"}, "")
 }
 
 // GetOrdersReadyToPack returns orders that finished picking and wait for packing
 func (r *WarehouseRepository) GetOrdersReadyToPack(ctx context.Context) ([]ReadyToPickOrder, error) {
-	return r.getOrdersByStatuses(ctx, []string{"picked"})
+	return r.getOrdersByStatuses(ctx, []string{"picked"}, "")
 }
 
 // GetOrdersReadyToShip returns packed orders waiting for carrier handover
 func (r *WarehouseRepository) GetOrdersReadyToShip(ctx context.Context) ([]ReadyToPickOrder, error) {
-	return r.getOrdersByStatuses(ctx, []string{"packed"})
+	return r.getOrdersByStatuses(ctx, []string{"packed"}, "")
+}
+
+// GetReadyOutboundOrder keeps a workflow's selected order reachable even when
+// newer orders have filled the queue page. The same city and stage rules apply.
+func (r *WarehouseRepository) GetReadyOutboundOrder(ctx context.Context, orderID, status string) ([]ReadyToPickOrder, error) {
+	if orderID == "" || (status != "picked" && status != "packed") {
+		return nil, ErrWarehouseOrderNotFound
+	}
+	return r.getOrdersByStatuses(ctx, []string{status}, orderID)
 }
 
 // StartPickingOrder marks order in picking status
@@ -1212,7 +1330,7 @@ func (r *WarehouseRepository) StartPickingOrder(ctx context.Context, orderID, st
 		return err
 	}
 	defer tx.Rollback()
-	mutationID, err := lockScopedWarehouseOrderTx(ctx, tx, orderID)
+	mutationID, err := lockWarehouseOutboundOrderTx(ctx, tx, orderID)
 	if err != nil {
 		return err
 	}
@@ -1223,32 +1341,29 @@ func (r *WarehouseRepository) StartPickingOrder(ctx context.Context, orderID, st
 	var orderUUID string
 	err = tx.QueryRowContext(ctx, `
 		UPDATE orders SET status = 'picking'
-		WHERE (id = $1 OR (NOT $2 AND order_number = $1))
+		WHERE id = $1
 		  AND payment_status = 'paid'
 		  AND COALESCE(fulfillment_method, 'warehouse') IN ('warehouse', 'mixed')
 		  AND status IN ('pending', 'processing', 'picking')
 		RETURNING id
-	`, mutationID, WarehouseStaffID(ctx) != "").Scan(&orderUUID)
+	`, mutationID).Scan(&orderUUID)
 	if err == sql.ErrNoRows {
 		// Fail-closed: the order is missing, not paid yet, OR it is a
 		// supplier-direct-only order with no warehouse work. Such orders
 		// must never enter picking even via a direct API call (double
 		// fulfillment: supplier AND warehouse both shipping).
-		return fmt.Errorf("سفارش یافت نشد، هنوز پرداخت نشده است یا روش ارسال آن مستقیم (بدون انبار) است: %s", orderID)
+		return ErrShipmentState
 	}
 	if err != nil {
 		return err
 	}
 
-	// TEST-02 round 5: same low-entropy id class as the receiving
-	// logs (UnixMilli()%100000). UUID instead (prefix kept). The
-	// ON CONFLICT below already handled a collision gracefully, but
-	// a unique id removes the silent overwrite.
+	// The order remains locked, so concurrent starts cannot create two tasks.
 	taskID := "PICK-" + uuid.NewString()
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO pick_tasks (id, order_id, picker_user_id, status, started_at)
-		VALUES ($1, $2, $3, 'picking', NOW())
-		ON CONFLICT (id) DO UPDATE SET status = 'picking', started_at = NOW()
+		SELECT $1::varchar, $2::varchar, $3::varchar, 'picking', NOW()
+		WHERE NOT EXISTS (SELECT 1 FROM pick_tasks WHERE order_id = $2 AND status = 'picking')
 	`, taskID, orderUUID, staffUserID)
 	if err != nil {
 		return err
@@ -1297,7 +1412,7 @@ func (r *WarehouseRepository) CompletePickingOrder(ctx context.Context, orderID 
 		return err
 	}
 	defer tx.Rollback()
-	mutationID, err := lockScopedWarehouseOrderTx(ctx, tx, orderID)
+	mutationID, err := lockWarehouseOutboundOrderTx(ctx, tx, orderID)
 	if err != nil {
 		return err
 	}
@@ -1306,14 +1421,24 @@ func (r *WarehouseRepository) CompletePickingOrder(ctx context.Context, orderID 
 	var orderUUID string
 	err = tx.QueryRowContext(ctx, `
 		UPDATE orders SET status = 'picked'
-		WHERE (id = $1 OR (NOT $2 AND order_number = $1))
+		WHERE id = $1
 		  AND payment_status = 'paid'
 		  AND COALESCE(fulfillment_method, 'warehouse') IN ('warehouse', 'mixed')
 		  AND status = 'picking'
 		RETURNING id
-	`, mutationID, WarehouseStaffID(ctx) != "").Scan(&orderUUID)
+	`, mutationID).Scan(&orderUUID)
 	if err == sql.ErrNoRows {
-		return fmt.Errorf("سفارش یافت نشد، هنوز پرداخت نشده است، روش ارسال آن مستقیم است یا در مرحله برداشت (picking) نیست: %s", orderID)
+		var alreadyPicked bool
+		err = tx.QueryRowContext(ctx, `SELECT status = 'picked' AND payment_status = 'paid'
+		  AND COALESCE(fulfillment_method, 'warehouse') IN ('warehouse', 'mixed')
+		  FROM orders WHERE id = $1`, mutationID).Scan(&alreadyPicked)
+		if err != nil {
+			return err
+		}
+		if alreadyPicked {
+			return nil
+		}
+		return ErrShipmentState
 	}
 	if err != nil {
 		return err
@@ -1332,8 +1457,31 @@ func (r *WarehouseRepository) CompletePickingOrder(ctx context.Context, orderID 
 // boxSize is the packaging box the staff selected (persisted for the shipping
 // label / manifest trail; empty when the client did not send one).
 func (r *WarehouseRepository) PackOrder(ctx context.Context, orderID string, weightGrams int, boxSize string) (string, string, error) {
+	return r.PackOrderWithDimensions(ctx, orderID, weightGrams, boxSize, ParcelDimensions{})
+}
+
+type ParcelDimensions struct {
+	LengthCm int `json:"packagingLengthCm"`
+	WidthCm  int `json:"packagingWidthCm"`
+	HeightCm int `json:"packagingHeightCm"`
+}
+
+var ErrWarehouseParcelMeasurements = errors.New("invalid warehouse parcel measurements")
+
+func (r *WarehouseRepository) PackOrderWithDimensions(ctx context.Context, orderID string, weightGrams int, boxSize string, dimensions ParcelDimensions) (string, string, error) {
+	if weightGrams < 0 || weightGrams > math.MaxInt32 {
+		return "", "", ErrWarehouseParcelMeasurements
+	}
+	if dimensions != (ParcelDimensions{}) {
+		for _, cm := range []int{dimensions.LengthCm, dimensions.WidthCm, dimensions.HeightCm} {
+			if cm <= 0 || cm > math.MaxInt32/10 {
+				return "", "", ErrWarehouseParcelMeasurements
+			}
+		}
+	}
+	lengthMM, widthMM, heightMM := dimensions.LengthCm*10, dimensions.WidthCm*10, dimensions.HeightCm*10
 	now := time.Now()
-	trackingNumber := fmt.Sprintf("TRK-POST-%d", now.UnixNano()%1000000000)
+	trackingNumber := "TRK-POST-" + uuid.NewString()
 	// The printable label is rendered client-side by the warehouse print
 	// system; no external label URL is fabricated here (the old cdn.drup.ir
 	// link was dead).
@@ -1344,45 +1492,45 @@ func (r *WarehouseRepository) PackOrder(ctx context.Context, orderID string, wei
 		return "", "", err
 	}
 	defer tx.Rollback()
-	mutationID, err := lockScopedWarehouseOrderTx(ctx, tx, orderID)
+	mutationID, err := lockWarehouseOutboundOrderTx(ctx, tx, orderID)
 	if err != nil {
 		return "", "", err
 	}
-	scoped := WarehouseStaffID(ctx) != ""
-
 	boxSize = strings.TrimSpace(boxSize)
-	if len(boxSize) > 80 {
-		boxSize = boxSize[:80]
+	if characters := []rune(boxSize); len(characters) > 80 {
+		boxSize = string(characters[:80])
 	}
 	query := `
 		UPDATE orders
-		SET status = 'packed', tracking_number = $1, tracking_code = $1, shipping_label = $2, packed_at = $3, box_size = NULLIF($4, '')
-		WHERE (id = $5 OR (NOT $6 AND order_number = $5))
+		SET status = 'packed', tracking_code = $1, shipping_label = $2,
+		    packed_at = $3, box_size = NULLIF($4, ''),
+		    weight_grams = COALESCE(NULLIF($5, 0), weight_grams),
+		    packaging_length_mm = COALESCE(NULLIF($6, 0), packaging_length_mm),
+		    packaging_width_mm = COALESCE(NULLIF($7, 0), packaging_width_mm),
+		    packaging_height_mm = COALESCE(NULLIF($8, 0), packaging_height_mm)
+		WHERE id = $9
 		  AND payment_status = 'paid'
 		  AND COALESCE(fulfillment_method, 'warehouse') IN ('warehouse', 'mixed')
 		  AND status = 'picked'
 		RETURNING id, order_number, customer_user_id::text, store_id
 	`
-	args := []interface{}{trackingNumber, shippingLabel, now, boxSize, mutationID, scoped}
-	if weightGrams > 0 {
-		query = `
-			UPDATE orders
-			SET status = 'packed', tracking_number = $1, tracking_code = $1, shipping_label = $2, packed_at = $3, weight_grams = $4, box_size = NULLIF($5, '')
-			WHERE (id = $6 OR (NOT $7 AND order_number = $6))
-			  AND payment_status = 'paid'
-			  AND COALESCE(fulfillment_method, 'warehouse') IN ('warehouse', 'mixed')
-			  AND status = 'picked'
-			RETURNING id, order_number, customer_user_id::text, store_id
-		`
-		args = []interface{}{trackingNumber, shippingLabel, now, weightGrams, boxSize, mutationID, scoped}
-	}
 	var updatedID, orderNumber, customerUserID string
 	var storeID sql.NullString
-	err = tx.QueryRowContext(ctx, query, args...).Scan(&updatedID, &orderNumber, &customerUserID, &storeID)
+	err = tx.QueryRowContext(ctx, query, trackingNumber, shippingLabel, now, boxSize, weightGrams, lengthMM, widthMM, heightMM, mutationID).
+		Scan(&updatedID, &orderNumber, &customerUserID, &storeID)
 	if err == sql.ErrNoRows {
-		// Fail-closed: unpaid, supplier-direct-only, missing, or
-		// out-of-sequence (not picked) orders can never be packed.
-		return "", "", fmt.Errorf("سفارش یافت نشد، هنوز پرداخت نشده است، روش ارسال آن مستقیم است یا در مرحله برداشت نهایی (picked) نیست: %s", orderID)
+		err = tx.QueryRowContext(ctx, `
+			SELECT tracking_code, COALESCE(shipping_label, '') FROM orders
+			WHERE id = $1 AND status = 'packed' AND payment_status = 'paid'
+			  AND COALESCE(fulfillment_method, 'warehouse') IN ('warehouse', 'mixed')
+			  AND ($2 <= 0 OR weight_grams = $2)
+			  AND COALESCE(box_size, '') = $3
+			  AND ($4 = 0 OR (packaging_length_mm = $4 AND packaging_width_mm = $5 AND packaging_height_mm = $6))
+		`, mutationID, weightGrams, boxSize, lengthMM, widthMM, heightMM).Scan(&trackingNumber, &shippingLabel)
+		if err == sql.ErrNoRows {
+			return "", "", ErrShipmentState
+		}
+		return trackingNumber, shippingLabel, err
 	}
 	if err != nil {
 		return "", "", err
@@ -1407,6 +1555,13 @@ func (r *WarehouseRepository) ShipOrder(ctx context.Context, orderID, carrier, t
 	return r.ShipOrderWithActor(ctx, orderID, carrier, trackingNumber, "warehouse-dispatch")
 }
 
+const pendingSupplierDispatchSQL = `EXISTS (
+	SELECT 1 FROM supplier_shipments
+	WHERE order_id = o.id AND status NOT IN ('shipped', 'in_transit', 'delivered')
+)`
+
+var ErrWarehousePendingSupplierDispatch = fmt.Errorf("%w: warehouse handoff awaits supplier dispatch", ErrShipmentState)
+
 func (r *WarehouseRepository) ShipOrderWithActor(ctx context.Context, orderID, carrier, trackingNumber, actor string) error {
 	if strings.TrimSpace(actor) == "" {
 		return ErrShipmentState
@@ -1419,15 +1574,27 @@ func (r *WarehouseRepository) ShipOrderWithActor(ctx context.Context, orderID, c
 		return err
 	}
 	defer tx.Rollback()
-	canonicalID, err := lockScopedWarehouseOrderTx(ctx, tx, orderID)
+	canonicalID, err := lockWarehouseOutboundOrderTx(ctx, tx, orderID)
 	if err != nil {
 		return err
 	}
-	scoped := WarehouseStaffID(ctx) != ""
-	if !scoped {
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM orders WHERE id=$1 OR order_number=$1`, orderID).Scan(&canonicalID); err != nil {
-			return err
+	var status, savedCarrier, savedTracking string
+	var shipped, waitingForSupplier bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT status, COALESCE(carrier, ''), COALESCE(tracking_number, ''), shipped_at IS NOT NULL,
+		       COALESCE(fulfillment_method, 'warehouse') = 'mixed' AND `+pendingSupplierDispatchSQL+`
+		FROM orders o WHERE id = $1
+	`, canonicalID).Scan(&status, &savedCarrier, &savedTracking, &shipped, &waitingForSupplier); err != nil {
+		return err
+	}
+	if status == "shipped" && shipped {
+		if savedCarrier == carrier && savedTracking == trackingNumber {
+			return nil
 		}
+		return ErrShipmentState
+	}
+	if status == "packed" && waitingForSupplier {
+		return ErrWarehousePendingSupplierDispatch
 	}
 	if err := assertOrderDispatchAllowedTx(ctx, tx, canonicalID); err != nil {
 		return err
@@ -1437,26 +1604,19 @@ func (r *WarehouseRepository) ShipOrderWithActor(ctx context.Context, orderID, c
 	}
 	var updatedID, orderNumber, customerUserID string
 	var storeID sql.NullString
-	mutationID := orderID
-	if scoped {
-		mutationID = canonicalID
-	}
 	err = tx.QueryRowContext(ctx, `
-		UPDATE orders
+		UPDATE orders o
 		SET status = 'shipped', carrier = $1,
-		    tracking_number = COALESCE(NULLIF($2, ''), tracking_number),
+		    tracking_number = NULLIF($2, ''),
 		    tracking_code = COALESCE(NULLIF($2, ''), tracking_code),
 		    shipped_at = $3
-		WHERE (id = $4 OR (NOT $5 AND order_number = $4))
+		WHERE id = $4
 		  AND payment_status = 'paid'
 		  AND COALESCE(fulfillment_method, 'warehouse') IN ('warehouse', 'mixed')
 		  AND status = 'packed'
-		  AND (COALESCE(fulfillment_method, 'warehouse') <> 'mixed' OR NOT EXISTS (
-			SELECT 1 FROM supplier_shipments
-			WHERE order_id = orders.id AND status NOT IN ('shipped', 'in_transit', 'delivered')
-		  ))
+		AND (COALESCE(fulfillment_method, 'warehouse') <> 'mixed' OR NOT `+pendingSupplierDispatchSQL+`)
 		RETURNING id, order_number, customer_user_id::text, store_id
-	`, carrier, trackingNumber, now, mutationID, scoped).Scan(&updatedID, &orderNumber, &customerUserID, &storeID)
+	`, carrier, trackingNumber, now, canonicalID).Scan(&updatedID, &orderNumber, &customerUserID, &storeID)
 	if err == sql.ErrNoRows {
 		// Fail-closed: unpaid, supplier-direct-only, missing, or
 		// out-of-sequence (not packed) orders can never ship.
@@ -1481,7 +1641,7 @@ func (r *WarehouseRepository) ShipOrderWithActor(ctx context.Context, orderID, c
 	}
 	if err := NotifyUser(ctx, tx, customerUserID, NotifKindOrderStatus,
 		"سفارش شما ارسال شد",
-		fmt.Sprintf("سفارش %s به اداره پست تحویل داده شد و در راه است.%s", orderNumber, trackingLabel(trackingNumber)),
+		fmt.Sprintf("سفارش %s به شرکت حمل تحویل داده شد و در راه است.%s", orderNumber, trackingLabel(trackingNumber)),
 		notifPayloadWithStore(map[string]interface{}{"order_id": updatedID, "order_number": orderNumber, "event": "shipped", "tracking": trackingNumber}, storeID)); err != nil {
 		return err
 	}
@@ -1490,6 +1650,22 @@ func (r *WarehouseRepository) ShipOrderWithActor(ctx context.Context, orderID, c
 
 // ErrWarehouseOrderNotFound does not distinguish inaccessible orders from missing ones.
 var ErrWarehouseOrderNotFound = fmt.Errorf("warehouse order not found")
+
+func lockWarehouseOutboundOrderTx(ctx context.Context, tx *sql.Tx, orderID string) (string, error) {
+	if WarehouseStaffID(ctx) != "" {
+		return lockScopedWarehouseOrderTx(ctx, tx, orderID)
+	}
+	var canonicalID string
+	err := tx.QueryRowContext(ctx, `
+		SELECT o.id FROM orders o WHERE (o.id = $1 OR o.order_number = $1)
+		AND NOT EXISTS (SELECT 1 FROM orders other WHERE other.id <> o.id AND (other.id = $1 OR other.order_number = $1))
+		FOR UPDATE OF o
+	`, orderID).Scan(&canonicalID)
+	if err == sql.ErrNoRows {
+		return "", ErrWarehouseOrderNotFound
+	}
+	return canonicalID, err
+}
 
 // lockScopedWarehouseOrderTx returns the only order ID the scoped caller may
 // mutate. Keep the lock through all order and dependent writes.

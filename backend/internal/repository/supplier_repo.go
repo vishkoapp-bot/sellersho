@@ -2932,13 +2932,14 @@ func (r *SupplierRepository) ListCartonShipments(ctx context.Context, supplierID
 // WarehouseShipmentItemDto is one line of a warehouse shipment lookup: the
 // fields live's receive tab renders, plus the stored receive state.
 type WarehouseShipmentItemDto struct {
-	VariantID    string `json:"variant_id"`
-	VariantName  string `json:"variant_name"`
-	ProductTitle string `json:"product_title"`
-	SPNC         string `json:"spnc"`
-	ExpectedQty  int    `json:"expected_qty"`
-	ReceivedQty  int    `json:"received_qty"`
-	QCStatus     string `json:"qc_status"`
+	VariantID    string             `json:"variant_id"`
+	VariantName  string             `json:"variant_name"`
+	ProductTitle string             `json:"product_title"`
+	SPNC         string             `json:"spnc"`
+	ExpectedQty  int                `json:"expected_qty"`
+	ReceivedQty  int                `json:"received_qty"`
+	QCStatus     string             `json:"qc_status"`
+	Receipt      *UnitReceiptResult `json:"receipt,omitempty"`
 }
 
 // WarehouseShipmentDto is the GET /warehouse/shipments/{code} response
@@ -2967,10 +2968,7 @@ func (r *SupplierRepository) GetWarehouseShipmentByCode(ctx context.Context, cod
 	return out, tx.Commit()
 }
 
-func readWarehouseShipment(ctx context.Context, db interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, code, staffID string) (*WarehouseShipmentDto, error) {
+func readWarehouseShipment(ctx context.Context, tx *sql.Tx, code, staffID string) (*WarehouseShipmentDto, error) {
 	var out WarehouseShipmentDto
 	var shipmentID, supplierID string
 	query := `
@@ -2983,16 +2981,16 @@ func readWarehouseShipment(ctx context.Context, db interface {
 		where += scopedCartonCityMatch + scopedCartonDestinationConsistent
 		args = append(args, staffID)
 	}
-	err := db.QueryRowContext(ctx, query+where, args...).Scan(&shipmentID, &out.ShipmentCode, &out.Status, &supplierID)
+	err := tx.QueryRowContext(ctx, query+where, args...).Scan(&shipmentID, &out.ShipmentCode, &out.Status, &supplierID)
 	if err != nil {
 		return nil, err
 	}
-	if err := db.QueryRowContext(ctx, `SELECT COALESCE(name, '') FROM suppliers WHERE id = $1`, supplierID).Scan(&out.SupplierName); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(name, '') FROM suppliers WHERE id = $1`, supplierID).Scan(&out.SupplierName); err != nil {
 		out.SupplierName = ""
 	}
-	rows, err := db.QueryContext(ctx, `
+	rows, err := tx.QueryContext(ctx, `
 		SELECT si.variant_id, COALESCE(pv.variant_name,''), COALESCE(p.title,''), COALESCE(pv.spnc,''), si.expected_qty,
-			COALESCE(l.received_quantity,si.received_qty),si.qc_status
+			COALESCE(l.received_quantity,si.received_qty),si.qc_status,COALESCE(l.id,''),p.id
 		FROM shipment_items si
 		JOIN product_variants pv ON pv.id = si.variant_id
 		JOIN products p ON p.id = pv.product_id
@@ -3006,14 +3004,31 @@ func readWarehouseShipment(ctx context.Context, db interface {
 	}
 	defer rows.Close()
 	out.Items = []WarehouseShipmentItemDto{}
+	receiptLines := make(map[int]inboundPersistedLine)
 	for rows.Next() {
 		var item WarehouseShipmentItemDto
-		if err := rows.Scan(&item.VariantID, &item.VariantName, &item.ProductTitle, &item.SPNC, &item.ExpectedQty, &item.ReceivedQty, &item.QCStatus); err != nil {
+		var line inboundPersistedLine
+		if err := rows.Scan(&item.VariantID, &item.VariantName, &item.ProductTitle, &item.SPNC, &item.ExpectedQty, &item.ReceivedQty, &item.QCStatus, &line.ID, &line.Product); err != nil {
 			return nil, err
+		}
+		if line.ID != "" && item.ReceivedQty > 0 {
+			line.Variant = item.VariantID
+			receiptLines[len(out.Items)] = line
 		}
 		out.Items = append(out.Items, item)
 	}
-	return &out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for index, line := range receiptLines {
+		item := &out.Items[index]
+		receipt, err := inboundLineReceiptEchoTx(ctx, tx, line, item.ReceivedQty)
+		if err != nil {
+			return nil, err
+		}
+		item.Receipt = &receipt
+	}
+	return &out, nil
 }
 
 // WarehouseReceiveItem is one line of the live receive request.

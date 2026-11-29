@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/repository"
@@ -74,6 +75,10 @@ func handleScanInboundItem(w http.ResponseWriter, r *http.Request, ctx context.C
 	staffID := getCallerUserID(ctx)
 	count, err := repo.ScanItem(ctx, id, req, staffID)
 	if err != nil {
+		if errors.Is(err, repository.ErrInboundProvenance) {
+			http.Error(w, "تعداد ثبت‌شده تغییر کرده است. جزئیات مانیفست را دوباره بررسی کنید.", http.StatusConflict)
+			return
+		}
 		writeInboundActionError(w, err, http.StatusInternalServerError)
 		return
 	}
@@ -431,14 +436,29 @@ func handleConfirmPutaway(w http.ResponseWriter, r *http.Request, ctx context.Co
 		http.Error(w, `{"error":"Database not initialized"}`, http.StatusInternalServerError)
 		return
 	}
-	if err := repo.ConfirmPutaway(ctx, taskID, getCallerUserID(ctx)); err != nil {
+	var req struct {
+		BinLocation string `json:"binLocation"`
+	}
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
+			http.Error(w, `{"error":"Invalid payload"}`, http.StatusBadRequest)
+			return
+		}
+	}
+	if err := repo.ConfirmPutawayAtBin(ctx, taskID, getCallerUserID(ctx), req.BinLocation); err != nil {
+		if errors.Is(err, repository.ErrPutawayBinChanged) {
+			w.WriteHeader(http.StatusConflict)
+			json.NewEncoder(w).Encode(map[string]string{"error": "قفسه مقصد تغییر کرده است. صف جانمایی را به‌روزرسانی کنید و قفسه ثبت‌شده را بررسی کنید."})
+			return
+		}
 		writeInternalError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success": true,
-		"taskId":  taskID,
-		"status":  "completed",
+		"success":     true,
+		"taskId":      taskID,
+		"status":      "completed",
+		"binLocation": req.BinLocation,
 	})
 }
 
@@ -738,6 +758,14 @@ func writeWarehouseOrderMutationError(w http.ResponseWriter, err error) {
 		http.Error(w, `{"error":"Order not found"}`, http.StatusNotFound)
 		return
 	}
+	if errors.Is(err, repository.ErrWarehousePendingSupplierDispatch) {
+		http.Error(w, `{"error":"پس از ارسال اقلام مستقیم توسط تأمین‌کننده، تحویل بستهٔ انبار را ثبت کنید."}`, http.StatusConflict)
+		return
+	}
+	if errors.Is(err, repository.ErrShipmentState) {
+		http.Error(w, `{"error":"وضعیت سفارش یا مشخصات ثبت‌شده تغییر کرده است. صف را به‌روزرسانی کنید."}`, http.StatusConflict)
+		return
+	}
 	writeInternalError(w, err)
 }
 
@@ -812,10 +840,18 @@ func handlePackOrder(w http.ResponseWriter, r *http.Request, ctx context.Context
 	var req struct {
 		WeightGrams int    `json:"weightGrams"`
 		BoxSize     string `json:"boxSize"`
+		repository.ParcelDimensions
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	trackingNumber, label, err := repo.PackOrder(ctx, orderID, req.WeightGrams, req.BoxSize)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, `{"error":"مشخصات بسته معتبر نیست."}`, http.StatusBadRequest)
+		return
+	}
+	trackingNumber, label, err := repo.PackOrderWithDimensions(ctx, orderID, req.WeightGrams, req.BoxSize, req.ParcelDimensions)
 	if err != nil {
+		if errors.Is(err, repository.ErrWarehouseParcelMeasurements) {
+			http.Error(w, `{"error":"وزن یا ابعاد بسته خارج از محدودهٔ مجاز است."}`, http.StatusBadRequest)
+			return
+		}
 		writeWarehouseOrderMutationError(w, err)
 		return
 	}
@@ -838,7 +874,16 @@ func handleShipOrder(w http.ResponseWriter, r *http.Request, ctx context.Context
 		Carrier        string `json:"carrier"`
 		TrackingNumber string `json:"trackingNumber"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, `{"error":"اطلاعات تحویل معتبر نیست."}`, http.StatusBadRequest)
+		return
+	}
+	req.Carrier = strings.TrimSpace(req.Carrier)
+	req.TrackingNumber = strings.TrimSpace(req.TrackingNumber)
+	if utf8.RuneCountInString(req.Carrier) > 100 || utf8.RuneCountInString(req.TrackingNumber) > 50 {
+		http.Error(w, `{"error":"نام شرکت حمل یا کد رهگیری بیش از حد طولانی است."}`, http.StatusBadRequest)
+		return
+	}
 	if req.Carrier == "" {
 		req.Carrier = "پست پیشتاز"
 	}

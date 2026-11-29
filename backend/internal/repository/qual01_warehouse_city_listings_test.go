@@ -63,11 +63,12 @@ func TestQUAL01WarehouseCityListings(t *testing.T) {
 	for _, fixture := range []struct{ name, warehouse, supplierWarehouse, status string }{
 		{"a", "a", "", "approved"},
 		{"b", "b", "", "received"},
-		{"foreign", "c", "", "approved"},
+		{"shipped", "a", "", "shipped"},
+		{"foreign", "c", "", "shipped"},
 		{"blank-city", "f", "", "approved"},
 		{"case", "e", "", "approved"},
 		{"legacy", "", "", "approved"},
-		{"supplier-own", "", "s1", "approved"},
+		{"supplier-own", "", "s1", "shipped"},
 		{"supplier-foreign", "a", "s2", "approved"},
 		{"supplier-unknown", "a", "missing", "approved"},
 		{"supplier-blank", "a", "s3", "approved"},
@@ -138,8 +139,8 @@ func TestQUAL01WarehouseCityListings(t *testing.T) {
 	}
 	staff := WithWarehouseStaffID(ctx, "staff")
 	checkBins(t, staff, "a", "b")
-	checkReturns(t, staff, "", "a", "b", "refunded")
-	checkReturns(t, staff, "a", "a", "refunded")
+	checkReturns(t, staff, "", "a", "b", "refunded", "shipped")
+	checkReturns(t, staff, "a", "a", "refunded", "shipped")
 	checkReturns(t, staff, "s1")
 	checkReturns(t, staff, "c")
 	for _, id := range []string{"blank", "missing", "defaulted", "inactive"} {
@@ -150,6 +151,6 @@ func TestQUAL01WarehouseCityListings(t *testing.T) {
 		})
 	}
 	checkBins(t, ctx, "a", "b", "case", "foreign", "legacy", "null-city", "unknown")
-	checkReturns(t, ctx, "", "a", "b", "blank-city", "case", "foreign", "legacy", "refunded", "supplier-blank", "supplier-foreign", "supplier-own", "supplier-unknown")
-	checkReturns(t, ctx, "a", "a", "refunded", "supplier-blank", "supplier-foreign", "supplier-unknown")
+	checkReturns(t, ctx, "", "a", "b", "blank-city", "case", "foreign", "legacy", "refunded", "shipped", "supplier-blank", "supplier-foreign", "supplier-own", "supplier-unknown")
+	checkReturns(t, ctx, "a", "a", "refunded", "shipped", "supplier-blank", "supplier-foreign", "supplier-unknown")
 }

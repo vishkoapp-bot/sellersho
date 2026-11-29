@@ -7,7 +7,7 @@ import { ContextSupportButton } from '../support/ContextSupportButton';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
 import { RotateCcw, Search, RefreshCw, CheckCircle2, Clock, XCircle, Package, Truck } from 'lucide-react';
-import { useSellerHistoryPage } from './useSellerHistoryPage';
+import { useCursorList } from '../common/useCursorList';
 
 // W5 (live parity): seller returns tab rebuilt to the live component
 // (SellerDashboardView-MERGED.js, returns component ~byte 179800-187000).
@@ -105,7 +105,7 @@ export const SellerReturnsTab: React.FC = () => {
     if (isMockMode() || !currentStore?.slug) return { items: [], nextCursor: '' };
     return getSellerReturnPage(currentStore.slug, { search, cursor, signal });
   }, [currentStore?.slug, search]);
-  const { items, loading, pending, error, refresh, retry, loadMore } = useSellerHistoryPage(fetchPage, 'دریافت مرجوعی‌های فروشگاه انجام نشد.');
+  const { items, loading, pending, error, refresh, retry, loadMore } = useCursorList(fetchPage, 'دریافت مرجوعی‌های فروشگاه انجام نشد.');
   const returns = items.map(normalizeReturn);
 
   return (

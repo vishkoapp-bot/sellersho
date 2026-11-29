@@ -105,6 +105,10 @@ func handleDispatchManifest(w http.ResponseWriter, r *http.Request, ctx context.
 		return
 	}
 	if err := wmsRepo.DispatchManifest(ctx, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, `{"error":"مانیفست یافت نشد."}`, http.StatusNotFound)
+			return
+		}
 		writeInternalError(w, err)
 		return
 	}
@@ -181,7 +185,7 @@ func handleCreateDispute(w http.ResponseWriter, r *http.Request, ctx context.Con
 
 	if err := finRepo.CreateDispute(ctx, dispute); err != nil {
 		msg := err.Error()
-		if errors.Is(err,repository.ErrDisputeInput)||strings.Contains(msg, "order not found") || strings.Contains(msg, "order reference") || strings.Contains(msg, "store mismatch") || strings.Contains(msg, "product title") {
+		if errors.Is(err, repository.ErrDisputeInput) || strings.Contains(msg, "order not found") || strings.Contains(msg, "order reference") || strings.Contains(msg, "store mismatch") || strings.Contains(msg, "product title") {
 			http.Error(w, fmt.Sprintf(`{"error":%q}`, msg), http.StatusBadRequest)
 			return
 		}

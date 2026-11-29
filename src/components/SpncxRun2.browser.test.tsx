@@ -48,6 +48,7 @@ before(async () => {
       const views = {
         supplier: <SupplierVariantsModal productId="p1" productTitle="محصول نمونه" onClose={() => {}} />,
         receive: <WarehouseReceiveTab />,
+        receiveResume: <WarehouseReceiveTab onGoToQC={ids => { document.querySelector('output').textContent = ids.join(','); }} />,
         asn: <WarehouseInboundTab onGoToQC={() => {}} />,
         asnMixed: <WarehouseInboundTab onGoToQC={() => {}} />,
         qc: <WarehouseQCTab onGoToPutaway={() => {}} />,
@@ -253,6 +254,48 @@ test('a partial carton keeps accepted counts visible and submits the next cumula
   } finally { await close(); }
 });
 
+test('reopening a carton restores receipt evidence and scans only arrivals while retrying the same cumulative receipt', async () => {
+  const secondCode = 'D0F91A60-X0002';
+  let saved = receipt;
+  let attempts = 0;
+  const { page, requests, close } = await open('receiveResume', request => {
+    if (request.path.endsWith('/shipments/BOX-RESUME')) return { shipment: {
+      shipment_code: 'BOX-RESUME', status: saved.quantity === 1 ? 'partially_received' : 'received',
+      items: [{ variant_id: 'variant-1', spnc: label.spnc, expected_qty: 2, received_qty: saved.quantity, receipt: saved }],
+    } };
+    if (request.path.endsWith('/shipments/BOX-RESUME/receive')) {
+      saved = { ...receipt, quantity: 2, unit_codes: [code, secondCode] };
+      return ++attempts === 1 ? 'disconnect' : { success: true, status: 'received', items: [saved] };
+    }
+  });
+  const scan = 'input[aria-label="اسکن کد واحد"]';
+  const quantity = 'input[aria-label="تعداد کل دریافتی این قلم"]';
+  async function openCarton() {
+    await fillInput(page, '#warehouse-carton-code', 'BOX-RESUME');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-carton-item="variant-1"]');
+  }
+  try {
+    await openCarton();
+    assert.ok(await page.$('[data-carton-next]'), 'the stored receipt is available for exact QC handoff');
+    await fillInput(page, quantity, '۲');
+    await fillInput(page, scan, secondCode);
+    await page.keyboard.press('Enter');
+    await waitText(page, '1 از 1 واحد اسکن شد');
+    await page.click('[data-carton-confirm]');
+    await page.click('[data-carton-submit]');
+    await waitText(page, 'خطای ارتباط با سرور');
+    await page.click('[data-carton-submit]');
+    await waitText(page, 'این محموله به‌طور کامل دریافت شده است.');
+    const sent = { items: [{ variant_id: 'variant-1', received_qty: 2, qc_status: 'pass', unit_codes: [code, secondCode] }] };
+    assert.deepEqual(requests.filter(request => request.method === 'POST').map(request => request.body), [sent, sent]);
+    await clickText(page, 'اسکن کارتن دیگر');
+    await openCarton();
+    await page.click('[data-carton-next]');
+    assert.equal(await page.$eval('output', element => element.textContent), 'line-1');
+  } finally { await close(); }
+});
+
 test('QC queue unit-print response paginates 5 and 50 issued labels at 100 by 60 mm', async () => {
   for (const count of [5, 50]) {
     const units = Array.from({ length: count }, (_, index) => {
@@ -285,6 +328,7 @@ test('ASN receive omits codes on quantity-only receipts and shows the issued res
   });
   try {
     await clickText(page, 'بررسی محموله');
+    await fillInput(page, 'article form input[inputmode="numeric"]', '۱');
     await clickText(page, 'ثبت دریافت ردیف');
     await waitText(page, code);
     assert.deepEqual(requests.find(request => request.path.endsWith('/inbound-lines/line-1/receive'))?.body, { received_quantity: 1 });
@@ -328,6 +372,28 @@ test('the manifest queue accepts the server’s null empty response', async () =
   } finally { await close(); }
 });
 
+test('a reopened partial manifest shows its QC handoff and accepts a Persian-digit cumulative count', async () => {
+  const { page, requests, close } = await open('asn', request => {
+    if (request.path.endsWith('/inbounds')) return [{
+      id: 'ASN-PARTIAL', status: 'receiving', itemsCount: 3, receivedQuantity: 1,
+      items: [{ product_id: 'p1', quantity: 3 }], scannedItems: [{ productId: 'p1', quantity: 1 }],
+    }];
+    if (request.path.endsWith('/scan-item')) return { success: true, scannedCount: 2 };
+    if (request.path.endsWith('/complete')) return { success: true, status: 'received' };
+  });
+  try {
+    await clickText(page, 'بررسی محموله');
+    const action = await page.$$eval('button', buttons => buttons.some(button => button.textContent?.includes('رفتن به کنترل کیفیت')));
+    assert.equal(action, true, 'a persisted partial receipt can be handed off to QC after reload');
+    await fillInput(page, 'form:has([data-manifest-submit]) input', '۳');
+    await page.click('[data-manifest-submit]');
+    await waitText(page, 'دریافت محموله ثبت شد.');
+    assert.deepEqual(requests.find(request => request.path.endsWith('/scan-item'))?.body, {
+      productId: 'p1', barcode: 'ASN-PARTIAL', cumulativeQuantity: 3,
+    });
+  } finally { await close(); }
+});
+
 const lookup = {
   code, status: 'sold', history: [],
   order: { order_id: 'order-1', order_number: 'ORDER-1' },
@@ -336,11 +402,13 @@ const lookup = {
   printed: { printed_at: null, print_count: 0, last_printed_at: null },
 };
 
-test('QC pass submits the scanned codes and renders the accepted units', async () => {
+test('QC retries a scanned pass with the same cumulative counts, codes, and inspection reason', async () => {
+  let attempts = 0;
   const { page, requests, close } = await open('qc', request => {
     if (request.path.endsWith('/qc/queue')) return { success: true, queue: [queue] };
     if (request.path.endsWith('/units/' + code)) return { ...lookup, status: 'quarantined' };
-    if (request.path.endsWith('/qc/line-1/pass')) return receipt;
+    if (request.path.endsWith('/qc/p1/complete')) return ++attempts === 1
+      ? 'disconnect' : { success: true, status: 'completed', unit_codes: [code] };
   });
   try {
     await fillInput(page, 'input[aria-label="اسکن کد واحد"]', code);
@@ -348,8 +416,13 @@ test('QC pass submits the scanned codes and renders the accepted units', async (
     await waitText(page, '1 از 1 واحد اسکن شد');
     await page.type('textarea', 'synthetic QC pass');
     await clickText(page, 'ثبت و تأیید نتیجه QC');
+    await waitText(page, 'خطای ارتباط با سرور');
+    await clickText(page, 'ثبت و تأیید نتیجه QC');
     await waitText(page, 'واحدهای سالم ثبت‌شده');
-    assert.deepEqual(requests.find(request => request.path.endsWith('/qc/line-1/pass'))?.body, { quantity: 1, unit_codes: [code] });
+    const posts = requests.filter(request => request.path.endsWith('/qc/p1/complete'));
+    assert.equal(posts.length, 2);
+    assert.deepEqual(posts[0].body, { inboundId: 'inbound-1', receiptLineId: 'line-1', passedQuantity: 1, failedQuantity: 0, shortageQuantity: 0, defectReason: 'synthetic QC pass', unit_codes: [code] });
+    assert.deepEqual(posts[1].body, posts[0].body);
   } finally { await close(); }
 });
 
@@ -411,7 +484,7 @@ test('QC rejects a partial scan and shows the mismatched unit from a 422 respons
   const { page, requests, close } = await open('qc', request => {
     if (request.path.endsWith('/qc/queue')) return { success: true, queue: [{ ...queue, expectedQuantity: 2, receivedQuantity: 2, remainingQuantity: 2 }] };
     if (request.path.endsWith('/units/' + code)) return lookup;
-    if (request.path.endsWith('/qc/line-1/pass')) return new ApiReply(422, {
+    if (request.path.endsWith('/qc/p1/complete')) return new ApiReply(422, {
       error: 'unit_mismatch', line_id: 'line-1', errors: [{ code, error: 'unit_mismatch', expected: 'line-1', actual: 'other-line' }],
     });
   });
@@ -664,7 +737,7 @@ test('warehouse deliberate reprint of a sold unit surfaces the 422 and prints no
 test('picking ticks allocated codes locally and falls back to quantity for a line with no units', async () => {
   const secondCode = 'D0F91A60-X0002';
   const thirdCode = 'D0F91A60-X0003';
-  const fallback = 'بدون کد واحد (سفارش پیش از سریال‌دار شدن)';
+  const fallback = 'کد واحدی برای این قلم ثبت نشده است. تعداد را بررسی کنید.';
   const { page, requests, close } = await open('picking', request => {
     if (request.path === '/api/v1/warehouse/orders/ready-to-pick') {
       return { orders: [{ id: 'order-1', orderNumber: 'ORDER-1', status: 'ready_to_pick', items: [
@@ -740,5 +813,33 @@ test('warehouse receive dashboard resolves a unit in its lookup section', async 
     const result = await page.$eval('section[aria-labelledby="warehouse-unit-lookup-heading"]', node => node.textContent ?? '');
     for (const text of [code, warehouseName, 'BIN-1', 'صدور']) assert.ok(result.includes(text));
     assert.deepEqual(requests, [{ method: 'GET', path: '/api/v1/units/' + code, body: null }]);
+  } finally { await close(); }
+});
+
+test('warehouse mobile returns keeps shipped work visible while retrying an older page and receiving a return', async () => {
+  let olderAttempts = 0;
+  const shipped = { id: 'return-1', orderId: 'order-1', returnCode: 'RET-FRONT', status: 'shipped', items: [{ orderItemId: 'item-1', quantity: 1 }] };
+  const older = { ...shipped, id: 'return-2', orderId: 'order-2', returnCode: 'RET-OLDER', status: 'approved' };
+  const { page, requests, close } = await open('returns', request => {
+    if (request.path.endsWith('/warehouses/returns')) return { returns: [shipped], nextCursor: 'older-page', hasMore: true };
+    if (request.path.endsWith('/warehouses/returns?cursor=older-page')) {
+      return ++olderAttempts === 1 ? 'disconnect' : { returns: [older], hasMore: false };
+    }
+    if (request.path.endsWith('/returns/return-1/receive')) return { items: [] };
+  });
+  try {
+    await waitText(page, 'در مسیر انبار');
+    await page.waitForSelector('h3', { visible: true });
+    assert.match(await page.$eval('h3', node => node.textContent ?? ''), /RET-FRONT/);
+    await clickText(page, 'نمایش مرجوعی‌های بیشتر');
+    await waitText(page, 'خطای ارتباط با سرور');
+    assert.match(await page.$eval('h3', node => node.textContent ?? ''), /RET-FRONT/);
+    await clickText(page, 'تلاش دوباره');
+    await waitText(page, 'RET-OLDER');
+    assert.equal(olderAttempts, 2);
+    await clickText(page, 'ثبت دریافت مرجوعی');
+    await waitText(page, 'دریافت مرجوعی ثبت شد.');
+    await waitText(page, 'دریافت‌شده');
+    assert.deepEqual(requests.find(request => request.method === 'POST')?.body, { items: [{ order_item_id: 'item-1', qty: 1 }] });
   } finally { await close(); }
 });

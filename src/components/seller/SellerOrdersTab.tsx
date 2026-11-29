@@ -7,7 +7,7 @@ import { ContextSupportButton } from '../support/ContextSupportButton';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
 import { normalizeGeoName, toLatinDigits } from '../ProvinceCityPicker';
-import { useSellerHistoryPage } from './useSellerHistoryPage';
+import { useCursorList } from '../common/useCursorList';
 import { Package, Truck, CheckCircle2, Clock, Search, Eye, AlertCircle, XCircle } from 'lucide-react';
 
 const ORDER_FILTERS = [
@@ -133,7 +133,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
     if (!currentStore?.slug) return { items: [], nextCursor: '' };
     return getSellerOrderPage(currentStore.slug, { work: followUpOnly ? 'follow-up' : undefined, search, cursor, signal });
   }, [currentStore?.slug, currentStore?.id, currentStore?.ownerType, mockOrders, followUpOnly, search]);
-  const { items, loading, pending, error, retry, loadMore } = useSellerHistoryPage(fetchPage, 'دریافت سفارش‌های فروشگاه انجام نشد.');
+  const { items, loading, pending, error, retry, loadMore } = useCursorList(fetchPage, 'دریافت سفارش‌های فروشگاه انجام نشد.');
   const filteredOrders = items.map(normalizeOrder);
   const clearSearch = () => { setSearch(''); setSearchTerm(''); };
 

@@ -168,18 +168,21 @@ func lockUnitsByCodesTx(ctx context.Context, tx *sql.Tx, codes []string) (map[st
 	return byCode, rows.Err()
 }
 
-func receiptLineUnitCodesTx(ctx context.Context, tx *sql.Tx, l inboundPersistedLine, quarantineID string) ([]string, error) {
+func receiptLineUnitCodesTx(ctx context.Context, tx *sql.Tx, l inboundPersistedLine) ([]string, error) {
 	if l.Variant == "" {
 		return nil, nil
 	}
 	// A unit remains part of a cumulative receipt after QC moves it out of
 	// quarantine. Only the exact receipt event or exact quarantine lot counts.
 	rows, err := tx.QueryContext(ctx, `SELECT u.code FROM product_units u
-		WHERE u.product_id=$1 AND u.variant_id=$2::uuid AND (u.balance_id=$4 OR EXISTS (
+		WHERE u.product_id=$1 AND u.variant_id=$2::uuid AND (u.balance_id IN (
+			SELECT id FROM inventory_balances WHERE product_id=$1 AND variant_id=$2::uuid
+				AND location_key=$4 AND status='quarantine'
+		) OR EXISTS (
 			SELECT 1 FROM product_unit_events e WHERE e.unit_id=u.id AND e.reference_id=$3
 				AND ((e.reference_type='inbound_receive' AND e.event_type='minted')
 					OR (e.reference_type='inbound_transfer' AND e.from_status='reserved' AND e.to_status='quarantined'))
-		)) ORDER BY u.sequence`, l.Product, l.Variant, l.ID, quarantineID)
+		)) ORDER BY u.sequence`, l.Product, l.Variant, l.ID, "inbound-line:"+l.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -293,10 +296,31 @@ func (r *SupplierRepository) ReceiveInboundLine(ctx context.Context, lineID stri
 			if _, err := syncCartonReceiptStatusTx(ctx, tx, shipment); err != nil {
 				return UnitReceiptResult{}, err
 			}
+		} else if cumulativeReceived > 0 {
+			if err := syncExactASNReceiptStatusTx(ctx, tx, shipment); err != nil {
+				return UnitReceiptResult{}, err
+			}
 		}
 		return result, tx.Commit()
 	}
 	return UnitReceiptResult{}, ErrInboundLineNotFound
+}
+
+// Exact-line receipts bypass the legacy manifest scan ledger. Publish the
+// canonical receipt state in the same transaction so QC can see the arrivals.
+func syncExactASNReceiptStatusTx(ctx context.Context, tx *sql.Tx, shipmentID string) error {
+	_, err := tx.ExecContext(ctx, `WITH totals AS (
+		SELECT BOOL_AND(received_quantity+cancelled_quantity>=quantity) AS complete
+		FROM inbound_inventory_lines WHERE shipment_id=$1
+	)
+	UPDATE inbound_shipments i SET
+		status=CASE WHEN totals.complete THEN 'received' ELSE 'receiving' END,
+		started_receiving_at=COALESCE(i.started_receiving_at,NOW()),
+		completed_at=CASE WHEN totals.complete THEN COALESCE(i.completed_at,NOW()) ELSE i.completed_at END,
+		received_at=CASE WHEN totals.complete THEN COALESCE(i.received_at,NOW()) ELSE i.received_at END
+	FROM totals WHERE i.id=$1 AND i.status IN ('pending','in_transit','receiving')
+		AND (totals.complete OR i.status<>'receiving' OR i.started_receiving_at IS NULL)`, shipmentID)
+	return err
 }
 
 func receiveInboundLineResultTx(ctx context.Context, tx *sql.Tx, l inboundPersistedLine, cumulative int, codes []string, actor string) (UnitReceiptResult, error) {
@@ -307,11 +331,7 @@ func receiveInboundLineResultTx(ctx context.Context, tx *sql.Tx, l inboundPersis
 }
 
 func inboundLineReceiptEchoTx(ctx context.Context, tx *sql.Tx, l inboundPersistedLine, cumulative int) (UnitReceiptResult, error) {
-	lot, err := inboundLineLotTx(ctx, tx, l, "quarantine")
-	if err != nil {
-		return UnitReceiptResult{}, err
-	}
-	echo, err := receiptLineUnitCodesTx(ctx, tx, l, lot)
+	echo, err := receiptLineUnitCodesTx(ctx, tx, l)
 	return unitReceipt(l.ID, cumulative, echo), err
 }
 
@@ -337,7 +357,7 @@ func validateInboundArrivalsTx(ctx context.Context, tx *sql.Tx, l inboundPersist
 	if err != nil {
 		return arrivals, err
 	}
-	receivedCodes, err := receiptLineUnitCodesTx(ctx, tx, l, arrivals.quarantine)
+	receivedCodes, err := receiptLineUnitCodesTx(ctx, tx, l)
 	if err != nil {
 		return arrivals, err
 	}
@@ -537,6 +557,50 @@ type dispositionUnitSelection struct {
 	PassedCodes, FailedCodes []string
 	passedUnits, failedUnits []lockedProductUnit
 	passedEcho               *[]string
+}
+
+// A committed scan replay uses immutable unit events because the units may have
+// left quarantine or moved again since this exact disposition was recorded.
+func replayScannedInboundDispositionTx(ctx context.Context, tx *sql.Tx, line string, passed, failed, shortage int, reason string, codes []string) (bool, error) {
+	var dispositionID string
+	var passedDelta, failedDelta int
+	err := tx.QueryRowContext(ctx, `SELECT id,passed_delta,failed_delta FROM inbound_qc_dispositions
+		WHERE receipt_line_id=$1 AND cumulative_disposed=$2 AND quantity_passed=$3 AND quantity_failed=$4 AND quantity_shortage=$5 AND reason=$6`,
+		line, passed+failed, passed, failed, shortage, reason).Scan(&dispositionID, &passedDelta, &failedDelta)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	quantity, status := passedDelta, "defined"
+	if failedDelta > 0 {
+		quantity, status = failedDelta, "damaged"
+	}
+	var mismatches UnitMismatchError
+	mismatches.checkCount(line, codes, quantity)
+	mismatches.checkDuplicates(line, codes, map[string]bool{})
+	if err := mismatches.err(); err != nil {
+		return false, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT scanned.code FROM unnest($1::text[]) AS scanned(code)
+		WHERE NOT EXISTS (SELECT 1 FROM product_unit_events e WHERE e.code=scanned.code AND e.reference_type='inbound_qc_disposition'
+		AND e.reference_id=$2 AND e.from_status='quarantined' AND e.to_status=$3)`, pq.Array(codes), dispositionID, status)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return false, err
+		}
+		mismatches.add(line, code, "unit from the recorded QC result", "not_in_disposition")
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	return true, mismatches.err()
 }
 
 func selectDispositionUnitsTx(ctx context.Context, tx *sql.Tx, l inboundPersistedLine, codes []string, passed, failed int, echo *[]string) (dispositionUnitSelection, error) {

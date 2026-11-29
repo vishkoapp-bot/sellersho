@@ -51,9 +51,22 @@ func TestINV09PartialAcceptanceSourceGuardAndConcurrentReplay(t *testing.T) {
 	if err := wh.CompleteQC(ctx, f.product, inbound, f.user, 3, 2, 0, "partial counted"); err != nil {
 		t.Fatal(err)
 	}
-	var task, source string
-	if err := db.QueryRow(`SELECT task_id,source_location_key FROM inbound_putaway_allocations WHERE shipment_id=$1`, inbound).Scan(&task, &source); err != nil {
+	var task, source, receiptLine string
+	if err := db.QueryRow(`SELECT task_id,source_location_key,receipt_line_id FROM inbound_putaway_allocations WHERE shipment_id=$1`, inbound).Scan(&task, &source, &receiptLine); err != nil {
 		t.Fatal(err)
+	}
+	queue, err := wh.GetPutawayQueue(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, item := range queue {
+		if item.ID == task && item.ReceiptLineID == receiptLine {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("putaway task %q does not carry receipt line %q", task, receiptLine)
 	}
 	for _, q := range []string{`UPDATE inbound_putaway_allocations SET quantity=quantity+1 WHERE task_id=$1`, `DELETE FROM inbound_putaway_allocations WHERE task_id=$1`, `UPDATE putaway_tasks SET quantity=quantity+1 WHERE id=$1`, `DELETE FROM putaway_tasks WHERE id=$1`, `UPDATE putaway_tasks SET status='completed' WHERE id=$1`} {
 		if _, err := db.Exec(q, task); err == nil {
@@ -64,6 +77,9 @@ func TestINV09PartialAcceptanceSourceGuardAndConcurrentReplay(t *testing.T) {
 	opsExec(t, db, `INSERT INTO warehouse_bins(bin_code,hall_name,aisle,shelf,quantity,warehouse_id,warehouse_name,capacity_volume_cm3,max_weight_grams,capacity_status) VALUES($1,'test','1','1',0,$2,$3,100000,100000,'verified')`, bin, warehouse, warehouse)
 	if err := wh.AssignPutawayTask(ctx, task, bin, f.user); err != nil {
 		t.Fatal(err)
+	}
+	if err := wh.ConfirmPutawayAtBin(ctx, task, f.user, "old-reservation"); !errors.Is(err, ErrPutawayBinChanged) {
+		t.Fatalf("stale reserved shelf confirmed: %v", err)
 	}
 	opsExec(t, db, `UPDATE warehouse_bins SET max_weight_grams=1 WHERE bin_code=$1`, bin)
 	if err := wh.ConfirmPutaway(ctx, task, f.user); err == nil {
@@ -87,7 +103,7 @@ func TestINV09PartialAcceptanceSourceGuardAndConcurrentReplay(t *testing.T) {
 	results := make(chan error, 2)
 	for i := 0; i < 2; i++ {
 		wg.Add(1)
-		go func() { defer wg.Done(); results <- wh.ConfirmPutaway(ctx, task, f.user) }()
+		go func() { defer wg.Done(); results <- wh.ConfirmPutawayAtBin(ctx, task, f.user, bin) }()
 	}
 	wg.Wait()
 	close(results)
@@ -95,6 +111,9 @@ func TestINV09PartialAcceptanceSourceGuardAndConcurrentReplay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := wh.ConfirmPutawayAtBin(ctx, task, f.user, "old-reservation"); !errors.Is(err, ErrPutawayBinChanged) {
+		t.Fatalf("stale completed shelf acknowledged: %v", err)
 	}
 	var moves int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM inventory_movements WHERE idempotency_key=$1`, "putaway:"+task).Scan(&moves); err != nil || moves != 1 {

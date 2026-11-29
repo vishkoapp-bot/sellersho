@@ -44,6 +44,7 @@ type InboundShipment struct {
 	Status        string          `json:"status" db:"status"`
 	CreatedAt     time.Time       `json:"createdAt" db:"created_at"`
 	ReceivedAt    *time.Time      `json:"receivedAt" db:"received_at"`
+	ReceivedQty   int             `json:"receivedQuantity"`
 	DispatchAt    *time.Time      `json:"dispatchAt" db:"dispatch_at"`
 	DispatchedAt  *time.Time      `json:"dispatchedAt" db:"dispatched_at"`
 	Items         json.RawMessage `json:"items" db:"items"`
@@ -200,7 +201,10 @@ func (r *WMSRepository) UpdateBinCapacity(ctx context.Context, binCode, actor st
 }
 
 func (r *WMSRepository) GetInboundShipments(ctx context.Context) ([]InboundShipment, error) {
-	query := `SELECT id, supplier_id, supplier_name, warehouse_name, items_count, cartons_count, carrier, truck_plate, status, created_at, received_at, COALESCE(items,'[]'::jsonb), COALESCE(scanned_items,'[]'::jsonb) FROM inbound_shipments`
+	query := `SELECT id, supplier_id, supplier_name, warehouse_name, items_count, cartons_count, carrier, truck_plate, status, created_at, received_at,
+		COALESCE(items,'[]'::jsonb), COALESCE(scanned_items,'[]'::jsonb),
+		(SELECT COALESCE(SUM(l.received_quantity),0) FROM inbound_inventory_lines l WHERE l.shipment_id=inbound_shipments.id)
+		FROM inbound_shipments`
 	var args []any
 	if staffID := WarehouseStaffID(ctx); staffID != "" {
 		query += ` WHERE ` + inboundStaffCityPredicate
@@ -215,12 +219,12 @@ func (r *WMSRepository) GetInboundShipments(ctx context.Context) ([]InboundShipm
 	var list []InboundShipment
 	for rows.Next() {
 		var s InboundShipment
-		if err := rows.Scan(&s.ID, &s.SupplierID, &s.SupplierName, &s.WarehouseName, &s.ItemsCount, &s.CartonsCount, &s.Carrier, &s.TruckPlate, &s.Status, &s.CreatedAt, &s.ReceivedAt, &s.Items, &s.ScannedItems); err != nil {
+		if err := rows.Scan(&s.ID, &s.SupplierID, &s.SupplierName, &s.WarehouseName, &s.ItemsCount, &s.CartonsCount, &s.Carrier, &s.TruckPlate, &s.Status, &s.CreatedAt, &s.ReceivedAt, &s.Items, &s.ScannedItems, &s.ReceivedQty); err != nil {
 			return nil, err
 		}
 		list = append(list, s)
 	}
-	return list, nil
+	return list, rows.Err()
 }
 
 func (r *WMSRepository) GetManifests(ctx context.Context) ([]ShippingManifest, error) {
@@ -243,7 +247,11 @@ func (r *WMSRepository) GetManifests(ctx context.Context) ([]ShippingManifest, e
 }
 
 func (r *WMSRepository) DispatchManifest(ctx context.Context, id string) error {
-	now := time.Now()
-	_, err := r.db.ExecContext(ctx, `UPDATE shipping_manifests SET status = 'handed_over', dispatched_at = $1 WHERE id = $2`, now, id)
-	return err
+	return r.db.QueryRowContext(ctx, `
+		UPDATE shipping_manifests
+		SET status = 'handed_over',
+		    dispatched_at = CASE WHEN status = 'pending_pickup' THEN NOW() ELSE dispatched_at END
+		WHERE id = $1 AND status IN ('pending_pickup', 'handed_over')
+		RETURNING id
+	`, id).Scan(&id)
 }

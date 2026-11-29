@@ -23,6 +23,7 @@ import { WarehouseShippingTab } from './WarehouseShippingTab';
 interface Handoff {
   inboundId?: string;
   receiptLineIds?: string[];
+  receiptLineId?: string;
   binCode?: string;
   orderNumber?: string;
   orderId?: string;
@@ -88,7 +89,8 @@ export function WarehouseDashboardView({ onBackToCustomerSite }: { onBackToCusto
   }, [scope]);
 
   const goToQC = (inboundId?: string) => navigate('qc', inboundId ? { inboundId } : undefined);
-  const goToPutaway = (inboundId?: string) => navigate('putaway', inboundId ? { inboundId } : undefined);
+  const goToPutaway = (inboundId?: string, receiptLineId?: string) =>
+    navigate('putaway', inboundId || receiptLineId ? { inboundId, receiptLineId } : undefined);
   const outboundSelection = { selectedOrderNumber: handoff?.orderNumber, selectedOrderId: handoff?.orderId };
 
   return (
@@ -107,7 +109,7 @@ export function WarehouseDashboardView({ onBackToCustomerSite }: { onBackToCusto
             {section === 'inbound' && <WarehouseInboundTab onGoToQC={goToQC} />}
             {section === 'qc' && <WarehouseQCTab initialInboundId={handoff?.inboundId}
               initialReceiptLineIds={handoff?.receiptLineIds} onGoToPutaway={goToPutaway} />}
-            {section === 'putaway' && <WarehousePutawayTab initialInboundId={handoff?.inboundId}
+            {section === 'putaway' && <WarehousePutawayTab initialInboundId={handoff?.inboundId} initialReceiptLineId={handoff?.receiptLineId}
               onGoToPicking={() => navigate('picking')} onGoToInventory={binCode => navigate('inventory', { binCode })} />}
             {section === 'inventory' && <WarehouseInventoryTab initialBinCode={handoff?.binCode} />}
             {section === 'picking' && <WarehousePickingTab onGoToPacking={(orderNumber, orderId) => navigate('packing', { orderId, orderNumber })} />}

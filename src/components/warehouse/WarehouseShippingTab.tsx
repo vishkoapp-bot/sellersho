@@ -4,8 +4,11 @@ import { useToast } from '../../context/ToastContext';
 import { ApiError, apiRequest } from '../../services/apiClient';
 import { wmsApi, type ShippingManifestDto } from '../../services/wmsApi';
 import { toPersianDigits } from '../../utils/formatters';
+import { normalizePersianText } from '../../utils/routing';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { useWarehousePrint, WarehousePackageLabel, type WarehouseDeliveryAddress } from './WarehousePrintDocument';
+import { getOutboundOrders } from './warehouseOutboundQueue';
 
 interface ServerShipItem {
   orderItemId?: string;
@@ -16,13 +19,10 @@ interface ServerShipItem {
   quantity?: number;
 }
 
-interface ServerShipOrder {
+interface ServerShipOrder extends WarehouseDeliveryAddress {
   id: string;
-  orderNumber: string;
-  storeName?: string;
-  customerName?: string;
-  customerCity?: string;
   trackingCode?: string;
+  waitingForSupplier?: boolean;
   items?: ServerShipItem[];
 }
 
@@ -50,19 +50,19 @@ export const WarehouseShippingTab: React.FC<Props> = ({ selectedOrderNumber, sel
   const [shipped, setShipped] = useState<ShippedOrder | null>(null);
   const [busy, setBusy] = useState(false);
   const receiptHeading = useRef<HTMLHeadingElement>(null);
+  const { print, printable } = useWarehousePrint();
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (includeSelected = true) => {
     setLoading(true);
     setLoadError('');
     try {
-      const data = await apiRequest<{ orders?: ServerShipOrder[] } | ServerShipOrder[]>('/warehouse/orders/ready-to-ship', { auth: true });
-      setOrders(Array.isArray(data) ? data : (data.orders || []));
+      setOrders(await getOutboundOrders<ServerShipOrder>('ship', includeSelected ? selectedOrderId : undefined));
     } catch (cause) {
       setLoadError(cause instanceof Error ? cause.message : 'بسته‌های آماده تحویل دریافت نشدند.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [selectedOrderId]);
 
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => { if (shipped) receiptHeading.current?.focus(); }, [shipped]);
@@ -76,7 +76,7 @@ export const WarehouseShippingTab: React.FC<Props> = ({ selectedOrderNumber, sel
     setChosenId(null);
     setShowQueue(true);
     setShipped(null);
-    void reload();
+    void reload(false);
   };
 
   return <div className="space-y-4 pb-6">
@@ -91,7 +91,9 @@ export const WarehouseShippingTab: React.FC<Props> = ({ selectedOrderNumber, sel
           <CheckCircle2 aria-hidden="true" className="size-5 shrink-0" /> تحویل سفارش <bdi className="font-mono">{shipped.orderNumber}</bdi> ثبت شد
         </h3>
         <p className="break-words text-sm text-slate-700">شرکت حمل <strong>{shipped.carrier}</strong></p>
-        {shipped.trackingNumber && <p className="break-words text-sm text-slate-700">کد رهگیری <bdi dir="ltr" className="font-mono font-bold">{shipped.trackingNumber}</bdi></p>}
+        {shipped.trackingNumber
+          ? <p className="break-words text-sm text-slate-700">کد رهگیری شرکت حمل <bdi dir="ltr" className="font-mono font-bold">{shipped.trackingNumber}</bdi></p>
+          : <p className="text-sm text-slate-700">کد رهگیری شرکت حمل ثبت نشده است.</p>}
       </div>
       <button type="button" onClick={returnToQueue} className={secondaryButton}>بازگشت به صف تحویل</button>
     </section> : <>
@@ -104,22 +106,24 @@ export const WarehouseShippingTab: React.FC<Props> = ({ selectedOrderNumber, sel
             {orders.map(order => <option key={order.id} value={order.id}>{[order.orderNumber, order.storeName, order.customerName].filter(Boolean).join(' · ')}</option>)}
           </select>
         </label>}
-        {activeOrder ? <ShipOrderForm key={activeOrder.id} order={activeOrder} busy={busy} setBusy={setBusy} onShipped={setShipped} />
+        {activeOrder ? <ShipOrderForm key={activeOrder.id} order={activeOrder} busy={busy} setBusy={setBusy} onShipped={setShipped} print={print} />
           : fromPacking || chosenId ? <SupplierEmptyState icon={<Truck />} title="سفارش انتخاب‌شده در صف تحویل نیست."
             action={<button type="button" onClick={returnToQueue} className={`${secondaryButton} mx-auto`}>مشاهدهٔ صف تحویل</button>} />
             : !orders.length && <SupplierEmptyState icon={<Truck />} title="بسته‌ای آماده تحویل نیست." description="سفارش پس از بسته‌بندی در این صف قرار می‌گیرد." />}
         {fromPacking && activeOrder && <button type="button" className={secondaryButton} disabled={busy} onClick={returnToQueue}>مشاهدهٔ صف تحویل</button>}
       </>}
     </>}
-    <ShippingManifests />
+    <ShippingManifests print={print} />
+    {printable}
   </div>;
 };
 
-function ShipOrderForm({ order, busy, setBusy, onShipped }: {
+function ShipOrderForm({ order, busy, setBusy, onShipped, print }: {
   order: ServerShipOrder;
   busy: boolean;
   setBusy: (value: boolean) => void;
   onShipped: (order: ShippedOrder) => void;
+  print: (sheet: React.ReactNode) => void;
 }) {
   const { success } = useToast();
   const [carrier, setCarrier] = useState('پست پیشتاز');
@@ -129,10 +133,10 @@ function ShipOrderForm({ order, busy, setBusy, onShipped }: {
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submitting.current) return;
+    if (submitting.current || order.waitingForSupplier) return;
     const carrierName = carrier.trim();
     if (!carrierName) { setFormError('نام شرکت حمل را وارد کنید.'); return; }
-    const carrierTracking = trackingNumber.trim();
+    const carrierTracking = normalizePersianText(trackingNumber.trim());
     setFormError('');
     submitting.current = true;
     setBusy(true);
@@ -142,7 +146,7 @@ function ShipOrderForm({ order, busy, setBusy, onShipped }: {
         body: JSON.stringify({ carrier: carrierName, ...(carrierTracking ? { trackingNumber: carrierTracking } : {}) }),
       });
       if (!result?.success || result.status !== 'shipped') throw new Error('تحویل بسته تأیید نشد؛ صف را دوباره بررسی کنید.');
-      onShipped({ orderNumber: order.orderNumber, carrier: result.carrier || carrierName, trackingNumber: result.trackingNumber || order.trackingCode });
+      onShipped({ orderNumber: order.orderNumber, carrier: result.carrier || carrierName, trackingNumber: result.trackingNumber });
       success(`تحویل سفارش ${order.orderNumber} ثبت شد.`);
     } catch (cause) {
       setFormError(cause instanceof Error ? cause.message : 'ثبت تحویل به شرکت حمل ناموفق بود.');
@@ -156,10 +160,13 @@ function ShipOrderForm({ order, busy, setBusy, onShipped }: {
     <div className="space-y-2 border-b border-[#e6e2f0] pb-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="break-words text-base font-extrabold text-slate-900">سفارش <bdi className="font-mono">{order.orderNumber}</bdi></h3>
-        <span className="rounded-full bg-brand-soft px-2.5 py-1 text-xs font-bold text-brand-deep">آماده تحویل</span>
+        <span className="rounded-full bg-brand-soft px-2.5 py-1 text-xs font-bold text-brand-deep">{order.waitingForSupplier ? 'در انتظار ارسال تأمین‌کننده' : 'آماده تحویل'}</span>
       </div>
       {(order.storeName || order.customerName || order.customerCity) && <p className="break-words text-sm text-slate-600">{[order.storeName, order.customerName, order.customerCity].filter(Boolean).join(' · ')}</p>}
-      {order.trackingCode && <p className="break-words text-sm text-slate-700">کد رهگیری سامانه <bdi dir="ltr" className="font-mono font-bold">{order.trackingCode}</bdi></p>}
+      {order.trackingCode && <p className="break-words text-sm text-slate-700">شناسه بسته در سامانه <bdi dir="ltr" className="font-mono font-bold">{order.trackingCode}</bdi></p>}
+      {order.customerAddress && <button type="button" className={secondaryButton} onClick={() => print(<WarehousePackageLabel order={order} packageCode={order.trackingCode} />)}>
+        <Printer aria-hidden="true" className="size-4" />چاپ برچسب بسته
+      </button>}
     </div>
     {!!order.items?.length && <details className="group rounded-xl border border-slate-200 px-3">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand [&::-webkit-details-marker]:hidden">
@@ -173,23 +180,26 @@ function ShipOrderForm({ order, busy, setBusy, onShipped }: {
         </li>)}
       </ul>
     </details>}
-    <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
+    {order.waitingForSupplier && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+      بسته را نگه دارید و پس از ارسال اقلام مستقیم توسط تأمین‌کننده، صف را به‌روزرسانی کنید.
+    </p>}
+    <fieldset disabled={busy || order.waitingForSupplier} className="grid gap-3 sm:grid-cols-2">
       <label className="text-sm font-semibold text-slate-800">شرکت حمل
         <input name="carrier" value={carrier} onChange={event => setCarrier(event.target.value)} required className={fieldClass} />
       </label>
       <label className="text-sm font-semibold text-slate-800">کد رهگیری شرکت حمل <span className="font-normal text-slate-600">(اختیاری)</span>
         <input name="trackingNumber" dir="ltr" value={trackingNumber} onChange={event => setTrackingNumber(event.target.value)}
-          onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }} maxLength={50} autoComplete="off" className={fieldClass} />
+          onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }} maxLength={50} autoCapitalize="off" autoComplete="off" spellCheck={false} className={fieldClass} />
       </label>
     </fieldset>
     {formError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{formError}</p>}
-    <button type="submit" disabled={busy} className={`${primaryButton} w-full sm:w-auto`}>
+    <button type="submit" disabled={busy || order.waitingForSupplier} className={`${primaryButton} w-full sm:w-auto`}>
       <Truck aria-hidden="true" className="size-4" />{busy ? 'در حال ثبت…' : 'ثبت تحویل به شرکت حمل'}
     </button>
   </form>;
 }
 
-function ShippingManifests() {
+function ShippingManifests({ print }: { print: (sheet: React.ReactNode) => void }) {
   const { success, error } = useToast();
   const [manifests, setManifests] = useState<ShippingManifestDto[]>([]);
   const [requested, setRequested] = useState(false);
@@ -262,11 +272,24 @@ function ShippingManifests() {
               {batch.status === 'pending_pickup' && <button type="button" onClick={() => void dispatch(batch)} disabled={!!dispatchingId} className={primaryButton}>
                 <CheckCircle2 aria-hidden="true" className="size-4" />{dispatchingId === batch.id ? 'در حال ثبت…' : 'ثبت تحویل مانیفست'}
               </button>}
-              <button type="button" onClick={() => window.print()} className={secondaryButton}><Printer aria-hidden="true" className="size-4" />چاپ مانیفست</button>
+              <button type="button" onClick={() => print(<ManifestDocument batch={batch} />)} className={secondaryButton}><Printer aria-hidden="true" className="size-4" />چاپ مانیفست</button>
             </div>
           </li>)}
         </ul> : <p role="status" className="text-sm text-slate-600">مانیفستی وجود ندارد.</p>}
       </>}
     </div>
   </details>;
+}
+
+function ManifestDocument({ batch }: { batch: ShippingManifestDto }) {
+  return <>
+    <header><h1>مانیفست خروج</h1><p><bdi>{batch.id}</bdi></p></header>
+    <dl>
+      {batch.carrier && <div><dt>شرکت حمل</dt><dd>{batch.carrier}</dd></div>}
+      {batch.driverName && <div><dt>نماینده</dt><dd>{batch.driverName}</dd></div>}
+      <div><dt>تعداد مرسوله</dt><dd>{toPersianDigits(batch.packagesCount)}</dd></div>
+      {batch.createdAt && <div><dt>تاریخ ایجاد</dt><dd>{new Date(batch.createdAt).toLocaleDateString('fa-IR')}</dd></div>}
+      {batch.dispatchedAt && <div><dt>زمان تحویل</dt><dd>{new Date(batch.dispatchedAt).toLocaleString('fa-IR')}</dd></div>}
+    </dl>
+  </>;
 }

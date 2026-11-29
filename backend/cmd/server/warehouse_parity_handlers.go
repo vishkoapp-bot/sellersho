@@ -35,9 +35,9 @@ func handleT01WarehouseMe(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 		}
 	}
 	t01WriteJSON(w, http.StatusOK, map[string]interface{}{
-		"userId":      t01ClaimsUserID(r),
-		"role":        role,
-		"warehouseId": nil,
+		"userId":        t01ClaimsUserID(r),
+		"role":          role,
+		"warehouseId":   nil,
 		"warehouseCity": city.String,
 	})
 }
@@ -58,11 +58,20 @@ func handleT01WarehouseOrdersReady(w http.ResponseWriter, r *http.Request, ctx c
 	}
 	var orders []repository.ReadyToPickOrder
 	var err error
+	orderID := r.URL.Query().Get("orderId")
 	switch kind {
 	case "pack":
-		orders, err = repo.GetOrdersReadyToPack(ctx)
+		if orderID == "" {
+			orders, err = repo.GetOrdersReadyToPack(ctx)
+		} else {
+			orders, err = repo.GetReadyOutboundOrder(ctx, orderID, "picked")
+		}
 	case "ship":
-		orders, err = repo.GetOrdersReadyToShip(ctx)
+		if orderID == "" {
+			orders, err = repo.GetOrdersReadyToShip(ctx)
+		} else {
+			orders, err = repo.GetReadyOutboundOrder(ctx, orderID, "packed")
+		}
 	default:
 		http.NotFound(w, r)
 		return

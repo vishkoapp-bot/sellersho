@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ChevronDown, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ApiError } from '../../services/apiClient';
 import { type QCQueueItemDto, wmsApi } from '../../services/wmsApi';
 import { completeScan, unitMutationError, type ScannedUnit } from '../../utils/unitScan';
 import { UnitScanField } from '../common/UnitScanField';
@@ -10,7 +11,7 @@ import { WarehouseUnitPrint } from './WarehouseUnitPrint';
 interface Props {
   initialInboundId?: string;
   initialReceiptLineIds?: string[];
-  onGoToPutaway: (inboundId?: string) => void;
+  onGoToPutaway: (inboundId?: string, receiptLineId?: string) => void;
 }
 
 type QCForm = { passed: string; failed: string; shortage: string; reason: string };
@@ -38,7 +39,8 @@ export function WarehouseQCTab({ initialInboundId, initialReceiptLineIds, onGoTo
   const [scans, setScans] = useState<Record<string, ScannedUnit[]>>({});
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [outcome, setOutcome] = useState<{ title: string; inboundId: string; codes: string[]; failed: boolean; hasPass: boolean } | null>(null);
+  const [outcome, setOutcome] = useState<{ title: string; inboundId: string; receiptLineId: string; codes: string[]; failed: boolean; hasPass: boolean } | null>(null);
+  const [retryId, setRetryId] = useState('');
   const submitting = useRef(false);
   const activeHeading = useRef<HTMLHeadingElement>(null);
 
@@ -54,7 +56,8 @@ export function WarehouseQCTab({ initialInboundId, initialReceiptLineIds, onGoTo
   useEffect(() => { if (selectedId) activeHeading.current?.focus(); }, [selectedId]);
 
   const targetRequested = !!(initialInboundId || initialReceiptLineIds?.length);
-  const matchesTarget = (item: QCQueueItemDto) => initialReceiptLineIds?.includes(item.receiptLineId) || (!!initialInboundId && item.inboundId === initialInboundId);
+  const matchesTarget = (item: QCQueueItemDto) => initialReceiptLineIds?.length
+    ? initialReceiptLineIds.includes(item.receiptLineId) : item.inboundId === initialInboundId;
   const targeted = targetRequested ? queue.filter(matchesTarget) : [];
   const rows = targeted.length ? [...targeted, ...queue.filter(item => !matchesTarget(item))] : queue;
   const chosen = rows.find(item => item.id === selectedId) ?? (targetRequested ? targeted[0] : rows[0]);
@@ -65,7 +68,7 @@ export function WarehouseQCTab({ initialInboundId, initialReceiptLineIds, onGoTo
   }));
 
   async function submit(item: QCQueueItemDto) {
-    if (submitting.current || pending[item.id] || item.reconciliationRequired || loadError) return;
+    if (submitting.current || pending[item.id] || item.reconciliationRequired || loading || loadError || (retryId && retryId !== item.id)) return;
     const form = forms[item.id] ?? defaultForm(item);
     const passed = Number(form.passed);
     const failed = Number(form.failed);
@@ -73,7 +76,7 @@ export function WarehouseQCTab({ initialInboundId, initialReceiptLineIds, onGoTo
     if ([form.passed, form.failed, form.shortage].some(value => !value.trim()) ||
       [passed, failed, shortage].some(value => !Number.isSafeInteger(value) || value < 0 || value > 2147483647) ||
       passed < item.passedQuantity || failed < item.failedQuantity ||
-      passed + failed <= 0 || passed + failed > item.receivedQuantity ||
+      passed + failed <= item.passedQuantity + item.failedQuantity || passed + failed > item.receivedQuantity ||
       shortage > Math.max(0, item.expectedQuantity - item.receivedQuantity) || !form.reason.trim()) {
       showError(item.id, 'تعدادها را با نتیجه‌های قبلی و تعداد دریافتی تطبیق دهید و توضیح بازرسی را بنویسید.');
       return;
@@ -91,21 +94,19 @@ export function WarehouseQCTab({ initialInboundId, initialReceiptLineIds, onGoTo
     setBusy(item.id);
     showError(item.id, '');
     try {
-      const result = unit_codes.length && failed === 0 && shortage === 0 && item.receiptLineId
-        ? await wmsApi.passReceiptLineQC(item.receiptLineId, { quantity: newPassed, unit_codes })
-        : await wmsApi.completeQC(item.productId, {
-          inboundId: item.inboundId, receiptLineId: item.receiptLineId, passedQuantity: passed,
-          failedQuantity: failed, shortageQuantity: shortage, defectReason: form.reason,
-          ...(unit_codes.length ? { unit_codes } : {}),
-        });
-      if (!result || ('line_id' in result && result.line_id !== item.receiptLineId)) {
-        throw new Error('پاسخ ثبت کنترل کیفیت کامل نبود. همان نتیجه را دوباره ثبت کنید.');
-      }
-      setOutcome({ title: item.productTitle, inboundId: item.inboundId, codes: result.unit_codes ?? [], failed: newFailed > 0, hasPass: newPassed > 0 });
+      const result = await wmsApi.completeQC(item.productId, {
+        inboundId: item.inboundId, receiptLineId: item.receiptLineId, passedQuantity: passed,
+        failedQuantity: failed, shortageQuantity: shortage, defectReason: form.reason,
+        ...(unit_codes.length ? { unit_codes } : {}),
+      });
+      setRetryId('');
+      setOutcome({ title: item.productTitle, inboundId: item.inboundId, receiptLineId: item.receiptLineId,
+        codes: result.unit_codes ?? [], failed: newFailed > 0, hasPass: newPassed > 0 });
       setScans(current => ({ ...current, [item.id]: [] }));
       setForms(current => { const next = { ...current }; delete next[item.id]; return next; });
       await reload();
     } catch (cause) {
+      setRetryId(cause instanceof ApiError && (cause.status === 0 || cause.status >= 500) ? item.id : '');
       showError(item.id, unitMutationError(cause, 'ثبت نتیجه کنترل کیفیت انجام نشد.'));
     } finally {
       submitting.current = false;
@@ -113,10 +114,12 @@ export function WarehouseQCTab({ initialInboundId, initialReceiptLineIds, onGoTo
     }
   }
 
+  const scanning = Object.values(pending).some(Boolean);
+
   return (
     <div className="space-y-4 pb-6 sm:space-y-5">
       <SupplierSectionHeading title="کنترل کیفیت" description="ردیف دریافت را باز کنید، کالا را بررسی کنید و نتیجه را ثبت کنید." icon={<ShieldCheck />}
-        action={<button type="button" onClick={() => void reload()} disabled={loading || !!busy} className={secondaryButton}>
+        action={<button type="button" onClick={() => void reload()} disabled={loading || !!busy || scanning || !!retryId} className={secondaryButton}>
           <RefreshCw aria-hidden="true" className="size-4" /> به‌روزرسانی
         </button>} />
       <SupplierResourceState loading={loading} error={loadError} retry={() => void reload()} />
@@ -124,7 +127,8 @@ export function WarehouseQCTab({ initialInboundId, initialReceiptLineIds, onGoTo
         <div role="status" className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="flex items-center gap-2 font-bold"><CheckCircle2 aria-hidden="true" className="size-4 shrink-0" /> نتیجه کنترل کیفیت برای {outcome.title} ثبت شد.</p>
-            {outcome.hasPass && <button type="button" data-qc-next className={secondaryButton} onClick={() => onGoToPutaway(outcome.inboundId)}>
+            {outcome.hasPass && <button type="button" data-qc-next disabled={!!retryId || !!busy || scanning} className={secondaryButton}
+              onClick={() => onGoToPutaway(outcome.inboundId, outcome.receiptLineId)}>
               رفتن به صف جانمایی <ArrowLeft aria-hidden="true" className="size-4" />
             </button>}
           </div>
@@ -137,11 +141,13 @@ export function WarehouseQCTab({ initialInboundId, initialReceiptLineIds, onGoTo
       {!loading && !loadError && targetRequested && targeted.length === 0 && !outcome && (
         <p role="status" className="rounded-xl border border-brand-border bg-brand-bg p-3 text-sm text-brand-deep">برای این دریافت ردیف آماده کنترل کیفیت در صف وجود ندارد.</p>
       )}
-      {!loading && !loadError && (rows.length === 0 ? (
+      {rows.length === 0 && !loading && !loadError ? (
         <SupplierEmptyState icon={<ShieldCheck />} title="قلمی در صف کنترل کیفیت نیست." />
       ) : rows.map(item => {
         const active = chosen?.id === item.id;
-        const blocked = !!busy || item.reconciliationRequired;
+        const queueBlocked = !!busy || loading || !!loadError;
+        const blocked = queueBlocked || item.reconciliationRequired;
+        const editingBlocked = blocked || !!retryId;
         const form = forms[item.id] ?? defaultForm(item);
         const newFailed = Number(form.failed) - item.failedQuantity;
         const scanQuantity = Math.max(0, newFailed > 0 ? newFailed : Number(form.passed) - item.passedQuantity) || 0;
@@ -157,7 +163,7 @@ export function WarehouseQCTab({ initialInboundId, initialReceiptLineIds, onGoTo
                 <p className="break-all text-sm text-slate-600">محموله <bdi dir="ltr" className="font-mono">{item.inboundId}</bdi></p>
               </div>
               {!active && <button type="button" data-qc-open className={secondaryButton}
-                disabled={!!busy || Object.values(pending).some(Boolean)} onClick={() => setSelectedId(item.id)}>
+                disabled={queueBlocked || scanning || !!retryId} onClick={() => setSelectedId(item.id)}>
                 بررسی ردیف <ChevronDown aria-hidden="true" className="size-4" />
               </button>}
             </div>
@@ -173,23 +179,30 @@ export function WarehouseQCTab({ initialInboundId, initialReceiptLineIds, onGoTo
                   <form onSubmit={event => { event.preventDefault(); void submit(item); }} className="space-y-3" noValidate>
                     <p className="text-sm leading-6 text-slate-600">تعداد سالم و آسیب‌دیده را با احتساب نتیجه‌های قبلی وارد کنید. واحدهای سالم پس از جانمایی قابل فروش‌اند.</p>
                     <div className="grid grid-cols-3 gap-2">
-                      <label className="text-sm font-bold text-slate-700">سالم<input type="number" inputMode="numeric" min={item.passedQuantity} value={form.passed} onChange={event => update(item, { passed: event.target.value })} disabled={blocked} className={numberField} /></label>
-                      <label className="text-sm font-bold text-slate-700">آسیب‌دیده<input type="number" inputMode="numeric" min={item.failedQuantity} value={form.failed} onChange={event => update(item, { failed: event.target.value })} disabled={blocked} className={numberField} /></label>
-                      <label className="text-sm font-bold text-slate-700">کسری<input type="number" inputMode="numeric" min={0} value={form.shortage} onChange={event => update(item, { shortage: event.target.value })} disabled={blocked} className={numberField} /></label>
+                      <label className="text-sm font-bold text-slate-700">سالم<input type="number" inputMode="numeric" min={item.passedQuantity} value={form.passed} onChange={event => update(item, { passed: event.target.value })} disabled={editingBlocked || scanning} className={numberField} /></label>
+                      <label className="text-sm font-bold text-slate-700">آسیب‌دیده<input type="number" inputMode="numeric" min={item.failedQuantity} value={form.failed} onChange={event => {
+                        if (scans[item.id]?.length && (Number(event.target.value) > item.failedQuantity) !== (newFailed > 0)) {
+                          showError(item.id, 'برای تغییر نوع نتیجه، ابتدا اسکن‌های این ردیف را پاک کنید.');
+                          return;
+                        }
+                        update(item, { failed: event.target.value });
+                      }} disabled={editingBlocked || scanning} className={numberField} /></label>
+                      <label className="text-sm font-bold text-slate-700">کسری<input type="number" inputMode="numeric" min={0} value={form.shortage} onChange={event => update(item, { shortage: event.target.value })} disabled={editingBlocked || scanning} className={numberField} /></label>
                     </div>
                     <label className="block text-sm font-bold text-slate-700">
                       توضیح بازرسی
-                      <textarea rows={2} value={form.reason} onChange={event => update(item, { reason: event.target.value })} disabled={blocked} className={numberField} />
+                      <textarea rows={2} value={form.reason} onChange={event => update(item, { reason: event.target.value })} disabled={editingBlocked} className={numberField} />
                     </label>
-                    {!!item.receiptLineId && (
+                    {!!item.receiptLineId && !!item.variantId && (
                       <div className="space-y-2 [&_button]:min-h-11 [&_input]:min-h-11 [&_input]:text-base">
                         <p className="text-sm font-bold text-slate-700">{newFailed > 0 ? 'اسکن واحدهای آسیب‌دیده' : 'اسکن واحدهای سالم'}</p>
-                        <UnitScanField scans={scans[item.id] ?? []} quantity={scanQuantity} disabled={blocked}
+                        <UnitScanField scans={scans[item.id] ?? []} quantity={scanQuantity} disabled={editingBlocked}
                           onChange={value => setScans(current => ({ ...current, [item.id]: value }))}
                           onPending={value => setPending(current => ({ ...current, [item.id]: value }))} />
                       </div>
                     )}
                     {errors[item.id] && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{errors[item.id]}</p>}
+                    {retryId === item.id && <p className="text-sm text-slate-700">برای بررسی نتیجه، همین ثبت را دوباره ارسال کنید.</p>}
                     <button type="submit" data-qc-submit disabled={blocked || pending[item.id]} className={primaryButton + ' w-full sm:w-auto'}>
                       <CheckCircle2 aria-hidden="true" className="size-4" /> {busy ? 'در حال ثبت…' : 'ثبت و تأیید نتیجه QC'}
                     </button>
@@ -202,7 +215,7 @@ export function WarehouseQCTab({ initialInboundId, initialReceiptLineIds, onGoTo
             )}
           </section>
         );
-      }))}
+      })}
     </div>
   );
 }

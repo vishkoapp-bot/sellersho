@@ -1,18 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SellerHistoryPage } from '../../services/panelWorkApi';
 
-type FetchPage = (cursor: string, signal: AbortSignal) => Promise<SellerHistoryPage>;
+type FetchPage<T> = (cursor: string, signal: AbortSignal) => Promise<{ items: T[]; nextCursor: string }>;
 
-interface PageState {
-  fetchPage: FetchPage;
-  items: unknown[];
+interface PageState<T> {
+  fetchPage: FetchPage<T>;
+  items: T[];
   nextCursor: string;
   pending: boolean;
   error?: { message: string; cursor: string };
 }
 
-export function useSellerHistoryPage(fetchPage: FetchPage, fallbackError: string) {
-  const [state, setState] = useState<PageState>();
+export function useCursorList<T>(fetchPage: FetchPage<T>, fallbackError: string) {
+  const [state, setState] = useState<PageState<T>>();
   const current = state?.fetchPage === fetchPage ? state : undefined;
   const request = useRef<AbortController | null>(null);
 

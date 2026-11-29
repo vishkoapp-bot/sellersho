@@ -1,27 +1,24 @@
 import { useState } from 'react';
 import { PackageCheck } from 'lucide-react';
-import { wmsApi, type UnitReceiptResult } from '../../services/wmsApi';
+import { wmsApi, type UnitReceiptResult, type WarehouseReturnItemDto } from '../../services/wmsApi';
 import { unitsApi } from '../../services/unitsApi';
 import { completeScan, unitMutationError, type ScannedUnit } from '../../utils/unitScan';
 import { UnitScanField } from '../common/UnitScanField';
 import { UnitStatusBadge } from '../common/UnitLookup';
 import { CustomerReturnBinEntry } from './CustomerReturnBinEntry';
 
-interface ReturnItem {
-  order_item_id?: string;
-  orderItemId?: string;
-  qty?: number;
-  quantity?: number;
-  productTitle?: string;
-  product_title?: string;
-}
 interface ReturnLine {
   id: string;
   quantity: number;
   title?: string;
 }
 
-export function WarehouseReturnReceipt({ returnId, orderId, items }: { returnId: string; orderId?: string; items: ReturnItem[] }) {
+export function WarehouseReturnReceipt({ returnId, orderId, items, onReceived }: {
+  returnId: string;
+  orderId?: string;
+  items: WarehouseReturnItemDto[];
+  onReceived?: () => void;
+}) {
   const [scans, setScans] = useState<Record<string, ScannedUnit[]>>({});
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
@@ -57,6 +54,7 @@ export function WarehouseReturnReceipt({ returnId, orderId, items }: { returnId:
       const data = await wmsApi.receiveReturn(returnId, { items: payload });
       const receipts = data && 'line_id' in data ? [data] : data?.items ?? [];
       setResult(receipts);
+      onReceived?.();
       await Promise.all(receipts.flatMap(line => (line.unit_codes ?? []).map(async code => {
         try {
           const unit = await unitsApi.getUnit(code);

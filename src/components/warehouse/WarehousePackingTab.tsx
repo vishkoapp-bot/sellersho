@@ -8,6 +8,8 @@ import { formatPrice, toPersianDigits } from '../../utils/formatters';
 import { normalizePersianText } from '../../utils/routing';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { useWarehousePrint, WarehousePackageLabel, type WarehouseDeliveryAddress } from './WarehousePrintDocument';
+import { getOutboundOrders } from './warehouseOutboundQueue';
 
 interface ServerPackItem {
   id?: string;
@@ -15,20 +17,22 @@ interface ServerPackItem {
   order_item_id?: string;
   productTitle?: string;
   variantName?: string;
+  variantSpnc?: string;
+  warehouseUnitCodes?: string[] | null;
   quantity?: number;
-  packagingLengthMm?: number;
-  packagingWidthMm?: number;
-  packagingHeightMm?: number;
+  unitPrice?: number;
 }
 
-interface ServerPackOrder {
+interface ServerPackOrder extends WarehouseDeliveryAddress {
   id: string;
-  orderNumber: string;
-  storeName?: string;
-  customerName?: string;
-  customerCity?: string;
+  storeId?: string;
   totalAmount?: number;
+  discountAmount?: number;
+  shippingCost?: number;
+  payableAmount?: number;
+  fulfillmentMethod?: string;
   items?: ServerPackItem[];
+  invoiceItems?: ServerPackItem[];
 }
 
 interface Props {
@@ -38,8 +42,7 @@ interface Props {
 }
 
 interface PackedOrder {
-  id: string;
-  orderNumber: string;
+  order: ServerPackOrder;
   trackingNumber?: string;
 }
 
@@ -52,11 +55,10 @@ const boxOptions = [
   ['پاکت حباب‌دار A4', 'پاکت پستی ضدضربه'],
 ];
 const dimensionFields = [
-  ['packagingLengthMm', 'طول (سانتی‌متر)'],
-  ['packagingWidthMm', 'عرض (سانتی‌متر)'],
-  ['packagingHeightMm', 'ارتفاع (سانتی‌متر)'],
+  ['packagingLengthCm', 'طول (سانتی‌متر)'],
+  ['packagingWidthCm', 'عرض (سانتی‌متر)'],
+  ['packagingHeightCm', 'ارتفاع (سانتی‌متر)'],
 ] as const;
-
 export const WarehousePackingTab: React.FC<Props> = ({ selectedOrderNumber, selectedOrderId, onGoToShipping }) => {
   const [orders, setOrders] = useState<ServerPackOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -66,19 +68,19 @@ export const WarehousePackingTab: React.FC<Props> = ({ selectedOrderNumber, sele
   const [packed, setPacked] = useState<PackedOrder | null>(null);
   const [busy, setBusy] = useState(false);
   const receiptHeading = useRef<HTMLHeadingElement>(null);
+  const { print, printable } = useWarehousePrint();
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (includeSelected = true) => {
     setLoading(true);
     setLoadError('');
     try {
-      const data = await apiRequest<{ orders?: ServerPackOrder[] } | ServerPackOrder[]>('/warehouse/orders/ready-to-pack', { auth: true });
-      setOrders(Array.isArray(data) ? data : (data.orders || []));
+      setOrders(await getOutboundOrders<ServerPackOrder>('pack', includeSelected ? selectedOrderId : undefined));
     } catch (cause) {
       setLoadError(cause instanceof Error ? cause.message : 'صف بسته‌بندی دریافت نشد.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [selectedOrderId]);
 
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => { if (packed) receiptHeading.current?.focus(); }, [packed]);
@@ -92,7 +94,7 @@ export const WarehousePackingTab: React.FC<Props> = ({ selectedOrderNumber, sele
     setChosenId(null);
     setShowQueue(true);
     setPacked(null);
-    void reload();
+    void reload(false);
   };
 
   return <div className="space-y-4 pb-6">
@@ -104,12 +106,15 @@ export const WarehousePackingTab: React.FC<Props> = ({ selectedOrderNumber, sele
     {packed ? <section className="space-y-4 rounded-[22px] border border-emerald-200 bg-white p-4 shadow-sm sm:p-5">
       <div role="status" className="space-y-2">
         <h3 ref={receiptHeading} tabIndex={-1} className="flex items-center gap-2 text-base font-extrabold text-emerald-800">
-          <CheckCircle2 aria-hidden="true" className="size-5 shrink-0" /> بسته‌بندی سفارش <bdi className="font-mono">{packed.orderNumber}</bdi> ثبت شد
+          <CheckCircle2 aria-hidden="true" className="size-5 shrink-0" /> بسته‌بندی سفارش <bdi className="font-mono">{packed.order.orderNumber}</bdi> ثبت شد
         </h3>
-        {packed.trackingNumber && <p className="break-words text-sm text-slate-700">کد رهگیری سامانه <bdi dir="ltr" className="font-mono font-bold">{packed.trackingNumber}</bdi></p>}
+        {packed.trackingNumber && <p className="break-words text-sm text-slate-700">شناسه بسته در سامانه <bdi dir="ltr" className="font-mono font-bold">{packed.trackingNumber}</bdi></p>}
       </div>
       <div className="flex flex-col gap-2 sm:flex-row">
-        <button type="button" className={primaryButton} onClick={() => onGoToShipping(packed.orderNumber, packed.id)}>ادامه به تحویل <ArrowLeft aria-hidden="true" className="size-4" /></button>
+        <button type="button" className={primaryButton} onClick={() => onGoToShipping(packed.order.orderNumber, packed.order.id)}>ادامه به تحویل <ArrowLeft aria-hidden="true" className="size-4" /></button>
+        <button type="button" className={secondaryButton} onClick={() => print(<WarehousePackageLabel order={packed.order} packageCode={packed.trackingNumber} />)}>
+          <Printer aria-hidden="true" className="size-4" />چاپ برچسب بسته
+        </button>
         <button type="button" className={secondaryButton} onClick={returnToQueue}>بازگشت به صف بسته‌بندی</button>
       </div>
     </section> : <>
@@ -123,13 +128,14 @@ export const WarehousePackingTab: React.FC<Props> = ({ selectedOrderNumber, sele
           </select>
         </label>}
         {activeOrder ? <PackingOrderForm key={activeOrder.id} order={activeOrder} busy={busy} setBusy={setBusy}
-          onPacked={trackingNumber => setPacked({ id: activeOrder.id, orderNumber: activeOrder.orderNumber, trackingNumber })} />
+          onPacked={trackingNumber => setPacked({ order: activeOrder, trackingNumber })} />
           : fromPicking || chosenId ? <SupplierEmptyState icon={<Package />} title="سفارش انتخاب‌شده در صف بسته‌بندی نیست."
             action={<button type="button" className={`${secondaryButton} mx-auto`} onClick={returnToQueue}>مشاهدهٔ صف بسته‌بندی</button>} />
             : !orders.length && <SupplierEmptyState icon={<Package />} title="سفارشی در صف بسته‌بندی وجود ندارد." description="سفارش پس از پایان جمع‌آوری در این صف قرار می‌گیرد." />}
         {fromPicking && activeOrder && <button type="button" className={secondaryButton} disabled={busy} onClick={returnToQueue}>مشاهدهٔ صف بسته‌بندی</button>}
       </>}
     </>}
+    {printable}
   </div>;
 };
 
@@ -141,24 +147,24 @@ function PackingOrderForm({ order, busy, setBusy, onPacked }: {
 }) {
   const { stores } = useStore();
   const { success } = useToast();
+  const { print, printable } = useWarehousePrint();
   const [weightGrams, setWeightGrams] = useState('');
   const [boxSize, setBoxSize] = useState(boxOptions[0][0]);
-  const [dimensions, setDimensions] = useState(() => dimensionFields.map(([field]) => {
-    const max = Math.max(0, ...(order.items || []).map(item => item[field] || 0));
-    return max > 0 ? String(Math.max(1, Math.round(max / 10))) : '';
-  }));
+  const [dimensions, setDimensions] = useState<string[]>(['', '', '']);
   const [formError, setFormError] = useState('');
   const submitting = useRef(false);
-  const matchedStore = stores.find(store => store.name === order.storeName);
+  const matchedStore = stores.find(store => store.id === order.storeId);
+  const items = order.items ?? [];
+  const invoiceItems = order.invoiceItems ?? (order.fulfillmentMethod === 'mixed' ? undefined : items);
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting.current) return;
     const weight = parsePositiveInteger(weightGrams);
-    if (!weight) { setFormError('وزن بسته را به گرم و به‌صورت عدد صحیح مثبت وارد کنید.'); return; }
-    const filledDimensions = dimensions.filter(value => value.trim()).length;
-    const [length, width, height] = dimensions.map(parsePositiveInteger);
-    if (filledDimensions && !(length && width && height)) {
+    if (!weight || weight > 2_147_483_647) { setFormError('وزن بسته را به گرم و به‌صورت عدد صحیح مثبت وارد کنید.'); return; }
+    const hasDimensions = dimensions.some(value => value.trim());
+    const [packagingLengthCm, packagingWidthCm, packagingHeightCm] = dimensions.map(parsePositiveInteger);
+    if (hasDimensions && [packagingLengthCm, packagingWidthCm, packagingHeightCm].some(cm => !cm || cm > 214_748_364)) {
       setFormError('طول، عرض و ارتفاع را کامل و به‌صورت عدد صحیح مثبت وارد کنید.');
       return;
     }
@@ -168,9 +174,7 @@ function PackingOrderForm({ order, busy, setBusy, onPacked }: {
     try {
       const result = await apiRequest<{ success?: boolean; status?: string; trackingNumber?: string }>(`/warehouse/orders/${encodeURIComponent(order.id)}/pack`, {
         method: 'POST', auth: true,
-        body: JSON.stringify({ weightGrams: weight, boxSize, ...(filledDimensions ? {
-          packagingLengthCm: length, packagingWidthCm: width, packagingHeightCm: height,
-        } : {}) }),
+        body: JSON.stringify({ weightGrams: weight, boxSize, ...(hasDimensions && { packagingLengthCm, packagingWidthCm, packagingHeightCm }) }),
       });
       if (!result?.success || result.status !== 'packed') throw new Error('بسته‌بندی تأیید نشد؛ صف را دوباره بررسی کنید.');
       onPacked(result.trackingNumber);
@@ -203,7 +207,7 @@ function PackingOrderForm({ order, busy, setBusy, onPacked }: {
             <strong className="min-w-0 break-words text-slate-900">{item.productTitle || 'کالا'}{item.variantName && ` — ${item.variantName}`}</strong>
             <span className="font-bold text-brand-deep">{toPersianDigits(item.quantity || 0)} عدد</span>
           </div>
-          {lineId && <PackingUnitCodes orderItemId={lineId} />}
+          {lineId && <PackingUnitCodes orderItemId={lineId} allocatedCodes={item.warehouseUnitCodes} />}
         </li>;
       })}
     </ul> : <p className="text-sm text-slate-600">قلمی برای این سفارش نمایش داده نشده است.</p>}
@@ -222,11 +226,11 @@ function PackingOrderForm({ order, busy, setBusy, onPacked }: {
       </div>
       <details className="group rounded-xl border border-slate-200 px-3">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand [&::-webkit-details-marker]:hidden">
-          بررسی ابعاد بسته (اختیاری) <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
+          اندازه‌های نهایی بسته (اختیاری) <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
         </summary>
-        <div className="grid grid-cols-1 gap-3 pb-3 sm:grid-cols-3">
-          {dimensionFields.map(([field, label], index) => <label key={field} className="text-sm font-semibold text-slate-800">{label}
-            <input type="text" inputMode="numeric" dir="ltr" value={dimensions[index]} className={fieldClass}
+        <div className="grid gap-3 pb-3 sm:grid-cols-3">
+          {dimensionFields.map(([name, label], index) => <label key={name} className="text-sm font-semibold text-slate-800">{label}
+            <input type="text" name={name} inputMode="numeric" dir="ltr" value={dimensions[index]} className={fieldClass}
               onChange={event => setDimensions(current => current.map((value, position) => position === index ? event.target.value : value))} />
           </label>)}
         </div>
@@ -236,15 +240,53 @@ function PackingOrderForm({ order, busy, setBusy, onPacked }: {
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e6e2f0] pt-3">
       {typeof order.totalAmount === 'number' && <span className="text-sm text-slate-700">مبلغ سفارش <strong>{formatPrice(order.totalAmount)} تومان</strong></span>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => window.print()} className={secondaryButton}><FileText aria-hidden="true" className="size-4" />چاپ فاکتور برنددار</button>
-        <button type="button" onClick={() => window.print()} className={secondaryButton}><Printer aria-hidden="true" className="size-4" />چاپ فهرست بسته‌بندی</button>
+        {!!invoiceItems?.length && <button type="button" onClick={() => print(<PackingDocument order={order} items={invoiceItems} logo={matchedStore?.logo} invoice />)} className={secondaryButton}>
+          <FileText aria-hidden="true" className="size-4" />چاپ فاکتور برنددار
+        </button>}
+        {!!items.length && <button type="button" onClick={() => print(<PackingDocument order={order} items={items} />)} className={secondaryButton}>
+          <Printer aria-hidden="true" className="size-4" />چاپ فهرست بسته‌بندی
+        </button>}
       </div>
     </div>
     {formError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{formError}</p>}
     <button type="submit" disabled={busy} className={`${primaryButton} w-full sm:w-auto`}>
       <Package aria-hidden="true" className="size-4" />{busy ? 'در حال ثبت…' : 'ثبت بسته‌بندی'}
     </button>
+    {printable}
   </form>;
+}
+
+function PackingDocument({ order, items, logo, invoice = false }: {
+  order: ServerPackOrder;
+  items: ServerPackItem[];
+  logo?: string;
+  invoice?: boolean;
+}) {
+  return <>
+    <header>
+      {logo && <img src={logo} alt="" />}
+      <h1>{invoice ? 'فاکتور فروش' : 'فهرست بسته‌بندی'}</h1>
+      {order.storeName && <p>{order.storeName}</p>}
+      <p>سفارش <bdi>{order.orderNumber}</bdi></p>
+      {invoice && order.customerName && <p>خریدار {order.customerName}</p>}
+    </header>
+    <table>
+      <thead><tr><th scope="col">کالا</th><th scope="col">تعداد</th>{invoice && <th scope="col">قیمت واحد</th>}</tr></thead>
+      <tbody>{items.map((item, index) => <tr key={item.orderItemId ?? item.id ?? index}>
+        <td>{item.productTitle || 'کالا'}{item.variantName && ` — ${item.variantName}`}
+          {item.variantSpnc && <> <bdi dir="ltr">{item.variantSpnc}</bdi></>}
+        </td>
+        <td>{toPersianDigits(item.quantity ?? 0)}</td>
+        {invoice && <td>{typeof item.unitPrice === 'number' ? `${formatPrice(item.unitPrice)} تومان` : '—'}</td>}
+      </tr>)}</tbody>
+    </table>
+    {invoice && <dl>
+      {typeof order.totalAmount === 'number' && <div><dt>مبلغ کالاها</dt><dd>{formatPrice(order.totalAmount)} تومان</dd></div>}
+      {typeof order.discountAmount === 'number' && order.discountAmount > 0 && <div><dt>تخفیف</dt><dd>{formatPrice(order.discountAmount)} تومان</dd></div>}
+      {typeof order.shippingCost === 'number' && <div><dt>هزینه ارسال</dt><dd>{formatPrice(order.shippingCost)} تومان</dd></div>}
+      {typeof order.payableAmount === 'number' && <div><dt>مبلغ قابل پرداخت</dt><dd>{formatPrice(order.payableAmount)} تومان</dd></div>}
+    </dl>}
+  </>;
 }
 
 function parsePositiveInteger(value: string) {
@@ -253,9 +295,13 @@ function parsePositiveInteger(value: string) {
   return /^\d+$/.test(normalized) && Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
 }
 
-function PackingUnitCodes({ orderItemId }: { orderItemId: string }) {
+function PackingUnitCodes({ orderItemId, allocatedCodes }: { orderItemId: string; allocatedCodes?: string[] | null }) {
   const [result, setResult] = useState<{ codes: string[]; failed?: boolean } | null>(null);
   useEffect(() => {
+    if (allocatedCodes) {
+      setResult({ codes: allocatedCodes });
+      return;
+    }
     let current = true;
     async function load() {
       const codes: string[] = [];
@@ -269,7 +315,7 @@ function PackingUnitCodes({ orderItemId }: { orderItemId: string }) {
     }
     void load().catch(() => { if (current) setResult({ codes: [], failed: true }); });
     return () => { current = false; };
-  }, [orderItemId]);
+  }, [orderItemId, allocatedCodes]);
 
   if (!result) return <p role="status" className="spncx-pack-unit-code text-xs text-slate-600">در حال دریافت کدهای واحد…</p>;
   if (result.failed) return <p role="alert" className="spncx-pack-unit-code text-xs text-rose-700">کدهای واحد دریافت نشدند.</p>;

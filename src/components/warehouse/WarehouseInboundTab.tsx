@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, CheckCircle2, Package, RefreshCw, ScanBarcode } from 'lucide-react';
 import { type InboundShipmentDto, type UnitReceiptResult, wmsApi } from '../../services/wmsApi';
+import { normalizePersianText } from '../../utils/routing';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { WarehouseInboundLineReceipt } from './WarehouseInboundLineReceipt';
@@ -85,6 +86,7 @@ export function WarehouseInboundTab({ onGoToQC }: Props) {
   const recorded = shipment ? legacyCounts(shipment) : new Map<string, { declared: number; scanned: number }>();
   const hasReceipt = !!shipment && (
     completed.has(shipment.id) || ['received', 'qc_passed', 'qc_failed'].includes(shipment.status) ||
+    (shipment.receivedQuantity ?? 0) > 0 ||
     lines.some(line => { const id = lineIdFor(line); return !!id && !!receipts[id]?.quantity; })
   );
 
@@ -114,10 +116,13 @@ export function WarehouseInboundTab({ onGoToQC }: Props) {
 
   async function receiveManifest() {
     if (!shipment || !isOpen || submitting.current || hasExactLines || recorded.size === 0) return;
-    const totals = new Map([...recorded].map(([id]) => [id, Number(counts[id])]));
+    const totals = new Map([...recorded].map(([id]) => {
+      const digits = normalizePersianText(counts[id]?.trim() ?? '');
+      return [id, /^\d+$/.test(digits) ? Number(digits) : NaN];
+    }));
     if ([...totals].every(([, quantity]) => quantity === 0) || [...recorded].some(([id, line]) => {
       const total = totals.get(id)!;
-      return !counts[id]?.trim() || !Number.isSafeInteger(total) || total < line.scanned || total > line.declared || total > 2147483647;
+      return !Number.isSafeInteger(total) || total < line.scanned || total > line.declared || total > 2147483647;
     })) {
       setReceiptError('تعداد کل دریافتی را با مانیفست و تعداد ثبت‌شده تطبیق دهید.');
       return;
@@ -146,9 +151,9 @@ export function WarehouseInboundTab({ onGoToQC }: Props) {
         if (!started?.success) throw new Error('پاسخ شروع دریافت کامل نبود. دوباره تلاش کنید.');
       }
       for (const [productId, line] of latestCounts) {
-        const quantity = totals.get(productId)! - line.scanned;
-        if (!quantity) continue;
-        const scan = await wmsApi.scanInboundItem(shipment.id, { productId, barcode: shipment.id, quantity });
+        const cumulativeQuantity = totals.get(productId)!;
+        if (cumulativeQuantity === line.scanned) continue;
+        const scan = await wmsApi.scanInboundItem(shipment.id, { productId, barcode: shipment.id, cumulativeQuantity });
         if (!scan?.success) throw new Error('پاسخ ثبت تعداد کامل نبود. دوباره تلاش کنید.');
       }
       const receipt = await wmsApi.completeReceiving(shipment.id);
@@ -227,7 +232,7 @@ export function WarehouseInboundTab({ onGoToQC }: Props) {
                   </span>
                   <span className="w-32">
                     تعداد کل دریافتی
-                    <input type="number" inputMode="numeric" min={line.scanned} max={line.declared} required value={counts[id] ?? ''} disabled={busy}
+                    <input type="text" inputMode="numeric" dir="ltr" required value={counts[id] ?? ''} disabled={busy}
                       onChange={event => setCounts(current => ({ ...current, [id]: event.target.value }))} className={inputClass + ' mt-1'} />
                   </span>
                 </label>

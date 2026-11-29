@@ -17,6 +17,7 @@ interface ShipmentItem {
   expected_qty: number;
   received_qty?: number;
   qc_status?: string;
+  receipt?: UnitReceiptResult;
 }
 
 interface Shipment {
@@ -66,8 +67,10 @@ function counted(draft: ItemDraft) {
 
 function validDraft(item: ShipmentItem, draft: ItemDraft) {
   const quantity = counted(draft);
-  return Number.isSafeInteger(quantity) && quantity >= (item.received_qty ?? 0) && quantity <= item.expected_qty &&
-    completeScan(draft.scans, quantity);
+  const received = item.received_qty ?? 0;
+  return Number.isSafeInteger(quantity) && quantity >= received && quantity <= item.expected_qty &&
+    (!draft.scans.length || (received === 0 || item.receipt?.unit_codes?.length === received)) &&
+    completeScan(draft.scans, quantity - received);
 }
 
 function canCount(item: ShipmentItem) {
@@ -82,7 +85,7 @@ export function WarehouseReceiveTab({ onGoToQC }: Props) {
   const [activeId, setActiveId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [pending, setPending] = useState(false);
-  const [receipts, setReceipts] = useState<UnitReceiptResult[]>([]);
+  const [savedThisVisit, setSavedThisVisit] = useState(false);
   const [lookupError, setLookupError] = useState('');
   const [receiveError, setReceiveError] = useState('');
   const [itemError, setItemError] = useState('');
@@ -103,6 +106,7 @@ export function WarehouseReceiveTab({ onGoToQC }: Props) {
   const open = !!shipment && openStatuses.has(shipment.status);
   const confirmedItems = items.filter(item => drafts[item.variant_id]?.confirmed);
   const busy = submitting || lookingUp;
+  const receipts = items.flatMap(item => item.receipt ? [item.receipt] : []);
   const receiptLineIds = receipts.filter(receipt => receipt.quantity > 0).map(receipt => receipt.line_id);
 
   async function lookup() {
@@ -119,7 +123,7 @@ export function WarehouseReceiveTab({ onGoToQC }: Props) {
       setShipment(found);
       setDrafts(Object.fromEntries(manifest.map(item => [item.variant_id, defaultDraft(item)])));
       setActiveId(manifest.find(canCount)?.variant_id ?? '');
-      setReceipts([]);
+      setSavedThisVisit(false);
       setReceiveError('');
       setItemError('');
       setCode(found.shipment_code);
@@ -170,7 +174,7 @@ export function WarehouseReceiveTab({ onGoToQC }: Props) {
         variant_id: item.variant_id,
         received_qty: counted(draft),
         qc_status: draft.qc,
-        ...(draft.scans.length ? { unit_codes: draft.scans.map(unit => unit.code) } : {}),
+        ...(draft.scans.length ? { unit_codes: [...(item.receipt?.unit_codes ?? []), ...draft.scans.map(unit => unit.code)] } : {}),
       });
     }
     operation.current = true;
@@ -184,8 +188,10 @@ export function WarehouseReceiveTab({ onGoToQC }: Props) {
         throw new Error('پاسخ ثبت دریافت کامل نبود. همان دریافت را دوباره ارسال کنید.');
       }
       const updatedItems = items.map(item => {
-        const accepted = payload.find(row => row.variant_id === item.variant_id);
-        return accepted ? { ...item, received_qty: accepted.received_qty, qc_status: accepted.qc_status } : item;
+        const index = payload.findIndex(row => row.variant_id === item.variant_id);
+        if (index < 0) return item;
+        const accepted = payload[index];
+        return { ...item, received_qty: accepted.received_qty, qc_status: accepted.qc_status, receipt: received[index] };
       });
       const nextStatus = 'status' in result && typeof result.status === 'string'
         ? result.status
@@ -194,19 +200,19 @@ export function WarehouseReceiveTab({ onGoToQC }: Props) {
       setShipment({ ...shipment, items: updatedItems, status: nextStatus });
       setDrafts(current => {
         const next = { ...current };
-        for (const [index, row] of payload.entries()) {
+        for (const row of payload) {
           const draft = current[row.variant_id];
           next[row.variant_id] = {
             ...draft,
             amount: String(row.received_qty),
             confirmed: false,
-            scans: draft.scans.length ? (received[index].unit_codes ?? []).map(code => ({ code })) : [],
+            scans: [],
           };
         }
         return next;
       });
       setActiveId(updatedItems.find(item => item.variant_id === activeId && canCount(item))?.variant_id ?? updatedItems.find(canCount)?.variant_id ?? '');
-      setReceipts(current => [...new Map([...current, ...received].map(row => [row.line_id, row])).values()]);
+      setSavedThisVisit(true);
     } catch (cause) {
       setReceiveError(unitMutationError(cause, 'ثبت دریافت انجام نشد.'));
     } finally {
@@ -218,7 +224,7 @@ export function WarehouseReceiveTab({ onGoToQC }: Props) {
   function nextCarton() {
     setShipment(null);
     setCode('');
-    setReceipts([]);
+    setSavedThisVisit(false);
     setLookupError('');
     setReceiveError('');
     codeInput.current?.focus();
@@ -260,6 +266,8 @@ export function WarehouseReceiveTab({ onGoToQC }: Props) {
               const draft = drafts[item.variant_id];
               const active = open && activeId === item.variant_id && canCount(item);
               const found = item.received_qty ?? 0;
+              const priorCodes = item.receipt?.unit_codes;
+              const canScanArrivals = found === 0 || priorCodes?.length === found;
               return (
                 <article key={item.variant_id} data-carton-item={item.variant_id} className="space-y-3 rounded-2xl border border-[#e6e2f0] p-3 sm:p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -298,11 +306,14 @@ export function WarehouseReceiveTab({ onGoToQC }: Props) {
                           </div>
                         </fieldset>
                       </div>
-                      <div className="[&_button]:min-h-11 [&_input]:min-h-11 [&_input]:text-base">
-                        <UnitScanField key={shipment.shipment_code + '/' + item.variant_id} disabled={busy}
-                          scans={draft.scans} quantity={Math.max(0, counted(draft) || 0)} onPending={setPending}
-                          onChange={value => updateDraft(item, { scans: value })} />
-                      </div>
+                      {canScanArrivals ? (
+                        <div className="[&_button]:min-h-11 [&_input]:min-h-11 [&_input]:text-base">
+                          {found > 0 && <p className="mb-2 text-sm text-slate-600">فقط کد واحدهای تازه‌وارد را اسکن کنید.</p>}
+                          <UnitScanField key={shipment.shipment_code + '/' + item.variant_id} disabled={busy} priorCodes={priorCodes}
+                            scans={draft.scans} quantity={Math.max(0, counted(draft) - found || 0)} onPending={setPending}
+                            onChange={value => updateDraft(item, { scans: value })} />
+                        </div>
+                      ) : <p className="text-sm text-slate-600">دریافت قبلی کد واحد ندارد. تعداد کل را برای ثبت دریافت وارد کنید.</p>}
                       {itemError && <p role="alert" className="text-sm text-rose-800">{itemError}</p>}
                       <button type="button" data-carton-confirm disabled={busy || pending} onClick={() => draft.confirmed ? updateDraft(item, {}) : confirm(item, draft)}
                         className={secondaryButton + ' w-full sm:w-auto'}>
@@ -332,7 +343,7 @@ export function WarehouseReceiveTab({ onGoToQC }: Props) {
           {receipts.length > 0 && (
             <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 sm:p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <p role="status" className="flex items-center gap-2 text-sm font-extrabold text-emerald-900"><CheckCircle2 aria-hidden="true" className="size-4" /> دریافت محموله ثبت شد.</p>
+                <p role="status" className="flex items-center gap-2 text-sm font-extrabold text-emerald-900"><CheckCircle2 aria-hidden="true" className="size-4" /> {savedThisVisit ? 'دریافت محموله ثبت شد.' : 'رسیدهای ثبت‌شده این کارتن'}</p>
                 {onGoToQC && receiptLineIds.length > 0 && (
                   <button type="button" data-carton-next className={secondaryButton} disabled={busy || pending} onClick={() => onGoToQC(receiptLineIds)}>
                     رفتن به کنترل کیفیت <ArrowLeft aria-hidden="true" className="size-4" />

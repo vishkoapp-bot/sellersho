@@ -120,4 +120,8 @@ func TestQUAL01InboundCityScope(t *testing.T) {
 			t.Fatalf("complete %s: received=%v, err=%v", id, received, err)
 		}
 	}
+	receipts, err := wms.GetInboundShipments(scoped)
+	if err != nil || len(receipts) != 2 || receipts[0].ReceivedQty != 1 || receipts[1].ReceivedQty != 1 {
+		t.Fatalf("scoped manifest list did not project recorded inventory receipts: %+v (%v)", receipts, err)
+	}
 }

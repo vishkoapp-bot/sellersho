@@ -273,6 +273,11 @@ func TestSPNCXReceiveQCMixed(t *testing.T) {
 	if err := repo.CompleteQCWithUnits(ctx, "p", shipment, "", 2, 1, 0, "mixed", codes[:1], line); err != nil {
 		t.Fatal(err)
 	}
+	if err := repo.CompleteQCWithUnits(ctx, "p", shipment, "", 2, 1, 0, "mixed", codes[:1], line); err != nil {
+		t.Fatalf("retry of committed mixed QC: %v", err)
+	}
+	err = repo.CompleteQCWithUnits(ctx, "p", shipment, "", 2, 1, 0, "mixed", codes[1:2], line)
+	assertReceiveMismatch(t, err, line, codes[1], "not_in_disposition")
 	err = repo.CompleteQCWithUnits(ctx, "p", shipment, "", 2, 1, 1, "shortage", codes[3:], line)
 	assertReceiveMismatch(t, err, line, codes[3], "unit_codes present")
 	for i, want := range []string{"damaged", "defined", "defined", "quarantined"} {
@@ -283,6 +288,12 @@ func TestSPNCXReceiveQCMixed(t *testing.T) {
 	}
 	got, err := repo.RecordQCLinePassDelta(ctx, line, 1, codes[3:], "")
 	assertReceiveResult(t, got, err, line, 1, codes[3:])
+	if err := repo.CompleteQCWithUnits(ctx, "p", shipment, "", 3, 1, 0, "mixed", codes[3:], line); err != nil {
+		t.Fatalf("retry of committed passing units: %v", err)
+	}
+	if err := repo.CompleteQCWithUnits(ctx, "p", shipment, "", 2, 1, 0, "mixed", codes[:1], line); err != nil {
+		t.Fatalf("retry after later QC progress: %v", err)
+	}
 	var reason string
 	if err := db.QueryRow(`SELECT reason FROM inbound_qc_dispositions WHERE receipt_line_id=$1 AND cumulative_disposed=4`, line).Scan(&reason); err != nil || reason != "mixed" {
 		t.Fatalf("prior reason=%q err=%v", reason, err)
@@ -348,13 +359,23 @@ func TestSPNCXReceiveVariantlessMintsOnlyAtQC(t *testing.T) {
 	repo := NewSupplierRepository(db)
 	_, err = repo.ReceiveInboundLine(ctx, line, 1, []string{"B3LEGACY-X0001"}, "")
 	assertReceiveMismatch(t, err, line, "B3LEGACY-X0001", "line has no variant")
+	qc := NewWarehouseRepository(db)
+	partial, err := repo.ReceiveInboundLine(ctx, line, 1, nil, "")
+	assertReceiveResult(t, partial, err, line, 1, nil)
+	queue, err := qc.GetQCQueue(ctx)
+	if err != nil || len(queue) != 1 || queue[0].ReceiptLineID != line || queue[0].RemainingQuantity != 1 {
+		t.Fatalf("partially received ASN missing from QC queue: %+v (%v)", queue, err)
+	}
 	result, err := repo.ReceiveInboundLine(ctx, line, 2, nil, "")
 	assertReceiveResult(t, result, err, line, 2, nil)
 	assertReceiveLot(t, db, line, 2, 0, 2)
+	var complete bool
+	if err := db.QueryRow(`SELECT status='received' AND completed_at IS NOT NULL FROM inbound_shipments WHERE id=$1`, shipment).Scan(&complete); err != nil || !complete {
+		t.Fatalf("exact ASN receipt did not close the completed manifest: %v (%v)", complete, err)
+	}
 	if codes := receiveTestCodes(t, db, variant, "", ""); len(codes) != 0 {
 		t.Fatalf("variant-less receipt minted %v", codes)
 	}
-	qc := NewWarehouseRepository(db)
 	_, err = qc.RecordQCLinePassDelta(ctx, line, 1, []string{"B3LEGACY-X0001"}, "")
 	assertReceiveMismatch(t, err, line, "B3LEGACY-X0001", "line has no variant")
 	if err := qc.RecordQCPass(ctx, product, shipment, "", 1); err != nil {

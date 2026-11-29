@@ -70,8 +70,9 @@ export function WarehouseBinInventory({ initialBinCode = '' }: { initialBinCode?
   useEffect(() => { void reload(); }, [reload]);
 
   const exactBin = query ? bins.find(bin => bin.binCode === query) : undefined;
+  const exactLookup = !!initialBinCode && query === initialBinCode;
   const search = query.toLowerCase();
-  const results = exactBin ? [exactBin] : search ? bins.filter(bin =>
+  const results = exactBin ? [exactBin] : exactLookup ? [] : search ? bins.filter(bin =>
     [bin.binCode, bin.warehouseName, bin.productTitle].some(value => value?.toLowerCase().includes(search))) : bins;
 
   return (
@@ -94,7 +95,7 @@ export function WarehouseBinInventory({ initialBinCode = '' }: { initialBinCode?
       </form>
       <SupplierResourceState loading={loading} error={error} retry={() => void reload()} />
       {!loading && !error && results.length === 0 && (
-        <SupplierEmptyState icon={<Layers />} title={query ? 'قفسه‌ای با این جست‌وجو یافت نشد.' : 'قفسه‌ای در دسترس نیست.'} />
+        <SupplierEmptyState icon={<Layers />} title={exactLookup ? 'قفسه مقصد در فهرست موجودی یافت نشد.' : query ? 'قفسه‌ای با این جست‌وجو یافت نشد.' : 'قفسه‌ای در دسترس نیست.'} />
       )}
       {!loading && !error && results.length > 0 && (
         <>

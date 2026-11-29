@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ChevronDown, RefreshCw, ScanLine } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
-import { ApiError, apiRequest } from '../../services/apiClient';
+import { apiRequest } from '../../services/apiClient';
 import { listUnits, type ListUnitsResponse } from '../../services/unitsApi';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
@@ -21,6 +21,8 @@ interface ServerPickItem {
   variantName?: string;
   variantSpnc?: string;
   binLocation?: string;
+  pickLocations?: { binCode: string; quantity: number }[];
+  warehouseUnitCodes?: string[] | null;
   fulfillmentMethod?: string;
   quantity?: number;
 }
@@ -41,49 +43,60 @@ interface Props {
   onGoToPacking: (orderNumber: string, orderId: string) => void;
 }
 
-const QUANTITY_ONLY_NOTE = 'بدون کد واحد (سفارش پیش از سریال‌دار شدن)';
+const QUANTITY_ONLY_NOTE = 'کد واحدی برای این قلم ثبت نشده است. تعداد را بررسی کنید.';
 const nf = new Intl.NumberFormat('fa-IR');
 
-function PickingUnitChecklist({ orderItemId }: { orderItemId: string }) {
-  const [result, setResult] = useState<{ codes: string[]; truncated?: boolean; error?: string } | null>(null);
+function PickingUnitChecklist({ orderItemId, allocatedCodes, onChecked }: {
+  orderItemId: string;
+  allocatedCodes?: string[] | null;
+  onChecked: (id: string, checked: boolean) => void;
+}) {
+  const [result, setResult] = useState<{ codes: string[]; failed?: boolean } | null>(null);
   const [checkedCodes, setCheckedCodes] = useState<string[]>([]);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (allocatedCodes) {
+      setResult({ codes: allocatedCodes });
+      return;
+    }
     let active = true;
-    // The list endpoint defaults to 50 rows; a pick line can allocate more
-    // than that, so follow next_cursor (server max 200/page, bounded at 10
-    // pages) until the allocation is fully loaded. A truncated load is shown
-    // as a warning, never as a complete checklist.
     void (async () => {
       try {
-        const codes: string[] = [];
+        const codes = new Set<string>();
+        const seenCursors = new Set<string>();
         let cursor: string | undefined;
-        let truncated = false;
-        for (let page = 0; page < 10; page++) {
+        do {
           const response: ListUnitsResponse = await listUnits({
             order_item_id: orderItemId, limit: 200, ...(cursor ? { cursor } : {}),
           });
-          codes.push(...response.units.map(unit => unit.code));
+          response.units.forEach(unit => codes.add(unit.code));
           cursor = response.next_cursor ?? undefined;
-          if (!cursor) break;
-          if (page === 9) truncated = true;
-        }
-        if (active) setResult({ codes, truncated });
-      } catch (cause: unknown) {
-        const rawCode = cause instanceof ApiError && typeof cause.body?.error === 'string' ? cause.body.error : null;
-        if (active) setResult({ codes: [], error: rawCode ?? (cause instanceof Error ? cause.message : 'دریافت کدهای واحد انجام نشد.') });
+          if (cursor) {
+            if (seenCursors.has(cursor)) throw new Error('Repeated pagination cursor');
+            seenCursors.add(cursor);
+          }
+        } while (cursor && active);
+        if (active) setResult({ codes: [...codes] });
+      } catch {
+        if (active) setResult({ codes: [], failed: true });
       }
     })();
     return () => { active = false; };
-  }, [orderItemId]);
+  }, [orderItemId, allocatedCodes, attempt]);
+  useEffect(() => {
+    onChecked(orderItemId, !!result && !result.failed && result.codes.every(code => checkedCodes.includes(code)));
+  }, [result, checkedCodes, orderItemId, onChecked]);
 
   if (!result) return <p role="status" className="mt-1 text-slate-500">در حال دریافت کدهای واحد…</p>;
-  if (result.error) return <p role="alert" className="mt-1 text-rose-700">دریافت کدهای واحد انجام نشد. <bdi>{result.error}</bdi></p>;
+  if (result.failed) return <div className="mt-1 text-rose-700">
+    <p role="alert">دریافت کدهای واحد انجام نشد.</p>
+    <button type="button" className="min-h-11 font-bold underline" onClick={() => { setResult(null); setAttempt(current => current + 1); }}>دریافت دوباره کدهای واحد</button>
+  </div>;
   if (!result.codes.length) return <p className="mt-1 text-slate-600">{QUANTITY_ONLY_NOTE}</p>;
 
   return <div className="mt-1 space-y-1">
     <p role="status" className="text-slate-500">{checkedCodes.length} از {result.codes.length} تیک خورد</p>
-    {result.truncated && <p role="alert" className="text-amber-700">فهرست واحدها کامل بارگذاری نشد؛ پیش از جمع‌آوری، فهرست را دوباره بررسی کنید.</p>}
     <ul className="flex flex-wrap gap-2">
       {result.codes.map(code => <li key={code}>
         <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-slate-800">
@@ -192,7 +205,12 @@ function PickingOrderCard({ order, initiallyOpen, busy, submitting, onStart, onC
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   const [openedBefore, setOpenedBefore] = useState(initiallyOpen);
+  const [verified, setVerified] = useState<Record<string, boolean>>({});
+  const verifyLine = useCallback((id: string, checked: boolean) => {
+    setVerified(current => current[id] === checked ? current : { ...current, [id]: checked });
+  }, []);
   const picking = order.status === 'picking';
+  const outstandingChecks = picking && order.items?.some(item => item.orderItemId && !verified[item.orderItemId]);
   return <details name="warehouse-picking-orders" open={open} onToggle={event => {
     const nextOpen = event.currentTarget.open;
     setOpen(nextOpen);
@@ -219,15 +237,19 @@ function PickingOrderCard({ order, initiallyOpen, busy, submitting, onStart, onC
             <span className="shrink-0 font-bold text-brand-deep">{nf.format(item.quantity || 0)} عدد</span>
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
-            {item.binLocation ? <span>قفسه <bdi className="font-mono font-bold text-slate-800" dir="ltr">{item.binLocation}</bdi></span> : <span>جایگاه قفسه ثبت نشده است</span>}
+            {item.pickLocations?.length ? item.pickLocations.map(location => <span key={location.binCode}>
+              قفسه <bdi className="font-mono font-bold text-slate-800" dir="ltr">{location.binCode}</bdi> ({nf.format(location.quantity)} عدد)
+            </span>) : item.binLocation ? <span>قفسه <bdi className="font-mono font-bold text-slate-800" dir="ltr">{item.binLocation}</bdi></span> : <span>جایگاه قفسه ثبت نشده است</span>}
             {item.variantSpnc && <bdi className="font-mono text-xs" dir="ltr">{item.variantSpnc}</bdi>}
             {item.fulfillmentMethod === 'supplier_direct' && <span>ارسال مستقیم تأمین‌کننده</span>}
           </div>
-          {item.orderItemId ? <PickingUnitChecklist orderItemId={item.orderItemId} /> : <p className="text-slate-600">{QUANTITY_ONLY_NOTE}</p>}
+          {item.orderItemId ? <PickingUnitChecklist orderItemId={item.orderItemId} allocatedCodes={item.warehouseUnitCodes} onChecked={verifyLine} />
+            : <p className="text-slate-600">{QUANTITY_ONLY_NOTE}</p>}
         </li>)}
       </ul> : <p className="text-sm text-slate-600">قلمی برای این سفارش نمایش داده نشده است.</p>}
       {typeof order.totalAmount === 'number' && <p className="text-sm text-slate-600">مبلغ سفارش <strong>{nf.format(Math.round(order.totalAmount))} تومان</strong></p>}
-      <button type="button" onClick={picking ? onComplete : onStart} disabled={busy}
+      {outstandingChecks && <p className="text-sm text-slate-600">برای ثبت پایان جمع‌آوری، کد همهٔ واحدهای فهرست را بررسی و علامت بزنید.</p>}
+      <button type="button" onClick={picking ? onComplete : onStart} disabled={busy || outstandingChecks}
         className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-deep px-4 py-2 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-60 sm:w-auto">
         {picking ? <CheckCircle2 aria-hidden="true" className="size-4" /> : <ScanLine aria-hidden="true" className="size-4" />}
         {submitting ? 'در حال ثبت…' : picking ? 'پایان جمع‌آوری' : 'شروع جمع‌آوری'}

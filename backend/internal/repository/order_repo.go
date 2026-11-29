@@ -2615,7 +2615,7 @@ func (r *OrderRepository) ListCustomerReturnsForWarehousePage(ctx context.Contex
 	query := `
 		SELECT ` + customerReturnSelectColumns + `
 		FROM customer_returns
-		WHERE (status IN ('approved', 'received') OR (status='refunded' AND EXISTS(SELECT 1 FROM warehouse_customer_return_bin_sources s WHERE s.return_id=customer_returns.id AND s.source_proven AND s.available_quantity>0)))
+		WHERE (status IN ('approved', 'shipped', 'received') OR (status='refunded' AND EXISTS(SELECT 1 FROM warehouse_customer_return_bin_sources s WHERE s.return_id=customer_returns.id AND s.source_proven AND s.available_quantity>0)))
 	`
 	args := []any{dest}
 	if staffID := WarehouseStaffID(ctx); staffID != "" {

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, CheckCircle2, Layers, RefreshCw, Ruler, ScanLine } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
+import { ApiError } from '../../services/apiClient';
 import { wmsApi, type PutawayTaskDto, type WarehouseBinDto } from '../../services/wmsApi';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
@@ -9,6 +10,7 @@ import { BinSuggestions, WarehousePositionEditor } from './WarehouseOptimization
 
 interface Props {
   initialInboundId?: string;
+  initialReceiptLineId?: string;
   onGoToInventory?: (binCode: string) => void;
   onGoToPicking: () => void;
 }
@@ -107,12 +109,12 @@ function PutawayDestination({ task, bins, disabled, onReserve }: {
           {reservedBin ? 'تغییر قفسه و رزرو ظرفیت' : 'رزرو ظرفیت قفسه'}
         </button>
       </form>
-      {bins.length > 0 && <BinSuggestions taskId={task.id} onSelect={setSelection} />}
+      {bins.length > 0 && <fieldset disabled={disabled}><BinSuggestions taskId={task.id} onSelect={setSelection} /></fieldset>}
     </div>
   );
 }
 
-export function WarehousePutawayTab({ initialInboundId, onGoToInventory, onGoToPicking }: Props) {
+export function WarehousePutawayTab({ initialInboundId, initialReceiptLineId, onGoToInventory, onGoToPicking }: Props) {
   const { success } = useToast();
   const [tasks, setTasks] = useState<PutawayTaskDto[]>([]);
   const [bins, setBins] = useState<WarehouseBinDto[]>([]);
@@ -121,7 +123,10 @@ export function WarehousePutawayTab({ initialInboundId, onGoToInventory, onGoToP
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState<{ id: string; message: string } | null>(null);
   const [completed, setCompleted] = useState<CompletedPlacement | null>(null);
+  const [retryTaskId, setRetryTaskId] = useState<string | null>(null);
   const [lookup, setLookup] = useState<{ binCode?: string } | null>(null);
+  const [showFullQueue, setShowFullQueue] = useState(false);
+  const running = useRef(false);
 
   const reload = useCallback(async (showLoading = true) => {
     if (showLoading) setLoading(true);
@@ -138,18 +143,24 @@ export function WarehousePutawayTab({ initialInboundId, onGoToInventory, onGoToP
   }, []);
   useEffect(() => { void reload(); }, [reload]);
 
-  async function run(task: PutawayTaskDto, operation: () => Promise<unknown>, message: string, after?: () => void) {
-    if (busy) return;
+  async function run(task: PutawayTaskDto, operation: () => Promise<unknown>, message: string, placement?: CompletedPlacement) {
+    if (running.current || loading || loadError || (retryTaskId && (!placement || retryTaskId !== task.id))) return;
+    running.current = true;
     setBusy(task.id);
     setActionError(null);
     try {
       await operation();
-      after?.();
+      if (placement) {
+        setRetryTaskId(null);
+        setCompleted(placement);
+      }
       success(message);
       await reload(false);
     } catch (cause) {
+      if (placement) setRetryTaskId(cause instanceof ApiError && cause.status === 0 ? task.id : null);
       setActionError({ id: task.id, message: cause instanceof Error ? cause.message : 'عملیات جانمایی انجام نشد.' });
     } finally {
+      running.current = false;
       setBusy(null);
     }
   }
@@ -173,13 +184,15 @@ export function WarehousePutawayTab({ initialInboundId, onGoToInventory, onGoToP
   }
 
   const eligibleBins = bins.filter(bin => bin.capacityStatus === 'verified' && (bin.remainingVolumeCm3 ?? 0) > 0);
-  const contextTasks = initialInboundId ? tasks.filter(task => task.inboundId === initialInboundId) : [];
-  const queue = contextTasks.length ? [...contextTasks, ...tasks.filter(task => task.inboundId !== initialInboundId)] : tasks;
+  const focused = !!(initialReceiptLineId || initialInboundId) && !showFullQueue;
+  const queue = focused ? tasks.filter(task => initialReceiptLineId
+    ? task.receiptLineId === initialReceiptLineId : task.inboundId === initialInboundId) : tasks;
+  const disabled = loading || !!loadError || busy !== null;
 
   return (
     <div className="space-y-4 pb-6">
       <SupplierSectionHeading title="جانمایی کالا" description="کالاهای تأییدشده را به قفسه مقصد منتقل کنید." icon={<Layers />}
-        action={<button type="button" onClick={() => void reload()} disabled={loading || busy !== null} className={secondaryClass}>
+        action={<button type="button" onClick={() => void reload()} disabled={disabled || retryTaskId !== null} className={secondaryClass}>
           <RefreshCw aria-hidden="true" className={`size-4 ${loading ? 'motion-safe:animate-spin' : ''}`} />به‌روزرسانی
         </button>} />
 
@@ -188,24 +201,27 @@ export function WarehousePutawayTab({ initialInboundId, onGoToInventory, onGoToP
           <p role="status" className="text-sm font-bold leading-6 text-emerald-900">
             {completed.title} در قفسه <bdi className="font-mono">{completed.binCode}</bdi> ثبت شد.
           </p>
-          <button type="button" className={secondaryClass} onClick={() => {
+          <button type="button" className={secondaryClass} disabled={busy !== null || retryTaskId !== null} onClick={() => {
             if (onGoToInventory) onGoToInventory(completed.binCode);
             else setLookup({ binCode: completed.binCode });
           }}>بررسی موجودی قفسه</button>
         </div>
       )}
       <SupplierResourceState loading={loading} error={loadError} retry={() => void reload()} />
+      {focused && !loading && !loadError && <button type="button" className={secondaryClass} disabled={busy !== null}
+        onClick={() => setShowFullQueue(true)}>نمایش همهٔ جانمایی‌ها</button>}
       {!loading && !loadError && queue.length === 0 && (
-        <SupplierEmptyState icon={<Layers />} title="کالایی در انتظار جانمایی نیست." />
+        <SupplierEmptyState icon={<Layers />} title={focused ? 'برای این دریافت جانمایی در انتظار نیست.' : 'کالایی در انتظار جانمایی نیست.'} />
       )}
-      {!loading && !loadError && queue.map(task => {
+      {queue.map(task => {
         const isVerified = task.measurementStatus === 'verified';
         const reservedBin = task.status === 'assigned' ? task.binLocation : '';
+        const editingDisabled = disabled || retryTaskId !== null;
         const reservedWarehouse = bins.find(bin => bin.binCode === reservedBin)?.warehouseName;
         const reserve = (binCode: string) => run(task, () => wmsApi.assignPutawayTask(task.id, binCode), 'رزرو ظرفیت قفسه ثبت شد.');
         const measurement = <PutawayMeasurement key={task.measurementRevision || task.measurementStatus} task={task}
-          disabled={busy !== null} onSave={draft => saveMeasurement(task, draft)} />;
-        const destination = <PutawayDestination key={reservedBin} task={task} bins={eligibleBins} disabled={busy !== null} onReserve={reserve} />;
+          disabled={editingDisabled} onSave={draft => saveMeasurement(task, draft)} />;
+        const destination = <PutawayDestination key={reservedBin} task={task} bins={eligibleBins} disabled={editingDisabled} onReserve={reserve} />;
 
         return (
           <section key={task.id} className={cardClass}>
@@ -234,15 +250,15 @@ export function WarehousePutawayTab({ initialInboundId, onGoToInventory, onGoToP
                   {reservedWarehouse && <p className="text-sm text-slate-700">{reservedWarehouse}</p>}
                   <p className="text-sm leading-6 text-slate-700">بعد از قرار دادن کالا در این قفسه، جانمایی را تکمیل کنید.</p>
                 </div>
-                <button type="button" className={primaryClass} disabled={busy !== null} onClick={() => void run(task,
-                  () => wmsApi.confirmPutaway(task.id), 'جانمایی و انتقال موجودی ثبت شد.',
-                  () => setCompleted({ title: task.title, binCode: reservedBin }))}>
+                <button type="button" className={primaryClass} disabled={disabled || (retryTaskId !== null && retryTaskId !== task.id)} onClick={() => void run(task,
+                  () => wmsApi.confirmPutaway(task.id, reservedBin), 'جانمایی و انتقال موجودی ثبت شد.',
+                  { title: task.title, binCode: reservedBin })}>
                   <CheckCircle2 aria-hidden="true" className="size-4" />تکمیل جانمایی
                 </button>
                 <details className="border-t border-brand-border pt-2">
                   <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-brand-deep">تغییر قفسه مقصد</summary>
                   <div className="space-y-3">
-                    <button type="button" disabled={busy !== null} className={secondaryClass} onClick={() => void reserve(reservedBin)}>
+                    <button type="button" disabled={editingDisabled} className={secondaryClass} onClick={() => void reserve(reservedBin)}>
                       تازه‌سازی رزرو همین قفسه
                     </button>
                     {destination}
@@ -256,6 +272,7 @@ export function WarehousePutawayTab({ initialInboundId, onGoToInventory, onGoToP
               </>
             )}
             {actionError?.id === task.id && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{actionError.message}</p>}
+            {retryTaskId === task.id && <p className="text-sm text-slate-700">برای بررسی نتیجه، تکمیل جانمایی همین قفسه را دوباره تأیید کنید.</p>}
             <details className="border-t border-brand-border pt-2">
               <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-brand-deep">جزئیات جانمایی{isVerified && !task.reconciliationRequired && ' و اندازه‌گیری'}</summary>
               <dl className="mb-3 space-y-1 text-sm text-slate-700">
@@ -263,7 +280,10 @@ export function WarehousePutawayTab({ initialInboundId, onGoToInventory, onGoToP
                   <dt>شناسه جانمایی</dt><dd><bdi className="break-all font-mono">{task.id}</bdi></dd>
                 </div>
                 {task.inboundId && <div className="flex flex-wrap items-baseline gap-2">
-                  <dt>رسید ورودی</dt><dd><bdi className="break-all font-mono">{task.inboundId}</bdi></dd>
+                  <dt>محموله ورودی</dt><dd><bdi className="break-all font-mono">{task.inboundId}</bdi></dd>
+                </div>}
+                {task.receiptLineId && <div className="flex flex-wrap items-baseline gap-2">
+                  <dt>ردیف دریافت</dt><dd><bdi className="break-all font-mono">{task.receiptLineId}</bdi></dd>
                 </div>}
                 {task.variantId && <div className="flex flex-wrap items-baseline gap-2">
                   <dt>شناسه تنوع</dt><dd><bdi className="break-all font-mono">{task.variantId}</bdi></dd>
@@ -281,7 +301,7 @@ export function WarehousePutawayTab({ initialInboundId, onGoToInventory, onGoToP
         <button type="button" className={secondaryClass} onClick={() => setLookup({})}>
           <ScanLine aria-hidden="true" className="size-4" />استعلام قفسه
         </button>
-        <button type="button" className={secondaryClass} onClick={onGoToPicking}>
+        <button type="button" className={secondaryClass} disabled={busy !== null || retryTaskId !== null} onClick={onGoToPicking}>
           صف جمع‌آوری سفارش <ArrowLeft aria-hidden="true" className="size-4" />
         </button>
       </div>

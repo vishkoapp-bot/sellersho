@@ -126,6 +126,8 @@ test('mobile outbound follows the same order from picking into packing and carri
     await waitText(page, 'SPNCX-UNIT-57');
     assert.doesNotMatch(await page.$eval('main', main => main.innerText), /SPNCX-SUPPLIER-CODE/);
     await page.click('main input[type="checkbox"]');
+    await page.waitForFunction(() => [...document.querySelectorAll<HTMLButtonElement>('main button')].some(button =>
+      button.innerText.trim() === 'پایان جمع‌آوری' && !button.disabled));
     await clickText(page, 'پایان جمع‌آوری', 'main button');
     await fillInput(page, 'main input[name="weightGrams"]', '۴۵۰');
     await page.click('main form details summary');

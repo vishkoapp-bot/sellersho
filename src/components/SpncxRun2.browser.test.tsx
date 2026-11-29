@@ -168,6 +168,7 @@ test('outbound handoffs preserve the selected order ID and submit the carrier tr
 test('a missing outbound handoff does not offer to dispatch another order with the same displayed number', async () => {
   const { page, requests, close } = await open('shippingMissing', request => {
     if (request.path.endsWith('/ready-to-ship')) return { orders: [{ id: 'order-other', orderNumber: 'ORDER-1', customerName: 'گیرنده دیگر' }] };
+    if (request.path.includes('/ready-to-ship?orderId=')) return { orders: [] };
     if (request.path.endsWith('/manifests')) return [];
   });
   try {

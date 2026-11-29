@@ -30,7 +30,7 @@ func TestQUAL01WarehouseOverviewAndRoute(t *testing.T) {
 		CREATE TEMP TABLE inbound_inventory_lines(id text,warehouse_id text,product_id text);
 		CREATE TEMP TABLE inbound_putaway_allocations(task_id text,warehouse_id text,product_id text,source_location_key text);
 		CREATE TEMP TABLE inventory_movements(reference_type text,reference_id text,product_id text,from_location_key text,to_status text);
-		CREATE TEMP TABLE orders(id text PRIMARY KEY,order_number text,store_name text DEFAULT '',customer_full_name text DEFAULT '',total_amount bigint DEFAULT 0,status text,fulfillment_method text,created_at timestamptz DEFAULT now(),discount_amount bigint DEFAULT 0,shipping_cost bigint DEFAULT 0,payable_amount bigint DEFAULT 0,payment_status text,customer_phone text,customer_province text,customer_city text,customer_address text,customer_postal_code text,tracking_code text);
+		CREATE TEMP TABLE orders(id text PRIMARY KEY,order_number text,store_id text,store_name text DEFAULT '',customer_full_name text DEFAULT '',total_amount bigint DEFAULT 0,status text,fulfillment_method text,created_at timestamptz DEFAULT now(),discount_amount bigint DEFAULT 0,shipping_cost bigint DEFAULT 0,payable_amount bigint DEFAULT 0,payment_status text,customer_phone text,customer_province text,customer_city text,customer_address text,customer_postal_code text,tracking_code text);
 		CREATE TEMP TABLE order_items(id text PRIMARY KEY,order_id text,product_id text,variant_id uuid,variant_name text,variant_spnc text,quantity int,final_unit_price bigint);
 		CREATE TEMP TABLE products(id text,title text,fulfillment_method text);
 		CREATE TEMP TABLE product_variants(id uuid,inventory_mode text);

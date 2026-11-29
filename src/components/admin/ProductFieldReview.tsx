@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { apiRequest } from '../../services/apiClient';
+import { ApiError, apiRequest } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
 import type { ProposedProduct } from '../../types';
 import { formatPrice, toPersianDigits } from '../../utils/formatters';
@@ -257,9 +257,12 @@ export function FieldValue({ field, refs = {} }: { field: ReviewField; refs?: an
     }
     return <ExpandableText text={typeof value === 'number' ? value.toLocaleString('fa-IR') : shown(value)} />;
 }
+type PublicationWarehouse = { id: string; name: string; cityName: string };
 type FieldReviewResponse = {
     proposal: any;
     fields: ReviewField[];
+    publicationWarehouseRequired?: boolean;
+    publicationWarehouses?: PublicationWarehouse[];
 };
 
 export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRejectProduct }: {
@@ -272,8 +275,13 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     const { success } = useToast();
     const dialogRef = useRef<HTMLDialogElement>(null);
     const titleId = useId();
+    const approveAllHelpId = useId();
+    const publicationWarehouseId = useId();
+    const publicationWarehouseHelpId = `${publicationWarehouseId}-help`;
     const [fields, setFields] = useState<ReviewField[]>([]);
     const [baseline, setBaseline] = useState<ReviewField[]>([]);
+    const [publicationWarehouses, setPublicationWarehouses] = useState<PublicationWarehouse[] | null>(null);
+    const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
     const [showApproved, setShowApproved] = useState(false);
     const [proposal, setProposal] = useState<FieldReviewResponse['proposal']>(null);
     const refs = useReviewReferences(proposal);
@@ -288,6 +296,8 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     const title = proposal?.title || initialTitle;
     const readOnly = proposal?.status === 'approved';
     const canRejectProduct = onRejectProduct && !readOnly && proposal?.status !== 'rejected';
+    const needsPublicationWarehouse = publicationWarehouses !== null;
+    const selectedPublicationWarehouse = publicationWarehouses?.find(warehouse => warehouse.id === selectedWarehouseId);
 
     useLayoutEffect(() => {
         const dialog = dialogRef.current;
@@ -298,14 +308,20 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
             if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
         };
     }, []);
+    const applyReviewResponse = (data: FieldReviewResponse) => {
+        setFields(data.fields);
+        setBaseline(data.fields);
+        setProposal(data.proposal);
+        const warehouses = data.publicationWarehouseRequired ? data.publicationWarehouses ?? [] : null;
+        setPublicationWarehouses(warehouses);
+        setSelectedWarehouseId(selected => warehouses?.some(warehouse => warehouse.id === selected) ? selected : '');
+    };
     const load = async (signal?: AbortSignal) => {
         setLoading(true);
         setLoadError('');
         try {
             const data = await apiRequest<FieldReviewResponse>(endpoint, { auth: true, signal });
-            setFields(data.fields);
-            setBaseline(data.fields);
-            setProposal(data.proposal);
+            applyReviewResponse(data);
         } catch (e) {
             if (!signal?.aborted) setLoadError(e instanceof Error ? e.message : 'بارگذاری ناموفق بود');
         } finally {
@@ -325,12 +341,13 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     });
     const approvedCount = fields.filter(field => field.decision === 'approved').length;
     const rejectedCount = fields.filter(field => field.decision === 'rejected').length;
-    const pendingCount = fields.length - approvedCount - rejectedCount;
+    const pendingCount = fields.filter(field => field.decision === 'pending').length;
     const publishReady = allFieldsApproved(fields);
+    const canPublish = publishReady && (!needsPublicationWarehouse || !!selectedPublicationWarehouse);
     const rejectedWithoutReason = fields.some(field => field.decision === 'rejected' && !field.reason?.trim());
     const unavailable = !!action || loading || readOnly || !!loadError;
     const save = async (publish = false) => {
-        if (unavailable || rejectedWithoutReason || (publish ? !publishReady : !dirty.length)) return;
+        if (unavailable || rejectedWithoutReason || (publish ? !canPublish : !dirty.length)) return;
         setAction(publish ? 'publish' : 'save');
         setActionError('');
         setNotice('');
@@ -338,13 +355,24 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
             let status = proposal?.status;
             if (dirty.length) {
                 const data = await apiRequest<FieldReviewResponse>(endpoint, { method: 'PUT', auth: true, body: JSON.stringify({ fields: dirty }) });
-                setFields(data.fields);
-                setBaseline(data.fields);
-                setProposal(data.proposal);
+                applyReviewResponse(data);
                 status = data.proposal.status;
+                if (publish && !allFieldsApproved(data.fields)) {
+                    setActionError('برخی فیلدها تغییر کرده‌اند. موارد در انتظار را دوباره بررسی کنید.');
+                    return;
+                }
+                const warehouseRequirementChanged = (data.publicationWarehouseRequired === true) !== needsPublicationWarehouse;
+                const selectedWarehouseRemoved = selectedPublicationWarehouse && !data.publicationWarehouses?.some(warehouse => warehouse.id === selectedPublicationWarehouse.id);
+                if (publish && (warehouseRequirementChanged || selectedWarehouseRemoved)) {
+                    setActionError('وضعیت انبار مبدأ تغییر کرده است. اطلاعات را بررسی کنید و دوباره برای انتشار اقدام کنید.');
+                    return;
+                }
             }
             if (publish) {
-                await apiRequest('/admin/approvals/' + encodeURIComponent(id) + '/review', { method: 'POST', auth: true, body: JSON.stringify({ status: 'approved' }) });
+                await apiRequest('/admin/approvals/' + encodeURIComponent(id) + '/review', {
+                    method: 'POST', auth: true,
+                    body: JSON.stringify({ status: 'approved', supplierWarehouseId: selectedPublicationWarehouse?.id }),
+                });
                 onUpdated('approved');
                 onClose('approved');
                 success('کالا تأیید و منتشر شد.');
@@ -354,6 +382,10 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
             }
         } catch (e) {
             setActionError(e instanceof Error ? e.message : 'ثبت تصمیم ناموفق بود.');
+            if (publish && e instanceof ApiError && e.status === 409 && e.body?.code === 'publication_warehouse_unavailable') {
+                setSelectedWarehouseId('');
+                await load();
+            }
         } finally {
             setAction(undefined);
         }
@@ -400,6 +432,11 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
         setNotice('');
         setActionError('');
         setFields(items => items.map(field => field.field_key === fieldKey ? { ...field, decision, reason: decision === 'rejected' ? field.reason : '' } : field));
+    };
+    const approvePendingFields = () => {
+        setNotice('');
+        setActionError('');
+        setFields(items => items.map(field => field.decision === 'pending' ? { ...field, decision: 'approved', reason: '' } : field));
     };
     const setFieldReason = (fieldKey: string, reason: string) => {
         setNotice('');
@@ -478,7 +515,7 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                 </div>}
                 {(!loading && !loadError && fields.length > 0 || canRejectProduct) && (
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                        {fields.length > 0 && <p className="text-sm leading-6 text-slate-700">{toPersianDigits(pendingCount)} در انتظار · {toPersianDigits(rejectedCount)} نیازمند اصلاح</p>}
+                        {fields.length > 0 && <p aria-live="polite" className="text-sm leading-6 text-slate-700">{toPersianDigits(pendingCount)} در انتظار · {toPersianDigits(rejectedCount)} نیازمند اصلاح</p>}
                         {!readOnly && baseline.some(field => field.decision === 'approved') && <button type="button" aria-pressed={showApproved}
                             onClick={() => setShowApproved(previous => !previous)} className={reviewButton}>
                             {showApproved ? 'پنهان کردن تأییدشده‌ها' : 'نمایش تأییدشده‌ها'}
@@ -487,6 +524,11 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                             className="min-h-11 rounded-xl px-3 text-sm font-bold text-rose-800 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-rose-700 disabled:opacity-50">رد کل کالا</button>}
                     </div>
                 )}
+                {!readOnly && !loading && !loadError && fields.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-slate-200 bg-white p-3">
+                    <button type="button" disabled={unavailable || pendingCount === 0} onClick={approvePendingFields}
+                        aria-describedby={approveAllHelpId} className={reviewButton}>تأیید همه</button>
+                    <p id={approveAllHelpId} className="text-xs leading-6 text-slate-700">فقط موارد در انتظار تأیید می‌شوند. برای انتشار، «تأیید نهایی و انتشار» را بزنید.</p>
+                </div>}
                 {!loading && !loadError && groups.map(group => (
                     <section key={group.id} aria-label={group.title} className="space-y-2">
                         <h3 className="sticky top-0 z-10 bg-slate-50 py-2 text-sm font-extrabold">{group.title} <span className="font-normal text-slate-600">({toPersianDigits(group.fields.length)})</span></h3>
@@ -509,10 +551,22 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                     {dirty.length > 0 && <p>{toPersianDigits(dirty.length)} تغییر ذخیره‌نشده</p>}
                     {rejectedWithoutReason && <p className="font-bold text-rose-800">برای موارد ردشده دلیل بنویسید.</p>}
                 </div>
+                {publishReady && publicationWarehouses && (publicationWarehouses.length > 0 ? <div className="space-y-1">
+                    <label htmlFor={publicationWarehouseId} className="block text-sm font-bold">انبار مبدأ کالا</label>
+                    <p id={publicationWarehouseHelpId} className="text-xs leading-5 text-slate-700">انبار مبدأ را بر اساس محل نگهداری واقعی موجودی کالا انتخاب کنید.</p>
+                    <select id={publicationWarehouseId} aria-describedby={publicationWarehouseHelpId} required disabled={!!action}
+                        value={selectedWarehouseId} onChange={event => { setSelectedWarehouseId(event.target.value); setActionError(''); }}
+                        className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus-visible:outline-2 focus-visible:outline-brand sm:text-sm">
+                        <option value="">انتخاب انبار مبدأ</option>
+                        {publicationWarehouses.map(warehouse => <option key={warehouse.id} value={warehouse.id}>
+                            {warehouse.cityName ? `${warehouse.name} (${warehouse.cityName})` : warehouse.name}
+                        </option>)}
+                    </select>
+                </div> : <p className="text-sm leading-6 text-amber-900">برای انتشار، تأمین‌کننده باید انبار مبدأ فعالی داشته باشد.</p>)}
                 <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
                     <button type="button" disabled={unavailable || !dirty.length || rejectedWithoutReason}
                         onClick={() => void save()} className={reviewButton}>{rejectedCount ? 'ارسال برای اصلاح' : 'ذخیره تصمیم‌ها'}</button>
-                    <button type="button" disabled={unavailable || !publishReady}
+                    <button type="button" disabled={unavailable || !canPublish}
                         onClick={() => void save(true)} className={reviewPrimary}>تأیید نهایی و انتشار</button>
                 </div>
             </footer>}

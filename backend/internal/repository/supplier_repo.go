@@ -1367,6 +1367,13 @@ func (r *SupplierRepository) GetAllProposals(ctx context.Context) ([]map[string]
 
 // ApproveProposal approves a proposal and inserts it into products catalog
 func (r *SupplierRepository) ApproveProposal(ctx context.Context, proposalID, notes string) (string, error) {
+	return r.ApproveProposalWithWarehouse(ctx, proposalID, notes, "", "")
+}
+
+// ApproveProposalWithWarehouse lets the reviewing administrator confirm an owned
+// physical stock source when the proposal's reviewed source is missing or unavailable.
+func (r *SupplierRepository) ApproveProposalWithWarehouse(ctx context.Context, proposalID, notes, warehouseID, actorID string) (string, error) {
+	warehouseID = strings.TrimSpace(warehouseID)
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
@@ -1374,21 +1381,23 @@ func (r *SupplierRepository) ApproveProposal(ctx context.Context, proposalID, no
 	defer tx.Rollback()
 
 	querySelect := `
-		SELECT title, requested_data, requested_by
+		SELECT title, requested_data, requested_by, status
 		FROM pending_approvals
 		WHERE id = $1 AND entity_type = 'proposed_product' FOR UPDATE
 	`
-	var title, requestedBy string
+	var title, requestedBy, status string
 	var rawData []byte
-	err = tx.QueryRowContext(ctx, querySelect, proposalID).Scan(&title, &rawData, &requestedBy)
+	err = tx.QueryRowContext(ctx, querySelect, proposalID).Scan(&title, &rawData, &requestedBy, &status)
 	if err != nil {
 		return "", err
 	}
-
 	var data map[string]interface{}
 	_ = json.Unmarshal(rawData, &data)
 	if err := requireReviewed(ctx, tx, proposalID, data); err != nil {
 		return "", err
+	}
+	if status != "pending" {
+		return "", ErrProposalNotPending
 	}
 	if err := NormalizeReviewAliases(data); err != nil {
 		return "", err
@@ -1583,6 +1592,9 @@ func (r *SupplierRepository) ApproveProposal(ctx context.Context, proposalID, no
 	}
 	existedBefore := inserted == 0
 	if existedBefore {
+		if warehouseID != "" {
+			return "", ErrPublicationWarehouseUnavailable
+		}
 		var owner string
 		var version int
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(supplier_id,''),COALESCE((to_jsonb(p)->>'schema_version')::int,0),stock FROM products p WHERE id=$1 FOR UPDATE`, productID).Scan(&owner, &version, &stock); err != nil {
@@ -1601,21 +1613,31 @@ func (r *SupplierRepository) ApproveProposal(ctx context.Context, proposalID, no
 	// The reviewed source selection must be attached before initial stock is
 	// allocated. A source label/current profile is never evidence of ownership.
 	// Existing publications retain their origin; later edits use their own API.
-	if !existedBefore {
-		if rawSource, exists := data["supplierWarehouseId"]; exists && rawSource != nil {
-			source, ok := rawSource.(string)
-			if !ok {
-				return "", ErrPublicationWarehouseUnavailable
-			}
-			if source = strings.TrimSpace(source); source != "" {
-				var ownedSource string
-				if err := tx.QueryRowContext(ctx, `SELECT id FROM supplier_warehouses WHERE id=$1 AND supplier_id=$2 AND is_active FOR SHARE`, source, requestedBy).Scan(&ownedSource); err != nil {
-					if errors.Is(err, sql.ErrNoRows) {
-						return "", ErrPublicationWarehouseUnavailable
-					}
-					return "", fmt.Errorf("load publication warehouse: %w", err)
+	if !existedBefore && (warehouseID != "" || publicationWarehouseNeedsLookup(data)) {
+		options, err := publicationWarehouseOptions(ctx, tx, requestedBy)
+		if err != nil {
+			return "", fmt.Errorf("load publication warehouses: %w", err)
+		}
+		source, err := choosePublicationWarehouse(data, options, warehouseID)
+		if err != nil {
+			return "", err
+		}
+		if source != "" {
+			var ownedSource string
+			if err := tx.QueryRowContext(ctx, `SELECT id FROM supplier_warehouses WHERE id=$1 AND supplier_id=$2 AND is_active FOR SHARE`, source, requestedBy).Scan(&ownedSource); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return "", ErrPublicationWarehouseUnavailable
 				}
-				if _, err := tx.ExecContext(ctx, `UPDATE products SET origin_supplier_warehouse_id=$1 WHERE id=$2`, ownedSource, productID); err != nil {
+				return "", fmt.Errorf("lock publication warehouse: %w", err)
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE products SET origin_supplier_warehouse_id=$1 WHERE id=$2`, ownedSource, productID); err != nil {
+				return "", err
+			}
+			reviewedSource, _ := data["supplierWarehouseId"].(string)
+			if warehouseID != "" && warehouseID != strings.TrimSpace(reviewedSource) {
+				if err := insertAdminSupplierAuditTx(ctx, tx, actorID, "publication_warehouse_confirmed", map[string]interface{}{
+					"proposal_id": proposalID, "product_id": productID, "supplier_id": requestedBy, "supplier_warehouse_id": source,
+				}); err != nil {
 					return "", err
 				}
 			}

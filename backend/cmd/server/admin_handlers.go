@@ -66,8 +66,9 @@ func handleReviewApproval(w http.ResponseWriter, r *http.Request, ctx context.Co
 	}
 
 	var req struct {
-		Status          string `json:"status"` // 'approved' | 'rejected'
-		RejectionReason string `json:"rejectionReason"`
+		Status              string `json:"status"` // 'approved' | 'rejected'
+		RejectionReason     string `json:"rejectionReason"`
+		SupplierWarehouseID string `json:"supplierWarehouseId"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -97,7 +98,7 @@ func handleReviewApproval(w http.ResponseWriter, r *http.Request, ctx context.Co
 		}
 		switch req.Status {
 		case "approved":
-			productID, err := supplierRepo.ApproveProposal(ctx, id, "")
+			productID, err := supplierRepo.ApproveProposalWithWarehouse(ctx, id, "", req.SupplierWarehouseID, callerUserID(r))
 			if err != nil {
 				writeProposalPublicationError(w, err)
 				return

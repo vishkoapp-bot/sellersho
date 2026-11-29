@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"testing"
 
@@ -37,24 +38,44 @@ func TestProductPublicationPreservesExplicitOwnedStockOrigin(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
-		name, origin    string
-		typed, accepted bool
-	}{{"legacy", warehouse, false, true}, {"typed", warehouse, true, true}, {"inactive", warehouse + "-off", true, false}, {"foreign", warehouse + "-foreign", true, false}, {"unknown", "missing-publication-origin", true, false}} {
+		name, origin     string
+		typed, accepted  bool
+		quantity         int
+		configureDefault bool
+	}{
+		{name: "legacy", origin: warehouse, accepted: true, quantity: 3},
+		{name: "typed", origin: warehouse, typed: true, accepted: true, quantity: 3},
+		{name: "legacy_only_active", accepted: true, quantity: 3},
+		{name: "typed_only_active", typed: true, accepted: true, quantity: 3},
+		{name: "typed_empty_stock", typed: true, accepted: true},
+		{name: "inactive", origin: warehouse + "-off", typed: true, quantity: 3},
+		{name: "foreign", origin: warehouse + "-foreign", typed: true, quantity: 3},
+		{name: "unknown", origin: "missing-publication-origin", typed: true, quantity: 3},
+		{name: "typed_default", typed: true, accepted: true, quantity: 3, configureDefault: true},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.configureDefault {
+				if _, err := db.Exec(`UPDATE supplier_warehouses SET is_active=TRUE WHERE id=$1`, warehouse+"-off"); err != nil {
+					t.Fatal(err)
+				}
+				if err := repo.SetSupplierDefaultWarehouse(ctx, supplier, warehouse); err != nil {
+					t.Fatal(err)
+				}
+			}
 			var before int
 			if err := db.QueryRow(`SELECT COUNT(*) FROM products WHERE supplier_id=$1`, supplier).Scan(&before); err != nil {
 				t.Fatal(err)
 			}
 			data := map[string]interface{}{
 				"title": "Explicit publication source", "categorySlug": "digital",
-				"supplierBaseCost": float64(1000), "stock": float64(3),
+				"supplierBaseCost": float64(1000), "stock": float64(tc.quantity),
 				"supplierWarehouseId": tc.origin,
 			}
 			if tc.typed {
 				data["schemaVersion"] = float64(2)
 				data["productType"] = "simple"
 				data["productSchema"] = map[string]interface{}{"version": float64(2), "type": "simple", "attributes": []interface{}{}}
-				data["variants"] = []interface{}{map[string]interface{}{"id": uuid.NewString(), "selection": map[string]interface{}{}, "stock": float64(3), "supplier_base_cost": float64(1000), "is_active": true}}
+				data["variants"] = []interface{}{map[string]interface{}{"id": uuid.NewString(), "selection": map[string]interface{}{}, "stock": float64(tc.quantity), "supplier_base_cost": float64(1000), "is_active": true}}
 			}
 			proposal, err := repo.ProposeProduct(ctx, supplier, data)
 			if err != nil {
@@ -85,12 +106,16 @@ func TestProductPublicationPreservesExplicitOwnedStockOrigin(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var origin string
+			var origin sql.NullString
 			var quantity, incorrect int
-			if err := db.QueryRow(`SELECT origin_supplier_warehouse_id FROM products WHERE id=$1`, product).Scan(&origin); err != nil || origin != warehouse {
-				t.Fatalf("publication origin=%q error=%v", origin, err)
+			wantOrigin := sql.NullString{String: warehouse, Valid: true}
+			if tc.quantity == 0 {
+				wantOrigin = sql.NullString{}
 			}
-			if err := db.QueryRow(`SELECT COALESCE(SUM(quantity),0),COUNT(*) FILTER(WHERE supplier_warehouse_id IS DISTINCT FROM $2 OR location_key<>$3) FROM inventory_balances WHERE product_id=$1 AND status='sellable'`, product, warehouse, "supplier-warehouse:"+warehouse).Scan(&quantity, &incorrect); err != nil || quantity != 3 || incorrect != 0 {
+			if err := db.QueryRow(`SELECT origin_supplier_warehouse_id FROM products WHERE id=$1`, product).Scan(&origin); err != nil || origin != wantOrigin {
+				t.Fatalf("publication origin=%v error=%v", origin, err)
+			}
+			if err := db.QueryRow(`SELECT COALESCE(SUM(quantity),0),COUNT(*) FILTER(WHERE supplier_warehouse_id IS DISTINCT FROM $2 OR location_key<>$3) FROM inventory_balances WHERE product_id=$1 AND status='sellable'`, product, warehouse, "supplier-warehouse:"+warehouse).Scan(&quantity, &incorrect); err != nil || quantity != tc.quantity || incorrect != 0 {
 				t.Fatalf("publication stock=%d incorrect origins=%d error=%v", quantity, incorrect, err)
 			}
 		})

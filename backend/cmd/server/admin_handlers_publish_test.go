@@ -62,14 +62,22 @@ func newV2ReviewPublicationProposal(t *testing.T, db *sql.DB) (id, category, use
 	return id, category, owner.user, title
 }
 
-func postReviewPublication(t *testing.T, db *sql.DB, id, user string) *httptest.ResponseRecorder {
+func postReviewPublication(t *testing.T, db *sql.DB, id, user string, warehouseID ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	jwt := auth.NewJWTService(strings.Repeat("r", 32))
 	token, err := jwt.GenerateToken(user, "09123456789", "Audit admin", "super_admin", time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/approvals/"+id+"/review", strings.NewReader(`{"status":"approved"}`))
+	body := map[string]string{"status": "approved"}
+	if len(warehouseID) > 0 {
+		body["supplierWarehouseId"] = warehouseID[0]
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/approvals/"+id+"/review", strings.NewReader(string(payload)))
 	req.Header.Set("Authorization", "Bearer "+token)
 	res := httptest.NewRecorder()
 	RequireRoles(jwt, "admin")(func(w http.ResponseWriter, r *http.Request) {
@@ -162,6 +170,93 @@ func TestHandleReviewApproval_PublishSurfacesWarehouseCauseNotApprovalNotFound(t
 		t.Fatalf("publish = %d %s, want 409 with a public supplier origin cause", res.Code, res.Body.String())
 	}
 	assertReviewPublicationState(t, db, id, title, "pending", false)
+}
+
+func TestHandleReviewApproval_TrackedWarehouseProductWithNoReviewedOrigin(t *testing.T) {
+	db := supplierFlowDB(t)
+	owner := supplierFlowSeed(t, db)
+	foreign := supplierFlowSeed(t, db)
+	category := "pub-colors-" + uuid.NewString()[:8]
+	otherWarehouse := "pub-origin-" + uuid.NewString()[:8]
+	if _, err := db.Exec(`INSERT INTO categories(id,title,slug,icon_name) VALUES($1,'Publication colors',$1,'')`, category); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO dk_category_colors(category_id,dk_color_id,title) VALUES($1,1,'First'),($1,2,'Second')`, category); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO supplier_warehouses(id,supplier_id,name,province_name,city_name) VALUES($1,$2,'Confirmed stock source','Test','Test')`, otherWarehouse, owner.supplier); err != nil {
+		t.Fatal(err)
+	}
+	title := "Publication with no reviewed origin " + category
+	var variants []any
+	var colors []any
+	for index, label := range []string{"First", "Second"} {
+		color := []string{"color:1", "color:2"}[index]
+		colors = append(colors, map[string]any{"id": color, "label": label})
+		variants = append(variants, map[string]any{
+			"id": uuid.NewString(), "selection": map[string]any{"color": color},
+			"stock": float64(20), "supplier_base_cost": float64(1000), "is_active": true,
+		})
+	}
+	id := newReviewPublicationProposal(t, db, owner.supplier, map[string]any{
+		"title": title, "categorySlug": category, "schemaVersion": float64(2), "productType": "variable",
+		"productSchema": map[string]any{"version": float64(2), "type": "variable", "attributes": []any{
+			map[string]any{"id": "color", "name": "رنگ", "role": "axis", "source": "color", "values": colors},
+		}},
+		"variants": variants, "fulfillmentMethod": "warehouse", "supplierWarehouseId": "",
+	})
+	res := postReviewPublication(t, db, id, owner.user)
+	if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "publication_warehouse_unavailable") {
+		t.Fatalf("publish with ambiguous origin = %d %s, want actionable 409", res.Code, res.Body.String())
+	}
+	assertReviewPublicationState(t, db, id, title, "pending", false)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/product-field-reviews/"+id, nil)
+	detail := httptest.NewRecorder()
+	handleProductFieldReview(detail, req, repository.NewSupplierRepository(db))
+	var review struct {
+		Required   bool `json:"publicationWarehouseRequired"`
+		Warehouses []struct {
+			ID string `json:"id"`
+		} `json:"publicationWarehouses"`
+	}
+	if err := json.Unmarshal(detail.Body.Bytes(), &review); detail.Code != http.StatusOK || err != nil || !review.Required {
+		t.Fatalf("expected publication warehouse options: %d %s (%v)", detail.Code, detail.Body.String(), err)
+	}
+	listed := map[string]bool{}
+	for _, warehouse := range review.Warehouses {
+		listed[warehouse.ID] = true
+	}
+	if len(listed) != 2 || !listed[otherWarehouse] || !listed[owner.warehouse] {
+		t.Fatalf("expected only the active owned warehouses, got %+v", review.Warehouses)
+	}
+
+	res = postReviewPublication(t, db, id, owner.user, foreign.warehouse)
+	if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "publication_warehouse_unavailable") {
+		t.Fatalf("publish with a foreign warehouse = %d %s, want actionable 409", res.Code, res.Body.String())
+	}
+	assertReviewPublicationState(t, db, id, title, "pending", false)
+
+	res = postReviewPublication(t, db, id, owner.user, otherWarehouse)
+	if res.Code != http.StatusOK {
+		t.Fatalf("publish with confirmed origin = %d %s", res.Code, res.Body.String())
+	}
+	assertReviewPublicationState(t, db, id, title, "approved", true)
+	var product, origin string
+	var stock, balances, quantities int
+	if err := db.QueryRow(`SELECT id,origin_supplier_warehouse_id,stock FROM products WHERE title=$1`, title).
+		Scan(&product, &origin, &stock); err != nil || origin != otherWarehouse || stock != 40 {
+		t.Fatalf("published origin = %q, product stock = %d (%v)", origin, stock, err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(quantity),0) FROM inventory_balances WHERE product_id=$1 AND supplier_warehouse_id=$2 AND status='sellable'`, product, otherWarehouse).
+		Scan(&balances, &quantities); err != nil || balances != 2 || quantities != 40 {
+		t.Fatalf("published balances = %d, quantity = %d (%v)", balances, quantities, err)
+	}
+	var recordedActor string
+	if err := db.QueryRow(`SELECT operator FROM audit_logs WHERE action='publication_warehouse_confirmed' AND details::jsonb->>'proposal_id'=$1`, id).
+		Scan(&recordedActor); err != nil || recordedActor != "admin:"+owner.user {
+		t.Fatalf("manual warehouse selection audit = %q (%v)", recordedActor, err)
+	}
 }
 
 func TestHandleReviewApproval_UnknownIdStillReturnsApprovalNotFound(t *testing.T) {

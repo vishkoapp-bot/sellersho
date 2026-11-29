@@ -162,7 +162,7 @@ test('D2 dedupe, stale-while-revalidate, focus debounce and timeout error', { ti
   }
 });
 
-test('mobile catalog review keeps field decisions available before saving and gates publication', { timeout: 60000 }, async () => {
+test('mobile catalog review approves pending fields in bulk and requires a current publication warehouse', { timeout: 60000 }, async () => {
   const [bundle, styles] = await Promise.all([
     buildCatalog(),
     buildStyles({ configFile: false, plugins: [tailwindcss()], logLevel: 'silent', build: { write: false, rollupOptions: { input: 'src/index.css' } } }),
@@ -172,9 +172,23 @@ test('mobile catalog review keeps field decisions available before saving and ga
   assert.ok(css && css.type === 'asset');
   const secondRow = { ...ROW, id: 'prop-2', title: 'کالای دوم', supplierId: 'sup-2', supplierName: 'تأمین‌کننده دوم' };
   let rows = [ROW, secondRow];
-  let fields = [{ field_key: '/title', decision: 'pending', reason: '', value_hash: 'title-hash', value: ROW.title }];
-  const decisions: Array<{ id: string; status: string; rejectionReason?: string }> = [];
+  const initialFields = [
+    { field_key: '/title', decision: 'pending', reason: '', value_hash: 'title-hash', value: ROW.title },
+    { field_key: '/description', decision: 'pending', reason: '', value_hash: 'corrected-description-hash', value: 'توضیحات اصلاح‌شده' },
+    { field_key: '/barcode', decision: 'approved', reason: '', value_hash: 'barcode-hash', value: ROW.barcode },
+    { field_key: '/imageUrl', decision: 'pending', reason: '', value_hash: 'image-hash', value: '/static/uploads/products/test.webp' },
+    { field_key: '/imageUrls/0', decision: 'pending', reason: '', value_hash: 'gallery-hash', value: '/static/uploads/products/test-gallery.webp' },
+  ];
+  let fields = initialFields;
+  const revisedGallery = { ...initialFields[4], value: '/static/uploads/products/revised-gallery.webp', value_hash: 'revised-gallery-hash' };
+  let publicationWarehouses = [
+    { id: 'warehouse-1', name: 'انبار غرب', cityName: 'تهران' },
+    { id: 'warehouse-2', name: 'انبار شرق', cityName: 'کرج' },
+    { id: 'warehouse-3', name: 'انبار جنوب', cityName: 'قم' },
+  ];
+  const decisions: Array<{ id: string; status: string; rejectionReason?: string; supplierWarehouseId?: string }> = [];
   const fieldSaves: unknown[] = [];
+  const warehouseError = 'انبار مبدأ تغییر کرده است.';
   let rejectAttempts = 0;
   let rejectResponse: import('node:http').ServerResponse | undefined;
   const server = createServer(async (req, res) => {
@@ -188,9 +202,15 @@ test('mobile catalog review keeps field decisions available before saving and ga
         for await (const chunk of req) body += chunk;
         const parsed = JSON.parse(body);
         fieldSaves.push(parsed);
-        fields = parsed.fields;
+        if (fieldSaves.length === 1) {
+          fields = fields.map(field => field.field_key === revisedGallery.field_key ? revisedGallery : field);
+          return res.writeHead(400).end(JSON.stringify({ error: 'field changed; reload review' }));
+        }
+        fields = fields.map(field => parsed.fields.find((updated: typeof field) => updated.field_key === field.field_key) ?? field);
       }
-      return res.end(JSON.stringify({ proposal, fields: proposal?.id === ROW.id ? fields : [], history: [] }));
+      return res.end(JSON.stringify(proposal?.id === ROW.id
+        ? { proposal, fields, publicationWarehouseRequired: true, publicationWarehouses, history: [] }
+        : { proposal, fields: [], history: [] }));
     }
     const decision = path.match(/^\/api\/v1\/admin\/approvals\/([^/]+)\/review$/);
     if (decision && req.method === 'POST') {
@@ -200,6 +220,10 @@ test('mobile catalog review keeps field decisions available before saving and ga
       if (parsed.status === 'rejected' && ++rejectAttempts === 1) {
         rejectResponse = res;
         return;
+      }
+      if (parsed.supplierWarehouseId === 'warehouse-1') {
+        publicationWarehouses = publicationWarehouses.filter(warehouse => warehouse.id !== 'warehouse-1');
+        return res.writeHead(409).end(JSON.stringify({ code: 'publication_warehouse_unavailable', error: warehouseError }));
       }
       decisions.push({ id: decision[1], ...parsed });
       rows = rows.map(row => row.id === decision[1] ? { ...row, status: parsed.status } : row);
@@ -235,15 +259,59 @@ test('mobile catalog review keeps field decisions available before saving and ga
     await page.tap('dialog [aria-label="رد و درخواست اصلاح نام کالا"]');
     await page.waitForSelector('textarea[aria-label="دلیل رد نام کالا"]');
     assert.equal(await page.$eval('dialog button::-p-text(ارسال برای اصلاح)', button => (button as HTMLButtonElement).disabled), true);
+    await page.type('dialog textarea[aria-label="دلیل رد نام کالا"]', 'نام دقیق کالا را بنویسید');
+    const approveAll = 'dialog button::-p-text(تأیید همه)';
+    await page.waitForSelector(approveAll, { visible: true, timeout: 4000 });
+    const bulkBounds = await page.$eval(approveAll, button => {
+      button.scrollIntoView({ block: 'nearest' });
+      return button.getBoundingClientRect().toJSON();
+    });
+    assert.ok(bulkBounds.height >= 44 && bulkBounds.top >= 0 && bulkBounds.bottom <= 568 && bulkBounds.left >= 0 && bulkBounds.right <= 320);
+    await page.tap(approveAll);
+    assert.equal(await page.$eval('dialog [aria-label="تأیید توضیحات"]', button => button.getAttribute('aria-pressed')), 'true');
+    assert.equal(await page.$$eval('dialog [aria-label="تصاویر کالا"] button', buttons => buttons.filter(button => button.getAttribute('aria-label')?.endsWith('تأیید شده')).length), 2);
+    assert.equal(await page.$eval('dialog [aria-label="رد و درخواست اصلاح نام کالا"]', button => button.getAttribute('aria-pressed')), 'true');
+    assert.equal(await page.$eval('dialog textarea[aria-label="دلیل رد نام کالا"]', el => (el as HTMLTextAreaElement).value), 'نام دقیق کالا را بنویسید');
+    assert.equal(await page.$eval(publish, button => (button as HTMLButtonElement).disabled), true);
+    assert.deepEqual(fieldSaves, []);
+    assert.deepEqual(decisions, []);
     await page.tap('dialog [aria-label="تأیید نام کالا"]');
     assert.equal(await page.$eval('dialog [aria-label="تأیید نام کالا"]', button => button.getAttribute('aria-pressed')), 'true');
+    const warehouse = 'dialog select::-p-aria(انبار مبدأ کالا)';
+    await page.waitForSelector(warehouse, { visible: true, timeout: 4000 });
+    assert.equal(await page.$eval(publish, button => (button as HTMLButtonElement).disabled), true);
+    assert.equal(await page.$eval(warehouse, select => (select as HTMLSelectElement).options[1]?.text), 'انبار غرب (تهران)');
+    await page.select(warehouse, 'warehouse-2');
     assert.equal(await page.$eval(publish, button => (button as HTMLButtonElement).disabled), false);
     const bounds = await page.$eval(publish, button => button.getBoundingClientRect().toJSON());
     assert.ok(bounds.height >= 44 && bounds.top >= 0 && bounds.bottom <= 568 && bounds.left >= 0 && bounds.right <= 320);
     await page.tap(publish);
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('dialog [role="alert"]')).some(alert => alert.textContent?.includes('خطایی رخ داد')));
+    assert.deepEqual(decisions, []);
+    await page.tap('dialog [aria-label="بستن پنجره بازبینی"]');
+    await page.tap('button[aria-label="بازبینی کالای تست"]');
+    await page.waitForSelector(approveAll, { visible: true });
+    await page.tap(approveAll);
+    assert.equal(await page.$eval(publish, button => (button as HTMLButtonElement).disabled), true);
+    assert.equal(fieldSaves.length, 1);
+    assert.deepEqual(decisions, []);
+    await page.select(warehouse, 'warehouse-1');
+    await page.tap(publish);
+    await page.waitForFunction(() => {
+      const select = document.querySelector<HTMLSelectElement>('dialog select');
+      return select && !select.querySelector('option[value="warehouse-1"]') && select.value === '';
+    });
+    assert.equal(await page.$eval(publish, button => (button as HTMLButtonElement).disabled), true);
+    assert.deepEqual(decisions, []);
+    await page.select(warehouse, 'warehouse-2');
+    await page.tap(publish);
     await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-    assert.deepEqual(fieldSaves, [{ fields: [{ field_key: '/title', decision: 'approved', reason: '', value_hash: 'title-hash', value: ROW.title }] }]);
-    assert.deepEqual(decisions, [{ id: ROW.id, status: 'approved' }]);
+    const approvals = initialFields.filter(field => field.decision === 'pending').map(field => ({ ...field, decision: 'approved' }));
+    assert.deepEqual(fieldSaves, [
+      { fields: approvals },
+      { fields: approvals.map(field => field.field_key === revisedGallery.field_key ? { ...revisedGallery, decision: 'approved' } : field) },
+    ]);
+    assert.deepEqual(decisions, [{ id: ROW.id, status: 'approved', supplierWarehouseId: 'warehouse-2' }]);
     await page.waitForFunction(() => !document.querySelector('button[aria-label="بازبینی کالای تست"]'));
     await page.select('select[aria-label="فیلتر تأمین‌کننده"]', 'all');
     await page.tap('button[aria-label="بازبینی کالای دوم"]');

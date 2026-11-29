@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -29,7 +30,7 @@ func hasSKUInventoryTx(ctx context.Context, tx *sql.Tx) (bool, error) {
 // Existing NULL-variant historical balances are never allocated or divided.
 func SeedTrackedSKUInventoryTx(ctx context.Context, tx *sql.Tx, productID, supplierID string, approvalID ...string) error {
 	location, err := supplierDeclaredLocationTx(ctx, tx, productID, supplierID)
-	if err != nil {
+	if err != nil && (len(approvalID) == 0 || !errors.Is(err, sql.ErrNoRows)) {
 		return err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id::text,stock FROM product_variants WHERE product_id=$1 AND inventory_mode='tracked' ORDER BY id`, productID)
@@ -54,6 +55,17 @@ func SeedTrackedSKUInventoryTx(ctx context.Context, tx *sql.Tx, productID, suppl
 		return err
 	}
 	rows.Close()
+	if location == "" {
+		for _, s := range seeds {
+			if s.qty > 0 {
+				return ErrPublicationWarehouseUnavailable
+			}
+		}
+		// A first publication may list sold-out SKUs before the supplier
+		// declares any physical stock. Leave their inventory unallocated.
+		_, err := tx.ExecContext(ctx, `UPDATE products SET stock=0 WHERE id=$1`, productID)
+		return err
+	}
 	items := make([]inventoryCaptureItem, 0, len(seeds))
 	for _, s := range seeds {
 		items = append(items, inventoryCaptureItem{ProductID: productID, VariantID: s.id})

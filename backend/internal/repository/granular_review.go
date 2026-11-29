@@ -246,7 +246,27 @@ func (r *SupplierRepository) GetAdminFieldReview(ctx context.Context, id string)
 		}
 		fields = append(fields, map[string]interface{}{"field_key": k, "value": leaves[k], "value_hash": ReviewValueHash(leaves[k]), "decision": decision, "reason": reason})
 	}
-	return map[string]interface{}{"proposal": p, "fields": fields, "history": h}, nil
+	result := map[string]interface{}{"proposal": p, "fields": fields, "history": h}
+	if p["status"] == "pending" && publicationWarehouseNeedsLookup(p) {
+		if productID, _ := p["product_id"].(string); productID != "" {
+			var published bool
+			if err := r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM products WHERE id=$1)`, productID).Scan(&published); err != nil {
+				return nil, err
+			}
+			if published {
+				return result, nil
+			}
+		}
+		options, err := publicationWarehouseOptions(ctx, r.db, supplier)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := choosePublicationWarehouse(p, options, ""); err != nil {
+			result["publicationWarehouseRequired"] = true
+			result["publicationWarehouses"] = options
+		}
+	}
+	return result, nil
 }
 func (r *SupplierRepository) SaveFieldReview(ctx context.Context, id, actor string, decisions []FieldDecision) error {
 	tx, e := r.db.BeginTx(ctx, nil)

@@ -175,6 +175,14 @@ func handleStoresBlock(jwtService *auth.JWTService, storeRepo *repository.StoreR
 		}
 
 		if len(parts) > 1 && parts[1] == "orders" {
+			if len(parts) != 2 {
+				http.NotFound(w, r)
+				return
+			}
+			if r.Method != http.MethodGet {
+				writeMethodNotAllowed(w)
+				return
+			}
 			if !authorizeStoreRead(w, r, jwtService, storeRepo, slug) {
 				return
 			}
@@ -193,7 +201,7 @@ func handleStoresBlock(jwtService *auth.JWTService, storeRepo *repository.StoreR
 				t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "فیلتر سفارش معتبر نیست."})
 				return
 			}
-			page, err := orderRepo.GetOrdersByStoreIDPage(ctx, store.ID, opts, work)
+			page, err := orderRepo.GetSellerOrdersPage(ctx, store.ID, opts, work, r.URL.Query().Get("q"))
 			if err != nil {
 				if isInvalidCursorError(err) {
 					http.Error(w, `{"error":"cursor is invalid"}`, http.StatusBadRequest)
@@ -225,6 +233,14 @@ func handleStoresBlock(jwtService *auth.JWTService, storeRepo *repository.StoreR
 		}
 
 		if len(parts) > 1 && parts[1] == "returns" {
+			if len(parts) != 2 {
+				http.NotFound(w, r)
+				return
+			}
+			if r.Method != http.MethodGet {
+				writeMethodNotAllowed(w)
+				return
+			}
 			if !authorizeStoreRead(w, r, jwtService, storeRepo, slug) {
 				return
 			}

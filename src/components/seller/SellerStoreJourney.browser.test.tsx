@@ -1,0 +1,308 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import test, { after, before } from 'node:test';
+import { build } from 'esbuild';
+import puppeteer, { type Browser, type Page } from 'puppeteer';
+
+const storeId = 'second-store';
+const slug = 'second-shop';
+const storefronts = new Map([
+  ['first-store', { templateId: 'tpl-modern-1', templateConfig: { accentColor: '#111111' } }],
+  [storeId, { templateId: 'tpl-fashion-1', templateConfig: { accentColor: '#224466' } }],
+]);
+const templateWrites: Array<{ method: string; target: string }> = [];
+const settingsWrites: Record<string, unknown>[] = [];
+const approvalWrites: unknown[] = [];
+const store = { id: storeId, slug, name: 'Second shop', ownerType: 'dropshipper', tagline: 'Original tagline', activeCategories: [] };
+let script: string;
+let baseUrl: string;
+let browser: Browser;
+let failTemplateRead = false;
+let failSettingsWrite = false;
+let failSlugRequest = false;
+let domainRegistered = false;
+let failDomainList = false;
+const domain = { domain: 'shop.example.com', storeId, status: 'pending_dns', approved: false, verificationToken: 'fixture-verification-token' };
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  const send = (body: unknown, status = 200) => {
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(body));
+  };
+  if (!url.pathname.startsWith('/api/v1/')) {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end(`<!doctype html><html lang="fa" dir="rtl"><div id="root"></div><script>${script}</script>`);
+    return;
+  }
+  const route = url.pathname.slice('/api/v1'.length);
+  if (route === '/store-templates') return send([
+    { id: 'tpl-modern-1', name: 'Modern template', description: '', isActive: true, thumbnailUrl: '' },
+    { id: 'tpl-fashion-1', name: 'Fashion template', description: '', isActive: true, thumbnailUrl: '' },
+  ]);
+  if (route.startsWith('/seller/store/template')) {
+    // The service only reads store scope from query parameters.
+    const id = url.searchParams.get('storeId') || (url.searchParams.get('slug') === slug ? storeId : 'first-store');
+    if (req.method === 'GET') {
+      if (failTemplateRead) return send({ error: 'Service unavailable' }, 503);
+      return send({ storeId: id, ...storefronts.get(id) });
+    }
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const input = JSON.parse(body);
+    templateWrites.push({ method: req.method ?? '', target: id });
+    storefronts.set(id, { templateId: input.templateId, templateConfig: input.templateConfig });
+    return send(route.endsWith('/publish')
+      ? { success: true, published: true, storeId: id, templateId: input.templateId }
+      : { success: true, storeId: id, ...storefronts.get(id) });
+  }
+  if (route === `/stores/${slug}/settings` || route === `/stores/${slug}/change-requests`) {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const input = JSON.parse(body);
+    if (route.endsWith('/settings')) {
+      settingsWrites.push(input);
+      if (failSettingsWrite) return send({ error: 'Invalid input' }, 400);
+      return send({ ...store, ...input });
+    }
+    approvalWrites.push(input);
+    if (input.kind === 'store_slug' && failSlugRequest) return send({ error: 'Service unavailable' }, 503);
+    return send(store);
+  }
+  if (route === '/stores') return send([{ id: 'central-store', slug: 'central', ownerType: 'central' }]);
+  if (route === '/stores/mine') return send([store]);
+  if (route === '/seller/domains') {
+    if (req.method === 'POST') {
+      domainRegistered = true;
+      failDomainList = true;
+      return send(domain, 201);
+    }
+    if (failDomainList) return send({ error: 'Service unavailable' }, 503);
+    return send(domainRegistered ? [domain] : []);
+  }
+  return send([]);
+});
+
+before(async () => {
+  const context = new Map([
+    ['AuthContext', `const auth = { sellerSession: { status: 'active', storeId: '${storeId}' } }; export const useAuth = () => auth;`],
+    ['ProductContext', `const products = []; const noop = () => {}; const ctx = { products, categories: [], openProductDetail: noop, setWishlistScope: noop, setSelectedCategory: noop, setSearchQuery: noop, clearCatalogBrand: noop, resetCatalogFilter: noop }; export const useProducts = () => ctx; export const mapBackendProduct = product => product;`],
+    ['CartContext', 'const cart = { setActiveCartStore() {} }; export const useCart = () => cart;'],
+    ['OrderContext', 'export const useOrders = () => ({});'],
+    ['FinanceContext', 'export const useFinance = () => ({ platformSettings: {} });'],
+    ['WarehouseContext', 'export const useWarehouse = () => ({});'],
+    ['TemplatePreviewEmulator', 'export const TemplatePreviewEmulator = () => null;'],
+  ]);
+  const bundle = await build({
+    write: false, bundle: true, platform: 'browser', format: 'iife', jsx: 'automatic', loader: { '.css': 'empty' },
+    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
+    plugins: [{ name: 'store-journey-contexts', setup(builder) {
+      builder.onResolve({ filter: /\/(AuthContext|ProductContext|CartContext|OrderContext|FinanceContext|WarehouseContext|TemplatePreviewEmulator)$/ }, args => ({ path: args.path.split('/').pop()!, namespace: 'fixture' }));
+      builder.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: context.get(args.path) }));
+    } }],
+    stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `
+      import { createRoot } from 'react-dom/client';
+      import { StoreProvider, useStoreManager } from './src/context/StoreContext';
+      import { ToastProvider } from './src/context/ToastContext';
+      import { SellerTemplateTab } from './src/components/seller/SellerTemplateTab';
+      import { SellerBuilderTab } from './src/components/seller/SellerBuilderTab';
+      import { SellerStoreSetupTab } from './src/components/seller/SellerStoreSetupTab';
+      import { SellerLinksTab } from './src/components/seller/SellerLinksTab';
+      function Fixture() {
+        const { currentStore } = useStoreManager();
+        if (currentStore?.id !== '${storeId}') return null;
+        const pages = { '/template': <SellerTemplateTab />, '/builder': <SellerBuilderTab onOpenStorefront={() => {}} />, '/settings': <SellerStoreSetupTab />, '/links': <SellerLinksTab /> };
+        return <><output id="store-state" hidden>{JSON.stringify(currentStore)}</output>{pages[location.pathname]}</>;
+      }
+      createRoot(document.querySelector('#root')).render(<StoreProvider allowUnselectedChildren><ToastProvider><Fixture /></ToastProvider></StoreProvider>);
+    ` },
+  });
+  script = bundle.outputFiles[0].text;
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  baseUrl = `http://127.0.0.1:${address.port}`;
+  browser = await puppeteer.launch({ args: ['--no-sandbox'], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : process.platform === 'win32' ? { channel: 'chrome' as const } : {}) });
+});
+
+after(async () => {
+  await browser?.close();
+  if (server.listening) await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
+});
+
+async function open(route: string, run: (page: Page) => Promise<void>) {
+  const context = await browser.createBrowserContext();
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    await page.goto(`${baseUrl}/${route}`);
+    await page.waitForSelector('#store-state');
+    await run(page);
+  } finally {
+    await context.close();
+  }
+}
+
+const waitText = (page: Page, copy: string, selector = 'body') =>
+  page.waitForFunction((text, query) => [...document.querySelectorAll<HTMLElement>(query)].some(el => el.innerText.includes(text)), {}, copy, selector);
+
+async function clickText(page: Page, copy: string, selector: 'button' | 'summary' = 'button') {
+  const handle = await page.waitForFunction((text, query) => [...document.querySelectorAll<HTMLElement>(query)]
+    .find(el => el.innerText.trim() === text && el.getClientRects().length && !el.matches(':disabled')), {}, copy, selector);
+  const element = handle.asElement();
+  assert.ok(element);
+  await (await element.toElement(selector)).click();
+}
+
+const readStore = (page: Page) => page.$eval('#store-state', node => JSON.parse(node.textContent ?? '{}'));
+
+async function edit(page: Page, selector: string, value: string) {
+  await page.focus(selector);
+  await page.keyboard.press('Home');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('End');
+  await page.keyboard.up('Shift');
+  await page.keyboard.type(value);
+}
+
+test('the editor waits for the selected store’s real appearance before enabling publishing', async () => {
+  failTemplateRead = true;
+  try {
+    await open('template', async page => {
+      await waitText(page, 'بارگذاری تنظیمات ظاهر فروشگاه انجام نشد.', '[role=alert]');
+      const buttons = await page.$$eval('button', nodes => nodes.map(node => node.innerText.trim()));
+      assert.ok(!buttons.includes('ذخیره و انتشار'));
+      failTemplateRead = false;
+      await clickText(page, 'تلاش مجدد');
+      await waitText(page, 'Fashion template', 'h3');
+      assert.equal(await page.$eval('#seller-template-accent', input => (input as HTMLInputElement).value), '#224466');
+    });
+  } finally {
+    failTemplateRead = false;
+  }
+});
+
+test('a color-only draft restores the chosen color after reloading the editor', () => open('template', async page => {
+  const color = '#seller-template-accent';
+  await page.waitForSelector(color);
+  await page.$eval(color, input => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '#bb2244');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await waitText(page, 'پیش‌نویس منتشر نشده است');
+  await page.reload();
+  await page.waitForSelector(color);
+  assert.equal(await page.$eval(color, input => (input as HTMLInputElement).value), '#bb2244');
+}));
+
+test('template switch and publish only change the selected store, and publishing writes once', () => open('template', async page => {
+  await waitText(page, 'Fashion template', 'h3');
+  await page.evaluate(() => { document.querySelector('details summary')?.parentElement?.setAttribute('open', ''); });
+  const choice = await page.waitForFunction(() => [...document.querySelectorAll('details button')].find(button => button.textContent?.includes('Modern template')));
+  const choiceButton = choice.asElement();
+  assert.ok(choiceButton);
+  await (await choiceButton.toElement('button')).click();
+  await clickText(page, 'تغییر قالب');
+  await waitText(page, 'Modern template', 'h3');
+  await clickText(page, 'بازگشت به رنگ پیش‌فرض');
+  await clickText(page, 'ذخیره و انتشار');
+  await waitText(page, 'ظاهر فروشگاه منتشر شد.', '[role=status]');
+  assert.deepEqual(templateWrites, [{ method: 'PUT', target: storeId }, { method: 'POST', target: storeId }]);
+  assert.equal(storefronts.get('first-store')?.templateConfig.accentColor, '#111111');
+  assert.equal(storefronts.get(storeId)?.templateId, 'tpl-modern-1');
+}));
+
+test('legacy builder keeps rejected edits in the form and only marks an acknowledged save', async () => {
+  failSettingsWrite = true;
+  try {
+    await open('builder', async page => {
+      await clickText(page, 'تنظیمات قدیمی صفحه‌ساز');
+      const field = 'input[placeholder="eitaa.com/your_store"]';
+      await page.type(field, 'eitaa.com/second');
+      const rejected = page.waitForResponse(response => response.url().endsWith('/settings') && response.status() === 400);
+      await clickText(page, 'ذخیره تنظیمات');
+      await rejected;
+      await waitText(page, 'ذخیره انجام نشد', '[data-toast-stack]');
+      assert.equal((await readStore(page)).builderConfig, undefined);
+      assert.equal(await page.$eval(field, input => (input as HTMLInputElement).value), 'eitaa.com/second');
+      failSettingsWrite = false;
+      await clickText(page, 'ذخیره تنظیمات');
+      await waitText(page, 'تنظیمات ذخیره شد.', '[data-toast-stack]');
+      assert.equal((await readStore(page)).builderConfig.socialLinks.eitaa, 'eitaa.com/second');
+    });
+  } finally {
+    failSettingsWrite = false;
+    settingsWrites.length = 0;
+  }
+});
+
+test('a settings retry keeps acknowledged storefront fields and avoids a duplicate approval request', async () => {
+  failSlugRequest = true;
+  try {
+    await open('settings', async page => {
+      await edit(page, '#seller-store-name', 'New store name');
+      await edit(page, '#seller-store-slug', 'new-store-slug');
+      await edit(page, '#seller-store-tagline', 'New tagline');
+      const rejected = page.waitForResponse(response => response.url().endsWith('/change-requests') && response.status() === 503);
+      await clickText(page, 'ذخیره تغییرات');
+      await rejected;
+      await waitText(page, 'در انتظار تأیید مدیر: «New store name»');
+      assert.equal((await readStore(page)).tagline, 'New tagline');
+      failSlugRequest = false;
+      await clickText(page, 'ذخیره تغییرات');
+      await waitText(page, 'در انتظار تأیید مدیر: «/new-store-slug»');
+      assert.equal(settingsWrites.length, 1);
+      assert.deepEqual(approvalWrites, [
+        { kind: 'store_name', value: 'New store name' },
+        { kind: 'store_slug', value: 'new-store-slug' },
+        { kind: 'store_slug', value: 'new-store-slug' },
+      ]);
+    });
+  } finally {
+    failSlugRequest = false;
+  }
+});
+
+test('a denied clipboard write reports the failure and leaves the referral link available', () => open('links', async page => {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: Promise.reject.bind(Promise, new DOMException('Denied', 'NotAllowedError')) } });
+  });
+  await clickText(page, 'کپی');
+  await waitText(page, 'کپی لینک انجام نشد', '[data-toast-stack]');
+  const link = await page.$eval('input[readonly]', input => (input as HTMLInputElement).value);
+  assert.equal(new URL(link).searchParams.get('ref'), slug);
+}));
+
+test('the banner URL shown after copy matches the URL written to the clipboard', () => open('links', async page => {
+  await page.evaluate(() => {
+    const writes: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: Array.prototype.push.bind(writes) } });
+    Object.defineProperty(window, 'clipboardWrites', { value: writes });
+  });
+  await page.select('#seller-link-channel', 'website-banner');
+  await clickText(page, 'کپی');
+  await waitText(page, 'کپی شد', 'button');
+  const [copied, shown] = await page.$eval('input[readonly]', input => [(window as Window & { clipboardWrites?: string[] }).clipboardWrites?.[0], (input as HTMLInputElement).value] as const);
+  assert.equal(copied, shown);
+  assert.ok(new URL(shown).searchParams.get('ad_token'));
+}));
+
+test('a registered domain stays visible when refreshing the domain list fails', async () => {
+  try {
+    await open('settings', async page => {
+      await clickText(page, 'دامنهٔ اختصاصی و HTTPS', 'summary');
+      await page.type('input[placeholder="shop.example.com"]', domain.domain);
+      await clickText(page, 'ثبت دامنه');
+      await waitText(page, 'درخواست دامنه ثبت شد.', '[role=status]');
+      await waitText(page, domain.verificationToken, 'code');
+      await waitText(page, 'به‌روزرسانی فهرست دامنه‌ها انجام نشد.', '[role=alert]');
+      failDomainList = false;
+      await clickText(page, 'تلاش مجدد');
+      await page.waitForFunction(() => !document.querySelector('details [role=alert]'));
+      await waitText(page, domain.domain, 'bdi');
+    });
+  } finally {
+    domainRegistered = false;
+    failDomainList = false;
+  }
+});

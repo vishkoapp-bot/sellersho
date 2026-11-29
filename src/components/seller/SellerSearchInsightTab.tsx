@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Plus, Search } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { apiRequest } from '../../services/apiClient';
@@ -47,11 +47,13 @@ function SearchDetails({ title, terms, empty }: { title: string; terms: InsightT
 }
 
 export function SellerSearchInsightTab() {
-  const { currentStore, products, updateStoreActiveProducts } = useStore();
+  const { currentStore, updateStoreActiveProducts } = useStore();
   const [data, setData] = useState<LiveSearchInsight>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [added, setAdded] = useState<Set<string>>(new Set());
+  const [adding, setAdding] = useState<string>();
+  const [addFailed, setAddFailed] = useState<string>();
+  const addPending = useRef(false);
 
   useEffect(() => {
     const request = new AbortController();
@@ -68,7 +70,22 @@ export function SellerSearchInsightTab() {
     return () => request.abort();
   }, [currentStore?.id, attempt]);
 
-  const showcaseIds = currentStore.activeProductIds?.length ? currentStore.activeProductIds : products.slice(0, 8).map(product => product.id);
+  const showcaseIds = currentStore.activeProductIds ?? [];
+  const addToShowcase = async (productId: string) => {
+    if (addPending.current || showcaseIds.includes(productId)) return;
+    addPending.current = true;
+    setAdding(productId);
+    setAddFailed(undefined);
+    try {
+      const result = await updateStoreActiveProducts([...showcaseIds, productId]);
+      if (!result.ok) setAddFailed(productId);
+    } catch {
+      setAddFailed(productId);
+    } finally {
+      addPending.current = false;
+      setAdding(undefined);
+    }
+  };
   const topSearches = data?.topSearches ?? [];
   const unmetInStore = data?.unmetInStore ?? [];
   const unmetCatalog = data?.unmetCatalog ?? [];
@@ -91,21 +108,18 @@ export function SellerSearchInsightTab() {
                   {(term.catalogMatches ?? []).length ? (
                     <ul className="mt-2 grid gap-2 xl:grid-cols-2">
                       {term.catalogMatches.map(match => {
-                        const inStore = showcaseIds.includes(match.productId) || added.has(match.productId);
+                        const inStore = showcaseIds.includes(match.productId);
                         return <li key={match.productId} className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2">
                           {match.imageUrl ? <img src={match.imageUrl} alt="" width={40} height={40} loading="lazy" className="size-10 shrink-0 rounded-lg bg-white object-contain" />
                             : <Search aria-hidden="true" className="size-5 shrink-0 text-slate-500" />}
                           <span className="min-w-0 flex-1 break-words text-sm font-bold text-slate-800">{match.title}</span>
                           {inStore ? <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800"><Check aria-hidden="true" className="size-4" /> در ویترین</span>
                             : <button type="button" aria-label={`افزودن ${match.title} به ویترین`}
-                              onClick={() => {
-                                const next = [...new Set([...showcaseIds, ...added, match.productId])];
-                                void updateStoreActiveProducts(next);
-                                setAdded(current => new Set([...current, match.productId]));
-                              }}
-                              className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-brand-deep px-3 text-xs font-bold text-white hover:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
-                              <Plus aria-hidden="true" className="size-4" /> افزودن به ویترین
+                              disabled={!!adding} onClick={() => void addToShowcase(match.productId)}
+                              className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-brand-deep px-3 text-xs font-bold text-white hover:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-60">
+                              <Plus aria-hidden="true" className="size-4" /> {adding === match.productId ? 'در حال افزودن…' : 'افزودن به ویترین'}
                             </button>}
+                          {addFailed === match.productId && <p role="alert" className="basis-full text-xs leading-5 text-rose-800">افزودن کالا انجام نشد. دوباره تلاش کن.</p>}
                         </li>;
                       })}
                     </ul>

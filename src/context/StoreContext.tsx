@@ -97,6 +97,7 @@ const INITIAL_PREMADE_WIDGETS: PreMadeWidget[] = [
 export interface StoreState {
   currentStore: Store | null;
   setCurrentStore: (store: Store | null) => void;
+  patchStore: (storeId: string, patch: Partial<Store>) => void;
   stores: Store[];
   addStore: (store: Store) => void;
   storeStatuses: { [storeId: string]: 'active' | 'suspended' };
@@ -728,14 +729,23 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     setStores((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
   };
 
+  const patchStore = (storeId: string, patch: Partial<Store>) => {
+    setCurrentStore(previous => previous?.id === storeId ? { ...previous, ...patch, id: storeId } : previous);
+    setStores(previous => previous.map(store => store.id === storeId ? { ...store, ...patch, id: storeId } : store));
+  };
+
   const updateStoreActiveProducts = (productIds: string[]): Promise<{ ok: boolean; status?: number }> => {
     if (!currentStore) return Promise.resolve({ ok: false });
-    updateCurrentStoreObject({ ...currentStore, activeProductIds: productIds });
-    if (isMockMode()) return Promise.resolve({ ok: true });
-    if (!currentStore.slug) return Promise.resolve({ ok: false });
+    const { id, slug } = currentStore;
+    const apply = (saved?: Store) => {
+      patchStore(id, { activeProductIds: saved?.activeProductIds ?? productIds });
+      return { ok: true };
+    };
+    if (isMockMode()) return Promise.resolve(apply());
+    if (!slug) return Promise.resolve({ ok: false });
 
-    return storeApi.saveStoreProducts(currentStore.slug, productIds)
-      .then(() => ({ ok: true }))
+    return storeApi.saveStoreProducts(slug, productIds)
+      .then(apply)
       .catch((err) => {
         console.warn('Failed to persist active products:', err);
         return { ok: false, status: typeof err?.status === 'number' ? err.status : undefined };
@@ -788,7 +798,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
         targetId: productId,
         value: profitD,
         mode: 'percent',
-      }).then(() => ({ ok: true })).catch((err: any) => { console.warn('Failed to persist product price override:', err); updateCurrentStoreObject({ ...currentStore, productPriceOverrides: prevProductOverrides, productPriceOverrideModes: prevProductOverrideModes }); return { ok: false, status: typeof err?.status === 'number' ? err.status : undefined }; });
+      }).then(() => ({ ok: true })).catch((err: any) => { console.warn('Failed to persist product price override:', err); patchStore(currentStore.id, { productPriceOverrides: prevProductOverrides, productPriceOverrideModes: prevProductOverrideModes }); return { ok: false, status: typeof err?.status === 'number' ? err.status : undefined }; });
     }
     return Promise.resolve({ ok: true });
   };
@@ -826,7 +836,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
         targetId: nicheId,
         value: margin,
         mode: 'percent',
-      }).then(() => ({ ok: true })).catch((err: any) => { console.warn('Failed to persist niche price override:', err); updateCurrentStoreObject({ ...currentStore, nichePriceOverrides: prevNicheOverrides, nichePriceOverrideModes: prevNicheOverrideModes }); return { ok: false, status: typeof err?.status === 'number' ? err.status : undefined }; });
+      }).then(() => ({ ok: true })).catch((err: any) => { console.warn('Failed to persist niche price override:', err); patchStore(currentStore.id, { nichePriceOverrides: prevNicheOverrides, nichePriceOverrideModes: prevNicheOverrideModes }); return { ok: false, status: typeof err?.status === 'number' ? err.status : undefined }; });
     }
     return Promise.resolve({ ok: true });
   };
@@ -1026,6 +1036,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
   const value: StoreState = {
     currentStore,
     setCurrentStore,
+    patchStore,
     stores,
     addStore,
     storeStatuses,
@@ -1212,6 +1223,7 @@ export const useStore = (): StoreContextType => {
   return {
     currentStore: store.currentStore,
     setCurrentStore: store.setCurrentStore as (store: Store) => void,
+    patchStore: store.patchStore,
     stores: store.stores,
     addStore: store.addStore,
     storeStatuses: store.storeStatuses,

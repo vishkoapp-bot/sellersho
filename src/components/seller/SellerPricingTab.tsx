@@ -3,6 +3,7 @@ import React, { useId, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { Calculator, ChevronDown } from 'lucide-react';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { sellerSectionHref } from './SellerNavigation';
 
 // "سود من" tab: there is NO store-wide default margin anymore (owner
 // rule) — margins exist only per product / per variant, and wherever the
@@ -10,7 +11,7 @@ import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 // automatically. This tab explains that rule and keeps the trial-only
 // calculator (its own local inputs; never saves, never read the removed
 // store margin).
-export const SellerPricingTab: React.FC = () => {
+export const SellerPricingTab: React.FC<{ onOpenCatalog?: () => void }> = ({ onOpenCatalog }) => {
   const { platformSettings, formatPrice, toPersianDigits } = useStore();
 
   const baseCostId = useId();
@@ -68,6 +69,11 @@ export const SellerPricingTab: React.FC = () => {
       <section aria-labelledby="seller-price-rules" className="space-y-2 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
         <h3 id="seller-price-rules" className="text-base font-extrabold text-[#261b41]">تنظیم سود کالاها</h3>
         <p className="text-sm leading-6 text-slate-600">در بخش «انتخاب کالا»، روی «تنظیم سود» همان کالا بزن. سود هر کالا یا تنوع جداگانه تنظیم می‌شود. اگر درصدی تعیین نکنی، حداکثر سود مجاز پلتفرم ({toPersianDigits(maxProfit)}٪) اعمال می‌شود.</p>
+        <a href={sellerSectionHref('catalog')} onClick={event => {
+          if (!onOpenCatalog || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          onOpenCatalog();
+        }} className="inline-flex min-h-11 items-center rounded-xl bg-brand-deep px-4 text-sm font-bold text-white hover:bg-brand focus-visible:ring-2 focus-visible:ring-brand">رفتن به کالاها برای تنظیم سود</a>
         <details className="group">
           <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 rounded-xl px-1 text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand [&::-webkit-details-marker]:hidden">
             «حاشیه سود» یعنی چه؟ <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />

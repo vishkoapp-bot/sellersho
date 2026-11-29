@@ -92,6 +92,23 @@ export interface EarlyWithdrawalResponse {
   deadlineAt?: string;
 }
 
+export interface SellerPayoutResponse {
+  id: string;
+  storeId: string;
+  amount: number;
+  status: string;
+  createdAt?: string;
+  requestDate?: string;
+}
+
+interface SellerServicePurchaseResponse {
+  id: string;
+  activePlanId: string;
+  planExpiresAt: string;
+  amount: number;
+  durationDays: number;
+}
+
 export interface SellerReportResponse { revenue: number; profit: number; orders: number; units: number; pendingProfit?: number; }
 export interface SellerTicket { id: string; subject: string; status: string; createdAt: string; messages: string[]; }
 export interface SellerCampaign { id: string; storeId: string; name: string; type: 'widget'|'banner'|'link'; status: 'draft'|'active'|'paused'|'archived'; productIds: string[]; configuration: Record<string, unknown>; }
@@ -355,10 +372,11 @@ export const storeApi = {
   // here (exactly like getPayouts) so callers always receive an array.
   // The bare envelope object has no .filter, which crashed the wallet
   // tab on every mount (C1) and emptied the orders tab (C4).
-  getStoreOrders: async (slug: string): Promise<Order[]> => {
+  getStoreOrders: async (slug: string, { signal }: { signal?: AbortSignal } = {}): Promise<Order[]> => {
     const data: any = await apiRequest(`/stores/${encodeURIComponent(slug)}/orders`, {
       method: 'GET',
       auth: true,
+      signal,
     });
     if (Array.isArray(data)) return data;
     if (Array.isArray(data?.orders)) return data.orders;
@@ -369,23 +387,41 @@ export const storeApi = {
   saveStoreProducts: async (slug: string, productIds: string[]): Promise<Store> => apiRequest<Store>(`/stores/${encodeURIComponent(slug)}/products`, { method: 'PUT', auth: true, body: JSON.stringify({ productIds }) }),
   getSellerProductCandidates: async (params: SellerProductCandidatesParams): Promise<SellerProductCandidatesResponse> =>
     apiRequest<SellerProductCandidatesResponse>(`/seller/product-candidates?${buildProductCandidatesQuery(params)}`, { method: 'GET', auth: true }),
-  purchaseService: async (slug: string, service: string, storeId: string): Promise<{id:string;activePlanId:string;planExpiresAt:string;amount:number;durationDays:number}> => financeOperation<{id:string;activePlanId:string;planExpiresAt:string;amount:number;durationDays:number}>(`/stores/${encodeURIComponent(slug)}/services`, { service }, `seller:${storeId}:service`, value => typeof value.id === 'string' && !!value.id && value.id === storeId && typeof value.activePlanId === 'string' && !!value.activePlanId && Number.isSafeInteger(value.amount) && value.amount > 0 && Number.isSafeInteger(value.durationDays) && value.durationDays > 0 && typeof value.planExpiresAt === 'string' && Number.isFinite(Date.parse(value.planExpiresAt))),
+  purchaseService: (slug: string, service: string, storeId: string) => financeOperation<SellerServicePurchaseResponse>(
+    `/stores/${encodeURIComponent(slug)}/services`, { service }, `seller:${storeId}:service`,
+    value => value.id === storeId && value.activePlanId === service
+      && Number.isSafeInteger(value.amount) && value.amount > 0 && Number.isSafeInteger(value.durationDays) && value.durationDays > 0
+      && typeof value.planExpiresAt === 'string' && Number.isFinite(Date.parse(value.planExpiresAt)),
+  ),
   getOwnedBalance: async (slug: string, { signal }: { signal?: AbortSignal } = {}): Promise<StoreBalanceResponse> => apiRequest<StoreBalanceResponse>(`/stores/${encodeURIComponent(slug)}/balance`, { auth: true, signal }),
   // PERF-02 Step 9: payouts now page (envelope with `payouts`).
-  getPayouts: async (slug: string): Promise<import('../types').PayoutRequest[]> => {
-    const res = await apiRequest<any>(`/stores/${encodeURIComponent(slug)}/payouts`, { auth: true });
-    if (Array.isArray(res)) return res;
-    if (Array.isArray(res?.payouts)) return res.payouts;
-    return [];
+  getPayouts: async (slug: string, { signal }: { signal?: AbortSignal } = {}): Promise<SellerPayoutResponse[]> => {
+    const res = await apiRequest<SellerPayoutResponse[] | { payouts?: SellerPayoutResponse[] }>(`/stores/${encodeURIComponent(slug)}/payouts`, { auth: true, signal });
+    const payouts = Array.isArray(res) ? res : res?.payouts;
+    if (!Array.isArray(payouts) || payouts.some(payout => typeof payout?.id !== 'string' || !payout.id
+      || typeof payout.storeId !== 'string' || !Number.isSafeInteger(payout.amount) || typeof payout.status !== 'string')) {
+      throw new Error('دریافت وضعیت واریزها انجام نشد.');
+    }
+    return payouts;
   },
   requestPayout: async (slug: string, amount: number, shaba: string, storeId: string): Promise<unknown> => financeOperation(`/stores/${encodeURIComponent(slug)}/payouts`, { amount, shaba }, `seller:${storeId}:payout`, value => typeof value.id === 'string' && !!value.id && typeof value.storeId === 'string' && value.storeId === storeId && value.amount === amount && value.status === 'pending'),
-  // Team Settlement (Phase 3): seller wallet breakdown (pending vs
-  // released profit) and early-withdrawal request/list. The seller
-  // wallet tab UI for early withdrawal is still to be wired to
-  // these calls; the API itself is live in this branch.
   getWalletBreakdown: async (slug: string, { signal }: { signal?: AbortSignal } = {}): Promise<WalletBreakdownResponse> => apiRequest<WalletBreakdownResponse>(`/stores/${encodeURIComponent(slug)}/wallet`, { auth: true, signal }),
-  getEarlyWithdrawals: async (slug: string): Promise<EarlyWithdrawalResponse[]> => apiRequest<EarlyWithdrawalResponse[]>(`/stores/${encodeURIComponent(slug)}/early-withdrawals`, { auth: true }),
-  requestEarlyWithdrawal: async (slug: string, amount: number, shaba: string, storeId: string): Promise<EarlyWithdrawalResponse> => financeOperation<EarlyWithdrawalResponse>(`/stores/${encodeURIComponent(slug)}/early-withdrawals`, { amount, shaba }, `seller:${storeId}:early-withdrawal`, value => typeof value.id === 'string' && !!value.id && typeof value.storeId === 'string' && value.storeId === storeId && value.grossAmount === amount && Number.isSafeInteger(value.netAmount) && Number.isSafeInteger(value.feeAmount) && value.netAmount + value.feeAmount === amount && value.status === 'pending'),
+  getEarlyWithdrawals: async (slug: string, { signal }: { signal?: AbortSignal } = {}): Promise<EarlyWithdrawalResponse[]> => {
+    const withdrawals = await apiRequest<EarlyWithdrawalResponse[]>(`/stores/${encodeURIComponent(slug)}/early-withdrawals`, { auth: true, signal });
+    if (!Array.isArray(withdrawals) || withdrawals.some(withdrawal => typeof withdrawal?.id !== 'string' || !withdrawal.id
+      || typeof withdrawal.storeId !== 'string' || typeof withdrawal.status !== 'string'
+      || !Number.isSafeInteger(withdrawal.grossAmount) || !Number.isSafeInteger(withdrawal.netAmount) || !Number.isSafeInteger(withdrawal.feeAmount))) {
+      throw new Error('دریافت سوابق برداشت زودهنگام انجام نشد.');
+    }
+    return withdrawals;
+  },
+  requestEarlyWithdrawal: (slug: string, amount: number, shaba: string, storeId: string) => financeOperation<EarlyWithdrawalResponse>(
+    `/stores/${encodeURIComponent(slug)}/early-withdrawals`,
+    { amount, shaba: shaba.replace(/[\s-]/g, '').toUpperCase() }, `seller:${storeId}:early-withdrawal`,
+    value => typeof value.id === 'string' && !!value.id && value.storeId === storeId && value.grossAmount === amount
+      && Number.isSafeInteger(value.netAmount) && Number.isSafeInteger(value.feeAmount)
+      && value.netAmount + value.feeAmount === amount && value.status === 'pending',
+  ),
   // FIX 17: seller returns tab. Backend serves GET
   // /stores/{slug}/returns for authorised store reads; no client
   // function existed yet. Read-only list for the tab.
@@ -450,19 +486,19 @@ export const storeApi = {
   // Team 08's.
   // Template API (D04, Team 01 backend): GET /store-templates,
   // GET/PUT /seller/store/template, POST /seller/store/template/publish.
-  getStoreTemplates: async (): Promise<{ templates: StoreTemplate[] }> => {
-    const data = await apiRequest<{ templates: StoreTemplate[] } | StoreTemplate[]>('/store-templates', { method: 'GET' });
+  getStoreTemplates: async (signal?: AbortSignal): Promise<{ templates: StoreTemplate[] }> => {
+    const data = await apiRequest<{ templates: StoreTemplate[] } | StoreTemplate[]>('/store-templates', { method: 'GET', signal });
     return Array.isArray(data) ? { templates: data } : data;
   },
-  getSellerStoreTemplate: async (slug?: string): Promise<SellerStoreTemplate> => {
+  getSellerStoreTemplate: async (slug?: string, signal?: AbortSignal): Promise<SellerStoreTemplate> => {
     const qs = slug ? `?slug=${encodeURIComponent(slug)}` : '';
-    return apiRequest<SellerStoreTemplate>(`/seller/store/template${qs}`, { method: 'GET', auth: true });
+    return apiRequest<SellerStoreTemplate>(`/seller/store/template${qs}`, { method: 'GET', auth: true, signal });
   },
-  updateSellerStoreTemplate: async (payload: { templateId: string; templateConfig?: Record<string, unknown> }): Promise<SellerStoreTemplate> => {
-    return apiRequest<SellerStoreTemplate>('/seller/store/template', { method: 'PUT', auth: true, body: JSON.stringify(payload) });
+  updateSellerStoreTemplate: async (storeId: string, payload: { templateId: string; templateConfig: Record<string, unknown> }): Promise<SellerStoreTemplate> => {
+    return apiRequest<SellerStoreTemplate>(`/seller/store/template?storeId=${encodeURIComponent(storeId)}`, { method: 'PUT', auth: true, body: JSON.stringify(payload) });
   },
-  publishSellerStoreTemplate: async (payload: { slug?: string; templateId?: string; templateConfig?: Record<string, unknown> }): Promise<SellerStoreTemplate> => {
-    return apiRequest<SellerStoreTemplate>('/seller/store/template/publish', { method: 'POST', auth: true, body: JSON.stringify(payload) });
+  publishSellerStoreTemplate: async (storeId: string, payload: { templateId: string; templateConfig: Record<string, unknown> }): Promise<{ success: boolean; published: boolean; storeId: string; templateId: string }> => {
+    return apiRequest(`/seller/store/template/publish?storeId=${encodeURIComponent(storeId)}`, { method: 'POST', auth: true, body: JSON.stringify(payload) });
   },
   // Seller analytics + search insight (D47, Team 01 backend).
   getSellerAnalytics: async (storeId?: string, { signal }: { signal?: AbortSignal } = {}): Promise<SellerAnalytics> => {

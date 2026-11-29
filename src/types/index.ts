@@ -255,6 +255,7 @@ export interface Store {
   ownerName: string;
   tagline: string;
   shortDescription?: string;
+  addonSectionTitle?: string;
   city?: string;
   logo?: string;
   profitMarginPercent: number; // 0% for central, or e.g. 10% for dropshipper

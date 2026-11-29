@@ -214,18 +214,18 @@ function ListEditor<T>(props: {
 
 export const SellerTemplateTab: React.FC = () => {
   const { currentStore, products, categories, toPersianDigits } = useStore();
-  const slug = currentStore.slug;
+  const { slug, id: storeId } = currentStore;
   const [templates, setTemplates] = useState<StoreTemplate[]>([]);
   const [savedRecord, setSavedRecord] = useState<SellerStoreTemplate | null>(null);
   const [savedConfig, setSavedConfig] = useState<TemplateConfig>({});
   const [selectedId, setSelectedId] = useState<string>('tpl-modern-1');
-  const [accent, setAccent] = useState<string>('');
   const [draft, setDraft] = useState<TemplateConfig | null>(null);
   const [dirty, setDirty] = useState<boolean>(false);
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [applying, setApplying] = useState<boolean>(false);
   const [publishing, setPublishing] = useState<boolean>(false);
@@ -261,49 +261,41 @@ export const SellerTemplateTab: React.FC = () => {
     return () => { cancelled = true; };
   }, [currentStore?.ownerType, slug]);
 
-  const applyLoaded = (saved: SellerStoreTemplate | null, list: StoreTemplate[]) => {
-    const cfg = ((saved?.templateConfig || {}) as TemplateConfig) || {};
-    const id = saved?.templateId || (list.length > 0 ? list[0].id : 'tpl-modern-1');
-    setSavedRecord(saved);
-    setSavedConfig(cfg);
-    setSelectedId(id);
-    setAccent(typeof cfg.accentColor === 'string' ? cfg.accentColor : '');
-    const stored = readStoredDraft(slug, id);
-    setDraft(resolveTemplateConfig(id, stored || cfg));
-    setDirty(!!stored);
-    setExpandedKeys({});
-    if (stored) {
-      setNotice('پیش‌نویس ذخیره‌نشده‌ات برگردانده شد؛ برای دیده‌شدن در فروشگاه، آن را منتشر کن.');
-    }
-  };
-
-  const load = () => {
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     setLoading(true);
     setError(null);
-    storeApi
-      .getStoreTemplates()
-      .then((res) => {
-        const list = res.templates || [];
+    setNotice(null);
+    setDraft(null);
+    setDirty(false);
+    void Promise.all([storeApi.getStoreTemplates(signal), storeApi.getSellerStoreTemplate(slug, signal)])
+      .then(([{ templates: list }, saved]) => {
+        if (signal.aborted) return;
+        if (!Array.isArray(list) || saved?.storeId !== storeId || typeof saved.templateId !== 'string') {
+          throw new Error('Invalid storefront appearance response');
+        }
+        const config = (saved.templateConfig ?? {}) as TemplateConfig;
+        const id = saved.templateId || list[0]?.id;
         setTemplates(list);
-        storeApi
-          .getSellerStoreTemplate(slug)
-          .then((saved) => applyLoaded(saved, list))
-          .catch(() => {
-            // No saved template yet: defaults below (blueprint of the first).
-            applyLoaded(null, list);
-          })
-          .finally(() => setLoading(false));
+        if (!id) return;
+        const stored = readStoredDraft(slug, id);
+        setSavedRecord(saved);
+        setSavedConfig(config);
+        setSelectedId(id);
+        setDraft(resolveTemplateConfig(id, stored || config));
+        setDirty(!!stored);
+        setExpandedKeys({});
+        if (stored) setNotice('پیش‌نویس ذخیره‌نشده‌ات برگردانده شد؛ برای دیده‌شدن در فروشگاه، آن را منتشر کن.');
       })
-      .catch((err: any) => {
-        setLoading(false);
-        setError(err?.message || 'بارگذاری تنظیمات ظاهر فروشگاه انجام نشد.');
+      .catch(() => {
+        if (!signal.aborted) setError('بارگذاری تنظیمات ظاهر فروشگاه انجام نشد.');
+      })
+      .finally(() => {
+        if (!signal.aborted) setLoading(false);
       });
-  };
-
-  useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug]);
+    return () => controller.abort();
+  }, [loadAttempt, slug, storeId]);
 
   // Draft autosave: only unsaved work is persisted, so a publish/revert
   // (dirty=false) never resurrects a stale draft on the next load.
@@ -316,6 +308,7 @@ export const SellerTemplateTab: React.FC = () => {
     }
   }, [draft, dirty, slug, selectedId]);
 
+  const accent = typeof draft?.accentColor === 'string' ? draft.accentColor : '';
   const effectiveAccent = accent || resolveTemplateAccent(selectedId);
   const shownTemplateId = savedRecord?.templateId || selectedId;
   const currentName = templates.find((t) => t.id === shownTemplateId)?.name || shownTemplateId;
@@ -353,25 +346,22 @@ export const SellerTemplateTab: React.FC = () => {
   };
 
   const handlePublish = async () => {
-    if (!draft || publishing) return;
+    if (!draft || publishing || applying || confirmId) return;
     setPublishing(true);
     setNotice(null);
     setError(null);
     try {
       const config: TemplateConfig = { ...draft, accentColor: effectiveAccent };
       const asRecord = config as unknown as Record<string, unknown>;
-      await storeApi.updateSellerStoreTemplate({ templateId: selectedId, templateConfig: asRecord });
-      await storeApi.publishSellerStoreTemplate({
-        slug,
+      const published = await storeApi.publishSellerStoreTemplate(storeId, {
         templateId: selectedId,
         templateConfig: asRecord,
       });
+      if (!published?.published || published.storeId !== storeId || published.templateId !== selectedId) {
+        throw new Error('Invalid template publication response');
+      }
       setSavedConfig(config);
-      setSavedRecord((prev) =>
-        prev
-          ? { ...prev, templateId: selectedId, templateConfig: asRecord }
-          : { storeId: '', templateId: selectedId, templateConfig: asRecord },
-      );
+      setSavedRecord({ storeId, templateId: selectedId, templateConfig: asRecord });
       setDirty(false);
       clearStoredDraft(slug, selectedId);
       setNotice('ظاهر فروشگاه منتشر شد.');
@@ -384,7 +374,6 @@ export const SellerTemplateTab: React.FC = () => {
 
   const handleRevert = () => {
     setDraft(resolveTemplateConfig(selectedId, savedConfig));
-    setAccent(typeof savedConfig.accentColor === 'string' ? savedConfig.accentColor : '');
     setDirty(false);
     clearStoredDraft(slug, selectedId);
     setNotice('تغییرات ذخیره‌نشده کنار گذاشته شد و به نسخه منتشرشده برگشتی.');
@@ -392,13 +381,13 @@ export const SellerTemplateTab: React.FC = () => {
   };
 
   const handleSelectTemplate = (id: string) => {
-    if (id === selectedId) return;
+    if (id === selectedId || publishing || applying) return;
     // Live: changing the template applies immediately, after this confirm.
     setConfirmId(id);
   };
 
   const handleConfirmTemplateChange = async () => {
-    if (!confirmId) return;
+    if (!confirmId || publishing || applying) return;
     setApplying(true);
     setNotice(null);
     setError(null);
@@ -410,16 +399,14 @@ export const SellerTemplateTab: React.FC = () => {
         custom: (savedConfig.custom || {}) as TemplateCustom,
       };
       const asRecord = carry as unknown as Record<string, unknown>;
-      await storeApi.updateSellerStoreTemplate({ templateId: confirmId, templateConfig: asRecord });
+      const saved = await storeApi.updateSellerStoreTemplate(storeId, { templateId: confirmId, templateConfig: asRecord });
+      if (saved?.storeId !== storeId || saved.templateId !== confirmId) throw new Error('Invalid template selection response');
       setSelectedId(confirmId);
       setSavedConfig(carry);
-      setSavedRecord((prev) =>
-        prev
-          ? { ...prev, templateId: confirmId, templateConfig: asRecord }
-          : { storeId: '', templateId: confirmId, templateConfig: asRecord },
-      );
-      setDraft(resolveTemplateConfig(confirmId, carry));
-      setDirty(false);
+      setSavedRecord(saved);
+      const stored = readStoredDraft(slug, confirmId);
+      setDraft(resolveTemplateConfig(confirmId, stored || carry));
+      setDirty(!!stored);
       setExpandedKeys({});
       setNotice('قالب فروشگاه تغییر کرد. بخش‌های قالب تازه را ویرایش کن و بعد «ذخیره و انتشار» را بزن.');
     } catch {
@@ -431,13 +418,11 @@ export const SellerTemplateTab: React.FC = () => {
   };
 
   const handleAccentChange = (value: string) => {
-    setAccent(value);
-    setDirty(true);
+    if (draft) touch({ ...draft, accentColor: value });
   };
 
   const handleResetAccent = () => {
-    setAccent('');
-    setDirty(true);
+    if (draft) touch({ ...draft, accentColor: '' });
     setNotice('به رنگ اصلی قالب برگشت.');
   };
 
@@ -669,20 +654,20 @@ export const SellerTemplateTab: React.FC = () => {
     <div className="space-y-4">
       <SupplierSectionHeading title="ظاهر فروشگاه" description="رنگ و بخش‌های ویترین را ویرایش کن، پیش‌نمایش را ببین و تغییرات را منتشر کن." icon={<LayoutTemplate />} />
       <div className="space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-        <div>
+        {!loading && draft && <div>
           <h3 className="text-base font-extrabold text-[#261b41]">قالب فعلی: {currentName}</h3>
           {blueprint && <p className="mt-1 text-sm leading-6 text-slate-600">{blueprint.tagline}</p>}
-        </div>
+        </div>}
         {loading && <p role="status" className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">در حال بارگذاری تنظیمات ظاهر فروشگاه…</p>}
         {error && <p role="alert" className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">{error}</p>}
-        {error && !loading && (
-          <button type="button" onClick={load} className="rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white">تلاش مجدد</button>
+        {error && !loading && !draft && (
+          <button type="button" onClick={() => setLoadAttempt(attempt => attempt + 1)} className="rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white">تلاش مجدد</button>
         )}
         {notice && <p role="status" className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-700">{notice}</p>}
         {!loading && !error && templates.length === 0 && (
           <p className="rounded-xl border border-dashed p-5 text-xs leading-6 text-slate-500">قالبی برای نمایش وجود ندارد.</p>
         )}
-        {!loading && templates.length > 0 && (
+        {!loading && draft && templates.length > 0 && (
           <details className="group rounded-xl border border-slate-200 px-3">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">
               دیدن قالب‌ها و تغییر قالب
@@ -699,6 +684,7 @@ export const SellerTemplateTab: React.FC = () => {
                     key={id}
                     type="button"
                     onClick={() => handleSelectTemplate(id)}
+                    disabled={publishing || applying}
                     aria-pressed={selectedId === id}
                     className={`rounded-2xl border p-3 text-start focus-visible:ring-2 focus-visible:ring-brand ${selectedId === id ? 'border-brand-deep bg-brand-soft' : 'border-slate-200'}`}
                   >
@@ -723,7 +709,7 @@ export const SellerTemplateTab: React.FC = () => {
 
       {!loading && draft && (
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
-          <div className="order-2 space-y-3 xl:order-1">
+          <fieldset disabled={publishing || applying} className="order-2 min-w-0 space-y-3 xl:order-1">
             <div className="space-y-1 rounded-2xl border border-slate-200 bg-white p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor="seller-template-accent" className="text-sm font-bold text-slate-700">رنگ فروشگاه</label>
@@ -806,7 +792,7 @@ export const SellerTemplateTab: React.FC = () => {
                 );
               })}
             </div>
-          </div>
+          </fieldset>
 
           <div className="order-1 xl:order-2 xl:sticky xl:top-4">
             <TemplatePreviewEmulator
@@ -835,7 +821,7 @@ export const SellerTemplateTab: React.FC = () => {
             <button
               type="button"
               onClick={handleRevert}
-              disabled={!dirty || publishing}
+              disabled={!dirty || publishing || applying || !!confirmId}
               className="min-h-11 rounded-xl bg-slate-100 px-4 text-xs font-bold text-slate-700 hover:bg-slate-200 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40"
             >
               بازگردانی
@@ -843,7 +829,7 @@ export const SellerTemplateTab: React.FC = () => {
             <button
               type="button"
               onClick={handlePublish}
-              disabled={publishing}
+              disabled={publishing || applying || !!confirmId}
               className="min-h-11 rounded-xl bg-brand-deep px-4 text-xs font-bold text-white hover:bg-brand-deep/90 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
             >
               {publishing ? 'در حال انتشار…' : 'ذخیره و انتشار'}
@@ -863,6 +849,7 @@ export const SellerTemplateTab: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setConfirmId(null)}
+                disabled={applying}
                 className="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl"
               >
                 انصراف

@@ -92,3 +92,40 @@ test('malformed or missing committed result identities preserve the real seller 
     } finally { fetch.mock.restore(); }
   }
 });
+
+test('a withdrawal retries the same canonical Sheba after the first response is lost', async () => {
+  const requests: { key: string; shaba: string }[] = [];
+  const fetch = mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
+    requests.push({
+      key: new Headers(init.headers).get('Idempotency-Key') ?? '',
+      shaba: JSON.parse(String(init.body)).shaba,
+    });
+    if (requests.length === 1) throw new TypeError('response lost after commit');
+    return Response.json({ id: 'withdrawal-one', storeId: 'canonical-store', grossAmount: 1200000, feeAmount: 60000, netAmount: 1140000, status: 'pending' });
+  });
+  try {
+    await assert.rejects(storeApi.requestEarlyWithdrawal('canonical-slug', 1200000, 'ir06-0170-0000-0000-0000-0000-00', 'canonical-store'));
+    await storeApi.requestEarlyWithdrawal('canonical-slug', 1200000, 'IR060170000000000000000000', 'canonical-store');
+    assert.ok(requests[0].key);
+    assert.deepEqual(requests, [
+      { key: requests[0].key, shaba: 'IR060170000000000000000000' },
+      { key: requests[0].key, shaba: 'IR060170000000000000000000' },
+    ]);
+  } finally { fetch.mock.restore(); }
+});
+
+test('a different plan in the server response cannot acknowledge a subscription purchase', async () => {
+  const fetch = mock.method(globalThis, 'fetch', async () => Response.json({
+    id: 'wrong-plan-store', activePlanId: 'vip', amount: 890000, durationDays: 90, planExpiresAt: '2027-02-01T00:00:00Z',
+  }));
+  try { await assert.rejects(storeApi.purchaseService('wrong-plan-slug', 'standard', 'wrong-plan-store')); }
+  finally { fetch.mock.restore(); }
+});
+
+test('a malformed payout or early-withdrawal history cannot be treated as empty', async () => {
+  const fetch = mock.method(globalThis, 'fetch', async () => Response.json({ unexpected: [] }));
+  try {
+    await assert.rejects(storeApi.getPayouts('history-store'));
+    await assert.rejects(storeApi.getEarlyWithdrawals('history-store'));
+  } finally { fetch.mock.restore(); }
+});

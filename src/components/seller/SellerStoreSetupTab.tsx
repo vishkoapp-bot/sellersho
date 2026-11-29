@@ -26,7 +26,7 @@ export function storeSettingsSaveErrorMessage(err: unknown): string {
 export const SellerStoreSetupTab: React.FC = () => {
   const {
     currentStore,
-    setCurrentStore,
+    patchStore,
     storeNameChangeRequests,
     requestStoreNameChange,
     storeSlugChangeRequests,
@@ -41,13 +41,12 @@ export const SellerStoreSetupTab: React.FC = () => {
   const [slug, setSlug] = useState(currentStore.slug);
   const [tagline, setTagline] = useState(currentStore.tagline || '');
   const [shortDescription, setShortDescription] = useState(currentStore.shortDescription || '');
-  const [addonSectionTitle, setAddonSectionTitle] = useState(
-    (currentStore as { addonSectionTitle?: string }).addonSectionTitle || ''
-  );
+  const [addonSectionTitle, setAddonSectionTitle] = useState(currentStore.addonSectionTitle || '');
   const [newDomain, setNewDomain] = useState('');
   const [showDomainModal, setShowDomainModal] = useState(false);
   const [isSubmittingDomain, setIsSubmittingDomain] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [copiedNs, setCopiedNs] = useState<'ns1' | 'ns2' | null>(null);
   const [domainOpen, setDomainOpen] = useState(false);
 
@@ -77,56 +76,67 @@ export const SellerStoreSetupTab: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const slugCheck = validateStoreSlug(slug);
-    if (!slugCheck.valid) {
-      error(slugCheck.error || 'نامک فروشگاه نامعتبر است.');
+    if (saving) return;
+    const newName = name.trim();
+    const newSlug = slug.trim().toLowerCase();
+    const nameChanged = newName !== currentStore.name && !storeNameChangeRequests.some(
+      request => request.storeId === currentStore.id && request.status === 'pending' && request.requestedName === newName,
+    );
+    const slugChanged = newSlug !== currentStore.slug && !storeSlugChangeRequests.some(
+      request => request.storeId === currentStore.id && request.status === 'pending' && request.requestedSlug === newSlug,
+    );
+    if (nameChanged && (!newName || [...newName].length > 100 || new TextEncoder().encode(newName).length > 150 || newName.includes('\0'))) {
+      error('نام فروشگاه خالی یا بیش از حد طولانی است.');
       return;
     }
+    if (slugChanged) {
+      const slugCheck = validateStoreSlug(newSlug);
+      if (!slugCheck.valid) {
+        error(slugCheck.error || 'نامک فروشگاه نامعتبر است.');
+        return;
+      }
+    }
 
-    const cleanedSlug = slug.trim().toLowerCase().replace(/\s+/g, '-');
-    if (name.trim() !== currentStore.name) {
-      try {
-        if (!isMockMode() && currentStore.slug) {
-          await storeApi.requestStoreChange(currentStore.slug, { kind: 'store_name', value: name.trim() });
+    setSaving(true);
+    setSaved(false);
+    const { id, slug: storeSlug } = currentStore;
+    const live = !isMockMode();
+    let failure = '';
+    try {
+      const addonTitle = addonSectionTitle.trim();
+      const settings = {
+        ...(tagline !== (currentStore.tagline || '') && { tagline }),
+        ...(shortDescription !== (currentStore.shortDescription || '') && { shortDescription }),
+        ...(addonTitle !== (currentStore.addonSectionTitle || '') && { addonSectionTitle: addonTitle }),
+      };
+      if (Object.keys(settings).length > 0) {
+        if (live) {
+          const savedStore = await storeApi.saveStoreSettings(storeSlug, settings);
+          if (savedStore?.id !== id) throw new Error('Invalid storefront settings response');
         }
-        requestStoreNameChange(currentStore.id, name.trim());
-        info(`اسم جدید «${name.trim()}» برای تأیید مدیر فرستاده شد؛ تا تأیید شود، اسم فعلی می‌ماند.`);
-      } catch (err: any) {
-        error(err?.message || 'فرستادن اسم جدید انجام نشد. دوباره تلاش کن.');
-        return;
+        patchStore(id, { ...settings, ...(settings.shortDescription !== undefined && { description: settings.shortDescription }) });
       }
-    }
 
-    if (cleanedSlug !== currentStore.slug) {
-      try {
-        if (!isMockMode() && currentStore.slug) {
-          await storeApi.requestStoreChange(currentStore.slug, { kind: 'store_slug', value: cleanedSlug });
-        }
-        requestStoreSlugChange(currentStore.id, cleanedSlug);
-        info(`آدرس جدید «/${cleanedSlug}» برای تأیید مدیر فرستاده شد؛ تا تأیید شود، آدرس فعلی می‌ماند.`);
-      } catch (err: any) {
-        error(err?.message || 'فرستادن آدرس جدید انجام نشد. دوباره تلاش کن.');
-        return;
+      if (nameChanged) {
+        failure = 'فرستادن اسم جدید انجام نشد. دوباره تلاش کن.';
+        if (live) await storeApi.requestStoreChange(storeSlug, { kind: 'store_name', value: newName });
+        requestStoreNameChange(id, newName);
+        info(`اسم جدید «${newName}» برای تأیید مدیر فرستاده شد؛ تا تأیید شود، اسم فعلی می‌ماند.`);
       }
-    }
-
-    setCurrentStore({
-      ...currentStore,
-      tagline,
-      shortDescription,
-      addonSectionTitle: addonSectionTitle.trim(),
-    } as typeof currentStore);
-    if (!isMockMode() && currentStore.slug) {
-      try {
-        await storeApi.saveStoreSettings(currentStore.slug, { tagline, shortDescription, addonSectionTitle: addonSectionTitle.trim() });
-      } catch (err: any) {
-        error(storeSettingsSaveErrorMessage(err));
-        return;
+      if (slugChanged) {
+        failure = 'فرستادن آدرس جدید انجام نشد. دوباره تلاش کن.';
+        if (live) await storeApi.requestStoreChange(storeSlug, { kind: 'store_slug', value: newSlug });
+        requestStoreSlugChange(id, newSlug);
+        info(`آدرس جدید «/${newSlug}» برای تأیید مدیر فرستاده شد؛ تا تأیید شود، آدرس فعلی می‌ماند.`);
       }
+      setSaved(true);
+      success('ذخیره شد ✓');
+      setTimeout(() => setSaved(false), 2500);
+    } catch (err) {
+      error(failure || storeSettingsSaveErrorMessage(err));
+    } finally {
+      setSaving(false);
     }
-    setSaved(true);
-    success('ذخیره شد ✓');
-    setTimeout(() => setSaved(false), 2500);
   };
 
   const handleDomainConnect = async (e: React.FormEvent) => {
@@ -180,6 +190,7 @@ export const SellerStoreSetupTab: React.FC = () => {
               aria-describedby="seller-store-name-hint"
               type="text"
               value={name}
+              disabled={saving}
               onChange={(e) => setName(e.target.value)}
               className="w-full text-[13px] p-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand outline-hidden"
               required
@@ -206,6 +217,7 @@ export const SellerStoreSetupTab: React.FC = () => {
                 aria-describedby="seller-store-slug-hint"
                 type="text"
                 value={slug}
+                disabled={saving}
                 onChange={(e) => setSlug(e.target.value)}
                 className="min-w-0 flex-1 bg-transparent py-3 pe-3 font-mono text-sm focus:outline-hidden"
                 dir="ltr"
@@ -224,6 +236,7 @@ export const SellerStoreSetupTab: React.FC = () => {
               aria-describedby="seller-store-tagline-hint"
               type="text"
               value={tagline}
+              disabled={saving}
               onChange={(e) => setTagline(e.target.value)}
               placeholder="مثال: مرجع تخصصی لوازم جانبی و دیجیتال"
               className="w-full text-[13px] p-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand outline-hidden"
@@ -241,6 +254,7 @@ export const SellerStoreSetupTab: React.FC = () => {
               id="seller-store-description"
               rows={2}
               value={shortDescription}
+              disabled={saving}
               onChange={(e) => setShortDescription(e.target.value)}
               placeholder="یک یا دو جمله بنویس: چه چیزی می‌فروشی و چرا از تو بخرند…"
               className="w-full text-[13px] p-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand outline-hidden leading-relaxed"
@@ -260,6 +274,7 @@ export const SellerStoreSetupTab: React.FC = () => {
               aria-describedby="seller-store-addon-title-hint"
               type="text"
               value={addonSectionTitle}
+              disabled={saving}
               maxLength={200}
               onChange={(e) => setAddonSectionTitle(e.target.value)}
               placeholder="محصولات مکمل"
@@ -271,9 +286,9 @@ export const SellerStoreSetupTab: React.FC = () => {
           </div>
         </details>
 
-        <button type="submit" className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand sm:w-auto ${saved ? 'bg-emerald-700' : 'bg-brand-deep hover:bg-brand-deep/90'}`}>
+        <button type="submit" disabled={saving} className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50 sm:w-auto ${saved ? 'bg-emerald-700' : 'bg-brand-deep hover:bg-brand-deep/90'}`}>
           {saved ? <Check aria-hidden="true" className="size-4" /> : <Save aria-hidden="true" className="size-4" />}
-          {saved ? 'ذخیره شد' : 'ذخیره تغییرات'}
+          {saving ? 'در حال ذخیره…' : saved ? 'ذخیره شد' : 'ذخیره تغییرات'}
         </button>
       </form>
 

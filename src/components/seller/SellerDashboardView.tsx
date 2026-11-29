@@ -29,7 +29,7 @@ import { SellerSearchInsightTab } from './SellerSearchInsightTab';
 import { SellerCreateStoreDialog, SellerRenewContractDialog } from './SellerStoreDialogs';
 import { SellerStoreSetupTab } from './SellerStoreSetupTab';
 import { SellerSubscribersTab } from './SellerSubscribersTab';
-import { SellerSubscriptionTab } from './SellerSubscriptionTab';
+import { SellerSubscriptionTab, sellerStoreLimit } from './SellerSubscriptionTab';
 import { SellerSupportTab } from './SellerSupportTab';
 import { SellerTemplateTab } from './SellerTemplateTab';
 import { SellerWalletTab } from './SellerWalletTab';
@@ -68,7 +68,7 @@ function StorePicker({ current, stores, onSelect }: {
 
 export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: SellerDashboardViewProps) {
   const {
-    currentStore, setCurrentStore, stores, addStore, platformSettings, updateContracts, sellerSession, logoutSeller,
+    currentStore, setCurrentStore, patchStore, stores, addStore, platformSettings, updateContracts, sellerSession, logoutSeller,
     toPersianDigits, sellerDashboardTab, setSellerDashboardTab, setActiveView,
   } = useStore();
   const { info, success } = useToast();
@@ -78,8 +78,6 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
   const [workFilter, setWorkFilter] = useState(readWorkFilter);
   const mainRef = useRef<HTMLElement>(null);
   const storeManagement = useRef<HTMLDetailsElement>(null);
-  const storeRef = useRef(currentStore);
-  storeRef.current = currentStore;
 
   useEffect(() => {
     if (isMockMode()) return;
@@ -118,7 +116,7 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
   const ownedStores = stores.filter(store => store.ownerType === 'dropshipper' &&
     (!isMockMode() || store.id === sellerSession?.storeId || store.ownerName === currentStore.ownerName))
     .map(store => store.id === currentStore.id ? currentStore : store);
-  const maxStores = ownedStores.some(store => store.activePlanId === 'vip') ? 10 : 1;
+  const maxStores = sellerStoreLimit(ownedStores);
   const canCreateStore = ownedStores.length < maxStores;
   const contract = {
     text: platformSettings.contracts?.sellerContractText ?? '',
@@ -168,7 +166,7 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
       if (!slug) throw new Error('فروشگاه پیدا نشد. دوباره وارد حساب شو.');
       await storeApi.saveStoreSettings(slug, { signedContractVersion: version });
     }
-    if (storeRef.current.id === id) setCurrentStore({ ...storeRef.current, signedContractVersion: version });
+    patchStore(id, { signedContractVersion: version });
     success(`نسخهٔ ${toPersianDigits(version)} قرارداد تأیید و ثبت شد.`);
   }
 
@@ -234,7 +232,7 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
           </>}
           {activeTab === 'store-setup' && <SellerStoreSetupTab />}
           {activeTab === 'catalog' && <SellerCatalogTab key={workFilter ?? 'all'} initialWorkFilter={workFilter === 'attention' ? 'attention' : undefined} />}
-          {activeTab === 'pricing' && <SellerPricingTab />}
+          {activeTab === 'pricing' && <SellerPricingTab onOpenCatalog={() => navigate('catalog')} />}
           {activeTab === 'builder' && <SellerBuilderTab onOpenStorefront={onOpenStorefront} onNavigateTab={navigate} />}
           {activeTab === 'orders' && <SellerOrdersTab key={workFilter ?? 'all'} initialWorkFilter={workFilter === 'follow-up' ? 'follow-up' : undefined} onNavigateTab={navigate} onOpenStorefront={onOpenStorefront} />}
           {activeTab === 'returns' && <SellerReturnsTab />}

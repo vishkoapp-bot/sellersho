@@ -374,3 +374,59 @@ test('DRP-32 cancel resets an unsaved removal without a PUT', () =>
     await waitForNoConfirm(page);
     assert.deepEqual((await calls(page)).productsPuts, []);
   }));
+
+test('catalog keeps unconfirmed edits when visiting pricing and isolates them by store', { timeout: 25000 }, () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=undo&multi-store', 1280, async page => {
+    await waitForCatalog(page);
+    await toggleShowcaseOff(page, showcaseProduct);
+    await page.$eval('aside a[data-section="pricing"]', link => (link as HTMLElement).click());
+    await waitText(page, 'ماشین‌حساب سود');
+    await page.$eval('main a[href*="tab=catalog"]', link => (link as HTMLElement).click());
+    await waitForCatalog(page);
+    await waitShowcaseSwitch(page, showcaseProduct, false);
+    await page.select('header select', 'fixture-second-store');
+    await page.waitForFunction(() => document.querySelector('header p')?.textContent === 'فروشگاه دوم');
+    assert.equal(await page.evaluate(label => [...document.querySelectorAll('main button')].some(button => button.textContent?.trim() === label), confirm), false);
+    await page.select('header select', 'fixture-store');
+    await waitShowcaseSwitch(page, showcaseProduct, false);
+    await confirmDraft(page);
+    await waitForNoConfirm(page);
+    const { productsPuts } = await calls(page);
+    assert.equal(productsPuts.length, 1);
+    assert.equal(productsPuts[0].slug, slug);
+  }));
+
+test('a late niche save updates its own store without changing the active one', { timeout: 25000 }, () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=picker&multi-store', 1280, async page => {
+    await waitForCatalog(page);
+    await page.evaluate(() => { (window as FixtureWindow).batch8Fixture.settingsDelayMs = 800; });
+    await clickNiche(page, audio);
+    await page.waitForFunction(() => (window as FixtureWindow).batch8Fixture.settingsInFlight === 1);
+    await page.select('header select', 'fixture-second-store');
+    await page.waitForFunction(() => (window as FixtureWindow).batch8Fixture.settingsInFlight === 0);
+    assert.equal(await page.$eval('header select', picker => (picker as HTMLSelectElement).value), 'fixture-second-store');
+    await page.select('header select', 'fixture-store');
+    await waitForCatalog(page);
+    assert.equal(await chipSelected(page, audio), true);
+  }));
+
+test('search insight only reports adding a product after its store save succeeds', () =>
+  withCatalog('picker', async page => {
+    await page.evaluate(title => {
+      (window as FixtureWindow).batch8Fixture.failNextProductsPut = true;
+      const originalFetch = window.fetch;
+      window.fetch = (input, init) => String(input).includes('/seller/search-insight')
+        ? Promise.resolve(Response.json({ topSearches: [], unmetCatalog: [], unmetInStore: [{
+          term: 'هدفون', searches: 3, zeroResultSearches: 3, catalogMatches: [{ productId: 'drp32-headphone', title }],
+        }] })) : originalFetch(input, init);
+    }, headphone);
+    await page.$eval('aside a[data-section="search-insight"]', link => (link as HTMLElement).click());
+    const add = `button[aria-label="افزودن ${headphone} به ویترین"]`;
+    await page.waitForSelector(add, { visible: true });
+    await page.click(add);
+    await page.waitForFunction(() => document.querySelector('main [role="alert"]')?.textContent?.includes('افزودن کالا انجام نشد'), { timeout: 4000 });
+    await page.click(add);
+    await waitText(page, 'در ویترین');
+    const { productsPuts } = await calls(page);
+    assert.deepEqual(productsPuts, [1, 2].map(() => ({ slug, productIds: [...showcaseIds, 'drp32-headphone'] })));
+  }));

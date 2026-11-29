@@ -111,12 +111,30 @@ export function staleAddedIds(addedIds: string[], eligibleIds: string[]): string
   return addedProductIds(addedIds, eligibleIds);
 }
 
+type ShowcaseDraft = { add: string[]; remove: string[] };
+const emptyShowcaseDraft: ShowcaseDraft = { add: [], remove: [] };
+
+function readShowcaseDraft(key?: string): ShowcaseDraft {
+  if (key) try {
+    const draft = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    if (Array.isArray(draft?.add) && Array.isArray(draft?.remove) &&
+        [...draft.add, ...draft.remove].every(id => typeof id === 'string')) return draft;
+  } catch { /* unavailable or invalid local draft */ }
+  return emptyShowcaseDraft;
+}
+
+function applyShowcaseDraft(saved: string[], draft: ShowcaseDraft): string[] {
+  const removed = new Set(draft.remove);
+  return [...new Set([...saved.filter(id => !removed.has(id)), ...draft.add])];
+}
+
 // Product changes stay in the draft until the seller confirms or cancels.
 export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = ({ initialWorkFilter }) => {
   const {
     products,
     currentStore,
-    setCurrentStore,
+    sellerSession,
+    patchStore,
     updateStoreActiveProducts,
     updateStoreSelectedNiches,
     platformSettings,
@@ -134,7 +152,6 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
   const [showNicheHelp, setShowNicheHelp] = useState(false);
   const [saving, setSaving] = useState(false);
   const [nicheSaving, setNicheSaving] = useState(false);
-  const [confirmBaseline, setConfirmBaseline] = useState<string[] | null>(null);
   const [undoableRemoval, setUndoableRemoval] = useState<string[] | null>(null);
   const [undoSaving, setUndoSaving] = useState(false);
   const [pickerQuery, setPickerQuery] = useState('');
@@ -146,7 +163,6 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
   const [pickerTitleById, setPickerTitleById] = useState<Record<string, string>>({});
   const pickerRequestRef = useRef(0);
   const nicheSavingRef = useRef(false);
-  const suppressPendingResyncRef = useRef(false);
   const productsBusy = saving || undoSaving;
 
   // Fix80: the context catalogue is the UNSCOPED central list, which by
@@ -249,26 +265,17 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
     };
   }, [showExtraSection, storeSlug, pickerQuery, walkRetry]);
 
-  // The context updates optimistically. Keep comparing against the server
-  // baseline until the PUT succeeds or a server read supplies a fresh one.
-  const savedProductIds = confirmBaseline ?? currentStore.activeProductIds ?? [];
+  const savedProductIds = currentStore.activeProductIds ?? [];
   const savedNicheIds = currentStore.selectedNicheIds || [];
-
-  const [pendingProductIds, setPendingProductIds] = useState<string[]>(savedProductIds);
+  const draftKey = sellerSession?.storeId && currentStore.id ? `sellersho:showcase-draft:${JSON.stringify([sellerSession.storeId, currentStore.id])}` : undefined;
+  const [showcaseDraft, setShowcaseDraft] = useState(() => readShowcaseDraft(draftKey));
+  const pendingProductIds = applyShowcaseDraft(savedProductIds, showcaseDraft);
   const [pendingNicheIds, setPendingNicheIds] = useState<string[]>(savedNicheIds);
-
-  // Re-sync the draft only when the SAVED values actually change (e.g. after
-  // a confirm persists), never on unrelated store updates.
-  const savedProductsKey = savedProductIds.join(',');
+  const editProducts = (update: (ids: string[]) => string[]) => setShowcaseDraft(previous => {
+    const next = update(applyShowcaseDraft(savedProductIds, previous));
+    return { add: addedProductIds(next, savedProductIds), remove: removedProductIds(savedProductIds, next) };
+  });
   const savedNichesKey = savedNicheIds.join(',');
-  useEffect(() => {
-    if (confirmBaseline !== null) return;
-    if (suppressPendingResyncRef.current) {
-      suppressPendingResyncRef.current = false;
-      return;
-    }
-    setPendingProductIds(savedProductIds);
-  }, [savedProductsKey, confirmBaseline]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setPendingNicheIds(savedNicheIds); }, [savedNichesKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const productDiffCount =
@@ -277,8 +284,12 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
   const hasChanges = productDiffCount > 0;
 
   useEffect(() => {
-    if (saving && !hasChanges) setSaving(false);
-  }, [saving, hasChanges]);
+    if (!draftKey) return;
+    try {
+      if (hasChanges) sessionStorage.setItem(draftKey, JSON.stringify(showcaseDraft));
+      else sessionStorage.removeItem(draftKey);
+    } catch { /* the in-memory draft still works */ }
+  }, [draftKey, hasChanges, showcaseDraft]);
 
   const toggleNiche = async (nicheId: string) => {
     if (nicheSavingRef.current || productsBusy) return;
@@ -302,7 +313,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
       const returned = await storeApi.saveStoreSettings(currentStore.slug, { selectedNicheIds: next });
       const selected = returned.selectedNicheIds ?? next;
       setPendingNicheIds(selected);
-      updateStoreSelectedNiches(selected);
+      patchStore(currentStore.id, { selectedNicheIds: selected });
     } catch {
       setPendingNicheIds(serverAcked);
       error('ذخیره نیچ انجام نشد؛ دوباره تلاش کن');
@@ -314,7 +325,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
 
   const toggleProductSelect = (id: string) => {
     if (productsBusy) return;
-    setPendingProductIds((prev) =>
+    editProducts((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
   };
@@ -322,7 +333,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
   const pickerRows = pickerResults.filter((product) => !pendingProductIds.includes(product.id));
   const addPickerProduct = ({ id, title }: SellerProductCandidate) => {
     if (productsBusy) return;
-    setPendingProductIds((previous) => previous.includes(id) ? previous : [...previous, id]);
+    editProducts((previous) => previous.includes(id) ? previous : [...previous, id]);
     setPickerTitleById((previous) => ({ ...previous, [id]: title }));
   };
 
@@ -331,13 +342,12 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
     return owned.find((store) => store.id === currentStore.id);
   };
 
-  const restoreProducts = async (preserveDraft: boolean) => {
+  const restoreProducts = async () => {
     try {
       const freshStore = await findOwnedStore();
       if (!freshStore) return false;
-      suppressPendingResyncRef.current = preserveDraft;
-      setCurrentStore(freshStore);
-      return true;
+      patchStore(currentStore.id, { activeProductIds: freshStore.activeProductIds });
+      return freshStore.activeProductIds ?? [];
     } catch {
       return false;
     }
@@ -357,7 +367,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
   const dropStaleProducts = (stale: string[]) => {
     if (!stale.length) return;
     const staleIds = new Set(stale);
-    setPendingProductIds((previous) => previous.filter((id) => !staleIds.has(id)));
+    setShowcaseDraft(draft => ({ ...draft, add: draft.add.filter(id => !staleIds.has(id)) }));
     for (const id of staleIds) {
       const title = pickerTitleById[id] ?? displayProducts.find((product) => product.id === id)?.title ?? id;
       error(`«${title}» دیگر قابل افزودن نیست و از تغییرات حذف شد`);
@@ -369,9 +379,6 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
     setSaving(true);
     const savedBefore = [...savedProductIds];
     const pendingBefore = [...pendingProductIds];
-    const previousBaseline = confirmBaseline;
-    setConfirmBaseline(savedBefore);
-    let baselineAfterSave: string[] | null = previousBaseline;
     try {
       const added = addedProductIds(pendingBefore, savedBefore);
       const stale = await revalidateAddedProducts(added);
@@ -383,19 +390,22 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
 
       const result = await updateStoreActiveProducts(remaining);
       if (result.ok) {
-        baselineAfterSave = null;
+        setShowcaseDraft(emptyShowcaseDraft);
         setUndoableRemoval(removed.length > 0 ? removed : null);
         if (shouldRefetchCatalogAfterConfirm(remainingDiff, result)) setWalkRetry((n) => n + 1);
       } else {
-        // If the rollback read fails, the context still has the optimistic
-        // list. Retain the acknowledged baseline here so the draft can retry.
-        baselineAfterSave = await restoreProducts(true) ? null : savedBefore;
+        const stored = await restoreProducts();
+        if (stored && stored.length === remaining.length && remaining.every(id => stored.includes(id))) {
+          setShowcaseDraft(emptyShowcaseDraft);
+          setUndoableRemoval(removed.length > 0 ? removed : null);
+          setWalkRetry(value => value + 1);
+          return;
+        }
         const newlyStale = (await revalidateAddedProducts(added)).filter((id) => remaining.includes(id));
         dropStaleProducts(newlyStale);
         if (!newlyStale.length) error('ذخیره کالاها انجام نشد؛ دوباره تلاش کن');
       }
     } finally {
-      setConfirmBaseline(baselineAfterSave);
       setSaving(false);
     }
   };
@@ -409,11 +419,10 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
       const union = unionUndoProductIds(freshStore.activeProductIds || [], undoableRemoval);
       const result = await updateStoreActiveProducts(union);
       if (!result.ok) {
-        if (await restoreProducts(false)) setConfirmBaseline(null);
+        await restoreProducts();
         error('بازگردانی انجام نشد؛ دوباره تلاش کن');
         return;
       }
-      setConfirmBaseline(null);
       setWalkRetry((n) => n + 1);
       setUndoableRemoval(null);
       success('کالاهای حذف‌شده بازگردانده شدند');
@@ -425,7 +434,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
   };
 
   const handleCancel = () => {
-    setPendingProductIds(savedProductIds);
+    setShowcaseDraft(emptyShowcaseDraft);
     setPendingNicheIds(savedNicheIds);
     setSaving(false);
   };
@@ -869,6 +878,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
                 {productDiffCount > 0 ? `${toPersianDigits(productDiffCount)} تغییر در انتظار ذخیره` : 'تغییر در انتظار ذخیره'}
               </span>
             </div>
+            {draftKey && <p className="text-xs leading-5 text-slate-600">پیش‌نویس این فروشگاه در همین برگه می‌ماند.</p>}
             <div className="flex items-center gap-2">
               <button
                 type="button"

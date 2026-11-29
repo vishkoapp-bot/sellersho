@@ -1980,7 +1980,7 @@ func handleStoreReturns(w http.ResponseWriter, r *http.Request, ctx context.Cont
 		http.Error(w, `{"error":"Invalid limit"}`, http.StatusBadRequest)
 		return
 	}
-	page, err := orderRepo.ListCustomerReturnsByStorePage(ctx, storeID, opts)
+	page, err := orderRepo.GetSellerReturnsPage(ctx, storeID, opts, r.URL.Query().Get("q"))
 	if err != nil {
 		if isInvalidCursorError(err) {
 			http.Error(w, `{"error":"cursor is invalid"}`, http.StatusBadRequest)
@@ -1989,11 +1989,7 @@ func handleStoreReturns(w http.ResponseWriter, r *http.Request, ctx context.Cont
 		writeInternalError(w, err)
 		return
 	}
-	returns := page.Items
-	if returns == nil {
-		returns = []repository.CustomerReturn{}
-	}
-	json.NewEncoder(w).Encode(map[string]interface{}{"returns": returns, "nextCursor": page.NextCursor, "hasMore": page.HasMore, "limit": page.Limit})
+	json.NewEncoder(w).Encode(map[string]interface{}{"returns": page.Items, "nextCursor": page.NextCursor, "hasMore": page.HasMore, "limit": page.Limit})
 }
 
 // handleWarehousesReturns serves GET /api/v1/warehouses/returns (D10)

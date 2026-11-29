@@ -37,23 +37,38 @@ export const SellerDomainsPanel: React.FC<{ slug: string; storeId: string }> = (
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [refreshError, setRefreshError] = useState(false);
+  const [refreshAttempt, setRefreshAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
+    setLoading(true);
     void apiRequest('/seller/domains', { auth: true, signal: controller.signal })
-      .then(rows => { if (!controller.signal.aborted) setDomains(normalizeDomainRows(rows)); })
-      .catch(err => { if (!controller.signal.aborted) setError(err.message); });
+      .then(rows => {
+        if (controller.signal.aborted) return;
+        setDomains(normalizeDomainRows(rows));
+        setRefreshError(false);
+      })
+      .catch(() => { if (!controller.signal.aborted) setRefreshError(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [slug]);
+  }, [refreshAttempt, slug]);
 
-  const run = async (action: () => Promise<unknown>, message: string) => {
+  const refresh = () => {
+    setLoading(true);
+    setRefreshAttempt(attempt => attempt + 1);
+  };
+
+  const run = async (action: () => Promise<void>, message: string) => {
+    if (busy || loading) return;
     setBusy(true);
     setError('');
     setNotice('');
     try {
       await action();
-      setDomains(normalizeDomainRows(await apiRequest('/seller/domains', { auth: true })));
       setNotice(message);
+      refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'درخواست انجام نشد.');
     } finally {
@@ -63,11 +78,23 @@ export const SellerDomainsPanel: React.FC<{ slug: string; storeId: string }> = (
 
   const registerDomain = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy || !name.trim()) return;
+    if (!name.trim()) return;
     void run(async () => {
-      await apiRequest('/seller/domains', { method: 'POST', auth: true, body: JSON.stringify({ slug, domain: name.trim() }) });
+      const response = await apiRequest<Domain>('/seller/domains', { method: 'POST', auth: true, body: JSON.stringify({ slug, domain: name.trim() }) });
+      const [domain] = normalizeDomainRows([response]);
+      if (domain?.storeId !== storeId || !domain.verificationToken) throw new Error('پاسخ ثبت دامنه کامل نیست. فهرست دامنه‌ها را بررسی کن.');
+      setDomains(previous => [domain, ...previous.filter(row => row.domain !== domain.domain)]);
       setName('');
     }, 'درخواست دامنه ثبت شد.');
+  };
+
+  const changeDomain = (domain: Domain, verify: boolean) => {
+    const path = `/seller/domains/${encodeURIComponent(domain.domain)}${verify ? '/verify' : ''}`;
+    void run(async () => {
+      const response = await apiRequest<{ success: boolean }>(path, { method: verify ? 'POST' : 'DELETE', auth: true });
+      if (!response?.success) throw new Error('پاسخ درخواست دامنه کامل نیست. فهرست دامنه‌ها را بررسی کن.');
+      setDomains(previous => previous.map(row => row.domain === domain.domain ? { ...row, status: verify ? 'active' : 'disabled' } : row));
+    }, verify ? 'DNS تأیید شد؛ دامنه آمادهٔ دریافت گواهی است.' : 'دامنه غیرفعال شد.');
   };
 
   return (
@@ -82,12 +109,19 @@ export const SellerDomainsPanel: React.FC<{ slug: string; storeId: string }> = (
         <form onSubmit={registerDomain} className="max-w-xl space-y-1.5">
           <label htmlFor={domainInputId} className="block text-sm font-bold text-slate-800">نام دامنه</label>
           <div className="flex flex-wrap items-center gap-2">
-            <input id={domainInputId} dir="ltr" placeholder="shop.example.com" value={name} onChange={e => setName(e.target.value)} required autoComplete="off" className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm focus-visible:ring-2 focus-visible:ring-brand" />
-            <button type="submit" disabled={busy || !name.trim()} className="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">ثبت دامنه</button>
+            <input id={domainInputId} dir="ltr" placeholder="shop.example.com" value={name} onChange={e => setName(e.target.value)} disabled={busy} required autoComplete="off" className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm focus-visible:ring-2 focus-visible:ring-brand" />
+            <button type="submit" disabled={busy || loading || !name.trim()} className="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">ثبت دامنه</button>
           </div>
         </form>
         {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
         {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
+        {loading && <p role="status" className="text-sm text-slate-600">در حال بارگذاری دامنه‌ها…</p>}
+        {refreshError && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <p role="alert" className="text-rose-700">به‌روزرسانی فهرست دامنه‌ها انجام نشد.</p>
+            <button type="button" onClick={refresh} disabled={loading || busy} className="min-h-11 rounded-xl px-3 font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40">تلاش مجدد</button>
+          </div>
+        )}
         {domains.filter(domain => domain.storeId === storeId).map(domain => (
           <div key={domain.domain} className="space-y-3 rounded-xl border border-slate-100 bg-slate-50 p-3 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -105,8 +139,8 @@ export const SellerDomainsPanel: React.FC<{ slug: string; storeId: string }> = (
                   <p>گواهی HTTPS با اولین بازدید امن صادر و خودکار تمدید می‌شود.</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={busy || !domain.approved} onClick={() => void run(() => apiRequest(`/seller/domains/${encodeURIComponent(domain.domain)}/verify`, { method: 'POST', auth: true }), 'DNS تأیید شد؛ دامنه آمادهٔ دریافت گواهی است.')} className="min-h-11 rounded-xl border border-brand-border px-3 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40">بررسی DNS</button>
-                  <button type="button" disabled={busy} onClick={() => void run(() => apiRequest(`/seller/domains/${encodeURIComponent(domain.domain)}`, { method: 'DELETE', auth: true }), 'دامنه غیرفعال شد.')} className="min-h-11 rounded-xl px-3 text-xs font-bold text-rose-700 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-600 disabled:opacity-40">غیرفعال‌کردن</button>
+                  <button type="button" disabled={busy || loading || !domain.approved} onClick={() => changeDomain(domain, true)} className="min-h-11 rounded-xl border border-brand-border px-3 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40">بررسی DNS</button>
+                  <button type="button" disabled={busy || loading} onClick={() => changeDomain(domain, false)} className="min-h-11 rounded-xl px-3 text-xs font-bold text-rose-700 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-600 disabled:opacity-40">غیرفعال‌کردن</button>
                 </div>
               </>
             )}

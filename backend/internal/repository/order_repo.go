@@ -299,9 +299,17 @@ func (r *OrderRepository) GetOrderByTrackingCode(ctx context.Context, code strin
 // seq-scan all order_items; the Step-0 (order_id) index brings that to
 // ~0.3 ms). PERF-02 Step 3.
 func (r *OrderRepository) GetOrdersByStoreIDPage(ctx context.Context, storeID string, opts ListPageOptions, work ...string) (ListPage[domain.Order], error) {
+	filter := ""
+	if len(work) != 0 {
+		filter = work[0]
+	}
+	return r.GetSellerOrdersPage(ctx, storeID, opts, filter, "")
+}
+
+func (r *OrderRepository) GetSellerOrdersPage(ctx context.Context, storeID string, opts ListPageOptions, work, search string) (ListPage[domain.Order], error) {
 	limit := NormalizeListLimit(opts.Limit)
 	query := "SELECT " + orderSelectColumns + " FROM orders WHERE store_id = $1"
-	if len(work) != 0 && work[0] == "follow-up" {
+	if work == "follow-up" {
 		query += " AND " + sellerOrderFollowUpSQL
 	}
 	args := []interface{}{storeID}
@@ -312,6 +320,10 @@ func (r *OrderRepository) GetOrdersByStoreIDPage(ctx context.Context, storeID st
 		}
 		query += " AND (created_at, id) < ($2::timestamptz, $3::text)"
 		args = append(args, cursorAt, cursorID)
+	}
+	if search = strings.TrimSpace(search); search != "" {
+		query += " AND " + sellerSearchPredicate(len(args)+1, "order_number", "tracking_code", "tracking_number", "customer_city")
+		args = append(args, search)
 	}
 	query += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args)+1)
 	args = append(args, limit+1)
@@ -759,7 +771,7 @@ func (r *OrderRepository) loadItemsByOrderIDs(ctx context.Context, orderIDs []st
 		args = append(args, id)
 	}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT oi.id, oi.order_id, oi.product_id, COALESCE(p.title, ''), oi.quantity,
+		SELECT oi.id, oi.order_id, oi.product_id, COALESCE(NULLIF(to_jsonb(oi)->>'product_title_snapshot', ''), p.title, ''), oi.quantity,
 		       oi.wholesale_cost, oi.platform_fee, oi.seller_margin, oi.final_unit_price, COALESCE(oi.discount_amount, 0),
 		       oi.variant_id, oi.variant_name, oi.variant_spnc, COALESCE(to_jsonb(oi)->>'pricing_policy_version', 'legacy-unversioned')
 		FROM order_items oi

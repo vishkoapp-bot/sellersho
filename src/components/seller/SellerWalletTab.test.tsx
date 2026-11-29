@@ -100,7 +100,7 @@ test('wallet shows loading until the balance arrives, without flashing unavailab
 }));
 
 test('wallet shows its balance load error without the below-floor message', () => withPage('&balanceFailure', async page => {
-  await page.waitForFunction(() => document.body.textContent?.includes('Fixture balance failure'));
+  await page.waitForFunction(() => document.body.textContent?.includes('دریافت دوبارهٔ موجودی'));
   const text = await page.$eval('body', el => el.textContent ?? '');
   assert.ok(!text.includes(unavailable));
   assert.ok(!text.includes('در حال دریافت موجودی…'));
@@ -152,3 +152,72 @@ test('wallet mock mode uses the inclusive 500,000 floor', async () => {
     assert.match(await page.$eval('body', el => el.textContent ?? ''), /کمترین برداشت: ۵۰۰٬۰۰۰ تومان/);
   });
 });
+
+test('wallet retries failed payout and withdrawal histories independently', () => withPage('&failPayoutRead&failEarlyRead', async page => {
+  await page.waitForFunction(() => document.body.textContent?.includes('دریافت سوابق برداشت زودهنگام انجام نشد.'), { timeout: 3000 });
+  assert.doesNotMatch(await page.$eval('body', el => el.textContent ?? ''), /هنوز برداشت زودهنگامی ثبت نشده است/);
+  await page.evaluate(() => {
+    const details = document.querySelector('details')!;
+    details.open = true;
+    Array.from(details.querySelectorAll('button')).find(button => button.textContent?.includes('پول در راه حساب بانکی‌ات'))?.click();
+  });
+  await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent?.includes('دریافت وضعیت واریزها انجام نشد.'), { timeout: 3000 });
+  assert.doesNotMatch(await page.$eval('dialog[open]', el => el.textContent ?? ''), /واریزی در راه نداری/);
+  await page.click('dialog[open] [role="alert"] button');
+  await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent?.includes('واریزی در راه نداری.'), { timeout: 3000 });
+  await page.keyboard.press('Escape');
+  await page.click('section[aria-labelledby="seller-early-withdrawals"] [role="alert"] button');
+  await page.waitForFunction(() => document.body.textContent?.includes('هنوز برداشت زودهنگامی ثبت نشده است.'), { timeout: 3000 });
+}));
+
+test('wallet keeps the newly selected store history when the prior read resolves later', () => withPage('&deferEarlyRead', async page => {
+  await page.waitForFunction(() => (window as any).sellerMoney.earlyReads().length === 1);
+  await page.evaluate(() => (window as any).sellerMoney.select('b'));
+  await page.waitForFunction(() => (window as any).sellerMoney.earlyReads().length === 2);
+  await page.evaluate(() => (window as any).sellerMoney.resolveEarlyRead(1, 2345678));
+  await page.waitForFunction(() => document.body.textContent?.includes('۲٬۳۴۵٬۶۷۸'), { timeout: 3000 });
+  await page.evaluate(async () => {
+    (window as any).sellerMoney.resolveEarlyRead(0, 3456789);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  const text = await page.$eval('body', elem => elem.textContent ?? '');
+  assert.match(text, /۲٬۳۴۵٬۶۷۸/);
+  assert.doesNotMatch(text, /۳٬۴۵۶٬۷۸۹/);
+}));
+
+test('wallet previews the fee using the server’s whole-toman truncation', () => withPage('&balance=1500000', async page => {
+  await page.waitForSelector(amountInput);
+  await page.type(amountInput, '1000010');
+  const text = await page.$eval('form', elem => elem.textContent ?? '');
+  assert.match(text, /کارمزد برداشت زودهنگام \(۵٪\): ۵۰٬۰۰۰ تومان/);
+  assert.match(text, /مبلغ خالص دریافتی: ۹۵۰٬۰۱۰ تومان/);
+}));
+
+test('wallet replays the same withdrawal after its first response is lost', () => withPage('&balance=1500000&loseWithdrawalResponse', async page => {
+  await page.waitForSelector(amountInput);
+  await page.type(amountInput, '1400000');
+  await page.type(shabaInput, 'IR060170000000000000000000');
+  await page.click('form button[type="submit"]');
+  await page.waitForFunction(() => document.querySelector('[role="alert"]')?.textContent?.includes('نتیجهٔ ثبت درخواست برداشت هنوز مشخص نیست.'), { timeout: 3000 });
+  await page.waitForFunction(selector => (document.querySelector(selector) as HTMLInputElement | null)?.max === '100000', { timeout: 3000 }, amountInput);
+  assert.equal(await page.$eval(amountInput, el => (el as HTMLInputElement).readOnly), true);
+  await page.evaluate(() => {
+    Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'پیگیری همین درخواست')?.click();
+  });
+  await page.waitForFunction(() => document.body.textContent?.includes('درخواست برداشت ثبت شد و در انتظار بررسی است.'), { timeout: 3000 });
+  const outcome = await page.evaluate(() => ({
+    keys: (window as any).sellerMoney.withdrawalKeys(),
+    recorded: (window as any).sellerMoney.recordedWithdrawals(),
+  }));
+  assert.equal(outcome.recorded, 1);
+  assert.equal(outcome.keys.length, 2);
+  assert.ok(outcome.keys[0]);
+  assert.equal(outcome.keys[0], outcome.keys[1]);
+}));
+
+test('wallet reports a confirmed transfer on its linked early withdrawal', () => withPage('&transferredEarlyWithdrawal', async page => {
+  await page.waitForFunction(() => document.querySelector('section[aria-labelledby="seller-early-withdrawals"] li')?.textContent?.includes('واریز شد'), { timeout: 3000 });
+  const history = await page.$eval('section[aria-labelledby="seller-early-withdrawals"] li', item => item.textContent ?? '');
+  assert.match(history, /۱٬۲۳۴٬۵۶۷/);
+  assert.doesNotMatch(history, /در انتظار واریز/);
+}));

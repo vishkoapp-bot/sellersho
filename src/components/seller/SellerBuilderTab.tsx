@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { StoreSocialLinks } from '../../types';
+import { isMockMode } from '../../services/apiClient';
+import { storeApi } from '../../services/storeApi';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { Layout, Check, Palette, Eye, Share2, ChevronDown } from 'lucide-react';
 
@@ -19,8 +21,8 @@ interface Props {
 // Everything below the banner (themes, colours, sections, social links) is
 // live's old page, kept verbatim where the bundle proves it.
 export const SellerBuilderTab: React.FC<Props> = ({ onOpenStorefront, onNavigateTab }) => {
-  const { currentStore, updateStoreSocialLinks, updateStoreBuilderConfig } = useStore();
-  const { success } = useToast();
+  const { currentStore, patchStore } = useStore();
+  const { success, error } = useToast();
   const [showOldSettings, setShowOldSettings] = useState(false);
   const [selectedTheme, setSelectedTheme] = useState(currentStore.builderConfig?.selectedTheme || 'digital');
   const [accentColor, setAccentColor] = useState(currentStore.builderConfig?.accentColor || '#5d44f8');
@@ -42,6 +44,7 @@ export const SellerBuilderTab: React.FC<Props> = ({ onOpenStorefront, onNavigate
     bale: currentStore.builderConfig?.socialLinks?.bale || '',
   }));
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const themes = [
     { id: 'digital', name: 'دیجیتال و گجت', desc: 'مناسب هندزفری، پاوربانک و اکسسوری' },
@@ -57,17 +60,31 @@ export const SellerBuilderTab: React.FC<Props> = ({ onOpenStorefront, onNavigate
     setWidgets(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const handleSave = () => {
-    updateStoreBuilderConfig({
+  const handleSave = async () => {
+    if (saving) return;
+    setSaving(true);
+    setSaved(false);
+    const builderConfig = {
       selectedTheme,
       accentColor,
       widgets,
       socialLinks,
-    }, true);
-    updateStoreSocialLinks(socialLinks);
-    setSaved(true);
-    success('تنظیمات ذخیره شد.');
-    setTimeout(() => setSaved(false), 2000);
+      publishedAt: new Date().toLocaleDateString('fa-IR'),
+    };
+    try {
+      if (!isMockMode()) {
+        const savedStore = await storeApi.saveStoreSettings(currentStore.slug, { builderConfig });
+        if (savedStore?.id !== currentStore.id || !savedStore.builderConfig) throw new Error('Invalid builder settings response');
+      }
+      patchStore(currentStore.id, { builderConfig });
+      setSaved(true);
+      success('تنظیمات ذخیره شد.');
+      setTimeout(() => setSaved(false), 2000);
+    } catch {
+      error('ذخیره انجام نشد. دوباره تلاش کن.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -91,7 +108,7 @@ export const SellerBuilderTab: React.FC<Props> = ({ onOpenStorefront, onNavigate
         <ChevronDown aria-hidden="true" className={`size-4 shrink-0 text-brand-deep ${showOldSettings ? 'rotate-180' : ''}`} strokeWidth={1.5} />
       </button>
 
-      <div id="seller-builder-legacy" hidden={!showOldSettings} className="space-y-3.5">
+      <fieldset id="seller-builder-legacy" hidden={!showOldSettings} disabled={saving} className="min-w-0 space-y-3.5">
         {/* Live "توجه" note for the old page. */}
         <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-[11px] text-amber-800 leading-relaxed">
           <strong>توجه:</strong> تنظیمات این بخش فعلاً روی ویترین زنده اعمال نمی‌شود؛ ظاهر فروشگاه شما از تب «ظاهر فروشگاه» مدیریت می‌شود. مقادیر این صفحه فقط ذخیره می‌شوند.
@@ -243,9 +260,9 @@ export const SellerBuilderTab: React.FC<Props> = ({ onOpenStorefront, onNavigate
         <div className="flex items-center gap-2">
           <button
             onClick={handleSave}
-            className="flex-1 py-3 min-h-[48px] bg-[#007dfa] hover:bg-blue-600 text-white font-bold text-xs rounded-xl shadow-xs transition-all"
+            className="flex-1 py-3 min-h-[48px] bg-[#007dfa] hover:bg-blue-600 text-white font-bold text-xs rounded-xl shadow-xs transition-all disabled:opacity-50"
           >
-            {saved ? 'ذخیره شد ✓' : 'ذخیره تنظیمات'}
+            {saving ? 'در حال ذخیره…' : saved ? 'ذخیره شد ✓' : 'ذخیره تنظیمات'}
           </button>
           <button
             onClick={onOpenStorefront}
@@ -255,7 +272,7 @@ export const SellerBuilderTab: React.FC<Props> = ({ onOpenStorefront, onNavigate
             <span>مشاهده فروشگاه</span>
           </button>
         </div>
-      </div>
+      </fieldset>
     </div>
   );
 };

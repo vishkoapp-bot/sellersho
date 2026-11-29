@@ -35,11 +35,14 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
   const [searchError, setSearchError] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
   const [shipment, setShipment] = useState<{ orderId: string; info: OrderShippingInfo } | null>(null);
+  const [shippingError, setShippingError] = useState(false);
+  const [shippingAttempt, setShippingAttempt] = useState(0);
+  const effectiveRole = viewerRole ?? (activeView === 'seller_dashboard' ? 'seller' : 'customer');
+  const isSeller = effectiveRole === 'seller';
   const storeOrders = orders.filter(order => order.storeId === currentStore.id);
-  const current = searchError ? null : trackingOrder?.storeId === currentStore.id ? trackingOrder : (storeOrders[0] ?? null);
+  const current = searchError ? null : trackingOrder?.storeId === currentStore.id ? trackingOrder : (isSeller ? null : storeOrders[0] ?? null);
   const currentOrderId = current?.id;
   const shippingInfo = shipment && shipment.orderId === currentOrderId ? shipment.info : null;
-  const effectiveRole = viewerRole ?? (activeView === 'seller_dashboard' ? 'seller' : 'customer');
   const isMaskedForViewer = effectiveRole === 'seller' || effectiveRole === 'public';
 
   useEffect(() => {
@@ -54,7 +57,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
   }, [isTrackingModalOpen, currentStore.id]);
 
   useEffect(() => {
-    if (!isTrackingModalOpen || !isAuthenticated) {
+    if (!isTrackingModalOpen || !isAuthenticated || isSeller) {
       setOrdersLoading(false);
       return;
     }
@@ -62,23 +65,25 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
     setOrdersLoading(true);
     void loadOrdersRef.current().finally(() => { if (active) setOrdersLoading(false); });
     return () => { active = false; };
-  }, [isTrackingModalOpen, isAuthenticated]);
+  }, [isTrackingModalOpen, isAuthenticated, isSeller]);
 
   useEffect(() => {
     if (!isTrackingModalOpen || !currentOrderId) return;
     let active = true;
     setShipment(null);
+    setShippingError(false);
     orderApi.getOrderShipping(currentOrderId).then(info => {
       if (active && info) setShipment({ orderId: currentOrderId, info });
-    }).catch(() => {});
+    }).catch(() => { if (active) setShippingError(true); });
     return () => { active = false; };
-  }, [isTrackingModalOpen, currentOrderId]);
+  }, [isTrackingModalOpen, currentOrderId, shippingAttempt]);
 
   if (!isTrackingModalOpen) return null;
 
   const close = () => {
     if (dialog.current?.open) dialog.current.close();
     returnFocus.current?.focus({ preventScroll: true });
+    if (isSeller) setTrackingOrder(null);
     setIsTrackingModalOpen(false);
   };
   const search = (event: React.FormEvent<HTMLFormElement>) => {
@@ -118,7 +123,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
         </header>
 
         <div className="tracking-content">
-          <form className="tracking-search" onSubmit={search}>
+          {!isSeller && <form className="tracking-search" onSubmit={search}>
             <label htmlFor={inputId}>کد رهگیری</label>
             <div className="tracking-search-row">
               <input id={inputId} name="tracking-code" type="text" dir="ltr" autoComplete="off" spellCheck={false}
@@ -130,7 +135,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
               </button>
             </div>
             <p id={helpId}>کد درج‌شده در رسید سفارش این فروشگاه را وارد کنید.</p>
-          </form>
+          </form>}
 
           {searchError ? (
             <div className="tracking-notice tracking-notice--error" role="alert">
@@ -141,21 +146,21 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
             <>
               <section className="tracking-card" aria-label="خلاصه سفارش">
                 <dl className="tracking-facts">
-                  <Fact label="کد رهگیری"><bdi>{current.trackingCode || 'هنوز صادر نشده'}</bdi></Fact>
+                  <Fact label={isSeller ? 'کد پیگیری سفارش' : 'کد رهگیری'}><bdi>{current.trackingCode || 'هنوز صادر نشده'}</bdi></Fact>
                   <Fact label="فروشگاه">{current.storeName}</Fact>
                   <Fact label="گیرنده">{recipient}</Fact>
                   <Fact label="مبلغ سفارش">{formatPrice(current.payableAmount)} تومان</Fact>
                 </dl>
               </section>
 
-              <TrackingTimeline status={current.status} />
+              <TrackingTimeline status={isSeller && shippingInfo?.status ? shippingInfo.status : current.status} />
 
               {shippingInfo && (
                 <section className="tracking-card" aria-label="مشخصات ارسال">
                   <h3>مشخصات ارسال</h3>
                   <dl className="tracking-facts">
-                    {shippingInfo.carrier && <Fact label="شرکت حمل">{shippingInfo.carrier}</Fact>}
-                    {shippingInfo.trackingNumber && <Fact label="شماره مرسوله"><bdi>{shippingInfo.trackingNumber}</bdi></Fact>}
+                    {(shippingInfo.carrier || shippingInfo.shipment?.carrier) && <Fact label="شرکت حمل">{shippingInfo.carrier || shippingInfo.shipment?.carrier}</Fact>}
+                    {(shippingInfo.trackingNumber || shippingInfo.shipment?.trackingNumber) && <Fact label="شماره مرسوله"><bdi>{shippingInfo.trackingNumber || shippingInfo.shipment?.trackingNumber}</bdi></Fact>}
                     {shippingInfo.boxSize && <Fact label="اندازه بسته">{shippingInfo.boxSize}</Fact>}
                     {shippingInfo.weightGrams != null && <Fact label="وزن">{toPersianDigits(shippingInfo.weightGrams)} گرم</Fact>}
                     {shippingInfo.packedAt && <Fact label="زمان بسته‌بندی">{shippingInfo.packedAt}</Fact>}
@@ -164,6 +169,12 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
                   </dl>
                 </section>
               )}
+              {isSeller && !shippingInfo && (shippingError ? (
+                <div className="tracking-notice tracking-notice--error" role="alert">
+                  <span>دریافت اطلاعات مرسوله انجام نشد.</span>
+                  <button type="button" className="tracking-secondary" onClick={() => setShippingAttempt(attempt => attempt + 1)}>تلاش دوباره</button>
+                </div>
+              ) : <p className="tracking-empty" role="status">در حال دریافت اطلاعات مرسوله…</p>)}
 
               {feedback && <p className={`tracking-notice ${feedback.error ? 'tracking-notice--error' : ''}`}
                 role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
@@ -189,6 +200,8 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
                 </section>
               )}
             </>
+          ) : isSeller ? (
+            <p className="tracking-empty" role="status">سفارشی برای پیگیری در فروشگاه فعال انتخاب نشده است.</p>
           ) : ordersLoading ? (
             <p className="tracking-empty" role="status">در حال بارگذاری سفارش‌ها…</p>
           ) : (

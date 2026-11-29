@@ -113,6 +113,7 @@ export interface SellerSession {
 }
 
 export interface StoreContextType {
+  patchStore: (storeId: string, patch: Partial<Store>) => void;
   // Consumer components render only after the provider has selected a store.
   currentStore: Store;
   setCurrentStore: (store: Store) => void;

@@ -1,30 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveSubscriptionPlans, resolvePlanFeatures, resolveTrialQuota } from './SellerSubscriptionTab';
+import * as subscriptionTab from './SellerSubscriptionTab';
 import type { PlatformSettings, SubscriptionPlan } from '../../types';
+import { sellerMoneyBrowserFixture } from './sellerMoneyBrowserFixture';
 
-// G7 (Batch 3 fix, M-3): the hardening guards as exported pure helpers,
-// pinned on the Batch 1 pattern (SellerDomainsPanel.test.tsx /
-// SellerDiscountTab.test.ts — the tab itself cannot render in this
-// harness, so the exported rule the render hinges on is pinned
-// directly).
-//
-// NOTE — why there is no render test, with file:line evidence: the spec
-// asked for "render SellerSubscriptionTab with currentStore = null,
-// subscriptionPlans = undefined, and a plan with features missing;
-// assert no throw". The currentStore = null case CANNOT be written at
-// tab level: useStore() throws 'A store must be selected before
-// consuming the store context' (src/context/StoreContext.tsx:1343-1345,
-// `if (!store.currentStore) { throw … }`) before the tab body runs,
-// and currentStore is typed non-null
-// (src/context/storeContextTypes.ts:115, `currentStore: Store`). A
-// render test would throw in the hook, not in the tab — it would pin
-// the hook, not the guards. The subscriptionPlans-undefined and
-// features-missing cases ARE pinned here, at the level that can
-// actually throw (the resolvers the tab renders through). The live
-// repro of the exact throwing line (window.__sellershoLastError) and
-// the targeted fix remain the open parent item; this test does not
-// claim to reproduce it.
+const withSubscription = sellerMoneyBrowserFixture('subscription');
+const { resolveSubscriptionPlans, resolvePlanFeatures, resolveTrialQuota } = subscriptionTab;
 
 const plan = (overrides: Partial<SubscriptionPlan> = {}): SubscriptionPlan => ({
   id: 'trial',
@@ -79,3 +60,62 @@ test('resolveTrialQuota returns the configured trial quota, and 25 (the INITIAL_
   assert.equal(resolveTrialQuota(withTrial('x')), 25);
   assert.equal(resolveTrialQuota(withTrial(NaN)), 25);
 });
+
+test('subscription prevents duplicate and competing purchases while awaiting a response', () => withSubscription('', async page => {
+  const firstPurchase = '#seller-subscription-plans + div button';
+  await page.waitForSelector(firstPurchase);
+  await page.evaluate(selector => {
+    const [first, second] = Array.from(document.querySelectorAll<HTMLButtonElement>(selector));
+    first.click();
+    first.click();
+    second.click();
+  }, firstPurchase);
+  await page.waitForFunction(() => (window as any).sellerMoney.serviceRequests().length > 0);
+  assert.deepEqual(await page.$$eval(firstPurchase, buttons => buttons.map(button => (button as HTMLButtonElement).disabled)), [true, true]);
+  assert.deepEqual(await page.evaluate(() => (window as any).sellerMoney.serviceRequests().map((request: { service: string }) => request.service)), ['standard']);
+}));
+
+test('a delayed acknowledgement for the prior store does not reload the newly selected subscription', () => withSubscription('', async page => {
+  await page.click('#seller-subscription-plans + div button');
+  await page.waitForFunction(() => (window as any).sellerMoney.serviceRequests().length === 1);
+  await page.evaluate(() => (window as any).sellerMoney.select('b'));
+  await page.waitForFunction(() => document.body.textContent?.includes('Seller b'));
+  await page.evaluate(async () => {
+    (window as any).sellerMoney.completeService(0);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  assert.match(await page.$eval('body', el => el.textContent ?? ''), /فعال: Seller b/);
+  assert.doesNotMatch(await page.$eval('body', el => el.textContent ?? ''), /اشتراک با موفقیت فعال شد/);
+  await page.evaluate(() => (window as any).sellerMoney.select('a'));
+  await page.waitForFunction(() => document.body.textContent?.includes('اشتراک فعلی: استاندارد'), { timeout: 3000 });
+}));
+
+test('subscription displays the acknowledged purchase without reloading the page', () => withSubscription('', async page => {
+  await page.click('#seller-subscription-plans + div button');
+  await page.waitForFunction(() => (window as any).sellerMoney.serviceRequests().length === 1);
+  await page.evaluate(() => (window as any).sellerMoney.completeService(0));
+  await page.waitForFunction(() => document.body.textContent?.includes('اشتراک فعلی: استاندارد'), { timeout: 3000 });
+  assert.equal(await page.evaluate(() => (window as any).sellerMoney.serviceRequests().length), 1);
+}));
+
+test('only currently entitled VIP stores increase the account store limit', () => {
+  const now = Date.parse('2026-11-29T12:00:00Z');
+  assert.equal(subscriptionTab.sellerStoreLimit([{ activePlanId: 'vip', planExpiresAt: '2026-11-29T11:59:59Z' }], now), 1);
+  assert.equal(subscriptionTab.sellerStoreLimit([{ activePlanId: 'vip', planExpiresAt: '2026-11-29T12:00:00Z' }], now), 1);
+  assert.equal(subscriptionTab.sellerStoreLimit([{ activePlanId: 'vip', planExpiresAt: '2026-11-29T12:00:01Z' }], now), 10);
+  assert.equal(subscriptionTab.sellerStoreLimit([{ activePlanId: 'vip' }], now), 10);
+});
+
+test('subscription offers renewal for an expired VIP without showing the active VIP store limit', () => withSubscription('&expiredVip', async page => {
+  const initialText = await page.$eval('body', elem => elem.textContent ?? '');
+  assert.match(initialText, /اشتراک پایان‌یافته: طلایی/);
+  assert.match(initialText, /فروشگاه‌ها: ۱ از ۱/);
+  await page.evaluate(() => {
+    Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'تمدید با کیف پول')?.click();
+  });
+  await page.waitForFunction(() => (window as any).sellerMoney.serviceRequests().length === 1, { timeout: 3000 });
+  assert.equal(await page.evaluate(() => (window as any).sellerMoney.serviceRequests()[0].service), 'vip');
+  await page.evaluate(() => (window as any).sellerMoney.completeService(0));
+  await page.waitForFunction(() => document.body.textContent?.includes('اشتراک فعلی: طلایی'), { timeout: 3000 });
+  assert.match(await page.$eval('body', elem => elem.textContent ?? ''), /فروشگاه‌ها: ۱ از ۱۰/);
+}));

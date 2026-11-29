@@ -1,7 +1,11 @@
-import { apiRequest, tokenStore } from './apiClient';
+import { ApiError, apiRequest, tokenStore } from './apiClient';
 import { fingerprintHash, newUuid } from './uuid';
 
 const pending = new Map<string, string>();
+
+export function financeOutcomeUnknown(cause: unknown): boolean {
+  return !(cause instanceof ApiError) || cause.status === 0 || cause.status === 408 || cause.status >= 500;
+}
 
 // Store only an opaque identity and hashes in session storage, never account
 // destinations, money payloads or credentials. An uncertain response retains its

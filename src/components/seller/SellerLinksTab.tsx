@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { buildAdBannerLink, buildStoreReferralLink } from '../../utils/attributionTokens';
@@ -262,26 +262,40 @@ export const encodeQrMatrix = (text: string): boolean[][] => {
 export const SellerLinksTab: React.FC = () => {
   const { currentStore } = useStore();
   const { success, error } = useToast();
-  const [copiedLink, setCopiedLink] = useState(false);
+  const { slug } = currentStore;
+  const [copiedUrl, setCopiedUrl] = useState('');
   const [campaignTag, setCampaignTag] = useState('instagram-bio');
   const [campaigns, setCampaigns] = useState<SellerCampaign[]>([]);
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  useEffect(() => { if (!isMockMode()) storeApi.getSellerCampaigns(currentStore.slug).then(setCampaigns).catch(() => setCampaigns([])); }, [currentStore.slug]);
+  useEffect(() => {
+    if (isMockMode()) return;
+    let cancelled = false;
+    setCampaigns([]);
+    void storeApi.getSellerCampaigns(slug)
+      .then(rows => { if (!cancelled && Array.isArray(rows)) setCampaigns(rows); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [slug]);
 
   const isBannerAd = campaignTag === 'website-banner';
-  const selectedCampaign = campaigns.find((campaign) => campaign.type === (isBannerAd ? 'banner' : 'link') && campaign.status === 'active');
-  const storeUrl = `https://sellershow.ir/store/${currentStore.slug}`;
-  const mainStoreLink = selectedCampaign
-    ? `${buildAdBannerLink(storeUrl, currentStore.slug, campaignTag)}&campaignId=${selectedCampaign.id}`
-    : isBannerAd
-    ? buildAdBannerLink(storeUrl, currentStore.slug, 'website_banner')
-    : buildStoreReferralLink(currentStore.slug, campaignTag);
+  const selectedCampaignId = campaigns.find(campaign => campaign?.type === (isBannerAd ? 'banner' : 'link') && campaign.status === 'active')?.id;
+  const storeUrl = `https://sellershow.ir/store/${slug}`;
+  const mainStoreLink = useMemo(() => {
+    if (selectedCampaignId) return `${buildAdBannerLink(storeUrl, slug, campaignTag)}&campaignId=${encodeURIComponent(selectedCampaignId)}`;
+    if (isBannerAd) return buildAdBannerLink(storeUrl, slug, 'website_banner');
+    return buildStoreReferralLink(slug, campaignTag);
+  }, [campaignTag, isBannerAd, selectedCampaignId, slug, storeUrl]);
+  const copiedLink = copiedUrl === mainStoreLink;
 
-  const copyToClipboard = () => {
-    navigator.clipboard.writeText(mainStoreLink);
-    setCopiedLink(true);
-    success('لینک فروشگاهت کپی شد؛ هر جا خواستی بفرستش.');
-    setTimeout(() => setCopiedLink(false), 2000);
+  const copyToClipboard = async () => {
+    try {
+      await navigator.clipboard.writeText(mainStoreLink);
+      setCopiedUrl(mainStoreLink);
+      success('لینک فروشگاهت کپی شد؛ هر جا خواستی بفرستش.');
+      setTimeout(() => setCopiedUrl(url => url === mainStoreLink ? '' : url), 2000);
+    } catch {
+      error('کپی لینک انجام نشد. می‌توانی آن را از کادر لینک برداری.');
+    }
   };
 
   // Live encodes the PLAIN store URL in the QR (not the campaign link).
@@ -360,7 +374,7 @@ export const SellerLinksTab: React.FC = () => {
               <span>{copiedLink ? 'کپی شد' : 'کپی'}</span>
             </button>
           </div>
-          {!selectedCampaign && isBannerAd && <p className="text-[10px] text-amber-700">برای اینکه کلیک‌های بنرت شمرده شود، اول در بخش «تبلیغات» یک برنامه تبلیغاتی از نوع بنر بساز.</p>}
+          {!selectedCampaignId && isBannerAd && <p className="text-[10px] text-amber-700">برای اینکه کلیک‌های بنرت شمرده شود، اول در بخش «تبلیغات» یک برنامه تبلیغاتی از نوع بنر بساز.</p>}
         </section>
 
         {/* 2. QR Code */}

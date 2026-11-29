@@ -1,19 +1,68 @@
-import React, { useState, useEffect, useId, useRef } from 'react';
+import React, { useState, useEffect, useId, useRef, useCallback } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
-import { storeApi, StoreBalanceResponse, WalletBreakdownResponse, EarlyWithdrawalResponse } from '../../services/storeApi';
-import { isMockMode } from '../../services/apiClient';
+import { storeApi } from '../../services/storeApi';
+import { ApiError, isMockMode } from '../../services/apiClient';
+import { financeOutcomeUnknown } from '../../services/financeOperation';
 import { isValidIranianSheba } from '../../utils/validators';
 import { AccountStatement } from '../common/AccountStatement';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { SupplierResourceState } from '../supplier/SupplierResourceState';
 import { Wallet, ArrowDownToLine, CheckCircle2, Eye, ShieldCheck, Crown, Info } from 'lucide-react';
 
 const panelClass = 'min-w-0 space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5';
 const summaryClass = 'min-h-11 cursor-pointer rounded-lg py-2.5 text-sm font-bold focus-visible:ring-2';
 const fieldClass = 'min-h-11 w-full rounded-xl border border-[#e6e2f0] bg-[#f8f6fc] px-3 text-sm focus:bg-white focus-visible:ring-2 focus-visible:ring-brand';
+const retryClass = 'mt-2 min-h-11 rounded-lg bg-white px-3 text-sm font-bold text-rose-800 focus-visible:ring-2 focus-visible:ring-brand';
+
+type WalletRead<T> = { status: 'loading' | 'failed' } | { status: 'ready'; data: T };
+
+function useWalletRead<T>(enabled: boolean, load: (signal: AbortSignal) => Promise<T>) {
+  const [result, setResult] = useState<WalletRead<T>>({ status: 'loading' });
+  const [version, setVersion] = useState(0);
+  const request = useRef<AbortController | null>(null);
+  const reload = () => {
+    request.current?.abort();
+    setResult({ status: 'loading' });
+    setVersion(previous => previous + 1);
+  };
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    request.current = controller;
+    void load(controller.signal).then(data => {
+      if (!controller.signal.aborted) setResult({ status: 'ready', data });
+    }, () => {
+      if (!controller.signal.aborted) setResult({ status: 'failed' });
+    });
+    return () => controller.abort();
+  }, [enabled, load, version]);
+  return { data: result.status === 'ready' ? result.data : null, status: result.status, reload };
+}
+
+function settlementStatus(status: string) {
+  switch (status) {
+    case 'pending': return 'در انتظار بررسی';
+    case 'approved': return 'تأیید شد، در انتظار واریز';
+    case 'processing': return 'واریز در حال پردازش';
+    case 'rejected': return 'رد شد';
+    case 'transfer_confirmed':
+    case 'completed': return 'واریز شد';
+    default: return 'وضعیت نامشخص';
+  }
+}
+
+function settlementDate(date?: string) {
+  return date && Number.isFinite(Date.parse(date)) ? new Date(date).toLocaleDateString('fa-IR') : undefined;
+}
 
 export const SellerWalletTab: React.FC = () => {
+  const { currentStore } = useStore();
+  return <SellerWalletContent key={`${currentStore.id}:${currentStore.slug}`} />;
+};
+
+const SellerWalletContent: React.FC = () => {
   const {
     currentStore,
     stores,
@@ -22,93 +71,70 @@ export const SellerWalletTab: React.FC = () => {
     requestPayout,
     verifyShebaOwnerName,
     purchaseServiceWithWallet,
+    patchStore,
     formatPrice,
     toPersianDigits,
   } = useStore();
   const { success, error, info } = useToast();
   const [shabaNumber, setShabaNumber] = useState('');
   const [withdrawAmount, setWithdrawAmount] = useState('');
-  const [isVerifying, setIsVerifying] = useState(false);
+  const [submitting, setSubmitting] = useState<'withdrawal' | 'purchase' | null>(null);
+  const inFlight = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [submitted, setSubmitted] = useState(false);
+  const [withdrawalError, setWithdrawalError] = useState('');
+  const [withdrawalUnconfirmed, setWithdrawalUnconfirmed] = useState(false);
+  const [purchaseError, setPurchaseError] = useState('');
+  const [purchaseUnconfirmed, setPurchaseUnconfirmed] = useState(false);
   const [statementRefresh, setStatementRefresh] = useState(0);
   const [breakdownType, setBreakdownType] = useState<'pending' | 'reserved' | null>(null);
   const shabaId = useId();
   const amountId = useId();
   const breakdownTitleId = useId();
-  const [serverBalance, setServerBalance] = useState<StoreBalanceResponse | null>(null);
-  const [balanceLoadFailed, setBalanceLoadFailed] = useState(false);
   const mockMode = isMockMode();
-  // FIX 14: wallet breakdown + early-withdrawal list, wired to the
-  // monthly-settlement endpoints (previously unwired).
-  const [walletBreakdown, setWalletBreakdown] = useState<WalletBreakdownResponse | null>(null);
-  const [breakdownFailedFor, setBreakdownFailedFor] = useState<string | null>(null);
-  const refreshWalletBreakdown = useRef<(() => Promise<void>) | null>(null);
-  const breakdownLoaded = mockMode || (walletBreakdown !== null && walletBreakdown.storeId === currentStore.id);
-  const breakdownFailed = breakdownFailedFor === currentStore.id;
+  const { id: storeId, slug } = currentStore;
+  const readLive = !mockMode && !!storeId && !!slug;
+  const balance = useWalletRead(readLive, useCallback(async signal => {
+    const result = await storeApi.getOwnedBalance(slug, { signal });
+    if (result?.storeId !== storeId || !Number.isSafeInteger(result.availableAmount)) throw new Error('Invalid wallet balance');
+    return result;
+  }, [slug, storeId]));
+  const breakdown = useWalletRead(readLive, useCallback(async signal => {
+    const result = await storeApi.getWalletBreakdown(slug, { signal });
+    if (result?.storeId !== storeId) throw new Error('Invalid wallet breakdown');
+    return result;
+  }, [slug, storeId]));
+  const payoutHistory = useWalletRead(readLive, useCallback(async signal => {
+    const result = await storeApi.getPayouts(slug, { signal });
+    if (result.some(payout => payout.storeId !== storeId)) throw new Error('Invalid store payout');
+    return result;
+  }, [slug, storeId]));
+  const earlyHistory = useWalletRead(readLive, useCallback(async signal => {
+    const result = await storeApi.getEarlyWithdrawals(slug, { signal });
+    if (result.some(withdrawal => withdrawal.storeId !== storeId)) throw new Error('Invalid store withdrawal');
+    return result;
+  }, [slug, storeId]));
+  const serverOrders = useWalletRead(readLive, useCallback(signal => storeApi.getStoreOrders(slug, { signal }), [slug]));
+  const serverBalance = balance.data;
+  const walletBreakdown = breakdown.data;
+  const breakdownLoaded = mockMode || walletBreakdown !== null;
+  const breakdownFailed = breakdown.status === 'failed';
   const minimum = mockMode ? 500000 : (walletBreakdown?.settlementSettings?.earlyWithdrawalMinimumToman ?? 1000000);
   const earlyWithdrawalFeePct = walletBreakdown?.settlementSettings?.earlyWithdrawalFeePct;
-  const [earlyWithdrawals, setEarlyWithdrawals] = useState<EarlyWithdrawalResponse[]>([]);
-  const [serverPayouts, setServerPayouts] = useState<typeof localPayoutRequests>([]);
-  const [serverOrders, setServerOrders] = useState<typeof orders | null>(null);
-  const payoutRequests = isMockMode() ? localPayoutRequests : serverPayouts;
+  const balanceLoadFailed = balance.status === 'failed';
+  const balanceLoaded = mockMode || serverBalance !== null;
+  const earlyWithdrawals = earlyHistory.data ?? [];
 
-  // Fetch real authoritative store balance from server
-  useEffect(() => {
-    if (!mockMode && currentStore.id) {
-      let active = true;
-      setServerBalance(null);
-      setBalanceLoadFailed(false);
-      setEarlyWithdrawals([]);
-      setServerOrders(null);
-      setServerPayouts([]);
-      storeApi.getStoreOrders(currentStore.slug).then(setServerOrders).catch(() => setServerOrders(null));
-      storeApi.getPayouts(currentStore.slug).then(setServerPayouts).catch((err) => error(err.message));
-      storeApi.getOwnedBalance(currentStore.slug)
-        .then((res) => {
-          if (!active) return;
-          if (!res || typeof res.availableAmount !== 'number' || res.storeId !== currentStore.id) {
-            throw new Error('دریافت موجودی کیف پول انجام نشد.');
-          }
-          setServerBalance(res);
-        })
-        .catch((err) => {
-          if (!active) return;
-          setBalanceLoadFailed(true);
-          error(err.message);
-        });
-      const readBreakdown = async () => {
-        if (!active) return;
-        setWalletBreakdown(null);
-        setBreakdownFailedFor(null);
-        try {
-          const res = await storeApi.getWalletBreakdown(currentStore.slug);
-          if (active) setWalletBreakdown(res);
-        } catch (err) {
-          if (!active) return;
-          setBreakdownFailedFor(currentStore.id);
-          throw err;
-        }
-      };
-      refreshWalletBreakdown.current = readBreakdown;
-      void readBreakdown().catch(() => {
-        // The withdrawal section renders the settings error.
-      });
-      storeApi.getEarlyWithdrawals(currentStore.slug).then(setEarlyWithdrawals).catch(() => {});
-      return () => { active = false; };
-    }
-  }, [currentStore.id]);
-
-  // Derive actual balances based on real released vs pending orders
-  // Live kn: server orders when fetched, otherwise context orders.
-  // Defence in depth (C1): getStoreOrders unwraps the envelope, but never
-  // let a non-array server payload reach .filter again — fall back to the
-  // context orders instead of crashing the whole tab.
-  const storeOrders = (Array.isArray(serverOrders) ? serverOrders : null) ?? orders.filter((o) => o.storeId === currentStore.id);
-  const storePayouts = payoutRequests.filter((p) => p.storeId === currentStore.id);
+  const storeOrders = (Array.isArray(serverOrders.data) ? serverOrders.data : orders).filter(order => order.storeId === storeId);
+  const mockPayouts = localPayoutRequests.filter(payout => payout.storeId === storeId);
 
   const releasedOrders = storeOrders.filter((o) => o.profitReleased);
   const releasedProfit = releasedOrders.reduce((sum, o) => sum + (o.dropshipperProfit || 0), 0);
-  const totalApprovedPayouts = storePayouts.filter((p) => p.status === 'approved').reduce((sum, p) => sum + p.amount, 0);
+  const totalApprovedPayouts = mockPayouts.filter((p) => p.status === 'approved').reduce((sum, p) => sum + p.amount, 0);
 
   // Fallback calculations for mock mode (strictly based on bonusStatus === 'released')
   const referredStores = stores.filter((s) => s.referrerSellerId === currentStore.id);
@@ -116,20 +142,25 @@ export const SellerWalletTab: React.FC = () => {
   const mockLockedBonus = referredStores.filter((s) => (s as any).bonusStatus === 'locked' || (s as any).bonusStatus === undefined).length * 100000;
   const mockAvailable = Math.max(0, releasedProfit + mockReleasedBonus - totalApprovedPayouts);
 
-  // If server balance is available, use exact database figures; otherwise use local calculation (no fake 2450000 baseline)
-  const availableBalance = serverBalance ? serverBalance.availableAmount : mockMode ? mockAvailable : 0;
-  const balanceLoaded = mockMode || (serverBalance !== null && serverBalance.storeId === currentStore.id);
-  const releasedBonusTotal = serverBalance ? serverBalance.bonusAvailable : mockReleasedBonus;
-  const lockedBonusTotal = serverBalance ? serverBalance.bonusLocked : mockLockedBonus;
-  const referralCommissionEarned = serverBalance ? serverBalance.referralCommissionEarned : 0;
+  const availableBalance = serverBalance?.availableAmount ?? (mockMode ? mockAvailable : 0);
+  const releasedBonusTotal = serverBalance?.bonusAvailable ?? (mockMode ? mockReleasedBonus : null);
+  const lockedBonusTotal = serverBalance?.bonusLocked ?? (mockMode ? mockLockedBonus : null);
+  const referralCommissionEarned = serverBalance?.referralCommissionEarned ?? 0;
 
   // Orders awaiting customer delivery confirmation or pending review
   const pendingOrders = storeOrders.filter((o) => !o.profitReleased && o.status !== 'cancelled');
   const pendingBalance = pendingOrders.reduce((sum, o) => sum + (o.dropshipperProfit || 0), 0);
 
-  // Payouts currently pending in queue
-  const pendingPayoutReqs = storePayouts.filter((p) => p.status === 'pending');
-  const reservedBalance = serverBalance ? serverBalance.unsettledAmount : pendingPayoutReqs.reduce((sum, p) => sum + p.amount, 0);
+  const pendingPayouts = mockMode
+    ? mockPayouts.filter(payout => payout.status === 'pending').map(payout => ({ ...payout, createdAt: undefined }))
+    : (payoutHistory.data ?? []).filter(payout => ['pending', 'approved', 'processing'].includes(payout.status));
+  const reservedBalance = serverBalance?.unsettledAmount ?? (mockMode ? pendingPayouts.reduce((sum, payout) => sum + payout.amount, 0) : null);
+  const hasWithdrawalForm = balanceLoaded && breakdownLoaded && availableBalance >= minimum;
+  const draftAmount = Number(withdrawAmount);
+  // Settlement truncates a basis-point calculation to a whole toman.
+  const estimatedFee = !mockMode && earlyWithdrawalFeePct != null && Number.isFinite(earlyWithdrawalFeePct)
+    && Number.isSafeInteger(draftAmount) && draftAmount >= minimum && (withdrawalUnconfirmed || draftAmount <= availableBalance)
+    ? Number(BigInt(draftAmount) * BigInt(Math.round(earlyWithdrawalFeePct * 100)) / 10000n) : null;
 
   const releaseText = ({ returnWindowDaysLeft: days }: { returnWindowDaysLeft?: unknown }): { text: string; urgent: boolean } => {
     if (typeof days !== 'number') return { text: 'مشتری هنوز نگفته بسته رسیده', urgent: false };
@@ -137,28 +168,38 @@ export const SellerWalletTab: React.FC = () => {
     return { text: 'مهلتش تمام شده؛ سود به‌زودی آزاد می‌شود', urgent: false };
   };
 
-  const handleServicePurchase = async (type: 'plan_renewal' | 'catalog_upgrade', cost: number) => {
-    if (!isMockMode()) {
+  const handleServicePurchase = async () => {
+    if (inFlight.current || withdrawalUnconfirmed) return;
+    if (!mockMode) {
+      inFlight.current = true;
+      setSubmitting('purchase');
+      setPurchaseError('');
       try {
-        await storeApi.purchaseService(currentStore.slug, type === 'plan_renewal' ? 'standard' : type, currentStore.id);
-      } catch (err: any) {
-        error(err.message || 'تراکنش انجام نشد.');
-        return;
-      }
-      success('خدمت ثبت و مبلغ از کیف پول کسر شد.');
-      setStatementRefresh(value => value + 1);
-      try {
-        setServerBalance(await storeApi.getOwnedBalance(currentStore.slug));
-      } catch {
-        info('خرید ثبت شد؛ برای دیدن موجودی تازه، صفحه را دوباره بارگذاری کن.');
+        const result = await storeApi.purchaseService(slug, 'standard', storeId);
+        patchStore(storeId, { activePlanId: 'standard', planExpiresAt: result.planExpiresAt });
+        if (!mounted.current) return;
+        setPurchaseUnconfirmed(false);
+        success('اشتراک تمدید شد و هزینه از کیف پول کسر شد.');
+        balance.reload();
+        breakdown.reload();
+        setStatementRefresh(value => value + 1);
+      } catch (cause) {
+        if (!mounted.current) return;
+        const unknown = financeOutcomeUnknown(cause);
+        setPurchaseUnconfirmed(unknown);
+        setPurchaseError(unknown ? 'نتیجهٔ تمدید اشتراک هنوز مشخص نیست. برای پیگیری، همین تمدید را دوباره بفرست.' : (cause as ApiError).message);
+      } finally {
+        inFlight.current = false;
+        if (mounted.current) setSubmitting(null);
       }
       return;
     }
+    const cost = 890000;
     if (availableBalance < cost) {
       error(`موجودی قطعی قابل برداشت شما (${formatPrice(availableBalance)} ت) کمتر از مبلغ این خدمت (${formatPrice(cost)} ت) است. درآمدهای موقت در حال ارسال پس از تحویل قطعی آزاد خواهند شد.`);
       return;
     }
-    const ok = purchaseServiceWithWallet(currentStore.id, type, cost);
+    const ok = purchaseServiceWithWallet(storeId, 'plan_renewal', cost);
     if (ok) {
       success('خدمت ثبت و مبلغ از کیف پول کسر شد.');
     } else {
@@ -166,68 +207,92 @@ export const SellerWalletTab: React.FC = () => {
     }
   };
 
+  const submitLiveWithdrawal = async (amount: number) => {
+    if (inFlight.current || purchaseUnconfirmed) return;
+    inFlight.current = true;
+    setSubmitting('withdrawal');
+    setWithdrawalError('');
+    setSubmitted(false);
+    try {
+      await storeApi.requestEarlyWithdrawal(slug, amount, shabaNumber, storeId);
+      if (!mounted.current) return;
+      setWithdrawalUnconfirmed(false);
+      setSubmitted(true);
+      setWithdrawAmount('');
+      balance.reload();
+      breakdown.reload();
+      payoutHistory.reload();
+      earlyHistory.reload();
+      setStatementRefresh(value => value + 1);
+    } catch (cause) {
+      if (!mounted.current) return;
+      const unknown = financeOutcomeUnknown(cause);
+      setWithdrawalUnconfirmed(unknown);
+      setWithdrawalError(unknown ? 'نتیجهٔ ثبت درخواست برداشت هنوز مشخص نیست.' : (cause as ApiError).message);
+      if (unknown) {
+        balance.reload();
+        breakdown.reload();
+        earlyHistory.reload();
+      }
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) setSubmitting(null);
+    }
+  };
+
   const handleWithdraw = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlight.current || !hasWithdrawalForm || withdrawalUnconfirmed || purchaseUnconfirmed) return;
+    setWithdrawalError('');
+    setSubmitted(false);
     if (!isValidIranianSheba(shabaNumber)) {
-      error('این شماره شبا درست نیست؛ باید با IR شروع شود و ۲۴ رقم داشته باشد.');
+      setWithdrawalError('این شماره شبا درست نیست؛ باید با IR شروع شود و ۲۴ رقم معتبر داشته باشد.');
       return;
     }
-    const amountNum = Number(withdrawAmount);
+    const amountNum = draftAmount;
+    if (!Number.isSafeInteger(amountNum) || amountNum <= 0) {
+      setWithdrawalError('مبلغ برداشت را به‌صورت عدد صحیح و مثبت وارد کن.');
+      return;
+    }
     if (amountNum < minimum) {
       const label = mockMode ? 'حداقل مبلغ قابل برداشت' : 'حداقل مبلغ برداشت زودهنگام';
-      error(`${label} ${formatPrice(minimum)} تومان است.`);
+      setWithdrawalError(`${label} ${formatPrice(minimum)} تومان است.`);
       return;
     }
     if (amountNum > availableBalance) {
-      error('این مبلغ از پول آماده برداشتت بیشتر است.');
+      setWithdrawalError('این مبلغ از پول آماده برداشتت بیشتر است.');
       return;
     }
     if (!mockMode) {
-      if (isVerifying) return;
-      const refreshBreakdown = refreshWalletBreakdown.current;
-      setIsVerifying(true);
-      try {
-        await storeApi.requestEarlyWithdrawal(currentStore.slug, amountNum, shabaNumber, currentStore.id);
-        success('درخواست برداشت زودهنگام ثبت شد؛ تسویه حداکثر تا ۲۴ ساعت آینده انجام می‌شود.');
-        setWithdrawAmount('');
-        setStatementRefresh(value => value + 1);
-        try {
-          setServerBalance(await storeApi.getOwnedBalance(currentStore.slug));
-          setServerPayouts(await storeApi.getPayouts(currentStore.slug));
-          await refreshBreakdown?.();
-          setEarlyWithdrawals(await storeApi.getEarlyWithdrawals(currentStore.slug));
-        } catch {
-          info('درخواست ثبت شد؛ برای دیدن مانده و وضعیت تازه، صفحه را دوباره بارگذاری کن.');
-        }
-      }
-      catch (err: any) { error(err.message || 'ثبت برداشت انجام نشد.'); }
-      finally { setIsVerifying(false); }
+      await submitLiveWithdrawal(amountNum);
       return;
     }
 
-    // Section 8: Real Name Matching Inquiry via Sheba verification
-    setIsVerifying(true);
+    inFlight.current = true;
+    setSubmitting('withdrawal');
     info('در حال استعلام تطبیق نام صاحب شماره شبا از شاپرک...');
-    const result = await verifyShebaOwnerName(shabaNumber, currentStore.ownerName || '');
-    setIsVerifying(false);
-
-    if (!result.success) {
-      error(result.error || 'شماره شبا متعلق به شخص دیگری است و با مشخصات صاحب پنل تطابق ندارد.');
-      return;
-    }
-
-    const ok = requestPayout(currentStore.id, amountNum, shabaNumber, result.bankName);
-    if (ok) {
-      setSubmitted(true);
-      setStatementRefresh(value => value + 1);
-      success(`استعلام تطبیق شبا به نام «${result.ownerName}» (${result.bankName}) تایید شد و درخواست واریز به صف مالی رفت.`);
-      setTimeout(() => setSubmitted(false), 3000);
+    try {
+      const result = await verifyShebaOwnerName(shabaNumber, currentStore.ownerName || '');
+      if (!mounted.current) return;
+      if (!result.success) {
+        setWithdrawalError(result.error || 'شماره شبا با مشخصات صاحب پنل تطابق ندارد.');
+        return;
+      }
+      if (requestPayout(storeId, amountNum, shabaNumber, result.bankName)) {
+        setSubmitted(true);
+        setWithdrawAmount('');
+        success(`استعلام تطبیق شبا به نام «${result.ownerName}» (${result.bankName}) تایید شد و درخواست واریز به صف مالی رفت.`);
+      }
+    } catch {
+      if (mounted.current) setWithdrawalError('استعلام شماره شبا انجام نشد. دوباره تلاش کن.');
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) setSubmitting(null);
     }
   };
 
   const closeBreakdown = () => setBreakdownType(null);
   const breakdownTitle = breakdownType === 'pending' ? 'سفارش‌هایی که سودشان هنوز آزاد نشده' : 'واریزهایی که در راه حساب توست';
-  const hasWithdrawalForm = balanceLoaded && breakdownLoaded && !breakdownFailed && availableBalance >= minimum;
 
   return (
     <div className="space-y-4 pb-6 sm:space-y-5">
@@ -255,40 +320,50 @@ export const SellerWalletTab: React.FC = () => {
               <div className="py-1">
                 <button type="button" aria-haspopup="dialog" onClick={() => setBreakdownType('reserved')} className="flex min-h-11 w-full flex-wrap items-center justify-between gap-x-3 rounded-lg px-2 text-start hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white">
                   <span className="flex items-center gap-2 text-[#e8e0fb]"><Eye aria-hidden="true" className="size-4 shrink-0" />پول در راه حساب بانکی‌ات</span>
-                  <strong className="tabular-nums">{formatPrice(reservedBalance)} تومان</strong>
+                  {reservedBalance !== null && <strong className="tabular-nums">{formatPrice(reservedBalance)} تومان</strong>}
                 </button>
               </div>
 
-              <dl className="divide-y divide-white/10">
+              {(releasedBonusTotal !== null || lockedBonusTotal !== null) && <dl className="divide-y divide-white/10">
                 <div className="flex flex-wrap justify-between gap-x-3 px-2 py-2">
                   <dt className="text-[#e8e0fb]">هدیه‌های آماده برداشت</dt>
-                  <dd className="font-bold tabular-nums">{formatPrice(releasedBonusTotal)} تومان</dd>
+                  {releasedBonusTotal !== null && <dd className="font-bold tabular-nums">{formatPrice(releasedBonusTotal)} تومان</dd>}
                   {referralCommissionEarned > 0 && <dd className="w-full text-xs leading-6 text-[#e8e0fb]">{formatPrice(referralCommissionEarned)} تومان پاداش دعوت از همکار</dd>}
                 </div>
                 <div className="flex flex-wrap justify-between gap-x-3 px-2 py-2">
                   <dt className="text-[#e8e0fb]">هدیه‌های قفل‌شده</dt>
-                  <dd className="font-bold tabular-nums">{formatPrice(lockedBonusTotal)} تومان</dd>
-                  {lockedBonusTotal > 0 && <dd className="w-full text-xs leading-6 text-[#e8e0fb]">هدیه با اولین فروش فروشگاهی که دعوت کرده‌ای آزاد می‌شود.</dd>}
+                  {lockedBonusTotal !== null && <dd className="font-bold tabular-nums">{formatPrice(lockedBonusTotal)} تومان</dd>}
+                  {lockedBonusTotal !== null && lockedBonusTotal > 0 && <dd className="w-full text-xs leading-6 text-[#e8e0fb]">هدیه با اولین فروش فروشگاهی که دعوت کرده‌ای آزاد می‌شود.</dd>}
                 </div>
-              </dl>
+              </dl>}
             </div>
           </details>
         </section>
 
         <section className={panelClass}>
           <h3 className="flex items-center gap-2 text-base font-extrabold text-[#261b41]"><ArrowDownToLine aria-hidden="true" className="size-4 text-brand-deep" strokeWidth={1.5} /> برداشت پول به حساب بانکی‌ات</h3>
-          {breakdownFailed && <p role="status" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">دریافت تنظیمات برداشت انجام نشد.</p>}
+          {breakdownFailed && <div role="status" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
+            <p>دریافت تنظیمات برداشت انجام نشد.</p>
+            <button type="button" onClick={breakdown.reload} className={retryClass}>دریافت دوبارهٔ تنظیمات</button>
+          </div>}
           {(!balanceLoaded || !breakdownLoaded) && !balanceLoadFailed && !breakdownFailed && (
             <p role="status" className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">در حال دریافت موجودی…</p>
           )}
-          {balanceLoadFailed && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">برای بررسی امکان برداشت، موجودی کیف پول لازم است.</p>}
-          {balanceLoaded && breakdownLoaded && !breakdownFailed && availableBalance < minimum && (
+          {balanceLoadFailed && <div role="status" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
+            <p>برای بررسی امکان برداشت، موجودی کیف پول لازم است.</p>
+            <button type="button" onClick={balance.reload} className={retryClass}>دریافت دوبارهٔ موجودی</button>
+          </div>}
+          {balanceLoaded && breakdownLoaded && availableBalance < minimum && !withdrawalUnconfirmed && (
             <p className="rounded-xl bg-slate-50 p-3 text-sm leading-7 text-slate-700">
               موجودی قابل برداشت شما {formatPrice(availableBalance)} تومان است. حداقل مبلغ برداشت زودهنگام {formatPrice(minimum)} تومان است؛ برداشت زودهنگام فعلاً ممکن نیست.
             </p>
           )}
 
-          {hasWithdrawalForm && (
+          {submitted && <p role="status" className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">
+            <CheckCircle2 aria-hidden="true" className="size-4" strokeWidth={1.5} /> درخواست برداشت ثبت شد و در انتظار بررسی است.
+          </p>}
+
+          {(hasWithdrawalForm || withdrawalUnconfirmed) && (
             <form onSubmit={handleWithdraw} className="space-y-3">
               <div className="space-y-1">
                 <label htmlFor={shabaId} className="block text-sm font-bold text-slate-700">شماره شبای حسابت</label>
@@ -297,11 +372,12 @@ export const SellerWalletTab: React.FC = () => {
                   type="text"
                   name="shaba"
                   value={shabaNumber}
-                  onChange={(e) => setShabaNumber(e.target.value)}
+                  onChange={(e) => { setShabaNumber(e.target.value); setWithdrawalError(''); }}
                   placeholder="IRxxxxxxxxxxxxxxxxxxxxxxxx"
                   aria-describedby={shabaId + '-help'}
                   className={fieldClass + ' font-mono tracking-wider'}
                   dir="ltr"
+                  readOnly={submitting !== null || withdrawalUnconfirmed}
                   required
                 />
                 <p id={shabaId + '-help'} className="text-xs leading-6 text-slate-600"><bdi dir="ltr">IR</bdi> و سپس ۲۴ رقم شمارهٔ شبای حساب بانکی‌ات را وارد کن.</p>
@@ -321,9 +397,10 @@ export const SellerWalletTab: React.FC = () => {
                   min={minimum}
                   max={availableBalance}
                   value={withdrawAmount}
-                  onChange={(e) => setWithdrawAmount(e.target.value)}
+                  onChange={(e) => { setWithdrawAmount(e.target.value); setWithdrawalError(''); }}
                   aria-describedby={amountId + '-help'}
                   className={fieldClass + ' font-bold tabular-nums'}
+                  readOnly={submitting !== null || withdrawalUnconfirmed}
                   required
                 />
                 <p id={amountId + '-help'} className="text-xs leading-6 text-slate-600">
@@ -331,22 +408,27 @@ export const SellerWalletTab: React.FC = () => {
                     ? 'کمترین برداشت: ' + formatPrice(minimum) + ' تومان'
                     : 'حداقل مبلغ برداشت زودهنگام: ' + formatPrice(minimum) + ' تومان (' + (earlyWithdrawalFeePct != null ? 'کارمزد ' + toPersianDigits(earlyWithdrawalFeePct) + '٪' : 'کارمزد طبق تنظیمات مدیر') + ')'}
                 </p>
-                <button type="button" onClick={() => setWithdrawAmount(String(availableBalance))} className="min-h-11 rounded-lg bg-brand-soft px-3 text-sm font-bold text-brand-deep hover:bg-brand-border focus-visible:ring-2 focus-visible:ring-brand">
-                  برداشت همه موجودی ({formatPrice(availableBalance)} تومان)
-                </button>
-                {!mockMode && earlyWithdrawalFeePct != null && Number(withdrawAmount) >= minimum && (
+                {!withdrawalUnconfirmed && (
+                  <button type="button" disabled={submitting !== null} onClick={() => { setWithdrawAmount(String(availableBalance)); setWithdrawalError(''); }} className="min-h-11 rounded-lg bg-brand-soft px-3 text-sm font-bold text-brand-deep hover:bg-brand-border focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
+                    برداشت همه موجودی ({formatPrice(availableBalance)} تومان)
+                  </button>
+                )}
+                {estimatedFee !== null && earlyWithdrawalFeePct != null && (
                   <p className="text-xs leading-6 text-slate-700">
-                    کارمزد برداشت زودهنگام ({toPersianDigits(earlyWithdrawalFeePct)}٪): {formatPrice(Math.round(Number(withdrawAmount) * earlyWithdrawalFeePct / 100))} تومان
-                    <br />مبلغ خالص دریافتی: {formatPrice(Number(withdrawAmount) - Math.round(Number(withdrawAmount) * earlyWithdrawalFeePct / 100))} تومان
+                    کارمزد برداشت زودهنگام ({toPersianDigits(earlyWithdrawalFeePct)}٪): {formatPrice(estimatedFee)} تومان
+                    <br />مبلغ خالص دریافتی: {formatPrice(draftAmount - estimatedFee)} تومان
                   </p>
                 )}
               </div>
 
-              <button type="submit" disabled={isVerifying}
+              {withdrawalError && <div role="alert" className="rounded-xl bg-rose-50 p-3 text-sm leading-6 text-rose-800">
+                <p>{withdrawalError}</p>
+                {withdrawalUnconfirmed && <p>سوابق برداشت را بررسی کن یا همین مبلغ و شبا را برای دریافت نتیجه دوباره بفرست.</p>}
+              </div>}
+              <button type={withdrawalUnconfirmed ? 'button' : 'submit'} disabled={submitting !== null || purchaseUnconfirmed}
+                onClick={withdrawalUnconfirmed ? () => void submitLiveWithdrawal(draftAmount) : undefined}
                 className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50">
-                {isVerifying ? 'در حال بررسی شبا…' : submitted ? (
-                  <><CheckCircle2 aria-hidden="true" className="size-4" strokeWidth={1.5} /> درخواستت ثبت شد</>
-                ) : 'ثبت درخواست برداشت'}
+                {submitting === 'withdrawal' ? 'در حال ثبت درخواست…' : withdrawalUnconfirmed ? 'پیگیری همین درخواست' : 'ثبت درخواست برداشت'}
               </button>
             </form>
           )}
@@ -378,38 +460,55 @@ export const SellerWalletTab: React.FC = () => {
                 })}
               </ul>
             )
-          ) : pendingPayoutReqs.length === 0 ? (
+          ) : !mockMode && payoutHistory.status !== 'ready' ? (
+            <SupplierResourceState loading={payoutHistory.status === 'loading'} error="دریافت وضعیت واریزها انجام نشد." retry={payoutHistory.reload} />
+          ) : pendingPayouts.length === 0 ? (
             <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">واریزی در راه نداری.</p>
           ) : (
             <ul className="space-y-2">
-              {pendingPayoutReqs.map(payout => (
-                <li key={payout.id} className="space-y-1 rounded-xl bg-[#f6f3fb] p-3">
-                  <div className="flex flex-wrap justify-between gap-x-3 text-sm font-bold text-slate-800">
-                    <span>درخواست واریز</span>
-                    <span className="text-brand-deep">{formatPrice(payout.amount)} تومان</span>
-                  </div>
-                  <div className="flex flex-wrap justify-between gap-x-3 text-xs leading-6 text-slate-600">
-                    <span>تاریخ درخواست: {payout.requestDate}</span>
-                    <span className="font-bold text-brand-deep">در انتظار تأیید پلتفرم</span>
-                  </div>
-                </li>
-              ))}
+              {pendingPayouts.map(payout => {
+                const date = payout.requestDate || settlementDate(payout.createdAt);
+                return (
+                  <li key={payout.id} className="space-y-1 rounded-xl bg-[#f6f3fb] p-3">
+                    <div className="flex flex-wrap justify-between gap-x-3 text-sm font-bold text-slate-800">
+                      <span>درخواست واریز</span>
+                      <span className="text-brand-deep">{formatPrice(payout.amount)} تومان</span>
+                    </div>
+                    <div className="flex flex-wrap justify-between gap-x-3 text-xs leading-6 text-slate-600">
+                      {date && <span>تاریخ درخواست: {date}</span>}
+                      <span className="font-bold text-brand-deep">{settlementStatus(payout.status)}</span>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </SupplierDialog>
       )}
 
-      {!mockMode && earlyWithdrawals.length > 0 && (
-        <section className={panelClass}>
-          <h3 className="text-base font-extrabold text-[#261b41]">برداشت‌های زودهنگام</h3>
-          <ul className="divide-y divide-slate-100">
-            {earlyWithdrawals.map(withdrawal => (
-              <li key={withdrawal.id} className="flex flex-wrap items-center justify-between gap-x-3 py-3 text-sm first:pt-0 last:pb-0">
-                <span className="text-slate-600">{formatPrice(withdrawal.grossAmount)} تومان (کارمزد {formatPrice(withdrawal.feeAmount)}، خالص {formatPrice(withdrawal.netAmount)})</span>
-                <span className="rounded-lg bg-brand-soft px-2 py-1 text-xs font-bold text-brand-deep">{withdrawal.status}</span>
-              </li>
-            ))}
-          </ul>
+      {!mockMode && (
+        <section className={panelClass} aria-labelledby="seller-early-withdrawals">
+          <h3 id="seller-early-withdrawals" className="text-base font-extrabold text-[#261b41]">برداشت‌های زودهنگام</h3>
+          {earlyHistory.status === 'ready' && earlyWithdrawals.length === 0 && <p className="text-sm text-slate-600">هنوز برداشت زودهنگامی ثبت نشده است.</p>}
+          {earlyHistory.status !== 'ready' && <SupplierResourceState loading={earlyHistory.status === 'loading'} error="دریافت سوابق برداشت زودهنگام انجام نشد." retry={earlyHistory.reload} />}
+          {earlyWithdrawals.length > 0 && <ul className="divide-y divide-slate-100">
+            {earlyWithdrawals.map(withdrawal => {
+              const payout = payoutHistory.data?.find(item => item.id === withdrawal.payoutRequestId);
+              let status = settlementStatus(withdrawal.status);
+              if (withdrawal.status === 'approved') status = payout ? settlementStatus(payout.status) : 'تأیید شد';
+              const date = settlementDate(withdrawal.createdAt);
+              return (
+                <li key={withdrawal.id} className="space-y-1 py-3 text-sm first:pt-0 last:pb-0">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3">
+                    <span className="text-slate-600">{formatPrice(withdrawal.grossAmount)} تومان (کارمزد {formatPrice(withdrawal.feeAmount)}، خالص {formatPrice(withdrawal.netAmount)})</span>
+                    <span className="rounded-lg bg-brand-soft px-2 py-1 text-xs font-bold text-brand-deep">{status}</span>
+                  </div>
+                  {date && <time dateTime={withdrawal.createdAt} className="text-xs text-slate-600">{date}</time>}
+                  {withdrawal.status === 'rejected' && withdrawal.rejectionReason && <p className="text-xs text-rose-800">{withdrawal.rejectionReason}</p>}
+                </li>
+              );
+            })}
+          </ul>}
         </section>
       )}
 
@@ -444,10 +543,13 @@ export const SellerWalletTab: React.FC = () => {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-extrabold tabular-nums text-slate-900">۸۹۰٬۰۰۰ تومان</span>
-            <button type="button" onClick={() => void handleServicePurchase('plan_renewal', 890000)}
-              className="min-h-11 rounded-xl bg-brand-deep px-3 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">خرید با کیف پول</button>
+            <button type="button" disabled={submitting !== null || withdrawalUnconfirmed} onClick={() => void handleServicePurchase()}
+              className="min-h-11 rounded-xl bg-brand-deep px-3 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50">
+              {submitting === 'purchase' ? 'در حال ثبت تمدید…' : purchaseUnconfirmed ? 'پیگیری همین تمدید' : 'خرید با کیف پول'}
+            </button>
           </div>
         </div>
+        {purchaseError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{purchaseError}</p>}
         <p className="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
           <Info aria-hidden="true" className="mt-1 size-4 shrink-0" strokeWidth={1.5} /> فروش بسته پیامک فعلاً متوقف است.
         </p>

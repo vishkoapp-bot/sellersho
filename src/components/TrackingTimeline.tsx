@@ -1,5 +1,4 @@
 import { CheckCircle2, MapPin, PackageCheck, Truck } from 'lucide-react';
-import type { Order } from '../types';
 
 const stages = [
   { title: 'ثبت سفارش', icon: CheckCircle2 },
@@ -22,7 +21,7 @@ const states: Record<string, { completed: number; text: string }> = {
   cancelled: { completed: 0, text: 'سفارش لغو شده' },
 };
 
-export function TrackingTimeline({ status }: { status: Order['status'] }) {
+export function TrackingTimeline({ status }: { status: string }) {
   const state = states[status];
   return (
     <section className="tracking-card" aria-label="مراحل ارسال">

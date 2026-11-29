@@ -5,6 +5,7 @@ import { ToastProvider } from '../../../src/context/ToastContext';
 import { SellerAnalyticsTab } from '../../../src/components/seller/SellerAnalyticsTab';
 import { SellerOverviewTab } from '../../../src/components/seller/SellerOverviewTab';
 import { SellerWalletTab } from '../../../src/components/seller/SellerWalletTab';
+import { SellerSubscriptionTab } from '../../../src/components/seller/SellerSubscriptionTab';
 import { storeApi } from '../../../src/services/storeApi';
 import { isMockMode, tokenStore } from '../../../src/services/apiClient';
 
@@ -13,6 +14,12 @@ const view = params.get('view');
 const analyticsRequests: Array<{ storeId: string | null; signal?: AbortSignal | null; resolve: (response: Response) => void }> = [];
 const reportRequests: Array<{ slug: string; signal?: AbortSignal; resolve: (report: { revenue: number; profit: number; orders: number; units: number }) => void }> = [];
 const withdrawalRequests: Array<{ amount: number; shaba: string }> = [];
+const withdrawalKeys: string[] = [];
+const recordedWithdrawals = new Map<string, Record<string, unknown>>();
+const earlyReads: Array<{ storeId: string; resolve: (response: Response) => void }> = [];
+const serviceRequests: Array<{ storeId: string; service: string; key: string; complete: () => void }> = [];
+let payoutReads = 0;
+let withdrawalReads = 0;
 const availableAmount = Number(params.get('balance') ?? 52800);
 const floor = params.get('floor');
 let releaseBalance: (() => void) | undefined;
@@ -27,7 +34,10 @@ storeApi.getOwnedBalance = async slug => {
     await new Promise<void>(resolve => { releaseBalance = resolve; });
   }
   if (params.has('balanceFailure')) throw new Error('Fixture balance failure');
-  return { storeId: slug, availableAmount, bonusAvailable: 0, bonusLocked: 0, referralCommissionEarned: 0, unsettledAmount: 0 } as Awaited<ReturnType<typeof storeApi.getOwnedBalance>>;
+  const pending = params.has('loseWithdrawalResponse')
+    ? [...recordedWithdrawals.values()].filter(withdrawal => withdrawal.storeId === slug).reduce((total, withdrawal) => total + Number(withdrawal.grossAmount), 0)
+    : 0;
+  return { storeId: slug, availableAmount: availableAmount - pending, bonusAvailable: 0, bonusLocked: 0, referralCommissionEarned: 0, unsettledAmount: 0 } as Awaited<ReturnType<typeof storeApi.getOwnedBalance>>;
 };
 storeApi.getWalletBreakdown = async slug => {
   if (params.has('deferBreakdown')) {
@@ -50,20 +60,53 @@ storeApi.getWalletBreakdown = async slug => {
 storeApi.getOwnedStores = async () => [];
 storeApi.getStoreBySlug = async () => undefined;
 storeApi.getStoreOrders = async () => [{ storeId: 'a', status: 'processing', dropshipperProfit: 900 }] as Awaited<ReturnType<typeof storeApi.getStoreOrders>>;
-storeApi.getPayouts = async () => [];
-storeApi.getEarlyWithdrawals = async () => [];
 
 const nativeFetch = window.fetch.bind(window);
 window.fetch = (input, options) => {
   const url = new URL(String(input), window.location.href);
-  if (url.pathname === '/api/v1/stores/a/early-withdrawals' && options?.method === 'POST') {
+  const financeRoute = /^\/api\/v1\/stores\/([^/]+)\/(payouts|early-withdrawals|services)$/.exec(url.pathname);
+  const [, storeId, operation] = financeRoute ?? [];
+  if (operation === 'payouts') {
+    if (params.has('failPayoutRead') && ++payoutReads === 1) return Promise.resolve(Response.json({}, { status: 500 }));
+    if (params.has('transferredEarlyWithdrawal')) return Promise.resolve(Response.json({ payouts: [{
+      id: 'linked-payout', storeId, amount: 1234567, status: 'transfer_confirmed', createdAt: '2026-11-29T13:00:00Z',
+    }], hasMore: false, limit: 20 }));
+    return Promise.resolve(Response.json({ payouts: [], hasMore: false, limit: 20 }));
+  }
+  if (operation === 'early-withdrawals' && options?.method === 'POST') {
     const request = JSON.parse(String(options.body));
+    const key = new Headers(options.headers).get('Idempotency-Key') ?? '';
     withdrawalRequests.push(request);
+    withdrawalKeys.push(key);
     const feeAmount = Math.trunc(request.amount * 0.05);
-    return Promise.resolve(Response.json({
-      id: 'fixture-withdrawal', storeId: 'a', grossAmount: request.amount,
+    const recorded = recordedWithdrawals.get(key) ?? {
+      id: `withdrawal-${recordedWithdrawals.size + 1}`, storeId, grossAmount: request.amount,
+      feePct: 5, shaba: request.shaba, bankName: 'Fixture Bank', createdAt: '2026-11-29T12:00:00Z',
       feeAmount, netAmount: request.amount - feeAmount, status: 'pending',
-    }, { status: 201 }));
+    };
+    recordedWithdrawals.set(key, recorded);
+    if (params.has('loseWithdrawalResponse') && withdrawalRequests.length === 1) return Promise.reject(new TypeError('Fixture response lost'));
+    return Promise.resolve(Response.json(recorded, { status: 201 }));
+  }
+  if (operation === 'early-withdrawals') {
+    if (params.has('failEarlyRead') && ++withdrawalReads === 1) return Promise.resolve(Response.json({}, { status: 500 }));
+    if (params.has('deferEarlyRead')) return new Promise(resolve => earlyReads.push({ storeId, resolve }));
+    if (params.has('transferredEarlyWithdrawal')) return Promise.resolve(Response.json([{
+      id: 'early-with-linked-payout', storeId, status: 'approved', payoutRequestId: 'linked-payout',
+      grossAmount: 1234567, feePct: 0, feeAmount: 0, netAmount: 1234567,
+      shaba: 'IR060170000000000000000000', bankName: 'Fixture Bank', createdAt: '2026-11-29T12:00:00Z',
+    }]));
+    return Promise.resolve(Response.json([...recordedWithdrawals.values()].filter(withdrawal => withdrawal.storeId === storeId)));
+  }
+  if (operation === 'services' && options?.method === 'POST') {
+    const { service } = JSON.parse(String(options.body));
+    const key = new Headers(options.headers).get('Idempotency-Key') ?? '';
+    const { amount, durationDays } = service === 'vip' ? { amount: 3900000, durationDays: 365 } : { amount: 890000, durationDays: 90 };
+    return new Promise(resolve => serviceRequests.push({
+      storeId, service, key, complete: () => resolve(Response.json({
+        id: storeId, activePlanId: service, amount, durationDays, planExpiresAt: new Date(Date.now() + durationDays * 86400000).toISOString(),
+      })),
+    }));
   }
   if (url.pathname !== '/api/v1/seller/analytics') return nativeFetch(input, options);
   return new Promise(resolve => analyticsRequests.push({ storeId: url.searchParams.get('storeId'), signal: options?.signal, resolve }));
@@ -74,6 +117,8 @@ function Fixture() {
   const [currentStore, setStore] = useState({
     id: params.has('noStore') ? undefined : 'a', slug: 'a', name: 'Seller A',
   });
+  const [planPatches, setPlanPatches] = useState<Record<string, { activePlanId: string; planExpiresAt: string }>>(() =>
+    params.has('expiredVip') ? { a: { activePlanId: 'vip', planExpiresAt: '2025-11-29T12:00:00Z' } } : {});
   const [orders, setOrders] = useState<unknown[]>(() => view === 'wallet' && isMockMode()
     ? [{ storeId: 'a', status: 'delivered', profitReleased: true, dropshipperProfit: availableAmount }]
     : []);
@@ -85,6 +130,18 @@ function Fixture() {
     breakdownPending: () => releaseBreakdown !== undefined,
     resolveBreakdown: () => releaseBreakdown?.(),
     withdrawalRequests: () => withdrawalRequests,
+    withdrawalKeys: () => withdrawalKeys,
+    recordedWithdrawals: () => recordedWithdrawals.size,
+    earlyReads: () => earlyReads.map(read => read.storeId),
+    resolveEarlyRead: (index: number, grossAmount: number) => {
+      const { storeId, resolve } = earlyReads[index];
+      resolve(Response.json([{
+        id: `withdrawal-${storeId}`, storeId, grossAmount, feePct: 0, feeAmount: 0, netAmount: grossAmount,
+        shaba: 'IR060170000000000000000000', bankName: 'Fixture Bank', status: 'pending', createdAt: '2026-11-29T12:00:00Z',
+      }]));
+    },
+    serviceRequests: () => serviceRequests.map(({ storeId, service, key }) => ({ storeId, service, key })),
+    completeService: (index: number) => serviceRequests[index].complete(),
     invalidEvents: () => invalidEvents,
     analytics: () => analyticsRequests.map(request => ({ storeId: request.storeId, aborted: !!request.signal?.aborted })),
     report: () => reportRequests.map(request => ({ slug: request.slug, aborted: !!request.signal?.aborted })),
@@ -97,9 +154,12 @@ function Fixture() {
   };
 
   return (
-    <FixtureStoreContext.Provider value={{ currentStore, orders }}>
+    <FixtureStoreContext.Provider value={{
+      currentStore: { ...currentStore, ...planPatches[currentStore.id ?? ''] }, orders,
+      patchStore: (storeId, patch) => setPlanPatches(previous => ({ ...previous, [storeId]: patch })),
+    }}>
       <ToastProvider>
-        {view === 'analytics' ? <SellerAnalyticsTab /> : view === 'wallet' ? <SellerWalletTab /> : (
+        {view === 'analytics' ? <SellerAnalyticsTab /> : view === 'wallet' ? <SellerWalletTab /> : view === 'subscription' ? <SellerSubscriptionTab onManageStores={() => {}} /> : (
           <SellerOverviewTab onNavigateTab={() => {}} onOpenStorefront={() => {}} />
         )}
       </ToastProvider>

@@ -203,6 +203,8 @@ jobs:
             TestSupplierReturnBackActiveRetryAndAtomicTransition
             TestSupplierStatementMatchesAvailableAndScopesFinancialRows
             TestStorefrontStockUsesVisiblePurchasableQuantities
+            TestSellerOrdersSearchUsesStoreAndWorkBeforePaging
+            TestSellerReturnsPageIncludesOrderItemAndVerifiedRefundEvidence
           )
           # These reduced-schema fixtures DROP canonical storage tables CASCADE.
           # Give the fixture writers their own DB; the receipt/custody checks

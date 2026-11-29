@@ -16,22 +16,26 @@ interface Props {
   activeStage?: ShipmentStage;
   onStageChange?: (stage: ShipmentStage) => void;
   onProductConsumed: () => void;
+  onOpenWarehouses?: () => void;
+  active?: boolean;
   canManageProducts: boolean;
   canManageShipments: boolean;
   openOnly?: boolean;
 }
 
-export function SupplierInboundFlowTab({ initialProductId, activeStage, onStageChange, onProductConsumed, canManageProducts, canManageShipments, openOnly }: Props) {
+export function SupplierInboundFlowTab({ initialProductId, activeStage, onStageChange, onProductConsumed, onOpenWarehouses, active = true, canManageProducts, canManageShipments, openOnly }: Props) {
   const [stage, setStage] = useState<ShipmentStage>(initialProductId || !canManageProducts ? 'prepare' : 'products');
   const requestedStage = activeStage ?? stage;
-  const [selectedProductId, setSelectedProductId] = useState(initialProductId);
+  const [requestedProduct, setRequestedProduct] = useState<{ id: string }>();
   const [shipmentsOpened, setShipmentsOpened] = useState(stage !== 'products');
   const stepNavigation = useRef<HTMLElement>(null);
   const availableStages = stages.filter(item => item.id === 'products' ? canManageProducts : canManageShipments);
   const currentStage = availableStages.some(item => item.id === requestedStage) ? requestedStage : availableStages[0]?.id;
 
   useEffect(() => {
-    if (initialProductId) onProductConsumed();
+    if (!initialProductId) return;
+    setRequestedProduct({ id: initialProductId });
+    onProductConsumed();
   }, [initialProductId, onProductConsumed]);
 
   useEffect(() => {
@@ -46,7 +50,7 @@ export function SupplierInboundFlowTab({ initialProductId, activeStage, onStageC
   };
 
   const prepareProduct = (productId: string) => {
-    setSelectedProductId(productId);
+    setRequestedProduct({ id: productId });
     navigate('prepare');
   };
 
@@ -72,8 +76,8 @@ export function SupplierInboundFlowTab({ initialProductId, activeStage, onStageC
 
       {canManageShipments && (shipmentsOpened || currentStage !== 'products') && (
         <section hidden={currentStage === 'products'} className="space-y-4">
-          <SupplierLabeledInboundTab selectedProductId={selectedProductId} stage={currentStage === 'track' ? 'track' : 'prepare'}
-            onShipmentCreated={() => navigate('track')} openOnly={openOnly} />
+          <SupplierLabeledInboundTab requestedProduct={requestedProduct} stage={currentStage === 'track' ? 'track' : 'prepare'}
+            onShipmentCreated={() => navigate('track')} onOpenWarehouses={onOpenWarehouses} active={active} openOnly={openOnly} />
         </section>
       )}
     </div>

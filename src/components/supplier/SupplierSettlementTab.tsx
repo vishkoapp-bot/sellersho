@@ -1,6 +1,7 @@
 import { Wallet } from 'lucide-react';
 import { SupplierSectionHeading } from './SupplierSectionHeading';
 import React, { useRef, useState } from 'react';
+import { ApiError } from '../../services/apiClient';
 import { supplierApi } from '../../services/supplierApi';
 import { supplierSettlementApi } from '../../services/supplierSettlementApi';
 import { useToast } from '../../context/ToastContext';
@@ -39,7 +40,7 @@ const summaryClass = 'min-h-11 cursor-pointer rounded-md py-2.5 text-sm font-bol
 
 export const SupplierSettlementTab: React.FC = () => {
   const { formatPrice, toPersianDigits } = useStore();
-  const { success, error } = useToast();
+  const { success } = useToast();
   const balance = useSupplierResource(supplierApi.getSettlementBalance);
   const accounts = useSupplierResource(supplierSettlementApi.listAccounts);
   const history = useSupplierResource(supplierApi.getSettlementHistory);
@@ -51,6 +52,7 @@ export const SupplierSettlementTab: React.FC = () => {
   const [statementRefresh, setStatementRefresh] = useState(0);
   const [amountError, setAmountError] = useState('');
   const [accountError, setAccountError] = useState('');
+  const [withdrawalError, setWithdrawalError] = useState<{ message: string; outcomeUnknown: boolean } | null>(null);
   const savedAccounts = accounts.data ?? [];
   const selectedId = savedAccounts.some(account => account.id === accountId) ? accountId
     : savedAccounts.length === 1 ? savedAccounts[0].id : '';
@@ -77,6 +79,7 @@ export const SupplierSettlementTab: React.FC = () => {
     }
     submitting.current = true;
     setSaving(true);
+    setWithdrawalError(null);
     try {
       await supplierSettlementApi.requestWithdrawal(value, selectedId);
       success('درخواست برداشتت ثبت شد؛ تیم مالی بررسی می‌کند.');
@@ -84,7 +87,12 @@ export const SupplierSettlementTab: React.FC = () => {
       setStatementRefresh(value => value + 1);
       await Promise.all([balance.reload(), history.reload()]);
     } catch (cause: unknown) {
-      error(cause instanceof Error ? cause.message : 'ثبت تسویه انجام نشد.');
+      const outcomeUnknown = !(cause instanceof ApiError) || cause.status === 0 || cause.status === 408 || cause.status >= 500;
+      setWithdrawalError({
+        message: cause instanceof ApiError ? cause.message : 'نتیجهٔ ثبت درخواست برداشت مشخص نیست.',
+        outcomeUnknown,
+      });
+      if (outcomeUnknown) void history.reload();
     } finally {
       submitting.current = false;
       setSaving(false);
@@ -142,7 +150,11 @@ export const SupplierSettlementTab: React.FC = () => {
                   <input required disabled={saving} type="text" inputMode="numeric" name="amount" value={amount} onChange={event => { setAmount(event.target.value); setAmountError(''); }} aria-invalid={!!amountError} aria-describedby={amountError ? 'supplier-payout-amount-error' : undefined} placeholder="چقدر می‌خواهی برداشت کنی؟" className="mt-1 min-h-11 w-full rounded-xl border border-[#e6e2f0] bg-[#f8f6fc] px-3 text-sm font-normal focus:bg-white focus-visible:ring-2 focus-visible:ring-brand aria-invalid:border-rose-500" />
                   {amountError && <span id="supplier-payout-amount-error" role="alert" className="mt-1 block text-xs text-rose-700">{amountError}</span>}
                 </label>
-                <button disabled={saving || balance.loading || accounts.loading} className="min-h-12 w-full rounded-xl bg-brand-deep px-4 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50">{saving ? 'در حال ثبت…' : 'ثبت درخواست برداشت'}</button>
+                {withdrawalError && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm leading-6 text-rose-800">
+                  <p>{withdrawalError.message}</p>
+                  {withdrawalError.outcomeUnknown && <p>سوابق برداشت را بررسی کن. اگر لازم شد دوباره درخواست بدهی، همان مبلغ و حساب بانکی را وارد کن.</p>}
+                </div>}
+                <button type="submit" disabled={saving || balance.loading || accounts.loading} className="min-h-12 w-full rounded-xl bg-brand-deep px-4 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50">{saving ? 'در حال ثبت…' : 'ثبت درخواست برداشت'}</button>
                 <p className="text-xs leading-6 text-slate-600">پس از تأیید، تیم مالی واریز بانکی را انجام می‌دهد و شمارهٔ پیگیری را در سوابق برداشت ثبت می‌کند.</p>
               </form>
             )}

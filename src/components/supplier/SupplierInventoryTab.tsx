@@ -2,7 +2,7 @@ import { SupplierSectionHeading } from './SupplierSectionHeading';
 import { SupplierDialog } from './SupplierDialog';
 import { ContextSupportButton } from '../support/ContextSupportButton';
 import { Boxes, Search } from 'lucide-react';
-import React, { useCallback, useEffect, useId, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useToast } from '../../context/ToastContext';
 import { supplierApi, SupplierProductDto, SupplierReturnRequestDto, SupplierInventoryLocationDto, SupplierProductVariantDto } from '../../services/supplierApi';
 import { useSupplierResource } from './useSupplierResource';
@@ -487,7 +487,7 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
           description={!query.trim() && statusFilter === 'all' ? 'وقتی مدیر کالایت را تأیید کند، موجودی‌اش اینجا نمایش داده می‌شود.' : undefined}
           action={(query || statusFilter !== 'all') && <button type="button" onClick={() => { onQueryChange(''); onStatusFilterChange('all'); }} className="min-h-11 rounded-xl bg-brand-soft px-4 text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">پاک کردن فیلترها</button>} />
       )}
-      {!loading && items.map(item => {
+      {!loading && !error && items.map(item => {
         const itemLocations = grouped[item.id] || [];
         const sums = itemLocations.reduce<Record<string, number>>((result, location) => {
           result[location.status] = (result[location.status] || 0) + location.quantity;
@@ -701,6 +701,7 @@ export const SupplierInventoryTab: React.FC = () => {
   // fetch is still in flight.
   const [locationsLoading, setLocationsLoading] = useState(true);
   const [locationsError, setLocationsError] = useState('');
+  const locationsRequest = useRef(0);
   const [returning, setReturning] = useState<SupplierProductDto | null>(null);
   const [returnQuantity, setReturnQuantity] = useState('');
   const [returnVariantId, setReturnVariantId] = useState('');
@@ -718,15 +719,17 @@ export const SupplierInventoryTab: React.FC = () => {
   // flag — a locations failure must surface as an error with retry, never
   // as silent all-zero stock.
   const loadLocations = useCallback(() => {
+    const request = ++locationsRequest.current;
     setLocationsLoading(true);
     setLocationsError('');
-    Promise.all([supplierApi.getReturns(), supplierApi.getInventoryLocations()]).then(([returnItems, inventory]) => {
+    return Promise.all([supplierApi.getReturns(), supplierApi.getInventoryLocations()]).then(([returnItems, inventory]) => {
+      if (request !== locationsRequest.current) return;
       setReturns(returnItems);
       setLocations(inventory.inventory || []);
-    }).catch((err: any) => {
-      setLocationsError(err?.message || 'دریافت موجودی انبار انجام نشد.');
+    }).catch((cause: unknown) => {
+      if (request === locationsRequest.current) setLocationsError(cause instanceof Error ? cause.message : 'دریافت موجودی انبار انجام نشد.');
     }).finally(() => {
-      setLocationsLoading(false);
+      if (request === locationsRequest.current) setLocationsLoading(false);
     });
   }, []);
 
@@ -770,8 +773,7 @@ export const SupplierInventoryTab: React.FC = () => {
       }
       setEditing(null);
       success('موجودی ذخیره شد.');
-      await resource.reload();
-      supplierApi.getInventoryLocations().then(data => setLocations(data.inventory || [])).catch(() => {});
+      await Promise.all([resource.reload(), loadLocations()]);
     } catch (cause: unknown) {
       error(stockAdjustmentErrorMessage(cause, 'ذخیره انجام نشد.'));
     } finally {
@@ -819,7 +821,7 @@ const newUuid = (): string => {
       const created = await supplierApi.requestReturn(returning.id, quantity, returnMethod, returnReason.trim(), idempotencyKey, selectedVariantId);
       setReturns(current => [created, ...current.filter((item) => item.id !== created.id)]);
       setReturnIdempotencyKeys(current => { const next = { ...current }; delete next[scope]; return next; });
-      supplierApi.getInventoryLocations().then(data => setLocations(data.inventory || [])).catch(() => {});
+      void loadLocations();
       void resource.reload();
       setReturning(null);
       setReturnQuantity('');

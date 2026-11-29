@@ -283,9 +283,7 @@ func submitShippingViaTapin(
 		})
 	}
 	if state.TapinRegisterAttempted {
-		return tapinOutcome(http.StatusConflict, map[string]interface{}{
-			"error": "ثبت این مرسوله در تاپین قبلاً تلاش شده و نتیجه‌اش نامشخص است؛ برای جلوگیری از ثبت دوباره، ابتدا وضعیت مرسوله را در پنل تاپین بررسی کنید.",
-		})
+		return tapinRegistrationUnresolved(http.StatusConflict)
 	}
 	if state.Status != "pending" && state.Status != "processing" {
 		return tapinOutcome(http.StatusConflict, map[string]interface{}{
@@ -415,7 +413,7 @@ func submitShippingViaTapin(
 	// 202610250012 semantics).
 	if err := tapinRepo.MarkTapinRegisterAttempted(ctx, state.ID); err != nil {
 		if errors.Is(err, repository.ErrTapinAttemptConflict) {
-			return tapinOutcome(http.StatusConflict, map[string]interface{}{"error": "تلاش ثبت مرسوله قبلاً شروع شده یا وضعیت مرسوله تغییر کرده است؛ ابتدا نتیجه قبلی را بررسی کنید.", "retryable": false})
+			return tapinRegistrationUnresolved(http.StatusConflict)
 		}
 		return tapinOutcome(http.StatusInternalServerError, map[string]interface{}{"error": "Internal server error"})
 	}
@@ -424,7 +422,7 @@ func submitShippingViaTapin(
 		if errors.Is(callErr, dependencybudget.ErrOverloaded) {
 			// Admission failed before an outbound send; release only this proven no-send guard.
 			if err := tapinRepo.ClearTapinRegisterAttempted(ctx, state.ID); err != nil {
-				return tapinOutcome(http.StatusServiceUnavailable, map[string]interface{}{"error": "ظرفیت سرویس موقتاً در دسترس نیست؛ وضعیت ثبت را پیش از تلاش دوباره بررسی کنید."})
+				return tapinRegistrationUnresolved(http.StatusServiceUnavailable)
 			}
 			return tapinOutcome(http.StatusServiceUnavailable, map[string]interface{}{"error": "سرویس موقتاً شلوغ است؛ کمی بعد دوباره تلاش کنید.", "retryable": true})
 		}
@@ -433,16 +431,16 @@ func submitShippingViaTapin(
 		if errors.As(callErr, &ue) {
 			// Definite rejection: nothing was registered; clear the
 			// guard and surface the upstream message. Zero state change.
-			_ = tapinRepo.ClearTapinRegisterAttempted(ctx, state.ID)
+			if err := tapinRepo.ClearTapinRegisterAttempted(ctx, state.ID); err != nil {
+				return tapinRegistrationUnresolved(http.StatusBadGateway)
+			}
 			return tapinOutcome(http.StatusBadGateway, map[string]interface{}{
-				"error": ue.Message, "tapinError": true,
+				"error": ue.Message, "tapinError": true, "providerCode": ue.Status,
 			})
 		}
 		// Unknown outcome: the guard stays stamped; a retry answers
 		// 409 (above) instead of double-registering.
-		return tapinOutcome(http.StatusBadGateway, map[string]interface{}{
-			"error": "نتیجه ثبت مرسوله در تاپین هنوز مشخص نیست؛ پیش از تلاش دوباره، وضعیت مرسوله را بررسی کنید.", "tapinError": true, "outcome": "unknown", "retryable": false,
-		})
+		return tapinRegistrationUnresolved(http.StatusBadGateway)
 	}
 	carrier := "tapin-tipax"
 	registration := repository.TapinRegistration{Service: service, BoxID: boxID, Status: res.Status}
@@ -466,5 +464,14 @@ func submitShippingViaTapin(
 		"tapin": map[string]interface{}{
 			"service": service, "boxId": boxID, "trackingNumber": res.ContractCode,
 		},
+	})
+}
+
+func tapinRegistrationUnresolved(status int) tapinSubmitOutcome {
+	return tapinOutcome(status, map[string]interface{}{
+		"error":      "نتیجهٔ ثبت مرسوله در تاپین مشخص نیست. وضعیت مرسوله را در پنل تاپین بررسی کن و برای ادامه با پشتیبانی هماهنگ کن.",
+		"tapinError": true,
+		"outcome":    "unknown",
+		"retryable":  false,
 	})
 }

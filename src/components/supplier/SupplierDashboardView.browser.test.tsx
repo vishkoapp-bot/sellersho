@@ -54,6 +54,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
   const warehousePages: string[] = [];
   let showProfileWarehouses = false;
   let defaultWarehouse = 'north';
+  let failNextInventoryRead = false;
   const payoutAttempts: { key: string | string[] | undefined; body: { amount: number; account_id: string } }[] = [];
   const accounts: { id: string; account_holder: string; bank_name: string; card_last4: string; shaba_last4: string }[] = [];
   const accountWrites: unknown[] = [];
@@ -136,6 +137,14 @@ test('supplier sections, navigation history and daily workflows work on mobile a
     else if (path === '/api/v1/supplier/warehouses/west/default' && request.method === 'PUT') {
       defaultWarehouse = 'west';
       response.writeHead(204).end();
+    }
+    else if (/^\/api\/v1\/supplier\/products\/[ab]\/stock$/.test(path) && request.method === 'PUT') {
+      failNextInventoryRead = true;
+      response.end('{"success":true,"delta":1}');
+    }
+    else if (path === '/api/v1/supplier/inventory' && failNextInventoryRead) {
+      failNextInventoryRead = false;
+      response.writeHead(503).end('{"error":"به‌روزرسانی موجودی انبار انجام نشد"}');
     }
     else if (path === '/api/v1/supplier/products') response.end(JSON.stringify([
       { id: 'a', title: 'کیف دستی', brand: 'آبی', stock: 5, supplierBaseCost: 50, reviewsCount: 1, rating: 5 },
@@ -515,6 +524,14 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       assert.equal(await page.$('main input'), null);
       await click('تلاش دوباره');
       await page.waitForFunction(() => [...document.querySelectorAll<HTMLInputElement>('main input')].some(input => input.value === 'تهران'));
+      await openSection('inbound');
+      await click('آماده‌سازی محموله');
+      await click('رفتن به انبارهای من');
+      const returnToCarton = await page.waitForSelector('a[href*="section=inbound"][href*="view=prepare"]', { visible: true });
+      assert.ok(returnToCarton);
+      await returnToCarton.click();
+      await page.waitForFunction(() => new URLSearchParams(location.search).get('view') === 'prepare');
+      await page.waitForSelector('select[aria-label="انبار مبدأ"]', { visible: true });
       showProfileWarehouses = true;
       await openSection('overview');
       await openSection('profile');
@@ -532,6 +549,14 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await page.keyboard.press('Escape');
       await page.waitForSelector('dialog[open]', { hidden: true });
       assert.ok(await page.evaluate(() => document.activeElement?.textContent?.includes('عوض‌کردن موجودی')));
+      await click('عوض‌کردن موجودی');
+      await page.waitForSelector('dialog[open] form', { visible: true });
+      await page.type('dialog[open] input[aria-label="علت اصلاح موجودی"]', 'شمارش مجدد');
+      await click('ذخیره موجودی');
+      await page.waitForFunction(() => document.querySelector('main [role="alert"]')?.textContent?.includes('به‌روزرسانی موجودی انبار انجام نشد'), { timeout: 4000 });
+      await click('تلاش دوباره');
+      await page.waitForFunction(() => ![...document.querySelectorAll('main [role="alert"]')].some(alert => alert.textContent?.includes('به‌روزرسانی موجودی انبار انجام نشد')));
+      await page.waitForSelector('main article[id^="inventory-"]', { visible: true });
 
       const sections = await page.$$eval('aside a[data-section]', links => links.map(link => ({ id: (link as HTMLElement).dataset.section!, label: link.textContent?.trim() })));
       assert.equal(sections.length, 17);

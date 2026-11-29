@@ -67,7 +67,8 @@ function SupplierProfileForm({ profile, showFallbackCity }: { profile: SupplierP
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [description, setDescription] = useState(profile.description || '');
-  const [city, setCity] = useState(profile.warehouse_city || '');
+  const [savedCity, setSavedCity] = useState(profile.warehouse_city?.trim() || '');
+  const [city, setCity] = useState(savedCity);
   const [cityConfirmed, setCityConfirmed] = useState(profile.warehouse_city_confirmed !== false);
   const [logo, setLogo] = useState(profile.logo_url || '');
   const [logoBroken, setLogoBroken] = useState(false);
@@ -121,20 +122,27 @@ function SupplierProfileForm({ profile, showFallbackCity }: { profile: SupplierP
   const save = async () => {
     if (busy) return;
     setSaveError('');
+    setCityError('');
     if (description.trim().length > 2000) {
       setSaveError('توضیحات تأمین‌کننده باید حداکثر ۲۰۰۰ نویسه باشد.');
       return;
     }
-    if (showFallbackCity && !city.trim()) {
+    const nextCity = city.trim();
+    if (showFallbackCity && savedCity && !nextCity) {
       setCityError('نام شهر انبار را وارد کن.');
       cityRef.current?.focus();
       return;
     }
     setSaving(true);
     try {
-      const updated = await supplierApi.updateSupplierProfile({ description: description.trim(), ...(showFallbackCity ? { warehouse_city: city.trim() } : {}) });
+      const updated = await supplierApi.updateSupplierProfile({
+        description: description.trim(),
+        ...(showFallbackCity && nextCity !== savedCity ? { warehouse_city: nextCity } : {}),
+      });
+      const updatedCity = updated.warehouse_city?.trim() || '';
       setDescription(updated.description || '');
-      setCity(updated.warehouse_city || '');
+      setSavedCity(updatedCity);
+      setCity(updatedCity);
       setCityConfirmed(updated.warehouse_city_confirmed !== false);
       success('پروفایل ذخیره شد.');
     } catch (cause: unknown) {
@@ -159,10 +167,10 @@ function SupplierProfileForm({ profile, showFallbackCity }: { profile: SupplierP
         </div>
         {showFallbackCity && <div>
           <label htmlFor="supplier-profile-city" className="block text-sm font-bold">شهر مبدأ در نبود انبار فعال</label>
-          <input ref={cityRef} id="supplier-profile-city" aria-required="true" aria-invalid={!!cityError} aria-describedby={cityError ? 'supplier-profile-city-error supplier-profile-city-help' : 'supplier-profile-city-help'} disabled={saving} type="text" value={city} onChange={(event) => { setCity(event.target.value); setCityError(''); }} maxLength={50} placeholder="مثلاً تهران" className={fieldClass} />
+          <input ref={cityRef} id="supplier-profile-city" aria-required={!!savedCity} aria-invalid={!!cityError} aria-describedby={cityError ? 'supplier-profile-city-error supplier-profile-city-help' : 'supplier-profile-city-help'} disabled={saving} type="text" value={city} onChange={(event) => { setCity(event.target.value); setCityError(''); }} maxLength={50} placeholder="مثلاً تهران" className={fieldClass} />
           {cityError && <p id="supplier-profile-city-error" role="alert" className="mt-1 text-sm text-rose-700">{cityError}</p>}
           <p id="supplier-profile-city-help" className="mt-1 text-xs leading-6 text-slate-600">این شهر، مبدأ پیش‌فرض کالاهایی است که انبار مشخص ندارند.</p>
-          {!cityConfirmed && city.trim() && <p className="mt-1 text-xs leading-6 text-amber-800">این شهر در انتظار تأیید است. با ذخیره، شهر اعلام‌شدهٔ تو ثبت می‌شود.</p>}
+          {!cityConfirmed && savedCity && city.trim() === savedCity && <p className="mt-1 text-xs leading-6 text-amber-800">این شهر در انتظار تأیید است.</p>}
         </div>}
         {saveError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
         <button type="submit" disabled={busy} className="min-h-11 w-full rounded-xl bg-brand-deep px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-60 sm:w-auto">

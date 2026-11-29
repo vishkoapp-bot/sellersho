@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useId, useRef } from 'react';
+import React, { useState, useEffect, useId, useRef, useCallback } from 'react';
 import { supplierApi } from '../../services/supplierApi';
 import { catalogApi, CategoryDto, NicheDto } from '../../services/catalogApi';
 import { suggestCategories, decideAutoApply, tokenize } from '../../services/categorySuggest';
@@ -90,6 +90,7 @@ interface ProposeDraftV1 {
   title: string;
   brand: string;
   noBrand: boolean;
+  warranty?: string;
   cost: string;
   category: CategorySelection | null;
   selectedNicheIds: string[];
@@ -158,9 +159,20 @@ export function normalizeRestoredDraftNumerics(draft: ProposeDraftV1): ProposeDr
   return next;
 }
 
-function readDraftFromStorage(): ProposeDraftV1 | null {
+function proposeDraftKey(supplierId?: string, token?: string): string | undefined {
+  if (!supplierId || !token) return undefined;
   try {
-    const raw = localStorage.getItem(DRAFT_KEY);
+    // Only used to partition local drafts. Authorization remains server-side.
+    const { userId } = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    if (typeof userId === 'string' && userId) return `${DRAFT_KEY}:${JSON.stringify([supplierId, userId])}`;
+  } catch { /* do not fall back to a shared draft */ }
+  return undefined;
+}
+
+function readDraftFromStorage(key?: string): ProposeDraftV1 | null {
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== 'object' || parsed === null || (parsed as { version?: unknown }).version !== DRAFT_VERSION) return null;
@@ -240,31 +252,40 @@ export interface ProposeFormProps {
   myWarehouses: { id: string; name: string; cityName?: string; isActive?: boolean; isDefault?: boolean }[];
   profileCity: string;
   profileCityConfirmed: boolean;
+  supplierId?: string;
   sessionToken?: string;
   onSubmitted: () => void;
   onChallengeSubmitted: () => void;
 }
 
-export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, myWarehouses, profileCity, profileCityConfirmed, sessionToken, onSubmitted, onChallengeSubmitted }) => {
+export const SupplierProposeForm: React.FC<ProposeFormProps> = props => {
+  const draftKey = proposeDraftKey(props.supplierId, props.sessionToken);
+  return <ProposalWizard key={draftKey} {...props} draftKey={draftKey} />;
+};
+
+const defaultWarranty = '۱۸ ماه گارانتی شرکتی';
+
+function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConfirmed, sessionToken, onSubmitted, onChallengeSubmitted, draftKey }: ProposeFormProps & { draftKey?: string }) {
   const { toPersianDigits } = useStore();
   const { success, error } = useToast();
 
-  const [restoredDraft] = useState<ProposeDraftV1 | null>(readDraftFromStorage);
+  const [restoredDraft] = useState(() => readDraftFromStorage(draftKey));
   const [step, setStep] = useState<WizardStep>(() => {
     const s = restoredDraft?.step;
     return s === 1 || s === 2 || s === 3 || s === 4 ? s : 1;
   });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [step2Error, setStep2Error] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const fieldRefs = useRef<Record<string, HTMLElement | null>>({});
   const step2AlertRef = useRef<HTMLParagraphElement | null>(null);
-  const suppressAutosaveRef = useRef(false);
+  const pendingDraft = useRef<ProposeDraftV1 | null>(null);
 
   const [title, setTitle] = useState(restoredDraft?.title ?? '');
   const [brand, setBrand] = useState(restoredDraft?.brand ?? '');
   const [noBrand, setNoBrand] = useState(restoredDraft?.noBrand ?? false);
   const [cost, setCost] = useState(restoredDraft?.cost ?? '');
-  const [warranty, setWarranty] = useState('۱۸ ماه گارانتی شرکتی');
+  const [warranty, setWarranty] = useState(restoredDraft?.warranty ?? defaultWarranty);
   const [requestingWarranty, setRequestingWarranty] = useState(false);
   const [warrantyRequestName, setWarrantyRequestName] = useState('');
   const [category, setCategory] = useState<CategorySelection | null>(() => {
@@ -356,24 +377,35 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
     return () => { active = false; };
   }, [category?.slug, category?.isLeaf]);
 
-  // Draft autosave: debounced ~500ms, try/catch — storage failures are
-  // swallowed, never toasted. A pristine (untouched) form removes the key
-  // instead of writing, so a successful submit / manual clear is never
-  // resurrected by a trailing write.
+  const discardStoredDraft = useCallback(() => {
+    pendingDraft.current = null;
+    if (!draftKey) return;
+    try { localStorage.removeItem(draftKey); } catch { /* storage unavailable */ }
+  }, [draftKey]);
+  const savePendingDraft = useCallback(() => {
+    if (!draftKey || !pendingDraft.current) return;
+    try { localStorage.setItem(draftKey, JSON.stringify(pendingDraft.current)); } catch { /* storage unavailable */ }
+  }, [draftKey]);
+
+  // Flush the latest change on navigation as well as during editing.
   useEffect(() => {
-    const pristine = step === 1 && title === '' && brand === '' && !noBrand && category === null && description === '' && stock === '100' && prepDays === '1' && fulfillment === 'warehouse' && warehouseId === '' && productType === 'simple' && productSchema.attributes.length === 0 && variants.length === 1 && variants[0]?.cost === '' && variants[0]?.stock === '' && weightGrams === '' && lengthCm === '' && widthCm === '' && heightCm === '' && packLengthCm === '' && packWidthCm === '' && packHeightCm === '' && isOriginal && images.length === 0 && imageLink === '';
+    const pristine = step === 1 && title === '' && brand === '' && !noBrand && category === null && description === '' && cost === '' && warranty === defaultWarranty && stock === '100' && prepDays === '1' && fulfillment === 'warehouse' && warehouseId === '' && productType === 'simple' && productSchema.attributes.length === 0 && variants.length === 1 && variants[0]?.cost === '' && variants[0]?.stock === '' && weightGrams === '' && lengthCm === '' && widthCm === '' && heightCm === '' && packLengthCm === '' && packWidthCm === '' && packHeightCm === '' && isOriginal && images.length === 0 && imageLink === '';
     if (pristine) {
-      try { localStorage.removeItem(DRAFT_KEY); } catch { /* storage unavailable */ }
+      discardStoredDraft();
       return;
     }
-    const draft: ProposeDraftV1 = { version: DRAFT_VERSION, savedAt: new Date().toISOString(), step, title, brand, noBrand, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images, imageLink };
-    const timer = setTimeout(() => {
-      if (suppressAutosaveRef.current) { suppressAutosaveRef.current = false; return; }
-      try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch { /* quota / storage unavailable — never toast */ }
-    }, 500);
+    pendingDraft.current = { version: DRAFT_VERSION, savedAt: new Date().toISOString(), step, title, brand, noBrand, warranty, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images, imageLink };
+    const timer = window.setTimeout(savePendingDraft, 500);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, title, brand, noBrand, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images, imageLink]);
+  }, [step, title, brand, noBrand, warranty, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images, imageLink, discardStoredDraft, savePendingDraft]);
+
+  useEffect(() => {
+    window.addEventListener('pagehide', savePendingDraft);
+    return () => {
+      window.removeEventListener('pagehide', savePendingDraft);
+      savePendingDraft();
+    };
+  }, [savePendingDraft]);
 
   // Niche filter is data-driven: each niche carries its own categorySlug
   // in the DB. Show only the niches of the top category; when none match,
@@ -560,8 +592,9 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
     }
   };
   const clearDraft = () => {
+    setConfirmDiscard(false);
     imageUploadGeneration.current++;
-    try { localStorage.removeItem(DRAFT_KEY); } catch { /* storage unavailable */ }
+    discardStoredDraft();
     changeStep(1);
     setFieldErrors({});
     setStep2Error(null);
@@ -569,7 +602,7 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
     setBrand('');
     setNoBrand(false);
     setCost('');
-    setWarranty('۱۸ ماه گارانتی شرکتی');
+    setWarranty(defaultWarranty);
     setCategory(null);
     setDescription('');
     setStock('100');
@@ -727,7 +760,7 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
       setBrand('');
       setNoBrand(false);
       setCost('');
-      setWarranty('۱۸ ماه گارانتی شرکتی');
+      setWarranty(defaultWarranty);
       setCategory(null);
       categoryRef.current = null;
       autoSlugRef.current = null;
@@ -752,7 +785,7 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
       setImageLink('');
       setSelectedNicheIds(visibleNiches.length > 0 ? [visibleNiches[0].id] : []);
       setNicheManual(false);
-      try { localStorage.removeItem(DRAFT_KEY); } catch { /* storage unavailable */ }
+      discardStoredDraft();
       setStep(1);
       setFieldErrors({});
       setStep2Error(null);
@@ -797,8 +830,7 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
       setChallengeVariantColor('');
       setChallengeNewNames('');
       setChallengePrice('');
-      try { localStorage.removeItem(DRAFT_KEY); } catch { /* storage unavailable */ }
-      suppressAutosaveRef.current = true;
+      discardStoredDraft();
       onChallengeSubmitted();
     } catch (cause: unknown) {
       error(cause instanceof Error ? cause.message : 'ثبت درخواست چالش انجام نشد.');
@@ -876,6 +908,14 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
 
   return (
     <>
+      {confirmDiscard && <SupplierDialog titleId={fieldId('discard-title')} descriptionId={fieldId('discard-description')} onDismiss={() => setConfirmDiscard(false)}>
+        <h3 id={fieldId('discard-title')} className="text-base font-extrabold text-slate-900">پیش‌نویس پاک شود؟</h3>
+        <p id={fieldId('discard-description')} className="mt-2 text-sm leading-7 text-slate-700">اطلاعات و تصاویر این پیش‌نویس از فرم حذف می‌شود.</p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button type="button" autoFocus onClick={() => setConfirmDiscard(false)} className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-brand">ادامهٔ ویرایش</button>
+          <button type="button" onClick={clearDraft} className="min-h-11 rounded-xl bg-rose-700 px-3 text-sm font-bold text-white hover:bg-rose-800 focus-visible:ring-2 focus-visible:ring-rose-700">پاک کردن پیش‌نویس</button>
+        </div>
+      </SupplierDialog>}
       {challenge && (
         <div className="bg-white rounded-2xl p-3.5 border shadow-sm space-y-3" style={{ borderColor: '#5d44f8' }}>
           <div className="flex items-start gap-2">
@@ -938,9 +978,12 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
             </li>;
           })}
         </ol>
-        <div>
-          <p className="text-xs font-medium text-slate-500">مرحلهٔ {toPersianDigits(step)} از ۴</p>
-          <h3 ref={stepHeading} tabIndex={-1} className={`w-fit scroll-mt-24 rounded-sm text-lg font-extrabold text-slate-900 ${focusClass}`}>{STEP_LABELS[step - 1]}</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-medium text-slate-500">مرحلهٔ {toPersianDigits(step)} از ۴</p>
+            <h3 ref={stepHeading} tabIndex={-1} className={`w-fit scroll-mt-24 rounded-sm text-lg font-extrabold text-slate-900 ${focusClass}`}>{STEP_LABELS[step - 1]}</h3>
+          </div>
+          <button type="button" aria-haspopup="dialog" onClick={() => setConfirmDiscard(true)} className="min-h-11 rounded-lg px-2 text-xs font-bold text-rose-700 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-700">پاک کردن پیش‌نویس</button>
         </div>
       </div>
 
@@ -1012,7 +1055,6 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
             {fieldError('description')}
             <p id={fieldId('description-help')} className="mt-1 text-xs text-slate-600">{toPersianDigits(Array.from(description.trim()).length)} نویسه وارد شده. حداقل ۳۰ نویسه لازم است.</p>
           </div>
-          <button type="button" onClick={clearDraft} className="text-[11px] text-rose-700 underline">پاک کردن پیش‌نویس و شروع دوباره</button>
         </div>
       )}
 
@@ -1217,7 +1259,6 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = ({ warranties, my
               </span>
             ) : (imageLink.trim() ? 'لینک تصویر اینترنتی' : '—'), 4)}
           </div>
-          <button type="button" onClick={clearDraft} className="text-[11px] text-rose-700 underline">پاک کردن پیش‌نویس و شروع دوباره</button>
         </div>
       )}
 

@@ -6,7 +6,8 @@ import { build as bundleScript } from 'esbuild';
 import puppeteer from 'puppeteer';
 import { build as buildStyles } from 'vite';
 
-const draftKey = 'sellersho:supplier-propose-draft:v1';
+const legacyDraftKey = 'sellersho:supplier-propose-draft:v1';
+const draftKey = `${legacyDraftKey}:${JSON.stringify(['fixture-supplier', 'member-a'])}`;
 const thumbnails = '.group > img[alt^="تصویر "]';
 const fixtures = [
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQkE8GAAEdAKsz/POGAAAAAElFTkSuQmCC',
@@ -28,10 +29,17 @@ test('mobile proposal removes photos by touch, including while another photo upl
       import { createRoot } from 'react-dom/client';
       import { ToastProvider } from './src/context/ToastContext';
       import { SupplierProposeForm } from './src/components/supplier/SupplierProposeForm';
-      createRoot(document.getElementById('root')).render(<ToastProvider>
+      import { useState } from 'react';
+      function Fixture() {
+        const [open, setOpen] = useState(true);
+        const member = new URLSearchParams(location.search).get('member') || 'member-a';
+        const token = 'test.' + btoa(JSON.stringify({ userId: member })) + '.test';
+        return <ToastProvider><button id="switch-form" onClick={() => setOpen(value => !value)}>تغییر نمایش فرم</button>{open &&
         <SupplierProposeForm warranties={[]} myWarehouses={[]} profileCity="" profileCityConfirmed={false}
-          onSubmitted={()=>{}} onChallengeSubmitted={()=>{}} />
-      </ToastProvider>);
+          supplierId="fixture-supplier" sessionToken={token} onSubmitted={()=>{}} onChallengeSubmitted={()=>{}} />}
+        </ToastProvider>;
+      }
+      createRoot(document.getElementById('root')).render(<Fixture />);
     ` },
   });
   const cssBuild = await buildStyles({
@@ -71,10 +79,12 @@ test('mobile proposal removes photos by touch, including while another photo upl
       const page = await browser.newPage();
       page.on('pageerror', error => console.error('Form fixture error:', error));
       await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
-      await page.evaluateOnNewDocument((key, images) => {
+      await page.evaluateOnNewDocument((key, oldKey, images) => {
         if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ version: 1, step: 4, images }));
-      }, draftKey, fixtures);
-      await page.goto(`http://127.0.0.1:${address.port}/`);
+        if (!localStorage.getItem(oldKey)) localStorage.setItem(oldKey, JSON.stringify({ version: 1, step: 4, images }));
+      }, draftKey, legacyDraftKey, fixtures);
+      const href = `http://127.0.0.1:${address.port}/`;
+      await page.goto(href);
       await page.waitForFunction(selector => {
         const images = [...document.querySelectorAll<HTMLImageElement>(selector)];
         return images.length === 2 && images.every(image => image.complete && image.naturalWidth > 0);
@@ -135,6 +145,27 @@ test('mobile proposal removes photos by touch, including while another photo upl
       assert.ok(titleLabel);
       await titleLabel.click();
       assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'INPUT');
+      await page.evaluate(() => {
+        const input = document.activeElement as HTMLInputElement;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'پیشنهاد ذخیره‌شده');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.click('#switch-form');
+      await page.click('#switch-form');
+      await page.waitForFunction(() => [...document.querySelectorAll('input')].some(input => input.value === 'پیشنهاد ذخیره‌شده'));
+      await page.goto(`${href}?member=member-b`);
+      await page.waitForSelector('label::-p-text(نام کالا)');
+      assert.deepEqual(await photos(), [], 'another member cannot load the earlier account’s draft');
+      await page.goto(href);
+      const discard = 'button[aria-haspopup="dialog"]::-p-text(پاک کردن پیش‌نویس)';
+      await page.locator(discard).click();
+      await page.waitForSelector('dialog[open]', { timeout: 5000 });
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('dialog[open]', { hidden: true });
+      assert.equal(await page.$eval('input[id$="-title"]', field => (field as HTMLInputElement).value), 'پیشنهاد ذخیره‌شده');
+      await page.locator(discard).click();
+      await page.locator('dialog[open] button::-p-text(پاک کردن پیش‌نویس)').click();
+      await page.waitForFunction(key => localStorage.getItem(key) === null, {}, draftKey);
     } finally { await browser.close(); }
   } finally {
     finishUpload();

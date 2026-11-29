@@ -4,7 +4,7 @@ import test from 'node:test';
 import { build } from 'esbuild';
 import puppeteer from 'puppeteer';
 
-test('supplier manager verifies the employee mobile before creating the account', { timeout: 30000 }, async () => {
+test('supplier manager can correct a duplicate username and verify with a fresh invitation', { timeout: 30000 }, async () => {
   const bundle = await build({
     write: false, bundle: true, platform: 'browser', format: 'iife', jsx: 'automatic',
     define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
@@ -25,6 +25,8 @@ test('supplier manager verifies the employee mobile before creating the account'
   const mobile = '09120000555';
   const invitePaths: string[] = [];
   const payloads: unknown[] = [];
+  let validCode = '';
+  let invitations = 0;
   const server = createServer(async (req, res) => {
     if (!req.url?.startsWith('/api/')) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -42,13 +44,24 @@ test('supplier manager verifies the employee mobile before creating the account'
     invitePaths.push(req.url);
     payloads.push(payload);
     if (req.url.endsWith('/invite-otp')) {
+      validCode = ++invitations === 1 ? '123456' : '654321';
       res.end(JSON.stringify({ expiresIn: 300, resendAfter: 30 }));
-    } else if (payload.code !== '123456') {
+    } else if (!validCode || payload.code !== validCode) {
       res.statusCode = 422;
       res.end(JSON.stringify({ error: 'کد تأیید نادرست یا منقضی شده است.' }));
     } else {
-      res.statusCode = 201;
-      res.end(JSON.stringify({ ...payload, id: 'member-1', permissions: ['orders.manage'], isActive: true }));
+      validCode = '';
+      if (payload.username === 'taken-user') {
+        res.statusCode = 409;
+        res.end(JSON.stringify({ error: 'این شماره موبایل یا نام کاربری قبلاً ثبت شده است.' }));
+      } else {
+        res.statusCode = 201;
+        res.end(JSON.stringify({
+          id: 'member-1', supplierId: 'test-supplier', userId: 'user-1',
+          fullName: payload.fullName, username: payload.username, mobile: payload.mobile, roleKey: payload.roleKey,
+          permissions: ['orders.manage'], isActive: true,
+        }));
+      }
     }
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -64,7 +77,8 @@ test('supplier manager verifies the employee mobile before creating the account'
       await page.click('button[aria-haspopup="dialog"]');
       assert.equal(await page.$('dialog input[type="password"]'), null);
       await page.type('dialog input[autocomplete="name"]', 'Verified Member');
-      await page.type('dialog input[minlength="3"]', 'member');
+      const username = 'dialog input[minlength="3"]';
+      await page.type(username, 'taken-user');
       await page.type('dialog input[type="tel"]', '۰۹۱۲۰۰۰۰۵۵۵');
       await page.select('dialog select', 'orders');
       await page.click('dialog button[type="submit"]');
@@ -81,10 +95,31 @@ test('supplier manager verifies the employee mobile before creating the account'
       await page.$eval(verification, (input: HTMLInputElement) => input.select());
       await page.type(verification, '۱۲۳۴۵۶');
       await page.click('dialog button[type="submit"]');
+      await page.waitForFunction(() => document.querySelector('dialog [role="alert"]')?.textContent?.includes('قبلاً ثبت شده'));
+      assert.equal(await page.$(verification), null, 'a consumed code must leave the verification step');
+      assert.ok(await page.$('dialog input[type="tel"]:enabled'));
+      assert.equal(await page.$eval(username, input => (input as HTMLInputElement).value), 'taken-user');
+      assert.ok(await page.$('dialog button[type="submit"]:disabled'));
+      await page.$eval(username, (input: HTMLInputElement) => input.select());
+      await page.type(username, 'member');
+      await page.evaluate(() => {
+        const realNow = Date.now;
+        Date.now = () => realNow() + 31_000;
+      });
+      await page.waitForSelector('dialog button[type="submit"]:enabled');
+      await page.click('dialog button[type="submit"]');
+      await page.waitForSelector(verification, { visible: true, timeout: 5000 });
+      assert.equal(await page.$eval(verification, input => (input as HTMLInputElement).value), '');
+      await page.type(verification, '۶۵۴۳۲۱');
+      await page.click('dialog button[type="submit"]');
       await page.waitForSelector('dialog', { hidden: true, timeout: 5000 });
       assert.equal(await page.$eval('li h3', el => el.textContent), 'Verified Member');
-      assert.deepEqual(invitePaths, ['/api/v1/supplier/team/invite-otp', '/api/v1/supplier/team', '/api/v1/supplier/team']);
-      assert.deepEqual(payloads.at(-1), { fullName: 'Verified Member', username: 'member', mobile, roleKey: 'orders', code: '123456' });
+      assert.deepEqual(invitePaths, [
+        '/api/v1/supplier/team/invite-otp', '/api/v1/supplier/team', '/api/v1/supplier/team',
+        '/api/v1/supplier/team/invite-otp', '/api/v1/supplier/team',
+      ]);
+      assert.deepEqual(payloads.at(-2), { mobile, roleKey: 'orders' });
+      assert.deepEqual(payloads.at(-1), { fullName: 'Verified Member', username: 'member', mobile, roleKey: 'orders', code: '654321' });
     } finally {
       await browser.close();
     }

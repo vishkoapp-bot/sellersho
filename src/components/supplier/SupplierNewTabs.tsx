@@ -8,6 +8,7 @@ import { newUuid } from '../../services/uuid';
 import { ProvinceCityPicker, toLatinDigits } from '../ProvinceCityPicker';
 import { SupplierSLACard } from './SupplierSLACard';
 import { ContextSupportButton } from '../support/ContextSupportButton';
+import { readTapinCheck, type TapinCheck } from './supplierTapinConnection';
 
 import { useToast } from "../../context/ToastContext";import { authApi } from '../../services/authApi';
 import { BarChart3, Banknote, Package, ShoppingBag, TrendingUp, RotateCcw, Warehouse, Truck, User, Info, Plus, Pencil, CheckCircle2, Clock, XCircle, Send, FileText, Loader2 } from 'lucide-react';
@@ -289,7 +290,7 @@ export function createSupplierReturnBackSubmitter() {
 }
 export const SupplierCustomerReturnsTab: React.FC = () => {
   const { toPersianDigits, formatPrice } = useStore();
-  const { success, error } = useToast();
+  const { success } = useToast();
   const [returns, setReturns] = useState<any[]>([]);
   const [charges, setCharges] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -300,6 +301,7 @@ export const SupplierCustomerReturnsTab: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [requestReturnBack] = useState(createSupplierReturnBackSubmitter);
   const [busyBackId, setBusyBackId] = useState("");
+  const [returnIssue, setReturnIssue] = useState<{ itemId: string; message: string } | null>(null);
   const load = () => {
     setLoading(true);
     setLoadError(null);
@@ -324,9 +326,11 @@ export const SupplierCustomerReturnsTab: React.FC = () => {
   };
   const submitBack = async (e: React.FormEvent, item: any, maxQty: number) => {
     e.preventDefault();
+    if (submitting || loading || busyBackId) return;
+    setReturnIssue(null);
     const qty = Number(toLatinDigits(formQty));
-    if (!Number.isSafeInteger(qty) || qty <= 0 || qty > maxQty || !formReason.trim() || submitting) {
-      error(`تعداد را درست وارد کن (حداکثر ${toPersianDigits(maxQty)} عدد) و دلیل درخواست را بنویس.`);
+    if (!Number.isSafeInteger(qty) || qty <= 0 || qty > maxQty || !formReason.trim()) {
+      setReturnIssue({ itemId: item.returnItemId, message: `تعداد را درست وارد کن (حداکثر ${toPersianDigits(maxQty)} عدد) و دلیل درخواست را بنویس.` });
       return;
     }
     setSubmitting(true);
@@ -337,27 +341,35 @@ export const SupplierCustomerReturnsTab: React.FC = () => {
       setFormReason("");
       success("درخواست عودت کالا ثبت شد؛ انبار بررسی می‌کند.");
       load();
-    } catch (err: any) { error(err?.message || "ثبت درخواست انجام نشد."); }
+    } catch (cause) {
+      setReturnIssue({ itemId: item.returnItemId, message: cause instanceof Error ? cause.message : "ثبت درخواست انجام نشد." });
+    }
     finally { setSubmitting(false); }
   };
-  const cancelBack = async (back: any) => {
-    if (busyBackId) return;
+  const cancelBack = async (back: any, itemId: string) => {
+    if (busyBackId || submitting || loading) return;
+    setReturnIssue(null);
     setBusyBackId(back.id);
     try {
       await supplierApi.cancelReturnBack(back.id, "لغو توسط تأمین‌کننده");
       success("درخواست عودت لغو شد.");
       load();
-    } catch (err: any) { error(err?.message || "لغو درخواست انجام نشد."); }
+    } catch (cause) {
+      setReturnIssue({ itemId, message: cause instanceof Error ? cause.message : "لغو درخواست انجام نشد." });
+    }
     finally { setBusyBackId(""); }
   };
-  const completeBack = async (back: any) => {
-    if (busyBackId) return;
+  const completeBack = async (back: any, itemId: string) => {
+    if (busyBackId || submitting || loading) return;
+    setReturnIssue(null);
     setBusyBackId(back.id);
     try {
       await supplierApi.completeReturnBack(back.id);
       success("دریافت کالا ثبت شد.");
       load();
-    } catch (err: any) { error(err?.message || "ثبت دریافت انجام نشد."); }
+    } catch (cause) {
+      setReturnIssue({ itemId, message: cause instanceof Error ? cause.message : "ثبت دریافت انجام نشد." });
+    }
     finally { setBusyBackId(""); }
   };
   return (
@@ -375,11 +387,13 @@ export const SupplierCustomerReturnsTab: React.FC = () => {
             <ContextSupportButton role="supplier" kind="return" referenceId={ret.returnId} className="ms-auto inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-brand-border px-2.5 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand" />
           </div>
           {(ret.items || []).map((item: any) => {
-            const back = (item.backRequests || [])[0];
-            const heldQty = (item.backRequests || []).reduce((sum: number, b: any) => (b.status === "rejected" || b.status === "cancelled" ? sum : sum + b.quantity), 0);
-            const remaining = item.quantity - heldQty;
-            const canRequest = !!item.receivedAt && !back;
-            const maxForForm = back && back.status === "completed" ? remaining : item.quantity;
+            const requests = item.backRequests || [];
+            const active = requests.find((request: any) => ['requested', 'approved', 'shipped_back'].includes(request.status));
+            const back = active || requests[0];
+            const completedQuantity = requests.reduce((sum: number, request: any) => request.status === 'completed' ? sum + request.quantity : sum, 0);
+            const maxForForm = item.quantity - completedQuantity;
+            const canRequest = !!item.receivedAt && !active && maxForForm > 0;
+            const issue = returnIssue && returnIssue.itemId === item.returnItemId && <p role="alert" className="rounded-xl bg-rose-50 p-2 text-sm text-rose-800">{returnIssue.message}</p>;
             const qc = QC_BADGES[item.qcStatus] || QC_BADGES.pending;
             const steps = back ? [
               { label: "درخواست ثبت شد", at: back.createdAt, done: true, icon: <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.5} /> },
@@ -405,8 +419,8 @@ export const SupplierCustomerReturnsTab: React.FC = () => {
                     {back.trackingNumber && <p className="text-sm text-slate-700">کد رهگیری مرسوله برگشتی <bdi dir="ltr" className="font-bold">{back.trackingNumber}</bdi></p>}
                     {back.reviewReason && <p className="text-sm text-slate-700">توضیح انبار {back.reviewReason}</p>}
                     <div className="flex gap-2 pt-1">
-                      {back.status === "requested" && (<button type="button" disabled={!!busyBackId} onClick={() => cancelBack(back)} className="min-h-11 rounded-xl border border-slate-300 px-3 py-2 font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand">{busyBackId === back.id ? "در حال لغو…" : "لغو درخواست"}</button>)}
-                      {back.status === "shipped_back" && (<button type="button" disabled={!!busyBackId} onClick={() => completeBack(back)} className="min-h-11 rounded-xl bg-brand-deep px-3 py-2 font-bold text-white focus-visible:ring-2 focus-visible:ring-brand">{busyBackId === back.id ? "در حال ثبت…" : "کالا را تحویل گرفتم"}</button>)}
+                      {back.status === "requested" && (<button type="button" disabled={!!busyBackId || submitting || loading} onClick={() => cancelBack(back, item.returnItemId)} className="min-h-11 rounded-xl border border-slate-300 px-3 py-2 font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand">{busyBackId === back.id ? "در حال لغو…" : "لغو درخواست"}</button>)}
+                      {back.status === "shipped_back" && (<button type="button" disabled={!!busyBackId || submitting || loading} onClick={() => completeBack(back, item.returnItemId)} className="min-h-11 rounded-xl bg-brand-deep px-3 py-2 font-bold text-white focus-visible:ring-2 focus-visible:ring-brand">{busyBackId === back.id ? "در حال ثبت…" : "کالا را تحویل گرفتم"}</button>)}
                     </div>
                     <details>
                       <summary className={detailSummaryClass}>مراحل بازپس‌گیری</summary>
@@ -417,22 +431,24 @@ export const SupplierCustomerReturnsTab: React.FC = () => {
                   </div>
                 )}
                 {!back && !item.receivedAt && (<p className="text-sm text-slate-600">پس از رسیدن کالا به انبار می‌توانی درخواست بازپس‌گیری بدهی.</p>)}
-                {openFormId === item.returnItemId ? (
+                {canRequest && openFormId === item.returnItemId ? (
                   <form onSubmit={(e) => submitBack(e, item, maxForForm)} className="space-y-2">
                     <label className="block">تعداد (حداکثر {toPersianDigits(maxForForm)})<input autoFocus required disabled={submitting} inputMode="numeric" value={formQty} onChange={(e) => setFormQty(e.target.value)} className={serviceFieldClass} /></label>
                     <label className="block">دلیل بازپس‌گیری<input required disabled={submitting} value={formReason} onChange={(e) => setFormReason(e.target.value)} placeholder="مثلاً بررسی کیفیت کالا" className={serviceFieldClass} /></label>
                     <p className="text-xs leading-6 text-slate-600">انبار درخواست را بررسی می‌کند. هزینهٔ ارسال کالا به تو بر عهدهٔ خودت است و جدا از کیف پول پرداخت می‌شود.</p>
+                    {issue}
                     <div className="flex gap-2">
-                      <button disabled={submitting} className="min-h-11 rounded-xl bg-brand-deep px-3 py-2 font-bold text-white focus-visible:ring-2 focus-visible:ring-brand">{submitting ? "در حال ثبت…" : "ثبت درخواست عودت"}</button>
-                      <button type="button" disabled={submitting} onClick={() => { setOpenFormId(""); setFormQty(""); setFormReason(""); }} className="min-h-11 rounded-xl border border-slate-300 px-3 py-2 font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand">انصراف</button>
+                      <button disabled={submitting || loading || !!busyBackId} className="min-h-11 rounded-xl bg-brand-deep px-3 py-2 font-bold text-white focus-visible:ring-2 focus-visible:ring-brand">{submitting ? "در حال ثبت…" : "ثبت درخواست عودت"}</button>
+                      <button type="button" disabled={submitting} onClick={() => { setOpenFormId(""); setReturnIssue(null); setFormQty(""); setFormReason(""); }} className="min-h-11 rounded-xl border border-slate-300 px-3 py-2 font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand">انصراف</button>
                     </div>
                   </form>
                 ) : (
                   <>
-                    {(canRequest || (back && item.receivedAt && (back.status === "rejected" || back.status === "cancelled" || (back.status === "completed" && remaining > 0)))) && (
-                      <button type="button" onClick={() => { setOpenFormId(item.returnItemId); setFormQty(String(maxForForm)); setFormReason(""); }} className="flex min-h-11 items-center gap-1.5 rounded-xl bg-brand-deep px-3 py-2 font-bold text-white focus-visible:ring-2 focus-visible:ring-brand">
+                    {issue}
+                    {canRequest && (
+                      <button type="button" disabled={loading || submitting || !!busyBackId} onClick={() => { setOpenFormId(item.returnItemId); setReturnIssue(null); setFormQty(String(maxForForm)); setFormReason(""); }} className="flex min-h-11 items-center gap-1.5 rounded-xl bg-brand-deep px-3 py-2 font-bold text-white focus-visible:ring-2 focus-visible:ring-brand">
                         <RotateCcw aria-hidden="true" className="size-4" strokeWidth={1.5} />
-                        {canRequest ? "درخواست بازپس‌گیری کالا" : "درخواست دوباره بازپس‌گیری"}
+                        {back ? "درخواست دوباره بازپس‌گیری" : "درخواست بازپس‌گیری کالا"}
                       </button>
                     )}
                   </>
@@ -630,59 +646,53 @@ const SHIPPING_STATUS_META: Record<string, { label: string; badgeClass: string; 
 // never returns it.
 const TAPIN_SIGNUP_URL = "https://my.tapin.ir/authentication/login?utm_source=selersho&utm_medium=supplier_panel&utm_campaign=tapin_signup";
 
-type TapinTestResult = { kind: "active" | "inactive" | "invalid" | "error"; message: string };
-
-export function tapinConnectionMessage(code: number | undefined, fallback: string): string {
-  switch (code) {
-    case 332: return 'تاپین توکن ذخیره‌شده را نمی‌شناسد. یک توکن معتبر از پنل تاپین بگیر و دوباره ذخیره و آزمایش کن.';
-    case 337: return 'تاپین مجوز این عملیات را نداده است. دسترسی توکن به همین فروشگاه و سرویس تیپاکس را در پنل تاپین بررسی کن.';
-    case 338: return 'تاپین فروشگاه فعالی برای این شناسه پیدا نکرد. شناسهٔ فروشگاه فعالِ متصل به توکن را بررسی کن.';
-    default: return fallback;
-  }
-}
-
 export const SupplierTapinCard: React.FC = () => {
   const { success, error } = useToast();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [connected, setConnected] = useState(false);
-  const [shopId, setShopId] = useState("");
+  const [configured, setConfigured] = useState(false);
+  const [savedShopId, setSavedShopId] = useState("");
   const [inputShopId, setInputShopId] = useState("");
   const [inputToken, setInputToken] = useState("");
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
-  const [testResult, setTestResult] = useState<TapinTestResult | null>(null);
+  const [testResult, setTestResult] = useState<TapinCheck | null>(null);
   // E6: passive freshness signal — the last manual test, not an auto-test.
   const [lastTestedAt, setLastTestedAt] = useState<Date | null>(null);
   const testAbortRef = useRef<AbortController | null>(null);
   const testTimedOutRef = useRef(false);
+  const hasPendingChanges = inputShopId.trim() !== savedShopId || !!inputToken.trim();
+  const displayedResult = hasPendingChanges ? null : testResult;
 
   const load = () => {
     setLoading(true);
     setLoadError('');
     supplierApi.getTapinSettings()
       .then((res) => {
-        setConnected(!!res.tapinConnected);
-        setShopId(res.tapinShopId || "");
+        setConfigured(!!res.tapinConnected);
+        setSavedShopId(res.tapinShopId || "");
         setInputShopId(res.tapinShopId || "");
       })
       .catch((cause: unknown) => { setLoadError(cause instanceof Error ? cause.message : 'تنظیمات تاپین دریافت نشد.'); })
       .finally(() => { setLoading(false); });
   };
   useEffect(() => { load(); }, []);
+  useEffect(() => () => { testAbortRef.current?.abort(); }, []);
 
   const save = async () => {
     if (!inputShopId.trim()) { error("شناسه فروشگاه تاپین را وارد کن."); return; }
-    if (!connected && !inputToken.trim()) { error("توکن تاپین را وارد کن."); return; }
+    if (!configured && !inputToken.trim()) { error("توکن تاپین را وارد کن."); return; }
     setSaving(true);
     try {
       const res = await supplierApi.updateTapinSettings({
         shopId: inputShopId.trim(),
         token: inputToken.trim() ? inputToken.trim() : undefined,
       });
-      setConnected(!!res.tapinConnected);
-      setShopId(res.tapinShopId || "");
+      if (!res?.tapinConnected) throw new Error("ذخیرهٔ تنظیمات تاپین تأیید نشد.");
+      setConfigured(true);
+      setSavedShopId(res.tapinShopId || "");
+      setInputShopId(res.tapinShopId || "");
       setInputToken("");
       setTestResult(null);
       setLastTestedAt(null);
@@ -702,6 +712,7 @@ export const SupplierTapinCard: React.FC = () => {
   // client.go), so no backend change was needed.
   const test = async () => {
     if (testing) { testAbortRef.current?.abort(); return; }
+    if (!configured || hasPendingChanges) return;
     const controller = new AbortController();
     testAbortRef.current = controller;
     testTimedOutRef.current = false;
@@ -710,13 +721,7 @@ export const SupplierTapinCard: React.FC = () => {
     const timer = setTimeout(() => { testTimedOutRef.current = true; controller.abort(); }, 15000);
     try {
       const res = await supplierApi.testTapinConnection(controller.signal);
-      if (res.ok && res.serviceActive) {
-        setTestResult({ kind: "active", message: res.message });
-      } else if (res.ok) {
-        setTestResult({ kind: "inactive", message: res.message });
-      } else {
-        setTestResult({ kind: "invalid", message: tapinConnectionMessage(res.providerCode, res.message || res.error || "اتصال برقرار نیست.") });
-      }
+      setTestResult(readTapinCheck(res));
     } catch (err: any) {
       if (testTimedOutRef.current) {
         setTestResult({ kind: "error", message: "تست طول کشید، دوباره تلاش کن." });
@@ -740,8 +745,8 @@ export const SupplierTapinCard: React.FC = () => {
     setDisconnecting(true);
     try {
       await supplierApi.deleteTapinSettings();
-      setConnected(false);
-      setShopId("");
+      setConfigured(false);
+      setSavedShopId("");
       setInputShopId("");
       setInputToken("");
       setTestResult(null);
@@ -768,18 +773,18 @@ export const SupplierTapinCard: React.FC = () => {
             </p>
           </div>
         </div>
-        {connected && (
-          testResult?.kind === "active" ? (
+        {configured && (
+          displayedResult?.kind === "active" ? (
             <span className="flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">
               <CheckCircle2 className="h-3 w-3" />
               تیپاکس فعال
             </span>
-          ) : testResult?.kind === "inactive" ? (
+          ) : displayedResult?.kind === "inactive" ? (
             <span className="flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold bg-amber-50 text-amber-700 border-amber-200">
               <Info className="h-3 w-3" />
               سرویس تیپاکس غیرفعال
             </span>
-          ) : testResult?.kind === "invalid" ? (
+          ) : displayedResult?.kind === "invalid" ? (
             <span className="flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold bg-rose-50 text-rose-600 border-rose-200">
               <Info className="h-3 w-3" />
               اتصال نامعتبر
@@ -787,7 +792,7 @@ export const SupplierTapinCard: React.FC = () => {
           ) : (
             <span className="flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-bold text-slate-700">
               <Info className="h-3 w-3" />
-              {testing ? "در حال بررسی اتصال" : "تنظیم‌شده، نیاز به تست"}
+              {testing ? "در حال بررسی اتصال" : hasPendingChanges ? "تغییرات ذخیره نشده" : "تنظیم‌شده، نیاز به تست"}
             </span>
           )
         )}
@@ -798,7 +803,7 @@ export const SupplierTapinCard: React.FC = () => {
 
       {!loading && !loadError && (
         <form onSubmit={event => { event.preventDefault(); if (!saving) void save(); }} className="space-y-3">
-          {!connected && (
+          {(!configured || displayedResult?.kind === 'invalid') && (
             <details className="rounded-xl bg-slate-50 px-3">
               <summary className={detailSummaryClass}>شناسه و توکن تاپین را از کجا بگیرم؟</summary>
               <p className="pb-2 text-sm leading-6 text-slate-700">در پنل تاپین به «یکپارچه‌سازی» و سپس «مدیریت توکن» برو. برای دریافت توکن به آی‌پی سرور و رمز پنل نیاز داری.</p>
@@ -813,6 +818,7 @@ export const SupplierTapinCard: React.FC = () => {
                 id="supplier-tapin-shop"
                 type="text"
                 required
+                disabled={saving || disconnecting || testing}
                 value={inputShopId}
                 onChange={(e) => setInputShopId(e.target.value)}
                 className={serviceFieldClass}
@@ -824,24 +830,25 @@ export const SupplierTapinCard: React.FC = () => {
               <input
                 id="supplier-tapin-token"
                 type="password"
-                required={!connected}
-                aria-describedby={connected ? 'supplier-tapin-token-help' : undefined}
+                required={!configured}
+                disabled={saving || disconnecting || testing}
+                aria-describedby={configured ? 'supplier-tapin-token-help' : undefined}
                 value={inputToken}
                 onChange={(e) => setInputToken(e.target.value)}
                 className={serviceFieldClass}
                 dir="ltr"
                 autoComplete="off"
               />
-              {connected && <p id="supplier-tapin-token-help" className="mt-1 text-xs leading-6 text-slate-600">برای نگه‌داشتن توکن فعلی، این بخش را خالی بگذار.</p>}
+              {configured && <p id="supplier-tapin-token-help" className="mt-1 text-xs leading-6 text-slate-600">برای نگه‌داشتن توکن فعلی، این بخش را خالی بگذار.</p>}
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="submit" disabled={saving || disconnecting || testing} className="min-h-11 rounded-xl bg-brand-deep px-4 py-2.5 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
-              {saving ? "در حال ذخیره…" : "ذخیره اتصال"}
+              {saving ? "در حال ذخیره…" : "ذخیره تنظیمات تاپین"}
             </button>
-            {connected && (
+            {configured && (
               <>
-                <button type="button" disabled={saving || disconnecting} onClick={() => void test()} className="min-h-11 rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
+                <button type="button" disabled={saving || disconnecting || hasPendingChanges} onClick={() => void test()} className="min-h-11 rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
                   {testing ? (
                     <span className="inline-flex items-center justify-center gap-1.5">
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -855,24 +862,22 @@ export const SupplierTapinCard: React.FC = () => {
               </>
             )}
           </div>
-          {connected && lastTestedAt && (
+          {configured && !hasPendingChanges && lastTestedAt && (
             <p className="text-xs text-slate-600">آخرین تست {lastTestedAt.toLocaleString('fa-IR')}</p>
           )}
-          {connected && !testResult && (
+          {configured && !displayedResult && !testing && (
             <p className="text-xs leading-6 text-slate-600">
-              برای ثبت مرسوله، تیپاکس باید برای فروشگاهت در تاپین فعال باشد.
+              {hasPendingChanges ? 'برای آزمایش شناسه یا توکن جدید، ابتدا تنظیمات را ذخیره کن.' : 'برای ثبت مرسوله، تیپاکس باید برای فروشگاهت در تاپین فعال باشد. کد رهگیری را هم می‌توانی دستی ثبت کنی.'}
             </p>
           )}
-          {testResult && (
+          {displayedResult && (
             <p role="status" className={`flex items-start gap-1.5 rounded-xl px-3 py-2 text-sm leading-6 font-bold ${
-              testResult.kind === "active" ? "bg-emerald-50 text-emerald-700" :
-              testResult.kind === "inactive" ? "bg-amber-50 text-amber-700" :
+              displayedResult.kind === "active" ? "bg-emerald-50 text-emerald-700" :
+              displayedResult.kind === "inactive" ? "bg-amber-50 text-amber-700" :
               "bg-rose-50 text-rose-600"
             }`}>
-              {testResult.kind === "active" ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5" strokeWidth={1.5} /> : <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" strokeWidth={1.5} />}
-              {testResult.kind === "inactive"
-                ? "سرویس تیپاکس برای فروشگاهت هنوز فعال نیست؛ فعال‌سازی از طریق پشتیبانی تاپین انجام می‌شود. تا آن زمان هزینه ارسال سفارش‌هایت با تعرفه داخلی محاسبه می‌شود."
-                : testResult.message}
+              {displayedResult.kind === "active" ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5" strokeWidth={1.5} /> : <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" strokeWidth={1.5} />}
+              <span>{displayedResult.message}{displayedResult.kind === 'active' ? '' : ' در سفارش‌ها می‌توانی کد رهگیری را دستی ثبت کنی.'}</span>
             </p>
           )}
         </form>

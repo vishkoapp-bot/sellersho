@@ -48,6 +48,7 @@ const (
 	tapinBodyRegisterOK   = `{"returns":{"status":20,"message":"موفق"},"entries":{"uuid":"3fa85f64-5717-4562-b3fc-2c963f66afa6","status":0,"contract_code":"ba219299518ir","contract_id":123456}}`
 	tapinBodyOptionsOK    = `{"returns":{"status":20,"message":"موفق"},"entries":{}}`
 	tapinBody332          = `{"returns":{"status":332,"message":"توکن مورد نظر یافت نشد."},"entries":null}`
+	tapinBody337          = `{"returns":{"status":337,"message":"دسترسی غیرمجاز"},"entries":null}`
 	tapinBody338          = `{"returns":{"status":338,"message":"شما هیچ فروشگاه فعالی را انتخاب نکرده اید."},"entries":null}`
 	tapinBody30129        = `{"returns":{"status":30129,"message":"فروشگاه شما دسترسی استفاده از این سرویس را ندارد. جهت فعال سازی با پشتیبانی تماس حاصل فرمایید."},"entries":null}`
 )
@@ -78,6 +79,8 @@ func newTapinMock(t *testing.T) *tapinMock {
 			w.WriteHeader(http.StatusInternalServerError)
 		case mode == "332":
 			fmt.Fprint(w, tapinBody332)
+		case mode == "337":
+			fmt.Fprint(w, tapinBody337)
 		case mode == "338":
 			fmt.Fprint(w, tapinBody338)
 		case mode == "30129":
@@ -871,9 +874,15 @@ func TestTapinRegistrationEnvelopeFailureChangesNothing(t *testing.T) {
 	if msg, _ := out.Body["error"].(string); !strings.Contains(msg, "توکن مورد نظر یافت نشد.") {
 		t.Fatalf("error = %q, want upstream message verbatim", msg)
 	}
+	if out.Body["providerCode"] != 332 {
+		t.Fatalf("provider code = %v, want 332", out.Body["providerCode"])
+	}
 	status, _, tracking, _, _, _, attempted := tapinShipmentRow(t, rp, "ord-t3")
 	if status != "processing" || tracking.Valid || attempted.Valid {
 		t.Fatalf("shipment mutated on definite rejection: status=%s tracking=%v attempted=%v", status, tracking, attempted)
+	}
+	if err := rp.shipmentRepo.SubmitShipping(context.Background(), "sup-tapin", "ord-t3", "tipax", "manual-123", "actor-1"); err != nil {
+		t.Fatalf("manual shipping after definite rejection failed: %v", err)
 	}
 }
 
@@ -903,6 +912,31 @@ func TestTapinRegistrationUnknownOutcomeLocksRetry(t *testing.T) {
 	}
 	if calls := mock.calls("/register/"); len(calls) != 1 {
 		t.Fatalf("register calls = %d, want 1 (no second upstream attempt)", len(calls))
+	}
+}
+
+func TestTapinRegistrationUnknownOutcomeBlocksManualShipping(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	mock.setMode("/register/", "drop")
+	tapinSeedOrder(t, rp, "ord-unknown", "p-tapin", 1, 2000000)
+	ctx := context.WithValue(context.Background(), supplierIDKey, "sup-tapin")
+	ctx = context.WithValue(ctx, userClaimsKey, &auth.UserClaims{UserID: "actor-1"})
+	reg := submitShippingViaTapin(ctx, "sup-tapin", "ord-unknown", "tipax", "", "actor-1", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo)
+	if reg.Body["outcome"] != "unknown" {
+		t.Fatalf("expected unknown registration result, got %v", reg.Body)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/supplier/orders/ord-unknown/shipping", strings.NewReader(`{"carrier":"tipax","trackingNumber":"manual-123"}`)).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	handleSupplierSubmitShipping(rec, req, ctx, "ord-unknown", rp.shipmentRepo, rp.orderRepo, rp.supplierRepo, rp.tapinRepo)
+	var body map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if rec.Code != http.StatusConflict || body["outcome"] != "unknown" {
+		t.Fatalf("manual shipping got %d %s, want a reconciliation conflict", rec.Code, rec.Body.String())
+	}
+	status, _, tracking, _, _, _, attempted := tapinShipmentRow(t, rp, "ord-unknown")
+	if status != "processing" || tracking.Valid || !attempted.Valid {
+		t.Fatalf("manual dispatch changed uncertain shipment: status=%s tracking=%v attempted=%v", status, tracking, attempted)
 	}
 }
 
@@ -997,11 +1031,17 @@ func TestTapinConnectionTestTaxonomy(t *testing.T) {
 	// 332: invalid token.
 	mock.setMode("/options/", "332")
 	code, out = call()
-	if code != http.StatusOK || out["ok"] != false {
+	if code != http.StatusOK || out["ok"] != false || out["providerCode"] != float64(332) {
 		t.Fatalf("332 case = %d %v, want ok:false", code, out)
 	}
 	if msg, _ := out["message"].(string); !strings.Contains(msg, "توکن مورد نظر یافت نشد.") {
 		t.Fatalf("332 message = %q, want upstream verbatim", msg)
+	}
+
+	mock.setMode("/options/", "337")
+	code, out = call()
+	if code != http.StatusOK || out["ok"] != false || out["providerCode"] != float64(337) || out["serviceActive"] == true {
+		t.Fatalf("337 case = %d %v, want a permission rejection", code, out)
 	}
 }
 

@@ -179,6 +179,10 @@ func handleMarkShipmentShipped(
 
 	err = shipmentRepo.SubmitShipping(ctx, supplierID, shipmentID, req.Carrier, req.TrackingNumber, claims.UserID)
 	if err != nil {
+		if errors.Is(err, repository.ErrShipmentTapinRegistrationPending) {
+			t01WriteJSON(w, http.StatusConflict, tapinRegistrationUnresolved(http.StatusConflict).Body)
+			return
+		}
 		if errors.Is(err, repository.ErrTrackingNumberInUse) {
 			http.Error(w, `{"error":"کد رهگیری قبلاً برای مرسولهٔ دیگری ثبت شده است"}`, http.StatusConflict)
 			return
@@ -628,7 +632,9 @@ func handleSupplierSubmitShipping(
 			service = "post"
 		}
 		outcome := submitShippingViaTapin(ctx, supplierID, orderID, service, req.TapinBoxID, claims.UserID, shipmentRepo, orderRepo, tapinRepo)
-		if outcome.Status == http.StatusServiceUnavailable { w.Header().Set("Retry-After", "1") }
+		if outcome.Status == http.StatusServiceUnavailable && outcome.Body["retryable"] == true {
+			w.Header().Set("Retry-After", "1")
+		}
 		w.WriteHeader(outcome.Status)
 		json.NewEncoder(w).Encode(outcome.Body)
 		return
@@ -639,6 +645,10 @@ func handleSupplierSubmitShipping(
 		return
 	}
 	if err := shipmentRepo.SubmitShipping(ctx, supplierID, orderID, strings.TrimSpace(req.Carrier), strings.TrimSpace(req.TrackingNumber), claims.UserID); err != nil {
+		if errors.Is(err, repository.ErrShipmentTapinRegistrationPending) {
+			t01WriteJSON(w, http.StatusConflict, tapinRegistrationUnresolved(http.StatusConflict).Body)
+			return
+		}
 		if errors.Is(err, repository.ErrTrackingNumberInUse) {
 			http.Error(w, `{"error":"کد رهگیری قبلاً برای مرسولهٔ دیگری ثبت شده است"}`, http.StatusConflict)
 			return

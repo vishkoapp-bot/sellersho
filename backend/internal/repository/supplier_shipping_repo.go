@@ -14,6 +14,7 @@ var ErrShipmentState = errors.New("shipment is not ready for shipping")
 
 var ErrShipmentNotPending = errors.New("shipment is not pending")
 var ErrTrackingNumberInUse = errors.New("tracking number is already used by another shipment")
+var ErrShipmentTapinRegistrationPending = errors.New("shipment has an unresolved Tapin registration")
 
 // SubmitShipping updates only the caller's shipment, and advances the whole
 // order only when every direct shipment is sent and there are no warehouse items.
@@ -52,11 +53,15 @@ func (r *SupplierShipmentRepository) submitShipping(ctx context.Context, supplie
 		return ErrShipmentState
 	}
 	var shipmentID, status string
-	if err := tx.QueryRowContext(ctx, `SELECT id, status FROM supplier_shipments WHERE (id = $1 OR order_id = $1) AND supplier_id = $2 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, id, supplierID).Scan(&shipmentID, &status); err != nil {
+	var tapinAttempted bool
+	if err := tx.QueryRowContext(ctx, `SELECT id, status, tapin_register_attempted_at IS NOT NULL FROM supplier_shipments WHERE (id = $1 OR order_id = $1) AND supplier_id = $2 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, id, supplierID).Scan(&shipmentID, &status, &tapinAttempted); err != nil {
 		return err
 	}
 	if status != "pending" && status != "processing" {
 		return ErrShipmentState
+	}
+	if tapinRegistration == nil && tapinAttempted {
+		return ErrShipmentTapinRegistrationPending
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE supplier_shipments SET status = 'shipped', carrier = $1, tracking_number = $2, shipped_at = NOW(), updated_at = NOW() WHERE id = $3 AND supplier_id = $4`, carrier, tracking, shipmentID, supplierID); err != nil {
 		var pgErr *pq.Error

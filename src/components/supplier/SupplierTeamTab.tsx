@@ -5,6 +5,7 @@ import React, { useEffect, useState } from 'react';
 import { UserPlus, UserCheck, UserX, ShieldCheck } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { supplierTeamApi, SupplierMember, SUPPLIER_ROLES } from '../../services/supplierTeamApi';
+import { ApiError } from '../../services/apiClient';
 import { useStore } from '../../context/StoreContext';
 
 const EMPTY_MEMBER_FORM = { fullName: '', username: '', mobile: '', roleKey: 'products' };
@@ -98,7 +99,13 @@ export const SupplierTeamTab: React.FC = () => {
       setCode('');
       success('حساب همکار ساخته شد.');
     } catch (err: unknown) {
-      setSaveError(err instanceof Error ? err.message : 'ساختن حساب انجام نشد.');
+      if (err instanceof ApiError && err.status === 409) {
+        setInvite(null);
+        setCode('');
+        setSaveError(`${err.message} اطلاعات را اصلاح کن و کد تازه بگیر.`);
+      } else {
+        setSaveError(err instanceof Error ? err.message : 'ساختن حساب انجام نشد.');
+      }
     } finally {
       setPending(null);
     }

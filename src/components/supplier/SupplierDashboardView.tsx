@@ -26,7 +26,7 @@ interface Props {
   onBackToCustomerSite: () => void;
 }
 
-type SectionDestination = 'ready' | 'overdue' | 'open' | 'awaiting-response' | 'propose' | 'proposals' | ShipmentStage;
+type SectionDestination = 'ready' | 'overdue' | 'open' | 'awaiting-response' | 'propose' | 'proposals' | 'carton-source' | ShipmentStage;
 
 function readSupplierLocation() {
   const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
@@ -35,6 +35,7 @@ function readSupplierLocation() {
   const destination = (section === 'orders' && (view === 'ready' || view === 'overdue'))
     || (section === 'products' && (view === 'propose' || view === 'proposals'))
     || (section === 'inbound' && (view === 'products' || view === 'prepare' || view === 'track' || view === 'open'))
+    || (section === 'my-warehouses' && view === 'carton-source')
     || (section === 'discrepancies' && view === 'awaiting-response') ? view : undefined;
   return { section, destination };
 }
@@ -147,6 +148,11 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
   const sectionUnavailable = location.section !== 'overview' && location.section !== visibleTab && !!visibleTab;
   const canManageProducts = manager || permissions.includes('products.manage');
   const canManageShipments = manager || permissions.includes('inventory.manage');
+  const warehouseFromCarton = canManageShipments && visibleTab === 'my-warehouses' && tabDestination === 'carton-source';
+  const [retainCarton, setRetainCarton] = useState(false);
+  useEffect(() => {
+    if (visibleTab !== 'inbound' && !warehouseFromCarton) setRetainCarton(false);
+  }, [visibleTab, warehouseFromCarton]);
   const shipmentStage = tabDestination === 'products' || tabDestination === 'prepare' || tabDestination === 'track'
     ? tabDestination : canManageProducts ? 'products' : 'prepare';
   const consumeWorkflowProduct = useCallback(() => setWorkflowProductId(''), []);
@@ -206,15 +212,21 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
             {visibleTab === 'orders' && <SupplierOrdersTab key={tabDestination ?? 'all'} initialFilter={tabDestination === 'ready' || tabDestination === 'overdue' ? tabDestination : 'all'} />}
             {visibleTab === 'products' && <SupplierProductsTab key={tabDestination ?? 'catalog'} openProposal={tabDestination === 'propose'} showProposals={tabDestination === 'proposals'} onPrepareShipment={canManageShipments ? (id) => { setWorkflowProductId(id); navigateTab('inbound', 'prepare'); } : undefined} focusProposalId={focusProposalId} onFocusConsumed={() => setFocusProposalId(null)} />}
             {visibleTab === 'inventory' && <SupplierInventoryTab />}
-            {visibleTab === 'inbound' && <SupplierInboundFlowTab
+            {(visibleTab === 'inbound' || (warehouseFromCarton && retainCarton)) && <div hidden={visibleTab !== 'inbound'}><SupplierInboundFlowTab
+              key={supplierSession?.supplierId}
               initialProductId={workflowProductId}
-              activeStage={tabDestination === 'open' ? 'track' : shipmentStage}
+              active={visibleTab === 'inbound'}
+              activeStage={warehouseFromCarton ? 'prepare' : tabDestination === 'open' ? 'track' : shipmentStage}
               openOnly={tabDestination === 'open'}
               onStageChange={handleShipmentStage}
               onProductConsumed={consumeWorkflowProduct}
+              onOpenWarehouses={() => {
+                setRetainCarton(true);
+                navigateTab('my-warehouses', 'carton-source');
+              }}
               canManageProducts={canManageProducts}
               canManageShipments={canManageShipments}
-            />}
+            /></div>}
             {visibleTab === 'discrepancies' && <SupplierDiscrepanciesTab key={tabDestination ?? 'all'} initialAwaitingOnly={tabDestination === 'awaiting-response'} />}
             {visibleTab === 'ads' && <SupplierAdsCampaignTab onSupport={() => navigateTab('support')} />}
             {visibleTab === 'settlement' && <SupplierSettlementTab key={supplierSession?.supplierId} />}
@@ -222,7 +234,14 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
             {visibleTab === 'analytics' && <SupplierAnalyticsTab />}
             {visibleTab === 'demand-insight' && <SupplierDemandInsightTab onPropose={() => navigateTab('products', 'propose')} />}
             {visibleTab === 'customer-returns' && <SupplierCustomerReturnsTab />}
-            {visibleTab === 'my-warehouses' && <SupplierMyWarehousesTab />}
+            {visibleTab === 'my-warehouses' && <>
+              {warehouseFromCarton && <a href={supplierSectionHref('inbound', 'prepare')} onClick={event => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                navigateTab('inbound', 'prepare');
+              }} className="mb-3 inline-flex min-h-11 items-center rounded-xl border border-brand-border bg-white px-4 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">بازگشت به آماده‌سازی محموله</a>}
+              <SupplierMyWarehousesTab />
+            </>}
             {visibleTab === 'shipping-methods' && <SupplierShippingMethodsTab />}
             {visibleTab === 'profile' && <SupplierProfileTab onOpenWarehouses={() => navigateTab('my-warehouses')} />}
             {visibleTab === 'contract' && <SupplierContractTab />}

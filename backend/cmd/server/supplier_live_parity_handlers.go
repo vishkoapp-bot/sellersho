@@ -112,8 +112,8 @@ func (h *SupplierHandlers) acceptSupplierContract(w http.ResponseWriter, r *http
 }
 
 // GET /api/v1/supplier/tapin/settings (D11).
-// Returns only the non-secret part: the Tapin shop id and whether a shop
-// is connected. No token field is ever emitted, masked or otherwise (U63).
+// Returns the shop id and whether both credentials are saved. Current
+// access is checked by POST /api/v1/supplier/tapin/test.
 func (h *SupplierHandlers) HandleGetTapinSettings(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	supplierID, ok := supplierLiveParitySupplierID(w, r, h)
@@ -785,16 +785,16 @@ func (h *SupplierHandlers) HandleCompleteSupplierReturnBack(w http.ResponseWrite
 
 func writeSupplierReturnBackError(w http.ResponseWriter, err error) {
 	switch {
-	case err == repository.ErrSupplierReturnBackActive:
-		http.Error(w, `{"error":"an active back request already exists for this item"}`, http.StatusConflict)
-	case err == repository.ErrSupplierReturnBackNotReceived:
-		http.Error(w, `{"error":"item has not been received at the warehouse yet"}`, http.StatusBadRequest)
-	case err == repository.ErrSupplierReturnBackBadQuantity:
-		http.Error(w, `{"error":"quantity is out of range for this item"}`, http.StatusBadRequest)
-	case err == repository.ErrSupplierReturnBackBadState:
-		http.Error(w, `{"error":"back request is not in a state that allows this action"}`, http.StatusConflict)
-	case err == sql.ErrNoRows:
-		http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
+	case errors.Is(err, repository.ErrSupplierReturnBackActive):
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"error": "برای این کالا یک درخواست بازپس‌گیری در جریان است. وضعیت مرجوعی را دوباره بررسی کن."})
+	case errors.Is(err, repository.ErrSupplierReturnBackNotReceived):
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "کالا هنوز به انبار نرسیده است. پس از ثبت دریافت انبار می‌توانی درخواست بازپس‌گیری بدهی."})
+	case errors.Is(err, repository.ErrSupplierReturnBackBadQuantity):
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "تعداد را در محدودهٔ واحدهای باقی‌مانده وارد کن و دلیل بازپس‌گیری را بنویس."})
+	case errors.Is(err, repository.ErrSupplierReturnBackBadState):
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"error": "انجام این کار در وضعیت فعلی درخواست ممکن نیست. وضعیت مرجوعی را دوباره بررسی کن."})
+	case errors.Is(err, sql.ErrNoRows):
+		t01WriteJSON(w, http.StatusNotFound, map[string]string{"error": "این کالا یا درخواست بازپس‌گیری پیدا نشد."})
 	default:
 		writeInternalError(w, err)
 	}

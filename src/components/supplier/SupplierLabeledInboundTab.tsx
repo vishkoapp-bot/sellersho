@@ -86,12 +86,14 @@ const printCartonLabel = (shipment: ShipmentLabel) => {
 
 interface ShipmentFlowProps {
   stage?: 'prepare' | 'track';
-  selectedProductId?: string;
+  requestedProduct?: { id: string };
   onShipmentCreated?: () => void;
+  onOpenWarehouses?: () => void;
+  active?: boolean;
   openOnly?: boolean;
 }
 
-export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, selectedProductId, onShipmentCreated, openOnly }) => {
+export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, requestedProduct, onShipmentCreated, onOpenWarehouses, active = true, openOnly }) => {
   const { toPersianDigits, supplierSession } = useStore();
   const { success, error } = useToast();
   const products = useSupplierResource(supplierApi.getProducts);
@@ -101,12 +103,17 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
   const hasOpenDestination = destinations.some(warehouse => warehouse.isReceivingOpen !== false);
   const sourceWarehouses = useSupplierResource(supplierApi.getMyWarehouses);
   const activeSources = (sourceWarehouses.data ?? []).filter(warehouse => warehouse.isActive !== false);
+  const preferredSource = activeSources.find(warehouse => warehouse.isDefault) ?? (activeSources.length === 1 ? activeSources[0] : undefined);
+  const preferredSourceId = !sourceWarehouses.loading && !sourceWarehouses.error ? preferredSource?.id : undefined;
+  const sourceUnavailable = !sourceWarehouses.loading && !sourceWarehouses.error && activeSources.length === 0;
   const sourceInventory = useSupplierResource(supplierApi.getInventoryLocations);
-  const [sourceId, setSourceId] = useState('');
+  const [sourceSelection, setSourceSelection] = useState<string>();
+  const sourceId = activeSources.find(warehouse => warehouse.id === sourceSelection)?.id ?? '';
   const [sourceKind, setSourceKind] = useState('transfer');
   const [externalReference, setExternalReference] = useState('');
   const [sourceReason, setSourceReason] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
+  const destinationId = destinations.find(warehouse => warehouse.id === warehouseId && warehouse.isReceivingOpen !== false)?.id ?? '';
   const loadVariants = useCallback(() => productId ? supplierApi.getVariants(productId) : Promise.resolve([]), [productId]);
   const variants = useSupplierResource(loadVariants);
   const [lines, setLines] = useState<{ variant: SupplierProductVariantDto; productTitle: string; expectedQty: string }[]>([]);
@@ -126,6 +133,7 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
   const focusTracking = useRef(false);
   const draftOperation = useRef(createCartonDraftOperation());
   const submittingRef = useRef(false);
+  const wasActive = useRef(active);
   useEffect(() => {
     draftOperation.current.reset();
     focusTracking.current = false;
@@ -134,24 +142,35 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
     setDetailsId('');
     setProductId('');
     setWarehouseId('');
-    setSourceId('');
+    setSourceSelection(undefined);
+    setSourceKind('transfer');
     setExternalReference('');
     setSourceReason('');
     setSubmitError('');
     setActionError('');
   }, [supplierSession?.supplierId, supplierSession?.token]);
   useEffect(() => {
-    if (selectedProductId) setProductId(selectedProductId);
-  }, [selectedProductId, supplierSession?.supplierId, supplierSession?.token]);
+    if (preferredSourceId) setSourceSelection(current => current ?? preferredSourceId);
+  }, [preferredSourceId]);
   useEffect(() => {
-    if (stage === 'prepare') setCancelTarget(null);
-  }, [stage]);
+    if (active && !wasActive.current) {
+      void sourceWarehouses.reload();
+      void sourceInventory.reload();
+    }
+    wasActive.current = active;
+  }, [active, sourceWarehouses.reload, sourceInventory.reload]);
   useEffect(() => {
-    if (stage !== 'prepare' && created && focusTracking.current) {
+    if (requestedProduct) setProductId(requestedProduct.id);
+  }, [requestedProduct, supplierSession?.supplierId, supplierSession?.token]);
+  useEffect(() => {
+    if (!active || stage === 'prepare') setCancelTarget(null);
+  }, [active, stage]);
+  useEffect(() => {
+    if (active && stage !== 'prepare' && created && focusTracking.current) {
       focusTracking.current = false;
       trackingHeading.current?.focus();
     }
-  }, [created, stage]);
+  }, [active, created, stage]);
   useEffect(() => {
     setShipmentStatus('');
     setShipmentQuery('');
@@ -161,7 +180,8 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
     && (!shipmentStatus || shipment.status === shipmentStatus)
     && String(shipment.shipment_code ?? '').toUpperCase().includes(normalizedQuery));
   const createdStatus = (shipments.data ?? []).find(shipment => shipment.id === created?.id)?.status ?? created?.status ?? 'draft';
-  const createdInList = !shipments.loading && !shipments.error && visibleShipments.some(shipment => shipment.id === created?.id);
+  const createdInList = visibleShipments.some(shipment => shipment.id === created?.id);
+  const shipmentActionsDisabled = pendingShipmentId !== null || shipments.loading || !!shipments.error;
   const print = (shipment: ShipmentLabel) => {
     if (!printCartonLabel(shipment)) error('پنجره چاپ باز نشد. اجازه باز شدن پنجره‌های چاپ را در مرورگر بده و دوباره تلاش کن.');
   };
@@ -202,7 +222,7 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
     event.preventDefault();
     if (submittingRef.current) return;
     setSubmitError('');
-    if (!destinations.some(warehouse => warehouse.id === warehouseId && warehouse.isReceivingOpen !== false)) { setSubmitError('انبار مقصدی را انتخاب کن که پذیرش محموله دارد.'); return; }
+    if (warehouses.loading || warehouses.error || !destinationId) { setSubmitError('انبار مقصدی را انتخاب کن که پذیرش محموله دارد.'); return; }
     const items = lines.map((l) => ({ variant_id: l.variant.id, expected_qty: parseQuantity(l.expectedQty) }));
     if (items.length === 0) { setSubmitError('حداقل یک تنوع کالا به محموله اضافه کن.'); return; }
     const invalidLine = items.findIndex(item => !Number.isSafeInteger(item.expected_qty) || item.expected_qty <= 0 || item.expected_qty > 2147483647);
@@ -214,13 +234,13 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      if (sourceKind === 'transfer' && (sourceWarehouses.error || !activeSources.some(warehouse => warehouse.id === sourceId))) throw new Error('یک انبار مبدأ فعال را انتخاب کن.');
+      if (sourceKind === 'transfer' && (sourceWarehouses.loading || sourceWarehouses.error || !sourceId)) throw new Error('یک انبار مبدأ فعال را انتخاب کن.');
       if (sourceKind === 'external_replenishment') {
         if (!externalReference.trim()) throw new Error('شماره فاکتور خرید یا شماره مدرک ورود کالا را وارد کن.');
         if (!sourceReason.trim()) throw new Error('دلیل ورود کالا را بنویس، مثلاً خرید از تولیدکننده.');
       }
       const source = sourceKind === 'transfer' ? {source_kind: sourceKind, supplier_warehouse_id: sourceId} : {source_kind: sourceKind, external_reference: externalReference.trim(), reason: sourceReason.trim()};
-      const shipment = await draftOperation.current.submit({ items, warehouse_id: warehouseId, source });
+      const shipment = await draftOperation.current.submit({ items, warehouse_id: destinationId, source });
       draftOperation.current.reset();
       focusTracking.current = true;
       setCreated(shipment);
@@ -233,7 +253,10 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
       setSourceReason('');
       success("محموله ثبت شد. کدش را روی کارتن بنویس.");
       await shipments.reload();
-    } catch (cause: unknown) { setSubmitError(cause instanceof Error ? cause.message : 'ثبت محموله انجام نشد.'); }
+    } catch (cause: unknown) {
+      setSubmitError(cause instanceof Error ? cause.message : 'ثبت محموله انجام نشد.');
+      if (cause instanceof ApiError && cause.body?.code === 'shipment_destination_unavailable') void warehouses.reload();
+    }
     finally {
       if (sourceKind === 'transfer') void sourceInventory.reload();
       submittingRef.current = false;
@@ -250,8 +273,11 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
             <label className="block text-sm font-bold">کالا از کجا می‌آید؟<select value={sourceKind} onChange={e => setSourceKind(e.target.value)} className={fieldClass}><option value="transfer">از موجودی یکی از انبارهای من</option><option value="external_replenishment">ورود کالای جدید با فاکتور یا مدرک</option></select></label>
             {sourceKind === 'transfer' ? <>
               {(sourceWarehouses.loading || sourceWarehouses.error) && <div className="sm:col-span-2"><SupplierResourceState loading={sourceWarehouses.loading} error={sourceWarehouses.error} retry={sourceWarehouses.reload} /></div>}
-              <label className="block text-sm font-bold">انبار مبدأ<select value={sourceId} onChange={e => setSourceId(e.target.value)} className={fieldClass}><option value="">انتخاب انبار مبدأ</option>{activeSources.map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
-              {!sourceWarehouses.loading && !sourceWarehouses.error && activeSources.length === 0 && <p className="rounded-xl bg-brand-soft p-3 text-sm leading-6 text-slate-700 sm:col-span-2">برای انتقال موجودی، در بخش «انبارهای من» یک انبار فعال ثبت کن.</p>}
+              <label className="block text-sm font-bold">انبار مبدأ<select aria-label="انبار مبدأ" value={sourceId} disabled={sourceWarehouses.loading || !!sourceWarehouses.error || sourceUnavailable} onChange={e => setSourceSelection(e.target.value)} className={fieldClass}><option value="">انتخاب انبار مبدأ</option>{activeSources.map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}{warehouse.isDefault ? ' · پیش‌فرض' : ''}</option>)}</select></label>
+              {sourceUnavailable && <div className="space-y-2 rounded-xl bg-brand-soft p-3 text-sm leading-6 text-slate-700 sm:col-span-2">
+                <p>برای انتقال موجودی، در بخش «انبارهای من» یک انبار فعال ثبت کن.</p>
+                {onOpenWarehouses && <button type="button" onClick={onOpenWarehouses} className={shipmentButton}>رفتن به انبارهای من</button>}
+              </div>}
             </> : (
               <>
                 <div>
@@ -269,7 +295,7 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
             )}
             {(warehouses.loading || warehouses.error) && <div className="sm:col-span-2"><SupplierResourceState loading={warehouses.loading} error={warehouses.error} retry={warehouses.reload} /></div>}
             <label className="block text-sm font-bold">انبار مرکزی مقصد
-              <select aria-label="انبار مرکزی مقصد" value={warehouseId} onChange={e => setWarehouseId(e.target.value)} className={fieldClass}>
+              <select aria-label="انبار مرکزی مقصد" value={destinationId} onChange={e => setWarehouseId(e.target.value)} className={fieldClass}>
                 <option value="">انبار مقصد را انتخاب کن</option>
                 {destinations.map(warehouse => <option key={warehouse.id} value={warehouse.id} disabled={warehouse.isReceivingOpen === false}>{warehouse.name}{warehouse.isReceivingOpen === false ? ' · پذیرش بسته' : ''}</option>)}
               </select>
@@ -285,7 +311,14 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
                 {(products.data ?? []).map(product => <option key={product.id} value={product.id}>{product.title}</option>)}
               </select>
             </label>
-            {sourceKind === 'transfer' && sourceId && <SupplierResourceState loading={sourceInventory.loading} error={sourceInventory.error} retry={sourceInventory.reload} />}
+            {sourceKind === 'transfer' && sourceId && (sourceInventory.error ? (
+              <SupplierResourceState loading={false} error={sourceInventory.error} retry={sourceInventory.reload} />
+            ) : (
+              <button type="button" onClick={() => void sourceInventory.reload()} disabled={sourceInventory.loading} className={`${shipmentButton} disabled:opacity-50`}>
+                <RefreshCw aria-hidden="true" className={`size-4 ${sourceInventory.loading ? 'motion-safe:animate-spin' : ''}`} strokeWidth={1.5} />
+                {sourceInventory.loading ? 'در حال دریافت موجودی مبدأ…' : 'به‌روزرسانی موجودی مبدأ'}
+              </button>
+            ))}
             {productId && <SupplierResourceState loading={variants.loading} error={variants.error} retry={variants.reload} />}
             {productId && !variants.loading && !variants.error && variants.data && (
               <div className="flex flex-wrap gap-1.5">
@@ -302,21 +335,28 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
             {lines.length > 0 && (
               <div className="space-y-2">
                 <p className="text-sm font-bold">{toPersianDigits(lines.length)} تنوع انتخاب شده</p>
-                {lines.map((l) => (
-                  <div key={l.variant.id} className="flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 p-2">
-                    <div className="flex-1 min-w-0">
-                      <span className="block break-words text-sm font-bold text-slate-800">{l.variant.variant_name}</span>
-                      <span className="block break-words text-xs text-slate-600">{l.productTitle} · <bdi dir="ltr" className="font-mono">{l.variant.spnc}</bdi></span>
+                {lines.map((l) => {
+                  const available = sourceStock.get(l.variant.id) ?? 0;
+                  const exceedsAvailable = showSourceStock && parseQuantity(l.expectedQty) > available;
+                  return (
+                    <div key={l.variant.id} className="flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 p-2">
+                      <div className="flex-1 min-w-0">
+                        <span className="block break-words text-sm font-bold text-slate-800">{l.variant.variant_name}</span>
+                        <span className="block break-words text-xs text-slate-600">{l.productTitle} · <bdi dir="ltr" className="font-mono">{l.variant.spnc}</bdi></span>
+                        {showSourceStock && <span className={`block text-xs leading-5 ${exceedsAvailable ? 'font-bold text-rose-800' : 'text-slate-600'}`}>
+                          موجودی قابل رزرو {toPersianDigits(available)}{exceedsAvailable ? ' · کمتر از تعداد واردشده' : ''}
+                        </span>}
+                      </div>
+                      <input type="text" inputMode="numeric" dir="ltr" value={l.expectedQty} onChange={(e) => setLines((prev) => prev.map((x) => x.variant.id === l.variant.id ? { ...x, expectedQty: e.target.value } : x))} placeholder="تعداد" aria-label={`تعداد ${l.variant.variant_name}`} className="min-h-11 w-16 rounded-lg border border-slate-300 bg-white p-2 text-center font-mono text-sm font-bold focus-visible:ring-2 focus-visible:ring-brand" />
+                      <button type="button" onClick={() => removeVariant(l.variant.id)} className="grid size-11 shrink-0 place-items-center rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 focus-visible:ring-2 focus-visible:ring-rose-700" aria-label={`حذف ${l.variant.variant_name} از محموله`}><X aria-hidden="true" className="size-4" strokeWidth={1.5}/></button>
                     </div>
-                    <input type="text" inputMode="numeric" dir="ltr" value={l.expectedQty} onChange={(e) => setLines((prev) => prev.map((x) => x.variant.id === l.variant.id ? { ...x, expectedQty: e.target.value } : x))} placeholder="تعداد" aria-label={`تعداد ${l.variant.variant_name}`} className="min-h-11 w-16 rounded-lg border border-slate-300 bg-white p-2 text-center font-mono text-sm font-bold focus-visible:ring-2 focus-visible:ring-brand" />
-                    <button type="button" onClick={() => removeVariant(l.variant.id)} className="grid size-11 shrink-0 place-items-center rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 focus-visible:ring-2 focus-visible:ring-rose-700" aria-label={`حذف ${l.variant.variant_name} از محموله`}><X aria-hidden="true" className="size-4" strokeWidth={1.5}/></button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </fieldset>
           {submitError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{submitError}</p>}
-          <button type="submit" disabled={submitting || warehouses.loading || !!warehouses.error || !hasOpenDestination} className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-brand-deep px-4 py-2.5 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50 sm:w-auto">
+          <button type="submit" disabled={submitting || warehouses.loading || !!warehouses.error || !hasOpenDestination || (sourceKind === 'transfer' && (sourceWarehouses.loading || !!sourceWarehouses.error || sourceUnavailable))} className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-brand-deep px-4 py-2.5 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50 sm:w-auto">
             {submitting && <RefreshCw aria-hidden="true" className="size-4 motion-safe:animate-spin" strokeWidth={1.5} />}
             <span>{submitting ? "در حال ثبت…" : "ثبت محموله و گرفتن کد کارتن"}</span>
           </button>
@@ -357,12 +397,13 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
             </label>
           </div>
         )}
-        {!shipments.loading && !shipments.error && (visibleShipments.length === 0 ? (
+        {!shipments.loading && !shipments.error && visibleShipments.length === 0 && (
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
             <p role="status">{shipmentQuery || shipmentStatus ? 'محموله‌ای با این کد یا وضعیت پیدا نشد.' : openOnly ? 'محمولهٔ بازی وجود ندارد.' : 'هنوز محموله‌ای ثبت نشده. برای ساخت اولین محموله، به «آماده‌سازی محموله» برو.'}</p>
             {(shipmentQuery || shipmentStatus) && <button type="button" onClick={() => { setShipmentStatus(''); setShipmentQuery(''); }} className="mt-2 min-h-11 rounded-lg bg-white px-3 font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">پاک کردن فیلترها</button>}
           </div>
-        ) : visibleShipments.map(shipment => {
+        )}
+        {visibleShipments.map(shipment => {
           const expanded = detailsId === shipment.id;
           const panelId = `${receiptId}-${shipment.id}`;
           return <article key={shipment.id} className="space-y-3 rounded-2xl border border-[#e6e2f0] bg-white p-3 sm:p-4">
@@ -378,7 +419,7 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
                 <p className="mt-1 text-xs text-slate-600">{toPersianDigits(shipment.item_count ?? 0)} تنوع{shipment.created_at ? ` · ${new Date(shipment.created_at).toLocaleDateString('fa-IR')}` : ''}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {shipment.status === 'draft' && <button type="button" disabled={pendingShipmentId !== null} onClick={() => void changeDispatch(shipment.id, 'dispatch')} className="min-h-11 rounded-xl bg-brand-deep px-3 text-xs font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-60">ثبت ارسال</button>}
+                {shipment.status === 'draft' && <button type="button" disabled={shipmentActionsDisabled} onClick={() => void changeDispatch(shipment.id, 'dispatch')} className="min-h-11 rounded-xl bg-brand-deep px-3 text-xs font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-60">ثبت ارسال</button>}
                 <button type="button" aria-expanded={expanded} aria-controls={panelId}
                   onClick={() => setDetailsId(current => current === shipment.id ? '' : shipment.id)}
                   className={shipmentButton}>
@@ -397,14 +438,14 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
               </summary>
               <div className="hidden flex-wrap items-center gap-2 pt-2 group-open:flex">
                 <ContextSupportButton role="supplier" kind="shipment" referenceType="carton" referenceId={shipment.id} />
-                {shipment.status === 'draft' && <button type="button" disabled={pendingShipmentId !== null} onClick={() => setCancelTarget(shipment)} className="min-h-11 rounded-xl px-3 text-xs font-bold text-rose-700 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-700 disabled:opacity-60">لغو محموله</button>}
+                {shipment.status === 'draft' && <button type="button" disabled={shipmentActionsDisabled} onClick={() => setCancelTarget(shipment)} className="min-h-11 rounded-xl px-3 text-xs font-bold text-rose-700 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-700 disabled:opacity-60">لغو محموله</button>}
               </div>
             </details>
             <div id={panelId} hidden={!expanded}>
-              {expanded && stage !== 'prepare' && <SupplierCartonDetails shipmentId={shipment.id} />}
+              {expanded && active && stage !== 'prepare' && <SupplierCartonDetails shipmentId={shipment.id} />}
             </div>
           </article>;
-        }))}
+        })}
         <details className="rounded-xl border border-slate-200 px-3 text-xs leading-6 text-slate-700">
           <summary className="min-h-11 cursor-pointer rounded-lg py-2.5 font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">راهنمای کد و برچسب</summary>
           <ul className="space-y-1 pb-3">
@@ -413,7 +454,7 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
             <li><strong>SPNCX</strong> کد یکتای هر واحد است. برچسب واحدهای هر کارتن در «محتویات و رسید» قرار دارد.</li>
           </ul>
         </details>
-        {cancelTarget && stage !== 'prepare' && <SupplierDialog titleId="supplier-cancel-heading" descriptionId="supplier-cancel-message" onDismiss={() => setCancelTarget(null)}>
+        {cancelTarget && active && stage !== 'prepare' && <SupplierDialog titleId="supplier-cancel-heading" descriptionId="supplier-cancel-message" onDismiss={() => setCancelTarget(null)}>
           <h3 id="supplier-cancel-heading" className="text-base font-extrabold">محموله لغو شود؟</h3>
           <p id="supplier-cancel-message" className="mt-2 text-sm leading-7 text-slate-700">محمولهٔ <bdi dir="ltr" className="font-bold">{cancelTarget.shipment_code}</bdi> لغو می‌شود. اگر برایش موجودی رزرو شده باشد، رزرو آزاد می‌شود.</p>
           <div className="mt-4 flex flex-wrap gap-2">

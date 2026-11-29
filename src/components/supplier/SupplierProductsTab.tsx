@@ -263,6 +263,7 @@ export const SupplierProductsTab: React.FC<{ focusProposalId?: string | null; on
             myWarehouses={myWarehouses}
             profileCity={profileCity}
             profileCityConfirmed={profileCityConfirmed}
+            supplierId={supplierSession?.supplierId}
             sessionToken={supplierSession?.token}
             onSubmitted={async () => { setShowAddForm(false); setSubTab('proposed_offers'); await proposalsResource.reload(); await productsResource.reload(); }}
             onChallengeSubmitted={() => { setShowAddForm(false); if (subTab === 'my_challenges') void challenges.reload(); else setSubTab('my_challenges'); }}

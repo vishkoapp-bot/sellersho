@@ -347,7 +347,7 @@ function bp(templateId: string, tagline: string, sections: string[], custom: Tem
 
 export const TEMPLATE_BLUEPRINTS: Record<string, TemplateBlueprint> = {
   'tpl-modern-1': bp('tpl-modern-1', 'مینیمال و آرام؛ تمرکز روی خودِ کالا', [
-    'announcement', 'hero', 'categoryRail', 'products', 'featured', 'banners',
+    'announcement', 'hero', 'categoryRail', 'products', 'featured', 'timedDeals', 'banners',
     'bestsellers', 'trustStrip', 'about', 'testimonials', 'faq',
   ], {
     categoriesTitle: 'دسته‌بندی‌ها',

@@ -3,6 +3,7 @@ import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { storeApi, StoreReferralItem } from '../../services/storeApi';
 import { isMockMode } from '../../services/apiClient';
+import { pathForView } from '../../utils/routing';
 import { Users, Copy, Check, Gift, Lock, CheckCircle2 } from 'lucide-react';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 
@@ -47,8 +48,11 @@ export const SellerReferralTab: React.FC = () => {
     }
   }, [currentStore.ownerType, currentStore.slug]);
 
-  const referralCode = currentStore.referralCode || `DRUP-${currentStore.id.slice(-4).toUpperCase()}`;
-  const referralLink = `${window.location.origin}/?ref=${referralCode}`;
+  const referralCode = currentStore.referralCode?.trim()
+    || (isMockMode() ? `DRUP-${currentStore.id.slice(-4).toUpperCase()}` : '');
+  const invitationUrl = new URL(pathForView('dropshipper_landing'), window.location.origin);
+  if (referralCode) invitationUrl.searchParams.set('invite', referralCode);
+  const referralLink = referralCode ? invitationUrl.href : '';
   const commissionPercent = platformSettings.referralProgram?.sellerCommissionPercent || 2;
 
   const localReferredStores: StoreReferralItem[] = stores
@@ -104,8 +108,9 @@ export const SellerReferralTab: React.FC = () => {
               <input id="seller-referral-link" readOnly value={referralLink} dir="ltr" className="min-w-0 flex-1 rounded-lg bg-transparent px-1 py-2 font-mono text-xs text-slate-800 focus-visible:ring-2 focus-visible:ring-brand" />
               <button
                 type="button"
+                disabled={!referralLink}
                 onClick={() => void copyInvitation(referralLink, setCopiedLink, 'لینک دعوت کپی شد.')}
-                className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg bg-brand-deep px-3 text-xs font-bold text-white focus-visible:ring-2 focus-visible:ring-brand"
+                className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg bg-brand-deep px-3 text-xs font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
               >
                 {copiedLink ? <Check aria-hidden="true" className="size-4" /> : <Copy aria-hidden="true" className="size-4" />}
                 {copiedLink ? 'کپی شد' : 'کپی لینک'}
@@ -118,8 +123,9 @@ export const SellerReferralTab: React.FC = () => {
               <input id="seller-referral-code" readOnly value={referralCode} dir="ltr" className="min-w-0 flex-1 rounded-lg bg-transparent px-1 py-2 font-mono text-xs font-bold text-slate-800 focus-visible:ring-2 focus-visible:ring-brand" />
               <button
                 type="button"
+                disabled={!referralCode}
                 onClick={() => void copyInvitation(referralCode, setCopiedCode, 'کد معرف کپی شد.')}
-                className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg bg-brand-soft px-3 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand"
+                className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg bg-brand-soft px-3 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
               >
                 {copiedCode ? <Check aria-hidden="true" className="size-4" /> : <Copy aria-hidden="true" className="size-4" />}
                 {copiedCode ? 'کپی شد' : 'کپی کد'}
@@ -127,6 +133,7 @@ export const SellerReferralTab: React.FC = () => {
             </div>
           </div>
         </div>
+        {!referralCode && <p role="status" className="text-sm text-slate-600">کد دعوت برای این فروشگاه در دسترس نیست.</p>}
         <p className="text-sm leading-6 text-slate-600">وقتی همکارت فروش را شروع کند، {toPersianDigits(commissionPercent)}٪ از کارمزد پلتفرمِ هر فروش به کیف پولت واریز می‌شود.</p>
       </section>
 

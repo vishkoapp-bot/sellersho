@@ -131,6 +131,7 @@ function SettlementAccountForm({ onAdded, onCancel, disabled }: { onAdded: (id: 
             {invalid?.name === name && <span id={`supplier-settlement-${name}-error`} role="alert" className="mt-1 block text-xs text-rose-700">{invalid.message}</span>}
           </label>
         ))}
+        <p className="text-xs leading-6 text-slate-600">اعتبار شماره شبا با رقم کنترلی بررسی می‌شود. نام صاحب حساب را مطابق اطلاعات بانک وارد کن.</p>
         {serverError && <p role="alert" className="text-sm text-rose-700">{serverError}</p>}
         <div className="flex flex-wrap gap-2">
           <button type="submit" className="min-h-11 rounded-lg bg-brand-deep px-3 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50">{saving ? 'در حال ذخیره…' : 'ذخیره حساب بانکی'}</button>

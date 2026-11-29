@@ -6,16 +6,9 @@ import { isMockMode } from '../../services/apiClient';
 import { Calendar, Tag } from 'lucide-react';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 
-// Team Discounts (Phase 3): seller discount-CODE management only.
-// Campaigns are managed in the live-parity 'discount-campaigns' tab
-// (SellerDiscountCampaignsTab) and are deliberately NOT duplicated
-// here; this tab only creates, lists and toggles codes, which
-// live-parity did not have. Every discount is margin-only by server
-// rule: it never touches wholesale cost or platform fee, and the
-// discounted margin is what settlement pays.
-// G8: the delete rule, exported so the unit test pins it — the row
-// renders the «حذف» button only when this is true.
 export const canDeleteDiscountCode = (code: DiscountCode): boolean => (code.usedCount ?? 0) === 0;
+
+const maxUseCount = 2_147_483_647;
 
 export const SellerDiscountTab: React.FC = () => {
   const { currentStore, formatPrice } = useStore();
@@ -24,12 +17,14 @@ export const SellerDiscountTab: React.FC = () => {
   const [codesLoading, setCodesLoading] = useState(false);
   const [codesError, setCodesError] = useState(false);
   const [code, setCode] = useState('');
-  const [codeMode, setCodeMode] = useState<'percent' | 'fixed'>('percent');
   const [codeValue, setCodeValue] = useState('10');
   const [codeStartsAt, setCodeStartsAt] = useState('');
   const [codeEndsAt, setCodeEndsAt] = useState('');
   const [codeMaxUses, setCodeMaxUses] = useState('');
+  const [codeMaxUsesPerUser, setCodeMaxUsesPerUser] = useState('1');
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; maxUses: string; maxUsesPerUser: string }>();
+  const [savingLimits, setSavingLimits] = useState(false);
 
   const load = useCallback(() => {
     if (isMockMode() || !currentStore.slug) return;
@@ -41,24 +36,44 @@ export const SellerDiscountTab: React.FC = () => {
       .finally(() => setCodesLoading(false));
   }, [currentStore.slug]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setEditing(undefined); load(); }, [load]);
 
   const submitCode = async () => {
     if (creating) return;
     setCreating(true);
     try {
       await storeApi.createDiscountCode(currentStore.slug, {
-        code, mode: codeMode, value: Number(codeValue) || 0,
+        code, mode: 'percent', value: Number(codeValue),
         startsAt: codeStartsAt ? new Date(codeStartsAt).toISOString() : new Date().toISOString(),
         endsAt: codeEndsAt ? new Date(codeEndsAt).toISOString() : new Date(Date.now() + 30 * 86400000).toISOString(),
         maxUses: codeMaxUses ? Number(codeMaxUses) : undefined,
+        maxUsesPerUser: Number(codeMaxUsesPerUser),
       });
       success('کد تخفیف ساخته شد.');
+      setCode('');
       load();
     } catch (e: any) {
       error(e?.message || 'ساخت کد تخفیف انجام نشد.');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const submitLimits = async () => {
+    if (!editing || savingLimits) return;
+    setSavingLimits(true);
+    try {
+      await storeApi.updateDiscountCodeLimits(currentStore.slug, editing.id, {
+        maxUses: editing.maxUses ? Number(editing.maxUses) : null,
+        maxUsesPerUser: Number(editing.maxUsesPerUser),
+      });
+      success('سقف استفاده ذخیره شد.');
+      setEditing(undefined);
+      load();
+    } catch (cause) {
+      error(cause instanceof Error ? cause.message : 'ذخیره سقف استفاده انجام نشد.');
+    } finally {
+      setSavingLimits(false);
     }
   };
 
@@ -73,19 +88,16 @@ export const SellerDiscountTab: React.FC = () => {
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <div>
-            <label htmlFor="discount-code-mode" className="mb-1.5 block text-[11px] font-bold text-slate-700">نوع تخفیف</label>
-            <select id="discount-code-mode" className="w-full min-w-0 border rounded-xl p-2 text-xs" value={codeMode} onChange={(e) => setCodeMode(e.target.value as any)}>
-              <option value="percent">درصد</option>
-              <option value="fixed">مبلغ ثابت (تومان)</option>
-            </select>
+            <label htmlFor="discount-code-value" className="mb-1.5 block text-[11px] font-bold text-slate-700">درصد تخفیف</label>
+            <input id="discount-code-value" type="number" min="0.01" max="100" step="0.01" required className="w-full min-w-0 border rounded-xl p-2 text-xs" value={codeValue} onChange={(e) => setCodeValue(e.target.value)} />
           </div>
           <div>
-            <label htmlFor="discount-code-value" className="mb-1.5 block text-[11px] font-bold text-slate-700">مقدار</label>
-            <input id="discount-code-value" className="w-full min-w-0 border rounded-xl p-2 text-xs" placeholder="مقدار" value={codeValue} onChange={(e) => setCodeValue(e.target.value)} />
+            <label htmlFor="discount-code-max-uses" className="mb-1.5 block text-[11px] font-bold text-slate-700">حداکثر دفعات استفاده در کل</label>
+            <input id="discount-code-max-uses" type="number" min="1" max={maxUseCount} className="w-full min-w-0 border rounded-xl p-2 text-xs" placeholder="بدون محدودیت" value={codeMaxUses} onChange={(e) => setCodeMaxUses(e.target.value)} />
           </div>
           <div>
-            <label htmlFor="discount-code-max-uses" className="mb-1.5 block text-[11px] font-bold text-slate-700">حداکثر دفعات استفاده</label>
-            <input id="discount-code-max-uses" className="w-full min-w-0 border rounded-xl p-2 text-xs" placeholder="حداکثر دفعات (اختیاری)" value={codeMaxUses} onChange={(e) => setCodeMaxUses(e.target.value)} />
+            <label htmlFor="discount-code-max-uses-per-user" className="mb-1.5 block text-[11px] font-bold text-slate-700">حداکثر دفعات استفاده هر کاربر</label>
+            <input id="discount-code-max-uses-per-user" type="number" min="1" max={maxUseCount} required className="w-full min-w-0 border rounded-xl p-2 text-xs" value={codeMaxUsesPerUser} onChange={(e) => setCodeMaxUsesPerUser(e.target.value)} />
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -119,10 +131,16 @@ export const SellerDiscountTab: React.FC = () => {
         {!codesLoading && !codesError && codes.length === 0 && <p className="text-sm leading-6 text-slate-600">هنوز کد تخفیفی ثبت نکرده‌ای.</p>}
         <div className="space-y-2">
           {codes.map((c) => (
-            <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-sm">
-              <span className="min-w-0 break-words"><strong><bdi>{c.code}</bdi></strong> · {c.mode === 'percent' ? `${c.value}٪` : `${formatPrice(c.value)} تومان`} · استفاده‌شده: {c.usedCount}{c.maxUses ? `/${c.maxUses}` : ''} · {c.isActive ? 'فعال' : 'غیرفعال'}</span>
-              <span className="flex items-center gap-2">
-                <button type="button" className="min-h-11 rounded-lg bg-brand-soft px-2 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand" onClick={() => storeApi.setDiscountCodeActive(currentStore.slug, c.id, !c.isActive).then(load).catch((e: any) => error(e?.message || 'خطا'))}>{c.isActive ? 'غیرفعال کن' : 'فعال کن'}</button>
+            <div key={c.id} className="rounded-xl bg-slate-50 p-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="min-w-0 break-words"><strong><bdi>{c.code}</bdi></strong> · {c.mode === 'percent'
+                ? `${c.value}٪ · استفاده‌شده ${c.usedCount}${c.maxUses ? `/${c.maxUses}` : ''} · هر کاربر ${c.maxUsesPerUser} بار · ${c.isActive ? 'فعال' : 'غیرفعال'}`
+                : `${formatPrice(c.value)} تومان · مبلغ ثابت قدیمی · غیرفعال برای خرید`}</span>
+              <span className="flex flex-wrap items-center gap-2">
+                {c.mode === 'percent' && <>
+                  <button type="button" className="min-h-11 rounded-lg bg-brand-soft px-2 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand" onClick={() => setEditing({ id: c.id, maxUses: String(c.maxUses ?? ''), maxUsesPerUser: String(c.maxUsesPerUser) })}>ویرایش سقف استفاده</button>
+                  <button type="button" className="min-h-11 rounded-lg bg-brand-soft px-2 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand" onClick={() => storeApi.setDiscountCodeActive(currentStore.slug, c.id, !c.isActive).then(load).catch((e: any) => error(e?.message || 'خطا'))}>{c.isActive ? 'غیرفعال کن' : 'فعال کن'}</button>
+                </>}
                 {canDeleteDiscountCode(c) && (
                   <button type="button" className="min-h-11 rounded-lg px-2 text-xs font-bold text-rose-700 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-600" onClick={() => {
                     if (!window.confirm(`کد ${c.code} حذف شود؟ این عمل قابل بازگشت نیست.`)) return;
@@ -132,6 +150,23 @@ export const SellerDiscountTab: React.FC = () => {
                   }}>حذف</button>
                 )}
               </span>
+              </div>
+              {editing?.id === c.id && (
+                <form onSubmit={event => { event.preventDefault(); void submitLimits(); }} className="mt-2 grid gap-2 border-t border-slate-200 pt-3 sm:grid-cols-2">
+                  <label className="space-y-1 text-xs font-bold text-slate-700">
+                    <span>سقف کل استفاده</span>
+                    <input aria-label="سقف کل استفاده" type="number" min="1" max={maxUseCount} placeholder="بدون محدودیت" className="block w-full rounded-xl border bg-white p-2" value={editing.maxUses} onChange={event => setEditing({ ...editing, maxUses: event.target.value })} />
+                  </label>
+                  <label className="space-y-1 text-xs font-bold text-slate-700">
+                    <span>سقف استفاده هر کاربر</span>
+                    <input aria-label="سقف استفاده هر کاربر" type="number" min="1" max={maxUseCount} required className="block w-full rounded-xl border bg-white p-2" value={editing.maxUsesPerUser} onChange={event => setEditing({ ...editing, maxUsesPerUser: event.target.value })} />
+                  </label>
+                  <div className="flex flex-wrap gap-2 sm:col-span-2">
+                    <button type="submit" disabled={savingLimits} className="min-h-11 rounded-xl bg-brand-deep px-3 text-xs font-bold text-white disabled:opacity-50">ذخیره سقف استفاده</button>
+                    <button type="button" disabled={savingLimits} onClick={() => setEditing(undefined)} className="min-h-11 rounded-xl px-3 text-xs font-bold text-slate-600">لغو</button>
+                  </div>
+                </form>
+              )}
             </div>
           ))}
         </div>

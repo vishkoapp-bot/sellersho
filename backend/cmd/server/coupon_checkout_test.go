@@ -22,7 +22,7 @@ import (
 )
 
 func TestFIN007HTTPCheckoutErrorsAndRecovery(t *testing.T) {
-	for _, e := range []error{repository.ErrCouponExhausted, repository.ErrCouponInvalid, repository.ErrCouponChanged} {
+	for _, e := range []error{repository.ErrCouponExhausted, repository.ErrCouponUserLimitReached, repository.ErrCouponInvalid, repository.ErrCouponChanged} {
 		r := httptest.NewRecorder()
 		writeCheckoutError(r, fmt.Errorf("admission: %w", e))
 		if r.Code != 409 || !strings.Contains(r.Body.String(), `"code":"`+e.Error()+`"`) {
@@ -81,12 +81,21 @@ func TestFIN007HTTPCheckoutAdmissionRace(t *testing.T) {
 		handleCreateOrder(out, req, ctx, rp.orderRepo, rp.catalogRepo, rp.storeRepo, rp.shipmentRepo, rp.pricingRepo, rp.supplierRepo, db)
 		return out
 	}
-	for _, keyed := range []bool{false, true} {
-		code := "UNKEYED"
-		if keyed {
-			code = "KEYED"
-		}
-		if _, err = db.Exec(`INSERT INTO seller_discount_codes(id,store_id,code,mode,value,starts_at,ends_at,max_uses) VALUES($1,'cap-store-2',$1,'fixed',1000,NOW()-INTERVAL '1 day',NOW()+INTERVAL '1 day',1)`, code); err != nil {
+	one := 1
+	testSuffix := uuid.NewString()[:8]
+	for _, scenario := range []struct {
+		code     string
+		keyed    bool
+		maxUses  *int
+		conflict string
+	}{
+		{"UNKEYED", false, &one, "coupon_exhausted"},
+		{"KEYED", true, &one, "coupon_exhausted"},
+		{"UNKEYED-PER-USER", false, nil, "coupon_user_limit_reached"},
+		{"KEYED-PER-USER", true, nil, "coupon_user_limit_reached"},
+	} {
+		code, keyed := scenario.code+"-"+strings.ToUpper(testSuffix), scenario.keyed
+		if _, err = db.Exec(`INSERT INTO seller_discount_codes(id,store_id,code,mode,value,starts_at,ends_at,max_uses) VALUES($1,'cap-store-2',$1,'percent',10,NOW()-INTERVAL '1 day',NOW()+INTERVAL '1 day',$2)`, code, scenario.maxUses); err != nil {
 			t.Fatal(err)
 		}
 		body := func(key string) string {
@@ -134,7 +143,7 @@ func TestFIN007HTTPCheckoutAdmissionRace(t *testing.T) {
 			if r.out.Code == 201 {
 				created++
 				winner = r
-			} else if r.out.Code == 409 && strings.Contains(r.out.Body.String(), "coupon_exhausted") {
+			} else if r.out.Code == 409 && strings.Contains(r.out.Body.String(), scenario.conflict) {
 				exhausted++
 			} else {
 				t.Fatalf("handler admission %d %s", r.out.Code, r.out.Body.String())
@@ -143,9 +152,15 @@ func TestFIN007HTTPCheckoutAdmissionRace(t *testing.T) {
 		if created != 1 || exhausted != 1 {
 			t.Fatalf("handler race created=%d exhausted=%d", created, exhausted)
 		}
-		advisory := call(body("advisory-exhausted"))
-		if advisory.Code != 409 || !strings.Contains(advisory.Body.String(), "coupon_exhausted") {
+		advisory := call(body("advisory-exhausted-" + code))
+		if advisory.Code != 409 || !strings.Contains(advisory.Body.String(), scenario.conflict) {
 			t.Fatalf("advisory exhaustion %d %s", advisory.Code, advisory.Body.String())
+		}
+		discountReq := httptest.NewRequest(http.MethodPost, "/api/v1/stores/cap-store-2/discount-quote", strings.NewReader(`{"items":[`+items+`],"discountCode":"`+code+`"}`)).WithContext(ctx)
+		discountQuote := httptest.NewRecorder()
+		handleDiscountQuote(discountQuote, discountReq, rp.catalogRepo, rp.storeRepo, rp.pricingRepo, "cap-store-2")
+		if discountQuote.Code != http.StatusOK || !strings.Contains(discountQuote.Body.String(), `"discountCodeValid":false`) || !strings.Contains(discountQuote.Body.String(), scenario.conflict) {
+			t.Fatalf("advisory quote exhaustion %d %s", discountQuote.Code, discountQuote.Body.String())
 		}
 		if keyed {
 			if _, err = db.Exec(`UPDATE seller_discount_codes SET is_active=false WHERE id=$1`, code); err != nil {
@@ -225,18 +240,32 @@ func TestDiscountCodeDeleteG8(t *testing.T) {
 	create := func(code string) string {
 		start := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
 		end := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339)
-		body := fmt.Sprintf(`{"code":%q,"mode":"fixed","value":1000,"startsAt":%q,"endsAt":%q}`, code, start, end)
+		body := fmt.Sprintf(`{"code":%q,"mode":"percent","value":10,"startsAt":%q,"endsAt":%q}`, code, start, end)
 		w := request(owner, store.Slug, http.MethodPost, body)
 		if w.Code != http.StatusCreated {
 			t.Fatalf("create %s: %d %s", code, w.Code, w.Body.String())
 		}
 		var created struct {
-			ID string `json:"id"`
+			ID             string `json:"id"`
+			MaxUsesPerUser int    `json:"maxUsesPerUser"`
 		}
-		if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil || created.ID == "" {
+		if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil || created.ID == "" || created.MaxUsesPerUser != 1 {
 			t.Fatalf("create %s: bad response %s (%v)", code, w.Body.String(), err)
 		}
 		return created.ID
+	}
+	if w := request(owner, store.Slug, http.MethodPost, fmt.Sprintf(`{"code":"FIXED","mode":"fixed","value":1000,"startsAt":%q,"endsAt":%q}`, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339), time.Now().Add(time.Hour).UTC().Format(time.RFC3339))); w.Code != http.StatusBadRequest {
+		t.Fatalf("seller can still create fixed discounts: %d %s", w.Code, w.Body.String())
+	}
+	legacyID := uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO seller_discount_codes(id,store_id,code,mode,value,starts_at,ends_at) VALUES($1,$2,'LEGACY','fixed',1000,NOW()-INTERVAL '1 hour',NOW()+INTERVAL '1 hour')`, legacyID, store.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ValidateDiscountCode(ctx, store.ID, "LEGACY", owner); err != repository.ErrCouponInvalid {
+		t.Fatalf("fixed legacy code still accepted: %v", err)
+	}
+	if w := request(owner, store.Slug, http.MethodPut, fmt.Sprintf(`{"id":%q,"isActive":true}`, legacyID)); w.Code != http.StatusForbidden {
+		t.Fatalf("seller can activate fixed legacy code: %d %s", w.Code, w.Body.String())
 	}
 	listIDs := func() []string {
 		w := request(owner, store.Slug, http.MethodGet, "")
@@ -267,6 +296,25 @@ func TestDiscountCodeDeleteG8(t *testing.T) {
 
 	// 0-use code: create -> delete (200) -> list no longer contains it.
 	freeID := create("G8FREE")
+	edit := func(id, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPatch, "/api/v1/stores/"+store.Slug+"/discount-codes/"+id, strings.NewReader(body))
+		r = r.WithContext(context.WithValue(ctx, userClaimsKey, &auth.UserClaims{UserID: owner, Role: "seller"}))
+		w := httptest.NewRecorder()
+		handleSellerStore(w, r, repo, fin, store.Slug, "discount-codes", id)
+		return w
+	}
+	if w := edit(freeID, `{"maxUses":16,"maxUsesPerUser":2}`); w.Code != http.StatusOK {
+		t.Fatalf("change usage limits: %d %s", w.Code, w.Body.String())
+	}
+	if w := edit(freeID, `{"maxUses":null,"maxUsesPerUser":3}`); w.Code != http.StatusOK {
+		t.Fatalf("clear total usage limit: %d %s", w.Code, w.Body.String())
+	}
+	if w := edit(freeID, `{"maxUses":null,"maxUsesPerUser":0}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("invalid per-user limit: %d %s", w.Code, w.Body.String())
+	}
+	if changed, err := repo.ValidateDiscountCode(ctx, store.ID, "G8FREE", owner); err != nil || changed.MaxUsesPerUser != 3 || changed.MaxUses != nil || changed.Revision != 3 {
+		t.Fatalf("limits or revision did not persist: %+v %v", changed, err)
+	}
 	if w := deleteCode(owner, store.Slug, freeID); w.Code != http.StatusOK {
 		t.Fatalf("delete 0-use: %d %s", w.Code, w.Body.String())
 	}
@@ -279,6 +327,12 @@ func TestDiscountCodeDeleteG8(t *testing.T) {
 	// is 409, row survives.
 	usedID := create("G8USED")
 	admitCoupon(t, db, "g8-"+uuid.NewString()[:8], usedID, store.ID, "G8USED", owner)
+	if _, err := repo.ValidateDiscountCode(ctx, store.ID, "G8USED", owner); err != repository.ErrCouponUserLimitReached {
+		t.Fatalf("advisory accepted second use for customer: %v", err)
+	}
+	if _, err := repo.ValidateDiscountCode(ctx, store.ID, "G8USED", stranger); err != nil {
+		t.Fatalf("first use for different customer blocked: %v", err)
+	}
 	if w := deleteCode(owner, store.Slug, usedID); w.Code != http.StatusConflict {
 		t.Fatalf("delete used code: %d %s, want 409", w.Code, w.Body.String())
 	}
@@ -294,6 +348,9 @@ func TestDiscountCodeDeleteG8(t *testing.T) {
 	refOrderID := "g8-" + uuid.NewString()[:8]
 	admitCoupon(t, db, refOrderID, refID, store.ID, "G8REF", owner)
 	releaseCoupon(t, db, refOrderID, refID)
+	if _, err := repo.ValidateDiscountCode(ctx, store.ID, "G8REF", owner); err != nil {
+		t.Fatalf("released coupon still occupies the customer's limit: %v", err)
+	}
 	var refUsed int
 	if err := db.QueryRow(`SELECT used_count FROM seller_discount_codes WHERE id=$1`, refID).Scan(&refUsed); err != nil || refUsed != 0 {
 		t.Fatalf("released fixture used_count=%d err=%v, want 0", refUsed, err)
@@ -306,7 +363,7 @@ func TestDiscountCodeDeleteG8(t *testing.T) {
 	}
 
 	// Another store's code, deleted as the owner: 403, row survives.
-	otherCode, err := repo.CreateDiscountCode(ctx, other.ID, repository.DiscountCode{Code: "G8OTHER", Mode: "fixed", Value: 1000, StartsAt: time.Now().Add(-time.Hour), EndsAt: time.Now().Add(24 * time.Hour)})
+	otherCode, err := repo.CreateDiscountCode(ctx, other.ID, repository.DiscountCode{Code: "G8OTHER", Mode: "percent", Value: 10, StartsAt: time.Now().Add(-time.Hour), EndsAt: time.Now().Add(24 * time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,7 +513,7 @@ func TestDiscountCodeDeleteG8Routing(t *testing.T) {
 	create := func(code string) string {
 		t.Helper()
 		c, err := stores.CreateDiscountCode(ctx, store.ID, repository.DiscountCode{
-			Code: code, Mode: "fixed", Value: 1000, StartsAt: time.Now().Add(-time.Hour), EndsAt: time.Now().Add(time.Hour),
+			Code: code, Mode: "percent", Value: 10, StartsAt: time.Now().Add(-time.Hour), EndsAt: time.Now().Add(time.Hour),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -506,7 +563,13 @@ func TestDiscountCodeDeleteG8Routing(t *testing.T) {
 			assertPresent(t, id, true)
 		}
 	})
-	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodPost, http.MethodPatch, http.MethodHead} {
+	t.Run("edit usage limits", func(t *testing.T) {
+		body := `{"maxUses":5,"maxUsesPerUser":2}`
+		assertStatus(t, request(http.MethodPatch, codes+"/"+used, "", body), http.StatusUnauthorized)
+		assertStatus(t, request(http.MethodPatch, codes+"/"+used, strangerToken, body), http.StatusForbidden)
+		assertStatus(t, request(http.MethodPatch, codes+"/"+used, ownerToken, body), http.StatusOK)
+	})
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodPost, http.MethodHead} {
 		t.Run("three-part "+method, func(t *testing.T) {
 			assertStatus(t, request(method, codes+"/"+used, "", ""), http.StatusUnauthorized)
 			assertStatus(t, request(method, codes+"/"+used, ownerToken, ""), http.StatusNotFound)

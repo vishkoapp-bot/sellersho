@@ -5,7 +5,7 @@ import { isValidIranianMobile, normalizeIranianMobile } from '../../utils/valida
 import { toPersianDigits } from '../../utils/formatters';
 import { Phone, KeyRound, X, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { authApi } from '../../services/authApi';
+import { authApi, pendingOtpNotice } from '../../services/authApi';
 import { isMockMode } from '../../services/apiClient';
 import { adminRolesForCapabilities, useAuth } from '../../context/AuthContext';
 import { useStore } from '../../context/StoreContext';
@@ -39,6 +39,7 @@ export const AuthModal: React.FC<Props> = ({
   const [otp, setOtp] = useState('');
   const [timer, setTimer] = useState(120);
   const [isLoading, setIsLoading] = useState(false);
+  const [deliveryPending, setDeliveryPending] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -62,6 +63,7 @@ export const AuthModal: React.FC<Props> = ({
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     if (!mobile.trim()) {
       error('شماره موبایل را وارد کنید.');
       return;
@@ -78,7 +80,8 @@ export const AuthModal: React.FC<Props> = ({
         const res = await authApi.sendOTP(cleanMobile);
         setStep('otp');
         setTimer(res.expiresIn || 120);
-        success(`کد یکبارمصرف به شماره ${toPersianDigits(cleanMobile)} پیامک شد.`);
+        setDeliveryPending(res.delivery === 'pending');
+        if (res.delivery !== 'pending') success(`کد یکبارمصرف به شماره ${toPersianDigits(cleanMobile)} پیامک شد.`);
       } catch (err: any) {
         error(err.message || 'خطا در ارسال کد تایید');
       } finally {
@@ -100,7 +103,8 @@ export const AuthModal: React.FC<Props> = ({
         const res = await authApi.sendOTP(cleanMobile);
         setTimer(res.expiresIn || 120);
         setOtp('');
-        success(`کد یکبارمصرف جدید به شماره ${toPersianDigits(cleanMobile)} پیامک شد.`);
+        setDeliveryPending(res.delivery === 'pending');
+        if (res.delivery !== 'pending') success(`کد یکبارمصرف جدید به شماره ${toPersianDigits(cleanMobile)} پیامک شد.`);
       } catch (err: any) {
         error(err.message || 'خطا در ارسال مجدد کد');
       } finally {
@@ -249,6 +253,7 @@ export const AuthModal: React.FC<Props> = ({
           </form>
         ) : (
           <form onSubmit={handleVerifyOtp} className="space-y-3">
+            {deliveryPending && <p role="status" className="rounded-xl bg-brand-soft p-3 text-xs leading-6 text-brand-deep">{pendingOtpNotice}</p>}
             <div>
               <div className="flex justify-between items-center mb-1 text-xs">
                 <label htmlFor={fieldId} className="font-bold text-slate-700">کد ۴ رقمی</label>

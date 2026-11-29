@@ -4,20 +4,14 @@
  * Validates Iranian mobile numbers: 09xxxxxxxxx or 9xxxxxxxxx
  */
 export const isValidIranianMobile = (mobile: string): boolean => {
-  const cleaned = mobile.replace(/[^0-9]/g, '');
-  const normalized = cleaned.startsWith('98') 
-    ? '0' + cleaned.slice(2) 
-    : cleaned.startsWith('9') 
-      ? '0' + cleaned 
-      : cleaned;
-  return /^09[0-9]{9}$/.test(normalized);
+  return /^09[0-9]{9}$/.test(normalizeIranianMobile(mobile));
 };
 
 /**
  * Standardizes mobile to 09xxxxxxxxx
  */
 export const normalizeIranianMobile = (mobile: string): string => {
-  const cleaned = mobile.replace(/[^0-9]/g, '');
+  const cleaned = mobile.replace(/[۰-۹٠-٩]/g, digit => String('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'.indexOf(digit) % 10)).replace(/[^0-9]/g, '');
   if (cleaned.startsWith('98')) return '0' + cleaned.slice(2);
   if (cleaned.startsWith('9') && cleaned.length === 10) return '0' + cleaned;
   return cleaned;

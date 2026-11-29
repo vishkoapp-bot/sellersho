@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useState } from 'react';
-import { Search, SlidersHorizontal, X } from 'lucide-react';
+import { useId, useMemo, useState } from 'react';
+import { SlidersHorizontal } from 'lucide-react';
 import type { Product } from '../../../types';
 import { useStore } from '../../../context/StoreContext';
 import { toPersianDigits } from '../../../utils/formatters';
@@ -36,8 +36,6 @@ export function StorefrontCatalogue({ items, categoryGroups, productsTitle, prod
     catalogBrandRequest, clearCatalogBrand, searchQuery, setSearchQuery } = useStore();
   const [floorSort, setFloorSort] = useState<keyof typeof SORT_OPTIONS>('featured');
   const [availableOnly, setAvailableOnly] = useState(false);
-  const [searchDraft, setSearchDraft] = useState(searchQuery);
-  useEffect(() => setSearchDraft(searchQuery), [catalogBrandRequest, searchQuery, selectedCategory]);
   const catalogueHeadingId = useId();
   const categoryChoices = useMemo(() => {
     const choices = new Map(categoryGroups.map(({ slug, title }) => [slug, title]));
@@ -83,20 +81,16 @@ export function StorefrontCatalogue({ items, categoryGroups, productsTitle, prod
     clearCatalogBrand();
     setSelectedCategory(slug);
   };
-  const clearSearch = () => {
-    setSearchDraft('');
-    setSearchQuery('');
-  };
   const clearFloorFilter = () => {
     clearCatalogBrand();
     setSelectedCategory('all');
-    clearSearch();
+    setSearchQuery('');
     setFloorSort('featured');
     setAvailableOnly(false);
   };
 
   return (
-    <section id="products" data-testid="store-products" aria-labelledby={catalogueHeadingId} className="fashion-catalogue">
+    <section id="products" data-testid="store-products" aria-labelledby={catalogueHeadingId} className="fashion-catalogue" tabIndex={-1}>
       <div className="fashion-catalogue-heading">
         <div className="fashion-catalogue-title"><h2 id={catalogueHeadingId}>{floorTitle}</h2>
           {!feed?.loading && !feed?.error && <span className="fashion-result-count" role="status">{toPersianDigits(feed?.total ?? floorItems.length)} کالا</span>}
@@ -112,15 +106,6 @@ export function StorefrontCatalogue({ items, categoryGroups, productsTitle, prod
         ) : null}
       </div>
       <div className="fashion-catalogue-tools">
-        <form role="search" className="fashion-search-field" onSubmit={event => { event.preventDefault(); setSearchQuery(searchDraft.trim()); }}>
-          <button type="submit" aria-label="نمایش نتایج جست‌وجو"><Search size={18} aria-hidden="true" /></button>
-          <input id="fashion-search" type="search" name="q" maxLength={256} autoComplete="off" enterKeyHint="search" aria-label="جست‌وجو در ویترین" placeholder="نام کالا یا برند…" value={searchDraft}
-            onChange={event => {
-              setSearchDraft(event.target.value);
-              if (event.target.value === '') setSearchQuery('');
-            }} />
-          {searchDraft && <button type="button" aria-label="پاک کردن جست‌وجو" onClick={clearSearch}><X size={17} aria-hidden="true" /></button>}
-        </form>
         <label className="fashion-sort-field">
           <SlidersHorizontal size={16} aria-hidden="true" />
           <span className="sr-only">مرتب‌سازی محصولات</span>

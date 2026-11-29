@@ -1,7 +1,7 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
-import { authApi } from '../../services/authApi';
+import { authApi, pendingOtpNotice } from '../../services/authApi';
 import { adminRoleLabels, adminRolesForCapabilities, AuthRequestSupersededError, useAuth, type AuthenticationResponse } from '../../context/AuthContext';
 import { isValidIranianMobile, normalizeIranianMobile } from '../../utils/validators';
 import {
@@ -33,6 +33,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onBackToCustomer
   const [countdown, setCountdown] = useState(120);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [deliveryPending, setDeliveryPending] = useState(false);
 
   useEffect(() => {
     if (step !== 'otp' || countdown <= 0) return;
@@ -54,7 +55,8 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onBackToCustomer
       setLoginError('');
       setStep('otp');
       setCountdown(res.expiresIn || 120);
-      success('کد یکبارمصرف ارسال شد.');
+      setDeliveryPending(res.delivery === 'pending');
+      if (res.delivery !== 'pending') success('کد یکبارمصرف ارسال شد.');
     } catch (err: any) {
       error(err.message || 'خطا در ارسال کد تایید');
     } finally {
@@ -69,7 +71,8 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onBackToCustomer
       setOtp('');
       setLoginError('');
       setCountdown(res.expiresIn || 120);
-      success('کد یکبارمصرف ارسال شد.');
+      setDeliveryPending(res.delivery === 'pending');
+      if (res.delivery !== 'pending') success('کد یکبارمصرف ارسال شد.');
     } catch (err: any) {
       error(err.message || 'خطا در ارسال مجدد کد.');
     } finally {
@@ -168,7 +171,9 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onBackToCustomer
                   <label htmlFor="admin-otp" className="font-bold text-slate-300">کد پیامکی</label>
                   <button type="button" disabled={isSubmitting} onClick={() => { setLoginError(''); setStep('mobile'); }} className="text-brand text-[11px] min-h-[44px] px-2 inline-flex items-center hover:underline">عوض کردن شماره</button>
                 </div>
-                <p className="text-[11px] leading-5 text-slate-400 mb-1.5">کد ۴ رقمی به شماره {toPersianDigits(mobile)} پیامک شد؛ همان را اینجا بنویس.</p>
+                <p role="status" className="text-[11px] leading-5 text-slate-400 mb-1.5">
+                  {deliveryPending ? pendingOtpNotice : <>کد ۴ رقمی به شماره {toPersianDigits(mobile)} پیامک شد؛ همان را اینجا بنویس.</>}
+                </p>
                 <input
                   id="admin-otp"
                   type="text"

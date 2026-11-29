@@ -62,10 +62,6 @@
   border-radius: 0;
 }
 
-:where(.central-site, .central-catalog, .central-pdp) .product-card-media img {
-  object-fit: contain;
-}
-
 :where(.central-site, .central-catalog, .central-pdp) .product-card-body {
   padding: clamp(10px, 6cqi, 16px);
   gap: 8px;

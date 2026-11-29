@@ -18,7 +18,6 @@ let script: string;
 let baseUrl: string;
 let browser: Browser;
 let failTemplateRead = false;
-let failSettingsWrite = false;
 let failSlugRequest = false;
 let domainRegistered = false;
 let failDomainList = false;
@@ -62,7 +61,6 @@ const server = createServer(async (req, res) => {
     const input = JSON.parse(body);
     if (route.endsWith('/settings')) {
       settingsWrites.push(input);
-      if (failSettingsWrite) return send({ error: 'Invalid input' }, 400);
       return send({ ...store, ...input });
     }
     approvalWrites.push(input);
@@ -105,13 +103,12 @@ before(async () => {
       import { StoreProvider, useStoreManager } from './src/context/StoreContext';
       import { ToastProvider } from './src/context/ToastContext';
       import { SellerTemplateTab } from './src/components/seller/SellerTemplateTab';
-      import { SellerBuilderTab } from './src/components/seller/SellerBuilderTab';
       import { SellerStoreSetupTab } from './src/components/seller/SellerStoreSetupTab';
       import { SellerLinksTab } from './src/components/seller/SellerLinksTab';
       function Fixture() {
         const { currentStore } = useStoreManager();
         if (currentStore?.id !== '${storeId}') return null;
-        const pages = { '/template': <SellerTemplateTab />, '/builder': <SellerBuilderTab onOpenStorefront={() => {}} />, '/settings': <SellerStoreSetupTab />, '/links': <SellerLinksTab /> };
+        const pages = { '/template': <SellerTemplateTab />, '/settings': <SellerStoreSetupTab />, '/links': <SellerLinksTab /> };
         return <><output id="store-state" hidden>{JSON.stringify(currentStore)}</output>{pages[location.pathname]}</>;
       }
       createRoot(document.querySelector('#root')).render(<StoreProvider allowUnselectedChildren><ToastProvider><Fixture /></ToastProvider></StoreProvider>);
@@ -211,30 +208,6 @@ test('template switch and publish only change the selected store, and publishing
   assert.equal(storefronts.get('first-store')?.templateConfig.accentColor, '#111111');
   assert.equal(storefronts.get(storeId)?.templateId, 'tpl-modern-1');
 }));
-
-test('legacy builder keeps rejected edits in the form and only marks an acknowledged save', async () => {
-  failSettingsWrite = true;
-  try {
-    await open('builder', async page => {
-      await clickText(page, 'تنظیمات قدیمی صفحه‌ساز');
-      const field = 'input[placeholder="eitaa.com/your_store"]';
-      await page.type(field, 'eitaa.com/second');
-      const rejected = page.waitForResponse(response => response.url().endsWith('/settings') && response.status() === 400);
-      await clickText(page, 'ذخیره تنظیمات');
-      await rejected;
-      await waitText(page, 'ذخیره انجام نشد', '[data-toast-stack]');
-      assert.equal((await readStore(page)).builderConfig, undefined);
-      assert.equal(await page.$eval(field, input => (input as HTMLInputElement).value), 'eitaa.com/second');
-      failSettingsWrite = false;
-      await clickText(page, 'ذخیره تنظیمات');
-      await waitText(page, 'تنظیمات ذخیره شد.', '[data-toast-stack]');
-      assert.equal((await readStore(page)).builderConfig.socialLinks.eitaa, 'eitaa.com/second');
-    });
-  } finally {
-    failSettingsWrite = false;
-    settingsWrites.length = 0;
-  }
-});
 
 test('a settings retry keeps acknowledged storefront fields and avoids a duplicate approval request', async () => {
   failSlugRequest = true;

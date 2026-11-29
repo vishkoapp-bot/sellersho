@@ -53,7 +53,7 @@ export const TemplateFallback: React.FC<{ templateId: string }> = ({ templateId 
 function StorefrontAnchor() {
   React.useEffect(() => {
     const anchor = window.location.hash;
-    if (['#products', '#fashion-search', '#fashion-contact', '#fashion-categories', '#about', '#marketplace-deals'].includes(anchor)) {
+    if (['#products', '#fashion-contact', '#fashion-categories', '#about', '#marketplace-deals'].includes(anchor)) {
       document.getElementById(anchor.slice(1))?.scrollIntoView({ block: 'start' });
     }
   }, []);

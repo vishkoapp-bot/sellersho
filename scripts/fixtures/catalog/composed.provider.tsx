@@ -22,6 +22,7 @@ import { ApiError } from '../../../src/services/apiClient';
 import { bannersApi } from '../../../src/services/bannersApi';
 import { catalogApi, type ProductDto } from '../../../src/services/catalogApi';
 import { storeApi, type SellerProductCandidate } from '../../../src/services/storeApi';
+import type { DiscountCode, DiscountCodePayload } from '../../../src/services/storeApi';
 
 const params = new URLSearchParams(window.location.search);
 history.replaceState(null, '', params.get('route') || '/');
@@ -126,6 +127,7 @@ if (routeParams.has('legacy-parent')) {
 const central = { id: 'fixture-central', slug: 'central', name: 'فروشگاه مرکزی', ownerType: 'central' as const };
 const seller = {
   id: 'fixture-store', slug: 'batch-eight-store', name: 'فروشگاه نمونه', ownerType: 'dropshipper',
+  referralCode: 'DRUP-7D309C21',
   activeProductIds: products.map(product => product.id), templateId: routeParams.has('fashion') ? 'tpl-fashion-1' : `tpl-${routeParams.get('template') || 'electronic'}-1`,
   ...(routeParams.has('fashion') ? {
     templateConfig: {
@@ -149,6 +151,15 @@ const seller = {
   signedContractVersion: routeParams.has('renew-contract') ? 1 : 2,
   activePlanId: routeParams.has('multi-store') ? 'vip' : undefined,
 } as Store & { activeProductIds: string[] };
+const promoWidget = routeParams.get('promotion-widget');
+const promoItem = { ...products[20], title: 'کالای اختصاصی پیشنهاد', price: 150000, originalPrice: 150000, baseCostB: 100000 };
+if (promoWidget === 'active' || promoWidget === 'expired') {
+  seller.sellerDealsWidgetConfig = {
+    title: 'پیشنهاد محلی فروشگاه', productIds: [promoItem.id], countdownHours: 2,
+    endsAt: new Date(Date.now() + (promoWidget === 'active' ? 7200000 : -7200000)).toISOString(),
+    discounts: { [promoItem.id]: 15 },
+  };
+}
 const secondStore = routeParams.has('multi-store')
   ? { ...seller, id: 'fixture-second-store', slug: 'second-store', name: 'فروشگاه دوم' }
   : null;
@@ -186,6 +197,7 @@ let rejectInitialProfile = routeParams.has('rejectInitialProfile');
 let resolveInitialProfile: (() => void) | undefined;
 const fixture = {
   registrations: 0,
+  registrationRequest: undefined as Parameters<typeof storeApi.registerStore>[0] | undefined,
   verifications: 0,
   initialProfilePending: () => resolveInitialProfile !== undefined,
   finishInitialProfile: () => {
@@ -288,18 +300,30 @@ storeApi.getOwnedStores = async () => hasSeller
   ? [drp3132 === null ? seller : { ...seller }, ...(secondStore ? [secondStore] : [])]
   : [];
 storeApi.getStoreBySlug = async slug => [central, seller, secondStore].find(store => store?.slug === slug) as Awaited<ReturnType<typeof storeApi.getStoreBySlug>>;
+if (routeParams.has('appearance-fixture')) {
+  storeApi.getStoreTemplates = async () => ({ templates: [
+    { id: seller.templateId!, name: 'قالب آزمایشی', description: '', thumbnailUrl: '', isActive: true },
+  ] });
+  storeApi.getSellerStoreTemplate = async () => ({
+    storeId: seller.id,
+    templateId: seller.templateId!,
+    templateConfig: seller.templateConfig ?? {},
+  });
+}
 if (routeParams.has('renew-contract')) {
   storeApi.saveStoreSettings = async (_slug, config) => {
     seller.signedContractVersion = Number(config.signedContractVersion);
     return seller;
   };
 }
-storeApi.registerStore = async () => {
+const registerStore = storeApi.registerStore;
+storeApi.registerStore = async (payload) => {
+  if (!fixture.rejectRegistration) return registerStore(payload);
   fixture.registrations += 1;
-  if (fixture.rejectRegistration) throw new ApiError(401, '{"error":"Unauthorized"}', null);
-  return seller as Awaited<ReturnType<typeof storeApi.registerStore>>;
+  fixture.registrationRequest = payload;
+  throw new ApiError(401, '{"error":"Unauthorized"}', null);
 };
-authApi.sendOTP = async () => ({ message: 'Fixture OTP' }) as Awaited<ReturnType<typeof authApi.sendOTP>>;
+if (!routeParams.has('fixture-otp-wire')) authApi.sendOTP = async () => ({ message: 'Fixture OTP' }) as Awaited<ReturnType<typeof authApi.sendOTP>>;
 authApi.verifyOTP = async () => {
   fixture.verifications += 1;
   return { token: 'fixture-token', user } as Awaited<ReturnType<typeof authApi.verifyOTP>>;
@@ -363,6 +387,17 @@ catalogApi.getPriceBounds = async () => ({ minPrice: 100000, maxPrice: 600000, c
 catalogApi.getProductById = async () => products[0];
 catalogApi.getProductsPage = async (filter = {}, options = {}) => {
   if (filter.storeSlug) {
+    if (promoWidget && filter.widgetProductsOnly) {
+      const items = promoWidget === 'active' ? [{ ...promoItem, price: 135000, discountPercent: 10 }] : [];
+      return { items, nextCursor: null, total: items.length, hasMore: false };
+    }
+    if (promoWidget === 'seller') {
+      return { items: [promoItem], nextCursor: null, total: 1, hasMore: false };
+    }
+    if (routeParams.has('promotion-catalog')) {
+      const items = options.cursor ? [{ ...products[20], title: 'کتاب فارسی ویژه' }] : [{ ...products[19], title: 'کالای منتشرشدهٔ نمونه' }];
+      return { items, nextCursor: options.cursor ? null : 'promotions-2', total: 2, hasMore: !options.cursor };
+    }
     const catalogue = products.slice(0, 16);
     if (filter.search || filter.category || filter.inStockOnly || filter.brands?.length || (filter.sort && filter.sort !== 'featured')) {
       const search = filter.search?.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
@@ -419,9 +454,43 @@ if (drp33) {
 }
 
 const nativeFetch = window.fetch.bind(window);
+let fixtureCodes: DiscountCode[] = [];
 window.fetch = async (input, init) => {
   const url = String(input);
   if (!url.includes('/api/')) return nativeFetch(input, init);
+  if (routeParams.has('promotion-codes') && url.includes('/discount-codes')) {
+    if (init?.method === 'POST') {
+      const payload: DiscountCodePayload = JSON.parse(String(init.body));
+      if (payload.mode !== 'percent') return Response.json({ error: 'invalid code' }, { status: 400 });
+      const code: DiscountCode = { ...payload, id: 'fixture-coupon', storeId: seller.id, isActive: true, usedCount: 0, createdAt: new Date().toISOString() };
+      fixtureCodes = [code];
+      return Response.json(code, { status: 201 });
+    }
+    if (init?.method === 'PATCH' && url.endsWith('/fixture-coupon')) {
+      const { maxUses, maxUsesPerUser } = JSON.parse(String(init.body));
+      fixtureCodes = fixtureCodes.map(code => ({ ...code, maxUses: maxUses ?? undefined, maxUsesPerUser }));
+      return Response.json({ success: true });
+    }
+    return Response.json(fixtureCodes);
+  }
+  if (promoWidget === 'seller' && url.endsWith('/ad-widget') && init?.method === 'PUT') {
+    const body = JSON.parse(String(init.body));
+    const saved = { ...body, endsAt: new Date(Date.now() + body.countdownHours * 3600000).toISOString() };
+    seller.sellerDealsWidgetConfig = saved;
+    return Response.json(saved);
+  }
+  if (promoWidget && (url.endsWith('/campaigns') || url.endsWith('/public-campaigns'))) return Response.json([]);
+  if (routeParams.has('promotion-checkout') && url.endsWith('/discount-quote')) {
+    const body = JSON.parse(String(init?.body));
+    const valid = body.discountCode === 'SAVE10';
+    return Response.json({ payableAmount: valid ? 90000 : 100000, originalPayable: 100000, sellerDiscount: valid ? 10000 : 0,
+      discountCodeValid: valid, couponDiscount: valid ? 10000 : 0, discountCodeError: valid ? '' : 'coupon_user_limit_reached' });
+  }
+  if (url.endsWith('/stores/register') && init?.method === 'POST') {
+    fixture.registrations += 1;
+    fixture.registrationRequest = JSON.parse(String(init.body));
+    return Response.json(seller, { status: 201 });
+  }
   if (drp33 === 'workspace' && url.includes('/seller/variant-effective-margins?') && url.includes('workspace=1')) {
     const variant = variantProduct.variants![0];
     const margin = drp33Override ?? 35;

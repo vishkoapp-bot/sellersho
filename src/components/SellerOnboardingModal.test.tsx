@@ -4,9 +4,30 @@ import { batch8Browser, clickText, fillInput, waitText } from '../../scripts/fix
 
 const visit = batch8Browser();
 for (const failure of [false, true]) {
-  test(`seller wizard resumes after login and ${failure ? 'localizes a 401' : 'registers once'}`, async () => {
-    await visit('/?holdInitialProfile', 390, async page => {
-      await page.locator('footer a[href="/become-seller"]').click();
+  test(`seller wizard resumes after login and ${failure ? 'localizes a 401' : 'registers once with the shared invitation'}`, async () => {
+    let recipientRoute = '/?holdInitialProfile';
+    if (!failure) {
+      await visit('/?panel=seller&tab=referral&seller', 390, async page => {
+        const invite = await page.waitForSelector('#seller-referral-link', { visible: true });
+        assert.ok(invite);
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+            writeText: sessionStorage.setItem.bind(sessionStorage, 'fixture-copied-invite'),
+          } });
+        });
+        await clickText(page, 'کپی لینک', 'main button');
+        await waitText(page, 'لینک دعوت کپی شد.');
+        const copiedInvite = await page.evaluate(() => sessionStorage.getItem('fixture-copied-invite'));
+        assert.equal(copiedInvite, await invite.evaluate(input => (input as HTMLInputElement).value));
+        const url = new URL(copiedInvite!);
+        assert.equal(url.pathname, '/become-seller');
+        assert.equal(url.searchParams.get('invite'), 'DRUP-7D309C21');
+        url.searchParams.set('holdInitialProfile', '');
+        recipientRoute = url.pathname + url.search;
+      });
+    }
+    await visit(recipientRoute, 390, async page => {
+      if (failure) await page.locator('footer a[href="/become-seller"]').click();
       await clickText(page, 'ساخت فروشگاه');
       await waitText(page, 'برای افتتاح فروشگاه ابتدا وارد حساب کاربری شوید');
       assert.equal(await page.$('input[placeholder="my-store"]'), null);
@@ -68,6 +89,11 @@ for (const failure of [false, true]) {
         assert.equal(ids.some(id => /^store-\d+$/.test(id)), false);
       }
       assert.equal(await page.evaluate(() => (window as any).batch8Fixture.registrations), 1);
+      const referral = await page.evaluate(() => ({
+        submitted: (window as any).batch8Fixture.registrationRequest?.referralCode ?? null,
+        shopperStore: localStorage.getItem('sellershow_referral_store'),
+      }));
+      assert.deepEqual(referral, { submitted: failure ? null : 'DRUP-7D309C21', shopperStore: null });
     });
   });
 }

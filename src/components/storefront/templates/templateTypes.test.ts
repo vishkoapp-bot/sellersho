@@ -57,7 +57,7 @@ test('Modern restores the shopping order and keeps saved promotional sections to
 // order. These lists must match the backend mirror table in
 // team05_store_handlers.go (team05TemplateBlueprintSections).
 const allBlueprints: Record<string, string[]> = {
-  'tpl-modern-1': ['announcement', 'hero', 'categoryRail', 'products', 'featured', 'banners', 'bestsellers', 'trustStrip', 'about', 'testimonials', 'faq'],
+  'tpl-modern-1': ['announcement', 'hero', 'categoryRail', 'products', 'featured', 'timedDeals', 'banners', 'bestsellers', 'trustStrip', 'about', 'testimonials', 'faq'],
   'tpl-electronic-1': ['announcement', 'hero', 'categoryRail', 'deals', 'timedDeals', 'banners', 'bestsellers', 'brands', 'discounted', 'testimonials', 'faq', 'products'],
   'tpl-fashion-1': ['announcement', 'hero', 'categoryRail', 'products', 'lookbook', 'about'],
   'tpl-digikala-1': ['announcement', 'hero', 'categoryRail', 'deals', 'timedDeals', 'banners', 'brands', 'bestsellers', 'discounted', 'topRated', 'campaign', 'faq', 'products'],

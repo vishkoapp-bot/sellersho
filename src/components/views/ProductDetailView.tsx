@@ -13,7 +13,7 @@ import { NotFoundView } from '../NotFoundView';
 import { resolvePdpTheme } from './product/pdpTheme';
 import { mapBackendProduct } from '../../context/ProductContext';
 import { ProductVariantSelector } from '../ProductVariantSelector';
-import { ArrowRight, Share2, Heart, ShoppingCart, Minus, Plus, PackageCheck, PackageX, Zap } from 'lucide-react';
+import { ArrowRight, Share2, Heart, ShoppingBag, ShoppingCart, Minus, Plus, PackageX } from 'lucide-react';
 import { ReturnWindowBadge } from '../ReturnWindowBadge';
 import { BuyNowAddressModal } from '../BuyNowAddressModal';
 
@@ -407,9 +407,11 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
           <button
             onClick={handleBuyNow}
             title="خرید فوری بدون سبد خرید"
-            className={themed ? 'fashion-pdp-action' : 'flex-1 py-3.5 lg:py-4 bg-brand hover:bg-brand-deep text-white font-extrabold text-xs lg:text-sm xl:text-base rounded-xl shadow-xs flex items-center justify-center gap-1 transition-colors'}
+            className={themed ? 'fashion-pdp-action flex-wrap' : 'flex-1 py-3.5 lg:py-4 bg-brand hover:bg-brand-deep text-white font-extrabold text-xs lg:text-sm xl:text-base rounded-xl shadow-xs flex flex-wrap items-center justify-center gap-1 transition-colors'}
           >
-            <span>خرید فوری</span>
+            <span className="inline-flex items-center gap-1">
+              <ShoppingBag className="w-4 h-4 shrink-0" strokeWidth={1.5} aria-hidden="true" /> خرید فوری
+            </span>
             <span className="text-[10px] lg:text-xs opacity-90">
               {/* FIX 22: live buy button uses full «تومان», not abbreviated «ت». */}
               ({formatPrice(buyNowUnit * qty)} تومان)
@@ -550,10 +552,10 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
                   )}
                   <strong>{formatPrice(selectionNeeded ? displayBase.priceMin ?? displayProduct.price : displayProduct.price)} <small>تومان</small></strong>
                 </div>
-                <div className="central-pdp-stock" data-available={available} data-needs-selection={selectionNeeded || undefined} role="status">
-                  {available ? <PackageCheck size={16} aria-hidden="true" /> : !selectionNeeded && <PackageX size={16} aria-hidden="true" />}
-                  {available ? 'موجود در انبار' : selectionNeeded ? 'مدل انتخاب نشده' : 'ناموجود'}
-                </div>
+                {!available && <div className="central-pdp-stock" data-needs-selection={selectionNeeded || undefined} role="status">
+                  {!selectionNeeded && <PackageX size={16} aria-hidden="true" />}
+                  {selectionNeeded ? 'مدل انتخاب نشده' : 'ناموجود'}
+                </div>}
               </div>
               {selectionControls}
               <div ref={buyBarRef} className="central-pdp-buy">
@@ -583,7 +585,7 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
                         <ShoppingCart size={18} aria-hidden="true" /> افزودن به سبد
                       </button>
                       <button type="button" onClick={handleBuyNow} className="central-pdp-secondary">
-                        <Zap size={17} aria-hidden="true" /> خرید فوری
+                        <ShoppingBag size={17} aria-hidden="true" /> خرید فوری
                       </button>
                     </div>
                     {productIsInCart && <button type="button" className="central-pdp-cart-link" onClick={() => setIsCartOpen(true)}>مشاهدهٔ سبد خرید</button>}

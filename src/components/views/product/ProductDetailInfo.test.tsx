@@ -18,12 +18,12 @@ test('specs tab renders only available description, structured rows, and logisti
   assert.doesNotMatch(render({}), /وزن|۴۰ ساعت/);
 });
 
-test('PDP stock line uses Persian digits and falls back when the store count is unavailable', () => {
+test('PDP stock line appears only when the product is unavailable', () => {
   const render = (details: Partial<Product>) => renderToStaticMarkup(
     <ProductStockLine product={{ stock: 110, ...details } as Product} />,
   );
-  assert.match(render({ storeCount: 3 }), /۱۱۰ عدد موجود در ۳ فروشگاه/);
-  assert.match(render({ storeCount: 0 }), /۱۱۰ عدد موجود در انبار/);
-  assert.match(render({}), /۱۱۰ عدد موجود در انبار/);
+  assert.equal(render({ storeCount: 3 }), '');
+  assert.equal(render({}), '');
+  assert.match(render({ isActive: false }), /غیرفعال/);
   assert.match(render({ stock: 0, storeCount: 3 }), /ناموجود در انبار/);
 });

@@ -360,7 +360,7 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           // otherwise silently lose the saved-address choice.
           requireCurrent();
           stageAddressSelection(stagedAddress);
-          throw new Error(mapOrderCreateError(err?.message || ''));
+          throw new Error(mapOrderCreateError(err?.message || ''), { cause: err });
         }
         requireCurrent();
 

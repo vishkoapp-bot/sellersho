@@ -205,24 +205,19 @@ export interface DiscountCode {
   endsAt: string;
   isActive: boolean;
   maxUses?: number;
+  maxUsesPerUser: number;
   usedCount: number;
   createdAt: string;
 }
 
 export interface DiscountCodePayload {
   code: string;
-  mode: 'percent' | 'fixed';
+  mode: 'percent';
   value: number;
   startsAt: string;
   endsAt: string;
   maxUses?: number;
-}
-
-export interface StoreSubscriber {
-  id?: string;
-  mobile?: string;
-  email?: string;
-  status?: string;
+  maxUsesPerUser: number;
 }
 
 export interface SellerProductCandidate {
@@ -526,13 +521,6 @@ export const storeApi = {
   deleteDiscountCampaign: async (slug: string, id: string): Promise<void> => {
     return apiRequest<void>(`/stores/${encodeURIComponent(slug)}/discount-campaigns/${encodeURIComponent(id)}`, { method: 'DELETE', auth: true });
   },
-  // Store subscribers (D47, live frontend path). NOTE: this backend
-  // route is not present in the base tree (Team 05 owns it); until it
-  // lands this call fails and the tab shows the error, not fake data.
-  getStoreSubscribers: async (slug: string): Promise<StoreSubscriber[]> => {
-    const data = await apiRequest<StoreSubscriber[] | { subscribers: StoreSubscriber[] }>(`/stores/${encodeURIComponent(slug)}/subscribers`, { method: 'GET', auth: true });
-    return Array.isArray(data) ? data : (data.subscribers || []);
-  },
   // ============ TEAM DISCOUNTS (Phase 3) ============
   // Discount codes (new) + discount quote. Campaign CRUD above
   // (Team 08) is reused unchanged; no duplicate campaign routes.
@@ -548,11 +536,14 @@ export const storeApi = {
   setDiscountCodeActive: async (slug: string, id: string, isActive: boolean): Promise<unknown> => {
     return apiRequest(`/stores/${encodeURIComponent(slug)}/discount-codes`, { method: 'PUT', auth: true, body: JSON.stringify({ id, isActive }) });
   },
+  updateDiscountCodeLimits: async (slug: string, id: string, limits: { maxUses: number | null; maxUsesPerUser: number }): Promise<unknown> => {
+    return apiRequest(`/stores/${encodeURIComponent(slug)}/discount-codes/${encodeURIComponent(id)}`, { method: 'PATCH', auth: true, body: JSON.stringify(limits) });
+  },
   deleteDiscountCode: async (slug: string, id: string): Promise<unknown> => {
     return apiRequest(`/stores/${encodeURIComponent(slug)}/discount-codes`, { method: 'DELETE', auth: true, body: JSON.stringify({ id }) });
   },
-  quoteDiscount: async (slug: string, payload: { items: { productId: string; variantId?: string; quantity: number }[]; discountCode?: string }): Promise<{ payableAmount: number; originalPayable: number; sellerDiscount: number; discountCode?: string; discountCodeValid: boolean }> => {
-    return apiRequest(`/stores/${encodeURIComponent(slug)}/discount-quote`, { method: 'POST', body: JSON.stringify(payload) });
+  quoteDiscount: async (slug: string, payload: { items: { productId: string; variantId?: string; quantity: number }[]; discountCode?: string }, signal?: AbortSignal): Promise<{ payableAmount: number; originalPayable: number; sellerDiscount: number; discountCode?: string; discountCodeValid: boolean; couponDiscount: number; discountCodeError?: string }> => {
+    return apiRequest(`/stores/${encodeURIComponent(slug)}/discount-quote`, { method: 'POST', auth: true, body: JSON.stringify(payload), signal });
   },
   // ============ END TEAM 08 (live parity) ============
 };

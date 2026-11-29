@@ -193,15 +193,10 @@
   gap: .375rem;
   padding: .45rem .65rem;
   border-radius: .65rem;
-  background: #e9f2e9;
-  color: var(--pdp-forest);
-  font-size: .75rem;
-  font-weight: 750;
-}
-
-.central-pdp-stock[data-available="false"] {
   background: #f8ebdf;
   color: #79451c;
+  font-size: .75rem;
+  font-weight: 750;
 }
 
 .central-pdp-stock[data-needs-selection="true"] {

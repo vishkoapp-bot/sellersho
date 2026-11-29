@@ -93,7 +93,8 @@ type Filter struct {
 	// sets it. handleProductsList sets it only for an authenticated
 	// caller who owns the requested dropshipper store, so seller
 	// management still sees inactive assortment products.
-	IncludeInactive bool
+	IncludeInactive    bool
+	WidgetProductsOnly bool
 }
 
 // Key carries public ordering values only. In particular, supplier base costs
@@ -135,6 +136,7 @@ type canonical struct {
 	StorePosition                 bool
 	IncludeInactive               bool
 	VisibleStockOnly              bool `json:",omitempty"`
+	WidgetProductsOnly            bool `json:",omitempty"`
 }
 
 func validText(value string, max int) bool {
@@ -203,7 +205,7 @@ func bind(scope Scope, filter Filter) (string, Filter, error) {
 	if filter.VisibleStockOnly && (!filter.InStockOnly || scope.OwnerType != "dropshipper") {
 		return "", filter, ErrInvalid
 	}
-	data, err := json.Marshal(canonical{scope, filter.Category, filter.Niche, filter.Search, filter.Sort, brands, filter.IsOriginal, filter.InStockOnly, filter.MinPrice, filter.MaxPrice, attrs, filter.StorePosition, filter.IncludeInactive, filter.VisibleStockOnly})
+	data, err := json.Marshal(canonical{scope, filter.Category, filter.Niche, filter.Search, filter.Sort, brands, filter.IsOriginal, filter.InStockOnly, filter.MinPrice, filter.MaxPrice, attrs, filter.StorePosition, filter.IncludeInactive, filter.VisibleStockOnly, filter.WidgetProductsOnly})
 	if err != nil {
 		return "", filter, ErrInvalid
 	}

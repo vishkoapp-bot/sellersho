@@ -8,6 +8,7 @@ import './templates/fashion.css';
 import { NotificationDrawer } from '../common/NotificationDrawer';
 import { pathForView } from '../../utils/routing';
 import { followStoreLink } from '../../utils/followStoreLink';
+import { StorefrontSearch } from './StorefrontSearch';
 
 const TEMPLATE_ACCENTS: Record<string, string> = {
   'tpl-electronic-1': '#f97847',
@@ -128,7 +129,6 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
       window.history.replaceState(window.history.state, '', url);
       const element = document.getElementById(target);
       element?.scrollIntoView({ block: 'start' });
-      if (element instanceof HTMLInputElement) element.focus({ preventScroll: true });
     });
     const accountLink = (view: 'customer_profile' | 'customer_wishlist') => (event: React.MouseEvent<HTMLAnchorElement>) => {
       followStoreLink(event, () => {
@@ -160,7 +160,8 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
           <a href={homePath + '#fashion-contact'} onClick={event => jump(event, 'fashion-contact')}>تماس با ما</a>
         </nav>
         <div className="fashion-header-actions">
-          {hasCatalogue && <a href={homePath + '#fashion-search'} onClick={event => jump(event, 'fashion-search')} className="fashion-icon-button" aria-label="جست‌وجو در ویترین"><Search size={21} strokeWidth={1.5} aria-hidden="true" /></a>}
+          {hasCatalogue && <StorefrontSearch key={currentStore.id} homePath={homePath}
+            onNavigate={activeView === 'seller_storefront' ? undefined : goToStoreHome} onOpen={() => setFashionMenuOpen(false)} />}
           <a href={pathForView('customer_wishlist', { storeSlug })} onClick={accountLink('customer_wishlist')} className="fashion-icon-button fashion-desktop-action" aria-label="علاقه‌مندی‌ها"><Heart size={21} strokeWidth={1.5} aria-hidden="true" /></a>
           <a href={pathForView('customer_profile', { storeSlug })} onClick={accountLink('customer_profile')} className="fashion-icon-button fashion-desktop-action" aria-label="حساب کاربری"><User size={21} strokeWidth={1.5} aria-hidden="true" /></a>
           <button type="button" onClick={() => setIsNotifOpen(true)} className="fashion-icon-button fashion-extra-action" aria-label="اعلان‌ها"><Bell size={21} strokeWidth={1.5} aria-hidden="true" /></button>
@@ -179,7 +180,7 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
         <a href={pathForView('customer_wishlist', { storeSlug })} onClick={accountLink('customer_wishlist')}>علاقه‌مندی‌ها</a>
         <a href={pathForView('customer_profile', { storeSlug })} onClick={accountLink('customer_profile')}>حساب کاربری</a>
       </nav>
-    </header><NotificationDrawer isOpen={isNotifOpen} onClose={() => setIsNotifOpen(false)} /></>;
+    </header><NotificationDrawer storefrontTheme={templateId} isOpen={isNotifOpen} onClose={() => setIsNotifOpen(false)} /></>;
   }
 
   // Modern (live default) header: 4 icon buttons, search via overlay.

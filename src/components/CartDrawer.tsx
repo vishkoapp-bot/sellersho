@@ -21,6 +21,8 @@ import { isCheckoutFingerprintConflictError } from '../services/checkoutAttempt'
 import { stageAddressSelection } from '../services/addressApi';
 import { mapShaparakSimulatorError } from '../services/paymentApi';
 import { motion, useReducedMotion } from 'motion/react';
+import { isMockMode } from '../services/apiClient';
+import { isCheckoutCouponError, useCheckoutCoupon } from './useCheckoutCoupon';
 
 // CHECKOUT-02 Q2 (abandon-and-reclaim): after a mismatch refresh the
 // resubmit abandons the old attempt — which created no order, because
@@ -139,6 +141,7 @@ export const CartDrawer: React.FC = () => {
     setCustomerUser,
     formatPrice,
     currentStore,
+    stores,
     routeStoreSlug,
     activeView,
     toPersianDigits
@@ -220,6 +223,11 @@ export const CartDrawer: React.FC = () => {
   const directOriginal = directPricing ? directPricing.merchandiseOriginal : 0;
   const directPayable = directPricing ? directPricing.goodsPayable : 0;
   const directDiscount = directPricing ? directPricing.merchandiseDiscount : 0;
+  const uniformCartStoreId = cart.every(item => item.storeId === cart[0]?.storeId) ? cart[0]?.storeId : undefined;
+  const cartStore = (uniformCartStoreId ? stores.find(store => store.id === uniformCartStoreId) : undefined) ?? currentStore;
+  const checkoutStoreSlug = isDirectBuy ? directBuy?.store.slug ?? stores.find(store => store.id === directBuy?.store.id)?.slug : cartStore?.slug;
+  const couponStoreSlug = isCartOpen && effectiveStep === 'checkout' && !isEmpty && !isMockMode() && checkoutStoreSlug !== 'central' ? checkoutStoreSlug : undefined;
+  const coupon = useCheckoutCoupon(couponStoreSlug, displayItems, customerUser.isLoggedIn ? customerUser.mobile : '');
   const displayStoreName = isDirectBuy ? directLine?.storeName : (cart[0]?.storeName ?? currentStore?.name);
   const centralCheckout = !routeStoreSlug && activeView !== 'seller_storefront' && currentStore?.ownerType !== 'dropshipper';
   const fashionCheckout = !centralCheckout && currentStore?.templateId === 'tpl-fashion-1';
@@ -242,7 +250,13 @@ export const CartDrawer: React.FC = () => {
   // in the UI, never silently 0 and never silently current. Submit is
   // gated separately by quoteSession.canSubmit().
   const shippingTotal = shippingQuote ? shippingQuote.totalShipping : 0;
-  const finalPayable = (isDirectBuy ? directPayable : cartPayable) + shippingTotal;
+  const goodsPayable = isDirectBuy ? directPayable : cartPayable;
+  const addonsTotal = isDirectBuy ? directAddonTotal : cartAddonsTotal;
+  const quotedGoodsPayable = coupon.quote ? coupon.quote.merchandisePayable + addonsTotal : goodsPayable;
+  const campaignSavings = coupon.quote
+    ? Math.max(0, (isDirectBuy ? directOriginal : cartTotal) - coupon.quote.merchandisePayable - coupon.quote.amount)
+    : (isDirectBuy ? directDiscount : cartDiscount);
+  const finalPayable = quotedGoodsPayable + shippingTotal;
   // CHECKOUT-02 (G-09/Q4): one signature over destination, store,
   // lines (product/variant/quantity/store) and addon selection.
   // Addons are fee-only (Q3), so they bump the signature and force a
@@ -275,9 +289,9 @@ export const CartDrawer: React.FC = () => {
   const isQuoteStale = effectiveStep === 'checkout' && !!shippingQuote && (quoteSession.displayStale || !quoteMatchesForm);
   const hasShippingQuote = effectiveStep === 'checkout' && (shippingQuoteState === 'quoted' || shippingQuoteState === 'free') && quoteMatchesForm;
   const canSubmitQuote = quoteMatchesForm && quoteSession.canSubmit();
-  const canConfirmOrder = canSubmitQuote && !isEmpty;
+  const needsCouponQuote = Boolean(couponStoreSlug && coupon.code && !coupon.quote);
+  const canConfirmOrder = canSubmitQuote && !isEmpty && !needsCouponQuote;
   const orderBusy = isSubmittingOrder || isCreatingOrder;
-  const goodsPayable = isDirectBuy ? directPayable : cartPayable;
   // CHECKOUT-02 (G-12/Q7): old-vs-new charge review block, shared by
   // the shipping slot and the footer. Submit stays blocked until the
   // acknowledgement control is pressed.
@@ -288,8 +302,8 @@ export const CartDrawer: React.FC = () => {
       <div className="space-y-1 text-[12px] text-slate-600">
         <div className="flex justify-between"><span>هزینه ارسال قبلی:</span><span className="font-bold line-through">{formatPrice(mismatch.oldTotalShipping)} تومان</span></div>
         <div className="flex justify-between"><span>هزینه ارسال جدید:</span><span className="font-bold">{mismatch.newTotalShipping !== null ? `${formatPrice(mismatch.newTotalShipping)} تومان` : 'در حال محاسبه…'}</span></div>
-        <div className="flex justify-between"><span>مبلغ قابل پرداخت قبلی:</span><span className="line-through">{formatPrice(mismatch.oldPayable)} تومان</span></div>
-        <div className="flex justify-between"><span>مبلغ قابل پرداخت جدید:</span><span className="font-bold">{mismatch.newPayable !== null ? `${formatPrice(mismatch.newPayable)} تومان` : 'در حال محاسبه…'}</span></div>
+        <div className="flex justify-between"><span>مبلغ قابل پرداخت قبلی:</span><span className="line-through">{formatPrice(quotedGoodsPayable + mismatch.oldTotalShipping)} تومان</span></div>
+        <div className="flex justify-between"><span>مبلغ قابل پرداخت جدید:</span><span className="font-bold">{mismatch.newTotalShipping !== null ? `${formatPrice(quotedGoodsPayable + mismatch.newTotalShipping)} تومان` : 'در حال محاسبه…'}</span></div>
       </div>
       {mismatch.newTotalShipping !== null ? (
         mismatch.acknowledged ? (
@@ -404,10 +418,16 @@ export const CartDrawer: React.FC = () => {
           <span>{formatPrice(isDirectBuy ? directAddonTotal : cartAddonsTotal)} تومان</span>
         </div>
       )}
-      {(isDirectBuy ? directDiscount : cartDiscount) > 0 && (
+      {campaignSavings > 0 && (
         <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 font-bold tabular-nums text-rose-800">
           <span>تخفیف ویژه:</span>
-          <span><bdi>−{formatPrice(isDirectBuy ? directDiscount : cartDiscount)}</bdi> تومان</span>
+          <span><bdi>−{formatPrice(campaignSavings)}</bdi> تومان</span>
+        </div>
+      )}
+      {coupon.quote && (
+        <div className="flex justify-between gap-2 font-bold tabular-nums text-emerald-800" data-testid="checkout-coupon-saving">
+          <span>تخفیف کد:</span>
+          <span><bdi>−{formatPrice(coupon.quote.amount)}</bdi> تومان</span>
         </div>
       )}
       <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-[var(--checkout-muted)] tabular-nums">
@@ -550,6 +570,10 @@ export const CartDrawer: React.FC = () => {
       setIsAuthOpen(true);
       return;
     }
+    if (needsCouponQuote) {
+      document.getElementById('checkout-discount-code')?.focus();
+      return;
+    }
     if (!customerInfo.fullName || customerInfo.fullName.trim().length < 3) {
       document.getElementById('cart-checkout-full-name')?.focus();
       toastError('لطفاً نام و نام خانوادگی تحویل‌گیرنده را وارد کنید.');
@@ -609,9 +633,9 @@ export const CartDrawer: React.FC = () => {
         if (!directAddressEdited && !directBuyAddress) {
           throw new Error('آدرس خرید فوری یافت نشد؛ لطفاً دوباره «خرید فوری» را بزنید.');
         }
-        return placeOrder(customerInfo, paymentMethod, undefined, qid, { lines: [directLine], store: directBuy.store }, directAddressEdited ? undefined : { addressId: directBuyAddress!.id });
+        return placeOrder(customerInfo, paymentMethod, coupon.quote?.code, qid, { lines: [directLine], store: directBuy.store }, directAddressEdited ? undefined : { addressId: directBuyAddress!.id });
       }
-      return placeOrder(customerInfo, paymentMethod, undefined, qid);
+      return placeOrder(customerInfo, paymentMethod, coupon.quote?.code, qid);
     };
     try {
       // CHECKOUT-02 (G-12/Q2): a resubmit after an acknowledged
@@ -683,6 +707,7 @@ export const CartDrawer: React.FC = () => {
             onPlaced: (order, recovered) => handleOrderPlaced(order, recovered),
           });
         } catch (reclaimErr: any) {
+          if (isCheckoutCouponError(reclaimErr)) coupon.invalidate();
           // CHECKOUT-02 fix N1: a shipping_quote_changed thrown by
           // the reclaim submit is a fresh mismatch, not a generic
           // failure — route it through beginMismatch like the outer
@@ -700,6 +725,7 @@ export const CartDrawer: React.FC = () => {
       }
       // Team 08 (D75): fail-closed simulator errors map to the live
       // pending-payment message; an order is never presented as paid.
+      if (isCheckoutCouponError(err)) coupon.invalidate();
       toastError(mapShaparakSimulatorError(err?.message || '') || 'ثبت سفارش انجام نشد. لطفاً دوباره تلاش کنید.');
     } finally {
       setIsSubmittingOrder(false);
@@ -858,6 +884,16 @@ export const CartDrawer: React.FC = () => {
                 </fieldset>
               </form>
               <CheckoutSummaryColumn shippingSlot={shippingSlot}>
+                {couponStoreSlug && <form className="space-y-1.5" onSubmit={event => { event.preventDefault(); void coupon.apply(); }}>
+                  <label htmlFor="checkout-discount-code" className="block text-xs font-bold">کد تخفیف</label>
+                  <div className="flex gap-2">
+                    <input id="checkout-discount-code" autoComplete="off" dir="ltr" maxLength={32} className="min-h-11 min-w-0 flex-1 rounded-lg border border-[var(--checkout-line)] px-2" value={coupon.value} onChange={event => { coupon.invalidate(); coupon.setValue(event.target.value); }} disabled={orderBusy} />
+                    {coupon.quote
+                      ? <button type="button" disabled={orderBusy} className="min-h-11 rounded-lg px-2 font-bold" onClick={() => { coupon.invalidate(); coupon.setValue(''); }}>حذف کد</button>
+                      : <button type="submit" disabled={!coupon.code || coupon.loading || orderBusy} className="min-h-11 rounded-lg bg-[var(--checkout-soft)] px-2 font-bold disabled:opacity-50">{coupon.loading ? 'در حال بررسی…' : 'اعمال کد'}</button>}
+                  </div>
+                  {coupon.error && <p role="alert" className="text-xs text-rose-700">{coupon.error}</p>}
+                </form>}
                 {pricingBreakdown}
               </CheckoutSummaryColumn>
             </div>
@@ -888,7 +924,8 @@ export const CartDrawer: React.FC = () => {
                   <strong className="whitespace-nowrap text-base font-extrabold tabular-nums text-[var(--checkout-accent)]">{priceText} تومان</strong>
                   {!canConfirmOrder && (
                     <p id="checkout-submit-help" className="w-full text-xs leading-5 text-slate-600" aria-live="polite">
-                      {mismatch && !mismatch.acknowledged ? 'هزینهٔ جدید را در بخش ارسال بررسی و تأیید کنید.' :
+                      {needsCouponQuote ? 'کد تخفیف را بررسی کنید یا کادر آن را پاک کنید.' :
+                        mismatch && !mismatch.acknowledged ? 'هزینهٔ جدید را در بخش ارسال بررسی و تأیید کنید.' :
                         shippingQuoteState === 'warning' && !isQuoteRefreshing ? 'برای ادامه، نشانی را کامل کنید.' :
                         shippingQuoteState === 'error' && !isQuoteRefreshing ? 'در بخش ارسال، محاسبهٔ هزینه را دوباره انجام دهید.' :
                         'هزینهٔ ارسال در حال محاسبه است.'}

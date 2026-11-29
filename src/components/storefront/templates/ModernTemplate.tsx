@@ -153,7 +153,7 @@ export const ModernTemplate: React.FC<StorefrontTemplateProps> = ({ store, produ
   const categoryGroups = groupProductsByCategory(items, categories, custom.categoryOverrides);
 
   const hasCatalogue = order.includes('products') || order.includes('allProducts');
-  const renderHero = () => <StorefrontHero store={store} config={cfg} products={items} showSearchShortcut />;
+  const renderHero = () => <StorefrontHero store={store} config={cfg} products={items} />;
 
   const renderSection = (key: string): React.ReactNode => {
     switch (key) {

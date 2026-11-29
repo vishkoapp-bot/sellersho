@@ -4,7 +4,12 @@ import type { Page } from 'puppeteer';
 import { batch8Browser, clickText } from '../../../scripts/fixtures/catalog/batch8-browser';
 import { SELLER_DASHBOARD_TABS } from '../../utils/routing';
 
-const visit = batch8Browser();
+const visit = batch8Browser({
+  extraStyles: [
+    '/src/components/storefront/templates/showcase.css',
+    '/src/components/storefront/templates/modern.css',
+  ],
+});
 const menuButton = 'button[aria-label="باز کردن منوی پنل"]';
 const mobileMenu = 'dialog[open][aria-labelledby="seller-menu-title"]';
 
@@ -100,6 +105,57 @@ test('all seller sections open from the same grouped navigation on mobile and de
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${section} overflows at ${width}px`);
       }
     }
+  }));
+
+test('old page-builder links open Appearance and the retired subscriber link opens the overview', async () => {
+  for (const [retired, current] of [['builder', 'template'], ['subscribers', 'overview']]) {
+    await visit(`/?panel=seller&tab=${retired}&seller`, 390, async page => {
+      await page.waitForSelector('#seller-page-title');
+      assert.equal(await page.$('aside a[data-section="builder"]'), null);
+      assert.equal(await page.$('aside a[data-section="subscribers"]'), null);
+      assert.ok(await page.$(`aside a[aria-current="page"][data-section="${current}"]`));
+    });
+  }
+});
+
+test('the appearance preview uses device breakpoints and reflects the unsaved draft', () =>
+  visit('/?panel=seller&tab=template&seller&template=modern&appearance-fixture', 1440, async page => {
+    const previewFrame = async () => {
+      const iframe = await page.waitForSelector('main iframe', { visible: true, timeout: 5000 });
+      assert.ok(iframe);
+      const frame = await iframe.contentFrame();
+      assert.ok(frame);
+      await frame.waitForSelector('.fashion-product-grid', { visible: true });
+      return frame;
+    };
+    const columns = async () => (await previewFrame()).$eval('.fashion-product-grid', element =>
+      getComputedStyle(element).gridTemplateColumns.split(' ').length);
+
+    assert.equal(await columns(), 2, 'phone layout inside a desktop dashboard');
+    await clickText(page, 'دسکتاپ', 'main button');
+    await page.setViewport({ width: 320, height: 760 });
+    assert.equal(await columns(), 4, 'desktop layout inside a narrow dashboard');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+    await clickText(page, 'موبایل', 'main button');
+    const frame = await previewFrame();
+    assert.equal(await frame.evaluate(() => document.documentElement.dir), 'rtl');
+    assert.equal(await columns(), 2);
+
+    const item = '#products [data-testid="product-item"]';
+    assert.ok(await frame.$$eval(item, cards => cards.length > 2));
+    await frame.click('header a[aria-label="جست‌وجو در ویترین"]');
+    await frame.waitForSelector('input[type="search"]', { visible: true });
+    await frame.type('input[type="search"]', 'کالای دیجیتال نمونه');
+    await page.keyboard.press('Enter');
+    await frame.waitForFunction(selector => document.querySelectorAll(selector).length === 2, {}, item);
+    assert.equal(new URL(page.url()).hash, '');
+    await frame.click(`${item} a.product-title-link`);
+    assert.equal(new URL(page.url()).searchParams.get('tab'), 'template');
+
+    await page.click('button[role="switch"][aria-label*="همه کالاها"]');
+    await frame.waitForSelector('.fashion-product-grid', { hidden: true });
+    assert.ok(await page.$('#seller-page-title'));
   }));
 
 test('renewed seller contract is accepted in the shared keyboard-accessible dialog', { timeout: 180000 }, () =>

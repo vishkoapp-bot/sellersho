@@ -28,7 +28,7 @@ import { isMockMode } from '../services/apiClient';
 import { storeApi } from '../services/storeApi';
 import { catalogApi } from '../services/catalogApi';
 import { mapBackendProduct } from './ProductContext';
-import { parsePathname, buildProductUrl, pathForView, isSellerDashboardTab, CENTRAL_STORE_SLUG, isStoreScopeSlug } from '../utils/routing';
+import { parsePathname, buildProductUrl, pathForView, isSellerDashboardTab, CENTRAL_STORE_SLUG, isStoreScopeSlug, getSellerInvitationCode } from '../utils/routing';
 import { mockStores } from '../data/mockData';
 
 // Sibling Context Hooks
@@ -192,6 +192,13 @@ const completePublicStore = (store: Store, slug: string): Store => ({
 });
 
 const StoreContext = createContext<StoreState | undefined>(undefined);
+
+type StorefrontPreviewState = Pick<StoreContextType,
+  'searchQuery' | 'setSearchQuery' | 'selectedCategory' | 'setSelectedCategory'
+  | 'catalogBrandRequest' | 'openCatalogBrand' | 'clearCatalogBrand' | 'openProductDetail' | 'addToCart'
+>;
+const StorefrontPreviewContext = createContext<StorefrontPreviewState | null>(null);
+export const StorefrontPreviewProvider = StorefrontPreviewContext.Provider;
 
 export const StoreProvider: React.FC<{ children: ReactNode; allowUnselectedChildren?: boolean }> = ({ children, allowUnselectedChildren = false }) => {
   const { products, openProductDetail, currentProductDetail, setSearchQuery, setSelectedCategory, clearCatalogBrand, resetCatalogFilter, setWishlistScope } = useProducts();
@@ -500,7 +507,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
   const [referredStoreSlug, setReferredStoreSlugState] = useState<string | null>(() => {
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
-      const ref = urlParams.get('ref');
+      const ref = getSellerInvitationCode(window.location.pathname, window.location.search) ? null : urlParams.get('ref');
       if (ref) {
         localStorage.setItem('sellershow_referral_store', ref);
         return ref;
@@ -1181,6 +1188,7 @@ export const useStoreManager = (): StoreState => {
 
 export const useStore = (): StoreContextType => {
   const store = useStoreManager();
+  const preview = useContext(StorefrontPreviewContext);
   const auth = useAuth();
   const prod = useProducts();
   const cart = useCart();
@@ -1453,7 +1461,6 @@ export const useStore = (): StoreContextType => {
     createAdjustmentRecord: fin.createAdjustmentRecord,
     disputes: fin.disputes,
     resolveDisputeAndAdjust: fin.resolveDisputeAndAdjust,
-    verifyShebaOwnerName: fin.verifyShebaOwnerName,
     executeSupplierMonthlyPayouts: fin.executeSupplierMonthlyPayouts,
     platformSettings: fin.platformSettings,
     updatePlatformSettings: fin.updatePlatformSettings,
@@ -1492,6 +1499,8 @@ export const useStore = (): StoreContextType => {
     toggleAdCampaign: wh.toggleAdCampaign,
     createSupplierPromotion: wh.createSupplierPromotion,
     deleteSupplierPromotion: wh.deleteSupplierPromotion,
+
+    ...preview,
   };
 };
 

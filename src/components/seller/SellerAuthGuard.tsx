@@ -18,7 +18,7 @@ import {
   UserPlus,
   Check,
 } from 'lucide-react';
-import { authApi } from '../../services/authApi';
+import { authApi, pendingOtpNotice } from '../../services/authApi';
 import { storeApi } from '../../services/storeApi';
 import { isMockMode } from '../../services/apiClient';
 
@@ -51,6 +51,8 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
   const [countdown, setCountdown] = useState(115);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [isOtpExpired, setIsOtpExpired] = useState(false);
+  const [deliveryPending, setDeliveryPending] = useState(false);
+  const [sendingOtp, setSendingOtp] = useState(false);
 
   // Onboarding Form States (for newly registered seller without a store)
   const [newStoreName, setNewStoreName] = useState('');
@@ -84,21 +86,26 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (sendingOtp) return;
     if (!isValidIranianMobile(mobile)) {
       error('لطفاً شماره موبایل معتبر ۱۱ رقمی ایران (با پیش‌شماره ۰۹) وارد نمایید.');
       return;
     }
     const cleanMobile = mobile.trim();
     if (!isMockMode()) {
+      setSendingOtp(true);
       try {
         const res = await authApi.sendOTP(cleanMobile);
         setStep('otp');
         setCountdown(res.expiresIn || 120);
         setIsOtpExpired(false);
         setOtpError(null);
-        info(`کد یکبارمصرف به شماره ${toPersianDigits(cleanMobile)} پیامک شد.`);
+        setDeliveryPending(res.delivery === 'pending');
+        if (res.delivery !== 'pending') info(`کد یکبارمصرف به شماره ${toPersianDigits(cleanMobile)} پیامک شد.`);
       } catch (err: any) {
         error(err.message || 'خطا در ارسال کد تایید');
+      } finally {
+        setSendingOtp(false);
       }
     } else {
       setStep('otp');
@@ -111,16 +118,22 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
   };
 
   const handleResendOtp = async () => {
+    if (sendingOtp) return;
     const cleanMobile = mobile.trim();
     if (!isMockMode()) {
+      setSendingOtp(true);
       try {
         const res = await authApi.sendOTP(cleanMobile);
+        setOtpCode('');
         setCountdown(res.expiresIn || 120);
         setIsOtpExpired(false);
         setOtpError(null);
-        success(`کد تایید جدید مجدداً به شماره ${toPersianDigits(cleanMobile)} ارسال گردید.`);
+        setDeliveryPending(res.delivery === 'pending');
+        if (res.delivery !== 'pending') success(`کد تایید جدید مجدداً به شماره ${toPersianDigits(cleanMobile)} ارسال گردید.`);
       } catch (err: any) {
         error(err.message || 'خطا در ارسال مجدد کد');
+      } finally {
+        setSendingOtp(false);
       }
     } else {
       setCountdown(120);
@@ -413,14 +426,16 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
 
                   <button
                     type="submit"
-                    className="w-full py-3 bg-brand hover:bg-brand-deep text-white font-extrabold text-xs rounded-2xl shadow-xs transition-all"
+                    disabled={sendingOtp}
+                    className="w-full py-3 bg-brand hover:bg-brand-deep text-white font-extrabold text-xs rounded-2xl shadow-xs transition-colors disabled:opacity-50"
                   >
-                    دریافت کد یکبارمصرف (OTP)
+                    {sendingOtp ? 'در حال ارسال…' : 'دریافت کد یکبارمصرف (OTP)'}
                   </button>
                 </form>
               </>
             ) : (
               <form onSubmit={handleVerifyOtp} className="space-y-4">
+                {deliveryPending && <p role="status" className="rounded-xl bg-brand-soft p-3 text-xs leading-6 text-brand-deep">{pendingOtpNotice}</p>}
                 {otpError && (
                   <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] flex items-center gap-2">
                     <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0"  strokeWidth={1.5}/>
@@ -430,10 +445,10 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
 
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-bold text-slate-700">
+                    <label htmlFor="seller-sign-in-otp" className="text-xs font-bold text-slate-700">
                       کد ۴ رقمی پیامک‌شده
                     </label>
-                    <div className="flex items-center gap-2 text-[10px]">
+                    {isMockMode() && <div className="flex items-center gap-2 text-[10px]">
                       <button
                         type="button"
                         onClick={() => {
@@ -456,13 +471,16 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
                       >
                         تست انقضای تایمر
                       </button>
-                    </div>
+                    </div>}
                   </div>
 
                   <div className="relative flex items-center bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-2.5 focus-within:border-brand focus-within:bg-white">
                     <KeyRound className="w-4 h-4 text-slate-400 shrink-0 ml-2"  strokeWidth={1.5}/>
                     <input
+                      id="seller-sign-in-otp"
                       type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
                       value={otpCode}
                       onChange={(e) => setOtpCode(e.target.value.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/\D/g, '').slice(0, 4))}
                       placeholder="1234"
@@ -484,6 +502,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
                     <button
                       type="button"
                       onClick={handleResendOtp}
+                      disabled={sendingOtp}
                       className="text-blue-600 font-bold flex items-center gap-1 hover:underline"
                     >
                       <RefreshCw className="w-3.5 h-3.5"  strokeWidth={1.5}/>

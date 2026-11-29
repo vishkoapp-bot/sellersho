@@ -1,6 +1,6 @@
 import {
-  BarChart3, Crown, DollarSign, Headphones, LayoutDashboard, LayoutTemplate, Link2, Mail,
-  Megaphone, Package, Palette, Percent, RotateCcw, Search, ShoppingBag, Store, Tag, Users, Wallet,
+  BarChart3, Crown, DollarSign, Headphones, LayoutDashboard, LayoutTemplate, Link2,
+  Megaphone, Package, Percent, RotateCcw, Search, ShoppingBag, Store, Tag, Users, Wallet,
 } from 'lucide-react';
 import type { PanelNavigationGroup } from '../common/PanelNavigation';
 import { pathForView, type SellerDashboardTab } from '../../utils/routing';
@@ -21,7 +21,6 @@ export const sellerNavigation: readonly PanelNavigationGroup<SellerDashboardTab>
   { id: 'store', label: 'فروشگاه من', icon: Store, items: [
     { id: 'store-setup', label: 'مشخصات و آدرس فروشگاه', icon: Store },
     { id: 'template', label: 'قالب و ظاهر فروشگاه', icon: LayoutTemplate },
-    { id: 'builder', label: 'صفحه‌ساز', icon: Palette },
     { id: 'links', label: 'لینک و کد QR', icon: Link2 },
   ] },
   { id: 'money', label: 'مالی و اشتراک', icon: Wallet, items: [
@@ -36,7 +35,6 @@ export const sellerNavigation: readonly PanelNavigationGroup<SellerDashboardTab>
     { id: 'discount-campaigns', label: 'کمپین‌های تخفیف', icon: Percent },
     { id: 'discount-codes', label: 'کدهای تخفیف', icon: Tag },
     { id: 'ads', label: 'تبلیغات', icon: Megaphone },
-    { id: 'subscribers', label: 'مشترکان فروشگاه', icon: Mail },
     { id: 'referral', label: 'دعوت و پاداش', icon: Users },
   ] },
   { id: 'help', label: 'پشتیبانی', icon: Headphones, items: [

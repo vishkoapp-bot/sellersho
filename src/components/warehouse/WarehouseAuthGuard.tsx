@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowRight, Warehouse } from 'lucide-react';
 import { AuthRequestSupersededError, useAuth, warehouseRoleFromCapabilities } from '../../context/AuthContext';
 import { isMockMode } from '../../services/apiClient';
-import { authApi } from '../../services/authApi';
+import { authApi, pendingOtpNotice } from '../../services/authApi';
 import { isValidIranianMobile, normalizeIranianMobile } from '../../utils/validators';
 import { toLatinDigits } from '../ProvinceCityPicker';
 
@@ -23,6 +23,7 @@ export function WarehouseAuthGuard({ onBackToCustomerSite, children }: {
   const [countdown, setCountdown] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [deliveryPending, setDeliveryPending] = useState(false);
 
   useEffect(() => {
     if (!verifiedMobile || countdown <= 0) return;
@@ -52,6 +53,7 @@ export function WarehouseAuthGuard({ onBackToCustomerSite, children }: {
       setVerifiedMobile(clean);
       setOtp('');
       setCountdown(response.expiresIn || 120);
+      setDeliveryPending(response.delivery === 'pending');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'ارسال کد انجام نشد. دوباره تلاش کنید.');
     } finally {
@@ -104,7 +106,7 @@ export function WarehouseAuthGuard({ onBackToCustomerSite, children }: {
           {verifiedMobile ? (
             <form onSubmit={verifyCode} className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm text-slate-700">کد برای <bdi>{verifiedMobile}</bdi> ارسال شد.</p>
+                <p role="status" className="text-sm text-slate-700">{deliveryPending ? pendingOtpNotice : <>کد برای <bdi>{verifiedMobile}</bdi> ارسال شد.</>}</p>
                 <button type="button" disabled={busy} onClick={() => { setVerifiedMobile(''); setOtp(''); setError(''); }}
                   className="min-h-11 rounded-lg px-2 text-sm font-bold text-brand-deep underline underline-offset-4">ویرایش شماره</button>
               </div>

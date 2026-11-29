@@ -36,7 +36,6 @@ export interface ShebaVerificationResponse {
   isValid: boolean;
   bankCode: string;
   bankName: string;
-  iban: string;
   error?: string;
 }
 

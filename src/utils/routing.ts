@@ -29,11 +29,9 @@ export const SELLER_DASHBOARD_TABS = [
   'search-insight',
   'discount-campaigns',
   'discount-codes',
-  'subscribers',
   'referral',
   'subscription',
   'ads',
-  'builder',
   'support',
 ] as const;
 
@@ -41,6 +39,20 @@ export type SellerDashboardTab = (typeof SELLER_DASHBOARD_TABS)[number];
 
 export function isSellerDashboardTab(value: string | null): value is SellerDashboardTab {
   return !!value && (SELLER_DASHBOARD_TABS as readonly string[]).includes(value);
+}
+
+export function getSellerInvitationCode(pathname: string, search: string): string {
+  const path = pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(search);
+  if (path === '/become-seller') {
+    const invite = params.get('invite')?.trim();
+    if (invite) return invite.toUpperCase();
+  }
+  // Previously shared links used a DRUP code in the shopper referral parameter.
+  const legacyCode = params.get('ref')?.trim() ?? '';
+  return (path === '/' || path === '/become-seller') && /^DRUP-[A-Z0-9]{4,}$/i.test(legacyCode)
+    ? legacyCode.toUpperCase()
+    : '';
 }
 
 export const STATIC_PAGE_PATHS: Record<StaticPageKey, string> = {
@@ -179,7 +191,7 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
     const tab = params.get('tab');
     return {
       view: 'seller_dashboard',
-      sellerTab: isSellerDashboardTab(tab) ? tab : 'overview',
+      sellerTab: tab === 'builder' ? 'template' : isSellerDashboardTab(tab) ? tab : 'overview',
     };
   }
 
@@ -242,6 +254,7 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
     const q = params.get('q');
     const category = params.get('category');
     if (q || category) return { view: 'catalog', ...(q ? { query: q } : {}), ...(category ? { category } : {}) };
+    if (getSellerInvitationCode(path, search)) return { view: 'dropshipper_landing' };
     return { view: 'customer' };
   }
 

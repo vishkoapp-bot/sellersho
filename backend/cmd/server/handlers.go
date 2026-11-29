@@ -817,6 +817,18 @@ func handleProductsList(w http.ResponseWriter, r *http.Request, ctx context.Cont
 		scope.OwnerType = "central"
 	}
 	filter.StorePosition = scope.OwnerType == "dropshipper" && filter.Sort == "featured"
+	if r.URL.Query().Get("widget") == "1" {
+		if !storefront || scope.OwnerType != "dropshipper" {
+			http.Error(w, `{"error":"invalid catalog page request"}`, http.StatusBadRequest)
+			return
+		}
+		widget := loadDealsWidgetConfig(store)
+		if widget == nil || len(widget.ProductIDs) == 0 || !widget.IsLive(time.Now()) {
+			json.NewEncoder(w).Encode(ProductListPageResponse{Items: []ProductResponse{}})
+			return
+		}
+		filter.WidgetProductsOnly = true
+	}
 	if !storefront && r.URL.Query().Get("includeInactive") == "1" && storeSlug != "" {
 		if claims, ok := ctx.Value(userClaimsKey).(*auth.UserClaims); ok && claims != nil {
 			if _, err := storeRepo.OwnedStore(ctx, claims.UserID, storeSlug); err == nil {

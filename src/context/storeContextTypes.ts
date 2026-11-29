@@ -296,7 +296,6 @@ export interface StoreContextType {
   updateCentralDealsFilter: (filter: 'my_niches' | 'manual' | 'all', productIds?: string[]) => void;
 
   // Sheba Name Verification
-  verifyShebaOwnerName: (shaba: string, expectedName: string) => Promise<{ success: boolean; ownerName: string; bankName: string; error?: string }>;
 
   // Shared Payout Queue (connecting Seller & Supplier with FinancePayoutsTab)
   payoutRequests: PayoutRequest[];

@@ -44,8 +44,6 @@ test('modern keeps its category links, spotlight and availability filter usable 
     await page.waitForSelector(items);
     const spotlight = '[data-testid="store-featured"] a[href*="/product/"]';
     assert.match(await page.$eval(spotlight, link => link.getAttribute('href') || ''), /\/store\/batch-eight-store\/product\//);
-    await clickText(page, 'جست‌وجوی کالا', '.showcase-hero a');
-    assert.equal(new URL(page.url()).hash, '#fashion-search');
     await page.$eval('[data-testid="store-category-mosaic"] a[data-category="digital"]', link => (link as HTMLAnchorElement).click());
     await page.waitForFunction(selector => document.querySelectorAll(selector).length === 2, {}, items);
     await page.click('.modern-availability input');
@@ -61,12 +59,16 @@ for (const [template, paper] of Object.entries(themes)) {
       await page.waitForSelector(items, { visible: true });
       assert.ok(await page.$(`header[data-storefront-theme="tpl-${template}-1"]`));
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+      assert.equal(await page.$eval(`${items} .product-card-media img`, image => getComputedStyle(image).objectFit), 'cover');
       await page.click('header a[aria-label="جست‌وجو در ویترین"]');
       assert.equal(await page.evaluate(() => document.activeElement?.id), 'fashion-search');
+      assert.ok(await page.$('header form[role="search"] #fashion-search'));
       await fillInput(page, '#fashion-search', 'ديجيتال');
       await page.keyboard.press('Enter');
       await page.waitForFunction(selector => document.querySelectorAll(selector).length === 2, {}, items);
-      await page.click('#products button[aria-label="پاک کردن جست‌وجو"]');
+      await page.click('header a[aria-label="جست‌وجو در ویترین"]');
+      await page.click('header button[aria-label="پاک کردن جست‌وجو"]');
+      await page.keyboard.press('Escape');
       await clickText(page, 'نمایش کالاهای بیشتر');
       await page.waitForFunction(selector => document.querySelectorAll(selector).length === 16, {}, items);
 
@@ -86,6 +88,8 @@ for (const [template, paper] of Object.entries(themes)) {
         document.querySelector('button[aria-controls][aria-pressed]')!,
       ) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
       assert.equal(buyBeforeSpecs, true);
+      assert.equal(await page.$eval('.fashion-pdp-price', price => /عدد موجود در/.test(price.textContent ?? '')), false);
+      assert.ok(await page.$(`${buyPanel} button[title="خرید فوری بدون سبد خرید"] .lucide-shopping-bag`));
       await page.$eval(`${buyPanel} button[title="افزودن کالا به سبد خرید"]`, button => (button as HTMLButtonElement).click());
       const drawer = `[data-checkout-scope="storefront"][data-storefront-theme="tpl-${template}-1"]`;
       await page.waitForSelector(drawer, { visible: true });
@@ -95,7 +99,7 @@ for (const [template, paper] of Object.entries(themes)) {
       await page.keyboard.press('Escape');
       await page.waitForSelector(drawer, { hidden: true });
       await page.click('header a[aria-label="جست‌وجو در ویترین"]');
-      await page.waitForSelector('#fashion-search');
+      await page.waitForSelector('#fashion-search', { visible: true });
       assert.equal(new URL(page.url()).pathname, storefront);
       assert.ok(await page.$('nav[aria-label="منوی پایین ویترین"] button[aria-label^="سبد خرید"]'));
     }));

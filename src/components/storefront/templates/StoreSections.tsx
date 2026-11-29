@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { Store, Product, Category } from '../../../types';
 import { TemplateProductGrid } from './TemplateProductGrid';
 import { ProductCard } from '../../ProductCard';
@@ -104,11 +104,11 @@ const CategoryThumb: React.FC<{ group: CategoryGroup }> = ({ group }) => (
 // legacy tiles implement.
 const useStoreCategorySelect = () => {
   const { selectedCategory, setSelectedCategory, clearCatalogBrand, setSearchQuery } = useStore();
-  const selectCategory = (slug: string) => {
+  const selectCategory = (slug: string, ownerDocument: Document) => {
     clearCatalogBrand();
     setSearchQuery('');
     setSelectedCategory(selectedCategory === slug ? 'all' : slug);
-    document.getElementById('products')?.scrollIntoView({ block: 'start' });
+    ownerDocument.getElementById('products')?.scrollIntoView({ block: 'start' });
   };
   return { selectedCategory, selectCategory };
 };
@@ -116,7 +116,7 @@ const useStoreCategorySelect = () => {
 export function StorefrontCategoryLink({ slug, children, ...props }: Omit<React.ComponentProps<'a'>, 'href' | 'onClick'> & { slug: string }) {
   const { selectedCategory, selectCategory } = useStoreCategorySelect();
   return <a {...props} href="#products" aria-current={selectedCategory === slug ? 'true' : undefined}
-    onClick={event => followStoreLink(event, () => selectCategory(slug))}>{children}</a>;
+    onClick={event => followStoreLink(event, () => selectCategory(slug, event.currentTarget.ownerDocument))}>{children}</a>;
 }
 
 export function StorefrontBrandLink({ brand, children, ...props }: Omit<React.ComponentProps<'a'>, 'href' | 'onClick'> & { brand: string }) {
@@ -269,6 +269,8 @@ const withCampaignCompareAt = (p: Product): Product =>
     ? { ...p, discountPercent: Math.round((1 - p.price / p.originalPrice) * 100) }
     : p;
 
+export const StorefrontWidgetProducts = createContext<Product[] | null>(null);
+
 // --- Timed deals (live timedDeals: public deals widget + countdown) -
 export const TimedDealsSection: React.FC<{
   store: Store;
@@ -276,6 +278,7 @@ export const TimedDealsSection: React.FC<{
   config: TemplateConfig;
   accentColor: string;
 }> = ({ store, products, config, accentColor }) => {
+  const widgetProducts = useContext(StorefrontWidgetProducts) ?? products;
   const widget = store.sellerDealsWidgetConfig;
   const endsAt = widget?.endsAt ? Date.parse(widget.endsAt) : NaN;
   const [now, setNow] = useState(() => Date.now());
@@ -285,7 +288,7 @@ export const TimedDealsSection: React.FC<{
     return () => clearInterval(timer);
   }, [endsAt]);
   if (!sectionEnabled(config, 'timedDeals') || !widget) return null;
-  const items = products.filter((p) => (widget.productIds || []).includes(p.id)).map(withCampaignCompareAt);
+  const items = widgetProducts.filter((p) => (widget.productIds || []).includes(p.id)).map(withCampaignCompareAt);
   if (items.length === 0) return null;
   // An expired timed offer hides itself (live countdown behaviour).
   if (!Number.isNaN(endsAt) && endsAt <= now) return null;
@@ -484,6 +487,7 @@ export const CampaignSection: React.FC<{
   config: TemplateConfig;
   accentColor: string;
 }> = ({ store, products, config, accentColor }) => {
+  const widgetProducts = useContext(StorefrontWidgetProducts) ?? products;
   if (!sectionEnabled(config, 'campaign')) return null;
   const widget = store.sellerDealsWidgetConfig;
   if (!widget) return null;
@@ -492,7 +496,7 @@ export const CampaignSection: React.FC<{
   // has ended, the campaign showcase hides itself instead of
   // presenting the widget products under the widget title forever.
   if (!Number.isNaN(endsAt) && endsAt <= Date.now()) return null;
-  const items = products.filter((p) => (widget.productIds || []).includes(p.id)).map(withCampaignCompareAt);
+  const items = widgetProducts.filter((p) => (widget.productIds || []).includes(p.id)).map(withCampaignCompareAt);
   if (items.length === 0) return null;
   return (
     <section data-testid="store-campaign" className="space-y-4">

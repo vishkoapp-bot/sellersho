@@ -1,13 +1,17 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
+import { getSellerInvitationCode } from '../utils/routing';
 
-export const emptySellerOnboardingForm = {
-  storeName: '',
-  slug: '',
-  ownerName: '',
-  phone: '',
-  referralCode: '',
-  categories: ['digital', 'fashion'],
-};
+export function makeSellerOnboardingForm() {
+  return {
+    storeName: '',
+    slug: '',
+    ownerName: '',
+    phone: '',
+    // Capture the invitation before navigation and identity-scoped remounts.
+    referralCode: typeof window === 'undefined' ? '' : getSellerInvitationCode(window.location.pathname, window.location.search),
+    categories: ['digital', 'fashion'],
+  };
+}
 
 export function makeSellerSignatureCode() {
   return String(Math.floor(1000 + Math.random() * 9000));
@@ -16,11 +20,7 @@ export function makeSellerSignatureCode() {
 function useSellerOnboardingState() {
   const [isOpen, setOpen] = useState(false);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
-  const [formData, setFormData] = useState(() => {
-    // Capture referral links before navigation or the first opening of the form.
-    const referralCode = typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('ref')?.trim().toUpperCase();
-    return referralCode ? { ...emptySellerOnboardingForm, referralCode } : emptySellerOnboardingForm;
-  });
+  const [formData, setFormData] = useState(makeSellerOnboardingForm);
   const [contractAccepted, setContractAccepted] = useState(false);
   const [signatureCode, setSignatureCode] = useState('');
   const setIsOpen = useCallback((open: boolean) => {

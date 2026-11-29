@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { SupplierDialog } from '../supplier/SupplierDialog';
 import type { NotificationsResponse, OutboxNotification, RoleNotificationsApi } from '../../services/notificationsApi';
-import { Bell, Check, CheckCheck, Package, Sparkles, Truck, Wallet, X } from 'lucide-react';
+import { Bell, Check, CheckCheck, Package, Truck, Wallet, X } from 'lucide-react';
 import { motion } from 'motion/react';
 
 // Generic role-scoped outbox drawer (Phase 2, W2) — the seller, admin
@@ -74,7 +74,7 @@ const kindIcon = (kind: string): React.ReactNode => {
   if (kind.includes('ship') || kind.includes('inbound') || kind.includes('return') || kind.includes('warehouse')) {
     return <Truck className="w-4 h-4 text-amber-500 shrink-0" strokeWidth={1.5} />;
   }
-  return <Sparkles className="w-4 h-4 text-brand-deep shrink-0" strokeWidth={1.5} />;
+  return <Bell className="w-4 h-4 text-brand-deep shrink-0" strokeWidth={1.5} />;
 };
 
 type Accent = 'brand' | 'blue' | 'amber';
@@ -188,14 +188,14 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
 
   const content = (
     <>
-        <div className={`flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 ${panelDialogId ? 'pb-3' : 'p-4'}`}>
+        <div className={`flex flex-wrap items-center justify-between gap-2 border-b ${panelDialogId ? 'border-brand-border pb-3' : 'border-slate-100 p-4'}`}>
           <div className="flex items-center gap-2">
             <div className={`w-8 h-8 rounded-xl ${accentClasses.iconWrap} flex items-center justify-center`}>
               <Bell className="w-4 h-4" strokeWidth={1.5} />
             </div>
             <div>
               <h3 id={panelDialogId} className={`font-bold text-slate-900 ${panelDialogId ? 'text-base' : 'text-xs'}`}>{title}</h3>
-              <span className="text-[10px] text-slate-400 block">
+              <span className="block text-xs text-slate-600">
                 {unreadCount > 0 ? `${toPersianDigits(unreadCount)} اعلان جدید خوانده‌نشده` : 'تمام اعلان‌ها خوانده شده است'}
               </span>
             </div>
@@ -213,7 +213,7 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
             )}
             <button
               onClick={onClose}
-              className={`rounded-lg hover:bg-slate-100 ${panelDialogId ? 'grid size-11 place-items-center border border-slate-200 text-slate-700 focus-visible:outline-2 focus-visible:outline-brand' : 'p-1 text-slate-400'}`}
+              className={`rounded-lg ${panelDialogId ? 'grid size-11 place-items-center border border-brand-border bg-white text-brand-deep hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-brand' : 'p-1 text-slate-400 hover:bg-slate-100'}`}
               aria-label="بستن اعلان‌ها"
             >
               <X className="w-4 h-4" strokeWidth={1.5} />
@@ -221,7 +221,7 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className={`flex flex-wrap items-center gap-2 border-b border-slate-100 ${panelDialogId ? 'py-2' : 'px-4 pt-3'}`}
+        <div className={`flex flex-wrap items-center gap-2 border-b ${panelDialogId ? 'border-brand-border py-2' : 'border-slate-100 px-4 pt-3'}`}
           role={panelDialogId ? 'group' : 'tablist'} aria-label="دسته‌بندی اعلان‌ها">
           {(['all', 'unread', 'read'] as NotificationTab[]).map((t) => {
             const active = tab === t;
@@ -331,7 +331,7 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
     </>
   );
 
-  if (panelDialogId) return <SupplierDialog titleId={panelDialogId} onDismiss={onClose}>{content}</SupplierDialog>;
+  if (panelDialogId) return <SupplierDialog titleId={panelDialogId} onDismiss={onClose} surface="brand">{content}</SupplierDialog>;
   return (
     <div className="fixed inset-0 z-[100] overflow-hidden bg-slate-900/60 backdrop-blur-xs flex justify-center" dir="rtl">
       <motion.div initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}

@@ -11,7 +11,7 @@ import type { DiscountCode } from '../../services/storeApi';
 // hinges on is pinned directly — the SellerDomainsPanel precedent.
 const code = (usedCount: number): DiscountCode => ({
   id: 'c1', storeId: 's1', code: 'TEST10', mode: 'percent', value: 10,
-  startsAt: '', endsAt: '', isActive: true, usedCount, createdAt: '',
+  startsAt: '', endsAt: '', isActive: true, maxUsesPerUser: 1, usedCount, createdAt: '',
 });
 
 test('a 0-use code can be deleted; a used code cannot', () => {

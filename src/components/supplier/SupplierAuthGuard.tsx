@@ -2,7 +2,7 @@
 import { useStore } from '../../context/StoreContext';
 import { AuthRequestSupersededError, useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { authApi } from '../../services/authApi';
+import { authApi, pendingOtpNotice } from '../../services/authApi';
 import { SupplierAccountStateScreen, SupplierAccountStateInfo, supplierAccountStateFromError } from './SupplierAccountStateScreen';
 import { Building2, KeyRound, ArrowRight } from 'lucide-react';
 
@@ -26,6 +26,7 @@ export const SupplierAuthGuard: React.FC<SupplierAuthGuardProps> = ({
   const [isOtpExpired, setIsOtpExpired] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [accountState, setAccountState] = useState<SupplierAccountStateInfo | null>(null);
+  const [deliveryPending, setDeliveryPending] = useState(false);
 
   useEffect(() => {
     if (!otpSent || countdown <= 0) {
@@ -76,7 +77,8 @@ export const SupplierAuthGuard: React.FC<SupplierAuthGuardProps> = ({
         setCountdown(res.expiresIn || 120);
         setIsOtpExpired(false);
         setIsSubmitting(false);
-        success('کد یکبارمصرف ارسال شد.');
+        setDeliveryPending(res.delivery === 'pending');
+        if (res.delivery !== 'pending') success('کد یکبارمصرف ارسال شد.');
         return;
       }
 
@@ -127,7 +129,8 @@ export const SupplierAuthGuard: React.FC<SupplierAuthGuardProps> = ({
       setOtp('');
       setCountdown(res.expiresIn || 120);
       setIsOtpExpired(false);
-      success(`کد تایید جدید مجدداً به شماره ${toPersianDigits(mobile.trim())} ارسال گردید.`);
+      setDeliveryPending(res.delivery === 'pending');
+      if (res.delivery !== 'pending') success(`کد تایید جدید مجدداً به شماره ${toPersianDigits(mobile.trim())} ارسال گردید.`);
     } catch (err: any) {
       error(err.message || 'خطا در ارسال مجدد کد');
     }
@@ -193,6 +196,7 @@ export const SupplierAuthGuard: React.FC<SupplierAuthGuardProps> = ({
 
             {otpSent && (
               <div>
+                {deliveryPending && <p role="status" className="mb-2 rounded-xl bg-brand-soft p-3 text-xs leading-6 text-brand-deep">{pendingOtpNotice}</p>}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label htmlFor="supplier-sign-in-otp" className="text-xs font-bold text-slate-700">کد یکبارمصرف</label>
                   <button type="button" disabled={isSubmitting} onClick={() => { setOtpSent(false); setOtp(''); setIsOtpExpired(false); }} className="min-h-11 px-2 text-xs font-bold text-brand-deep">ویرایش شماره</button>

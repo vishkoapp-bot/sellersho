@@ -239,7 +239,7 @@ export const Header: React.FC<{ sticky?: boolean }> = ({ sticky = true }) => {
 
       {isNotifOpen && (
         <Suspense fallback={<p className="central-overlay-loading" role="status">در حال بارگذاری اعلان‌ها…</p>}>
-          <NotificationDrawer central isOpen={isNotifOpen} onClose={() => setIsNotifOpen(false)} />
+          <NotificationDrawer isOpen={isNotifOpen} onClose={() => setIsNotifOpen(false)} />
         </Suspense>
       )}
     </header>

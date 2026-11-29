@@ -6,7 +6,8 @@
 .fashion-header,
 .fashion-footer,
 .fashion-announcement,
-.fashion-bottom-nav {
+.fashion-bottom-nav,
+.storefront-notifications {
   --fashion-paper: #faf8f5;
   --fashion-ink: #1c1c1a;
   --fashion-line: #dedbd5;
@@ -15,6 +16,17 @@
   --fashion-accent: #793f3c;
   direction: rtl;
   color: var(--fashion-ink);
+}
+
+.storefront-notifications {
+  --shop-bg: var(--fashion-paper);
+  --shop-ink: var(--fashion-ink);
+  --shop-muted: var(--fashion-muted);
+  --shop-line: var(--fashion-line);
+  --shop-soft: var(--fashion-surface);
+  --shop-forest: var(--fashion-accent);
+  --shop-focus: var(--fashion-accent);
+  --shop-radius-lg: var(--showcase-radius, 16px);
 }
 
 .fashion-storefront { min-width: 0; }
@@ -187,7 +199,7 @@
 }
 .fashion-storefront { background: var(--fashion-paper); }
 .fashion-section-stack { gap: clamp(2rem, 5vw, 4.75rem); padding-block-start: var(--fashion-gutter); }
-.fashion-storefront :is(#products, #fashion-categories, #fashion-search, #about), .fashion-footer { scroll-margin-top: var(--fashion-anchor); }
+.fashion-storefront :is(#products, #fashion-categories, #about), .fashion-footer { scroll-margin-top: var(--fashion-anchor); }
 .fashion-storefront :is(a, button, select), .fashion-header :is(a, button), .fashion-bottom-nav a { touch-action: manipulation; }
 
 .fashion-hero {
@@ -232,8 +244,19 @@
 .fashion-catalogue-heading { border-block-start: 1px solid var(--fashion-line); padding-block-start: clamp(12px, 2.2vw, 24px); }
 .fashion-catalogue-title h2 { font-size: clamp(1.25rem, 1rem + 1.25vw, 2rem); line-height: 1.45; font-weight: 850; overflow-wrap: anywhere; }
 .fashion-result-count { font-size: .8125rem; font-variant-numeric: tabular-nums; }
-.fashion-catalogue-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.fashion-catalogue-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 .fashion-search-field, .fashion-sort-field { display: flex; min-width: 0; min-height: 48px; align-items: center; gap: 8px; padding-inline: 10px; background: white; border: 1px solid var(--fashion-line); border-radius: 8px; color: var(--fashion-muted); }
+.fashion-header .fashion-search-field {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline: 0;
+  inline-size: min(32rem, calc(100% - var(--fashion-gutter) * 2));
+  margin: 8px auto 0;
+  padding-inline: 2px;
+  box-shadow: 0 8px 24px #29231f29;
+}
+.fashion-search-field[hidden] { display: none; }
+.fashion-header-actions a[aria-expanded="true"] { color: var(--fashion-accent); background: var(--fashion-surface); }
 .fashion-search-field:focus-within, .fashion-sort-field:focus-within { outline: 2px solid var(--fashion-accent); outline-offset: 1px; }
 .fashion-search-field > input { flex: 1; width: 100%; min-width: 0; font-size: 1rem; outline: none; color: var(--fashion-ink); }
 .fashion-search-field > input::-webkit-search-cancel-button { appearance: none; }
@@ -276,10 +299,6 @@
 .fashion-bottom-nav { height: calc(64px + env(safe-area-inset-bottom)); color: var(--fashion-muted); background: var(--fashion-paper); border-color: var(--fashion-line); }
 .fashion-bottom-nav a[aria-current="true"] { background: var(--fashion-surface); color: var(--fashion-accent); }
 
-@media (max-width: 430px) {
-  .fashion-catalogue-tools { grid-template-columns: minmax(0, 1fr); }
-  .fashion-sort-field { justify-self: start; }
-}
 @media (min-width: 640px) {
   .fashion-header-row { grid-template-columns: 44px minmax(0, 1fr) 176px; }
   .fashion-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); grid-template-areas: "copy media"; }

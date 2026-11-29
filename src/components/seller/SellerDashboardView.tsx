@@ -14,7 +14,6 @@ import { RoleNotificationDrawer } from '../common/RoleNotificationDrawer';
 import { SellerAdsWidgetTab } from './SellerAdsWidgetTab';
 import { SellerAnalyticsTab } from './SellerAnalyticsTab';
 import { SellerAuthGuard } from './SellerAuthGuard';
-import { SellerBuilderTab } from './SellerBuilderTab';
 import { SellerCatalogTab } from './SellerCatalogTab';
 import { SellerDiscountCampaignsTab } from './SellerDiscountCampaignsTab';
 import { SellerDiscountTab } from './SellerDiscountTab';
@@ -28,7 +27,6 @@ import { SellerReturnsTab } from './SellerReturnsTab';
 import { SellerSearchInsightTab } from './SellerSearchInsightTab';
 import { SellerCreateStoreDialog, SellerRenewContractDialog } from './SellerStoreDialogs';
 import { SellerStoreSetupTab } from './SellerStoreSetupTab';
-import { SellerSubscribersTab } from './SellerSubscribersTab';
 import { SellerSubscriptionTab, sellerStoreLimit } from './SellerSubscriptionTab';
 import { SellerSupportTab } from './SellerSupportTab';
 import { SellerTemplateTab } from './SellerTemplateTab';
@@ -233,7 +231,6 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
           {activeTab === 'store-setup' && <SellerStoreSetupTab />}
           {activeTab === 'catalog' && <SellerCatalogTab key={workFilter ?? 'all'} initialWorkFilter={workFilter === 'attention' ? 'attention' : undefined} />}
           {activeTab === 'pricing' && <SellerPricingTab onOpenCatalog={() => navigate('catalog')} />}
-          {activeTab === 'builder' && <SellerBuilderTab onOpenStorefront={onOpenStorefront} onNavigateTab={navigate} />}
           {activeTab === 'orders' && <SellerOrdersTab key={workFilter ?? 'all'} initialWorkFilter={workFilter === 'follow-up' ? 'follow-up' : undefined} onNavigateTab={navigate} onOpenStorefront={onOpenStorefront} />}
           {activeTab === 'returns' && <SellerReturnsTab />}
           {activeTab === 'links' && <SellerLinksTab />}
@@ -247,7 +244,6 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
           {activeTab === 'search-insight' && <SellerSearchInsightTab />}
           {activeTab === 'discount-campaigns' && <SellerDiscountCampaignsTab />}
           {activeTab === 'discount-codes' && <SellerDiscountTab />}
-          {activeTab === 'subscribers' && <SellerSubscribersTab onOpenStorefront={onOpenStorefront} />}
         </ErrorBoundary>
       </PanelWorkspace>
       <RoleNotificationDrawer isOpen={notificationsOpen} onClose={() => setNotificationsOpen(false)} title="اعلان‌های فروشگاه"

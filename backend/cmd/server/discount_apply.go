@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/domain"
 	"github.com/drup/platform/internal/pricing"
 	"github.com/drup/platform/internal/repository"
@@ -55,15 +57,26 @@ func applyStoreDiscounts(ctx context.Context, storeRepo *repository.StoreReposit
 // so display == charge on the same fixture. Returns the adjusted
 // resolution and the extra discount amount the sale gave up (0 when
 // the sale is inert or suspended).
-func applyVariantSaleToCharge(res pricing.ReferenceResolution, v *domain.ProductVariant) (pricing.ReferenceResolution, int64) {
+func applyVariantSaleToCharge(discount pricing.DiscountResult, v *domain.ProductVariant) pricing.DiscountResult {
 	if v == nil || v.SalePrice == nil {
-		return res, 0
+		return discount
 	}
-	after, onSale := pricing.ApplyVariantSale(res, v.SalePrice, time.Now(), v.SaleFrom, v.SaleTo)
-	if !onSale {
-		return res, 0
+	now := time.Now()
+	res := discount.Resolution
+	after, onSale := pricing.ApplyVariantSale(res, v.SalePrice, now, v.SaleFrom, v.SaleTo)
+	if onSale {
+		discount.Resolution = after
+		discount.DiscountAmount += res.FinalPrice - after.FinalPrice
 	}
-	return after, res.FinalPrice - after.FinalPrice
+	if discount.CodeDiscountAmount > 0 {
+		// A sale can replace some or all of the saving attributed to the code.
+		// The coupon reservation should record the extra saving over the sale.
+		beforeCode := res
+		beforeCode.FinalPrice += discount.CodeDiscountAmount
+		withoutCode, _ := pricing.ApplyVariantSale(beforeCode, v.SalePrice, now, v.SaleFrom, v.SaleTo)
+		discount.CodeDiscountAmount = withoutCode.FinalPrice - discount.Resolution.FinalPrice
+	}
+	return discount
 }
 
 // read-only. It never creates an order and never consumes a code use.
@@ -78,6 +91,7 @@ func applyVariantSaleToCharge(res pricing.ReferenceResolution, v *domain.Product
 // falling back to the product-level price.
 func handleDiscountQuote(w http.ResponseWriter, r *http.Request, catalogRepo *repository.CatalogRepository, storeRepo *repository.StoreRepository, pricingRepo *repository.PricingRepository, slug string) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
 		writeMethodNotAllowed(w)
 		return
@@ -121,13 +135,19 @@ func handleDiscountQuote(w http.ResponseWriter, r *http.Request, catalogRepo *re
 	variantOverrides := loadVariantOverridesForStore(ctx, pricingRepo, store.ID)
 	widgetCfg := loadDealsWidgetConfig(store)
 	var code *repository.DiscountCode
+	var codeError string
 	if req.DiscountCode != "" {
-		if c, err := storeRepo.ValidateDiscountCode(ctx, store.ID, req.DiscountCode); err == nil {
+		var customerID string
+		if claims, ok := ctx.Value(userClaimsKey).(*auth.UserClaims); ok && claims != nil {
+			customerID = claims.UserID
+		}
+		if c, err := storeRepo.ValidateDiscountCode(ctx, store.ID, req.DiscountCode, customerID); err == nil {
 			code = c
+		} else if errors.Is(err, repository.ErrCouponUserLimitReached) || errors.Is(err, repository.ErrCouponExhausted) {
+			codeError = err.Error()
 		}
 	}
-	var originalPayable, payable, sellerDiscount int64
-	codeApplied := false
+	var originalPayable, payable, sellerDiscount, couponDiscount int64
 	for _, itemReq := range req.Items {
 		if err := validateOrderItemQuantity(itemReq.Quantity); err != nil {
 			http.Error(w, `{"error":"Invalid quantity"}`, http.StatusBadRequest)
@@ -219,16 +239,11 @@ func handleDiscountQuote(w http.ResponseWriter, r *http.Request, catalogRepo *re
 		d.DiscountAmount += widgetDiscountAmount
 		// P1(c) charge path: the sale applies after campaigns, with
 		// the same shared helper as the display path.
-		if saleRes, saleAmount := applyVariantSaleToCharge(d.Resolution, chosen); saleAmount > 0 {
-			d.Resolution = saleRes
-			d.DiscountAmount += saleAmount
-		}
-		if d.Code != "" {
-			codeApplied = true
-		}
+		d = applyVariantSaleToCharge(d, chosen)
 		e1 := pricing.AccumulateMoney(&payable, d.Resolution.FinalPrice, int64(itemReq.Quantity))
 		e2 := pricing.AccumulateMoney(&sellerDiscount, d.DiscountAmount, int64(itemReq.Quantity))
-		if e1 != nil || e2 != nil {
+		e3 := pricing.AccumulateMoney(&couponDiscount, d.CodeDiscountAmount, int64(itemReq.Quantity))
+		if e1 != nil || e2 != nil || e3 != nil {
 			http.Error(w, `{"error":"Quote amount exceeds supported bounds"}`, http.StatusBadRequest)
 			return
 		}
@@ -238,6 +253,8 @@ func handleDiscountQuote(w http.ResponseWriter, r *http.Request, catalogRepo *re
 		"originalPayable":   originalPayable,
 		"sellerDiscount":    sellerDiscount,
 		"discountCode":      req.DiscountCode,
-		"discountCodeValid": codeApplied,
+		"discountCodeValid": couponDiscount > 0,
+		"couponDiscount":    couponDiscount,
+		"discountCodeError": codeError,
 	})
 }

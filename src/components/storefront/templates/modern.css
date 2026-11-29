@@ -34,7 +34,9 @@
 .modern-category:is(a):hover, .modern-category[aria-current="true"] { border-color: var(--fashion-accent); }
 .modern-category-image, .modern-spotlight-image { display: grid; place-items: center; overflow: hidden; background: var(--fashion-surface); color: var(--fashion-accent); }
 .modern-category-image { aspect-ratio: 4 / 3; border-radius: 10px; }
-.modern-category-image img, .modern-spotlight-image img { width: 100%; height: 100%; object-fit: contain; }
+.modern-category-image img, .modern-spotlight-image img { width: 100%; height: 100%; }
+.modern-category-image img { object-fit: contain; }
+.modern-spotlight-image img { object-fit: cover; }
 .modern-category-caption { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 4px; padding: 8px 6px; }
 .modern-category-caption h3 { font-size: clamp(.82rem, .76rem + .25vw, 1rem); font-weight: 800; }
 .modern-category-caption p { font-size: .75rem; color: var(--fashion-muted); }
@@ -51,8 +53,7 @@
 .modern-spotlight-price :is(small, del) { font-size: .76rem; color: var(--fashion-muted); }
 
 .modern-showcase .fashion-catalogue-heading { padding-block-start: 12px; }
-.modern-showcase .fashion-catalogue-tools { grid-template-columns: minmax(0, 1fr) auto; }
-.modern-availability { display: flex; align-items: center; justify-self: start; min-height: 44px; gap: 8px; padding-inline: 10px; border: 1px solid var(--fashion-line); border-radius: 9px; background: white; color: var(--fashion-ink); font-size: .8rem; cursor: pointer; white-space: nowrap; }
+.modern-availability { display: flex; align-items: center; min-height: 44px; gap: 8px; padding-inline: 10px; border: 1px solid var(--fashion-line); border-radius: 9px; background: white; color: var(--fashion-ink); font-size: .8rem; cursor: pointer; white-space: nowrap; }
 .modern-availability:has(:checked) { border-color: var(--fashion-accent); background: var(--fashion-surface); }
 .modern-availability input { inline-size: 16px; block-size: 16px; accent-color: var(--fashion-accent); }
 .modern-showcase .fashion-catalogue-filters { gap: 6px; }
@@ -89,16 +90,12 @@
   .modern-category-caption { min-inline-size: 0; padding: 3px 0; }
   .modern-category-caption svg { width: 13px; }
   .modern-category-expand { display: inline-flex; }
-  .modern-showcase .fashion-search-field { grid-column: 1 / -1; }
-  .modern-showcase .fashion-sort-field { justify-self: start; }
   .modern-showcase .fashion-catalogue-filters { flex-wrap: nowrap; overflow-x: auto; }
   .modern-showcase .fashion-catalogue-filters button { flex: 0 0 auto; padding-inline: 10px; }
   .modern-showcase .fashion-catalogue-filters button:focus-visible { outline-offset: -2px; }
-  .modern-availability { justify-self: end; }
 }
 @media (min-width: 640px) {
   .modern-category-grid:not([data-single="true"]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .modern-showcase .fashion-catalogue-tools { grid-template-columns: minmax(0, 1fr) auto auto; }
   .modern-spotlight { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 @media (min-width: 700px) {

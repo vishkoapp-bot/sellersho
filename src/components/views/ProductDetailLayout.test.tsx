@@ -78,8 +78,15 @@ test('central PDP follows the linked model and reflects new selection, price, an
     assert.equal(await page.$eval('button[aria-label="کاهش تعداد"]', button => (button as HTMLButtonElement).disabled), true);
 
     const zoom = 'button[aria-label="بزرگ‌نمایی تصویر"]';
+    const media = '.central-pdp-gallery-frame img';
+    await page.waitForFunction(selector => (document.querySelector(selector) as HTMLImageElement)?.naturalWidth > 0, {}, media);
+    assert.equal(await page.$('.central-pdp-stock'), null);
+    assert.equal(await page.$eval(media, image => getComputedStyle(image).objectFit), 'cover');
+    assert.equal(await page.$eval(media, image => image.clientWidth === image.parentElement?.clientWidth && image.clientHeight === image.parentElement?.clientHeight), true);
+    assert.ok(await page.$('.central-pdp-secondary .lucide-shopping-bag'));
     await page.click(zoom);
     await page.waitForSelector('dialog[open]', { visible: true });
+    assert.equal(await page.$eval('dialog[open] img', image => getComputedStyle(image).objectFit), 'contain');
     await page.waitForFunction(() => Boolean(document.activeElement?.closest('dialog[open]')));
     await page.keyboard.press('Escape');
     await page.waitForSelector('dialog[open]', { hidden: true });
@@ -89,7 +96,8 @@ test('central PDP follows the linked model and reflects new selection, price, an
 
 test('central PDP shows unavailable stock without offering checkout actions', async () => {
   await visit('/product/batch8-product-0?pdp-flow&sold-out', 390, async page => {
-    await page.waitForSelector('.central-pdp-stock[data-available="false"]');
+    await page.waitForSelector('.central-pdp-stock');
+    assert.equal(await page.$eval('.central-pdp-stock', badge => badge.textContent?.trim()), 'ناموجود');
     assert.equal(await page.$('.central-pdp-actions, .central-pdp-mobile-buy'), null);
   });
 });

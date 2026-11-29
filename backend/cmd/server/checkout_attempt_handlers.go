@@ -55,7 +55,7 @@ func normalizeCheckoutRequest(req *CreateOrderReq) string {
 }
 
 func writeCheckoutError(w http.ResponseWriter, err error) {
-	for _, e := range []error{repository.ErrCouponExhausted, repository.ErrCouponInvalid, repository.ErrCouponChanged, repository.ErrCouponEvidence, repository.ErrCouponLifecycleRequired} {
+	for _, e := range []error{repository.ErrCouponExhausted, repository.ErrCouponUserLimitReached, repository.ErrCouponInvalid, repository.ErrCouponChanged, repository.ErrCouponEvidence, repository.ErrCouponLifecycleRequired} {
 		if errors.Is(err, e) {
 			http.Error(w, `{"error":"`+e.Error()+`","code":"`+e.Error()+`"}`, http.StatusConflict)
 			return

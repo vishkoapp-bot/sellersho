@@ -83,12 +83,14 @@ func handleStoresBlock(jwtService *auth.JWTService, storeRepo *repository.StoreR
 		// read-only, never consumes a code use). Campaign CRUD above
 		// is live-parity Team 05 and is reused unchanged.
 		if len(parts) == 2 && parts[1] == "discount-quote" {
-			handleDiscountQuote(w, r, catalogRepo, storeRepo, pricingRepo, slug)
+			OptionalAuthMiddleware(jwtService, func(w http.ResponseWriter, r *http.Request) {
+				handleDiscountQuote(w, r, catalogRepo, storeRepo, pricingRepo, slug)
+			})(w, r)
 			return
 		}
 		if len(parts) == 3 && parts[1] == "discount-codes" {
 			RequireRoles(jwtService, "seller")(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodDelete {
+				if r.Method != http.MethodDelete && r.Method != http.MethodPatch {
 					http.NotFound(w, r)
 					return
 				}

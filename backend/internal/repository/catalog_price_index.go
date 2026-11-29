@@ -228,6 +228,9 @@ func priceFilterParts(scope catalogpage.Scope, filter catalogpage.Filter, withIn
 		from += ` JOIN catalog_public_prices idx ON idx.store_id=` + arg(scope.ID) + ` AND idx.product_id=p.id`
 	}
 	where = []string{`(to_regclass('public.suppliers') IS NULL OR ` + notSuspendedSupplierClause + `)`}
+	if filter.WidgetProductsOnly {
+		where = append(where, sellerWidgetProductClause)
+	}
 	// B1(a) D42 reversal: the is_active gate applies to every scope,
 	// dropshipper assortments included — assortment membership no
 	// longer resurrects a deactivated product on the public list.

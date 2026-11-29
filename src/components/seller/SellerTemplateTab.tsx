@@ -794,7 +794,7 @@ export const SellerTemplateTab: React.FC = () => {
             </div>
           </fieldset>
 
-          <div className="order-1 xl:order-2 xl:sticky xl:top-4">
+          <div className="order-1 min-w-0 xl:order-2 xl:sticky xl:top-4">
             <TemplatePreviewEmulator
               templateId={selectedId}
               store={currentStore}

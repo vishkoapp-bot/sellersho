@@ -537,7 +537,7 @@ func TestTeam05PublicTemplateConfigSectionsBlueprintOrder(t *testing.T) {
 	// keys alphabetically — the same scrambled order jsonb delivers)
 	// and must come out in exactly blueprint order.
 	blueprints := map[string][]string{
-		"tpl-modern-1":     {"announcement", "hero", "categoryRail", "products", "featured", "banners", "bestsellers", "trustStrip", "about", "testimonials", "faq"},
+		"tpl-modern-1":     {"announcement", "hero", "categoryRail", "products", "featured", "timedDeals", "banners", "bestsellers", "trustStrip", "about", "testimonials", "faq"},
 		"tpl-electronic-1": {"announcement", "hero", "categoryRail", "deals", "timedDeals", "banners", "bestsellers", "brands", "discounted", "testimonials", "faq", "products"},
 		"tpl-fashion-1":    {"announcement", "hero", "categoryRail", "products", "lookbook", "about"},
 		"tpl-digikala-1":   {"announcement", "hero", "categoryRail", "deals", "timedDeals", "banners", "brands", "bestsellers", "discounted", "topRated", "campaign", "faq", "products"},

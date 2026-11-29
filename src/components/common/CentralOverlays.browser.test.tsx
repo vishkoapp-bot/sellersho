@@ -60,6 +60,25 @@ test('central notifications on narrow screens match the storefront and return fo
     await page.waitForFunction(selector => document.activeElement?.matches(selector), {}, bell);
   }));
 
+test('a storefront notification sheet inherits its template palette and closes from the keyboard', () =>
+  visit('/store/batch-eight-store?template=tech', 390, async page => {
+    const menu = 'header button[aria-label="باز کردن منو"]';
+    const sheet = 'dialog.storefront-notifications[open]';
+    await page.waitForSelector(menu, { visible: true });
+    await page.click(menu);
+    await clickText(page, 'اعلان‌ها', 'header nav button');
+    await page.waitForSelector(sheet, { visible: true });
+    const palette = await page.$eval(sheet, dialog => ({
+      paper: getComputedStyle(dialog).backgroundColor,
+      accent: getComputedStyle(dialog).getPropertyValue('--color-brand').trim(),
+      theme: dialog.getAttribute('data-storefront-theme'),
+      fitsMobile: dialog.getBoundingClientRect().width <= innerWidth,
+    }));
+    assert.deepEqual(palette, { paper: 'rgb(242, 246, 248)', accent: '#1b5673', theme: 'tpl-tech-1', fitsMobile: true });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(sheet, { hidden: true });
+  }));
+
 test('central buy-now addresses keep validation visible in the mobile dialog', () =>
   visit(`/product/batch8-product-0?${customer}`, 320, async page => {
     const buy = '.central-pdp-actions button:last-child';

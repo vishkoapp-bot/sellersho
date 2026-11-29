@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { batch8Browser } from '../../../scripts/fixtures/catalog/batch8-browser';
+import { batch8Browser, clickText, fillInput } from '../../../scripts/fixtures/catalog/batch8-browser';
 
 const visit = batch8Browser();
 const cardSelector = '.rounded-2xl.border.bg-white.p-4';
@@ -34,9 +34,9 @@ test('discount date inputs do not overlap and stay inside the card at 390px', as
   });
 });
 
-test('discount type/value/max-uses fields are labelled and full-width at 390px', async () => {
+test('percentage and both usage limits are labelled and full-width at 390px', async () => {
   await visitDiscountForm(async page => {
-    const labels = ['نوع تخفیف', 'مقدار', 'حداکثر دفعات استفاده'];
+    const labels = ['درصد تخفیف', 'حداکثر دفعات استفاده در کل', 'حداکثر دفعات استفاده هر کاربر'];
     const fields = await page.$$eval(`${cardSelector} label`, (elements, expectedLabels) =>
       elements.flatMap(label => {
         const text = label.textContent?.trim() ?? '';
@@ -50,20 +50,28 @@ test('discount type/value/max-uses fields are labelled and full-width at 390px',
 
     assert.deepEqual(fields.map(field => field.text), labels);
     assert.deepEqual(fields.map(field => field.controls.map(control => control.tag)), [
-      ['SELECT'], ['INPUT'], ['INPUT'],
+      ['INPUT'], ['INPUT'], ['INPUT'],
     ]);
-    const select = await page.$eval(`${cardSelector} select`, element => ({
-      selectedText: element.selectedOptions[0]?.textContent?.trim(),
-      scrollWidth: element.scrollWidth,
-      clientWidth: element.clientWidth,
-    }));
-    assert.equal(select.selectedText, 'درصد');
-    assert.ok(select.scrollWidth <= select.clientWidth, 'selected option fits inside the select');
+    assert.equal(await page.$(`${cardSelector} select`), null);
+    assert.equal(await page.$eval('input#discount-code-max-uses-per-user', input => input.value), '1');
     for (const { text, controls: [control] } of fields) {
       assert.ok(control.width >= 250, `${text} is ${control.width}px wide`);
     }
   });
 });
+
+test('seller creates a percentage code and updates both usage limits', () =>
+  visit('/?panel=seller&tab=discount-codes&seller&promotion-codes', 650, async page => {
+    await fillInput(page, '#seller-new-discount-code', 'DEAL10');
+    await fillInput(page, '#discount-code-max-uses', '5');
+    await clickText(page, 'ساخت کد تخفیف');
+    await page.waitForFunction(() => document.body.innerText.includes('DEAL10') && document.body.innerText.includes('0/5'));
+    await clickText(page, 'ویرایش سقف استفاده');
+    await fillInput(page, 'input[aria-label="سقف کل استفاده"]', '16');
+    await fillInput(page, 'input[aria-label="سقف استفاده هر کاربر"]', '3');
+    await clickText(page, 'ذخیره سقف استفاده');
+    await page.waitForFunction(() => document.body.innerText.includes('0/16') && document.body.innerText.includes('هر کاربر 3 بار'));
+  }));
 
 test('discount date inputs have start/end labels in order at 390px', async () => {
   await visitDiscountForm(async page => {

@@ -300,6 +300,22 @@ func handleSellerStore(w http.ResponseWriter, r *http.Request, repo *repository.
 			json.NewEncoder(w).Encode(map[string]interface{}{"success": true})
 			return
 		}
+		if r.Method == http.MethodPatch && idOverride != "" {
+			var payload struct {
+				MaxUses        *int `json:"maxUses"`
+				MaxUsesPerUser int  `json:"maxUsesPerUser"`
+			}
+			if decodeMoneyJSON(r.Body, &payload) != nil {
+				http.Error(w, `{"error":"Invalid discount limits"}`, http.StatusBadRequest)
+				return
+			}
+			if err := repo.SetDiscountCodeLimits(r.Context(), store.ID, idOverride, payload.MaxUses, payload.MaxUsesPerUser); err != nil {
+				sellerError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]bool{"success": true})
+			return
+		}
 		if r.Method == http.MethodDelete {
 			id := idOverride
 			if id == "" {
@@ -328,18 +344,27 @@ func handleSellerStore(w http.ResponseWriter, r *http.Request, repo *repository.
 			return
 		}
 		var payload struct {
-			Code     string    `json:"code"`
-			Mode     string    `json:"mode"`
-			Value    float64   `json:"value"`
-			StartsAt time.Time `json:"startsAt"`
-			EndsAt   time.Time `json:"endsAt"`
-			MaxUses  *int      `json:"maxUses"`
+			Code           string    `json:"code"`
+			Mode           string    `json:"mode"`
+			Value          float64   `json:"value"`
+			StartsAt       time.Time `json:"startsAt"`
+			EndsAt         time.Time `json:"endsAt"`
+			MaxUses        *int      `json:"maxUses"`
+			MaxUsesPerUser *int      `json:"maxUsesPerUser"`
 		}
 		if decodeMoneyJSON(r.Body, &payload) != nil || payload.Code == "" {
 			http.Error(w, `{"error":"Invalid code"}`, 400)
 			return
 		}
-		item, err := repo.CreateDiscountCode(r.Context(), store.ID, repository.DiscountCode{Code: payload.Code, Mode: payload.Mode, Value: payload.Value, StartsAt: payload.StartsAt, EndsAt: payload.EndsAt, MaxUses: payload.MaxUses})
+		maxUsesPerUser := 1
+		if payload.MaxUsesPerUser != nil {
+			maxUsesPerUser = *payload.MaxUsesPerUser
+			if maxUsesPerUser <= 0 {
+				sellerError(w, repository.ErrStoreInput)
+				return
+			}
+		}
+		item, err := repo.CreateDiscountCode(r.Context(), store.ID, repository.DiscountCode{Code: payload.Code, Mode: payload.Mode, Value: payload.Value, StartsAt: payload.StartsAt, EndsAt: payload.EndsAt, MaxUses: payload.MaxUses, MaxUsesPerUser: maxUsesPerUser})
 		if err != nil {
 			sellerError(w, err)
 			return

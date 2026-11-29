@@ -136,7 +136,6 @@ export interface FinanceContextType {
     responsibleParty: string,
     actionType?: 'release_to_seller' | 'refund_carrier' | 'refund_warehouse' | 'refund_supplier' | 'refund_seller'
   ) => void;
-  verifyShebaOwnerName: (shaba: string, expectedName: string) => Promise<{ success: boolean; ownerName: string; bankName: string; error?: string }>;
   executeSupplierMonthlyPayouts: () => void;
   platformSettings: PlatformSettings;
   updatePlatformSettings: (settings: Partial<PlatformSettings>) => void;
@@ -329,16 +328,6 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
       )
     );
   };
-  const verifyShebaOwnerName = async (
-    shaba: string,
-    expectedName: string
-  ): Promise<{ success: boolean; ownerName: string; bankName: string; error?: string }> => {
-    const clean = shaba.replace(/\s+/g, '');
-    if (clean.length < 24) {
-      return { success: false, ownerName: '', bankName: '', error: 'شماره شبا نامعتبر است' };
-    }
-    return { success: true, ownerName: expectedName || 'صاحب حساب شبا', bankName: 'بانک عامل' };
-  };
 
   const executeSupplierMonthlyPayouts = () => {};
 
@@ -411,7 +400,6 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     createAdjustmentRecord,
     disputes,
     resolveDisputeAndAdjust,
-    verifyShebaOwnerName,
     executeSupplierMonthlyPayouts,
     platformSettings,
     updatePlatformSettings,

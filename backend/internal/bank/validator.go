@@ -1,7 +1,6 @@
 package bank
 
 import (
-	"fmt"
 	"math/big"
 	"regexp"
 	"strings"
@@ -40,11 +39,10 @@ var bankCodes = map[string]string{
 }
 
 type BankVerificationResult struct {
-	IsValid   bool   `json:"isValid"`
-	BankName  string `json:"bankName"`
-	BankCode  string `json:"bankCode"`
-	AccountNo string `json:"accountNo"`
-	Error     string `json:"error,omitempty"`
+	IsValid  bool   `json:"isValid"`
+	BankName string `json:"bankName"`
+	BankCode string `json:"bankCode"`
+	Error    string `json:"error,omitempty"`
 }
 
 // VerifySheba validates Iranian IBAN (Sheba) using Mod-97 checksum and bank routing code
@@ -77,13 +75,12 @@ func VerifySheba(rawSheba string) BankVerificationResult {
 	bankCode := clean[4:7]
 	bankName, ok := bankCodes[bankCode]
 	if !ok {
-		bankName = "بانک مجاز شبکه شتاب"
+		bankName = "بانک نامشخص"
 	}
 
 	return BankVerificationResult{
-		IsValid:   true,
-		BankName:  bankName,
-		BankCode:  bankCode,
-		AccountNo: fmt.Sprintf("%010d", 12345678),
+		IsValid:  true,
+		BankName: bankName,
+		BankCode: bankCode,
 	}
 }

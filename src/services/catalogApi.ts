@@ -170,6 +170,7 @@ export interface ProductFilterParams {
   storeSlug?: string;
   // Use the explicit public storefront contract instead of central fallback.
   publicStorefront?: boolean;
+  widgetProductsOnly?: boolean;
   inStockOnly?: boolean;
   isOriginal?: boolean;
   // PERF-01: server-side facets (previously client-side over the full
@@ -247,6 +248,7 @@ export const catalogApi = {
     if (params.sort) searchParams.set('sort', params.sort);
     if (params.storeSlug) searchParams.set('storeSlug', params.storeSlug);
     if (params.publicStorefront) searchParams.set('storefront', '1');
+    if (params.widgetProductsOnly) searchParams.set('widget', '1');
     if (params.inStockOnly) searchParams.set('in_stock', 'true');
     if (params.isOriginal) searchParams.set('is_original', 'true');
     for (const brand of params.brands ?? []) searchParams.append('brand', brand);

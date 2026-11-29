@@ -1,13 +1,11 @@
 import React, { useState, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore, useStoreManager } from '../../context/StoreContext';
-import { useToast } from '../../context/ToastContext';
 import { storeApi } from '../../services/storeApi';
 import { customerNotificationsApi, type OutboxNotification } from '../../services/notificationsApi';
 import { isMockMode } from '../../services/apiClient';
 import { tokenStore } from '../../services/apiClient';
-import { Bell, BellOff, Check, CheckCheck, X, Sparkles, Package, Truck, Wallet } from 'lucide-react';
-import { motion } from 'motion/react';
+import { Bell, BellOff, Check, CheckCheck, X, Package, Truck, Wallet } from 'lucide-react';
 
 export interface NotificationItem {
   id: string;
@@ -138,14 +136,13 @@ export const markOneCustomerNotificationRead = (
 
 const toPersianDigits = (n: number): string => String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 
-export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void; central?: boolean }> = ({
+export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void; storefrontTheme?: string }> = ({
   isOpen,
   onClose,
-  central = false,
+  storefrontTheme,
 }) => {
   const { currentStore, formatPrice } = useStore();
   const { setUnreadNotificationCount } = useStoreManager();
-  const { error } = useToast();
   const [notifications, setNotifications] = useState<NotificationItem[]>(initialNotifications);
   const [outboxError, setOutboxError] = useState('');
   const [tab, setTab] = useState<NotificationTab>('all');
@@ -158,7 +155,7 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!central || !isOpen || !dialog || dialog.open) return;
+    if (!isOpen || !dialog || dialog.open) return;
     const previousFocus = document.activeElement;
     const { overflow } = document.body.style;
     dialog.showModal();
@@ -168,7 +165,7 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
       document.body.style.overflow = overflow;
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
     };
-  }, [central, isOpen]);
+  }, [isOpen]);
 
   // Fetch persistent released bonus notifications for current seller store.
   // ISO-D Worker 3: bonus items are scoped to the CURRENT store only. The
@@ -273,8 +270,7 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
         await customerNotificationsApi.markNotificationsRead();
       } catch {
         const message = 'خواندن همه اعلان‌ها انجام نشد؛ لطفاً دوباره تلاش کنید.';
-        if (central) setMarkReadError(message);
-        else error(message);
+        setMarkReadError(message);
         return;
       }
     }
@@ -301,23 +297,23 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
       case 'order': return <Package className="w-4 h-4 text-brand-deep"  strokeWidth={1.5}/>;
       case 'finance': return <Wallet className="w-4 h-4 text-emerald-500"  strokeWidth={1.5}/>;
       case 'warehouse': return <Truck className="w-4 h-4 text-amber-500"  strokeWidth={1.5}/>;
-      default: return <Sparkles className="w-4 h-4 text-brand-deep"  strokeWidth={1.5}/>;
+      default: return <Bell className="w-4 h-4 text-brand-deep" strokeWidth={1.5}/>;
     }
   };
 
   const content = (
     <>
-      <div className={central ? 'shrink-0 flex items-center justify-between gap-3 border-b border-[var(--shop-line,#dde2d7)] bg-white px-4 py-3 sm:px-5' : 'p-4 border-b border-slate-100 flex items-center justify-between'}>
+      <div className="shrink-0 flex items-center justify-between gap-3 border-b border-[var(--shop-line,#dde2d7)] bg-white px-4 py-3 sm:px-5">
         <div className="flex items-center gap-2">
-          <div className={central ? 'grid size-11 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-deep' : 'w-8 h-8 rounded-xl bg-brand-soft text-brand-deep flex items-center justify-center'}>
-            <Bell aria-hidden="true" className={central ? "size-5" : "w-4 h-4"}  strokeWidth={1.5}/>
+          <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-deep">
+            <Bell aria-hidden="true" className="size-5"  strokeWidth={1.5}/>
           </div>
           <div>
-            <h3 id={titleId} className={central ? 'text-lg font-black text-[var(--shop-ink,#172d26)]' : 'text-xs font-bold text-slate-900'}>
-              {central ? 'اعلان‌ها' : 'مرکز اعلان‌های سیستم'}
+            <h3 id={titleId} className="text-lg font-black text-[var(--shop-ink,#172d26)]">
+              اعلان‌ها
             </h3>
-            <span className={central ? "block text-xs text-[var(--shop-muted,#4f6359)]" : "text-[10px] text-slate-400 block"}>
-              {unreadCount > 0 ? `${central ? toPersianDigits(unreadCount) : unreadCount} اعلان خوانده‌نشده` : central ? 'وضعیت سفارش‌ها و پیام‌های فروشگاه' : 'تمام اعلان‌ها خوانده شده است'}
+            <span className="block text-xs text-[var(--shop-muted,#4f6359)]">
+              {unreadCount > 0 ? `${toPersianDigits(unreadCount)} اعلان خوانده‌نشده` : 'وضعیت سفارش‌ها و پیام‌های فروشگاه'}
             </span>
           </div>
         </div>
@@ -327,7 +323,7 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
             <button
               type="button"
               onClick={() => void handleMarkAllRead()}
-              className={central ? 'inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs font-bold text-brand-deep hover:bg-brand-soft' : 'text-[10px] text-brand-deep font-bold hover:underline flex items-center gap-1'}
+              className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs font-bold text-brand-deep hover:bg-brand-soft"
             >
               <CheckCheck className="w-3.5 h-3.5"  strokeWidth={1.5}/>
               <span>خواندن همه</span>
@@ -337,14 +333,14 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
             type="button"
             onClick={onClose}
             aria-label="بستن اعلان‌ها"
-            className={central ? 'grid size-11 shrink-0 place-items-center rounded-xl text-[var(--shop-muted,#4f6359)] hover:bg-brand-soft' : 'p-1 rounded-lg text-slate-400 hover:bg-slate-100'}
+            className="grid size-11 shrink-0 place-items-center rounded-xl text-[var(--shop-muted,#4f6359)] hover:bg-brand-soft"
           >
             <X className="w-4 h-4"  strokeWidth={1.5}/>
           </button>
         </div>
       </div>
 
-      <div className={central ? 'flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--shop-line,#dde2d7)] bg-white px-3 py-2 sm:px-4' : 'px-4 pt-3 flex items-center gap-2 border-b border-slate-100'} role="group" aria-label="دسته‌بندی اعلان‌ها">
+      <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--shop-line,#dde2d7)] bg-white px-3 py-2 sm:px-4" role="group" aria-label="دسته‌بندی اعلان‌ها">
         {(['all', 'unread', 'read'] as NotificationTab[]).map((t) => {
           const active = tab === t;
           return (
@@ -354,9 +350,7 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
               aria-pressed={active}
               aria-controls={tabsId}
               onClick={() => setTab(t)}
-              className={central
-                ? `min-h-11 shrink-0 rounded-xl px-3 text-xs font-bold transition-colors ${active ? 'bg-brand-soft text-brand-deep' : 'text-[var(--shop-muted,#4f6359)] hover:bg-brand-soft/60'}`
-                : `pb-2 text-[11px] font-bold border-b-2 transition-colors ${active ? 'text-brand-deep border-brand-deep' : 'text-slate-400 border-transparent hover:text-slate-600'}`}
+              className={`min-h-11 shrink-0 rounded-xl px-3 text-xs font-bold transition-colors ${active ? 'bg-brand-soft text-brand-deep' : 'text-[var(--shop-muted,#4f6359)] hover:bg-brand-soft/60'}`}
             >
               {`${NOTIFICATION_TAB_LABELS[t]} ${toPersianDigits(tabCounts[t])}`}
             </button>
@@ -364,21 +358,21 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
         })}
       </div>
 
-      <div id={tabsId} aria-busy={outboxLoading} className={central ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-2.5 px-4 py-4 sm:px-5' : 'flex-1 overflow-y-auto p-3.5 space-y-2.5'}>
+      <div id={tabsId} aria-busy={outboxLoading} className="min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-2.5 px-4 py-4 sm:px-5">
         {markReadError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-800">{markReadError}</p>}
         {outboxError && (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-center">
             <p role="alert" className="text-sm font-bold text-rose-700">{outboxError}</p>
-            {central && <button type="button" onClick={() => setRetry(current => current + 1)} className="mt-2 min-h-11 rounded-xl border border-rose-200 bg-white px-3 text-xs font-bold text-rose-800 hover:bg-rose-100">تلاش مجدد</button>}
+            <button type="button" onClick={() => setRetry(current => current + 1)} className="mt-2 min-h-11 rounded-xl border border-rose-200 bg-white px-3 text-xs font-bold text-rose-800 hover:bg-rose-100">تلاش مجدد</button>
           </div>
         )}
-        {central && outboxLoading && !notifications.length ? (
+        {outboxLoading && !notifications.length ? (
           <p role="status" className="rounded-2xl border border-[var(--shop-line,#dde2d7)] bg-white p-6 text-center text-sm text-[var(--shop-muted,#4f6359)]">در حال دریافت اعلان‌ها…</p>
         ) : notifications.length === 0 && !outboxError ? (
-          <div className={central ? 'space-y-2 rounded-2xl border border-dashed border-[var(--shop-line,#dde2d7)] bg-white px-4 py-7 text-center' : 'rounded-2xl border border-slate-200 bg-white p-6 text-center space-y-1.5'}>
-            {central && <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-brand-soft text-brand-deep"><BellOff size={22} aria-hidden="true" /></span>}
-            <p className={central ? 'text-sm font-bold text-[var(--shop-ink,#172d26)]' : 'text-xs font-bold text-slate-600'}>اعلان جدیدی نیست.</p>
-            <p className={central ? 'text-xs leading-6 text-[var(--shop-muted,#4f6359)]' : 'text-[11px] leading-5 text-slate-400'}>بسته‌بندی و ارسال سفارش‌های شما اینجا نمایش داده می‌شود.</p>
+          <div className="space-y-2 rounded-2xl border border-dashed border-[var(--shop-line,#dde2d7)] bg-white px-4 py-7 text-center">
+            <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-brand-soft text-brand-deep"><BellOff size={22} aria-hidden="true" /></span>
+            <p className="text-sm font-bold text-[var(--shop-ink,#172d26)]">اعلان جدیدی نیست.</p>
+            <p className="text-xs leading-6 text-[var(--shop-muted,#4f6359)]">بسته‌بندی و ارسال سفارش‌های شما اینجا نمایش داده می‌شود.</p>
           </div>
         ) : visibleNotifications.length === 0 && !outboxError ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center space-y-1.5">
@@ -413,7 +407,7 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
                     type="button"
                     aria-label={`خوانده شد: ${item.title}`}
                     onClick={(e) => { e.stopPropagation(); handleItemClick(item); }}
-                    className={central ? 'inline-flex min-h-11 items-center gap-1 rounded-lg border border-[var(--shop-line,#dde2d7)] bg-white px-3 text-xs font-bold text-brand-deep hover:bg-brand-soft' : 'inline-flex items-center gap-1 px-2.5 py-1 min-h-[28px] rounded-lg bg-white border border-slate-200 text-[10px] font-bold text-slate-600 hover:bg-slate-50'}
+                    className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-[var(--shop-line,#dde2d7)] bg-white px-3 text-xs font-bold text-brand-deep hover:bg-brand-soft"
                   >
                     <Check className="w-3.5 h-3.5" strokeWidth={2} />
                     <span>خوانده شد</span>
@@ -425,22 +419,14 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
         )}
       </div>
 
-      {!central && <div className="p-3 border-t border-slate-100 bg-slate-50">
-        <button
-          onClick={onClose}
-          className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow-xs transition-colors"
-        >
-          بستن مرکز اعلان‌ها
-        </button>
-      </div>}
     </>
   );
 
-  if (central) {
-    return createPortal(
+  return createPortal(
       <dialog
         ref={dialogRef}
         dir="rtl"
+        data-storefront-theme={storefrontTheme}
         aria-labelledby={titleId}
         onCancel={event => { event.preventDefault(); onClose(); }}
         onClick={event => {
@@ -448,7 +434,7 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
           const rect = event.currentTarget.getBoundingClientRect();
           if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose();
         }}
-        className="central-portal fixed inset-0 mx-auto mb-0 mt-auto w-full max-w-full overflow-hidden rounded-t-[var(--shop-radius-lg,24px)] border border-[var(--shop-line,#dde2d7)] bg-[var(--shop-bg,#f8f6ef)] p-0 text-[var(--shop-ink,#172d26)] shadow-2xl backdrop:bg-[#10271f]/55 sm:m-auto sm:w-[calc(100%-2rem)] sm:max-w-[35rem] sm:rounded-[var(--shop-radius-lg,24px)] [--color-brand:#164638] [--color-brand-deep:var(--shop-forest,#164638)] [--color-brand-soft:var(--shop-soft,#edf2e9)] [--color-brand-border:var(--shop-line,#dde2d7)] [&_:is(button,a):focus-visible]:outline-2 [&_:is(button,a):focus-visible]:outline-offset-2 [&_:is(button,a):focus-visible]:outline-[var(--shop-focus,#98601c)]"
+        className={`${storefrontTheme ? 'storefront-notifications' : 'central-portal'} fixed inset-0 mx-auto mb-0 mt-auto w-full max-w-full overflow-hidden rounded-t-[var(--shop-radius-lg,24px)] border border-[var(--shop-line,#dde2d7)] bg-[var(--shop-bg,#f8f6ef)] p-0 text-[var(--shop-ink,#172d26)] shadow-2xl backdrop:bg-[color-mix(in_srgb,var(--shop-ink,#172d26)_55%,transparent)] sm:m-auto sm:w-[calc(100%-2rem)] sm:max-w-[35rem] sm:rounded-[var(--shop-radius-lg,24px)] [--color-brand:var(--shop-forest,#164638)] [--color-brand-deep:var(--shop-forest,#164638)] [--color-brand-soft:var(--shop-soft,#edf2e9)] [--color-brand-border:var(--shop-line,#dde2d7)] [&_:is(button,a):focus-visible]:outline-2 [&_:is(button,a):focus-visible]:outline-offset-2 [&_:is(button,a):focus-visible]:outline-[var(--shop-focus,#98601c)]`}
       >
         <div className="flex max-h-[min(86dvh,43rem)] min-h-[min(22rem,86dvh)] flex-col pb-[env(safe-area-inset-bottom)]">
           {content}
@@ -456,20 +442,4 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
       </dialog>,
       document.body,
     );
-  }
-
-  return createPortal(
-    <div className="fixed inset-0 z-[100] overflow-hidden bg-slate-900/60 backdrop-blur-xs flex justify-center">
-      <motion.div
-        initial={{ y: '100%' }}
-        animate={{ y: 0 }}
-        exit={{ y: '100%' }}
-        transition={{ type: 'spring', damping: 28, stiffness: 240 }}
-        className="w-full max-w-[504px] bg-white h-full shadow-2xl flex flex-col justify-between"
-      >
-        {content}
-      </motion.div>
-    </div>,
-    document.body,
-  );
 };

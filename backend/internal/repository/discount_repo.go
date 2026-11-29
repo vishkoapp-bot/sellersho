@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/drup/platform/internal/pricing"
 	"strings"
 	"time"
 
 	"github.com/drup/platform/internal/domain"
+	"github.com/drup/platform/internal/pricing"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
@@ -35,18 +35,27 @@ import (
 // 202611030002, new in this branch; the table does not exist in
 // live-parity).
 type DiscountCode struct {
-	Revision  int64     `json:"revision"`
-	ID        string    `json:"id"`
-	StoreID   string    `json:"storeId"`
-	Code      string    `json:"code"`
-	Mode      string    `json:"mode"` // 'percent' | 'fixed'
-	Value     float64   `json:"value"`
-	StartsAt  time.Time `json:"startsAt"`
-	EndsAt    time.Time `json:"endsAt"`
-	IsActive  bool      `json:"isActive"`
-	MaxUses   *int      `json:"maxUses,omitempty"`
-	UsedCount int       `json:"usedCount"`
-	CreatedAt time.Time `json:"createdAt"`
+	Revision       int64     `json:"revision"`
+	ID             string    `json:"id"`
+	StoreID        string    `json:"storeId"`
+	Code           string    `json:"code"`
+	Mode           string    `json:"mode"` // 'percent' | 'fixed'
+	Value          float64   `json:"value"`
+	StartsAt       time.Time `json:"startsAt"`
+	EndsAt         time.Time `json:"endsAt"`
+	IsActive       bool      `json:"isActive"`
+	MaxUses        *int      `json:"maxUses,omitempty"`
+	MaxUsesPerUser int       `json:"maxUsesPerUser"`
+	UsedCount      int       `json:"usedCount"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+const discountCodeColumns = `id,store_id,code,mode,value,starts_at,ends_at,is_active,max_uses,max_uses_per_user,used_count,created_at,revision`
+
+func scanDiscountCode(scan func(...any) error) (DiscountCode, error) {
+	var c DiscountCode
+	err := scan(&c.ID, &c.StoreID, &c.Code, &c.Mode, &c.Value, &c.StartsAt, &c.EndsAt, &c.IsActive, &c.MaxUses, &c.MaxUsesPerUser, &c.UsedCount, &c.CreatedAt, &c.Revision)
+	return c, err
 }
 
 func validateDiscountWindow(start, end time.Time) error {
@@ -60,41 +69,38 @@ func normalizeDiscountCode(code string) string {
 	return strings.ToUpper(strings.TrimSpace(code))
 }
 
+func validDiscountUseLimits(maxUses *int, maxUsesPerUser int) bool {
+	const max = 1<<31 - 1 // PostgreSQL INTEGER
+	return maxUsesPerUser > 0 && maxUsesPerUser <= max && (maxUses == nil || (*maxUses > 0 && *maxUses <= max))
+}
+
 func (r *StoreRepository) CreateDiscountCode(ctx context.Context, storeID string, c DiscountCode) (*DiscountCode, error) {
 	c.Code = normalizeDiscountCode(c.Code)
-	if c.Code == "" || len(c.Code) > 32 {
-		return nil, fmt.Errorf("invalid discount code")
+	if c.MaxUsesPerUser == 0 {
+		c.MaxUsesPerUser = 1
 	}
-	if c.Mode != "percent" && c.Mode != "fixed" {
-		return nil, fmt.Errorf("invalid mode")
+	if c.Code == "" || len(c.Code) > 32 || c.Mode != "percent" || c.Value <= 0 ||
+		pricing.ValidateDiscount(c.Mode, c.Value) != nil || validateDiscountWindow(c.StartsAt, c.EndsAt) != nil ||
+		!validDiscountUseLimits(c.MaxUses, c.MaxUsesPerUser) {
+		return nil, ErrStoreInput
 	}
-	if err := pricing.ValidateDiscount(c.Mode, c.Value); err != nil {
-		return nil, fmt.Errorf("discount value must be non-negative")
-	}
-	if err := validateDiscountWindow(c.StartsAt, c.EndsAt); err != nil {
-		return nil, err
-	}
-	c.ID = "dcode-" + uuid.NewString()
-	_, err := r.db.ExecContext(ctx, `INSERT INTO seller_discount_codes(id,store_id,code,mode,value,starts_at,ends_at,is_active,max_uses,used_count) VALUES($1,$2,$3,$4,$5,$6,$7,TRUE,$8,0)`, c.ID, storeID, c.Code, c.Mode, c.Value, c.StartsAt, c.EndsAt, c.MaxUses)
-	if err != nil {
-		return nil, err
-	}
-	c.StoreID = storeID
-	c.IsActive = true
-	c.Revision = 1
-	return &c, nil
+	row := r.db.QueryRowContext(ctx, `INSERT INTO seller_discount_codes(id,store_id,code,mode,value,starts_at,ends_at,max_uses,max_uses_per_user)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+discountCodeColumns,
+		"dcode-"+uuid.NewString(), storeID, c.Code, c.Mode, c.Value, c.StartsAt, c.EndsAt, c.MaxUses, c.MaxUsesPerUser)
+	created, err := scanDiscountCode(row.Scan)
+	return &created, err
 }
 
 func (r *StoreRepository) ListDiscountCodes(ctx context.Context, storeID string) ([]DiscountCode, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT id,store_id,code,mode,value,starts_at,ends_at,is_active,max_uses,used_count,created_at,revision FROM seller_discount_codes WHERE store_id=$1 ORDER BY created_at DESC`, storeID)
+	rows, err := r.db.QueryContext(ctx, `SELECT `+discountCodeColumns+` FROM seller_discount_codes WHERE store_id=$1 ORDER BY created_at DESC`, storeID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []DiscountCode{}
 	for rows.Next() {
-		var c DiscountCode
-		if err := rows.Scan(&c.ID, &c.StoreID, &c.Code, &c.Mode, &c.Value, &c.StartsAt, &c.EndsAt, &c.IsActive, &c.MaxUses, &c.UsedCount, &c.CreatedAt, &c.Revision); err != nil {
+		c, err := scanDiscountCode(rows.Scan)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -103,12 +109,27 @@ func (r *StoreRepository) ListDiscountCodes(ctx context.Context, storeID string)
 }
 
 func (r *StoreRepository) SetDiscountCodeActive(ctx context.Context, storeID, codeID string, active bool) error {
-	res, err := r.db.ExecContext(ctx, `UPDATE seller_discount_codes SET is_active=$1, updated_at=NOW() WHERE id=$2 AND store_id=$3`, active, codeID, storeID)
+	res, err := r.db.ExecContext(ctx, `UPDATE seller_discount_codes SET is_active=$1, updated_at=NOW() WHERE id=$2 AND store_id=$3 AND (NOT $1 OR mode='percent')`, active, codeID, storeID)
 	if err != nil {
 		return err
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
+		return ErrStoreForbidden
+	}
+	return nil
+}
+
+func (r *StoreRepository) SetDiscountCodeLimits(ctx context.Context, storeID, codeID string, maxUses *int, maxUsesPerUser int) error {
+	if !validDiscountUseLimits(maxUses, maxUsesPerUser) {
+		return ErrStoreInput
+	}
+	res, err := r.db.ExecContext(ctx, `UPDATE seller_discount_codes SET max_uses=$1,max_uses_per_user=$2,updated_at=NOW()
+		WHERE id=$3 AND store_id=$4 AND mode='percent'`, maxUses, maxUsesPerUser, codeID, storeID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrStoreForbidden
 	}
 	return nil
@@ -171,18 +192,24 @@ func (r *StoreRepository) DeleteDiscountCode(ctx context.Context, storeID, codeI
 
 // ValidateDiscountCode returns the code if it is active, in window and
 // not exhausted. This is advisory only; the order transaction reserves capacity.
-func (r *StoreRepository) ValidateDiscountCode(ctx context.Context, storeID, code string) (*DiscountCode, error) {
+func (r *StoreRepository) ValidateDiscountCode(ctx context.Context, storeID, code, customerID string) (*DiscountCode, error) {
 	code = normalizeDiscountCode(code)
-	var c DiscountCode
-	err := r.db.QueryRowContext(ctx, `SELECT id,store_id,code,mode,value,starts_at,ends_at,is_active,max_uses,used_count,created_at,revision FROM seller_discount_codes WHERE store_id=$1 AND code=$2 AND is_active=TRUE AND starts_at <= NOW() AND ends_at > NOW()`, storeID, code).Scan(&c.ID, &c.StoreID, &c.Code, &c.Mode, &c.Value, &c.StartsAt, &c.EndsAt, &c.IsActive, &c.MaxUses, &c.UsedCount, &c.CreatedAt, &c.Revision)
+	row := r.db.QueryRowContext(ctx, `SELECT `+discountCodeColumns+` FROM seller_discount_codes
+		WHERE store_id=$1 AND code=$2 AND mode='percent' AND is_active AND starts_at<=NOW() AND ends_at>NOW()`, storeID, code)
+	c, err := scanDiscountCode(row.Scan)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, fmt.Errorf("discount code is invalid or expired")
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrCouponInvalid
 		}
 		return nil, err
 	}
 	if c.MaxUses != nil && c.UsedCount >= *c.MaxUses {
 		return nil, ErrCouponExhausted
+	}
+	if customerID != "" {
+		if err := checkCouponUserLimit(ctx, r.db, c.ID, customerID, c.MaxUsesPerUser); err != nil {
+			return nil, err
+		}
 	}
 	return &c, nil
 }

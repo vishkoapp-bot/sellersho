@@ -15,6 +15,7 @@ import (
 
 var (
 	ErrCouponExhausted         = errors.New("coupon_exhausted")
+	ErrCouponUserLimitReached  = errors.New("coupon_user_limit_reached")
 	ErrCouponInvalid           = errors.New("coupon_invalid")
 	ErrCouponChanged           = errors.New("coupon_changed")
 	ErrCouponEvidence          = errors.New("coupon_evidence_required")
@@ -176,6 +177,23 @@ func lockCouponCreationParentsTx(ctx context.Context, tx *sql.Tx, order domain.O
 	}
 	return nil
 }
+func checkCouponUserLimit(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, couponID, customerID string, limit int) error {
+	var reached bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM order_coupon_reservations r
+		JOIN orders o ON o.id=r.order_id
+		WHERE r.coupon_id=$1 AND r.state<>'released' AND o.customer_user_id=$2
+		OFFSET $3 LIMIT 1)`, couponID, customerID, limit-1).Scan(&reached)
+	if err != nil {
+		return err
+	}
+	if reached {
+		return ErrCouponUserLimitReached
+	}
+	return nil
+}
+
 func reserveOrderCouponTx(ctx context.Context, tx *sql.Tx, o domain.Order) error {
 	if normalizeDiscountCode(o.DiscountCode) == "" {
 		if o.CouponDiscountAmount != nil && *o.CouponDiscountAmount != 0 {
@@ -186,7 +204,7 @@ func reserveOrderCouponTx(ctx context.Context, tx *sql.Tx, o domain.Order) error
 	if o.PaymentStatus != "pending" || (o.Status != "pending" && o.Status != "processing") || o.InventoryCaptured {
 		return ErrCouponEvidence
 	}
-	if o.CouponID == "" || o.CouponRevision <= 0 || o.CouponDiscountAmount == nil || *o.CouponDiscountAmount <= 0 || *o.CouponDiscountAmount > o.SellerDiscountAmount || (o.SellerDiscountAmount < 0 || o.SellerDiscountAmount > pricing.MaxTransportMoney) {
+	if o.CustomerUserID == nil || *o.CustomerUserID == "" || o.CouponID == "" || o.CouponRevision <= 0 || o.CouponDiscountAmount == nil || *o.CouponDiscountAmount <= 0 || *o.CouponDiscountAmount > o.SellerDiscountAmount || (o.SellerDiscountAmount < 0 || o.SellerDiscountAmount > pricing.MaxTransportMoney) {
 		return ErrCouponEvidence
 	}
 	bounded, cancel := couponAdmissionContext(ctx)
@@ -198,18 +216,19 @@ func reserveOrderCouponTx(ctx context.Context, tx *sql.Tx, o domain.Order) error
 		}
 		return err
 	}
-	var store, code string
+	var store, code, mode string
 	var revision int64
 	var active, window, blocked bool
 	var count int64
 	var max sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT store_id,code,revision,is_active,starts_at<=clock_timestamp() AND ends_at>clock_timestamp(),used_count,max_uses,EXISTS(SELECT 1 FROM coupon_reconciliation_issues i WHERE i.store_id=c.store_id AND i.code=upper(btrim(c.code)) AND i.reason IN ('missing_identity','ambiguous_identity')) FROM seller_discount_codes c WHERE id=$1`, o.CouponID).Scan(&store, &code, &revision, &active, &window, &count, &max, &blocked); err != nil {
+	var maxPerUser int
+	if err := tx.QueryRowContext(ctx, `SELECT store_id,code,mode,revision,is_active,starts_at<=clock_timestamp() AND ends_at>clock_timestamp(),used_count,max_uses,max_uses_per_user,EXISTS(SELECT 1 FROM coupon_reconciliation_issues i WHERE i.store_id=c.store_id AND i.code=upper(btrim(c.code)) AND i.reason IN ('missing_identity','ambiguous_identity')) FROM seller_discount_codes c WHERE id=$1`, o.CouponID).Scan(&store, &code, &mode, &revision, &active, &window, &count, &max, &maxPerUser, &blocked); err != nil {
 		return err
 	}
 	if store != o.StoreID || normalizeDiscountCode(code) != normalizeDiscountCode(o.DiscountCode) || revision != o.CouponRevision {
 		return ErrCouponChanged
 	}
-	if !active || !window || blocked {
+	if mode != "percent" || !active || !window || blocked {
 		return ErrCouponInvalid
 	}
 	if max.Valid && count >= max.Int64 {
@@ -219,6 +238,11 @@ func reserveOrderCouponTx(ctx context.Context, tx *sql.Tx, o domain.Order) error
 		// recorded, never the coupon code or the order.
 		observability.Default.RecordFinanceReservationRejected("coupon_exhausted")
 		return ErrCouponExhausted
+	}
+	// The same coupon row lock protects checkout and reservation releases.
+	// Counting under that lock includes a concurrent checkout's committed use.
+	if err := checkCouponUserLimit(ctx, tx, o.CouponID, *o.CustomerUserID, maxPerUser); err != nil {
+		return err
 	}
 
 	// Creation has already set the transaction-local writer marker before its
@@ -346,7 +370,7 @@ func cancelOrderCouponTx(ctx context.Context, tx *sql.Tx, id, reason string) err
 }
 
 func couponTransactionRetryable(err error) bool {
-	for _, terminal := range []error{context.Canceled, context.DeadlineExceeded, ErrCouponExhausted, ErrCouponInvalid, ErrCouponChanged, ErrCouponEvidence, ErrCouponLifecycleRequired, ErrTransactionLockOrder} {
+	for _, terminal := range []error{context.Canceled, context.DeadlineExceeded, ErrCouponExhausted, ErrCouponUserLimitReached, ErrCouponInvalid, ErrCouponChanged, ErrCouponEvidence, ErrCouponLifecycleRequired, ErrTransactionLockOrder} {
 		if errors.Is(err, terminal) {
 			return false
 		}

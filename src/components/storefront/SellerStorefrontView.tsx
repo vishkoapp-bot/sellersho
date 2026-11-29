@@ -13,13 +13,16 @@ import { Search, Home, Info, PhoneCall, PackageSearch, X } from 'lucide-react';
 import { storeApi } from '../../services/storeApi';
 import { catalogApi } from '../../services/catalogApi';
 import { StorefrontTemplate, TemplateFallback, isKnownTemplateId, resolveTemplateAccent } from './templates/TemplateRegistry';
-import { storefrontProducts, templateCustom } from './templates/templateTypes';
+import { templateCustom } from './templates/templateTypes';
 import type { TemplateConfig } from './templates/templateTypes';
+import { StorefrontWidgetProducts } from './templates/StoreSections';
 import { useStorefrontProducts } from './useStorefrontProducts';
 
 interface Props {
   onBackToCustomerSite?: () => void;
 }
+
+const widgetFilters = { widgetProductsOnly: true, limit: 100 };
 
 // crypto.randomUUID exists only in secure contexts (HTTPS/localhost); the live and preview origins are plain HTTP, so fall back instead of throwing. Uniqueness is all the call sites need.
 const newUuid = (): string => {
@@ -35,7 +38,18 @@ export const SellerStorefrontView: React.FC<Props> = ({ onBackToCustomerSite }) 
   // Editorial sections use the unfiltered assortment and its store prices.
   // The catalogue switches to a separate paged feed when a filter is active.
   const storeSlug = currentStore.ownerType === 'dropshipper' ? currentStore.slug : undefined;
-  const productsFeed = useStorefrontProducts(storeSlug);
+  const widget = currentStore.sellerDealsWidgetConfig;
+  const widgetDeadline = Date.parse(widget?.endsAt ?? '');
+  const [expiredDeadline, setExpiredDeadline] = useState<number>();
+  const widgetExpired = widgetDeadline <= Date.now() || widgetDeadline === expiredDeadline;
+  useEffect(() => {
+    const delay = widgetDeadline - Date.now();
+    if (!(delay > 0 && delay < 2_147_483_647)) return;
+    const timer = window.setTimeout(() => setExpiredDeadline(widgetDeadline), delay + 1);
+    return () => window.clearTimeout(timer);
+  }, [widgetDeadline]);
+  const productsFeed = useStorefrontProducts(storeSlug, undefined, widgetExpired ? widget?.endsAt : undefined);
+  const widgetFeed = useStorefrontProducts(widget?.productIds?.length && !widgetExpired ? storeSlug : undefined, widgetFilters, widget?.endsAt);
   const [categoryFeed, setCategoryFeed] = useState<{ slug: string; slugs: string[] } | null>(null);
   useEffect(() => {
     if (!storeSlug) return;
@@ -169,16 +183,18 @@ export const SellerStorefrontView: React.FC<Props> = ({ onBackToCustomerSite }) 
         <SellerStorefrontHeader onOpenSearch={() => setIsSearchOpen(true)}
           variant={known ? 'themed' : 'modern'} navigationProducts={products} />
         {known ? (
-          <StorefrontTemplate key={currentStore.id} templateId={resolvedTemplateId} store={currentStore}
-            products={products} categories={categories}
-            accentColor={resolveTemplateAccent(resolvedTemplateId, templateConfig.accentColor)}
-            config={templateConfig}
-            productFeed={storeSlug ? {
-              ...productsFeed, store: currentStore,
-              categorySlugs: categoryFeed?.slug === storeSlug ? categoryFeed.slugs : undefined,
-              categoryLabels: Object.fromEntries((templateCustom(templateConfig).categoryOverrides ?? [])
-                .flatMap(category => category.label || category.name ? [[category.slug, (category.label || category.name)!]] : [])),
-            } : undefined} />
+          <StorefrontWidgetProducts.Provider value={widgetFeed.items}>
+            <StorefrontTemplate key={currentStore.id} templateId={resolvedTemplateId} store={currentStore}
+              products={products} categories={categories}
+              accentColor={resolveTemplateAccent(resolvedTemplateId, templateConfig.accentColor)}
+              config={templateConfig}
+              productFeed={storeSlug ? {
+                ...productsFeed, store: currentStore,
+                categorySlugs: categoryFeed?.slug === storeSlug ? categoryFeed.slugs : undefined,
+                categoryLabels: Object.fromEntries((templateCustom(templateConfig).categoryOverrides ?? [])
+                  .flatMap(category => category.label || category.name ? [[category.slug, (category.label || category.name)!]] : [])),
+              } : undefined} />
+          </StorefrontWidgetProducts.Provider>
         ) : <TemplateFallback templateId={resolvedTemplateId} />}
         <SellerStorefrontFooter variant={known ? 'themed' : 'modern'} storeProducts={products} />
       </div>
@@ -264,7 +280,7 @@ export const SellerStorefrontView: React.FC<Props> = ({ onBackToCustomerSite }) 
             {builderWidgets.heroBanner && <SellerStorefrontHero />}
             {builderWidgets.categoriesGrid && <SellerStorefrontCategories />}
             {builderWidgets.dealsSlider && <SpecialDealsSlider products={products} storeBrand={{ name: currentStore.name, accentColor: currentStore.builderConfig?.accentColor ?? resolveTemplateAccent(currentStore.templateId || 'tpl-modern-1', templateConfig.accentColor) }} />}
-            {builderWidgets.storeDealsWidget && publicWidget && (
+            {builderWidgets.storeDealsWidget && publicWidget && widgetFeed.items.length > 0 && (
               <div className="mx-3.5 my-2 p-3 bg-gradient-to-r from-blue-600 to-indigo-600 rounded-2xl text-white flex items-center justify-between shadow-xs">
                 <div>
                   <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded-full font-bold">پیشنهاد شگفت‌انگیز ویترین</span>
@@ -273,8 +289,8 @@ export const SellerStorefrontView: React.FC<Props> = ({ onBackToCustomerSite }) 
                 <span className="text-[11px] font-bold bg-white text-blue-700 px-2.5 py-1 rounded-xl">مشاهده تخفیف‌ها</span>
               </div>
             )}
-            {builderWidgets.storeDealsWidget && publicWidget && <section className="mx-3.5 grid grid-cols-2 gap-2" aria-label="کالاهای منتخب ویجت">
-              {storefrontProducts(currentStore, products).filter((product) => publicWidget.productIds.includes(product.id)).map((product) => <ProductCard key={product.id} product={product} />)}
+            {builderWidgets.storeDealsWidget && publicWidget && widgetFeed.items.length > 0 && <section className="mx-3.5 grid grid-cols-2 gap-2" aria-label="کالاهای منتخب ویجت">
+              {widgetFeed.items.map(product => <ProductCard key={product.id} product={product} />)}
             </section>}
             <SellerStorefrontProductGrid products={products} hasMore={productsFeed.hasMore} onLoadMore={productsFeed.loadMore} loadingMore={productsFeed.loadingMore} />
           </>

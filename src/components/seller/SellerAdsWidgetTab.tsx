@@ -1,16 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { AdCampaignStatsModal } from '../common/AdCampaignStatsModal';
 import { SellerCentralDeals } from './SellerCentralDeals';
 import { SellerAdLibrary } from './SellerAdLibrary';
 import { SellerCampaign, storeApi } from '../../services/storeApi';
-import { catalogApi } from '../../services/catalogApi';
-import { mapBackendProduct } from '../../context/ProductContext';
 import { resolvePricing } from '../../utils/pricingEngine';
 import type { Product } from '../../types';
 import { isMockMode } from '../../services/apiClient';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { matchesPromotionProduct, useSellerPromotionProducts } from './useSellerPromotionProducts';
 import {
   Megaphone,
   MousePointerClick,
@@ -92,47 +91,28 @@ export const SellerAdsWidgetTab: React.FC = () => {
   const [selectedDealsProducts, setSelectedDealsProducts] = useState<string[]>(sellerDealsConfig.productIds);
   const [dealTitle, setDealTitle] = useState(sellerDealsConfig.title);
   const [dealDiscounts, setDealDiscounts] = useState<Record<string, number>>(sellerDealsConfig.discounts || {});
-  const selectableProducts = products.filter((product) => !currentStore.activeProductIds || currentStore.activeProductIds.includes(product.id));
-  const visibleProducts = selectableProducts.filter((product) => product.title.toLowerCase().includes(productSearch.trim().toLowerCase()) && (!selectedOnly || selectedDealsProducts.includes(product.id)));
-
-  // Discount caps come from the BACKEND's resolved numbers, not the
-  // frontend pricing engine: the engine has no per-product ceiling or
-  // admin-lock knowledge, so its margin can exceed the margin the
-  // backend will actually honour - a seller could enter a discount the
-  // backend then clamps at the reference cost, silently wiping the
-  // whole margin. The store-scoped catalog view (?storeSlug=, the same
-  // fetch SellerCatalogTab makes) carries the backend-resolved price
-  // plus baseCostB/platformFeeF; the reference cost is
-  // R = baseCostB + platformFeeF (baseCostB alone is the supplier cost
-  // C - the platform fee F must be added back to get R). The engine cap
-  // remains only as a fallback while scoped data is unavailable.
-  const [scopedDealProducts, setScopedDealProducts] = useState<Product[] | null>(null);
-  const dealsStoreSlug = currentStore?.ownerType === 'dropshipper' ? currentStore?.slug : undefined;
+  const { products: selectableProducts, loading: loadingProducts, incomplete: incompleteProducts, reload: reloadProducts } = useSellerPromotionProducts(currentStore.slug, products, currentStore.activeProductIds);
+  const visibleProducts = selectableProducts.filter(product => matchesPromotionProduct(product, productSearch) && (!selectedOnly || selectedDealsProducts.includes(product.id)));
+  const eligibleSelectedIds = selectedDealsProducts.filter(id => selectableProducts.some(product => product.id === id));
+  const widgetProductIDs = currentStore.sellerDealsWidgetConfig?.productIds;
+  const widgetEndsAt = Date.parse(currentStore.sellerDealsWidgetConfig?.endsAt || '');
   useEffect(() => {
-    if (!dealsStoreSlug) return;
-    setScopedDealProducts(null);
-    let cancelled = false;
-    // PERF-01: first page (limit 100) for the cap map; products
-    // beyond it keep the engine cap as fallback (see below).
-    catalogApi.getProductsPage({ storeSlug: dealsStoreSlug, limit: 100 })
-      .then((page) => {
-        if (!cancelled && Array.isArray(page.items) && page.items.length > 0) {
-          setScopedDealProducts(page.items.map(mapBackendProduct));
-        }
-      })
-      .catch(() => { /* keep the engine cap as fallback */ });
-    return () => { cancelled = true; };
-  }, [dealsStoreSlug]);
-  const scopedDealById = useMemo(
-    () => new Map((scopedDealProducts || []).map((item) => [item.id, item])),
-    [scopedDealProducts]
-  );
+    setCustomDealsHours(sellerDealsConfig.countdownHours.toString());
+    setSelectedDealsProducts(sellerDealsConfig.productIds);
+    setDealTitle(sellerDealsConfig.title);
+    setDealDiscounts(sellerDealsConfig.discounts || {});
+    setProductSearch('');
+    setSelectedOnly(false);
+  }, [currentStore.id]);
   const backendDealCap = (product: Product): number | undefined => {
-    const scoped = scopedDealById.get(product.id);
-    if (!scoped || !(scoped.supplierBaseCost > 0) || !(scoped.price > 0)) return undefined;
-    const referenceCost = scoped.supplierBaseCost + (scoped.platformMargin || 0);
+    if (!(product.supplierBaseCost > 0) || !(product.price > 0) || isMockMode()) return undefined;
+    const referenceCost = product.supplierBaseCost + (product.platformMargin || 0);
     if (!(referenceCost > 0)) return undefined;
-    return Math.max(0, Math.floor((scoped.price / referenceCost - 1) * 100));
+    const activeDiscount = widgetEndsAt > Date.now() && widgetProductIDs?.includes(product.id) && currentStore.sellerDealsWidgetConfig?.discounts?.[product.id];
+    // During an active offer the catalogue shows its discounted price.
+    // The compare-at price retains the regular pre-widget price.
+    const regular = activeDiscount ? Math.max(product.originalPrice, product.price) : product.price;
+    return Math.max(0, Math.floor((regular - referenceCost) * 100 / referenceCost));
   };
   const dealMarginCap = (product: Product): number => backendDealCap(product) ?? Math.max(0, Math.floor(resolvePricing(product, currentStore, platformSettings).marginPercent || 0));
   // Admin store lock: the backend resolver marks this store's
@@ -171,11 +151,11 @@ export const SellerAdsWidgetTab: React.FC = () => {
 
   const handleSaveSellerDeals = async () => {
     if (!dealTitle.trim() || !Number.isInteger(Number(customDealsHours)) || Number(customDealsHours) < 1 || Number(customDealsHours) > 168) { error('عنوان و زمان معتبر بین ۱ تا ۱۶۸ ساعت وارد کنید.'); return; }
-    if (selectedDealsProducts.length === 0) { error('حداقل یک کالا انتخاب کنید.'); return; }
+    if (eligibleSelectedIds.length === 0) { error('حداقل یک کالا انتخاب کنید.'); return; }
     // Discounts ship only for currently-selected products, re-clamped
     // to each product's current margin cap; zero entries are omitted.
     const discounts: Record<string, number> = {};
-    selectedDealsProducts.forEach((id) => {
+    eligibleSelectedIds.forEach((id) => {
       const product = selectableProducts.find((item) => item.id === id);
       if (!product) return;
       const value = Math.min(dealMarginCap(product), Math.max(0, Math.floor(dealDiscounts[id] || 0)));
@@ -183,7 +163,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
     });
     const config = {
       title: dealTitle.trim(),
-      productIds: selectedDealsProducts,
+      productIds: eligibleSelectedIds,
       countdownHours: Number(customDealsHours) || 24,
       endsAt: new Date(Date.now() + Number(customDealsHours) * 3600000).toISOString(),
       discounts,
@@ -193,7 +173,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
     try {
       const saved = isMockMode() ? config : await storeApi.saveAdWidget(currentStore.slug, config);
       updateSellerDealsWidgetConfig(saved);
-      setCampaigns(await storeApi.getSellerCampaigns(currentStore.slug));
+      if (!isMockMode()) void storeApi.getSellerCampaigns(currentStore.slug).then(setCampaigns).catch(() => setCampaignError('گرفتن برنامه‌های تبلیغاتی انجام نشد.'));
       success('تنظیمات ویجت شگفت‌انگیز اختصاصی فروشگاه ذخیره شد.');
     } catch (err: unknown) { error((err as any)?.status === 400 ? 'برخی از کالاهای انتخاب‌شده در کاتالوگ فروشگاه نیستند؛ اول از تب «انتخاب کالا» آن‌ها را به فروشگاه اضافه کنید.' : err instanceof Error ? err.message : 'ذخیره ویجت انجام نشد.'); }
     finally { setSaving(false); }
@@ -233,7 +213,9 @@ export const SellerAdsWidgetTab: React.FC = () => {
         <label className="block text-xs">مدت پیشنهاد (ساعت)<input aria-label="مدت پیشنهاد (ساعت)" type="number" min="1" max="168" value={customDealsHours} onChange={(event) => setCustomDealsHours(event.target.value)} className="mt-1 w-full rounded-xl border bg-slate-50 p-2" /></label>
         <p className="text-[11px] leading-6 text-slate-500">زمان پیشنهاد از لحظه ذخیره شروع می‌شود. ذخیره دوباره زمان را از نو آغاز می‌کند. برای هر کالای انتخاب‌شده می‌توانی درصدی از سود خودت را به‌عنوان تخفیف بگذاری؛ تخفیف فقط در بازه همین پیشنهاد اعمال می‌شود و از سود همان کالا بیشتر نمی‌شود.</p>
         <input aria-label="جست‌وجوی کالاهای ویجت" placeholder="جستجوی نام کالا…" value={productSearch} onChange={(event) => setProductSearch(event.target.value)} className="w-full rounded-xl border bg-slate-50 p-2 text-xs" />
-        <label className="flex gap-2 text-xs"><input type="checkbox" checked={selectedOnly} onChange={(event) => setSelectedOnly(event.target.checked)} />فقط انتخاب‌شده‌ها · {toPersianDigits(selectedDealsProducts.length)} کالا</label>
+        <label className="flex gap-2 text-xs"><input type="checkbox" checked={selectedOnly} onChange={(event) => setSelectedOnly(event.target.checked)} />فقط انتخاب‌شده‌ها · {toPersianDigits(eligibleSelectedIds.length)} کالا</label>
+        {loadingProducts && <p role="status" className="text-xs text-slate-500">در حال دریافت کالاهای فروشگاه…</p>}
+        {incompleteProducts && <div className="flex flex-wrap items-center gap-2 text-xs text-amber-700"><p role="alert">فهرست کامل کالاها دریافت نشد.</p><button type="button" onClick={reloadProducts} className="rounded-lg bg-amber-100 px-2 py-1">تلاش دوباره</button></div>}
         <div className="grid max-h-96 grid-cols-2 gap-2 overflow-y-auto">{visibleProducts.map((product) => { const isSelected = selectedDealsProducts.includes(product.id); const cap = dealMarginCap(product); return <div key={product.id} className={`space-y-2 rounded-xl border p-2 ${isSelected ? 'border-blue-600 bg-blue-50' : 'border-slate-200'}`}>
           <img loading="lazy" src={product.image} alt={product.title} className="h-24 w-full object-contain" />
           <span className="block text-[11px] font-bold">{product.title}</span><span className="block text-[10px] text-emerald-700">{formatPrice(product.price)} تومان</span>
@@ -244,16 +226,30 @@ export const SellerAdsWidgetTab: React.FC = () => {
             {storeMarginLocked && <span className="block text-[10px] leading-5 text-amber-700">قیمت این کالا قفل ادمین است و تخفیف کمپین روی آن اعمال نمی‌شود</span>}
           </span>}
         </div>; })}</div>
-        {visibleProducts.length === 0 && <p className="p-4 text-xs text-slate-500">کالایی پیدا نشد. برای افزودن کالا به فروشگاه از تب انتخاب کالا استفاده کنید.</p>}
+        {!loadingProducts && !incompleteProducts && visibleProducts.length === 0 && <p className="p-4 text-xs text-slate-500">{productSearch.trim() || selectedOnly ? 'کالایی با این فیلتر پیدا نشد.' : 'برای افزودن کالا به فروشگاه از تب انتخاب کالا استفاده کنید.'}</p>}
         {currentStore.sellerDealsWidgetConfig && <div className="rounded-xl bg-emerald-50 p-3 text-xs leading-6 text-emerald-900"><strong>تنظیمات ذخیره‌شده: {currentStore.sellerDealsWidgetConfig.title}</strong><p>{toPersianDigits(currentStore.sellerDealsWidgetConfig.productIds.length)} کالا · پایان: {Number.isNaN(Date.parse(currentStore.sellerDealsWidgetConfig.endsAt)) ? 'ذخیره مجدد زمان لازم است' : new Date(currentStore.sellerDealsWidgetConfig.endsAt).toLocaleString('fa-IR')}</p></div>}
-        <button type="button" disabled={saving} onClick={handleSaveSellerDeals} className="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">{saving ? 'در حال ذخیره…' : 'ذخیره پیشنهاد ویژه'}</button>
+        <button type="button" disabled={saving || loadingProducts || incompleteProducts} onClick={handleSaveSellerDeals} className="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">{saving ? 'در حال ذخیره…' : 'ذخیره پیشنهاد ویژه'}</button>
       </section>
       <SellerAdLibrary />
       <section className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
         <div className="flex items-center justify-between"><h3 className="text-xs font-bold text-slate-800">برنامه‌های تبلیغاتی تو</h3><span className="text-[10px] text-slate-400">{campaignLoading ? 'در حال دریافت...' : `${toPersianDigits(campaigns.length)} برنامه`}</span></div>
         {campaignError && <p className="text-xs text-rose-600">{campaignError}</p>}
         {!campaignLoading && campaigns.length === 0 && <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500 leading-6">هنوز برنامه تبلیغاتی نساخته‌ای. برنامه (کمپین) یعنی یک تبلیغ زمان‌دار؛ مثلاً بنری که مدتی نشان داده می‌شود. از کادر پایین اسمش را بنویس و «ساختن» را بزن.</p>}
-        {campaigns.map((campaign) => <div key={campaign.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-xs"><div><strong>{campaign.name}</strong><span className="mr-2 text-[10px] text-slate-500">{{banner: 'بنر', link: 'لینک', widget: 'پیشنهاد ویژه'}[campaign.type] || campaign.type} · {campaign.status === 'active' ? 'فعال' : campaign.status === 'paused' ? 'متوقف' : campaign.status}</span></div><div className="flex gap-1">{campaign.status === 'active' && <button type="button" className="rounded-lg bg-amber-100 px-2 py-1 text-[10px] text-amber-800" onClick={() => storeApi.setSellerCampaignStatus(currentStore.slug, campaign.id, 'paused').then(() => setCampaigns((items) => items.map((item) => item.id === campaign.id ? { ...item, status: 'paused' } : item))).catch((cause: any) => { error(cause?.message || 'تغییر وضعیت برنامه انجام نشد.'); })}>متوقف کن</button>}{campaign.status === 'paused' && <button type="button" className="rounded-lg bg-emerald-100 px-2 py-1 text-[10px] text-emerald-800" onClick={() => storeApi.setSellerCampaignStatus(currentStore.slug, campaign.id, 'active').then(() => setCampaigns((items) => items.map((item) => item.id === campaign.id ? { ...item, status: 'active' } : item))).catch((cause: any) => { error(cause?.message || 'تغییر وضعیت برنامه انجام نشد.'); })}>دوباره فعال کن</button>}</div></div>)}
+        {campaigns.map((campaign) => {
+          const kind = { banner: 'بنر', link: 'لینک', widget: 'پیشنهاد ویژه' }[campaign.type];
+          const expired = campaign.type === 'widget' && widgetEndsAt <= Date.now();
+          const status = expired ? 'پایان‌یافته' : { active: 'فعال', paused: 'متوقف', archived: 'بایگانی‌شده', draft: 'پیش‌نویس' }[campaign.status];
+          const canChangeStatus = campaign.type !== 'widget' && (campaign.status === 'active' || campaign.status === 'paused');
+          const nextStatus = campaign.status === 'active' ? 'paused' : 'active';
+          return <div key={campaign.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-xs">
+            <div><strong>{campaign.name}</strong><span className="mr-2 text-[10px] text-slate-500">{kind} · {status}</span></div>
+            {canChangeStatus && <button type="button" className={`rounded-lg px-2 py-1 text-[10px] ${nextStatus === 'paused' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`} onClick={() => {
+              void storeApi.setSellerCampaignStatus(currentStore.slug, campaign.id, nextStatus)
+                .then(() => setCampaigns(items => items.map(item => item.id === campaign.id ? { ...item, status: nextStatus } : item)))
+                .catch(cause => error(cause instanceof Error ? cause.message : 'تغییر وضعیت برنامه انجام نشد.'));
+            }}>{nextStatus === 'paused' ? 'متوقف کن' : 'دوباره فعال کن'}</button>}
+          </div>;
+        })}
         <div className="grid gap-2 border-t border-slate-100 pt-2 sm:grid-cols-[1fr_auto_auto]"><input value={newCampaignName} onChange={(event) => setNewCampaignName(event.target.value)} placeholder="اسم برنامه، مثلاً: بنر اینستاگرام" className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs" /><select value={newCampaignType} onChange={(event) => setNewCampaignType(event.target.value as 'banner'|'link')} className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs"><option value="banner">بنر</option><option value="link">لینک</option></select><button type="button" disabled={creatingCampaign} onClick={createCampaign} className="rounded-xl bg-brand-deep px-3 py-2 text-xs font-bold text-white disabled:opacity-50">ساختن</button></div>
       </section>
       <div className="space-y-3">

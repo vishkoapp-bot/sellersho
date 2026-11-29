@@ -12,7 +12,7 @@ import { SellerStep3 } from './SellerStep3';
 import { X, Store, ArrowLeft, ArrowRight, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
-import { emptySellerOnboardingForm, makeSellerSignatureCode, useSellerOnboardingDraft } from '../context/SellerOnboardingContext';
+import { makeSellerOnboardingForm, makeSellerSignatureCode, useSellerOnboardingDraft } from '../context/SellerOnboardingContext';
 import { AuthModal } from './auth/AuthModal';
 
 export const SellerOnboardingModal: React.FC = () => {
@@ -21,7 +21,7 @@ export const SellerOnboardingModal: React.FC = () => {
   const { error: toastError, success: toastSuccess } = useToast();
   const draft = useSellerOnboardingDraft();
   const [localStep, setLocalStep] = useState<1 | 2 | 3 | 4>(1);
-  const [localFormData, setLocalFormData] = useState(emptySellerOnboardingForm);
+  const [localFormData, setLocalFormData] = useState(makeSellerOnboardingForm);
   const [localContractAccepted, setLocalContractAccepted] = useState(false);
   const step = draft?.step ?? localStep;
   const setStep = draft?.setStep ?? setLocalStep;
@@ -30,16 +30,6 @@ export const SellerOnboardingModal: React.FC = () => {
   const contractAccepted = draft?.contractAccepted ?? localContractAccepted;
   const setContractAccepted = draft?.setContractAccepted ?? setLocalContractAccepted;
 
-  // Extract referral code from URL query (?ref=DRUP-XXXX) if present
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const urlParams = new URLSearchParams(window.location.search);
-      const refParam = urlParams.get('ref');
-      if (refParam && refParam.trim()) {
-        setFormData((prev) => ({ ...prev, referralCode: refParam.trim().toUpperCase() }));
-      }
-    }
-  }, [setFormData]);
   const [createdStore, setCreatedStore] = useState<StoreType | null>(null);
 
   const [localSignatureCode, setLocalSignatureCode] = useState('');

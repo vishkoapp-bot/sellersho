@@ -4,7 +4,7 @@ import { ApiError } from '../../services/apiClient';
 import { catalogApi, type ProductFilterParams } from '../../services/catalogApi';
 import type { Product } from '../../types';
 
-type Filters = Pick<ProductFilterParams, 'search' | 'category' | 'sort' | 'brands' | 'inStockOnly'>;
+type Filters = Pick<ProductFilterParams, 'search' | 'category' | 'sort' | 'brands' | 'inStockOnly' | 'widgetProductsOnly' | 'limit'>;
 const defaultFilters: Filters = {};
 const emptyItems: Product[] = [];
 
@@ -17,8 +17,8 @@ interface PageState {
   loadingMore: boolean;
 }
 
-export function useStorefrontProducts(storeSlug: string | undefined, filters: Filters = defaultFilters) {
-  const signature = storeSlug ? JSON.stringify([storeSlug, filters]) : '';
+export function useStorefrontProducts(storeSlug: string | undefined, filters: Filters = defaultFilters, refreshKey = '') {
+  const signature = storeSlug ? JSON.stringify([storeSlug, filters, refreshKey]) : '';
   const active = useRef(signature);
   active.current = signature;
   const pending = useRef<AbortController | null>(null);

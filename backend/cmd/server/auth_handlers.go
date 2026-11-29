@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -254,35 +255,46 @@ func handleSendOTP(w http.ResponseWriter, r *http.Request, ctx context.Context, 
 	}
 
 	mobile := phone.Normalize(req.Mobile)
-	code, err := otpService.GenerateAndStoreOTP(ctx, mobile)
-	if err != nil {
-		if errors.Is(err, dependencybudget.ErrOverloaded) || errors.Is(err, auth.ErrOTPStoreUnavailable) {
-			w.Header().Set("Retry-After", "1")
-			http.Error(w, "سرویس ورود موقتاً در دسترس نیست؛ کمی بعد تلاش کنید.", http.StatusServiceUnavailable)
-			return
+	_, err := otpService.GenerateAndStoreOTP(ctx, mobile)
+	remaining := int(auth.LoginOTPLifetime / time.Second)
+	status, delivery := http.StatusOK, "sent"
+	message := "کد یکبارمصرف ارسال شد."
+	responseCode := ""
+	switch {
+	case err == nil:
+	case errors.Is(err, auth.ErrOTPDeliveryUnknown), errors.Is(err, auth.ErrOTPCooldown):
+		delivery = "pending"
+		message = "اگر پیامک را دریافت کرده‌اید، همان کد را وارد کنید."
+		if ttl, ttlErr := otpService.RemainingLoginOTP(ctx, mobile); ttlErr == nil {
+			remaining = max(0, int(ttl/time.Second))
 		}
-		if errors.Is(err, auth.ErrOTPDeliveryUnknown) {
-			http.Error(w, "نتیجه ارسال پیامک هنوز مشخص نیست؛ اگر کد را دریافت کرده‌اید از همان استفاده کنید و برای ارسال مجدد کمی صبر کنید.", http.StatusBadGateway)
-			return
+		if errors.Is(err, auth.ErrOTPCooldown) {
+			status, responseCode = http.StatusTooManyRequests, "otp_resend_cooldown"
+			w.Header().Set("Retry-After", strconv.Itoa(int(auth.OTPResendCooldown/time.Second)))
+		} else {
+			status = http.StatusAccepted
 		}
-		status := http.StatusInternalServerError
-		if strings.Contains(err.Error(), "cooldown") || strings.Contains(err.Error(), "invalid") {
-			status = http.StatusTooManyRequests
-		} else if strings.Contains(err.Error(), "SMS delivery failed") {
-			status = http.StatusBadGateway
-		}
-		http.Error(w, err.Error(), status)
+	case errors.Is(err, dependencybudget.ErrOverloaded), errors.Is(err, auth.ErrOTPStoreUnavailable):
+		w.Header().Set("Retry-After", "1")
+		t01WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"code": "otp_unavailable", "error": "سرویس ورود موقتاً در دسترس نیست؛ کمی بعد تلاش کنید."})
+		return
+	case errors.Is(err, auth.ErrOTPDeliveryFailed):
+		t01WriteJSON(w, http.StatusBadGateway, map[string]string{"code": "otp_delivery_failed", "error": "ارسال پیامک انجام نشد. دوباره تلاش کنید."})
+		return
+	default:
+		writeInternalError(w, err)
 		return
 	}
 
-	response := map[string]interface{}{
-		"success":   true,
-		"mobile":    mobile,
-		"expiresIn": 120,
-		"message":   "کد یکبارمصرف ارسال شد",
-	}
-	_ = code
-	json.NewEncoder(w).Encode(response)
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(struct {
+		Success   bool   `json:"success"`
+		Mobile    string `json:"mobile"`
+		ExpiresIn int    `json:"expiresIn"`
+		Message   string `json:"message"`
+		Delivery  string `json:"delivery"`
+		Code      string `json:"code,omitempty"`
+	}{status != http.StatusTooManyRequests, mobile, remaining, message, delivery, responseCode})
 }
 
 func handleVerifyOTP(

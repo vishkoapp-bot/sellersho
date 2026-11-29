@@ -162,7 +162,8 @@ func (r *StoreRepository) SaveOwnedWidgetConfig(ctx context.Context, ownerID, sl
 	}
 	defer tx.Rollback()
 	var count int
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM store_products WHERE store_id=$2 AND product_id=ANY($1)`, pq.Array(parsed.ProductIDs), store.ID).Scan(&count); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM store_products sp JOIN products p ON p.id=sp.product_id
+		WHERE sp.store_id=$2 AND sp.product_id=ANY($1) AND p.is_active AND `+notSuspendedSupplierClause, pq.Array(parsed.ProductIDs), store.ID).Scan(&count); err != nil {
 		return err
 	}
 	if count != len(parsed.ProductIDs) {

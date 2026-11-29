@@ -22,7 +22,7 @@ func TestFIN007RetryClassification(t *testing.T) {
 		if !couponTransactionRetryable(err) {
 			t.Fatalf("retryable SQLSTATE %s lost", code)
 		}
-		for _, terminal := range []error{context.Canceled, context.DeadlineExceeded, ErrCouponExhausted, ErrCouponInvalid, ErrCouponChanged, ErrCouponEvidence, ErrTransactionLockOrder} {
+		for _, terminal := range []error{context.Canceled, context.DeadlineExceeded, ErrCouponExhausted, ErrCouponUserLimitReached, ErrCouponInvalid, ErrCouponChanged, ErrCouponEvidence, ErrTransactionLockOrder} {
 			if couponTransactionRetryable(errors.Join(terminal, err)) {
 				t.Fatalf("terminal %v retried with SQLSTATE %s", terminal, code)
 			}
@@ -146,7 +146,7 @@ func fin007Fixture(t *testing.T, max int) (*OrderRepository, opsFixture, domain.
 	if max > 0 {
 		limit = max
 	}
-	opsExec(t, r.db, `INSERT INTO seller_discount_codes(id,store_id,code,mode,value,starts_at,ends_at,max_uses) VALUES($1,$2,'SAVE','fixed',100,NOW()-INTERVAL '1 day',NOW()+INTERVAL '1 day',$3)`, coupon, f.store, limit)
+	opsExec(t, r.db, `INSERT INTO seller_discount_codes(id,store_id,code,mode,value,starts_at,ends_at,max_uses) VALUES($1,$2,'SAVE','percent',10,NOW()-INTERVAL '1 day',NOW()+INTERVAL '1 day',$3)`, coupon, f.store, limit)
 	o.DiscountCode = "SAVE"
 	o.SellerDiscountAmount = 100
 	o.DiscountAmount = 100
@@ -172,14 +172,25 @@ func fin007State(t *testing.T, db *sql.DB, order, state string, count int) {
 	}
 }
 func TestFIN007LastUse100(t *testing.T) {
-	for _, max := range []int{1, 0} {
-		t.Run(fmt.Sprint(max), func(t *testing.T) {
-			r, f, template, coupon := fin007Fixture(t, max)
+	const n = 100
+	for _, scenario := range []struct {
+		name                     string
+		total, perUser, admitted int
+		err                      error
+	}{
+		{"total cap", 1, n, 1, ErrCouponExhausted},
+		{"default user cap", 0, 1, 1, ErrCouponUserLimitReached},
+		{"all within user cap", 0, n, n, nil},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			r, f, template, coupon := fin007Fixture(t, scenario.total)
+			if err := r.db.QueryRow(`UPDATE seller_discount_codes SET max_uses_per_user=$2 WHERE id=$1 RETURNING revision`, coupon, scenario.perUser).Scan(&template.CouponRevision); err != nil {
+				t.Fatal(err)
+			}
 			r.db.SetMaxOpenConns(25)
 			r.db.SetMaxIdleConns(10)
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			const n = 100
 			start := make(chan struct{})
 			result := make(chan error, n)
 			var wg sync.WaitGroup
@@ -204,16 +215,13 @@ func TestFIN007LastUse100(t *testing.T) {
 			for err := range result {
 				if err == nil {
 					accepted++
-				} else if strings.Contains(err.Error(), "coupon_exhausted") {
+				} else if errors.Is(err, scenario.err) {
 					exhausted++
 				} else {
 					t.Errorf("unexpected admission error: %v", err)
 				}
 			}
-			want := n
-			if max == 1 {
-				want = 1
-			}
+			want := scenario.admitted
 			if accepted != want || exhausted != n-want {
 				t.Fatalf("accepted=%d exhausted=%d want=%d/%d", accepted, exhausted, want, n-want)
 			}

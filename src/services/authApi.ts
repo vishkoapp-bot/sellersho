@@ -1,11 +1,15 @@
-import { apiRequest } from './apiClient';
+import { ApiError, apiRequest } from './apiClient';
+import { normalizeIranianMobile } from '../utils/validators';
 
 export interface OTPSendResponse {
   success: boolean;
   mobile: string;
   expiresIn: number;
   message: string;
+  delivery?: 'sent' | 'pending';
 }
+
+export const pendingOtpNotice = 'اگر پیامک را دریافت کرده‌اید، همان کد را وارد کنید.';
 
 export interface UserSummary {
   id: string;
@@ -31,11 +35,28 @@ export interface UserClaims {
 
 export const authApi = {
   sendOTP: async (mobile: string): Promise<OTPSendResponse> => {
-    const response = await apiRequest<OTPSendResponse>('/auth/otp/send', {
-      method: 'POST',
-      body: JSON.stringify({ mobile }),
+    const normalizedMobile = normalizeIranianMobile(mobile);
+    const pending = (expiresIn = 120): OTPSendResponse => ({
+      success: true, mobile: normalizedMobile, expiresIn, delivery: 'pending', message: pendingOtpNotice,
     });
-    return response;
+    try {
+      const response = await apiRequest<OTPSendResponse>('/auth/otp/send', {
+        method: 'POST',
+        body: JSON.stringify({ mobile: normalizedMobile }),
+      });
+      return response?.success === true ? response : pending();
+    } catch (cause) {
+      if (!(cause instanceof ApiError)) throw cause;
+      if (cause.status === 429 && cause.body?.code === 'otp_resend_cooldown' && Number.isInteger(cause.body.expiresIn) && cause.body.expiresIn > 0) {
+        return pending(cause.body.expiresIn);
+      }
+      // A proxy timeout or lost browser response can happen after delivery.
+      // Let the user verify any received code without sending another SMS.
+      if (cause.status === 0 || cause.status === 504 || (cause.status === 502 && cause.body?.code !== 'otp_delivery_failed')) {
+        return pending();
+      }
+      throw cause;
+    }
   },
 
   verifyOTP: async (
@@ -46,7 +67,7 @@ export const authApi = {
   ): Promise<OTPVerifyResponse> => {
     return apiRequest<OTPVerifyResponse>('/auth/otp/verify', {
       method: 'POST',
-      body: JSON.stringify({ mobile, code, role, storeSlug }),
+      body: JSON.stringify({ mobile: normalizeIranianMobile(mobile), code, role, storeSlug }),
     });
   },
 

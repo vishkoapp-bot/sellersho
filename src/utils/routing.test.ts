@@ -55,6 +55,14 @@ test('collaboration landing pages have addresses that survive reload', () => {
   assert.deepEqual(parsePathname('/become-seller'), { view: 'dropshipper_landing' });
 });
 
+test('previously issued seller invitations lead to onboarding and storefront attribution stays scoped', () => {
+  assert.deepEqual(parsePathname('/', '?ref=DRUP-7D309C21'), { view: 'dropshipper_landing' });
+  assert.deepEqual(parsePathname('/', '?ref=batch-eight-store'), { view: 'customer' });
+  assert.deepEqual(parsePathname('/store/batch-eight-store', '?ref=batch-eight-store'), {
+    view: 'seller_storefront', slug: 'batch-eight-store', unsubscribe: false,
+  });
+});
+
 test('the central shop alias resolves to the central route and never a reseller storefront', () => {
   assert.deepEqual(parsePathname('/store/central'), { view: 'customer' });
   assert.deepEqual(parsePathname('/store/central', '?category=gold'), { view: 'catalog', category: 'gold' });

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Product, ProductVariant } from '../../types';
 import { cardPriceRangeOf, cardPriceVariantOf } from '../../utils/cardPrice';
+import { matchesPromotionProduct, useSellerPromotionProducts } from './useSellerPromotionProducts';
 
 const toLocalInput = (d: Date) => {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -72,16 +73,15 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
   const [expandedProductIds, setExpandedProductIds] = useState<Record<string, boolean>>({});
 
   // Products available in current store
-  const showcaseProducts = useMemo(() => {
-    const ids = currentStore?.activeProductIds;
-    return ids && ids.length > 0 ? products.filter((p) => ids.includes(p.id)) : products;
-  }, [products, currentStore?.activeProductIds]);
+  const { products: showcaseProducts, loading: loadingProducts, incomplete: incompleteProducts, reload: reloadProducts } = useSellerPromotionProducts(slug, products, currentStore?.activeProductIds);
+  const filteredProducts = useMemo(() => showcaseProducts.filter(product => matchesPromotionProduct(product, productSearch)), [showcaseProducts, productSearch]);
 
-  const filteredProducts = useMemo(() => {
-    if (!productSearch.trim()) return showcaseProducts;
-    const q = productSearch.toLowerCase();
-    return showcaseProducts.filter((p) => p.title.toLowerCase().includes(q) || p.category.toLowerCase().includes(q));
-  }, [showcaseProducts, productSearch]);
+  useEffect(() => {
+    setProductSearch('');
+    setSelectedProductIds([]);
+    setProductConfigs({});
+    setExpandedProductIds({});
+  }, [slug]);
 
   const reload = () => {
     if (!slug) { setLoading(false); setLoadFailed(true); return; }
@@ -542,6 +542,7 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5" />
                   <input
                     type="text"
+                    aria-label="جستجوی کالای کمپین"
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
                     placeholder="جستجوی کالا..."
@@ -549,6 +550,10 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
                   />
                 </div>
               </div>
+
+              {loadingProducts && <p role="status" className="text-xs text-slate-500">در حال دریافت کالاهای فروشگاه…</p>}
+              {incompleteProducts && <div className="flex flex-wrap items-center gap-2 text-xs text-amber-700"><p role="alert">فهرست کامل کالاها دریافت نشد.</p><button type="button" onClick={reloadProducts} className="rounded-lg bg-amber-100 px-2 py-1">تلاش دوباره</button></div>}
+              {!loadingProducts && !incompleteProducts && !filteredProducts.length && <p className="text-xs text-slate-500">{productSearch.trim() ? 'کالایی با این جستجو پیدا نشد.' : 'هنوز کالای منتشرشده‌ای در این فروشگاه نیست.'}</p>}
 
               {/* Product List */}
               <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">

@@ -10,6 +10,7 @@ import { createServer, type ViteDevServer } from 'vite';
 export function batch8Browser({
   inlineVazirmatn = false,
   entryPoint = 'scripts/fixtures/catalog/composed.provider.tsx',
+  extraStyles = [] as string[],
 } = {}) {
   let browser: Browser;
   let server: ViteDevServer;
@@ -44,12 +45,12 @@ export function batch8Browser({
     });
     javascript = bundle.outputFiles[0].text;
     html = await readFile('scripts/fixtures/catalog/composed.html', 'utf8');
-    const [compiled, storefront] = await Promise.all([
-      server.transformRequest('/src/index.css?direct'),
-      server.transformRequest('/src/components/storefront/templates/fashion.css?direct'),
-    ]);
-    if (!compiled || !storefront) throw new Error('Missing compiled fixture stylesheet');
-    styles = compiled.code + '\n' + storefront.code;
+    const stylesheets = ['/src/index.css', '/src/components/storefront/templates/fashion.css', ...extraStyles];
+    const compiled = await Promise.all(stylesheets.map(path => server.transformRequest(`${path}?direct`)));
+    styles = compiled.map((style, index) => {
+      if (!style) throw new Error(`Missing compiled fixture stylesheet ${stylesheets[index]}`);
+      return style.code;
+    }).join('\n');
     editorialBanner = await readFile('public/storefront/campaigns/selersho-editorial-digital-v1.webp');
     fashionImages = new Map(await Promise.all(['hero.webp', 'knitwear.webp', 'categories.webp'].map(async file =>
       [`/templates/fashion/${file}`, await readFile(`public/templates/fashion/${file}`)] as const)));

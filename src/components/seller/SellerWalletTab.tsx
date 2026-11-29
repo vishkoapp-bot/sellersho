@@ -69,13 +69,12 @@ const SellerWalletContent: React.FC = () => {
     orders,
     payoutRequests: localPayoutRequests,
     requestPayout,
-    verifyShebaOwnerName,
     purchaseServiceWithWallet,
     patchStore,
     formatPrice,
     toPersianDigits,
   } = useStore();
-  const { success, error, info } = useToast();
+  const { success, error } = useToast();
   const [shabaNumber, setShabaNumber] = useState('');
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [submitting, setSubmitting] = useState<'withdrawal' | 'purchase' | null>(null);
@@ -268,26 +267,10 @@ const SellerWalletContent: React.FC = () => {
       return;
     }
 
-    inFlight.current = true;
-    setSubmitting('withdrawal');
-    info('در حال استعلام تطبیق نام صاحب شماره شبا از شاپرک...');
-    try {
-      const result = await verifyShebaOwnerName(shabaNumber, currentStore.ownerName || '');
-      if (!mounted.current) return;
-      if (!result.success) {
-        setWithdrawalError(result.error || 'شماره شبا با مشخصات صاحب پنل تطابق ندارد.');
-        return;
-      }
-      if (requestPayout(storeId, amountNum, shabaNumber, result.bankName)) {
-        setSubmitted(true);
-        setWithdrawAmount('');
-        success(`استعلام تطبیق شبا به نام «${result.ownerName}» (${result.bankName}) تایید شد و درخواست واریز به صف مالی رفت.`);
-      }
-    } catch {
-      if (mounted.current) setWithdrawalError('استعلام شماره شبا انجام نشد. دوباره تلاش کن.');
-    } finally {
-      inFlight.current = false;
-      if (mounted.current) setSubmitting(null);
+    if (requestPayout(storeId, amountNum, shabaNumber, 'بانک نمونه')) {
+      setSubmitted(true);
+      setWithdrawAmount('');
+      success('درخواست برداشت آزمایشی ثبت شد.');
     }
   };
 
@@ -380,7 +363,7 @@ const SellerWalletContent: React.FC = () => {
                   readOnly={submitting !== null || withdrawalUnconfirmed}
                   required
                 />
-                <p id={shabaId + '-help'} className="text-xs leading-6 text-slate-600"><bdi dir="ltr">IR</bdi> و سپس ۲۴ رقم شمارهٔ شبای حساب بانکی‌ات را وارد کن.</p>
+                <p id={shabaId + '-help'} className="text-xs leading-6 text-slate-600"><bdi dir="ltr">IR</bdi> و ۲۴ رقم شبا را وارد کن. اعتبارسنجی شبا، ساختار و رقم کنترلی شماره را بررسی می‌کند.</p>
                 <div className="flex flex-wrap items-start justify-between gap-x-3 text-xs leading-6 text-slate-600">
                   {currentStore.ownerName ? <span>به نام مالک فروشگاه ({currentStore.ownerName})</span> : <span>نام مالک فروشگاه ثبت نشده است</span>}
                   <span className="flex items-center gap-1 font-bold text-emerald-700"><ShieldCheck aria-hidden="true" className="size-3.5" strokeWidth={1.5} /> درستی شبا را بررسی می‌کنیم</span>

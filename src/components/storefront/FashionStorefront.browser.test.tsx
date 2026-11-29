@@ -15,6 +15,7 @@ test('fashion shoppers can search, sort, add a page and open a scoped product at
 
     await page.click('header a[aria-label="جست‌وجو در ویترین"]');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'fashion-search');
+    assert.ok(await page.$('header form[role="search"] #fashion-search'));
     await fillInput(page, '#fashion-search', 'ديجيتال');
     await page.keyboard.press('Enter');
     await page.waitForFunction(selector => document.querySelectorAll(selector).length === 2, {}, products);

@@ -300,13 +300,13 @@ func handleCreateOrder(
 	var discountCodeObj *repository.DiscountCode
 	var discountCodeForOrder string
 	if req.DiscountCode != "" {
-		c, err := storeRepo.ValidateDiscountCode(ctx, store.ID, req.DiscountCode)
+		c, err := storeRepo.ValidateDiscountCode(ctx, store.ID, req.DiscountCode, claims.UserID)
 		if err != nil {
-			if errors.Is(err, repository.ErrCouponExhausted) {
+			if errors.Is(err, repository.ErrCouponExhausted) || errors.Is(err, repository.ErrCouponUserLimitReached) {
 				writeCheckoutError(w, err)
 				return
 			}
-			http.Error(w, `{"error":"Discount code is invalid or expired"}`, http.StatusBadRequest)
+			http.Error(w, `{"error":"Discount code is invalid or expired","code":"coupon_invalid"}`, http.StatusBadRequest)
 			return
 		}
 		discountCodeObj = c
@@ -547,10 +547,7 @@ func handleCreateOrder(
 		// P1(c) charge path: the sale applies after campaigns, with
 		// the same shared helper as the display path, so the charged
 		// line equals the displayed variant price.
-		if saleRes, saleAmount := applyVariantSaleToCharge(discounted.Resolution, chosenVariant); saleAmount > 0 {
-			discounted.Resolution = saleRes
-			discounted.DiscountAmount += saleAmount
-		}
+		discounted = applyVariantSaleToCharge(discounted, chosenVariant)
 		// Fix69 follow-up: DiscountResult.Code is set only by
 		// ApplyCodeDiscount, which runs only when the code passed
 		// the lock gate in applyStoreDiscounts (dropshipper store,
@@ -922,12 +919,10 @@ func handleCreateOrder(
 		k := strings.TrimSpace(req.IdempotencyKey)
 		idempotencyPtr = &k
 	}
-	// Fix69 follow-up: record the code on the order only if it
-	// actually applied to at least one line. A lock-dropped code
-	// leaves DiscountCode empty, so the order never claims a code
-	// the customer did not benefit from.
-	if !discountCodeApplied {
-		discountCodeForOrder = ""
+	// The quoted code must still give a saving when the order is priced.
+	if discountCodeObj != nil && !discountCodeApplied {
+		writeCheckoutError(w, repository.ErrCouponInvalid)
+		return
 	}
 	order := domain.Order{
 		ID:                         orderID,

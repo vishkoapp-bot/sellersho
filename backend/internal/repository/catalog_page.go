@@ -15,6 +15,8 @@ import (
 
 var ErrCatalogPriceIndexRequired = errors.New("authoritative catalog price index required for price sorting or filtering")
 
+const sellerWidgetProductClause = `(scope_store.seller_deals_widget_config->'productIds') ? p.id`
+
 type CatalogCandidatePage struct {
 	Keys    []catalogpage.Key
 	HasMore bool
@@ -63,6 +65,9 @@ func (r *CatalogRepository) GetProductCandidatePageTx(ctx context.Context, tx *s
 		position = `sp.position`
 	}
 	where := []string{notSuspendedSupplierClause}
+	if filter.WidgetProductsOnly {
+		where = append(where, sellerWidgetProductClause)
+	}
 	// B1(a) D42 reversal: the is_active gate applies to every scope,
 	// dropshipper assortments included (see priceFilterParts). Only
 	// the owner-gated IncludeInactive carve-out lifts it.

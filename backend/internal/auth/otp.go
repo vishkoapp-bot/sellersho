@@ -20,10 +20,11 @@ import (
 
 var ErrOTPStoreUnavailable = errors.New("OTP reservation unavailable")
 var ErrOTPDeliveryUnknown = errors.New("OTP SMS delivery outcome unknown")
+var ErrOTPDeliveryFailed = errors.New("OTP SMS delivery failed")
 var ErrOTPCooldown = errors.New("OTP resend cooldown is active")
 
 const (
-	loginOTPLifetime          = 2 * time.Minute
+	LoginOTPLifetime          = 2 * time.Minute
 	SupplierMemberOTPLifetime = 5 * time.Minute
 	OTPResendCooldown         = 30 * time.Second
 )
@@ -67,7 +68,12 @@ func (s *OTPService) IsDemoMode() bool {
 // GenerateAndStoreOTP creates a 4-digit code and stores it in Redis with a 2-minute TTL
 func (s *OTPService) GenerateAndStoreOTP(ctx context.Context, mobile string) (string, error) {
 	mobile = phone.Normalize(mobile)
-	return "", s.sendOTP(ctx, mobile, "otp", loginOTPKeys(mobile), 9000, loginOTPLifetime)
+	return "", s.sendOTP(ctx, mobile, "otp", loginOTPKeys(mobile), 9000, LoginOTPLifetime)
+}
+
+// RemainingLoginOTP reads the lifetime without revealing or refreshing the code.
+func (s *OTPService) RemainingLoginOTP(ctx context.Context, mobile string) (time.Duration, error) {
+	return s.redisClient.Client.TTL(ctx, loginOTPKeys(phone.Normalize(mobile))[0]).Result()
 }
 
 // SendSupplierMemberOTP sends a six-digit invitation code to the employee.
@@ -151,7 +157,7 @@ return redis.call('DEL',KEYS[1],KEYS[3])`
 		if status == "unknown" {
 			return fmt.Errorf("%w: %w", ErrOTPDeliveryUnknown, sendErr)
 		}
-		return fmt.Errorf("OTP SMS delivery failed: %w", sendErr)
+		return fmt.Errorf("%w: %w", ErrOTPDeliveryFailed, sendErr)
 	}
 	if s.logSMS != nil {
 		s.logSMS(ctx, mobile, messageType, "sent", ids[0], "")
@@ -162,7 +168,7 @@ return redis.call('DEL',KEYS[1],KEYS[3])`
 
 // VerifyOTP checks if the provided code matches the Redis stored code
 func (s *OTPService) VerifyOTP(ctx context.Context, mobile, inputCode string) bool {
-	verified, err := s.verifyOTP(ctx, loginOTPKeys(phone.Normalize(mobile)), inputCode, loginOTPLifetime)
+	verified, err := s.verifyOTP(ctx, loginOTPKeys(phone.Normalize(mobile)), inputCode, LoginOTPLifetime)
 	return err == nil && verified
 }
 

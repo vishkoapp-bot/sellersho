@@ -48,13 +48,16 @@ func TestStoreWidgetPersistenceAndOwnership(t *testing.T) {
 	defer db.Exec(`DELETE FROM users WHERE id=$1`, owner)
 	defer db.Exec(`DELETE FROM stores WHERE id=$1`, store.ID)
 	var productID string
-	if err := db.QueryRow(`SELECT id FROM products LIMIT 1`).Scan(&productID); err != nil {
+	if err := db.QueryRow(`SELECT id FROM products WHERE is_active AND supplier_base_cost>0 ORDER BY id LIMIT 1`).Scan(&productID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO store_products(store_id, product_id, position) VALUES ($1,$2,0)`, store.ID, productID); err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal(map[string]interface{}{"title": "Widget title", "productIds": []string{productID}, "countdownHours": 24})
+	body, _ := json.Marshal(map[string]interface{}{
+		"title": "Widget title", "productIds": []string{productID}, "countdownHours": 24,
+		"discounts": map[string]int{productID: 10},
+	})
 	for _, test := range []struct {
 		userID string
 		want   int

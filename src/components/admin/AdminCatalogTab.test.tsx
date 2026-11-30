@@ -178,7 +178,7 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
   const secondRow = { ...ROW, id: 'prop-2', title: 'کالای دوم', supplierId: 'sup-2', supplierName: 'شرکت کیان‌تجارت' };
   const activeCatalog = [
     ...Array.from({ length: 11 }, (_, i) => ({ id: 'active-' + i, title: 'کالای منتشرشده ' + i, supplierName: 'تأمین‌کننده دیگر' })),
-    { id: 'active-match', title: 'محصول منتشرشده هدف', supplierId: 'sup-2', supplierName: 'شرکت کیان‌تجارت' },
+    { id: 'active-match', title: 'محصول منتشرشده هدف', supplierId: 'sup-2', supplierName: 'شرکت تأمین کیان‌تجارت' },
   ];
   let rows = [ROW, secondRow];
   const initialFields = [
@@ -258,11 +258,11 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     await page.waitForFunction(() => document.getElementById('root')?.textContent?.includes('کالای تست'));
     const active = '[aria-labelledby="admin-active-catalog"]';
     await page.waitForFunction(selector => document.querySelectorAll(selector + ' article').length === 10, {}, active);
-    await page.type('input[aria-label="جستجوی کاتالوگ فعال"]', 'كيان تجارت');
+    await page.type('input[aria-label="جستجوی کاتالوگ فعال"]', 'تامين كيان تجارت');
     await page.waitForFunction(selector => {
       const articles = document.querySelectorAll(selector + ' article');
       return articles.length === 1 && articles[0].textContent?.includes('محصول منتشرشده هدف') &&
-        articles[0].textContent.includes('شرکت کیان‌تجارت');
+        articles[0].textContent.includes('شرکت تأمین کیان‌تجارت');
     }, {}, active);
     assert.ok(await page.$('button[aria-label="بازبینی کالای تست"]'), 'a proposal should have one explicit review button');
     assert.equal(await page.$$eval('article button', buttons => buttons.filter(button => button.closest('article')?.textContent?.includes('کالای تست')).length), 1);

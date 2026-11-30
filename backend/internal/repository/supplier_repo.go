@@ -1318,10 +1318,11 @@ func (r *SupplierRepository) GetSupplierProposals(ctx context.Context, supplierI
 // query, which filtered on an empty supplier id and could never return rows.
 func (r *SupplierRepository) GetAllProposals(ctx context.Context) ([]map[string]interface{}, error) {
 	query := `
-		SELECT id, target_id, title, requested_data, requested_by, status, rejection_reason, created_at, reviewed_at
-		FROM pending_approvals
-		WHERE entity_type = 'proposed_product'
-		ORDER BY created_at DESC
+		SELECT p.id, p.requested_data, p.requested_by, s.name, p.status, p.rejection_reason, p.created_at, p.reviewed_at
+		FROM pending_approvals p
+		LEFT JOIN suppliers s ON s.id = p.requested_by
+		WHERE p.entity_type = 'proposed_product'
+		ORDER BY p.created_at DESC
 	`
 	rows, err := r.db.QueryContext(ctx, query)
 	if err != nil {
@@ -1331,13 +1332,13 @@ func (r *SupplierRepository) GetAllProposals(ctx context.Context) ([]map[string]
 
 	var result []map[string]interface{}
 	for rows.Next() {
-		var id, targetID, title, requestedBy, status string
+		var id, requestedBy, status string
 		var rawData []byte
-		var rejectionReason sql.NullString
+		var supplierName, rejectionReason sql.NullString
 		var createdAt time.Time
 		var reviewedAt *time.Time
 
-		if err := rows.Scan(&id, &targetID, &title, &rawData, &requestedBy, &status, &rejectionReason, &createdAt, &reviewedAt); err != nil {
+		if err := rows.Scan(&id, &rawData, &requestedBy, &supplierName, &status, &rejectionReason, &createdAt, &reviewedAt); err != nil {
 			return nil, err
 		}
 
@@ -1348,6 +1349,10 @@ func (r *SupplierRepository) GetAllProposals(ctx context.Context) ([]map[string]
 		}
 		parsedData["proposal_id"] = id
 		parsedData["id"] = id
+		if name := strings.TrimSpace(supplierName.String); name != "" {
+			parsedData["supplierName"] = name
+			parsedData["supplierId"] = requestedBy
+		}
 		parsedData["status"] = status
 		parsedData["created_at"] = createdAt
 		if rejectionReason.Valid {
@@ -1362,7 +1367,7 @@ func (r *SupplierRepository) GetAllProposals(ctx context.Context) ([]map[string]
 	if result == nil {
 		result = []map[string]interface{}{}
 	}
-	return result, nil
+	return result, rows.Err()
 }
 
 // ApproveProposal approves a proposal and inserts it into products catalog

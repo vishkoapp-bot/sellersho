@@ -170,7 +170,7 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
   const outputs = (Array.isArray(styles) ? styles : [styles]).flatMap(result => 'output' in result ? result.output : []);
   const css = outputs.find(output => output.type === 'asset' && output.fileName.endsWith('.css'));
   assert.ok(css && css.type === 'asset');
-  const secondRow = { ...ROW, id: 'prop-2', title: 'کالای دوم', supplierId: 'sup-2', supplierName: 'تأمین‌کننده دوم' };
+  const secondRow = { ...ROW, id: 'prop-2', title: 'کالای دوم', supplierId: 'sup-2', supplierName: 'شرکت کیان‌تجارت' };
   let rows = [ROW, secondRow];
   const initialFields = [
     { field_key: '/title', decision: 'pending', reason: '', value_hash: 'title-hash', value: ROW.title },
@@ -248,7 +248,12 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     await page.waitForFunction(() => document.getElementById('root')?.textContent?.includes('کالای تست'));
     assert.ok(await page.$('button[aria-label="بازبینی کالای تست"]'), 'a proposal should have one explicit review button');
     assert.equal(await page.$$eval('article button', buttons => buttons.filter(button => button.closest('article')?.textContent?.includes('کالای تست')).length), 1);
-    await page.type('input[aria-label="جستجوی صف بازبینی"]', '123');
+    const search = 'input[aria-label="جستجوی صف بازبینی"]';
+    await page.type(search, 'كيان تجارت');
+    await page.waitForFunction(() => !!document.querySelector('button[aria-label="بازبینی کالای دوم"]') &&
+      !document.querySelector('button[aria-label="بازبینی کالای تست"]'));
+    await page.$eval(search, input => (input as HTMLInputElement).select());
+    await page.type(search, '123');
     await page.select('select[aria-label="فیلتر تأمین‌کننده"]', ROW.supplierId);
     await page.waitForFunction(() => !document.querySelector('button[aria-label="بازبینی کالای دوم"]'));
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);

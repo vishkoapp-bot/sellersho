@@ -3,9 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/drup/platform/internal/repository"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/drup/platform/internal/repository"
 )
 
 func TestAdminProposalQueueReadsSupplierSubmissions(t *testing.T) {
@@ -29,6 +30,9 @@ func TestAdminProposalQueueReadsSupplierSubmissions(t *testing.T) {
 	}
 	for _, row := range rows {
 		if row["id"] == id {
+			if row["supplierId"] != fixture.supplier || row["supplierName"] != "Audit supplier" {
+				t.Fatalf("admin queue did not return the registered supplier id and name: %v, %v", row["supplierId"], row["supplierName"])
+			}
 			return
 		}
 	}

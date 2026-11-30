@@ -10,6 +10,7 @@ import { useProducts } from '../../context/ProductContext';
 import type { Product, ProposedProduct } from '../../types';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { ArrowLeft, Eye, Package, RefreshCw, Search } from 'lucide-react';
+import { normalizePersianText } from '../../utils/routing';
 
 type ProposalFilter = ProposedProduct['status'] | 'all';
 type QueueProposal = ProposedProduct & Partial<Pick<AdminProposal, 'variants'>>;
@@ -21,6 +22,7 @@ const proposalStatus = {
 const secondaryButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50';
 const primaryButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-deep px-3 py-2 text-sm font-bold text-white hover:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand';
 const filterControl = 'min-h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-800 focus-visible:outline-2 focus-visible:outline-brand sm:text-sm';
+const normalizeQueueSearch = (value: string) => normalizePersianText(value).toLowerCase().replace(/[\s\u200c]+/g, ' ').trim();
 
 export const AdminCatalogTab: React.FC = () => {
   const {
@@ -117,13 +119,14 @@ export const AdminCatalogTab: React.FC = () => {
   const filtersActive = searchQuery.trim() !== '' || supplierFilter !== 'all' || statusFilter !== 'pending';
   const clearFilters = () => { setSearchQuery(''); setSupplierFilter('all'); setStatusFilter('pending'); };
 
-  const searchTerm = searchQuery.trim().toLowerCase();
+  const searchTerm = normalizeQueueSearch(searchQuery);
   const matchingProposals = proposedProducts.filter((p) => {
     if (statusFilter !== 'all' && p.status !== statusFilter) return false;
     if (supplierFilter !== 'all' && p.supplierId !== supplierFilter) return false;
     if (!searchTerm) return true;
     const variantIds = (p.variants ?? []).map(v => String(v.id ?? v.sku ?? '')).join(' ');
-    return [p.title, p.barcode, p.supplierName, p.category, variantIds].some(value => value?.toLowerCase().includes(searchTerm));
+    return [p.title, p.barcode, p.supplierName, p.supplierId, p.category, variantIds]
+      .some(value => value && normalizeQueueSearch(value).includes(searchTerm));
   });
 
   // A queue proposal and its catalog product have different ids; match on

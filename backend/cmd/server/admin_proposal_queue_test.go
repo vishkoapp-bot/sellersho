@@ -38,3 +38,38 @@ func TestAdminProposalQueueReadsSupplierSubmissions(t *testing.T) {
 	}
 	t.Fatal("supplier submission missing from admin queue")
 }
+
+func TestAdminActiveCatalogReturnsSupplierNamesForPublishedProducts(t *testing.T) {
+	db := supplierFlowDB(t)
+	fixture := supplierFlowSeed(t, db)
+	readCatalog := func() []struct{ ID, SupplierID, SupplierName string } {
+		t.Helper()
+		w := httptest.NewRecorder()
+		wr69AdminProducts(w, httptest.NewRequest("GET", "/api/v1/admin/products/active-catalog", nil), db)
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		var rows []struct{ ID, SupplierID, SupplierName string }
+		if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	found := false
+	for _, row := range readCatalog() {
+		if row.ID == fixture.product {
+			found = row.SupplierID == fixture.supplier && row.SupplierName == "Audit supplier"
+		}
+	}
+	if !found {
+		t.Fatal("published product and its registered supplier name missing from active catalog")
+	}
+	if _, err := db.Exec(`UPDATE products SET is_active = FALSE WHERE id = $1`, fixture.product); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range readCatalog() {
+		if row.ID == fixture.product {
+			t.Fatal("inactive product is visible in the active catalog")
+		}
+	}
+}

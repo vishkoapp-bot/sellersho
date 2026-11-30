@@ -71,6 +71,11 @@ test('D2 dedupe, stale-while-revalidate, focus debounce and timeout error', { ti
     } catch { /* client aborted (timeout path) — nothing to do */ }
   };
   const server = createServer((req, res) => {
+    if (req.url === '/api/v1/admin/products/active-catalog') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end('[]');
+      return;
+    }
     if (req.url === '/api/v1/admin/products/proposals') {
       proposalRequests++;
       if (mode === 'hold') { held.push(res); return; }
@@ -102,7 +107,7 @@ test('D2 dedupe, stale-while-revalidate, focus debounce and timeout error', { ti
     await page.goto(url);
     await waitFor(() => proposalRequests >= 1);
     assert.equal(proposalRequests, 1);
-    assert.match(await text(page), /در حال دریافت درخواست‌ها…/);
+    await page.waitForFunction(() => document.getElementById('root')?.textContent?.includes('در حال دریافت درخواست‌ها…'));
     await page.evaluate(() => { for (let i = 0; i < 3; i++) window.dispatchEvent(new Event('focus')); });
     await new Promise((r) => setTimeout(r, 500));
     assert.equal(proposalRequests, 1, 'focus storm within 10 s must not refetch');
@@ -171,6 +176,10 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
   const css = outputs.find(output => output.type === 'asset' && output.fileName.endsWith('.css'));
   assert.ok(css && css.type === 'asset');
   const secondRow = { ...ROW, id: 'prop-2', title: 'کالای دوم', supplierId: 'sup-2', supplierName: 'شرکت کیان‌تجارت' };
+  const activeCatalog = [
+    ...Array.from({ length: 11 }, (_, i) => ({ id: 'active-' + i, title: 'کالای منتشرشده ' + i, supplierName: 'تأمین‌کننده دیگر' })),
+    { id: 'active-match', title: 'محصول منتشرشده هدف', supplierId: 'sup-2', supplierName: 'شرکت کیان‌تجارت' },
+  ];
   let rows = [ROW, secondRow];
   const initialFields = [
     { field_key: '/title', decision: 'pending', reason: '', value_hash: 'title-hash', value: ROW.title },
@@ -195,6 +204,7 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     const path = req.url ?? '';
     res.setHeader('Content-Type', 'application/json');
     if (path === '/api/v1/admin/products/proposals') return res.end(JSON.stringify(rows));
+    if (path === '/api/v1/admin/products/active-catalog') return res.end(JSON.stringify(activeCatalog));
     if (path.startsWith('/api/v1/admin/product-field-reviews/')) {
       const proposal = rows.find(row => path.endsWith(`/${row.id}`));
       if (req.method === 'PUT') {
@@ -246,6 +256,14 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     await page.setViewport({ width: 320, height: 568, isMobile: true, hasTouch: true });
     await page.goto(`http://127.0.0.1:${address.port}`);
     await page.waitForFunction(() => document.getElementById('root')?.textContent?.includes('کالای تست'));
+    const active = '[aria-labelledby="admin-active-catalog"]';
+    await page.waitForFunction(selector => document.querySelectorAll(selector + ' article').length === 10, {}, active);
+    await page.type('input[aria-label="جستجوی کاتالوگ فعال"]', 'كيان تجارت');
+    await page.waitForFunction(selector => {
+      const articles = document.querySelectorAll(selector + ' article');
+      return articles.length === 1 && articles[0].textContent?.includes('محصول منتشرشده هدف') &&
+        articles[0].textContent.includes('شرکت کیان‌تجارت');
+    }, {}, active);
     assert.ok(await page.$('button[aria-label="بازبینی کالای تست"]'), 'a proposal should have one explicit review button');
     assert.equal(await page.$$eval('article button', buttons => buttons.filter(button => button.closest('article')?.textContent?.includes('کالای تست')).length), 1);
     const search = 'input[aria-label="جستجوی صف بازبینی"]';

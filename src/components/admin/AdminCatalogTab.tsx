@@ -14,6 +14,7 @@ import { normalizePersianText } from '../../utils/routing';
 
 type ProposalFilter = ProposedProduct['status'] | 'all';
 type QueueProposal = ProposedProduct & Partial<Pick<AdminProposal, 'variants'>>;
+type ActiveCatalogProduct = Pick<Product, 'id' | 'title' | 'category' | 'image' | 'isOriginal' | 'supplierId' | 'supplierName'>;
 const proposalStatus = {
   pending: { label: 'در انتظار بررسی', className: 'bg-amber-50 text-amber-900' },
   approved: { label: 'تأییدشده', className: 'bg-emerald-50 text-emerald-800' },
@@ -89,10 +90,29 @@ export const AdminCatalogTab: React.FC = () => {
     finally { if (inFlightRef.current?.id === id) { inFlightRef.current = null; setLoading(false); } }
   };
   const [inspectingItem, setInspectingItem] = useState<ProposedProduct | null>(null);
-  const [pendingOriginality, setPendingOriginality] = useState<Product | null>(null);
+  const [pendingOriginality, setPendingOriginality] = useState<ActiveCatalogProduct | null>(null);
   const [publishedIds, setPublishedIds] = useState<Set<string>>(() => new Set());
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogLimit, setCatalogLimit] = useState(10);
+  const [activeCatalog, setActiveCatalog] = useState<ActiveCatalogProduct[]>([]);
+  const [activeCatalogLoading, setActiveCatalogLoading] = useState(false);
+  const [activeCatalogError, setActiveCatalogError] = useState(false);
+  const [catalogRevision, setCatalogRevision] = useState(0);
+  useEffect(() => {
+    if (isMockMode() || !authToken) return;
+    const controller = new AbortController();
+    setActiveCatalogLoading(true);
+    setActiveCatalogError(false);
+    apiRequest<ActiveCatalogProduct[]>('/admin/products/active-catalog', { auth: true, signal: controller.signal })
+      .then(items => {
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(items)) throw new Error('Invalid active catalog response');
+        setActiveCatalog(items);
+      })
+      .catch(() => { if (!controller.signal.aborted) setActiveCatalogError(true); })
+      .finally(() => { if (!controller.signal.aborted) setActiveCatalogLoading(false); });
+    return () => controller.abort();
+  }, [authToken, catalogRevision]);
   const queueHeading = useRef<HTMLHeadingElement>(null);
   // Pause the 30 s auto-refresh while a review modal / confirm dialog is open,
   // so the list never reorders under the reviewer.
@@ -131,13 +151,14 @@ export const AdminCatalogTab: React.FC = () => {
 
   // A queue proposal and its catalog product have different ids; match on
   // the proposal's productId when the server sent one, else on exact title.
-  const findCatalogProduct = (item: ProposedProduct) => products.find(p => (item.productId && p.id === item.productId) || p.title === item.title);
+  const catalogProducts = isMockMode() ? products : activeCatalog;
+  const findCatalogProduct = (item: ProposedProduct) => catalogProducts.find(p => (item.productId && p.id === item.productId) || p.title === item.title);
   const viewCatalogProduct = (item: ProposedProduct) => {
     const product = findCatalogProduct(item);
     if (!product) { error('این کالا هنوز در فهرست کاتالوگ دیده نمی‌شود؛ «به‌روزرسانی صف بازبینی» را بزنید و دوباره تلاش کنید.'); return; }
     setActiveView('product_detail', { productId: product.id });
   };
-  const isFreshlyApprovedProduct = (product: Product) => proposedProducts.some(q => {
+  const isFreshlyApprovedProduct = (product: ActiveCatalogProduct) => proposedProducts.some(q => {
     const matches = (q.productId && q.productId === product.id) || q.title === product.title;
     if (!matches) return false;
     if (publishedIds.has(q.id)) return true;
@@ -151,7 +172,10 @@ export const AdminCatalogTab: React.FC = () => {
     if (inspectingItem && status) {
       const { id } = inspectingItem;
       setServerProposals(rows => rows.map(row => row.id === id ? { ...row, status } : row));
-      if (status === 'approved') setPublishedIds(ids => new Set(ids).add(id));
+      if (status === 'approved') {
+        setPublishedIds(ids => new Set(ids).add(id));
+        setCatalogRevision(revision => revision + 1);
+      }
     }
     void refreshProposals({ afterDecision: true });
     void fetchProducts().catch(() => {});
@@ -160,14 +184,11 @@ export const AdminCatalogTab: React.FC = () => {
     if (isMockMode()) rejectProposedProduct(item, reason);
     else await adminApi.reviewApproval(item.id, { status: 'rejected', rejectionReason: reason });
   };
-  // Catalog list keeps the server's order (newest first: the API returns
-  // the just-approved product first) and is only filtered by search.
-  const filteredCatalog = catalogSearch.trim()
-    ? products.filter((p) => {
-        const q = catalogSearch.trim().toLowerCase();
-        return p.title.toLowerCase().includes(q) || (p.category || '').toLowerCase().includes(q) || (p.supplierName || '').toLowerCase().includes(q);
-      })
-    : products;
+  const catalogTerm = normalizeQueueSearch(catalogSearch);
+  const filteredCatalog = catalogTerm
+    ? catalogProducts.filter(product => [product.title, product.category, product.supplierName, product.supplierId]
+      .some(value => value && normalizeQueueSearch(value).includes(catalogTerm)))
+    : catalogProducts;
   const visibleCatalog = filteredCatalog.slice(0, catalogLimit);
 
   return (
@@ -277,7 +298,12 @@ export const AdminCatalogTab: React.FC = () => {
         </div>
 
         <div className="space-y-2">
-          {visibleCatalog.length === 0 && <p className="rounded-xl bg-slate-50 p-4 text-center text-sm text-slate-600">موردی با این جستجو در کاتالوگ نیست.</p>}
+          {activeCatalogLoading && <p role="status" className="text-sm text-slate-600">در حال دریافت کاتالوگ فعال…</p>}
+          {activeCatalogError && <div role="alert" className="flex items-center gap-2 text-sm text-rose-800">
+            دریافت کاتالوگ کامل نشد.
+            <button type="button" className={secondaryButton} onClick={() => setCatalogRevision(revision => revision + 1)}>تلاش دوباره</button>
+          </div>}
+          {!activeCatalogLoading && !activeCatalogError && visibleCatalog.length === 0 && <p className="rounded-xl bg-slate-50 p-4 text-center text-sm text-slate-600">موردی با این جستجو در کاتالوگ نیست.</p>}
           {visibleCatalog.map(product => {
             const original = product.isOriginal !== false;
             const fresh = isFreshlyApprovedProduct(product);
@@ -287,6 +313,7 @@ export const AdminCatalogTab: React.FC = () => {
                   <img src={product.image} alt="" loading="lazy" className="size-10 shrink-0 rounded-lg border border-slate-200 bg-white object-cover" />
                   <div className="min-w-0">
                     <h3 className="text-sm font-bold leading-6 [overflow-wrap:anywhere]">{product.title}</h3>
+                    {product.supplierName && <p className="text-xs leading-5 text-slate-600 [overflow-wrap:anywhere]">{product.supplierName}</p>}
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       <span className={'rounded-full px-2 py-0.5 text-xs font-bold ' + (original ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-100 text-amber-900')}>
                         {original ? 'اصل' : 'غیر اصل (های‌کپی)'}
@@ -332,7 +359,9 @@ export const AdminCatalogTab: React.FC = () => {
           <p className="text-sm leading-7 text-slate-700">وضعیت اصالت «{pendingOriginality.title}» به «{pendingOriginality.isOriginal !== false ? 'غیر اصل (های‌کپی)' : 'اصل'}» تغییر کند؟ این وضعیت در همهٔ ویترین‌ها نمایش داده می‌شود.</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" onClick={() => {
-              toggleProductOriginality(pendingOriginality.id, pendingOriginality.isOriginal === false);
+              const { id, isOriginal } = pendingOriginality;
+              toggleProductOriginality(id, isOriginal === false);
+              setActiveCatalog(items => items.map(item => item.id === id ? { ...item, isOriginal: isOriginal === false } : item));
               success('وضعیت اصالت کالا تغییر کرد.');
               setPendingOriginality(null);
             }} className={primaryButton}>تأیید تغییر</button>

@@ -35,6 +35,18 @@ test('the desktop banner fills the width of the homepage and its own frame', asy
   });
 });
 
+test('managed and branded banners reserve the same height for the hero frame', async () => {
+  const heights: number[] = [];
+  for (const route of ['/', '/?editorial']) {
+    await visit(route, 1024, async page => {
+      await page.waitForSelector('.central-hero-banner', { visible: true });
+      await page.evaluate(() => document.fonts.ready);
+      heights.push(await page.$eval('.central-hero-media', media => media.getBoundingClientRect().height));
+    });
+  }
+  assert.equal(heights[0], heights[1]);
+});
+
 test('the mobile homepage starts with the managed banner and accessible shopping actions', async () => {
   await visit('/', 320, async page => {
     await page.waitForSelector('.central-hero-banner', { visible: true });

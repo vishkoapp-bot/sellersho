@@ -92,10 +92,13 @@
 
 .central-pdp-title {
   color: var(--pdp-ink);
-  font-size: var(--shop-page-title, 1.5rem);
+  font-size: clamp(1.45rem, 3.6vw, 2.65rem);
   font-weight: 850;
-  line-height: 1.5;
+  line-height: 1.36;
+  padding-inline-start: .58em;
+  border-inline-start: 2px solid var(--ui-brass, #a37c47);
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 .central-pdp-intro nav button {
@@ -121,14 +124,14 @@
 .central-pdp-gallery-card {
   padding: clamp(.55rem, 1vw, 1rem);
   border: 1px solid var(--pdp-line);
-  border-radius: var(--shop-radius-lg, 24px);
-  background: #f0eee5;
+  border-radius: var(--shop-radius, 12px);
+  background: #fcfbf7;
 }
 
 .central-pdp-gallery-frame {
   border: 0;
   box-shadow: none;
-  border-radius: .85rem;
+  border-radius: var(--ui-control-radius, 8px);
 }
 
 .central-pdp-gallery-frame img {
@@ -160,6 +163,7 @@
   display: grid;
   gap: 1.15rem;
   padding: clamp(1rem, 2vw, 1.5rem);
+  border-radius: var(--shop-radius, 12px);
 }
 
 .central-pdp-price {
@@ -177,6 +181,7 @@
 
 .central-pdp-price strong {
   display: block;
+  color: var(--pdp-forest);
   font-size: clamp(1.4rem, 3vw, 2.2rem);
   font-weight: 850;
   font-variant-numeric: tabular-nums;

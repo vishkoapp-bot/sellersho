@@ -2,6 +2,8 @@
   --ui-ink: #172d26;
   --ui-accent: #164638;
   --ui-accent-hover: #0e392c;
+  --ui-accent-dark: #12382d;
+  --ui-brass: #a37c47;
   --ui-muted: #4f6359;
   --ui-line: #dce3d9;
   --ui-paper: #fff;
@@ -85,11 +87,6 @@
   border: 1px solid var(--ui-line);
   border-radius: var(--ui-surface-radius);
   background: var(--ui-paper);
-}
-
-.panel-next-step {
-  border-inline-start: 3px solid var(--ui-accent);
-  background: var(--ui-tint);
 }
 
 .panel-sidebar {

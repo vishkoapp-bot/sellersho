@@ -48,16 +48,18 @@ export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary' }> = ({ posi
   if (position === 'hero') return (
     <section className="central-hero" aria-labelledby="central-home-title">
       <h1 id="central-home-title" className="sr-only">فروشگاه آنلاین سلرشو</h1>
-      <div className="central-hero-media">
-        <img className="central-hero-fallback" src="/storefront/central-hero.webp"
-          srcSet="/storefront/central-hero-small.webp 640w, /storefront/central-hero.webp 1200w"
-          sizes="(min-width: 1352px) 1280px, 94vw" alt="" width="1200" height="800" fetchPriority="high" decoding="async" />
-        {banner && <img key={banner.id} className={editorialHero ? 'central-hero-banner central-hero-banner--editorial' : 'central-hero-banner'} src={banner.imageUrl.trim()}
-          alt={editorialHero ? '' : [title, banner.subtitle?.trim()].filter(Boolean).join('، ') || 'بنر فروشگاه سلرشو'}
-          fetchPriority="high" decoding="async" onError={() => {
-            setBanners(current => current.filter(item => item.id !== banner.id));
-            setIndex(current => Math.min(current, Math.max(0, banners.length - 2)));
-          }} />}
+      <div className="central-hero-media" data-editorial={editorialHero ? '' : undefined}>
+        <div className="central-hero-art">
+          <img className="central-hero-fallback" src="/storefront/central-hero.webp"
+            srcSet="/storefront/central-hero-small.webp 640w, /storefront/central-hero.webp 1200w"
+            sizes="(min-width: 1352px) 1280px, 94vw" alt="" width="1200" height="800" fetchPriority="high" decoding="async" />
+          {banner && <img key={banner.id} className={editorialHero ? 'central-hero-banner central-hero-banner--editorial' : 'central-hero-banner'} src={banner.imageUrl.trim()}
+            alt={editorialHero ? '' : [title, banner.subtitle?.trim()].filter(Boolean).join('، ') || 'بنر فروشگاه سلرشو'}
+            fetchPriority="high" decoding="async" onError={() => {
+              setBanners(current => current.filter(item => item.id !== banner.id));
+              setIndex(current => Math.min(current, Math.max(0, banners.length - 2)));
+            }} />}
+        </div>
         {editorialHero && <div className="central-hero-caption" aria-live="polite">
           <h2>{title}</h2>
           {banner.subtitle && <p>{banner.subtitle}</p>}

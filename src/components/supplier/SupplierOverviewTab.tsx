@@ -73,27 +73,27 @@ function GettingStarted({ products, ...navigation }: OverviewNavigation & { prod
   }
   const [next, ...remaining] = steps;
   if (!next) {
-    return <p className="flex items-center gap-2 px-1 text-sm font-bold text-emerald-800"><Check aria-hidden="true" className="size-4 shrink-0" /> راه‌اندازی حساب کامل است</p>;
+    return <p className="business-overview-complete"><Check aria-hidden="true" className="size-4 shrink-0" /> راه‌اندازی حساب کامل است</p>;
   }
   return (
-    <section aria-labelledby="supplier-next-title" className="panel-next-step panel-surface p-4 sm:p-5">
-      <p className="text-xs font-bold text-brand-deep">قدم بعدی راه‌اندازی</p>
+    <section aria-labelledby="supplier-next-title" className="business-overview-next">
+      <p className="business-overview-kicker">قدم بعدی راه‌اندازی</p>
       <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h2 id="supplier-next-title" className="text-base font-extrabold text-slate-900">{next.title}</h2>
-          <p className="mt-1 text-sm leading-6 text-slate-700">{next.detail}</p>
+          <h2 id="supplier-next-title">{next.title}</h2>
+          <p className="business-overview-next-copy">{next.detail}</p>
         </div>
-        <OverviewLink {...navigation} {...next} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand-deep px-4 text-sm font-bold text-white hover:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+        <OverviewLink {...navigation} {...next} className="business-overview-next-action">
           {next.action}<ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
         </OverviewLink>
       </div>
       {remaining.length > 0 && (
-        <details className="group mt-3 border-t border-brand-border">
+        <details className="group business-overview-next-more">
           <summary className={summaryClass}><ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" /> {toPersianDigits(remaining.length)} کار دیگر برای راه‌اندازی</summary>
           <ul className="divide-y divide-brand-border">
             {remaining.map(step => (
               <li key={step.title} className="flex flex-wrap items-center justify-between gap-2 py-1">
-                <span className="text-sm text-slate-700">{step.title}</span>
+                <span className="text-sm">{step.title}</span>
                 <OverviewLink {...navigation} {...step}>{step.action}</OverviewLink>
               </li>
             ))}
@@ -111,7 +111,11 @@ function OverviewNumbers({ products, ...navigation }: OverviewNavigation & { pro
   const report = useSupplierResource(supplierApi.getSalesReport);
   const balance = useSupplierResource(supplierApi.getSettlementBalance);
   const activeProducts = (products.data ?? []).filter(isSupplierProductActive);
-  const stock = [...activeProducts].sort((a, b) => (a.stock ?? 0) - (b.stock ?? 0)).slice(0, 5);
+  const stock = activeProducts.flatMap(product => {
+    const units = product.stock;
+    return units != null && Number.isFinite(units) ? [{ product, units }] : [];
+  }).sort((a, b) => a.units - b.units).slice(0, 5);
+  const stockScale = stock.at(-1)?.units ?? 0;
   return (
     <div className="space-y-4 border-t border-slate-100 pt-3">
       <SupplierResourceState loading={products.loading || report.loading || balance.loading} error={products.error || report.error || balance.error} retry={() => {
@@ -119,34 +123,38 @@ function OverviewNumbers({ products, ...navigation }: OverviewNavigation & { pro
         if (report.error) void report.reload();
         if (balance.error) void balance.reload();
       }} />
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-4 text-sm sm:grid-cols-3">
-        {[
-          ['کالاهای فعال', products.data ? toPersianDigits(activeProducts.length) : undefined],
-          ['سفارش‌های پرداخت‌شده', report.data ? toPersianDigits(report.data.orders_count) : undefined],
-          ['واحدهای فروخته‌شده', report.data ? toPersianDigits(report.data.items_sold) : undefined],
-          ['فروش پرداخت‌شده (مبلغ پایه)', report.data ? `${formatPrice(report.data.total_revenue)} تومان` : undefined],
-          ['موجودی قابل برداشت', balance.data ? `${formatPrice(balance.data.available)} تومان` : undefined],
-        ].filter(([, value]) => value !== undefined).map(([label, value]) => (
-          <div key={label} className="min-w-0 rounded-lg bg-slate-50 px-3 py-2">
-            <dt className="text-xs leading-5 text-slate-600">{label}</dt>
-            <dd className="break-words font-extrabold tabular-nums text-slate-900">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      {stock.length > 0 && (
-        <section aria-label="کالاها با کمترین موجودی ثبت‌شده">
-          <h3 className="font-bold text-slate-800">کالاها با کمترین موجودی ثبت‌شده</h3>
-          <ul className="mt-2 divide-y divide-slate-200">
-            {stock.map(product => (
-              <li key={product.id} className="flex items-start justify-between gap-3 py-2 text-sm">
-                <span className="min-w-0 break-words text-slate-800">{product.title}</span>
-                <span className={`shrink-0 tabular-nums ${product.stock ? 'text-slate-700' : 'font-bold text-rose-800'}`}>{toPersianDigits(product.stock ?? 0)} عدد</span>
-              </li>
-            ))}
-          </ul>
-          <OverviewLink {...navigation} tab="inventory">دیدن موجودی همهٔ کالاها <ChevronLeft aria-hidden="true" className="size-4" /></OverviewLink>
-        </section>
-      )}
+      <div className="business-overview-supplier-data">
+        <dl className="business-overview-metrics grid grid-cols-2 content-start gap-x-3 gap-y-4 text-sm">
+          {[
+            ['کالاهای فعال', products.data ? toPersianDigits(activeProducts.length) : undefined],
+            ['سفارش‌های پرداخت‌شده', report.data ? toPersianDigits(report.data.orders_count) : undefined],
+            ['واحدهای فروخته‌شده', report.data ? toPersianDigits(report.data.items_sold) : undefined],
+            ['فروش پرداخت‌شده (مبلغ پایه)', report.data ? `${formatPrice(report.data.total_revenue)} تومان` : undefined],
+            ['موجودی قابل برداشت', balance.data ? `${formatPrice(balance.data.available)} تومان` : undefined],
+          ].filter(([, value]) => value !== undefined).map(([label, value]) => (
+            <div key={label} className="min-w-0 py-1">
+              <dt className="text-xs leading-5 text-slate-600">{label}</dt>
+              <dd className="break-words font-extrabold tabular-nums text-slate-900">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {stock.length > 0 && (
+          <section aria-labelledby="supplier-lowest-stock">
+            <h3 id="supplier-lowest-stock" className="font-bold text-slate-800">کالاها با کمترین موجودی ثبت‌شده</h3>
+            {stockScale > 0 && <p className="mt-1 text-xs text-slate-600">مقیاس نمودار تا {toPersianDigits(stockScale)} عدد، بیشترین موجودی در این فهرست</p>}
+            <ul className="mt-2 divide-y divide-slate-200">
+              {stock.map(({ product, units }) => (
+                <li key={product.id} className="business-overview-stock-row py-2 text-sm">
+                  <span className="min-w-0 break-words text-slate-800">{product.title}</span>
+                  <bdi className={`shrink-0 tabular-nums ${units > 0 ? 'text-slate-700' : 'font-bold text-rose-800'}`}>{toPersianDigits(units)} عدد</bdi>
+                  {stockScale > 0 && <span className="business-overview-stock-bar" aria-hidden="true"><span style={{ inlineSize: `${(Math.max(0, units) / stockScale) * 100}%` }} /></span>}
+                </li>
+              ))}
+            </ul>
+            <OverviewLink {...navigation} tab="inventory">دیدن موجودی همهٔ کالاها <ChevronLeft aria-hidden="true" className="size-4" /></OverviewLink>
+          </section>
+        )}
+      </div>
     </div>
   );
 }
@@ -162,13 +170,15 @@ export function SupplierOverviewTab(navigation: OverviewNavigation) {
     { icon: CircleAlert, label: 'مغایرت‌های نیازمند پاسخ', count: counts.data?.discrepancies, tab: 'discrepancies', destination: 'awaiting-response' },
   ] as const;
   return (
-    <div className="space-y-4">
-      <PanelWorkQueue items={workItems.map(({ tab, destination, ...item }) => ({
-        ...item, href: navigation.sectionHref(tab, destination), open: () => navigation.onNavigateTab(tab, destination),
-      }))} loading={counts.loading} error={counts.error} retry={counts.reload} />
-      <GettingStarted {...navigation} products={products} />
+    <div className="business-overview">
+      <div className="business-overview-lead">
+        <PanelWorkQueue items={workItems.map(({ tab, destination, ...item }) => ({
+          ...item, href: navigation.sectionHref(tab, destination), open: () => navigation.onNavigateTab(tab, destination),
+        }))} loading={counts.loading} error={counts.error} retry={counts.reload} />
+        <GettingStarted {...navigation} products={products} />
+      </div>
 
-      <section aria-labelledby="supplier-quick-actions" className="panel-surface p-4 sm:p-5">
+      <section aria-labelledby="supplier-quick-actions" className="business-overview-actions">
         <h2 id="supplier-quick-actions" className="text-base font-extrabold text-slate-900">کارهای پرکاربرد</h2>
         <ul className="mt-2 grid gap-1 sm:grid-cols-3">
           {[
@@ -177,7 +187,7 @@ export function SupplierOverviewTab(navigation: OverviewNavigation) {
             { tab: 'settlement', title: 'تسویه‌حساب', icon: Wallet },
           ].map(({ tab, title, icon: Icon }) => (
             <li key={tab} className="min-w-0">
-              <OverviewLink {...navigation} tab={tab} className={`${linkClass} w-full justify-between border border-transparent hover:border-brand-border`}>
+              <OverviewLink {...navigation} tab={tab} className={`${linkClass} w-full justify-between`}>
                 <Icon aria-hidden="true" className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1">{title}</span>
                 <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
@@ -187,7 +197,7 @@ export function SupplierOverviewTab(navigation: OverviewNavigation) {
         </ul>
       </section>
 
-      <details className="group rounded-2xl border border-slate-200 bg-white px-4 py-1 sm:px-5" onToggle={event => {
+      <details className="business-overview-report panel-surface group px-4 py-1 sm:px-5" onToggle={event => {
         if (event.currentTarget.open) setShowNumbers(true);
       }}>
         <summary className={summaryClass}>

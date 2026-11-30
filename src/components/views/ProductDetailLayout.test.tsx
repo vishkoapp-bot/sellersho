@@ -173,15 +173,23 @@ for (const scope of ['/store/batch-eight-store']) {
   });
 }
 
-test('add-to-cart toast stays above the open drawer totals', async () => {
+test('mobile add-to-cart toast leaves the open drawer close button tappable', async () => {
   await visit('/product/batch8-product-0', 390, async page => {
     await clickText(page, 'افزودن به سبد');
     await waitText(page, 'به سبد خرید افزوده شد');
     await clickText(page, 'مشاهدهٔ سبد خرید');
     await page.waitForSelector('[data-toast-stack]', { visible: true });
     await page.waitForFunction(() => ['جمع کالاها', 'مبلغ قابل پرداخت'].some(copy => document.body.innerText.includes(copy)));
-    const toast = await page.waitForSelector('.fixed.top-4.z-\\[10000\\]', { visible: true });
-    assert.ok(toast);
-    assert.ok(await toast.evaluate(node => !node.className.includes('bottom-')));
+    const close = 'button[aria-label="بستن سبد خرید"]';
+    await page.waitForSelector(close, { visible: true });
+    await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('[data-checkout-scope]')!).opacity) === 1);
+    assert.ok(await page.$eval(close, button => {
+      const bounds = button.getBoundingClientRect();
+      const toast = document.querySelector('.toast-message')!.getBoundingClientRect();
+      return toast.top >= bounds.bottom &&
+        button.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
+    }));
+    await page.tap(close);
+    await page.waitForSelector('#cart-drawer-title', { hidden: true });
   });
 });

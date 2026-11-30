@@ -59,11 +59,11 @@ func fin009Release2M(t *testing.T, db *sql.DB, f opsFixture, order string) bool 
 	return fin011Release(t, db, order)
 }
 
-// fin009Months returns the current UTC month string, the previous UTC
-// month string, and mid-month instants in each (for date pinning).
+// fin009Months returns the current and previous Tehran statement months,
+// and mid-month instants in each for date pinning.
 func fin009Months() (cur, prev string, prevMid, curMid time.Time) {
-	now := time.Now().UTC()
-	curStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	now := time.Now().In(storageFeeTehranLoc)
+	curStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 	prevStart := curStart.AddDate(0, -1, 0)
 	return curStart.Format("2006-01"), prevStart.Format("2006-01"),
 		prevStart.AddDate(0, 0, 14), curStart.AddDate(0, 0, 14)
@@ -498,10 +498,9 @@ func TestFIN009AuditCrossMonthReversal(t *testing.T) {
 		t.Errorf("(e) cur month: credit=%d debit=%d net=%d opening=%d closing=%d, want 0/2000000/-2000000/2000000/0",
 			curStmt.TotalCredit, curStmt.TotalDebit, curStmt.NetBalance, curStmt.OpeningAvailable, curStmt.ClosingAvailable)
 	}
-	nowUTC := time.Now().UTC()
 	for _, e := range curStmt.Entries {
 		if e.Reason == "برگشت سود فروشنده" {
-			if e.Date.Year() != nowUTC.Year() || e.Date.Month() != nowUTC.Month() {
+			if e.Date.In(storageFeeTehranLoc).Format("2006-01") != cur {
 				t.Errorf("(e) reversal entry dated %v, want the current (N+1) month", e.Date)
 			}
 		}

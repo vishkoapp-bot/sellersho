@@ -144,7 +144,11 @@ test('shipping methods require saving changed Tapin settings before testing them
     assert.match(await page.$eval('section', section => section.textContent || ''), /تغییرات ذخیره نشده/);
     assert.doesNotMatch(await page.$eval('section', section => section.textContent || ''), /تیپاکس فعال/);
     assert.ok(await page.$$eval('button:disabled', buttons => buttons.some(button => button.textContent?.trim() === 'تست اتصال')));
-    await click(page, 'ذخیره تنظیمات تاپین');
+    const [saveResponse] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith('/supplier/tapin/settings') && response.request().method() === 'PUT'),
+      click(page, 'ذخیره تنظیمات تاپین'),
+    ]);
+    assert.equal(saveResponse.status(), 200);
     assert.deepEqual(saved, { shopId: 'shop', token: 'changed-fixture-value' });
     await click(page, 'تست اتصال');
     await page.waitForFunction(() => [...document.querySelectorAll('[role="status"]')].some(element => element.textContent?.includes('دسترسی توکن')));

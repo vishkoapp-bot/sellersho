@@ -1,17 +1,19 @@
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { createServer, type ViteDevServer } from 'vite';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
+import { startBrowserFixture } from '../../scripts/fixtures/browser-fixture-server';
 
-let server: ViteDevServer; let browser: Browser; let url: string;
+let fixture: Awaited<ReturnType<typeof startBrowserFixture>>;
+let browser: Browser;
+let url: string;
 before(async () => {
-  server = await createServer({ configFile: false, logLevel: 'error', cacheDir: 'releases/.vite-order-identity-test', esbuild: { jsx: 'automatic' }, define: { 'import.meta.env.VITE_USE_MOCK': '"false"' }, optimizeDeps: { entries: ['scripts/fixtures/order-identity/index.html'] }, server: { host: '127.0.0.1', port: 0 } });
-  await server.listen(); url = `http://127.0.0.1:${(server.httpServer!.address() as any).port}/scripts/fixtures/order-identity/index.html`;
+  fixture = await startBrowserFixture('scripts/fixtures/order-identity/identity.tsx');
+  url = fixture.url;
   const executablePath = process.env.CHROME_PATH || ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
   browser = await puppeteer.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
 });
-after(async () => { await browser?.close(); await server?.close(); });
+after(async () => { await browser?.close(); await fixture?.close(); });
 const login = async (page: Page, i: number) => {
   await page.evaluate(async i => { await (window as any).orderHarness.auth.loginWithOTP(`09${String(i).padStart(9, '0')}`, '1234'); }, i);
   await page.waitForFunction(i => (window as any).orderHarness.state().user === `account-${i}`, {}, i);

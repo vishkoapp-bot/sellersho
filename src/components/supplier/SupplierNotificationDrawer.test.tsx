@@ -34,13 +34,13 @@ it('counts unread and extracts the deep-link proposal id only for rejections', (
   assert.equal(rejectionProposalId({ ...rejected('1', 'pending'), payload: undefined }), null);
 });
 
-it('renders a rejection item with title, reason body, unread styling and the resubmit CTA', () => {
+it('renders a rejection item with title, reason body, an accessible unread marker and the resubmit CTA', () => {
   const html = render([rejected('1', 'pending'), rejected('2', 'read')]);
   assert.match(html, /۱ اعلان جدید خوانده‌نشده/);
   assert.match(html, /پیشنهاد «کالا 1» رد شد/);
   assert.match(html, /علت عدم تأیید: عکس نامناسب است\./);
   assert.match(html, /ویرایش و ارسال مجدد/);
-  assert.match(html, /ring-rose-200/);
+  assert.equal((html.match(/>اعلان خوانده‌نشده</g) ?? []).length, 1);
 });
 
 it('renders a non-rejection kind without the resubmit CTA and an all-read subtitle when nothing is unread', () => {

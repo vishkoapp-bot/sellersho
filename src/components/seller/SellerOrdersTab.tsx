@@ -15,7 +15,7 @@ const ORDER_FILTERS = [
   { followUp: true, label: 'نیازمند پیگیری' },
 ] as const;
 
-const primaryActionClass = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-brand-deep px-3 py-2 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2';
+const primaryActionClass = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-brand-deep px-3 py-2 text-sm font-bold text-white hover:bg-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2';
 const secondaryActionClass = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-brand-border px-3 py-2 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand';
 
 // Live shared date helper shape (fa-IR, year + long month + day; '—' when
@@ -195,7 +195,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
     <div className="space-y-4 pb-6 sm:space-y-5">
       <SupplierSectionHeading title="سفارش‌های من" description="وضعیت ارسال، پرداخت و سود سفارش‌های فروشگاهت را پیگیری کن. ارسال کالا با پلتفرم است." icon={<Truck />} />
 
-      <div className="space-y-3 rounded-[20px] border border-[#e6e2f0] bg-white p-3 shadow-sm sm:p-4">
+      <div className="panel-surface space-y-3 p-3 sm:p-4">
         <div role="group" aria-label="وضعیت سفارش" className="flex flex-wrap gap-1.5">
           {ORDER_FILTERS.map(({ followUp, label }) => (
             <button key={label} type="button" aria-pressed={followUpOnly === followUp} onClick={() => setFollowUpOnly(followUp)}
@@ -210,9 +210,9 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
         }}>
           <div className="relative min-w-0 flex-1">
             <Search aria-hidden="true" className="pointer-events-none absolute inset-s-3 top-3.5 size-4 text-slate-500" strokeWidth={1.5} />
-            <input type="search" aria-label="جستجوی سفارش‌ها" enterKeyHint="search" placeholder="شماره سفارش، شهر یا کد رهگیری"
+            <input type="search" name="orderSearch" aria-label="جستجوی سفارش‌ها" autoComplete="off" enterKeyHint="search" placeholder="شماره سفارش، شهر یا کد رهگیری"
               value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
-              className="min-h-11 w-full rounded-xl border border-[#e6e2f0] bg-[#f8f6fc] ps-9 pe-3 text-sm focus:bg-white focus-visible:ring-2 focus-visible:ring-brand" />
+              className="min-h-11 w-full rounded-lg border border-brand-border bg-brand-bg ps-9 pe-3 text-base focus:bg-white sm:text-sm" />
           </div>
           <button type="submit" className={secondaryActionClass}>جستجو</button>
         </form>
@@ -237,9 +237,9 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
           {filteredOrders.map((order) => (
             <article
               key={order.id}
-              className="space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5"
+              className="panel-surface space-y-3 p-4 sm:p-5"
             >
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#eeebf4] pb-3">
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-brand-border pb-3">
                 <div className="min-w-0">
                   <h3 className="text-sm font-extrabold text-brand-deep">سفارش <bdi dir="ltr" className="break-all font-mono">{order.orderNumber}</bdi></h3>
                   <time dateTime={order.createdAt || undefined} className="mt-1 block text-xs text-slate-600">{formatOrderDate(order.createdAt)}</time>
@@ -250,7 +250,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
                 </div>
               </div>
 
-              <dl className="grid grid-cols-2 gap-3 rounded-xl bg-[#f6f3fb] p-3 text-sm">
+              <dl className="grid grid-cols-2 gap-3 rounded-lg bg-brand-bg p-3 text-sm">
                 <div className="min-w-0">
                   <dt className="text-xs text-slate-600">مبلغ سفارش</dt>
                   <dd className="break-words font-bold tabular-nums text-slate-800">{formatPrice(order.payableAmount)} تومان</dd>

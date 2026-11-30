@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { ProductFieldReview } from './ProductFieldReview';
-import { apiRequest, isMockMode } from '../../services/apiClient';
+import { ApiError, apiRequest, isMockMode } from '../../services/apiClient';
 import { adminApi } from '../../services/adminApi';
 import { mapAdminProposal, AdminProposal } from '../../services/adminProposal';
 import { useAuth } from '../../context/AuthContext';
@@ -79,7 +79,9 @@ export const AdminCatalogTab: React.FC = () => {
     catch(e) {
       if (controller.signal.aborted) return;
       const elapsedSec = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
-      const msg = e instanceof Error ? e.message : 'Unable to load proposals';
+      const msg = e instanceof ApiError && e.status === 401
+        ? 'نشست شما پایان یافته است. دوباره وارد شوید.'
+        : 'دریافت درخواست‌ها کامل نشد. دوباره تلاش کنید.';
       setLoadError(`${msg} (پس از ${toPersianDigits(elapsedSec)} ثانیه)`);
     }
     finally { if (inFlightRef.current?.id === id) { inFlightRef.current = null; setLoading(false); } }
@@ -167,7 +169,7 @@ export const AdminCatalogTab: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <section aria-labelledby="admin-catalog-queue" className="space-y-4 rounded-2xl border border-slate-200 bg-white p-3 sm:p-5">
+      <section aria-labelledby="admin-catalog-queue" className="panel-surface space-y-3 p-3 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 id="admin-catalog-queue" ref={queueHeading} tabIndex={-1} className="text-base font-extrabold leading-7 text-slate-900 focus-visible:outline-brand">صف بازبینی کالا</h2>
@@ -178,7 +180,7 @@ export const AdminCatalogTab: React.FC = () => {
           </button>
         </div>
 
-        <div className="grid min-w-0 grid-cols-2 gap-2.5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="grid min-w-0 grid-cols-2 gap-2.5 rounded-lg bg-brand-bg p-2 sm:p-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
           <label className="col-span-2 min-w-0 space-y-1 text-xs font-bold text-slate-700 lg:col-span-1">
             <span>جستجو</span>
             <span className="relative block">
@@ -205,7 +207,7 @@ export const AdminCatalogTab: React.FC = () => {
           </label>
         </div>
 
-        <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-slate-200 pt-2">
+        <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <p role="status" className="text-sm leading-6 text-slate-600">
             {loading ? hasLoaded ? 'در حال به‌روزرسانی…' : 'در حال دریافت درخواست‌ها…' : (!loadError || hasLoaded) && <>{toPersianDigits(matchingProposals.length)} پیشنهاد</>}
           </p>
@@ -259,7 +261,7 @@ export const AdminCatalogTab: React.FC = () => {
         </div>
       </section>
 
-      <section aria-labelledby="admin-active-catalog" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3 sm:p-5">
+      <section aria-labelledby="admin-active-catalog" className="panel-surface space-y-3 p-3 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="admin-active-catalog" className="text-base font-extrabold text-slate-900">کاتالوگ فعال</h2>
           <span className="text-xs text-slate-600">نمایش {toPersianDigits(visibleCatalog.length)} از {toPersianDigits(filteredCatalog.length)} کالا</span>

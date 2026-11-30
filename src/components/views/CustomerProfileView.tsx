@@ -84,11 +84,12 @@ export const CustomerAccountLayout: React.FC<AccountLayoutProps> = ({
 
 type AccountRowProps = React.PropsWithChildren<{
   title: string;
+  section: AccountSection;
   icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
   onOpen: () => void;
 }>;
-const AccountRow: React.FC<AccountRowProps> = ({ title, icon: Icon, onOpen, children }) => (
-  <button type="button" onClick={onOpen}
+const AccountRow: React.FC<AccountRowProps> = ({ title, section, icon: Icon, onOpen, children }) => (
+  <button type="button" data-account-section={section} onClick={onOpen}
     className="flex w-full items-center gap-3 px-4 py-3.5 text-start hover:bg-[var(--account-soft)] focus-visible:outline-offset-[-3px] sm:px-5 sm:py-4">
     <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--account-soft)] text-[var(--account-accent)]">
       <Icon className="size-5" aria-hidden />
@@ -106,7 +107,7 @@ export const CustomerReturnsMenuRow: React.FC<{
   unavailable?: boolean;
   onOpen: () => void;
 }> = ({ returnsCount, unavailable, onOpen }) => (
-  <AccountRow title="مرجوعی‌های من" icon={RotateCcw} onOpen={onOpen}>
+  <AccountRow title="مرجوعی‌های من" section="returns" icon={RotateCcw} onOpen={onOpen}>
     <span className="block">{unavailable ? 'پیگیری وضعیت مرجوعی' : returnsCount === null
       ? 'در حال دریافت…'
       : returnsCount === 0 ? 'هنوز مرجوعی‌ای ثبت نکرده‌اید' : `${toPersianDigits(returnsCount)} مرجوعی ثبت شده`}</span>
@@ -123,24 +124,26 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
   const { currentUser, isAuthenticated, isSessionReady, updateProfileName } = useAuth();
   const [section, setSection] = useState(readAccountSection);
   const accountContentRef = useRef<HTMLDivElement>(null);
+  const accountMenuRef = useRef<HTMLElement>(null);
+  const menuOrigin = useRef<AccountSection | null>(null);
   useEffect(() => {
     const restoreSection = () => setSection(readAccountSection());
     window.addEventListener('popstate', restoreSection);
     return () => window.removeEventListener('popstate', restoreSection);
   }, []);
-  useEffect(() => {
-    if (section) accountContentRef.current?.focus({ preventScroll: true });
-  }, [section]);
-
   const openSection = (next: AccountSection) => {
     const url = new URL(window.location.href);
     url.searchParams.set('section', next);
     if (section) window.history.replaceState(window.history.state, '', url);
-    else window.history.pushState({ ...window.history.state, fromAccountMenu: true }, '', url);
+    else {
+      menuOrigin.current = next;
+      window.history.pushState({ ...window.history.state, fromAccountMenu: true }, '', url);
+    }
     setSection(next);
   };
 
   const backToAccountMenu = () => {
+    menuOrigin.current ??= section;
     if (window.history.state?.fromAccountMenu) {
       window.history.back();
       return;
@@ -161,6 +164,20 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
   const capabilities = currentUser?.capabilities;
   const canShop = !!capabilities?.includes('customer') || (isMockMode() && customerUser.isLoggedIn);
   const accountSection = canShop ? section : null;
+  useEffect(() => {
+    if (accountSection) {
+      const content = accountContentRef.current;
+      content?.focus({ preventScroll: true });
+      content?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    } else if (menuOrigin.current) {
+      const origin = accountMenuRef.current?.querySelector<HTMLButtonElement>(
+        `[data-account-section="${menuOrigin.current}"]`,
+      );
+      origin?.focus({ preventScroll: true });
+      origin?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      menuOrigin.current = null;
+    }
+  }, [accountSection]);
   const mobile = currentUser?.mobile || customerUser.mobile;
   const panels = central && isAuthenticated && isSessionReady && currentUser
     ? panelsForCapabilities(capabilities).filter(panel => panel !== 'customer')
@@ -284,7 +301,7 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
         </div>
 
         {canShop && (section ? (
-          <div tabIndex={-1} ref={accountContentRef} className="order-first min-w-0 lg:order-none">
+          <div tabIndex={-1} ref={accountContentRef} className="account-section-content order-first min-w-0 lg:order-none">
             <Suspense fallback={<RouteLoading label="در حال باز کردن بخش حساب…" />}>
               {section === 'orders' || section === 'returns'
                 ? <AccountOrders onBack={backToAccountMenu} accountSection={section} onAccountSectionChange={openSection} />
@@ -293,15 +310,15 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
             </Suspense>
           </div>
         ) : (
-        <nav aria-label="امکانات حساب" className="divide-y divide-[var(--account-line)] overflow-hidden rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white">
-          <AccountRow title="سفارش‌های من" icon={Package} onOpen={() => openSection('orders')}>
+        <nav ref={accountMenuRef} aria-label="امکانات حساب" className="divide-y divide-[var(--account-line)] overflow-hidden rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white">
+          <AccountRow title="سفارش‌های من" section="orders" icon={Package} onOpen={() => openSection('orders')}>
             {orderCount === 0 ? 'وضعیت خریدهای این فروشگاه' : `${toPersianDigits(orderCount)} سفارش در این فروشگاه`}
           </AccountRow>
           <CustomerReturnsMenuRow returnsCount={returnsCount} unavailable={returnsUnavailable} onOpen={() => openSection('returns')} />
-          <AccountRow title="علاقه‌مندی‌ها" icon={Heart} onOpen={() => openSection('wishlist')}>
+          <AccountRow title="علاقه‌مندی‌ها" section="wishlist" icon={Heart} onOpen={() => openSection('wishlist')}>
             {wishlistIds.length === 0 ? 'کالاهای ذخیره‌شده برای خرید بعدی' : `${toPersianDigits(wishlistIds.length)} کالای ذخیره‌شده`}
           </AccountRow>
-          <AccountRow title="شرایط خرید و مرجوعی" icon={ShieldCheck} onOpen={() => openSection('terms')}>
+          <AccountRow title="شرایط خرید و مرجوعی" section="terms" icon={ShieldCheck} onOpen={() => openSection('terms')}>
             قوانین خرید و ضمانت کالا
           </AccountRow>
         </nav>

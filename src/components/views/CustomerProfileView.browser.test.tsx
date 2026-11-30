@@ -21,4 +21,6 @@ test('returns are directly accessible from a central customer account even when 
     await page.waitForSelector('#main-content nav[aria-label="امکانات حساب"]', { visible: true });
     assert.equal(new URL(page.url()).pathname, '/account');
     assert.equal(new URL(page.url()).searchParams.has('section'), false);
+    await page.waitForFunction(() =>
+      document.activeElement?.textContent?.includes('مرجوعی‌های من'));
   }));

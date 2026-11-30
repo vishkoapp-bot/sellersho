@@ -1,5 +1,6 @@
 @import "vazirmatn/Vazirmatn-Variable-font-face.css";
 @import "tailwindcss";
+@import "./components/common/ui-foundation.css";
 @import "./components/central-store.css";
 @import "./components/views/product/centralPdp.css";
 

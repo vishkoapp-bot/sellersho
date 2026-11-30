@@ -1,7 +1,9 @@
 import { useEffect, useState, type ReactNode, type Ref } from 'react';
-import { ArrowUpLeft, Bell, LogOut, Menu } from 'lucide-react';
+import { ArrowUpLeft, Bell, Building2, LogOut, Menu, ShieldCheck, Store, Warehouse } from 'lucide-react';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { PanelNavigation, type PanelNavigationGroup } from './PanelNavigation';
+
+const panelMarks = { seller: Store, supplier: Building2, warehouse: Warehouse, admin: ShieldCheck };
 
 export function PanelWorkspace<Section extends string>({
   id, label, name, title, current, groups, href, onNavigate, onBackToSite, onLogout,
@@ -33,6 +35,7 @@ export function PanelWorkspace<Section extends string>({
   const menuTitle = `${id}-menu-title`;
   const pageTitle = `${id}-page-title`;
   const mainId = `${id}-main`;
+  const Mark = panelMarks[id];
 
   useEffect(() => {
     const closeMenu = () => setMenuOpen(false);
@@ -47,34 +50,35 @@ export function PanelWorkspace<Section extends string>({
   }, []);
 
   return (
-    <div data-panel-workspace={id} dir="rtl" className="flex min-h-screen flex-1 flex-col bg-[#f7f7fa] text-slate-900">
+    <div data-panel-workspace={id} dir="rtl" className="panel-workspace flex min-h-screen flex-1 flex-col">
       <a href={`#${mainId}`} className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-2 focus:z-40 focus:rounded-lg focus:bg-white focus:p-3 focus:text-brand-deep focus:outline-2 focus:outline-brand">رفتن به محتوای پنل</a>
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
-        <div className="mx-auto flex min-h-16 w-full max-w-[1480px] items-center justify-between gap-2 px-3 sm:px-6">
+      <header className="panel-header sticky top-0 z-30">
+        <div className="panel-header-inner mx-auto flex w-full max-w-[1480px] items-center justify-between gap-3 px-3.5 sm:px-6">
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             {groups.length > 0 && (
               <button type="button" onClick={() => setMenuOpen(true)} aria-label="باز کردن منوی پنل" aria-haspopup="dialog" aria-expanded={menuOpen}
-                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-brand-soft px-2.5 text-xs font-bold text-brand-deep hover:bg-brand-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand lg:hidden">
+                className="panel-nav-control inline-flex shrink-0 items-center gap-1.5 border border-brand-border bg-brand-soft px-2.5 text-xs font-bold text-brand-deep hover:bg-brand-border lg:hidden">
                 <Menu aria-hidden="true" className="size-5" strokeWidth={1.8} /> منو
               </button>
             )}
+            <span aria-hidden="true" className="panel-mark hidden lg:grid"><Mark className="size-[22px]" /></span>
             <div className="min-w-0 py-2">
-              <p className="truncate text-xs leading-5 text-slate-600" title={name}>{name}</p>
-              <h1 id={pageTitle} className="break-words text-sm font-extrabold leading-6 sm:text-lg">{title}</h1>
+              <p className="panel-identity truncate" dir="auto" title={name}>{name}</p>
+              <h1 id={pageTitle} className="panel-page-title">{title}</h1>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             {headerActions && <div className="hidden items-center gap-2 lg:flex">{headerActions}</div>}
             <button type="button" onClick={onOpenNotifications}
               aria-label={unreadCount ? `اعلان‌ها، ${formatCount(unreadCount)} خوانده‌نشده` : 'اعلان‌ها'} aria-haspopup="dialog"
-              className="relative grid size-11 place-items-center rounded-xl text-slate-700 hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">
+              className="panel-nav-control relative grid size-11 place-items-center text-slate-700 hover:bg-brand-soft">
               <Bell aria-hidden="true" className="size-5" strokeWidth={1.75} />
               {unreadCount > 0 && (
-                <span aria-hidden="true" className="absolute -start-0.5 -top-0.5 grid min-h-5 min-w-5 place-items-center rounded-full bg-rose-700 px-1 text-[10px] font-bold text-white ring-2 ring-white">{formatCount(unreadCount)}</span>
+                <span aria-hidden="true" className="absolute end-0 top-0 grid min-h-5 min-w-5 place-items-center rounded-full bg-brand-deep px-1 text-[10px] font-bold tabular-nums text-white ring-2 ring-white">{formatCount(unreadCount)}</span>
               )}
             </button>
             <button type="button" onClick={onLogout} aria-label={logoutLabel}
-              className="hidden min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-bold text-slate-700 hover:bg-rose-50 hover:text-rose-800 focus-visible:outline-2 focus-visible:outline-rose-700 lg:flex">
+              className={`panel-nav-control ${groups.length > 0 ? 'hidden lg:flex' : 'flex'} items-center gap-2 px-3 text-sm font-bold text-slate-700 hover:bg-rose-50 hover:text-rose-800`}>
               <LogOut aria-hidden="true" className="size-4" strokeWidth={1.75} /> خروج
             </button>
           </div>
@@ -82,8 +86,8 @@ export function PanelWorkspace<Section extends string>({
       </header>
 
       {menuOpen && !modal && (
-        <SupplierDialog titleId={menuTitle} onDismiss={() => setMenuOpen(false)}>
-          <SupplierDialogHeading id={menuTitle} title="بخش‌های پنل" onClose={() => setMenuOpen(false)} />
+        <SupplierDialog titleId={menuTitle} onDismiss={() => setMenuOpen(false)} placement="navigation">
+          <SupplierDialogHeading id={menuTitle} title="بخش‌های پنل" detail={label} onClose={() => setMenuOpen(false)} />
           {mobileActions && <div className="mb-3 border-b border-slate-200 pb-3">{mobileActions}</div>}
           <PanelNavigation groups={groups} current={current} href={href} label={`منوی موبایل ${label}`} onNavigate={section => {
             setMenuOpen(false);
@@ -98,9 +102,10 @@ export function PanelWorkspace<Section extends string>({
         </SupplierDialog>
       )}
 
-      <div className="mx-auto flex w-full max-w-[1480px] flex-1 flex-col gap-4 px-3 pb-8 pt-4 sm:px-6 lg:flex-row lg:gap-6 lg:pt-6">
+      <div className="mx-auto flex w-full max-w-[1480px] flex-1 flex-col gap-4 px-3.5 pb-8 pt-4 sm:px-6 lg:flex-row lg:gap-6 lg:pt-6">
         {groups.length > 0 && (
-          <aside className="hidden w-[245px] shrink-0 self-start overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-2.5 lg:sticky lg:top-[88px] lg:block lg:max-h-[calc(100dvh-108px)] xl:w-[258px]">
+          <aside className="panel-sidebar panel-surface hidden w-[245px] shrink-0 self-start overflow-y-auto overscroll-contain p-2.5 lg:sticky lg:block xl:w-[258px]">
+            <p className="panel-sidebar-title">پنل {label}</p>
             <PanelNavigation groups={groups} current={current} href={href} label={`منوی پنل ${label}`} onNavigate={onNavigate} />
             <div className="mt-3 space-y-1 border-t border-slate-200 pt-2">
               {sidebarActions}
@@ -110,7 +115,7 @@ export function PanelWorkspace<Section extends string>({
             </div>
           </aside>
         )}
-        <main ref={mainRef} id={mainId} aria-labelledby={pageTitle} tabIndex={-1} className="min-w-0 flex-1 scroll-mt-24 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+        <main ref={mainRef} id={mainId} aria-labelledby={pageTitle} tabIndex={-1} className="panel-main min-w-0 flex-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
           {children}
         </main>
       </div>

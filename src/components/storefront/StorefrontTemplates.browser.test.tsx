@@ -39,6 +39,30 @@ test('central storefront footer keeps its navigation without a newsletter form',
     assert.equal(await page.$('.central-footer form'), null);
   }));
 
+test('the mobile storefront menu groups destinations without moving the catalogue', () =>
+  visit(`${storefront}?template=modern`, 360, async page => {
+    await page.waitForSelector(items, { visible: true });
+    const menuButton = 'header button[aria-controls][aria-label="باز کردن منو"]';
+    const productsTop = () => page.$eval('#products', section => section.getBoundingClientRect().top);
+    const originalTop = await productsTop();
+    await page.click(menuButton);
+    const menu = '.fashion-header-menu:not([hidden])';
+    await page.waitForSelector(menu, { visible: true });
+    assert.equal(await page.$$eval(`${menu} [role="group"]`, rows => rows.length), 2);
+    assert.ok(await page.$$eval(`${menu} :is(a, button)`, controls =>
+      controls.every(control => control.getBoundingClientRect().height >= 44)));
+    assert.equal(await productsTop(), originalTop);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(menu, { hidden: true });
+    assert.ok(await page.evaluate(selector => document.activeElement?.matches(selector), menuButton));
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(menu, { visible: true });
+    await page.focus(`${menu} .fashion-menu-group:last-child a:last-child`);
+    await page.keyboard.press('Tab');
+    await page.waitForSelector(menu, { hidden: true, timeout: 2000 });
+    assert.equal(await page.evaluate(() => !!document.activeElement?.closest('.fashion-header')), false);
+  }));
+
 test('modern keeps its category links, spotlight and availability filter usable on a narrow display', () =>
   visit(`${storefront}?template=modern&modern-stock-filter`, 320, async page => {
     await page.waitForSelector(items);

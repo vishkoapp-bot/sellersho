@@ -64,7 +64,7 @@ function SellerSetupChecklist({ onNavigateTab }: Pick<Props, 'onNavigateTab'>) {
   if (!next) return <p className="flex items-center gap-2 px-1 text-sm font-bold text-emerald-800"><Check aria-hidden="true" className="size-4 shrink-0" /> راه‌اندازی فروشگاه کامل است</p>;
 
   return (
-    <section aria-labelledby="seller-next-title" className="rounded-2xl border border-brand-border bg-brand-bg p-4 sm:p-5">
+    <section aria-labelledby="seller-next-title" className="panel-next-step panel-surface p-4 sm:p-5">
       <p className="text-xs font-bold text-brand-deep">قدم بعدی راه‌اندازی</p>
       <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
@@ -171,7 +171,7 @@ export function SellerOverviewTab({ onNavigateTab, onOpenStorefront }: Props) {
       />}
       <SellerSetupChecklist key={currentStore.id} onNavigateTab={onNavigateTab} />
 
-      <section aria-labelledby="seller-quick-actions" className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+      <section aria-labelledby="seller-quick-actions" className="panel-surface p-4 sm:p-5">
         <h2 id="seller-quick-actions" className="text-base font-extrabold text-slate-900">کارهای پرکاربرد</h2>
         <ul className="mt-2 grid gap-1 sm:grid-cols-3">
           <li>
@@ -197,7 +197,7 @@ export function SellerOverviewTab({ onNavigateTab, onOpenStorefront }: Props) {
         </ul>
       </section>
 
-      <details className="group rounded-2xl border border-slate-200 bg-white px-4 py-1 sm:px-5">
+      <details className="panel-surface group px-4 py-1 sm:px-5">
         <summary className={summaryClass}>
           <BarChart3 aria-hidden="true" className="size-5 shrink-0 text-brand-deep" />
           <span className="flex-1">خلاصهٔ فروش و کیف پول</span>

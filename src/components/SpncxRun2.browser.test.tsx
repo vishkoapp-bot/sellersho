@@ -207,7 +207,7 @@ test('shipment receive submits complete scans and exposes the server receipt lin
     if (request.path.endsWith('/warehouse/units/print')) return { units: [label] };
   });
   try {
-    await fillInput(page, 'input[placeholder="کد محموله روی کارتن (اسکن یا تایپ دستی)"]', 'BOX-1');
+    await fillInput(page, '#warehouse-carton-code', 'BOX-1');
     await page.keyboard.press('Enter');
     await fillInput(page, 'input[aria-label="اسکن کد واحد"]', ' d0f91a60-x0001 ');
     await page.keyboard.press('Enter');

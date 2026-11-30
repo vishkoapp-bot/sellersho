@@ -1,0 +1,188 @@
+:root {
+  --ui-ink: #172d26;
+  --ui-accent: #164638;
+  --ui-accent-hover: #0e392c;
+  --ui-muted: #4f6359;
+  --ui-line: #dce3d9;
+  --ui-paper: #fff;
+  --ui-canvas: #f8f6ef;
+  --ui-tint: #edf2e9;
+  --ui-focus: #98601c;
+  --ui-control-radius: 8px;
+  --ui-surface-radius: 12px;
+  --ui-touch: 44px;
+}
+
+.panel-workspace, .panel-dialog-theme {
+  --panel-canvas: #f5f6f1;
+  --panel-dialog-border: var(--ui-line);
+  --panel-dialog-heading: var(--ui-ink);
+  --color-brand: var(--ui-accent);
+  --color-brand-deep: var(--ui-accent-hover);
+  --color-brand-soft: var(--ui-tint);
+  --color-brand-bg: var(--panel-canvas);
+  --color-brand-border: var(--ui-line);
+}
+
+.super-admin-theme .panel-dialog-theme { --panel-canvas: var(--ui-canvas); }
+
+.panel-workspace {
+  --panel-header-height: 70px;
+  color: var(--ui-ink);
+  background: var(--panel-canvas);
+}
+
+.account-section-content {
+  scroll-margin-block-start: calc(var(--shop-header-height, 76px) + 5rem);
+}
+
+:is(.panel-workspace, .panel-dialog-theme) :is(button, a, summary, input, select, textarea):focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+.panel-header {
+  background: var(--ui-paper);
+  border-block-end: 1px solid var(--ui-line);
+}
+
+.panel-header-inner {
+  min-block-size: var(--panel-header-height);
+}
+
+.panel-page-title {
+  font-size: clamp(1rem, .93rem + .38vw, 1.375rem);
+  font-weight: 820;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.panel-identity {
+  color: var(--ui-muted);
+  font-size: .8125rem;
+  line-height: 1.5;
+}
+
+.panel-mark {
+  place-items: center;
+  inline-size: 42px;
+  block-size: 42px;
+  flex: none;
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-accent);
+  color: #f7edcf;
+}
+
+.panel-main {
+  scroll-margin-block-start: calc(var(--panel-header-height) + 20px);
+}
+
+.panel-main :is(button, a, summary, input, select, textarea) {
+  scroll-margin-block-start: calc(var(--panel-header-height) + 12px);
+}
+
+.panel-surface {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-surface-radius);
+  background: var(--ui-paper);
+}
+
+.panel-next-step {
+  border-inline-start: 3px solid var(--ui-accent);
+  background: var(--ui-tint);
+}
+
+.panel-sidebar {
+  inset-block-start: calc(var(--panel-header-height) + 24px);
+  max-block-size: calc(100dvh - var(--panel-header-height) - 44px);
+  scrollbar-gutter: stable;
+}
+
+.panel-sidebar-title {
+  margin: 0 .5rem .5rem;
+  padding: .5rem .375rem .625rem;
+  border-block-end: 1px solid var(--ui-line);
+  color: var(--ui-muted);
+  font-size: .8125rem;
+  font-weight: 700;
+}
+
+.panel-nav-control {
+  min-block-size: var(--ui-touch);
+  border-radius: var(--ui-control-radius);
+  text-align: start;
+  touch-action: manipulation;
+}
+
+.panel-nav-link {
+  position: relative;
+}
+
+.panel-nav-link[aria-current="page"]::before {
+  position: absolute;
+  inset-block: 9px;
+  inset-inline-start: 0;
+  inline-size: 3px;
+  border-radius: 2px;
+  background: var(--ui-accent);
+  content: "";
+}
+
+.panel-work-grid {
+  display: grid;
+  overflow: clip;
+  gap: 1px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-line);
+}
+
+.panel-work-row {
+  background: var(--ui-paper);
+}
+
+.panel-work-row:is(:hover, :focus-visible) {
+  background: var(--ui-tint);
+}
+
+.panel-work-grid .panel-work-row:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline-offset: -3px;
+}
+
+.panel-navigation-dialog {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  inline-size: min(calc(100% - 2rem), 24rem);
+  block-size: 100dvh;
+  max-block-size: 100dvh;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  border-radius: 0;
+  border: 0;
+  border-inline-end: 1px solid var(--ui-line);
+  box-shadow: -12px 0 36px #172d2626;
+}
+
+.panel-navigation-dialog::backdrop {
+  background: #172d267a;
+}
+
+.panel-navigation-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.panel-navigation-dialog > nav {
+  flex: 1 0 auto;
+}
+
+@media (min-width: 640px) {
+  .panel-work-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 639px) {
+  .panel-workspace { --panel-header-height: 64px; }
+}

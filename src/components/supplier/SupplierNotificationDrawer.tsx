@@ -197,7 +197,7 @@ export const SupplierNotificationDrawer: React.FC<Props> = ({
     <SupplierDialog titleId="supplier-notifications-title" onDismiss={onClose}>
         <SupplierDialogHeading id="supplier-notifications-title" title="اعلان‌های تأمین‌کننده" onClose={onClose}
           detail={loading || loadError ? undefined : unreadCount > 0 ? `${toPersianDigits(unreadCount)} اعلان جدید خوانده‌نشده` : 'تمام اعلان‌ها خوانده شده است'} />
-        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-2xl bg-[#f8f6fc] p-2" role="group" aria-label="دسته‌بندی اعلان‌ها">
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-brand-bg p-2" role="group" aria-label="دسته‌بندی اعلان‌ها">
           {(['all', 'unread', 'read'] as NotificationTab[]).map((t) => {
             const active = tab === t;
             return (
@@ -207,7 +207,7 @@ export const SupplierNotificationDrawer: React.FC<Props> = ({
                 aria-pressed={active}
                 onClick={() => setTab(t)}
                 className={`min-h-11 rounded-xl px-2.5 text-xs font-bold focus-visible:ring-2 focus-visible:ring-brand ${
-                  active ? 'bg-[#382660] text-white' : 'text-slate-700 hover:bg-brand-soft'
+                  active ? 'bg-brand-deep text-white' : 'text-slate-700 hover:bg-brand-soft'
                 }`}
               >
                 {`${NOTIFICATION_TAB_LABELS[t]} ${toPersianDigits(tabCounts[t])}`}
@@ -242,24 +242,25 @@ export const SupplierNotificationDrawer: React.FC<Props> = ({
               return (
                 <div
                   key={item.id}
-                  className={`p-3 rounded-2xl border transition-all text-xs space-y-1 ${
+                  className={`space-y-1 rounded-lg border p-3 text-sm ${
                     isUnread
-                      ? 'bg-rose-50/50 border-rose-200 text-slate-900 ring-1 ring-rose-200'
+                      ? 'border-brand-border bg-brand-soft text-slate-900'
                       : 'bg-white border-slate-200/80 text-slate-600'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1.5 font-bold">
-                      <XCircle className="w-4 h-4 text-rose-600 shrink-0" strokeWidth={1.5} />
-                      <span>{item.title}</span>
+                      <XCircle aria-hidden="true" className="w-4 h-4 text-rose-600 shrink-0" strokeWidth={1.5} />
+                      <span className="min-w-0 break-words">{item.title}</span>
+                      {isUnread && <span className="sr-only">اعلان خوانده‌نشده</span>}
                     </div>
-                    <span className="text-[10px] text-slate-400 font-mono shrink-0">{formatNotifDate(item.createdAt)}</span>
+                    <time dateTime={item.createdAt} className="shrink-0 font-mono text-xs text-slate-600">{formatNotifDate(item.createdAt)}</time>
                   </div>
-                  <p className="text-[11px] leading-relaxed text-slate-600 pr-5">
+                  <p className="break-words ps-5 text-xs leading-6 text-slate-600">
                     {item.body}
                   </p>
                   {isUnread && (
-                    <div className="pt-1 pr-5">
+                    <div className="ps-5 pt-1">
                       <button
                         type="button"
                         aria-label={`خوانده شد: ${item.title}`}
@@ -272,11 +273,11 @@ export const SupplierNotificationDrawer: React.FC<Props> = ({
                     </div>
                   )}
                   {proposalId && (
-                    <div className="pt-2 pr-5">
+                    <div className="ps-5 pt-2">
                       <button
                         type="button"
                         onClick={() => handleSelect(item)}
-                        className="flex min-h-11 w-full items-center justify-center rounded-xl bg-brand-deep px-3 text-xs font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+                        className="flex min-h-11 w-full items-center justify-center rounded-lg bg-brand-deep px-3 text-xs font-bold text-white hover:bg-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
                       >
                         <span>ویرایش و ارسال مجدد</span>
                       </button>

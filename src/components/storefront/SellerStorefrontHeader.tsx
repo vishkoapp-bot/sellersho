@@ -140,11 +140,15 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
       {sectionEnabled(cfg, 'announcement') && custom.announcementText && <div className="fashion-announcement" data-storefront-theme={templateId} data-testid="store-announcement">
         {custom.announcementLink ? <a href={custom.announcementLink} {...(/^https?:\/\//i.test(custom.announcementLink) ? { target: '_blank', rel: 'noreferrer' } : {})}>{custom.announcementText}</a> : custom.announcementText}
       </div>}
-      <header className="fashion-header" data-storefront-theme={templateId} onKeyDown={event => {
-      if (event.key !== 'Escape' || !fashionMenuOpen) return;
-      setFashionMenuOpen(false);
-      fashionMenuButton.current?.focus();
-    }}>
+      <header className="fashion-header" data-storefront-theme={templateId}
+        onBlur={event => {
+          if (fashionMenuOpen && !event.currentTarget.contains(event.relatedTarget)) setFashionMenuOpen(false);
+        }}
+        onKeyDown={event => {
+          if (event.key !== 'Escape' || !fashionMenuOpen) return;
+          setFashionMenuOpen(false);
+          fashionMenuButton.current?.focus();
+        }}>
       <div className="fashion-header-row">
         <button ref={fashionMenuButton} type="button" className="fashion-icon-button fashion-mobile-toggle" onClick={() => setFashionMenuOpen(v => !v)} aria-label={fashionMenuOpen ? 'بستن منو' : 'باز کردن منو'} aria-expanded={fashionMenuOpen} aria-controls={fashionMenuId}>
           {fashionMenuOpen ? <X size={22} strokeWidth={1.5} /> : <Menu size={22} strokeWidth={1.5} />}
@@ -166,19 +170,25 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
           <a href={pathForView('customer_profile', { storeSlug })} onClick={accountLink('customer_profile')} className="fashion-icon-button fashion-desktop-action" aria-label="حساب کاربری"><User size={21} strokeWidth={1.5} aria-hidden="true" /></a>
           <button type="button" onClick={() => setIsNotifOpen(true)} className="fashion-icon-button fashion-extra-action" aria-label="اعلان‌ها"><Bell size={21} strokeWidth={1.5} aria-hidden="true" /></button>
           <button type="button" onClick={() => setIsCartOpen(true)} className="fashion-icon-button" aria-label="سبد خرید">
-            <ShoppingBag size={21} strokeWidth={1.5} />
-            {cartItemsCount > 0 && <span className="absolute top-0 right-0 min-w-4 h-4 bg-[#1c1c1a] text-white text-[9px] flex items-center justify-center rounded-full">{cartItemsCount > 99 ? '۹۹+' : toPersianDigits(cartItemsCount)}</span>}
+            <ShoppingBag size={21} strokeWidth={1.5} aria-hidden="true" />
+            {cartItemsCount > 0 && <span aria-hidden="true" className="absolute end-0 top-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--fashion-accent)] text-[10px] font-bold tabular-nums text-white">{cartItemsCount > 99 ? '۹۹+' : toPersianDigits(cartItemsCount)}</span>}
           </button>
         </div>
       </div>
       <nav id={fashionMenuId} hidden={!fashionMenuOpen} className="fashion-header-menu" aria-label="منوی موبایل">
-        {hasCatalogue && <a href={homePath + '#products'} onClick={event => jump(event, 'products', 'all')}>همه کالاها</a>}
-        {hasCatalogue && navItems.map(item => <a key={item.slug} href={homePath + '#products'} onClick={event => jump(event, 'products', item.slug)}>{item.title}</a>)}
-        <button type="button" onClick={() => { setFashionMenuOpen(false); setIsTrackingModalOpen(true); }}>پیگیری سفارش</button>
-        <button type="button" onClick={() => { setFashionMenuOpen(false); setIsNotifOpen(true); }}>اعلان‌ها</button>
-        <a href={homePath + '#fashion-contact'} onClick={event => jump(event, 'fashion-contact')}>تماس با ما</a>
-        <a href={pathForView('customer_wishlist', { storeSlug })} onClick={accountLink('customer_wishlist')}>علاقه‌مندی‌ها</a>
-        <a href={pathForView('customer_profile', { storeSlug })} onClick={accountLink('customer_profile')}>حساب کاربری</a>
+        {hasCatalogue && <div className="fashion-menu-group" role="group" aria-label="دسته‌های کالا">
+          <p aria-hidden="true">دسته‌های کالا</p>
+          <a href={homePath + '#products'} onClick={event => jump(event, 'products', 'all')}>همه کالاها</a>
+          {navItems.map(item => <a key={item.slug} href={homePath + '#products'} onClick={event => jump(event, 'products', item.slug)}>{item.title}</a>)}
+        </div>}
+        <div className="fashion-menu-group" role="group" aria-label="حساب و پشتیبانی">
+          <p aria-hidden="true">حساب و پشتیبانی</p>
+          <a href={pathForView('customer_profile', { storeSlug })} onClick={accountLink('customer_profile')}>حساب کاربری</a>
+          <button type="button" onClick={() => { setFashionMenuOpen(false); setIsTrackingModalOpen(true); }}>پیگیری سفارش</button>
+          <a href={pathForView('customer_wishlist', { storeSlug })} onClick={accountLink('customer_wishlist')}>علاقه‌مندی‌ها</a>
+          <button type="button" onClick={() => { setFashionMenuOpen(false); setIsNotifOpen(true); }}>اعلان‌ها</button>
+          <a href={homePath + '#fashion-contact'} onClick={event => jump(event, 'fashion-contact')}>تماس با ما</a>
+        </div>
       </nav>
     </header><NotificationDrawer storefrontTheme={templateId} isOpen={isNotifOpen} onClose={() => setIsNotifOpen(false)} /></>;
   }

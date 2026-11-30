@@ -202,7 +202,7 @@ test('a first proposal survives a niche retry and draft reload, then returns for
   await page.waitForFunction(() => document.querySelector('main')?.textContent?.includes('برای ثبت موجودی اولیه، یک انبار مبدأ فعال لازم است.'));
   assert.equal(writes.length, 0);
   await clickButton('رفتن به انبارهای من');
-  assert.equal(new URL(page.url()).searchParams.get('section'), 'my-warehouses');
+  await page.waitForFunction(() => new URLSearchParams(location.search).get('section') === 'my-warehouses');
   ownedWarehouse = true;
   await page.goBack();
   await page.waitForSelector('select[id$="-origin"] option[value="chosen-origin"]');
@@ -221,7 +221,7 @@ test('a first proposal survives a niche retry and draft reload, then returns for
   assert.equal(request.weightGrams, 450);
   assert.equal(request.lengthMm, 250);
   assert.ok(await page.evaluate(() => Object.keys(localStorage).every(key => !key.startsWith('sellersho:supplier-propose-draft:'))));
-  assert.equal(new URL(page.url()).searchParams.get('view'), 'proposals');
+  await page.waitForFunction(() => new URLSearchParams(location.search).get('view') === 'proposals');
   await page.reload();
   await page.waitForSelector('#proposal-card-proposal-new');
 
@@ -241,7 +241,7 @@ test('a first proposal survives a niche retry and draft reload, then returns for
   await page.waitForSelector('[role="dialog"]', { hidden: true });
   assert.deepEqual(corrections, [{ data: { '/description': revised } }]);
   await page.waitForFunction(() => document.querySelector('#proposal-card-proposal-new')?.textContent?.includes('مدیر هنوز بررسی نکرده'));
-  assert.equal(new URL(page.url()).searchParams.get('view'), 'proposals');
+  await page.waitForFunction(() => new URLSearchParams(location.search).get('view') === 'proposals');
 });
 
 test('a zero-stock proposal does not need an origin warehouse', { timeout: 35000 }, async t => {

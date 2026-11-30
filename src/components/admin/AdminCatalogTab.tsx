@@ -115,6 +115,7 @@ export const AdminCatalogTab: React.FC = () => {
     return () => controller.abort();
   }, [authToken, catalogRevision]);
   const queueHeading = useRef<HTMLHeadingElement>(null);
+  const catalogHeading = useRef<HTMLHeadingElement>(null);
   // Pause the 30 s auto-refresh while a review modal / confirm dialog is open,
   // so the list never reorders under the reviewer.
   const modalOpenRef = useRef(false);
@@ -150,18 +151,14 @@ export const AdminCatalogTab: React.FC = () => {
       .some(value => value && normalizeCatalogSearch(value).includes(searchTerm));
   });
 
-  // A queue proposal and its catalog product have different ids; match on
-  // the proposal's productId when the server sent one, else on exact title.
   const catalogProducts = isMockMode() ? products : activeCatalog;
-  const findCatalogProduct = (item: ProposedProduct) => catalogProducts.find(p => (item.productId && p.id === item.productId) || p.title === item.title);
-  const viewCatalogProduct = (item: ProposedProduct) => {
-    const product = findCatalogProduct(item);
-    if (!product) { error('این کالا هنوز در فهرست کاتالوگ دیده نمی‌شود؛ «به‌روزرسانی صف بازبینی» را بزنید و دوباره تلاش کنید.'); return; }
-    setActiveView('product_detail', { productId: product.id });
+  const findInActiveCatalog = (productId: string) => {
+    setCatalogSearch(productId);
+    setCatalogLimit(10);
+    catalogHeading.current?.focus();
   };
   const isFreshlyApprovedProduct = (product: ActiveCatalogProduct) => proposedProducts.some(q => {
-    const matches = (q.productId && q.productId === product.id) || q.title === product.title;
-    if (!matches) return false;
+    if (q.productId !== product.id) return false;
     if (publishedIds.has(q.id)) return true;
     if (q.status === 'approved' && q.reviewedAt) {
       const t = new Date(q.reviewedAt).getTime();
@@ -169,10 +166,10 @@ export const AdminCatalogTab: React.FC = () => {
     }
     return false;
   });
-  const handleModalUpdated = (status?: ProposedProduct['status']) => {
+  const handleModalUpdated = (status?: ProposedProduct['status'], productId?: string) => {
     if (inspectingItem && status) {
       const { id } = inspectingItem;
-      setServerProposals(rows => rows.map(row => row.id === id ? { ...row, status } : row));
+      setServerProposals(rows => rows.map(row => row.id === id ? { ...row, status, productId: productId ?? row.productId } : row));
       if (status === 'approved') {
         setPublishedIds(ids => new Set(ids).add(id));
         setCatalogRevision(revision => revision + 1);
@@ -186,8 +183,9 @@ export const AdminCatalogTab: React.FC = () => {
     else await adminApi.reviewApproval(item.id, { status: 'rejected', rejectionReason: reason });
   };
   const catalogTerm = normalizeCatalogSearch(catalogSearch);
-  const filteredCatalog = catalogTerm
-    ? catalogProducts.filter(product => [product.title, product.category, product.supplierName, product.supplierId]
+  const exactCatalogProduct = catalogTerm && catalogProducts.find(product => normalizeCatalogSearch(product.id) === catalogTerm);
+  const filteredCatalog = exactCatalogProduct ? [exactCatalogProduct] : catalogTerm
+    ? catalogProducts.filter(product => [product.id, product.title, product.category, product.supplierName, product.supplierId]
       .some(value => value && normalizeCatalogSearch(value).includes(catalogTerm)))
     : catalogProducts;
   const visibleCatalog = filteredCatalog.slice(0, catalogLimit);
@@ -255,6 +253,7 @@ export const AdminCatalogTab: React.FC = () => {
             const submittedAt = item.submittedAt ?? item.createdAt;
             const variants = item.variants?.length ?? 0;
             const reviewLabel = item.status === 'approved' ? 'مشاهده بازبینی' : 'بازبینی';
+            const publishedProductId = item.productId;
             return (
               <article key={item.id} className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:flex sm:items-start sm:justify-between sm:gap-4 sm:space-y-0">
                 <div className="flex min-w-0 items-start gap-3">
@@ -278,7 +277,9 @@ export const AdminCatalogTab: React.FC = () => {
                     className={item.status === 'pending' ? primaryButton : secondaryButton}>
                     {reviewLabel} <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />
                   </button>
-                  {item.status === 'approved' && <button type="button" onClick={() => viewCatalogProduct(item)} className={secondaryButton}>مشاهده در کاتالوگ</button>}
+                  {item.status === 'approved' && (publishedProductId
+                    ? <button type="button" onClick={() => findInActiveCatalog(publishedProductId)} className={secondaryButton}>یافتن در کاتالوگ فعال</button>
+                    : <p className="text-xs text-slate-600">شناسه کالای منتشرشده در دسترس نیست.</p>)}
                 </div>
               </article>
             );
@@ -288,7 +289,7 @@ export const AdminCatalogTab: React.FC = () => {
 
       <section aria-labelledby="admin-active-catalog" className="panel-surface space-y-3 p-3 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="admin-active-catalog" className="text-base font-extrabold text-slate-900">کاتالوگ فعال</h2>
+          <h2 ref={catalogHeading} id="admin-active-catalog" tabIndex={-1} className="scroll-mt-24 text-base font-extrabold text-slate-900">کاتالوگ فعال</h2>
           <span className="text-xs text-slate-600">نمایش {toPersianDigits(visibleCatalog.length)} از {toPersianDigits(filteredCatalog.length)} کالا</span>
         </div>
         <p className="text-sm leading-6 text-slate-600">وضعیت اصالت کالا در همهٔ ویترین‌ها نمایش داده می‌شود.</p>

@@ -5,7 +5,7 @@ import { OFFICIAL_NICHES } from '../../data/niches';
 
 const visit = batch8Browser();
 type Page = Parameters<Parameters<typeof visit>[2]>[0];
-type Scenario = 'picker' | 'undo' | 'paging';
+type Scenario = 'picker' | 'undo' | 'paging' | 'bulk';
 type FixtureWindow = typeof window & {
   batch8Fixture: {
     settingsPuts: Array<{ slug: string; config: { selectedNicheIds: string[] } }>;
@@ -221,6 +221,19 @@ test('DRP-32 absent product is absent from both showcase searches', () =>
     await waitShowcaseRow(page, headphone, false);
   }));
 
+test('a seller can search for and add a platform product while their assortment is loading', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=pending-assortment', 390, async page => {
+    await waitText(page, 'در حال دریافت قیمت‌های تأمین‌کننده…');
+    const search = await page.waitForSelector(pickerInput, { visible: true, timeout: 5000 });
+    assert.ok(search);
+    await searchPicker(page, 'اسپیکر');
+    await addPickerRow(page, speaker);
+    await confirmDraft(page);
+    await waitForNoConfirm(page);
+    await waitText(page, 'کالاها در فهرست فروشگاه ذخیره شدند.');
+    assert.deepEqual((await calls(page)).productsPuts, [{ slug, productIds: [...showcaseIds, 'drp32-speaker'] }]);
+  }));
+
 test('DRP-32 inactive candidate is labelled and can rejoin the showcase', () =>
   withCatalog('picker', async page => {
     await openExtras(page);
@@ -232,9 +245,43 @@ test('DRP-32 inactive candidate is labelled and can rejoin the showcase', () =>
     await confirmDraft(page);
     await searchExtras(page, headphone);
     await waitShowcaseRow(page, headphone);
+    assert.ok(await page.evaluate((title, badge) => [...document.querySelectorAll('h4')].find(heading => heading.textContent === title)
+      ?.parentElement?.textContent?.includes(badge), headphone, inactiveBadge));
     const { productsPuts, candidateCalls } = await calls(page);
     assert.deepEqual(productsPuts, [{ slug, productIds: [...showcaseIds, 'drp32-headphone'] }]);
     assert.deepEqual(candidateCalls.filter(call => call.ids), [{ storeSlug: slug, ids: ['drp32-headphone'] }]);
+  }));
+
+test('picking a sole result keeps it identifiable and lets the seller remove it from the draft', () =>
+  withCatalog('picker', async page => {
+    await searchPicker(page, speaker);
+    await addPickerRow(page, speaker);
+    const remove = `button[aria-label="برداشتن ${speaker} از پیش‌نویس"]`;
+    const picked = await page.waitForSelector(remove, { visible: true, timeout: 5000 });
+    assert.ok(picked);
+    assert.equal(await page.evaluate(text => document.body.innerText.includes(text), pickerEmpty), false);
+    await picked.click();
+    await page.waitForSelector(pickerButton(speaker), { visible: true });
+    await waitForNoConfirm(page);
+    assert.deepEqual((await calls(page)).productsPuts, []);
+  }));
+
+test('seller validation retains all eligible additions across API batch limits', () =>
+  withCatalog('bulk', async page => {
+    await openExtras(page);
+    await searchPicker(page, 'کالای سری');
+    for (const count of [50, 50, 1]) {
+      await page.waitForFunction((selector, expected) => document.querySelectorAll(selector).length === expected, {}, addButtons, count);
+      await page.$$eval(addButtons, buttons => buttons.forEach(button => (button as HTMLButtonElement).click()));
+      await page.waitForFunction(selector => !document.querySelector(selector), {}, addButtons);
+      if (count === 50) await clickText(page, 'نمایش بیشتر');
+    }
+    await page.evaluate(() => { (window as FixtureWindow).batch8Fixture.staleCandidateIds = ['drp32-bulk-101']; });
+    await confirmDraft(page);
+    await waitForNoConfirm(page);
+    const expected = Array.from({ length: 100 }, (_, index) => `drp32-bulk-${String(index + 1).padStart(3, '0')}`);
+    const { productsPuts } = await calls(page);
+    assert.deepEqual(productsPuts.map(put => put.productIds.filter(id => id.startsWith('drp32-bulk-'))), [expected]);
   }));
 
 test('DRP-32 active candidate can rejoin the showcase without an inactive badge', () =>
@@ -246,6 +293,34 @@ test('DRP-32 active candidate can rejoin the showcase without an inactive badge'
     await confirmDraft(page);
     await searchExtras(page, speaker);
     await waitShowcaseRow(page, speaker);
+  }));
+
+test('the public storefront search finds the saved active item and excludes the saved inactive item', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=picker&template=modern', 1280, async page => {
+    await searchPicker(page, speaker);
+    await addPickerRow(page, speaker);
+    await searchPicker(page, headphone);
+    await addPickerRow(page, headphone);
+    await confirmDraft(page);
+    await waitText(page, 'کالاها در فهرست فروشگاه ذخیره شدند.');
+    await clickText(page, 'مشاهدهٔ فروشگاه', 'aside button');
+    await page.waitForFunction(path => location.pathname === path, {}, `/store/${slug}`);
+
+    const trigger = 'header a[aria-label="جست‌وجو در ویترین"]';
+    const search = async (term: string) => {
+      await page.waitForSelector(trigger, { visible: true });
+      await page.click(trigger);
+      await fillInput(page, 'header input[name="q"]', term);
+      await page.keyboard.press('Enter');
+    };
+    const products = '#products [data-testid="product-item"]';
+    await search(speaker);
+    await page.waitForFunction((selector, title) => [...document.querySelectorAll(selector)]
+      .some(product => product.textContent?.includes(title)), {}, products, speaker);
+    await search(headphone);
+    await waitText(page, 'کالایی با این مشخصات یافت نشد.');
+    assert.deepEqual(await page.$$eval(products, nodes => nodes.length), 0);
+    assert.deepEqual((await calls(page)).productsPuts, [{ slug, productIds: [...showcaseIds, 'drp32-speaker', 'drp32-headphone'] }]);
   }));
 
 test('DRP-32 picker excludes zero-cost products', () =>
@@ -267,7 +342,7 @@ test('DRP-32 picker excludes products already in the showcase', () =>
 
 test('DRP-32 picker appends the next candidate page', () =>
   withCatalog('paging', async page => {
-    await openExtras(page);
+    await page.focus(pickerInput);
     await waitText(page, 'نمایش بیشتر');
     assert.equal(await page.$$eval(addButtons, buttons => buttons.length), 2);
     await clickText(page, 'نمایش بیشتر');

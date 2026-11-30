@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { supplierApi, SupplierNotification } from '../../services/supplierApi';
-import { Bell, Check, CheckCheck, XCircle } from 'lucide-react';
+import { Bell, Check, CheckCheck, CheckCircle2, XCircle } from 'lucide-react';
 import { SupplierDialog, SupplierDialogHeading } from './SupplierDialog';
 import { SupplierEmptyState, SupplierResourceState } from './SupplierResourceState';
 
@@ -8,12 +8,12 @@ import { SupplierEmptyState, SupplierResourceState } from './SupplierResourceSta
 // Deliberately NOT a reuse of src/components/common/NotificationDrawer:
 // that drawer is the customer inbox (GET /api/v1/notifications +
 // referral bonuses, with a confirm-free read-only list), while this
-// one is the supplier inbox with the resubmit CTA for rejections.
+// one is the supplier inbox with actions for proposal rejections and approvals.
 // This drawer reads the supplier-scoped outbox via
 // supplierApi.getNotifications() and marks read via
 // supplierApi.markNotificationsRead() — server-side, not local-only.
 // The server filters the supplier inbox to supplier-addressed kinds
-// (see the backend spec §4.3 keep-list). The resubmit CTA is only for rejections.
+// (see the backend spec §4.3 keep-list).
 
 export const countUnreadNotifications = (items: SupplierNotification[]): number =>
   items.filter((n) => n.status !== 'read').length;
@@ -95,6 +95,7 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   onSelectProposal: (proposalId: string) => void;
+  onSelectProduct?: (productId: string) => void;
   onUnreadCountChange?: (count: number) => void;
   // Test seam (and only that): when provided, the drawer renders this
   // list instead of fetching. Production never passes it.
@@ -108,6 +109,7 @@ export const SupplierNotificationDrawer: React.FC<Props> = ({
   isOpen,
   onClose,
   onSelectProposal,
+  onSelectProduct,
   onUnreadCountChange,
   initialNotifications,
   initialTab,
@@ -238,6 +240,8 @@ export const SupplierNotificationDrawer: React.FC<Props> = ({
           ) : (
             visibleNotifications.map((item) => {
               const proposalId = rejectionProposalId(item);
+              const publishedProductId = item.kind === 'proposal_approved' ? item.payload?.product_id : undefined;
+              const Icon = item.kind === 'proposal_approved' ? CheckCircle2 : item.kind === 'proposal_rejected' ? XCircle : Bell;
               const isUnread = item.status !== 'read';
               return (
                 <div
@@ -250,7 +254,7 @@ export const SupplierNotificationDrawer: React.FC<Props> = ({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1.5 font-bold">
-                      <XCircle aria-hidden="true" className="w-4 h-4 text-rose-600 shrink-0" strokeWidth={1.5} />
+                      <Icon aria-hidden="true" className="w-4 h-4 shrink-0" strokeWidth={1.5} />
                       <span className="min-w-0 break-words">{item.title}</span>
                       {isUnread && <span className="sr-only">اعلان خوانده‌نشده</span>}
                     </div>
@@ -272,14 +276,20 @@ export const SupplierNotificationDrawer: React.FC<Props> = ({
                       </button>
                     </div>
                   )}
-                  {proposalId && (
+                  {(proposalId || (publishedProductId && onSelectProduct)) && (
                     <div className="ps-5 pt-2">
                       <button
                         type="button"
-                        onClick={() => handleSelect(item)}
+                        onClick={() => {
+                          if (proposalId) handleSelect(item);
+                          else if (publishedProductId) {
+                            handleMarkOneRead(item);
+                            onSelectProduct?.(publishedProductId);
+                          }
+                        }}
                         className="flex min-h-11 w-full items-center justify-center rounded-lg bg-brand-deep px-3 text-xs font-bold text-white hover:bg-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
                       >
-                        <span>ویرایش و ارسال مجدد</span>
+                        <span>{proposalId ? 'مشاهدهٔ نتیجهٔ بازبینی' : 'مشاهدهٔ کالای تأییدشده'}</span>
                       </button>
                     </div>
                   )}

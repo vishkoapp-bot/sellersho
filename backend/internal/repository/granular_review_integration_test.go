@@ -89,6 +89,10 @@ func TestGranularReviewDatabaseLifecycle(t *testing.T) {
 	if e = r.ResubmitGranularReview(ctx, "owner", "review-test", map[string]interface{}{"/categorySlug": "fashion"}); e != nil {
 		t.Fatal(e)
 	}
+	var status string
+	if err := db.QueryRow(`SELECT status FROM pending_approvals WHERE id='review-test'`).Scan(&status); err != nil || status != "rejected" {
+		t.Fatalf("partially corrected proposal must remain in the correction queue, got %q (%v)", status, err)
+	}
 	var titleDecision, stockDecision string
 	db.QueryRow(`SELECT decision FROM proposal_field_reviews WHERE proposal_id='review-test' AND field_key='/title'`).Scan(&titleDecision)
 	db.QueryRow(`SELECT decision FROM proposal_field_reviews WHERE proposal_id='review-test' AND field_key='/variants/0/stock'`).Scan(&stockDecision)
@@ -97,6 +101,9 @@ func TestGranularReviewDatabaseLifecycle(t *testing.T) {
 	}
 	if e = r.ResubmitGranularReview(ctx, "owner", "review-test", map[string]interface{}{"/variants/0/stock": float64(7)}); e != nil {
 		t.Fatal(e)
+	}
+	if err := db.QueryRow(`SELECT status FROM pending_approvals WHERE id='review-test'`).Scan(&status); err != nil || status != "pending" {
+		t.Fatalf("fully corrected proposal must return to the review queue, got %q (%v)", status, err)
 	}
 	dossier, e := r.GetAdminFieldReview(ctx, "review-test")
 	if e != nil {

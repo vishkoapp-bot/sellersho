@@ -827,9 +827,9 @@ func (r *SupplierRepository) notifyProposalRejected(ctx context.Context, proposa
 	title := fmt.Sprintf("پیشنهاد «%s» رد شد", truncateRunes(productTitle, 60))
 	var body string
 	if strings.TrimSpace(reason) == "" {
-		body = fmt.Sprintf("مدیر پلتفرم پیشنهاد کالای «%s» را تأیید نکرد. دلیلی ثبت نشده است؛ جزئیات را در بخش «پیشنهادها» ببینید و در صورت نیاز پیشنهاد را ویرایش و دوباره ارسال کنید.", productTitle)
+		body = fmt.Sprintf("پیشنهاد کالای «%s» تأیید نشد. دلیلی ثبت نشده است. جزئیات بازبینی را در بخش «پیشنهادها» ببینید.", productTitle)
 	} else {
-		body = fmt.Sprintf("مدیر پلتفرم پیشنهاد کالای «%s» را تأیید نکرد. علت عدم تأیید: %s برای ویرایش و ارسال مجدد، به بخش «پیشنهادها» در پنل تأمین‌کننده بروید.", productTitle, reason)
+		body = fmt.Sprintf("پیشنهاد کالای «%s» تأیید نشد. دلیل بازبین: %s", productTitle, reason)
 	}
 	payload := map[string]interface{}{
 		"proposal_id":   proposalID,
@@ -1261,17 +1261,34 @@ func (r *SupplierRepository) ProposeProduct(ctx context.Context, supplierID stri
 	return proposalID, nil
 }
 
+// Old proposals can be recovered from their approval event if the publication
+// predates saving its product ID in the proposal. Require an exact, owned link.
+const publishedProposalProductJoin = `
+		LEFT JOIN products published ON p.entity_type = 'proposed_product' AND p.status = 'approved'
+		  AND published.supplier_id = p.requested_by
+		  AND published.id = COALESCE(
+		    NULLIF(NULLIF(p.target_id, p.id), ''),
+		    NULLIF(p.requested_data->>'product_id', ''),
+		    (SELECT CASE WHEN COUNT(DISTINCT n.payload->>'product_id') = 1 THEN MIN(n.payload->>'product_id') END
+		     FROM notification_outbox n
+		     WHERE n.recipient_user_id = s.owner_user_id AND n.kind = 'proposal_approved'
+		       AND n.payload->>'proposal_id' = p.id)
+		  )
+`
+
 // GetSupplierProposals returns proposals submitted by this supplier.
 // Fix 8: besides new-product proposals this now includes the supplier's
 // catalog-mutation proposals (gallery updates, variant creations) so their
 // review state is visible in the supplier panel.
 func (r *SupplierRepository) GetSupplierProposals(ctx context.Context, supplierID string) ([]map[string]interface{}, error) {
 	query := `
-		SELECT id, entity_type, target_id, title, requested_data, requested_by, status, rejection_reason, created_at, reviewed_at
-		FROM pending_approvals
-		WHERE entity_type IN ('proposed_product', 'product_gallery_update', 'product_variant_create')
-		  AND requested_by = $1
-		ORDER BY created_at DESC
+		SELECT p.id, p.entity_type, p.title, p.requested_data, p.status, p.rejection_reason, p.created_at, p.reviewed_at, published.id
+		FROM pending_approvals p
+		LEFT JOIN suppliers s ON s.id = p.requested_by
+	` + publishedProposalProductJoin + `
+		WHERE p.entity_type IN ('proposed_product', 'product_gallery_update', 'product_variant_create')
+		  AND p.requested_by = $1
+		ORDER BY p.created_at DESC
 	`
 	rows, err := r.db.QueryContext(ctx, query, supplierID)
 	if err != nil {
@@ -1281,13 +1298,13 @@ func (r *SupplierRepository) GetSupplierProposals(ctx context.Context, supplierI
 
 	var result []map[string]interface{}
 	for rows.Next() {
-		var id, entityType, targetID, title, requestedBy, status string
+		var id, entityType, title, status string
 		var rawData []byte
-		var rejectionReason sql.NullString
+		var rejectionReason, publishedID sql.NullString
 		var createdAt time.Time
 		var reviewedAt *time.Time
 
-		if err := rows.Scan(&id, &entityType, &targetID, &title, &rawData, &requestedBy, &status, &rejectionReason, &createdAt, &reviewedAt); err != nil {
+		if err := rows.Scan(&id, &entityType, &title, &rawData, &status, &rejectionReason, &createdAt, &reviewedAt, &publishedID); err != nil {
 			return nil, err
 		}
 
@@ -1301,6 +1318,9 @@ func (r *SupplierRepository) GetSupplierProposals(ctx context.Context, supplierI
 		parsedData["entity_type"] = entityType
 		parsedData["title"] = title
 		parsedData["status"] = status
+		if entityType == "proposed_product" {
+			setProposalPublicationID(parsedData, publishedID)
+		}
 		parsedData["created_at"] = createdAt
 		if rejectionReason.Valid {
 			parsedData["rejection_reason"] = rejectionReason.String
@@ -1310,7 +1330,7 @@ func (r *SupplierRepository) GetSupplierProposals(ctx context.Context, supplierI
 		}
 		result = append(result, parsedData)
 	}
-	return result, nil
+	return result, rows.Err()
 }
 
 // GetAllProposals lists every proposed_product approval for the admin queue.
@@ -1318,9 +1338,10 @@ func (r *SupplierRepository) GetSupplierProposals(ctx context.Context, supplierI
 // query, which filtered on an empty supplier id and could never return rows.
 func (r *SupplierRepository) GetAllProposals(ctx context.Context) ([]map[string]interface{}, error) {
 	query := `
-		SELECT p.id, p.requested_data, p.requested_by, s.name, p.status, p.rejection_reason, p.created_at, p.reviewed_at
+		SELECT p.id, p.title, p.requested_data, p.requested_by, s.name, p.status, p.rejection_reason, p.created_at, p.reviewed_at, published.id
 		FROM pending_approvals p
 		LEFT JOIN suppliers s ON s.id = p.requested_by
+	` + publishedProposalProductJoin + `
 		WHERE p.entity_type = 'proposed_product'
 		ORDER BY p.created_at DESC
 	`
@@ -1332,13 +1353,13 @@ func (r *SupplierRepository) GetAllProposals(ctx context.Context) ([]map[string]
 
 	var result []map[string]interface{}
 	for rows.Next() {
-		var id, requestedBy, status string
+		var id, title, requestedBy, status string
 		var rawData []byte
-		var supplierName, rejectionReason sql.NullString
+		var supplierName, rejectionReason, publishedID sql.NullString
 		var createdAt time.Time
 		var reviewedAt *time.Time
 
-		if err := rows.Scan(&id, &rawData, &requestedBy, &supplierName, &status, &rejectionReason, &createdAt, &reviewedAt); err != nil {
+		if err := rows.Scan(&id, &title, &rawData, &requestedBy, &supplierName, &status, &rejectionReason, &createdAt, &reviewedAt, &publishedID); err != nil {
 			return nil, err
 		}
 
@@ -1349,6 +1370,8 @@ func (r *SupplierRepository) GetAllProposals(ctx context.Context) ([]map[string]
 		}
 		parsedData["proposal_id"] = id
 		parsedData["id"] = id
+		parsedData["title"] = title
+		setProposalPublicationID(parsedData, publishedID)
 		if name := strings.TrimSpace(supplierName.String); name != "" {
 			parsedData["supplierName"] = name
 			parsedData["supplierId"] = requestedBy
@@ -1368,6 +1391,14 @@ func (r *SupplierRepository) GetAllProposals(ctx context.Context) ([]map[string]
 		result = []map[string]interface{}{}
 	}
 	return result, rows.Err()
+}
+
+func setProposalPublicationID(data map[string]interface{}, id sql.NullString) {
+	delete(data, "productId")
+	delete(data, "product_id")
+	if id.Valid {
+		data["product_id"] = id.String
+	}
 }
 
 // ApproveProposal approves a proposal and inserts it into products catalog
@@ -1882,10 +1913,10 @@ func (r *SupplierRepository) ApproveProposalWithWarehouse(ctx context.Context, p
 
 	queryUpdate := `
 		UPDATE pending_approvals
-		SET status = 'approved', reviewed_at = NOW(), rejection_reason = NULLIF($2, '')
+		SET status = 'approved', reviewed_at = NOW(), rejection_reason = NULLIF($2, ''), target_id = $3
 		WHERE id = $1 AND status = 'pending'
 	`
-	res, err := tx.ExecContext(ctx, queryUpdate, proposalID, notes)
+	res, err := tx.ExecContext(ctx, queryUpdate, proposalID, notes, productID)
 	if err != nil {
 		return "", err
 	}

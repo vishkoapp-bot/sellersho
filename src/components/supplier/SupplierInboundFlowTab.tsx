@@ -70,7 +70,7 @@ export function SupplierInboundFlowTab({ initialProductId, activeStage, onStageC
 
       {canManageProducts && (
         <section hidden={currentStage !== 'products'} className="space-y-3">
-          <SupplierProductsTab onPrepareShipment={canManageShipments ? prepareProduct : undefined} />
+          <SupplierProductsTab onPrepareShipment={canManageShipments ? prepareProduct : undefined} onOpenWarehouses={canManageShipments ? onOpenWarehouses : undefined} />
         </section>
       )}
 

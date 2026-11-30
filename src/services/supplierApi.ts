@@ -139,6 +139,8 @@ export interface SupplierWarehouseOrderDto {
 
 export interface SupplierProposalDto {
   id: string;
+  product_id?: string;
+  entity_type?: string;
   title: string;
   supplierBaseCost: number;
   barcode?: string;
@@ -286,7 +288,7 @@ export interface SupplierNotification {
   kind: string;
   title: string;
   body: string;
-  payload?: { proposal_id?: string; event?: string; entity_type?: string; product_title?: string };
+  payload?: { proposal_id?: string; product_id?: string; event?: string; entity_type?: string; product_title?: string };
   status: string;
   createdAt: string;
   sentAt?: string;

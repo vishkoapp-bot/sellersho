@@ -165,6 +165,7 @@ const secondStore = routeParams.has('multi-store')
   : null;
 const drp33 = routeParams.get('drp33');
 const drp3132 = routeParams.get('drp3132');
+let drpAssortment: ProductDto[] | undefined;
 const variantProduct: ProductDto = {
   ...products[0],
   title: 'کالای تنوع‌دار DRP-33',
@@ -222,10 +223,18 @@ if (drp3132 !== null) {
     { id: 'drp32-speaker', title: 'اسپیکر بلوتوثی تست', imageUrl: fixtureImages[0], isActive: true },
     { id: 'drp32-watch', title: 'ساعت مچی تست', imageUrl: fixtureImages[0], isActive: true },
   ];
+  if (drp3132 === 'bulk') {
+    for (let index = 1; index <= 101; index += 1) {
+      const suffix = String(index).padStart(3, '0');
+      candidates.push({ id: `drp32-bulk-${suffix}`, title: `کالای سری ${suffix}`, imageUrl: fixtureImages[0], isActive: true });
+    }
+  }
   const candidateDtos: ProductDto[] = candidates.map(({ imageUrl, ...product }) => ({
     ...products[0], ...product, baseCostB: 50000, nicheIds: ['niche-audio'],
     category: 'digital', stock: 10, image: imageUrl,
   }));
+  const assortment = [...products, ...candidateDtos];
+  drpAssortment = assortment;
   const drpFixture = Object.assign(fixture, {
     settingsPuts: [] as Array<{ slug: string; config: Record<string, unknown> }>,
     productsPuts: [] as Array<{ slug: string; productIds: string[] }>,
@@ -242,8 +251,8 @@ if (drp3132 !== null) {
     },
   });
 
-  catalogApi.fetchAllProductPages = async () => ({
-    items: [...products, ...candidateDtos].filter((product) => seller.activeProductIds.includes(product.id)),
+  catalogApi.fetchAllProductPages = async () => drp3132 === 'pending-assortment' ? new Promise(() => {}) : ({
+    items: assortment.filter((product) => seller.activeProductIds.includes(product.id)),
     complete: true,
     includeInactiveApplied: true,
   });
@@ -279,11 +288,18 @@ if (drp3132 !== null) {
     drpFixture.candidateCalls.push(params);
     const available = candidates.filter((product) => !seller.activeProductIds.includes(product.id));
     if (params.ids) {
+      if (params.ids.length > 100) throw new ApiError(400, '{"error":"Invalid input"}', null);
       const eligible = available.filter(({ id }) => params.ids?.includes(id) && !drpFixture.staleCandidateIds.includes(id));
-      return { success: true, products: eligible, nextCursor: null, hasMore: false };
+      return { success: true, products: eligible.slice(0, params.limit ?? 50), nextCursor: null, hasMore: eligible.length > (params.limit ?? 50) };
     }
     const query = params.q;
     const matches = query ? available.filter(({ title }) => title.includes(query)) : available;
+    if (drp3132 === 'bulk') {
+      const start = Number(params.cursor ?? 0);
+      const end = start + (params.limit ?? 50);
+      const hasMore = matches.length > end;
+      return { success: true, products: matches.slice(start, end), nextCursor: hasMore ? String(end) : null, hasMore };
+    }
     if (drp3132 === 'paging' && params.cursor === 'drp32-cursor-1') {
       return { success: true, products: matches.slice(2), nextCursor: null, hasMore: false };
     }
@@ -398,7 +414,9 @@ catalogApi.getProductsPage = async (filter = {}, options = {}) => {
       const items = options.cursor ? [{ ...products[20], title: 'کتاب فارسی ویژه' }] : [{ ...products[19], title: 'کالای منتشرشدهٔ نمونه' }];
       return { items, nextCursor: options.cursor ? null : 'promotions-2', total: 2, hasMore: !options.cursor };
     }
-    const catalogue = products.slice(0, 16);
+    const catalogue = filter.storeSlug === seller.slug && drpAssortment
+      ? drpAssortment.filter(product => product.isActive !== false && seller.activeProductIds.includes(product.id))
+      : products.slice(0, 16);
     if (filter.search || filter.category || filter.inStockOnly || filter.brands?.length || (filter.sort && filter.sort !== 'featured')) {
       const search = filter.search?.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
       const matches = catalogue.filter(product =>
@@ -414,7 +432,7 @@ catalogApi.getProductsPage = async (filter = {}, options = {}) => {
       const items = options.cursor ? products.slice(8, 16) : products.slice(0, 8);
       return { items, nextCursor: options.cursor ? null : 'fashion-page-2', total: 16, hasMore: !options.cursor };
     }
-    const items = products.slice(0, 8);
+    const items = catalogue.slice(0, 8);
     return { items, nextCursor: null, total: items.length, hasMore: false };
   }
   if (filter.suggest) return { items: products.slice(0, 2), nextCursor: null, total: 2, hasMore: false };

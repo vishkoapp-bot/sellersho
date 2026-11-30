@@ -236,8 +236,15 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
         return res.writeHead(409).end(JSON.stringify({ code: 'publication_warehouse_unavailable', error: warehouseError }));
       }
       decisions.push({ id: decision[1], ...parsed });
-      rows = rows.map(row => row.id === decision[1] ? { ...row, status: parsed.status } : row);
-      return res.end(JSON.stringify({ success: true, id: decision[1], status: parsed.status }));
+      const productId = parsed.status === 'approved' ? 'published-accurate' : undefined;
+      if (productId) {
+        activeCatalog.unshift(
+          { id: 'published-same-title', title: ROW.title, supplierId: 'sup-2', supplierName: 'تأمین‌کننده هم‌نام کالا' },
+          { id: productId, title: ROW.title, supplierId: ROW.supplierId, supplierName: ROW.supplierName },
+        );
+      }
+      rows = rows.map(row => row.id === decision[1] ? { ...row, status: parsed.status, product_id: productId } : row);
+      return res.end(JSON.stringify({ success: true, id: decision[1], status: parsed.status, productId }));
     }
     if (path.startsWith('/api/')) return res.end('[]');
     if (path === '/catalog.css') {
@@ -336,6 +343,15 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     ]);
     assert.deepEqual(decisions, [{ id: ROW.id, status: 'approved', supplierWarehouseId: 'warehouse-2' }]);
     await page.waitForFunction(() => !document.querySelector('button[aria-label="بازبینی کالای تست"]'));
+    await page.select('select[aria-label="فیلتر وضعیت"]', 'approved');
+    await page.tap('button::-p-text(یافتن در کاتالوگ فعال)');
+    await page.waitForFunction(selector => {
+      const articles = document.querySelectorAll(selector + ' article');
+      const search = document.querySelector<HTMLInputElement>(selector + ' input');
+      return search?.value === 'published-accurate' && articles.length === 1 &&
+        articles[0].textContent?.includes('تازه تأیید شده') && !articles[0].textContent.includes('هم‌نام کالا');
+    }, {}, active);
+    await page.select('select[aria-label="فیلتر وضعیت"]', 'pending');
     await page.select('select[aria-label="فیلتر تأمین‌کننده"]', 'all');
     await page.tap('button[aria-label="بازبینی کالای دوم"]');
     await page.tap('dialog button::-p-text(رد کل کالا)');

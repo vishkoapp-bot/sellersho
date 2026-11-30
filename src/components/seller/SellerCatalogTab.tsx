@@ -18,6 +18,8 @@ import { Search, Check, SlidersHorizontal, Layers, ChevronDown, Package, X } fro
 const searchBox = 'flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 focus-within:border-brand focus-within:ring-1 focus-within:ring-brand';
 const searchInput = 'min-h-11 min-w-0 flex-1 bg-transparent text-sm text-slate-800 placeholder:text-slate-500 focus:outline-hidden';
 const secondaryAction = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-brand-bg focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60';
+const inactiveBadge = 'غیرفعال — تا فعال نشود در فروشگاه نمایش داده نمی‌شود';
+const candidateValidationBatchSize = 50;
 
 // C5 (Batch 4b): cost-presence helpers. mapBackendProduct zeroes a
 // missing baseCostB (ProductContext: supplierBaseCost is 0 when
@@ -154,6 +156,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
   const [nicheSaving, setNicheSaving] = useState(false);
   const [undoableRemoval, setUndoableRemoval] = useState<string[] | null>(null);
   const [undoSaving, setUndoSaving] = useState(false);
+  const [pickerOpened, setPickerOpened] = useState(false);
   const [pickerQuery, setPickerQuery] = useState('');
   const [pickerResults, setPickerResults] = useState<SellerProductCandidate[]>([]);
   const [pickerLoading, setPickerLoading] = useState(true);
@@ -250,7 +253,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
   };
 
   useEffect(() => {
-    if (!showExtraSection || !storeSlug) return;
+    if (!pickerOpened || !storeSlug) return;
     setPickerLoading(true);
     setPickerError(null);
     setPickerResults([]);
@@ -263,7 +266,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
       window.clearTimeout(timer);
       pickerRequestRef.current += 1;
     };
-  }, [showExtraSection, storeSlug, pickerQuery, walkRetry]);
+  }, [pickerOpened, storeSlug, pickerQuery, walkRetry]);
 
   const savedProductIds = currentStore.activeProductIds ?? [];
   const savedNicheIds = currentStore.selectedNicheIds || [];
@@ -330,10 +333,10 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
     );
   };
 
-  const pickerRows = pickerResults.filter((product) => !pendingProductIds.includes(product.id));
-  const addPickerProduct = ({ id, title }: SellerProductCandidate) => {
+  const pickerRows = pickerResults.filter(product => !savedProductIds.includes(product.id));
+  const togglePickerProduct = ({ id, title }: SellerProductCandidate) => {
     if (productsBusy) return;
-    editProducts((previous) => previous.includes(id) ? previous : [...previous, id]);
+    toggleProductSelect(id);
     setPickerTitleById((previous) => ({ ...previous, [id]: title }));
   };
 
@@ -356,7 +359,13 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
   const revalidateAddedProducts = async (ids: string[]) => {
     if (!ids.length || !storeSlug || isMockMode()) return [];
     try {
-      const { products: eligible } = await storeApi.getSellerProductCandidates({ storeSlug, ids });
+      // The eligibility endpoint pages its results even with explicit IDs.
+      // Keep every batch within a single page so an omitted ID is truly stale.
+      const requests = [];
+      for (let offset = 0; offset < ids.length; offset += candidateValidationBatchSize) {
+        requests.push(storeApi.getSellerProductCandidates({ storeSlug, ids: ids.slice(offset, offset + candidateValidationBatchSize) }));
+      }
+      const eligible = (await Promise.all(requests)).flatMap(response => response.products);
       return staleAddedIds(ids, eligible.map((product) => product.id));
     } catch (err) {
       console.warn('Failed to re-validate seller product candidates:', err);
@@ -385,20 +394,23 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
       dropStaleProducts(stale);
       const remaining = pendingBefore.filter((id) => !stale.includes(id));
       const removed = removedProductIds(savedBefore, remaining);
-      const remainingDiff = addedProductIds(remaining, savedBefore).length + removed.length;
+      const additionCount = added.length - stale.length;
+      const remainingDiff = additionCount + removed.length;
       if (remainingDiff === 0) return;
 
-      const result = await updateStoreActiveProducts(remaining);
-      if (result.ok) {
+      const finish = () => {
         setShowcaseDraft(emptyShowcaseDraft);
         setUndoableRemoval(removed.length > 0 ? removed : null);
-        if (shouldRefetchCatalogAfterConfirm(remainingDiff, result)) setWalkRetry((n) => n + 1);
+        setWalkRetry(value => value + 1);
+        if (additionCount > 0) success('کالاها در فهرست فروشگاه ذخیره شدند.');
+      };
+      const result = await updateStoreActiveProducts(remaining);
+      if (shouldRefetchCatalogAfterConfirm(remainingDiff, result)) {
+        finish();
       } else {
         const stored = await restoreProducts();
         if (stored && stored.length === remaining.length && remaining.every(id => stored.includes(id))) {
-          setShowcaseDraft(emptyShowcaseDraft);
-          setUndoableRemoval(removed.length > 0 ? removed : null);
-          setWalkRetry(value => value + 1);
+          finish();
           return;
         }
         const newlyStale = (await revalidateAddedProducts(added)).filter((id) => remaining.includes(id));
@@ -563,6 +575,9 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
             <h4 className="mb-1 break-words text-sm font-extrabold leading-6 text-[#261b41]">
               {product.title}
             </h4>
+            {product.isActive === false && (
+              <p className="mb-1 text-xs leading-5 text-amber-800">{inactiveBadge}</p>
+            )}
             {costMissing ? (
               <div className="text-xs leading-5 text-slate-600">
                 <span>قیمت تأمین‌کننده در دسترس نیست</span>
@@ -626,8 +641,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
             type="button"
             role="switch"
             aria-checked={isPending}
-            aria-label={`نمایش ${product.title} در فروشگاه`}
-            title={isPending ? 'فعال در فروشگاه — برای غیرفعال کردن بزن' : 'غیرفعال — برای فعال کردن در فروشگاه بزن'}
+            aria-label={`انتخاب ${product.title} برای فروشگاه`}
             onClick={(e) => {
               // Without stopPropagation the click bubbles to the row's own
               // onClick and toggles twice — the switch looked dead.
@@ -637,7 +651,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
             className="flex min-h-11 items-center gap-2 rounded-xl px-2 text-xs font-bold transition-colors hover:bg-brand-bg focus-visible:ring-2 focus-visible:ring-brand"
           >
             <span className={isPending ? 'text-brand-deep' : 'text-slate-600'}>
-              {isPending ? 'فعال' : 'غیرفعال'}
+              {isPending ? 'در فهرست' : 'خارج از فهرست'}
             </span>
             <span
               dir="ltr"
@@ -671,8 +685,74 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
     <div className={`space-y-4 ${hasChanges ? 'pb-36 [&_button]:scroll-mb-36 [&_input]:scroll-mb-36' : 'pb-6'}`}>
       <SupplierSectionHeading title="انتخاب کالا برای فروشگاهت" description="کالاهای ویترین، سود و نحوه نمایش تنوع‌ها را مدیریت کن." icon={<Package />}
         action={<span className="rounded-full border border-brand-border bg-brand-soft px-3 py-1 text-xs font-bold text-brand-deep">
-          {toPersianDigits(savedProductIds.length)} کالا در فروشگاه
+          {toPersianDigits(savedProductIds.length)} کالا در فهرست فروشگاه
         </span>} />
+      {storeSlug && (
+        <section aria-labelledby="seller-add-platform-product" className="space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
+          <div>
+            <h3 id="seller-add-platform-product" className="text-sm font-extrabold text-[#261b41]">افزودن کالا از پلتفرم</h3>
+            <p className="mt-1 text-sm leading-6 text-slate-600">برای ثبت کالاهای افزوده‌شده، «تأیید و ذخیره» را بزن.</p>
+          </div>
+          <label className={searchBox}>
+            <Search aria-hidden="true" className="size-4 shrink-0 text-slate-600" strokeWidth={1.75} />
+            <input type="search" aria-label="جستجوی همه کالاهای پلتفرم" placeholder="جستجو در همه کالاهای پلتفرم…"
+              value={pickerQuery} onFocus={() => setPickerOpened(true)} onChange={event => setPickerQuery(event.target.value)} className={searchInput} />
+          </label>
+          {pickerOpened && (
+            <>
+              {pickerRows.map(product => {
+                const picked = pendingProductIds.includes(product.id);
+                return (
+                  <div key={product.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-sm">
+                    <div className="min-w-0 flex-1 basis-36">
+                      <p className="break-words font-bold text-slate-800">{product.title}</p>
+                      {!product.isActive && (
+                        <p className="mt-1 text-xs leading-5 text-amber-800">{inactiveBadge}</p>
+                      )}
+                      {picked && <p className="mt-1 text-xs font-bold text-amber-800">در انتظار افزودن</p>}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={picked ? `برداشتن ${product.title} از پیش‌نویس` : `افزودن ${product.title} به فروشگاه`}
+                      onClick={() => togglePickerProduct(product)}
+                      disabled={productsBusy}
+                      className={secondaryAction}
+                    >
+                      {picked ? 'برداشتن' : 'افزودن'}
+                    </button>
+                  </div>
+                );
+              })}
+              {pickerLoading && <p role="status" className="text-sm text-slate-600">در حال جستجو…</p>}
+              {pickerError && (
+                <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-rose-800">
+                  {pickerError}
+                  <button
+                    type="button"
+                    onClick={() => void loadPickerPage(storeSlug, pickerQuery, pickerCursor ?? undefined)}
+                    className={secondaryAction}
+                  >
+                    تلاش مجدد
+                  </button>
+                </p>
+              )}
+              {!pickerLoading && !pickerError && pickerRows.length === 0 && (
+                <p role="status" className="text-sm text-slate-600">در همه کالاهای پلتفرم کالایی با این جستجو پیدا نشد</p>
+              )}
+              {pickerHasMore && (
+                <button
+                  type="button"
+                  disabled={pickerLoading || !!pickerError || !pickerCursor}
+                  onClick={() => { if (pickerCursor) void loadPickerPage(storeSlug, pickerQuery, pickerCursor); }}
+                  className={secondaryAction}
+                >
+                  نمایش بیشتر
+                </button>
+              )}
+            </>
+          )}
+        </section>
+      )}
       {storeForWork && <SellerVariantWorkspace key={storeId} store={storeForWork} onChanged={refreshVariantRows} />}
 
       {scopedError && (
@@ -711,7 +791,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
           </button>
         </div>
         <p id="seller-niche-help" hidden={!showNicheHelp} className="rounded-xl bg-brand-bg p-3 text-sm leading-6 text-slate-700">
-          نیچ یعنی یک موضوع تخصصی مثل ساعت هوشمند یا پاوربانک. با انتخاب موضوع، کالاهای مرتبط را برای افزودن به فروشگاه می‌بینی.
+          نیچ یعنی یک موضوع تخصصی مثل ساعت هوشمند یا پاوربانک. موضوع‌ها کالاهای ثبت‌شدهٔ فروشگاهت را گروه‌بندی می‌کنند. کالاهای جدید را در «افزودن کالا از پلتفرم» پیدا کن.
         </p>
 
           <div className="flex flex-wrap gap-2" role="group" aria-labelledby="seller-niche-heading">
@@ -758,7 +838,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
 
         {nicheProducts.length === 0 ? (
           <SupplierEmptyState icon={<Package />} title="کالایی پیدا نشد"
-            description={nicheSearch ? 'عبارت دیگری جست‌وجو کن یا موضوع دیگری را هم انتخاب کن.' : 'از بخش موضوع‌های فروشگاه، موضوع دیگری را انتخاب کن.'}
+            description={nicheSearch ? 'عبارت دیگری جست‌وجو کن یا موضوع دیگری را هم انتخاب کن.' : 'موضوع دیگری را انتخاب کن یا در «افزودن کالا از پلتفرم» دنبال کالای جدید بگرد.'}
             action={nicheSearch && <button type="button" onClick={() => setNicheSearch('')} className={secondaryAction}>پاک کردن جستجو</button>} />
         ) : (
           nicheProducts.map(renderRow)
@@ -779,9 +859,6 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
               <span className="block text-sm font-extrabold leading-6 text-[#261b41]">
                 بقیه کالاها (خارج از نیچ‌های تو)
               </span>
-              <span className="block text-sm leading-6 text-slate-600">
-                جست‌وجو و افزودن از کاتالوگ پلتفرم
-              </span>
             </span>
           </span>
           <ChevronDown aria-hidden="true" className={`size-4 shrink-0 text-slate-600 motion-safe:transition-transform ${showExtraSection ? 'rotate-180' : ''}`} strokeWidth={1.75} />
@@ -789,67 +866,6 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
 
         {showExtraSection && (
           <div id="seller-extra-catalog" className="space-y-5 border-t border-slate-100 p-4 sm:p-5">
-            {storeSlug && (
-              <section aria-labelledby="seller-add-platform-product" className="space-y-3 rounded-2xl border border-slate-200 p-3 sm:p-4">
-                <div>
-                  <h4 id="seller-add-platform-product" className="text-sm font-extrabold text-[#261b41]">افزودن کالا از پلتفرم</h4>
-                  <p className="mt-1 text-sm leading-6 text-slate-600">برای ثبت کالاهای افزوده‌شده، «تأیید و ذخیره» را بزن.</p>
-                </div>
-                <label className={searchBox}>
-                  <Search aria-hidden="true" className="size-4 shrink-0 text-slate-600" strokeWidth={1.75} />
-                  <input type="search" aria-label="جستجوی همه کالاهای پلتفرم" placeholder="جستجو در همه کالاهای پلتفرم…"
-                    value={pickerQuery} onChange={event => setPickerQuery(event.target.value)} className={searchInput} />
-                </label>
-                {pickerRows.map((product) => (
-                  <div key={product.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-sm">
-                    <div className="min-w-0 flex-1 basis-36">
-                      <p className="break-words font-bold text-slate-800">{product.title}</p>
-                      {!product.isActive && (
-                        <span className="mt-1 inline-block rounded-lg bg-amber-50 px-2 py-1 text-xs leading-5 text-amber-800">
-                          غیرفعال — تا فعال نشود در فروشگاه نمایش داده نمی‌شود
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      aria-label={`افزودن ${product.title} به فروشگاه`}
-                      onClick={() => addPickerProduct(product)}
-                      disabled={productsBusy}
-                      className={secondaryAction}
-                    >
-                      افزودن
-                    </button>
-                  </div>
-                ))}
-                {pickerLoading && <p role="status" className="text-sm text-slate-600">در حال جستجو…</p>}
-                {pickerError && (
-                  <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-rose-800">
-                    {pickerError}
-                    <button
-                      type="button"
-                      onClick={() => void loadPickerPage(storeSlug, pickerQuery, pickerCursor ?? undefined)}
-                      className={secondaryAction}
-                    >
-                      تلاش مجدد
-                    </button>
-                  </p>
-                )}
-                {!pickerLoading && !pickerError && pickerRows.length === 0 && (
-                  <p role="status" className="text-sm text-slate-600">در همه کالاهای پلتفرم کالایی با این جستجو پیدا نشد</p>
-                )}
-                {pickerHasMore && (
-                  <button
-                    type="button"
-                    disabled={pickerLoading || !!pickerError || !pickerCursor}
-                    onClick={() => { if (pickerCursor) void loadPickerPage(storeSlug, pickerQuery, pickerCursor); }}
-                    className={secondaryAction}
-                  >
-                    نمایش بیشتر
-                  </button>
-                )}
-              </section>
-            )}
-
             <section aria-labelledby="seller-outside-niche-products" className="space-y-3">
               <h4 id="seller-outside-niche-products" className="text-sm font-extrabold text-[#261b41]">کالاهای خارج از موضوع‌های انتخاب‌شده</h4>
               <label className={searchBox}>

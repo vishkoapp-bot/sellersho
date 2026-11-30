@@ -269,7 +269,7 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     id: string;
     initialTitle?: string;
     onClose: (status?: ProposedProduct['status']) => void;
-    onUpdated: (status?: ProposedProduct['status']) => void;
+    onUpdated: (status?: ProposedProduct['status'], productId?: string) => void;
     onRejectProduct?: (reason: string) => Promise<void>;
 }) {
     const { success } = useToast();
@@ -369,11 +369,11 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                 }
             }
             if (publish) {
-                await apiRequest('/admin/approvals/' + encodeURIComponent(id) + '/review', {
+                const publication = await apiRequest<{ productId?: string }>('/admin/approvals/' + encodeURIComponent(id) + '/review', {
                     method: 'POST', auth: true,
                     body: JSON.stringify({ status: 'approved', supplierWarehouseId: selectedPublicationWarehouse?.id }),
                 });
-                onUpdated('approved');
+                onUpdated('approved', publication.productId);
                 onClose('approved');
                 success('کالا تأیید و منتشر شد.');
             } else {

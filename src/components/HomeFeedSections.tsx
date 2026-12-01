@@ -7,7 +7,6 @@ import { followStoreLink } from '../utils/followStoreLink';
 import { pathForView } from '../utils/routing';
 import { ProductCarouselSection } from './ProductCarouselSection';
 import { ProductGridSection } from './ProductGridSection';
-import { TrustFeatures } from './TrustFeatures';
 import { campaignAddress, HeroSlider } from './HeroSlider';
 
 function BannerTiles({ id, position }: { id: string; position: 'promo' | 'tile' }) {
@@ -60,7 +59,6 @@ export const HomeFeedSections: React.FC = () => {
   return sections.map(section => {
     const config = section.config || {};
     switch (section.sectionType) {
-      case 'trust_features': return <TrustFeatures key={section.id} />;
       case 'product_carousel': {
         const items = products.filter(product => !config.categorySlug || product.category === config.categorySlug);
         return <ProductCarouselSection key={section.id} id={section.id} title={section.title || 'پیشنهادها'} categorySlug={config.categorySlug} products={items} />;

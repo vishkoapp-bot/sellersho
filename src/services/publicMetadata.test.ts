@@ -20,15 +20,14 @@ test('homepage banner positions share one public request and retain their own ac
   assert.deepEqual(tiles, []);
 });
 
-test('site content can retry a failed request and is shared by the footer and trust features', async t => {
+test('site content can retry a failed request and deduplicates concurrent reads', async t => {
   let requests = 0;
-  const features = [{ icon: 'Truck', title: 'ارسال', description: 'توضیحات', color: 'green' }];
   t.mock.method(globalThis, 'fetch', async () => ++requests === 1
     ? new Response(null, { status: 503 })
-    : Response.json({ content: { trust_features: features, 'footer.about_text': 'دربارهٔ فروشگاه' } }));
+    : Response.json({ content: { 'footer.about_text': 'دربارهٔ فروشگاه' } }));
   await assert.rejects(() => siteContentApi.getContent());
-  const [content, trust] = await Promise.all([siteContentApi.getContent(), siteContentApi.getTrustFeatures()]);
+  const [content, concurrent] = await Promise.all([siteContentApi.getContent(), siteContentApi.getContent()]);
   assert.equal(requests, 2);
   assert.equal(content['footer.about_text'], 'دربارهٔ فروشگاه');
-  assert.deepEqual(trust, features);
+  assert.equal(concurrent, content);
 });

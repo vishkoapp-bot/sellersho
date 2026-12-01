@@ -6,6 +6,7 @@ import { useStore } from '../../../context/StoreContext';
 import { Truck, ShieldCheck, RotateCcw, Star } from 'lucide-react';
 import { CampaignDiscountBadge } from '../../../components/common/CampaignDiscountBadge';
 import { productWeightLabel, resolveStockBadge } from '../../../utils/productPurchase';
+import { productAttributeLabel } from '../../../utils/productAttributeLabels';
 import { toPersianDigits as toPersianDigitsFmt } from '../../../utils/formatters';
 
 export const ProductDetailTabs: React.FC<{ product: Product; fashion?: boolean; central?: boolean }> = ({ product, fashion = false, central = false }) => {
@@ -76,7 +77,7 @@ export const ProductDetailTabs: React.FC<{ product: Product; fashion?: boolean; 
                 )}
                 {Object.entries(product.specs || {}).map(([k, v]) => (
                   <div key={k} className="py-1.5 lg:py-2.5 flex justify-between gap-3 text-[11px] lg:text-sm">
-                    <dt className={fashion ? 'text-[#737373]' : 'text-slate-400'}>{k}</dt>
+                    <dt className={fashion ? 'text-[#737373]' : 'text-slate-400'}>{productAttributeLabel(k)}</dt>
                     <dd className={fashion ? 'font-bold text-[#1c1c1a]' : 'font-bold text-slate-800'}>{v}</dd>
                   </div>
                 ))}

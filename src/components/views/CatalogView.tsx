@@ -10,6 +10,7 @@ import { isMockMode } from '../../services/apiClient';
 import type { Category } from '../../types';
 import { remainingCatalogCount } from '../../utils/catalogRemaining';
 import { followStoreLink } from '../../utils/followStoreLink';
+import { productAttributeLabel } from '../../utils/productAttributeLabels';
 import { normalizePersianText, pathForView } from '../../utils/routing';
 import { ProductCard } from '../ProductCard';
 import { PriceRangeSlider, PRICE_RANGE_ERROR_MESSAGE } from '../PriceRangeSlider';
@@ -136,7 +137,11 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     ? [...new Set(facetSchema.brands.map(brand => brand.titleFa || brand.titleEn).filter(brand => observed.brands.has(brand) || brands.includes(brand)))]
     : [];
   const availableAttrs = facetSchema?.category === selectedCategory && observed?.category === selectedCategory
-    ? facetSchema.attrs.map(attr => ({ ...attr, values: attr.values.filter(value => observed.values.has(value.id) || attributes[attr.id]?.includes(value.id)) }))
+    ? facetSchema.attrs.map(attr => ({
+      ...attr,
+      title: productAttributeLabel(attr.title),
+      values: attr.values.filter(value => observed.values.has(value.id) || attributes[attr.id]?.includes(value.id)),
+    }))
       .filter(attr => attr.values.length > 0)
     : [];
   const currentBounds = serverBounds?.category === selectedCategory

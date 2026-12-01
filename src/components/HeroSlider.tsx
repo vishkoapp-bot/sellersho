@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { bannersApi, cleanBannerTitle, isUsableBanner, type ApiBanner } from '../services/bannersApi';
+import { bannersApi, centralCampaignImage, cleanBannerTitle, isUsableBanner, type ApiBanner } from '../services/bannersApi';
 import { pathForView } from '../utils/routing';
 import { followStoreLink } from '../utils/followStoreLink';
 
@@ -53,7 +53,7 @@ export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary' }> = ({ posi
           <img className="central-hero-fallback" src="/storefront/central-hero.webp"
             srcSet="/storefront/central-hero-small.webp 640w, /storefront/central-hero.webp 1200w"
             sizes="(min-width: 1352px) 1280px, 94vw" alt="" width="1200" height="800" fetchPriority="high" decoding="async" />
-          {banner && <img key={banner.id} className={editorialHero ? 'central-hero-banner central-hero-banner--editorial' : 'central-hero-banner'} src={banner.imageUrl.trim()}
+          {banner && <img key={banner.id} className={editorialHero ? 'central-hero-banner central-hero-banner--editorial' : 'central-hero-banner'} src={centralCampaignImage(banner.imageUrl)}
             alt={editorialHero ? '' : [title, banner.subtitle?.trim()].filter(Boolean).join('، ') || 'بنر فروشگاه سلرشو'}
             fetchPriority="high" decoding="async" onError={() => {
               setBanners(current => current.filter(item => item.id !== banner.id));
@@ -63,6 +63,9 @@ export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary' }> = ({ posi
         {editorialHero && <div className="central-hero-caption" aria-live="polite">
           <h2>{title}</h2>
           {banner.subtitle && <p>{banner.subtitle}</p>}
+          {hasCampaignAction && <span className="central-hero-action" aria-hidden="true">
+            دیدن پیشنهاد <ArrowLeft size={16} />
+          </span>}
         </div>}
         {hasCampaignAction && <a className="central-hero-link" href={address || pathForView('catalog', { categorySlug })}
           aria-label={title ? `مشاهده پیشنهاد: ${title}` : 'مشاهده پیشنهاد'}
@@ -85,7 +88,7 @@ export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary' }> = ({ posi
         </a>
         {controls}
       </div>
-      {banner.imageUrl && <img className="central-campaign-image" src={banner.imageUrl} alt={title ? '' : 'بنر پیشنهاد فروشگاه'} width="760" height="320" loading="lazy" decoding="async" />}
+      {banner.imageUrl && <img className="central-campaign-image" src={centralCampaignImage(banner.imageUrl)} alt={title ? '' : 'بنر پیشنهاد فروشگاه'} width="760" height="320" loading="lazy" decoding="async" />}
     </section>
   );
 };

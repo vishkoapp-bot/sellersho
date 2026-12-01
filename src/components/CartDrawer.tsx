@@ -819,7 +819,7 @@ export const CartDrawer: React.FC = () => {
   const primaryButton = 'min-h-12 min-w-0 w-full rounded-xl bg-[var(--checkout-accent)] px-3 text-sm font-extrabold text-white transition-colors hover:brightness-90 disabled:cursor-not-allowed disabled:opacity-55';
 
   return (
-    <div dir="rtl" className="fixed inset-0 z-50 flex justify-center overflow-hidden bg-slate-950/55 lg:p-7">
+    <div dir="rtl" className={`fixed inset-0 z-50 flex justify-center overflow-hidden lg:p-7 ${centralCheckout ? 'central-portal bg-[var(--shop-scrim)]' : 'bg-slate-950/55'}`}>
       <motion.div
         role="dialog"
         aria-modal={!isAuthOpen || undefined}
@@ -829,7 +829,7 @@ export const CartDrawer: React.FC = () => {
         style={checkoutStyle}
         data-checkout-scope={centralCheckout ? 'central' : 'storefront'}
         data-storefront-theme={centralCheckout ? undefined : currentStore?.templateId || 'tpl-modern-1'}
-        initial={reducedMotion ? false : { y: 24, opacity: 0 }}
+        initial={reducedMotion ? false : centralCheckout ? { y: 8 } : { y: 24, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: reducedMotion ? 0 : 0.18 }}
         className={`flex h-dvh w-full min-w-0 max-w-[640px] flex-col overflow-hidden bg-[var(--checkout-bg)] text-[var(--checkout-ink)] shadow-2xl lg:my-auto lg:h-auto lg:max-h-[calc(100dvh-3.5rem)] lg:max-w-5xl lg:rounded-3xl ${centralCheckout ? 'central-portal' : ''}`}

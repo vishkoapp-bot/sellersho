@@ -75,7 +75,7 @@ function CustomerAccountSignIn({ onBack, central }: { onBack: () => void; centra
   return (
     <main dir="rtl" className={central ? "min-h-dvh bg-[#f8f6ef]" : "min-h-dvh bg-[#f7f7fa]"}>
       <Suspense fallback={<RouteLoading label="در حال آماده‌سازی ورود…" screen />}>
-        <AuthModal isOpen central={central} disableAutoNavigate roleTitle="ورود به حساب کاربری"
+        <AuthModal isOpen central={central} standalone disableAutoNavigate roleTitle="ورود به حساب کاربری"
           onSuccess={() => { signedIn.current = true; }}
           onClose={() => { if (!signedIn.current) onBack(); }} />
       </Suspense>

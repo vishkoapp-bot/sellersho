@@ -18,6 +18,7 @@ interface Props {
   disableAutoNavigate?: boolean;
   roleTitle?: string;
   central?: boolean;
+  standalone?: boolean;
 }
 
 export const AuthModal: React.FC<Props> = ({
@@ -27,6 +28,7 @@ export const AuthModal: React.FC<Props> = ({
   roleTitle = 'ورود سریع به حساب کاربری',
   disableAutoNavigate = false,
   central = false,
+  standalone = false,
 }) => {
   const { success, error, info } = useToast();
   const { loginWithOTP } = useAuth();
@@ -179,7 +181,9 @@ export const AuthModal: React.FC<Props> = ({
 
   return createPortal(
     <div 
-      className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto p-3 bg-slate-950/70 backdrop-blur-md select-none"
+      className={`fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto p-3 select-none ${central
+        ? `central-portal central-auth-overlay${standalone ? ' central-auth-overlay--standalone' : ''}`
+        : 'bg-slate-950/70 backdrop-blur-md'}`}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -187,7 +191,7 @@ export const AuthModal: React.FC<Props> = ({
       }}
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 10 }}
+        initial={central ? false : { opacity: 0, scale: 0.95, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         role="dialog"
         aria-modal="true"

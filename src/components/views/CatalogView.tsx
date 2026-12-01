@@ -174,8 +174,9 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const showSkeleton = catalogLoading && visible.length === 0;
   const total = liveMode ? catalogTotal : visible.length;
   const remaining = remainingCatalogCount(catalogTotal, visible.length);
-  const title = searchQuery.trim() ? `نتایج جستجوی «${searchQuery}»` : catalogBrandRequest && brands.includes(catalogBrandRequest.brand)
-    ? `کالاهای برند ${catalogBrandRequest.brand}` : hierarchy.selected?.title ?? 'کاتالوگ جامع کالاها';
+  const activeBrand = catalogBrandRequest && brands.includes(catalogBrandRequest.brand) ? catalogBrandRequest.brand : null;
+  const title = searchQuery.trim() ? <>نتایج جستجوی «<bdi>{searchQuery}</bdi>»</> : activeBrand
+    ? <>کالاهای برند <bdi>{activeBrand}</bdi></> : hierarchy.selected?.title ?? 'همهٔ کالاها';
   const closeFilters = () => {
     if (!filtersOpen) return;
     setFiltersOpen(false);
@@ -263,10 +264,12 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </React.Fragment>
             ))}
           </nav>
-          <h1 className="central-page-title">{title}</h1>
-          <p className="mt-1 min-h-5 text-sm font-medium tabular-nums text-[var(--shop-muted,#506357)]" role="status">
-            {catalogLoading ? 'در حال بارگذاری کاتالوگ…' : catalogError ? 'به‌روزرسانی نتایج انجام نشد' : `${toPersianDigits(total)} کالا`}
-          </p>
+          <div className="central-catalog-heading">
+            <h1 className="central-page-title">{title}</h1>
+            <p className="text-sm font-medium tabular-nums text-[var(--shop-muted,#506357)]" role="status">
+              {catalogLoading ? 'در حال بارگذاری کاتالوگ…' : catalogError ? 'به‌روزرسانی نتایج انجام نشد' : `${toPersianDigits(total)} کالا`}
+            </p>
+          </div>
           {!!subcategories.length && (
             <nav aria-label={hierarchy.selected ? 'زیردسته‌ها' : 'دسته‌ها'} className="central-catalog-rail mt-3 -mb-1 flex gap-2 overflow-x-auto py-1">
               {subcategories.slice(0, 8).map(category => (
@@ -283,7 +286,7 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       <div className={`${pageWidth} pt-4 lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:grid-rows-[max-content_1fr] lg:gap-x-6 lg:pt-7`}>
         <div className="central-catalog-bar mb-3 flex flex-wrap items-center gap-2 lg:col-start-2 lg:row-start-1">
           <button ref={filterButton} type="button" aria-expanded={filtersOpen} aria-controls="catalog-filters"
-            onClick={() => setFiltersOpen(open => !open)} className={`${control} lg:hidden`}>
+            onClick={() => setFiltersOpen(open => !open)} className={`${control} central-filter-toggle lg:hidden`}>
             <SlidersHorizontal size={17} aria-hidden /> فیلترها
             {filterCount > 0 && <span className="rounded-full bg-[var(--shop-gold,#efc771)] px-2 py-0.5 text-xs text-[var(--shop-ink,#172d26)]">{toPersianDigits(filterCount)}</span>}
           </button>

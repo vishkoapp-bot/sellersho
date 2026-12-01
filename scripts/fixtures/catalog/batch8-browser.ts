@@ -22,6 +22,7 @@ export function batch8Browser({
   let editorialBanner: Buffer;
   let fashionImages: Map<string, Buffer>;
   const editorialPath = '/static/uploads/banners/selersho-editorial-digital-v1.webp';
+  const bundledEditorialPath = '/storefront/campaigns/selersho-editorial-digital-v1.webp';
   before(async () => {
     cacheDir = await mkdtemp(join(tmpdir(), 'batch8-vite-'));
     const bundle = await build({
@@ -87,7 +88,7 @@ export function batch8Browser({
         const url = new URL(request.url());
         if (request.isNavigationRequest() && url.origin === origin && url.pathname === '/fixture') {
           void request.respond({ status: 200, contentType: 'text/html', body: html });
-        } else if (url.origin === origin && url.pathname === editorialPath) {
+        } else if (url.origin === origin && [editorialPath, bundledEditorialPath].includes(url.pathname)) {
           void request.respond({ status: 200, contentType: 'image/webp', body: editorialBanner });
         } else if (url.origin === origin && fashionImages.has(url.pathname)) {
           void request.respond({ status: 200, contentType: 'image/webp', body: fashionImages.get(url.pathname) });

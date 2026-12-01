@@ -122,6 +122,18 @@ test('central PDP shows the purchase section beside the gallery on desktop', asy
   });
 });
 
+test('central PDP keeps purchase options beside the image at tablet width', async () => {
+  await visit('/product/batch8-product-0?pdp-flow', 768, async page => {
+    await page.waitForSelector('.central-pdp-options', { visible: true });
+    const geometry = await page.evaluate(() => {
+      const gallery = document.querySelector('.central-pdp-gallery')!.getBoundingClientRect();
+      const buy = document.querySelector('.central-pdp-purchase')!.getBoundingClientRect();
+      return { sameRow: gallery.top === buy.top, fits: buy.right < gallery.left, width: document.documentElement.scrollWidth };
+    });
+    assert.deepEqual(geometry, { sameRow: true, fits: true, width: 768 });
+  });
+});
+
 for (const scope of ['/store/batch-eight-store']) {
   test(`${scope || 'central'} PDP shows the floating buy bar on downward scroll and hides it when returning to the tabs`, async () => {
     await visit(`${scope}/product/batch8-product-0`, 390, async page => {

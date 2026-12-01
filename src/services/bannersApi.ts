@@ -22,6 +22,14 @@ export const cleanBannerTitle = (title?: string | null): string => {
   return t;
 };
 
+// Released campaign assets are bundled with the storefront. Other CMS
+// images, including newer revisions, keep their original URLs.
+const bundledCampaign = /^\/static\/uploads\/banners\/(selersho-editorial-(?:central-selection|digital|home|style|beauty|gifts|curated|tile-(?:digital|home|style|sport))-v1\.webp)$/;
+export const centralCampaignImage = (imageUrl: string) => {
+  const file = imageUrl.trim().match(bundledCampaign)?.[1];
+  return file ? `/storefront/campaigns/${file}` : imageUrl.trim();
+};
+
 // Live banner validity (`md`): a banner is usable when it carries an
 // image, a subtitle, or a link — not merely when its title is non-empty.
 export const isUsableBanner = (b: ApiBanner): boolean =>

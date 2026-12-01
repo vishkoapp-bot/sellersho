@@ -14,7 +14,7 @@
 }
 
 .central-pdp-shell {
-  padding-block: clamp(.75rem, 2.5vw, 1.75rem) 2rem;
+  padding-block: clamp(.5rem, 2vw, 1.5rem) 2rem;
 }
 
 .central-pdp-toolbar,
@@ -29,9 +29,7 @@
 }
 
 .central-pdp-toolbar {
-  margin-bottom: 1rem;
-  padding-bottom: .75rem;
-  border-bottom: 1px solid var(--pdp-line);
+  margin-block-end: .25rem;
 }
 
 .central-pdp-back,
@@ -101,10 +99,41 @@
   text-wrap: pretty;
 }
 
-.central-pdp-intro nav button {
-  padding: .55rem .15rem;
-  min-height: 2.75rem;
+.central-pdp-breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: .5rem;
   color: var(--pdp-muted);
+  font-size: .8125rem;
+}
+
+.central-pdp-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  max-inline-size: 100%;
+}
+
+.central-pdp-crumb svg { flex: none; }
+
+.central-pdp-breadcrumb button {
+  min-block-size: var(--shop-tap, 44px);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639px) {
+  .central-pdp-breadcrumb {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--pdp-line) transparent;
+  }
+
+  .central-pdp-breadcrumb > * { flex: none; }
+  .central-pdp-breadcrumb button { white-space: nowrap; }
+  .central-site .central-pdp-breadcrumb button:focus-visible { outline-offset: -2px; }
 }
 
 .central-pdp-intro nav + div:empty {
@@ -151,9 +180,9 @@
 
 .central-pdp-purchase,
 .central-pdp-details {
-  background: #fff;
+  background: var(--shop-paper, #fff);
   border: 1px solid var(--pdp-line);
-  border-radius: var(--shop-radius-lg, 24px);
+  border-radius: var(--shop-radius, 12px);
 }
 
 .central-pdp-purchase {
@@ -161,7 +190,7 @@
   scroll-margin-top: var(--shop-header-height, 1rem);
   min-width: 0;
   display: grid;
-  gap: 1.15rem;
+  gap: 1rem;
   padding: clamp(1rem, 2vw, 1.5rem);
   border-radius: var(--shop-radius, 12px);
 }
@@ -335,13 +364,13 @@
 }
 
 .central-pdp-secondary {
-  border: 1px solid #d7bd7d;
-  background: #f7e8ba;
-  color: #422f13;
+  border: 1px solid #d5bd8b;
+  background: #fbf3e1;
+  color: #4a361d;
 }
 
 .central-pdp-secondary:hover {
-  background: #efcf80;
+  background: #f5e6bf;
 }
 
 .central-pdp-cart-link {
@@ -444,6 +473,14 @@
 
 .central-pdp-mobile-buy button {
   padding-inline: .9rem;
+}
+
+@media (48rem <= width < 64rem) {
+  .central-pdp-grid {
+    grid-template-areas: "intro intro" "gallery purchase";
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
 }
 
 @media (min-width: 64rem) {

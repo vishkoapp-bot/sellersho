@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Store } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { homepageApi, type HomepageSection } from '../services/homepageApi';
-import { bannersApi, cleanBannerTitle, isUsableBanner, type ApiBanner } from '../services/bannersApi';
+import { bannersApi, centralCampaignImage, cleanBannerTitle, isUsableBanner, type ApiBanner } from '../services/bannersApi';
 import { followStoreLink } from '../utils/followStoreLink';
 import { pathForView } from '../utils/routing';
 import { ProductCarouselSection } from './ProductCarouselSection';
@@ -31,7 +31,7 @@ function BannerTiles({ id, position }: { id: string; position: 'promo' | 'tile' 
         return (
           <a key={banner.id} className="central-promo-tile" href={address || pathForView('catalog', { categorySlug })}
             onClick={address ? undefined : event => followStoreLink(event, () => openCatalogCategory(categorySlug))}>
-            {banner.imageUrl && <img src={banner.imageUrl} alt={title ? '' : 'پیشنهاد فروشگاه'} width="640" height="320"
+            {banner.imageUrl && <img src={centralCampaignImage(banner.imageUrl)} alt={title ? '' : 'پیشنهاد فروشگاه'} width="640" height="320"
               loading="lazy" decoding="async" onError={event => { event.currentTarget.hidden = true; }} />}
             {title && <span className="central-promo-caption">
               <span><strong>{title}</strong>{banner.subtitle && <small>{banner.subtitle}</small>}</span>

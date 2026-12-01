@@ -8,6 +8,7 @@ test('a branded banner keeps readable copy inside the frame and links to its cat
   await visit('/?editorial', 320, async page => {
     await page.waitForSelector('.central-hero-caption', { visible: true });
     await page.waitForFunction(() => (document.querySelector<HTMLImageElement>('.central-hero-banner')?.naturalWidth ?? 0) > 0);
+    assert.equal(await page.$eval('.central-hero-banner', image => image.getAttribute('src')), '/storefront/campaigns/selersho-editorial-digital-v1.webp');
     assert.equal(await page.$eval('.central-hero-caption h2', title => title.textContent), 'دیجیتال برای هر روز');
     assert.equal(await page.$eval('.central-hero-media a', link => link.getAttribute('href')), '/?category=digital');
     assert.ok(await page.$eval('.central-hero-caption', caption => {

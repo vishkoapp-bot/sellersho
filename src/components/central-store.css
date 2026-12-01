@@ -176,7 +176,7 @@
   inline-size: 100%;
   min-block-size: clamp(158px, calc(100cqi * 10 / 23), 430px);
   overflow: hidden;
-  border-radius: var(--shop-radius-lg) var(--shop-radius-lg) 0 0;
+  border-radius: var(--shop-radius-lg);
   background: var(--shop-forest);
 }
 .central-hero-art { position: absolute; inset: 0; }
@@ -205,17 +205,8 @@
 .central-hero-caption::before { content: ''; inline-size: 2.3rem; block-size: 2px; background: #cfaf75; }
 .central-hero-caption h2 { font-size: clamp(1.2rem, 3.15vw, 2.875rem); font-weight: 850; line-height: 1.43; text-wrap: balance; }
 .central-hero-caption p { max-width: 32ch; font-size: clamp(.8125rem, 1.3vw, 1.0625rem); font-weight: 500; line-height: 1.7; color: #eee6d4; }
-.central-hero-bar, .central-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.central-hero-bar {
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding: 9px clamp(8px, 1.2vw, 16px);
-  border: 1px solid var(--shop-line);
-  border-block-start: 0;
-  border-radius: 0 0 var(--shop-radius-lg) var(--shop-radius-lg);
-  background: var(--shop-paper);
-}
-.central-hero-bar .central-campaign-controls { margin-inline-start: auto; }
+.central-hero-link { position: absolute; inset: 0; border-radius: inherit; }
+.central-site .central-hero-link:focus-visible { outline: 3px solid #e8c680; outline-offset: -5px; }
 .central-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding-inline: 16px; color: white; background: var(--shop-forest, #164638); border: 1px solid var(--shop-forest, #164638); border-radius: var(--ui-control-radius); font-size: 14px; font-weight: 800; text-align: center; }
 .central-button:hover { background: #0c382b; border-color: #0c382b; }
 .central-button--outline { color: #164638; background: transparent; border-color: #aab8a7; }
@@ -256,6 +247,21 @@
 .central-campaign-controls { display: flex; gap: 10px; align-items: center; color: #4f6359; font-size: 12px; }
 .central-campaign-controls button { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid #d0ddce; border-radius: 12px; background: white; }
 .central-campaign-controls button:hover { background: #dfebdd; }
+.central-hero-media .central-campaign-controls {
+  position: absolute;
+  inset-inline-end: clamp(9px, 1.6vw, 20px);
+  inset-block-end: clamp(9px, 1.6vw, 20px);
+  gap: 0;
+  padding: 2px;
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-radius: 12px;
+  background: var(--ui-accent-dark);
+  color: #fffaf0;
+}
+.central-hero-media .central-campaign-controls button { border: 0; border-radius: 8px; background: transparent; }
+.central-hero-media .central-campaign-controls button:last-child { border-inline-start: 1px solid rgb(255 255 255 / 20%); }
+.central-hero-media .central-campaign-controls button:hover { background: rgb(255 255 255 / 14%); }
+.central-site .central-hero-media .central-campaign-controls button:focus-visible { outline: 2px solid #e8c680; outline-offset: -3px; }
 
 .central-footer { margin-top: auto; background: #123729; color: #eff4e8; padding-block: clamp(27px, 5vw, 64px) 21px; }
 .central-footer-grid { display: grid; grid-template-columns: 1.35fr 1fr 1fr 1.1fr; gap: clamp(15px, 3vw, 42px); }
@@ -292,11 +298,6 @@
 @media (max-width: 700px) {
   .central-hero-media[data-editorial] { --hero-copy-width: 49%; }
   .central-hero-caption { padding-inline: clamp(11px, 3.5vw, 22px); }
-  .central-hero-actions { display: grid; flex: 1 1 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .central-hero-actions .central-button { gap: 6px; padding-inline: 6px; font-size: 13px; }
-  .central-hero-actions .central-button > svg { flex: none; }
-  .central-hero-actions:has(> :nth-child(3)) > :first-child { grid-column: 1 / -1; }
-  .central-hero-bar .central-campaign-controls { margin-inline: auto; }
   .central-category { min-height: 82px; padding: 7px; }
   .central-category { font-size: 12px; }
   .central-category-image { width: 44px; height: 44px; }

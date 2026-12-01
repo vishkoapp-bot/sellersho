@@ -9,7 +9,7 @@ test('a branded banner keeps readable copy inside the frame and links to its cat
     await page.waitForSelector('.central-hero-caption', { visible: true });
     await page.waitForFunction(() => (document.querySelector<HTMLImageElement>('.central-hero-banner')?.naturalWidth ?? 0) > 0);
     assert.equal(await page.$eval('.central-hero-caption h2', title => title.textContent), 'دیجیتال برای هر روز');
-    assert.equal(await page.$eval('.central-hero-actions a', link => link.getAttribute('href')), '/?category=digital');
+    assert.equal(await page.$eval('.central-hero-media a', link => link.getAttribute('href')), '/?category=digital');
     assert.ok(await page.$eval('.central-hero-caption', caption => {
       const frame = caption.getBoundingClientRect();
       return [...caption.children].every(child => {
@@ -17,6 +17,24 @@ test('a branded banner keeps readable copy inside the frame and links to its cat
         return bounds.top >= frame.top && bounds.bottom <= frame.bottom && bounds.left >= frame.left && bounds.right <= frame.right;
       });
     }));
+    const controls = '.central-hero-media .central-campaign-controls';
+    assert.ok(await page.$eval(controls, group => {
+      const bounds = group.getBoundingClientRect();
+      const frame = group.closest('.central-hero-media')!.getBoundingClientRect();
+      const caption = group.parentElement!.querySelector('.central-hero-caption')!.getBoundingClientRect();
+      return bounds.left >= frame.left && bounds.right <= caption.left &&
+        bounds.top >= frame.top && bounds.bottom <= frame.bottom &&
+        [...group.querySelectorAll('button')].every(button => {
+          const target = button.getBoundingClientRect();
+          return target.width >= 44 && target.height >= 44;
+        });
+    }));
+    await page.focus(`${controls} button[aria-label="پیشنهاد بعدی"]`);
+    await page.keyboard.press('Enter');
+    assert.equal(await page.$eval('.central-hero-caption h2', title => title.textContent), 'خانه و زندگی');
+    assert.equal(await page.$eval('.central-hero-media a', link => link.getAttribute('href')), '/?category=home');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.$eval('.central-hero-caption h2', title => title.textContent), 'دیجیتال برای هر روز');
   });
 });
 
@@ -47,24 +65,17 @@ test('managed and branded banners reserve the same height for the hero frame', a
   assert.equal(heights[0], heights[1]);
 });
 
-test('the mobile homepage starts with the managed banner and accessible shopping actions', async () => {
+test('a single mobile home banner keeps its campaign link and has no separate action bar', async () => {
   await visit('/', 320, async page => {
     await page.waitForSelector('.central-hero-banner', { visible: true });
     assert.equal(await page.$eval('main > section', element => element.className), 'central-hero');
     assert.equal(await page.$('.central-intro-copy'), null);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
     assert.match(await page.$eval('.central-hero-banner', image => image.getAttribute('alt') || ''), /کالاهای دیجیتال/);
-    assert.deepEqual(await page.$$eval('.central-hero-actions a', links => links.map(link => ({
-      href: link.getAttribute('href'),
-      usable: link.getBoundingClientRect().height >= 44,
-    }))), [
-      { href: '#products-section', usable: true },
-      { href: '/?category=all', usable: true },
-      { href: '/categories', usable: true },
-    ]);
-    await page.focus('.central-hero-actions a[href="/categories"]');
+    assert.equal(await page.$('.central-hero-bar, .central-hero button'), null);
+    await page.focus('.central-hero-media a[href="#products-section"]');
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => location.pathname === '/categories');
+    await page.waitForFunction(() => location.hash === '#products-section');
   });
 });
 

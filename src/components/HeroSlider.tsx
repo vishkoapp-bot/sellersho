@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, LayoutGrid } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { bannersApi, cleanBannerTitle, isUsableBanner, type ApiBanner } from '../services/bannersApi';
 import { pathForView } from '../utils/routing';
@@ -14,7 +14,7 @@ export function campaignAddress(banner: ApiBanner) {
 }
 
 export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary' }> = ({ position = 'hero' }) => {
-  const { openCatalogCategory, setActiveView, toPersianDigits, categories } = useStore();
+  const { openCatalogCategory, toPersianDigits, categories } = useStore();
   const [banners, setBanners] = useState<ApiBanner[]>([]);
   const [index, setIndex] = useState(0);
 
@@ -40,7 +40,7 @@ export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary' }> = ({ posi
   const controls = banners.length > 1 && (
     <div className="central-campaign-controls">
       <button type="button" onClick={() => show(-1)} aria-label="پیشنهاد قبلی"><ChevronRight size={20} aria-hidden="true" /></button>
-      <span aria-live="polite">{toPersianDigits(index + 1)} از {toPersianDigits(banners.length)}</span>
+      <span className={position === 'hero' ? 'sr-only' : undefined} aria-live="polite">{toPersianDigits(index + 1)} از {toPersianDigits(banners.length)}</span>
       <button type="button" onClick={() => show(1)} aria-label="پیشنهاد بعدی"><ChevronLeft size={20} aria-hidden="true" /></button>
     </div>
   );
@@ -64,18 +64,9 @@ export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary' }> = ({ posi
           <h2>{title}</h2>
           {banner.subtitle && <p>{banner.subtitle}</p>}
         </div>}
-      </div>
-      <div className="central-hero-bar">
-        <div className="central-hero-actions">
-          {hasCampaignAction && <a className="central-button" href={address || pathForView('catalog', { categorySlug })}
-            onClick={address ? undefined : event => followStoreLink(event, () => openCatalogCategory(categorySlug))}>
-            مشاهده پیشنهاد <ArrowLeft size={19} aria-hidden="true" />
-          </a>}
-          <a className={hasCampaignAction ? 'central-button central-button--outline' : 'central-button'} href={pathForView('catalog')}
-            onClick={event => followStoreLink(event, () => openCatalogCategory('all'))}>مشاهده همه کالاها<ArrowLeft size={19} aria-hidden="true" /></a>
-          <a className="central-button central-button--outline" href={pathForView('categories_tree')}
-            onClick={event => followStoreLink(event, () => setActiveView('categories_tree'))}><LayoutGrid size={17} aria-hidden="true" /> دسته‌بندی‌ها</a>
-        </div>
+        {hasCampaignAction && <a className="central-hero-link" href={address || pathForView('catalog', { categorySlug })}
+          aria-label={title ? `مشاهده پیشنهاد: ${title}` : 'مشاهده پیشنهاد'}
+          onClick={address ? undefined : event => followStoreLink(event, () => openCatalogCategory(categorySlug))} />}
         {controls}
       </div>
     </section>

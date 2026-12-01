@@ -378,6 +378,10 @@ bannersApi.getBanners = async position => {
     id: 'editorial-digital', title: 'دیجیتال برای هر روز', subtitle: 'موبایل، هدفون و لوازم جانبی',
     imageUrl: '/static/uploads/banners/selersho-editorial-digital-v1.webp',
     linkUrl: '/?category=digital', position, sortOrder: 0, isActive: true,
+  }, {
+    id: 'editorial-home', title: 'خانه و زندگی', subtitle: 'لوازم کاربردی خانه',
+    imageUrl: '/static/uploads/banners/selersho-editorial-digital-v1.webp',
+    linkUrl: '/?category=home', position, sortOrder: 1, isActive: true,
   }];
   return [{
     id: `fixture-banner-${position}`,

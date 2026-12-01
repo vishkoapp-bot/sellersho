@@ -30,6 +30,7 @@ test('admin can find a supplier on a later page and review and reject its reques
   const queryHistory: URLSearchParams[] = [];
   let rejectPayload: unknown;
   const catalogQueries: URLSearchParams[] = [];
+  const orderQueries: URLSearchParams[] = [];
   const server = createServer(async (request, response) => {
     const url = new URL(request.url || '/', 'http://localhost');
     response.setHeader('Content-Type', 'application/json');
@@ -43,7 +44,7 @@ test('admin can find a supplier on a later page and review and reject its reques
     } else if (url.pathname === '/api/v1/admin/suppliers/second') {
       const detail: SupplierDetail = {
         supplier: { ...second, owner: { userId: 'owner', fullName: 'مالک فروشگاه', email: 'owner@example.test', mobile: '09120000001', isActive: true } },
-        counts: { products: 2, activeProducts: 1, variants: 4, proposals: { pending: 0, approved: 0, rejected: 0 }, orders: { paid: 0, directShipmentsByStatus: {} } },
+        counts: { products: 2, activeProducts: 1, variants: 4, proposals: { pending: 0, approved: 0, rejected: 0 }, orders: { paid: 1, directShipmentsByStatus: { shipped: 1 } } },
         warehouses: [], members: [], shippingMethods: [], tapin: { shopId: '', connected: false },
         finance: { currencyUnit: 'TOMAN', balance: null, settlements: [] }, history: [], gaps: [],
       };
@@ -55,6 +56,12 @@ test('admin can find a supplier on a later page and review and reject its reques
       const all = url.searchParams.get('status') === 'all';
       const product = (id: string, title: string) => ({ id, title, active: !later, category: 'پوشاک', variants: 2 });
       response.end(JSON.stringify({ items: [later ? product('b', 'کفش دوم') : product('a', 'کفش اول')], nextCursor: all && !filtered && !later ? 'a' : '' }));
+    } else if (url.pathname === '/api/v1/admin/suppliers/second/orders') {
+      orderQueries.push(url.searchParams);
+      response.end(JSON.stringify({ items: [{ id: 'one', orderNumber: 'ORD-1', storeName: 'فروشگاه آزمایشی', status: 'shipped', fulfillmentMethod: 'mixed',
+        createdAt: '2026-11-29T12:00:00Z', paymentStatus: 'paid', supplierItems: [{ id: 'i1', title: 'کیف سفارش', quantity: 2, unitPrice: 20000 }],
+        supplierShipments: [{ id: 'ship', carrier: 'پست', trackingNumber: '7190', status: 'shipped' }],
+      }] }));
     } else if (url.pathname === '/api/v1/admin/suppliers/second/reject' && request.method === 'POST') {
       let body = '';
       for await (const chunk of request) body += chunk;
@@ -120,6 +127,17 @@ test('admin can find a supplier on a later page and review and reject its reques
       await click('جست‌وجو', 'dialog:modal');
       await page.waitForFunction(() => !document.querySelector('dialog:modal')?.textContent?.includes('کفش دوم'));
       assert.equal(catalogQueries.at(-1)?.get('q'), 'کفش');
+      await page.click('dialog:modal summary::-p-text(کالا و سفارش)');
+      await click('سفارش پرداخت‌شده ۱', 'dialog:modal');
+      await page.waitForSelector('button[aria-label="جزئیات سفارش ORD-1"]');
+      assert.equal(orderQueries.at(-1)?.get('subset'), 'paid');
+      await page.click('button[aria-label="جزئیات سفارش ORD-1"]');
+      await page.waitForFunction(() => Array.from(document.querySelectorAll('dialog:modal')).some(dialog => dialog.textContent?.includes('کیف سفارش') && dialog.textContent.includes('7190')));
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.querySelectorAll('dialog:modal').length === 1);
+      await click('ارسال‌شده ۱', 'dialog:modal');
+      await page.waitForSelector('button[aria-label="جزئیات سفارش ORD-1"]');
+      assert.equal(orderQueries.at(-1)?.get('shipmentStatus'), 'shipped');
       await click('رد درخواست', 'dialog:modal');
       await page.waitForSelector('dialog:modal textarea');
       await page.keyboard.press('Escape');

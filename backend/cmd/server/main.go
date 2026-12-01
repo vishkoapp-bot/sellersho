@@ -2036,6 +2036,10 @@ func run(signalCtx context.Context) (result error) {
 			supplierHandlers.HandleAdminSupplierCatalog(w, r, supplierID)
 			return
 		}
+		if supplierID, ok := strings.CutSuffix(sub, "/orders"); ok && supplierID != "" && !strings.Contains(supplierID, "/") {
+			serveAdminOrderTracking(w, r, orderRepo, supplierID)
+			return
+		}
 		// Item 6 (admin supplier detail): GET /api/v1/admin/suppliers/<id>.
 		// Bare single segment only (no "/" in sub), so it is disjoint
 		// by shape from the four POST .../<id>/<action> branches above

@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { ChevronLeft, Package, Search, Truck } from 'lucide-react';
 import { apiRequest, ApiError } from '../../services/apiClient';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
+import { formatPrice, toPersianDigits } from '../../utils/formatters';
 
 interface SupplierLeg {
   id: string;
@@ -29,6 +30,14 @@ interface TrackedOrder {
   shippedAt?: string;
   confirmedAt?: string;
   supplierShipments: SupplierLeg[];
+  paymentStatus?: string;
+  supplierItems?: { id: string; title: string; variant?: string; spnc?: string; quantity: number; unitPrice: number }[];
+}
+
+export interface SupplierOrdersScope {
+  id: string;
+  subset?: 'paid' | 'direct';
+  shipmentStatus?: string;
 }
 
 interface OrdersPage {
@@ -68,6 +77,14 @@ const orderStatusLabels: Record<string, string> = {
   cancelled: 'لغوشده',
   failed: 'ارسال ناموفق',
   returned: 'برگشت‌خورده',
+  accepted: 'پذیرفته‌شده',
+  ready: 'آمادهٔ ارسال',
+  rejected: 'ردشده',
+};
+
+export const orderStatusLabel = (status: string) => orderStatusLabels[status] ?? status;
+const paymentLabels: Record<string, string> = {
+  paid: 'پرداخت‌شده', pending: 'در انتظار پرداخت', unpaid: 'پرداخت‌نشده', failed: 'ناموفق', refunded: 'بازپرداخت‌شده',
 };
 
 const dateFormat = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeZone: 'Asia/Tehran' });
@@ -98,8 +115,9 @@ function TrackingNumber({ code }: { code: string }) {
   return <bdi dir="ltr" className="break-all select-all font-mono font-bold text-brand-deep">{code}</bdi>;
 }
 
-function OrderTrackingDetails({ order, close }: { order: TrackedOrder; close: () => void }) {
-  const title = 'جزئیات رهگیری سفارش';
+function OrderTrackingDetails({ order, close, supplier }: { order: TrackedOrder; close: () => void; supplier?: SupplierOrdersScope }) {
+  const title = supplier ? 'جزئیات سفارش تأمین‌کننده' : 'جزئیات رهگیری سفارش';
+  const titleId = useId();
   const showOrderCode = order.trackingCode && order.trackingCode !== order.trackingNumber &&
     !order.supplierShipments.some(leg => leg.trackingNumber === order.trackingCode);
   const events = [
@@ -107,13 +125,25 @@ function OrderTrackingDetails({ order, close }: { order: TrackedOrder; close: ()
     ['ارسال سفارش', order.shippedAt], ['تأیید تحویل', order.confirmedAt],
   ];
   return (
-    <SupplierDialog titleId="admin-order-details-title" onDismiss={close}>
-      <SupplierDialogHeading id="admin-order-details-title" title={title} onClose={close} />
+    <SupplierDialog titleId={titleId} onDismiss={close}>
+      <SupplierDialogHeading id={titleId} title={title} onClose={close} />
       <div className="space-y-4 text-sm text-slate-700">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span>شماره سفارش <TrackingNumber code={order.orderNumber} /></span>
           <OrderStatus status={order.status} />
         </div>
+        {supplier && <section aria-label="اقلام این تأمین‌کننده" className="space-y-2">
+          <div className="flex flex-wrap justify-between gap-2">
+            <h4 className="font-extrabold text-slate-900">اقلام این تأمین‌کننده</h4>
+            {order.paymentStatus && <span className="font-bold">{paymentLabels[order.paymentStatus] ?? order.paymentStatus}</span>}
+          </div>
+          {order.supplierItems?.length ? <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 px-3">
+            {order.supplierItems.map(item => <li key={item.id} className="space-y-1 py-2 [overflow-wrap:anywhere]">
+              <p className="font-bold">{item.title}{item.variant && <span className="font-normal"> · {item.variant}</span>}</p>
+              <p className="flex flex-wrap gap-x-3 gap-y-1"><span>{toPersianDigits(item.quantity)} عدد</span><span>{formatPrice(item.unitPrice)} تومان برای هر واحد</span>{item.spnc && <bdi dir="ltr">{item.spnc}</bdi>}</p>
+            </li>)}
+          </ul> : <p>اقلامی برای این تأمین‌کننده در سفارش پیدا نشد.</p>}
+        </section>}
         <div className="space-y-1 rounded-xl bg-slate-50 p-3">
           <p className="font-bold text-slate-900">{shipmentSources[order.fulfillmentMethod] ?? 'روش ارسال نامشخص'}</p>
           {showOrderCode && <p>کد رهگیری سفارش <TrackingNumber code={order.trackingCode} /></p>}
@@ -154,7 +184,9 @@ function OrderTrackingDetails({ order, close }: { order: TrackedOrder; close: ()
   );
 }
 
-export function AdminOrdersTab() {
+export function AdminOrdersTab({ supplier }: { supplier?: SupplierOrdersScope } = {}) {
+  const instanceId = useId();
+  const fieldId = supplier ? instanceId : 'admin-orders';
   const [searchInput, setSearchInput] = useState('');
   const [query, setQuery] = useState<OrdersQuery>(defaultQuery);
   const [orders, setOrders] = useState<TrackedOrder[]>([]);
@@ -169,7 +201,10 @@ export function AdminOrdersTab() {
     if (query.search) params.set('search', query.search);
     if (query.status) params.set('status', query.status);
     if (query.cursor) params.set('cursor', query.cursor);
-    apiRequest<OrdersPage>(`/admin/orders?${params}`, { auth: true, signal: controller.signal })
+    if (supplier?.subset) params.set('subset', supplier.subset);
+    if (supplier?.shipmentStatus) params.set('shipmentStatus', supplier.shipmentStatus);
+    const endpoint = supplier ? `/admin/suppliers/${encodeURIComponent(supplier.id)}/orders` : '/admin/orders';
+    apiRequest<OrdersPage>(`${endpoint}?${params}`, { auth: true, signal: controller.signal })
       .then(page => {
         if (controller.signal.aborted) return;
         if (!Array.isArray(page?.items)) throw new Error('Incomplete order page');
@@ -182,7 +217,7 @@ export function AdminOrdersTab() {
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [query]);
+  }, [query, supplier?.id, supplier?.subset, supplier?.shipmentStatus]);
 
   const load = (nextQuery: OrdersQuery) => {
     setLoading(true);
@@ -207,9 +242,9 @@ export function AdminOrdersTab() {
     <div className="space-y-3 sm:space-y-4">
       <form role="search" aria-label="جست‌وجوی سفارش‌ها" onSubmit={submitSearch} className={`${cardClass} grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(10rem,0.45fr)]`}>
         <div className="min-w-0">
-          <label htmlFor="admin-orders-search" className="mb-1.5 block text-sm font-bold text-slate-800">شماره سفارش یا کد رهگیری</label>
+          <label htmlFor={fieldId + '-search'} className="mb-1.5 block text-sm font-bold text-slate-800">شماره سفارش یا کد رهگیری</label>
           <div className="flex gap-2">
-            <input id="admin-orders-search" type="search" dir="auto" maxLength={255} value={searchInput}
+            <input id={fieldId + '-search'} type="search" dir="auto" maxLength={255} value={searchInput}
               onChange={event => setSearchInput(event.target.value)} className={fieldClass} />
             <button type="submit" className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-brand-deep px-3 text-sm font-bold text-white hover:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
               <Search aria-hidden="true" className="size-4" /> جست‌وجو
@@ -217,8 +252,8 @@ export function AdminOrdersTab() {
           </div>
         </div>
         <div className="min-w-0">
-          <label htmlFor="admin-orders-status" className="mb-1.5 block text-sm font-bold text-slate-800">وضعیت سفارش</label>
-          <select id="admin-orders-status" value={query.status} className={fieldClass}
+          <label htmlFor={fieldId + '-status'} className="mb-1.5 block text-sm font-bold text-slate-800">وضعیت سفارش</label>
+          <select id={fieldId + '-status'} value={query.status} className={fieldClass}
             onChange={event => load({ search: query.search, status: event.target.value })}>
             {orderStatusOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
@@ -226,7 +261,7 @@ export function AdminOrdersTab() {
       </form>
 
       {!loading && !error && orders.length === 0 && (
-        <SupplierEmptyState icon={<Package />} title={filtered ? 'سفارشی با این فیلترها پیدا نشد.' : 'هنوز سفارشی ثبت نشده است.'}
+        <SupplierEmptyState icon={<Package />} title={filtered || supplier?.subset ? 'سفارشی با این فیلترها پیدا نشد.' : 'هنوز سفارشی ثبت نشده است.'}
           action={filtered && <button type="button" onClick={clearFilters} className={secondaryButtonClass}>پاک کردن فیلترها</button>} />
       )}
 
@@ -247,9 +282,9 @@ export function AdminOrdersTab() {
                     <OrderTime value={order.createdAt} />
                   </p>
                 </div>
-                <button type="button" aria-label={`جزئیات رهگیری سفارش ${order.orderNumber}`} aria-haspopup="dialog"
+                <button type="button" aria-label={`${supplier ? 'جزئیات سفارش' : 'جزئیات رهگیری سفارش'} ${order.orderNumber}`} aria-haspopup="dialog"
                   onClick={() => setSelectedOrder(order)} className={`${secondaryButtonClass} w-full justify-between sm:w-auto`}>
-                  <Truck aria-hidden="true" className="size-4" /> جزئیات رهگیری <ChevronLeft aria-hidden="true" className="size-4" />
+                  <Truck aria-hidden="true" className="size-4" /> {supplier ? 'جزئیات سفارش' : 'جزئیات رهگیری'} <ChevronLeft aria-hidden="true" className="size-4" />
                 </button>
               </li>
             );
@@ -262,7 +297,7 @@ export function AdminOrdersTab() {
         <button type="button" className={`${secondaryButtonClass} w-full sm:w-auto`}
           onClick={() => load({ ...query, cursor: nextCursor })}>سفارش‌های بیشتر</button>
       )}
-      {selectedOrder && <OrderTrackingDetails order={selectedOrder} close={() => setSelectedOrder(undefined)} />}
+      {selectedOrder && <OrderTrackingDetails order={selectedOrder} supplier={supplier} close={() => setSelectedOrder(undefined)} />}
     </div>
   );
 }

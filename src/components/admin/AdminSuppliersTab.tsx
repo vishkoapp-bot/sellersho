@@ -4,6 +4,7 @@ import { useStore } from '../../context/StoreContext';
 import { apiRequest } from '../../services/apiClient';
 import { formatPrice } from '../../utils/formatters';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
+import { AdminOrdersTab, orderStatusLabel, type SupplierOrdersScope } from './AdminOrdersTab';
 
 export interface AdminSupplierRow {
   id: string;
@@ -48,7 +49,7 @@ export interface SupplierDetailCounts {
   activeProducts: number;
   variants: number;
   proposals: { pending: number; approved: number; rejected: number };
-  orders: { paid: number; directShipmentsByStatus: { [status: string]: number } };
+  orders: { total?: number; paid: number; directShipmentsByStatus: { [status: string]: number } };
 }
 
 export interface SupplierDetailWarehouse {
@@ -387,6 +388,14 @@ export function AdminSupplierDetailView({
 }: AdminSupplierDetailViewProps) {
   const id = useId();
   const [catalogStatus, setCatalogStatus] = useState<CatalogStatus | null>(null);
+  const [ordersScope, setOrdersScope] = useState<Omit<SupplierOrdersScope, 'id'> | null>(null);
+  const orderActions = useRef<HTMLDivElement>(null);
+  const orderOpener = useRef<HTMLButtonElement>(null);
+  const openOrders = (scope: Omit<SupplierOrdersScope, 'id'>, button: HTMLButtonElement) => {
+    orderOpener.current = button;
+    setOrdersScope(scope);
+    requestAnimationFrame(() => orderActions.current?.focus());
+  };
   const catalogOpener = useRef<HTMLButtonElement | null>(null);
   const openCatalog = (status: CatalogStatus, button: HTMLButtonElement) => {
     catalogOpener.current = button;
@@ -460,11 +469,40 @@ export function AdminSupplierDetailView({
                   ['پیشنهاد در انتظار', toPersianDigits(counts.proposals.pending)],
                   ['پیشنهاد تأییدشده', toPersianDigits(counts.proposals.approved)],
                   ['پیشنهاد ردشده', toPersianDigits(counts.proposals.rejected)],
-                  ['سفارش پرداخت‌شده', toPersianDigits(counts.orders.paid)],
-                  ['ارسال مستقیم', toPersianDigits(directShipCount)],
                   ['امتیاز تحویل به‌موقع', '٪' + toPersianDigits(supplier.deliveryScore)],
                 ]} /> : <p role="status">آمار کالا و سفارش در دسترس نیست.</p>}
                 <p className="text-xs leading-5 text-slate-600">امتیاز و امتیاز تحویل، مقادیر ثبت‌شده در پرونده‌اند. تعدادها از داده‌های عملیاتی خوانده می‌شوند.</p>
+                <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
+                  <button type="button" className={primaryButton} onClick={event => openOrders({}, event.currentTarget)}>
+                    همهٔ سفارش‌ها <strong>{count(counts?.orders.total)}</strong>
+                  </button>
+                  <button type="button" className={secondaryButton} onClick={event => openOrders({ subset: 'paid' }, event.currentTarget)}>
+                    سفارش پرداخت‌شده <strong>{count(counts?.orders.paid)}</strong>
+                  </button>
+                  <button type="button" className={secondaryButton} onClick={event => openOrders({ subset: 'direct' }, event.currentTarget)}>
+                    مرسولهٔ ارسال مستقیم <strong>{count(counts ? directShipCount : undefined)}</strong>
+                  </button>
+                </div>
+                {counts && directShipCount > 0 && <div role="group" aria-label="وضعیت مرسوله‌های ارسال مستقیم" className="flex flex-wrap gap-2">
+                  {Object.entries(counts.orders.directShipmentsByStatus).map(([status, total]) => (
+                    <button key={status} type="button" className={secondaryButton}
+                      onClick={event => openOrders({ subset: 'direct', shipmentStatus: status }, event.currentTarget)}>
+                      <bdi>{orderStatusLabel(status)}</bdi> <strong>{count(total)}</strong>
+                    </button>
+                  ))}
+                </div>}
+                {ordersScope && <section aria-label="فهرست سفارش‌های تأمین‌کننده" className="space-y-3 rounded-xl border border-brand-border bg-brand-bg p-2 sm:p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div ref={orderActions} tabIndex={-1} className="scroll-mt-4 font-extrabold text-brand-deep">
+                      {ordersScope.subset === 'paid' ? 'سفارش‌های پرداخت‌شده' : ordersScope.subset === 'direct'
+                        ? <>سفارش‌های دارای ارسال مستقیم{ordersScope.shipmentStatus && <> · <bdi>{orderStatusLabel(ordersScope.shipmentStatus)}</bdi></>}</>
+                        : 'همهٔ سفارش‌های تأمین‌کننده'}
+                    </div>
+                    <button type="button" onClick={() => { setOrdersScope(null); orderOpener.current?.focus(); }} className={secondaryButton}>بستن فهرست سفارش‌ها</button>
+                  </div>
+                  {ordersScope.subset === 'direct' && <p className="text-xs leading-5 text-slate-600">شمارنده تعداد مرسوله‌ها را نشان می‌دهد. هر سفارش یک‌بار در فهرست می‌آید و مرسوله‌هایش در جزئیات دیده می‌شوند.</p>}
+                  <AdminOrdersTab key={JSON.stringify([supplier.id, ordersScope])} supplier={{ id: supplier.id, ...ordersScope }} />
+                </section>}
               </DetailSection>
 
               <DetailSection title="انبارها و تیم">

@@ -6962,6 +6962,7 @@ type SupplierDetailProposalCounts struct {
 // GetSupplierWarehouseOrders EXISTS pattern (an order counts when at
 // least one of its items is one of this supplier's products).
 type SupplierDetailOrderCounts struct {
+	Total                   int            `json:"total"`
 	Paid                    int            `json:"paid"`
 	DirectShipmentsByStatus map[string]int `json:"directShipmentsByStatus"`
 }
@@ -7126,12 +7127,14 @@ func (r *SupplierRepository) GetSupplierDetailCounts(ctx context.Context, suppli
 	}
 	rows.Close()
 	if err := r.db.QueryRowContext(ctx, `
-		SELECT COUNT(*)
-		FROM orders o
-		WHERE o.payment_status = 'paid'
-		  AND EXISTS (SELECT 1 FROM order_items oi JOIN products p ON p.id = oi.product_id
-		              WHERE oi.order_id = o.id AND p.supplier_id = $1)
-	`, supplierID).Scan(&c.Orders.Paid); err != nil {
+		SELECT COUNT(*) FILTER (WHERE has_items OR has_shipments),
+		       COUNT(*) FILTER (WHERE payment_status = 'paid' AND has_items)
+		FROM (
+			SELECT o.payment_status,
+			       EXISTS (SELECT 1 `+supplierOrderItemsScope("o.id", "$1")+`) AS has_items,
+			       EXISTS (SELECT 1 FROM supplier_shipments s WHERE s.order_id=o.id AND s.supplier_id=$1) AS has_shipments
+			FROM orders o
+		) matching_orders`, supplierID).Scan(&c.Orders.Total, &c.Orders.Paid); err != nil {
 		return nil, err
 	}
 	c.Orders.DirectShipmentsByStatus = map[string]int{}

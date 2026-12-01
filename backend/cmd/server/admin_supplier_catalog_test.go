@@ -17,9 +17,7 @@ func TestAdminSupplierCatalogIsScopedAndPaged(t *testing.T) {
 	if _, err := db.Exec(`UPDATE products SET title='کیف چرمی', is_active=TRUE WHERE id IN ($1,$2)`, supplier.product, other.product); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO products(id,slug,title,supplier_id,original_price,supplier_base_cost,is_active) VALUES($1,$1,'کیف قدیمی',$2,2000,1000,FALSE)`, inactiveID, supplier.supplier); err != nil {
-		t.Fatal(err)
-	}
+	seedCandidateProduct(t, db, inactiveID, "کیف قدیمی", &supplier.supplier, 1000, false)
 	h := NewSupplierHandlers(repository.NewSupplierRepository(db), nil, false)
 	request := func(query string, want int) repository.ListPage[repository.AdminSupplierCatalogProduct] {
 		t.Helper()

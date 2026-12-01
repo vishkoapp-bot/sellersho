@@ -450,7 +450,7 @@ export function AdminSupplierDetailView({
                   ['ایمیل', <bdi dir="ltr">{owner.email || '—'}</bdi>],
                   ['حساب کاربری', owner.isActive ? 'فعال' : 'غیرفعال'],
                 ]} />
-              ) : <p className="py-2 text-sm text-slate-600">مالکی برای این رکورد ثبت نشده است (رکورد مرکزی پلتفرم).</p>}
+              ) : <p className="py-2 text-sm text-slate-600">{detail.gaps.includes('owner') ? 'اطلاعات مالک در دسترس نیست.' : 'مالکی برای این رکورد ثبت نشده است (رکورد مرکزی پلتفرم).'}</p>}
             </section>
 
             <div className="space-y-2">
@@ -494,11 +494,11 @@ export function AdminSupplierDetailView({
               <DetailSection title="تاپین و ارسال">
                 <Facts entries={[
                   ['فروشگاه تاپین', <bdi dir="ltr">{detail.tapin.shopId || '—'}</bdi>],
-                  ['اتصال تاپین', detail.tapin.connected ? 'متصل' : 'متصل نیست'],
+                  ['اتصال تاپین', detail.gaps.includes('tapin') ? 'نامشخص' : detail.tapin.connected ? 'متصل' : 'متصل نیست'],
                   ['ارسال مستقیم', hasDirectShip ? 'فعال (با مجوز)' : 'غیرفعال (ارسال انبار)'],
                   ...detail.shippingMethods.map(m => ['روش ' + m.method, m.status === 'enabled' ? 'فعال' : 'غیرفعال'] as const),
                 ]} />
-                {detail.shippingMethods.length === 0 && <p>روش ارسالی ثبت نشده است.</p>}
+                {detail.shippingMethods.length === 0 && <p>{detail.gaps.includes('shippingMethods') ? 'فهرست روش‌های ارسال در دسترس نیست.' : 'روش ارسالی ثبت نشده است.'}</p>}
               </DetailSection>
 
               <DetailSection title="مالی (تومان)">
@@ -522,7 +522,7 @@ export function AdminSupplierDetailView({
                       </li>
                     ))}
                   </ul>
-                ) : <p>تسویه‌ای ثبت نشده است.</p>}
+                ) : <p>{detail.gaps.includes('settlements') ? 'سوابق تسویه در دسترس نیست.' : 'تسویه‌ای ثبت نشده است.'}</p>}
               </DetailSection>
 
               <DetailSection title="قرارداد و سابقه بررسی">
@@ -545,7 +545,7 @@ export function AdminSupplierDetailView({
                       );
                     })}
                   </ul>
-                ) : <p>رویداد مدیریتی ثبت‌شده‌ای برای این تأمین‌کننده وجود ندارد.</p>}
+                ) : <p>{detail.gaps.includes('history') ? 'تاریخچهٔ مدیریت در دسترس نیست.' : 'رویداد مدیریتی ثبت‌شده‌ای برای این تأمین‌کننده وجود ندارد.'}</p>}
                 {detail.gaps.filter(gap => gap.includes('تأیید/رد')).map(gap => (
                   <p key={gap} className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">{gap}</p>
                 ))}

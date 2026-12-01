@@ -2032,6 +2032,10 @@ func run(signalCtx context.Context) (result error) {
 			supplierHandlers.HandleAdminSupplierReactivate(w, r, strings.TrimSuffix(sub, "/reactivate"))
 			return
 		}
+		if supplierID, ok := strings.CutSuffix(sub, "/products"); ok && supplierID != "" && !strings.Contains(supplierID, "/") {
+			supplierHandlers.HandleAdminSupplierCatalog(w, r, supplierID)
+			return
+		}
 		// Item 6 (admin supplier detail): GET /api/v1/admin/suppliers/<id>.
 		// Bare single segment only (no "/" in sub), so it is disjoint
 		// by shape from the four POST .../<id>/<action> branches above

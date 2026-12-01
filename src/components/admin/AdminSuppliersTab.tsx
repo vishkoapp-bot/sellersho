@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ArrowLeft, Building2, ChevronDown, FileText, RefreshCw, Search, Star } from 'lucide-react';
+import { ArrowLeft, Building2, ChevronDown, FileText, Package, RefreshCw, Search, Star } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { apiRequest } from '../../services/apiClient';
 import { formatPrice } from '../../utils/formatters';
@@ -242,6 +242,121 @@ function DetailSection({ title, children }: { title: string; children: React.Rea
   );
 }
 
+type CatalogStatus = 'all' | 'active' | 'inactive';
+const catalogFilters = { all: 'همهٔ کالاها', active: 'فعال', inactive: 'غیرفعال' } satisfies Record<CatalogStatus, string>;
+
+interface SupplierCatalogRow {
+  id: string;
+  title: string;
+  category: string;
+  image?: string;
+  spn?: number;
+  active: boolean;
+  variants: number;
+}
+
+function SupplierCatalog({ supplierId, status, onStatus, onClose, digits }: {
+  supplierId: string;
+  status: CatalogStatus;
+  onStatus: (status: CatalogStatus) => void;
+  onClose: () => void;
+  digits: AdminSupplierCardViewProps['toPersianDigits'];
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const titleId = useId();
+  const request = useRef<AbortController | null>(null);
+  const [draft, setDraft] = useState('');
+  const [query, setQuery] = useState('');
+  const [items, setItems] = useState<SupplierCatalogRow[]>([]);
+  const [nextCursor, setNextCursor] = useState('');
+  const [pending, setPending] = useState(true);
+  const [failure, setFailure] = useState<{ cursor: string } | null>(null);
+
+  const load = useCallback(async (cursor = '') => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(true);
+    setFailure(null);
+    if (!cursor) {
+      setItems([]);
+      setNextCursor('');
+    }
+    const params = new URLSearchParams({ status, limit: '20' });
+    if (query) params.set('q', query);
+    if (cursor) params.set('cursor', cursor);
+    try {
+      const page = await apiRequest<{ items: SupplierCatalogRow[]; nextCursor?: string }>(
+        '/admin/suppliers/' + encodeURIComponent(supplierId) + '/products?' + params,
+        { auth: true, signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      setItems(current => cursor ? [...current, ...page.items] : page.items);
+      setNextCursor(page.nextCursor && page.nextCursor !== cursor ? page.nextCursor : '');
+    } catch {
+      if (!controller.signal.aborted) setFailure({ cursor });
+    } finally {
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }, [supplierId, status, query]);
+
+  useEffect(() => {
+    void load();
+    return () => request.current?.abort();
+  }, [load]);
+  useEffect(() => { heading.current?.focus(); }, []);
+
+  return (
+    <section aria-labelledby={titleId} className="space-y-3 rounded-xl border border-brand-border bg-white p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 ref={heading} id={titleId} tabIndex={-1} className="scroll-mt-4 text-sm font-extrabold text-brand-deep">فهرست کالاهای تأمین‌کننده</h3>
+        <button type="button" className={secondaryButton} onClick={onClose}>بستن فهرست</button>
+      </div>
+      <div role="group" aria-label="وضعیت کالا" className="flex flex-wrap gap-2">
+        {(Object.keys(catalogFilters) as CatalogStatus[]).map(value => (
+          <button key={value} type="button" className={value === status ? primaryButton : secondaryButton}
+            aria-pressed={status === value} onClick={() => onStatus(value)}>{catalogFilters[value]}</button>
+        ))}
+      </div>
+      <form className="flex flex-wrap gap-2" onSubmit={event => {
+        event.preventDefault();
+        const term = draft.trim();
+        if (term === query) void load();
+        else setQuery(term);
+      }}>
+        <input aria-label="جست‌وجوی کالای تأمین‌کننده" type="search" value={draft} maxLength={100}
+          onChange={event => setDraft(event.target.value)} placeholder="نام کالا، شناسه یا شمارهٔ SPN" className={inputClass + ' flex-1'} />
+        <button type="submit" className={secondaryButton}>جست‌وجو</button>
+        {query && <button type="button" className={secondaryButton} onClick={() => { setDraft(''); setQuery(''); }}>پاک‌کردن جست‌وجو</button>}
+      </form>
+      {pending && <p role="status" className="text-sm text-slate-600">در حال دریافت کالاها…</p>}
+      {failure && <div className="space-y-2">
+        <ErrorMessage message="دریافت فهرست کالاها ناموفق بود." />
+        <button type="button" className={secondaryButton} onClick={() => void load(failure.cursor)}>تلاش دوباره</button>
+      </div>}
+      {!pending && !failure && items.length === 0 && <p role="status" className="rounded-lg bg-brand-bg p-3 text-sm text-slate-700">{query ? 'کالایی مطابق جست‌وجو پیدا نشد.' : 'کالایی با این وضعیت ثبت نشده است.'}</p>}
+      {items.length > 0 && <ul aria-label="نتایج کالا" className="divide-y divide-slate-100 border-y border-slate-100">
+        {items.map(item => <li key={item.id} className="flex min-w-0 items-start gap-3 py-3">
+          {item.image ? <img src={item.image} alt="" loading="lazy" className="size-12 shrink-0 rounded-lg bg-brand-bg object-cover" />
+            : <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-brand-bg text-brand-deep"><Package aria-hidden="true" className="size-5" /></span>}
+          <div className="min-w-0 flex-1 break-words">
+            <p className="text-sm font-bold text-slate-900">{item.title}</p>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
+              <span className={item.active ? 'font-bold text-emerald-800' : 'font-bold text-slate-700'}>{item.active ? 'فعال' : 'غیرفعال'}</span>
+              {item.category && <span>{item.category}</span>}
+              <span>{digits(item.variants)} تنوع</span>
+            </div>
+            <bdi dir="ltr" className="mt-1 block w-fit text-xs text-slate-600 [overflow-wrap:anywhere]">{item.spn ? `SPN ${item.spn}` : item.id}</bdi>
+            <a href={'/product/' + encodeURIComponent(item.id)} target="_blank" rel="noopener" aria-label={'مشاهدهٔ ' + item.title + ' در زبانهٔ جدید'}
+              className="inline-flex min-h-11 items-center gap-1 text-xs font-bold text-brand-deep hover:underline focus-visible:outline-2 focus-visible:outline-brand">مشاهدهٔ کالا <ArrowLeft aria-hidden="true" className="size-3" /></a>
+          </div>
+        </li>)}
+      </ul>}
+      {nextCursor && !failure && <button disabled={pending} type="button" onClick={() => void load(nextCursor)} className={secondaryButton + ' w-full sm:w-auto'}>نمایش کالاهای بیشتر</button>}
+    </section>
+  );
+}
+
 function ErrorMessage({ message }: { message: string }) {
   return <p role="alert" className="break-words rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm leading-6 text-rose-800">{message}</p>;
 }
@@ -271,9 +386,16 @@ export function AdminSupplierDetailView({
   toPersianDigits, onClose, onRetryDetail, onContract, onApprove, onReject, onSuspend, onReactivate, onToggleDirectShip,
 }: AdminSupplierDetailViewProps) {
   const id = useId();
+  const [catalogStatus, setCatalogStatus] = useState<CatalogStatus | null>(null);
+  const catalogOpener = useRef<HTMLButtonElement | null>(null);
+  const openCatalog = (status: CatalogStatus, button: HTMLButtonElement) => {
+    catalogOpener.current = button;
+    setCatalogStatus(status);
+  };
   const busy = busyId === supplier.id;
   const owner = detail?.supplier.owner;
-  const counts = detail?.counts;
+  const counts = detail?.gaps.includes('counts') ? undefined : detail?.counts;
+  const count = (value: number | undefined) => value == null ? '—' : toPersianDigits(value);
   const directShipCount = Object.values(counts?.orders.directShipmentsByStatus ?? {}).reduce((a, b) => a + b, 0);
   const markup = formatMarkup(supplier.defaultMarkupType, supplier.defaultMarkupValue, toPersianDigits);
   const status = supplier.approvalStatus;
@@ -301,8 +423,26 @@ export function AdminSupplierDetailView({
 
         {detail && !detailError && (
           <>
+            <section aria-label="خلاصه عملکرد" className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" className={buttonClass + ' justify-between border border-brand-border bg-brand-bg text-brand-deep hover:bg-brand-soft'}
+                  onClick={event => openCatalog('active', event.currentTarget)}>
+                  کالای فعال <strong>{count(counts?.activeProducts)}</strong><ArrowLeft aria-hidden="true" className="size-4 shrink-0" />
+                </button>
+                <button type="button" className={secondaryButton + ' justify-between'} onClick={event => openCatalog('all', event.currentTarget)}>
+                  کل کالاها <strong>{count(counts?.products)}</strong><ArrowLeft aria-hidden="true" className="size-4 shrink-0" />
+                </button>
+              </div>
+              {catalogStatus && <SupplierCatalog supplierId={supplier.id} status={catalogStatus} onStatus={setCatalogStatus} digits={toPersianDigits}
+                onClose={() => { setCatalogStatus(null); catalogOpener.current?.focus(); }} />}
+            </section>
             <section className="rounded-xl border border-slate-200 px-3 pt-3">
-              <h3 className="text-sm font-extrabold text-slate-900">مالک و تماس</h3>
+              <h3 className="text-sm font-extrabold text-slate-900">مشخصات و تماس</h3>
+              <Facts entries={[
+                ['شناسهٔ تأمین‌کننده', <bdi dir="ltr">{supplier.id}</bdi>],
+                ['شهر انبار', supplier.warehouseCity || '—'],
+                ['امتیاز تأمین‌کننده', toPersianDigits(supplier.rating)],
+              ]} />
               {owner ? (
                 <Facts entries={[
                   ['نام', owner.fullName],
@@ -313,43 +453,18 @@ export function AdminSupplierDetailView({
               ) : <p className="py-2 text-sm text-slate-600">مالکی برای این رکورد ثبت نشده است (رکورد مرکزی پلتفرم).</p>}
             </section>
 
-            <section className="space-y-3 rounded-xl border border-brand-border bg-brand-bg p-3">
-              <h3 className="text-sm font-extrabold text-brand-deep">عملیات مدیریتی</h3>
-              {status === 'pending_approval' && (
-                <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
-                  <button type="button" disabled={busy} onClick={() => onApprove(supplier.id)} className={primaryButton}>تأیید تأمین‌کننده</button>
-                  <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => onReject(supplier)} className={plainButton + ' text-rose-800'}>رد درخواست</button>
-                </div>
-              )}
-              {status === 'approved' && (
-                <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => onSuspend(supplier)} className={plainButton + ' w-full text-amber-900 sm:w-auto'}>تعلیق تأمین‌کننده</button>
-              )}
-              {status === 'suspended' && (
-                <button type="button" disabled={busy} onClick={() => onReactivate(supplier.id)} className={primaryButton + ' w-full sm:w-auto'}>فعال‌سازی مجدد</button>
-              )}
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => onContract(supplier)} className={secondaryButton}>
-                  <FileText aria-hidden="true" className="size-4" /> خلاصه قرارداد
-                </button>
-                <button type="button" disabled={busy} onClick={() => onToggleDirectShip(supplier.id)} className={secondaryButton}>
-                  {hasDirectShip ? 'لغو مجوز ارسال مستقیم' : 'فعال‌کردن ارسال مستقیم'}
-                </button>
-              </div>
-              <p className="text-xs leading-5 text-slate-700">مجوز ارسال مستقیم {hasDirectShip ? 'فعال است.' : 'غیرفعال است و ارسال از انبار انجام می‌شود.'}</p>
-            </section>
-
             <div className="space-y-2">
               <DetailSection title="کالا و سفارش">
-                <Facts entries={[
-                  ['کالا (محاسبه‌شده)', toPersianDigits(counts?.products ?? 0)],
-                  ['کالای فعال', toPersianDigits(counts?.activeProducts ?? 0)],
-                  ['تنوع کالا', toPersianDigits(counts?.variants ?? 0)],
-                  ['پیشنهاد در انتظار', toPersianDigits(counts?.proposals.pending ?? 0)],
-                  ['سفارش پرداخت‌شده', toPersianDigits(counts?.orders.paid ?? 0)],
+                {counts ? <Facts entries={[
+                  ['تنوع کالا', toPersianDigits(counts.variants)],
+                  ['پیشنهاد در انتظار', toPersianDigits(counts.proposals.pending)],
+                  ['پیشنهاد تأییدشده', toPersianDigits(counts.proposals.approved)],
+                  ['پیشنهاد ردشده', toPersianDigits(counts.proposals.rejected)],
+                  ['سفارش پرداخت‌شده', toPersianDigits(counts.orders.paid)],
                   ['ارسال مستقیم', toPersianDigits(directShipCount)],
                   ['امتیاز تحویل به‌موقع', '٪' + toPersianDigits(supplier.deliveryScore)],
-                ]} />
-                <p className="text-xs leading-5 text-slate-600">امتیاز، امتیاز تحویل و تعداد کالا در فهرست، مقادیر ثبت‌شده در پرونده‌اند. شمارش‌های این بخش از داده‌های عملیاتی محاسبه شده‌اند.</p>
+                ]} /> : <p role="status">آمار کالا و سفارش در دسترس نیست.</p>}
+                <p className="text-xs leading-5 text-slate-600">امتیاز و امتیاز تحویل، مقادیر ثبت‌شده در پرونده‌اند. تعدادها از داده‌های عملیاتی خوانده می‌شوند.</p>
               </DetailSection>
 
               <DetailSection title="انبارها و تیم">
@@ -359,10 +474,11 @@ export function AdminSupplierDetailView({
                     {detail.warehouses.map(w => (
                       <li key={w.id} className="break-words border-b border-slate-100 pb-2">
                         <strong>{w.name}</strong><p>{w.cityName}، {w.provinceName}{w.isActive ? '' : ' (غیرفعال)'}</p>
+                        {w.address && <p className="text-xs text-slate-600">{w.address}</p>}
                       </li>
                     ))}
                   </ul>
-                ) : <p>انباری ثبت نشده است.</p>}
+                ) : <p>{detail.gaps.includes('warehouses') ? 'فهرست انبارها در دسترس نیست.' : 'انباری ثبت نشده است.'}</p>}
                 {detail.members.length ? (
                   <ul className="space-y-2">
                     {detail.members.map(m => (
@@ -372,7 +488,7 @@ export function AdminSupplierDetailView({
                       </li>
                     ))}
                   </ul>
-                ) : <p>عضو دیگری ثبت نشده است.</p>}
+                ) : <p>{detail.gaps.includes('members') ? 'فهرست اعضا در دسترس نیست.' : 'عضو دیگری ثبت نشده است.'}</p>}
               </DetailSection>
 
               <DetailSection title="تاپین و ارسال">
@@ -391,6 +507,10 @@ export function AdminSupplierDetailView({
                     ['درآمد', formatPrice(detail.finance.balance.earned) + ' تومان'],
                     ['رزرو شده', formatPrice(detail.finance.balance.reserved) + ' تومان'],
                     ['پرداخت‌شده', formatPrice(detail.finance.balance.paid) + ' تومان'],
+                    ['هزینهٔ مرجوعی', formatPrice(detail.finance.balance.returnCharges) + ' تومان'],
+                    ['بازگشت مبلغ مرجوعی', formatPrice(detail.finance.balance.returnClawbacks) + ' تومان'],
+                    ['تعدیلات', formatPrice(detail.finance.balance.adjustments) + ' تومان'],
+                    ['هزینهٔ انبارداری', formatPrice(detail.finance.balance.storageFees) + ' تومان'],
                     ['قابل برداشت', formatPrice(detail.finance.balance.available) + ' تومان'],
                   ]} />
                 ) : <p>موجودی در دسترس نیست.</p>}
@@ -431,6 +551,30 @@ export function AdminSupplierDetailView({
                 ))}
               </DetailSection>
             </div>
+            <section className="space-y-3 rounded-xl border border-brand-border bg-brand-bg p-3">
+              <h3 className="text-sm font-extrabold text-brand-deep">عملیات مدیریتی</h3>
+              {status === 'pending_approval' && (
+                <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
+                  <button type="button" disabled={busy} onClick={() => onApprove(supplier.id)} className={primaryButton}>تأیید تأمین‌کننده</button>
+                  <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => onReject(supplier)} className={plainButton + ' text-rose-800'}>رد درخواست</button>
+                </div>
+              )}
+              {status === 'approved' && (
+                <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => onSuspend(supplier)} className={plainButton + ' w-full text-amber-900 sm:w-auto'}>تعلیق تأمین‌کننده</button>
+              )}
+              {status === 'suspended' && (
+                <button type="button" disabled={busy} onClick={() => onReactivate(supplier.id)} className={primaryButton + ' w-full sm:w-auto'}>فعال‌سازی مجدد</button>
+              )}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => onContract(supplier)} className={secondaryButton}>
+                  <FileText aria-hidden="true" className="size-4" /> خلاصه قرارداد
+                </button>
+                <button type="button" disabled={busy} onClick={() => onToggleDirectShip(supplier.id)} className={secondaryButton}>
+                  {hasDirectShip ? 'لغو مجوز ارسال مستقیم' : 'فعال‌کردن ارسال مستقیم'}
+                </button>
+              </div>
+              <p className="text-xs leading-5 text-slate-700">مجوز ارسال مستقیم {hasDirectShip ? 'فعال است.' : 'غیرفعال است و ارسال از انبار انجام می‌شود.'}</p>
+            </section>
           </>
         )}
       </div>

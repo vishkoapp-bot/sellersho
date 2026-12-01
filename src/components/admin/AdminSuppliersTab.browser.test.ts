@@ -29,6 +29,7 @@ test('admin can find a supplier on a later page and review and reject its reques
   const approved: AdminSupplierRow = { ...first, id: 'approved', name: 'فروشگاه همکار', approvalStatus: 'approved' };
   const queryHistory: URLSearchParams[] = [];
   let rejectPayload: unknown;
+  const catalogQueries: URLSearchParams[] = [];
   const server = createServer(async (request, response) => {
     const url = new URL(request.url || '/', 'http://localhost');
     response.setHeader('Content-Type', 'application/json');
@@ -42,11 +43,18 @@ test('admin can find a supplier on a later page and review and reject its reques
     } else if (url.pathname === '/api/v1/admin/suppliers/second') {
       const detail: SupplierDetail = {
         supplier: { ...second, owner: { userId: 'owner', fullName: 'مالک فروشگاه', email: 'owner@example.test', mobile: '09120000001', isActive: true } },
-        counts: { products: 1, activeProducts: 0, variants: 2, proposals: { pending: 0, approved: 0, rejected: 0 }, orders: { paid: 0, directShipmentsByStatus: {} } },
+        counts: { products: 2, activeProducts: 1, variants: 4, proposals: { pending: 0, approved: 0, rejected: 0 }, orders: { paid: 0, directShipmentsByStatus: {} } },
         warehouses: [], members: [], shippingMethods: [], tapin: { shopId: '', connected: false },
         finance: { currencyUnit: 'TOMAN', balance: null, settlements: [] }, history: [], gaps: [],
       };
       response.end(JSON.stringify(detail));
+    } else if (url.pathname === '/api/v1/admin/suppliers/second/products') {
+      catalogQueries.push(url.searchParams);
+      const later = url.searchParams.has('cursor');
+      const filtered = url.searchParams.get('q') === 'کفش';
+      const all = url.searchParams.get('status') === 'all';
+      const product = (id: string, title: string) => ({ id, title, active: !later, category: 'پوشاک', variants: 2 });
+      response.end(JSON.stringify({ items: [later ? product('b', 'کفش دوم') : product('a', 'کفش اول')], nextCursor: all && !filtered && !later ? 'a' : '' }));
     } else if (url.pathname === '/api/v1/admin/suppliers/second/reject' && request.method === 'POST') {
       let body = '';
       for await (const chunk of request) body += chunk;
@@ -101,6 +109,17 @@ test('admin can find a supplier on a later page and review and reject its reques
       await page.waitForFunction(() => !document.querySelector('button[aria-label="مشاهده جزئیات فروشگاه اول"]'));
       await page.click(supplierButton);
       await page.waitForFunction(() => document.querySelector('dialog:modal')?.textContent?.includes('مالک فروشگاه'));
+      await click('کالای فعال ۱', 'dialog:modal');
+      await page.waitForFunction(() => document.querySelector('dialog:modal')?.textContent?.includes('کفش اول'));
+      assert.equal(catalogQueries[0].get('status'), 'active');
+      await click('همهٔ کالاها', 'dialog:modal');
+      await click('نمایش کالاهای بیشتر', 'dialog:modal');
+      await page.waitForFunction(() => document.querySelector('dialog:modal')?.textContent?.includes('کفش دوم'));
+      assert.equal(catalogQueries.at(-1)?.get('cursor'), 'a');
+      await page.type('dialog:modal input[type="search"]', 'کفش');
+      await click('جست‌وجو', 'dialog:modal');
+      await page.waitForFunction(() => !document.querySelector('dialog:modal')?.textContent?.includes('کفش دوم'));
+      assert.equal(catalogQueries.at(-1)?.get('q'), 'کفش');
       await click('رد درخواست', 'dialog:modal');
       await page.waitForSelector('dialog:modal textarea');
       await page.keyboard.press('Escape');

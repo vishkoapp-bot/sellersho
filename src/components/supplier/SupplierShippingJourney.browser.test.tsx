@@ -27,7 +27,7 @@ async function withSupplierTab(tab: string, handleApi: (request: IncomingMessage
       return;
     }
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
-    response.end('<div id="root"></div><script>' + bundle.outputFiles[0].text + '</script>');
+    response.end('<html dir="rtl" lang="fa"><meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script>' + bundle.outputFiles[0].text + '</script>');
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -54,17 +54,26 @@ async function click(page: Page, name: string) {
   await (await button.toElement('button')).click();
 }
 
-test('direct dispatch verifies saved Tapin credentials and keeps manual shipping available after provider rejection', { timeout: 30000 }, async () => {
+test('direct dispatch verifies saved Tapin credentials and keeps manual shipping available after provider rejection', { timeout: 55000 }, async () => {
   let status = 'pending';
   let trackingNumber: string | undefined;
   let tests = 0;
+  let handovers = 0;
   let acceptanceAttempts = 0;
   let result: object = { ok: false, providerCode: 337, message: 'دسترسی غیرمجاز' };
   const submitted: Record<string, unknown>[] = [];
   await withSupplierTab('SupplierOrdersTab', async (request, response) => {
     const path = request.url?.split('?')[0].replace('/api/v1/supplier', '');
-    if (path === '/orders') response.end(JSON.stringify({ orders: [{ id: 'shipment', orderId: 'order', orderNumber: 'ORD-42', status, trackingNumber, items: [] }] }));
-    else if (path === '/orders/order/accept') {
+    if (path === '/orders') response.end(JSON.stringify({ orders: [{ id: 'shipment', orderId: 'order', orderNumber: 'ORD-42', status, trackingNumber, items: [{ productId: 'item', productTitle: 'شومیز', variantName: 'مشکی', variantSpnc: 'VAR-BLACK', quantity: 2, wholesaleCost: 75000, lineTotal: 150000 }] }] }));
+    else if (path === '/orders/shipment/shortage') {
+      status = 'stock_issue';
+      response.end(JSON.stringify({ success: true, status }));
+    } else if (path === '/orders/shipment/handover') {
+      assert.equal(status, 'ready');
+      handovers++;
+      status = 'shipped';
+      response.end(JSON.stringify({ success: true, status }));
+    } else if (path === '/orders/shipment/accept') {
       if (++acceptanceAttempts === 1) {
         response.statusCode = 503;
         response.end(JSON.stringify({ error: 'پذیرش سفارش موقتاً در دسترس نیست.' }));
@@ -86,19 +95,23 @@ test('direct dispatch verifies saved Tapin credentials and keeps manual shipping
         response.statusCode = 502;
         response.end(JSON.stringify({ error: 'توکن مورد نظر یافت نشد.', tapinError: true, providerCode: 332 }));
       } else {
-        status = 'shipped';
+        status = 'ready';
         trackingNumber = payload.trackingNumber;
         response.end(JSON.stringify({ success: true, status, trackingNumber }));
       }
     } else response.end('{}');
   }, async page => {
-    await click(page, 'قبول سفارش');
+    await page.setViewport({ width: 360, height: 780, isMobile: true, hasTouch: true });
+    await click(page, 'گزارش مغایرت موجودی');
+    await click(page, 'تأیید و ثبت');
+    await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('مغایرت موجودی'));
+    assert.match(await page.$eval('article', el => el.innerText), /شومیز[\s\S]*VAR-BLACK/);
+    await click(page, 'تأیید موجودی');
     await page.waitForFunction(() => document.querySelector('article [role="alert"]')?.textContent?.includes('پذیرش سفارش'));
-    await click(page, 'قبول سفارش');
-    await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('در حال آماده‌سازی'));
-    await click(page, 'ثبت اطلاعات ارسال');
+    await click(page, 'تأیید موجودی');
+    await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('در حال بسته‌بندی'));
+    await click(page, 'ثبت کد رهگیری');
     await page.waitForSelector('dialog[open] #supplier-shipping-tracking', { visible: true });
-    await page.waitForNetworkIdle({ idleTime: 100 });
     assert.equal(tests, 0);
     assert.doesNotMatch(await page.$eval('dialog', dialog => dialog.textContent || ''), /ثبت ارسال با تاپین/);
     await click(page, 'بررسی اتصال تاپین');
@@ -115,6 +128,12 @@ test('direct dispatch verifies saved Tapin credentials and keeps manual shipping
     await click(page, 'ثبت و ارسال اطلاعات');
     await page.waitForSelector('dialog[open]', { hidden: true });
     await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('882201234567'));
+    assert.equal(handovers, 0);
+    assert.match(await page.$eval('article', el => el.innerText), /آماده به ارسال/);
+    await click(page, 'ثبت تحویل به مامور حمل');
+    await click(page, 'تأیید و ثبت');
+    await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('ارسال شده'));
+    assert.equal(handovers, 1);
     assert.deepEqual(submitted, [{ viaTapin: true, tapinService: 'tipax', tapinBoxId: '4' }, { carrier: 'پست پیشتاز', trackingNumber: '882201234567' }]);
   });
 });

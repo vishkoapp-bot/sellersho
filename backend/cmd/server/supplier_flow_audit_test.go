@@ -242,14 +242,48 @@ func TestSupplierFlowTrackingConflictRollsBack(t *testing.T) {
 	if err := db.QueryRow(`SELECT ss.status,o.status FROM supplier_shipments ss JOIN orders o ON o.id=ss.order_id WHERE ss.order_id=$1`, b).Scan(&status, &orderStatus); err != nil || status != "pending" || orderStatus != "processing" {
 		t.Fatal("failed shipping changed state", status, orderStatus, err)
 	}
+	if err := r.ReportShipmentShortage(ctx, f.supplier, b, f.user); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ReportShipmentShortage(ctx, f.supplier, b, f.user); err != nil {
+		t.Fatal(err)
+	}
+	var reports int
+	if err := db.QueryRow(`SELECT count(*) FROM audit_logs WHERE category='supplier' AND action='inventory_shortage' AND details::jsonb->>'order_id'=$1`, b).Scan(&reports); err != nil || reports != 1 {
+		t.Fatalf("expected one report for the supplier's order, got %d: %v", reports, err)
+	}
+	if err := r.PrepareShipping(ctx, f.supplier, b, "post", "EARLY-"+b, f.user, nil); !errors.Is(err, repository.ErrShipmentState) {
+		t.Fatalf("stock shortage must block registering tracking, got %v", err)
+	}
+	if err := r.AcceptShipment(ctx, f.supplier, b, f.user); err != nil {
+		t.Fatal(err)
+	}
 	body := `{"carrier":"post","trackingNumber":"` + tracking + `"}`
 	req := httptest.NewRequest("POST", "/api/v1/supplier/orders/"+b+"/shipping", strings.NewReader(body))
 	ctx = context.WithValue(req.Context(), userClaimsKey, &auth.UserClaims{UserID: f.user, Role: "supplier"})
 	ctx = context.WithValue(ctx, supplierIDKey, f.supplier)
 	w := httptest.NewRecorder()
 	handleSupplierSubmitShipping(w, req.WithContext(ctx), ctx, b, r, repository.NewOrderRepository(db), repository.NewSupplierRepository(db), repository.NewTapinRepository(db))
-	if w.Code != http.StatusConflict {
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "قبلاً") {
 		t.Fatalf("tracking conflict HTTP status=%d body=%s", w.Code, w.Body.String())
+	}
+	if err := r.ConfirmHandover(ctx, f.supplier, b, f.user); !errors.Is(err, repository.ErrShipmentState) {
+		t.Fatalf("handover without registered tracking: %v", err)
+	}
+	if err := r.PrepareShipping(ctx, f.supplier, b, "post", "NEW-"+b, f.user, nil); err != nil {
+		t.Fatal(err)
+	}
+	var handedOver bool
+	if err := db.QueryRow(`SELECT ss.status,o.status,ss.shipped_at IS NOT NULL FROM supplier_shipments ss JOIN orders o ON o.id=ss.order_id WHERE ss.order_id=$1`, b).Scan(&status, &orderStatus, &handedOver); err != nil || status != "ready" || orderStatus != "processing" || handedOver {
+		t.Fatalf("tracking registration was treated as physical shipment: %s %s %v %v", status, orderStatus, handedOver, err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := r.ConfirmHandover(ctx, f.supplier, b, f.user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.QueryRow(`SELECT ss.status,o.status,ss.shipped_at IS NOT NULL FROM supplier_shipments ss JOIN orders o ON o.id=ss.order_id WHERE ss.order_id=$1`, b).Scan(&status, &orderStatus, &handedOver); err != nil || status != "shipped" || orderStatus != "shipped" || !handedOver {
+		t.Fatalf("handover was not persisted: %s %s %v %v", status, orderStatus, handedOver, err)
 	}
 }
 

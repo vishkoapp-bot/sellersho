@@ -594,9 +594,9 @@ func (r *OrderRepository) UpdateOrderStatusFromCarrier(ctx context.Context, idOr
 		    updated_at = NOW()
 		WHERE (id = $1 OR order_number = $1)
 		  AND status IN ('processing', 'shipped', 'delivered_unconfirmed', 'delivered')
-		  AND ($2 <> 'delivered' OR NOT EXISTS (
-			SELECT 1 FROM supplier_shipments
-			WHERE order_id = orders.id AND status <> 'delivered'
+		  AND ($2 <> 'delivered' OR (
+			(COALESCE(fulfillment_method,'warehouse') <> 'mixed' OR orders.shipped_at IS NOT NULL)
+			AND NOT EXISTS (SELECT 1 FROM supplier_shipments WHERE order_id = orders.id AND status <> 'delivered')
 		  ))
 	`
 	result, err := tx.ExecContext(ctx, query, idOrNumber, targetStatus)

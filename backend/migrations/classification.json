@@ -3,14 +3,14 @@
  "generated_by": "scripts/release/build_classification.py (MIG-02 step 1). Regenerate: python3 scripts/release/build_classification.py, then python3 scripts/release/generate_classification_md.py.",
  "repo_commit": "92f9cca",
  "counts": {
-  "EXPAND": 106,
+  "EXPAND": 107,
   "BACKFILL": 54,
   "CONTRACT": 62,
   "DESTRUCTIVE": 1,
-  "total": 223
+  "total": 224
  },
  "verdicts": {
-  "compatible": 201,
+  "compatible": 202,
   "tightening": 18,
   "breaking": 4
  },
@@ -6360,6 +6360,35 @@
    "verdict": "compatible",
    "old_binary_write": "Existing checkout and seller writes continue to work with the default column. The previous binary does not enforce per-customer limits during a rollback.",
    "notes": "Adds a default limit of one and includes the new field in coupon revision tracking. No stored coupons, order snapshots, or reservations are rewritten.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612010001_warehouse_stock_review.up.sql",
+   "class": "EXPAND",
+   "sha256": "0753bb864f478d793a656122d922e0a2be16fb104becc99e3a60122da00132ff",
+   "has_down_sql": true,
+   "tables": [
+    "orders"
+   ],
+   "operations": [
+    "ADD COLUMN: orders.warehouse_stock_review",
+    "ADD COLUMN: orders.warehouse_carrier_tracking",
+    "CREATE UNIQUE INDEX: idx_warehouse_registered_tracking orders(warehouse_carrier_tracking)"
+   ],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='orders' AND column_name='warehouse_stock_review' AND is_nullable='NO'",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "The default preserves existing inserts. The previous binary can still pick paid orders during a rollback.",
+   "notes": "Separates physical stock review from payment and fulfillment status. Orders already being collected or dispatched retain their current fulfillment state.",
    "moves_floor": false
   }
  ]

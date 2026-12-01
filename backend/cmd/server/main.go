@@ -952,6 +952,12 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/warehouse/orders/", requireWarehouseCityRoles(jwtService, warehouseRoles...)(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		sub := strings.TrimPrefix(r.URL.Path, "/api/v1/warehouse/orders/")
+		for _, action := range []string{"/verify-stock", "/shortage", "/register-tracking"} {
+			if strings.HasSuffix(sub, action) && r.Method == http.MethodPost {
+				handleWarehouseOutboundReview(w, r, strings.TrimSuffix(sub, action), action, warehouseRepo)
+				return
+			}
+		}
 		if strings.HasSuffix(sub, "/start-picking") && r.Method == http.MethodPost {
 			ordID := strings.TrimSuffix(sub, "/start-picking")
 			handleStartPickingOrder(w, r, ctx, ordID, warehouseRepo)
@@ -1414,6 +1420,12 @@ func run(signalCtx context.Context) (result error) {
 			orderID = strings.Trim(orderID, "/")
 			handleSupplierAcceptOrder(w, r, r.Context(), orderID, shipmentRepo)
 			return
+		}
+		for _, action := range []string{"/shortage", "/handover"} {
+			if strings.HasSuffix(sub, action) && r.Method == http.MethodPost {
+				handleSupplierAcceptOrder(w, r, r.Context(), strings.TrimSuffix(sub, action), shipmentRepo)
+				return
+			}
 		}
 		if strings.HasSuffix(sub, "/addons") && r.Method == http.MethodGet {
 			orderID := strings.TrimSuffix(sub, "/addons")

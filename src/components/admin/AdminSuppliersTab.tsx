@@ -563,7 +563,7 @@ export function AdminSupplierDetailView({
                 ) : <p>{detail.gaps.includes('settlements') ? 'سوابق تسویه در دسترس نیست.' : 'تسویه‌ای ثبت نشده است.'}</p>}
               </DetailSection>
 
-              <DetailSection title="قرارداد و سابقه بررسی">
+              <DetailSection title="قرارداد و سوابق تأمین‌کننده">
                 <Facts entries={[
                   ['نسخهٔ امضاشده', supplier.signedContractVersion != null ? toPersianDigits(supplier.signedContractVersion) : '—'],
                   ['نسخهٔ جاری پلتفرم', supplier.platformContractVersion != null ? toPersianDigits(supplier.platformContractVersion) : 'نامشخص'],
@@ -577,7 +577,7 @@ export function AdminSupplierDetailView({
                       const reason = auditHistoryReason(row.details);
                       return (
                         <li key={row.id} className="break-words py-2">
-                          <bdi>{row.action}</bdi> · <bdi>{row.operator}</bdi> · <bdi>{datePart(row.timestamp, toPersianDigits)}</bdi>
+                          <bdi>{row.action === 'inventory_shortage' ? 'گزارش مغایرت موجودی' : row.action}</bdi> · <bdi>{row.operator}</bdi> · <bdi>{datePart(row.timestamp, toPersianDigits)}</bdi>
                           {reason && <p>دلیل — {reason}</p>}
                         </li>
                       );

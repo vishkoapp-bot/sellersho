@@ -103,6 +103,9 @@ type ReadyToPickOrder struct {
 	CustomerAddress    string `json:"customerAddress"`
 	CustomerPostalCode string `json:"customerPostalCode"`
 	TrackingCode       string `json:"trackingCode"`
+	Carrier            string `json:"carrier,omitempty"`
+	StockReview        string `json:"stockReview,omitempty"`
+	CarrierTracking    string `json:"carrierTracking,omitempty"`
 }
 
 type WarehouseRepository struct {
@@ -1183,7 +1186,7 @@ func (r *WarehouseRepository) getOrdersByStatuses(ctx context.Context, statuses 
 		       COALESCE(o.customer_phone, ''), COALESCE(o.customer_province, ''),
 		       COALESCE(o.customer_city, ''), COALESCE(o.customer_address, ''),
 	       COALESCE(o.customer_postal_code, ''), COALESCE(o.tracking_code, ''), COALESCE(o.store_id, ''),
-	       ` + invoiceItems + `, ` + waitingForSupplier + `
+	       ` + invoiceItems + `, ` + waitingForSupplier + `, COALESCE(to_jsonb(o)->>'carrier',''), COALESCE(to_jsonb(o)->>'warehouse_stock_review','pending'), COALESCE(to_jsonb(o)->>'warehouse_carrier_tracking','')
 		FROM orders o
 		LEFT JOIN LATERAL (
 			SELECT jsonb_agg(jsonb_build_object(
@@ -1289,7 +1292,7 @@ func (r *WarehouseRepository) getOrdersByStatuses(ctx context.Context, statuses 
 			&o.CustomerPhone, &o.CustomerProvince,
 			&o.CustomerCity, &o.CustomerAddress,
 			&o.CustomerPostalCode, &o.TrackingCode,
-			&o.StoreID, &invoiceItems, &o.WaitingForSupplier,
+			&o.StoreID, &invoiceItems, &o.WaitingForSupplier, &o.Carrier, &o.StockReview, &o.CarrierTracking,
 		); err != nil {
 			return nil, err
 		}
@@ -1324,7 +1327,7 @@ func (r *WarehouseRepository) GetReadyOutboundOrder(ctx context.Context, orderID
 }
 
 // StartPickingOrder marks order in picking status
-func (r *WarehouseRepository) StartPickingOrder(ctx context.Context, orderID, staffUserID string) error {
+func (r *WarehouseRepository) StartPickingOrder(ctx context.Context, orderID, staffUserID string, verifiedOnly ...bool) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -1340,13 +1343,13 @@ func (r *WarehouseRepository) StartPickingOrder(ctx context.Context, orderID, st
 	// parameter broke start-picking for order-number callers (FK violation).
 	var orderUUID string
 	err = tx.QueryRowContext(ctx, `
-		UPDATE orders SET status = 'picking'
+		UPDATE orders o SET status = 'picking'
 		WHERE id = $1
 		  AND payment_status = 'paid'
 		  AND COALESCE(fulfillment_method, 'warehouse') IN ('warehouse', 'mixed')
-		  AND status IN ('pending', 'processing', 'picking')
+		  AND (status='picking' OR (status IN ('pending','processing') AND (NOT $2 OR to_jsonb(o)->>'warehouse_stock_review'='verified')))
 		RETURNING id
-	`, mutationID).Scan(&orderUUID)
+	`, mutationID, len(verifiedOnly) != 0 && verifiedOnly[0]).Scan(&orderUUID)
 	if err == sql.ErrNoRows {
 		// Fail-closed: the order is missing, not paid yet, OR it is a
 		// supplier-direct-only order with no warehouse work. Such orders
@@ -1562,7 +1565,7 @@ const pendingSupplierDispatchSQL = `EXISTS (
 
 var ErrWarehousePendingSupplierDispatch = fmt.Errorf("%w: warehouse handoff awaits supplier dispatch", ErrShipmentState)
 
-func (r *WarehouseRepository) ShipOrderWithActor(ctx context.Context, orderID, carrier, trackingNumber, actor string) error {
+func (r *WarehouseRepository) ShipOrderWithActor(ctx context.Context, orderID, carrier, trackingNumber, actor string, registeredOnly ...bool) error {
 	if strings.TrimSpace(actor) == "" {
 		return ErrShipmentState
 	}
@@ -1578,13 +1581,13 @@ func (r *WarehouseRepository) ShipOrderWithActor(ctx context.Context, orderID, c
 	if err != nil {
 		return err
 	}
-	var status, savedCarrier, savedTracking string
+	var status, savedCarrier, savedTracking, packageTracking string
 	var shipped, waitingForSupplier bool
 	if err := tx.QueryRowContext(ctx, `
 		SELECT status, COALESCE(carrier, ''), COALESCE(tracking_number, ''), shipped_at IS NOT NULL,
-		       COALESCE(fulfillment_method, 'warehouse') = 'mixed' AND `+pendingSupplierDispatchSQL+`
+		       COALESCE(fulfillment_method, 'warehouse') = 'mixed' AND `+pendingSupplierDispatchSQL+`, COALESCE(to_jsonb(o)->>'warehouse_carrier_tracking','')
 		FROM orders o WHERE id = $1
-	`, canonicalID).Scan(&status, &savedCarrier, &savedTracking, &shipped, &waitingForSupplier); err != nil {
+	`, canonicalID).Scan(&status, &savedCarrier, &savedTracking, &shipped, &waitingForSupplier, &packageTracking); err != nil {
 		return err
 	}
 	if status == "shipped" && shipped {
@@ -1595,6 +1598,9 @@ func (r *WarehouseRepository) ShipOrderWithActor(ctx context.Context, orderID, c
 	}
 	if status == "packed" && waitingForSupplier {
 		return ErrWarehousePendingSupplierDispatch
+	}
+	if len(registeredOnly) != 0 && registeredOnly[0] && (savedCarrier != carrier || packageTracking != trackingNumber || trackingNumber == "") {
+		return ErrShipmentState
 	}
 	if err := assertOrderDispatchAllowedTx(ctx, tx, canonicalID); err != nil {
 		return err

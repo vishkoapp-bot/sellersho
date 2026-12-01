@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { supplierApi, TapinBoxDto } from '../../services/supplierApi';
 import { ApiError } from '../../services/apiClient';
-import type { SupplierWarehouseOrderDto, SupplierOrderItemDto } from '../../services/supplierApi';
+import type { SupplierWarehouseOrderDto, SupplierOrderItemDto, SupplierOrderDto } from '../../services/supplierApi';
 import { SupplierOrderItemIdentity, SupplierOrderLines } from './SupplierOrderItemIdentity';
 import { readTapinCheck, type TapinCheck } from './supplierTapinConnection';
 
@@ -37,6 +37,7 @@ interface SupplierOrder {
   orderNumber: string;
   customerName: string;
   customerPhone?: string;
+  shippingAddress?: SupplierOrderDto['shippingAddress'];
   status: 'pending' | 'processing' | 'shipped' | 'in_transit' | 'delivered' | string;
   statusText: string;
   carrier?: string;
@@ -61,11 +62,14 @@ export const isTerminalOrderStatus = (status: string): boolean =>
   (TERMINAL_ORDER_STATUSES as readonly string[]).includes(status);
 
 export const isReadyOrder = (status: string): boolean =>
-  status === 'pending' || status === 'processing';
+  ['pending', 'stock_issue', 'processing', 'ready'].includes(status);
 
 const ORDER_FILTERS = [
   { id: 'all', label: 'همه' },
-  { id: 'ready', label: 'منتظر ارسال' },
+  { id: 'ready', label: 'همهٔ سفارش‌های باز' },
+  { id: 'incoming', label: 'سفارش‌های ورودی' },
+  { id: 'packing', label: 'در حال بسته‌بندی' },
+  { id: 'dispatch', label: 'آماده به ارسال' },
   { id: 'overdue', label: 'گذشته از موعد' },
   { id: 'shipped', label: 'ارسال شده' },
   { id: 'delivered', label: 'به دست مشتری رسیده' },
@@ -82,7 +86,13 @@ export function directOrderChip(status: string) {
     return { text: 'ارسال شده', cls: 'bg-brand-soft text-brand-deep border-brand-border', Icon: Truck };
   }
   if (status === 'processing') {
-    return { text: 'در حال آماده‌سازی', cls: 'bg-brand-soft text-brand-deep border-brand-border', Icon: Package };
+    return { text: 'در حال بسته‌بندی', cls: 'bg-brand-soft text-brand-deep border-brand-border', Icon: Package };
+  }
+  if (status === 'ready') {
+    return { text: 'آماده به ارسال', cls: 'bg-brand-soft text-brand-deep border-brand-border', Icon: Truck };
+  }
+  if (status === 'stock_issue') {
+    return { text: 'مغایرت موجودی', cls: 'bg-rose-50 text-rose-700 border-rose-200', Icon: Info };
   }
   if (status === 'cancelled') {
     return { text: 'لغو شده', cls: 'bg-rose-50 text-rose-700 border-rose-200', Icon: XCircle };
@@ -91,7 +101,7 @@ export function directOrderChip(status: string) {
     return { text: 'ناموفق', cls: 'bg-rose-50 text-rose-700 border-rose-200', Icon: XCircle };
   }
   if (status === 'pending') {
-    return { text: 'منتظر ارسال', cls: 'bg-amber-50 text-amber-700 border-amber-200', Icon: Clock };
+    return { text: 'ورودی · بررسی موجودی', cls: 'bg-amber-50 text-amber-700 border-amber-200', Icon: Clock };
   }
   if (status === 'awaiting_payment') {
     return { text: 'پرداخت تکمیل نشده', cls: 'bg-slate-50 text-slate-700 border-slate-200', Icon: Clock };
@@ -141,6 +151,8 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   const [warehouseLoading, setWarehouseLoading] = useState(false);
   const [warehouseError, setWarehouseError] = useState('');
   const [warehouseLoaded, setWarehouseLoaded] = useState(false);
+  const [warehouseWork, setWarehouseWork] = useState('all');
+  const warehouseRequest = useRef(0);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [acceptIssue, setAcceptIssue] = useState<{ orderId: string; message: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -282,19 +294,21 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     };
   }, [fetchSupplierOrders, search]);
 
-  const fetchWarehouseOrders = async (page = warehousePage) => {
+  const fetchWarehouseOrders = async (page = warehousePage, work = warehouseWork) => {
+    const request = ++warehouseRequest.current;
     setWarehouseLoading(true);
     setWarehouseError('');
     try {
-      const res = await supplierApi.getWarehouseOrders(page, warehousePageSize);
+      const res = await supplierApi.getWarehouseOrders(page, warehousePageSize, work);
+      if (request !== warehouseRequest.current) return;
       setWarehouseOrders(res.orders || []);
       setWarehousePage(res.page);
       setWarehouseTotal(res.total);
       setWarehouseLoaded(true);
     } catch (err: any) {
-      setWarehouseError(err?.message || 'دریافت سفارش‌های انبار مرکزی انجام نشد.');
+      if (request === warehouseRequest.current) setWarehouseError(err?.message || 'دریافت سفارش‌های انبار مرکزی انجام نشد.');
     } finally {
-      setWarehouseLoading(false);
+      if (request === warehouseRequest.current) setWarehouseLoading(false);
     }
   };
 
@@ -305,15 +319,19 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ordersView]);
 
-  const handleAcceptOrder = async (ord: SupplierOrder) => {
+  const [confirmOrderAction, setConfirmOrderAction] = useState<{ order: SupplierOrder; action: 'shortage' | 'handover' } | null>(null);
+  const handleAcceptOrder = async (ord: SupplierOrder, action: 'accept' | 'shortage' | 'handover' = 'accept') => {
     if (acceptingId) return;
     setAcceptingId(ord.id);
     setAcceptIssue(null);
     try {
-      const result = await supplierApi.acceptOrder(ord.orderId);
-      if (!result?.success || result.status !== 'processing') throw new Error('پذیرش سفارش تأیید نشد. وضعیت سفارش را دوباره بررسی کن.');
-      setBackendOrders((prev) => prev.map((o) => (o.id === ord.id ? { ...o, status: 'processing' } : o)));
-      success(`سفارش ${ord.orderNumber} قبول شد و در حال آماده‌سازی است.`);
+      const request = action === 'accept' ? supplierApi.acceptOrder : action === 'shortage' ? supplierApi.reportOrderShortage : supplierApi.confirmOrderHandover;
+      const expectedStatus = action === 'accept' ? 'processing' : action === 'shortage' ? 'stock_issue' : 'shipped';
+      const result = await request(ord.id);
+      if (!result?.success || result.status !== expectedStatus) throw new Error('تغییر وضعیت سفارش تأیید نشد.');
+      setConfirmOrderAction(null);
+      success(action === 'accept' ? 'موجودی تأیید شد و سفارش وارد بسته‌بندی شد.' : action === 'shortage' ? 'مغایرت موجودی برای رسیدگی ثبت شد.' : 'تحویل مرسوله به شرکت حمل ثبت شد.');
+      await fetchSupplierOrders();
     } catch (cause) {
       setAcceptIssue({ orderId: ord.id, message: cause instanceof Error ? cause.message : 'قبول سفارش انجام نشد.' });
     } finally {
@@ -325,7 +343,10 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     if (status === 'delivered' || status === 'delivered_confirmed') return { text: 'به دست مشتری رسیده', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
     if (status === 'shipped') return { text: 'ارسال شده از انبار', cls: 'bg-brand-soft text-brand-deep border-brand-border' };
     if (status === 'cancelled') return { text: 'لغو شده', cls: 'bg-rose-50 text-rose-700 border-rose-200' };
-    return { text: 'در حال پردازش در انبار', cls: 'bg-amber-50 text-amber-700 border-amber-200' };
+    if (status === 'stock_issue') return { text: 'مغایرت موجودی در انبار', cls: 'bg-rose-50 text-rose-800 border-rose-200' };
+    if (status === 'processing' || status === 'picking') return { text: 'تأیید موجودی · مرحلهٔ جمع‌آوری', cls: 'bg-brand-soft text-brand-deep border-brand-border' };
+    if (status === 'picked' || status === 'packed') return { text: 'در حال بسته‌بندی', cls: 'bg-brand-soft text-brand-deep border-brand-border' };
+    return directOrderChip(status);
   };
 
   const toggleAddons = async (ord: SupplierOrder) => {
@@ -433,9 +454,19 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
             </div>}
           </div>
 
+          <label className="block rounded-xl border border-slate-200 bg-white p-3 text-sm font-bold">
+            وضعیت سفارش‌های انبار مرکزی
+            <select className="mt-1 min-h-11 w-full rounded-lg border border-slate-200 px-2" value={warehouseWork} onChange={event => {
+              const work = event.target.value;
+              setWarehouseWork(work);
+              void fetchWarehouseOrders(1, work);
+            }}>
+              {ORDER_FILTERS.filter(filter => ['all', 'incoming', 'packing', 'dispatch', 'shipped'].includes(filter.id)).map(filter => <option key={filter.id} value={filter.id}>{filter.label}</option>)}
+            </select>
+          </label>
           <SupplierResourceState loading={warehouseLoading} error={warehouseError} retry={() => fetchWarehouseOrders()} />
           {warehouseLoaded && !warehouseLoading && !warehouseError && warehouseTotal === 0 ? (
-            <SupplierEmptyState icon={<Warehouse />} title="هنوز سفارشی از انبار مرکزی ثبت نشده است." description="سفارش‌های پرداخت‌شدهٔ کالاهای موجود در انبار مرکزی اینجا نمایش داده می‌شوند." />
+            <SupplierEmptyState icon={<Warehouse />} title={warehouseWork === 'all' ? 'هنوز سفارشی از انبار مرکزی ثبت نشده است.' : 'سفارشی در این وضعیت وجود ندارد.'} description="سفارش‌های پرداخت‌شدهٔ کالاهای موجود در انبار مرکزی اینجا نمایش داده می‌شوند." />
           ) : (
             <div className="space-y-2.5">
               {warehouseOrders.map((ord) => {
@@ -472,6 +503,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                       <MapPin className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.5} />
                       <span>مقصد: {ord.province}، {ord.city}</span>
                     </div>
+                    {ord.trackingNumber && <p className="text-sm text-brand-deep">کد رهگیری <bdi dir="ltr" className="font-bold">{ord.trackingNumber}</bdi></p>}
                     <ContextSupportButton role="supplier" kind="order" referenceId={ord.orderId} />
                   </article>
                 );
@@ -574,6 +606,14 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                 </div>
 
                 <SupplierOrderLines items={ord.items} />
+                {ord.shippingAddress?.address && <details className="rounded-xl border border-slate-200 px-3 text-sm text-slate-700">
+                  <summary className="flex min-h-11 cursor-pointer items-center font-bold">مشخصات گیرنده و نشانی ارسال</summary>
+                  <p className="pb-2 leading-7">{[ord.shippingAddress.province, ord.shippingAddress.city, ord.shippingAddress.address].filter(Boolean).join('، ')}</p>
+                  <div className="flex flex-wrap gap-3 pb-3 text-xs">
+                    {ord.shippingAddress.postalCode && <span>کد پستی <bdi dir="ltr">{ord.shippingAddress.postalCode}</bdi></span>}
+                    {ord.customerPhone && <span>تلفن <bdi dir="ltr">{ord.customerPhone}</bdi></span>}
+                  </div>
+                </details>}
 
                 {ord.trackingNumber && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-soft px-3 py-2 text-xs text-brand-deep">
@@ -590,19 +630,21 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
 
                 {isReadyOrder(ord.status) && (
                   <div className="space-y-2">
-                    <p className="text-xs leading-6 text-slate-600">{ord.status === 'pending' ? 'برای اعلام شروع آماده‌سازی، سفارش را قبول کن.' : 'پس از آماده‌کردن مرسوله، اطلاعات ارسال را ثبت کن.'}</p>
+                    <p className="text-sm leading-6 text-slate-600">{ord.status === 'ready' ? 'پس از تحویل واقعی بسته به مامور حمل، تحویل را ثبت کن.' : ord.status === 'processing' ? 'پس از بسته‌بندی، کد رهگیری شرکت حمل را ثبت کن.' : 'پیش از بسته‌بندی تعداد واقعی همهٔ اقلام را بررسی کن.'}</p>
                     <div className="flex flex-wrap gap-2">
-                      {ord.status === 'pending' && (
+                      {(ord.status === 'pending' || ord.status === 'stock_issue') && <>
                         <button type="button" disabled={!!acceptingId} onClick={() => void handleAcceptOrder(ord)}
                           className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-brand-border px-3 py-2 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50 sm:flex-none">
                           <CheckCircle2 aria-hidden="true" className="size-4" strokeWidth={1.5} />
-                          {acceptingId === ord.id ? 'در حال ثبت…' : 'قبول سفارش'}
+                          {acceptingId === ord.id ? 'در حال ثبت…' : 'تأیید موجودی'}
                         </button>
-                      )}
-                      <button type="button" disabled={acceptingId === ord.id} onClick={() => openShipping(ord)} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand-deep px-3 py-2 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50 sm:flex-none">
+                        {ord.status === 'pending' && <button type="button" disabled={!!acceptingId} onClick={() => setConfirmOrderAction({ order: ord, action: 'shortage' })} className="min-h-11 rounded-xl border border-rose-200 px-3 text-sm font-bold text-rose-800">گزارش مغایرت موجودی</button>}
+                      </>}
+                      {ord.status === 'ready' && ord.trackingNumber && <button type="button" disabled={!!acceptingId} onClick={() => setConfirmOrderAction({ order: ord, action: 'handover' })} className="min-h-11 rounded-xl bg-brand-deep px-3 text-sm font-bold text-white">ثبت تحویل به مامور حمل</button>}
+                      {ord.status === 'processing' && <button type="button" disabled={acceptingId === ord.id} onClick={() => openShipping(ord)} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand-deep px-3 py-2 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50 sm:flex-none">
                         <Send aria-hidden="true" className="size-4" strokeWidth={1.5} />
-                        ثبت اطلاعات ارسال
-                      </button>
+                        ثبت کد رهگیری
+                      </button>}
                     </div>
                   </div>
                 )}
@@ -664,13 +706,26 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
       )}
 
       {/* Shipping Modal / Drawer */}
+      {confirmOrderAction && (
+        <SupplierDialog titleId="supplier-confirm-order-action" onDismiss={acceptingId ? undefined : () => setConfirmOrderAction(null)}>
+          <div className="space-y-4 p-5">
+            <h3 id="supplier-confirm-order-action" className="font-bold">{confirmOrderAction.action === 'shortage' ? 'ثبت مغایرت موجودی' : 'تأیید تحویل مرسوله'}</h3>
+            <p className="text-sm leading-7">{confirmOrderAction.action === 'shortage' ? 'مغایرت این سفارش برای بررسی پلتفرم ثبت می‌شود. پس از اصلاح، موجودی را تأیید کن.' : 'تأیید می‌کنی که مرسوله را به مامور شرکت حمل تحویل داده‌ای؟'}</p>
+            {acceptIssue?.orderId === confirmOrderAction.order.id && <p role="alert" className="text-sm text-rose-800">{acceptIssue.message}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={!!acceptingId} onClick={() => void handleAcceptOrder(confirmOrderAction.order, confirmOrderAction.action)} className="min-h-11 rounded-xl bg-brand-deep px-4 font-bold text-white">تأیید و ثبت</button>
+              <button type="button" disabled={!!acceptingId} onClick={() => setConfirmOrderAction(null)} className="min-h-11 rounded-xl border px-4">انصراف</button>
+            </div>
+          </div>
+        </SupplierDialog>
+      )}
       {selectedOrder && (
         <SupplierDialog titleId="supplier-shipping-dialog-title" onDismiss={submittingShipping ? undefined : () => setSelectedOrder(null)}>
           <div className="space-y-3.5 text-xs">
             <div className="flex items-center justify-between border-b pb-2">
               <div className="flex items-center gap-1.5 text-brand-deep font-bold">
                 <Truck className="w-4 h-4"  strokeWidth={1.5}/>
-                <h3 id="supplier-shipping-dialog-title" className="text-sm font-extrabold">ثبت ارسال سفارش {selectedOrder.orderNumber}</h3>
+                <h3 id="supplier-shipping-dialog-title" className="text-sm font-extrabold">ثبت کد رهگیری سفارش {selectedOrder.orderNumber}</h3>
               </div>
               <button
                 type="button"
@@ -843,7 +898,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
               <div className="p-2.5 bg-brand-soft border border-brand-border rounded-xl text-[10px] text-brand-deep flex items-start gap-1.5">
                 <AlertCircle className="w-4 h-4 text-brand-deep shrink-0 mt-0.5"  strokeWidth={1.5}/>
                 <span>
-                  زمان ثبت خودکار ذخیره می‌شود و وضعیت مرسوله به «ارسال شده» تغییر می‌کند.
+                  با ثبت کد رهگیری، سفارش «آمادهٔ ارسال» می‌شود. پس از تحویل بسته به مأمور حمل، تحویل را جداگانه ثبت کن.
                 </span>
               </div>
               </>

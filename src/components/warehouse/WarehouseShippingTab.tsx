@@ -22,6 +22,8 @@ interface ServerShipItem {
 interface ServerShipOrder extends WarehouseDeliveryAddress {
   id: string;
   trackingCode?: string;
+  carrier?: string;
+  carrierTracking?: string;
   waitingForSupplier?: boolean;
   items?: ServerShipItem[];
 }
@@ -80,7 +82,7 @@ export const WarehouseShippingTab: React.FC<Props> = ({ selectedOrderNumber, sel
   };
 
   return <div className="space-y-4 pb-6">
-    <SupplierSectionHeading title="رهگیری و تحویل" icon={<Truck />} description="پس از تحویل فیزیکی بسته، شرکت حمل و کد رهگیری آن را ثبت کنید."
+    <SupplierSectionHeading title="رهگیری و تحویل" icon={<Truck />} description="ابتدا کد رهگیری شرکت حمل را ثبت کنید. پس از تحویل فیزیکی بسته، تحویل را تأیید کنید."
       action={!shipped && <button type="button" aria-label="به‌روزرسانی صف تحویل" onClick={() => void reload()} disabled={loading || busy}
         className="grid size-11 place-items-center rounded-xl border border-slate-200 bg-white text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
         <RefreshCw aria-hidden="true" className="size-4" />
@@ -126,25 +128,33 @@ function ShipOrderForm({ order, busy, setBusy, onShipped, print }: {
   print: (sheet: React.ReactNode) => void;
 }) {
   const { success } = useToast();
-  const [carrier, setCarrier] = useState('پست پیشتاز');
-  const [trackingNumber, setTrackingNumber] = useState('');
+  const [carrier, setCarrier] = useState(order.carrier || 'پست پیشتاز');
+  const [trackingNumber, setTrackingNumber] = useState(order.carrierTracking ?? '');
+  const [registered, setRegistered] = useState(!!(order.carrier && order.carrierTracking));
   const [formError, setFormError] = useState('');
   const submitting = useRef(false);
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submitting.current || order.waitingForSupplier) return;
+    if (submitting.current || (registered && order.waitingForSupplier)) return;
     const carrierName = carrier.trim();
     if (!carrierName) { setFormError('نام شرکت حمل را وارد کنید.'); return; }
     const carrierTracking = normalizePersianText(trackingNumber.trim());
+    if (!carrierTracking) { setFormError('کد رهگیری صادرشده توسط شرکت حمل را وارد کنید.'); return; }
     setFormError('');
     submitting.current = true;
     setBusy(true);
     try {
-      const result = await apiRequest<{ success?: boolean; status?: string; carrier?: string; trackingNumber?: string }>(`/warehouse/orders/${encodeURIComponent(order.id)}/ship`, {
+      const result = await apiRequest<{ success?: boolean; status?: string; carrier?: string; trackingNumber?: string }>(`/warehouse/orders/${encodeURIComponent(order.id)}/${registered ? 'ship' : 'register-tracking'}`, {
         method: 'POST', auth: true,
-        body: JSON.stringify({ carrier: carrierName, ...(carrierTracking ? { trackingNumber: carrierTracking } : {}) }),
+        body: JSON.stringify({ carrier: carrierName, trackingNumber: carrierTracking }),
       });
+      if (!registered) {
+        if (!result?.success) throw new Error('ثبت کد رهگیری تأیید نشد.');
+        setRegistered(true);
+        success('کد رهگیری ثبت شد. پس از تحویل بسته، تحویل به شرکت حمل را ثبت کنید.');
+        return;
+      }
       if (!result?.success || result.status !== 'shipped') throw new Error('تحویل بسته تأیید نشد؛ صف را دوباره بررسی کنید.');
       onShipped({ orderNumber: order.orderNumber, carrier: result.carrier || carrierName, trackingNumber: result.trackingNumber });
       success(`تحویل سفارش ${order.orderNumber} ثبت شد.`);
@@ -160,7 +170,7 @@ function ShipOrderForm({ order, busy, setBusy, onShipped, print }: {
     <div className="space-y-2 border-b border-[#e6e2f0] pb-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="break-words text-base font-extrabold text-slate-900">سفارش <bdi className="font-mono">{order.orderNumber}</bdi></h3>
-        <span className="rounded-full bg-brand-soft px-2.5 py-1 text-xs font-bold text-brand-deep">{order.waitingForSupplier ? 'در انتظار ارسال تأمین‌کننده' : 'آماده تحویل'}</span>
+        <span className="rounded-full bg-brand-soft px-2.5 py-1 text-xs font-bold text-brand-deep">{order.waitingForSupplier ? 'در انتظار ارسال تأمین‌کننده' : registered ? 'آماده به ارسال' : 'بسته‌بندی شده · در انتظار کد رهگیری'}</span>
       </div>
       {(order.storeName || order.customerName || order.customerCity) && <p className="break-words text-sm text-slate-600">{[order.storeName, order.customerName, order.customerCity].filter(Boolean).join(' · ')}</p>}
       {order.trackingCode && <p className="break-words text-sm text-slate-700">شناسه بسته در سامانه <bdi dir="ltr" className="font-mono font-bold">{order.trackingCode}</bdi></p>}
@@ -183,18 +193,18 @@ function ShipOrderForm({ order, busy, setBusy, onShipped, print }: {
     {order.waitingForSupplier && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
       بسته را نگه دارید و پس از ارسال اقلام مستقیم توسط تأمین‌کننده، صف را به‌روزرسانی کنید.
     </p>}
-    <fieldset disabled={busy || order.waitingForSupplier} className="grid gap-3 sm:grid-cols-2">
+    <fieldset disabled={busy || registered} className="grid gap-3 sm:grid-cols-2">
       <label className="text-sm font-semibold text-slate-800">شرکت حمل
         <input name="carrier" value={carrier} onChange={event => setCarrier(event.target.value)} required className={fieldClass} />
       </label>
-      <label className="text-sm font-semibold text-slate-800">کد رهگیری شرکت حمل <span className="font-normal text-slate-600">(اختیاری)</span>
-        <input name="trackingNumber" dir="ltr" value={trackingNumber} onChange={event => setTrackingNumber(event.target.value)}
+      <label className="text-sm font-semibold text-slate-800">کد رهگیری شرکت حمل
+        <input name="trackingNumber" required dir="ltr" value={trackingNumber} onChange={event => setTrackingNumber(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }} maxLength={50} autoCapitalize="off" autoComplete="off" spellCheck={false} className={fieldClass} />
       </label>
     </fieldset>
     {formError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{formError}</p>}
-    <button type="submit" disabled={busy || order.waitingForSupplier} className={`${primaryButton} w-full sm:w-auto`}>
-      <Truck aria-hidden="true" className="size-4" />{busy ? 'در حال ثبت…' : 'ثبت تحویل به شرکت حمل'}
+    <button type="submit" disabled={busy || (registered && order.waitingForSupplier)} className={`${primaryButton} w-full sm:w-auto`}>
+      <Truck aria-hidden="true" className="size-4" />{busy ? 'در حال ثبت…' : registered ? 'ثبت تحویل به شرکت حمل' : 'ثبت کد رهگیری'}
     </button>
   </form>;
 }

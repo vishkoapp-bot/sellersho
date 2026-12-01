@@ -12,6 +12,8 @@ async function enterOutbound(page: Page, section: 'picking' | 'packing' | 'shipp
     const originalFetch = window.fetch.bind(window);
     let status = entry === 'picking' ? 'processing' : entry === 'packing' ? 'picked' : 'packed';
     let pendingShip = false;
+    let stockReview = 'pending';
+    let carrierTracking = ['lost-ship', 'pending-supplier'].includes(fixtureScenario || '') ? 'POST-57' : '';
     let droppedResponse = false;
     const order = {
       id: 'exact-outbound-id', orderNumber: 'ORDER-57', storeName: 'فروشگاه نمونه', customerName: 'گیرنده نمونه',
@@ -32,12 +34,12 @@ async function enterOutbound(page: Page, section: 'picking' | 'packing' | 'shipp
     window.fetch = async (input, options) => {
       const url = new URL(String(input), window.location.href);
       const path = url.pathname;
-      if (path.endsWith('/ready-to-pick')) return Response.json({ orders: ['processing', 'picking'].includes(status) ? [{ ...order, status }] : [] });
+      if (path.endsWith('/ready-to-pick')) return Response.json({ orders: ['processing', 'picking'].includes(status) ? [{ ...order, status, stockReview }] : [] });
       if (path.endsWith('/ready-to-pack')) return Response.json({ orders: status === 'picked'
         && (fixtureScenario !== 'off-page' || url.searchParams.get('orderId') === order.id) ? [order] : [] });
       if (path.endsWith('/ready-to-ship')) return Response.json({ orders: status === 'packed'
         && (fixtureScenario !== 'off-page' || url.searchParams.get('orderId') === order.id)
-        ? [{ ...order, waitingForSupplier: fixtureScenario === 'pending-supplier' }] : [] });
+        ? [{ ...order, carrier: carrierTracking ? 'پست پیشتاز' : '', carrierTracking, waitingForSupplier: fixtureScenario === 'pending-supplier' }] : [] });
       if (path === '/api/v1/units' && url.searchParams.get('order_item_id') === 'outbound-line-57') {
         return Response.json({ units: [{ code: 'SPNCX-UNIT-57' },
           ...(fixtureScenario === 'off-page' ? [{ code: 'SPNCX-SUPPLIER-CODE' }] : [])], next_cursor: null });
@@ -51,6 +53,9 @@ async function enterOutbound(page: Page, section: 'picking' | 'packing' | 'shipp
         const operation = path.slice(prefix.length);
         const payload = options?.body ? JSON.parse(String(options.body)) : null;
         requests.push({ operation, payload });
+        if (operation === 'verify-stock') stockReview = 'verified';
+        if (operation === 'shortage') stockReview = 'shortage';
+        if (operation === 'register-tracking') carrierTracking = payload.trackingNumber;
         if (operation === 'start-picking') status = 'picking';
         if (operation === 'complete-picking') status = 'picked';
         if (operation === 'pack') {
@@ -109,7 +114,7 @@ test('mobile handover ignores a double tap and retries the same submission after
     await waitText(page, 'پاسخی از سرور دریافت نشد');
     await clickText(page, 'ثبت تحویل به شرکت حمل', 'main button');
     await page.waitForFunction(() => document.querySelector('main [role="status"]')?.textContent?.includes('تحویل سفارش'));
-    const request = { operation: 'ship', payload: { carrier: 'پست پیشتاز' } };
+    const request = { operation: 'ship', payload: { carrier: 'پست پیشتاز', trackingNumber: 'POST-57' } };
     assert.deepEqual(await page.evaluate(() => (window as any).outboundRequests), [request, request]);
     const receipt = await page.$eval('main [role="status"]', row => row.textContent);
     assert.doesNotMatch(receipt || '', /TRK-POST-INTERNAL-57/);
@@ -120,6 +125,9 @@ test('mobile outbound follows the same order from picking into packing and carri
     await enterOutbound(page, 'picking', 'off-page');
     await waitText(page, 'BIN-PICK-A');
     await waitText(page, 'BIN-PICK-B');
+    await clickText(page, 'گزارش مغایرت موجودی', 'main button');
+    await waitText(page, 'مغایرت موجودی');
+    await clickText(page, 'تأیید موجودی', 'main button');
     await clickText(page, 'شروع جمع‌آوری', 'main button');
     await page.waitForFunction(() => [...document.querySelectorAll<HTMLButtonElement>('main button')].some(button =>
       button.innerText.trim() === 'پایان جمع‌آوری' && button.disabled));
@@ -143,13 +151,15 @@ test('mobile outbound follows the same order from picking into packing and carri
     await page.evaluate(() => dispatchEvent(new Event('afterprint')));
     await clickText(page, 'ادامه به تحویل', 'main button');
     await fillInput(page, 'main input[name="trackingNumber"]', '۱۲۳۴۵۶');
+    await clickText(page, 'ثبت کد رهگیری', 'main button');
+    await waitText(page, 'آماده به ارسال');
     await clickText(page, 'ثبت تحویل به شرکت حمل', 'main button');
     await waitText(page, '123456');
     assert.deepEqual(await page.evaluate(() => (window as any).outboundRequests.map(({ operation }: { operation: string }) => operation)),
-      ['start-picking', 'complete-picking', 'pack', 'ship']);
-    assert.equal(await page.evaluate(() => (window as any).outboundRequests[2].payload.weightGrams), 450);
-    assert.equal(await page.evaluate(() => (window as any).outboundRequests[2].payload.packagingLengthCm), 24);
-    assert.equal(await page.evaluate(() => (window as any).outboundRequests[3].payload.trackingNumber), '123456');
+      ['shortage', 'verify-stock', 'start-picking', 'complete-picking', 'pack', 'register-tracking', 'ship']);
+    assert.equal(await page.evaluate(() => (window as any).outboundRequests[4].payload.weightGrams), 450);
+    assert.equal(await page.evaluate(() => (window as any).outboundRequests[4].payload.packagingLengthCm), 24);
+    assert.equal(await page.evaluate(() => (window as any).outboundRequests[6].payload.trackingNumber), '123456');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }));
 

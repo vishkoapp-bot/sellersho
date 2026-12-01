@@ -2,7 +2,7 @@ package repository
 
 import "context"
 
-const supplierOrderReadySQL = "s.status IN ('pending','processing') AND s.shipped_at IS NULL AND o.payment_status = 'paid' AND o.status <> 'cancelled'"
+const supplierOrderReadySQL = "s.status IN ('pending','processing','ready','stock_issue') AND s.shipped_at IS NULL AND o.payment_status = 'paid' AND o.status <> 'cancelled'"
 const sellerOrderFollowUpSQL = "payment_status = 'paid' AND status IN ('delivery_disputed','delivered_unconfirmed')"
 
 // Previous shipments keep the existing SLA calculation as an estimate. New

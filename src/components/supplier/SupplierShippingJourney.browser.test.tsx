@@ -138,6 +138,36 @@ test('direct dispatch verifies saved Tapin credentials and keeps manual shipping
   });
 });
 
+test('mobile invoices preview and print the correct supplier lines for direct and warehouse orders', { timeout: 45000 }, async () => {
+  const direct = { id: 'shipment', orderId: 'direct', orderNumber: 'QA-DIRECT-42', status: 'processing', createdAt: '2026/12/01 12:00',
+    items: [{ productId: 'shirt', productTitle: 'شومیز', variantName: 'مشکی', variantSpnc: 'VAR-BLACK', quantity: 2, wholesaleCost: 75000, lineTotal: 150000 }] };
+  const warehouse = { orderId: 'warehouse', orderNumber: 'QA-WH-42', status: 'packed', createdAt: '2026/12/01 12:00', itemsTotal: 95000,
+    items: [{ productId: 'hat', productTitle: 'کلاه', quantity: 1, wholesaleCost: 95000, lineTotal: 95000 }] };
+  await withSupplierTab('SupplierOrdersTab', async (request, response) => {
+    const path = request.url?.split('?')[0];
+    if (path === '/api/v1/supplier/orders') response.end(JSON.stringify({ orders: [direct] }));
+    else if (path === '/api/v1/supplier/warehouse-orders') response.end(JSON.stringify({ orders: [warehouse], total: 1, page: 1 }));
+    else response.end('{}');
+  }, async page => {
+    await page.setViewport({ width: 360, height: 780, isMobile: true });
+    await page.evaluate(() => { window.print = () => {}; });
+    await click(page, 'فاکتور');
+    let dialog = await page.$eval('dialog[open]', el => el.textContent ?? '');
+    assert.match(dialog, /QA-DIRECT-42[\s\S]*شومیز[\s\S]*VAR-BLACK[\s\S]*۱۵۰٬۰۰۰/);
+    assert.doesNotMatch(dialog, /QA-WH-42|کلاه/);
+    await click(page, 'چاپ فاکتور');
+    const printed = await page.$eval('[data-warehouse-print]', el => el.textContent ?? '');
+    assert.match(printed, /فاکتور تأمین سفارش[\s\S]*QA-DIRECT-42/);
+    await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+    await page.keyboard.press('Escape');
+    await click(page, 'ارسال از انبار مرکزی');
+    await click(page, 'فاکتور');
+    dialog = await page.$eval('dialog[open]', el => el.textContent ?? '');
+    assert.match(dialog, /QA-WH-42[\s\S]*کلاه[\s\S]*۹۵٬۰۰۰/);
+    assert.doesNotMatch(dialog, /QA-DIRECT-42|شومیز/);
+  });
+});
+
 test('shipping methods require saving changed Tapin settings before testing them', { timeout: 30000 }, async () => {
   let tests = 0;
   let saved: unknown;

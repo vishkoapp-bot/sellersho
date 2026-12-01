@@ -1,5 +1,6 @@
 import { SupplierSectionHeading } from './SupplierSectionHeading';
 import { SupplierDialog } from './SupplierDialog';
+import { SupplierOrderInvoice, SupplierOrderInvoiceButton, type SupplierInvoiceOrder } from './SupplierOrderInvoice';
 import { ContextSupportButton } from '../support/ContextSupportButton';
 import { SupplierEmptyState, SupplierResourceState } from './SupplierResourceState';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -145,6 +146,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   // Gap 14: view toggle — direct shipments to fulfil vs warehouse-routed
   // orders (read-only visibility), plus the accept-step in-flight marker.
   const [ordersView, setOrdersView] = useState<'direct' | 'warehouse'>('direct');
+  const [invoiceOrder, setInvoiceOrder] = useState<SupplierInvoiceOrder | null>(null);
   const [warehouseOrders, setWarehouseOrders] = useState<SupplierWarehouseOrderDto[]>([]);
   const [warehousePage, setWarehousePage] = useState(1);
   const [warehouseTotal, setWarehouseTotal] = useState(0);
@@ -481,9 +483,10 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                           <span>{ord.createdAt}</span>
                         </span>
                       </div>
-                      <span className={`text-[10px] font-bold px-2 py-1 rounded-full border ${chip.cls}`}>
-                        <span>{chip.text}</span>
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`text-[10px] font-bold px-2 py-1 rounded-full border ${chip.cls}`}>{chip.text}</span>
+                        <SupplierOrderInvoiceButton order={ord} onOpen={setInvoiceOrder} />
+                      </div>
                     </div>
 
                     <div className="space-y-1.5">
@@ -585,10 +588,13 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                     </span>
                   </div>
 
-                  <span className={`text-[10px] font-bold px-2 py-1 rounded-full border flex items-center gap-1 ${chipClasses}`}>
-                    <ChipIcon className="w-3 h-3" strokeWidth={1.5}/>
-                    <span>{chipText}</span>
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`text-[10px] font-bold px-2 py-1 rounded-full border flex items-center gap-1 ${chipClasses}`}>
+                      <ChipIcon className="w-3 h-3" strokeWidth={1.5}/>
+                      <span>{chipText}</span>
+                    </span>
+                    <SupplierOrderInvoiceButton order={ord} onOpen={setInvoiceOrder} />
+                  </div>
                 </div>
 
                 {isReadyOrder(ord.status) && ord.dispatchDueAt && <p className={`text-xs font-bold ${Date.parse(ord.dispatchDueAt) < Date.now() ? 'text-rose-800' : 'text-slate-700'}`}>{ord.dispatchEstimate ? 'موعد برآوردی ارسال' : 'مهلت ارسال'} · <time dateTime={ord.dispatchDueAt}>{new Date(ord.dispatchDueAt).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' })}</time></p>}
@@ -706,6 +712,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
       )}
 
       {/* Shipping Modal / Drawer */}
+      {invoiceOrder && <SupplierOrderInvoice order={invoiceOrder} onClose={() => setInvoiceOrder(null)} />}
       {confirmOrderAction && (
         <SupplierDialog titleId="supplier-confirm-order-action" onDismiss={acceptingId ? undefined : () => setConfirmOrderAction(null)}>
           <div className="space-y-4 p-5">

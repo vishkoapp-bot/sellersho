@@ -1,5 +1,6 @@
 import type { ProductSchema, CatalogProductAttribute } from '../types/productSchema';
 import { apiRequest } from './apiClient';
+import { sharedPublicRead } from './sharedPublicRead';
 
 export interface CategoryDto {
   id: string;
@@ -224,9 +225,7 @@ export interface ProductWalkResult {
 
 export const catalogApi = {
   getProductAttributes: (slug: string) => apiRequest<{attributes: CatalogProductAttribute[]; brands: FacetBrand[]}>(`/categories/${encodeURIComponent(slug)}/product-attributes`, {method:'GET'}),
-  getCategories: async (): Promise<CategoryDto[]> => {
-    return apiRequest<CategoryDto[]>('/categories', { method: 'GET' });
-  },
+  getCategories: sharedPublicRead(() => apiRequest<CategoryDto[]>('/categories', { method: 'GET' })),
 
   getNiches: async (categorySlug?: string): Promise<NicheDto[]> => {
     const query = categorySlug ? `?category=${encodeURIComponent(categorySlug)}` : '';

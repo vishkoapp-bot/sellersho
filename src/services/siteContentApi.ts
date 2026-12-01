@@ -1,4 +1,5 @@
 import { apiRequest } from './apiClient';
+import { sharedPublicRead } from './sharedPublicRead';
 
 export interface TrustFeature {
   icon: string;
@@ -17,11 +18,17 @@ export const FALLBACK_TRUST_FEATURES: TrustFeature[] = [
   { icon: 'RotateCcw', title: 'مهلت تست و مرجوعی', description: 'شرایط مرجوعی را در راهنمای خرید ببینید.', color: 'amber' },
 ];
 
+const getContent = sharedPublicRead(async () => {
+  const data = await apiRequest<{ content?: Record<string, unknown> }>('/site-content');
+  return data?.content ?? {};
+});
+
 export const siteContentApi = {
+  getContent,
   getTrustFeatures: async (): Promise<TrustFeature[]> => {
     try {
-      const data = await apiRequest<{ content?: Record<string, unknown> }>('/site-content');
-      const raw = data?.content?.trust_features;
+      const content = await getContent();
+      const raw = content.trust_features;
       const list = typeof raw === 'string' ? JSON.parse(raw) : raw;
       if (Array.isArray(list) && list.length > 0) return list as TrustFeature[];
     } catch {

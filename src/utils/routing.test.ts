@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parsePathname, pathForStoreDomain, pathForView } from './routing';
+import { parsePathname, pathForStoreDomain, pathForView, shouldLookupStoreDomain } from './routing';
+
+test('store domain resolution is only needed for a DNS hostname', () => {
+  for (const host of ['46.249.98.190', '[2001:db8::1]', 'localhost']) assert.equal(shouldLookupStoreDomain(host), false);
+  for (const host of ['shop.example.com', 'xn--mgbh0fb.example']) assert.equal(shouldLookupStoreDomain(host), true);
+});
 
 test('panel routes resolve to their guarded views and preserve seller tab deep links', () => {
   const overview = { view: 'seller_dashboard', sellerTab: 'overview' };

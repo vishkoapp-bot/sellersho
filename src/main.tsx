@@ -3,25 +3,26 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { RouteLoading } from './components/common/RouteLoading';
-import { pathForStoreDomain } from './utils/routing';
+import { pathForStoreDomain, shouldLookupStoreDomain } from './utils/routing';
 import './index.css';
 import './utils/webVitals'; // OBS-01 (D-08): browser-local web-vitals measurement, no network send.
 
 async function bootstrap() {
   const root = ReactDOM.createRoot(document.getElementById('root')!);
-  root.render(<RouteLoading label="در حال بارگذاری فروشگاه…" screen />);
   try {
-    const response = await fetch('/api/v1/domain-store', { signal: AbortSignal.timeout(8000) });
-    const currentPath = window.location.pathname;
-    let path = currentPath;
-    if (response.ok) {
-      const { slug } = await response.json() as { slug: string };
-      path = pathForStoreDomain(currentPath, slug);
-    } else if (response.status !== 404) {
-      throw new Error('فروشگاه در حال حاضر در دسترس نیست.');
-    } else if (currentPath.replace(/\/+$/, '') === '/store/central') {
-      path = '/';
+    let slug: string | undefined;
+    if (shouldLookupStoreDomain(window.location.hostname)) {
+      root.render(<RouteLoading label="در حال بارگذاری فروشگاه…" screen />);
+      const response = await fetch('/api/v1/domain-store', { signal: AbortSignal.timeout(8000) });
+      if (response.ok) {
+        ({ slug } = await response.json() as { slug: string });
+      } else if (response.status !== 404) {
+        throw new Error('فروشگاه در حال حاضر در دسترس نیست.');
+      }
     }
+    const currentPath = window.location.pathname;
+    const path = slug ? pathForStoreDomain(currentPath, slug)
+      : currentPath.replace(/\/+$/, '') === '/store/central' ? '/' : currentPath;
     if (path !== currentPath) window.history.replaceState(null, '', path + window.location.search + window.location.hash);
     root.render(<React.StrictMode><ErrorBoundary><App /></ErrorBoundary></React.StrictMode>);
   } catch {

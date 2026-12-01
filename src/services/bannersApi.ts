@@ -1,9 +1,5 @@
 import { apiRequest } from './apiClient';
-
-// Live banner shape: GET /api/v1/banners (public, active only) and
-// GET /api/v1/banners?position=<hero|promo|tile|secondary>, ordered by
-// sort_order. The live bundle fetches per position (getBanners(position)),
-// and this module mirrors that exactly.
+import { sharedPublicRead } from './sharedPublicRead';
 export interface ApiBanner {
   id: string;
   title: string;
@@ -31,11 +27,12 @@ export const cleanBannerTitle = (title?: string | null): string => {
 export const isUsableBanner = (b: ApiBanner): boolean =>
   !!(b.imageUrl || '').trim() || !!(b.subtitle || '').trim() || !!(b.linkUrl || '').trim();
 
+const getActiveBanners = sharedPublicRead(async () => {
+  const { banners } = await apiRequest<{ banners: ApiBanner[] }>('/banners');
+  return (banners ?? []).filter(banner => banner.isActive !== false);
+});
+
 export const bannersApi = {
-  getBanners: async (position: string): Promise<ApiBanner[]> => {
-    const res = await apiRequest<{ banners: ApiBanner[] }>(
-      `/banners?position=${encodeURIComponent(position)}`,
-    );
-    return (res.banners || []).filter((b) => b.isActive !== false);
-  },
+  getBanners: async (position: string): Promise<ApiBanner[]> =>
+    (await getActiveBanners()).filter(banner => banner.position === position),
 };

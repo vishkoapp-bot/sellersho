@@ -1,6 +1,6 @@
 import { SupplierSectionHeading } from './SupplierSectionHeading';
 import { SupplierDialog } from './SupplierDialog';
-import { SupplierOrderInvoice, SupplierOrderInvoiceButton, type SupplierInvoiceOrder } from './SupplierOrderInvoice';
+import { OrderSalesInvoiceButton } from '../common/OrderSalesInvoice';
 import { ContextSupportButton } from '../support/ContextSupportButton';
 import { SupplierEmptyState, SupplierResourceState } from './SupplierResourceState';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -146,7 +146,6 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   // Gap 14: view toggle — direct shipments to fulfil vs warehouse-routed
   // orders (read-only visibility), plus the accept-step in-flight marker.
   const [ordersView, setOrdersView] = useState<'direct' | 'warehouse'>('direct');
-  const [invoiceOrder, setInvoiceOrder] = useState<SupplierInvoiceOrder | null>(null);
   const [warehouseOrders, setWarehouseOrders] = useState<SupplierWarehouseOrderDto[]>([]);
   const [warehousePage, setWarehousePage] = useState(1);
   const [warehouseTotal, setWarehouseTotal] = useState(0);
@@ -485,7 +484,6 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className={`text-[10px] font-bold px-2 py-1 rounded-full border ${chip.cls}`}>{chip.text}</span>
-                        <SupplierOrderInvoiceButton order={ord} onOpen={setInvoiceOrder} />
                       </div>
                     </div>
 
@@ -593,7 +591,10 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                       <ChipIcon className="w-3 h-3" strokeWidth={1.5}/>
                       <span>{chipText}</span>
                     </span>
-                    <SupplierOrderInvoiceButton order={ord} onOpen={setInvoiceOrder} />
+                    {ord.status !== 'awaiting_payment' && ord.status !== 'cancelled' && <OrderSalesInvoiceButton order={ord} label="فاکتور" items={(ord.items ?? []).map(item => ({
+                      orderItemId: item.orderItemId, productTitle: item.productTitle, variantName: item.variantName,
+                      variantSpnc: item.variantSpnc, quantity: item.quantity, unitPrice: item.saleUnitPrice,
+                    }))} />}
                   </div>
                 </div>
 
@@ -712,7 +713,6 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
       )}
 
       {/* Shipping Modal / Drawer */}
-      {invoiceOrder && <SupplierOrderInvoice order={invoiceOrder} onClose={() => setInvoiceOrder(null)} />}
       {confirmOrderAction && (
         <SupplierDialog titleId="supplier-confirm-order-action" onDismiss={acceptingId ? undefined : () => setConfirmOrderAction(null)}>
           <div className="space-y-4 p-5">

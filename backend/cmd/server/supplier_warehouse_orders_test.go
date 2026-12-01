@@ -450,7 +450,8 @@ func TestGap14SupplierAcceptRejectsUnpaidAndCancelledOrders(t *testing.T) {
 func TestGap14DirectOrderCountOnlyIncludesSupplierDispatchUnits(t *testing.T) {
 	db, repo := gap14Repos(t)
 	if _, err := db.Exec(`INSERT INTO order_items (id, order_id, product_id, quantity, wholesale_cost)
-		VALUES ('it-extra-warehouse','ord-direct','prod-a-wh',3,1000)`); err != nil {
+		VALUES ('it-extra-warehouse','ord-direct','prod-a-wh',3,1000);
+		UPDATE order_items SET final_unit_price=174000 WHERE order_id='ord-direct' AND product_id='prod-a-direct'`); err != nil {
 		t.Fatal(err)
 	}
 	rec, _ := gap14GetSupplierOrders(t, repo, gap14Ctx("sup-a", "supplier"), "/api/v1/supplier/orders")
@@ -473,6 +474,9 @@ func TestGap14DirectOrderCountOnlyIncludesSupplierDispatchUnits(t *testing.T) {
 		}
 		if len(order.Items) != 1 || order.Items[0].ProductID != "prod-a-direct" || order.ItemCount != order.Items[0].Quantity {
 			t.Fatalf("direct order count and lines disagree: %+v", order)
+		}
+		if price := order.Items[0].SaleUnitPrice; price == nil || *price != 174000 {
+			t.Fatal("direct sales invoice is missing the stored price for its own line")
 		}
 		return
 	}

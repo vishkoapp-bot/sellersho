@@ -1167,9 +1167,9 @@ func (r *WarehouseRepository) getOrdersByStatuses(ctx context.Context, statuses 
 	// was split across several origin rows.
 	invoiceItems := "NULL::jsonb"
 	waitingForSupplier := "FALSE"
-	if len(statuses) == 1 && statuses[0] == "picked" {
+	if len(statuses) == 1 && (statuses[0] == "picked" || statuses[0] == "packed") {
 		invoiceItems = `(SELECT jsonb_agg(jsonb_build_object(
-				'orderItemId', oi.id, 'productTitle', p.title, 'variantName', oi.variant_name,
+				'orderItemId', oi.id, 'productTitle', COALESCE(NULLIF(to_jsonb(oi)->>'product_title_snapshot',''),p.title), 'variantName', oi.variant_name,
 				'variantSpnc', oi.variant_spnc, 'quantity', oi.quantity, 'unitPrice', oi.final_unit_price
 			) ORDER BY oi.id)
 			FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id WHERE oi.order_id = o.id)`

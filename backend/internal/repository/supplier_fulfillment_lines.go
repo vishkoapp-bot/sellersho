@@ -7,7 +7,7 @@ import (
 )
 
 // SupplierFulfillmentLine exposes only the caller's shipping lines. Names and
-// SPNC are the purchased snapshots, not today's catalog labels or retail prices.
+// SPNC and sale price use the purchased snapshots.
 type SupplierFulfillmentLine struct {
 	OrderItemID   string `json:"orderItemId"`
 	ProductID     string `json:"productId"`
@@ -19,6 +19,7 @@ type SupplierFulfillmentLine struct {
 	ImageURL      string `json:"imageUrl,omitempty"`
 	WholesaleCost int64  `json:"wholesaleCost"`
 	LineTotal     int64  `json:"lineTotal"`
+	SaleUnitPrice *int64 `json:"saleUnitPrice,omitempty"`
 }
 
 // ListSupplierFulfillmentLinesForOrders returns the caller's shipping lines
@@ -30,7 +31,7 @@ func (r *SupplierShipmentRepository) ListSupplierFulfillmentLinesForOrders(ctx c
 	if len(orderIDs) == 0 {
 		return out, nil
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT oi.order_id, oi.id::text,oi.product_id,COALESCE(NULLIF(to_jsonb(oi)->>'product_title_snapshot',''),p.title),COALESCE(oi.variant_id::text,''),COALESCE(oi.variant_name,''),COALESCE(oi.variant_spnc,''),COALESCE((SELECT SUM(x.quantity) FROM order_item_origins x WHERE x.order_item_id=oi.id AND x.origin_type='supplier' AND x.supplier_id=$2),oi.quantity), COALESCE(p.image_url,''),oi.wholesale_cost
+	rows, err := r.db.QueryContext(ctx, `SELECT oi.order_id, oi.id::text,oi.product_id,COALESCE(NULLIF(to_jsonb(oi)->>'product_title_snapshot',''),p.title),COALESCE(oi.variant_id::text,''),COALESCE(oi.variant_name,''),COALESCE(oi.variant_spnc,''),COALESCE((SELECT SUM(x.quantity) FROM order_item_origins x WHERE x.order_item_id=oi.id AND x.origin_type='supplier' AND x.supplier_id=$2),oi.quantity), COALESCE(p.image_url,''),oi.wholesale_cost,oi.final_unit_price
 	 FROM order_items oi JOIN products p ON p.id=oi.product_id
 	 WHERE oi.order_id = ANY($1::text[]) AND p.supplier_id=$2
 	 AND (EXISTS(SELECT 1 FROM order_item_origins x WHERE x.order_item_id=oi.id AND x.origin_type='supplier' AND x.supplier_id=$2) OR (NOT EXISTS(SELECT 1 FROM order_item_origins x WHERE x.order_item_id=oi.id) AND p.fulfillment_method='supplier_direct'))
@@ -42,7 +43,7 @@ func (r *SupplierShipmentRepository) ListSupplierFulfillmentLinesForOrders(ctx c
 	for rows.Next() {
 		var orderID string
 		var l SupplierFulfillmentLine
-		if err := rows.Scan(&orderID, &l.OrderItemID, &l.ProductID, &l.ProductTitle, &l.VariantID, &l.VariantName, &l.VariantSPNC, &l.Quantity, &l.ImageURL, &l.WholesaleCost); err != nil {
+		if err := rows.Scan(&orderID, &l.OrderItemID, &l.ProductID, &l.ProductTitle, &l.VariantID, &l.VariantName, &l.VariantSPNC, &l.Quantity, &l.ImageURL, &l.WholesaleCost, &l.SaleUnitPrice); err != nil {
 			return nil, err
 		}
 		l.LineTotal = l.WholesaleCost * int64(l.Quantity)

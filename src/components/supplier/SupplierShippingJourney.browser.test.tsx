@@ -138,9 +138,9 @@ test('direct dispatch verifies saved Tapin credentials and keeps manual shipping
   });
 });
 
-test('mobile invoices preview and print the correct supplier lines for direct and warehouse orders', { timeout: 45000 }, async () => {
+test('mobile supplier sales invoices show the saved sale price for direct shipments only', { timeout: 45000 }, async () => {
   const direct = { id: 'shipment', orderId: 'direct', orderNumber: 'QA-DIRECT-42', status: 'processing', createdAt: '2026/12/01 12:00',
-    items: [{ productId: 'shirt', productTitle: 'شومیز', variantName: 'مشکی', variantSpnc: 'VAR-BLACK', quantity: 2, wholesaleCost: 75000, lineTotal: 150000 }] };
+    items: [{ productId: 'shirt', productTitle: 'شومیز', variantName: 'مشکی', variantSpnc: 'VAR-BLACK', quantity: 2, wholesaleCost: 75000, lineTotal: 150000, saleUnitPrice: 124000 }] };
   const warehouse = { orderId: 'warehouse', orderNumber: 'QA-WH-42', status: 'packed', createdAt: '2026/12/01 12:00', itemsTotal: 95000,
     items: [{ productId: 'hat', productTitle: 'کلاه', quantity: 1, wholesaleCost: 95000, lineTotal: 95000 }] };
   await withSupplierTab('SupplierOrdersTab', async (request, response) => {
@@ -153,18 +153,16 @@ test('mobile invoices preview and print the correct supplier lines for direct an
     await page.evaluate(() => { window.print = () => {}; });
     await click(page, 'فاکتور');
     let dialog = await page.$eval('dialog[open]', el => el.textContent ?? '');
-    assert.match(dialog, /QA-DIRECT-42[\s\S]*شومیز[\s\S]*VAR-BLACK[\s\S]*۱۵۰٬۰۰۰/);
-    assert.doesNotMatch(dialog, /QA-WH-42|کلاه/);
+    assert.match(dialog, /QA-DIRECT-42[\s\S]*شومیز[\s\S]*VAR-BLACK[\s\S]*۲۴۸٬۰۰۰/);
+    assert.doesNotMatch(dialog, /QA-WH-42|کلاه|۱۵۰٬۰۰۰|۷۵٬۰۰۰/);
     await click(page, 'چاپ فاکتور');
     const printed = await page.$eval('[data-warehouse-print]', el => el.textContent ?? '');
-    assert.match(printed, /فاکتور تأمین سفارش[\s\S]*QA-DIRECT-42/);
+    assert.match(printed, /فاکتور فروش[\s\S]*QA-DIRECT-42/);
     await page.evaluate(() => dispatchEvent(new Event('afterprint')));
     await page.keyboard.press('Escape');
     await click(page, 'ارسال از انبار مرکزی');
-    await click(page, 'فاکتور');
-    dialog = await page.$eval('dialog[open]', el => el.textContent ?? '');
-    assert.match(dialog, /QA-WH-42[\s\S]*کلاه[\s\S]*۹۵٬۰۰۰/);
-    assert.doesNotMatch(dialog, /QA-DIRECT-42|شومیز/);
+    await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('QA-WH-42'));
+    assert.equal(await page.$('article button[aria-label^="مشاهدهٔ فاکتور"]'), null);
   });
 });
 

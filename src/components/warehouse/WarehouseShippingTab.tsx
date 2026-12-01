@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ChevronDown, ClipboardList, Printer, RefreshCw, Truck } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
+import { useStore } from '../../context/StoreContext';
+import { OrderSalesInvoiceButton, type SalesInvoiceLine, type SalesInvoiceOrder } from '../common/OrderSalesInvoice';
 import { ApiError, apiRequest } from '../../services/apiClient';
 import { wmsApi, type ShippingManifestDto } from '../../services/wmsApi';
 import { toPersianDigits } from '../../utils/formatters';
@@ -10,22 +12,20 @@ import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { useWarehousePrint, WarehousePackageLabel, type WarehouseDeliveryAddress } from './WarehousePrintDocument';
 import { getOutboundOrders } from './warehouseOutboundQueue';
 
-interface ServerShipItem {
-  orderItemId?: string;
+interface ServerShipItem extends SalesInvoiceLine {
   productId?: string;
-  productTitle?: string;
-  variantName?: string;
-  variantSpnc?: string;
-  quantity?: number;
 }
 
-interface ServerShipOrder extends WarehouseDeliveryAddress {
+interface ServerShipOrder extends WarehouseDeliveryAddress, SalesInvoiceOrder {
   id: string;
   trackingCode?: string;
   carrier?: string;
   carrierTracking?: string;
   waitingForSupplier?: boolean;
   items?: ServerShipItem[];
+  invoiceItems?: SalesInvoiceLine[];
+  fulfillmentMethod?: string;
+  storeId?: string;
 }
 
 interface Props {
@@ -34,7 +34,7 @@ interface Props {
 }
 
 interface ShippedOrder {
-  orderNumber: string;
+  order: ServerShipOrder;
   carrier: string;
   trackingNumber?: string;
 }
@@ -44,6 +44,7 @@ const secondaryButton = 'flex min-h-11 items-center justify-center gap-2 rounded
 const fieldClass = 'mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal text-slate-900 focus-visible:ring-2 focus-visible:ring-brand';
 
 export const WarehouseShippingTab: React.FC<Props> = ({ selectedOrderNumber, selectedOrderId }) => {
+  const { stores } = useStore();
   const [orders, setOrders] = useState<ServerShipOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -90,14 +91,17 @@ export const WarehouseShippingTab: React.FC<Props> = ({ selectedOrderNumber, sel
     {shipped ? <section className="space-y-3 rounded-[22px] border border-emerald-200 bg-white p-4 shadow-sm sm:p-5">
       <div role="status" className="space-y-2">
         <h3 ref={receiptHeading} tabIndex={-1} className="flex items-center gap-2 text-base font-extrabold text-emerald-800">
-          <CheckCircle2 aria-hidden="true" className="size-5 shrink-0" /> تحویل سفارش <bdi className="font-mono">{shipped.orderNumber}</bdi> ثبت شد
+          <CheckCircle2 aria-hidden="true" className="size-5 shrink-0" /> تحویل سفارش <bdi className="font-mono">{shipped.order.orderNumber}</bdi> ثبت شد
         </h3>
         <p className="break-words text-sm text-slate-700">شرکت حمل <strong>{shipped.carrier}</strong></p>
         {shipped.trackingNumber
           ? <p className="break-words text-sm text-slate-700">کد رهگیری شرکت حمل <bdi dir="ltr" className="font-mono font-bold">{shipped.trackingNumber}</bdi></p>
           : <p className="text-sm text-slate-700">کد رهگیری شرکت حمل ثبت نشده است.</p>}
       </div>
-      <button type="button" onClick={returnToQueue} className={secondaryButton}>بازگشت به صف تحویل</button>
+      <div className="flex flex-wrap gap-2">
+        <OrderSalesInvoiceButton order={shipped.order} items={shipped.order.invoiceItems ?? (shipped.order.fulfillmentMethod === 'mixed' ? [] : shipped.order.items ?? [])} logo={stores.find(store => store.id === shipped.order.storeId)?.logo} />
+        <button type="button" onClick={returnToQueue} className={secondaryButton}>بازگشت به صف تحویل</button>
+      </div>
     </section> : <>
       <SupplierResourceState loading={loading} error={loadError} retry={() => void reload()} />
       {!loading && !loadError && <>
@@ -108,7 +112,7 @@ export const WarehouseShippingTab: React.FC<Props> = ({ selectedOrderNumber, sel
             {orders.map(order => <option key={order.id} value={order.id}>{[order.orderNumber, order.storeName, order.customerName].filter(Boolean).join(' · ')}</option>)}
           </select>
         </label>}
-        {activeOrder ? <ShipOrderForm key={activeOrder.id} order={activeOrder} busy={busy} setBusy={setBusy} onShipped={setShipped} print={print} />
+        {activeOrder ? <ShipOrderForm key={activeOrder.id} order={activeOrder} busy={busy} setBusy={setBusy} onShipped={setShipped} print={print} logo={stores.find(store => store.id === activeOrder.storeId)?.logo} />
           : fromPacking || chosenId ? <SupplierEmptyState icon={<Truck />} title="سفارش انتخاب‌شده در صف تحویل نیست."
             action={<button type="button" onClick={returnToQueue} className={`${secondaryButton} mx-auto`}>مشاهدهٔ صف تحویل</button>} />
             : !orders.length && <SupplierEmptyState icon={<Truck />} title="بسته‌ای آماده تحویل نیست." description="سفارش پس از بسته‌بندی در این صف قرار می‌گیرد." />}
@@ -120,11 +124,12 @@ export const WarehouseShippingTab: React.FC<Props> = ({ selectedOrderNumber, sel
   </div>;
 };
 
-function ShipOrderForm({ order, busy, setBusy, onShipped, print }: {
+function ShipOrderForm({ order, busy, setBusy, onShipped, print, logo }: {
   order: ServerShipOrder;
   busy: boolean;
   setBusy: (value: boolean) => void;
   onShipped: (order: ShippedOrder) => void;
+  logo?: string;
   print: (sheet: React.ReactNode) => void;
 }) {
   const { success } = useToast();
@@ -156,7 +161,7 @@ function ShipOrderForm({ order, busy, setBusy, onShipped, print }: {
         return;
       }
       if (!result?.success || result.status !== 'shipped') throw new Error('تحویل بسته تأیید نشد؛ صف را دوباره بررسی کنید.');
-      onShipped({ orderNumber: order.orderNumber, carrier: result.carrier || carrierName, trackingNumber: result.trackingNumber });
+      onShipped({ order, carrier: result.carrier || carrierName, trackingNumber: result.trackingNumber });
       success(`تحویل سفارش ${order.orderNumber} ثبت شد.`);
     } catch (cause) {
       setFormError(cause instanceof Error ? cause.message : 'ثبت تحویل به شرکت حمل ناموفق بود.');
@@ -174,6 +179,7 @@ function ShipOrderForm({ order, busy, setBusy, onShipped, print }: {
       </div>
       {(order.storeName || order.customerName || order.customerCity) && <p className="break-words text-sm text-slate-600">{[order.storeName, order.customerName, order.customerCity].filter(Boolean).join(' · ')}</p>}
       {order.trackingCode && <p className="break-words text-sm text-slate-700">شناسه بسته در سامانه <bdi dir="ltr" className="font-mono font-bold">{order.trackingCode}</bdi></p>}
+      <OrderSalesInvoiceButton order={order} items={order.invoiceItems ?? (order.fulfillmentMethod === 'mixed' ? [] : order.items ?? [])} logo={logo} />
       {order.customerAddress && <button type="button" className={secondaryButton} onClick={() => print(<WarehousePackageLabel order={order} packageCode={order.trackingCode} />)}>
         <Printer aria-hidden="true" className="size-4" />چاپ برچسب بسته
       </button>}

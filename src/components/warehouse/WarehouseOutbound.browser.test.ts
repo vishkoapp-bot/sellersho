@@ -120,6 +120,22 @@ test('mobile handover ignores a double tap and retries the same submission after
     assert.doesNotMatch(receipt || '', /TRK-POST-INTERNAL-57/);
   }));
 
+test('warehouse previews and prints its sales invoice during packing and handover', { timeout: 55000 }, () =>
+  visit('/warehouse?warehouse', 320, async page => {
+    for (const stage of ['packing', 'shipping'] as const) {
+      await enterOutbound(page, stage);
+      await waitText(page, stage === 'packing' ? 'میز بسته‌بندی' : 'رهگیری و تحویل');
+      await clickText(page, 'پیش‌نمایش فاکتور', 'main button');
+      const preview = await page.$eval('dialog[open]', dialog => dialog.textContent ?? '');
+      assert.match(preview, /فاکتور فروش[\s\S]*ORDER-57[\s\S]*کالای بستهٔ نمونه[\s\S]*مبلغ قابل پرداخت/);
+      await clickText(page, 'چاپ فاکتور', 'dialog button');
+      const [printed] = await page.evaluate(() => (window as any).outboundPrinted as string[]);
+      assert.match(printed, /فاکتور فروش[\s\S]*ORDER-57/);
+      await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+      await page.keyboard.press('Escape');
+    }
+  }));
+
 test('mobile outbound follows the same order from picking into packing and carrier handover', { timeout: 45000 }, () =>
   visit('/warehouse?warehouse', 320, async page => {
     await enterOutbound(page, 'picking', 'off-page');

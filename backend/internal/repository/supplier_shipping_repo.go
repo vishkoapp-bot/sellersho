@@ -99,7 +99,7 @@ func (r *SupplierShipmentRepository) submitShipping(ctx context.Context, supplie
 	if step == "prepare" && tapinRegistration != nil && !tapinAttempted {
 		return ErrShipmentState
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE supplier_shipments SET status = $5, carrier = $1, tracking_number = $2, shipped_at = CASE WHEN $5 = 'shipped' THEN NOW() ELSE shipped_at END, updated_at = NOW() WHERE id = $3 AND supplier_id = $4`, carrier, tracking, shipmentID, supplierID, next); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE supplier_shipments SET status = $5::text, carrier = $1, tracking_number = $2, shipped_at = CASE WHEN $5::text = 'shipped' THEN NOW() ELSE shipped_at END, updated_at = NOW() WHERE id = $3 AND supplier_id = $4`, carrier, tracking, shipmentID, supplierID, next); err != nil {
 		var pgErr *pq.Error
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.Constraint == "idx_supplier_shipments_tracking" {
 			return ErrTrackingNumberInUse

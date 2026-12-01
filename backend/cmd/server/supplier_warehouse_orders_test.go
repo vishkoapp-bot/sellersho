@@ -664,10 +664,24 @@ func TestGap14SupplierShipAcceptCustomerRole(t *testing.T) {
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/api/v1/supplier/orders/ord-direct2/shipping", strings.NewReader(body))
 	handleSupplierSubmitShipping(rec, req, ctx, "ord-direct2", repo, repository.NewOrderRepository(db), repository.NewSupplierRepository(db), repository.NewTapinRepository(db))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("customer-role shipping status = %d, want 200, body %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("tracking before stock verification status = %d, want 409, body %s", rec.Code, rec.Body.String())
 	}
-	if got := gap14ShipmentStatus(t, db, "ship-2"); got != "shipped" {
-		t.Fatalf("shipment status after customer-role shipping = %q, want shipped", got)
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/supplier/orders/ord-direct/shipping", strings.NewReader(body))
+	handleSupplierSubmitShipping(rec, req, ctx, "ord-direct", repo, repository.NewOrderRepository(db), repository.NewSupplierRepository(db), repository.NewTapinRepository(db))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("customer-role tracking status = %d, want 200, body %s", rec.Code, rec.Body.String())
+	}
+	if got := gap14ShipmentStatus(t, db, "ship-1"); got != "ready" {
+		t.Fatalf("shipment status after tracking registration = %q, want ready", got)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/supplier/orders/ship-1/handover", nil)
+	handleSupplierAcceptOrder(rec, req, ctx, "ship-1", repo)
+	if rec.Code != http.StatusOK || gap14ShipmentStatus(t, db, "ship-1") != "shipped" {
+		t.Fatalf("customer-role handover not recorded: %d %s", rec.Code, rec.Body.String())
 	}
 }

@@ -272,7 +272,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       checkpoint = 'opening the overview work queue';
       await page.waitForFunction(() => {
         const counts = [...document.querySelectorAll('main li')].map(row => row.textContent ?? '');
-        return counts.some(row => row.includes('سفارش‌های منتظر ارسال') && row.includes('۲'))
+        return counts.some(row => row.includes('سفارش‌های باز') && row.includes('۲'))
           && counts.some(row => row.includes('محموله‌های باز') && row.includes('۱'));
       });
       await page.focus(menuButton);
@@ -305,18 +305,18 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       assert.equal(workFilters.at(-1), 'overdue');
       await page.goBack();
       await page.waitForSelector('section[aria-label="کارهای امروز"]');
-      await click('سفارش‌های منتظر ارسال');
-      await page.waitForFunction(() => document.querySelector('main [aria-label="وضعیت سفارش"] button[aria-pressed="true"]')?.textContent?.includes('منتظر ارسال'));
+      await click('سفارش‌های باز');
+      await page.waitForFunction(() => document.querySelector('main [aria-label="وضعیت سفارش"] button[aria-pressed="true"]')?.textContent?.includes('همهٔ سفارش‌های باز'));
       assert.equal(new URL(page.url()).searchParams.get('section'), 'orders');
       assert.equal(new URL(page.url()).searchParams.get('view'), 'ready');
       await page.reload();
-      await page.waitForFunction(() => document.querySelector('main [aria-label="وضعیت سفارش"] button[aria-pressed="true"]')?.textContent?.includes('منتظر ارسال'));
+      await page.waitForFunction(() => document.querySelector('main [aria-label="وضعیت سفارش"] button[aria-pressed="true"]')?.textContent?.includes('همهٔ سفارش‌های باز'));
       await page.goBack();
       await page.waitForSelector('aside a[data-section="overview"][aria-current="page"]');
       await page.goForward();
       await page.waitForSelector('aside a[data-section="orders"][aria-current="page"]');
       await page.waitForFunction(() => document.activeElement?.id === 'supplier-main');
-      await click('ثبت اطلاعات ارسال');
+      await click('ثبت کد رهگیری');
       await page.waitForSelector('dialog[open] #supplier-shipping-tracking', { visible: true });
       await page.keyboard.press('Escape');
       await page.waitForSelector('dialog[open]', { hidden: true });
@@ -328,7 +328,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await page.type('input[aria-label="جستجوی سفارش‌ها"]', 'OLD-42');
       await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('OLD-42'));
       assert.ok((await page.$eval('main', element => element.innerText)).includes('پرداخت تکمیل نشده'));
-      assert.ok(!(await page.$eval('main', element => element.innerText)).includes('قبول سفارش'));
+      assert.ok(!(await page.$eval('main', element => element.innerText)).includes('تأیید موجودی'));
       await click('ارسال از انبار مرکزی');
       await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('WH-1'));
       await click('صفحه بعد');

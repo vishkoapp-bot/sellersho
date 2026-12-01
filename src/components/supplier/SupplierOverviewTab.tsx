@@ -165,7 +165,7 @@ export function SupplierOverviewTab(navigation: OverviewNavigation) {
   const [showNumbers, setShowNumbers] = useState(false);
   const workItems = [
     { icon: Clock, label: 'سفارش‌های دیرکرده', count: counts.data?.overdue, urgent: true, tab: 'orders', destination: 'overdue' },
-    { icon: ShoppingBag, label: 'سفارش‌های منتظر ارسال', count: counts.data?.ready, tab: 'orders', destination: 'ready' },
+    { icon: ShoppingBag, label: 'سفارش‌های باز', count: counts.data?.ready, tab: 'orders', destination: 'ready' },
     { icon: Truck, label: 'محموله‌های باز', count: counts.data?.openCartons, tab: 'inbound', destination: 'open' },
     { icon: CircleAlert, label: 'مغایرت‌های نیازمند پاسخ', count: counts.data?.discrepancies, tab: 'discrepancies', destination: 'awaiting-response' },
   ] as const;

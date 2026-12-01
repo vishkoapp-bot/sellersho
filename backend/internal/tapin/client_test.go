@@ -167,6 +167,36 @@ func TestCallSendsShopAndAuthHeader(t *testing.T) {
 	}
 }
 
+func TestAuthorizationAcceptsPastedToken(t *testing.T) {
+	const expected = "Bearer sample-tapin-token"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != expected {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"returns":{"status":332}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"returns":{"status":20},"entries":{}}`))
+	}))
+	defer srv.Close()
+	client := NewClient(srv.URL)
+
+	for name, token := range map[string]string{
+		"bare":   "sample-tapin-token",
+		"jwt":    "jwt sample-tapin-token",
+		"bearer": "  BEARER\t sample-tapin-token  ",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := client.Options(context.Background(), token, "shop-42"); err != nil {
+				t.Errorf("options rejected a valid token: %v", err)
+			}
+			status, _, _, err := client.GetRaw(context.Background(), token, "/label/")
+			if err != nil || status != http.StatusOK {
+				t.Errorf("label rejected a valid token: HTTP %d, %v", status, err)
+			}
+		})
+	}
+}
+
 func TestExtractHashRawShapes(t *testing.T) {
 	// Guide p.31: single order object.
 	if got := ExtractHashRaw(json.RawMessage(`{"uuid":"u","hash_raw":"abc123"}`)); got != "abc123" {

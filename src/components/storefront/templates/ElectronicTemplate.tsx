@@ -7,6 +7,7 @@ import {
   orderedEnabledSections,
   templateCustom,
   customText,
+  customCount,
   bannersOf,
   sectionEnabled,
   storefrontProducts,
@@ -14,7 +15,6 @@ import {
 import type { TemplateConfig } from './templateTypes';
 import type { Product } from '../../../types';
 import {
-  CategoryRail,
   CategoryCards,
   BannerRow,
   DealsSection,
@@ -50,18 +50,20 @@ import { toPersianDigits } from '../../../utils/formatters';
 // and big promo tiles, all on a light slate canvas.
 
 // --- Sticky category chips (top categories by product count) -------
-const CategoryChips: React.FC<{ groups: CategoryGroup[]; accentColor: string }> = ({ groups, accentColor }) => {
-  const top = groups.slice(0, 10);
-  if (top.length < 2) return null;
+const CategoryChips: React.FC<{ groups: CategoryGroup[]; config: TemplateConfig; accentColor: string }> = ({ groups, config, accentColor }) => {
+  const top = groups.slice(0, customCount(config, 'categoriesCount', 8));
+  if (!top.length) return null;
   return (
-    <div className="showcase-rail" aria-label="دسته‌بندی‌ها">
+    <section className="showcase-rail" data-testid="store-category-tiles" aria-label="دسته‌بندی‌ها">
+      <SectionTitle accentColor={accentColor}>{customText(config, 'categoriesTitle', 'دسته‌بندی‌ها')}</SectionTitle>
       <div className="flex snap-x gap-2 overflow-x-auto rounded-2xl border border-slate-200/70 bg-white/85 p-2 shadow-sm backdrop-blur no-scrollbar">
         {top.map((g) => (
           <StorefrontCategoryLink key={g.slug} slug={g.slug}
             className="flex shrink-0 snap-start items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 transition duration-300 hover:-translate-y-0.5 hover:shadow-sm"
             style={{ backgroundColor: `${accentColor}14` }}
           >
-            <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: accentColor }} />
+            {g.image ? <img src={g.image} alt="" width={24} height={24} loading="lazy" className="size-6 shrink-0 rounded-lg object-cover" />
+              : <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: accentColor }} />}
             <span className="whitespace-nowrap">{g.title}</span>
             <span className="text-[11px] font-black" style={{ color: accentColor }}>
               {toPersianDigits(g.count)}
@@ -69,7 +71,7 @@ const CategoryChips: React.FC<{ groups: CategoryGroup[]; accentColor: string }> 
           </StorefrontCategoryLink>
         ))}
       </div>
-    </div>
+    </section>
   );
 };
 
@@ -207,7 +209,7 @@ export const ElectronicTemplate: React.FC<StorefrontTemplateProps> = ({ store, p
         return null;
       case 'hero':
       case 'heroSlides':
-        return once('hero') ? <>{renderHero()}{order.includes('categoryRail') && <CategoryChips groups={categoryGroups} accentColor={accentColor} />}</> : null;
+        return once('hero') ? renderHero() : null;
       case 'trustStrip':
         return (
           <div className="rounded-3xl border border-slate-100 bg-white p-3 shadow-sm empty:hidden lg:p-4">
@@ -215,7 +217,7 @@ export const ElectronicTemplate: React.FC<StorefrontTemplateProps> = ({ store, p
           </div>
         );
       case 'categoryRail':
-        return <CategoryRail products={items} categories={categories} config={cfg} accentColor={accentColor} />;
+        return <CategoryChips groups={categoryGroups} config={cfg} accentColor={accentColor} />;
       case 'categoryCards':
         return <CategoryCards products={items} categories={categories} config={cfg} accentColor={accentColor} />;
       case 'banners':

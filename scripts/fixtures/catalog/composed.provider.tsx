@@ -139,6 +139,18 @@ const seller = {
         lookbookImage: '/templates/fashion/knitwear.webp',
       },
     },
+  } : routeParams.has('theme-customization') ? {
+    templateConfig: {
+      accentColor: '#31556c',
+      custom: {
+        heroTitle: 'عنوان سفارشی بنر',
+        announcementText: 'پیام سفارشی فروشگاه',
+        categoriesTitle: 'دسته‌های سفارشی',
+        categoriesCount: 1,
+        categoryOverrides: [{ slug: 'home', label: 'خانه و زندگی فروشگاه' }],
+        productsTitle: 'کاتالوگ سفارشی',
+      },
+    },
   } : routeParams.has('modern-support-order') ? {
     templateConfig: {
       sections: ['trustStrip', 'featured', 'faq', 'newsletter', 'products', 'hero', 'brands', 'categoryRail'].map(key => ({ key, enabled: true })),

@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import type { Product } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { ShoppingCart, Search, Store, Heart, User, Bell, Menu, X, ShoppingBag } from 'lucide-react';
-import { resolveTemplateConfig, sectionEnabled, orderedEnabledSections, templateCustom, storefrontProducts } from './templates/templateTypes';
+import { resolveTemplateConfig, orderedEnabledSections, templateCustom, storefrontProducts } from './templates/templateTypes';
 import { groupProductsByCategory } from './templates/StoreSections';
 import './templates/fashion.css';
 import { NotificationDrawer } from '../common/NotificationDrawer';
 import { pathForView } from '../../utils/routing';
 import { followStoreLink } from '../../utils/followStoreLink';
 import { StorefrontSearch } from './StorefrontSearch';
+import { StorefrontAnnouncement } from './StorefrontAnnouncement';
 
 const TEMPLATE_ACCENTS: Record<string, string> = {
   'tpl-electronic-1': '#f97847',
@@ -137,9 +138,7 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
       });
     };
     return <>
-      {sectionEnabled(cfg, 'announcement') && custom.announcementText && <div className="fashion-announcement" data-storefront-theme={templateId} data-testid="store-announcement">
-        {custom.announcementLink ? <a href={custom.announcementLink} {...(/^https?:\/\//i.test(custom.announcementLink) ? { target: '_blank', rel: 'noreferrer' } : {})}>{custom.announcementText}</a> : custom.announcementText}
-      </div>}
+      <StorefrontAnnouncement templateId={templateId} config={cfg} />
       <header className="fashion-header" data-storefront-theme={templateId}
         onBlur={event => {
           if (fashionMenuOpen && !event.currentTarget.contains(event.relatedTarget)) setFashionMenuOpen(false);

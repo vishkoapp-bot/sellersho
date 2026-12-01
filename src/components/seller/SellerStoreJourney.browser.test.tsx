@@ -6,7 +6,7 @@ import puppeteer, { type Browser, type Page } from 'puppeteer';
 
 const storeId = 'second-store';
 const slug = 'second-shop';
-const storefronts = new Map([
+const storefronts = new Map<string, { templateId: string; templateConfig: Record<string, unknown> }>([
   ['first-store', { templateId: 'tpl-modern-1', templateConfig: { accentColor: '#111111' } }],
   [storeId, { templateId: 'tpl-fashion-1', templateConfig: { accentColor: '#224466' } }],
 ]);
@@ -192,21 +192,31 @@ test('a color-only draft restores the chosen color after reloading the editor', 
   assert.equal(await page.$eval(color, input => (input as HTMLInputElement).value), '#bb2244');
 }));
 
-test('template switch and publish only change the selected store, and publishing writes once', () => open('template', async page => {
+test('switching templates is a recoverable draft, publishing writes once, and the previous template settings survive', () => open('template', async page => {
   await waitText(page, 'Fashion template', 'h3');
   await page.evaluate(() => { document.querySelector('details summary')?.parentElement?.setAttribute('open', ''); });
   const choice = await page.waitForFunction(() => [...document.querySelectorAll('details button')].find(button => button.textContent?.includes('Modern template')));
   const choiceButton = choice.asElement();
   assert.ok(choiceButton);
   await (await choiceButton.toElement('button')).click();
-  await clickText(page, 'تغییر قالب');
-  await waitText(page, 'Modern template', 'h3');
-  await clickText(page, 'بازگشت به رنگ پیش‌فرض');
+  await waitText(page, 'در پیش‌نمایش: Modern template');
+  assert.deepEqual(templateWrites, []);
+  await page.reload();
+  await waitText(page, 'در پیش‌نمایش: Modern template');
+  assert.equal(await page.$eval('#seller-template-accent', field => (field as HTMLInputElement).value), '#365849');
   await clickText(page, 'ذخیره و انتشار');
   await waitText(page, 'ظاهر فروشگاه منتشر شد.', '[role=status]');
-  assert.deepEqual(templateWrites, [{ method: 'PUT', target: storeId }, { method: 'POST', target: storeId }]);
+  assert.deepEqual(templateWrites, [{ method: 'POST', target: storeId }]);
   assert.equal(storefronts.get('first-store')?.templateConfig.accentColor, '#111111');
   assert.equal(storefronts.get(storeId)?.templateId, 'tpl-modern-1');
+  await page.evaluate(() => { document.querySelector('details summary')?.parentElement?.setAttribute('open', ''); });
+  await page.click('details[open] button::-p-text(Fashion template)');
+  await waitText(page, 'در پیش‌نمایش: Fashion template');
+  assert.equal(await page.$eval('#seller-template-accent', field => (field as HTMLInputElement).value), '#224466');
+  await clickText(page, 'بازگردانی');
+  await waitText(page, 'Modern template', 'h3');
+  assert.equal(await page.$eval('#seller-template-accent', field => (field as HTMLInputElement).value), '#365849');
+  assert.equal(templateWrites.length, 1);
 }));
 
 test('a settings retry keeps acknowledged storefront fields and avoids a duplicate approval request', async () => {

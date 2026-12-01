@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Monitor, Smartphone } from 'lucide-react';
 import { StorefrontPreviewProvider } from '../../context/StoreContext';
 import { StorefrontSearch } from '../storefront/StorefrontSearch';
+import { StorefrontAnnouncement } from '../storefront/StorefrontAnnouncement';
 import { StorefrontTemplate } from '../storefront/templates/TemplateRegistry';
 import { orderedEnabledSections, resolveTemplateConfig } from '../storefront/templates/templateTypes';
 import type { StorefrontTemplateProps } from '../storefront/templates/templateTypes';
@@ -58,7 +59,8 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
   }, [frameDocument]);
 
   const desktopScale = Math.min(1, Math.max(0, stageWrapWidth - 2) / DESKTOP_STAGE_WIDTH);
-  const hasCatalogue = orderedEnabledSections(resolveTemplateConfig(templateId, config))
+  const resolvedConfig = resolveTemplateConfig(templateId, config);
+  const hasCatalogue = orderedEnabledSections(resolvedConfig)
     .some(section => section === 'products' || section === 'allProducts');
   const mobile = device === 'mobile';
 
@@ -146,6 +148,7 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
             }}
             onSubmit={event => event.preventDefault()}
           >
+            <StorefrontAnnouncement templateId={templateId} config={resolvedConfig} />
             <header className="fashion-header" data-storefront-theme={templateId} style={{ '--tpl-accent': accentColor } as React.CSSProperties}>
               <div className="flex min-h-14 items-center justify-between gap-3 px-4">
                 <span className="truncate text-sm font-bold">{store.name}</span>

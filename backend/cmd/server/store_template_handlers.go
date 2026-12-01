@@ -3,6 +3,8 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
 )
@@ -177,9 +179,6 @@ func handleT01SellerStoreTemplate(w http.ResponseWriter, r *http.Request, db *sq
 // handleT01SellerStoreTemplatePublish serves POST
 // /api/v1/seller/store/template/publish. It persists the given (or
 // currently selected) template as the store's live template.
-// TODO: no publish-state column exists in the migrations, so the exact
-// live publish semantics (draft vs published) are unverified; publish
-// here is the persist step, not a separate state transition.
 func handleT01SellerStoreTemplatePublish(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	if !t01MethodOnly(w, r, http.MethodPost) || t01DBNil(w, db) {
 		return
@@ -198,7 +197,10 @@ func handleT01SellerStoreTemplatePublish(w http.ResponseWriter, r *http.Request,
 		TemplateID     string          `json:"templateId"`
 		TemplateConfig json.RawMessage `json:"templateConfig"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
+		return
+	}
 	templateID := strings.TrimSpace(req.TemplateID)
 	cfg := req.TemplateConfig
 	if templateID == "" {
@@ -211,6 +213,17 @@ func handleT01SellerStoreTemplatePublish(w http.ResponseWriter, r *http.Request,
 		}
 		templateID = current.String
 		cfg = curCfg
+	} else {
+		var active bool
+		if err := db.QueryRowContext(ctx,
+			`SELECT EXISTS(SELECT 1 FROM store_templates WHERE id = $1 AND is_active = TRUE)`, templateID).Scan(&active); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if !active {
+			http.Error(w, `{"error":"Unknown template"}`, http.StatusBadRequest)
+			return
+		}
 	}
 	if templateID == "" {
 		http.Error(w, `{"error":"templateId is required"}`, http.StatusBadRequest)
@@ -218,6 +231,13 @@ func handleT01SellerStoreTemplatePublish(w http.ResponseWriter, r *http.Request,
 	}
 	if len(cfg) == 0 {
 		cfg = []byte("{}")
+	}
+	if req.TemplateID != "" {
+		var doc map[string]json.RawMessage
+		if json.Unmarshal(cfg, &doc) != nil || doc == nil {
+			http.Error(w, `{"error":"Invalid template configuration"}`, http.StatusBadRequest)
+			return
+		}
 	}
 	if _, err := db.ExecContext(ctx,
 		`UPDATE stores SET template_id = $1, template_config = $2::jsonb WHERE id = $3`,

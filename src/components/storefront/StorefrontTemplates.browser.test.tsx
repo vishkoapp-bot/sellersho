@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { batch8Browser, clickText, fillInput } from '../../../scripts/fixtures/catalog/batch8-browser';
+import { batch8Browser, clickText, fillInput, waitText } from '../../../scripts/fixtures/catalog/batch8-browser';
 
 const visit = batch8Browser({ inlineVazirmatn: true });
 const storefront = '/store/batch-eight-store';
@@ -77,6 +77,23 @@ test('modern keeps its category links, spotlight and availability filter usable 
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
   }));
 
+for (const template of [...Object.keys(themes), 'fashion']) {
+  test(`${template} displays merchant appearance settings on the mobile storefront`, () =>
+    visit(`${storefront}?template=${template}&theme-customization`, 390, async page => {
+      await waitText(page, 'پیام سفارشی فروشگاه');
+      await waitText(page, 'عنوان سفارشی بنر');
+      await waitText(page, 'کاتالوگ سفارشی');
+      const categories = template === 'fashion' ? '[data-testid="store-category-macro"] .fashion-category-grid'
+        : template === 'modern' ? '.modern-category-grid' : '[data-testid="store-category-tiles"]';
+      await page.waitForSelector(categories);
+      assert.equal(await page.$$eval(`${categories} a`, links => links.length), 1);
+      assert.match(await page.$eval(`${categories} a`, link => link.textContent || ''), /خانه و زندگی فروشگاه/);
+      const body = template === 'fashion' ? 'main#fashion-main' : `main[data-storefront-theme="tpl-${template}-1"]`;
+      assert.equal(await page.$eval(body, node =>
+        (node as HTMLElement).style.getPropertyValue('--tpl-accent')), '#31556c');
+    }));
+}
+
 for (const [template, paper] of Object.entries(themes)) {
   test(`${template} keeps discovery, model selection and checkout scoped on mobile`, () =>
     visit(`${storefront}?template=${template}&pdp-flow`, 320, async page => {
@@ -119,6 +136,15 @@ for (const [template, paper] of Object.entries(themes)) {
       await page.waitForSelector(drawer, { visible: true });
       assert.equal(await page.$eval(drawer, node => getComputedStyle(node).backgroundColor), paper);
       assert.match(await page.$eval(drawer, node => node.textContent || ''), /سبز/);
+      if (template === 'modern') {
+        await page.goBack();
+        await page.waitForSelector(drawer, { hidden: true });
+        assert.equal(new URL(page.url()).pathname, scope);
+        await page.focus('header button[aria-label="سبد خرید"]');
+        await page.keyboard.press('Enter');
+        await page.waitForSelector(drawer, { visible: true });
+        assert.match(await page.$eval(drawer, node => node.textContent || ''), /سبز/);
+      }
       await page.focus('#cart-drawer-title');
       await page.keyboard.press('Escape');
       await page.waitForSelector(drawer, { hidden: true });

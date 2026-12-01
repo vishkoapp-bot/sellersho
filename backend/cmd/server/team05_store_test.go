@@ -39,7 +39,7 @@ func TestTeam05PublicStoreViewKeys(t *testing.T) {
 		Tagline: "tag", Description: "desc", ShortDescription: "short",
 		Status: "suspended", BuilderConfig: json.RawMessage(`{"theme":"x"}`),
 		TemplateID: "tpl-fashion-1", Logo: "https://example.test/logo.png",
-		TemplateConfig:          json.RawMessage(`{"accentColor":"#FF3B30","custom":{"heroSlides":[{"image":"https://example.test/h.jpg","title":"Hi"}],"secretNote":"drop me"},"sections":[{"key":"deals","enabled":true}]}`),
+		TemplateConfig:          json.RawMessage(`{"accentColor":"#FF3B30","custom":{"heroSlides":[{"image":"https://example.test/h.jpg","title":"Hi"}],"discountedTitle":"Special picks","discountedCount":3,"collectionsTitle":"Seller collections","secretNote":"drop me"},"sections":[{"key":"deals","enabled":true}],"templateProfiles":{"tpl-modern-1":{"accentColor":"#000000"}}}`),
 		SellerDealsWidgetConfig: json.RawMessage(`{"widget":true}`),
 		ActiveProductIDs:        []string{"p-1"},
 	}
@@ -86,6 +86,14 @@ func TestTeam05PublicStoreViewKeys(t *testing.T) {
 	}
 	if _, ok := pubCustom["secretNote"]; ok {
 		t.Fatalf("public templateConfig leaked non-allowlisted key: %s", got["templateConfig"])
+	}
+	for _, key := range []string{"discountedTitle", "discountedCount", "collectionsTitle"} {
+		if _, ok := pubCustom[key]; !ok {
+			t.Fatalf("public templateConfig dropped appearance field %q", key)
+		}
+	}
+	if _, ok := pubCfg["templateProfiles"]; ok {
+		t.Fatal("inactive template profiles must stay private")
 	}
 	for _, private := range []string{"ownerName", "profitMarginPercent", "referralCode", "customDomain", "totalSales", "builderConfig", "ownerPhone"} {
 		if _, ok := got[private]; ok {

@@ -196,27 +196,29 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
       <SupplierSectionHeading title="سفارش‌های من" description="وضعیت ارسال، پرداخت و سود سفارش‌های فروشگاهت را پیگیری کن. ارسال کالا با پلتفرم است." icon={<Truck />} />
 
       <div className="panel-surface space-y-3 p-3 sm:p-4">
-        <div role="group" aria-label="وضعیت سفارش" className="flex flex-wrap gap-1.5">
-          {ORDER_FILTERS.map(({ followUp, label }) => (
-            <button key={label} type="button" aria-pressed={followUpOnly === followUp} onClick={() => setFollowUpOnly(followUp)}
-              className={`min-h-11 rounded-xl px-3 text-sm font-bold transition-colors focus-visible:ring-2 focus-visible:ring-brand ${followUpOnly === followUp ? 'bg-brand-deep text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
-              {label}
-            </button>
-          ))}
-        </div>
         <form role="search" className="flex items-center gap-2" onSubmit={event => {
           event.preventDefault();
           setSearch(toLatinDigits(normalizeGeoName(searchTerm)).toLowerCase());
         }}>
           <div className="relative min-w-0 flex-1">
-            <Search aria-hidden="true" className="pointer-events-none absolute inset-s-3 top-3.5 size-4 text-slate-500" strokeWidth={1.5} />
+            <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 size-4 text-[var(--ui-muted)]" strokeWidth={1.75} />
             <input type="search" name="orderSearch" aria-label="جستجوی سفارش‌ها" autoComplete="off" enterKeyHint="search" placeholder="شماره سفارش، شهر یا کد رهگیری"
               value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
               className="min-h-11 w-full rounded-lg border border-brand-border bg-brand-bg ps-9 pe-3 text-base focus:bg-white sm:text-sm" />
           </div>
           <button type="submit" className={secondaryActionClass}>جستجو</button>
         </form>
-        {search && <button type="button" onClick={clearSearch} className={secondaryActionClass}>پاک کردن جستجو</button>}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div role="group" aria-label="وضعیت سفارش" className="flex flex-wrap gap-2">
+            {ORDER_FILTERS.map(({ followUp, label }) => (
+              <button key={label} type="button" aria-pressed={followUpOnly === followUp} onClick={() => setFollowUpOnly(followUp)}
+                className={`min-h-11 rounded-lg border px-3 text-sm font-bold transition-colors ${followUpOnly === followUp ? 'border-brand-deep bg-brand-deep text-white' : 'border-brand-border text-brand-deep hover:bg-brand-soft'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {search && <button type="button" onClick={clearSearch} className={secondaryActionClass}>پاک کردن جستجو</button>}
+        </div>
       </div>
 
       <SupplierResourceState loading={loading} error={error} retry={retry} />
@@ -250,7 +252,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
                 </div>
               </div>
 
-              <dl className="grid grid-cols-2 gap-3 rounded-lg bg-brand-bg p-3 text-sm">
+              <dl className="grid grid-cols-2 gap-3 rounded-lg border border-brand-border bg-brand-bg p-3 text-sm">
                 <div className="min-w-0">
                   <dt className="text-xs text-slate-600">مبلغ سفارش</dt>
                   <dd className="break-words font-bold tabular-nums text-slate-800">{formatPrice(order.payableAmount)} تومان</dd>

@@ -11,6 +11,7 @@ import type { Product, ProposedProduct } from '../../types';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { ArrowLeft, Eye, Package, RefreshCw, Search } from 'lucide-react';
 import { normalizePersianText } from '../../utils/routing';
+import { RouteLoading } from '../common/RouteLoading';
 
 type ProposalFilter = ProposedProduct['status'] | 'all';
 type QueueProposal = ProposedProduct & Partial<Pick<AdminProposal, 'variants'>>;
@@ -68,7 +69,6 @@ export const AdminCatalogTab: React.FC = () => {
     const id = ++requestSeqRef.current;
     inFlightRef.current = { kind, controller, id };
     lastFetchAtRef.current = Date.now();
-    const startedAt = Date.now();
     setLoading(true);setLoadError('');
     try {
       const rows = await apiRequest<Record<string,any>[]>('/admin/products/proposals',{method:'GET',auth:true,signal: controller.signal});
@@ -82,11 +82,10 @@ export const AdminCatalogTab: React.FC = () => {
     }
     catch(e) {
       if (controller.signal.aborted) return;
-      const elapsedSec = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
       const msg = e instanceof ApiError && e.status === 401
         ? 'نشست شما پایان یافته است. دوباره وارد شوید.'
-        : 'دریافت درخواست‌ها کامل نشد. دوباره تلاش کنید.';
-      setLoadError(`${msg} (پس از ${toPersianDigits(elapsedSec)} ثانیه)`);
+        : 'دریافت درخواست‌ها کامل نشد.';
+      setLoadError(msg);
     }
     finally { if (inFlightRef.current?.id === id) { inFlightRef.current = null; setLoading(false); } }
   };
@@ -230,13 +229,17 @@ export const AdminCatalogTab: React.FC = () => {
           </label>
         </div>
 
-        <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <p role="status" className="text-sm leading-6 text-slate-600">
-            {loading ? hasLoaded ? 'در حال به‌روزرسانی…' : 'در حال دریافت درخواست‌ها…' : (!loadError || hasLoaded) && <>{toPersianDigits(matchingProposals.length)} پیشنهاد</>}
-          </p>
-          {filtersActive && <button type="button" onClick={clearFilters}
-            className="min-h-11 rounded-xl px-2 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">پاک کردن فیلترها</button>}
-        </div>
+        {(loading || !loadError || hasLoaded || filtersActive) && (
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            {loading ? (
+              <RouteLoading label={hasLoaded ? 'در حال به‌روزرسانی…' : 'در حال دریافت درخواست‌ها…'} compact />
+            ) : (!loadError || hasLoaded) && (
+              <p role="status" className="text-sm leading-6 text-[var(--ui-muted)]">{toPersianDigits(matchingProposals.length)} پیشنهاد</p>
+            )}
+            {filtersActive && <button type="button" onClick={clearFilters}
+              className="min-h-11 rounded-lg px-2 text-sm font-bold text-brand-deep hover:bg-brand-bg">پاک کردن فیلترها</button>}
+          </div>
+        )}
         {loadError && (
           <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm leading-7 text-rose-900">
             <p className="font-bold">بارگذاری صف بازبینی ناموفق بود.</p>
@@ -245,7 +248,7 @@ export const AdminCatalogTab: React.FC = () => {
           </div>
         )}
         {!loading && !loadError && matchingProposals.length === 0 &&
-          <p className="rounded-xl bg-slate-50 p-4 text-center text-sm leading-7 text-slate-600">درخواستی با این فیلترها وجود ندارد.</p>}
+          <p className="rounded-lg border border-brand-border bg-brand-bg p-4 text-center text-sm leading-7 text-[var(--ui-muted)]">درخواستی با این فیلترها وجود ندارد.</p>}
 
         <div className="space-y-2.5">
           {matchingProposals.map(item => {

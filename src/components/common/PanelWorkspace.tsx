@@ -53,17 +53,17 @@ export function PanelWorkspace<Section extends string>({
     <div data-panel-workspace={id} dir="rtl" className="panel-workspace flex min-h-screen flex-1 flex-col">
       <a href={`#${mainId}`} className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-2 focus:z-40 focus:rounded-lg focus:bg-white focus:p-3 focus:text-brand-deep focus:outline-2 focus:outline-brand">رفتن به محتوای پنل</a>
       <header className="panel-header sticky top-0 z-30">
-        <div className="panel-header-inner mx-auto flex w-full max-w-[1480px] items-center justify-between gap-3 px-3.5 sm:px-6">
+        <div className="panel-header-inner mx-auto flex w-full max-w-[1480px] items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             {groups.length > 0 && (
               <button type="button" onClick={() => setMenuOpen(true)} aria-label="باز کردن منوی پنل" aria-haspopup="dialog" aria-expanded={menuOpen}
-                className="panel-nav-control inline-flex shrink-0 items-center gap-1.5 border border-brand-border bg-brand-soft px-2.5 text-xs font-bold text-brand-deep hover:bg-brand-border lg:hidden">
-                <Menu aria-hidden="true" className="size-5" strokeWidth={1.8} /> منو
+                className="panel-nav-control inline-flex shrink-0 items-center gap-2 border border-brand-border bg-brand-soft px-3 text-xs font-bold text-brand-deep hover:bg-brand-border lg:hidden">
+                <Menu aria-hidden="true" className="size-4" strokeWidth={1.75} /> منو
               </button>
             )}
-            <span aria-hidden="true" className="panel-mark hidden lg:grid"><Mark className="size-[22px]" /></span>
+            <span aria-hidden="true" className="panel-mark hidden lg:grid"><Mark className="size-5" strokeWidth={1.75} /></span>
             <div className="min-w-0 py-2">
-              <p className="panel-identity truncate" dir="auto" title={name}>{name}</p>
+              <p className="panel-identity truncate" title={name}><bdi>{name}</bdi></p>
               <h1 id={pageTitle} className="panel-page-title">{title}</h1>
             </div>
           </div>
@@ -87,13 +87,17 @@ export function PanelWorkspace<Section extends string>({
 
       {menuOpen && !modal && (
         <SupplierDialog titleId={menuTitle} onDismiss={() => setMenuOpen(false)} placement="navigation">
-          <SupplierDialogHeading id={menuTitle} title="بخش‌های پنل" detail={label} onClose={() => setMenuOpen(false)} />
-          {mobileActions && <div className="mb-3 border-b border-slate-200 pb-3">{mobileActions}</div>}
-          <PanelNavigation groups={groups} current={current} href={href} label={`منوی موبایل ${label}`} onNavigate={section => {
-            setMenuOpen(false);
-            onNavigate(section);
-          }} />
-          <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-200 pt-2">
+          <div className="panel-navigation-heading">
+            <SupplierDialogHeading id={menuTitle} title="بخش‌های پنل" detail={label} onClose={() => setMenuOpen(false)} />
+          </div>
+          <div className="panel-navigation-body">
+            {mobileActions && <div className="mb-3 border-b border-brand-border pb-3">{mobileActions}</div>}
+            <PanelNavigation groups={groups} current={current} href={href} label={`منوی موبایل ${label}`} onNavigate={section => {
+              setMenuOpen(false);
+              onNavigate(section);
+            }} />
+          </div>
+          <div className="panel-navigation-footer flex flex-wrap gap-2">
             <button type="button" onClick={onBackToSite} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand">
               سایت اصلی <ArrowUpLeft aria-hidden="true" className="size-4" />
             </button>
@@ -115,7 +119,7 @@ export function PanelWorkspace<Section extends string>({
             </div>
           </aside>
         )}
-        <main ref={mainRef} id={mainId} aria-labelledby={pageTitle} tabIndex={-1} className="panel-main min-w-0 flex-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+        <main ref={mainRef} id={mainId} aria-labelledby={pageTitle} tabIndex={-1} className="panel-main min-w-0 flex-1">
           {children}
         </main>
       </div>

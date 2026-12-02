@@ -30,6 +30,7 @@ import { ApiError } from '../../services/apiClient';
 import type { SupplierWarehouseOrderDto, SupplierOrderItemDto, SupplierOrderDto } from '../../services/supplierApi';
 import { SupplierOrderItemIdentity, SupplierOrderLines } from './SupplierOrderItemIdentity';
 import { readTapinCheck, type TapinCheck } from './supplierTapinConnection';
+import { RouteLoading } from '../common/RouteLoading';
 
 interface SupplierOrder {
   items?: SupplierOrderItemDto[];
@@ -430,13 +431,13 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   return (
     <div className="space-y-4 pb-6 sm:space-y-5">
       <SupplierSectionHeading title="سفارش‌های من" description="سفارش‌های ارسال مستقیم و انبار مرکزی را پیگیری کن." icon={<Truck />} />
-      <div role="group" aria-label="مسیر ارسال سفارش" className="grid grid-cols-2 gap-2 rounded-[20px] border border-[#e6e2f0] bg-white p-2 shadow-sm">
+      <div role="group" aria-label="مسیر ارسال سفارش" className="panel-surface grid grid-cols-2 gap-1 p-1">
         {([
           { id: 'direct', label: 'ارسال توسط من', Icon: Truck },
           { id: 'warehouse', label: 'ارسال از انبار مرکزی', Icon: Warehouse },
         ] as const).map(({ id, label, Icon }) => (
           <button key={id} type="button" aria-pressed={ordersView === id} onClick={() => setOrdersView(id)}
-            className={`flex min-h-12 items-center justify-center gap-2 rounded-xl px-2 text-sm font-bold transition-colors focus-visible:ring-2 focus-visible:ring-brand ${ordersView === id ? 'bg-[#382660] text-white' : 'bg-[#f7f4fc] text-[#382660] hover:bg-brand-soft'}`}>
+            className={`flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-lg px-2 text-[13px] font-bold transition-colors ${ordersView === id ? 'bg-brand-deep text-white' : 'text-brand-deep hover:bg-brand-soft'}`}>
             <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
             <span>{label}</span>
           </button>
@@ -447,7 +448,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
         <>
           <div className="flex flex-wrap items-start justify-between gap-2 px-1">
             <div>
-              <h3 className="text-base font-extrabold text-[#261b41]">سفارش‌های انبار مرکزی</h3>
+              <h3 className="text-base font-bold text-[var(--ui-ink)]">سفارش‌های انبار مرکزی</h3>
               <p className="mt-1 text-sm leading-6 text-slate-600">انبار مرکزی این سفارش‌ها را می‌فرستد. مبلغ‌ها بر اساس قیمت پایهٔ کالاهای توست.</p>
             </div>
             {warehouseLoaded && !warehouseLoading && !warehouseError && <div className="rounded-lg bg-brand-soft px-2.5 py-1 text-xs font-bold text-brand-deep">
@@ -473,8 +474,8 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
               {warehouseOrders.map((ord) => {
                 const chip = warehouseStatusChip(ord.status);
                 return (
-                  <article key={ord.orderId} className="rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#eeebf4] pb-3">
+                  <article key={ord.orderId} className="panel-surface space-y-3 p-4 sm:p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border pb-3">
                       <div className="flex items-center gap-2">
                         <h4 className="text-sm font-extrabold text-brand-deep">سفارش <bdi dir="ltr" className="font-mono">{ord.orderNumber}</bdi></h4>
                         <span className="flex items-center gap-1 text-xs text-slate-600">
@@ -521,7 +522,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
         </>
       ) : (
         <>
-      <div className="space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-3 shadow-sm sm:p-4">
+      <div className="panel-surface space-y-3 p-3 sm:p-4">
         <label htmlFor="supplier-orders-search" className="block text-sm font-bold text-slate-800">جستجوی سفارش‌ها</label>
         <div className="relative">
           <Search aria-hidden="true" className="w-4 h-4 text-slate-500 absolute start-3 top-3.5" strokeWidth={1.5} />
@@ -533,7 +534,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="شماره سفارش، کد رهگیری یا نام خریدار"
-            className="min-h-11 w-full rounded-xl border border-[#e6e2f0] bg-[#f8f6fc] ps-9 pe-3 text-sm focus:bg-white focus-visible:ring-2 focus-visible:ring-brand"
+            className="min-h-11 w-full rounded-lg border border-brand-border bg-brand-bg ps-9 pe-3 text-base focus:bg-white sm:text-sm"
           />
         </div>
 
@@ -548,7 +549,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
         {filterStatus === 'overdue' && <p className="text-sm leading-6 text-slate-600">موعد ارسال بعضی سفارش‌های قدیمی بر اساس زمان آماده‌سازی کالا برآورد شده است.</p>}
       </div>
 
-      {loading && <div role="status" className="rounded-2xl bg-white p-4 text-sm text-slate-600">در حال دریافت سفارش‌ها…</div>}
+      {loading && <div className="panel-surface px-4 py-1"><RouteLoading label="در حال دریافت سفارش‌ها…" compact /></div>}
       {!loading && !loadError && backendOrders.length > 0 && <p role="status" className="px-1 text-sm text-slate-600">{toPersianDigits(backendOrders.length)} سفارش نمایش داده شده است.</p>}
       {loadError && (
         <div role="alert" className="space-y-2 rounded-2xl bg-rose-50 p-4 text-xs text-rose-800">
@@ -575,9 +576,9 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
             return (
               <article
                 key={ord.id}
-                className="rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5 space-y-3"
+                className="panel-surface space-y-3 p-4 sm:p-5"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#eeebf4] pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border pb-3">
                   <div className="flex items-center gap-2">
                     <h3 className="text-sm font-extrabold text-brand-deep">سفارش <bdi dir="ltr" className="font-mono">{ord.orderNumber}</bdi></h3>
                     <span className="flex items-center gap-1 text-xs text-slate-600">
@@ -599,7 +600,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                 </div>
 
                 {isReadyOrder(ord.status) && ord.dispatchDueAt && <p className={`text-xs font-bold ${Date.parse(ord.dispatchDueAt) < Date.now() ? 'text-rose-800' : 'text-slate-700'}`}>{ord.dispatchEstimate ? 'موعد برآوردی ارسال' : 'مهلت ارسال'} · <time dateTime={ord.dispatchDueAt}>{new Date(ord.dispatchDueAt).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' })}</time></p>}
-                <div className="grid gap-2 rounded-xl bg-[#f6f3fb] p-3 text-sm text-slate-700 sm:grid-cols-2">
+                <div className="grid gap-2 rounded-lg bg-brand-bg p-3 text-sm text-slate-700 sm:grid-cols-2">
                   <div className="flex items-center gap-1.5">
                     <User className="w-3.5 h-3.5 text-slate-400"  strokeWidth={1.5}/>
                     <span>مشتری: <strong>{ord.customerName}</strong></span>
@@ -648,7 +649,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                         {ord.status === 'pending' && <button type="button" disabled={!!acceptingId} onClick={() => setConfirmOrderAction({ order: ord, action: 'shortage' })} className="min-h-11 rounded-xl border border-rose-200 px-3 text-sm font-bold text-rose-800">گزارش مغایرت موجودی</button>}
                       </>}
                       {ord.status === 'ready' && ord.trackingNumber && <button type="button" disabled={!!acceptingId} onClick={() => setConfirmOrderAction({ order: ord, action: 'handover' })} className="min-h-11 rounded-xl bg-brand-deep px-3 text-sm font-bold text-white">ثبت تحویل به مامور حمل</button>}
-                      {ord.status === 'processing' && <button type="button" disabled={acceptingId === ord.id} onClick={() => openShipping(ord)} className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand-deep px-3 py-2 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50 sm:flex-none">
+                      {ord.status === 'processing' && <button type="button" disabled={acceptingId === ord.id} onClick={() => openShipping(ord)} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-brand-deep px-3 py-2 text-sm font-bold text-white hover:bg-brand disabled:opacity-50 sm:flex-none">
                         <Send aria-hidden="true" className="size-4" strokeWidth={1.5} />
                         ثبت کد رهگیری
                       </button>}

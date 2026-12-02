@@ -28,7 +28,7 @@ export function PanelNavigation<Section extends string>({ groups, current, href,
             event.preventDefault();
             onNavigate(id);
           }}
-          className={`panel-nav-control panel-nav-link flex items-center gap-2.5 px-3 py-1.5 text-sm leading-6 ${active ? 'bg-brand-soft font-extrabold text-brand-deep' : 'font-medium text-slate-700 hover:bg-brand-bg'}`}>
+          className={`panel-nav-control panel-nav-link flex items-center gap-2 px-3 py-1.5 text-sm leading-6 ${active ? 'bg-brand-soft font-bold text-brand-deep' : 'font-medium text-slate-700 hover:bg-brand-bg'}`}>
           <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
           <span className="min-w-0 flex-1">{label}</span>
         </a>
@@ -45,8 +45,8 @@ export function PanelNavigation<Section extends string>({ groups, current, href,
           return (
             <li key={id}>
               <details key={String(isCurrent)} open={isCurrent} className="group rounded-xl">
-                <summary className={`panel-nav-control flex cursor-pointer list-none items-center gap-2.5 px-3 py-1.5 text-sm font-bold hover:bg-brand-bg [&::-webkit-details-marker]:hidden ${isCurrent ? 'text-brand-deep' : 'text-slate-800'}`}>
-                  <Icon aria-hidden="true" className="size-[18px] shrink-0" strokeWidth={1.75} />
+                <summary className={`panel-nav-control flex cursor-pointer list-none items-center gap-2 px-3 py-1.5 text-sm font-semibold hover:bg-brand-bg [&::-webkit-details-marker]:hidden ${isCurrent ? 'text-brand-deep' : 'text-slate-800'}`}>
+                  <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
                   <span className="min-w-0 flex-1">{label}</span>
                   <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-slate-500 group-open:rotate-180" />
                 </summary>

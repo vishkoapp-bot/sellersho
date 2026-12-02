@@ -69,6 +69,7 @@ export const AdminCatalogTab: React.FC = () => {
     const id = ++requestSeqRef.current;
     inFlightRef.current = { kind, controller, id };
     lastFetchAtRef.current = Date.now();
+    const startedAt = performance.now();
     setLoading(true);setLoadError('');
     try {
       const rows = await apiRequest<Record<string,any>[]>('/admin/products/proposals',{method:'GET',auth:true,signal: controller.signal});
@@ -85,7 +86,9 @@ export const AdminCatalogTab: React.FC = () => {
       const msg = e instanceof ApiError && e.status === 401
         ? 'نشست شما پایان یافته است. دوباره وارد شوید.'
         : 'دریافت درخواست‌ها کامل نشد.';
-      setLoadError(msg);
+      const elapsedSeconds = Math.round((performance.now() - startedAt) / 1000);
+      const connectionDelay = e instanceof ApiError && e.status === 0 && elapsedSeconds > 0;
+      setLoadError(connectionDelay ? `پس از ${toPersianDigits(elapsedSeconds)} ثانیه، پاسخی از سرور دریافت نشد.` : msg);
     }
     finally { if (inFlightRef.current?.id === id) { inFlightRef.current = null; setLoading(false); } }
   };

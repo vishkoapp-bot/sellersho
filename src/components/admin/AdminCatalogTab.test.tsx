@@ -159,7 +159,9 @@ test('D2 dedupe, stale-while-revalidate, focus debounce and timeout error', { ti
     mode = 'error500';
     await page.reload();
     await page.waitForFunction(() => document.querySelector('[role="alert"]'));
-    assert.match(await text(page), /بارگذاری صف بازبینی ناموفق بود/);
+    const immediateError = await text(page);
+    assert.match(immediateError, /بارگذاری صف بازبینی ناموفق بود/);
+    assert.doesNotMatch(immediateError, /ثانیه/, 'a server response should not appear as a timeout');
   } finally {
     held.splice(0).forEach((res) => { try { res.end('[]'); } catch { /* ignore */ } });
     await browser.close();

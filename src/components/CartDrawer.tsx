@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useStore } from '../context/StoreContext';
 import type { CustomerUser } from '../context/AuthContext';
 import { useOrders } from '../context/OrderContext';
@@ -534,6 +534,55 @@ export const CartDrawer: React.FC = () => {
     }
   }, [isDirectBuy, quoteSession]);
 
+  const finishClose = () => {
+    if (isDirectBuy) clearDirectBuy();
+    setIsCartOpen(false);
+    quoteSession.cancelAndClear();
+    // Keep typed form values, but discard transient state before reopening.
+    stageAddressSelection(null);
+    setDirectAddressEdited(false);
+    setIsAuthOpen(false);
+    setReceipt(null);
+    setCheckoutStep('cart');
+  };
+  const finishCloseRef = useRef(finishClose);
+  useLayoutEffect(() => { finishCloseRef.current = finishClose; });
+  const pendingClose = useRef<{ afterClose?: () => void } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!isCartOpen) return;
+    const url = window.location.href;
+    const { history } = window;
+    if (!history.state?.cartDrawer) {
+      history.pushState({ ...history.state, cartDrawer: true }, '', url);
+    }
+    const onPop = (event: PopStateEvent) => {
+      if (event.state?.cartDrawer && window.location.href === url) return;
+      // Going back across the cart entry must leave the underlying route in place.
+      if (window.location.href === url) event.stopImmediatePropagation();
+      const afterClose = pendingClose.current?.afterClose;
+      pendingClose.current = null;
+      finishCloseRef.current();
+      afterClose?.();
+    };
+    window.addEventListener('popstate', onPop, true);
+    return () => {
+      window.removeEventListener('popstate', onPop, true);
+      pendingClose.current = null;
+    };
+  }, [isCartOpen]);
+
+  const handleClose = (afterClose?: () => void) => {
+    if (pendingClose.current) return;
+    if (window.history.state?.cartDrawer) {
+      pendingClose.current = { afterClose };
+      window.history.back();
+    } else {
+      finishClose();
+      afterClose?.();
+    }
+  };
+
   if (!isCartOpen) return null;
 
   const handleProceedToCheckout = () => {
@@ -732,24 +781,6 @@ export const CartDrawer: React.FC = () => {
     }
   };
 
-  const handleClose = () => {
-    if (isDirectBuy) clearDirectBuy();
-    setIsCartOpen(false);
-    // CHECKOUT-02 (G-06): abort any pending quote and discard its
-    // display state; the cart and the typed address survive.
-    quoteSession.cancelAndClear();
-    // CHECKOUT-02 fix B3 (defence in depth): a staged cart address
-    // must not survive the drawer close into a later direct-buy
-    // submit. The cart form re-stages from its fields on reopen, so
-    // nothing is lost; placeOrder's catch re-stage (cart retry path)
-    // is untouched.
-    stageAddressSelection(null);
-    setDirectAddressEdited(false);
-    setIsAuthOpen(false);
-    setReceipt(null);
-    setCheckoutStep('cart');
-  };
-
   const handleDialogKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented) return;
     if (event.key === 'Escape') {
@@ -788,7 +819,7 @@ export const CartDrawer: React.FC = () => {
   const primaryButton = 'min-h-12 min-w-0 w-full rounded-xl bg-[var(--checkout-accent)] px-3 text-sm font-extrabold text-white transition-colors hover:brightness-90 disabled:cursor-not-allowed disabled:opacity-55';
 
   return (
-    <div dir="rtl" className="fixed inset-0 z-50 flex justify-center overflow-hidden bg-slate-950/55 lg:p-7">
+    <div dir="rtl" className={`fixed inset-0 z-50 flex justify-center overflow-hidden lg:p-7 ${centralCheckout ? 'central-portal bg-[var(--shop-scrim)]' : 'bg-slate-950/55'}`}>
       <motion.div
         role="dialog"
         aria-modal={!isAuthOpen || undefined}
@@ -798,7 +829,7 @@ export const CartDrawer: React.FC = () => {
         style={checkoutStyle}
         data-checkout-scope={centralCheckout ? 'central' : 'storefront'}
         data-storefront-theme={centralCheckout ? undefined : currentStore?.templateId || 'tpl-modern-1'}
-        initial={reducedMotion ? false : { y: 24, opacity: 0 }}
+        initial={reducedMotion ? false : centralCheckout ? { y: 8 } : { y: 24, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: reducedMotion ? 0 : 0.18 }}
         className={`flex h-dvh w-full min-w-0 max-w-[640px] flex-col overflow-hidden bg-[var(--checkout-bg)] text-[var(--checkout-ink)] shadow-2xl lg:my-auto lg:h-auto lg:max-h-[calc(100dvh-3.5rem)] lg:max-w-5xl lg:rounded-3xl ${centralCheckout ? 'central-portal' : ''}`}
@@ -816,7 +847,7 @@ export const CartDrawer: React.FC = () => {
                 )}
               </div>
             </div>
-            <button type="button" onClick={handleClose} aria-label="بستن سبد خرید" className="grid size-11 shrink-0 place-items-center rounded-xl border border-[var(--checkout-line)] bg-white text-[var(--checkout-ink)] hover:bg-[var(--checkout-soft)]">
+            <button type="button" onClick={() => handleClose()} aria-label="بستن سبد خرید" className="grid size-11 shrink-0 place-items-center rounded-xl border border-[var(--checkout-line)] bg-white text-[var(--checkout-ink)] hover:bg-[var(--checkout-soft)]">
               <X className="size-5" aria-hidden="true" />
             </button>
           </div>
@@ -845,8 +876,7 @@ export const CartDrawer: React.FC = () => {
                     const order = await recoverCheckout();
                     if (order) {
                       toastSuccess(`سفارش ${order.orderNumber} بازیابی شد.`);
-                      handleClose();
-                      setActiveView('customer_orders');
+                      handleClose(() => setActiveView('customer_orders'));
                     } else toastError('سفارشی برای این تلاش پیدا نشد. همین اطلاعات را دوباره بفرستید یا خرید تازه را شروع کنید.');
                   } catch (err: any) { toastError(err.message); }
                 }}>بازیابی سفارش قبلی</button>
@@ -862,7 +892,7 @@ export const CartDrawer: React.FC = () => {
             </div>
           )}
 
-          {effectiveStep === 'cart' && <CartItemList onBrowse={() => { handleClose(); openCatalogCategory('all'); }} />}
+          {effectiveStep === 'cart' && <CartItemList onBrowse={() => handleClose(() => openCatalogCategory('all'))} />}
           {effectiveStep === 'checkout' && (
             <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(270px,340px)] lg:gap-6">
               <form id="checkout-details" onSubmit={(event) => { event.preventDefault(); void handleCheckoutSubmit(); }}>

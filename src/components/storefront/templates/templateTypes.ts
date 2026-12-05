@@ -422,6 +422,14 @@ export function blueprintFor(templateId: string): TemplateBlueprint | undefined 
   return TEMPLATE_BLUEPRINTS[templateId];
 }
 
+const optionalSections: Record<string, string[]> = {
+  'tpl-modern-1': ['brands', 'discounted', 'lookbook'],
+  'tpl-electronic-1': ['featured', 'trustStrip', 'about'],
+  'tpl-fashion-1': ['collections', 'banners', 'brands', 'featured'],
+  'tpl-digikala-1': ['featured', 'trustStrip', 'about'],
+  'tpl-tech-1': ['banners', 'discounted', 'timedDeals'],
+};
+
 function sectionLabel(key: string): string {
   return DEFAULT_TEMPLATE_SECTIONS.find((d) => sectionKey(d) === key)?.label || key;
 }
@@ -447,13 +455,13 @@ export function resolveTemplateConfig(templateId: string, saved?: TemplateConfig
     if (!k) continue;
     if (!orderedKeys.includes(k)) orderedKeys.push(k);
   }
-  for (const k of blueprint.sections) {
+  for (const k of [...blueprint.sections, ...(optionalSections[templateId] || [])]) {
     if (!orderedKeys.includes(k)) orderedKeys.push(k);
   }
   // Apply the shopping-first layout to older Modern configurations and the editor preview.
   const fixedStartSections = templateId === 'tpl-modern-1'
     ? ['announcement', 'hero', 'heroSlides', 'categoryRail', 'products', 'allProducts']
-    : [];
+    : ['announcement'];
   const fixedEndSections = templateId === 'tpl-modern-1'
     ? ['trustStrip', 'about', 'testimonials', 'faq']
     : [];

@@ -781,7 +781,7 @@ func TestTapinRegistrationSuccess(t *testing.T) {
 	mock := newTapinMock(t)
 	tapinSeedOrder(t, rp, "ord-t1", "p-tapin", 2, 2000000)
 
-	out := submitShippingViaTapin(context.Background(), "sup-tapin", "ord-t1", "tipax", "", "actor-1", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo)
+	out := submitShippingViaTapin(context.Background(), "sup-tapin", "ord-t1", "tipax", "", "actor-1", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo, true)
 	if out.Status != http.StatusOK {
 		t.Fatalf("outcome status = %d, body %v", out.Status, out.Body)
 	}
@@ -790,8 +790,8 @@ func TestTapinRegistrationSuccess(t *testing.T) {
 		t.Fatalf("tapin payload = %v, want tracking ba219299518ir", out.Body["tapin"])
 	}
 	status, carrier, tracking, service, boxID, registered, attempted := tapinShipmentRow(t, rp, "ord-t1")
-	if status != "shipped" || carrier.String != "tapin-tipax" || tracking.String != "ba219299518ir" {
-		t.Fatalf("shipment = (%s, %s, %s), want shipped/tapin-tipax/ba219299518ir", status, carrier.String, tracking.String)
+	if out.Body["status"] != "ready" || status != "ready" || carrier.String != "tapin-tipax" || tracking.String != "ba219299518ir" {
+		t.Fatalf("shipment = (%s, %s, %s), want ready/tapin-tipax/ba219299518ir", status, carrier.String, tracking.String)
 	}
 	if service.String != "tipax" || boxID.String != "4" {
 		t.Fatalf("tapin service/box = %s/%s, want tipax/4 (30x20x20 cm parcel)", service.String, boxID.String)
@@ -843,6 +843,12 @@ func TestTapinRegistrationSuccess(t *testing.T) {
 	filter := mock.calls("/filter/")
 	if len(filter) != 1 || filter[0]["contract_code"] != "ba219299518ir" {
 		t.Fatalf("label lookup did not use shipment tracking: %v", filter)
+	}
+	if err := rp.shipmentRepo.ConfirmHandover(context.Background(), "sup-tapin", "ord-t1", "actor-1"); err != nil {
+		t.Fatal(err)
+	}
+	if current, _, _, _, _, _, _ := tapinShipmentRow(t, rp, "ord-t1"); current != "shipped" {
+		t.Fatalf("Tapin parcel handover status = %s, want shipped", current)
 	}
 }
 

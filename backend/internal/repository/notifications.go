@@ -799,6 +799,20 @@ func notifySettlementCreated(ctx context.Context, db *sql.DB, storeID, period, p
 		payload, "settlement_created")
 }
 
+func notifyProposalNeedsCorrection(ctx context.Context, db *sql.DB, proposalID, productTitle, supplierID string) {
+	recipient := supplierOwnerID(ctx, db, supplierID)
+	if recipient == "" {
+		log.Printf("notify_skipped tag=proposal_needs_correction proposal_id=%s supplier_id=%s reason=recipient_unresolved", proposalID, supplierID)
+		return
+	}
+	payload := map[string]interface{}{
+		"proposal_id": proposalID, "event": "proposal_rejected", "entity_type": "proposed_product", "product_title": productTitle,
+	}
+	notifyBestEffort(ctx, db, recipient, NotifKindProposalRejected,
+		fmt.Sprintf("پیشنهاد «%s» نیاز به اصلاح دارد", truncateRunes(productTitle, 60)),
+		"برای دیدن نظر بازبین و ارسال موارد اصلاح‌شده، جزئیات پیشنهاد را باز کنید.", payload, "proposal_needs_correction")
+}
+
 // notifyProposalApproved (P1-1): symmetric with proposal_rejected —
 // supplier owner. P1-17: proposal_rejected payload gains "reason".
 func notifyProposalApproved(ctx context.Context, db *sql.DB, proposalID, productTitle, supplierID, productID, notes string) {

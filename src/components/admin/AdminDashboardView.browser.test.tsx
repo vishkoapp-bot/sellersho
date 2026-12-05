@@ -9,6 +9,27 @@ const menu = 'dialog[open][aria-labelledby="admin-menu-title"]';
 const title = (page: Page) => page.$eval('#admin-page-title', item => item.textContent);
 const mobileOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 
+test('a long mobile menu scrolls without moving the close button or the account actions', () =>
+  visit('/admin?admin=super', 320, async page => {
+    await page.setViewport({ width: 320, height: 460 });
+    await page.locator(menuButton).click();
+    await page.waitForSelector(menu, { visible: true });
+    const layout = await page.$eval(menu, dialog => {
+      const body = dialog.querySelector<HTMLElement>('.panel-navigation-body')!;
+      const close = dialog.querySelector('.panel-navigation-heading button')!;
+      const footer = dialog.querySelector('.panel-navigation-footer')!;
+      for (const group of body.querySelectorAll('details')) group.open = true;
+      const before = [close.getBoundingClientRect().top, footer.getBoundingClientRect().bottom];
+      body.scrollTop = body.scrollHeight;
+      return { before, after: [close.getBoundingClientRect().top, footer.getBoundingClientRect().bottom], scroll: body.scrollTop };
+    });
+    assert.ok(layout.scroll > 0);
+    assert.deepEqual(layout.after, layout.before);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(menu, { hidden: true });
+    assert.ok(await page.$eval(menuButton, button => button === document.activeElement));
+  }));
+
 test('mobile admin shortcuts, grouped menu and browser history open the same three workflows', { timeout: 180000 }, () =>
   visit('/admin?admin', 320, async page => {
     await page.waitForSelector('#admin-main', { visible: true });

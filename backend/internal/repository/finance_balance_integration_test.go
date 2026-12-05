@@ -843,7 +843,8 @@ func TestFinanceReviewStatementRefundAndAdjustment(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO ledger_entries(id,date,target_account,target_type,type,amount,reason,operator) VALUES('statement-credit',NOW(),'store_payable:statement-review','seller','credit',3000000,'سند تعدیل review','test'),('statement-debit',NOW(),'store_payable:statement-review','seller','debit',1000000,'سند تعدیل review','test')`); err != nil {
 		t.Fatal(err)
 	}
-	st, err := NewFinanceRepository(db).GetStoreStatement(context.Background(), "statement-review", time.Now().UTC().Format("2006-01"))
+	month, _, _, _ := fin009Months()
+	st, err := NewFinanceRepository(db).GetStoreStatement(context.Background(), "statement-review", month)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -856,7 +857,7 @@ func TestFinanceReviewStatementRefundAndAdjustment(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO payout_requests(id,store_id,amount,status,created_at) VALUES('statement-reservation','statement-review',1000000,'pending',NOW()); UPDATE orders SET referrer_seller_id='statement-review',referral_commission=500000,referral_commission_released=true WHERE store_id='statement-review'; INSERT INTO seller_early_withdrawals(id,store_id,gross_amount,fee_amount,status,created_at,processed_at) VALUES('statement-early','statement-review',2000000,200000,'approved',NOW(),NOW()); INSERT INTO payout_requests(id,store_id,amount,status,created_at) VALUES('statement-early-net','statement-review',1800000,'approved',NOW())`); err != nil {
 		t.Fatal(err)
 	}
-	st, err = NewFinanceRepository(db).GetStoreStatement(context.Background(), "statement-review", time.Now().UTC().Format("2006-01"))
+	st, err = NewFinanceRepository(db).GetStoreStatement(context.Background(), "statement-review", month)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -942,8 +943,8 @@ func TestFinanceReviewServiceRecoveryDoesNotRequoteRetiredOffer(t *testing.T) {
 func TestFinanceReviewStatementPeriodReservationsAreNotPostedTwice(t *testing.T) {
 	db := openFinanceBalanceDB(t)
 	seedFinanceBalance(t, db, "statement-period", 2000000)
-	now := time.Now().UTC()
-	start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	now := time.Now().In(storageFeeTehranLoc)
+	start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 	previous := start.AddDate(0, -1, 0)
 	created := previous.Add(time.Hour)
 	if _, err := db.Exec(`ALTER TABLE seller_service_purchases ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()`); err != nil {

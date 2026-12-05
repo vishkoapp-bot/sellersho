@@ -153,6 +153,11 @@ test('the appearance preview uses device breakpoints and reflects the unsaved dr
     await frame.click(`${item} a.product-title-link`);
     assert.equal(new URL(page.url()).searchParams.get('tab'), 'template');
 
+    await page.click('button[aria-label="ویرایش نوار اطلاع‌رسانی"]');
+    await page.locator('::-p-aria([name="متن اطلاع‌رسانی"][role="textbox"])').fill('پیام تازه فروشگاه');
+    await frame.waitForSelector('[data-testid="store-announcement"]', { visible: true });
+    assert.equal(await frame.$eval('[data-testid="store-announcement"]', node => node.textContent), 'پیام تازه فروشگاه');
+
     await page.click('button[role="switch"][aria-label*="همه کالاها"]');
     await frame.waitForSelector('.fashion-product-grid', { hidden: true });
     assert.ok(await page.$('#seller-page-title'));

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/drup/platform/internal/auth"
+	"github.com/drup/platform/internal/domain"
 	"github.com/drup/platform/internal/repository"
 )
 
@@ -157,7 +158,9 @@ func handleMarkShipmentShipped(
 		return
 	}
 
-	if strings.TrimSpace(req.Carrier) == "" || strings.TrimSpace(req.TrackingNumber) == "" {
+	req.Carrier = strings.TrimSpace(req.Carrier)
+	req.TrackingNumber = strings.TrimSpace(req.TrackingNumber)
+	if req.Carrier == "" || req.TrackingNumber == "" || len([]rune(req.Carrier)) > 100 || len([]rune(req.TrackingNumber)) > 255 || strings.HasPrefix(strings.ToUpper(req.TrackingNumber), "TRK-POST-") {
 		http.Error(w, `{"error":"Carrier and trackingNumber are required"}`, http.StatusBadRequest)
 		return
 	}
@@ -177,7 +180,11 @@ func handleMarkShipmentShipped(
 		return
 	}
 
-	err = shipmentRepo.SubmitShipping(ctx, supplierID, shipmentID, req.Carrier, req.TrackingNumber, claims.UserID)
+	if shipment.TrackingNumber == nil || shipment.Carrier == nil || *shipment.TrackingNumber != strings.TrimSpace(req.TrackingNumber) || *shipment.Carrier != strings.TrimSpace(req.Carrier) {
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"error": "ابتدا کد رهگیری این مرسوله را ثبت کنید."})
+		return
+	}
+	err = shipmentRepo.ConfirmHandover(ctx, supplierID, shipmentID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, repository.ErrShipmentTapinRegistrationPending) {
 			t01WriteJSON(w, http.StatusConflict, tapinRegistrationUnresolved(http.StatusConflict).Body)
@@ -466,7 +473,7 @@ func handleGetSupplierOrders(
 	if work == "" {
 		work = "all"
 	}
-	if work != "all" && work != "ready" && work != "overdue" && work != "shipped" && work != "delivered" {
+	if work != "all" && work != "ready" && work != "incoming" && work != "packing" && work != "dispatch" && work != "overdue" && work != "shipped" && work != "delivered" {
 		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "فیلتر سفارش معتبر نیست."})
 		return
 	}
@@ -475,7 +482,8 @@ func handleGetSupplierOrders(
 		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "عبارت جست‌وجو حداکثر ۱۰۰ نویسه است."})
 		return
 	}
-	page, err := shipmentRepo.GetSupplierOrderWorkPage(ctx, supplierID, work, search, opts)
+	warehouseID := r.URL.Query().Get("warehouseId")
+	page, err := shipmentRepo.GetSupplierOrderWorkPage(ctx, supplierID, work, search, warehouseID, opts)
 	if err != nil {
 		if isInvalidCursorError(err) {
 			http.Error(w, `{"error":"cursor is invalid"}`, http.StatusBadRequest)
@@ -503,6 +511,7 @@ func handleGetSupplierOrders(
 		OrderNumber      string                               `json:"orderNumber"`
 		CustomerName     string                               `json:"customerName"`
 		CustomerPhone    string                               `json:"customerPhone"`
+		ShippingAddress  domain.ShippingAddress               `json:"shippingAddress"`
 		Status           string                               `json:"status"`
 		StatusText       string                               `json:"statusText"`
 		Carrier          string                               `json:"carrier,omitempty"`
@@ -513,19 +522,32 @@ func handleGetSupplierOrders(
 		DispatchEstimate bool                                 `json:"dispatchEstimate,omitempty"`
 		ItemCount        int                                  `json:"itemCount"`
 		Items            []repository.SupplierFulfillmentLine `json:"items"`
+
+		OriginWarehouses []domain.SupplierOrderOriginWarehouse `json:"originWarehouses"`
 	}
 
 	ordersView := make([]OrderItemView, 0)
 	for _, s := range shipments {
-		statusText := "آماده‌سازی"
-		if s.Status == "shipped" || s.Status == "in_transit" {
+		statusText := "وضعیت نامشخص"
+		switch s.Status {
+		case "pending":
+			statusText = "ورودی · بررسی موجودی"
+		case "stock_issue":
+			statusText = "مغایرت موجودی"
+		case "processing":
+			statusText = "در حال بسته‌بندی"
+		case "ready":
+			statusText = "آمادهٔ ارسال"
+		case "shipped", "in_transit":
 			statusText = "ارسال شده"
-		} else if s.Status == "delivered" {
+		case "delivered":
 			statusText = "تحویل داده شده"
-		} else if s.Status == "cancelled" {
+		case "cancelled":
 			statusText = "لغو شده"
-		} else if s.Status == "awaiting_payment" {
+		case "awaiting_payment":
 			statusText = "پرداخت تکمیل نشده"
+		case "failed":
+			statusText = "ناموفق"
 		}
 		shippedAtStr := ""
 		if s.ShippedAt != nil {
@@ -553,6 +575,7 @@ func handleGetSupplierOrders(
 			OrderNumber:      s.OrderNumber,
 			CustomerName:     s.CustomerName,
 			CustomerPhone:    s.CustomerPhone,
+			ShippingAddress:  s.ShippingAddress,
 			Status:           s.Status,
 			StatusText:       statusText,
 			Carrier:          carrierStr,
@@ -561,6 +584,7 @@ func handleGetSupplierOrders(
 			CreatedAt:        s.CreatedAt.Format("2006/01/02 15:04"),
 			DispatchDueAt:    s.DispatchDueAt,
 			DispatchEstimate: s.DispatchEstimate,
+			OriginWarehouses: s.OriginWarehouses,
 			ItemCount:        itemCount,
 			Items:            lines,
 		})
@@ -631,7 +655,7 @@ func handleSupplierSubmitShipping(
 		if service == "" {
 			service = "post"
 		}
-		outcome := submitShippingViaTapin(ctx, supplierID, orderID, service, req.TapinBoxID, claims.UserID, shipmentRepo, orderRepo, tapinRepo)
+		outcome := submitShippingViaTapin(ctx, supplierID, orderID, service, req.TapinBoxID, claims.UserID, shipmentRepo, orderRepo, tapinRepo, true)
 		if outcome.Status == http.StatusServiceUnavailable && outcome.Body["retryable"] == true {
 			w.Header().Set("Retry-After", "1")
 		}
@@ -640,11 +664,13 @@ func handleSupplierSubmitShipping(
 		return
 	}
 
-	if strings.TrimSpace(req.Carrier) == "" || strings.TrimSpace(req.TrackingNumber) == "" {
-		http.Error(w, `{"error":"نام شرکت ارسال و کد رهگیری را وارد کن."}`, http.StatusBadRequest)
+	req.Carrier = strings.TrimSpace(req.Carrier)
+	req.TrackingNumber = strings.TrimSpace(req.TrackingNumber)
+	if req.Carrier == "" || req.TrackingNumber == "" || len([]rune(req.Carrier)) > 100 || len([]rune(req.TrackingNumber)) > 255 || strings.HasPrefix(strings.ToUpper(req.TrackingNumber), "TRK-POST-") {
+		http.Error(w, `{"error":"نام شرکت ارسال و کد رهگیری معتبر را وارد کن."}`, http.StatusBadRequest)
 		return
 	}
-	if err := shipmentRepo.SubmitShipping(ctx, supplierID, orderID, strings.TrimSpace(req.Carrier), strings.TrimSpace(req.TrackingNumber), claims.UserID); err != nil {
+	if err := shipmentRepo.PrepareShipping(ctx, supplierID, orderID, req.Carrier, req.TrackingNumber, claims.UserID, nil); err != nil {
 		if errors.Is(err, repository.ErrShipmentTapinRegistrationPending) {
 			t01WriteJSON(w, http.StatusConflict, tapinRegistrationUnresolved(http.StatusConflict).Body)
 			return
@@ -658,7 +684,7 @@ func handleSupplierSubmitShipping(
 			return
 		}
 		if errors.Is(err, repository.ErrShipmentState) {
-			http.Error(w, `{"error":"سفارش آمادهٔ ارسال نیست. وضعیت سفارش را دوباره بررسی کن."}`, http.StatusConflict)
+			http.Error(w, `{"error":"پیش از ثبت کد رهگیری، موجودی سفارش را تأیید کن و وضعیت بسته‌بندی را بررسی کن."}`, http.StatusConflict)
 			return
 		}
 		writeInternalError(w, err)
@@ -670,7 +696,7 @@ func handleSupplierSubmitShipping(
 		"message":        "اطلاعات ارسال با موفقیت ثبت شد",
 		"carrier":        req.Carrier,
 		"trackingNumber": req.TrackingNumber,
-		"status":         "shipped",
+		"status":         "ready",
 	})
 }
 
@@ -725,34 +751,36 @@ func handleGetSupplierWarehouseOrders(
 		return
 	}
 
-	orders, total, err := shipmentRepo.GetSupplierWarehouseOrders(ctx, supplierID, pageSize, (page-1)*pageSize)
+	orders, total, err := shipmentRepo.GetSupplierWarehouseOrders(ctx, supplierID, pageSize, (page-1)*pageSize, r.URL.Query().Get("work"))
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
 
 	type WarehouseOrderView struct {
-		OrderID     string                   `json:"orderId"`
-		OrderNumber string                   `json:"orderNumber"`
-		Status      string                   `json:"status"`
-		Province    string                   `json:"province"`
-		City        string                   `json:"city"`
-		CreatedAt   string                   `json:"createdAt"`
-		Items       []repository.SupplierWarehouseOrderItem `json:"items"`
-		ItemsTotal  int64                    `json:"itemsTotal"`
+		OrderID        string                                  `json:"orderId"`
+		OrderNumber    string                                  `json:"orderNumber"`
+		Status         string                                  `json:"status"`
+		Province       string                                  `json:"province"`
+		City           string                                  `json:"city"`
+		CreatedAt      string                                  `json:"createdAt"`
+		Items          []repository.SupplierWarehouseOrderItem `json:"items"`
+		ItemsTotal     int64                                   `json:"itemsTotal"`
+		TrackingNumber string                                  `json:"trackingNumber,omitempty"`
 	}
 
 	views := make([]WarehouseOrderView, 0, len(orders))
 	for _, o := range orders {
 		views = append(views, WarehouseOrderView{
-			OrderID:     o.OrderID,
-			OrderNumber: o.OrderNumber,
-			Status:      o.Status,
-			Province:    o.Province,
-			City:        o.City,
-			CreatedAt:   o.CreatedAt.Format("2006/01/02 15:04"),
-			Items:       o.Items,
-			ItemsTotal:  o.ItemsTotal,
+			OrderID:        o.OrderID,
+			OrderNumber:    o.OrderNumber,
+			Status:         o.Status,
+			Province:       o.Province,
+			City:           o.City,
+			CreatedAt:      o.CreatedAt.Format("2006/01/02 15:04"),
+			Items:          o.Items,
+			ItemsTotal:     o.ItemsTotal,
+			TrackingNumber: o.TrackingNumber,
 		})
 	}
 
@@ -766,10 +794,6 @@ func handleGetSupplierWarehouseOrders(
 }
 
 // handleSupplierAcceptOrder handles POST /api/v1/supplier/orders/:orderId/accept
-// Moves the caller's direct shipment from 'pending' to 'processing'.
-// Accepting is an explicit acknowledgement step only: SubmitShipping keeps
-// accepting 'pending' shipments exactly as before, so skipping the accept
-// step never blocks shipping.
 func handleSupplierAcceptOrder(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -800,7 +824,19 @@ func handleSupplierAcceptOrder(
 		}
 	}
 
-	if err := shipmentRepo.AcceptShipment(ctx, supplierID, orderID, claims.UserID); err != nil {
+	next := "processing"
+	var err error
+	switch {
+	case strings.HasSuffix(r.URL.Path, "/shortage"):
+		next = "stock_issue"
+		err = shipmentRepo.ReportShipmentShortage(ctx, supplierID, orderID, claims.UserID)
+	case strings.HasSuffix(r.URL.Path, "/handover"):
+		next = "shipped"
+		err = shipmentRepo.ConfirmHandover(ctx, supplierID, orderID, claims.UserID)
+	default:
+		err = shipmentRepo.AcceptShipment(ctx, supplierID, orderID, claims.UserID)
+	}
+	if err != nil {
 		if repository.IsMissingShipment(err) {
 			http.NotFound(w, r)
 			return
@@ -810,7 +846,7 @@ func handleSupplierAcceptOrder(
 			return
 		}
 		if errors.Is(err, repository.ErrShipmentState) {
-			http.Error(w, `{"error":"فقط سفارش پرداخت‌شده و لغونشده را می‌توان پذیرفت."}`, http.StatusConflict)
+			http.Error(w, `{"error":"این اقدام با وضعیت فعلی سفارش امکان‌پذیر نیست. صف را دوباره بررسی کنید."}`, http.StatusConflict)
 			return
 		}
 		writeInternalError(w, err)
@@ -819,7 +855,6 @@ func handleSupplierAcceptOrder(
 
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"success": true,
-		"message": "سفارش قبول شد و در حال آماده‌سازی است.",
-		"status":  "processing",
+		"status":  next,
 	})
 }

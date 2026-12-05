@@ -268,6 +268,11 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   return { view: 'not_found' };
 }
 
+export function shouldLookupStoreDomain(hostname: string): boolean {
+  // The domain registry cannot bind a store to an IP literal or a bare hostname.
+  return hostname.includes('.') && !hostname.startsWith('[') && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname);
+}
+
 export function pathForStoreDomain(pathname: string, slug: string): string {
   if (!isStoreScopeSlug(slug)) return pathname;
   const path = pathname.replace(/\/+$/, '') || '/';

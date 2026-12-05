@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowUp, Mail, Phone, ShoppingBag } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { apiRequest } from '../services/apiClient';
+import { siteContentApi } from '../services/siteContentApi';
 import { pathForView } from '../utils/routing';
 import type { StaticPageKey } from '../context/storeContextTypes';
 import { followStoreLink } from '../utils/followStoreLink';
@@ -17,8 +18,8 @@ export const Footer: React.FC = () => {
       const days = Number(response?.days);
       if (!cancelled && Number.isFinite(days) && days >= 1 && days <= 365) setReturnWindowDays(Math.round(days));
     }).catch(() => {});
-    apiRequest<{ content?: Record<string, unknown> }>('/site-content')
-      .then(response => { if (!cancelled && response?.content) setContent(response.content); })
+    siteContentApi.getContent()
+      .then(response => { if (!cancelled) setContent(response); })
       .catch(() => {});
     return () => { cancelled = true; };
   }, []);

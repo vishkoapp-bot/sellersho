@@ -37,23 +37,21 @@ function readSupplierLocation() {
     || (section === 'inbound' && (view === 'products' || view === 'prepare' || view === 'track' || view === 'open'))
     || (section === 'my-warehouses' && view === 'carton-source')
     || (section === 'discrepancies' && view === 'awaiting-response') ? view : undefined;
-  return { section, destination };
+  const productId = section === 'products' && !destination ? params.get('product')?.trim() || undefined : undefined;
+  return { section, destination, productId };
 }
 
-function supplierSectionHref(section: string, destination?: SectionDestination) {
-  if (typeof window === 'undefined') {
-    const params = new URLSearchParams();
-    if (section !== 'overview') params.set('section', section);
-    if (destination) params.set('view', destination);
-    return `/supplier${params.size ? `?${params}` : ''}`;
-  }
-  const params = new URLSearchParams(window.location.search);
+function supplierSectionHref(section: string, destination?: SectionDestination, productId?: string) {
+  const inBrowser = typeof window !== 'undefined';
+  const params = new URLSearchParams(inBrowser ? window.location.search : '');
   if (section === 'overview') params.delete('section');
   else params.set('section', section);
   if (destination) params.set('view', destination);
   else params.delete('view');
+  if (section === 'products' && productId) params.set('product', productId);
+  else params.delete('product');
   const search = params.toString();
-  return `${window.location.pathname}${search ? `?${search}` : ''}`;
+  return `${inBrowser ? window.location.pathname : '/supplier'}${search ? `?${search}` : ''}`;
 }
 
 export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite }) => {
@@ -61,8 +59,8 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
   const { info, success, error } = useToast();
   const [location, setLocation] = useState(readSupplierLocation);
   const mainRef = useRef<HTMLElement>(null);
-  const navigateTab = useCallback((tab: string, destination?: SectionDestination, focusContent = true) => {
-    const href = supplierSectionHref(tab, destination);
+  const navigateTab = useCallback((tab: string, destination?: SectionDestination, focusContent = true, productId?: string) => {
+    const href = supplierSectionHref(tab, destination, productId);
     if (href !== window.location.pathname + window.location.search) {
       window.history.pushState(window.history.state, '', href);
     }
@@ -76,8 +74,9 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
   }, []);
   useEffect(() => {
     const syncLocation = () => {
-      setLocation(readSupplierLocation());
-      window.requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
+      const currentLocation = readSupplierLocation();
+      setLocation(currentLocation);
+      if (!currentLocation.productId) window.requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
     };
     window.addEventListener('popstate', syncLocation);
     return () => window.removeEventListener('popstate', syncLocation);
@@ -167,8 +166,13 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
   useEffect(() => { if (visibleTab === 'products') refreshUnreadNotifCount(); }, [visibleTab, refreshUnreadNotifCount]);
   const handleSelectNotifProposal = useCallback((proposalId: string) => {
     setIsNotifOpen(false);
-    navigateTab('products');
+    navigateTab('products', 'proposals', false);
     setFocusProposalId(proposalId);
+  }, [navigateTab]);
+  const openApprovedProduct = useCallback((productId: string) => {
+    setIsNotifOpen(false);
+    setFocusProposalId(null);
+    navigateTab('products', undefined, false, productId);
   }, [navigateTab]);
 
   return (
@@ -210,7 +214,18 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
             )}
             {visibleTab === 'overview' && <SupplierOverviewTab onNavigateTab={navigateTab} sectionHref={supplierSectionHref} />}
             {visibleTab === 'orders' && <SupplierOrdersTab key={tabDestination ?? 'all'} initialFilter={tabDestination === 'ready' || tabDestination === 'overdue' ? tabDestination : 'all'} />}
-            {visibleTab === 'products' && <SupplierProductsTab key={tabDestination ?? 'catalog'} openProposal={tabDestination === 'propose'} showProposals={tabDestination === 'proposals'} onPrepareShipment={canManageShipments ? (id) => { setWorkflowProductId(id); navigateTab('inbound', 'prepare'); } : undefined} focusProposalId={focusProposalId} onFocusConsumed={() => setFocusProposalId(null)} />}
+            {visibleTab === 'products' && <SupplierProductsTab
+              key={location.productId ? `product:${location.productId}` : tabDestination ?? 'catalog'}
+              openProposal={tabDestination === 'propose'}
+              showProposals={tabDestination === 'proposals'}
+              onProposalSubmitted={tabDestination === 'proposals' ? undefined : () => navigateTab('products', 'proposals')}
+              onOpenWarehouses={canManageShipments ? () => navigateTab('my-warehouses') : undefined}
+              onPrepareShipment={canManageShipments ? (id) => { setWorkflowProductId(id); navigateTab('inbound', 'prepare'); } : undefined}
+              focusProposalId={focusProposalId}
+              onFocusConsumed={() => setFocusProposalId(null)}
+              focusProductId={location.productId}
+              onOpenProduct={openApprovedProduct}
+            />}
             {visibleTab === 'inventory' && <SupplierInventoryTab />}
             {(visibleTab === 'inbound' || (warehouseFromCarton && retainCarton)) && <div hidden={visibleTab !== 'inbound'}><SupplierInboundFlowTab
               key={supplierSession?.supplierId}
@@ -221,6 +236,10 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
               onStageChange={handleShipmentStage}
               onProductConsumed={consumeWorkflowProduct}
               onOpenWarehouses={() => {
+                if (shipmentStage === 'products') {
+                  navigateTab('my-warehouses');
+                  return;
+                }
                 setRetainCarton(true);
                 navigateTab('my-warehouses', 'carton-source');
               }}
@@ -252,6 +271,7 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
         isOpen={isNotifOpen}
         onClose={() => setIsNotifOpen(false)}
         onSelectProposal={handleSelectNotifProposal}
+        onSelectProduct={canManageProducts ? openApprovedProduct : undefined}
         onUnreadCountChange={setUnreadNotifCount}
       />
     </SupplierAuthGuard>

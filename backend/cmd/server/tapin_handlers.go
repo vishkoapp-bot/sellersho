@@ -240,7 +240,9 @@ func submitShippingViaTapin(
 	shipmentRepo *repository.SupplierShipmentRepository,
 	orderRepo *repository.OrderRepository,
 	tapinRepo *repository.TapinRepository,
+	prepare ...bool,
 ) tapinSubmitOutcome {
+	prepareOnly := len(prepare) > 0 && prepare[0]
 	if service == "post" {
 		// Postal registration uses a separate Tapin API contract.
 		return tapinOutcome(http.StatusNotImplemented, map[string]interface{}{
@@ -285,7 +287,7 @@ func submitShippingViaTapin(
 	if state.TapinRegisterAttempted {
 		return tapinRegistrationUnresolved(http.StatusConflict)
 	}
-	if state.Status != "pending" && state.Status != "processing" {
+	if state.Status != "processing" && (prepareOnly || state.Status != "pending") {
 		return tapinOutcome(http.StatusConflict, map[string]interface{}{
 			"error": "Shipment is not ready for shipping",
 		})
@@ -444,7 +446,15 @@ func submitShippingViaTapin(
 	}
 	carrier := "tapin-tipax"
 	registration := repository.TapinRegistration{Service: service, BoxID: boxID, Status: res.Status}
-	if err := shipmentRepo.SubmitTapinShipping(ctx, supplierID, state.ID, res.ContractCode, actorUserID, registration); err != nil {
+	next := "shipped"
+	var saveErr error
+	if prepareOnly {
+		next = "ready"
+		saveErr = shipmentRepo.PrepareShipping(ctx, supplierID, state.ID, carrier, res.ContractCode, actorUserID, &registration)
+	} else {
+		saveErr = shipmentRepo.SubmitTapinShipping(ctx, supplierID, state.ID, res.ContractCode, actorUserID, registration)
+	}
+	if saveErr != nil {
 		// The Tapin order EXISTS upstream but the local state machine
 		// refused the transition. Surface the barcode so nothing is
 		// lost; the guard stays stamped for manual reconciliation.
@@ -460,7 +470,7 @@ func submitShippingViaTapin(
 		"message":        "مرسوله در تاپین ثبت شد و کد رهگیری صادر شد.",
 		"carrier":        carrier,
 		"trackingNumber": res.ContractCode,
-		"status":         "shipped",
+		"status":         next,
 		"tapin": map[string]interface{}{
 			"service": service, "boxId": boxID, "trackingNumber": res.ContractCode,
 		},

@@ -89,7 +89,7 @@ func (r *SupplierShipmentRepository) GetPendingShipmentsPage(ctx context.Context
 			s.id, s.order_id, s.supplier_id, s.shipping_address, s.customer_phone, s.customer_name,
 			s.carrier, s.tracking_number, s.shipped_at, s.delivered_at, s.status, s.supplier_notes,
 			s.created_at, s.updated_at,
-			COALESCE(o.order_number, ''), NULL::timestamptz, false
+			COALESCE(o.order_number, ''), NULL::timestamptz, false, '[]'::jsonb
 		FROM supplier_shipments s
 		LEFT JOIN orders o ON s.order_id = o.id
 		WHERE ($1 = '' OR $1 = 'all' OR s.supplier_id = $1 OR s.supplier_id IN (SELECT id FROM suppliers WHERE owner_user_id::text = $1))
@@ -145,19 +145,22 @@ func (r *SupplierShipmentRepository) scanShipments(ctx context.Context, query st
 	var shipments []domain.SupplierShipment
 	for rows.Next() {
 		var s domain.SupplierShipment
-		var addressJSON []byte
+		var addressJSON, originsJSON []byte
 
 		err := rows.Scan(
 			&s.ID, &s.OrderID, &s.SupplierID, &addressJSON, &s.CustomerPhone, &s.CustomerName,
 			&s.Carrier, &s.TrackingNumber, &s.ShippedAt, &s.DeliveredAt, &s.Status, &s.SupplierNotes,
 			&s.CreatedAt, &s.UpdatedAt,
-			&s.OrderNumber, &s.DispatchDueAt, &s.DispatchEstimate,
+			&s.OrderNumber, &s.DispatchDueAt, &s.DispatchEstimate, &originsJSON,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan supplier shipment: %w", err)
 		}
 
 		_ = json.Unmarshal(addressJSON, &s.ShippingAddress)
+		if err := json.Unmarshal(originsJSON, &s.OriginWarehouses); err != nil {
+			return nil, fmt.Errorf("decode supplier order origin warehouses: %w", err)
+		}
 		shipments = append(shipments, s)
 	}
 	if shipments == nil {
@@ -170,27 +173,56 @@ func (r *SupplierShipmentRepository) scanShipments(ctx context.Context, query st
 // and optional status, newest first, keyed on (created_at DESC, id DESC).
 // PERF-02 Step 5.
 func (r *SupplierShipmentRepository) GetShipmentsPage(ctx context.Context, supplierID, status string, opts ListPageOptions) (ListPage[domain.SupplierShipment], error) {
-	return r.shipmentsPage(ctx, supplierID, status, "", "", opts)
+	return r.shipmentsPage(ctx, supplierID, status, "", "", "", opts)
 }
 
-func (r *SupplierShipmentRepository) GetSupplierOrderWorkPage(ctx context.Context, supplierID, work, search string, opts ListPageOptions) (ListPage[domain.SupplierShipment], error) {
-	return r.shipmentsPage(ctx, supplierID, "", work, search, opts)
+func (r *SupplierShipmentRepository) GetSupplierOrderWorkPage(ctx context.Context, supplierID, work, search, warehouseID string, opts ListPageOptions) (ListPage[domain.SupplierShipment], error) {
+	return r.shipmentsPage(ctx, supplierID, "", work, search, warehouseID, opts)
 }
 
-func (r *SupplierShipmentRepository) shipmentsPage(ctx context.Context, supplierID, status, work, search string, opts ListPageOptions) (ListPage[domain.SupplierShipment], error) {
+const SupplierOrderUnassignedWarehouse = "unassigned"
+
+// Match the recorded direct fulfillment allocations for the current shipment.
+// Orders may name multiple warehouses but retain one shipment per supplier.
+const supplierShipmentOriginWarehousesSQL = `
+	FROM order_item_origins origin
+	JOIN supplier_warehouses w ON w.id = origin.supplier_warehouse_id AND w.supplier_id = s.supplier_id
+	WHERE origin.order_id = s.order_id AND origin.supplier_id = s.supplier_id
+	  AND origin.origin_type = 'supplier' AND origin.quantity > 0`
+
+func (r *SupplierShipmentRepository) shipmentsPage(ctx context.Context, supplierID, status, work, search, warehouseID string, opts ListPageOptions) (ListPage[domain.SupplierShipment], error) {
 	limit := NormalizeListLimit(opts.Limit)
 	whereClauses, args := shipmentWhereClauses(supplierID, status)
 	deadline := "NULL::timestamptz, false"
 	shipmentStatus := "s.status"
+	originWarehouses := "'[]'::jsonb"
 	if work != "" {
 		whereClauses, args = []string{"s.supplier_id = $1"}, []interface{}{supplierID}
-		shipmentStatus = `CASE WHEN s.status IN ('pending','processing') THEN
+		originWarehouses = `COALESCE((SELECT jsonb_agg(jsonb_build_object('id', warehouse.id, 'name', warehouse.name) ORDER BY warehouse.id)
+			FROM (SELECT DISTINCT w.id, w.name ` + supplierShipmentOriginWarehousesSQL + `) warehouse), '[]'::jsonb)`
+		switch warehouseID {
+		case "":
+		case SupplierOrderUnassignedWarehouse:
+			whereClauses = append(whereClauses, `NOT EXISTS (SELECT 1 `+supplierShipmentOriginWarehousesSQL+`)`)
+		default:
+			whereClauses = append(whereClauses, fmt.Sprintf(`EXISTS (SELECT 1 %s AND w.id = $%d)`, supplierShipmentOriginWarehousesSQL, len(args)+1))
+			args = append(args, warehouseID)
+		}
+		shipmentStatus = `CASE WHEN s.status IN ('pending','processing','ready','stock_issue') THEN
 			CASE WHEN o.status='cancelled' THEN 'cancelled'
 			WHEN o.payment_status IS DISTINCT FROM 'paid' THEN 'awaiting_payment' ELSE s.status END
 			ELSE s.status END`
 		deadline = "CASE WHEN " + supplierOrderReadySQL + " THEN " + supplierDispatchDeadlineSQL("s") + " END, s.dispatch_due_at IS NULL"
-		if work == "ready" || work == "overdue" {
+		if work == "ready" || work == "overdue" || work == "incoming" || work == "packing" || work == "dispatch" {
 			whereClauses = append(whereClauses, supplierOrderReadySQL)
+		}
+		switch work {
+		case "incoming":
+			whereClauses = append(whereClauses, "s.status IN ('pending','stock_issue')")
+		case "packing":
+			whereClauses = append(whereClauses, "s.status = 'processing'")
+		case "dispatch":
+			whereClauses = append(whereClauses, "s.status = 'ready' AND NULLIF(BTRIM(s.tracking_number),'') IS NOT NULL")
 		}
 		if work == "overdue" {
 			whereClauses = append(whereClauses, supplierDispatchDeadlineSQL("s")+" < now()")
@@ -232,12 +264,12 @@ func (r *SupplierShipmentRepository) shipmentsPage(ctx context.Context, supplier
 			s.id, s.order_id, s.supplier_id, s.shipping_address, s.customer_phone, s.customer_name,
 			s.carrier, s.tracking_number, s.shipped_at, s.delivered_at, %s, s.supplier_notes,
 			s.created_at, s.updated_at,
-			COALESCE(o.order_number, ''), %s
+			COALESCE(o.order_number, ''), %s, %s
 		FROM supplier_shipments s
 		LEFT JOIN orders o ON s.order_id = o.id
 		%s
 		ORDER BY s.created_at DESC, s.id DESC LIMIT $%d
-	`, shipmentStatus, deadline, whereSQL, len(args)+1)
+	`, shipmentStatus, deadline, originWarehouses, whereSQL, len(args)+1)
 	args = append(args, limit+1)
 	shipments, err := r.scanShipments(ctx, query, args...)
 	if err != nil {
@@ -502,8 +534,8 @@ func (r *SupplierShipmentRepository) UpdateShipmentStatus(ctx context.Context, t
 		  AND (
 			status = $2 OR
 			(status IN ('shipped', 'in_transit') AND $2 IN ('in_transit', 'delivered')) OR
-			(status = 'pending' AND $2 = 'shipped') OR
-			(status IN ('pending', 'processing') AND $2 = 'failed') OR
+			(status = 'ready' AND $2 IN ('shipped','in_transit','delivered')) OR
+			(status IN ('pending', 'processing', 'ready') AND $2 = 'failed') OR
 			-- Critic fix (Phase 2, fix 1): a carrier failure realistically
 			-- arrives AFTER dispatch, when the shipment is shipped /
 			-- in_transit. Without this leg a failed webhook for an
@@ -519,6 +551,12 @@ func (r *SupplierShipmentRepository) UpdateShipmentStatus(ctx context.Context, t
 		return nil, err
 	}
 
+	orderShipped := false
+	if !alreadyPhysical && (status == "shipped" || status == "in_transit" || status == "delivered") {
+		if orderShipped, err = updateDirectOrderShippedTx(ctx, tx, orderID, trackingNumber); err != nil {
+			return nil, err
+		}
+	}
 	failureActivated := false
 	if status == "failed" {
 		if failureActivated, err = applyCarrierFailureHoldTx(ctx, tx, orderID); err != nil {
@@ -527,6 +565,9 @@ func (r *SupplierShipmentRepository) UpdateShipmentStatus(ctx context.Context, t
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
+	}
+	if orderShipped {
+		r.notifyDirectOrderShipped(ctx, orderID, trackingNumber)
 	}
 	if failureActivated {
 		notifyCarrierFailed(ctx, r.db, orderID)
@@ -558,19 +599,21 @@ type SupplierWarehouseOrderItem struct {
 	Quantity      int    `json:"quantity"`
 	WholesaleCost int64  `json:"wholesaleCost"`
 	LineTotal     int64  `json:"lineTotal"`
+	ImageURL      string `json:"imageUrl,omitempty"`
 }
 
 // SupplierWarehouseOrder is a paid order fulfilled from the central
 // warehouse that contains at least one of the caller's products.
 type SupplierWarehouseOrder struct {
-	OrderID     string                       `json:"orderId"`
-	OrderNumber string                       `json:"orderNumber"`
-	Status      string                       `json:"status"`
-	Province    string                       `json:"province"`
-	City        string                       `json:"city"`
-	CreatedAt   time.Time                    `json:"createdAt"`
-	Items       []SupplierWarehouseOrderItem `json:"items"`
-	ItemsTotal  int64                        `json:"itemsTotal"`
+	OrderID        string                       `json:"orderId"`
+	OrderNumber    string                       `json:"orderNumber"`
+	Status         string                       `json:"status"`
+	Province       string                       `json:"province"`
+	City           string                       `json:"city"`
+	CreatedAt      time.Time                    `json:"createdAt"`
+	Items          []SupplierWarehouseOrderItem `json:"items"`
+	ItemsTotal     int64                        `json:"itemsTotal"`
+	TrackingNumber string                       `json:"trackingNumber,omitempty"`
 }
 
 // Only the warehouse-origin units of the supplier's own lines are visible.
@@ -587,21 +630,42 @@ const supplierWarehouseLinesSQL = `
 	) warehouse ON warehouse.quantity > 0 AND warehouse.quantity <= oi.quantity
 `
 
-func (r *SupplierShipmentRepository) GetSupplierWarehouseOrders(ctx context.Context, supplierID string, limit, offset int) ([]SupplierWarehouseOrder, int, error) {
+func (r *SupplierShipmentRepository) GetSupplierWarehouseOrders(ctx context.Context, supplierID string, limit, offset int, work ...string) ([]SupplierWarehouseOrder, int, error) {
 	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, 0, err
 	}
 	defer tx.Rollback()
-	const visible = `FROM orders o WHERE o.payment_status='paid'
+	const registered = `NULLIF(to_jsonb(o)->>'warehouse_carrier_tracking','') IS NOT NULL`
+	const requiresReview = `o.status IN ('pending','processing') AND COALESCE(to_jsonb(o)->>'warehouse_stock_review','pending') <> 'verified'`
+	visible := `FROM orders o WHERE o.payment_status='paid'
 		AND EXISTS (SELECT 1 ` + supplierWarehouseLinesSQL + ` WHERE oi.order_id=o.id)`
+	if len(work) > 0 {
+		switch work[0] {
+		case "incoming":
+			visible += " AND (" + requiresReview + ")"
+		case "packing":
+			visible += " AND (o.status='picked' OR (o.status='packed' AND NOT (" + registered + ")))"
+		case "dispatch":
+			visible += " AND o.status='packed' AND (" + registered + ")"
+		case "shipped":
+			visible += " AND o.status IN ('shipped','delivered','delivered_unconfirmed','delivered_confirmed')"
+		}
+	}
 	var total int
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) "+visible, supplierID).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count supplier warehouse orders: %w", err)
 	}
 
 	rows, err := tx.QueryContext(ctx, `
-		SELECT o.id, o.order_number, o.status, o.customer_province, o.customer_city, o.created_at
+		SELECT o.id, o.order_number, CASE
+			WHEN o.status='packed' AND (`+registered+`) THEN 'ready'
+			WHEN (`+requiresReview+`) AND to_jsonb(o)->>'warehouse_stock_review'='shortage' THEN 'stock_issue'
+			WHEN (`+requiresReview+`) THEN 'pending'
+			WHEN o.status='pending' THEN 'processing'
+			ELSE o.status END,
+		o.customer_province, o.customer_city, o.created_at,
+		COALESCE(NULLIF(to_jsonb(o)->>'warehouse_carrier_tracking',''), to_jsonb(o)->>'tracking_number', '')
 		`+visible+`
 		ORDER BY o.created_at DESC, o.id DESC
 		LIMIT $2 OFFSET $3
@@ -616,7 +680,7 @@ func (r *SupplierShipmentRepository) GetSupplierWarehouseOrders(ctx context.Cont
 	positions := make(map[string]int)
 	for rows.Next() {
 		var o SupplierWarehouseOrder
-		if err := rows.Scan(&o.OrderID, &o.OrderNumber, &o.Status, &o.Province, &o.City, &o.CreatedAt); err != nil {
+		if err := rows.Scan(&o.OrderID, &o.OrderNumber, &o.Status, &o.Province, &o.City, &o.CreatedAt, &o.TrackingNumber); err != nil {
 			return nil, 0, fmt.Errorf("scan supplier warehouse order: %w", err)
 		}
 		o.Items = []SupplierWarehouseOrderItem{}
@@ -630,7 +694,7 @@ func (r *SupplierShipmentRepository) GetSupplierWarehouseOrders(ctx context.Cont
 	if len(ids) > 0 {
 		itemRows, err := tx.QueryContext(ctx, `
 			SELECT oi.order_id, oi.product_id, COALESCE(NULLIF(oi.product_title_snapshot,''), p.title), warehouse.quantity, oi.wholesale_cost, oi.id::text,
-			       COALESCE(oi.variant_id::text,''), COALESCE(oi.variant_name,''), COALESCE(oi.variant_spnc,'')
+			       COALESCE(oi.variant_id::text,''), COALESCE(oi.variant_name,''), COALESCE(oi.variant_spnc,''), COALESCE(to_jsonb(p)->>'image_url','')
 			`+supplierWarehouseLinesSQL+`
 			WHERE oi.order_id = ANY($2::text[])
 			ORDER BY oi.id
@@ -641,7 +705,7 @@ func (r *SupplierShipmentRepository) GetSupplierWarehouseOrders(ctx context.Cont
 		for itemRows.Next() {
 			var item SupplierWarehouseOrderItem
 			var orderID string
-			if err := itemRows.Scan(&orderID, &item.ProductID, &item.ProductTitle, &item.Quantity, &item.WholesaleCost, &item.OrderItemID, &item.VariantID, &item.VariantName, &item.VariantSPNC); err != nil {
+			if err := itemRows.Scan(&orderID, &item.ProductID, &item.ProductTitle, &item.Quantity, &item.WholesaleCost, &item.OrderItemID, &item.VariantID, &item.VariantName, &item.VariantSPNC, &item.ImageURL); err != nil {
 				itemRows.Close()
 				return nil, 0, fmt.Errorf("scan supplier warehouse order item: %w", err)
 			}

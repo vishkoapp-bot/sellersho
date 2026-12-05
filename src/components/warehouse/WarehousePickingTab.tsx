@@ -36,6 +36,7 @@ interface ServerPickOrder {
   fulfillmentMethod?: string;
   totalAmount?: number;
   status: string;
+  stockReview?: 'pending' | 'verified' | 'shortage';
   items?: ServerPickItem[];
 }
 
@@ -176,6 +177,23 @@ export const WarehousePickingTab: React.FC<Props> = ({ onGoToPacking }) => {
     }
   };
 
+  const reviewStock = async (order: ServerPickOrder, shortage: boolean) => {
+    if (submitting.current) return;
+    submitting.current = true;
+    setBusyId(order.id);
+    try {
+      const { success: recorded } = await apiRequest<{ success: boolean }>(`/warehouse/orders/${encodeURIComponent(order.id)}/${shortage ? 'shortage' : 'verify-stock'}`, { method: 'POST', auth: true });
+      if (!recorded) throw new Error('نتیجهٔ بررسی موجودی ثبت نشد.');
+      setOrders(current => current.map(entry => entry.id === order.id ? { ...entry, stockReview: shortage ? 'shortage' : 'verified' } : entry));
+      success(shortage ? 'مغایرت ثبت شد. بعد از اصلاح موجودی، سفارش را دوباره بررسی کنید.' : 'موجودی تأیید شد. سفارش آمادهٔ جمع‌آوری است.');
+    } catch (cause) {
+      error(cause instanceof Error ? cause.message : 'ثبت بررسی موجودی انجام نشد.');
+    } finally {
+      submitting.current = false;
+      setBusyId(null);
+    }
+  };
+
   const firstOrderId = orders.find(order => order.status === 'picking')?.id ?? orders[0]?.id;
   return <div className="space-y-4 pb-6">
     <SupplierSectionHeading title="جمع‌آوری سفارش" icon={<ScanLine />} description="سفارش را باز کنید و اقلام را از جایگاه‌های ثبت‌شده بردارید."
@@ -188,18 +206,19 @@ export const WarehousePickingTab: React.FC<Props> = ({ onGoToPacking }) => {
       <p className="text-sm font-bold text-brand-deep">{nf.format(orders.length)} سفارش در صف</p>
       <div className="space-y-3">
         {orders.map(order => <PickingOrderCard key={order.id} order={order} initiallyOpen={order.id === firstOrderId}
-          busy={!!busyId} submitting={busyId === order.id} onStart={() => void startPicking(order)} onComplete={() => void completePicking(order)} />)}
+          busy={!!busyId} submitting={busyId === order.id} onReview={shortage => void reviewStock(order, shortage)} onStart={() => void startPicking(order)} onComplete={() => void completePicking(order)} />)}
       </div>
       <PickingRoutePlanner orderIds={orders.map(order => order.id)} />
     </> : <SupplierEmptyState icon={<ScanLine />} title="سفارشی در صف جمع‌آوری وجود ندارد." />)}
   </div>;
 };
 
-function PickingOrderCard({ order, initiallyOpen, busy, submitting, onStart, onComplete }: {
+function PickingOrderCard({ order, initiallyOpen, busy, submitting, onReview, onStart, onComplete }: {
   order: ServerPickOrder;
   initiallyOpen: boolean;
   busy: boolean;
   submitting: boolean;
+  onReview: (shortage: boolean) => void;
   onStart: () => void;
   onComplete: () => void;
 }) {
@@ -210,6 +229,7 @@ function PickingOrderCard({ order, initiallyOpen, busy, submitting, onStart, onC
     setVerified(current => current[id] === checked ? current : { ...current, [id]: checked });
   }, []);
   const picking = order.status === 'picking';
+  const needsStockCheck = !picking && (order.stockReview ? order.stockReview !== 'verified' : order.status === 'pending');
   const outstandingChecks = picking && order.items?.some(item => item.orderItemId && !verified[item.orderItemId]);
   return <details name="warehouse-picking-orders" open={open} onToggle={event => {
     const nextOpen = event.currentTarget.open;
@@ -223,7 +243,7 @@ function PickingOrderCard({ order, initiallyOpen, busy, submitting, onStart, onC
       </span>
       <span className="flex items-center gap-2">
         <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${picking ? 'bg-brand-soft text-brand-deep' : 'bg-slate-100 text-slate-700'}`}>
-          {picking ? 'در حال جمع‌آوری' : 'در انتظار جمع‌آوری'}
+          {picking ? 'در حال جمع‌آوری' : order.stockReview === 'shortage' && !picking ? 'مغایرت موجودی' : needsStockCheck ? 'ورودی · بررسی موجودی' : 'در انتظار جمع‌آوری'}
         </span>
         <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-brand-deep group-open:rotate-180" />
       </span>
@@ -243,18 +263,20 @@ function PickingOrderCard({ order, initiallyOpen, busy, submitting, onStart, onC
             {item.variantSpnc && <bdi className="font-mono text-xs" dir="ltr">{item.variantSpnc}</bdi>}
             {item.fulfillmentMethod === 'supplier_direct' && <span>ارسال مستقیم تأمین‌کننده</span>}
           </div>
-          {item.orderItemId ? <PickingUnitChecklist orderItemId={item.orderItemId} allocatedCodes={item.warehouseUnitCodes} onChecked={verifyLine} />
-            : <p className="text-slate-600">{QUANTITY_ONLY_NOTE}</p>}
+          {picking && (item.orderItemId ? <PickingUnitChecklist orderItemId={item.orderItemId} allocatedCodes={item.warehouseUnitCodes} onChecked={verifyLine} />
+            : <p className="text-slate-600">{QUANTITY_ONLY_NOTE}</p>)}
         </li>)}
       </ul> : <p className="text-sm text-slate-600">قلمی برای این سفارش نمایش داده نشده است.</p>}
       {typeof order.totalAmount === 'number' && <p className="text-sm text-slate-600">مبلغ سفارش <strong>{nf.format(Math.round(order.totalAmount))} تومان</strong></p>}
       {outstandingChecks && <p className="text-sm text-slate-600">برای ثبت پایان جمع‌آوری، کد همهٔ واحدهای فهرست را بررسی و علامت بزنید.</p>}
-      <button type="button" onClick={picking ? onComplete : onStart} disabled={busy || outstandingChecks}
+      {needsStockCheck && <p className="text-sm text-slate-600">تعداد واقعی اقلام را با این فهرست تطبیق دهید و نتیجه را ثبت کنید.</p>}
+      <button type="button" onClick={picking ? onComplete : needsStockCheck ? () => onReview(false) : onStart} disabled={busy || outstandingChecks || (needsStockCheck && !order.items?.length)}
         className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-deep px-4 py-2 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-60 sm:w-auto">
         {picking ? <CheckCircle2 aria-hidden="true" className="size-4" /> : <ScanLine aria-hidden="true" className="size-4" />}
-        {submitting ? 'در حال ثبت…' : picking ? 'پایان جمع‌آوری' : 'شروع جمع‌آوری'}
+        {submitting ? 'در حال ثبت…' : picking ? 'پایان جمع‌آوری' : needsStockCheck ? 'تأیید موجودی' : 'شروع جمع‌آوری'}
         {picking && !submitting && <ArrowLeft aria-hidden="true" className="size-4" />}
       </button>
+      {needsStockCheck && <button type="button" disabled={busy} onClick={() => onReview(true)} className="min-h-11 rounded-xl border border-rose-200 px-3 text-sm font-bold text-rose-800">گزارش مغایرت موجودی</button>}
     </div>}
   </details>;
 }

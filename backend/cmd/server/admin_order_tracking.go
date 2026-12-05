@@ -9,6 +9,10 @@ import (
 )
 
 func handleAdminOrderTracking(w http.ResponseWriter, r *http.Request, orderRepo *repository.OrderRepository) {
+	serveAdminOrderTracking(w, r, orderRepo, "")
+}
+
+func serveAdminOrderTracking(w http.ResponseWriter, r *http.Request, orderRepo *repository.OrderRepository, supplierID string) {
 	if !t01MethodOnly(w, r, http.MethodGet) {
 		return
 	}
@@ -22,7 +26,19 @@ func handleAdminOrderTracking(w http.ResponseWriter, r *http.Request, orderRepo 
 		normalized := normalizePersianDigits(search)
 		references = []string{search, normalized, strings.ToUpper(search), strings.ToUpper(normalized)}
 	}
-	page, err := orderRepo.ListAdminOrderTracking(r.Context(), opts, r.URL.Query().Get("status"), references)
+	query := r.URL.Query()
+	subset, shipmentStatus := query.Get("subset"), query.Get("shipmentStatus")
+	if supplierID != "" && ((subset != "" && subset != "paid" && subset != "direct") || len(shipmentStatus) > 50 || (shipmentStatus != "" && subset != "direct")) {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "فیلتر ارسال معتبر نیست."})
+		return
+	}
+	var page repository.ListPage[repository.AdminTrackedOrder]
+	if supplierID == "" {
+		page, err = orderRepo.ListAdminOrderTracking(r.Context(), opts, query.Get("status"), references)
+	} else {
+		page, err = orderRepo.ListAdminSupplierOrderTracking(r.Context(), opts, query.Get("status"), references,
+			repository.AdminSupplierOrderScope{ID: supplierID, Subset: subset, ShipmentStatus: shipmentStatus})
+	}
 	switch {
 	case isInvalidCursorError(err):
 		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "صفحهٔ سفارش‌ها معتبر نیست."})

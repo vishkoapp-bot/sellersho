@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 
-export function SupplierDialog({ titleId, descriptionId, onDismiss, wide, surface, children }: {
+export function SupplierDialog({ titleId, descriptionId, onDismiss, wide, surface, placement, children }: {
   titleId: string;
   descriptionId?: string;
   onDismiss?: () => void;
   wide?: boolean;
   surface?: 'brand';
+  placement?: 'navigation';
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -23,7 +24,9 @@ export function SupplierDialog({ titleId, descriptionId, onDismiss, wide, surfac
   return (
     <dialog ref={ref} aria-labelledby={titleId} aria-describedby={descriptionId} dir="rtl"
       onCancel={event => { event.preventDefault(); event.stopPropagation(); onDismiss?.(); }}
-      className={`m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] overflow-y-auto overscroll-contain rounded-[22px] border p-4 text-slate-900 shadow-2xl backdrop:bg-slate-950/55 sm:p-5 ${surface === 'brand' ? 'border-brand-border bg-brand-bg' : 'border-[color:var(--panel-dialog-border,#e6e2f0)] bg-white'} ${wide ? 'max-w-2xl' : 'max-w-md'}`}>
+      className={`panel-dialog-theme overflow-y-auto overscroll-contain text-slate-900 ${placement === 'navigation'
+        ? 'panel-navigation-dialog bg-white'
+        : `m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] rounded-[var(--ui-surface-radius,12px)] border p-4 shadow-xl backdrop:bg-slate-950/55 sm:p-5 ${surface === 'brand' ? 'border-brand-border bg-brand-bg' : 'border-[color:var(--panel-dialog-border,#e6e2f0)] bg-white'} ${wide ? 'max-w-2xl' : 'max-w-md'}`}`}>
       {children}
     </dialog>
   );

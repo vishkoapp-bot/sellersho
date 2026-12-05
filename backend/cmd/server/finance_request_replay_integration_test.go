@@ -9,7 +9,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/domain"
@@ -87,12 +86,26 @@ func TestSellerFinanceCommandReplay(t *testing.T) {
 				t.Fatalf("service recovery changed original acknowledgment: %s / %s", first.Body.String(), second.Body.String())
 			}
 			if tc.action == "services" {
-				statement, err := fin.GetStoreStatement(ctx, storeID, time.Now().UTC().Format("2006-01"))
+				// Statement periods use Tehran midnight. Read the recorded event
+				// months so the assertion also works across a month boundary.
+				var debitMonth, creditMonth string
+				if err := db.QueryRow(`
+					SELECT to_char(p.created_at AT TIME ZONE 'Asia/Tehran', 'YYYY-MM'),
+					       to_char(b.released_at AT TIME ZONE 'Asia/Tehran', 'YYYY-MM')
+					FROM seller_service_purchases p JOIN referral_bonuses b ON b.referrer_store_id=p.store_id
+					WHERE p.store_id=$1`, storeID).Scan(&debitMonth, &creditMonth); err != nil {
+					t.Fatal(err)
+				}
+				statement, err := fin.GetStoreStatement(ctx, storeID, debitMonth)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if statement.TotalDebit != 890000 || statement.TotalCredit != 20000000 || statement.ClosingAvailable != 19110000 {
+				if statement.TotalDebit != 890000 || statement.OpeningAvailable+statement.TotalCredit != 20000000 || statement.ClosingAvailable != 19110000 {
 					t.Fatalf("migrated statement %+v", statement)
+				}
+				creditStatement, err := fin.GetStoreStatement(ctx, storeID, creditMonth)
+				if err != nil || creditStatement.TotalCredit != 20000000 {
+					t.Fatalf("referral credit missing from its statement period: %+v (%v)", creditStatement, err)
 				}
 			}
 

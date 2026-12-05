@@ -1,5 +1,7 @@
 @import "vazirmatn/Vazirmatn-Variable-font-face.css";
 @import "tailwindcss";
+@import "./components/common/ui-foundation.css";
+@import "./components/common/business-overview.css";
 @import "./components/central-store.css";
 @import "./components/views/product/centralPdp.css";
 
@@ -74,6 +76,13 @@
 body:has([data-panel-workspace]) [data-toast-stack] {
   top: auto;
   bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+@media (width < 64rem) {
+  body:has([data-checkout-scope]) [data-toast-stack] {
+    top: max(5.5rem, calc(env(safe-area-inset-top) + 4.5rem));
+    bottom: auto;
+  }
 }
 
 /* Custom Scrollbars */

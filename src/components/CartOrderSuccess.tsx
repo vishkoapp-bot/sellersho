@@ -9,7 +9,7 @@ import { CheckCircle2, Truck, Copy, Printer, ReceiptText } from 'lucide-react';
 interface CartOrderSuccessProps {
   order: Order;
   recovered?: boolean;
-  onClose: () => void;
+  onClose: (afterClose?: () => void) => void;
 }
 
 export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClose, recovered = false }) => {
@@ -57,7 +57,7 @@ export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClo
             ? 'نحوهٔ پرداخت از طرف فروشگاه اعلام می‌شود. وضعیت سفارش و پرداخت را در «سفارش‌های من» دنبال کنید.'
             : 'جزئیات و آخرین وضعیت ارسال سفارش را در «سفارش‌های من» ببینید.'}
         </p>
-        <button type="button" onClick={() => { onClose(); setActiveView('customer_orders'); }}
+        <button type="button" onClick={() => onClose(() => setActiveView('customer_orders'))}
           className="no-print mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--checkout-accent,_#4a33d8)] px-4 text-sm font-bold text-white hover:brightness-90 sm:w-auto">
           <ReceiptText className="size-4" aria-hidden="true" />
           مشاهدهٔ سفارش‌های من
@@ -130,13 +130,13 @@ export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClo
           چاپ رسید سفارش
         </button>
         {order.trackingCode && (
-          <button type="button" onClick={() => { onClose(); setIsTrackingModalOpen(true); }}
+          <button type="button" onClick={() => onClose(() => setIsTrackingModalOpen(true))}
             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold hover:bg-slate-100">
             <Truck className="size-4" aria-hidden="true" />
             رهگیری مرسوله
           </button>
         )}
-        <button type="button" onClick={onClose} className="min-h-11 px-3 text-sm font-bold text-slate-700 hover:underline">
+        <button type="button" onClick={() => onClose()} className="min-h-11 px-3 text-sm font-bold text-slate-700 hover:underline">
           بازگشت به فروشگاه
         </button>
       </div>

@@ -629,7 +629,8 @@ func TestFIN011PayoutThenReturnGoesNegative(t *testing.T) {
 	if _, err := finRepo.RequestOwnedStorePayout(ctx, refOwner, refStore, "IR820170000000123456789012", "بانک ملی", 1); err == nil {
 		t.Errorf("G-10: second payout succeeded on a negative balance (must be rejected)")
 	}
-	stmt, err := finRepo.GetStoreStatement(ctx, refStore, time.Now().Format("2006-01"))
+	month, _, _, _ := fin009Months()
+	stmt, err := finRepo.GetStoreStatement(ctx, refStore, month)
 	if err != nil {
 		t.Fatalf("GetStoreStatement: %v", err)
 	}

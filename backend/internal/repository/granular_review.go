@@ -275,8 +275,8 @@ func (r *SupplierRepository) SaveFieldReview(ctx context.Context, id, actor stri
 	}
 	defer tx.Rollback()
 	var raw []byte
-	var status string
-	if e = tx.QueryRowContext(ctx, `SELECT requested_data,status FROM pending_approvals WHERE id=$1 AND entity_type='proposed_product' FOR UPDATE`, id).Scan(&raw, &status); e != nil {
+	var status, supplier, title string
+	if e = tx.QueryRowContext(ctx, `SELECT requested_data,status,requested_by,title FROM pending_approvals WHERE id=$1 AND entity_type='proposed_product' FOR UPDATE`, id).Scan(&raw, &status, &supplier, &title); e != nil {
 		return e
 	}
 	if status == "approved" {
@@ -295,6 +295,7 @@ func (r *SupplierRepository) SaveFieldReview(ctx context.Context, id, actor stri
 		return err
 	}
 	seen := map[string]bool{}
+	needsCorrectionNotice := false
 	for _, f := range decisions {
 		value, ok := leaves[f.Key]
 		if !ok || seen[f.Key] {
@@ -310,6 +311,7 @@ func (r *SupplierRepository) SaveFieldReview(ctx context.Context, id, actor stri
 		if old, ok := previous[f.Key]; ok && old.Decision == f.Decision && old.Reason == strings.TrimSpace(f.Reason) && old.ValueHash == f.ValueHash {
 			continue
 		}
+		needsCorrectionNotice = needsCorrectionNotice || f.Decision == "rejected"
 		if _, e = tx.ExecContext(ctx, `INSERT INTO proposal_field_reviews(proposal_id,field_key,decision,reason,reviewer_id,value_hash,reviewed_at) VALUES($1,$2,$3,$4,$5,$6,NOW()) ON CONFLICT(proposal_id,field_key) DO UPDATE SET decision=EXCLUDED.decision,reason=EXCLUDED.reason,reviewer_id=EXCLUDED.reviewer_id,value_hash=EXCLUDED.value_hash,reviewed_at=NOW()`, id, f.Key, f.Decision, strings.TrimSpace(f.Reason), actor, f.ValueHash); e != nil {
 			return e
 		}
@@ -330,7 +332,13 @@ func (r *SupplierRepository) SaveFieldReview(ctx context.Context, id, actor stri
 	if _, e = tx.ExecContext(ctx, `UPDATE pending_approvals SET status=$2 WHERE id=$1`, id, nextStatus); e != nil {
 		return e
 	}
-	return tx.Commit()
+	if e = tx.Commit(); e != nil {
+		return e
+	}
+	if needsCorrectionNotice {
+		notifyProposalNeedsCorrection(ctx, r.db, id, title, supplier)
+	}
+	return nil
 }
 func (r *SupplierRepository) ResubmitGranularReview(ctx context.Context, supplier, id string, edits map[string]interface{}) error {
 	tx, e := r.db.BeginTx(ctx, nil)
@@ -378,19 +386,23 @@ func (r *SupplierRepository) ResubmitGranularReview(ctx context.Context, supplie
 	if e = SyncProductDraftSKUsTx(ctx, tx, id, data); e != nil {
 		return e
 	}
-	merged, _ := json.Marshal(data)
-	if _, e = tx.ExecContext(ctx, `UPDATE pending_approvals SET requested_data=$1::jsonb,title=$2,status='pending',rejection_reason=NULL WHERE id=$3`, string(merged), data["title"], id); e != nil {
-		return e
-	}
-	for key, value := range ReviewLeaves(data) {
-		if f, ok := reviews[key]; ok && (f.ValueHash != ReviewValueHash(value) || edits[key] != nil) {
+	leaves := ReviewLeaves(data)
+	nextStatus := "pending"
+	for key, value := range leaves {
+		f, reviewed := reviews[key]
+		if !reviewed {
+			continue
+		}
+		if f.ValueHash != ReviewValueHash(value) || edits[key] != nil {
 			if _, e = tx.ExecContext(ctx, `UPDATE proposal_field_reviews SET decision='pending',reason=NULL,value_hash=NULL WHERE proposal_id=$1 AND field_key=$2`, id, key); e != nil {
 				return e
 			}
+		} else if f.Decision == "rejected" {
+			nextStatus = "rejected"
 		}
 	}
 	for key := range reviews {
-		if _, ok := ReviewLeaves(data)[key]; !ok {
+		if _, ok := leaves[key]; !ok {
 			if _, e = tx.ExecContext(ctx, `DELETE FROM proposal_field_reviews WHERE proposal_id=$1 AND field_key=$2`, id, key); e != nil {
 				return e
 			}
@@ -400,6 +412,10 @@ func (r *SupplierRepository) ResubmitGranularReview(ctx context.Context, supplie
 		if _, e = tx.ExecContext(ctx, `INSERT INTO proposal_review_history(proposal_id,action,field_key,actor_id,actor_role) VALUES($1,'resubmitted',$2,$3,'supplier')`, id, key, supplier); e != nil {
 			return e
 		}
+	}
+	merged, _ := json.Marshal(data)
+	if _, e = tx.ExecContext(ctx, `UPDATE pending_approvals SET requested_data=$1::jsonb,title=$2,status=$4,rejection_reason=NULL WHERE id=$3`, string(merged), data["title"], id, nextStatus); e != nil {
+		return e
 	}
 	return tx.Commit()
 }

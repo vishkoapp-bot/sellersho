@@ -9,9 +9,12 @@ import {
   canonicalSectionKey,
   resolveTemplateConfig,
   sectionKey,
+  storefrontProducts,
 } from '../storefront/templates/templateTypes';
+import { groupProductsByCategory } from '../storefront/templates/StoreSections';
 import type {
   TemplateBanner,
+  TemplateCategoryOverride,
   TemplateConfig,
   TemplateCustom,
   TemplateFaqItem,
@@ -28,14 +31,17 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, LayoutTemplate, Plus, Trash
 // config (sections order/visibility + every section's content) and sees it
 // live in the device emulator; nothing reaches the storefront until
 // «ذخیره و انتشار». The draft autosaves to localStorage per store+template
-// and is restored on load; publishing clears it. Template switching still
-// applies immediately (persisted via updateSellerStoreTemplate): the
-// seller's saved content (custom) and the current effective accent carry
-// over, and the new template's blueprint supplies the section lineup.
+// and is restored on load; publishing clears it.
 
 type CustomBag = TemplateCustom & Record<string, unknown>;
+type SavedAppearance = TemplateConfig & { templateProfiles?: Record<string, TemplateConfig> };
 
 const draftStorageKey = (slug: string, templateId: string) => `tpl-draft:${slug}:${templateId}`;
+const activeDraftKey = (slug: string) => `tpl-active-draft:${slug}`;
+
+function readActiveDraft(slug: string): string | null {
+  try { return window.localStorage.getItem(activeDraftKey(slug)); } catch { return null; }
+}
 
 function readStoredDraft(slug: string, templateId: string): TemplateConfig | null {
   try {
@@ -51,6 +57,7 @@ function readStoredDraft(slug: string, templateId: string): TemplateConfig | nul
 function clearStoredDraft(slug: string, templateId: string) {
   try {
     window.localStorage.removeItem(draftStorageKey(slug, templateId));
+    window.localStorage.removeItem(activeDraftKey(slug));
   } catch {
     // storage unavailable: the in-memory draft still works.
   }
@@ -72,8 +79,8 @@ const TextField: React.FC<{
   onChange: (value: string) => void;
   ltr?: boolean;
 }> = ({ label, value, onChange, ltr }) => (
-  <div>
-    <label className={labelCls}>{label}</label>
+  <label className="block">
+    <span className={labelCls}>{label}</span>
     <input
       type="text"
       value={value}
@@ -81,23 +88,36 @@ const TextField: React.FC<{
       onChange={(e) => onChange(e.target.value)}
       className={inputCls}
     />
-  </div>
+  </label>
 );
+
+function ImageField(props: { label: string; value: string; onChange: (value: string) => void }) {
+  const url = props.value.trim();
+  return (
+    <div className="space-y-2">
+      <TextField {...props} ltr />
+      {(/^(?:https?:\/\/|\/(?![\\/]))/i.test(url)) &&
+        <img key={url} src={url} alt={`پیش‌نمایش ${props.label}`} loading="lazy"
+          className="max-h-28 max-w-full rounded-lg border border-slate-200 object-contain"
+          onError={e => { e.currentTarget.hidden = true; }} />}
+    </div>
+  );
+}
 
 const TextAreaField: React.FC<{
   label: string;
   value: string;
   onChange: (value: string) => void;
 }> = ({ label, value, onChange }) => (
-  <div>
-    <label className={labelCls}>{label}</label>
+  <label className="block">
+    <span className={labelCls}>{label}</span>
     <textarea
       value={value}
       rows={3}
       onChange={(e) => onChange(e.target.value)}
       className={`${inputCls} leading-6 resize-y`}
     />
-  </div>
+  </label>
 );
 
 const NumberField: React.FC<{
@@ -107,8 +127,8 @@ const NumberField: React.FC<{
   max?: number;
   onChange: (value: number | undefined) => void;
 }> = ({ label, value, min, max, onChange }) => (
-  <div>
-    <label className={labelCls}>{label}</label>
+  <label className="block">
+    <span className={labelCls}>{label}</span>
     <input
       type="number"
       value={typeof value === 'number' ? value : ''}
@@ -130,7 +150,7 @@ const NumberField: React.FC<{
       }}
       className={inputCls}
     />
-  </div>
+  </label>
 );
 
 const ToggleField: React.FC<{
@@ -217,7 +237,7 @@ export const SellerTemplateTab: React.FC = () => {
   const { slug, id: storeId } = currentStore;
   const [templates, setTemplates] = useState<StoreTemplate[]>([]);
   const [savedRecord, setSavedRecord] = useState<SellerStoreTemplate | null>(null);
-  const [savedConfig, setSavedConfig] = useState<TemplateConfig>({});
+  const [savedConfig, setSavedConfig] = useState<SavedAppearance>({});
   const [selectedId, setSelectedId] = useState<string>('tpl-modern-1');
   const [draft, setDraft] = useState<TemplateConfig | null>(null);
   const [dirty, setDirty] = useState<boolean>(false);
@@ -226,8 +246,6 @@ export const SellerTemplateTab: React.FC = () => {
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [confirmId, setConfirmId] = useState<string | null>(null);
-  const [applying, setApplying] = useState<boolean>(false);
   const [publishing, setPublishing] = useState<boolean>(false);
 
   // Preview data mirrors SellerStorefrontView: a dropshipper's
@@ -275,15 +293,17 @@ export const SellerTemplateTab: React.FC = () => {
         if (!Array.isArray(list) || saved?.storeId !== storeId || typeof saved.templateId !== 'string') {
           throw new Error('Invalid storefront appearance response');
         }
-        const config = (saved.templateConfig ?? {}) as TemplateConfig;
+        const config = (saved.templateConfig ?? {}) as SavedAppearance;
         const id = saved.templateId || list[0]?.id;
         setTemplates(list);
         if (!id) return;
-        const stored = readStoredDraft(slug, id);
+        const activeDraft = readActiveDraft(slug);
+        const previewId = list.some(template => template.id === activeDraft) ? activeDraft! : id;
+        const stored = readStoredDraft(slug, previewId);
         setSavedRecord(saved);
         setSavedConfig(config);
-        setSelectedId(id);
-        setDraft(resolveTemplateConfig(id, stored || config));
+        setSelectedId(stored ? previewId : id);
+        setDraft(resolveTemplateConfig(stored ? previewId : id, stored || config));
         setDirty(!!stored);
         setExpandedKeys({});
         if (stored) setNotice('پیش‌نویس ذخیره‌نشده‌ات برگردانده شد؛ برای دیده‌شدن در فروشگاه، آن را منتشر کن.');
@@ -303,6 +323,7 @@ export const SellerTemplateTab: React.FC = () => {
     if (!draft || !dirty) return;
     try {
       window.localStorage.setItem(draftStorageKey(slug, selectedId), JSON.stringify(draft));
+      window.localStorage.setItem(activeDraftKey(slug), selectedId);
     } catch {
       // storage full/blocked: keep editing in memory.
     }
@@ -312,9 +333,11 @@ export const SellerTemplateTab: React.FC = () => {
   const effectiveAccent = accent || resolveTemplateAccent(selectedId);
   const shownTemplateId = savedRecord?.templateId || selectedId;
   const currentName = templates.find((t) => t.id === shownTemplateId)?.name || shownTemplateId;
+  const previewName = templates.find((t) => t.id === selectedId)?.name || selectedId;
   const sections: TemplateSection[] =
     draft && Array.isArray(draft.sections) ? (draft.sections as TemplateSection[]) : [];
   const custom: CustomBag = (draft?.custom || {}) as CustomBag;
+  const previewProducts = currentStore.ownerType === 'dropshipper' ? scopedProducts ?? [] : products;
 
   const touch = (next: TemplateConfig) => {
     setDraft(next);
@@ -346,12 +369,15 @@ export const SellerTemplateTab: React.FC = () => {
   };
 
   const handlePublish = async () => {
-    if (!draft || publishing || applying || confirmId) return;
+    if (!draft || publishing) return;
     setPublishing(true);
     setNotice(null);
     setError(null);
     try {
-      const config: TemplateConfig = { ...draft, accentColor: effectiveAccent };
+      const { templateProfiles, ...previous } = savedConfig;
+      const profiles = { ...templateProfiles, [shownTemplateId]: previous };
+      delete profiles[selectedId];
+      const config: SavedAppearance = { ...draft, templateProfiles: profiles };
       const asRecord = config as unknown as Record<string, unknown>;
       const published = await storeApi.publishSellerStoreTemplate(storeId, {
         templateId: selectedId,
@@ -373,7 +399,9 @@ export const SellerTemplateTab: React.FC = () => {
   };
 
   const handleRevert = () => {
-    setDraft(resolveTemplateConfig(selectedId, savedConfig));
+    setSelectedId(shownTemplateId);
+    setExpandedKeys({});
+    setDraft(resolveTemplateConfig(shownTemplateId, savedConfig));
     setDirty(false);
     clearStoredDraft(slug, selectedId);
     setNotice('تغییرات ذخیره‌نشده کنار گذاشته شد و به نسخه منتشرشده برگشتی.');
@@ -381,39 +409,17 @@ export const SellerTemplateTab: React.FC = () => {
   };
 
   const handleSelectTemplate = (id: string) => {
-    if (id === selectedId || publishing || applying) return;
-    // Live: changing the template applies immediately, after this confirm.
-    setConfirmId(id);
-  };
-
-  const handleConfirmTemplateChange = async () => {
-    if (!confirmId || publishing || applying) return;
-    setApplying(true);
-    setNotice(null);
+    if (id === selectedId || publishing) return;
+    const stored = readStoredDraft(slug, id);
+    const published = id === shownTemplateId ? savedConfig : savedConfig.templateProfiles?.[id];
+    setSelectedId(id);
+    setDraft(resolveTemplateConfig(id, stored || published));
+    setDirty(!!stored || id !== shownTemplateId);
+    setExpandedKeys({});
+    setNotice(id === shownTemplateId ? null : 'در حال ویرایش پیش‌نمایش قالب تازه هستی. ویترین پس از «ذخیره و انتشار» تغییر می‌کند.');
     setError(null);
-    try {
-      // Seller content carries over: the saved custom + current effective
-      // accent seed the new template; its blueprint supplies the lineup.
-      const carry: TemplateConfig = {
-        accentColor: effectiveAccent,
-        custom: (savedConfig.custom || {}) as TemplateCustom,
-      };
-      const asRecord = carry as unknown as Record<string, unknown>;
-      const saved = await storeApi.updateSellerStoreTemplate(storeId, { templateId: confirmId, templateConfig: asRecord });
-      if (saved?.storeId !== storeId || saved.templateId !== confirmId) throw new Error('Invalid template selection response');
-      setSelectedId(confirmId);
-      setSavedConfig(carry);
-      setSavedRecord(saved);
-      const stored = readStoredDraft(slug, confirmId);
-      setDraft(resolveTemplateConfig(confirmId, stored || carry));
-      setDirty(!!stored);
-      setExpandedKeys({});
-      setNotice('قالب فروشگاه تغییر کرد. بخش‌های قالب تازه را ویرایش کن و بعد «ذخیره و انتشار» را بزن.');
-    } catch {
-      setError('تغییر قالب انجام نشد.');
-    } finally {
-      setApplying(false);
-      setConfirmId(null);
+    if (!stored && id === shownTemplateId) {
+      try { window.localStorage.removeItem(activeDraftKey(slug)); } catch {}
     }
   };
 
@@ -444,7 +450,7 @@ export const SellerTemplateTab: React.FC = () => {
       emptyText="اسلایدی ثبت نشده است؛ بدون اسلاید، بنر اصلی از تیتر و تصویر بنر ساخته می‌شود."
       renderFields={(item, update) => (
         <>
-          <TextField label="نشانی تصویر" ltr value={str(item.image)} onChange={(v) => update({ image: v })} />
+          <ImageField label="نشانی تصویر" value={str(item.image)} onChange={(v) => update({ image: v })} />
           <TextField label="تیتر اسلاید" value={str(item.title)} onChange={(v) => update({ title: v })} />
           <TextField label="زیرتیتر اسلاید" value={str(item.subtitle)} onChange={(v) => update({ subtitle: v })} />
           <TextField label="پیوند اسلاید" ltr value={str(item.link)} onChange={(v) => update({ link: v })} />
@@ -462,7 +468,7 @@ export const SellerTemplateTab: React.FC = () => {
       emptyText="بنری ثبت نشده است؛ این بخش تا وقتی بنری با تصویر ثبت نشود در ویترین نمایش داده نمی‌شود."
       renderFields={(item, update) => (
         <>
-          <TextField label="نشانی تصویر" ltr value={str(item.image)} onChange={(v) => update({ image: v })} />
+          <ImageField label="نشانی تصویر" value={str(item.image)} onChange={(v) => update({ image: v })} />
           <TextField label="تیتر بنر" value={str(item.title)} onChange={(v) => update({ title: v })} />
           <TextField label="پیوند بنر" ltr value={str(item.link)} onChange={(v) => update({ link: v })} />
         </>
@@ -476,7 +482,7 @@ export const SellerTemplateTab: React.FC = () => {
       <TextAreaField label="زیرتیتر بنر" value={str(custom.heroSubtitle)} onChange={(v) => setCustom({ heroSubtitle: v })} />
       <TextField label="متن دکمه" value={str(custom.heroCtaText)} onChange={(v) => setCustom({ heroCtaText: v })} />
       <TextField label="پیوند دکمه" ltr value={str(custom.heroCtaLink)} onChange={(v) => setCustom({ heroCtaLink: v })} />
-      <TextField label="تصویر بنر (نشانی)" ltr value={str(custom.heroImage)} onChange={(v) => setCustom({ heroImage: v })} />
+      <ImageField label="تصویر بنر (نشانی)" value={str(custom.heroImage)} onChange={(v) => setCustom({ heroImage: v })} />
       <ToggleField
         label="پخش خودکار اسلایدها"
         checked={custom.heroAutoplay === true}
@@ -501,14 +507,33 @@ export const SellerTemplateTab: React.FC = () => {
       case 'hero':
       case 'heroSlides':
         return heroFields;
-      case 'categoryRail':
+      case 'categoryGrid':
+      case 'categoryRail': {
+        const groups = groupProductsByCategory(storefrontProducts(currentStore, previewProducts), categories);
+        const overrides = Array.isArray(custom.categoryOverrides) ? custom.categoryOverrides : [];
+        const updateCategory = (slug: string, patch: Partial<TemplateCategoryOverride>) => {
+          const entry = overrides.find(item => item.slug === slug);
+          setCustom({ categoryOverrides: [...overrides.filter(item => item.slug !== slug), { ...entry, ...patch, slug }] });
+        };
         return (
           <>
             <TextField label="تیتر دسته‌بندی‌ها" value={str(custom.categoriesTitle)} onChange={(v) => setCustom({ categoriesTitle: v })} />
-            <NumberField label="تعداد دسته‌ها" value={custom.categoriesCount} min={1} max={12} onChange={(v) => setCustom({ categoriesCount: v })} />
-            {selectedId === 'tpl-fashion-1' && <div><p className={labelCls}>تصاویر ورودی مجموعه‌ها</p><p className="text-xs text-slate-500 leading-6 mb-3">سه بنر اول برای ورودی‌های زیر بنر اصلی استفاده می‌شوند. تصویر و پیوند هر بنر قابل تغییر است. در فروشگاه دارای کالا، عنوان‌ها از دسته‌بندی کالاها نمایش داده می‌شوند.</p>{bannersEditor}</div>}
+            <NumberField label="تعداد دسته‌های برجسته" value={custom.categoriesCount} min={1} max={selectedId === 'tpl-fashion-1' && key === 'categoryRail' ? 3 : 12} onChange={(v) => setCustom({ categoriesCount: v })} />
+            {groups.length > 0 && <details className="rounded-xl border border-slate-200 bg-white p-3">
+              <summary className="min-h-8 cursor-pointer text-sm font-bold">عنوان و تصویر هر دسته</summary>
+              {groups.map(group => {
+                const entry = overrides.find(item => item.slug === group.slug);
+                return <div key={group.slug} className="space-y-2 border-t border-slate-100 py-3">
+                  <p className="text-xs font-bold">{group.title}</p>
+                  <TextField label="عنوان نمایشی دسته" value={entry?.label ?? entry?.name ?? ''} onChange={label => updateCategory(group.slug, { label, name: undefined })} />
+                  <ImageField label="نشانی تصویر دسته" value={entry?.image ?? ''} onChange={image => updateCategory(group.slug, { image })} />
+                </div>;
+              })}
+            </details>}
+            {selectedId === 'tpl-fashion-1' && !groups.length && <div><p className={labelCls}>کارت‌های مجموعه برای ویترین بدون کالا</p>{bannersEditor}</div>}
           </>
         );
+      }
       case 'deals':
         return (
           <>
@@ -583,7 +608,7 @@ export const SellerTemplateTab: React.FC = () => {
           <>
             <TextField label="تیتر درباره فروشگاه" value={str(custom.aboutTitle)} onChange={(v) => setCustom({ aboutTitle: v })} />
             <TextAreaField label="متن درباره فروشگاه" value={str(custom.aboutText)} onChange={(v) => setCustom({ aboutText: v })} />
-            <TextField label="تصویر درباره فروشگاه (نشانی)" ltr value={str(custom.aboutImage)} onChange={(v) => setCustom({ aboutImage: v })} />
+            <ImageField label="تصویر درباره فروشگاه (نشانی)" value={str(custom.aboutImage)} onChange={(v) => setCustom({ aboutImage: v })} />
           </>
         );
       case 'testimonials':
@@ -628,10 +653,12 @@ export const SellerTemplateTab: React.FC = () => {
           <>
             <TextField label="تیتر کالکشن" value={str(custom.lookbookTitle)} onChange={(v) => setCustom({ lookbookTitle: v })} />
             <TextField label="زیرتیتر کالکشن" value={str(custom.lookbookSubtitle)} onChange={(v) => setCustom({ lookbookSubtitle: v })} />
-            <TextField label="تصویر کالکشن (نشانی)" ltr value={str(custom.lookbookImage)} onChange={(v) => setCustom({ lookbookImage: v })} />
+            <ImageField label="تصویر کالکشن (نشانی)" value={str(custom.lookbookImage)} onChange={(v) => setCustom({ lookbookImage: v })} />
             <TextField label="پیوند کالکشن" ltr value={str(custom.lookbookLink)} onChange={(v) => setCustom({ lookbookLink: v })} />
           </>
         );
+      case 'collections':
+        return <TextField label="تیتر مجموعه‌ها" value={str(custom.collectionsTitle)} onChange={(v) => setCustom({ collectionsTitle: v })} />;
       case 'campaign':
         return (
           <p className="rounded-xl bg-white border border-slate-200 p-3 text-[11px] leading-6 text-slate-500">
@@ -655,7 +682,8 @@ export const SellerTemplateTab: React.FC = () => {
       <SupplierSectionHeading title="ظاهر فروشگاه" description="رنگ و بخش‌های ویترین را ویرایش کن، پیش‌نمایش را ببین و تغییرات را منتشر کن." icon={<LayoutTemplate />} />
       <div className="space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
         {!loading && draft && <div>
-          <h3 className="text-base font-extrabold text-[#261b41]">قالب فعلی: {currentName}</h3>
+          <h3 className="text-base font-extrabold text-[#261b41]">قالب منتشرشده: {currentName}</h3>
+          {selectedId !== shownTemplateId && <p className="mt-1 text-sm font-bold text-brand-deep">در پیش‌نمایش: {previewName}</p>}
           {blueprint && <p className="mt-1 text-sm leading-6 text-slate-600">{blueprint.tagline}</p>}
         </div>}
         {loading && <p role="status" className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">در حال بارگذاری تنظیمات ظاهر فروشگاه…</p>}
@@ -673,7 +701,7 @@ export const SellerTemplateTab: React.FC = () => {
               دیدن قالب‌ها و تغییر قالب
               <ChevronDown aria-hidden="true" className="size-4 shrink-0 group-open:rotate-180" />
             </summary>
-            <p className="mb-3 text-sm leading-6 text-slate-600">تغییر قالب پس از تأیید بلافاصله اعمال می‌شود. متن‌ها، بنرها و رنگ به قالب تازه منتقل می‌شوند و چیدمان از قالب تازه می‌آید.</p>
+            <p className="mb-3 text-sm leading-6 text-slate-600">قالب را انتخاب و پیش‌نمایش کن. هر قالب رنگ، محتوا و چیدمان خودش را دارد و بعد از انتشار در ویترین نمایش داده می‌شود.</p>
             <div className="grid grid-cols-2 gap-2 pb-3 md:grid-cols-3 xl:grid-cols-5">
               {templates.map((meta) => {
                 const id = meta.id;
@@ -684,7 +712,7 @@ export const SellerTemplateTab: React.FC = () => {
                     key={id}
                     type="button"
                     onClick={() => handleSelectTemplate(id)}
-                    disabled={publishing || applying}
+                    disabled={publishing}
                     aria-pressed={selectedId === id}
                     className={`rounded-2xl border p-3 text-start focus-visible:ring-2 focus-visible:ring-brand ${selectedId === id ? 'border-brand-deep bg-brand-soft' : 'border-slate-200'}`}
                   >
@@ -709,7 +737,7 @@ export const SellerTemplateTab: React.FC = () => {
 
       {!loading && draft && (
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
-          <fieldset disabled={publishing || applying} className="order-2 min-w-0 space-y-3 xl:order-1">
+          <fieldset disabled={publishing} className="min-w-0 space-y-3">
             <div className="space-y-1 rounded-2xl border border-slate-200 bg-white p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor="seller-template-accent" className="text-sm font-bold text-slate-700">رنگ فروشگاه</label>
@@ -794,11 +822,11 @@ export const SellerTemplateTab: React.FC = () => {
             </div>
           </fieldset>
 
-          <div className="order-1 min-w-0 xl:order-2 xl:sticky xl:top-4">
+          <div id="seller-appearance-preview" className="min-w-0 scroll-mt-24 xl:sticky xl:top-4">
             <TemplatePreviewEmulator
               templateId={selectedId}
               store={currentStore}
-              products={currentStore.ownerType === 'dropshipper' ? scopedProducts ?? [] : products}
+              products={previewProducts}
               categories={categories}
               accentColor={effectiveAccent}
               config={{ ...draft, accentColor: effectiveAccent }}
@@ -818,10 +846,11 @@ export const SellerTemplateTab: React.FC = () => {
             <span className="text-[11px] font-bold text-emerald-600">همه تغییرات منتشر شده است</span>
           )}
           <div className="ms-auto flex flex-wrap gap-2">
+            <a href="#seller-appearance-preview" className="inline-flex min-h-11 items-center rounded-xl px-3 text-xs font-bold text-brand-deep hover:bg-brand-soft xl:hidden">دیدن پیش‌نمایش</a>
             <button
               type="button"
               onClick={handleRevert}
-              disabled={!dirty || publishing || applying || !!confirmId}
+              disabled={!dirty || publishing}
               className="min-h-11 rounded-xl bg-slate-100 px-4 text-xs font-bold text-slate-700 hover:bg-slate-200 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40"
             >
               بازگردانی
@@ -829,7 +858,7 @@ export const SellerTemplateTab: React.FC = () => {
             <button
               type="button"
               onClick={handlePublish}
-              disabled={publishing || applying || !!confirmId}
+              disabled={!dirty || publishing}
               className="min-h-11 rounded-xl bg-brand-deep px-4 text-xs font-bold text-white hover:bg-brand-deep/90 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
             >
               {publishing ? 'در حال انتشار…' : 'ذخیره و انتشار'}
@@ -838,34 +867,6 @@ export const SellerTemplateTab: React.FC = () => {
         </div>
       )}
 
-      {confirmId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-900/60 backdrop-blur-xs select-none">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-4 shadow-2xl border border-slate-100 space-y-3 text-xs">
-            <h4 className="font-bold text-slate-900">تغییر قالب</h4>
-            <p className="leading-6 text-slate-600">
-              تنظیمات فعلی‌ات که برای قالب جدید هم کاربرد دارد (مثل رنگ، بنر و متن‌ها) با قالب جدید ذخیره می‌شود؛ فقط تنظیماتی که قالب جدید ندارد کنار گذاشته می‌شوند. ادامه می‌دهید؟
-            </p>
-            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setConfirmId(null)}
-                disabled={applying}
-                className="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl"
-              >
-                انصراف
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmTemplateChange}
-                disabled={applying}
-                className="py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl disabled:opacity-50"
-              >
-                {applying ? 'در حال اعمال…' : 'تغییر قالب'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

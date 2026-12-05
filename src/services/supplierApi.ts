@@ -5,7 +5,7 @@ import type { PrintLabelPayload, PrintUnitsRequest, UnitLabelListResponse } from
 
 export interface SupplierSKUIdentity { variantId?: string; variantName?: string; variantSpnc?: string; }
 export interface SupplierProductVariantDto { id: string; variant_name: string; spnc: string; stock: number; selection?: Record<string,string>; attributes?: Record<string,string>; is_default?: boolean; is_active?: boolean; inventory_mode?: 'legacy'|'tracked'; combination_key?: string; min_cart_qty?: number|null; max_cart_qty?: number|null; supplier_base_cost?: number|null; images?: string[]; image_url?: string | null; weight_grams?: number | null; length_mm?: number | null; width_mm?: number | null; height_mm?: number | null; sale_price?: number | null; sale_from?: string | null; sale_to?: string | null; shipping_class?: string | null; tax_class?: string | null; }
-export interface SupplierOrderItemDto extends SupplierSKUIdentity { orderItemId?: string; productId: string; productTitle: string; quantity: number; }
+export interface SupplierOrderItemDto extends SupplierSKUIdentity { orderItemId?: string; productId: string; productTitle: string; quantity: number; imageUrl?: string; wholesaleCost?: number; lineTotal?: number; saleUnitPrice?: number; }
 
 export interface TapinBoxDto { id: string; title: string; lengthCm: number; widthCm: number; heightCm: number; maxWeightGrams?: number | null; isActive: boolean; sort: number }
 
@@ -101,11 +101,13 @@ export interface SupplierCampaignStatsDto {
 
 export interface SupplierOrderDto {
   items?: SupplierOrderItemDto[];
+  originWarehouses?: { id: string; name: string }[];
   id: string;
   orderId: string;
   orderNumber: string;
   customerName: string;
   customerPhone?: string;
+  shippingAddress?: { province: string; city: string; postalCode: string; address: string };
   status: string;
   statusText: string;
   carrier?: string;
@@ -118,6 +120,7 @@ export interface SupplierOrderDto {
 }
 
 export interface SupplierWarehouseOrderItemDto extends SupplierSKUIdentity {
+  imageUrl?: string;
   orderItemId?: string;
   productId: string;
   productTitle: string;
@@ -127,6 +130,7 @@ export interface SupplierWarehouseOrderItemDto extends SupplierSKUIdentity {
 }
 
 export interface SupplierWarehouseOrderDto {
+  trackingNumber?: string;
   orderId: string;
   orderNumber: string;
   status: string;
@@ -139,6 +143,8 @@ export interface SupplierWarehouseOrderDto {
 
 export interface SupplierProposalDto {
   id: string;
+  product_id?: string;
+  entity_type?: string;
   title: string;
   supplierBaseCost: number;
   barcode?: string;
@@ -286,7 +292,7 @@ export interface SupplierNotification {
   kind: string;
   title: string;
   body: string;
-  payload?: { proposal_id?: string; event?: string; entity_type?: string; product_title?: string };
+  payload?: { proposal_id?: string; product_id?: string; event?: string; entity_type?: string; product_title?: string };
   status: string;
   createdAt: string;
   sentAt?: string;
@@ -483,15 +489,18 @@ export const supplierApi = {
   getCampaignStats: (id: string) => apiRequest<SupplierCampaignStatsDto>(`/supplier/campaigns/${encodeURIComponent(id)}/stats`, { method: 'GET', auth: true }),
   // PERF-02 Step 9: cursor pages (default 50, max 100). The handler
   // still returns `success: true`; orders live under `orders`.
-  getOrders: (params?: { limit?: number; cursor?: string; work?: 'ready' | 'overdue' | 'shipped' | 'delivered'; search?: string }) => {
+  getOrders: (params?: { limit?: number; cursor?: string; work?: 'ready' | 'incoming' | 'packing' | 'dispatch' | 'overdue' | 'shipped' | 'delivered'; search?: string; warehouseId?: string }) => {
     const query = new URLSearchParams();
     if (params?.limit) query.set('limit', String(params.limit));
     if (params?.cursor) query.set('cursor', params.cursor);
     if (params?.work) query.set('work', params.work);
     if (params?.search) query.set('q', params.search);
+    if (params?.warehouseId) query.set('warehouseId', params.warehouseId);
     const suffix = query.toString() ? `?${query}` : '';
     return apiRequest<{ success: boolean; orders: SupplierOrderDto[]; nextCursor: string; hasMore: boolean; limit: number }>(`/supplier/orders${suffix}`, { method: 'GET', auth: true });
   },
+  reportOrderShortage: (id: string) => apiRequest<{ success: boolean; status: string }>(`/supplier/orders/${encodeURIComponent(id)}/shortage`, { method: 'POST', auth: true }),
+  confirmOrderHandover: (id: string) => apiRequest<{ success: boolean; status: string }>(`/supplier/orders/${encodeURIComponent(id)}/handover`, { method: 'POST', auth: true }),
   getOrderAddons: async (orderId: string) => { const r = await apiRequest<any>(`/supplier/orders/${encodeURIComponent(orderId)}/addons`, { method: "GET", auth: true }); return { addons: r.addons || [], total: r.total || 0 }; },
   // FIX 50 — live addons widget (Ql) clients.
   getAddons: async (): Promise<SupplierAddonDto[]> => { const r = await apiRequest<any>('/supplier/addons', { method: 'GET', auth: true }); return r.addons || []; },
@@ -525,7 +534,7 @@ export const supplierApi = {
     return res.blob();
   },
   acceptOrder: (orderId: string) => apiRequest<{ success: boolean; status: string }>(`/supplier/orders/${encodeURIComponent(orderId)}/accept`, { method: 'POST', auth: true, body: JSON.stringify({}) }),
-  getWarehouseOrders: (page = 1, pageSize = 20) => apiRequest<{ success: boolean; orders: SupplierWarehouseOrderDto[]; total: number; page: number; pageSize: number }>(`/supplier/warehouse-orders?page=${page}&pageSize=${pageSize}`, { method: 'GET', auth: true }),
+  getWarehouseOrders: (page = 1, pageSize = 20, work = 'all') => apiRequest<{ success: boolean; orders: SupplierWarehouseOrderDto[]; total: number; page: number; pageSize: number }>(`/supplier/warehouse-orders?page=${page}&pageSize=${pageSize}${work === 'all' ? '' : '&work=' + encodeURIComponent(work)}`, { method: 'GET', auth: true }),
   getReturns: () => apiRequest<SupplierReturnRequestDto[]>('/supplier/returns', { method:'GET', auth:true }),
   requestReturn: (productId:string, quantity:number, collectionMethod:'supplier_collect'|'postal', reason:string, idempotencyKey:string, variantId?:string) => apiRequest<SupplierReturnRequestDto>('/supplier/returns', { method:'POST', auth:true, headers:{'Idempotency-Key':idempotencyKey}, body:JSON.stringify({productId,quantity,collectionMethod,reason,variantId}) }),
   cancelReturn: (returnId:string, reason:string) => apiRequest(`/supplier/returns/${encodeURIComponent(returnId)}/cancel`, { method:'POST', auth:true, headers:{'Idempotency-Key':`cancel-${returnId}`}, body:JSON.stringify({reason}) }),

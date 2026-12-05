@@ -193,6 +193,17 @@ func NewClient(baseURL string) *Client {
 // BaseURL returns the client's API host (no trailing slash).
 func (c *Client) BaseURL() string { return c.baseURL }
 
+func authorizationHeader(token string) string {
+	// Tapin's dashboard can copy a token with its jwt scheme already attached.
+	// Keep accepting existing bare tokens and send exactly one scheme.
+	token = strings.TrimSpace(token)
+	if fields := strings.Fields(token); len(fields) == 2 &&
+		(strings.EqualFold(fields[0], "jwt") || strings.EqualFold(fields[0], "bearer")) {
+		token = fields[1]
+	}
+	return "Bearer " + token
+}
+
 // Call POSTs payload as JSON with the shop token and returns the
 // envelope's entries on success. A non-success envelope status is an
 // *UpstreamError; a transport failure is a plain error (callers map
@@ -210,7 +221,7 @@ func (c *Client) Call(ctx context.Context, token, path string, payload interface
 			return nil, err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Authorization", authorizationHeader(token))
 		// OBS-01 D-09: propagate the request correlation ID so a slow
 		// request can be followed into the provider call. Empty when
 		// the caller runs outside an HTTP request (background jobs
@@ -257,7 +268,7 @@ func (c *Client) GetRaw(ctx context.Context, token, path string) (int, string, [
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Authorization", authorizationHeader(token))
 		// OBS-01 D-09: propagate the request correlation ID (see Call).
 		if id := observability.RequestID(callCtx); id != "" {
 			req.Header.Set("X-Request-ID", id)

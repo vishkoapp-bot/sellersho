@@ -135,6 +135,7 @@ test('outbound handoffs preserve the selected order ID and submit the carrier tr
     if (request.path.endsWith('/pack')) return { success: true, status: 'packed', trackingNumber: 'SYSTEM-1' };
     if (request.path.endsWith('/ready-to-ship')) return { orders: shipped ? [other] : [other, { ...target, trackingCode: 'SYSTEM-1' }] };
     if (request.path.endsWith('/manifests')) return [];
+    if (request.path.endsWith('/register-tracking')) return { success: true };
     if (request.path.endsWith('/ship')) {
       shipped = true;
       return { success: true, status: 'shipped', ...request.body as Record<string, unknown> };
@@ -155,11 +156,13 @@ test('outbound handoffs preserve the selected order ID and submit the carrier tr
     await fillInput(page, 'input[name=trackingNumber]', 'POST-455');
     await page.keyboard.press('Enter');
     assert.ok(!requests.some(request => request.path.endsWith('/ship')));
+    await clickText(page, 'ثبت کد رهگیری');
     await clickText(page, 'ثبت تحویل به شرکت حمل');
     await waitText(page, 'POST-455');
     assert.deepEqual(requests.filter(request => request.method === 'POST').map(request => [request.path, request.body]), [
       ['/api/v1/warehouse/orders/order-target/complete-picking', null],
       ['/api/v1/warehouse/orders/order-target/pack', { weightGrams: 425, boxSize: 'سایز ۲ (۲۰×۱۵×۱۰ سانتی‌متر)' }],
+      ['/api/v1/warehouse/orders/order-target/register-tracking', { carrier: 'پست پیشتاز', trackingNumber: 'POST-455' }],
       ['/api/v1/warehouse/orders/order-target/ship', { carrier: 'پست پیشتاز', trackingNumber: 'POST-455' }],
     ]);
   } finally { await close(); }
@@ -207,7 +210,7 @@ test('shipment receive submits complete scans and exposes the server receipt lin
     if (request.path.endsWith('/warehouse/units/print')) return { units: [label] };
   });
   try {
-    await fillInput(page, 'input[placeholder="کد محموله روی کارتن (اسکن یا تایپ دستی)"]', 'BOX-1');
+    await fillInput(page, '#warehouse-carton-code', 'BOX-1');
     await page.keyboard.press('Enter');
     await fillInput(page, 'input[aria-label="اسکن کد واحد"]', ' d0f91a60-x0001 ');
     await page.keyboard.press('Enter');
@@ -741,7 +744,7 @@ test('picking ticks allocated codes locally and falls back to quantity for a lin
   const fallback = 'کد واحدی برای این قلم ثبت نشده است. تعداد را بررسی کنید.';
   const { page, requests, close } = await open('picking', request => {
     if (request.path === '/api/v1/warehouse/orders/ready-to-pick') {
-      return { orders: [{ id: 'order-1', orderNumber: 'ORDER-1', status: 'ready_to_pick', items: [
+      return { orders: [{ id: 'order-1', orderNumber: 'ORDER-1', status: 'picking', items: [
         { orderItemId: 'item-1', productTitle: 'قلم الف', quantity: 3 },
         { orderItemId: 'item-2', productTitle: 'قلم ب', quantity: 1 },
       ] }] };

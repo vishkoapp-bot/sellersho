@@ -1,0 +1,259 @@
+.business-overview {
+  --overview-deep: var(--ui-accent-dark);
+  --overview-light: #fff8eb;
+  --overview-available: #245a46;
+  display: grid;
+  gap: clamp(1rem, 2vw, 1.75rem);
+}
+
+.business-overview-lead {
+  display: grid;
+  align-items: start;
+  gap: 1rem;
+  min-inline-size: 0;
+}
+
+.business-overview-lead > * { min-inline-size: 0; }
+
+@media (min-width: 74rem) {
+  .business-overview-lead:has(> section + .business-overview-next) {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 1rem;
+  }
+}
+
+.business-overview-lead > .panel-surface {
+  background: white;
+  border-radius: var(--ui-surface-radius);
+}
+
+.business-overview-lead > .panel-surface h2,
+.business-overview-actions h2 { font-size: 1.0625rem; font-weight: 750; }
+
+.business-overview-lead .panel-work-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  border: 0;
+  border-block-start: 1px solid var(--ui-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.business-overview-lead .panel-work-grid li + li { border-block-start: 1px solid var(--ui-line); }
+
+.business-overview-lead .panel-work-row {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding-inline: .5rem;
+}
+
+.business-overview-lead .panel-work-row:is(:hover, :focus-visible) { background: var(--ui-tint); }
+.business-overview-lead .panel-work-row bdi { min-inline-size: 2ch; font-size: 1.125rem; text-align: end; }
+
+.business-overview-next {
+  display: grid;
+  align-content: start;
+  gap: .5rem;
+  padding: clamp(1rem, 2.15vw, 1.75rem);
+  border-radius: var(--ui-surface-radius);
+  color: var(--overview-light);
+  background: var(--overview-deep);
+}
+
+.business-overview-kicker {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  color: #e8d2aa;
+  font-size: .8125rem;
+  font-weight: 700;
+}
+
+.business-overview-kicker::before {
+  content: '';
+  block-size: 1px;
+  inline-size: 1.35rem;
+  background: currentColor;
+}
+
+.business-overview-next-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .45rem .85rem;
+}
+
+.business-overview-progress { display: flex; gap: 4px; }
+.business-overview-progress > span { inline-size: .75rem; block-size: 4px; background: #587365; }
+.business-overview-progress > [data-done="true"] { background: #e8d2aa; }
+
+.business-overview-next h2 {
+  font-size: clamp(1.125rem, 1.8vw, 1.65rem);
+  font-weight: 750;
+  line-height: 1.5;
+}
+
+.business-overview-next-copy {
+  margin-block-start: .25rem;
+  color: #e1eadf;
+  font-size: .875rem;
+  line-height: 1.75;
+}
+
+.business-overview-next-action {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-block-size: 44px;
+  padding-inline: .85rem;
+  border-radius: var(--ui-control-radius);
+  background: var(--overview-light);
+  color: var(--overview-deep);
+  font-size: .875rem;
+  font-weight: 800;
+}
+
+.business-overview-next-action:hover { background: #f5e6c9; }
+
+.business-overview-next-more {
+  margin-block-start: .45rem;
+  border-block-start: 1px solid #fff5d640;
+}
+
+.business-overview-next-more :is(summary, a) { color: #f4e6cb; }
+.business-overview-next-more a:hover { background: #fff5d619; }
+
+.business-overview-next :is(a, summary):focus-visible {
+  outline: 2px solid #f2d495;
+  outline-offset: 3px;
+}
+
+.business-overview-complete {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  color: var(--overview-available);
+  font-size: .875rem;
+  font-weight: 750;
+}
+
+.business-overview-actions h2 { margin-block-end: .5rem; }
+.business-overview-actions ul { gap: 0; border-block: 1px solid var(--ui-line); }
+.business-overview-actions li + li { border-block-start: 1px solid var(--ui-line); }
+.business-overview-actions li > :is(a, button) { min-block-size: 48px; border: none; }
+
+@media (min-width: 40rem) {
+  .business-overview-actions li + li {
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--ui-line);
+  }
+}
+
+.business-overview-report summary { min-block-size: 52px; }
+.business-overview-report[open] .business-overview-report-peek { display: none; }
+
+.business-overview-report-peek {
+  max-inline-size: 47%;
+  text-align: end;
+  overflow-wrap: anywhere;
+  color: var(--overview-available);
+  font-size: .875rem;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+}
+
+.business-overview-report-peek small {
+  display: block;
+  color: var(--ui-muted);
+  font-size: .6875rem;
+  font-weight: 600;
+}
+
+.business-overview-report-grid {
+  display: grid;
+  gap: .9rem 1.25rem;
+  padding-block: .9rem .65rem;
+  border-block-start: 1px solid var(--ui-line);
+}
+
+.business-overview-report-grid > section { min-inline-size: 0; }
+
+.business-overview-report-grid h3 {
+  margin-block-end: .45rem;
+  color: var(--overview-deep);
+  font-size: .875rem;
+  font-weight: 800;
+}
+
+@media (min-width: 64rem) {
+  .business-overview-report-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .business-overview-report-grid > section + section {
+    padding-inline-start: 1.25rem;
+    border-inline-start: 1px solid var(--ui-line);
+  }
+}
+
+.business-overview-metrics > div {
+  padding-inline-end: .45rem;
+}
+
+.business-overview-metrics :is(dt, dd) { overflow-wrap: anywhere; }
+
+.business-overview-supplier-data {
+  display: grid;
+  gap: 1rem 1.5rem;
+}
+
+@media (min-width: 74rem) {
+  .business-overview-supplier-data:has(> section) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  }
+
+  .business-overview-supplier-data > section {
+    min-inline-size: 0;
+    padding-inline-start: 1.5rem;
+    border-inline-start: 1px solid var(--ui-line);
+  }
+}
+
+.business-overview-stock-bar {
+  display: block;
+  block-size: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  grid-column: 1 / -1;
+  background: #eceee6;
+}
+
+.business-overview-stock-bar > span {
+  display: block;
+  block-size: 100%;
+  background: var(--overview-available);
+}
+
+.business-overview-stock-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .35rem .75rem;
+  align-items: baseline;
+}
+
+.admin-overview-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  background: var(--ui-line);
+}
+
+.admin-overview-figures > div {
+  min-inline-size: 0;
+  padding: clamp(12px, 2vw, 20px);
+  background: var(--ui-paper);
+}
+
+@media (min-width: 74rem) {
+  .admin-overview-figures { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

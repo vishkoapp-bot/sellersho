@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -32,14 +33,26 @@ func (r *SupplierShipmentRepository) SubmitTapinShipping(ctx context.Context, su
 	return r.submitShipping(ctx, supplierID, shipmentID, "tapin-"+registration.Service, tracking, actor, &registration)
 }
 
-func (r *SupplierShipmentRepository) submitShipping(ctx context.Context, supplierID, id, carrier, tracking, actor string, tapinRegistration *TapinRegistration) error {
+func (r *SupplierShipmentRepository) PrepareShipping(ctx context.Context, supplierID, id, carrier, tracking, actor string, tapinRegistration *TapinRegistration) error {
+	return r.submitShipping(ctx, supplierID, id, carrier, tracking, actor, tapinRegistration, "prepare")
+}
+
+func (r *SupplierShipmentRepository) ConfirmHandover(ctx context.Context, supplierID, id, actor string) error {
+	return r.submitShipping(ctx, supplierID, id, "", "", actor, nil, "handover")
+}
+
+func (r *SupplierShipmentRepository) submitShipping(ctx context.Context, supplierID, id, carrier, tracking, actor string, tapinRegistration *TapinRegistration, steps ...string) error {
+	step := ""
+	if len(steps) != 0 {
+		step = steps[0]
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	var orderID string
-	if err := tx.QueryRowContext(ctx, `SELECT order_id FROM supplier_shipments WHERE (id = $1 OR order_id = $1) AND supplier_id = $2 LIMIT 1`, id, supplierID).Scan(&orderID); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT order_id FROM supplier_shipments WHERE (id = $1 OR order_id = $1) AND supplier_id = $2 ORDER BY created_at DESC, id DESC LIMIT 1`, id, supplierID).Scan(&orderID); err != nil {
 		return err
 	}
 	if err := assertOrderDispatchAllowedTx(ctx, tx, orderID); err != nil {
@@ -52,18 +65,41 @@ func (r *SupplierShipmentRepository) submitShipping(ctx context.Context, supplie
 	if paymentStatus != "paid" || orderStatus == "cancelled" {
 		return ErrShipmentState
 	}
-	var shipmentID, status string
+	var shipmentID, status, savedCarrier, savedTracking string
 	var tapinAttempted bool
-	if err := tx.QueryRowContext(ctx, `SELECT id, status, tapin_register_attempted_at IS NOT NULL FROM supplier_shipments WHERE (id = $1 OR order_id = $1) AND supplier_id = $2 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, id, supplierID).Scan(&shipmentID, &status, &tapinAttempted); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT id, status, tapin_register_attempted_at IS NOT NULL, COALESCE(carrier,''), COALESCE(tracking_number,'') FROM supplier_shipments WHERE (id = $1 OR order_id = $1) AND supplier_id = $2 ORDER BY created_at DESC,id DESC LIMIT 1 FOR UPDATE`, id, supplierID).Scan(&shipmentID, &status, &tapinAttempted, &savedCarrier, &savedTracking); err != nil {
 		return err
 	}
-	if status != "pending" && status != "processing" {
-		return ErrShipmentState
-	}
-	if tapinRegistration == nil && tapinAttempted {
+	if step != "handover" && tapinRegistration == nil && tapinAttempted {
 		return ErrShipmentTapinRegistrationPending
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE supplier_shipments SET status = 'shipped', carrier = $1, tracking_number = $2, shipped_at = NOW(), updated_at = NOW() WHERE id = $3 AND supplier_id = $4`, carrier, tracking, shipmentID, supplierID); err != nil {
+	next, action := "shipped", "marked_shipped"
+	switch step {
+	case "prepare":
+		if status == "ready" && savedCarrier == carrier && savedTracking == tracking {
+			return nil
+		}
+		if status != "processing" || strings.TrimSpace(tracking) == "" || strings.TrimSpace(carrier) == "" {
+			return ErrShipmentState
+		}
+		next, action = "ready", "tracking_registered"
+	case "handover":
+		if status == "shipped" || status == "in_transit" || status == "delivered" {
+			return nil
+		}
+		if status != "ready" || strings.TrimSpace(savedTracking) == "" || strings.TrimSpace(savedCarrier) == "" {
+			return ErrShipmentState
+		}
+		carrier, tracking = savedCarrier, savedTracking
+	default:
+		if status != "pending" && status != "processing" {
+			return ErrShipmentState
+		}
+	}
+	if step == "prepare" && tapinRegistration != nil && !tapinAttempted {
+		return ErrShipmentState
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE supplier_shipments SET status = $5::text, carrier = $1, tracking_number = $2, shipped_at = CASE WHEN $5::text = 'shipped' THEN NOW() ELSE shipped_at END, updated_at = NOW() WHERE id = $3 AND supplier_id = $4`, carrier, tracking, shipmentID, supplierID, next); err != nil {
 		var pgErr *pq.Error
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.Constraint == "idx_supplier_shipments_tracking" {
 			return ErrTrackingNumberInUse
@@ -75,10 +111,14 @@ func (r *SupplierShipmentRepository) submitShipping(ctx context.Context, supplie
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO supplier_shipment_audit_logs (id, shipment_id, actor_user_id, action, timestamp) VALUES ($1, $2, $3, 'marked_shipped', NOW())`, uuid.NewString(), shipmentID, actor); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO supplier_shipment_audit_logs (id, shipment_id, actor_user_id, action, timestamp) VALUES ($1, $2, $3, $4, NOW())`, uuid.NewString(), shipmentID, actor, action); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE orders SET status = 'shipped', tracking_code = $1, shipped_at = COALESCE(shipped_at, NOW()), updated_at = NOW() WHERE id = $2 AND fulfillment_method = 'supplier_direct' AND status NOT IN ('delivered','delivered_confirmed','cancelled') AND NOT EXISTS (SELECT 1 FROM supplier_shipments WHERE order_id = $2 AND status NOT IN ('shipped','in_transit','delivered'))`, tracking, orderID); err != nil {
+	if next == "ready" {
+		return tx.Commit()
+	}
+	orderShipped, err := updateDirectOrderShippedTx(ctx, tx, orderID, tracking)
+	if err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -87,20 +127,39 @@ func (r *SupplierShipmentRepository) submitShipping(ctx context.Context, supplie
 	// P0-4 (best-effort): direct-ship — the customer is told the order
 	// shipped, with tracking, like the warehouse ShipOrder row. Only
 	// when the order actually flipped to shipped.
+	if orderShipped {
+		r.notifyDirectOrderShipped(ctx, orderID, tracking)
+	}
+	return nil
+}
+
+func updateDirectOrderShippedTx(ctx context.Context, tx *sql.Tx, orderID, tracking string) (bool, error) {
+	result, err := tx.ExecContext(ctx, `UPDATE orders SET status = 'shipped', tracking_code = $1, shipped_at = COALESCE(shipped_at, NOW()), updated_at = NOW() WHERE id = $2 AND fulfillment_method = 'supplier_direct' AND status IN ('pending','processing') AND NOT EXISTS (SELECT 1 FROM supplier_shipments WHERE order_id = $2 AND status NOT IN ('shipped','in_transit','delivered'))`, tracking, orderID)
+	if err != nil {
+		return false, err
+	}
+	changed, err := result.RowsAffected()
+	return changed != 0, err
+}
+
+func (r *SupplierShipmentRepository) notifyDirectOrderShipped(ctx context.Context, orderID, tracking string) {
 	if o, oerr := loadOrderNotifyCtx(ctx, r.db, orderID); oerr == nil && o.Status == "shipped" && o.CustomerID != "" {
 		notifyBestEffort(ctx, r.db, o.CustomerID, NotifKindOrderStatus,
 			fmt.Sprintf("سفارش %s ارسال شد", o.OrderNumber),
 			fmt.Sprintf("سفارش %s ارسال شد و در راه است. کد رهگیری: %s", o.OrderNumber, tracking),
 			o.payload("shipped"), "direct_ship_customer")
 	}
-	return nil
 }
 
-// AcceptShipment moves the caller's own direct shipment from 'pending' to
-// 'processing': an explicit "I take this order" step in the supplier panel.
-// It is NOT a gate for SubmitShipping, which keeps accepting both 'pending'
-// and 'processing' exactly as before, so the ship flow is unchanged.
 func (r *SupplierShipmentRepository) AcceptShipment(ctx context.Context, supplierID, id, actor string) error {
+	return r.reviewShipmentStock(ctx, supplierID, id, actor, "processing", "accepted")
+}
+
+func (r *SupplierShipmentRepository) ReportShipmentShortage(ctx context.Context, supplierID, id, actor string) error {
+	return r.reviewShipmentStock(ctx, supplierID, id, actor, "stock_issue", "inventory_shortage")
+}
+
+func (r *SupplierShipmentRepository) reviewShipmentStock(ctx context.Context, supplierID, id, actor, next, action string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -126,20 +185,37 @@ func (r *SupplierShipmentRepository) AcceptShipment(ctx context.Context, supplie
 	if err := tx.QueryRowContext(ctx, `SELECT status FROM supplier_shipments WHERE id = $1 AND supplier_id = $2 FOR UPDATE`, shipmentID, supplierID).Scan(&status); err != nil {
 		return err
 	}
-	if status != "pending" {
+	if status == "stock_issue" && next == "stock_issue" {
+		return nil
+	}
+	if status != "pending" && status != "stock_issue" {
 		return ErrShipmentNotPending
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE supplier_shipments SET status = 'processing', updated_at = NOW() WHERE id = $1 AND supplier_id = $2`, shipmentID, supplierID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE supplier_shipments SET status = $3, updated_at = NOW() WHERE id = $1 AND supplier_id = $2`, shipmentID, supplierID, next); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO supplier_shipment_audit_logs (id, shipment_id, actor_user_id, action, timestamp) VALUES ($1, $2, $3, 'accepted', NOW())`, uuid.NewString(), shipmentID, actor); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO supplier_shipment_audit_logs (id, shipment_id, actor_user_id, action, timestamp) VALUES ($1, $2, $3, $4, NOW())`, uuid.NewString(), shipmentID, actor, action); err != nil {
 		return err
+	}
+	if next == "stock_issue" {
+		var orderNumber string
+		if err := tx.QueryRowContext(ctx, `SELECT order_number FROM orders WHERE id=$1`, orderID).Scan(&orderNumber); err != nil {
+			return err
+		}
+		if err := insertSupplierAuditTx(ctx, tx, supplierID, "inventory_shortage", map[string]interface{}{
+			"supplier_id": supplierID, "order_id": orderID, "shipment_id": shipmentID, "actor_id": actor,
+			"reason": "مغایرت موجودی در سفارش " + orderNumber,
+		}); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
 	// P1-5 (best-effort): supplier accepted the order - customer.
-	notifySupplierAccepted(ctx, r.db, orderID, "")
+	if next == "processing" {
+		notifySupplierAccepted(ctx, r.db, orderID, "")
+	}
 	return nil
 }
 

@@ -239,7 +239,7 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
           {activeTab === 'subscription' && <SellerSubscriptionTab onManageStores={showStores} />}
           {activeTab === 'ads' && <SellerAdsWidgetTab />}
           {activeTab === 'support' && <SellerSupportTab storeId={currentStore.id} />}
-          {activeTab === 'template' && <SellerTemplateTab />}
+          {activeTab === 'template' && <SellerTemplateTab key={currentStore.id} />}
           {activeTab === 'analytics' && <SellerAnalyticsTab />}
           {activeTab === 'search-insight' && <SellerSearchInsightTab />}
           {activeTab === 'discount-campaigns' && <SellerDiscountCampaignsTab />}

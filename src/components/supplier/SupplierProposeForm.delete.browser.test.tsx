@@ -35,7 +35,7 @@ test('mobile proposal removes photos by touch, including while another photo upl
         const member = new URLSearchParams(location.search).get('member') || 'member-a';
         const token = 'test.' + btoa(JSON.stringify({ userId: member })) + '.test';
         return <ToastProvider><button id="switch-form" onClick={() => setOpen(value => !value)}>تغییر نمایش فرم</button>{open &&
-        <SupplierProposeForm warranties={[]} myWarehouses={[]} profileCity="" profileCityConfirmed={false}
+        <SupplierProposeForm warranties={[]}
           supplierId="fixture-supplier" sessionToken={token} onSubmitted={()=>{}} onChallengeSubmitted={()=>{}} />}
         </ToastProvider>;
       }

@@ -533,10 +533,14 @@ func TestGap14AcceptOtherSupplierNotFound(t *testing.T) {
 }
 
 type gap14SupplierOrder struct {
-	OrderID     string `json:"orderId"`
-	OrderNumber string `json:"orderNumber"`
-	Status      string `json:"status"`
-	Items       []struct {
+	OrderID          string `json:"orderId"`
+	OrderNumber      string `json:"orderNumber"`
+	Status           string `json:"status"`
+	OriginWarehouses []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"originWarehouses"`
+	Items []struct {
 		ProductID string `json:"productId"`
 	} `json:"items"`
 }
@@ -568,6 +572,46 @@ func gap14OrderIDs(orders []gap14SupplierOrder) map[string]bool {
 		ids[o.OrderID] = true
 	}
 	return ids
+}
+
+func TestSupplierOrderWarehouseFilterUsesSavedOrigins(t *testing.T) {
+	db, repo := gap14Repos(t)
+	if _, err := db.Exec(`
+		INSERT INTO supplier_warehouses (id,supplier_id,name,province_name,city_name,is_active) VALUES
+		('swh-order-north','sup-a','North','Gilan','Rasht',true),
+		('swh-order-west','sup-a','West','Alborz','Karaj',false),
+		('swh-order-other','sup-b','Other','Qom','Qom',true)
+		ON CONFLICT (id) DO NOTHING;
+		INSERT INTO order_items (id,order_id,product_id,quantity,wholesale_cost)
+		VALUES ('it-4b','ord-direct','prod-a-direct',1,5000);
+		INSERT INTO order_item_origins (order_id,order_item_id,origin_type,supplier_id,supplier_warehouse_id,quantity) VALUES
+		('ord-direct','it-4','supplier','sup-a','swh-order-north',1),
+		('ord-direct','it-4b','supplier','sup-a','swh-order-west',1),
+		('ord-direct-b','it-7','supplier','sup-b','swh-order-other',1);
+		UPDATE products SET origin_supplier_warehouse_id='swh-order-west' WHERE id='prod-a-direct';
+		UPDATE supplier_shipments SET created_at=NOW()-INTERVAL '1 day' WHERE id='ship-1';
+	`); err != nil {
+		t.Fatal(err)
+	}
+	ctx := gap14Ctx("sup-a", "supplier")
+	for _, warehouseID := range []string{"swh-order-north", "swh-order-west"} {
+		rec, orders := gap14GetSupplierOrders(t, repo, ctx, "/api/v1/supplier/orders?limit=1&work=incoming&warehouseId="+warehouseID)
+		if rec.Code != http.StatusOK || len(orders) != 1 || orders[0].OrderID != "ord-direct" {
+			t.Fatalf("warehouse %s: %d %s", warehouseID, rec.Code, rec.Body.String())
+		}
+		origins := orders[0].OriginWarehouses
+		if len(origins) != 2 || origins[0].ID != "swh-order-north" || origins[1].Name != "West" || len(orders[0].Items) != 2 {
+			t.Fatalf("warehouse %s must return both origins and the whole shipment: %s", warehouseID, rec.Body.String())
+		}
+	}
+	rec, orders := gap14GetSupplierOrders(t, repo, ctx, "/api/v1/supplier/orders?warehouseId=unassigned")
+	if rec.Code != http.StatusOK || len(orders) != 1 || orders[0].OrderID != "ord-direct2" {
+		t.Fatalf("legacy orders: %d %s", rec.Code, rec.Body.String())
+	}
+	rec, orders = gap14GetSupplierOrders(t, repo, ctx, "/api/v1/supplier/orders?warehouseId=swh-order-other")
+	if rec.Code != http.StatusOK || len(orders) != 0 {
+		t.Fatalf("foreign warehouse: %d %s", rec.Code, rec.Body.String())
+	}
 }
 
 // Item 1: the legacy Role string is 'customer' for an account created as a

@@ -482,7 +482,8 @@ func handleGetSupplierOrders(
 		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "عبارت جست‌وجو حداکثر ۱۰۰ نویسه است."})
 		return
 	}
-	page, err := shipmentRepo.GetSupplierOrderWorkPage(ctx, supplierID, work, search, opts)
+	warehouseID := r.URL.Query().Get("warehouseId")
+	page, err := shipmentRepo.GetSupplierOrderWorkPage(ctx, supplierID, work, search, warehouseID, opts)
 	if err != nil {
 		if isInvalidCursorError(err) {
 			http.Error(w, `{"error":"cursor is invalid"}`, http.StatusBadRequest)
@@ -521,6 +522,8 @@ func handleGetSupplierOrders(
 		DispatchEstimate bool                                 `json:"dispatchEstimate,omitempty"`
 		ItemCount        int                                  `json:"itemCount"`
 		Items            []repository.SupplierFulfillmentLine `json:"items"`
+
+		OriginWarehouses []domain.SupplierOrderOriginWarehouse `json:"originWarehouses"`
 	}
 
 	ordersView := make([]OrderItemView, 0)
@@ -581,6 +584,7 @@ func handleGetSupplierOrders(
 			CreatedAt:        s.CreatedAt.Format("2006/01/02 15:04"),
 			DispatchDueAt:    s.DispatchDueAt,
 			DispatchEstimate: s.DispatchEstimate,
+			OriginWarehouses: s.OriginWarehouses,
 			ItemCount:        itemCount,
 			Items:            lines,
 		})

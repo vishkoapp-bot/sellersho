@@ -27,13 +27,14 @@ import {
 } from 'lucide-react';
 import { supplierApi, TapinBoxDto } from '../../services/supplierApi';
 import { ApiError } from '../../services/apiClient';
-import type { SupplierWarehouseOrderDto, SupplierOrderItemDto, SupplierOrderDto } from '../../services/supplierApi';
+import type { SupplierWarehouseOption, SupplierWarehouseOrderDto, SupplierOrderItemDto, SupplierOrderDto } from '../../services/supplierApi';
 import { SupplierOrderItemIdentity, SupplierOrderLines } from './SupplierOrderItemIdentity';
 import { readTapinCheck, type TapinCheck } from './supplierTapinConnection';
 import { RouteLoading } from '../common/RouteLoading';
 
 interface SupplierOrder {
   items?: SupplierOrderItemDto[];
+  originWarehouses?: SupplierOrderDto['originWarehouses'];
   id: string;
   orderId: string;
   orderNumber: string;
@@ -159,7 +160,24 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   const [acceptIssue, setAcceptIssue] = useState<{ orderId: string; message: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const search = searchQuery.trim();
+  const [originWarehouseId, setOriginWarehouseId] = useState('');
+  const [originWarehouses, setOriginWarehouses] = useState<SupplierWarehouseOption[]>([]);
+  const [originWarehouseState, setOriginWarehouseState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [originWarehouseRetry, setOriginWarehouseRetry] = useState(0);
+  const [ordersRevision, setOrdersRevision] = useState(0);
   const warehousePageSize = 20;
+
+  useEffect(() => {
+    let active = true;
+    supplierApi.getMyWarehouses().then((warehouses) => {
+      if (!active) return;
+      setOriginWarehouses(warehouses);
+      setOriginWarehouseState('ready');
+    }).catch(() => {
+      if (active) setOriginWarehouseState('error');
+    });
+    return () => { active = false; };
+  }, [originWarehouseRetry]);
 
   // Addons expand state (live's Pe toggle per order card).
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
@@ -271,7 +289,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     setLoading(true);
     setLoadError('');
     try {
-      const res = await supplierApi.getOrders({ limit: 50, cursor, work: filterStatus === 'all' ? undefined : filterStatus, search });
+      const res = await supplierApi.getOrders({ limit: 50, cursor, work: filterStatus === 'all' ? undefined : filterStatus, search, warehouseId: originWarehouseId });
       if (request !== orderRequest.current) return;
       setBackendOrders((prev) => (cursor ? [...prev, ...(res.orders || [])] : (res.orders || [])));
       setOrdersNextCursor(res.nextCursor || '');
@@ -281,7 +299,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     } finally {
       if (request === orderRequest.current) setLoading(false);
     }
-  }, [filterStatus, search]);
+  }, [filterStatus, search, originWarehouseId]);
 
   useEffect(() => {
     setOrdersHasMore(false);
@@ -294,7 +312,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
       window.clearTimeout(timer);
       orderRequest.current += 1;
     };
-  }, [fetchSupplierOrders, search]);
+  }, [fetchSupplierOrders, search, ordersRevision]);
 
   const fetchWarehouseOrders = async (page = warehousePage, work = warehouseWork) => {
     const request = ++warehouseRequest.current;
@@ -333,7 +351,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
       if (!result?.success || result.status !== expectedStatus) throw new Error('تغییر وضعیت سفارش تأیید نشد.');
       setConfirmOrderAction(null);
       success(action === 'accept' ? 'موجودی تأیید شد و سفارش وارد بسته‌بندی شد.' : action === 'shortage' ? 'مغایرت موجودی برای رسیدگی ثبت شد.' : 'تحویل مرسوله به شرکت حمل ثبت شد.');
-      await fetchSupplierOrders();
+      setOrdersRevision(revision => revision + 1);
     } catch (cause) {
       setAcceptIssue({ orderId: ord.id, message: cause instanceof Error ? cause.message : 'قبول سفارش انجام نشد.' });
     } finally {
@@ -387,7 +405,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
         if (!res?.success || !tracking) throw new ApiError(0, tapinReconciliationMessage);
         setTapinTracking(tracking);
         success(`مرسوله سفارش ${selectedOrder.orderNumber} در تاپین ثبت شد؛ کد رهگیری: «${tracking}»`);
-        await fetchSupplierOrders();
+        setOrdersRevision(revision => revision + 1);
       } catch (cause) {
         const apiError = cause instanceof ApiError ? cause : null;
         const details = apiError?.body;
@@ -420,7 +438,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
       success(`اطلاعات ارسال سفارش ${selectedOrder.orderNumber} با کد رهگیری «${trackingNumber}» ثبت شد.`);
       setSelectedOrder(null);
       setTrackingNumber('');
-      await fetchSupplierOrders();
+      setOrdersRevision(revision => revision + 1);
     } catch (cause) {
       setShippingIssue({ message: cause instanceof Error ? cause.message : 'خطا در ثبت اطلاعات بارنامه ارسال.', blocked: cause instanceof ApiError && cause.body?.outcome === 'unknown' });
     } finally {
@@ -523,19 +541,39 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
       ) : (
         <>
       <div className="panel-surface space-y-3 p-3 sm:p-4">
-        <label htmlFor="supplier-orders-search" className="block text-sm font-bold text-slate-800">جستجوی سفارش‌ها</label>
-        <div className="relative">
-          <Search aria-hidden="true" className="w-4 h-4 text-slate-500 absolute start-3 top-3.5" strokeWidth={1.5} />
-          <input
-            id="supplier-orders-search"
-            type="search"
-            aria-label="جستجوی سفارش‌ها"
-            maxLength={100}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="شماره سفارش، کد رهگیری یا نام خریدار"
-            className="min-h-11 w-full rounded-lg border border-brand-border bg-brand-bg ps-9 pe-3 text-base focus:bg-white sm:text-sm"
-          />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <label htmlFor="supplier-orders-origin" className="block text-sm font-bold text-slate-800">انبار مبدأ سفارش</label>
+            <select id="supplier-orders-origin" value={originWarehouseId} onChange={(event) => setOriginWarehouseId(event.target.value)}
+              className="min-h-11 w-full rounded-lg border border-brand-border bg-brand-bg px-3 text-base focus:bg-white sm:text-sm">
+              <option value="">همهٔ انبارها</option>
+              {originWarehouses.map(warehouse => (
+                <option key={warehouse.id} value={warehouse.id}>{warehouse.name}{warehouse.isActive ? '' : ' (غیرفعال)'}</option>
+              ))}
+              <option value="unassigned">مبدأ ثبت‌نشده</option>
+            </select>
+            {originWarehouseState === 'loading' && <p role="status" className="text-xs text-slate-600">در حال دریافت فهرست انبارها…</p>}
+            {originWarehouseState === 'error' && <button type="button" className="min-h-11 text-sm font-bold text-brand-deep underline" onClick={() => {
+              setOriginWarehouseState('loading');
+              setOriginWarehouseRetry(attempt => attempt + 1);
+            }}>دریافت دوبارهٔ فهرست انبارها</button>}
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="supplier-orders-search" className="block text-sm font-bold text-slate-800">جستجوی سفارش‌ها</label>
+            <div className="relative">
+              <Search aria-hidden="true" className="w-4 h-4 text-slate-500 absolute start-3 top-3.5" strokeWidth={1.5} />
+              <input
+                id="supplier-orders-search"
+                type="search"
+                aria-label="جستجوی سفارش‌ها"
+                maxLength={100}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="شماره سفارش، کد رهگیری یا نام خریدار"
+                className="min-h-11 w-full rounded-lg border border-brand-border bg-brand-bg ps-9 pe-3 text-base focus:bg-white sm:text-sm"
+              />
+            </div>
+          </div>
         </div>
 
         <div role="group" aria-label="وضعیت سفارش" className="flex items-center gap-1.5 flex-wrap text-xs font-bold">
@@ -562,11 +600,11 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
         </div>
       )}
       {!loading && !loadError && backendOrders.length === 0 ? (
-        filterStatus === 'all' && !search ? (
+        filterStatus === 'all' && !search && !originWarehouseId ? (
           <SupplierEmptyState icon={<Package />} title="هنوز سفارش ارسال مستقیم نداری." description="سفارش‌های ارسال مستقیم و فرم ثبت کد رهگیری آن‌ها اینجا نمایش داده می‌شوند." />
         ) : (
-          <SupplierEmptyState icon={<Package />} title={searchQuery.trim() ? 'سفارشی با این جستجو پیدا نشد.' : 'سفارشی در این وضعیت نیست.'}
-            action={<button type="button" onClick={() => { setSearchQuery(''); setFilterStatus('all'); }} className="min-h-11 rounded-xl bg-brand-soft px-4 text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">پاک کردن فیلترها و دیدن همه سفارش‌ها</button>} />
+          <SupplierEmptyState icon={<Package />} title={search ? 'سفارشی با این جستجو پیدا نشد.' : originWarehouseId ? 'سفارشی برای مبدأ انتخاب‌شده با این فیلتر پیدا نشد.' : 'سفارشی در این وضعیت نیست.'}
+            action={<button type="button" onClick={() => { setSearchQuery(''); setFilterStatus('all'); setOriginWarehouseId(''); }} className="min-h-11 rounded-xl bg-brand-soft px-4 text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">پاک کردن فیلترها و دیدن همه سفارش‌ها</button>} />
         )
       ) : (
         <div className="space-y-2.5">
@@ -599,6 +637,12 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                   </div>
                 </div>
 
+                <p className="flex items-start gap-1.5 text-sm text-slate-700">
+                  <Warehouse aria-hidden="true" className="mt-0.5 size-4 shrink-0" strokeWidth={1.5} />
+                  <span>{(ord.originWarehouses?.length ?? 0) > 1 ? 'انبارهای مبدأ' : 'انبار مبدأ'}{' '}
+                    <strong>{ord.originWarehouses?.map(warehouse => warehouse.name).join('، ') || 'ثبت‌نشده'}</strong>
+                  </span>
+                </p>
                 {isReadyOrder(ord.status) && ord.dispatchDueAt && <p className={`text-xs font-bold ${Date.parse(ord.dispatchDueAt) < Date.now() ? 'text-rose-800' : 'text-slate-700'}`}>{ord.dispatchEstimate ? 'موعد برآوردی ارسال' : 'مهلت ارسال'} · <time dateTime={ord.dispatchDueAt}>{new Date(ord.dispatchDueAt).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' })}</time></p>}
                 <div className="grid gap-2 rounded-lg bg-brand-bg p-3 text-sm text-slate-700 sm:grid-cols-2">
                   <div className="flex items-center gap-1.5">

@@ -101,6 +101,7 @@ export interface SupplierCampaignStatsDto {
 
 export interface SupplierOrderDto {
   items?: SupplierOrderItemDto[];
+  originWarehouses?: { id: string; name: string }[];
   id: string;
   orderId: string;
   orderNumber: string;
@@ -488,12 +489,13 @@ export const supplierApi = {
   getCampaignStats: (id: string) => apiRequest<SupplierCampaignStatsDto>(`/supplier/campaigns/${encodeURIComponent(id)}/stats`, { method: 'GET', auth: true }),
   // PERF-02 Step 9: cursor pages (default 50, max 100). The handler
   // still returns `success: true`; orders live under `orders`.
-  getOrders: (params?: { limit?: number; cursor?: string; work?: 'ready' | 'incoming' | 'packing' | 'dispatch' | 'overdue' | 'shipped' | 'delivered'; search?: string }) => {
+  getOrders: (params?: { limit?: number; cursor?: string; work?: 'ready' | 'incoming' | 'packing' | 'dispatch' | 'overdue' | 'shipped' | 'delivered'; search?: string; warehouseId?: string }) => {
     const query = new URLSearchParams();
     if (params?.limit) query.set('limit', String(params.limit));
     if (params?.cursor) query.set('cursor', params.cursor);
     if (params?.work) query.set('work', params.work);
     if (params?.search) query.set('q', params.search);
+    if (params?.warehouseId) query.set('warehouseId', params.warehouseId);
     const suffix = query.toString() ? `?${query}` : '';
     return apiRequest<{ success: boolean; orders: SupplierOrderDto[]; nextCursor: string; hasMore: boolean; limit: number }>(`/supplier/orders${suffix}`, { method: 'GET', auth: true });
   },

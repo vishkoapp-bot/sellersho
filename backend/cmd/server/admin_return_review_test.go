@@ -24,8 +24,8 @@ func TestCustomerReturnQuoteAndShipmentHTTP(t *testing.T) {
 	adminContext := context.WithValue(context.Background(), userClaimsKey, &auth.UserClaims{UserID: uuid.NewString(), Role: "admin"})
 	first, second := uuid.NewString(), uuid.NewString()
 	site := "return-site-" + uuid.NewString()
-	if _, err := db.Exec(`INSERT INTO warehouses (id, name, tapin_province_id, tapin_city_id, province_name, city_name, priority)
-		VALUES ($1,$1,1,1,'تهران','تهران',-9999)`, site); err != nil {
+	if _, err := db.Exec(`INSERT INTO warehouses (id, name, tapin_province_id, tapin_city_id, province_name, city_name)
+		VALUES ($1,$1,1,1,'تهران','تهران')`, site); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = db.Exec(`UPDATE warehouses SET is_active=false WHERE id=$1`, site) })
@@ -38,6 +38,11 @@ func TestCustomerReturnQuoteAndShipmentHTTP(t *testing.T) {
 	}
 	if _, err := db.Exec(`INSERT INTO order_items(id,order_id,product_id,quantity,wholesale_cost,platform_fee,seller_margin,final_unit_price)
 		VALUES($1,$3,$4,3,1000,0,1000,2000), ($2,$3,$4,2,1000,0,1000,2000)`, first, second, orderID, productID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO order_item_origins(id,order_id,order_item_id,leg_index,origin_type,warehouse_id,origin_label,quantity)
+		SELECT 'return-origin-' || id::text, order_id, id, 0, 'warehouse', $2, $2, quantity
+		FROM order_items WHERE order_id = $1`, orderID, site); err != nil {
 		t.Fatal(err)
 	}
 

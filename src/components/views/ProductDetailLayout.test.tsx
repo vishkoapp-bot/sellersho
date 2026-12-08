@@ -75,11 +75,17 @@ test('central PDP shows an accessible mobile purchase shortcut with a live subto
 });
 
 test('central PDP follows the linked model and reflects new selection, price, and quantity limits', async () => {
-  await visit('/product/batch8-product-0?pdp-flow&spnc=PDP-FOREST', 390, async page => {
+  await visit('/product/batch8-product-0?pdp-flow&spnc=PDP-FOREST&utm_source=qr#details', 390, async page => {
     await page.waitForSelector('.central-pdp-options button[aria-pressed="true"]');
     assert.equal(await page.$eval('.central-pdp-options button[aria-pressed="true"]', node => node.textContent?.trim()), 'سبز');
     assert.equal(await page.$eval('.central-pdp-subtotal strong', node => node.textContent?.trim()), '۱۵۰٬۰۰۰ تومان');
+    const historyLength = await page.evaluate(() => history.length);
     await clickText(page, 'سنگی', '.central-pdp-options button');
+    const updatedAddress = new URL(page.url());
+    assert.equal(updatedAddress.searchParams.get('spnc'), 'PDP-STONE');
+    assert.equal(updatedAddress.searchParams.get('utm_source'), 'qr');
+    assert.equal(updatedAddress.hash, '#details');
+    assert.equal(await page.evaluate(() => history.length), historyLength);
     assert.equal(await page.$eval('.central-pdp-subtotal strong', node => node.textContent?.trim()), '۲۰۰٬۰۰۰ تومان');
     assert.equal(await page.$eval('button[aria-label="کاهش تعداد"]', button => (button as HTMLButtonElement).disabled), true);
 

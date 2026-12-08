@@ -1660,7 +1660,8 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 
 	if err := storeRepo.RegisterStore(ctx, &newStore, referrerStoreID); err != nil {
 		var duplicate *pq.Error
-		if errors.As(err, &duplicate) && duplicate.Code == "23505" && duplicate.Constraint == "stores_slug_key" {
+		if errors.As(err, &duplicate) && duplicate.Code == "23505" &&
+			(duplicate.Constraint == "stores_slug_key" || duplicate.Constraint == "store_addresses_pkey") {
 			http.Error(w, `{"error":"Store slug already taken"}`, http.StatusConflict)
 			return
 		}

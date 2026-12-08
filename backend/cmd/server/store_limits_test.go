@@ -17,7 +17,7 @@ import (
 
 func TestRegisterStoreRejectsInvalidSlugBeforeDatabaseAccess(t *testing.T) {
 	repo := repository.NewStoreRepository(nil)
-	for _, slug := range []string{" Central ", "a", "my/shop", "نامک", "two--words", strings.Repeat("a", 31)} {
+	for _, slug := range []string{" Central ", "mine", "REGISTER", "a", "my/shop", "نامک", "two--words", strings.Repeat("a", 31)} {
 		t.Run(slug, func(t *testing.T) {
 			payload, err := json.Marshal(map[string]string{"storeName": "Shop", "slug": slug})
 			if err != nil {

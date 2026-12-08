@@ -369,6 +369,30 @@ function withRouteParams(path: string, params: URLSearchParams, hash: string): s
   return path + (query ? `?${query}` : '') + hash;
 }
 
+export function resolvedStoreAddress(
+  location: Pick<Location, 'pathname' | 'search' | 'hash'>,
+  requestedSlug: string,
+  canonicalSlug: string,
+): string {
+  const { pathname, search, hash } = location;
+  const original = pathname + search + hash;
+  if (!isStoreScopeSlug(canonicalSlug) || requestedSlug === canonicalSlug) return original;
+  const parsed = parsePathname(pathname, search);
+  const scope = parsed.view === 'seller_storefront' ? parsed.slug : 'storeSlug' in parsed ? parsed.storeSlug : undefined;
+  if (scope !== requestedSlug) return original;
+  const tail = pathname.replace(/^\/store\/[^/]+/, '');
+  const params = new URLSearchParams(search);
+  params.delete('storeSlug');
+  return withRouteParams(`/store/${encodeURIComponent(canonicalSlug)}${tail}`, params, hash);
+}
+
+export function productVariantAddress(location: Pick<Location, 'pathname' | 'search' | 'hash'>, spnc: string | null): string {
+  const params = new URLSearchParams(location.search);
+  if (spnc) params.set('spnc', spnc);
+  else params.delete('spnc');
+  return withRouteParams(location.pathname, params, location.hash);
+}
+
 export function canonicalProductAddress(
   location: Pick<Location, 'pathname' | 'search' | 'hash'>,
   product: Parameters<typeof buildProductUrl>[0],

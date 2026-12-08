@@ -640,21 +640,9 @@ func t01CentralStoreID(ctx context.Context, db *sql.DB) string {
 	return id
 }
 
-// t01StoreIDBySlug resolves a store slug to its id with the same
-// case-insensitive match StoreRepository.GetStoreBySlug performs.
-// The T01 handlers receive only *sql.DB (no repo is in scope here),
-// so the lookup runs on it directly, mirroring t01CentralStoreID.
 func t01StoreIDBySlug(ctx context.Context, db *sql.DB, slug string) (string, bool, error) {
-	var id string
-	err := db.QueryRowContext(ctx,
-		`SELECT id FROM stores WHERE LOWER(slug) = LOWER($1)`, slug).Scan(&id)
-	if err == sql.ErrNoRows {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	return id, true, nil
+	id, _, err := repository.NewStoreRepository(db).LookupStoreAddress(ctx, slug)
+	return id, id != "" && err == nil, err
 }
 
 func t01RandomToken() string {

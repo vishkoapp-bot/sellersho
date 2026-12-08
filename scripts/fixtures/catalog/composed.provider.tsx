@@ -330,7 +330,8 @@ storeApi.getAllStores = async () => [central] as Awaited<ReturnType<typeof store
 storeApi.getOwnedStores = async () => hasSeller
   ? [drp3132 === null ? seller : { ...seller }, ...(secondStore ? [secondStore] : [])]
   : [];
-storeApi.getStoreBySlug = async slug => [central, seller, secondStore].find(store => store?.slug === slug) as Awaited<ReturnType<typeof storeApi.getStoreBySlug>>;
+storeApi.getStoreBySlug = async slug => [central, seller, secondStore]
+  .find(store => store?.slug === (slug === 'retired-batch-eight-store' ? seller.slug : slug)) as Awaited<ReturnType<typeof storeApi.getStoreBySlug>>;
 if (routeParams.has('appearance-fixture')) {
   storeApi.getStoreTemplates = async () => ({ templates: [
     { id: seller.templateId!, name: 'قالب آزمایشی', description: '', thumbnailUrl: '', isActive: true },

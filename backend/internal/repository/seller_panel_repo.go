@@ -665,7 +665,7 @@ func NormalizeStoreSlug(value string) (string, error) {
 		return "", ErrStoreInput
 	}
 	switch value {
-	case "admin", "api", "store", "shop", "main", "central", "root", "login", "auth", "dashboard",
+	case "admin", "api", "store", "shop", "main", "central", "root", "login", "auth", "dashboard", "mine", "register",
 		"supplier", "warehouse", "finance", "support", "tracking", "checkout":
 		return "", ErrStoreInput
 	}

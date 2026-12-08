@@ -68,7 +68,7 @@ export const isValidIranianPostalCode = (postalCode: string): boolean => {
  */
 export const RESERVED_SLUGS = new Set([
   'admin', 'api', 'store', 'shop', 'main', 'central', 'root', 'login', 'auth', 
-  'dashboard', 'supplier', 'warehouse', 'finance', 'support', 'tracking', 'checkout'
+  'dashboard', 'supplier', 'warehouse', 'finance', 'support', 'tracking', 'checkout', 'mine', 'register'
 ]);
 
 /**

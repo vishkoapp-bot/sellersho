@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildAdBannerLink, buildStoreReferralLink } from './attributionTokens';
-import { buildProductUrl, canonicalProductAddress, canonicalRouteAddress, parsePathname, pathForStoreDomain, pathForView, shouldLookupStoreDomain, storePublicUrl } from './routing';
+import { buildProductUrl, canonicalProductAddress, canonicalRouteAddress, parsePathname, pathForStoreDomain, pathForView, productVariantAddress, resolvedStoreAddress, shouldLookupStoreDomain, storePublicUrl } from './routing';
 
 test('store domain resolution is only needed for a DNS hostname', () => {
   for (const host of ['46.249.98.190', '[2001:db8::1]', 'localhost']) assert.equal(shouldLookupStoreDomain(host), false);
@@ -144,4 +144,13 @@ test('store and referral links share the platform route and preserve campaign pa
   assert.match(ad.searchParams.get('ad_token') ?? '', /^ad_summer-shop_/);
   assert.equal(ad.searchParams.get('utm_source'), 'display & QR');
   assert.equal(ad.hash, '#details');
+});
+
+test('store renames and variant changes preserve the exact scoped destination', () => {
+  const input = new URL('https://fixture.test/store/old-shop/product/spn-123/watch/?spnc=OLD&ref=old-shop#specs');
+  const renamed = resolvedStoreAddress(input, 'old-shop', 'new-shop');
+  assert.equal(renamed, '/store/new-shop/product/spn-123/watch/?spnc=OLD&ref=old-shop#specs');
+  assert.equal(productVariantAddress(new URL(renamed, input), 'NEW'), '/store/new-shop/product/spn-123/watch/?spnc=NEW&ref=old-shop#specs');
+  assert.equal(productVariantAddress(new URL(renamed, input), null), '/store/new-shop/product/spn-123/watch/?ref=old-shop#specs');
+  assert.equal(resolvedStoreAddress(input, 'different-shop', 'new-shop'), input.pathname + input.search + input.hash);
 });

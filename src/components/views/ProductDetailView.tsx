@@ -8,7 +8,7 @@ import { ProductDetailRelated } from './product/ProductDetailRelated';
 import { ProductDetailGallery } from './product/ProductDetailGallery';
 import { ProductDetailAssurances, ProductDetailInfo, ProductDetailTabs } from './product/ProductDetailInfo';
 import { catalogApi } from '../../services/catalogApi';
-import { buildProductUrl, normalizePersianText } from '../../utils/routing';
+import { buildProductUrl, normalizePersianText, productVariantAddress } from '../../utils/routing';
 import { NotFoundView } from '../NotFoundView';
 import { resolvePdpTheme } from './product/pdpTheme';
 import { mapBackendProduct } from '../../context/ProductContext';
@@ -222,7 +222,15 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
   const handleSelectVariant = (id: string) => {
     const variant = variants.find((item) => item.id === id);
     if (!variant || !resolvePurchase(displayBase, id)) return;
-    setVariantChoice({ productId: displayBase.id, id, linkedSpnc });
+    const spnc = normalizePersianText(variant.spnc?.trim() ?? '') || null;
+    if (typeof window !== 'undefined') {
+      const { location, history } = window;
+      const nextAddress = productVariantAddress(location, spnc);
+      if (nextAddress !== location.pathname + location.search + location.hash) {
+        history.replaceState(history.state, '', nextAddress);
+      }
+    }
+    setVariantChoice({ productId: displayBase.id, id, linkedSpnc: spnc });
     const { minQty: min, maxQty: max } = purchaseLimits(displayBase, variant);
     setQty(Math.max(min, Math.min(qty, max)));
   };

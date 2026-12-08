@@ -28,7 +28,7 @@ import { isMockMode } from '../services/apiClient';
 import { storeApi } from '../services/storeApi';
 import { catalogApi } from '../services/catalogApi';
 import { mapBackendProduct } from './ProductContext';
-import { parsePathname, buildProductUrl, canonicalProductAddress, canonicalRouteAddress, pathForView, isSellerDashboardTab, CENTRAL_STORE_SLUG, isStoreScopeSlug, getSellerInvitationCode } from '../utils/routing';
+import { parsePathname, buildProductUrl, canonicalProductAddress, canonicalRouteAddress, resolvedStoreAddress, pathForView, isSellerDashboardTab, CENTRAL_STORE_SLUG, isStoreScopeSlug, getSellerInvitationCode } from '../utils/routing';
 import { mockStores } from '../data/mockData';
 
 // Sibling Context Hooks
@@ -180,7 +180,7 @@ export interface StoreState {
 const completePublicStore = (store: Store, slug: string): Store => ({
   ...store,
   id: store.id || `store-${slug}`,
-  slug,
+  slug: isStoreScopeSlug(store.slug) ? store.slug.toLowerCase() : slug,
   name: store.name || slug,
   ownerType: store.ownerType || 'dropshipper',
   ownerName: store.ownerName || '',
@@ -191,6 +191,14 @@ const completePublicStore = (store: Store, slug: string): Store => ({
   totalSales: store.totalSales || 0,
   monthlyRevenueEstimate: store.monthlyRevenueEstimate || 0,
 });
+
+function replacePublicStoreAddress(requested: string, canonical: string) {
+  if (typeof window === 'undefined' || requested === canonical) return;
+  const next = resolvedStoreAddress(window.location, requested, canonical);
+  if (next !== window.location.pathname + window.location.search + window.location.hash) {
+    window.history.replaceState(window.history.state, '', next);
+  }
+}
 
 const StoreContext = createContext<StoreState | undefined>(undefined);
 
@@ -590,10 +598,13 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     setStorefrontInvalid(false);
     setStorefrontResolved(false);
     storeApi.getStoreBySlug(storefrontSlug)
-      .then((resolved: any) => {
+      .then(resolved => {
         if (cancelled) return;
-        resolvedStorefrontSlugRef.current = storefrontSlug;
-        setResolvedShop(completePublicStore(resolved, storefrontSlug));
+        const shop = completePublicStore(resolved, storefrontSlug);
+        replacePublicStoreAddress(storefrontSlug, shop.slug);
+        resolvedStorefrontSlugRef.current = shop.slug;
+        setStorefrontSlug(shop.slug);
+        setResolvedShop(shop);
         setStorefrontSuspended(resolved.status === 'suspended');
         setStorefrontResolved(true);
         setStorefrontLoading(false);
@@ -641,7 +652,10 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
           setRouteStoreInvalid(true);
           return;
         }
-        setResolvedShop(completePublicStore(resolved, routeStoreSlug));
+        const shop = completePublicStore(resolved, routeStoreSlug);
+        replacePublicStoreAddress(routeStoreSlug, shop.slug);
+        setRouteStoreSlug(shop.slug);
+        setResolvedShop(shop);
       })
       .catch(() => {
         if (!cancelled) setRouteStoreInvalid(true);

@@ -1602,8 +1602,16 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 		return
 	}
 
-	cleanSlug := strings.ToLower(strings.TrimSpace(req.Slug))
-	existing, _ := storeRepo.GetStoreBySlug(ctx, cleanSlug)
+	cleanSlug, err := repository.NormalizeStoreSlug(req.Slug)
+	if err != nil {
+		http.Error(w, `{"error":"نامک ویترین باید ۳ تا ۳۰ نویسه باشد و فقط از حروف انگلیسی، عدد و خط تیره تشکیل شود. نامک‌های رزروشده قابل استفاده نیستند."}`, http.StatusBadRequest)
+		return
+	}
+	existing, err := storeRepo.GetStoreBySlug(ctx, cleanSlug)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
 	if existing != nil {
 		http.Error(w, `{"error":"Store slug already taken"}`, http.StatusConflict)
 		return
@@ -1646,6 +1654,11 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 	}
 
 	if err := storeRepo.RegisterStore(ctx, &newStore, referrerStoreID); err != nil {
+		var duplicate *pq.Error
+		if errors.As(err, &duplicate) && duplicate.Code == "23505" && duplicate.Constraint == "stores_slug_key" {
+			http.Error(w, `{"error":"Store slug already taken"}`, http.StatusConflict)
+			return
+		}
 		if errors.Is(err, repository.ErrStorePlanLimit) {
 			http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusConflict)
 			return

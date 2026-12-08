@@ -1,3 +1,4 @@
+import { storePublicUrlPrefix } from '../../utils/routing';
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { AuthRequestSupersededError, useAuth } from '../../context/AuthContext';
@@ -674,7 +675,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
                 نامک انگلیسی ویترین (Slug) *
               </label>
               <div className="flex items-center rounded-2xl bg-slate-50 border border-slate-200 px-3" dir="ltr">
-                <span className="text-[11px] text-slate-400 font-mono">sellershow.ir/store/</span>
+                <span className="text-[11px] text-slate-400 font-mono">{storePublicUrlPrefix()}</span>
                 <input
                   type="text"
                   value={newStoreSlug}

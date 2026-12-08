@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode, type Ref } from 'react';
-import { ArrowUpLeft, Bell, Building2, LogOut, Menu, ShieldCheck, Store, Warehouse } from 'lucide-react';
+import { ArrowRight, ArrowUpLeft, Bell, Building2, LogOut, Menu, ShieldCheck, Store, Warehouse } from 'lucide-react';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { PanelNavigation, type PanelNavigationGroup } from './PanelNavigation';
+import { hasPreviousPanelLocation, returnToPanelHome } from '../../utils/panelHistory';
 
 const panelMarks = { seller: Store, supplier: Building2, warehouse: Warehouse, admin: ShieldCheck };
 
 export function PanelWorkspace<Section extends string>({
-  id, label, name, title, current, groups, href, onNavigate, onBackToSite, onLogout,
+  id, label, name, title, current, home, groups, href, onNavigate, onBackToSite, onLogout,
   onOpenNotifications, unreadCount, formatCount, mainRef, headerActions, sidebarActions,
   mobileActions, modal, logoutLabel = 'خروج از حساب', children,
 }: {
@@ -15,6 +16,7 @@ export function PanelWorkspace<Section extends string>({
   name: string;
   title: string;
   current?: Section;
+  home?: Section;
   groups: readonly PanelNavigationGroup<Section>[];
   href: (section: Section) => string;
   onNavigate: (section: Section) => void;
@@ -32,6 +34,9 @@ export function PanelWorkspace<Section extends string>({
   children: ReactNode;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [goingBack, setGoingBack] = useState(false);
+  const previousInPanel = hasPreviousPanelLocation(id);
+  const showBack = previousInPanel || (current && home && current !== home);
   const menuTitle = `${id}-menu-title`;
   const pageTitle = `${id}-page-title`;
   const mainId = `${id}-main`;
@@ -39,15 +44,27 @@ export function PanelWorkspace<Section extends string>({
 
   useEffect(() => {
     const closeMenu = () => setMenuOpen(false);
+    const restore = () => { closeMenu(); setGoingBack(false); };
     const desktop = window.matchMedia('(min-width: 1024px)');
     const closeOnDesktop = (event: MediaQueryListEvent) => { if (event.matches) closeMenu(); };
-    window.addEventListener('popstate', closeMenu);
+    window.addEventListener('popstate', restore);
     desktop.addEventListener('change', closeOnDesktop);
     return () => {
-      window.removeEventListener('popstate', closeMenu);
+      window.removeEventListener('popstate', restore);
       desktop.removeEventListener('change', closeOnDesktop);
     };
   }, []);
+
+  function goBack() {
+    if (goingBack) return;
+    if (hasPreviousPanelLocation(id)) {
+      setGoingBack(true);
+      window.history.back();
+    } else if (home) {
+      returnToPanelHome(href(home));
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }
 
   return (
     <div data-panel-workspace={id} dir="rtl" className="panel-workspace flex min-h-screen flex-1 flex-col">
@@ -61,7 +78,10 @@ export function PanelWorkspace<Section extends string>({
                 <Menu aria-hidden="true" className="size-4" strokeWidth={1.75} /> منو
               </button>
             )}
-            <span aria-hidden="true" className="panel-mark hidden lg:grid"><Mark className="size-5" strokeWidth={1.75} /></span>
+            {showBack ? <button type="button" disabled={goingBack} onClick={goBack} aria-label="بازگشت در پنل"
+              className="panel-nav-control inline-flex min-w-11 shrink-0 items-center justify-center gap-1.5 text-sm font-bold text-brand-deep hover:bg-brand-soft sm:px-2.5">
+              <ArrowRight aria-hidden="true" className="size-5" strokeWidth={1.75} /><span className="hidden sm:inline">بازگشت</span>
+            </button> : <span aria-hidden="true" className="panel-mark hidden lg:grid"><Mark className="size-5" strokeWidth={1.75} /></span>}
             <div className="min-w-0 py-2">
               <p className="panel-identity truncate" title={name}><bdi>{name}</bdi></p>
               <h1 id={pageTitle} className="panel-page-title">{title}</h1>

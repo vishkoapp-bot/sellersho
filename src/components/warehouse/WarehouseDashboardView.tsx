@@ -3,6 +3,7 @@ import { useStore } from '../../context/StoreContext';
 import { warehouseNotificationsApi } from '../../services/notificationsApi';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { PanelWorkspace } from '../common/PanelWorkspace';
+import { pushPanelLocation } from '../../utils/panelHistory';
 import { RoleNotificationDrawer } from '../common/RoleNotificationDrawer';
 import { WarehouseAuthGuard } from './WarehouseAuthGuard';
 import { WarehouseInboundTab } from './WarehouseInboundTab';
@@ -79,7 +80,7 @@ export function WarehouseDashboardView({ onBackToCustomerSite }: { onBackToCusto
       current.scope !== scope || JSON.stringify(current.handoff) !== JSON.stringify(task)) {
       // Task identities follow this history entry. The shareable URL only
       // identifies the queue, and another signed-in operator gets its own view.
-      window.history.pushState({ activeView: 'warehouse_panel', warehouseWorkflow: entry }, '', href);
+      pushPanelLocation('warehouse', href, { activeView: 'warehouse_panel', warehouseWorkflow: entry });
     }
     setLocation(entry);
     window.requestAnimationFrame(() => {
@@ -96,7 +97,7 @@ export function WarehouseDashboardView({ onBackToCustomerSite }: { onBackToCusto
   return (
     <WarehouseAuthGuard onBackToCustomerSite={onBackToCustomerSite}>
       <PanelWorkspace id="warehouse" label="انبار" name={warehouseSession?.staffName || 'پنل انبار'}
-        title={activeTitle} current={section} groups={warehouseNavigation} href={warehouseSectionHref} onNavigate={navigate}
+        title={activeTitle} current={section} home="overview" groups={warehouseNavigation} href={warehouseSectionHref} onNavigate={navigate}
         onBackToSite={onBackToCustomerSite} onLogout={logoutWarehouse} logoutLabel="خروج از شیفت انبار"
         onOpenNotifications={() => setNotificationsOpen(true)} unreadCount={unreadCount}
         formatCount={toPersianDigits} mainRef={mainRef}>

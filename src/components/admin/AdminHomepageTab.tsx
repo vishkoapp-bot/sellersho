@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, ExternalLink, Monitor, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { catalogApi, type CategoryDto } from '../../services/catalogApi';
 import {
@@ -8,6 +8,7 @@ import {
 import { toPersianDigits } from '../../utils/formatters';
 import { AdminHomepagePreview } from './AdminHomepagePreview';
 import { HomepageItemPicker } from './HomepageItemPicker';
+import { SupplierDialog } from '../supplier/SupplierDialog';
 
 const action = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-35';
 const field = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900';
@@ -15,6 +16,8 @@ const field = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-whi
 const countCap = (type: string) => type === 'product_carousel' ? 16 : type === 'product_grid' ? 24 : 50;
 const supportsCount = (type: string) => type !== 'promo_banner' && type !== 'tile_grid';
 const isProductSection = (type: string) => type === 'product_carousel' || type === 'product_grid';
+type HomepagePublication = { kind: 'section'; section: HomepageSection; create: boolean }
+  | { kind: 'order'; sections: HomepageSection[]; title: string; direction: -1 | 1 };
 
 interface SectionEditProps {
   section: HomepageSection;
@@ -156,7 +159,7 @@ function SectionEdit({ section, busy, categories, onSave, onCancel, onDraft }: S
         }} />}
       </fieldset>
       <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={busy || (manual && !selected.length)} className="inline-flex min-h-11 items-center rounded-lg bg-brand-deep px-4 text-sm font-bold text-white hover:bg-brand disabled:opacity-50">{busy ? 'در حال ذخیره…' : 'ذخیرهٔ تغییرات'}</button>
+        <button type="submit" disabled={busy || (manual && !selected.length)} className="inline-flex min-h-11 items-center rounded-lg bg-brand-deep px-4 text-sm font-bold text-white hover:bg-brand disabled:opacity-50">بررسی برای انتشار</button>
         <button type="button" disabled={busy} onClick={onCancel} className={action}>انصراف</button>
       </div>
     </form>
@@ -228,11 +231,14 @@ export function AdminHomepageTab() {
   const [editing, setEditing] = useState<string | null>(null);
   const [creating, setCreating] = useState<HomepageSection | null>(null);
   const [draft, setDraft] = useState<HomepageSection>();
+  const [pending, setPending] = useState<HomepagePublication | null>(null);
   const [preview, setPreview] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const confirmTitle = useId();
+  const confirmDetail = useId();
   const editorOpener = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -256,33 +262,49 @@ export function AdminHomepageTab() {
     requestAnimationFrame(() => editorOpener.current?.focus());
   };
 
-  const saveSection = async (section: HomepageSection) => {
+  const prepareSection = (section: HomepageSection) => {
+    setError('');
+    setMessage('');
+    setDraft(section);
+    setPending({ kind: 'section', section, create: !!creating });
+  };
+
+  const publishChange = async () => {
+    if (busy || !pending) return;
     setBusy(true);
     setError('');
     setMessage('');
     try {
-      const { title, isActive, config } = section;
-      if (creating) {
-        const { id } = await homepageApi.createSection({ sectionType: section.sectionType, title, isActive, config, sortOrder: section.sortOrder });
-        if (!id) throw new Error('شناسهٔ بخش جدید دریافت نشد.');
-        setSections(items => [...(items ?? []), { ...section, id }]);
+      if (pending.kind === 'order') {
+        await homepageApi.reorderSections(pending.sections.map(item => item.id));
+        setSections(pending.sections);
+        setMessage('ترتیب بخش‌ها منتشر شد.');
       } else {
-        await homepageApi.updateSection(section.id, { title, isActive, config });
-        setSections(items => items?.map(item => item.id === section.id ? section : item) ?? null);
+        const { section, create } = pending;
+        const { title, isActive, config } = section;
+        if (create) {
+          const { id } = await homepageApi.createSection({ sectionType: section.sectionType, title, isActive, config, sortOrder: section.sortOrder });
+          if (!id) throw new Error('شناسهٔ بخش جدید دریافت نشد.');
+          setSections(items => [...(items ?? []), { ...section, id }]);
+        } else {
+          await homepageApi.updateSection(section.id, { title, isActive, config });
+          setSections(items => items?.map(item => item.id === section.id ? section : item) ?? null);
+        }
+        setMessage(isActive ? 'تغییرات بخش منتشر شد.' : 'بخش به‌صورت پنهان ذخیره شد.');
+        closeEditor();
       }
-      setMessage('تغییرات ذخیره شد.');
-      closeEditor();
+      setPending(null);
     } catch {
-      setError('ذخیرهٔ بخش انجام نشد. دوباره تلاش کنید.');
+      setError('اعمال تغییر انجام نشد. دوباره تلاش کنید.');
     } finally {
       setBusy(false);
     }
   };
 
-  const previewSections = (sections ?? []).map(item => item.id === draft?.id ? draft : item);
+  const previewSections = (pending?.kind === 'order' ? pending.sections : sections ?? []).map(item => item.id === draft?.id ? draft : item);
   if (creating) previewSections.push(draft ?? creating);
 
-  const moveSection = async (section: HomepageSection, direction: -1 | 1) => {
+  const moveSection = (section: HomepageSection, direction: -1 | 1) => {
     const ordered = sortHomepageSections(sections ?? []);
     const editable = ordered.filter(item => isEditableHomepageSection(item.sectionType));
     const from = editable.findIndex(item => item.id === section.id);
@@ -290,19 +312,19 @@ export function AdminHomepageTab() {
     if (from < 0 || to < 0 || to >= editable.length) return;
     [editable[from], editable[to]] = [editable[to], editable[from]];
     let next = 0;
-    const reordered = ordered.map(item => isEditableHomepageSection(item.sectionType) ? editable[next++] : item);
-    setBusy(true);
+    const reordered = ordered.map((item, index) => ({
+      ...(isEditableHomepageSection(item.sectionType) ? editable[next++] : item),
+      sortOrder: (index + 1) * 10,
+    }));
     setError('');
     setMessage('');
-    try {
-      await homepageApi.reorderSections(reordered.map(item => item.id));
-      setSections(reordered.map((item, index) => ({ ...item, sortOrder: (index + 1) * 10 })));
-      setMessage('ترتیب بخش‌ها ذخیره شد.');
-    } catch {
-      setError('ترتیب بخش‌ها ذخیره نشد. دوباره تلاش کنید.');
-    } finally {
-      setBusy(false);
-    }
+    setPending({ kind: 'order', sections: reordered, title: section.title?.trim() || homepageSectionLabel(section.sectionType), direction });
+  };
+
+  const dismissConfirmation = () => {
+    if (busy) return;
+    setError('');
+    setPending(null);
   };
 
   return (
@@ -318,7 +340,7 @@ export function AdminHomepageTab() {
         </div>
       </div>
       {message && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm font-bold text-emerald-800">{message}</p>}
-      {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm font-bold text-rose-800">{error}</p>}
+      {error && !pending && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm font-bold text-rose-800">{error}</p>}
       {sections === null ? error ? (
         <button type="button" className={action} onClick={() => { setError(''); setAttempt(value => value + 1); }}><RefreshCw size={16} aria-hidden="true" /> تلاش دوباره</button>
       ) : <p role="status" className="p-3 text-sm text-slate-600">در حال بارگذاری…</p> : (
@@ -342,7 +364,7 @@ export function AdminHomepageTab() {
                   {Object.entries(homepageSectionTypes).map(([type, item]) => <option key={type} value={type}>{item.label}</option>)}
                 </select>
               </label>
-              <SectionEdit key={creating.sectionType} section={creating} categories={categories} busy={busy} onSave={section => void saveSection(section)} onCancel={closeEditor} onDraft={setDraft} />
+              <SectionEdit key={creating.sectionType} section={creating} categories={categories} busy={busy} onSave={prepareSection} onCancel={closeEditor} onDraft={setDraft} />
             </div>}
             <AdminHomepageSectionsListView sections={sections} editing={editing} categories={categories} busy={busy || !!creating}
               onEdit={section => {
@@ -352,10 +374,27 @@ export function AdminHomepageTab() {
                 setDraft(section);
                 setError('');
                 setMessage('');
-              }} onMove={(section, direction) => void moveSection(section, direction)} onSave={section => void saveSection(section)} onCancel={closeEditor} onDraft={setDraft} />
+              }} onMove={moveSection} onSave={prepareSection} onCancel={closeEditor} onDraft={setDraft} />
           </div>
         </div>
       )}
+      {pending && <SupplierDialog titleId={confirmTitle} descriptionId={confirmDetail} onDismiss={dismissConfirmation}>
+        <div className="space-y-3">
+          <h3 id={confirmTitle} className="text-base font-extrabold text-slate-900">{pending.kind === 'order' ? 'تأیید تغییر ترتیب' : 'تأیید تغییر صفحهٔ اصلی'}</h3>
+          <p id={confirmDetail} className="text-sm leading-7 text-slate-700">
+            {pending.kind === 'order'
+              ? <>بخش «{pending.title}» یک جایگاه {pending.direction < 0 ? 'بالاتر' : 'پایین‌تر'} می‌رود. ترتیب جدید در سایت نمایش داده می‌شود.</>
+              : <>بخش «{pending.section.title?.trim() || homepageSectionLabel(pending.section.sectionType)}» پس از تأیید در صفحهٔ اصلی {pending.section.isActive ? 'نمایش داده می‌شود' : 'پنهان می‌شود'}.</>}
+          </p>
+          {error && <p role="alert" className="text-sm font-bold text-rose-800">{error}</p>}
+          {busy && <p role="status" className="text-sm text-slate-700">در حال اعمال تغییر…</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" autoFocus disabled={busy} className={action} onClick={dismissConfirmation}>بازگشت</button>
+            <button type="button" disabled={busy} onClick={() => void publishChange()}
+              className="inline-flex min-h-11 items-center rounded-lg bg-brand-deep px-4 text-sm font-bold text-white hover:bg-brand disabled:opacity-50">تأیید و اعمال</button>
+          </div>
+        </div>
+      </SupplierDialog>}
     </section>
   );
 }

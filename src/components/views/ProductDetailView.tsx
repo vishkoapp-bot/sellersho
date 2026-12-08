@@ -8,7 +8,7 @@ import { ProductDetailRelated } from './product/ProductDetailRelated';
 import { ProductDetailGallery } from './product/ProductDetailGallery';
 import { ProductDetailAssurances, ProductDetailInfo, ProductDetailTabs } from './product/ProductDetailInfo';
 import { catalogApi } from '../../services/catalogApi';
-import { buildProductUrl } from '../../utils/routing';
+import { buildProductUrl, normalizePersianText } from '../../utils/routing';
 import { NotFoundView } from '../NotFoundView';
 import { resolvePdpTheme } from './product/pdpTheme';
 import { mapBackendProduct } from '../../context/ProductContext';
@@ -190,7 +190,9 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
   const displayBase = detailProduct?.id === product.id ? detailProduct : product;
   const variants = activeProductVariants(displayBase);
   const visibleVariants = variants.filter(variant => !isHiddenSyntheticVariant(displayBase, variant));
-  const linkedSpnc = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('spnc');
+  const linkedSpnc = typeof window === 'undefined'
+    ? null
+    : normalizePersianText(new URLSearchParams(window.location.search).get('spnc')?.trim() ?? '') || null;
   const manualVariant = variantChoice?.productId === displayBase.id && variantChoice.linkedSpnc === linkedSpnc
     ? visibleVariants.find(variant => variant.id === variantChoice.id)
     : undefined;

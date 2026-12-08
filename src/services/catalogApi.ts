@@ -318,7 +318,7 @@ export const catalogApi = {
     const qs = storeSlug ? `?storeSlug=${encodeURIComponent(storeSlug)}` : '';
     // Same scoped-cost gate as getProductsPage: authenticate only when a
     // store scope is present; unscoped detail requests stay anonymous.
-    return apiRequest<ProductDto>(`/products/${id}${qs}`, {
+    return apiRequest<ProductDto>(`/products/${encodeURIComponent(id)}${qs}`, {
       method: 'GET',
       ...(storeSlug ? { auth: true } : {}),
     });

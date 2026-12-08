@@ -185,7 +185,7 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
   let rows = [ROW, secondRow];
   const initialFields = [
     { field_key: '/title', decision: 'pending', reason: '', value_hash: 'title-hash', value: ROW.title },
-    { field_key: '/description', decision: 'pending', reason: '', value_hash: 'corrected-description-hash', value: 'توضیحات اصلاح‌شده دربارهٔ مشخصات محصول و شیوهٔ استفاده از آن. '.repeat(5) },
+    { field_key: '/description', decision: 'pending', reason: '', value_hash: 'corrected-description-hash', value: 'توضیحات اصلاح‌شده دربارهٔ مشخصات محصول و شیوهٔ استفاده از آن. '.repeat(12) },
     { field_key: '/barcode', decision: 'approved', reason: '', value_hash: 'barcode-hash', value: ROW.barcode },
     { field_key: '/imageUrl', decision: 'pending', reason: '', value_hash: 'image-hash', value: '/static/uploads/products/test.webp' },
     { field_key: '/imageUrls/0', decision: 'pending', reason: '', value_hash: 'gallery-hash', value: '/static/uploads/products/test-gallery.webp' },
@@ -293,44 +293,46 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     assert.ok(inMobileViewport(await page.$eval(approveAll, button => button.getBoundingClientRect().toJSON())), 'bulk review is reachable as soon as the dialog opens');
     assert.ok(inMobileViewport(await page.$eval('dialog [aria-label="تأیید نام کالا"]', button => button.getBoundingClientRect().toJSON())), 'the first decision is visible without scrolling past product metadata');
     const firstField = 'dialog [data-field-key="/title"]';
-    assert.equal(await page.$$eval(firstField + ' button', buttons => buttons.length), 2, 'pending rows only show the two decisions');
-    assert.ok(await page.$eval(firstField, row => row.getBoundingClientRect().height <= 80), 'short values fit in a compact mobile row');
+    const jump = 'dialog select[aria-label="رفتن به فیلد"]';
+    assert.equal(await page.$$eval('dialog [data-field-key]', fields => fields.length), 1, 'only one decision is shown at a time');
+    assert.equal(await page.$$eval(firstField + ' button', buttons => buttons.length), 2, 'pending fields only show the two decisions');
+    await page.tap('dialog [aria-label="مورد بعدی"]');
     const description = 'dialog [data-field-key="/description"]';
     const expandDescription = description + ' button::-p-text(نمایش کامل متن)';
     const descriptionHeight = await page.$eval(description, row => row.getBoundingClientRect().height);
     await page.tap(expandDescription);
     assert.ok(await page.$eval(description, row => row.getBoundingClientRect().height) > descriptionHeight, 'long descriptions can be expanded');
     await page.tap(description + ' button::-p-text(نمایش کمتر)');
+    await page.tap('dialog [aria-label="مورد قبلی"]');
     await page.tap('dialog [aria-label="تأیید نام کالا"]');
+    await page.waitForSelector(description);
+    await page.select(jump, '/title');
     await page.tap('dialog [aria-label="بازگرداندن نام کالا به در انتظار بررسی"]');
     assert.equal(await page.$eval('dialog [aria-label="تأیید نام کالا"]', button => button.getAttribute('aria-pressed')), 'false');
     assert.equal(await page.$$eval(firstField + ' button', buttons => buttons.length), 2);
     await page.setViewport({ width: 1018, height: 678, isMobile: true, hasTouch: true });
-    assert.ok(await page.$eval(firstField, row => row.getBoundingClientRect().height <= 64), 'desktop review uses compact rows');
+    assert.equal(await page.$$eval('dialog [data-field-key]', fields => fields.length), 1, 'desktop review keeps the same single-field workflow');
     assert.equal(await page.$eval('dialog[open]', dialog => dialog.scrollWidth), await page.$eval('dialog[open]', dialog => dialog.clientWidth));
     await page.setViewport({ width: 320, height: 568, isMobile: true, hasTouch: true });
     await page.tap('dialog [aria-label="رد و درخواست اصلاح نام کالا"]');
     await page.waitForSelector('textarea[aria-label="دلیل رد نام کالا"]');
     assert.equal(await page.$eval('dialog button::-p-text(ارسال برای اصلاح)', button => (button as HTMLButtonElement).disabled), true);
     await page.type('dialog textarea[aria-label="دلیل رد نام کالا"]', 'نام دقیق کالا را بنویسید');
-    const images = 'dialog nav button::-p-text(تصاویر)';
-    const identity = 'dialog nav button::-p-text(مشخصات کالا)';
-    await page.tap(images);
+    await page.select(jump, '/imageUrl');
     await page.waitForSelector('dialog [aria-label="تصاویر کالا"]', { visible: true });
-    assert.equal(await page.$eval(images, button => button.getAttribute('aria-pressed')), 'true');
-    assert.equal(await page.$eval('dialog [data-field-key="/title"]', field => field.getClientRects().length), 0);
-    await page.tap(identity);
+    assert.equal(await page.$(firstField), null);
+    await page.select(jump, '/title');
     assert.equal(await page.$eval('dialog textarea[aria-label="دلیل رد نام کالا"]', el => (el as HTMLTextAreaElement).value), 'نام دقیق کالا را بنویسید');
     await page.tap(approveAll);
-    assert.equal(await page.$eval('dialog [aria-label="تأیید توضیحات"]', button => button.getAttribute('aria-pressed')), 'true');
-    assert.equal(await page.$$eval('dialog [aria-label="تصاویر کالا"] button', buttons => buttons.filter(button => button.getAttribute('aria-label')?.endsWith('تأیید شده')).length), 2);
+    assert.match(await page.$eval(`${jump} option[value="/description"]`, option => option.textContent ?? ''), /تأیید شده/);
+    assert.equal(await page.$$eval(`${jump} optgroup[label="تصاویر"] option`, options => options.filter(option => option.textContent?.includes('تأیید شده')).length), 2);
     assert.equal(await page.$eval('dialog [aria-label="رد و درخواست اصلاح نام کالا"]', button => button.getAttribute('aria-pressed')), 'true');
     assert.equal(await page.$eval('dialog textarea[aria-label="دلیل رد نام کالا"]', el => (el as HTMLTextAreaElement).value), 'نام دقیق کالا را بنویسید');
     assert.equal(await page.$eval(publish, button => (button as HTMLButtonElement).disabled), true);
     assert.deepEqual(fieldSaves, []);
     assert.deepEqual(decisions, []);
     await page.tap('dialog [aria-label="تأیید نام کالا"]');
-    assert.equal(await page.$eval('dialog [aria-label="تأیید نام کالا"]', button => button.getAttribute('aria-pressed')), 'true');
+    assert.match(await page.$eval(`${jump} option[value="/title"]`, option => option.textContent ?? ''), /تأیید شده/);
     const warehouse = 'dialog select::-p-aria(انبار مبدأ کالا)';
     await page.waitForSelector(warehouse, { visible: true, timeout: 4000 });
     assert.equal(await page.$eval(publish, button => (button as HTMLButtonElement).disabled), true);
@@ -352,8 +354,8 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     await page.select(warehouse, 'warehouse-1');
     await page.tap(publish);
     await page.waitForFunction(() => {
-      const select = document.querySelector<HTMLSelectElement>('dialog select');
-      return select && !select.querySelector('option[value="warehouse-1"]') && select.value === '';
+      const select = document.querySelector<HTMLSelectElement>('dialog footer select');
+      return select && !select.disabled && !select.querySelector('option[value="warehouse-1"]') && select.value === '';
     });
     assert.equal(await page.$eval(publish, button => (button as HTMLButtonElement).disabled), true);
     assert.deepEqual(decisions, []);

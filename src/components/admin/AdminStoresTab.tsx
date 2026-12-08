@@ -1,3 +1,4 @@
+import { storePublicUrl } from '../../utils/routing';
 import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
@@ -206,7 +207,7 @@ function SampleStoreManagement() {
                     </span>
                   </div>
                   <span className="text-[10px] text-slate-400 font-mono mt-0.5 block" dir="ltr">
-                    sellershow.ir/store/{store.slug}
+                    {storePublicUrl(store.slug)}
                   </span>
                 </div>
 

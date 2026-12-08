@@ -12,6 +12,7 @@ export function AdminHomepagePreview({ sections, editing }: { sections: Homepage
   const width = device === 'mobile' ? 390 : 1120;
   const height = device === 'mobile' ? 700 : 800;
   const scale = Math.min(1, (available || width) / width);
+  const focusSection = editing?.isActive ? editing.id : null;
 
   useEffect(() => {
     const element = bounds.current;
@@ -30,8 +31,8 @@ export function AdminHomepagePreview({ sections, editing }: { sections: Homepage
   }, []);
 
   useEffect(() => {
-    if (ready) frame.current?.contentWindow?.postMessage({ type: 'sellersho:homepage-draft', sections }, location.origin);
-  }, [sections, ready]);
+    if (ready) frame.current?.contentWindow?.postMessage({ type: 'sellersho:homepage-draft', sections, focusSection }, location.origin);
+  }, [sections, ready, focusSection]);
 
   return <aside aria-label="پیش‌نمایش صفحهٔ اصلی" className="min-w-0 self-start rounded-xl border border-brand-border bg-white p-2.5 lg:sticky lg:top-20">
     <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">

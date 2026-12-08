@@ -10,6 +10,7 @@ import type { PlatformContracts, Store } from '../../types';
 import { isSellerDashboardTab } from '../../utils/routing';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { PanelWorkspace } from '../common/PanelWorkspace';
+import { pushPanelLocation } from '../../utils/panelHistory';
 import { RoleNotificationDrawer } from '../common/RoleNotificationDrawer';
 import { SellerAdsWidgetTab } from './SellerAdsWidgetTab';
 import { SellerAnalyticsTab } from './SellerAnalyticsTab';
@@ -101,7 +102,7 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
     if (!isSellerDashboardTab(tab)) return;
     const href = sellerSectionHref(tab, work);
     if (href !== window.location.pathname + window.location.search + window.location.hash) {
-      window.history.pushState({ ...window.history.state, activeView: 'seller_dashboard', sellerTab: tab }, '', href);
+      pushPanelLocation('seller', href, { ...window.history.state, activeView: 'seller_dashboard', sellerTab: tab });
     }
     setSellerDashboardTab(tab);
     setWorkFilter(readWorkFilter());
@@ -198,7 +199,7 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
   return (
     <SellerAuthGuard onBackToCustomerSite={onBackToCustomerSite}>
       <PanelWorkspace id="seller" label="فروشنده" name={currentStore.name || 'پنل دراپ‌شیپر'}
-        title={activeTitle} current={activeTab} groups={sellerNavigation} href={sellerSectionHref} onNavigate={navigate}
+        title={activeTitle} current={activeTab} home="overview" groups={sellerNavigation} href={sellerSectionHref} onNavigate={navigate}
         onBackToSite={onBackToCustomerSite} onLogout={logout} onOpenNotifications={() => setNotificationsOpen(true)}
         unreadCount={unreadCount} formatCount={toPersianDigits} mainRef={mainRef} sidebarActions={shopLink}
         headerActions={ownedStores.length > 1 ? <StorePicker current={currentStore} stores={ownedStores} onSelect={setCurrentStore} /> : undefined}

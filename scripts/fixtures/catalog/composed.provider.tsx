@@ -381,7 +381,7 @@ if (hasSupplier) {
     warehouse_city: 'تهران',
     warehouse_city_confirmed: true,
     permissions: ['supplier.manage'],
-    signedContractVersion: 1,
+    signedContractVersion: routeParams.has('current-supplier-contract') ? 2 : 1,
   });
 }
 bannersApi.getBanners = async position => {
@@ -710,13 +710,19 @@ if (hasWarehouse) {
   };
 }
 
-if (hasAdmin || matrixCaps) {
+if (hasAdmin || matrixCaps || routeParams.has('current-supplier-contract')) {
   const originalFetch = window.fetch.bind(window);
   const adminReads: string[] = [];
   Object.assign(fixture, { adminReads });
   window.fetch = async (input, options) => {
     const { pathname, searchParams: query } = new URL(String(input), window.location.href);
     if (matrixCaps && ['/api/v1/supplier/products', '/api/v1/supplier/products/proposals'].includes(pathname)) return Response.json([]);
+    if (routeParams.has('current-supplier-contract') && [
+      '/api/v1/supplier/products', '/api/v1/supplier/products/proposals',
+      '/api/v1/supplier/shipping-methods', '/api/v1/supplier/price-increases',
+    ].includes(pathname)) {
+      return Response.json([]);
+    }
     if (!pathname.startsWith('/api/v1/admin/')) return originalFetch(input, options);
     adminReads.push(pathname);
     if (pathname === '/api/v1/admin/notifications') return Response.json({ notifications: [], unreadCount: 0 });

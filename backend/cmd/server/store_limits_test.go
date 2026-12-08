@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/drup/platform/internal/auth"
@@ -13,6 +14,25 @@ import (
 	"github.com/drup/platform/internal/repository"
 	"github.com/google/uuid"
 )
+
+func TestRegisterStoreRejectsInvalidSlugBeforeDatabaseAccess(t *testing.T) {
+	repo := repository.NewStoreRepository(nil)
+	for _, slug := range []string{" Central ", "a", "my/shop", "نامک", "two--words", strings.Repeat("a", 31)} {
+		t.Run(slug, func(t *testing.T) {
+			payload, err := json.Marshal(map[string]string{"storeName": "Shop", "slug": slug})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/stores/register", bytes.NewReader(payload))
+			ctx := context.WithValue(req.Context(), userClaimsKey, &auth.UserClaims{UserID: "seller", Role: "seller"})
+			recorder := httptest.NewRecorder()
+			handleRegisterStore(recorder, req, ctx, repo)
+			if recorder.Code != http.StatusBadRequest || !json.Valid(recorder.Body.Bytes()) {
+				t.Fatalf("expected a JSON 400 response, got %d: %s", recorder.Code, recorder.Body)
+			}
+		})
+	}
+}
 
 func TestStoreLimitsAndOwnership(t *testing.T) {
 	db := setupTestPostgresDB(t)

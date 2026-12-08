@@ -44,10 +44,12 @@ test('homepage changes persist and update the public feed', { timeout: 60000 }, 
   const productChoices = ['کالای نمونهٔ اول', 'کالای نمونهٔ دوم', 'کالای انتخاب‌نشده'].map((title, index) => ({
     id: `sample-${index + 1}`, title, slug: `sample-${index + 1}`, originalPrice: 100000, price: 90000, stock: 4, category: 'test', isOriginal: true,
   }));
+  let writes = 0;
   const server = createServer(async (request, response) => {
     const url = new URL(request.url || '/', 'http://localhost');
     response.setHeader('Content-Type', 'application/json');
     if (url.pathname === '/api/v1/admin/homepage-sections' && request.method === 'POST') {
+      writes++;
       let body = '';
       for await (const chunk of request) body += chunk;
       const id = 'created-products';
@@ -75,6 +77,7 @@ test('homepage changes persist and update the public feed', { timeout: 60000 }, 
       response.end('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="green"/></svg>');
     }
     else if (url.pathname.startsWith('/api/v1/admin/homepage-sections/') && request.method === 'PUT') {
+      writes++;
       let body = '';
       for await (const chunk of request) body += chunk;
       const patch = JSON.parse(body);
@@ -105,14 +108,39 @@ test('homepage changes persist and update the public feed', { timeout: 60000 }, 
       page.setDefaultTimeout(5000);
       await page.setViewport({ width: 360, height: 720 });
       await page.goto(origin + '/admin');
+      const reviewChange = async () => {
+        await page.click('button[type="submit"]');
+        await page.waitForSelector('dialog[open]');
+      };
+      const confirmChange = async (message: string) => {
+        await page.locator('dialog[open] button::-p-text(تأیید و اعمال)').click();
+        await page.waitForFunction(text => document.body.innerText.includes(text), {}, message);
+      };
+      await page.locator('button::-p-text(پیش‌نمایش صفحه)').click();
+      const firstPreview = await (await page.waitForSelector('iframe'))!.contentFrame();
+      await firstPreview.waitForSelector('#home-slot-stores');
       await page.locator('button[aria-label="ویرایش فروشندگان"]').click();
       await page.locator('input[name="title"]').fill('فروشگاه منتخب');
       await page.locator('input[name="limit"]').fill('1');
       await page.locator('input[name="offset"]').fill('1');
-      await page.click('button[type="submit"]');
-      await page.waitForFunction(() => document.body.innerText.includes('تغییرات ذخیره شد'));
+      await firstPreview.waitForFunction(() => document.querySelector('#home-slot-stores h2')?.textContent === 'فروشگاه منتخب');
+      await reviewChange();
+      assert.equal(writes, 0);
+      assert.equal(sections[1].title, 'فروشندگان');
+      await page.locator('dialog[open] button::-p-text(بازگشت)').click();
+      assert.equal(await page.$eval('input[name="title"]', input => (input as HTMLInputElement).value), 'فروشگاه منتخب');
+      assert.equal(writes, 0);
+      await reviewChange();
+      await confirmChange('تغییرات بخش منتشر شد');
       await page.locator('button[aria-label="بالا بردن فروشگاه منتخب"]').click();
-      await page.waitForFunction(() => document.body.innerText.includes('ترتیب بخش‌ها ذخیره شد'));
+      await page.waitForSelector('dialog[open]');
+      await firstPreview.waitForFunction(() => document.querySelector('.homepage-section-slot')?.id === 'home-slot-stores');
+      assert.equal(writes, 1);
+      assert.equal(sections[0].sortOrder, 10);
+      await page.locator('dialog[open] button::-p-text(بازگشت)').click();
+      await firstPreview.waitForFunction(() => document.querySelector('.homepage-section-slot')?.id === 'home-slot-promo');
+      await page.locator('button[aria-label="بالا بردن فروشگاه منتخب"]').click();
+      await confirmChange('ترتیب بخش‌ها منتشر شد');
       assert.deepEqual(sections[1].config, { unknownLegacy: true, limit: 1, offset: 1 });
 
       await page.goto(origin + '/');
@@ -126,8 +154,9 @@ test('homepage changes persist and update the public feed', { timeout: 60000 }, 
       await page.goto(origin + '/admin');
       await page.locator('button[aria-label="ویرایش فروشگاه منتخب"]').click();
       await page.click('input[name="isActive"]');
-      await page.click('button[type="submit"]');
-      await page.waitForFunction(() => document.body.innerText.includes('تغییرات ذخیره شد'));
+      await reviewChange();
+      assert.ok(sections[1].isActive);
+      await confirmChange('بخش به‌صورت پنهان ذخیره شد');
       await page.goto(origin + '/');
       await page.waitForFunction(() => document.body.innerText.includes('بنر فصل دوم'));
       assert.doesNotMatch(await page.$eval('body', body => body.innerText), /فروشگاه منتخب/);
@@ -151,8 +180,9 @@ test('homepage changes persist and update the public feed', { timeout: 60000 }, 
         return text.includes('پیشنهادهای دستی') && text.indexOf('کالای نمونهٔ دوم') < text.indexOf('کالای نمونهٔ اول') && text.includes('کالای نمونهٔ دوم');
       });
       assert.ok(!sections.some(section => section.title === 'پیشنهادهای دستی'), 'drafts must never be saved through the preview');
-      await page.click('button[type="submit"]');
-      await page.waitForFunction(() => document.body.innerText.includes('تغییرات ذخیره شد'));
+      await reviewChange();
+      assert.ok(!sections.some(section => section.title === 'پیشنهادهای دستی'));
+      await confirmChange('تغییرات بخش منتشر شد');
       assert.deepEqual(sections.find(section => section.id === 'created-products')?.config, { surface: 'tinted', productIds: ['sample-2', 'sample-1'] });
       await page.goto(origin + '/');
       await page.waitForFunction(() => document.getElementById('home-slot-created-products')?.innerText.includes('کالای نمونهٔ دوم'));
@@ -165,15 +195,15 @@ test('homepage changes persist and update the public feed', { timeout: 60000 }, 
       await page.select('select[name="selectionMode"]', 'manual');
       await page.select('select[name="bannerLayout"]', 'wide');
       await page.locator('button[aria-label="افزودن بنر فصل اول به بخش"]').click();
-      await page.click('button[type="submit"]');
-      await page.waitForFunction(() => document.body.innerText.includes('تغییرات ذخیره شد'));
+      await reviewChange();
+      await confirmChange('تغییرات بخش منتشر شد');
       await page.locator('button[aria-label="ویرایش فروشگاه منتخب"]').click();
       await page.select('select[name="selectionMode"]', 'manual');
       await page.select('select[name="storeLayout"]', 'rail');
       await page.click('input[name="isActive"]');
       await page.locator('button[aria-label="افزودن فروشگاه سه به بخش"]').click();
-      await page.click('button[type="submit"]');
-      await page.waitForFunction(() => document.body.innerText.includes('تغییرات ذخیره شد'));
+      await reviewChange();
+      await confirmChange('تغییرات بخش منتشر شد');
       await page.goto(origin + '/');
       await page.waitForFunction(() => document.querySelector('#home-slot-promo [data-layout="wide"]')?.textContent?.includes('بنر فصل اول') &&
         document.querySelector('#home-slot-stores [data-layout="rail"]')?.textContent?.includes('فروشگاه سه'));

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parsePathname, pathForStoreDomain, pathForView, shouldLookupStoreDomain } from './routing';
+import { buildStoreReferralLink } from './attributionTokens';
+import { buildProductUrl, parsePathname, pathForStoreDomain, pathForView, shouldLookupStoreDomain, storePublicUrl } from './routing';
 
 test('store domain resolution is only needed for a DNS hostname', () => {
   for (const host of ['46.249.98.190', '[2001:db8::1]', 'localhost']) assert.equal(shouldLookupStoreDomain(host), false);
@@ -20,6 +21,7 @@ test('panel routes resolve to their guarded views and preserve seller tab deep l
   const orders = pathForView('seller_dashboard', { sellerTab: 'orders' });
   assert.equal(orders, '/?panel=seller&tab=orders');
   assert.deepEqual(parsePathname('/', orders.slice(1)), { view: 'seller_dashboard', sellerTab: 'orders' });
+  assert.deepEqual(parsePathname('/seller/', '?tab=orders'), { view: 'seller_dashboard', sellerTab: 'orders' });
   assert.deepEqual(parsePathname('/admin'), { view: 'admin_panel' });
   assert.deepEqual(parsePathname('/unknown'), { view: 'not_found' });
   assert.deepEqual(parsePathname('/dashboard'), { view: 'dashboard' });
@@ -72,4 +74,40 @@ test('the central shop alias resolves to the central route and never a reseller 
   assert.deepEqual(parsePathname('/store/central'), { view: 'customer' });
   assert.deepEqual(parsePathname('/store/central', '?category=gold'), { view: 'catalog', category: 'gold' });
   assert.equal(pathForView('seller_storefront', { storeSlug: 'central' }), '/');
+  assert.deepEqual(parsePathname('/store/Central', '?panel=seller&category=gold'), { view: 'catalog', category: 'gold' });
+});
+
+test('product links retain their stable identity, localized variant code and named storefront', () => {
+  const href = buildProductUrl({ id: 'product-1', slug: 'كيف ۱۲ / مدل؟ #الف', spnNumber: 123 }, 'summer-shop');
+  const url = new URL(href, 'https://fixture.test');
+  assert.equal(decodeURI(url.pathname), '/store/summer-shop/product/spn-123/کیف-12-مدل-الف/');
+  assert.equal(url.search + url.hash, '');
+  assert.deepEqual(parsePathname('/store/Summer-Shop/product/' + encodeURIComponent('spn-۱۲۳') + '/عنوان/', '?spnc=۴۵&storeSlug=other'), {
+    view: 'product_detail', spnNumber: 123, spnc: '45', storeSlug: 'summer-shop',
+  });
+  assert.deepEqual(parsePathname('/product/legacy-item', '?spnc=۴۵&storeSlug=Summer-Shop'), {
+    view: 'product_detail', id: 'legacy-item', spnc: '45', storeSlug: 'summer-shop',
+  });
+  assert.equal(buildProductUrl({ id: 'item #۱' }), '/product/item%20%23%DB%B1');
+});
+
+test('invalid URL segments fail gracefully and seller query parameters cannot switch public routes', () => {
+  for (const path of ['/store/%zz', '/store/a%2Fb/account', '/store/a%5Cb/terms', '/store/%zz/product/item', '/product/%A', '/constructor']) {
+    assert.deepEqual(parsePathname(path), { view: 'not_found' }, path);
+  }
+  assert.deepEqual(parsePathname('/product/sample', '?storeSlug=a%2Fb'), { view: 'not_found' });
+  assert.deepEqual(parsePathname('/store/Mone', '?panel=seller&tab=orders'), {
+    view: 'seller_storefront', slug: 'mone', unsubscribe: false,
+  });
+  assert.deepEqual(parsePathname('/product/sample', '?panel=seller'), { view: 'product_detail', id: 'sample', storeSlug: undefined });
+  assert.deepEqual(parsePathname('/unknown', '?panel=seller'), { view: 'not_found' });
+});
+
+test('store and referral links share the platform route and preserve campaign parameters', () => {
+  const origin = 'https://shop.example.test';
+  assert.equal(storePublicUrl(' Summer-Shop ', origin), origin + '/store/summer-shop');
+  const url = new URL(buildStoreReferralLink('Summer-Shop', 'mobile & QR'), origin);
+  assert.equal(url.pathname, '/store/summer-shop');
+  assert.equal(url.searchParams.get('ref'), 'summer-shop');
+  assert.equal(url.searchParams.get('utm_source'), 'mobile & QR');
 });

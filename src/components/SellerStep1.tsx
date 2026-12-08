@@ -1,3 +1,4 @@
+import { storePublicUrlPrefix } from '../utils/routing';
 import React from 'react';
 
 interface SellerStep1Props {
@@ -31,7 +32,7 @@ export const SellerStep1: React.FC<SellerStep1Props> = ({ formData, setFormData 
           آدرس اختصاصی ویترین (Slug انگلیسی): *
         </label>
         <div className="flex min-w-0 items-center rounded-xl border border-[var(--shop-line,#dde2d7)] bg-[var(--shop-bg,#f8f6ef)] px-3 focus-within:bg-white focus-within:outline-2 focus-within:outline-[var(--shop-focus,#98601c)]">
-          <span className="shrink-0 font-mono text-xs text-[var(--shop-muted,#4f6359)]" dir="ltr">sellershow.ir/store/</span>
+          <span className="shrink-0 font-mono text-xs text-[var(--shop-muted,#4f6359)]" dir="ltr">{storePublicUrlPrefix()}</span>
           <input id="onboarding-store-slug"
             type="text"
             placeholder="my-store"

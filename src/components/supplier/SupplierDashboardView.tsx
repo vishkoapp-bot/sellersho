@@ -20,6 +20,7 @@ import { supplierApi } from '../../services/supplierApi';
 import { SupplierNotificationDrawer } from './SupplierNotificationDrawer';
 import { SupplierDialog } from './SupplierDialog';
 import { PanelWorkspace } from '../common/PanelWorkspace';
+import { pushPanelLocation } from '../../utils/panelHistory';
 import { getSupplierNavigation } from './SupplierNavigation';
 
 interface Props {
@@ -62,7 +63,7 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
   const navigateTab = useCallback((tab: string, destination?: SectionDestination, focusContent = true, productId?: string) => {
     const href = supplierSectionHref(tab, destination, productId);
     if (href !== window.location.pathname + window.location.search) {
-      window.history.pushState(window.history.state, '', href);
+      pushPanelLocation('supplier', href, window.history.state);
     }
     setLocation(readSupplierLocation());
     if (focusContent) {
@@ -178,7 +179,7 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
   return (
     <SupplierAuthGuard onBackToCustomerSite={onBackToCustomerSite}>
       <PanelWorkspace id="supplier" label="تأمین‌کننده" name={supplierSession?.companyName || 'پنل تأمین‌کننده'}
-        title={activeTabLabel} current={visibleTab} groups={navigation} href={supplierSectionHref} onNavigate={navigateTab}
+        title={activeTabLabel} current={visibleTab} home={panelHome} groups={navigation} href={supplierSectionHref} onNavigate={navigateTab}
         onBackToSite={onBackToCustomerSite} onLogout={logout} unreadCount={unreadNotifCount} formatCount={toPersianDigits}
         onOpenNotifications={() => setIsNotifOpen(true)} mainRef={mainRef}
         modal={showContractModal ? (

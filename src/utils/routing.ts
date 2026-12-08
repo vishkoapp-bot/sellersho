@@ -77,7 +77,28 @@ const STATIC_PAGE_KEYS: Record<string, StaticPageKey> = {
 export const CENTRAL_STORE_SLUG = 'central';
 
 export function isStoreScopeSlug(slug: string | null | undefined): slug is string {
-  return !!slug && slug !== CENTRAL_STORE_SLUG;
+  return !!slug && isPathSegment(slug) && slug.toLowerCase() !== CENTRAL_STORE_SLUG;
+}
+
+export function storePublicUrlPrefix() {
+  return (globalThis.location?.host ?? '') + '/store/';
+}
+
+export function storePublicUrl(slug: string, origin = globalThis.location?.origin ?? ''): string {
+  return origin + pathForView('seller_storefront', { storeSlug: slug.trim().toLowerCase() });
+}
+
+function isPathSegment(value: string): boolean {
+  return !!value && value !== '.' && value !== '..' && !/[\\/\u0000-\u001f\u007f]/u.test(value);
+}
+
+function readPathSegment(segment: string): string | null {
+  try {
+    const value = decodeURIComponent(segment);
+    return isPathSegment(value) ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 // Normalise Persian/Arabic letters and Persian/Arabic digits to a single
@@ -94,8 +115,7 @@ export function normalizePersianText(value: string): string {
 export function normalizeProductSlug(value: string): string {
   const normalized = normalizePersianText(value.trim());
   return normalized
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
+    .replace(/[^\p{L}\p{N}\p{M}_\u200c]+/gu, '-')
     .replace(/^-|-$/g, '');
 }
 
@@ -113,9 +133,9 @@ export function buildProductUrl(
   storeSlug?: string,
 ): string {
   let base: string;
-  if (product.spnNumber !== undefined && product.spnNumber !== null) {
-    const slug = product.slug ? normalizeProductSlug(product.slug) : product.id;
-    base = `/product/spn-${product.spnNumber}/${slug}/`;
+  if (product.spnNumber != null && Number.isSafeInteger(product.spnNumber) && product.spnNumber > 0) {
+    const slug = normalizeProductSlug(product.slug || '') || normalizeProductSlug(product.id) || 'کالا';
+    base = `/product/spn-${product.spnNumber}/${encodeURIComponent(slug)}/`;
   } else {
     base = `/product/${encodeURIComponent(product.id)}`;
   }
@@ -133,7 +153,7 @@ export function parseSpnSegment(segment: string): number | null {
   const match = /^spn-(\d+)$/.exec(normalizePersianText(segment));
   if (!match) return null;
   const n = Number(match[1]);
-  return Number.isSafeInteger(n) ? n : null;
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
 export type ParsedRoute =
@@ -159,13 +179,16 @@ function parseProductRemainder(
   rest: string,
   params: URLSearchParams,
 ): { id?: string; spnNumber?: number; spnc?: string } | null {
-  const parts = rest.replace(/\/+$/, '').split('/').filter(Boolean);
-  if (parts.length === 0) return null;
-  const spn = parseSpnSegment(parts[0]);
+  const parts = rest.replace(/\/+$/, '').split('/');
+  const id = readPathSegment(parts[0]);
+  if (id === null) return null;
+  const spnc = normalizePersianText(params.get('spnc')?.trim() ?? '') || undefined;
+  const spn = parseSpnSegment(id);
   if (spn !== null) {
-    return { spnNumber: spn, spnc: params.get('spnc') || undefined };
+    return { spnNumber: spn, spnc };
   }
-  return { id: decodeURIComponent(parts[0]) };
+  if (parts.length > 1) return null;
+  return { id, ...(spnc ? { spnc } : {}) };
 }
 
 export function parsePathname(pathname: string, search = ''): ParsedRoute {
@@ -176,18 +199,18 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
     return { view: 'admin_panel' };
   }
 
-  if (path === '/seller') return { view: 'seller_dashboard', sellerTab: 'overview' };
   if (path === '/supplier') return { view: 'supplier_dashboard' };
   if (path === '/warehouse') return { view: 'warehouse_panel' };
   const account = /^(?:\/store\/([^/]+))?\/account(\/orders|\/wishlist)?$/.exec(path);
   if (account) {
-    const slug = account[1] && decodeURIComponent(account[1]);
+    const slug = account[1] && readPathSegment(account[1])?.toLowerCase();
+    if (account[1] && !slug) return { view: 'not_found' };
     const view = account[2] === '/orders' ? 'customer_orders' : account[2] === '/wishlist' ? 'customer_wishlist' : 'customer_profile';
     return { view, storeSlug: isStoreScopeSlug(slug) ? slug : undefined };
   }
 
   // Seller dashboard tab URLs (live Wf): ?panel=seller&tab=<tab>.
-  if (params.get('panel') === 'seller') {
+  if (path === '/seller' || (path === '/' && params.get('panel') === 'seller')) {
     const tab = params.get('tab');
     return {
       view: 'seller_dashboard',
@@ -201,9 +224,10 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   // central slug is not a scope (bare product route, as always).
   const storeProductMatch = /^\/store\/([^/?#]+)\/product\/(.+)$/.exec(path);
   if (storeProductMatch) {
+    const slug = readPathSegment(storeProductMatch[1])?.toLowerCase();
+    if (!slug) return { view: 'not_found' };
     const product = parseProductRemainder(storeProductMatch[2], params);
     if (product) {
-      const slug = decodeURIComponent(storeProductMatch[1]);
       return {
         view: 'product_detail',
         ...product,
@@ -212,13 +236,18 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
     }
   }
 
-  if (path === '/store/central') return parsePathname('/', search);
-
   const storeMatch = /^\/store\/([^/?#]+)(\/unsubscribe)?$/.exec(path);
   if (storeMatch) {
+    const slug = readPathSegment(storeMatch[1])?.toLowerCase();
+    if (!slug) return { view: 'not_found' };
+    if (slug === CENTRAL_STORE_SLUG && !storeMatch[2]) {
+      params.delete('panel');
+      params.delete('tab');
+      return parsePathname('/', params.toString());
+    }
     return {
       view: 'seller_storefront',
-      slug: decodeURIComponent(storeMatch[1]),
+      slug,
       unsubscribe: !!storeMatch[2],
     };
   }
@@ -230,19 +259,23 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
       // Legacy seed: /product/<id>?storeSlug=<slug> scopes the PDP
       // to that store, exactly like the /store/<slug>/product/ path
       // form. The bare path itself stays the central PDP forever.
-      const seed = params.get('storeSlug');
+      const seed = params.get('storeSlug')?.trim().toLowerCase();
+      if (seed && !isPathSegment(seed)) return { view: 'not_found' };
       return {
         view: 'product_detail',
         ...product,
-        storeSlug: isStoreScopeSlug(seed) ? (seed as string) : undefined,
+        storeSlug: isStoreScopeSlug(seed) ? seed : undefined,
       };
     }
   }
 
   const staticMatch = /^(?:\/store\/([^/]+))?\/([^/]+)$/.exec(path);
-  const staticKey = staticMatch ? STATIC_PAGE_KEYS[staticMatch[2]] : undefined;
+  const staticKey = staticMatch && Object.hasOwn(STATIC_PAGE_KEYS, staticMatch[2])
+    ? STATIC_PAGE_KEYS[staticMatch[2]]
+    : undefined;
   if (staticKey) {
-    const slug = staticMatch?.[1] && decodeURIComponent(staticMatch[1]);
+    const slug = staticMatch?.[1] && readPathSegment(staticMatch[1])?.toLowerCase();
+    if (staticMatch?.[1] && !slug) return { view: 'not_found' };
     return { view: 'static_page', staticPageKey: staticKey, ...(isStoreScopeSlug(slug) ? { storeSlug: slug } : {}) };
   }
 
@@ -280,7 +313,7 @@ export function pathForStoreDomain(pathname: string, slug: string): string {
   if (path === '/' || path === '/categories') return base;
   if (path === base || path.startsWith(`${base}/`)) return pathname;
   if (path.startsWith('/store/')) return base;
-  if (path.startsWith('/product/') || /^\/account(?:\/orders|\/wishlist)?$/.test(path) || STATIC_PAGE_KEYS[path.slice(1)]) {
+  if (path.startsWith('/product/') || /^\/account(?:\/orders|\/wishlist)?$/.test(path) || Object.hasOwn(STATIC_PAGE_KEYS, path.slice(1))) {
     return `${base}${pathname}`;
   }
   return pathname;

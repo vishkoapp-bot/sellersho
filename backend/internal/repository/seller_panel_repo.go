@@ -656,7 +656,11 @@ func normalizeStoreChangeValue(kind, value string) (string, error) {
 		}
 		return value, nil
 	}
-	value = strings.ToLower(value)
+	return NormalizeStoreSlug(value)
+}
+
+func NormalizeStoreSlug(value string) (string, error) {
+	value = strings.ToLower(strings.TrimSpace(value))
 	if len(value) < 3 || len(value) > 30 || !validStoreChangeSlug.MatchString(value) {
 		return "", ErrStoreInput
 	}

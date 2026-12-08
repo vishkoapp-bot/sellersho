@@ -1,3 +1,4 @@
+import { storePublicUrl } from '../../utils/routing';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Copy, Images, Search, Check } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
@@ -57,7 +58,7 @@ export const SellerAdLibrary: React.FC = () => {
   const banners = filteredProducts.flatMap((product) => selectedSizes.map((size) => ({ product, size, id: `${product.id}-${size.id}` })));
 
   const copy = async (product: (typeof products)[number], size: (typeof sizes)[number], id: string) => {
-    const storeUrl = `https://sellershow.ir/store/${currentStore.slug}`;
+    const storeUrl = storePublicUrl(currentStore.slug);
     let target = buildAdBannerLink(storeUrl, currentStore.slug, `ad_library_${size.id}`);
     target += `&productId=${encodeURIComponent(product.id)}`;
     if (activeBannerCampaignId) target += `&campaignId=${encodeURIComponent(activeBannerCampaignId)}`;

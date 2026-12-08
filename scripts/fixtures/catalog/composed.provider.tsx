@@ -737,7 +737,7 @@ if (hasAdmin || matrixCaps || routeParams.has('current-supplier-contract')) {
       const records = [
         { id: 'directory-active', ownerType: 'dropshipper', name: 'ویترین نمونه', slug: 'sample-shop', ownerName: 'مالک نمونه', status: 'active', createdAt: '2026-11-22T12:00:00Z' },
         { id: 'directory-pending', ownerType: 'dropshipper', name: 'ویترین در انتظار', slug: 'pending-shop', ownerName: 'مالک دوم', status: 'pending', createdAt: '2026-11-20T12:00:00Z' },
-        { id: central.id, ownerType: 'central', name: central.name, slug: central.slug, ownerName: central.ownerName, status: 'active', createdAt: '2026-10-01T12:00:00Z' },
+        { id: central.id, ownerType: 'central', name: central.name, slug: central.slug, ownerName: central.ownerName ?? '', status: 'active', createdAt: '2026-10-01T12:00:00Z' },
       ];
       const items = records.filter(record => (!query.get('ownerType') || record.ownerType === query.get('ownerType')) &&
         (!query.get('status') || record.status === query.get('status')) &&

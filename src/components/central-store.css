@@ -203,8 +203,14 @@
   overflow-wrap: anywhere;
 }
 .central-hero-caption::before { content: ''; inline-size: 2.3rem; block-size: 2px; background: #cfaf75; }
-.central-hero-caption h2 { font-size: clamp(1.2rem, 3.15vw, 2.875rem); font-weight: 850; line-height: 1.43; text-wrap: balance; }
+.central-hero-caption h2 { font-size: clamp(1.2rem, 3cqi, 2.75rem); font-weight: 850; line-height: 1.35; text-wrap: balance; }
 .central-hero-caption p { max-width: 32ch; font-size: clamp(.8125rem, 1.3vw, 1.0625rem); font-weight: 500; line-height: 1.7; color: #eee6d4; }
+.central-hero-caption :is(h2, p) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
 .central-hero-action { display: inline-flex; align-items: center; gap: 8px; font-size: var(--shop-text-small); font-weight: 750; color: #f4d28f; }
 .central-hero-caption:has(+ .central-hero-link:is(:hover, :focus-visible)) .central-hero-action { text-decoration: underline; text-underline-offset: 4px; }
 .central-hero-link { position: absolute; inset: 0; border-radius: inherit; }

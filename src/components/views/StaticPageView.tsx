@@ -32,6 +32,11 @@ const TAB_LABELS: Record<string, string> = {
   license: 'مجوزها',
 };
 
+function readablePageTitle(page: StaticPageContent) {
+  const title = page.title?.trim();
+  return title && title.toLowerCase() !== page.key ? title : TAB_LABELS[page.key] ?? title;
+}
+
 export const StaticPageView: React.FC<{ onBack: () => void; embedded?: boolean }> = ({ onBack, embedded = false }) => {
   const { staticPageKey, openStaticPage, routeStoreSlug } = useStore();
   const central = !routeStoreSlug;
@@ -80,7 +85,7 @@ export const StaticPageView: React.FC<{ onBack: () => void; embedded?: boolean }
 
   const renderParagraphs = (content: string) => (
     <div className={`${card} space-y-3 p-4 text-sm leading-7 sm:p-6`}>
-      {!central && activePage && <h2 className="text-sm font-bold text-slate-900">{activePage.title}</h2>}
+      {!central && activePage && <h2 className="text-sm font-bold text-slate-900">{readablePageTitle(activePage)}</h2>}
       {content.split(/\n\s*\n/).map((para, idx) => (
         <p key={idx}>{para}</p>
       ))}
@@ -122,7 +127,7 @@ export const StaticPageView: React.FC<{ onBack: () => void; embedded?: boolean }
             <ArrowRight className="size-5" strokeWidth={1.5} aria-hidden="true" />
           </button>
           <h1 className={central ? 'central-page-title' : 'text-xl font-black text-slate-900'}>
-            {central ? activePage?.title || TAB_LABELS[activeTab] || 'راهنمای خرید' : 'راهنمای خرید'}
+            {central ? (activePage && readablePageTitle(activePage)) || TAB_LABELS[activeTab] || 'راهنمای خرید' : 'راهنمای خرید'}
           </h1>
         </div>
         </header>
@@ -136,7 +141,7 @@ export const StaticPageView: React.FC<{ onBack: () => void; embedded?: boolean }
             const isCurrent = activeTab === p.key;
             const knownPage = Object.prototype.hasOwnProperty.call(TAB_LABELS, p.key);
             const className = `min-h-11 py-1 px-2 sm:px-2.5 rounded-xl font-bold flex items-center gap-1 shrink-0 ${isCurrent ? 'bg-[var(--shop-forest,var(--color-brand))] text-white' : 'text-[var(--shop-muted,#475569)] hover:bg-[var(--shop-soft,#f1f5f9)]'}`;
-            const label = <><Icon className="size-3.5" strokeWidth={1.5} aria-hidden="true" /><span>{p.title || TAB_LABELS[p.key]}</span></>;
+            const label = <><Icon className="size-3.5" strokeWidth={1.5} aria-hidden="true" /><span>{readablePageTitle(p)}</span></>;
             if (central && knownPage) {
               const key = p.key as StaticPageKey;
               return <a key={key} ref={el => { tabRefs.current[key] = el; }} href={pathForView('static_page', { staticPageKey: key })}

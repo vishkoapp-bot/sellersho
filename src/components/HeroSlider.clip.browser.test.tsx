@@ -72,7 +72,8 @@ test('a single mobile home banner keeps its campaign link and has no separate ac
     assert.equal(await page.$eval('main > section', element => element.className), 'central-hero');
     assert.equal(await page.$('.central-intro-copy'), null);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
-    assert.match(await page.$eval('.central-hero-banner', image => image.getAttribute('alt') || ''), /کالاهای دیجیتال/);
+    assert.match(await page.$eval('.central-hero-caption h2', title => title.textContent ?? ''), /کالاهای دیجیتال/);
+    assert.equal(await page.$eval('.central-hero-banner', image => image.getAttribute('alt')), '');
     assert.equal(await page.$('.central-hero-bar, .central-hero button'), null);
     await page.focus('.central-hero-media a[href="#products-section"]');
     await page.keyboard.press('Enter');

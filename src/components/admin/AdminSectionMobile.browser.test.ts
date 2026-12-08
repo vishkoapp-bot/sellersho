@@ -198,10 +198,13 @@ test('connected campaigns and warehouses do not offer simulated settings writes'
 test('connected storefronts show real records and the approval inbox without local-only actions', { timeout: 60000 }, () =>
   visit('/admin?admin=super&section=stores', 320, async page => {
     await waitText(page, 'ویترین در انتظار');
-    assert.doesNotMatch(await page.$eval('#admin-main', main => main.textContent ?? ''), /فروشگاه مرکزی/);
+    assert.equal(await page.$eval('a[aria-label="مشاهده ویترین فروشگاه مرکزی در تب جدید"]', link => link.getAttribute('href')), '/');
+    assert.equal(await page.$('button[aria-label="مشاهده پرونده فروشگاه مرکزی"]'), null);
     assert.equal(await page.$eval('a[aria-label="مشاهده ویترین ویترین نمونه در تب جدید"]', link => link.getAttribute('href')), '/store/sample-shop');
     assert.equal(await page.$('a[aria-label="مشاهده ویترین ویترین در انتظار در تب جدید"]'), null);
-    await page.type('#admin-main input[type="search"]', 'مالک دوم');
+    const search = '#admin-main input[aria-label="جست‌وجوی نام، نامک یا مالک ویترین"]';
+    await fillInput(page, search, 'مالک دوم');
+    assert.equal(await page.$eval(search, input => (input as HTMLInputElement).value), 'مالک دوم');
     await page.waitForFunction(() => !document.querySelector('#admin-main a[href="/store/sample-shop"]') &&
       document.querySelector('#admin-main')?.textContent?.includes('ویترین در انتظار'));
     await page.select('#admin-main select', 'active');

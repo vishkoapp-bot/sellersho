@@ -620,16 +620,28 @@ if (routeParams.has('customer-return-flow')) {
   const orderID = 'fixture-order';
   const storeOrder = { ...fixtureOrder(0), status: 'delivered_confirmed', paymentStatus: 'paid',
     items: [{ id: 'return-line-fixture', productId: 'product-bracelet', productTitle: 'دستبند آزمایشی', quantity: 3 }] };
-  const records = [{ id: 'approved-return', orderId: orderID, status: 'approved', reason: 'درخواست تأییدشده',
-    destinationName: 'انبار نمونه', trackingNumber: '' }];
+  const records = [{ id: 'approved-return', orderId: orderID, orderNumber: storeOrder.orderNumber,
+    status: 'approved', reason: 'درخواست تأییدشده', destinationName: 'انبار نمونه',
+    destinationAddress: 'خیابان آزمایشی، پلاک ۱۴', destinationPostalCode: '1234567890', trackingNumber: '' }];
+  const oldReturn = {
+    id: 'older-return', orderId: 'old-order', orderNumber: 'ORD-OLD-212', status: 'approved', reason: 'درخواست قدیمی',
+    destinationName: 'انبار نمونه', destinationAddress: 'خیابان آزمایشی، پلاک ۱۴', destinationPostalCode: '1234567890',
+  };
+  const pagedReturns = routeParams.has('customer-return-pages');
   const quoteQuantities: number[] = [];
   const filedQuantities: number[] = [];
   const shipments: unknown[] = [];
   Object.assign(fixture, { quoteQuantities, filedQuantities, shipments });
   window.fetch = async (input, options) => {
-    const path = new URL(String(input), window.location.href).pathname;
+    const url = new URL(String(input), window.location.href);
+    const { pathname: path, searchParams } = url;
     if (path === '/api/v1/orders') return Response.json([storeOrder]);
-    if (path === '/api/v1/returns') return Response.json({ returns: records, hasMore: false });
+    if (path === '/api/v1/returns' && (!options?.method || options.method === 'GET')) {
+      if (searchParams.get('storeId') !== central.id) return Response.json({ error: 'wrong store scope' }, { status: 400 });
+      if (searchParams.get('summary') === '1') return Response.json({ total: records.length + Number(pagedReturns) });
+      if (searchParams.get('cursor') === 'older') return Response.json({ returns: [oldReturn] });
+      return Response.json({ returns: records, nextCursor: pagedReturns ? 'older' : '' });
+    }
     if (path === '/api/v1/orders/fixture-order/return-quote') {
       const qty = JSON.parse(String(options?.body)).items[0].qty;
       quoteQuantities.push(qty);
@@ -640,7 +652,8 @@ if (routeParams.has('customer-return-flow')) {
     if (path === '/api/v1/orders/fixture-order/return') {
       const body = JSON.parse(String(options?.body));
       filedQuantities.push(body.items[0].qty);
-      const record = { id: 'new-return', orderId: orderID, status: 'requested', reason: body.reason, destinationName: '', trackingNumber: '' };
+      const record = { id: 'new-return', orderId: orderID, orderNumber: storeOrder.orderNumber, status: 'requested',
+        reason: body.reason, destinationName: '', destinationAddress: '', destinationPostalCode: '', trackingNumber: '' };
       records.push(record);
       return Response.json({ return: record }, { status: 201 });
     }

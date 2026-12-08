@@ -8,13 +8,20 @@ const longReference = 'FIXTURE-REFERENCE-' + '7'.repeat(90);
 const pendingTransfers: Array<{ id: string; reference: string }> = [];
 const storageRuns: number[] = [];
 const smsWrites: unknown[] = [];
+let warehouseReturnAddress = {
+  id: 'fixture-central-warehouse', name: 'انبار مرکزی نمونه', cityName: 'قم',
+  returnAddress: '', returnPostalCode: '',
+};
 let finishTransfer: (() => void) | undefined;
 let storefrontApprovalPending = true;
 let adminBanners = params.has('seed-banners') ? [{
   id: 'fixture-banner', title: 'بنر نمونه برای ویرایش', subtitle: '', position: 'hero', sortOrder: 0, isActive: true,
   imageUrl: '/storefront/campaigns/selersho-editorial-digital-v1.webp', linkUrl: '/catalog',
 }] : [];
-Object.assign(window, { adminMobileFixture: { pendingTransfers, storageRuns, smsWrites, finishTransfer: () => finishTransfer?.() } });
+Object.assign(window, { adminMobileFixture: {
+  pendingTransfers, storageRuns, smsWrites, finishTransfer: () => finishTransfer?.(),
+  get warehouseReturnAddress() { return warehouseReturnAddress; },
+} });
 
 window.fetch = async (input, options) => {
   const { pathname, searchParams } = new URL(String(input), location.href);
@@ -60,6 +67,15 @@ window.fetch = async (input, options) => {
       attemptCount: 1, maxAttempts: 3, eventStatus: 'pending',
       lastError: 'https://gateway.example/' + longReference, createdAt: '2026-11-01',
     }] });
+  }
+  if (pathname === '/api/v1/admin/warehouses') {
+    if (options?.method === 'PATCH') {
+      const { id, returnAddress, returnPostalCode } = JSON.parse(String(options.body));
+      if (id !== warehouseReturnAddress.id || !/^[0-9]{10}$/.test(returnPostalCode)) return failure('درخواست ذخیره نامعتبر است');
+      warehouseReturnAddress = { ...warehouseReturnAddress, returnAddress, returnPostalCode };
+      return Response.json(warehouseReturnAddress);
+    }
+    return Response.json({ warehouses: [warehouseReturnAddress] });
   }
   if (pathname === '/api/v1/warehouse/bins') {
     if (failFirst && attempt === 1) return failure('خطای نمونه هنگام دریافت جایگاه‌ها');

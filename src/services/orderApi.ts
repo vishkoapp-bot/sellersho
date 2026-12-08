@@ -179,6 +179,7 @@ export interface ReturnQuoteResponse {
 export interface CustomerReturnDto {
   id: string;
   orderId: string;
+  orderNumber?: string;
   customerId?: string;
   status: string;
   reason: string;
@@ -186,6 +187,8 @@ export interface CustomerReturnDto {
   destinationSupplierWarehouseId?: string;
   destinationName?: string;
   destinationCity?: string;
+  destinationAddress?: string;
+  destinationPostalCode?: string;
   destinationType?: string;
   prepaid?: boolean;
   trackingNumber?: string;
@@ -274,13 +277,17 @@ export const orderApi = {
     return (data?.return ?? data) as CustomerReturnDto;
   },
 
-  getMyReturns: async (): Promise<CustomerReturnDto[]> => {
-    // FIX 14: live wraps lists as {returns: [...]}; unwrap tolerantly.
-    const data = await apiRequest<any>('/returns', {
-      method: 'GET',
-      auth: true,
-    });
-    return (Array.isArray(data) ? data : (data?.returns ?? [])) as CustomerReturnDto[];
+  getMyReturnsPage: async (storeId: string, cursor: string, signal?: AbortSignal): Promise<{ items: CustomerReturnDto[]; nextCursor: string }> => {
+    const params = new URLSearchParams({ storeId });
+    if (cursor) params.set('cursor', cursor);
+    const page = await apiRequest<{ returns: CustomerReturnDto[]; nextCursor?: string }>(`/returns?${params}`, { auth: true, signal });
+    return { items: page.returns, nextCursor: page.nextCursor ?? '' };
+  },
+
+  getMyReturnCount: async (storeId: string, signal?: AbortSignal): Promise<number> => {
+    const params = new URLSearchParams({ storeId, summary: '1' });
+    const result = await apiRequest<{ total: number }>(`/returns?${params}`, { auth: true, signal });
+    return result.total;
   },
 
   updateReturn: async (

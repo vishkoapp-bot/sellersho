@@ -64,6 +64,22 @@ test('warehouse capacity load can be retried and a failed update is reported as 
     assert.match(await page.$eval('#admin-main [role="alert"]', element => element.textContent ?? ''), /خطای نمونه هنگام ذخیره ظرفیت/);
   }));
 
+test('a warehouse return address can be edited with Persian postal digits on a phone', { timeout: 60000 }, () =>
+  visit('/admin?admin=super&section=warehouses', 320, async page => {
+    const section = '[aria-labelledby="warehouse-return-address-title"]';
+    await waitText(page, 'انبار مرکزی نمونه');
+    await page.click(`${section} summary`);
+    await page.type(`${section} textarea`, 'نشانی آزمایشی، پلاک ۱۴');
+    await fillInput(page, `${section} input`, '۳۷۱۸۶۱۲۳۴۵');
+    await clickText(page, 'ذخیرهٔ نشانی', `${section} button`);
+    await waitText(page, 'نشانی ارسال مرجوعی ذخیره شد.');
+    assert.equal(await page.$eval(`${section} input`, (input: HTMLInputElement) => input.value), '3718612345');
+    const saved = await page.evaluate(() => (window as any).adminMobileFixture.warehouseReturnAddress);
+    assert.equal(saved.returnAddress, 'نشانی آزمایشی، پلاک ۱۴');
+    assert.equal(saved.returnPostalCode, '3718612345');
+    assert.equal(await hasOverflow(page), false);
+  }));
+
 test('storage fee calculation requires loaded settings and explicit confirmation', { timeout: 60000 }, () =>
   visit('/admin?admin=super&section=storage-fee-settings&fail-first', 320, async page => {
     await waitText(page, 'خطای نمونه هنگام دریافت تعرفه‌ها');

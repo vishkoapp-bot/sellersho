@@ -5,6 +5,7 @@ import { wmsApi, WarehouseBinDto } from '../../services/wmsApi';
 import { adminApi, TapinBoxAdminDto, TapinPostPackingBoxDto } from '../../services/adminApi';
 import { isMockMode } from '../../services/apiClient';
 import { normalizePersianText } from '../../utils/routing';
+import { AdminWarehouseReturnAddresses } from './AdminWarehouseReturnAddresses';
 import { Warehouse, Plus, Settings2, CheckCircle2, ShieldCheck, TrendingUp, Boxes } from 'lucide-react';
 
 type CapacityDraft = { volume: string; weight: string; verify: boolean };
@@ -180,6 +181,7 @@ export const AdminWarehousesTab: React.FC = () => {
           ))}
         </div>
       </div>}
+      {!mock && <AdminWarehouseReturnAddresses />}
       <section aria-labelledby="warehouse-capacity-heading" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5">
         <h3 id="warehouse-capacity-heading" className="text-sm font-bold text-slate-900">ظرفیت واقعی جایگاه‌ها</h3>
         <p className="text-sm leading-6 text-slate-600">برای جانمایی کالا فقط از ظرفیت جایگاه‌های تأییدشده استفاده می‌شود.</p>

@@ -16,6 +16,7 @@ test('mobile customers quote selected quantities, file, ship and cancel returns'
     await page.type('dialog[open] textarea', 'آسیب در بسته');
     await clickText(page, 'ثبت درخواست مرجوعی');
     await waitText(page, 'آسیب در بسته');
+    await waitText(page, 'خیابان آزمایشی، پلاک ۱۴');
     assert.deepEqual(await page.evaluate(() => (window as any).batch8Fixture.filedQuantities), [2]);
 
     await clickText(page, 'ثبت ارسال مرجوعی');
@@ -32,4 +33,14 @@ test('mobile customers quote selected quantities, file, ship and cancel returns'
     await clickText(page, 'تأیید لغو درخواست', dialog + ' button');
     await waitText(page, 'لغو شده');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  }));
+
+test('the mobile returns list loads older requests directly even when the order is absent from the orders list', () =>
+  visit('/account/orders?access-fixture-role=customer&access-fixture-caps=customer&customer-return-flow&customer-return-pages#returns', 390, async page => {
+    await waitText(page, 'درخواست تأییدشده');
+    assert.doesNotMatch(await page.$eval('#returns', element => element.textContent ?? ''), /ORD-OLD-212/);
+    await clickText(page, 'نمایش مرجوعی‌های بیشتر');
+    await waitText(page, 'ORD-OLD-212');
+    assert.match(await page.$eval('#returns', element => element.textContent ?? ''), /درخواست قدیمی.*خیابان آزمایشی، پلاک ۱۴/s);
+    assert.match(await page.$eval('#returns', element => element.textContent ?? ''), /درخواست تأییدشده/);
   }));

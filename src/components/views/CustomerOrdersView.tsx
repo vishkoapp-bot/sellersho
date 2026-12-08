@@ -1,5 +1,5 @@
 import { HelpExplainer } from '../common/HelpExplainer';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
 import { useOrders } from '../../context/OrderContext';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
@@ -8,6 +8,8 @@ import { orderApi, CustomerReturnDto, ReturnDestinationInfo, OrderRefundSummary 
 import { Package, Truck, CheckCircle2, Clock, Copy, Printer, AlertCircle, RotateCcw } from 'lucide-react';
 import { CustomerAccountLayout } from './CustomerProfileView';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
+import { useCursorList } from '../common/useCursorList';
+import { toPersianDigits as formatPersianDigits } from '../../utils/formatters';
 
 const orderFilters = [
   { id: 'all', label: 'همه' },
@@ -33,6 +35,16 @@ const accountDate = (value: string) => {
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleDateString('fa-IR', { day: 'numeric', month: 'long', year: 'numeric' });
 };
 
+function ReturnShippingAddress({ record }: { record: CustomerReturnDto }) {
+  if (!record.destinationAddress) {
+    return <p className="rounded-lg bg-amber-50 p-2 text-xs leading-6 text-amber-900">نشانی دقیق ثبت نشده است. پیش از ارسال بسته، نشانی مقصد را از پشتیبانی بگیرید.</p>;
+  }
+  return <div className="space-y-0.5 rounded-lg bg-[var(--account-soft)] p-2.5 text-xs leading-6">
+    <p className="break-words"><strong>نشانی ارسال مرجوعی</strong> {record.destinationAddress}</p>
+    {record.destinationPostalCode && <p>کد پستی <bdi className="select-text font-semibold">{formatPersianDigits(record.destinationPostalCode)}</bdi></p>}
+  </div>;
+}
+
 export const CustomerOrdersView: React.FC<{
   onBack: () => void;
   accountSection?: 'orders' | 'returns';
@@ -45,9 +57,13 @@ export const CustomerOrdersView: React.FC<{
   const [standaloneReturns, setShowReturns] = useState(() => typeof window !== 'undefined' && window.location.hash === '#returns');
   const showReturns = accountSection ? accountSection === 'returns' : standaloneReturns;
   const [loading, setLoading] = useState(true);
-  const [returnsError, setReturnsError] = useState(false);
-  const [returnsLoading, setReturnsLoading] = useState(true);
-  const [returnsReload, setReturnsReload] = useState(0);
+  const storeId = currentStore?.id;
+  const fetchReturnsPage = useCallback((cursor: string, signal: AbortSignal) =>
+    storeId ? orderApi.getMyReturnsPage(storeId, cursor, signal) : Promise.resolve({ items: [], nextCursor: '' }),
+    [storeId]);
+  const { items: storeReturns, error: returnsError, loading: returnsLoading, pending: returnsPending,
+    loadMore: loadMoreReturns, refresh: refreshReturns, retry: retryReturns,
+    updateItems: updateReturnItems } = useCursorList(fetchReturnsPage, 'دریافت مرجوعی‌ها انجام نشد.');
   const returnModalRef = useRef<HTMLDialogElement>(null);
   const showSection = (returns: boolean) => {
     if (onAccountSectionChange) {
@@ -59,7 +75,6 @@ export const CustomerOrdersView: React.FC<{
     url.hash = returns ? 'returns' : '';
     window.history.replaceState(window.history.state, '', url);
   };
-  const [myReturns, setMyReturns] = useState<CustomerReturnDto[]>([]);
   const [returnModalOrder, setReturnModalOrder] = useState<Order | null>(null);
   const [returnSelected, setReturnSelected] = useState<Record<string, boolean>>({});
   const [returnQty, setReturnQty] = useState<Record<string, number>>({});
@@ -94,16 +109,6 @@ export const CustomerOrdersView: React.FC<{
       window.removeEventListener('hashchange', syncSection);
     };
   }, []);
-  useEffect(() => {
-    let active = true;
-    setReturnsError(false);
-    setReturnsLoading(true);
-    orderApi.getMyReturns()
-      .then((rows) => { if (active) setMyReturns(rows); })
-      .catch(() => { if (active) setReturnsError(true); })
-      .finally(() => { if (active) setReturnsLoading(false); });
-    return () => { active = false; };
-  }, [returnsReload]);
   const [filter, setFilter] = useState<typeof orderFilters[number]['id']>('all');
 
   // The authenticated backend selects ownership by immutable user ID. Recipient
@@ -118,8 +123,6 @@ export const CustomerOrdersView: React.FC<{
   const storeOrders = currentStore
     ? myOrders.filter((o) => o.storeId === currentStore.id)
     : [];
-  const storeOrderIds = new Set(storeOrders.map((o) => o.id));
-  const storeReturns = myReturns.filter((r) => storeOrderIds.has(r.orderId));
 
   // FIX 5 (Team 03 G4): cancel is offered for the backend's
   // cancellable statuses; return is offered for delivered_confirmed
@@ -228,7 +231,7 @@ export const CustomerOrdersView: React.FC<{
       success(`درخواست مرجوعی با موفقیت ثبت شد.${destLabel}`);
       setReturnModalOrder(null);
       await fetchMyOrders();
-      setReturnsReload(value => value + 1);
+      refreshReturns();
       showSection(true);
     } catch (e: any) {
       toastError(e?.message || 'ثبت مرجوعی انجام نشد.');
@@ -254,12 +257,12 @@ export const CustomerOrdersView: React.FC<{
       const updated = await orderApi.updateReturn(record.id, action === 'ship'
         ? { action, trackingNumber: returnTracking.trim(), prepaid: true }
         : { action });
-      setMyReturns(rows => rows.map(row => row.id === updated.id ? { ...row, ...updated } : row));
+      updateReturnItems(rows => rows.map(row => row.id === updated.id ? { ...row, ...updated } : row));
       setReturnAction(undefined);
       success(action === 'ship' ? 'ارسال مرجوعی ثبت شد.' : 'درخواست مرجوعی لغو شد.');
     } catch (error) {
       setReturnActionError(error instanceof Error ? error.message : 'ثبت تغییر انجام نشد.');
-      setReturnsReload(value => value + 1);
+      refreshReturns();
     } finally {
       returnActionInFlight.current = false;
       setReturnActionBusy(false);
@@ -339,10 +342,10 @@ export const CustomerOrdersView: React.FC<{
           {returnsError && (
             <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
               دریافت وضعیت مرجوعی انجام نشد.
-              <button type="button" className="min-h-11 font-bold underline" onClick={() => setReturnsReload(value => value + 1)}>تلاش دوباره</button>
+              <button type="button" className="min-h-11 font-bold underline" onClick={retryReturns}>تلاش دوباره</button>
             </div>
           )}
-          {storeReturns.length === 0 && !loading && !returnsLoading && !returnsError && (
+          {storeReturns.length === 0 && !returnsLoading && !returnsError && (
             <div className="rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white p-5 sm:p-7">
               <p className="font-bold">درخواستی برای مرجوعی ثبت نکرده‌اید.</p>
               <p className="mt-1 text-sm leading-7 text-slate-600">برای کالای قابل مرجوعی، سفارش تحویل‌شده را باز کنید.</p>
@@ -355,11 +358,12 @@ export const CustomerOrdersView: React.FC<{
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="break-words text-sm font-bold">{record.reason || 'درخواست مرجوعی'}</p>
-                    <p className="mt-1 text-xs text-slate-600">سفارش <bdi className="font-semibold">{storeOrders.find(order => order.id === record.orderId)?.orderNumber}</bdi>{record.createdAt && <> · {accountDate(record.createdAt)}</>}</p>
+                    <p className="mt-1 text-xs text-slate-600">سفارش <bdi className="font-semibold">{record.orderNumber || record.orderId}</bdi>{record.createdAt && <> · {accountDate(record.createdAt)}</>}</p>
                   </div>
                   <span className="rounded-full bg-[var(--account-soft)] px-3 py-1 text-xs font-bold text-[var(--account-accent)]">{returnStatuses[record.status] ?? 'در حال پیگیری'}</span>
                 </div>
                 {record.destinationName && <p className="text-xs leading-6 text-slate-600">مقصد مرجوعی {record.destinationName}{record.destinationCity && <>، {record.destinationCity}</>}</p>}
+                {record.status === 'approved' && <ReturnShippingAddress record={record} />}
                 {record.trackingNumber && <p className="text-xs leading-6 text-slate-600">کد رهگیری <bdi className="break-all font-semibold">{record.trackingNumber}</bdi></p>}
                 {(record.status === 'approved' || record.status === 'requested') && <div className="flex flex-wrap gap-2">
                   {record.status === 'approved' && <button type="button" onClick={() => openReturnAction(record, 'ship')}
@@ -370,6 +374,10 @@ export const CustomerOrdersView: React.FC<{
               </li>
             ))}
           </ul>}
+          {loadMoreReturns && <button type="button" onClick={loadMoreReturns} disabled={returnsPending}
+            className="min-h-11 rounded-lg border border-[var(--account-line)] px-4 text-sm font-bold text-[var(--account-accent)] disabled:opacity-50">
+            {returnsPending ? 'در حال دریافت…' : 'نمایش مرجوعی‌های بیشتر'}
+          </button>}
           {returnAction && <SupplierDialog titleId="customer-return-action-title"
             onDismiss={() => { if (!returnActionBusy) setReturnAction(undefined); }}>
             <SupplierDialogHeading id="customer-return-action-title" busy={returnActionBusy}
@@ -378,6 +386,7 @@ export const CustomerOrdersView: React.FC<{
             <form className="space-y-3" onSubmit={event => { event.preventDefault(); void submitReturnAction(); }}>
               {returnAction.action === 'ship' ? <>
                 <p className="text-sm leading-6 text-slate-700">پس از تحویل بسته به متصدی ارسال، این مرحله را ثبت کنید. انبار مرسولهٔ پس‌کرایه را نمی‌پذیرد.</p>
+                <ReturnShippingAddress record={returnAction.record} />
                 <label className="block text-sm font-bold">کد رهگیری پستی (اختیاری)
                   <input dir="ltr" maxLength={100} value={returnTracking} disabled={returnActionBusy}
                     onChange={event => setReturnTracking(event.target.value)}
@@ -396,7 +405,7 @@ export const CustomerOrdersView: React.FC<{
               </button>
             </form>
           </SupplierDialog>}
-          {(loading || returnsLoading) && storeReturns.length === 0 && !returnsError && <p role="status" className="text-sm text-slate-600">در حال دریافت مرجوعی‌ها…</p>}
+          {returnsLoading && !returnsError && <p role="status" className="text-sm text-slate-600">در حال دریافت مرجوعی‌ها…</p>}
         </section>
       ) : (
       <>

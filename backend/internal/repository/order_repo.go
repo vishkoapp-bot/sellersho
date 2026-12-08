@@ -1884,6 +1884,8 @@ type CustomerReturn struct {
 	DestinationSupplierWarehouseID string               `json:"destinationSupplierWarehouseId,omitempty"`
 	DestinationName                string               `json:"destinationName,omitempty"`
 	DestinationCity                string               `json:"destinationCity,omitempty"`
+	DestinationAddress             string               `json:"destinationAddress,omitempty"`
+	DestinationPostalCode          string               `json:"destinationPostalCode,omitempty"`
 	DestinationType                string               `json:"destinationType"`
 	Prepaid                        bool                 `json:"prepaid"`
 	TrackingNumber                 string               `json:"trackingNumber,omitempty"`
@@ -1919,7 +1921,7 @@ func customerReturnScanDest(cr *CustomerReturn) []interface{} {
 // name comes from the warehouses table when one is recorded. Name
 // lookups are batched per table, so a list read costs at most two
 // extra queries regardless of its size.
-func (r *OrderRepository) fillReturnDestinationNames(ctx context.Context, crs []*CustomerReturn) error {
+func (r *OrderRepository) fillReturnDestinationNames(ctx context.Context, crs []*CustomerReturn, accountDetails bool) error {
 	centralIDs := map[string]bool{}
 	supplierIDs := map[string]bool{}
 	for _, cr := range crs {
@@ -1933,33 +1935,34 @@ func (r *OrderRepository) fillReturnDestinationNames(ctx context.Context, crs []
 			}
 		}
 	}
-	centralNames, err := loadWarehouseDisplayByID(ctx, r.db, "warehouses", centralIDs)
+	centralNames, err := loadWarehouseDisplayByID(ctx, r.db, "warehouses", centralIDs, accountDetails)
 	if err != nil {
 		return err
 	}
-	supplierNames, err := loadWarehouseDisplayByID(ctx, r.db, "supplier_warehouses", supplierIDs)
+	supplierNames, err := loadWarehouseDisplayByID(ctx, r.db, "supplier_warehouses", supplierIDs, accountDetails)
 	if err != nil {
 		return err
 	}
 	for _, cr := range crs {
+		d := centralNames[cr.WarehouseID]
 		if cr.DestinationType == "supplier" {
-			d := supplierNames[cr.DestinationSupplierWarehouseID]
-			cr.DestinationName, cr.DestinationCity = d.name, d.city
-		} else {
-			d := centralNames[cr.WarehouseID]
-			cr.DestinationName, cr.DestinationCity = d.name, d.city
+			d = supplierNames[cr.DestinationSupplierWarehouseID]
+		}
+		cr.DestinationName, cr.DestinationCity = d.name, d.city
+		if accountDetails && cr.Status == "approved" {
+			cr.DestinationAddress, cr.DestinationPostalCode = d.address, d.postalCode
 		}
 	}
 	return nil
 }
 
-type warehouseDisplay struct{ name, city string }
+type warehouseDisplay struct{ name, city, address, postalCode string }
 
 // loadWarehouseDisplayByID maps warehouse ids to display name/city
 // for one of the two warehouse tables. table is only ever one of the
 // two literals passed by fillReturnDestinationNames — never request
 // data. Both warehouse tables carry name + city_name columns.
-func loadWarehouseDisplayByID(ctx context.Context, db *sql.DB, table string, ids map[string]bool) (map[string]warehouseDisplay, error) {
+func loadWarehouseDisplayByID(ctx context.Context, db *sql.DB, table string, ids map[string]bool, accountDetails bool) (map[string]warehouseDisplay, error) {
 	out := map[string]warehouseDisplay{}
 	if len(ids) == 0 {
 		return out, nil
@@ -1968,7 +1971,13 @@ func loadWarehouseDisplayByID(ctx context.Context, db *sql.DB, table string, ids
 	for id := range ids {
 		list = append(list, id)
 	}
-	rows, err := db.QueryContext(ctx, "SELECT id, name, city_name FROM "+table+" WHERE id = ANY($1::text[])", pq.Array(list))
+	fields := "id, name, city_name, '', ''"
+	if accountDetails && table == "warehouses" {
+		fields = "id, name, city_name, COALESCE(to_jsonb(w)->>'return_address', ''), COALESCE(to_jsonb(w)->>'return_postal_code', '')"
+	} else if accountDetails {
+		fields = "id, name, city_name, COALESCE(address, ''), COALESCE(to_jsonb(w)->>'postal_code', '')"
+	}
+	rows, err := db.QueryContext(ctx, "SELECT "+fields+" FROM "+table+" w WHERE id = ANY($1::text[])", pq.Array(list))
 	if err != nil {
 		return nil, err
 	}
@@ -1976,7 +1985,7 @@ func loadWarehouseDisplayByID(ctx context.Context, db *sql.DB, table string, ids
 	for rows.Next() {
 		var id string
 		var d warehouseDisplay
-		if err := rows.Scan(&id, &d.name, &d.city); err != nil {
+		if err := rows.Scan(&id, &d.name, &d.city, &d.address, &d.postalCode); err != nil {
 			return nil, err
 		}
 		out[id] = d
@@ -2043,7 +2052,7 @@ func (r *OrderRepository) scanCustomerReturn(ctx context.Context, row *sql.Row) 
 		return nil, err
 	}
 	cr.Items = items
-	if err := r.fillReturnDestinationNames(ctx, []*CustomerReturn{&cr}); err != nil {
+	if err := r.fillReturnDestinationNames(ctx, []*CustomerReturn{&cr}, false); err != nil {
 		return nil, err
 	}
 	return &cr, nil
@@ -2293,9 +2302,7 @@ func (r *OrderRepository) deriveReturnDestination(ctx context.Context, q returnD
 }
 
 // loadReturnDestinationInfo decorates a derived destination with the
-// warehouse's display name/city (and address for supplier warehouses,
-// whose table carries one; central warehouses have no address
-// column). A warehouse row deleted after derivation degrades to an
+// warehouse's contact information. A warehouse row deleted after derivation degrades to an
 // unnamed destination of the right type rather than an error.
 func (r *OrderRepository) loadReturnDestinationInfo(ctx context.Context, q returnDestQuerier, dest returnDestination) (*ReturnDestinationInfo, error) {
 	info := &ReturnDestinationInfo{Type: "central", WarehouseID: dest.warehouseID, SupplierWarehouseID: dest.supplierWarehouseID}
@@ -2312,8 +2319,9 @@ func (r *OrderRepository) loadReturnDestinationInfo(ctx context.Context, q retur
 	}
 	if dest.warehouseID != "" {
 		err := q.QueryRowContext(ctx, `
-			SELECT name, city_name, province_name FROM warehouses WHERE id = $1
-		`, dest.warehouseID).Scan(&info.Name, &info.City, &info.Province)
+			SELECT name, city_name, province_name, COALESCE(to_jsonb(w)->>'return_address', '')
+			FROM warehouses w WHERE id = $1
+		`, dest.warehouseID).Scan(&info.Name, &info.City, &info.Province, &info.Address)
 		if err == sql.ErrNoRows {
 			return info, nil
 		}
@@ -2491,7 +2499,7 @@ func (r *OrderRepository) GetCustomerReturn(ctx context.Context, id string) (*Cu
 // page (loadReturnItemsByIDs) and destination names in at most two batched
 // queries (fillReturnDestinationNames) — no per-return queries remain.
 // PERF-02 Step 4.
-func (r *OrderRepository) listCustomerReturnsPage(ctx context.Context, query string, args []interface{}, opts ListPageOptions, keyPrefix string) (ListPage[CustomerReturn], error) {
+func (r *OrderRepository) listCustomerReturnsPage(ctx context.Context, query string, args []interface{}, opts ListPageOptions, keyPrefix string, accountDetails bool) (ListPage[CustomerReturn], error) {
 	limit := NormalizeListLimit(opts.Limit)
 	if opts.Cursor != "" {
 		cursorAt, cursorID, err := DecodeCreatedAtCursor(opts.Cursor)
@@ -2511,7 +2519,11 @@ func (r *OrderRepository) listCustomerReturnsPage(ctx context.Context, query str
 	var out []CustomerReturn
 	for rows.Next() {
 		var cr CustomerReturn
-		if err := rows.Scan(customerReturnScanDest(&cr)...); err != nil {
+		dest := customerReturnScanDest(&cr)
+		if accountDetails {
+			dest = append(dest, &cr.OrderNumber)
+		}
+		if err := rows.Scan(dest...); err != nil {
 			return ListPage[CustomerReturn]{}, err
 		}
 		out = append(out, cr)
@@ -2536,7 +2548,7 @@ func (r *OrderRepository) listCustomerReturnsPage(ctx context.Context, query str
 	for i := range out {
 		ptrs[i] = &out[i]
 	}
-	if err := r.fillReturnDestinationNames(ctx, ptrs); err != nil {
+	if err := r.fillReturnDestinationNames(ctx, ptrs, accountDetails); err != nil {
 		return ListPage[CustomerReturn]{}, err
 	}
 	hasMore := len(out) > limit
@@ -2556,9 +2568,30 @@ func (r *OrderRepository) listCustomerReturnsPage(ctx context.Context, query str
 // enforced by the handler, not by this query). PERF-02 Step 4.
 func (r *OrderRepository) ListCustomerReturnsPage(ctx context.Context, customerID string, opts ListPageOptions) (ListPage[CustomerReturn], error) {
 	if strings.TrimSpace(customerID) == "" {
-		return r.listCustomerReturnsPage(ctx, "SELECT "+customerReturnSelectColumns+" FROM customer_returns", nil, opts, "")
+		return r.listCustomerReturnsPage(ctx, "SELECT "+customerReturnSelectColumns+" FROM customer_returns", nil, opts, "", false)
 	}
-	return r.listCustomerReturnsPage(ctx, "SELECT "+customerReturnSelectColumns+" FROM customer_returns WHERE customer_id = $1::uuid", []interface{}{customerID}, opts, "")
+	return r.listCustomerReturnsPage(ctx, "SELECT "+customerReturnSelectColumns+" FROM customer_returns WHERE customer_id = $1::uuid", []interface{}{customerID}, opts, "", false)
+}
+
+// Customer account returns use both immutable customer and order-store IDs.
+const customerStoreReturnMatch = `
+	FROM customer_returns
+	JOIN LATERAL (
+		SELECT COALESCE(order_number, '') AS scoped_order_number FROM orders
+		WHERE id = customer_returns.order_id AND store_id = $2
+	) account_order ON TRUE
+	WHERE customer_id = $1::uuid
+`
+
+func (r *OrderRepository) ListAccountReturnsPage(ctx context.Context, customerID, storeID string, opts ListPageOptions) (ListPage[CustomerReturn], error) {
+	return r.listCustomerReturnsPage(ctx, "SELECT "+customerReturnSelectColumns+", scoped_order_number "+customerStoreReturnMatch,
+		[]interface{}{customerID, storeID}, opts, "", true)
+}
+
+func (r *OrderRepository) CountAccountReturns(ctx context.Context, customerID, storeID string) (int, error) {
+	var total int
+	err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) "+customerStoreReturnMatch, customerID, storeID).Scan(&total)
+	return total, err
 }
 
 // ListCustomerReturns lists a customer's own returns; an empty
@@ -2587,7 +2620,7 @@ func (r *OrderRepository) ListCustomerReturnsByStorePage(ctx context.Context, st
 		FROM customer_returns cr
 		JOIN orders o ON o.id = cr.order_id
 		WHERE o.store_id = $1
-	`, []interface{}{storeID}, opts, "cr.")
+	`, []interface{}{storeID}, opts, "cr.", false)
 }
 
 // ListCustomerReturnsByStore lists returns for orders of one store
@@ -2645,7 +2678,7 @@ func (r *OrderRepository) ListCustomerReturnsForWarehousePage(ctx context.Contex
 	} else {
 		query += ` AND ($1 = '' OR warehouse_id = $1 OR destination_supplier_warehouse_id = $1)`
 	}
-	return r.listCustomerReturnsPage(ctx, query, args, opts, "")
+	return r.listCustomerReturnsPage(ctx, query, args, opts, "", false)
 }
 
 // ListCustomerReturnsForWarehouse lists returns on their way back to (or

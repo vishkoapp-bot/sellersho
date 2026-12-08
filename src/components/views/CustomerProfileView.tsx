@@ -4,7 +4,7 @@ import { useToast } from '../../context/ToastContext';
 import { adminRolesForCapabilities, panelsForCapabilities, useAuth, type AuthenticatedPanel } from '../../context/AuthContext';
 import { isMockMode } from '../../services/apiClient';
 import { ArrowRight, User, Package, Heart, ShieldCheck, LogOut, ChevronLeft, Wallet, RotateCcw, Store, Building2, Warehouse } from 'lucide-react';
-import { orderApi, type CustomerReturnDto } from '../../services/orderApi';
+import { orderApi } from '../../services/orderApi';
 import { toPersianDigits } from '../../utils/formatters';
 import { HelpExplainer } from '../common/HelpExplainer';
 import { pathForView } from '../../utils/routing';
@@ -208,18 +208,18 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
   const storeId = currentStore?.id;
   const orderCount = storeId ? orders.filter(order => order.storeId === storeId).length : 0;
 
-  const [myReturns, setMyReturns] = useState<CustomerReturnDto[] | null>(null);
-  const [returnsUnavailable, setReturnsUnavailable] = useState(false);
+  const [returnSummary, setReturnSummary] = useState<{ storeId: string; total: number | null }>();
   useEffect(() => {
-    if (!canShop) return;
-    let active = true;
-    orderApi.getMyReturns()
-      .then((list) => { if (active) setMyReturns(list); })
-      .catch(() => { if (active) setReturnsUnavailable(true); });
-    return () => { active = false; };
-  }, [canShop, mobile]);
+    if (!canShop || !storeId || accountSection) return;
+    const request = new AbortController();
+    orderApi.getMyReturnCount(storeId, request.signal)
+      .then(total => { if (!request.signal.aborted) setReturnSummary({ storeId, total }); })
+      .catch(() => { if (!request.signal.aborted) setReturnSummary({ storeId, total: null }); });
+    return () => request.abort();
+  }, [canShop, mobile, storeId, accountSection]);
 
-  const returnsCount = myReturns && myReturns.filter(row => orders.some(order => order.id === row.orderId && order.storeId === storeId)).length;
+  const returnsCount = returnSummary?.storeId === storeId ? returnSummary?.total ?? null : null;
+  const returnsUnavailable = returnSummary?.storeId === storeId && returnSummary?.total === null;
   const logout = () => {
     logoutCustomer();
     success('از حساب کاربری خارج شدید.');

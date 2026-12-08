@@ -186,7 +186,25 @@ export interface CallbackRetryDto {
   eventReceivedAt?: string | null;
 }
 
+export interface WarehouseReturnAddressDto {
+  id: string;
+  name: string;
+  cityName: string;
+  returnAddress: string;
+  returnPostalCode: string;
+}
+
 export const adminApi = {
+  listWarehouseReturnAddresses: async (signal?: AbortSignal): Promise<WarehouseReturnAddressDto[]> => {
+    const data = await apiRequest<{ warehouses: WarehouseReturnAddressDto[] }>('/admin/warehouses', { auth: true, signal });
+    return data.warehouses;
+  },
+
+  saveWarehouseReturnAddress: (id: string, returnAddress: string, returnPostalCode: string) =>
+    apiRequest<Pick<WarehouseReturnAddressDto, 'id' | 'returnAddress' | 'returnPostalCode'>>('/admin/warehouses', {
+      auth: true, method: 'PATCH', body: JSON.stringify({ id, returnAddress, returnPostalCode }),
+    }),
+
   getApprovals: async (status?: string): Promise<PendingApprovalDto[]> => {
     const qs = status ? `?status=${encodeURIComponent(status)}` : '';
     return apiRequest<PendingApprovalDto[]>(`/admin/approvals${qs}`, {

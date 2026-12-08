@@ -714,8 +714,9 @@ func handleT01AdminWarehouses(w http.ResponseWriter, r *http.Request, db *sql.DB
 	switch r.Method {
 	case http.MethodGet:
 		rows, err := db.QueryContext(r.Context(),
-			`SELECT id, name, tapin_province_id, tapin_city_id, province_name, city_name, priority, is_active
-			FROM warehouses ORDER BY priority ASC, id ASC`)
+			`SELECT id, name, tapin_province_id, tapin_city_id, province_name, city_name, priority, is_active,
+				COALESCE(to_jsonb(w)->>'return_address', ''), COALESCE(to_jsonb(w)->>'return_postal_code', '')
+			FROM warehouses w ORDER BY priority ASC, id ASC`)
 		if err != nil {
 			writeInternalError(w, err)
 			return
@@ -723,16 +724,17 @@ func handleT01AdminWarehouses(w http.ResponseWriter, r *http.Request, db *sql.DB
 		defer rows.Close()
 		out := []map[string]interface{}{}
 		for rows.Next() {
-			var id, name, provinceName, cityName string
+			var id, name, provinceName, cityName, returnAddress, returnPostalCode string
 			var tapinProvince, tapinCity, priority int
 			var isActive bool
-			if err := rows.Scan(&id, &name, &tapinProvince, &tapinCity, &provinceName, &cityName, &priority, &isActive); err != nil {
+			if err := rows.Scan(&id, &name, &tapinProvince, &tapinCity, &provinceName, &cityName, &priority, &isActive, &returnAddress, &returnPostalCode); err != nil {
 				writeInternalError(w, err)
 				return
 			}
 			out = append(out, map[string]interface{}{
 				"id": id, "name": name, "tapinProvinceId": tapinProvince, "tapinCityId": tapinCity,
 				"provinceName": provinceName, "cityName": cityName, "priority": priority, "isActive": isActive,
+				"returnAddress": returnAddress, "returnPostalCode": returnPostalCode,
 			})
 		}
 		if err := rows.Err(); err != nil {
@@ -740,6 +742,39 @@ func handleT01AdminWarehouses(w http.ResponseWriter, r *http.Request, db *sql.DB
 			return
 		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"warehouses": out})
+	case http.MethodPatch:
+		var req struct {
+			ID         string  `json:"id"`
+			Address    *string `json:"returnAddress"`
+			PostalCode *string `json:"returnPostalCode"`
+		}
+		if !t01DecodeJSON(w, r, &req) {
+			return
+		}
+		id := strings.TrimSpace(req.ID)
+		if id == "" || req.Address == nil || req.PostalCode == nil {
+			http.Error(w, `{"error":"انبار، نشانی و کد پستی را مشخص کنید."}`, http.StatusBadRequest)
+			return
+		}
+		address := strings.TrimSpace(*req.Address)
+		postalCode := normalizePersianDigits(strings.TrimSpace(*req.PostalCode))
+		if len([]rune(address)) > 500 || strings.ContainsRune(address, 0) || (postalCode != "" &&
+			(len(postalCode) != 10 || strings.IndexFunc(postalCode, func(d rune) bool { return d < '0' || d > '9' }) >= 0)) ||
+			(address == "" && postalCode != "") {
+			http.Error(w, `{"error":"نشانی حداکثر ۵۰۰ نویسه و کد پستی در صورت ثبت دقیقاً ۱۰ رقم باشد."}`, http.StatusBadRequest)
+			return
+		}
+		err := db.QueryRowContext(r.Context(), `UPDATE warehouses SET return_address=$2, return_postal_code=$3, updated_at=NOW()
+			WHERE id=$1 RETURNING id`, id, address, postalCode).Scan(&id)
+		if err == sql.ErrNoRows {
+			http.Error(w, `{"error":"انبار پیدا نشد."}`, http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		t01WriteJSON(w, http.StatusOK, map[string]string{"id": id, "returnAddress": address, "returnPostalCode": postalCode})
 	case http.MethodPost:
 		var req struct {
 			ID            string `json:"id"`

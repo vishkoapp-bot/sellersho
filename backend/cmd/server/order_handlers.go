@@ -1676,7 +1676,25 @@ func handleListCustomerReturns(w http.ResponseWriter, r *http.Request, ctx conte
 	}
 	var page repository.ListPage[repository.CustomerReturn]
 	var err error
-	if claims.HasCapability("admin") {
+	w.Header().Set("Cache-Control", "no-store")
+	query := r.URL.Query()
+	if query.Has("storeId") {
+		storeID := strings.TrimSpace(query.Get("storeId"))
+		if storeID == "" || len(storeID) > 50 {
+			http.Error(w, `{"error":"نام فروشگاه معتبر نیست."}`, http.StatusBadRequest)
+			return
+		}
+		if query.Get("summary") == "1" {
+			total, countErr := orderRepo.CountAccountReturns(ctx, claims.UserID, storeID)
+			if countErr != nil {
+				writeInternalError(w, countErr)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]int{"total": total})
+			return
+		}
+		page, err = orderRepo.ListAccountReturnsPage(ctx, claims.UserID, storeID, opts)
+	} else if claims.HasCapability("admin") {
 		customerID := strings.TrimSpace(r.URL.Query().Get("customerId"))
 		page, err = orderRepo.ListCustomerReturnsPage(ctx, customerID, opts)
 	} else {

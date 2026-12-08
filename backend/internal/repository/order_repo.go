@@ -1668,6 +1668,8 @@ func releaseClosedReturnWindowTx(ctx context.Context, tx *sql.Tx, id string) (bo
 }
 
 var ErrReturnWindowClosed = fmt.Errorf("return window has closed")
+var ErrReturnOrderNotDelivered = errors.New("order delivery is not confirmed")
+var ErrReturnItemSelection = errors.New("invalid return item or quantity")
 
 // CancelOrder cancels a not-yet-shipped order. Profit fields are
 // deliberately PRESERVED (not zeroed): live cancelled rows keep their
@@ -2353,13 +2355,13 @@ func (r *OrderRepository) CreateCustomerReturn(ctx context.Context, customerID, 
 		}
 	}
 	if order.Status != "delivered_confirmed" {
-		return nil, fmt.Errorf("customer returns require a delivered_confirmed order (status is %s)", order.Status)
+		return nil, ErrReturnOrderNotDelivered
 	}
 	if order.ReturnWindowEndsAt != nil && time.Now().After(*order.ReturnWindowEndsAt) {
 		return nil, ErrReturnWindowClosed
 	}
 	if len(items) == 0 {
-		return nil, fmt.Errorf("at least one return item is required")
+		return nil, ErrReturnItemSelection
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -2420,15 +2422,18 @@ func (r *OrderRepository) CreateCustomerReturn(ctx context.Context, customerID, 
 	}
 	for _, item := range items {
 		if item.Qty <= 0 {
-			return nil, fmt.Errorf("return quantity must be greater than zero")
+			return nil, ErrReturnItemSelection
 		}
 		var orderedQty int
 		var variantID sql.NullString
 		if err := tx.QueryRowContext(ctx, `SELECT quantity, variant_id FROM order_items WHERE id = $1 AND order_id = $2`, item.OrderItemID, order.ID).Scan(&orderedQty, &variantID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, ErrReturnItemSelection
+			}
 			return nil, err
 		}
 		if item.Qty > orderedQty {
-			return nil, fmt.Errorf("return quantity exceeds ordered quantity for item %s", item.OrderItemID)
+			return nil, ErrReturnItemSelection
 		}
 		// Over-return guard (GAP 6): quantities already claimed by
 		// other live returns of this order item count against the
@@ -2447,7 +2452,7 @@ func (r *OrderRepository) CreateCustomerReturn(ctx context.Context, customerID, 
 			return nil, err
 		}
 		if alreadyReturned+item.Qty > orderedQty {
-			return nil, fmt.Errorf("return quantity exceeds ordered quantity for item %s", item.OrderItemID)
+			return nil, ErrReturnItemSelection
 		}
 		var variantArg interface{}
 		if variantID.Valid {
@@ -2752,13 +2757,13 @@ func (r *OrderRepository) CancelCustomerReturn(ctx context.Context, id string) e
 // FIX 14b: prepaid is *bool so an omitted flag leaves the stored value
 // untouched, while a live-shaped request carrying prepaid persists it.
 func (r *OrderRepository) ShipCustomerReturn(ctx context.Context, id, trackingNumber string, prepaid *bool) error {
-	var res sql.Result
-	var err error
-	if prepaid == nil {
-		res, err = r.guardedReturnExec(ctx, id, `UPDATE customer_returns SET status = 'shipped', shipped_at = NOW(), tracking_number = NULLIF($2, ''), updated_at = NOW() WHERE id = $1 AND status = 'approved'`, id, trackingNumber)
-	} else {
-		res, err = r.guardedReturnExec(ctx, id, `UPDATE customer_returns SET status = 'shipped', shipped_at = NOW(), tracking_number = NULLIF($2, ''), prepaid = $3, updated_at = NOW() WHERE id = $1 AND status = 'approved'`, id, trackingNumber, *prepaid)
-	}
+	res, err := r.guardedReturnExec(ctx, id, `
+		UPDATE customer_returns
+		SET status = 'shipped', shipped_at = NOW(), updated_at = NOW(),
+		    tracking_number = COALESCE(NULLIF($2, ''), tracking_number, ''),
+		    prepaid = COALESCE($3::boolean, prepaid)
+		WHERE id = $1 AND status = 'approved'
+	`, id, trackingNumber, prepaid)
 	if err != nil {
 		return err
 	}
@@ -2773,7 +2778,7 @@ func (r *OrderRepository) ShipCustomerReturn(ctx context.Context, id, trackingNu
 		if o, oerr := loadOrderNotifyCtx(ctx, r.db, cr.OrderID); oerr == nil {
 			orderNum = o.OrderNumber
 		}
-		notifyReturnShipped(ctx, r.db, id, orderNum, trackingNumber, cr.DestinationSupplierWarehouseID)
+		notifyReturnShipped(ctx, r.db, id, orderNum, cr.TrackingNumber, cr.DestinationSupplierWarehouseID)
 	}
 	return nil
 }

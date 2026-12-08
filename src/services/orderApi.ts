@@ -251,7 +251,7 @@ export const orderApi = {
   // ({groups, totalFareToman}), not a refund estimate.
   requestReturnQuote: async (
     idOrNumber: string,
-    items: { order_item_id: string }[],
+    items: { order_item_id: string; qty?: number }[],
   ): Promise<ReturnQuoteResponse> => {
     return apiRequest<ReturnQuoteResponse>(`/orders/${encodeURIComponent(idOrNumber)}/return-quote`, {
       method: 'POST',
@@ -281,6 +281,19 @@ export const orderApi = {
       auth: true,
     });
     return (Array.isArray(data) ? data : (data?.returns ?? [])) as CustomerReturnDto[];
+  },
+
+  updateReturn: async (
+    id: string,
+    update: { action: 'cancel' } | { action: 'ship'; trackingNumber: string; prepaid: boolean },
+  ): Promise<CustomerReturnDto> => {
+    const { action } = update;
+    const data = await apiRequest<{ return: CustomerReturnDto }>(`/returns/${encodeURIComponent(id)}/${action}`, {
+      method: 'POST',
+      auth: true,
+      ...(action === 'ship' ? { body: JSON.stringify({ tracking_number: update.trackingNumber, prepaid: update.prepaid }) } : {}),
+    });
+    return data.return;
   },
 
   getCustomerOrders: async (phone?: string): Promise<BackendOrderDto[]> => {

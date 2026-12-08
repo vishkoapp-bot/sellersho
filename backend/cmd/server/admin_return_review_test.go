@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,87 @@ import (
 	"github.com/drup/platform/internal/repository"
 	"github.com/google/uuid"
 )
+
+func TestCustomerReturnQuoteAndShipmentHTTP(t *testing.T) {
+	db, buyer, orderID, _ := fin003HTTPPaidOrder(t)
+	productID := supplierFlowSeed(t, db).product
+	orders := repository.NewOrderRepository(db)
+	catalog := repository.NewCatalogRepository(db)
+	buyerContext := context.WithValue(context.Background(), userClaimsKey, &auth.UserClaims{UserID: buyer, Role: "customer"})
+	adminContext := context.WithValue(context.Background(), userClaimsKey, &auth.UserClaims{UserID: uuid.NewString(), Role: "admin"})
+	first, second := uuid.NewString(), uuid.NewString()
+	if _, err := db.Exec(`UPDATE orders SET status='delivered_confirmed',confirmed_at=NOW(),return_window_ends_at=NOW()+INTERVAL '2 days' WHERE id=$1`, orderID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO order_items(id,order_id,product_id,quantity,wholesale_cost,platform_fee,seller_margin,final_unit_price)
+		VALUES($1,$3,$4,3,1000,0,1000,2000), ($2,$3,$4,2,1000,0,1000,2000)`, first, second, orderID, productID); err != nil {
+		t.Fatal(err)
+	}
+
+	quote := func(body string, status int) int64 {
+		t.Helper()
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)).WithContext(buyerContext)
+		handleOrderReturnQuote(w, req, buyerContext, orderID, orders, catalog, db)
+		if w.Code != status {
+			t.Fatalf("quote: HTTP %d: %s", w.Code, w.Body)
+		}
+		if status != http.StatusOK {
+			return 0
+		}
+		var result struct {
+			Groups []shippingQuoteLeg
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result.Groups) != 1 {
+			t.Fatalf("quote legs: %v %s", err, w.Body)
+		}
+		return result.Groups[0].WeightGrams
+	}
+	one := quote(fmt.Sprintf(`{"items":[{"order_item_id":%q,"qty":1}]}`, first), http.StatusOK)
+	all := quote(fmt.Sprintf(`{"items":[{"orderItemId":%q}]}`, first), http.StatusOK)
+	if one <= 0 || all != 3*one {
+		t.Fatalf("wrong selected quantity, weight for one=%d and three=%d", one, all)
+	}
+	quote(fmt.Sprintf(`{"items":[{"order_item_id":%q,"qty":4}]}`, first), http.StatusBadRequest)
+	quote(fmt.Sprintf(`{"items":[{"orderItemId":%q},{"order_item_id":"unknown"}]}`, first), http.StatusNotFound)
+
+	readReturn := func(w *httptest.ResponseRecorder, status int) repository.CustomerReturn {
+		t.Helper()
+		var result struct{ Return repository.CustomerReturn }
+		if w.Code != status || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Return.ID == "" {
+			t.Fatalf("return response: HTTP %d: %s", w.Code, w.Body)
+		}
+		return result.Return
+	}
+	create := func(pathID, body string) repository.CustomerReturn {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)).WithContext(buyerContext)
+		handleOrderReturn(w, req, buyerContext, pathID, orders)
+		return readReturn(w, http.StatusCreated)
+	}
+	action := func(ctx context.Context, id, name, body string) repository.CustomerReturn {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)).WithContext(ctx)
+		handleCustomerReturnAction(w, req, ctx, id, name, orders)
+		return readReturn(w, http.StatusOK)
+	}
+	a := create(orderID, fmt.Sprintf(`{"reason":"تست مرجوعی","items":[{"order_item_id":%q,"qty":1}]}`, first))
+	if len(a.Items) != 1 || a.Items[0].OrderItemID != first || a.Items[0].Qty != 1 {
+		t.Fatalf("wrong return line: %#v", a.Items)
+	}
+	action(adminContext, a.ID, "approve", "{}")
+	shipped := action(buyerContext, a.ID, "ship", `{"tracking_number":"POST-۰۰۱","prepaid":true}`)
+	if shipped.Status != "shipped" || shipped.TrackingNumber != "POST-001" || !shipped.Prepaid {
+		t.Fatalf("shipment details missing: %#v", shipped)
+	}
+
+	b := create("", fmt.Sprintf(`{"orderId":%q,"reason":"تست بدون کد رهگیری","prepaid":true,"items":[{"orderItemId":%q,"qty":1}]}`, orderID, second))
+	action(adminContext, b.ID, "approve", "{}")
+	withoutTracking := action(buyerContext, b.ID, "ship", "")
+	if withoutTracking.Status != "shipped" || withoutTracking.TrackingNumber != "" || !withoutTracking.Prepaid {
+		t.Fatalf("shipment without tracking changed saved data: %#v", withoutTracking)
+	}
+}
 
 func TestAdminReturnReviewDetailsAndStateGate(t *testing.T) {
 	db, buyer, orderID, _ := fin003HTTPPaidOrder(t)

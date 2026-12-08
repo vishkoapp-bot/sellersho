@@ -7,6 +7,7 @@ import { Order } from '../../types';
 import { orderApi, CustomerReturnDto, ReturnDestinationInfo, OrderRefundSummary } from '../../services/orderApi';
 import { Package, Truck, CheckCircle2, Clock, Copy, Printer, AlertCircle, RotateCcw } from 'lucide-react';
 import { CustomerAccountLayout } from './CustomerProfileView';
+import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 
 const orderFilters = [
   { id: 'all', label: 'همه' },
@@ -20,10 +21,10 @@ const orderFilters = [
 const processingStatuses = ['processing', 'picking', 'picked', 'packed'];
 const deliveredStatuses = ['delivered', 'delivered_confirmed', 'delivered_unconfirmed'];
 const returnStatuses: Record<string, string> = {
-  pending: 'در انتظار بررسی', awaiting_return_test: 'در انتظار بررسی', approved: 'تأیید شده',
+  requested: 'در انتظار بررسی', pending: 'در انتظار بررسی', awaiting_return_test: 'در انتظار بررسی', approved: 'تأیید شده',
   rejected: 'رد شده', packed: 'بسته‌بندی شده', pickup_pending: 'آمادهٔ تحویل', postal_pending: 'آمادهٔ ارسال',
   in_transit: 'در مسیر', received: 'دریافت شده', received_pending_qc: 'در حال بررسی کالا',
-  completed: 'تکمیل شده', qc_failed: 'در بررسی کالا رد شد', cancelled: 'لغو شده',
+  shipped: 'ارسال شده', refunded: 'بازپرداخت شده', completed: 'تکمیل شده', qc_failed: 'در بررسی کالا رد شد', cancelled: 'لغو شده',
 };
 
 const accountDate = (value: string) => {
@@ -71,6 +72,12 @@ export const CustomerOrdersView: React.FC<{
   const [quoteState, setQuoteState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [quoteRetry, setQuoteRetry] = useState(0);
   const [confirmingCancelId, setConfirmingCancelId] = useState<string | null>(null);
+  const [returnAction, setReturnAction] = useState<{ record: CustomerReturnDto; action: 'ship' | 'cancel' }>();
+  const [returnTracking, setReturnTracking] = useState('');
+  const [returnPostagePaid, setReturnPostagePaid] = useState(false);
+  const [returnActionError, setReturnActionError] = useState('');
+  const [returnActionBusy, setReturnActionBusy] = useState(false);
+  const returnActionInFlight = useRef(false);
   const [cancelBusy, setCancelBusy] = useState(false);
   const [cancellationResults, setCancellationResults] = useState<Record<string,OrderRefundSummary>>({});
 
@@ -174,22 +181,26 @@ export const CustomerOrdersView: React.FC<{
     const seq = ++returnQuoteSeq.current;
     const items = Object.entries(returnSelected)
       .filter(([, selected]) => selected)
-      .map(([id]) => ({ order_item_id: id }));
+      .map(([id]) => ({ order_item_id: id, qty: returnQty[id] || 1 }));
     setReturnDestination(null);
     setReturnShippingCost(null);
     setQuoteState(items.length > 0 ? 'loading' : 'idle');
     if (items.length > 0) {
       orderApi.requestReturnQuote(returnModalOrder.id, items).then((quote) => {
         if (returnQuoteSeq.current !== seq) return;
-        setReturnShippingCost(quote.totalFareToman);
         setReturnDestination(quote.destination ?? null);
-        setQuoteState('ready');
+        if (quote.shippingQuoteUnavailable) {
+          setQuoteState('error');
+        } else {
+          setReturnShippingCost(quote.totalFareToman);
+          setQuoteState('ready');
+        }
       }).catch(() => {
         if (returnQuoteSeq.current === seq) setQuoteState('error');
       });
     }
     return () => { ++returnQuoteSeq.current; };
-  }, [returnSelected, returnModalOrder, quoteRetry]);
+  }, [returnSelected, returnQty, returnModalOrder, quoteRetry]);
 
   const submitReturn = async () => {
     if (!returnModalOrder || (returnPrepaid && quoteState !== 'ready')) return;
@@ -223,6 +234,35 @@ export const CustomerOrdersView: React.FC<{
       toastError(e?.message || 'ثبت مرجوعی انجام نشد.');
     } finally {
       setReturnBusy(false);
+    }
+  };
+
+  const openReturnAction = (record: CustomerReturnDto, action: 'ship' | 'cancel') => {
+    setReturnAction({ record, action });
+    setReturnTracking('');
+    setReturnPostagePaid(false);
+    setReturnActionError('');
+  };
+
+  const submitReturnAction = async () => {
+    if (!returnAction || returnActionInFlight.current || (returnAction.action === 'ship' && !returnPostagePaid)) return;
+    returnActionInFlight.current = true;
+    setReturnActionBusy(true);
+    setReturnActionError('');
+    const { record, action } = returnAction;
+    try {
+      const updated = await orderApi.updateReturn(record.id, action === 'ship'
+        ? { action, trackingNumber: returnTracking.trim(), prepaid: true }
+        : { action });
+      setMyReturns(rows => rows.map(row => row.id === updated.id ? { ...row, ...updated } : row));
+      setReturnAction(undefined);
+      success(action === 'ship' ? 'ارسال مرجوعی ثبت شد.' : 'درخواست مرجوعی لغو شد.');
+    } catch (error) {
+      setReturnActionError(error instanceof Error ? error.message : 'ثبت تغییر انجام نشد.');
+      setReturnsReload(value => value + 1);
+    } finally {
+      returnActionInFlight.current = false;
+      setReturnActionBusy(false);
     }
   };
 
@@ -311,15 +351,51 @@ export const CustomerOrdersView: React.FC<{
           )}
           {storeReturns.length > 0 && <ul className="divide-y divide-slate-100 overflow-hidden rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white">
             {storeReturns.map((record) => (
-              <li key={record.id} className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
-                <div className="min-w-0">
-                  <p className="break-words text-sm font-bold">{record.reason || 'درخواست مرجوعی'}</p>
-                  <p className="mt-1 text-xs text-slate-600">سفارش <bdi className="font-semibold">{storeOrders.find(order => order.id === record.orderId)?.orderNumber}</bdi>{record.createdAt && <> · {accountDate(record.createdAt)}</>}</p>
+              <li key={record.id} className="space-y-2 p-4 sm:p-5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-bold">{record.reason || 'درخواست مرجوعی'}</p>
+                    <p className="mt-1 text-xs text-slate-600">سفارش <bdi className="font-semibold">{storeOrders.find(order => order.id === record.orderId)?.orderNumber}</bdi>{record.createdAt && <> · {accountDate(record.createdAt)}</>}</p>
+                  </div>
+                  <span className="rounded-full bg-[var(--account-soft)] px-3 py-1 text-xs font-bold text-[var(--account-accent)]">{returnStatuses[record.status] ?? 'در حال پیگیری'}</span>
                 </div>
-                <span className="rounded-full bg-[var(--account-soft)] px-3 py-1 text-xs font-bold text-[var(--account-accent)]">{returnStatuses[record.status] ?? 'در حال پیگیری'}</span>
+                {record.destinationName && <p className="text-xs leading-6 text-slate-600">مقصد مرجوعی {record.destinationName}{record.destinationCity && <>، {record.destinationCity}</>}</p>}
+                {record.trackingNumber && <p className="text-xs leading-6 text-slate-600">کد رهگیری <bdi className="break-all font-semibold">{record.trackingNumber}</bdi></p>}
+                {(record.status === 'approved' || record.status === 'requested') && <div className="flex flex-wrap gap-2">
+                  {record.status === 'approved' && <button type="button" onClick={() => openReturnAction(record, 'ship')}
+                    className="min-h-11 rounded-lg bg-[var(--account-accent)] px-3 text-xs font-bold text-white">ثبت ارسال مرجوعی</button>}
+                  <button type="button" onClick={() => openReturnAction(record, 'cancel')}
+                    className="min-h-11 rounded-lg border border-[var(--account-line)] px-3 text-xs font-bold text-rose-800">لغو درخواست</button>
+                </div>}
               </li>
             ))}
           </ul>}
+          {returnAction && <SupplierDialog titleId="customer-return-action-title"
+            onDismiss={() => { if (!returnActionBusy) setReturnAction(undefined); }}>
+            <SupplierDialogHeading id="customer-return-action-title" busy={returnActionBusy}
+              title={returnAction.action === 'ship' ? 'ثبت ارسال مرجوعی' : 'لغو درخواست مرجوعی'}
+              onClose={() => setReturnAction(undefined)} />
+            <form className="space-y-3" onSubmit={event => { event.preventDefault(); void submitReturnAction(); }}>
+              {returnAction.action === 'ship' ? <>
+                <p className="text-sm leading-6 text-slate-700">پس از تحویل بسته به متصدی ارسال، این مرحله را ثبت کنید. انبار مرسولهٔ پس‌کرایه را نمی‌پذیرد.</p>
+                <label className="block text-sm font-bold">کد رهگیری پستی (اختیاری)
+                  <input dir="ltr" maxLength={100} value={returnTracking} disabled={returnActionBusy}
+                    onChange={event => setReturnTracking(event.target.value)}
+                    className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" />
+                </label>
+                <label className="flex min-h-11 items-center gap-2 text-sm">
+                  <input type="checkbox" checked={returnPostagePaid} disabled={returnActionBusy}
+                    onChange={event => setReturnPostagePaid(event.target.checked)} className="size-5" />
+                  کرایهٔ ارسال مرجوعی را پرداخت کرده‌ام
+                </label>
+              </> : <p className="text-sm leading-6 text-slate-700">با تأیید شما، رسیدگی به این درخواست متوقف می‌شود.</p>}
+              {returnActionError && <p role="alert" className="text-sm font-bold text-rose-800">{returnActionError}</p>}
+              <button type="submit" disabled={returnActionBusy || (returnAction.action === 'ship' && !returnPostagePaid)}
+                className="min-h-11 w-full rounded-lg bg-[var(--account-accent)] px-3 text-sm font-bold text-white disabled:opacity-50">
+                {returnActionBusy ? 'در حال ثبت…' : returnAction.action === 'ship' ? 'تأیید ارسال' : 'تأیید لغو درخواست'}
+              </button>
+            </form>
+          </SupplierDialog>}
           {(loading || returnsLoading) && storeReturns.length === 0 && !returnsError && <p role="status" className="text-sm text-slate-600">در حال دریافت مرجوعی‌ها…</p>}
         </section>
       ) : (

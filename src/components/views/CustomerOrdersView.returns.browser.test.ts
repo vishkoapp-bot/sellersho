@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { batch8Browser, clickText, fillInput, waitText } from '../../../scripts/fixtures/catalog/batch8-browser';
+
+const visit = batch8Browser();
+
+test('mobile customers quote selected quantities, file, ship and cancel returns', () =>
+  visit('/account/orders?access-fixture-role=customer&access-fixture-caps=customer&customer-return-flow', 320, async page => {
+    await clickText(page, 'ثبت مرجوعی');
+    await page.click('dialog[open] input[id^="return-line-"]');
+    const quantity = 'dialog[open] input[aria-label="تعداد دستبند آزمایشی"]';
+    await fillInput(page, quantity, '3');
+    await waitText(page, 'برآورد هزینهٔ ارسال دریافت نشد.');
+    await fillInput(page, quantity, '2');
+    await page.waitForFunction(() => /۴۲.?۰۰۰/.test(document.querySelector('dialog[open]')?.textContent ?? ''));
+    await page.type('dialog[open] textarea', 'آسیب در بسته');
+    await clickText(page, 'ثبت درخواست مرجوعی');
+    await waitText(page, 'آسیب در بسته');
+    assert.deepEqual(await page.evaluate(() => (window as any).batch8Fixture.filedQuantities), [2]);
+
+    await clickText(page, 'ثبت ارسال مرجوعی');
+    const dialog = 'dialog[open]';
+    await page.waitForSelector(dialog);
+    assert.equal(await page.$eval(dialog + ' button[type="submit"]', button => (button as HTMLButtonElement).disabled), true);
+    await page.type(dialog + ' input[dir="ltr"]', 'POST-001');
+    await page.click(dialog + ' input[type="checkbox"]');
+    await clickText(page, 'تأیید ارسال', dialog + ' button');
+    await waitText(page, 'POST-001');
+    assert.deepEqual(await page.evaluate(() => (window as any).batch8Fixture.shipments), [{ tracking_number: 'POST-001', prepaid: true }]);
+
+    await clickText(page, 'لغو درخواست');
+    await clickText(page, 'تأیید لغو درخواست', dialog + ' button');
+    await waitText(page, 'لغو شده');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  }));

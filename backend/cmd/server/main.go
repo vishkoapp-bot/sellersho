@@ -658,7 +658,7 @@ func run(signalCtx context.Context) (result error) {
 			return
 		}
 		if r.Method == http.MethodPost {
-			handleCreateCustomerReturnBody(w, r, r.Context(), orderRepo)
+			handleOrderReturn(w, r, r.Context(), "", orderRepo)
 			return
 		}
 		writeMethodNotAllowed(w)

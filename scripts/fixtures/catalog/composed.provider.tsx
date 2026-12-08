@@ -614,6 +614,49 @@ function fixtureOrder(shippingCost: number, items?: FixtureOrderItems): Order {
   };
 }
 
+if (routeParams.has('customer-return-flow')) {
+  const previousFetch = window.fetch.bind(window);
+  const orderID = 'fixture-order';
+  const storeOrder = { ...fixtureOrder(0), status: 'delivered_confirmed', paymentStatus: 'paid',
+    items: [{ id: 'return-line-fixture', productId: 'product-bracelet', productTitle: 'دستبند آزمایشی', quantity: 3 }] };
+  const records = [{ id: 'approved-return', orderId: orderID, status: 'approved', reason: 'درخواست تأییدشده',
+    destinationName: 'انبار نمونه', trackingNumber: '' }];
+  const quoteQuantities: number[] = [];
+  const filedQuantities: number[] = [];
+  const shipments: unknown[] = [];
+  Object.assign(fixture, { quoteQuantities, filedQuantities, shipments });
+  window.fetch = async (input, options) => {
+    const path = new URL(String(input), window.location.href).pathname;
+    if (path === '/api/v1/orders') return Response.json([storeOrder]);
+    if (path === '/api/v1/returns') return Response.json({ returns: records, hasMore: false });
+    if (path === '/api/v1/orders/fixture-order/return-quote') {
+      const qty = JSON.parse(String(options?.body)).items[0].qty;
+      quoteQuantities.push(qty);
+      return Response.json(qty === 3
+        ? { shippingQuoteUnavailable: true, totalFareToman: 0 }
+        : { totalFareToman: qty * 21000, groups: [] });
+    }
+    if (path === '/api/v1/orders/fixture-order/return') {
+      const body = JSON.parse(String(options?.body));
+      filedQuantities.push(body.items[0].qty);
+      const record = { id: 'new-return', orderId: orderID, status: 'requested', reason: body.reason, destinationName: '', trackingNumber: '' };
+      records.push(record);
+      return Response.json({ return: record }, { status: 201 });
+    }
+    if (path === '/api/v1/returns/approved-return/ship') {
+      const body = JSON.parse(String(options?.body));
+      shipments.push(body);
+      Object.assign(records[0], { status: 'shipped', trackingNumber: body.tracking_number });
+      return Response.json({ return: records[0] });
+    }
+    if (path === '/api/v1/returns/new-return/cancel') {
+      records[1].status = 'cancelled';
+      return Response.json({ return: records[1] });
+    }
+    return previousFetch(input, options);
+  };
+}
+
 if (routeParams.has('tracking-orders')) {
   const previousFetch = window.fetch.bind(window);
   window.fetch = async (input, options) => {

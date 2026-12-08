@@ -98,10 +98,16 @@ function BannerEditor({ banner, onClose, onSaved }: { banner: AdminBannerDto; on
     setBusy('save');
     try {
       const { id, ...values } = draft;
-      const payload = { ...values, title: values.title.trim(), imageUrl: values.imageUrl.trim(), linkUrl: values.linkUrl?.trim() ?? '',
+      const payload = { ...values, title: values.title.trim(), subtitle: values.subtitle ?? '', imageUrl: values.imageUrl.trim(), linkUrl: values.linkUrl?.trim() ?? '',
         startsAt: saveTime(start, banner.startsAt), endsAt: saveTime(end, banner.endsAt) };
+      const previous = { ...banner, subtitle: banner.subtitle ?? '', linkUrl: banner.linkUrl ?? '', startsAt: banner.startsAt ?? null, endsAt: banner.endsAt ?? null };
+      const changes = id ? Object.fromEntries(Object.entries(payload).filter(([key, value]) => value !== previous[key as keyof typeof previous])) : payload;
+      if (id && Object.keys(changes).length === 0) {
+        onClose();
+        return;
+      }
       const result = await apiRequest<{ success: boolean; id: string }>(id ? `/admin/banners/${encodeURIComponent(id)}` : '/admin/banners', {
-        method: id ? 'PUT' : 'POST', auth: true, body: JSON.stringify(payload),
+        method: id ? 'PATCH' : 'POST', auth: true, body: JSON.stringify(changes),
       });
       if (!result?.success || !result.id) throw new Error('تأیید ذخیرهٔ بنر دریافت نشد.');
       onSaved({ ...payload, id: result.id });

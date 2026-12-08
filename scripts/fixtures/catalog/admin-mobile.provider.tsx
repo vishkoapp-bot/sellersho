@@ -28,8 +28,10 @@ window.fetch = async (input, options) => {
   if (params.has('seed-banners') && pathname === '/api/v1/admin/banners') {
     return Response.json({ banners: adminBanners });
   }
-  if (params.has('seed-banners') && pathname === '/api/v1/admin/banners/fixture-banner' && options?.method === 'PUT') {
-    adminBanners = [{ id: 'fixture-banner', ...JSON.parse(String(options.body)) }];
+  if (params.has('seed-banners') && pathname === '/api/v1/admin/banners/fixture-banner' && options?.method === 'PATCH') {
+    const changes = JSON.parse(String(options.body));
+    if ('imageUrl' in changes) return failure('تصویر تغییر نکرده است');
+    adminBanners = [{ ...adminBanners[0], ...changes }];
     return Response.json({ success: true, id: 'fixture-banner' });
   }
 

@@ -4,11 +4,15 @@ import { batch8Browser, fillInput, waitText } from '../../../scripts/fixtures/ca
 
 const visit = batch8Browser();
 
-test('desktop sorting and results stay at the top beside the filters', () =>
-  visit('/?category=digital', 1440, async page => {
+test('a legacy catalog link opens the requested category with sorting and results beside the filters', () =>
+  visit('/catalog?category=digital&utm_source=banner', 1440, async page => {
     await page.waitForFunction(() => Boolean((window as any).batch8Fixture?.pending));
     await page.evaluate(() => (window as any).batch8Fixture.finish());
     await page.waitForSelector('.central-catalog-grid [data-testid="product-item"]');
+    const address = new URL(page.url());
+    assert.equal(address.pathname, '/');
+    assert.equal(address.searchParams.get('category'), 'digital');
+    assert.equal(address.searchParams.get('utm_source'), 'banner');
     const layout = await page.evaluate(() => {
       const filters = document.querySelector('#catalog-filters')!.getBoundingClientRect();
       const sort = document.querySelector('.central-catalog-bar select')!.getBoundingClientRect();

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildStoreReferralLink } from './attributionTokens';
-import { buildProductUrl, parsePathname, pathForStoreDomain, pathForView, shouldLookupStoreDomain, storePublicUrl } from './routing';
+import { buildAdBannerLink, buildStoreReferralLink } from './attributionTokens';
+import { buildProductUrl, canonicalProductAddress, canonicalRouteAddress, parsePathname, pathForStoreDomain, pathForView, shouldLookupStoreDomain, storePublicUrl } from './routing';
 
 test('store domain resolution is only needed for a DNS hostname', () => {
   for (const host of ['46.249.98.190', '[2001:db8::1]', 'localhost']) assert.equal(shouldLookupStoreDomain(host), false);
@@ -19,8 +19,8 @@ test('panel routes resolve to their guarded views and preserve seller tab deep l
   assert.equal(pathForView('supplier_dashboard'), '/supplier');
   assert.equal(pathForView('warehouse_panel'), '/warehouse');
   const orders = pathForView('seller_dashboard', { sellerTab: 'orders' });
-  assert.equal(orders, '/?panel=seller&tab=orders');
-  assert.deepEqual(parsePathname('/', orders.slice(1)), { view: 'seller_dashboard', sellerTab: 'orders' });
+  assert.equal(orders, '/seller?tab=orders');
+  assert.deepEqual(parsePathname('/', '?panel=seller&tab=orders'), { view: 'seller_dashboard', sellerTab: 'orders' });
   assert.deepEqual(parsePathname('/seller/', '?tab=orders'), { view: 'seller_dashboard', sellerTab: 'orders' });
   assert.deepEqual(parsePathname('/admin'), { view: 'admin_panel' });
   assert.deepEqual(parsePathname('/unknown'), { view: 'not_found' });
@@ -52,6 +52,7 @@ test('public account and information routes stay within their URL scope', () => 
   assert.equal(pathForStoreDomain('/store/other/account', 'mone'), '/store/mone');
   assert.equal(pathForStoreDomain('/product/item/', 'mone'), '/store/mone/product/item/');
   assert.equal(pathForStoreDomain('/store/mone/product/item/', 'mone'), '/store/mone/product/item/');
+  assert.equal(pathForStoreDomain('/store/MonE/product/item/', 'mone'), '/store/mone/product/item/');
   assert.equal(pathForStoreDomain('/seller', 'mone'), '/seller');
 });
 
@@ -95,7 +96,8 @@ test('product links retain their stable identity, localized variant code and nam
 });
 
 test('invalid URL segments fail gracefully and seller query parameters cannot switch public routes', () => {
-  for (const path of ['/store/%zz', '/store/a%2Fb/account', '/store/a%5Cb/terms', '/store/%zz/product/item', '/product/%A', '/constructor']) {
+  for (const path of ['/store/%zz', '/store/a%2Fb/account', '/store/a%5Cb/terms', '/store/%zz/product/item', '/product/%A',
+    '/product/spn-123/%FF', '/product/spn-123/name/other', '/store/mone/product/spn-123/name/other', '/constructor']) {
     assert.deepEqual(parsePathname(path), { view: 'not_found' }, path);
   }
   assert.deepEqual(parsePathname('/product/sample', '?storeSlug=a%2Fb'), { view: 'not_found' });
@@ -106,6 +108,28 @@ test('invalid URL segments fail gracefully and seller query parameters cannot sw
   assert.deepEqual(parsePathname('/unknown', '?panel=seller'), { view: 'not_found' });
 });
 
+test('known public and panel aliases point to stable URLs and preserve deep-link parameters', () => {
+  const at = (pathname: string) => new URL(pathname, 'https://fixture.test');
+  assert.deepEqual(parsePathname('/catalog', '?category=digital'), { view: 'catalog', category: 'digital' });
+  assert.equal(canonicalRouteAddress(at('/catalog/')), '/?category=all');
+  assert.equal(canonicalRouteAddress(at('/catalog/?q=phone&ref=partner#listing')), '/?q=phone&ref=partner#listing');
+  assert.equal(canonicalRouteAddress(at('/?panel=seller&tab=builder&work=queued#editor')), '/seller?tab=template&work=queued#editor');
+  assert.equal(canonicalRouteAddress(at('/store/Mone/account/orders/?lang=fa#returns')), '/store/mone/account/orders?lang=fa#returns');
+  assert.equal(canonicalRouteAddress(at('/store/CENTRAL/product/item?storeSlug=mone&ref=partner')), '/product/item?ref=partner');
+  assert.equal(canonicalRouteAddress(at('/store/CENTRAL?panel=seller')), '/');
+  assert.equal(canonicalRouteAddress(at('/store/missing/other')), '/store/missing/other');
+});
+
+test('legacy product URLs keep variants and attribution when the same resolved product is canonicalized', () => {
+  const product = { id: 'legacy-id', slug: 'کیف ۱۲', spnNumber: 123 };
+  const input = new URL('https://fixture.test/product/legacy-id?spnc=SKU2&utm_source=QR&storeSlug=Mone#details');
+  const canonical = canonicalProductAddress(input, product, 'mone');
+  assert.equal(decodeURI(canonical), '/store/mone/product/spn-123/کیف-12/?spnc=SKU2&utm_source=QR#details');
+  assert.equal(canonicalProductAddress(new URL(canonical, input), product, 'mone'), canonical);
+  assert.equal(canonicalProductAddress(input, { ...product, id: 'other' }, 'mone'), input.pathname + input.search + input.hash);
+  assert.equal(canonicalProductAddress(input, product, 'other'), input.pathname + input.search + input.hash);
+});
+
 test('store and referral links share the platform route and preserve campaign parameters', () => {
   const origin = 'https://shop.example.test';
   assert.equal(storePublicUrl(' Summer-Shop ', origin), origin + '/store/summer-shop');
@@ -113,4 +137,11 @@ test('store and referral links share the platform route and preserve campaign pa
   assert.equal(url.pathname, '/store/summer-shop');
   assert.equal(url.searchParams.get('ref'), 'summer-shop');
   assert.equal(url.searchParams.get('utm_source'), 'mobile & QR');
+  const adTarget = buildProductUrl({ id: 'item', title: 'کالای ویژه', spnNumber: 123 }, 'summer-shop');
+  const ad = new URL(buildAdBannerLink(adTarget + '?spnc=OPTION2#details', 'summer-shop', 'display & QR'), origin);
+  assert.equal(decodeURI(ad.pathname), '/store/summer-shop/product/spn-123/کالای-ویژه/');
+  assert.equal(ad.searchParams.get('spnc'), 'OPTION2');
+  assert.match(ad.searchParams.get('ad_token') ?? '', /^ad_summer-shop_/);
+  assert.equal(ad.searchParams.get('utm_source'), 'display & QR');
+  assert.equal(ad.hash, '#details');
 });

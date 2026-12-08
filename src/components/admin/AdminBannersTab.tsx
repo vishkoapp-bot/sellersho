@@ -130,7 +130,7 @@ function BannerEditor({ banner, onClose, onSaved }: { banner: AdminBannerDto; on
         </div>
         <label className="text-xs font-bold">عنوان <input required maxLength={200} value={draft.title} onChange={event => patch({ title: event.target.value })} className={field} /></label>
         <label className="text-xs font-bold">زیرعنوان <input value={draft.subtitle ?? ''} onChange={event => patch({ subtitle: event.target.value })} className={field} /></label>
-        <label className="text-xs font-bold sm:col-span-2">مقصد کلیک <input dir="ltr" maxLength={500} placeholder="/catalog" value={draft.linkUrl ?? ''} onChange={event => patch({ linkUrl: event.target.value })} className={field} /></label>
+        <label className="text-xs font-bold sm:col-span-2">مقصد کلیک <input dir="ltr" maxLength={500} placeholder="/?category=all" value={draft.linkUrl ?? ''} onChange={event => patch({ linkUrl: event.target.value })} className={field} /></label>
         <label className="text-xs font-bold">جایگاه نمایش <select value={draft.position} onChange={event => patch({ position: event.target.value })} className={field}>
           {Object.entries(placements).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>

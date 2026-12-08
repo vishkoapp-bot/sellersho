@@ -157,6 +157,7 @@ export const AppContent: React.FC = () => {
       adClickRecorded.current = true;
       void storeApi.recordSellerAdEvent(campaignId, 'click', adToken, productId || undefined).catch(() => {});
     }
+    if (activeView === 'product_detail') return;
     if (activeView === 'seller_storefront' && (!storefrontResolved || storefrontInvalid || storefrontSuspended)) return;
     if (routeStoreSlug && !routeStoreResolved) return;
     const product = products.find(item => item.id === productId);

@@ -28,7 +28,7 @@ import { isMockMode } from '../services/apiClient';
 import { storeApi } from '../services/storeApi';
 import { catalogApi } from '../services/catalogApi';
 import { mapBackendProduct } from './ProductContext';
-import { parsePathname, buildProductUrl, pathForView, isSellerDashboardTab, CENTRAL_STORE_SLUG, isStoreScopeSlug, getSellerInvitationCode } from '../utils/routing';
+import { parsePathname, buildProductUrl, canonicalProductAddress, canonicalRouteAddress, pathForView, isSellerDashboardTab, CENTRAL_STORE_SLUG, isStoreScopeSlug, getSellerInvitationCode } from '../utils/routing';
 import { mockStores } from '../data/mockData';
 
 // Sibling Context Hooks
@@ -418,7 +418,7 @@ export const StoreProvider: React.FC<{ children: ReactNode; allowUnselectedChild
       window.history.replaceState(
         { ...initialState, activeView: activeView },
         '',
-        window.location.href
+        canonicalRouteAddress(window.location)
       );
       navigationInitialized.current = true;
     }
@@ -427,6 +427,10 @@ export const StoreProvider: React.FC<{ children: ReactNode; allowUnselectedChild
       // Live router: back/forward re-parses the pathname (plus tab and
       // static-page params); stored history state is only a fallback.
       const parsed = parsePathname(window.location.pathname, window.location.search);
+      const canonical = canonicalRouteAddress(window.location);
+      if (canonical !== window.location.pathname + window.location.search + window.location.hash) {
+        window.history.replaceState(event.state, '', canonical);
+      }
       setRouteStoreSlug('storeSlug' in parsed ? parsed.storeSlug ?? null : null);
       if (parsed.view === 'seller_storefront') {
         setStorefrontSlug(parsed.slug);
@@ -649,7 +653,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
   // lookup (catalogApi.getProductBySpn) for /product/spn-<n>/ URLs and
   // the normal detail endpoint for /product/<id>. No second lookup.
   useEffect(() => {
-    if (activeView !== 'product_detail' || !routeProduct) return;
+    if (activeView !== 'product_detail' || !routeProduct || !routeStoreResolved || routeStoreInvalid) return;
     // Guard against re-resolving a route that is already showing after a
     // detail fetch, including when the product is absent from the list.
     // Slug routes: routeProduct.id carries the SLUG (parseProductRemainder
@@ -668,6 +672,12 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
       (routeProduct.id !== undefined && currentProductDetail?.id === routeProduct.id) ||
       (routeProduct.id !== undefined && currentProductDetail?.slug === routeProduct.id));
     if (alreadyResolved) {
+      if (currentProductDetail && typeof window !== 'undefined') {
+        const canonical = canonicalProductAddress(window.location, currentProductDetail, routeStoreSlug ?? undefined);
+        if (canonical !== window.location.pathname + window.location.search + window.location.hash) {
+          window.history.replaceState(window.history.state, '', canonical);
+        }
+      }
       setRouteProductPending(false);
       return;
     }
@@ -709,7 +719,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
         setRouteProductInvalid(true);
       });
     return () => { cancelled = true; };
-  }, [activeView, routeProduct, routeStoreSlug, products, currentProductDetail]);
+  }, [activeView, routeProduct, routeStoreSlug, routeStoreResolved, routeStoreInvalid, products, currentProductDetail]);
 
   const openStaticPage = (key: StaticPageKey) => {
     setStaticPageKey(key);

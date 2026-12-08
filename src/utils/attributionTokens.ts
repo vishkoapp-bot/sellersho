@@ -38,9 +38,11 @@ export const parseAttributionParams = (search: string): ParsedAttributionParams 
 };
 
 export const buildAdBannerLink = (targetUrl: string, sellerSlug: string, campaignTag: string = 'html_banner'): string => {
-  const token = generateAdToken(sellerSlug, campaignTag);
-  const separator = targetUrl.includes('?') ? '&' : '?';
-  return `${targetUrl}${separator}ad_token=${token}&utm_source=${campaignTag}`;
+  const hashIndex = targetUrl.indexOf('#');
+  const address = hashIndex < 0 ? targetUrl : targetUrl.slice(0, hashIndex);
+  const hash = hashIndex < 0 ? '' : targetUrl.slice(hashIndex);
+  const params = new URLSearchParams({ ad_token: generateAdToken(sellerSlug, campaignTag), utm_source: campaignTag });
+  return address + (address.includes('?') ? '&' : '?') + params + hash;
 };
 
 export const buildStoreReferralLink = (storeSlug: string, campaignTag: string = 'bio'): string => {

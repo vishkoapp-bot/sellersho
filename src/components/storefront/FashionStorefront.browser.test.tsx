@@ -61,3 +61,25 @@ test('fashion hero uses a balanced desktop grid and renders the original photo',
     });
     assert.deepEqual(geometry, { sideBySide: true, mobileNavHidden: true, width: 1440 });
   }));
+
+test('a shared legacy product URL opens inside the right storefront and keeps its variant and attribution', async () => {
+  const sharedQuery = '?fashion&pdp-flow&product-links&spnc=PDP-FOREST&utm_source=qr#details';
+  const canonicalPath = storefront + '/product/spn-10000001/کالای-دیجیتال-نمونه-0/';
+  await visit('/product/batch8-product-0' + sharedQuery.replace('?', '?storeSlug=Batch-Eight-Store&'), 390, async page => {
+    await page.waitForSelector('.fashion-pdp h1', { visible: true });
+    await page.waitForFunction(() => location.pathname.startsWith('/store/batch-eight-store/product/spn-10000001/'));
+    const url = new URL(page.url());
+    assert.equal(decodeURI(url.pathname), canonicalPath);
+    assert.equal(url.searchParams.get('spnc'), 'PDP-FOREST');
+    assert.equal(url.searchParams.get('utm_source'), 'qr');
+    assert.equal(url.searchParams.has('storeSlug'), false);
+    assert.equal(url.hash, '#details');
+  });
+  await visit(encodeURI(canonicalPath) + sharedQuery, 390, async page => {
+    await page.waitForSelector('.fashion-pdp h1', { visible: true });
+    const activeOption = '.fashion-pdp [data-testid="variant-selector"] button[aria-pressed="true"]';
+    await page.waitForSelector(activeOption, { visible: true });
+    assert.equal(await page.$eval(activeOption, button => button.textContent?.trim()), 'سبز');
+    assert.equal(decodeURI(new URL(page.url()).pathname), canonicalPath);
+  });
+});

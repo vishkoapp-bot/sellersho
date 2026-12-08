@@ -241,7 +241,7 @@ export const catalogApi = {
   // a changed filter must start again without a cursor. signal aborts
   // an obsolete in-flight page (filter change, unmount).
   getProductsPage: async (params: ProductFilterParams = {}, opts: { cursor?: string; signal?: AbortSignal } = {}): Promise<ProductListPage> => {
-    const searchParams = new URLSearchParams();
+    const searchParams = new URLSearchParams({ productLinks: '1' });
     if (params.category && params.category !== 'all') searchParams.set('category', params.category);
     if (params.niche) searchParams.set('niche', params.niche);
     if (params.search) searchParams.set('search', params.search);

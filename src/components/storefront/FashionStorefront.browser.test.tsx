@@ -7,7 +7,7 @@ const storefront = '/store/batch-eight-store';
 const products = '#products .fashion-product';
 
 test('fashion shoppers can search, sort, add a page and open a scoped product at 320 pixels', () =>
-  visit(storefront + '?fashion', 320, async page => {
+  visit(storefront + '?fashion&product-links', 320, async page => {
     await page.waitForSelector('.fashion-hero-photo', { visible: true });
     await page.waitForSelector(products, { visible: true });
     assert.equal(await page.$$eval(products, cards => cards.length), 8);
@@ -29,7 +29,7 @@ test('fashion shoppers can search, sort, add a page and open a scoped product at
     await page.select('.fashion-sort-field select', 'cheapest');
     await page.waitForSelector(products, { visible: true });
     const link = await page.$eval(products, card => card.getAttribute('href'));
-    assert.equal(link, storefront + '/product/batch8-product-0');
+    assert.equal(decodeURI(link ?? ''), storefront + '/product/spn-10000001/کالای-دیجیتال-نمونه-0/');
     await page.click(products);
     await page.waitForFunction(path => location.pathname === path, {}, link);
     await page.waitForSelector('.fashion-pdp h1', { visible: true });

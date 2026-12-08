@@ -123,6 +123,7 @@ type ProductResponse struct {
 	PriceMin              *int64  `json:"priceMin,omitempty"`
 	PriceMax              *int64  `json:"priceMax,omitempty"`
 	StoreDefaultVariantID *string `json:"storeDefaultVariantId,omitempty"`
+	SpnNumber             *int64  `json:"spnNumber,omitempty"`
 }
 
 // ProductDetailResponse is the live detail shape (D21): the 19 list keys
@@ -784,6 +785,7 @@ func handleProductsList(w http.ResponseWriter, r *http.Request, ctx context.Cont
 	}
 	storeSlug := r.URL.Query().Get("storeSlug")
 	storefront := r.URL.Query().Get("storefront") == "1"
+	includeProductLinks := r.URL.Query().Get("productLinks") == "1"
 	var store *domain.Store
 	if storefront {
 		store = requirePublicStorefront(w, r, storeRepo)
@@ -1094,6 +1096,9 @@ func handleProductsList(w http.ResponseWriter, r *http.Request, ctx context.Cont
 		variants := variantsByProduct[p.ID]
 		item := buildProductResponse(p, res, variants, priceVariantsForResponse(p, variants, storeVal, settings, locks, overrides, displayCampaigns), defaultsByProduct[p.ID])
 		item.CampaignName = displayCampaignName
+		if includeProductLinks {
+			item.SpnNumber = p.SpnNumber
+		}
 		item.HasVariants = sellerCatalog && (len(variants) > 0 || len(hiddenVariantsByProduct[p.ID]) > 0)
 		if viewStore && viewer.canSeeSupplierFields(reqStore, p.SupplierID) {
 			sid := p.SupplierID

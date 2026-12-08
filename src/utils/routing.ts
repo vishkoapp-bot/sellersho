@@ -127,6 +127,7 @@ export function normalizeProductSlug(value: string): string {
 export function buildProductUrl(
   product: {
     id: string;
+    title?: string;
     slug?: string;
     spnNumber?: number | null;
   },
@@ -134,7 +135,12 @@ export function buildProductUrl(
 ): string {
   let base: string;
   if (product.spnNumber != null && Number.isSafeInteger(product.spnNumber) && product.spnNumber > 0) {
-    const slug = normalizeProductSlug(product.slug || '') || normalizeProductSlug(product.id) || 'کالا';
+    const storedSlug = product.slug ?? '';
+    const generatedSlug = /^product-(?:\d{10,}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.test(storedSlug);
+    const slug = normalizeProductSlug(generatedSlug ? '' : storedSlug)
+      || normalizeProductSlug(product.title ?? '')
+      || normalizeProductSlug(product.id)
+      || 'کالا';
     base = `/product/spn-${product.spnNumber}/${encodeURIComponent(slug)}/`;
   } else {
     base = `/product/${encodeURIComponent(product.id)}`;

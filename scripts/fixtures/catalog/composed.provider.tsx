@@ -72,6 +72,9 @@ const products = Array.from({ length: 24 }, (_, index) => ({
   isActive: true,
   image: '/templates/fashion/knitwear.webp',
 } as ProductDto));
+if (routeParams.has('product-links')) {
+  Object.assign(products[0], { spnNumber: 10000001, slug: 'product-1793551139824' });
+}
 if (routeParams.has('modern-stock-filter')) products[1].stock = 0;
 if (routeParams.has('storefront-catalog')) {
   Object.assign(products[10], { title: 'دوربین کمیاب ویترین', category: 'camera' });

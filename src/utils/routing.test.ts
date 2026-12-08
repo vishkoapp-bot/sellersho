@@ -89,6 +89,9 @@ test('product links retain their stable identity, localized variant code and nam
     view: 'product_detail', id: 'legacy-item', spnc: '45', storeSlug: 'summer-shop',
   });
   assert.equal(buildProductUrl({ id: 'item #۱' }), '/product/item%20%23%DB%B1');
+  const product = { id: 'prod-example', title: 'ست آچار ۹۴ تکه', slug: 'product-1793552719587', spnNumber: 456 };
+  assert.equal(decodeURI(buildProductUrl(product)), '/product/spn-456/ست-آچار-94-تکه/');
+  assert.equal(buildProductUrl({ ...product, slug: 'socket-set' }), '/product/spn-456/socket-set/');
 });
 
 test('invalid URL segments fail gracefully and seller query parameters cannot switch public routes', () => {

@@ -146,7 +146,7 @@ export interface StoreState {
   unreadNotificationCount: number;
   setUnreadNotificationCount: (count: number) => void;
   activeView: ActiveView;
-  setActiveView: (view: ActiveView, navigation?: { productId?: string; staticPageKey?: StaticPageKey; storeSlug?: string; sellerTab?: string; searchQuery?: string; categorySlug?: string }) => void;
+  setActiveView: (view: ActiveView, navigation?: { productId?: string; staticPageKey?: StaticPageKey; storeSlug?: string; sellerTab?: string; searchQuery?: string; categorySlug?: string }, openedProduct?: Product) => void;
   staticPageKey: StaticPageKey;
   openStaticPage: (key: StaticPageKey) => void;
   // Team 08 (D45/D46) router/storefront states ONLY.
@@ -307,7 +307,7 @@ export const StoreProvider: React.FC<{ children: ReactNode; allowUnselectedChild
     categorySlug?: string;
   };
 
-  const setActiveView = (view: ActiveView, navigation: Partial<NavigationState> = {}) => {
+  const setActiveView = (view: ActiveView, navigation: Partial<NavigationState> = {}, openedProduct?: Product) => {
     const accountPage = view === 'customer_profile' || view === 'customer_orders' || view === 'customer_wishlist';
     const scopedPage = accountPage || view === 'static_page';
     const pageStore = scopedPage ? navigation.storeSlug ?? publicShopSlug ?? undefined : undefined;
@@ -363,9 +363,9 @@ export const StoreProvider: React.FC<{ children: ReactNode; allowUnselectedChild
       if (view === 'seller_storefront') {
         path = pathForView(view, { storeSlug: storefrontTarget ?? undefined });
       } else if (view === 'product_detail') {
-        const product = navigation.productId
+        const product = openedProduct ?? (navigation.productId
           ? products.find((item) => item.id === navigation.productId)
-          : undefined;
+          : undefined);
         // The written URL carries the store scope with the product:
         // the slug this navigation resolves to - the explicit
         // navigation value, else cleared for a fresh unscoped open,
@@ -650,11 +650,8 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
   // the normal detail endpoint for /product/<id>. No second lookup.
   useEffect(() => {
     if (activeView !== 'product_detail' || !routeProduct) return;
-    // FIX 10: guard against re-resolving a route that is already showing.
-    // Without this, every provider re-render re-ran this effect for spn
-    // routes (the list DTO carries no spnNumber, so `found` never matches)
-    // and the spn fetch looped forever, leaving the page stuck on
-    // "loading product" in the preview browser check.
+    // Guard against re-resolving a route that is already showing after a
+    // detail fetch, including when the product is absent from the list.
     // Slug routes: routeProduct.id carries the SLUG (parseProductRemainder
     // returns the path segment), while currentProductDetail.id is the real
     // product id — the id-only comparison above never matched, so every
@@ -1351,6 +1348,7 @@ export const useStore = (): StoreContextType => {
       store.setActiveView(
         'product_detail',
         scopedSlug ? { productId: product.id, storeSlug: scopedSlug } : { productId: product.id },
+        product,
       );
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'smooth' });

@@ -371,8 +371,8 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await click('محموله‌های باز');
       await page.waitForFunction(() => document.querySelector('main [aria-current="step"]')?.textContent?.includes('ارسال و برچسب‌ها'));
       assert.equal(new URL(page.url()).searchParams.get('view'), 'open');
-      await click('آماده‌سازی محموله');
-      assert.equal(new URL(page.url()).searchParams.get('view'), 'prepare');
+      await page.locator('nav[aria-label="مراحل ثبت کالا و ارسال"] button::-p-text(آماده‌سازی محموله)').click();
+      await page.waitForFunction(() => new URLSearchParams(location.search).get('view') === 'prepare');
       await page.goBack();
       await page.waitForFunction(() => document.querySelector('main [aria-current="step"]')?.textContent?.includes('ارسال و برچسب‌ها'));
       checkpoint = 'opening a carton receipt and scoped unit labels';

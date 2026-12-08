@@ -11,7 +11,7 @@ test('help pages have a route-specific title and a shareable active link', () =>
     const current = '.central-info-tabs a[aria-current="page"]';
     await page.waitForSelector(current, { visible: true });
     assert.equal(await page.$eval(current, link => link.getAttribute('href')), '/terms');
-    assert.equal(await page.$eval('#main-content h1', title => title.textContent?.trim()), 'terms');
+    assert.equal(await page.$eval('#main-content h1', title => title.textContent?.trim()), 'قوانین و ضمانت');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   }));
 

@@ -7,11 +7,11 @@ import { AdminApprovalInbox } from './AdminApprovalInbox';
 import { AdminStoreDirectory } from './AdminNewTabs';
 import { Search, Globe, Check, X, Clock, Store, Lock, Unlock, DollarSign, Package, TrendingUp, Layers, Inbox } from 'lucide-react';
 
-export const AdminStoresTab: React.FC = () => {
-  return isMockMode() ? <SampleStoreManagement /> : <StoreManagement />;
+export const AdminStoresTab: React.FC<{ includeCentral?: boolean }> = ({ includeCentral }) => {
+  return isMockMode() ? <SampleStoreManagement /> : <StoreManagement includeCentral={includeCentral} />;
 };
 
-function StoreManagement() {
+function StoreManagement({ includeCentral }: { includeCentral?: boolean }) {
   const [section, setSection] = useState<'stores' | 'inbox'>('stores');
 
   return (
@@ -24,7 +24,7 @@ function StoreManagement() {
           </button>
         ))}
       </div>
-      <AdminStoreDirectory dropshippersOnly enabled={section === 'stores'} />
+      <AdminStoreDirectory dropshippersOnly={!includeCentral} enabled={section === 'stores'} />
       {section === 'inbox' && <AdminApprovalInbox />}
     </div>
   );

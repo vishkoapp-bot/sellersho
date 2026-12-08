@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -82,5 +83,23 @@ func TestAdminHomepageChangesReachPublicFeed(t *testing.T) {
 	}
 	if sections := publicSections(); len(sections) != 1 || sections[0].ID != "promo" {
 		t.Fatalf("hidden section remains public: %#v", sections)
+	}
+	create := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"sectionType":"product_grid","title":"کالاهای انتخاب‌شده","config":{"productIds":["product-b","product-a"],"surface":"tinted"},"sortOrder":40,"isActive":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	handleT01AdminHomepageSections(create, req, db)
+	if create.Code != http.StatusCreated {
+		t.Fatalf("create curated section: %d %s", create.Code, create.Body)
+	}
+	sections = publicSections()
+	if len(sections) != 2 || sections[1].SectionType != "product_grid" {
+		t.Fatalf("curated product selection missing: %#v", sections)
+	}
+	var curated struct{ ProductIDs []string }
+	if err := json.Unmarshal(sections[1].Config, &curated); err != nil || !slices.Equal(curated.ProductIDs, []string{"product-b", "product-a"}) {
+		t.Fatalf("curated product order missing: %s (%v)", sections[1].Config, err)
+	}
+	if code := update(sections[1].ID, `{"config":{"productIds":["dupe","dupe"]}}`); code != http.StatusBadRequest {
+		t.Fatalf("duplicate selection returned %d", code)
 	}
 }

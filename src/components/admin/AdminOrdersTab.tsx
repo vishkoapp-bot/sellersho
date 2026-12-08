@@ -86,6 +86,7 @@ export const orderStatusLabel = (status: string) => orderStatusLabels[status] ??
 const paymentLabels: Record<string, string> = {
   paid: 'پرداخت‌شده', pending: 'در انتظار پرداخت', unpaid: 'پرداخت‌نشده', failed: 'ناموفق', refunded: 'بازپرداخت‌شده',
 };
+export const paymentStatusLabel = (status: string) => paymentLabels[status] ?? 'وضعیت پرداخت نامشخص';
 
 const dateFormat = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeZone: 'Asia/Tehran' });
 const eventFormat = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' });

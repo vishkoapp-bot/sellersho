@@ -118,6 +118,7 @@ export interface StoreContextType {
   currentStore: Store;
   setCurrentStore: (store: Store) => void;
   stores: Store[];
+  publicStores: Store[];
   addStore: (store: Store) => void;
   storeStatuses: { [storeId: string]: 'active' | 'suspended' };
   toggleStoreStatus: (storeId: string) => 'active' | 'suspended';

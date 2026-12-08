@@ -4,6 +4,7 @@ import { useStore } from '../context/StoreContext';
 import { bannersApi, centralCampaignImage, cleanBannerTitle, isUsableBanner, type ApiBanner } from '../services/bannersApi';
 import { pathForView } from '../utils/routing';
 import { followStoreLink } from '../utils/followStoreLink';
+import { orderHomepageItems } from '../services/homepageApi';
 
 export function campaignAddress(banner: ApiBanner) {
   const link = banner.linkUrl?.trim();
@@ -13,7 +14,7 @@ export function campaignAddress(banner: ApiBanner) {
   return null;
 }
 
-export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary'; sectionTitle?: string; limit?: number }> = ({ position = 'hero', sectionTitle, limit }) => {
+export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary'; sectionTitle?: string; limit?: number; selection?: string[]; wide?: boolean }> = ({ position = 'hero', sectionTitle, limit, selection, wide }) => {
   const { openCatalogCategory, toPersianDigits, categories } = useStore();
   const [banners, setBanners] = useState<ApiBanner[]>([]);
   const [index, setIndex] = useState(0);
@@ -23,24 +24,26 @@ export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary'; sectionTitl
     bannersApi.getBanners(position)
       .then(list => {
         if (cancelled) return;
-        setBanners(list.filter(position === 'hero' ? banner => !!banner.imageUrl?.trim() : isUsableBanner).slice(0, position === 'secondary' ? limit : undefined));
+        setBanners(list.filter(position === 'hero' ? banner => !!banner.imageUrl?.trim() : isUsableBanner));
         setIndex(0);
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [position, limit]);
+  }, [position]);
 
-  const banner = banners[index];
+  const visible = orderHomepageItems(banners, selection).slice(0, position === 'secondary' ? limit : undefined);
+  const activeIndex = Math.min(index, Math.max(0, visible.length - 1));
+  const banner = visible[activeIndex];
   const title = cleanBannerTitle(banner?.title);
   const editorialHero = position === 'hero' && !!title;
   const address = banner ? campaignAddress(banner) : null;
   const categorySlug = categories.find(category => title && category.title === title)?.slug ?? 'all';
   const hasCampaignAction = address ? address !== pathForView('catalog') : categorySlug !== 'all';
-  const show = (delta: number) => setIndex(current => (current + delta + banners.length) % banners.length);
-  const controls = banners.length > 1 && (
+  const show = (delta: number) => setIndex((activeIndex + delta + visible.length) % visible.length);
+  const controls = visible.length > 1 && (
     <div className="central-campaign-controls">
       <button type="button" onClick={() => show(-1)} aria-label="پیشنهاد قبلی"><ChevronRight size={20} aria-hidden="true" /></button>
-      <span className={position === 'hero' ? 'sr-only' : undefined} aria-live="polite">{toPersianDigits(index + 1)} از {toPersianDigits(banners.length)}</span>
+      <span className={position === 'hero' ? 'sr-only' : undefined} aria-live="polite">{toPersianDigits(activeIndex + 1)} از {toPersianDigits(visible.length)}</span>
       <button type="button" onClick={() => show(1)} aria-label="پیشنهاد بعدی"><ChevronLeft size={20} aria-hidden="true" /></button>
     </div>
   );
@@ -78,7 +81,7 @@ export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary'; sectionTitl
   if (!banner) return null;
 
   return (
-    <section className="central-campaign" aria-label={sectionTitle || 'پیشنهادهای فروشگاه'} data-testid="slider-banner">
+    <section className="central-campaign" aria-label={sectionTitle || 'پیشنهادهای فروشگاه'} data-testid="slider-banner" data-layout={wide ? 'wide' : undefined}>
       <div className="central-campaign-copy">
         {(sectionTitle || title) && <h2>{sectionTitle || title}</h2>}
         {sectionTitle && title && <p>{title}</p>}

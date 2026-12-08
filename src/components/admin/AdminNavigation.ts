@@ -36,8 +36,7 @@ const groups = [
     { id: 'historical-reconciliation', label: 'تطبیق سوابق انبار', icon: ClipboardCheck, roles: logistics, globalWarehouse: true },
   ] },
   { id: 'storefronts', label: 'فروشگاه‌ها و محتوای سایت', icon: Store, items: [
-    { id: 'stores', label: 'ویترین‌های دراپ‌شیپر', icon: Store, roles: administrators },
-    { id: 'stores-list', label: 'لیست فروشگاه‌ها', icon: Store, roles: supervisors },
+    { id: 'stores', label: 'مدیریت ویترین‌ها', icon: Store, roles: administrators },
     { id: 'homepage', label: 'صفحه اصلی', icon: Home, roles: administrators },
     { id: 'banners', label: 'بنرها', icon: Image, roles: administrators },
     { id: 'site-content', label: 'محتوای سایت و صفحات', icon: FileText, roles: administrators },
@@ -89,6 +88,7 @@ export const adminDefaultSection: Record<AdminRole, AdminSection> = {
 };
 
 const aliases: Readonly<Partial<Record<string, AdminSection>>> = {
+  'stores-list': 'stores',
   payouts: 'finance-payouts',
   disputes: 'support-disputes',
   reconciliation: 'finance-reconciliation',

@@ -9,6 +9,7 @@ import { apiRequest } from '../../services/apiClient';
 import { useCursorList } from '../common/useCursorList';
 import { toPersianDigits } from '../../utils/formatters';
 import { Store as StoreIcon, ArrowUpLeft, Search, RefreshCw, Star, Users } from 'lucide-react';
+import { AdminStoreProfileDialog, type StoreDirectoryRow } from './AdminStoreProfileDialog';
 export { AdminHomepageSectionsListView, AdminHomepageTab } from './AdminHomepageTab';
 export { AdminSupportReturnsTab } from './AdminReturnsTab';
 
@@ -113,8 +114,7 @@ const storeStatuses: Record<string, { label: string; color: string }> = {
   suspended: { label: 'تعلیق‌شده', color: 'bg-rose-50 text-rose-800' },
   rejected: { label: 'ردشده', color: 'bg-rose-50 text-rose-800' },
 };
-type StoreDirectoryRow = { id: string; name: string; slug: string; ownerName: string; status?: string; ownerType: string; createdAt?: string };
-export const AdminStoresListView: React.FC<{ stores: StoreDirectoryRow[] }> = ({ stores }) => (
+export const AdminStoresListView: React.FC<{ stores: StoreDirectoryRow[]; onProfile?: (store: StoreDirectoryRow) => void }> = ({ stores, onProfile }) => (
   <>
     {stores.length === 0 && <div className={emptyCls}>فروشگاهی ثبت نشده است.</div>}
     {stores.length > 0 && <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
@@ -126,17 +126,23 @@ export const AdminStoresListView: React.FC<{ stores: StoreDirectoryRow[] }> = ({
               <h4 className="font-bold text-slate-900 [overflow-wrap:anywhere]">{store.name}</h4>
               <span className={'rounded-md px-2 py-0.5 text-xs font-bold leading-5 ' + (status?.color ?? 'bg-slate-100 text-slate-700')}>{status?.label ?? 'نامشخص'}</span>
             </div>
-            <bdi dir="ltr" className="text-xs text-slate-600 [overflow-wrap:anywhere]">{store.slug}</bdi>
+            <p className="text-xs text-slate-600 [overflow-wrap:anywhere]">{store.ownerType === 'central' && <span>فروشگاه پلتفرم · </span>}<bdi dir="ltr">{store.slug}</bdi></p>
           </div>
           <dl className="flex min-w-0 flex-wrap gap-x-4 text-xs text-slate-600 [overflow-wrap:anywhere]">
             <div><dt className="inline">مالک </dt><dd className="inline font-semibold text-slate-800">{store.ownerName || 'ثبت نشده'}</dd></div>
             {store.createdAt && <div><dt className="inline">تاریخ ثبت </dt><dd className="inline font-semibold text-slate-800">{formatDate(store.createdAt)}</dd></div>}
           </dl>
-          {store.status === 'active' && <a href={store.ownerType === 'central' ? '/' : `/store/${encodeURIComponent(store.slug)}`}
-            target="_blank" rel="noopener noreferrer" aria-label={`مشاهده ویترین ${store.name} در تب جدید`}
-            className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-lg border border-brand-border px-2.5 text-xs font-bold text-brand-deep hover:bg-brand-bg">
-            مشاهده ویترین <ArrowUpLeft size={15} aria-hidden="true" />
-          </a>}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {store.ownerType === 'dropshipper' && onProfile && <button type="button" onClick={() => onProfile(store)}
+              aria-label={`مشاهده پرونده ${store.name}`} className="min-h-11 rounded-lg bg-brand-soft px-2.5 text-xs font-bold text-brand-deep hover:bg-brand-border">
+              مشاهده پرونده
+            </button>}
+            {store.status === 'active' && <a href={store.ownerType === 'central' ? '/' : `/store/${encodeURIComponent(store.slug)}`}
+              target="_blank" rel="noopener noreferrer" aria-label={`مشاهده ویترین ${store.name} در تب جدید`}
+              className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold text-brand-deep hover:bg-brand-bg">
+              مشاهده ویترین <ArrowUpLeft size={15} aria-hidden="true" />
+            </a>}
+          </div>
         </li>;
       })}
     </ul>}
@@ -147,6 +153,7 @@ export function AdminStoreDirectory({ dropshippersOnly = false, enabled = true }
   const [input, setInput] = useState('');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
+  const [selectedStore, setSelectedStore] = useState<StoreDirectoryRow>();
   useEffect(() => {
     const timer = setTimeout(() => setSearch(input.trim()), 250);
     return () => clearTimeout(timer);
@@ -169,7 +176,7 @@ export function AdminStoreDirectory({ dropshippersOnly = false, enabled = true }
   return <section aria-labelledby="store-management-heading" className="space-y-2.5">
     <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 sm:px-4">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <h3 id="store-management-heading" className="flex items-center gap-2 text-sm font-extrabold text-slate-900"><StoreIcon size={17} aria-hidden="true" />{dropshippersOnly ? 'ویترین‌های ثبت‌شده' : 'لیست فروشگاه‌ها'}</h3>
+        <h3 id="store-management-heading" className="flex items-center gap-2 text-sm font-extrabold text-slate-900"><StoreIcon size={17} aria-hidden="true" />ویترین‌های ثبت‌شده</h3>
         <button type="button" className={button} disabled={list.pending} onClick={list.refresh}><RefreshCw size={14} aria-hidden="true" /> به‌روزرسانی</button>
       </div>
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,12rem)]">
@@ -194,14 +201,13 @@ export function AdminStoreDirectory({ dropshippersOnly = false, enabled = true }
     </div>}
     {list.items.length > 0 && <>
       <p role="status" className="px-1 text-xs text-slate-600">{toPersianDigits(list.items.length)} ویترین در فهرست</p>
-      <AdminStoresListView stores={list.items} />
+      <AdminStoresListView stores={list.items} onProfile={setSelectedStore} />
       {list.loadMore && !list.error && <button type="button" className={button} onClick={list.loadMore} disabled={list.pending}>{list.pending ? 'در حال دریافت…' : 'نمایش ویترین‌های بیشتر'}</button>}
     </>}
     {!list.loading && !list.error && list.items.length === 0 && <p className={emptyCls}>{search || status ? 'ویترینی با این فیلترها پیدا نشد.' : 'فروشگاهی ثبت نشده است.'}</p>}
+    {selectedStore && <AdminStoreProfileDialog key={selectedStore.id} store={selectedStore} onClose={() => setSelectedStore(undefined)} />}
   </section>;
 }
-
-export const AdminStoresListTab: React.FC = () => <AdminStoreDirectory />;
 
 export { AdminBannersTab, AdminBannersListView } from './AdminBannersTab';
 

@@ -289,6 +289,29 @@ func TestPerf01HTTPListEnvelope(t *testing.T) {
 
 }
 
+func TestPerf01HTTPListSelectedHomepageProducts(t *testing.T) {
+	catalogRepo, storeRepo := perf01HTTPRepos(t)
+	handler := perf01ListHandler(t, catalogRepo, storeRepo)
+	path := "/api/v1/products?category=perf01-cat&id=http-001&id=http-002&id=http-029&id=http-030"
+	page := perf01DecodeList(t, perf01HTTPGet(t, handler, path))
+	if page.Total != 2 || len(page.Items) != 2 || page.Items[0].ID == page.Items[1].ID {
+		t.Fatalf("selected homepage products were not filtered: %+v", page.Items)
+	}
+	for _, item := range page.Items {
+		if item.ID != "http-001" && item.ID != "http-002" {
+			t.Fatalf("unexpected catalogue product %q", item.ID)
+		}
+	}
+	firstPage := perf01DecodeList(t, perf01HTTPGet(t, handler, path+"&limit=1"))
+	if firstPage.NextCursor == nil {
+		t.Fatal("expected a cursor for two selected products")
+	}
+	response := perf01HTTPGet(t, handler, path+"&id=http-003&limit=1&cursor="+*firstPage.NextCursor)
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"restart":true`) {
+		t.Fatalf("cursor must be bound to the selected products, got %d: %s", response.Code, response.Body)
+	}
+}
+
 func TestPerf01HTTPListValidation(t *testing.T) {
 	catalogRepo, storeRepo := perf01HTTPRepos(t)
 	handler := perf01ListHandler(t, catalogRepo, storeRepo)

@@ -164,6 +164,7 @@ export interface ProductDto {
 }
 
 export interface ProductFilterParams {
+  ids?: string[];
   category?: string;
   niche?: string;
   search?: string;
@@ -251,6 +252,7 @@ export const catalogApi = {
     if (params.inStockOnly) searchParams.set('in_stock', 'true');
     if (params.isOriginal) searchParams.set('is_original', 'true');
     for (const brand of params.brands ?? []) searchParams.append('brand', brand);
+    for (const id of params.ids ?? []) searchParams.append('id', id);
     for (const [attrId, valueIds] of Object.entries(params.attributes ?? {})) {
       if (valueIds.length > 0) searchParams.set(`attr_${attrId}`, valueIds.join(','));
     }

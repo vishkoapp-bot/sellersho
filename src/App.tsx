@@ -26,6 +26,7 @@ import { isMockMode } from './services/apiClient';
 import { RouteLoading } from './components/common/RouteLoading';
 
 const ProductDetailView = lazy(() => import('./components/views/ProductDetailView').then(module => ({ default: module.ProductDetailView })));
+const HomepagePreviewPage = lazy(() => import('./components/HomepagePreviewPage').then(module => ({ default: module.HomepagePreviewPage })));
 const CatalogView = lazy(() => import('./components/views/CatalogView').then(module => ({ default: module.CatalogView })));
 const CategoriesTreeView = lazy(() => import('./components/views/CategoriesTreeView').then(module => ({ default: module.CategoriesTreeView })));
 const CustomerProfileView = lazy(() => import('./components/views/CustomerProfileView').then(module => ({ default: module.CustomerProfileView })));
@@ -488,6 +489,8 @@ export const App: React.FC = () => {
   if (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/panels') {
     return <Suspense fallback={<PanelLoading />}><PanelsPreview /></Suspense>;
   }
+  const previewHomepage = typeof window !== 'undefined' && window.parent !== window && window.location.pathname === '/'
+    && new URLSearchParams(window.location.search).get('homepagePreview') === '1';
 
   return (
     <AuthProvider>
@@ -499,7 +502,7 @@ export const App: React.FC = () => {
                 <WarehouseProvider>
                   <StoreProvider>
                     <ToastProvider>
-                      <AppContent />
+                      {previewHomepage ? <Suspense fallback={<StorePageLoading />}><HomepagePreviewPage /></Suspense> : <AppContent />}
                     </ToastProvider>
                   </StoreProvider>
                 </WarehouseProvider>

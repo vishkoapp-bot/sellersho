@@ -99,6 +99,7 @@ export interface StoreState {
   setCurrentStore: (store: Store | null) => void;
   patchStore: (storeId: string, patch: Partial<Store>) => void;
   stores: Store[];
+  publicStores: Store[];
   addStore: (store: Store) => void;
   storeStatuses: { [storeId: string]: 'active' | 'suspended' };
   toggleStoreStatus: (storeId: string) => 'active' | 'suspended';
@@ -205,6 +206,7 @@ export const StoreProvider: React.FC<{ children: ReactNode; allowUnselectedChild
   const { sellerSession } = useAuth();
   const onboardingDraft = useSellerOnboardingDraft();
   const [stores, setStores] = useState<Store[]>([]);
+  const [publicStores, setPublicStores] = useState<Store[]>([]);
   const [selectedStore, setCurrentStore] = useState<Store | null>(null);
   const [centralStore, setCentralStore] = useState<Store | null>(null);
   const [ownerStoreLoadedFor, setOwnerStoreLoadedFor] = useState<string | null>(null);
@@ -533,6 +535,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
         if (cancelled) return;
         if (platformStore) setCentralStore(platformStore);
         setStores(available);
+        setPublicStores(publicList);
         setOwnerStoreLoadedFor(sellerSession?.storeId ?? null);
         setCurrentStore(previous => {
           if (!sellerSession?.storeId) return allowUnselectedChildren ? previous : null;
@@ -1045,6 +1048,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     setCurrentStore,
     patchStore,
     stores,
+    publicStores,
     addStore,
     storeStatuses,
     toggleStoreStatus,
@@ -1233,6 +1237,7 @@ export const useStore = (): StoreContextType => {
     setCurrentStore: store.setCurrentStore as (store: Store) => void,
     patchStore: store.patchStore,
     stores: store.stores,
+    publicStores: store.publicStores,
     addStore: store.addStore,
     storeStatuses: store.storeStatuses,
     toggleStoreStatus: store.toggleStoreStatus,

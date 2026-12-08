@@ -633,11 +633,12 @@ type ProductListPageResponse struct {
 func parseCatalogPageFilter(r *http.Request) (catalogpage.Filter, error) {
 	q := r.URL.Query()
 	filter := catalogpage.Filter{
-		Category: q.Get("category"),
-		Niche:    q.Get("niche"),
-		Brands:   q["brand"],
-		Search:   q.Get("search"),
-		Sort:     q.Get("sort"),
+		Category:   q.Get("category"),
+		Niche:      q.Get("niche"),
+		Brands:     q["brand"],
+		ProductIDs: q["id"],
+		Search:     q.Get("search"),
+		Sort:       q.Get("sort"),
 	}
 	if filter.Sort == "" {
 		filter.Sort = "featured"

@@ -32,7 +32,6 @@ import { AdminSettlementSettingsTab } from './AdminSettlementSettingsTab';
 import { AdminStorageFeeSettingsTab } from './AdminStorageFeeSettingsTab';
 import { AdminShippingSettingsTab } from './AdminShippingSettingsTab';
 import {
-  AdminStoresListTab,
   AdminHomepageTab,
   AdminBannersTab,
   AdminSiteContentTab,
@@ -130,7 +129,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
 
   const tabs = {
     'overview': () => <AdminOverviewTab onNavigateTab={navigate} />,
-    'stores': () => <AdminStoresTab />,
+    'stores': () => <AdminStoresTab includeCentral={roles.includes('super_admin')} />,
     'suppliers': () => <AdminSuppliersTab />,
     'catalog': () => <AdminCatalogTab />,
     'orders': () => <AdminOrdersTab />,
@@ -151,7 +150,6 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
     'finance-adjustments': () => <FinanceAdjustmentsTab />,
     'support-disputes': () => <SupportDisputesTab />,
     'support-tickets': () => <SupportTicketsTab />,
-    'stores-list': () => <AdminStoresListTab />,
     'homepage': () => <AdminHomepageTab />,
     'banners': () => <AdminBannersTab />,
     'site-content': () => <AdminSiteContentTab />,

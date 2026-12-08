@@ -248,6 +248,34 @@ func handleT01AdminBannersSyncSections(w http.ResponseWriter, r *http.Request, d
 
 // --- homepage sections (D15) -------------------------------------------------
 
+func validHomepageSectionConfig(raw json.RawMessage) bool {
+	if len(raw) == 0 || string(raw) == "null" {
+		return true
+	}
+	var config map[string]json.RawMessage
+	if json.Unmarshal(raw, &config) != nil {
+		return false
+	}
+	for _, key := range []string{"productIds", "storeIds", "bannerIds"} {
+		value, exists := config[key]
+		if !exists {
+			continue
+		}
+		var ids []string
+		if json.Unmarshal(value, &ids) != nil || len(ids) == 0 || len(ids) > 24 {
+			return false
+		}
+		seen := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			if strings.TrimSpace(id) != id || id == "" || len(id) > 50 || seen[id] || strings.ContainsAny(id, "\x00\r\n\t") {
+				return false
+			}
+			seen[id] = true
+		}
+	}
+	return true
+}
+
 func handleT01AdminHomepageSections(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	if t01DBNil(w, db) {
 		return
@@ -272,6 +300,10 @@ func handleT01AdminHomepageSections(w http.ResponseWriter, r *http.Request, db *
 		}
 		if strings.TrimSpace(req.SectionType) == "" {
 			http.Error(w, `{"error":"sectionType is required"}`, http.StatusBadRequest)
+			return
+		}
+		if !validHomepageSectionConfig(req.Config) {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "تنظیمات یا فهرست موارد انتخاب‌شده معتبر نیست."})
 			return
 		}
 		active := true
@@ -317,6 +349,10 @@ func handleT01AdminHomepageSectionByID(w http.ResponseWriter, r *http.Request, d
 		}
 		var config *string
 		if len(req.Config) > 0 {
+			if !validHomepageSectionConfig(req.Config) {
+				t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "تنظیمات یا فهرست موارد انتخاب‌شده معتبر نیست."})
+				return
+			}
 			value := string(req.Config)
 			config = &value
 		}

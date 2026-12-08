@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowDown, ArrowUp, ExternalLink, Pencil, RefreshCw } from 'lucide-react';
+import { ArrowDown, ArrowUp, ExternalLink, Monitor, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { catalogApi, type CategoryDto } from '../../services/catalogApi';
 import {
-  homepageApi, homepageNumber, homepageSectionLabel, homepageSectionTypes, homepageTileLayout,
+  homepageApi, homepageNumber, homepageSectionLabel, homepageSectionTypes, homepageSelection, homepageSelectionKey, homepageTileLayout,
   isEditableHomepageSection, sortHomepageSections, type HomepageSection,
 } from '../../services/homepageApi';
 import { toPersianDigits } from '../../utils/formatters';
+import { AdminHomepagePreview } from './AdminHomepagePreview';
+import { HomepageItemPicker } from './HomepageItemPicker';
 
 const action = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-35';
 const field = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900';
@@ -20,17 +22,22 @@ interface SectionEditProps {
   categories: CategoryDto[];
   onSave: (section: HomepageSection) => void;
   onCancel: () => void;
+  onDraft?: (section: HomepageSection) => void;
 }
 
-function SectionEdit({ section, busy, categories, onSave, onCancel }: SectionEditProps) {
+function SectionEdit({ section, busy, categories, onSave, onCancel, onDraft }: SectionEditProps) {
   const type = section.sectionType;
   const config = section.config ?? {};
+  const form = useRef<HTMLFormElement>(null);
+  const selectionKey = homepageSelectionKey(type);
+  const [initialSelection] = useState(() => homepageSelection(config[selectionKey]));
+  const [selected, setSelected] = useState(initialSelection ?? []);
+  const [manual, setManual] = useState(initialSelection !== undefined);
   const category = typeof config.categorySlug === 'string' && config.categorySlug !== 'all' ? config.categorySlug : '';
   const hasOffset = type === 'store_carousel' || type === 'tile_grid';
   const hasBannerIndex = type === 'promo_banner';
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const values = new FormData(event.currentTarget);
+  const readDraft = (element: HTMLFormElement, selection: string[], manualMode: boolean) => {
+    const values = new FormData(element);
     const nextConfig = { ...config };
     if (isProductSection(type)) {
       const categorySlug = String(values.get('categorySlug') ?? '');
@@ -49,17 +56,51 @@ function SectionEdit({ section, busy, categories, onSave, onCancel }: SectionEdi
       else nextConfig.index = position - 1;
     }
     if (type === 'tile_grid') nextConfig.layout = homepageTileLayout(values.get('layout')) ?? 'quad';
-    onSave({ ...section, title: String(values.get('title') ?? '').trim(), config: nextConfig, isActive: values.has('isActive') });
+    if (values.get('surface') === 'tinted') nextConfig.surface = 'tinted';
+    else delete nextConfig.surface;
+    if (isProductSection(type)) {
+      const layout = values.get('productLayout');
+      if (layout) nextConfig.productLayout = layout;
+      else delete nextConfig.productLayout;
+    }
+    if (type === 'store_carousel') {
+      if (values.get('storeLayout') === 'rail') nextConfig.storeLayout = 'rail';
+      else delete nextConfig.storeLayout;
+    }
+    if (type === 'promo_banner' || type === 'secondary_slider') {
+      if (values.get('bannerLayout') === 'wide') nextConfig.bannerLayout = 'wide';
+      else delete nextConfig.bannerLayout;
+    }
+    if (manualMode) nextConfig[selectionKey] = selection;
+    else delete nextConfig[selectionKey];
+    return { ...section, title: String(values.get('title') ?? '').trim(), config: nextConfig, isActive: values.has('isActive') };
+  };
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (manual && !selected.length) return;
+    onSave(readDraft(event.currentTarget, selected, manual));
   };
 
   return (
-    <form onSubmit={submit} className="space-y-3 border-t border-slate-200 bg-slate-50 p-3 sm:p-4">
+    <form ref={form} onSubmit={submit} onChange={event => {
+      const control = event.target;
+      if ((control instanceof HTMLInputElement || control instanceof HTMLSelectElement) && control.name && control.name !== 'selectionMode') {
+        onDraft?.(readDraft(event.currentTarget, selected, manual));
+      }
+    }} className="space-y-3 border-t border-slate-200 bg-slate-50 p-3 sm:p-4">
       <fieldset disabled={busy} className="grid min-w-0 gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-sm font-semibold text-slate-700">
           عنوان نمایشی
           <input name="title" autoFocus defaultValue={section.title || ''} maxLength={200} className={field} placeholder="عنوان پیش‌فرض بخش" />
         </label>
-        {isProductSection(type) && <label className="grid gap-1 text-sm font-semibold text-slate-700">
+        <label className="grid gap-1 text-sm font-semibold text-slate-700">محتوای بخش
+          <select name="selectionMode" value={manual ? 'manual' : 'auto'} className={field} onChange={event => {
+            const next = event.target.value === 'manual';
+            setManual(next);
+            if (form.current) onDraft?.(readDraft(form.current, selected, next));
+          }}><option value="auto">انتخاب خودکار</option><option value="manual">انتخاب دستی و ترتیب دلخواه</option></select>
+        </label>
+        {isProductSection(type) && <label hidden={manual} className={manual ? 'hidden' : 'grid gap-1 text-sm font-semibold text-slate-700'}>
           دسته‌بندی کالا
           <select name="categorySlug" defaultValue={category} className={field}>
             <option value="">همهٔ دسته‌ها</option>
@@ -67,15 +108,35 @@ function SectionEdit({ section, busy, categories, onSave, onCancel }: SectionEdi
             {categories.map(item => <option key={item.slug} value={item.slug}>{item.title}</option>)}
           </select>
         </label>}
+        <label className="grid gap-1 text-sm font-semibold text-slate-700">پس‌زمینهٔ بخش
+          <select name="surface" defaultValue={config.surface === 'tinted' ? 'tinted' : ''} className={field}>
+            <option value="">هم‌رنگ صفحه</option><option value="tinted">زمینهٔ سبز ملایم</option>
+          </select>
+        </label>
+        {isProductSection(type) && <label className="grid gap-1 text-sm font-semibold text-slate-700">چیدمان کالاها
+          <select name="productLayout" defaultValue={typeof config.productLayout === 'string' ? config.productLayout : ''} className={field}>
+            <option value="">پیش‌فرض بخش</option><option value="grid">شبکه‌ای</option><option value="carousel">ردیف افقی</option>
+          </select>
+        </label>}
+        {type === 'store_carousel' && <label className="grid gap-1 text-sm font-semibold text-slate-700">چیدمان ویترین‌ها
+          <select name="storeLayout" defaultValue={config.storeLayout === 'rail' ? 'rail' : ''} className={field}>
+            <option value="">شبکه‌ای</option><option value="rail">ردیف افقی</option>
+          </select>
+        </label>}
+        {(type === 'promo_banner' || type === 'secondary_slider') && <label className="grid gap-1 text-sm font-semibold text-slate-700">چیدمان بنر
+          <select name="bannerLayout" defaultValue={config.bannerLayout === 'wide' ? 'wide' : ''} className={field}>
+            <option value="">معمولی</option><option value="wide">تصویر تمام‌عرض</option>
+          </select>
+        </label>}
         {supportsCount(type) && <label className="grid gap-1 text-sm font-semibold text-slate-700">
           حداکثر تعداد نمایش
           <input type="number" name="limit" min="1" max={countCap(type)} defaultValue={homepageNumber(config.limit, 1, countCap(type)) ?? ''} className={field} placeholder="تعداد پیش‌فرض" />
         </label>}
-        {hasOffset && <label className="grid gap-1 text-sm font-semibold text-slate-700">
+        {hasOffset && <label hidden={manual} className={manual ? 'hidden' : 'grid gap-1 text-sm font-semibold text-slate-700'}>
           تعداد مواردی که از ابتدای فهرست رد می‌شوند
           <input type="number" name="offset" min="0" max="999" defaultValue={homepageNumber(config.offset, 0, 999) ?? 0} className={field} />
         </label>}
-        {hasBannerIndex && <label className="grid gap-1 text-sm font-semibold text-slate-700">
+        {hasBannerIndex && <label hidden={manual} className={manual ? 'hidden' : 'grid gap-1 text-sm font-semibold text-slate-700'}>
           شمارهٔ بنر در جایگاه تبلیغاتی
           <input type="number" name="index" min="1" max="1000" defaultValue={homepageNumber(config.index, 0, 999) === undefined ? '' : Number(config.index) + 1} className={field} placeholder="همهٔ بنرهای تبلیغاتی" />
         </label>}
@@ -89,9 +150,13 @@ function SectionEdit({ section, busy, categories, onSave, onCancel }: SectionEdi
           <input name="isActive" type="checkbox" defaultChecked={section.isActive} className="size-4 accent-brand" />
           نمایش در صفحهٔ اصلی
         </label>
+        {manual && <HomepageItemPicker type={type} initial={initialSelection ?? emptySelection} selected={selected} onChange={selection => {
+          setSelected(selection);
+          if (form.current) onDraft?.(readDraft(form.current, selection, true));
+        }} />}
       </fieldset>
       <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={busy} className="inline-flex min-h-11 items-center rounded-lg bg-brand-deep px-4 text-sm font-bold text-white hover:bg-brand disabled:opacity-50">{busy ? 'در حال ذخیره…' : 'ذخیرهٔ تغییرات'}</button>
+        <button type="submit" disabled={busy || (manual && !selected.length)} className="inline-flex min-h-11 items-center rounded-lg bg-brand-deep px-4 text-sm font-bold text-white hover:bg-brand disabled:opacity-50">{busy ? 'در حال ذخیره…' : 'ذخیرهٔ تغییرات'}</button>
         <button type="button" disabled={busy} onClick={onCancel} className={action}>انصراف</button>
       </div>
     </form>
@@ -107,9 +172,12 @@ interface SectionListProps {
   onMove?: (section: HomepageSection, direction: -1 | 1) => void;
   onSave?: (section: HomepageSection) => void;
   onCancel?: () => void;
+  onDraft?: (section: HomepageSection) => void;
 }
 
-export function AdminHomepageSectionsListView({ sections, editing, categories = [], busy = false, onEdit, onMove, onSave, onCancel }: SectionListProps) {
+const emptySelection: string[] = [];
+
+export function AdminHomepageSectionsListView({ sections, editing, categories = [], busy = false, onEdit, onMove, onSave, onCancel, onDraft }: SectionListProps) {
   const ordered = sortHomepageSections(sections);
   const available = ordered.filter(section => isEditableHomepageSection(section.sectionType));
   const retired = ordered.filter(section => !isEditableHomepageSection(section.sectionType));
@@ -139,7 +207,7 @@ export function AdminHomepageSectionsListView({ sections, editing, categories = 
                   <button type="button" className={action} aria-label={'ویرایش ' + title} aria-expanded={open} disabled={busy || (!!editing && !open)} onClick={() => onEdit(section)}><Pencil size={15} aria-hidden="true" /> ویرایش</button>
                 </div>}
               </div>
-              {open && onSave && onCancel && <SectionEdit key={section.id} section={section} categories={categories} busy={busy} onSave={onSave} onCancel={onCancel} />}
+              {open && onSave && onCancel && <SectionEdit key={section.id} section={section} categories={categories} busy={busy} onSave={onSave} onCancel={onCancel} onDraft={onDraft} />}
             </li>
           );
         })}
@@ -158,6 +226,9 @@ export function AdminHomepageTab() {
   const [sections, setSections] = useState<HomepageSection[] | null>(null);
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
+  const [creating, setCreating] = useState<HomepageSection | null>(null);
+  const [draft, setDraft] = useState<HomepageSection>();
+  const [preview, setPreview] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
@@ -180,6 +251,8 @@ export function AdminHomepageTab() {
 
   const closeEditor = () => {
     setEditing(null);
+    setCreating(null);
+    setDraft(undefined);
     requestAnimationFrame(() => editorOpener.current?.focus());
   };
 
@@ -189,8 +262,14 @@ export function AdminHomepageTab() {
     setMessage('');
     try {
       const { title, isActive, config } = section;
-      await homepageApi.updateSection(section.id, { title, isActive, config });
-      setSections(items => items?.map(item => item.id === section.id ? section : item) ?? null);
+      if (creating) {
+        const { id } = await homepageApi.createSection({ sectionType: section.sectionType, title, isActive, config, sortOrder: section.sortOrder });
+        if (!id) throw new Error('شناسهٔ بخش جدید دریافت نشد.');
+        setSections(items => [...(items ?? []), { ...section, id }]);
+      } else {
+        await homepageApi.updateSection(section.id, { title, isActive, config });
+        setSections(items => items?.map(item => item.id === section.id ? section : item) ?? null);
+      }
       setMessage('تغییرات ذخیره شد.');
       closeEditor();
     } catch {
@@ -199,6 +278,9 @@ export function AdminHomepageTab() {
       setBusy(false);
     }
   };
+
+  const previewSections = (sections ?? []).map(item => item.id === draft?.id ? draft : item);
+  if (creating) previewSections.push(draft ?? creating);
 
   const moveSection = async (section: HomepageSection, direction: -1 | 1) => {
     const ordered = sortHomepageSections(sections ?? []);
@@ -230,21 +312,49 @@ export function AdminHomepageTab() {
           <h2 id="homepage-sections-title" className="text-base font-extrabold text-slate-900">ترتیب و نمایش بخش‌ها</h2>
           <p className="mt-1 text-sm text-slate-600">بخش‌های پس از اسلایدر اصلی، دسته‌بندی‌ها و پیشنهادهای ویژه.</p>
         </div>
-        <a href="/" target="_blank" rel="noopener" className={action}>مشاهدهٔ صفحهٔ اصلی <ExternalLink size={15} aria-hidden="true" /></a>
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" aria-expanded={preview} className={action} onClick={() => setPreview(value => !value)}><Monitor size={16} aria-hidden="true" />{preview ? 'بستن پیش‌نمایش' : 'پیش‌نمایش صفحه'}</button>
+          <a href="/" target="_blank" rel="noopener" className={action}>مشاهدهٔ صفحهٔ اصلی <ExternalLink size={15} aria-hidden="true" /></a>
+        </div>
       </div>
       {message && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm font-bold text-emerald-800">{message}</p>}
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm font-bold text-rose-800">{error}</p>}
       {sections === null ? error ? (
         <button type="button" className={action} onClick={() => { setError(''); setAttempt(value => value + 1); }}><RefreshCw size={16} aria-hidden="true" /> تلاش دوباره</button>
       ) : <p role="status" className="p-3 text-sm text-slate-600">در حال بارگذاری…</p> : (
-        <AdminHomepageSectionsListView sections={sections} editing={editing} categories={categories} busy={busy}
-          onEdit={section => {
-            if (editing === section.id) { closeEditor(); return; }
-            editorOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-            setEditing(section.id);
-            setError('');
-            setMessage('');
-          }} onMove={(section, direction) => void moveSection(section, direction)} onSave={section => void saveSection(section)} onCancel={closeEditor} />
+        <div className={`grid min-w-0 items-start gap-3 ${preview ? 'lg:grid-cols-[minmax(0,1fr)_minmax(20rem,0.85fr)]' : ''}`}>
+          {preview && <div className="min-w-0 lg:order-2 lg:sticky lg:top-20"><AdminHomepagePreview sections={previewSections} editing={draft ?? creating ?? undefined} /></div>}
+          <div className="min-w-0 space-y-3">
+            <div className="flex justify-end">
+              <button type="button" disabled={busy || !!editing || !!creating} className={action} onClick={() => {
+                editorOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                setCreating({ id: 'homepage-new', sectionType: 'product_grid', sortOrder: Math.max(0, ...sections.map(item => item.sortOrder)) + 10, isActive: true });
+                setError('');
+                setMessage('');
+              }}><Plus size={16} aria-hidden="true" /> افزودن بخش</button>
+            </div>
+            {creating && <div className="rounded-xl border border-brand-border bg-white">
+              <label className="block space-y-1 px-3 py-2 text-sm font-bold">نوع بخش جدید
+                <select disabled={busy} value={creating.sectionType} className={field} onChange={event => {
+                  setCreating({ ...creating, sectionType: event.target.value });
+                  setDraft(undefined);
+                }}>
+                  {Object.entries(homepageSectionTypes).map(([type, item]) => <option key={type} value={type}>{item.label}</option>)}
+                </select>
+              </label>
+              <SectionEdit key={creating.sectionType} section={creating} categories={categories} busy={busy} onSave={section => void saveSection(section)} onCancel={closeEditor} onDraft={setDraft} />
+            </div>}
+            <AdminHomepageSectionsListView sections={sections} editing={editing} categories={categories} busy={busy || !!creating}
+              onEdit={section => {
+                if (editing === section.id) { closeEditor(); return; }
+                editorOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                setEditing(section.id);
+                setDraft(section);
+                setError('');
+                setMessage('');
+              }} onMove={(section, direction) => void moveSection(section, direction)} onSave={section => void saveSection(section)} onCancel={closeEditor} onDraft={setDraft} />
+          </div>
+        </div>
       )}
     </section>
   );

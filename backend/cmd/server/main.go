@@ -1209,6 +1209,10 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/admin/stores/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		sub := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/stores/")
+		if storeID, ok := strings.CutSuffix(sub, "/profile"); ok {
+			handleAdminStoreProfile(w, r, storeID, adminRepo)
+			return
+		}
 		if strings.HasSuffix(sub, "/approve") && r.Method == http.MethodPost {
 			storeID := strings.TrimSuffix(sub, "/approve")
 			handleReviewStore(w, r, ctx, storeID, "active", adminRepo)

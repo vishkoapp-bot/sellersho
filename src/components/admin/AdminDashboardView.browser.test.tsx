@@ -129,7 +129,7 @@ test('admin navigation resets scroll and opens the existing management lists', {
     assert.equal(await page.evaluate(() => window.scrollY), 0);
 
     const lists = [
-      ['stores-list', 'فروشگاه مرکزی'],
+      ['stores', 'فروشگاه مرکزی'],
       ['homepage', 'بخشی برای صفحه اصلی ثبت نشده است'],
       ['banners', 'بنری ثبت نشده است'],
       ['site-content', 'محتوایی ثبت نشده است'],
@@ -142,4 +142,26 @@ test('admin navigation resets scroll and opens the existing management lists', {
       await waitText(page, expected);
       assert.doesNotMatch(await page.$eval('main', main => main.innerText), /پس از ورود به حساب/);
     }
+  }));
+
+test('the old store list opens the unified directory and the dropshipper dossier works on mobile', { timeout: 120000 }, () =>
+  visit('/admin?admin=super&section=stores-list', 360, async page => {
+    await waitText(page, 'فروشگاه مرکزی');
+    assert.equal(await title(page), 'مدیریت ویترین‌ها');
+    assert.equal(await page.$('aside [data-section="stores-list"]'), null);
+    const opener = 'button[aria-label="مشاهده پرونده ویترین نمونه"]';
+    await page.click(opener);
+    await waitText(page, 'owner@example.invalid');
+    await waitText(page, 'sample.example.invalid');
+    assert.equal(await mobileOverflow(page), false);
+    await page.locator('dialog[open] nav button::-p-text(کالاها)').click();
+    await waitText(page, 'کالای ویژه ویترین');
+    await page.locator('dialog[open] nav button::-p-text(سفارش‌ها)').click();
+    await waitText(page, 'ORD-LATEST');
+    await waitText(page, 'پرداخت‌شده');
+    await page.locator('dialog[open] button::-p-text(نمایش بیشتر)').click();
+    await waitText(page, 'ORD-OLDER');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    assert.ok(await page.$eval(opener, button => document.activeElement === button));
   }));

@@ -20,6 +20,26 @@ export const homepageSectionTypes = {
 
 type HomepageSectionType = keyof typeof homepageSectionTypes;
 
+export const homepageSelectionLimit = 24;
+export const homepageSelectionKey = (type: string) => {
+  if (type === 'product_grid' || type === 'product_carousel') return 'productIds';
+  if (type === 'store_carousel') return 'storeIds';
+  return 'bannerIds';
+};
+export const homepageBannerPosition = (type: string) => type === 'secondary_slider' ? 'secondary' : type === 'tile_grid' ? 'tile' : 'promo';
+export function homepageSelection(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return;
+  return [...new Set(value.filter((id): id is string => typeof id === 'string' && !!id.trim() && id.length <= 100))].slice(0, homepageSelectionLimit);
+}
+export function orderHomepageItems<T extends { id: string }>(items: T[], selection: string[] | undefined): T[] {
+  if (!selection) return items;
+  const byID = new Map(items.map(item => [item.id, item]));
+  return selection.flatMap(id => {
+    const item = byID.get(id);
+    return item ? [item] : [];
+  });
+}
+
 export const isEditableHomepageSection = (type: string): type is HomepageSectionType =>
   Object.hasOwn(homepageSectionTypes, type);
 
@@ -55,4 +75,6 @@ export const homepageApi = {
     apiRequest(`/admin/homepage-sections/${encodeURIComponent(id)}`, { method: 'PUT', auth: true, body: JSON.stringify(section) }),
   reorderSections: (order: string[]) =>
     apiRequest('/admin/homepage-sections/reorder', { method: 'PUT', auth: true, body: JSON.stringify({ order }) }),
+  createSection: (section: Omit<HomepageSection, 'id'>) =>
+    apiRequest<{ id: string }>('/admin/homepage-sections', { method: 'POST', auth: true, body: JSON.stringify(section) }),
 };

@@ -57,6 +57,64 @@ func TestAdminStoreDirectoryReturnsActualDatesAndSearchesAllStates(t *testing.T)
 	request("cursor=invalid", http.StatusBadRequest)
 }
 
+func TestAdminStoreProfileScopesOwnerProductsAndOrders(t *testing.T) {
+	db := supplierFlowDB(t)
+	prefix := "profile-" + uuid.NewString()[:8]
+	owner := uuid.NewString()
+	mobile := "09" + strings.ReplaceAll(owner[:13], "-", "")[:9]
+	if _, err := db.Exec(`INSERT INTO users(id,mobile,full_name,email) VALUES($1,$2,'Fixture owner','profile@example.invalid')`, owner, mobile); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM users WHERE id=$1`, owner) })
+	for _, suffix := range []string{"one", "two"} {
+		id := prefix + "-" + suffix
+		if _, err := db.Exec(`INSERT INTO stores(id,name,slug,owner_name,owner_user_id,status,custom_store_margin_override)
+			VALUES($1,$1,$1,'Owner label',$2,'active',0)`, id, owner); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM stores WHERE id=$1`, id) })
+		if _, err := db.Exec(`INSERT INTO orders(id,order_number,store_id,store_name,total_amount,payable_amount,customer_full_name,customer_phone,
+			customer_province,customer_city,customer_address,customer_postal_code,tracking_code)
+			VALUES($1,$1,$2,$2,5000,5000,'Customer','09000000000','Test','Test','private fixture address','1234567890',$1)`, id+"-ord", id); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM orders WHERE id=$1`, id+"-ord") })
+	}
+	id := prefix + "-one"
+	if _, err := db.Exec(`INSERT INTO store_domains(domain,store_id,verification_token) VALUES($1,$2,'private-fixture-token')`, prefix+".example.invalid", id); err != nil {
+		t.Fatal(err)
+	}
+	fixture := supplierFlowSeed(t, db)
+	if _, err := db.Exec(`INSERT INTO store_products (store_id,product_id) VALUES($1,$2)`, id, fixture.product); err != nil {
+		t.Fatal(err)
+	}
+	repo := repository.NewAdminRepository(db)
+	get := func(id, query string, status int) []byte {
+		t.Helper()
+		w := httptest.NewRecorder()
+		handleAdminStoreProfile(w, httptest.NewRequest(http.MethodGet, "/?"+query, nil), id, repo)
+		if w.Code != status || w.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatalf("profile returned %d: %s", w.Code, w.Body)
+		}
+		if strings.Contains(w.Body.String(), "private fixture address") || strings.Contains(w.Body.String(), "private-fixture-token") {
+			t.Fatal("profile returned data outside its display fields")
+		}
+		return w.Body.Bytes()
+	}
+	var profile repository.AdminStoreProfile
+	if err := json.Unmarshal(get(id, "", 200), &profile); err != nil || profile.AccountEmail != "profile@example.invalid" || profile.MarginOverride == nil || *profile.MarginOverride != 0 || profile.OrderCount != 1 || profile.ProductCount != 1 || len(profile.Domains) != 1 {
+		t.Fatalf("unexpected profile: %+v (%v)", profile, err)
+	}
+	for section, want := range map[string]string{"orders": id + "-ord", "products": fixture.product} {
+		var items repository.ListPage[repository.AdminStoreActivityRow]
+		if err := json.Unmarshal(get(id, "section="+section, 200), &items); err != nil || len(items.Items) != 1 || items.Items[0].ID != want {
+			t.Fatalf("unexpected %s page: %+v (%v)", section, items, err)
+		}
+	}
+	get(prefix+"-missing", "section=orders", 404)
+	get(id, "section=orders&cursor=invalid", 400)
+}
+
 func TestAdminBannerSchedulingAndAtomicUpdate(t *testing.T) {
 	db := supplierFlowDB(t)
 	create := httptest.NewRecorder()

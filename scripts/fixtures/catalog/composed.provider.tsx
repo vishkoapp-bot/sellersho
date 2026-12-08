@@ -735,6 +735,18 @@ if (hasAdmin || matrixCaps) {
         [record.name, record.slug, record.ownerName].some(value => value.includes(query.get('q') ?? '')));
       return Response.json({ items, hasMore: false, limit: 30 });
     }
+    if (pathname === '/api/v1/admin/stores/directory-active/profile') {
+      const query = new URL(String(input), location.href).searchParams;
+      if (query.get('section') === 'orders') {
+        return query.has('cursor')
+          ? Response.json({ items: [{ id: 'older', title: 'ORD-OLDER', status: 'cancelled', amount: 2500, paymentStatus: 'pending', createdAt: '2026-11-23T12:00:00Z' }] })
+          : Response.json({ items: [{ id: 'latest', title: 'ORD-LATEST', status: 'shipped', amount: 5320, paymentStatus: 'paid', createdAt: '2026-11-25T12:00:00Z' }], nextCursor: 'older' });
+      }
+      if (query.get('section') === 'products') return Response.json({ items: [{ id: 'product-one', title: 'کالای ویژه ویترین', status: 'active' }] });
+      return Response.json({ id: 'directory-active', slug: 'sample-shop', ownerName: 'مالک نمونه', accountName: 'حساب نمونه', accountMobile: '09000000000', accountEmail: 'owner@example.invalid',
+        accountActive: true, status: 'active', contractVersion: 2, margin: 12, marginOverride: 0, marginLocked: true, plan: 'standard', productCount: 1, orderCount: 2,
+        createdAt: '2026-11-22T12:00:00Z', domains: [{ name: 'sample.example.invalid', status: 'pending_dns' }] });
+    }
     if (pathname === '/api/v1/admin/overview/leaders') return Response.json({ data: { suppliers: [], stores: [] } });
     if (pathname === '/api/v1/admin/jobs') return Response.json({ jobs: [] });
     if (pathname === '/api/v1/admin/overview/trends' || pathname === '/api/v1/admin/overview/alerts') return Response.json({ data: [] });

@@ -492,10 +492,16 @@ if (drp33) {
 }
 
 const nativeFetch = window.fetch.bind(window);
+const viewEvents: Array<{ kind: string; storeSlug: string; productId?: string; token: string }> = [];
+Object.assign(window, { fixtureViewEvents: viewEvents });
 let fixtureCodes: DiscountCode[] = [];
 window.fetch = async (input, init) => {
   const url = String(input);
   if (!url.includes('/api/')) return nativeFetch(input, init);
+  if (url === '/api/v1/views/events' && init?.method === 'POST') {
+    viewEvents.push(JSON.parse(String(init.body)));
+    return Response.json({ success: true, counted: true });
+  }
   if (routeParams.has('promotion-codes') && url.includes('/discount-codes')) {
     if (init?.method === 'POST') {
       const payload: DiscountCodePayload = JSON.parse(String(init.body));

@@ -959,14 +959,10 @@ func handleProductsList(w http.ResponseWriter, r *http.Request, ctx context.Cont
 	// Batch 3; until then no request carries the flag). The guard is
 	// at this call site ONLY: matching is unaffected, and
 	// LogSearchEvent itself stays a plain insert.
-	if filter.Search != "" && (!storefront || r.URL.Query().Get("cursor") == "") {
-		effectiveSlug := storeSlug
-		if effectiveSlug == "" {
-			effectiveSlug = "central"
-		}
+	if filter.Search != "" && r.URL.Query().Get("cursor") == "" {
 		normalized := normalizeSearchTerm(filter.Search)
 		if utf8.RuneCountInString(normalized) >= minSearchLogTermRunes && r.URL.Query().Get("suggest") != "1" {
-			_ = catalogRepo.LogSearchEvent(ctx, normalized, effectiveSlug, page.Total, page.Total)
+			_ = catalogRepo.LogSearchEvent(ctx, normalized, store.Slug, page.Total, page.Total)
 		}
 	}
 

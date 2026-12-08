@@ -18,6 +18,7 @@ import { Footer } from './components/Footer';
 import { SellerOnboardingProvider } from './context/SellerOnboardingContext';
 import { BottomNav } from './components/BottomNav';
 import { storeApi } from './services/storeApi';
+import { recordStorefrontView } from './services/storefrontViews';
 import { defaultPanelForUser, panelsForCapabilities, useAuth, type AuthenticatedPanel } from './context/AuthContext';
 
 import { NotFoundView } from './components/NotFoundView';
@@ -119,6 +120,22 @@ export const AppContent: React.FC = () => {
   } = useStore();
   const [cartOpened, setCartOpened] = useState(false);
   useEffect(() => { if (isCartOpen) setCartOpened(true); }, [isCartOpen]);
+
+  const viewingProduct = activeView === 'product_detail' && !routeProductPending && !routeProductInvalid && !routeStoreInvalid && routeStoreResolved;
+  const viewingStorefront = activeView === 'seller_storefront' && storefrontResolved && !storefrontLoading &&
+    !storefrontInvalid && !storefrontSuspended && !storefrontUnsubscribeSlug;
+  const productViewId = viewingProduct ? currentProductDetail?.id : undefined;
+  const viewStoreSlug = (
+    (currentStore?.ownerType === 'central' && (activeView === 'customer' || activeView === 'catalog' || activeView === 'categories_tree')) ||
+    (currentStore?.ownerType === 'dropshipper' && viewingStorefront && currentStore.slug === storefrontSlug) ||
+    (productViewId && (routeStoreSlug ? currentStore?.slug === routeStoreSlug : currentStore?.ownerType === 'central'))
+  ) ? currentStore?.slug : undefined;
+  useEffect(() => {
+    if (viewStoreSlug) void recordStorefrontView(viewStoreSlug).catch(() => undefined);
+  }, [viewStoreSlug]);
+  useEffect(() => {
+    if (viewStoreSlug && productViewId) void recordStorefrontView(viewStoreSlug, productViewId).catch(() => undefined);
+  }, [viewStoreSlug, productViewId]);
 
   const customerAccountView = activeView === 'customer_profile' || activeView === 'customer_orders' || activeView === 'customer_wishlist';
   const protectedPanel = customerAccountView ? 'customer' : (Object.keys(workspaceLabels) as AuthenticatedPanel[])

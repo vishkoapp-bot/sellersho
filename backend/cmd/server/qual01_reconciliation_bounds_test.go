@@ -170,6 +170,28 @@ func TestQual01HistoricalReconciliationReportPagination(t *testing.T) {
 			t.Fatalf("pagination walk missed fixture %s", product)
 		}
 	}
+	filtered := get("?limit=2&query="+suffix+"&classification=LEGACY_ONLY&reviewStatus=needs_review", http.StatusOK)
+	if ids := idsOf(rowsOf(filtered)); !slices.Equal(ids, fixtures[:2]) || string(filtered["total"]) != "3" {
+		t.Fatalf("filters must apply to the catalog before paging, got %v with total %s", ids, filtered["total"])
+	}
+	var filteredCursor string
+	if err := json.Unmarshal(filtered["nextCursor"], &filteredCursor); err != nil || filteredCursor == "" {
+		t.Fatalf("missing cursor for filtered report: %v", err)
+	}
+	filtered = get("?limit=2&query="+suffix+"&classification=LEGACY_ONLY&reviewStatus=needs_review&cursor="+filteredCursor, http.StatusOK)
+	if ids := idsOf(rowsOf(filtered)); !slices.Equal(ids, fixtures[2:]) || string(filtered["total"]) != "3" || string(filtered["hasMore"]) != "false" {
+		t.Fatalf("wrong last page for filtered report: %v, %s, %s", ids, filtered["total"], filtered["hasMore"])
+	}
+	filtered = get("?limit=3&query="+suffix, http.StatusOK)
+	if string(filtered["hasMore"]) != "false" {
+		t.Fatalf("exact last page reports a nonexistent next page: %s", filtered["hasMore"])
+	}
+	filtered = get("?query="+suffix+"&classification=MATCHED", http.StatusOK)
+	if len(rowsOf(filtered)) != 0 || string(filtered["total"]) != "0" {
+		t.Fatalf("classification filter admitted legacy-only products: %s", filtered["rows"])
+	}
+	get("?classification=unknown", http.StatusBadRequest)
+	get("?reviewStatus=unknown", http.StatusBadRequest)
 	// A repeated first-page fetch is byte-stable.
 	first := get("?limit=1", http.StatusOK)
 	second := get("?limit=1", http.StatusOK)
@@ -404,6 +426,9 @@ func TestQual01HistoricalReviewRetryAfterDifferentDecision(t *testing.T) {
 	if replay.ReviewStatus != "in_review" || replay.DecisionReason != "first decision" || len(replay.EvidenceUsed) != 1 || replay.EvidenceUsed[0] != "evidence-a" {
 		t.Fatalf("superseded replay did not return the first decision: %+v", replay)
 	}
+	if !replay.SupersededReplay || replay.CurrentStatus != "awaiting_evidence" {
+		t.Fatalf("superseded replay omitted the active review state: %+v", replay)
+	}
 	if replay.ID == first.ID || !strings.HasPrefix(replay.ID, "HREV-D-") {
 		t.Fatalf("superseded replay must carry its own durable history ID, got %s (current %s)", replay.ID, first.ID)
 	}
@@ -430,6 +455,9 @@ func TestQual01HistoricalReviewRetryAfterDifferentDecision(t *testing.T) {
 	current := post(`{"status":"awaiting_evidence","reason":"second decision","evidence":["evidence-b"]}`)
 	if current.ID != second.ID || current.ReviewStatus != "awaiting_evidence" {
 		t.Fatalf("current replay did not return the current review: %+v", current)
+	}
+	if current.SupersededReplay || current.CurrentStatus != "awaiting_evidence" {
+		t.Fatalf("current replay reported the wrong active review state: %+v", current)
 	}
 	if reviews, history, audit := counts(); reviews != 1 || history != 2 || audit != 2 {
 		t.Fatalf("current replay wrote state: %d/%d/%d", reviews, history, audit)

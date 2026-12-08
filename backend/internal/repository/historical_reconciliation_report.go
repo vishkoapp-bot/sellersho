@@ -126,6 +126,8 @@ type HistoricalInventoryReportRow struct {
 	EvidenceTruncated         bool                                   `json:"evidenceTruncated"`
 	ReviewStatus              string                                 `json:"reviewStatus"`
 	ReviewID                  string                                 `json:"reviewId,omitempty"`
+	LastReviewReason          string                                 `json:"lastReviewReason,omitempty"`
+	LastReviewedAt            *time.Time                             `json:"lastReviewedAt,omitempty"`
 }
 
 // historicalInventoryReportSQL is the deterministic read-only comparison.
@@ -159,7 +161,8 @@ const historicalInventoryReportSQL = `
 		       COALESCE(c.location_breakdown,'[]'::jsonb),COALESCE(res.active_reservations,'[]'::jsonb),
 		       COALESCE(m.movement_details,'[]'::jsonb),COALESCE(me.measurement_details,'[]'::jsonb),
 		       COALESCE(rv.review_id,''),COALESCE(rv.review_status,'needs_review'),
-		       COALESCE(c.canonical_rows,0),COALESCE(res.reservation_count,0),COALESCE(m.movement_count,0),COALESCE(me.measurement_count,0)
+		       COALESCE(c.canonical_rows,0),COALESCE(res.reservation_count,0),COALESCE(m.movement_count,0),COALESCE(me.measurement_count,0),
+		       COALESCE(rv.decision_reason,''),rv.reviewed_at
 		FROM products p
 		LEFT JOIN LATERAL (
 			SELECT COALESCE(SUM(quantity),0)::int AS canonical_quantity,
@@ -191,7 +194,7 @@ const historicalInventoryReportSQL = `
 			FROM (SELECT id,new_length_mm,new_width_mm,new_height_mm,new_weight_grams,reason,actor_user_id,created_at FROM product_measurement_events WHERE product_id=p.id ORDER BY created_at LIMIT 50) pm
 		) me ON TRUE
 		LEFT JOIN LATERAL (
-			SELECT id AS review_id,review_status FROM historical_reconciliation_reviews WHERE product_id=p.id
+			SELECT id AS review_id,review_status,decision_reason,reviewed_at FROM historical_reconciliation_reviews WHERE product_id=p.id
 		) rv ON TRUE
 `
 
@@ -213,7 +216,11 @@ const historicalInventoryReportSummarySQL = `
 		       '[]'::jsonb,'[]'::jsonb,
 		       '[]'::jsonb,'[]'::jsonb,
 		       COALESCE(rv.review_id,''),COALESCE(rv.review_status,'needs_review'),
-		       COALESCE(c.canonical_rows,0),COALESCE(res.reservation_count,0),COALESCE(m.movement_count,0),COALESCE(me.measurement_count,0)
+		       COALESCE(c.canonical_rows,0),COALESCE(res.reservation_count,0),COALESCE(m.movement_count,0),COALESCE(me.measurement_count,0),
+		       ''::text,NULL::timestamptz
+		` + historicalInventoryReportSummaryFromSQL
+
+const historicalInventoryReportSummaryFromSQL = `
 		FROM products p
 		LEFT JOIN LATERAL (
 			SELECT COALESCE(SUM(quantity),0)::int AS canonical_quantity,
@@ -244,6 +251,54 @@ const historicalInventoryReportSummarySQL = `
 			SELECT id AS review_id,review_status FROM historical_reconciliation_reviews WHERE product_id=p.id
 		) rv ON TRUE
 `
+
+type HistoricalInventoryReportFilters struct {
+	Query          string
+	Classification string
+	ReviewStatus   string
+}
+
+var ErrInvalidHistoricalReportFilters = errors.New("invalid historical report filters")
+
+// These predicates mirror measurementClassification and classifyHistoricalRow.
+// SQL applies them before paging while the Go projection remains shared by the
+// summary, full row and review snapshot.
+const historicalMeasurementSQL = `(CASE
+	WHEN COALESCE(p.length_mm,0)>0 AND COALESCE(p.width_mm,0)>0 AND COALESCE(p.height_mm,0)>0 AND COALESCE(p.weight_grams,0)>0 THEN 'VERIFIED'
+	WHEN COALESCE(c.physical_quantity,0)>0 AND COALESCE(p.measurement_status,'unverified')='unverified' THEN 'PHYSICAL_MEASUREMENT_MISSING'
+	WHEN COALESCE(c.physical_quantity,0)>0 AND p.measurement_status='disputed' THEN 'MEASUREMENT_UNVERIFIED'
+	WHEN p.stock>0 OR COALESCE(c.canonical_rows,0)>0 OR COALESCE(m.movement_quantity,0)>0 THEN 'PHYSICAL_PRESENCE_UNCONFIRMED'
+	ELSE 'CATALOG_ONLY_MEASUREMENT_MISSING' END)`
+
+var historicalClassificationConditions = []struct{ code, predicate string }{
+	{"LEGACY_ONLY", "COALESCE(c.canonical_rows,0)=0 AND p.stock>0"},
+	{"CANONICAL_ONLY", "COALESCE(c.canonical_rows,0)>0 AND p.stock=0"},
+	{"QUANTITY_MISMATCH", "COALESCE(c.canonical_rows,0)>0 AND COALESCE(c.sellable_quantity,0)<>p.stock"},
+	{"EVIDENCE_INSUFFICIENT", "COALESCE(c.unreconciled_rows,0)>0"},
+	{"MEASUREMENT_MISSING", historicalMeasurementSQL + "='PHYSICAL_MEASUREMENT_MISSING'"},
+	{"CATALOG_ONLY_MEASUREMENT_MISSING", historicalMeasurementSQL + "='CATALOG_ONLY_MEASUREMENT_MISSING'"},
+	{"MEASUREMENT_UNVERIFIED", historicalMeasurementSQL + "='MEASUREMENT_UNVERIFIED'"},
+	{"PHYSICAL_PRESENCE_UNCONFIRMED", historicalMeasurementSQL + "='PHYSICAL_PRESENCE_UNCONFIRMED'"},
+}
+
+func historicalReportClassificationPredicate(classification string) (string, error) {
+	if classification == "" {
+		return "", nil
+	}
+	if classification == "MATCHED" {
+		var issues []string
+		for _, condition := range historicalClassificationConditions {
+			issues = append(issues, "("+condition.predicate+")")
+		}
+		return "NOT (" + strings.Join(issues, " OR ") + ")", nil
+	}
+	for _, condition := range historicalClassificationConditions {
+		if classification == condition.code {
+			return condition.predicate, nil
+		}
+	}
+	return "", ErrInvalidHistoricalReportFilters
+}
 
 // GetHistoricalInventoryReport returns the first bounded page of the
 // deterministic read-only comparison. Use
@@ -284,54 +339,7 @@ func decodeHistoricalReportCursor(cursor string) (string, error) {
 // under inserts (a new product sorts after the cursor only if its ID is
 // greater, and is then seen on a later page, never duplicated).
 func (r *SupplierRepository) GetHistoricalInventoryReportCursorPage(ctx context.Context, limit int, cursor string) ([]HistoricalInventoryReportRow, int, string, error) {
-	if limit < 1 {
-		return nil, 0, "", errors.New("invalid historical report limit")
-	}
-	if limit > MaxHistoricalReportLimit {
-		limit = MaxHistoricalReportLimit
-	}
-	afterID, err := decodeHistoricalReportCursor(cursor)
-	if err != nil {
-		return nil, 0, "", err
-	}
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
-	if err != nil {
-		return nil, 0, "", err
-	}
-	defer tx.Rollback()
-	var total int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM products`).Scan(&total); err != nil {
-		return nil, 0, "", err
-	}
-	query := historicalInventoryReportSQL
-	args := []any{}
-	if afterID != "" {
-		query += ` WHERE p.id > $1`
-		args = append(args, afterID)
-	}
-	query += ` ORDER BY p.id`
-	if afterID != "" {
-		query += ` LIMIT $2`
-	} else {
-		query += ` LIMIT $1`
-	}
-	args = append(args, limit)
-	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, 0, "", err
-	}
-	scanned, err := scanHistoricalReportRows(rows)
-	if err != nil {
-		return nil, 0, "", err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, 0, "", err
-	}
-	nextCursor := ""
-	if len(scanned) == limit {
-		nextCursor = encodeHistoricalReportCursor(scanned[len(scanned)-1].ProductID)
-	}
-	return scanned, total, nextCursor, nil
+	return r.GetFilteredHistoricalInventoryReportPage(ctx, limit, cursor, true, HistoricalInventoryReportFilters{})
 }
 
 // GetHistoricalInventoryReportSummaryCursorPage returns one deterministic
@@ -342,6 +350,12 @@ func (r *SupplierRepository) GetHistoricalInventoryReportCursorPage(ctx context.
 // (PERF-02 Step 8d). Per-product evidence comes from
 // GetHistoricalInventoryReportRow.
 func (r *SupplierRepository) GetHistoricalInventoryReportSummaryCursorPage(ctx context.Context, limit int, cursor string) ([]HistoricalInventoryReportRow, int, string, error) {
+	return r.GetFilteredHistoricalInventoryReportPage(ctx, limit, cursor, false, HistoricalInventoryReportFilters{})
+}
+
+// GetFilteredHistoricalInventoryReportPage applies the filters to the complete
+// catalog before reading a keyset page. The total excludes the cursor bound.
+func (r *SupplierRepository) GetFilteredHistoricalInventoryReportPage(ctx context.Context, limit int, cursor string, full bool, filters HistoricalInventoryReportFilters) ([]HistoricalInventoryReportRow, int, string, error) {
 	if limit < 1 {
 		return nil, 0, "", errors.New("invalid historical report limit")
 	}
@@ -352,28 +366,56 @@ func (r *SupplierRepository) GetHistoricalInventoryReportSummaryCursorPage(ctx c
 	if err != nil {
 		return nil, 0, "", err
 	}
+	search := strings.TrimSpace(filters.Query)
+	if len(search) > 512 || (filters.ReviewStatus != "" && !validHistoricalReviewStatus(filters.ReviewStatus)) {
+		return nil, 0, "", ErrInvalidHistoricalReportFilters
+	}
+	classification, err := historicalReportClassificationPredicate(filters.Classification)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	var conditions []string
+	var args []any
+	if search != "" {
+		args = append(args, search)
+		conditions = append(conditions, `STRPOS(LOWER(CONCAT_WS(' ', p.id, p.title, p.supplier_id)), LOWER($1)) > 0`)
+	}
+	if filters.ReviewStatus != "" {
+		args = append(args, filters.ReviewStatus)
+		conditions = append(conditions, fmt.Sprintf(`COALESCE(rv.review_status,'needs_review') = $%d`, len(args)))
+	}
+	if classification != "" {
+		conditions = append(conditions, "("+classification+")")
+	}
+	where := func() string {
+		if len(conditions) == 0 {
+			return ""
+		}
+		return " WHERE " + strings.Join(conditions, " AND ")
+	}
 	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		return nil, 0, "", err
 	}
 	defer tx.Rollback()
 	var total int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM products`).Scan(&total); err != nil {
+	countFrom := ` FROM products p`
+	if classification != "" || filters.ReviewStatus != "" {
+		countFrom = historicalInventoryReportSummaryFromSQL
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*)`+countFrom+where(), args...).Scan(&total); err != nil {
 		return nil, 0, "", err
 	}
 	query := historicalInventoryReportSummarySQL
-	args := []any{}
+	if full {
+		query = historicalInventoryReportSQL
+	}
 	if afterID != "" {
-		query += ` WHERE p.id > $1`
 		args = append(args, afterID)
+		conditions = append(conditions, fmt.Sprintf("p.id > $%d", len(args)))
 	}
-	query += ` ORDER BY p.id`
-	if afterID != "" {
-		query += ` LIMIT $2`
-	} else {
-		query += ` LIMIT $1`
-	}
-	args = append(args, limit)
+	args = append(args, limit+1)
+	query += where() + fmt.Sprintf(" ORDER BY p.id LIMIT $%d", len(args))
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, "", err
@@ -386,8 +428,9 @@ func (r *SupplierRepository) GetHistoricalInventoryReportSummaryCursorPage(ctx c
 		return nil, 0, "", err
 	}
 	nextCursor := ""
-	if len(scanned) == limit {
-		nextCursor = encodeHistoricalReportCursor(scanned[len(scanned)-1].ProductID)
+	if len(scanned) > limit {
+		scanned = scanned[:limit]
+		nextCursor = encodeHistoricalReportCursor(scanned[limit-1].ProductID)
 	}
 	return scanned, total, nextCursor, nil
 }
@@ -426,7 +469,7 @@ func scanHistoricalReportRows(rows *sql.Rows) ([]HistoricalInventoryReportRow, e
 		var row HistoricalInventoryReportRow
 		var rawLocations, rawReservations, rawMovements, rawMeasurements []byte
 		var balanceCount, reservationCount, movementCount, measurementCount int
-		if err := rows.Scan(&row.ProductID, &row.ProductTitle, &row.SupplierID, &row.LegacyStock, &row.CanonicalQuantity, &row.CanonicalSellableQuantity, &row.PhysicalQuantity, &row.CanonicalRows, &row.UnreconciledRows, &row.MovementQuantity, &row.MeasurementStatus, &row.HasMeasurement, &row.HasInboundEvidence, &row.HasQCEvidence, &row.HasPutawayEvidence, &row.HasLedgerEvidence, &rawLocations, &rawReservations, &rawMovements, &rawMeasurements, &row.ReviewID, &row.ReviewStatus, &balanceCount, &reservationCount, &movementCount, &measurementCount); err != nil {
+		if err := rows.Scan(&row.ProductID, &row.ProductTitle, &row.SupplierID, &row.LegacyStock, &row.CanonicalQuantity, &row.CanonicalSellableQuantity, &row.PhysicalQuantity, &row.CanonicalRows, &row.UnreconciledRows, &row.MovementQuantity, &row.MeasurementStatus, &row.HasMeasurement, &row.HasInboundEvidence, &row.HasQCEvidence, &row.HasPutawayEvidence, &row.HasLedgerEvidence, &rawLocations, &rawReservations, &rawMovements, &rawMeasurements, &row.ReviewID, &row.ReviewStatus, &balanceCount, &reservationCount, &movementCount, &measurementCount, &row.LastReviewReason, &row.LastReviewedAt); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(rawLocations, &row.LocationBreakdown)
@@ -439,7 +482,7 @@ func scanHistoricalReportRows(rows *sql.Rows) ([]HistoricalInventoryReportRow, e
 		// list at 50, so the lengths alone would under-report a dense
 		// product (a 5,005-movement product reported 100 instead of 10006).
 		row.EvidenceTotal = balanceCount + reservationCount + movementCount + measurementCount
-		row.EvidenceTruncated = balanceCount > MaxHistoricalNestedEvidence || reservationCount > MaxHistoricalNestedEvidence || movementCount > MaxHistoricalNestedEvidence || measurementCount > MaxHistoricalNestedEvidence
+		row.EvidenceTruncated = row.EvidenceTruncated || balanceCount > MaxHistoricalNestedEvidence || reservationCount > MaxHistoricalNestedEvidence || movementCount > MaxHistoricalNestedEvidence || measurementCount > MaxHistoricalNestedEvidence
 		result = append(result, row)
 	}
 	return result, rows.Err()
@@ -545,26 +588,43 @@ func unresolvedHistoricalRow(row HistoricalInventoryReportRow) bool {
 
 func evidenceIDs(row HistoricalInventoryReportRow) []string {
 	ids := make([]string, 0, len(row.Movements)+len(row.MeasurementEvidence))
+	seen := make(map[string]bool)
+	add := func(id string) {
+		if strings.TrimSpace(id) != "" && len(id) <= MaxHistoricalEvidenceEntryLength && !seen[id] {
+			ids = append(ids, id)
+			seen[id] = true
+		}
+	}
 	for _, movement := range row.Movements {
-		ids = append(ids, movement.ReferenceID)
+		add(movement.ReferenceID)
 	}
 	for _, measurement := range row.MeasurementEvidence {
-		ids = append(ids, measurement.ID)
+		add(measurement.ID)
 	}
 	return ids
 }
 
 type HistoricalReview struct {
-	ID              string                       `json:"id"`
-	ProductID       string                       `json:"productId"`
-	ReviewStatus    string                       `json:"reviewStatus"`
-	Classifications []string                     `json:"classifications"`
-	ReportSnapshot  HistoricalInventoryReportRow `json:"reportSnapshot"`
-	EvidenceUsed    []string                     `json:"evidenceUsed"`
-	DecisionReason  string                       `json:"decisionReason"`
-	ReviewerUserID  string                       `json:"reviewerUserId,omitempty"`
-	ReviewedAt      *time.Time                   `json:"reviewedAt,omitempty"`
-	UpdatedAt       time.Time                    `json:"updatedAt"`
+	ID               string                       `json:"id"`
+	ProductID        string                       `json:"productId"`
+	ReviewStatus     string                       `json:"reviewStatus"`
+	Classifications  []string                     `json:"classifications"`
+	ReportSnapshot   HistoricalInventoryReportRow `json:"reportSnapshot"`
+	EvidenceUsed     []string                     `json:"evidenceUsed"`
+	DecisionReason   string                       `json:"decisionReason"`
+	ReviewerUserID   string                       `json:"reviewerUserId,omitempty"`
+	ReviewedAt       *time.Time                   `json:"reviewedAt,omitempty"`
+	UpdatedAt        time.Time                    `json:"updatedAt"`
+	CurrentStatus    string                       `json:"currentStatus"`
+	SupersededReplay bool                         `json:"supersededReplay,omitempty"`
+}
+
+func validHistoricalReviewStatus(status string) bool {
+	switch status {
+	case "needs_review", "in_review", "awaiting_evidence", "approved_for_correction", "rejected", "resolved", "indeterminate":
+		return true
+	}
+	return false
 }
 
 // ErrInvalidHistoricalReview indicates an inadmissible review decision.
@@ -600,8 +660,7 @@ func historicalReviewDecisionKey(status, reason, reviewer string, evidenceJSON [
 // Concurrent identical first writes converge on one current review, one
 // history entry and one audit event via the product unique key.
 func (r *SupplierRepository) ReviewHistoricalInventory(ctx context.Context, productID, status, reason, reviewer string, evidence []string) (*HistoricalReview, error) {
-	allowed := map[string]bool{"needs_review": true, "in_review": true, "awaiting_evidence": true, "approved_for_correction": true, "rejected": true, "resolved": true, "indeterminate": true}
-	if !allowed[status] || productID == "" || reviewer == "" {
+	if !validHistoricalReviewStatus(status) || productID == "" || reviewer == "" || strings.TrimSpace(reason) == "" {
 		return nil, ErrInvalidHistoricalReview
 	}
 	if len(evidence) > MaxHistoricalReviewEvidence {
@@ -622,7 +681,7 @@ func (r *SupplierRepository) ReviewHistoricalInventory(ctx context.Context, prod
 	reportJSON, _ := json.Marshal(snapshot)
 	evidenceJSON, _ := json.Marshal(evidence)
 	decisionKey := historicalReviewDecisionKey(status, reason, reviewer, evidenceJSON)
-	review := &HistoricalReview{ID: "HREV-" + uuid.NewString(), ProductID: productID, ReviewStatus: status, Classifications: snapshot.Classifications, ReportSnapshot: snapshot, EvidenceUsed: evidence, DecisionReason: reason, ReviewerUserID: reviewer}
+	review := &HistoricalReview{ID: "HREV-" + uuid.NewString(), ProductID: productID, ReviewStatus: status, CurrentStatus: status, Classifications: snapshot.Classifications, ReportSnapshot: snapshot, EvidenceUsed: evidence, DecisionReason: reason, ReviewerUserID: reviewer}
 	err = func() error {
 		tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 		if err != nil {
@@ -666,6 +725,8 @@ func (r *SupplierRepository) ReviewHistoricalInventory(ctx context.Context, prod
 		var historyUpdatedAt time.Time
 		herr := tx.QueryRowContext(ctx, `SELECT id,classification_snapshot,report_snapshot,evidence_used,reviewed_at,updated_at FROM historical_reconciliation_review_decisions WHERE product_id=$1 AND decision_key=$2`, productID, decisionKey).Scan(&historyID, &historyClassifications, &historyReport, &historyEvidence, &historyReviewedAt, &historyUpdatedAt)
 		if herr == nil {
+			review.CurrentStatus = previousStatus
+			review.SupersededReplay = true
 			var historyEvidenceList []string
 			_ = json.Unmarshal(historyEvidence, &historyEvidenceList)
 			if err := json.Unmarshal(historyClassifications, &review.Classifications); err != nil {

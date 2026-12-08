@@ -528,6 +528,12 @@ if any(p.name < '202611090001_operations_automation.up.sql' and p.name not in re
 runtime_file = root / '.env.deploy.runtime.json'
 old_runtime = runtime_file.read_bytes() if runtime_file.exists() else None
 runtime_env = {k: v for k, v in old_env.items() if k != 'PATH'}
+# Let Compose read the optional Post credentials from the restricted .env
+# when the running container carries only empty defaults.
+tapin_platform_keys = ('TAPIN_PLATFORM_SHOP_ID', 'TAPIN_PLATFORM_TOKEN')
+if not any(runtime_env.get(key, '').strip() for key in tapin_platform_keys):
+    for key in tapin_platform_keys:
+        runtime_env.pop(key, None)
 runtime_env.setdefault('DOMAIN_EDGE_HOST', '46.249.98.190')
 runtime_env.setdefault('TRUSTED_PROXY_CIDRS', '172.18.0.0/16')
 runtime_env.setdefault('PLATFORM_DOMAINS', '46.249.98.190')

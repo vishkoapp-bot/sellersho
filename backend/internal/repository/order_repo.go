@@ -1862,7 +1862,9 @@ type CustomerReturnItem struct {
 	ID          string     `json:"id"`
 	ReturnID    string     `json:"returnId"`
 	OrderItemID string     `json:"orderItemId"`
+	Title       string     `json:"title,omitempty"`
 	VariantID   *string    `json:"variantId,omitempty"`
+	VariantName *string    `json:"variantName,omitempty"`
 	Qty         int        `json:"qty"`
 	QCStatus    string     `json:"qcStatus"`
 	ReceivedAt  *time.Time `json:"receivedAt,omitempty"`
@@ -1871,6 +1873,7 @@ type CustomerReturnItem struct {
 type CustomerReturn struct {
 	ID                             string               `json:"id"`
 	OrderID                        string               `json:"orderId"`
+	OrderNumber                    string               `json:"orderNumber,omitempty"`
 	CustomerID                     string               `json:"customerId"`
 	Status                         string               `json:"status"`
 	Reason                         string               `json:"reason"`

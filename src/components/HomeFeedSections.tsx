@@ -1,15 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Store } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { homepageApi, type HomepageSection } from '../services/homepageApi';
+import { mapBackendProduct } from '../context/ProductContext';
+import { isMockMode } from '../services/apiClient';
+import { catalogApi } from '../services/catalogApi';
+import { homepageApi, homepageNumber, homepageTileLayout, sortHomepageSections, tileLayouts, type HomepageSection } from '../services/homepageApi';
 import { bannersApi, centralCampaignImage, cleanBannerTitle, isUsableBanner, type ApiBanner } from '../services/bannersApi';
+import type { Product } from '../types';
 import { followStoreLink } from '../utils/followStoreLink';
 import { pathForView } from '../utils/routing';
 import { ProductCarouselSection } from './ProductCarouselSection';
 import { ProductGridSection } from './ProductGridSection';
 import { campaignAddress, HeroSlider } from './HeroSlider';
 
-function BannerTiles({ id, position }: { id: string; position: 'promo' | 'tile' }) {
+function BannerTiles({ id, position, title, offset, limit }: { id: string; position: 'promo' | 'tile'; title?: string; offset: number; limit?: number }) {
   const { openCatalogCategory, categories } = useStore();
   const [banners, setBanners] = useState<ApiBanner[]>([]);
 
@@ -21,10 +25,13 @@ function BannerTiles({ id, position }: { id: string; position: 'promo' | 'tile' 
     return () => { active = false; };
   }, [position]);
 
-  if (!banners.length) return null;
+  const selected = banners.slice(offset, limit === undefined ? undefined : offset + limit);
+  if (!selected.length) return null;
   return (
-    <section id={id} className={`central-promo-grid central-promo-grid--${position}`} aria-label="پیشنهادهای خرید">
-      {banners.map(banner => {
+    <section id={id} aria-label={title || 'پیشنهادهای خرید'}>
+      {title && <div className="central-section-title"><h2>{title}</h2></div>}
+      <div className={`central-promo-grid central-promo-grid--${position}`}>
+      {selected.map(banner => {
         const title = cleanBannerTitle(banner.title);
         const address = campaignAddress(banner);
         const categorySlug = categories.find(category => category.title === title)?.slug ?? 'all';
@@ -40,36 +47,74 @@ function BannerTiles({ id, position }: { id: string; position: 'promo' | 'tile' 
           </a>
         );
       })}
+      </div>
     </section>
   );
 }
 
+function HomepageProducts({ section, primaryGrid }: { section: HomepageSection; primaryGrid: boolean }) {
+  const { products } = useStore();
+  const config = section.config ?? {};
+  const slug = typeof config.categorySlug === 'string' && config.categorySlug !== 'all' ? config.categorySlug.trim() : '';
+  const isGrid = section.sectionType === 'product_grid';
+  const limit = homepageNumber(config.limit, 1, isGrid ? 24 : 16) ?? (isGrid ? 8 : 16);
+  const title = section.title?.trim();
+  const [categoryProducts, setCategoryProducts] = useState<Product[] | null>(null);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const scoped = !!slug && !isMockMode();
+
+  useEffect(() => {
+    if (!scoped) return;
+    const controller = new AbortController();
+    setCategoryProducts(null);
+    setError(false);
+    void catalogApi.getProductsPage({ category: slug, limit }, { signal: controller.signal }).then(page => {
+      if (!controller.signal.aborted) setCategoryProducts(page.items.map(mapBackendProduct));
+    }).catch(() => {
+      if (!controller.signal.aborted) setError(true);
+    });
+    return () => controller.abort();
+  }, [scoped, slug, limit, attempt]);
+
+  const items = scoped ? categoryProducts ?? [] : slug ? products.filter(product => product.category === slug) : products;
+
+  return isGrid ? (
+    <ProductGridSection id={primaryGrid ? undefined : section.id} title={title} categorySlug={slug || undefined}
+      limit={limit} previewProducts={slug ? items : undefined}
+      previewLoading={scoped ? categoryProducts === null && !error : undefined}
+      previewError={scoped ? error : undefined} onRetry={scoped ? () => setAttempt(value => value + 1) : undefined} />
+  ) : <ProductCarouselSection id={section.id} title={title || 'پیشنهادها'} categorySlug={slug || undefined} products={items.slice(0, limit)} />;
+}
+
 export const HomeFeedSections: React.FC = () => {
-  const { products, stores, openStorefront } = useStore();
+  const { stores, openStorefront } = useStore();
   const [sections, setSections] = useState<HomepageSection[]>([]);
 
   useEffect(() => {
-    let active = true;
-    homepageApi.getSections().then(items => {
-      if (active) setSections(items.filter(section => section.isActive).sort((a, b) => a.sortOrder - b.sortOrder));
+    const controller = new AbortController();
+    homepageApi.getSections(controller.signal).then(items => {
+      if (!controller.signal.aborted) setSections(sortHomepageSections(items.filter(section => section.isActive)));
     }).catch(() => {});
-    return () => { active = false; };
+    return () => controller.abort();
   }, []);
 
+  const firstGrid = sections.find(section => section.sectionType === 'product_grid')?.id;
   return sections.map(section => {
-    const config = section.config || {};
+    const config = section.config ?? {};
+    const title = section.title?.trim() || undefined;
+    const offset = homepageNumber(config.offset, 0, 999) ?? 0;
     switch (section.sectionType) {
-      case 'product_carousel': {
-        const items = products.filter(product => !config.categorySlug || product.category === config.categorySlug);
-        return <ProductCarouselSection key={section.id} id={section.id} title={section.title || 'پیشنهادها'} categorySlug={config.categorySlug} products={items} />;
-      }
-      case 'product_grid': return <ProductGridSection key={section.id} />;
+      case 'product_carousel':
+      case 'product_grid': return <HomepageProducts key={section.id} section={section} primaryGrid={section.id === firstGrid} />;
       case 'store_carousel': {
-        const active = stores.filter(store => store.ownerType === 'dropshipper' && store.status !== 'suspended' && store.status !== 'inactive');
+        const limit = homepageNumber(config.limit, 1, 50);
+        const active = stores.filter(store => store.ownerType === 'dropshipper' && store.status !== 'suspended' && store.status !== 'inactive')
+          .slice(offset, limit === undefined ? undefined : offset + limit);
         if (!active.length) return null;
         return (
-          <section key={section.id} className="central-store-section">
-            <div className="central-section-title"><h2>{section.title || 'ویترین فروشندگان'}</h2></div>
+          <section key={section.id} id={section.id} className="central-store-section">
+            <div className="central-section-title"><h2>{title || 'ویترین فروشندگان'}</h2></div>
             <div className="central-store-rail">
               {active.map(store => (
                 <a key={store.id} href={pathForView('seller_storefront', { storeSlug: store.slug })}
@@ -83,9 +128,12 @@ export const HomeFeedSections: React.FC = () => {
           </section>
         );
       }
-      case 'promo_banner': return (config.index || 0) === 0 ? <BannerTiles key={section.id} id={`promo-${section.id}`} position="promo" /> : null;
-      case 'tile_grid': return (config.index || 0) === 0 ? <BannerTiles key={section.id} id={`tile-${section.id}`} position="tile" /> : null;
-      case 'secondary_slider': return <HeroSlider key={section.id} position="secondary" />;
+      case 'promo_banner': {
+        const index = homepageNumber(config.index, 0, 999);
+        return <BannerTiles key={section.id} id={`promo-${section.id}`} position="promo" title={title} offset={index ?? 0} limit={index === undefined ? undefined : 1} />;
+      }
+      case 'tile_grid': return <BannerTiles key={section.id} id={`tile-${section.id}`} position="tile" title={title} offset={offset} limit={tileLayouts[homepageTileLayout(config.layout) ?? 'quad']} />;
+      case 'secondary_slider': return <HeroSlider key={section.id} position="secondary" sectionTitle={title} limit={homepageNumber(config.limit, 1, 50)} />;
       default: return null;
     }
   });

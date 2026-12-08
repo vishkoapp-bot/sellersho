@@ -1,0 +1,88 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/drup/platform/internal/auth"
+	"github.com/drup/platform/internal/repository"
+	"github.com/google/uuid"
+)
+
+func TestAdminReturnReviewDetailsAndStateGate(t *testing.T) {
+	db, buyer, orderID, _ := fin003HTTPPaidOrder(t)
+	productID := supplierFlowSeed(t, db).product
+	repo := repository.NewOrderRepository(db)
+	ctx := context.Background()
+	returnID, orderItemID := uuid.NewString(), uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO order_items(id,order_id,product_id,quantity,wholesale_cost,platform_fee,seller_margin,final_unit_price,product_title_snapshot,variant_name)
+		VALUES($1,$2,$3,2,1000,0,1000,2000,'کفش آزمایشی','اندازه ۴۲')`, orderItemID, orderID, productID); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err = repository.LockOrderAccountsTx(ctx, tx, orderID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(`SELECT set_config('sellersho.fin005_writer','v1',true)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(`INSERT INTO customer_returns(id,order_id,customer_id,status,reason) VALUES($1,$2,$3,'requested','آسیب در بسته')`, returnID, orderID, buyer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(`INSERT INTO return_items(return_id,order_item_id,qty) VALUES($1,$2,2)`, returnID, orderItemID); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/v1/returns/"
+	call := func(role, userID, action string, status int) repository.CustomerReturn {
+		t.Helper()
+		identity := context.WithValue(ctx, userClaimsKey, &auth.UserClaims{UserID: userID, Role: role})
+		w := httptest.NewRecorder()
+		if action == "" {
+			r := httptest.NewRequest(http.MethodGet, path+returnID, nil).WithContext(identity)
+			handleGetCustomerReturn(w, r, identity, returnID, repo)
+		} else {
+			r := httptest.NewRequest(http.MethodPost, path+returnID+"/"+action, strings.NewReader(`{"adminNote":"مدارک بررسی شد"}`)).WithContext(identity)
+			handleCustomerReturnAction(w, r, identity, returnID, action, repo)
+		}
+		if w.Code != status {
+			t.Fatalf("%s %q returned HTTP %d: %s", role, action, w.Code, w.Body)
+		}
+		var result struct{ Return repository.CustomerReturn }
+		if status == http.StatusOK {
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return result.Return
+	}
+	admin := uuid.NewString()
+	detail := call("admin", admin, "", http.StatusOK)
+	if detail.OrderNumber != orderID || len(detail.Items) != 1 || detail.Items[0].Title != "کفش آزمایشی" ||
+		detail.Items[0].VariantName == nil || *detail.Items[0].VariantName != "اندازه ۴۲" {
+		t.Fatalf("order and item labels missing: %#v", detail)
+	}
+	self := call("customer", buyer, "", http.StatusOK)
+	if self.OrderNumber != "" || len(self.Items) != 1 || self.Items[0].Title != "" {
+		t.Fatalf("admin labels appeared in the existing customer response: %#v", self)
+	}
+	call("customer", buyer, "approve", http.StatusForbidden)
+	approved := call("admin", admin, "approve", http.StatusOK)
+	if approved.Status != "approved" || approved.AdminNote != "مدارک بررسی شد" {
+		t.Fatalf("approval was not recorded: %#v", approved)
+	}
+	call("admin", admin, "reject", http.StatusNotFound)
+	if got := call("admin", admin, "", http.StatusOK); got.Status != "approved" {
+		t.Fatalf("a stale decision changed the request: %#v", got)
+	}
+}

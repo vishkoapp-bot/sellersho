@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { StaticPageKey } from '../../context/storeContextTypes';
 import { ArrowRight, ShieldCheck, HelpCircle, FileText, Lock, Info, ChevronDown } from 'lucide-react';
-import { apiRequest } from '../../services/apiClient';
+import { siteContentApi, type StaticPageContent, type FaqItem } from '../../services/siteContentApi';
 import { followStoreLink } from '../../utils/followStoreLink';
 import { pathForView } from '../../utils/routing';
 import { RouteLoading } from '../common/RouteLoading';
@@ -16,19 +16,6 @@ import { RouteLoading } from '../common/RouteLoading';
 // as paragraphs (split on blank lines); FAQ parses its JSON array.
 // Loading/error states appear only on fetch failure; on error a
 // retry button is shown and no invented fallback text is rendered.
-interface CmsPage {
-  key: string;
-  title: string;
-  content: string;
-  sortOrder: number;
-  isActive: boolean;
-}
-
-interface FaqItem {
-  q: string;
-  a: string;
-}
-
 const TAB_ICONS: Record<string, React.ComponentType<{ className?: string; strokeWidth?: number | string }>> = {
   about: Info,
   terms: FileText,
@@ -36,10 +23,7 @@ const TAB_ICONS: Record<string, React.ComponentType<{ className?: string; stroke
   faq: HelpCircle,
   license: ShieldCheck,
 };
-// FIX 15: live's tab labels are hardcoded (bundle Tb), NOT the CMS
-// page titles the candidate used: CMS titles are "درباره فروشگاه
-// سلرشو / شرایط و قوانین خدمات / حریم خصوصی و امنیت / سوالات
-// متداول / مجوزها و نمادهای اعتماد" while live's tabs read as below.
+// Known route keys also have a label for loading and unavailable pages.
 const TAB_LABELS: Record<string, string> = {
   about: 'درباره ما',
   terms: 'قوانین و ضمانت',
@@ -54,7 +38,7 @@ export const StaticPageView: React.FC<{ onBack: () => void; embedded?: boolean }
   const card = central
     ? 'rounded-[var(--shop-radius)] border border-[var(--shop-line)] bg-white'
     : 'rounded-2xl border border-slate-200/90 bg-white shadow-2xs';
-  const [pages, setPages] = useState<CmsPage[] | null>(null);
+  const [pages, setPages] = useState<StaticPageContent[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<string>(embedded ? 'terms' : staticPageKey || 'about');
   const [openFaq, setOpenFaq] = useState<number | null>(null);
@@ -81,16 +65,9 @@ export const StaticPageView: React.FC<{ onBack: () => void; embedded?: boolean }
 
   const load = () => {
     setLoadError(null);
-    apiRequest<{ pages: CmsPage[] }>('/static-pages', { method: 'GET' })
-      .then((data) => {
-        const list = (data?.pages || []).filter((p) => p.isActive);
-        setPages(list);
-        if (!embedded && list.length > 0 && !list.some((p) => p.key === activeTab)) {
-          setActiveTab(list[0].key);
-        }
-      })
-      .catch((err: any) => {
-        setLoadError(err?.message || 'خطا در دریافت اطلاعات');
+    siteContentApi.getStaticPages().then(setPages)
+      .catch((error: unknown) => {
+        setLoadError(error instanceof Error ? error.message : 'خطا در دریافت اطلاعات');
       });
   };
 
@@ -159,7 +136,7 @@ export const StaticPageView: React.FC<{ onBack: () => void; embedded?: boolean }
             const isCurrent = activeTab === p.key;
             const knownPage = Object.prototype.hasOwnProperty.call(TAB_LABELS, p.key);
             const className = `min-h-11 py-1 px-2 sm:px-2.5 rounded-xl font-bold flex items-center gap-1 shrink-0 ${isCurrent ? 'bg-[var(--shop-forest,var(--color-brand))] text-white' : 'text-[var(--shop-muted,#475569)] hover:bg-[var(--shop-soft,#f1f5f9)]'}`;
-            const label = <><Icon className="size-3.5" strokeWidth={1.5} aria-hidden="true" /><span>{TAB_LABELS[p.key] || p.title}</span></>;
+            const label = <><Icon className="size-3.5" strokeWidth={1.5} aria-hidden="true" /><span>{p.title || TAB_LABELS[p.key]}</span></>;
             if (central && knownPage) {
               const key = p.key as StaticPageKey;
               return <a key={key} ref={el => { tabRefs.current[key] = el; }} href={pathForView('static_page', { staticPageKey: key })}
@@ -197,7 +174,7 @@ export const StaticPageView: React.FC<{ onBack: () => void; embedded?: boolean }
         {!loadError && !pages && (
           <RouteLoading label="در حال بارگذاری راهنمای خرید…" />
         )}
-        {!loadError && pages && !activePage && <p className={`${card} p-5 text-sm`}>هنوز راهنمایی برای نمایش ثبت نشده است.</p>}
+        {!loadError && pages && !activePage && <p className={`${card} p-5 text-sm`}>این صفحه در حال حاضر منتشر نشده است.</p>}
         {!loadError && pages && activePage && activePage.key === 'faq' && renderFaq(activePage.content)}
         {!loadError && pages && activePage && activePage.key !== 'faq' && renderParagraphs(activePage.content)}
       </div>

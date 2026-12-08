@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,56 @@ import (
 // completed/transfer_confirmed payout_requests (Team 02, D32).
 
 // --- banners (D15) ----------------------------------------------------------
+
+type adminBannerUpdate struct {
+	Title     string     `json:"title"`
+	Subtitle  string     `json:"subtitle"`
+	ImageURL  string     `json:"imageUrl"`
+	LinkURL   string     `json:"linkUrl"`
+	Position  string     `json:"position"`
+	SortOrder int        `json:"sortOrder"`
+	IsActive  bool       `json:"isActive"`
+	StartsAt  *time.Time `json:"startsAt"`
+	EndsAt    *time.Time `json:"endsAt"`
+}
+
+func validBannerAddress(raw string, allowAnchor bool) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.User != nil || strings.Contains(raw, "\\") {
+		return false
+	}
+	if allowAnchor && strings.HasPrefix(raw, "#") {
+		return parsed.Fragment != ""
+	}
+	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
+		return parsed.Host == ""
+	}
+	return (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Hostname() != ""
+}
+
+func validateAdminBanner(w http.ResponseWriter, banner *adminBannerUpdate) bool {
+	banner.Title = strings.TrimSpace(banner.Title)
+	banner.ImageURL = strings.TrimSpace(banner.ImageURL)
+	banner.LinkURL = strings.TrimSpace(banner.LinkURL)
+	var message string
+	switch {
+	case banner.Title == "" || len([]rune(banner.Title)) > 200:
+		message = "عنوان بنر را با حداکثر ۲۰۰ نویسه وارد کنید."
+	case !validBannerAddress(banner.ImageURL, false):
+		message = "نشانی تصویر باید یک مسیر سایت یا نشانی معتبر وب باشد."
+	case banner.LinkURL != "" && (!validBannerAddress(banner.LinkURL, true) || len([]rune(banner.LinkURL)) > 500):
+		message = "نشانی مقصد بنر معتبر نیست."
+	case banner.Position != "hero" && banner.Position != "secondary" && banner.Position != "promo" && banner.Position != "tile":
+		message = "جایگاه نمایش بنر معتبر نیست."
+	case banner.StartsAt != nil && banner.EndsAt != nil && !banner.StartsAt.Before(*banner.EndsAt):
+		message = "زمان پایان نمایش باید بعد از زمان شروع باشد."
+	}
+	if message == "" {
+		return true
+	}
+	t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": message})
+	return false
+}
 
 func handleT01AdminBanners(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	if t01DBNil(w, db) {
@@ -64,35 +115,23 @@ func handleT01AdminBanners(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"banners": out})
 	case http.MethodPost:
-		var req struct {
-			Title     string `json:"title"`
-			Subtitle  string `json:"subtitle"`
-			ImageURL  string `json:"imageUrl"`
-			LinkURL   string `json:"linkUrl"`
-			Position  string `json:"position"`
-			SortOrder int    `json:"sortOrder"`
-			IsActive  *bool  `json:"isActive"`
-		}
+		req := adminBannerUpdate{Position: "hero", IsActive: true}
+		r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 		if !t01DecodeJSON(w, r, &req) {
-			return
-		}
-		if strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.ImageURL) == "" {
-			http.Error(w, `{"error":"title and imageUrl are required"}`, http.StatusBadRequest)
 			return
 		}
 		if req.Position == "" {
 			req.Position = "hero"
 		}
-		active := true
-		if req.IsActive != nil {
-			active = *req.IsActive
+		if !validateAdminBanner(w, &req) {
+			return
 		}
 		id := uuid.NewString()
 		if _, err := db.ExecContext(r.Context(),
-			`INSERT INTO banners (id, title, subtitle, image_url, link_url, position, sort_order, is_active)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			`INSERT INTO banners (id, title, subtitle, image_url, link_url, position, sort_order, is_active, starts_at, ends_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
 			id, req.Title, nullIfEmpty(req.Subtitle), req.ImageURL, nullIfEmpty(req.LinkURL),
-			req.Position, req.SortOrder, active); err != nil {
+			req.Position, req.SortOrder, req.IsActive, req.StartsAt, req.EndsAt); err != nil {
 			writeInternalError(w, err)
 			return
 		}
@@ -114,15 +153,36 @@ func handleT01AdminBannerByID(w http.ResponseWriter, r *http.Request, db *sql.DB
 		return
 	}
 	ctx := r.Context()
+	if _, err := uuid.Parse(id); err != nil {
+		t01WriteJSON(w, http.StatusNotFound, map[string]string{"error": "بنر پیدا نشد."})
+		return
+	}
 	switch r.Method {
-	case http.MethodGet:
-		var title, imageURL, position string
-		var subtitle, linkURL sql.NullString
-		var sortOrder int
-		var isActive bool
-		err := db.QueryRowContext(ctx,
-			`SELECT title, subtitle, image_url, link_url, position, sort_order, is_active
-			FROM banners WHERE id = $1`, id).Scan(&title, &subtitle, &imageURL, &linkURL, &position, &sortOrder, &isActive)
+	case http.MethodGet, http.MethodPut, http.MethodPatch:
+		var banner adminBannerUpdate
+		var patch json.RawMessage
+		if r.Method != http.MethodGet {
+			r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+			if !t01DecodeJSON(w, r, &patch) {
+				return
+			}
+		}
+		query := `SELECT title, COALESCE(subtitle, ''), image_url, COALESCE(link_url, ''), position, sort_order, is_active, starts_at, ends_at FROM banners WHERE id = $1`
+		var row *sql.Row
+		var tx *sql.Tx
+		if r.Method == http.MethodGet {
+			row = db.QueryRowContext(ctx, query, id)
+		} else {
+			var err error
+			tx, err = db.BeginTx(ctx, nil)
+			if err != nil {
+				writeInternalError(w, err)
+				return
+			}
+			defer tx.Rollback()
+			row = tx.QueryRowContext(ctx, query+` FOR UPDATE`, id)
+		}
+		err := row.Scan(&banner.Title, &banner.Subtitle, &banner.ImageURL, &banner.LinkURL, &banner.Position, &banner.SortOrder, &banner.IsActive, &banner.StartsAt, &banner.EndsAt)
 		if err == sql.ErrNoRows {
 			http.Error(w, `{"error":"Banner not found"}`, http.StatusNotFound)
 			return
@@ -131,36 +191,31 @@ func handleT01AdminBannerByID(w http.ResponseWriter, r *http.Request, db *sql.DB
 			writeInternalError(w, err)
 			return
 		}
-		t01WriteJSON(w, http.StatusOK, map[string]interface{}{
-			"id": id, "title": title, "subtitle": subtitle.String, "imageUrl": imageURL,
-			"linkUrl": linkURL.String, "position": position, "sortOrder": sortOrder, "isActive": isActive,
-		})
-	case http.MethodPut, http.MethodPatch:
-		var req map[string]json.RawMessage
-		if !t01DecodeJSON(w, r, &req) {
+		if r.Method == http.MethodGet {
+			t01WriteJSON(w, http.StatusOK, struct {
+				ID string `json:"id"`
+				adminBannerUpdate
+			}{ID: id, adminBannerUpdate: banner})
 			return
 		}
-		// Partial update over the allowlisted banner columns.
-		cols := map[string]string{
-			"title": "title", "subtitle": "subtitle", "imageUrl": "image_url",
-			"linkUrl": "link_url", "position": "position", "sortOrder": "sort_order", "isActive": "is_active",
+		decoder := json.NewDecoder(strings.NewReader(string(patch)))
+		decoder.DisallowUnknownFields()
+		if len(patch) == 0 || patch[0] != '{' || decoder.Decode(&banner) != nil {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "اطلاعات ویرایش بنر معتبر نیست."})
+			return
 		}
-		for k, raw := range req {
-			col, ok := cols[k]
-			if !ok {
-				http.Error(w, `{"error":"Unknown banner field"}`, http.StatusBadRequest)
-				return
-			}
-			var v interface{}
-			if err := json.Unmarshal(raw, &v); err != nil {
-				http.Error(w, `{"error":"Invalid banner field"}`, http.StatusBadRequest)
-				return
-			}
-			if _, err := db.ExecContext(ctx,
-				"UPDATE banners SET "+col+" = $1, updated_at = NOW() WHERE id = $2", v, id); err != nil {
-				writeInternalError(w, err)
-				return
-			}
+		if !validateAdminBanner(w, &banner) {
+			return
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE banners SET title=$2, subtitle=$3, image_url=$4, link_url=$5,
+			position=$6, sort_order=$7, is_active=$8, starts_at=$9, ends_at=$10, updated_at=NOW() WHERE id=$1`,
+			id, banner.Title, nullIfEmpty(banner.Subtitle), banner.ImageURL, nullIfEmpty(banner.LinkURL), banner.Position, banner.SortOrder, banner.IsActive, banner.StartsAt, banner.EndsAt); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			writeInternalError(w, err)
+			return
 		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "id": id})
 	case http.MethodDelete:
@@ -260,35 +315,23 @@ func handleT01AdminHomepageSectionByID(w http.ResponseWriter, r *http.Request, d
 		if !t01DecodeJSON(w, r, &req) {
 			return
 		}
-		if req.SectionType != "" {
-			if _, err := db.ExecContext(ctx, `UPDATE homepage_sections SET section_type = $1, updated_at = NOW() WHERE id = $2`, req.SectionType, id); err != nil {
-				writeInternalError(w, err)
-				return
-			}
-		}
-		if req.Title != nil {
-			if _, err := db.ExecContext(ctx, `UPDATE homepage_sections SET title = $1, updated_at = NOW() WHERE id = $2`, *req.Title, id); err != nil {
-				writeInternalError(w, err)
-				return
-			}
-		}
+		var config *string
 		if len(req.Config) > 0 {
-			if _, err := db.ExecContext(ctx, `UPDATE homepage_sections SET config = $1::jsonb, updated_at = NOW() WHERE id = $2`, string(req.Config), id); err != nil {
-				writeInternalError(w, err)
-				return
-			}
+			value := string(req.Config)
+			config = &value
 		}
-		if req.SortOrder != nil {
-			if _, err := db.ExecContext(ctx, `UPDATE homepage_sections SET sort_order = $1, updated_at = NOW() WHERE id = $2`, *req.SortOrder, id); err != nil {
-				writeInternalError(w, err)
-				return
-			}
+		res, err := db.ExecContext(ctx, `UPDATE homepage_sections SET
+			section_type = COALESCE(NULLIF($2, ''), section_type),
+			title = COALESCE($3, title), config = COALESCE($4::jsonb, config),
+			sort_order = COALESCE($5, sort_order), is_active = COALESCE($6, is_active), updated_at = NOW()
+			WHERE id = $1`, id, req.SectionType, req.Title, config, req.SortOrder, req.IsActive)
+		if err != nil {
+			writeInternalError(w, err)
+			return
 		}
-		if req.IsActive != nil {
-			if _, err := db.ExecContext(ctx, `UPDATE homepage_sections SET is_active = $1, updated_at = NOW() WHERE id = $2`, *req.IsActive, id); err != nil {
-				writeInternalError(w, err)
-				return
-			}
+		if count, _ := res.RowsAffected(); count == 0 {
+			t01WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Section not found"})
+			return
 		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "id": id})
 	case http.MethodDelete:
@@ -317,40 +360,51 @@ func handleT01AdminHomepageSectionsReorder(w http.ResponseWriter, r *http.Reques
 	if !t01MethodOnly(w, r, http.MethodPut, http.MethodPost) || t01DBNil(w, db) {
 		return
 	}
+	type position struct {
+		ID        string `json:"id"`
+		SortOrder int    `json:"sortOrder"`
+	}
 	var body struct {
-		Order    []string `json:"order"`
-		Sections []struct {
-			ID        string `json:"id"`
-			SortOrder int    `json:"sortOrder"`
-		} `json:"sections"`
+		Order    []string   `json:"order"`
+		Sections []position `json:"sections"`
 	}
 	if !t01DecodeJSON(w, r, &body) {
 		return
 	}
-	ctx := r.Context()
+	positions := body.Sections
 	if len(body.Order) > 0 {
+		positions = make([]position, len(body.Order))
 		for i, id := range body.Order {
-			if _, err := db.ExecContext(ctx,
-				`UPDATE homepage_sections SET sort_order = $1, updated_at = NOW() WHERE id = $2`, (i+1)*10, id); err != nil {
-				writeInternalError(w, err)
-				return
-			}
+			positions[i] = position{ID: id, SortOrder: (i + 1) * 10}
 		}
-		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "updated": len(body.Order)})
+	}
+	if len(positions) == 0 {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "order or sections is required"})
 		return
 	}
-	if len(body.Sections) > 0 {
-		for _, s := range body.Sections {
-			if _, err := db.ExecContext(ctx,
-				`UPDATE homepage_sections SET sort_order = $1, updated_at = NOW() WHERE id = $2`, s.SortOrder, s.ID); err != nil {
-				writeInternalError(w, err)
-				return
-			}
-		}
-		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "updated": len(body.Sections)})
+	ctx := r.Context()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		writeInternalError(w, err)
 		return
 	}
-	http.Error(w, `{"error":"order or sections is required"}`, http.StatusBadRequest)
+	defer tx.Rollback()
+	for _, section := range positions {
+		res, err := tx.ExecContext(ctx, `UPDATE homepage_sections SET sort_order = $1, updated_at = NOW() WHERE id = $2`, section.SortOrder, section.ID)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if count, _ := res.RowsAffected(); count == 0 {
+			t01WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Section not found"})
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "updated": len(positions)})
 }
 
 // handleT01AdminHomepageSectionsHistory serves GET
@@ -415,6 +469,12 @@ func handleT01AdminSiteContent(w http.ResponseWriter, r *http.Request, db *sql.D
 			http.Error(w, `{"error":"content or key+value is required"}`, http.StatusBadRequest)
 			return
 		}
+		tx, err := db.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		defer tx.Rollback()
 		for k, v := range flat {
 			valueType := "text"
 			if body.Key != "" && body.Type != "" {
@@ -422,22 +482,18 @@ func handleT01AdminSiteContent(w http.ResponseWriter, r *http.Request, db *sql.D
 			} else if strings.HasPrefix(v, "{") || strings.HasPrefix(v, "[") {
 				valueType = "json"
 			} else if v == "true" || v == "false" {
-				// Keep the stored type for known boolean keys; new
-				// keys default to text unless the caller says otherwise.
-				if _, err := db.ExecContext(r.Context(),
-					`INSERT INTO site_content (key, value, value_type) VALUES ($1, $2, 'boolean')
-					ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`, k, v); err != nil {
-					writeInternalError(w, err)
-					return
-				}
-				continue
+				valueType = "boolean"
 			}
-			if _, err := db.ExecContext(r.Context(),
+			if _, err := tx.ExecContext(r.Context(),
 				`INSERT INTO site_content (key, value, value_type) VALUES ($1, $2, $3)
 				ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`, k, v, valueType); err != nil {
 				writeInternalError(w, err)
 				return
 			}
+		}
+		if err := tx.Commit(); err != nil {
+			writeInternalError(w, err)
+			return
 		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "updated": len(flat)})
 	default:
@@ -523,31 +579,21 @@ func handleT01AdminStaticPageByKey(w http.ResponseWriter, r *http.Request, db *s
 		if !t01DecodeJSON(w, r, &req) {
 			return
 		}
-		if req.Title != nil {
-			if _, err := db.ExecContext(ctx, `UPDATE static_pages SET title = $1, updated_at = NOW() WHERE key = $2`, *req.Title, key); err != nil {
-				writeInternalError(w, err)
-				return
-			}
+		var updatedKey string
+		err := db.QueryRowContext(ctx, `UPDATE static_pages
+			SET title = COALESCE($1, title), content = COALESCE($2, content),
+			    sort_order = COALESCE($3, sort_order), is_active = COALESCE($4, is_active),
+			    updated_at = NOW()
+			WHERE key = $5 RETURNING key`, req.Title, req.Content, req.SortOrder, req.IsActive, key).Scan(&updatedKey)
+		if err == sql.ErrNoRows {
+			t01WriteJSON(w, http.StatusNotFound, map[string]string{"error": "صفحه برای ویرایش پیدا نشد."})
+			return
 		}
-		if req.Content != nil {
-			if _, err := db.ExecContext(ctx, `UPDATE static_pages SET content = $1, updated_at = NOW() WHERE key = $2`, *req.Content, key); err != nil {
-				writeInternalError(w, err)
-				return
-			}
+		if err != nil {
+			writeInternalError(w, err)
+			return
 		}
-		if req.SortOrder != nil {
-			if _, err := db.ExecContext(ctx, `UPDATE static_pages SET sort_order = $1, updated_at = NOW() WHERE key = $2`, *req.SortOrder, key); err != nil {
-				writeInternalError(w, err)
-				return
-			}
-		}
-		if req.IsActive != nil {
-			if _, err := db.ExecContext(ctx, `UPDATE static_pages SET is_active = $1, updated_at = NOW() WHERE key = $2`, *req.IsActive, key); err != nil {
-				writeInternalError(w, err)
-				return
-			}
-		}
-		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "key": key})
+		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "key": updatedKey})
 	case http.MethodDelete:
 		res, err := db.ExecContext(ctx, `DELETE FROM static_pages WHERE key = $1`, key)
 		if err != nil {
@@ -728,9 +774,10 @@ func handleT01AdminTicketReply(w http.ResponseWriter, r *http.Request, db *sql.D
 		writeSupportError(w, err)
 		return
 	}
-	if _, err := tx.ExecContext(ctx,
+	message := staffSupportMessage{Body: req.Body, IsInternal: req.IsInternal}
+	if err := tx.QueryRowContext(ctx,
 		`INSERT INTO support_ticket_messages (ticket_id, author_user_id, body, is_internal)
-		VALUES ($1, $2::uuid, $3, $4)`, ticketID, author, req.Body, req.IsInternal); err != nil {
+		VALUES ($1, $2::uuid, $3, $4) RETURNING id,created_at`, ticketID, author, req.Body, req.IsInternal).Scan(&message.ID, &message.CreatedAt); err != nil {
 		writeInternalError(w, err)
 		return
 	}
@@ -742,7 +789,7 @@ func handleT01AdminTicketReply(w http.ResponseWriter, r *http.Request, db *sql.D
 	// when an admin replied, admins when the requester replied.
 	// Internal notes notify nobody. (The false SMS copy is W3's.)
 	repository.NotifyTicketReply(r.Context(), db, ticketID, author, req.IsInternal, req.Body)
-	t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "ticketId": ticketID, "status": status})
+	t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "ticketId": ticketID, "status": status, "message": message})
 }
 
 func handleT01AdminReviewByID(w http.ResponseWriter, r *http.Request, db *sql.DB, id string) {
@@ -1064,9 +1111,9 @@ func handleT01AdminCallbackRetries(w http.ResponseWriter, r *http.Request, db *s
 			"orderNumber": orderNumber.String, "attemptCount": attemptCount,
 			"maxAttempts": maxAttempts, "status": status, "lastError": lastError,
 			"nextRetryAt": nextRetry.Format(time.RFC3339),
-			"createdAt": created.Format(time.RFC3339),
-			"updatedAt": updated.Format(time.RFC3339),
-			"resolvedAt": t01NullTime(resolved),
+			"createdAt":   created.Format(time.RFC3339),
+			"updatedAt":   updated.Format(time.RFC3339),
+			"resolvedAt":  t01NullTime(resolved),
 			"eventStatus": eventStatus.String, "eventError": eventErr.String,
 			"eventRetryCount": eventRetryCount.Int32,
 			"eventReceivedAt": t01NullTime(eventReceived),

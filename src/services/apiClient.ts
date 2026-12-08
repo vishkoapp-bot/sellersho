@@ -105,7 +105,7 @@ export async function apiRequest<T>(
   const { auth = false, headers = {}, timeout = DEFAULT_TIMEOUT_MS, ...rest } = options;
 
   const reqHeaders: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(rest.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     ...(headers as Record<string, string>),
   };
   const requestGeneration = tokenStore.getGeneration();

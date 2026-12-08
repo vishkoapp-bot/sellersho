@@ -4,7 +4,7 @@ package repository
 //
 // Everything Tapin-shaped that needs the database lives here so the
 // HTTP handlers stay thin: the platform box catalogue (tapin_boxes,
-// migration 202611050008 — Tapin's API has no boxes endpoint), the
+// migration 202611050008), the
 // platform default box id, a supplier's stored Tapin credentials and
 // origin warehouse geo ids, the destination name -> Tapin geo code
 // resolution over tapin_geo_snapshots, and the Tapin registration
@@ -49,6 +49,30 @@ func (r *TapinRepository) WithTokenCipher(c *tapin.TokenCipher) *TapinRepository
 }
 
 // --- Box catalogue -------------------------------------------------
+
+// GetPlatformPostCatalogueCredentials reads an encrypted platform credential
+// pair for use only in a server-side Post call.
+func (r *TapinRepository) GetPlatformPostCatalogueCredentials(ctx context.Context) (shopID, token string, err error) {
+	var shop, storedToken sql.NullString
+	err = r.db.QueryRowContext(ctx, `SELECT tapin_platform_shop_id, tapin_platform_token
+		FROM platform_settings WHERE id = 1`).Scan(&shop, &storedToken)
+	if err == sql.ErrNoRows {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	shopID = strings.TrimSpace(shop.String)
+	stored := strings.TrimSpace(storedToken.String)
+	if shopID == "" || stored == "" {
+		return "", "", nil
+	}
+	token, err = r.tokenCipher.DecryptToken(stored)
+	if err != nil {
+		return "", "", err
+	}
+	return shopID, strings.TrimSpace(token), nil
+}
 
 // ListBoxes returns the whole catalogue, inactive rows included
 // (admin view), ordered for display.

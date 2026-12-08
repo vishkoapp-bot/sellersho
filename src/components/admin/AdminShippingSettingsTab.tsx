@@ -20,7 +20,11 @@ export const AdminShippingSettingsTab: React.FC = () => {
   const [busy, setBusy] = useState(true);
 
   const applySettings = useCallback((settings: ShippingSettingsDto) => {
-    const { supplierReturnPostalCharge, defaultItemWeightGrams } = settings;
+    const { supplierReturnPostalCharge, defaultItemWeightGrams } = settings ?? {};
+    if ((supplierReturnPostalCharge !== null && (!Number.isSafeInteger(supplierReturnPostalCharge) || supplierReturnPostalCharge < 0)) ||
+        !Number.isSafeInteger(defaultItemWeightGrams) || defaultItemWeightGrams < 1) {
+      throw new Error('پاسخ تنظیمات حمل‌ونقل کامل دریافت نشد.');
+    }
     setSavedCharge(supplierReturnPostalCharge);
     setCharge(supplierReturnPostalCharge === null ? '' : formatPrice(supplierReturnPostalCharge));
     setWeight(String(defaultItemWeightGrams));
@@ -31,8 +35,8 @@ export const AdminShippingSettingsTab: React.FC = () => {
     setError('');
     try {
       applySettings(await adminApi.getShippingSettings());
-    } catch {
-      setError('دریافت تنظیمات حمل‌ونقل انجام نشد.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'دریافت تنظیمات حمل‌ونقل انجام نشد.');
     } finally {
       setBusy(false);
     }
@@ -49,9 +53,8 @@ export const AdminShippingSettingsTab: React.FC = () => {
     try {
       applySettings(await adminApi.saveShippingSettings(payload));
       setNotice('تنظیمات حمل‌ونقل ذخیره شد.');
-      await load();
-    } catch {
-      setError('ذخیره تنظیمات ناموفق بود.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'ذخیره تنظیمات ناموفق بود.');
     } finally {
       setBusy(false);
     }
@@ -78,12 +81,14 @@ export const AdminShippingSettingsTab: React.FC = () => {
 
   return (
     <section className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-extrabold">تنظیمات حمل‌ونقل</h2>
-        <button type="button" onClick={() => void load()} disabled={busy} className="rounded-lg border p-2 disabled:opacity-50" aria-label="به‌روزرسانی" title="به‌روزرسانی">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-extrabold">تعرفهٔ مرجوعی و وزن پیش‌فرض</h2>
+        <button type="button" onClick={() => { setNotice(''); void load(); }} disabled={busy} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-bold disabled:opacity-50">
           <RefreshCw className="h-4 w-4" strokeWidth={1.5} />
+          به‌روزرسانی
         </button>
       </div>
+      {busy && <p role="status" className="text-sm text-slate-600">{savedCharge === undefined ? 'در حال دریافت تنظیمات…' : 'در حال پردازش تنظیمات…'}</p>}
       {notice && <div role="status" className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-700">{notice}</div>}
       <form onSubmit={handleSubmit} className="rounded-xl border bg-white p-4">
         <fieldset disabled={busy || savedCharge === undefined} className="space-y-3">
@@ -95,7 +100,7 @@ export const AdminShippingSettingsTab: React.FC = () => {
                 value={charge}
                 onChange={(event) => setCharge(event.target.value)}
                 inputMode="numeric"
-                className="mt-1 w-full rounded-lg border p-2 text-xs"
+                className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-2.5 text-base"
                 aria-describedby="shipping-postal-charge-help"
                 dir="ltr"
               />
@@ -117,20 +122,21 @@ export const AdminShippingSettingsTab: React.FC = () => {
               value={weight}
               onChange={(event) => setWeight(event.target.value)}
               inputMode="numeric"
-              className="mt-1 w-full rounded-lg border p-2 text-xs"
+              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-2.5 text-base"
               dir="ltr"
             />
           </label>
           <div className="flex flex-wrap gap-2">
-            <button type="submit" className="rounded-lg bg-teal-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
+            <button type="submit" className="min-h-11 rounded-lg bg-brand-deep px-4 text-sm font-bold text-white disabled:opacity-50">
               ذخیره تنظیمات
             </button>
             <button
               type="button"
-              onClick={() => void save({ supplierReturnPostalCharge: null })}
-              className="rounded-lg border px-4 py-2 text-xs font-bold disabled:opacity-50"
+              disabled={charge === ''}
+              onClick={() => { setCharge(''); setNotice(''); }}
+              className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-bold disabled:opacity-50"
             >
-              پاک‌کردن (بازگرداندن به حالت تعیین‌نشده)
+              خالی کردن هزینهٔ مرجوعی
             </button>
           </div>
         </fieldset>

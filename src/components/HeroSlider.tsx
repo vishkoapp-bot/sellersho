@@ -13,7 +13,7 @@ export function campaignAddress(banner: ApiBanner) {
   return null;
 }
 
-export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary' }> = ({ position = 'hero' }) => {
+export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary'; sectionTitle?: string; limit?: number }> = ({ position = 'hero', sectionTitle, limit }) => {
   const { openCatalogCategory, toPersianDigits, categories } = useStore();
   const [banners, setBanners] = useState<ApiBanner[]>([]);
   const [index, setIndex] = useState(0);
@@ -23,16 +23,16 @@ export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary' }> = ({ posi
     bannersApi.getBanners(position)
       .then(list => {
         if (cancelled) return;
-        setBanners(list.filter(position === 'hero' ? banner => !!banner.imageUrl?.trim() : isUsableBanner));
+        setBanners(list.filter(position === 'hero' ? banner => !!banner.imageUrl?.trim() : isUsableBanner).slice(0, position === 'secondary' ? limit : undefined));
         setIndex(0);
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [position]);
+  }, [position, limit]);
 
   const banner = banners[index];
   const title = cleanBannerTitle(banner?.title);
-  const editorialHero = position === 'hero' && title && banner?.imageUrl.startsWith('/static/uploads/banners/selersho-editorial-');
+  const editorialHero = position === 'hero' && !!title;
   const address = banner ? campaignAddress(banner) : null;
   const categorySlug = categories.find(category => title && category.title === title)?.slug ?? 'all';
   const hasCampaignAction = address ? address !== pathForView('catalog') : categorySlug !== 'all';
@@ -67,7 +67,7 @@ export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary' }> = ({ posi
             دیدن پیشنهاد <ArrowLeft size={16} />
           </span>}
         </div>}
-        {hasCampaignAction && <a className="central-hero-link" href={address || pathForView('catalog', { categorySlug })}
+        {(address || hasCampaignAction) && <a className="central-hero-link" href={address || pathForView('catalog', { categorySlug })}
           aria-label={title ? `مشاهده پیشنهاد: ${title}` : 'مشاهده پیشنهاد'}
           onClick={address ? undefined : event => followStoreLink(event, () => openCatalogCategory(categorySlug))} />}
         {controls}
@@ -78,9 +78,10 @@ export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary' }> = ({ posi
   if (!banner) return null;
 
   return (
-    <section className="central-campaign" aria-label="پیشنهادهای فروشگاه" data-testid="slider-banner">
+    <section className="central-campaign" aria-label={sectionTitle || 'پیشنهادهای فروشگاه'} data-testid="slider-banner">
       <div className="central-campaign-copy">
-        {title && <h2>{title}</h2>}
+        {(sectionTitle || title) && <h2>{sectionTitle || title}</h2>}
+        {sectionTitle && title && <p>{title}</p>}
         {banner.subtitle && <p>{banner.subtitle}</p>}
         <a href={address || pathForView('catalog', { categorySlug })}
           onClick={address ? undefined : event => followStoreLink(event, () => openCatalogCategory(categorySlug))}>

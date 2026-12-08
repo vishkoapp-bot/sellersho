@@ -217,11 +217,8 @@ func (h *SupplierHandlers) HandleDeleteTapinSettings(w http.ResponseWriter, r *h
 }
 
 // GET /api/v1/supplier/tapin/boxes (D11, gaps 1-3).
-// Tapin's API has NO boxes endpoint (verified against Tapin's
-// official Tipax guide — the capture in ~/workspace/tapin-spec), so
-// the box catalogue is platform-managed (tapin_boxes, migration
-// 202611050008): this returns the active catalogue plus the
-// platform default box id the client pre-selects.
+// Returns the active platform catalogue (tapin_boxes) and its default ID
+// for use in the local packing selection attached to Tipax shipments.
 func (h *SupplierHandlers) HandleTapinBoxes(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if _, ok := supplierLiveParitySupplierID(w, r, h); !ok {

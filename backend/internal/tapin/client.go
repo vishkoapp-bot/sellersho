@@ -1,11 +1,7 @@
 // Package tapin is the client for Tapin's upstream API
-// (https://api.tapin.ir), built ONLY from contracts captured in
-// Tapin's official Tipax implementation guide — see
-// ~/workspace/tapin-spec/tapin-contract-capture.md for the verbatim
-// evidence (page-cited). The Post (irpost) service contract is NOT
-// published in that guide, so this package deliberately has no Post
-// methods: callers must keep Post behind an explicit stub until the
-// panel's یکپارچه‌سازی ← وب سرویس material is captured.
+// (https://api.tapin.ir). The Tipax methods follow the official Tipax
+// guide. The read-only Post packing box catalogue follows the separate
+// Post order documentation at https://docs.tapin.ir/Orders/CreateOrder/#_5.
 //
 // Every upstream method answers with the envelope
 // { "returns": { "status": <int>, "message": <string> },
@@ -167,7 +163,7 @@ var sharedHTTP = func() *http.Client {
 
 func safeReadPath(path string) bool {
 	switch path {
-	case "/api/v4/tipax/public/user/order/options/", "/api/v4/tipax/public/user/order/check-price/", "/api/v4/tipax/public/user/order/filter/":
+	case "/api/v4/tipax/public/user/order/options/", "/api/v4/tipax/public/user/order/check-price/", "/api/v4/tipax/public/user/order/filter/", postPackingBoxesPath:
 		return true
 	}
 	return false
@@ -215,13 +211,18 @@ func (c *Client) Call(ctx context.Context, token, path string, payload interface
 		return nil, fmt.Errorf("tapin: encode request: %w", err)
 	}
 	safe := safeReadPath(path)
+	authorization := authorizationHeader(token)
+	if path == postPackingBoxesPath {
+		// The Post API takes the Authorization value as issued by its panel.
+		authorization = strings.TrimSpace(token)
+	}
 	reply, err := sharedBudget.Do(ctx, c.http, func(callCtx context.Context) (*http.Request, error) {
 		req, err := http.NewRequestWithContext(callCtx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
 		if err != nil {
 			return nil, err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", authorizationHeader(token))
+		req.Header.Set("Authorization", authorization)
 		// OBS-01 D-09: propagate the request correlation ID so a slow
 		// request can be followed into the provider call. Empty when
 		// the caller runs outside an HTTP request (background jobs
@@ -251,8 +252,13 @@ func (c *Client) Call(ctx context.Context, token, path string, payload interface
 		}
 		return nil, err
 	}
-	if !IsSuccessStatus(int(*env.Returns.Status)) {
-		return nil, &UpstreamError{Status: int(*env.Returns.Status), Message: env.Returns.Message}
+	status := int(*env.Returns.Status)
+	success := IsSuccessStatus(status)
+	if path == postPackingBoxesPath {
+		success = status == http.StatusOK
+	}
+	if !success {
+		return nil, &UpstreamError{Status: status, Message: env.Returns.Message}
 	}
 	return env.Entries, nil
 }

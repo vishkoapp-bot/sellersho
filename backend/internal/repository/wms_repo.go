@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -171,21 +172,28 @@ func (r *WMSRepository) GetBins(ctx context.Context) ([]WarehouseBin, error) {
 	return bins, rows.Err()
 }
 
+var ErrInvalidBinCapacity = errors.New("invalid bin capacity")
+var ErrBinCapacityBelowUsage = errors.New("bin capacity below occupied or reserved usage")
+
 func (r *WMSRepository) UpdateBinCapacity(ctx context.Context, binCode, actor string, capacityVolume, maxWeight int64, verify bool) error {
-	if capacityVolume <= 0 {
-		return fmt.Errorf("capacity volume must be positive")
+	if capacityVolume <= 0 || maxWeight < 0 || (verify && maxWeight == 0) {
+		return ErrInvalidBinCapacity
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	var occupied, reserved int64
-	if err := tx.QueryRowContext(ctx, `SELECT occupied_volume_cm3,COALESCE((SELECT SUM(volume_cm3) FROM putaway_capacity_reservations r WHERE r.bin_code=$1 AND r.status='active'),0) FROM warehouse_bins WHERE bin_code=$1 FOR UPDATE`, binCode).Scan(&occupied, &reserved); err != nil {
+	var occupied, occupiedWeight, reserved, reservedWeight int64
+	if err := tx.QueryRowContext(ctx, `SELECT occupied_volume_cm3,occupied_weight_grams FROM warehouse_bins WHERE bin_code=$1 FOR UPDATE`, binCode).Scan(&occupied, &occupiedWeight); err != nil {
 		return err
 	}
-	if capacityVolume < occupied+reserved {
-		return fmt.Errorf("capacity cannot be below occupied and reserved volume")
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(volume_cm3),0),COALESCE(SUM(weight_grams),0)
+		FROM putaway_capacity_reservations WHERE bin_code=$1 AND status='active'`, binCode).Scan(&reserved, &reservedWeight); err != nil {
+		return err
+	}
+	if capacityVolume-occupied < reserved || (maxWeight > 0 && maxWeight-occupiedWeight < reservedWeight) {
+		return ErrBinCapacityBelowUsage
 	}
 	status := "unverified"
 	if verify {

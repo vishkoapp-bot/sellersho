@@ -1,6 +1,6 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CLASSIFICATION_LABELS,
@@ -11,7 +11,7 @@ import {
   formatSignedDifference,
   nextStepForRow,
 } from './HistoricalReconciliationReviewTab';
-import type { HistoricalInventoryReportRow } from '../../services/adminApi';
+import { historicalReviewApi, type HistoricalInventoryReportRow } from '../../services/adminApi';
 
 // The tab is read-only and its backend suggestedAction is one constant
 // English string for every row ("manual review; no automatic mutation"),
@@ -63,22 +63,41 @@ const row = (overrides: Partial<HistoricalInventoryReportRow> = {}): HistoricalI
   ...overrides,
 });
 
+it('rejects an incomplete report and validates full details without requiring detail lists on summaries', async () => {
+  const fetch = mock.method(globalThis, 'fetch', async () => Response.json({}));
+  try {
+    await assert.rejects(historicalReviewApi.report(), /گزارش تطبیق کامل دریافت نشد/);
+    const summary = { ...row(), evidenceIds: undefined, locationBreakdown: undefined };
+    fetch.mock.mockImplementation(async () => Response.json({ rows: [summary], total: 1, hasMore: false }));
+    const page = await historicalReviewApi.report();
+    assert.deepEqual(page.rows[0].locationBreakdown, []);
+    fetch.mock.mockImplementation(async () => Response.json(summary));
+    await assert.rejects(historicalReviewApi.row('prod-1'), /شواهد پرونده تطبیق کامل دریافت نشد/);
+  } finally { fetch.mock.restore(); }
+});
+
 describe('deriveVerdict', () => {
   it('MATCHED row with zero difference reads مطابقت دارد', () => {
     assert.equal(deriveVerdict({ difference: 0, classifications: ['MATCHED'] }).label, 'مطابقت دارد');
     assert.equal(deriveVerdict({ difference: 0, classifications: ['MATCHED'] }).key, 'matched');
   });
 
-  it('positive difference (old number higher) reads کسری', () => {
+  it('marks a positive difference without implying physical shortage', () => {
     const verdict = deriveVerdict({ difference: 3, classifications: ['QUANTITY_MISMATCH'] });
-    assert.equal(verdict.label, 'کسری');
+    assert.equal(verdict.label, 'اختلاف در عدد موجودی');
     assert.equal(verdict.key, 'shortage');
   });
 
-  it('negative difference (ledger higher) reads مازاد', () => {
+  it('marks a negative difference without implying physical surplus', () => {
     const verdict = deriveVerdict({ difference: -2, classifications: ['QUANTITY_MISMATCH'] });
-    assert.equal(verdict.label, 'مازاد');
+    assert.equal(verdict.label, 'اختلاف در عدد موجودی');
     assert.equal(verdict.key, 'surplus');
+  });
+
+  it('qualifies zero difference when the report still has unresolved evidence', () => {
+    const verdict = deriveVerdict({ difference: 0, classifications: ['EVIDENCE_INSUFFICIENT'] });
+    assert.equal(verdict.label, 'عددها برابرند، شواهد نیاز به بررسی دارد');
+    assert.notEqual(verdict.key, 'matched');
   });
 });
 
@@ -180,23 +199,18 @@ describe('HistoricalReconciliationRowCard rendering', () => {
     }
   });
 
-  it('shows the Persian numbers, verdict, standing instruction and evidence flags', () => {
+  it('prioritizes comparable quantities and links to the full evidence file', () => {
     const html = renderToStaticMarkup(
       <HistoricalReconciliationRowCard row={row()} onReview={() => undefined} />,
     );
     assert.match(html, /موجودی قدیمی/);
-    assert.match(html, /موجودی جدید \(کل\)/);
-    assert.match(html, /قابل‌فروش/);
-    assert.match(html, /موجودی فیزیکی در انبار/);
-    assert.match(html, /کسری/);
+    assert.match(html, /قابل‌فروش در دفتر انبار/);
+    assert.match(html, /اختلاف در عدد موجودی/);
     assert.match(html, /عدد قدیمی ۳ عدد بیشتر نشان می‌دهد/);
     assert.match(html, /عدد قدیمی با قابل‌فروشِ دفتر جدید نمی‌خواند/);
-    assert.match(html, /بعضی ردیف‌های دفتر تطبیق‌نیافته‌اند/);
     assert.match(html, /۲ ردیف از ۵ ردیف تطبیق‌نیافته‌اند/);
-    assert.match(html, /بررسی دستی؛ هیچ اصلاح خودکاری انجام نمی‌شود/);
-    assert.match(html, /مدرک ورود: دارد/);
-    assert.match(html, /مدرک کنترل کیفیت: ندارد/);
-    assert.match(html, /مدرک مالی: ندارد/);
+    assert.match(html, /۵ ردیف شواهد/);
+    assert.match(html, /باز کردن پرونده/);
   });
 
   it('a matched row renders مطابقت دارد with the matched explanation', () => {
@@ -219,7 +233,7 @@ describe('HistoricalReconciliationRowCard rendering', () => {
       />,
     );
     assert.match(html, /مطابقت دارد/);
-    assert.match(html, /همه‌چیز می‌خواند/);
+    assert.match(html, /بدون مغایرت در گزارش/);
     assert.doesNotMatch(html, /تطبیق‌نیافته‌اند/);
   });
 });

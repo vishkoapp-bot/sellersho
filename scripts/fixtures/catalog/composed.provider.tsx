@@ -720,6 +720,21 @@ if (hasAdmin || matrixCaps) {
     if (!pathname.startsWith('/api/v1/admin/')) return originalFetch(input, options);
     adminReads.push(pathname);
     if (pathname === '/api/v1/admin/notifications') return Response.json({ notifications: [], unreadCount: 0 });
+    if (pathname === '/api/v1/admin/banners') return Response.json({ banners: [] });
+    if (pathname === '/api/v1/admin/site-content') return Response.json({ content: {} });
+    if (pathname === '/api/v1/admin/static-pages') return Response.json({ pages: [] });
+    if (pathname === '/api/v1/admin/stores') {
+      const query = new URL(String(input), location.href).searchParams;
+      const records = [
+        { id: 'directory-active', ownerType: 'dropshipper', name: 'ویترین نمونه', slug: 'sample-shop', ownerName: 'مالک نمونه', status: 'active', createdAt: '2026-11-22T12:00:00Z' },
+        { id: 'directory-pending', ownerType: 'dropshipper', name: 'ویترین در انتظار', slug: 'pending-shop', ownerName: 'مالک دوم', status: 'pending', createdAt: '2026-11-20T12:00:00Z' },
+        { id: central.id, ownerType: 'central', name: central.name, slug: central.slug, ownerName: central.ownerName, status: 'active', createdAt: '2026-10-01T12:00:00Z' },
+      ];
+      const items = records.filter(record => (!query.get('ownerType') || record.ownerType === query.get('ownerType')) &&
+        (!query.get('status') || record.status === query.get('status')) &&
+        [record.name, record.slug, record.ownerName].some(value => value.includes(query.get('q') ?? '')));
+      return Response.json({ items, hasMore: false, limit: 30 });
+    }
     if (pathname === '/api/v1/admin/overview/leaders') return Response.json({ data: { suppliers: [], stores: [] } });
     if (pathname === '/api/v1/admin/jobs') return Response.json({ jobs: [] });
     if (pathname === '/api/v1/admin/overview/trends' || pathname === '/api/v1/admin/overview/alerts') return Response.json({ data: [] });

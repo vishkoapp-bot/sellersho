@@ -820,6 +820,10 @@ func TestTapinRegistrationSuccess(t *testing.T) {
 	if c["package_weight"] != float64(0) {
 		t.Fatalf("package_weight = %v, want 0 (goods 1000 g)", c["package_weight"])
 	}
+	if _, hasPostBoxID := c["box_id"]; hasPostBoxID || c["packing_type_id"] != float64(2) ||
+		c["length"] != float64(5) || c["width"] != float64(5) || c["height"] != float64(5) {
+		t.Fatal("Tipax registration must use its packing type and guide dimensions")
+	}
 	prods, _ := c["products"].([]any)
 	if len(prods) != 1 {
 		t.Fatalf("products = %v", c["products"])

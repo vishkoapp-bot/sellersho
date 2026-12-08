@@ -138,6 +138,12 @@ it('TestFinanceOverviewPendingFailureShowsError', () => {
   assert.match(ok, /۲ درخواست شبا/);
 });
 
+it('marks a bounded pending settlements subtotal as the first page', () => {
+  const html = renderToStaticMarkup(<PendingSettlementsCard pending={[{ amount: 2000000 }]} pendingError={false}
+    pendingLoaded pendingHasMore formatPrice={formatPrice} toPersianDigits={toPersianDigits} />);
+  assert.match(html, /درخواست شبا در صفحهٔ اول/);
+});
+
 it('TestFinanceOverviewTrendGapIsNotZero', () => {
   const html = cashCard(baseCash({
     period: {

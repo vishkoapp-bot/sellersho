@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { wmsApi, WarehouseBinDto } from '../../services/wmsApi';
-import { adminApi, TapinBoxAdminDto } from '../../services/adminApi';
+import { adminApi, TapinBoxAdminDto, TapinPostPackingBoxDto } from '../../services/adminApi';
 import { isMockMode } from '../../services/apiClient';
 import { normalizePersianText } from '../../utils/routing';
 import { Warehouse, Plus, Settings2, CheckCircle2, ShieldCheck, TrendingUp, Boxes } from 'lucide-react';
@@ -76,11 +76,14 @@ export const AdminWarehousesTab: React.FC = () => {
     setCapacityFeedback(undefined);
     setCapacityBusy(binCode);
     try {
-      await wmsApi.updateBinCapacity(binCode, {
+      const result = await wmsApi.updateBinCapacity(binCode, {
         capacityVolumeCm3: Number(draft.volume),
         maxWeightGrams: Number(draft.weight) || undefined,
         verify: draft.verify,
       });
+      if (result?.success !== true || result.binCode !== binCode || result.capacityStatus !== (draft.verify ? 'verified' : 'unverified')) {
+        throw new Error('تأیید ذخیرهٔ ظرفیت دریافت نشد.');
+      }
       setCapacityDrafts(current => {
         const next = { ...current };
         delete next[binCode];
@@ -221,7 +224,7 @@ export const AdminWarehousesTab: React.FC = () => {
                 </label>
                 <label className="space-y-1">
                   <span className="block">حداکثر وزن (گرم)</span>
-                  <input aria-label={`وزن ${binCode}`} dir="ltr" type="number" inputMode="numeric" min="0"
+                  <input aria-label={`وزن ${binCode}`} dir="ltr" type="number" inputMode="numeric" min={draft.verify ? 1 : 0} required={draft.verify}
                     value={draft.weight} onChange={event => patch({ weight: event.target.value })} className={capacityInput} />
                 </label>
                 <label className="flex min-h-11 items-center gap-2 sm:col-span-2">
@@ -447,12 +450,8 @@ export const AdminWarehousesTab: React.FC = () => {
   );
 };
 
-// AdminTapinBoxesCard edits the platform Tapin box catalogue
-// (tapin_boxes). Tapin's API exposes no boxes endpoint, so this
-// catalogue is the platform's own: suppliers pick from it when
-// registering a Tapin shipment, and the quote flow auto-picks from
-// it. The platform default box id itself lives in the Tapin platform
-// settings (tapin_default_box_id) and is shown here read-only.
+// The editable local catalogue is used for Tipax packing and quotes.
+// The live Post provider catalogue is a read-only reference.
 const AdminTapinBoxesCard: React.FC = () => {
   const { toPersianDigits } = useStore();
   const [boxes, setBoxes] = useState<TapinBoxAdminDto[]>([]);
@@ -463,6 +462,9 @@ const AdminTapinBoxesCard: React.FC = () => {
   const [saveError, setSaveError] = useState('');
   const [saved, setSaved] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [postBoxes, setPostBoxes] = useState<TapinPostPackingBoxDto[] | null>(null);
+  const [postLoading, setPostLoading] = useState(false);
+  const [postError, setPostError] = useState('');
 
   useEffect(() => {
     let mounted = true;
@@ -481,6 +483,23 @@ const AdminTapinBoxesCard: React.FC = () => {
       .finally(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; };
   }, [attempt]);
+
+  const loadPostBoxes = async () => {
+    setPostLoading(true);
+    setPostError('');
+    setPostBoxes(null);
+    try {
+      const res = await adminApi.getTapinPostPackingBoxes();
+      if (res?.success !== true || !Array.isArray(res.boxes)) {
+        throw new Error('پاسخ فهرست پست تاپین کامل دریافت نشد.');
+      }
+      setPostBoxes(res.boxes);
+    } catch (cause: unknown) {
+      setPostError(cause instanceof Error ? cause.message : 'دریافت فهرست پست تاپین انجام نشد.');
+    } finally {
+      setPostLoading(false);
+    }
+  };
 
   const patch = (idx: number, part: Partial<TapinBoxAdminDto>) => {
     setSaved(false);
@@ -520,14 +539,48 @@ const AdminTapinBoxesCard: React.FC = () => {
   return (
     <div className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-2xs space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-bold text-slate-900">جعبه‌های پستی تاپین (کاتالوگ پلتفرم)</h3>
+        <h3 className="text-sm font-bold text-slate-900">جعبه‌های پستی تاپین</h3>
         {defaultBoxId && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-800">
           جعبه پیش‌فرض پلتفرم: {toPersianDigits(defaultBoxId)}
         </span>}
       </div>
       <p className="text-[11px] leading-6 text-slate-500">
-        تاپین برای جعبه‌ها API ندارد؛ این کاتالوگ را پلتفرم نگه می‌دارد. تأمین‌کننده هنگام ثبت مرسوله تاپین از همین فهرست انتخاب می‌کند و سیستم هم بر اساس ابعاد و وزن بسته، نزدیک‌ترین جعبه را از همین‌ها پیشنهاد می‌دهد. حذف جعبه با غیرفعال‌کردن آن است تا سوابق مرسوله‌ها سالم بماند.
+        کاتالوگ محلی برای انتخاب جعبه و برآورد هزینهٔ تیپاکس در سلرشو استفاده می‌شود. برای حفظ سوابق مرسوله، جعبه‌های قدیمی را غیرفعال کنید.
       </p>
+      <section aria-labelledby="tapin-post-boxes-heading" className="space-y-2 rounded-xl border border-slate-200 p-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 id="tapin-post-boxes-heading" className="text-xs font-bold text-slate-800">پیش‌نمایش فهرست پست تاپین</h4>
+          <button type="button" onClick={() => void loadPostBoxes()} disabled={postLoading}
+            className="min-h-11 rounded-xl border border-slate-300 px-3 text-sm font-bold text-slate-700 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
+            دریافت مستقیم از تاپین
+          </button>
+        </div>
+        <p className="text-[11px] leading-6 text-slate-500">شناسه و ابعاد این بخش از سرویس پست تاپین خوانده می‌شود. این بخش فقط برای مشاهده است.</p>
+        {postLoading && <p role="status" className="text-sm text-slate-600">در حال دریافت فهرست پست تاپین…</p>}
+        {postError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800 [overflow-wrap:anywhere]">{postError}</p>}
+        {postBoxes?.length === 0 && <p role="status" className="text-sm text-slate-600">پست تاپین برای این فروشگاه جعبه‌ای برنگرداند.</p>}
+        {postBoxes && postBoxes.length > 0 && (
+          <table className="w-full table-fixed text-start text-xs">
+            <thead className="bg-slate-50 text-slate-600">
+              <tr>
+                <th scope="col" className="w-1/4 p-2 text-start">شناسه در تاپین</th>
+                <th scope="col" className="p-2 text-start">عنوان</th>
+                <th scope="col" className="w-2/5 p-2 text-start">طول × عرض × ارتفاع (سانتی‌متر)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 text-slate-800">
+              {postBoxes.map(box => (
+                <tr key={box.id}>
+                  <th scope="row" className="p-2 text-start font-medium">{toPersianDigits(String(box.id))}</th>
+                  <td className="p-2 [overflow-wrap:anywhere]"><bdi>{box.title}</bdi></td>
+                  <td className="p-2"><bdi dir="ltr">{[box.lengthCm, box.widthCm, box.heightCm]
+                    .map(cm => cm > 0 ? toPersianDigits(String(cm)) : '—').join(' × ')}</bdi></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
       {loading && <p role="status" className="text-sm text-slate-600">در حال دریافت کاتالوگ جعبه‌ها…</p>}
       {loadError && (
         <div className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
@@ -538,6 +591,7 @@ const AdminTapinBoxesCard: React.FC = () => {
       )}
       {!loading && !loadError && (
         <fieldset disabled={saving} className="min-w-0 space-y-2">
+          <legend className="text-xs font-bold text-slate-800">کاتالوگ محلی سلرشو</legend>
           {boxes.map((b, idx) => (
             <div key={idx} className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 sm:grid-cols-3 xl:grid-cols-7 [&>label]:min-w-0">
               <label className="block">

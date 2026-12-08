@@ -17,6 +17,10 @@ import (
 // HandleProductImageUpload handles POST /api/v1/upload/product-image
 // Requires authenticated supplier or admin role. Enforces strict content magic-bytes verification (fail-closed).
 func HandleProductImageUpload(w http.ResponseWriter, r *http.Request, uploadDir string) {
+	handlePublicImageUpload(w, r, uploadDir, "products")
+}
+
+func handlePublicImageUpload(w http.ResponseWriter, r *http.Request, uploadDir, collection string) {
 	w.Header().Set("Content-Type", "application/json")
 
 	if r.Method != http.MethodPost {
@@ -25,7 +29,7 @@ func HandleProductImageUpload(w http.ResponseWriter, r *http.Request, uploadDir 
 	}
 
 	if uploadDir == "" {
-		uploadDir = "./static/uploads/products"
+		uploadDir = filepath.Join("static", "uploads", collection)
 	}
 
 	// Limit request body to 10MB to prevent memory exhaustion
@@ -113,7 +117,7 @@ func HandleProductImageUpload(w http.ResponseWriter, r *http.Request, uploadDir 
 	}
 
 	// 5. Construct public URL path
-	imageURL := fmt.Sprintf("/static/uploads/products/%s", filename)
+	imageURL := fmt.Sprintf("/static/uploads/%s/%s", collection, filename)
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"success":  true,

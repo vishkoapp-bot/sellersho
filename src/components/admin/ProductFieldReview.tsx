@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { ChevronDown, X } from 'lucide-react';
 import { ApiError, apiRequest } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
 import type { ProposedProduct } from '../../types';
@@ -47,8 +48,8 @@ export const decisionMeta: Record<string, { label: string; cls: string }> = {
     approved: { label: 'تأیید شده', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
     rejected: { label: 'رد شده', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
 };
-const reviewButton = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold leading-5 text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50';
-const reviewPrimary = 'inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-deep px-3 py-2 text-sm font-bold leading-5 text-white hover:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50';
+const reviewButton = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold leading-5 text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 sm:text-sm';
+const reviewPrimary = 'inline-flex min-h-11 items-center justify-center rounded-lg bg-brand-deep px-2.5 py-1.5 text-xs font-bold leading-5 text-white hover:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 sm:text-sm';
 
 function FieldDecisionControl({ field, caption, disabled, readOnly, onDecision, onReason }: {
     field: ReviewField;
@@ -196,14 +197,14 @@ export function ImageGallery({ fields, refs, title, disabled, readOnly, onDecisi
     const selected = Math.max(0, images.findIndex(image => image.field.field_key === selectedKey));
     const current = images[selected];
     const currentMeta = decisionMeta[current.field.decision] || decisionMeta.pending;
-    return <div className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
-        {images.length > 1 && <div className="flex gap-2 overflow-x-auto p-1" role="group" aria-label="تصاویر کالا">
+    return <div className="min-w-0 space-y-2 rounded-lg border border-slate-200 bg-white p-2.5">
+        {images.length > 1 && <div className="flex gap-1.5 overflow-x-auto p-1" role="group" aria-label="تصاویر کالا">
             {images.map(({ field, url, caption }, index) => {
                 const meta = decisionMeta[field.decision] || decisionMeta.pending;
                 return <button key={field.field_key} type="button" aria-pressed={index === selected}
                     aria-label={'تصویر ' + (index + 1) + ': ' + caption + ' — ' + meta.label}
                     onClick={() => setSelectedKey(field.field_key)}
-                    className={'relative size-14 shrink-0 overflow-hidden rounded-lg border-2 focus-visible:outline-2 focus-visible:outline-brand ' + (index === selected ? 'border-brand' : 'border-slate-200')}>
+                    className={'relative size-11 shrink-0 overflow-hidden rounded-md border-2 focus-visible:outline-2 focus-visible:outline-brand ' + (index === selected ? 'border-brand' : 'border-slate-200')}>
                     {broken[field.field_key] ? <span className="text-[10px] text-slate-600">بارگذاری نشد</span>
                         : <img src={url} alt="" loading="lazy" onError={() => setBroken(items => ({ ...items, [field.field_key]: true }))} className="size-full object-cover" />}
                     {field.decision !== 'pending' && <span aria-hidden="true" title={meta.label} className={'absolute end-1 top-1 size-3 rounded-full border-2 border-white ' + (field.decision === 'approved' ? 'bg-emerald-500' : 'bg-rose-500')} />}
@@ -214,13 +215,13 @@ export function ImageGallery({ fields, refs, title, disabled, readOnly, onDecisi
             {broken[current.field.field_key] ? <p className="p-4 text-center text-sm leading-6 text-slate-600">تصویر بارگذاری نشد.</p>
                 : <img src={current.url} alt={'تصویر ' + (selected + 1) + ' از ' + images.length + ' — ' + title}
                     onError={() => setBroken(items => ({ ...items, [current.field.field_key]: true }))}
-                    className="mx-auto max-h-64 w-full rounded-lg object-contain sm:max-h-80" />}
+                    className="mx-auto max-h-44 w-full rounded-lg object-contain sm:max-h-64" />}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-1 text-sm">
+        <div className="flex flex-wrap items-center gap-x-2 text-sm">
             <p className="font-bold">{current.caption} <span className="font-normal text-slate-600">({toPersianDigits(selected + 1)} از {toPersianDigits(images.length)})</span></p>
             <span className={'rounded-full border px-2 py-0.5 text-xs font-bold ' + currentMeta.cls}>{currentMeta.label}</span>
+            <a href={current.url} target="_blank" rel="noreferrer" className="ms-auto inline-flex min-h-11 items-center px-1 text-xs font-bold text-brand-deep underline focus-visible:outline-2 focus-visible:outline-brand">باز کردن تصویر کامل</a>
         </div>
-        <a href={current.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-xl px-2 text-sm font-bold text-brand-deep underline hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">باز کردن تصویر کامل</a>
         <FieldDecisionControl field={current.field} caption={current.caption} disabled={disabled} readOnly={readOnly} onDecision={onDecision} onReason={onReason} />
     </div>;
 }
@@ -274,6 +275,7 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
 }) {
     const { success } = useToast();
     const dialogRef = useRef<HTMLDialogElement>(null);
+    const reviewBody = useRef<HTMLDivElement>(null);
     const titleId = useId();
     const approveAllHelpId = useId();
     const publicationWarehouseId = useId();
@@ -283,6 +285,7 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     const [publicationWarehouses, setPublicationWarehouses] = useState<PublicationWarehouse[] | null>(null);
     const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
     const [showApproved, setShowApproved] = useState(false);
+    const [selectedSection, setSelectedSection] = useState('identity');
     const [proposal, setProposal] = useState<FieldReviewResponse['proposal']>(null);
     const refs = useReviewReferences(proposal);
     const [loading, setLoading] = useState(true);
@@ -419,6 +422,8 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
         ...section,
         fields: visibleFields.filter(field => fieldSection(field.field_key).id === section.id),
     })).filter(section => section.fields.length);
+    const activeSection = groups.find(group => group.id === selectedSection)?.id ?? groups[0]?.id;
+    const canToggleApproved = !readOnly && baseline.some(field => field.decision === 'approved');
     const submittedAt = proposal?.submittedAt || proposal?.createdAt || proposal?.created_at;
     const contextRows = [
         ['تأمین‌کننده', proposal?.supplierName || proposal?.supplierId],
@@ -445,14 +450,14 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     const renderFieldCard = (field: ReviewField) => {
         const caption = fieldCaption(field, refs);
         const meta = decisionMeta[field.decision] || decisionMeta.pending;
-        return <article key={field.field_key} data-field-key={field.field_key} className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-sm font-bold leading-6 [overflow-wrap:anywhere]">{caption}</h4>
+        return <article key={field.field_key} data-field-key={field.field_key} className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-slate-200 bg-white p-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <h4 className="text-sm font-bold leading-5 [overflow-wrap:anywhere]">{caption}</h4>
                 <span className={'rounded-full border px-2 py-0.5 text-xs font-bold ' + meta.cls}>{meta.label}</span>
             </div>
             <FieldValue field={field} refs={refs} />
-            <FieldDecisionControl field={field} caption={caption} disabled={!!action} readOnly={readOnly}
-                onDecision={setFieldDecision} onReason={setFieldReason} />
+            <div className="mt-auto"><FieldDecisionControl field={field} caption={caption} disabled={!!action} readOnly={readOnly}
+                onDecision={setFieldDecision} onReason={setFieldReason} /></div>
         </article>;
     };
     const errorMessage = actionError && <p role="alert" className="rounded-lg bg-rose-50 p-2 text-sm leading-6 text-rose-900">{actionError}</p>;
@@ -460,15 +465,15 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
 
     return <dialog ref={dialogRef} aria-labelledby={titleId} dir="rtl"
         onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }}
-        className="m-auto h-dvh max-h-dvh w-full max-w-none overflow-hidden bg-white p-0 text-slate-900 backdrop:bg-slate-950/55 open:flex open:flex-col sm:h-[min(54rem,calc(100dvh-2rem))] sm:w-[calc(100%_-_2rem)] sm:max-w-4xl sm:rounded-2xl sm:border sm:border-slate-200 sm:shadow-2xl">
-        <header className="shrink-0 border-b border-slate-200 p-3 sm:p-4">
-            <div className="flex items-start justify-between gap-2">
+        className="panel-dialog-theme m-auto h-dvh max-h-dvh w-full max-w-none overflow-hidden bg-white p-0 text-slate-900 backdrop:bg-slate-950/55 open:flex open:flex-col sm:h-[min(46rem,calc(100dvh-2rem))] sm:w-[calc(100%_-_2rem)] sm:max-w-5xl sm:rounded-xl sm:border sm:border-slate-200 sm:shadow-xl">
+        <header className="shrink-0 border-b border-slate-200 px-3 py-2 sm:px-4">
+            <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                    <h2 id={titleId} className="text-base font-extrabold leading-7 sm:text-lg">{rejecting ? 'رد کالا و بازگشت به تأمین‌کننده' : 'بازبینی کالا'}</h2>
-                    {title && <p title={title} className="line-clamp-2 text-sm font-medium leading-6 text-slate-700 [overflow-wrap:anywhere]">{title}</p>}
+                    <h2 id={titleId} className="text-sm font-extrabold leading-5">{rejecting ? 'رد کالا و بازگشت به تأمین‌کننده' : 'بازبینی کالا'}</h2>
+                    {title && <p className="text-sm font-medium leading-5 text-slate-700 [overflow-wrap:anywhere]">{title}</p>}
                 </div>
-                <button type="button" disabled={!!action} onClick={dismiss} className={reviewButton}
-                    aria-label={rejecting ? 'بازگشت به بازبینی' : 'بستن پنجره بازبینی'}>{rejecting ? 'بازگشت' : 'بستن'}</button>
+                <button type="button" disabled={!!action} onClick={dismiss} className={reviewButton + ' shrink-0'}
+                    aria-label={rejecting ? 'بازگشت به بازبینی' : 'بستن پنجره بازبینی'}>{rejecting ? 'بازگشت' : <X size={18} aria-hidden="true" />}</button>
             </div>
         </header>
 
@@ -491,7 +496,28 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                 </div>
             </footer>
         </> : <>
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-slate-50 p-3 sm:p-4">
+            {((!loading && !loadError && fields.length > 0) || canRejectProduct) && <div className="shrink-0 border-b border-slate-200 bg-white px-3 sm:px-4">
+                {!readOnly && <div className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5">
+                    {!loading && !loadError && fields.length > 0 && <button type="button" disabled={unavailable || pendingCount === 0} onClick={approvePendingFields}
+                        aria-describedby={approveAllHelpId} className={reviewButton}>تأیید همه</button>}
+                    <span id={approveAllHelpId} className="sr-only">فقط موارد در انتظار تأیید می‌شوند. انتشار نیاز به تأیید نهایی دارد.</span>
+                    {fields.length > 0 && <p aria-live="polite" className="text-xs leading-5 text-slate-700">{toPersianDigits(pendingCount)} در انتظار{rejectedCount > 0 && <> · {toPersianDigits(rejectedCount)} نیازمند اصلاح</>}</p>}
+                    {canRejectProduct && <button type="button" disabled={!!action} onClick={() => { setActionError(''); setRejecting(true); }}
+                        className="ms-auto min-h-11 rounded-lg px-1.5 text-xs font-bold text-rose-800 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-rose-700 disabled:opacity-50 sm:px-2 sm:text-sm">رد کل کالا</button>}
+                </div>}
+                {!loading && !loadError && (groups.length > 0 || canToggleApproved) && <nav aria-label="بخش‌های بازبینی" className="flex gap-1 overflow-x-auto px-0.5 pb-1 pt-0.5">
+                    {groups.map(group => <button key={group.id} type="button" aria-pressed={activeSection === group.id} aria-controls={`${titleId}-${group.id}`}
+                        onClick={() => { setSelectedSection(group.id); if (reviewBody.current) reviewBody.current.scrollTop = 0; }}
+                        className={'inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2 text-xs font-bold focus-visible:outline-2 focus-visible:outline-brand sm:px-3 sm:text-sm ' + (activeSection === group.id ? 'border-brand-border bg-brand-soft text-brand-deep' : 'border-transparent text-slate-700 hover:bg-slate-50')}>
+                        {group.title} <span className="font-normal tabular-nums">{toPersianDigits(group.fields.length)}</span>
+                    </button>)}
+                    {canToggleApproved && <button type="button" aria-pressed={showApproved}
+                        onClick={() => { setShowApproved(previous => !previous); if (reviewBody.current) reviewBody.current.scrollTop = 0; }} className={reviewButton + ' ms-auto shrink-0'}>
+                        فیلدهای تأییدشده
+                    </button>}
+                </nav>}
+            </div>}
+            <div ref={reviewBody} className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain bg-brand-bg p-3 sm:px-4">
                 {loading && <p role="status" className="rounded-xl bg-white p-3 text-sm leading-7">در حال دریافت فیلدهای بازبینی…</p>}
                 {loadError && <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm leading-7 text-rose-900">
                     <p className="font-bold">بارگذاری بازبینی ناموفق بود.</p>
@@ -500,57 +526,42 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                 </div>}
                 {readOnly && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm font-bold leading-6 text-emerald-800">این کالا تأیید و منتشر شده است.</p>}
                 {proposal?.rejection_reason && proposal.status === 'rejected' && <p className="rounded-xl bg-rose-50 p-3 text-sm leading-6 text-rose-900">دلیل رد کالا {proposal.rejection_reason}</p>}
-                {contextRows.length > 0 && <dl className="grid gap-x-4 gap-y-1 rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 sm:grid-cols-2">
-                    {contextRows.map(([label, value]) => <div key={label} className="flex min-w-0 items-start gap-2">
-                        <dt className="shrink-0 text-slate-600">{label}</dt>
-                        <dd className="min-w-0 font-semibold [overflow-wrap:anywhere]" dir="auto">{value}</dd>
-                    </div>)}
-                </dl>}
-                {proposal && !refs.refsReady && !refs.refsError && <p role="status" className="text-xs text-slate-600">در حال دریافت نام دسته‌ها و مرجع‌ها…</p>}
-                {proposal && refs.refsError && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-6 text-amber-900">نام بعضی دسته‌ها و ویژگی‌ها بارگذاری نشد.</p>}
-                {proposal?.productType && <div className="space-y-1 rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6">
-                    <p className="font-bold">قیمت و موجودی</p>
-                    <p>مجموع موجودی {toPersianDigits(proposal.stock ?? 0)} · قیمت مبنا {proposal.supplierBaseCost != null ? formatPrice(Number(proposal.supplierBaseCost)) + ' تومان' : 'ثبت نشده'}</p>
-                    {proposal.variants?.map((variant: any, index: number) => <p key={variant.id ?? index} className="[overflow-wrap:anywhere]">تنوع {toPersianDigits(index + 1)} · {skuReviewLabel(proposal, variant)}</p>)}
-                </div>}
-                {(!loading && !loadError && fields.length > 0 || canRejectProduct) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        {fields.length > 0 && <p aria-live="polite" className="text-sm leading-6 text-slate-700">{toPersianDigits(pendingCount)} در انتظار · {toPersianDigits(rejectedCount)} نیازمند اصلاح</p>}
-                        {!readOnly && baseline.some(field => field.decision === 'approved') && <button type="button" aria-pressed={showApproved}
-                            onClick={() => setShowApproved(previous => !previous)} className={reviewButton}>
-                            {showApproved ? 'پنهان کردن تأییدشده‌ها' : 'نمایش تأییدشده‌ها'}
-                        </button>}
-                        {canRejectProduct && <button type="button" disabled={!!action} onClick={() => { setActionError(''); setRejecting(true); }}
-                            className="min-h-11 rounded-xl px-3 text-sm font-bold text-rose-800 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-rose-700 disabled:opacity-50">رد کل کالا</button>}
+                {(contextRows.length > 0 || proposal?.productType) && <details className="group rounded-lg border border-slate-200 bg-white">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-2.5 text-xs font-bold hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand sm:text-sm [&::-webkit-details-marker]:hidden">
+                        خلاصهٔ پیشنهاد <ChevronDown size={16} aria-hidden="true" className="shrink-0 group-open:rotate-180" />
+                    </summary>
+                    <div className="space-y-2 border-t border-slate-100 px-2.5 py-2 text-xs leading-5 sm:text-sm">
+                        <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                            {contextRows.map(([label, value]) => <div key={label} className="flex min-w-0 items-start gap-2">
+                                <dt className="shrink-0 text-slate-600">{label}</dt>
+                                <dd className="min-w-0 font-semibold [overflow-wrap:anywhere]" dir="auto">{value}</dd>
+                            </div>)}
+                        </dl>
+                        {proposal?.productType && <>
+                            <p className="font-semibold">مجموع موجودی {toPersianDigits(proposal.stock ?? 0)} · قیمت مبنا {proposal.supplierBaseCost != null ? formatPrice(Number(proposal.supplierBaseCost)) + ' تومان' : 'ثبت نشده'}</p>
+                            {!!proposal.variants?.length && <ul className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                                {proposal.variants.map((variant: any, index: number) => <li key={variant.id ?? index} className="[overflow-wrap:anywhere]">تنوع {toPersianDigits(index + 1)} · {skuReviewLabel(proposal, variant)}</li>)}
+                            </ul>}
+                        </>}
                     </div>
-                )}
-                {!readOnly && !loading && !loadError && fields.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-slate-200 bg-white p-3">
-                    <button type="button" disabled={unavailable || pendingCount === 0} onClick={approvePendingFields}
-                        aria-describedby={approveAllHelpId} className={reviewButton}>تأیید همه</button>
-                    <p id={approveAllHelpId} className="text-xs leading-6 text-slate-700">فقط موارد در انتظار تأیید می‌شوند. برای انتشار، «تأیید نهایی و انتشار» را بزنید.</p>
-                </div>}
+                </details>}
+                {proposal && refs.refsError && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-6 text-amber-900">نام بعضی دسته‌ها و ویژگی‌ها بارگذاری نشد.</p>}
                 {!loading && !loadError && groups.map(group => (
-                    <section key={group.id} aria-label={group.title} className="space-y-2">
-                        <h3 className="sticky top-0 z-10 bg-slate-50 py-2 text-sm font-extrabold">{group.title} <span className="font-normal text-slate-600">({toPersianDigits(group.fields.length)})</span></h3>
-                        {group.id === 'images' ? <>
-                            <ImageGallery fields={group.fields} refs={refs} title={title || ''} disabled={!!action} readOnly={readOnly}
-                                onDecision={setFieldDecision} onReason={setFieldReason} />
-                            {group.fields.filter(field => !imageFieldUrl(field, refs)).map(renderFieldCard)}
-                        </> : group.fields.map(renderFieldCard)}
+                    <section key={group.id} id={`${titleId}-${group.id}`} aria-label={group.title} hidden={group.id !== activeSection} className="space-y-2">
+                        {group.id === 'images' && <ImageGallery fields={group.fields} refs={refs} title={title || ''} disabled={!!action} readOnly={readOnly}
+                            onDecision={setFieldDecision} onReason={setFieldReason} />}
+                        <div className="grid items-start gap-2 md:grid-cols-2 lg:grid-cols-3">
+                            {group.fields.filter(field => group.id !== 'images' || !imageFieldUrl(field, refs)).map(renderFieldCard)}
+                        </div>
                     </section>
                 ))}
                 {!loading && !loadError && !fields.length && <p className="rounded-xl bg-white p-3 text-sm text-slate-700">فیلدی برای بازبینی ثبت نشده است.</p>}
                 {!loading && publishReady && !visibleFields.length && <p className="rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-800">همهٔ موارد تأیید شده‌اند.</p>}
             </div>
-            {!readOnly && !loading && !loadError && fields.length > 0 && <footer className="shrink-0 space-y-2 border-t border-slate-200 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4">
+            {!readOnly && !loading && !loadError && fields.length > 0 && <footer className="shrink-0 space-y-1.5 border-t border-slate-200 bg-white px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4">
                 {errorMessage}
                 {action && <p role="status" className="text-xs font-bold text-slate-700">{progress[action]}</p>}
                 {notice && <p role="status" className="text-sm font-bold text-emerald-800">{notice}</p>}
-                <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs leading-5 text-slate-700">
-                    <p><strong>{toPersianDigits(approvedCount)} از {toPersianDigits(fields.length)}</strong> مورد تأیید شده</p>
-                    {dirty.length > 0 && <p>{toPersianDigits(dirty.length)} تغییر ذخیره‌نشده</p>}
-                    {rejectedWithoutReason && <p className="font-bold text-rose-800">برای موارد ردشده دلیل بنویسید.</p>}
-                </div>
                 {publishReady && publicationWarehouses && (publicationWarehouses.length > 0 ? <div className="space-y-1">
                     <label htmlFor={publicationWarehouseId} className="block text-sm font-bold">انبار مبدأ کالا</label>
                     <p id={publicationWarehouseHelpId} className="text-xs leading-5 text-slate-700">انبار مبدأ را بر اساس محل نگهداری واقعی موجودی کالا انتخاب کنید.</p>
@@ -563,11 +574,18 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                         </option>)}
                     </select>
                 </div> : <p className="text-sm leading-6 text-amber-900">برای انتشار، تأمین‌کننده باید انبار مبدأ فعالی داشته باشد.</p>)}
-                <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
-                    <button type="button" disabled={unavailable || !dirty.length || rejectedWithoutReason}
-                        onClick={() => void save()} className={reviewButton}>{rejectedCount ? 'ارسال برای اصلاح' : 'ذخیره تصمیم‌ها'}</button>
-                    <button type="button" disabled={unavailable || !canPublish}
-                        onClick={() => void save(true)} className={reviewPrimary}>تأیید نهایی و انتشار</button>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+                    <div className="flex flex-wrap items-center gap-x-2 text-xs leading-5 text-slate-700">
+                        <p><strong>{toPersianDigits(approvedCount)} از {toPersianDigits(fields.length)}</strong> مورد تأیید شده</p>
+                        {dirty.length > 0 && <p>{toPersianDigits(dirty.length)} تغییر ذخیره‌نشده</p>}
+                        {rejectedWithoutReason && <p className="font-bold text-rose-800">برای موارد ردشده دلیل بنویسید.</p>}
+                    </div>
+                    <div className="grid w-full grid-cols-2 gap-2 sm:ms-auto sm:flex sm:w-auto">
+                        <button type="button" disabled={unavailable || !dirty.length || rejectedWithoutReason}
+                            onClick={() => void save()} className={reviewButton}>{rejectedCount ? 'ارسال برای اصلاح' : 'ذخیره تصمیم‌ها'}</button>
+                        <button type="button" disabled={unavailable || !canPublish}
+                            onClick={() => void save(true)} className={reviewPrimary}>تأیید نهایی و انتشار</button>
+                    </div>
                 </div>
             </footer>}
         </>}

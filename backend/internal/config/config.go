@@ -48,6 +48,9 @@ type Config struct {
 	// as a decryption fallback during a key rotation window.
 	TapinTokenKey         string
 	TapinPreviousTokenKey string
+	// Optional server-managed Authorization and shop ID for the Post catalogue.
+	TapinPlatformToken  string
+	TapinPlatformShopID string
 	// TapinTokenKeyExplicit records whether TAPIN_TOKEN_KEY was set
 	// explicitly via env (SEC-01 fix, critic F-11): in an
 	// explicitly-dev environment an unset key becomes an ephemeral
@@ -330,6 +333,8 @@ func LoadConfig() (*Config, error) {
 		PSPAPIKey:             pspAPIKey,
 		TapinTokenKey:         tapinTokenKey,
 		TapinPreviousTokenKey: tapinPreviousTokenKey,
+		TapinPlatformToken:    strings.TrimSpace(os.Getenv("TAPIN_PLATFORM_TOKEN")),
+		TapinPlatformShopID:   strings.TrimSpace(os.Getenv("TAPIN_PLATFORM_SHOP_ID")),
 		TapinTokenKeyExplicit: tapinTokenKeyExplicit,
 		DBPoolMaxOpen:         poolMaxOpen,
 		DBPoolMaxIdle:         poolMaxIdle,

@@ -217,7 +217,6 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
         if (!current) return;
         setTapinBoxes(res.boxes || []);
         setTapinDefaultBoxId(res.defaultBoxId || '4');
-        setTapinBoxId(res.defaultBoxId || '');
       })
       .catch(() => { if (current) setTapinBoxes([]); });
     return () => {
@@ -875,12 +874,14 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                       onChange={(e) => setTapinBoxId(e.target.value)}
                       className={shippingFieldClass}
                     >
+                      <option value="">انتخاب خودکار جعبه</option>
                       {tapinBoxes.map((b) => (
                         <option key={b.id} value={b.id}>
-                          {b.title} ({toPersianDigits(b.lengthCm)}×{toPersianDigits(b.widthCm)}×{toPersianDigits(b.heightCm)} سانتی‌متر){b.id === tapinDefaultBoxId ? ' — پیشنهادی سیستم' : ''}
+                          {b.title} ({toPersianDigits(b.lengthCm)}×{toPersianDigits(b.widthCm)}×{toPersianDigits(b.heightCm)} سانتی‌متر){b.id === tapinDefaultBoxId ? ' — پیش‌فرض' : ''}
                         </option>
                       ))}
                     </select>
+                    <p className="mt-1 text-xs leading-6 text-slate-600">اگر ابعاد بسته ثبت شده باشد، سلرشو جعبه را با همان ابعاد انتخاب می‌کند. برای بستهٔ بدون ابعاد، جعبهٔ پیش‌فرض انتخاب می‌شود.</p>
                   </div>
 
                   {tapinTracking ? (

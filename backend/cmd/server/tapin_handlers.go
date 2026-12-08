@@ -7,10 +7,8 @@ package main
 // contracts are captured verbatim in
 // ~/workspace/tapin-spec/tapin-contract-capture.md.
 //
-// Only the TIPAX service is implemented: it is the one service whose
-// full contract the official guide publishes. The POST service stays
-// behind this file's explicit stub responses until its contract is
-// captured from the Tapin panel (یکپارچه‌سازی ← وب سرویس).
+// The shipment submission and parcel label paths are implemented for Tipax.
+// The separate read-only Post catalogue does not register shipments.
 
 import (
 	"context"
@@ -353,9 +351,8 @@ func submitShippingViaTapin(
 			"error": "وزن مجموع مرسوله برای تیپاکس باید بین ۱ تا ۶ کیلوگرم باشد.",
 		})
 	}
-	// Box: the supplier's explicit choice (validated against the
-	// active catalogue) or the system pick from the packed parcel's
-	// recorded dims and the total weight.
+	// Record the local packing choice using the active catalogue. The Tipax
+	// provider request uses packing_type_id and the guide's parcel dimensions.
 	boxID := strings.TrimSpace(requestedBoxID)
 	if boxID != "" {
 		active, aerr := tapinRepo.ListActiveBoxes(ctx)
@@ -376,7 +373,7 @@ func submitShippingViaTapin(
 		}
 	} else {
 		pick, _, perr := tapinRepo.PickBoxForParcel(ctx,
-			state.PackagingLengthMM/10, state.PackagingWidthMM/10, state.PackagingHeightMM/10,
+			tapinDimensionCM(state.PackagingLengthMM), tapinDimensionCM(state.PackagingWidthMM), tapinDimensionCM(state.PackagingHeightMM),
 			int(goodsWeight)+packageWeight)
 		if perr != nil {
 			return tapinOutcome(http.StatusInternalServerError, map[string]interface{}{"error": "Internal server error"})

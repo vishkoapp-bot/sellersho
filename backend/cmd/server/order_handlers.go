@@ -1777,6 +1777,22 @@ func handleGetCustomerReturn(w http.ResponseWriter, r *http.Request, ctx context
 			return
 		}
 	}
+	if claims.HasCapability("admin") {
+		if order, err := orderRepo.GetOrderByID(ctx, ret.OrderID); err == nil && order != nil {
+			ret.OrderNumber = order.OrderNumber
+			items := make(map[string]domain.OrderItem, len(order.Items))
+			for _, item := range order.Items {
+				items[item.ID] = item
+			}
+			for i := range ret.Items {
+				if item, ok := items[ret.Items[i].OrderItemID]; ok {
+					ret.Items[i].Title = item.ProductTitle
+					ret.Items[i].VariantName = item.VariantName
+				}
+			}
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
 	json.NewEncoder(w).Encode(map[string]interface{}{"return": ret})
 }
 

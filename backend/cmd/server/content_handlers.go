@@ -57,7 +57,8 @@ func handleT01Banners(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	}
 	position := strings.TrimSpace(r.URL.Query().Get("position"))
 	q := `SELECT id, title, subtitle, image_url, link_url, position, sort_order, is_active, created_at, updated_at
-		FROM banners WHERE is_active = TRUE`
+		FROM banners WHERE is_active = TRUE
+		AND (starts_at IS NULL OR starts_at <= NOW()) AND (ends_at IS NULL OR ends_at > NOW())`
 	args := []interface{}{}
 	if position != "" {
 		q += ` AND position = $1`

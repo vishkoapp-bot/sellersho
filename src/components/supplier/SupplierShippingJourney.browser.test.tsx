@@ -122,6 +122,7 @@ test('direct dispatch verifies saved Tapin credentials and keeps manual shipping
     result = { ok: true, serviceActive: true, message: 'سرویس تیپاکس فعال است.' };
     await click(page, 'بررسی دوباره اتصال تاپین');
     await click(page, 'ثبت ارسال با تاپین');
+    assert.equal(await page.$eval('select#supplier-shipping-tapin-box', select => (select as HTMLSelectElement).value), '');
     await click(page, 'ثبت مرسوله در تاپین');
     await page.waitForFunction(() => document.querySelector('dialog [role="alert"]')?.textContent?.includes('یک توکن معتبر'));
     await page.type('dialog #supplier-shipping-tracking', '882201234567');
@@ -134,7 +135,7 @@ test('direct dispatch verifies saved Tapin credentials and keeps manual shipping
     await click(page, 'تأیید و ثبت');
     await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('ارسال شده'));
     assert.equal(handovers, 1);
-    assert.deepEqual(submitted, [{ viaTapin: true, tapinService: 'tipax', tapinBoxId: '4' }, { carrier: 'پست پیشتاز', trackingNumber: '882201234567' }]);
+    assert.deepEqual(submitted, [{ viaTapin: true, tapinService: 'tipax' }, { carrier: 'پست پیشتاز', trackingNumber: '882201234567' }]);
   });
 });
 

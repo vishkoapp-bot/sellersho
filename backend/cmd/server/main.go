@@ -1202,6 +1202,9 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/admin/stores/pending", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		handleGetPendingStores(w, r, r.Context(), adminRepo)
 	}))
+	mux.HandleFunc("/api/v1/admin/stores", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
+		handleAdminStoreDirectory(w, r, adminRepo)
+	}))
 
 	mux.HandleFunc("/api/v1/admin/stores/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -2206,11 +2209,17 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/admin/settings/tapin-tariff", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminSettingsTapinTariff(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/admin/settings/tapin-platform", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminSettingsTapinPlatform(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/admin/settings/tapin-boxes", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminSettingsTapinBoxes(w, r, db.DB) }))
+	mux.HandleFunc("/api/v1/admin/settings/tapin-boxes/post-preview", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
+		handleAdminTapinPostBoxes(w, r, tapinRepo, newTapinClient(), cfg.TapinPlatformShopID, cfg.TapinPlatformToken)
+	}))
 	mux.HandleFunc("/api/v1/admin/settings/supplier-contract", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminSettingsSupplierContract(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/admin/settings/storage-fees", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminSettingsStorageFees(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/admin/storage-fees/run", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleAdminStorageFeeRun(w, r, supplierRepo) }))
 	// Admin operations (D15). Supplier admin routes stay with Team 06.
 	mux.HandleFunc("/api/v1/admin/banners", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminBanners(w, r, db.DB) }))
+	mux.HandleFunc("/api/v1/admin/banners/upload-image", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
+		handlePublicImageUpload(w, r, "", "banners")
+	}))
 	mux.HandleFunc("/api/v1/admin/banners/sync-sections", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminBannersSyncSections(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/admin/banners/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		sub := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/banners/")

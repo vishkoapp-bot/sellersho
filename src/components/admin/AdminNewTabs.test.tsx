@@ -78,17 +78,20 @@ it('stores-list renders rows from useStore data and an honest empty state', () =
   assert.doesNotMatch(empty, STALE_COPY);
 });
 
-it('homepage sections render type/title/order/active and an honest empty state', () => {
+it('homepage labels connected sections in Persian and identifies retired records', () => {
   const sections: HomepageSectionDto[] = [
-    { id: 'sec-1', sectionType: 'hero', title: 'بنر اصلی', sortOrder: 1, isActive: true },
-    { id: 'sec-2', sectionType: 'categories', title: null, sortOrder: 2, isActive: false },
+    { id: 'sec-1', sectionType: 'secondary_slider', title: 'پیشنهاد هفته', sortOrder: 1, isActive: true },
+    { id: 'sec-2', sectionType: 'product_grid', title: null, sortOrder: 2, isActive: false },
+    { id: 'sec-3', sectionType: 'trust_features', title: null, sortOrder: 3, isActive: true },
   ];
   const html = renderToStaticMarkup(<AdminHomepageSectionsListView sections={sections} />);
   assert.doesNotMatch(html, STALE_COPY);
-  assert.match(html, /بنر اصلی/);
-  assert.match(html, /hero/);
-  assert.match(html, /categories/);
-  assert.match(html, /غیرفعال/);
+  assert.match(html, /پیشنهاد هفته/);
+  assert.match(html, /اسلایدر پیشنهادها/);
+  assert.match(html, /شبکهٔ کالاها/);
+  assert.match(html, /پنهان/);
+  assert.match(html, /بخش‌های بازنشسته/);
+  assert.doesNotMatch(html, /trust_features|secondary_slider|product_grid/);
   const empty = renderToStaticMarkup(<AdminHomepageSectionsListView sections={[]} />);
   assert.match(empty, /بخشی برای صفحه اصلی ثبت نشده است/);
 });
@@ -182,6 +185,6 @@ it('each API-backed tab container renders a loading state with no stale copy', (
   ] as const) {
     const html = renderToStaticMarkup(el);
     assert.doesNotMatch(html, STALE_COPY, `${name} still renders the stale copy`);
-    assert.match(html, /در حال بارگذاری…/, `${name} does not render its loading state`);
+    assert.match(html, /در حال (بارگذاری|دریافت)[^<]*…/, `${name} does not render its loading state`);
   }
 });

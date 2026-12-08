@@ -61,7 +61,16 @@ func handleUpdateBinCapacity(w http.ResponseWriter, r *http.Request, ctx context
 		return
 	}
 	if err := wmsRepo.UpdateBinCapacity(ctx, binCode, claims.UserID, req.CapacityVolumeCm3, req.MaxWeightGrams, req.Verify); err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			t01WriteJSON(w, http.StatusNotFound, map[string]string{"error": "جایگاه انبار پیدا نشد."})
+		case errors.Is(err, repository.ErrInvalidBinCapacity):
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "حجم باید مثبت باشد. برای تأیید ظرفیت، حداکثر وزن مثبت را هم وارد کنید."})
+		case errors.Is(err, repository.ErrBinCapacityBelowUsage):
+			t01WriteJSON(w, http.StatusConflict, map[string]string{"error": "ظرفیت حجم یا وزن از مقدار اشغال‌شده و رزروشده کمتر است."})
+		default:
+			writeInternalError(w, err)
+		}
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "binCode": binCode, "capacityStatus": map[bool]string{true: "verified", false: "unverified"}[req.Verify]})

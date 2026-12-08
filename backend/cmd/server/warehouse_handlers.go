@@ -337,15 +337,16 @@ func handleGetHistoricalInventoryReport(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, `{"error":"view must be summary or full"}`, http.StatusBadRequest)
 		return
 	}
-	var report []repository.HistoricalInventoryReportRow
-	var total int
-	var nextCursor string
-	if view == "summary" {
-		report, total, nextCursor, err = repo.GetHistoricalInventoryReportSummaryCursorPage(ctx, opts.Limit, opts.Cursor)
-	} else {
-		report, total, nextCursor, err = repo.GetHistoricalInventoryReportCursorPage(ctx, opts.Limit, opts.Cursor)
+	query := r.URL.Query()
+	filters := repository.HistoricalInventoryReportFilters{
+		Query: query.Get("query"), Classification: query.Get("classification"), ReviewStatus: query.Get("reviewStatus"),
 	}
+	report, total, nextCursor, err := repo.GetFilteredHistoricalInventoryReportPage(ctx, opts.Limit, opts.Cursor, view == "full", filters)
 	if err != nil {
+		if errors.Is(err, repository.ErrInvalidHistoricalReportFilters) {
+			http.Error(w, `{"error":"invalid historical report filters"}`, http.StatusBadRequest)
+			return
+		}
 		if isInvalidCursorError(err) {
 			http.Error(w, `{"error":"cursor is invalid"}`, http.StatusBadRequest)
 			return

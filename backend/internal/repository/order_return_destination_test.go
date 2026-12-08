@@ -663,8 +663,12 @@ func TestWarehouseQueueDestinationFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unfiltered queue: %v", err)
 	}
-	if len(all) != 3 {
-		t.Fatalf("unfiltered queue = %d returns, want 3 including the shipped return", len(all))
+	queued := make(map[string]string, len(all))
+	for _, row := range all {
+		queued[row.ID] = row.Status
+	}
+	if queued[retSup.ID] != "approved" || queued[retWh.ID] != "approved" || queued[shipped.ID] != "shipped" {
+		t.Fatalf("unfiltered queue is missing fixture returns: supplier %q, central %q, shipped %q", queued[retSup.ID], queued[retWh.ID], queued[shipped.ID])
 	}
 	supplierQueue, err := repo.ListCustomerReturnsForWarehouse(ctx, supplierWarehouse)
 	if err != nil {

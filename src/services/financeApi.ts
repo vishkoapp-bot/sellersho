@@ -188,14 +188,17 @@ export const financeApi = {
     throw new Error('سفارش‌های پرداخت‌نشده بارگذاری نشد.');
   },
 
-  getPendingSettlements: async (): Promise<PendingSettlementDto[]> => {
-    const res = await apiRequest<any>('/finance/settlements/pending', {
+  getPendingSettlements: async (): Promise<PendingSettlementsPage> => {
+    const res = await apiRequest<(PendingSettlementsPage & { success?: boolean }) | PendingSettlementDto[]>('/finance/settlements/pending', {
       method: 'GET',
       auth: true,
     });
-    if (Array.isArray(res)) return res;
-    if (Array.isArray(res?.settlements)) return res.settlements;
-    return [];
+    const page = Array.isArray(res) ? { settlements: res, hasMore: false } : res;
+    if (!page || typeof page !== 'object' || ('success' in page && page.success === false) || !Array.isArray(page.settlements)
+      || page.settlements.some(item => !item || !Number.isSafeInteger(item.amount) || item.amount < 0)) {
+      throw new Error('اطلاعات تسویه‌های در صف بارگذاری نشد.');
+    }
+    return { settlements: page.settlements, hasMore: page.hasMore === true };
   },
 };
 
@@ -297,5 +300,9 @@ export interface ProfitLocksDto {
 
 export interface PendingSettlementDto {
   amount: number;
-  [key: string]: any;
+}
+
+export interface PendingSettlementsPage {
+  settlements: PendingSettlementDto[];
+  hasMore: boolean;
 }

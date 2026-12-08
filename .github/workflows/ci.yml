@@ -173,12 +173,13 @@ jobs:
             export CAPACITY_FINANCE_HISTORY=1
           fi
           if [[ "$TEST_PACKAGE" == ./cmd/server ]]; then
-            # Older supplier HTTP fixtures replace UUID owner and member columns
-            # with varchar. Check operational tracking on the migrated schema.
-            tracking='^TestSupplierOperationalTrackingRequiresActiveBusiness$'
+            # Legacy HTTP fixtures replace stores and supplier membership tables.
+            # Keep tests that exercise their migrated triggers and UUID columns
+            # together in a fresh schema.
+            migrated_store_contract='^(TestSupplierOperationalTrackingRequiresActiveBusiness|TestT01SellerAnalyticsWindowConsistency)$'
             result=0
-            run_isolated -skip "$tracking" || result=1
-            run_isolated -run "$tracking" || result=1
+            run_isolated -skip "$migrated_store_contract" || result=1
+            run_isolated -run "$migrated_store_contract" || result=1
             exit "$result"
           fi
           if [[ "$TEST_PACKAGE" != ./internal/repository ]]; then

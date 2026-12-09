@@ -50,6 +50,7 @@ type ProductVariantResponse struct {
 	Name        string                 `json:"name"`
 	VariantName string                 `json:"variantName"`
 	Spnc        string                 `json:"spnc"`
+	SpncNumber  *int                   `json:"spncNumber,omitempty"`
 	Attributes  map[string]interface{} `json:"attributes"`
 	// IsDefault is the effective default for this view: cheapest active priced
 	// variant; stored flag otherwise (when no variant is priced).
@@ -447,6 +448,7 @@ func buildProductResponse(p domain.Product, res pricing.ReferenceResolution, var
 			Selection: selection, InventoryMode: mode, IsActive: active, CombinationKey: v.CombinationKey,
 			ID:          v.ID,
 			Spnc:        v.Spnc,
+			SpncNumber:  v.SpncNumber,
 			Name:        name,
 			VariantName: name,
 			Attributes:  attrs,

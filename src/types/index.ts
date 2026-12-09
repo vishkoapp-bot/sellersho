@@ -10,6 +10,7 @@ export interface ProductVariant {
   isActive?: boolean;
   id: string;
   spnc: string;
+  spncNumber?: number;
   name: string;
   variantName: string;
   attributes: Record<string, unknown>;

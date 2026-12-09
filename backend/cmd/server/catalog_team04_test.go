@@ -118,7 +118,11 @@ func TestTeam04ProductResponseFrozenKeys(t *testing.T) {
 		NicheIDs: []string{}, IsActive: true, Brand: "brand",
 	}
 	res := pricing.ReferenceResolution{OriginalPrice: 72500000, FinalPrice: 63800000, PlatformFee: 0}
-	resp := buildProductResponse(p, res, []domain.ProductVariant{{ID: "v1", Spnc: "FE16A2E1", Name: "default", Stock: 5, IsDefault: true}}, map[string]VariantPriceResponse{})
+	spncNumber := 20000001
+	resp := buildProductResponse(p, res, []domain.ProductVariant{{ID: "v1", Spnc: "FE16A2E1", SpncNumber: &spncNumber, Name: "default", Stock: 5, IsDefault: true}}, map[string]VariantPriceResponse{})
+	if !keysOf(t, resp.Variants[0])["spncNumber"] {
+		t.Error("variant response is missing its public URL number")
+	}
 	got := keysOf(t, resp)
 	want := []string{"productType", "schemaVersion", "id", "title", "slug", "category", "originalPrice", "discountEligible", "discountPercent", "price", "platformFeeF", "isOriginal", "stock", "image", "description", "warehouse", "nicheIds", "isActive", "brand", "variants", "variantPrices"}
 	if len(got) != len(want) {

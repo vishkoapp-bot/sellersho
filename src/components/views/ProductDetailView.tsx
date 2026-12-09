@@ -3,7 +3,7 @@ import { useStore } from '../../context/StoreContext';
 import { isProductPublishedInStore } from '../../utils/storeAssortment';
 import { useToast } from '../../context/ToastContext';
 import { Product } from '../../types';
-import { activeProductVariants, initialDetailPurchaseVariant, isHiddenSyntheticVariant, productForVariant, purchaseLimits, resolvePurchase, cartQuantityAllowed, requiresProductVariant, variantPurchasable } from '../../utils/productPurchase';
+import { activeProductVariants, initialDetailPurchaseVariant, isHiddenSyntheticVariant, productForVariant, productVariantLinkCode, purchaseLimits, resolvePurchase, cartQuantityAllowed, requiresProductVariant, variantPurchasable } from '../../utils/productPurchase';
 import { ProductDetailRelated } from './product/ProductDetailRelated';
 import { ProductDetailGallery } from './product/ProductDetailGallery';
 import { ProductDetailAssurances, ProductDetailInfo, ProductDetailTabs } from './product/ProductDetailInfo';
@@ -222,7 +222,7 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
   const handleSelectVariant = (id: string) => {
     const variant = variants.find((item) => item.id === id);
     if (!variant || !resolvePurchase(displayBase, id)) return;
-    const spnc = normalizePersianText(variant.spnc?.trim() ?? '') || null;
+    const spnc = productVariantLinkCode(variant);
     if (typeof window !== 'undefined') {
       const { location, history } = window;
       const nextAddress = productVariantAddress(location, spnc);
@@ -239,8 +239,9 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
     .slice(0, 4);
 
   const handleShare = async () => {
-    const url = window.location.origin + buildProductUrl(displayBase, scopedStoreSlug ?? undefined)
-      + (selectedVariant?.spnc ? `?spnc=${encodeURIComponent(selectedVariant.spnc)}` : '');
+    const pathname = buildProductUrl(displayBase, scopedStoreSlug ?? undefined);
+    const address = productVariantAddress({ pathname, search: '', hash: '' }, productVariantLinkCode(selectedVariant));
+    const url = window.location.origin + address;
     if (navigator.share) {
       try {
         await navigator.share({ title: displayBase.title, url });

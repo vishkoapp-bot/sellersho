@@ -101,8 +101,8 @@ if (routeParams.has('pdp-flow')) {
     image: fixtureImages[0],
     images: fixtureImages,
     variants: [
-      { id: 'pdp-stone', name: 'سنگی', spnc: 'PDP-STONE', attributes: {}, minCartQty: 2, stock },
-      { id: 'pdp-forest', name: 'سبز', spnc: 'PDP-FOREST', attributes: {}, minCartQty: 1, stock: Math.min(stock, 1) },
+      { id: 'pdp-stone', name: 'سنگی', spnc: 'PDP-STONE', spncNumber: routeParams.has('variant-numbers') ? 20000001 : undefined, attributes: {}, minCartQty: 2, stock },
+      { id: 'pdp-forest', name: 'سبز', spnc: 'PDP-FOREST', spncNumber: routeParams.has('variant-numbers') ? 20000002 : undefined, attributes: {}, minCartQty: 1, stock: Math.min(stock, 1) },
     ],
     variantPrices: {
       'pdp-stone': { price: 100000, originalPrice: 100000, discountPercent: 0 },

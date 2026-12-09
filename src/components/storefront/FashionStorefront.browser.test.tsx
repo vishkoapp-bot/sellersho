@@ -63,7 +63,7 @@ test('fashion hero uses a balanced desktop grid and renders the original photo',
   }));
 
 test('a shared legacy product URL opens inside the right storefront and keeps its variant and attribution', async () => {
-  const sharedQuery = '?fashion&pdp-flow&product-links&spnc=PDP-FOREST&utm_source=qr#details';
+  const sharedQuery = '?fashion&pdp-flow&product-links&variant-numbers&spnc=PDP-FOREST&utm_source=qr#details';
   const canonicalPath = storefront + '/product/spn-10000001/کالای-دیجیتال-نمونه-0/';
   await visit('/product/batch8-product-0' + sharedQuery.replace('?', '?storeSlug=Retired-Batch-Eight-Store&'), 390, async page => {
     await page.waitForSelector('.fashion-pdp h1', { visible: true });
@@ -83,9 +83,9 @@ test('a shared legacy product URL opens inside the right storefront and keeps it
     await page.waitForSelector(activeOption, { visible: true });
     assert.equal(await page.$eval(activeOption, button => button.textContent?.trim()), 'سبز');
     await clickText(page, 'سنگی', `${variantSelector} button`);
-    const updated = new URL(page.url());
+    const updated = new URL(await page.evaluate(() => location.href));
     assert.equal(decodeURI(updated.pathname), canonicalPath);
-    assert.equal(updated.searchParams.get('spnc'), 'PDP-STONE');
+    assert.equal(updated.searchParams.get('spnc'), '20000001');
     assert.equal(updated.searchParams.get('utm_source'), 'qr');
     assert.equal(updated.hash, '#details');
     copiedAddress = updated.pathname + updated.search + updated.hash;

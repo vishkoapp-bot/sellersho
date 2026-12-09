@@ -44,6 +44,7 @@ export interface ProductVariantDto {
   name: string;
   variantName: string;
   spnc: string;
+  spncNumber?: number;
   attributes: Record<string, unknown>;
   isDefault: boolean;
   stock: number;

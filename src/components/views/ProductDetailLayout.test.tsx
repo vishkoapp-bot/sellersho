@@ -114,6 +114,38 @@ test('central PDP shows unavailable stock without offering checkout actions', as
   });
 });
 
+test('variant selection creates a public numeric link that reopens the same model', async () => {
+  const selector = '[data-testid="variant-selector"] button';
+  const selected = `${selector}[aria-pressed="true"]`;
+  let variantAddress = '';
+  await visit('/product/batch8-product-0?pdp-flow&product-links&variant-numbers&utm_source=qr#details', 390, async page => {
+    await page.waitForSelector(selected);
+    assert.equal(await page.$eval(selected, node => node.textContent?.trim()), 'سنگی');
+    await clickText(page, 'سبز', selector);
+    const url = new URL(await page.evaluate(() => location.href));
+    assert.equal(url.searchParams.get('spnc'), '20000002');
+    assert.equal(url.searchParams.get('utm_source'), 'qr');
+    assert.equal(url.hash, '#details');
+    assert.match(url.pathname, /^\/product\/spn-10000001\//);
+    variantAddress = url.pathname + url.search + url.hash;
+
+    await page.evaluate(`Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: async ({ url }) => document.body.setAttribute('data-shared-address', url ?? ''),
+    })`);
+    await page.click('button[aria-label="اشتراک‌گذاری"]');
+    const shared = await page.$eval('body', node => node.getAttribute('data-shared-address'));
+    assert.equal(shared, url.origin + url.pathname + '?spnc=20000002');
+  });
+  for (const address of [variantAddress, variantAddress.replace('spnc=20000002', 'spnc=PDP-FOREST')]) {
+    await visit(address, 390, async page => {
+      await page.waitForSelector(selected);
+      assert.equal(await page.$eval(selected, node => node.textContent?.trim()), 'سبز');
+      assert.equal(await page.$eval('.central-pdp-subtotal strong', node => node.textContent?.trim()), '۱۵۰٬۰۰۰ تومان');
+    });
+  }
+});
+
 test('central PDP shows the purchase section beside the gallery on desktop', async () => {
   await visit('/product/batch8-product-0', 1280, async page => {
     await page.waitForSelector('.central-pdp-purchase', { visible: true });

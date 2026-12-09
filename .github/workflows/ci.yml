@@ -36,9 +36,9 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/premium-visual-craft]
   pull_request:
-    branches: [main]
+    branches: [main, codex/premium-visual-craft]
 
 permissions:
   contents: read

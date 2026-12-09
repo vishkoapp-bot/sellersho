@@ -140,6 +140,11 @@ func TestOperationsHealthIncludesMissingAndReviewBlockers(t *testing.T) {
 	if _, err := db.Exec(`UPDATE orders SET payment_expires_at=NULL WHERE id=$1`, id); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(`INSERT INTO view_dedupe_daily (token_hash, kind, target_id, day)
+		VALUES ($1, 'store', $1, (NOW() AT TIME ZONE 'Asia/Tehran')::date - 3)`, id); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM view_dedupe_daily WHERE target_id=$1`, id) })
 	req := httptest.NewRequest("GET", "/api/v1/admin/operations", nil)
 	w := httptest.NewRecorder()
 	handleOperationsOverview(w, req, db)
@@ -157,6 +162,7 @@ func TestOperationsHealthIncludesMissingAndReviewBlockers(t *testing.T) {
 	wantJobs := [...]string{
 		"unpaid-order-expiry",
 		"ad-cleanup",
+		"view-dedupe-cleanup",
 		"qc-response-deadline",
 		"supplier-sla",
 		"delivery-lock-releaser",
@@ -187,5 +193,8 @@ func TestOperationsHealthIncludesMissingAndReviewBlockers(t *testing.T) {
 	}
 	if refund := healthByJob["refund-reconciliation"]; refund.Disabled {
 		t.Fatalf("refund reconciler is not monitored: %+v", refund)
+	}
+	if cleanup := healthByJob["view-dedupe-cleanup"]; cleanup.Disabled || cleanup.Ready < 1 {
+		t.Fatalf("expired view token is missing from the cleanup queue: %+v", cleanup)
 	}
 }

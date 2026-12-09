@@ -570,10 +570,10 @@ func run(signalCtx context.Context) (result error) {
 	})
 
 	// 6. Orders Placement, Tracking, Delivery Confirmation
-	mux.HandleFunc("/api/v1/orders/track/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/orders/track/", OptionalAuthMiddleware(jwtService, func(w http.ResponseWriter, r *http.Request) {
 		code := strings.TrimPrefix(r.URL.Path, "/api/v1/orders/track/")
-		handleTrackOrder(w, r, r.Context(), code, orderRepo)
-	})
+		handleTrackOrder(w, r, code, orderRepo, storeRepo)
+	}))
 
 	confirmDeliveryHandler := func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

@@ -176,7 +176,7 @@ jobs:
             # Legacy HTTP fixtures replace stores and supplier membership tables.
             # Keep tests that exercise their migrated triggers and UUID columns
             # together in a fresh schema.
-            migrated_store_contract='^(TestSupplierOperationalTrackingRequiresActiveBusiness|TestT01SellerAnalyticsWindowConsistency)$'
+            migrated_store_contract='^(TestSupplierOperationalTrackingRequiresActiveBusiness|TestT01SellerAnalyticsWindowConsistency|TestOrderTrackingReceiptScope)$'
             result=0
             run_isolated -skip "$migrated_store_contract" || result=1
             run_isolated -run "$migrated_store_contract" || result=1

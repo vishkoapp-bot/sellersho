@@ -498,6 +498,7 @@ let fixtureCodes: DiscountCode[] = [];
 window.fetch = async (input, init) => {
   const url = String(input);
   if (!url.includes('/api/')) return nativeFetch(input, init);
+  if (url === '/api/v1/orders/track/') return Response.json({ error: 'Order not found' }, { status: 404 });
   if (url === '/api/v1/views/events' && init?.method === 'POST') {
     viewEvents.push(JSON.parse(String(init.body)));
     return Response.json({ success: true, counted: true });
@@ -681,6 +682,21 @@ if (routeParams.has('tracking-orders')) {
   const previousFetch = window.fetch.bind(window);
   window.fetch = async (input, options) => {
     const path = new URL(String(input), window.location.href).pathname;
+    if (path === '/api/v1/orders/track/' && options?.method === 'POST') {
+      const lookup = JSON.parse(String(options.body));
+      const code = String(lookup.trackingCode).toUpperCase();
+      if (!lookup.mine && code === 'PUBLIC-123' && lookup.storeSlug === 'central') {
+        return Response.json({ trackingCode: code, status: 'shipped' });
+      }
+      if (lookup.mine && lookup.storeSlug === 'central' && ['DEMO-125', 'OLDER-212'].includes(code)) {
+        return Response.json({
+          ...fixtureOrder(0), id: code === 'DEMO-125' ? 'central-tracking' : 'older-tracking', trackingCode: code,
+          status: code === 'DEMO-125' ? 'pending' : 'shipped',
+          customerFullName: 'خریدار آزمایشی', customerProvince: 'تهران', customerCity: 'تهران',
+        });
+      }
+      return Response.json({ error: 'Order not found' }, { status: 404 });
+    }
     if (path === '/api/v1/orders') {
       const base = { ...fixtureOrder(0), customerFullName: 'خریدار آزمایشی', customerProvince: 'تهران', customerCity: 'تهران' };
       return Response.json([

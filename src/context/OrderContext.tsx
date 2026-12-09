@@ -3,7 +3,7 @@ import { Order, CartItem, Store, Product } from '../types';
 import { BackendOrderDto, DisputeDeliveryResponse, orderApi } from '../services/orderApi';
 import { stageAddressSelection, takeStagedAddressSelection } from '../services/addressApi';
 import { paymentApi } from '../services/paymentApi';
-import { isMockMode, tokenStore } from '../services/apiClient';
+import { ApiError, isMockMode, tokenStore } from '../services/apiClient';
 import { computeCartPricing } from '../utils/cartPricing';
 import { useAuth } from './AuthContext';
 import { CheckoutAttempt, claimCheckoutAttempt, clearCheckoutAttempt, completeCheckoutAttempt, normalizeCheckoutPayload, readCheckoutAttempt } from '../services/checkoutAttempt';
@@ -36,7 +36,7 @@ export interface OrderContextType {
   recoverCheckout: () => Promise<Order | null>;
   startNewCheckout: () => Promise<void>;
   fetchMyOrders: () => Promise<Order[]>; // returns the fresh list so callers can check post-refetch state
-  trackOrder: (trackingCode: string) => Promise<Order | null>;
+  trackOrder: (trackingCode: string, store: Pick<Store, 'id' | 'slug'>, signal?: AbortSignal) => Promise<Order | null>;
   confirmOrderDelivery: (orderId: string) => Promise<void>;
   disputeOrderDelivery: (orderId: string, reason?: string) => Promise<DisputeDeliveryResponse | null>;
   busyOrderId: string | null;
@@ -510,51 +510,22 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
   };
 
-  const trackOrder = async (trackingCode: string): Promise<Order | null> => {
+  const trackOrder: OrderContextType['trackOrder'] = async (trackingCode, store, signal) => {
     const isCurrent = captureSession();
-    if (!isCurrent()) return null;
-    const local = orders.find((o) => o.trackingCode === trackingCode || o.orderNumber === trackingCode);
-    if (local) return local;
-    if (!isMockMode()) {
-      try {
-        const backendOrder = await orderApi.trackOrder(trackingCode);
-        if (!isCurrent()) return null;
-        return {
-          id: backendOrder.id,
-          customerInfo: {
-            fullName: backendOrder.customerFullName,
-            phone: backendOrder.customerPhone,
-            province: backendOrder.customerProvince,
-            city: backendOrder.customerCity,
-            address: backendOrder.customerAddress,
-            postalCode: backendOrder.customerPostalCode,
-          },
-          orderNumber: backendOrder.orderNumber,
-          items: [],
-          totalAmount: backendOrder.totalAmount,
-          discountAmount: backendOrder.discountAmount,
-          payableAmount: backendOrder.payableAmount,
-          paymentMethod: 'cash', // FIX 14: backend coerces to cash; no installments exist.
-          status: backendOrder.status,
-          trackingCode: backendOrder.trackingCode,
-          createdAt: backendOrder.createdAt,
-          shippingCost: backendOrder.shippingCost,
-          shippingQuoteId: backendOrder.shippingQuoteId,
-          returnWindowEndsAt: backendOrder.returnWindowEndsAt,
-          storeId: backendOrder.storeId,
-          storeName: backendOrder.storeName,
-          dropshipperProfit: backendOrder.dropshipperProfit,
-          platformProfit: backendOrder.platformProfit,
-          referralCommission: backendOrder.referralCommission,
-          referralCommissionReleased: backendOrder.referralCommissionReleased,
-          referrerSellerId: backendOrder.referrerSellerId,
-          profitReleased: backendOrder.profitReleased,
-        };
-      } catch {
-        return null;
-      }
+    if (!isCurrent() || !currentUser?.id || !authToken) return null;
+    if (isMockMode()) {
+      const code = trackingCode.toLowerCase();
+      return orders.find(order => order.storeId === store.id &&
+        (order.trackingCode?.toLowerCase() === code || order.orderNumber.toLowerCase() === code)) ?? null;
     }
-    return null;
+    try {
+      const found = await orderApi.trackOrder(trackingCode, store.slug, signal);
+      if (!isCurrent() || signal?.aborted || found.storeId !== store.id) return null;
+      return mapBackendOrder(found);
+    } catch (error) {
+      if (!isCurrent() || signal?.aborted || (error instanceof ApiError && error.status === 404)) return null;
+      throw error;
+    }
   };
 
   // P0-1: confirm / dispute hit the real backend; the server is the

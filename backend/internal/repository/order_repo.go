@@ -285,11 +285,37 @@ func (r *OrderRepository) GetOrderByID(ctx context.Context, id string) (*domain.
 	return r.scanOrder(ctx, row)
 }
 
-// GetOrderByTrackingCode retrieves an order by its tracking code
+// GetOrderByTrackingCode loads an order for the protected operational routes.
 func (r *OrderRepository) GetOrderByTrackingCode(ctx context.Context, code string) (*domain.Order, error) {
 	query := "SELECT " + orderSelectColumns + " FROM orders WHERE LOWER(tracking_code) = LOWER($1)"
-	row := r.db.QueryRowContext(ctx, query, code)
-	return r.scanOrder(ctx, row)
+	return r.scanOrder(ctx, r.db.QueryRowContext(ctx, query, code))
+}
+
+// PublicOrderTracking deliberately contains no recipient, order ID, or line data.
+type PublicOrderTracking struct {
+	TrackingCode string `json:"trackingCode"`
+	Status       string `json:"status"`
+}
+
+func (r *OrderRepository) GetPublicOrderTracking(ctx context.Context, storeID, code string) (PublicOrderTracking, error) {
+	var result PublicOrderTracking
+	err := r.db.QueryRowContext(ctx, `SELECT tracking_code, status FROM orders
+		WHERE store_id = $1 AND LOWER(tracking_code) = LOWER($2)
+		ORDER BY (tracking_code = $2) DESC, id LIMIT 1`, storeID, code).Scan(&result.TrackingCode, &result.Status)
+	return result, err
+}
+
+func (r *OrderRepository) GetCustomerOrderByReceipt(ctx context.Context, userID, storeID, code string) (*domain.Order, error) {
+	query := "SELECT " + orderSelectColumns + ` FROM orders
+		WHERE customer_user_id = $1::uuid AND store_id = $2
+		AND (LOWER(tracking_code) = LOWER($3) OR LOWER(order_number) = LOWER($3))
+		ORDER BY (LOWER(tracking_code) = LOWER($3)) DESC, (tracking_code = $3) DESC, id LIMIT 1`
+	row := r.db.QueryRowContext(ctx, query, userID, storeID, code)
+	order, err := r.scanOrder(ctx, row)
+	if err == nil && order == nil {
+		return nil, sql.ErrNoRows
+	}
+	return order, err
 }
 
 // GetOrdersByStoreIDPage returns one cursor page of a store's orders,

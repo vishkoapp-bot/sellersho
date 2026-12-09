@@ -88,7 +88,7 @@ test('late A tracking result cannot be consumed by B', async () => {
   const context = await browser.createBrowserContext();
   try {
     const page = await context.newPage(); await page.goto(url); await page.waitForFunction(() => !!(window as any).orderHarness?.auth); await login(page, 0);
-    await page.evaluate(() => { const h = (window as any).orderHarness; h.late = h.orders.trackOrder('uncached-A'); });
+    await page.evaluate(() => { const h = (window as any).orderHarness; h.late = h.orders.trackOrder('uncached-A', { id: 'store-0', slug: 'store-0' }); });
     await page.waitForFunction(() => (window as any).orderHarness.pending() === 1); await login(page, 10);
     assert.equal(await page.evaluate(async () => { const h = (window as any).orderHarness; h.finish(0); return h.late; }), null);
     isolated(await state(page));

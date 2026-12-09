@@ -197,6 +197,7 @@ export interface CustomerReturnDto {
 }
 
 export interface CheckoutRecovery { attemptId: string; state: 'open'|'completed'|'abandoned'; order?: BackendOrderDto; }
+export type PublicOrderStatus = Pick<BackendOrderDto, 'trackingCode' | 'status'>;
 export const orderApi = {
   getCheckoutAttempt: (id: string): Promise<CheckoutRecovery> => apiRequest(`/checkout-attempts/${encodeURIComponent(id)}`, {auth:true}),
   abandonCheckoutAttempt: (id: string): Promise<CheckoutRecovery> => apiRequest(`/checkout-attempts/${encodeURIComponent(id)}`, {auth:true,method:'POST',body:JSON.stringify({action:'abandon'})}),
@@ -208,11 +209,15 @@ export const orderApi = {
     });
   },
 
-  trackOrder: async (trackingCode: string): Promise<BackendOrderDto> => {
-    return apiRequest<BackendOrderDto>(`/orders/track/${encodeURIComponent(trackingCode.trim())}`, {
-      method: 'GET',
-    });
-  },
+  getPublicOrderStatus: (trackingCode: string, storeSlug: string, signal?: AbortSignal) =>
+    apiRequest<PublicOrderStatus>('/orders/track/', {
+      method: 'POST', signal, body: JSON.stringify({ trackingCode, storeSlug }),
+    }),
+
+  trackOrder: (trackingCode: string, storeSlug: string, signal?: AbortSignal) =>
+    apiRequest<BackendOrderDto>('/orders/track/', {
+      method: 'POST', auth: true, signal, body: JSON.stringify({ trackingCode, storeSlug, mine: true }),
+    }),
 
   confirmDelivery: async (idOrNumber: string): Promise<ConfirmDeliveryResponse> => {
     return apiRequest<ConfirmDeliveryResponse>(`/orders/confirm-delivery/${encodeURIComponent(idOrNumber)}`, {

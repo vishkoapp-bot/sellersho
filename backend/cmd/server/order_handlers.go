@@ -1030,52 +1030,82 @@ func handleCreateOrder(
 	respondOrder(order, http.StatusCreated)
 }
 
-func handleTrackOrder(w http.ResponseWriter, r *http.Request, ctx context.Context, code string, orderRepo *repository.OrderRepository) {
+func handleTrackOrder(w http.ResponseWriter, r *http.Request, legacyCode string, orders *repository.OrderRepository, stores *repository.StoreRepository) {
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
-	if orderRepo == nil {
+	var lookup struct {
+		TrackingCode string `json:"trackingCode"`
+		StoreSlug    string `json:"storeSlug"`
+		Mine         bool   `json:"mine"`
+	}
+	switch r.Method {
+	case http.MethodGet:
+		lookup.TrackingCode = legacyCode
+		lookup.StoreSlug = r.URL.Query().Get("storeSlug")
+	case http.MethodPost:
+		if legacyCode != "" {
+			writeMethodNotAllowed(w)
+			return
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&lookup); err != nil {
+			http.Error(w, `{"error":"Invalid tracking request"}`, http.StatusBadRequest)
+			return
+		}
+	default:
+		writeMethodNotAllowed(w)
+		return
+	}
+	code := normalizePersianDigits(strings.TrimSpace(lookup.TrackingCode))
+	slug := strings.TrimSpace(lookup.StoreSlug)
+	if slug == "" && r.Method == http.MethodGet {
+		slug = "central"
+	}
+	if code == "" || utf8.RuneCountInString(code) > 50 || strings.ContainsAny(code, "\x00\r\n") || slug == "" || len(slug) > 100 {
+		http.Error(w, `{"error":"Invalid tracking request"}`, http.StatusBadRequest)
+		return
+	}
+	ctx := r.Context()
+	var customerID string
+	if lookup.Mine {
+		claims := orderHandlerClaims(ctx)
+		if claims == nil || claims.UserID == "" {
+			http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
+		if !claims.HasCapability("customer") {
+			http.Error(w, `{"error":"Forbidden"}`, http.StatusForbidden)
+			return
+		}
+		customerID = claims.UserID
+	}
+	if orders == nil || stores == nil {
 		http.Error(w, `{"error":"Database not initialized"}`, http.StatusInternalServerError)
 		return
 	}
-
-	order, err := orderRepo.GetOrderByTrackingCode(ctx, strings.TrimSpace(code))
-	if err != nil || order == nil {
+	storeID, _, err := stores.LookupStoreAddress(ctx, slug)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if storeID == "" {
 		http.Error(w, `{"error":"Order not found"}`, http.StatusNotFound)
 		return
 	}
-
-	callerRole := "public"
-	if claims, ok := ctx.Value(userClaimsKey).(*auth.UserClaims); ok && claims != nil && claims.Role != "" {
-		callerRole = claims.Role
+	var result any
+	if lookup.Mine {
+		result, err = orders.GetCustomerOrderByReceipt(ctx, customerID, storeID, code)
+	} else {
+		result, err = orders.GetPublicOrderTracking(ctx, storeID, code)
 	}
-
-	rawCust := privacy.CustomerInfo{
-		FullName:   order.CustomerFullName,
-		Phone:      order.CustomerPhone,
-		Province:   order.CustomerProvince,
-		City:       order.CustomerCity,
-		Address:    order.CustomerAddress,
-		PostalCode: order.CustomerPostalCode,
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, `{"error":"Order not found"}`, http.StatusNotFound)
+		return
 	}
-	maskedCust := privacy.MaskCustomerForRole(rawCust, callerRole)
-
-	order.CustomerFullName = maskedCust.FullName
-	order.CustomerPhone = maskedCust.Phone
-	order.CustomerAddress = maskedCust.Address
-	order.CustomerPostalCode = maskedCust.PostalCode
-	if callerRole != "admin" && callerRole != "super_admin" {
-		order.DropshipperProfit = 0
-		order.PlatformProfit = 0
-		order.ReferralCommission = 0
-		order.ReferrerSellerID = nil
-		order.WalletAmount = 0
-		order.GatewayAmount = 0
-		order.PlatformAddonAmount = 0
-		order.SupplierAddonAmount = 0
-		order.DiscountCode = ""
-		order.SellerDiscountAmount = 0
+	if err != nil {
+		writeInternalError(w, err)
+		return
 	}
-
-	json.NewEncoder(w).Encode(order)
+	json.NewEncoder(w).Encode(result)
 }
 
 func handleConfirmDelivery(w http.ResponseWriter, r *http.Request, ctx context.Context, idOrNumber string, orderRepo *repository.OrderRepository) {

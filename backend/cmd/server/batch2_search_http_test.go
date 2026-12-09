@@ -278,4 +278,18 @@ func TestBatch2SearchLoggingGuardHTTP(t *testing.T) {
 	if term := lastTerm(); term != "ساعت" {
 		t.Fatalf("logged term = %q, want ساعت", term)
 	}
+
+	// The catalog has the bracelet, but this public shop has never added it.
+	if _, err := db.Exec(`INSERT INTO stores (id, name, slug, owner_name, owner_type, status)
+		VALUES ('batch2-search-shop', 'Search shop', 'batch2-search-shop', 'Fixture', 'dropshipper', 'active')`); err != nil {
+		t.Fatal(err)
+	}
+	if total := get("/api/v1/products?storefront=1&storeSlug=batch2-search-shop&search=" + url.QueryEscape("دستبند")); total != 0 {
+		t.Fatalf("storefront exposes a product outside its assortment: %d", total)
+	}
+	var storeCount, catalogCount int
+	if err := db.QueryRow(`SELECT result_count, catalog_result_count FROM search_queries
+		WHERE store_slug='batch2-search-shop' AND term_normalized='دستبند'`).Scan(&storeCount, &catalogCount); err != nil || storeCount != 0 || catalogCount != 1 {
+		t.Fatalf("search counts: store=%d catalog=%d err=%v", storeCount, catalogCount, err)
+	}
 }

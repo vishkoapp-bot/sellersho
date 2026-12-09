@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/drup/platform/internal/repository"
 	"github.com/lib/pq"
 )
 
@@ -35,10 +36,8 @@ import (
 // Search insight (live _n tab): the BARE shape {topSearches,
 // unmetInStore, unmetCatalog} with no wrapper. topSearches = the
 // store's most-searched terms; unmetInStore = terms that NEVER
-// returned a store result, with catalogMatches from a product-title
-// search for the quick-add UI; unmetCatalog = the unmet terms whose
-// every recorded row also has catalog_result_count = 0 (legacy NULL
-// rows are excluded — unknown is not reported as "not in catalog").
+// returned a store result. Catalog matches and gaps use the current
+// public catalog, so historical zero counts cannot suggest a false gap.
 // The store_id query param filters to one owned store (404 otherwise),
 // mirroring the analytics handler.
 
@@ -564,31 +563,17 @@ func handleT01SellerSearchInsight(w http.ResponseWriter, r *http.Request, db *sq
 		writeInternalError(w, err)
 		return
 	}
-	catalogZero := map[string]bool{}
-	rows, err := db.QueryContext(ctx,
-		`SELECT term_normalized FROM search_queries WHERE store_slug IN (`+ph+`) AND term_normalized != ''
-		GROUP BY term_normalized HAVING SUM(CASE WHEN catalog_result_count IS NULL OR catalog_result_count > 0 THEN 1 ELSE 0 END) = 0`, args...)
+	terms := make([]string, len(unmet))
+	for i, term := range unmet {
+		terms[i] = term.term
+	}
+	catalogCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	catalogMatches, err := repository.NewCatalogRepository(db).PublicCatalogSearchMatches(catalogCtx, terms)
+	cancel()
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	for rows.Next() {
-		var t string
-		if err := rows.Scan(&t); err != nil {
-			rows.Close()
-			writeInternalError(w, err)
-			return
-		}
-		catalogZero[t] = true
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		writeInternalError(w, err)
-		return
-	}
-	rows.Close()
-
-	likeReplacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	topSearches := []map[string]interface{}{}
 	for _, t := range top {
 		topSearches = append(topSearches, map[string]interface{}{"term": t.term, "searches": t.n, "zeroResultSearches": t.z})
@@ -596,42 +581,16 @@ func handleT01SellerSearchInsight(w http.ResponseWriter, r *http.Request, db *sq
 	unmetInStore := []map[string]interface{}{}
 	unmetCatalog := []map[string]interface{}{}
 	for _, t := range unmet {
-		matches := []map[string]interface{}{}
-		pattern := "%" + likeReplacer.Replace(t.term) + "%"
-		mrows, err := db.QueryContext(ctx,
-			`SELECT id, title, image_url FROM products WHERE is_active AND title ILIKE $1 ESCAPE '\' ORDER BY title LIMIT 4`, pattern)
-		if err != nil {
-			writeInternalError(w, err)
-			return
-		}
-		for mrows.Next() {
-			var pid, title string
-			var img sql.NullString
-			if err := mrows.Scan(&pid, &title, &img); err != nil {
-				mrows.Close()
-				writeInternalError(w, err)
-				return
-			}
-			m := map[string]interface{}{"productId": pid, "title": title}
-			if img.Valid && img.String != "" {
-				m["imageUrl"] = img.String
-			}
-			matches = append(matches, m)
-		}
-		if err := mrows.Err(); err != nil {
-			mrows.Close()
-			writeInternalError(w, err)
-			return
-		}
-		mrows.Close()
-		unmetInStore = append(unmetInStore, map[string]interface{}{
-			"term": t.term, "searches": t.n, "zeroResultSearches": t.z, "catalogMatches": matches,
-		})
-		if catalogZero[t.term] {
+		matches := catalogMatches[t.term]
+		if len(matches) == 0 {
+			matches = []repository.CatalogSearchMatch{}
 			unmetCatalog = append(unmetCatalog, map[string]interface{}{
 				"term": t.term, "searches": t.n, "zeroResultSearches": t.z,
 			})
 		}
+		unmetInStore = append(unmetInStore, map[string]interface{}{
+			"term": t.term, "searches": t.n, "zeroResultSearches": t.z, "catalogMatches": matches,
+		})
 	}
 
 	t01WriteJSON(w, http.StatusOK, map[string]interface{}{

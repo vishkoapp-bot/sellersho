@@ -317,3 +317,23 @@ func CleanupExpiredAds(ctx context.Context, db *sql.DB) (int64, error) {
 	}
 	return total, nil
 }
+
+const (
+	ViewDedupeCleanupJob     = "view-dedupe-cleanup"
+	ViewDedupeCleanupPeriod  = 15 * time.Minute
+	ViewDedupeCleanupTimeout = 3 * time.Second
+)
+
+func CleanupExpiredViewTokens(ctx context.Context, db *sql.DB) (int64, error) {
+	result, err := db.ExecContext(ctx, `
+		WITH expired AS (
+			SELECT ctid FROM view_dedupe_daily
+			WHERE day < (NOW() AT TIME ZONE 'Asia/Tehran')::date - 2
+			ORDER BY day LIMIT 10000 FOR UPDATE SKIP LOCKED
+		)
+		DELETE FROM view_dedupe_daily v USING expired e WHERE v.ctid = e.ctid`)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

@@ -32,7 +32,7 @@ func TestWorkerGaugesForAllJobs(t *testing.T) {
 	// delivery-lock-releaser in job_runs (where JobStore records it).
 	// FIN-013 adds the seventh: refund-reconciliation, also recorded
 	// in operations_job_runs by the runner's JobStore.
-	for _, job := range []string{"unpaid-order-expiry", "ad-cleanup", "qc-response-deadline", "supplier-sla", "monthly-settlement", "refund-reconciliation"} {
+	for _, job := range []string{"unpaid-order-expiry", "ad-cleanup", "view-dedupe-cleanup", "qc-response-deadline", "supplier-sla", "monthly-settlement", "refund-reconciliation"} {
 		if _, e := db.Exec(`INSERT INTO operations_job_runs(job,affected,error,started_at,finished_at) VALUES($1,0,'',now(),now())`, job); e != nil {
 			t.Fatal(e)
 		}
@@ -47,7 +47,7 @@ func TestWorkerGaugesForAllJobs(t *testing.T) {
 	m.ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
 	s := w.Body.String()
 	for _, prefix := range []string{
-		"worker_unpaid_order_expiry", "worker_ad_cleanup", "worker_qc_response_deadline",
+		"worker_unpaid_order_expiry", "worker_ad_cleanup", "worker_view_dedupe_cleanup", "worker_qc_response_deadline",
 		"worker_supplier_sla", "worker_delivery_lock_releaser", "worker_monthly_settlement",
 		"worker_refund_reconciliation",
 	} {
@@ -118,7 +118,7 @@ func TestRejectCounterAndInflight(t *testing.T) {
 // allowed operations below and must NOT trip the retired-label check.
 func TestWorkerOperationsAreJobIDs(t *testing.T) {
 	m := New()
-	for _, job := range []string{"unpaid-order-expiry", "ad-cleanup", "qc-response-deadline", "supplier-sla", "delivery-lock-releaser", "monthly-settlement", "refund-reconciliation"} {
+	for _, job := range []string{"unpaid-order-expiry", "ad-cleanup", "view-dedupe-cleanup", "qc-response-deadline", "supplier-sla", "delivery-lock-releaser", "monthly-settlement", "refund-reconciliation"} {
 		m.Observe("worker", job, "success", time.Millisecond)
 	}
 	m.Observe("worker", "reconciliation", "success", time.Millisecond)
@@ -127,7 +127,7 @@ func TestWorkerOperationsAreJobIDs(t *testing.T) {
 	w := httptest.NewRecorder()
 	m.ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
 	s := w.Body.String()
-	for _, job := range []string{"unpaid-order-expiry", "ad-cleanup", "qc-response-deadline", "supplier-sla", "delivery-lock-releaser", "monthly-settlement", "refund-reconciliation"} {
+	for _, job := range []string{"unpaid-order-expiry", "ad-cleanup", "view-dedupe-cleanup", "qc-response-deadline", "supplier-sla", "delivery-lock-releaser", "monthly-settlement", "refund-reconciliation"} {
 		if !strings.Contains(s, `operation="`+job+`"`) {
 			t.Fatalf("missing operation %q", job)
 		}

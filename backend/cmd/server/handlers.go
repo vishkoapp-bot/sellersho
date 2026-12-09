@@ -947,22 +947,22 @@ func handleProductsList(w http.ResponseWriter, r *http.Request, ctx context.Cont
 		return
 	}
 
-	// D43 logged search: best effort, never fails the listing. The
-	// public list is catalog-wide, so the shown result count is both
-	// the store result count and the catalog result count here; the
-	// store-assortment split for seller search-insight is a separate
-	// concern and is not conflated with a guessed number. The count
-	// logged is the TOTAL matched count, not the page size.
-	// Batch 2, E2: log only terms of >= minSearchLogTermRunes runes
-	// (single letters are keystroke prefixes, not demand signal), and
-	// never log a suggestion call (suggest=1 — the sender lands in
-	// Batch 3; until then no request carries the flag). The guard is
-	// at this call site ONLY: matching is unaffected, and
-	// LogSearchEvent itself stays a plain insert.
-	if filter.Search != "" && r.URL.Query().Get("cursor") == "" {
+	// Log the first public result page only. Management and suggestion
+	// requests are not customer demand. A restricted result set cannot
+	// stand in for the public catalog.
+	if filter.Search != "" && r.URL.Query().Get("cursor") == "" && !filter.IncludeInactive && !filter.WidgetProductsOnly {
 		normalized := normalizeSearchTerm(filter.Search)
 		if utf8.RuneCountInString(normalized) >= minSearchLogTermRunes && r.URL.Query().Get("suggest") != "1" {
-			_ = catalogRepo.LogSearchEvent(ctx, normalized, store.Slug, page.Total, page.Total)
+			var catalogTotal *int
+			categorized := (filter.Category != "" && filter.Category != "all") || (filter.Niche != "" && filter.Niche != "all")
+			filtered := categorized || len(filter.Brands) > 0 || len(filter.ProductIDs) > 0 || len(filter.Attributes) > 0 ||
+				filter.IsOriginal != nil || filter.InStockOnly || filter.VisibleStockOnly || filter.MinPrice != nil || filter.MaxPrice != nil
+			if scope.OwnerType == "central" && !filtered {
+				catalogTotal = &page.Total
+			}
+			logCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+			_ = catalogRepo.LogSearchEvent(logCtx, normalized, store.Slug, page.Total, catalogTotal)
+			cancel()
 		}
 	}
 

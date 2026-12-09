@@ -41,8 +41,8 @@ func TestT01SellerAnalyticsWindowConsistency(t *testing.T) {
 	if err := repository.NewStoreRepository(db).CreateStore(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
-	exec(`INSERT INTO products(id,title,slug,supplier_id,original_price,supplier_base_cost,platform_margin,stock,is_active)
-		VALUES ($1,'Analytics product',$1,(SELECT id FROM suppliers ORDER BY id LIMIT 1),200,100,0,10,TRUE)`, productID)
+	exec(`INSERT INTO products(id,title,slug,supplier_id,original_price,supplier_base_cost,platform_margin,stock,is_active,brand)
+		VALUES ($1,'Analytics product',$1,(SELECT id FROM suppliers ORDER BY id LIMIT 1),200,100,0,10,TRUE,'برندنمونه')`, productID)
 	exec(`INSERT INTO store_products(store_id,product_id,position) VALUES($1,$2,0)`, storeID, productID)
 
 	recordView := func(kind, slug, itemID, token string, wantCounted bool) {
@@ -120,6 +120,8 @@ func TestT01SellerAnalyticsWindowConsistency(t *testing.T) {
 		store.Slug, productID, start.Format(time.DateOnly), newSlug, start.AddDate(0, 0, -1).Format(time.DateOnly), other.Slug)
 	exec(`INSERT INTO search_queries(term_normalized,store_slug,result_count,catalog_result_count)
 		VALUES('نمونه آمار',$1,0,1),('نمونه آمار',$2,1,1),('ویترین دیگر',$3,0,0)`, store.Slug, newSlug, other.Slug)
+	exec(`INSERT INTO search_queries(term_normalized,store_slug,result_count,catalog_result_count)
+		VALUES('برند نمونه',$1,0,0),('کالای ناموجود آزمایشی',$1,0,0)`, store.Slug)
 
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/seller/analytics?storeId="+storeID, nil)
 	r = r.WithContext(context.WithValue(r.Context(), userClaimsKey, &auth.UserClaims{UserID: owner, Role: "seller"}))
@@ -179,15 +181,23 @@ func TestT01SellerAnalyticsWindowConsistency(t *testing.T) {
 	result := httptest.NewRecorder()
 	handleT01SellerSearchInsight(result, search, db)
 	var report struct {
-		TopSearches, UnmetInStore []struct {
+		TopSearches, UnmetInStore, UnmetCatalog []struct {
 			Term                         string
 			Searches, ZeroResultSearches int
+			CatalogMatches               []struct{ ProductID string }
 		}
 	}
 	if result.Code != http.StatusOK || json.Unmarshal(result.Body.Bytes(), &report) != nil ||
-		len(report.TopSearches) != 1 || report.TopSearches[0].Term != "نمونه آمار" ||
+		len(report.TopSearches) != 3 || report.TopSearches[0].Term != "نمونه آمار" ||
 		report.TopSearches[0].Searches != 2 || report.TopSearches[0].ZeroResultSearches != 1 ||
-		len(report.UnmetInStore) != 0 {
+		len(report.UnmetInStore) != 2 || len(report.UnmetCatalog) != 1 || report.UnmetCatalog[0].Term != "کالای ناموجود آزمایشی" {
 		t.Fatalf("search history after renaming: status=%d body=%s", result.Code, result.Body)
+	}
+	foundBrand := false
+	for _, term := range report.UnmetInStore {
+		foundBrand = foundBrand || (term.Term == "برند نمونه" && len(term.CatalogMatches) == 1 && term.CatalogMatches[0].ProductID == productID)
+	}
+	if !foundBrand {
+		t.Fatalf("brand-only catalog suggestion was not found: %+v", report.UnmetInStore)
 	}
 }

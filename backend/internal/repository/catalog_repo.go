@@ -866,40 +866,32 @@ func (r *CatalogRepository) GetProductStoreCount(ctx context.Context, productID 
 	return n, nil
 }
 
-// EnsureSearchLogTable creates search_queries if missing and adds the
-// catalog_result_count column if missing (D43; mirrors migration
-// 202610310009, whose comment documents this runtime ADD COLUMN).
-func (r *CatalogRepository) EnsureSearchLogTable(ctx context.Context) error {
-	if _, err := r.db.ExecContext(ctx, `
-		CREATE TABLE IF NOT EXISTS search_queries (
-			id BIGSERIAL PRIMARY KEY,
-			term_normalized TEXT NOT NULL,
-			store_slug TEXT NOT NULL,
-			result_count INTEGER NOT NULL,
-			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-		)
-	`); err != nil {
-		return err
-	}
-	_, err := r.db.ExecContext(ctx, `ALTER TABLE search_queries ADD COLUMN IF NOT EXISTS catalog_result_count INTEGER`)
-	return err
-}
-
-// LogSearchEvent records one search (D43, live binary symbol
-// logSearchEvent). An empty normalised term is not logged. Callers
-// treat a logging error as best-effort: it must never fail a listing.
-func (r *CatalogRepository) LogSearchEvent(ctx context.Context, termNormalized, storeSlug string, resultCount, catalogResultCount int) error {
+// LogSearchEvent records the listed result count and the public catalog count.
+// A nil catalog count means that the listing came from a restricted assortment
+// or was filtered; compare the search term against the public catalog itself.
+func (r *CatalogRepository) LogSearchEvent(ctx context.Context, termNormalized, storeSlug string, resultCount int, catalogResultCount *int) error {
 	if termNormalized == "" {
 		return nil
 	}
-	if err := r.EnsureSearchLogTable(ctx); err != nil {
+	const log = `INSERT INTO search_queries (term_normalized, store_slug, result_count, catalog_result_count)`
+	if catalogResultCount != nil {
+		_, err := r.db.ExecContext(ctx, log+` VALUES ($1, $2, $3, $4)`, termNormalized, storeSlug, resultCount, *catalogResultCount)
 		return err
 	}
-	_, err := r.db.ExecContext(ctx, `
-		INSERT INTO search_queries (term_normalized, store_slug, result_count, catalog_result_count)
-		VALUES ($1, $2, $3, $4)
-	`, termNormalized, storeSlug, resultCount, catalogResultCount)
-	return err
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	setSearchJITOff(ctx, tx)
+	args := []any{termNormalized, storeSlug, resultCount}
+	arg := func(value any) string { args = append(args, value); return fmt.Sprintf("$%d", len(args)) }
+	predicate, _ := buildSearchCondition(termNormalized, arg, true)
+	_, err = tx.ExecContext(ctx, log+` SELECT $1::text, $2::text, $3::integer, COUNT(*)`+publicCatalogSearchBase+predicate, args...)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // AggregateSearchQueriesDaily aggregates search_queries by Asia/Tehran

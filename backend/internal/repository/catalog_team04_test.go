@@ -140,8 +140,7 @@ func team04Seed(t *testing.T, db *sql.DB) {
 		`CREATE TABLE product_images (id UUID  DEFAULT gen_random_uuid() PRIMARY KEY, product_id VARCHAR(50) NOT NULL, image_url TEXT NOT NULL, sort_order INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
 		`CREATE TABLE product_variant_images (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), variant_id UUID NOT NULL, image_url TEXT NOT NULL, sort_order INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
 		`CREATE TABLE store_products (store_id VARCHAR(50) NOT NULL, product_id VARCHAR(50) NOT NULL, position INT NOT NULL DEFAULT 0, PRIMARY KEY (store_id, product_id))`,
-		// search_queries WITHOUT catalog_result_count: LogSearchEvent's
-		// ensure step must add it (mirrors migration 202610310009).
+		// search_queries includes the migrated catalog_result_count column.
 		`CREATE TABLE search_queries (id BIGSERIAL PRIMARY KEY, term_normalized TEXT NOT NULL, store_slug TEXT NOT NULL, result_count INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			-- TEST-02 round 4: full demanded set (shared-DB pollution repair)
 			catalog_result_count integer)`,
@@ -290,9 +289,9 @@ func TestTeam04CatalogRepo(t *testing.T) {
 	if err := json.Unmarshal(m["productCount"], &categoryCount); err != nil || categoryCount != 0 {
 		t.Fatalf("category count=%d error=%v, want zero for category without directly assigned products", categoryCount, err)
 	}
-	// D43: search logging writes the normalised term + catalog count,
-	// and the ensure step added catalog_result_count.
-	if err := repo.LogSearchEvent(ctx, "طلا", "central", 1, 1); err != nil {
+	// D43: search logging writes the normalised term and catalog count.
+	catalogCount := 1
+	if err := repo.LogSearchEvent(ctx, "طلا", "central", 1, &catalogCount); err != nil {
 		t.Fatalf("LogSearchEvent: %v", err)
 	}
 	var term string

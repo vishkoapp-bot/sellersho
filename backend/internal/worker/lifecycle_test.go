@@ -8,7 +8,42 @@ import (
 
 	"github.com/drup/platform/internal/jobrunner"
 	"github.com/drup/platform/internal/repository"
+	"github.com/google/uuid"
 )
+
+func TestExpiredViewDedupeJobRegistered(t *testing.T) {
+	for _, job := range NewBackgroundWorker(nil).jobs() {
+		if job.ID == "view-dedupe-cleanup" && job.Period > 0 && job.Timeout > 0 && job.Run != nil {
+			return
+		}
+	}
+	t.Fatal("automatic cleanup of expired view tokens is not scheduled")
+}
+
+func TestViewDedupeCleanupKeepsRecentTokensAndCounters(t *testing.T) {
+	db := jobDB(t)
+	ctx := context.Background()
+	key := uuid.NewString()
+	jobExec(t, db, `INSERT INTO view_dedupe_daily (token_hash, kind, target_id, day)
+		SELECT $1, 'store', $1, (NOW() AT TIME ZONE 'Asia/Tehran')::date - days
+		FROM unnest(ARRAY[3,2,1,0]) AS offsets(days)`, key)
+	jobExec(t, db, `INSERT INTO store_view_daily (store_slug, day, views)
+		VALUES ($1, (NOW() AT TIME ZONE 'Asia/Tehran')::date - 3, 10)`, key)
+	w := NewBackgroundWorker(db)
+	t.Cleanup(w.Stop)
+	if _, err := w.runner().Run(ctx, "view-dedupe-cleanup"); err != nil {
+		t.Fatal(err)
+	}
+	var recent, expired, views int
+	if err := db.QueryRow(`SELECT count(*) FILTER (WHERE day >= (NOW() AT TIME ZONE 'Asia/Tehran')::date - 2),
+		count(*) FILTER (WHERE day < (NOW() AT TIME ZONE 'Asia/Tehran')::date - 2)
+		FROM view_dedupe_daily WHERE target_id=$1`, key).Scan(&recent, &expired); err != nil || recent != 3 || expired != 0 {
+		t.Fatalf("view tokens after cleanup: recent=%d expired=%d err=%v", recent, expired, err)
+	}
+	if err := db.QueryRow(`SELECT views FROM store_view_daily WHERE store_slug=$1`, key).Scan(&views); err != nil || views != 10 {
+		t.Fatalf("aggregate history after cleanup: views=%d err=%v", views, err)
+	}
+}
 
 func TestWorkerPreStartCancellationAndCompatibilityAdmission(t *testing.T) {
 	db := jobDB(t)

@@ -86,6 +86,111 @@ func supplierFlowAuthorize(t *testing.T, db *sql.DB, user, path, method string) 
 	RequireSupplierAccess(service, repository.NewSupplierRepository(db))(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })(w, r)
 	return w.Code
 }
+
+func TestSupplierFlowInventoryReadUsesRecordedStockLocations(t *testing.T) {
+	db := supplierFlowDB(t)
+	f := supplierFlowSeed(t, db)
+	other := supplierFlowSeed(t, db)
+	ctx := context.Background()
+	repo := repository.NewSupplierRepository(db)
+	h := &SupplierHandlers{supplierRepo: repo}
+	ops, err := repo.CreateMember(ctx, f.supplier, f.user, "Inventory staff", "stock-"+uuid.NewString()[:8],
+		fmt.Sprintf("09%09d", time.Now().UnixNano()%1e9), "operations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	central := "central-" + uuid.NewString()[:8]
+	variant, lot, foreignLot := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	spnc := "S" + strings.ToUpper(variant[:8])
+	for _, step := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO warehouses(id,name,province_name,city_name,tapin_province_id,tapin_city_id)
+		   VALUES($1,'مرکز قم','قم','قم',16,101)`, []any{central}},
+		{`INSERT INTO product_variants(id,product_id,variant_name,spnc) VALUES($1,$2,'آبی',$3)`, []any{variant, f.product, spnc}},
+		{`INSERT INTO inventory_balances(id,product_id,supplier_id,variant_id,warehouse_id,owner_type,location_type,location_key,status,quantity,unit_tracked,reconciled)
+			VALUES($1,$2,$3,$4,$5,'supplier','warehouse','tracked-fixture','sellable',6,FALSE,TRUE)`, []any{lot, f.product, f.supplier, variant, central}},
+		{`INSERT INTO inventory_balances(id,product_id,supplier_id,owner_type,location_type,location_key,status,quantity)
+		    VALUES($1,$2,$3,'supplier','unknown','unknown-fixture','sellable',4),
+		          ($4,$5,$6,'supplier','unknown','reserved-fixture','sales_reserved',11),
+		          ($7,$8,$9,'supplier','unknown','foreign-fixture','sellable',90)`,
+			[]any{uuid.NewString(), f.product, f.supplier, uuid.NewString(), f.product, f.supplier, foreignLot, other.product, other.supplier}},
+		{`INSERT INTO product_units(code,variant_id,product_id,sequence,status,balance_id)
+			SELECT $1||'-X'||lpad(n::text,4,'0'),$2,$3,n,'in_stock',$4 FROM generate_series(1,5) n`, []any{spnc, variant, f.product, lot}},
+	} {
+		if _, err := db.Exec(step.sql, step.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jwt := auth.NewJWTService(strings.Repeat("s", 32))
+	jwt.SetCapabilityReader(repository.NewCapabilityRepository(db))
+	read := func(user, path string, handler http.HandlerFunc) *httptest.ResponseRecorder {
+		t.Helper()
+		token, err := jwt.GenerateToken(user, "09123456789", "Audit", "supplier", time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		res := httptest.NewRecorder()
+		handler(res, req)
+		return res
+	}
+	inventory := RequireSupplierAccess(jwt, repo)(func(w http.ResponseWriter, r *http.Request) {
+		handleGetSupplierInventory(w, r, r.Context(), repo)
+	})
+	response := read(ops.UserID, "/api/v1/supplier/inventory", inventory)
+	var report struct {
+		Inventory  []map[string]any `json:"inventory"`
+		StockShare map[string]any   `json:"stockShare"`
+	}
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &report) != nil || len(report.Inventory) != 4 {
+		t.Fatalf("inventory status %d, rows %d", response.Code, len(report.Inventory))
+	}
+	locations := make(map[string]map[string]any)
+	for _, item := range report.Inventory {
+		locations[item["locationKey"].(string)] = item
+	}
+	centralRow, directRow := locations["tracked-fixture"], locations["supplier-warehouse:"+f.warehouse]
+	if centralRow["balanceId"] != lot || centralRow["warehouseId"] != central || centralRow["warehouseName"] != "مرکز قم" ||
+		directRow["supplierWarehouseId"] != f.warehouse || directRow["warehouseName"] != "Audit source" || directRow["balanceId"] != nil {
+		t.Errorf("inventory locations did not return exact names and tracked balance: %v, %v", centralRow, directRow)
+	}
+	checkShare := func(stock map[string]any) {
+		t.Helper()
+		if stock["centralUnits"] != float64(6) || stock["supplierUnits"] != float64(20) ||
+			stock["unassignedUnits"] != float64(4) || stock["centralStockShare"] != float64(6)/26 {
+			t.Errorf("stock summary mixed unassigned, reserved or another supplier's balances: %v", stock)
+		}
+	}
+	checkShare(report.StockShare)
+	unknown := repository.SummarizeSupplierStock([]repository.SupplierInventoryLocation{{Status: "sellable", Quantity: 4}})
+	if unknown.CentralStockShare != nil || unknown.UnassignedUnits != 4 {
+		t.Errorf("inventory without recorded locations should not produce a percentage: %+v", unknown)
+	}
+	share := read(ops.UserID, "/api/v1/supplier/stock-share", RequireSupplierAccess(jwt, repo)(h.HandleGetSupplierStockShare))
+	var totals map[string]any
+	if share.Code != http.StatusOK || json.Unmarshal(share.Body.Bytes(), &totals) != nil {
+		t.Errorf("stock share endpoint: HTTP %d", share.Code)
+	} else {
+		checkShare(totals)
+	}
+	units := RequireRoles(jwt, "supplier")(func(w http.ResponseWriter, r *http.Request) {
+		HandleListUnits(w, r, db, repo)
+	})
+	for _, tc := range []struct {
+		user, query string
+		want        int
+	}{{ops.UserID, "?balance_id=" + lot, 5}, {other.user, "?balance_id=" + lot, 0}, {ops.UserID, "", 0}} {
+		res := read(tc.user, "/api/v1/units"+tc.query, units)
+		var page repository.ListUnitsResponse
+		if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &page) != nil || len(page.Units) != tc.want {
+			t.Errorf("warehouse unit access: HTTP %d, %d units, want %d", res.Code, len(page.Units), tc.want)
+		}
+	}
+}
+
 func TestSupplierFlowPermissionMatrix(t *testing.T) {
 	db := supplierFlowDB(t)
 	owner := supplierFlowSeed(t, db)

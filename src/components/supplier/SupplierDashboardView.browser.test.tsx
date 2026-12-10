@@ -58,6 +58,9 @@ test('supplier sections, navigation history and daily workflows work on mobile a
   let showOrderWarehouses = false;
   let defaultWarehouse = 'north';
   let failNextInventoryRead = false;
+  let stockRevised = false;
+  let stockShareRequests = 0;
+  const lotReads: string[] = [];
   const payoutAttempts: { key: string | string[] | undefined; body: { amount: number; account_id: string } }[] = [];
   const accounts: { id: string; account_holder: string; bank_name: string; card_last4: string; shaba_last4: string }[] = [];
   const accountWrites: unknown[] = [];
@@ -147,12 +150,27 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       response.writeHead(204).end();
     }
     else if (/^\/api\/v1\/supplier\/products\/[ab]\/stock$/.test(path) && request.method === 'PUT') {
+      stockRevised = true;
       failNextInventoryRead = true;
       response.end('{"success":true,"delta":1}');
     }
     else if (path === '/api/v1/supplier/inventory' && failNextInventoryRead) {
       failNextInventoryRead = false;
       response.writeHead(503).end('{"error":"به‌روزرسانی موجودی انبار انجام نشد"}');
+    }
+    else if (path === '/api/v1/supplier/inventory') {
+      response.end(JSON.stringify({
+        inventory: [
+          { productId: 'a', productTitle: 'کیف دستی', locationType: 'bin', locationKey: 'bin:fixture-secret-key', warehouseId: 'central', warehouseName: 'مرکز قم', binCode: 'Q-1', variantId: 'blue', variantName: 'آبی', variantSpnc: 'BAG-BLUE', allocation: 'sku', balanceId: 'lot-a', ownerType: 'supplier', status: 'sellable', quantity: 3, reconciled: true },
+          { productId: 'a', productTitle: 'کیف دستی', locationType: 'supplier', locationKey: 'supplier-warehouse:north', supplierWarehouseId: 'north', warehouseName: 'انبار شمال', allocation: 'unallocated', ownerType: 'supplier', status: 'sellable', quantity: stockRevised ? 3 : 2, reconciled: true },
+        ],
+        stockShare: { centralUnits: 3, supplierUnits: stockRevised ? 3 : 2, centralStockShare: stockRevised ? 0.5 : 0.6, unassignedUnits: 1 },
+      }));
+    }
+    else if (path === '/api/v1/supplier/stock-share') { stockShareRequests++; response.writeHead(501).end('{}'); }
+    else if (path === '/api/v1/units') {
+      lotReads.push(searchParams.get('balance_id') ?? '');
+      response.end(JSON.stringify({ units: [{ code: 'BAG-BLUE-X0001', status: 'in_stock', print_count: 0 }], next_cursor: null }));
     }
     else if (path === '/api/v1/supplier/products') response.end(JSON.stringify([
       { id: 'a', title: 'کیف دستی', brand: 'آبی', stock: 5, supplierBaseCost: 50, reviewsCount: 1, rating: 5 },
@@ -573,6 +591,16 @@ test('supplier sections, navigation history and daily workflows work on mobile a
 
       checkpoint = 'testing the inventory dialog';
       await openSection('inventory');
+      await page.waitForFunction(() => [...document.querySelectorAll('main summary')].some(element => element.textContent?.includes('سهم انبار مرکزی') && element.textContent.includes('۶۰٪')), { timeout: 5000 });
+      await click('جزئیات وضعیت انبار');
+      const bagInventory = '#inventory-a';
+      assert.match(await page.$eval(bagInventory, card => card.innerHTML), /مرکز قم/);
+      assert.match(await page.$eval(bagInventory, card => card.innerHTML), /انبار شمال/);
+      assert.doesNotMatch(await page.$eval(bagInventory, card => card.innerHTML), /fixture-secret-key/);
+      assert.deepEqual(lotReads, []);
+      await click('کدهای واحد');
+      await page.waitForFunction(() => document.querySelector('#inventory-a')?.textContent?.includes('BAG-BLUE-X0001'));
+      assert.deepEqual(lotReads, ['lot-a']);
       await click('عوض‌کردن موجودی');
       await page.waitForSelector('dialog[open] form', { visible: true, timeout: 3000 });
       await page.keyboard.press('Escape');
@@ -586,6 +614,8 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await click('تلاش دوباره');
       await page.waitForFunction(() => ![...document.querySelectorAll('main [role="alert"]')].some(alert => alert.textContent?.includes('به‌روزرسانی موجودی انبار انجام نشد')));
       await page.waitForSelector('main article[id^="inventory-"]', { visible: true });
+      await page.waitForFunction(() => [...document.querySelectorAll('main summary')].some(element => element.textContent?.includes('سهم انبار مرکزی') && element.textContent.includes('۵۰٪')));
+      assert.equal(stockShareRequests, 0);
 
       const sections = await page.$$eval('aside a[data-section]', links => links.map(link => ({ id: (link as HTMLElement).dataset.section!, label: link.textContent?.trim() })));
       assert.equal(sections.length, 17);

@@ -4,7 +4,7 @@ import { ContextSupportButton } from '../support/ContextSupportButton';
 import { Boxes, Search } from 'lucide-react';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useToast } from '../../context/ToastContext';
-import { supplierApi, SupplierProductDto, SupplierReturnRequestDto, SupplierInventoryLocationDto, SupplierProductVariantDto } from '../../services/supplierApi';
+import { supplierApi, SupplierProductDto, SupplierReturnRequestDto, SupplierInventoryLocationDto, SupplierProductVariantDto, type SupplierStockShareDto } from '../../services/supplierApi';
 import { useSupplierResource } from './useSupplierResource';
 import { SupplierEmptyState, SupplierResourceState } from './SupplierResourceState';
 import { SupplierSKUSelect, useSupplierVariants } from './SupplierSKUSelect';
@@ -33,11 +33,7 @@ export { RetiredPrintedCodesPanel } from './RetiredPrintedCodesPanel';
 // quantities and Yl status labels, no id), and a wrong return modal
 // (live: «برگرداندن کالا: …» with labeled fields, «خودم می‌آیم تحویل
 // می‌گیرم» / «با پست برمی‌گردد» options, and its own validation/toast
-// strings). The stock-share box renders only on a successful
-// /supplier/stock-share response, exactly like live's conditional box;
-// the candidate backend still returns the U07 stub error for that route,
-// so the box stays hidden until a real stock-share source exists —
-// matching live's error branch, not a UI divergence.
+// strings).
 // NOTE: live's number inputs use its __sepF/__sepW Persian formatting;
 // the small helpers below reproduce it (Persian digits + ٬ separators).
 //
@@ -55,11 +51,17 @@ export { RetiredPrintedCodesPanel } from './RetiredPrintedCodesPanel';
 // as props so it renders under renderToStaticMarkup (the container's
 // useToast/useSupplierResource hooks cannot run in that harness).
 const STATUS_LABELS: Record<string, string> = {
+  physical: 'ثبت فیزیکی',
   sellable: 'آماده فروش',
   sales_reserved: 'کنار گذاشته برای سفارش',
   return_requested: 'درخواست برگشت',
   quarantine: 'در حال بررسی کیفیت',
+  qc_accepted: 'کنترل کیفیت تأیید شد',
+  inbound_reserved: 'رزرو برای محموله',
   in_transit: 'در راه انبار',
+  damaged: 'آسیب‌دیده',
+  sold: 'فروخته‌شده',
+  unreconciled: 'در انتظار تطبیق',
 };
 
 const RETURN_STATUS_LABELS: Record<string, string> = {
@@ -251,8 +253,6 @@ export const validateReturnRequest = (input: ReturnValidationInput): string | nu
 
 // --- Presentational view ---------------------------------------------------
 
-type InventoryLocation = SupplierInventoryLocationDto & { balanceId?: string };
-
 export function loadLotUnits(
   listUnits: (params: ListUnitsParams) => Promise<ListUnitsResponse>,
   balanceId: string,
@@ -262,7 +262,7 @@ export function loadLotUnits(
 }
 
 interface LotUnitsDrillDownProps {
-  allocation?: InventoryLocation['allocation'];
+  allocation?: SupplierInventoryLocationDto['allocation'];
   balanceId?: string;
   page?: ListUnitsResponse;
   expanded?: boolean;
@@ -281,13 +281,14 @@ export function LotUnitsDrillDown({
   return (
     <div className="mt-1 space-y-1">
       <button type="button" onClick={onToggle} aria-expanded={!!expanded} aria-controls={listId} className="font-bold text-brand-deep underline">
-        {page ? `${toPersianDigits(page.units.length)}${page.next_cursor !== null ? '+' : ''} واحد` : '— واحد'}
+        کدهای واحد{page && ` · ${toPersianDigits(page.units.length)}${page.next_cursor !== null ? '+' : ''} واحد`}
       </button>
-      {error && <p role="alert" className="text-rose-700">{error}</p>}
       <div id={listId} hidden={!expanded}>
         {expanded && (
           <>
-            {page && <ul className="space-y-1">
+            {error && <p role="alert" className="text-rose-700">{error}</p>}
+            {page && page.units.length === 0 && <p>کدی برای این موجودی پیدا نشد.</p>}
+            {page && page.units.length > 0 && <ul className="space-y-1">
               {page.units.map(unit => (
                 <li key={unit.code} className="flex flex-wrap items-center gap-x-2">
                   <span dir="ltr" className="font-mono break-all">{unit.code}</span>
@@ -309,31 +310,32 @@ export function LotUnitsDrillDown({
   );
 }
 
-function InventoryLotUnits({ balanceId, enabled }: { balanceId: string; enabled: boolean }) {
+function InventoryLotUnits({ balanceId }: { balanceId: string }) {
   const [page, setPage] = useState<ListUnitsResponse>();
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const fetchPage = useCallback(async (cursor?: string, isActive: () => boolean = () => true) => {
+  const request = useRef(0);
+  const fetchPage = useCallback(async (cursor?: string) => {
+    const current = ++request.current;
     setLoading(true);
     setError('');
     try {
       const result = await loadLotUnits(unitsApi.listUnits, balanceId, cursor);
-      if (isActive()) setPage(previous => cursor && previous ? { ...result, units: [...previous.units, ...result.units] } : result);
+      if (current === request.current) setPage(previous => cursor && previous ? { ...result, units: [...previous.units, ...result.units] } : result);
     } catch (cause) {
       const code = extractSpncxErrorCode(cause);
-      if (isActive()) setError(code ? `دریافت واحدهای این محل انجام نشد. (${code})` : 'دریافت واحدهای این محل انجام نشد.');
+      if (current === request.current) setError(code ? `دریافت واحدهای این محل انجام نشد. (${code})` : 'دریافت واحدهای این محل انجام نشد.');
     } finally {
-      if (isActive()) setLoading(false);
+      if (current === request.current) setLoading(false);
     }
   }, [balanceId]);
 
   useEffect(() => {
-    if (!enabled) return;
-    let active = true;
-    void fetchPage(undefined, () => active);
-    return () => { active = false; };
-  }, [enabled, fetchPage]);
+    if (!expanded) return;
+    void fetchPage();
+    return () => { request.current += 1; };
+  }, [expanded, fetchPage]);
 
   return <LotUnitsDrillDown balanceId={balanceId} page={page} expanded={expanded} loading={loading} error={error}
     onToggle={() => setExpanded(value => !value)} onLoadMore={() => { if (!loading) void fetchPage(page?.next_cursor ?? undefined); }} />;
@@ -350,11 +352,10 @@ export interface SupplierInventoryViewProps {
   warehouseTools?: React.ReactNode;
   items: SupplierProductDto[];
   totalCount: number;
-  locations: InventoryLocation[];
+  locations: SupplierInventoryLocationDto[];
   returns: SupplierReturnRequestDto[];
   productsById: Record<string, SupplierProductDto>;
-  shareData: { centralStockShare: number | null; centralUnits: number; supplierUnits: number } | null;
-  shareLoaded: boolean;
+  shareData: SupplierStockShareDto | null;
   loading: boolean;
   error: string;
   retry: () => void;
@@ -393,7 +394,7 @@ export interface SupplierInventoryViewProps {
 
 export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (props) => {
   const {
-    items, totalCount, locations, returns, productsById, shareData, shareLoaded,
+    items, totalCount, locations, returns, productsById, shareData,
     loading, error, retry, query, onQueryChange, statusFilter, onStatusFilterChange,
     statusCounts, editing, editVariants, saving, onEditVariantChange, onEditStockChange, onEditReasonChange,
     onSaveEdit, onCancelEdit, onOpenEdit, onOpenReturn, returning, returnVariants,
@@ -401,8 +402,7 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
     onReturnVariantChange, onReturnQuantityChange, onReturnMethodChange, onReturnReasonChange,
     onSubmitReturn, onCancelReturn, returnableOf, warehouseTools,
   } = props;
-  const [openedLocationDetails, setOpenedLocationDetails] = useState<Record<string, boolean>>({});
-  const grouped = locations.reduce<Record<string, InventoryLocation[]>>((groups, location) => {
+  const grouped = locations.reduce<Record<string, SupplierInventoryLocationDto[]>>((groups, location) => {
     (groups[location.productId] ||= []).push(location);
     return groups;
   }, {});
@@ -445,14 +445,15 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
       </div>
       <SupplierResourceState loading={loading} error={error} retry={retry} />
       {warehouseTools}
-      {shareLoaded && shareData && Number.isFinite(shareData.centralUnits) && Number.isFinite(shareData.supplierUnits) && (
+      {!loading && !error && shareData && (
         <details className="rounded-2xl border border-brand-border bg-white px-4 text-sm leading-6">
           <summary className="min-h-11 cursor-pointer rounded-lg py-3 font-bold text-[#261b41] focus-visible:ring-2 focus-visible:ring-brand">
-            سهم انبار مرکزی <span className="ms-1 font-medium text-slate-600">{shareData.centralStockShare !== null && Number.isFinite(shareData.centralStockShare) ? `${toPersianDigits(Math.round(shareData.centralStockShare * 100))}٪` : '· بدون موجودی قابل فروش'}</span>
+            سهم انبار مرکزی <span className="ms-1 font-medium text-slate-600">{shareData.centralStockShare !== null ? `${toPersianDigits(Math.round(shareData.centralStockShare * 100))}٪` : '· بدون موجودی با محل مشخص'}</span>
           </summary>
           <div className="space-y-1 pb-3 text-xs leading-6 text-slate-600">
-            <p>{toPersianDigits(shareData.centralUnits)} واحد در انبار مرکزی · {toPersianDigits(shareData.supplierUnits)} واحد نزد شما</p>
-            <p>کالای موجود در انبار مرکزی با «ارسال سریع» فروخته می‌شود.</p>
+            <p>{toPersianDigits(shareData.centralUnits)} واحد آمادهٔ فروش در انبار مرکزی · {toPersianDigits(shareData.supplierUnits)} واحد در انبارهای شما</p>
+            {shareData.unassignedUnits > 0 && <p>{toPersianDigits(shareData.unassignedUnits)} واحد محل ثبت‌شده ندارد و در این درصد محاسبه نشده است.</p>}
+            <p>موجودی انبار مرکزی می‌تواند برای ارسال سریع استفاده شود.</p>
           </div>
         </details>
       )}
@@ -552,11 +553,7 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
             {item.schemaVersion === 2 && variants.length === 0 && (
               <p className="text-xs leading-6 text-slate-600">برای انتخاب تنوع، «عوض‌کردن موجودی» را بزن.</p>
             )}
-            <details className="rounded-xl bg-slate-50 px-3" onToggle={event => {
-              if (event.currentTarget.open && !openedLocationDetails[item.id]) {
-                setOpenedLocationDetails(previous => ({ ...previous, [item.id]: true }));
-              }
-            }}>
+            <details className="rounded-xl bg-slate-50 px-3">
               <summary className="min-h-11 cursor-pointer rounded-lg py-3 text-sm font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand">جزئیات وضعیت انبار</summary>
               <div className="grid grid-cols-2 gap-2 pb-3 text-xs text-slate-600 sm:grid-cols-3">
                 <span className="font-bold text-emerald-700">آماده فروش: <b>{toPersianDigits(sums.sellable || 0)}</b></span>
@@ -567,10 +564,15 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
                 <span>هنوز شمرده نشده: <b>{toPersianDigits(unreconciled)}</b></span>
               </div>
               {itemLocations.map(location => (
-                <div key={location.balanceId || `${location.locationKey}-${location.status}-${location.variantId || 'unallocated'}`} className="pb-2 text-xs text-slate-600">
-                  <p>{supplierInventoryLabel(location)} · {location.locationKey} · {STATUS_LABELS[location.status] || location.status} · {toPersianDigits(location.quantity)} عدد {location.reconciled ? '' : '· انبار هنوز ثبت نکرده'}</p>
+                <div key={location.balanceId || JSON.stringify([location.ownerType, location.locationType, location.locationKey, location.status, location.variantId])} className="pb-2 text-xs text-slate-600">
+                  <p>
+                    {supplierInventoryLabel(location)} · {location.warehouseName || (location.locationType === 'in_transit' ? 'در مسیر' : 'انبار مشخص نیست')}
+                    {location.binCode && <> · جایگاه <bdi>{location.binCode}</bdi></>}
+                    {' · '}{STATUS_LABELS[location.status] || 'وضعیت ثبت‌شده'} · {toPersianDigits(location.quantity)} عدد
+                    {!location.reconciled && ' · در انتظار تطبیق'}
+                  </p>
                   {location.allocation !== 'unallocated' && location.balanceId
-                    ? <InventoryLotUnits balanceId={location.balanceId} enabled={!!openedLocationDetails[item.id]} />
+                    ? <InventoryLotUnits balanceId={location.balanceId} />
                     : <LotUnitsDrillDown allocation={location.allocation} />}
                 </div>
               ))}
@@ -695,7 +697,10 @@ export const SupplierInventoryTab: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [retiredPrintedCodes, setRetiredPrintedCodes] = useState<string[]>([]);
   const [returns, setReturns] = useState<SupplierReturnRequestDto[]>([]);
-  const [locations, setLocations] = useState<InventoryLocation[]>([]);
+  const [{ locations, shareData }, setInventory] = useState<{
+    locations: SupplierInventoryLocationDto[];
+    shareData: SupplierStockShareDto | null;
+  }>({ locations: [], shareData: null });
   // E7: the locations fetch is a second, independent load — track it
   // explicitly so the view never renders data-looking zeros while either
   // fetch is still in flight.
@@ -711,8 +716,6 @@ export const SupplierInventoryTab: React.FC = () => {
   const [returnMethod, setReturnMethod] = useState<'supplier_collect' | 'postal'>('supplier_collect');
   const [returnReason, setReturnReason] = useState('');
   const [returnIdempotencyKeys, setReturnIdempotencyKeys] = useState<Record<string, string>>({});
-  const [shareData, setShareData] = useState<{ centralStockShare: number | null; centralUnits: number; supplierUnits: number } | null>(null);
-  const [shareLoaded, setShareLoaded] = useState(false);
 
   // E7: one loader for the returns+locations pair, so retry re-triggers
   // both fetches. Settlement (success or error) always clears the loading
@@ -725,7 +728,7 @@ export const SupplierInventoryTab: React.FC = () => {
     return Promise.all([supplierApi.getReturns(), supplierApi.getInventoryLocations()]).then(([returnItems, inventory]) => {
       if (request !== locationsRequest.current) return;
       setReturns(returnItems);
-      setLocations(inventory.inventory || []);
+      setInventory({ locations: inventory.inventory || [], shareData: inventory.stockShare ?? null });
     }).catch((cause: unknown) => {
       if (request === locationsRequest.current) setLocationsError(cause instanceof Error ? cause.message : 'دریافت موجودی انبار انجام نشد.');
     }).finally(() => {
@@ -734,13 +737,7 @@ export const SupplierInventoryTab: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    loadLocations();
-    supplierApi.getStockShare().then((data: any) => {
-      setShareData(data);
-      setShareLoaded(true);
-    }).catch(() => {
-      setShareLoaded(true);
-    });
+    void loadLocations();
   }, [loadLocations]);
 
   // Variant pre-fill: opening "تغییر" on a variant row pre-selects the
@@ -863,7 +860,6 @@ const newUuid = (): string => {
       returns={returns}
       productsById={productsById}
       shareData={shareData}
-      shareLoaded={shareLoaded}
       loading={resource.loading || locationsLoading}
       error={resource.error || locationsError}
       retry={retryAll}

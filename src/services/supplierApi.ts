@@ -56,7 +56,13 @@ export interface ReturnParcelInput { quantity:number; carrierCode:string; paymen
 export interface ReturnParcelDto extends ReturnParcelInput { id:string; returnRequestId:string; parcelNumber:number; status:string; createdBy:string; confirmedBy?:string; }
 export interface ReturnFinancialEventDto { id:string; returnRequestId:string; parcelId?:string; operation:string; amount:number; paymentMethod:string; ledgerEntryId?:string; reason:string; actorUserId:string; createdAt:string; }
 export interface CarrierOptionDto { code:string; displayName:string; supportsSenderPays:boolean; supportsReceiverPays:boolean; supportsQuoteApi:boolean; tariffVersion:number; }
-export interface SupplierInventoryLocationDto extends SupplierSKUIdentity { allocation?: 'sku'|'unallocated'; productId:string; productTitle:string; ownerType:string; locationType:string; locationKey:string; supplierWarehouseId?:string; warehouseName?:string; binCode?:string; status:string; quantity:number; reconciled:boolean; }
+export interface SupplierInventoryLocationDto extends SupplierSKUIdentity { allocation?: 'sku'|'unallocated'; productId:string; productTitle:string; ownerType:string; locationType:string; locationKey:string; balanceId?:string; warehouseId?:string; supplierWarehouseId?:string; warehouseName?:string; binCode?:string; status:string; quantity:number; reconciled:boolean; }
+export interface SupplierStockShareDto {
+  centralStockShare: number | null;
+  centralUnits: number;
+  supplierUnits: number;
+  unassignedUnits: number;
+}
 export interface WarrantyPropertyDto { id:string; name:string; description:string; status:string; }
 
 export interface SupplierInboundDto {
@@ -551,8 +557,7 @@ export const supplierApi = {
   cancelReturn: (returnId:string, reason:string) => apiRequest(`/supplier/returns/${encodeURIComponent(returnId)}/cancel`, { method:'POST', auth:true, headers:{'Idempotency-Key':`cancel-${returnId}`}, body:JSON.stringify({reason}) }),
   getWarranties: () => apiRequest<WarrantyPropertyDto[]>('/supplier/warranties', { method:'GET', auth:true }),
   requestWarranty: (payload:{productId?:string;name:string;description:string;images:string[]}) => apiRequest<{success:boolean;id:string;status:string}>('/supplier/warranties', { method:'POST', auth:true, body:JSON.stringify(payload) }),
-  getInventoryLocations: () => apiRequest<{success:boolean;inventory:SupplierInventoryLocationDto[]}>('/supplier/inventory', { method:'GET', auth:true }),
-  getStockShare: () => apiRequest<any>('/supplier/stock-share', { method: 'GET', auth: true }),
+  getInventoryLocations: () => apiRequest<{success:boolean;inventory:SupplierInventoryLocationDto[];stockShare?:SupplierStockShareDto}>('/supplier/inventory', { method:'GET', auth:true }),
   getCustomerReturns: async (): Promise<any[]> => {
     const data = await apiRequest<any>('/supplier/customer-returns', { method: 'GET', auth: true });
     return Array.isArray(data) ? data : (data?.returns ?? data?.data ?? []);

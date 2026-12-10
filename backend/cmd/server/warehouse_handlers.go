@@ -524,17 +524,15 @@ func handleGetSupplierReturns(w http.ResponseWriter, r *http.Request, ctx contex
 }
 
 func handleGetSupplierInventory(w http.ResponseWriter, r *http.Request, ctx context.Context, repo *repository.SupplierRepository) {
-	w.Header().Set("Content-Type", "application/json")
 	supplierID := getSupplierIDFromContext(r, repo)
 	items, err := repo.GetSupplierInventory(ctx, supplierID)
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	if items == nil {
-		items = []repository.SupplierInventoryLocation{}
-	}
-	json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "inventory": items})
+	t01WriteJSON(w, http.StatusOK, map[string]any{
+		"success": true, "inventory": items, "stockShare": repository.SummarizeSupplierStock(items),
+	})
 }
 
 func handleGetReturnParcels(w http.ResponseWriter, r *http.Request, ctx context.Context, returnID string, repo *repository.SupplierRepository) {

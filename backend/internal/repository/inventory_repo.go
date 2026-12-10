@@ -6,6 +6,7 @@ import (
 )
 
 type SupplierInventoryLocation struct {
+	BalanceID           string `json:"balanceId,omitempty"`
 	ProductID           string `json:"productId"`
 	ProductTitle        string `json:"productTitle"`
 	VariantID           string `json:"variantId,omitempty"`
@@ -15,12 +16,42 @@ type SupplierInventoryLocation struct {
 	OwnerType           string `json:"ownerType"`
 	LocationType        string `json:"locationType"`
 	LocationKey         string `json:"locationKey"`
+	WarehouseID         string `json:"warehouseId,omitempty"`
 	SupplierWarehouseID string `json:"supplierWarehouseId,omitempty"`
 	WarehouseName       string `json:"warehouseName,omitempty"`
 	BinCode             string `json:"binCode,omitempty"`
 	Status              string `json:"status"`
 	Quantity            int    `json:"quantity"`
 	Reconciled          bool   `json:"reconciled"`
+}
+
+type SupplierStockShare struct {
+	CentralStockShare *float64 `json:"centralStockShare"`
+	CentralUnits      int64    `json:"centralUnits"`
+	SupplierUnits     int64    `json:"supplierUnits"`
+	UnassignedUnits   int64    `json:"unassignedUnits"`
+}
+
+func SummarizeSupplierStock(locations []SupplierInventoryLocation) SupplierStockShare {
+	var out SupplierStockShare
+	for _, row := range locations {
+		if row.Status != "sellable" {
+			continue
+		}
+		switch {
+		case row.WarehouseID != "":
+			out.CentralUnits += int64(row.Quantity)
+		case row.SupplierWarehouseID != "":
+			out.SupplierUnits += int64(row.Quantity)
+		default:
+			out.UnassignedUnits += int64(row.Quantity)
+		}
+	}
+	if known := out.CentralUnits + out.SupplierUnits; known > 0 {
+		share := float64(out.CentralUnits) / float64(known)
+		out.CentralStockShare = &share
+	}
+	return out
 }
 
 type CarrierOption struct {
@@ -48,13 +79,22 @@ type ReturnFinancialEvent struct {
 func (r *SupplierRepository) GetSupplierInventory(ctx context.Context, supplierID string) ([]SupplierInventoryLocation, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT ib.product_id, p.title, ib.owner_type, ib.location_type, ib.location_key,
-		       COALESCE(ib.warehouse_name,''), COALESCE(ib.bin_code,''), ib.status, ib.quantity, ib.reconciled,
-		       COALESCE(ib.variant_id::text,''),COALESCE(pv.variant_name,''),COALESCE(pv.spnc,''),CASE WHEN ib.variant_id IS NULL THEN 'unallocated' ELSE 'sku' END, COALESCE(ib.supplier_warehouse_id,'')
+		       COALESCE(w.name,sw.name,''), COALESCE(ib.bin_code,''), ib.status, ib.quantity, ib.reconciled,
+		       COALESCE(pv.id::text,''),COALESCE(pv.variant_name,''),COALESCE(pv.spnc,''),
+		       CASE WHEN pv.id IS NULL THEN 'unallocated' ELSE 'sku' END,
+		       COALESCE(sw.id,''), COALESCE(w.id,''),
+		       CASE WHEN pv.id IS NOT NULL AND ib.quantity > 0 AND
+		                (ib.unit_tracked OR EXISTS (
+		                   SELECT 1 FROM product_units u
+		                   WHERE u.balance_id=ib.id AND u.product_id=p.id AND u.variant_id=pv.id
+		                )) THEN ib.id ELSE '' END
 		FROM inventory_balances ib JOIN products p ON p.id=ib.product_id
-		LEFT JOIN product_variants pv ON pv.id=ib.variant_id
-		WHERE ib.supplier_id=$1
+		LEFT JOIN product_variants pv ON pv.id=ib.variant_id AND pv.product_id=p.id
+		LEFT JOIN warehouses w ON w.id=ib.warehouse_id AND ib.supplier_warehouse_id IS NULL AND ib.location_type IN ('warehouse','bin')
+		LEFT JOIN supplier_warehouses sw ON sw.id=ib.supplier_warehouse_id AND sw.supplier_id=ib.supplier_id AND ib.warehouse_id IS NULL AND ib.location_type='supplier'
+		WHERE ib.supplier_id=$1 AND p.supplier_id=$1
 		UNION ALL
-		SELECT p.id, p.title, 'unreconciled', 'unknown', 'legacy:' || p.id, COALESCE(p.warehouse_name,''), '', 'unreconciled', p.stock, FALSE,'','','','unallocated',''
+		SELECT p.id, p.title, 'unreconciled', 'unknown', 'legacy:' || p.id, '', '', 'unreconciled', p.stock, FALSE,'','','','unallocated','','',''
 		FROM products p
 		WHERE p.supplier_id=$1 AND p.schema_version<2 AND NOT EXISTS (SELECT 1 FROM inventory_balances ib WHERE ib.product_id=p.id AND ib.supplier_id=$1)
 		ORDER BY 2, 8, 5`, supplierID)
@@ -65,7 +105,9 @@ func (r *SupplierRepository) GetSupplierInventory(ctx context.Context, supplierI
 	result := []SupplierInventoryLocation{}
 	for rows.Next() {
 		var item SupplierInventoryLocation
-		if err := rows.Scan(&item.ProductID, &item.ProductTitle, &item.OwnerType, &item.LocationType, &item.LocationKey, &item.WarehouseName, &item.BinCode, &item.Status, &item.Quantity, &item.Reconciled, &item.VariantID, &item.VariantName, &item.VariantSPNC, &item.Allocation, &item.SupplierWarehouseID); err != nil {
+		if err := rows.Scan(&item.ProductID, &item.ProductTitle, &item.OwnerType, &item.LocationType, &item.LocationKey,
+			&item.WarehouseName, &item.BinCode, &item.Status, &item.Quantity, &item.Reconciled,
+			&item.VariantID, &item.VariantName, &item.VariantSPNC, &item.Allocation, &item.SupplierWarehouseID, &item.WarehouseID, &item.BalanceID); err != nil {
 			return nil, err
 		}
 		result = append(result, item)

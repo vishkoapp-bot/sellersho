@@ -695,11 +695,18 @@ func (h *SupplierHandlers) HandleSupplierPriceIncreaseExceptionTicket(w http.Res
 	json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "ticketId": ticketID})
 }
 
-// GET /api/v1/supplier/stock-share (D12, stub).
-// TODO (U07): no stock-share table, column, or body shape exists in
-// source; a share percentage or quantity is not guessed.
+// GET /api/v1/supplier/stock-share returns the same totals as the inventory snapshot.
 func (h *SupplierHandlers) HandleGetSupplierStockShare(w http.ResponseWriter, r *http.Request) {
-	supplierLiveParityStub(w, r, "U07", "No stock-share data source exists in source; not guessed.")
+	supplierID, ok := supplierLiveParitySupplierID(w, r, h)
+	if !ok {
+		return
+	}
+	locations, err := h.supplierRepo.GetSupplierInventory(r.Context(), supplierID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	t01WriteJSON(w, http.StatusOK, repository.SummarizeSupplierStock(locations))
 }
 
 // GET /api/v1/supplier/customer-returns (D12).

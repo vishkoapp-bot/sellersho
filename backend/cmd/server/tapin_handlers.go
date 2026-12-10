@@ -216,10 +216,8 @@ func splitReceiverName(full string) (first, last string) {
 	return parts[0], strings.Join(parts[1:], " ")
 }
 
-// submitShippingViaTapin registers the supplier's shipment for an
-// order with Tapin and, on success, persists it through the SAME
-// SubmitShipping state machine the manual path uses (carrier
-// 'tapin-post' / 'tapin-tipax', tracking = the upstream barcode).
+// submitShippingViaTapin registers the supplier's Tipax shipment and records
+// its provider tracking code through the same shipping states as manual entry.
 //
 // Failure discipline:
 //   - Everything is validated BEFORE the upstream call; the Tipax
@@ -323,21 +321,19 @@ func submitShippingViaTapin(
 	if origin.TapinCityID == destCityID {
 		serviceType = 7 // intra-city
 	}
-	products := make([]tapin.TipaxProduct, 0, len(lines))
-	var goodsWeight int64
-	for _, l := range lines {
-		w := l.WeightGrams
-		if w <= 0 {
-			w = 500 // platform fallback for an unweighed item
-		}
-		goodsWeight += int64(w) * int64(l.Quantity)
-		products = append(products, tapin.TipaxProduct{
-			Title:            strings.TrimSpace(l.Title + " " + l.VariantName + " " + l.VariantSPNC),
-			AmountPerCount:   l.FinalUnitPrice * 10, // Toman -> Rial
-			DiscountPerCount: 0,
-			WeightPerCount:   w,
-			Count:            l.Quantity,
+	goods := make([]shippingQuoteLine, len(lines))
+	for i, line := range lines {
+		goods[i] = shippingQuoteLine{Quantity: line.Quantity, WeightG: line.WeightGrams, UnitPriceToman: line.FinalUnitPrice}
+	}
+	products, goodsWeight, _, goodsErr := checkedTapinGoods(goods)
+	if goodsErr != nil {
+		return tapinOutcome(http.StatusUnprocessableEntity, map[string]interface{}{
+			"code":  "tapin_invalid_goods",
+			"error": "وزن، تعداد یا مبلغ یکی از اقلام برای ثبت مرسوله معتبر نیست. با پشتیبانی تماس بگیرید.",
 		})
+	}
+	for i, line := range lines {
+		products[i].Title = strings.TrimSpace(line.Title + " " + line.VariantName + " " + line.VariantSPNC)
 	}
 	// Guide pp.3/20: total Tipax weight must be 1000-6000 g. Under
 	// 1kg the guide says to enter 1kg — the padding rides in

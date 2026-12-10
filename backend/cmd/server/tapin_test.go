@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -868,6 +869,81 @@ func TestTapinRegistrationSubKgPadding(t *testing.T) {
 	calls := mock.calls("/register/")
 	if len(calls) != 1 || calls[0]["package_weight"] != float64(500) {
 		t.Fatalf("package_weight = %v, want 500 (500 g goods padded to 1 kg)", calls)
+	}
+}
+
+func TestTapinShippingRequiresAnExplicitService(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	const orderID = "ord-default-carrier"
+	tapinSeedOrder(t, rp, orderID, "p-tapin", 2, 2000000)
+	submit := func(payload string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/supplier/orders/"+orderID+"/shipping", strings.NewReader(payload))
+		ctx := context.WithValue(req.Context(), userClaimsKey, &auth.UserClaims{UserID: "actor-1"})
+		ctx = context.WithValue(ctx, supplierIDKey, "sup-tapin")
+		rec := httptest.NewRecorder()
+		handleSupplierSubmitShipping(rec, req.WithContext(ctx), ctx, orderID, rp.shipmentRepo, rp.orderRepo, rp.supplierRepo, rp.tapinRepo)
+		return rec
+	}
+	if rec := submit(`{"viaTapin":true}`); rec.Code != http.StatusBadRequest || len(mock.calls("/register/")) != 0 {
+		t.Fatalf("omitted Tapin service returned %d: %s", rec.Code, rec.Body)
+	}
+	if rec := submit(`{"viaTapin":true,"tapinService":"tipax"}`); rec.Code != http.StatusOK || len(mock.calls("/register/")) != 1 {
+		t.Fatalf("explicit Tipax service returned %d: %s", rec.Code, rec.Body)
+	}
+	if status, carrier, _, _, _, _, _ := tapinShipmentRow(t, rp, orderID); status != "ready" || carrier.String != "tapin-tipax" {
+		t.Fatalf("shipment status and carrier = %q, %q", status, carrier.String)
+	}
+}
+
+func TestTapinRegistrationUsesPurchasedVariantWeight(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	const orderID = "ord-sku-weight"
+	tapinSeedOrder(t, rp, orderID, "p-tapin", 2, 2000000)
+	var variantID string
+	if err := rp.db.QueryRow(`INSERT INTO product_variants(product_id, spnc, variant_name, weight_grams)
+		VALUES ('p-tapin', 'TAPINWGT', 'مدل سنگین', 1450) RETURNING id`).Scan(&variantID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rp.db.Exec(`UPDATE order_items SET variant_id=$1, variant_name='مدل سنگین', variant_spnc='TAPINWGT' WHERE order_id=$2`, variantID, orderID); err != nil {
+		t.Fatal(err)
+	}
+	out := submitShippingViaTapin(context.Background(), "sup-tapin", orderID, "tipax", "", "actor-1", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo, true)
+	if out.Status != http.StatusOK {
+		t.Fatalf("registration status = %d (%v)", out.Status, out.Body)
+	}
+	calls := mock.calls("/register/")
+	if len(calls) != 1 {
+		t.Fatalf("register calls = %d, want 1", len(calls))
+	}
+	products, _ := calls[0]["products"].([]any)
+	if len(products) != 1 {
+		t.Fatalf("products = %v, want the purchased variant", products)
+	}
+	product, _ := products[0].(map[string]any)
+	if product["weight_per_count"] != float64(1450) || product["count"] != float64(2) {
+		t.Fatalf("product line = %v, want two units weighing 1450 g each", product)
+	}
+}
+
+func TestTapinRegistrationRejectsUnrepresentableRialPrice(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	const orderID = "ord-rial-overflow"
+	tapinSeedOrder(t, rp, orderID, "p-tapin", 1, 2000000)
+	if _, err := rp.db.Exec(`UPDATE order_items SET final_unit_price=$1 WHERE order_id=$2`, int64(math.MaxInt64), orderID); err != nil {
+		t.Fatal(err)
+	}
+	out := submitShippingViaTapin(context.Background(), "sup-tapin", orderID, "tipax", "", "actor-1", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo, true)
+	if out.Status != http.StatusUnprocessableEntity {
+		t.Fatalf("registration status = %d, want 422", out.Status)
+	}
+	if calls := mock.calls("/register/"); len(calls) != 0 {
+		t.Fatalf("unrepresentable price reached Tapin: %d call(s)", len(calls))
+	}
+	if status, _, _, _, _, registered, attempted := tapinShipmentRow(t, rp, orderID); status != "processing" || registered.Valid || attempted.Valid {
+		t.Fatal("an invalid payload changed the shipment")
 	}
 }
 

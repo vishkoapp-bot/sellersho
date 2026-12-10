@@ -625,7 +625,7 @@ func handleSupplierSubmitShipping(
 		// carrier/tracking pair is produced by Tapin registration
 		// (submitShippingViaTapin) and the manual fields are ignored.
 		ViaTapin     bool   `json:"viaTapin,omitempty"`
-		TapinService string `json:"tapinService,omitempty"` // "post" (default) | "tipax"
+		TapinService string `json:"tapinService,omitempty"`
 		TapinBoxID   string `json:"tapinBoxId,omitempty"`
 	}
 
@@ -653,7 +653,11 @@ func handleSupplierSubmitShipping(
 	if req.ViaTapin {
 		service := strings.TrimSpace(req.TapinService)
 		if service == "" {
-			service = "post"
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{
+				"code":  "tapin_service_required",
+				"error": "سرویس ارسال تاپین را مشخص کنید. تیپاکس برای ثبت مرسوله در دسترس است.",
+			})
+			return
 		}
 		outcome := submitShippingViaTapin(ctx, supplierID, orderID, service, req.TapinBoxID, claims.UserID, shipmentRepo, orderRepo, tapinRepo, true)
 		if outcome.Status == http.StatusServiceUnavailable && outcome.Body["retryable"] == true {

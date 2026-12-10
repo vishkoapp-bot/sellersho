@@ -1,10 +1,11 @@
 import { markedUpPrice } from '../../utils/money';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ArrowRight, ArrowLeft, Building2, CheckCircle2, Package, ChevronDown } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { authApi } from '../../services/authApi';
 import { ApiError } from '../../services/apiClient';
+import { contractApi, type ContractRevision } from '../../services/contractApi';
 import { normalizeIranianMobile, isValidIranianMobile } from '../../utils/validators';
 
 const steps = [
@@ -28,10 +29,19 @@ const fields = [
 const panel = 'rounded-[var(--shop-radius-lg)] border border-[var(--shop-line)] bg-white p-4 sm:p-6';
 
 export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
-  const { platformSettings, formatPrice, toPersianDigits, setActiveView } = useStore();
+  const { platformSettings, updateContracts, formatPrice, toPersianDigits, setActiveView } = useStore();
   const { success, error } = useToast();
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({ companyName: '', managerName: '', phone: '', email: '', warehouseCity: 'تهران' });
+  const [acceptedContract, setAcceptedContract] = useState<ContractRevision | null>(null);
+  const [readingContract, setReadingContract] = useState(false);
+  const [contractNeedsRefresh, setContractNeedsRefresh] = useState(false);
+  const [contractError, setContractError] = useState('');
+  const contractDetails = useRef<HTMLDetailsElement>(null);
+  const submitting = useRef(false);
+  const contract = { version: platformSettings.contracts.supplierContractVersion, text: platformSettings.contracts.supplierContractText };
+  const contractAvailable = !contractNeedsRefresh && contract.version > 0 && Boolean(contract.text.trim());
+  const contractAccepted = contractAvailable && acceptedContract?.version === contract.version && acceptedContract.text === contract.text;
   const wholesalePrice = 1200000;
   const basePrice = markedUpPrice(wholesalePrice, platformSettings.platformPct ?? 0);
   const sellerProfit = 200000;
@@ -50,11 +60,27 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
     setActiveView('supplier_dashboard');
   };
 
+  async function refreshContract() {
+    setReadingContract(true);
+    setContractError('');
+    try {
+      updateContracts(await contractApi.supplierContract());
+      setContractNeedsRefresh(false);
+      if (contractDetails.current) contractDetails.current.open = true;
+    } catch {
+      setContractError('دریافت متن قرارداد انجام نشد. دوباره تلاش کنید.');
+    } finally {
+      setReadingContract(false);
+    }
+  }
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (submitting.current || !contractAccepted) return;
     if (!form.companyName.trim()) return error('نام شرکت یا برند الزامی است.');
     const normalizedPhone = normalizeIranianMobile(form.phone);
     if (!isValidIranianMobile(normalizedPhone)) return error('شمارهٔ موبایل معتبر وارد کنید (۱۱ رقم، با ۰۹ شروع شود).');
+    submitting.current = true;
     setLoading(true);
     try {
       const result = await authApi.registerSupplier({
@@ -63,17 +89,24 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
         phone: normalizedPhone,
         email: form.email,
         warehouse_city: form.warehouseCity,
+        accepted_contract_version: contract.version,
       });
       if (!result.success || !result.supplierId) throw new Error('پاسخ ثبت‌نام معتبر نیست.');
       success('ثبت‌نام انجام شد. برای ورود، کد پیامکی همین شماره را وارد کنید.');
       openSignIn();
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 409) {
+      if (cause instanceof ApiError && cause.body?.code === 'contract_version_changed') {
+        setAcceptedContract(null);
+        setContractNeedsRefresh(true);
+        error('نسخهٔ قرارداد تغییر کرده است. متن تازه را بخوانید و دوباره تأیید کنید.');
+        await refreshContract();
+      } else if (cause instanceof ApiError && cause.status === 409) {
         error('این شماره موبایل قبلاً ثبت شده است. وارد شوید یا شمارهٔ دیگری بزنید.');
       } else {
         error(cause instanceof Error ? cause.message : 'ثبت‌نام انجام نشد.');
       }
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   };
@@ -137,14 +170,21 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
                 </label>
               ))}
             </div>
-            <details className="rounded-xl border border-[var(--shop-line)] bg-[var(--shop-soft)] px-3">
-              <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-bold">مطالعهٔ قرارداد تأمین‌کننده <ChevronDown size={16} aria-hidden="true" /></summary>
-              <p className="pb-4 text-sm leading-7 whitespace-pre-wrap text-[var(--shop-muted)]">{platformSettings.contracts.supplierContractText}</p>
+            <details ref={contractDetails} className="rounded-xl border border-[var(--shop-line)] bg-[var(--shop-soft)] px-3" hidden={!contractAvailable}>
+              <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-bold">مطالعهٔ قرارداد تأمین‌کننده، نسخهٔ {toPersianDigits(contract.version)} <ChevronDown size={16} aria-hidden="true" /></summary>
+              <p className="pb-4 text-sm leading-7 whitespace-pre-wrap break-words text-[var(--shop-muted)]">{contract.text}</p>
             </details>
+            {!contractAvailable && <div className="space-y-2">
+              {contractError && <p role="alert" className="text-sm text-rose-800">{contractError}</p>}
+              <button type="button" className="central-button central-button--outline" disabled={readingContract} onClick={() => void refreshContract()}>
+                {readingContract ? 'در حال دریافت متن قرارداد…' : 'دریافت متن قرارداد'}
+              </button>
+            </div>}
             <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm leading-6">
-              <input type="checkbox" required className="size-4 shrink-0 accent-[var(--shop-forest)]" /> قرارداد تأمین‌کننده را مطالعه کرده‌ام و می‌پذیرم.
+              <input type="checkbox" required checked={contractAccepted} disabled={loading || !contractAvailable}
+                onChange={event => setAcceptedContract(event.target.checked ? contract : null)} className="size-4 shrink-0 accent-[var(--shop-forest)]" /> قرارداد تأمین‌کننده را مطالعه کرده‌ام و می‌پذیرم.
             </label>
-            <button type="submit" disabled={loading} className="central-button w-full disabled:cursor-not-allowed disabled:opacity-60">
+            <button type="submit" disabled={loading || !contractAccepted} className="central-button w-full disabled:cursor-not-allowed disabled:opacity-60">
               {loading ? 'در حال ثبت…' : 'ثبت‌نام و ادامه به ورود'}
             </button>
             <button type="button" disabled={loading} onClick={openSignIn}

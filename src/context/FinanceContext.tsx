@@ -234,10 +234,10 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
   const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(() => isMockMode() ? INITIAL_PLATFORM_SETTINGS : {
     ...INITIAL_PLATFORM_SETTINGS,
-    contracts: { ...INITIAL_PLATFORM_SETTINGS.contracts, sellerContractText: '' },
+    contracts: { ...INITIAL_PLATFORM_SETTINGS.contracts, sellerContractText: '', supplierContractText: '' },
   });
 
-  // Only enable seller consent after fetching the contract text from the server.
+  // Only enable consent after fetching each contract's text and version from the server.
   useEffect(() => {
     if (isMockMode()) return;
     apiRequest<{ sellerContractText?: string; sellerContractVersion?: number; supplierContractText?: string; supplierContractVersion?: number }>('/platform/contracts', { method: 'GET' })
@@ -245,10 +245,12 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         ...prev,
         contracts: {
           ...prev.contracts,
-          ...(c.sellerContractText ? { sellerContractText: c.sellerContractText } : {}),
-          ...(typeof c.sellerContractVersion === 'number' ? { sellerContractVersion: c.sellerContractVersion } : {}),
-          ...(c.supplierContractText ? { supplierContractText: c.supplierContractText } : {}),
-          ...(typeof c.supplierContractVersion === 'number' ? { supplierContractVersion: c.supplierContractVersion } : {}),
+          ...(typeof c.sellerContractText === 'string' && typeof c.sellerContractVersion === 'number' &&
+            Number.isInteger(c.sellerContractVersion) && c.sellerContractVersion >= 0
+            ? { sellerContractText: c.sellerContractText, sellerContractVersion: c.sellerContractVersion } : {}),
+          ...(typeof c.supplierContractText === 'string' && typeof c.supplierContractVersion === 'number' &&
+            Number.isInteger(c.supplierContractVersion) && c.supplierContractVersion > 0
+            ? { supplierContractText: c.supplierContractText, supplierContractVersion: c.supplierContractVersion } : {}),
         },
       })))
       .catch(() => {});

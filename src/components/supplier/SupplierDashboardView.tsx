@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { SupplierAuthGuard } from './SupplierAuthGuard';
-import { ApiError, apiRequest } from '../../services/apiClient';
+import { ApiError } from '../../services/apiClient';
+import { contractApi, type ContractRevision } from '../../services/contractApi';
 
 import { SupplierOverviewTab } from './SupplierOverviewTab';
 import { SupplierProductsTab } from './SupplierProductsTab';
@@ -96,11 +97,15 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
     supplierApi.getNotifications().then((res) => setUnreadNotifCount(res.unreadCount)).catch(() => {});
   }, []);
   useEffect(() => { refreshUnreadNotifCount(); }, [refreshUnreadNotifCount]);
-  const [reviewedContractVersion, setReviewedContractVersion] = useState<number | null>(null);
+  const [reviewedContract, setReviewedContract] = useState<ContractRevision | null>(null);
   const [contractSaving, setContractSaving] = useState(false);
-  useEffect(() => { setReviewedContractVersion(null); }, [supplierSession?.token]);
+  const [readingContract, setReadingContract] = useState(false);
+  const [contractNeedsRefresh, setContractNeedsRefresh] = useState(false);
+  useEffect(() => { setReviewedContract(null); }, [supplierSession?.token]);
   const latestContractVersion = platformSettings.contracts?.supplierContractVersion || 0;
-  const contractChecked = reviewedContractVersion === latestContractVersion;
+  const contractText = platformSettings.contracts?.supplierContractText ?? '';
+  const contractAvailable = !contractNeedsRefresh && Boolean(contractText.trim());
+  const contractChecked = contractAvailable && reviewedContract?.version === latestContractVersion && reviewedContract.text === contractText;
   const signedContractVersion = supplierSession?.signedContractVersion ?? 0;
   const canAcceptContract = supplierSession?.permissions?.includes('supplier.manage') ?? false;
   // Live parity (SupplierDashboardView-MERGED.js header, both occurrences): the header shows
@@ -108,6 +113,18 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
   // Cast: the flag rides on the session object at runtime (see AuthContext) but is not yet
   // declared on the SupplierSession type; drop the cast once the type field lands.
   const showContractModal = !!supplierSession && canAcceptContract && latestContractVersion > 0 && signedContractVersion < latestContractVersion;
+  async function refreshContract() {
+    setReadingContract(true);
+    try {
+      updateContracts(await contractApi.supplierContract());
+      setContractNeedsRefresh(false);
+      info('متن تازهٔ قرارداد بارگذاری شد. آن را بخوان و دوباره تأیید کن.');
+    } catch {
+      error('دریافت متن تازهٔ قرارداد انجام نشد. دوباره تلاش کن.');
+    } finally {
+      setReadingContract(false);
+    }
+  }
   const acceptContract = async () => {
     if (!contractChecked || !supplierSession || contractSaving) return;
     setContractSaving(true);
@@ -117,15 +134,9 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
       success(`نسخهٔ ${toPersianDigits(acceptedVersion)} قرارداد تأیید و ثبت شد.`);
     } catch (cause: unknown) {
       if (cause instanceof ApiError && cause.status === 409 && cause.body?.code === 'contract_version_changed') {
-        setReviewedContractVersion(null);
-        try {
-          const contracts = await apiRequest<{ supplierContractVersion: number; supplierContractText: string }>('/platform/contracts', { method: 'GET' });
-          if (!Number.isInteger(contracts.supplierContractVersion) || !contracts.supplierContractText?.trim()) throw new Error('Contract version or text missing');
-          updateContracts(contracts);
-          info('متن تازهٔ قرارداد بارگذاری شد. آن را بخوان و دوباره تأیید کن.');
-        } catch {
-          error('دریافت متن تازهٔ قرارداد انجام نشد. برای دیدن نسخهٔ جدید صفحه را تازه کن.');
-        }
+        setReviewedContract(null);
+        setContractNeedsRefresh(true);
+        await refreshContract();
       } else {
         error(cause instanceof Error ? cause.message : 'ثبت تأیید قرارداد انجام نشد.');
       }
@@ -188,11 +199,17 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
           <p id="supplier-contract-description" className="mt-2 text-sm leading-7 text-slate-700">
             برای ادامهٔ کار، نسخهٔ {toPersianDigits(latestContractVersion)} قرارداد را بخوان و تأیید کن.
           </p>
-          <div role="region" aria-label="متن قرارداد" tabIndex={0} className="my-4 max-h-56 overflow-y-auto overscroll-contain whitespace-pre-line rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm leading-7 text-slate-800 focus-visible:outline-2 focus-visible:outline-brand">
-            {platformSettings.contracts?.supplierContractText}
-          </div>
+          {contractAvailable ? (
+            <div role="region" aria-label="متن قرارداد" tabIndex={0} className="my-4 max-h-56 overflow-y-auto overscroll-contain whitespace-pre-line rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm leading-7 text-slate-800 focus-visible:outline-2 focus-visible:outline-brand">
+              {contractText}
+            </div>
+          ) : (
+            <button type="button" className="my-4 min-h-11 rounded-xl border border-slate-200 px-3 text-sm font-bold text-brand-deep disabled:opacity-50" disabled={readingContract || contractSaving} onClick={() => void refreshContract()}>
+              {readingContract ? 'در حال دریافت متن قرارداد…' : 'دریافت متن قرارداد'}
+            </button>
+          )}
           <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-800 focus-within:outline-2 focus-within:outline-brand">
-            <input type="checkbox" checked={contractChecked} disabled={contractSaving} onChange={event => setReviewedContractVersion(event.target.checked ? latestContractVersion : null)} className="size-4 shrink-0 accent-brand-deep" />
+            <input type="checkbox" checked={contractChecked} disabled={contractSaving || !contractAvailable} onChange={event => setReviewedContract(event.target.checked ? { version: latestContractVersion, text: contractText } : null)} className="size-4 shrink-0 accent-brand-deep" />
             متن تازهٔ قرارداد را خواندم و قبول دارم.
           </label>
           <div className="mt-4 flex flex-wrap items-center gap-2">

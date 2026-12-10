@@ -393,6 +393,14 @@ var ErrSupplierMobileTaken = errors.New("mobile number already registered")
 
 // RegisterSupplier creates both a user account and an associated supplier entity
 func (r *SupplierRepository) RegisterSupplier(ctx context.Context, companyName, contactPerson, username, password, phone, email, warehouseCity string) (*domain.User, *domain.Supplier, error) {
+	return r.registerSupplier(ctx, companyName, contactPerson, username, password, phone, email, warehouseCity, nil)
+}
+
+func (r *SupplierRepository) RegisterSupplierWithContract(ctx context.Context, companyName, contactPerson, username, phone, email, warehouseCity string, acceptedVersion int) (*domain.User, *domain.Supplier, error) {
+	return r.registerSupplier(ctx, companyName, contactPerson, username, "", phone, email, warehouseCity, &acceptedVersion)
+}
+
+func (r *SupplierRepository) registerSupplier(ctx context.Context, companyName, contactPerson, username, password, phone, email, warehouseCity string, acceptedVersion *int) (*domain.User, *domain.Supplier, error) {
 	if warehouseCity == "" {
 		warehouseCity = "تهران"
 	}
@@ -423,6 +431,13 @@ func (r *SupplierRepository) RegisterSupplier(ctx context.Context, companyName, 
 		return nil, nil, err
 	}
 	defer tx.Rollback()
+	currentVersion, err := currentSupplierContractForAccept(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if acceptedVersion != nil && *acceptedVersion != currentVersion {
+		return nil, nil, ErrSupplierContractVersionChanged
+	}
 
 	userID := uuid.New().String()
 	now := time.Now()
@@ -453,13 +468,12 @@ func (r *SupplierRepository) RegisterSupplier(ctx context.Context, companyName, 
 	supplierID := fmt.Sprintf("sup-%s", username)
 	querySupplier := `
 		INSERT INTO suppliers (id, owner_user_id, name, logo_url, rating, total_products, delivery_score, warehouse_city, description, badge, approval_status, approved_at, signed_contract_version, created_at)
-		VALUES ($1, $2, $3, $4, 5.0, 0, 100, $5, $6, 'تأمین‌کننده جدید', 'approved', NOW(),
-		        (SELECT COALESCE(supplier_contract_version, 2) FROM platform_settings WHERE id = 1), $7)
+		VALUES ($1, $2, $3, $4, 5.0, 0, 100, $5, $6, 'تأمین‌کننده جدید', 'approved', NOW(), $8, $7)
 		RETURNING id, owner_user_id, name, logo_url, rating, total_products, delivery_score, warehouse_city, description, badge, approval_status, COALESCE(signed_contract_version, 1), created_at
 	`
 	var s domain.Supplier
 	var ownerUID sql.NullString
-	err = tx.QueryRowContext(ctx, querySupplier, supplierID, userID, companyName, "", warehouseCity, companyName, now).Scan(
+	err = tx.QueryRowContext(ctx, querySupplier, supplierID, userID, companyName, "", warehouseCity, companyName, now, currentVersion).Scan(
 		&s.ID, &ownerUID, &s.Name, &s.LogoURL, &s.Rating, &s.TotalProducts, &s.DeliveryScore, &s.WarehouseCity, &s.Description, &s.Badge, &s.ApprovalStatus, &s.SignedContractVersion, &s.CreatedAt,
 	)
 	if err != nil {
@@ -928,7 +942,7 @@ func (r *SupplierRepository) GetSupplierByUserID(ctx context.Context, userID str
 // contract version (used to gate the supplier re-confirmation flow).
 func (r *SupplierRepository) GetSupplierContractVersion(ctx context.Context) (int, error) {
 	var v int
-	err := r.db.QueryRowContext(ctx, `SELECT COALESCE(supplier_contract_version, 2) FROM platform_settings WHERE id = 1`).Scan(&v)
+	err := r.db.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(supplier_contract_version, 0), 2) FROM platform_settings WHERE id = 1`).Scan(&v)
 	if err != nil {
 		return 2, err
 	}
@@ -943,9 +957,14 @@ type SupplierContractAcceptance struct {
 	AlreadyCurrent  bool
 }
 
+// Keep the published version fixed until the transaction records acceptance.
+func currentSupplierContractForAccept(ctx context.Context, tx *sql.Tx) (int, error) {
+	var version int
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(supplier_contract_version, 0), 2) FROM platform_settings WHERE id = 1 FOR SHARE`).Scan(&version)
+	return version, err
+}
+
 // AcceptSupplierContractVersion records only the version the supplier reviewed.
-// The shared settings lock prevents a new version from being published between
-// the version check and the write to the supplier record.
 func (r *SupplierRepository) AcceptSupplierContractVersion(ctx context.Context, supplierID string, version int) (SupplierContractAcceptance, error) {
 	var result SupplierContractAcceptance
 	tx, err := r.db.BeginTx(ctx, nil)
@@ -953,7 +972,8 @@ func (r *SupplierRepository) AcceptSupplierContractVersion(ctx context.Context, 
 		return result, err
 	}
 	defer tx.Rollback()
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(supplier_contract_version, 2) FROM platform_settings WHERE id = 1 FOR SHARE`).Scan(&result.PlatformVersion); err != nil {
+	result.PlatformVersion, err = currentSupplierContractForAccept(ctx, tx)
+	if err != nil {
 		return result, err
 	}
 	if version != result.PlatformVersion || version <= 0 {

@@ -419,7 +419,7 @@ func handleT01PlatformContracts(w http.ResponseWriter, r *http.Request, db *sql.
 	var sellerVersion, supplierVersion int
 	err := db.QueryRowContext(r.Context(), `
 		SELECT COALESCE(seller_contract_text, ''), COALESCE(NULLIF(seller_contract_version, 0), 2),
-		       COALESCE(supplier_contract_text, ''), COALESCE(supplier_contract_version, 3)
+		       COALESCE(supplier_contract_text, ''), COALESCE(NULLIF(supplier_contract_version, 0), 2)
 		FROM platform_settings WHERE id = 1
 	`).Scan(&sellerText, &sellerVersion, &supplierText, &supplierVersion)
 	if err != nil {

@@ -77,6 +77,7 @@ export const authApi = {
     phone: string;
     email: string;
     warehouse_city: string;
+    accepted_contract_version: number;
   }): Promise<{ success: boolean; supplierId: string }> => {
     return apiRequest<{ success: boolean; supplierId: string }>('/auth/supplier/register', {
       method: 'POST',

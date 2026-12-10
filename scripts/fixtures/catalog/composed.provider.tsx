@@ -222,6 +222,7 @@ let resolveInitialProfile: (() => void) | undefined;
 const fixture = {
   registrations: 0,
   activeSellerContractVersion: 2,
+  activeSupplierContractVersion: 2,
   sellerContractUnavailable: routeParams.has('seller-contract-unavailable'),
   registrationRequest: undefined as Parameters<typeof storeApi.registerStore>[0] | undefined,
   verifications: 0,
@@ -524,12 +525,17 @@ window.fetch = async (input, init) => {
     return Response.json({
       sellerContractVersion: fixture.activeSellerContractVersion,
       sellerContractText: fixture.activeSellerContractVersion === 2 ? 'متن اولیه قرارداد ویترین' : 'متن تازه قرارداد ویترین',
+      supplierContractVersion: fixture.activeSupplierContractVersion,
+      supplierContractText: fixture.activeSupplierContractVersion === 2 ? 'متن اولیه قرارداد تأمین‌کننده' : 'متن تازه قرارداد تأمین‌کننده',
     });
   }
   if (routeParams.has('supplier-signup')) {
     if (url === '/api/v1/auth/supplier/register' && init?.method === 'POST') {
-      const { phone } = JSON.parse(String(init.body));
+      const { phone, accepted_contract_version } = JSON.parse(String(init.body));
       if (phone !== '09123456789') return Response.json({ error: 'Unexpected mobile' }, { status: 400 });
+      if (routeParams.get('supplier-signup') === 'stale' && accepted_contract_version !== fixture.activeSupplierContractVersion) {
+        return Response.json({ error: 'Contract changed', code: 'contract_version_changed' }, { status: 409 });
+      }
       if (routeParams.get('supplier-signup') === 'duplicate') return Response.json({ error: 'Duplicate mobile' }, { status: 409 });
       return Response.json({ success: true, supplierId: 'fixture-supplier' }, { status: 201 });
     }

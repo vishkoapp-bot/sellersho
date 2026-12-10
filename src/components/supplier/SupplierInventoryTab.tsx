@@ -10,7 +10,7 @@ import { SupplierEmptyState, SupplierResourceState } from './SupplierResourceSta
 import { SupplierSKUSelect, useSupplierVariants } from './SupplierSKUSelect';
 import { supplierInventoryLabel, supplierReturnAttemptScope, supplierReturnQuantity } from '../../utils/supplierSkuInventory';
 import { formatPrice, toPersianDigits } from '../../utils/formatters';
-import { ApiError } from '../../services/apiClient';
+import { API_ERROR_MESSAGE_FA, ApiError } from '../../services/apiClient';
 import { extractSpncxErrorCode } from '../../services/spncxAdminApi';
 import { unitsApi, type ListUnitsParams, type ListUnitsResponse } from '../../services/unitsApi';
 import { UNIT_STATUS_LABELS } from '../../utils/unitStatus';
@@ -204,7 +204,7 @@ export function retiredPrintedCodesOf(response: unknown): string[] {
 export function stockAdjustmentErrorMessage(cause: unknown, fallback: string): string {
   const code = extractSpncxErrorCode(cause);
   if (cause instanceof ApiError && cause.status === 409 && code === 'stock_below_held') {
-    return `موجودی رزروشده مانع کاهش موجودی است. (${code})`;
+    return `${API_ERROR_MESSAGE_FA.stock_below_held} (${code})`;
   }
   if (code) return `${fallback} (${code})`;
   return cause instanceof Error ? cause.message : fallback;

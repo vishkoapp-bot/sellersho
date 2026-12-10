@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -324,13 +325,48 @@ func (r *CatalogRepository) GetProductByID(ctx context.Context, idOrSlug string)
 	return &p, nil
 }
 
-// VariantInventory returns one variant's stock, inventory mode and active
-// flag for hold admission (PERF-04). A missing variant row returns
-// sql.ErrNoRows so the caller can fail the hold as insufficient stock:
-// payment-time capture would fail on the same row.
-func (r *CatalogRepository) VariantInventory(ctx context.Context, productID, variantID string) (stock int, mode string, active bool, err error) {
-	err = r.db.QueryRowContext(ctx, `SELECT stock, COALESCE(inventory_mode,'legacy'), COALESCE(is_active, TRUE) FROM product_variants WHERE id=$1 AND product_id=$2`, variantID, productID).Scan(&stock, &mode, &active)
-	return stock, mode, active, err
+// ReserveInventoryHold keeps stock edits and captures from changing the projection
+// until Redis records the hold. Order cancellation can still commit while Redis
+// is working; the payment handler checks the order again after placing the hold.
+func (r *CatalogRepository) ReserveInventoryHold(ctx context.Context, cache *RedisClient, orderID string, ref InventoryHoldRef, quantity int, deadline time.Time) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock_shared(`+stockReservationLockKey+`)`, ref.ProductID); err != nil {
+		return err
+	}
+
+	var stock int
+	if err := tx.QueryRowContext(ctx, `SELECT stock FROM products WHERE id=$1`, ref.ProductID).Scan(&stock); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrInsufficientInventory
+		}
+		return err
+	}
+	if ref.VariantID != "" {
+		var variantStock int
+		var mode string
+		var active bool
+		err := tx.QueryRowContext(ctx, `
+			SELECT stock, COALESCE(inventory_mode,'legacy'), COALESCE(is_active,TRUE)
+			FROM product_variants WHERE id=$1 AND product_id=$2
+		`, ref.VariantID, ref.ProductID).Scan(&variantStock, &mode, &active)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrInsufficientInventory
+		}
+		if err != nil {
+			return err
+		}
+		if mode == "tracked" {
+			if !active {
+				return ErrInsufficientInventory
+			}
+			stock = variantStock
+		}
+	}
+	return cache.HoldInventoryUntil(ctx, orderID, ref.ProductID, ref.VariantID, quantity, stock, deadline)
 }
 
 // GetCategoryProductCounts returns, for every category id, the count

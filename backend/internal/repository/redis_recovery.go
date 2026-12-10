@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"time"
 )
@@ -67,55 +66,17 @@ func (r *OrderRepository) RebuildInventoryHolds(ctx context.Context, redisClient
 	}
 
 	var failures []error
+	catalog := NewCatalogRepository(r.db)
 	for _, g := range groups {
-		stock, stockErr := r.holdAvailableStock(ctx, g.ref)
-		if stockErr != nil {
-			failures = append(failures, stockErr)
-			continue
-		}
 		deadline := g.deadline
 		if maximum := time.Now().Add(15 * time.Minute); maximum.Before(deadline) {
 			deadline = maximum
 		}
-		if err := redisClient.HoldInventoryUntil(ctx, g.orderID, g.ref.ProductID, g.ref.VariantID, g.quantity, stock, deadline); err != nil {
+		if err := catalog.ReserveInventoryHold(ctx, redisClient, g.orderID, g.ref, g.quantity, deadline); err != nil {
 			failures = append(failures, err)
 			continue
 		}
 		rebuilt++
 	}
 	return rebuilt, errors.Join(failures...)
-}
-
-// holdAvailableStock resolves the stock bound for one hold pool with the
-// same semantics as the payment-time hold (PERF-04 D-06): a tracked
-// variant's own stock binds; legacy variants and variant-less lines use
-// the product stock. A missing product or variant fails the rebuild of
-// that pool instead of guessing a bound.
-func (r *OrderRepository) holdAvailableStock(ctx context.Context, ref InventoryHoldRef) (int, error) {
-	var stock int
-	if err := r.db.QueryRowContext(ctx, `SELECT stock FROM products WHERE id=$1`, ref.ProductID).Scan(&stock); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, ErrInsufficientInventory
-		}
-		return 0, err
-	}
-	if ref.VariantID == "" {
-		return stock, nil
-	}
-	var variantStock int
-	var mode string
-	var active bool
-	if err := r.db.QueryRowContext(ctx, `SELECT stock, COALESCE(inventory_mode,'legacy'), COALESCE(is_active, TRUE) FROM product_variants WHERE id=$1 AND product_id=$2`, ref.VariantID, ref.ProductID).Scan(&variantStock, &mode, &active); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, ErrInsufficientInventory
-		}
-		return 0, err
-	}
-	if mode == "tracked" {
-		if !active {
-			return 0, ErrInsufficientInventory
-		}
-		return variantStock, nil
-	}
-	return stock, nil
 }

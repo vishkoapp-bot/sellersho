@@ -440,7 +440,14 @@ func captureOrderInventoryTx(ctx context.Context, tx *sql.Tx, orderID string) (b
 		}
 		return true, nil
 	}
+	var lockedProduct string
 	for _, it := range items {
+		if it.ProductID != lockedProduct {
+			if err := lockStockReservationsForWrite(ctx, tx, it.ProductID); err != nil {
+				return true, err
+			}
+			lockedProduct = it.ProductID
+		}
 		if it.VariantID != "" {
 			if _, err := tx.ExecContext(ctx, `UPDATE order_items SET variant_id=$2 WHERE id=$1 AND variant_id IS NULL`, it.ID, it.VariantID); err != nil {
 				return true, err

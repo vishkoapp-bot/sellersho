@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -368,41 +367,11 @@ func reserveOrderInventory(ctx context.Context, order *domain.Order, catalogRepo
 
 	reservedProducts := make([]repository.InventoryHoldRef, 0, len(quantities))
 	for ref, qty := range quantities {
-		product, err := catalogRepo.GetProductByID(ctx, ref.ProductID)
-		if err != nil || product == nil {
-			_ = redisClient.ReleaseOrderInventory(ctx, order.ID, reservedProducts...)
-			return nil, fmt.Errorf("%w: محصول %s دیگر موجود نیست", repository.ErrInsufficientInventory, ref.ProductID)
-		}
-		availableStock := product.Stock
-		if ref.VariantID != "" {
-			// A tracked variant's own stock binds admission; legacy
-			// variants fall back to the product stock, matching the PG
-			// capture (which only enforces variant stock for tracked SKUs).
-			variantStock, mode, active, verr := catalogRepo.VariantInventory(ctx, ref.ProductID, ref.VariantID)
-			if verr != nil {
-				_ = redisClient.ReleaseOrderInventory(ctx, order.ID, reservedProducts...)
-				if errors.Is(verr, sql.ErrNoRows) {
-					return nil, fmt.Errorf("%w: محصول %s دیگر موجود نیست", repository.ErrInsufficientInventory, ref.ProductID)
-				}
-				return nil, verr
-			}
-			if mode == "tracked" {
-				if !active {
-					_ = redisClient.ReleaseOrderInventory(ctx, order.ID, reservedProducts...)
-					return nil, fmt.Errorf("%w: موجودی محصول %s برای پرداخت کافی نیست", repository.ErrInsufficientInventory, ref.ProductID)
-				}
-				availableStock = variantStock
-			}
-		}
-		if !time.Now().Before(deadline) {
-			_ = redisClient.ReleaseOrderInventory(ctx, order.ID, reservedProducts...)
-			return nil, repository.ErrPaymentExpired
-		}
 		holdDeadline := deadline
 		if maximum := time.Now().Add(15 * time.Minute); maximum.Before(holdDeadline) {
 			holdDeadline = maximum
 		}
-		if err := redisClient.HoldInventoryUntil(ctx, order.ID, ref.ProductID, ref.VariantID, qty, availableStock, holdDeadline); err != nil {
+		if err := catalogRepo.ReserveInventoryHold(ctx, redisClient, order.ID, ref, qty, holdDeadline); err != nil {
 			_ = redisClient.ReleaseOrderInventory(ctx, order.ID, reservedProducts...)
 			if errors.Is(err, repository.ErrInsufficientInventory) {
 				return nil, fmt.Errorf("%w: موجودی محصول %s برای پرداخت کافی نیست", repository.ErrInsufficientInventory, ref.ProductID)

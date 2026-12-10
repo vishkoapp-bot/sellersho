@@ -70,6 +70,8 @@ test('toUserFacingErrorMessage maps known errors and handles missing or invalid 
     ['{"message":"Unauthorized"}', 401, 'نشست شما تمام شده؛ دوباره وارد شوید.'],
     ['404 page not found', 404, 'خطایی رخ داد؛ دوباره تلاش کنید.'],
     [{ error: 'shipment_source_stock_insufficient' }, 409, 'موجودی قابل رزرو در انبار مبدأ برای تعداد واردشده کافی نیست.'],
+    [{ error: 'insufficient_stock' }, 409, 'موجودی یکی از کالاها برای تعداد انتخاب‌شده کافی نیست. تعداد را در سبد خرید بررسی کنید.'],
+    [{ error: 'stock_below_held' }, 409, 'تعداد واردشده از موجودی رزروشده یا نگهداری‌شده در انبارهای دیگر کمتر است.'],
     [null, 500, 'خطایی رخ داد؛ دوباره تلاش کنید.'],
     [undefined, 500, 'خطایی رخ داد؛ دوباره تلاش کنید.'],
   ];

@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useState, useEffect, useLayoutEffect, useRef, ReactNode } from 'react';
 import { Order, CartItem, Store, Product } from '../types';
-import { BackendOrderDto, DisputeDeliveryResponse, orderApi } from '../services/orderApi';
+import { BackendOrderDto, DisputeDeliveryResponse, orderApi, type OrderRefundSummary } from '../services/orderApi';
 import { stageAddressSelection, takeStagedAddressSelection } from '../services/addressApi';
 import { paymentApi } from '../services/paymentApi';
 import { ApiError, isMockMode, tokenStore } from '../services/apiClient';
@@ -41,7 +41,9 @@ export interface OrderContextType {
   startNewCheckout: (options?: { attemptId?: string; dismissCompleted?: boolean }) => Promise<Order | null>;
   fetchMyOrders: () => Promise<Order[]>; // returns the fresh list so callers can check post-refetch state
   fetchMyOrdersPage: (storeId: string, filter: CustomerOrderFilter, cursor: string, signal: AbortSignal) => Promise<{ items: Order[]; nextCursor: string }>;
-  rememberCustomerOrder: (order: Order) => void;
+  // An unavailable order is null. A changed session discards the result entirely.
+  cancelCustomerOrder: (order: Order) => Promise<Order | null | undefined>;
+  checkCustomerOrder: (order: Order) => Promise<Order | null | undefined>;
   trackOrder: (trackingCode: string, store: Pick<Store, 'id' | 'slug'>, signal?: AbortSignal) => Promise<Order | null>;
   confirmOrderDelivery: (target: string | Order) => Promise<void>;
   disputeOrderDelivery: (target: string | Order, reason?: string) => Promise<DisputeDeliveryResponse | null>;
@@ -60,6 +62,18 @@ const completeCheckoutOrder = (order: BackendOrderDto | undefined, requireLines 
   !!order && typeof order.id === 'string' && order.id.length > 0 && typeof order.orderNumber === 'string' && order.orderNumber.length > 0 &&
   Array.isArray(order.items) && (!requireLines || order.items.length > 0) && order.items.every(item =>
     typeof item.id === 'string' && !!item.id && typeof item.productId === 'string' && !!item.productId && Number.isSafeInteger(item.quantity) && item.quantity > 0);
+
+function verifiedRefund(summary: OrderRefundSummary | undefined): OrderRefundSummary | undefined {
+  if (!summary || summary.currency !== 'TOMAN' || typeof summary.needsReview !== 'boolean') return;
+  if (!['none', 'pending', 'succeeded', 'failed', 'unknown'].includes(summary.status)) return;
+  if (!['none', 'original_payment', 'wallet', 'review', 'mixed'].includes(summary.destination)) return;
+  const amounts = [summary.pendingToman, summary.succeededToman, summary.failedToman, summary.unknownToman];
+  if (!Number.isSafeInteger(summary.amountToman) || amounts.some(amount => !Number.isSafeInteger(amount) || amount < 0)) return;
+  if (summary.amountToman !== amounts.reduce((total, amount) => total + amount, 0)) return;
+  if (summary.status === 'none' && (summary.amountToman || summary.needsReview)) return;
+  if (summary.status === 'succeeded' && (!summary.amountToman || summary.succeededToman !== summary.amountToman || summary.needsReview)) return;
+  return summary;
+}
 
 const mapBackendOrder = (order: BackendOrderDto): Order => ({
   refund: order.refund,
@@ -569,14 +583,52 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
   };
 
-  const readDeliveryOrder = async (order: Order, isCurrent: () => boolean) => {
+  const readCustomerOrder = async (order: Order, isCurrent: () => boolean) => {
     if (!order.storeId) return undefined;
     try {
       const { items } = await orderApi.getCustomerOrdersPage({ storeId: order.storeId, orderId: order.id });
       if (!isCurrent()) return undefined;
       const result = items.find(item => item.id === order.id && item.storeId === order.storeId);
-      return result ? mapBackendOrder(result) : undefined;
+      return result ? { ...mapBackendOrder(result), refund: verifiedRefund(result.refund) } : undefined;
     } catch { return undefined; }
+  };
+
+  const checkCustomerOrder = async (order: Order) => {
+    const isCurrent = captureSession();
+    if (!isCurrent() || !hasOrderSession || !isSessionReady) return;
+    const latest = await readCustomerOrder(order, isCurrent);
+    if (!isCurrent()) return;
+    if (!latest || (order.status === 'cancelled' && latest.status !== 'cancelled')) return null;
+    rememberCustomerOrder(latest);
+    return latest;
+  };
+
+  const cancelCustomerOrder = async (order: Order) => {
+    const isCurrent = captureSession();
+    if (!isCurrent() || !hasOrderSession || !isSessionReady) return;
+    let acknowledgement: Order | undefined;
+    try {
+      const result = await orderApi.cancelOrder(order.id);
+      if (!isCurrent()) return;
+      if (result?.success === true && result.orderId === order.id && result.status === 'cancelled') {
+        acknowledgement = { ...order, status: result.status, refund: verifiedRefund(result.refund) };
+        if (acknowledgement.refund) {
+          rememberCustomerOrder(acknowledgement);
+          return acknowledgement;
+        }
+      }
+    } catch (error) {
+      if (!isCurrent()) return;
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408) throw error;
+    }
+
+    // The order may already be cancelled even if the response was lost.
+    // Read the same order within the same account and storefront before asking for another decision.
+    const latest = await readCustomerOrder(order, isCurrent);
+    if (!isCurrent()) return;
+    const recovered = acknowledgement && latest?.status !== 'cancelled' ? acknowledgement : latest;
+    if (recovered) rememberCustomerOrder(recovered);
+    return recovered ?? null;
   };
 
   // Confirming delivery starts the return window. Only the server determines its dates.
@@ -591,7 +643,7 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
     const refresh = async () => typeof target === 'string'
       ? (await fetchMyOrders()).find(o => o.id === order.id)
-      : await readDeliveryOrder(order, isCurrent);
+      : await readCustomerOrder(order, isCurrent);
     const finishDelivery = beginDelivery(order.id);
     try {
       const result = await orderApi.confirmDelivery(order.orderNumber || order.id);
@@ -641,7 +693,7 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       if (!isCurrent()) return null;
       const fresh = typeof target === 'string'
         ? (await fetchMyOrders()).find(o => o.id === order.id)
-        : await readDeliveryOrder(order, isCurrent);
+        : await readCustomerOrder(order, isCurrent);
       if (!isCurrent()) return null;
       const disputed = fresh ?? (res?.orderId === order.id && res.status === 'pending'
         ? { ...order, status: 'delivery_disputed' as const, disputeReason } : undefined);
@@ -686,7 +738,7 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setIsTrackingModalOpen,
     placeOrder,
     checkoutAttempt, recoverCheckout, startNewCheckout,
-    fetchMyOrders, fetchMyOrdersPage, rememberCustomerOrder,
+    fetchMyOrders, fetchMyOrdersPage, cancelCustomerOrder, checkCustomerOrder,
     trackOrder,
     confirmOrderDelivery,
     disputeOrderDelivery,

@@ -4,6 +4,10 @@ import { batch8Browser, clickText, waitText } from '../../scripts/fixtures/catal
 import { formatPrice } from '../utils/formatters';
 
 const visit = batch8Browser({ secureOrigin: true });
+const noRefund = {
+  status: 'none', currency: 'TOMAN', amountToman: 0, pendingToman: 0, succeededToman: 0,
+  failedToman: 0, unknownToman: 0, destination: 'none', needsReview: false,
+};
 for (const fare of [0, 15000]) {
   test(`checkout and order views display an explicit shipping fare of ${fare} toman`, async () => {
     const expected = `${formatPrice(fare)} تومان`;
@@ -166,7 +170,7 @@ test('mobile customers can cancel an order after a definitive payment failure', 
       const state = (window as any).batch8Fixture?.state?.();
       return state?.isSessionReady && !!state.userId;
     });
-    await page.evaluate(() => {
+    await page.evaluate(refund => {
       const originalFetch = window.fetch.bind(window);
       const order = {
         id: 'failed-mobile', orderNumber: 'MOBILE-FAILED', storeId: 'fixture-central', storeName: 'فروشگاه مرکزی',
@@ -179,17 +183,99 @@ test('mobile customers can cancel an order after a definitive payment failure', 
         if (path === '/api/v1/orders') return Promise.resolve(Response.json([order]));
         if (path === '/api/v1/orders/failed-mobile/cancel' && options?.method === 'POST') {
           order.status = 'cancelled';
-          return Promise.resolve(Response.json({ success: true, orderId: order.id, status: order.status, refund: { status: 'none' } }));
+          return Promise.resolve(Response.json({ success: true, orderId: order.id, status: order.status, refund }));
         }
         return originalFetch(input, options);
       };
       (window as any).batch8Fixture.openWorkspace('customer_orders');
-    });
+    }, noRefund);
     await waitText(page, 'MOBILE-FAILED');
     assert.ok(await page.$$eval('article button', buttons => buttons.some(button => button.textContent?.trim() === 'لغو سفارش')));
     await clickText(page, 'لغو سفارش', 'article button');
     await clickText(page, 'تأیید لغو سفارش', 'article button');
     await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('لغوشده'));
+  });
+});
+
+for (const failure of ['disconnect', 'missing-order', 'missing-refund', 'not-committed', 'fulfillment-conflict'] as const) test(`mobile cancellation checks the recorded outcome after ${failure}`, async () => {
+  await visit('/?access-fixture-role=customer&access-fixture-caps=customer', 390, async page => {
+    await page.waitForFunction(() => {
+      const state = (window as any).batch8Fixture?.state?.();
+      return state?.isSessionReady && !!state.userId;
+    });
+    await page.evaluate(mode => {
+      const originalFetch = window.fetch.bind(window);
+      const refund = {
+        status: 'pending', currency: 'TOMAN', amountToman: 100000, pendingToman: 100000,
+        succeededToman: 0, failedToman: 0, unknownToman: 0, destination: 'original_payment', needsReview: false,
+      };
+      const order: any = {
+        id: 'lost-cancel', orderNumber: 'MOBILE-LOST-CANCEL', storeId: 'fixture-central',
+        status: 'processing', paymentStatus: 'paid', totalAmount: 100000, payableAmount: 100000,
+        shippingCost: 0, createdAt: '2026-12-10', trackingCode: '', items: [],
+      };
+      const state = { submissions: 0, reads: [] as string[][] };
+      (window as any).cancelRecoveryFixture = state;
+      window.fetch = async (input, options) => {
+        const url = new URL(String(input), location.origin);
+        if (url.pathname === '/api/v1/orders/lost-cancel/cancel' && options?.method === 'POST') {
+          state.submissions++;
+          if (mode === 'fulfillment-conflict') return Response.json({ error: 'Order cannot be cancelled' }, { status: 409 });
+          if (mode === 'not-committed' && state.submissions === 1) throw new TypeError('cancel request disconnected before commit');
+          order.status = 'cancelled';
+          order.refund = refund;
+          if (mode === 'missing-refund') return Response.json({ success: true, status: 'cancelled', orderId: order.id });
+          if (mode === 'missing-order') return Response.json({ success: true, status: 'cancelled' });
+          throw new TypeError('cancel response disconnected');
+        }
+        if (url.pathname === '/api/v1/orders') {
+          if (url.searchParams.has('orderId')) {
+            state.reads.push([url.searchParams.get('storeId') ?? '', url.searchParams.get('orderId') ?? '']);
+            if ((mode === 'missing-order' || mode === 'missing-refund') && state.reads.length === 1) return Response.json({}, { status: 503 });
+          }
+          return Response.json({ orders: [order], hasMore: false });
+        }
+        return originalFetch(input, options);
+      };
+      (window as any).batch8Fixture.openWorkspace('customer_orders');
+    }, failure);
+    await waitText(page, 'MOBILE-LOST-CANCEL');
+    await clickText(page, 'لغو سفارش', 'article button');
+    await page.$$eval('article button', buttons => {
+      const confirm = buttons.find(button => button.textContent?.trim() === 'تأیید لغو سفارش') as HTMLButtonElement | undefined;
+      if (!confirm) throw new Error('Cancel confirmation is missing');
+      confirm.click();
+      confirm.click();
+    });
+    if (failure === 'fulfillment-conflict') {
+      await waitText(page, 'این سفارش در وضعیت فعلی قابل لغو نیست.');
+      assert.equal(await page.$('[data-refund-status]'), null);
+      assert.deepEqual(await page.evaluate(() => (window as any).cancelRecoveryFixture), { submissions: 1, reads: [] });
+      return;
+    }
+    if (failure !== 'disconnect') {
+      await waitText(page, failure === 'missing-refund'
+        ? 'سفارش لغو شده است. وضعیت بازپرداخت هنوز دریافت نشده است.'
+        : 'نتیجهٔ لغو سفارش هنوز مشخص نیست.');
+      assert.equal(await page.$('[data-refund-status]'), null);
+      await clickText(page, 'بررسی وضعیت سفارش', 'article button');
+    }
+    if (failure === 'not-committed') {
+      await waitText(page, 'سفارش هنوز لغو نشده است.');
+      assert.equal(await page.evaluate(() => (window as any).cancelRecoveryFixture.submissions), 1);
+      await clickText(page, 'تأیید لغو سفارش', 'article button');
+    }
+    await page.waitForSelector('[data-refund-status="pending"]', { timeout: 5000 });
+    const card = await page.$eval('article', item => item.textContent ?? '');
+    assert.match(card, /لغوشده/);
+    assert.match(card, /بازپرداخت در انتظار انجام/);
+    assert.doesNotMatch(card, /بازپرداخت انجام شد/);
+    const scopedRead = ['fixture-central', 'lost-cancel'];
+    const expectedReads = failure === 'disconnect' ? 1 : failure === 'not-committed' ? 3 : 2;
+    assert.deepEqual(await page.evaluate(() => (window as any).cancelRecoveryFixture), {
+      submissions: failure === 'not-committed' ? 2 : 1,
+      reads: Array.from({ length: expectedReads }, () => scopedRead),
+    });
   });
 });
 
@@ -228,7 +314,7 @@ test('mobile order history scopes filters before paging and keeps older orders a
       const state = (window as any).batch8Fixture?.state?.();
       return state?.isSessionReady && !!state.userId;
     });
-    await page.evaluate(() => {
+    await page.evaluate(refund => {
       const originalFetch = window.fetch.bind(window);
       const requests: string[][] = [];
       (window as any).orderHistoryRequests = requests;
@@ -263,7 +349,7 @@ test('mobile order history scopes filters before paging and keeps older orders a
         }
         if (url.pathname === '/api/v1/orders/older-failed/cancel' && options?.method === 'POST') {
           older.status = 'cancelled';
-          return Response.json({ success: true, orderId: older.id, status: older.status, refund: { status: 'none' } });
+          return Response.json({ success: true, orderId: older.id, status: older.status, refund });
         }
         if (url.pathname === '/api/v1/orders/confirm-delivery/OLDER-ARRIVED' && options?.method === 'POST') {
           delivery.status = 'delivered_confirmed';
@@ -272,7 +358,7 @@ test('mobile order history scopes filters before paging and keeps older orders a
         return originalFetch(input, options);
       };
       (window as any).batch8Fixture.openWorkspace('customer_orders');
-    });
+    }, noRefund);
 
     const requestList = () => page.evaluate(() => (window as any).orderHistoryRequests);
     await page.waitForFunction(() => (window as any).orderHistoryRequests.length > 0);

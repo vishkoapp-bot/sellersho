@@ -18,6 +18,7 @@ export class ApiError extends Error {
 export const API_ERROR_MESSAGE_FA: Record<string, string> = {
   'Resource does not belong to your supplier': 'دسترسی به این مورد ممکن نیست.',
   'Shipment is not ready for shipping': 'این سفارش آماده ارسال نیست.',
+  'Order cannot be cancelled': 'این سفارش در وضعیت فعلی قابل لغو نیست.',
   'Unauthorized': 'نشست شما تمام شده؛ دوباره وارد شوید.',
   'Supplier profile not found': 'پروفایل تأمین‌کننده پیدا نشد.',
   'Supplier scope required': 'دسترسی تأمین‌کننده برقرار نیست.',

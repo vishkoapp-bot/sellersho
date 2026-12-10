@@ -52,7 +52,7 @@ export const CustomerOrdersView: React.FC<{
 }> = ({ onBack, accountSection, onAccountSectionChange }) => {
   const { currentStore, routeStoreSlug, openCatalogCategory, setTrackingOrder, setIsTrackingModalOpen, formatPrice, toPersianDigits, confirmOrderDelivery, disputeOrderDelivery, busyOrderId } = useStore();
   const { success, error: toastError } = useToast();
-  const { orders, fetchMyOrdersPage, rememberCustomerOrder } = useOrders();
+  const { orders, fetchMyOrdersPage, cancelCustomerOrder, checkCustomerOrder } = useOrders();
   const central = !routeStoreSlug && currentStore?.ownerType !== 'dropshipper';
   const [standaloneReturns, setShowReturns] = useState(() => typeof window !== 'undefined' && window.location.hash === '#returns');
   const showReturns = accountSection ? accountSection === 'returns' : standaloneReturns;
@@ -102,6 +102,8 @@ export const CustomerOrdersView: React.FC<{
   const [returnActionBusy, setReturnActionBusy] = useState(false);
   const returnActionInFlight = useRef(false);
   const [cancelBusy, setCancelBusy] = useState(false);
+  const cancelInFlight = useRef(false);
+  const [cancelReview, setCancelReview] = useState<Order>();
   useEffect(() => {
     const syncSection = () => setShowReturns(window.location.hash === '#returns');
     window.addEventListener('popstate', syncSection);
@@ -132,18 +134,30 @@ export const CustomerOrdersView: React.FC<{
     return o.items.some((it) => !!it.orderItemId);
   };
 
-  const doCancel = async (ord: Order) => {
+  const doCancel = async (ord: Order, checkOnly = false) => {
+    if (cancelInFlight.current) return;
+    cancelInFlight.current = true;
     setCancelBusy(true);
     try {
-      const result = await orderApi.cancelOrder(ord.id);
-      if (result?.success !== true || result.status !== 'cancelled' || result.orderId !== ord.id || !result.refund) throw new Error('نتیجه لغو سفارش تأیید نشد؛ وضعیت سفارش را دوباره بررسی کنید.');
-      const cancelled = { ...ord, status: result.status, refund: result.refund };
-      rememberCustomerOrder(cancelled);
-      success(result.refund.status==='none' ? `سفارش ${ord.orderNumber} لغو شد.` : `سفارش ${ord.orderNumber} لغو شد؛ نتیجه بازپرداخت را در همین سفارش پیگیری کنید.`);
-      setConfirmingCancelId(null);
-    } catch (e: any) {
-      toastError(e?.message || 'لغو سفارش انجام نشد.');
+      const result = checkOnly ? await checkCustomerOrder(ord) : await cancelCustomerOrder(ord);
+      if (result === undefined) return;
+      if (result?.status === 'cancelled') {
+        setConfirmingCancelId(null);
+        if (result.refund) {
+          setCancelReview(previous => previous?.id === ord.id ? undefined : previous);
+          success(result.refund.status === 'none' ? `سفارش ${ord.orderNumber} لغو شد.` : `سفارش ${ord.orderNumber} لغو شد. وضعیت بازپرداخت را در جزئیات سفارش ببینید.`);
+          return;
+        }
+      } else if (checkOnly && result) {
+        setCancelReview(previous => previous?.id === ord.id ? undefined : previous);
+        toastError('سفارش هنوز لغو نشده است. وضعیت فعلی سفارش را بررسی کنید.');
+        return;
+      }
+      setCancelReview(result ?? ord);
+    } catch (error: unknown) {
+      toastError(error instanceof Error ? error.message : 'لغو سفارش انجام نشد.');
     } finally {
+      cancelInFlight.current = false;
       setCancelBusy(false);
     }
   };
@@ -257,6 +271,20 @@ export const CustomerOrdersView: React.FC<{
   };
 
   const filtered = storeOrders.filter(order => matchesCustomerOrderFilter(order, filter));
+  const orderForReview = cancelReview?.storeId === storeId ? cancelReview : undefined;
+  const cancellationStatus = orderForReview && (
+    <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900">
+      <p role="status" className="text-sm font-bold">
+        {orderForReview.status === 'cancelled'
+          ? 'سفارش لغو شده است. وضعیت بازپرداخت هنوز دریافت نشده است.'
+          : 'نتیجهٔ لغو سفارش هنوز مشخص نیست.'}
+      </p>
+      <button type="button" disabled={cancelBusy} onClick={() => void doCancel(orderForReview, true)}
+        className="min-h-11 rounded-lg border border-amber-200 bg-white px-3 text-xs font-bold disabled:opacity-50">
+        {cancelBusy ? 'در حال بررسی…' : 'بررسی وضعیت سفارش'}
+      </button>
+    </div>
+  );
   const ordersLoadError = ordersError && (
     <div className="my-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white px-4 py-3">
       <p role="alert" className="text-sm font-bold text-rose-800">دریافت سفارش‌ها انجام نشد.</p>
@@ -398,6 +426,7 @@ export const CustomerOrdersView: React.FC<{
         </section>
       ) : (
       <>
+        {orderForReview && !filtered.some(order => order.id === orderForReview.id) && <div className="mb-4">{cancellationStatus}</div>}
         {!storeOrders.length && ordersLoadError}
         {(storeOrders.length > 0 || filter !== 'all') && (
           <div aria-label="فیلتر وضعیت سفارش" className="mb-4 flex flex-wrap items-center gap-2">
@@ -548,7 +577,7 @@ export const CustomerOrdersView: React.FC<{
                 >
                   <Printer className="w-3.5 h-3.5"  strokeWidth={1.5}/><span>چاپ فاکتور</span>
                 </button>
-                {canCancel(ord) && (
+                {canCancel(ord) && orderForReview?.id !== ord.id && (
                   <button
                     type="button"
                     aria-expanded={confirmingCancelId === ord.id}
@@ -568,7 +597,8 @@ export const CustomerOrdersView: React.FC<{
                   </button>
                 )}
               </div>
-              {confirmingCancelId === ord.id && (
+              {orderForReview?.id === ord.id && cancellationStatus}
+              {confirmingCancelId === ord.id && canCancel(ord) && orderForReview?.id !== ord.id && (
                 <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-rose-900" role="group" aria-label="تأیید لغو سفارش">
                   <p className="text-sm font-semibold">سفارش لغو شود؟ این تغییر قابل بازگشت نیست.</p>
                   <div className="mt-2 flex flex-wrap gap-2">

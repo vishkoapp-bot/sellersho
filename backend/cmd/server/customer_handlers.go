@@ -185,11 +185,72 @@ type t01Address struct {
 	IsDefault     bool    `json:"isDefault"`
 }
 
+type addressBookEntry struct {
+	Label         string `json:"label"`
+	ReceiverName  string `json:"receiverFullName"`
+	ReceiverPhone string `json:"receiverPhone"`
+	ProvinceName  string `json:"provinceName"`
+	CityName      string `json:"cityName"`
+	PostalCode    string `json:"postalCode"`
+	AddressDetail string `json:"addressDetail"`
+	IsDefault     bool   `json:"isDefault"`
+}
+
+func lockAddressBook(ctx context.Context, tx *sql.Tx, userID string) error {
+	// The account row exists even when the address book is empty. This lock
+	// serializes address writes without blocking foreign-key checks for orders.
+	var id string
+	return tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id = $1::uuid FOR NO KEY UPDATE`, userID).Scan(&id)
+}
+
+func saveCustomerAddress(ctx context.Context, db *sql.DB, userID string, address addressBookEntry, reuseExisting bool) (string, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	if err := lockAddressBook(ctx, tx, userID); err != nil {
+		return "", err
+	}
+
+	phone, postalCode := nullIfEmpty(address.ReceiverPhone), nullIfEmpty(address.PostalCode)
+	var id string
+	if reuseExisting {
+		err := tx.QueryRowContext(ctx, `SELECT id FROM user_addresses
+			WHERE user_id = $1::uuid AND receiver_full_name = $2 AND receiver_phone IS NOT DISTINCT FROM $3
+			AND province_name = $4 AND city_name = $5 AND postal_code IS NOT DISTINCT FROM $6 AND address_detail = $7
+			ORDER BY is_default DESC, created_at ASC, id ASC LIMIT 1`,
+			userID, address.ReceiverName, phone, address.ProvinceName, address.CityName, postalCode, address.AddressDetail).Scan(&id)
+		if err != sql.ErrNoRows {
+			return id, err
+		}
+	}
+	if address.IsDefault {
+		if _, err := tx.ExecContext(ctx, `UPDATE user_addresses SET is_default = FALSE
+			WHERE user_id = $1::uuid AND is_default`, userID); err != nil {
+			return "", err
+		}
+	}
+	err = tx.QueryRowContext(ctx, `INSERT INTO user_addresses (user_id, label, receiver_full_name, receiver_phone,
+		province_name, city_name, postal_code, address_detail, is_default)
+		VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9 OR NOT EXISTS (
+			SELECT 1 FROM user_addresses WHERE user_id = $1::uuid AND is_default)) RETURNING id`,
+		userID, nullIfEmpty(address.Label), address.ReceiverName, phone, address.ProvinceName, address.CityName,
+		postalCode, address.AddressDetail, address.IsDefault).Scan(&id)
+	if err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
 func t01QueryAddresses(w http.ResponseWriter, r *http.Request, db *sql.DB, userID string) []t01Address {
 	rows, err := db.QueryContext(r.Context(),
 		`SELECT id, label, receiver_full_name, receiver_phone, province_name, city_name,
 			postal_code, address_detail, is_default FROM user_addresses
-		WHERE user_id = $1::uuid ORDER BY is_default DESC, created_at ASC`, userID)
+		WHERE user_id = $1::uuid ORDER BY is_default DESC, created_at ASC, id ASC`, userID)
 	if err != nil {
 		writeInternalError(w, err)
 		return nil
@@ -232,16 +293,7 @@ func handleT01Addresses(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"addresses": addrs})
 	case http.MethodPost:
-		var req struct {
-			Label         string `json:"label"`
-			ReceiverName  string `json:"receiverFullName"`
-			ReceiverPhone string `json:"receiverPhone"`
-			ProvinceName  string `json:"provinceName"`
-			CityName      string `json:"cityName"`
-			PostalCode    string `json:"postalCode"`
-			AddressDetail string `json:"addressDetail"`
-			IsDefault     bool   `json:"isDefault"`
-		}
+		var req addressBookEntry
 		if !t01DecodeJSON(w, r, &req) {
 			return
 		}
@@ -250,30 +302,8 @@ func handleT01Addresses(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 			http.Error(w, `{"error":"receiverFullName, provinceName, cityName and addressDetail are required"}`, http.StatusBadRequest)
 			return
 		}
-		tx, err := db.BeginTx(ctx, nil)
+		id, err := saveCustomerAddress(ctx, db, userID, req, false)
 		if err != nil {
-			writeInternalError(w, err)
-			return
-		}
-		defer tx.Rollback()
-		if req.IsDefault {
-			if _, err := tx.ExecContext(ctx,
-				`UPDATE user_addresses SET is_default = FALSE WHERE user_id = $1::uuid`, userID); err != nil {
-				writeInternalError(w, err)
-				return
-			}
-		}
-		id := uuid.NewString()
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO user_addresses (id, user_id, label, receiver_full_name, receiver_phone,
-				province_name, city_name, postal_code, address_detail, is_default)
-			VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10)`,
-			id, userID, nullIfEmpty(req.Label), req.ReceiverName, nullIfEmpty(req.ReceiverPhone),
-			req.ProvinceName, req.CityName, nullIfEmpty(req.PostalCode), req.AddressDetail, req.IsDefault); err != nil {
-			writeInternalError(w, err)
-			return
-		}
-		if err := tx.Commit(); err != nil {
 			writeInternalError(w, err)
 			return
 		}
@@ -302,6 +332,10 @@ func handleT01AddressByID(w http.ResponseWriter, r *http.Request, db *sql.DB, id
 		return
 	}
 	defer tx.Rollback()
+	if err := lockAddressBook(ctx, tx, userID); err != nil {
+		writeInternalError(w, err)
+		return
+	}
 	var wasDefault bool
 	err = tx.QueryRowContext(ctx,
 		`DELETE FROM user_addresses WHERE id = $1 AND user_id = $2::uuid RETURNING is_default`,
@@ -315,9 +349,12 @@ func handleT01AddressByID(w http.ResponseWriter, r *http.Request, db *sql.DB, id
 		return
 	}
 	if wasDefault {
-		_, _ = tx.ExecContext(ctx,
+		if _, err := tx.ExecContext(ctx,
 			`UPDATE user_addresses SET is_default = TRUE WHERE id = (
-				SELECT id FROM user_addresses WHERE user_id = $1::uuid ORDER BY created_at ASC LIMIT 1)`, userID)
+				SELECT id FROM user_addresses WHERE user_id = $1::uuid ORDER BY created_at ASC, id ASC LIMIT 1)`, userID); err != nil {
+			writeInternalError(w, err)
+			return
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		writeInternalError(w, err)

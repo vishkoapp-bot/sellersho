@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
@@ -1012,19 +1013,17 @@ func handleCreateOrder(
 		return
 	}
 
-	// FIX 14: saveAddress stores the order address in the address book
-	// (best-effort: an address-book failure must not fail the order).
-	if req.SaveAddress {
-		var existingCount int
-		_ = db.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM user_addresses WHERE user_id = $1::uuid`, claims.UserID).Scan(&existingCount)
-		_, _ = db.ExecContext(ctx,
-			`INSERT INTO user_addresses (id, user_id, label, receiver_full_name, receiver_phone,
-			province_name, city_name, postal_code, address_detail, is_default)
-			VALUES ($1, $2::uuid, 'order', $3, $4, $5, $6, $7, $8, $9)`,
-			"addr-"+uuid.NewString(), claims.UserID, req.CustomerInfo.FullName, req.CustomerInfo.Phone,
-			req.CustomerInfo.Province, req.CustomerInfo.City, req.CustomerInfo.PostalCode,
-			req.CustomerInfo.Address, existingCount == 0)
+	// A selected address is already saved. Saving a typed address is best-effort
+	// after the order commits, so an address-book error cannot undo the checkout.
+	if req.SaveAddress && req.AddressID == "" {
+		address := addressBookEntry{
+			Label: "order", ReceiverName: req.CustomerInfo.FullName, ReceiverPhone: req.CustomerInfo.Phone,
+			ProvinceName: req.CustomerInfo.Province, CityName: req.CustomerInfo.City,
+			PostalCode: req.CustomerInfo.PostalCode, AddressDetail: req.CustomerInfo.Address,
+		}
+		if _, err := saveCustomerAddress(ctx, db, claims.UserID, address, true); err != nil {
+			slog.WarnContext(ctx, "checkout address save failed", "request_id", w.Header().Get("X-Request-ID"), "error_type", fmt.Sprintf("%T", err))
+		}
 	}
 
 	respondOrder(order, http.StatusCreated)

@@ -190,6 +190,12 @@ var team05PublicTemplateCustomAllowlist = map[string]bool{
 	"brandsTitle": true, "productsTitle": true,
 	"testimonials": true, "faqItems": true,
 	"newsletterTitle": true, "newsletterSubtitle": true,
+	// Storefront contact (seller panel «راه‌های ارتباط»): the phone and
+	// the Instagram handle are public by definition — the storefront
+	// footer and the contact tab render them for visitors. The seller
+	// sets both keys; no other party reads them, so they carry no
+	// private data.
+	"contactPhone": true, "contactInstagram": true,
 }
 
 // team05TemplateBlueprintSections is the backend-owned mirror of the
@@ -347,9 +353,16 @@ func team05PublicTemplateConfig(raw json.RawMessage, templateID string) json.Raw
 		if json.Unmarshal(customRaw, &custom) == nil {
 			filtered := map[string]json.RawMessage{}
 			for k, v := range custom {
-				if team05PublicTemplateCustomAllowlist[k] {
-					filtered[k] = v
+				if !team05PublicTemplateCustomAllowlist[k] {
+					continue
 				}
+				if k == "contactPhone" || k == "contactInstagram" {
+					var value *string
+					if json.Unmarshal(v, &value) != nil || value == nil {
+						continue
+					}
+				}
+				filtered[k] = v
 			}
 			if b, err := json.Marshal(filtered); err == nil {
 				out["custom"] = b

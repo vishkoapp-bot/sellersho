@@ -138,6 +138,11 @@ export interface TemplateCustom {
   aboutTitle?: string;
   aboutText?: string;
   aboutImage?: string;
+  // Storefront contact (seller panel «راه‌های ارتباط»). Empty means
+  // «not configured»: the footer and the contact tab hide the row
+  // instead of inventing a platform phone.
+  contactPhone?: string;
+  contactInstagram?: string;
   brandsTitle?: string;
   productsTitle?: string;
   testimonials?: TemplateTestimonial[];

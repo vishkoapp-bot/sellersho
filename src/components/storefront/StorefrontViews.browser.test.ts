@@ -4,6 +4,19 @@ import { batch8Browser, clickText } from '../../../scripts/fixtures/catalog/batc
 
 const visit = batch8Browser();
 
+test('mobile storefront footers expose their configured contact links', async () => {
+  for (const theme of ['template=modern', 'fashion']) {
+    await visit(`/store/batch-eight-store?${theme}&store-contact`, 390, async page => {
+      await page.waitForSelector('footer a[href="tel:02112345678"]');
+      assert.ok(await page.$('footer a[href="https://instagram.com/sample.shop"]'));
+    });
+  }
+  await visit('/store/batch-eight-store?template=modern', 390, async page => {
+    await page.waitForSelector('footer');
+    assert.equal(await page.$('footer a[href="#storefront-contact"], footer a[href^="tel:"]'), null);
+  });
+});
+
 test('a storefront product visit records its store and product once and keeps the daily token on reload', { timeout: 60000 }, () =>
   visit('/store/batch-eight-store/product/batch8-product-0?pdp-flow', 390, async page => {
     const readEvents = () => page.evaluate(() => (window as any).fixtureViewEvents);

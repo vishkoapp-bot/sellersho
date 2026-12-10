@@ -440,6 +440,28 @@ func TestTeam05PublicTemplateConfigSanitizer(t *testing.T) {
 	if _, ok := custom["ownerNote"]; ok {
 		t.Fatalf("non-allowlisted custom key leaked: %s", got)
 	}
+	// Storefront contact: the seller-published phone/Instagram must
+	// reach the public storefront, otherwise the contact tab can never
+	// show what the seller configured.
+	contact := team05PublicTemplateConfig(json.RawMessage(`{"custom":{"contactPhone":"09121234567","contactInstagram":"@shop"}}`), "")
+	var contactDoc map[string]json.RawMessage
+	if err := json.Unmarshal(contact, &contactDoc); err != nil {
+		t.Fatalf("contact config is not JSON: %v", err)
+	}
+	var contactCustom map[string]json.RawMessage
+	if err := json.Unmarshal(contactDoc["custom"], &contactCustom); err != nil {
+		t.Fatalf("contact custom is not JSON: %v", err)
+	}
+	if string(contactCustom["contactPhone"]) != `"09121234567"` {
+		t.Fatalf("contactPhone dropped or changed: %s", contact)
+	}
+	if string(contactCustom["contactInstagram"]) != `"@shop"` {
+		t.Fatalf("contactInstagram dropped or changed: %s", contact)
+	}
+	malformed := team05PublicTemplateConfig(json.RawMessage(`{"custom":{"contactPhone":{"internal":"hidden"},"contactInstagram":null}}`), "")
+	if strings.Contains(string(malformed), "contactPhone") || strings.Contains(string(malformed), "contactInstagram") {
+		t.Fatalf("malformed contact data returned: %s", malformed)
+	}
 }
 
 // TestTeam05PublicTemplateConfigSectionsBlueprintOrder pins the B3

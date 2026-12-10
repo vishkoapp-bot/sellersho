@@ -8,6 +8,7 @@ import { orderedEnabledSections, resolveTemplateConfig, storefrontProducts, temp
 import { ProductCard } from '../ProductCard';
 import { pathForView } from '../../utils/routing';
 import { followStoreLink } from '../../utils/followStoreLink';
+import { storefrontContact } from './storefrontContact';
 
 // FIX 13: live's storefront footer (bundle component z4) — dark #1C1917
 // rounded-top footer with the about line, store navigation, trust
@@ -64,11 +65,8 @@ export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ 
       .catch(() => { if (!cancelled) setWalkStatus('failed'); });
     return () => { cancelled = true; };
   }, [allProductsOpen, currentStore.ownerType, currentStore.slug, walkAttempt]);
-  const cfg = (currentStore.templateConfig || {}) as Record<string, unknown>;
-  const custom = (cfg.custom || {}) as Record<string, unknown>;
-  const phone = (cfg.contactPhone as string | undefined) || (custom.contactPhone as string | undefined) || '';
-  const instagram = (cfg.contactInstagram as string | undefined) || (custom.contactInstagram as string | undefined) || '';
-  const instagramHandle = instagram.replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/^@/, '').replace(/\/$/, '');
+  const { phone, phoneHref, instagramHandle } = storefrontContact(currentStore.templateConfig);
+  const hasContact = Boolean(phoneHref || instagramHandle);
   const templateId = currentStore.templateId || 'tpl-modern-1';
   const config = resolveTemplateConfig(templateId, currentStore.templateConfig);
   const sections = orderedEnabledSections(config);
@@ -90,7 +88,6 @@ export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ 
   })();
 
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
-  const scrollToBottom = () => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
   // «درباره ما» is the STORE's own about, never the platform CMS
   // about page: on template storefronts the about section is on this
   // very page (data-testid="store-about") and scrolls into view; on
@@ -121,9 +118,9 @@ export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ 
           <button onClick={() => openStaticPage('privacy')}>حریم خصوصی</button>
           <button onClick={() => openStaticPage('faq')}>سوالات متداول</button>
         </nav>
-        {(phone || instagram) && <div className="fashion-footer-social">
-          {phone && <a href={`tel:${phone}`} className="fashion-icon-button" aria-label="تماس با فروشگاه"><Phone size={20} strokeWidth={1.5} /></a>}
-          {instagram && <a href={`https://instagram.com/${instagramHandle}`} target="_blank" rel="noreferrer" className="fashion-icon-button" aria-label="اینستاگرام فروشگاه"><Instagram size={20} strokeWidth={1.5} /></a>}
+        {hasContact && <div className="fashion-footer-social">
+          {phoneHref && <a href={phoneHref} className="fashion-icon-button" aria-label="تماس با فروشگاه"><Phone size={20} strokeWidth={1.5} /></a>}
+          {instagramHandle && <a href={`https://instagram.com/${instagramHandle}`} target="_blank" rel="noreferrer" className="fashion-icon-button" aria-label="اینستاگرام فروشگاه"><Instagram size={20} strokeWidth={1.5} /></a>}
         </div>}
       </div>
     </footer> : <footer className="rounded-t-[32px] mt-2" style={{ backgroundColor: '#1C1917' }}>
@@ -142,18 +139,18 @@ export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ 
             ? currentStore.footerText
             : `ویترین اختصاصی ${currentStore.name} — خرید مستقیم، ارسال سریع و ضمانت تست ۷ روزه.`}
         </p>
-        {(phone !== '' || instagram !== '') && (
-          <div className="flex flex-wrap gap-2 mt-5">
-            {phone !== '' && (
+        {hasContact && (
+          <div id="storefront-contact" tabIndex={-1} className="flex flex-wrap gap-2 mt-5">
+            {phoneHref && (
               <a
-                href={`tel:${phone}`}
+                href={phoneHref}
                 className="inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2 text-[13px] text-stone-200 transition-colors hover:border-white/30"
               >
                 <Phone className="w-4 h-4" style={{ color: ACCENT }}  strokeWidth={1.5}/>
                 <span dir="ltr">{phone}</span>
               </a>
             )}
-            {instagram !== '' && (
+            {instagramHandle && (
               <a
                 href={`https://instagram.com/${instagramHandle}`}
                 target="_blank"
@@ -173,9 +170,9 @@ export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ 
           <button onClick={() => setAllProductsOpen(true)} className="text-[13px] font-bold text-stone-400 transition-colors hover:text-white">
             محصولات
           </button>
-          <button onClick={scrollToBottom} className="text-[13px] font-bold text-stone-400 transition-colors hover:text-white">
+          {hasContact && <a href="#storefront-contact" className="text-[13px] font-bold text-stone-400 transition-colors hover:text-white">
             تماس
-          </button>
+          </a>}
         </nav>
         <nav aria-label="لینک‌های اعتماد" className="flex flex-wrap items-center gap-x-5 gap-y-2 mt-5">
           <button onClick={goToStoreAbout} className="text-[11px] text-stone-500 transition-colors hover:text-stone-200">

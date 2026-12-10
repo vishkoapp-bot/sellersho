@@ -12,6 +12,7 @@ import {
   storefrontProducts,
 } from '../storefront/templates/templateTypes';
 import { groupProductsByCategory } from '../storefront/templates/StoreSections';
+import { storefrontContact } from '../storefront/storefrontContact';
 import type {
   TemplateBanner,
   TemplateCategoryOverride,
@@ -370,6 +371,15 @@ export const SellerTemplateTab: React.FC = () => {
 
   const handlePublish = async () => {
     if (!draft || publishing) return;
+    const contact = storefrontContact({ custom });
+    if (contact.phone && !contact.phoneHref) {
+      setError('شماره تماس ویترین را با ارقام و کد شهر یا کشور وارد کنید.');
+      return;
+    }
+    if (contact.instagram && !contact.instagramHandle) {
+      setError('نام کاربری یا لینک مستقیم پروفایل اینستاگرام را وارد کنید.');
+      return;
+    }
     setPublishing(true);
     setNotice(null);
     setError(null);
@@ -754,6 +764,17 @@ export const SellerTemplateTab: React.FC = () => {
               <p className="text-[11px] leading-5 text-slate-500">
                 {accent ? 'رنگ اصلی فروشگاه شما؛ پیش‌فرض، رنگ اصلی قالب است.' : 'رنگ فعلی، رنگ اصلی قالب است.'}
               </p>
+            </div>
+
+            <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
+              <div>
+                <h3 className="text-base font-extrabold text-[#261b41]">راه‌های ارتباط با مشتری</h3>
+                <p className="mt-1 text-sm leading-6 text-slate-600">
+                  شماره تماس و اینستاگرام فروشگاه در فوتر ویترین و تب «تماس» نمایش داده می‌شود. هر ردیف خالی بماند، نمایش داده نمی‌شود.
+                </p>
+              </div>
+              <TextField label="شماره تماس فروشگاه" ltr value={str(custom.contactPhone)} onChange={(v) => setCustom({ contactPhone: v.trim() })} />
+              <TextField label="اینستاگرام فروشگاه" ltr value={str(custom.contactInstagram)} onChange={(v) => setCustom({ contactInstagram: v.trim() })} />
             </div>
 
             <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">

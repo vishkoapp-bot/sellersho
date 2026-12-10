@@ -1,6 +1,7 @@
 import React from 'react';
 import { useStore } from '../../context/StoreContext';
 import { Phone, Instagram, MapPin } from 'lucide-react';
+import { storefrontContact } from './storefrontContact';
 
 // ISO-A (user-ordered storefront separation): this page renders ONLY
 // contact data this store actually configured. The previous version
@@ -17,13 +18,9 @@ import { Phone, Instagram, MapPin } from 'lucide-react';
 // all; this file serves only the legacy builder layout.)
 export const SellerStorefrontContact: React.FC = () => {
   const { currentStore } = useStore();
-  const cfg = (currentStore.templateConfig || {}) as Record<string, unknown>;
-  const custom = (cfg.custom || {}) as Record<string, unknown>;
-  const phone = (cfg.contactPhone as string | undefined) || (custom.contactPhone as string | undefined) || '';
-  const instagram = (cfg.contactInstagram as string | undefined) || (custom.contactInstagram as string | undefined) || '';
-  const instagramHandle = instagram.replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/^@/, '').replace(/\/$/, '');
+  const { phone, phoneHref, instagramHandle } = storefrontContact(currentStore.templateConfig);
   const city = (currentStore.city || '').trim();
-  const hasAny = phone !== '' || instagram !== '' || city !== '';
+  const hasAny = Boolean(phoneHref || instagramHandle || city);
 
   return (
     <div className="px-3.5 py-4 space-y-3.5">
@@ -37,23 +34,32 @@ export const SellerStorefrontContact: React.FC = () => {
           </p>
         ) : (
           <div className="space-y-2.5 text-xs text-slate-600">
-            {phone !== '' && (
-              <div className="flex items-center gap-2.5 p-2 bg-slate-50 rounded-xl">
+            {phoneHref && (
+              <a
+                href={phoneHref}
+                className="flex items-center gap-2.5 p-2 bg-slate-50 rounded-xl transition-colors hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-blue-500"
+                aria-label={`تماس با ${currentStore.name}`}
+              >
                 <Phone className="w-4 h-4 text-blue-600 shrink-0" strokeWidth={1.5} />
                 <div>
                   <span className="text-[10px] text-slate-400 block">تلفن پشتیبانی فروشگاه:</span>
                   <span className="font-bold text-slate-800 font-mono" dir="ltr">{phone}</span>
                 </div>
-              </div>
+              </a>
             )}
-            {instagram !== '' && (
-              <div className="flex items-center gap-2.5 p-2 bg-slate-50 rounded-xl">
+            {instagramHandle && (
+              <a
+                href={`https://instagram.com/${instagramHandle}`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-2.5 p-2 bg-slate-50 rounded-xl transition-colors hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-indigo-500"
+              >
                 <Instagram className="w-4 h-4 text-indigo-600 shrink-0" strokeWidth={1.5} />
                 <div>
                   <span className="text-[10px] text-slate-400 block">اینستاگرام فروشگاه:</span>
                   <span className="font-mono text-slate-800" dir="ltr">@{instagramHandle}</span>
                 </div>
-              </div>
+              </a>
             )}
             {city !== '' && (
               <div className="flex items-center gap-2.5 p-2 bg-slate-50 rounded-xl">

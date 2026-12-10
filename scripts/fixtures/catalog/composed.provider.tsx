@@ -166,6 +166,14 @@ const seller = {
   signedContractVersion: routeParams.has('renew-contract') ? 1 : 2,
   activePlanId: routeParams.has('multi-store') ? 'vip' : undefined,
 } as Store & { activeProductIds: string[] };
+if (routeParams.has('store-contact')) {
+  const config = seller.templateConfig ?? {};
+  seller.templateConfig = { ...config, custom: {
+    ...(config.custom as object | undefined),
+    contactPhone: '۰۲۱-۱۲۳۴۵۶۷۸',
+    contactInstagram: '@sample.shop',
+  } };
+}
 const promoWidget = routeParams.get('promotion-widget');
 const promoItem = { ...products[20], title: 'کالای اختصاصی پیشنهاد', price: 150000, originalPrice: 150000, baseCostB: 100000 };
 if (promoWidget === 'active' || promoWidget === 'expired') {

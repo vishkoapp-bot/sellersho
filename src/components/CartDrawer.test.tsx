@@ -102,9 +102,13 @@ for (const loseResponse of [false, true]) {
         (window as any).checkoutPaymentFixture = state;
         (window as any).confirmFixturePayment = () => { order.paymentStatus = 'paid'; };
         window.fetch = async (input, options) => {
-          const path = new URL(String(input), window.location.href).pathname;
+          const { pathname: path, searchParams } = new URL(String(input), window.location.href);
           if (path === '/api/v1/orders') {
-            if (options?.method !== 'POST') return Response.json(attemptId ? [order, paid] : [paid]);
+            if (options?.method !== 'POST') {
+              const orders = attemptId ? [order, paid] : [paid];
+              const pending = searchParams.get('stage') === 'pending';
+              return Response.json({ orders: pending ? orders.filter(item => item.paymentStatus === 'pending') : orders, hasMore: false });
+            }
             state.submissions++;
             attemptId = JSON.parse(String(options.body)).idempotencyKey;
             if (dropResponse) throw new TypeError('checkout connection interrupted');
@@ -143,7 +147,10 @@ for (const loseResponse of [false, true]) {
       assert.equal(badges['MOBILE-UNPAID'], 'در انتظار پرداخت');
       assert.equal(badges['MOBILE-PAID'], 'پردازش انبار');
       await clickText(page, 'در انتظار پرداخت');
-      assert.deepEqual(await page.$$eval('article h2 bdi', orders => orders.map(order => order.textContent)), ['MOBILE-UNPAID']);
+      await page.waitForFunction(() => {
+        const numbers = document.querySelectorAll('article h2 bdi');
+        return numbers.length === 1 && numbers[0].textContent === 'MOBILE-UNPAID';
+      });
       assert.deepEqual(await page.evaluate(() => (window as any).checkoutPaymentFixture), { submissions: 1, recoveries: Number(loseResponse) });
       assert.deepEqual(await page.evaluate(() => (window as any).batch8Fixture.cartLines()), [['batch8-product-2', 1]]);
       if (loseResponse) {

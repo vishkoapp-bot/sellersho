@@ -60,6 +60,21 @@ func TestStoreLimitsAndOwnership(t *testing.T) {
 			}
 			claims := &auth.UserClaims{UserID: owner, Role: "seller", FullName: "Store Limit Test"}
 			requestCtx := context.WithValue(ctx, userClaimsKey, claims)
+			checkConflict := func(response *httptest.ResponseRecorder, code string) {
+				t.Helper()
+				var responseBody struct{ Code string }
+				if response.Code != http.StatusConflict || json.Unmarshal(response.Body.Bytes(), &responseBody) != nil || responseBody.Code != code {
+					t.Fatalf("want conflict %q, got %d: %s", code, response.Code, response.Body)
+				}
+			}
+			payload, err := json.Marshal(map[string]string{"storeName": "Duplicate", "slug": first.Slug})
+			if err != nil {
+				t.Fatal(err)
+			}
+			duplicate := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/stores/register", bytes.NewReader(payload)).WithContext(requestCtx)
+			handleRegisterStore(duplicate, req, requestCtx, repo)
+			checkConflict(duplicate, "store_slug_taken")
 			limit := 1
 			if plan == "vip" {
 				limit = 10
@@ -79,9 +94,12 @@ func TestStoreLimitsAndOwnership(t *testing.T) {
 				if response.Code != want {
 					t.Fatalf("store %d: want %d, got %d: %s", count, want, response.Code, response.Body.String())
 				}
+				if want == http.StatusConflict {
+					checkConflict(response, "store_plan_limit")
+				}
 			}
 			response := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodGet, "/api/v1/stores/mine", nil).WithContext(requestCtx)
+			req = httptest.NewRequest(http.MethodGet, "/api/v1/stores/mine", nil).WithContext(requestCtx)
 			handleOwnedStoresList(response, req, requestCtx, repo)
 			if response.Code != http.StatusOK {
 				t.Fatalf("owned stores: %d: %s", response.Code, response.Body.String())

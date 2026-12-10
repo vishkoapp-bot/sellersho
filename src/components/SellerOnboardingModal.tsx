@@ -31,6 +31,8 @@ export const SellerOnboardingModal: React.FC = () => {
   const setContractAccepted = draft?.setContractAccepted ?? setLocalContractAccepted;
 
   const [createdStore, setCreatedStore] = useState<StoreType | null>(null);
+  const [creating, setCreating] = useState(false);
+  const creationInFlight = useRef(false);
 
   const [localSignatureCode, setLocalSignatureCode] = useState('');
   const signatureCode = draft?.signatureCode ?? localSignatureCode;
@@ -66,6 +68,7 @@ export const SellerOnboardingModal: React.FC = () => {
   }
 
   const handleNext = async () => {
+    if (creationInFlight.current) return;
     if (step === 1) {
       if (!formData.storeName.trim()) {
         toastError('نام فروشگاه الزامی است.');
@@ -109,6 +112,8 @@ export const SellerOnboardingModal: React.FC = () => {
       };
       let createdStore = newStore;
       if (!isMockMode()) {
+        creationInFlight.current = true;
+        setCreating(true);
         try {
           createdStore = await storeApi.registerStore({
             storeName: formData.storeName,
@@ -116,12 +121,22 @@ export const SellerOnboardingModal: React.FC = () => {
             ownerName: formData.ownerName,
             referralCode: formData.referralCode?.trim() || undefined,
           });
-          await refreshToken();
-        } catch (err: any) {
-          toastError(err instanceof ApiError && err.status === 401
-            ? 'برای افتتاح فروشگاه ابتدا وارد شوید'
-            : err?.message || 'افتتاح فروشگاه انجام نشد. لطفاً دوباره تلاش کنید.');
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 409 && (err.body?.code === 'store_slug_taken' || err.body?.error === 'Store slug already taken')) {
+            toastError('این نامک فروشگاه قبلاً گرفته شده است. در گام ۱ یک نامک دیگر انتخاب کنید.');
+            setStep(1);
+          } else if (err instanceof ApiError && err.status === 409 &&
+            (err.body?.code === 'store_plan_limit' || (typeof err.body?.error === 'string' && err.body.error.startsWith('Store limit reached for your plan')))) {
+            toastError('به سقف تعداد فروشگاه در طرح فعلی رسیده‌اید.');
+          } else {
+            toastError(err instanceof ApiError && err.status === 401
+              ? 'برای افتتاح فروشگاه ابتدا وارد شوید'
+              : 'افتتاح فروشگاه انجام نشد. لطفاً دوباره تلاش کنید.');
+          }
           return;
+        } finally {
+          creationInFlight.current = false;
+          setCreating(false);
         }
       }
       addStore(createdStore);
@@ -129,6 +144,11 @@ export const SellerOnboardingModal: React.FC = () => {
       setCreatedStore(createdStore);
       toastSuccess(`فروشگاه «${createdStore.name}» با موفقیت افتتاح گردید.`);
       setStep(4);
+      if (!isMockMode()) {
+        void refreshToken().catch(() => {
+          toastError('ویترین ساخته شد. برای دسترسی به پنل، نشست را دوباره بررسی کنید یا دوباره وارد حساب شوید.');
+        });
+      }
     }
   };
 
@@ -164,6 +184,7 @@ export const SellerOnboardingModal: React.FC = () => {
           <button
             type="button"
             aria-label="بستن افتتاح فروشگاه"
+            disabled={creating}
             onClick={() => setIsSellerModalOpen(false)}
             className="grid size-11 shrink-0 place-items-center rounded-xl text-[var(--shop-forest,#164638)] hover:bg-white"
           >
@@ -217,6 +238,7 @@ export const SellerOnboardingModal: React.FC = () => {
           {step > 1 && step < 4 ? (
             <button
               type="button"
+              disabled={creating}
               onClick={() => setStep((prev) => (prev - 1) as any)}
               className="central-button central-button--outline"
             >
@@ -228,10 +250,11 @@ export const SellerOnboardingModal: React.FC = () => {
           {step < 4 ? (
             <button
               type="button"
+              disabled={creating}
               onClick={handleNext}
               className="central-button ms-auto"
             >
-              <span>{step === 3 ? 'امضای دیجیتال و افتتاح فروشگاه' : 'مرحله بعدی'}</span>
+              <span>{creating ? 'در حال افتتاح…' : step === 3 ? 'امضای دیجیتال و افتتاح فروشگاه' : 'مرحله بعدی'}</span>
               <ArrowLeft className="w-4 h-4"  strokeWidth={1.5}/>
             </button>
           ) : (

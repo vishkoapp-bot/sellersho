@@ -229,7 +229,8 @@ const fixture = {
     resolveInitialProfile = undefined;
     finish?.();
   },
-  rejectRegistration: false,
+  rejectRegistration: false as false | true | 'store_slug_taken' | 'store_plan_limit',
+  failRefreshAfterRegistration: false,
   pending: false,
   shipping: 0,
   effectiveMarginReads: 0,
@@ -361,6 +362,9 @@ storeApi.registerStore = async (payload) => {
   if (!fixture.rejectRegistration) return registerStore(payload);
   fixture.registrations += 1;
   fixture.registrationRequest = payload;
+  if (typeof fixture.rejectRegistration === 'string') {
+    throw new ApiError(409, 'Registration conflict', { code: fixture.rejectRegistration });
+  }
   throw new ApiError(401, '{"error":"Unauthorized"}', null);
 };
 if (!routeParams.has('fixture-otp-wire')) authApi.sendOTP = async () => ({ message: 'Fixture OTP' }) as Awaited<ReturnType<typeof authApi.sendOTP>>;
@@ -374,6 +378,10 @@ authApi.getMe = async () => {
     await new Promise<void>(resolve => { resolveInitialProfile = resolve; });
   } else {
     await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  if (fixture.failRefreshAfterRegistration && fixture.registrations > 0) {
+    fixture.failRefreshAfterRegistration = false;
+    throw new ApiError(0, 'Fixture session unavailable after store creation');
   }
   if (rejectInitialProfile) {
     rejectInitialProfile = false;

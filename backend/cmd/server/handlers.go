@@ -1616,7 +1616,7 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 		return
 	}
 	if existing != nil {
-		http.Error(w, `{"error":"Store slug already taken"}`, http.StatusConflict)
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "store_slug_taken", "error": "Store slug already taken"})
 		return
 	}
 
@@ -1660,11 +1660,11 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 		var duplicate *pq.Error
 		if errors.As(err, &duplicate) && duplicate.Code == "23505" &&
 			(duplicate.Constraint == "stores_slug_key" || duplicate.Constraint == "store_addresses_pkey") {
-			http.Error(w, `{"error":"Store slug already taken"}`, http.StatusConflict)
+			t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "store_slug_taken", "error": "Store slug already taken"})
 			return
 		}
 		if errors.Is(err, repository.ErrStorePlanLimit) {
-			http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusConflict)
+			t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "store_plan_limit", "error": err.Error()})
 			return
 		}
 		writeInternalError(w, err)

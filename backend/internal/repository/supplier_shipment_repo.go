@@ -89,7 +89,7 @@ func (r *SupplierShipmentRepository) GetPendingShipmentsPage(ctx context.Context
 			s.id, s.order_id, s.supplier_id, s.shipping_address, s.customer_phone, s.customer_name,
 			s.carrier, s.tracking_number, s.shipped_at, s.delivered_at, s.status, s.supplier_notes,
 			s.created_at, s.updated_at,
-			COALESCE(o.order_number, ''), NULL::timestamptz, false, '[]'::jsonb
+			COALESCE(o.order_number, ''), NULL::timestamptz, false, '[]'::jsonb, ''
 		FROM supplier_shipments s
 		LEFT JOIN orders o ON s.order_id = o.id
 		WHERE ($1 = '' OR $1 = 'all' OR s.supplier_id = $1 OR s.supplier_id IN (SELECT id FROM suppliers WHERE owner_user_id::text = $1))
@@ -151,7 +151,7 @@ func (r *SupplierShipmentRepository) scanShipments(ctx context.Context, query st
 			&s.ID, &s.OrderID, &s.SupplierID, &addressJSON, &s.CustomerPhone, &s.CustomerName,
 			&s.Carrier, &s.TrackingNumber, &s.ShippedAt, &s.DeliveredAt, &s.Status, &s.SupplierNotes,
 			&s.CreatedAt, &s.UpdatedAt,
-			&s.OrderNumber, &s.DispatchDueAt, &s.DispatchEstimate, &originsJSON,
+			&s.OrderNumber, &s.DispatchDueAt, &s.DispatchEstimate, &originsJSON, &s.TapinRegistrationState,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan supplier shipment: %w", err)
@@ -190,11 +190,42 @@ const supplierShipmentOriginWarehousesSQL = `
 	WHERE origin.order_id = s.order_id AND origin.supplier_id = s.supplier_id
 	  AND origin.origin_type = 'supplier' AND origin.quantity > 0`
 
+const supplierShipmentStatusSQL = `CASE WHEN s.status IN ('pending','processing','ready','stock_issue') THEN
+	CASE WHEN o.status='cancelled' THEN 'cancelled'
+	WHEN o.payment_status IS DISTINCT FROM 'paid' THEN 'awaiting_payment' ELSE s.status END
+	ELSE s.status END`
+
+const supplierShipmentTapinStateSQL = `CASE
+	WHEN s.tapin_registered_at IS NOT NULL AND COALESCE(s.tapin_service,'') <> ''
+	  AND s.carrier = 'tapin-' || s.tapin_service AND NULLIF(BTRIM(s.tracking_number),'') IS NOT NULL THEN 'registered'
+	WHEN s.tapin_register_attempted_at IS NOT NULL THEN 'unresolved'
+	ELSE 'none' END`
+
+type SupplierShipmentProgress struct {
+	ID             string `json:"id"`
+	OrderID        string `json:"orderId"`
+	Status         string `json:"status"`
+	Carrier        string `json:"carrier"`
+	TrackingNumber string `json:"trackingNumber"`
+	Tapin          string `json:"tapin"`
+}
+
+func (r *SupplierShipmentRepository) GetShipmentProgress(ctx context.Context, supplierID, shipmentID string) (SupplierShipmentProgress, error) {
+	var progress SupplierShipmentProgress
+	err := r.db.QueryRowContext(ctx, `SELECT s.id, s.order_id, `+supplierShipmentStatusSQL+`,
+		COALESCE(s.carrier,''), COALESCE(s.tracking_number,''), `+supplierShipmentTapinStateSQL+`
+		FROM supplier_shipments s JOIN orders o ON o.id = s.order_id
+		WHERE s.supplier_id = $1 AND s.id = $2`, supplierID, shipmentID).Scan(
+		&progress.ID, &progress.OrderID, &progress.Status, &progress.Carrier, &progress.TrackingNumber, &progress.Tapin)
+	return progress, err
+}
+
 func (r *SupplierShipmentRepository) shipmentsPage(ctx context.Context, supplierID, status, work, search, warehouseID string, opts ListPageOptions) (ListPage[domain.SupplierShipment], error) {
 	limit := NormalizeListLimit(opts.Limit)
 	whereClauses, args := shipmentWhereClauses(supplierID, status)
 	deadline := "NULL::timestamptz, false"
 	shipmentStatus := "s.status"
+	tapinState := "''"
 	originWarehouses := "'[]'::jsonb"
 	if work != "" {
 		whereClauses, args = []string{"s.supplier_id = $1"}, []interface{}{supplierID}
@@ -208,10 +239,8 @@ func (r *SupplierShipmentRepository) shipmentsPage(ctx context.Context, supplier
 			whereClauses = append(whereClauses, fmt.Sprintf(`EXISTS (SELECT 1 %s AND w.id = $%d)`, supplierShipmentOriginWarehousesSQL, len(args)+1))
 			args = append(args, warehouseID)
 		}
-		shipmentStatus = `CASE WHEN s.status IN ('pending','processing','ready','stock_issue') THEN
-			CASE WHEN o.status='cancelled' THEN 'cancelled'
-			WHEN o.payment_status IS DISTINCT FROM 'paid' THEN 'awaiting_payment' ELSE s.status END
-			ELSE s.status END`
+		shipmentStatus = supplierShipmentStatusSQL
+		tapinState = supplierShipmentTapinStateSQL
 		deadline = "CASE WHEN " + supplierOrderReadySQL + " THEN " + supplierDispatchDeadlineSQL("s") + " END, s.dispatch_due_at IS NULL"
 		if work == "ready" || work == "overdue" || work == "incoming" || work == "packing" || work == "dispatch" {
 			whereClauses = append(whereClauses, supplierOrderReadySQL)
@@ -264,12 +293,12 @@ func (r *SupplierShipmentRepository) shipmentsPage(ctx context.Context, supplier
 			s.id, s.order_id, s.supplier_id, s.shipping_address, s.customer_phone, s.customer_name,
 			s.carrier, s.tracking_number, s.shipped_at, s.delivered_at, %s, s.supplier_notes,
 			s.created_at, s.updated_at,
-			COALESCE(o.order_number, ''), %s, %s
+			COALESCE(o.order_number, ''), %s, %s, %s
 		FROM supplier_shipments s
 		LEFT JOIN orders o ON s.order_id = o.id
 		%s
 		ORDER BY s.created_at DESC, s.id DESC LIMIT $%d
-	`, shipmentStatus, deadline, originWarehouses, whereSQL, len(args)+1)
+	`, shipmentStatus, deadline, originWarehouses, tapinState, whereSQL, len(args)+1)
 	args = append(args, limit+1)
 	shipments, err := r.scanShipments(ctx, query, args...)
 	if err != nil {

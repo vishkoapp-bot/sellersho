@@ -26,8 +26,8 @@ import {
   Printer
 } from 'lucide-react';
 import { supplierApi, TapinBoxDto } from '../../services/supplierApi';
-import { ApiError } from '../../services/apiClient';
-import type { SupplierWarehouseOption, SupplierWarehouseOrderDto, SupplierOrderItemDto, SupplierOrderDto } from '../../services/supplierApi';
+import { ApiError, tokenStore } from '../../services/apiClient';
+import type { SupplierWarehouseOption, SupplierWarehouseOrderDto, SupplierOrderItemDto, SupplierOrderDto, SupplierShipmentProgress } from '../../services/supplierApi';
 import { SupplierOrderItemIdentity, SupplierOrderLines } from './SupplierOrderItemIdentity';
 import { readTapinCheck, type TapinCheck } from './supplierTapinConnection';
 import { RouteLoading } from '../common/RouteLoading';
@@ -45,6 +45,7 @@ interface SupplierOrder {
   statusText: string;
   carrier?: string;
   trackingNumber?: string;
+  tapin?: SupplierShipmentProgress['tapin'];
   shippedAt?: string;
   createdAt: string;
   dispatchDueAt?: string;
@@ -77,6 +78,37 @@ const ORDER_FILTERS = [
   { id: 'shipped', label: 'ارسال شده' },
   { id: 'delivered', label: 'به دست مشتری رسیده' },
 ] as const;
+
+type OrderFilter = (typeof ORDER_FILTERS)[number]['id'];
+type ShipmentUpdate = Pick<SupplierOrder, 'status' | 'carrier' | 'trackingNumber' | 'tapin'>;
+const isHandedOver = (status: string) => ['shipped', 'in_transit', 'delivered', 'delivered_confirmed'].includes(status);
+const hasTrackingStage = (status: string) => status === 'ready' || isHandedOver(status);
+
+function matchesOrderFilter(order: SupplierOrder, filter: OrderFilter) {
+  switch (filter) {
+    case 'all': return true;
+    case 'ready': return isReadyOrder(order.status);
+    case 'overdue': return isReadyOrder(order.status) && !!order.dispatchDueAt && Date.parse(order.dispatchDueAt) < Date.now();
+    case 'incoming': return ['pending', 'stock_issue'].includes(order.status);
+    case 'packing': return order.status === 'processing';
+    case 'dispatch': return order.status === 'ready' && !!order.trackingNumber;
+    case 'shipped': return ['shipped', 'in_transit'].includes(order.status);
+    case 'delivered': return ['delivered', 'delivered_confirmed'].includes(order.status);
+  }
+}
+
+function needsShipmentStatus(cause: unknown) {
+  return cause instanceof ApiError && (cause.status === 0 || cause.status === 409 || cause.status >= 500);
+}
+
+async function readShipmentStatus(order: SupplierOrder): Promise<SupplierShipmentProgress | null> {
+  try {
+    const saved = await supplierApi.getShipmentProgress(order.id);
+    return saved?.id === order.id && saved.orderId === order.orderId ? saved : null;
+  } catch {
+    return null;
+  }
+}
 
 const shippingFieldClass = 'min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-brand';
 const tapinReconciliationMessage = 'نتیجهٔ ثبت مرسوله در تاپین مشخص نیست. وضعیت مرسوله را در پنل تاپین بررسی کن و برای ادامه با پشتیبانی هماهنگ کن.';
@@ -142,8 +174,17 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   const [ordersHasMore, setOrdersHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [filterStatus, setFilterStatus] = useState<(typeof ORDER_FILTERS)[number]['id']>(initialFilter);
+  const [filterStatus, setFilterStatus] = useState<OrderFilter>(initialFilter);
   const orderRequest = useRef(0);
+  const activeFilter = useRef(filterStatus);
+  activeFilter.current = filterStatus;
+  const pageUpdates = useRef(new Map<string, ShipmentUpdate>());
+  const operationInFlight = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   // Gap 14: view toggle — direct shipments to fulfil vs warehouse-routed
   // orders (read-only visibility), plus the accept-step in-flight marker.
@@ -164,7 +205,6 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   const [originWarehouses, setOriginWarehouses] = useState<SupplierWarehouseOption[]>([]);
   const [originWarehouseState, setOriginWarehouseState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [originWarehouseRetry, setOriginWarehouseRetry] = useState(0);
-  const [ordersRevision, setOrdersRevision] = useState(0);
   const warehousePageSize = 20;
 
   useEffect(() => {
@@ -230,7 +270,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   const openShipping = (ord: SupplierOrder) => {
     setShipMode('manual');
     setTrackingNumber(ord.trackingNumber || '');
-    setShippingIssue(null);
+    setShippingIssue(ord.tapin === 'unresolved' ? { blocked: true, message: tapinReconciliationMessage } : null);
     setTapinSettings('loading');
     setTapinCheck(null);
     setCheckingTapin(false);
@@ -285,12 +325,20 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   // a cursor appends, a fresh load replaces.
   const fetchSupplierOrders = useCallback(async (cursor?: string) => {
     const request = ++orderRequest.current;
+    const updates = new Map<string, ShipmentUpdate>();
+    pageUpdates.current = updates;
     setLoading(true);
     setLoadError('');
     try {
       const res = await supplierApi.getOrders({ limit: 50, cursor, work: filterStatus === 'all' ? undefined : filterStatus, search, warehouseId: originWarehouseId });
       if (request !== orderRequest.current) return;
-      setBackendOrders((prev) => (cursor ? [...prev, ...(res.orders || [])] : (res.orders || [])));
+      const page = (res.orders || []).flatMap(order => {
+        const update = updates.get(order.id);
+        if (!update) return [order];
+        const updated = { ...order, ...update };
+        return matchesOrderFilter(updated, filterStatus) ? [updated] : [];
+      });
+      setBackendOrders(prev => cursor ? [...prev, ...page] : page);
       setOrdersNextCursor(res.nextCursor || '');
       setOrdersHasMore(!!res.hasMore);
     } catch (err: any) {
@@ -311,7 +359,26 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
       window.clearTimeout(timer);
       orderRequest.current += 1;
     };
-  }, [fetchSupplierOrders, search, ordersRevision]);
+  }, [fetchSupplierOrders, search]);
+
+  const updateShipment = (id: string, update: ShipmentUpdate) => {
+    // Keep an older list response from overwriting an acknowledged change.
+    const merged = { ...pageUpdates.current.get(id), ...update };
+    pageUpdates.current.set(id, merged);
+    const filter = activeFilter.current;
+    setBackendOrders(prev => prev.flatMap(order => {
+      if (order.id !== id) return [order];
+      const updated = { ...order, ...merged };
+      return matchesOrderFilter(updated, filter) ? [updated] : [];
+    }));
+  };
+
+  const startShipmentOperation = () => {
+    if (operationInFlight.current) return null;
+    operationInFlight.current = true;
+    const generation = tokenStore.getGeneration();
+    return () => mounted.current && tokenStore.getGeneration() === generation;
+  };
 
   const fetchWarehouseOrders = async (page = warehousePage, work = warehouseWork) => {
     const request = ++warehouseRequest.current;
@@ -340,20 +407,35 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
 
   const [confirmOrderAction, setConfirmOrderAction] = useState<{ order: SupplierOrder; action: 'shortage' | 'handover' } | null>(null);
   const handleAcceptOrder = async (ord: SupplierOrder, action: 'accept' | 'shortage' | 'handover' = 'accept') => {
-    if (acceptingId) return;
+    const isCurrent = startShipmentOperation();
+    if (!isCurrent) return;
     setAcceptingId(ord.id);
     setAcceptIssue(null);
     try {
       const request = action === 'accept' ? supplierApi.acceptOrder : action === 'shortage' ? supplierApi.reportOrderShortage : supplierApi.confirmOrderHandover;
       const expectedStatus = action === 'accept' ? 'processing' : action === 'shortage' ? 'stock_issue' : 'shipped';
-      const result = await request(ord.id);
-      if (!result?.success || result.status !== expectedStatus) throw new Error('تغییر وضعیت سفارش تأیید نشد.');
+      let update: ShipmentUpdate;
+      try {
+        const result = await request(ord.id);
+        if (!result?.success || result.status !== expectedStatus) throw new ApiError(0, 'تغییر وضعیت سفارش تأیید نشد.');
+        update = { status: result.status };
+      } catch (cause) {
+        if (!isCurrent()) return;
+        const saved = needsShipmentStatus(cause) ? await readShipmentStatus(ord) : null;
+        if (!saved) throw cause;
+        const confirmed = action === 'handover' ? isHandedOver(saved.status) && !!saved.trackingNumber
+          : saved.status === expectedStatus || (action === 'accept' && hasTrackingStage(saved.status));
+        if (!confirmed) throw cause;
+        update = { status: saved.status, carrier: saved.carrier, trackingNumber: saved.trackingNumber, tapin: saved.tapin };
+      }
+      if (!isCurrent()) return;
+      updateShipment(ord.id, update);
       setConfirmOrderAction(null);
       success(action === 'accept' ? 'موجودی تأیید شد و سفارش وارد بسته‌بندی شد.' : action === 'shortage' ? 'مغایرت موجودی برای رسیدگی ثبت شد.' : 'تحویل مرسوله به شرکت حمل ثبت شد.');
-      setOrdersRevision(revision => revision + 1);
     } catch (cause) {
-      setAcceptIssue({ orderId: ord.id, message: cause instanceof Error ? cause.message : 'قبول سفارش انجام نشد.' });
+      if (isCurrent()) setAcceptIssue({ orderId: ord.id, message: cause instanceof Error ? cause.message : 'تغییر وضعیت سفارش انجام نشد.' });
     } finally {
+      operationInFlight.current = false;
       setAcceptingId(null);
     }
   };
@@ -387,60 +469,94 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     }
   };
 
+  const finishShipping = (order: SupplierOrder, { status, carrier, trackingNumber, tapin }: ShipmentUpdate & { trackingNumber: string }) => {
+    updateShipment(order.id, { status, carrier, trackingNumber, tapin });
+    setShippingIssue(null);
+    if (tapin === 'registered') {
+      setShipMode('tapin');
+      setTapinTracking(trackingNumber);
+      success(`مرسولهٔ سفارش ${order.orderNumber} در تاپین ثبت شد.`);
+    } else {
+      setSelectedOrder(null);
+      setTrackingNumber('');
+      success(`کد رهگیری سفارش ${order.orderNumber} ثبت شد.`);
+    }
+  };
+
+  const checkShippingStatus = async (order: SupplierOrder) => {
+    const isCurrent = startShipmentOperation();
+    if (!isCurrent) return;
+    setSubmittingShipping(true);
+    try {
+      const saved = await readShipmentStatus(order);
+      if (!isCurrent()) return;
+      if (saved?.tapin === 'registered' && hasTrackingStage(saved.status) && saved.trackingNumber) {
+        finishShipping(order, saved);
+      } else if (saved && ['cancelled', 'failed', 'awaiting_payment'].includes(saved.status)) {
+        updateShipment(order.id, saved);
+        setSelectedOrder(null);
+        error('وضعیت سفارش تغییر کرده و ثبت مرسوله امکان‌پذیر نیست.');
+      } else {
+        setShippingIssue(issue => issue && { ...issue, message: saved ? tapinReconciliationMessage : 'دریافت وضعیت مرسوله انجام نشد. دوباره وضعیت را بررسی کن.' });
+      }
+    } finally {
+      operationInFlight.current = false;
+      setSubmittingShipping(false);
+    }
+  };
+
   const handleConfirmShipping = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedOrder || submittingShipping || tapinTracking || shippingIssue?.blocked) return;
-    setShippingIssue(null);
-    if (shipMode === 'tapin') {
-      if (tapinCheck?.kind !== 'active') return;
-      setSubmittingShipping(true);
-      try {
-        const res = await supplierApi.submitShipping(selectedOrder.orderId, {
-          viaTapin: true,
-          tapinService,
-          tapinBoxId: tapinBoxId || undefined,
-        });
-        const tracking = res?.tapin?.trackingNumber || res?.trackingNumber;
-        if (!res?.success || !tracking) throw new ApiError(0, tapinReconciliationMessage);
-        setTapinTracking(tracking);
-        success(`مرسوله سفارش ${selectedOrder.orderNumber} در تاپین ثبت شد؛ کد رهگیری: «${tracking}»`);
-        setOrdersRevision(revision => revision + 1);
-      } catch (cause) {
-        const apiError = cause instanceof ApiError ? cause : null;
-        const details = apiError?.body;
-        const tracking = typeof details?.tapin?.trackingNumber === 'string' ? details.tapin.trackingNumber : undefined;
-        const blocked = !!tracking || details?.outcome === 'unknown' || details?.retryable === false || apiError?.status === 0
-          || (!!apiError && [502, 503, 504].includes(apiError.status) && !details?.tapinError && details?.retryable !== true);
-        if (blocked) {
-          setShippingIssue({ blocked: true, message: tracking && apiError ? apiError.message : tapinReconciliationMessage, tracking });
-        } else if ([332, 337, 338, 30129].includes(details?.providerCode)) {
-          setTapinCheck(readTapinCheck({ ok: false, providerCode: details.providerCode, message: apiError?.message || 'ثبت مرسوله در تاپین انجام نشد.' }));
-          setShipMode('manual');
-        } else {
-          setShippingIssue({ message: cause instanceof Error ? cause.message : 'ثبت مرسوله در تاپین انجام نشد.' });
-        }
-      } finally {
-        setSubmittingShipping(false);
-      }
-      return;
-    }
-    if (!trackingNumber.trim()) {
+    if (!selectedOrder || tapinTracking || shippingIssue?.blocked) return;
+    const order = selectedOrder;
+    const viaTapin = shipMode === 'tapin';
+    const enteredTracking = trackingNumber.trim();
+    if (viaTapin && tapinCheck?.kind !== 'active') return;
+    if (!viaTapin && !enteredTracking) {
       setShippingIssue({ message: 'کد رهگیری را وارد کن.' });
       return;
     }
-
+    const isCurrent = startShipmentOperation();
+    if (!isCurrent) return;
+    setShippingIssue(null);
     setSubmittingShipping(true);
+    const expectedCarrier = viaTapin ? `tapin-${tapinService}` : carrier;
     try {
-      const result = await supplierApi.submitShipping(selectedOrder.orderId, { carrier, trackingNumber: trackingNumber.trim() });
-      if (!result?.success) throw new Error('ثبت اطلاعات ارسال تأیید نشد. وضعیت سفارش را دوباره بررسی کن.');
-
-      success(`اطلاعات ارسال سفارش ${selectedOrder.orderNumber} با کد رهگیری «${trackingNumber}» ثبت شد.`);
-      setSelectedOrder(null);
-      setTrackingNumber('');
-      setOrdersRevision(revision => revision + 1);
+      const result = await supplierApi.submitShipping(order.orderId, viaTapin ? {
+        viaTapin: true, tapinService, tapinBoxId: tapinBoxId || undefined,
+      } : { carrier, trackingNumber: enteredTracking });
+      if (!isCurrent()) return;
+      const tracking = result?.trackingNumber;
+      if (!result?.success || !result.status || !hasTrackingStage(result.status) || result.carrier !== expectedCarrier
+        || !tracking || (viaTapin ? result.tapin?.trackingNumber !== tracking : tracking !== enteredTracking)) {
+        throw new ApiError(0, 'ثبت کد رهگیری در پاسخ سرور تأیید نشد.');
+      }
+      finishShipping(order, { status: result.status, carrier: expectedCarrier, trackingNumber: tracking, tapin: viaTapin ? 'registered' : 'none' });
     } catch (cause) {
-      setShippingIssue({ message: cause instanceof Error ? cause.message : 'خطا در ثبت اطلاعات بارنامه ارسال.', blocked: cause instanceof ApiError && cause.body?.outcome === 'unknown' });
+      if (!isCurrent()) return;
+      const apiError = cause instanceof ApiError ? cause : null;
+      const details = apiError?.body;
+      const tracking = typeof details?.tapin?.trackingNumber === 'string' ? details.tapin.trackingNumber : undefined;
+      const uncertain = !!tracking || details?.outcome === 'unknown' || details?.retryable === false || (viaTapin &&
+        (apiError?.status === 0 || (!!apiError && apiError.status >= 500 && !details?.tapinError && details?.retryable !== true)));
+      const saved = uncertain || (!viaTapin && needsShipmentStatus(cause)) ? await readShipmentStatus(order) : null;
+      if (!isCurrent()) return;
+      if (saved && hasTrackingStage(saved.status) && saved.trackingNumber && (
+        (saved.tapin === 'registered' && (uncertain || (viaTapin && saved.carrier === expectedCarrier))) ||
+        (!viaTapin && saved.carrier === expectedCarrier && saved.trackingNumber === enteredTracking)
+      )) {
+        finishShipping(order, saved);
+      } else if (uncertain || saved?.tapin === 'unresolved') {
+        updateShipment(order.id, saved?.tapin === 'unresolved' ? saved : { status: order.status, tapin: 'unresolved' });
+        setShippingIssue({ blocked: true, message: tracking && apiError ? apiError.message : tapinReconciliationMessage, tracking });
+      } else if (viaTapin && [332, 337, 338, 30129].includes(details?.providerCode)) {
+        setTapinCheck(readTapinCheck({ ok: false, providerCode: details.providerCode, message: apiError?.message || 'ثبت مرسوله در تاپین انجام نشد.' }));
+        setShipMode('manual');
+      } else {
+        setShippingIssue({ message: cause instanceof Error ? cause.message : 'ثبت کد رهگیری انجام نشد.' });
+      }
     } finally {
+      operationInFlight.current = false;
       setSubmittingShipping(false);
     }
   };
@@ -681,7 +797,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
 
                 {isReadyOrder(ord.status) && (
                   <div className="space-y-2">
-                    <p className="text-sm leading-6 text-slate-600">{ord.status === 'ready' ? 'پس از تحویل واقعی بسته به مامور حمل، تحویل را ثبت کن.' : ord.status === 'processing' ? 'پس از بسته‌بندی، کد رهگیری شرکت حمل را ثبت کن.' : 'پیش از بسته‌بندی تعداد واقعی همهٔ اقلام را بررسی کن.'}</p>
+                    <p className="text-sm leading-6 text-slate-600">{ord.status === 'ready' ? 'پس از تحویل واقعی بسته به مامور حمل، تحویل را ثبت کن.' : ord.status === 'processing' ? (ord.tapin === 'unresolved' ? 'نتیجهٔ ثبت در تاپین هنوز مشخص نیست.' : 'پس از بسته‌بندی، کد رهگیری شرکت حمل را ثبت کن.') : 'پیش از بسته‌بندی تعداد واقعی همهٔ اقلام را بررسی کن.'}</p>
                     <div className="flex flex-wrap gap-2">
                       {(ord.status === 'pending' || ord.status === 'stock_issue') && <>
                         <button type="button" disabled={!!acceptingId} onClick={() => void handleAcceptOrder(ord)}
@@ -694,7 +810,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                       {ord.status === 'ready' && ord.trackingNumber && <button type="button" disabled={!!acceptingId} onClick={() => setConfirmOrderAction({ order: ord, action: 'handover' })} className="min-h-11 rounded-xl bg-brand-deep px-3 text-sm font-bold text-white">ثبت تحویل به مامور حمل</button>}
                       {ord.status === 'processing' && <button type="button" disabled={acceptingId === ord.id} onClick={() => openShipping(ord)} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-brand-deep px-3 py-2 text-sm font-bold text-white hover:bg-brand disabled:opacity-50 sm:flex-none">
                         <Send aria-hidden="true" className="size-4" strokeWidth={1.5} />
-                        ثبت کد رهگیری
+                        {ord.tapin === 'unresolved' ? 'پیگیری ثبت در تاپین' : 'ثبت کد رهگیری'}
                       </button>}
                     </div>
                   </div>
@@ -776,7 +892,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
             <div className="flex items-center justify-between border-b pb-2">
               <div className="flex items-center gap-1.5 text-brand-deep font-bold">
                 <Truck className="w-4 h-4"  strokeWidth={1.5}/>
-                <h3 id="supplier-shipping-dialog-title" className="text-sm font-extrabold">ثبت کد رهگیری سفارش {selectedOrder.orderNumber}</h3>
+                <h3 id="supplier-shipping-dialog-title" className="text-sm font-extrabold">{shippingIssue?.blocked || tapinTracking ? 'وضعیت ارسال سفارش' : 'ثبت کد رهگیری سفارش'} <bdi dir="ltr">{selectedOrder.orderNumber}</bdi></h3>
               </div>
               <button
                 type="button"
@@ -797,11 +913,17 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                   <p>{shippingIssue.message}</p>
                   {shippingIssue.tracking && <p>کد رهگیری تاپین <bdi dir="ltr" className="font-bold">{shippingIssue.tracking}</bdi></p>}
                 </div>
-                {shippingIssue.blocked && <ContextSupportButton role="supplier" kind="shipment" referenceType="direct_shipment" referenceId={selectedOrder.id} />}
+                {shippingIssue.blocked && <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={submittingShipping} onClick={() => void checkShippingStatus(selectedOrder)}
+                    className="min-h-11 rounded-lg border border-rose-200 bg-white px-3 font-bold disabled:opacity-50">
+                    {submittingShipping ? 'در حال بررسی…' : 'بررسی وضعیت مرسوله'}
+                  </button>
+                  <ContextSupportButton role="supplier" kind="shipment" referenceType="direct_shipment" referenceId={selectedOrder.id} />
+                </div>}
               </div>
             )}
             <form onSubmit={handleConfirmShipping} className="space-y-3">
-              {!shippingIssue?.blocked && tapinCheck?.kind === 'active' && (
+              {!shippingIssue?.blocked && !tapinTracking && tapinCheck?.kind === 'active' && (
                 <div role="group" aria-label="شیوهٔ ثبت ارسال" className="flex gap-2">
                   <button
                     type="button"
@@ -823,7 +945,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                   </button>
                 </div>
               )}
-              {!shippingIssue?.blocked && tapinSettings === 'saved' && tapinCheck?.kind !== 'active' && (
+              {!shippingIssue?.blocked && !tapinTracking && tapinSettings === 'saved' && tapinCheck?.kind !== 'active' && (
                 <div className="space-y-2 rounded-xl border border-slate-200 px-3 py-2">
                   {tapinCheck ? (
                     <p role="alert" className="text-sm leading-6 text-rose-700">{tapinCheck.message} می‌توانی کد رهگیری را دستی ثبت کنی.</p>
@@ -835,14 +957,25 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                   </button>
                 </div>
               )}
-              {!shippingIssue?.blocked && tapinSettings === 'missing' && (
+              {!shippingIssue?.blocked && !tapinTracking && tapinSettings === 'missing' && (
                 <p className="text-xs leading-6 text-slate-600">
                   برای ثبت خودکار مرسوله، شناسهٔ فروشگاه و توکن تاپین را در «روش‌های ارسال» ذخیره کن.
                 </p>
               )}
-              {!shippingIssue?.blocked && tapinSettings === 'error' && <p role="status" className="text-xs leading-6 text-slate-600">تنظیمات تاپین دریافت نشد. می‌توانی کد رهگیری را دستی ثبت کنی.</p>}
+              {!shippingIssue?.blocked && !tapinTracking && tapinSettings === 'error' && <p role="status" className="text-xs leading-6 text-slate-600">تنظیمات تاپین دریافت نشد. می‌توانی کد رهگیری را دستی ثبت کنی.</p>}
 
-              {!shippingIssue?.blocked && shipMode === 'tapin' && tapinCheck?.kind === 'active' && (
+              {tapinTracking && (
+                <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-sm text-emerald-800">
+                  <p role="status">کد رهگیری تاپین: <bdi dir="ltr" className="break-all font-bold">{tapinTracking}</bdi></p>
+                  <button type="button" onClick={() => void downloadTapinLabel(selectedOrder.id)} disabled={!!labelShipmentId}
+                    className="flex min-h-11 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white focus-visible:ring-2 focus-visible:ring-emerald-800 disabled:opacity-50">
+                    <Printer aria-hidden="true" className="size-4" strokeWidth={1.5} />
+                    {labelShipmentId === selectedOrder.id ? 'در حال دریافت…' : 'دانلود برچسب'}
+                  </button>
+                </div>
+              )}
+
+              {!shippingIssue?.blocked && !tapinTracking && shipMode === 'tapin' && tapinCheck?.kind === 'active' && (
                 <div className="space-y-3">
                   <div>
                     <label htmlFor="supplier-shipping-tapin-service" className="mb-1 block text-sm font-bold text-slate-700">
@@ -884,27 +1017,10 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                     <p className="mt-1 text-xs leading-6 text-slate-600">اگر ابعاد بسته ثبت شده باشد، سلرشو جعبه را با همان ابعاد انتخاب می‌کند. برای بستهٔ بدون ابعاد، جعبهٔ پیش‌فرض انتخاب می‌شود.</p>
                   </div>
 
-                  {tapinTracking ? (
-                    <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-700 space-y-2">
-                      <p role="status">
-                        کد رهگیری تاپین: <span className="font-mono font-bold" dir="ltr">{tapinTracking}</span>
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => void downloadTapinLabel(selectedOrder.id)}
-                        disabled={!!labelShipmentId}
-                        className="flex min-h-11 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-emerald-800 disabled:opacity-50"
-                      >
-                        <Printer className="w-3.5 h-3.5" strokeWidth={1.5} />
-                        {labelShipmentId === selectedOrder.id ? 'در حال دریافت…' : 'دانلود برچسب'}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="p-2.5 bg-brand-soft border border-brand-border rounded-xl text-[10px] text-brand-deep flex items-start gap-1.5">
-                      <AlertCircle className="w-4 h-4 text-brand-deep shrink-0 mt-0.5" strokeWidth={1.5} />
-                      <span>با ثبت، مرسوله مستقیم در تاپین ثبت می‌شود و کد رهگیری به‌صورت خودکار روی سفارش می‌نشیند.</span>
-                    </div>
-                  )}
+                  <div className="flex items-start gap-1.5 rounded-xl border border-brand-border bg-brand-soft p-2.5 text-xs text-brand-deep">
+                    <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" strokeWidth={1.5} />
+                    <span>با ثبت، مرسوله مستقیم در تاپین ثبت می‌شود و کد رهگیری به‌صورت خودکار روی سفارش می‌نشیند.</span>
+                  </div>
                 </div>
               )}
 

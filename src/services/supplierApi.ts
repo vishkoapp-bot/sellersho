@@ -127,11 +127,21 @@ export interface SupplierOrderDto {
   statusText: string;
   carrier?: string;
   trackingNumber?: string;
+  tapin?: SupplierShipmentProgress['tapin'];
   shippedAt?: string;
   createdAt: string;
   itemCount: number;
   dispatchDueAt?: string;
   dispatchEstimate?: boolean;
+}
+
+export interface SupplierShipmentProgress {
+  id: string;
+  orderId: string;
+  status: string;
+  carrier: string;
+  trackingNumber: string;
+  tapin: 'none' | 'unresolved' | 'registered';
 }
 
 export interface SupplierWarehouseOrderItemDto extends SupplierSKUIdentity {
@@ -523,7 +533,8 @@ export const supplierApi = {
   updateAddon: (id: string, payload: Record<string, unknown>) => apiRequest<{ staged: boolean }>(`/supplier/addons/${encodeURIComponent(id)}`, { method: 'PUT', auth: true, body: JSON.stringify(payload) }),
   setAddonActive: (id: string, isActive: boolean) => apiRequest(`/supplier/addons/${encodeURIComponent(id)}/active`, { method: 'PATCH', auth: true, body: JSON.stringify({ isActive }) }),
   setAddonAttachments: (id: string, productIds: string[]) => apiRequest(`/supplier/addons/${encodeURIComponent(id)}/attachments`, { method: 'PUT', auth: true, body: JSON.stringify({ attachments: productIds.map((productId) => ({ scopeType: 'product', productId })) }) }),
-  submitShipping: (orderId: string, payload: { carrier?: string; trackingNumber?: string; shippingDate?: string; viaTapin?: boolean; tapinService?: 'post' | 'tipax'; tapinBoxId?: string }) => apiRequest<{ success: boolean; carrier?: string; trackingNumber?: string; tapin?: { service: string; boxId: string; trackingNumber: string } }>(`/supplier/orders/${encodeURIComponent(orderId)}/shipping`, { method: 'POST', auth: true, body: JSON.stringify(payload) }),
+  getShipmentProgress: (id: string) => apiRequest<SupplierShipmentProgress>(`/supplier/shipments/${encodeURIComponent(id)}/status`, { auth: true }),
+  submitShipping: (orderId: string, payload: { carrier?: string; trackingNumber?: string; shippingDate?: string; viaTapin?: boolean; tapinService?: 'post' | 'tipax'; tapinBoxId?: string }) => apiRequest<{ success: boolean; status?: string; carrier?: string; trackingNumber?: string; tapin?: { service: string; boxId: string; trackingNumber: string } }>(`/supplier/orders/${encodeURIComponent(orderId)}/shipping`, { method: 'POST', auth: true, body: JSON.stringify(payload) }),
   // Tapin connection (gaps 1-3). The token is write-only: it is sent
   // to the backend on save and NEVER returned by any endpoint.
   getTapinSettings: () => apiRequest<{ supplierId: string; tapinShopId: string | null; tapinConnected: boolean }>('/supplier/tapin/settings', { method: 'GET', auth: true }),

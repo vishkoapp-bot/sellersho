@@ -54,6 +54,12 @@ async function click(page: Page, name: string) {
   await (await button.toElement('button')).click();
 }
 
+function disconnectDuringResponse(response: ServerResponse) {
+  // Chrome can replay a request whose connection closes before any response.
+  // Start the acknowledgement, then lose the body after the server commits.
+  response.write('{"success":', () => response.destroy());
+}
+
 test('direct dispatch verifies saved Tapin credentials and keeps manual shipping available after provider rejection', { timeout: 55000 }, async () => {
   let status = 'pending';
   let trackingNumber: string | undefined;
@@ -97,7 +103,7 @@ test('direct dispatch verifies saved Tapin credentials and keeps manual shipping
       } else {
         status = 'ready';
         trackingNumber = payload.trackingNumber;
-        response.end(JSON.stringify({ success: true, status, trackingNumber }));
+        response.end(JSON.stringify({ success: true, status, trackingNumber, carrier: payload.carrier }));
       }
     } else response.end('{}');
   }, async page => {
@@ -164,6 +170,89 @@ test('mobile supplier sales invoices show the saved sale price for direct shipme
     await click(page, 'ارسال از انبار مرکزی');
     await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('QA-WH-42'));
     assert.equal(await page.$('article button[aria-label^="مشاهدهٔ فاکتور"]'), null);
+  });
+});
+
+test('a later-page supplier shipment keeps its place after lost tracking and handover responses', { timeout: 55000 }, async () => {
+  const first = { id: 'initial-shipment', orderId: 'initial-order', orderNumber: 'ORD-FIRST', status: 'cancelled' };
+  const dispatch = { id: 'late-shipment', orderId: 'late-order', orderNumber: 'ORD-LATER', status: 'processing', carrier: '', trackingNumber: '' };
+  let submissions = 0;
+  let handovers = 0;
+  const reads: string[] = [];
+  await withSupplierTab('SupplierOrdersTab', async (request, response) => {
+    const url = new URL(request.url ?? '/', 'http://localhost');
+    const path = url.pathname.replace('/api/v1/supplier', '');
+    if (path === '/orders') {
+      const later = url.searchParams.get('cursor') === 'older';
+      response.end(JSON.stringify({ orders: [later ? dispatch : first], hasMore: !later, nextCursor: later ? '' : 'older' }));
+    } else if (path === '/orders/late-order/shipping') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      const submitted = JSON.parse(raw);
+      submissions++;
+      Object.assign(dispatch, { status: 'ready', carrier: submitted.carrier, trackingNumber: submitted.trackingNumber });
+      disconnectDuringResponse(response);
+    } else if (path === '/orders/late-shipment/handover') {
+      handovers++;
+      dispatch.status = 'in_transit';
+      disconnectDuringResponse(response);
+    } else if (path === '/shipments/late-shipment/status') {
+      reads.push(dispatch.status);
+      response.end(JSON.stringify({ ...dispatch, tapin: 'none' }));
+    } else response.end('{}');
+  }, async page => {
+    await page.setViewport({ width: 360, height: 780, isMobile: true, hasTouch: true });
+    await click(page, 'نمایش سفارش‌های بیشتر');
+    await click(page, 'ثبت کد رهگیری');
+    await page.type('dialog #supplier-shipping-tracking', '882201234567');
+    await click(page, 'ثبت و ارسال اطلاعات');
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    await page.waitForFunction(() => [...document.querySelectorAll('article')].some(card => /ORD-LATER[\s\S]*آماده به ارسال[\s\S]*882201234567/.test(card.textContent ?? '')));
+    await click(page, 'ثبت تحویل به مامور حمل');
+    await click(page, 'تأیید و ثبت');
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    await page.waitForFunction(() => [...document.querySelectorAll('article')].some(card => /ORD-LATER[\s\S]*ارسال شده/.test(card.textContent ?? '')));
+    assert.match(await page.$eval('body', body => body.textContent ?? ''), /ORD-FIRST/);
+    assert.deepEqual({ submissions, handovers, reads }, { submissions: 1, handovers: 1, reads: ['ready', 'in_transit'] });
+  });
+});
+
+test('an uncertain Tapin registration can be checked without sending another parcel registration', { timeout: 50000 }, async () => {
+  const shipment = { id: 'tapin-shipment', orderId: 'tapin-order', orderNumber: 'ORD-TAPIN', status: 'processing', carrier: '', trackingNumber: '', tapin: 'none' };
+  let registrations = 0;
+  let statusReads = 0;
+  await withSupplierTab('SupplierOrdersTab', async (request, response) => {
+    const path = request.url?.split('?')[0].replace('/api/v1/supplier', '');
+    if (path === '/orders') response.end(JSON.stringify({ orders: [shipment] }));
+    else if (path === '/tapin/settings') response.end(JSON.stringify({ tapinConnected: true }));
+    else if (path === '/tapin/test') response.end(JSON.stringify({ ok: true, serviceActive: true, message: 'تیپاکس فعال است.' }));
+    else if (path === '/orders/tapin-order/shipping') {
+      for await (const _ of request) { /* allow the request body to finish */ }
+      registrations++;
+      shipment.tapin = 'unresolved';
+      disconnectDuringResponse(response);
+    } else if (path === '/shipments/tapin-shipment/status') {
+      statusReads++;
+      response.end(JSON.stringify(shipment));
+    } else response.end('{}');
+  }, async page => {
+    await page.setViewport({ width: 360, height: 780, isMobile: true, hasTouch: true });
+    await click(page, 'ثبت کد رهگیری');
+    await click(page, 'بررسی اتصال تاپین');
+    await click(page, 'ثبت ارسال با تاپین');
+    await click(page, 'ثبت مرسوله در تاپین');
+    await page.waitForFunction(() => document.querySelector('dialog [role="alert"]')?.textContent?.includes('نتیجهٔ ثبت مرسوله در تاپین مشخص نیست.'));
+    assert.equal(await page.$('dialog button[type="submit"]'), null);
+    await page.reload();
+    await click(page, 'پیگیری ثبت در تاپین');
+    assert.equal(await page.$('dialog button[type="submit"]'), null);
+    Object.assign(shipment, { status: 'ready', carrier: 'tapin-tipax', trackingNumber: 'BA219299518IR', tapin: 'registered' });
+    await click(page, 'بررسی وضعیت مرسوله');
+    await page.waitForFunction(() => document.querySelector('dialog[open] [role="status"]')?.textContent?.includes('BA219299518IR'));
+    assert.equal(registrations, 1);
+    assert.equal(statusReads, 2);
+    await click(page, 'بستن');
+    assert.match(await page.$eval('article', item => item.textContent ?? ''), /آماده به ارسال/);
   });
 });
 

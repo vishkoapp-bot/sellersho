@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -516,6 +517,7 @@ func handleGetSupplierOrders(
 		StatusText       string                               `json:"statusText"`
 		Carrier          string                               `json:"carrier,omitempty"`
 		TrackingNumber   string                               `json:"trackingNumber,omitempty"`
+		Tapin            string                               `json:"tapin,omitempty"`
 		ShippedAt        string                               `json:"shippedAt,omitempty"`
 		CreatedAt        string                               `json:"createdAt"`
 		DispatchDueAt    *time.Time                           `json:"dispatchDueAt,omitempty"`
@@ -580,6 +582,7 @@ func handleGetSupplierOrders(
 			StatusText:       statusText,
 			Carrier:          carrierStr,
 			TrackingNumber:   trackingStr,
+			Tapin:            s.TapinRegistrationState,
 			ShippedAt:        shippedAtStr,
 			CreatedAt:        s.CreatedAt.Format("2006/01/02 15:04"),
 			DispatchDueAt:    s.DispatchDueAt,
@@ -600,6 +603,33 @@ func handleGetSupplierOrders(
 }
 
 // handleSupplierSubmitShipping handles POST /api/v1/supplier/orders/:orderId/shipping
+func handleSupplierShipmentProgress(w http.ResponseWriter, r *http.Request, ctx context.Context, shipmentID string, repo *repository.SupplierShipmentRepository) {
+	w.Header().Set("Cache-Control", "no-store")
+	claims, ok := ctx.Value(userClaimsKey).(*auth.UserClaims)
+	if !ok || claims == nil {
+		t01WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+		return
+	}
+	supplierID, _ := ctx.Value(supplierIDKey).(string)
+	if supplierID == "" && claims.HasDirectCapability("admin") {
+		supplierID = r.URL.Query().Get("supplierId")
+	}
+	if supplierID == "" {
+		t01WriteJSON(w, http.StatusForbidden, map[string]string{"error": "Supplier scope required"})
+		return
+	}
+	progress, err := repo.GetShipmentProgress(ctx, supplierID, shipmentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		t01WriteJSON(w, http.StatusNotFound, map[string]string{"error": "مرسوله پیدا نشد."})
+		return
+	}
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	t01WriteJSON(w, http.StatusOK, progress)
+}
+
 func handleSupplierSubmitShipping(
 	w http.ResponseWriter,
 	r *http.Request,

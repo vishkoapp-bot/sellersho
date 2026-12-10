@@ -443,7 +443,8 @@ type SupplierShipment struct {
 	CreatedAt        time.Time       `json:"createdAt" db:"created_at"`
 	UpdatedAt        time.Time       `json:"updatedAt" db:"updated_at"`
 
-	OriginWarehouses []SupplierOrderOriginWarehouse `json:"originWarehouses,omitempty"`
+	OriginWarehouses       []SupplierOrderOriginWarehouse `json:"originWarehouses,omitempty"`
+	TapinRegistrationState string                         `json:"-"`
 }
 
 type SupplierOrderOriginWarehouse struct {

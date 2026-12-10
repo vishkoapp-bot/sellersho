@@ -1,13 +1,15 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import { Product, CartItem } from '../types';
 import { cartItemKey } from '../utils/cartKey';
 import { cartQuantityAllowed, mergeCartPurchase, resolvePurchase } from '../utils/productPurchase';
 import { computeCartPricing } from '../utils/cartPricing';
+import { removePurchasedCartBatches, withCartQuantity, type CheckoutCartSelection } from '../utils/cartCheckout';
 import type { DirectBuyLoginContinuation } from './storeContextTypes';
 
 
 export interface CartContextType {
   cart: CartItem[];
+  activeCartStoreId: string;
   cartTotal: number;
   cartDiscount: number;
   cartPayable: number;
@@ -24,46 +26,38 @@ export interface CartContextType {
   removeFromCart: (key: string) => void;
   updateQuantity: (key: string, quantity: number) => void;
   clearCart: () => void;
+  settleCartPurchase: (selection: CheckoutCartSelection, isCurrent: () => boolean) => Promise<void>;
   getCartItem: (key: string) => CartItem | undefined;
   calculateTotal: () => number;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
+const CART_STORAGE_KEY = 'drup_carts';
+type StoreCarts = Record<string, CartItem[]>;
+
+function readStoreCarts(): StoreCarts | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(CART_STORAGE_KEY) ?? 'null');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) return saved;
+  } catch {}
+  try {
+    const legacy = JSON.parse(localStorage.getItem('drup_cart') ?? 'null');
+    if (Array.isArray(legacy)) {
+      const grouped: StoreCarts = {};
+      for (const item of legacy as CartItem[]) {
+        (grouped[item.storeId || 'store-central'] ??= []).push(item);
+      }
+      return grouped;
+    }
+  } catch {}
+  return null;
+}
 
 export const CartProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  // Fix72 (live parity, index-MERGED.js cart provider): carts are a
-  // RECORD keyed by store id, not one global array. The visible cart
-  // is carts[activeStoreId]; switching stores switches the cart,
-  // other stores' carts are preserved (never merged, never cleared).
-  // Persistence: 'drup_carts' (map). A legacy 'drup_cart' array is
-  // migrated once, grouped by item.storeId || 'store-central', and
-  // the legacy key is removed — exactly like live's loader.
-  const [carts, setCarts] = useState<Record<string, CartItem[]>>(() => {
-    if (typeof window === 'undefined') return {};
-    try {
-      const savedMap = localStorage.getItem('drup_carts');
-      if (savedMap) {
-        const parsed = JSON.parse(savedMap);
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
-      }
-    } catch {}
-    try {
-      const legacy = localStorage.getItem('drup_cart');
-      if (legacy) {
-        const items = JSON.parse(legacy);
-        if (Array.isArray(items)) {
-          const grouped: Record<string, CartItem[]> = {};
-          for (const item of items) {
-            const sid = (item as CartItem).storeId || 'store-central';
-            (grouped[sid] || (grouped[sid] = [])).push(item as CartItem);
-          }
-          localStorage.removeItem('drup_cart');
-          return grouped;
-        }
-      }
-    } catch {}
-    return {};
-  });
+  const [carts, setCarts] = useState<StoreCarts>(() => readStoreCarts() ?? {});
+  const currentCarts = useRef(carts);
+  const useMemoryOnly = useRef(false);
   const [activeStoreId, setActiveStoreId] = useState<string>('store-central');
   const cart: CartItem[] = carts[activeStoreId] ?? [];
 
@@ -71,12 +65,36 @@ export const CartProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // Keep the guest's public product selection through the authenticated remount.
   const [directBuyLoginContinuation, setDirectBuyLoginContinuation] = useState<DirectBuyLoginContinuation | null>(null);
 
-  // Sync the per-store map to localStorage (live: setItem('drup_carts')).
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try { localStorage.setItem('drup_carts', JSON.stringify(carts)); } catch {}
+    const syncCarts = (event: StorageEvent) => {
+      if (useMemoryOnly.current || (event.key !== CART_STORAGE_KEY && event.key !== null)) return;
+      currentCarts.current = readStoreCarts() ?? {};
+      setCarts(currentCarts.current);
+    };
+    window.addEventListener('storage', syncCarts);
+    return () => window.removeEventListener('storage', syncCarts);
+  }, []);
+
+  const mutateCarts = async (update: (previous: StoreCarts) => StoreCarts) => {
+    const apply = () => {
+      const previous = (!useMemoryOnly.current && readStoreCarts()) || currentCarts.current;
+      const next = update(previous);
+      if (!useMemoryOnly.current && next !== previous) {
+        try {
+          localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(next));
+          localStorage.removeItem('drup_cart');
+        } catch { useMemoryOnly.current = true; }
+      }
+      currentCarts.current = next;
+      setCarts(next);
+    };
+    // Merge each mutation with the latest document and serialize writers across tabs.
+    if (typeof navigator !== 'undefined' && navigator.locks) {
+      await navigator.locks.request(CART_STORAGE_KEY, apply).catch(apply);
+    } else {
+      apply();
     }
-  }, [carts]);
+  };
 
   const setActiveCartStore = (storeId: string) => {
     if (storeId) setActiveStoreId(storeId);
@@ -102,19 +120,19 @@ export const CartProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     // bucket's lines (ignoring a stale central stamp on a non-central
     // bucket); only the central bucket may carry the central name,
     // and a genuinely unknown store gets a neutral label.
-    const storeName =
-      currentStore?.name ||
-      (carts[storeId] ?? []).find(
-        (item) => item.storeName && (storeId === 'store-central' || item.storeName !== 'فروشگاه مرکزی')
-      )?.storeName ||
-      (storeId === 'store-central' ? 'فروشگاه مرکزی' : 'فروشگاه');
-
     setActiveStoreId(storeId);
-    setCarts((prev) => {
+    void mutateCarts((prev) => {
       const storeCart = prev[storeId] ?? [];
+      const storeName = currentStore?.name || storeCart.find(item =>
+        item.storeName && (storeId === 'store-central' || item.storeName !== 'فروشگاه مرکزی')
+      )?.storeName || (storeId === 'store-central' ? 'فروشگاه مرکزی' : 'فروشگاه');
       const nextStoreCart = mergeCartPurchase(storeCart, purchase, quantity, { selectedColor: color, selectedAddonIds: addonIds, storeId, storeName });
       if (nextStoreCart === storeCart) return prev;
-      return { ...prev, [storeId]: nextStoreCart };
+      const trackedCart = nextStoreCart.map((item, index) => {
+        const previous = storeCart[index];
+        return previous === item ? item : withCartQuantity(previous ?? { ...item, quantity: 0 }, item.quantity);
+      });
+      return { ...prev, [storeId]: trackedCart };
     });
     setIsCartOpen(true);
   };
@@ -125,7 +143,7 @@ export const CartProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     cartItemKey(item) === key || item.product.id === key;
 
   const removeFromCart = (key: string) => {
-    setCarts((prev) => ({
+    void mutateCarts((prev) => ({
       ...prev,
       [activeStoreId]: (prev[activeStoreId] ?? []).filter((item) => !matchesKey(item, key)),
     }));
@@ -136,21 +154,28 @@ export const CartProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       removeFromCart(key);
       return;
     }
-    setCarts((prev) => {
+    void mutateCarts((prev) => {
       const storeCart = prev[activeStoreId] ?? [];
       const target = storeCart.find((item) => matchesKey(item, key));
       if (!target) return prev;
       const purchase = resolvePurchase(target.product, target.selectedVariantId);
       if (!purchase || !cartQuantityAllowed(storeCart.filter((item) => item !== target), purchase, quantity)) return prev;
-      return { ...prev, [activeStoreId]: storeCart.map((item) => item === target ? { ...item, quantity } : item) };
+      return { ...prev, [activeStoreId]: storeCart.map((item) => item === target ? withCartQuantity(item, quantity) : item) };
     });
   };
 
   const clearCart = () => {
     // Fix72: clears ONLY the visible (active) store's cart; other
     // stores' carts are preserved.
-    setCarts((prev) => ({ ...prev, [activeStoreId]: [] }));
+    void mutateCarts((prev) => ({ ...prev, [activeStoreId]: [] }));
   };
+
+  const settleCartPurchase = (selection: CheckoutCartSelection, isCurrent: () => boolean) => mutateCarts(prev => {
+    if (!isCurrent()) return prev;
+    const selectedCart = prev[selection.storeId] ?? [];
+    const remaining = removePurchasedCartBatches(selectedCart, selection);
+    return remaining === selectedCart ? prev : { ...prev, [selection.storeId]: remaining };
+  });
 
   const getCartItem = (key: string) => cart.find((item) => matchesKey(item, key));
 
@@ -173,6 +198,7 @@ export const CartProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const value: CartContextType = {
     cart,
+    activeCartStoreId: activeStoreId,
     cartTotal,
     cartDiscount,
     cartPayable,
@@ -188,6 +214,7 @@ export const CartProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     removeFromCart,
     updateQuantity,
     clearCart,
+    settleCartPurchase,
     getCartItem,
     calculateTotal,
   };
@@ -202,3 +229,5 @@ export const useCart = (): CartContextType => {
   }
   return context;
 };
+
+export const useOptionalCart = () => useContext(CartContext);

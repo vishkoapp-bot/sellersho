@@ -329,6 +329,7 @@ export interface CartItem {
   // FIX 14b: live cart lines carry addonIds; the key gains the sorted
   // suffix (see utils/cartKey), so different addons are two lines.
   selectedAddonIds?: string[];
+  quantityBatches?: Array<{ id: string; quantity: number }>;
   orderItemId?: string;
   storeId?: string;
   storeName?: string;

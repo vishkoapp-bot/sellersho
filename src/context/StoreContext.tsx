@@ -24,6 +24,7 @@ import {
 } from './storeContextTypes';
 import { formatPrice, toPersianDigits } from '../utils/formatters';
 import { cartQuantityAllowed, resolvePurchase } from '../utils/productPurchase';
+import { selectCheckoutCart } from '../utils/cartCheckout';
 import { isMockMode, tokenStore } from '../services/apiClient';
 import { storeApi } from '../services/storeApi';
 import { catalogApi } from '../services/catalogApi';
@@ -1455,13 +1456,13 @@ export const useStore = (): StoreContextType => {
     setTrackingOrder: ord.setTrackingOrder,
     isTrackingModalOpen: ord.isTrackingModalOpen,
     setIsTrackingModalOpen: ord.setIsTrackingModalOpen,
-    // Worker A (buy-now): live's placeOrder wrapper accepts a lines/store
-    // override for direct buy (index-MERGED.js ze(): placeOrder(p, y, j, N)
-    // with N.lines/N.store). A direct order must NOT clear the cart.
+    // A cart checkout records its submitted quantities. A direct purchase
+    // has its own lines and leaves the cart untouched.
     placeOrder: (customerInfo: Order['customerInfo'], paymentMethod: 'cash', discountCode?: string, shippingQuoteId?: string, direct?: { lines: CartItem[]; store?: DirectBuyStore }, address?: { addressId?: string; saveAddress?: boolean }) => {
       const directStore = direct?.store
         ? (store.stores.find((s) => s.id === direct.store!.id) || direct.store || store.currentStore || undefined)
         : (store.currentStore || undefined);
+      const cartItems = direct?.lines ?? cart.cart;
       return ord.placeOrder({
         customerInfo,
         paymentMethod,
@@ -1469,14 +1470,12 @@ export const useStore = (): StoreContextType => {
         shippingQuoteId,
         addressId: address?.addressId,
         saveAddress: address?.saveAddress,
-        cartItems: direct?.lines ?? cart.cart,
+        cartItems,
+        cartCheckout: direct ? undefined : selectCheckoutCart(cart.activeCartStoreId, cartItems),
         currentStore: direct ? directStore : (store.currentStore || undefined),
         customerPhone: auth.customerUser.mobile,
         referredStoreSlug: store.referredStoreSlug,
         stores: store.stores,
-      }).then((res: Order) => {
-        if (!direct) cart.clearCart();
-        return res;
       });
     },
     confirmOrderDelivery: ord.confirmOrderDelivery,

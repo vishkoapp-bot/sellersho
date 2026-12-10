@@ -7,10 +7,13 @@ import puppeteer, { type Browser, type Page } from 'puppeteer';
 import tailwindcss from '@tailwindcss/vite';
 import { createServer, type ViteDevServer } from 'vite';
 
+type FixturePage = Page & { openFixture: (route: string, width: number) => Promise<FixturePage> };
+
 export function batch8Browser({
   inlineVazirmatn = false,
   entryPoint = 'scripts/fixtures/catalog/composed.provider.tsx',
   extraStyles = [] as string[],
+  secureOrigin = false,
 } = {}) {
   let browser: Browser;
   let server: ViteDevServer;
@@ -68,7 +71,8 @@ export function batch8Browser({
     browser = await puppeteer.launch({
       executablePath: process.env.CHROME_PATH,
       pipe: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox', '--no-proxy-server', '--disable-dev-shm-usage'],
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--no-proxy-server', '--disable-dev-shm-usage',
+        ...(secureOrigin ? [`--unsafely-treat-insecure-origin-as-secure=${origin}`] : [])],
     });
   });
   after(async () => {
@@ -76,11 +80,11 @@ export function batch8Browser({
     await server?.close();
     if (cacheDir) await rm(cacheDir, { recursive: true, force: true });
   });
-  return async (route: string, width: number, run: (page: Page) => Promise<void>) => {
+  return async (route: string, width: number, run: (page: FixturePage) => Promise<void>) => {
     const context = await browser.createBrowserContext();
-    try {
+    const openPage = async (targetRoute: string, targetWidth: number): Promise<FixturePage> => {
       const page = await context.newPage();
-      await page.setViewport({ width, height: 760 });
+      await page.setViewport({ width: targetWidth, height: 760 });
       page.setDefaultTimeout(30000);
       page.on('pageerror', error => process.stderr.write(`Browser fixture error: ${String(error)}\n`));
       await page.setRequestInterception(true);
@@ -98,14 +102,15 @@ export function batch8Browser({
           void request.abort();
         }
       });
-      const fixtureUrl = `${origin}/fixture?route=${encodeURIComponent(route)}`;
+      const fixtureUrl = `${origin}/fixture?route=${encodeURIComponent(targetRoute)}`;
       const injectFixture = async () => {
         await page.addStyleTag({ content: styles });
         await page.addScriptTag({ content: javascript });
       };
       await page.goto(fixtureUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
       await injectFixture();
-      Object.assign(page, {
+      return Object.assign(page, {
+        openFixture: openPage,
         reloadFixture: async () => {
           // The bundle replaces the document URL with the app route on mount.
           await page.evaluate(url => history.replaceState(null, '', url), fixtureUrl);
@@ -113,7 +118,9 @@ export function batch8Browser({
           await injectFixture();
         },
       });
-      await run(page);
+    };
+    try {
+      await run(await openPage(route, width));
     } finally {
       await context.close();
     }

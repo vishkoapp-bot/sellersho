@@ -6,6 +6,8 @@ import { paymentApi } from '../services/paymentApi';
 import { ApiError, isMockMode, tokenStore } from '../services/apiClient';
 import { computeCartPricing } from '../utils/cartPricing';
 import { useAuth } from './AuthContext';
+import { useOptionalCart } from './CartContext';
+import type { CheckoutCartSelection } from '../utils/cartCheckout';
 import { CheckoutAttempt, claimCheckoutAttempt, clearCheckoutAttempt, completeCheckoutAttempt, normalizeCheckoutPayload, readCheckoutAttempt } from '../services/checkoutAttempt';
 
 export interface CreateOrderParams {
@@ -17,6 +19,7 @@ export interface CreateOrderParams {
   addressId?: string;
   saveAddress?: boolean;
   cartItems: CartItem[];
+  cartCheckout?: CheckoutCartSelection;
   currentStore?: { id: string; name: string; slug?: string; ownerType?: string; profitMarginPercent?: number };
   customerPhone?: string;
   referredStoreSlug?: string | null;
@@ -33,7 +36,7 @@ export interface OrderContextType {
   setIsTrackingModalOpen: (open: boolean) => void;
   placeOrder: (params: CreateOrderParams) => Promise<Order>;
   checkoutAttempt: CheckoutAttempt | null;
-  recoverCheckout: () => Promise<Order | null>;
+  recoverCheckout: (options?: { settleCart?: boolean }) => Promise<Order | null>;
   startNewCheckout: (options?: { attemptId?: string; dismissCompleted?: boolean }) => Promise<Order | null>;
   fetchMyOrders: () => Promise<Order[]>; // returns the fresh list so callers can check post-refetch state
   trackOrder: (trackingCode: string, store: Pick<Store, 'id' | 'slug'>, signal?: AbortSignal) => Promise<Order | null>;
@@ -174,6 +177,7 @@ export const OrderProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 };
 
 const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const cart = useOptionalCart();
   const { currentUser, authToken, isSessionReady } = useAuth();
   const mounted = useRef(true);
   const captureSession = () => {
@@ -247,24 +251,25 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
   };
 
-  const rememberRecovered = async (a: Awaited<ReturnType<typeof orderApi.getCheckoutAttempt>>, id: string, isCurrent: () => boolean): Promise<Order|null> => {
+  const rememberRecovered = async (a: Awaited<ReturnType<typeof orderApi.getCheckoutAttempt>>, attempt: CheckoutAttempt, isCurrent: () => boolean, settleCart = false): Promise<Order|null> => {
     if (!isCurrent()) throw new Error('Session changed during order request');
-    if (a.attemptId!==id || !['open','completed','abandoned'].includes(a.state)) throw new Error('نتیجه خرید قابل تأیید نیست؛ دوباره بازیابی کنید.');
+    if (a.attemptId!==attempt.id || !['open','completed','abandoned'].includes(a.state)) throw new Error('نتیجه خرید قابل تأیید نیست؛ دوباره بازیابی کنید.');
     if (a.state!=='completed') return null;
     if (!completeCheckoutOrder(a.order)) throw new Error('نتیجه خرید کامل دریافت نشد؛ دوباره بازیابی کنید.');
-    const active = await completeCheckoutAttempt(checkoutScope,id,a.order.id,isCurrent);
+    const active = await completeCheckoutAttempt(checkoutScope,attempt.id,a.order.id,isCurrent);
+    if (settleCart && attempt.cart && attempt.cart.storeId === a.order.storeId) await cart?.settleCartPurchase(attempt.cart, isCurrent);
     if (!isCurrent()) throw new Error('Session changed during order request');
     setCheckoutAttempt(active);
     const order=mapBackendOrder(a.order);
     setOrders(prev=>[order,...prev.filter(o=>o.id!==order.id)]);setCurrentOrder(order);setTrackingOrder(order);return order;
   };
-  const recoverCheckout = async (): Promise<Order|null> => {
+  const recoverCheckout: OrderContextType['recoverCheckout'] = async ({ settleCart } = {}) => {
     const isCurrent=captureSession();const finish=beginCreation();
     try {
       const attempt=await readCheckoutAttempt(checkoutScope,isCurrent);if(!attempt)return null;
       try {
         const result = await orderApi.getCheckoutAttempt(attempt.id);
-        return await rememberRecovered(result, attempt.id, isCurrent);
+        return await rememberRecovered(result, attempt, isCurrent, settleCart);
       } catch (error) {
         if (isCurrent() && attempt.state === 'open' && error instanceof ApiError && error.status === 404) {
           // The browser can persist an attempt before its POST reaches the server.
@@ -286,7 +291,7 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       }
       if (!attempt) return null;
       const result = await orderApi.abandonCheckoutAttempt(attempt.id);
-      const recovered = await rememberRecovered(result, attempt.id, isCurrent);
+      const recovered = await rememberRecovered(result, attempt, isCurrent);
       const explicitlyReviewed = dismissCompleted && attempt.state === 'completed' && attemptId === attempt.id;
       // The order can commit between a recovery read and this atomic reset.
       if (recovered && !explicitlyReviewed) return recovered;
@@ -310,7 +315,7 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     const isCurrent = captureSession();
     const requireCurrent = () => { if (!isCurrent()) throw new Error('Session changed during order request'); };
     requireCurrent();
-    const { customerInfo, paymentMethod, cartItems, currentStore, customerPhone, referredStoreSlug, stores, discountCode, shippingQuoteId, addressId, saveAddress } = params;
+    const { customerInfo, paymentMethod, cartItems, cartCheckout, currentStore, customerPhone, referredStoreSlug, stores, discountCode, shippingQuoteId, addressId, saveAddress } = params;
     // ISO-B store attribution: the order belongs to the store the cart
     // lines were added under, NOT to whichever store the session
     // happens to point at when checkout is pressed (StoreDropdown
@@ -374,12 +379,13 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
             addressId: effectiveAddressId,
             saveAddress: effectiveSaveAddress,
           });
-          const attempt=await claimCheckoutAttempt(checkoutScope,payload,isCurrent);
+          const attempt=await claimCheckoutAttempt(checkoutScope,payload,isCurrent,cartCheckout);
           requireCurrent();setCheckoutAttempt(attempt);
           backendOrder=await orderApi.createOrder({...payload,idempotencyKey:attempt.id});
           requireCurrent();
           if(!completeCheckoutOrder(backendOrder,cartItems.length>0)) throw new Error('پاسخ ثبت سفارش کامل دریافت نشد؛ نتیجه خرید را بازیابی کنید.');
           const active=await completeCheckoutAttempt(checkoutScope,attempt.id,backendOrder.id,isCurrent);
+          if (attempt.cart && attempt.cart.storeId === backendOrder.storeId) await cart?.settleCartPurchase(attempt.cart, isCurrent);
           requireCurrent();setCheckoutAttempt(active);
         } catch (err: any) {
           // Preserve the staged selection for a retry: the form only
@@ -499,6 +505,8 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         profitReleased: false,
       };
 
+      if (cartCheckout && cartCheckout.storeId === newOrder.storeId) await cart?.settleCartPurchase(cartCheckout, isCurrent);
+      requireCurrent();
       setOrders((prev) => [newOrder, ...prev]);
       setCurrentOrder(newOrder);
       setTrackingOrder(newOrder);

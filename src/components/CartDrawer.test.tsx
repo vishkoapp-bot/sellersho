@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { batch8Browser, clickText, waitText } from '../../scripts/fixtures/catalog/batch8-browser';
 import { formatPrice } from '../utils/formatters';
 
-const visit = batch8Browser();
+const visit = batch8Browser({ secureOrigin: true });
 for (const fare of [0, 15000]) {
   test(`checkout and order views display an explicit shipping fare of ${fare} toman`, async () => {
     const expected = `${formatPrice(fare)} تومان`;
@@ -114,6 +114,7 @@ for (const loseResponse of [false, true]) {
           if (path === '/api/v1/returns') return Response.json([]);
           return fetchFixture(input, options);
         };
+        (window as any).batch8Fixture.addCartProduct(2, 1);
         (window as any).batch8Fixture.openCheckout(15000);
       }, loseResponse);
       const submit = 'button[form="checkout-details"]';
@@ -127,8 +128,10 @@ for (const loseResponse of [false, true]) {
         assert.match(receipt ?? '', /نحوهٔ پرداخت از طرف فروشگاه اعلام می‌شود/);
         await clickText(page, 'مشاهدهٔ سفارش‌های من');
       }
-      await page.waitForFunction(() => [...document.querySelectorAll('article h2 bdi')]
-        .some(node => node.textContent === 'MOBILE-UNPAID'));
+      await page.waitForFunction(() => {
+        const orderNumbers = [...document.querySelectorAll('article h2 bdi')].map(node => node.textContent);
+        return orderNumbers.includes('MOBILE-UNPAID') && orderNumbers.includes('MOBILE-PAID');
+      });
       const badges = await page.$$eval('article', articles => Object.fromEntries(articles.map(article => [
         article.querySelector('h2 bdi')?.textContent,
         article.querySelector('h2')?.parentElement?.nextElementSibling?.textContent,
@@ -138,6 +141,7 @@ for (const loseResponse of [false, true]) {
       await clickText(page, 'در انتظار پرداخت');
       assert.deepEqual(await page.$$eval('article h2 bdi', orders => orders.map(order => order.textContent)), ['MOBILE-UNPAID']);
       assert.deepEqual(await page.evaluate(() => (window as any).checkoutPaymentFixture), { submissions: 1, recoveries: Number(loseResponse) });
+      assert.deepEqual(await page.evaluate(() => (window as any).batch8Fixture.cartLines()), [['batch8-product-2', 1]]);
       if (loseResponse) {
         const tracker = '.central-track-mobile';
         const timeline = 'dialog.tracking-dialog .tracking-timeline-heading strong';
@@ -155,6 +159,94 @@ for (const loseResponse of [false, true]) {
     });
   });
 }
+
+for (const loseResponse of [false, true]) test(`cart checkout preserves concurrent additions across tabs after ${loseResponse ? 'recovery' : 'registration'}`, async () => {
+  await visit('/?access-fixture-role=customer&access-fixture-caps=customer', 390, async page => {
+    await page.waitForFunction(() => {
+      const state = (window as any).batch8Fixture?.state?.();
+      return state?.productCount === 24 && state.isSessionReady && !!state.userId;
+    });
+    await page.evaluate(dropResponse => {
+      const fetchFixture = window.fetch.bind(window);
+      const state = { submissions: 0, release: null as (() => void) | null, receipt: null as unknown };
+      (window as any).cartCheckoutFixture = state;
+      window.fetch = async (input, options) => {
+        const path = new URL(String(input), window.location.href).pathname;
+        if (path === '/api/v1/orders' && options?.method === 'POST') {
+          state.submissions++;
+          const { items, idempotencyKey } = JSON.parse(String(options.body));
+          const order = {
+            id: 'late-cart-order', orderNumber: 'LATE-CART', storeId: 'fixture-central', storeName: 'فروشگاه مرکزی',
+            totalAmount: 100000, payableAmount: 100000, discountAmount: 0, status: 'processing', paymentStatus: 'pending',
+            items: items.map((item: any, i: number) => ({ ...item, id: `ordered-line-${i}`, finalUnitPrice: 100000 })),
+          };
+          return new Promise<Response>((resolve, reject) => {
+            state.release = () => {
+              state.receipt = { attemptId: idempotencyKey, state: 'completed', order };
+              if (dropResponse) reject(new TypeError('checkout connection interrupted'));
+              else resolve(Response.json(order, { status: 201 }));
+            };
+          });
+        }
+        if (path === '/api/v1/payments/shaparak/token') return Response.json({ error: 'Test payment unavailable' }, { status: 503 });
+        return fetchFixture(input, options);
+      };
+      (window as any).batch8Fixture.addCartProduct(0, 1);
+    }, loseResponse);
+    await page.waitForFunction(() => (window as any).batch8Fixture.cartLines().length === 1);
+    await page.evaluate(() => {
+      (window as any).placingCartOrder = (window as any).batch8Fixture.placeCartOrder().then(() => true, () => false);
+    });
+    await page.waitForFunction(() => (window as any).cartCheckoutFixture.submissions === 1);
+    const otherTab = await page.openFixture('/?access-fixture-role=customer&access-fixture-caps=customer', 390);
+    await otherTab.waitForFunction(() => (window as any).batch8Fixture?.state().productCount === 24 &&
+      (window as any).batch8Fixture.cartLines().length === 1);
+    assert.equal(await otherTab.evaluate(() => Boolean(navigator.locks)), true);
+    await otherTab.evaluate(() => {
+      (window as any).batch8Fixture.addCartProduct(0, 2);
+      (window as any).batch8Fixture.addCartProduct(1, 1);
+    });
+    await page.waitForFunction(() => (window as any).batch8Fixture.cartLines().length === 2, { polling: 50, timeout: 5000 });
+    await otherTab.evaluate(() => (window as any).batch8Fixture.openWorkspace('seller_storefront', 'batch-eight-store'));
+    await otherTab.waitForFunction(() => (window as any).batch8Fixture.state().storeSlug === 'batch-eight-store');
+    await otherTab.evaluate(() => (window as any).batch8Fixture.addCartProduct(2, 1));
+    await otherTab.waitForFunction(() => (window as any).batch8Fixture.cartLines().length === 1);
+    const sellerCart = await otherTab.evaluate(() => (window as any).batch8Fixture.cartLines());
+    const received = await page.evaluate(async () => {
+      (window as any).cartCheckoutFixture.release();
+      return await (window as any).placingCartOrder;
+    });
+    assert.equal(received, !loseResponse);
+    const receipt = await page.evaluate(() => (window as any).cartCheckoutFixture.receipt);
+    const recoveryTab = await page.openFixture('/?access-fixture-role=customer&access-fixture-caps=customer', 390);
+    await recoveryTab.waitForFunction(() => {
+      const state = (window as any).batch8Fixture?.state?.();
+      return state?.isSessionReady && !!state.userId && state.storeSlug === 'central';
+    });
+    await recoveryTab.evaluate(result => {
+      const fetchFixture = window.fetch.bind(window);
+      window.fetch = async (input, options) => {
+        const path = new URL(String(input), window.location.href).pathname;
+        if (path === `/api/v1/checkout-attempts/${result.attemptId}`) return Response.json(result);
+        return fetchFixture(input, options);
+      };
+    }, receipt);
+    const recovered = await recoveryTab.evaluate(async () => (await (window as any).batch8Fixture.recoverCartOrder(false))?.id);
+    assert.equal(recovered, 'late-cart-order');
+    assert.deepEqual(await recoveryTab.evaluate(() => (window as any).batch8Fixture.cartLines()),
+      [['batch8-product-0', loseResponse ? 3 : 2], ['batch8-product-1', 1]]);
+    await recoveryTab.evaluate(async () => {
+      await (window as any).batch8Fixture.recoverCartOrder(true);
+      await (window as any).batch8Fixture.recoverCartOrder(true);
+    });
+    assert.deepEqual(await otherTab.evaluate(() => (window as any).batch8Fixture.cartLines()), sellerCart);
+    await page.waitForFunction(() => (window as any).batch8Fixture.cartLines()[0]?.[1] === 2, { polling: 50, timeout: 5000 });
+    assert.deepEqual(await page.evaluate(() => (window as any).batch8Fixture.cartLines()), [['batch8-product-0', 2], ['batch8-product-1', 1]]);
+    await otherTab.evaluate(() => (window as any).batch8Fixture.openWorkspace('customer'));
+    await otherTab.waitForFunction(() => (window as any).batch8Fixture.state().storeSlug === 'central', { polling: 50, timeout: 5000 });
+    assert.deepEqual(await otherTab.evaluate(() => (window as any).batch8Fixture.cartLines()), [['batch8-product-0', 2], ['batch8-product-1', 1]]);
+  });
+});
 
 test('the central checkout keeps its own palette and fits the actions after a storefront visit', async () => {
   await visit('/store/batch-eight-store', 320, async page => {

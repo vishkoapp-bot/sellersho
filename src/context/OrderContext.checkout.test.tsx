@@ -15,7 +15,7 @@ before(async () => {
     b.onLoad({filter:/.*/,namespace:'fixture'},()=>({loader:'js',contents:`export const useAuth=()=>window.checkoutAuth; export const adminRolesForCapabilities=()=>[];`}));
   }}], stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
     import React from 'react';import{createRoot}from'react-dom/client';import{OrderProvider,useOrders}from'./src/context/OrderContext';import{tokenStore}from'./src/services/apiClient';
-    import {applyReclaimOutcome, guardedReclaimSubmit} from './src/components/CartDrawer';
+    import {guardedReclaimSubmit} from './src/components/CartDrawer';
     const root=createRoot(document.getElementById('root'));const h=window.checkoutHarness={};
     function Probe(){h.orders=useOrders();return <div>ready</div>}
     h.login=(id)=>{window.checkoutAuth={currentUser:{id,storeId:'central'},authToken:'synthetic-'+id,isSessionReady:true};tokenStore.setToken('synthetic-'+id);root.render(<OrderProvider><Probe/></OrderProvider>)};
@@ -30,11 +30,7 @@ before(async () => {
       recoverCheckout:h.orders.recoverCheckout,
       abandonCheckout:()=>h.orders.startNewCheckout({attemptId:h.orders.checkoutAttempt?.id}),
       submitOrder:shippingQuoteId=>h.orders.placeOrder({...h.params,shippingQuoteId}),
-    }).then((outcome)=>{
-      let cartCleared=false;
-      applyReclaimOutcome(outcome,{clearCartOnRecovery:true,clearCart:()=>{cartCleared=true;},onPlaced:()=>{}});
-      return {id:outcome.order.id,recovered:outcome.recovered,cartCleared};
-    });
+    }).then((outcome)=>({id:outcome.order.id,recovered:outcome.recovered,duringReset:outcome.recoveredDuringReset}));
     h.login('A');
   `}});
   server=createServer(async(req,res)=>{
@@ -92,7 +88,7 @@ test('checkout reclaims the original order when it commits between recovery and 
     assert.ok((await place(page)).error);
     assert.equal(orders.size, 0);
     const recovered = await page.evaluate(() => (window as any).checkoutHarness.reclaim());
-    assert.deepEqual(recovered, { id: 'order-0', recovered: true, cartCleared: false });
+    assert.deepEqual(recovered, { id: 'order-0', recovered: true, duringReset: true });
     assert.equal(creates.length, 1, 'a successful reset response must not trigger a new submit');
     assert.equal(orders.size, 1);
     assert.equal(tokenRequests, 0);
@@ -113,7 +109,7 @@ test('checkout fences a request lost before registration and can submit a fresh 
     await ready(page);
     assert.ok((await place(page)).error);
     const recovered = await page.evaluate(() => (window as any).checkoutHarness.reclaim());
-    assert.deepEqual(recovered, { id: 'order-0', recovered: false, cartCleared: false });
+    assert.deepEqual(recovered, { id: 'order-0', recovered: false });
     assert.equal(creates.length, 2);
     assert.ok(abandoned.has('Bearer synthetic-A:' + creates[0].idempotencyKey));
     assert.notEqual(creates[0].idempotencyKey, creates[1].idempotencyKey);

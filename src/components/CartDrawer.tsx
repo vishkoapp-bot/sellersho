@@ -93,30 +93,6 @@ export async function resubmitAfterMismatch(args: {
   });
 }
 
-// CHECKOUT-02 fix S2/S3: what happens after a guarded reclaim
-// returns depends on WHERE it ran, so the two call sites say so
-// explicitly instead of the success path guessing.
-//  - B2 (mismatch resubmit, payload-identical): a recovered order
-//    means the cart's items ARE purchased. The recover-short-circuit
-//    bypasses the StoreContext placeOrder wrapper's cart clear, so
-//    the drawer clears the cart here, like a normal success.
-//  - S1 (fingerprint conflict): the recovered order was created
-//    under the OLD payload, so the just-typed payload is still
-//    unpurchased — the cart MUST stay, and the success copy (via
-//    `recovered` passed to onPlaced) says the earlier order was
-//    recovered instead of presenting it as a fresh-submit success.
-export function applyReclaimOutcome(
-  outcome: ReclaimResult,
-  opts: {
-    clearCartOnRecovery: boolean;
-    clearCart: () => void;
-    onPlaced: (order: Order, recovered: boolean) => void;
-  },
-): void {
-  if (outcome.recovered && !outcome.recoveredDuringReset && opts.clearCartOnRecovery) opts.clearCart();
-  opts.onPlaced(outcome.order, outcome.recovered);
-}
-
 export const CartDrawer: React.FC = () => {
   const {
     isCartOpen,
@@ -124,7 +100,6 @@ export const CartDrawer: React.FC = () => {
     setActiveView,
     setIsCartOpen,
     cart,
-    clearCart,
     cartTotal,
     cartDiscount,
     cartPayable,
@@ -684,25 +659,14 @@ export const CartDrawer: React.FC = () => {
     };
     const abandonCheckout = () => startNewCheckout({ attemptId: checkoutAttempt?.id });
     try {
-      // CHECKOUT-02 (G-12/Q2): a resubmit after an acknowledged
-      // mismatch goes through abandon-and-reclaim, never a bare retry
-      // under the old attempt.
-      // CHECKOUT-02 fix S3: a B2 recovery short-circuits the
-      // StoreContext placeOrder wrapper, so its cart clear never
-      // runs — applyReclaimOutcome clears the cart for the
-      // payload-identical recovery case, like a normal success.
-      // The generic success copy stays: the payload is identical.
-      // CHECKOUT-02 fix B4: in direct-buy mode the cart is NOT
-      // part of this purchase — a direct order must NOT clear the
-      // cart (StoreContext.tsx:1562-1565, wrapper `if (!direct)`)
-      // — so the recovery clear is gated on !isDirectBuy.
+      // The recovery read can settle the submitted cart before a fresh attempt
+      // is claimed. A completion discovered during reset still gets reviewed.
       if (mismatch?.acknowledged) {
-        const outcome = await resubmitAfterMismatch({ session: quoteSession, abandonCheckout, submitOrder: submitWithQuote, recoverCheckout });
-        applyReclaimOutcome(outcome, {
-          clearCartOnRecovery: !isDirectBuy,
-          clearCart,
-          onPlaced: (order) => handleOrderPlaced(order, outcome.recoveredDuringReset),
+        const outcome = await resubmitAfterMismatch({
+          session: quoteSession, abandonCheckout, submitOrder: submitWithQuote,
+          recoverCheckout: () => recoverCheckout({ settleCart: !isDirectBuy }),
         });
+        handleOrderPlaced(outcome.order, outcome.recoveredDuringReset);
       } else {
         const order = await submitWithQuote(quoteId);
         handleOrderPlaced(order);
@@ -741,17 +705,7 @@ export const CartDrawer: React.FC = () => {
         }
         try {
           const reclaimed = await guardedReclaimSubmit({ quoteId: reclaimQuoteId, abandonCheckout, submitOrder: submitWithQuote, recoverCheckout });
-          // CHECKOUT-02 fix S2/S3: a recovered order here is the
-          // EARLIER order (different payload by construction) — the
-          // distinct copy applies and the cart is KEPT (the new
-          // payload is still unpurchased), so clearCartOnRecovery
-          // is false. A fresh reclaimed submit clears the cart via
-          // the StoreContext wrapper as usual.
-          applyReclaimOutcome(reclaimed, {
-            clearCartOnRecovery: false,
-            clearCart,
-            onPlaced: (order, recovered) => handleOrderPlaced(order, recovered),
-          });
+          handleOrderPlaced(reclaimed.order, reclaimed.recovered);
         } catch (reclaimErr: any) {
           if (isCheckoutCouponError(reclaimErr)) coupon.invalidate();
           // CHECKOUT-02 fix N1: a shipping_quote_changed thrown by
@@ -870,7 +824,7 @@ export const CartDrawer: React.FC = () => {
               <div className="flex flex-wrap gap-x-4">
                 <button type="button" disabled={orderBusy} className="min-h-11 font-bold underline disabled:opacity-50" onClick={async () => {
                   try {
-                    const order = await recoverCheckout();
+                    const order = await recoverCheckout({ settleCart: true });
                     if (order) {
                       toastSuccess(`سفارش ${order.orderNumber} بازیابی شد.`);
                       handleClose(() => setActiveView('customer_orders'));

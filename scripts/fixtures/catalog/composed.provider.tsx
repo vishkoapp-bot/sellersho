@@ -5,7 +5,7 @@ import { AuthProvider, useAuth } from '../../../src/context/AuthContext';
 import { ProductProvider } from '../../../src/context/ProductContext';
 import { CartProvider } from '../../../src/context/CartContext';
 import { SellerOnboardingProvider } from '../../../src/context/SellerOnboardingContext';
-import { OrderProvider } from '../../../src/context/OrderContext';
+import { OrderProvider, useOrders } from '../../../src/context/OrderContext';
 import { FinanceProvider } from '../../../src/context/FinanceContext';
 import { WarehouseProvider } from '../../../src/context/WarehouseContext';
 import { StoreProvider, useStore } from '../../../src/context/StoreContext';
@@ -915,6 +915,7 @@ if (hasAdmin || matrixCaps || routeParams.has('current-supplier-contract')) {
 
 function FixtureControls() {
   const store = useStore();
+  const { recoverCheckout } = useOrders();
   const { currentUser, isSessionReady } = useAuth();
   const toast = useToast();
   const [order, setOrder] = React.useState<Order | null>(null);
@@ -923,7 +924,11 @@ function FixtureControls() {
   Object.assign(fixture, {
     toast: toast.showToast,
     showHelp,
-    openWorkspace: (view: ActiveView) => store.setActiveView(view),
+    openWorkspace: (view: ActiveView, storeSlug?: string) => store.setActiveView(view, storeSlug ? { storeSlug } : undefined),
+    addCartProduct: (index: number, quantity: number) => store.addToCart(store.products[index], quantity),
+    cartLines: () => store.cart.map(item => [item.product.id, item.quantity]),
+    placeCartOrder: () => store.placeOrder(fixtureOrder(0).customerInfo, 'cash', undefined, 'fixture-quote'),
+    recoverCartOrder: (settleCart: boolean) => recoverCheckout({ settleCart }),
     state: () => ({ view: store.activeView, catalogTotal: store.catalogTotal, productCount: store.products.length,
       userId: currentUser?.id, isSessionReady, storeSlug: store.currentStore.slug,
       stores: store.stores.map(entry => entry.id) }),

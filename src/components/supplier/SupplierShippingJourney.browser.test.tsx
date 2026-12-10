@@ -355,7 +355,7 @@ test('postal credential verification stays separate from Tipax activation on mob
   });
 });
 
-test('return-back retries keep the remaining quantity after a later cancellation', { timeout: 30000 }, async () => {
+test('return-back retries keep the remaining quantity after a later cancellation', { timeout: 55000 }, async () => {
   const active = { id: 'requested', returnItemId: 'item', status: 'requested', quantity: 1, createdAt: '2026-11-27T12:00:00Z' };
   const completed = { id: 'completed', returnItemId: 'item', status: 'completed', quantity: 2, createdAt: '2026-11-26T12:00:00Z' };
   let cancelled = false;

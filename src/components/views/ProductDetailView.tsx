@@ -8,6 +8,7 @@ import { ProductDetailRelated } from './product/ProductDetailRelated';
 import { ProductDetailGallery } from './product/ProductDetailGallery';
 import { ProductDetailAssurances, ProductDetailInfo, ProductDetailTabs } from './product/ProductDetailInfo';
 import { catalogApi } from '../../services/catalogApi';
+import { tokenStore } from '../../services/apiClient';
 import { buildProductUrl, normalizePersianText, productVariantAddress } from '../../utils/routing';
 import { NotFoundView } from '../NotFoundView';
 import { resolvePdpTheme } from './product/pdpTheme';
@@ -29,6 +30,9 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
     isWishlisted,
     setIsCartOpen,
     startDirectBuy,
+    directBuy,
+    directBuyLoginContinuation,
+    setDirectBuyLoginContinuation,
     setDirectBuyAddress,
     clearDirectBuy,
     currentStore,
@@ -94,6 +98,7 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
   // FIX 14b: live PDP addon cards (variant -> addon cards -> buy bar).
   const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
   const [buyNowModalOpen, setBuyNowModalOpen] = useState(false);
+  const buyNowPath = useRef<string | null>(null);
   // FIX 13: live's PDP resolves the product via the DETAIL endpoint, not
   // the catalog list. The old guard (fetch only when warranty is
   // missing) never fired because the mapper falls back to
@@ -219,6 +224,37 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
     .reduce((sum, a) => sum + (a.feePerUnit || 0), 0);
   const buyNowUnit = displayProduct.price + addonFeePerUnit;
 
+  useEffect(() => {
+    const pending = directBuyLoginContinuation;
+    if (!pending || detailProduct?.id !== product.id || pending.productId !== product.id ||
+        pending.storeId !== currentStore?.id || (routeStoreSlug && currentStore.slug !== routeStoreSlug)) return;
+    setDirectBuyLoginContinuation(null);
+    const selectedPurchase = resolvePurchase(detailProduct, pending.variantId);
+    const availableAddons = detailProduct.addons ?? [];
+    if (!isProductPublishedInStore(currentStore, product.id) || !selectedPurchase ||
+        !cartQuantityAllowed([], selectedPurchase, pending.qty) ||
+        pending.addonIds.some(id => !availableAddons.some(addon => addon.id === id))) {
+      error('موجودی یا گزینه‌های کالا تغییر کرده است. لطفاً دوباره انتخاب کنید.');
+      return;
+    }
+    if (selectedPurchase.variant) {
+      setVariantChoice({ productId: product.id, id: selectedPurchase.variant.id, linkedSpnc });
+    }
+    setQty(pending.qty);
+    setSelectedAddonIds(pending.addonIds);
+    startDirectBuy({
+      product: selectedPurchase.product,
+      qty: pending.qty,
+      variantId: selectedPurchase.variant?.id,
+      variantLabel: selectedPurchase.variant?.name,
+      addonIds: pending.addonIds,
+      addonSnapshot: availableAddons,
+      store: { id: currentStore.id, name: currentStore.name, slug: currentStore.slug },
+    });
+    setBuyNowModalOpen(true);
+  }, [directBuyLoginContinuation, detailProduct, product.id, currentStore, routeStoreSlug, linkedSpnc,
+    setDirectBuyLoginContinuation, startDirectBuy, error]);
+
   const handleSelectVariant = (id: string) => {
     const variant = variants.find((item) => item.id === id);
     if (!variant || !resolvePurchase(displayBase, id)) return;
@@ -296,6 +332,7 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
       addonSnapshot: detailAddons,
       store: { id: currentStore.id, name: currentStore.name, slug: currentStore.slug },
     });
+    buyNowPath.current = window.location.pathname;
     setBuyNowModalOpen(true);
   };
 
@@ -494,7 +531,20 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
         fashion={themed}
         open={buyNowModalOpen}
         item={{ title: product.title, qty, totalPrice: buyNowUnit * qty, ...(selectedVariant ? { variantLabel: selectedVariant.name } : {}) }}
-        onClose={() => { setBuyNowModalOpen(false); clearDirectBuy(); }}
+        onAuthenticated={userId => {
+          if (!directBuy || directBuy.product.id !== product.id || !userId ||
+              buyNowPath.current !== window.location.pathname) return;
+          setDirectBuyLoginContinuation({
+            userId,
+            sessionGeneration: tokenStore.getGeneration(),
+            productId: directBuy.product.id,
+            storeId: directBuy.store.id,
+            variantId: directBuy.variantId,
+            qty: directBuy.qty,
+            addonIds: directBuy.addonIds,
+          });
+        }}
+        onClose={() => { buyNowPath.current = null; setBuyNowModalOpen(false); clearDirectBuy(); }}
         onConfirm={(address) => { setDirectBuyAddress(address); setBuyNowModalOpen(false); setIsCartOpen(true); }}
       />
       {/* Team 08 (D62): return-window badge, only when Team 03's

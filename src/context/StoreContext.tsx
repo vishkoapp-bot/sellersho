@@ -24,7 +24,7 @@ import {
 } from './storeContextTypes';
 import { formatPrice, toPersianDigits } from '../utils/formatters';
 import { cartQuantityAllowed, resolvePurchase } from '../utils/productPurchase';
-import { isMockMode } from '../services/apiClient';
+import { isMockMode, tokenStore } from '../services/apiClient';
 import { storeApi } from '../services/storeApi';
 import { catalogApi } from '../services/catalogApi';
 import { mapBackendProduct } from './ProductContext';
@@ -1220,6 +1220,7 @@ export const useStore = (): StoreContextType => {
   const ord = useOrders();
   const fin = useFinance();
   const wh = useWarehouse();
+  const continuation = cart.directBuyLoginContinuation;
 
   if (!store.currentStore) {
     throw new Error('A store must be selected before consuming the store context');
@@ -1443,6 +1444,10 @@ export const useStore = (): StoreContextType => {
     clearDirectBuy: store.clearDirectBuy,
     directBuyAddress: store.directBuyAddress,
     setDirectBuyAddress: store.setDirectBuyAddress,
+    directBuyLoginContinuation: continuation && auth.customerUser.isLoggedIn &&
+      continuation.userId === auth.currentUser?.id &&
+      continuation.sessionGeneration === tokenStore.getGeneration() ? continuation : null,
+    setDirectBuyLoginContinuation: cart.setDirectBuyLoginContinuation,
 
     // Order Context
     orders: ord.orders,

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { apiRequest } from '../services/apiClient';
 
 // Worker A — live parity (index-MERGED.js, dC picker + Lr geo client).
@@ -41,11 +41,12 @@ export const geoApi = {
       items: Array.isArray((data as any)?.provinces) ? (data as any).provinces : [],
     };
   },
-  cities: async (provinceCode: unknown): Promise<{ available: boolean; items: GeoItem[] }> => {
+  cities: async (provinceCode: unknown, signal?: AbortSignal): Promise<{ available: boolean; items: GeoItem[] }> => {
     const params = new URLSearchParams({ province: JSON.stringify(provinceCode) });
     const data = await apiRequest<{ available?: boolean; cities?: GeoItem[] }>(`/geo/cities?${params}`, {
       method: 'GET',
       auth: true,
+      signal,
     });
     return {
       available: !!(data as any)?.available,
@@ -82,10 +83,10 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
   onCityNodeChange,
 }) => {
   const [provinces, setProvinces] = useState<GeoItem[] | null>(null);
-  const [cities, setCities] = useState<GeoItem[] | null>(null);
-  const [citiesLoading, setCitiesLoading] = useState(false);
-  const [provinceCode, setProvinceCode] = useState<unknown>(undefined);
-  const requestCounter = useRef(0);
+  const [cityList, setCityList] = useState<{ province: GeoItem; cities: GeoItem[] } | null>(null);
+  const hasProvinces = !!provinces?.length;
+  const matchedProvince = provinces?.find(item => normalizeGeoName(item.name) === normalizeGeoName(province));
+  const cities = matchedProvince && cityList?.province === matchedProvince ? cityList.cities : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -102,45 +103,20 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
     };
   }, []);
 
-  const loadCities = useCallback(async (code: unknown) => {
-    const requestId = ++requestCounter.current;
-    setCities(null);
-    setCitiesLoading(true);
-    try {
-      const res = await geoApi.cities(code);
-      if (requestCounter.current === requestId) setCities(res.available ? res.items : []);
-    } catch {
-      if (requestCounter.current === requestId) setCities([]);
-    } finally {
-      if (requestCounter.current === requestId) setCitiesLoading(false);
-    }
-  }, []);
-
-  // Live dC: when the typed province matches a dataset node, resolve its
-  // code and load its cities; a non-matching province clears the code.
   useEffect(() => {
-    if (!provinces || provinces.length === 0) return;
-    const matched = provinces.find((item) => normalizeGeoName(item.name) === normalizeGeoName(province));
-    const code = matched?.code;
-    if (code === undefined) {
-      if (provinceCode !== undefined) setProvinceCode(undefined);
-      return;
-    }
-    if (JSON.stringify(code) !== JSON.stringify(provinceCode)) {
-      setProvinceCode(code);
-      void loadCities(code);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [province, provinces]);
+    if (!matchedProvince) return;
+    const request = new AbortController();
+    void geoApi.cities(matchedProvince.code, request.signal).then(result => {
+      if (!request.signal.aborted) {
+        setCityList({ province: matchedProvince, cities: result.available ? result.items : [] });
+      }
+    }).catch(() => {
+      if (!request.signal.aborted) setCityList({ province: matchedProvince, cities: [] });
+    });
+    return () => request.abort();
+  }, [matchedProvince]);
 
-  const hasProvinces = provinces !== null && provinces.length > 0;
-  const matchedProvince = hasProvinces
-    ? provinces!.find((item) => normalizeGeoName(item.name) === normalizeGeoName(province))
-    : undefined;
-  const hasCities = cities !== null && cities.length > 0;
-  const matchedCity = hasCities
-    ? cities!.find((item) => cityKey(item.name) === cityKey(city))
-    : undefined;
+  const matchedCity = cities?.find(item => cityKey(item.name) === cityKey(city));
 
   const handleProvinceSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const value = e.target.value;
@@ -205,7 +181,7 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
   let cityControl: React.ReactNode;
   if (hasProvinces) {
     if (matchedProvince) {
-      if (citiesLoading || cities === null) {
+      if (cities === null) {
         cityControl = (
           <select
             id={cityId}
@@ -219,7 +195,7 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
             <option value="">در حال بارگذاری شهرها…</option>
           </select>
         );
-      } else if (!hasCities || (city !== '' && !matchedCity)) {
+      } else if (!cities.length || (city !== '' && !matchedCity)) {
         cityControl = (
           <input
             id={cityId}

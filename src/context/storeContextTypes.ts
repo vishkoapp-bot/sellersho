@@ -62,6 +62,15 @@ export interface DirectBuyAddress {
   addressDetail: string;
   isDefault?: boolean;
 }
+export interface DirectBuyLoginContinuation {
+  userId: string;
+  sessionGeneration: number;
+  productId: string;
+  storeId: string;
+  variantId?: string;
+  qty: number;
+  addonIds: string[];
+}
 export type ActiveView = 
   | 'customer'
   | 'product_detail'
@@ -365,6 +374,8 @@ export interface StoreContextType {
   clearDirectBuy: () => void;
   directBuyAddress: DirectBuyAddress | null;
   setDirectBuyAddress: (address: DirectBuyAddress | null) => void;
+  directBuyLoginContinuation: DirectBuyLoginContinuation | null;
+  setDirectBuyLoginContinuation: (continuation: DirectBuyLoginContinuation | null) => void;
   isSellerModalOpen: boolean;
   setIsSellerModalOpen: (open: boolean) => void;
   isTrackingModalOpen: boolean;

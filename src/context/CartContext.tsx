@@ -3,6 +3,7 @@ import { Product, CartItem } from '../types';
 import { cartItemKey } from '../utils/cartKey';
 import { cartQuantityAllowed, mergeCartPurchase, resolvePurchase } from '../utils/productPurchase';
 import { computeCartPricing } from '../utils/cartPricing';
+import type { DirectBuyLoginContinuation } from './storeContextTypes';
 
 
 export interface CartContextType {
@@ -16,6 +17,8 @@ export interface CartContextType {
   itemCount: number;
   isCartOpen: boolean;
   setIsCartOpen: (open: boolean) => void;
+  directBuyLoginContinuation: DirectBuyLoginContinuation | null;
+  setDirectBuyLoginContinuation: (continuation: DirectBuyLoginContinuation | null) => void;
   setActiveCartStore: (storeId: string) => void;
   addToCart: (product: Product, quantity?: number, color?: string, currentStore?: { id: string; name: string }, variantId?: string, addonIds?: string[]) => void;
   removeFromCart: (key: string) => void;
@@ -65,6 +68,8 @@ export const CartProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const cart: CartItem[] = carts[activeStoreId] ?? [];
 
   const [isCartOpen, setIsCartOpen] = useState(false);
+  // Keep the guest's public product selection through the authenticated remount.
+  const [directBuyLoginContinuation, setDirectBuyLoginContinuation] = useState<DirectBuyLoginContinuation | null>(null);
 
   // Sync the per-store map to localStorage (live: setItem('drup_carts')).
   useEffect(() => {
@@ -176,6 +181,8 @@ export const CartProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     itemCount: cartItemsCount,
     isCartOpen,
     setIsCartOpen,
+    directBuyLoginContinuation,
+    setDirectBuyLoginContinuation,
     setActiveCartStore,
     addToCart,
     removeFromCart,

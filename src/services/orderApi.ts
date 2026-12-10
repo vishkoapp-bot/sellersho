@@ -1,4 +1,5 @@
 import { ApiError, apiRequest } from './apiClient';
+import { postIdempotent } from './idempotentPost';
 import type { OrderPaymentStatus } from '../types';
 
 export interface CreateOrderItemPayload {
@@ -274,21 +275,20 @@ export const orderApi = {
   requestReturn: async (
     idOrNumber: string,
     body: { items: { order_item_id: string; qty: number }[]; reason: string; warehouse_id?: string; prepaid?: boolean },
-    idempotencyKey: string,
   ): Promise<CustomerReturnDto> => {
-    // FIX 14: live wraps the single return as {return: ...}; unwrap
-    // tolerantly so a bare DTO still works.
-    const data = await apiRequest<{ return: CustomerReturnDto } | CustomerReturnDto>(`/orders/${encodeURIComponent(idOrNumber)}/return`, {
-      method: 'POST',
-      auth: true,
-      headers: { 'Idempotency-Key': idempotencyKey },
-      body: JSON.stringify(body),
+    const payload = {
+      items: [...body.items].sort((a, b) => a.order_item_id.localeCompare(b.order_item_id, 'en')),
+      reason: body.reason.trim(),
+      prepaid: body.prepaid ?? false,
+      warehouse_id: body.warehouse_id,
+    };
+    return postIdempotent(`/orders/${encodeURIComponent(idOrNumber)}/return`, payload, 'customer-return', idOrNumber, data => {
+      const created = data && typeof data === 'object' && 'return' in data ? data.return : data;
+      if (!created || typeof created !== 'object' || !('id' in created) || typeof created.id !== 'string' || !created.id) {
+        throw new ApiError(0, 'پاسخ سرور کامل دریافت نشد؛ نتیجه درخواست هنوز مشخص نیست.');
+      }
+      return created as CustomerReturnDto;
     });
-    const created = data && typeof data === 'object' && 'return' in data ? data.return : data;
-    if (typeof created?.id !== 'string' || !created.id) {
-      throw new ApiError(0, 'پاسخ سرور کامل دریافت نشد؛ نتیجه درخواست هنوز مشخص نیست.');
-    }
-    return created;
   },
 
   getMyReturnsPage: async (storeId: string, cursor: string, signal?: AbortSignal): Promise<{ items: CustomerReturnDto[]; nextCursor: string }> => {

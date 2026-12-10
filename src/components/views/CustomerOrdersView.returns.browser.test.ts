@@ -52,6 +52,42 @@ test('a mobile customer can safely retry a return after losing the server respon
     assert.deepEqual(filedQuantities, [1]);
   }));
 
+test('a mobile customer recovers the same return after a page reload and can subsequently file a new one', () =>
+  visit('/account/orders?access-fixture-role=customer&access-fixture-caps=customer&customer-return-flow&customer-return-retry', 360, async page => {
+    const reason = 'بستهٔ مرجوعی آسیب دیده است';
+    const submit = async () => {
+      await clickText(page, 'ثبت مرجوعی');
+      await page.click('dialog[open] input[id^="return-line-"]');
+      await page.type('dialog[open] textarea', reason);
+      await clickText(page, 'ثبت درخواست مرجوعی');
+    };
+    const filings = () => page.evaluate(() => {
+      const { submissionKeys, filedQuantities } = (window as any).batch8Fixture;
+      return { submissionKeys, filedQuantities };
+    });
+
+    await submit();
+    await waitText(page, 'پاسخ سرور کامل دریافت نشد');
+    const first = await filings();
+    const storedAttempt = await page.evaluate(() => Object.entries(sessionStorage)
+      .filter(([key]) => key.startsWith('sellersho.customer-return.pending.')));
+    await page.reloadFixture();
+    await submit();
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    await waitText(page, reason);
+    assert.deepEqual(await filings(), { submissionKeys: [first.submissionKeys[0], first.submissionKeys[0]], filedQuantities: [1] });
+    assert.equal(storedAttempt.length, 1);
+    assert.equal(storedAttempt[0][1], first.submissionKeys[0]);
+    assert.doesNotMatch(JSON.stringify(storedAttempt), /بسته|fixture-order|return-line-fixture/);
+
+    await page.reloadFixture();
+    await submit();
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    const fresh = await filings();
+    assert.notEqual(fresh.submissionKeys[2], first.submissionKeys[0]);
+    assert.deepEqual(fresh.filedQuantities, [1, 1]);
+  }));
+
 test('the mobile returns list loads older requests directly even when the order is absent from the orders list', () =>
   visit('/account/orders?access-fixture-role=customer&access-fixture-caps=customer&customer-return-flow&customer-return-pages#returns', 390, async page => {
     await waitText(page, 'درخواست تأییدشده');

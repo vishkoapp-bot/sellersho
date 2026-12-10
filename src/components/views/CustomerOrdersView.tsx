@@ -11,7 +11,6 @@ import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialo
 import { useCursorList } from '../common/useCursorList';
 import { toPersianDigits as formatPersianDigits } from '../../utils/formatters';
 import { customerOrderStage } from '../../utils/orderPresentation';
-import { newUuid } from '../../services/uuid';
 
 const orderFilters = [
   { id: 'all', label: 'همه' },
@@ -88,7 +87,6 @@ export const CustomerOrdersView: React.FC<{
   const [returnShippingCost, setReturnShippingCost] = useState<number | null>(null);
   const [returnBusy, setReturnBusy] = useState(false);
   const returnInFlight = useRef(false);
-  const returnSubmission = useRef<{ signature: string; key: string } | undefined>(undefined);
   const [quoteState, setQuoteState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [quoteRetry, setQuoteRetry] = useState(0);
   const [confirmingCancelId, setConfirmingCancelId] = useState<string | null>(null);
@@ -224,15 +222,10 @@ export const CustomerOrdersView: React.FC<{
       return;
     }
     const body = { items, reason: returnReason.trim(), prepaid: returnPrepaid };
-    const signature = JSON.stringify([returnModalOrder.id, body]);
-    if (returnSubmission.current?.signature !== signature) {
-      returnSubmission.current = { signature, key: newUuid() };
-    }
     returnInFlight.current = true;
     setReturnBusy(true);
     try {
-      const created = await orderApi.requestReturn(returnModalOrder.id, body, returnSubmission.current.key);
-      returnSubmission.current = undefined;
+      const created = await orderApi.requestReturn(returnModalOrder.id, body);
       const destLabel = created.destinationType
         ? ` مقصد مرجوعی: ${created.destinationType === 'supplier' ? 'انبار تأمین‌کننده' : 'انبار مرکزی'}${created.destinationName ? ` — ${created.destinationName}` : ''}${created.destinationCity ? ` (${created.destinationCity})` : ''}`
         : '';

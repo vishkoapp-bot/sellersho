@@ -7,7 +7,10 @@ import puppeteer, { type Browser, type Page } from 'puppeteer';
 import tailwindcss from '@tailwindcss/vite';
 import { createServer, type ViteDevServer } from 'vite';
 
-type FixturePage = Page & { openFixture: (route: string, width: number) => Promise<FixturePage> };
+type FixturePage = Page & {
+  openFixture: (route: string, width: number) => Promise<FixturePage>;
+  reloadFixture: () => Promise<void>;
+};
 
 export function batch8Browser({
   inlineVazirmatn = false,

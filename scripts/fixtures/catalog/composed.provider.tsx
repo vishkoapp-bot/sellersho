@@ -689,9 +689,21 @@ if (routeParams.has('customer-return-flow')) {
   };
   const pagedReturns = routeParams.has('customer-return-pages');
   const loseSubmissionResponse = routeParams.has('customer-return-retry');
+  const savedSubmissions = loseSubmissionResponse
+    ? JSON.parse(sessionStorage.getItem('fixture.customer-return-submissions') ?? 'null')
+    : null;
   const quoteQuantities: number[] = [];
-  const filedQuantities: number[] = [];
-  const submissionKeys: string[] = [];
+  const filedQuantities: number[] = savedSubmissions?.filedQuantities ?? [];
+  const submissionKeys: string[] = savedSubmissions?.submissionKeys ?? [];
+  const submittedRecords: typeof records = savedSubmissions?.records ?? [];
+  records.push(...submittedRecords);
+  const saveSubmissions = () => {
+    if (loseSubmissionResponse) {
+      sessionStorage.setItem('fixture.customer-return-submissions', JSON.stringify({
+        filedQuantities, submissionKeys, records: submittedRecords,
+      }));
+    }
+  };
   const shipments: unknown[] = [];
   Object.assign(fixture, { quoteQuantities, filedQuantities, submissionKeys, shipments });
   window.fetch = async (input, options) => {
@@ -716,12 +728,16 @@ if (routeParams.has('customer-return-flow')) {
       const key = new Headers(options?.headers).get('Idempotency-Key') ?? '';
       submissionKeys.push(key);
       if (loseSubmissionResponse && key && submissionKeys.length > 1 && key === submissionKeys[0]) {
+        saveSubmissions();
         return Response.json({ return: records[1] }, { status: 201 });
       }
       filedQuantities.push(body.items[0].qty);
-      const record = { id: 'new-return', orderId: orderID, orderNumber: storeOrder.orderNumber, status: 'requested',
+      const returnID = filedQuantities.length === 1 ? 'new-return' : `new-return-${filedQuantities.length}`;
+      const record = { id: returnID, orderId: orderID, orderNumber: storeOrder.orderNumber, status: 'requested',
         reason: body.reason, destinationName: '', destinationAddress: '', destinationPostalCode: '', trackingNumber: '' };
+      submittedRecords.push(record);
       records.push(record);
+      saveSubmissions();
       if (loseSubmissionResponse && submissionKeys.length === 1) {
         return new Response('{"return":', { status: 201, headers: { 'Content-Type': 'application/json' } });
       }

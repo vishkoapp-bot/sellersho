@@ -193,6 +193,35 @@ test('mobile customers can cancel an order after a definitive payment failure', 
   });
 });
 
+test('mobile customers can retry a failed order list without seeing a false empty state', async () => {
+  await visit('/?access-fixture-role=customer&access-fixture-caps=customer', 390, async page => {
+    await page.waitForFunction(() => {
+      const state = (window as any).batch8Fixture?.state?.();
+      return state?.isSessionReady && !!state.userId;
+    });
+    await page.evaluate(() => {
+      const originalFetch = window.fetch.bind(window);
+      let requests = 0;
+      window.fetch = async (input, options) => {
+        const path = new URL(String(input), location.origin).pathname;
+        if (path !== '/api/v1/orders') return originalFetch(input, options);
+        if (++requests === 1) return Response.json({ error: 'Service unavailable' }, { status: 503 });
+        return Response.json({ orders: [{
+          id: 'list-recovery', orderNumber: 'MOBILE-LIST-RECOVERY', storeId: 'fixture-central',
+          totalAmount: 100000, payableAmount: 100000, shippingCost: 0, discountAmount: 0,
+          status: 'pending', paymentStatus: 'pending', createdAt: '2026-12-10', trackingCode: '', items: [],
+        }], nextCursor: '', hasMore: false, limit: 50 });
+      };
+      (window as any).batch8Fixture.openWorkspace('customer_orders');
+    });
+    await waitText(page, 'دریافت سفارش‌ها انجام نشد.');
+    assert.doesNotMatch(await page.$eval('main', main => main.textContent ?? ''), /هنوز سفارشی در این فروشگاه ندارید/);
+    await clickText(page, 'تلاش دوباره', 'main button');
+    await waitText(page, 'MOBILE-LIST-RECOVERY');
+    assert.doesNotMatch(await page.$eval('main', main => main.textContent ?? ''), /دریافت سفارش‌ها انجام نشد/);
+  });
+});
+
 for (const loseResponse of [false, true]) test(`cart checkout preserves concurrent additions across tabs after ${loseResponse ? 'recovery' : 'registration'}`, async () => {
   await visit('/?access-fixture-role=customer&access-fixture-caps=customer', 390, async page => {
     await page.waitForFunction(() => {

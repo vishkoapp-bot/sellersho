@@ -275,6 +275,7 @@ type orderNotifyCtx struct {
 	StoreOwnerID     string
 	SupplierOwnerIDs []string
 	Status           string
+	PaymentStatus    string
 	PayableAmount    int64
 }
 
@@ -282,7 +283,7 @@ func loadOrderNotifyCtx(ctx context.Context, db *sql.DB, orderIDOrNumber string)
 	var o orderNotifyCtx
 	var customer sql.NullString
 	var store sql.NullString
-	if err := db.QueryRowContext(ctx, `SELECT id, order_number, customer_user_id, store_id, status, COALESCE(payable_amount, 0) FROM orders WHERE id = $1 OR order_number = $1`, orderIDOrNumber).Scan(&o.OrderID, &o.OrderNumber, &customer, &store, &o.Status, &o.PayableAmount); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT id, order_number, customer_user_id, store_id, status, COALESCE(payment_status, ''), COALESCE(payable_amount, 0) FROM orders WHERE id = $1 OR order_number = $1`, orderIDOrNumber).Scan(&o.OrderID, &o.OrderNumber, &customer, &store, &o.Status, &o.PaymentStatus, &o.PayableAmount); err != nil {
 		return nil, err
 	}
 	o.CustomerID = customer.String
@@ -339,10 +340,18 @@ func notifyOrderPlaced(ctx context.Context, db *sql.DB, orderID string) {
 		return
 	}
 	title := fmt.Sprintf("سفارش جدید %s ثبت شد", o.OrderNumber)
-	body := fmt.Sprintf("سفارش %s در فروشگاه شما ثبت شد. برای آماده‌سازی و ارسال، به بخش سفارش‌ها بروید.", o.OrderNumber)
+	body := fmt.Sprintf("سفارش %s ثبت شد.", o.OrderNumber)
+	switch {
+	case o.Status == "cancelled":
+		body += " این سفارش لغو شده است."
+	case o.PaymentStatus == "paid":
+		body += " برای آماده‌سازی و ارسال، به بخش سفارش‌ها بروید."
+	case o.PaymentStatus == "pending":
+		body += " در انتظار پرداخت است. پس از تأیید پرداخت، آماده‌سازی را شروع کنید."
+	}
 	notifyManyBestEffort(ctx, db, o.SupplierOwnerIDs, NotifKindOrderPlaced, title, body, o.payload("order_placed"), "order_placed_supplier")
 	if o.StoreOwnerID != "" && !o.storeOwnerAlreadyNotified() {
-		notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindOrderPlaced, title, fmt.Sprintf("سفارش %s در فروشگاه شما ثبت شد.", o.OrderNumber), o.payload("order_placed"), "order_placed_store")
+		notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindOrderPlaced, title, body, o.payload("order_placed"), "order_placed_store")
 	}
 }
 
@@ -376,8 +385,8 @@ func notifyPaymentFailed(ctx context.Context, db *sql.DB, orderID string) {
 		return
 	}
 	notifyBestEffort(ctx, db, o.CustomerID, NotifKindPaymentFailed,
-		fmt.Sprintf("پرداخت سفارش %s ناموفق بود", o.OrderNumber),
-		fmt.Sprintf("پرداخت سفارش %s توسط درگاه تایید نشد و مبلغی از حساب شما کسر نشده است. می‌توانید دوباره برای پرداخت اقدام کنید.", o.OrderNumber),
+		fmt.Sprintf("پرداخت سفارش %s تأیید نشد", o.OrderNumber),
+		"وضعیت سفارش را در «سفارش‌های من» بررسی کنید. اگر مبلغی از حساب شما کسر شده، شمارهٔ سفارش را به پشتیبانی اعلام کنید.",
 		o.payload("payment_failed"), "payment_failed")
 }
 

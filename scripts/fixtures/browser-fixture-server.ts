@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { build } from 'esbuild';
 
-export async function startBrowserFixture(entryPoint: string) {
+export async function startBrowserFixture(entryPoint: string, { development = false } = {}) {
   const { outputFiles } = await build({
     entryPoints: [entryPoint],
     write: false,
@@ -10,7 +10,10 @@ export async function startBrowserFixture(entryPoint: string) {
     format: 'iife',
     jsx: 'automatic',
     loader: { '.css': 'empty' },
-    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{"VITE_USE_MOCK":"false"}' },
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      'import.meta.env': JSON.stringify({ VITE_USE_MOCK: 'false', DEV: development }),
+    },
   });
   const server = createServer((request, response) => {
     if (request.url === '/browser-fixture.js') {

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useRef, ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useState, useEffect, useLayoutEffect, useRef, ReactNode } from 'react';
 import { Order, CartItem, Store, Product } from '../types';
 import { BackendOrderDto, DisputeDeliveryResponse, orderApi } from '../services/orderApi';
 import { stageAddressSelection, takeStagedAddressSelection } from '../services/addressApi';
@@ -38,6 +38,7 @@ export interface OrderContextType {
   checkoutAttempt: CheckoutAttempt | null;
   recoverCheckout: (options?: { settleCart?: boolean }) => Promise<Order | null>;
   startNewCheckout: (options?: { attemptId?: string; dismissCompleted?: boolean }) => Promise<Order | null>;
+  orderListStatus: 'loading' | 'ready' | 'error';
   fetchMyOrders: () => Promise<Order[]>; // returns the fresh list so callers can check post-refetch state
   trackOrder: (trackingCode: string, store: Pick<Store, 'id' | 'slug'>, signal?: AbortSignal) => Promise<Order | null>;
   confirmOrderDelivery: (orderId: string) => Promise<void>;
@@ -180,11 +181,11 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const cart = useOptionalCart();
   const { currentUser, authToken, isSessionReady } = useAuth();
   const mounted = useRef(true);
-  const captureSession = () => {
+  const captureSession = useCallback(() => {
     const generation = tokenStore.getGeneration();
     const credential = authToken;
     return () => mounted.current && generation === tokenStore.getGeneration() && credential === tokenStore.getToken();
-  };
+  }, [authToken]);
   useLayoutEffect(() => {
     mounted.current = true;
     stageAddressSelection(null);
@@ -233,23 +234,34 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   };
   const ordersRef = useRef<Order[]>(orders);
   useEffect(() => { ordersRef.current = orders; }, [orders]);
+  const [orderListStatus, setOrderListStatus] = useState<OrderContextType['orderListStatus']>('loading');
+  const orderListRequest = useRef(0);
 
-  const fetchMyOrders = async (): Promise<Order[]> => {
+  const hasOrderSession = Boolean(currentUser?.id && authToken);
+  const fetchMyOrders = useCallback(async (): Promise<Order[]> => {
     const isCurrent = captureSession();
-    if (!isCurrent() || !isSessionReady || !currentUser?.id || !authToken) return [];
-    if (isMockMode()) return ordersRef.current;
+    if (!isCurrent() || !isSessionReady) return [];
+    if (!hasOrderSession || isMockMode()) {
+      setOrderListStatus('ready');
+      return ordersRef.current;
+    }
+    const request = ++orderListRequest.current;
+    setOrderListStatus('loading');
     try {
       const data = await orderApi.getCustomerOrders();
       if (!isCurrent()) return [];
-      const mapped = (data || []).map(mapBackendOrder);
+      if (request !== orderListRequest.current) return ordersRef.current;
+      const mapped = data.map(mapBackendOrder);
+      ordersRef.current = mapped;
       setOrders(mapped);
+      setOrderListStatus('ready');
       return mapped;
-    } catch (err: any) {
+    } catch {
       if (!isCurrent()) return [];
-      console.warn('Failed to fetch orders:', err.message);
+      if (request === orderListRequest.current) setOrderListStatus('error');
       return ordersRef.current;
     }
-  };
+  }, [captureSession, hasOrderSession, isSessionReady]);
 
   const rememberRecovered = async (a: Awaited<ReturnType<typeof orderApi.getCheckoutAttempt>>, attempt: CheckoutAttempt, isCurrent: () => boolean, settleCart = false): Promise<Order|null> => {
     if (!isCurrent()) throw new Error('Session changed during order request');
@@ -623,7 +635,7 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setIsTrackingModalOpen,
     placeOrder,
     checkoutAttempt, recoverCheckout, startNewCheckout,
-    fetchMyOrders,
+    orderListStatus, fetchMyOrders,
     trackOrder,
     confirmOrderDelivery,
     disputeOrderDelivery,

@@ -50,7 +50,7 @@ export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClo
           <div>
             <h3 className="text-xl font-black text-[var(--checkout-ink,_#172d26)]">{recovered ? 'سفارش قبلی بازیابی شد' : 'سفارش شما ثبت شد'}</h3>
             {awaitingPayment && <div className="mt-1 flex items-center gap-1 text-sm font-semibold text-amber-900"><span>در انتظار پرداخت</span>
-              <HelpExplainer text={`برای پیگیری، شمارهٔ سفارش ${order.orderNumber} را اعلام کنید. سفارش پرداخت‌نشده را می‌توانید از بخش «سفارش‌های من» لغو کنید.`} />
+              <HelpExplainer text={`- برای پیگیری با پشتیبانی، شمارهٔ سفارش ${order.orderNumber} را اعلام کنید.\n- وضعیت یا امکان لغو سفارش پرداخت‌نشده را در «سفارش‌های من» ببینید.`} />
             </div>}
             {paymentFailed && <p className="mt-1 text-sm font-semibold text-rose-800">پرداخت ناموفق</p>}
             {paymentConfirmed && <p className="mt-1 text-sm font-semibold text-emerald-800">پرداخت تأیید شد</p>}

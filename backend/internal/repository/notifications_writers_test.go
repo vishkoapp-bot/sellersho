@@ -536,6 +536,16 @@ func TestNotifyOrderPlacedAndPaymentConfirmed(t *testing.T) {
 	customerID, storeOwnerID, supplierOwnerID, _, _, _, _, _ := seedNotifyOrderWorld(t, db)
 	seedNotifyOrder(t, db, "ord-1", "ORD-1", customerID, "processing", "pending")
 	notifyOrderPlaced(ctx, db, "ord-1")
+	var unpaidNotice string
+	if err := db.QueryRow(`SELECT body FROM notification_outbox WHERE kind='order_placed' AND recipient_user_id=$1`, supplierOwnerID).Scan(&unpaidNotice); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(unpaidNotice, "در انتظار پرداخت") || strings.Contains(unpaidNotice, "برای آماده‌سازی") {
+		t.Errorf("unpaid order prompted fulfillment: %q", unpaidNotice)
+	}
+	if _, err := db.Exec(`UPDATE orders SET payment_status='paid' WHERE id='ord-1'`); err != nil {
+		t.Fatal(err)
+	}
 	notifyPaymentConfirmed(ctx, db, "ord-1")
 	kinds := outboxKinds(t, db)
 	if len(kinds["order_placed"]) != 2 || len(kinds["payment_confirmed"]) != 2 {
@@ -736,6 +746,14 @@ func TestRecordPaymentFailureNotifiesCustomer(t *testing.T) {
 	kinds := outboxKinds(t, db)
 	if len(kinds["payment_failed"]) != 1 || kinds["payment_failed"][0] != customerID {
 		t.Fatalf("payment_failed = %v, want customer %s", kinds["payment_failed"], customerID)
+	}
+	var failureNotice string
+	if err := db.QueryRow(`SELECT body FROM notification_outbox WHERE kind='payment_failed' AND recipient_user_id=$1`, customerID).Scan(&failureNotice); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(failureNotice, "سفارش‌های من") || !strings.Contains(failureNotice, "پشتیبانی") ||
+		strings.Contains(failureNotice, "کسر نشده") || strings.Contains(failureNotice, "دوباره برای پرداخت") {
+		t.Errorf("failed payment notice gave misleading instructions: %q", failureNotice)
 	}
 	// Idempotent: a second failure record writes no duplicate row.
 	if err := repo.RecordPaymentFailure(ctx, "tok-2"); err != nil {

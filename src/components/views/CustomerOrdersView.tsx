@@ -54,11 +54,10 @@ export const CustomerOrdersView: React.FC<{
 }> = ({ onBack, accountSection, onAccountSectionChange }) => {
   const { currentStore, routeStoreSlug, openCatalogCategory, setTrackingOrder, setIsTrackingModalOpen, formatPrice, toPersianDigits, confirmOrderDelivery, disputeOrderDelivery, busyOrderId } = useStore();
   const { success, error: toastError } = useToast();
-  const { orders, fetchMyOrders } = useOrders();
+  const { orders, orderListStatus, fetchMyOrders } = useOrders();
   const central = !routeStoreSlug && currentStore?.ownerType !== 'dropshipper';
   const [standaloneReturns, setShowReturns] = useState(() => typeof window !== 'undefined' && window.location.hash === '#returns');
   const showReturns = accountSection ? accountSection === 'returns' : standaloneReturns;
-  const [loading, setLoading] = useState(true);
   const storeId = currentStore?.id;
   const fetchReturnsPage = useCallback((cursor: string, signal: AbortSignal) =>
     storeId ? orderApi.getMyReturnsPage(storeId, cursor, signal) : Promise.resolve({ items: [], nextCursor: '' }),
@@ -100,13 +99,13 @@ export const CustomerOrdersView: React.FC<{
   const [cancellationResults, setCancellationResults] = useState<Record<string,OrderRefundSummary>>({});
 
   useEffect(() => {
-    let active = true;
-    fetchMyOrders().finally(() => { if (active) setLoading(false); });
+    void fetchMyOrders();
+  }, [fetchMyOrders]);
+  useEffect(() => {
     const syncSection = () => setShowReturns(window.location.hash === '#returns');
     window.addEventListener('popstate', syncSection);
     window.addEventListener('hashchange', syncSection);
     return () => {
-      active = false;
       ++returnQuoteSeq.current;
       window.removeEventListener('popstate', syncSection);
       window.removeEventListener('hashchange', syncSection);
@@ -415,6 +414,16 @@ export const CustomerOrdersView: React.FC<{
         </section>
       ) : (
       <>
+        {orderListStatus === 'error' && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white px-4 py-3">
+            <p role="alert" className="text-sm font-bold text-rose-800">
+              {storeOrders.length > 0 ? 'به‌روزرسانی سفارش‌ها انجام نشد. آخرین اطلاعات دریافتی را می‌بینید.' : 'دریافت سفارش‌ها انجام نشد.'}
+            </p>
+            <button type="button" onClick={() => void fetchMyOrders()} className="min-h-11 rounded-lg border border-[var(--account-line)] px-3 text-sm font-bold text-[var(--account-accent)] hover:bg-[var(--account-soft)]">
+              تلاش دوباره
+            </button>
+          </div>
+        )}
         {storeOrders.length > 0 && (
           <div aria-label="فیلتر وضعیت سفارش" className="mb-4 flex flex-wrap items-center gap-2">
             {visibleFilters.map((entry) => (
@@ -426,9 +435,9 @@ export const CustomerOrdersView: React.FC<{
           </div>
         )}
         <div className={`grid gap-3 ${central ? 'lg:grid-cols-2 lg:gap-4' : ''}`}>
-        {loading && filtered.length === 0 ? (
+        {orderListStatus === 'loading' && storeOrders.length === 0 ? (
           <p role="status" className="col-span-full rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white p-5 text-sm text-slate-700">در حال دریافت سفارش‌ها…</p>
-        ) : filtered.length === 0 ? (
+        ) : orderListStatus === 'error' && storeOrders.length === 0 ? null : filtered.length === 0 ? (
           <div className="col-span-full rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white p-6 text-center sm:p-9">
             <Package className="mx-auto mb-3 size-8 text-[var(--account-accent)]" aria-hidden="true" />
             <h2 className="font-extrabold">{filter === 'all' ? 'هنوز سفارشی در این فروشگاه ندارید' : 'سفارشی در این وضعیت یافت نشد'}</h2>

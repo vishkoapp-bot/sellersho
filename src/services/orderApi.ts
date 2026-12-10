@@ -319,9 +319,12 @@ export const orderApi = {
 
   getCustomerOrders: async (phone?: string): Promise<BackendOrderDto[]> => {
     const qs = phone ? `?phone=${encodeURIComponent(phone)}` : '';
-    return apiRequest<BackendOrderDto[]>(`/orders${qs}`, {
+    const data = await apiRequest<{ orders: BackendOrderDto[] } | BackendOrderDto[]>(`/orders${qs}`, {
       method: 'GET',
       auth: true,
     });
+    const orders = Array.isArray(data) ? data : data?.orders;
+    if (!Array.isArray(orders)) throw new Error('دریافت سفارش‌ها انجام نشد.');
+    return orders;
   },
 };

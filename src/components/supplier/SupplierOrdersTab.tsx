@@ -112,6 +112,7 @@ async function readShipmentStatus(order: SupplierOrder): Promise<SupplierShipmen
 
 const shippingFieldClass = 'min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-brand';
 const tapinReconciliationMessage = 'نتیجهٔ ثبت مرسوله در تاپین مشخص نیست. وضعیت مرسوله را در پنل تاپین بررسی کن و برای ادامه با پشتیبانی هماهنگ کن.';
+const labelExtensions = new Map([['application/pdf', 'pdf'], ['text/html', 'html'], ['image/png', 'png'], ['image/jpeg', 'jpg']]);
 
 export function directOrderChip(status: string) {
   if (status === 'delivered' || status === 'delivered_confirmed') {
@@ -243,6 +244,8 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   const [tapinBoxId, setTapinBoxId] = useState('');
   const [tapinTracking, setTapinTracking] = useState('');
   const [labelShipmentId, setLabelShipmentId] = useState<string | null>(null);
+  const [labelIssue, setLabelIssue] = useState<{ shipmentId: string; message: string } | null>(null);
+  const downloadingLabel = useRef(false);
 
   // Settings indicate that credentials were saved. A supplier explicitly
   // checks current Tipax access before choosing Tapin for this shipment.
@@ -300,23 +303,36 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     }
   };
 
-  const downloadTapinLabel = async (shipmentId: string) => {
-    if (labelShipmentId) return;
+  const downloadTapinLabel = async (shipmentId: string, tracking: string) => {
+    if (downloadingLabel.current) return;
+    downloadingLabel.current = true;
+    const generation = tokenStore.getGeneration();
+    const isCurrent = () => mounted.current && tokenStore.getGeneration() === generation;
     setLabelShipmentId(shipmentId);
+    setLabelIssue(null);
     try {
       const blob = await supplierApi.getTapinLabel(shipmentId);
+      if (!isCurrent()) return;
+      const extension = labelExtensions.get(blob.type.split(';', 1)[0]);
+      if (!extension || !blob.size) {
+        setLabelIssue({ shipmentId, message: 'تاپین فایل برچسب معتبر برنگرداند. دوباره تلاش کن.' });
+        return;
+      }
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      const extension = blob.type.includes('pdf') ? '.pdf' : blob.type.includes('html') ? '.html' : '';
-      link.download = `tapin-label${extension}`;
+      const code = tracking.replace(/[^\w-]/g, '-').slice(0, 64);
+      link.download = `tapin-label-${code}.${extension}`;
       document.body.appendChild(link);
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch (err: any) {
-      error(err?.message || 'دریافت برچسب از تاپین انجام نشد.');
+    } catch (cause) {
+      if (isCurrent()) {
+        setLabelIssue({ shipmentId, message: cause instanceof ApiError ? cause.message : 'دریافت برچسب از تاپین انجام نشد.' });
+      }
     } finally {
+      downloadingLabel.current = false;
       setLabelShipmentId(null);
     }
   };
@@ -796,13 +812,14 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                     <span>شرکت حمل: {ord.carrier || 'پست پیشتاز'}</span>
                     <span>کد رهگیری: <bdi dir="ltr" className="break-all font-bold">{ord.trackingNumber}</bdi></span>
                     {ord.carrier === 'tapin-tipax' && (
-                      <button type="button" disabled={!!labelShipmentId} onClick={() => void downloadTapinLabel(ord.id)}
+                      <button type="button" disabled={!!labelShipmentId} onClick={() => void downloadTapinLabel(ord.id, ord.trackingNumber || '')}
                         className="min-h-11 rounded-lg border border-brand-border bg-white px-3 font-bold disabled:opacity-50">
                         {labelShipmentId === ord.id ? 'در حال دریافت…' : 'دانلود برچسب تاپین'}
                       </button>
                     )}
                   </div>
                 )}
+                {labelIssue?.shipmentId === ord.id && selectedOrder?.id !== ord.id && <p role="alert" className="text-sm text-rose-800">{labelIssue.message}</p>}
 
                 {isReadyOrder(ord.status) && (
                   <div className="space-y-2">
@@ -976,11 +993,12 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
               {tapinTracking && (
                 <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-sm text-emerald-800">
                   <p role="status">کد رهگیری تاپین: <bdi dir="ltr" className="break-all font-bold">{tapinTracking}</bdi></p>
-                  <button type="button" onClick={() => void downloadTapinLabel(selectedOrder.id)} disabled={!!labelShipmentId}
+                  <button type="button" onClick={() => void downloadTapinLabel(selectedOrder.id, tapinTracking)} disabled={!!labelShipmentId}
                     className="flex min-h-11 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white focus-visible:ring-2 focus-visible:ring-emerald-800 disabled:opacity-50">
                     <Printer aria-hidden="true" className="size-4" strokeWidth={1.5} />
                     {labelShipmentId === selectedOrder.id ? 'در حال دریافت…' : 'دانلود برچسب'}
                   </button>
+                  {labelIssue?.shipmentId === selectedOrder.id && <p role="alert" className="text-sm text-rose-800">{labelIssue.message}</p>}
                 </div>
               )}
 

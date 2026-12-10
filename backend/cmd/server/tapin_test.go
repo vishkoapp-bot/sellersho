@@ -114,8 +114,22 @@ func newTapinMock(t *testing.T) *tapinMock {
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"returns": map[string]int{"status": 20}, "entries": map[string]any{"list": list, "total_count": len(list)}})
 		case strings.HasSuffix(r.URL.Path, "/filter/"):
-			fmt.Fprint(w, `{"returns":{"status":20},"entries":{"list":[{"hash_raw":"sample-label"}]}}`)
+			code := "ba219299518ir"
+			if mode == "other-parcel" {
+				code = "ba219299720ir"
+			}
+			fmt.Fprintf(w, `{"returns":{"status":20},"entries":{"list":[{"contract_code":%q,"hash_raw":"sample-label"}]}}`, code)
 		case strings.HasSuffix(r.URL.Path, "/parcel/label/sample-label"):
+			if mode == "not-a-label" {
+				w.Header().Set("Content-Type", "application/pdf")
+				fmt.Fprint(w, `{"error":"fixture-vendor-error"}`)
+				return
+			}
+			if mode == "print-html" {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				fmt.Fprint(w, `<!doctype html><html><body>Fixture parcel label</body></html>`)
+				return
+			}
 			w.Header().Set("Content-Type", "application/pdf")
 			fmt.Fprint(w, "%PDF-1.7\n")
 		default:
@@ -145,6 +159,8 @@ func (m *tapinMock) setMode(pathSuffix, mode string) {
 		"/api/v4/tipax/public/user/order/register/",
 		"/api/v4/tipax/public/user/order/options/",
 		"/api/v4/tipax/public/user/order/get-status/bulk/",
+		"/api/v4/tipax/public/user/order/filter/",
+		"/api/v4/tipax/public/all/order/parcel/label/sample-label",
 		"/api/v2/public/order/post/packing-box/",
 	} {
 		if strings.HasSuffix(p, pathSuffix) {
@@ -1127,6 +1143,48 @@ func TestTapinRecoveryUsesOriginalShopAndReferenceWithoutSendingAnotherParcel(t 
 	registrations, lookups := mock.calls("/register/"), mock.calls("/get-status/bulk/")
 	if len(registrations) != 1 || len(lookups) != 2 || lookups[1]["shop_id"] != originalShop || lookups[1]["manual_ids"].([]any)[0] != registrations[0]["manual_id"] {
 		t.Fatalf("recovery did not reuse the original scope: %d registrations, %d lookups", len(registrations), len(lookups))
+	}
+	label := func(scope context.Context, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/supplier/shipments/"+shipmentID+"/tapin-label", nil).WithContext(scope)
+		w := httptest.NewRecorder()
+		handleSupplierTapinLabel(w, r, scope, shipmentID, rp.supplierRepo, rp.tapinRepo)
+		if w.Code != want {
+			t.Fatalf("parcel label HTTP %d, want %d", w.Code, want)
+		}
+		if w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Body.String(), "fixture-vendor-error") {
+			t.Fatal("parcel response was cacheable or exposed a provider error document")
+		}
+		return w
+	}
+	label(gap14Ctx("other-shop", "customer"), http.StatusNotFound)
+	if _, err := rp.db.Exec(`UPDATE suppliers SET tapin_shop_id='other-shop' WHERE id='sup-tapin'`); err != nil {
+		t.Fatal(err)
+	}
+	label(ctx, http.StatusConflict)
+	if len(mock.calls("/filter/")) != 0 {
+		t.Fatal("label lookup left the original provider store")
+	}
+	if _, err := rp.db.Exec(`UPDATE suppliers SET tapin_shop_id=$1 WHERE id='sup-tapin'`, originalShop); err != nil {
+		t.Fatal(err)
+	}
+	mock.setMode("/filter/", "other-parcel")
+	label(ctx, http.StatusBadGateway)
+	if len(mock.calls("/parcel/label/sample-label")) != 0 {
+		t.Fatal("another parcel's label was fetched")
+	}
+	mock.setMode("/filter/", "")
+	mock.setMode("/parcel/label/sample-label", "not-a-label")
+	label(ctx, http.StatusBadGateway)
+	mock.setMode("/parcel/label/sample-label", "print-html")
+	html := label(ctx, http.StatusOK)
+	if !strings.HasPrefix(html.Header().Get("Content-Disposition"), "attachment") || !strings.Contains(html.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Fatal("HTML label was not delivered as a sandboxed attachment")
+	}
+	mock.setMode("/parcel/label/sample-label", "")
+	pdf := label(ctx, http.StatusOK)
+	if pdf.Header().Get("Content-Type") != "application/pdf" || !strings.HasPrefix(pdf.Body.String(), "%PDF-") {
+		t.Fatal("PDF label was not returned after recovering registration")
 	}
 }
 

@@ -11,6 +11,7 @@ package main
 // The separate read-only Post catalogue does not register shipments.
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -90,14 +91,7 @@ func handleT01AdminSettingsTapinBoxes(w http.ResponseWriter, r *http.Request, db
 // --- Supplier: parcel label -----------------------------------------
 
 // handleSupplierTapinLabel serves GET
-// /api/v1/supplier/shipments/:id/tapin-label. The label itself comes
-// from Tapin: the shipment's contract_code resolves to a hash_raw
-// via the filter method, and the label GET is then proxied +
-// streamed untouched (the guide documents the URL and the hash
-// lookup but not the response format — capture file, NOT-CAPTURED
-// item 2). Only Tipax-registered shipments have a label path; a
-// Post registration (not yet buildable) would answer the explicit
-// stub below.
+// /api/v1/supplier/shipments/:id/tapin-label for a saved Tipax registration.
 func handleSupplierTapinLabel(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -106,6 +100,7 @@ func handleSupplierTapinLabel(
 	supplierRepo *repository.SupplierRepository,
 	tapinRepo *repository.TapinRepository,
 ) {
+	w.Header().Set("Cache-Control", "no-store")
 	supplierID := getSupplierIDFromContext(r, supplierRepo)
 	if claims, ok := ctx.Value(userClaimsKey).(*auth.UserClaims); ok && claims != nil && claims.HasDirectCapability("admin") {
 		if q := r.URL.Query().Get("supplierId"); q != "" {
@@ -113,23 +108,23 @@ func handleSupplierTapinLabel(
 		}
 	}
 	if supplierID == "" {
-		http.Error(w, `{"error":"Supplier scope required"}`, http.StatusForbidden)
+		t01WriteJSON(w, http.StatusForbidden, map[string]string{"error": "دسترسی تأمین‌کننده برقرار نیست."})
 		return
 	}
-	state, err := tapinRepo.GetShipmentTapinStateByID(ctx, supplierID, shipmentID)
+	state, err := tapinRepo.GetShipmentTapinLabelInfo(ctx, supplierID, shipmentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		t01WriteJSON(w, http.StatusNotFound, map[string]string{"error": "مرسوله پیدا نشد."})
+		return
+	}
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	if state == nil {
-		http.Error(w, `{"error":"Shipment not found"}`, http.StatusNotFound)
+	if !state.Registered || state.Service == "" || state.Carrier != "tapin-"+state.Service || strings.TrimSpace(state.TrackingNumber) == "" {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "این مرسوله با تاپین ثبت نشده است."})
 		return
 	}
-	if state.TapinService == "" || state.TrackingNumber == "" {
-		http.Error(w, `{"error":"این مرسوله با تاپین ثبت نشده است."}`, http.StatusBadRequest)
-		return
-	}
-	if state.TapinService != "tipax" {
+	if state.Service != "tipax" {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotImplemented)
 		json.NewEncoder(w).Encode(map[string]interface{}{
@@ -144,49 +139,48 @@ func handleSupplierTapinLabel(
 		return
 	}
 	if !creds.Connected() {
-		http.Error(w, `{"error":"اتصال تاپین تنظیم نشده است."}`, http.StatusBadRequest)
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "اتصال تاپین تنظیم نشده است."})
+		return
+	}
+	if state.ShopID != "" && state.ShopID != creds.ShopID {
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"error": "برای دریافت برچسب، همان فروشگاه تاپینِ زمان ثبت را متصل کنید."})
 		return
 	}
 	client := newTapinClient()
 	hash, err := client.TipaxFilterHashRaw(ctx, creds.Token, creds.ShopID, state.TrackingNumber)
-	if err != nil {
-		writeTapinUpstreamError(w, err)
-		return
-	}
-	if hash == "" {
-		http.Error(w, `{"error":"برچسب این مرسوله از تاپین دریافت نشد."}`, http.StatusBadGateway)
-		return
-	}
-	status, contentType, body, err := client.GetRaw(ctx, creds.Token, tapin.TipaxLabelPath(hash))
-	if err != nil {
-		if writeDependencyOverload(w, err) {
-			return
+	if err != nil || hash == "" {
+		if !writeDependencyOverload(w, err) {
+			t01WriteJSON(w, http.StatusBadGateway, map[string]string{"error": "برچسب این مرسوله از تاپین دریافت نشد."})
 		}
-		http.Error(w, `{"error":"`+tapinMsgUnreachable+`"}`, http.StatusBadGateway)
 		return
 	}
-	if contentType == "" {
-		contentType = "application/octet-stream"
+	status, _, body, err := client.GetRaw(ctx, creds.Token, tapin.TipaxLabelPath(hash))
+	if err != nil || status != http.StatusOK {
+		if !writeDependencyOverload(w, err) {
+			t01WriteJSON(w, http.StatusBadGateway, map[string]string{"error": "دریافت فایل برچسب از تاپین انجام نشد."})
+		}
+		return
+	}
+	contentType := http.DetectContentType(bytes.TrimPrefix(body, []byte{0xef, 0xbb, 0xbf}))
+	var extension string
+	switch contentType {
+	case "application/pdf":
+		extension = "pdf"
+	case "text/html; charset=utf-8":
+		extension = "html"
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'")
+	case "image/png":
+		extension = "png"
+	case "image/jpeg":
+		extension = "jpg"
+	default:
+		t01WriteJSON(w, http.StatusBadGateway, map[string]string{"error": "تاپین فایل برچسب معتبر برنگرداند."})
+		return
 	}
 	w.Header().Set("Content-Type", contentType)
-	w.WriteHeader(status)
+	w.Header().Set("Content-Disposition", `attachment; filename="tapin-label.`+extension+`"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write(body)
-}
-
-// writeTapinUpstreamError renders a Tapin call failure: an envelope
-// failure surfaces its upstream Persian message verbatim (502); a
-// transport failure surfaces the unreachable message (502).
-func writeTapinUpstreamError(w http.ResponseWriter, err error) {
-	if writeDependencyOverload(w, err) {
-		return
-	}
-	var ue *tapin.UpstreamError
-	if errors.As(err, &ue) {
-		body, _ := json.Marshal(map[string]interface{}{"error": ue.Message, "tapinError": true})
-		http.Error(w, string(body), http.StatusBadGateway)
-		return
-	}
-	http.Error(w, `{"error":"`+tapinMsgUnreachable+`"}`, http.StatusBadGateway)
 }
 
 // --- Supplier: ship-with-Tapin registration --------------------------

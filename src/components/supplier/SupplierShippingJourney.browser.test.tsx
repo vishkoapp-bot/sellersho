@@ -222,6 +222,7 @@ test('an uncertain Tapin registration can be checked without sending another par
   let registrations = 0;
   let statusReads = 0;
   let reconciliations = 0;
+  let labelRequests = 0;
   await withSupplierTab('SupplierOrdersTab', async (request, response) => {
     const path = request.url?.split('?')[0].replace('/api/v1/supplier', '');
     if (path === '/orders') response.end(JSON.stringify({ orders: [shipment] }));
@@ -239,6 +240,14 @@ test('an uncertain Tapin registration can be checked without sending another par
       reconciliations++;
       Object.assign(shipment, { status: 'ready', carrier: 'tapin-tipax', trackingNumber: 'BA219299518IR', tapin: 'registered' });
       response.end(JSON.stringify(shipment));
+    } else if (path === '/shipments/tapin-shipment/tapin-label' && request.method === 'GET') {
+      labelRequests++;
+      if (labelRequests === 1) {
+        response.end(JSON.stringify({ error: 'برچسب در دسترس نیست.' }));
+      } else {
+        response.setHeader('Content-Type', 'application/pdf');
+        response.end('%PDF-1.7\n');
+      }
     } else response.end('{}');
   }, async page => {
     await page.setViewport({ width: 360, height: 780, isMobile: true, hasTouch: true });
@@ -256,6 +265,22 @@ test('an uncertain Tapin registration can be checked without sending another par
     assert.equal(registrations, 1);
     assert.equal(statusReads, 1);
     assert.equal(reconciliations, 1);
+    await page.evaluate(() => {
+      const downloads: string[] = [];
+      (window as Window & { fixtureLabelDownloads?: string[] }).fixtureLabelDownloads = downloads;
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.href.startsWith('blob:')) downloads.push(this.download);
+        else click.call(this);
+      };
+    });
+    await click(page, 'دانلود برچسب');
+    await page.waitForFunction(() => document.querySelector('dialog[open] [role="alert"]')?.textContent?.includes('فایل برچسب معتبر'));
+    assert.deepEqual(await page.evaluate(() => (window as Window & { fixtureLabelDownloads?: string[] }).fixtureLabelDownloads), []);
+    await click(page, 'دانلود برچسب');
+    await page.waitForFunction(() => (window as Window & { fixtureLabelDownloads?: string[] }).fixtureLabelDownloads?.includes('tapin-label-BA219299518IR.pdf'));
+    assert.equal(labelRequests, 2);
+    assert.equal(registrations, 1);
     await click(page, 'بستن');
     assert.match(await page.$eval('article', item => item.textContent ?? ''), /آماده به ارسال/);
   });

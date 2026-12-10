@@ -489,10 +489,13 @@ func (c *Client) TipaxLookupReadyRegistration(ctx context.Context, token, shopID
 	return &TipaxReadyRegistration{ContractCode: tracking, Status: *row.Status}, nil
 }
 
-// TipaxFilterHashRaw looks up an order's label hash_raw via the
-// filter method (guide pp.20, 30–31), matching by contract_code.
-// Returns "" when no entry carries a hash.
+// TipaxFilterHashRaw returns a label identifier only when the filter response
+// identifies exactly one parcel with the requested contract code (guide p.31).
 func (c *Client) TipaxFilterHashRaw(ctx context.Context, token, shopID, contractCode string) (string, error) {
+	contractCode = strings.TrimSpace(contractCode)
+	if strings.TrimSpace(shopID) == "" || contractCode == "" {
+		return "", errors.New("tapin: shop and parcel contract code required")
+	}
 	entries, err := c.Call(ctx, token, "/api/v4/tipax/public/user/order/filter/", map[string]interface{}{
 		"shop_id":       shopID,
 		"contract_code": contractCode,
@@ -502,46 +505,52 @@ func (c *Client) TipaxFilterHashRaw(ctx context.Context, token, shopID, contract
 	if err != nil {
 		return "", err
 	}
-	return ExtractHashRaw(entries), nil
+	return matchedTipaxLabelHash(entries, contractCode), nil
 }
 
-// ExtractHashRaw pulls hash_raw out of a filter entries payload. The
-// guide's example shows a single order object; a list shape is
-// handled too (capture file, NOT-CAPTURED item 3 — parse
-// defensively, take the first hash found).
-func ExtractHashRaw(entries json.RawMessage) string {
-	if len(entries) == 0 {
+func matchedTipaxLabelHash(entries json.RawMessage, contractCode string) string {
+	type parcel struct {
+		ContractCode string `json:"contract_code"`
+		HashRaw      string `json:"hash_raw"`
+	}
+	var response struct {
+		parcel
+		List       []parcel `json:"list"`
+		TotalCount *int     `json:"total_count"`
+		TotalPages int      `json:"total_pages"`
+	}
+	var parcels []parcel
+	if err := json.Unmarshal(entries, &response); err == nil {
+		if (response.TotalCount != nil && *response.TotalCount != 1) || response.TotalPages > 1 {
+			return ""
+		}
+		parcels = response.List
+		if parcels == nil {
+			parcels = []parcel{response.parcel}
+		}
+	} else if err := json.Unmarshal(entries, &parcels); err != nil {
 		return ""
 	}
-	var single struct {
-		HashRaw string `json:"hash_raw"`
+	var match *parcel
+	for i := range parcels {
+		if !strings.EqualFold(strings.TrimSpace(parcels[i].ContractCode), contractCode) {
+			continue
+		}
+		if match != nil {
+			return ""
+		}
+		match = &parcels[i]
 	}
-	if err := json.Unmarshal(entries, &single); err == nil && single.HashRaw != "" {
-		return single.HashRaw
+	if match == nil || match.HashRaw == "" || len(match.HashRaw) > 128 {
+		return ""
 	}
-	var list []struct {
-		HashRaw string `json:"hash_raw"`
-	}
-	if err := json.Unmarshal(entries, &list); err == nil {
-		for _, item := range list {
-			if item.HashRaw != "" {
-				return item.HashRaw
-			}
+	// The opaque identifier occupies one path segment of the parcel endpoint.
+	for _, r := range match.HashRaw {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_' {
+			return ""
 		}
 	}
-	var wrapped struct {
-		List []struct {
-			HashRaw string `json:"hash_raw"`
-		} `json:"list"`
-	}
-	if err := json.Unmarshal(entries, &wrapped); err == nil {
-		for _, item := range wrapped.List {
-			if item.HashRaw != "" {
-				return item.HashRaw
-			}
-		}
-	}
-	return ""
+	return match.HashRaw
 }
 
 // TipaxLabelPath builds the parcel-label path (guide pp.20, 31).

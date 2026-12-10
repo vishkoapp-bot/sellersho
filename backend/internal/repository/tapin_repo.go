@@ -576,14 +576,18 @@ func (r *TapinRepository) GetShipmentTapinState(ctx context.Context, supplierID,
 	return scanTapinState(row)
 }
 
-// GetShipmentTapinStateByID loads a shipment by its own id (label
-// endpoint), scoped to the owning supplier.
-func (r *TapinRepository) GetShipmentTapinStateByID(ctx context.Context, supplierID, shipmentID string) (*ShipmentTapinState, error) {
-	row := r.db.QueryRowContext(ctx, `
-		SELECT `+tapinStateColumns+`
-		FROM supplier_shipments
-		WHERE id = $1 AND supplier_id = $2`, shipmentID, supplierID)
-	return scanTapinState(row)
+type ShipmentTapinLabelInfo struct {
+	Service, Carrier, TrackingNumber, ShopID string
+	Registered                               bool
+}
+
+func (r *TapinRepository) GetShipmentTapinLabelInfo(ctx context.Context, supplierID, shipmentID string) (ShipmentTapinLabelInfo, error) {
+	var info ShipmentTapinLabelInfo
+	err := r.db.QueryRowContext(ctx, `SELECT COALESCE(tapin_service,''), COALESCE(carrier,''), COALESCE(tracking_number,''),
+		COALESCE(tapin_register_attempt->>'shopId',''), tapin_registered_at IS NOT NULL
+		FROM supplier_shipments WHERE id=$1 AND supplier_id=$2`, shipmentID, supplierID).Scan(
+		&info.Service, &info.Carrier, &info.TrackingNumber, &info.ShopID, &info.Registered)
+	return info, err
 }
 
 type TapinRegisterAttempt struct {

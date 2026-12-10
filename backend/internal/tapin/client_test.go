@@ -197,22 +197,28 @@ func TestAuthorizationAcceptsPastedToken(t *testing.T) {
 	}
 }
 
-func TestExtractHashRawShapes(t *testing.T) {
-	// Guide p.31: single order object.
-	if got := ExtractHashRaw(json.RawMessage(`{"uuid":"u","hash_raw":"abc123"}`)); got != "abc123" {
-		t.Fatalf("single: %q", got)
-	}
-	if got := ExtractHashRaw(json.RawMessage(`[{"uuid":"u","hash_raw":"def456"}]`)); got != "def456" {
-		t.Fatalf("list: %q", got)
-	}
-	if got := ExtractHashRaw(json.RawMessage(`{"list":[{"hash_raw":"ghi789"}],"page":1}`)); got != "ghi789" {
-		t.Fatalf("wrapped: %q", got)
-	}
-	if got := ExtractHashRaw(json.RawMessage(`{"uuid":"u"}`)); got != "" {
-		t.Fatalf("missing: %q", got)
-	}
-	if got := ExtractHashRaw(nil); got != "" {
-		t.Fatalf("nil: %q", got)
+func TestTipaxLabelLookupRequiresAnExactBarcode(t *testing.T) {
+	isolateTapinTestBudget(t)
+	const match = `{"contract_code":"ba219299518ir","hash_raw":"right-label"}`
+	const other = `{"contract_code":"ba219299720ir","hash_raw":"other-label"}`
+	for _, tc := range []struct{ name, entries, want string }{
+		{"single", match, "right-label"},
+		{"list", `[` + other + `,` + match + `]`, "right-label"},
+		{"wrapped", `{"list":[` + match + `],"total_count":1}`, "right-label"},
+		{"mismatched", other, ""},
+		{"missing barcode", `{"list":[{"hash_raw":"unknown-label"}]}`, ""},
+		{"empty", `null`, ""},
+		{"duplicate", `[` + match + `,` + match + `]`, ""},
+		{"incomplete listing", `{"list":[` + match + `],"total_count":2}`, ""},
+		{"invalid identifier shape", `{"contract_code":"ba219299518ir","hash_raw":"bad label"}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := fixedServer(t, `{"returns":{"status":20},"entries":`+tc.entries+`}`)
+			got, err := NewClient(srv.URL).TipaxFilterHashRaw(context.Background(), "fixture", "shop", "BA219299518IR")
+			if err != nil || got != tc.want {
+				t.Fatalf("label lookup = %q, %v, want %q", got, err, tc.want)
+			}
+		})
 	}
 }
 

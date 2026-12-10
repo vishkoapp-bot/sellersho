@@ -10,6 +10,7 @@ import (
 )
 
 func TestTipaxLookupReadyRegistrationRequiresAnExactActiveMatch(t *testing.T) {
+	isolateTapinTestBudget(t)
 	const reference = "ORD-42-abcde"
 	const ready = `{"uuid":"3141ee07-c9e4-49d6-b465-2f785e41ab00","manual_id":"` + reference + `","contract_code":"ba219299720ir","status":0}`
 	cases := []struct {

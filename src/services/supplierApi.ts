@@ -546,22 +546,7 @@ export const supplierApi = {
     method: 'POST', auth: true, body: JSON.stringify(service ? { service } : {}), signal,
   }),
   getTapinBoxes: () => apiRequest<{ success: boolean; boxes: TapinBoxDto[]; defaultBoxId: string }>('/supplier/tapin/boxes', { method: 'GET', auth: true }),
-  getTapinLabel: async (shipmentId: string): Promise<Blob> => {
-    const token = tokenStore.getToken();
-    const res = await fetch(`${getApiBase()}/supplier/shipments/${encodeURIComponent(shipmentId)}/tapin-label`, {
-      method: 'GET',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    if (!res.ok) {
-      let message = 'دریافت برچسب از تاپین انجام نشد.';
-      try {
-        const body = await res.json();
-        if (body?.error) message = body.error;
-      } catch { /* non-JSON error body */ }
-      throw new Error(message);
-    }
-    return res.blob();
-  },
+  getTapinLabel: (shipmentId: string) => apiRequest<Blob>(`/supplier/shipments/${encodeURIComponent(shipmentId)}/tapin-label`, { auth: true, responseType: 'blob' }),
   acceptOrder: (orderId: string) => apiRequest<{ success: boolean; status: string }>(`/supplier/orders/${encodeURIComponent(orderId)}/accept`, { method: 'POST', auth: true, body: JSON.stringify({}) }),
   getWarehouseOrders: (page = 1, pageSize = 20, work = 'all') => apiRequest<{ success: boolean; orders: SupplierWarehouseOrderDto[]; total: number; page: number; pageSize: number }>(`/supplier/warehouse-orders?page=${page}&pageSize=${pageSize}${work === 'all' ? '' : '&work=' + encodeURIComponent(work)}`, { method: 'GET', auth: true }),
   getReturns: () => apiRequest<SupplierReturnRequestDto[]>('/supplier/returns', { method:'GET', auth:true }),

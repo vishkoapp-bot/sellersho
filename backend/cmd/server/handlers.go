@@ -1582,11 +1582,12 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 	}
 
 	var req struct {
-		StoreName           string  `json:"storeName"`
-		Slug                string  `json:"slug"`
-		OwnerName           string  `json:"ownerName"`
-		ProfitMarginPercent float64 `json:"profitMarginPercent"`
-		ReferralCode        string  `json:"referralCode"`
+		StoreName               string  `json:"storeName"`
+		Slug                    string  `json:"slug"`
+		OwnerName               string  `json:"ownerName"`
+		ProfitMarginPercent     float64 `json:"profitMarginPercent"`
+		ReferralCode            string  `json:"referralCode"`
+		AcceptedContractVersion *int    `json:"acceptedContractVersion"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -1603,6 +1604,16 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 	if req.StoreName == "" || req.Slug == "" {
 		http.Error(w, `{"error":"Missing required fields"}`, http.StatusBadRequest)
 		return
+	}
+	// Older clients displayed version 2. They may only continue while that
+	// version is current; the repository rejects a stale acknowledgement.
+	acceptedVersion := 2
+	if req.AcceptedContractVersion != nil {
+		acceptedVersion = *req.AcceptedContractVersion
+		if acceptedVersion < 1 {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "نسخهٔ قرارداد را مشخص کنید."})
+			return
+		}
 	}
 
 	cleanSlug, err := repository.NormalizeStoreSlug(req.Slug)
@@ -1637,7 +1648,7 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 		OwnerUserID:           &claims.UserID,
 		ProfitMarginPercent:   req.ProfitMarginPercent,
 		ReferralCode:          uniqueReferralCode,
-		SignedContractVersion: 2,
+		SignedContractVersion: acceptedVersion,
 	}
 	if req.ProfitMarginPercent <= 0 {
 		newStore.ProfitMarginPercent = 12.0
@@ -1657,6 +1668,10 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 	}
 
 	if err := storeRepo.RegisterStore(ctx, &newStore, referrerStoreID); err != nil {
+		if errors.Is(err, repository.ErrSellerContractVersionChanged) {
+			t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "contract_version_changed", "error": "متن جدید قرارداد را بخوانید و دوباره تأیید کنید."})
+			return
+		}
 		var duplicate *pq.Error
 		if errors.As(err, &duplicate) && duplicate.Code == "23505" &&
 			(duplicate.Constraint == "stores_slug_key" || duplicate.Constraint == "store_addresses_pkey") {

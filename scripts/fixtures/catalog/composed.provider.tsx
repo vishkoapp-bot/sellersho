@@ -221,6 +221,8 @@ let rejectInitialProfile = routeParams.has('rejectInitialProfile');
 let resolveInitialProfile: (() => void) | undefined;
 const fixture = {
   registrations: 0,
+  activeSellerContractVersion: 2,
+  sellerContractUnavailable: routeParams.has('seller-contract-unavailable'),
   registrationRequest: undefined as Parameters<typeof storeApi.registerStore>[0] | undefined,
   verifications: 0,
   initialProfilePending: () => resolveInitialProfile !== undefined,
@@ -514,6 +516,13 @@ let fixtureCodes: DiscountCode[] = [];
 window.fetch = async (input, init) => {
   const url = String(input);
   if (!url.includes('/api/')) return nativeFetch(input, init);
+  if (url === '/api/v1/platform/contracts') {
+    if (fixture.sellerContractUnavailable) return Response.json({ error: 'Contract unavailable' }, { status: 503 });
+    return Response.json({
+      sellerContractVersion: fixture.activeSellerContractVersion,
+      sellerContractText: fixture.activeSellerContractVersion === 2 ? 'متن اولیه قرارداد ویترین' : 'متن تازه قرارداد ویترین',
+    });
+  }
   if (routeParams.has('supplier-signup')) {
     if (url === '/api/v1/auth/supplier/register' && init?.method === 'POST') {
       const { phone } = JSON.parse(String(init.body));
@@ -563,6 +572,12 @@ window.fetch = async (input, init) => {
   if (url.endsWith('/stores/register') && init?.method === 'POST') {
     fixture.registrations += 1;
     fixture.registrationRequest = JSON.parse(String(init.body));
+    if (routeParams.has('seller-contract-change')) {
+      if (fixture.registrationRequest?.acceptedContractVersion !== fixture.activeSellerContractVersion) {
+        return Response.json({ code: 'contract_version_changed', error: 'متن جدید قرارداد را بخوانید و دوباره تأیید کنید.' }, { status: 409 });
+      }
+      return Response.json({ ...seller, signedContractVersion: fixture.activeSellerContractVersion }, { status: 201 });
+    }
     return Response.json(seller, { status: 201 });
   }
   if (drp33 === 'workspace' && url.includes('/seller/variant-effective-margins?') && url.includes('workspace=1')) {

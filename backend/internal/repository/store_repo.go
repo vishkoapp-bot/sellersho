@@ -353,6 +353,7 @@ func (r *StoreRepository) GetStoreByReferralCode(ctx context.Context, code strin
 
 // ErrStorePlanLimit indicates that the owner cannot add another store.
 var ErrStorePlanLimit = errors.New("Store limit reached for your plan")
+var ErrSellerContractVersionChanged = errors.New("seller contract version changed")
 
 // RegisterStore enforces the registration quota and commits the store,
 // seller capability and any locked referral bonus together.
@@ -374,6 +375,16 @@ func (r *StoreRepository) createStoreWithBonus(ctx context.Context, s *domain.St
 	planID := s.ActivePlanID
 	var expiry sql.NullTime
 	if register {
+		var currentVersion int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT COALESCE(NULLIF(seller_contract_version, 0), 2)
+			FROM platform_settings WHERE id = 1 FOR SHARE
+		`).Scan(&currentVersion); err != nil {
+			return fmt.Errorf("read seller contract version: %w", err)
+		}
+		if s.SignedContractVersion != currentVersion || currentVersion < 1 {
+			return ErrSellerContractVersionChanged
+		}
 		planID, expiry, err = registrationPlan(ctx, tx, s.OwnerUserID)
 		if err != nil {
 			return err

@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/drup/platform/internal/domain"
@@ -16,7 +17,7 @@ func TestStoreRegistrationCommitsStoreAndCapabilityTogether(t *testing.T) {
 	}
 	store := domain.Store{
 		ID: "store-atomic", Slug: "store-atomic", Name: "Fixture", OwnerName: "Fixture",
-		OwnerUserID: &owner, OwnerType: "dropshipper",
+		OwnerUserID: &owner, OwnerType: "dropshipper", SignedContractVersion: 2,
 	}
 	if _, err := db.ExecContext(ctx, `ALTER TABLE user_capabilities
 		ADD CONSTRAINT fixture_deny_ownership CHECK (source_type <> 'store_ownership')`); err != nil {
@@ -42,5 +43,29 @@ func TestStoreRegistrationCommitsStoreAndCapabilityTogether(t *testing.T) {
 	}
 	if store.ActivePlanID != "trial" {
 		t.Fatalf("expected trial plan for first store, got %q", store.ActivePlanID)
+	}
+}
+
+func TestStoreRegistrationRequiresTheDisplayedContractVersion(t *testing.T) {
+	db, ctx := supplierGapsRepoSetup(t)
+	repo := NewStoreRepository(db)
+	if _, err := db.ExecContext(ctx, `UPDATE platform_settings SET seller_contract_version = 4 WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	owner := uuid.NewString()
+	store := domain.Store{
+		ID: "store-contract", Slug: "store-contract", Name: "Fixture", OwnerName: "Fixture",
+		OwnerUserID: &owner, OwnerType: "dropshipper", SignedContractVersion: 2,
+	}
+	if err := repo.RegisterStore(ctx, &store, ""); !errors.Is(err, ErrSellerContractVersionChanged) {
+		t.Fatalf("outdated acceptance returned %v", err)
+	}
+	store.SignedContractVersion = 4
+	if err := repo.RegisterStore(ctx, &store, ""); err != nil {
+		t.Fatalf("current acceptance returned %v", err)
+	}
+	var signedVersion int
+	if err := db.QueryRowContext(ctx, `SELECT signed_contract_version FROM stores WHERE id = $1`, store.ID).Scan(&signedVersion); err != nil || signedVersion != 4 {
+		t.Fatalf("stored version = %d, err = %v", signedVersion, err)
 	}
 }

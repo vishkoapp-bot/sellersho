@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ExternalLink, Plus, Store as StoreIcon } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
-import { apiRequest, isMockMode } from '../../services/apiClient';
+import { ApiError, isMockMode } from '../../services/apiClient';
 import { sellerNotificationsApi } from '../../services/notificationsApi';
 import { storeApi } from '../../services/storeApi';
 import { newUuid } from '../../services/uuid';
-import type { PlatformContracts, Store } from '../../types';
+import type { Store } from '../../types';
 import { isSellerDashboardTab } from '../../utils/routing';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { PanelWorkspace } from '../common/PanelWorkspace';
@@ -124,37 +124,47 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
   const needsContract = (currentStore.signedContractVersion || 1) < contract.version;
 
   async function refreshContract() {
-    const latest = await apiRequest<Partial<PlatformContracts>>('/platform/contracts', { method: 'GET' });
-    if (!Number.isInteger(latest.sellerContractVersion) || !latest.sellerContractText?.trim()) {
-      throw new Error('متن قرارداد دریافت نشد.');
-    }
-    updateContracts(latest);
+    updateContracts(await storeApi.getSellerContract());
   }
 
-  async function createStore(name: string, slug: string) {
+  async function createStore(name: string, slug: string, acceptedContractVersion: number) {
     if (!canCreateStore) throw new Error('ظرفیت ساخت فروشگاه در اشتراک فعلی تکمیل شده است.');
-    const created = isMockMode() ? {
-      ...currentStore,
-      id: `store-${newUuid()}`,
-      name,
-      slug,
-      activePlanId: 'vip' as const,
-      tagline: '',
-      description: '',
-      totalSales: 0,
-      monthlyRevenueEstimate: 0,
-      activeCategories: [],
-      activeProductIds: [],
-      selectedNicheIds: [],
-      builderConfig: undefined,
-      customDomain: undefined,
-      referralCode: undefined,
-      productPriceOverrides: {},
-      nichePriceOverrides: {},
-    } : await storeApi.registerStore({
-      storeName: name, slug, ownerName: sellerSession?.fullName || currentStore.ownerName,
-      profitMarginPercent: currentStore.profitMarginPercent,
-    });
+    let created: Store;
+    if (isMockMode()) {
+      created = {
+        ...currentStore,
+        id: `store-${newUuid()}`,
+        name,
+        slug,
+        activePlanId: 'vip',
+        tagline: '',
+        description: '',
+        totalSales: 0,
+        monthlyRevenueEstimate: 0,
+        activeCategories: [],
+        activeProductIds: [],
+        selectedNicheIds: [],
+        builderConfig: undefined,
+        customDomain: undefined,
+        referralCode: undefined,
+        productPriceOverrides: {},
+        nichePriceOverrides: {},
+        signedContractVersion: acceptedContractVersion,
+      };
+    } else {
+      try {
+        created = await storeApi.registerStore({
+          storeName: name, slug, ownerName: sellerSession?.fullName || currentStore.ownerName,
+          profitMarginPercent: currentStore.profitMarginPercent, acceptedContractVersion,
+        });
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.body?.code === 'contract_version_changed') {
+          try { await refreshContract(); }
+          catch { updateContracts({ sellerContractText: '' }); }
+        }
+        throw cause;
+      }
+    }
     addStore(created);
     success(`فروشگاه «${created.name}» ساخته شد.`);
   }

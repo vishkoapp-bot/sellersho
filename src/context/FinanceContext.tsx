@@ -232,10 +232,12 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [adjustmentRecords, setAdjustmentRecords] = useState<AdjustmentRecord[]>(INITIAL_ADJUSTMENTS);
   const [disputes, setDisputes] = useState<DisputeRecord[]>(INITIAL_DISPUTES);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
-  const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(INITIAL_PLATFORM_SETTINGS);
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(() => isMockMode() ? INITIAL_PLATFORM_SETTINGS : {
+    ...INITIAL_PLATFORM_SETTINGS,
+    contracts: { ...INITIAL_PLATFORM_SETTINGS.contracts, sellerContractText: '' },
+  });
 
-  // Contracts come from the server (GET /platform/contracts); the INITIAL
-  // values are only a fallback when the request fails or mock mode is on.
+  // Only enable seller consent after fetching the contract text from the server.
   useEffect(() => {
     if (isMockMode()) return;
     apiRequest<{ sellerContractText?: string; sellerContractVersion?: number; supplierContractText?: string; supplierContractVersion?: number }>('/platform/contracts', { method: 'GET' })

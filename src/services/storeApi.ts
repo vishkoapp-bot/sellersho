@@ -20,6 +20,7 @@ export interface RegisterStorePayload {
   ownerName: string;
   profitMarginPercent?: number;
   referralCode?: string;
+  acceptedContractVersion: number;
 }
 
 export interface StorePricingPayload {
@@ -270,6 +271,16 @@ export const storeApi = {
 
   getStoreBySlug: async (slug: string): Promise<Store> => {
     return apiRequest<Store>(`/stores/${encodeURIComponent(slug)}`, { method: 'GET' });
+  },
+
+  getSellerContract: async () => {
+    const result = await apiRequest<{ sellerContractVersion?: number; sellerContractText?: string }>('/platform/contracts');
+    const { sellerContractVersion, sellerContractText } = result;
+    if (typeof sellerContractVersion !== 'number' || !Number.isInteger(sellerContractVersion) ||
+      typeof sellerContractText !== 'string' || !sellerContractText.trim()) {
+      throw new Error('متن قرارداد دریافت نشد.');
+    }
+    return { sellerContractVersion: sellerContractVersion || 2, sellerContractText };
   },
 
   registerStore: async (payload: RegisterStorePayload): Promise<Store> => {

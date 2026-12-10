@@ -3,11 +3,12 @@ import { test } from 'node:test';
 import { batch8Browser, clickText, fillInput, waitText } from '../../scripts/fixtures/catalog/batch8-browser';
 
 const visit = batch8Browser();
-for (const scenario of ['invitation', 'unauthorized', 'store_slug_taken', 'store_plan_limit', 'refresh-failure']) {
+for (const scenario of ['invitation', 'unauthorized', 'store_slug_taken', 'store_plan_limit', 'refresh-failure', 'contract-stale', 'contract-unavailable']) {
   const invited = scenario === 'invitation';
-  const createsStore = invited || scenario === 'refresh-failure';
+  const createsStore = invited || scenario === 'refresh-failure' || scenario.startsWith('contract-');
   test(`seller wizard resumes after login and handles ${scenario}`, async () => {
-    let recipientRoute = '/?holdInitialProfile';
+    const contractCase = scenario === 'contract-stale' ? '&seller-contract-change' : scenario === 'contract-unavailable' ? '&seller-contract-unavailable' : '';
+    let recipientRoute = '/?holdInitialProfile' + contractCase;
     if (invited) {
       await visit('/?panel=seller&tab=referral&seller', 390, async page => {
         const invite = await page.waitForSelector('#seller-referral-link', { visible: true });
@@ -73,6 +74,13 @@ for (const scenario of ['invitation', 'unauthorized', 'store_slug_taken', 'store
       await nextStep();
       await waitText(page, 'مرحله ۳ از ۴');
       await waitText(page, 'SIG-DRP-');
+      if (scenario === 'contract-unavailable') {
+        assert.equal(await page.$eval('[role="dialog"] input[type="checkbox"]', input => (input as HTMLInputElement).disabled), true);
+        assert.equal(await page.evaluate(() => (window as any).batch8Fixture.registrations), 0);
+        await page.evaluate(() => { (window as any).batch8Fixture.sellerContractUnavailable = false; });
+        await clickText(page, 'دریافت متن قرارداد', '[role="dialog"] button');
+        await waitText(page, 'متن اولیه قرارداد ویترین');
+      }
       const signature = () => page.$eval('body', node => node.innerText.match(/SIG-DRP-\d{4}/)?.[0]);
       const code = await signature();
       assert.ok(code);
@@ -82,7 +90,8 @@ for (const scenario of ['invitation', 'unauthorized', 'store_slug_taken', 'store
       await page.evaluate(value => {
         const fixture = (window as any).batch8Fixture;
         if (value === 'refresh-failure') fixture.failRefreshAfterRegistration = true;
-        else if (value !== 'invitation') fixture.rejectRegistration = value === 'unauthorized' ? true : value;
+        else if (value === 'contract-stale') fixture.activeSellerContractVersion = 3;
+        else if (value !== 'invitation' && value !== 'contract-unavailable') fixture.rejectRegistration = value === 'unauthorized' ? true : value;
       }, scenario);
       await page.evaluate(() => {
         const button = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
@@ -100,7 +109,18 @@ for (const scenario of ['invitation', 'unauthorized', 'store_slug_taken', 'store
         await page.waitForSelector('#onboarding-store-slug', { visible: true });
         assert.equal(await page.$eval('#onboarding-store-slug', input => (input as HTMLInputElement).value), 'batch-eight-store');
       }
+      if (scenario === 'contract-stale') {
+        await waitText(page, 'متن تازه قرارداد ویترین');
+        const approval = '[role="dialog"] input[type="checkbox"]';
+        assert.equal(await page.$eval(approval, input => (input as HTMLInputElement).checked), false);
+        assert.equal(await page.evaluate(() => (window as any).batch8Fixture.registrationRequest?.acceptedContractVersion), 2);
+        await page.locator(approval).click();
+        await page.locator('::-p-text(امضای دیجیتال و افتتاح فروشگاه)').click();
+      }
       if (createsStore) await waitText(page, 'با موفقیت افتتاح گردید');
+      if (scenario === 'contract-stale') {
+        assert.equal(await page.evaluate(() => (window as any).batch8Fixture.registrationRequest?.acceptedContractVersion), 3);
+      }
       if (scenario === 'refresh-failure') {
         await waitText(page, 'ویترین ساخته شد');
         await waitText(page, 'مرحله ۴ از ۴');
@@ -113,7 +133,7 @@ for (const scenario of ['invitation', 'unauthorized', 'store_slug_taken', 'store
         assert.equal(ids.filter(id => id === 'fixture-store').length, 1);
         assert.equal(ids.some(id => /^store-\d+$/.test(id)), false);
       }
-      assert.equal(await page.evaluate(() => (window as any).batch8Fixture.registrations), 1);
+      assert.equal(await page.evaluate(() => (window as any).batch8Fixture.registrations), scenario === 'contract-stale' ? 2 : 1);
       const referral = await page.evaluate(() => ({
         submitted: (window as any).batch8Fixture.registrationRequest?.referralCode ?? null,
         shopperStore: localStorage.getItem('sellershow_referral_store'),

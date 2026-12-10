@@ -552,7 +552,7 @@ func run(signalCtx context.Context) (result error) {
 			writeMethodNotAllowed(w)
 			return
 		}
-		handleRegisterStore(w, r, r.Context(), storeRepo, capabilityRepo)
+		handleRegisterStore(w, r, r.Context(), storeRepo)
 	}
 	mux.HandleFunc("/api/v1/stores/register", RequireRoles(jwtService, "customer", "seller", "supplier", "admin")(registerStoreHandler))
 

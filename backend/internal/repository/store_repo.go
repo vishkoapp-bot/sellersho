@@ -354,8 +354,8 @@ func (r *StoreRepository) GetStoreByReferralCode(ctx context.Context, code strin
 // ErrStorePlanLimit indicates that the owner cannot add another store.
 var ErrStorePlanLimit = errors.New("Store limit reached for your plan")
 
-// RegisterStore enforces the existing registration quota and inserts
-// the new store and any locked referral bonus in a single transaction.
+// RegisterStore enforces the registration quota and commits the store,
+// seller capability and any locked referral bonus together.
 func (r *StoreRepository) RegisterStore(ctx context.Context, s *domain.Store, referrerStoreID string) error {
 	return r.createStoreWithBonus(ctx, s, referrerStoreID, true)
 }
@@ -388,6 +388,11 @@ func (r *StoreRepository) createStoreWithBonus(ctx context.Context, s *domain.St
 	}
 	if err := insertStoreWithBonus(ctx, tx, s, referrerStoreID, planID, expiry); err != nil {
 		return err
+	}
+	if register {
+		if err := grantCapability(ctx, tx, *s.OwnerUserID, "seller", "store_ownership", s.ID, nil); err != nil {
+			return fmt.Errorf("grant seller capability: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err

@@ -1574,7 +1574,7 @@ func authorizeStoreRead(w http.ResponseWriter, r *http.Request, jwtService *auth
 	return true
 }
 
-func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Context, storeRepo *repository.StoreRepository, capabilityRepos ...*repository.CapabilityRepository) {
+func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Context, storeRepo *repository.StoreRepository) {
 	w.Header().Set("Content-Type", "application/json")
 	if storeRepo == nil {
 		http.Error(w, `{"error":"Database not initialized"}`, http.StatusInternalServerError)
@@ -1670,13 +1670,6 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 		writeInternalError(w, err)
 		return
 	}
-	if len(capabilityRepos) > 0 && capabilityRepos[0] != nil {
-		if err := capabilityRepos[0].Grant(ctx, claims.UserID, "seller", "store_ownership", newStore.ID, nil); err != nil {
-			writeInternalError(w, err)
-			return
-		}
-	}
-
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(newStore)
 }

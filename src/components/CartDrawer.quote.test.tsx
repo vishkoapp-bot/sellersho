@@ -443,7 +443,7 @@ test('G-12 server mismatch visibly refreshes the charge and is retryable without
   const orderOfCalls: string[] = [];
   const orders: { id: string; quoteId: string }[] = [];
   let abandonCalls = 0;
-  const abandon = async () => { abandonCalls += 1; orderOfCalls.push('abandon'); };
+  const abandon = async () => { abandonCalls += 1; orderOfCalls.push('abandon'); return null; };
   const submitOrder = async (quoteId: string) => {
     orderOfCalls.push('submit');
     const order = { id: `order-${orders.length + 1}`, orderNumber: `N-${orders.length + 1}`, quoteId } as never;

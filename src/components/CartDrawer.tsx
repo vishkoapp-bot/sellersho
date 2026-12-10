@@ -32,14 +32,8 @@ import { isCheckoutCouponError, useCheckoutCoupon } from './useCheckoutCoupon';
 // shippingQuoteId, so a bare retry under the old attempt would throw;
 // this must run as part of recovery, never as a plain resubmit.
 //
-// CHECKOUT-02 fix B2 (recover-before-abandon): if the reclaim submit
-// creates the order but its response is lost, a retry must NOT abandon
-// first — abandoning discards the completed attempt (the server
-// preserves it; startNewCheckout drops the recovered order and clears
-// the local record) and the fresh claim then creates a SECOND order.
-// So the reclaim checks recovery BEFORE abandoning: a recovered order
-// is returned and nothing is abandoned or submitted. Only a null
-// recovery abandons + submits.
+// Check recovery before resetting. The reset response is authoritative if
+// the original request commits after the recovery read.
 //
 // CHECKOUT-02 fix S1: the same guarded reclaim is the route for a
 // CHECKOUT-01 fingerprint-conflict submit — after an input change or
@@ -62,11 +56,12 @@ import { isCheckoutCouponError, useCheckoutCoupon } from './useCheckoutCoupon';
 export interface ReclaimResult {
   order: Order;
   recovered: boolean;
+  recoveredDuringReset?: true;
 }
 
 export async function guardedReclaimSubmit(args: {
   quoteId: string;
-  abandonCheckout: () => Promise<void>;
+  abandonCheckout: () => Promise<Order | null>;
   submitOrder: (quoteId: string) => Promise<Order>;
   recoverCheckout?: () => Promise<Order | null>;
 }): Promise<ReclaimResult> {
@@ -74,14 +69,15 @@ export async function guardedReclaimSubmit(args: {
     const recovered = await args.recoverCheckout();
     if (recovered) return { order: recovered, recovered: true };
   }
-  await args.abandonCheckout();
+  const recovered = await args.abandonCheckout();
+  if (recovered) return { order: recovered, recovered: true, recoveredDuringReset: true };
   const order = await args.submitOrder(args.quoteId);
   return { order, recovered: false };
 }
 
 export async function resubmitAfterMismatch(args: {
   session: QuoteSession;
-  abandonCheckout: () => Promise<void>;
+  abandonCheckout: () => Promise<Order | null>;
   submitOrder: (quoteId: string) => Promise<Order>;
   recoverCheckout?: () => Promise<Order | null>;
 }): Promise<ReclaimResult> {
@@ -117,7 +113,7 @@ export function applyReclaimOutcome(
     onPlaced: (order: Order, recovered: boolean) => void;
   },
 ): void {
-  if (outcome.recovered && opts.clearCartOnRecovery) opts.clearCart();
+  if (outcome.recovered && !outcome.recoveredDuringReset && opts.clearCartOnRecovery) opts.clearCart();
   opts.onPlaced(outcome.order, outcome.recovered);
 }
 
@@ -686,6 +682,7 @@ export const CartDrawer: React.FC = () => {
       }
       return placeOrder(customerInfo, paymentMethod, coupon.quote?.code, qid);
     };
+    const abandonCheckout = () => startNewCheckout({ attemptId: checkoutAttempt?.id });
     try {
       // CHECKOUT-02 (G-12/Q2): a resubmit after an acknowledged
       // mismatch goes through abandon-and-reclaim, never a bare retry
@@ -700,11 +697,11 @@ export const CartDrawer: React.FC = () => {
       // cart (StoreContext.tsx:1562-1565, wrapper `if (!direct)`)
       // — so the recovery clear is gated on !isDirectBuy.
       if (mismatch?.acknowledged) {
-        const outcome = await resubmitAfterMismatch({ session: quoteSession, abandonCheckout: startNewCheckout, submitOrder: submitWithQuote, recoverCheckout });
+        const outcome = await resubmitAfterMismatch({ session: quoteSession, abandonCheckout, submitOrder: submitWithQuote, recoverCheckout });
         applyReclaimOutcome(outcome, {
           clearCartOnRecovery: !isDirectBuy,
           clearCart,
-          onPlaced: (order) => handleOrderPlaced(order),
+          onPlaced: (order) => handleOrderPlaced(order, outcome.recoveredDuringReset),
         });
       } else {
         const order = await submitWithQuote(quoteId);
@@ -743,7 +740,7 @@ export const CartDrawer: React.FC = () => {
           return;
         }
         try {
-          const reclaimed = await guardedReclaimSubmit({ quoteId: reclaimQuoteId, abandonCheckout: startNewCheckout, submitOrder: submitWithQuote, recoverCheckout });
+          const reclaimed = await guardedReclaimSubmit({ quoteId: reclaimQuoteId, abandonCheckout, submitOrder: submitWithQuote, recoverCheckout });
           // CHECKOUT-02 fix S2/S3: a recovered order here is the
           // EARLIER order (different payload by construction) — the
           // distinct copy applies and the cart is KEPT (the new
@@ -882,7 +879,14 @@ export const CartDrawer: React.FC = () => {
                 }}>بازیابی سفارش قبلی</button>
                 <button type="button" disabled={orderBusy} className="min-h-11 font-bold underline disabled:opacity-50" onClick={async () => {
                   try {
-                    await startNewCheckout();
+                    const recovered = await startNewCheckout({
+                      attemptId: checkoutAttempt.id,
+                      dismissCompleted: checkoutAttempt.state === 'completed',
+                    });
+                    if (recovered) {
+                      toastSuccess(`سفارش ${recovered.orderNumber} قبلاً ثبت شده و بازیابی شد.`);
+                      return;
+                    }
                     setReceipt(null);
                     if (!isDirectBuy) setCheckoutStep('cart');
                     toastSuccess('می‌توانید سفارش تازه‌ای ثبت کنید.');

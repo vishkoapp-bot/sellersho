@@ -34,7 +34,7 @@ export interface OrderContextType {
   placeOrder: (params: CreateOrderParams) => Promise<Order>;
   checkoutAttempt: CheckoutAttempt | null;
   recoverCheckout: () => Promise<Order | null>;
-  startNewCheckout: () => Promise<void>;
+  startNewCheckout: (options?: { attemptId?: string; dismissCompleted?: boolean }) => Promise<Order | null>;
   fetchMyOrders: () => Promise<Order[]>; // returns the fresh list so callers can check post-refetch state
   trackOrder: (trackingCode: string, store: Pick<Store, 'id' | 'slug'>, signal?: AbortSignal) => Promise<Order | null>;
   confirmOrderDelivery: (orderId: string) => Promise<void>;
@@ -261,22 +261,48 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     const isCurrent=captureSession();const finish=beginCreation();
     try {
       const attempt=await readCheckoutAttempt(checkoutScope,isCurrent);if(!attempt)return null;
-      const result=await orderApi.getCheckoutAttempt(attempt.id);
-      return await rememberRecovered(result,attempt.id,isCurrent);
+      try {
+        const result = await orderApi.getCheckoutAttempt(attempt.id);
+        return await rememberRecovered(result, attempt.id, isCurrent);
+      } catch (error) {
+        if (isCurrent() && attempt.state === 'open' && error instanceof ApiError && error.status === 404) {
+          // The browser can persist an attempt before its POST reaches the server.
+          return null;
+        }
+        throw error;
+      }
     } finally {finish();}
   };
-  const startNewCheckout = async (): Promise<void> => {
-    const isCurrent=captureSession();const finish=beginCreation();
+  const startNewCheckout: OrderContextType['startNewCheckout'] = async ({ attemptId, dismissCompleted } = {}) => {
+    const isCurrent = captureSession();
+    const finish = beginCreation();
+    const changedInOtherTab = 'وضعیت خرید در زبانه‌ای دیگر تغییر کرد. نتیجه سفارش را دوباره بررسی کنید.';
     try {
-      const attempt=await readCheckoutAttempt(checkoutScope,isCurrent);if(!attempt)return;
-      const result=await orderApi.abandonCheckoutAttempt(attempt.id);
-      await rememberRecovered(result,attempt.id,isCurrent);
-      if(result.state!=='completed' && result.state!=='abandoned') throw new Error('نتیجه خرید قبلی هنوز مشخص نیست؛ دوباره تلاش کنید.');
-      await clearCheckoutAttempt(checkoutScope,attempt.id,isCurrent);
-      const active=await readCheckoutAttempt(checkoutScope,isCurrent);
-      if(!isCurrent())throw new Error('Session changed during order request');
+      const attempt = await readCheckoutAttempt(checkoutScope, isCurrent);
+      if (attemptId && attempt?.id !== attemptId) {
+        setCheckoutAttempt(attempt);
+        throw new Error(changedInOtherTab);
+      }
+      if (!attempt) return null;
+      const result = await orderApi.abandonCheckoutAttempt(attempt.id);
+      const recovered = await rememberRecovered(result, attempt.id, isCurrent);
+      const explicitlyReviewed = dismissCompleted && attempt.state === 'completed' && attemptId === attempt.id;
+      // The order can commit between a recovery read and this atomic reset.
+      if (recovered && !explicitlyReviewed) return recovered;
+      if (result.state !== 'completed' && result.state !== 'abandoned') {
+        throw new Error('نتیجه خرید قبلی هنوز مشخص نیست؛ دوباره تلاش کنید.');
+      }
+      const cleared = await clearCheckoutAttempt(checkoutScope, attempt.id, isCurrent);
+      const active = await readCheckoutAttempt(checkoutScope, isCurrent);
+      if (!isCurrent()) throw new Error('Session changed during order request');
       setCheckoutAttempt(active);
-    } finally {finish();}
+      if (!cleared || active) {
+        throw new Error(changedInOtherTab);
+      }
+      return null;
+    } finally {
+      finish();
+    }
   };
 
   const placeOrder = async (params: CreateOrderParams): Promise<Order> => {

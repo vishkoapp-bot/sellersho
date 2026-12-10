@@ -162,19 +162,16 @@ test('B2 lost response on the reclaim submit, then retry: exactly one order, the
   let serverAttempt2: { state: 'open' | 'completed'; orderId?: string } | null = null;
   let abandonCalls = 0;
   let submitCalls = 0;
-  // Mocks replicate startNewCheckout's documented semantics
-  // (OrderContext.tsx): abandon returns the server attempt — a
-  // completed attempt keeps its order — but the frontend discards
-  // that order and clears the local record.
   const recoverCheckout = async (): Promise<Order | null> => {
     calls.push('recover');
     if (localAttempt === 'att-2' && serverAttempt2?.state === 'completed') return orderO1;
     return null;
   };
-  const abandonCheckout = async (): Promise<void> => {
+  const abandonCheckout = async (): Promise<Order | null> => {
     calls.push('abandon');
     abandonCalls += 1;
     localAttempt = null;
+    return null;
   };
   const submitOrder = async (qid: string): Promise<Order> => {
     calls.push(`submit:${qid}`);
@@ -221,7 +218,7 @@ test('B2 recover returns an order on the first resubmit: abandon/submit never ru
   let submitCalls = 0;
   const out = await resubmitAfterMismatch({
     session,
-    abandonCheckout: async () => { abandonCalls += 1; },
+    abandonCheckout: async () => { abandonCalls += 1; return null; },
     submitOrder: async () => { submitCalls += 1; return { id: 'OX' } as unknown as Order; },
     recoverCheckout: async () => orderO0,
   });
@@ -236,7 +233,7 @@ test('B2 recover returns null: abandon + submit still run (no behaviour change)'
   const calls: string[] = [];
   const out = await resubmitAfterMismatch({
     session,
-    abandonCheckout: async () => { calls.push('abandon'); },
+    abandonCheckout: async () => { calls.push('abandon'); return null; },
     submitOrder: async (qid: string) => { calls.push(`submit:${qid}`); return { id: 'O9', orderNumber: 'ORD-O9' } as unknown as Order; },
     recoverCheckout: async () => null,
   });
@@ -250,7 +247,7 @@ test('B2 resubmitAfterMismatch without recoverCheckout still abandons + submits 
   const calls: string[] = [];
   const out = await resubmitAfterMismatch({
     session,
-    abandonCheckout: async () => { calls.push('abandon'); },
+    abandonCheckout: async () => { calls.push('abandon'); return null; },
     submitOrder: async (qid: string) => { calls.push(`submit:${qid}`); return { id: 'O9', orderNumber: 'ORD-O9' } as unknown as Order; },
   });
   assert.equal(out.order.id, 'O9');
@@ -274,7 +271,7 @@ test('S1 guarded reclaim: recovered order short-circuits abandon + submit', asyn
   let submitCalls = 0;
   const out = await guardedReclaimSubmit({
     quoteId: 'sq-B',
-    abandonCheckout: async () => { abandonCalls += 1; },
+    abandonCheckout: async () => { abandonCalls += 1; return null; },
     submitOrder: async () => { submitCalls += 1; return { id: 'O2' } as unknown as Order; },
     recoverCheckout: async () => orderO1,
   });
@@ -288,7 +285,7 @@ test('S1 guarded reclaim: null recovery abandons then submits, in that order', a
   const calls: string[] = [];
   const out = await guardedReclaimSubmit({
     quoteId: 'sq-B',
-    abandonCheckout: async () => { calls.push('abandon'); },
+    abandonCheckout: async () => { calls.push('abandon'); return null; },
     submitOrder: async (qid: string) => { calls.push(`submit:${qid}`); return { id: 'O2', orderNumber: 'ORD-O2' } as unknown as Order; },
     recoverCheckout: async () => null,
   });
@@ -377,7 +374,7 @@ test('S2 recovered flag: true on recover-hit, false on fresh abandon+submit', as
   const calls: string[] = [];
   const fresh = await guardedReclaimSubmit({
     quoteId: 'sq-B',
-    abandonCheckout: async () => { calls.push('abandon'); },
+    abandonCheckout: async () => { calls.push('abandon'); return null; },
     submitOrder: async (qid: string) => { calls.push(`submit:${qid}`); return { id: 'O2', orderNumber: 'ORD-O2' } as unknown as Order; },
     recoverCheckout: async () => null,
   });
@@ -414,7 +411,7 @@ test('S3 B2 recovery return clears the cart; a fresh resubmit does not clear it 
   const session2 = await makeAcknowledgedSession();
   const fresh = await resubmitAfterMismatch({
     session: session2,
-    abandonCheckout: async () => undefined,
+    abandonCheckout: async () => null,
     submitOrder: async () => ({ id: 'O9', orderNumber: 'ORD-O9' }) as unknown as Order,
     recoverCheckout: async () => null,
   });

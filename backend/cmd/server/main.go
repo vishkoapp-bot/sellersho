@@ -1359,6 +1359,18 @@ func run(signalCtx context.Context) (result error) {
 
 	mux.HandleFunc("/api/v1/supplier/shipments/", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
 		sub := strings.TrimPrefix(r.URL.Path, "/api/v1/supplier/shipments/")
+		if shipmentID, ok := strings.CutSuffix(sub, "/reconcile-tapin"); ok {
+			if shipmentID == "" || strings.Contains(shipmentID, "/") {
+				http.NotFound(w, r)
+				return
+			}
+			if r.Method != http.MethodPost {
+				writeMethodNotAllowed(w)
+				return
+			}
+			handleSupplierTapinReconciliation(w, r, shipmentID, shipmentRepo, tapinRepo)
+			return
+		}
 		if shipmentID, ok := strings.CutSuffix(sub, "/status"); ok {
 			if shipmentID == "" || strings.Contains(shipmentID, "/") {
 				http.NotFound(w, r)

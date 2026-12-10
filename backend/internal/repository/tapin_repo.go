@@ -586,10 +586,41 @@ func (r *TapinRepository) GetShipmentTapinStateByID(ctx context.Context, supplie
 	return scanTapinState(row)
 }
 
-// MarkTapinRegisterAttempted stamps the unknown-outcome guard
-// (migration 202610250012) BEFORE an upstream registration call.
-func (r *TapinRepository) MarkTapinRegisterAttempted(ctx context.Context, shipmentID string) error {
-	result, err := r.db.ExecContext(ctx, `UPDATE supplier_shipments SET tapin_register_attempted_at=NOW(),updated_at=NOW() WHERE id=$1 AND tapin_register_attempted_at IS NULL AND tapin_registered_at IS NULL AND status IN ('pending','processing') AND COALESCE(tracking_number,'')=''`, shipmentID)
+type TapinRegisterAttempt struct {
+	ShopID      string `json:"shopId"`
+	Reference   string `json:"reference"`
+	BoxID       string `json:"boxId"`
+	PrepareOnly bool   `json:"prepareOnly"`
+}
+
+func (r *TapinRepository) GetTapinRegisterAttempt(ctx context.Context, supplierID, shipmentID string) (*TapinRegisterAttempt, error) {
+	var data []byte
+	err := r.db.QueryRowContext(ctx, `SELECT tapin_register_attempt FROM supplier_shipments
+		WHERE id=$1 AND supplier_id=$2 AND tapin_register_attempted_at IS NOT NULL`, shipmentID, supplierID).Scan(&data)
+	if err == sql.ErrNoRows || (err == nil && len(data) == 0) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var attempt TapinRegisterAttempt
+	if err := json.Unmarshal(data, &attempt); err != nil {
+		return nil, fmt.Errorf("decode tapin register attempt: %w", err)
+	}
+	return &attempt, nil
+}
+
+// Persist the shop and exact reference before calling the provider. Tokens are
+// read from the shop configuration and never written to a shipment.
+func (r *TapinRepository) MarkTapinRegisterAttempted(ctx context.Context, shipmentID string, attempt TapinRegisterAttempt) error {
+	data, err := json.Marshal(attempt)
+	if err != nil {
+		return err
+	}
+	result, err := r.db.ExecContext(ctx, `UPDATE supplier_shipments
+		SET tapin_register_attempted_at=NOW(),tapin_register_attempt=$2::jsonb,updated_at=NOW()
+		WHERE id=$1 AND tapin_register_attempted_at IS NULL AND tapin_registered_at IS NULL
+		AND status IN ('pending','processing') AND COALESCE(tracking_number,'')=''`, shipmentID, string(data))
 	if err != nil {
 		return fmt.Errorf("claim tapin register attempt: %w", err)
 	}
@@ -610,7 +641,7 @@ func (r *TapinRepository) MarkTapinRegisterAttempted(ctx context.Context, shipme
 // registered, so a retry is safe).
 func (r *TapinRepository) ClearTapinRegisterAttempted(ctx context.Context, shipmentID string) error {
 	_, err := r.db.ExecContext(ctx,
-		`UPDATE supplier_shipments SET tapin_register_attempted_at = NULL, updated_at = NOW() WHERE id = $1 AND tapin_registered_at IS NULL AND status IN ('pending','processing') AND COALESCE(tracking_number,'')=''`, shipmentID)
+		`UPDATE supplier_shipments SET tapin_register_attempted_at = NULL, tapin_register_attempt = NULL, updated_at = NOW() WHERE id = $1 AND tapin_registered_at IS NULL AND status IN ('pending','processing') AND COALESCE(tracking_number,'')=''`, shipmentID)
 	if err != nil {
 		return fmt.Errorf("clear tapin register attempt: %w", err)
 	}

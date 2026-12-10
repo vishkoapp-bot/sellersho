@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -27,6 +28,7 @@ type TapinRegistration struct {
 	Service string
 	BoxID   string
 	Status  int
+	Attempt *TapinRegisterAttempt
 }
 
 func (r *SupplierShipmentRepository) SubmitTapinShipping(ctx context.Context, supplierID, shipmentID, tracking, actor string, registration TapinRegistration) error {
@@ -98,6 +100,20 @@ func (r *SupplierShipmentRepository) submitShipping(ctx context.Context, supplie
 	}
 	if step == "prepare" && tapinRegistration != nil && !tapinAttempted {
 		return ErrShipmentState
+	}
+	if tapinRegistration != nil && tapinRegistration.Attempt != nil {
+		data, err := json.Marshal(tapinRegistration.Attempt)
+		if err != nil {
+			return err
+		}
+		var matches bool
+		if err := tx.QueryRowContext(ctx, `SELECT tapin_register_attempted_at IS NOT NULL AND COALESCE(tapin_register_attempt = $2::jsonb, false)
+			FROM supplier_shipments WHERE id=$1`, shipmentID, string(data)).Scan(&matches); err != nil {
+			return err
+		}
+		if !matches {
+			return ErrShipmentState
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE supplier_shipments SET status = $5::text, carrier = $1, tracking_number = $2, shipped_at = CASE WHEN $5::text = 'shipped' THEN NOW() ELSE shipped_at END, updated_at = NOW() WHERE id = $3 AND supplier_id = $4`, carrier, tracking, shipmentID, supplierID, next); err != nil {
 		var pgErr *pq.Error

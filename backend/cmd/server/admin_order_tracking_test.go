@@ -60,7 +60,7 @@ func TestAdminOrderTrackingPage(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || page.Items == nil {
 				t.Fatalf("invalid page: %s (%v)", w.Body.String(), err)
 			}
-			for _, sensitive := range []string{"fixture-private-name", "09000000000", "fixture-private-address", "0000000000"} {
+			for _, sensitive := range []string{"fixture-private-name", "09000000000", "fixture-private-address", "0000000000", "fixture-private-shop"} {
 				if strings.Contains(w.Body.String(), sensitive) {
 					t.Fatal("response contains customer contact details")
 				}
@@ -177,5 +177,22 @@ func TestAdminOrderTrackingPage(t *testing.T) {
 	}
 	if got := request(http.MethodGet, admin, path+"?search="+track, http.StatusOK); len(got.Items) != 0 {
 		t.Fatalf("other supplier's shipment number matched: %+v", got)
+	}
+
+	reference := "REF-" + second
+	if _, err := db.Exec(`INSERT INTO supplier_shipments (id,order_id,supplier_id,shipping_address,customer_phone,customer_name,status,tapin_register_attempted_at,tapin_register_attempt)
+		VALUES ($1,$2,$3,'{}','09000000000','fixture-private-name','processing',NOW(),jsonb_build_object('reference',$4::text,'shopId','fixture-private-shop'))`, "tapin-"+second, second, owner.supplier, reference); err != nil {
+		t.Fatal(err)
+	}
+	query := "?status=tapin_review&search=" + second
+	for _, prefix := range []string{"/api/v1/admin/orders", path} {
+		got := request(http.MethodGet, admin, prefix+query, http.StatusOK)
+		if len(got.Items) != 1 || got.Items[0].ID != second || len(got.Items[0].SupplierShipments) != 1 ||
+			!got.Items[0].SupplierShipments[0].TapinReview || got.Items[0].SupplierShipments[0].TapinReference != reference {
+			t.Fatalf("missing unresolved shipment reference: %+v", got)
+		}
+	}
+	if got := request(http.MethodGet, admin, "/api/v1/admin/suppliers/"+other.supplier+"/orders"+query, http.StatusOK); len(got.Items) != 0 {
+		t.Fatalf("another supplier's Tapin review leaked into the filtered dossier: %+v", got)
 	}
 }

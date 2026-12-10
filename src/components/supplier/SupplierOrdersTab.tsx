@@ -488,16 +488,25 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     if (!isCurrent) return;
     setSubmittingShipping(true);
     try {
-      const saved = await readShipmentStatus(order);
+      const saved = await supplierApi.reconcileTapinShipment(order.id);
       if (!isCurrent()) return;
-      if (saved?.tapin === 'registered' && hasTrackingStage(saved.status) && saved.trackingNumber) {
+      if (saved?.id !== order.id || saved.orderId !== order.orderId) {
+        throw new Error('پاسخ استعلام با این مرسوله مطابقت ندارد.');
+      }
+      if (saved.tapin === 'registered' && hasTrackingStage(saved.status) && saved.trackingNumber) {
         finishShipping(order, saved);
-      } else if (saved && ['cancelled', 'failed', 'awaiting_payment'].includes(saved.status)) {
+      } else if (['cancelled', 'failed', 'awaiting_payment'].includes(saved.status)) {
         updateShipment(order.id, saved);
         setSelectedOrder(null);
         error('وضعیت سفارش تغییر کرده و ثبت مرسوله امکان‌پذیر نیست.');
       } else {
-        setShippingIssue(issue => issue && { ...issue, message: saved ? tapinReconciliationMessage : 'دریافت وضعیت مرسوله انجام نشد. دوباره وضعیت را بررسی کن.' });
+        setShippingIssue(issue => issue && { ...issue, message: 'تاپین هنوز آماده‌بودن این مرسوله برای ارسال را تأیید نکرده است. دوباره استعلام بگیر یا با پشتیبانی پیگیری کن.' });
+      }
+    } catch (cause) {
+      if (isCurrent()) {
+        const message = cause instanceof ApiError && cause.status >= 400 && cause.status < 500
+          ? cause.message : 'دریافت وضعیت مرسوله انجام نشد. دوباره وضعیت را بررسی کن.';
+        setShippingIssue(issue => issue && { ...issue, message });
       }
     } finally {
       operationInFlight.current = false;

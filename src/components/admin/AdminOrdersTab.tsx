@@ -12,6 +12,9 @@ interface SupplierLeg {
   trackingNumber: string;
   shippedAt?: string | null;
   deliveredAt?: string | null;
+  tapinReview?: boolean;
+  tapinReference?: string;
+  supplierName?: string;
 }
 
 interface TrackedOrder {
@@ -60,6 +63,7 @@ const orderStatusOptions = [
   { value: 'delivered', label: 'تحویل‌شده' },
   { value: 'delivery_disputed', label: 'اختلاف در تحویل' },
   { value: 'cancelled', label: 'لغوشده' },
+  { value: 'tapin_review', label: 'نیازمند پیگیری تاپین' },
 ];
 
 const orderStatusLabels: Record<string, string> = {
@@ -159,10 +163,14 @@ function OrderTrackingDetails({ order, close, supplier }: { order: TrackedOrder;
               {order.supplierShipments.map(leg => (
                 <li key={leg.id} className="space-y-2 rounded-xl border border-slate-200 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold">{leg.carrier || 'مرسوله تأمین‌کننده'}</span>
+                    <span className="font-bold">{leg.supplierName || leg.carrier || 'مرسوله تأمین‌کننده'}</span>
                     <OrderStatus status={leg.status} />
                   </div>
                   <p>{leg.trackingNumber ? <>کد رهگیری <TrackingNumber code={leg.trackingNumber} /></> : 'کد رهگیری ثبت نشده است.'}</p>
+                  {leg.tapinReview && <div className="space-y-1 rounded-lg bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-900">
+                    <p className="font-bold">نتیجهٔ ثبت در تاپین نامشخص است.</p>
+                    {leg.tapinReference && <p>مرجع برای پیگیری در تاپین <TrackingNumber code={leg.tapinReference} /></p>}
+                  </div>}
                   {leg.shippedAt && <p>ارسال <OrderTime value={leg.shippedAt} full /></p>}
                   {leg.deliveredAt && <p>تحویل <OrderTime value={leg.deliveredAt} full /></p>}
                 </li>
@@ -283,6 +291,7 @@ export function AdminOrdersTab({ supplier }: { supplier?: SupplierOrdersScope } 
                     <OrderTime value={order.createdAt} />
                   </p>
                 </div>
+                {order.supplierShipments.some(leg => leg.tapinReview) && <p className="w-fit rounded-md bg-amber-50 px-2 py-1 text-xs font-bold text-amber-900">نیازمند پیگیری تاپین</p>}
                 <button type="button" aria-label={`${supplier ? 'جزئیات سفارش' : 'جزئیات رهگیری سفارش'} ${order.orderNumber}`} aria-haspopup="dialog"
                   onClick={() => setSelectedOrder(order)} className={`${secondaryButtonClass} w-full justify-between sm:w-auto`}>
                   <Truck aria-hidden="true" className="size-4" /> {supplier ? 'جزئیات سفارش' : 'جزئیات رهگیری'} <ChevronLeft aria-hidden="true" className="size-4" />

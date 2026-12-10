@@ -22,6 +22,7 @@ import (
 	"github.com/drup/platform/internal/dependencybudget"
 	"github.com/drup/platform/internal/repository"
 	"github.com/drup/platform/internal/tapin"
+	"github.com/google/uuid"
 )
 
 // --- Admin: box catalogue ------------------------------------------
@@ -376,6 +377,10 @@ func submitShippingViaTapin(
 		}
 		boxID = pick.ID
 	}
+	attempt := repository.TapinRegisterAttempt{
+		ShopID: creds.ShopID, Reference: order.OrderNumber + "-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16],
+		BoxID: boxID, PrepareOnly: prepareOnly,
+	}
 	firstName, lastName := splitReceiverName(order.CustomerFullName)
 	req := tapin.TipaxRegisterRequest{
 		ShopID:             creds.ShopID,
@@ -398,7 +403,7 @@ func submitShippingViaTapin(
 		EnableLabelPrivacy: false,
 		Products:           products,
 		RegisterType:       2, // ready-to-send: auto price inquiry + final (guide p.20)
-		ManualID:           order.OrderNumber,
+		ManualID:           attempt.Reference,
 		PackageWeight:      packageWeight,
 		Length:             5, // Tipax simplification (guide p.20)
 		Width:              5,
@@ -406,7 +411,7 @@ func submitShippingViaTapin(
 	}
 	// Stamp the unknown-outcome guard BEFORE the call (migration
 	// 202610250012 semantics).
-	if err := tapinRepo.MarkTapinRegisterAttempted(ctx, state.ID); err != nil {
+	if err := tapinRepo.MarkTapinRegisterAttempted(ctx, state.ID, attempt); err != nil {
 		if errors.Is(err, repository.ErrTapinAttemptConflict) {
 			return tapinRegistrationUnresolved(http.StatusConflict)
 		}
@@ -424,8 +429,12 @@ func submitShippingViaTapin(
 
 		var ue *tapin.UpstreamError
 		if errors.As(callErr, &ue) {
-			// Definite rejection: nothing was registered; clear the
-			// guard and surface the upstream message. Zero state change.
+			switch ue.Status {
+			case tapin.StatusTokenNotFound, tapin.StatusForbidden, tapin.StatusNoShopSelected, tapin.StatusServiceNotActivated:
+				// The provider rejected the credentials or service before registration.
+			default:
+				return tapinRegistrationUnresolved(http.StatusBadGateway)
+			}
 			if err := tapinRepo.ClearTapinRegisterAttempted(ctx, state.ID); err != nil {
 				return tapinRegistrationUnresolved(http.StatusBadGateway)
 			}
@@ -438,7 +447,7 @@ func submitShippingViaTapin(
 		return tapinRegistrationUnresolved(http.StatusBadGateway)
 	}
 	carrier := "tapin-tipax"
-	registration := repository.TapinRegistration{Service: service, BoxID: boxID, Status: res.Status}
+	registration := repository.TapinRegistration{Service: service, BoxID: boxID, Status: res.Status, Attempt: &attempt}
 	next := "shipped"
 	var saveErr error
 	if prepareOnly {

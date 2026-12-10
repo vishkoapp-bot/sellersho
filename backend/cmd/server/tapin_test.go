@@ -13,6 +13,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -86,6 +87,8 @@ func newTapinMock(t *testing.T) *tapinMock {
 			fmt.Fprint(w, tapinBody338)
 		case mode == "30129":
 			fmt.Fprint(w, tapinBody30129)
+		case mode == "ambiguous-envelope":
+			fmt.Fprint(w, `{"returns":{"status":500,"message":"Internal error"},"entries":null}`)
 		case mode == "echo-credentials":
 			_ = json.NewEncoder(w).Encode(map[string]any{"returns": map[string]any{
 				"status": 499, "message": fmt.Sprint(r.Header.Get("Authorization"), " ", parsed["shop_id"]),
@@ -101,6 +104,15 @@ func newTapinMock(t *testing.T) *tapinMock {
 			fmt.Fprint(w, tapinBodyRegisterOK)
 		case strings.HasSuffix(r.URL.Path, "/options/"):
 			fmt.Fprint(w, tapinBodyOptionsOK)
+		case strings.HasSuffix(r.URL.Path, "/get-status/bulk/"):
+			list := []map[string]any{}
+			if mode == "ready" {
+				registered := m.calls("/register/")
+				if len(registered) == 1 {
+					list = append(list, map[string]any{"uuid": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "manual_id": registered[0]["manual_id"], "contract_code": "ba219299518ir", "status": 0})
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"returns": map[string]int{"status": 20}, "entries": map[string]any{"list": list, "total_count": len(list)}})
 		case strings.HasSuffix(r.URL.Path, "/filter/"):
 			fmt.Fprint(w, `{"returns":{"status":20},"entries":{"list":[{"hash_raw":"sample-label"}]}}`)
 		case strings.HasSuffix(r.URL.Path, "/parcel/label/sample-label"):
@@ -132,6 +144,7 @@ func (m *tapinMock) setMode(pathSuffix, mode string) {
 		"/api/v4/tipax/public/user/order/check-price/",
 		"/api/v4/tipax/public/user/order/register/",
 		"/api/v4/tipax/public/user/order/options/",
+		"/api/v4/tipax/public/user/order/get-status/bulk/",
 		"/api/v2/public/order/post/packing-box/",
 	} {
 		if strings.HasSuffix(p, pathSuffix) {
@@ -349,7 +362,7 @@ func tapinTestSetup(t *testing.T) *tapinRepos {
 		`CREATE TABLE order_item_origins (id TEXT PRIMARY KEY, order_id TEXT, order_item_id TEXT, leg_index INT, origin_type TEXT, supplier_id TEXT, warehouse_id TEXT, supplier_warehouse_id TEXT, origin_label TEXT, quantity INT,
 			-- TEST-02 round 4: full demanded set (shared-DB pollution repair)
 			created_at timestamp with time zone NOT NULL DEFAULT now())`,
-		`CREATE TABLE supplier_shipments (id TEXT PRIMARY KEY, order_id TEXT, supplier_id TEXT, shipping_address JSONB, customer_phone TEXT, customer_name TEXT, status TEXT DEFAULT 'pending'::character varying , tracking_number TEXT, carrier TEXT, supplier_notes TEXT, shipped_at TIMESTAMPTZ, delivered_at TIMESTAMPTZ, packaging_length_mm INT, packaging_width_mm INT, packaging_height_mm INT, tapin_service TEXT, tapin_box_id TEXT, tapin_registered_at TIMESTAMPTZ, tapin_last_status TEXT, tapin_register_attempted_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now() , updated_at TIMESTAMPTZ DEFAULT now() ,
+		`CREATE TABLE supplier_shipments (id TEXT PRIMARY KEY, order_id TEXT, supplier_id TEXT, shipping_address JSONB, customer_phone TEXT, customer_name TEXT, status TEXT DEFAULT 'pending'::character varying , tracking_number TEXT, carrier TEXT, supplier_notes TEXT, shipped_at TIMESTAMPTZ, delivered_at TIMESTAMPTZ, packaging_length_mm INT, packaging_width_mm INT, packaging_height_mm INT, tapin_service TEXT, tapin_box_id TEXT, tapin_registered_at TIMESTAMPTZ, tapin_last_status TEXT, tapin_register_attempted_at TIMESTAMPTZ, tapin_register_attempt JSONB, created_at TIMESTAMPTZ DEFAULT now() , updated_at TIMESTAMPTZ DEFAULT now() ,
 			-- TEST-02 round 4: full demanded set (shared-DB pollution repair)
 			send_price bigint)`,
 		`CREATE TABLE supplier_shipment_audit_logs (id TEXT PRIMARY KEY, shipment_id TEXT, actor_user_id TEXT, action TEXT, payload JSONB, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), timestamp TIMESTAMPTZ DEFAULT now() )`,
@@ -819,8 +832,9 @@ func TestTapinRegistrationSuccess(t *testing.T) {
 	if c["register_type"] != float64(2) {
 		t.Fatalf("register_type = %v, want 2 (ready-to-send)", c["register_type"])
 	}
-	if c["manual_id"] != "ORD-ord-t1" {
-		t.Fatalf("manual_id = %v, want the order number", c["manual_id"])
+	reference, _ := c["manual_id"].(string)
+	if suffix, ok := strings.CutPrefix(reference, "ORD-ord-t1-"); !ok || len(suffix) != 16 {
+		t.Fatalf("manual_id = %v, want the order number and unique attempt reference", c["manual_id"])
 	}
 	if c["receiver_province_id"] != float64(26) || c["receiver_city_id"] != float64(170) {
 		t.Fatalf("receiver geo = %v/%v, want 26/170", c["receiver_province_id"], c["receiver_city_id"])
@@ -1011,6 +1025,22 @@ func TestTapinRegistrationUnknownOutcomeLocksRetry(t *testing.T) {
 	}
 }
 
+func TestTapinRegistrationUnclassifiedErrorEnvelopeKeepsAttempt(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	mock.setMode("/register/", "ambiguous-envelope")
+	tapinSeedOrder(t, rp, "ord-ambiguous-envelope", "p-tapin", 1, 2000000)
+	register := func() tapinSubmitOutcome {
+		return submitShippingViaTapin(context.Background(), "sup-tapin", "ord-ambiguous-envelope", "tipax", "", "operator", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo)
+	}
+	if first := register(); first.Body["outcome"] != "unknown" {
+		t.Fatalf("unclassified provider answer unlocked the attempt: %v", first.Body)
+	}
+	if repeat := register(); repeat.Status != http.StatusConflict || len(mock.calls("/register/")) != 1 {
+		t.Fatal("an ambiguous provider envelope permitted another registration")
+	}
+}
+
 func TestTapinRegistrationUnknownOutcomeBlocksManualShipping(t *testing.T) {
 	rp := tapinTestSetup(t)
 	mock := newTapinMock(t)
@@ -1033,6 +1063,70 @@ func TestTapinRegistrationUnknownOutcomeBlocksManualShipping(t *testing.T) {
 	status, _, tracking, _, _, _, attempted := tapinShipmentRow(t, rp, "ord-unknown")
 	if status != "processing" || tracking.Valid || !attempted.Valid {
 		t.Fatalf("manual dispatch changed uncertain shipment: status=%s tracking=%v attempted=%v", status, tracking, attempted)
+	}
+}
+
+func TestTapinRecoveryUsesOriginalShopAndReferenceWithoutSendingAnotherParcel(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	mock.setMode("/register/", "drop")
+	tapinSeedOrder(t, rp, "ord-recover", "p-tapin", 1, 2000000)
+	ctx := gap14Ctx("sup-tapin", "customer")
+	if _, err := rp.db.Exec(`UPDATE supplier_shipments SET status='processing' WHERE order_id='ord-recover'`); err != nil {
+		t.Fatal(err)
+	}
+	var shipmentID string
+	if err := rp.db.QueryRow(`SELECT id FROM supplier_shipments WHERE order_id='ord-recover'`).Scan(&shipmentID); err != nil {
+		t.Fatal(err)
+	}
+	out := submitShippingViaTapin(ctx, "sup-tapin", "ord-recover", "tipax", "", "operator", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo, true)
+	if out.Body["outcome"] != "unknown" {
+		t.Fatalf("expected uncertain registration, got %v", out.Body)
+	}
+	recover := func(scope context.Context, want int) map[string]string {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/supplier/shipments/"+shipmentID+"/reconcile-tapin", nil).WithContext(scope)
+		w := httptest.NewRecorder()
+		handleSupplierTapinReconciliation(w, r, shipmentID, rp.shipmentRepo, rp.tapinRepo)
+		if w.Code != want {
+			t.Fatalf("recover HTTP %d, want %d: %s", w.Code, want, w.Body.String())
+		}
+		var result map[string]string
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	recover(gap14Ctx("other-shop", "customer"), http.StatusNotFound)
+	if state := recover(ctx, http.StatusOK); state["tapin"] != "unresolved" {
+		t.Fatalf("empty provider result cleared the guard: %v", state)
+	}
+	if err := rp.shipmentRepo.PrepareShipping(ctx, "sup-tapin", shipmentID, "post", "manual", "operator", nil); !errors.Is(err, repository.ErrShipmentTapinRegistrationPending) {
+		t.Fatalf("manual registration bypassed the guard: %v", err)
+	}
+	var originalShop string
+	if err := rp.db.QueryRow(`SELECT tapin_shop_id FROM suppliers WHERE id='sup-tapin'`).Scan(&originalShop); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rp.db.Exec(`UPDATE suppliers SET tapin_shop_id='other-shop' WHERE id='sup-tapin'`); err != nil {
+		t.Fatal(err)
+	}
+	recover(ctx, http.StatusConflict)
+	if calls := mock.calls("/get-status/bulk/"); len(calls) != 1 {
+		t.Fatalf("changing credentials caused a lookup in a different shop: %d calls", len(calls))
+	}
+	if _, err := rp.db.Exec(`UPDATE suppliers SET tapin_shop_id=$1 WHERE id='sup-tapin'`, originalShop); err != nil {
+		t.Fatal(err)
+	}
+	mock.setMode("/get-status/bulk/", "ready")
+	for range 2 {
+		if state := recover(ctx, http.StatusOK); state["status"] != "ready" || state["tapin"] != "registered" || state["trackingNumber"] != "ba219299518ir" {
+			t.Fatalf("verified registration was not recovered: %v", state)
+		}
+	}
+	registrations, lookups := mock.calls("/register/"), mock.calls("/get-status/bulk/")
+	if len(registrations) != 1 || len(lookups) != 2 || lookups[1]["shop_id"] != originalShop || lookups[1]["manual_ids"].([]any)[0] != registrations[0]["manual_id"] {
+		t.Fatalf("recovery did not reuse the original scope: %d registrations, %d lookups", len(registrations), len(lookups))
 	}
 }
 

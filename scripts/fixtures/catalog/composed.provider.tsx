@@ -931,6 +931,10 @@ if (hasAdmin || matrixCaps || routeParams.has('current-supplier-contract')) {
         const matches = query.get('search') === '۷۱۲۳۴۵' && query.get('status') === 'preparing';
         return Response.json({ items: matches ? [{ ...order, id: '712', orderNumber: 'ORD-712' }] : [] });
       }
+      if (query.get('status') === 'tapin_review') {
+        return Response.json({ items: [{ ...order, id: 'tapin', orderNumber: 'ORD-TAPIN', trackingCode: '', trackingNumber: '',
+          supplierShipments: [{ id: 'leg-tapin', status: 'processing', carrier: '', trackingNumber: '', tapinReview: true, tapinReference: 'REF-TAPIN-FIXTURE' }] }] });
+      }
       return Response.json(query.get('cursor') === 'next-page'
         ? { items: [{ ...order, id: '456', orderNumber: 'ORD-456' }] }
         : { items: [order], nextCursor: 'next-page' });

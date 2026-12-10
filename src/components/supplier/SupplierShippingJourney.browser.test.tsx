@@ -221,6 +221,7 @@ test('an uncertain Tapin registration can be checked without sending another par
   const shipment = { id: 'tapin-shipment', orderId: 'tapin-order', orderNumber: 'ORD-TAPIN', status: 'processing', carrier: '', trackingNumber: '', tapin: 'none' };
   let registrations = 0;
   let statusReads = 0;
+  let reconciliations = 0;
   await withSupplierTab('SupplierOrdersTab', async (request, response) => {
     const path = request.url?.split('?')[0].replace('/api/v1/supplier', '');
     if (path === '/orders') response.end(JSON.stringify({ orders: [shipment] }));
@@ -234,6 +235,10 @@ test('an uncertain Tapin registration can be checked without sending another par
     } else if (path === '/shipments/tapin-shipment/status') {
       statusReads++;
       response.end(JSON.stringify(shipment));
+    } else if (path === '/shipments/tapin-shipment/reconcile-tapin' && request.method === 'POST') {
+      reconciliations++;
+      Object.assign(shipment, { status: 'ready', carrier: 'tapin-tipax', trackingNumber: 'BA219299518IR', tapin: 'registered' });
+      response.end(JSON.stringify(shipment));
     } else response.end('{}');
   }, async page => {
     await page.setViewport({ width: 360, height: 780, isMobile: true, hasTouch: true });
@@ -246,11 +251,11 @@ test('an uncertain Tapin registration can be checked without sending another par
     await page.reload();
     await click(page, 'پیگیری ثبت در تاپین');
     assert.equal(await page.$('dialog button[type="submit"]'), null);
-    Object.assign(shipment, { status: 'ready', carrier: 'tapin-tipax', trackingNumber: 'BA219299518IR', tapin: 'registered' });
     await click(page, 'بررسی وضعیت مرسوله');
     await page.waitForFunction(() => document.querySelector('dialog[open] [role="status"]')?.textContent?.includes('BA219299518IR'));
     assert.equal(registrations, 1);
-    assert.equal(statusReads, 2);
+    assert.equal(statusReads, 1);
+    assert.equal(reconciliations, 1);
     await click(page, 'بستن');
     assert.match(await page.$eval('article', item => item.textContent ?? ''), /آماده به ارسال/);
   });

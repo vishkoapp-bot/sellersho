@@ -63,7 +63,12 @@ type AdminTrackedSupplierLeg struct {
 	Status         string     `json:"status"`
 	ShippedAt      *time.Time `json:"shippedAt,omitempty"`
 	DeliveredAt    *time.Time `json:"deliveredAt,omitempty"`
+	TapinReview    bool       `json:"tapinReview,omitempty"`
+	TapinReference string     `json:"tapinReference,omitempty"`
+	SupplierName   string     `json:"supplierName,omitempty"`
 }
+
+const adminTapinReviewSQL = `s.tapin_register_attempted_at IS NOT NULL AND s.tapin_registered_at IS NULL`
 
 var adminOrderTrackingStatus = map[string]string{
 	"":                  "TRUE",
@@ -73,6 +78,7 @@ var adminOrderTrackingStatus = map[string]string{
 	"delivered":         "o.status IN ('delivered', 'delivered_unconfirmed', 'delivered_confirmed')",
 	"delivery_disputed": "o.status = 'delivery_disputed'",
 	"cancelled":         "o.status = 'cancelled'",
+	"tapin_review":      "TRUE",
 }
 
 var ErrInvalidAdminOrderStatus = errors.New("invalid order status filter")
@@ -115,6 +121,9 @@ func (r *OrderRepository) ListAdminSupplierOrderTracking(ctx context.Context, op
 			'quantity', COALESCE(origin.quantity,oi.quantity), 'unitPrice', oi.final_unit_price) ORDER BY oi.id)
 			` + supplierOrderItemsScope("recent.id", "$2") + `), '[]'::jsonb)`
 	}
+	if status == "tapin_review" {
+		conditions = append(conditions, `EXISTS (SELECT 1 FROM supplier_shipments s WHERE s.order_id=o.id AND `+adminTapinReviewSQL+shipmentScope+`)`)
+	}
 	if len(references) > 0 {
 		args = append(args, pq.Array(references))
 		arg := fmt.Sprintf("$%d::varchar[]", len(args))
@@ -137,7 +146,10 @@ func (r *OrderRepository) ListAdminSupplierOrderTracking(ctx context.Context, op
 			COALESCE(recent.carrier, ''), recent.created_at, recent.packed_at, recent.shipped_at, recent.confirmed_at,
 			COALESCE((SELECT jsonb_agg(jsonb_build_object(
 				'id', s.id, 'status', COALESCE(s.status, ''), 'carrier', COALESCE(s.carrier, ''),
-				'trackingNumber', COALESCE(s.tracking_number, ''), 'shippedAt', s.shipped_at, 'deliveredAt', s.delivered_at
+				'trackingNumber', COALESCE(s.tracking_number, ''), 'shippedAt', s.shipped_at, 'deliveredAt', s.delivered_at,
+				'tapinReview', ` + adminTapinReviewSQL + `,
+				'tapinReference', CASE WHEN ` + adminTapinReviewSQL + ` THEN s.tapin_register_attempt->>'reference' END,
+				'supplierName', CASE WHEN ` + adminTapinReviewSQL + ` THEN (SELECT name FROM suppliers WHERE id=s.supplier_id) END
 			) ORDER BY s.created_at, s.id) FROM supplier_shipments s WHERE s.order_id = recent.id` + shipmentScope + `), '[]'::jsonb), ` + itemProjection + `
 		FROM (
 			SELECT id, order_number, store_name, customer_province, customer_city, status, fulfillment_method, tracking_code,

@@ -31,6 +31,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // DefaultBaseURL is Tapin's production API host (guide pp.7, 16–31).
@@ -56,6 +58,7 @@ const (
 //	      support ticket + city review, guide p.2).
 const (
 	StatusTokenNotFound       = 332
+	StatusForbidden           = 337
 	StatusNoShopSelected      = 338
 	StatusServiceNotActivated = 30129
 )
@@ -163,7 +166,7 @@ var sharedHTTP = func() *http.Client {
 
 func safeReadPath(path string) bool {
 	switch path {
-	case "/api/v4/tipax/public/user/order/options/", "/api/v4/tipax/public/user/order/check-price/", "/api/v4/tipax/public/user/order/filter/", postPackingBoxesPath:
+	case "/api/v4/tipax/public/user/order/options/", "/api/v4/tipax/public/user/order/check-price/", "/api/v4/tipax/public/user/order/filter/", tipaxStatusByReferencePath, postPackingBoxesPath:
 		return true
 	}
 	return false
@@ -433,6 +436,57 @@ func (c *Client) TipaxRegisterOrder(ctx context.Context, token string, req Tipax
 		return nil, fmt.Errorf("tapin: register succeeded but returned no contract_code")
 	}
 	return &out, nil
+}
+
+const tipaxStatusByReferencePath = "/api/v4/tipax/public/user/order/get-status/bulk/"
+
+type TipaxReadyRegistration struct {
+	ContractCode string
+	Status       int
+}
+
+// TipaxLookupReadyRegistration uses the read-only, shop-scoped lookup in the
+// Tipax guide (p.29). An empty or inconclusive answer does not prove a failed send.
+func (c *Client) TipaxLookupReadyRegistration(ctx context.Context, token, shopID, reference string) (*TipaxReadyRegistration, error) {
+	if strings.TrimSpace(shopID) == "" || strings.TrimSpace(reference) == "" {
+		return nil, errors.New("tapin: shop and registration reference required")
+	}
+	entries, err := c.Call(ctx, token, tipaxStatusByReferencePath, struct {
+		ShopID    string   `json:"shop_id"`
+		ManualIDs []string `json:"manual_ids"`
+	}{ShopID: shopID, ManualIDs: []string{reference}})
+	if err != nil {
+		return nil, err
+	}
+	var response struct {
+		List []struct {
+			ID           string `json:"uuid"`
+			ManualID     string `json:"manual_id"`
+			ContractCode string `json:"contract_code"`
+			Status       *int   `json:"status"`
+		} `json:"list"`
+		TotalCount *int `json:"total_count"`
+		TotalPages int  `json:"total_pages"`
+	}
+	if err := json.Unmarshal(entries, &response); err != nil {
+		return nil, fmt.Errorf("tapin: decode status entries: %w", err)
+	}
+	if len(response.List) != 1 || (response.TotalCount != nil && *response.TotalCount != 1) || response.TotalPages > 1 {
+		return nil, nil
+	}
+	row := response.List[0]
+	// 0 stands for ready to send and 2 for awaiting pickup. Neither confirms handover.
+	if row.ManualID != reference || row.Status == nil || (*row.Status != 0 && *row.Status != 2) {
+		return nil, nil
+	}
+	if id, err := uuid.Parse(row.ID); err != nil || id == uuid.Nil {
+		return nil, nil
+	}
+	tracking := strings.TrimSpace(row.ContractCode)
+	if tracking == "" || len(tracking) > 255 || strings.ContainsAny(tracking, " \t\r\n") {
+		return nil, nil
+	}
+	return &TipaxReadyRegistration{ContractCode: tracking, Status: *row.Status}, nil
 }
 
 // TipaxFilterHashRaw looks up an order's label hash_raw via the

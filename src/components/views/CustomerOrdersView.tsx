@@ -10,10 +10,12 @@ import { CustomerAccountLayout } from './CustomerProfileView';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { useCursorList } from '../common/useCursorList';
 import { toPersianDigits as formatPersianDigits } from '../../utils/formatters';
+import { customerOrderStage } from '../../utils/orderPresentation';
 
 const orderFilters = [
   { id: 'all', label: 'همه' },
   { id: 'pending', label: 'در انتظار پرداخت' },
+  { id: 'payment_failed', label: 'پرداخت ناموفق' },
   { id: 'processing', label: 'در حال آماده‌سازی' },
   { id: 'shipped', label: 'ارسال‌شده' },
   { id: 'delivered', label: 'تحویل‌شده' },
@@ -269,15 +271,16 @@ export const CustomerOrdersView: React.FC<{
     }
   };
 
-  const matchesFilter = (status: Order['status'], activeFilter: typeof filter) => {
+  const matchesFilter = (order: Order, activeFilter: typeof filter) => {
     if (activeFilter === 'all') return true;
+    const status = customerOrderStage(order);
     if (activeFilter === 'delivered') return deliveredStatuses.includes(status);
     if (activeFilter === 'processing') return processingStatuses.includes(status);
     return status === activeFilter;
   };
-  const filtered = storeOrders.filter((order) => matchesFilter(order.status, filter));
+  const filtered = storeOrders.filter((order) => matchesFilter(order, filter));
   const visibleFilters = orderFilters.filter((entry) =>
-    entry.id === filter || storeOrders.some((order) => matchesFilter(order.status, entry.id)),
+    entry.id === filter || storeOrders.some((order) => matchesFilter(order, entry.id)),
   );
   const printOrder = (event: React.MouseEvent<HTMLButtonElement>) => {
     const article = event.currentTarget.closest('article');
@@ -301,7 +304,10 @@ export const CustomerOrdersView: React.FC<{
     }
   };
 
-  const getBadge = (status: Order['status']) => {
+  const getBadge = (status: ReturnType<typeof customerOrderStage>) => {
+    if (status === 'payment_failed') {
+      return <span className="rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-800">پرداخت ناموفق</span>;
+    }
     if (status === 'pending' || status === 'cancelled' || status === 'delivery_disputed') {
       return <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-800">
         {status === 'pending' ? 'در انتظار پرداخت' : status === 'cancelled' ? 'لغوشده' : 'در حال پیگیری تحویل'}
@@ -440,7 +446,7 @@ export const CustomerOrdersView: React.FC<{
                   <h2 className="font-extrabold text-slate-900">سفارش <bdi className="select-text">{ord.orderNumber}</bdi></h2>
                   <time className="mt-1 block text-xs text-[var(--account-muted)]" dateTime={ord.createdAt}>{accountDate(ord.createdAt)}</time>
                 </div>
-                {getBadge(ord.status)}
+                {getBadge(customerOrderStage(ord))}
               </div>
 
               <div className="space-y-2 rounded-xl bg-[var(--account-bg)] p-3 text-sm">

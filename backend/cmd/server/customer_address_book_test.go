@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/testdb"
@@ -145,5 +146,90 @@ func TestCustomerAddressBookSavesTypedCheckoutAddressOnce(t *testing.T) {
 	gap13OrderID(t, gap13CreateOrder(t, rp, orderBody("retype-saved-address")))
 	if after := addressBookList(t, rp.db, gap13UserID); len(after) != 1 || after[0].ID != addresses[0].ID {
 		t.Fatalf("checkout reused a destination but changed the address book; got %d addresses", len(after))
+	}
+}
+
+func TestCustomerAddressBookPreservesOptInWhenCheckoutDisconnectsAfterCommit(t *testing.T) {
+	rp := checkoutHTTPFixture(t)
+	ownerID := uuid.NewString()
+	if _, err := rp.db.Exec(`INSERT INTO users (id, mobile, full_name) VALUES ($1, '09000127486', 'fixture supplier')`, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := rp.db.Exec(`DELETE FROM users WHERE id = $1`, ownerID); err != nil {
+			t.Error(err)
+		}
+		if _, err := rp.db.Exec(`DELETE FROM user_addresses WHERE user_id = $1`, gap13UserID); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := rp.db.Exec(`UPDATE suppliers SET owner_user_id = $1 WHERE id = 'sup-both'`, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rp.db.Exec(`UPDATE supplier_shipping_methods SET owner_user_id = $1 WHERE owner_user_id = 'owner-both'`, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	const key = "save-address-after-disconnect"
+	body := strings.TrimSuffix(checkoutBody(t, rp, key), "}") + `,"saveAddress":true}`
+	observation, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stop()
+	lock, err := rp.db.BeginTx(observation, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Rollback()
+	// Pause the post-commit notification so the client can disconnect before
+	// the handler reaches the address write.
+	if _, err = lock.ExecContext(observation, `LOCK TABLE notification_outbox IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	claims := &auth.UserClaims{UserID: gap13UserID, Mobile: "09120000000", Role: "customer"}
+	ctx, disconnect := context.WithCancel(context.WithValue(observation, userClaimsKey, claims))
+	defer disconnect()
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/orders", strings.NewReader(body)).WithContext(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		handleCreateOrder(httptest.NewRecorder(), request, ctx, rp.orderRepo, rp.catalogRepo, rp.storeRepo, rp.shipmentRepo, rp.pricingRepo, rp.supplierRepo, rp.db)
+	}()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	var orderID, code string
+	for {
+		err := rp.db.QueryRowContext(observation, `SELECT id, tracking_code FROM orders WHERE customer_user_id = $1 AND idempotency_key = $2`, gap13UserID, key).Scan(&orderID, &code)
+		if err == nil {
+			break
+		}
+		if err != sql.ErrNoRows {
+			t.Fatal(err)
+		}
+		select {
+		case <-observation.Done():
+			t.Fatal("checkout did not commit while the notification was paused")
+		case <-ticker.C:
+		}
+	}
+	disconnect()
+	select {
+	case <-done:
+	case <-observation.Done():
+		t.Fatal("checkout did not finish after the client disconnected")
+	}
+	if err := lock.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if w := checkoutRecover(rp, gap13UserID, key, http.MethodGet); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), orderID) {
+		t.Fatalf("committed order not recovered: HTTP %d", w.Code)
+	}
+	if addresses := addressBookList(t, rp.db, gap13UserID); len(addresses) != 1 || addresses[0].AddressDetail != "خیابان تست ۱" {
+		t.Errorf("committed checkout lost the opted-in address; got %d addresses", len(addresses))
+	}
+	var storeID string
+	if err := rp.db.QueryRow(`SELECT store_id FROM orders WHERE id = $1`, orderID).Scan(&storeID); err != nil {
+		t.Fatal(err)
+	}
+	tracking, err := rp.orderRepo.GetPublicOrderTracking(observation, storeID, code)
+	if err != nil || tracking.Status != "pending" {
+		t.Errorf("public status for the unpaid order = %q, err=%v", tracking.Status, err)
 	}
 }

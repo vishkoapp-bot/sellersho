@@ -4,6 +4,7 @@ import { useStore } from '../context/StoreContext';
 import { useToast } from '../context/ToastContext';
 import { Order } from '../types';
 import { computeOrderBreakdown } from '../utils/cartPricing';
+import { customerOrderStage } from '../utils/orderPresentation';
 import { CheckCircle2, Truck, Copy, Printer, ReceiptText } from 'lucide-react';
 
 interface CartOrderSuccessProps {
@@ -19,6 +20,10 @@ export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClo
   // snapshot is incoherent (legacy rows), breakdown is null and the
   // previous single-total display is kept instead of inventing numbers.
   const breakdown = computeOrderBreakdown(order);
+  const stage = customerOrderStage(order);
+  const awaitingPayment = stage === 'pending';
+  const paymentFailed = stage === 'payment_failed';
+  const paymentConfirmed = order.paymentStatus === 'paid' && stage !== 'cancelled';
   const { success, error } = useToast();
 
   const copyTracking = () => {
@@ -44,17 +49,21 @@ export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClo
           </div>
           <div>
             <h3 className="text-xl font-black text-[var(--checkout-ink,_#172d26)]">{recovered ? 'سفارش قبلی بازیابی شد' : 'سفارش شما ثبت شد'}</h3>
-            {order.status === 'pending' && <div className="mt-1 flex items-center gap-1 text-sm font-semibold text-amber-900"><span>در انتظار پرداخت</span>
+            {awaitingPayment && <div className="mt-1 flex items-center gap-1 text-sm font-semibold text-amber-900"><span>در انتظار پرداخت</span>
               <HelpExplainer text={`- نحوه پرداخت این سفارش از طرف فروشگاه به شما اعلام می‌شود. هنگام پیگیری، شماره سفارش ${order.orderNumber} را اعلام کنید تا پرداخت شما دقیقاً برای همین سفارش ثبت شود.
 - وضعیت پرداخت را در بخش «سفارش‌های من» دنبال کنید؛ به‌محض این‌که تیم مالی دریافت وجه را ثبت کند، وضعیت سفارش به «پرداخت شد» تغییر می‌کند و سفارش وارد صف ارسال می‌شود. اگر منصرف شدید، سفارش پرداخت‌نشده را از همان بخش می‌توانید لغو کنید.`} />
             </div>}
+            {paymentFailed && <p className="mt-1 text-sm font-semibold text-rose-800">پرداخت ناموفق</p>}
+            {paymentConfirmed && <p className="mt-1 text-sm font-semibold text-emerald-800">پرداخت تأیید شد</p>}
           </div>
         </div>
         <p className="mt-4 text-sm leading-7 text-[var(--checkout-muted,#4f6359)]">
           {recovered
             ? 'رسید زیر برای سفارش قبلی شماست. برای ثبت سفارش دیگری، بعد از بررسی این رسید خرید تازه‌ای شروع کنید.'
-            : order.status === 'pending'
+            : awaitingPayment
             ? 'نحوهٔ پرداخت از طرف فروشگاه اعلام می‌شود. وضعیت سفارش و پرداخت را در «سفارش‌های من» دنبال کنید.'
+            : paymentFailed || stage === 'cancelled'
+            ? 'آخرین وضعیت سفارش را در «سفارش‌های من» دنبال کنید.'
             : 'جزئیات و آخرین وضعیت ارسال سفارش را در «سفارش‌های من» ببینید.'}
         </p>
         <button type="button" onClick={() => onClose(() => setActiveView('customer_orders'))}
@@ -115,7 +124,7 @@ export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClo
           <span className="font-bold text-slate-800">پرداخت پس از ثبت سفارش</span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--checkout-soft,#edf2e9)] px-3 py-2.5 text-sm text-[var(--checkout-ink,#172d26)]">
-          <span className="font-bold">مبلغ قابل پرداخت:</span>
+          <span className="font-bold">{paymentConfirmed ? 'مبلغ پرداخت‌شده' : stage === 'cancelled' ? 'مبلغ سفارش' : 'مبلغ قابل پرداخت'}</span>
           <strong className="text-base font-extrabold">{formatPrice(order.payableAmount)} تومان</strong>
         </div>
         <div className="flex justify-between items-center text-xs border-t border-[var(--checkout-line,#dde2d7)] pt-2">

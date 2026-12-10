@@ -1,4 +1,5 @@
 import { apiRequest } from './apiClient';
+import type { OrderPaymentStatus } from '../types';
 
 export interface CreateOrderItemPayload {
   productId: string;
@@ -103,7 +104,7 @@ export interface BackendOrderDto {
   discountCode?: string;
   payableAmount: number;
   paymentMethod: 'cash' | 'installments';
-  paymentStatus: 'pending' | 'paid' | 'failed' | 'cancelled' | 'refunded';
+  paymentStatus: OrderPaymentStatus;
   customerFullName: string;
   customerPhone: string;
   customerProvince: string;
@@ -197,7 +198,9 @@ export interface CustomerReturnDto {
 }
 
 export interface CheckoutRecovery { attemptId: string; state: 'open'|'completed'|'abandoned'; order?: BackendOrderDto; }
-export type PublicOrderStatus = Pick<BackendOrderDto, 'trackingCode' | 'status'>;
+export type PublicOrderStatus = Pick<BackendOrderDto, 'trackingCode'> & {
+  status: BackendOrderDto['status'] | 'payment_failed';
+};
 export const orderApi = {
   getCheckoutAttempt: (id: string): Promise<CheckoutRecovery> => apiRequest(`/checkout-attempts/${encodeURIComponent(id)}`, {auth:true}),
   abandonCheckoutAttempt: (id: string): Promise<CheckoutRecovery> => apiRequest(`/checkout-attempts/${encodeURIComponent(id)}`, {auth:true,method:'POST',body:JSON.stringify({action:'abandon'})}),

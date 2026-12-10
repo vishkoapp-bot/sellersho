@@ -334,6 +334,8 @@ export interface CartItem {
   storeName?: string;
 }
 
+export type OrderPaymentStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'refunded';
+
 export interface Order {
   refund?: import('../services/orderApi').OrderRefundSummary;
   id: string;
@@ -343,6 +345,7 @@ export interface Order {
   discountAmount: number;
   payableAmount: number;
   paymentMethod: 'cash';
+  paymentStatus?: OrderPaymentStatus;
   customerInfo: {
     fullName: string;
     phone: string;

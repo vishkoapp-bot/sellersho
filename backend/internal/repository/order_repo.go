@@ -299,7 +299,11 @@ type PublicOrderTracking struct {
 
 func (r *OrderRepository) GetPublicOrderTracking(ctx context.Context, storeID, code string) (PublicOrderTracking, error) {
 	var result PublicOrderTracking
-	err := r.db.QueryRowContext(ctx, `SELECT tracking_code, status FROM orders
+	err := r.db.QueryRowContext(ctx, `SELECT tracking_code, CASE
+		WHEN status IN ('pending', 'processing') AND payment_status = 'pending' THEN 'pending'
+		WHEN status IN ('pending', 'processing') AND payment_status = 'failed' THEN 'payment_failed'
+		WHEN status = 'pending' AND payment_status = 'paid' THEN 'processing'
+		ELSE status END FROM orders
 		WHERE store_id = $1 AND LOWER(tracking_code) = LOWER($2)
 		ORDER BY (tracking_code = $2) DESC, id LIMIT 1`, storeID, code).Scan(&result.TrackingCode, &result.Status)
 	return result, err

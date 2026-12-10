@@ -96,6 +96,7 @@ const mapBackendOrder = (order: BackendOrderDto): Order => ({
   discountAmount: order.discountAmount,
   payableAmount: order.payableAmount,
   paymentMethod: 'cash', // FIX 14: backend coerces to cash; no installments exist.
+  paymentStatus: order.paymentStatus,
   customerInfo: { fullName: order.customerFullName, phone: order.customerPhone, province: order.customerProvince, city: order.customerCity, address: order.customerAddress, postalCode: order.customerPostalCode },
   status: order.status,
   trackingCode: order.trackingCode,
@@ -419,37 +420,8 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         }
         requireCurrent();
 
-        const order: Order = {
-          id: backendOrder.id,
-          customerInfo: {
-            fullName: backendOrder.customerFullName,
-            phone: backendOrder.customerPhone,
-            province: backendOrder.customerProvince,
-            city: backendOrder.customerCity,
-            address: backendOrder.customerAddress,
-            postalCode: backendOrder.customerPostalCode,
-          },
-          orderNumber: backendOrder.orderNumber,
-          items: backendOrder.checkoutReplayed ? mapBackendOrder(backendOrder).items : [...cartItems],
-          totalAmount: backendOrder.totalAmount,
-          discountAmount: backendOrder.discountAmount,
-          payableAmount: backendOrder.payableAmount,
-          paymentMethod: 'cash', // FIX 14: backend coerces to cash; no installments exist.
-          status: backendOrder.status,
-          trackingCode: backendOrder.trackingCode,
-          createdAt: backendOrder.createdAt,
-          shippingCost: backendOrder.shippingCost,
-          shippingQuoteId: backendOrder.shippingQuoteId,
-          returnWindowEndsAt: backendOrder.returnWindowEndsAt,
-          storeId: backendOrder.storeId,
-          storeName: backendOrder.storeName,
-          dropshipperProfit: backendOrder.dropshipperProfit,
-          platformProfit: backendOrder.platformProfit,
-          referralCommission: backendOrder.referralCommission,
-          referralCommissionReleased: backendOrder.referralCommissionReleased,
-          referrerSellerId: backendOrder.referrerSellerId,
-          profitReleased: backendOrder.profitReleased,
-        };
+        const order = mapBackendOrder(backendOrder);
+        if (!backendOrder.checkoutReplayed) order.items = [...cartItems];
 
         setOrders((prev) => [order, ...prev.filter(o=>o.id!==order.id)]);
         setCurrentOrder(order);

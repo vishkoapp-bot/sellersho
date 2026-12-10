@@ -11,6 +11,7 @@ import { orderApi, type OrderShippingInfo, type PublicOrderStatus } from '../ser
 import { normalizePersianText } from '../utils/routing';
 import { ReturnWindowBadge } from './ReturnWindowBadge';
 import { TrackingTimeline } from './TrackingTimeline';
+import { customerOrderStage } from '../utils/orderPresentation';
 
 interface OrderTrackingModalProps {
   viewerRole?: ViewerRole;
@@ -51,8 +52,12 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
   const activeLookup = lookup?.scope === lookupScope ? lookup : undefined;
   const publicResult = activeLookup?.kind === 'public' ? activeLookup.result : undefined;
   const storeOrders = orders.filter(order => order.storeId === currentStore.id);
+  const selectedOrder = trackingOrder?.storeId === currentStore.id ? trackingOrder : null;
+  const refreshedOrder = selectedOrder && !isSeller && activeLookup?.kind !== 'private'
+    ? storeOrders.find(order => order.id === selectedOrder.id) ?? selectedOrder
+    : selectedOrder;
   const current = (isSeller || canReadOwnOrders) && (!activeLookup || activeLookup.kind === 'private')
-    ? trackingOrder?.storeId === currentStore.id ? trackingOrder : (isSeller ? null : storeOrders[0] ?? null)
+    ? refreshedOrder ?? (isSeller ? null : storeOrders[0] ?? null)
     : null;
   const currentOrderId = current?.id;
   const shippingInfo = shipment && shipment.orderId === currentOrderId ? shipment.info : null;
@@ -197,7 +202,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
                 </dl>
               </section>
 
-              <TrackingTimeline status={isSeller && shippingInfo?.status ? shippingInfo.status : current.status} />
+              <TrackingTimeline status={isSeller ? shippingInfo?.status || current.status : customerOrderStage(current)} />
 
               {shippingInfo && (
                 <section className="tracking-card" aria-label="مشخصات ارسال">

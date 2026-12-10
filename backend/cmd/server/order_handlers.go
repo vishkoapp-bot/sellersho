@@ -1013,15 +1013,17 @@ func handleCreateOrder(
 		return
 	}
 
-	// A selected address is already saved. Saving a typed address is best-effort
-	// after the order commits, so an address-book error cannot undo the checkout.
+	// An address-book failure cannot undo the committed order. Give the opted-in
+	// write time to finish even if the client lost the response after commit.
 	if req.SaveAddress && req.AddressID == "" {
 		address := addressBookEntry{
 			Label: "order", ReceiverName: req.CustomerInfo.FullName, ReceiverPhone: req.CustomerInfo.Phone,
 			ProvinceName: req.CustomerInfo.Province, CityName: req.CustomerInfo.City,
 			PostalCode: req.CustomerInfo.PostalCode, AddressDetail: req.CustomerInfo.Address,
 		}
-		if _, err := saveCustomerAddress(ctx, db, claims.UserID, address, true); err != nil {
+		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		if _, err := saveCustomerAddress(saveCtx, db, claims.UserID, address, true); err != nil {
 			slog.WarnContext(ctx, "checkout address save failed", "request_id", w.Header().Get("X-Request-ID"), "error_type", fmt.Sprintf("%T", err))
 		}
 	}

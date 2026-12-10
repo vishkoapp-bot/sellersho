@@ -3,14 +3,14 @@
  "generated_by": "scripts/release/build_classification.py (MIG-02 step 1). Regenerate: python3 scripts/release/build_classification.py, then python3 scripts/release/generate_classification_md.py.",
  "repo_commit": "92f9cca",
  "counts": {
-  "EXPAND": 109,
+  "EXPAND": 111,
   "BACKFILL": 54,
   "CONTRACT": 62,
   "DESTRUCTIVE": 1,
-  "total": 226
+  "total": 228
  },
  "verdicts": {
-  "compatible": 203,
+  "compatible": 205,
   "tightening": 19,
   "breaking": 4
  },
@@ -6435,6 +6435,52 @@
    "verdict": "compatible",
    "old_binary_write": "Existing warehouse writes leave the new address fields at their default or preserve an already registered address.",
    "notes": "Stores a separately configured customer return shipping address. Existing warehouses require real address information before they can display it.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612100001_failed_payment_expiry.up.sql",
+   "class": "EXPAND",
+   "sha256": "cb0a7ee82c0e2022ae28ca9bd5b3594142581e9bead85ce01b9d32bb96a523fa",
+   "has_down_sql": true,
+   "tables": ["orders"],
+   "operations": ["CREATE INDEX: orders_job_unpaid_deadline_idx", "DROP INDEX: orders_job_payment_deadline_idx"],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM pg_indexes WHERE schemaname=current_schema() AND tablename='orders' AND indexname='orders_job_unpaid_deadline_idx' AND indexdef LIKE '%''failed''%'",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Both versions can write the same orders. The partial index also includes orders whose payment failed.",
+   "notes": "Replaces the background order-expiry index so the updated job can find failed and still-unpaid orders with expired payment windows.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612100002_customer_return_submissions.up.sql",
+   "class": "EXPAND",
+   "sha256": "635c3457b33bdc962398e3d4f70f4f4a3de7eaa8f32b624bf63e712cd64f0513",
+   "has_down_sql": true,
+   "tables": ["customer_return_submissions", "customer_returns", "users"],
+   "operations": ["CREATE TABLE: customer_return_submissions"],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM pg_constraint WHERE conrelid='customer_return_submissions'::regclass AND contype='p' AND pg_get_constraintdef(oid)='PRIMARY KEY (order_id, customer_id, submission_key)'",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Existing clients and binaries can still insert customer returns without a submission key.",
+   "notes": "Binds a customer retry to the original return and request digest in the same transaction. The new table has no backfill.",
    "moves_floor": false
   }
  ]

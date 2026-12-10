@@ -1,4 +1,4 @@
-import { apiRequest } from './apiClient';
+import { ApiError, apiRequest } from './apiClient';
 import type { OrderPaymentStatus } from '../types';
 
 export interface CreateOrderItemPayload {
@@ -274,15 +274,21 @@ export const orderApi = {
   requestReturn: async (
     idOrNumber: string,
     body: { items: { order_item_id: string; qty: number }[]; reason: string; warehouse_id?: string; prepaid?: boolean },
+    idempotencyKey: string,
   ): Promise<CustomerReturnDto> => {
     // FIX 14: live wraps the single return as {return: ...}; unwrap
     // tolerantly so a bare DTO still works.
-    const data = await apiRequest<any>(`/orders/${encodeURIComponent(idOrNumber)}/return`, {
+    const data = await apiRequest<{ return: CustomerReturnDto } | CustomerReturnDto>(`/orders/${encodeURIComponent(idOrNumber)}/return`, {
       method: 'POST',
       auth: true,
+      headers: { 'Idempotency-Key': idempotencyKey },
       body: JSON.stringify(body),
     });
-    return (data?.return ?? data) as CustomerReturnDto;
+    const created = data && typeof data === 'object' && 'return' in data ? data.return : data;
+    if (typeof created?.id !== 'string' || !created.id) {
+      throw new ApiError(0, 'پاسخ سرور کامل دریافت نشد؛ نتیجه درخواست هنوز مشخص نیست.');
+    }
+    return created;
   },
 
   getMyReturnsPage: async (storeId: string, cursor: string, signal?: AbortSignal): Promise<{ items: CustomerReturnDto[]; nextCursor: string }> => {

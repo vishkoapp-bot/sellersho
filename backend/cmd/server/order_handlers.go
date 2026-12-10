@@ -1302,8 +1302,17 @@ func handleOrderReturn(w http.ResponseWriter, r *http.Request, ctx context.Conte
 		seen[id] = true
 		items = append(items, repository.CustomerReturnItemRequest{OrderItemID: id, Qty: *line.Qty})
 	}
+	opts := repository.CustomerReturnOptions{Prepaid: req.Prepaid}
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) > 0 {
+		opts.IdempotencyKey = strings.TrimSpace(keys[0])
+		if len(keys) != 1 || opts.IdempotencyKey == "" || len(opts.IdempotencyKey) > 128 {
+			http.Error(w, `{"error":"شناسهٔ ثبت درخواست مرجوعی نامعتبر است."}`, http.StatusBadRequest)
+			return
+		}
+	}
 	// The destination is derived from the original shipment inside the repository.
-	ret, err := orderRepo.CreateCustomerReturn(ctx, claims.UserID, idOrNumber, reason, items, repository.CustomerReturnOptions{Prepaid: req.Prepaid})
+	ret, err := orderRepo.CreateCustomerReturn(ctx, claims.UserID, idOrNumber, reason, items, opts)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		http.Error(w, `{"error":"Order not found or not owned by user"}`, http.StatusNotFound)
@@ -1313,6 +1322,8 @@ func handleOrderReturn(w http.ResponseWriter, r *http.Request, ctx context.Conte
 		http.Error(w, `{"error":"مرجوعی پس از تأیید تحویل سفارش قابل ثبت است."}`, http.StatusBadRequest)
 	case errors.Is(err, repository.ErrReturnItemSelection):
 		http.Error(w, `{"error":"قلم یا تعداد انتخاب‌شده برای این سفارش قابل مرجوعی نیست."}`, http.StatusBadRequest)
+	case errors.Is(err, repository.ErrReturnSubmissionConflict):
+		http.Error(w, `{"error":"با این شناسه قبلاً درخواست دیگری ثبت شده است. فهرست مرجوعی‌ها را بررسی کنید."}`, http.StatusConflict)
 	case err != nil:
 		writeInternalError(w, err)
 	default:

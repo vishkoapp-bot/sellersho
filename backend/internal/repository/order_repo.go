@@ -1,7 +1,9 @@
 package repository
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -1700,6 +1702,7 @@ func releaseClosedReturnWindowTx(ctx context.Context, tx *sql.Tx, id string) (bo
 var ErrReturnWindowClosed = fmt.Errorf("return window has closed")
 var ErrReturnOrderNotDelivered = errors.New("order delivery is not confirmed")
 var ErrReturnItemSelection = errors.New("invalid return item or quantity")
+var ErrReturnSubmissionConflict = errors.New("return submission key already used with different details")
 
 // CancelOrder cancels a not-yet-shipped order. Profit fields are
 // deliberately PRESERVED (not zeroed): live cancelled rows keep their
@@ -1887,8 +1890,9 @@ type CustomerReturnItemRequest struct {
 // warehouse is never taken as authority. Prepaid is whether the
 // customer prepaid the return postage.
 type CustomerReturnOptions struct {
-	WarehouseID string
-	Prepaid     bool
+	WarehouseID    string
+	Prepaid        bool
+	IdempotencyKey string
 }
 
 type CustomerReturnItemQC struct {
@@ -2398,12 +2402,6 @@ func (r *OrderRepository) CreateCustomerReturn(ctx context.Context, customerID, 
 			return nil, sql.ErrNoRows
 		}
 	}
-	if order.Status != "delivered_confirmed" {
-		return nil, ErrReturnOrderNotDelivered
-	}
-	if order.ReturnWindowEndsAt != nil && time.Now().After(*order.ReturnWindowEndsAt) {
-		return nil, ErrReturnWindowClosed
-	}
 	if len(items) == 0 {
 		return nil, ErrReturnItemSelection
 	}
@@ -2418,14 +2416,50 @@ func (r *OrderRepository) CreateCustomerReturn(ctx context.Context, customerID, 
 	// transactions could each pass it against the same snapshot.
 	// Locking the parent order row for the filing's duration makes
 	// the check atomic per order.
-	if _, err := tx.ExecContext(ctx, `SELECT id FROM orders WHERE id = $1 FOR UPDATE`, order.ID); err != nil {
+	var status string
+	var windowOpen bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT status, NOT profit_released AND (return_window_ends_at IS NULL OR return_window_ends_at > NOW())
+		FROM orders WHERE id = $1 AND customer_user_id::text = $2 FOR UPDATE
+	`, order.ID, customerID).Scan(&status, &windowOpen); err != nil {
 		return nil, err
 	}
-	var admissible bool
-	if err := tx.QueryRowContext(ctx, `SELECT status='delivered_confirmed' AND NOT profit_released AND (return_window_ends_at IS NULL OR return_window_ends_at>NOW()) AND customer_user_id::text=$2 FROM orders WHERE id=$1`, order.ID, customerID).Scan(&admissible); err != nil {
-		return nil, err
+	var requestHash [sha256.Size]byte
+	if opts.IdempotencyKey != "" {
+		sortedItems := append([]CustomerReturnItemRequest(nil), items...)
+		sort.Slice(sortedItems, func(i, j int) bool { return sortedItems[i].OrderItemID < sortedItems[j].OrderItemID })
+		payload, err := json.Marshal(struct {
+			Reason  string
+			Prepaid bool
+			Items   []CustomerReturnItemRequest
+		}{Reason: reason, Prepaid: opts.Prepaid, Items: sortedItems})
+		if err != nil {
+			return nil, err
+		}
+		requestHash = sha256.Sum256(payload)
+		var existingID string
+		var existingHash []byte
+		err = tx.QueryRowContext(ctx, `
+			SELECT return_id, request_hash FROM customer_return_submissions
+			WHERE order_id = $1 AND customer_id = $2 AND submission_key = $3
+		`, order.ID, customerID, opts.IdempotencyKey).Scan(&existingID, &existingHash)
+		switch {
+		case err == nil:
+			if !bytes.Equal(existingHash, requestHash[:]) {
+				return nil, ErrReturnSubmissionConflict
+			}
+			if err := tx.Commit(); err != nil {
+				return nil, err
+			}
+			return r.GetCustomerReturn(ctx, existingID)
+		case !errors.Is(err, sql.ErrNoRows):
+			return nil, err
+		}
 	}
-	if !admissible {
+	if status != "delivered_confirmed" {
+		return nil, ErrReturnOrderNotDelivered
+	}
+	if !windowOpen {
 		return nil, ErrReturnWindowClosed
 	}
 	if err := markDisputeWriterTx(ctx, tx); err != nil {
@@ -2506,6 +2540,14 @@ func (r *OrderRepository) CreateCustomerReturn(ctx context.Context, customerID, 
 			INSERT INTO return_items (id, return_id, order_item_id, variant_id, qty, qc_status)
 			VALUES ($1, $2, $3, $4, $5, 'pending')
 		`, uuid.NewString(), returnID, item.OrderItemID, variantArg, item.Qty); err != nil {
+			return nil, err
+		}
+	}
+	if opts.IdempotencyKey != "" {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO customer_return_submissions (order_id, customer_id, submission_key, request_hash, return_id)
+			VALUES ($1, $2, $3, $4, $5)
+		`, order.ID, customerID, opts.IdempotencyKey, requestHash[:], returnID); err != nil {
 			return nil, err
 		}
 	}

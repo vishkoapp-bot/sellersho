@@ -688,10 +688,12 @@ if (routeParams.has('customer-return-flow')) {
     destinationName: 'انبار نمونه', destinationAddress: 'خیابان آزمایشی، پلاک ۱۴', destinationPostalCode: '1234567890',
   };
   const pagedReturns = routeParams.has('customer-return-pages');
+  const loseSubmissionResponse = routeParams.has('customer-return-retry');
   const quoteQuantities: number[] = [];
   const filedQuantities: number[] = [];
+  const submissionKeys: string[] = [];
   const shipments: unknown[] = [];
-  Object.assign(fixture, { quoteQuantities, filedQuantities, shipments });
+  Object.assign(fixture, { quoteQuantities, filedQuantities, submissionKeys, shipments });
   window.fetch = async (input, options) => {
     const url = new URL(String(input), window.location.href);
     const { pathname: path, searchParams } = url;
@@ -711,10 +713,18 @@ if (routeParams.has('customer-return-flow')) {
     }
     if (path === '/api/v1/orders/fixture-order/return') {
       const body = JSON.parse(String(options?.body));
+      const key = new Headers(options?.headers).get('Idempotency-Key') ?? '';
+      submissionKeys.push(key);
+      if (loseSubmissionResponse && key && submissionKeys.length > 1 && key === submissionKeys[0]) {
+        return Response.json({ return: records[1] }, { status: 201 });
+      }
       filedQuantities.push(body.items[0].qty);
       const record = { id: 'new-return', orderId: orderID, orderNumber: storeOrder.orderNumber, status: 'requested',
         reason: body.reason, destinationName: '', destinationAddress: '', destinationPostalCode: '', trackingNumber: '' };
       records.push(record);
+      if (loseSubmissionResponse && submissionKeys.length === 1) {
+        return new Response('{"return":', { status: 201, headers: { 'Content-Type': 'application/json' } });
+      }
       return Response.json({ return: record }, { status: 201 });
     }
     if (path === '/api/v1/returns/approved-return/ship') {

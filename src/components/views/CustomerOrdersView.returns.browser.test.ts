@@ -35,6 +35,23 @@ test('mobile customers quote selected quantities, file, ship and cancel returns'
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
   }));
 
+test('a mobile customer can safely retry a return after losing the server response', () =>
+  visit('/account/orders?access-fixture-role=customer&access-fixture-caps=customer&customer-return-flow&customer-return-retry', 360, async page => {
+    await clickText(page, 'ثبت مرجوعی');
+    await page.click('dialog[open] input[id^="return-line-"]');
+    await page.type('dialog[open] textarea', 'آسیب در بسته');
+    await clickText(page, 'ثبت درخواست مرجوعی');
+    await waitText(page, 'پاسخ سرور کامل دریافت نشد');
+    await clickText(page, 'ثبت درخواست مرجوعی');
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    await waitText(page, 'آسیب در بسته');
+
+    const { submissionKeys, filedQuantities } = await page.evaluate(() => (window as any).batch8Fixture);
+    assert.match(submissionKeys[0], /^[\da-f-]{36}$/);
+    assert.deepEqual(submissionKeys, [submissionKeys[0], submissionKeys[0]]);
+    assert.deepEqual(filedQuantities, [1]);
+  }));
+
 test('the mobile returns list loads older requests directly even when the order is absent from the orders list', () =>
   visit('/account/orders?access-fixture-role=customer&access-fixture-caps=customer&customer-return-flow&customer-return-pages#returns', 390, async page => {
     await waitText(page, 'درخواست تأییدشده');

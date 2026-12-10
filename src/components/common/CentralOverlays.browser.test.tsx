@@ -81,6 +81,16 @@ test('a storefront notification sheet inherits its template palette and closes f
 
 test('central buy-now addresses keep validation visible in the mobile dialog', () =>
   visit(`/product/batch8-product-0?${customer}`, 320, async page => {
+    await page.evaluate(() => {
+      const fetchPage = window.fetch.bind(window);
+      window.fetch = (input, options) => {
+        const path = new URL(String(input), location.origin).pathname;
+        if (path === '/api/v1/customer/addresses' && options?.method === 'GET') {
+          return Promise.resolve(Response.json({ addresses: [] }));
+        }
+        return fetchPage(input, options);
+      };
+    });
     const buy = '.central-pdp-actions button:last-child';
     await page.waitForSelector(buy, { visible: true });
     await page.click(buy);

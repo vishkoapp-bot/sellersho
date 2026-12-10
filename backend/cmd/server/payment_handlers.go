@@ -117,6 +117,14 @@ func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Con
 		OrderNumber: orderRecord.OrderNumber, GatewayToken: token, Amount: orderRecord.PayableAmount,
 	}); err != nil {
 		_ = redisClient.ReleaseOrderInventory(ctx, orderID, reservedProducts...)
+		if errors.Is(err, repository.ErrInventoryOriginUnavailable) {
+			writePaymentError(w, http.StatusConflict, "payment_origin_unavailable", "موجودی انبار انتخاب‌شده برای این سفارش کافی نیست")
+			return
+		}
+		if errors.Is(err, repository.ErrPaymentExpired) {
+			writePaymentError(w, http.StatusConflict, "payment_expired", "مهلت پرداخت سفارش تمام شده است")
+			return
+		}
 		writeInternalError(w, err)
 		return
 	}

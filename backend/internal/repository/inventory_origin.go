@@ -14,7 +14,7 @@ type inventoryOrigin struct {
 	Quantity                                               int
 }
 
-func consumeInventoryForOriginTx(ctx context.Context, tx *sql.Tx, it inventoryCaptureItem, mode string) ([]skuAllocation, error) {
+func consumeInventoryForOriginTx(ctx context.Context, tx *sql.Tx, it inventoryCaptureItem, mode string, exactOrigin bool) ([]skuAllocation, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT id,origin_type,COALESCE(supplier_id,''),COALESCE(warehouse_id,''),COALESCE(supplier_warehouse_id,''),quantity FROM order_item_origins WHERE order_item_id=$1 ORDER BY leg_index,id`, it.ID)
 	if err != nil {
 		return nil, err
@@ -67,7 +67,7 @@ func consumeInventoryForOriginTx(ctx context.Context, tx *sql.Tx, it inventoryCa
 		}
 		split := it
 		split.Quantity = o.Quantity
-		allocations, err := consumeInventoryBalancesAtOriginTx(ctx, tx, split, mode, o)
+		allocations, err := consumeInventoryBalancesAtOriginTx(ctx, tx, split, mode, o, exactOrigin)
 		if err != nil {
 			return nil, err
 		}
@@ -151,7 +151,6 @@ type FulfillmentOrigin struct {
 }
 
 func ResolveInventoryOrigins(ctx context.Context, db *sql.DB, productID, variantID, routing string, quantity int) ([]FulfillmentOrigin, error) {
-	var o FulfillmentOrigin
 	if quantity <= 0 {
 		return nil, ErrInsufficientInventory
 	}
@@ -159,42 +158,88 @@ func ResolveInventoryOrigins(ctx context.Context, db *sql.DB, productID, variant
 	if routing == "supplier_direct" {
 		kind = "supplier"
 	}
-	rows, err := db.QueryContext(ctx, `SELECT COALESCE(b.warehouse_id,''),COALESCE(b.supplier_warehouse_id,''),COALESCE(w.name,sw.name,''),SUM(b.quantity)
- FROM inventory_balances b JOIN products p ON p.id=b.product_id
- LEFT JOIN product_variants pv ON pv.id=NULLIF($2,'')::uuid AND pv.product_id=p.id
+	available, err := availableInventoryOrigins(ctx, db, productID, variantID, kind, "")
+	if err != nil {
+		return nil, err
+	}
+	var origins []FulfillmentOrigin
+	remaining := quantity
+	for _, origin := range available {
+		origin.Quantity = min(origin.Quantity, remaining)
+		origins = append(origins, origin)
+		remaining -= origin.Quantity
+		if remaining == 0 {
+			return origins, nil
+		}
+	}
+	return nil, ErrInsufficientInventory
+}
+
+type inventoryOriginReader interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+// Older selectable variants that are not tracked draw from the product's
+// variant-less inventory, even though their model identity stays on the order.
+func InventoryPoolVariant(ctx context.Context, db *sql.DB, productID, variantID string) (string, error) {
+	if variantID == "" {
+		return "", nil
+	}
+	var poolVariant string
+	err := db.QueryRowContext(ctx, `
+		SELECT CASE WHEN inventory_mode='tracked' THEN id::text ELSE '' END
+		FROM product_variants WHERE product_id=$1 AND id=$2
+	`, productID, variantID).Scan(&poolVariant)
+	return poolVariant, err
+}
+
+// An issued payment transaction reserves its order's immutable origin until
+// payment ends, or the capture converts the reservation into an inventory debit.
+func availableInventoryOrigins(ctx context.Context, db inventoryOriginReader, productID, variantID, kind, excludeOrder string) ([]FulfillmentOrigin, error) {
+	rows, err := db.QueryContext(ctx, `
+ WITH pool AS (
+   SELECT p.id,p.supplier_id,CASE WHEN v.inventory_mode='tracked' THEN v.id END AS variant_id
+   FROM products p LEFT JOIN product_variants v ON v.id=NULLIF($2,'')::uuid AND v.product_id=p.id
+   WHERE p.id=$1 AND ($2='' OR v.id IS NOT NULL)
+ ), reserved AS (
+   SELECT src.warehouse_id,src.supplier_warehouse_id,SUM(src.quantity) AS quantity
+   FROM pool p JOIN order_items item ON item.product_id=p.id
+   JOIN orders o ON o.id=item.order_id
+   JOIN order_item_origins src ON src.order_id=o.id AND src.order_item_id=item.id
+   LEFT JOIN product_variants v ON v.id=item.variant_id AND v.product_id=p.id
+   WHERE o.id<>$4 AND src.origin_type=$3
+     AND (CASE WHEN v.inventory_mode='tracked' THEN v.id END) IS NOT DISTINCT FROM p.variant_id
+     AND o.status IN ('pending','processing') AND o.payment_status='pending'
+     AND NOT o.inventory_captured AND o.payment_expires_at>statement_timestamp()
+     AND EXISTS (SELECT 1 FROM payment_transactions pay WHERE pay.order_id=o.id AND pay.status='pending')
+   GROUP BY src.warehouse_id,src.supplier_warehouse_id
+ )
+ SELECT COALESCE(b.warehouse_id,''),COALESCE(b.supplier_warehouse_id,''),COALESCE(w.name,sw.name,''),
+        SUM(b.quantity)-COALESCE(MAX(r.quantity),0)
+ FROM pool p JOIN inventory_balances b ON b.product_id=p.id AND b.variant_id IS NOT DISTINCT FROM p.variant_id
  LEFT JOIN warehouses w ON w.id=b.warehouse_id AND w.is_active
  LEFT JOIN supplier_warehouses sw ON sw.id=b.supplier_warehouse_id AND sw.supplier_id=p.supplier_id AND sw.is_active
- WHERE b.product_id=$1 AND b.status='sellable' AND ($2='' OR pv.id IS NOT NULL) AND
- ((pv.inventory_mode='tracked' AND b.variant_id=pv.id) OR (COALESCE(pv.inventory_mode,'legacy')<>'tracked' AND b.variant_id IS NULL))
+ LEFT JOIN reserved r ON r.warehouse_id IS NOT DISTINCT FROM b.warehouse_id
+                     AND r.supplier_warehouse_id IS NOT DISTINCT FROM b.supplier_warehouse_id
+ WHERE b.status='sellable'
  AND (($3='warehouse' AND w.id IS NOT NULL AND b.supplier_warehouse_id IS NULL AND b.location_type IN ('warehouse','bin')) OR
  ($3='supplier' AND sw.id IS NOT NULL AND b.warehouse_id IS NULL AND b.supplier_id=p.supplier_id AND b.location_type='supplier'))
- GROUP BY b.warehouse_id,b.supplier_warehouse_id,w.name,sw.name HAVING SUM(b.quantity)>0
- ORDER BY b.warehouse_id COLLATE "C",b.supplier_warehouse_id COLLATE "C"`, productID, variantID, kind)
+ GROUP BY b.warehouse_id,b.supplier_warehouse_id,w.name,sw.name
+ HAVING SUM(b.quantity)>COALESCE(MAX(r.quantity),0)
+ ORDER BY b.warehouse_id COLLATE "C",b.supplier_warehouse_id COLLATE "C"`, productID, variantID, kind, excludeOrder)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var origins []FulfillmentOrigin
-	remaining := quantity
 	for rows.Next() {
+		var o FulfillmentOrigin
 		if err := rows.Scan(&o.WarehouseID, &o.SupplierWarehouseID, &o.Label, &o.Quantity); err != nil {
 			return nil, err
 		}
-		if remaining > 0 {
-			if o.Quantity > remaining {
-				o.Quantity = remaining
-			}
-			remaining -= o.Quantity
-			origins = append(origins, o)
-		}
+		origins = append(origins, o)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if remaining > 0 {
-		return nil, ErrInsufficientInventory
-	}
-	return origins, nil
+	return origins, rows.Err()
 }
 
 // SingleSupplierPickupOrigin prevents a one-parcel provider API from silently

@@ -1018,6 +1018,9 @@ func (r *OrderRepository) CreatePaymentTransaction(ctx context.Context, tx Payme
 	if err = lockOrderFinanceTx(ctx, dbTx, tx.OrderID, true); err != nil {
 		return err
 	}
+	if err = checkPaymentOriginCapacity(ctx, dbTx, tx.OrderID); err != nil {
+		return err
+	}
 	_, err = dbTx.ExecContext(ctx, `
 		INSERT INTO payment_transactions (id, order_id, order_number, gateway_token, amount, status)
 		VALUES ($1, $2, $3, $4, $5, 'pending')

@@ -440,6 +440,11 @@ func captureOrderInventoryTx(ctx context.Context, tx *sql.Tx, orderID string) (b
 		}
 		return true, nil
 	}
+	var exactOrigin bool
+	// Quoted orders require the full physical quantity at their recorded origins.
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(shipping_quote_id,'')<>'' FROM orders WHERE id=$1`, orderID).Scan(&exactOrigin); err != nil {
+		return true, err
+	}
 	var lockedProduct string
 	for _, it := range items {
 		if it.ProductID != lockedProduct {
@@ -529,7 +534,7 @@ func captureOrderInventoryTx(ctx context.Context, tx *sql.Tx, orderID string) (b
 				validated[key] = true
 			}
 		}
-		allocations, err := consumeInventoryForOriginTx(ctx, tx, it, mode)
+		allocations, err := consumeInventoryForOriginTx(ctx, tx, it, mode, exactOrigin)
 		if err != nil {
 			return true, err
 		}
@@ -548,8 +553,16 @@ func captureOrderInventoryTx(ctx context.Context, tx *sql.Tx, orderID string) (b
 	return true, nil
 }
 
-func consumeInventoryBalancesAtOriginTx(ctx context.Context, tx *sql.Tx, it inventoryCaptureItem, mode string, origin inventoryOrigin) ([]skuAllocation, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id,quantity FROM inventory_balances WHERE product_id=$1 AND status='sellable' AND (($3='tracked' AND variant_id=NULLIF($2,'')::uuid) OR ($3<>'tracked' AND variant_id IS NULL)) AND ((variant_id IS NULL AND location_key='warehouse:legacy_migration' AND reconciled AND $3<>'tracked') OR ($4='warehouse' AND warehouse_id=$5 AND supplier_warehouse_id IS NULL AND location_type IN ('warehouse','bin')) OR ($4='supplier' AND supplier_id=$6 AND supplier_warehouse_id=$7 AND warehouse_id IS NULL AND location_type='supplier')) ORDER BY id FOR UPDATE`, it.ProductID, it.VariantID, mode, origin.Kind, origin.WarehouseID, origin.SupplierID, origin.SupplierWarehouseID)
+func consumeInventoryBalancesAtOriginTx(ctx context.Context, tx *sql.Tx, it inventoryCaptureItem, mode string, origin inventoryOrigin, exactOrigin bool) ([]skuAllocation, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id,quantity FROM inventory_balances
+		WHERE product_id=$1 AND status='sellable'
+		AND (($3='tracked' AND variant_id=NULLIF($2,'')::uuid) OR ($3<>'tracked' AND variant_id IS NULL))
+		AND ((NOT $8 AND variant_id IS NULL AND location_key='warehouse:legacy_migration' AND reconciled AND $3<>'tracked')
+		  OR ($4='warehouse' AND warehouse_id=$5 AND supplier_warehouse_id IS NULL AND location_type IN ('warehouse','bin'))
+		  OR ($4='supplier' AND supplier_id=$6 AND supplier_warehouse_id=$7 AND warehouse_id IS NULL AND location_type='supplier'))
+		ORDER BY id FOR UPDATE
+	`, it.ProductID, it.VariantID, mode, origin.Kind, origin.WarehouseID, origin.SupplierID, origin.SupplierWarehouseID, exactOrigin)
 	if err != nil {
 		return nil, err
 	}
@@ -570,6 +583,9 @@ func consumeInventoryBalancesAtOriginTx(ctx context.Context, tx *sql.Tx, it inve
 	}
 	rows.Close()
 
+	if exactOrigin && total < it.Quantity {
+		return nil, ErrInsufficientInventory
+	}
 	if total == 0 {
 		var stock int
 		var staged bool

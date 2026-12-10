@@ -506,6 +506,19 @@ let fixtureCodes: DiscountCode[] = [];
 window.fetch = async (input, init) => {
   const url = String(input);
   if (!url.includes('/api/')) return nativeFetch(input, init);
+  if (routeParams.has('supplier-signup')) {
+    if (url === '/api/v1/auth/supplier/register' && init?.method === 'POST') {
+      const { phone } = JSON.parse(String(init.body));
+      if (phone !== '09123456789') return Response.json({ error: 'Unexpected mobile' }, { status: 400 });
+      if (routeParams.get('supplier-signup') === 'duplicate') return Response.json({ error: 'Duplicate mobile' }, { status: 409 });
+      return Response.json({ success: true, supplierId: 'fixture-supplier' }, { status: 201 });
+    }
+    if (url === '/api/v1/auth/otp/send' && init?.method === 'POST') {
+      const { mobile } = JSON.parse(String(init.body));
+      if (mobile !== '09123456789') return Response.json({ error: 'Unexpected mobile' }, { status: 400 });
+      return Response.json({ success: true, mobile, expiresIn: 120 });
+    }
+  }
   if (url === '/api/v1/orders/track/') return Response.json({ error: 'Order not found' }, { status: 404 });
   if (url === '/api/v1/views/events' && init?.method === 'POST') {
     viewEvents.push(JSON.parse(String(init.body)));

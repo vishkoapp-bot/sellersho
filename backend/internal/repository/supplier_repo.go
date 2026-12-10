@@ -386,6 +386,11 @@ type SupplierSalesReport struct {
 // never invented here (B2, round 2).
 var ErrInvalidSupplierPhone = errors.New("phone must be a valid Iranian mobile (09xxxxxxxxx)")
 
+// ErrSupplierMobileTaken is returned by RegisterSupplier when the mobile
+// already belongs to an account. Supplier re-registration is rejected
+// instead of leaking the users.mobile unique constraint as a 500.
+var ErrSupplierMobileTaken = errors.New("mobile number already registered")
+
 // RegisterSupplier creates both a user account and an associated supplier entity
 func (r *SupplierRepository) RegisterSupplier(ctx context.Context, companyName, contactPerson, username, password, phone, email, warehouseCity string) (*domain.User, *domain.Supplier, error) {
 	if warehouseCity == "" {
@@ -438,6 +443,10 @@ func (r *SupplierRepository) RegisterSupplier(ctx context.Context, companyName, 
 		&u.ID, &u.Mobile, &u.FullName, &u.Role, &u.IsActive, &u.Username, &u.Email, &u.CreatedAt, &u.UpdatedAt,
 	)
 	if err != nil {
+		var pqErr *pq.Error
+		if errors.As(err, &pqErr) && pqErr.Code == "23505" && strings.Contains(pqErr.Constraint, "mobile") {
+			return nil, nil, ErrSupplierMobileTaken
+		}
 		return nil, nil, fmt.Errorf("failed to insert supplier user: %w", err)
 	}
 
@@ -458,6 +467,13 @@ func (r *SupplierRepository) RegisterSupplier(ctx context.Context, companyName, 
 	}
 	if ownerUID.Valid {
 		s.OwnerUserID = &ownerUID.String
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO user_capabilities (user_id, capability, source_type, source_id)
+		VALUES ($1, 'supplier', 'supplier_registration', $2)
+	`, userID, supplierID); err != nil {
+		return nil, nil, fmt.Errorf("failed to grant supplier access: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {

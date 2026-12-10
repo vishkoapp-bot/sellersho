@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"testing"
 
@@ -299,6 +300,15 @@ func TestRegisterSupplierPersistsEmail(t *testing.T) {
 	if supplier == nil || supplier.ApprovalStatus != "approved" || !user.IsActive {
 		t.Fatal("registration must return an approved supplier and active owner")
 	}
+	var grantSupplier string
+	if err := db.QueryRowContext(ctx, `SELECT source_id FROM user_capabilities
+		WHERE user_id = $1 AND capability = 'supplier' AND status = 'active'`, user.ID).Scan(&grantSupplier); err != nil || grantSupplier != supplier.ID {
+		t.Fatalf("new supplier login capability missing or assigned incorrectly: %q, %v", grantSupplier, err)
+	}
+	if _, _, err := repo.RegisterSupplier(ctx, "Duplicate", "Duplicate", "duplicate-supplier", "",
+		"+989123334444", "", "قم"); !errors.Is(err, ErrSupplierMobileTaken) {
+		t.Fatalf("duplicate canonical mobile returned %v", err)
+	}
 	if user.Email != "Hello@Example.com" {
 		t.Fatalf("returned user.Email = %q, want trimmed %q", user.Email, "Hello@Example.com")
 	}
@@ -325,5 +335,24 @@ func TestRegisterSupplierPersistsEmail(t *testing.T) {
 	}
 	if user2.Email != "" {
 		t.Fatalf("returned user2.Email = %q, want empty", user2.Email)
+	}
+}
+
+func TestRegisterSupplierRollsBackWhenCapabilityCannotBeGranted(t *testing.T) {
+	db, ctx := supplierGapsRepoSetup(t)
+	repo := NewSupplierRepository(db)
+	if _, err := db.ExecContext(ctx, `ALTER TABLE user_capabilities
+		ADD CONSTRAINT fixture_deny_registration CHECK (source_type <> 'supplier_registration')`); err != nil {
+		t.Fatal(err)
+	}
+	const mobile = "09125557788"
+	if _, _, err := repo.RegisterSupplier(ctx, "Fixture", "", "rollback-fixture", "", mobile, "", "قم"); err == nil {
+		t.Fatal("registration succeeded without its supplier capability")
+	}
+	var users, suppliers int
+	if err := db.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM users WHERE mobile = $1),
+		(SELECT count(*) FROM suppliers WHERE id = 'sup-rollback-fixture')`, mobile).Scan(&users, &suppliers); err != nil || users != 0 || suppliers != 0 {
+		t.Fatalf("registration left partial data: users=%d suppliers=%d err=%v", users, suppliers, err)
 	}
 }

@@ -4,6 +4,8 @@ import { ArrowRight, ArrowLeft, Building2, CheckCircle2, Package, ChevronDown } 
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { authApi } from '../../services/authApi';
+import { ApiError } from '../../services/apiClient';
+import { normalizeIranianMobile, isValidIranianMobile } from '../../utils/validators';
 
 const steps = [
   ['ثبت‌نام و پیشنهاد محصولات', 'محصولات خود را با قیمت عمده و مشخصات کامل پیشنهاد دهید.'],
@@ -40,24 +42,37 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
     ['قیمت نهایی مشتری', basePrice + sellerProfit],
   ] as const;
 
+  const openSignIn = () => {
+    const mobile = normalizeIranianMobile(form.phone);
+    if (isValidIranianMobile(mobile)) {
+      try { sessionStorage.setItem('supplier:registered-mobile', mobile); } catch { /* storage unavailable */ }
+    }
+    setActiveView('supplier_dashboard');
+  };
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!form.companyName.trim()) return error('نام شرکت یا برند الزامی است.');
-    if (!/^09\d{9}$/.test(form.phone.replace(/[\s-]/g, ''))) return error('شمارهٔ موبایل معتبر وارد کنید (۱۱ رقم، با ۰۹ شروع شود).');
+    const normalizedPhone = normalizeIranianMobile(form.phone);
+    if (!isValidIranianMobile(normalizedPhone)) return error('شمارهٔ موبایل معتبر وارد کنید (۱۱ رقم، با ۰۹ شروع شود).');
     setLoading(true);
     try {
       const result = await authApi.registerSupplier({
         company_name: form.companyName,
         contact_person: form.managerName || form.companyName,
-        phone: form.phone,
+        phone: normalizedPhone,
         email: form.email,
         warehouse_city: form.warehouseCity,
       });
       if (!result.success || !result.supplierId) throw new Error('پاسخ ثبت‌نام معتبر نیست.');
-      success('ثبت‌نام انجام شد. با شمارهٔ ثبت‌شده و کد پیامکی وارد شوید.');
-      setActiveView('supplier_dashboard');
+      success('ثبت‌نام انجام شد. برای ورود، کد پیامکی همین شماره را وارد کنید.');
+      openSignIn();
     } catch (cause) {
-      error(cause instanceof Error ? cause.message : 'ثبت‌نام انجام نشد.');
+      if (cause instanceof ApiError && cause.status === 409) {
+        error('این شماره موبایل قبلاً ثبت شده است. وارد شوید یا شمارهٔ دیگری بزنید.');
+      } else {
+        error(cause instanceof Error ? cause.message : 'ثبت‌نام انجام نشد.');
+      }
     } finally {
       setLoading(false);
     }
@@ -131,6 +146,10 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
             </label>
             <button type="submit" disabled={loading} className="central-button w-full disabled:cursor-not-allowed disabled:opacity-60">
               {loading ? 'در حال ثبت…' : 'ثبت‌نام و ادامه به ورود'}
+            </button>
+            <button type="button" disabled={loading} onClick={openSignIn}
+              className="min-h-11 w-full rounded-xl border border-[var(--shop-line)] text-sm font-bold text-[var(--shop-forest)]">
+              ورود به پنل تأمین‌کننده
             </button>
           </form>
         </section>

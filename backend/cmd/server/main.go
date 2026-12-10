@@ -321,7 +321,6 @@ func run(signalCtx context.Context) (result error) {
 		supplierRepo,
 		jwtService,
 		cfg.NetworkVolumeIncentiveEnabled,
-		capabilityRepo,
 	).WithPricingRepository(pricingRepo).WithTapinRepository(tapinRepo)
 
 	mux := http.NewServeMux()

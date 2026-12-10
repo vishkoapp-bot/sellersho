@@ -22,20 +22,14 @@ import (
 
 type SupplierHandlers struct {
 	supplierRepo                  *repository.SupplierRepository
-	capabilityRepo                *repository.CapabilityRepository
 	pricingRepo                   *repository.PricingRepository
 	tapinRepo                     *repository.TapinRepository
 	networkVolumeIncentiveEnabled bool
 }
 
-func NewSupplierHandlers(supplierRepo *repository.SupplierRepository, _ *auth.JWTService, networkVolumeIncentiveEnabled bool, capabilityRepos ...*repository.CapabilityRepository) *SupplierHandlers {
-	var capabilityRepo *repository.CapabilityRepository
-	if len(capabilityRepos) > 0 {
-		capabilityRepo = capabilityRepos[0]
-	}
+func NewSupplierHandlers(supplierRepo *repository.SupplierRepository, _ *auth.JWTService, networkVolumeIncentiveEnabled bool) *SupplierHandlers {
 	return &SupplierHandlers{
 		supplierRepo:                  supplierRepo,
-		capabilityRepo:                capabilityRepo,
 		networkVolumeIncentiveEnabled: networkVolumeIncentiveEnabled,
 	}
 }
@@ -83,7 +77,7 @@ func (h *SupplierHandlers) HandleRegister(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	user, supplier, err := h.supplierRepo.RegisterSupplier(
+	_, supplier, err := h.supplierRepo.RegisterSupplier(
 		r.Context(), strings.TrimSpace(req.CompanyName), req.ContactPerson, uuid.NewString(), "", req.Phone, req.Email, req.WarehouseCity,
 	)
 	if err != nil {
@@ -91,16 +85,14 @@ func (h *SupplierHandlers) HandleRegister(w http.ResponseWriter, r *http.Request
 			http.Error(w, `{"error":"phone must be a valid Iranian mobile (09xxxxxxxxx)"}`, http.StatusBadRequest)
 			return
 		}
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		if errors.Is(err, repository.ErrSupplierMobileTaken) {
+			http.Error(w, `{"error":"این شماره موبایل قبلاً ثبت شده است. وارد شوید یا شمارهٔ دیگری بزنید."}`, http.StatusConflict)
+			return
+		}
+		writeInternalError(w, err)
 		return
 	}
 
-	if h.capabilityRepo != nil {
-		if err := h.capabilityRepo.Grant(r.Context(), user.ID, "supplier", "supplier_registration", supplier.ID, nil); err != nil {
-			writeInternalError(w, err)
-			return
-		}
-	}
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"success":    true,

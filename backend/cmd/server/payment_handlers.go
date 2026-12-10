@@ -16,6 +16,20 @@ import (
 	"github.com/drup/platform/internal/repository"
 )
 
+const closedPaymentMessage = "این تلاش پرداخت بسته شده است. وضعیت را در سفارش‌های من بررسی کنید."
+
+func HandleShaparakTokenHTTP(w http.ResponseWriter, r *http.Request, environment, gatewayMode string, orderRepo *repository.OrderRepository, catalogRepo *repository.CatalogRepository, redisClient *repository.RedisClient) {
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w)
+		return
+	}
+	if !seeder.IsDevEnvironment(environment) || gatewayMode != "mock" {
+		writePaymentError(w, http.StatusServiceUnavailable, "online_payment_unavailable", "درگاه پرداخت آنلاین فعلاً در دسترس نیست.")
+		return
+	}
+	handleShaparakToken(w, r, r.Context(), orderRepo, catalogRepo, redisClient)
+}
+
 func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Context, orderRepo *repository.OrderRepository, catalogRepo *repository.CatalogRepository, redisClient *repository.RedisClient) {
 	w.Header().Set("Content-Type", "application/json")
 	var req struct {
@@ -59,7 +73,7 @@ func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Con
 	}
 	existing, existingErr := orderRepo.GetPaymentTransactionByOrderID(ctx, orderID)
 	if existingErr != nil {
-		http.Error(w, existingErr.Error(), http.StatusInternalServerError)
+		writeInternalError(w, existingErr)
 		return
 	}
 	if existing != nil && existing.Status == "paid" {
@@ -72,6 +86,10 @@ func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Con
 	}
 	if expiresAt == nil {
 		writePaymentError(w, http.StatusConflict, "payment_deadline_review_required", "مهلت پرداخت ثبت نشده است؛ سفارش نیاز به بررسی دارد")
+		return
+	}
+	if orderRecord.PaymentStatus != "pending" || (existing != nil && existing.Status != "pending") {
+		writePaymentError(w, http.StatusConflict, "payment_attempt_closed", closedPaymentMessage)
 		return
 	}
 	if catalogRepo == nil || redisClient == nil {
@@ -99,7 +117,9 @@ func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Con
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		_ = redisClient.ReleaseOrderInventory(cleanup, orderID, reservedProducts...)
 		cancel()
-		if err != nil {
+		if errors.Is(err, repository.ErrPaymentAttemptClosed) {
+			writePaymentError(w, http.StatusConflict, "payment_attempt_closed", closedPaymentMessage)
+		} else if err != nil {
 			writeInternalError(w, err)
 		} else {
 			writePaymentError(w, http.StatusConflict, "payment_expired", "مهلت پرداخت سفارش تمام شده است")
@@ -119,6 +139,10 @@ func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Con
 		_ = redisClient.ReleaseOrderInventory(ctx, orderID, reservedProducts...)
 		if errors.Is(err, repository.ErrInventoryOriginUnavailable) {
 			writePaymentError(w, http.StatusConflict, "payment_origin_unavailable", "موجودی انبار انتخاب‌شده برای این سفارش کافی نیست")
+			return
+		}
+		if errors.Is(err, repository.ErrPaymentAttemptClosed) {
+			writePaymentError(w, http.StatusConflict, "payment_attempt_closed", closedPaymentMessage)
 			return
 		}
 		if errors.Is(err, repository.ErrPaymentExpired) {

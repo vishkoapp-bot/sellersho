@@ -10,6 +10,7 @@ import (
 )
 
 var ErrPaymentExpired = errors.New("payment window has expired or order was cancelled")
+var ErrPaymentAttemptClosed = errors.New("payment attempt is closed")
 var ErrQCResponseExpired = errors.New("مهلت ۴۸ساعته پاسخ به مغایرت تمام شده؛ پرونده برای بررسی مدیر ارجاع شده است")
 
 const unpaidOrderEligibility = `o.payment_status IN ('pending','failed') AND o.status IN ('pending','processing') AND NOT o.inventory_captured`
@@ -26,9 +27,22 @@ func (r *OrderRepository) PaymentDeadline(ctx context.Context, id string) *sql.R
 }
 
 func (r *OrderRepository) OrderPaymentOpen(ctx context.Context, id string) (bool, error) {
-	var open bool
-	err := r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM orders o WHERE o.id=$1 AND `+unpaidOrderEligibility+` AND o.payment_expires_at>clock_timestamp())`, id).Scan(&open)
-	return open, err
+	var open, failed bool
+	err := r.db.QueryRowContext(ctx, `
+		SELECT (payment_status='pending' AND status IN ('pending','processing') AND NOT inventory_captured
+		        AND payment_expires_at>clock_timestamp()) IS TRUE, payment_status='failed'
+		FROM orders WHERE id=$1
+	`, id).Scan(&open, &failed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if failed {
+		return false, ErrPaymentAttemptClosed
+	}
+	return open, nil
 }
 
 // Each order is one transaction: acquiring a later order's account after an

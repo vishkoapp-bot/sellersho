@@ -397,32 +397,24 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         }
         requireCurrent();
 
-        // The order already exists at this point and its success
-        // screen states payment is still pending ("به‌زودی"). A
-        // token/callback failure must therefore NOT turn a created
-        // order into a failure toast (the old code threw, the drawer
-        // kept the cart, and a retry created a second pending order).
-        // Live's rule is the same: a registered order is "awaiting
-        // payment", never presented as paid and never hidden.
-        try {
-          if (!backendOrder.checkoutReplayed) {
-          const paymentToken = await paymentApi.getShaparakToken({
-            orderId: backendOrder.id,
-            orderNumber: backendOrder.orderNumber,
-            amount: backendOrder.payableAmount,
-            redirectUrl: `${window.location.origin}/payment/callback`,
-          });
-          requireCurrent();
-
-          if (import.meta.env.DEV || import.meta.env.VITE_USE_MOCK === 'true') {
+        // The payment simulator is for local development. The saved order is
+        // available even if the simulator fails or the checkout is replayed.
+        if (import.meta.env.DEV && !backendOrder.checkoutReplayed) {
+          try {
+            const paymentToken = await paymentApi.getShaparakToken({
+              orderId: backendOrder.id,
+              orderNumber: backendOrder.orderNumber,
+              amount: backendOrder.payableAmount,
+              redirectUrl: `${window.location.origin}/payment/callback`,
+            });
+            requireCurrent();
             await paymentApi.processShaparakCallback({
               token: paymentToken.token,
               orderNumber: backendOrder.orderNumber,
             });
+          } catch (tokenErr: any) {
+            console.warn('Local payment simulation failed:', tokenErr?.message || tokenErr);
           }
-          }
-        } catch (tokenErr: any) {
-          console.warn('Payment token step failed; order remains pending payment:', tokenErr?.message || tokenErr);
         }
         requireCurrent();
 

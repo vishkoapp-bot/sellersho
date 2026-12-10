@@ -61,7 +61,7 @@ func TestPaymentInitiationHoldEndsAtRecordedDeadline(t *testing.T) {
 	ctx := context.WithValue(context.Background(), userClaimsKey, &auth.UserClaims{Role: "admin"})
 	req := httptest.NewRequest("POST", "/api/v1/payments/shaparak/token", strings.NewReader(`{"orderId":"`+id+`"}`)).WithContext(ctx)
 	w := httptest.NewRecorder()
-	handleShaparakToken(w, req, ctx, repository.NewOrderRepository(db), repository.NewCatalogRepository(db), redis)
+	HandleShaparakTokenHTTP(w, req, "test", "mock", repository.NewOrderRepository(db), repository.NewCatalogRepository(db), redis)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -89,14 +89,15 @@ func TestPaymentNullDeadlineRequiresReviewButPaidReplayWorks(t *testing.T) {
 	if _, err := db.Exec(`UPDATE orders SET payment_expires_at=NULL WHERE id=$1`, id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO payment_transactions(id,order_id,order_number,gateway_token,amount,status) VALUES($1,$2,$2,'job-existing-token',2000,'pending')`, uuid.NewString(), id); err != nil {
+	token := "job-existing-" + uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO payment_transactions(id,order_id,order_number,gateway_token,amount,status) VALUES($1,$2,$2,$3,2000,'pending')`, uuid.NewString(), id, token); err != nil {
 		t.Fatal(err)
 	}
 	request := func() *httptest.ResponseRecorder {
 		ctx := context.WithValue(context.Background(), userClaimsKey, &auth.UserClaims{Role: "admin"})
 		req := httptest.NewRequest("POST", "/api/v1/payments/shaparak/token", strings.NewReader(`{"orderId":"`+id+`"}`)).WithContext(ctx)
 		w := httptest.NewRecorder()
-		handleShaparakToken(w, req, ctx, repository.NewOrderRepository(db), nil, nil)
+		HandleShaparakTokenHTTP(w, req, "test", "mock", repository.NewOrderRepository(db), nil, nil)
 		return w
 	}
 	w := request()
@@ -116,7 +117,7 @@ func TestPaymentNullDeadlineRequiresReviewButPaidReplayWorks(t *testing.T) {
 		t.Fatal(err)
 	}
 	w = request()
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "job-existing-token") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), token) {
 		t.Fatalf("paid replay unavailable: %d %s", w.Code, w.Body.String())
 	}
 }

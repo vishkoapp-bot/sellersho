@@ -79,6 +79,22 @@ after(async()=>{await browser?.close();await new Promise<void>(r=>server?.close(
 const ready=async(page:Page)=>{await page.goto(url);await page.waitForFunction(()=>!!(window as any).checkoutHarness?.orders);};
 const place=(page:Page)=>page.evaluate(()=>(window as any).checkoutHarness.place());
 
+test('checkout in a production build registers the unpaid order without asking for a simulator token', async () => {
+  creates = [];
+  orders.clear();
+  tokenRequests = 0;
+  const context = await browser.createBrowserContext();
+  try {
+    const page = await context.newPage();
+    await ready(page);
+    const order = await place(page);
+    assert.ok(order.id);
+    assert.equal(creates.length, 1);
+    assert.equal(tokenRequests, 0);
+    assert.equal(await page.evaluate(() => (window as any).checkoutHarness.orders.currentOrder.paymentStatus), 'pending');
+  } finally { await context.close(); }
+});
+
 test('checkout reclaims the original order when it commits between recovery and reset', async () => {
   creates = []; orders.clear(); tokenRequests = 0; commitDuringReset = true;
   const context = await browser.createBrowserContext();

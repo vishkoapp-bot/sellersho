@@ -11,14 +11,18 @@ var ErrInventoryOriginUnavailable = errors.New("shipping origin no longer has su
 // checkPaymentOriginCapacity runs under the order's product guards. Two
 // checkouts for the same product see each other's committed payment admission.
 func checkPaymentOriginCapacity(ctx context.Context, tx *sql.Tx, orderID string) error {
-	var quoted, payable, admitted bool
+	var quoted, payable, admitted, failed bool
 	if err := tx.QueryRowContext(ctx, `
 		SELECT COALESCE(o.shipping_quote_id,'')<>'',
 		       (`+unpaidOrderEligibility+` AND o.payment_expires_at>clock_timestamp()) IS TRUE,
-		       EXISTS (SELECT 1 FROM payment_transactions pay WHERE pay.order_id=o.id AND pay.status='pending')
+		       EXISTS (SELECT 1 FROM payment_transactions pay WHERE pay.order_id=o.id AND pay.status='pending'),
+		       o.payment_status='failed'
 		FROM orders o WHERE o.id=$1
-	`, orderID).Scan(&quoted, &payable, &admitted); err != nil {
+	`, orderID).Scan(&quoted, &payable, &admitted, &failed); err != nil {
 		return err
+	}
+	if failed {
+		return ErrPaymentAttemptClosed
 	}
 	if !quoted {
 		return nil

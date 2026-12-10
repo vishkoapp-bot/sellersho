@@ -125,7 +125,7 @@ for (const loseResponse of [false, true]) {
         await waitText(page, 'سفارش شما ثبت شد');
         const receipt = await page.$eval('[aria-labelledby="cart-drawer-title"]', node => node.textContent);
         assert.match(receipt ?? '', /در انتظار پرداخت/);
-        assert.match(receipt ?? '', /نحوهٔ پرداخت از طرف فروشگاه اعلام می‌شود/);
+        assert.match(receipt ?? '', /درگاه پرداخت آنلاین فعلاً در دسترس نیست/);
         await clickText(page, 'مشاهدهٔ سفارش‌های من');
       }
       await page.waitForFunction(() => {
@@ -159,6 +159,39 @@ for (const loseResponse of [false, true]) {
     });
   });
 }
+
+test('mobile customers can cancel an order after a definitive payment failure', async () => {
+  await visit('/?access-fixture-role=customer&access-fixture-caps=customer', 390, async page => {
+    await page.waitForFunction(() => {
+      const state = (window as any).batch8Fixture?.state?.();
+      return state?.isSessionReady && !!state.userId;
+    });
+    await page.evaluate(() => {
+      const originalFetch = window.fetch.bind(window);
+      const order = {
+        id: 'failed-mobile', orderNumber: 'MOBILE-FAILED', storeId: 'fixture-central', storeName: 'فروشگاه مرکزی',
+        totalAmount: 100000, payableAmount: 100000, shippingCost: 0, discountAmount: 0,
+        status: 'payment_failed', paymentStatus: 'failed', createdAt: '2026-12-10', trackingCode: '',
+        items: [{ id: 'failed-line', productId: 'batch8-product-0', productTitle: 'کالای آزمایشی', quantity: 1, finalUnitPrice: 100000 }],
+      };
+      window.fetch = (input, options) => {
+        const path = new URL(String(input), location.origin).pathname;
+        if (path === '/api/v1/orders') return Promise.resolve(Response.json([order]));
+        if (path === '/api/v1/orders/failed-mobile/cancel' && options?.method === 'POST') {
+          order.status = 'cancelled';
+          return Promise.resolve(Response.json({ success: true, orderId: order.id, status: order.status, refund: { status: 'none' } }));
+        }
+        return originalFetch(input, options);
+      };
+      (window as any).batch8Fixture.openWorkspace('customer_orders');
+    });
+    await waitText(page, 'MOBILE-FAILED');
+    assert.ok(await page.$$eval('article button', buttons => buttons.some(button => button.textContent?.trim() === 'لغو سفارش')));
+    await clickText(page, 'لغو سفارش', 'article button');
+    await clickText(page, 'تأیید لغو سفارش', 'article button');
+    await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('لغوشده'));
+  });
+});
 
 for (const loseResponse of [false, true]) test(`cart checkout preserves concurrent additions across tabs after ${loseResponse ? 'recovery' : 'registration'}`, async () => {
   await visit('/?access-fixture-role=customer&access-fixture-caps=customer', 390, async page => {

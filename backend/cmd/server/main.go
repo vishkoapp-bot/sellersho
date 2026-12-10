@@ -1127,11 +1127,7 @@ func run(signalCtx context.Context) (result error) {
 
 	// 10. Shaparak Payment Gateway Simulator & Sheba Bank Validator
 	mux.HandleFunc("/api/v1/payments/shaparak/token", RequireRoles(jwtService, "customer", "admin")(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			writeMethodNotAllowed(w)
-			return
-		}
-		handleShaparakToken(w, r, r.Context(), orderRepo, catalogRepo, redisClient)
+		HandleShaparakTokenHTTP(w, r, cfg.Environment, cfg.PaymentGatewayMode, orderRepo, catalogRepo, redisClient)
 	}))
 
 	mux.HandleFunc("/api/v1/payments/shaparak/callback", func(w http.ResponseWriter, r *http.Request) {

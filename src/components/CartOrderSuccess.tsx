@@ -50,8 +50,7 @@ export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClo
           <div>
             <h3 className="text-xl font-black text-[var(--checkout-ink,_#172d26)]">{recovered ? 'سفارش قبلی بازیابی شد' : 'سفارش شما ثبت شد'}</h3>
             {awaitingPayment && <div className="mt-1 flex items-center gap-1 text-sm font-semibold text-amber-900"><span>در انتظار پرداخت</span>
-              <HelpExplainer text={`- نحوه پرداخت این سفارش از طرف فروشگاه به شما اعلام می‌شود. هنگام پیگیری، شماره سفارش ${order.orderNumber} را اعلام کنید تا پرداخت شما دقیقاً برای همین سفارش ثبت شود.
-- وضعیت پرداخت را در بخش «سفارش‌های من» دنبال کنید؛ به‌محض این‌که تیم مالی دریافت وجه را ثبت کند، وضعیت سفارش به «پرداخت شد» تغییر می‌کند و سفارش وارد صف ارسال می‌شود. اگر منصرف شدید، سفارش پرداخت‌نشده را از همان بخش می‌توانید لغو کنید.`} />
+              <HelpExplainer text={`برای پیگیری، شمارهٔ سفارش ${order.orderNumber} را اعلام کنید. سفارش پرداخت‌نشده را می‌توانید از بخش «سفارش‌های من» لغو کنید.`} />
             </div>}
             {paymentFailed && <p className="mt-1 text-sm font-semibold text-rose-800">پرداخت ناموفق</p>}
             {paymentConfirmed && <p className="mt-1 text-sm font-semibold text-emerald-800">پرداخت تأیید شد</p>}
@@ -61,7 +60,7 @@ export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClo
           {recovered
             ? 'رسید زیر برای سفارش قبلی شماست. برای ثبت سفارش دیگری، بعد از بررسی این رسید خرید تازه‌ای شروع کنید.'
             : awaitingPayment
-            ? 'نحوهٔ پرداخت از طرف فروشگاه اعلام می‌شود. وضعیت سفارش و پرداخت را در «سفارش‌های من» دنبال کنید.'
+            ? 'درگاه پرداخت آنلاین فعلاً در دسترس نیست. وضعیت سفارش را در «سفارش‌های من» ببینید.'
             : paymentFailed || stage === 'cancelled'
             ? 'آخرین وضعیت سفارش را در «سفارش‌های من» دنبال کنید.'
             : 'جزئیات و آخرین وضعیت ارسال سفارش را در «سفارش‌های من» ببینید.'}

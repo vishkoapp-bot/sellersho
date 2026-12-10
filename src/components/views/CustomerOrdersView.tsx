@@ -131,7 +131,7 @@ export const CustomerOrdersView: React.FC<{
   // cancellable statuses; return is offered for delivered_confirmed
   // orders inside their return window (the backend enforces the
   // window too, so an unknown window still shows the button).
-  const cancellableStatuses = ['pending', ...processingStatuses];
+  const cancellableStatuses = ['pending', 'payment_failed', ...processingStatuses];
   const canCancel = (o: Order) => cancellableStatuses.includes(o.status);
   const returnDaysLeft = (o: Order): number | null => {
     if (!o.returnWindowEndsAt) return null;

@@ -17,7 +17,7 @@ import (
 
 func TestCustomerReturnQuoteAndShipmentHTTP(t *testing.T) {
 	db, buyer, orderID, _ := fin003HTTPPaidOrder(t)
-	productID := supplierFlowSeed(t, db).product
+	supplier := supplierFlowSeed(t, db)
 	orders := repository.NewOrderRepository(db)
 	catalog := repository.NewCatalogRepository(db)
 	buyerContext := context.WithValue(context.Background(), userClaimsKey, &auth.UserClaims{UserID: buyer, Role: "customer"})
@@ -37,12 +37,12 @@ func TestCustomerReturnQuoteAndShipmentHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO order_items(id,order_id,product_id,quantity,wholesale_cost,platform_fee,seller_margin,final_unit_price)
-		VALUES($1,$3,$4,3,1000,0,1000,2000), ($2,$3,$4,2,1000,0,1000,2000)`, first, second, orderID, productID); err != nil {
+		VALUES($1,$3,$4,3,1000,0,1000,2000), ($2,$3,$4,2,1000,0,1000,2000)`, first, second, orderID, supplier.product); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO order_item_origins(id,order_id,order_item_id,leg_index,origin_type,warehouse_id,origin_label,quantity)
-		SELECT 'return-origin-' || id::text, order_id, id, 0, 'warehouse', $2, $2, quantity
-		FROM order_items WHERE order_id = $1`, orderID, site); err != nil {
+	if _, err := db.Exec(`INSERT INTO order_item_origins(id,order_id,order_item_id,leg_index,origin_type,warehouse_id,origin_label,quantity,supplier_id)
+		SELECT 'return-origin-' || id::text, order_id, id, 0, 'warehouse', $2, $2, quantity, $3
+		FROM order_items WHERE order_id = $1`, orderID, site, supplier.supplier); err != nil {
 		t.Fatal(err)
 	}
 
@@ -73,7 +73,7 @@ func TestCustomerReturnQuoteAndShipmentHTTP(t *testing.T) {
 	quote(fmt.Sprintf(`{"items":[{"order_item_id":%q,"qty":4}]}`, first), http.StatusBadRequest)
 	quote(fmt.Sprintf(`{"items":[{"orderItemId":%q},{"order_item_id":"unknown"}]}`, first), http.StatusNotFound)
 
-	readReturn := func(w *httptest.ResponseRecorder, status int) repository.CustomerReturn {
+	readReturn := func(t *testing.T, w *httptest.ResponseRecorder, status int) repository.CustomerReturn {
 		t.Helper()
 		var result struct{ Return repository.CustomerReturn }
 		if w.Code != status || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Return.ID == "" {
@@ -85,13 +85,16 @@ func TestCustomerReturnQuoteAndShipmentHTTP(t *testing.T) {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)).WithContext(buyerContext)
 		handleOrderReturn(w, req, buyerContext, pathID, orders)
-		return readReturn(w, http.StatusCreated)
+		return readReturn(t, w, http.StatusCreated)
 	}
-	action := func(ctx context.Context, id, name, body string) repository.CustomerReturn {
+	callAction := func(ctx context.Context, id, name, body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)).WithContext(ctx)
 		handleCustomerReturnAction(w, req, ctx, id, name, orders)
-		return readReturn(w, http.StatusOK)
+		return w
+	}
+	action := func(ctx context.Context, id, name, body string) repository.CustomerReturn {
+		return readReturn(t, callAction(ctx, id, name, body), http.StatusOK)
 	}
 	a := create(orderID, fmt.Sprintf(`{"reason":"تست مرجوعی","items":[{"order_item_id":%q,"qty":1}]}`, first))
 	if len(a.Items) != 1 || a.Items[0].OrderItemID != first || a.Items[0].Qty != 1 {
@@ -166,6 +169,30 @@ func TestCustomerReturnQuoteAndShipmentHTTP(t *testing.T) {
 	if withoutTracking.Status != "shipped" || withoutTracking.TrackingNumber != "" || !withoutTracking.Prepaid {
 		t.Fatalf("shipment without tracking changed saved data: %#v", withoutTracking)
 	}
+	t.Run("retry shipment without changing saved evidence", func(t *testing.T) {
+		same := readReturn(t, callAction(buyerContext, a.ID, "ship", `{"trackingNumber":"POST-001","prepaid":true}`), http.StatusOK)
+		if same.Status != "shipped" || same.ShippedAt == nil || shipped.ShippedAt == nil || !same.ShippedAt.Equal(*shipped.ShippedAt) {
+			t.Fatalf("shipment retry changed the recorded handoff: %#v", same)
+		}
+		conflicting := callAction(buyerContext, a.ID, "ship", `{"trackingNumber":"POST-002","prepaid":true}`)
+		if conflicting.Code != http.StatusNotFound {
+			t.Fatalf("shipment retry with different tracking accepted: HTTP %d: %s", conflicting.Code, conflicting.Body)
+		}
+		qc := fmt.Sprintf(`{"items":[{"returnItemId":%q,"qcStatus":"ok"}]}`, a.Items[0].ID)
+		readReturn(t, callAction(adminContext, a.ID, "receive", qc), http.StatusOK)
+		received := readReturn(t, callAction(buyerContext, a.ID, "ship", `{"trackingNumber":"POST-001","prepaid":true}`), http.StatusOK)
+		if received.Status != "received" || received.TrackingNumber != shipped.TrackingNumber {
+			t.Fatalf("shipment retry reverted the warehouse receipt: %#v", received)
+		}
+	})
+	t.Run("retry cancellation without changing its timestamp", func(t *testing.T) {
+		c := create(orderID, fmt.Sprintf(`{"reason":"تست لغو مرجوعی","items":[{"order_item_id":%q,"qty":1}]}`, first))
+		cancelled := readReturn(t, callAction(buyerContext, c.ID, "cancel", ""), http.StatusOK)
+		replayed := readReturn(t, callAction(buyerContext, c.ID, "cancel", ""), http.StatusOK)
+		if replayed.Status != "cancelled" || !replayed.UpdatedAt.Equal(cancelled.UpdatedAt) {
+			t.Fatalf("cancellation retry changed the recorded cancellation: %#v", replayed)
+		}
+	})
 }
 
 func TestAdminReturnReviewDetailsAndStateGate(t *testing.T) {

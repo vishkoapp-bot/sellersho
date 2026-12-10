@@ -2857,10 +2857,17 @@ func (r *OrderRepository) CancelCustomerReturn(ctx context.Context, id string) e
 		return err
 	}
 	affected, _ := res.RowsAffected()
-	if affected == 0 {
-		return sql.ErrNoRows
+	if affected > 0 {
+		return nil
 	}
-	return nil
+	current, err := r.GetCustomerReturn(ctx, id)
+	if err != nil {
+		return err
+	}
+	if current.Status == "cancelled" {
+		return nil
+	}
+	return sql.ErrNoRows
 }
 
 // ShipCustomerReturn marks an approved return as shipped by the
@@ -2880,6 +2887,16 @@ func (r *OrderRepository) ShipCustomerReturn(ctx context.Context, id, trackingNu
 	}
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
+		current, err := r.GetCustomerReturn(ctx, id)
+		if err != nil {
+			return err
+		}
+		// Once recorded, the same dispatch can be acknowledged even after warehouse receipt.
+		if current.ShippedAt != nil &&
+			(trackingNumber == "" || trackingNumber == current.TrackingNumber) &&
+			(prepaid == nil || *prepaid == current.Prepaid) {
+			return nil
+		}
 		return sql.ErrNoRows
 	}
 	// P1-4 (best-effort): customer shipped the return - destination

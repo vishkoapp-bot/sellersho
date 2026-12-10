@@ -8,6 +8,15 @@ export interface SupplierProductVariantDto { id: string; variant_name: string; s
 export interface SupplierOrderItemDto extends SupplierSKUIdentity { orderItemId?: string; productId: string; productTitle: string; quantity: number; imageUrl?: string; wholesaleCost?: number; lineTotal?: number; saleUnitPrice?: number; }
 
 export interface TapinBoxDto { id: string; title: string; lengthCm: number; widthCm: number; heightCm: number; maxWeightGrams?: number | null; isActive: boolean; sort: number }
+export type TapinProbeService = 'tipax' | 'post';
+export interface TapinConnectionDto {
+  ok: boolean;
+  service?: TapinProbeService;
+  serviceActive?: boolean;
+  providerCode?: number;
+  message: string;
+  error?: string;
+}
 
 export interface SupplierProductDto {
   productType?: 'legacy'|'simple'|'variable';
@@ -515,7 +524,9 @@ export const supplierApi = {
   updateTapinSettings: (payload: { shopId: string; token?: string }) => apiRequest<{ supplierId: string; tapinShopId: string | null; tapinConnected: boolean }>('/supplier/tapin/settings', { method: 'PUT', auth: true, body: JSON.stringify(payload) }),
   deleteTapinSettings: () => apiRequest<{ supplierId: string; tapinShopId: null; tapinConnected: boolean }>('/supplier/tapin/settings', { method: 'DELETE', auth: true }),
   // E6: optional signal lets the Tapin card cancel/time out the manual test; apiRequest still applies its own 15 s bound.
-  testTapinConnection: (signal?: AbortSignal) => apiRequest<{ ok: boolean; serviceActive?: boolean; providerCode?: number; message: string; error?: string }>('/supplier/tapin/test', { method: 'POST', auth: true, body: JSON.stringify({}), signal }),
+  testTapinConnection: (signal?: AbortSignal, service?: TapinProbeService) => apiRequest<TapinConnectionDto>('/supplier/tapin/test', {
+    method: 'POST', auth: true, body: JSON.stringify(service ? { service } : {}), signal,
+  }),
   getTapinBoxes: () => apiRequest<{ success: boolean; boxes: TapinBoxDto[]; defaultBoxId: string }>('/supplier/tapin/boxes', { method: 'GET', auth: true }),
   getTapinLabel: async (shipmentId: string): Promise<Blob> => {
     const token = tokenStore.getToken();

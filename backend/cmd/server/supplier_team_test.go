@@ -41,8 +41,8 @@ func TestSupplierTeamPermissions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			request := func(path string) int {
-				req := httptest.NewRequest(http.MethodGet, path, nil)
+			request := func(method, path string) int {
+				req := httptest.NewRequest(method, path, nil)
 				req.Header.Set("Authorization", "Bearer "+token)
 				w := httptest.NewRecorder()
 				RequireSupplierAccess(jwtService, repo)(func(w http.ResponseWriter, r *http.Request) {
@@ -63,21 +63,39 @@ func TestSupplierTeamPermissions(t *testing.T) {
 				if path == "/api/v1/supplier/products" && (role == "operations" || role == "marketing") {
 					want = http.StatusOK
 				}
-				if got := request(path); got != want {
+				if got := request(http.MethodGet, path); got != want {
 					t.Errorf("%s: want %d, got %d", path, want, got)
 				}
 			}
-			if got := request("/api/v1/supplier/profile"); got != http.StatusOK {
+			wantTest, wantSettings := http.StatusForbidden, http.StatusForbidden
+			if role == "manager" || role == "orders" || role == "operations" {
+				wantTest = http.StatusOK
+			}
+			if role == "manager" {
+				wantSettings = http.StatusOK
+			}
+			if got := request(http.MethodPost, "/api/v1/supplier/tapin/test"); got != wantTest {
+				t.Errorf("Tapin connection check: want %d, got %d", wantTest, got)
+			}
+			for _, method := range []string{http.MethodPut, http.MethodDelete} {
+				if got := request(method, "/api/v1/supplier/tapin/settings"); got != wantSettings {
+					t.Errorf("Tapin settings %s: want %d, got %d", method, wantSettings, got)
+				}
+			}
+			if got := request(http.MethodGet, "/api/v1/supplier/profile"); got != http.StatusOK {
 				t.Errorf("profile access: %d", got)
 			}
-			if got := request("/api/v1/supplier/products/foreign-product/stock"); got != http.StatusForbidden {
+			if got := request(http.MethodGet, "/api/v1/supplier/products/foreign-product/stock"); got != http.StatusForbidden {
 				t.Errorf("foreign resource access: %d", got)
 			}
 			if err := repo.SetMemberActive(context.Background(), supplier.ID, member.ID, false); err != nil {
 				t.Fatal(err)
 			}
-			if got := request("/api/v1/supplier/profile"); got != http.StatusForbidden {
+			if got := request(http.MethodGet, "/api/v1/supplier/profile"); got != http.StatusForbidden {
 				t.Errorf("revoked token access: %d", got)
+			}
+			if got := request(http.MethodPost, "/api/v1/supplier/tapin/test"); got != http.StatusForbidden {
+				t.Errorf("revoked Tapin connection access: %d", got)
 			}
 		})
 	}

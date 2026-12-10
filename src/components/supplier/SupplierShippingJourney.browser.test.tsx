@@ -204,6 +204,38 @@ test('shipping methods require saving changed Tapin settings before testing them
   });
 });
 
+test('postal credential verification stays separate from Tipax activation on mobile', { timeout: 30000 }, async () => {
+  const checks: unknown[] = [];
+  await withSupplierTab('SupplierTapinCard', async (request, response) => {
+    const path = request.url?.replace('/api/v1/supplier', '');
+    if (path === '/tapin/settings') {
+      response.end(JSON.stringify({ supplierId: 'supplier', tapinShopId: 'fixture-shop', tapinConnected: true }));
+    } else if (path === '/tapin/test') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      const requestBody = JSON.parse(raw);
+      checks.push(requestBody);
+      response.end(JSON.stringify(requestBody.service === 'post'
+        ? { ok: true, service: 'post', message: 'دسترسی به فهرست بسته‌های پستی تأیید شد.' }
+        : { ok: true, service: 'tipax', serviceActive: false, providerCode: 30129, message: 'تیپاکس غیرفعال است.' }));
+    } else response.end('{}');
+  }, async page => {
+    await page.setViewport({ width: 360, height: 780, isMobile: true });
+    const service = '#supplier-tapin-test-service';
+    await page.waitForSelector(service, { visible: true, timeout: 6000 });
+    await page.select(service, 'post');
+    await click(page, 'تست اتصال');
+    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes('فهرست بسته‌های پستی تأیید شد'));
+    assert.doesNotMatch(await page.$eval('section', section => section.textContent ?? ''), /تیپاکس فعال|اتصال نامعتبر/);
+    await page.select(service, 'tipax');
+    assert.doesNotMatch(await page.$eval('section', section => section.textContent ?? ''), /فهرست بسته‌های پستی تأیید شد/);
+    await click(page, 'تست اتصال');
+    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes('تیپاکس برای این فروشگاه فعال نیست'));
+    assert.equal((checks[0] as { service: string }).service, 'post');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  });
+});
+
 test('return-back retries keep the remaining quantity after a later cancellation', { timeout: 30000 }, async () => {
   const active = { id: 'requested', returnItemId: 'item', status: 'requested', quantity: 1, createdAt: '2026-11-27T12:00:00Z' };
   const completed = { id: 'completed', returnItemId: 'item', status: 'completed', quantity: 2, createdAt: '2026-11-26T12:00:00Z' };

@@ -30,6 +30,8 @@ func TestSupplierPermissionsUseRouteNotResourceID(t *testing.T) {
 		{"/api/v1/supplier/campaigns/settlement-campaign", "marketing.manage"},
 		{"/api/v1/supplier/inbounds/team-sku", "inventory.manage"},
 		{"/api/v1/supplier/orders/settlement-order", "orders.manage"},
+		{"/api/v1/supplier/tapin/test", "orders.manage"},
+		{"/api/v1/supplier/tapin/settings", "supplier.manage"},
 		{"/api/v1/supplier/team/invite-otp", "supplier.manage"},
 	} {
 		if got := supplierPermissionForPath(http.MethodPost, tc.path); got != tc.permission {

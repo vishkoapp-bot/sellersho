@@ -6,15 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/domain"
 	"github.com/drup/platform/internal/pricing"
 	"github.com/drup/platform/internal/repository"
 	"github.com/drup/platform/internal/tapin"
-	"time"
 )
 
 // Live-parity supplier handlers (Team 06, Phase 2; MASTER-AUDIT D11/D12/D15).
@@ -240,23 +241,8 @@ func (h *SupplierHandlers) HandleTapinBoxes(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// POST /api/v1/supplier/tapin/test (D11, gaps 1-3).
-// Envelope-aware connectivity test: the stored token + shop id are
-// sent to Tapin's Tipax options method (the shop id in the BODY —
-// an empty body is answered 338 "no shop selected", live-verified)
-// through internal/tapin, and the verdict reads the ENVELOPE, not
-// the HTTP status class (Tapin wraps business failures in HTTP 200;
-// the old status-class test called a dead token "connected").
-// Verdicts (live-verified codes, 2026-11-05):
-//   - envelope success (20/21): connected, Tipax service active.
-//   - 30129: token + shop are VALID but the Tipax service is not
-//     activated for this shop (activation is a Tapin support ticket)
-//     -> ok:true with serviceActive:false, upstream message shown.
-//   - 332 (token not found) and every other envelope failure:
-//     ok:false with the upstream Persian message verbatim.
-//   - transport failure: 502, unreachable.
-//
-// The token and shop id never appear in any response or log line.
+// POST /api/v1/supplier/tapin/test checks saved credentials against Tipax
+// options by default, or reads the Post box catalogue for service "post".
 func (h *SupplierHandlers) HandleTapinTest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if r.Method != http.MethodPost {
@@ -265,6 +251,29 @@ func (h *SupplierHandlers) HandleTapinTest(w http.ResponseWriter, r *http.Reques
 	}
 	supplierID, ok := supplierLiveParitySupplierID(w, r, h)
 	if !ok {
+		return
+	}
+	var input struct {
+		Service string `json:"service"`
+	}
+	if r.Body != nil {
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		if err := decoder.Decode(&input); err != io.EOF &&
+			(err != nil || decoder.Decode(&struct{}{}) != io.EOF) {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]any{
+				"ok": false, "error": "درخواست بررسی تاپین معتبر نیست.",
+			})
+			return
+		}
+	}
+	service := input.Service
+	if service == "" {
+		service = "tipax"
+	}
+	if service != "tipax" && service != "post" {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]any{
+			"ok": false, "error": "نوع بررسی تاپین معتبر نیست.",
+		})
 		return
 	}
 	sup, err := h.supplierRepo.GetSupplierByID(r.Context(), supplierID)
@@ -290,35 +299,57 @@ func (h *SupplierHandlers) HandleTapinTest(w http.ResponseWriter, r *http.Reques
 		})
 		return
 	}
-	callErr := newTapinClient().Options(r.Context(), token, shopID)
+	client := newTapinClient()
+	var callErr error
+	if service == "post" {
+		probeCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		_, callErr = client.PostPackingBoxes(probeCtx, token, shopID)
+	} else {
+		callErr = client.Options(r.Context(), token, shopID)
+	}
 	if writeDependencyOverload(w, callErr) {
 		return
 	}
 	if callErr == nil {
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":            true,
-			"serviceActive": true,
-			"message":       "اتصال به تاپین برقرار است و سرویس تیپاکس برای فروشگاه شما فعال است.",
-		})
+		result := map[string]any{"ok": true, "service": service}
+		if service == "post" {
+			result["message"] = "دسترسی به فهرست بسته‌های پستی برای این فروشگاه تأیید شد."
+		} else {
+			result["serviceActive"] = true
+			result["message"] = "اتصال به تاپین برقرار است و سرویس تیپاکس برای فروشگاه شما فعال است."
+		}
+		json.NewEncoder(w).Encode(result)
 		return
 	}
 	var ue *tapin.UpstreamError
 	if errors.As(callErr, &ue) {
-		if ue.Status == tapin.StatusServiceNotActivated {
-			// Credentials proven valid; only the Tipax activation is
-			// missing on Tapin's side.
-			json.NewEncoder(w).Encode(map[string]interface{}{
+		if service == "tipax" && ue.Status == tapin.StatusServiceNotActivated {
+			json.NewEncoder(w).Encode(map[string]any{
 				"ok":            true,
+				"service":       service,
 				"serviceActive": false,
-				"message":       ue.Message,
+				"providerCode":  ue.Status,
+				"message":       "فروشگاه دسترسی استفاده از این سرویس را ندارد. فعال‌سازی تیپاکس را از پشتیبانی تاپین پیگیری کنید.",
 			})
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		// Provider text can include request credentials. Keep only the code.
+		message := "تاپین دسترسی به سرویس انتخاب‌شده را تأیید نکرد."
+		switch ue.Status {
+		case tapin.StatusTokenNotFound:
+			message = "توکن مورد نظر یافت نشد."
+		case 337:
+			message = "تاپین مجوز دسترسی به این سرویس را نداده است."
+		case tapin.StatusNoShopSelected:
+			message = "تاپین فروشگاه فعالی برای این شناسه پیدا نکرد."
+		}
+		json.NewEncoder(w).Encode(map[string]any{
 			"ok":           false,
+			"service":      service,
 			"providerCode": ue.Status,
-			"error":        ue.Message,
-			"message":      ue.Message,
+			"error":        message,
+			"message":      message,
 		})
 		return
 	}

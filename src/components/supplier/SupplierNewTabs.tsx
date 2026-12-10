@@ -2,7 +2,7 @@ import { SupplierSectionHeading } from './SupplierSectionHeading';
 import { SupplierEmptyState, SupplierResourceState } from './SupplierResourceState';
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
-import { supplierApi } from '../../services/supplierApi';
+import { supplierApi, type TapinProbeService } from '../../services/supplierApi';
 import { tokenStore } from '../../services/apiClient';
 import { newUuid } from '../../services/uuid';
 import { ProvinceCityPicker, toLatinDigits } from '../ProvinceCityPicker';
@@ -657,6 +657,7 @@ export const SupplierTapinCard: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [testService, setTestService] = useState<TapinProbeService>('tipax');
   const [testResult, setTestResult] = useState<TapinCheck | null>(null);
   // E6: passive freshness signal — the last manual test, not an auto-test.
   const [lastTestedAt, setLastTestedAt] = useState<Date | null>(null);
@@ -664,6 +665,7 @@ export const SupplierTapinCard: React.FC = () => {
   const testTimedOutRef = useRef(false);
   const hasPendingChanges = inputShopId.trim() !== savedShopId || !!inputToken.trim();
   const displayedResult = hasPendingChanges ? null : testResult;
+  const testPassed = displayedResult?.kind === 'active' || displayedResult?.kind === 'verified';
 
   const load = () => {
     setLoading(true);
@@ -696,7 +698,7 @@ export const SupplierTapinCard: React.FC = () => {
       setInputToken("");
       setTestResult(null);
       setLastTestedAt(null);
-      success("تنظیمات ذخیره شد. برای بررسی دسترسی تیپاکس، تست اتصال را بزن.");
+      success("تنظیمات تاپین ذخیره شد. حالا می‌توانی اتصال را تست کنی.");
     } catch (err: any) {
       error(err?.message || "ذخیره اتصال تاپین انجام نشد.");
     } finally {
@@ -704,12 +706,7 @@ export const SupplierTapinCard: React.FC = () => {
     }
   };
 
-  // E6: testing is an explicit user action, bounded and cancellable.
-  // The button stays enabled while testing — clicking it again aborts
-  // the in-flight call. The 15 s client timer aborts the request itself
-  // (not just the spinner); the server-side Tapin client is already
-  // bounded (dial 1 s, header 3 s, total 6 s — backend/internal/tapin/
-  // client.go), so no backend change was needed.
+  // The test button doubles as cancel while the selected service is checked.
   const test = async () => {
     if (testing) { testAbortRef.current?.abort(); return; }
     if (!configured || hasPendingChanges) return;
@@ -720,8 +717,8 @@ export const SupplierTapinCard: React.FC = () => {
     setTestResult(null);
     const timer = setTimeout(() => { testTimedOutRef.current = true; controller.abort(); }, 15000);
     try {
-      const res = await supplierApi.testTapinConnection(controller.signal);
-      setTestResult(readTapinCheck(res));
+      const res = await supplierApi.testTapinConnection(controller.signal, testService);
+      setTestResult(readTapinCheck(res, testService));
     } catch (err: any) {
       if (testTimedOutRef.current) {
         setTestResult({ kind: "error", message: "تست طول کشید، دوباره تلاش کن." });
@@ -769,15 +766,15 @@ export const SupplierTapinCard: React.FC = () => {
           <div>
             <h3 className="text-base font-extrabold text-slate-800">اتصال تاپین</h3>
             <p className="mt-0.5 text-sm leading-6 text-slate-600">
-              با تاپین، هزینهٔ ارسال مستقیم محاسبه می‌شود و می‌توانی مرسوله ثبت کنی و کد رهگیری بگیری.
+              برای محاسبۀ هزینۀ ارسال مستقیم و ثبت مرسولهٔ تیپاکس، فروشگاه تاپین را متصل کن.
             </p>
           </div>
         </div>
         {configured && (
-          displayedResult?.kind === "active" ? (
+          testPassed ? (
             <span className="flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">
               <CheckCircle2 className="h-3 w-3" />
-              تیپاکس فعال
+              {displayedResult?.kind === 'verified' ? 'توکن پست تأیید شد' : 'تیپاکس فعال'}
             </span>
           ) : displayedResult?.kind === "inactive" ? (
             <span className="flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold bg-amber-50 text-amber-700 border-amber-200">
@@ -787,7 +784,7 @@ export const SupplierTapinCard: React.FC = () => {
           ) : displayedResult?.kind === "invalid" ? (
             <span className="flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold bg-rose-50 text-rose-600 border-rose-200">
               <Info className="h-3 w-3" />
-              اتصال نامعتبر
+              {testService === 'post' ? 'دسترسی پست تأیید نشد' : 'اتصال نامعتبر'}
             </span>
           ) : (
             <span className="flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-bold text-slate-700">
@@ -847,7 +844,31 @@ export const SupplierTapinCard: React.FC = () => {
               {saving ? "در حال ذخیره…" : "ذخیره تنظیمات تاپین"}
             </button>
             {configured && (
-              <>
+              <button type="button" disabled={disconnecting || saving || testing} onClick={() => void disconnect()} className="min-h-11 rounded-xl px-3 py-2.5 text-sm font-bold text-rose-700 focus-visible:ring-2 focus-visible:ring-rose-700 disabled:opacity-50">
+                {disconnecting ? "در حال قطع اتصال…" : "قطع اتصال"}
+              </button>
+            )}
+          </div>
+          {configured && (
+            <div className="space-y-2 border-t border-slate-200 pt-3">
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="min-w-40 flex-1 sm:max-w-60">
+                  <label htmlFor="supplier-tapin-test-service" className="block text-sm font-bold text-slate-700">نوع بررسی تاپین</label>
+                  <select
+                    id="supplier-tapin-test-service"
+                    className={serviceFieldClass}
+                    value={testService}
+                    disabled={saving || disconnecting || testing}
+                    onChange={event => {
+                      setTestService(event.target.value === 'post' ? 'post' : 'tipax');
+                      setTestResult(null);
+                      setLastTestedAt(null);
+                    }}
+                  >
+                    <option value="tipax">سرویس تیپاکس</option>
+                    <option value="post">توکن پست</option>
+                  </select>
+                </div>
                 <button type="button" disabled={saving || disconnecting || hasPendingChanges} onClick={() => void test()} className="min-h-11 rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
                   {testing ? (
                     <span className="inline-flex items-center justify-center gap-1.5">
@@ -856,29 +877,29 @@ export const SupplierTapinCard: React.FC = () => {
                     </span>
                   ) : "تست اتصال"}
                 </button>
-                <button type="button" disabled={disconnecting || saving || testing} onClick={() => void disconnect()} className="min-h-11 rounded-xl px-3 py-2.5 text-sm font-bold text-rose-700 focus-visible:ring-2 focus-visible:ring-rose-700 disabled:opacity-50">
-                  {disconnecting ? "در حال قطع اتصال…" : "قطع اتصال"}
-                </button>
-              </>
-            )}
-          </div>
-          {configured && !hasPendingChanges && lastTestedAt && (
-            <p className="text-xs text-slate-600">آخرین تست {lastTestedAt.toLocaleString('fa-IR')}</p>
-          )}
-          {configured && !displayedResult && !testing && (
-            <p className="text-xs leading-6 text-slate-600">
-              {hasPendingChanges ? 'برای آزمایش شناسه یا توکن جدید، ابتدا تنظیمات را ذخیره کن.' : 'برای ثبت مرسوله، تیپاکس باید برای فروشگاهت در تاپین فعال باشد. کد رهگیری را هم می‌توانی دستی ثبت کنی.'}
-            </p>
-          )}
-          {displayedResult && (
-            <p role="status" className={`flex items-start gap-1.5 rounded-xl px-3 py-2 text-sm leading-6 font-bold ${
-              displayedResult.kind === "active" ? "bg-emerald-50 text-emerald-700" :
-              displayedResult.kind === "inactive" ? "bg-amber-50 text-amber-700" :
-              "bg-rose-50 text-rose-600"
-            }`}>
-              {displayedResult.kind === "active" ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5" strokeWidth={1.5} /> : <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" strokeWidth={1.5} />}
-              <span>{displayedResult.message}{displayedResult.kind === 'active' ? '' : ' در سفارش‌ها می‌توانی کد رهگیری را دستی ثبت کنی.'}</span>
-            </p>
+              </div>
+              {hasPendingChanges && <p className="text-xs leading-6 text-slate-600">برای آزمایش شناسه یا توکن جدید، ابتدا تنظیمات را ذخیره کن.</p>}
+              {!hasPendingChanges && !testing && !displayedResult && (
+                <p className="text-xs leading-6 text-slate-600">
+                  {testService === 'post'
+                    ? 'دسترسی توکن به فهرست بسته‌های پستی فروشگاه بررسی می‌شود.'
+                    : 'برای ثبت مرسوله، تیپاکس باید برای فروشگاهت در تاپین فعال باشد.'}
+                </p>
+              )}
+              {displayedResult && (
+                <p role="status" className={`flex items-start gap-1.5 rounded-xl px-3 py-2 text-sm font-bold leading-6 ${
+                  testPassed ? "bg-emerald-50 text-emerald-700" :
+                  displayedResult.kind === "inactive" ? "bg-amber-50 text-amber-700" :
+                  "bg-rose-50 text-rose-600"
+                }`}>
+                  {testPassed ? <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.5} /> : <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />}
+                  <span>{displayedResult.message}{testService === 'tipax' && !testPassed && ' در سفارش‌ها می‌توانی کد رهگیری را دستی ثبت کنی.'}</span>
+                </p>
+              )}
+              {!hasPendingChanges && !testing && lastTestedAt && (
+                <p className="text-xs text-slate-600">آخرین تست <bdi>{lastTestedAt.toLocaleString('fa-IR')}</bdi></p>
+              )}
+            </div>
           )}
         </form>
       )}

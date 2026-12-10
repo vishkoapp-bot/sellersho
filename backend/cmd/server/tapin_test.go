@@ -86,6 +86,15 @@ func newTapinMock(t *testing.T) *tapinMock {
 			fmt.Fprint(w, tapinBody338)
 		case mode == "30129":
 			fmt.Fprint(w, tapinBody30129)
+		case mode == "echo-credentials":
+			_ = json.NewEncoder(w).Encode(map[string]any{"returns": map[string]any{
+				"status": 499, "message": fmt.Sprint(r.Header.Get("Authorization"), " ", parsed["shop_id"]),
+			}})
+		case strings.HasSuffix(r.URL.Path, "/packing-box/"):
+			if r.Header.Get("Authorization") != "jwt fixture-post-token" {
+				t.Error("Post credential check altered the supplied authorization value")
+			}
+			fmt.Fprint(w, `{"returns":{"status":200},"entries":{"list":[{"pk":4,"title":"Fixture box","length":30,"width":20,"height":20}],"count":1,"page":1,"total_count":1}}`)
 		case strings.HasSuffix(r.URL.Path, "/check-price/"):
 			fmt.Fprint(w, tapinBodyCheckPriceOK)
 		case strings.HasSuffix(r.URL.Path, "/register/"):
@@ -123,6 +132,7 @@ func (m *tapinMock) setMode(pathSuffix, mode string) {
 		"/api/v4/tipax/public/user/order/check-price/",
 		"/api/v4/tipax/public/user/order/register/",
 		"/api/v4/tipax/public/user/order/options/",
+		"/api/v2/public/order/post/packing-box/",
 	} {
 		if strings.HasSuffix(p, pathSuffix) {
 			m.modes[p] = mode
@@ -1111,7 +1121,7 @@ func TestTapinConnectionTestTaxonomy(t *testing.T) {
 		t.Fatalf("30129 case = %d %v, want ok:true serviceActive:false", code, out)
 	}
 	if msg, _ := out["message"].(string); !strings.Contains(msg, "دسترسی استفاده از این سرویس را ندارد") {
-		t.Fatalf("30129 message = %q, want upstream verbatim", msg)
+		t.Fatalf("30129 message = %q, want service activation guidance", msg)
 	}
 
 	// 332: invalid token.
@@ -1121,13 +1131,66 @@ func TestTapinConnectionTestTaxonomy(t *testing.T) {
 		t.Fatalf("332 case = %d %v, want ok:false", code, out)
 	}
 	if msg, _ := out["message"].(string); !strings.Contains(msg, "توکن مورد نظر یافت نشد.") {
-		t.Fatalf("332 message = %q, want upstream verbatim", msg)
+		t.Fatalf("332 message = %q, want unrecognized token explanation", msg)
 	}
 
 	mock.setMode("/options/", "337")
 	code, out = call()
 	if code != http.StatusOK || out["ok"] != false || out["providerCode"] != float64(337) || out["serviceActive"] == true {
 		t.Fatalf("337 case = %d %v, want a permission rejection", code, out)
+	}
+}
+
+func TestTapinPostConnectionChecksOnlySavedCredentials(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	h, ctx := tapinTestHandler(t, rp)
+	cipher, err := tapin.NewTokenCipher("test-post-credential-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp.supplierRepo.WithTapinCipher(cipher)
+	shop, token := "fixture-post-shop", "jwt fixture-post-token"
+	if err := rp.supplierRepo.UpdateTapinCredentials(ctx, "sup-tapin", &shop, &token); err != nil {
+		t.Fatal(err)
+	}
+	call := func(body string) (int, map[string]any, string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/supplier/tapin/test", strings.NewReader(body)).WithContext(ctx)
+		rec := httptest.NewRecorder()
+		h.HandleTapinTest(rec, req)
+		var result map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return rec.Code, result, rec.Body.String()
+	}
+	status, verified, _ := call(`{"service":"post"}`)
+	if status != http.StatusOK || verified["ok"] != true || verified["service"] != "post" || verified["serviceActive"] != nil {
+		t.Fatalf("postal check = %d, %v", status, verified)
+	}
+	calls := mock.calls("/packing-box/")
+	if len(calls) != 1 || calls[0]["shop_id"] != shop || len(mock.calls("/register/")) != 0 || len(mock.calls("/options/")) != 0 {
+		t.Fatal("Postal check did not use only the saved shop's catalogue read")
+	}
+	mock.setMode("/packing-box/", "echo-credentials")
+	status, failure, body := call(`{"service":"post"}`)
+	if status != http.StatusOK || failure["ok"] != false || failure["providerCode"] != float64(499) ||
+		strings.Contains(body, shop) || strings.Contains(body, "fixture-post-token") {
+		t.Fatal("provider rejection was misclassified or exposed credentials")
+	}
+	mock.setMode("/packing-box/", "30129")
+	status, failure, _ = call(`{"service":"post"}`)
+	if status != http.StatusOK || failure["ok"] != false || failure["serviceActive"] != nil {
+		t.Fatal("a Post failure must not be interpreted as inactive Tipax")
+	}
+	for _, invalid := range []string{`{"service":"unknown"}`, `{"service":"post"} {}`, `{"service":1}`} {
+		if status, _, _ := call(invalid); status != http.StatusBadRequest {
+			t.Errorf("invalid input %s received status %d, want 400", invalid, status)
+		}
+	}
+	if len(mock.calls("/packing-box/")) != 3 || len(mock.calls("/options/")) != 0 {
+		t.Fatal("an invalid request reached the provider")
 	}
 }
 

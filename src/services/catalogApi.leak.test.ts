@@ -86,7 +86,9 @@ test('real customer components and PDP variant selection keep unit data out of t
         formatPrice: String, toPersianDigits: String, products: [], categories: [], stores: [], cart: [],
         cartItemsCount: 0, isWishlisted: () => false, setTrackingOrder: noop, setIsTrackingModalOpen: noop,
       });`,
-    OrderContext: `export const useOrders = () => ({ orders: [${JSON.stringify(order)}], fetchMyOrders: async () => {} });`,
+    OrderContext: `const orders = [${JSON.stringify(order)}];
+      const fetchMyOrdersPage = async storeId => ({ items: orders.filter(order => order.storeId === storeId), nextCursor: '' });
+      export const useOrders = () => ({ orders, fetchMyOrdersPage });`,
     AuthContext: `export const adminRolesForCapabilities = () => [];
       export const panelsForCapabilities = () => ['customer'];
       export const useAuth = () => ({ currentUser: { role: 'customer' }, isSessionReady: true });`,

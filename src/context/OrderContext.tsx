@@ -9,6 +9,7 @@ import { useAuth } from './AuthContext';
 import { useOptionalCart } from './CartContext';
 import type { CheckoutCartSelection } from '../utils/cartCheckout';
 import { CheckoutAttempt, claimCheckoutAttempt, clearCheckoutAttempt, completeCheckoutAttempt, normalizeCheckoutPayload, readCheckoutAttempt } from '../services/checkoutAttempt';
+import { matchesCustomerOrderFilter, type CustomerOrderFilter } from '../utils/orderPresentation';
 
 export interface CreateOrderParams {
   customerInfo: Order['customerInfo'];
@@ -38,11 +39,12 @@ export interface OrderContextType {
   checkoutAttempt: CheckoutAttempt | null;
   recoverCheckout: (options?: { settleCart?: boolean }) => Promise<Order | null>;
   startNewCheckout: (options?: { attemptId?: string; dismissCompleted?: boolean }) => Promise<Order | null>;
-  orderListStatus: 'loading' | 'ready' | 'error';
   fetchMyOrders: () => Promise<Order[]>; // returns the fresh list so callers can check post-refetch state
+  fetchMyOrdersPage: (storeId: string, filter: CustomerOrderFilter, cursor: string, signal: AbortSignal) => Promise<{ items: Order[]; nextCursor: string }>;
+  rememberCustomerOrder: (order: Order) => void;
   trackOrder: (trackingCode: string, store: Pick<Store, 'id' | 'slug'>, signal?: AbortSignal) => Promise<Order | null>;
-  confirmOrderDelivery: (orderId: string) => Promise<void>;
-  disputeOrderDelivery: (orderId: string, reason?: string) => Promise<DisputeDeliveryResponse | null>;
+  confirmOrderDelivery: (target: string | Order) => Promise<void>;
+  disputeOrderDelivery: (target: string | Order, reason?: string) => Promise<DisputeDeliveryResponse | null>;
   busyOrderId: string | null;
   adminResolveDeliveryDispute: (
     orderId: string,
@@ -234,34 +236,63 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   };
   const ordersRef = useRef<Order[]>(orders);
   useEffect(() => { ordersRef.current = orders; }, [orders]);
-  const [orderListStatus, setOrderListStatus] = useState<OrderContextType['orderListStatus']>('loading');
   const orderListRequest = useRef(0);
+  const orderObservation = useRef(0);
+  const lastOrderObservation = useRef(new Map<string, number>());
+
+  const rememberOrders = useCallback((updates: Order[], revision = ++orderObservation.current) => {
+    // History and tracking fetch independently. A read already in flight
+    // cannot replace an order after a newer read or action observed it.
+    const accepted = updates.filter(order => {
+      if ((lastOrderObservation.current.get(order.id) ?? 0) > revision) return false;
+      lastOrderObservation.current.set(order.id, revision);
+      return true;
+    });
+    if (!accepted.length) return;
+    setOrders(previous => {
+      const byId = new Map(previous.map(order => [order.id, order]));
+      for (const order of accepted) byId.set(order.id, order);
+      return [...byId.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id));
+    });
+  }, []);
+  const rememberCustomerOrder = (order: Order) => {
+    rememberOrders([order]);
+    setTrackingOrder(previous => previous?.id === order.id ? order : previous);
+  };
 
   const hasOrderSession = Boolean(currentUser?.id && authToken);
   const fetchMyOrders = useCallback(async (): Promise<Order[]> => {
     const isCurrent = captureSession();
     if (!isCurrent() || !isSessionReady) return [];
-    if (!hasOrderSession || isMockMode()) {
-      setOrderListStatus('ready');
-      return ordersRef.current;
-    }
+    if (!hasOrderSession || isMockMode()) return ordersRef.current;
     const request = ++orderListRequest.current;
-    setOrderListStatus('loading');
+    const revision = ++orderObservation.current;
     try {
       const data = await orderApi.getCustomerOrders();
       if (!isCurrent()) return [];
       if (request !== orderListRequest.current) return ordersRef.current;
       const mapped = data.map(mapBackendOrder);
-      ordersRef.current = mapped;
-      setOrders(mapped);
-      setOrderListStatus('ready');
+      rememberOrders(mapped, revision);
       return mapped;
     } catch {
       if (!isCurrent()) return [];
-      if (request === orderListRequest.current) setOrderListStatus('error');
       return ordersRef.current;
     }
-  }, [captureSession, hasOrderSession, isSessionReady]);
+  }, [captureSession, hasOrderSession, isSessionReady, rememberOrders]);
+
+  const fetchMyOrdersPage = useCallback(async (storeId: string, filter: CustomerOrderFilter, cursor: string, signal: AbortSignal) => {
+    const isCurrent = captureSession();
+    if (!isCurrent() || !hasOrderSession || !isSessionReady) return { items: [], nextCursor: '' };
+    if (isMockMode()) {
+      return { items: ordersRef.current.filter(order => order.storeId === storeId && matchesCustomerOrderFilter(order, filter)), nextCursor: '' };
+    }
+    const revision = ++orderObservation.current;
+    const page = await orderApi.getCustomerOrdersPage({ storeId, stage: filter, cursor, signal });
+    if (!isCurrent() || signal.aborted) return { items: [], nextCursor: '' };
+    const items = page.items.filter(order => order.storeId === storeId).map(mapBackendOrder);
+    rememberOrders(items, revision);
+    return { items, nextCursor: page.nextCursor };
+  }, [captureSession, hasOrderSession, isSessionReady, rememberOrders]);
 
   const rememberRecovered = async (a: Awaited<ReturnType<typeof orderApi.getCheckoutAttempt>>, attempt: CheckoutAttempt, isCurrent: () => boolean, settleCart = false): Promise<Order|null> => {
     if (!isCurrent()) throw new Error('Session changed during order request');
@@ -538,53 +569,68 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
   };
 
-  // P0-1: confirm / dispute hit the real backend; the server is the
-  // source of truth. Confirm does NOT release profit — it only starts
-  // the 7-day return window (profit releases when the window closes).
-  // Local state is therefore never set to legacy 'delivered' and
-  // profitReleased is never set true here; the refetch carries the
-  // server status (delivered_confirmed) and timestamps.
-  const confirmOrderDelivery = async (orderId: string) => {
+  const readDeliveryOrder = async (order: Order, isCurrent: () => boolean) => {
+    if (!order.storeId) return undefined;
+    try {
+      const { items } = await orderApi.getCustomerOrdersPage({ storeId: order.storeId, orderId: order.id });
+      if (!isCurrent()) return undefined;
+      const result = items.find(item => item.id === order.id && item.storeId === order.storeId);
+      return result ? mapBackendOrder(result) : undefined;
+    } catch { return undefined; }
+  };
+
+  // Confirming delivery starts the return window. Only the server determines its dates.
+  const confirmOrderDelivery = async (target: string | Order) => {
     const isCurrent = captureSession();
     if (!isCurrent()) return;
-    const order = ordersRef.current.find((o) => o.id === orderId || o.orderNumber === orderId);
-    if (!order || [...deliveryOperations.current.values()].includes(orderId)) return;
+    const order = typeof target === 'string' ? ordersRef.current.find(o => o.id === target || o.orderNumber === target) : target;
+    if (!order || [...deliveryOperations.current.values()].includes(order.id)) return;
     if (isMockMode()) {
-      // Demo mode has no backend: mirror the server transition locally.
-      setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, status: 'delivered_confirmed' } : o)));
+      rememberCustomerOrder({ ...order, status: 'delivered_confirmed' });
       return;
     }
-    const finishDelivery = beginDelivery(orderId);
+    const refresh = async () => typeof target === 'string'
+      ? (await fetchMyOrders()).find(o => o.id === order.id)
+      : await readDeliveryOrder(order, isCurrent);
+    const finishDelivery = beginDelivery(order.id);
     try {
-      await orderApi.confirmDelivery(order.orderNumber || order.id);
+      const result = await orderApi.confirmDelivery(order.orderNumber || order.id);
       if (!isCurrent()) return;
-      await fetchMyOrders();
+      const fresh = await refresh();
+      if (!isCurrent()) return;
+      const confirmed = fresh ?? (result?.success && result.status === 'delivered_confirmed' ? { ...order, status: result.status } : undefined);
+      if (confirmed) rememberCustomerOrder(confirmed);
+      if (typeof target !== 'string' && !confirmed) throw new Error('نتیجهٔ تأیید تحویل مشخص نیست. وضعیت سفارش را بررسی کنید.');
     } catch (err: any) {
       if (!isCurrent()) return;
       // Idempotent double-submit: the backend 404s a second confirm.
       // Refetch; if the order is now delivered_confirmed, the first
       // call already won and the 404 is swallowed as already-confirmed.
-      const fresh = await fetchMyOrders();
-      if (fresh.find((o) => o.id === order.id)?.status === 'delivered_confirmed') return;
+      const fresh = await refresh();
+      if (!isCurrent()) return;
+      if (fresh?.status === 'delivered_confirmed') {
+        rememberCustomerOrder(fresh);
+        return;
+      }
       throw err; // call site shows the error toast; local state untouched
     } finally {
       finishDelivery();
     }
   };
 
-  const disputeOrderDelivery = async (orderId: string, reason?: string): Promise<DisputeDeliveryResponse | null> => {
+  const disputeOrderDelivery = async (target: string | Order, reason?: string): Promise<DisputeDeliveryResponse | null> => {
     const isCurrent = captureSession();
     if (!isCurrent()) return null;
-    const order = ordersRef.current.find((o) => o.id === orderId || o.orderNumber === orderId);
-    if (!order || [...deliveryOperations.current.values()].includes(orderId)) return null;
+    const order = typeof target === 'string' ? ordersRef.current.find(o => o.id === target || o.orderNumber === target) : target;
+    if (!order || [...deliveryOperations.current.values()].includes(order.id)) return null;
     const disputeReason = (reason ?? '').trim() || 'خریدار اعلام کرد بسته پستی هنوز به دست ایشان نرسیده است.';
     if (isMockMode()) {
       // Demo mode has no backend: mirror the server transition locally.
       // No dispute id exists in mock mode, so the toast prints none.
-      setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, status: 'delivery_disputed', disputeReason } : o)));
+      rememberCustomerOrder({ ...order, status: 'delivery_disputed', disputeReason });
       return null;
     }
-    const finishDelivery = beginDelivery(orderId);
+    const finishDelivery = beginDelivery(order.id);
     try {
       const res = await orderApi.disputeDelivery(order.orderNumber || order.id, {
         type: 'delivery_undelivered',
@@ -593,8 +639,13 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         ...(order.items?.[0]?.product?.title ? { productTitle: order.items[0].product.title } : {}),
       });
       if (!isCurrent()) return null;
-      await fetchMyOrders();
+      const fresh = typeof target === 'string'
+        ? (await fetchMyOrders()).find(o => o.id === order.id)
+        : await readDeliveryOrder(order, isCurrent);
       if (!isCurrent()) return null;
+      const disputed = fresh ?? (res?.orderId === order.id && res.status === 'pending'
+        ? { ...order, status: 'delivery_disputed' as const, disputeReason } : undefined);
+      if (disputed) rememberCustomerOrder(disputed);
       return res;
     } finally {
       finishDelivery();
@@ -635,7 +686,7 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setIsTrackingModalOpen,
     placeOrder,
     checkoutAttempt, recoverCheckout, startNewCheckout,
-    orderListStatus, fetchMyOrders,
+    fetchMyOrders, fetchMyOrdersPage, rememberCustomerOrder,
     trackOrder,
     confirmOrderDelivery,
     disputeOrderDelivery,

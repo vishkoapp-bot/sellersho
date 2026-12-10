@@ -29,7 +29,7 @@ import {
   DeliveryConfirmationSettings,
   PendingApprovalItem,
 } from '../types';
-import { DisputeDeliveryResponse } from '../services/orderApi';
+import type { DisputeDeliveryResponse } from '../services/orderApi';
 
 // Worker A (buy-now): live direct-buy state types (index-MERGED.js
 // StoreProvider). The payload mirrors live's startDirectBuy arg
@@ -318,8 +318,8 @@ export interface StoreContextType {
   setReferredStoreSlug: (slug: string | null) => void;
 
   // Order Delivery Confirmation & Dispute System (Section 4)
-  confirmOrderDelivery: (orderId: string) => Promise<void>;
-  disputeOrderDelivery: (orderId: string, reason?: string) => Promise<DisputeDeliveryResponse | null>;
+  confirmOrderDelivery: (target: string | Order) => Promise<void>;
+  disputeOrderDelivery: (target: string | Order, reason?: string) => Promise<DisputeDeliveryResponse | null>;
   busyOrderId: string | null;
   adminResolveDeliveryDispute: (
     orderId: string,

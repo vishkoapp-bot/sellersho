@@ -4,13 +4,13 @@ import { useOrders } from '../../context/OrderContext';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { Order } from '../../types';
-import { orderApi, CustomerReturnDto, ReturnDestinationInfo, OrderRefundSummary } from '../../services/orderApi';
+import { orderApi, CustomerReturnDto, ReturnDestinationInfo } from '../../services/orderApi';
 import { Package, Truck, CheckCircle2, Clock, Copy, Printer, AlertCircle, RotateCcw } from 'lucide-react';
 import { CustomerAccountLayout } from './CustomerProfileView';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { useCursorList } from '../common/useCursorList';
 import { toPersianDigits as formatPersianDigits } from '../../utils/formatters';
-import { customerOrderStage } from '../../utils/orderPresentation';
+import { customerOrderStage, matchesCustomerOrderFilter, processingOrderStatuses, type CustomerOrderFilter } from '../../utils/orderPresentation';
 
 const orderFilters = [
   { id: 'all', label: 'همه' },
@@ -22,8 +22,6 @@ const orderFilters = [
   { id: 'cancelled', label: 'لغوشده' },
   { id: 'delivery_disputed', label: 'در حال پیگیری' },
 ] as const;
-const processingStatuses = ['processing', 'picking', 'picked', 'packed'];
-const deliveredStatuses = ['delivered', 'delivered_confirmed', 'delivered_unconfirmed'];
 const returnStatuses: Record<string, string> = {
   requested: 'در انتظار بررسی', pending: 'در انتظار بررسی', awaiting_return_test: 'در انتظار بررسی', approved: 'تأیید شده',
   rejected: 'رد شده', packed: 'بسته‌بندی شده', pickup_pending: 'آمادهٔ تحویل', postal_pending: 'آمادهٔ ارسال',
@@ -54,11 +52,19 @@ export const CustomerOrdersView: React.FC<{
 }> = ({ onBack, accountSection, onAccountSectionChange }) => {
   const { currentStore, routeStoreSlug, openCatalogCategory, setTrackingOrder, setIsTrackingModalOpen, formatPrice, toPersianDigits, confirmOrderDelivery, disputeOrderDelivery, busyOrderId } = useStore();
   const { success, error: toastError } = useToast();
-  const { orders, orderListStatus, fetchMyOrders } = useOrders();
+  const { orders, fetchMyOrdersPage, rememberCustomerOrder } = useOrders();
   const central = !routeStoreSlug && currentStore?.ownerType !== 'dropshipper';
   const [standaloneReturns, setShowReturns] = useState(() => typeof window !== 'undefined' && window.location.hash === '#returns');
   const showReturns = accountSection ? accountSection === 'returns' : standaloneReturns;
   const storeId = currentStore?.id;
+  const [filter, setFilter] = useState<CustomerOrderFilter>('all');
+  const fetchOrdersPage = useCallback((cursor: string, signal: AbortSignal) =>
+    storeId ? fetchMyOrdersPage(storeId, filter, cursor, signal) : Promise.resolve({ items: [], nextCursor: '' }),
+    [storeId, filter, fetchMyOrdersPage]);
+  const { items: loadedOrders, loading: ordersLoading, pending: ordersPending, error: ordersError,
+    loadMore: loadMoreOrders, retry: retryOrders } = useCursorList(fetchOrdersPage, 'دریافت سفارش‌ها انجام نشد.');
+  const knownOrders = new Map(orders.map(order => [order.id, order]));
+  const storeOrders = loadedOrders.map(order => knownOrders.get(order.id) ?? order);
   const fetchReturnsPage = useCallback((cursor: string, signal: AbortSignal) =>
     storeId ? orderApi.getMyReturnsPage(storeId, cursor, signal) : Promise.resolve({ items: [], nextCursor: '' }),
     [storeId]);
@@ -96,11 +102,6 @@ export const CustomerOrdersView: React.FC<{
   const [returnActionBusy, setReturnActionBusy] = useState(false);
   const returnActionInFlight = useRef(false);
   const [cancelBusy, setCancelBusy] = useState(false);
-  const [cancellationResults, setCancellationResults] = useState<Record<string,OrderRefundSummary>>({});
-
-  useEffect(() => {
-    void fetchMyOrders();
-  }, [fetchMyOrders]);
   useEffect(() => {
     const syncSection = () => setShowReturns(window.location.hash === '#returns');
     window.addEventListener('popstate', syncSection);
@@ -111,26 +112,12 @@ export const CustomerOrdersView: React.FC<{
       window.removeEventListener('hashchange', syncSection);
     };
   }, []);
-  const [filter, setFilter] = useState<typeof orderFilters[number]['id']>('all');
-
-  // The authenticated backend selects ownership by immutable user ID. Recipient
-  // names and phones are editable shipping details, never ownership selectors.
-  const myOrders = orders.map(o => cancellationResults[o.id] ? {...o,status:'cancelled' as const,refund:o.status==='cancelled' ? o.refund ?? cancellationResults[o.id] : cancellationResults[o.id]} : o);
-
-  // Fix82: per-store buyer panels. One account may hold panels at
-  // central, mone and other dropshippers, but each panel shows ONLY
-  // that store's orders (orders already carry storeId, ISO-B).
-  // Fail closed: with no current store resolved, show nothing rather
-  // than leaking another store's orders into this panel.
-  const storeOrders = currentStore
-    ? myOrders.filter((o) => o.storeId === currentStore.id)
-    : [];
 
   // FIX 5 (Team 03 G4): cancel is offered for the backend's
   // cancellable statuses; return is offered for delivered_confirmed
   // orders inside their return window (the backend enforces the
   // window too, so an unknown window still shows the button).
-  const cancellableStatuses = ['pending', 'payment_failed', ...processingStatuses];
+  const cancellableStatuses = ['pending', 'payment_failed', ...processingOrderStatuses];
   const canCancel = (o: Order) => cancellableStatuses.includes(o.status);
   const returnDaysLeft = (o: Order): number | null => {
     if (!o.returnWindowEndsAt) return null;
@@ -150,10 +137,10 @@ export const CustomerOrdersView: React.FC<{
     try {
       const result = await orderApi.cancelOrder(ord.id);
       if (result?.success !== true || result.status !== 'cancelled' || result.orderId !== ord.id || !result.refund) throw new Error('نتیجه لغو سفارش تأیید نشد؛ وضعیت سفارش را دوباره بررسی کنید.');
-      setCancellationResults(previous=>({...previous,[ord.id]:result.refund}));
+      const cancelled = { ...ord, status: result.status, refund: result.refund };
+      rememberCustomerOrder(cancelled);
       success(result.refund.status==='none' ? `سفارش ${ord.orderNumber} لغو شد.` : `سفارش ${ord.orderNumber} لغو شد؛ نتیجه بازپرداخت را در همین سفارش پیگیری کنید.`);
       setConfirmingCancelId(null);
-      await fetchMyOrders();
     } catch (e: any) {
       toastError(e?.message || 'لغو سفارش انجام نشد.');
     } finally {
@@ -230,7 +217,6 @@ export const CustomerOrdersView: React.FC<{
         : '';
       success(`درخواست مرجوعی با موفقیت ثبت شد.${destLabel}`);
       setReturnModalOrder(null);
-      await fetchMyOrders();
       refreshReturns();
       showSection(true);
     } catch (e: any) {
@@ -270,16 +256,14 @@ export const CustomerOrdersView: React.FC<{
     }
   };
 
-  const matchesFilter = (order: Order, activeFilter: typeof filter) => {
-    if (activeFilter === 'all') return true;
-    const status = customerOrderStage(order);
-    if (activeFilter === 'delivered') return deliveredStatuses.includes(status);
-    if (activeFilter === 'processing') return processingStatuses.includes(status);
-    return status === activeFilter;
-  };
-  const filtered = storeOrders.filter((order) => matchesFilter(order, filter));
-  const visibleFilters = orderFilters.filter((entry) =>
-    entry.id === filter || storeOrders.some((order) => matchesFilter(order, entry.id)),
+  const filtered = storeOrders.filter(order => matchesCustomerOrderFilter(order, filter));
+  const ordersLoadError = ordersError && (
+    <div className="my-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white px-4 py-3">
+      <p role="alert" className="text-sm font-bold text-rose-800">دریافت سفارش‌ها انجام نشد.</p>
+      <button type="button" onClick={retryOrders} className="min-h-11 rounded-lg border border-[var(--account-line)] px-3 text-sm font-bold text-[var(--account-accent)] hover:bg-[var(--account-soft)]">
+        تلاش دوباره
+      </button>
+    </div>
   );
   const printOrder = (event: React.MouseEvent<HTMLButtonElement>) => {
     const article = event.currentTarget.closest('article');
@@ -414,19 +398,10 @@ export const CustomerOrdersView: React.FC<{
         </section>
       ) : (
       <>
-        {orderListStatus === 'error' && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white px-4 py-3">
-            <p role="alert" className="text-sm font-bold text-rose-800">
-              {storeOrders.length > 0 ? 'به‌روزرسانی سفارش‌ها انجام نشد. آخرین اطلاعات دریافتی را می‌بینید.' : 'دریافت سفارش‌ها انجام نشد.'}
-            </p>
-            <button type="button" onClick={() => void fetchMyOrders()} className="min-h-11 rounded-lg border border-[var(--account-line)] px-3 text-sm font-bold text-[var(--account-accent)] hover:bg-[var(--account-soft)]">
-              تلاش دوباره
-            </button>
-          </div>
-        )}
-        {storeOrders.length > 0 && (
+        {!storeOrders.length && ordersLoadError}
+        {(storeOrders.length > 0 || filter !== 'all') && (
           <div aria-label="فیلتر وضعیت سفارش" className="mb-4 flex flex-wrap items-center gap-2">
-            {visibleFilters.map((entry) => (
+            {orderFilters.map((entry) => (
               <button key={entry.id} type="button" aria-pressed={filter === entry.id} onClick={() => setFilter(entry.id)}
                 className={`min-h-11 rounded-full border px-3.5 text-xs font-bold sm:px-4 sm:text-sm ${filter === entry.id ? 'border-[var(--account-accent)] bg-[var(--account-accent)] text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-[var(--account-soft)]'}`}>
                 {entry.label}
@@ -435,9 +410,9 @@ export const CustomerOrdersView: React.FC<{
           </div>
         )}
         <div className={`grid gap-3 ${central ? 'lg:grid-cols-2 lg:gap-4' : ''}`}>
-        {orderListStatus === 'loading' && storeOrders.length === 0 ? (
+        {ordersLoading ? (
           <p role="status" className="col-span-full rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white p-5 text-sm text-slate-700">در حال دریافت سفارش‌ها…</p>
-        ) : orderListStatus === 'error' && storeOrders.length === 0 ? null : filtered.length === 0 ? (
+        ) : ordersError && filtered.length === 0 ? null : filtered.length === 0 ? (
           <div className="col-span-full rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white p-6 text-center sm:p-9">
             <Package className="mx-auto mb-3 size-8 text-[var(--account-accent)]" aria-hidden="true" />
             <h2 className="font-extrabold">{filter === 'all' ? 'هنوز سفارشی در این فروشگاه ندارید' : 'سفارشی در این وضعیت یافت نشد'}</h2>
@@ -500,7 +475,7 @@ export const CustomerOrdersView: React.FC<{
                       disabled={busyOrderId === ord.id}
                       onClick={async () => {
                         try {
-                          await confirmOrderDelivery(ord.id);
+                          await confirmOrderDelivery(ord);
                           success('تحویل مرسوله تأیید شد. مهلت مرجوعی را در جزئیات سفارش ببینید.');
                         } catch (e: any) { toastError(e?.message || 'تأیید تحویل انجام نشد.'); }
                       }}
@@ -514,7 +489,7 @@ export const CustomerOrdersView: React.FC<{
                       disabled={busyOrderId === ord.id}
                       onClick={async () => {
                         try {
-                          const res = await disputeOrderDelivery(ord.id, 'خریدار اعلام کرد بسته پستی هنوز به دست ایشان نرسیده است.');
+                          const res = await disputeOrderDelivery(ord, 'خریدار اعلام کرد بسته پستی هنوز به دست ایشان نرسیده است.');
                           success(res?.id ? `گزارش عدم دریافت کالا ثبت شد (شماره پیگیری: ${res.id}). سفارش تا بررسی پشتیبانی، تأیید خودکار نمی‌شود.` : 'گزارش عدم دریافت کالا ثبت شد و سفارش در صف پیگیری قرار گرفت.');
                         } catch (e: any) { toastError(e?.message || 'ثبت گزارش عدم دریافت انجام نشد.'); }
                       }}
@@ -610,6 +585,13 @@ export const CustomerOrdersView: React.FC<{
           ))
         )}
       </div>
+      {storeOrders.length > 0 && ordersLoadError}
+      {loadMoreOrders && !ordersError && (
+        <button type="button" onClick={loadMoreOrders} disabled={ordersPending}
+          className="mt-4 min-h-11 rounded-lg border border-[var(--account-line)] bg-white px-4 text-sm font-bold text-[var(--account-accent)] hover:bg-[var(--account-soft)] disabled:opacity-50">
+          {ordersPending ? 'در حال دریافت سفارش‌های قدیمی‌تر…' : 'نمایش سفارش‌های قدیمی‌تر'}
+        </button>
+      )}
       </>
       )}
 

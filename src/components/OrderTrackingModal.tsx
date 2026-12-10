@@ -28,17 +28,15 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
     confirmOrderDelivery, disputeOrderDelivery, busyOrderId, activeView, currentStore, routeStoreSlug, setActiveView,
     formatPrice, toPersianDigits,
   } = useStore();
-  const { fetchMyOrders, trackOrder } = useOrders();
+  const { fetchMyOrdersPage, trackOrder } = useOrders();
   const { currentUser, isAuthenticated } = useAuth();
-  const loadOrdersRef = useRef(fetchMyOrders);
-  loadOrdersRef.current = fetchMyOrders;
   const dialog = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const helpId = useId();
   const inputId = useId();
   const [inputCode, setInputCode] = useState('');
-  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersState, setOrdersState] = useState<'idle' | 'loading' | 'error'>('idle');
   const [lookup, setLookup] = useState<ReceiptLookup>();
   const lookupRequest = useRef<AbortController | undefined>(undefined);
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
@@ -80,14 +78,18 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
 
   useEffect(() => {
     if (!isTrackingModalOpen || !canReadOwnOrders) {
-      setOrdersLoading(false);
+      setOrdersState('idle');
       return;
     }
-    let active = true;
-    setOrdersLoading(true);
-    void loadOrdersRef.current().finally(() => { if (active) setOrdersLoading(false); });
-    return () => { active = false; };
-  }, [isTrackingModalOpen, canReadOwnOrders, currentStore.id]);
+    const request = new AbortController();
+    setOrdersState('loading');
+    void fetchMyOrdersPage(currentStore.id, 'all', '', request.signal).then(() => {
+      if (!request.signal.aborted) setOrdersState('idle');
+    }).catch(() => {
+      if (!request.signal.aborted) setOrdersState('error');
+    });
+    return () => request.abort();
+  }, [isTrackingModalOpen, canReadOwnOrders, currentStore.id, fetchMyOrdersPage]);
 
   useEffect(() => {
     if (!isTrackingModalOpen || !currentOrderId) return;
@@ -233,7 +235,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
                   <div className="tracking-actions">
                     <button type="button" className="tracking-submit" disabled={busyOrderId === current.id} onClick={async () => {
                       try {
-                        await confirmOrderDelivery(current.id);
+                        await confirmOrderDelivery(current);
                         setFeedback({ error: false, text: 'دریافت مرسوله ثبت شد.' });
                       } catch (error) { setFeedback({ error: true, text: error instanceof Error ? error.message : 'تأیید تحویل انجام نشد.' }); }
                     }}>
@@ -241,7 +243,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
                     </button>
                     <button type="button" className="tracking-secondary" disabled={busyOrderId === current.id} onClick={async () => {
                       try {
-                        await disputeOrderDelivery(current.id, 'خریدار اعلام کرد بسته پستی هنوز به دست ایشان نرسیده است.');
+                        await disputeOrderDelivery(current, 'خریدار اعلام کرد بسته پستی هنوز به دست ایشان نرسیده است.');
                         setFeedback({ error: false, text: 'گزارش عدم دریافت ثبت شد و در صف پیگیری پشتیبانی قرار گرفت.' });
                       } catch (error) { setFeedback({ error: true, text: error instanceof Error ? error.message : 'ثبت گزارش عدم دریافت انجام نشد.' }); }
                     }}>هنوز دریافت نکرده‌ام</button>
@@ -251,8 +253,10 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
             </>
           ) : isSeller ? (
             <p className="tracking-empty" role="status">سفارشی برای پیگیری در فروشگاه فعال انتخاب نشده است.</p>
-          ) : ordersLoading ? (
+          ) : ordersState === 'loading' ? (
             <p className="tracking-empty" role="status">در حال بارگذاری سفارش‌ها…</p>
+          ) : ordersState === 'error' ? (
+            <p className="tracking-notice tracking-notice--error" role="alert">دریافت سفارش‌ها انجام نشد. می‌توانید با کد رهگیری جست‌وجو کنید.</p>
           ) : (
             <div className="tracking-empty">
               <span className="tracking-icon"><PackageSearch size={23} aria-hidden="true" /></span>

@@ -1,6 +1,15 @@
 import { ApiError, apiRequest } from './apiClient';
 import { postIdempotent } from './idempotentPost';
 import type { OrderPaymentStatus } from '../types';
+import type { CustomerOrderFilter } from '../utils/orderPresentation';
+
+interface CustomerOrdersQuery {
+  storeId?: string;
+  stage?: CustomerOrderFilter;
+  cursor?: string;
+  orderId?: string;
+  signal?: AbortSignal;
+}
 
 export interface CreateOrderItemPayload {
   productId: string;
@@ -43,6 +52,7 @@ export interface ConfirmDeliveryResponse {
   success: boolean;
   message: string;
   orderNumber?: string;
+  status?: 'delivered_confirmed';
 }
 
 export interface DisputeDeliveryPayload {
@@ -317,14 +327,23 @@ export const orderApi = {
     return data.return;
   },
 
-  getCustomerOrders: async (phone?: string): Promise<BackendOrderDto[]> => {
-    const qs = phone ? `?phone=${encodeURIComponent(phone)}` : '';
-    const data = await apiRequest<{ orders: BackendOrderDto[] } | BackendOrderDto[]>(`/orders${qs}`, {
+  getCustomerOrders: async (): Promise<BackendOrderDto[]> => (await orderApi.getCustomerOrdersPage()).items,
+
+  getCustomerOrdersPage: async ({ storeId, stage, cursor, orderId, signal }: CustomerOrdersQuery = {}): Promise<{ items: BackendOrderDto[]; nextCursor: string }> => {
+    const query = new URLSearchParams();
+    if (storeId) query.set('storeId', storeId);
+    if (stage && stage !== 'all') query.set('stage', stage);
+    if (cursor) query.set('cursor', cursor);
+    if (orderId) query.set('orderId', orderId);
+    const data = await apiRequest<{ orders: BackendOrderDto[]; nextCursor?: string; hasMore?: boolean } | BackendOrderDto[]>(query.size ? `/orders?${query}` : '/orders', {
       method: 'GET',
       auth: true,
+      signal,
     });
-    const orders = Array.isArray(data) ? data : data?.orders;
-    if (!Array.isArray(orders)) throw new Error('دریافت سفارش‌ها انجام نشد.');
-    return orders;
+    if (Array.isArray(data)) return { items: data, nextCursor: '' };
+    if (!Array.isArray(data?.orders) || (data.hasMore && (!data.nextCursor || data.nextCursor === cursor))) {
+      throw new Error('دریافت سفارش‌ها انجام نشد.');
+    }
+    return { items: data.orders, nextCursor: data.hasMore ? data.nextCursor ?? '' : '' };
   },
 };

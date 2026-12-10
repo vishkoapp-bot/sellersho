@@ -299,13 +299,15 @@ type PublicOrderTracking struct {
 	Status       string `json:"status"`
 }
 
+const customerOrderStageSQL = `(CASE
+	WHEN status IN ('pending', 'processing') AND payment_status = 'pending' THEN 'pending'
+	WHEN status IN ('pending', 'processing') AND payment_status = 'failed' THEN 'payment_failed'
+	WHEN status = 'pending' AND payment_status = 'paid' THEN 'processing'
+	ELSE status END)`
+
 func (r *OrderRepository) GetPublicOrderTracking(ctx context.Context, storeID, code string) (PublicOrderTracking, error) {
 	var result PublicOrderTracking
-	err := r.db.QueryRowContext(ctx, `SELECT tracking_code, CASE
-		WHEN status IN ('pending', 'processing') AND payment_status = 'pending' THEN 'pending'
-		WHEN status IN ('pending', 'processing') AND payment_status = 'failed' THEN 'payment_failed'
-		WHEN status = 'pending' AND payment_status = 'paid' THEN 'processing'
-		ELSE status END FROM orders
+	err := r.db.QueryRowContext(ctx, `SELECT tracking_code, `+customerOrderStageSQL+` FROM orders
 		WHERE store_id = $1 AND LOWER(tracking_code) = LOWER($2)
 		ORDER BY (tracking_code = $2) DESC, id LIMIT 1`, storeID, code).Scan(&result.TrackingCode, &result.Status)
 	return result, err
@@ -829,22 +831,52 @@ func (r *OrderRepository) loadItemsByOrderIDs(ctx context.Context, orderIDs []st
 	return byOrder, rows.Err()
 }
 
-// GetOrdersByCustomerUserIDPage returns one cursor page of a customer's
-// order history, newest first, keyed on (created_at DESC, id DESC).
-// ISO-D W4: the list carries order lines (loaded in one batched query over
-// the PAGE ids only) and refund summaries, so list and detail agree.
-// PERF-02 Step 3.
 func (r *OrderRepository) GetOrdersByCustomerUserIDPage(ctx context.Context, userID string, opts ListPageOptions) (ListPage[domain.Order], error) {
+	return r.GetCustomerOrdersPage(ctx, userID, CustomerOrderPageOptions{ListPageOptions: opts})
+}
+
+type CustomerOrderPageOptions struct {
+	ListPageOptions
+	StoreID string
+	OrderID string
+	Stage   string
+}
+
+var ErrInvalidCustomerOrderStage = errors.New("invalid customer order stage")
+
+// GetCustomerOrdersPage filters the buyer's orders before taking a page.
+// The same immutable customer ID also scopes a lookup of a specific order.
+func (r *OrderRepository) GetCustomerOrdersPage(ctx context.Context, userID string, opts CustomerOrderPageOptions) (ListPage[domain.Order], error) {
 	limit := NormalizeListLimit(opts.Limit)
 	query := "SELECT " + orderSelectColumns + " FROM orders WHERE customer_user_id = $1::uuid"
 	args := []interface{}{userID}
+	if opts.StoreID != "" {
+		args = append(args, opts.StoreID)
+		query += fmt.Sprintf(" AND store_id = $%d", len(args))
+	}
+	if opts.OrderID != "" {
+		args = append(args, opts.OrderID)
+		query += fmt.Sprintf(" AND id = $%d", len(args))
+	}
+	switch opts.Stage {
+	case "", "all":
+	case "pending", "payment_failed", "shipped", "cancelled", "delivery_disputed":
+		args = append(args, opts.Stage)
+		query += fmt.Sprintf(" AND %s = $%d", customerOrderStageSQL, len(args))
+	case "processing":
+		query += " AND " + customerOrderStageSQL + " IN ('processing', 'picking', 'picked', 'packed')"
+	case "delivered":
+		query += " AND status IN ('delivered', 'delivered_confirmed', 'delivered_unconfirmed')"
+	default:
+		return ListPage[domain.Order]{}, ErrInvalidCustomerOrderStage
+	}
 	if opts.Cursor != "" {
 		cursorAt, cursorID, err := DecodeCreatedAtCursor(opts.Cursor)
 		if err != nil {
 			return ListPage[domain.Order]{}, err
 		}
-		query += " AND (created_at, id) < ($2::timestamptz, $3::text)"
 		args = append(args, cursorAt, cursorID)
+		query += fmt.Sprintf(" AND (created_at, id) < ($%d::timestamptz, $%d::text)", len(args)-1, len(args))
 	}
 	query += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args)+1)
 	args = append(args, limit+1)
@@ -865,15 +897,16 @@ func (r *OrderRepository) GetOrdersByCustomerUserIDPage(ctx context.Context, use
 	if err := rows.Err(); err != nil {
 		return ListPage[domain.Order]{}, err
 	}
+	rows.Close()
+	hasMore := len(orders) > limit
+	if hasMore {
+		orders = orders[:limit]
+	}
 	if err := r.attachPageOrderItems(ctx, orders); err != nil {
 		return ListPage[domain.Order]{}, err
 	}
 	if err := r.attachRefundSummaries(ctx, orders); err != nil {
 		return ListPage[domain.Order]{}, err
-	}
-	hasMore := len(orders) > limit
-	if hasMore {
-		orders = orders[:limit]
 	}
 	nextCursor := ""
 	if hasMore {

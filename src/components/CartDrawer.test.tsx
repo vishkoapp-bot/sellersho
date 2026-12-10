@@ -222,6 +222,107 @@ test('mobile customers can retry a failed order list without seeing a false empt
   });
 });
 
+test('mobile order history scopes filters before paging and keeps older orders after a retry and cancellation', async () => {
+  await visit('/?access-fixture-role=customer&access-fixture-caps=customer', 390, async page => {
+    await page.waitForFunction(() => {
+      const state = (window as any).batch8Fixture?.state?.();
+      return state?.isSessionReady && !!state.userId;
+    });
+    await page.evaluate(() => {
+      const originalFetch = window.fetch.bind(window);
+      const requests: string[][] = [];
+      (window as any).orderHistoryRequests = requests;
+      const base = {
+        storeId: 'fixture-central', totalAmount: 100000,
+        payableAmount: 100000, shippingCost: 0, discountAmount: 0,
+        paymentStatus: 'pending', createdAt: '2026-12-10', trackingCode: '', items: [],
+      };
+      const newest = { ...base, id: 'newer-unpaid', orderNumber: 'NEWER-UNPAID', status: 'pending' };
+      const older = { ...base, id: 'older-failed', orderNumber: 'OLDER-FAILED', status: 'payment_failed', paymentStatus: 'failed' };
+      const delivery = { ...base, id: 'older-arrived', orderNumber: 'OLDER-ARRIVED', status: 'delivered_unconfirmed', paymentStatus: 'paid' };
+      const storefrontOrder = { ...base, id: 'storefront-shipped', orderNumber: 'STOREFRONT-SHIPPED', storeId: 'fixture-store', status: 'shipped', paymentStatus: 'paid' };
+      let failedPage = false;
+      window.fetch = async (input, options) => {
+        const url = new URL(String(input), location.origin);
+        if (url.pathname === '/api/v1/orders' && options?.method !== 'POST') {
+          const query = ['storeId', 'stage', 'cursor'].map(key => url.searchParams.get(key) ?? '');
+          requests.push(query);
+          const [storeId, stage, cursor] = query;
+          if (storeId === 'fixture-store') return Response.json({ orders: [storefrontOrder], hasMore: false });
+          if (storeId !== 'fixture-central') return Response.json({ orders: [], hasMore: false });
+          if (url.searchParams.get('orderId') === delivery.id) return Response.json({ orders: [delivery], hasMore: false });
+          if (stage === 'payment_failed') return Response.json({ orders: [older], hasMore: false });
+          if (stage === 'shipped') return new Promise(resolve => {
+            (window as any).finishCentralHistory = () => resolve(Response.json({ orders: [{ ...newest, orderNumber: 'LATE-CENTRAL', status: 'shipped' }], hasMore: false }));
+          });
+          if (cursor === 'older+cursor') {
+            if (!failedPage) { failedPage = true; return Response.json({}, { status: 503 }); }
+            return Response.json({ orders: [older, delivery], hasMore: false });
+          }
+          return Response.json({ orders: [newest], nextCursor: 'older+cursor', hasMore: true });
+        }
+        if (url.pathname === '/api/v1/orders/older-failed/cancel' && options?.method === 'POST') {
+          older.status = 'cancelled';
+          return Response.json({ success: true, orderId: older.id, status: older.status, refund: { status: 'none' } });
+        }
+        if (url.pathname === '/api/v1/orders/confirm-delivery/OLDER-ARRIVED' && options?.method === 'POST') {
+          delivery.status = 'delivered_confirmed';
+          return Response.json({ success: true, status: delivery.status });
+        }
+        return originalFetch(input, options);
+      };
+      (window as any).batch8Fixture.openWorkspace('customer_orders');
+    });
+
+    const requestList = () => page.evaluate(() => (window as any).orderHistoryRequests);
+    await page.waitForFunction(() => (window as any).orderHistoryRequests.length > 0);
+    assert.deepEqual((await requestList())[0], ['fixture-central', '', '']);
+    await waitText(page, 'NEWER-UNPAID');
+    await clickText(page, 'پرداخت ناموفق', '[aria-label="فیلتر وضعیت سفارش"] button');
+    await waitText(page, 'OLDER-FAILED');
+    assert.deepEqual((await requestList())[1], ['fixture-central', 'payment_failed', '']);
+    assert.doesNotMatch(await page.$eval('main', main => main.textContent ?? ''), /NEWER-UNPAID/);
+    await clickText(page, 'همه', '[aria-label="فیلتر وضعیت سفارش"] button');
+    await waitText(page, 'NEWER-UNPAID');
+    await clickText(page, 'نمایش سفارش‌های قدیمی‌تر');
+    await waitText(page, 'دریافت سفارش‌ها انجام نشد.');
+    assert.match(await page.$eval('main', main => main.textContent ?? ''), /NEWER-UNPAID/);
+    await clickText(page, 'تلاش دوباره', 'main button');
+    await waitText(page, 'OLDER-FAILED');
+    assert.deepEqual((await requestList()).slice(-2), [['fixture-central', '', 'older+cursor'], ['fixture-central', '', 'older+cursor']]);
+    await page.evaluate(() => {
+      const article = [...document.querySelectorAll('article')].find(card => card.textContent?.includes('OLDER-FAILED'));
+      const cancel = [...(article?.querySelectorAll('button') ?? [])].find(button => button.textContent?.trim() === 'لغو سفارش');
+      cancel?.click();
+    });
+    await clickText(page, 'تأیید لغو سفارش', 'article button');
+    await page.waitForFunction(() => [...document.querySelectorAll('article')].some(card => /OLDER-FAILED.*لغوشده/s.test(card.textContent ?? '')));
+    await page.evaluate(() => {
+      const article = [...document.querySelectorAll('article')].find(card => card.textContent?.includes('OLDER-ARRIVED'));
+      const track = [...(article?.querySelectorAll('button') ?? [])].find(button => button.textContent?.trim() === 'رهگیری');
+      track?.click();
+    });
+    await clickText(page, 'دریافت کردم', 'dialog.tracking-dialog[open] button');
+    await waitText(page, 'دریافت مرسوله ثبت شد.');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog.tracking-dialog[open]', { hidden: true });
+    await page.waitForFunction(() => [...document.querySelectorAll('article')].some(card => /OLDER-ARRIVED.*دریافت کالا را تأیید کردید/s.test(card.textContent ?? '')));
+    assert.match(await page.$eval('main', main => main.textContent ?? ''), /NEWER-UNPAID/);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await clickText(page, 'ارسال‌شده', '[aria-label="فیلتر وضعیت سفارش"] button');
+    await page.waitForFunction(() => typeof (window as any).finishCentralHistory === 'function');
+    await page.evaluate(() => (window as any).batch8Fixture.openWorkspace('customer_orders', 'batch-eight-store'));
+    await waitText(page, 'STOREFRONT-SHIPPED');
+    await page.evaluate(async () => {
+      (window as any).finishCentralHistory();
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    });
+    const storefrontHistory = await page.$eval('body', body => body.textContent ?? '');
+    assert.match(storefrontHistory, /STOREFRONT-SHIPPED/);
+    assert.doesNotMatch(storefrontHistory, /LATE-CENTRAL|NEWER-UNPAID/);
+  });
+});
+
 for (const loseResponse of [false, true]) test(`cart checkout preserves concurrent additions across tabs after ${loseResponse ? 'recovery' : 'registration'}`, async () => {
   await visit('/?access-fixture-role=customer&access-fixture-caps=customer', 390, async page => {
     await page.waitForFunction(() => {

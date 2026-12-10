@@ -1156,8 +1156,15 @@ func handleListOrders(w http.ResponseWriter, r *http.Request, ctx context.Contex
 		http.Error(w, `{"error":"Invalid limit"}`, http.StatusBadRequest)
 		return
 	}
-	page, err := orderRepo.GetOrdersByCustomerUserIDPage(ctx, claims.UserID, opts)
+	query := r.URL.Query()
+	page, err := orderRepo.GetCustomerOrdersPage(ctx, claims.UserID, repository.CustomerOrderPageOptions{
+		ListPageOptions: opts, StoreID: query.Get("storeId"), Stage: query.Get("stage"), OrderID: query.Get("orderId"),
+	})
 	if err != nil {
+		if errors.Is(err, repository.ErrInvalidCustomerOrderStage) {
+			http.Error(w, `{"error":"وضعیت سفارش نامعتبر است."}`, http.StatusBadRequest)
+			return
+		}
 		if isInvalidCursorError(err) {
 			http.Error(w, `{"error":"cursor is invalid"}`, http.StatusBadRequest)
 			return

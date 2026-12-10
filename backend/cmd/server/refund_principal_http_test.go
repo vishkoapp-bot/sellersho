@@ -89,7 +89,7 @@ func TestFIN003CustomerCancellationReturnsOwnedPersistentRefundState(t *testing.
 	call := func(ctx context.Context) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("POST", "/", nil).WithContext(ctx)
 		w := httptest.NewRecorder()
-		handleOrderCancel(w, req, ctx, order, repo)
+		handleOrderCancel(w, req, ctx, order, repo, nil)
 		return w
 	}
 	other := context.WithValue(context.Background(), userClaimsKey, &auth.UserClaims{UserID: uuid.NewString(), Role: "customer"})

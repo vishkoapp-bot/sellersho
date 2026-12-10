@@ -119,7 +119,7 @@ func TestOrderCancellationDispatchHTTPConflict(t *testing.T) {
 		ctx := context.WithValue(context.Background(), userClaimsKey, &auth.UserClaims{UserID: "00000000-0000-0000-0000-000000000001", Role: role})
 		req := httptest.NewRequest("POST", "/api/v1/orders/ORDER1/cancel", nil).WithContext(ctx)
 		w := httptest.NewRecorder()
-		handleOrderCancel(w, req, ctx, "ORDER1", repository.NewOrderRepository(db))
+		handleOrderCancel(w, req, ctx, "ORDER1", repository.NewOrderRepository(db), nil)
 		if w.Code != 409 {
 			t.Fatalf("%s status=%d body=%s", role, w.Code, w.Body.String())
 		}

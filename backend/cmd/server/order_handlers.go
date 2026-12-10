@@ -1191,7 +1191,7 @@ func orderHandlerClaims(ctx context.Context) *auth.UserClaims {
 	return claims
 }
 
-func handleOrderCancel(w http.ResponseWriter, r *http.Request, ctx context.Context, idOrNumber string, orderRepo *repository.OrderRepository) {
+func handleOrderCancel(w http.ResponseWriter, r *http.Request, ctx context.Context, idOrNumber string, orderRepo *repository.OrderRepository, redisClient *repository.RedisClient) {
 	w.Header().Set("Content-Type", "application/json")
 	if orderRepo == nil {
 		http.Error(w, `{"error":"Database not initialized"}`, http.StatusInternalServerError)
@@ -1208,6 +1208,16 @@ func handleOrderCancel(w http.ResponseWriter, r *http.Request, ctx context.Conte
 		return
 	}
 	result, err := orderRepo.CancelOrderWithRefund(ctx, idOrNumber, claims.UserID, isAdmin)
+	if result.Success && redisClient != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		refs, holdErr := orderRepo.OrderInventoryHoldRefs(cleanup, result.OrderID)
+		if holdErr == nil {
+			_ = redisClient.ReleaseOrderInventory(cleanup, result.OrderID, refs...)
+		} else {
+			slog.WarnContext(cleanup, "cancelled order inventory reservation lookup failed", "request_id", w.Header().Get("X-Request-ID"), "error_type", fmt.Sprintf("%T", holdErr))
+		}
+		cancel()
+	}
 	if err != nil {
 		if err == sql.ErrNoRows {
 			http.Error(w, `{"error":"Order not found or not owned by user"}`, http.StatusNotFound)

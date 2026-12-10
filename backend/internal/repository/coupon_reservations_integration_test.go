@@ -288,6 +288,59 @@ func TestFIN007AdmissionRevalidation(t *testing.T) {
 		})
 	}
 }
+func TestFIN007FailedPaymentExpiresAndRetainsUnverifiedCoupon(t *testing.T) {
+	r, f, o, _ := fin007Fixture(t, 1)
+	ctx := context.Background()
+	shipmentID := "ship-" + o.ID
+	shipment := domain.SupplierShipment{ID: shipmentID, OrderID: o.ID, SupplierID: f.supplier, Status: "pending"}
+	if err := r.CreateOrderWithShipments(ctx, o, []domain.SupplierShipment{shipment}); err != nil {
+		t.Fatal(err)
+	}
+	token := "token-" + uuid.NewString()
+	if err := r.CreatePaymentTransaction(ctx, PaymentTransaction{ID: uuid.NewString(), OrderID: o.ID, OrderNumber: o.OrderNumber, GatewayToken: token, Amount: o.PayableAmount}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RecordPaymentFailure(ctx, token); err != nil {
+		t.Fatal(err)
+	}
+	before := JobHealth{Job: "unpaid-order-expiry"}
+	if err := jobBacklog(ctx, r.db, &before); err != nil {
+		t.Fatal(err)
+	}
+	opsExec(t, r.db, `UPDATE orders SET payment_expires_at = NOW()-INTERVAL '1 second' WHERE id=$1`, o.ID)
+	due := JobHealth{Job: "unpaid-order-expiry"}
+	if err := jobBacklog(ctx, r.db, &due); err != nil {
+		t.Fatal(err)
+	}
+	if due.Ready != before.Ready+1 {
+		t.Errorf("expired failed order missing from backlog: before=%d after=%d", before.Ready, due.Ready)
+	}
+	expired, err := r.ExpireUnpaidOrders(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, order := range expired {
+		if order.ID == o.ID {
+			found = true
+			if len(order.Products) != 1 || order.Products[0].ProductID != f.product {
+				t.Errorf("expiry missed the order's inventory reservation pool: %+v", order.Products)
+			}
+		}
+	}
+	if !found {
+		t.Error("failed payment order was skipped after its deadline")
+	}
+	var status, paymentStatus, shipmentStatus string
+	if err := r.db.QueryRow(`SELECT o.status, o.payment_status, s.status FROM orders o JOIN supplier_shipments s ON s.order_id=o.id WHERE o.id=$1 AND s.id=$2`, o.ID, shipmentID).Scan(&status, &paymentStatus, &shipmentStatus); err != nil {
+		t.Fatal(err)
+	}
+	if status != "cancelled" || paymentStatus != "failed" || shipmentStatus != "cancelled" {
+		t.Errorf("expired order, payment and shipment = %s/%s/%s", status, paymentStatus, shipmentStatus)
+	}
+	fin007State(t, r.db, o.ID, "review_hold", 1)
+}
+
 func TestFIN007PaymentLifecycle(t *testing.T) {
 	for _, mode := range []string{"receipt", "legacy", "cancel", "expiry", "inquiry", "failed", "unknown", "late"} {
 		t.Run(mode, func(t *testing.T) {

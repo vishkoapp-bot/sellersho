@@ -413,7 +413,7 @@ func notifyExpiredOrder(ctx context.Context, db *sql.DB, orderID, orderNumber, c
 		return
 	}
 	notifyBestEffort(ctx, db, customerID, NotifKindOrderCancelled,
-		fmt.Sprintf("سفارش %s به دلیل عدم پرداخت لغو شد", orderNumber),
+		fmt.Sprintf("مهلت پرداخت سفارش %s به پایان رسید", orderNumber),
 		fmt.Sprintf("مهلت پرداخت سفارش %s به پایان رسید و سفارش به‌صورت خودکار لغو شد. برای خرید دوباره، سفارش جدید ثبت کنید.", orderNumber),
 		map[string]interface{}{"order_id": orderID, "order_number": orderNumber, "event": "order_expired", "store_id": ""}, "order_expired")
 }

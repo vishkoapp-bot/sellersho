@@ -93,6 +93,20 @@ func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Con
 		writeInternalError(w, err)
 		return
 	}
+	// Cancellation can commit while Redis is reserving the items. Recheck
+	// the order afterward so a hold created after cancellation is removed.
+	open, err := orderRepo.OrderPaymentOpen(ctx, orderID)
+	if err != nil || !open {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		_ = redisClient.ReleaseOrderInventory(cleanup, orderID, reservedProducts...)
+		cancel()
+		if err != nil {
+			writeInternalError(w, err)
+		} else {
+			writePaymentError(w, http.StatusConflict, "payment_expired", "مهلت پرداخت سفارش تمام شده است")
+		}
+		return
+	}
 	if existing != nil {
 		writeTokenResponse(w, existing.GatewayToken, existing.OrderNumber, existing.Amount, "توکن پرداخت موجود بازگردانده شد")
 		return

@@ -1764,6 +1764,9 @@ func (r *OrderRepository) cancelOrder(ctx context.Context, idOrNumber, customerU
 		if err := cancelOrderCouponTx(ctx, tx, orderID, "customer_cancel"); err != nil {
 			return err
 		}
+		if err := cancelUnsentSupplierShipmentsTx(ctx, tx, orderID); err != nil {
+			return err
+		}
 		return tx.Commit()
 	}
 	if err := lockCancellationInventoryTx(ctx, tx, orderID); err != nil {
@@ -1796,6 +1799,9 @@ func (r *OrderRepository) cancelOrder(ctx context.Context, idOrNumber, customerU
 		return err
 	}
 	if err := ensureCancellationRefundsTx(ctx, tx, orderID, customerUserID); err != nil {
+		return err
+	}
+	if err := cancelUnsentSupplierShipmentsTx(ctx, tx, orderID); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

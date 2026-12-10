@@ -626,7 +626,7 @@ func run(signalCtx context.Context) (result error) {
 		}
 		if strings.HasSuffix(sub, "/cancel") && r.Method == http.MethodPost {
 			orderID := strings.Trim(strings.TrimSuffix(sub, "/cancel"), "/")
-			handleOrderCancel(w, r, r.Context(), orderID, orderRepo)
+			handleOrderCancel(w, r, r.Context(), orderID, orderRepo, redisClient)
 			return
 		}
 		if strings.HasSuffix(sub, "/return-quote") && r.Method == http.MethodPost {

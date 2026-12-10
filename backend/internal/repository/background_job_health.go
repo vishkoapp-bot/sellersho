@@ -77,7 +77,7 @@ func jobBacklog(ctx context.Context, db *sql.DB, h *JobHealth) error {
 	var ready, review string
 	switch h.Job {
 	case "unpaid-order-expiry":
-		eligible := ` FROM orders o WHERE payment_status='pending' AND status IN ('pending','processing') AND NOT inventory_captured`
+		eligible := ` FROM orders o WHERE ` + unpaidOrderEligibility
 		ready = `SELECT payment_expires_at AS due` + eligible + ` AND payment_expires_at<=NOW() AND NOT EXISTS(SELECT 1 FROM order_expiry_review_state r WHERE r.order_id=o.id AND r.next_retry_at>clock_timestamp()) ORDER BY payment_expires_at LIMIT 1001`
 		review = `SELECT 1` + eligible + ` AND (payment_expires_at IS NULL OR EXISTS(SELECT 1 FROM order_expiry_review_state r WHERE r.order_id=o.id AND r.next_retry_at>clock_timestamp())) LIMIT 1001`
 	case "qc-response-deadline":
@@ -118,7 +118,7 @@ func jobBacklog(ctx context.Context, db *sql.DB, h *JobHealth) error {
 		}
 	}
 	if h.Job == "unpaid-order-expiry" {
-		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT 1 FROM background_job_candidate_retry b JOIN orders o ON o.id=b.candidate WHERE b.job='unpaid-order-expiry' AND b.reason='transient' AND b.next_retry_at>clock_timestamp() AND o.payment_status='pending' AND o.status IN ('pending','processing') AND NOT o.inventory_captured AND o.payment_expires_at<=NOW() AND NOT EXISTS(SELECT 1 FROM order_expiry_review_state r WHERE r.order_id=o.id AND r.next_retry_at>clock_timestamp()) LIMIT 1001)q`).Scan(&h.AutomaticRetry); err != nil {
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT 1 FROM background_job_candidate_retry b JOIN orders o ON o.id=b.candidate WHERE b.job='unpaid-order-expiry' AND b.reason='transient' AND b.next_retry_at>clock_timestamp() AND `+unpaidOrderEligibility+` AND o.payment_expires_at<=NOW() AND NOT EXISTS(SELECT 1 FROM order_expiry_review_state r WHERE r.order_id=o.id AND r.next_retry_at>clock_timestamp()) LIMIT 1001)q`).Scan(&h.AutomaticRetry); err != nil {
 			return err
 		}
 	}

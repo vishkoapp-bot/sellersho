@@ -127,6 +127,19 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
     updateContracts(await storeApi.getSellerContract());
   }
 
+  async function saveWithCurrentContract(save: () => Promise<Store>) {
+    try {
+      return await save();
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.body?.code === 'contract_version_changed') {
+        updateContracts({ sellerContractText: '' });
+        try { await refreshContract(); }
+        catch { /* The contract form offers a retry while there is no text. */ }
+      }
+      throw cause;
+    }
+  }
+
   async function createStore(name: string, slug: string, acceptedContractVersion: number) {
     if (!canCreateStore) throw new Error('ظرفیت ساخت فروشگاه در اشتراک فعلی تکمیل شده است.');
     let created: Store;
@@ -152,18 +165,10 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
         signedContractVersion: acceptedContractVersion,
       };
     } else {
-      try {
-        created = await storeApi.registerStore({
-          storeName: name, slug, ownerName: sellerSession?.fullName || currentStore.ownerName,
-          profitMarginPercent: currentStore.profitMarginPercent, acceptedContractVersion,
-        });
-      } catch (cause) {
-        if (cause instanceof ApiError && cause.body?.code === 'contract_version_changed') {
-          try { await refreshContract(); }
-          catch { updateContracts({ sellerContractText: '' }); }
-        }
-        throw cause;
-      }
+      created = await saveWithCurrentContract(() => storeApi.registerStore({
+        storeName: name, slug, ownerName: sellerSession?.fullName || currentStore.ownerName,
+        profitMarginPercent: currentStore.profitMarginPercent, acceptedContractVersion,
+      }));
     }
     addStore(created);
     success(`فروشگاه «${created.name}» ساخته شد.`);
@@ -173,7 +178,7 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
     const { id, slug } = currentStore;
     if (!isMockMode()) {
       if (!slug) throw new Error('فروشگاه پیدا نشد. دوباره وارد حساب شو.');
-      await storeApi.saveStoreSettings(slug, { signedContractVersion: version });
+      await saveWithCurrentContract(() => storeApi.saveStoreSettings(slug, { signedContractVersion: version }));
     }
     patchStore(id, { signedContractVersion: version });
     success(`نسخهٔ ${toPersianDigits(version)} قرارداد تأیید و ثبت شد.`);

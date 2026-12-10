@@ -200,4 +200,45 @@ func TestStoreRegistrationRecordsTheCurrentAcceptedContract(t *testing.T) {
 	if fresh.Code != http.StatusCreated || json.Unmarshal(fresh.Body.Bytes(), &store) != nil || store.SignedContractVersion != newVersion {
 		t.Fatalf("current acceptance returned %d: %s", fresh.Code, fresh.Body)
 	}
+	t.Run("renewal rejects obsolete and unpublished versions", func(t *testing.T) {
+		revisedVersion := newVersion + 1
+		if _, err := db.Exec(`UPDATE platform_settings SET seller_contract_version = $1 WHERE id = 1`, revisedVersion); err != nil {
+			t.Fatal(err)
+		}
+		renew := func(version int) *httptest.ResponseRecorder {
+			t.Helper()
+			body, err := json.Marshal(map[string]any{"signedContractVersion": version, "tagline": "renewed"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/stores/"+slug+"/settings", bytes.NewReader(body))
+			ctx := context.WithValue(req.Context(), userClaimsKey, &auth.UserClaims{UserID: owner, Role: "seller"})
+			rec := httptest.NewRecorder()
+			handleSellerStore(rec, req.WithContext(ctx), repo, nil, slug, "settings", "")
+			return rec
+		}
+		for _, version := range []int{newVersion, revisedVersion + 1} {
+			rec := renew(version)
+			if rec.Code != http.StatusConflict || json.Unmarshal(rec.Body.Bytes(), &conflict) != nil || conflict.Code != "contract_version_changed" {
+				t.Fatalf("renewal with version %d returned %d: %s", version, rec.Code, rec.Body)
+			}
+		}
+		readStore := func() domain.Store {
+			t.Helper()
+			stored, err := repo.GetStoreBySlug(context.Background(), slug)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return *stored
+		}
+		if stored := readStore(); stored.SignedContractVersion != newVersion || stored.Tagline == "renewed" {
+			t.Fatal("an invalid renewal changed the signed version or other settings")
+		}
+		if rec := renew(revisedVersion); rec.Code != http.StatusOK {
+			t.Fatalf("renewal of current version returned %d: %s", rec.Code, rec.Body)
+		}
+		if stored := readStore(); stored.SignedContractVersion != revisedVersion || stored.Tagline != "renewed" {
+			t.Fatal("renewal and settings were not saved together")
+		}
+	})
 }

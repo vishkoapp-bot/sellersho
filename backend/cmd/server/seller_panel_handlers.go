@@ -46,6 +46,10 @@ func sellerError(w http.ResponseWriter, err error) {
 		http.Error(w, `{"error":"Financial request payload conflict"}`, http.StatusConflict)
 	case errors.Is(err, repository.ErrStoreForbidden):
 		http.Error(w, `{"error":"Forbidden"}`, http.StatusForbidden)
+	case errors.Is(err, repository.ErrSellerContractVersionChanged):
+		t01WriteJSON(w, http.StatusConflict, map[string]string{
+			"code": "contract_version_changed", "error": "نسخهٔ قرارداد تغییر کرده است. متن جدید را بخوانید و دوباره تأیید کنید.",
+		})
 	case errors.Is(err, sql.ErrNoRows):
 		http.NotFound(w, nil)
 	case errors.Is(err, repository.ErrStoreInsufficientBalance):

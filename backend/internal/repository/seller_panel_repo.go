@@ -284,13 +284,7 @@ func (r *StoreRepository) SaveStoreSettings(ctx context.Context, ownerID, slug s
 			return ErrStoreInput
 		}
 	}
-	// signedContractVersion is stored in panel_config by the merge
-	// below, but the seller contract modal reads the
-	// stores.signed_contract_version column (SellerDashboardView:
-	// signed < latest), so a reconfirmation must also write the
-	// column or acceptance is lost on reload. Parsed here, before
-	// any write, so an invalid value fails the whole save instead
-	// of merging panel_config without the column.
+	// Validate acceptance before merging any of the settings.
 	signedVersion, hasSignedVersion, err := parseSignedContractVersion(config)
 	if err != nil {
 		return err
@@ -301,11 +295,22 @@ func (r *StoreRepository) SaveStoreSettings(ctx context.Context, ownerID, slug s
 	}
 	updateQuery := `UPDATE stores SET panel_config=panel_config || $1::jsonb, tagline=COALESCE($1::jsonb->>'tagline',tagline), description=COALESCE($1::jsonb->>'shortDescription',description), addon_section_title=COALESCE($1::jsonb->>'addonSectionTitle',addon_section_title), updated_at=NOW() WHERE id=$2 AND owner_user_id=$3`
 	updateArgs := []interface{}{string(raw), store.ID, ownerID}
+	exec := r.db.ExecContext
+	var tx *sql.Tx
 	if hasSignedVersion {
+		tx, err = r.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err := requireCurrentSellerContract(ctx, tx, signedVersion); err != nil {
+			return err
+		}
 		updateQuery = `UPDATE stores SET panel_config=panel_config || $1::jsonb, tagline=COALESCE($1::jsonb->>'tagline',tagline), description=COALESCE($1::jsonb->>'shortDescription',description), addon_section_title=COALESCE($1::jsonb->>'addonSectionTitle',addon_section_title), signed_contract_version=$4, updated_at=NOW() WHERE id=$2 AND owner_user_id=$3`
 		updateArgs = append(updateArgs, signedVersion)
+		exec = tx.ExecContext
 	}
-	result, err := r.db.ExecContext(ctx, updateQuery, updateArgs...)
+	result, err := exec(ctx, updateQuery, updateArgs...)
 	if err != nil {
 		return err
 	}
@@ -315,6 +320,9 @@ func (r *StoreRepository) SaveStoreSettings(ctx context.Context, ownerID, slug s
 	}
 	if n == 0 {
 		return ErrStoreForbidden
+	}
+	if tx != nil {
+		return tx.Commit()
 	}
 	return nil
 }

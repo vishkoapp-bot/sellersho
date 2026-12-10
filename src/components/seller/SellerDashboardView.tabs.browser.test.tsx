@@ -176,3 +176,21 @@ test('renewed seller contract is accepted in the shared keyboard-accessible dial
     await page.waitForSelector(modal, { hidden: true });
     await page.waitForSelector('#seller-main', { visible: true });
   }));
+
+test('seller renewal reloads the newly published text and requires fresh consent', () =>
+  visit('/seller?seller&renew-contract', 390, async page => {
+    const modal = 'dialog[open][aria-labelledby="seller-renew-contract-title"]';
+    const approval = `${modal} input[type="checkbox"]`;
+    const submit = `${modal} button[type="submit"]`;
+    const terms = `${modal} [aria-label="متن قرارداد همکاری"]`;
+    await page.waitForSelector(terms, { visible: true });
+    await page.click(approval);
+    await page.evaluate(() => { (window as any).batch8Fixture.activeSellerContractVersion = 3; });
+    await page.click(submit);
+    await page.waitForFunction(selector => document.querySelector(selector)?.textContent?.includes('متن تازه قرارداد ویترین'), { timeout: 5000 }, terms);
+    assert.equal(await page.$eval(approval, input => (input as HTMLInputElement).checked), false);
+    assert.equal(await page.$eval(submit, button => (button as HTMLButtonElement).disabled), true);
+    await page.click(approval);
+    await page.click(submit);
+    await page.waitForSelector(modal, { hidden: true });
+  }));

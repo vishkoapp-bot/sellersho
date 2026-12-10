@@ -355,6 +355,9 @@ if (routeParams.has('appearance-fixture')) {
 }
 if (routeParams.has('renew-contract')) {
   storeApi.saveStoreSettings = async (_slug, config) => {
+    if (config.signedContractVersion !== fixture.activeSellerContractVersion) {
+      throw new ApiError(409, 'نسخهٔ قرارداد تغییر کرده است. متن جدید را بخوان و دوباره تأیید کن.', { code: 'contract_version_changed' });
+    }
     seller.signedContractVersion = Number(config.signedContractVersion);
     return seller;
   };

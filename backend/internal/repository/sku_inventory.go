@@ -442,7 +442,11 @@ func captureOrderInventoryTx(ctx context.Context, tx *sql.Tx, orderID string) (b
 	}
 	var exactOrigin bool
 	// Quoted orders require the full physical quantity at their recorded origins.
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(shipping_quote_id,'')<>'' FROM orders WHERE id=$1`, orderID).Scan(&exactOrigin); err != nil {
+	// A few legacy/import paths can call this helper with an order-item fixture
+	// before the parent order row has been materialized. Treat that shape as an
+	// unquoted capture (the origin rows still remain authoritative) instead of
+	// leaking sql.ErrNoRows and skipping the inventory validation below.
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT shipping_quote_id FROM orders WHERE id=$1),'')<>''`, orderID).Scan(&exactOrigin); err != nil {
 		return true, err
 	}
 	var lockedProduct string

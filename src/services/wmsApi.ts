@@ -256,7 +256,8 @@ export const wmsApi = {
   },
   // FIX 17: warehouse new tabs. /warehouses/returns serves
   // customer returns (handleWarehousesReturns);
-  // /warehouse/return-backs is the Team 01 stub route.
+  // /warehouse/return-backs is the legacy return-back queue; the
+  // customer-facing returns flow uses /warehouses/returns below.
   getCustomerReturnsPage: async (cursor: string, signal: AbortSignal) => {
     const query = cursor ? `?${new URLSearchParams({ cursor })}` : '';
     const data = await apiRequest<WarehouseCustomerReturnDto[] | {

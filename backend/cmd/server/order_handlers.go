@@ -2037,8 +2037,8 @@ func handleStoreReturns(w http.ResponseWriter, r *http.Request, ctx context.Cont
 }
 
 // handleWarehousesReturns serves GET /api/v1/warehouses/returns (D10)
-// from the returns engine. It is a different route from Team 01's
-// /api/v1/warehouse/return-backs stub, which is not touched here.
+// from the returns engine. It is a different route from the legacy
+// /api/v1/warehouse/return-backs queue.
 func handleWarehousesReturns(w http.ResponseWriter, r *http.Request, ctx context.Context, orderRepo *repository.OrderRepository) {
 	if !t01MethodOnly(w, r, http.MethodGet) {
 		return

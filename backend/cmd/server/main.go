@@ -2421,8 +2421,8 @@ func run(signalCtx context.Context) (result error) {
 		handleT01FinanceTreasury(w, r, db.DB, sub)
 	}))
 	// Fix69 (W-ROUTES) R5: POST /api/v1/finance/adjustments added;
-	// GET still delegates to the existing 501 stub inside
-	// wr69FinanceAdjustments (finance_parity_handlers.go untouched).
+	// GET returns the durable adjustment audit page through the same
+	// handler (finance_parity_handlers.go).
 	mux.HandleFunc("/api/v1/finance/adjustments", RequireRoles(jwtService, financeRoles...)(func(w http.ResponseWriter, r *http.Request) { wr69FinanceAdjustments(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/finance/reports/revenue/monthly", RequireRoles(jwtService, financeRoles...)(func(w http.ResponseWriter, r *http.Request) { handleT01FinanceRevenueMonthly(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/finance/settlements/monthly", RequireRoles(jwtService, financeRoles...)(func(w http.ResponseWriter, r *http.Request) { handleT01MonthlyList(w, r, db.DB) }))
@@ -2478,7 +2478,7 @@ func run(signalCtx context.Context) (result error) {
 	}))
 	mux.HandleFunc("/api/v1/warehouse/return-backs", requireWarehouseCityRoles(jwtService, warehouseRoles...)(func(w http.ResponseWriter, r *http.Request) { handleT01WarehouseReturnBacks(w, r, db.DB) }))
 	// Team 03 (D10): warehouses/returns from the customer returns engine.
-	// Distinct from /warehouse/return-backs above; that stub is untouched.
+	// Distinct from the legacy /warehouse/return-backs queue above.
 	mux.HandleFunc("/api/v1/warehouses/returns", requireWarehouseCityRoles(jwtService, warehouseRoles...)(func(w http.ResponseWriter, r *http.Request) { handleWarehousesReturns(w, r, r.Context(), orderRepo) }))
 	mux.HandleFunc("/api/v1/warehouse/putaway", requireWarehouseCityRoles(jwtService, warehouseRoles...)(func(w http.ResponseWriter, r *http.Request) {
 		handleT01WarehousePutaway(w, r, r.Context(), warehouseRepo)

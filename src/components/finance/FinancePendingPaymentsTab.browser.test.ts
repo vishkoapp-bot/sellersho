@@ -4,6 +4,25 @@ import { createServer } from 'node:http';
 import { build } from 'esbuild';
 import puppeteer from 'puppeteer';
 
+const CHROME_UNSAFE_PORTS = new Set([6000, 6566, 6665, 6666, 6667, 6668, 6669, 6697]);
+
+async function listenOnChromeSafePort(server: ReturnType<typeof createServer>): Promise<{ port: number }> {
+ for (let attempt = 0; attempt < 8; attempt += 1) {
+  await new Promise<void>((resolve, reject) => {
+   const onError = (error: Error) => { server.off('listening', onListening); reject(error); };
+   const onListening = () => { server.off('error', onError); resolve(); };
+   server.once('error', onError);
+   server.once('listening', onListening);
+   server.listen(0, '127.0.0.1');
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  if (!CHROME_UNSAFE_PORTS.has(address.port)) return address;
+  await new Promise<void>(resolve => server.close(() => resolve()));
+ }
+ throw new Error('could not allocate a Chrome-safe test port');
+}
+
 test('unpaid orders paginate with gated admin controls and the refund form retains operation after lost response and reports a request rather than bank success', { timeout: 90000 }, async () => {
  const bundle=await build({write:false,bundle:true,platform:'browser',format:'iife',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','import.meta.env':'{}'},plugins:[{name:'form-fixtures',setup(b){
   b.onResolve({filter:/(?:^|\/)StoreContext$/},()=>({path:'store',namespace:'fixture'}));b.onResolve({filter:/(?:^|\/)ToastContext$/},()=>({path:'toast',namespace:'fixture'}));
@@ -27,7 +46,7 @@ test('unpaid orders paginate with gated admin controls and the refund form retai
    if(requests.length===1)res.end('{"success":');else{res.statusCode=202;res.end('{"success":true,"status":"unknown","requestedAmountToman":2000000}');}
   }else{res.setHeader('Content-Type','text/html');res.end('<div id="notice"></div><div id="root"></div><script>'+bundle.outputFiles[0].text+'</script>');}
  });
- await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address();assert.ok(address&&typeof address==='object');
+ const address = await listenOnChromeSafePort(server);
  const browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-setuid-sandbox'],...(process.platform==='win32'?{channel:'chrome' as const}:{})}).catch(async e=>{await new Promise<void>(resolve=>server.close(()=>resolve()));throw e;});
  try{
   const page=await browser.newPage();

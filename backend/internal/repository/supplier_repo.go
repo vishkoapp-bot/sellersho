@@ -2523,6 +2523,11 @@ func (r *SupplierRepository) GetWarrantyProperties(ctx context.Context) ([]Warra
 	}
 	return out, nil
 }
+
+// ErrWarrantyProductForbidden means a supplier attempted to attach a
+// warranty-property request to a product owned by another supplier.
+var ErrWarrantyProductForbidden = errors.New("product not found for supplier")
+
 func (r *SupplierRepository) RequestWarrantyProperty(ctx context.Context, supplierID, productID, name, description string, images []string) (string, error) {
 	if strings.TrimSpace(name) == "" || len(strings.TrimSpace(description)) < 30 || len(images) == 0 {
 		return "", fmt.Errorf("warranty name, full description and at least one image are required")
@@ -2534,6 +2539,17 @@ func (r *SupplierRepository) RequestWarrantyProperty(ctx context.Context, suppli
 		return "", err
 	}
 	defer tx.Rollback()
+	if productID = strings.TrimSpace(productID); productID != "" {
+		var owned bool
+		if err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS(SELECT 1 FROM products WHERE id = $1 AND supplier_id = $2)
+		`, productID, supplierID).Scan(&owned); err != nil {
+			return "", err
+		}
+		if !owned {
+			return "", ErrWarrantyProductForbidden
+		}
+	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO warranty_property_requests(id,supplier_id,product_id,proposed_name,description,image_urls) VALUES($1,$2,NULLIF($3,''),$4,$5,$6)`, id, supplierID, productID, name, description, raw); err != nil {
 		return "", err
 	}

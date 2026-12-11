@@ -629,6 +629,10 @@ func (h *SupplierHandlers) HandleRequestWarranty(w http.ResponseWriter, r *http.
 	}
 	id, err := h.supplierRepo.RequestWarrantyProperty(r.Context(), getSupplierIDFromContext(r, h.supplierRepo), req.ProductID, req.Name, req.Description, req.Images)
 	if err != nil {
+		if errors.Is(err, repository.ErrWarrantyProductForbidden) {
+			http.Error(w, `{"error":"product_not_owned_by_supplier"}`, http.StatusForbidden)
+			return
+		}
 		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err), 400)
 		return
 	}

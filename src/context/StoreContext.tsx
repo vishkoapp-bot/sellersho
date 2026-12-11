@@ -31,6 +31,7 @@ import { catalogApi } from '../services/catalogApi';
 import { mapBackendProduct } from './ProductContext';
 import { parsePathname, buildProductUrl, canonicalProductAddress, canonicalRouteAddress, resolvedStoreAddress, pathForView, isSellerDashboardTab, CENTRAL_STORE_SLUG, isStoreScopeSlug, getSellerInvitationCode } from '../utils/routing';
 import { mockStores } from '../data/mockData';
+import { RouteLoading } from '../components/common/RouteLoading';
 
 // Sibling Context Hooks
 import { useAuth } from './AuthContext';
@@ -1140,9 +1141,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
   if (storesLoading || waitingForOwnerStore) {
     return (
       <StoreContext.Provider value={value}>
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 text-center">
-          <div className="text-sm text-slate-500">در حال بارگذاری فروشگاه‌ها...</div>
-        </div>
+        <RouteLoading label="در حال بارگذاری فروشگاه‌ها…" screen />
       </StoreContext.Provider>
     );
   }

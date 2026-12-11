@@ -174,10 +174,38 @@ func (m *tapinMock) setMode(pathSuffix, mode string) {
 		"/api/v4/tipax/public/user/order/filter/",
 		"/api/v4/tipax/public/all/order/parcel/label/sample-label",
 		"/api/v2/public/order/post/packing-box/",
+		"/api/v2/public/order/post/register/",
 	} {
 		if strings.HasSuffix(p, pathSuffix) {
 			m.modes[p] = mode
 		}
+	}
+}
+
+func TestTapinPostUnknownOutcomeDoesNotUseTipaxReconciliation(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	mock.setMode("/api/v2/public/order/post/register/", "drop")
+	const orderID = "ord-post-unknown"
+	tapinSeedOrder(t, rp, orderID, "p-tapin", 1, 2000000)
+	ctx := gap14Ctx("sup-tapin", "customer")
+
+	out := submitShippingViaTapin(ctx, "sup-tapin", orderID, "post", "", "operator", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo, true)
+	if out.Body["outcome"] != "unknown" {
+		t.Fatalf("expected unknown Post registration, got %v", out.Body)
+	}
+	var shipmentID string
+	if err := rp.db.QueryRow(`SELECT id FROM supplier_shipments WHERE order_id=$1`, orderID).Scan(&shipmentID); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/supplier/shipments/"+shipmentID+"/reconcile-tapin", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	handleSupplierTapinReconciliation(rec, req, shipmentID, rp.shipmentRepo, rp.tapinRepo)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("Post reconciliation status = %d, want 409: %s", rec.Code, rec.Body.String())
+	}
+	if calls := mock.calls("/api/v4/tipax/public/user/order/get-status/bulk/"); len(calls) != 0 {
+		t.Fatalf("Post reconciliation called Tipax lookup: %#v", calls)
 	}
 }
 

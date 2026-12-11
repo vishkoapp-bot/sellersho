@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/repository"
@@ -47,6 +48,19 @@ func handleSupplierTapinReconciliation(w http.ResponseWriter, r *http.Request, s
 	}
 	if attempt == nil || !attempt.PrepareOnly || attempt.Reference == "" || attempt.ShopID == "" {
 		t01WriteJSON(w, http.StatusConflict, map[string]string{"error": "مرجع این ثبت در سلرشو موجود نیست. برای تطبیق مرسوله با پشتیبانی هماهنگ کنید."})
+		return
+	}
+	// Tapin's Post contract has no safe lookup by the local manual_id in the
+	// public API. Never send a Post attempt to Tipax's reconciliation endpoint:
+	// a provider timeout is an unknown outcome and must remain locked until an
+	// operator verifies the Post panel (or a future Post reconciliation contract
+	// is added).
+	if strings.EqualFold(strings.TrimSpace(attempt.Service), "post") {
+		t01WriteJSON(w, http.StatusConflict, map[string]interface{}{
+			"error":     "نتیجهٔ ثبت مرسولهٔ پست تاپین مشخص نیست؛ ابتدا وضعیت آن را در پنل تاپین بررسی کنید.",
+			"outcome":   "unknown",
+			"retryable": false,
+		})
 		return
 	}
 	creds, err := tapinRepo.GetSupplierCredentials(ctx, supplierID)

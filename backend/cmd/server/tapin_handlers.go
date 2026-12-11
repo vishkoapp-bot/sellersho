@@ -420,7 +420,7 @@ func submitShippingViaTapin(
 	}
 	attempt := repository.TapinRegisterAttempt{
 		ShopID: creds.ShopID, Reference: order.OrderNumber + "-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16],
-		BoxID: boxID, PrepareOnly: prepareOnly,
+		BoxID: boxID, PrepareOnly: prepareOnly, Service: service,
 	}
 	firstName, lastName := splitReceiverName(order.CustomerFullName)
 	req := tapin.TipaxRegisterRequest{
@@ -592,7 +592,7 @@ func submitShippingViaPost(
 
 	attempt := repository.TapinRegisterAttempt{
 		ShopID: creds.ShopID, Reference: orderNumber + "-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16],
-		BoxID: strconv.Itoa(boxID), PrepareOnly: prepareOnly,
+		BoxID: strconv.Itoa(boxID), PrepareOnly: prepareOnly, Service: "post",
 	}
 	firstName, lastName := splitReceiverName(fullName)
 	req := tapin.PostRegisterRequest{

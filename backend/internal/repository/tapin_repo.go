@@ -597,6 +597,7 @@ type TapinRegisterAttempt struct {
 	Reference       string `json:"reference"`
 	BoxID           string `json:"boxId"`
 	PrepareOnly     bool   `json:"prepareOnly"`
+	Service         string `json:"service,omitempty"`
 	ProviderOrderID string `json:"providerOrderId,omitempty"`
 }
 

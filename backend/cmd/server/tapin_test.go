@@ -897,6 +897,33 @@ func TestTapinRegistrationSuccess(t *testing.T) {
 	}
 }
 
+func TestTapinLabelRejectsCancelledOrder(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	const orderID = "ord-cancelled-label"
+	tapinSeedOrder(t, rp, orderID, "p-tapin", 1, 2000000)
+	if _, err := rp.db.Exec(`
+		UPDATE supplier_shipments
+		SET status='ready', carrier='tapin-tipax', tracking_number='cancelled-track', tapin_service='tipax',
+			tapin_registered_at=NOW(), tapin_register_attempt=jsonb_build_object('shopId','9b2f6d10-3f6d-4c1a-9c8a-2b7d11111111')
+		WHERE order_id=$1`, orderID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rp.db.Exec(`UPDATE orders SET status='cancelled' WHERE id=$1`, orderID); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/supplier/shipments/ship-"+orderID+"/tapin-label", nil)
+	ctx := context.WithValue(req.Context(), supplierIDKey, "sup-tapin")
+	rec := httptest.NewRecorder()
+	handleSupplierTapinLabel(rec, req.WithContext(ctx), ctx, "ship-"+orderID, rp.supplierRepo, rp.tapinRepo)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "سفارش لغو شده") {
+		t.Fatalf("cancelled label status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if calls := mock.calls("/filter/"); len(calls) != 0 {
+		t.Fatalf("cancelled label must not call Tapin, got %d calls", len(calls))
+	}
+}
+
 func TestTapinRegistrationSubKgPadding(t *testing.T) {
 	rp := tapinTestSetup(t)
 	mock := newTapinMock(t)

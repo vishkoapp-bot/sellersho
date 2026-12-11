@@ -96,13 +96,13 @@ type HistoricalInventoryReportRow struct {
 	ProductID                 string                                 `json:"productId"`
 	ProductTitle              string                                 `json:"productTitle"`
 	SupplierID                string                                 `json:"supplierId,omitempty"`
-	LegacyStock               int                                    `json:"legacyStock"`
-	CanonicalQuantity         int                                    `json:"canonicalQuantity"`
-	PhysicalQuantity          int                                    `json:"physicalQuantity"`
-	CanonicalSellableQuantity int                                    `json:"canonicalSellableQuantity"`
-	CanonicalRows             int                                    `json:"canonicalRows"`
-	UnreconciledRows          int                                    `json:"unreconciledRows"`
-	MovementQuantity          int                                    `json:"movementQuantity"`
+	LegacyStock               int64                                  `json:"legacyStock"`
+	CanonicalQuantity         int64                                  `json:"canonicalQuantity"`
+	PhysicalQuantity          int64                                  `json:"physicalQuantity"`
+	CanonicalSellableQuantity int64                                  `json:"canonicalSellableQuantity"`
+	CanonicalRows             int64                                  `json:"canonicalRows"`
+	UnreconciledRows          int64                                  `json:"unreconciledRows"`
+	MovementQuantity          int64                                  `json:"movementQuantity"`
 	MeasurementStatus         string                                 `json:"measurementStatus"`
 	HasMeasurement            bool                                   `json:"hasMeasurement"`
 	HasInboundEvidence        bool                                   `json:"hasInboundEvidence"`
@@ -114,7 +114,7 @@ type HistoricalInventoryReportRow struct {
 	EvidenceInsufficient      bool                                   `json:"evidenceInsufficient"`
 	Unresolved                bool                                   `json:"unresolved"`
 	SuggestedAction           string                                 `json:"suggestedAction"`
-	Difference                int                                    `json:"difference"`
+	Difference                int64                                  `json:"difference"`
 	PhysicalInventory         bool                                   `json:"physicalInventory"`
 	MeasurementClassification string                                 `json:"measurementClassification"`
 	LocationBreakdown         []HistoricalInventoryLocationDetail    `json:"locationBreakdown"`
@@ -122,7 +122,7 @@ type HistoricalInventoryReportRow struct {
 	Movements                 []HistoricalInventoryMovementDetail    `json:"movements"`
 	MeasurementEvidence       []HistoricalMeasurementEvidence        `json:"measurementEvidence"`
 	EvidenceIDs               []string                               `json:"evidenceIds"`
-	EvidenceTotal             int                                    `json:"evidenceTotal"`
+	EvidenceTotal             int64                                  `json:"evidenceTotal"`
 	EvidenceTruncated         bool                                   `json:"evidenceTruncated"`
 	ReviewStatus              string                                 `json:"reviewStatus"`
 	ReviewID                  string                                 `json:"reviewId,omitempty"`
@@ -165,32 +165,32 @@ const historicalInventoryReportSQL = `
 		       COALESCE(rv.decision_reason,''),rv.reviewed_at
 		FROM products p
 		LEFT JOIN LATERAL (
-			SELECT COALESCE(SUM(quantity),0)::int AS canonical_quantity,
-			       COALESCE(SUM(quantity) FILTER (WHERE status='sellable'),0)::int AS sellable_quantity,
-			       COALESCE(SUM(quantity) FILTER (WHERE location_type IN ('warehouse','bin','in_transit') AND quantity > 0),0)::int AS physical_quantity,
-			       COUNT(*)::int AS canonical_rows,
-			       COUNT(*) FILTER (WHERE NOT reconciled OR owner_type='unreconciled' OR status='unreconciled')::int AS unreconciled_rows
+			SELECT COALESCE(SUM(quantity),0)::bigint AS canonical_quantity,
+			       COALESCE(SUM(quantity) FILTER (WHERE status='sellable'),0)::bigint AS sellable_quantity,
+			       COALESCE(SUM(quantity) FILTER (WHERE location_type IN ('warehouse','bin','in_transit') AND quantity > 0),0)::bigint AS physical_quantity,
+			       COUNT(*)::bigint AS canonical_rows,
+			       COUNT(*) FILTER (WHERE NOT reconciled OR owner_type='unreconciled' OR status='unreconciled')::bigint AS unreconciled_rows
 			       ,COALESCE((SELECT jsonb_agg(jsonb_build_object('locationKey',location_key,'locationType',location_type,'warehouseName',COALESCE(warehouse_name,''),'binCode',COALESCE(bin_code,''),'status',status,'quantity',quantity,'reconciled',reconciled) ORDER BY location_key,status) FROM (SELECT location_key,location_type,warehouse_name,bin_code,status,quantity,reconciled FROM inventory_balances WHERE product_id=p.id ORDER BY location_key,status LIMIT 50) ibl),'[]'::jsonb) AS location_breakdown
 			FROM inventory_balances ib WHERE ib.product_id=p.id
 		) c ON TRUE
 		LEFT JOIN LATERAL (
 			SELECT COALESCE(jsonb_agg(jsonb_build_object('id',ir.id,'locationKey',ir.location_key,'quantity',ir.quantity,'referenceId',ir.reference_id,'status',ir.status) ORDER BY ir.created_at),'[]'::jsonb) AS active_reservations,
-			       (SELECT COUNT(*)::int FROM inventory_reservations WHERE product_id=p.id AND status='active') AS reservation_count
+			       (SELECT COUNT(*)::bigint FROM inventory_reservations WHERE product_id=p.id AND status='active') AS reservation_count
 			FROM (SELECT id,location_key,quantity,reference_id,status,created_at FROM inventory_reservations WHERE product_id=p.id AND status='active' ORDER BY created_at LIMIT 50) ir
 		) res ON TRUE
 		LEFT JOIN LATERAL (
-			SELECT COALESCE(SUM(im.quantity),0)::int AS movement_quantity,
+			SELECT COALESCE(SUM(im.quantity),0)::bigint AS movement_quantity,
 			       BOOL_OR(im.reference_type='inbound_received') AS has_inbound,
 			       BOOL_OR(im.reference_type IN ('qc_pass','qc_failed')) AS has_qc,
 			       BOOL_OR(im.reference_type='putaway_confirmed') AS has_putaway,
-		       COUNT(*)::int AS movement_count,
+		       COUNT(*)::bigint AS movement_count,
 			       EXISTS (SELECT 1 FROM inventory_movements im2 WHERE im2.product_id=p.id AND EXISTS (SELECT 1 FROM ledger_entries le WHERE le.related_order_or_dispute=im2.reference_id)) AS has_ledger,
 			       COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'quantity',quantity,'fromStatus',from_status,'toStatus',to_status,'fromLocationKey',from_location_key,'toLocationKey',to_location_key,'referenceType',reference_type,'referenceId',reference_id,'createdAt',created_at) ORDER BY created_at) FROM (SELECT id,quantity,from_status,to_status,from_location_key,to_location_key,reference_type,reference_id,created_at FROM inventory_movements WHERE product_id=p.id ORDER BY created_at LIMIT 50) iml),'[]'::jsonb) AS movement_details
 			FROM inventory_movements im WHERE im.product_id=p.id
 		) m ON TRUE
 		LEFT JOIN LATERAL (
 			SELECT COALESCE(jsonb_agg(jsonb_build_object('id',pm.id,'newLengthMm',pm.new_length_mm,'newWidthMm',pm.new_width_mm,'newHeightMm',pm.new_height_mm,'newWeightGrams',pm.new_weight_grams,'reason',pm.reason,'actorUserId',pm.actor_user_id,'createdAt',pm.created_at) ORDER BY pm.created_at),'[]'::jsonb) AS measurement_details,
-			       (SELECT COUNT(*)::int FROM product_measurement_events WHERE product_id=p.id) AS measurement_count
+		       (SELECT COUNT(*)::bigint FROM product_measurement_events WHERE product_id=p.id) AS measurement_count
 			FROM (SELECT id,new_length_mm,new_width_mm,new_height_mm,new_weight_grams,reason,actor_user_id,created_at FROM product_measurement_events WHERE product_id=p.id ORDER BY created_at LIMIT 50) pm
 		) me ON TRUE
 		LEFT JOIN LATERAL (
@@ -223,28 +223,28 @@ const historicalInventoryReportSummarySQL = `
 const historicalInventoryReportSummaryFromSQL = `
 		FROM products p
 		LEFT JOIN LATERAL (
-			SELECT COALESCE(SUM(quantity),0)::int AS canonical_quantity,
-			       COALESCE(SUM(quantity) FILTER (WHERE status='sellable'),0)::int AS sellable_quantity,
-			       COALESCE(SUM(quantity) FILTER (WHERE location_type IN ('warehouse','bin','in_transit') AND quantity > 0),0)::int AS physical_quantity,
-			       COUNT(*)::int AS canonical_rows,
-			       COUNT(*) FILTER (WHERE NOT reconciled OR owner_type='unreconciled' OR status='unreconciled')::int AS unreconciled_rows
+			SELECT COALESCE(SUM(quantity),0)::bigint AS canonical_quantity,
+			       COALESCE(SUM(quantity) FILTER (WHERE status='sellable'),0)::bigint AS sellable_quantity,
+			       COALESCE(SUM(quantity) FILTER (WHERE location_type IN ('warehouse','bin','in_transit') AND quantity > 0),0)::bigint AS physical_quantity,
+			       COUNT(*)::bigint AS canonical_rows,
+			       COUNT(*) FILTER (WHERE NOT reconciled OR owner_type='unreconciled' OR status='unreconciled')::bigint AS unreconciled_rows
 			FROM inventory_balances ib WHERE ib.product_id=p.id
 		) c ON TRUE
 		LEFT JOIN LATERAL (
-			SELECT COUNT(*)::int AS reservation_count
+			SELECT COUNT(*)::bigint AS reservation_count
 			FROM inventory_reservations ir WHERE ir.product_id=p.id AND ir.status='active'
 		) res ON TRUE
 		LEFT JOIN LATERAL (
-			SELECT COALESCE(SUM(im.quantity),0)::int AS movement_quantity,
+			SELECT COALESCE(SUM(im.quantity),0)::bigint AS movement_quantity,
 			       BOOL_OR(im.reference_type='inbound_received') AS has_inbound,
 			       BOOL_OR(im.reference_type IN ('qc_pass','qc_failed')) AS has_qc,
 			       BOOL_OR(im.reference_type='putaway_confirmed') AS has_putaway,
-		       COUNT(*)::int AS movement_count,
+		       COUNT(*)::bigint AS movement_count,
 			       EXISTS (SELECT 1 FROM inventory_movements im2 WHERE im2.product_id=p.id AND EXISTS (SELECT 1 FROM ledger_entries le WHERE le.related_order_or_dispute=im2.reference_id)) AS has_ledger
 			FROM inventory_movements im WHERE im.product_id=p.id
 		) m ON TRUE
 		LEFT JOIN LATERAL (
-			SELECT COUNT(*)::int AS measurement_count
+			SELECT COUNT(*)::bigint AS measurement_count
 			FROM product_measurement_events pm WHERE pm.product_id=p.id
 		) me ON TRUE
 		LEFT JOIN LATERAL (
@@ -468,7 +468,7 @@ func scanHistoricalReportRows(rows *sql.Rows) ([]HistoricalInventoryReportRow, e
 	for rows.Next() {
 		var row HistoricalInventoryReportRow
 		var rawLocations, rawReservations, rawMovements, rawMeasurements []byte
-		var balanceCount, reservationCount, movementCount, measurementCount int
+		var balanceCount, reservationCount, movementCount, measurementCount int64
 		if err := rows.Scan(&row.ProductID, &row.ProductTitle, &row.SupplierID, &row.LegacyStock, &row.CanonicalQuantity, &row.CanonicalSellableQuantity, &row.PhysicalQuantity, &row.CanonicalRows, &row.UnreconciledRows, &row.MovementQuantity, &row.MeasurementStatus, &row.HasMeasurement, &row.HasInboundEvidence, &row.HasQCEvidence, &row.HasPutawayEvidence, &row.HasLedgerEvidence, &rawLocations, &rawReservations, &rawMovements, &rawMeasurements, &row.ReviewID, &row.ReviewStatus, &balanceCount, &reservationCount, &movementCount, &measurementCount, &row.LastReviewReason, &row.LastReviewedAt); err != nil {
 			return nil, err
 		}
@@ -503,7 +503,7 @@ func finishHistoricalReportRow(row *HistoricalInventoryReportRow) {
 // MaxHistoricalNestedEvidence entries (deterministic SQL order) and records
 // the pre-truncation total so callers can tell the row was bounded.
 func boundHistoricalReportEvidence(row *HistoricalInventoryReportRow) {
-	total := len(row.LocationBreakdown) + len(row.ActiveReservations) + len(row.Movements) + len(row.MeasurementEvidence)
+	total := int64(len(row.LocationBreakdown) + len(row.ActiveReservations) + len(row.Movements) + len(row.MeasurementEvidence))
 	row.EvidenceTotal = total
 	truncated := false
 	if len(row.LocationBreakdown) > MaxHistoricalNestedEvidence {

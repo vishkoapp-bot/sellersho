@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -155,6 +156,34 @@ func TestHistoricalReportDeterministicAndReviewReadOnly(t *testing.T) {
 	}
 	if beforeStock != afterStock || beforeBalances != afterBalances || beforeMovements != afterMovements {
 		t.Fatalf("review mutated inventory: before=%d/%d/%d after=%d/%d/%d", beforeStock, beforeBalances, beforeMovements, afterStock, afterBalances, afterMovements)
+	}
+}
+
+func TestHistoricalReportUsesWideMovementTotals(t *testing.T) {
+	db := openReturnsIntegrationDB(t)
+	defer db.Close()
+	ctx := context.Background()
+	suffix := uuid.NewString()[:12]
+	productID := "hist-wide-product-" + suffix
+	if _, err := db.ExecContext(ctx, `INSERT INTO products (id,title,slug,category_slug,supplier_id,original_price,supplier_base_cost,platform_margin,is_original,stock,fulfillment_method) VALUES ($1,$2,$3,'digital','sup-technolife',100000,50000,1000,TRUE,0,'warehouse')`, productID, "Wide total fixture", productID); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = db.ExecContext(ctx, `DELETE FROM inventory_movements WHERE product_id=$1`, productID)
+		_, _ = db.ExecContext(ctx, `DELETE FROM products WHERE id=$1`, productID)
+	}()
+	for i, quantity := range []int64{2147483640, 10} {
+		if _, err := db.ExecContext(ctx, `INSERT INTO inventory_movements (id,product_id,supplier_id,quantity,reference_type,reference_id,idempotency_key) VALUES ($1,$2,'sup-technolife',$3,'historical_fixture',$4,$5)`,
+			fmt.Sprintf("HIST-WIDE-%s-%d", suffix, i), productID, quantity, fmt.Sprintf("hist-wide-ref-%s-%d", suffix, i), fmt.Sprintf("hist-wide-idem-%s-%d", suffix, i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	row, err := NewSupplierRepository(db).GetHistoricalInventoryReportRow(ctx, productID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.MovementQuantity != int64(2147483650) {
+		t.Fatalf("movement total=%d, want 2147483650", row.MovementQuantity)
 	}
 }
 

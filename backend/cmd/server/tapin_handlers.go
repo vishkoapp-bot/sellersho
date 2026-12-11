@@ -120,6 +120,10 @@ func handleSupplierTapinLabel(
 		writeInternalError(w, err)
 		return
 	}
+	if state.OrderCancelled {
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"error": "سفارش لغو شده و برچسب آن قابل دریافت نیست."})
+		return
+	}
 	if !state.Registered || state.Service == "" || state.Carrier != "tapin-"+state.Service || strings.TrimSpace(state.TrackingNumber) == "" {
 		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "این مرسوله با تاپین ثبت نشده است."})
 		return

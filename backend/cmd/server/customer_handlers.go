@@ -626,8 +626,12 @@ func handleT01ViewEvent(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	const view = `
 		WITH scope AS (
 			SELECT s.id, s.slug, s.owner_type
+			FROM stores s
+			WHERE lower(s.slug) = lower($1) AND s.status = 'active'
+			UNION
+			SELECT s.id, a.slug, s.owner_type
 			FROM store_addresses a JOIN stores s ON s.id = a.store_id
-			WHERE a.slug = lower($1) AND s.status = 'active'
+			WHERE lower(a.slug) = lower($1) AND s.status = 'active'
 			UNION ALL
 			SELECT '', '', '' WHERE $1 = '' AND $3 = 'product'
 		), event AS (
@@ -1117,7 +1121,9 @@ func handleT01CustomerWithdrawals(w http.ResponseWriter, r *http.Request, db *sq
 				"id": id, "customerName": name, "customerMobile": mobile,
 				"accountHolderName": holder, "sheba": sheba, "bankName": bank,
 				"amount": amount, "status": status, "rejectionReason": rejection.String,
-				"createdAt": created.Format(time.RFC3339),
+				// Normalize timestamps so clients receive the same instant in UTC
+				// regardless of the database/session timezone.
+				"createdAt": created.UTC().Format(time.RFC3339),
 			})
 		}
 		if err := rows.Err(); err != nil {

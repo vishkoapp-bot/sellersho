@@ -22,7 +22,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -688,31 +687,7 @@ func TestSupplierSuspensionOrderGate(t *testing.T) {
 				QuoteID string `json:"quoteId"`
 			}
 			if qrec.Code != http.StatusOK || json.Unmarshal(qrec.Body.Bytes(), &quote) != nil || quote.QuoteID == "" {
-				var diagnostic string
-				_ = db.QueryRow(`
-					SELECT COALESCE(json_agg(json_build_object(
-						'id', p.id, 'schemaVersion', p.schema_version, 'productType', p.product_type,
-						'fulfillment', p.fulfillment_method,
-						'variants', (SELECT COUNT(*) FROM product_variants v WHERE v.product_id=p.id),
-						'lots', (SELECT COALESCE(json_agg(json_build_object(
-							'ownerType', b.owner_type, 'variantId', b.variant_id,
-							'quantity', b.quantity, 'status', b.status, 'locationType', b.location_type,
-							'locationKey', b.location_key, 'warehouseId', b.warehouse_id,
-							'supplierWarehouseId', b.supplier_warehouse_id)), '[]'::json)
-							FROM inventory_balances b WHERE b.product_id=p.id),
-						'warehouses', (SELECT COALESCE(json_agg(json_build_object('id', w.id, 'active', w.is_active)), '[]'::json)
-							FROM warehouses w WHERE w.id='wh-suspension')
-					)), '[]'::json)::text
-					FROM products p WHERE p.id IN ('prod-a1','prod-b1')`).Scan(&diagnostic)
-				for _, productID := range []string{"prod-a1", "prod-b1"} {
-					var available int
-					_ = db.QueryRow(`SELECT COUNT(*) FROM inventory_balances b JOIN warehouses w ON w.id=b.warehouse_id AND w.is_active WHERE b.product_id=$1 AND b.variant_id IS NULL AND b.status='sellable' AND b.supplier_warehouse_id IS NULL AND b.location_type IN ('warehouse','bin')`, productID).Scan(&available)
-					resolved, resolveErr := repository.ResolveLegacyPurchaseVariant(ctx, db, productID, "")
-					pool, poolErr := repository.InventoryPoolVariant(ctx, db, productID, resolved)
-					origins, originErr := repository.ResolveInventoryOrigins(ctx, db, productID, pool, "warehouse", 1)
-					diagnostic += fmt.Sprintf(" %s_available=%d resolved=%q resolveErr=%v pool=%q poolErr=%v origins=%v originErr=%v", productID, available, resolved, resolveErr, pool, poolErr, origins, originErr)
-				}
-				t.Fatalf("active cart quote: %d %s; fixture=%s", qrec.Code, qrec.Body.String(), diagnostic)
+				t.Fatalf("active cart quote: %d %s", qrec.Code, qrec.Body.String())
 			}
 			payload["shippingQuoteId"] = quote.QuoteID
 			raw, err := json.Marshal(payload)

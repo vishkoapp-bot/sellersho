@@ -121,6 +121,7 @@ test('direct dispatch verifies saved Tapin credentials and keeps manual shipping
     assert.equal(tests, 0);
     // Saved credentials keep the Tapin mode visible even before the provider
     // check; the supplier can choose Post or Tipax and verify that service.
+    await page.waitForFunction(() => document.querySelector('dialog')?.textContent?.includes('ثبت ارسال با تاپین'));
     assert.match(await page.$eval('dialog', dialog => dialog.textContent || ''), /ثبت ارسال با تاپین/);
     await click(page, 'بررسی اتصال تاپین');
     await page.waitForFunction(() => document.querySelector('dialog [role="alert"]')?.textContent?.includes('دسترسی توکن'));
@@ -144,6 +145,53 @@ test('direct dispatch verifies saved Tapin credentials and keeps manual shipping
     await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('ارسال شده'));
     assert.equal(handovers, 1);
     assert.deepEqual(submitted, [{ viaTapin: true, tapinService: 'tipax' }, { carrier: 'پست پیشتاز', trackingNumber: '882201234567' }]);
+  });
+});
+
+test('mobile supplier registers a Post shipment with the provider box catalogue', { timeout: 50000 }, async () => {
+  const shipment = { id: 'post-shipment', orderId: 'post-order', orderNumber: 'ORD-POST', status: 'processing', carrier: '', trackingNumber: '', tapin: 'none',
+    items: [{ productId: 'post-item', productTitle: 'شومیز', variantName: 'سفید', variantSpnc: 'POST-WHITE', quantity: 1, wholesaleCost: 660000, lineTotal: 660000 }] };
+  const checks: string[] = [];
+  let boxReads = 0;
+  let submitted: Record<string, unknown> | undefined;
+  await withSupplierTab('SupplierOrdersTab', async (request, response) => {
+    const url = new URL(request.url ?? '/', 'http://localhost');
+    const path = url.pathname.replace('/api/v1/supplier', '');
+    if (path === '/orders') response.end(JSON.stringify({ orders: [shipment] }));
+    else if (path === '/tapin/settings') response.end(JSON.stringify({ supplierId: 'supplier', tapinShopId: 'post-shop', tapinConnected: true }));
+    else if (path === '/tapin/boxes') response.end(JSON.stringify({ success: true, boxes: [{ id: '4', title: 'جعبه محلی', lengthCm: 30, widthCm: 20, heightCm: 20 }], defaultBoxId: '4' }));
+    else if (path === '/tapin/post-boxes') {
+      boxReads++;
+      response.end(JSON.stringify({ success: true, boxes: [{ id: '14', title: 'بستهٔ پست ۳۰×۲۰×۲۰', lengthCm: 30, widthCm: 20, heightCm: 20 }], defaultBoxId: '14' }));
+    } else if (path === '/tapin/test' && request.method === 'POST') {
+      request.resume();
+      checks.push('post');
+      response.end(JSON.stringify({ ok: true, service: 'post', message: 'دسترسی به فهرست بسته‌های پستی تأیید شد.' }));
+    } else if (path === '/orders/post-order/shipping' && request.method === 'POST') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      submitted = JSON.parse(raw);
+      Object.assign(shipment, { status: 'ready', carrier: 'tapin-post', trackingNumber: 'POST-21242000512705555221', tapin: 'registered' });
+      response.end(JSON.stringify({ success: true, status: 'ready', carrier: 'tapin-post', trackingNumber: shipment.trackingNumber, tapin: { trackingNumber: shipment.trackingNumber } }));
+    } else response.end('{}');
+  }, async page => {
+    await page.setViewport({ width: 360, height: 780, isMobile: true, hasTouch: true });
+    await click(page, 'ثبت کد رهگیری');
+    await click(page, 'ثبت ارسال با تاپین');
+    await page.waitForSelector('#supplier-shipping-tapin-service-pending', { visible: true });
+    await page.select('#supplier-shipping-tapin-service-pending', 'post');
+    await click(page, 'بررسی اتصال تاپین');
+    await page.waitForFunction(() => [...document.querySelectorAll('#supplier-shipping-tapin-box option')].some(option => (option as HTMLOptionElement).value === '14'));
+    await page.select('#supplier-shipping-tapin-box', '14');
+    await click(page, 'ثبت مرسوله در تاپین');
+    await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent?.includes('POST-21242000512705555221'));
+    await click(page, 'بستن');
+    await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+    await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('POST-21242000512705555221'));
+    assert.deepEqual(checks, ['post']);
+    assert.equal(boxReads, 1);
+    assert.deepEqual(submitted, { viaTapin: true, tapinService: 'post', tapinBoxId: '14' });
+    assert.match(await page.$eval('article', el => el.textContent ?? ''), /آماده به ارسال/);
   });
 });
 

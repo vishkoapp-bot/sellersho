@@ -25,10 +25,11 @@ func (r *SupplierShipmentRepository) SubmitShipping(ctx context.Context, supplie
 }
 
 type TapinRegistration struct {
-	Service string
-	BoxID   string
-	Status  int
-	Attempt *TapinRegisterAttempt
+	Service         string
+	BoxID           string
+	Status          int
+	Attempt         *TapinRegisterAttempt
+	ProviderOrderID string
 }
 
 func (r *SupplierShipmentRepository) SubmitTapinShipping(ctx context.Context, supplierID, shipmentID, tracking, actor string, registration TapinRegistration) error {
@@ -123,7 +124,7 @@ func (r *SupplierShipmentRepository) submitShipping(ctx context.Context, supplie
 		return err
 	}
 	if tapinRegistration != nil {
-		if err := recordTapinRegistration(ctx, tx, shipmentID, tapinRegistration.Service, tapinRegistration.BoxID, tapinRegistration.Status); err != nil {
+		if err := recordTapinRegistration(ctx, tx, shipmentID, tapinRegistration.Service, tapinRegistration.BoxID, tapinRegistration.Status, tapinRegistration.ProviderOrderID); err != nil {
 			return err
 		}
 	}

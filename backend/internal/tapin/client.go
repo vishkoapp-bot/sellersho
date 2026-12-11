@@ -291,6 +291,33 @@ func (c *Client) GetRaw(ctx context.Context, token, path string) (int, string, [
 
 }
 
+// PostRaw sends a read-only provider request whose successful response is a
+// raw document rather than Tapin's JSON envelope. It is intentionally kept
+// separate from Call: the Post label endpoint returns HTML directly and must
+// preserve the JWT value exactly as issued by Tapin's panel.
+func (c *Client) PostRaw(ctx context.Context, token, path string, payload interface{}) (int, string, []byte, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return 0, "", nil, fmt.Errorf("tapin: encode raw POST request: %w", err)
+	}
+	reply, err := sharedBudget.Do(ctx, c.http, func(callCtx context.Context) (*http.Request, error) {
+		req, err := http.NewRequestWithContext(callCtx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", strings.TrimSpace(token))
+		if id := observability.RequestID(callCtx); id != "" {
+			req.Header.Set("X-Request-ID", id)
+		}
+		return req, nil
+	}, true, 8<<20)
+	if err != nil {
+		return reply.StatusCode, reply.Header.Get("Content-Type"), reply.Body, err
+	}
+	return reply.StatusCode, reply.Header.Get("Content-Type"), reply.Body, nil
+}
+
 // Options calls the Tipax options method (guide p.7) with the shop
 // id in the body — an empty body is answered 338 (no shop selected),
 // so the shop id is part of the connectivity verdict. Only the

@@ -577,26 +577,27 @@ func (r *TapinRepository) GetShipmentTapinState(ctx context.Context, supplierID,
 }
 
 type ShipmentTapinLabelInfo struct {
-	Service, Carrier, TrackingNumber, ShopID string
-	Registered, OrderCancelled               bool
+	Service, Carrier, TrackingNumber, ShopID, ProviderOrderID string
+	Registered, OrderCancelled                                bool
 }
 
 func (r *TapinRepository) GetShipmentTapinLabelInfo(ctx context.Context, supplierID, shipmentID string) (ShipmentTapinLabelInfo, error) {
 	var info ShipmentTapinLabelInfo
 	err := r.db.QueryRowContext(ctx, `SELECT COALESCE(s.tapin_service,''), COALESCE(s.carrier,''), COALESCE(s.tracking_number,''),
-		COALESCE(s.tapin_register_attempt->>'shopId',''), s.tapin_registered_at IS NOT NULL,
+		COALESCE(s.tapin_register_attempt->>'shopId',''), COALESCE(s.tapin_register_attempt->>'providerOrderId',''), s.tapin_registered_at IS NOT NULL,
 		COALESCE(s.status='cancelled',FALSE) OR COALESCE(o.status='cancelled',FALSE)
 		FROM supplier_shipments s JOIN orders o ON o.id=s.order_id
 		WHERE s.id=$1 AND s.supplier_id=$2`, shipmentID, supplierID).Scan(
-		&info.Service, &info.Carrier, &info.TrackingNumber, &info.ShopID, &info.Registered, &info.OrderCancelled)
+		&info.Service, &info.Carrier, &info.TrackingNumber, &info.ShopID, &info.ProviderOrderID, &info.Registered, &info.OrderCancelled)
 	return info, err
 }
 
 type TapinRegisterAttempt struct {
-	ShopID      string `json:"shopId"`
-	Reference   string `json:"reference"`
-	BoxID       string `json:"boxId"`
-	PrepareOnly bool   `json:"prepareOnly"`
+	ShopID          string `json:"shopId"`
+	Reference       string `json:"reference"`
+	BoxID           string `json:"boxId"`
+	PrepareOnly     bool   `json:"prepareOnly"`
+	ProviderOrderID string `json:"providerOrderId,omitempty"`
 }
 
 func (r *TapinRepository) GetTapinRegisterAttempt(ctx context.Context, supplierID, shipmentID string) (*TapinRegisterAttempt, error) {
@@ -657,17 +658,21 @@ func (r *TapinRepository) ClearTapinRegisterAttempted(ctx context.Context, shipm
 // RecordTapinRegistration persists a successful registration's
 // metadata and clears the unknown-outcome guard.
 func (r *TapinRepository) RecordTapinRegistration(ctx context.Context, shipmentID, service, boxID string, upstreamStatus int) error {
-	return recordTapinRegistration(ctx, r.db, shipmentID, service, boxID, upstreamStatus)
+	return recordTapinRegistration(ctx, r.db, shipmentID, service, boxID, upstreamStatus, "")
 }
 
 func recordTapinRegistration(ctx context.Context, writer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}, shipmentID, service, boxID string, upstreamStatus int) error {
+}, shipmentID, service, boxID string, upstreamStatus int, providerOrderID string) error {
 	_, err := writer.ExecContext(ctx, `
 		UPDATE supplier_shipments
 		SET tapin_service = $2, tapin_box_id = $3, tapin_registered_at = NOW(),
-		    tapin_last_status = $4, tapin_register_attempted_at = NULL, updated_at = NOW()
-		WHERE id = $1`, shipmentID, service, boxID, strconv.Itoa(upstreamStatus))
+		    tapin_last_status = $4, tapin_register_attempted_at = NULL,
+		    tapin_register_attempt = CASE WHEN NULLIF($5,'') IS NULL THEN tapin_register_attempt
+		      ELSE COALESCE(tapin_register_attempt, '{}'::jsonb) || jsonb_build_object('providerOrderId', $5)
+		    END,
+		    updated_at = NOW()
+		WHERE id = $1`, shipmentID, service, boxID, strconv.Itoa(upstreamStatus), providerOrderID)
 	if err != nil {
 		return fmt.Errorf("record tapin registration: %w", err)
 	}

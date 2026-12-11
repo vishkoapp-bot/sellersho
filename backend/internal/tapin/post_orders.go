@@ -10,6 +10,7 @@ import (
 
 // postRegisterPath is the official Tapin Post registration endpoint.
 const postRegisterPath = "/api/v2/public/order/post/register/"
+const postOrderLabelPath = "/api/v2/public/order/post/detail/label/"
 
 // PostProduct is one product line in a Post registration request. Prices are
 // in rials, while the platform converts its toman order prices before calling
@@ -91,5 +92,31 @@ func (c *Client) PostRegisterOrder(ctx context.Context, token string, req PostRe
 	if strings.TrimSpace(result.Barcode) == "" {
 		return nil, errors.New("tapin: Post register succeeded but returned no barcode")
 	}
+	if strings.TrimSpace(result.ID) == "" {
+		return nil, errors.New("tapin: Post register succeeded but returned no provider order id")
+	}
 	return &result, nil
+}
+
+// PostOrderLabels retrieves the provider's HTML labels for one or more Post
+// order IDs. Unlike the JSON-envelope endpoints, Tapin returns the document
+// directly. The official contract uses the raw JWT authorization value and
+// the request keys shop_id + orders.
+func (c *Client) PostOrderLabels(ctx context.Context, token, shopID string, orderIDs []string) (int, string, []byte, error) {
+	shopID = strings.TrimSpace(shopID)
+	if shopID == "" || len(orderIDs) == 0 {
+		return 0, "", nil, errors.New("tapin: shop and Post order ids required")
+	}
+	orders := make([]string, 0, len(orderIDs))
+	for _, id := range orderIDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return 0, "", nil, errors.New("tapin: Post order id required")
+		}
+		orders = append(orders, id)
+	}
+	return c.PostRaw(ctx, token, postOrderLabelPath, map[string]interface{}{
+		"shop_id": shopID,
+		"orders":  orders,
+	})
 }

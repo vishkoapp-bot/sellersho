@@ -104,6 +104,12 @@ func newTapinMock(t *testing.T) *tapinMock {
 				t.Error("Post registration altered the supplied authorization value")
 			}
 			fmt.Fprint(w, tapinBodyPostRegisterOK)
+		case r.URL.Path == "/api/v2/public/order/post/detail/label/":
+			if r.Header.Get("Authorization") != "jwt fixture-post-token" {
+				t.Error("Post label retrieval altered the supplied authorization value")
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, `<!doctype html><html><body>Fixture Post label</body></html>`)
 		case strings.HasSuffix(r.URL.Path, "/check-price/"):
 			fmt.Fprint(w, tapinBodyCheckPriceOK)
 		case strings.HasSuffix(r.URL.Path, "/register/"):
@@ -906,6 +912,41 @@ func TestTapinRegistrationSuccess(t *testing.T) {
 	}
 	if current, _, _, _, _, _, _ := tapinShipmentRow(t, rp, "ord-t1"); current != "shipped" {
 		t.Fatalf("Tapin parcel handover status = %s, want shipped", current)
+	}
+}
+
+func TestTapinPostRegistrationStoresProviderOrderIDAndReturnsLabel(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	const orderID = "ord-post-label"
+	tapinSeedOrder(t, rp, orderID, "p-tapin", 1, 2000000)
+
+	out := submitShippingViaTapin(context.Background(), "sup-tapin", orderID, "post", "4", "actor-1", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo, true)
+	if out.Status != http.StatusOK {
+		t.Fatalf("Post registration status = %d, body %v", out.Status, out.Body)
+	}
+	var providerOrderID string
+	if err := rp.db.QueryRow(`SELECT COALESCE(tapin_register_attempt->>'providerOrderId','') FROM supplier_shipments WHERE order_id=$1`, orderID).Scan(&providerOrderID); err != nil {
+		t.Fatal(err)
+	}
+	if providerOrderID != "ebb7b63d-9eaf-4b7d-af7b-5235bcd428e6" {
+		t.Fatalf("provider order id = %q, want the Post response id", providerOrderID)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/supplier/shipments/ship-"+orderID+"/tapin-label", nil)
+	ctx := context.WithValue(req.Context(), supplierIDKey, "sup-tapin")
+	rec := httptest.NewRecorder()
+	handleSupplierTapinLabel(rec, req.WithContext(ctx), ctx, "ship-"+orderID, rp.supplierRepo, rp.tapinRepo)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/html; charset=utf-8" || !strings.Contains(rec.Body.String(), "Fixture Post label") {
+		t.Fatalf("Post label status=%d content type=%q body=%q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+	calls := mock.calls("/api/v2/public/order/post/detail/label/")
+	if len(calls) != 1 || calls[0]["shop_id"] != "tapin-shop" {
+		t.Fatalf("Post label request = %#v", calls)
+	}
+	orders, _ := calls[0]["orders"].([]any)
+	if len(orders) != 1 || orders[0] != providerOrderID {
+		t.Fatalf("Post label orders = %#v, want %q", calls[0]["orders"], providerOrderID)
 	}
 }
 

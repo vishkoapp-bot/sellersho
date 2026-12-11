@@ -7,9 +7,10 @@ package main
 // contracts are captured verbatim in
 // ~/workspace/tapin-spec/tapin-contract-capture.md.
 //
-// The shipment submission and parcel-label paths support Tipax. Post order
-// registration uses Tapin's separate Post contract; Post label retrieval is
-// intentionally still isolated until Tapin exposes that contract.
+// The shipment submission and parcel-label paths support both Tipax and Post.
+// Post uses Tapin's separate raw-JWT contract for registration, box lookup and
+// HTML label retrieval; its provider order id is persisted with the shipment
+// so labels remain reproducible after the registration request completes.
 
 import (
 	"bytes"
@@ -94,7 +95,8 @@ func handleT01AdminSettingsTapinBoxes(w http.ResponseWriter, r *http.Request, db
 // --- Supplier: parcel label -----------------------------------------
 
 // handleSupplierTapinLabel serves GET
-// /api/v1/supplier/shipments/:id/tapin-label for a saved Tipax registration.
+// /api/v1/supplier/shipments/:id/tapin-label for a saved Tipax or Post
+// registration.
 func handleSupplierTapinLabel(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -131,13 +133,8 @@ func handleSupplierTapinLabel(
 		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "این مرسوله با تاپین ثبت نشده است."})
 		return
 	}
-	if state.Service != "tipax" {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusNotImplemented)
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"error":  "not_implemented",
-			"detail": "برچسب سرویس پست تاپین هنوز در دسترس نیست؛ قرارداد آن در پنل تاپین (یکپارچه‌سازی ← وب سرویس) است و هنوز دریافت نشده است.",
-		})
+	if state.Service != "tipax" && state.Service != "post" {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "سرویس حمل ثبت‌شده برای این مرسوله پشتیبانی نمی‌شود."})
 		return
 	}
 	creds, err := tapinRepo.GetSupplierCredentials(ctx, supplierID)
@@ -154,6 +151,29 @@ func handleSupplierTapinLabel(
 		return
 	}
 	client := newTapinClient()
+	if state.Service == "post" {
+		if strings.TrimSpace(state.ProviderOrderID) == "" {
+			t01WriteJSON(w, http.StatusConflict, map[string]string{"error": "شناسه سفارش پست تاپین برای این مرسوله ذخیره نشده است؛ برای دریافت برچسب با پشتیبانی تماس بگیرید."})
+			return
+		}
+		status, contentType, body, err := client.PostOrderLabels(ctx, creds.Token, creds.ShopID, []string{state.ProviderOrderID})
+		if err != nil || status < http.StatusOK || status >= http.StatusMultipleChoices {
+			if !writeDependencyOverload(w, err) {
+				t01WriteJSON(w, http.StatusBadGateway, map[string]string{"error": "دریافت فایل برچسب پست از تاپین انجام نشد."})
+			}
+			return
+		}
+		if len(body) == 0 || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(contentType)), "text/html") {
+			t01WriteJSON(w, http.StatusBadGateway, map[string]string{"error": "تاپین فایل HTML معتبر برای برچسب پست برنگرداند."})
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Content-Disposition", `attachment; filename="tapin-post-label.html"`)
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write(body)
+		return
+	}
 	hash, err := client.TipaxFilterHashRaw(ctx, creds.Token, creds.ShopID, state.TrackingNumber)
 	if err != nil || hash == "" {
 		if !writeDependencyOverload(w, err) {
@@ -632,6 +652,7 @@ func submitShippingViaPost(
 
 	registration := repository.TapinRegistration{
 		Service: "post", BoxID: strconv.Itoa(boxID), Status: res.Status, Attempt: &attempt,
+		ProviderOrderID: res.ID,
 	}
 	carrier := "tapin-post"
 	next := "shipped"

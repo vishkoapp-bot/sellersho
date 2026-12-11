@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -72,5 +73,19 @@ func TestPostRegisterOrderReturnsProviderEnvelopeError(t *testing.T) {
 	var providerErr *UpstreamError
 	if !errors.As(err, &providerErr) || providerErr.Status != 401 {
 		t.Fatalf("error = %v, want Tapin status 401", err)
+	}
+}
+
+func TestPostRegisterOrderRequiresProviderOrderID(t *testing.T) {
+	isolateTapinTestBudget(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"returns":{"status":200,"message":"عملیات با موفقیت انجام شد."},"entries":{"barcode":"21242000512705555221","id":"","order_id":16013,"status":0}}`))
+	}))
+	defer server.Close()
+
+	_, err := NewClient(server.URL).PostRegisterOrder(context.Background(), "jwt fixture-token", PostRegisterRequest{ShopID: "shop-1"})
+	if err == nil || !strings.Contains(err.Error(), "no provider order id") {
+		t.Fatalf("error = %v, want missing provider order id", err)
 	}
 }

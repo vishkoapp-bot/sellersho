@@ -400,6 +400,10 @@ func suspensionTestSetup(t *testing.T) *sql.DB {
 		// schema-compatible even when the shared disposable DB had the table
 		// removed by that cascade.
 		`CREATE TABLE IF NOT EXISTS product_variants (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), product_id TEXT NOT NULL, is_default BOOLEAN NOT NULL DEFAULT FALSE, inventory_mode TEXT NOT NULL DEFAULT 'legacy')`,
+		// Inventory-origin availability also checks pending payment holds.  The
+		// reduced suspension schema rebuilds orders but not this dependent table,
+		// so provide the columns used by that reservation query explicitly.
+		`CREATE TABLE IF NOT EXISTS payment_transactions (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), order_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT '')`,
 		`CREATE TABLE IF NOT EXISTS inventory_balances (id UUID PRIMARY KEY, product_id TEXT NOT NULL, supplier_id TEXT, variant_id UUID, owner_type TEXT, location_type TEXT, location_key TEXT, status TEXT, quantity INT NOT NULL DEFAULT 0, warehouse_id TEXT, supplier_warehouse_id TEXT)`,
 	} {
 		if _, err := db.Exec(ddl); err != nil {

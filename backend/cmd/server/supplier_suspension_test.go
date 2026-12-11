@@ -22,6 +22,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -685,6 +686,7 @@ func TestSupplierSuspensionOrderGate(t *testing.T) {
 						'fulfillment', p.fulfillment_method,
 						'variants', (SELECT COUNT(*) FROM product_variants v WHERE v.product_id=p.id),
 						'lots', (SELECT COALESCE(json_agg(json_build_object(
+							'ownerType', b.owner_type, 'variantId', b.variant_id,
 							'quantity', b.quantity, 'status', b.status, 'locationType', b.location_type,
 							'locationKey', b.location_key, 'warehouseId', b.warehouse_id,
 							'supplierWarehouseId', b.supplier_warehouse_id)), '[]'::json)
@@ -693,6 +695,11 @@ func TestSupplierSuspensionOrderGate(t *testing.T) {
 							FROM warehouses w WHERE w.id='wh-suspension')
 					)), '[]'::json)::text
 					FROM products p WHERE p.id IN ('prod-a1','prod-b1')`).Scan(&diagnostic)
+				for _, productID := range []string{"prod-a1", "prod-b1"} {
+					var available int
+					_ = db.QueryRow(`SELECT COUNT(*) FROM inventory_balances b JOIN warehouses w ON w.id=b.warehouse_id AND w.is_active WHERE b.product_id=$1 AND b.variant_id IS NULL AND b.status='sellable' AND b.supplier_warehouse_id IS NULL AND b.location_type IN ('warehouse','bin')`, productID).Scan(&available)
+					diagnostic += fmt.Sprintf(" %s_available=%d", productID, available)
+				}
 				t.Fatalf("active cart quote: %d %s; fixture=%s", qrec.Code, qrec.Body.String(), diagnostic)
 			}
 			payload["shippingQuoteId"] = quote.QuoteID

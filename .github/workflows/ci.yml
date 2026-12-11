@@ -180,7 +180,7 @@ jobs:
             # disposable schema; otherwise an earlier fixture can make a
             # later global aggregate fail closed for the wrong reason.
             migrated_store_contract='^(TestSupplierOperationalTrackingRequiresActiveBusiness|TestT01SellerAnalyticsWindowConsistency|TestOrderTrackingReceiptScope)$'
-            treasury_suite='^(TestFIN009Treasury|TestFIN011Treasury|TestTreasury)'
+            treasury_suite='^(TestFIN009Treasury|TestFIN011Treasury|TestTreasury|TestFinanceTreasuryDoesNotOmitUnreadSellerLiabilities)'
             suspension_suite='^TestSupplierSuspension'
             result=0
             run_isolated -skip "$migrated_store_contract|$treasury_suite|$suspension_suite" || result=1

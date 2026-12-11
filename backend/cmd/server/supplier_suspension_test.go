@@ -379,6 +379,40 @@ func suspensionTestSetup(t *testing.T) *sql.DB {
 	if _, err := db.Exec(suspensionDDL); err != nil {
 		t.Fatalf("DDL failed: %v", err)
 	}
+	// The production supplier work-list reads the persisted dispatch
+	// commitment.  Keep this legacy reduced fixture shape-compatible with the
+	// migrated supplier_shipments table so test ordering cannot remove the
+	// column from the shared disposable schema.
+	if _, err := db.Exec(`ALTER TABLE supplier_shipments ADD COLUMN IF NOT EXISTS dispatch_due_at TIMESTAMPTZ`); err != nil {
+		t.Fatalf("supplier shipment commitment column: %v", err)
+	}
+	// This suite rebuilds the order/supplier tables but exercises the real
+	// shipping quote path as well.  Provide the small canonical inventory
+	// surface that path joins; without it a shared disposable DB can retain an
+	// older table shape (or no table at all) and the quote fails closed with a
+	// misleading inventory_origin_unavailable response.
+	for _, ddl := range []string{
+		`CREATE TABLE IF NOT EXISTS warehouses (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', is_active BOOLEAN NOT NULL DEFAULT TRUE, tapin_province_id INT NOT NULL DEFAULT 0, tapin_city_id INT NOT NULL DEFAULT 0, province_name TEXT, city_name TEXT)`,
+		`CREATE TABLE IF NOT EXISTS supplier_warehouses (id TEXT PRIMARY KEY, supplier_id TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', is_active BOOLEAN NOT NULL DEFAULT TRUE)`,
+		`CREATE TABLE IF NOT EXISTS inventory_balances (id UUID PRIMARY KEY, product_id TEXT NOT NULL, supplier_id TEXT, variant_id UUID, owner_type TEXT, location_type TEXT, location_key TEXT, status TEXT, quantity INT NOT NULL DEFAULT 0, warehouse_id TEXT, supplier_warehouse_id TEXT)`,
+	} {
+		if _, err := db.Exec(ddl); err != nil {
+			t.Fatalf("shipping fixture table: %v", err)
+		}
+	}
+	for _, alter := range []string{
+		`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE`,
+		`ALTER TABLE inventory_balances ADD COLUMN IF NOT EXISTS variant_id UUID`,
+		`ALTER TABLE inventory_balances ADD COLUMN IF NOT EXISTS warehouse_id TEXT`,
+		`ALTER TABLE inventory_balances ADD COLUMN IF NOT EXISTS supplier_warehouse_id TEXT`,
+	} {
+		if _, err := db.Exec(alter); err != nil {
+			t.Fatalf("shipping fixture shape: %v", err)
+		}
+	}
+	if _, err := db.Exec(`DELETE FROM inventory_balances WHERE product_id IN ('prod-a1','prod-b1','prod-legacy')`); err != nil {
+		t.Fatalf("shipping fixture cleanup: %v", err)
+	}
 	return db
 }
 

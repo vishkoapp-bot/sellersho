@@ -47,7 +47,15 @@ func TestCapacityReleaseCohort(t *testing.T) {
 			return_window_ends_at=NOW()-INTERVAL '1 hour',
 			dropshipper_profit=1000, referral_commission_released=FALSE,
 			profit_released=FALSE
-		WHERE id IN (SELECT id FROM orders WHERE id LIKE 'cap-order-%' ORDER BY id LIMIT 100)`); err != nil {
+		WHERE id IN (
+			SELECT id FROM orders
+			WHERE id LIKE 'cap-order-%' AND profit_released=FALSE
+			-- IDs are strings, so lexical ordering would select a mixture of
+			-- already-released historical rows (cap-order-1000 before
+			-- cap-order-2) and leave the intended 1..100 cohort behind.
+			ORDER BY regexp_replace(id, '^cap-order-', '')::bigint
+			LIMIT 100
+		)`); err != nil {
 		t.Fatalf("prepare release cohort: %v", err)
 	}
 	ctx := context.Background()

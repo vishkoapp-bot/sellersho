@@ -405,6 +405,12 @@ func tapinTestSetup(t *testing.T) *tapinRepos {
 			t.Fatalf("DDL/seed failed: %v\n%s", err, q)
 		}
 	}
+	// Tapin tests rebuild a compact supplier_shipments table.  Keep the
+	// persisted dispatch commitment present because later supplier work-list
+	// tests run against the same disposable database.
+	if _, err := db.Exec(`ALTER TABLE supplier_shipments ADD COLUMN IF NOT EXISTS dispatch_due_at TIMESTAMPTZ`); err != nil {
+		t.Fatalf("supplier shipment commitment column: %v", err)
+	}
 	if _, err := db.Exec(`INSERT INTO users(id,mobile,full_name) VALUES('11111111-1111-1111-1111-111111111111','09120000000','checkout test') ON CONFLICT(id) DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}

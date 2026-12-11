@@ -87,7 +87,7 @@ func TestOrderCancellationDispatchHTTPConflict(t *testing.T) {
 			updated_at timestamp with time zone NOT NULL DEFAULT now(),
 			wallet_amount bigint NOT NULL DEFAULT 0,
 			weight_grams integer)`,
-		`CREATE TABLE supplier_shipments(id text PRIMARY KEY,order_id text,status text DEFAULT 'pending'::character varying ,shipped_at timestamptz,delivered_at timestamptz,
+		`CREATE TABLE supplier_shipments(id text PRIMARY KEY,order_id text,status text DEFAULT 'pending'::character varying ,shipped_at timestamptz,delivered_at timestamptz,dispatch_due_at timestamptz,
 			-- TEST-02: shape-compatible columns (shared-DB pollution repair)
 			tracking_number VARCHAR(255),
 			-- TEST-02 round 4: full demanded set (shared-DB pollution repair)

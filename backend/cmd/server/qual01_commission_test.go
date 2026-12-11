@@ -48,7 +48,11 @@ func TestQual01CommissionUTCWindow(t *testing.T) {
 	start := time.Date(2023, 11, 17, 0, 0, 0, 0, time.UTC)
 	seed(start.Add(-time.Second), 400, true, "paid", "processing")
 	seed(start, 17, true, "paid", "processing")
-	seed(now.Add(-19*time.Hour), 19, nil, "paid", "processing")
+	// The current schema makes profit_released NOT NULL.  The historical
+	// fixture used NULL to mean "not released", but that value can never be
+	// written by production code and makes the test fail before the handler
+	// is exercised.  FALSE is the canonical unreleased state.
+	seed(now.Add(-19*time.Hour), 19, false, "paid", "processing")
 	seed(now, 200, true, "paid", "cancelled")
 	seed(now, 300, true, "pending", "pending")
 	seed(start.AddDate(0, 0, 3), 500, true, "paid", "processing")

@@ -285,8 +285,14 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     supplierApi.getTapinPostBoxes()
       .then((res) => {
         if (!current) return;
-        setPostTapinBoxes(res.boxes || []);
-        setPostTapinDefaultBoxId(res.defaultBoxId || '');
+        const boxes = res.boxes || [];
+        const defaultBoxId = res.defaultBoxId || '';
+        setPostTapinBoxes(boxes);
+        setPostTapinDefaultBoxId(defaultBoxId);
+        // Post box ids are provider-owned. Select the provider's default
+        // once the catalogue arrives so an untouched form never submits an
+        // empty id (or a stale Tipax id) to the Post contract.
+        setTapinBoxId((selected) => boxes.some((box) => box.id === selected) ? selected : defaultBoxId);
       })
       .catch((cause) => {
         if (!current) return;
@@ -1075,6 +1081,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                       disabled={submittingShipping || !!tapinTracking}
                       onChange={(e) => {
                         setTapinService(e.target.value as 'post' | 'tipax');
+                        setTapinBoxId('');
                         setTapinCheck(null);
                       }}
                       className={shippingFieldClass}

@@ -182,7 +182,7 @@ test('mobile supplier registers a Post shipment with the provider box catalogue'
     await page.select('#supplier-shipping-tapin-service-pending', 'post');
     await click(page, 'بررسی اتصال تاپین');
     await page.waitForFunction(() => [...document.querySelectorAll('#supplier-shipping-tapin-box option')].some(option => (option as HTMLOptionElement).value === '14'));
-    await page.select('#supplier-shipping-tapin-box', '14');
+    assert.equal(await page.$eval('#supplier-shipping-tapin-box', node => (node as HTMLSelectElement).value), '14', 'provider default box should be selected automatically');
     await click(page, 'ثبت مرسوله در تاپین');
     await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent?.includes('POST-21242000512705555221'));
     await click(page, 'بستن');

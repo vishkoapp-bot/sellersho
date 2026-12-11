@@ -206,10 +206,9 @@ func availableInventoryOrigins(ctx context.Context, db inventoryOriginReader, pr
    FROM pool p JOIN order_items item ON item.product_id=p.id
    JOIN orders o ON o.id=item.order_id
    JOIN order_item_origins src ON src.order_id=o.id AND src.order_item_id=item.id
-   -- order_items.variant_id is a legacy text column while product_variants.id
-   -- is UUID; cast the UUID to text instead of making PostgreSQL reject the
-   -- whole origin plan with "operator does not exist: uuid = text".
-   LEFT JOIN product_variants v ON v.id::text=item.variant_id AND v.product_id=p.id
+   -- Both columns are UUIDs in the current schema.  Keep the comparison
+   -- typed so PostgreSQL can plan the join and never fall into text = uuid.
+   LEFT JOIN product_variants v ON v.id=item.variant_id AND v.product_id=p.id
    WHERE o.id<>$4 AND src.origin_type=$3
      AND (CASE WHEN v.inventory_mode='tracked' THEN v.id END) IS NOT DISTINCT FROM p.variant_id
      AND o.status IN ('pending','processing') AND o.payment_status='pending'

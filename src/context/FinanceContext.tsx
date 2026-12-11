@@ -223,15 +223,25 @@ const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
   },
 ];
 
+/**
+ * Finance fixtures are intentionally limited to mock mode. Keeping this
+ * policy in one small helper prevents realistic-looking sample payouts,
+ * disputes, adjustments, or audit entries from appearing in production
+ * before the API has returned real data.
+ */
+export function seedFinanceState<T>(mockMode: boolean, fixtures: readonly T[]): T[] {
+  return mockMode ? [...fixtures] : [];
+}
+
 export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { currentUser, authToken } = useAuth();
   const pricingCapabilities = currentUser?.capabilities ?? (currentUser ? [currentUser.role] : []);
   const canReadSellerPricing = pricingCapabilities.some((capability) => ['seller', 'admin', 'super_admin'].includes(capability));
   const [balance, setBalance] = useState<number>(0);
-  const [payoutRequests, setPayoutRequests] = useState<PayoutRequest[]>(INITIAL_PAYOUT_REQUESTS);
-  const [adjustmentRecords, setAdjustmentRecords] = useState<AdjustmentRecord[]>(INITIAL_ADJUSTMENTS);
-  const [disputes, setDisputes] = useState<DisputeRecord[]>(INITIAL_DISPUTES);
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
+  const [payoutRequests, setPayoutRequests] = useState<PayoutRequest[]>(() => seedFinanceState(isMockMode(), INITIAL_PAYOUT_REQUESTS));
+  const [adjustmentRecords, setAdjustmentRecords] = useState<AdjustmentRecord[]>(() => seedFinanceState(isMockMode(), INITIAL_ADJUSTMENTS));
+  const [disputes, setDisputes] = useState<DisputeRecord[]>(() => seedFinanceState(isMockMode(), INITIAL_DISPUTES));
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() => seedFinanceState(isMockMode(), INITIAL_AUDIT_LOGS));
   const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(() => isMockMode() ? INITIAL_PLATFORM_SETTINGS : {
     ...INITIAL_PLATFORM_SETTINGS,
     contracts: { ...INITIAL_PLATFORM_SETTINGS.contracts, sellerContractText: '', supplierContractText: '' },

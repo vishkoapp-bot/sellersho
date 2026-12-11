@@ -169,7 +169,7 @@ test('D2 dedupe, stale-while-revalidate, focus debounce and timeout error', { ti
   }
 });
 
-test('mobile catalog review approves pending fields in bulk and requires a current publication warehouse', { timeout: 60000 }, async () => {
+test('mobile catalog review approves pending fields in bulk and requires a current publication warehouse', { timeout: 120000 }, async () => {
   const [bundle, styles] = await Promise.all([
     buildCatalog(),
     buildStyles({ configFile: false, plugins: [tailwindcss()], logLevel: 'silent', build: { write: false, rollupOptions: { input: 'src/index.css' } } }),

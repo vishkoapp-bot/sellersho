@@ -395,6 +395,12 @@ func suspensionTestSetup(t *testing.T) *sql.DB {
 	for _, ddl := range []string{
 		`CREATE TABLE IF NOT EXISTS warehouses (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', is_active BOOLEAN NOT NULL DEFAULT TRUE, tapin_province_id INT NOT NULL DEFAULT 0, tapin_city_id INT NOT NULL DEFAULT 0, province_name TEXT, city_name TEXT)`,
 		`CREATE TABLE IF NOT EXISTS supplier_warehouses (id TEXT PRIMARY KEY, supplier_id TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', is_active BOOLEAN NOT NULL DEFAULT TRUE)`,
+		// The suspension DDL drops products with CASCADE.  The quote resolver
+		// still reads product_variants for legacy products (to resolve an
+		// unambiguous SKU and its inventory pool), so keep this reduced fixture
+		// schema-compatible even when the shared disposable DB had the table
+		// removed by that cascade.
+		`CREATE TABLE IF NOT EXISTS product_variants (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), product_id TEXT NOT NULL, is_default BOOLEAN NOT NULL DEFAULT FALSE, inventory_mode TEXT NOT NULL DEFAULT 'legacy')`,
 		`CREATE TABLE IF NOT EXISTS inventory_balances (id UUID PRIMARY KEY, product_id TEXT NOT NULL, supplier_id TEXT, variant_id UUID, owner_type TEXT, location_type TEXT, location_key TEXT, status TEXT, quantity INT NOT NULL DEFAULT 0, warehouse_id TEXT, supplier_warehouse_id TEXT)`,
 	} {
 		if _, err := db.Exec(ddl); err != nil {
@@ -403,6 +409,9 @@ func suspensionTestSetup(t *testing.T) *sql.DB {
 	}
 	for _, alter := range []string{
 		`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE`,
+		`ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS product_id TEXT`,
+		`ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT FALSE`,
+		`ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS inventory_mode TEXT NOT NULL DEFAULT 'legacy'`,
 		`ALTER TABLE inventory_balances ADD COLUMN IF NOT EXISTS variant_id UUID`,
 		`ALTER TABLE inventory_balances ADD COLUMN IF NOT EXISTS warehouse_id TEXT`,
 		`ALTER TABLE inventory_balances ADD COLUMN IF NOT EXISTS supplier_warehouse_id TEXT`,

@@ -9,6 +9,21 @@ export interface HomepageSection {
   isActive: boolean;
 }
 
+export interface HomepageSectionHistory {
+  id: string;
+  sectionId: string;
+  action: 'created' | 'updated' | 'deleted' | 'restored' | string;
+  sectionType: string;
+  title?: string | null;
+  config?: Record<string, unknown> | null;
+  sortOrder: number;
+  isActive: boolean;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  changedBy?: string | null;
+  changedAt?: string | null;
+}
+
 export const homepageSectionTypes = {
   secondary_slider: { label: 'اسلایدر پیشنهادها', description: 'بنرهای جایگاه اسلایدر دوم' },
   product_carousel: { label: 'ردیف کالاها', description: 'نمایش افقی کالاها' },
@@ -70,6 +85,15 @@ export const homepageApi = {
   getAdminSections: async (signal?: AbortSignal): Promise<HomepageSection[]> => {
     const res = await apiRequest<{ sections: HomepageSection[] }>('/admin/homepage-sections', { auth: true, signal });
     return res.sections || [];
+  },
+  getHistory: async (params: { sectionId?: string; limit?: number; offset?: number } = {}, signal?: AbortSignal): Promise<{ history: HomepageSectionHistory[]; hasMore: boolean }> => {
+    const query = new URLSearchParams();
+    if (params.sectionId) query.set('sectionId', params.sectionId);
+    if (params.limit !== undefined) query.set('limit', String(params.limit));
+    if (params.offset !== undefined) query.set('offset', String(params.offset));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    const res = await apiRequest<{ history: HomepageSectionHistory[]; hasMore?: boolean }>(`/admin/homepage-sections/history${suffix}`, { auth: true, signal });
+    return { history: Array.isArray(res.history) ? res.history : [], hasMore: res.hasMore === true };
   },
   updateSection: (id: string, section: Pick<HomepageSection, 'title' | 'isActive' | 'config'>) =>
     apiRequest(`/admin/homepage-sections/${encodeURIComponent(id)}`, { method: 'PUT', auth: true, body: JSON.stringify(section) }),

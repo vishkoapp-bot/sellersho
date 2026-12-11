@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { ArrowDown, ArrowUp, ExternalLink, Monitor, Pencil, Plus, RefreshCw } from 'lucide-react';
+import { ArrowDown, ArrowUp, ExternalLink, History, Monitor, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { catalogApi, type CategoryDto } from '../../services/catalogApi';
 import {
   homepageApi, homepageNumber, homepageSectionLabel, homepageSectionTypes, homepageSelection, homepageSelectionKey, homepageTileLayout,
-  isEditableHomepageSection, sortHomepageSections, type HomepageSection,
+  isEditableHomepageSection, sortHomepageSections, type HomepageSection, type HomepageSectionHistory,
 } from '../../services/homepageApi';
 import { toPersianDigits } from '../../utils/formatters';
 import { AdminHomepagePreview } from './AdminHomepagePreview';
@@ -237,6 +237,10 @@ export function AdminHomepageTab() {
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyRows, setHistoryRows] = useState<HomepageSectionHistory[] | null>(null);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyError, setHistoryError] = useState('');
   const confirmTitle = useId();
   const confirmDetail = useId();
   const editorOpener = useRef<HTMLElement | null>(null);
@@ -327,6 +331,21 @@ export function AdminHomepageTab() {
     setPending(null);
   };
 
+  const openHistory = async () => {
+    setHistoryOpen(true);
+    setHistoryBusy(true);
+    setHistoryError('');
+    try {
+      const page = await homepageApi.getHistory({ limit: 50 });
+      setHistoryRows(page.history);
+    } catch {
+      setHistoryRows(null);
+      setHistoryError('تاریخچهٔ تغییرات دریافت نشد. دوباره تلاش کنید.');
+    } finally {
+      setHistoryBusy(false);
+    }
+  };
+
   return (
     <section aria-labelledby="homepage-sections-title" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -336,6 +355,7 @@ export function AdminHomepageTab() {
         </div>
         <div className="flex flex-wrap gap-1.5">
           <button type="button" aria-expanded={preview} className={action} onClick={() => setPreview(value => !value)}><Monitor size={16} aria-hidden="true" />{preview ? 'بستن پیش‌نمایش' : 'پیش‌نمایش صفحه'}</button>
+          <button type="button" className={action} onClick={() => void openHistory()}><History size={16} aria-hidden="true" />تاریخچهٔ تغییرات</button>
           <a href="/" target="_blank" rel="noopener" className={action}>مشاهدهٔ صفحهٔ اصلی <ExternalLink size={15} aria-hidden="true" /></a>
         </div>
       </div>
@@ -393,6 +413,29 @@ export function AdminHomepageTab() {
             <button type="button" disabled={busy} onClick={() => void publishChange()}
               className="inline-flex min-h-11 items-center rounded-lg bg-brand-deep px-4 text-sm font-bold text-white hover:bg-brand disabled:opacity-50">تأیید و اعمال</button>
           </div>
+        </div>
+      </SupplierDialog>}
+      {historyOpen && <SupplierDialog titleId="homepage-history-title" onDismiss={() => { if (!historyBusy) setHistoryOpen(false); }}>
+        <div className="space-y-3">
+          <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-2">
+            <div>
+              <h3 id="homepage-history-title" className="text-base font-extrabold text-slate-900">تاریخچهٔ تغییرات صفحهٔ اصلی</h3>
+              <p className="mt-1 text-xs leading-5 text-slate-600">آخرین تغییرات ثبت‌شده، همراه با مسئول و وضعیت انتشار.</p>
+            </div>
+            <button type="button" className={action + ' size-11 px-0'} disabled={historyBusy} onClick={() => void openHistory()} aria-label="تازه‌سازی تاریخچه"><RefreshCw size={16} aria-hidden="true" /></button>
+          </div>
+          {historyBusy && <p role="status" className="p-3 text-sm text-slate-600">در حال دریافت تاریخچه…</p>}
+          {historyError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm font-bold text-rose-800">{historyError}</p>}
+          {!historyBusy && !historyError && historyRows?.length === 0 && <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">هنوز تغییری ثبت نشده است.</p>}
+          {!historyBusy && historyRows && historyRows.length > 0 && <ol className="max-h-[55vh] space-y-2 overflow-y-auto">
+            {historyRows.map(row => <li key={row.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <strong>{homepageSectionLabel(row.sectionType)}{row.title ? ` · ${row.title}` : ''}</strong>
+                <span className="rounded-md bg-white px-2 py-1 text-xs font-bold text-slate-600">{row.action === 'created' ? 'ایجاد' : row.action === 'deleted' ? 'حذف' : row.action === 'restored' ? 'بازیابی' : 'ویرایش'}</span>
+              </div>
+              <p className="mt-1 text-xs leading-5 text-slate-600">{row.changedBy || 'مدیر'} · {row.changedAt ? new Date(row.changedAt).toLocaleString('fa-IR') : 'زمان نامشخص'}</p>
+            </li>)}
+          </ol>}
         </div>
       </SupplierDialog>}
     </section>

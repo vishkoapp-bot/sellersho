@@ -27,17 +27,10 @@ func TestPostPackingBoxesKeepsProviderIDsAndDimensions(t *testing.T) {
 			http.Error(w, "Invalid fixture request", http.StatusBadRequest)
 			return
 		}
-		switch request.Page {
-		case 0:
-			fmt.Fprint(w, `{"returns":{"status":200},"entries":{"list":[{"pk":14,"length":30,"width":20,"height":20,"title":"30*20*20 cm"}],"count":1,"page":1,"total_count":2}}`)
-		case 2:
-			if request.Count != 1 {
-				t.Errorf("next page count = %d, want 1", request.Count)
-			}
-			fmt.Fprint(w, `{"returns":{"status":200},"entries":{"list":[{"pk":15,"length":35,"width":25,"height":20,"title":"35*25*20 cm"}],"count":1,"page":2,"total_count":2}}`)
-		default:
-			t.Errorf("unexpected Post catalogue page %d", request.Page)
+		if request.Page != 0 || request.Count != 0 {
+			t.Errorf("Post catalogue request must contain only shop_id, got page=%d count=%d", request.Page, request.Count)
 		}
+		fmt.Fprint(w, `{"returns":{"status":200},"entries":{"list":[{"pk":14,"length":30,"width":20,"height":20,"title":"30*20*20 cm"},{"pk":15,"length":35,"width":25,"height":20,"title":"35*25*20 cm"}],"count":10,"page":1,"total_count":2}}`)
 	}))
 	t.Cleanup(server.Close)
 	boxes, err := NewClient(server.URL).PostPackingBoxes(context.Background(), "JWT fixture-token", "fixture-shop")

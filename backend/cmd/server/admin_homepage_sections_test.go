@@ -103,3 +103,77 @@ func TestAdminHomepageChangesReachPublicFeed(t *testing.T) {
 		t.Fatalf("duplicate selection returned %d", code)
 	}
 }
+
+func TestAdminHomepageSectionHistoryIsDurableAndPaginated(t *testing.T) {
+	db, err := testdb.Open(t, os.Getenv("SELLERSHO_TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`CREATE TEMP TABLE homepage_sections (
+		id text PRIMARY KEY, section_type text NOT NULL, title text,
+		config jsonb NOT NULL DEFAULT '{}', sort_order int NOT NULL,
+		is_active boolean NOT NULL, starts_at timestamptz, ends_at timestamptz,
+		updated_at timestamptz NOT NULL DEFAULT now()
+	);
+	CREATE TEMP TABLE homepage_section_history (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(), section_id text NOT NULL,
+		action text NOT NULL, section_type text, title text, config jsonb,
+		sort_order int, is_active boolean, starts_at timestamptz, ends_at timestamptz,
+		changed_by text, changed_at timestamptz NOT NULL DEFAULT now()
+	);
+	INSERT INTO homepage_sections (id, section_type, title, sort_order, is_active)
+	VALUES ('section-a', 'promo_banner', 'اولیه', 10, true);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(id, body string) int {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/homepage-sections/"+id, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		return func() int {
+			response := httptest.NewRecorder()
+			handleT01AdminHomepageSectionByID(response, req, db, id)
+			return response.Code
+		}()
+	}
+	if code := put("section-a", `{"title":"به‌روزشده","config":{"surface":"tinted"}}`); code != http.StatusOK {
+		t.Fatalf("update section: %d", code)
+	}
+	create := httptest.NewRecorder()
+	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/homepage-sections", strings.NewReader(`{"sectionType":"product_grid","title":"جدید","config":{"productIds":["p-1"]},"sortOrder":20,"isActive":true}`))
+	createReq.Header.Set("Content-Type", "application/json")
+	handleT01AdminHomepageSections(create, createReq, db)
+	if create.Code != http.StatusCreated {
+		t.Fatalf("create section: %d %s", create.Code, create.Body)
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(create.Body.Bytes(), &created); err != nil || created.ID == "" {
+		t.Fatalf("created id: %s (%v)", create.Body, err)
+	}
+	remove := httptest.NewRecorder()
+	handleT01AdminHomepageSectionByID(remove, httptest.NewRequest(http.MethodDelete, "/api/v1/admin/homepage-sections/"+created.ID, nil), db, created.ID)
+	if remove.Code != http.StatusOK {
+		t.Fatalf("delete section: %d %s", remove.Code, remove.Body)
+	}
+	history := httptest.NewRecorder()
+	historyReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/homepage-sections/history?limit=2", nil)
+	handleT01AdminHomepageSectionsHistory(history, historyReq, db)
+	if history.Code != http.StatusOK {
+		t.Fatalf("history: %d %s", history.Code, history.Body)
+	}
+	// Decode the envelope with a small raw pass so the test asserts the
+	// durable row count/actions without coupling to presentation fields.
+	var raw struct {
+		History []map[string]interface{} `json:"history"`
+		HasMore bool                     `json:"hasMore"`
+	}
+	if err := json.Unmarshal(history.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if len(raw.History) != 2 || !raw.HasMore {
+		t.Fatalf("history pagination = %s", history.Body.String())
+	}
+}

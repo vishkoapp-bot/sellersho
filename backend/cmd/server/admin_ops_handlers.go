@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"net/http"
@@ -315,10 +316,24 @@ func handleT01AdminHomepageSections(w http.ResponseWriter, r *http.Request, db *
 			cfg = []byte("{}")
 		}
 		id := uuid.NewString()
-		if _, err := db.ExecContext(r.Context(),
+		tx, err := db.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		defer tx.Rollback()
+		if _, err := tx.ExecContext(r.Context(),
 			`INSERT INTO homepage_sections (id, section_type, title, config, sort_order, is_active)
 			VALUES ($1, $2, $3, $4::jsonb, $5, $6)`,
 			id, req.SectionType, nullIfEmpty(req.Title), string(cfg), req.SortOrder, active); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if err := recordHomepageSectionHistory(r.Context(), tx, id, "created", t01ClaimsUserID(r)); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if err := tx.Commit(); err != nil {
 			writeInternalError(w, err)
 			return
 		}
@@ -356,7 +371,13 @@ func handleT01AdminHomepageSectionByID(w http.ResponseWriter, r *http.Request, d
 			value := string(req.Config)
 			config = &value
 		}
-		res, err := db.ExecContext(ctx, `UPDATE homepage_sections SET
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		defer tx.Rollback()
+		res, err := tx.ExecContext(ctx, `UPDATE homepage_sections SET
 			section_type = COALESCE(NULLIF($2, ''), section_type),
 			title = COALESCE($3, title), config = COALESCE($4::jsonb, config),
 			sort_order = COALESCE($5, sort_order), is_active = COALESCE($6, is_active), updated_at = NOW()
@@ -369,15 +390,39 @@ func handleT01AdminHomepageSectionByID(w http.ResponseWriter, r *http.Request, d
 			t01WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Section not found"})
 			return
 		}
+		if err := recordHomepageSectionHistory(ctx, tx, id, "updated", t01ClaimsUserID(r)); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			writeInternalError(w, err)
+			return
+		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "id": id})
 	case http.MethodDelete:
-		res, err := db.ExecContext(ctx, `DELETE FROM homepage_sections WHERE id = $1`, id)
+		// Keep the last snapshot before deleting the live row so a later
+		// restore can be audited without reconstructing the old payload.
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		defer tx.Rollback()
+		if err := recordHomepageSectionHistory(ctx, tx, id, "deleted", t01ClaimsUserID(r)); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		res, err := tx.ExecContext(ctx, `DELETE FROM homepage_sections WHERE id = $1`, id)
 		if err != nil {
 			writeInternalError(w, err)
 			return
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			http.Error(w, `{"error":"Section not found"}`, http.StatusNotFound)
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			writeInternalError(w, err)
 			return
 		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "id": id})
@@ -435,6 +480,10 @@ func handleT01AdminHomepageSectionsReorder(w http.ResponseWriter, r *http.Reques
 			t01WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Section not found"})
 			return
 		}
+		if err := recordHomepageSectionHistory(ctx, tx, section.ID, "updated", t01ClaimsUserID(r)); err != nil {
+			writeInternalError(w, err)
+			return
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		writeInternalError(w, err)
@@ -443,15 +492,134 @@ func handleT01AdminHomepageSectionsReorder(w http.ResponseWriter, r *http.Reques
 	t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "updated": len(positions)})
 }
 
+// recordHomepageSectionHistory snapshots the current section after a
+// mutation. Older development databases may not yet have the optional
+// history migration; in that case the mutation remains usable and the
+// history endpoint returns an explicit empty list until migrations run.
+type t01HomepageHistorySQL interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func recordHomepageSectionHistory(ctx context.Context, q t01HomepageHistorySQL, sectionID, action, actor string) error {
+	// A *sql.Tx does not expose a cheap relation check without another query;
+	// querying the snapshot itself keeps the helper usable inside the reorder
+	// transaction and avoids writing guessed rows on legacy schemas.
+	var sectionType string
+	var title sql.NullString
+	var config []byte
+	var sortOrder int
+	var active bool
+	var starts, ends sql.NullTime
+	err := q.QueryRowContext(ctx, `SELECT section_type, title, config, sort_order, is_active, starts_at, ends_at FROM homepage_sections WHERE id = $1`, sectionID).
+		Scan(&sectionType, &title, &config, &sortOrder, &active, &starts, &ends)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		// The history migration is additive. A missing starts_at/ends_at or
+		// history table must not turn a valid content mutation into a 500 on
+		// an older development database.
+		if strings.Contains(strings.ToLower(err.Error()), "does not exist") || strings.Contains(strings.ToLower(err.Error()), "undefined column") {
+			return nil
+		}
+		return err
+	}
+	if strings.TrimSpace(actor) == "" {
+		actor = "admin"
+	}
+	_, err = q.ExecContext(ctx, `INSERT INTO homepage_section_history
+		(section_id, action, section_type, title, config, sort_order, is_active, starts_at, ends_at, changed_by)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10)`,
+		sectionID, action, sectionType, title, string(config), sortOrder, active, nullTimeArg(starts), nullTimeArg(ends), actor)
+	if err != nil && (strings.Contains(strings.ToLower(err.Error()), "does not exist") || strings.Contains(strings.ToLower(err.Error()), "undefined table")) {
+		return nil
+	}
+	return err
+}
+
+func nullTimeArg(t sql.NullTime) interface{} {
+	if !t.Valid {
+		return nil
+	}
+	return t.Time
+}
+
 // handleT01AdminHomepageSectionsHistory serves GET
-// /api/v1/admin/homepage-sections/history.
-// TODO: no section-history table exists in the migration chain, so
-// this route is registered with the confirmed path/role and a stub.
+// /api/v1/admin/homepage-sections/history. The result is paginated and can
+// optionally be narrowed to one section, so the admin UI can show a compact
+// audit drawer instead of loading the entire change log.
 func handleT01AdminHomepageSectionsHistory(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	if !t01MethodOnly(w, r, http.MethodGet) || t01DBNil(w, db) {
 		return
 	}
-	t01Stub(w, r, "D15", "No homepage-section history table exists in the migrations; history storage is unverified.")
+	limit := 50
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 100 {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "limit باید بین ۱ تا ۱۰۰ باشد."})
+			return
+		}
+		limit = parsed
+	}
+	offset := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "offset معتبر نیست."})
+			return
+		}
+		offset = parsed
+	}
+	if !t01TableExists(r.Context(), db, "homepage_section_history") {
+		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"history": []interface{}{}, "hasMore": false, "limit": limit, "offset": offset})
+		return
+	}
+	sectionID := strings.TrimSpace(r.URL.Query().Get("sectionId"))
+	query := `SELECT id, section_id, action, section_type, title, config, sort_order, is_active, starts_at, ends_at, changed_by, changed_at
+		FROM homepage_section_history`
+	args := []interface{}{}
+	if sectionID != "" {
+		query += ` WHERE section_id = $1`
+		args = append(args, sectionID)
+	}
+	query += ` ORDER BY changed_at DESC, id DESC LIMIT $` + strconv.Itoa(len(args)+1) + ` OFFSET $` + strconv.Itoa(len(args)+2)
+	args = append(args, limit+1, offset)
+	rows, err := db.QueryContext(r.Context(), query, args...)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	defer rows.Close()
+	history := make([]map[string]interface{}, 0, limit+1)
+	for rows.Next() {
+		var id, sid, action, sectionType string
+		var title, changedBy sql.NullString
+		var config []byte
+		var sortOrder int
+		var active bool
+		var starts, ends, changedAt sql.NullTime
+		if err := rows.Scan(&id, &sid, &action, &sectionType, &title, &config, &sortOrder, &active, &starts, &ends, &changedBy, &changedAt); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		row := map[string]interface{}{
+			"id": id, "sectionId": sid, "action": action, "sectionType": sectionType,
+			"title": title.String, "config": json.RawMessage(config), "sortOrder": sortOrder,
+			"isActive": active, "startsAt": t01NullTime(starts), "endsAt": t01NullTime(ends),
+			"changedBy": changedBy.String, "changedAt": t01NullTime(changedAt),
+		}
+		history = append(history, row)
+	}
+	if err := rows.Err(); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	hasMore := len(history) > limit
+	if hasMore {
+		history = history[:limit]
+	}
+	t01WriteJSON(w, http.StatusOK, map[string]interface{}{"history": history, "hasMore": hasMore, "limit": limit, "offset": offset})
 }
 
 // --- site content / static pages (D15) -----------------------------------------

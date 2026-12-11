@@ -26,3 +26,23 @@ test('a pending settlements page preserves pagination and rejects unverified amo
     await assert.rejects(financeApi.getPendingSettlements(), /تسویه/);
   } finally { fetch.mock.restore(); }
 });
+
+test('finance adjustments are loaded from the durable audit endpoint', async () => {
+  const fetch = mock.method(globalThis, 'fetch', async () => Response.json({
+    success: true,
+    adjustments: [{
+      id: 'ADJ-1', targetKind: 'supplier', targetId: 'sup-1', direction: 'debit',
+      amount: 125000, reason: 'اصلاح موجودی', operator: 'admin-1', createdAt: '2026-12-11T07:30:00Z',
+    }],
+    hasMore: false, limit: 100,
+  }));
+  try {
+    assert.deepEqual(await financeApi.getAdjustments(), {
+      adjustments: [{
+        id: 'ADJ-1', targetKind: 'supplier', targetId: 'sup-1', direction: 'debit',
+        amount: 125000, reason: 'اصلاح موجودی', operator: 'admin-1', createdAt: '2026-12-11T07:30:00Z',
+      }],
+      hasMore: false, limit: 100,
+    });
+  } finally { fetch.mock.restore(); }
+});

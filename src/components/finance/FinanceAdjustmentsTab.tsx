@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
-import { financeApi, LedgerEntryDto } from '../../services/financeApi';
+import { financeApi, FinanceAdjustmentDto } from '../../services/financeApi';
 import { storeApi } from '../../services/storeApi';
 import { apiRequest } from '../../services/apiClient';
 import { ConfirmDialog } from '../common/ConfirmDialog';
@@ -31,7 +31,7 @@ export const FinanceAdjustmentsTab: React.FC = () => {
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
   const [applied, setApplied] = useState(false);
-  const [serverLedger, setServerLedger] = useState<LedgerEntryDto[]>([]);
+  const [serverAdjustments, setServerAdjustments] = useState<FinanceAdjustmentDto[]>([]);
   const [suppliers, setSuppliers] = useState<TargetOption[]>([]);
   const [stores, setStores] = useState<TargetOption[]>([]);
   const [listsLoading, setListsLoading] = useState(true);
@@ -40,17 +40,17 @@ export const FinanceAdjustmentsTab: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [submittedDocId, setSubmittedDocId] = useState<string | null>(null);
 
-  const loadLedger = useCallback(async () => {
+  const loadAdjustments = useCallback(async () => {
     try {
-      const { entries } = await financeApi.getLedger();
-      setServerLedger(entries);
+      const { adjustments } = await financeApi.getAdjustments({ limit: 100 });
+      setServerAdjustments(adjustments);
     } catch (err) {
-      console.warn('Failed to load ledger:', err);
+      console.warn('Failed to load finance adjustments:', err);
     }
   }, []);
 
   useEffect(() => {
-    loadLedger();
+    loadAdjustments();
     // Target lists load in parallel with the ledger. A mistyped id is
     // exactly how a 404 or a wrong-account document happens, so the form
     // never falls back to a free-text input: on a load failure the
@@ -71,46 +71,28 @@ export const FinanceAdjustmentsTab: React.FC = () => {
         setListsLoading(false);
       }
     })();
-  }, [loadLedger]);
+  }, [loadAdjustments]);
 
   const targetOptions = accountType === 'supplier' ? suppliers : stores;
   const selectedTarget = targetOptions.find((t) => t.id === targetId);
   const targetLabel = selectedTarget ? `${selectedTarget.name} (${selectedTarget.id})` : targetId;
 
-  // History is built ONLY from real ledger legs: filter to adjustment
-  // documents (reason starts with "سند تعدیل"), group the two legs by
-  // their shared docId (relatedOrderOrDispute), one row per document
-  // using the payable leg only. The platform counterpart leg is never
-  // a row. No mock constants anywhere in this file.
-  const adjustmentLogs: AdjustmentLogRow[] = (() => {
-    const byDoc = new Map<string, LedgerEntryDto>();
-    const sorted = [...serverLedger].sort((a, b) => {
-      const ta = new Date(a.createdAt || a.date || 0).getTime();
-      const tb = new Date(b.createdAt || b.date || 0).getTime();
-      return tb - ta;
-    });
-    for (const leg of sorted) {
-      if (!leg.reason || !leg.reason.startsWith('سند تعدیل')) continue;
-      const docId = leg.relatedOrderOrDispute;
-      if (!docId || byDoc.has(docId)) continue;
-      const isPayable = leg.targetAccount?.startsWith('supplier_payable:') || leg.targetAccount?.startsWith('store_payable:');
-      if (isPayable) byDoc.set(docId, leg);
-    }
-    return [...byDoc.entries()].map(([docId, leg]) => {
-      const rawId = (leg.targetAccount || '').replace('supplier_payable:', '').replace('store_payable:', '');
-      const list = leg.targetType === 'supplier' ? suppliers : leg.targetType === 'seller' ? stores : [];
-      const found = list.find((t) => t.id === rawId);
-      return {
-        id: docId,
-        date: leg.createdAt ? new Date(leg.createdAt).toLocaleDateString('fa-IR') : (leg.date || 'امروز'),
-        account: found ? `${found.name} (${rawId})` : leg.targetAccount,
-        type: leg.type === 'debit' ? 'کسورات (بدهکار)' : 'بستانکار (افزایش مانده)',
-        amount: leg.amount,
-        reason: leg.reason.replace(/^سند تعدیل\s*/, ''),
-        operator: leg.operator,
-      };
-    });
-  })();
+  // The audit rows are one-per-document and already contain the target and
+  // immutable reason. Reading them directly avoids scanning a date-windowed
+  // ledger and accidentally dropping older adjustment documents.
+  const adjustmentLogs: AdjustmentLogRow[] = serverAdjustments.map((adjustment) => {
+    const list = adjustment.targetKind === 'supplier' ? suppliers : stores;
+    const found = list.find((t) => t.id === adjustment.targetId);
+    return {
+      id: adjustment.id,
+      date: new Date(adjustment.createdAt).toLocaleDateString('fa-IR'),
+      account: found ? `${found.name} (${adjustment.targetId})` : adjustment.targetId,
+      type: adjustment.direction === 'debit' ? 'کسورات (بدهکار)' : 'بستانکار (افزایش مانده)',
+      amount: adjustment.amount,
+      reason: adjustment.reason,
+      operator: adjustment.operator,
+    };
+  });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,7 +134,7 @@ export const FinanceAdjustmentsTab: React.FC = () => {
       setTargetId('');
       setAmount('');
       setReason('');
-      await loadLedger();
+      await loadAdjustments();
       setApplied(true);
       setTimeout(() => setApplied(false), 2500);
     } catch (err: any) {

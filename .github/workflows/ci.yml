@@ -173,13 +173,20 @@ jobs:
             export CAPACITY_FINANCE_HISTORY=1
           fi
           if [[ "$TEST_PACKAGE" == ./cmd/server ]]; then
-            # Legacy HTTP fixtures replace stores and supplier membership tables.
-            # Keep tests that exercise their migrated triggers and UUID columns
-            # together in a fresh schema.
+            # Some HTTP suites intentionally replace migrated tables, while
+            # treasury tests depend on append-only financial evidence and the
+            # supplier-suspension suite rebuilds its own catalog/inventory
+            # surface.  Keep each database-shaping population in its own
+            # disposable schema; otherwise an earlier fixture can make a
+            # later global aggregate fail closed for the wrong reason.
             migrated_store_contract='^(TestSupplierOperationalTrackingRequiresActiveBusiness|TestT01SellerAnalyticsWindowConsistency|TestOrderTrackingReceiptScope)$'
+            treasury_suite='^(TestFIN009Treasury|TestFIN011Treasury|TestTreasury)'
+            suspension_suite='^TestSupplierSuspension'
             result=0
-            run_isolated -skip "$migrated_store_contract" || result=1
+            run_isolated -skip "$migrated_store_contract|$treasury_suite|$suspension_suite" || result=1
             run_isolated -run "$migrated_store_contract" || result=1
+            run_isolated -run "$treasury_suite" || result=1
+            run_isolated -run "$suspension_suite" || result=1
             exit "$result"
           fi
           if [[ "$TEST_PACKAGE" != ./internal/repository ]]; then

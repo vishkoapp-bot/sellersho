@@ -280,7 +280,7 @@ CREATE TABLE order_items (
 	seller_margin BIGINT DEFAULT 0,
 	final_unit_price BIGINT DEFAULT 0,
 	discount_amount BIGINT DEFAULT 0,
-	variant_id TEXT, variant_name TEXT, variant_spnc TEXT
+	variant_id UUID, variant_name TEXT, variant_spnc TEXT
 ,
 	-- TEST-02 round 4: full demanded set (shared-DB pollution repair)
 	pricing_policy_version text NOT NULL DEFAULT 'legacy-unversioned'::text,

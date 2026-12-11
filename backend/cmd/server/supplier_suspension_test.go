@@ -698,7 +698,10 @@ func TestSupplierSuspensionOrderGate(t *testing.T) {
 				for _, productID := range []string{"prod-a1", "prod-b1"} {
 					var available int
 					_ = db.QueryRow(`SELECT COUNT(*) FROM inventory_balances b JOIN warehouses w ON w.id=b.warehouse_id AND w.is_active WHERE b.product_id=$1 AND b.variant_id IS NULL AND b.status='sellable' AND b.supplier_warehouse_id IS NULL AND b.location_type IN ('warehouse','bin')`, productID).Scan(&available)
-					diagnostic += fmt.Sprintf(" %s_available=%d", productID, available)
+					resolved, resolveErr := repository.ResolveLegacyPurchaseVariant(ctx, db, productID, "")
+					pool, poolErr := repository.InventoryPoolVariant(ctx, db, productID, resolved)
+					origins, originErr := repository.ResolveInventoryOrigins(ctx, db, productID, pool, "warehouse", 1)
+					diagnostic += fmt.Sprintf(" %s_available=%d resolved=%q resolveErr=%v pool=%q poolErr=%v origins=%v originErr=%v", productID, available, resolved, resolveErr, pool, poolErr, origins, originErr)
 				}
 				t.Fatalf("active cart quote: %d %s; fixture=%s", qrec.Code, qrec.Body.String(), diagnostic)
 			}

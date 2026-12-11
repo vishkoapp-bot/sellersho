@@ -647,7 +647,7 @@ func TestSupplierSuspensionPublicDetail404(t *testing.T) {
 func TestSupplierSuspensionOrderGate(t *testing.T) {
 	db := suspensionTestSetup(t)
 	prepareShippingInventoryFixture(t, db)
-	if _, err := db.Exec(`INSERT INTO warehouses(id,name,tapin_province_id,tapin_city_id,province_name,city_name) VALUES('wh-suspension','Suspension fixture warehouse',1,1,'تهران','تهران')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO warehouses(id,name,tapin_province_id,tapin_city_id,province_name,city_name,is_active) VALUES('wh-suspension','Suspension fixture warehouse',1,1,'تهران','تهران',TRUE)`); err != nil {
 		t.Fatal(err)
 	}
 	seedShippingInventoryFixtureLot(t, db, "prod-a1", "sup-a", "wh-suspension", "", 10)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -239,6 +240,67 @@ func (h *SupplierHandlers) HandleTapinBoxes(w http.ResponseWriter, r *http.Reque
 		"boxes":        boxes,
 		"defaultBoxId": h.tapinRepo.DefaultBoxID(r.Context()),
 	})
+}
+
+// GET /api/v1/supplier/tapin/post-boxes.
+// Post packing-box ids are owned by Tapin and are not interchangeable with
+// the platform's local/Tipax catalogue. Keep this provider read separate so
+// the supplier never selects a local id that the Post contract does not know.
+func (h *SupplierHandlers) HandleTapinPostBoxes(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+	supplierID, ok := supplierLiveParitySupplierID(w, r, h)
+	if !ok {
+		return
+	}
+	if h.tapinRepo == nil {
+		supplierLiveParityStub(w, r, "U07/U63", "Tapin repository not wired; Post box catalogue unavailable.")
+		return
+	}
+	creds, err := h.tapinRepo.GetSupplierCredentials(r.Context(), supplierID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if !creds.Connected() {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "اتصال تاپین تنظیم نشده است. ابتدا شناسهٔ فروشگاه و توکن را ذخیره کنید.",
+		})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	boxes, err := newTapinClient().PostPackingBoxes(ctx, creds.Token, creds.ShopID)
+	if writeDependencyOverload(w, err) {
+		return
+	}
+	if err != nil {
+		response := map[string]any{"error": "دریافت فهرست جعبه‌های پست تاپین انجام نشد."}
+		var providerErr *tapin.UpstreamError
+		if errors.As(err, &providerErr) {
+			response["providerCode"] = providerErr.Status
+		}
+		t01WriteJSON(w, http.StatusBadGateway, response)
+		return
+	}
+	defaultID := h.tapinRepo.DefaultBoxID(r.Context())
+	defaultMatches := ""
+	out := make([]map[string]any, 0, len(boxes))
+	for i, box := range boxes {
+		id := strconv.Itoa(box.ID)
+		if id == defaultID {
+			defaultMatches = id
+		}
+		out = append(out, map[string]any{
+			"id": id, "title": box.Title,
+			"lengthCm": box.LengthCm, "widthCm": box.WidthCm, "heightCm": box.HeightCm,
+			"isActive": true, "sort": i,
+		})
+	}
+	t01WriteJSON(w, http.StatusOK, map[string]any{"success": true, "boxes": out, "defaultBoxId": defaultMatches})
 }
 
 // POST /api/v1/supplier/tapin/test checks saved credentials against Tipax

@@ -1,7 +1,7 @@
 // Package tapin is the client for Tapin's upstream API
 // (https://api.tapin.ir). The Tipax methods follow the official Tipax
-// guide. The read-only Post packing box catalogue follows the separate
-// Post order documentation at https://docs.tapin.ir/Orders/CreateOrder/#_5.
+// guide. Post order registration and its packing-box catalogue follow the
+// separate Post order documentation at https://docs.tapin.ir/Orders/CreateOrder/.
 //
 // Every upstream method answers with the envelope
 // { "returns": { "status": <int>, "message": <string> },
@@ -215,7 +215,7 @@ func (c *Client) Call(ctx context.Context, token, path string, payload interface
 	}
 	safe := safeReadPath(path)
 	authorization := authorizationHeader(token)
-	if path == postPackingBoxesPath {
+	if path == postPackingBoxesPath || path == postRegisterPath {
 		// The Post API takes the Authorization value as issued by its panel.
 		authorization = strings.TrimSpace(token)
 	}
@@ -257,7 +257,7 @@ func (c *Client) Call(ctx context.Context, token, path string, payload interface
 	}
 	status := int(*env.Returns.Status)
 	success := IsSuccessStatus(status)
-	if path == postPackingBoxesPath {
+	if path == postPackingBoxesPath || path == postRegisterPath {
 		success = status == http.StatusOK
 	}
 	if !success {

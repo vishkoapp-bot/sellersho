@@ -119,7 +119,9 @@ test('direct dispatch verifies saved Tapin credentials and keeps manual shipping
     await click(page, 'ثبت کد رهگیری');
     await page.waitForSelector('dialog[open] #supplier-shipping-tracking', { visible: true });
     assert.equal(tests, 0);
-    assert.doesNotMatch(await page.$eval('dialog', dialog => dialog.textContent || ''), /ثبت ارسال با تاپین/);
+    // Saved credentials keep the Tapin mode visible even before the provider
+    // check; the supplier can choose Post or Tipax and verify that service.
+    assert.match(await page.$eval('dialog', dialog => dialog.textContent || ''), /ثبت ارسال با تاپین/);
     await click(page, 'بررسی اتصال تاپین');
     await page.waitForFunction(() => document.querySelector('dialog [role="alert"]')?.textContent?.includes('دسترسی توکن'));
     assert.ok(await page.$('dialog #supplier-shipping-tracking'));

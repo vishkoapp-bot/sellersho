@@ -83,6 +83,7 @@ type OrderFilter = (typeof ORDER_FILTERS)[number]['id'];
 type ShipmentUpdate = Pick<SupplierOrder, 'status' | 'carrier' | 'trackingNumber' | 'tapin'>;
 const isHandedOver = (status: string) => ['shipped', 'in_transit', 'delivered', 'delivered_confirmed'].includes(status);
 const hasTrackingStage = (status: string) => status === 'ready' || isHandedOver(status);
+const isTapinCheckReady = (check: TapinCheck | null): boolean => check?.kind === 'active' || check?.kind === 'verified';
 
 function matchesOrderFilter(order: SupplierOrder, filter: OrderFilter) {
   switch (filter) {
@@ -157,8 +158,7 @@ export function directOrderChip(status: string) {
 // NOTE: live's Tapin ship section inside the shipping modal is built
 // below (gaps 1-3): when Tapin is connected the modal gains a
 // «ثبت ارسال با تاپین» mode (service + box selects, tracking issued
-// by Tapin, label printing). Post registration stays disabled with a
-// note — its contract is not published in Tapin's guide.
+// by Tapin, label printing where the provider contract is available).
 // NOTE: live's badge/expand glyphs are minified away; Truck (badge),
 // Package (expand icon) and ChevronDown (expand chevron) are lucide
 // approximations. Live's createdAt formatter (Ka) is not reimplemented:
@@ -240,6 +240,10 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   const tapinCheckRequest = useRef<AbortController | null>(null);
   const [tapinBoxes, setTapinBoxes] = useState<TapinBoxDto[]>([]);
   const [tapinDefaultBoxId, setTapinDefaultBoxId] = useState('4');
+  const [postTapinBoxes, setPostTapinBoxes] = useState<TapinBoxDto[]>([]);
+  const [postTapinDefaultBoxId, setPostTapinDefaultBoxId] = useState('');
+  const [postTapinBoxesLoading, setPostTapinBoxesLoading] = useState(false);
+  const [postTapinBoxesError, setPostTapinBoxesError] = useState('');
   const [tapinService, setTapinService] = useState<'post' | 'tipax'>('tipax');
   const [tapinBoxId, setTapinBoxId] = useState('');
   const [tapinTracking, setTapinTracking] = useState('');
@@ -270,6 +274,29 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedOrder?.orderId]);
 
+  // Post box IDs/dimensions belong to Tapin's provider catalogue and must not
+  // reuse the local Tipax catalogue. Load them only when the supplier chooses
+  // Post so opening an ordinary Tipax shipment stays fast and read-only.
+  useEffect(() => {
+    if (!selectedOrder || tapinSettings !== 'saved' || tapinService !== 'post') return;
+    let current = true;
+    setPostTapinBoxesLoading(true);
+    setPostTapinBoxesError('');
+    supplierApi.getTapinPostBoxes()
+      .then((res) => {
+        if (!current) return;
+        setPostTapinBoxes(res.boxes || []);
+        setPostTapinDefaultBoxId(res.defaultBoxId || '');
+      })
+      .catch((cause) => {
+        if (!current) return;
+        setPostTapinBoxes([]);
+        setPostTapinBoxesError(cause instanceof Error ? cause.message : 'دریافت جعبه‌های پست تاپین انجام نشد.');
+      })
+      .finally(() => { if (current) setPostTapinBoxesLoading(false); });
+    return () => { current = false; };
+  }, [selectedOrder?.orderId, tapinService, tapinSettings]);
+
   const openShipping = (ord: SupplierOrder) => {
     setShipMode('manual');
     setTrackingNumber(ord.trackingNumber || '');
@@ -279,6 +306,10 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     setCheckingTapin(false);
     setTapinService('tipax');
     setTapinBoxes([]);
+    setPostTapinBoxes([]);
+    setPostTapinDefaultBoxId('');
+    setPostTapinBoxesError('');
+    setPostTapinBoxesLoading(false);
     setTapinBoxId('');
     setTapinTracking('');
     setSelectedOrder(ord);
@@ -291,8 +322,8 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     setCheckingTapin(true);
     setTapinCheck(null);
     try {
-      const result = await supplierApi.testTapinConnection(request.signal);
-      if (!request.signal.aborted) setTapinCheck(readTapinCheck(result));
+      const result = await supplierApi.testTapinConnection(request.signal, tapinService);
+      if (!request.signal.aborted) setTapinCheck(readTapinCheck(result, tapinService));
     } catch (cause) {
       if (!request.signal.aborted) setTapinCheck({ kind: 'error', message: cause instanceof Error ? cause.message : 'بررسی اتصال تاپین انجام نشد.' });
     } finally {
@@ -302,6 +333,10 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
       }
     }
   };
+
+  const visibleTapinBoxes = tapinService === 'post' ? postTapinBoxes : tapinBoxes;
+  const visibleTapinDefaultBoxId = tapinService === 'post' ? postTapinDefaultBoxId : tapinDefaultBoxId;
+  const postBoxCatalogueReady = tapinService !== 'post' || (!postTapinBoxesLoading && postTapinBoxes.length > 0 && !postTapinBoxesError);
 
   const downloadTapinLabel = async (shipmentId: string, tracking: string) => {
     if (downloadingLabel.current) return;
@@ -489,6 +524,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     updateShipment(order.id, { status, carrier, trackingNumber, tapin });
     setShippingIssue(null);
     if (tapin === 'registered') {
+      setTapinService(carrier === 'tapin-post' ? 'post' : 'tipax');
       setShipMode('tapin');
       setTapinTracking(trackingNumber);
       success(`مرسولهٔ سفارش ${order.orderNumber} در تاپین ثبت شد.`);
@@ -510,6 +546,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
         throw new Error('پاسخ استعلام با این مرسوله مطابقت ندارد.');
       }
       if (saved.tapin === 'registered' && hasTrackingStage(saved.status) && saved.trackingNumber) {
+        setTapinService(saved.carrier === 'tapin-post' ? 'post' : 'tipax');
         finishShipping(order, saved);
       } else if (['cancelled', 'failed', 'awaiting_payment'].includes(saved.status)) {
         updateShipment(order.id, saved);
@@ -536,7 +573,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     const order = selectedOrder;
     const viaTapin = shipMode === 'tapin';
     const enteredTracking = trackingNumber.trim();
-    if (viaTapin && tapinCheck?.kind !== 'active') return;
+    if (viaTapin && !isTapinCheckReady(tapinCheck)) return;
     if (!viaTapin && !enteredTracking) {
       setShippingIssue({ message: 'کد رهگیری را وارد کن.' });
       return;
@@ -575,7 +612,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
         updateShipment(order.id, saved?.tapin === 'unresolved' ? saved : { status: order.status, tapin: 'unresolved' });
         setShippingIssue({ blocked: true, message: tracking && apiError ? apiError.message : tapinReconciliationMessage, tracking });
       } else if (viaTapin && [332, 337, 338, 30129].includes(details?.providerCode)) {
-        setTapinCheck(readTapinCheck({ ok: false, providerCode: details.providerCode, message: apiError?.message || 'ثبت مرسوله در تاپین انجام نشد.' }));
+        setTapinCheck(readTapinCheck({ ok: false, providerCode: details.providerCode, message: apiError?.message || 'ثبت مرسوله در تاپین انجام نشد.' }, tapinService));
         setShipMode('manual');
       } else {
         setShippingIssue({ message: cause instanceof Error ? cause.message : 'ثبت کد رهگیری انجام نشد.' });
@@ -949,7 +986,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
               </div>
             )}
             <form onSubmit={handleConfirmShipping} className="space-y-3">
-              {!shippingIssue?.blocked && !tapinTracking && tapinCheck?.kind === 'active' && (
+              {!shippingIssue?.blocked && !tapinTracking && tapinSettings === 'saved' && (
                 <div role="group" aria-label="شیوهٔ ثبت ارسال" className="flex gap-2">
                   <button
                     type="button"
@@ -971,12 +1008,32 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                   </button>
                 </div>
               )}
-              {!shippingIssue?.blocked && !tapinTracking && tapinSettings === 'saved' && tapinCheck?.kind !== 'active' && (
+              {!shippingIssue?.blocked && !tapinTracking && tapinSettings === 'saved' && !isTapinCheckReady(tapinCheck) && (
                 <div className="space-y-2 rounded-xl border border-slate-200 px-3 py-2">
+                  {shipMode === 'tapin' && (
+                    <div>
+                      <label htmlFor="supplier-shipping-tapin-service-pending" className="mb-1 block text-sm font-bold text-slate-700">
+                        سرویس تاپین
+                      </label>
+                      <select
+                        id="supplier-shipping-tapin-service-pending"
+                        value={tapinService}
+                        disabled={checkingTapin || submittingShipping}
+                        onChange={(e) => {
+                          setTapinService(e.target.value as 'post' | 'tipax');
+                          setTapinCheck(null);
+                        }}
+                        className={shippingFieldClass}
+                      >
+                        <option value="post">پست</option>
+                        <option value="tipax">تیپاکس</option>
+                      </select>
+                    </div>
+                  )}
                   {tapinCheck ? (
                     <p role="alert" className="text-sm leading-6 text-rose-700">{tapinCheck.message} می‌توانی کد رهگیری را دستی ثبت کنی.</p>
                   ) : (
-                    <p className="text-xs leading-6 text-slate-600">برای ثبت مرسوله با تاپین، ابتدا دسترسی تیپاکس را بررسی کن.</p>
+                    <p className="text-xs leading-6 text-slate-600">برای ثبت مرسوله با تاپین، سرویس را انتخاب و دسترسی همان سرویس را بررسی کن.</p>
                   )}
                   <button type="button" disabled={checkingTapin || submittingShipping} onClick={() => void checkTapin()} className="min-h-11 rounded-xl border border-slate-300 px-3 font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
                     {checkingTapin ? 'در حال بررسی اتصال تاپین…' : tapinCheck ? 'بررسی دوباره اتصال تاپین' : 'بررسی اتصال تاپین'}
@@ -993,16 +1050,20 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
               {tapinTracking && (
                 <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-sm text-emerald-800">
                   <p role="status">کد رهگیری تاپین: <bdi dir="ltr" className="break-all font-bold">{tapinTracking}</bdi></p>
-                  <button type="button" onClick={() => void downloadTapinLabel(selectedOrder.id, tapinTracking)} disabled={!!labelShipmentId}
-                    className="flex min-h-11 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white focus-visible:ring-2 focus-visible:ring-emerald-800 disabled:opacity-50">
-                    <Printer aria-hidden="true" className="size-4" strokeWidth={1.5} />
-                    {labelShipmentId === selectedOrder.id ? 'در حال دریافت…' : 'دانلود برچسب'}
-                  </button>
+                  {tapinService === 'tipax' ? (
+                    <button type="button" onClick={() => void downloadTapinLabel(selectedOrder.id, tapinTracking)} disabled={!!labelShipmentId}
+                      className="flex min-h-11 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white focus-visible:ring-2 focus-visible:ring-emerald-800 disabled:opacity-50">
+                      <Printer aria-hidden="true" className="size-4" strokeWidth={1.5} />
+                      {labelShipmentId === selectedOrder.id ? 'در حال دریافت…' : 'دانلود برچسب'}
+                    </button>
+                  ) : (
+                    <p className="text-xs leading-6 text-emerald-900">کد رهگیری پست ثبت شد. دریافت برچسب پست تاپین هنوز در قرارداد سرویس ارائه نشده است.</p>
+                  )}
                   {labelIssue?.shipmentId === selectedOrder.id && <p role="alert" className="text-sm text-rose-800">{labelIssue.message}</p>}
                 </div>
               )}
 
-              {!shippingIssue?.blocked && !tapinTracking && shipMode === 'tapin' && tapinCheck?.kind === 'active' && (
+              {!shippingIssue?.blocked && !tapinTracking && shipMode === 'tapin' && isTapinCheckReady(tapinCheck) && (
                 <div className="space-y-3">
                   <div>
                     <label htmlFor="supplier-shipping-tapin-service" className="mb-1 block text-sm font-bold text-slate-700">
@@ -1012,14 +1073,17 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                       id="supplier-shipping-tapin-service"
                       value={tapinService}
                       disabled={submittingShipping || !!tapinTracking}
-                      onChange={(e) => setTapinService(e.target.value as 'post' | 'tipax')}
+                      onChange={(e) => {
+                        setTapinService(e.target.value as 'post' | 'tipax');
+                        setTapinCheck(null);
+                      }}
                       className={shippingFieldClass}
                     >
-                      <option value="post" disabled>پست (غیرفعال در سلرشو)</option>
+                      <option value="post">پست</option>
                       <option value="tipax">تیپاکس</option>
                     </select>
                     <p className="mt-1 text-xs leading-6 text-slate-600">
-                      تیپاکس باید برای فروشگاهت در تاپین فعال باشد.
+                      {tapinService === 'post' ? 'دسترسی سرویس پست و فهرست جعبه‌های آن از تاپین بررسی می‌شود.' : 'تیپاکس باید برای فروشگاهت در تاپین فعال باشد.'}
                     </p>
                   </div>
 
@@ -1030,18 +1094,20 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                     <select
                       id="supplier-shipping-tapin-box"
                       value={tapinBoxId}
-                      disabled={submittingShipping || !!tapinTracking}
+                      disabled={submittingShipping || !!tapinTracking || (tapinService === 'post' && postTapinBoxesLoading)}
                       onChange={(e) => setTapinBoxId(e.target.value)}
                       className={shippingFieldClass}
                     >
                       <option value="">انتخاب خودکار جعبه</option>
-                      {tapinBoxes.map((b) => (
+                      {visibleTapinBoxes.map((b) => (
                         <option key={b.id} value={b.id}>
-                          {b.title} ({toPersianDigits(b.lengthCm)}×{toPersianDigits(b.widthCm)}×{toPersianDigits(b.heightCm)} سانتی‌متر){b.id === tapinDefaultBoxId ? ' — پیش‌فرض' : ''}
+                          {b.title} ({toPersianDigits(b.lengthCm)}×{toPersianDigits(b.widthCm)}×{toPersianDigits(b.heightCm)} سانتی‌متر){b.id === visibleTapinDefaultBoxId ? ' — پیش‌فرض' : ''}
                         </option>
                       ))}
                     </select>
-                    <p className="mt-1 text-xs leading-6 text-slate-600">اگر ابعاد بسته ثبت شده باشد، سلرشو جعبه را با همان ابعاد انتخاب می‌کند. برای بستهٔ بدون ابعاد، جعبهٔ پیش‌فرض انتخاب می‌شود.</p>
+                    {tapinService === 'post' && postTapinBoxesLoading && <p role="status" className="mt-1 text-xs leading-6 text-slate-600">در حال دریافت فهرست رسمی جعبه‌های پست از تاپین…</p>}
+                    {tapinService === 'post' && postTapinBoxesError && <p role="alert" className="mt-1 text-xs leading-6 text-rose-700">{postTapinBoxesError} تا دریافت فهرست رسمی، ثبت مرسوله ممکن نیست.</p>}
+                    {!postTapinBoxesError && <p className="mt-1 text-xs leading-6 text-slate-600">اگر ابعاد بسته ثبت شده باشد، سلرشو جعبه را با همان ابعاد انتخاب می‌کند. برای بستهٔ بدون ابعاد، جعبهٔ پیش‌فرض انتخاب می‌شود.</p>}
                   </div>
 
                   <div className="flex items-start gap-1.5 rounded-xl border border-brand-border bg-brand-soft p-2.5 text-xs text-brand-deep">
@@ -1114,7 +1180,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
               <div className="flex gap-2 pt-2 border-t">
                 <button
                   type="submit"
-                  disabled={submittingShipping}
+                  disabled={submittingShipping || (shipMode === 'tapin' && !isTapinCheckReady(tapinCheck)) || (shipMode === 'tapin' && !postBoxCatalogueReady)}
                   className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand-deep py-2.5 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
                 >
                   <Send className="w-3.5 h-3.5"  strokeWidth={1.5}/>

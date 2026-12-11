@@ -199,8 +199,8 @@ func TestSupplierFlowPermissionMatrix(t *testing.T) {
 		role            string
 		allowed, denied []string
 	}{
-		{"operations", []string{"/inventory", "/returns", "/warehouses", "/warehouses/central", "/inbounds", "/discrepancies", "/products", "/orders", "/customer-returns", "/return-shipping-charges", "/shipping-methods", "/shipping-sla", "/tapin/settings", "/tapin/boxes"}, []string{"/settlement/balance", "/campaigns", "/team", "/addons"}},
-		{"orders", []string{"/orders", "/warehouse-orders", "/customer-returns", "/return-shipping-charges", "/shipping-methods", "/shipping-sla", "/tapin/settings", "/tapin/boxes"}, []string{"/inventory", "/settlement/balance", "/team", "/addons"}},
+		{"operations", []string{"/inventory", "/returns", "/warehouses", "/warehouses/central", "/inbounds", "/discrepancies", "/products", "/orders", "/customer-returns", "/return-shipping-charges", "/shipping-methods", "/shipping-sla", "/tapin/settings", "/tapin/boxes", "/tapin/post-boxes"}, []string{"/settlement/balance", "/campaigns", "/team", "/addons"}},
+		{"orders", []string{"/orders", "/warehouse-orders", "/customer-returns", "/return-shipping-charges", "/shipping-methods", "/shipping-sla", "/tapin/settings", "/tapin/boxes", "/tapin/post-boxes"}, []string{"/inventory", "/settlement/balance", "/team", "/addons"}},
 		{"products", []string{"/products", "/products/" + owner.product + "/variants", "/products/implicit-agreements", "/addons", "/catalog/review", "/price-increases", "/warranties"}, []string{"/inventory", "/orders", "/settlement/balance", "/team"}},
 		{"finance", []string{"/settlement/balance", "/settlement/history", "/settlement/storage-fees", "/sales-report"}, []string{"/inventory", "/products", "/campaigns", "/team"}},
 		{"marketing", []string{"/campaigns", "/products"}, []string{"/inventory", "/orders", "/settlement/balance", "/team"}},

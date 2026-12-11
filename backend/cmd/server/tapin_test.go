@@ -46,13 +46,14 @@ type tapinMock struct {
 }
 
 const (
-	tapinBodyCheckPriceOK = `{"returns":{"status":20,"message":"موفق"},"entries":{"send_price":500000,"send_tax":118636,"total_send_price":618636,"total_product_price":4000000,"total_panel_price":330000,"total_receive_price":618636,"total_weight":1000,"total_discount":0,"courier_discount":0}}`
-	tapinBodyRegisterOK   = `{"returns":{"status":20,"message":"موفق"},"entries":{"uuid":"3fa85f64-5717-4562-b3fc-2c963f66afa6","status":0,"contract_code":"ba219299518ir","contract_id":123456}}`
-	tapinBodyOptionsOK    = `{"returns":{"status":20,"message":"موفق"},"entries":{}}`
-	tapinBody332          = `{"returns":{"status":332,"message":"توکن مورد نظر یافت نشد."},"entries":null}`
-	tapinBody337          = `{"returns":{"status":337,"message":"دسترسی غیرمجاز"},"entries":null}`
-	tapinBody338          = `{"returns":{"status":338,"message":"شما هیچ فروشگاه فعالی را انتخاب نکرده اید."},"entries":null}`
-	tapinBody30129        = `{"returns":{"status":30129,"message":"فروشگاه شما دسترسی استفاده از این سرویس را ندارد. جهت فعال سازی با پشتیبانی تماس حاصل فرمایید."},"entries":null}`
+	tapinBodyCheckPriceOK   = `{"returns":{"status":20,"message":"موفق"},"entries":{"send_price":500000,"send_tax":118636,"total_send_price":618636,"total_product_price":4000000,"total_panel_price":330000,"total_receive_price":618636,"total_weight":1000,"total_discount":0,"courier_discount":0}}`
+	tapinBodyRegisterOK     = `{"returns":{"status":20,"message":"موفق"},"entries":{"uuid":"3fa85f64-5717-4562-b3fc-2c963f66afa6","status":0,"contract_code":"ba219299518ir","contract_id":123456}}`
+	tapinBodyPostRegisterOK = `{"returns":{"status":200,"message":"عملیات با موفقیت انجام شد."},"entries":{"barcode":"21242000512705555221","id":"ebb7b63d-9eaf-4b7d-af7b-5235bcd428e6","order_id":16013,"status":0,"total_price":870628}}`
+	tapinBodyOptionsOK      = `{"returns":{"status":20,"message":"موفق"},"entries":{}}`
+	tapinBody332            = `{"returns":{"status":332,"message":"توکن مورد نظر یافت نشد."},"entries":null}`
+	tapinBody337            = `{"returns":{"status":337,"message":"دسترسی غیرمجاز"},"entries":null}`
+	tapinBody338            = `{"returns":{"status":338,"message":"شما هیچ فروشگاه فعالی را انتخاب نکرده اید."},"entries":null}`
+	tapinBody30129          = `{"returns":{"status":30129,"message":"فروشگاه شما دسترسی استفاده از این سرویس را ندارد. جهت فعال سازی با پشتیبانی تماس حاصل فرمایید."},"entries":null}`
 )
 
 func newTapinMock(t *testing.T) *tapinMock {
@@ -98,6 +99,11 @@ func newTapinMock(t *testing.T) *tapinMock {
 				t.Error("Post credential check altered the supplied authorization value")
 			}
 			fmt.Fprint(w, `{"returns":{"status":200},"entries":{"list":[{"pk":4,"title":"Fixture box","length":30,"width":20,"height":20}],"count":1,"page":1,"total_count":1}}`)
+		case r.URL.Path == "/api/v2/public/order/post/register/":
+			if r.Header.Get("Authorization") != "jwt fixture-post-token" {
+				t.Error("Post registration altered the supplied authorization value")
+			}
+			fmt.Fprint(w, tapinBodyPostRegisterOK)
 		case strings.HasSuffix(r.URL.Path, "/check-price/"):
 			fmt.Fprint(w, tapinBodyCheckPriceOK)
 		case strings.HasSuffix(r.URL.Path, "/register/"):
@@ -1235,17 +1241,21 @@ func TestTapinRegistrationOverweightRejectedBeforeUpstream(t *testing.T) {
 	}
 }
 
-func TestTapinRegistrationPostStaysStub(t *testing.T) {
+func TestTapinRegistrationPostUsesPostContractAndPersistsTracking(t *testing.T) {
 	rp := tapinTestSetup(t)
 	mock := newTapinMock(t)
 	tapinSeedOrder(t, rp, "ord-t6", "p-tapin", 1, 2000000)
 
 	out := submitShippingViaTapin(context.Background(), "sup-tapin", "ord-t6", "post", "", "actor-1", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo)
-	if out.Status != http.StatusNotImplemented {
-		t.Fatalf("outcome status = %d, want 501 (Post contract not captured) (%v)", out.Status, out.Body)
+	if out.Status != http.StatusOK || out.Body["carrier"] != "tapin-post" || out.Body["trackingNumber"] != "21242000512705555221" {
+		t.Fatalf("outcome = %d %v, want successful Post registration", out.Status, out.Body)
 	}
-	if calls := mock.calls("/register/"); len(calls) != 0 {
-		t.Fatalf("post must not call upstream, got %d calls", len(calls))
+	if calls := mock.calls("/api/v2/public/order/post/register/"); len(calls) != 1 {
+		t.Fatalf("post registration calls = %d, want 1", len(calls))
+	}
+	post := mock.calls("/api/v2/public/order/post/register/")[0]
+	if post["register_type"] != float64(2) || post["box_id"] != float64(4) || post["packet_type"] != float64(2) || post["manual_id"] == "" {
+		t.Fatalf("unexpected Post payload = %#v", post)
 	}
 }
 

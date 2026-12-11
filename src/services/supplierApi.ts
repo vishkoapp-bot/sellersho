@@ -546,6 +546,7 @@ export const supplierApi = {
     method: 'POST', auth: true, body: JSON.stringify(service ? { service } : {}), signal,
   }),
   getTapinBoxes: () => apiRequest<{ success: boolean; boxes: TapinBoxDto[]; defaultBoxId: string }>('/supplier/tapin/boxes', { method: 'GET', auth: true }),
+  getTapinPostBoxes: () => apiRequest<{ success: boolean; boxes: TapinBoxDto[]; defaultBoxId: string }>('/supplier/tapin/post-boxes', { method: 'GET', auth: true }),
   getTapinLabel: (shipmentId: string) => apiRequest<Blob>(`/supplier/shipments/${encodeURIComponent(shipmentId)}/tapin-label`, { auth: true, responseType: 'blob' }),
   acceptOrder: (orderId: string) => apiRequest<{ success: boolean; status: string }>(`/supplier/orders/${encodeURIComponent(orderId)}/accept`, { method: 'POST', auth: true, body: JSON.stringify({}) }),
   getWarehouseOrders: (page = 1, pageSize = 20, work = 'all') => apiRequest<{ success: boolean; orders: SupplierWarehouseOrderDto[]; total: number; page: number; pageSize: number }>(`/supplier/warehouse-orders?page=${page}&pageSize=${pageSize}${work === 'all' ? '' : '&work=' + encodeURIComponent(work)}`, { method: 'GET', auth: true }),

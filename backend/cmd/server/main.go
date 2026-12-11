@@ -1833,6 +1833,9 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/supplier/tapin/boxes", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
 		supplierHandlers.HandleTapinBoxes(w, r)
 	}))
+	mux.HandleFunc("/api/v1/supplier/tapin/post-boxes", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
+		supplierHandlers.HandleTapinPostBoxes(w, r)
+	}))
 	mux.HandleFunc("/api/v1/supplier/tapin/test", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
 		supplierHandlers.HandleTapinTest(w, r)
 	}))

@@ -7,8 +7,9 @@ package main
 // contracts are captured verbatim in
 // ~/workspace/tapin-spec/tapin-contract-capture.md.
 //
-// The shipment submission and parcel label paths are implemented for Tipax.
-// The separate read-only Post catalogue does not register shipments.
+// The shipment submission and parcel-label paths support Tipax. Post order
+// registration uses Tapin's separate Post contract; Post label retrieval is
+// intentionally still isolated until Tapin exposes that contract.
 
 import (
 	"bytes"
@@ -16,7 +17,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/drup/platform/internal/auth"
@@ -215,6 +218,27 @@ func splitReceiverName(full string) (first, last string) {
 	return parts[0], strings.Join(parts[1:], " ")
 }
 
+// selectPostBoxID validates the UI's requested/local default against the
+// provider-owned Post catalogue. Local box ids are not silently treated as
+// provider ids: a stale or mismatched selection fails closed before a parcel
+// can be registered with the wrong dimensions.
+func selectPostBoxID(requested, fallback string, boxes []tapin.PostPackingBox) (int, error) {
+	candidate := strings.TrimSpace(requested)
+	if candidate == "" {
+		candidate = strings.TrimSpace(fallback)
+	}
+	id, err := strconv.Atoi(candidate)
+	if err != nil || id <= 0 {
+		return 0, errors.New("tapin: valid Post packing box is required")
+	}
+	for _, box := range boxes {
+		if box.ID == id {
+			return id, nil
+		}
+	}
+	return 0, fmt.Errorf("tapin: Post packing box %d is not in provider catalogue", id)
+}
+
 // submitShippingViaTapin registers the supplier's Tipax shipment and records
 // its provider tracking code through the same shipping states as manual entry.
 //
@@ -238,14 +262,7 @@ func submitShippingViaTapin(
 	prepare ...bool,
 ) tapinSubmitOutcome {
 	prepareOnly := len(prepare) > 0 && prepare[0]
-	if service == "post" {
-		// Postal registration uses a separate Tapin API contract.
-		return tapinOutcome(http.StatusNotImplemented, map[string]interface{}{
-			"error":  "not_implemented",
-			"detail": "ثبت مرسوله با پست تاپین در سلرشو فعلاً فعال نیست. سرویس موجود برای ثبت با تاپین، تیپاکس است.",
-		})
-	}
-	if service != "tipax" {
+	if service != "tipax" && service != "post" {
 		return tapinOutcome(http.StatusBadRequest, map[string]interface{}{
 			"error": "سرویس تاپین نامعتبر است.",
 		})
@@ -302,6 +319,12 @@ func submitShippingViaTapin(
 	}
 	if !ok {
 		return tapinOutcome(http.StatusBadRequest, map[string]interface{}{"error": tapinMsgDestUnmapped})
+	}
+	if service == "post" {
+		return submitShippingViaPost(ctx, supplierID, orderID, requestedBoxID, actorUserID, prepareOnly,
+			creds, order.OrderNumber, order.CustomerFullName, order.CustomerPhone,
+			order.CustomerAddress, order.CustomerPostalCode, state, lines,
+			destProvinceID, destCityID, shipmentRepo, orderRepo, tapinRepo)
 	}
 	// A single provider parcel has one persisted pickup identity. Unknown or
 	// multi-pickup historical purchases require explicit fulfillment recovery.
@@ -474,6 +497,161 @@ func submitShippingViaTapin(
 		"tapin": map[string]interface{}{
 			"service": service, "boxId": boxID, "trackingNumber": res.ContractCode,
 		},
+	})
+}
+
+// submitShippingViaPost registers one supplier parcel through Tapin's Post
+// contract. Post and Tipax deliberately have separate payload builders: their
+// authentication, acknowledgement status and packing-box identifiers differ.
+// The same local shipment guard/state machine is used so a timeout can never
+// silently create a duplicate provider order.
+func submitShippingViaPost(
+	ctx context.Context,
+	supplierID, orderID, requestedBoxID, actorUserID string,
+	prepareOnly bool,
+	creds repository.SupplierTapinCredentials,
+	orderNumber, fullName, phone, address, postalCode string,
+	state *repository.ShipmentTapinState,
+	lines []repository.SupplierOrderLine,
+	destProvinceID, destCityID int,
+	shipmentRepo *repository.SupplierShipmentRepository,
+	orderRepo *repository.OrderRepository,
+	tapinRepo *repository.TapinRepository,
+) tapinSubmitOutcome {
+	_ = orderRepo // kept in the signature for parity with the Tipax path
+	goods := make([]shippingQuoteLine, len(lines))
+	for i, line := range lines {
+		goods[i] = shippingQuoteLine{Quantity: line.Quantity, WeightG: line.WeightGrams, UnitPriceToman: line.FinalUnitPrice}
+	}
+	products, goodsWeight, _, goodsErr := checkedTapinGoods(goods)
+	if goodsErr != nil || goodsWeight < 50 || goodsWeight > 30000 {
+		return tapinOutcome(http.StatusUnprocessableEntity, map[string]interface{}{
+			"code":  "tapin_invalid_goods",
+			"error": "وزن، تعداد یا مبلغ یکی از اقلام برای ثبت مرسوله معتبر نیست. وزن مرسولهٔ پست باید بین ۵۰ گرم تا ۳۰ کیلوگرم باشد.",
+		})
+	}
+	postProducts := make([]tapin.PostProduct, len(lines))
+	for i, line := range lines {
+		products[i].Title = strings.TrimSpace(line.Title + " " + line.VariantName + " " + line.VariantSPNC)
+		postProducts[i] = tapin.PostProduct{
+			Count:    products[i].Count,
+			Discount: products[i].DiscountPerCount,
+			Price:    products[i].AmountPerCount,
+			Title:    products[i].Title,
+			Weight:   products[i].WeightPerCount,
+		}
+	}
+
+	// Post's box id is the provider's pk, not the local Tipax catalogue id.
+	// Fetch the provider catalogue for every registration and fail closed if a
+	// stale local selection/default would otherwise send the wrong dimensions.
+	providerBoxes, err := newTapinClient().PostPackingBoxes(ctx, creds.Token, creds.ShopID)
+	if err != nil {
+		if errors.Is(err, dependencybudget.ErrOverloaded) {
+			return tapinOutcome(http.StatusServiceUnavailable, map[string]interface{}{
+				"error": "سرویس جعبه‌های پست تاپین موقتاً شلوغ است؛ کمی بعد دوباره تلاش کنید.", "retryable": true,
+			})
+		}
+		var ue *tapin.UpstreamError
+		if errors.As(err, &ue) {
+			return tapinOutcome(http.StatusBadGateway, map[string]interface{}{
+				"error": ue.Message, "tapinError": true, "providerCode": ue.Status,
+			})
+		}
+		return tapinOutcome(http.StatusBadGateway, map[string]interface{}{
+			"error": "فهرست جعبه‌های پست تاپین دریافت نشد؛ دوباره تلاش کنید.", "retryable": true,
+		})
+	}
+	fallbackBoxID := tapinRepo.DefaultBoxID(ctx)
+	boxID, err := selectPostBoxID(requestedBoxID, fallbackBoxID, providerBoxes)
+	if err != nil {
+		return tapinOutcome(http.StatusBadRequest, map[string]interface{}{
+			"error": "جعبهٔ انتخاب‌شده در فهرست رسمی جعبه‌های پست تاپین وجود ندارد؛ فهرست جعبه‌ها را به‌روزرسانی کنید.",
+		})
+	}
+
+	attempt := repository.TapinRegisterAttempt{
+		ShopID: creds.ShopID, Reference: orderNumber + "-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16],
+		BoxID: strconv.Itoa(boxID), PrepareOnly: prepareOnly,
+	}
+	firstName, lastName := splitReceiverName(fullName)
+	req := tapin.PostRegisterRequest{
+		RegisterType:   2, // ready-to-send; local prepare mode controls the next state
+		ShopID:         creds.ShopID,
+		Address:        address,
+		CityCode:       destCityID,
+		ProvinceCode:   destProvinceID,
+		EmployeeCode:   -1,
+		FirstName:      firstName,
+		LastName:       lastName,
+		Mobile:         phone,
+		PostalCode:     postalCode,
+		PayType:        1, // online / already paid by the customer
+		OrderType:      1, // first class
+		BoxID:          boxID,
+		PacketType:     2, // package
+		PrePaidPrice:   0,
+		PackagingPrice: 0,
+		PackageWeight:  int(goodsWeight),
+		ManualID:       attempt.Reference,
+		HasInsurance:   true,
+		ContentType:    1, // normal goods
+		Products:       postProducts,
+	}
+	if err := tapinRepo.MarkTapinRegisterAttempted(ctx, state.ID, attempt); err != nil {
+		if errors.Is(err, repository.ErrTapinAttemptConflict) {
+			return tapinRegistrationUnresolved(http.StatusConflict)
+		}
+		return tapinOutcome(http.StatusInternalServerError, map[string]interface{}{"error": "Internal server error"})
+	}
+	res, callErr := newTapinClient().PostRegisterOrder(ctx, creds.Token, req)
+	if callErr != nil {
+		if errors.Is(callErr, dependencybudget.ErrOverloaded) {
+			if err := tapinRepo.ClearTapinRegisterAttempted(ctx, state.ID); err != nil {
+				return tapinRegistrationUnresolved(http.StatusServiceUnavailable)
+			}
+			return tapinOutcome(http.StatusServiceUnavailable, map[string]interface{}{
+				"error": "سرویس ثبت مرسولهٔ پست تاپین موقتاً شلوغ است؛ کمی بعد دوباره تلاش کنید.", "retryable": true,
+			})
+		}
+		var ue *tapin.UpstreamError
+		if errors.As(callErr, &ue) {
+			// An acknowledged Post envelope is a definite business rejection,
+			// so the local guard can safely be cleared for a corrected retry.
+			if err := tapinRepo.ClearTapinRegisterAttempted(ctx, state.ID); err != nil {
+				return tapinRegistrationUnresolved(http.StatusBadGateway)
+			}
+			return tapinOutcome(http.StatusBadGateway, map[string]interface{}{
+				"error": ue.Message, "tapinError": true, "providerCode": ue.Status,
+			})
+		}
+		// A transport/undecodable response has an unknown outcome. Keep the
+		// guard stamped and require reconciliation rather than double-registering.
+		return tapinRegistrationUnresolved(http.StatusBadGateway)
+	}
+
+	registration := repository.TapinRegistration{
+		Service: "post", BoxID: strconv.Itoa(boxID), Status: res.Status, Attempt: &attempt,
+	}
+	carrier := "tapin-post"
+	next := "shipped"
+	var saveErr error
+	if prepareOnly {
+		next = "ready"
+		saveErr = shipmentRepo.PrepareShipping(ctx, supplierID, state.ID, carrier, res.Barcode, actorUserID, &registration)
+	} else {
+		saveErr = shipmentRepo.SubmitTapinShipping(ctx, supplierID, state.ID, res.Barcode, actorUserID, registration)
+	}
+	if saveErr != nil {
+		return tapinOutcome(http.StatusConflict, map[string]interface{}{
+			"error": "مرسوله در پست تاپین ثبت شد اما ثبت محلی آن کامل نشد؛ کد رهگیری را نگه دارید و با پشتیبانی در میان بگذارید.",
+			"tapin": map[string]interface{}{"service": "post", "boxId": strconv.Itoa(boxID), "trackingNumber": res.Barcode},
+		})
+	}
+	return tapinOutcome(http.StatusOK, map[string]interface{}{
+		"success": true, "message": "مرسوله در پست تاپین ثبت شد و کد رهگیری صادر شد.",
+		"carrier": carrier, "trackingNumber": res.Barcode, "status": next,
+		"tapin": map[string]interface{}{"service": "post", "boxId": strconv.Itoa(boxID), "trackingNumber": res.Barcode},
 	})
 }
 

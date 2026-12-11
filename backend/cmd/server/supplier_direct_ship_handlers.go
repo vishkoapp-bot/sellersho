@@ -685,7 +685,7 @@ func handleSupplierSubmitShipping(
 		if service == "" {
 			t01WriteJSON(w, http.StatusBadRequest, map[string]string{
 				"code":  "tapin_service_required",
-				"error": "سرویس ارسال تاپین را مشخص کنید. تیپاکس برای ثبت مرسوله در دسترس است.",
+				"error": "سرویس ارسال تاپین را مشخص کنید؛ پست یا تیپاکس را انتخاب کنید.",
 			})
 			return
 		}

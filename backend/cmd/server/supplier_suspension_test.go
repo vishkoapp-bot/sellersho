@@ -678,7 +678,22 @@ func TestSupplierSuspensionOrderGate(t *testing.T) {
 				QuoteID string `json:"quoteId"`
 			}
 			if qrec.Code != http.StatusOK || json.Unmarshal(qrec.Body.Bytes(), &quote) != nil || quote.QuoteID == "" {
-				t.Fatalf("active cart quote: %d %s", qrec.Code, qrec.Body.String())
+				var diagnostic string
+				_ = db.QueryRow(`
+					SELECT COALESCE(json_agg(json_build_object(
+						'id', p.id, 'schemaVersion', p.schema_version, 'productType', p.product_type,
+						'fulfillment', p.fulfillment_method,
+						'variants', (SELECT COUNT(*) FROM product_variants v WHERE v.product_id=p.id),
+						'lots', (SELECT COALESCE(json_agg(json_build_object(
+							'quantity', b.quantity, 'status', b.status, 'locationType', b.location_type,
+							'locationKey', b.location_key, 'warehouseId', b.warehouse_id,
+							'supplierWarehouseId', b.supplier_warehouse_id)), '[]'::json)
+							FROM inventory_balances b WHERE b.product_id=p.id),
+						'warehouses', (SELECT COALESCE(json_agg(json_build_object('id', w.id, 'active', w.is_active)), '[]'::json)
+							FROM warehouses w WHERE w.id='wh-suspension')
+					)), '[]'::json)::text
+					FROM products p WHERE p.id IN ('prod-a1','prod-b1')`).Scan(&diagnostic)
+				t.Fatalf("active cart quote: %d %s; fixture=%s", qrec.Code, qrec.Body.String(), diagnostic)
 			}
 			payload["shippingQuoteId"] = quote.QuoteID
 			raw, err := json.Marshal(payload)

@@ -2333,17 +2333,33 @@ func run(signalCtx context.Context) (result error) {
 	// Fix69 (W-ROUTES) R4: POST /api/v1/admin/payments/<id>/refund
 	// (live: AdminDashboardView-MERGED.js refundPayment).
 	mux.HandleFunc("/api/v1/admin/payments/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { wr69AdminPayments(w, r, db.DB) }))
-	mux.HandleFunc("/api/v1/admin/customer-withdrawals", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
+	// Finance operators need to see the withdrawal queue in order to pay
+	// approved requests. Review remains admin-only; the paid transition below
+	// is explicitly gated by the same finance role set as settlements.
+	mux.HandleFunc("/api/v1/admin/customer-withdrawals", RequireRoles(jwtService, financeRoles...)(func(w http.ResponseWriter, r *http.Request) {
 		handleT01AdminCustomerWithdrawals(w, r, db.DB)
 	}))
-	mux.HandleFunc("/api/v1/admin/customer-withdrawals/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/admin/customer-withdrawals/", func(w http.ResponseWriter, r *http.Request) {
 		sub := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/customer-withdrawals/")
 		if strings.HasSuffix(sub, "/review") {
-			handleT01AdminCustomerWithdrawalReview(w, r, db.DB, strings.TrimSuffix(sub, "/review"))
+			RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
+				handleT01AdminCustomerWithdrawalReview(w, r, db.DB, strings.TrimSuffix(sub, "/review"))
+			})(w, r)
+			return
+		}
+		if strings.HasSuffix(sub, "/confirm-transfer") {
+			id := strings.TrimSuffix(sub, "/confirm-transfer")
+			if id == "" || strings.Contains(id, "/") {
+				http.NotFound(w, r)
+				return
+			}
+			RequireRoles(jwtService, financeRoles...)(func(w http.ResponseWriter, r *http.Request) {
+				handleT01AdminCustomerWithdrawalConfirmTransfer(w, r, id, finRepo)
+			})(w, r)
 			return
 		}
 		http.NotFound(w, r)
-	}))
+	})
 	mux.HandleFunc("/api/v1/admin/newsletter/subscribers", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminNewsletterSubscribers(w, r, db.DB) }))
 	// D1 (Batch 4a): read-only list of failed PSP callback retries.
 	mux.HandleFunc("/api/v1/admin/callback-retries", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminCallbackRetries(w, r, db.DB) }))

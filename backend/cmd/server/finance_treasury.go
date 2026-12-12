@@ -688,11 +688,11 @@ func computeTreasuryCashPosition(ctx context.Context, q repository.TreasuryQueri
 	pos.PlatformEarned = platformEarned
 	pos.SellerInFlight = sellerInFlight
 	pos.SupplierInFlight = supplierInFlight
-	// D-06: no writer in the tree produces a paid customer withdrawal
-	// (transfer confirmation + ledger debit is a separate follow-up).
-	// Approved requests are holds inside the wallet-balance liability;
-	// the missing completion path is exposed, not hidden.
-	pos.CustomerPayoutCompletion = "not_implemented"
+	// D-06: paid customer withdrawals now have one explicit writer:
+	// finance/admin manual-transfer confirmation. The writer consumes the
+	// wallet hold and this projection counts the resulting paid row as cash
+	// outflow. A bank/PSP adapter is intentionally still not implied.
+	pos.CustomerPayoutCompletion = "manual_transfer_confirmation"
 	if reconciliationRequired {
 		pos.Note = "Unverified provider cash — reconcile provider/bank evidence before asserting safe-to-spend (FIN-008)."
 	}

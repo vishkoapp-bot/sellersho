@@ -1233,8 +1233,9 @@ func handleT01AdminCustomerWithdrawalReview(w http.ResponseWriter, r *http.Reque
 			writeInternalError(w, err)
 			return
 		}
-		// TODO: the paid transition (transfer confirmation + ledger
-		// debit) is a separate step; approval alone writes no journal
+		// Approval alone writes no journal or wallet debit. Finance completes
+		// the lifecycle through POST /admin/customer-withdrawals/{id}/
+		// confirm-transfer after verifying the manual transfer reference
 		// (migration 202610200002 §3.4, D32).
 	}
 	if err := tx.Commit(); err != nil {

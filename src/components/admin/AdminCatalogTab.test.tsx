@@ -88,7 +88,7 @@ test('D2 dedupe, stale-while-revalidate, focus debounce and timeout error', { ti
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const address = server.address(); assert.ok(address && typeof address === 'object');
-  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox', `--explicitly-allowed-ports=${address.port}`] });
   const text = async (page: Page) => await page.$eval('#root', (e) => e.textContent || '');
   const clickRefresh = async (page: Page) => {
     await page.evaluate(() => {
@@ -259,7 +259,7 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   assert.ok(address && typeof address === 'object');
-  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox', `--explicitly-allowed-ports=${address.port}`] });
   try {
     const page = await browser.newPage();
     await page.setViewport({ width: 320, height: 568, isMobile: true, hasTouch: true });

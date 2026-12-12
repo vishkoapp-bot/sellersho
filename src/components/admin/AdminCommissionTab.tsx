@@ -7,6 +7,7 @@ import { adminApi, AdminPriceIncreaseDto } from '../../services/adminApi';
 import { isMockMode } from '../../services/apiClient';
 import { Sparkline } from '../finance/Sparkline';
 import { mockSuppliers } from '../../data/suppliers';
+import { AdminContractsEditor } from './AdminContractsEditor';
 import { DollarSign, Save, CheckCircle2, ShieldCheck, Sliders, Plus, Trash2, Building2, Package, Search, Sparkles, Gift, Tag, X, TrendingUp } from 'lucide-react';
 
 export const AdminCommissionTab: React.FC = () => {
@@ -544,11 +545,12 @@ export const AdminCommissionTab: React.FC = () => {
       </div>
 
 
-      </> : (
+      </> : (<>
+        <AdminContractsEditor />
         <p className="rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-700">
-          تغییر قواعد سراسری سود و انتساب، مدیریت پروموشن‌های تأمین‌کنندگان و ویرایش قراردادها در این بخش در دسترس نیست.
+          تغییر قواعد سراسری سود و انتساب و مدیریت پروموشن‌های تأمین‌کنندگان در این بخش در دسترس نیست.
         </p>
-      )}
+      </>)}
     </div>
   );
 };

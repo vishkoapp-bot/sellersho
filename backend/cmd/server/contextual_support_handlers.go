@@ -12,6 +12,7 @@ import (
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/repository"
+	"github.com/google/uuid"
 )
 
 func handleSupplierTickets(w http.ResponseWriter, r *http.Request, stores *repository.StoreRepository, suppliers *repository.SupplierRepository) {
@@ -170,6 +171,23 @@ func writeSupportError(w http.ResponseWriter, err error) {
 	}
 }
 
+type staffSupportMessage struct {
+	ID          string    `json:"id"`
+	Body        string    `json:"body"`
+	IsInternal  bool      `json:"isInternal"`
+	IsRequester bool      `json:"isRequester"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+func validStaffSupportStatus(status string) bool {
+	switch status {
+	case "open", "assigned", "pending", "resolved", "closed":
+		return true
+	default:
+		return false
+	}
+}
+
 func handleAdminSupportTicket(w http.ResponseWriter, r *http.Request, db *sql.DB, id string) {
 	if id == "" || len(id) > 50 || strings.Contains(id, "/") {
 		http.NotFound(w, r)
@@ -182,6 +200,23 @@ func handleAdminSupportTicket(w http.ResponseWriter, r *http.Request, db *sql.DB
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
+		opts, err := parseListPage(r)
+		if err != nil {
+			writeSupportError(w, repository.ErrStoreInput)
+			return
+		}
+		limit := min(opts.Limit, 50)
+		var before *time.Time
+		var beforeID uuid.UUID
+		if opts.Cursor != "" {
+			date, messageID, err := repository.DecodeCreatedAtCursor(opts.Cursor)
+			parsedID, idErr := uuid.Parse(messageID)
+			if err != nil || idErr != nil {
+				t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "صفحهٔ گفت‌وگو معتبر نیست."})
+				return
+			}
+			before, beforeID = &date, parsedID
+		}
 		var requester, status string
 		if err := db.QueryRowContext(ctx, `SELECT COALESCE(requester_user_id::text,''),status FROM support_tickets
 			WHERE id=$1 AND (NOT $2 OR section='finance')`, id, supportStaffFinanceOnly(r)).Scan(&requester, &status); err != nil {
@@ -189,22 +224,16 @@ func handleAdminSupportTicket(w http.ResponseWriter, r *http.Request, db *sql.DB
 			return
 		}
 		rows, err := db.QueryContext(ctx, `SELECT id,COALESCE(author_user_id::text,''),body,is_internal,created_at
-			FROM support_ticket_messages WHERE ticket_id=$1 ORDER BY created_at DESC,id DESC LIMIT 50`, id)
+			FROM support_ticket_messages WHERE ticket_id=$1 AND ($2::timestamptz IS NULL OR (created_at,id) < ($2,$3))
+			ORDER BY created_at DESC,id DESC LIMIT $4`, id, before, beforeID, limit+1)
 		if err != nil {
 			writeInternalError(w, err)
 			return
 		}
 		defer rows.Close()
-		type message struct {
-			ID          string    `json:"id"`
-			Body        string    `json:"body"`
-			IsInternal  bool      `json:"isInternal"`
-			IsRequester bool      `json:"isRequester"`
-			CreatedAt   time.Time `json:"createdAt"`
-		}
-		messages := []message{}
+		messages := []staffSupportMessage{}
 		for rows.Next() {
-			var m message
+			var m staffSupportMessage
 			var author string
 			if err := rows.Scan(&m.ID, &author, &m.Body, &m.IsInternal, &m.CreatedAt); err != nil {
 				writeInternalError(w, err)
@@ -217,8 +246,14 @@ func handleAdminSupportTicket(w http.ResponseWriter, r *http.Request, db *sql.DB
 			writeInternalError(w, err)
 			return
 		}
+		nextCursor := ""
+		if len(messages) > limit {
+			messages = messages[:limit]
+			last := messages[len(messages)-1]
+			nextCursor = repository.EncodeCreatedAtCursor(last.CreatedAt, last.ID)
+		}
 		slices.Reverse(messages)
-		t01WriteJSON(w, http.StatusOK, map[string]any{"messages": messages, "status": status})
+		t01WriteJSON(w, http.StatusOK, map[string]any{"messages": messages, "status": status, "hasMore": nextCursor != "", "nextCursor": nextCursor})
 	case http.MethodPatch:
 		var input struct {
 			Status string `json:"status"`
@@ -226,19 +261,18 @@ func handleAdminSupportTicket(w http.ResponseWriter, r *http.Request, db *sql.DB
 		if !decodeSupportJSON(w, r, &input) {
 			return
 		}
-		switch input.Status {
-		case "open", "assigned", "pending", "resolved", "closed":
-		default:
+		if !validStaffSupportStatus(input.Status) {
 			writeSupportError(w, repository.ErrStoreInput)
 			return
 		}
 		var status string
+		var updatedAt time.Time
 		if err := db.QueryRowContext(ctx, `UPDATE support_tickets SET status=$2,updated_at=NOW()
-			WHERE id=$1 AND (NOT $3 OR section='finance') RETURNING status`, id, input.Status, supportStaffFinanceOnly(r)).Scan(&status); err != nil {
+			WHERE id=$1 AND (NOT $3 OR section='finance') RETURNING status,updated_at`, id, input.Status, supportStaffFinanceOnly(r)).Scan(&status, &updatedAt); err != nil {
 			writeSupportError(w, err)
 			return
 		}
-		t01WriteJSON(w, http.StatusOK, map[string]string{"status": status})
+		t01WriteJSON(w, http.StatusOK, map[string]any{"status": status, "updatedAt": updatedAt})
 	default:
 		writeMethodNotAllowed(w)
 	}

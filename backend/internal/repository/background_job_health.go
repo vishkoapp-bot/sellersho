@@ -35,6 +35,7 @@ func BackgroundJobHealth(ctx context.Context, db *sql.DB) ([]JobHealth, error) {
 		period, timeout time.Duration
 	}{
 		{"unpaid-order-expiry", 5 * time.Second, 3 * time.Second}, {"ad-cleanup", 10 * time.Second, 2 * time.Second},
+		{ViewDedupeCleanupJob, ViewDedupeCleanupPeriod, ViewDedupeCleanupTimeout},
 		{"qc-response-deadline", 30 * time.Second, 2 * time.Second}, {"supplier-sla", 30 * time.Second, 3 * time.Second},
 		{"delivery-lock-releaser", time.Minute, 10 * time.Second}, {"monthly-settlement", time.Minute, 4 * time.Second},
 		// FIN-013: the refund reconciler joins the panel. Its Stale
@@ -76,7 +77,7 @@ func jobBacklog(ctx context.Context, db *sql.DB, h *JobHealth) error {
 	var ready, review string
 	switch h.Job {
 	case "unpaid-order-expiry":
-		eligible := ` FROM orders o WHERE payment_status='pending' AND status IN ('pending','processing') AND NOT inventory_captured`
+		eligible := ` FROM orders o WHERE ` + unpaidOrderEligibility
 		ready = `SELECT payment_expires_at AS due` + eligible + ` AND payment_expires_at<=NOW() AND NOT EXISTS(SELECT 1 FROM order_expiry_review_state r WHERE r.order_id=o.id AND r.next_retry_at>clock_timestamp()) ORDER BY payment_expires_at LIMIT 1001`
 		review = `SELECT 1` + eligible + ` AND (payment_expires_at IS NULL OR EXISTS(SELECT 1 FROM order_expiry_review_state r WHERE r.order_id=o.id AND r.next_retry_at>clock_timestamp())) LIMIT 1001`
 	case "qc-response-deadline":
@@ -93,6 +94,9 @@ func jobBacklog(ctx context.Context, db *sql.DB, h *JobHealth) error {
 		review = `SELECT 1 FROM background_job_candidate_retry r JOIN suppliers s ON s.id=r.candidate WHERE r.job='supplier-sla' AND r.next_retry_at>clock_timestamp() LIMIT 1001`
 	case "ad-cleanup":
 		ready = `SELECT due FROM (SELECT bucket+INTERVAL '10 minutes' AS due FROM ad_request_limits WHERE bucket<NOW()-INTERVAL '10 minutes' UNION ALL SELECT expires_at+INTERVAL '1 hour' AS due FROM ad_fraud_keys WHERE expires_at<NOW()-INTERVAL '1 hour')q ORDER BY due LIMIT 1001`
+	case ViewDedupeCleanupJob:
+		ready = `SELECT ((day + 3)::timestamp AT TIME ZONE 'Asia/Tehran') AS due FROM view_dedupe_daily
+			WHERE day < (NOW() AT TIME ZONE 'Asia/Tehran')::date - 2 ORDER BY day LIMIT 1001`
 	case "refund-reconciliation":
 		// FIN-013: ready work is the unknown-outcome queue itself
 		// (stored status 'unknown', oldest first). Review work is an
@@ -114,7 +118,7 @@ func jobBacklog(ctx context.Context, db *sql.DB, h *JobHealth) error {
 		}
 	}
 	if h.Job == "unpaid-order-expiry" {
-		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT 1 FROM background_job_candidate_retry b JOIN orders o ON o.id=b.candidate WHERE b.job='unpaid-order-expiry' AND b.reason='transient' AND b.next_retry_at>clock_timestamp() AND o.payment_status='pending' AND o.status IN ('pending','processing') AND NOT o.inventory_captured AND o.payment_expires_at<=NOW() AND NOT EXISTS(SELECT 1 FROM order_expiry_review_state r WHERE r.order_id=o.id AND r.next_retry_at>clock_timestamp()) LIMIT 1001)q`).Scan(&h.AutomaticRetry); err != nil {
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT 1 FROM background_job_candidate_retry b JOIN orders o ON o.id=b.candidate WHERE b.job='unpaid-order-expiry' AND b.reason='transient' AND b.next_retry_at>clock_timestamp() AND `+unpaidOrderEligibility+` AND o.payment_expires_at<=NOW() AND NOT EXISTS(SELECT 1 FROM order_expiry_review_state r WHERE r.order_id=o.id AND r.next_retry_at>clock_timestamp()) LIMIT 1001)q`).Scan(&h.AutomaticRetry); err != nil {
 			return err
 		}
 	}

@@ -18,6 +18,7 @@ import { Footer } from './components/Footer';
 import { SellerOnboardingProvider } from './context/SellerOnboardingContext';
 import { BottomNav } from './components/BottomNav';
 import { storeApi } from './services/storeApi';
+import { recordStorefrontView } from './services/storefrontViews';
 import { defaultPanelForUser, panelsForCapabilities, useAuth, type AuthenticatedPanel } from './context/AuthContext';
 
 import { NotFoundView } from './components/NotFoundView';
@@ -26,6 +27,7 @@ import { isMockMode } from './services/apiClient';
 import { RouteLoading } from './components/common/RouteLoading';
 
 const ProductDetailView = lazy(() => import('./components/views/ProductDetailView').then(module => ({ default: module.ProductDetailView })));
+const HomepagePreviewPage = lazy(() => import('./components/HomepagePreviewPage').then(module => ({ default: module.HomepagePreviewPage })));
 const CatalogView = lazy(() => import('./components/views/CatalogView').then(module => ({ default: module.CatalogView })));
 const CategoriesTreeView = lazy(() => import('./components/views/CategoriesTreeView').then(module => ({ default: module.CategoriesTreeView })));
 const CustomerProfileView = lazy(() => import('./components/views/CustomerProfileView').then(module => ({ default: module.CustomerProfileView })));
@@ -75,7 +77,7 @@ function CustomerAccountSignIn({ onBack, central }: { onBack: () => void; centra
   return (
     <main dir="rtl" className={central ? "min-h-dvh bg-[#f8f6ef]" : "min-h-dvh bg-[#f7f7fa]"}>
       <Suspense fallback={<RouteLoading label="در حال آماده‌سازی ورود…" screen />}>
-        <AuthModal isOpen central={central} disableAutoNavigate roleTitle="ورود به حساب کاربری"
+        <AuthModal isOpen central={central} standalone disableAutoNavigate roleTitle="ورود به حساب کاربری"
           onSuccess={() => { signedIn.current = true; }}
           onClose={() => { if (!signedIn.current) onBack(); }} />
       </Suspense>
@@ -119,6 +121,22 @@ export const AppContent: React.FC = () => {
   const [cartOpened, setCartOpened] = useState(false);
   useEffect(() => { if (isCartOpen) setCartOpened(true); }, [isCartOpen]);
 
+  const viewingProduct = activeView === 'product_detail' && !routeProductPending && !routeProductInvalid && !routeStoreInvalid && routeStoreResolved;
+  const viewingStorefront = activeView === 'seller_storefront' && storefrontResolved && !storefrontLoading &&
+    !storefrontInvalid && !storefrontSuspended && !storefrontUnsubscribeSlug;
+  const productViewId = viewingProduct ? currentProductDetail?.id : undefined;
+  const viewStoreSlug = (
+    (currentStore?.ownerType === 'central' && (activeView === 'customer' || activeView === 'catalog' || activeView === 'categories_tree')) ||
+    (currentStore?.ownerType === 'dropshipper' && viewingStorefront && currentStore.slug === storefrontSlug) ||
+    (productViewId && (routeStoreSlug ? currentStore?.slug === routeStoreSlug : currentStore?.ownerType === 'central'))
+  ) ? currentStore?.slug : undefined;
+  useEffect(() => {
+    if (viewStoreSlug) void recordStorefrontView(viewStoreSlug).catch(() => undefined);
+  }, [viewStoreSlug]);
+  useEffect(() => {
+    if (viewStoreSlug && productViewId) void recordStorefrontView(viewStoreSlug, productViewId).catch(() => undefined);
+  }, [viewStoreSlug, productViewId]);
+
   const customerAccountView = activeView === 'customer_profile' || activeView === 'customer_orders' || activeView === 'customer_wishlist';
   const protectedPanel = customerAccountView ? 'customer' : (Object.keys(workspaceLabels) as AuthenticatedPanel[])
     .find(panel => panel !== 'customer' && activeView === panel);
@@ -156,6 +174,7 @@ export const AppContent: React.FC = () => {
       adClickRecorded.current = true;
       void storeApi.recordSellerAdEvent(campaignId, 'click', adToken, productId || undefined).catch(() => {});
     }
+    if (activeView === 'product_detail') return;
     if (activeView === 'seller_storefront' && (!storefrontResolved || storefrontInvalid || storefrontSuspended)) return;
     if (routeStoreSlug && !routeStoreResolved) return;
     const product = products.find(item => item.id === productId);
@@ -488,6 +507,8 @@ export const App: React.FC = () => {
   if (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/panels') {
     return <Suspense fallback={<PanelLoading />}><PanelsPreview /></Suspense>;
   }
+  const previewHomepage = typeof window !== 'undefined' && window.parent !== window && window.location.pathname === '/'
+    && new URLSearchParams(window.location.search).get('homepagePreview') === '1';
 
   return (
     <AuthProvider>
@@ -499,7 +520,7 @@ export const App: React.FC = () => {
                 <WarehouseProvider>
                   <StoreProvider>
                     <ToastProvider>
-                      <AppContent />
+                      {previewHomepage ? <Suspense fallback={<StorePageLoading />}><HomepagePreviewPage /></Suspense> : <AppContent />}
                     </ToastProvider>
                   </StoreProvider>
                 </WarehouseProvider>

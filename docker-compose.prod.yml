@@ -126,6 +126,8 @@ services:
       # `:?` fails loudly instead of shipping an empty key.
       TAPIN_TOKEN_KEY: "${TAPIN_TOKEN_KEY:?required runtime secret}"
       TAPIN_TOKEN_PREVIOUS_KEY: "${TAPIN_TOKEN_PREVIOUS_KEY:-}"
+      TAPIN_PLATFORM_SHOP_ID: "${TAPIN_PLATFORM_SHOP_ID:-}"
+      TAPIN_PLATFORM_TOKEN: "${TAPIN_PLATFORM_TOKEN:-}"
       PSP_TERMINAL_ID: "${PSP_TERMINAL_ID:-}"
       PSP_API_KEY: "${PSP_API_KEY:-}"
       ALLOWED_ORIGINS: "http://46.249.98.190,https://46.249.98.190"

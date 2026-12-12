@@ -1,17 +1,19 @@
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { createServer, type ViteDevServer } from 'vite';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
+import { startBrowserFixture } from '../../scripts/fixtures/browser-fixture-server';
 
-let server: ViteDevServer; let browser: Browser; let url: string;
+let fixture: Awaited<ReturnType<typeof startBrowserFixture>>;
+let browser: Browser;
+let url: string;
 before(async () => {
-  server = await createServer({ configFile: false, logLevel: 'error', cacheDir: 'releases/.vite-order-identity-test', esbuild: { jsx: 'automatic' }, define: { 'import.meta.env.VITE_USE_MOCK': '"false"' }, optimizeDeps: { entries: ['scripts/fixtures/order-identity/index.html'] }, server: { host: '127.0.0.1', port: 0 } });
-  await server.listen(); url = `http://127.0.0.1:${(server.httpServer!.address() as any).port}/scripts/fixtures/order-identity/index.html`;
+  fixture = await startBrowserFixture('scripts/fixtures/order-identity/identity.tsx', { development: true });
+  url = fixture.url;
   const executablePath = process.env.CHROME_PATH || ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
   browser = await puppeteer.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
 });
-after(async () => { await browser?.close(); await server?.close(); });
+after(async () => { await browser?.close(); await fixture?.close(); });
 const login = async (page: Page, i: number) => {
   await page.evaluate(async i => { await (window as any).orderHarness.auth.loginWithOTP(`09${String(i).padStart(9, '0')}`, '1234'); }, i);
   await page.waitForFunction(i => (window as any).orderHarness.state().user === `account-${i}`, {}, i);
@@ -86,12 +88,43 @@ test('late A tracking result cannot be consumed by B', async () => {
   const context = await browser.createBrowserContext();
   try {
     const page = await context.newPage(); await page.goto(url); await page.waitForFunction(() => !!(window as any).orderHarness?.auth); await login(page, 0);
-    await page.evaluate(() => { const h = (window as any).orderHarness; h.late = h.orders.trackOrder('uncached-A'); });
+    await page.evaluate(() => { const h = (window as any).orderHarness; h.late = h.orders.trackOrder('uncached-A', { id: 'store-0', slug: 'store-0' }); });
     await page.waitForFunction(() => (window as any).orderHarness.pending() === 1); await login(page, 10);
     assert.equal(await page.evaluate(async () => { const h = (window as any).orderHarness; h.finish(0); return h.late; }), null);
     isolated(await state(page));
   } finally { await context.close(); }
 });
+test('a late list response cannot roll back a newer order status for the same account', async () => {
+  const context = await browser.createBrowserContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(url);
+    await page.waitForFunction(() => !!(window as any).orderHarness?.auth);
+    await login(page, 0);
+    await page.waitForFunction(() => (window as any).orderHarness.state().orders[0]?.status === 'processing');
+    await page.evaluate(() => {
+      const h = (window as any).orderHarness;
+      h.defer();
+      h.oldList = h.orders.fetchMyOrders();
+      h.confirm = h.orders.confirmOrderDelivery('order-0');
+    });
+    await page.waitForFunction(() => (window as any).orderHarness.pending() === 2);
+    await page.evaluate(async () => {
+      const h = (window as any).orderHarness;
+      h.finish(1);
+      await h.confirm;
+    });
+    await page.waitForFunction(() => (window as any).orderHarness.state().orders[0]?.status === 'delivered_confirmed');
+    const result = await page.evaluate(async () => {
+      const h = (window as any).orderHarness;
+      h.finish(0);
+      return h.oldList;
+    });
+    assert.equal(result[0].status, 'delivered_confirmed');
+    assert.equal((await state(page)).orders[0].status, 'delivered_confirmed');
+  } finally { await context.close(); }
+});
+
 test('server-owned order remains visible when recipient name and phone differ from account', async () => {
   const context = await browser.createBrowserContext();
   try {

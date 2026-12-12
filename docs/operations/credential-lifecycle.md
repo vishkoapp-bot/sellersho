@@ -65,8 +65,14 @@ re-deploying the SEC-01 binary, never restoring the old binary (it
 cannot read `enc:v1:` rows); the deploy backup's `postgres.dump` is
 the pre-boot plaintext-token source — see rotation plan §8. The
 202611180002 down file is NOT a rollback (it only clears comments).
-platform_settings.tapin_platform_token column still has no writer/reader
-(0 rows live); any future writer must use the same cipher.
+The admin warehouse Post box preview uses the optional server-managed
+`TAPIN_PLATFORM_SHOP_ID` and `TAPIN_PLATFORM_TOKEN` pair. Keep both in the
+restricted production environment and use the token's complete Tapin Post
+`Authorization` value. An existing nonempty runtime pair is preserved during
+deployment. If both variables are absent, the preview can use a complete
+`platform_settings` pair with an encrypted `tapin_platform_token`. Admin
+settings expose only the platform shop ID and local default box ID. A missing
+pair leaves the preview unavailable and does not affect shipping or checkout.
 Key rotation: deploy the new TAPIN_TOKEN_KEY with the old one as
 TAPIN_TOKEN_PREVIOUS_KEY (decryption fallback, dual-read); the startup
 pass re-encrypts every row to the new key; then drop

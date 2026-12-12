@@ -185,11 +185,72 @@ type t01Address struct {
 	IsDefault     bool    `json:"isDefault"`
 }
 
+type addressBookEntry struct {
+	Label         string `json:"label"`
+	ReceiverName  string `json:"receiverFullName"`
+	ReceiverPhone string `json:"receiverPhone"`
+	ProvinceName  string `json:"provinceName"`
+	CityName      string `json:"cityName"`
+	PostalCode    string `json:"postalCode"`
+	AddressDetail string `json:"addressDetail"`
+	IsDefault     bool   `json:"isDefault"`
+}
+
+func lockAddressBook(ctx context.Context, tx *sql.Tx, userID string) error {
+	// The account row exists even when the address book is empty. This lock
+	// serializes address writes without blocking foreign-key checks for orders.
+	var id string
+	return tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id = $1::uuid FOR NO KEY UPDATE`, userID).Scan(&id)
+}
+
+func saveCustomerAddress(ctx context.Context, db *sql.DB, userID string, address addressBookEntry, reuseExisting bool) (string, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	if err := lockAddressBook(ctx, tx, userID); err != nil {
+		return "", err
+	}
+
+	phone, postalCode := nullIfEmpty(address.ReceiverPhone), nullIfEmpty(address.PostalCode)
+	var id string
+	if reuseExisting {
+		err := tx.QueryRowContext(ctx, `SELECT id FROM user_addresses
+			WHERE user_id = $1::uuid AND receiver_full_name = $2 AND receiver_phone IS NOT DISTINCT FROM $3
+			AND province_name = $4 AND city_name = $5 AND postal_code IS NOT DISTINCT FROM $6 AND address_detail = $7
+			ORDER BY is_default DESC, created_at ASC, id ASC LIMIT 1`,
+			userID, address.ReceiverName, phone, address.ProvinceName, address.CityName, postalCode, address.AddressDetail).Scan(&id)
+		if err != sql.ErrNoRows {
+			return id, err
+		}
+	}
+	if address.IsDefault {
+		if _, err := tx.ExecContext(ctx, `UPDATE user_addresses SET is_default = FALSE
+			WHERE user_id = $1::uuid AND is_default`, userID); err != nil {
+			return "", err
+		}
+	}
+	err = tx.QueryRowContext(ctx, `INSERT INTO user_addresses (user_id, label, receiver_full_name, receiver_phone,
+		province_name, city_name, postal_code, address_detail, is_default)
+		VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9 OR NOT EXISTS (
+			SELECT 1 FROM user_addresses WHERE user_id = $1::uuid AND is_default)) RETURNING id`,
+		userID, nullIfEmpty(address.Label), address.ReceiverName, phone, address.ProvinceName, address.CityName,
+		postalCode, address.AddressDetail, address.IsDefault).Scan(&id)
+	if err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
 func t01QueryAddresses(w http.ResponseWriter, r *http.Request, db *sql.DB, userID string) []t01Address {
 	rows, err := db.QueryContext(r.Context(),
 		`SELECT id, label, receiver_full_name, receiver_phone, province_name, city_name,
 			postal_code, address_detail, is_default FROM user_addresses
-		WHERE user_id = $1::uuid ORDER BY is_default DESC, created_at ASC`, userID)
+		WHERE user_id = $1::uuid ORDER BY is_default DESC, created_at ASC, id ASC`, userID)
 	if err != nil {
 		writeInternalError(w, err)
 		return nil
@@ -232,16 +293,7 @@ func handleT01Addresses(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"addresses": addrs})
 	case http.MethodPost:
-		var req struct {
-			Label         string `json:"label"`
-			ReceiverName  string `json:"receiverFullName"`
-			ReceiverPhone string `json:"receiverPhone"`
-			ProvinceName  string `json:"provinceName"`
-			CityName      string `json:"cityName"`
-			PostalCode    string `json:"postalCode"`
-			AddressDetail string `json:"addressDetail"`
-			IsDefault     bool   `json:"isDefault"`
-		}
+		var req addressBookEntry
 		if !t01DecodeJSON(w, r, &req) {
 			return
 		}
@@ -250,30 +302,8 @@ func handleT01Addresses(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 			http.Error(w, `{"error":"receiverFullName, provinceName, cityName and addressDetail are required"}`, http.StatusBadRequest)
 			return
 		}
-		tx, err := db.BeginTx(ctx, nil)
+		id, err := saveCustomerAddress(ctx, db, userID, req, false)
 		if err != nil {
-			writeInternalError(w, err)
-			return
-		}
-		defer tx.Rollback()
-		if req.IsDefault {
-			if _, err := tx.ExecContext(ctx,
-				`UPDATE user_addresses SET is_default = FALSE WHERE user_id = $1::uuid`, userID); err != nil {
-				writeInternalError(w, err)
-				return
-			}
-		}
-		id := uuid.NewString()
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO user_addresses (id, user_id, label, receiver_full_name, receiver_phone,
-				province_name, city_name, postal_code, address_detail, is_default)
-			VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10)`,
-			id, userID, nullIfEmpty(req.Label), req.ReceiverName, nullIfEmpty(req.ReceiverPhone),
-			req.ProvinceName, req.CityName, nullIfEmpty(req.PostalCode), req.AddressDetail, req.IsDefault); err != nil {
-			writeInternalError(w, err)
-			return
-		}
-		if err := tx.Commit(); err != nil {
 			writeInternalError(w, err)
 			return
 		}
@@ -302,6 +332,10 @@ func handleT01AddressByID(w http.ResponseWriter, r *http.Request, db *sql.DB, id
 		return
 	}
 	defer tx.Rollback()
+	if err := lockAddressBook(ctx, tx, userID); err != nil {
+		writeInternalError(w, err)
+		return
+	}
 	var wasDefault bool
 	err = tx.QueryRowContext(ctx,
 		`DELETE FROM user_addresses WHERE id = $1 AND user_id = $2::uuid RETURNING is_default`,
@@ -315,9 +349,12 @@ func handleT01AddressByID(w http.ResponseWriter, r *http.Request, db *sql.DB, id
 		return
 	}
 	if wasDefault {
-		_, _ = tx.ExecContext(ctx,
+		if _, err := tx.ExecContext(ctx,
 			`UPDATE user_addresses SET is_default = TRUE WHERE id = (
-				SELECT id FROM user_addresses WHERE user_id = $1::uuid ORDER BY created_at ASC LIMIT 1)`, userID)
+				SELECT id FROM user_addresses WHERE user_id = $1::uuid ORDER BY created_at ASC, id ASC LIMIT 1)`, userID); err != nil {
+			writeInternalError(w, err)
+			return
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		writeInternalError(w, err)
@@ -526,8 +563,8 @@ func handleT01NotificationsRead(w http.ResponseWriter, r *http.Request, db *sql.
 //
 // POST /api/v1/views/events records a storefront view into
 // store_view_daily / product_view_daily with the dedupe rule of
-// migration 202610230002: one daily token counts at most ONE product
-// view per product and ONE store view per store per Tehran day.
+// migration 202610230002: one daily token counts at most one store
+// view and one view of a given product in that storefront per Tehran day.
 // Only the SHA-256 hash of the client token is stored; no IP and no
 // user id are recorded. The route is public (anonymous view counting);
 // the token is a client daily token, not an auth JWT.
@@ -544,7 +581,7 @@ func handleT01ViewEvent(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	}
 	// Accept the daily-token field under its alternate names.
 	var raw map[string]json.RawMessage
-	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&raw); err != nil {
 		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
 		return
 	}
@@ -559,64 +596,79 @@ func handleT01ViewEvent(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 			}
 		}
 	}
+	slug, productID, token := strings.TrimSpace(req.StoreSlug), strings.TrimSpace(req.ProductID), strings.TrimSpace(req.Token)
 	kind := strings.ToLower(strings.TrimSpace(req.Kind))
 	if kind == "" {
-		if req.ProductID != "" {
+		if productID != "" {
 			kind = "product"
 		} else {
 			kind = "store"
 		}
 	}
-	if kind == "store" && strings.TrimSpace(req.StoreSlug) == "" {
+	if (kind != "store" && kind != "product") || len(slug) > 100 || len(productID) > 255 || len(token) > 128 {
+		http.Error(w, `{"error":"Invalid view event"}`, http.StatusBadRequest)
+		return
+	}
+	if kind == "store" && slug == "" {
 		http.Error(w, `{"error":"storeSlug is required for store views"}`, http.StatusBadRequest)
 		return
 	}
-	if kind == "product" && strings.TrimSpace(req.ProductID) == "" {
+	if kind == "product" && productID == "" {
 		http.Error(w, `{"error":"productId is required for product views"}`, http.StatusBadRequest)
 		return
 	}
-	ctx := r.Context()
-	day := t01TehranDay(time.Now())
-	target := req.StoreSlug
+	tokenHash := ""
+	if token != "" {
+		tokenHash = t01HashToken(token)
+	}
+	// Reserve the daily event and update the counter in one statement.
+	// A counter write failure must not consume the deduplication key.
+	const view = `
+		WITH scope AS (
+			SELECT s.id, s.slug, s.owner_type
+			FROM stores s
+			WHERE lower(s.slug) = lower($1) AND s.status = 'active'
+			UNION
+			SELECT s.id, a.slug, s.owner_type
+			FROM store_addresses a JOIN stores s ON s.id = a.store_id
+			WHERE lower(a.slug) = lower($1) AND s.status = 'active'
+			UNION ALL
+			SELECT '', '', '' WHERE $1 = '' AND $3 = 'product'
+		), event AS (
+			SELECT slug, CASE WHEN $3 = 'store' THEN id WHEN id = '' THEN $2 ELSE id || '/' || $2 END AS target_id
+			FROM scope s
+			WHERE $3 = 'store' OR EXISTS (
+				SELECT 1 FROM products p WHERE p.id = $2 AND p.is_active
+				AND (s.owner_type <> 'dropshipper' OR EXISTS (
+					SELECT 1 FROM store_products sp WHERE sp.store_id = s.id AND sp.product_id = p.id
+				))
+			)
+		), dedupe AS (
+			INSERT INTO view_dedupe_daily (token_hash, kind, target_id, day)
+			SELECT $4, $3, target_id, $5::date FROM event WHERE $4 <> ''
+			ON CONFLICT DO NOTHING RETURNING 1
+		), counted_event AS (
+			SELECT slug FROM event WHERE $4 = '' OR EXISTS (SELECT 1 FROM dedupe)
+		), saved AS (`
+	save := `INSERT INTO store_view_daily (store_slug, day, views)
+		SELECT slug, $5::date, 1 FROM counted_event
+		ON CONFLICT (store_slug, day) DO UPDATE SET views = store_view_daily.views + 1`
 	if kind == "product" {
-		target = req.ProductID
+		save = `INSERT INTO product_view_daily (store_slug, product_id, day, views)
+			SELECT slug, $2, $5::date, 1 FROM counted_event
+			ON CONFLICT (store_slug, product_id, day) DO UPDATE SET views = product_view_daily.views + 1`
 	}
-	counted := true
-	if strings.TrimSpace(req.Token) != "" {
-		res, err := db.ExecContext(ctx,
-			`INSERT INTO view_dedupe_daily (token_hash, kind, target_id, day) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-			t01HashToken(req.Token), kind, target, day)
-		if err != nil {
-			writeInternalError(w, err)
-			return
-		}
-		n, _ := res.RowsAffected()
-		counted = n > 0
+	var found, counted bool
+	err := db.QueryRowContext(r.Context(), view+save+` RETURNING 1)
+		SELECT EXISTS (SELECT 1 FROM event), EXISTS (SELECT 1 FROM saved)`,
+		slug, productID, kind, tokenHash, t01TehranDay(time.Now()).Format(time.DateOnly)).Scan(&found, &counted)
+	if err != nil {
+		writeInternalError(w, err)
+		return
 	}
-	if counted {
-		switch kind {
-		case "store":
-			_, err := db.ExecContext(ctx,
-				`INSERT INTO store_view_daily (store_slug, day, views) VALUES ($1, $2, 1)
-				ON CONFLICT (store_slug, day) DO UPDATE SET views = store_view_daily.views + 1`,
-				req.StoreSlug, day)
-			if err != nil {
-				writeInternalError(w, err)
-				return
-			}
-		case "product":
-			// TODO: product events without a storeSlug are counted
-			// under an empty store slug; the live mapping of a
-			// product view to a store slug is unverified.
-			_, err := db.ExecContext(ctx,
-				`INSERT INTO product_view_daily (store_slug, product_id, day, views) VALUES ($1, $2, $3, 1)
-				ON CONFLICT (store_slug, product_id, day) DO UPDATE SET views = product_view_daily.views + 1`,
-				req.StoreSlug, req.ProductID, day)
-			if err != nil {
-				writeInternalError(w, err)
-				return
-			}
-		}
+	if !found {
+		http.Error(w, `{"error":"Storefront view target not found"}`, http.StatusNotFound)
+		return
 	}
 	t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "counted": counted})
 }
@@ -640,21 +692,9 @@ func t01CentralStoreID(ctx context.Context, db *sql.DB) string {
 	return id
 }
 
-// t01StoreIDBySlug resolves a store slug to its id with the same
-// case-insensitive match StoreRepository.GetStoreBySlug performs.
-// The T01 handlers receive only *sql.DB (no repo is in scope here),
-// so the lookup runs on it directly, mirroring t01CentralStoreID.
 func t01StoreIDBySlug(ctx context.Context, db *sql.DB, slug string) (string, bool, error) {
-	var id string
-	err := db.QueryRowContext(ctx,
-		`SELECT id FROM stores WHERE LOWER(slug) = LOWER($1)`, slug).Scan(&id)
-	if err == sql.ErrNoRows {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	return id, true, nil
+	id, _, err := repository.NewStoreRepository(db).LookupStoreAddress(ctx, slug)
+	return id, id != "" && err == nil, err
 }
 
 func t01RandomToken() string {
@@ -1081,7 +1121,9 @@ func handleT01CustomerWithdrawals(w http.ResponseWriter, r *http.Request, db *sq
 				"id": id, "customerName": name, "customerMobile": mobile,
 				"accountHolderName": holder, "sheba": sheba, "bankName": bank,
 				"amount": amount, "status": status, "rejectionReason": rejection.String,
-				"createdAt": created.Format(time.RFC3339),
+				// Normalize timestamps so clients receive the same instant in UTC
+				// regardless of the database/session timezone.
+				"createdAt": created.UTC().Format(time.RFC3339),
 			})
 		}
 		if err := rows.Err(); err != nil {

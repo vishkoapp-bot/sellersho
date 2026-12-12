@@ -197,6 +197,7 @@ test('label card handles invalid payloads and hides the synthetic variant', asyn
     assert.match(cards[0].copy!, /قالب کد واحد درست نیست/);
     assert.equal(cards[0].barcode, false);
     assert.equal(cards[1].barcode, true);
+    assert.equal(await page.$eval('.spncx-label .spncx-barcode', node => node.getAttribute('aria-label')), `بارکد ${code}`);
     assert.equal(cards[1].code, code);
     assert.equal(cards[1].dir, 'ltr');
     assert.doesNotMatch(cards[1].copy!, /پیش‌فرض|موجودی ثبت‌شده|QR/);

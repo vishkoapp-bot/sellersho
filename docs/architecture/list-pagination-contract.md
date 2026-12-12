@@ -90,7 +90,7 @@ Default 50 / max 100 unless noted. Envelope key in parentheses.
 
 | Route | Items key | Notes |
 |---|---|---|
-| `GET /api/v1/orders` | `orders` | No frontend consumer (only `POST createOrder` in `orderApi.ts`) |
+| `GET /api/v1/orders` | `orders` | Buyer history scoped by the signed-in customer. Optional `storeId`, `stage`, and `orderId` filters apply before pagination. |
 | `GET /api/v1/stores/{slug}/orders` | `orders` | Store-orders branch |
 | `GET /api/v1/customer/returns` | `returns` | |
 | `GET /api/v1/supplier/customer-returns` | `returns` | |
@@ -194,7 +194,7 @@ the cursor API (§1) or ask for the export job to be built. Do not add a
 - The statement page has **no frontend consumer** (verified Step 9: no
   `statement` call site exists in `src/`); if one is built it must consume
   the FIN-009 cursor contract, not fetch full months.
-- `GET /api/v1/orders` has **no frontend consumer** either.
+- Customer order history sends the storefront and selected status on each page. The same endpoint reads an individual order after a delivery action so the loaded pages can stay open.
 - Services that unwrap envelopes must accept both the envelope and a bare
   array (`Array.isArray(res) ? res : res.<key> ?? []`) so old cached
   responses and tests keep working.

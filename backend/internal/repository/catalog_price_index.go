@@ -248,6 +248,9 @@ func priceFilterParts(scope catalogpage.Scope, filter catalogpage.Filter, withIn
 	if len(filter.Brands) > 0 {
 		where = append(where, `p.brand=ANY(`+arg(pq.Array(filter.Brands))+`::text[])`)
 	}
+	if len(filter.ProductIDs) > 0 {
+		where = append(where, `p.id=ANY(`+arg(pq.Array(filter.ProductIDs))+`::text[])`)
+	}
 	if filter.IsOriginal != nil {
 		where = append(where, `p.is_original=`+arg(*filter.IsOriginal))
 	}

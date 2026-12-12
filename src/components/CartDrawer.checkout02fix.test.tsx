@@ -11,7 +11,7 @@ import {
   takeStagedAddressSelection,
 } from '../services/addressApi';
 import type { SavedAddress } from '../services/addressApi';
-import { resubmitAfterMismatch, guardedReclaimSubmit, applyReclaimOutcome } from './CartDrawer';
+import { resubmitAfterMismatch, guardedReclaimSubmit } from './CartDrawer';
 import {
   CHECKOUT_FINGERPRINT_CONFLICT_MESSAGE,
   isCheckoutFingerprintConflictError,
@@ -19,8 +19,8 @@ import {
 import type { Order } from '../types';
 
 // CHECKOUT-02 fix regressions (critic blockers B1/B2, should-fix S1).
-// Round 2 (fix-critic B3/S2/S3, note N1) is appended below.
-// Round 3 (fix-2-critic blocker B4) is appended at the end.
+// Address and recovery regressions are covered below. Cart settlement is
+// exercised through CartDrawer.test.tsx and cartCheckout.test.ts.
 // Same harness rules as CartDrawer.quote.test.tsx: no browser, no
 // jsdom — the session, the staging store and the exported reclaim
 // helpers are driven directly. The drawer submit wiring that routes
@@ -162,19 +162,16 @@ test('B2 lost response on the reclaim submit, then retry: exactly one order, the
   let serverAttempt2: { state: 'open' | 'completed'; orderId?: string } | null = null;
   let abandonCalls = 0;
   let submitCalls = 0;
-  // Mocks replicate startNewCheckout's documented semantics
-  // (OrderContext.tsx): abandon returns the server attempt — a
-  // completed attempt keeps its order — but the frontend discards
-  // that order and clears the local record.
   const recoverCheckout = async (): Promise<Order | null> => {
     calls.push('recover');
     if (localAttempt === 'att-2' && serverAttempt2?.state === 'completed') return orderO1;
     return null;
   };
-  const abandonCheckout = async (): Promise<void> => {
+  const abandonCheckout = async (): Promise<Order | null> => {
     calls.push('abandon');
     abandonCalls += 1;
     localAttempt = null;
+    return null;
   };
   const submitOrder = async (qid: string): Promise<Order> => {
     calls.push(`submit:${qid}`);
@@ -221,7 +218,7 @@ test('B2 recover returns an order on the first resubmit: abandon/submit never ru
   let submitCalls = 0;
   const out = await resubmitAfterMismatch({
     session,
-    abandonCheckout: async () => { abandonCalls += 1; },
+    abandonCheckout: async () => { abandonCalls += 1; return null; },
     submitOrder: async () => { submitCalls += 1; return { id: 'OX' } as unknown as Order; },
     recoverCheckout: async () => orderO0,
   });
@@ -236,7 +233,7 @@ test('B2 recover returns null: abandon + submit still run (no behaviour change)'
   const calls: string[] = [];
   const out = await resubmitAfterMismatch({
     session,
-    abandonCheckout: async () => { calls.push('abandon'); },
+    abandonCheckout: async () => { calls.push('abandon'); return null; },
     submitOrder: async (qid: string) => { calls.push(`submit:${qid}`); return { id: 'O9', orderNumber: 'ORD-O9' } as unknown as Order; },
     recoverCheckout: async () => null,
   });
@@ -250,7 +247,7 @@ test('B2 resubmitAfterMismatch without recoverCheckout still abandons + submits 
   const calls: string[] = [];
   const out = await resubmitAfterMismatch({
     session,
-    abandonCheckout: async () => { calls.push('abandon'); },
+    abandonCheckout: async () => { calls.push('abandon'); return null; },
     submitOrder: async (qid: string) => { calls.push(`submit:${qid}`); return { id: 'O9', orderNumber: 'ORD-O9' } as unknown as Order; },
   });
   assert.equal(out.order.id, 'O9');
@@ -274,7 +271,7 @@ test('S1 guarded reclaim: recovered order short-circuits abandon + submit', asyn
   let submitCalls = 0;
   const out = await guardedReclaimSubmit({
     quoteId: 'sq-B',
-    abandonCheckout: async () => { abandonCalls += 1; },
+    abandonCheckout: async () => { abandonCalls += 1; return null; },
     submitOrder: async () => { submitCalls += 1; return { id: 'O2' } as unknown as Order; },
     recoverCheckout: async () => orderO1,
   });
@@ -288,7 +285,7 @@ test('S1 guarded reclaim: null recovery abandons then submits, in that order', a
   const calls: string[] = [];
   const out = await guardedReclaimSubmit({
     quoteId: 'sq-B',
-    abandonCheckout: async () => { calls.push('abandon'); },
+    abandonCheckout: async () => { calls.push('abandon'); return null; },
     submitOrder: async (qid: string) => { calls.push(`submit:${qid}`); return { id: 'O2', orderNumber: 'ORD-O2' } as unknown as Order; },
     recoverCheckout: async () => null,
   });
@@ -298,7 +295,7 @@ test('S1 guarded reclaim: null recovery abandons then submits, in that order', a
 });
 
 // --- Round 2: B3 (stale staged address leaks into direct buy),
-// S2 (recovered flag), S3 (cart clear on B2 recovery only) ---------
+// S2 (recovered flag) -------------------------------------------
 
 // The drawer effects that perform the clear (direct-buy prefill
 // effect, mode-switch effect, handleClose) are not exported and the
@@ -377,127 +374,11 @@ test('S2 recovered flag: true on recover-hit, false on fresh abandon+submit', as
   const calls: string[] = [];
   const fresh = await guardedReclaimSubmit({
     quoteId: 'sq-B',
-    abandonCheckout: async () => { calls.push('abandon'); },
+    abandonCheckout: async () => { calls.push('abandon'); return null; },
     submitOrder: async (qid: string) => { calls.push(`submit:${qid}`); return { id: 'O2', orderNumber: 'ORD-O2' } as unknown as Order; },
     recoverCheckout: async () => null,
   });
   assert.equal(fresh.recovered, false);
   assert.equal(fresh.order.id, 'O2');
   assert.deepEqual(calls, ['abandon', 'submit:sq-B']);
-});
-
-// --- S3: cart clear on B2 recovery return, never on S1 recovery ----
-
-test('S3 B2 recovery return clears the cart; a fresh resubmit does not clear it here', async () => {
-  const session = await makeAcknowledgedSession();
-  const orderO1 = { id: 'O1', orderNumber: 'ORD-O1' } as unknown as Order;
-  const outcome = await resubmitAfterMismatch({
-    session,
-    abandonCheckout: async () => { throw new Error('must not abandon on a recover-hit'); },
-    submitOrder: async () => { throw new Error('must not submit on a recover-hit'); },
-    recoverCheckout: async () => orderO1,
-  });
-  assert.equal(outcome.recovered, true);
-  let clearCalls = 0;
-  const placed: { order: Order | null; recovered: boolean | null } = { order: null, recovered: null };
-  applyReclaimOutcome(outcome, {
-    clearCartOnRecovery: true,
-    clearCart: () => { clearCalls += 1; },
-    onPlaced: (order, recovered) => { placed.order = order; placed.recovered = recovered; },
-  });
-  assert.equal(clearCalls, 1, 'B2 recovery clears the cart like a normal success');
-  assert.equal(placed.order?.id, 'O1');
-  assert.equal(placed.recovered, true);
-
-  // A fresh (non-recovery) resubmit: the cart is cleared by the
-  // StoreContext placeOrder wrapper on its .then(), not here.
-  const session2 = await makeAcknowledgedSession();
-  const fresh = await resubmitAfterMismatch({
-    session: session2,
-    abandonCheckout: async () => undefined,
-    submitOrder: async () => ({ id: 'O9', orderNumber: 'ORD-O9' }) as unknown as Order,
-    recoverCheckout: async () => null,
-  });
-  assert.equal(fresh.recovered, false);
-  applyReclaimOutcome(fresh, {
-    clearCartOnRecovery: true,
-    clearCart: () => { clearCalls += 1; },
-    onPlaced: (order) => { placed.order = order; },
-  });
-  assert.equal(clearCalls, 1, 'a fresh submit must not clear the cart a second time here');
-});
-
-test('S3 S1 recovery does NOT clear the cart (new payload still unpurchased)', async () => {
-  const orderO1 = { id: 'O1', orderNumber: 'ORD-O1' } as unknown as Order;
-  const outcome = await guardedReclaimSubmit({
-    quoteId: 'sq-B',
-    abandonCheckout: async () => { throw new Error('must not abandon on a recover-hit'); },
-    submitOrder: async () => { throw new Error('must not submit on a recover-hit'); },
-    recoverCheckout: async () => orderO1,
-  });
-  assert.equal(outcome.recovered, true);
-  let clearCalls = 0;
-  const placed: { order: Order | null; recovered: boolean | null } = { order: null, recovered: null };
-  applyReclaimOutcome(outcome, {
-    clearCartOnRecovery: false,
-    clearCart: () => { clearCalls += 1; },
-    onPlaced: (order, recovered) => { placed.order = order; placed.recovered = recovered; },
-  });
-  assert.equal(clearCalls, 0, 'S1 recovery keeps the cart: the new payload is still unpurchased');
-  assert.equal(placed.order?.id, 'O1');
-  assert.equal(placed.recovered, true, 'the recovered flag still reaches the success path for the distinct copy');
-});
-
-// --- Round 3: B4 (direct-buy B2 recovery must NOT clear the cart) --
-//
-// The mismatch branch (CartDrawer.tsx) is mode-agnostic: it runs for
-// cart checkout AND for direct buy. Its flag is now
-// `clearCartOnRecovery: !isDirectBuy`, so the flag value the branch
-// computes is false in direct mode and true in cart mode. The branch
-// wiring itself is code-read only (the drawer cannot be rendered
-// here — same scope note as B3 above); the tests below drive a real
-// resubmitAfterMismatch recover-hit through applyReclaimOutcome with
-// exactly the flag value the branch computes for each mode, and
-// assert the cart-clear count in both.
-
-test('B4 direct-mode B2 recover-hit clears the cart ZERO times; cart-mode recover-hit still clears', async () => {
-  const orderO1 = { id: 'O1', orderNumber: 'ORD-O1' } as unknown as Order;
-  const recoverHit = async (session: QuoteSession) => resubmitAfterMismatch({
-    session,
-    abandonCheckout: async () => { throw new Error('must not abandon on a recover-hit'); },
-    submitOrder: async () => { throw new Error('must not submit on a recover-hit'); },
-    recoverCheckout: async () => orderO1,
-  });
-
-  // Direct mode: the mismatch branch computes clearCartOnRecovery
-  // as !isDirectBuy = false — the user's unrelated background cart
-  // must survive the recovery (StoreContext invariant: "A direct
-  // order must NOT clear the cart").
-  const directSession = await makeAcknowledgedSession();
-  const directOutcome = await recoverHit(directSession);
-  assert.equal(directOutcome.recovered, true);
-  let clearCalls = 0;
-  const placedDirect: { order: Order | null } = { order: null };
-  applyReclaimOutcome(directOutcome, {
-    clearCartOnRecovery: !true, // the branch's flag in direct mode (!isDirectBuy)
-    clearCart: () => { clearCalls += 1; },
-    onPlaced: (order) => { placedDirect.order = order; },
-  });
-  assert.equal(clearCalls, 0, 'direct-mode B2 recovery must NOT clear the cart');
-  assert.equal(placedDirect.order?.id, 'O1', 'the recovered order is still placed');
-
-  // Cart mode: the mismatch branch computes clearCartOnRecovery as
-  // !isDirectBuy = true — the purchased cart clears like a normal
-  // success (S3 behaviour, unchanged).
-  const cartSession = await makeAcknowledgedSession();
-  const cartOutcome = await recoverHit(cartSession);
-  assert.equal(cartOutcome.recovered, true);
-  const placedCart: { order: Order | null } = { order: null };
-  applyReclaimOutcome(cartOutcome, {
-    clearCartOnRecovery: !false, // the branch's flag in cart mode (!isDirectBuy)
-    clearCart: () => { clearCalls += 1; },
-    onPlaced: (order) => { placedCart.order = order; },
-  });
-  assert.equal(clearCalls, 1, 'cart-mode B2 recovery still clears the cart once');
-  assert.equal(placedCart.order?.id, 'O1');
 });

@@ -18,6 +18,7 @@ export class ApiError extends Error {
 export const API_ERROR_MESSAGE_FA: Record<string, string> = {
   'Resource does not belong to your supplier': 'دسترسی به این مورد ممکن نیست.',
   'Shipment is not ready for shipping': 'این سفارش آماده ارسال نیست.',
+  'Order cannot be cancelled': 'این سفارش در وضعیت فعلی قابل لغو نیست.',
   'Unauthorized': 'نشست شما تمام شده؛ دوباره وارد شوید.',
   'Supplier profile not found': 'پروفایل تأمین‌کننده پیدا نشد.',
   'Supplier scope required': 'دسترسی تأمین‌کننده برقرار نیست.',
@@ -26,6 +27,10 @@ export const API_ERROR_MESSAGE_FA: Record<string, string> = {
   coupon_exhausted: 'سقف کل استفاده از این کد تخفیف پر شده است.',
   coupon_invalid: 'این کد تخفیف برای کالاهای سبد قابل استفاده نیست.',
   coupon_changed: 'شرایط این کد تخفیف تغییر کرده است. دوباره آن را بررسی کنید.',
+  insufficient_stock: 'موجودی یکی از کالاها برای تعداد انتخاب‌شده کافی نیست. تعداد را در سبد خرید بررسی کنید.',
+  inventory_origin_unavailable: 'موجودی قابل ارسال کافی نیست. کالاها و تعدادشان را در سبد بررسی کنید و هزینهٔ ارسال را دوباره بگیرید.',
+  payment_origin_unavailable: 'موجودی انبار این سفارش تغییر کرده است. سفارش پرداخت‌نشده را لغو کنید و خرید را دوباره ثبت کنید.',
+  stock_below_held: 'تعداد واردشده از موجودی رزروشده یا نگهداری‌شده در انبارهای دیگر کمتر است.',
   shipment_source_stock_insufficient: 'موجودی قابل رزرو در انبار مبدأ برای تعداد واردشده کافی نیست.',
   shipment_unit_coverage_gap: 'تعداد واحدهای دارای کد در انبار مبدأ برای این انتقال کافی نیست.',
   shipment_source_conflict: 'اطلاعات مبدأ محموله با موجودی ثبت‌شده سازگار نیست.',
@@ -94,6 +99,7 @@ export const getApiBase = (): string => API_BASE;
 
 export interface RequestOptions extends RequestInit {
   auth?: boolean;
+  responseType?: 'blob';
   /** حداکثر زمان انتظار پاسخ بر حسب میلی‌ثانیه؛ همراه با signal دستی نیز اعمال می‌شود */
   timeout?: number;
 }
@@ -102,10 +108,10 @@ export async function apiRequest<T>(
   endpoint: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const { auth = false, headers = {}, timeout = DEFAULT_TIMEOUT_MS, ...rest } = options;
+  const { auth = false, headers = {}, timeout = DEFAULT_TIMEOUT_MS, responseType, ...rest } = options;
 
   const reqHeaders: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(rest.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     ...(headers as Record<string, string>),
   };
   const requestGeneration = tokenStore.getGeneration();
@@ -144,6 +150,10 @@ export async function apiRequest<T>(
         onUnauthorizedCallback();
       }
     }
+  }
+
+  if (response.ok && responseType === 'blob') {
+    return await response.blob() as T;
   }
 
   let data: any = null;

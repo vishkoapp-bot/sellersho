@@ -48,13 +48,19 @@ test('supplier sections, navigation history and daily workflows work on mobile a
     ` },
   });
   const statuses = ['pending', 'processing', 'cancelled', 'delivered_confirmed'];
-  const orders = statuses.map((status, index) => ({ id: String(index), orderNumber: String(index), status, items: [], dispatchDueAt: index === 0 ? '2025-01-01T00:00:00Z' : undefined }));
+  const north = { id: 'north', name: 'انبار شمال' };
+  const west = { id: 'west', name: 'انبار غرب' };
+  const orders = statuses.map((status, index) => ({ id: String(index), orderNumber: String(index), status, items: [], originWarehouses: index === 0 ? [north] : index === 1 ? [west] : [], dispatchDueAt: index === 0 ? '2025-01-01T00:00:00Z' : undefined }));
   const workFilters: string[] = [];
   const orderSearches: string[] = [];
   const warehousePages: string[] = [];
   let showProfileWarehouses = false;
+  let showOrderWarehouses = false;
   let defaultWarehouse = 'north';
   let failNextInventoryRead = false;
+  let stockRevised = false;
+  let stockShareRequests = 0;
+  const lotReads: string[] = [];
   const payoutAttempts: { key: string | string[] | undefined; body: { amount: number; account_id: string } }[] = [];
   const accounts: { id: string; account_holder: string; bank_name: string; card_last4: string; shaba_last4: string }[] = [];
   const accountWrites: unknown[] = [];
@@ -96,10 +102,14 @@ test('supplier sections, navigation history and daily workflows work on mobile a
     else if (path === '/api/v1/supplier/orders') {
       const work = searchParams.get('work') || '';
       const q = searchParams.get('q') || '';
+      const warehouse = searchParams.get('warehouseId') || '';
       workFilters.push(work);
       if (q) orderSearches.push(q);
-      const found = q === 'OLD-42' ? [{ id: 'old', orderNumber: 'OLD-42', status: 'awaiting_payment', items: [] }] : [];
-      response.end(JSON.stringify({ orders: q ? found : work === 'overdue' ? orders.slice(0, 1) : work === 'ready' ? orders.slice(0, 2) : work === 'delivered' ? orders.slice(3) : orders, hasMore: !q && work !== 'overdue' }));
+      const found = q === 'OLD-42' ? [{ id: 'old', orderNumber: 'OLD-42', status: 'awaiting_payment', items: [], originWarehouses: [] }] : [];
+      const candidates = q ? found : work === 'overdue' ? orders.slice(0, 1) : work === 'ready' ? orders.slice(0, 2) : work === 'delivered' ? orders.slice(3) : orders;
+      const visibleOrders = warehouse ? candidates.filter(order => warehouse === 'unassigned'
+        ? !order.originWarehouses.length : order.originWarehouses.some(origin => origin.id === warehouse)) : candidates;
+      response.end(JSON.stringify({ orders: visibleOrders, hasMore: !warehouse && !q && work !== 'overdue' }));
     }
     else if (path === '/api/v1/supplier/warehouse-orders') {
       const page = searchParams.get('page') || '1';
@@ -130,21 +140,37 @@ test('supplier sections, navigation history and daily workflows work on mobile a
     }
     else if (path === '/api/v1/supplier/profile' && failNextProfileRead) { failNextProfileRead = false; response.statusCode = 503; response.end('{"error":"خطای دریافت پروفایل"}'); }
     else if (path === '/api/v1/supplier/profile') response.end('{"name":"تأمین‌کننده نمونه","warehouse_city":"تهران"}');
-    else if (path === '/api/v1/supplier/warehouses') response.end(JSON.stringify(showProfileWarehouses ? [
+    else if (path === '/api/v1/supplier/warehouses') response.end(JSON.stringify(showProfileWarehouses || showOrderWarehouses ? [
       { id: 'north', name: 'انبار شمال', cityName: 'رشت', provinceName: 'گیلان', isActive: true, isDefault: defaultWarehouse === 'north' },
       { id: 'west', name: 'انبار غرب', cityName: 'کرج', provinceName: 'البرز', isActive: true, isDefault: defaultWarehouse === 'west' },
+      ...(showOrderWarehouses ? [{ id: 'south', name: 'انبار جنوب', cityName: 'بندرعباس', provinceName: 'هرمزگان', isActive: true, isDefault: false }] : []),
     ] : []));
     else if (path === '/api/v1/supplier/warehouses/west/default' && request.method === 'PUT') {
       defaultWarehouse = 'west';
       response.writeHead(204).end();
     }
     else if (/^\/api\/v1\/supplier\/products\/[ab]\/stock$/.test(path) && request.method === 'PUT') {
+      stockRevised = true;
       failNextInventoryRead = true;
       response.end('{"success":true,"delta":1}');
     }
     else if (path === '/api/v1/supplier/inventory' && failNextInventoryRead) {
       failNextInventoryRead = false;
       response.writeHead(503).end('{"error":"به‌روزرسانی موجودی انبار انجام نشد"}');
+    }
+    else if (path === '/api/v1/supplier/inventory') {
+      response.end(JSON.stringify({
+        inventory: [
+          { productId: 'a', productTitle: 'کیف دستی', locationType: 'bin', locationKey: 'bin:fixture-secret-key', warehouseId: 'central', warehouseName: 'مرکز قم', binCode: 'Q-1', variantId: 'blue', variantName: 'آبی', variantSpnc: 'BAG-BLUE', allocation: 'sku', balanceId: 'lot-a', ownerType: 'supplier', status: 'sellable', quantity: 3, reconciled: true },
+          { productId: 'a', productTitle: 'کیف دستی', locationType: 'supplier', locationKey: 'supplier-warehouse:north', supplierWarehouseId: 'north', warehouseName: 'انبار شمال', allocation: 'unallocated', ownerType: 'supplier', status: 'sellable', quantity: stockRevised ? 3 : 2, reconciled: true },
+        ],
+        stockShare: { centralUnits: 3, supplierUnits: stockRevised ? 3 : 2, centralStockShare: stockRevised ? 0.5 : 0.6, unassignedUnits: 1 },
+      }));
+    }
+    else if (path === '/api/v1/supplier/stock-share') { stockShareRequests++; response.writeHead(501).end('{}'); }
+    else if (path === '/api/v1/units') {
+      lotReads.push(searchParams.get('balance_id') ?? '');
+      response.end(JSON.stringify({ units: [{ code: 'BAG-BLUE-X0001', status: 'in_stock', print_count: 0 }], next_cursor: null }));
     }
     else if (path === '/api/v1/supplier/products') response.end(JSON.stringify([
       { id: 'a', title: 'کیف دستی', brand: 'آبی', stock: 5, supplierBaseCost: 50, reviewsCount: 1, rating: 5 },
@@ -272,7 +298,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       checkpoint = 'opening the overview work queue';
       await page.waitForFunction(() => {
         const counts = [...document.querySelectorAll('main li')].map(row => row.textContent ?? '');
-        return counts.some(row => row.includes('سفارش‌های منتظر ارسال') && row.includes('۲'))
+        return counts.some(row => row.includes('سفارش‌های باز') && row.includes('۲'))
           && counts.some(row => row.includes('محموله‌های باز') && row.includes('۱'));
       });
       await page.focus(menuButton);
@@ -299,24 +325,25 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await page.keyboard.press('Escape');
       await page.waitForSelector('dialog[open]', { hidden: true });
       checkpoint = 'opening order filters and testing history';
+      showOrderWarehouses = true;
       await click('سفارش‌های دیرکرده');
       await page.waitForSelector('time[datetime="2025-01-01T00:00:00Z"]');
       assert.equal(new URL(page.url()).searchParams.get('view'), 'overdue');
       assert.equal(workFilters.at(-1), 'overdue');
       await page.goBack();
       await page.waitForSelector('section[aria-label="کارهای امروز"]');
-      await click('سفارش‌های منتظر ارسال');
-      await page.waitForFunction(() => document.querySelector('main [aria-label="وضعیت سفارش"] button[aria-pressed="true"]')?.textContent?.includes('منتظر ارسال'));
+      await click('سفارش‌های باز');
+      await page.waitForFunction(() => document.querySelector('main [aria-label="وضعیت سفارش"] button[aria-pressed="true"]')?.textContent?.includes('همهٔ سفارش‌های باز'));
       assert.equal(new URL(page.url()).searchParams.get('section'), 'orders');
       assert.equal(new URL(page.url()).searchParams.get('view'), 'ready');
       await page.reload();
-      await page.waitForFunction(() => document.querySelector('main [aria-label="وضعیت سفارش"] button[aria-pressed="true"]')?.textContent?.includes('منتظر ارسال'));
+      await page.waitForFunction(() => document.querySelector('main [aria-label="وضعیت سفارش"] button[aria-pressed="true"]')?.textContent?.includes('همهٔ سفارش‌های باز'));
       await page.goBack();
       await page.waitForSelector('aside a[data-section="overview"][aria-current="page"]');
       await page.goForward();
       await page.waitForSelector('aside a[data-section="orders"][aria-current="page"]');
       await page.waitForFunction(() => document.activeElement?.id === 'supplier-main');
-      await click('ثبت اطلاعات ارسال');
+      await click('ثبت کد رهگیری');
       await page.waitForSelector('dialog[open] #supplier-shipping-tracking', { visible: true });
       await page.keyboard.press('Escape');
       await page.waitForSelector('dialog[open]', { hidden: true });
@@ -328,12 +355,32 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await page.type('input[aria-label="جستجوی سفارش‌ها"]', 'OLD-42');
       await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('OLD-42'));
       assert.ok((await page.$eval('main', element => element.innerText)).includes('پرداخت تکمیل نشده'));
-      assert.ok(!(await page.$eval('main', element => element.innerText)).includes('قبول سفارش'));
+      assert.ok(!(await page.$eval('main', element => element.innerText)).includes('تأیید موجودی'));
       await click('ارسال از انبار مرکزی');
       await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('WH-1'));
       await click('صفحه بعد');
       await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('WH-2'));
       assert.deepEqual(warehousePages, ['1', '2']);
+      await click('ارسال توسط من');
+      await page.focus('input[aria-label="جستجوی سفارش‌ها"]');
+      await page.keyboard.press('End');
+      for (const _ of 'OLD-42') await page.keyboard.press('Backspace');
+      checkpoint = 'filtering direct orders by recorded warehouse';
+      const orderOrigin = '#supplier-orders-origin';
+      await page.waitForSelector(`${orderOrigin} option[value="west"]`, { timeout: 5000 });
+      assert.deepEqual(await page.$$eval(`${orderOrigin} option`, options => options.map(option => (option as HTMLOptionElement).value)), ['', 'north', 'west', 'south', 'unassigned']);
+      await page.select(orderOrigin, 'west');
+      await page.waitForFunction(() => {
+        const cards = [...document.querySelectorAll('main article')];
+        return cards.length === 1 && cards[0].querySelector('h3 bdi')?.textContent === '1'
+          && cards[0].textContent?.includes('انبار غرب');
+      });
+      assert.equal(await page.$eval(orderOrigin, control => (control as HTMLSelectElement).value), 'west');
+      await page.select(orderOrigin, 'south');
+      await page.waitForFunction(() => document.querySelector('main')?.textContent?.includes('سفارشی برای مبدأ انتخاب‌شده'));
+      await click('پاک کردن فیلترها');
+      await page.waitForFunction(() => document.querySelectorAll('main article').length === 4);
+      showOrderWarehouses = false;
       checkpoint = 'opening the carton workflow from the work queue';
       directStatus = 'enabled';
       await openSection('overview');
@@ -342,8 +389,8 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await click('محموله‌های باز');
       await page.waitForFunction(() => document.querySelector('main [aria-current="step"]')?.textContent?.includes('ارسال و برچسب‌ها'));
       assert.equal(new URL(page.url()).searchParams.get('view'), 'open');
-      await click('آماده‌سازی محموله');
-      assert.equal(new URL(page.url()).searchParams.get('view'), 'prepare');
+      await page.locator('nav[aria-label="مراحل ثبت کالا و ارسال"] button::-p-text(آماده‌سازی محموله)').click();
+      await page.waitForFunction(() => new URLSearchParams(location.search).get('view') === 'prepare');
       await page.goBack();
       await page.waitForFunction(() => document.querySelector('main [aria-current="step"]')?.textContent?.includes('ارسال و برچسب‌ها'));
       checkpoint = 'opening a carton receipt and scoped unit labels';
@@ -544,6 +591,16 @@ test('supplier sections, navigation history and daily workflows work on mobile a
 
       checkpoint = 'testing the inventory dialog';
       await openSection('inventory');
+      await page.waitForFunction(() => [...document.querySelectorAll('main summary')].some(element => element.textContent?.includes('سهم انبار مرکزی') && element.textContent.includes('۶۰٪')), { timeout: 5000 });
+      await click('جزئیات وضعیت انبار');
+      const bagInventory = '#inventory-a';
+      assert.match(await page.$eval(bagInventory, card => card.innerHTML), /مرکز قم/);
+      assert.match(await page.$eval(bagInventory, card => card.innerHTML), /انبار شمال/);
+      assert.doesNotMatch(await page.$eval(bagInventory, card => card.innerHTML), /fixture-secret-key/);
+      assert.deepEqual(lotReads, []);
+      await click('کدهای واحد');
+      await page.waitForFunction(() => document.querySelector('#inventory-a')?.textContent?.includes('BAG-BLUE-X0001'));
+      assert.deepEqual(lotReads, ['lot-a']);
       await click('عوض‌کردن موجودی');
       await page.waitForSelector('dialog[open] form', { visible: true, timeout: 3000 });
       await page.keyboard.press('Escape');
@@ -557,6 +614,8 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await click('تلاش دوباره');
       await page.waitForFunction(() => ![...document.querySelectorAll('main [role="alert"]')].some(alert => alert.textContent?.includes('به‌روزرسانی موجودی انبار انجام نشد')));
       await page.waitForSelector('main article[id^="inventory-"]', { visible: true });
+      await page.waitForFunction(() => [...document.querySelectorAll('main summary')].some(element => element.textContent?.includes('سهم انبار مرکزی') && element.textContent.includes('۵۰٪')));
+      assert.equal(stockShareRequests, 0);
 
       const sections = await page.$$eval('aside a[data-section]', links => links.map(link => ({ id: (link as HTMLElement).dataset.section!, label: link.textContent?.trim() })));
       assert.equal(sections.length, 17);

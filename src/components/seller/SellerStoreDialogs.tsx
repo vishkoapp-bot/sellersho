@@ -55,7 +55,7 @@ export function SellerCreateStoreDialog({ maxStores, contract, onRetry, onCreate
   maxStores: number;
   contract: Contract;
   onRetry: () => Promise<void>;
-  onCreate: (name: string, slug: string) => Promise<void>;
+  onCreate: (name: string, slug: string, acceptedContractVersion: number) => Promise<void>;
   onClose: () => void;
 }) {
   const [name, setName] = useState('');
@@ -81,7 +81,7 @@ export function SellerCreateStoreDialog({ maxStores, contract, onRetry, onCreate
     submitting.current = true;
     setBusy(true);
     try {
-      await onCreate(name.trim(), slug.trim().toLowerCase());
+      await onCreate(name.trim(), slug.trim().toLowerCase(), contract.version);
       onClose();
     } catch (cause) {
       setInvalid({ message: cause instanceof Error ? cause.message : 'ساخت فروشگاه انجام نشد. دوباره تلاش کن.' });

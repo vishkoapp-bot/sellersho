@@ -4,6 +4,22 @@ import { batch8Browser, clickText, waitText } from '../../../scripts/fixtures/ca
 
 const visit = batch8Browser();
 
+test('mobile account shows shopping shortcuts before the permitted dashboards', () =>
+  visit('/account?access-fixture-role=customer&access-fixture-caps=customer,seller,supplier', 390, async page => {
+    const orders = 'button[data-account-section="orders"]';
+    await page.waitForSelector(orders, { visible: true });
+    const positions = await page.evaluate(selector => ({
+      orders: document.querySelector(selector)!.getBoundingClientRect().top,
+      dashboards: document.querySelector('nav[aria-labelledby="account-panels-title"]')!.getBoundingClientRect().top,
+    }), orders);
+    assert.ok(positions.orders < positions.dashboards);
+    assert.deepEqual(await page.$$eval('nav[aria-labelledby="account-panels-title"] a', rows => rows.map(row => row.getAttribute('href'))),
+      ['/seller', '/supplier']);
+    await page.click(orders);
+    await page.waitForSelector('.account-section-content', { visible: true });
+    assert.equal(new URL(page.url()).searchParams.get('section'), 'orders');
+  }));
+
 test('returns are directly accessible from a central customer account even when empty', () =>
   visit('/account?access-fixture-role=customer&access-fixture-caps=customer', 390, async page => {
     await page.waitForSelector('#main-content h1');
@@ -21,4 +37,6 @@ test('returns are directly accessible from a central customer account even when 
     await page.waitForSelector('#main-content nav[aria-label="امکانات حساب"]', { visible: true });
     assert.equal(new URL(page.url()).pathname, '/account');
     assert.equal(new URL(page.url()).searchParams.has('section'), false);
+    await page.waitForFunction(() =>
+      document.activeElement?.textContent?.includes('مرجوعی‌های من'));
   }));

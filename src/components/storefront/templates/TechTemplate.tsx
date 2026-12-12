@@ -7,6 +7,7 @@ import {
   orderedEnabledSections,
   templateCustom,
   customText,
+  customCount,
   storefrontProducts,
 } from './templateTypes';
 import {
@@ -87,7 +88,7 @@ const CategoryTiles: React.FC<{
         <h3 className="text-sm font-black text-slate-900">{customText(config, 'categoriesTitle', 'دسته‌بندی‌ها')}</h3>
       </div>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-        {groups.slice(0, 6).map((g) => {
+        {groups.slice(0, customCount(config, 'categoriesCount', 6)).map((g) => {
           const img = g.image || g.products[0]?.image || '';
           return (
             <StorefrontCategoryLink key={g.slug} slug={g.slug}

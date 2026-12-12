@@ -1,3 +1,4 @@
+import { storePublicUrlPrefix } from '../../utils/routing';
 import React, { useState } from 'react';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { useStore } from '../../context/StoreContext';
@@ -211,7 +212,7 @@ export const SellerStoreSetupTab: React.FC = () => {
               )}
             </div>
             <div className="flex items-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 ps-2.5 focus-within:border-brand" dir="ltr">
-              <span className="font-mono text-xs text-slate-600">sellershow.ir/store/</span>
+              <span className="font-mono text-xs text-slate-600">{storePublicUrlPrefix()}</span>
               <input
                 id="seller-store-slug"
                 aria-describedby="seller-store-slug-hint"

@@ -50,6 +50,7 @@ type ProductVariantResponse struct {
 	Name        string                 `json:"name"`
 	VariantName string                 `json:"variantName"`
 	Spnc        string                 `json:"spnc"`
+	SpncNumber  *int                   `json:"spncNumber,omitempty"`
 	Attributes  map[string]interface{} `json:"attributes"`
 	// IsDefault is the effective default for this view: cheapest active priced
 	// variant; stored flag otherwise (when no variant is priced).
@@ -123,6 +124,7 @@ type ProductResponse struct {
 	PriceMin              *int64  `json:"priceMin,omitempty"`
 	PriceMax              *int64  `json:"priceMax,omitempty"`
 	StoreDefaultVariantID *string `json:"storeDefaultVariantId,omitempty"`
+	SpnNumber             *int64  `json:"spnNumber,omitempty"`
 }
 
 // ProductDetailResponse is the live detail shape (D21): the 19 list keys
@@ -446,6 +448,7 @@ func buildProductResponse(p domain.Product, res pricing.ReferenceResolution, var
 			Selection: selection, InventoryMode: mode, IsActive: active, CombinationKey: v.CombinationKey,
 			ID:          v.ID,
 			Spnc:        v.Spnc,
+			SpncNumber:  v.SpncNumber,
 			Name:        name,
 			VariantName: name,
 			Attributes:  attrs,
@@ -633,11 +636,12 @@ type ProductListPageResponse struct {
 func parseCatalogPageFilter(r *http.Request) (catalogpage.Filter, error) {
 	q := r.URL.Query()
 	filter := catalogpage.Filter{
-		Category: q.Get("category"),
-		Niche:    q.Get("niche"),
-		Brands:   q["brand"],
-		Search:   q.Get("search"),
-		Sort:     q.Get("sort"),
+		Category:   q.Get("category"),
+		Niche:      q.Get("niche"),
+		Brands:     q["brand"],
+		ProductIDs: q["id"],
+		Search:     q.Get("search"),
+		Sort:       q.Get("sort"),
 	}
 	if filter.Sort == "" {
 		filter.Sort = "featured"
@@ -783,6 +787,7 @@ func handleProductsList(w http.ResponseWriter, r *http.Request, ctx context.Cont
 	}
 	storeSlug := r.URL.Query().Get("storeSlug")
 	storefront := r.URL.Query().Get("storefront") == "1"
+	includeProductLinks := r.URL.Query().Get("productLinks") == "1"
 	var store *domain.Store
 	if storefront {
 		store = requirePublicStorefront(w, r, storeRepo)
@@ -944,26 +949,22 @@ func handleProductsList(w http.ResponseWriter, r *http.Request, ctx context.Cont
 		return
 	}
 
-	// D43 logged search: best effort, never fails the listing. The
-	// public list is catalog-wide, so the shown result count is both
-	// the store result count and the catalog result count here; the
-	// store-assortment split for seller search-insight is a separate
-	// concern and is not conflated with a guessed number. The count
-	// logged is the TOTAL matched count, not the page size.
-	// Batch 2, E2: log only terms of >= minSearchLogTermRunes runes
-	// (single letters are keystroke prefixes, not demand signal), and
-	// never log a suggestion call (suggest=1 — the sender lands in
-	// Batch 3; until then no request carries the flag). The guard is
-	// at this call site ONLY: matching is unaffected, and
-	// LogSearchEvent itself stays a plain insert.
-	if filter.Search != "" && (!storefront || r.URL.Query().Get("cursor") == "") {
-		effectiveSlug := storeSlug
-		if effectiveSlug == "" {
-			effectiveSlug = "central"
-		}
+	// Log the first public result page only. Management and suggestion
+	// requests are not customer demand. A restricted result set cannot
+	// stand in for the public catalog.
+	if filter.Search != "" && r.URL.Query().Get("cursor") == "" && !filter.IncludeInactive && !filter.WidgetProductsOnly {
 		normalized := normalizeSearchTerm(filter.Search)
 		if utf8.RuneCountInString(normalized) >= minSearchLogTermRunes && r.URL.Query().Get("suggest") != "1" {
-			_ = catalogRepo.LogSearchEvent(ctx, normalized, effectiveSlug, page.Total, page.Total)
+			var catalogTotal *int
+			categorized := (filter.Category != "" && filter.Category != "all") || (filter.Niche != "" && filter.Niche != "all")
+			filtered := categorized || len(filter.Brands) > 0 || len(filter.ProductIDs) > 0 || len(filter.Attributes) > 0 ||
+				filter.IsOriginal != nil || filter.InStockOnly || filter.VisibleStockOnly || filter.MinPrice != nil || filter.MaxPrice != nil
+			if scope.OwnerType == "central" && !filtered {
+				catalogTotal = &page.Total
+			}
+			logCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+			_ = catalogRepo.LogSearchEvent(logCtx, normalized, store.Slug, page.Total, catalogTotal)
+			cancel()
 		}
 	}
 
@@ -1093,6 +1094,9 @@ func handleProductsList(w http.ResponseWriter, r *http.Request, ctx context.Cont
 		variants := variantsByProduct[p.ID]
 		item := buildProductResponse(p, res, variants, priceVariantsForResponse(p, variants, storeVal, settings, locks, overrides, displayCampaigns), defaultsByProduct[p.ID])
 		item.CampaignName = displayCampaignName
+		if includeProductLinks {
+			item.SpnNumber = p.SpnNumber
+		}
 		item.HasVariants = sellerCatalog && (len(variants) > 0 || len(hiddenVariantsByProduct[p.ID]) > 0)
 		if viewStore && viewer.canSeeSupplierFields(reqStore, p.SupplierID) {
 			sid := p.SupplierID
@@ -1570,7 +1574,7 @@ func authorizeStoreRead(w http.ResponseWriter, r *http.Request, jwtService *auth
 	return true
 }
 
-func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Context, storeRepo *repository.StoreRepository, capabilityRepos ...*repository.CapabilityRepository) {
+func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Context, storeRepo *repository.StoreRepository) {
 	w.Header().Set("Content-Type", "application/json")
 	if storeRepo == nil {
 		http.Error(w, `{"error":"Database not initialized"}`, http.StatusInternalServerError)
@@ -1578,11 +1582,12 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 	}
 
 	var req struct {
-		StoreName           string  `json:"storeName"`
-		Slug                string  `json:"slug"`
-		OwnerName           string  `json:"ownerName"`
-		ProfitMarginPercent float64 `json:"profitMarginPercent"`
-		ReferralCode        string  `json:"referralCode"`
+		StoreName               string  `json:"storeName"`
+		Slug                    string  `json:"slug"`
+		OwnerName               string  `json:"ownerName"`
+		ProfitMarginPercent     float64 `json:"profitMarginPercent"`
+		ReferralCode            string  `json:"referralCode"`
+		AcceptedContractVersion *int    `json:"acceptedContractVersion"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -1600,11 +1605,29 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 		http.Error(w, `{"error":"Missing required fields"}`, http.StatusBadRequest)
 		return
 	}
+	// Older clients displayed version 2. They may only continue while that
+	// version is current; the repository rejects a stale acknowledgement.
+	acceptedVersion := 2
+	if req.AcceptedContractVersion != nil {
+		acceptedVersion = *req.AcceptedContractVersion
+		if acceptedVersion < 1 {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "نسخهٔ قرارداد را مشخص کنید."})
+			return
+		}
+	}
 
-	cleanSlug := strings.ToLower(strings.TrimSpace(req.Slug))
-	existing, _ := storeRepo.GetStoreBySlug(ctx, cleanSlug)
+	cleanSlug, err := repository.NormalizeStoreSlug(req.Slug)
+	if err != nil {
+		http.Error(w, `{"error":"نامک ویترین باید ۳ تا ۳۰ نویسه باشد و فقط از حروف انگلیسی، عدد و خط تیره تشکیل شود. نامک‌های رزروشده قابل استفاده نیستند."}`, http.StatusBadRequest)
+		return
+	}
+	existing, err := storeRepo.GetStoreBySlug(ctx, cleanSlug)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
 	if existing != nil {
-		http.Error(w, `{"error":"Store slug already taken"}`, http.StatusConflict)
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "store_slug_taken", "error": "Store slug already taken"})
 		return
 	}
 
@@ -1625,7 +1648,7 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 		OwnerUserID:           &claims.UserID,
 		ProfitMarginPercent:   req.ProfitMarginPercent,
 		ReferralCode:          uniqueReferralCode,
-		SignedContractVersion: 2,
+		SignedContractVersion: acceptedVersion,
 	}
 	if req.ProfitMarginPercent <= 0 {
 		newStore.ProfitMarginPercent = 12.0
@@ -1645,20 +1668,23 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 	}
 
 	if err := storeRepo.RegisterStore(ctx, &newStore, referrerStoreID); err != nil {
+		if errors.Is(err, repository.ErrSellerContractVersionChanged) {
+			t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "contract_version_changed", "error": "متن جدید قرارداد را بخوانید و دوباره تأیید کنید."})
+			return
+		}
+		var duplicate *pq.Error
+		if errors.As(err, &duplicate) && duplicate.Code == "23505" &&
+			(duplicate.Constraint == "stores_slug_key" || duplicate.Constraint == "store_addresses_pkey") {
+			t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "store_slug_taken", "error": "Store slug already taken"})
+			return
+		}
 		if errors.Is(err, repository.ErrStorePlanLimit) {
-			http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusConflict)
+			t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "store_plan_limit", "error": err.Error()})
 			return
 		}
 		writeInternalError(w, err)
 		return
 	}
-	if len(capabilityRepos) > 0 && capabilityRepos[0] != nil {
-		if err := capabilityRepos[0].Grant(ctx, claims.UserID, "seller", "store_ownership", newStore.ID, nil); err != nil {
-			writeInternalError(w, err)
-			return
-		}
-	}
-
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(newStore)
 }

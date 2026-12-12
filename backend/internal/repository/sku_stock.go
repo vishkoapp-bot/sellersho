@@ -6,9 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const stockReservationLockKey = `hashtextextended('stock-reservation:' || $1::text, 0)`
+
+func lockStockReservationsForWrite(ctx context.Context, tx *sql.Tx, productID string) error {
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(`+stockReservationLockKey+`)`, productID)
+	return err
+}
 
 // SetTrackedSKUStockTx changes declared stock at the supplier only. Warehouse
 // and return lots retain their physical quantities; an aggregate edit cannot
@@ -90,6 +98,9 @@ func setTrackedSKUStockTx(ctx context.Context, tx *sql.Tx, productID, supplierID
 		if err != nil {
 			return err
 		}
+		if total < redisHeld {
+			return ErrStockBelowHeld
+		}
 	}
 	codes, printed, err := retireUnitsTx(ctx, tx, productID, variantID, balanceID, -delta, redisHeld, actor)
 	if err != nil {
@@ -122,15 +133,22 @@ func setTrackedSKUStockTx(ctx context.Context, tx *sql.Tx, productID, supplierID
 
 // The hold index scores are expiry timestamps. Quantity keys outlive their
 // scores, so a read of the maintained aggregate alone can overcount.
-func (r *RedisClient) liveInventoryHeld(ctx context.Context, ref InventoryHoldRef) (int, error) {
-	holds, _, prefix := holdKeys(ref)
+func (r *RedisClient) liveInventoryHeld(ctx context.Context, refs ...InventoryHoldRef) (int, error) {
+	now := float64(time.Now().UnixMilli()) / 1000
+	keys := make([]string, 0, len(refs))
+	args := []any{now}
+	for _, ref := range refs {
+		holds, _, prefix := holdKeys(ref)
+		keys = append(keys, holds)
+		args = append(args, prefix)
+	}
 	return r.Client.Eval(ctx, `
-		local now = redis.call('TIME')
-		local ms = now[1] * 1000 + math.floor(now[2] / 1000)
 		local total = 0
-		for _,order in ipairs(redis.call('ZRANGEBYSCORE', KEYS[1], '(' .. ms, '+inf')) do
-			total = total + (tonumber(redis.call('GET', ARGV[1] .. order)) or 0)
+		for i,holds in ipairs(KEYS) do
+			for _,order in ipairs(redis.call('ZRANGEBYSCORE', holds, '(' .. ARGV[1], '+inf')) do
+				total = total + (tonumber(redis.call('GET', ARGV[i+1] .. order)) or 0)
+			end
 		end
 		return total
-	`, []string{holds}, prefix).Int()
+	`, keys, args...).Int()
 }

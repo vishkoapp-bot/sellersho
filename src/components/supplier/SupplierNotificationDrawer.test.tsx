@@ -34,20 +34,20 @@ it('counts unread and extracts the deep-link proposal id only for rejections', (
   assert.equal(rejectionProposalId({ ...rejected('1', 'pending'), payload: undefined }), null);
 });
 
-it('renders a rejection item with title, reason body, unread styling and the resubmit CTA', () => {
+it('renders a rejection item with title, reason body, an accessible unread marker and the resubmit CTA', () => {
   const html = render([rejected('1', 'pending'), rejected('2', 'read')]);
   assert.match(html, /۱ اعلان جدید خوانده‌نشده/);
   assert.match(html, /پیشنهاد «کالا 1» رد شد/);
   assert.match(html, /علت عدم تأیید: عکس نامناسب است\./);
-  assert.match(html, /ویرایش و ارسال مجدد/);
-  assert.match(html, /ring-rose-200/);
+  assert.match(html, /مشاهدهٔ نتیجهٔ بازبینی/);
+  assert.equal((html.match(/>اعلان خوانده‌نشده</g) ?? []).length, 1);
 });
 
 it('renders a non-rejection kind without the resubmit CTA and an all-read subtitle when nothing is unread', () => {
   const other: SupplierNotification = { ...rejected('1', 'read'), kind: 'order_status', payload: undefined };
   const html = render([other]);
   assert.match(html, /تمام اعلان‌ها خوانده شده است/);
-  assert.doesNotMatch(html, /ویرایش و ارسال مجدد/);
+  assert.doesNotMatch(html, /مشاهدهٔ نتیجهٔ بازبینی/);
 });
 
 it('renders the empty state when there are no notifications', () => {
@@ -111,7 +111,7 @@ it('renders a per-item read button on unread rows of every kind', () => {
   // The non-rejection row has the read button but no resubmit CTA.
   const otherHtml = render([otherRow('2', 'pending')]);
   assert.match(otherHtml, /خوانده شد: اعلان 2/);
-  assert.doesNotMatch(otherHtml, /ویرایش و ارسال مجدد/);
+  assert.doesNotMatch(otherHtml, /مشاهدهٔ نتیجهٔ بازبینی/);
 });
 
 // The button's wire call, pinned without a DOM: this harness has no

@@ -5,7 +5,7 @@ import { followStoreLink } from '../utils/followStoreLink';
 import { activeStoreSlugOf, useStore } from '../context/StoreContext';
 import { isProductPublishedInStore } from '../utils/storeAssortment';
 import { useToast } from '../context/ToastContext';
-import { Layers, Package, Plus } from 'lucide-react';
+import { Layers, Package, Plus, ShoppingCart } from 'lucide-react';
 import { ReturnWindowBadge } from './ReturnWindowBadge';
 import { CampaignDiscountBadge } from './common/CampaignDiscountBadge';
 import { FallbackImage } from './common/FallbackImage';
@@ -36,7 +36,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, compactAdd = 
   const displayChoice = product.productType === 'variable' || Boolean(product.variants?.length && !resolvePurchase(product));
   const actionLabel = !published ? 'در این فروشگاه عرضه نمی‌شود' : !available ? 'ناموجود'
     : displayChoice ? `انتخاب مدل ${product.title}` : `افزودن ${product.title} به سبد خرید`;
-  const ActionIcon = displayChoice ? Layers : Plus;
+  const ActionIcon = displayChoice ? Layers : central ? ShoppingCart : Plus;
   const handleQuickAdd = () => {
     if (displayChoice) {
       openProductDetail(product);
@@ -63,7 +63,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, compactAdd = 
           alt=""
           width={360}
           height={360}
-          className="w-full h-full object-cover motion-safe:group-hover:scale-105 transition-transform duration-300"
+          className={central ? 'size-full object-cover' : 'w-full h-full object-cover motion-safe:group-hover:scale-105 transition-transform duration-300'}
           loading="lazy"
           fallback={<Package className="w-10 h-10 text-slate-400" strokeWidth={1.5} aria-hidden="true" />}
         />
@@ -101,7 +101,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, compactAdd = 
             title={product.title}
           >
             <a className="product-title-link" href={buildProductUrl(product, activeStoreSlugOf({ currentStore, routeStoreSlug }) ?? undefined)}
-              onClick={event => followStoreLink(event, () => openProductDetail(product))}>{product.title}</a>
+              onClick={event => followStoreLink(event, () => openProductDetail(product))}><bdi>{product.title}</bdi></a>
           </p>
         </div>
 
@@ -161,10 +161,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, compactAdd = 
                 }}
                 disabled={!available || !published}
                 aria-label={actionLabel}
-                className={`product-card-action relative z-[3] flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-lg text-white transition-colors disabled:bg-slate-100 disabled:text-slate-400 ${compactAdd ? 'w-11 bg-[#5d44f8] hover:bg-[#4a33d8]' : 'bg-[#007dfa] px-2 text-[10px] font-bold hover:bg-blue-600'}`}
+                className={`product-card-action relative z-[3] flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-lg text-white transition-colors disabled:bg-slate-100 disabled:text-slate-400 ${central ? 'px-2 text-xs font-bold' : compactAdd ? 'w-11 bg-[#5d44f8] hover:bg-[#4a33d8]' : 'bg-[#007dfa] px-2 text-[10px] font-bold hover:bg-blue-600'}`}
               >
-                <ActionIcon className={compactAdd ? 'size-5' : 'size-3.5'} strokeWidth={1.75} aria-hidden="true" />
-                {!compactAdd && <span>{displayChoice ? 'انتخاب مدل' : 'افزودن به سبد خرید'}</span>}
+                <ActionIcon className={central ? 'size-4 shrink-0' : compactAdd ? 'size-5' : 'size-3.5'} strokeWidth={1.75} aria-hidden="true" />
+                {(central || !compactAdd) && <span>{displayChoice ? 'انتخاب مدل' : central ? 'افزودن به سبد' : 'افزودن به سبد خرید'}</span>}
               </button>
             </div>
           </div>

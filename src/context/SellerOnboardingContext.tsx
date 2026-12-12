@@ -17,17 +17,20 @@ export function makeSellerSignatureCode() {
   return String(Math.floor(1000 + Math.random() * 9000));
 }
 
+export type SellerContractConsent = { version: number; text: string };
+
 function useSellerOnboardingState() {
   const [isOpen, setOpen] = useState(false);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [formData, setFormData] = useState(makeSellerOnboardingForm);
-  const [contractAccepted, setContractAccepted] = useState(false);
+  const [acceptedContract, setAcceptedContract] = useState<SellerContractConsent | null>(null);
   const [signatureCode, setSignatureCode] = useState('');
   const setIsOpen = useCallback((open: boolean) => {
     if (open) setSignatureCode(makeSellerSignatureCode());
+    else setAcceptedContract(null);
     setOpen(open);
   }, []);
-  return { isOpen, setIsOpen, step, setStep, formData, setFormData, contractAccepted, setContractAccepted, signatureCode };
+  return { isOpen, setIsOpen, step, setStep, formData, setFormData, acceptedContract, setAcceptedContract, signatureCode };
 }
 
 const SellerOnboardingContext = createContext<ReturnType<typeof useSellerOnboardingState> | null>(null);

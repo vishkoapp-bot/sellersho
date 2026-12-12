@@ -87,7 +87,7 @@ func TestOrderCancellationDispatchHTTPConflict(t *testing.T) {
 			updated_at timestamp with time zone NOT NULL DEFAULT now(),
 			wallet_amount bigint NOT NULL DEFAULT 0,
 			weight_grams integer)`,
-		`CREATE TABLE supplier_shipments(id text PRIMARY KEY,order_id text,status text DEFAULT 'pending'::character varying ,shipped_at timestamptz,delivered_at timestamptz,
+		`CREATE TABLE supplier_shipments(id text PRIMARY KEY,order_id text,status text DEFAULT 'pending'::character varying ,shipped_at timestamptz,delivered_at timestamptz,dispatch_due_at timestamptz,
 			-- TEST-02: shape-compatible columns (shared-DB pollution repair)
 			tracking_number VARCHAR(255),
 			-- TEST-02 round 4: full demanded set (shared-DB pollution repair)
@@ -119,7 +119,7 @@ func TestOrderCancellationDispatchHTTPConflict(t *testing.T) {
 		ctx := context.WithValue(context.Background(), userClaimsKey, &auth.UserClaims{UserID: "00000000-0000-0000-0000-000000000001", Role: role})
 		req := httptest.NewRequest("POST", "/api/v1/orders/ORDER1/cancel", nil).WithContext(ctx)
 		w := httptest.NewRecorder()
-		handleOrderCancel(w, req, ctx, "ORDER1", repository.NewOrderRepository(db))
+		handleOrderCancel(w, req, ctx, "ORDER1", repository.NewOrderRepository(db), nil)
 		if w.Code != 409 {
 			t.Fatalf("%s status=%d body=%s", role, w.Code, w.Body.String())
 		}

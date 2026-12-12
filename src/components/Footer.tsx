@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { ArrowUp, Mail, Phone, ShoppingBag } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { apiRequest } from '../services/apiClient';
-import { pathForView } from '../utils/routing';
+import { siteContentApi } from '../services/siteContentApi';
+import { normalizePersianText, pathForView } from '../utils/routing';
 import type { StaticPageKey } from '../context/storeContextTypes';
 import { followStoreLink } from '../utils/followStoreLink';
 
@@ -10,6 +11,7 @@ export const Footer: React.FC = () => {
   const { openStaticPage, setActiveView, toPersianDigits } = useStore();
   const [returnWindowDays, setReturnWindowDays] = useState<number | null>(null);
   const [content, setContent] = useState<Record<string, unknown>>({});
+  const [publishedPageKeys, setPublishedPageKeys] = useState<string[] | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -17,8 +19,11 @@ export const Footer: React.FC = () => {
       const days = Number(response?.days);
       if (!cancelled && Number.isFinite(days) && days >= 1 && days <= 365) setReturnWindowDays(Math.round(days));
     }).catch(() => {});
-    apiRequest<{ content?: Record<string, unknown> }>('/site-content')
-      .then(response => { if (!cancelled && response?.content) setContent(response.content); })
+    siteContentApi.getContent()
+      .then(response => { if (!cancelled) setContent(response); })
+      .catch(() => {});
+    siteContentApi.getStaticPages()
+      .then(pages => { if (!cancelled) setPublishedPageKeys(pages.map(page => page.key)); })
       .catch(() => {});
     return () => { cancelled = true; };
   }, []);
@@ -28,13 +33,18 @@ export const Footer: React.FC = () => {
     return typeof value === 'string' && value.trim() ? value : fallback;
   };
 
-  const infoLinks: [StaticPageKey, string][] = [
-    ['about', 'درباره سلرشو'],
-    ['faq', 'پرسش‌های متداول'],
+  const infoLinks: Array<[StaticPageKey, string]> = [
+    ['about', text('footer.link_about', 'درباره سلرشو')],
+    ['faq', text('footer.link_faq', 'پرسش‌های متداول')],
     ['terms', text('footer.link_terms', returnWindowDays ? `قوانین و مهلت تست ${toPersianDigits(returnWindowDays)} روزه` : 'قوانین و مهلت تست')],
-    ['privacy', 'حریم خصوصی'],
-    ['license', 'مجوزها و نمادها'],
+    ['privacy', text('footer.link_privacy', 'حریم خصوصی')],
+    ['license', text('footer.link_license', 'مجوزها و نمادها')],
   ];
+  const publicLinks = infoLinks.filter(([key]) => publishedPageKeys === null || publishedPageKeys.includes(key));
+  const phone = text('footer.phone', '021-9100-8080');
+  const dialNumber = normalizePersianText(phone).replace(/[\s().-]/g, '');
+  const phoneHref = /^0[1-9]\d{9}$/.test(dialNumber) ? `+98${dialNumber.slice(1)}` : dialNumber;
+  const email = text('footer.email', 'support@selersho.ir').trim();
 
   return (
     <footer className="central-footer">
@@ -46,28 +56,32 @@ export const Footer: React.FC = () => {
             </a>
             <p>{text('footer.about_text', 'خرید آنلاین انواع کالای دیجیتال، مد و لوازم خانگی با مهلت تست و مرجوعی و ارسال به سراسر کشور.')}</p>
           </div>
-          <nav aria-label="راهنمای خرید">
+          {publicLinks.length > 0 && <nav aria-label="راهنمای خرید">
             <h2>راهنمای خرید</h2>
-            {infoLinks.map(([key, label]) => (
+            {publicLinks.map(([key, label]) => (
               <a key={key} href={pathForView('static_page', { staticPageKey: key })}
                 onClick={event => followStoreLink(event, () => openStaticPage(key))}>{label}</a>
             ))}
-          </nav>
+          </nav>}
           <nav aria-label="همکاری با سلرشو">
             <h2>همکاری با سلرشو</h2>
-            <a href={pathForView('supplier_landing')} onClick={event => followStoreLink(event, () => setActiveView('supplier_landing'))}>همکاری تأمین‌کننده</a>
-            <a href={pathForView('dropshipper_landing')} onClick={event => followStoreLink(event, () => setActiveView('dropshipper_landing'))}>راه‌اندازی ویترین دراپ‌شیپینگ</a>
-            <a href={pathForView('warehouse_panel')} onClick={event => followStoreLink(event, () => setActiveView('warehouse_panel'))}>ورود عملیات انبار</a>
+            <a href={pathForView('supplier_landing')} onClick={event => followStoreLink(event, () => setActiveView('supplier_landing'))}>{text('footer.link_supplier', 'همکاری تأمین‌کننده')}</a>
+            <a href={pathForView('dropshipper_landing')} onClick={event => followStoreLink(event, () => setActiveView('dropshipper_landing'))}>{text('footer.link_dropship', 'راه‌اندازی ویترین دراپ‌شیپینگ')}</a>
+            <a href={pathForView('warehouse_panel')} onClick={event => followStoreLink(event, () => setActiveView('warehouse_panel'))}>{text('footer.link_warehouse', 'ورود عملیات انبار')}</a>
           </nav>
           <div className="central-footer-contact">
             <h2>ارتباط با ما</h2>
-            <a href="tel:+982191008080"><Phone size={16} aria-hidden="true" /><bdi>021-9100-8080</bdi></a>
-            <a href="mailto:support@selersho.ir"><Mail size={16} aria-hidden="true" /><bdi>support@selersho.ir</bdi></a>
+            {/^(\+)?[0-9]{3,15}$/.test(dialNumber)
+              ? <a href={`tel:${phoneHref}`}><Phone size={16} aria-hidden="true" /><bdi>{phone}</bdi></a>
+              : <bdi>{phone}</bdi>}
+            {/^[^\s@?#&]+@[^\s@?#&]+\.[^\s@?#&]+$/.test(email)
+              ? <a href={`mailto:${encodeURIComponent(email).replace('%40', '@')}`}><Mail size={16} aria-hidden="true" /><bdi>{email}</bdi></a>
+              : <bdi>{email}</bdi>}
           </div>
         </div>
 
         <div className="central-footer-bottom">
-          <p>© سلرشو. کلیه حقوق محفوظ است.</p>
+          <p>{text('footer.copyright', '© سلرشو. کلیه حقوق محفوظ است.')}</p>
           <button type="button" onClick={() => window.scrollTo({ top: 0 })}>بازگشت به بالا <ArrowUp size={17} aria-hidden="true" /></button>
         </div>
       </div>

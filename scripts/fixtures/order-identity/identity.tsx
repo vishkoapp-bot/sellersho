@@ -56,6 +56,11 @@ orderApi.getCustomerOrders = async (...args: any[]) => {
   if (fail) throw new Error('Synthetic B failure');
   return value as any;
 };
+orderApi.getCustomerOrdersPage = async ({ storeId, orderId, stage } = {}) => ({
+  items: (await orderApi.getCustomerOrders()).filter(order => (!storeId || order.storeId === storeId) &&
+    (!orderId || order.id === orderId) && (!stage || stage === 'all' || order.status === stage)),
+  nextCursor: '',
+});
 orderApi.getMyReturns = async () => [];
 orderApi.trackOrder = async () => {
   const value = dto(identities.indexOf(identity()));

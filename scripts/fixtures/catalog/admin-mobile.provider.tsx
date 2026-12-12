@@ -8,15 +8,39 @@ const longReference = 'FIXTURE-REFERENCE-' + '7'.repeat(90);
 const pendingTransfers: Array<{ id: string; reference: string }> = [];
 const storageRuns: number[] = [];
 const smsWrites: unknown[] = [];
+let warehouseReturnAddress = {
+  id: 'fixture-central-warehouse', name: 'انبار مرکزی نمونه', cityName: 'قم',
+  returnAddress: '', returnPostalCode: '',
+};
 let finishTransfer: (() => void) | undefined;
 let storefrontApprovalPending = true;
-Object.assign(window, { adminMobileFixture: { pendingTransfers, storageRuns, smsWrites, finishTransfer: () => finishTransfer?.() } });
+let adminBanners = params.has('seed-banners') ? [{
+  id: 'fixture-banner', title: 'بنر نمونه برای ویرایش', subtitle: '', position: 'hero', sortOrder: 0, isActive: true,
+  imageUrl: '/storefront/campaigns/selersho-editorial-digital-v1.webp', linkUrl: '/catalog',
+}] : [];
+Object.assign(window, { adminMobileFixture: {
+  pendingTransfers, storageRuns, smsWrites, finishTransfer: () => finishTransfer?.(),
+  get warehouseReturnAddress() { return warehouseReturnAddress; },
+} });
 
 window.fetch = async (input, options) => {
   const { pathname, searchParams } = new URL(String(input), location.href);
   const attempt = (attempts.get(pathname) ?? 0) + 1;
   attempts.set(pathname, attempt);
   const failure = (error: string) => Response.json({ error }, { status: 503 });
+  if (params.has('seed-banners') && pathname === '/api/v1/admin/banners/upload-image') {
+    if (!(options?.body instanceof FormData) || !options.body.get('image')) return failure('تصویر دریافت نشد');
+    return Response.json({ success: true, imageUrl: '/storefront/campaigns/selersho-editorial-digital-v1.webp' });
+  }
+  if (params.has('seed-banners') && pathname === '/api/v1/admin/banners') {
+    return Response.json({ banners: adminBanners });
+  }
+  if (params.has('seed-banners') && pathname === '/api/v1/admin/banners/fixture-banner' && options?.method === 'PATCH') {
+    const changes = JSON.parse(String(options.body));
+    if ('imageUrl' in changes) return failure('تصویر تغییر نکرده است');
+    adminBanners = [{ ...adminBanners[0], ...changes }];
+    return Response.json({ success: true, id: 'fixture-banner' });
+  }
 
   if (pathname === '/api/v1/admin/audit-logs') {
     if (params.has('fail-audit') && attempt === 1) return failure('خطای نمونه هنگام دریافت سوابق');
@@ -43,6 +67,15 @@ window.fetch = async (input, options) => {
       attemptCount: 1, maxAttempts: 3, eventStatus: 'pending',
       lastError: 'https://gateway.example/' + longReference, createdAt: '2026-11-01',
     }] });
+  }
+  if (pathname === '/api/v1/admin/warehouses') {
+    if (options?.method === 'PATCH') {
+      const { id, returnAddress, returnPostalCode } = JSON.parse(String(options.body));
+      if (id !== warehouseReturnAddress.id || !/^[0-9]{10}$/.test(returnPostalCode)) return failure('درخواست ذخیره نامعتبر است');
+      warehouseReturnAddress = { ...warehouseReturnAddress, returnAddress, returnPostalCode };
+      return Response.json(warehouseReturnAddress);
+    }
+    return Response.json({ warehouses: [warehouseReturnAddress] });
   }
   if (pathname === '/api/v1/warehouse/bins') {
     if (failFirst && attempt === 1) return failure('خطای نمونه هنگام دریافت جایگاه‌ها');
@@ -87,6 +120,7 @@ window.fetch = async (input, options) => {
     const { transfer_reference: reference } = JSON.parse(String(options?.body));
     pendingTransfers.push({ id, reference });
     await new Promise<void>(resolve => { finishTransfer = resolve; });
+    if (params.has('truncated-transfer')) return Response.json({ success: true, requestId: 'wrong-settlement' });
     return failure('خطای نمونه هنگام ثبت واریز');
   }
   if (pathname === '/api/v1/admin/orders/pending-payment') {
@@ -96,6 +130,9 @@ window.fetch = async (input, options) => {
     }], hasMore: false });
   }
   if (pathname === '/api/v1/admin/support/tickets') return Response.json({ tickets: [] });
+  if (pathname === '/api/v1/warehouse/inventory/reconciliation-report') {
+    return Response.json({ readOnly: true, rows: [], total: 0, limit: 50, nextCursor: '', hasMore: false, view: 'summary' });
+  }
   if (pathname === '/api/v1/admin/approvals') {
     return Response.json(storefrontApprovalPending ? [{
       id: 'store-name-approval', entityType: 'store_name', targetId: 'fixture-store',

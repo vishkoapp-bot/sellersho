@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useStore } from '../context/StoreContext';
 import type { CustomerUser } from '../context/AuthContext';
 import { useOrders } from '../context/OrderContext';
@@ -32,14 +32,8 @@ import { isCheckoutCouponError, useCheckoutCoupon } from './useCheckoutCoupon';
 // shippingQuoteId, so a bare retry under the old attempt would throw;
 // this must run as part of recovery, never as a plain resubmit.
 //
-// CHECKOUT-02 fix B2 (recover-before-abandon): if the reclaim submit
-// creates the order but its response is lost, a retry must NOT abandon
-// first — abandoning discards the completed attempt (the server
-// preserves it; startNewCheckout drops the recovered order and clears
-// the local record) and the fresh claim then creates a SECOND order.
-// So the reclaim checks recovery BEFORE abandoning: a recovered order
-// is returned and nothing is abandoned or submitted. Only a null
-// recovery abandons + submits.
+// Check recovery before resetting. The reset response is authoritative if
+// the original request commits after the recovery read.
 //
 // CHECKOUT-02 fix S1: the same guarded reclaim is the route for a
 // CHECKOUT-01 fingerprint-conflict submit — after an input change or
@@ -62,11 +56,12 @@ import { isCheckoutCouponError, useCheckoutCoupon } from './useCheckoutCoupon';
 export interface ReclaimResult {
   order: Order;
   recovered: boolean;
+  recoveredDuringReset?: true;
 }
 
 export async function guardedReclaimSubmit(args: {
   quoteId: string;
-  abandonCheckout: () => Promise<void>;
+  abandonCheckout: () => Promise<Order | null>;
   submitOrder: (quoteId: string) => Promise<Order>;
   recoverCheckout?: () => Promise<Order | null>;
 }): Promise<ReclaimResult> {
@@ -74,14 +69,15 @@ export async function guardedReclaimSubmit(args: {
     const recovered = await args.recoverCheckout();
     if (recovered) return { order: recovered, recovered: true };
   }
-  await args.abandonCheckout();
+  const recovered = await args.abandonCheckout();
+  if (recovered) return { order: recovered, recovered: true, recoveredDuringReset: true };
   const order = await args.submitOrder(args.quoteId);
   return { order, recovered: false };
 }
 
 export async function resubmitAfterMismatch(args: {
   session: QuoteSession;
-  abandonCheckout: () => Promise<void>;
+  abandonCheckout: () => Promise<Order | null>;
   submitOrder: (quoteId: string) => Promise<Order>;
   recoverCheckout?: () => Promise<Order | null>;
 }): Promise<ReclaimResult> {
@@ -97,30 +93,6 @@ export async function resubmitAfterMismatch(args: {
   });
 }
 
-// CHECKOUT-02 fix S2/S3: what happens after a guarded reclaim
-// returns depends on WHERE it ran, so the two call sites say so
-// explicitly instead of the success path guessing.
-//  - B2 (mismatch resubmit, payload-identical): a recovered order
-//    means the cart's items ARE purchased. The recover-short-circuit
-//    bypasses the StoreContext placeOrder wrapper's cart clear, so
-//    the drawer clears the cart here, like a normal success.
-//  - S1 (fingerprint conflict): the recovered order was created
-//    under the OLD payload, so the just-typed payload is still
-//    unpurchased — the cart MUST stay, and the success copy (via
-//    `recovered` passed to onPlaced) says the earlier order was
-//    recovered instead of presenting it as a fresh-submit success.
-export function applyReclaimOutcome(
-  outcome: ReclaimResult,
-  opts: {
-    clearCartOnRecovery: boolean;
-    clearCart: () => void;
-    onPlaced: (order: Order, recovered: boolean) => void;
-  },
-): void {
-  if (outcome.recovered && opts.clearCartOnRecovery) opts.clearCart();
-  opts.onPlaced(outcome.order, outcome.recovered);
-}
-
 export const CartDrawer: React.FC = () => {
   const {
     isCartOpen,
@@ -128,7 +100,6 @@ export const CartDrawer: React.FC = () => {
     setActiveView,
     setIsCartOpen,
     cart,
-    clearCart,
     cartTotal,
     cartDiscount,
     cartPayable,
@@ -534,6 +505,55 @@ export const CartDrawer: React.FC = () => {
     }
   }, [isDirectBuy, quoteSession]);
 
+  const finishClose = () => {
+    if (isDirectBuy) clearDirectBuy();
+    setIsCartOpen(false);
+    quoteSession.cancelAndClear();
+    // Keep typed form values, but discard transient state before reopening.
+    stageAddressSelection(null);
+    setDirectAddressEdited(false);
+    setIsAuthOpen(false);
+    setReceipt(null);
+    setCheckoutStep('cart');
+  };
+  const finishCloseRef = useRef(finishClose);
+  useLayoutEffect(() => { finishCloseRef.current = finishClose; });
+  const pendingClose = useRef<{ afterClose?: () => void } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!isCartOpen) return;
+    const url = window.location.href;
+    const { history } = window;
+    if (!history.state?.cartDrawer) {
+      history.pushState({ ...history.state, cartDrawer: true }, '', url);
+    }
+    const onPop = (event: PopStateEvent) => {
+      if (event.state?.cartDrawer && window.location.href === url) return;
+      // Going back across the cart entry must leave the underlying route in place.
+      if (window.location.href === url) event.stopImmediatePropagation();
+      const afterClose = pendingClose.current?.afterClose;
+      pendingClose.current = null;
+      finishCloseRef.current();
+      afterClose?.();
+    };
+    window.addEventListener('popstate', onPop, true);
+    return () => {
+      window.removeEventListener('popstate', onPop, true);
+      pendingClose.current = null;
+    };
+  }, [isCartOpen]);
+
+  const handleClose = (afterClose?: () => void) => {
+    if (pendingClose.current) return;
+    if (window.history.state?.cartDrawer) {
+      pendingClose.current = { afterClose };
+      window.history.back();
+    } else {
+      finishClose();
+      afterClose?.();
+    }
+  };
+
   if (!isCartOpen) return null;
 
   const handleProceedToCheckout = () => {
@@ -637,26 +657,16 @@ export const CartDrawer: React.FC = () => {
       }
       return placeOrder(customerInfo, paymentMethod, coupon.quote?.code, qid);
     };
+    const abandonCheckout = () => startNewCheckout({ attemptId: checkoutAttempt?.id });
     try {
-      // CHECKOUT-02 (G-12/Q2): a resubmit after an acknowledged
-      // mismatch goes through abandon-and-reclaim, never a bare retry
-      // under the old attempt.
-      // CHECKOUT-02 fix S3: a B2 recovery short-circuits the
-      // StoreContext placeOrder wrapper, so its cart clear never
-      // runs — applyReclaimOutcome clears the cart for the
-      // payload-identical recovery case, like a normal success.
-      // The generic success copy stays: the payload is identical.
-      // CHECKOUT-02 fix B4: in direct-buy mode the cart is NOT
-      // part of this purchase — a direct order must NOT clear the
-      // cart (StoreContext.tsx:1562-1565, wrapper `if (!direct)`)
-      // — so the recovery clear is gated on !isDirectBuy.
+      // The recovery read can settle the submitted cart before a fresh attempt
+      // is claimed. A completion discovered during reset still gets reviewed.
       if (mismatch?.acknowledged) {
-        const outcome = await resubmitAfterMismatch({ session: quoteSession, abandonCheckout: startNewCheckout, submitOrder: submitWithQuote, recoverCheckout });
-        applyReclaimOutcome(outcome, {
-          clearCartOnRecovery: !isDirectBuy,
-          clearCart,
-          onPlaced: (order) => handleOrderPlaced(order),
+        const outcome = await resubmitAfterMismatch({
+          session: quoteSession, abandonCheckout, submitOrder: submitWithQuote,
+          recoverCheckout: () => recoverCheckout({ settleCart: !isDirectBuy }),
         });
+        handleOrderPlaced(outcome.order, outcome.recoveredDuringReset);
       } else {
         const order = await submitWithQuote(quoteId);
         handleOrderPlaced(order);
@@ -694,18 +704,8 @@ export const CartDrawer: React.FC = () => {
           return;
         }
         try {
-          const reclaimed = await guardedReclaimSubmit({ quoteId: reclaimQuoteId, abandonCheckout: startNewCheckout, submitOrder: submitWithQuote, recoverCheckout });
-          // CHECKOUT-02 fix S2/S3: a recovered order here is the
-          // EARLIER order (different payload by construction) — the
-          // distinct copy applies and the cart is KEPT (the new
-          // payload is still unpurchased), so clearCartOnRecovery
-          // is false. A fresh reclaimed submit clears the cart via
-          // the StoreContext wrapper as usual.
-          applyReclaimOutcome(reclaimed, {
-            clearCartOnRecovery: false,
-            clearCart,
-            onPlaced: (order, recovered) => handleOrderPlaced(order, recovered),
-          });
+          const reclaimed = await guardedReclaimSubmit({ quoteId: reclaimQuoteId, abandonCheckout, submitOrder: submitWithQuote, recoverCheckout });
+          handleOrderPlaced(reclaimed.order, reclaimed.recovered);
         } catch (reclaimErr: any) {
           if (isCheckoutCouponError(reclaimErr)) coupon.invalidate();
           // CHECKOUT-02 fix N1: a shipping_quote_changed thrown by
@@ -730,24 +730,6 @@ export const CartDrawer: React.FC = () => {
     } finally {
       setIsSubmittingOrder(false);
     }
-  };
-
-  const handleClose = () => {
-    if (isDirectBuy) clearDirectBuy();
-    setIsCartOpen(false);
-    // CHECKOUT-02 (G-06): abort any pending quote and discard its
-    // display state; the cart and the typed address survive.
-    quoteSession.cancelAndClear();
-    // CHECKOUT-02 fix B3 (defence in depth): a staged cart address
-    // must not survive the drawer close into a later direct-buy
-    // submit. The cart form re-stages from its fields on reopen, so
-    // nothing is lost; placeOrder's catch re-stage (cart retry path)
-    // is untouched.
-    stageAddressSelection(null);
-    setDirectAddressEdited(false);
-    setIsAuthOpen(false);
-    setReceipt(null);
-    setCheckoutStep('cart');
   };
 
   const handleDialogKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -788,7 +770,7 @@ export const CartDrawer: React.FC = () => {
   const primaryButton = 'min-h-12 min-w-0 w-full rounded-xl bg-[var(--checkout-accent)] px-3 text-sm font-extrabold text-white transition-colors hover:brightness-90 disabled:cursor-not-allowed disabled:opacity-55';
 
   return (
-    <div dir="rtl" className="fixed inset-0 z-50 flex justify-center overflow-hidden bg-slate-950/55 lg:p-7">
+    <div dir="rtl" className={`fixed inset-0 z-50 flex justify-center overflow-hidden lg:p-7 ${centralCheckout ? 'central-portal bg-[var(--shop-scrim)]' : 'bg-slate-950/55'}`}>
       <motion.div
         role="dialog"
         aria-modal={!isAuthOpen || undefined}
@@ -798,7 +780,7 @@ export const CartDrawer: React.FC = () => {
         style={checkoutStyle}
         data-checkout-scope={centralCheckout ? 'central' : 'storefront'}
         data-storefront-theme={centralCheckout ? undefined : currentStore?.templateId || 'tpl-modern-1'}
-        initial={reducedMotion ? false : { y: 24, opacity: 0 }}
+        initial={reducedMotion ? false : centralCheckout ? { y: 8 } : { y: 24, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: reducedMotion ? 0 : 0.18 }}
         className={`flex h-dvh w-full min-w-0 max-w-[640px] flex-col overflow-hidden bg-[var(--checkout-bg)] text-[var(--checkout-ink)] shadow-2xl lg:my-auto lg:h-auto lg:max-h-[calc(100dvh-3.5rem)] lg:max-w-5xl lg:rounded-3xl ${centralCheckout ? 'central-portal' : ''}`}
@@ -816,7 +798,7 @@ export const CartDrawer: React.FC = () => {
                 )}
               </div>
             </div>
-            <button type="button" onClick={handleClose} aria-label="بستن سبد خرید" className="grid size-11 shrink-0 place-items-center rounded-xl border border-[var(--checkout-line)] bg-white text-[var(--checkout-ink)] hover:bg-[var(--checkout-soft)]">
+            <button type="button" onClick={() => handleClose()} aria-label="بستن سبد خرید" className="grid size-11 shrink-0 place-items-center rounded-xl border border-[var(--checkout-line)] bg-white text-[var(--checkout-ink)] hover:bg-[var(--checkout-soft)]">
               <X className="size-5" aria-hidden="true" />
             </button>
           </div>
@@ -842,17 +824,23 @@ export const CartDrawer: React.FC = () => {
               <div className="flex flex-wrap gap-x-4">
                 <button type="button" disabled={orderBusy} className="min-h-11 font-bold underline disabled:opacity-50" onClick={async () => {
                   try {
-                    const order = await recoverCheckout();
+                    const order = await recoverCheckout({ settleCart: true });
                     if (order) {
                       toastSuccess(`سفارش ${order.orderNumber} بازیابی شد.`);
-                      handleClose();
-                      setActiveView('customer_orders');
+                      handleClose(() => setActiveView('customer_orders'));
                     } else toastError('سفارشی برای این تلاش پیدا نشد. همین اطلاعات را دوباره بفرستید یا خرید تازه را شروع کنید.');
                   } catch (err: any) { toastError(err.message); }
                 }}>بازیابی سفارش قبلی</button>
                 <button type="button" disabled={orderBusy} className="min-h-11 font-bold underline disabled:opacity-50" onClick={async () => {
                   try {
-                    await startNewCheckout();
+                    const recovered = await startNewCheckout({
+                      attemptId: checkoutAttempt.id,
+                      dismissCompleted: checkoutAttempt.state === 'completed',
+                    });
+                    if (recovered) {
+                      toastSuccess(`سفارش ${recovered.orderNumber} قبلاً ثبت شده و بازیابی شد.`);
+                      return;
+                    }
                     setReceipt(null);
                     if (!isDirectBuy) setCheckoutStep('cart');
                     toastSuccess('می‌توانید سفارش تازه‌ای ثبت کنید.');
@@ -862,7 +850,7 @@ export const CartDrawer: React.FC = () => {
             </div>
           )}
 
-          {effectiveStep === 'cart' && <CartItemList onBrowse={() => { handleClose(); openCatalogCategory('all'); }} />}
+          {effectiveStep === 'cart' && <CartItemList onBrowse={() => handleClose(() => openCatalogCategory('all'))} />}
           {effectiveStep === 'checkout' && (
             <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(270px,340px)] lg:gap-6">
               <form id="checkout-details" onSubmit={(event) => { event.preventDefault(); void handleCheckoutSubmit(); }}>

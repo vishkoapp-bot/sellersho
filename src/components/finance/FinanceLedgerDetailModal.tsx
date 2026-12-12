@@ -107,7 +107,7 @@ const LedgerWindow: React.FC<Pick<Props, 'onClose'>> = ({ onClose }) => {
               </div>
               <div className="text-[10px] text-slate-500">
                 <span>حساب: <strong className="font-mono">{entry.targetAccount}</strong></span>
-                <span className="mr-2">تاریخ: {entry.date ? new Date(entry.date).toLocaleDateString('fa-IR') : '—'}</span>
+                <span className="mr-2">تاریخ: {entry.date ? displayDate(entry.date) : '—'}</span>
               </div>
               <div className="flex justify-between text-[10px] text-slate-500 pt-1 border-t border-slate-200">
                 <span>بدهکار: <strong className="font-mono text-slate-700">{entry.type === 'debit' ? formatPrice(entry.amount) + ' ت' : '-'}</strong></span>

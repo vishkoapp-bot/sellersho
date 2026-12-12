@@ -386,8 +386,21 @@ type SupplierSalesReport struct {
 // never invented here (B2, round 2).
 var ErrInvalidSupplierPhone = errors.New("phone must be a valid Iranian mobile (09xxxxxxxxx)")
 
+// ErrSupplierMobileTaken is returned by RegisterSupplier when the mobile
+// already belongs to an account. Supplier re-registration is rejected
+// instead of leaking the users.mobile unique constraint as a 500.
+var ErrSupplierMobileTaken = errors.New("mobile number already registered")
+
 // RegisterSupplier creates both a user account and an associated supplier entity
 func (r *SupplierRepository) RegisterSupplier(ctx context.Context, companyName, contactPerson, username, password, phone, email, warehouseCity string) (*domain.User, *domain.Supplier, error) {
+	return r.registerSupplier(ctx, companyName, contactPerson, username, password, phone, email, warehouseCity, nil)
+}
+
+func (r *SupplierRepository) RegisterSupplierWithContract(ctx context.Context, companyName, contactPerson, username, phone, email, warehouseCity string, acceptedVersion int) (*domain.User, *domain.Supplier, error) {
+	return r.registerSupplier(ctx, companyName, contactPerson, username, "", phone, email, warehouseCity, &acceptedVersion)
+}
+
+func (r *SupplierRepository) registerSupplier(ctx context.Context, companyName, contactPerson, username, password, phone, email, warehouseCity string, acceptedVersion *int) (*domain.User, *domain.Supplier, error) {
 	if warehouseCity == "" {
 		warehouseCity = "تهران"
 	}
@@ -418,6 +431,13 @@ func (r *SupplierRepository) RegisterSupplier(ctx context.Context, companyName, 
 		return nil, nil, err
 	}
 	defer tx.Rollback()
+	currentVersion, err := currentSupplierContractForAccept(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if acceptedVersion != nil && *acceptedVersion != currentVersion {
+		return nil, nil, ErrSupplierContractVersionChanged
+	}
 
 	userID := uuid.New().String()
 	now := time.Now()
@@ -438,19 +458,22 @@ func (r *SupplierRepository) RegisterSupplier(ctx context.Context, companyName, 
 		&u.ID, &u.Mobile, &u.FullName, &u.Role, &u.IsActive, &u.Username, &u.Email, &u.CreatedAt, &u.UpdatedAt,
 	)
 	if err != nil {
+		var pqErr *pq.Error
+		if errors.As(err, &pqErr) && pqErr.Code == "23505" && strings.Contains(pqErr.Constraint, "mobile") {
+			return nil, nil, ErrSupplierMobileTaken
+		}
 		return nil, nil, fmt.Errorf("failed to insert supplier user: %w", err)
 	}
 
 	supplierID := fmt.Sprintf("sup-%s", username)
 	querySupplier := `
 		INSERT INTO suppliers (id, owner_user_id, name, logo_url, rating, total_products, delivery_score, warehouse_city, description, badge, approval_status, approved_at, signed_contract_version, created_at)
-		VALUES ($1, $2, $3, $4, 5.0, 0, 100, $5, $6, 'تأمین‌کننده جدید', 'approved', NOW(),
-		        (SELECT COALESCE(supplier_contract_version, 2) FROM platform_settings WHERE id = 1), $7)
+		VALUES ($1, $2, $3, $4, 5.0, 0, 100, $5, $6, 'تأمین‌کننده جدید', 'approved', NOW(), $8, $7)
 		RETURNING id, owner_user_id, name, logo_url, rating, total_products, delivery_score, warehouse_city, description, badge, approval_status, COALESCE(signed_contract_version, 1), created_at
 	`
 	var s domain.Supplier
 	var ownerUID sql.NullString
-	err = tx.QueryRowContext(ctx, querySupplier, supplierID, userID, companyName, "", warehouseCity, companyName, now).Scan(
+	err = tx.QueryRowContext(ctx, querySupplier, supplierID, userID, companyName, "", warehouseCity, companyName, now, currentVersion).Scan(
 		&s.ID, &ownerUID, &s.Name, &s.LogoURL, &s.Rating, &s.TotalProducts, &s.DeliveryScore, &s.WarehouseCity, &s.Description, &s.Badge, &s.ApprovalStatus, &s.SignedContractVersion, &s.CreatedAt,
 	)
 	if err != nil {
@@ -458,6 +481,13 @@ func (r *SupplierRepository) RegisterSupplier(ctx context.Context, companyName, 
 	}
 	if ownerUID.Valid {
 		s.OwnerUserID = &ownerUID.String
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO user_capabilities (user_id, capability, source_type, source_id)
+		VALUES ($1, 'supplier', 'supplier_registration', $2)
+	`, userID, supplierID); err != nil {
+		return nil, nil, fmt.Errorf("failed to grant supplier access: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -827,9 +857,9 @@ func (r *SupplierRepository) notifyProposalRejected(ctx context.Context, proposa
 	title := fmt.Sprintf("پیشنهاد «%s» رد شد", truncateRunes(productTitle, 60))
 	var body string
 	if strings.TrimSpace(reason) == "" {
-		body = fmt.Sprintf("مدیر پلتفرم پیشنهاد کالای «%s» را تأیید نکرد. دلیلی ثبت نشده است؛ جزئیات را در بخش «پیشنهادها» ببینید و در صورت نیاز پیشنهاد را ویرایش و دوباره ارسال کنید.", productTitle)
+		body = fmt.Sprintf("پیشنهاد کالای «%s» تأیید نشد. دلیلی ثبت نشده است. جزئیات بازبینی را در بخش «پیشنهادها» ببینید.", productTitle)
 	} else {
-		body = fmt.Sprintf("مدیر پلتفرم پیشنهاد کالای «%s» را تأیید نکرد. علت عدم تأیید: %s برای ویرایش و ارسال مجدد، به بخش «پیشنهادها» در پنل تأمین‌کننده بروید.", productTitle, reason)
+		body = fmt.Sprintf("پیشنهاد کالای «%s» تأیید نشد. دلیل بازبین: %s", productTitle, reason)
 	}
 	payload := map[string]interface{}{
 		"proposal_id":   proposalID,
@@ -912,7 +942,7 @@ func (r *SupplierRepository) GetSupplierByUserID(ctx context.Context, userID str
 // contract version (used to gate the supplier re-confirmation flow).
 func (r *SupplierRepository) GetSupplierContractVersion(ctx context.Context) (int, error) {
 	var v int
-	err := r.db.QueryRowContext(ctx, `SELECT COALESCE(supplier_contract_version, 2) FROM platform_settings WHERE id = 1`).Scan(&v)
+	err := r.db.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(supplier_contract_version, 0), 2) FROM platform_settings WHERE id = 1`).Scan(&v)
 	if err != nil {
 		return 2, err
 	}
@@ -927,9 +957,14 @@ type SupplierContractAcceptance struct {
 	AlreadyCurrent  bool
 }
 
+// Keep the published version fixed until the transaction records acceptance.
+func currentSupplierContractForAccept(ctx context.Context, tx *sql.Tx) (int, error) {
+	var version int
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(supplier_contract_version, 0), 2) FROM platform_settings WHERE id = 1 FOR SHARE`).Scan(&version)
+	return version, err
+}
+
 // AcceptSupplierContractVersion records only the version the supplier reviewed.
-// The shared settings lock prevents a new version from being published between
-// the version check and the write to the supplier record.
 func (r *SupplierRepository) AcceptSupplierContractVersion(ctx context.Context, supplierID string, version int) (SupplierContractAcceptance, error) {
 	var result SupplierContractAcceptance
 	tx, err := r.db.BeginTx(ctx, nil)
@@ -937,7 +972,8 @@ func (r *SupplierRepository) AcceptSupplierContractVersion(ctx context.Context, 
 		return result, err
 	}
 	defer tx.Rollback()
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(supplier_contract_version, 2) FROM platform_settings WHERE id = 1 FOR SHARE`).Scan(&result.PlatformVersion); err != nil {
+	result.PlatformVersion, err = currentSupplierContractForAccept(ctx, tx)
+	if err != nil {
 		return result, err
 	}
 	if version != result.PlatformVersion || version <= 0 {
@@ -1261,17 +1297,34 @@ func (r *SupplierRepository) ProposeProduct(ctx context.Context, supplierID stri
 	return proposalID, nil
 }
 
+// Old proposals can be recovered from their approval event if the publication
+// predates saving its product ID in the proposal. Require an exact, owned link.
+const publishedProposalProductJoin = `
+		LEFT JOIN products published ON p.entity_type = 'proposed_product' AND p.status = 'approved'
+		  AND published.supplier_id = p.requested_by
+		  AND published.id = COALESCE(
+		    NULLIF(NULLIF(p.target_id, p.id), ''),
+		    NULLIF(p.requested_data->>'product_id', ''),
+		    (SELECT CASE WHEN COUNT(DISTINCT n.payload->>'product_id') = 1 THEN MIN(n.payload->>'product_id') END
+		     FROM notification_outbox n
+		     WHERE n.recipient_user_id = s.owner_user_id AND n.kind = 'proposal_approved'
+		       AND n.payload->>'proposal_id' = p.id)
+		  )
+`
+
 // GetSupplierProposals returns proposals submitted by this supplier.
 // Fix 8: besides new-product proposals this now includes the supplier's
 // catalog-mutation proposals (gallery updates, variant creations) so their
 // review state is visible in the supplier panel.
 func (r *SupplierRepository) GetSupplierProposals(ctx context.Context, supplierID string) ([]map[string]interface{}, error) {
 	query := `
-		SELECT id, entity_type, target_id, title, requested_data, requested_by, status, rejection_reason, created_at, reviewed_at
-		FROM pending_approvals
-		WHERE entity_type IN ('proposed_product', 'product_gallery_update', 'product_variant_create')
-		  AND requested_by = $1
-		ORDER BY created_at DESC
+		SELECT p.id, p.entity_type, p.title, p.requested_data, p.status, p.rejection_reason, p.created_at, p.reviewed_at, published.id
+		FROM pending_approvals p
+		LEFT JOIN suppliers s ON s.id = p.requested_by
+	` + publishedProposalProductJoin + `
+		WHERE p.entity_type IN ('proposed_product', 'product_gallery_update', 'product_variant_create')
+		  AND p.requested_by = $1
+		ORDER BY p.created_at DESC
 	`
 	rows, err := r.db.QueryContext(ctx, query, supplierID)
 	if err != nil {
@@ -1281,13 +1334,13 @@ func (r *SupplierRepository) GetSupplierProposals(ctx context.Context, supplierI
 
 	var result []map[string]interface{}
 	for rows.Next() {
-		var id, entityType, targetID, title, requestedBy, status string
+		var id, entityType, title, status string
 		var rawData []byte
-		var rejectionReason sql.NullString
+		var rejectionReason, publishedID sql.NullString
 		var createdAt time.Time
 		var reviewedAt *time.Time
 
-		if err := rows.Scan(&id, &entityType, &targetID, &title, &rawData, &requestedBy, &status, &rejectionReason, &createdAt, &reviewedAt); err != nil {
+		if err := rows.Scan(&id, &entityType, &title, &rawData, &status, &rejectionReason, &createdAt, &reviewedAt, &publishedID); err != nil {
 			return nil, err
 		}
 
@@ -1301,6 +1354,9 @@ func (r *SupplierRepository) GetSupplierProposals(ctx context.Context, supplierI
 		parsedData["entity_type"] = entityType
 		parsedData["title"] = title
 		parsedData["status"] = status
+		if entityType == "proposed_product" {
+			setProposalPublicationID(parsedData, publishedID)
+		}
 		parsedData["created_at"] = createdAt
 		if rejectionReason.Valid {
 			parsedData["rejection_reason"] = rejectionReason.String
@@ -1310,7 +1366,7 @@ func (r *SupplierRepository) GetSupplierProposals(ctx context.Context, supplierI
 		}
 		result = append(result, parsedData)
 	}
-	return result, nil
+	return result, rows.Err()
 }
 
 // GetAllProposals lists every proposed_product approval for the admin queue.
@@ -1318,10 +1374,12 @@ func (r *SupplierRepository) GetSupplierProposals(ctx context.Context, supplierI
 // query, which filtered on an empty supplier id and could never return rows.
 func (r *SupplierRepository) GetAllProposals(ctx context.Context) ([]map[string]interface{}, error) {
 	query := `
-		SELECT id, target_id, title, requested_data, requested_by, status, rejection_reason, created_at, reviewed_at
-		FROM pending_approvals
-		WHERE entity_type = 'proposed_product'
-		ORDER BY created_at DESC
+		SELECT p.id, p.title, p.requested_data, p.requested_by, s.name, p.status, p.rejection_reason, p.created_at, p.reviewed_at, published.id
+		FROM pending_approvals p
+		LEFT JOIN suppliers s ON s.id = p.requested_by
+	` + publishedProposalProductJoin + `
+		WHERE p.entity_type = 'proposed_product'
+		ORDER BY p.created_at DESC
 	`
 	rows, err := r.db.QueryContext(ctx, query)
 	if err != nil {
@@ -1331,13 +1389,13 @@ func (r *SupplierRepository) GetAllProposals(ctx context.Context) ([]map[string]
 
 	var result []map[string]interface{}
 	for rows.Next() {
-		var id, targetID, title, requestedBy, status string
+		var id, title, requestedBy, status string
 		var rawData []byte
-		var rejectionReason sql.NullString
+		var supplierName, rejectionReason, publishedID sql.NullString
 		var createdAt time.Time
 		var reviewedAt *time.Time
 
-		if err := rows.Scan(&id, &targetID, &title, &rawData, &requestedBy, &status, &rejectionReason, &createdAt, &reviewedAt); err != nil {
+		if err := rows.Scan(&id, &title, &rawData, &requestedBy, &supplierName, &status, &rejectionReason, &createdAt, &reviewedAt, &publishedID); err != nil {
 			return nil, err
 		}
 
@@ -1348,6 +1406,12 @@ func (r *SupplierRepository) GetAllProposals(ctx context.Context) ([]map[string]
 		}
 		parsedData["proposal_id"] = id
 		parsedData["id"] = id
+		parsedData["title"] = title
+		setProposalPublicationID(parsedData, publishedID)
+		if name := strings.TrimSpace(supplierName.String); name != "" {
+			parsedData["supplierName"] = name
+			parsedData["supplierId"] = requestedBy
+		}
 		parsedData["status"] = status
 		parsedData["created_at"] = createdAt
 		if rejectionReason.Valid {
@@ -1362,7 +1426,15 @@ func (r *SupplierRepository) GetAllProposals(ctx context.Context) ([]map[string]
 	if result == nil {
 		result = []map[string]interface{}{}
 	}
-	return result, nil
+	return result, rows.Err()
+}
+
+func setProposalPublicationID(data map[string]interface{}, id sql.NullString) {
+	delete(data, "productId")
+	delete(data, "product_id")
+	if id.Valid {
+		data["product_id"] = id.String
+	}
 }
 
 // ApproveProposal approves a proposal and inserts it into products catalog
@@ -1877,10 +1949,10 @@ func (r *SupplierRepository) ApproveProposalWithWarehouse(ctx context.Context, p
 
 	queryUpdate := `
 		UPDATE pending_approvals
-		SET status = 'approved', reviewed_at = NOW(), rejection_reason = NULLIF($2, '')
+		SET status = 'approved', reviewed_at = NOW(), rejection_reason = NULLIF($2, ''), target_id = $3
 		WHERE id = $1 AND status = 'pending'
 	`
-	res, err := tx.ExecContext(ctx, queryUpdate, proposalID, notes)
+	res, err := tx.ExecContext(ctx, queryUpdate, proposalID, notes, productID)
 	if err != nil {
 		return "", err
 	}
@@ -2451,6 +2523,11 @@ func (r *SupplierRepository) GetWarrantyProperties(ctx context.Context) ([]Warra
 	}
 	return out, nil
 }
+
+// ErrWarrantyProductForbidden means a supplier attempted to attach a
+// warranty-property request to a product owned by another supplier.
+var ErrWarrantyProductForbidden = errors.New("product not found for supplier")
+
 func (r *SupplierRepository) RequestWarrantyProperty(ctx context.Context, supplierID, productID, name, description string, images []string) (string, error) {
 	if strings.TrimSpace(name) == "" || len(strings.TrimSpace(description)) < 30 || len(images) == 0 {
 		return "", fmt.Errorf("warranty name, full description and at least one image are required")
@@ -2462,6 +2539,17 @@ func (r *SupplierRepository) RequestWarrantyProperty(ctx context.Context, suppli
 		return "", err
 	}
 	defer tx.Rollback()
+	if productID = strings.TrimSpace(productID); productID != "" {
+		var owned bool
+		if err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS(SELECT 1 FROM products WHERE id = $1 AND supplier_id = $2)
+		`, productID, supplierID).Scan(&owned); err != nil {
+			return "", err
+		}
+		if !owned {
+			return "", ErrWarrantyProductForbidden
+		}
+	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO warranty_property_requests(id,supplier_id,product_id,proposed_name,description,image_urls) VALUES($1,$2,NULLIF($3,''),$4,$5,$6)`, id, supplierID, productID, name, description, raw); err != nil {
 		return "", err
 	}
@@ -6926,6 +7014,7 @@ type SupplierDetailProposalCounts struct {
 // GetSupplierWarehouseOrders EXISTS pattern (an order counts when at
 // least one of its items is one of this supplier's products).
 type SupplierDetailOrderCounts struct {
+	Total                   int            `json:"total"`
 	Paid                    int            `json:"paid"`
 	DirectShipmentsByStatus map[string]int `json:"directShipmentsByStatus"`
 }
@@ -7090,12 +7179,14 @@ func (r *SupplierRepository) GetSupplierDetailCounts(ctx context.Context, suppli
 	}
 	rows.Close()
 	if err := r.db.QueryRowContext(ctx, `
-		SELECT COUNT(*)
-		FROM orders o
-		WHERE o.payment_status = 'paid'
-		  AND EXISTS (SELECT 1 FROM order_items oi JOIN products p ON p.id = oi.product_id
-		              WHERE oi.order_id = o.id AND p.supplier_id = $1)
-	`, supplierID).Scan(&c.Orders.Paid); err != nil {
+		SELECT COUNT(*) FILTER (WHERE has_items OR has_shipments),
+		       COUNT(*) FILTER (WHERE payment_status = 'paid' AND has_items)
+		FROM (
+			SELECT o.payment_status,
+			       EXISTS (SELECT 1 `+supplierOrderItemsScope("o.id", "$1")+`) AS has_items,
+			       EXISTS (SELECT 1 FROM supplier_shipments s WHERE s.order_id=o.id AND s.supplier_id=$1) AS has_shipments
+			FROM orders o
+		) matching_orders`, supplierID).Scan(&c.Orders.Total, &c.Orders.Paid); err != nil {
 		return nil, err
 	}
 	c.Orders.DirectShipmentsByStatus = map[string]int{}

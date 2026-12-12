@@ -130,7 +130,7 @@ export function SellerSearchInsightTab() {
           ) : <p className="text-sm text-slate-600">جست‌وجوی بی‌نتیجه‌ای برای فروشگاه ثبت نشده است.</p>}
         </section>
         <SearchDetails title="عبارت‌های پرتکرار" terms={topSearches} empty="هنوز عبارت پرتکراری ثبت نشده است." />
-        <SearchDetails title="جست‌وجوهای بی‌نتیجه در فروشگاه مرکزی" terms={unmetCatalog} empty="موردی ثبت نشده است." />
+        <SearchDetails title="عبارت‌های بدون کالای مرتبط در کاتالوگ فعلی" terms={unmetCatalog} empty="موردی ثبت نشده است." />
       </> : <SupplierEmptyState icon={<Search />} title="هنوز داده‌ای برای نمایش نیست." description="با اولین جست‌وجوهای مشتریان، گزارش این صفحه به‌روز می‌شود." />)}
     </div>
   );

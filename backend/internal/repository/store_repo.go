@@ -34,7 +34,24 @@ func (r *StoreRepository) WidgetProductsExist(ctx context.Context, ids []string)
 	return count == len(ids), err
 }
 
-// GetStoreBySlug returns store by URL slug
+// LookupStoreAddress returns the stable ID and current slug for a public address.
+func (r *StoreRepository) LookupStoreAddress(ctx context.Context, address string) (id, slug string, err error) {
+	err = r.db.QueryRowContext(ctx, `
+		SELECT s.id, s.slug
+		FROM store_addresses a JOIN stores s ON s.id = a.store_id
+		WHERE a.slug = lower($1)`, address).Scan(&id, &slug)
+	var pgErr *pq.Error
+	if errors.Is(err, sql.ErrNoRows) || errors.As(err, &pgErr) && pgErr.Code == "42P01" {
+		// Older schemas and isolated legacy fixtures only know current addresses.
+		err = r.db.QueryRowContext(ctx, `SELECT id, slug FROM stores WHERE lower(slug) = lower($1)`, address).Scan(&id, &slug)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	return id, slug, err
+}
+
+// GetStoreBySlug returns a store for its current or previous public address.
 func (r *StoreRepository) GetStoreBySlug(ctx context.Context, slug string) (*domain.Store, error) {
 	query := `
 		SELECT id, name, slug, owner_type, owner_name, owner_user_id, profit_margin_percent,
@@ -43,21 +60,29 @@ func (r *StoreRepository) GetStoreBySlug(ctx context.Context, slug string) (*dom
 		       COALESCE(custom_domain, ''), total_sales, COALESCE(seller_deals_widget_config, 'null'::jsonb),
 		       COALESCE(template_id, ''), COALESCE(template_config, '{}'::jsonb), COALESCE(logo, '')
 		FROM stores
-		WHERE LOWER(slug) = LOWER($1)
 	`
-	row := r.db.QueryRowContext(ctx, query, slug)
-
 	var s domain.Store
-	if err := row.Scan(
-		&s.ID, &s.Name, &s.Slug, &s.OwnerType, &s.OwnerName, &s.OwnerUserID, &s.ProfitMarginPercent,
-		&s.CustomStoreMarginOverride, &s.IsMarginLockedByAdmin, &s.ActivePlanID,
-		&s.ReferralCode, &s.ReferrerSellerID, &s.SignedContractVersion,
-		&s.CustomDomain, &s.TotalSales, &s.SellerDealsWidgetConfig,
-		&s.TemplateID, &s.TemplateConfig, &s.Logo,
-	); err != nil {
-		if err == sql.ErrNoRows {
-			return nil, nil
+	scan := func(row *sql.Row) error {
+		return row.Scan(
+			&s.ID, &s.Name, &s.Slug, &s.OwnerType, &s.OwnerName, &s.OwnerUserID, &s.ProfitMarginPercent,
+			&s.CustomStoreMarginOverride, &s.IsMarginLockedByAdmin, &s.ActivePlanID,
+			&s.ReferralCode, &s.ReferrerSellerID, &s.SignedContractVersion,
+			&s.CustomDomain, &s.TotalSales, &s.SellerDealsWidgetConfig,
+			&s.TemplateID, &s.TemplateConfig, &s.Logo,
+		)
+	}
+	err := scan(r.db.QueryRowContext(ctx, query+` WHERE lower(slug) = lower($1)`, slug))
+	if errors.Is(err, sql.ErrNoRows) {
+		id, _, lookupErr := r.LookupStoreAddress(ctx, slug)
+		if lookupErr != nil || id == "" {
+			return nil, lookupErr
 		}
+		err = scan(r.db.QueryRowContext(ctx, query+` WHERE id = $1`, id))
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, fmt.Errorf("failed to query store: %w", err)
 	}
 
@@ -328,9 +353,25 @@ func (r *StoreRepository) GetStoreByReferralCode(ctx context.Context, code strin
 
 // ErrStorePlanLimit indicates that the owner cannot add another store.
 var ErrStorePlanLimit = errors.New("Store limit reached for your plan")
+var ErrSellerContractVersionChanged = errors.New("seller contract version changed")
 
-// RegisterStore enforces the existing registration quota and inserts
-// the new store and any locked referral bonus in a single transaction.
+// Keep the active version fixed until the transaction records acceptance.
+func requireCurrentSellerContract(ctx context.Context, tx *sql.Tx, version int) error {
+	var currentVersion int
+	if err := tx.QueryRowContext(ctx, `
+		SELECT COALESCE(NULLIF(seller_contract_version, 0), 2)
+		FROM platform_settings WHERE id = 1 FOR SHARE
+	`).Scan(&currentVersion); err != nil {
+		return fmt.Errorf("read seller contract version: %w", err)
+	}
+	if version != currentVersion || currentVersion < 1 {
+		return ErrSellerContractVersionChanged
+	}
+	return nil
+}
+
+// RegisterStore enforces the registration quota and commits the store,
+// seller capability and any locked referral bonus together.
 func (r *StoreRepository) RegisterStore(ctx context.Context, s *domain.Store, referrerStoreID string) error {
 	return r.createStoreWithBonus(ctx, s, referrerStoreID, true)
 }
@@ -349,6 +390,9 @@ func (r *StoreRepository) createStoreWithBonus(ctx context.Context, s *domain.St
 	planID := s.ActivePlanID
 	var expiry sql.NullTime
 	if register {
+		if err := requireCurrentSellerContract(ctx, tx, s.SignedContractVersion); err != nil {
+			return err
+		}
 		planID, expiry, err = registrationPlan(ctx, tx, s.OwnerUserID)
 		if err != nil {
 			return err
@@ -363,6 +407,11 @@ func (r *StoreRepository) createStoreWithBonus(ctx context.Context, s *domain.St
 	}
 	if err := insertStoreWithBonus(ctx, tx, s, referrerStoreID, planID, expiry); err != nil {
 		return err
+	}
+	if register {
+		if err := grantCapability(ctx, tx, *s.OwnerUserID, "seller", "store_ownership", s.ID, nil); err != nil {
+			return fmt.Errorf("grant seller capability: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err

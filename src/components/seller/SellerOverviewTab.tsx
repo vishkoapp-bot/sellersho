@@ -61,28 +61,35 @@ function SellerSetupChecklist({ onNavigateTab }: Pick<Props, 'onNavigateTab'>) {
     { done: !!(currentStore.tagline?.trim() && currentStore.logo), title: 'شعار و لوگوی فروشگاه را اضافه کن', detail: 'این اطلاعات در ویترین به مشتری‌ها نشان داده می‌شود.', tab: 'template', action: 'ویرایش ظاهر فروشگاه' },
   ] as const;
   const [next, ...remaining] = steps.filter(step => !step.done);
-  if (!next) return <p className="flex items-center gap-2 px-1 text-sm font-bold text-emerald-800"><Check aria-hidden="true" className="size-4 shrink-0" /> راه‌اندازی فروشگاه کامل است</p>;
+  if (!next) return <p className="business-overview-complete"><Check aria-hidden="true" className="size-4 shrink-0" /> راه‌اندازی فروشگاه کامل است</p>;
+  const completed = steps.length - remaining.length - 1;
 
   return (
-    <section aria-labelledby="seller-next-title" className="rounded-2xl border border-brand-border bg-brand-bg p-4 sm:p-5">
-      <p className="text-xs font-bold text-brand-deep">قدم بعدی راه‌اندازی</p>
+    <section aria-labelledby="seller-next-title" className="business-overview-next">
+      <div className="business-overview-next-header">
+        <p className="business-overview-kicker">قدم بعدی راه‌اندازی</p>
+        <div className="business-overview-progress" role="img"
+          aria-label={`${toPersianDigits(completed)} از ${toPersianDigits(steps.length)} مرحله انجام شده`}>
+          {steps.map(step => <span key={step.tab + step.title} data-done={step.done} />)}
+        </div>
+      </div>
       <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h2 id="seller-next-title" className="text-base font-extrabold text-slate-900">{next.title}</h2>
-          <p className="mt-1 text-sm leading-6 text-slate-700">{next.detail}</p>
+          <h2 id="seller-next-title">{next.title}</h2>
+          <p className="business-overview-next-copy">{next.detail}</p>
         </div>
         <SellerShortcut tab={next.tab} onNavigateTab={onNavigateTab}
-          className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand-deep px-4 text-sm font-bold text-white hover:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+          className="business-overview-next-action">
           {next.action}<ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
         </SellerShortcut>
       </div>
       {remaining.length > 0 && (
-        <details className="group mt-3 border-t border-brand-border">
+        <details className="group business-overview-next-more">
           <summary className={summaryClass}><ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" /> {toPersianDigits(remaining.length)} کار دیگر برای راه‌اندازی</summary>
           <ul className="divide-y divide-brand-border">
             {remaining.map(step => (
               <li key={step.title} className="flex flex-wrap items-center justify-between gap-2 py-1">
-                <span className="text-sm text-slate-700">{step.title}</span>
+                <span className="text-sm">{step.title}</span>
                 <SellerShortcut tab={step.tab} onNavigateTab={onNavigateTab}>{step.action}</SellerShortcut>
               </li>
             ))}
@@ -157,39 +164,43 @@ export function SellerOverviewTab({ onNavigateTab, onOpenStorefront }: Props) {
   const units = currentReport?.units;
   const avgOrder = currentReport == null ? currentReport
     : currentReport.orders > 0 ? Math.round(currentReport.revenue / currentReport.orders) : 0;
+  const availableValue = overviewValue(balance, slug);
+  const pendingValue = overviewValue(pending, slug);
 
   return (
-    <div className="space-y-4">
-      {!mockMode && <PanelWorkQueue
-        loading={Boolean(slug && !activeWork)}
-        error={activeWork?.failed ? 'دریافت بخشی از شمارنده‌ها انجام نشد.' : undefined}
-        retry={() => setWorkAttempt(value => value + 1)}
-        items={[
-          { icon: ShoppingBag, label: 'سفارش‌های نیازمند پیگیری', count: activeWork?.orders, urgent: true, href: sellerSectionHref('orders', 'follow-up'), open: () => onNavigateTab('orders', 'follow-up') },
-          { icon: Package, label: 'کالاهای غیرفعال یا ناموجود', count: activeWork?.products, href: sellerSectionHref('catalog', 'attention'), open: () => onNavigateTab('catalog', 'attention') },
-        ]}
-      />}
-      <SellerSetupChecklist key={currentStore.id} onNavigateTab={onNavigateTab} />
+    <div className="business-overview">
+      <div className="business-overview-lead">
+        {!mockMode && <PanelWorkQueue
+          loading={Boolean(slug && !activeWork)}
+          error={activeWork?.failed ? 'دریافت بخشی از شمارنده‌ها انجام نشد.' : undefined}
+          retry={() => setWorkAttempt(value => value + 1)}
+          items={[
+            { icon: ShoppingBag, label: 'سفارش‌های نیازمند پیگیری', count: activeWork?.orders, urgent: true, href: sellerSectionHref('orders', 'follow-up'), open: () => onNavigateTab('orders', 'follow-up') },
+            { icon: Package, label: 'کالاهای غیرفعال یا ناموجود', count: activeWork?.products, href: sellerSectionHref('catalog', 'attention'), open: () => onNavigateTab('catalog', 'attention') },
+          ]}
+        />}
+        <SellerSetupChecklist key={currentStore.id} onNavigateTab={onNavigateTab} />
+      </div>
 
-      <section aria-labelledby="seller-quick-actions" className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+      <section aria-labelledby="seller-quick-actions" className="business-overview-actions">
         <h2 id="seller-quick-actions" className="text-base font-extrabold text-slate-900">کارهای پرکاربرد</h2>
         <ul className="mt-2 grid gap-1 sm:grid-cols-3">
           <li>
-            <SellerShortcut tab="catalog" onNavigateTab={onNavigateTab} className={`${linkClass} w-full border border-transparent hover:border-brand-border`}>
+            <SellerShortcut tab="catalog" onNavigateTab={onNavigateTab} className={`${linkClass} w-full`}>
               <Package aria-hidden="true" className="size-4 shrink-0" />
               <span className="min-w-0 flex-1">انتخاب کالا</span>
               <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
             </SellerShortcut>
           </li>
           <li>
-            <SellerShortcut tab="pricing" onNavigateTab={onNavigateTab} className={`${linkClass} w-full border border-transparent hover:border-brand-border`}>
+            <SellerShortcut tab="pricing" onNavigateTab={onNavigateTab} className={`${linkClass} w-full`}>
               <DollarSign aria-hidden="true" className="size-4 shrink-0" />
               <span className="min-w-0 flex-1">تنظیم سود فروشگاه</span>
               <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
             </SellerShortcut>
           </li>
           <li>
-            <button type="button" onClick={onOpenStorefront} className={`${linkClass} w-full border border-transparent text-start hover:border-brand-border`}>
+            <button type="button" onClick={onOpenStorefront} className={`${linkClass} w-full text-start`}>
               <span className="min-w-0 flex-1">مشاهدهٔ فروشگاه</span>
               <ExternalLink aria-hidden="true" className="size-4 shrink-0" />
             </button>
@@ -197,40 +208,56 @@ export function SellerOverviewTab({ onNavigateTab, onOpenStorefront }: Props) {
         </ul>
       </section>
 
-      <details className="group rounded-2xl border border-slate-200 bg-white px-4 py-1 sm:px-5">
+      <details className="business-overview-report panel-surface group px-4 py-1 sm:px-5">
         <summary className={summaryClass}>
           <BarChart3 aria-hidden="true" className="size-5 shrink-0 text-brand-deep" />
           <span className="flex-1">خلاصهٔ فروش و کیف پول</span>
+          {totalSales != null && Number.isFinite(totalSales) && (
+            <span className="business-overview-report-peek">
+              <bdi>{formatPrice(totalSales)} تومان</bdi>
+              <small>فروش ۳۱ روز اخیر</small>
+            </span>
+          )}
           <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-slate-500 group-open:rotate-180" />
         </summary>
-        <dl className="grid grid-cols-2 gap-2 border-t border-slate-100 pb-2 pt-3 sm:gap-3 xl:grid-cols-4">
-          <div className="min-w-0 rounded-xl bg-slate-50 p-3">
-            <dt className="text-xs font-bold text-slate-700">سود آماده برداشت</dt>
-            <dd><SellerOverviewAmount value={overviewValue(balance, slug)} formatPrice={formatPrice} /></dd>
-          </div>
-          <div className="min-w-0 rounded-xl bg-slate-50 p-3">
-            <dt className="text-xs font-bold text-slate-700">سود در راه</dt>
-            <dd>
-              <SellerOverviewAmount value={overviewValue(pending, slug)} formatPrice={formatPrice} />
-              <p className="text-xs leading-5 text-slate-600">پس از پایان مهلت مرجوعی آزاد می‌شود.</p>
-            </dd>
-          </div>
-          <div className="min-w-0 rounded-xl bg-slate-50 p-3">
-            <dt className="text-xs font-bold text-slate-700">مبلغ فروش</dt>
-            <dd>
-              <SellerOverviewAmount value={totalSales} formatPrice={formatPrice} />
-              <p className="text-xs leading-5 text-slate-600">۳۱ روز اخیر</p>
-              {orderCount != null && units != null && <p className="text-xs text-slate-600">{toPersianDigits(orderCount)} سفارش · {toPersianDigits(units)} کالا</p>}
-            </dd>
-          </div>
-          <div className="min-w-0 rounded-xl bg-slate-50 p-3">
-            <dt className="text-xs font-bold text-slate-700">میانگین مبلغ هر سفارش</dt>
-            <dd>
-              <SellerOverviewAmount value={avgOrder} formatPrice={formatPrice} />
-              <p className="text-xs leading-5 text-slate-600">۳۱ روز اخیر</p>
-            </dd>
-          </div>
-        </dl>
+        <div className="business-overview-report-grid">
+          <section aria-labelledby="seller-wallet-summary">
+            <h3 id="seller-wallet-summary">کیف پول</h3>
+            <dl className="business-overview-metrics grid grid-cols-2 gap-2">
+              <div className="min-w-0 py-1">
+                <dt className="text-xs font-bold text-slate-700">موجودی قابل برداشت</dt>
+                <dd><SellerOverviewAmount value={availableValue} formatPrice={formatPrice} /></dd>
+              </div>
+              <div className="min-w-0 py-1">
+                <dt className="text-xs font-bold text-slate-700">سود در راه</dt>
+                <dd>
+                  <SellerOverviewAmount value={pendingValue} formatPrice={formatPrice} />
+                  <p className="text-xs leading-5 text-slate-600">پس از پایان مهلت مرجوعی آزاد می‌شود.</p>
+                </dd>
+              </div>
+            </dl>
+          </section>
+          <section aria-labelledby="seller-sales-summary">
+            <h3 id="seller-sales-summary">عملکرد فروش</h3>
+            <dl className="business-overview-metrics grid grid-cols-2 gap-2">
+              <div className="min-w-0 py-1">
+                <dt className="text-xs font-bold text-slate-700">مبلغ فروش</dt>
+                <dd>
+                  <SellerOverviewAmount value={totalSales} formatPrice={formatPrice} />
+                  <p className="text-xs leading-5 text-slate-600">۳۱ روز اخیر</p>
+                  {orderCount != null && units != null && <p className="text-xs text-slate-600">{toPersianDigits(orderCount)} سفارش · {toPersianDigits(units)} کالا</p>}
+                </dd>
+              </div>
+              <div className="min-w-0 py-1">
+                <dt className="text-xs font-bold text-slate-700">میانگین مبلغ هر سفارش</dt>
+                <dd>
+                  <SellerOverviewAmount value={avgOrder} formatPrice={formatPrice} />
+                  <p className="text-xs leading-5 text-slate-600">۳۱ روز اخیر</p>
+                </dd>
+              </div>
+            </dl>
+          </section>
+        </div>
         <div className="flex flex-wrap gap-1">
           <SellerShortcut tab="wallet" onNavigateTab={onNavigateTab}>کیف پول و تسویه <ChevronLeft aria-hidden="true" className="size-4" /></SellerShortcut>
           <SellerShortcut tab="analytics" onNavigateTab={onNavigateTab}>تحلیل فروش <ChevronLeft aria-hidden="true" className="size-4" /></SellerShortcut>

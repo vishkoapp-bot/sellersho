@@ -280,7 +280,7 @@ CREATE TABLE order_items (
 	seller_margin BIGINT DEFAULT 0,
 	final_unit_price BIGINT DEFAULT 0,
 	discount_amount BIGINT DEFAULT 0,
-	variant_id TEXT, variant_name TEXT, variant_spnc TEXT
+	variant_id UUID, variant_name TEXT, variant_spnc TEXT
 ,
 	-- TEST-02 round 4: full demanded set (shared-DB pollution repair)
 	pricing_policy_version text NOT NULL DEFAULT 'legacy-unversioned'::text,
@@ -378,6 +378,53 @@ func suspensionTestSetup(t *testing.T) *sql.DB {
 	t.Cleanup(func() { db.Close() })
 	if _, err := db.Exec(suspensionDDL); err != nil {
 		t.Fatalf("DDL failed: %v", err)
+	}
+	// The production supplier work-list reads the persisted dispatch
+	// commitment.  Keep this legacy reduced fixture shape-compatible with the
+	// migrated supplier_shipments table so test ordering cannot remove the
+	// column from the shared disposable schema.
+	if _, err := db.Exec(`ALTER TABLE supplier_shipments ADD COLUMN IF NOT EXISTS dispatch_due_at TIMESTAMPTZ`); err != nil {
+		t.Fatalf("supplier shipment commitment column: %v", err)
+	}
+	// This suite rebuilds the order/supplier tables but exercises the real
+	// shipping quote path as well.  Provide the small canonical inventory
+	// surface that path joins; without it a shared disposable DB can retain an
+	// older table shape (or no table at all) and the quote fails closed with a
+	// misleading inventory_origin_unavailable response.
+	for _, ddl := range []string{
+		`CREATE TABLE IF NOT EXISTS warehouses (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', is_active BOOLEAN NOT NULL DEFAULT TRUE, tapin_province_id INT NOT NULL DEFAULT 0, tapin_city_id INT NOT NULL DEFAULT 0, province_name TEXT, city_name TEXT)`,
+		`CREATE TABLE IF NOT EXISTS supplier_warehouses (id TEXT PRIMARY KEY, supplier_id TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', is_active BOOLEAN NOT NULL DEFAULT TRUE)`,
+		// The suspension DDL drops products with CASCADE.  The quote resolver
+		// still reads product_variants for legacy products (to resolve an
+		// unambiguous SKU and its inventory pool), so keep this reduced fixture
+		// schema-compatible even when the shared disposable DB had the table
+		// removed by that cascade.
+		`CREATE TABLE IF NOT EXISTS product_variants (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), product_id TEXT NOT NULL, is_default BOOLEAN NOT NULL DEFAULT FALSE, inventory_mode TEXT NOT NULL DEFAULT 'legacy')`,
+		// Inventory-origin availability also checks pending payment holds.  The
+		// reduced suspension schema rebuilds orders but not this dependent table,
+		// so provide the columns used by that reservation query explicitly.
+		`CREATE TABLE IF NOT EXISTS payment_transactions (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), order_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT '')`,
+		`CREATE TABLE IF NOT EXISTS inventory_balances (id UUID PRIMARY KEY, product_id TEXT NOT NULL, supplier_id TEXT, variant_id UUID, owner_type TEXT, location_type TEXT, location_key TEXT, status TEXT, quantity INT NOT NULL DEFAULT 0, warehouse_id TEXT, supplier_warehouse_id TEXT)`,
+	} {
+		if _, err := db.Exec(ddl); err != nil {
+			t.Fatalf("shipping fixture table: %v", err)
+		}
+	}
+	for _, alter := range []string{
+		`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE`,
+		`ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS product_id TEXT`,
+		`ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT FALSE`,
+		`ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS inventory_mode TEXT NOT NULL DEFAULT 'legacy'`,
+		`ALTER TABLE inventory_balances ADD COLUMN IF NOT EXISTS variant_id UUID`,
+		`ALTER TABLE inventory_balances ADD COLUMN IF NOT EXISTS warehouse_id TEXT`,
+		`ALTER TABLE inventory_balances ADD COLUMN IF NOT EXISTS supplier_warehouse_id TEXT`,
+	} {
+		if _, err := db.Exec(alter); err != nil {
+			t.Fatalf("shipping fixture shape: %v", err)
+		}
+	}
+	if _, err := db.Exec(`DELETE FROM inventory_balances WHERE product_id IN ('prod-a1','prod-b1','prod-legacy')`); err != nil {
+		t.Fatalf("shipping fixture cleanup: %v", err)
 	}
 	return db
 }
@@ -613,7 +660,7 @@ func TestSupplierSuspensionPublicDetail404(t *testing.T) {
 func TestSupplierSuspensionOrderGate(t *testing.T) {
 	db := suspensionTestSetup(t)
 	prepareShippingInventoryFixture(t, db)
-	if _, err := db.Exec(`INSERT INTO warehouses(id,name,tapin_province_id,tapin_city_id,province_name,city_name) VALUES('wh-suspension','Suspension fixture warehouse',1,1,'تهران','تهران')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO warehouses(id,name,tapin_province_id,tapin_city_id,province_name,city_name,is_active) VALUES('wh-suspension','Suspension fixture warehouse',1,1,'تهران','تهران',TRUE)`); err != nil {
 		t.Fatal(err)
 	}
 	seedShippingInventoryFixtureLot(t, db, "prod-a1", "sup-a", "wh-suspension", "", 10)

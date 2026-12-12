@@ -152,6 +152,7 @@ func TestQual01HistoricalReconciliationReviewAdmission(t *testing.T) {
 	request(http.MethodPost, product, "fixture-reviewer", body, admin, -time.Hour, http.StatusUnauthorized)
 	request(http.MethodGet, product, "fixture-reviewer", body, admin, time.Hour, http.StatusMethodNotAllowed)
 	request(http.MethodPost, product, "fixture-reviewer", `{"status":"unknown"}`, admin, time.Hour, http.StatusConflict)
+	request(http.MethodPost, product, "fixture-reviewer", `{"status":"in_review","reason":"   "}`, admin, time.Hour, http.StatusConflict)
 	request(http.MethodPost, "missing-"+product, "fixture-reviewer", body, admin, time.Hour, http.StatusConflict)
 	result := request(http.MethodPost, product, strings.Repeat("x", 81), body, admin, time.Hour, http.StatusInternalServerError)
 	if strings.Contains(result, "pq:") || strings.Contains(result, "character varying") {

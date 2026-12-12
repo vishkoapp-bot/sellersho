@@ -4,6 +4,7 @@ import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { apiRequest } from '../../services/apiClient';
 import { unitsApi } from '../../services/unitsApi';
+import { OrderSalesInvoiceButton, OrderSalesInvoiceDocument, type SalesInvoiceLine, type SalesInvoiceOrder } from '../common/OrderSalesInvoice';
 import { formatPrice, toPersianDigits } from '../../utils/formatters';
 import { normalizePersianText } from '../../utils/routing';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
@@ -11,25 +12,15 @@ import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { useWarehousePrint, WarehousePackageLabel, type WarehouseDeliveryAddress } from './WarehousePrintDocument';
 import { getOutboundOrders } from './warehouseOutboundQueue';
 
-interface ServerPackItem {
+interface ServerPackItem extends SalesInvoiceLine {
   id?: string;
-  orderItemId?: string;
   order_item_id?: string;
-  productTitle?: string;
-  variantName?: string;
-  variantSpnc?: string;
   warehouseUnitCodes?: string[] | null;
-  quantity?: number;
-  unitPrice?: number;
 }
 
-interface ServerPackOrder extends WarehouseDeliveryAddress {
+interface ServerPackOrder extends WarehouseDeliveryAddress, SalesInvoiceOrder {
   id: string;
   storeId?: string;
-  totalAmount?: number;
-  discountAmount?: number;
-  shippingCost?: number;
-  payableAmount?: number;
   fulfillmentMethod?: string;
   items?: ServerPackItem[];
   invoiceItems?: ServerPackItem[];
@@ -60,6 +51,7 @@ const dimensionFields = [
   ['packagingHeightCm', 'ارتفاع (سانتی‌متر)'],
 ] as const;
 export const WarehousePackingTab: React.FC<Props> = ({ selectedOrderNumber, selectedOrderId, onGoToShipping }) => {
+  const { stores } = useStore();
   const [orders, setOrders] = useState<ServerPackOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -111,8 +103,9 @@ export const WarehousePackingTab: React.FC<Props> = ({ selectedOrderNumber, sele
         {packed.trackingNumber && <p className="break-words text-sm text-slate-700">شناسه بسته در سامانه <bdi dir="ltr" className="font-mono font-bold">{packed.trackingNumber}</bdi></p>}
       </div>
       <div className="flex flex-col gap-2 sm:flex-row">
+        <OrderSalesInvoiceButton order={packed.order} items={packed.order.invoiceItems ?? (packed.order.fulfillmentMethod === 'mixed' ? [] : packed.order.items ?? [])} />
         <button type="button" className={primaryButton} onClick={() => onGoToShipping(packed.order.orderNumber, packed.order.id)}>ادامه به تحویل <ArrowLeft aria-hidden="true" className="size-4" /></button>
-        <button type="button" className={secondaryButton} onClick={() => print(<WarehousePackageLabel order={packed.order} packageCode={packed.trackingNumber} />)}>
+        <button type="button" className={secondaryButton} onClick={() => print(<WarehousePackageLabel order={packed.order} packageCode={packed.trackingNumber} brandName={packed.order.storeName} brandLogo={stores.find(store => store.id === packed.order.storeId)?.logo} />)}>
           <Printer aria-hidden="true" className="size-4" />چاپ برچسب بسته
         </button>
         <button type="button" className={secondaryButton} onClick={returnToQueue}>بازگشت به صف بسته‌بندی</button>
@@ -240,7 +233,8 @@ function PackingOrderForm({ order, busy, setBusy, onPacked }: {
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e6e2f0] pt-3">
       {typeof order.totalAmount === 'number' && <span className="text-sm text-slate-700">مبلغ سفارش <strong>{formatPrice(order.totalAmount)} تومان</strong></span>}
       <div className="flex flex-wrap gap-2">
-        {!!invoiceItems?.length && <button type="button" onClick={() => print(<PackingDocument order={order} items={invoiceItems} logo={matchedStore?.logo} invoice />)} className={secondaryButton}>
+        <OrderSalesInvoiceButton order={order} items={invoiceItems ?? []} logo={matchedStore?.logo} />
+        {!!invoiceItems?.length && <button type="button" onClick={() => print(<OrderSalesInvoiceDocument order={order} items={invoiceItems} logo={matchedStore?.logo} />)} className={secondaryButton}>
           <FileText aria-hidden="true" className="size-4" />چاپ فاکتور برنددار
         </button>}
         {!!items.length && <button type="button" onClick={() => print(<PackingDocument order={order} items={items} />)} className={secondaryButton}>
@@ -256,36 +250,22 @@ function PackingOrderForm({ order, busy, setBusy, onPacked }: {
   </form>;
 }
 
-function PackingDocument({ order, items, logo, invoice = false }: {
-  order: ServerPackOrder;
-  items: ServerPackItem[];
-  logo?: string;
-  invoice?: boolean;
-}) {
+function PackingDocument({ order, items }: { order: ServerPackOrder; items: ServerPackItem[] }) {
   return <>
     <header>
-      {logo && <img src={logo} alt="" />}
-      <h1>{invoice ? 'فاکتور فروش' : 'فهرست بسته‌بندی'}</h1>
+      <h1>فهرست بسته‌بندی</h1>
       {order.storeName && <p>{order.storeName}</p>}
       <p>سفارش <bdi>{order.orderNumber}</bdi></p>
-      {invoice && order.customerName && <p>خریدار {order.customerName}</p>}
     </header>
     <table>
-      <thead><tr><th scope="col">کالا</th><th scope="col">تعداد</th>{invoice && <th scope="col">قیمت واحد</th>}</tr></thead>
+      <thead><tr><th scope="col">کالا</th><th scope="col">تعداد</th></tr></thead>
       <tbody>{items.map((item, index) => <tr key={item.orderItemId ?? item.id ?? index}>
         <td>{item.productTitle || 'کالا'}{item.variantName && ` — ${item.variantName}`}
           {item.variantSpnc && <> <bdi dir="ltr">{item.variantSpnc}</bdi></>}
         </td>
         <td>{toPersianDigits(item.quantity ?? 0)}</td>
-        {invoice && <td>{typeof item.unitPrice === 'number' ? `${formatPrice(item.unitPrice)} تومان` : '—'}</td>}
       </tr>)}</tbody>
     </table>
-    {invoice && <dl>
-      {typeof order.totalAmount === 'number' && <div><dt>مبلغ کالاها</dt><dd>{formatPrice(order.totalAmount)} تومان</dd></div>}
-      {typeof order.discountAmount === 'number' && order.discountAmount > 0 && <div><dt>تخفیف</dt><dd>{formatPrice(order.discountAmount)} تومان</dd></div>}
-      {typeof order.shippingCost === 'number' && <div><dt>هزینه ارسال</dt><dd>{formatPrice(order.shippingCost)} تومان</dd></div>}
-      {typeof order.payableAmount === 'number' && <div><dt>مبلغ قابل پرداخت</dt><dd>{formatPrice(order.payableAmount)} تومان</dd></div>}
-    </dl>}
   </>;
 }
 

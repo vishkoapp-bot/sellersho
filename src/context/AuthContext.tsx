@@ -294,6 +294,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         token: authToken,
         supplierId: profile.id,
         companyName: profile.company_name,
+        logoUrl: profile.logo_url ?? undefined,
         managerName: currentUser.fullName,
         warehouseCity: profile.warehouse_city,
         // Live parity (index-MERGED.js AuthContext effect + SupplierDashboardView-MERGED.js login):

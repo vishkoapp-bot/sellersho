@@ -461,6 +461,8 @@ app | /api/v1/admin/audit-logs | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/banners | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/banners/ | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/banners/sync-sections | RequireRoles(jwtService, "admin")
+app | /api/v1/admin/banners/upload-image | RequireRoles(jwtService, "admin")
+app | /api/v1/admin/callback-retries | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/capabilities/grant | RequireCapabilities(jwtService, "super_admin")
 app | /api/v1/admin/capabilities/revoke | RequireCapabilities(jwtService, "super_admin")
 app | /api/v1/admin/catalog/review | RequireRoles(jwtService, "admin")
@@ -477,6 +479,7 @@ app | /api/v1/admin/homepage-sections | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/homepage-sections/ | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/homepage-sections/history | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/homepage-sections/reorder | RequireRoles(jwtService, "admin")
+app | /api/v1/admin/inventory/reconciliation | RequireCapabilities(jwtService, "super_admin")
 app | /api/v1/admin/ippanel/settings | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/ippanel/test | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/jobs | RequireRoles(jwtService, "admin")
@@ -488,6 +491,9 @@ app | /api/v1/admin/notifications/read | RequireRoles(jwtService, "admin", "fina
 app | /api/v1/admin/observability/requests | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/operations | requireGlobalWarehouseRoles(jwtService, "admin", "logistics_specialist")
 app | /api/v1/admin/operations/qc/ | requireGlobalWarehouseRoles(jwtService, "admin", "logistics_specialist")
+app | /api/v1/admin/orders | RequireRoles(jwtService, "admin")
+app | /api/v1/admin/orders/ | RequireCapabilities(jwtService, "super_admin")
+app | /api/v1/admin/orders/pending-payment | RequireRoles(jwtService, financeRoles...)
 app | /api/v1/admin/overview | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/overview/ | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/payments | RequireRoles(jwtService, "admin")
@@ -523,6 +529,7 @@ app | /api/v1/admin/settings/shipping | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/settings/storage-fees | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/settings/supplier-contract | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/settings/tapin-boxes | RequireRoles(jwtService, "admin")
+app | /api/v1/admin/settings/tapin-boxes/post-preview | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/settings/tapin-platform | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/settings/tapin-tariff | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/settings/trial-quota | RequireRoles(jwtService, "admin")
@@ -531,6 +538,7 @@ app | /api/v1/admin/site-content | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/sms/credit | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/sms/logs | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/sms/report | RequireRoles(jwtService, "admin")
+app | /api/v1/admin/spncx/ | RequireCapabilities(jwtService, "super_admin")
 app | /api/v1/admin/staff | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/staff/ | RequireCapabilities(jwtService, "super_admin")
 app | /api/v1/admin/static-pages | RequireRoles(jwtService, "admin")
@@ -538,6 +546,7 @@ app | /api/v1/admin/static-pages/ | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/storage-fees/run | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/store-intel/ | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/store-intel/suppliers | RequireRoles(jwtService, "admin")
+app | /api/v1/admin/stores | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/stores/ | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/stores/pending | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/subscription-plans | RequireRoles(jwtService, "admin")
@@ -548,9 +557,9 @@ app | /api/v1/admin/suppliers/pending | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/suppliers/records | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/suppliers/shipping-methods | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/support/metrics/ | RequireRoles(jwtService, "admin")
-app | /api/v1/admin/support/tickets | RequireRoles(jwtService, "admin")
-app | /api/v1/admin/tickets | RequireRoles(jwtService, "admin")
-app | /api/v1/admin/tickets/ | RequireRoles(jwtService, "admin")
+app | /api/v1/admin/support/tickets | RequireRoles(jwtService, "admin", "support_specialist", "finance")
+app | /api/v1/admin/tickets | RequireRoles(jwtService, "admin", "support_specialist", "finance")
+app | /api/v1/admin/tickets/ | RequireRoles(jwtService, "admin", "support_specialist", "finance")
 app | /api/v1/admin/users | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/users/ | RequireRoles(jwtService, "admin")
 app | /api/v1/admin/warehouses | requireGlobalWarehouseRoles(jwtService, "admin")
@@ -558,11 +567,10 @@ app | /api/v1/admin/warranties | RequireRoles(jwtService, "admin")
 app | /api/v1/ads/challenge | none at registration
 app | /api/v1/ads/click | none at registration
 app | /api/v1/ads/events | none at registration
-app | /api/v1/auth/logout | AuthMiddleware
+app | /api/v1/auth/logout | none at registration
 app | /api/v1/auth/me | AuthMiddleware
 app | /api/v1/auth/otp/send | none at registration
 app | /api/v1/auth/otp/verify | none at registration
-app | /api/v1/auth/password/login | none at registration
 app | /api/v1/auth/supplier/register | none at registration
 app | /api/v1/bank/verify-sheba | none at registration
 app | /api/v1/banners | none at registration
@@ -586,6 +594,8 @@ app | /api/v1/finance/disputes/create | RequireRoles(jwtService, financeRoles...
 app | /api/v1/finance/early-withdrawals | RequireRoles(jwtService, financeRoles...)
 app | /api/v1/finance/early-withdrawals/ | RequireRoles(jwtService, financeRoles...)
 app | /api/v1/finance/ledger | RequireRoles(jwtService, financeRoles...)
+app | /api/v1/finance/refunds/reconcile | RequireRoles(jwtService, financeRoles...)
+app | /api/v1/finance/refunds/unknown-queue | RequireRoles(jwtService, financeRoles...)
 app | /api/v1/finance/reports/revenue | RequireRoles(jwtService, financeRoles...)
 app | /api/v1/finance/reports/revenue/monthly | RequireRoles(jwtService, financeRoles...)
 app | /api/v1/finance/settlements/ | RequireRoles(jwtService, financeRoles...)
@@ -629,11 +639,14 @@ app | /api/v1/seller/domains/ | RequireRoles(jwtService, "seller")
 app | /api/v1/seller/notifications | RequireRoles(jwtService, "seller")
 app | /api/v1/seller/notifications/read | RequireRoles(jwtService, "seller")
 app | /api/v1/seller/pricing-settings | RequireRoles(jwtService, "seller")
+app | /api/v1/seller/product-candidates | RequireRoles(jwtService, "seller")
 app | /api/v1/seller/search-insight | RequireRoles(jwtService, "seller")
 app | /api/v1/seller/store/template | RequireRoles(jwtService, "seller")
 app | /api/v1/seller/store/template/publish | RequireRoles(jwtService, "seller")
 app | /api/v1/seller/stores/ | RequireRoles(jwtService, "seller", "admin")
 app | /api/v1/seller/tickets | RequireRoles(jwtService, "seller")
+app | /api/v1/seller/tickets/context | RequireRoles(jwtService, "seller")
+app | /api/v1/seller/variant-effective-margins | RequireRoles(jwtService, "seller")
 app | /api/v1/seller/variant-overrides | RequireRoles(jwtService, "seller")
 app | /api/v1/shipping/quote | RequireRoles(jwtService, "customer", "seller", "admin")
 app | /api/v1/site-content | none at registration
@@ -650,6 +663,7 @@ app | /api/v1/supplier/analytics | RequireSupplierAccess(jwtService, supplierRep
 app | /api/v1/supplier/campaigns | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/campaigns/ | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/campaigns/create | RequireSupplierAccess(jwtService, supplierRepo)
+app | /api/v1/supplier/cartons/ | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/catalog/review | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/catalog/review/ | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/contract/accept | RequireSupplierAccess(jwtService, supplierRepo)
@@ -663,6 +677,7 @@ app | /api/v1/supplier/inbounds | RequireSupplierAccess(jwtService, supplierRepo
 app | /api/v1/supplier/inbounds/ | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/inbounds/create | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/inventory | RequireSupplierAccess(jwtService, supplierRepo)
+app | /api/v1/supplier/inventory/storage-aging | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/notifications | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/notifications/read | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/orders | RequireSupplierAccess(jwtService, supplierRepo)
@@ -673,17 +688,22 @@ app | /api/v1/supplier/pricing-settings | RequireSupplierAccess(jwtService, supp
 app | /api/v1/supplier/products | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/products/ | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/products/implicit-agreements | RequireSupplierAccess(jwtService, supplierRepo)
+app | /api/v1/supplier/products/origin-warehouses | RequireSupplierAccess(jwtService, supplierRepo)
+app | /api/v1/supplier/products/origin/bulk | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/products/proposals | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/products/propose | RequireSupplierAccess(jwtService, supplierRepo)
+app | /api/v1/supplier/products/variant-workspace | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/profile | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/return-shipping-charges | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/returns | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/returns/ | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/sales-report | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/search-insight | RequireSupplierAccess(jwtService, supplierRepo)
+app | /api/v1/supplier/settlement/accounts | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/settlement/balance | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/settlement/history | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/settlement/request | RequireSupplierAccess(jwtService, supplierRepo)
+app | /api/v1/supplier/settlement/statement | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/settlement/storage-fees | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/shipments | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/shipments/ | RequireSupplierAccess(jwtService, supplierRepo)
@@ -695,14 +715,20 @@ app | /api/v1/supplier/stock-share | RequireSupplierAccess(jwtService, supplierR
 app | /api/v1/supplier/tapin/boxes | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/tapin/settings | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/tapin/test | RequireSupplierAccess(jwtService, supplierRepo)
-app | /api/v1/supplier/team | RequireSupplierAccess(jwtService, supplierRepo)
-app | /api/v1/supplier/team/ | RequireSupplierAccess(jwtService, supplierRepo)
+app | /api/v1/supplier/team | none at registration
+app | /api/v1/supplier/team/ | none at registration
+app | /api/v1/supplier/team/invite-otp | none at registration
+app | /api/v1/supplier/tickets | RequireRoles(jwtService, "supplier")
+app | /api/v1/supplier/tickets/context | RequireRoles(jwtService, "supplier")
 app | /api/v1/supplier/warehouse-orders | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/warehouses | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/warehouses/ | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/warehouses/central | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/warranties | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/supplier/warranties/requests | RequireSupplierAccess(jwtService, supplierRepo)
+app | /api/v1/supplier/work-queue | RequireSupplierAccess(jwtService, supplierRepo)
+app | /api/v1/units | none at registration
+app | /api/v1/units/{code} | none at registration
 app | /api/v1/upload/product-image | RequireSupplierAccess(jwtService, supplierRepo)
 app | /api/v1/views/events | none at registration
 app | /api/v1/warehouse/bins | requireWarehouseCityRoles(jwtService, warehouseRoles...)
@@ -710,6 +736,7 @@ app | /api/v1/warehouse/bins/ | requireGlobalWarehouseRoles(jwtService, "logisti
 app | /api/v1/warehouse/carriers | requireWarehouseCityRoles(jwtService, warehouseRoles...)
 app | /api/v1/warehouse/carriers/quote | requireWarehouseCityRoles(jwtService, warehouseRoles...)
 app | /api/v1/warehouse/customer-returns/ | requireWarehouseCityRoles(jwtService, warehouseRoles...)
+app | /api/v1/warehouse/inbound-lines/ | requireWarehouseCityRoles(jwtService, warehouseRoles...)
 app | /api/v1/warehouse/inbounds | requireWarehouseCityRoles(jwtService, warehouseRoles...)
 app | /api/v1/warehouse/inbounds/ | requireWarehouseCityRoles(jwtService, warehouseRoles...)
 app | /api/v1/warehouse/inbounds/pending | requireWarehouseCityRoles(jwtService, warehouseRoles...)
@@ -738,9 +765,11 @@ app | /api/v1/warehouse/return-backs | requireWarehouseCityRoles(jwtService, war
 app | /api/v1/warehouse/returns | requireWarehouseCityRoles(jwtService, warehouseRoles...)
 app | /api/v1/warehouse/returns/ | requireWarehouseCityRoles(jwtService, warehouseRoles...)
 app | /api/v1/warehouse/shipments/ | requireWarehouseCityRoles(jwtService, warehouseRoles...)
+app | /api/v1/warehouse/units/print | requireWarehouseCityRoles(jwtService, warehouseRoles...)
 app | /api/v1/warehouses/returns | requireWarehouseCityRoles(jwtService, warehouseRoles...)
 app | /api/v1/webhooks/tracking/update | none at registration
 app | /api/v1/wishlist | RequireRoles(jwtService, "customer")
+app | /api/version | none at registration
 app | /internal/domains/allow | none at registration
 app | /static/ | none at registration
 metrics | /metrics | none at registration
@@ -748,5 +777,6 @@ worker | ad-cleanup | period 10 * time.Second, timeout 2 * time.Second
 worker | delivery-lock-releaser | period 60 * time.Second, timeout 10 * time.Second
 worker | monthly-settlement | period 60 * time.Second, timeout 4 * time.Second
 worker | qc-response-deadline | period 30 * time.Second, timeout 2 * time.Second
+worker | refund-reconciliation | period 60 * time.Second, timeout 10 * time.Second
 worker | supplier-sla | period 30 * time.Second, timeout 3 * time.Second
 worker | unpaid-order-expiry | period 5 * time.Second, timeout 3 * time.Second

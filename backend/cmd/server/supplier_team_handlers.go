@@ -54,8 +54,9 @@ func supplierPermissionForPath(method, path string) string {
 			return "profile.view"
 		}
 	case "tapin":
-		// Dispatchers need connection metadata and package sizes.
-		if sub == "boxes" || (sub == "settings" && method == http.MethodGet) {
+		// Dispatchers can check saved credentials and package sizes.
+		if sub == "boxes" || (sub == "settings" && method == http.MethodGet) ||
+			(sub == "test" && method == http.MethodPost) {
 			return "orders.manage"
 		}
 	}

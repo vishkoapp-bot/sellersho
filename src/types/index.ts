@@ -10,6 +10,7 @@ export interface ProductVariant {
   isActive?: boolean;
   id: string;
   spnc: string;
+  spncNumber?: number;
   name: string;
   variantName: string;
   attributes: Record<string, unknown>;
@@ -328,10 +329,13 @@ export interface CartItem {
   // FIX 14b: live cart lines carry addonIds; the key gains the sorted
   // suffix (see utils/cartKey), so different addons are two lines.
   selectedAddonIds?: string[];
+  quantityBatches?: Array<{ id: string; quantity: number }>;
   orderItemId?: string;
   storeId?: string;
   storeName?: string;
 }
+
+export type OrderPaymentStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'refunded';
 
 export interface Order {
   refund?: import('../services/orderApi').OrderRefundSummary;
@@ -342,6 +346,7 @@ export interface Order {
   discountAmount: number;
   payableAmount: number;
   paymentMethod: 'cash';
+  paymentStatus?: OrderPaymentStatus;
   customerInfo: {
     fullName: string;
     phone: string;
@@ -545,6 +550,7 @@ export interface SupplierSession {
   token: string;
   supplierId: string;
   companyName: string;
+  logoUrl?: string;
   managerName: string;
   warehouseCity: string;
   warehouseCityConfirmed?: boolean;

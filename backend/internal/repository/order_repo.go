@@ -1,7 +1,9 @@
 package repository
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -285,11 +287,43 @@ func (r *OrderRepository) GetOrderByID(ctx context.Context, id string) (*domain.
 	return r.scanOrder(ctx, row)
 }
 
-// GetOrderByTrackingCode retrieves an order by its tracking code
+// GetOrderByTrackingCode loads an order for the protected operational routes.
 func (r *OrderRepository) GetOrderByTrackingCode(ctx context.Context, code string) (*domain.Order, error) {
 	query := "SELECT " + orderSelectColumns + " FROM orders WHERE LOWER(tracking_code) = LOWER($1)"
-	row := r.db.QueryRowContext(ctx, query, code)
-	return r.scanOrder(ctx, row)
+	return r.scanOrder(ctx, r.db.QueryRowContext(ctx, query, code))
+}
+
+// PublicOrderTracking deliberately contains no recipient, order ID, or line data.
+type PublicOrderTracking struct {
+	TrackingCode string `json:"trackingCode"`
+	Status       string `json:"status"`
+}
+
+const customerOrderStageSQL = `(CASE
+	WHEN status IN ('pending', 'processing') AND payment_status = 'pending' THEN 'pending'
+	WHEN status IN ('pending', 'processing') AND payment_status = 'failed' THEN 'payment_failed'
+	WHEN status = 'pending' AND payment_status = 'paid' THEN 'processing'
+	ELSE status END)`
+
+func (r *OrderRepository) GetPublicOrderTracking(ctx context.Context, storeID, code string) (PublicOrderTracking, error) {
+	var result PublicOrderTracking
+	err := r.db.QueryRowContext(ctx, `SELECT tracking_code, `+customerOrderStageSQL+` FROM orders
+		WHERE store_id = $1 AND LOWER(tracking_code) = LOWER($2)
+		ORDER BY (tracking_code = $2) DESC, id LIMIT 1`, storeID, code).Scan(&result.TrackingCode, &result.Status)
+	return result, err
+}
+
+func (r *OrderRepository) GetCustomerOrderByReceipt(ctx context.Context, userID, storeID, code string) (*domain.Order, error) {
+	query := "SELECT " + orderSelectColumns + ` FROM orders
+		WHERE customer_user_id = $1::uuid AND store_id = $2
+		AND (LOWER(tracking_code) = LOWER($3) OR LOWER(order_number) = LOWER($3))
+		ORDER BY (LOWER(tracking_code) = LOWER($3)) DESC, (tracking_code = $3) DESC, id LIMIT 1`
+	row := r.db.QueryRowContext(ctx, query, userID, storeID, code)
+	order, err := r.scanOrder(ctx, row)
+	if err == nil && order == nil {
+		return nil, sql.ErrNoRows
+	}
+	return order, err
 }
 
 // GetOrdersByStoreIDPage returns one cursor page of a store's orders,
@@ -594,9 +628,9 @@ func (r *OrderRepository) UpdateOrderStatusFromCarrier(ctx context.Context, idOr
 		    updated_at = NOW()
 		WHERE (id = $1 OR order_number = $1)
 		  AND status IN ('processing', 'shipped', 'delivered_unconfirmed', 'delivered')
-		  AND ($2 <> 'delivered' OR NOT EXISTS (
-			SELECT 1 FROM supplier_shipments
-			WHERE order_id = orders.id AND status <> 'delivered'
+		  AND ($2 <> 'delivered' OR (
+			(COALESCE(fulfillment_method,'warehouse') <> 'mixed' OR orders.shipped_at IS NOT NULL)
+			AND NOT EXISTS (SELECT 1 FROM supplier_shipments WHERE order_id = orders.id AND status <> 'delivered')
 		  ))
 	`
 	result, err := tx.ExecContext(ctx, query, idOrNumber, targetStatus)
@@ -797,22 +831,52 @@ func (r *OrderRepository) loadItemsByOrderIDs(ctx context.Context, orderIDs []st
 	return byOrder, rows.Err()
 }
 
-// GetOrdersByCustomerUserIDPage returns one cursor page of a customer's
-// order history, newest first, keyed on (created_at DESC, id DESC).
-// ISO-D W4: the list carries order lines (loaded in one batched query over
-// the PAGE ids only) and refund summaries, so list and detail agree.
-// PERF-02 Step 3.
 func (r *OrderRepository) GetOrdersByCustomerUserIDPage(ctx context.Context, userID string, opts ListPageOptions) (ListPage[domain.Order], error) {
+	return r.GetCustomerOrdersPage(ctx, userID, CustomerOrderPageOptions{ListPageOptions: opts})
+}
+
+type CustomerOrderPageOptions struct {
+	ListPageOptions
+	StoreID string
+	OrderID string
+	Stage   string
+}
+
+var ErrInvalidCustomerOrderStage = errors.New("invalid customer order stage")
+
+// GetCustomerOrdersPage filters the buyer's orders before taking a page.
+// The same immutable customer ID also scopes a lookup of a specific order.
+func (r *OrderRepository) GetCustomerOrdersPage(ctx context.Context, userID string, opts CustomerOrderPageOptions) (ListPage[domain.Order], error) {
 	limit := NormalizeListLimit(opts.Limit)
 	query := "SELECT " + orderSelectColumns + " FROM orders WHERE customer_user_id = $1::uuid"
 	args := []interface{}{userID}
+	if opts.StoreID != "" {
+		args = append(args, opts.StoreID)
+		query += fmt.Sprintf(" AND store_id = $%d", len(args))
+	}
+	if opts.OrderID != "" {
+		args = append(args, opts.OrderID)
+		query += fmt.Sprintf(" AND id = $%d", len(args))
+	}
+	switch opts.Stage {
+	case "", "all":
+	case "pending", "payment_failed", "shipped", "cancelled", "delivery_disputed":
+		args = append(args, opts.Stage)
+		query += fmt.Sprintf(" AND %s = $%d", customerOrderStageSQL, len(args))
+	case "processing":
+		query += " AND " + customerOrderStageSQL + " IN ('processing', 'picking', 'picked', 'packed')"
+	case "delivered":
+		query += " AND status IN ('delivered', 'delivered_confirmed', 'delivered_unconfirmed')"
+	default:
+		return ListPage[domain.Order]{}, ErrInvalidCustomerOrderStage
+	}
 	if opts.Cursor != "" {
 		cursorAt, cursorID, err := DecodeCreatedAtCursor(opts.Cursor)
 		if err != nil {
 			return ListPage[domain.Order]{}, err
 		}
-		query += " AND (created_at, id) < ($2::timestamptz, $3::text)"
 		args = append(args, cursorAt, cursorID)
+		query += fmt.Sprintf(" AND (created_at, id) < ($%d::timestamptz, $%d::text)", len(args)-1, len(args))
 	}
 	query += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args)+1)
 	args = append(args, limit+1)
@@ -833,15 +897,16 @@ func (r *OrderRepository) GetOrdersByCustomerUserIDPage(ctx context.Context, use
 	if err := rows.Err(); err != nil {
 		return ListPage[domain.Order]{}, err
 	}
+	rows.Close()
+	hasMore := len(orders) > limit
+	if hasMore {
+		orders = orders[:limit]
+	}
 	if err := r.attachPageOrderItems(ctx, orders); err != nil {
 		return ListPage[domain.Order]{}, err
 	}
 	if err := r.attachRefundSummaries(ctx, orders); err != nil {
 		return ListPage[domain.Order]{}, err
-	}
-	hasMore := len(orders) > limit
-	if hasMore {
-		orders = orders[:limit]
 	}
 	nextCursor := ""
 	if hasMore {
@@ -984,6 +1049,9 @@ func (r *OrderRepository) CreatePaymentTransaction(ctx context.Context, tx Payme
 	}
 	defer dbTx.Rollback()
 	if err = lockOrderFinanceTx(ctx, dbTx, tx.OrderID, true); err != nil {
+		return err
+	}
+	if err = checkPaymentOriginCapacity(ctx, dbTx, tx.OrderID); err != nil {
 		return err
 	}
 	_, err = dbTx.ExecContext(ctx, `
@@ -1668,6 +1736,9 @@ func releaseClosedReturnWindowTx(ctx context.Context, tx *sql.Tx, id string) (bo
 }
 
 var ErrReturnWindowClosed = fmt.Errorf("return window has closed")
+var ErrReturnOrderNotDelivered = errors.New("order delivery is not confirmed")
+var ErrReturnItemSelection = errors.New("invalid return item or quantity")
+var ErrReturnSubmissionConflict = errors.New("return submission key already used with different details")
 
 // CancelOrder cancels a not-yet-shipped order. Profit fields are
 // deliberately PRESERVED (not zeroed): live cancelled rows keep their
@@ -1732,6 +1803,9 @@ func (r *OrderRepository) cancelOrder(ctx context.Context, idOrNumber, customerU
 		if err := cancelOrderCouponTx(ctx, tx, orderID, "customer_cancel"); err != nil {
 			return err
 		}
+		if err := cancelUnsentSupplierShipmentsTx(ctx, tx, orderID); err != nil {
+			return err
+		}
 		return tx.Commit()
 	}
 	if err := lockCancellationInventoryTx(ctx, tx, orderID); err != nil {
@@ -1764,6 +1838,9 @@ func (r *OrderRepository) cancelOrder(ctx context.Context, idOrNumber, customerU
 		return err
 	}
 	if err := ensureCancellationRefundsTx(ctx, tx, orderID, customerUserID); err != nil {
+		return err
+	}
+	if err := cancelUnsentSupplierShipmentsTx(ctx, tx, orderID); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1849,8 +1926,9 @@ type CustomerReturnItemRequest struct {
 // warehouse is never taken as authority. Prepaid is whether the
 // customer prepaid the return postage.
 type CustomerReturnOptions struct {
-	WarehouseID string
-	Prepaid     bool
+	WarehouseID    string
+	Prepaid        bool
+	IdempotencyKey string
 }
 
 type CustomerReturnItemQC struct {
@@ -1862,7 +1940,9 @@ type CustomerReturnItem struct {
 	ID          string     `json:"id"`
 	ReturnID    string     `json:"returnId"`
 	OrderItemID string     `json:"orderItemId"`
+	Title       string     `json:"title,omitempty"`
 	VariantID   *string    `json:"variantId,omitempty"`
+	VariantName *string    `json:"variantName,omitempty"`
 	Qty         int        `json:"qty"`
 	QCStatus    string     `json:"qcStatus"`
 	ReceivedAt  *time.Time `json:"receivedAt,omitempty"`
@@ -1871,6 +1951,7 @@ type CustomerReturnItem struct {
 type CustomerReturn struct {
 	ID                             string               `json:"id"`
 	OrderID                        string               `json:"orderId"`
+	OrderNumber                    string               `json:"orderNumber,omitempty"`
 	CustomerID                     string               `json:"customerId"`
 	Status                         string               `json:"status"`
 	Reason                         string               `json:"reason"`
@@ -1879,6 +1960,8 @@ type CustomerReturn struct {
 	DestinationSupplierWarehouseID string               `json:"destinationSupplierWarehouseId,omitempty"`
 	DestinationName                string               `json:"destinationName,omitempty"`
 	DestinationCity                string               `json:"destinationCity,omitempty"`
+	DestinationAddress             string               `json:"destinationAddress,omitempty"`
+	DestinationPostalCode          string               `json:"destinationPostalCode,omitempty"`
 	DestinationType                string               `json:"destinationType"`
 	Prepaid                        bool                 `json:"prepaid"`
 	TrackingNumber                 string               `json:"trackingNumber,omitempty"`
@@ -1914,7 +1997,7 @@ func customerReturnScanDest(cr *CustomerReturn) []interface{} {
 // name comes from the warehouses table when one is recorded. Name
 // lookups are batched per table, so a list read costs at most two
 // extra queries regardless of its size.
-func (r *OrderRepository) fillReturnDestinationNames(ctx context.Context, crs []*CustomerReturn) error {
+func (r *OrderRepository) fillReturnDestinationNames(ctx context.Context, crs []*CustomerReturn, accountDetails bool) error {
 	centralIDs := map[string]bool{}
 	supplierIDs := map[string]bool{}
 	for _, cr := range crs {
@@ -1928,33 +2011,34 @@ func (r *OrderRepository) fillReturnDestinationNames(ctx context.Context, crs []
 			}
 		}
 	}
-	centralNames, err := loadWarehouseDisplayByID(ctx, r.db, "warehouses", centralIDs)
+	centralNames, err := loadWarehouseDisplayByID(ctx, r.db, "warehouses", centralIDs, accountDetails)
 	if err != nil {
 		return err
 	}
-	supplierNames, err := loadWarehouseDisplayByID(ctx, r.db, "supplier_warehouses", supplierIDs)
+	supplierNames, err := loadWarehouseDisplayByID(ctx, r.db, "supplier_warehouses", supplierIDs, accountDetails)
 	if err != nil {
 		return err
 	}
 	for _, cr := range crs {
+		d := centralNames[cr.WarehouseID]
 		if cr.DestinationType == "supplier" {
-			d := supplierNames[cr.DestinationSupplierWarehouseID]
-			cr.DestinationName, cr.DestinationCity = d.name, d.city
-		} else {
-			d := centralNames[cr.WarehouseID]
-			cr.DestinationName, cr.DestinationCity = d.name, d.city
+			d = supplierNames[cr.DestinationSupplierWarehouseID]
+		}
+		cr.DestinationName, cr.DestinationCity = d.name, d.city
+		if accountDetails && cr.Status == "approved" {
+			cr.DestinationAddress, cr.DestinationPostalCode = d.address, d.postalCode
 		}
 	}
 	return nil
 }
 
-type warehouseDisplay struct{ name, city string }
+type warehouseDisplay struct{ name, city, address, postalCode string }
 
 // loadWarehouseDisplayByID maps warehouse ids to display name/city
 // for one of the two warehouse tables. table is only ever one of the
 // two literals passed by fillReturnDestinationNames — never request
 // data. Both warehouse tables carry name + city_name columns.
-func loadWarehouseDisplayByID(ctx context.Context, db *sql.DB, table string, ids map[string]bool) (map[string]warehouseDisplay, error) {
+func loadWarehouseDisplayByID(ctx context.Context, db *sql.DB, table string, ids map[string]bool, accountDetails bool) (map[string]warehouseDisplay, error) {
 	out := map[string]warehouseDisplay{}
 	if len(ids) == 0 {
 		return out, nil
@@ -1963,7 +2047,13 @@ func loadWarehouseDisplayByID(ctx context.Context, db *sql.DB, table string, ids
 	for id := range ids {
 		list = append(list, id)
 	}
-	rows, err := db.QueryContext(ctx, "SELECT id, name, city_name FROM "+table+" WHERE id = ANY($1::text[])", pq.Array(list))
+	fields := "id, name, city_name, '', ''"
+	if accountDetails && table == "warehouses" {
+		fields = "id, name, city_name, COALESCE(to_jsonb(w)->>'return_address', ''), COALESCE(to_jsonb(w)->>'return_postal_code', '')"
+	} else if accountDetails {
+		fields = "id, name, city_name, COALESCE(address, ''), COALESCE(to_jsonb(w)->>'postal_code', '')"
+	}
+	rows, err := db.QueryContext(ctx, "SELECT "+fields+" FROM "+table+" w WHERE id = ANY($1::text[])", pq.Array(list))
 	if err != nil {
 		return nil, err
 	}
@@ -1971,7 +2061,7 @@ func loadWarehouseDisplayByID(ctx context.Context, db *sql.DB, table string, ids
 	for rows.Next() {
 		var id string
 		var d warehouseDisplay
-		if err := rows.Scan(&id, &d.name, &d.city); err != nil {
+		if err := rows.Scan(&id, &d.name, &d.city, &d.address, &d.postalCode); err != nil {
 			return nil, err
 		}
 		out[id] = d
@@ -2038,7 +2128,7 @@ func (r *OrderRepository) scanCustomerReturn(ctx context.Context, row *sql.Row) 
 		return nil, err
 	}
 	cr.Items = items
-	if err := r.fillReturnDestinationNames(ctx, []*CustomerReturn{&cr}); err != nil {
+	if err := r.fillReturnDestinationNames(ctx, []*CustomerReturn{&cr}, false); err != nil {
 		return nil, err
 	}
 	return &cr, nil
@@ -2288,9 +2378,7 @@ func (r *OrderRepository) deriveReturnDestination(ctx context.Context, q returnD
 }
 
 // loadReturnDestinationInfo decorates a derived destination with the
-// warehouse's display name/city (and address for supplier warehouses,
-// whose table carries one; central warehouses have no address
-// column). A warehouse row deleted after derivation degrades to an
+// warehouse's contact information. A warehouse row deleted after derivation degrades to an
 // unnamed destination of the right type rather than an error.
 func (r *OrderRepository) loadReturnDestinationInfo(ctx context.Context, q returnDestQuerier, dest returnDestination) (*ReturnDestinationInfo, error) {
 	info := &ReturnDestinationInfo{Type: "central", WarehouseID: dest.warehouseID, SupplierWarehouseID: dest.supplierWarehouseID}
@@ -2307,8 +2395,9 @@ func (r *OrderRepository) loadReturnDestinationInfo(ctx context.Context, q retur
 	}
 	if dest.warehouseID != "" {
 		err := q.QueryRowContext(ctx, `
-			SELECT name, city_name, province_name FROM warehouses WHERE id = $1
-		`, dest.warehouseID).Scan(&info.Name, &info.City, &info.Province)
+			SELECT name, city_name, province_name, COALESCE(to_jsonb(w)->>'return_address', '')
+			FROM warehouses w WHERE id = $1
+		`, dest.warehouseID).Scan(&info.Name, &info.City, &info.Province, &info.Address)
 		if err == sql.ErrNoRows {
 			return info, nil
 		}
@@ -2349,14 +2438,8 @@ func (r *OrderRepository) CreateCustomerReturn(ctx context.Context, customerID, 
 			return nil, sql.ErrNoRows
 		}
 	}
-	if order.Status != "delivered_confirmed" {
-		return nil, fmt.Errorf("customer returns require a delivered_confirmed order (status is %s)", order.Status)
-	}
-	if order.ReturnWindowEndsAt != nil && time.Now().After(*order.ReturnWindowEndsAt) {
-		return nil, ErrReturnWindowClosed
-	}
 	if len(items) == 0 {
-		return nil, fmt.Errorf("at least one return item is required")
+		return nil, ErrReturnItemSelection
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -2369,14 +2452,50 @@ func (r *OrderRepository) CreateCustomerReturn(ctx context.Context, customerID, 
 	// transactions could each pass it against the same snapshot.
 	// Locking the parent order row for the filing's duration makes
 	// the check atomic per order.
-	if _, err := tx.ExecContext(ctx, `SELECT id FROM orders WHERE id = $1 FOR UPDATE`, order.ID); err != nil {
+	var status string
+	var windowOpen bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT status, NOT profit_released AND (return_window_ends_at IS NULL OR return_window_ends_at > NOW())
+		FROM orders WHERE id = $1 AND customer_user_id::text = $2 FOR UPDATE
+	`, order.ID, customerID).Scan(&status, &windowOpen); err != nil {
 		return nil, err
 	}
-	var admissible bool
-	if err := tx.QueryRowContext(ctx, `SELECT status='delivered_confirmed' AND NOT profit_released AND (return_window_ends_at IS NULL OR return_window_ends_at>NOW()) AND customer_user_id::text=$2 FROM orders WHERE id=$1`, order.ID, customerID).Scan(&admissible); err != nil {
-		return nil, err
+	var requestHash [sha256.Size]byte
+	if opts.IdempotencyKey != "" {
+		sortedItems := append([]CustomerReturnItemRequest(nil), items...)
+		sort.Slice(sortedItems, func(i, j int) bool { return sortedItems[i].OrderItemID < sortedItems[j].OrderItemID })
+		payload, err := json.Marshal(struct {
+			Reason  string
+			Prepaid bool
+			Items   []CustomerReturnItemRequest
+		}{Reason: reason, Prepaid: opts.Prepaid, Items: sortedItems})
+		if err != nil {
+			return nil, err
+		}
+		requestHash = sha256.Sum256(payload)
+		var existingID string
+		var existingHash []byte
+		err = tx.QueryRowContext(ctx, `
+			SELECT return_id, request_hash FROM customer_return_submissions
+			WHERE order_id = $1 AND customer_id = $2 AND submission_key = $3
+		`, order.ID, customerID, opts.IdempotencyKey).Scan(&existingID, &existingHash)
+		switch {
+		case err == nil:
+			if !bytes.Equal(existingHash, requestHash[:]) {
+				return nil, ErrReturnSubmissionConflict
+			}
+			if err := tx.Commit(); err != nil {
+				return nil, err
+			}
+			return r.GetCustomerReturn(ctx, existingID)
+		case !errors.Is(err, sql.ErrNoRows):
+			return nil, err
+		}
 	}
-	if !admissible {
+	if status != "delivered_confirmed" {
+		return nil, ErrReturnOrderNotDelivered
+	}
+	if !windowOpen {
 		return nil, ErrReturnWindowClosed
 	}
 	if err := markDisputeWriterTx(ctx, tx); err != nil {
@@ -2417,15 +2536,18 @@ func (r *OrderRepository) CreateCustomerReturn(ctx context.Context, customerID, 
 	}
 	for _, item := range items {
 		if item.Qty <= 0 {
-			return nil, fmt.Errorf("return quantity must be greater than zero")
+			return nil, ErrReturnItemSelection
 		}
 		var orderedQty int
 		var variantID sql.NullString
 		if err := tx.QueryRowContext(ctx, `SELECT quantity, variant_id FROM order_items WHERE id = $1 AND order_id = $2`, item.OrderItemID, order.ID).Scan(&orderedQty, &variantID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, ErrReturnItemSelection
+			}
 			return nil, err
 		}
 		if item.Qty > orderedQty {
-			return nil, fmt.Errorf("return quantity exceeds ordered quantity for item %s", item.OrderItemID)
+			return nil, ErrReturnItemSelection
 		}
 		// Over-return guard (GAP 6): quantities already claimed by
 		// other live returns of this order item count against the
@@ -2444,7 +2566,7 @@ func (r *OrderRepository) CreateCustomerReturn(ctx context.Context, customerID, 
 			return nil, err
 		}
 		if alreadyReturned+item.Qty > orderedQty {
-			return nil, fmt.Errorf("return quantity exceeds ordered quantity for item %s", item.OrderItemID)
+			return nil, ErrReturnItemSelection
 		}
 		var variantArg interface{}
 		if variantID.Valid {
@@ -2454,6 +2576,14 @@ func (r *OrderRepository) CreateCustomerReturn(ctx context.Context, customerID, 
 			INSERT INTO return_items (id, return_id, order_item_id, variant_id, qty, qc_status)
 			VALUES ($1, $2, $3, $4, $5, 'pending')
 		`, uuid.NewString(), returnID, item.OrderItemID, variantArg, item.Qty); err != nil {
+			return nil, err
+		}
+	}
+	if opts.IdempotencyKey != "" {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO customer_return_submissions (order_id, customer_id, submission_key, request_hash, return_id)
+			VALUES ($1, $2, $3, $4, $5)
+		`, order.ID, customerID, opts.IdempotencyKey, requestHash[:], returnID); err != nil {
 			return nil, err
 		}
 	}
@@ -2483,7 +2613,7 @@ func (r *OrderRepository) GetCustomerReturn(ctx context.Context, id string) (*Cu
 // page (loadReturnItemsByIDs) and destination names in at most two batched
 // queries (fillReturnDestinationNames) — no per-return queries remain.
 // PERF-02 Step 4.
-func (r *OrderRepository) listCustomerReturnsPage(ctx context.Context, query string, args []interface{}, opts ListPageOptions, keyPrefix string) (ListPage[CustomerReturn], error) {
+func (r *OrderRepository) listCustomerReturnsPage(ctx context.Context, query string, args []interface{}, opts ListPageOptions, keyPrefix string, accountDetails bool) (ListPage[CustomerReturn], error) {
 	limit := NormalizeListLimit(opts.Limit)
 	if opts.Cursor != "" {
 		cursorAt, cursorID, err := DecodeCreatedAtCursor(opts.Cursor)
@@ -2503,7 +2633,11 @@ func (r *OrderRepository) listCustomerReturnsPage(ctx context.Context, query str
 	var out []CustomerReturn
 	for rows.Next() {
 		var cr CustomerReturn
-		if err := rows.Scan(customerReturnScanDest(&cr)...); err != nil {
+		dest := customerReturnScanDest(&cr)
+		if accountDetails {
+			dest = append(dest, &cr.OrderNumber)
+		}
+		if err := rows.Scan(dest...); err != nil {
 			return ListPage[CustomerReturn]{}, err
 		}
 		out = append(out, cr)
@@ -2528,7 +2662,7 @@ func (r *OrderRepository) listCustomerReturnsPage(ctx context.Context, query str
 	for i := range out {
 		ptrs[i] = &out[i]
 	}
-	if err := r.fillReturnDestinationNames(ctx, ptrs); err != nil {
+	if err := r.fillReturnDestinationNames(ctx, ptrs, accountDetails); err != nil {
 		return ListPage[CustomerReturn]{}, err
 	}
 	hasMore := len(out) > limit
@@ -2548,9 +2682,30 @@ func (r *OrderRepository) listCustomerReturnsPage(ctx context.Context, query str
 // enforced by the handler, not by this query). PERF-02 Step 4.
 func (r *OrderRepository) ListCustomerReturnsPage(ctx context.Context, customerID string, opts ListPageOptions) (ListPage[CustomerReturn], error) {
 	if strings.TrimSpace(customerID) == "" {
-		return r.listCustomerReturnsPage(ctx, "SELECT "+customerReturnSelectColumns+" FROM customer_returns", nil, opts, "")
+		return r.listCustomerReturnsPage(ctx, "SELECT "+customerReturnSelectColumns+" FROM customer_returns", nil, opts, "", false)
 	}
-	return r.listCustomerReturnsPage(ctx, "SELECT "+customerReturnSelectColumns+" FROM customer_returns WHERE customer_id = $1::uuid", []interface{}{customerID}, opts, "")
+	return r.listCustomerReturnsPage(ctx, "SELECT "+customerReturnSelectColumns+" FROM customer_returns WHERE customer_id = $1::uuid", []interface{}{customerID}, opts, "", false)
+}
+
+// Customer account returns use both immutable customer and order-store IDs.
+const customerStoreReturnMatch = `
+	FROM customer_returns
+	JOIN LATERAL (
+		SELECT COALESCE(order_number, '') AS scoped_order_number FROM orders
+		WHERE id = customer_returns.order_id AND store_id = $2
+	) account_order ON TRUE
+	WHERE customer_id = $1::uuid
+`
+
+func (r *OrderRepository) ListAccountReturnsPage(ctx context.Context, customerID, storeID string, opts ListPageOptions) (ListPage[CustomerReturn], error) {
+	return r.listCustomerReturnsPage(ctx, "SELECT "+customerReturnSelectColumns+", scoped_order_number "+customerStoreReturnMatch,
+		[]interface{}{customerID, storeID}, opts, "", true)
+}
+
+func (r *OrderRepository) CountAccountReturns(ctx context.Context, customerID, storeID string) (int, error) {
+	var total int
+	err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) "+customerStoreReturnMatch, customerID, storeID).Scan(&total)
+	return total, err
 }
 
 // ListCustomerReturns lists a customer's own returns; an empty
@@ -2579,7 +2734,7 @@ func (r *OrderRepository) ListCustomerReturnsByStorePage(ctx context.Context, st
 		FROM customer_returns cr
 		JOIN orders o ON o.id = cr.order_id
 		WHERE o.store_id = $1
-	`, []interface{}{storeID}, opts, "cr.")
+	`, []interface{}{storeID}, opts, "cr.", false)
 }
 
 // ListCustomerReturnsByStore lists returns for orders of one store
@@ -2637,7 +2792,7 @@ func (r *OrderRepository) ListCustomerReturnsForWarehousePage(ctx context.Contex
 	} else {
 		query += ` AND ($1 = '' OR warehouse_id = $1 OR destination_supplier_warehouse_id = $1)`
 	}
-	return r.listCustomerReturnsPage(ctx, query, args, opts, "")
+	return r.listCustomerReturnsPage(ctx, query, args, opts, "", false)
 }
 
 // ListCustomerReturnsForWarehouse lists returns on their way back to (or
@@ -2738,10 +2893,17 @@ func (r *OrderRepository) CancelCustomerReturn(ctx context.Context, id string) e
 		return err
 	}
 	affected, _ := res.RowsAffected()
-	if affected == 0 {
-		return sql.ErrNoRows
+	if affected > 0 {
+		return nil
 	}
-	return nil
+	current, err := r.GetCustomerReturn(ctx, id)
+	if err != nil {
+		return err
+	}
+	if current.Status == "cancelled" {
+		return nil
+	}
+	return sql.ErrNoRows
 }
 
 // ShipCustomerReturn marks an approved return as shipped by the
@@ -2749,18 +2911,28 @@ func (r *OrderRepository) CancelCustomerReturn(ctx context.Context, id string) e
 // FIX 14b: prepaid is *bool so an omitted flag leaves the stored value
 // untouched, while a live-shaped request carrying prepaid persists it.
 func (r *OrderRepository) ShipCustomerReturn(ctx context.Context, id, trackingNumber string, prepaid *bool) error {
-	var res sql.Result
-	var err error
-	if prepaid == nil {
-		res, err = r.guardedReturnExec(ctx, id, `UPDATE customer_returns SET status = 'shipped', shipped_at = NOW(), tracking_number = NULLIF($2, ''), updated_at = NOW() WHERE id = $1 AND status = 'approved'`, id, trackingNumber)
-	} else {
-		res, err = r.guardedReturnExec(ctx, id, `UPDATE customer_returns SET status = 'shipped', shipped_at = NOW(), tracking_number = NULLIF($2, ''), prepaid = $3, updated_at = NOW() WHERE id = $1 AND status = 'approved'`, id, trackingNumber, *prepaid)
-	}
+	res, err := r.guardedReturnExec(ctx, id, `
+		UPDATE customer_returns
+		SET status = 'shipped', shipped_at = NOW(), updated_at = NOW(),
+		    tracking_number = COALESCE(NULLIF($2, ''), tracking_number, ''),
+		    prepaid = COALESCE($3::boolean, prepaid)
+		WHERE id = $1 AND status = 'approved'
+	`, id, trackingNumber, prepaid)
 	if err != nil {
 		return err
 	}
 	affected, _ := res.RowsAffected()
 	if affected == 0 {
+		current, err := r.GetCustomerReturn(ctx, id)
+		if err != nil {
+			return err
+		}
+		// Once recorded, the same dispatch can be acknowledged even after warehouse receipt.
+		if current.ShippedAt != nil &&
+			(trackingNumber == "" || trackingNumber == current.TrackingNumber) &&
+			(prepaid == nil || *prepaid == current.Prepaid) {
+			return nil
+		}
 		return sql.ErrNoRows
 	}
 	// P1-4 (best-effort): customer shipped the return - destination
@@ -2770,7 +2942,7 @@ func (r *OrderRepository) ShipCustomerReturn(ctx context.Context, id, trackingNu
 		if o, oerr := loadOrderNotifyCtx(ctx, r.db, cr.OrderID); oerr == nil {
 			orderNum = o.OrderNumber
 		}
-		notifyReturnShipped(ctx, r.db, id, orderNum, trackingNumber, cr.DestinationSupplierWarehouseID)
+		notifyReturnShipped(ctx, r.db, id, orderNum, cr.TrackingNumber, cr.DestinationSupplierWarehouseID)
 	}
 	return nil
 }

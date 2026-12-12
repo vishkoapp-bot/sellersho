@@ -1,5 +1,6 @@
 import type { CreateOrderPayload } from './orderApi';
 import { fingerprintHash, newUuid } from './uuid';
+import type { CheckoutCartSelection } from '../utils/cartCheckout';
 
 export interface CheckoutAttempt {
   scope: string;
@@ -7,6 +8,7 @@ export interface CheckoutAttempt {
   fingerprint: string;
   state: 'open' | 'completed';
   orderId?: string;
+  cart?: CheckoutCartSelection;
 }
 const storageError = () => new Error('ذخیره امن تلاش خرید در دسترس نیست؛ تنظیمات مرورگر را بررسی کنید و دوباره تلاش کنید.');
 const requireCurrent = (isCurrent: () => boolean) => { if (!isCurrent()) throw new Error('Session changed during order request'); };
@@ -58,7 +60,7 @@ export function isCheckoutFingerprintConflictError(err: unknown): boolean {
 
 export const readCheckoutAttempt = (scope: string, isCurrent: () => boolean) => operate(scope, isCurrent, current => current);
 
-export async function claimCheckoutAttempt(scope: string, payload: CreateOrderPayload, isCurrent: () => boolean): Promise<CheckoutAttempt> {
+export async function claimCheckoutAttempt(scope: string, payload: CreateOrderPayload, isCurrent: () => boolean, cart?: CheckoutCartSelection): Promise<CheckoutAttempt> {
   requireCurrent(isCurrent);
   // This fingerprint stays in IndexedDB. The server independently hashes
   // the order payload and rejects mismatched replays of the same attempt ID.
@@ -69,7 +71,7 @@ export async function claimCheckoutAttempt(scope: string, payload: CreateOrderPa
       if (current.fingerprint !== fingerprint) throw new Error(CHECKOUT_FINGERPRINT_CONFLICT_MESSAGE);
       return current;
     }
-    const attempt: CheckoutAttempt = { scope, id: newUuid(), fingerprint, state: 'open' };
+    const attempt: CheckoutAttempt = { scope, id: newUuid(), fingerprint, state: 'open', ...(cart ? { cart } : {}) };
     store.add(attempt); return attempt;
   });
 }

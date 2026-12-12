@@ -340,13 +340,86 @@ func handleT01FinanceTreasury(w http.ResponseWriter, r *http.Request, db *sql.DB
 }
 
 // handleT01FinanceAdjustments serves GET /api/v1/finance/adjustments.
-// TODO: no adjustments table exists in the migration chain, so this
-// route is registered with the confirmed path/role and a stub.
+// The adjustment audit table is the source of truth for document history.
+// Unlike the ledger report, this endpoint is not limited to a date window;
+// callers can narrow it by targetKind/targetId and page with limit/offset.
 func handleT01FinanceAdjustments(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	if !t01MethodOnly(w, r, http.MethodGet) || t01DBNil(w, db) {
 		return
 	}
-	t01Stub(w, r, "D16", "No finance-adjustments table exists in the migrations; the live adjustments store is unverified.")
+	ctx := r.Context()
+	limit := t01Limit(r)
+	offset := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			http.Error(w, `{"error":"offset must be a non-negative integer"}`, http.StatusBadRequest)
+			return
+		}
+		offset = n
+	}
+	kind := strings.TrimSpace(r.URL.Query().Get("targetKind"))
+	if kind != "" && kind != "supplier" && kind != "seller" {
+		http.Error(w, `{"error":"targetKind must be supplier or seller"}`, http.StatusBadRequest)
+		return
+	}
+	targetID := strings.TrimSpace(r.URL.Query().Get("targetId"))
+	if targetID != "" && !wr69TargetIDRe.MatchString(targetID) {
+		http.Error(w, `{"error":"invalid targetId"}`, http.StatusBadRequest)
+		return
+	}
+	if !t01TableExists(ctx, db, "finance_adjustments") {
+		// A pre-migration binary should still satisfy the list contract. It
+		// has no documents to return, while POST remains protected by the
+		// database error path rather than inventing an in-memory history.
+		t01WriteJSON(w, http.StatusOK, financeAdjustmentPageResponse(nil, false, limit))
+		return
+	}
+	query := `SELECT id,target_kind,target_id,direction,amount,reason,operator,created_at
+		FROM finance_adjustments`
+	args := make([]interface{}, 0, 4)
+	where := make([]string, 0, 2)
+	if kind != "" {
+		args = append(args, kind)
+		where = append(where, fmt.Sprintf("target_kind = $%d", len(args)))
+	}
+	if targetID != "" {
+		args = append(args, targetID)
+		where = append(where, fmt.Sprintf("target_id = $%d", len(args)))
+	}
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
+	}
+	limitArg := len(args) + 1
+	offsetArg := len(args) + 2
+	query += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", limitArg, offsetArg)
+	args = append(args, limit+1, offset)
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	defer rows.Close()
+	items := make([]financeAdjustmentRecord, 0, limit+1)
+	for rows.Next() {
+		var item financeAdjustmentRecord
+		if err := rows.Scan(&item.ID, &item.TargetKind, &item.TargetID, &item.Direction, &item.Amount, &item.Reason, &item.Operator, &item.CreatedAt); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
+	}
+	response := financeAdjustmentPageResponse(items, hasMore, limit)
+	response["offset"] = offset
+	t01WriteJSON(w, http.StatusOK, response)
 }
 
 // handleT01FinanceRevenueMonthly serves GET

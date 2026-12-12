@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +28,56 @@ import (
 // completed/transfer_confirmed payout_requests (Team 02, D32).
 
 // --- banners (D15) ----------------------------------------------------------
+
+type adminBannerUpdate struct {
+	Title     string     `json:"title"`
+	Subtitle  string     `json:"subtitle"`
+	ImageURL  string     `json:"imageUrl"`
+	LinkURL   string     `json:"linkUrl"`
+	Position  string     `json:"position"`
+	SortOrder int        `json:"sortOrder"`
+	IsActive  bool       `json:"isActive"`
+	StartsAt  *time.Time `json:"startsAt"`
+	EndsAt    *time.Time `json:"endsAt"`
+}
+
+func validBannerAddress(raw string, allowAnchor bool) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.User != nil || strings.Contains(raw, "\\") {
+		return false
+	}
+	if allowAnchor && strings.HasPrefix(raw, "#") {
+		return parsed.Fragment != ""
+	}
+	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
+		return parsed.Host == ""
+	}
+	return (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Hostname() != ""
+}
+
+func validateAdminBanner(w http.ResponseWriter, banner *adminBannerUpdate) bool {
+	banner.Title = strings.TrimSpace(banner.Title)
+	banner.ImageURL = strings.TrimSpace(banner.ImageURL)
+	banner.LinkURL = strings.TrimSpace(banner.LinkURL)
+	var message string
+	switch {
+	case banner.Title == "" || len([]rune(banner.Title)) > 200:
+		message = "عنوان بنر را با حداکثر ۲۰۰ نویسه وارد کنید."
+	case !validBannerAddress(banner.ImageURL, false):
+		message = "نشانی تصویر باید یک مسیر سایت یا نشانی معتبر وب باشد."
+	case banner.LinkURL != "" && (!validBannerAddress(banner.LinkURL, true) || len([]rune(banner.LinkURL)) > 500):
+		message = "نشانی مقصد بنر معتبر نیست."
+	case banner.Position != "hero" && banner.Position != "secondary" && banner.Position != "promo" && banner.Position != "tile":
+		message = "جایگاه نمایش بنر معتبر نیست."
+	case banner.StartsAt != nil && banner.EndsAt != nil && !banner.StartsAt.Before(*banner.EndsAt):
+		message = "زمان پایان نمایش باید بعد از زمان شروع باشد."
+	}
+	if message == "" {
+		return true
+	}
+	t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": message})
+	return false
+}
 
 func handleT01AdminBanners(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	if t01DBNil(w, db) {
@@ -64,35 +116,23 @@ func handleT01AdminBanners(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"banners": out})
 	case http.MethodPost:
-		var req struct {
-			Title     string `json:"title"`
-			Subtitle  string `json:"subtitle"`
-			ImageURL  string `json:"imageUrl"`
-			LinkURL   string `json:"linkUrl"`
-			Position  string `json:"position"`
-			SortOrder int    `json:"sortOrder"`
-			IsActive  *bool  `json:"isActive"`
-		}
+		req := adminBannerUpdate{Position: "hero", IsActive: true}
+		r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 		if !t01DecodeJSON(w, r, &req) {
-			return
-		}
-		if strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.ImageURL) == "" {
-			http.Error(w, `{"error":"title and imageUrl are required"}`, http.StatusBadRequest)
 			return
 		}
 		if req.Position == "" {
 			req.Position = "hero"
 		}
-		active := true
-		if req.IsActive != nil {
-			active = *req.IsActive
+		if !validateAdminBanner(w, &req) {
+			return
 		}
 		id := uuid.NewString()
 		if _, err := db.ExecContext(r.Context(),
-			`INSERT INTO banners (id, title, subtitle, image_url, link_url, position, sort_order, is_active)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			`INSERT INTO banners (id, title, subtitle, image_url, link_url, position, sort_order, is_active, starts_at, ends_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
 			id, req.Title, nullIfEmpty(req.Subtitle), req.ImageURL, nullIfEmpty(req.LinkURL),
-			req.Position, req.SortOrder, active); err != nil {
+			req.Position, req.SortOrder, req.IsActive, req.StartsAt, req.EndsAt); err != nil {
 			writeInternalError(w, err)
 			return
 		}
@@ -114,15 +154,36 @@ func handleT01AdminBannerByID(w http.ResponseWriter, r *http.Request, db *sql.DB
 		return
 	}
 	ctx := r.Context()
+	if _, err := uuid.Parse(id); err != nil {
+		t01WriteJSON(w, http.StatusNotFound, map[string]string{"error": "بنر پیدا نشد."})
+		return
+	}
 	switch r.Method {
-	case http.MethodGet:
-		var title, imageURL, position string
-		var subtitle, linkURL sql.NullString
-		var sortOrder int
-		var isActive bool
-		err := db.QueryRowContext(ctx,
-			`SELECT title, subtitle, image_url, link_url, position, sort_order, is_active
-			FROM banners WHERE id = $1`, id).Scan(&title, &subtitle, &imageURL, &linkURL, &position, &sortOrder, &isActive)
+	case http.MethodGet, http.MethodPut, http.MethodPatch:
+		var banner adminBannerUpdate
+		var patch json.RawMessage
+		if r.Method != http.MethodGet {
+			r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+			if !t01DecodeJSON(w, r, &patch) {
+				return
+			}
+		}
+		query := `SELECT title, COALESCE(subtitle, ''), image_url, COALESCE(link_url, ''), position, sort_order, is_active, starts_at, ends_at FROM banners WHERE id = $1`
+		var row *sql.Row
+		var tx *sql.Tx
+		if r.Method == http.MethodGet {
+			row = db.QueryRowContext(ctx, query, id)
+		} else {
+			var err error
+			tx, err = db.BeginTx(ctx, nil)
+			if err != nil {
+				writeInternalError(w, err)
+				return
+			}
+			defer tx.Rollback()
+			row = tx.QueryRowContext(ctx, query+` FOR UPDATE`, id)
+		}
+		err := row.Scan(&banner.Title, &banner.Subtitle, &banner.ImageURL, &banner.LinkURL, &banner.Position, &banner.SortOrder, &banner.IsActive, &banner.StartsAt, &banner.EndsAt)
 		if err == sql.ErrNoRows {
 			http.Error(w, `{"error":"Banner not found"}`, http.StatusNotFound)
 			return
@@ -131,36 +192,31 @@ func handleT01AdminBannerByID(w http.ResponseWriter, r *http.Request, db *sql.DB
 			writeInternalError(w, err)
 			return
 		}
-		t01WriteJSON(w, http.StatusOK, map[string]interface{}{
-			"id": id, "title": title, "subtitle": subtitle.String, "imageUrl": imageURL,
-			"linkUrl": linkURL.String, "position": position, "sortOrder": sortOrder, "isActive": isActive,
-		})
-	case http.MethodPut, http.MethodPatch:
-		var req map[string]json.RawMessage
-		if !t01DecodeJSON(w, r, &req) {
+		if r.Method == http.MethodGet {
+			t01WriteJSON(w, http.StatusOK, struct {
+				ID string `json:"id"`
+				adminBannerUpdate
+			}{ID: id, adminBannerUpdate: banner})
 			return
 		}
-		// Partial update over the allowlisted banner columns.
-		cols := map[string]string{
-			"title": "title", "subtitle": "subtitle", "imageUrl": "image_url",
-			"linkUrl": "link_url", "position": "position", "sortOrder": "sort_order", "isActive": "is_active",
+		decoder := json.NewDecoder(strings.NewReader(string(patch)))
+		decoder.DisallowUnknownFields()
+		if len(patch) == 0 || patch[0] != '{' || decoder.Decode(&banner) != nil {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "اطلاعات ویرایش بنر معتبر نیست."})
+			return
 		}
-		for k, raw := range req {
-			col, ok := cols[k]
-			if !ok {
-				http.Error(w, `{"error":"Unknown banner field"}`, http.StatusBadRequest)
-				return
-			}
-			var v interface{}
-			if err := json.Unmarshal(raw, &v); err != nil {
-				http.Error(w, `{"error":"Invalid banner field"}`, http.StatusBadRequest)
-				return
-			}
-			if _, err := db.ExecContext(ctx,
-				"UPDATE banners SET "+col+" = $1, updated_at = NOW() WHERE id = $2", v, id); err != nil {
-				writeInternalError(w, err)
-				return
-			}
+		if !validateAdminBanner(w, &banner) {
+			return
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE banners SET title=$2, subtitle=$3, image_url=$4, link_url=$5,
+			position=$6, sort_order=$7, is_active=$8, starts_at=$9, ends_at=$10, updated_at=NOW() WHERE id=$1`,
+			id, banner.Title, nullIfEmpty(banner.Subtitle), banner.ImageURL, nullIfEmpty(banner.LinkURL), banner.Position, banner.SortOrder, banner.IsActive, banner.StartsAt, banner.EndsAt); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			writeInternalError(w, err)
+			return
 		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "id": id})
 	case http.MethodDelete:
@@ -193,6 +249,34 @@ func handleT01AdminBannersSyncSections(w http.ResponseWriter, r *http.Request, d
 
 // --- homepage sections (D15) -------------------------------------------------
 
+func validHomepageSectionConfig(raw json.RawMessage) bool {
+	if len(raw) == 0 || string(raw) == "null" {
+		return true
+	}
+	var config map[string]json.RawMessage
+	if json.Unmarshal(raw, &config) != nil {
+		return false
+	}
+	for _, key := range []string{"productIds", "storeIds", "bannerIds"} {
+		value, exists := config[key]
+		if !exists {
+			continue
+		}
+		var ids []string
+		if json.Unmarshal(value, &ids) != nil || len(ids) == 0 || len(ids) > 24 {
+			return false
+		}
+		seen := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			if strings.TrimSpace(id) != id || id == "" || len(id) > 50 || seen[id] || strings.ContainsAny(id, "\x00\r\n\t") {
+				return false
+			}
+			seen[id] = true
+		}
+	}
+	return true
+}
+
 func handleT01AdminHomepageSections(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	if t01DBNil(w, db) {
 		return
@@ -219,6 +303,10 @@ func handleT01AdminHomepageSections(w http.ResponseWriter, r *http.Request, db *
 			http.Error(w, `{"error":"sectionType is required"}`, http.StatusBadRequest)
 			return
 		}
+		if !validHomepageSectionConfig(req.Config) {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "تنظیمات یا فهرست موارد انتخاب‌شده معتبر نیست."})
+			return
+		}
 		active := true
 		if req.IsActive != nil {
 			active = *req.IsActive
@@ -228,10 +316,24 @@ func handleT01AdminHomepageSections(w http.ResponseWriter, r *http.Request, db *
 			cfg = []byte("{}")
 		}
 		id := uuid.NewString()
-		if _, err := db.ExecContext(r.Context(),
+		tx, err := db.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		defer tx.Rollback()
+		if _, err := tx.ExecContext(r.Context(),
 			`INSERT INTO homepage_sections (id, section_type, title, config, sort_order, is_active)
 			VALUES ($1, $2, $3, $4::jsonb, $5, $6)`,
 			id, req.SectionType, nullIfEmpty(req.Title), string(cfg), req.SortOrder, active); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if err := recordHomepageSectionHistory(r.Context(), tx, id, "created", t01ClaimsUserID(r)); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if err := tx.Commit(); err != nil {
 			writeInternalError(w, err)
 			return
 		}
@@ -260,45 +362,67 @@ func handleT01AdminHomepageSectionByID(w http.ResponseWriter, r *http.Request, d
 		if !t01DecodeJSON(w, r, &req) {
 			return
 		}
-		if req.SectionType != "" {
-			if _, err := db.ExecContext(ctx, `UPDATE homepage_sections SET section_type = $1, updated_at = NOW() WHERE id = $2`, req.SectionType, id); err != nil {
-				writeInternalError(w, err)
-				return
-			}
-		}
-		if req.Title != nil {
-			if _, err := db.ExecContext(ctx, `UPDATE homepage_sections SET title = $1, updated_at = NOW() WHERE id = $2`, *req.Title, id); err != nil {
-				writeInternalError(w, err)
-				return
-			}
-		}
+		var config *string
 		if len(req.Config) > 0 {
-			if _, err := db.ExecContext(ctx, `UPDATE homepage_sections SET config = $1::jsonb, updated_at = NOW() WHERE id = $2`, string(req.Config), id); err != nil {
-				writeInternalError(w, err)
+			if !validHomepageSectionConfig(req.Config) {
+				t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "تنظیمات یا فهرست موارد انتخاب‌شده معتبر نیست."})
 				return
 			}
+			value := string(req.Config)
+			config = &value
 		}
-		if req.SortOrder != nil {
-			if _, err := db.ExecContext(ctx, `UPDATE homepage_sections SET sort_order = $1, updated_at = NOW() WHERE id = $2`, *req.SortOrder, id); err != nil {
-				writeInternalError(w, err)
-				return
-			}
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			writeInternalError(w, err)
+			return
 		}
-		if req.IsActive != nil {
-			if _, err := db.ExecContext(ctx, `UPDATE homepage_sections SET is_active = $1, updated_at = NOW() WHERE id = $2`, *req.IsActive, id); err != nil {
-				writeInternalError(w, err)
-				return
-			}
+		defer tx.Rollback()
+		res, err := tx.ExecContext(ctx, `UPDATE homepage_sections SET
+			section_type = COALESCE(NULLIF($2, ''), section_type),
+			title = COALESCE($3, title), config = COALESCE($4::jsonb, config),
+			sort_order = COALESCE($5, sort_order), is_active = COALESCE($6, is_active), updated_at = NOW()
+			WHERE id = $1`, id, req.SectionType, req.Title, config, req.SortOrder, req.IsActive)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if count, _ := res.RowsAffected(); count == 0 {
+			t01WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Section not found"})
+			return
+		}
+		if err := recordHomepageSectionHistory(ctx, tx, id, "updated", t01ClaimsUserID(r)); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			writeInternalError(w, err)
+			return
 		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "id": id})
 	case http.MethodDelete:
-		res, err := db.ExecContext(ctx, `DELETE FROM homepage_sections WHERE id = $1`, id)
+		// Keep the last snapshot before deleting the live row so a later
+		// restore can be audited without reconstructing the old payload.
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		defer tx.Rollback()
+		if err := recordHomepageSectionHistory(ctx, tx, id, "deleted", t01ClaimsUserID(r)); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		res, err := tx.ExecContext(ctx, `DELETE FROM homepage_sections WHERE id = $1`, id)
 		if err != nil {
 			writeInternalError(w, err)
 			return
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			http.Error(w, `{"error":"Section not found"}`, http.StatusNotFound)
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			writeInternalError(w, err)
 			return
 		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "id": id})
@@ -317,51 +441,185 @@ func handleT01AdminHomepageSectionsReorder(w http.ResponseWriter, r *http.Reques
 	if !t01MethodOnly(w, r, http.MethodPut, http.MethodPost) || t01DBNil(w, db) {
 		return
 	}
+	type position struct {
+		ID        string `json:"id"`
+		SortOrder int    `json:"sortOrder"`
+	}
 	var body struct {
-		Order    []string `json:"order"`
-		Sections []struct {
-			ID        string `json:"id"`
-			SortOrder int    `json:"sortOrder"`
-		} `json:"sections"`
+		Order    []string   `json:"order"`
+		Sections []position `json:"sections"`
 	}
 	if !t01DecodeJSON(w, r, &body) {
 		return
 	}
-	ctx := r.Context()
+	positions := body.Sections
 	if len(body.Order) > 0 {
+		positions = make([]position, len(body.Order))
 		for i, id := range body.Order {
-			if _, err := db.ExecContext(ctx,
-				`UPDATE homepage_sections SET sort_order = $1, updated_at = NOW() WHERE id = $2`, (i+1)*10, id); err != nil {
-				writeInternalError(w, err)
-				return
-			}
+			positions[i] = position{ID: id, SortOrder: (i + 1) * 10}
 		}
-		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "updated": len(body.Order)})
+	}
+	if len(positions) == 0 {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "order or sections is required"})
 		return
 	}
-	if len(body.Sections) > 0 {
-		for _, s := range body.Sections {
-			if _, err := db.ExecContext(ctx,
-				`UPDATE homepage_sections SET sort_order = $1, updated_at = NOW() WHERE id = $2`, s.SortOrder, s.ID); err != nil {
-				writeInternalError(w, err)
-				return
-			}
-		}
-		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "updated": len(body.Sections)})
+	ctx := r.Context()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		writeInternalError(w, err)
 		return
 	}
-	http.Error(w, `{"error":"order or sections is required"}`, http.StatusBadRequest)
+	defer tx.Rollback()
+	for _, section := range positions {
+		res, err := tx.ExecContext(ctx, `UPDATE homepage_sections SET sort_order = $1, updated_at = NOW() WHERE id = $2`, section.SortOrder, section.ID)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if count, _ := res.RowsAffected(); count == 0 {
+			t01WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Section not found"})
+			return
+		}
+		if err := recordHomepageSectionHistory(ctx, tx, section.ID, "updated", t01ClaimsUserID(r)); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "updated": len(positions)})
+}
+
+// recordHomepageSectionHistory snapshots the current section after a
+// mutation. Older development databases may not yet have the optional
+// history migration; in that case the mutation remains usable and the
+// history endpoint returns an explicit empty list until migrations run.
+type t01HomepageHistorySQL interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func recordHomepageSectionHistory(ctx context.Context, q t01HomepageHistorySQL, sectionID, action, actor string) error {
+	// A *sql.Tx does not expose a cheap relation check without another query;
+	// querying the snapshot itself keeps the helper usable inside the reorder
+	// transaction and avoids writing guessed rows on legacy schemas.
+	var sectionType string
+	var title sql.NullString
+	var config []byte
+	var sortOrder int
+	var active bool
+	var starts, ends sql.NullTime
+	err := q.QueryRowContext(ctx, `SELECT section_type, title, config, sort_order, is_active, starts_at, ends_at FROM homepage_sections WHERE id = $1`, sectionID).
+		Scan(&sectionType, &title, &config, &sortOrder, &active, &starts, &ends)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		// The history migration is additive. A missing starts_at/ends_at or
+		// history table must not turn a valid content mutation into a 500 on
+		// an older development database.
+		if strings.Contains(strings.ToLower(err.Error()), "does not exist") || strings.Contains(strings.ToLower(err.Error()), "undefined column") {
+			return nil
+		}
+		return err
+	}
+	if strings.TrimSpace(actor) == "" {
+		actor = "admin"
+	}
+	_, err = q.ExecContext(ctx, `INSERT INTO homepage_section_history
+		(section_id, action, section_type, title, config, sort_order, is_active, starts_at, ends_at, changed_by)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10)`,
+		sectionID, action, sectionType, title, string(config), sortOrder, active, nullTimeArg(starts), nullTimeArg(ends), actor)
+	if err != nil && (strings.Contains(strings.ToLower(err.Error()), "does not exist") || strings.Contains(strings.ToLower(err.Error()), "undefined table")) {
+		return nil
+	}
+	return err
+}
+
+func nullTimeArg(t sql.NullTime) interface{} {
+	if !t.Valid {
+		return nil
+	}
+	return t.Time
 }
 
 // handleT01AdminHomepageSectionsHistory serves GET
-// /api/v1/admin/homepage-sections/history.
-// TODO: no section-history table exists in the migration chain, so
-// this route is registered with the confirmed path/role and a stub.
+// /api/v1/admin/homepage-sections/history. The result is paginated and can
+// optionally be narrowed to one section, so the admin UI can show a compact
+// audit drawer instead of loading the entire change log.
 func handleT01AdminHomepageSectionsHistory(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	if !t01MethodOnly(w, r, http.MethodGet) || t01DBNil(w, db) {
 		return
 	}
-	t01Stub(w, r, "D15", "No homepage-section history table exists in the migrations; history storage is unverified.")
+	limit := 50
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 100 {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "limit باید بین ۱ تا ۱۰۰ باشد."})
+			return
+		}
+		limit = parsed
+	}
+	offset := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "offset معتبر نیست."})
+			return
+		}
+		offset = parsed
+	}
+	if !t01TableExists(r.Context(), db, "homepage_section_history") {
+		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"history": []interface{}{}, "hasMore": false, "limit": limit, "offset": offset})
+		return
+	}
+	sectionID := strings.TrimSpace(r.URL.Query().Get("sectionId"))
+	query := `SELECT id, section_id, action, section_type, title, config, sort_order, is_active, starts_at, ends_at, changed_by, changed_at
+		FROM homepage_section_history`
+	args := []interface{}{}
+	if sectionID != "" {
+		query += ` WHERE section_id = $1`
+		args = append(args, sectionID)
+	}
+	query += ` ORDER BY changed_at DESC, id DESC LIMIT $` + strconv.Itoa(len(args)+1) + ` OFFSET $` + strconv.Itoa(len(args)+2)
+	args = append(args, limit+1, offset)
+	rows, err := db.QueryContext(r.Context(), query, args...)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	defer rows.Close()
+	history := make([]map[string]interface{}, 0, limit+1)
+	for rows.Next() {
+		var id, sid, action, sectionType string
+		var title, changedBy sql.NullString
+		var config []byte
+		var sortOrder int
+		var active bool
+		var starts, ends, changedAt sql.NullTime
+		if err := rows.Scan(&id, &sid, &action, &sectionType, &title, &config, &sortOrder, &active, &starts, &ends, &changedBy, &changedAt); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		row := map[string]interface{}{
+			"id": id, "sectionId": sid, "action": action, "sectionType": sectionType,
+			"title": title.String, "config": json.RawMessage(config), "sortOrder": sortOrder,
+			"isActive": active, "startsAt": t01NullTime(starts), "endsAt": t01NullTime(ends),
+			"changedBy": changedBy.String, "changedAt": t01NullTime(changedAt),
+		}
+		history = append(history, row)
+	}
+	if err := rows.Err(); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	hasMore := len(history) > limit
+	if hasMore {
+		history = history[:limit]
+	}
+	t01WriteJSON(w, http.StatusOK, map[string]interface{}{"history": history, "hasMore": hasMore, "limit": limit, "offset": offset})
 }
 
 // --- site content / static pages (D15) -----------------------------------------
@@ -415,6 +673,12 @@ func handleT01AdminSiteContent(w http.ResponseWriter, r *http.Request, db *sql.D
 			http.Error(w, `{"error":"content or key+value is required"}`, http.StatusBadRequest)
 			return
 		}
+		tx, err := db.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		defer tx.Rollback()
 		for k, v := range flat {
 			valueType := "text"
 			if body.Key != "" && body.Type != "" {
@@ -422,22 +686,18 @@ func handleT01AdminSiteContent(w http.ResponseWriter, r *http.Request, db *sql.D
 			} else if strings.HasPrefix(v, "{") || strings.HasPrefix(v, "[") {
 				valueType = "json"
 			} else if v == "true" || v == "false" {
-				// Keep the stored type for known boolean keys; new
-				// keys default to text unless the caller says otherwise.
-				if _, err := db.ExecContext(r.Context(),
-					`INSERT INTO site_content (key, value, value_type) VALUES ($1, $2, 'boolean')
-					ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`, k, v); err != nil {
-					writeInternalError(w, err)
-					return
-				}
-				continue
+				valueType = "boolean"
 			}
-			if _, err := db.ExecContext(r.Context(),
+			if _, err := tx.ExecContext(r.Context(),
 				`INSERT INTO site_content (key, value, value_type) VALUES ($1, $2, $3)
 				ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`, k, v, valueType); err != nil {
 				writeInternalError(w, err)
 				return
 			}
+		}
+		if err := tx.Commit(); err != nil {
+			writeInternalError(w, err)
+			return
 		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "updated": len(flat)})
 	default:
@@ -523,31 +783,21 @@ func handleT01AdminStaticPageByKey(w http.ResponseWriter, r *http.Request, db *s
 		if !t01DecodeJSON(w, r, &req) {
 			return
 		}
-		if req.Title != nil {
-			if _, err := db.ExecContext(ctx, `UPDATE static_pages SET title = $1, updated_at = NOW() WHERE key = $2`, *req.Title, key); err != nil {
-				writeInternalError(w, err)
-				return
-			}
+		var updatedKey string
+		err := db.QueryRowContext(ctx, `UPDATE static_pages
+			SET title = COALESCE($1, title), content = COALESCE($2, content),
+			    sort_order = COALESCE($3, sort_order), is_active = COALESCE($4, is_active),
+			    updated_at = NOW()
+			WHERE key = $5 RETURNING key`, req.Title, req.Content, req.SortOrder, req.IsActive, key).Scan(&updatedKey)
+		if err == sql.ErrNoRows {
+			t01WriteJSON(w, http.StatusNotFound, map[string]string{"error": "صفحه برای ویرایش پیدا نشد."})
+			return
 		}
-		if req.Content != nil {
-			if _, err := db.ExecContext(ctx, `UPDATE static_pages SET content = $1, updated_at = NOW() WHERE key = $2`, *req.Content, key); err != nil {
-				writeInternalError(w, err)
-				return
-			}
+		if err != nil {
+			writeInternalError(w, err)
+			return
 		}
-		if req.SortOrder != nil {
-			if _, err := db.ExecContext(ctx, `UPDATE static_pages SET sort_order = $1, updated_at = NOW() WHERE key = $2`, *req.SortOrder, key); err != nil {
-				writeInternalError(w, err)
-				return
-			}
-		}
-		if req.IsActive != nil {
-			if _, err := db.ExecContext(ctx, `UPDATE static_pages SET is_active = $1, updated_at = NOW() WHERE key = $2`, *req.IsActive, key); err != nil {
-				writeInternalError(w, err)
-				return
-			}
-		}
-		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "key": key})
+		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "key": updatedKey})
 	case http.MethodDelete:
 		res, err := db.ExecContext(ctx, `DELETE FROM static_pages WHERE key = $1`, key)
 		if err != nil {
@@ -632,8 +882,9 @@ func handleT01AdminWarehouses(w http.ResponseWriter, r *http.Request, db *sql.DB
 	switch r.Method {
 	case http.MethodGet:
 		rows, err := db.QueryContext(r.Context(),
-			`SELECT id, name, tapin_province_id, tapin_city_id, province_name, city_name, priority, is_active
-			FROM warehouses ORDER BY priority ASC, id ASC`)
+			`SELECT id, name, tapin_province_id, tapin_city_id, province_name, city_name, priority, is_active,
+				COALESCE(to_jsonb(w)->>'return_address', ''), COALESCE(to_jsonb(w)->>'return_postal_code', '')
+			FROM warehouses w ORDER BY priority ASC, id ASC`)
 		if err != nil {
 			writeInternalError(w, err)
 			return
@@ -641,16 +892,17 @@ func handleT01AdminWarehouses(w http.ResponseWriter, r *http.Request, db *sql.DB
 		defer rows.Close()
 		out := []map[string]interface{}{}
 		for rows.Next() {
-			var id, name, provinceName, cityName string
+			var id, name, provinceName, cityName, returnAddress, returnPostalCode string
 			var tapinProvince, tapinCity, priority int
 			var isActive bool
-			if err := rows.Scan(&id, &name, &tapinProvince, &tapinCity, &provinceName, &cityName, &priority, &isActive); err != nil {
+			if err := rows.Scan(&id, &name, &tapinProvince, &tapinCity, &provinceName, &cityName, &priority, &isActive, &returnAddress, &returnPostalCode); err != nil {
 				writeInternalError(w, err)
 				return
 			}
 			out = append(out, map[string]interface{}{
 				"id": id, "name": name, "tapinProvinceId": tapinProvince, "tapinCityId": tapinCity,
 				"provinceName": provinceName, "cityName": cityName, "priority": priority, "isActive": isActive,
+				"returnAddress": returnAddress, "returnPostalCode": returnPostalCode,
 			})
 		}
 		if err := rows.Err(); err != nil {
@@ -658,6 +910,39 @@ func handleT01AdminWarehouses(w http.ResponseWriter, r *http.Request, db *sql.DB
 			return
 		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"warehouses": out})
+	case http.MethodPatch:
+		var req struct {
+			ID         string  `json:"id"`
+			Address    *string `json:"returnAddress"`
+			PostalCode *string `json:"returnPostalCode"`
+		}
+		if !t01DecodeJSON(w, r, &req) {
+			return
+		}
+		id := strings.TrimSpace(req.ID)
+		if id == "" || req.Address == nil || req.PostalCode == nil {
+			http.Error(w, `{"error":"انبار، نشانی و کد پستی را مشخص کنید."}`, http.StatusBadRequest)
+			return
+		}
+		address := strings.TrimSpace(*req.Address)
+		postalCode := normalizePersianDigits(strings.TrimSpace(*req.PostalCode))
+		if len([]rune(address)) > 500 || strings.ContainsRune(address, 0) || (postalCode != "" &&
+			(len(postalCode) != 10 || strings.IndexFunc(postalCode, func(d rune) bool { return d < '0' || d > '9' }) >= 0)) ||
+			(address == "" && postalCode != "") {
+			http.Error(w, `{"error":"نشانی حداکثر ۵۰۰ نویسه و کد پستی در صورت ثبت دقیقاً ۱۰ رقم باشد."}`, http.StatusBadRequest)
+			return
+		}
+		err := db.QueryRowContext(r.Context(), `UPDATE warehouses SET return_address=$2, return_postal_code=$3, updated_at=NOW()
+			WHERE id=$1 RETURNING id`, id, address, postalCode).Scan(&id)
+		if err == sql.ErrNoRows {
+			http.Error(w, `{"error":"انبار پیدا نشد."}`, http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		t01WriteJSON(w, http.StatusOK, map[string]string{"id": id, "returnAddress": address, "returnPostalCode": postalCode})
 	case http.MethodPost:
 		var req struct {
 			ID            string `json:"id"`
@@ -728,9 +1013,10 @@ func handleT01AdminTicketReply(w http.ResponseWriter, r *http.Request, db *sql.D
 		writeSupportError(w, err)
 		return
 	}
-	if _, err := tx.ExecContext(ctx,
+	message := staffSupportMessage{Body: req.Body, IsInternal: req.IsInternal}
+	if err := tx.QueryRowContext(ctx,
 		`INSERT INTO support_ticket_messages (ticket_id, author_user_id, body, is_internal)
-		VALUES ($1, $2::uuid, $3, $4)`, ticketID, author, req.Body, req.IsInternal); err != nil {
+		VALUES ($1, $2::uuid, $3, $4) RETURNING id,created_at`, ticketID, author, req.Body, req.IsInternal).Scan(&message.ID, &message.CreatedAt); err != nil {
 		writeInternalError(w, err)
 		return
 	}
@@ -742,7 +1028,7 @@ func handleT01AdminTicketReply(w http.ResponseWriter, r *http.Request, db *sql.D
 	// when an admin replied, admins when the requester replied.
 	// Internal notes notify nobody. (The false SMS copy is W3's.)
 	repository.NotifyTicketReply(r.Context(), db, ticketID, author, req.IsInternal, req.Body)
-	t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "ticketId": ticketID, "status": status})
+	t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "ticketId": ticketID, "status": status, "message": message})
 }
 
 func handleT01AdminReviewByID(w http.ResponseWriter, r *http.Request, db *sql.DB, id string) {
@@ -947,8 +1233,9 @@ func handleT01AdminCustomerWithdrawalReview(w http.ResponseWriter, r *http.Reque
 			writeInternalError(w, err)
 			return
 		}
-		// TODO: the paid transition (transfer confirmation + ledger
-		// debit) is a separate step; approval alone writes no journal
+		// Approval alone writes no journal or wallet debit. Finance completes
+		// the lifecycle through POST /admin/customer-withdrawals/{id}/
+		// confirm-transfer after verifying the manual transfer reference
 		// (migration 202610200002 §3.4, D32).
 	}
 	if err := tx.Commit(); err != nil {
@@ -1064,9 +1351,9 @@ func handleT01AdminCallbackRetries(w http.ResponseWriter, r *http.Request, db *s
 			"orderNumber": orderNumber.String, "attemptCount": attemptCount,
 			"maxAttempts": maxAttempts, "status": status, "lastError": lastError,
 			"nextRetryAt": nextRetry.Format(time.RFC3339),
-			"createdAt": created.Format(time.RFC3339),
-			"updatedAt": updated.Format(time.RFC3339),
-			"resolvedAt": t01NullTime(resolved),
+			"createdAt":   created.Format(time.RFC3339),
+			"updatedAt":   updated.Format(time.RFC3339),
+			"resolvedAt":  t01NullTime(resolved),
 			"eventStatus": eventStatus.String, "eventError": eventErr.String,
 			"eventRetryCount": eventRetryCount.Int32,
 			"eventReceivedAt": t01NullTime(eventReceived),

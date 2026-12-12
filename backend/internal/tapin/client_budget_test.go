@@ -10,6 +10,13 @@ import (
 	"time"
 )
 
+func isolateTapinTestBudget(t *testing.T) {
+	t.Helper()
+	previous := sharedBudget
+	sharedBudget = dependencybudget.New(dependencybudget.DefaultPolicy(16, 32))
+	t.Cleanup(func() { sharedBudget = previous })
+}
+
 func TestTapinSafeReadAllowlistAndRegistrationNeverReplays(t *testing.T) {
 	old := sharedBudget
 	defer func() { sharedBudget = old }()

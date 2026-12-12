@@ -2,14 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ExternalLink, Plus, Store as StoreIcon } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
-import { apiRequest, isMockMode } from '../../services/apiClient';
+import { ApiError, isMockMode } from '../../services/apiClient';
 import { sellerNotificationsApi } from '../../services/notificationsApi';
 import { storeApi } from '../../services/storeApi';
 import { newUuid } from '../../services/uuid';
-import type { PlatformContracts, Store } from '../../types';
+import type { Store } from '../../types';
 import { isSellerDashboardTab } from '../../utils/routing';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { PanelWorkspace } from '../common/PanelWorkspace';
+import { pushPanelLocation } from '../../utils/panelHistory';
 import { RoleNotificationDrawer } from '../common/RoleNotificationDrawer';
 import { SellerAdsWidgetTab } from './SellerAdsWidgetTab';
 import { SellerAnalyticsTab } from './SellerAnalyticsTab';
@@ -101,7 +102,7 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
     if (!isSellerDashboardTab(tab)) return;
     const href = sellerSectionHref(tab, work);
     if (href !== window.location.pathname + window.location.search + window.location.hash) {
-      window.history.pushState({ ...window.history.state, activeView: 'seller_dashboard', sellerTab: tab }, '', href);
+      pushPanelLocation('seller', href, { ...window.history.state, activeView: 'seller_dashboard', sellerTab: tab });
     }
     setSellerDashboardTab(tab);
     setWorkFilter(readWorkFilter());
@@ -123,37 +124,52 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
   const needsContract = (currentStore.signedContractVersion || 1) < contract.version;
 
   async function refreshContract() {
-    const latest = await apiRequest<Partial<PlatformContracts>>('/platform/contracts', { method: 'GET' });
-    if (!Number.isInteger(latest.sellerContractVersion) || !latest.sellerContractText?.trim()) {
-      throw new Error('متن قرارداد دریافت نشد.');
-    }
-    updateContracts(latest);
+    updateContracts(await storeApi.getSellerContract());
   }
 
-  async function createStore(name: string, slug: string) {
+  async function saveWithCurrentContract(save: () => Promise<Store>) {
+    try {
+      return await save();
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.body?.code === 'contract_version_changed') {
+        updateContracts({ sellerContractText: '' });
+        try { await refreshContract(); }
+        catch { /* The contract form offers a retry while there is no text. */ }
+      }
+      throw cause;
+    }
+  }
+
+  async function createStore(name: string, slug: string, acceptedContractVersion: number) {
     if (!canCreateStore) throw new Error('ظرفیت ساخت فروشگاه در اشتراک فعلی تکمیل شده است.');
-    const created = isMockMode() ? {
-      ...currentStore,
-      id: `store-${newUuid()}`,
-      name,
-      slug,
-      activePlanId: 'vip' as const,
-      tagline: '',
-      description: '',
-      totalSales: 0,
-      monthlyRevenueEstimate: 0,
-      activeCategories: [],
-      activeProductIds: [],
-      selectedNicheIds: [],
-      builderConfig: undefined,
-      customDomain: undefined,
-      referralCode: undefined,
-      productPriceOverrides: {},
-      nichePriceOverrides: {},
-    } : await storeApi.registerStore({
-      storeName: name, slug, ownerName: sellerSession?.fullName || currentStore.ownerName,
-      profitMarginPercent: currentStore.profitMarginPercent,
-    });
+    let created: Store;
+    if (isMockMode()) {
+      created = {
+        ...currentStore,
+        id: `store-${newUuid()}`,
+        name,
+        slug,
+        activePlanId: 'vip',
+        tagline: '',
+        description: '',
+        totalSales: 0,
+        monthlyRevenueEstimate: 0,
+        activeCategories: [],
+        activeProductIds: [],
+        selectedNicheIds: [],
+        builderConfig: undefined,
+        customDomain: undefined,
+        referralCode: undefined,
+        productPriceOverrides: {},
+        nichePriceOverrides: {},
+        signedContractVersion: acceptedContractVersion,
+      };
+    } else {
+      created = await saveWithCurrentContract(() => storeApi.registerStore({
+        storeName: name, slug, ownerName: sellerSession?.fullName || currentStore.ownerName,
+        profitMarginPercent: currentStore.profitMarginPercent, acceptedContractVersion,
+      }));
+    }
     addStore(created);
     success(`فروشگاه «${created.name}» ساخته شد.`);
   }
@@ -162,7 +178,7 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
     const { id, slug } = currentStore;
     if (!isMockMode()) {
       if (!slug) throw new Error('فروشگاه پیدا نشد. دوباره وارد حساب شو.');
-      await storeApi.saveStoreSettings(slug, { signedContractVersion: version });
+      await saveWithCurrentContract(() => storeApi.saveStoreSettings(slug, { signedContractVersion: version }));
     }
     patchStore(id, { signedContractVersion: version });
     success(`نسخهٔ ${toPersianDigits(version)} قرارداد تأیید و ثبت شد.`);
@@ -198,7 +214,7 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
   return (
     <SellerAuthGuard onBackToCustomerSite={onBackToCustomerSite}>
       <PanelWorkspace id="seller" label="فروشنده" name={currentStore.name || 'پنل دراپ‌شیپر'}
-        title={activeTitle} current={activeTab} groups={sellerNavigation} href={sellerSectionHref} onNavigate={navigate}
+        title={activeTitle} current={activeTab} home="overview" groups={sellerNavigation} href={sellerSectionHref} onNavigate={navigate}
         onBackToSite={onBackToCustomerSite} onLogout={logout} onOpenNotifications={() => setNotificationsOpen(true)}
         unreadCount={unreadCount} formatCount={toPersianDigits} mainRef={mainRef} sidebarActions={shopLink}
         headerActions={ownedStores.length > 1 ? <StorePicker current={currentStore} stores={ownedStores} onSelect={setCurrentStore} /> : undefined}
@@ -239,7 +255,7 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
           {activeTab === 'subscription' && <SellerSubscriptionTab onManageStores={showStores} />}
           {activeTab === 'ads' && <SellerAdsWidgetTab />}
           {activeTab === 'support' && <SellerSupportTab storeId={currentStore.id} />}
-          {activeTab === 'template' && <SellerTemplateTab />}
+          {activeTab === 'template' && <SellerTemplateTab key={currentStore.id} />}
           {activeTab === 'analytics' && <SellerAnalyticsTab />}
           {activeTab === 'search-insight' && <SellerSearchInsightTab />}
           {activeTab === 'discount-campaigns' && <SellerDiscountCampaignsTab />}

@@ -12,7 +12,12 @@ import (
 func prepareShippingInventoryFixture(t *testing.T, db *sql.DB) {
 	t.Helper()
 	for _, query := range []string{
-		`ALTER TABLE products ADD COLUMN IF NOT EXISTS schema_version INT DEFAULT 0, ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()`,
+		// The checkout/quote resolver reads both fields directly when it
+		// resolves the only unambiguous legacy SKU.  Reduced fixtures often
+		// predate the product-model migration, so keep them schema-compatible
+		// instead of turning a missing column into the generic
+		// inventory_origin_unavailable response.
+		`ALTER TABLE products ADD COLUMN IF NOT EXISTS schema_version INT DEFAULT 0, ADD COLUMN IF NOT EXISTS product_type TEXT NOT NULL DEFAULT 'legacy', ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()`,
 		`ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS inventory_mode TEXT DEFAULT 'legacy', ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`,
 		`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS pricing_policy_version TEXT DEFAULT 'legacy-unversioned'`,
 	} {

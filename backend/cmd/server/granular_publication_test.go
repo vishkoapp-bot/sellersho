@@ -93,7 +93,7 @@ func TestGranularFullPublication(t *testing.T) {
 	resubmit := httptest.NewRequest("POST", "/api/v1/supplier/catalog/review/"+id+"/resubmit", bytes.NewReader(body))
 	resubmit.Header.Set("Authorization", "Bearer "+supplierToken)
 	result := httptest.NewRecorder()
-	supplierHandlers := NewSupplierHandlers(repo, supplierJWT, false, repository.NewCapabilityRepository(db))
+	supplierHandlers := NewSupplierHandlers(repo, supplierJWT, false)
 	RequireSupplierAccess(supplierJWT, repo)(func(w http.ResponseWriter, r *http.Request) { supplierHandlers.HandleResubmitCatalogReview(w, r, id) })(result, resubmit)
 	if result.Code != 200 {
 		t.Fatal("supplier HTTP correction failed", result.Code, result.Body.String())

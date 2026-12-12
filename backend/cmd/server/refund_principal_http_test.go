@@ -7,6 +7,7 @@ import (
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/domain"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -89,7 +90,7 @@ func TestFIN003CustomerCancellationReturnsOwnedPersistentRefundState(t *testing.
 	call := func(ctx context.Context) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("POST", "/", nil).WithContext(ctx)
 		w := httptest.NewRecorder()
-		handleOrderCancel(w, req, ctx, order, repo)
+		handleOrderCancel(w, req, ctx, order, repo, nil)
 		return w
 	}
 	other := context.WithValue(context.Background(), userClaimsKey, &auth.UserClaims{UserID: uuid.NewString(), Role: "customer"})
@@ -100,32 +101,42 @@ func TestFIN003CustomerCancellationReturnsOwnedPersistentRefundState(t *testing.
 	if w.Code != 200 {
 		t.Fatalf("cancellation %d %s", w.Code, w.Body.String())
 	}
-	var response map[string]any
+	var response repository.OrderCancellationResult
 	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	summary, ok := response["refund"].(map[string]any)
-	if !ok || summary["status"] != "unknown" || summary["amountToman"] != float64(10000000) || summary["destination"] != "original_payment" || summary["needsReview"] != true {
+	if !response.Success || response.OrderID != order || response.Status != "cancelled" || response.Refund.Status != "unknown" ||
+		response.Refund.AmountToman != 10000000 || response.Refund.Destination != "original_payment" || !response.Refund.NeedsReview {
 		t.Fatalf("honest cancellation summary missing %s", w.Body.String())
 	}
-	// The same persisted summary must survive the normal buyer-history read.
-	orders, err := repo.GetOrdersByCustomerUserID(ctx, user)
-	if err != nil || len(orders) != 1 {
-		t.Fatalf("buyer history %d %v", len(orders), err)
-	}
-	encoded, err := json.Marshal(orders[0])
-	if err != nil {
+	// Lose the mutation response and recover through the scoped history read.
+	var storeID string
+	if err := db.QueryRow(`SELECT store_id FROM orders WHERE id=$1`, order).Scan(&storeID); err != nil {
 		t.Fatal(err)
 	}
-	var reloaded map[string]any
-	json.Unmarshal(encoded, &reloaded)
-	a, _ := json.Marshal(summary)
-	b, _ := json.Marshal(reloaded["refund"])
-	if string(a) != string(b) {
-		t.Fatalf("reload lost refund state %s != %s", a, b)
+	query := url.Values{"storeId": {storeID}, "orderId": {order}}
+	read := httptest.NewRequest("GET", "/api/v1/orders?"+query.Encode(), nil).WithContext(ctx)
+	history := httptest.NewRecorder()
+	handleListOrders(history, read, ctx, repo)
+	var recovered struct {
+		Orders []domain.Order `json:"orders"`
 	}
-	if strings.Contains(string(encoded), "gateway_token") || strings.Contains(string(encoded), "provider_reference") {
+	if err := json.Unmarshal(history.Body.Bytes(), &recovered); err != nil {
+		t.Fatal(err)
+	}
+	if history.Code != 200 || len(recovered.Orders) != 1 || recovered.Orders[0].ID != order || recovered.Orders[0].Status != "cancelled" ||
+		recovered.Orders[0].Refund == nil || *recovered.Orders[0].Refund != response.Refund {
+		t.Fatalf("scoped order read lost cancellation state: %d %s", history.Code, history.Body.String())
+	}
+	if strings.Contains(history.Body.String(), "gateway_token") || strings.Contains(history.Body.String(), "provider_reference") {
 		t.Fatal("refund read exposed provider internals")
+	}
+	if replay := call(ctx); replay.Code != 200 || replay.Body.String() != w.Body.String() {
+		t.Fatalf("repeated cancellation changed its refund state: %d %s", replay.Code, replay.Body.String())
+	}
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM order_refund_obligations WHERE order_id=$1`, order).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("repeated cancellation did not preserve one refund obligation: %d %v", count, err)
 	}
 }
 

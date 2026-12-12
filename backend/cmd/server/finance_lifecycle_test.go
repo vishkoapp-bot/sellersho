@@ -10,7 +10,6 @@ import (
 
 func TestSettlementApprovalIsIdempotent(t *testing.T) {
 	db := setupTestPostgresDB(t)
-	defer db.Close()
 	ctx := context.Background()
 	repo := repository.NewFinanceRepository(db)
 	requestID := "audit-settlement-" + uuid.NewString()[:24]
@@ -30,8 +29,11 @@ func TestSettlementApprovalIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = db.ExecContext(ctx, `DELETE FROM ledger_entries WHERE related_order_or_dispute = $1`, requestID)
-		_, _ = db.ExecContext(ctx, `DELETE FROM payout_requests WHERE id = $1`, requestID)
+		// The database closes after this cleanup. The ledger row remains
+		// append-only until the disposable database is discarded.
+		if _, err := db.ExecContext(ctx, `DELETE FROM payout_requests WHERE id = $1`, requestID); err != nil {
+			t.Errorf("remove test payout: %v", err)
+		}
 	})
 
 	if err := repo.ReviewSettlement(ctx, requestID, "approved", "audit", "finance-test"); err != nil {

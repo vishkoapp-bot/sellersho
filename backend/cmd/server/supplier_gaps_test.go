@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -400,6 +401,33 @@ func (f *supplierGapsFixture) approvalRow(t *testing.T, id string) (string, sql.
 		t.Fatalf("read approval: %v", err)
 	}
 	return status, reason
+}
+
+func TestRequestWarrantyPropertyRejectsForeignProduct(t *testing.T) {
+	f := supplierGapsSetup(t)
+	if _, err := f.db.ExecContext(f.ctx, `
+		INSERT INTO products (id, title, supplier_id) VALUES ('foreign-product', 'کالای تأمین‌کننده دیگر', 'sup-other')`); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := f.supplierRepo.RequestWarrantyProperty(
+		f.ctx,
+		"sup-1",
+		"foreign-product",
+		"گارانتی آزمایشی",
+		"توضیحات کامل و معتبر برای ویژگی گارانتی آزمایشی",
+		[]string{"fixture.png"},
+	)
+	if !errors.Is(err, repository.ErrWarrantyProductForbidden) {
+		t.Fatalf("foreign product error = %v, want ErrWarrantyProductForbidden", err)
+	}
+	var count int
+	if err := f.db.QueryRowContext(f.ctx, `SELECT COUNT(*) FROM warranty_property_requests`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("foreign product request count = %d, want 0", count)
+	}
 }
 
 // GAP 20a: the dedicated approve route honours {approved:false}, and

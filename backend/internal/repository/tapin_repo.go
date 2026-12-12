@@ -4,7 +4,7 @@ package repository
 //
 // Everything Tapin-shaped that needs the database lives here so the
 // HTTP handlers stay thin: the platform box catalogue (tapin_boxes,
-// migration 202611050008 — Tapin's API has no boxes endpoint), the
+// migration 202611050008), the
 // platform default box id, a supplier's stored Tapin credentials and
 // origin warehouse geo ids, the destination name -> Tapin geo code
 // resolution over tapin_geo_snapshots, and the Tapin registration
@@ -49,6 +49,30 @@ func (r *TapinRepository) WithTokenCipher(c *tapin.TokenCipher) *TapinRepository
 }
 
 // --- Box catalogue -------------------------------------------------
+
+// GetPlatformPostCatalogueCredentials reads an encrypted platform credential
+// pair for use only in a server-side Post call.
+func (r *TapinRepository) GetPlatformPostCatalogueCredentials(ctx context.Context) (shopID, token string, err error) {
+	var shop, storedToken sql.NullString
+	err = r.db.QueryRowContext(ctx, `SELECT tapin_platform_shop_id, tapin_platform_token
+		FROM platform_settings WHERE id = 1`).Scan(&shop, &storedToken)
+	if err == sql.ErrNoRows {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	shopID = strings.TrimSpace(shop.String)
+	stored := strings.TrimSpace(storedToken.String)
+	if shopID == "" || stored == "" {
+		return "", "", nil
+	}
+	token, err = r.tokenCipher.DecryptToken(stored)
+	if err != nil {
+		return "", "", err
+	}
+	return shopID, strings.TrimSpace(token), nil
+}
 
 // ListBoxes returns the whole catalogue, inactive rows included
 // (admin view), ordered for display.
@@ -552,20 +576,59 @@ func (r *TapinRepository) GetShipmentTapinState(ctx context.Context, supplierID,
 	return scanTapinState(row)
 }
 
-// GetShipmentTapinStateByID loads a shipment by its own id (label
-// endpoint), scoped to the owning supplier.
-func (r *TapinRepository) GetShipmentTapinStateByID(ctx context.Context, supplierID, shipmentID string) (*ShipmentTapinState, error) {
-	row := r.db.QueryRowContext(ctx, `
-		SELECT `+tapinStateColumns+`
-		FROM supplier_shipments
-		WHERE id = $1 AND supplier_id = $2`, shipmentID, supplierID)
-	return scanTapinState(row)
+type ShipmentTapinLabelInfo struct {
+	Service, Carrier, TrackingNumber, ShopID, ProviderOrderID string
+	Registered, OrderCancelled                                bool
 }
 
-// MarkTapinRegisterAttempted stamps the unknown-outcome guard
-// (migration 202610250012) BEFORE an upstream registration call.
-func (r *TapinRepository) MarkTapinRegisterAttempted(ctx context.Context, shipmentID string) error {
-	result, err := r.db.ExecContext(ctx, `UPDATE supplier_shipments SET tapin_register_attempted_at=NOW(),updated_at=NOW() WHERE id=$1 AND tapin_register_attempted_at IS NULL AND tapin_registered_at IS NULL AND status IN ('pending','processing') AND COALESCE(tracking_number,'')=''`, shipmentID)
+func (r *TapinRepository) GetShipmentTapinLabelInfo(ctx context.Context, supplierID, shipmentID string) (ShipmentTapinLabelInfo, error) {
+	var info ShipmentTapinLabelInfo
+	err := r.db.QueryRowContext(ctx, `SELECT COALESCE(s.tapin_service,''), COALESCE(s.carrier,''), COALESCE(s.tracking_number,''),
+		COALESCE(s.tapin_register_attempt->>'shopId',''), COALESCE(s.tapin_register_attempt->>'providerOrderId',''), s.tapin_registered_at IS NOT NULL,
+		COALESCE(s.status='cancelled',FALSE) OR COALESCE(o.status='cancelled',FALSE)
+		FROM supplier_shipments s JOIN orders o ON o.id=s.order_id
+		WHERE s.id=$1 AND s.supplier_id=$2`, shipmentID, supplierID).Scan(
+		&info.Service, &info.Carrier, &info.TrackingNumber, &info.ShopID, &info.ProviderOrderID, &info.Registered, &info.OrderCancelled)
+	return info, err
+}
+
+type TapinRegisterAttempt struct {
+	ShopID          string `json:"shopId"`
+	Reference       string `json:"reference"`
+	BoxID           string `json:"boxId"`
+	PrepareOnly     bool   `json:"prepareOnly"`
+	Service         string `json:"service,omitempty"`
+	ProviderOrderID string `json:"providerOrderId,omitempty"`
+}
+
+func (r *TapinRepository) GetTapinRegisterAttempt(ctx context.Context, supplierID, shipmentID string) (*TapinRegisterAttempt, error) {
+	var data []byte
+	err := r.db.QueryRowContext(ctx, `SELECT tapin_register_attempt FROM supplier_shipments
+		WHERE id=$1 AND supplier_id=$2 AND tapin_register_attempted_at IS NOT NULL`, shipmentID, supplierID).Scan(&data)
+	if err == sql.ErrNoRows || (err == nil && len(data) == 0) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var attempt TapinRegisterAttempt
+	if err := json.Unmarshal(data, &attempt); err != nil {
+		return nil, fmt.Errorf("decode tapin register attempt: %w", err)
+	}
+	return &attempt, nil
+}
+
+// Persist the shop and exact reference before calling the provider. Tokens are
+// read from the shop configuration and never written to a shipment.
+func (r *TapinRepository) MarkTapinRegisterAttempted(ctx context.Context, shipmentID string, attempt TapinRegisterAttempt) error {
+	data, err := json.Marshal(attempt)
+	if err != nil {
+		return err
+	}
+	result, err := r.db.ExecContext(ctx, `UPDATE supplier_shipments
+		SET tapin_register_attempted_at=NOW(),tapin_register_attempt=$2::jsonb,updated_at=NOW()
+		WHERE id=$1 AND tapin_register_attempted_at IS NULL AND tapin_registered_at IS NULL
+		AND status IN ('pending','processing') AND COALESCE(tracking_number,'')=''`, shipmentID, string(data))
 	if err != nil {
 		return fmt.Errorf("claim tapin register attempt: %w", err)
 	}
@@ -586,7 +649,7 @@ func (r *TapinRepository) MarkTapinRegisterAttempted(ctx context.Context, shipme
 // registered, so a retry is safe).
 func (r *TapinRepository) ClearTapinRegisterAttempted(ctx context.Context, shipmentID string) error {
 	_, err := r.db.ExecContext(ctx,
-		`UPDATE supplier_shipments SET tapin_register_attempted_at = NULL, updated_at = NOW() WHERE id = $1 AND tapin_registered_at IS NULL AND status IN ('pending','processing') AND COALESCE(tracking_number,'')=''`, shipmentID)
+		`UPDATE supplier_shipments SET tapin_register_attempted_at = NULL, tapin_register_attempt = NULL, updated_at = NOW() WHERE id = $1 AND tapin_registered_at IS NULL AND status IN ('pending','processing') AND COALESCE(tracking_number,'')=''`, shipmentID)
 	if err != nil {
 		return fmt.Errorf("clear tapin register attempt: %w", err)
 	}
@@ -596,17 +659,21 @@ func (r *TapinRepository) ClearTapinRegisterAttempted(ctx context.Context, shipm
 // RecordTapinRegistration persists a successful registration's
 // metadata and clears the unknown-outcome guard.
 func (r *TapinRepository) RecordTapinRegistration(ctx context.Context, shipmentID, service, boxID string, upstreamStatus int) error {
-	return recordTapinRegistration(ctx, r.db, shipmentID, service, boxID, upstreamStatus)
+	return recordTapinRegistration(ctx, r.db, shipmentID, service, boxID, upstreamStatus, "")
 }
 
 func recordTapinRegistration(ctx context.Context, writer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}, shipmentID, service, boxID string, upstreamStatus int) error {
+}, shipmentID, service, boxID string, upstreamStatus int, providerOrderID string) error {
 	_, err := writer.ExecContext(ctx, `
 		UPDATE supplier_shipments
 		SET tapin_service = $2, tapin_box_id = $3, tapin_registered_at = NOW(),
-		    tapin_last_status = $4, tapin_register_attempted_at = NULL, updated_at = NOW()
-		WHERE id = $1`, shipmentID, service, boxID, strconv.Itoa(upstreamStatus))
+		    tapin_last_status = $4, tapin_register_attempted_at = NULL,
+		    tapin_register_attempt = CASE WHEN NULLIF($5,'') IS NULL THEN tapin_register_attempt
+		      ELSE COALESCE(tapin_register_attempt, '{}'::jsonb) || jsonb_build_object('providerOrderId', $5)
+		    END,
+		    updated_at = NOW()
+		WHERE id = $1`, shipmentID, service, boxID, strconv.Itoa(upstreamStatus), providerOrderID)
 	if err != nil {
 		return fmt.Errorf("record tapin registration: %w", err)
 	}
@@ -635,10 +702,11 @@ type SupplierOrderLine struct {
 func (r *TapinRepository) ListSupplierOrderLines(ctx context.Context, orderID, supplierID string) ([]SupplierOrderLine, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT oi.product_id, COALESCE(p.title, ''), x.quantity, oi.final_unit_price,
-		       COALESCE(p.weight_grams, 0), COALESCE(x.supplier_warehouse_id, ''),
+		       COALESCE(v.weight_grams, p.weight_grams, 0), COALESCE(x.supplier_warehouse_id, ''),
 		       oi.id::text, COALESCE(oi.variant_id::text,''), COALESCE(oi.variant_name,''), COALESCE(oi.variant_spnc,'')
 		FROM order_items oi
 		JOIN products p ON p.id = oi.product_id
+		LEFT JOIN product_variants v ON v.id = oi.variant_id AND v.product_id = oi.product_id
 		JOIN order_item_origins x ON x.order_item_id=oi.id AND x.origin_type='supplier' AND x.supplier_id=$2
 		WHERE oi.order_id = $1
 		ORDER BY oi.id,x.leg_index ASC`, orderID, supplierID)

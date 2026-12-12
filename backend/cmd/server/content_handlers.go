@@ -57,7 +57,8 @@ func handleT01Banners(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	}
 	position := strings.TrimSpace(r.URL.Query().Get("position"))
 	q := `SELECT id, title, subtitle, image_url, link_url, position, sort_order, is_active, created_at, updated_at
-		FROM banners WHERE is_active = TRUE`
+		FROM banners WHERE is_active = TRUE
+		AND (starts_at IS NULL OR starts_at <= NOW()) AND (ends_at IS NULL OR ends_at > NOW())`
 	args := []interface{}{}
 	if position != "" {
 		q += ` AND position = $1`
@@ -408,19 +409,27 @@ func handleT01ReturnWindowDays(w http.ResponseWriter, r *http.Request, db *sql.D
 }
 
 // handleT01PlatformContracts serves GET /api/v1/platform/contracts.
-// FIX 14: live also returns the contract TEXTS (probed 2026-11-03:
-// sellerContractText and supplierContractText, both "test" on live).
-// Texts are read from platform_settings like the versions; a staging
-// value that differs from live's is a data difference, not a shape gap.
+// Read each contract's version and text in the same database snapshot.
 func handleT01PlatformContracts(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	if !t01MethodOnly(w, r, http.MethodGet) || t01DBNil(w, db) {
 		return
 	}
-	ctx := r.Context()
+	w.Header().Set("Cache-Control", "no-store")
+	var sellerText, supplierText string
+	var sellerVersion, supplierVersion int
+	err := db.QueryRowContext(r.Context(), `
+		SELECT COALESCE(seller_contract_text, ''), COALESCE(NULLIF(seller_contract_version, 0), 2),
+		       COALESCE(supplier_contract_text, ''), COALESCE(NULLIF(supplier_contract_version, 0), 2)
+		FROM platform_settings WHERE id = 1
+	`).Scan(&sellerText, &sellerVersion, &supplierText, &supplierVersion)
+	if err != nil {
+		t01WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "دریافت قراردادهای همکاری انجام نشد."})
+		return
+	}
 	t01WriteJSON(w, http.StatusOK, map[string]interface{}{
-		"sellerContractText":      t01PlatformText(ctx, db, "seller_contract_text", "test"),
-		"sellerContractVersion":   t01PlatformInt(ctx, db, "seller_contract_version", 3),
-		"supplierContractText":    t01PlatformText(ctx, db, "supplier_contract_text", "test"),
-		"supplierContractVersion": t01PlatformInt(ctx, db, "supplier_contract_version", 3),
+		"sellerContractText":      sellerText,
+		"sellerContractVersion":   sellerVersion,
+		"supplierContractText":    supplierText,
+		"supplierContractVersion": supplierVersion,
 	})
 }

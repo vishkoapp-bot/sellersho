@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ClipboardCheck, FileSearch, RefreshCw, Save, Search } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronDown, ClipboardCheck, FileSearch, RefreshCw, Save, Search, X } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
-import { historicalReviewApi, HistoricalInventoryReportRow, HistoricalReviewStatus } from '../../services/adminApi';
+import { historicalReviewApi, type HistoricalInventoryReportFilters, type HistoricalInventoryReportRow, type HistoricalReviewStatus } from '../../services/adminApi';
 import { toPersianDigits } from '../../utils/formatters';
 import {
   extractSpncxErrorCode, isSpncxUnavailable, spncxAdminApi, SPNCX_UNAVAILABLE,
@@ -17,11 +17,11 @@ import { SpncxCheckResult, SpncxCode, SpncxError, SpncxEvidenceRows } from './Ad
 // ---------------------------------------------------------------------------
 
 export const CLASSIFICATION_LABELS: Record<string, string> = {
-  MATCHED: 'همه‌چیز می‌خواند',
+  MATCHED: 'بدون مغایرت در گزارش',
   LEGACY_ONLY: 'فقط عدد قدیمی هست؛ در دفتر جدید چیزی ثبت نشده',
-  CANONICAL_ONLY: 'فقط دفتر جدید موجودی دارد؛ عدد قدیمی صفر است',
+  CANONICAL_ONLY: 'دفتر انبار ردیف دارد و موجودی قدیمی صفر است',
   QUANTITY_MISMATCH: 'عدد قدیمی با قابل‌فروشِ دفتر جدید نمی‌خواند',
-  EVIDENCE_INSUFFICIENT: 'بعضی ردیف‌های دفتر تطبیق‌نیافته‌اند؛ مالک یا مکان مشخص نیست',
+  EVIDENCE_INSUFFICIENT: 'بعضی ردیف‌های دفتر تطبیق‌نیافته‌اند',
   MEASUREMENT_MISSING: 'کالا در انبار هست ولی اندازه و وزنش ثبت نشده',
   CATALOG_ONLY_MEASUREMENT_MISSING: 'کالا فقط در کاتالوگ هست؛ نه موجودی دارد نه اندازه',
   MEASUREMENT_UNVERIFIED: 'اندازه‌ها ثبت شده ولی مورد اختلاف است',
@@ -37,12 +37,12 @@ export const MEASUREMENT_LABELS: Record<string, string> = {
 };
 
 const REVIEW_STATUSES: Array<{ value: HistoricalReviewStatus; label: string; explanation: string }> = [
-  { value: 'needs_review', label: 'نیازمند بررسی', explanation: 'هنوز کسی این اختلاف را بررسی نکرده است.' },
+  { value: 'needs_review', label: 'نیازمند بررسی', explanation: 'پرونده را برای بررسی در صف قرار می‌دهد.' },
   { value: 'in_review', label: 'در حال بررسی', explanation: 'در حال بررسی هستم؛ هنوز تصمیم نهایی نگرفته‌ام.' },
   { value: 'awaiting_evidence', label: 'منتظر مدرک', explanation: 'برای تصمیم‌گیری به مدرک یا اطلاعات بیشتری نیاز دارم.' },
-  { value: 'approved_for_correction', label: 'تأیید برای اصلاح', explanation: 'بررسی کردم و موافق اصلاح جداگانه هستم؛ با ثبت آن هیچ عددی عوض نمی‌شود.' },
-  { value: 'rejected', label: 'رد شده', explanation: 'این اختلاف را قبول ندارم؛ دلیلم را می‌نویسم.' },
-  { value: 'resolved', label: 'حل‌شده', explanation: 'اختلاف بیرون از این صفحه برطرف شده و دیگر چیزی برای بررسی نیست.' },
+  { value: 'approved_for_correction', label: 'تأیید برای اصلاح', explanation: 'مغایرت تأیید شده است. اجرای اصلاح در فرایند جداگانه انجام می‌شود.' },
+  { value: 'rejected', label: 'رد شده', explanation: 'شواهد از نتیجه یا اصلاح پیشنهادی پشتیبانی نمی‌کند.' },
+  { value: 'resolved', label: 'حل‌شده', explanation: 'اختلاف قبلاً برطرف شده است. محل یا مرجع اصلاح را در دلیل ثبت کنید.' },
   { value: 'indeterminate', label: 'غیرقابل تعیین تکلیف', explanation: 'با اطلاعات موجود نمی‌شود تکلیف این اختلاف را مشخص کرد.' },
 ];
 
@@ -105,17 +105,28 @@ export const formatFaDate = (value: string) => {
 };
 
 // ---------------------------------------------------------------------------
-// Verdict: derived from the difference (legacy − sellable), not from the
-// raw suggestedAction string. The backend's suggestedAction is one constant
-// for every row ("manual review; no automatic mutation"), so it is never
-// rendered — the standing instruction below replaces it.
+// The difference compares two recorded quantities. It does not establish
+// physical shortage or surplus or settle unrelated evidence questions.
 // ---------------------------------------------------------------------------
 
-export type VerdictKey = 'matched' | 'surplus' | 'shortage';
+export type VerdictKey = 'matched' | 'surplus' | 'shortage' | 'review';
 
 export const deriveVerdict = (row: Pick<HistoricalInventoryReportRow, 'difference' | 'classifications'>): { key: VerdictKey; label: string; pillClass: string } => {
-  if (row.difference > 0) return { key: 'shortage', label: 'کسری', pillClass: 'bg-red-50 text-red-700' };
-  if (row.difference < 0) return { key: 'surplus', label: 'مازاد', pillClass: 'bg-amber-50 text-amber-700' };
+  if (row.difference > 0 || row.difference < 0) {
+    return {
+      key: row.difference > 0 ? 'shortage' : 'surplus',
+      label: 'اختلاف در عدد موجودی',
+      pillClass: 'bg-amber-50 text-amber-900',
+    };
+  }
+  if (row.classifications.some(code => code !== 'MATCHED')) {
+    const onlyCatalog = row.classifications.every(code => code === 'CATALOG_ONLY_MEASUREMENT_MISSING');
+    return {
+      key: 'review',
+      label: onlyCatalog ? 'فقط در کاتالوگ' : 'عددها برابرند، شواهد نیاز به بررسی دارد',
+      pillClass: 'bg-slate-100 text-slate-800',
+    };
+  }
   return { key: 'matched', label: 'مطابقت دارد', pillClass: 'bg-emerald-50 text-emerald-700' };
 };
 
@@ -135,15 +146,15 @@ export const formatSignedDifference = (difference: number): string => {
 // backend emits no per-row recommendation.
 export const nextStepForRow = (row: Pick<HistoricalInventoryReportRow, 'classifications'>): string => {
   const codes = row.classifications;
-  if (codes.includes('MEASUREMENT_MISSING')) return 'اندازه و وزن کالا را ثبت کنید.';
-  if (codes.includes('CATALOG_ONLY_MEASUREMENT_MISSING')) return 'این کالا فقط در کاتالوگ است؛ اگر واقعاً موجودی دارد، آن را در انبار ثبت کنید و اندازه و وزنش را کامل کنید.';
-  if (codes.includes('EVIDENCE_INSUFFICIENT')) return 'ردیف‌های تطبیق‌نیافته را بررسی کنید؛ مالک یا مکان آن‌ها مشخص نیست.';
-  if (codes.includes('LEGACY_ONLY')) return 'کالا را در انبار بشمارید و در دفتر جدید ثبت کنید؛ فعلاً فقط عدد قدیمی وجود دارد.';
-  if (codes.includes('CANONICAL_ONLY')) return 'عدد قدیمی را بررسی کنید؛ دفتر جدید موجودی نشان می‌دهد ولی عدد قدیمی صفر است.';
+  if (codes.includes('EVIDENCE_INSUFFICIENT')) return 'مالک، مکان و وضعیت ردیف‌های تطبیق‌نیافته را با اسناد انبار بررسی کنید.';
+  if (codes.includes('LEGACY_ONLY')) return 'عدد قدیمی را با شمارش کالا و اسناد ورود انبار مقایسه کنید.';
+  if (codes.includes('CANONICAL_ONLY')) return 'ردیف‌های دفتر انبار و منشأ عدد قدیمی را بررسی کنید.';
   if (codes.includes('QUANTITY_MISMATCH')) return 'عدد قدیمی و قابل‌فروشِ دفتر جدید را با شمارش واقعی مقایسه کنید.';
+  if (codes.includes('MEASUREMENT_MISSING')) return 'اندازه و وزن کالا را در فرایند اندازه‌گیری انبار تکمیل کنید.';
+  if (codes.includes('CATALOG_ONLY_MEASUREMENT_MISSING')) return 'اگر برای این کالا موجودی انتظار دارید، حضورش را با انبار بررسی کنید.';
   if (codes.includes('MEASUREMENT_UNVERIFIED')) return 'اندازه‌های مورد اختلاف را بازبینی کنید.';
   if (codes.includes('PHYSICAL_PRESENCE_UNCONFIRMED')) return 'حضور فیزیکی کالا در انبار را تأیید کنید.';
-  return 'نیازی به اقدام نیست؛ فقط نتیجه بررسی را ثبت کنید.';
+  return 'نیازی به اقدام نیست. نتیجه بررسی را در صورت نیاز ثبت کنید.';
 };
 
 const primaryClassification = (row: HistoricalInventoryReportRow): string => row.classification || row.classifications[0] || 'MATCHED';
@@ -161,59 +172,229 @@ const locationLabel = (item: HistoricalInventoryReportRow['locationBreakdown'][n
 export interface HistoricalReconciliationRowCardProps {
   row: HistoricalInventoryReportRow;
   onReview: (row: HistoricalInventoryReportRow) => void;
+  opening?: boolean;
+  disabled?: boolean;
 }
 
 // Evidence count for the card footer: the summary list ships the
 // server-side count (lists are empty there); full rows and test fixtures
 // fall back to the shipped list lengths.
 const evidenceCount = (row: HistoricalInventoryReportRow): number =>
-  typeof row.evidenceTotal === 'number' && row.evidenceTotal > 0
-    ? row.evidenceTotal
-    : row.locationBreakdown.length + row.activeReservations.length + row.movements.length + row.measurementEvidence.length;
+  row.evidenceTotal ?? displayedEvidenceCount(row);
 
-export const HistoricalReconciliationRowCard: React.FC<HistoricalReconciliationRowCardProps> = ({ row, onReview }) => {
+const displayedEvidenceCount = (row: HistoricalInventoryReportRow): number =>
+  row.locationBreakdown.length + row.activeReservations.length + row.movements.length + row.measurementEvidence.length;
+
+const controlStyle = 'w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25';
+const secondaryButtonStyle = 'inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50';
+const primaryButtonStyle = 'inline-flex items-center justify-center gap-2 rounded-xl bg-brand-deep px-4 py-2.5 text-sm font-bold text-white hover:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50';
+
+function ReviewStatusBadge({ row }: { row: HistoricalInventoryReportRow }) {
+  const tone = row.reviewStatus === 'resolved' ? 'bg-emerald-50 text-emerald-800'
+    : row.reviewStatus === 'awaiting_evidence' ? 'bg-amber-50 text-amber-900'
+    : 'bg-slate-100 text-slate-700';
+  return <span className={`rounded-lg px-2.5 py-1 text-xs font-bold ${tone}`}>{reviewLabel(row.reviewStatus)}</span>;
+}
+
+function QuantityComparison({ row, detailed = false }: { row: HistoricalInventoryReportRow; detailed?: boolean }) {
+  const metrics = [
+    { label: 'موجودی قدیمی', value: fa(row.legacyStock) },
+    { label: 'قابل‌فروش در دفتر انبار', value: fa(row.canonicalSellableQuantity) },
+    { label: 'اختلاف عددی', value: formatSignedDifference(row.difference) },
+  ];
+  return <div className="space-y-2">
+    <dl className="grid grid-cols-3 divide-x divide-x-reverse divide-slate-200 rounded-xl bg-slate-50 text-center">
+      {metrics.map(metric => <div key={metric.label} className="px-1.5 py-2.5 sm:px-3">
+        <dt className="text-xs leading-5 text-slate-600">{metric.label}</dt>
+        <dd className="font-mono text-lg font-bold text-slate-950"><bdi>{metric.value}</bdi></dd>
+      </div>)}
+    </dl>
+    <p className="text-xs leading-5 text-slate-600">{differenceGloss(row)}</p>
+    {detailed && <dl className="grid gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-xs sm:grid-cols-3">
+      <div><dt className="text-slate-600">کل ردیف‌های دفتر به عدد کالا</dt><dd className="font-bold">{fa(row.canonicalQuantity)}</dd></div>
+      <div><dt className="text-slate-600">موجودی ثبت‌شده در انبار، قفسه یا در راه</dt><dd className="font-bold">{fa(row.physicalQuantity)}</dd></div>
+      <div><dt className="text-slate-600">تعداد واحد در گردش‌های ثبت‌شده</dt><dd className="font-bold">{fa(row.movementQuantity)}</dd></div>
+    </dl>}
+  </div>;
+}
+
+export const HistoricalReconciliationRowCard: React.FC<HistoricalReconciliationRowCardProps> = ({ row, onReview, opening, disabled }) => {
   const verdict = deriveVerdict(row);
-  const primary = primaryClassification(row);
-  const secondary = secondaryClassifications(row);
   return (
-    <article className="rounded-2xl border border-slate-200/90 bg-white p-3 shadow-2xs space-y-2">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="text-xs font-bold text-slate-900">{row.productTitle}</h3>
-          <p className="font-mono text-[10px] text-slate-500">{row.productId} · {row.supplierId || 'مالک اثبات‌نشده'}</p>
+    <article className="flex min-w-0 flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="wrap-anywhere font-bold text-slate-950">{row.productTitle}</h3>
+          <div className="mt-1 flex flex-wrap gap-x-3 text-xs leading-5 text-slate-600">
+            <span>شناسه کالا <bdi className="wrap-anywhere">{row.productId}</bdi></span>
+            {row.supplierId && <span>تأمین‌کننده ثبت‌شده <bdi className="wrap-anywhere">{row.supplierId}</bdi></span>}
+          </div>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1">
-          <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${verdict.pillClass}`}>{verdict.label}</span>
-          <span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">{reviewLabel(row.reviewStatus)}</span>
-        </div>
+        <ReviewStatusBadge row={row} />
+      </header>
+      <QuantityComparison row={row} />
+      <div className="space-y-2 text-xs leading-5 text-slate-700">
+        <span className={`inline-block rounded-lg px-2.5 py-1 font-bold ${verdict.pillClass}`}>{verdict.label}</span>
+        <p>{classificationLabel(primaryClassification(row))}</p>
+        {row.unreconciledRows > 0 && <p>{fa(row.unreconciledRows)} ردیف از {fa(row.canonicalRows)} ردیف تطبیق‌نیافته‌اند.</p>}
       </div>
-      <div className="grid grid-cols-2 gap-1 text-[10px] text-slate-600 md:grid-cols-5">
-        <span>موجودی قدیمی: <b>{fa(row.legacyStock)}</b></span>
-        <span>موجودی جدید (کل): <b>{fa(row.canonicalQuantity)}</b></span>
-        <span>قابل‌فروش: <b>{fa(row.canonicalSellableQuantity)}</b></span>
-        <span>موجودی فیزیکی در انبار: <b>{fa(row.physicalQuantity)}</b></span>
-        <span>اختلاف: <b>{formatSignedDifference(row.difference)}</b></span>
-      </div>
-      <p className="text-[10px] text-slate-500">{differenceGloss(row)}</p>
-      <div className="flex flex-wrap gap-1">
-        <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${verdict.pillClass}`}>{classificationLabel(primary)}</span>
-        {secondary.map((code) => <span key={code} className="rounded-full bg-slate-100 px-2 py-1 text-[9px] font-bold text-slate-700">{classificationLabel(code)}</span>)}
-        <span className="rounded-full bg-violet-50 px-2 py-1 text-[9px] font-bold text-violet-700">اندازه و وزن: {measurementLabel(row.measurementClassification)}</span>
-      </div>
-      {row.unreconciledRows > 0 && (
-        <p className="text-[10px] text-slate-500">{fa(row.unreconciledRows)} ردیف از {fa(row.canonicalRows)} ردیف تطبیق‌نیافته‌اند.</p>
-      )}
-      <p className="text-[10px] text-slate-600">بررسی دستی؛ هیچ اصلاح خودکاری انجام نمی‌شود. اقدام بعدی: {nextStepForRow(row)}</p>
-      <p className="text-[10px] text-slate-500">
-        مدرک ورود: {row.hasInboundEvidence ? 'دارد' : 'ندارد'} · مدرک کنترل کیفیت: {row.hasQCEvidence ? 'دارد' : 'ندارد'} · مدرک جابه‌جایی: {row.hasPutawayEvidence ? 'دارد' : 'ندارد'} · مدرک مالی: {row.hasLedgerEvidence ? 'دارد' : 'ندارد'}
-      </p>
-      <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
-        <span className="text-[10px] text-slate-500">مدرک‌ها: {fa(evidenceCount(row))} مورد{row.evidenceTruncated ? ' (بیش از حد نمایش)' : ''}</span>
-        <button type="button" onClick={() => onReview(row)} className="flex items-center gap-1 rounded-xl bg-amber-600 px-3 py-2 text-[10px] font-bold text-white"><FileSearch className="h-3.5 w-3.5" strokeWidth={1.5} />بررسی مورد</button>
-      </div>
+      <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
+        <span className="text-xs text-slate-600">{fa(evidenceCount(row))} ردیف شواهد</span>
+        <button type="button" disabled={disabled} aria-haspopup="dialog" onClick={() => onReview(row)} className={secondaryButtonStyle}>
+          <FileSearch size={16} aria-hidden="true" />{opening ? 'در حال دریافت پرونده…' : 'باز کردن پرونده'}
+        </button>
+      </footer>
     </article>
   );
 };
+
+function EvidenceSection({ title, count, defaultOpen = false, children }: {
+  title: string;
+  count: number;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  if (count === 0) return null;
+  return <details open={defaultOpen || undefined} className="group rounded-xl border border-slate-200 bg-white">
+    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-bold focus-visible:outline-2 focus-visible:outline-brand">
+      <span>{title} <span className="ms-1 font-normal text-slate-600">{fa(count)}</span></span>
+      <ChevronDown size={16} aria-hidden="true" className="text-slate-500 group-open:rotate-180" />
+    </summary>
+    <ul className="divide-y divide-slate-100 border-t border-slate-100 px-3 text-xs leading-6 text-slate-700">{children}</ul>
+  </details>;
+}
+
+function ReviewDialog({ row, onClose, onSave }: {
+  row: HistoricalInventoryReportRow;
+  onClose: () => void;
+  onSave: (status: HistoricalReviewStatus, reason: string) => Promise<void>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [nextStatus, setNextStatus] = useState<HistoricalReviewStatus | ''>('');
+  const [reason, setReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const verdict = deriveVerdict(row);
+  const shown = displayedEvidenceCount(row);
+  const total = evidenceCount(row);
+
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => { element?.close(); };
+  }, []);
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (submitting || !nextStatus || !reason.trim()) return;
+    setSubmitting(true);
+    setSaveError('');
+    try {
+      await onSave(nextStatus, reason.trim());
+    } catch (cause) {
+      setSaveError(cause instanceof Error ? cause.message : 'ثبت تصمیم انجام نشد. دوباره تلاش کنید.');
+      setSubmitting(false);
+    }
+  };
+
+  const evidenceFlags = [
+    { label: 'ورود به انبار', present: row.hasInboundEvidence },
+    { label: 'کنترل کیفیت', present: row.hasQCEvidence },
+    { label: 'جابه‌جایی به قفسه', present: row.hasPutawayEvidence },
+    { label: 'سند مالی مرتبط', present: row.hasLedgerEvidence },
+  ];
+
+  return <dialog ref={dialog} dir="rtl" aria-labelledby="historical-review-title" onCancel={event => {
+    event.preventDefault();
+    if (!submitting) onClose();
+  }} className="m-auto max-h-[94dvh] w-[calc(100%-1rem)] max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white text-slate-950 shadow-2xl backdrop:bg-slate-950/50 sm:w-[calc(100%-3rem)]">
+    <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+      <div className="min-w-0">
+        <h2 id="historical-review-title" className="wrap-anywhere text-base font-extrabold sm:text-lg">پرونده تطبیق {row.productTitle}</h2>
+        <p className="mt-1 wrap-anywhere text-xs text-slate-600">شناسه کالا <bdi>{row.productId}</bdi></p>
+      </div>
+      <button type="button" aria-label="بستن پرونده" className={secondaryButtonStyle} disabled={submitting} onClick={onClose}><X size={16} aria-hidden="true" /></button>
+    </header>
+
+    <div className="space-y-6 p-4 sm:p-6">
+      <section className="space-y-3" aria-labelledby="historical-compare-title">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="historical-compare-title" className="text-sm font-extrabold">مقایسه موجودی</h3>
+          <span className={`rounded-lg px-2.5 py-1 text-xs font-bold ${verdict.pillClass}`}>{verdict.label}</span>
+        </div>
+        <QuantityComparison row={row} detailed />
+        <div className="space-y-2 rounded-xl bg-brand-bg p-3 text-sm leading-6 text-slate-800">
+          <ul className="list-disc space-y-0.5 ps-5">
+            {[primaryClassification(row), ...secondaryClassifications(row)].map(code => <li key={code}>{classificationLabel(code)}</li>)}
+          </ul>
+          <p>{nextStepForRow(row)}</p>
+        </div>
+      </section>
+
+      <section className="space-y-3" aria-labelledby="historical-evidence-title">
+        <h3 id="historical-evidence-title" className="text-sm font-extrabold">شواهد پرونده</h3>
+        <p className="text-sm leading-6 text-slate-700">اندازه و وزن کالا: {measurementLabel(row.measurementClassification)}{row.measurementStatus === 'disputed' && row.hasMeasurement ? '، همراه با اختلاف ثبت‌شده' : ''}.</p>
+        <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+          {evidenceFlags.map(flag => <div key={flag.label} className="rounded-xl bg-slate-50 px-3 py-2 leading-5">
+            <dt className="text-slate-600">{flag.label}</dt>
+            <dd className="font-bold">{flag.present ? 'ثبت شده' : 'یافت نشد'}</dd>
+          </div>)}
+        </dl>
+        {shown === 0 && <p className="text-sm text-slate-600">ردیف شواهدی برای نمایش ثبت نشده است.</p>}
+        {shown < total && <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-900">{fa(shown)} ردیف از {fa(total)} ردیف شواهد نمایش داده شده است.</p>}
+        <div className="space-y-2">
+          <EvidenceSection title="مکان‌ها و وضعیت‌ها" count={row.locationBreakdown.length} defaultOpen>
+            {row.locationBreakdown.map((item, index) => <li key={`${item.locationKey}-${item.status}-${index}`} className="wrap-anywhere py-2">{locationLabel(item)}</li>)}
+          </EvidenceSection>
+          <EvidenceSection title="رزروهای فعال" count={row.activeReservations.length}>
+            {row.activeReservations.map(item => <li key={item.id} className="wrap-anywhere py-2">{fa(item.quantity)} عدد برای سفارش <bdi>{item.referenceId}</bdi></li>)}
+          </EvidenceSection>
+          <EvidenceSection title="گردش‌های انبار" count={row.movements.length}>
+            {row.movements.map(item => <li key={item.id} className="wrap-anywhere py-2">
+              {MOVEMENT_REFERENCE_LABELS[item.referenceType] || item.referenceType} · {fa(item.quantity)} عدد · {formatFaDate(item.createdAt)}
+              {item.fromStatus || item.toStatus ? ` · از ${BALANCE_STATUS_LABELS[item.fromStatus || ''] || item.fromStatus || '—'} به ${BALANCE_STATUS_LABELS[item.toStatus || ''] || item.toStatus || '—'}` : ''}
+              {item.referenceId && <span className="block text-slate-600">مرجع <bdi>{item.referenceId}</bdi></span>}
+            </li>)}
+          </EvidenceSection>
+          <EvidenceSection title="سوابق اندازه و وزن" count={row.measurementEvidence.length}>
+            {row.measurementEvidence.map(item => <li key={item.id} className="wrap-anywhere py-2">
+              {fa(item.newLengthMm)} × {fa(item.newWidthMm)} × {fa(item.newHeightMm)} میلی‌متر، {fa(item.newWeightGrams)} گرم · {formatFaDate(item.createdAt)}
+              {item.reason && <span className="block">{item.reason}</span>}
+              <span className="block text-slate-600">مرجع <bdi>{item.id}</bdi></span>
+            </li>)}
+          </EvidenceSection>
+        </div>
+      </section>
+
+      <form onSubmit={event => void submit(event)} className="space-y-3 border-t border-slate-200 pt-4" aria-labelledby="historical-decision-title">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="historical-decision-title" className="text-sm font-extrabold">ثبت تصمیم</h3>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">وضعیت فعلی <ReviewStatusBadge row={row} /></div>
+        </div>
+        {row.lastReviewReason && <div className="rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-700">
+          <p className="font-bold">آخرین تصمیم {row.lastReviewedAt && <span className="font-normal text-slate-600">· {formatFaDate(row.lastReviewedAt)}</span>}</p>
+          <p className="whitespace-pre-wrap wrap-anywhere">{row.lastReviewReason}</p>
+        </div>}
+        <label className="block space-y-1 text-sm font-bold">نتیجه بررسی
+          <select className={controlStyle} required value={nextStatus} disabled={submitting} aria-describedby="historical-status-detail" onChange={event => setNextStatus(event.target.value as HistoricalReviewStatus | '')}>
+            <option value="" disabled>یک نتیجه انتخاب کنید</option>
+            {REVIEW_STATUSES.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </select>
+        </label>
+        <p id="historical-status-detail" className="text-xs leading-6 text-slate-600">{nextStatus ? reviewExplanation(nextStatus) : 'نتیجه را براساس شواهد همین کالا انتخاب کنید.'}</p>
+        <label className="block space-y-1 text-sm font-bold">دلیل تصمیم
+          <textarea className={`${controlStyle} min-h-24`} required disabled={submitting} value={reason} onChange={event => setReason(event.target.value)} placeholder="چه چیزی را بررسی کردید و چرا این نتیجه را انتخاب کردید؟" />
+        </label>
+        <p className="text-xs leading-6 text-slate-600">این تصمیم در سوابق بررسی ثبت می‌شود و موجودی را تغییر نمی‌دهد.{row.evidenceIds.length > 0 && ` ${fa(row.evidenceIds.length)} مرجع از شواهد به تصمیم پیوند می‌خورد.`}</p>
+        {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" disabled={submitting || !nextStatus || !reason.trim()} className={primaryButtonStyle}><Save size={16} aria-hidden="true" />{submitting ? 'در حال ثبت…' : 'ثبت تصمیم'}</button>
+          <button type="button" disabled={submitting} onClick={onClose} className={secondaryButtonStyle}>انصراف</button>
+        </div>
+      </form>
+    </div>
+  </dialog>;
+}
 
 type CaptureRetryState = { busy: boolean; errorCode: string | null; done: boolean; failed?: boolean };
 
@@ -256,18 +437,17 @@ export function SpncxReconciliationPanel({ report, onRetryCapture, retryState }:
 }
 
 export const HistoricalReconciliationReviewTab: React.FC<{ enableSpncx?: boolean }> = ({ enableSpncx = true }) => {
-  const { success, error } = useToast();
-  const [rows, setRows] = useState<HistoricalInventoryReportRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [nextCursor, setNextCursor] = useState('');
-  const [hasMore, setHasMore] = useState(false);
-  const [query, setQuery] = useState('');
-  const [classification, setClassification] = useState('all');
-  const [reviewStatus, setReviewStatus] = useState('all');
+  const { success, warning } = useToast();
+  const [report, setReport] = useState<{ rows: HistoricalInventoryReportRow[]; total: number; nextCursor: string }>({ rows: [], total: 0, nextCursor: '' });
+  const [pageLoading, setPageLoading] = useState<'first' | 'more' | null>('first');
+  const [pageError, setPageError] = useState('');
+  const [detailError, setDetailError] = useState('');
+  const [draftFilters, setDraftFilters] = useState<HistoricalInventoryReportFilters>({});
+  const [filters, setFilters] = useState<HistoricalInventoryReportFilters>({});
   const [selected, setSelected] = useState<HistoricalInventoryReportRow | null>(null);
-  const [nextStatus, setNextStatus] = useState<HistoricalReviewStatus>('in_review');
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [openingId, setOpeningId] = useState('');
+  const reportRequest = useRef<AbortController | null>(null);
+  const detailRequest = useRef<AbortController | null>(null);
 
   const [spncxReport, setSpncxReport] = useState<ReconciliationReport | null>(null);
   const [spncxFailure, setSpncxFailure] = useState<{ code: string | null; unavailable: boolean } | null>(null);
@@ -310,200 +490,165 @@ export const HistoricalReconciliationReviewTab: React.FC<{ enableSpncx?: boolean
   };
 
 
-  // PERF-02 Step 9: cursor pages (50 rows) over the summary view; a
-  // cursor appends, a fresh load replaces. Products past the first page
-  // are reviewable now — the old single-fetch left them unreachable.
-  const load = async (cursor?: string) => {
-    setBusy(true);
+  const loadReport = useCallback(async (cursor?: string) => {
+    reportRequest.current?.abort();
+    const request = new AbortController();
+    reportRequest.current = request;
+    setPageLoading(cursor ? 'more' : 'first');
+    setPageError('');
+    if (!cursor) setReport({ rows: [], total: 0, nextCursor: '' });
     try {
-      const response = await historicalReviewApi.report({ limit: 50, cursor });
-      setRows((prev) => (cursor ? [...prev, ...(response.rows || [])] : (response.rows || [])));
-      setTotal(response.total || 0);
-      setNextCursor(response.nextCursor || '');
-      setHasMore(!!response.hasMore);
+      const response = await historicalReviewApi.report({ ...filters, limit: 50, cursor, signal: request.signal });
+      if (!request.signal.aborted) setReport(previous => ({
+        rows: cursor ? [...previous.rows, ...response.rows] : response.rows,
+        total: response.total,
+        nextCursor: response.hasMore ? response.nextCursor : '',
+      }));
     } catch (cause) {
-      error(cause instanceof Error ? cause.message : 'گزارش تطبیق دریافت نشد.');
+      if (!request.signal.aborted) setPageError(cause instanceof Error ? cause.message : 'گزارش تطبیق دریافت نشد.');
     } finally {
-      setBusy(false);
+      if (!request.signal.aborted) setPageLoading(null);
+    }
+  }, [filters]);
+
+  useEffect(() => {
+    void loadReport();
+    return () => { reportRequest.current?.abort(); };
+  }, [loadReport]);
+
+  useEffect(() => () => { detailRequest.current?.abort(); }, []);
+
+  const openReview = async (row: HistoricalInventoryReportRow) => {
+    detailRequest.current?.abort();
+    const request = new AbortController();
+    detailRequest.current = request;
+    setOpeningId(row.productId);
+    setDetailError('');
+    try {
+      const full = await historicalReviewApi.row(row.productId, request.signal);
+      if (!request.signal.aborted) setSelected(full);
+    } catch (cause) {
+      if (!request.signal.aborted) {
+        const message = cause instanceof Error ? cause.message : 'دریافت جزئیات کالا انجام نشد.';
+        setDetailError(message);
+      }
+    } finally {
+      if (!request.signal.aborted) setOpeningId('');
     }
   };
 
-  // The list ships summary rows (no evidence payloads); the review modal
-  // needs the full row, so fetch it on demand for the selected product.
-  const openReview = async (item: HistoricalInventoryReportRow) => {
-    setBusy(true);
-    try {
-      const full = await historicalReviewApi.row(item.productId);
-      setSelected(full);
-      setNextStatus('in_review');
-    } catch (cause) {
-      error(cause instanceof Error ? cause.message : 'دریافت جزئیات کالا انجام نشد.');
-    } finally {
-      setBusy(false);
+  const submitReview = async (row: HistoricalInventoryReportRow, status: HistoricalReviewStatus, reason: string) => {
+    const response = await historicalReviewApi.review(row.productId, { status, reason, evidence: row.evidenceIds });
+    const currentStatus = response.currentStatus ?? response.reviewStatus;
+    setReport(previous => {
+      const removeRow = filters.reviewStatus && filters.reviewStatus !== currentStatus;
+      return {
+        ...previous,
+        rows: removeRow
+          ? previous.rows.filter(item => item.productId !== row.productId)
+          : previous.rows.map(item => item.productId === row.productId ? { ...item, reviewStatus: currentStatus } : item),
+        total: removeRow ? Math.max(0, previous.total - 1) : previous.total,
+      };
+    });
+    if (response.supersededReplay) {
+      warning('این تصمیم قبلاً ثبت شده و تصمیم جدیدتری برای کالا وجود دارد.');
+    } else {
+      success('تصمیم برای این کالا ثبت شد.');
     }
+    setSelected(null);
   };
 
-  useEffect(() => { void load(); }, []);
-
-  const classifications = useMemo(() => Array.from(new Set(rows.flatMap((row) => row.classifications))).sort(), [rows]);
-  const filtered = useMemo(() => rows.filter((row) => {
-    const haystack = `${row.productId} ${row.productTitle} ${row.supplierId}`.toLowerCase();
-    return (!query || haystack.includes(query.toLowerCase()))
-      && (classification === 'all' || row.classifications.includes(classification))
-      && (reviewStatus === 'all' || row.reviewStatus === reviewStatus);
-  }), [rows, query, classification, reviewStatus]);
-
-  const submitReview = async () => {
-    if (!selected || !reason.trim()) {
-      error('دلیل تصمیم انسانی الزامی است.');
-      return;
-    }
-    setBusy(true);
-    try {
-      await historicalReviewApi.review(selected.productId, { status: nextStatus, reason, evidence: selected.evidenceIds });
-      success('وضعیت بررسی انسانی ثبت شد.');
-      setSelected(null);
-      setReason('');
-      await load();
-    } catch (cause) {
-      error(cause instanceof Error ? cause.message : 'ثبت تصمیم بررسی انجام نشد.');
-    } finally {
-      setBusy(false);
-    }
+  const hasFilters = Boolean(filters.query || filters.classification || filters.reviewStatus);
+  const clearFilters = () => {
+    setDetailError('');
+    setDraftFilters({});
+    setFilters({});
+  };
+  const changeFilters = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setDetailError('');
+    setFilters({ ...draftFilters, query: draftFilters.query?.trim() });
   };
 
-  return (
-    <div className="space-y-3.5 pb-6">
-      <section className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ClipboardCheck className="h-4 w-4 shrink-0 text-amber-600" strokeWidth={1.5} />
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900">بررسی انسانی تطبیق موجودی تاریخی</h2>
-              <p className="text-[10px] text-slate-500">این صفحه عدد قدیمی هر کالا را با دفتر جدید انبار مقایسه می‌کند؛ طبقه‌بندی داده از وضعیت بررسی انسانی جداست.</p>
-            </div>
+  return <div dir="rtl" className="space-y-4 pb-6 text-slate-950">
+    <section aria-labelledby="historical-report-title" className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-brand-bg p-4 sm:p-5">
+        <div className="flex items-start gap-3">
+          <div className="grid size-10 shrink-0 place-items-center rounded-xl border border-brand-border bg-white text-brand-deep"><ClipboardCheck size={21} aria-hidden="true" /></div>
+          <div>
+            <h2 id="historical-report-title" className="text-lg font-extrabold sm:text-xl">تطبیق سوابق انبار</h2>
+            <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-700">موجودی قدیمی و موجودی قابل‌فروش دفتر انبار را مقایسه کنید. پرونده کالا را برای دیدن شواهد و ثبت تصمیم باز کنید.</p>
           </div>
-          <button type="button" onClick={() => void load()} disabled={busy} title="به‌روزرسانی گزارش" className="rounded-xl border border-slate-200 p-2 text-slate-600 disabled:opacity-50">
-            <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} strokeWidth={1.5} />
-          </button>
         </div>
-        <div className="rounded-xl bg-amber-50/70 p-3 text-[11px] leading-5 text-slate-700 space-y-2">
-          <p><b>این بخش چیست؟</b> قدیم موجودی هر کالا فقط یک عدد بود که در صفحه کالا ثبت می‌شد («موجودی قدیمی»). بعداً سیستم انبار عوض شد و حالا برای هر کالا یک «دفتر» دقیق هست: هر مقدار کالا در کدام انبار، کدام قفسه و با چه وضعیتی (قابل‌فروش، قرنطینه، خراب و…) قرار دارد («موجودی جدید»). این صفحه آن دو عدد را کنار هم می‌گذارد تا ببینیم آیا عدد قدیمی با دفتر جدید می‌خواند یا نه. اگر نخواند، یعنی یا عدد قدیمی اشتباه بوده، یا کالایی در انبار هست که در دفتر ثبت نشده، یا برعکس.</p>
-          <ul className="list-disc space-y-1 pr-4">
-            <li><b>موجودی قدیمی:</b> عددی که قبلاً برای کالا ثبت شده بود.</li>
-            <li><b>موجودی جدید (کل):</b> جمع همه ردیف‌های دفتر انبار، با هر وضعیتی.</li>
-            <li><b>قابل‌فروش:</b> بخشی از موجودی جدید که وضعیت «قابل‌فروش» دارد؛ واقعاً می‌شود فروختش.</li>
-            <li><b>موجودی فیزیکی:</b> مقداری که واقعاً در انبار، قفسه یا در راه است، بدون توجه به وضعیت.</li>
-            <li><b>اختلاف:</b> موجودی قدیمی منهای قابل‌فروش — مثبت یعنی عدد قدیمی بیشتر از چیزی است که دفتر می‌گوید می‌شود فروخت؛ منفی یعنی دفتر بیشتر نشان می‌دهد.</li>
-          </ul>
-          <p className="font-bold text-amber-800">این صفحه هیچ موجودی را تغییر نمی‌دهد؛ ثبت تصمیم فقط یک یادداشت بررسی است — حتی «تأیید برای اصلاح» به‌تنهایی چیزی را اصلاح نمی‌کند و اصلاح باید جداگانه انجام شود.</p>
-        </div>
-        <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
-          <label className="relative md:col-span-2">
-            <Search className="absolute right-2 top-2.5 h-3.5 w-3.5 text-slate-400" strokeWidth={1.5} />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="جستجوی محصول، تأمین‌کننده یا شناسه" className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-2 pr-8 text-xs" />
+        <button type="button" onClick={() => void loadReport()} disabled={Boolean(pageLoading || openingId)} className={secondaryButtonStyle}>
+          <RefreshCw size={16} aria-hidden="true" className={pageLoading === 'first' ? 'animate-spin motion-reduce:animate-none' : ''} />به‌روزرسانی گزارش
+        </button>
+      </div>
+      <div className="space-y-3 p-4 sm:p-5">
+        <form onSubmit={changeFilters} aria-label="جست‌وجو و فیلتر گزارش" className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_auto]">
+          <label className="block space-y-1 text-sm font-bold">جست‌وجوی کالا
+            <span className="relative block">
+              <Search size={16} aria-hidden="true" className="pointer-events-none absolute start-3 top-3 text-slate-500" />
+              <input type="search" value={draftFilters.query ?? ''} maxLength={120} onChange={event => setDraftFilters(previous => ({ ...previous, query: event.target.value }))} placeholder="نام، شناسه کالا یا شناسه تأمین‌کننده" className={controlStyle + ' ps-9'} />
+            </span>
           </label>
-          <select value={classification} onChange={(event) => setClassification(event.target.value)} className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs">
-            <option value="all">همه طبقه‌بندی‌ها</option>
-            {classifications.map((item) => <option key={item} value={item}>{classificationLabel(item)}</option>)}
-          </select>
-          <select value={reviewStatus} onChange={(event) => setReviewStatus(event.target.value)} className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs">
-            <option value="all">همه وضعیت‌های بررسی</option>
-            {REVIEW_STATUSES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select>
-        </div>
-        <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-600 md:grid-cols-4">
-          <span>کل ردیف: <b>{fa(total)}</b></span>
-          <span>بارگذاری‌شده: <b>{fa(rows.length)}</b></span>
-          <span>نیازمند تصمیم: <b>{fa(rows.filter((row) => row.reviewStatus === 'needs_review').length)}</b></span>
-          <span>تغییر موجودی: <b>هرگز</b></span>
-        </div>
-      </section>
+          <label className="block space-y-1 text-sm font-bold">نوع مغایرت
+            <select value={draftFilters.classification ?? ''} onChange={event => setDraftFilters(previous => ({ ...previous, classification: event.target.value }))} className={controlStyle}>
+              <option value="">همه انواع</option>
+              {Object.entries(CLASSIFICATION_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+            </select>
+          </label>
+          <label className="block space-y-1 text-sm font-bold">وضعیت بررسی
+            <select value={draftFilters.reviewStatus ?? ''} onChange={event => setDraftFilters(previous => ({ ...previous, reviewStatus: event.target.value as HistoricalReviewStatus || undefined }))} className={controlStyle}>
+              <option value="">همه وضعیت‌ها</option>
+              {REVIEW_STATUSES.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
+          </label>
+          <button type="submit" disabled={Boolean(openingId)} className={primaryButtonStyle}>اعمال فیلترها</button>
+        </form>
+        <details className="group rounded-xl bg-slate-50 px-3 text-sm text-slate-700">
+          <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl py-2.5 font-bold focus-visible:outline-2 focus-visible:outline-brand">
+            <ChevronDown size={16} aria-hidden="true" className="group-open:rotate-180" />راهنمای خواندن گزارش
+          </summary>
+          <p className="border-t border-slate-200 py-2 leading-6">اختلاف از کم کردن «قابل‌فروش در دفتر انبار» از «موجودی قدیمی» به‌دست می‌آید. اختلاف مثبت یعنی عدد قدیمی بیشتر است. برای ارزیابی موجودی فیزیکی، شواهد پرونده و شمارش انبار را بررسی کنید. ثبت تصمیم فقط در سوابق بررسی اثر دارد.</p>
+        </details>
+      </div>
+    </section>
 
-      <section className="space-y-2">
-        {filtered.map((row) => (
-          <HistoricalReconciliationRowCard key={row.productId} row={row} onReview={(item) => { void openReview(item); }} />
-        ))}
-      </section>
-
-      {hasMore && (
-        <div className="space-y-1 text-center">
-          <button type="button" onClick={() => void load(nextCursor)} disabled={busy} className="rounded-xl bg-violet-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">نمایش بیشتر</button>
-          <p className="text-[10px] text-slate-500">جستجو و فیلتر روی ردیف‌های بارگذاری‌شده اعمال می‌شود.</p>
+    <section aria-labelledby="historical-results-title" aria-busy={Boolean(pageLoading)} className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h3 id="historical-results-title" className="text-sm font-extrabold">پرونده‌های کالا</h3>
+          {!pageLoading && !pageError && <p role="status" className="text-sm text-slate-600">نمایش {fa(report.rows.length)} از {fa(report.total)} کالا</p>}
         </div>
-      )}
+        {hasFilters && <button type="button" onClick={clearFilters} disabled={Boolean(openingId)} className={secondaryButtonStyle}>پاک کردن فیلترها</button>}
+      </div>
+      {detailError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{detailError}</p>}
+      {pageLoading === 'first' && <p role="status" className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">در حال دریافت پرونده‌ها…</p>}
+      {pageError && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+        <p>{pageError}</p><button type="button" onClick={() => void loadReport(report.nextCursor || undefined)} className={secondaryButtonStyle}>تلاش دوباره</button>
+      </div>}
+      {!pageLoading && !pageError && report.rows.length === 0 && <p className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
+        {report.nextCursor ? 'برای دیدن پرونده‌های باقی‌مانده، موارد بیشتر را نمایش دهید.' : hasFilters ? 'کالایی با فیلترهای انتخاب‌شده پیدا نشد.' : 'پرونده‌ای برای نمایش وجود ندارد.'}
+      </p>}
+      {report.rows.length > 0 && <div className="grid gap-3 lg:grid-cols-2">
+        {report.rows.map(row => <HistoricalReconciliationRowCard key={row.productId} row={row} opening={openingId === row.productId} disabled={Boolean(openingId || pageLoading)} onReview={item => void openReview(item)} />)}
+      </div>}
+      {report.nextCursor && !pageError && <div className="flex justify-center pt-1">
+        <button type="button" onClick={() => void loadReport(report.nextCursor)} disabled={Boolean(pageLoading || openingId)} className={secondaryButtonStyle}>
+          {pageLoading === 'more' ? 'در حال دریافت موارد بیشتر…' : 'نمایش موارد بیشتر'}<ArrowLeft size={16} aria-hidden="true" />
+        </button>
+      </div>}
+    </section>
 
-      {enableSpncx && <>
-        {(spncxFailure?.unavailable || captureUnavailable) && <p role="status">{SPNCX_UNAVAILABLE}</p>}
-        {spncxFailure && (!spncxFailure.unavailable || spncxFailure.code !== null) &&
-          <SpncxError code={spncxFailure.code} fallback={spncxFailure.unavailable ? SPNCX_UNAVAILABLE : 'گزارش واحدهای سریال‌دار دریافت نشد.'} />}
-        <SpncxReconciliationPanel report={spncxReport} retryState={retryState}
-          onRetryCapture={captureUnavailable ? undefined : orderId => void retrySpncxCapture(orderId)} />
-      </>}
+    {enableSpncx && <>
+      {(spncxFailure?.unavailable || captureUnavailable) && <p role="status">{SPNCX_UNAVAILABLE}</p>}
+      {spncxFailure && (!spncxFailure.unavailable || spncxFailure.code !== null) &&
+        <SpncxError code={spncxFailure.code} fallback={spncxFailure.unavailable ? SPNCX_UNAVAILABLE : 'گزارش واحدهای سریال‌دار دریافت نشد.'} />}
+      <SpncxReconciliationPanel report={spncxReport} retryState={retryState}
+        onRetryCapture={captureUnavailable ? undefined : orderId => void retrySpncxCapture(orderId)} />
+    </>}
 
-      {selected && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-2xl bg-white p-4 shadow-2xl space-y-3" dir="rtl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2"><h3 className="text-sm font-bold">جزئیات بررسی: {selected.productTitle}</h3><button type="button" onClick={() => setSelected(null)} className="text-xs text-slate-500">بستن</button></div>
-            <div className="flex flex-wrap items-center gap-1">
-              <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${deriveVerdict(selected).pillClass}`}>{deriveVerdict(selected).label}</span>
-              <span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">وضعیت فعلی بررسی: {reviewLabel(selected.reviewStatus)}</span>
-            </div>
-            <div className="grid grid-cols-2 gap-1 text-[10px] text-slate-600">
-              <span>موجودی قدیمی: <b>{fa(selected.legacyStock)}</b></span>
-              <span>موجودی جدید (کل): <b>{fa(selected.canonicalQuantity)}</b></span>
-              <span>قابل‌فروش: <b>{fa(selected.canonicalSellableQuantity)}</b></span>
-              <span>موجودی فیزیکی در انبار: <b>{fa(selected.physicalQuantity)}</b></span>
-              <span>اختلاف: <b>{formatSignedDifference(selected.difference)}</b></span>
-              <span>جابه‌جایی ثبت‌شده: <b>{fa(selected.movementQuantity)}</b></span>
-            </div>
-            <p className="text-[10px] text-slate-500">{differenceGloss(selected)}</p>
-            <div className="space-y-1 text-[10px] text-slate-600">
-              <p><b>دلیل اختلاف:</b> {classificationLabel(primaryClassification(selected))}{secondaryClassifications(selected).map((code) => `؛ ${classificationLabel(code)}`).join('')}</p>
-              <p><b>اندازه و وزن:</b> {measurementLabel(selected.measurementClassification)}</p>
-              {selected.unreconciledRows > 0 && <p>{fa(selected.unreconciledRows)} ردیف از {fa(selected.canonicalRows)} ردیف تطبیق‌نیافته‌اند.</p>}
-              <p>بررسی دستی؛ هیچ اصلاح خودکاری انجام نمی‌شود. اقدام بعدی: {nextStepForRow(selected)}</p>
-              <p>مدرک ورود: {selected.hasInboundEvidence ? 'دارد' : 'ندارد'} · مدرک کنترل کیفیت: {selected.hasQCEvidence ? 'دارد' : 'ندارد'} · مدرک جابه‌جایی: {selected.hasPutawayEvidence ? 'دارد' : 'ندارد'} · مدرک مالی: {selected.hasLedgerEvidence ? 'دارد' : 'ندارد'}</p>
-            </div>
-            {selected.locationBreakdown.length > 0 && (
-              <div className="space-y-1 rounded-xl bg-slate-50 p-2 text-[10px]">
-                <p className="font-bold text-slate-700">مکان‌ها و وضعیت‌ها:</p>
-                {selected.locationBreakdown.map((item) => <p key={`${item.locationKey}-${item.status}`}>{locationLabel(item)}</p>)}
-              </div>
-            )}
-            {selected.activeReservations.length > 0 && (
-              <div className="space-y-1 rounded-xl bg-slate-50 p-2 text-[10px]">
-                <p className="font-bold text-slate-700">رزروهای فعال:</p>
-                {selected.activeReservations.map((item) => <p key={item.id}>رزرو فعال: {fa(item.quantity)} عدد برای سفارش {item.referenceId}</p>)}
-              </div>
-            )}
-            {selected.movements.length > 0 && (
-              <div className="space-y-1 rounded-xl bg-slate-50 p-2 text-[10px]">
-                <p className="font-bold text-slate-700">جابه‌جایی‌ها:</p>
-                {selected.movements.map((item) => (
-                  <p key={item.id}>
-                    {MOVEMENT_REFERENCE_LABELS[item.referenceType] || item.referenceType} · {fa(item.quantity)} عدد · {formatFaDate(item.createdAt)}
-                    {item.fromStatus || item.toStatus ? ` · از ${BALANCE_STATUS_LABELS[item.fromStatus || ''] || item.fromStatus || '—'} به ${BALANCE_STATUS_LABELS[item.toStatus || ''] || item.toStatus || '—'}` : ''}
-                  </p>
-                ))}
-              </div>
-            )}
-            {selected.measurementEvidence.length > 0 && (
-              <div className="space-y-1 rounded-xl bg-slate-50 p-2 text-[10px]">
-                <p className="font-bold text-slate-700">سوابق اندازه و وزن:</p>
-                {selected.measurementEvidence.map((item) => (
-                  <p key={item.id}>طول {fa(item.newLengthMm)} × عرض {fa(item.newWidthMm)} × ارتفاع {fa(item.newHeightMm)} میلی‌متر، وزن {fa(item.newWeightGrams)} گرم{item.reason ? ` — ${item.reason}` : ''} — {formatFaDate(item.createdAt)}</p>
-                ))}
-              </div>
-            )}
-            <select value={nextStatus} onChange={(event) => setNextStatus(event.target.value as HistoricalReviewStatus)} className="w-full rounded-xl border border-slate-200 p-2 text-xs">{REVIEW_STATUSES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
-            <p className="text-[11px] leading-5 text-slate-500">{reviewExplanation(nextStatus)}</p>
-            <textarea value={reason} onChange={(event) => setReason(event.target.value)} placeholder="دلیل تصمیم و شواهد بررسی‌شده" className="min-h-24 w-full rounded-xl border border-slate-200 p-2 text-xs" />
-            <button type="button" disabled={busy} onClick={() => void submitReview()} className="flex w-full items-center justify-center gap-1 rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white disabled:opacity-50"><Save className="h-3.5 w-3.5" strokeWidth={1.5} />ثبت تصمیم و ذخیره در سوابق</button>
-            <p className="text-[10px] text-slate-500">ثبت تصمیم فقط یک یادداشت بررسی ذخیره می‌کند؛ هیچ موجودی تغییر نمی‌کند.</p>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+    {selected && <ReviewDialog key={selected.productId} row={selected} onClose={() => setSelected(null)} onSave={(status, reason) => submitReview(selected, status, reason)} />}
+  </div>;
 };

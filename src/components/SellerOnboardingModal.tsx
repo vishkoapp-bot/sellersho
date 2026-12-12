@@ -12,30 +12,38 @@ import { SellerStep3 } from './SellerStep3';
 import { X, Store, ArrowLeft, ArrowRight, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
-import { makeSellerOnboardingForm, makeSellerSignatureCode, useSellerOnboardingDraft } from '../context/SellerOnboardingContext';
+import { makeSellerOnboardingForm, makeSellerSignatureCode, useSellerOnboardingDraft, type SellerContractConsent } from '../context/SellerOnboardingContext';
 import { AuthModal } from './auth/AuthModal';
 
 export const SellerOnboardingModal: React.FC = () => {
-  const { isSellerModalOpen, setIsSellerModalOpen, setCurrentStore, addStore, platformSettings, toPersianDigits } = useStore();
+  const { isSellerModalOpen, setIsSellerModalOpen, setCurrentStore, addStore, platformSettings, toPersianDigits, updateContracts } = useStore();
   const { refreshToken, isAuthenticated } = useAuth();
   const { error: toastError, success: toastSuccess } = useToast();
   const draft = useSellerOnboardingDraft();
   const [localStep, setLocalStep] = useState<1 | 2 | 3 | 4>(1);
   const [localFormData, setLocalFormData] = useState(makeSellerOnboardingForm);
-  const [localContractAccepted, setLocalContractAccepted] = useState(false);
+  const [localAcceptedContract, setLocalAcceptedContract] = useState<SellerContractConsent | null>(null);
   const step = draft?.step ?? localStep;
   const setStep = draft?.setStep ?? setLocalStep;
   const formData = draft?.formData ?? localFormData;
   const setFormData = draft?.setFormData ?? setLocalFormData;
-  const contractAccepted = draft?.contractAccepted ?? localContractAccepted;
-  const setContractAccepted = draft?.setContractAccepted ?? setLocalContractAccepted;
+  const acceptedContract = draft ? draft.acceptedContract : localAcceptedContract;
+  const setAcceptedContract = draft?.setAcceptedContract ?? setLocalAcceptedContract;
+  const contract = { version: platformSettings.contracts.sellerContractVersion || 2, text: platformSettings.contracts.sellerContractText };
+  const [contractNeedsRefresh, setContractNeedsRefresh] = useState(false);
+  const [refreshingContract, setRefreshingContract] = useState(false);
+  const contractAvailable = !contractNeedsRefresh && Boolean(contract.text?.trim());
+  const contractAccepted = contractAvailable && acceptedContract?.version === contract.version && acceptedContract?.text === contract.text;
 
   const [createdStore, setCreatedStore] = useState<StoreType | null>(null);
+  const [creating, setCreating] = useState(false);
+  const creationInFlight = useRef(false);
 
   const [localSignatureCode, setLocalSignatureCode] = useState('');
   const signatureCode = draft?.signatureCode ?? localSignatureCode;
   useEffect(() => {
     if (isSellerModalOpen && !draft) setLocalSignatureCode(makeSellerSignatureCode());
+    if (!isSellerModalOpen && !draft) setLocalAcceptedContract(null);
   }, [isSellerModalOpen, draft]);
 
   const authSucceeded = useRef(false);
@@ -65,7 +73,20 @@ export const SellerOnboardingModal: React.FC = () => {
     );
   }
 
+  const refreshContract = async () => {
+    setRefreshingContract(true);
+    try {
+      updateContracts(await storeApi.getSellerContract());
+      setContractNeedsRefresh(false);
+    } catch {
+      toastError('دریافت متن قرارداد انجام نشد. دوباره تلاش کنید.');
+    } finally {
+      setRefreshingContract(false);
+    }
+  };
+
   const handleNext = async () => {
+    if (creationInFlight.current) return;
     if (step === 1) {
       if (!formData.storeName.trim()) {
         toastError('نام فروشگاه الزامی است.');
@@ -105,23 +126,41 @@ export const SellerOnboardingModal: React.FC = () => {
         totalSales: 0,
         monthlyRevenueEstimate: 0,
         activePlanId: 'trial', // Requirement 15: 1-month free trial
-        signedContractVersion: platformSettings.contracts?.sellerContractVersion || 2, // Item 7: Record contract version signed at onboarding
+        signedContractVersion: contract.version,
       };
       let createdStore = newStore;
       if (!isMockMode()) {
+        creationInFlight.current = true;
+        setCreating(true);
         try {
           createdStore = await storeApi.registerStore({
             storeName: formData.storeName,
             slug: formData.slug.toLowerCase().trim(),
             ownerName: formData.ownerName,
             referralCode: formData.referralCode?.trim() || undefined,
+            acceptedContractVersion: contract.version,
           });
-          await refreshToken();
-        } catch (err: any) {
-          toastError(err instanceof ApiError && err.status === 401
-            ? 'برای افتتاح فروشگاه ابتدا وارد شوید'
-            : err?.message || 'افتتاح فروشگاه انجام نشد. لطفاً دوباره تلاش کنید.');
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 409 && (err.body?.code === 'store_slug_taken' || err.body?.error === 'Store slug already taken')) {
+            toastError('این نامک فروشگاه قبلاً گرفته شده است. در گام ۱ یک نامک دیگر انتخاب کنید.');
+            setStep(1);
+          } else if (err instanceof ApiError && err.status === 409 &&
+            (err.body?.code === 'store_plan_limit' || (typeof err.body?.error === 'string' && err.body.error.startsWith('Store limit reached for your plan')))) {
+            toastError('به سقف تعداد فروشگاه در طرح فعلی رسیده‌اید.');
+          } else if (err instanceof ApiError && err.status === 409 && err.body?.code === 'contract_version_changed') {
+            setAcceptedContract(null);
+            setContractNeedsRefresh(true);
+            toastError('نسخهٔ قرارداد تغییر کرده است. متن جدید را بخوانید و دوباره تأیید کنید.');
+            await refreshContract();
+          } else {
+            toastError(err instanceof ApiError && err.status === 401
+              ? 'برای افتتاح فروشگاه ابتدا وارد شوید'
+              : 'افتتاح فروشگاه انجام نشد. لطفاً دوباره تلاش کنید.');
+          }
           return;
+        } finally {
+          creationInFlight.current = false;
+          setCreating(false);
         }
       }
       addStore(createdStore);
@@ -129,6 +168,11 @@ export const SellerOnboardingModal: React.FC = () => {
       setCreatedStore(createdStore);
       toastSuccess(`فروشگاه «${createdStore.name}» با موفقیت افتتاح گردید.`);
       setStep(4);
+      if (!isMockMode()) {
+        void refreshToken().catch(() => {
+          toastError('ویترین ساخته شد. برای دسترسی به پنل، نشست را دوباره بررسی کنید یا دوباره وارد حساب شوید.');
+        });
+      }
     }
   };
 
@@ -164,6 +208,7 @@ export const SellerOnboardingModal: React.FC = () => {
           <button
             type="button"
             aria-label="بستن افتتاح فروشگاه"
+            disabled={creating}
             onClick={() => setIsSellerModalOpen(false)}
             className="grid size-11 shrink-0 place-items-center rounded-xl text-[var(--shop-forest,#164638)] hover:bg-white"
           >
@@ -182,14 +227,21 @@ export const SellerOnboardingModal: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2">
                   <h4 className="font-bold text-xs flex items-center gap-1">مطالعه و امضای دیجیتال قرارداد همکاری تجاری<HelpExplainer text="طبق الزامات تجارت الکترونیکی، افتتاح فروشگاه و بهره‌برداری از موجودی انبار مرکزی مستلزم تأیید و امضای الکترونیکی قرارداد زیر است:" /></h4>
                   <span className="shrink-0 rounded-md bg-[var(--shop-soft,#edf2e9)] px-2 py-0.5 text-xs font-bold text-[var(--shop-forest,#164638)]">
-                    نسخه {toPersianDigits(platformSettings.contracts?.sellerContractVersion || 2)}.۰
+                    نسخه {toPersianDigits(contract.version)}.۰
                   </span>
                 </div>
               </div>
 
-              <div className="max-h-40 overflow-y-auto rounded-xl border border-[var(--shop-line,#dde2d7)] bg-[var(--shop-bg,#f8f6ef)] p-3 text-sm leading-7 whitespace-pre-line">
-                {platformSettings.contracts.sellerContractText}
-              </div>
+              {contractAvailable ? (
+                <div className="max-h-40 overflow-y-auto rounded-xl border border-[var(--shop-line,#dde2d7)] bg-[var(--shop-bg,#f8f6ef)] p-3 text-sm leading-7 whitespace-pre-line">
+                  {contract.text}
+                </div>
+              ) : (
+                <button type="button" className="central-button central-button--outline" disabled={refreshingContract}
+                  onClick={() => void refreshContract()}>
+                  {refreshingContract ? 'در حال دریافت متن قرارداد…' : 'دریافت متن قرارداد'}
+                </button>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--shop-line,#dde2d7)] bg-[var(--shop-soft,#edf2e9)] px-3 py-2.5 text-xs text-[var(--shop-forest,#164638)]">
                 <span>مهر زمانی امضا: {new Date().toLocaleDateString('fa-IR')}</span>
@@ -200,7 +252,8 @@ export const SellerOnboardingModal: React.FC = () => {
                 <input
                   type="checkbox"
                   checked={contractAccepted}
-                  onChange={(e) => setContractAccepted(e.target.checked)}
+                  disabled={creating || !contractAvailable}
+                  onChange={(e) => setAcceptedContract(e.target.checked ? contract : null)}
                   className="w-4 h-4 accent-[var(--shop-forest,#164638)] rounded mt-0.5 cursor-pointer"
                 />
                 <span className="text-[11px] text-slate-800 leading-relaxed font-bold">
@@ -217,6 +270,7 @@ export const SellerOnboardingModal: React.FC = () => {
           {step > 1 && step < 4 ? (
             <button
               type="button"
+              disabled={creating}
               onClick={() => setStep((prev) => (prev - 1) as any)}
               className="central-button central-button--outline"
             >
@@ -228,10 +282,11 @@ export const SellerOnboardingModal: React.FC = () => {
           {step < 4 ? (
             <button
               type="button"
+              disabled={creating}
               onClick={handleNext}
               className="central-button ms-auto"
             >
-              <span>{step === 3 ? 'امضای دیجیتال و افتتاح فروشگاه' : 'مرحله بعدی'}</span>
+              <span>{creating ? 'در حال افتتاح…' : step === 3 ? 'امضای دیجیتال و افتتاح فروشگاه' : 'مرحله بعدی'}</span>
               <ArrowLeft className="w-4 h-4"  strokeWidth={1.5}/>
             </button>
           ) : (

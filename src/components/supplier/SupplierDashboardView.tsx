@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { SupplierAuthGuard } from './SupplierAuthGuard';
-import { ApiError, apiRequest } from '../../services/apiClient';
+import { ApiError } from '../../services/apiClient';
+import { contractApi, type ContractRevision } from '../../services/contractApi';
 
 import { SupplierOverviewTab } from './SupplierOverviewTab';
 import { SupplierProductsTab } from './SupplierProductsTab';
@@ -20,6 +21,7 @@ import { supplierApi } from '../../services/supplierApi';
 import { SupplierNotificationDrawer } from './SupplierNotificationDrawer';
 import { SupplierDialog } from './SupplierDialog';
 import { PanelWorkspace } from '../common/PanelWorkspace';
+import { pushPanelLocation } from '../../utils/panelHistory';
 import { getSupplierNavigation } from './SupplierNavigation';
 
 interface Props {
@@ -37,23 +39,21 @@ function readSupplierLocation() {
     || (section === 'inbound' && (view === 'products' || view === 'prepare' || view === 'track' || view === 'open'))
     || (section === 'my-warehouses' && view === 'carton-source')
     || (section === 'discrepancies' && view === 'awaiting-response') ? view : undefined;
-  return { section, destination };
+  const productId = section === 'products' && !destination ? params.get('product')?.trim() || undefined : undefined;
+  return { section, destination, productId };
 }
 
-function supplierSectionHref(section: string, destination?: SectionDestination) {
-  if (typeof window === 'undefined') {
-    const params = new URLSearchParams();
-    if (section !== 'overview') params.set('section', section);
-    if (destination) params.set('view', destination);
-    return `/supplier${params.size ? `?${params}` : ''}`;
-  }
-  const params = new URLSearchParams(window.location.search);
+function supplierSectionHref(section: string, destination?: SectionDestination, productId?: string) {
+  const inBrowser = typeof window !== 'undefined';
+  const params = new URLSearchParams(inBrowser ? window.location.search : '');
   if (section === 'overview') params.delete('section');
   else params.set('section', section);
   if (destination) params.set('view', destination);
   else params.delete('view');
+  if (section === 'products' && productId) params.set('product', productId);
+  else params.delete('product');
   const search = params.toString();
-  return `${window.location.pathname}${search ? `?${search}` : ''}`;
+  return `${inBrowser ? window.location.pathname : '/supplier'}${search ? `?${search}` : ''}`;
 }
 
 export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite }) => {
@@ -61,10 +61,10 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
   const { info, success, error } = useToast();
   const [location, setLocation] = useState(readSupplierLocation);
   const mainRef = useRef<HTMLElement>(null);
-  const navigateTab = useCallback((tab: string, destination?: SectionDestination, focusContent = true) => {
-    const href = supplierSectionHref(tab, destination);
+  const navigateTab = useCallback((tab: string, destination?: SectionDestination, focusContent = true, productId?: string) => {
+    const href = supplierSectionHref(tab, destination, productId);
     if (href !== window.location.pathname + window.location.search) {
-      window.history.pushState(window.history.state, '', href);
+      pushPanelLocation('supplier', href, window.history.state);
     }
     setLocation(readSupplierLocation());
     if (focusContent) {
@@ -76,8 +76,9 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
   }, []);
   useEffect(() => {
     const syncLocation = () => {
-      setLocation(readSupplierLocation());
-      window.requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
+      const currentLocation = readSupplierLocation();
+      setLocation(currentLocation);
+      if (!currentLocation.productId) window.requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
     };
     window.addEventListener('popstate', syncLocation);
     return () => window.removeEventListener('popstate', syncLocation);
@@ -96,11 +97,15 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
     supplierApi.getNotifications().then((res) => setUnreadNotifCount(res.unreadCount)).catch(() => {});
   }, []);
   useEffect(() => { refreshUnreadNotifCount(); }, [refreshUnreadNotifCount]);
-  const [reviewedContractVersion, setReviewedContractVersion] = useState<number | null>(null);
+  const [reviewedContract, setReviewedContract] = useState<ContractRevision | null>(null);
   const [contractSaving, setContractSaving] = useState(false);
-  useEffect(() => { setReviewedContractVersion(null); }, [supplierSession?.token]);
+  const [readingContract, setReadingContract] = useState(false);
+  const [contractNeedsRefresh, setContractNeedsRefresh] = useState(false);
+  useEffect(() => { setReviewedContract(null); }, [supplierSession?.token]);
   const latestContractVersion = platformSettings.contracts?.supplierContractVersion || 0;
-  const contractChecked = reviewedContractVersion === latestContractVersion;
+  const contractText = platformSettings.contracts?.supplierContractText ?? '';
+  const contractAvailable = !contractNeedsRefresh && Boolean(contractText.trim());
+  const contractChecked = contractAvailable && reviewedContract?.version === latestContractVersion && reviewedContract.text === contractText;
   const signedContractVersion = supplierSession?.signedContractVersion ?? 0;
   const canAcceptContract = supplierSession?.permissions?.includes('supplier.manage') ?? false;
   // Live parity (SupplierDashboardView-MERGED.js header, both occurrences): the header shows
@@ -108,6 +113,18 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
   // Cast: the flag rides on the session object at runtime (see AuthContext) but is not yet
   // declared on the SupplierSession type; drop the cast once the type field lands.
   const showContractModal = !!supplierSession && canAcceptContract && latestContractVersion > 0 && signedContractVersion < latestContractVersion;
+  async function refreshContract() {
+    setReadingContract(true);
+    try {
+      updateContracts(await contractApi.supplierContract());
+      setContractNeedsRefresh(false);
+      info('متن تازهٔ قرارداد بارگذاری شد. آن را بخوان و دوباره تأیید کن.');
+    } catch {
+      error('دریافت متن تازهٔ قرارداد انجام نشد. دوباره تلاش کن.');
+    } finally {
+      setReadingContract(false);
+    }
+  }
   const acceptContract = async () => {
     if (!contractChecked || !supplierSession || contractSaving) return;
     setContractSaving(true);
@@ -117,15 +134,9 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
       success(`نسخهٔ ${toPersianDigits(acceptedVersion)} قرارداد تأیید و ثبت شد.`);
     } catch (cause: unknown) {
       if (cause instanceof ApiError && cause.status === 409 && cause.body?.code === 'contract_version_changed') {
-        setReviewedContractVersion(null);
-        try {
-          const contracts = await apiRequest<{ supplierContractVersion: number; supplierContractText: string }>('/platform/contracts', { method: 'GET' });
-          if (!Number.isInteger(contracts.supplierContractVersion) || !contracts.supplierContractText?.trim()) throw new Error('Contract version or text missing');
-          updateContracts(contracts);
-          info('متن تازهٔ قرارداد بارگذاری شد. آن را بخوان و دوباره تأیید کن.');
-        } catch {
-          error('دریافت متن تازهٔ قرارداد انجام نشد. برای دیدن نسخهٔ جدید صفحه را تازه کن.');
-        }
+        setReviewedContract(null);
+        setContractNeedsRefresh(true);
+        await refreshContract();
       } else {
         error(cause instanceof Error ? cause.message : 'ثبت تأیید قرارداد انجام نشد.');
       }
@@ -167,14 +178,19 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
   useEffect(() => { if (visibleTab === 'products') refreshUnreadNotifCount(); }, [visibleTab, refreshUnreadNotifCount]);
   const handleSelectNotifProposal = useCallback((proposalId: string) => {
     setIsNotifOpen(false);
-    navigateTab('products');
+    navigateTab('products', 'proposals', false);
     setFocusProposalId(proposalId);
+  }, [navigateTab]);
+  const openApprovedProduct = useCallback((productId: string) => {
+    setIsNotifOpen(false);
+    setFocusProposalId(null);
+    navigateTab('products', undefined, false, productId);
   }, [navigateTab]);
 
   return (
     <SupplierAuthGuard onBackToCustomerSite={onBackToCustomerSite}>
       <PanelWorkspace id="supplier" label="تأمین‌کننده" name={supplierSession?.companyName || 'پنل تأمین‌کننده'}
-        title={activeTabLabel} current={visibleTab} groups={navigation} href={supplierSectionHref} onNavigate={navigateTab}
+        title={activeTabLabel} current={visibleTab} home={panelHome} groups={navigation} href={supplierSectionHref} onNavigate={navigateTab}
         onBackToSite={onBackToCustomerSite} onLogout={logout} unreadCount={unreadNotifCount} formatCount={toPersianDigits}
         onOpenNotifications={() => setIsNotifOpen(true)} mainRef={mainRef}
         modal={showContractModal ? (
@@ -183,11 +199,17 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
           <p id="supplier-contract-description" className="mt-2 text-sm leading-7 text-slate-700">
             برای ادامهٔ کار، نسخهٔ {toPersianDigits(latestContractVersion)} قرارداد را بخوان و تأیید کن.
           </p>
-          <div role="region" aria-label="متن قرارداد" tabIndex={0} className="my-4 max-h-56 overflow-y-auto overscroll-contain whitespace-pre-line rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm leading-7 text-slate-800 focus-visible:outline-2 focus-visible:outline-brand">
-            {platformSettings.contracts?.supplierContractText}
-          </div>
+          {contractAvailable ? (
+            <div role="region" aria-label="متن قرارداد" tabIndex={0} className="my-4 max-h-56 overflow-y-auto overscroll-contain whitespace-pre-line rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm leading-7 text-slate-800 focus-visible:outline-2 focus-visible:outline-brand">
+              {contractText}
+            </div>
+          ) : (
+            <button type="button" className="my-4 min-h-11 rounded-xl border border-slate-200 px-3 text-sm font-bold text-brand-deep disabled:opacity-50" disabled={readingContract || contractSaving} onClick={() => void refreshContract()}>
+              {readingContract ? 'در حال دریافت متن قرارداد…' : 'دریافت متن قرارداد'}
+            </button>
+          )}
           <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-800 focus-within:outline-2 focus-within:outline-brand">
-            <input type="checkbox" checked={contractChecked} disabled={contractSaving} onChange={event => setReviewedContractVersion(event.target.checked ? latestContractVersion : null)} className="size-4 shrink-0 accent-brand-deep" />
+            <input type="checkbox" checked={contractChecked} disabled={contractSaving || !contractAvailable} onChange={event => setReviewedContract(event.target.checked ? { version: latestContractVersion, text: contractText } : null)} className="size-4 shrink-0 accent-brand-deep" />
             متن تازهٔ قرارداد را خواندم و قبول دارم.
           </label>
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -210,7 +232,18 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
             )}
             {visibleTab === 'overview' && <SupplierOverviewTab onNavigateTab={navigateTab} sectionHref={supplierSectionHref} />}
             {visibleTab === 'orders' && <SupplierOrdersTab key={tabDestination ?? 'all'} initialFilter={tabDestination === 'ready' || tabDestination === 'overdue' ? tabDestination : 'all'} />}
-            {visibleTab === 'products' && <SupplierProductsTab key={tabDestination ?? 'catalog'} openProposal={tabDestination === 'propose'} showProposals={tabDestination === 'proposals'} onPrepareShipment={canManageShipments ? (id) => { setWorkflowProductId(id); navigateTab('inbound', 'prepare'); } : undefined} focusProposalId={focusProposalId} onFocusConsumed={() => setFocusProposalId(null)} />}
+            {visibleTab === 'products' && <SupplierProductsTab
+              key={location.productId ? `product:${location.productId}` : tabDestination ?? 'catalog'}
+              openProposal={tabDestination === 'propose'}
+              showProposals={tabDestination === 'proposals'}
+              onProposalSubmitted={tabDestination === 'proposals' ? undefined : () => navigateTab('products', 'proposals')}
+              onOpenWarehouses={canManageShipments ? () => navigateTab('my-warehouses') : undefined}
+              onPrepareShipment={canManageShipments ? (id) => { setWorkflowProductId(id); navigateTab('inbound', 'prepare'); } : undefined}
+              focusProposalId={focusProposalId}
+              onFocusConsumed={() => setFocusProposalId(null)}
+              focusProductId={location.productId}
+              onOpenProduct={openApprovedProduct}
+            />}
             {visibleTab === 'inventory' && <SupplierInventoryTab />}
             {(visibleTab === 'inbound' || (warehouseFromCarton && retainCarton)) && <div hidden={visibleTab !== 'inbound'}><SupplierInboundFlowTab
               key={supplierSession?.supplierId}
@@ -221,6 +254,10 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
               onStageChange={handleShipmentStage}
               onProductConsumed={consumeWorkflowProduct}
               onOpenWarehouses={() => {
+                if (shipmentStage === 'products') {
+                  navigateTab('my-warehouses');
+                  return;
+                }
                 setRetainCarton(true);
                 navigateTab('my-warehouses', 'carton-source');
               }}
@@ -252,6 +289,7 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
         isOpen={isNotifOpen}
         onClose={() => setIsNotifOpen(false)}
         onSelectProposal={handleSelectNotifProposal}
+        onSelectProduct={canManageProducts ? openApprovedProduct : undefined}
         onUnreadCountChange={setUnreadNotifCount}
       />
     </SupplierAuthGuard>

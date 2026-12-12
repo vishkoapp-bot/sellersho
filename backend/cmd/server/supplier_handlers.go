@@ -22,20 +22,14 @@ import (
 
 type SupplierHandlers struct {
 	supplierRepo                  *repository.SupplierRepository
-	capabilityRepo                *repository.CapabilityRepository
 	pricingRepo                   *repository.PricingRepository
 	tapinRepo                     *repository.TapinRepository
 	networkVolumeIncentiveEnabled bool
 }
 
-func NewSupplierHandlers(supplierRepo *repository.SupplierRepository, _ *auth.JWTService, networkVolumeIncentiveEnabled bool, capabilityRepos ...*repository.CapabilityRepository) *SupplierHandlers {
-	var capabilityRepo *repository.CapabilityRepository
-	if len(capabilityRepos) > 0 {
-		capabilityRepo = capabilityRepos[0]
-	}
+func NewSupplierHandlers(supplierRepo *repository.SupplierRepository, _ *auth.JWTService, networkVolumeIncentiveEnabled bool) *SupplierHandlers {
 	return &SupplierHandlers{
 		supplierRepo:                  supplierRepo,
-		capabilityRepo:                capabilityRepo,
 		networkVolumeIncentiveEnabled: networkVolumeIncentiveEnabled,
 	}
 }
@@ -61,11 +55,12 @@ func (h *SupplierHandlers) WithTapinRepository(tapinRepo *repository.TapinReposi
 func (h *SupplierHandlers) HandleRegister(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	var req struct {
-		CompanyName   string `json:"company_name"`
-		ContactPerson string `json:"contact_person"`
-		Phone         string `json:"phone"`
-		Email         string `json:"email"`
-		WarehouseCity string `json:"warehouse_city"`
+		CompanyName             string `json:"company_name"`
+		ContactPerson           string `json:"contact_person"`
+		Phone                   string `json:"phone"`
+		Email                   string `json:"email"`
+		WarehouseCity           string `json:"warehouse_city"`
+		AcceptedContractVersion *int   `json:"accepted_contract_version"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
@@ -83,24 +78,34 @@ func (h *SupplierHandlers) HandleRegister(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	user, supplier, err := h.supplierRepo.RegisterSupplier(
-		r.Context(), strings.TrimSpace(req.CompanyName), req.ContactPerson, uuid.NewString(), "", req.Phone, req.Email, req.WarehouseCity,
+	acceptedVersion := 2 // Compatibility for signups sent by the original version-2 form.
+	if req.AcceptedContractVersion != nil {
+		acceptedVersion = *req.AcceptedContractVersion
+	}
+	if acceptedVersion < 1 {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "نسخهٔ قرارداد را مشخص کنید."})
+		return
+	}
+	_, supplier, err := h.supplierRepo.RegisterSupplierWithContract(
+		r.Context(), strings.TrimSpace(req.CompanyName), req.ContactPerson, uuid.NewString(), req.Phone, req.Email, req.WarehouseCity, acceptedVersion,
 	)
 	if err != nil {
+		if errors.Is(err, repository.ErrSupplierContractVersionChanged) {
+			t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "contract_version_changed", "error": "متن جدید قرارداد را بخوانید و دوباره تأیید کنید."})
+			return
+		}
 		if errors.Is(err, repository.ErrInvalidSupplierPhone) {
 			http.Error(w, `{"error":"phone must be a valid Iranian mobile (09xxxxxxxxx)"}`, http.StatusBadRequest)
 			return
 		}
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		if errors.Is(err, repository.ErrSupplierMobileTaken) {
+			http.Error(w, `{"error":"این شماره موبایل قبلاً ثبت شده است. وارد شوید یا شمارهٔ دیگری بزنید."}`, http.StatusConflict)
+			return
+		}
+		writeInternalError(w, err)
 		return
 	}
 
-	if h.capabilityRepo != nil {
-		if err := h.capabilityRepo.Grant(r.Context(), user.ID, "supplier", "supplier_registration", supplier.ID, nil); err != nil {
-			writeInternalError(w, err)
-			return
-		}
-	}
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"success":    true,
@@ -624,6 +629,10 @@ func (h *SupplierHandlers) HandleRequestWarranty(w http.ResponseWriter, r *http.
 	}
 	id, err := h.supplierRepo.RequestWarrantyProperty(r.Context(), getSupplierIDFromContext(r, h.supplierRepo), req.ProductID, req.Name, req.Description, req.Images)
 	if err != nil {
+		if errors.Is(err, repository.ErrWarrantyProductForbidden) {
+			http.Error(w, `{"error":"product_not_owned_by_supplier"}`, http.StatusForbidden)
+			return
+		}
 		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err), 400)
 		return
 	}

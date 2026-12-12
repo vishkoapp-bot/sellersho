@@ -1,4 +1,4 @@
-import { ApiError, apiRequest } from './apiClient';
+import { API_ERROR_MESSAGE_FA, ApiError, apiRequest } from './apiClient';
 import { VariantEditConflict, type VariantEditPreview, type VariantField } from '../utils/variantWorkspace';
 
 export interface SupplierVariantWorkRow {
@@ -98,7 +98,7 @@ function localizedVariantWriteError(cause: unknown): never {
     throw new VariantEditConflict('درخواست تغییر قیمت رد شده است. وضعیت آن را در بخش قیمت‌ها بررسی کنید.');
   }
   if (cause instanceof ApiError && cause.status === 409 && cause.body?.error === 'stock_below_held') {
-    throw new Error('موجودی واردشده کمتر از تعداد نگهداری‌شده در محل‌های دیگر است.');
+    throw new Error(API_ERROR_MESSAGE_FA.stock_below_held);
   }
   if (cause instanceof ApiError && cause.status === 403) throw new Error('برای تغییر این تنوع دسترسی ندارید.');
   throw cause;

@@ -63,6 +63,37 @@ func seedJobOrders(t *testing.T, db *sql.DB, f jobFixture, start, n int) {
 	jobExec(t, db, `INSERT INTO order_items(id,order_id,product_id,quantity,wholesale_cost,platform_fee,seller_margin,final_unit_price) SELECT md5($1||g::text)::uuid,$1||g::text,$2,1,1000,0,1000,2000 FROM generate_series($3::int,$4::int)g`, f.prefix, f.product, start, start+n-1)
 }
 
+func TestJobsExpiredFailedPaymentReleasesInventoryHold(t *testing.T) {
+	db := jobDB(t)
+	f := seedJobFixture(t, db)
+	seedJobOrders(t, db, f, 1, 1)
+	orderID := f.prefix + "1"
+	jobExec(t, db, `UPDATE orders SET payment_status='failed' WHERE id=$1`, orderID)
+	cache := &repository.RedisClient{Client: testredis.Open(t, os.Getenv("SELLERSHO_TEST_REDIS_URL"), os.Getenv("SELLERSHO_TEST_REDIS_TOKEN"))}
+	ctx := context.Background()
+	if err := cache.HoldInventoryUntil(ctx, orderID, f.product, "", 1, 10000, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := cache.ReleaseOrderInventory(ctx, orderID, repository.InventoryHoldRef{ProductID: f.product}); err != nil {
+			t.Error(err)
+		}
+	})
+	worker := NewBackgroundWorker(db)
+	worker.SetOrderRepository(repository.NewOrderRepository(db))
+	worker.SetRedisClient(cache)
+	if _, err := worker.expireOrders(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := db.QueryRow(`SELECT status FROM orders WHERE id=$1`, orderID).Scan(&status); err != nil || status != "cancelled" {
+		t.Fatalf("failed order did not expire: status=%q err=%v", status, err)
+	}
+	if held, err := cache.HasInventoryHold(ctx, orderID, f.product, "", 1); err != nil || held {
+		t.Fatalf("expired order retained its reservation: held=%v err=%v", held, err)
+	}
+}
+
 func TestJobsBurstSustainedTwoWorkersSlowIsolationAndHTTP(t *testing.T) {
 	db := jobDB(t)
 	f := seedJobFixture(t, db)

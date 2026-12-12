@@ -223,19 +223,31 @@ const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
   },
 ];
 
+/**
+ * Finance fixtures are intentionally limited to mock mode. Keeping this
+ * policy in one small helper prevents realistic-looking sample payouts,
+ * disputes, adjustments, or audit entries from appearing in production
+ * before the API has returned real data.
+ */
+export function seedFinanceState<T>(mockMode: boolean, fixtures: readonly T[]): T[] {
+  return mockMode ? [...fixtures] : [];
+}
+
 export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { currentUser, authToken } = useAuth();
   const pricingCapabilities = currentUser?.capabilities ?? (currentUser ? [currentUser.role] : []);
   const canReadSellerPricing = pricingCapabilities.some((capability) => ['seller', 'admin', 'super_admin'].includes(capability));
   const [balance, setBalance] = useState<number>(0);
-  const [payoutRequests, setPayoutRequests] = useState<PayoutRequest[]>(INITIAL_PAYOUT_REQUESTS);
-  const [adjustmentRecords, setAdjustmentRecords] = useState<AdjustmentRecord[]>(INITIAL_ADJUSTMENTS);
-  const [disputes, setDisputes] = useState<DisputeRecord[]>(INITIAL_DISPUTES);
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
-  const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(INITIAL_PLATFORM_SETTINGS);
+  const [payoutRequests, setPayoutRequests] = useState<PayoutRequest[]>(() => seedFinanceState(isMockMode(), INITIAL_PAYOUT_REQUESTS));
+  const [adjustmentRecords, setAdjustmentRecords] = useState<AdjustmentRecord[]>(() => seedFinanceState(isMockMode(), INITIAL_ADJUSTMENTS));
+  const [disputes, setDisputes] = useState<DisputeRecord[]>(() => seedFinanceState(isMockMode(), INITIAL_DISPUTES));
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() => seedFinanceState(isMockMode(), INITIAL_AUDIT_LOGS));
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(() => isMockMode() ? INITIAL_PLATFORM_SETTINGS : {
+    ...INITIAL_PLATFORM_SETTINGS,
+    contracts: { ...INITIAL_PLATFORM_SETTINGS.contracts, sellerContractText: '', supplierContractText: '' },
+  });
 
-  // Contracts come from the server (GET /platform/contracts); the INITIAL
-  // values are only a fallback when the request fails or mock mode is on.
+  // Only enable consent after fetching each contract's text and version from the server.
   useEffect(() => {
     if (isMockMode()) return;
     apiRequest<{ sellerContractText?: string; sellerContractVersion?: number; supplierContractText?: string; supplierContractVersion?: number }>('/platform/contracts', { method: 'GET' })
@@ -243,10 +255,12 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
         ...prev,
         contracts: {
           ...prev.contracts,
-          ...(c.sellerContractText ? { sellerContractText: c.sellerContractText } : {}),
-          ...(typeof c.sellerContractVersion === 'number' ? { sellerContractVersion: c.sellerContractVersion } : {}),
-          ...(c.supplierContractText ? { supplierContractText: c.supplierContractText } : {}),
-          ...(typeof c.supplierContractVersion === 'number' ? { supplierContractVersion: c.supplierContractVersion } : {}),
+          ...(typeof c.sellerContractText === 'string' && typeof c.sellerContractVersion === 'number' &&
+            Number.isInteger(c.sellerContractVersion) && c.sellerContractVersion >= 0
+            ? { sellerContractText: c.sellerContractText, sellerContractVersion: c.sellerContractVersion } : {}),
+          ...(typeof c.supplierContractText === 'string' && typeof c.supplierContractVersion === 'number' &&
+            Number.isInteger(c.supplierContractVersion) && c.supplierContractVersion > 0
+            ? { supplierContractText: c.supplierContractText, supplierContractVersion: c.supplierContractVersion } : {}),
         },
       })))
       .catch(() => {});

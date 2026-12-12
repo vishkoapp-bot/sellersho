@@ -442,6 +442,14 @@ type SupplierShipment struct {
 	SupplierNotes    *string         `json:"supplierNotes,omitempty" db:"supplier_notes"`
 	CreatedAt        time.Time       `json:"createdAt" db:"created_at"`
 	UpdatedAt        time.Time       `json:"updatedAt" db:"updated_at"`
+
+	OriginWarehouses       []SupplierOrderOriginWarehouse `json:"originWarehouses,omitempty"`
+	TapinRegistrationState string                         `json:"-"`
+}
+
+type SupplierOrderOriginWarehouse struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // SupplierShipmentAuditLog tracks privacy access and status changes

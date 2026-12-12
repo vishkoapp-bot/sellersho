@@ -72,12 +72,12 @@ export function WarehouseOverviewTab({ onNavigateTab }: { onNavigateTab: (sectio
           { title: 'ورود کالا به انبار', steps: receivingStages, action: 'دریافت محموله', section: 'receive', Icon: Warehouse },
           { title: 'آماده‌سازی سفارش', steps: shippingStages, action: 'جمع‌آوری اقلام سفارش', section: 'picking', Icon: Send },
         ] as const).map(({ title, steps, action, section, Icon }) => (
-          <div key={section} className="flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+          <div key={section} className="panel-surface flex min-w-0 flex-col p-4 sm:p-5">
             <div className="flex items-center gap-2.5">
               <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-deep"><Icon aria-hidden="true" className="size-5" /></span>
               <h2 className="text-base font-extrabold text-slate-900">{title}</h2>
             </div>
-            <ol className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-xs leading-6 text-slate-700">
+            <ol className="mb-3 mt-2 flex flex-wrap gap-x-2 gap-y-1 text-sm leading-6 text-slate-700">
               {steps.map((step, index) => (
                 <li key={step.section} className="inline-flex items-center gap-1">
                   {index > 0 && <ChevronLeft aria-hidden="true" className="size-3.5 text-slate-500" />}{step.label}
@@ -85,7 +85,7 @@ export function WarehouseOverviewTab({ onNavigateTab }: { onNavigateTab: (sectio
               ))}
             </ol>
             <a href={warehouseSectionHref(section)} onClick={event => followWarehouseLink(event, () => onNavigateTab(section))}
-              className="mt-3 inline-flex min-h-11 items-center justify-between gap-2 rounded-xl bg-brand-soft px-3 text-sm font-bold text-brand-deep hover:bg-brand-border focus-visible:outline-2 focus-visible:outline-brand">
+              className="mt-auto inline-flex min-h-11 items-center justify-between gap-2 rounded-lg bg-brand-soft px-3 text-sm font-bold text-brand-deep hover:bg-brand-border">
               {action}<ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
             </a>
           </div>
@@ -97,7 +97,7 @@ export function WarehouseOverviewTab({ onNavigateTab }: { onNavigateTab: (sectio
       }))} loading={!data} error={data?.failed ? 'دریافت بخشی از اطلاعات انبار انجام نشد.' : undefined}
         retry={() => setAttempt(value => value + 1)} />
 
-      <details className="group rounded-2xl border border-slate-200 bg-white px-4 py-1 sm:px-5">
+      <details className="panel-surface group px-4 py-1 sm:px-5">
         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg font-bold text-slate-900 focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
           <Boxes aria-hidden="true" className="size-5 shrink-0 text-brand-deep" />
           <span className="flex-1">ظرفیت و گردش موجودی</span>

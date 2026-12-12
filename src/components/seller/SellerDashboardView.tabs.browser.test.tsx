@@ -153,6 +153,11 @@ test('the appearance preview uses device breakpoints and reflects the unsaved dr
     await frame.click(`${item} a.product-title-link`);
     assert.equal(new URL(page.url()).searchParams.get('tab'), 'template');
 
+    await page.click('button[aria-label="ویرایش نوار اطلاع‌رسانی"]');
+    await page.locator('::-p-aria([name="متن اطلاع‌رسانی"][role="textbox"])').fill('پیام تازه فروشگاه');
+    await frame.waitForSelector('[data-testid="store-announcement"]', { visible: true });
+    assert.equal(await frame.$eval('[data-testid="store-announcement"]', node => node.textContent), 'پیام تازه فروشگاه');
+
     await page.click('button[role="switch"][aria-label*="همه کالاها"]');
     await frame.waitForSelector('.fashion-product-grid', { hidden: true });
     assert.ok(await page.$('#seller-page-title'));
@@ -170,4 +175,22 @@ test('renewed seller contract is accepted in the shared keyboard-accessible dial
     await page.keyboard.press('Enter');
     await page.waitForSelector(modal, { hidden: true });
     await page.waitForSelector('#seller-main', { visible: true });
+  }));
+
+test('seller renewal reloads the newly published text and requires fresh consent', () =>
+  visit('/seller?seller&renew-contract', 390, async page => {
+    const modal = 'dialog[open][aria-labelledby="seller-renew-contract-title"]';
+    const approval = `${modal} input[type="checkbox"]`;
+    const submit = `${modal} button[type="submit"]`;
+    const terms = `${modal} [aria-label="متن قرارداد همکاری"]`;
+    await page.waitForSelector(terms, { visible: true });
+    await page.click(approval);
+    await page.evaluate(() => { (window as any).batch8Fixture.activeSellerContractVersion = 3; });
+    await page.click(submit);
+    await page.waitForFunction(selector => document.querySelector(selector)?.textContent?.includes('متن تازه قرارداد ویترین'), { timeout: 5000 }, terms);
+    assert.equal(await page.$eval(approval, input => (input as HTMLInputElement).checked), false);
+    assert.equal(await page.$eval(submit, button => (button as HTMLButtonElement).disabled), true);
+    await page.click(approval);
+    await page.click(submit);
+    await page.waitForSelector(modal, { hidden: true });
   }));

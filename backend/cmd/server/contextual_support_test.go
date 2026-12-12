@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -147,4 +149,87 @@ func TestContextualSupportOwnershipAndStaffReply(t *testing.T) {
 	if !strings.Contains(resolved.Body.String(), `"status":"resolved"`) {
 		t.Fatalf("staff resolution missing from requester inbox: %s", resolved.Body.String())
 	}
+}
+
+func TestAdminSupportTicketListAndThreadPagination(t *testing.T) {
+	db := setupTestPostgresDB(t)
+	suffix := uuid.NewString()[:8]
+	old, finance, newest := "ticket-a-"+suffix, "ticket-b-"+suffix, "ticket-c-"+suffix
+	for _, fixture := range []struct{ id, status, section string }{
+		{old, "pending", ""}, {finance, "open", "finance"}, {newest, "open", ""},
+	} {
+		if _, err := db.Exec(`INSERT INTO support_tickets(id,requester_role,subject,status,section,created_at,related_order_number) VALUES ($1,'seller','پیگیری',$2,$3,'2026-11-20T09:00:00Z',$4)`, fixture.id, fixture.status, fixture.section, "SH-"+suffix); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM support_tickets WHERE id IN ($1,$2,$3)`, old, finance, newest) })
+	for index, body := range []string{"first message", "internal note", "latest reply"} {
+		if _, err := db.Exec(`INSERT INTO support_ticket_messages(ticket_id,body,is_internal,created_at) VALUES($1,$2,$3,'2026-11-20T09:00:00Z'::timestamptz + ($4::int * interval '1 second'))`, finance, body, body == "internal note", index); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type page struct {
+		Tickets  []struct{ ID string } `json:"tickets"`
+		Messages []struct {
+			Body       string `json:"body"`
+			IsInternal bool   `json:"isInternal"`
+		} `json:"messages"`
+		NextCursor string `json:"nextCursor"`
+		HasMore    bool   `json:"hasMore"`
+	}
+	get := func(path, role, ticketID string, status int) page {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r = r.WithContext(context.WithValue(r.Context(), userClaimsKey, &auth.UserClaims{Capabilities: []string{role}}))
+		w := httptest.NewRecorder()
+		if ticketID == "" {
+			handleT01AdminSupportTickets(w, r, db)
+		} else {
+			handleAdminSupportTicket(w, r, db, ticketID)
+		}
+		if w.Code != status {
+			t.Fatalf("GET %s as %s: %d, expected %d", path, role, w.Code, status)
+		}
+		var result page
+		if status == 200 {
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return result
+	}
+	ids := func(result page) []string {
+		var values []string
+		for _, item := range result.Tickets {
+			values = append(values, item.ID)
+		}
+		return values
+	}
+	list := "/api/v1/admin/support/tickets?query=SH-" + suffix + "&status=open&limit=1"
+	first := get(list, "support_specialist", "", 200)
+	if !slices.Equal(ids(first), []string{newest}) || !first.HasMore || first.NextCursor == "" {
+		t.Fatalf("incorrect first filtered support page: %+v", first)
+	}
+	second := get(list+"&cursor="+url.QueryEscape(first.NextCursor), "support_specialist", "", 200)
+	if !slices.Equal(ids(second), []string{finance}) || second.HasMore {
+		t.Fatalf("incorrect second filtered support page: %+v", second)
+	}
+	financePage := get(list, "finance_specialist", "", 200)
+	if !slices.Equal(ids(financePage), []string{finance}) || financePage.HasMore {
+		t.Fatalf("finance scope escaped or reported an unseen page: %+v", financePage)
+	}
+	get(list+"&cursor=bad", "support_specialist", "", 400)
+	get("/api/v1/admin/support/tickets?status=unknown", "support_specialist", "", 400)
+
+	thread := "/api/v1/admin/tickets/" + finance + "?limit=2"
+	latest := get(thread, "finance_specialist", finance, 200)
+	if len(latest.Messages) != 2 || latest.Messages[0].Body != "internal note" || !latest.Messages[0].IsInternal || latest.Messages[1].Body != "latest reply" || !latest.HasMore || latest.NextCursor == "" {
+		t.Fatalf("wrong bounded thread: %+v", latest)
+	}
+	prior := get(thread+"&cursor="+url.QueryEscape(latest.NextCursor), "finance_specialist", finance, 200)
+	if len(prior.Messages) != 1 || prior.Messages[0].Body != "first message" || prior.HasMore {
+		t.Fatalf("wrong earlier thread page: %+v", prior)
+	}
+	get(thread+"&cursor=bad", "finance_specialist", finance, 400)
+	get("/api/v1/admin/tickets/"+newest+"?cursor="+url.QueryEscape(latest.NextCursor), "finance_specialist", newest, 404)
 }

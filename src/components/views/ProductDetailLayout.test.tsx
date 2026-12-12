@@ -75,11 +75,17 @@ test('central PDP shows an accessible mobile purchase shortcut with a live subto
 });
 
 test('central PDP follows the linked model and reflects new selection, price, and quantity limits', async () => {
-  await visit('/product/batch8-product-0?pdp-flow&spnc=PDP-FOREST', 390, async page => {
+  await visit('/product/batch8-product-0?pdp-flow&spnc=PDP-FOREST&utm_source=qr#details', 390, async page => {
     await page.waitForSelector('.central-pdp-options button[aria-pressed="true"]');
     assert.equal(await page.$eval('.central-pdp-options button[aria-pressed="true"]', node => node.textContent?.trim()), 'سبز');
     assert.equal(await page.$eval('.central-pdp-subtotal strong', node => node.textContent?.trim()), '۱۵۰٬۰۰۰ تومان');
+    const historyLength = await page.evaluate(() => history.length);
     await clickText(page, 'سنگی', '.central-pdp-options button');
+    const updatedAddress = new URL(page.url());
+    assert.equal(updatedAddress.searchParams.get('spnc'), 'PDP-STONE');
+    assert.equal(updatedAddress.searchParams.get('utm_source'), 'qr');
+    assert.equal(updatedAddress.hash, '#details');
+    assert.equal(await page.evaluate(() => history.length), historyLength);
     assert.equal(await page.$eval('.central-pdp-subtotal strong', node => node.textContent?.trim()), '۲۰۰٬۰۰۰ تومان');
     assert.equal(await page.$eval('button[aria-label="کاهش تعداد"]', button => (button as HTMLButtonElement).disabled), true);
 
@@ -108,6 +114,38 @@ test('central PDP shows unavailable stock without offering checkout actions', as
   });
 });
 
+test('variant selection creates a public numeric link that reopens the same model', async () => {
+  const selector = '[data-testid="variant-selector"] button';
+  const selected = `${selector}[aria-pressed="true"]`;
+  let variantAddress = '';
+  await visit('/product/batch8-product-0?pdp-flow&product-links&variant-numbers&utm_source=qr#details', 390, async page => {
+    await page.waitForSelector(selected);
+    assert.equal(await page.$eval(selected, node => node.textContent?.trim()), 'سنگی');
+    await clickText(page, 'سبز', selector);
+    const url = new URL(await page.evaluate(() => location.href));
+    assert.equal(url.searchParams.get('spnc'), '20000002');
+    assert.equal(url.searchParams.get('utm_source'), 'qr');
+    assert.equal(url.hash, '#details');
+    assert.match(url.pathname, /^\/product\/spn-10000001\//);
+    variantAddress = url.pathname + url.search + url.hash;
+
+    await page.evaluate(`Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: async ({ url }) => document.body.setAttribute('data-shared-address', url ?? ''),
+    })`);
+    await page.click('button[aria-label="اشتراک‌گذاری"]');
+    const shared = await page.$eval('body', node => node.getAttribute('data-shared-address'));
+    assert.equal(shared, url.origin + url.pathname + '?spnc=20000002');
+  });
+  for (const address of [variantAddress, variantAddress.replace('spnc=20000002', 'spnc=PDP-FOREST')]) {
+    await visit(address, 390, async page => {
+      await page.waitForSelector(selected);
+      assert.equal(await page.$eval(selected, node => node.textContent?.trim()), 'سبز');
+      assert.equal(await page.$eval('.central-pdp-subtotal strong', node => node.textContent?.trim()), '۱۵۰٬۰۰۰ تومان');
+    });
+  }
+});
+
 test('central PDP shows the purchase section beside the gallery on desktop', async () => {
   await visit('/product/batch8-product-0', 1280, async page => {
     await page.waitForSelector('.central-pdp-purchase', { visible: true });
@@ -119,6 +157,18 @@ test('central PDP shows the purchase section beside the gallery on desktop', asy
     });
     assert.ok(geometry.galleryLeft > geometry.buyRight && geometry.detailsTop > geometry.buyBottom);
     assert.equal(await page.evaluate(() => Boolean(document.querySelector('.central-pdp-mobile-buy')?.getClientRects().length)), false);
+  });
+});
+
+test('central PDP keeps purchase options beside the image at tablet width', async () => {
+  await visit('/product/batch8-product-0?pdp-flow', 768, async page => {
+    await page.waitForSelector('.central-pdp-options', { visible: true });
+    const geometry = await page.evaluate(() => {
+      const gallery = document.querySelector('.central-pdp-gallery')!.getBoundingClientRect();
+      const buy = document.querySelector('.central-pdp-purchase')!.getBoundingClientRect();
+      return { sameRow: gallery.top === buy.top, fits: buy.right < gallery.left, width: document.documentElement.scrollWidth };
+    });
+    assert.deepEqual(geometry, { sameRow: true, fits: true, width: 768 });
   });
 });
 
@@ -173,15 +223,23 @@ for (const scope of ['/store/batch-eight-store']) {
   });
 }
 
-test('add-to-cart toast stays above the open drawer totals', async () => {
+test('mobile add-to-cart toast leaves the open drawer close button tappable', async () => {
   await visit('/product/batch8-product-0', 390, async page => {
     await clickText(page, 'افزودن به سبد');
     await waitText(page, 'به سبد خرید افزوده شد');
     await clickText(page, 'مشاهدهٔ سبد خرید');
     await page.waitForSelector('[data-toast-stack]', { visible: true });
     await page.waitForFunction(() => ['جمع کالاها', 'مبلغ قابل پرداخت'].some(copy => document.body.innerText.includes(copy)));
-    const toast = await page.waitForSelector('.fixed.top-4.z-\\[10000\\]', { visible: true });
-    assert.ok(toast);
-    assert.ok(await toast.evaluate(node => !node.className.includes('bottom-')));
+    const close = 'button[aria-label="بستن سبد خرید"]';
+    await page.waitForSelector(close, { visible: true });
+    await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('[data-checkout-scope]')!).opacity) === 1);
+    assert.ok(await page.$eval(close, button => {
+      const bounds = button.getBoundingClientRect();
+      const toast = document.querySelector('.toast-message')!.getBoundingClientRect();
+      return toast.top >= bounds.bottom &&
+        button.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
+    }));
+    await page.tap(close);
+    await page.waitForSelector('#cart-drawer-title', { hidden: true });
   });
 });

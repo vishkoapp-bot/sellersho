@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/drup/platform/internal/pricing"
+	"io"
 	"net/http"
+	"strings"
 )
 
 // Team 01 (Phase 2, live parity): admin settings family, non-pricing
@@ -287,12 +289,84 @@ func t01ContractsSettingsFields() []t01SettingField {
 func handleT01AdminSettingsContracts(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	switch r.Method {
 	case http.MethodGet:
-		t01SettingsGet(w, r, db, t01ContractsSettingsFields())
+		handleT01PlatformContracts(w, r, db)
+	case http.MethodPost:
+		handleAdminPublishContract(w, r, db)
 	case http.MethodPut, http.MethodPatch:
 		t01SettingsPut(w, r, db, t01ContractsSettingsFields())
 	default:
 		writeMethodNotAllowed(w)
 	}
+}
+
+func handleAdminPublishContract(w http.ResponseWriter, r *http.Request, db *sql.DB) {
+	if t01DBNil(w, db) {
+		return
+	}
+	var input struct {
+		Party           string `json:"party"`
+		ExpectedVersion int    `json:"expectedVersion"`
+		Text            string `json:"text"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "اطلاعات قرارداد معتبر نیست."})
+		return
+	}
+	input.Text = strings.TrimSpace(input.Text)
+	if input.ExpectedVersion < 1 || input.Text == "" {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "متن قرارداد و شمارهٔ نسخهٔ فعلی لازم است."})
+		return
+	}
+	var textColumn, versionColumn string
+	switch input.Party {
+	case "seller":
+		textColumn, versionColumn = "seller_contract_text", "seller_contract_version"
+	case "supplier":
+		textColumn, versionColumn = "supplier_contract_text", "supplier_contract_version"
+	default:
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "نوع قرارداد معتبر نیست."})
+		return
+	}
+
+	ctx := r.Context()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	defer tx.Rollback()
+	var published struct {
+		Version int    `json:"version"`
+		Text    string `json:"text"`
+	}
+	read := `SELECT COALESCE(NULLIF(` + versionColumn + `, 0), 2), COALESCE(` + textColumn + `, '') FROM platform_settings WHERE id = 1 FOR UPDATE`
+	if err := tx.QueryRowContext(ctx, read).Scan(&published.Version, &published.Text); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if input.Text != published.Text {
+		if input.ExpectedVersion != published.Version {
+			t01WriteJSON(w, http.StatusConflict, map[string]any{
+				"code": "contract_version_changed", "error": "نسخهٔ فعال تغییر کرده است. متن تازه را بررسی کنید.",
+				"published": published,
+			})
+			return
+		}
+		update := `UPDATE platform_settings SET ` + textColumn + `=$1, ` + versionColumn + `=$2, updated_at=NOW() WHERE id=1`
+		if _, err := tx.ExecContext(ctx, update, input.Text, published.Version+1); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		published.Version++
+		published.Text = input.Text
+	}
+	if err := tx.Commit(); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	t01WriteJSON(w, http.StatusOK, published)
 }
 
 // handleT01AdminSettingsSettlement serves GET/PUT

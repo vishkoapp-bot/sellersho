@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -324,13 +325,48 @@ func (r *CatalogRepository) GetProductByID(ctx context.Context, idOrSlug string)
 	return &p, nil
 }
 
-// VariantInventory returns one variant's stock, inventory mode and active
-// flag for hold admission (PERF-04). A missing variant row returns
-// sql.ErrNoRows so the caller can fail the hold as insufficient stock:
-// payment-time capture would fail on the same row.
-func (r *CatalogRepository) VariantInventory(ctx context.Context, productID, variantID string) (stock int, mode string, active bool, err error) {
-	err = r.db.QueryRowContext(ctx, `SELECT stock, COALESCE(inventory_mode,'legacy'), COALESCE(is_active, TRUE) FROM product_variants WHERE id=$1 AND product_id=$2`, variantID, productID).Scan(&stock, &mode, &active)
-	return stock, mode, active, err
+// ReserveInventoryHold keeps stock edits and captures from changing the projection
+// until Redis records the hold. Order cancellation can still commit while Redis
+// is working; the payment handler checks the order again after placing the hold.
+func (r *CatalogRepository) ReserveInventoryHold(ctx context.Context, cache *RedisClient, orderID string, ref InventoryHoldRef, quantity int, deadline time.Time) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock_shared(`+stockReservationLockKey+`)`, ref.ProductID); err != nil {
+		return err
+	}
+
+	var stock int
+	if err := tx.QueryRowContext(ctx, `SELECT stock FROM products WHERE id=$1`, ref.ProductID).Scan(&stock); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrInsufficientInventory
+		}
+		return err
+	}
+	if ref.VariantID != "" {
+		var variantStock int
+		var mode string
+		var active bool
+		err := tx.QueryRowContext(ctx, `
+			SELECT stock, COALESCE(inventory_mode,'legacy'), COALESCE(is_active,TRUE)
+			FROM product_variants WHERE id=$1 AND product_id=$2
+		`, ref.VariantID, ref.ProductID).Scan(&variantStock, &mode, &active)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrInsufficientInventory
+		}
+		if err != nil {
+			return err
+		}
+		if mode == "tracked" {
+			if !active {
+				return ErrInsufficientInventory
+			}
+			stock = variantStock
+		}
+	}
+	return cache.HoldInventoryUntil(ctx, orderID, ref.ProductID, ref.VariantID, quantity, stock, deadline)
 }
 
 // GetCategoryProductCounts returns, for every category id, the count
@@ -866,40 +902,32 @@ func (r *CatalogRepository) GetProductStoreCount(ctx context.Context, productID 
 	return n, nil
 }
 
-// EnsureSearchLogTable creates search_queries if missing and adds the
-// catalog_result_count column if missing (D43; mirrors migration
-// 202610310009, whose comment documents this runtime ADD COLUMN).
-func (r *CatalogRepository) EnsureSearchLogTable(ctx context.Context) error {
-	if _, err := r.db.ExecContext(ctx, `
-		CREATE TABLE IF NOT EXISTS search_queries (
-			id BIGSERIAL PRIMARY KEY,
-			term_normalized TEXT NOT NULL,
-			store_slug TEXT NOT NULL,
-			result_count INTEGER NOT NULL,
-			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-		)
-	`); err != nil {
-		return err
-	}
-	_, err := r.db.ExecContext(ctx, `ALTER TABLE search_queries ADD COLUMN IF NOT EXISTS catalog_result_count INTEGER`)
-	return err
-}
-
-// LogSearchEvent records one search (D43, live binary symbol
-// logSearchEvent). An empty normalised term is not logged. Callers
-// treat a logging error as best-effort: it must never fail a listing.
-func (r *CatalogRepository) LogSearchEvent(ctx context.Context, termNormalized, storeSlug string, resultCount, catalogResultCount int) error {
+// LogSearchEvent records the listed result count and the public catalog count.
+// A nil catalog count means that the listing came from a restricted assortment
+// or was filtered; compare the search term against the public catalog itself.
+func (r *CatalogRepository) LogSearchEvent(ctx context.Context, termNormalized, storeSlug string, resultCount int, catalogResultCount *int) error {
 	if termNormalized == "" {
 		return nil
 	}
-	if err := r.EnsureSearchLogTable(ctx); err != nil {
+	const log = `INSERT INTO search_queries (term_normalized, store_slug, result_count, catalog_result_count)`
+	if catalogResultCount != nil {
+		_, err := r.db.ExecContext(ctx, log+` VALUES ($1, $2, $3, $4)`, termNormalized, storeSlug, resultCount, *catalogResultCount)
 		return err
 	}
-	_, err := r.db.ExecContext(ctx, `
-		INSERT INTO search_queries (term_normalized, store_slug, result_count, catalog_result_count)
-		VALUES ($1, $2, $3, $4)
-	`, termNormalized, storeSlug, resultCount, catalogResultCount)
-	return err
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	setSearchJITOff(ctx, tx)
+	args := []any{termNormalized, storeSlug, resultCount}
+	arg := func(value any) string { args = append(args, value); return fmt.Sprintf("$%d", len(args)) }
+	predicate, _ := buildSearchCondition(termNormalized, arg, true)
+	_, err = tx.ExecContext(ctx, log+` SELECT $1::text, $2::text, $3::integer, COUNT(*)`+publicCatalogSearchBase+predicate, args...)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // AggregateSearchQueriesDaily aggregates search_queries by Asia/Tehran

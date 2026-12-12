@@ -1,3 +1,4 @@
+import { storePublicUrlPrefix } from '../../utils/routing';
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { AuthRequestSupersededError, useAuth } from '../../context/AuthContext';
@@ -40,6 +41,8 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
     setCurrentStore,
     storeStatuses,
     toPersianDigits,
+    setActiveView,
+    setIsSellerModalOpen,
   } = useStore();
   const { authenticate } = useAuth();
   const { success, error, warning, info } = useToast();
@@ -256,7 +259,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
     success('ورود به پنل مدیریت دراپ‌شیپر با موفقیت انجام شد.');
   };
 
-  const handleCompleteOnboarding = async (e: React.FormEvent) => {
+  const handleCompleteOnboarding = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newStoreName.trim()) {
       error('لطفاً نام فارسی ویترین خود را وارد کنید.');
@@ -268,7 +271,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
       return;
     }
 
-    let createdStore: any = {
+    const createdStore = {
       id: `store-${Date.now()}`,
       name: newStoreName.trim(),
       slug: newStoreSlug.trim().toLowerCase(),
@@ -281,23 +284,6 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
       totalSales: 0,
       monthlyRevenueEstimate: 18500000,
     };
-
-    if (!isMockMode()) {
-      try {
-        const backendStore = await storeApi.registerStore({
-          storeName: newStoreName.trim(),
-          slug: newStoreSlug.trim().toLowerCase(),
-          ownerName: sellerSession?.fullName || 'فروشنده جدید',
-        });
-        createdStore = {
-          ...createdStore,
-          ...backendStore,
-        };
-      } catch (err: any) {
-        error(err.message || 'خطا در ثبت ویترین در سرور');
-        return;
-      }
-    }
 
     addStore(createdStore);
     setCurrentStore(createdStore);
@@ -623,6 +609,21 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
   // CASE 3: NEW SELLER ONBOARDING GUARD -> DIRECT TO STORE CREATION WIZARD
   // ============================================================================
   if (sellerSession.status === 'onboarding') {
+    if (!isMockMode()) {
+      return (
+        <main dir="rtl" className="grid min-h-dvh place-items-center p-4">
+          <section className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+            <h1 className="font-extrabold">راه‌اندازی ویترین</h1>
+            <p className="text-sm leading-7 text-slate-700">برای ورود به پنل، مشخصات ویترین را وارد و قرارداد همکاری را تأیید کنید.</p>
+            <button type="button" className="central-button w-full" onClick={() => {
+              setActiveView('dropshipper_landing');
+              setIsSellerModalOpen(true);
+            }}>ادامهٔ راه‌اندازی ویترین</button>
+            <button type="button" className="central-button central-button--outline w-full" onClick={logoutSeller}>خروج از حساب</button>
+          </section>
+        </main>
+      );
+    }
     return (
       <div className="flex-1 flex flex-col bg-[#f8fafc] select-none min-h-[82vh]">
         <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-3.5 py-2.5 flex items-center justify-between">
@@ -674,7 +675,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
                 نامک انگلیسی ویترین (Slug) *
               </label>
               <div className="flex items-center rounded-2xl bg-slate-50 border border-slate-200 px-3" dir="ltr">
-                <span className="text-[11px] text-slate-400 font-mono">sellershow.ir/store/</span>
+                <span className="text-[11px] text-slate-400 font-mono">{storePublicUrlPrefix()}</span>
                 <input
                   type="text"
                   value={newStoreSlug}

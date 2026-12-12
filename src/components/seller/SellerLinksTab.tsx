@@ -1,3 +1,4 @@
+import { storePublicUrl } from '../../utils/routing';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
@@ -255,7 +256,7 @@ export const encodeQrMatrix = (text: string): boolean[][] => {
 // but every label, toast and the QR flow itself differed. Ported verbatim:
 // intro banner, "لینک فروشگاهت" card, "این لینک را کجا می‌گذاری؟"
 // options, "کپی"/"کپی شد" button, banner warning, real QR canvas for the
-// plain store URL (no campaign params) with the sellershow.ir/store/<slug>
+// plain store URL with no campaign parameters in the
 // caption, and a real PNG download named qr-<slug>.png. The previous
 // candidate version showed a fake "QR: <slug>" box and only toasted that
 // a file "was ready" without downloading anything.
@@ -279,7 +280,7 @@ export const SellerLinksTab: React.FC = () => {
 
   const isBannerAd = campaignTag === 'website-banner';
   const selectedCampaignId = campaigns.find(campaign => campaign?.type === (isBannerAd ? 'banner' : 'link') && campaign.status === 'active')?.id;
-  const storeUrl = `https://sellershow.ir/store/${slug}`;
+  const storeUrl = storePublicUrl(slug);
   const mainStoreLink = useMemo(() => {
     if (selectedCampaignId) return `${buildAdBannerLink(storeUrl, slug, campaignTag)}&campaignId=${encodeURIComponent(selectedCampaignId)}`;
     if (isBannerAd) return buildAdBannerLink(storeUrl, slug, 'website_banner');

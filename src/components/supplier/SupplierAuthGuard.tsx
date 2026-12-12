@@ -19,7 +19,13 @@ export const SupplierAuthGuard: React.FC<SupplierAuthGuardProps> = ({
   const { authenticate } = useAuth();
   const { success, error } = useToast();
 
-  const [mobile, setMobile] = useState('');
+  const [mobile, setMobile] = useState(() => {
+    try {
+      return sessionStorage.getItem('supplier:registered-mobile') || '';
+    } catch {
+      return '';
+    }
+  });
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [countdown, setCountdown] = useState(120);
@@ -27,6 +33,10 @@ export const SupplierAuthGuard: React.FC<SupplierAuthGuardProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [accountState, setAccountState] = useState<SupplierAccountStateInfo | null>(null);
   const [deliveryPending, setDeliveryPending] = useState(false);
+
+  useEffect(() => {
+    try { sessionStorage.removeItem('supplier:registered-mobile'); } catch { /* storage unavailable */ }
+  }, []);
 
   useEffect(() => {
     if (!otpSent || countdown <= 0) {
@@ -95,6 +105,7 @@ export const SupplierAuthGuard: React.FC<SupplierAuthGuardProps> = ({
         token: res.token,
         supplierId: profile.id,
         companyName: profile.company_name,
+        logoUrl: profile.logo_url ?? undefined,
         managerName: res.user.fullName,
         warehouseCity: profile.warehouse_city,
         warehouseCityConfirmed: profile.warehouse_city_confirmed !== false,

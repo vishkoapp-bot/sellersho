@@ -5,9 +5,18 @@ import type { PrintLabelPayload, PrintUnitsRequest, UnitLabelListResponse } from
 
 export interface SupplierSKUIdentity { variantId?: string; variantName?: string; variantSpnc?: string; }
 export interface SupplierProductVariantDto { id: string; variant_name: string; spnc: string; stock: number; selection?: Record<string,string>; attributes?: Record<string,string>; is_default?: boolean; is_active?: boolean; inventory_mode?: 'legacy'|'tracked'; combination_key?: string; min_cart_qty?: number|null; max_cart_qty?: number|null; supplier_base_cost?: number|null; images?: string[]; image_url?: string | null; weight_grams?: number | null; length_mm?: number | null; width_mm?: number | null; height_mm?: number | null; sale_price?: number | null; sale_from?: string | null; sale_to?: string | null; shipping_class?: string | null; tax_class?: string | null; }
-export interface SupplierOrderItemDto extends SupplierSKUIdentity { orderItemId?: string; productId: string; productTitle: string; quantity: number; }
+export interface SupplierOrderItemDto extends SupplierSKUIdentity { orderItemId?: string; productId: string; productTitle: string; quantity: number; imageUrl?: string; wholesaleCost?: number; lineTotal?: number; saleUnitPrice?: number; }
 
 export interface TapinBoxDto { id: string; title: string; lengthCm: number; widthCm: number; heightCm: number; maxWeightGrams?: number | null; isActive: boolean; sort: number }
+export type TapinProbeService = 'tipax' | 'post';
+export interface TapinConnectionDto {
+  ok: boolean;
+  service?: TapinProbeService;
+  serviceActive?: boolean;
+  providerCode?: number;
+  message: string;
+  error?: string;
+}
 
 export interface SupplierProductDto {
   productType?: 'legacy'|'simple'|'variable';
@@ -47,7 +56,13 @@ export interface ReturnParcelInput { quantity:number; carrierCode:string; paymen
 export interface ReturnParcelDto extends ReturnParcelInput { id:string; returnRequestId:string; parcelNumber:number; status:string; createdBy:string; confirmedBy?:string; }
 export interface ReturnFinancialEventDto { id:string; returnRequestId:string; parcelId?:string; operation:string; amount:number; paymentMethod:string; ledgerEntryId?:string; reason:string; actorUserId:string; createdAt:string; }
 export interface CarrierOptionDto { code:string; displayName:string; supportsSenderPays:boolean; supportsReceiverPays:boolean; supportsQuoteApi:boolean; tariffVersion:number; }
-export interface SupplierInventoryLocationDto extends SupplierSKUIdentity { allocation?: 'sku'|'unallocated'; productId:string; productTitle:string; ownerType:string; locationType:string; locationKey:string; supplierWarehouseId?:string; warehouseName?:string; binCode?:string; status:string; quantity:number; reconciled:boolean; }
+export interface SupplierInventoryLocationDto extends SupplierSKUIdentity { allocation?: 'sku'|'unallocated'; productId:string; productTitle:string; ownerType:string; locationType:string; locationKey:string; balanceId?:string; warehouseId?:string; supplierWarehouseId?:string; warehouseName?:string; binCode?:string; status:string; quantity:number; reconciled:boolean; }
+export interface SupplierStockShareDto {
+  centralStockShare: number | null;
+  centralUnits: number;
+  supplierUnits: number;
+  unassignedUnits: number;
+}
 export interface WarrantyPropertyDto { id:string; name:string; description:string; status:string; }
 
 export interface SupplierInboundDto {
@@ -101,15 +116,18 @@ export interface SupplierCampaignStatsDto {
 
 export interface SupplierOrderDto {
   items?: SupplierOrderItemDto[];
+  originWarehouses?: { id: string; name: string }[];
   id: string;
   orderId: string;
   orderNumber: string;
   customerName: string;
   customerPhone?: string;
+  shippingAddress?: { province: string; city: string; postalCode: string; address: string };
   status: string;
   statusText: string;
   carrier?: string;
   trackingNumber?: string;
+  tapin?: SupplierShipmentProgress['tapin'];
   shippedAt?: string;
   createdAt: string;
   itemCount: number;
@@ -117,7 +135,17 @@ export interface SupplierOrderDto {
   dispatchEstimate?: boolean;
 }
 
+export interface SupplierShipmentProgress {
+  id: string;
+  orderId: string;
+  status: string;
+  carrier: string;
+  trackingNumber: string;
+  tapin: 'none' | 'unresolved' | 'registered';
+}
+
 export interface SupplierWarehouseOrderItemDto extends SupplierSKUIdentity {
+  imageUrl?: string;
   orderItemId?: string;
   productId: string;
   productTitle: string;
@@ -127,6 +155,7 @@ export interface SupplierWarehouseOrderItemDto extends SupplierSKUIdentity {
 }
 
 export interface SupplierWarehouseOrderDto {
+  trackingNumber?: string;
   orderId: string;
   orderNumber: string;
   status: string;
@@ -139,6 +168,8 @@ export interface SupplierWarehouseOrderDto {
 
 export interface SupplierProposalDto {
   id: string;
+  product_id?: string;
+  entity_type?: string;
   title: string;
   supplierBaseCost: number;
   barcode?: string;
@@ -286,7 +317,7 @@ export interface SupplierNotification {
   kind: string;
   title: string;
   body: string;
-  payload?: { proposal_id?: string; event?: string; entity_type?: string; product_title?: string };
+  payload?: { proposal_id?: string; product_id?: string; event?: string; entity_type?: string; product_title?: string };
   status: string;
   createdAt: string;
   sentAt?: string;
@@ -483,15 +514,18 @@ export const supplierApi = {
   getCampaignStats: (id: string) => apiRequest<SupplierCampaignStatsDto>(`/supplier/campaigns/${encodeURIComponent(id)}/stats`, { method: 'GET', auth: true }),
   // PERF-02 Step 9: cursor pages (default 50, max 100). The handler
   // still returns `success: true`; orders live under `orders`.
-  getOrders: (params?: { limit?: number; cursor?: string; work?: 'ready' | 'overdue' | 'shipped' | 'delivered'; search?: string }) => {
+  getOrders: (params?: { limit?: number; cursor?: string; work?: 'ready' | 'incoming' | 'packing' | 'dispatch' | 'overdue' | 'shipped' | 'delivered'; search?: string; warehouseId?: string }) => {
     const query = new URLSearchParams();
     if (params?.limit) query.set('limit', String(params.limit));
     if (params?.cursor) query.set('cursor', params.cursor);
     if (params?.work) query.set('work', params.work);
     if (params?.search) query.set('q', params.search);
+    if (params?.warehouseId) query.set('warehouseId', params.warehouseId);
     const suffix = query.toString() ? `?${query}` : '';
     return apiRequest<{ success: boolean; orders: SupplierOrderDto[]; nextCursor: string; hasMore: boolean; limit: number }>(`/supplier/orders${suffix}`, { method: 'GET', auth: true });
   },
+  reportOrderShortage: (id: string) => apiRequest<{ success: boolean; status: string }>(`/supplier/orders/${encodeURIComponent(id)}/shortage`, { method: 'POST', auth: true }),
+  confirmOrderHandover: (id: string) => apiRequest<{ success: boolean; status: string }>(`/supplier/orders/${encodeURIComponent(id)}/handover`, { method: 'POST', auth: true }),
   getOrderAddons: async (orderId: string) => { const r = await apiRequest<any>(`/supplier/orders/${encodeURIComponent(orderId)}/addons`, { method: "GET", auth: true }); return { addons: r.addons || [], total: r.total || 0 }; },
   // FIX 50 — live addons widget (Ql) clients.
   getAddons: async (): Promise<SupplierAddonDto[]> => { const r = await apiRequest<any>('/supplier/addons', { method: 'GET', auth: true }); return r.addons || []; },
@@ -499,40 +533,29 @@ export const supplierApi = {
   updateAddon: (id: string, payload: Record<string, unknown>) => apiRequest<{ staged: boolean }>(`/supplier/addons/${encodeURIComponent(id)}`, { method: 'PUT', auth: true, body: JSON.stringify(payload) }),
   setAddonActive: (id: string, isActive: boolean) => apiRequest(`/supplier/addons/${encodeURIComponent(id)}/active`, { method: 'PATCH', auth: true, body: JSON.stringify({ isActive }) }),
   setAddonAttachments: (id: string, productIds: string[]) => apiRequest(`/supplier/addons/${encodeURIComponent(id)}/attachments`, { method: 'PUT', auth: true, body: JSON.stringify({ attachments: productIds.map((productId) => ({ scopeType: 'product', productId })) }) }),
-  submitShipping: (orderId: string, payload: { carrier?: string; trackingNumber?: string; shippingDate?: string; viaTapin?: boolean; tapinService?: 'post' | 'tipax'; tapinBoxId?: string }) => apiRequest<{ success: boolean; carrier?: string; trackingNumber?: string; tapin?: { service: string; boxId: string; trackingNumber: string } }>(`/supplier/orders/${encodeURIComponent(orderId)}/shipping`, { method: 'POST', auth: true, body: JSON.stringify(payload) }),
+  getShipmentProgress: (id: string) => apiRequest<SupplierShipmentProgress>(`/supplier/shipments/${encodeURIComponent(id)}/status`, { auth: true }),
+  reconcileTapinShipment: (id: string) => apiRequest<SupplierShipmentProgress>(`/supplier/shipments/${encodeURIComponent(id)}/reconcile-tapin`, { method: 'POST', auth: true }),
+  submitShipping: (orderId: string, payload: { carrier?: string; trackingNumber?: string; shippingDate?: string; viaTapin?: boolean; tapinService?: 'post' | 'tipax'; tapinBoxId?: string }) => apiRequest<{ success: boolean; status?: string; carrier?: string; trackingNumber?: string; tapin?: { service: string; boxId: string; trackingNumber: string } }>(`/supplier/orders/${encodeURIComponent(orderId)}/shipping`, { method: 'POST', auth: true, body: JSON.stringify(payload) }),
   // Tapin connection (gaps 1-3). The token is write-only: it is sent
   // to the backend on save and NEVER returned by any endpoint.
   getTapinSettings: () => apiRequest<{ supplierId: string; tapinShopId: string | null; tapinConnected: boolean }>('/supplier/tapin/settings', { method: 'GET', auth: true }),
   updateTapinSettings: (payload: { shopId: string; token?: string }) => apiRequest<{ supplierId: string; tapinShopId: string | null; tapinConnected: boolean }>('/supplier/tapin/settings', { method: 'PUT', auth: true, body: JSON.stringify(payload) }),
   deleteTapinSettings: () => apiRequest<{ supplierId: string; tapinShopId: null; tapinConnected: boolean }>('/supplier/tapin/settings', { method: 'DELETE', auth: true }),
   // E6: optional signal lets the Tapin card cancel/time out the manual test; apiRequest still applies its own 15 s bound.
-  testTapinConnection: (signal?: AbortSignal) => apiRequest<{ ok: boolean; serviceActive?: boolean; providerCode?: number; message: string; error?: string }>('/supplier/tapin/test', { method: 'POST', auth: true, body: JSON.stringify({}), signal }),
+  testTapinConnection: (signal?: AbortSignal, service?: TapinProbeService) => apiRequest<TapinConnectionDto>('/supplier/tapin/test', {
+    method: 'POST', auth: true, body: JSON.stringify(service ? { service } : {}), signal,
+  }),
   getTapinBoxes: () => apiRequest<{ success: boolean; boxes: TapinBoxDto[]; defaultBoxId: string }>('/supplier/tapin/boxes', { method: 'GET', auth: true }),
-  getTapinLabel: async (shipmentId: string): Promise<Blob> => {
-    const token = tokenStore.getToken();
-    const res = await fetch(`${getApiBase()}/supplier/shipments/${encodeURIComponent(shipmentId)}/tapin-label`, {
-      method: 'GET',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    if (!res.ok) {
-      let message = 'دریافت برچسب از تاپین انجام نشد.';
-      try {
-        const body = await res.json();
-        if (body?.error) message = body.error;
-      } catch { /* non-JSON error body */ }
-      throw new Error(message);
-    }
-    return res.blob();
-  },
+  getTapinPostBoxes: () => apiRequest<{ success: boolean; boxes: TapinBoxDto[]; defaultBoxId: string }>('/supplier/tapin/post-boxes', { method: 'GET', auth: true }),
+  getTapinLabel: (shipmentId: string) => apiRequest<Blob>(`/supplier/shipments/${encodeURIComponent(shipmentId)}/tapin-label`, { auth: true, responseType: 'blob' }),
   acceptOrder: (orderId: string) => apiRequest<{ success: boolean; status: string }>(`/supplier/orders/${encodeURIComponent(orderId)}/accept`, { method: 'POST', auth: true, body: JSON.stringify({}) }),
-  getWarehouseOrders: (page = 1, pageSize = 20) => apiRequest<{ success: boolean; orders: SupplierWarehouseOrderDto[]; total: number; page: number; pageSize: number }>(`/supplier/warehouse-orders?page=${page}&pageSize=${pageSize}`, { method: 'GET', auth: true }),
+  getWarehouseOrders: (page = 1, pageSize = 20, work = 'all') => apiRequest<{ success: boolean; orders: SupplierWarehouseOrderDto[]; total: number; page: number; pageSize: number }>(`/supplier/warehouse-orders?page=${page}&pageSize=${pageSize}${work === 'all' ? '' : '&work=' + encodeURIComponent(work)}`, { method: 'GET', auth: true }),
   getReturns: () => apiRequest<SupplierReturnRequestDto[]>('/supplier/returns', { method:'GET', auth:true }),
   requestReturn: (productId:string, quantity:number, collectionMethod:'supplier_collect'|'postal', reason:string, idempotencyKey:string, variantId?:string) => apiRequest<SupplierReturnRequestDto>('/supplier/returns', { method:'POST', auth:true, headers:{'Idempotency-Key':idempotencyKey}, body:JSON.stringify({productId,quantity,collectionMethod,reason,variantId}) }),
   cancelReturn: (returnId:string, reason:string) => apiRequest(`/supplier/returns/${encodeURIComponent(returnId)}/cancel`, { method:'POST', auth:true, headers:{'Idempotency-Key':`cancel-${returnId}`}, body:JSON.stringify({reason}) }),
   getWarranties: () => apiRequest<WarrantyPropertyDto[]>('/supplier/warranties', { method:'GET', auth:true }),
   requestWarranty: (payload:{productId?:string;name:string;description:string;images:string[]}) => apiRequest<{success:boolean;id:string;status:string}>('/supplier/warranties', { method:'POST', auth:true, body:JSON.stringify(payload) }),
-  getInventoryLocations: () => apiRequest<{success:boolean;inventory:SupplierInventoryLocationDto[]}>('/supplier/inventory', { method:'GET', auth:true }),
-  getStockShare: () => apiRequest<any>('/supplier/stock-share', { method: 'GET', auth: true }),
+  getInventoryLocations: () => apiRequest<{success:boolean;inventory:SupplierInventoryLocationDto[];stockShare?:SupplierStockShareDto}>('/supplier/inventory', { method:'GET', auth:true }),
   getCustomerReturns: async (): Promise<any[]> => {
     const data = await apiRequest<any>('/supplier/customer-returns', { method: 'GET', auth: true });
     return Array.isArray(data) ? data : (data?.returns ?? data?.data ?? []);

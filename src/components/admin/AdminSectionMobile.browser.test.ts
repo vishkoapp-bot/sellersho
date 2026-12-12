@@ -64,6 +64,22 @@ test('warehouse capacity load can be retried and a failed update is reported as 
     assert.match(await page.$eval('#admin-main [role="alert"]', element => element.textContent ?? ''), /خطای نمونه هنگام ذخیره ظرفیت/);
   }));
 
+test('a warehouse return address can be edited with Persian postal digits on a phone', { timeout: 60000 }, () =>
+  visit('/admin?admin=super&section=warehouses', 320, async page => {
+    const section = '[aria-labelledby="warehouse-return-address-title"]';
+    await waitText(page, 'انبار مرکزی نمونه');
+    await page.click(`${section} summary`);
+    await page.type(`${section} textarea`, 'نشانی آزمایشی، پلاک ۱۴');
+    await fillInput(page, `${section} input`, '۳۷۱۸۶۱۲۳۴۵');
+    await clickText(page, 'ذخیرهٔ نشانی', `${section} button`);
+    await waitText(page, 'نشانی ارسال مرجوعی ذخیره شد.');
+    assert.equal(await page.$eval(`${section} input`, (input: HTMLInputElement) => input.value), '3718612345');
+    const saved = await page.evaluate(() => (window as any).adminMobileFixture.warehouseReturnAddress);
+    assert.equal(saved.returnAddress, 'نشانی آزمایشی، پلاک ۱۴');
+    assert.equal(saved.returnPostalCode, '3718612345');
+    assert.equal(await hasOverflow(page), false);
+  }));
+
 test('storage fee calculation requires loaded settings and explicit confirmation', { timeout: 60000 }, () =>
   visit('/admin?admin=super&section=storage-fee-settings&fail-first', 320, async page => {
     await waitText(page, 'خطای نمونه هنگام دریافت تعرفه‌ها');
@@ -130,6 +146,36 @@ test('finance specialists can read approved payouts without a transfer confirmat
     assert.doesNotMatch(await page.$eval('#admin-main', element => element.textContent ?? ''), /ثبت انتقال بانکی/);
   }));
 
+test('a payout is not removed from the queue without acknowledgement for that payout', () =>
+  visit('/admin?admin=super&section=finance-payouts&truncated-transfer', 390, async page => {
+    await waitText(page, 'گیرنده یک');
+    await clickText(page, 'ثبت انتقال بانکی');
+    const input = '#admin-main input[placeholder="شماره پیگیری انتقال بانکی"]';
+    await fillInput(page, input, 'REF-CONFIRM');
+    await clickText(page, 'تأیید واریز و ثبت سند');
+    await page.waitForFunction(() => (window as any).adminMobileFixture.pendingTransfers.length === 1);
+    await page.evaluate(() => (window as any).adminMobileFixture.finishTransfer());
+    await waitText(page, 'تأیید ثبت واریز دریافت نشد.');
+    assert.equal(await page.$eval(input, node => node.value), 'REF-CONFIRM');
+    await waitText(page, 'گیرنده یک');
+  }));
+
+test('banner edits retain their new placement, content and visibility', () =>
+  visit('/admin?admin=super&section=banners&seed-banners', 320, async page => {
+    await waitText(page, 'بنر نمونه برای ویرایش');
+    await page.click('button[aria-label="ویرایش بنر نمونه برای ویرایش"]');
+    await page.waitForSelector('dialog[open] form');
+    await fillInput(page, 'dialog input[maxlength="200"]', 'بنر ویرایش‌شده');
+    await page.select('dialog select', 'promo');
+    await page.click('dialog input[type="checkbox"]');
+    await clickText(page, 'ذخیره بنر');
+    await waitText(page, 'بنر ذخیره شد.');
+    await waitText(page, 'بنر ویرایش‌شده');
+    await waitText(page, 'غیرفعال');
+    assert.equal(await page.$eval('#admin-main select', select => select.value), 'promo');
+    assert.equal(await hasOverflow(page), false);
+  }));
+
 test('the live anti-fraud report does not show the sample widget publishing controls', { timeout: 60000 }, () =>
   visit('/admin?admin=super&section=ad-network', 320, async page => {
     await waitText(page, 'کمپین نمونه');
@@ -161,13 +207,24 @@ test('connected campaigns and warehouses do not offer simulated settings writes'
   await visit('/admin?admin=super&section=warehouses', 390, async page => {
     await waitText(page, 'MOBILE-BIN-01');
     assert.doesNotMatch(await page.$eval('#admin-main', element => element.textContent ?? ''), /WH-TEH-01|به‌روزرسانی تعرفه خدمات انبار/);
-    await waitText(page, 'کاتالوگ پلتفرم');
+    await waitText(page, 'پیش‌نمایش فهرست پست تاپین');
   });
 });
 
 test('connected storefronts show real records and the approval inbox without local-only actions', { timeout: 60000 }, () =>
   visit('/admin?admin=super&section=stores', 320, async page => {
-    await waitText(page, 'فروشگاه مرکزی');
+    await waitText(page, 'ویترین در انتظار');
+    assert.equal(await page.$eval('a[aria-label="مشاهده ویترین فروشگاه مرکزی در تب جدید"]', link => link.getAttribute('href')), '/');
+    assert.equal(await page.$('button[aria-label="مشاهده پرونده فروشگاه مرکزی"]'), null);
+    assert.equal(await page.$eval('a[aria-label="مشاهده ویترین ویترین نمونه در تب جدید"]', link => link.getAttribute('href')), '/store/sample-shop');
+    assert.equal(await page.$('a[aria-label="مشاهده ویترین ویترین در انتظار در تب جدید"]'), null);
+    const search = '#admin-main input[aria-label="جست‌وجوی نام، نامک یا مالک ویترین"]';
+    await fillInput(page, search, 'مالک دوم');
+    assert.equal(await page.$eval(search, input => (input as HTMLInputElement).value), 'مالک دوم');
+    await page.waitForFunction(() => !document.querySelector('#admin-main a[href="/store/sample-shop"]') &&
+      document.querySelector('#admin-main')?.textContent?.includes('ویترین در انتظار'));
+    await page.select('#admin-main select', 'active');
+    await waitText(page, 'ویترینی با این فیلترها پیدا نشد.');
     assert.doesNotMatch(await page.$eval('#admin-main', main => main.textContent ?? ''), /تعلیق فروشگاه|پلن: طلایی|شناسنامه ویترین|NaN/);
     await clickText(page, 'صندوق تأییدها');
     await waitText(page, 'درخواست تغییر نام ویترین نمونه');

@@ -13,8 +13,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,13 +46,14 @@ type tapinMock struct {
 }
 
 const (
-	tapinBodyCheckPriceOK = `{"returns":{"status":20,"message":"موفق"},"entries":{"send_price":500000,"send_tax":118636,"total_send_price":618636,"total_product_price":4000000,"total_panel_price":330000,"total_receive_price":618636,"total_weight":1000,"total_discount":0,"courier_discount":0}}`
-	tapinBodyRegisterOK   = `{"returns":{"status":20,"message":"موفق"},"entries":{"uuid":"3fa85f64-5717-4562-b3fc-2c963f66afa6","status":0,"contract_code":"ba219299518ir","contract_id":123456}}`
-	tapinBodyOptionsOK    = `{"returns":{"status":20,"message":"موفق"},"entries":{}}`
-	tapinBody332          = `{"returns":{"status":332,"message":"توکن مورد نظر یافت نشد."},"entries":null}`
-	tapinBody337          = `{"returns":{"status":337,"message":"دسترسی غیرمجاز"},"entries":null}`
-	tapinBody338          = `{"returns":{"status":338,"message":"شما هیچ فروشگاه فعالی را انتخاب نکرده اید."},"entries":null}`
-	tapinBody30129        = `{"returns":{"status":30129,"message":"فروشگاه شما دسترسی استفاده از این سرویس را ندارد. جهت فعال سازی با پشتیبانی تماس حاصل فرمایید."},"entries":null}`
+	tapinBodyCheckPriceOK   = `{"returns":{"status":20,"message":"موفق"},"entries":{"send_price":500000,"send_tax":118636,"total_send_price":618636,"total_product_price":4000000,"total_panel_price":330000,"total_receive_price":618636,"total_weight":1000,"total_discount":0,"courier_discount":0}}`
+	tapinBodyRegisterOK     = `{"returns":{"status":20,"message":"موفق"},"entries":{"uuid":"3fa85f64-5717-4562-b3fc-2c963f66afa6","status":0,"contract_code":"ba219299518ir","contract_id":123456}}`
+	tapinBodyPostRegisterOK = `{"returns":{"status":200,"message":"عملیات با موفقیت انجام شد."},"entries":{"barcode":"21242000512705555221","id":"ebb7b63d-9eaf-4b7d-af7b-5235bcd428e6","order_id":16013,"status":0,"total_price":870628}}`
+	tapinBodyOptionsOK      = `{"returns":{"status":20,"message":"موفق"},"entries":{}}`
+	tapinBody332            = `{"returns":{"status":332,"message":"توکن مورد نظر یافت نشد."},"entries":null}`
+	tapinBody337            = `{"returns":{"status":337,"message":"دسترسی غیرمجاز"},"entries":null}`
+	tapinBody338            = `{"returns":{"status":338,"message":"شما هیچ فروشگاه فعالی را انتخاب نکرده اید."},"entries":null}`
+	tapinBody30129          = `{"returns":{"status":30129,"message":"فروشگاه شما دسترسی استفاده از این سرویس را ندارد. جهت فعال سازی با پشتیبانی تماس حاصل فرمایید."},"entries":null}`
 )
 
 func newTapinMock(t *testing.T) *tapinMock {
@@ -85,15 +88,60 @@ func newTapinMock(t *testing.T) *tapinMock {
 			fmt.Fprint(w, tapinBody338)
 		case mode == "30129":
 			fmt.Fprint(w, tapinBody30129)
+		case mode == "ambiguous-envelope":
+			fmt.Fprint(w, `{"returns":{"status":500,"message":"Internal error"},"entries":null}`)
+		case mode == "echo-credentials":
+			_ = json.NewEncoder(w).Encode(map[string]any{"returns": map[string]any{
+				"status": 499, "message": fmt.Sprint(r.Header.Get("Authorization"), " ", parsed["shop_id"]),
+			}})
+		case strings.HasSuffix(r.URL.Path, "/packing-box/"):
+			if r.Header.Get("Authorization") != "jwt fixture-post-token" {
+				t.Error("Post credential check altered the supplied authorization value")
+			}
+			fmt.Fprint(w, `{"returns":{"status":200},"entries":{"list":[{"pk":4,"title":"Fixture box","length":30,"width":20,"height":20}],"count":1,"page":1,"total_count":1}}`)
+		case r.URL.Path == "/api/v2/public/order/post/register/":
+			if r.Header.Get("Authorization") != "jwt fixture-post-token" {
+				t.Error("Post registration altered the supplied authorization value")
+			}
+			fmt.Fprint(w, tapinBodyPostRegisterOK)
+		case r.URL.Path == "/api/v2/public/order/post/detail/label/":
+			if r.Header.Get("Authorization") != "jwt fixture-post-token" {
+				t.Error("Post label retrieval altered the supplied authorization value")
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, `<!doctype html><html><body>Fixture Post label</body></html>`)
 		case strings.HasSuffix(r.URL.Path, "/check-price/"):
 			fmt.Fprint(w, tapinBodyCheckPriceOK)
 		case strings.HasSuffix(r.URL.Path, "/register/"):
 			fmt.Fprint(w, tapinBodyRegisterOK)
 		case strings.HasSuffix(r.URL.Path, "/options/"):
 			fmt.Fprint(w, tapinBodyOptionsOK)
+		case strings.HasSuffix(r.URL.Path, "/get-status/bulk/"):
+			list := []map[string]any{}
+			if mode == "ready" {
+				registered := m.calls("/register/")
+				if len(registered) == 1 {
+					list = append(list, map[string]any{"uuid": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "manual_id": registered[0]["manual_id"], "contract_code": "ba219299518ir", "status": 0})
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"returns": map[string]int{"status": 20}, "entries": map[string]any{"list": list, "total_count": len(list)}})
 		case strings.HasSuffix(r.URL.Path, "/filter/"):
-			fmt.Fprint(w, `{"returns":{"status":20},"entries":{"list":[{"hash_raw":"sample-label"}]}}`)
+			code := "ba219299518ir"
+			if mode == "other-parcel" {
+				code = "ba219299720ir"
+			}
+			fmt.Fprintf(w, `{"returns":{"status":20},"entries":{"list":[{"contract_code":%q,"hash_raw":"sample-label"}]}}`, code)
 		case strings.HasSuffix(r.URL.Path, "/parcel/label/sample-label"):
+			if mode == "not-a-label" {
+				w.Header().Set("Content-Type", "application/pdf")
+				fmt.Fprint(w, `{"error":"fixture-vendor-error"}`)
+				return
+			}
+			if mode == "print-html" {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				fmt.Fprint(w, `<!doctype html><html><body>Fixture parcel label</body></html>`)
+				return
+			}
 			w.Header().Set("Content-Type", "application/pdf")
 			fmt.Fprint(w, "%PDF-1.7\n")
 		default:
@@ -122,10 +170,42 @@ func (m *tapinMock) setMode(pathSuffix, mode string) {
 		"/api/v4/tipax/public/user/order/check-price/",
 		"/api/v4/tipax/public/user/order/register/",
 		"/api/v4/tipax/public/user/order/options/",
+		"/api/v4/tipax/public/user/order/get-status/bulk/",
+		"/api/v4/tipax/public/user/order/filter/",
+		"/api/v4/tipax/public/all/order/parcel/label/sample-label",
+		"/api/v2/public/order/post/packing-box/",
+		"/api/v2/public/order/post/register/",
 	} {
 		if strings.HasSuffix(p, pathSuffix) {
 			m.modes[p] = mode
 		}
+	}
+}
+
+func TestTapinPostUnknownOutcomeDoesNotUseTipaxReconciliation(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	mock.setMode("/api/v2/public/order/post/register/", "drop")
+	const orderID = "ord-post-unknown"
+	tapinSeedOrder(t, rp, orderID, "p-tapin", 1, 2000000)
+	ctx := gap14Ctx("sup-tapin", "customer")
+
+	out := submitShippingViaTapin(ctx, "sup-tapin", orderID, "post", "", "operator", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo, true)
+	if out.Body["outcome"] != "unknown" {
+		t.Fatalf("expected unknown Post registration, got %v", out.Body)
+	}
+	var shipmentID string
+	if err := rp.db.QueryRow(`SELECT id FROM supplier_shipments WHERE order_id=$1`, orderID).Scan(&shipmentID); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/supplier/shipments/"+shipmentID+"/reconcile-tapin", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	handleSupplierTapinReconciliation(rec, req, shipmentID, rp.shipmentRepo, rp.tapinRepo)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("Post reconciliation status = %d, want 409: %s", rec.Code, rec.Body.String())
+	}
+	if calls := mock.calls("/api/v4/tipax/public/user/order/get-status/bulk/"); len(calls) != 0 {
+		t.Fatalf("Post reconciliation called Tipax lookup: %#v", calls)
 	}
 }
 
@@ -338,7 +418,7 @@ func tapinTestSetup(t *testing.T) *tapinRepos {
 		`CREATE TABLE order_item_origins (id TEXT PRIMARY KEY, order_id TEXT, order_item_id TEXT, leg_index INT, origin_type TEXT, supplier_id TEXT, warehouse_id TEXT, supplier_warehouse_id TEXT, origin_label TEXT, quantity INT,
 			-- TEST-02 round 4: full demanded set (shared-DB pollution repair)
 			created_at timestamp with time zone NOT NULL DEFAULT now())`,
-		`CREATE TABLE supplier_shipments (id TEXT PRIMARY KEY, order_id TEXT, supplier_id TEXT, shipping_address JSONB, customer_phone TEXT, customer_name TEXT, status TEXT DEFAULT 'pending'::character varying , tracking_number TEXT, carrier TEXT, supplier_notes TEXT, shipped_at TIMESTAMPTZ, delivered_at TIMESTAMPTZ, packaging_length_mm INT, packaging_width_mm INT, packaging_height_mm INT, tapin_service TEXT, tapin_box_id TEXT, tapin_registered_at TIMESTAMPTZ, tapin_last_status TEXT, tapin_register_attempted_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now() , updated_at TIMESTAMPTZ DEFAULT now() ,
+		`CREATE TABLE supplier_shipments (id TEXT PRIMARY KEY, order_id TEXT, supplier_id TEXT, shipping_address JSONB, customer_phone TEXT, customer_name TEXT, status TEXT DEFAULT 'pending'::character varying , tracking_number TEXT, carrier TEXT, supplier_notes TEXT, shipped_at TIMESTAMPTZ, delivered_at TIMESTAMPTZ, packaging_length_mm INT, packaging_width_mm INT, packaging_height_mm INT, tapin_service TEXT, tapin_box_id TEXT, tapin_registered_at TIMESTAMPTZ, tapin_last_status TEXT, tapin_register_attempted_at TIMESTAMPTZ, tapin_register_attempt JSONB, created_at TIMESTAMPTZ DEFAULT now() , updated_at TIMESTAMPTZ DEFAULT now() ,
 			-- TEST-02 round 4: full demanded set (shared-DB pollution repair)
 			send_price bigint)`,
 		`CREATE TABLE supplier_shipment_audit_logs (id TEXT PRIMARY KEY, shipment_id TEXT, actor_user_id TEXT, action TEXT, payload JSONB, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), timestamp TIMESTAMPTZ DEFAULT now() )`,
@@ -364,6 +444,12 @@ func tapinTestSetup(t *testing.T) *tapinRepos {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("DDL/seed failed: %v\n%s", err, q)
 		}
+	}
+	// Tapin tests rebuild a compact supplier_shipments table.  Keep the
+	// persisted dispatch commitment present because later supplier work-list
+	// tests run against the same disposable database.
+	if _, err := db.Exec(`ALTER TABLE supplier_shipments ADD COLUMN IF NOT EXISTS dispatch_due_at TIMESTAMPTZ`); err != nil {
+		t.Fatalf("supplier shipment commitment column: %v", err)
 	}
 	if _, err := db.Exec(`INSERT INTO users(id,mobile,full_name) VALUES('11111111-1111-1111-1111-111111111111','09120000000','checkout test') ON CONFLICT(id) DO NOTHING`); err != nil {
 		t.Fatal(err)
@@ -781,7 +867,7 @@ func TestTapinRegistrationSuccess(t *testing.T) {
 	mock := newTapinMock(t)
 	tapinSeedOrder(t, rp, "ord-t1", "p-tapin", 2, 2000000)
 
-	out := submitShippingViaTapin(context.Background(), "sup-tapin", "ord-t1", "tipax", "", "actor-1", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo)
+	out := submitShippingViaTapin(context.Background(), "sup-tapin", "ord-t1", "tipax", "", "actor-1", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo, true)
 	if out.Status != http.StatusOK {
 		t.Fatalf("outcome status = %d, body %v", out.Status, out.Body)
 	}
@@ -790,8 +876,8 @@ func TestTapinRegistrationSuccess(t *testing.T) {
 		t.Fatalf("tapin payload = %v, want tracking ba219299518ir", out.Body["tapin"])
 	}
 	status, carrier, tracking, service, boxID, registered, attempted := tapinShipmentRow(t, rp, "ord-t1")
-	if status != "shipped" || carrier.String != "tapin-tipax" || tracking.String != "ba219299518ir" {
-		t.Fatalf("shipment = (%s, %s, %s), want shipped/tapin-tipax/ba219299518ir", status, carrier.String, tracking.String)
+	if out.Body["status"] != "ready" || status != "ready" || carrier.String != "tapin-tipax" || tracking.String != "ba219299518ir" {
+		t.Fatalf("shipment = (%s, %s, %s), want ready/tapin-tipax/ba219299518ir", status, carrier.String, tracking.String)
 	}
 	if service.String != "tipax" || boxID.String != "4" {
 		t.Fatalf("tapin service/box = %s/%s, want tipax/4 (30x20x20 cm parcel)", service.String, boxID.String)
@@ -808,8 +894,9 @@ func TestTapinRegistrationSuccess(t *testing.T) {
 	if c["register_type"] != float64(2) {
 		t.Fatalf("register_type = %v, want 2 (ready-to-send)", c["register_type"])
 	}
-	if c["manual_id"] != "ORD-ord-t1" {
-		t.Fatalf("manual_id = %v, want the order number", c["manual_id"])
+	reference, _ := c["manual_id"].(string)
+	if suffix, ok := strings.CutPrefix(reference, "ORD-ord-t1-"); !ok || len(suffix) != 16 {
+		t.Fatalf("manual_id = %v, want the order number and unique attempt reference", c["manual_id"])
 	}
 	if c["receiver_province_id"] != float64(26) || c["receiver_city_id"] != float64(170) {
 		t.Fatalf("receiver geo = %v/%v, want 26/170", c["receiver_province_id"], c["receiver_city_id"])
@@ -819,6 +906,10 @@ func TestTapinRegistrationSuccess(t *testing.T) {
 	}
 	if c["package_weight"] != float64(0) {
 		t.Fatalf("package_weight = %v, want 0 (goods 1000 g)", c["package_weight"])
+	}
+	if _, hasPostBoxID := c["box_id"]; hasPostBoxID || c["packing_type_id"] != float64(2) ||
+		c["length"] != float64(5) || c["width"] != float64(5) || c["height"] != float64(5) {
+		t.Fatal("Tipax registration must use its packing type and guide dimensions")
 	}
 	prods, _ := c["products"].([]any)
 	if len(prods) != 1 {
@@ -844,6 +935,74 @@ func TestTapinRegistrationSuccess(t *testing.T) {
 	if len(filter) != 1 || filter[0]["contract_code"] != "ba219299518ir" {
 		t.Fatalf("label lookup did not use shipment tracking: %v", filter)
 	}
+	if err := rp.shipmentRepo.ConfirmHandover(context.Background(), "sup-tapin", "ord-t1", "actor-1"); err != nil {
+		t.Fatal(err)
+	}
+	if current, _, _, _, _, _, _ := tapinShipmentRow(t, rp, "ord-t1"); current != "shipped" {
+		t.Fatalf("Tapin parcel handover status = %s, want shipped", current)
+	}
+}
+
+func TestTapinPostRegistrationStoresProviderOrderIDAndReturnsLabel(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	const orderID = "ord-post-label"
+	tapinSeedOrder(t, rp, orderID, "p-tapin", 1, 2000000)
+
+	out := submitShippingViaTapin(context.Background(), "sup-tapin", orderID, "post", "4", "actor-1", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo, true)
+	if out.Status != http.StatusOK {
+		t.Fatalf("Post registration status = %d, body %v", out.Status, out.Body)
+	}
+	var providerOrderID string
+	if err := rp.db.QueryRow(`SELECT COALESCE(tapin_register_attempt->>'providerOrderId','') FROM supplier_shipments WHERE order_id=$1`, orderID).Scan(&providerOrderID); err != nil {
+		t.Fatal(err)
+	}
+	if providerOrderID != "ebb7b63d-9eaf-4b7d-af7b-5235bcd428e6" {
+		t.Fatalf("provider order id = %q, want the Post response id", providerOrderID)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/supplier/shipments/ship-"+orderID+"/tapin-label", nil)
+	ctx := context.WithValue(req.Context(), supplierIDKey, "sup-tapin")
+	rec := httptest.NewRecorder()
+	handleSupplierTapinLabel(rec, req.WithContext(ctx), ctx, "ship-"+orderID, rp.supplierRepo, rp.tapinRepo)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/html; charset=utf-8" || !strings.Contains(rec.Body.String(), "Fixture Post label") {
+		t.Fatalf("Post label status=%d content type=%q body=%q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+	calls := mock.calls("/api/v2/public/order/post/detail/label/")
+	if len(calls) != 1 || calls[0]["shop_id"] != "tapin-shop" {
+		t.Fatalf("Post label request = %#v", calls)
+	}
+	orders, _ := calls[0]["orders"].([]any)
+	if len(orders) != 1 || orders[0] != providerOrderID {
+		t.Fatalf("Post label orders = %#v, want %q", calls[0]["orders"], providerOrderID)
+	}
+}
+
+func TestTapinLabelRejectsCancelledOrder(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	const orderID = "ord-cancelled-label"
+	tapinSeedOrder(t, rp, orderID, "p-tapin", 1, 2000000)
+	if _, err := rp.db.Exec(`
+		UPDATE supplier_shipments
+		SET status='ready', carrier='tapin-tipax', tracking_number='cancelled-track', tapin_service='tipax',
+			tapin_registered_at=NOW(), tapin_register_attempt=jsonb_build_object('shopId','9b2f6d10-3f6d-4c1a-9c8a-2b7d11111111')
+		WHERE order_id=$1`, orderID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rp.db.Exec(`UPDATE orders SET status='cancelled' WHERE id=$1`, orderID); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/supplier/shipments/ship-"+orderID+"/tapin-label", nil)
+	ctx := context.WithValue(req.Context(), supplierIDKey, "sup-tapin")
+	rec := httptest.NewRecorder()
+	handleSupplierTapinLabel(rec, req.WithContext(ctx), ctx, "ship-"+orderID, rp.supplierRepo, rp.tapinRepo)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "سفارش لغو شده") {
+		t.Fatalf("cancelled label status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if calls := mock.calls("/filter/"); len(calls) != 0 {
+		t.Fatalf("cancelled label must not call Tapin, got %d calls", len(calls))
+	}
 }
 
 func TestTapinRegistrationSubKgPadding(t *testing.T) {
@@ -858,6 +1017,81 @@ func TestTapinRegistrationSubKgPadding(t *testing.T) {
 	calls := mock.calls("/register/")
 	if len(calls) != 1 || calls[0]["package_weight"] != float64(500) {
 		t.Fatalf("package_weight = %v, want 500 (500 g goods padded to 1 kg)", calls)
+	}
+}
+
+func TestTapinShippingRequiresAnExplicitService(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	const orderID = "ord-default-carrier"
+	tapinSeedOrder(t, rp, orderID, "p-tapin", 2, 2000000)
+	submit := func(payload string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/supplier/orders/"+orderID+"/shipping", strings.NewReader(payload))
+		ctx := context.WithValue(req.Context(), userClaimsKey, &auth.UserClaims{UserID: "actor-1"})
+		ctx = context.WithValue(ctx, supplierIDKey, "sup-tapin")
+		rec := httptest.NewRecorder()
+		handleSupplierSubmitShipping(rec, req.WithContext(ctx), ctx, orderID, rp.shipmentRepo, rp.orderRepo, rp.supplierRepo, rp.tapinRepo)
+		return rec
+	}
+	if rec := submit(`{"viaTapin":true}`); rec.Code != http.StatusBadRequest || len(mock.calls("/register/")) != 0 {
+		t.Fatalf("omitted Tapin service returned %d: %s", rec.Code, rec.Body)
+	}
+	if rec := submit(`{"viaTapin":true,"tapinService":"tipax"}`); rec.Code != http.StatusOK || len(mock.calls("/register/")) != 1 {
+		t.Fatalf("explicit Tipax service returned %d: %s", rec.Code, rec.Body)
+	}
+	if status, carrier, _, _, _, _, _ := tapinShipmentRow(t, rp, orderID); status != "ready" || carrier.String != "tapin-tipax" {
+		t.Fatalf("shipment status and carrier = %q, %q", status, carrier.String)
+	}
+}
+
+func TestTapinRegistrationUsesPurchasedVariantWeight(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	const orderID = "ord-sku-weight"
+	tapinSeedOrder(t, rp, orderID, "p-tapin", 2, 2000000)
+	var variantID string
+	if err := rp.db.QueryRow(`INSERT INTO product_variants(product_id, spnc, variant_name, weight_grams)
+		VALUES ('p-tapin', 'TAPINWGT', 'مدل سنگین', 1450) RETURNING id`).Scan(&variantID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rp.db.Exec(`UPDATE order_items SET variant_id=$1, variant_name='مدل سنگین', variant_spnc='TAPINWGT' WHERE order_id=$2`, variantID, orderID); err != nil {
+		t.Fatal(err)
+	}
+	out := submitShippingViaTapin(context.Background(), "sup-tapin", orderID, "tipax", "", "actor-1", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo, true)
+	if out.Status != http.StatusOK {
+		t.Fatalf("registration status = %d (%v)", out.Status, out.Body)
+	}
+	calls := mock.calls("/register/")
+	if len(calls) != 1 {
+		t.Fatalf("register calls = %d, want 1", len(calls))
+	}
+	products, _ := calls[0]["products"].([]any)
+	if len(products) != 1 {
+		t.Fatalf("products = %v, want the purchased variant", products)
+	}
+	product, _ := products[0].(map[string]any)
+	if product["weight_per_count"] != float64(1450) || product["count"] != float64(2) {
+		t.Fatalf("product line = %v, want two units weighing 1450 g each", product)
+	}
+}
+
+func TestTapinRegistrationRejectsUnrepresentableRialPrice(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	const orderID = "ord-rial-overflow"
+	tapinSeedOrder(t, rp, orderID, "p-tapin", 1, 2000000)
+	if _, err := rp.db.Exec(`UPDATE order_items SET final_unit_price=$1 WHERE order_id=$2`, int64(math.MaxInt64), orderID); err != nil {
+		t.Fatal(err)
+	}
+	out := submitShippingViaTapin(context.Background(), "sup-tapin", orderID, "tipax", "", "actor-1", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo, true)
+	if out.Status != http.StatusUnprocessableEntity {
+		t.Fatalf("registration status = %d, want 422", out.Status)
+	}
+	if calls := mock.calls("/register/"); len(calls) != 0 {
+		t.Fatalf("unrepresentable price reached Tapin: %d call(s)", len(calls))
+	}
+	if status, _, _, _, _, registered, attempted := tapinShipmentRow(t, rp, orderID); status != "processing" || registered.Valid || attempted.Valid {
+		t.Fatal("an invalid payload changed the shipment")
 	}
 }
 
@@ -915,6 +1149,22 @@ func TestTapinRegistrationUnknownOutcomeLocksRetry(t *testing.T) {
 	}
 }
 
+func TestTapinRegistrationUnclassifiedErrorEnvelopeKeepsAttempt(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	mock.setMode("/register/", "ambiguous-envelope")
+	tapinSeedOrder(t, rp, "ord-ambiguous-envelope", "p-tapin", 1, 2000000)
+	register := func() tapinSubmitOutcome {
+		return submitShippingViaTapin(context.Background(), "sup-tapin", "ord-ambiguous-envelope", "tipax", "", "operator", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo)
+	}
+	if first := register(); first.Body["outcome"] != "unknown" {
+		t.Fatalf("unclassified provider answer unlocked the attempt: %v", first.Body)
+	}
+	if repeat := register(); repeat.Status != http.StatusConflict || len(mock.calls("/register/")) != 1 {
+		t.Fatal("an ambiguous provider envelope permitted another registration")
+	}
+}
+
 func TestTapinRegistrationUnknownOutcomeBlocksManualShipping(t *testing.T) {
 	rp := tapinTestSetup(t)
 	mock := newTapinMock(t)
@@ -940,6 +1190,112 @@ func TestTapinRegistrationUnknownOutcomeBlocksManualShipping(t *testing.T) {
 	}
 }
 
+func TestTapinRecoveryUsesOriginalShopAndReferenceWithoutSendingAnotherParcel(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	mock.setMode("/register/", "drop")
+	tapinSeedOrder(t, rp, "ord-recover", "p-tapin", 1, 2000000)
+	ctx := gap14Ctx("sup-tapin", "customer")
+	if _, err := rp.db.Exec(`UPDATE supplier_shipments SET status='processing' WHERE order_id='ord-recover'`); err != nil {
+		t.Fatal(err)
+	}
+	var shipmentID string
+	if err := rp.db.QueryRow(`SELECT id FROM supplier_shipments WHERE order_id='ord-recover'`).Scan(&shipmentID); err != nil {
+		t.Fatal(err)
+	}
+	out := submitShippingViaTapin(ctx, "sup-tapin", "ord-recover", "tipax", "", "operator", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo, true)
+	if out.Body["outcome"] != "unknown" {
+		t.Fatalf("expected uncertain registration, got %v", out.Body)
+	}
+	recover := func(scope context.Context, want int) map[string]string {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/supplier/shipments/"+shipmentID+"/reconcile-tapin", nil).WithContext(scope)
+		w := httptest.NewRecorder()
+		handleSupplierTapinReconciliation(w, r, shipmentID, rp.shipmentRepo, rp.tapinRepo)
+		if w.Code != want {
+			t.Fatalf("recover HTTP %d, want %d: %s", w.Code, want, w.Body.String())
+		}
+		var result map[string]string
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	recover(gap14Ctx("other-shop", "customer"), http.StatusNotFound)
+	if state := recover(ctx, http.StatusOK); state["tapin"] != "unresolved" {
+		t.Fatalf("empty provider result cleared the guard: %v", state)
+	}
+	if err := rp.shipmentRepo.PrepareShipping(ctx, "sup-tapin", shipmentID, "post", "manual", "operator", nil); !errors.Is(err, repository.ErrShipmentTapinRegistrationPending) {
+		t.Fatalf("manual registration bypassed the guard: %v", err)
+	}
+	var originalShop string
+	if err := rp.db.QueryRow(`SELECT tapin_shop_id FROM suppliers WHERE id='sup-tapin'`).Scan(&originalShop); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rp.db.Exec(`UPDATE suppliers SET tapin_shop_id='other-shop' WHERE id='sup-tapin'`); err != nil {
+		t.Fatal(err)
+	}
+	recover(ctx, http.StatusConflict)
+	if calls := mock.calls("/get-status/bulk/"); len(calls) != 1 {
+		t.Fatalf("changing credentials caused a lookup in a different shop: %d calls", len(calls))
+	}
+	if _, err := rp.db.Exec(`UPDATE suppliers SET tapin_shop_id=$1 WHERE id='sup-tapin'`, originalShop); err != nil {
+		t.Fatal(err)
+	}
+	mock.setMode("/get-status/bulk/", "ready")
+	for range 2 {
+		if state := recover(ctx, http.StatusOK); state["status"] != "ready" || state["tapin"] != "registered" || state["trackingNumber"] != "ba219299518ir" {
+			t.Fatalf("verified registration was not recovered: %v", state)
+		}
+	}
+	registrations, lookups := mock.calls("/register/"), mock.calls("/get-status/bulk/")
+	if len(registrations) != 1 || len(lookups) != 2 || lookups[1]["shop_id"] != originalShop || lookups[1]["manual_ids"].([]any)[0] != registrations[0]["manual_id"] {
+		t.Fatalf("recovery did not reuse the original scope: %d registrations, %d lookups", len(registrations), len(lookups))
+	}
+	label := func(scope context.Context, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/supplier/shipments/"+shipmentID+"/tapin-label", nil).WithContext(scope)
+		w := httptest.NewRecorder()
+		handleSupplierTapinLabel(w, r, scope, shipmentID, rp.supplierRepo, rp.tapinRepo)
+		if w.Code != want {
+			t.Fatalf("parcel label HTTP %d, want %d", w.Code, want)
+		}
+		if w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Body.String(), "fixture-vendor-error") {
+			t.Fatal("parcel response was cacheable or exposed a provider error document")
+		}
+		return w
+	}
+	label(gap14Ctx("other-shop", "customer"), http.StatusNotFound)
+	if _, err := rp.db.Exec(`UPDATE suppliers SET tapin_shop_id='other-shop' WHERE id='sup-tapin'`); err != nil {
+		t.Fatal(err)
+	}
+	label(ctx, http.StatusConflict)
+	if len(mock.calls("/filter/")) != 0 {
+		t.Fatal("label lookup left the original provider store")
+	}
+	if _, err := rp.db.Exec(`UPDATE suppliers SET tapin_shop_id=$1 WHERE id='sup-tapin'`, originalShop); err != nil {
+		t.Fatal(err)
+	}
+	mock.setMode("/filter/", "other-parcel")
+	label(ctx, http.StatusBadGateway)
+	if len(mock.calls("/parcel/label/sample-label")) != 0 {
+		t.Fatal("another parcel's label was fetched")
+	}
+	mock.setMode("/filter/", "")
+	mock.setMode("/parcel/label/sample-label", "not-a-label")
+	label(ctx, http.StatusBadGateway)
+	mock.setMode("/parcel/label/sample-label", "print-html")
+	html := label(ctx, http.StatusOK)
+	if !strings.HasPrefix(html.Header().Get("Content-Disposition"), "attachment") || !strings.Contains(html.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Fatal("HTML label was not delivered as a sandboxed attachment")
+	}
+	mock.setMode("/parcel/label/sample-label", "")
+	pdf := label(ctx, http.StatusOK)
+	if pdf.Header().Get("Content-Type") != "application/pdf" || !strings.HasPrefix(pdf.Body.String(), "%PDF-") {
+		t.Fatal("PDF label was not returned after recovering registration")
+	}
+}
+
 func TestTapinRegistrationOverweightRejectedBeforeUpstream(t *testing.T) {
 	rp := tapinTestSetup(t)
 	mock := newTapinMock(t)
@@ -954,17 +1310,21 @@ func TestTapinRegistrationOverweightRejectedBeforeUpstream(t *testing.T) {
 	}
 }
 
-func TestTapinRegistrationPostStaysStub(t *testing.T) {
+func TestTapinRegistrationPostUsesPostContractAndPersistsTracking(t *testing.T) {
 	rp := tapinTestSetup(t)
 	mock := newTapinMock(t)
 	tapinSeedOrder(t, rp, "ord-t6", "p-tapin", 1, 2000000)
 
 	out := submitShippingViaTapin(context.Background(), "sup-tapin", "ord-t6", "post", "", "actor-1", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo)
-	if out.Status != http.StatusNotImplemented {
-		t.Fatalf("outcome status = %d, want 501 (Post contract not captured) (%v)", out.Status, out.Body)
+	if out.Status != http.StatusOK || out.Body["carrier"] != "tapin-post" || out.Body["trackingNumber"] != "21242000512705555221" {
+		t.Fatalf("outcome = %d %v, want successful Post registration", out.Status, out.Body)
 	}
-	if calls := mock.calls("/register/"); len(calls) != 0 {
-		t.Fatalf("post must not call upstream, got %d calls", len(calls))
+	if calls := mock.calls("/api/v2/public/order/post/register/"); len(calls) != 1 {
+		t.Fatalf("post registration calls = %d, want 1", len(calls))
+	}
+	post := mock.calls("/api/v2/public/order/post/register/")[0]
+	if post["register_type"] != float64(2) || post["box_id"] != float64(4) || post["packet_type"] != float64(2) || post["manual_id"] == "" {
+		t.Fatalf("unexpected Post payload = %#v", post)
 	}
 }
 
@@ -1025,7 +1385,7 @@ func TestTapinConnectionTestTaxonomy(t *testing.T) {
 		t.Fatalf("30129 case = %d %v, want ok:true serviceActive:false", code, out)
 	}
 	if msg, _ := out["message"].(string); !strings.Contains(msg, "دسترسی استفاده از این سرویس را ندارد") {
-		t.Fatalf("30129 message = %q, want upstream verbatim", msg)
+		t.Fatalf("30129 message = %q, want service activation guidance", msg)
 	}
 
 	// 332: invalid token.
@@ -1035,13 +1395,66 @@ func TestTapinConnectionTestTaxonomy(t *testing.T) {
 		t.Fatalf("332 case = %d %v, want ok:false", code, out)
 	}
 	if msg, _ := out["message"].(string); !strings.Contains(msg, "توکن مورد نظر یافت نشد.") {
-		t.Fatalf("332 message = %q, want upstream verbatim", msg)
+		t.Fatalf("332 message = %q, want unrecognized token explanation", msg)
 	}
 
 	mock.setMode("/options/", "337")
 	code, out = call()
 	if code != http.StatusOK || out["ok"] != false || out["providerCode"] != float64(337) || out["serviceActive"] == true {
 		t.Fatalf("337 case = %d %v, want a permission rejection", code, out)
+	}
+}
+
+func TestTapinPostConnectionChecksOnlySavedCredentials(t *testing.T) {
+	rp := tapinTestSetup(t)
+	mock := newTapinMock(t)
+	h, ctx := tapinTestHandler(t, rp)
+	cipher, err := tapin.NewTokenCipher("test-post-credential-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp.supplierRepo.WithTapinCipher(cipher)
+	shop, token := "fixture-post-shop", "jwt fixture-post-token"
+	if err := rp.supplierRepo.UpdateTapinCredentials(ctx, "sup-tapin", &shop, &token); err != nil {
+		t.Fatal(err)
+	}
+	call := func(body string) (int, map[string]any, string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/supplier/tapin/test", strings.NewReader(body)).WithContext(ctx)
+		rec := httptest.NewRecorder()
+		h.HandleTapinTest(rec, req)
+		var result map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return rec.Code, result, rec.Body.String()
+	}
+	status, verified, _ := call(`{"service":"post"}`)
+	if status != http.StatusOK || verified["ok"] != true || verified["service"] != "post" || verified["serviceActive"] != nil {
+		t.Fatalf("postal check = %d, %v", status, verified)
+	}
+	calls := mock.calls("/packing-box/")
+	if len(calls) != 1 || calls[0]["shop_id"] != shop || len(mock.calls("/register/")) != 0 || len(mock.calls("/options/")) != 0 {
+		t.Fatal("Postal check did not use only the saved shop's catalogue read")
+	}
+	mock.setMode("/packing-box/", "echo-credentials")
+	status, failure, body := call(`{"service":"post"}`)
+	if status != http.StatusOK || failure["ok"] != false || failure["providerCode"] != float64(499) ||
+		strings.Contains(body, shop) || strings.Contains(body, "fixture-post-token") {
+		t.Fatal("provider rejection was misclassified or exposed credentials")
+	}
+	mock.setMode("/packing-box/", "30129")
+	status, failure, _ = call(`{"service":"post"}`)
+	if status != http.StatusOK || failure["ok"] != false || failure["serviceActive"] != nil {
+		t.Fatal("a Post failure must not be interpreted as inactive Tipax")
+	}
+	for _, invalid := range []string{`{"service":"unknown"}`, `{"service":"post"} {}`, `{"service":1}`} {
+		if status, _, _ := call(invalid); status != http.StatusBadRequest {
+			t.Errorf("invalid input %s received status %d, want 400", invalid, status)
+		}
+	}
+	if len(mock.calls("/packing-box/")) != 3 || len(mock.calls("/options/")) != 0 {
+		t.Fatal("an invalid request reached the provider")
 	}
 }
 

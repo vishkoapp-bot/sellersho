@@ -1,12 +1,15 @@
-import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useRef, ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useState, useEffect, useLayoutEffect, useRef, ReactNode } from 'react';
 import { Order, CartItem, Store, Product } from '../types';
-import { BackendOrderDto, DisputeDeliveryResponse, orderApi } from '../services/orderApi';
+import { BackendOrderDto, DisputeDeliveryResponse, orderApi, type OrderRefundSummary } from '../services/orderApi';
 import { stageAddressSelection, takeStagedAddressSelection } from '../services/addressApi';
 import { paymentApi } from '../services/paymentApi';
-import { isMockMode, tokenStore } from '../services/apiClient';
+import { ApiError, isMockMode, tokenStore } from '../services/apiClient';
 import { computeCartPricing } from '../utils/cartPricing';
 import { useAuth } from './AuthContext';
+import { useOptionalCart } from './CartContext';
+import type { CheckoutCartSelection } from '../utils/cartCheckout';
 import { CheckoutAttempt, claimCheckoutAttempt, clearCheckoutAttempt, completeCheckoutAttempt, normalizeCheckoutPayload, readCheckoutAttempt } from '../services/checkoutAttempt';
+import { matchesCustomerOrderFilter, type CustomerOrderFilter } from '../utils/orderPresentation';
 
 export interface CreateOrderParams {
   customerInfo: Order['customerInfo'];
@@ -17,6 +20,7 @@ export interface CreateOrderParams {
   addressId?: string;
   saveAddress?: boolean;
   cartItems: CartItem[];
+  cartCheckout?: CheckoutCartSelection;
   currentStore?: { id: string; name: string; slug?: string; ownerType?: string; profitMarginPercent?: number };
   customerPhone?: string;
   referredStoreSlug?: string | null;
@@ -33,12 +37,16 @@ export interface OrderContextType {
   setIsTrackingModalOpen: (open: boolean) => void;
   placeOrder: (params: CreateOrderParams) => Promise<Order>;
   checkoutAttempt: CheckoutAttempt | null;
-  recoverCheckout: () => Promise<Order | null>;
-  startNewCheckout: () => Promise<void>;
+  recoverCheckout: (options?: { settleCart?: boolean }) => Promise<Order | null>;
+  startNewCheckout: (options?: { attemptId?: string; dismissCompleted?: boolean }) => Promise<Order | null>;
   fetchMyOrders: () => Promise<Order[]>; // returns the fresh list so callers can check post-refetch state
-  trackOrder: (trackingCode: string) => Promise<Order | null>;
-  confirmOrderDelivery: (orderId: string) => Promise<void>;
-  disputeOrderDelivery: (orderId: string, reason?: string) => Promise<DisputeDeliveryResponse | null>;
+  fetchMyOrdersPage: (storeId: string, filter: CustomerOrderFilter, cursor: string, signal: AbortSignal) => Promise<{ items: Order[]; nextCursor: string }>;
+  // An unavailable order is null. A changed session discards the result entirely.
+  cancelCustomerOrder: (order: Order) => Promise<Order | null | undefined>;
+  checkCustomerOrder: (order: Order) => Promise<Order | null | undefined>;
+  trackOrder: (trackingCode: string, store: Pick<Store, 'id' | 'slug'>, signal?: AbortSignal) => Promise<Order | null>;
+  confirmOrderDelivery: (target: string | Order) => Promise<void>;
+  disputeOrderDelivery: (target: string | Order, reason?: string) => Promise<DisputeDeliveryResponse | null>;
   busyOrderId: string | null;
   adminResolveDeliveryDispute: (
     orderId: string,
@@ -54,6 +62,18 @@ const completeCheckoutOrder = (order: BackendOrderDto | undefined, requireLines 
   !!order && typeof order.id === 'string' && order.id.length > 0 && typeof order.orderNumber === 'string' && order.orderNumber.length > 0 &&
   Array.isArray(order.items) && (!requireLines || order.items.length > 0) && order.items.every(item =>
     typeof item.id === 'string' && !!item.id && typeof item.productId === 'string' && !!item.productId && Number.isSafeInteger(item.quantity) && item.quantity > 0);
+
+function verifiedRefund(summary: OrderRefundSummary | undefined): OrderRefundSummary | undefined {
+  if (!summary || summary.currency !== 'TOMAN' || typeof summary.needsReview !== 'boolean') return;
+  if (!['none', 'pending', 'succeeded', 'failed', 'unknown'].includes(summary.status)) return;
+  if (!['none', 'original_payment', 'wallet', 'review', 'mixed'].includes(summary.destination)) return;
+  const amounts = [summary.pendingToman, summary.succeededToman, summary.failedToman, summary.unknownToman];
+  if (!Number.isSafeInteger(summary.amountToman) || amounts.some(amount => !Number.isSafeInteger(amount) || amount < 0)) return;
+  if (summary.amountToman !== amounts.reduce((total, amount) => total + amount, 0)) return;
+  if (summary.status === 'none' && (summary.amountToman || summary.needsReview)) return;
+  if (summary.status === 'succeeded' && (!summary.amountToman || summary.succeededToman !== summary.amountToman || summary.needsReview)) return;
+  return summary;
+}
 
 const mapBackendOrder = (order: BackendOrderDto): Order => ({
   refund: order.refund,
@@ -96,6 +116,7 @@ const mapBackendOrder = (order: BackendOrderDto): Order => ({
   discountAmount: order.discountAmount,
   payableAmount: order.payableAmount,
   paymentMethod: 'cash', // FIX 14: backend coerces to cash; no installments exist.
+  paymentStatus: order.paymentStatus,
   customerInfo: { fullName: order.customerFullName, phone: order.customerPhone, province: order.customerProvince, city: order.customerCity, address: order.customerAddress, postalCode: order.customerPostalCode },
   status: order.status,
   trackingCode: order.trackingCode,
@@ -173,13 +194,14 @@ export const OrderProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 };
 
 const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const cart = useOptionalCart();
   const { currentUser, authToken, isSessionReady } = useAuth();
   const mounted = useRef(true);
-  const captureSession = () => {
+  const captureSession = useCallback(() => {
     const generation = tokenStore.getGeneration();
     const credential = authToken;
     return () => mounted.current && generation === tokenStore.getGeneration() && credential === tokenStore.getToken();
-  };
+  }, [authToken]);
   useLayoutEffect(() => {
     mounted.current = true;
     stageAddressSelection(null);
@@ -228,62 +250,129 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   };
   const ordersRef = useRef<Order[]>(orders);
   useEffect(() => { ordersRef.current = orders; }, [orders]);
+  const orderListRequest = useRef(0);
+  const orderObservation = useRef(0);
+  const lastOrderObservation = useRef(new Map<string, number>());
 
-  const fetchMyOrders = async (): Promise<Order[]> => {
+  const rememberOrders = useCallback((updates: Order[], revision = ++orderObservation.current) => {
+    // History and tracking fetch independently. A read already in flight
+    // cannot replace an order after a newer read or action observed it.
+    const accepted = updates.filter(order => {
+      if ((lastOrderObservation.current.get(order.id) ?? 0) > revision) return false;
+      lastOrderObservation.current.set(order.id, revision);
+      return true;
+    });
+    if (!accepted.length) return;
+    setOrders(previous => {
+      const byId = new Map(previous.map(order => [order.id, order]));
+      for (const order of accepted) byId.set(order.id, order);
+      return [...byId.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id));
+    });
+  }, []);
+  const rememberCustomerOrder = (order: Order) => {
+    rememberOrders([order]);
+    setTrackingOrder(previous => previous?.id === order.id ? order : previous);
+  };
+
+  const hasOrderSession = Boolean(currentUser?.id && authToken);
+  const fetchMyOrders = useCallback(async (): Promise<Order[]> => {
     const isCurrent = captureSession();
-    if (!isCurrent() || !isSessionReady || !currentUser?.id || !authToken) return [];
-    if (isMockMode()) return ordersRef.current;
+    if (!isCurrent() || !isSessionReady) return [];
+    if (!hasOrderSession || isMockMode()) return ordersRef.current;
+    const request = ++orderListRequest.current;
+    const revision = ++orderObservation.current;
     try {
       const data = await orderApi.getCustomerOrders();
       if (!isCurrent()) return [];
-      const mapped = (data || []).map(mapBackendOrder);
-      setOrders(mapped);
+      if (request !== orderListRequest.current) return ordersRef.current;
+      const mapped = data.map(mapBackendOrder);
+      rememberOrders(mapped, revision);
       return mapped;
-    } catch (err: any) {
+    } catch {
       if (!isCurrent()) return [];
-      console.warn('Failed to fetch orders:', err.message);
       return ordersRef.current;
     }
-  };
+  }, [captureSession, hasOrderSession, isSessionReady, rememberOrders]);
 
-  const rememberRecovered = async (a: Awaited<ReturnType<typeof orderApi.getCheckoutAttempt>>, id: string, isCurrent: () => boolean): Promise<Order|null> => {
+  const fetchMyOrdersPage = useCallback(async (storeId: string, filter: CustomerOrderFilter, cursor: string, signal: AbortSignal) => {
+    const isCurrent = captureSession();
+    if (!isCurrent() || !hasOrderSession || !isSessionReady) return { items: [], nextCursor: '' };
+    if (isMockMode()) {
+      return { items: ordersRef.current.filter(order => order.storeId === storeId && matchesCustomerOrderFilter(order, filter)), nextCursor: '' };
+    }
+    const revision = ++orderObservation.current;
+    const page = await orderApi.getCustomerOrdersPage({ storeId, stage: filter, cursor, signal });
+    if (!isCurrent() || signal.aborted) return { items: [], nextCursor: '' };
+    const items = page.items.filter(order => order.storeId === storeId).map(mapBackendOrder);
+    rememberOrders(items, revision);
+    return { items, nextCursor: page.nextCursor };
+  }, [captureSession, hasOrderSession, isSessionReady, rememberOrders]);
+
+  const rememberRecovered = async (a: Awaited<ReturnType<typeof orderApi.getCheckoutAttempt>>, attempt: CheckoutAttempt, isCurrent: () => boolean, settleCart = false): Promise<Order|null> => {
     if (!isCurrent()) throw new Error('Session changed during order request');
-    if (a.attemptId!==id || !['open','completed','abandoned'].includes(a.state)) throw new Error('نتیجه خرید قابل تأیید نیست؛ دوباره بازیابی کنید.');
+    if (a.attemptId!==attempt.id || !['open','completed','abandoned'].includes(a.state)) throw new Error('نتیجه خرید قابل تأیید نیست؛ دوباره بازیابی کنید.');
     if (a.state!=='completed') return null;
     if (!completeCheckoutOrder(a.order)) throw new Error('نتیجه خرید کامل دریافت نشد؛ دوباره بازیابی کنید.');
-    const active = await completeCheckoutAttempt(checkoutScope,id,a.order.id,isCurrent);
+    const active = await completeCheckoutAttempt(checkoutScope,attempt.id,a.order.id,isCurrent);
+    if (settleCart && attempt.cart && attempt.cart.storeId === a.order.storeId) await cart?.settleCartPurchase(attempt.cart, isCurrent);
     if (!isCurrent()) throw new Error('Session changed during order request');
     setCheckoutAttempt(active);
     const order=mapBackendOrder(a.order);
     setOrders(prev=>[order,...prev.filter(o=>o.id!==order.id)]);setCurrentOrder(order);setTrackingOrder(order);return order;
   };
-  const recoverCheckout = async (): Promise<Order|null> => {
+  const recoverCheckout: OrderContextType['recoverCheckout'] = async ({ settleCart } = {}) => {
     const isCurrent=captureSession();const finish=beginCreation();
     try {
       const attempt=await readCheckoutAttempt(checkoutScope,isCurrent);if(!attempt)return null;
-      const result=await orderApi.getCheckoutAttempt(attempt.id);
-      return await rememberRecovered(result,attempt.id,isCurrent);
+      try {
+        const result = await orderApi.getCheckoutAttempt(attempt.id);
+        return await rememberRecovered(result, attempt, isCurrent, settleCart);
+      } catch (error) {
+        if (isCurrent() && attempt.state === 'open' && error instanceof ApiError && error.status === 404) {
+          // The browser can persist an attempt before its POST reaches the server.
+          return null;
+        }
+        throw error;
+      }
     } finally {finish();}
   };
-  const startNewCheckout = async (): Promise<void> => {
-    const isCurrent=captureSession();const finish=beginCreation();
+  const startNewCheckout: OrderContextType['startNewCheckout'] = async ({ attemptId, dismissCompleted } = {}) => {
+    const isCurrent = captureSession();
+    const finish = beginCreation();
+    const changedInOtherTab = 'وضعیت خرید در زبانه‌ای دیگر تغییر کرد. نتیجه سفارش را دوباره بررسی کنید.';
     try {
-      const attempt=await readCheckoutAttempt(checkoutScope,isCurrent);if(!attempt)return;
-      const result=await orderApi.abandonCheckoutAttempt(attempt.id);
-      await rememberRecovered(result,attempt.id,isCurrent);
-      if(result.state!=='completed' && result.state!=='abandoned') throw new Error('نتیجه خرید قبلی هنوز مشخص نیست؛ دوباره تلاش کنید.');
-      await clearCheckoutAttempt(checkoutScope,attempt.id,isCurrent);
-      const active=await readCheckoutAttempt(checkoutScope,isCurrent);
-      if(!isCurrent())throw new Error('Session changed during order request');
+      const attempt = await readCheckoutAttempt(checkoutScope, isCurrent);
+      if (attemptId && attempt?.id !== attemptId) {
+        setCheckoutAttempt(attempt);
+        throw new Error(changedInOtherTab);
+      }
+      if (!attempt) return null;
+      const result = await orderApi.abandonCheckoutAttempt(attempt.id);
+      const recovered = await rememberRecovered(result, attempt, isCurrent);
+      const explicitlyReviewed = dismissCompleted && attempt.state === 'completed' && attemptId === attempt.id;
+      // The order can commit between a recovery read and this atomic reset.
+      if (recovered && !explicitlyReviewed) return recovered;
+      if (result.state !== 'completed' && result.state !== 'abandoned') {
+        throw new Error('نتیجه خرید قبلی هنوز مشخص نیست؛ دوباره تلاش کنید.');
+      }
+      const cleared = await clearCheckoutAttempt(checkoutScope, attempt.id, isCurrent);
+      const active = await readCheckoutAttempt(checkoutScope, isCurrent);
+      if (!isCurrent()) throw new Error('Session changed during order request');
       setCheckoutAttempt(active);
-    } finally {finish();}
+      if (!cleared || active) {
+        throw new Error(changedInOtherTab);
+      }
+      return null;
+    } finally {
+      finish();
+    }
   };
 
   const placeOrder = async (params: CreateOrderParams): Promise<Order> => {
     const isCurrent = captureSession();
     const requireCurrent = () => { if (!isCurrent()) throw new Error('Session changed during order request'); };
     requireCurrent();
-    const { customerInfo, paymentMethod, cartItems, currentStore, customerPhone, referredStoreSlug, stores, discountCode, shippingQuoteId, addressId, saveAddress } = params;
+    const { customerInfo, paymentMethod, cartItems, cartCheckout, currentStore, customerPhone, referredStoreSlug, stores, discountCode, shippingQuoteId, addressId, saveAddress } = params;
     // ISO-B store attribution: the order belongs to the store the cart
     // lines were added under, NOT to whichever store the session
     // happens to point at when checkout is pressed (StoreDropdown
@@ -347,12 +436,13 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
             addressId: effectiveAddressId,
             saveAddress: effectiveSaveAddress,
           });
-          const attempt=await claimCheckoutAttempt(checkoutScope,payload,isCurrent);
+          const attempt=await claimCheckoutAttempt(checkoutScope,payload,isCurrent,cartCheckout);
           requireCurrent();setCheckoutAttempt(attempt);
           backendOrder=await orderApi.createOrder({...payload,idempotencyKey:attempt.id});
           requireCurrent();
           if(!completeCheckoutOrder(backendOrder,cartItems.length>0)) throw new Error('پاسخ ثبت سفارش کامل دریافت نشد؛ نتیجه خرید را بازیابی کنید.');
           const active=await completeCheckoutAttempt(checkoutScope,attempt.id,backendOrder.id,isCurrent);
+          if (attempt.cart && attempt.cart.storeId === backendOrder.storeId) await cart?.settleCartPurchase(attempt.cart, isCurrent);
           requireCurrent();setCheckoutAttempt(active);
         } catch (err: any) {
           // Preserve the staged selection for a retry: the form only
@@ -364,66 +454,29 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         }
         requireCurrent();
 
-        // The order already exists at this point and its success
-        // screen states payment is still pending ("به‌زودی"). A
-        // token/callback failure must therefore NOT turn a created
-        // order into a failure toast (the old code threw, the drawer
-        // kept the cart, and a retry created a second pending order).
-        // Live's rule is the same: a registered order is "awaiting
-        // payment", never presented as paid and never hidden.
-        try {
-          if (!backendOrder.checkoutReplayed) {
-          const paymentToken = await paymentApi.getShaparakToken({
-            orderId: backendOrder.id,
-            orderNumber: backendOrder.orderNumber,
-            amount: backendOrder.payableAmount,
-            redirectUrl: `${window.location.origin}/payment/callback`,
-          });
-          requireCurrent();
-
-          if (import.meta.env.DEV || import.meta.env.VITE_USE_MOCK === 'true') {
+        // The payment simulator is for local development. The saved order is
+        // available even if the simulator fails or the checkout is replayed.
+        if (import.meta.env.DEV && !backendOrder.checkoutReplayed) {
+          try {
+            const paymentToken = await paymentApi.getShaparakToken({
+              orderId: backendOrder.id,
+              orderNumber: backendOrder.orderNumber,
+              amount: backendOrder.payableAmount,
+              redirectUrl: `${window.location.origin}/payment/callback`,
+            });
+            requireCurrent();
             await paymentApi.processShaparakCallback({
               token: paymentToken.token,
               orderNumber: backendOrder.orderNumber,
             });
+          } catch (tokenErr: any) {
+            console.warn('Local payment simulation failed:', tokenErr?.message || tokenErr);
           }
-          }
-        } catch (tokenErr: any) {
-          console.warn('Payment token step failed; order remains pending payment:', tokenErr?.message || tokenErr);
         }
         requireCurrent();
 
-        const order: Order = {
-          id: backendOrder.id,
-          customerInfo: {
-            fullName: backendOrder.customerFullName,
-            phone: backendOrder.customerPhone,
-            province: backendOrder.customerProvince,
-            city: backendOrder.customerCity,
-            address: backendOrder.customerAddress,
-            postalCode: backendOrder.customerPostalCode,
-          },
-          orderNumber: backendOrder.orderNumber,
-          items: backendOrder.checkoutReplayed ? mapBackendOrder(backendOrder).items : [...cartItems],
-          totalAmount: backendOrder.totalAmount,
-          discountAmount: backendOrder.discountAmount,
-          payableAmount: backendOrder.payableAmount,
-          paymentMethod: 'cash', // FIX 14: backend coerces to cash; no installments exist.
-          status: backendOrder.status,
-          trackingCode: backendOrder.trackingCode,
-          createdAt: backendOrder.createdAt,
-          shippingCost: backendOrder.shippingCost,
-          shippingQuoteId: backendOrder.shippingQuoteId,
-          returnWindowEndsAt: backendOrder.returnWindowEndsAt,
-          storeId: backendOrder.storeId,
-          storeName: backendOrder.storeName,
-          dropshipperProfit: backendOrder.dropshipperProfit,
-          platformProfit: backendOrder.platformProfit,
-          referralCommission: backendOrder.referralCommission,
-          referralCommissionReleased: backendOrder.referralCommissionReleased,
-          referrerSellerId: backendOrder.referrerSellerId,
-          profitReleased: backendOrder.profitReleased,
-        };
+        const order = mapBackendOrder(backendOrder);
+        if (!backendOrder.checkoutReplayed) order.items = [...cartItems];
 
         setOrders((prev) => [order, ...prev.filter(o=>o.id!==order.id)]);
         setCurrentOrder(order);
@@ -501,6 +554,8 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         profitReleased: false,
       };
 
+      if (cartCheckout && cartCheckout.storeId === newOrder.storeId) await cart?.settleCartPurchase(cartCheckout, isCurrent);
+      requireCurrent();
       setOrders((prev) => [newOrder, ...prev]);
       setCurrentOrder(newOrder);
       setTrackingOrder(newOrder);
@@ -510,100 +565,124 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
   };
 
-  const trackOrder = async (trackingCode: string): Promise<Order | null> => {
+  const trackOrder: OrderContextType['trackOrder'] = async (trackingCode, store, signal) => {
     const isCurrent = captureSession();
-    if (!isCurrent()) return null;
-    const local = orders.find((o) => o.trackingCode === trackingCode || o.orderNumber === trackingCode);
-    if (local) return local;
-    if (!isMockMode()) {
-      try {
-        const backendOrder = await orderApi.trackOrder(trackingCode);
-        if (!isCurrent()) return null;
-        return {
-          id: backendOrder.id,
-          customerInfo: {
-            fullName: backendOrder.customerFullName,
-            phone: backendOrder.customerPhone,
-            province: backendOrder.customerProvince,
-            city: backendOrder.customerCity,
-            address: backendOrder.customerAddress,
-            postalCode: backendOrder.customerPostalCode,
-          },
-          orderNumber: backendOrder.orderNumber,
-          items: [],
-          totalAmount: backendOrder.totalAmount,
-          discountAmount: backendOrder.discountAmount,
-          payableAmount: backendOrder.payableAmount,
-          paymentMethod: 'cash', // FIX 14: backend coerces to cash; no installments exist.
-          status: backendOrder.status,
-          trackingCode: backendOrder.trackingCode,
-          createdAt: backendOrder.createdAt,
-          shippingCost: backendOrder.shippingCost,
-          shippingQuoteId: backendOrder.shippingQuoteId,
-          returnWindowEndsAt: backendOrder.returnWindowEndsAt,
-          storeId: backendOrder.storeId,
-          storeName: backendOrder.storeName,
-          dropshipperProfit: backendOrder.dropshipperProfit,
-          platformProfit: backendOrder.platformProfit,
-          referralCommission: backendOrder.referralCommission,
-          referralCommissionReleased: backendOrder.referralCommissionReleased,
-          referrerSellerId: backendOrder.referrerSellerId,
-          profitReleased: backendOrder.profitReleased,
-        };
-      } catch {
-        return null;
-      }
+    if (!isCurrent() || !currentUser?.id || !authToken) return null;
+    if (isMockMode()) {
+      const code = trackingCode.toLowerCase();
+      return orders.find(order => order.storeId === store.id &&
+        (order.trackingCode?.toLowerCase() === code || order.orderNumber.toLowerCase() === code)) ?? null;
     }
-    return null;
+    try {
+      const found = await orderApi.trackOrder(trackingCode, store.slug, signal);
+      if (!isCurrent() || signal?.aborted || found.storeId !== store.id) return null;
+      return mapBackendOrder(found);
+    } catch (error) {
+      if (!isCurrent() || signal?.aborted || (error instanceof ApiError && error.status === 404)) return null;
+      throw error;
+    }
   };
 
-  // P0-1: confirm / dispute hit the real backend; the server is the
-  // source of truth. Confirm does NOT release profit — it only starts
-  // the 7-day return window (profit releases when the window closes).
-  // Local state is therefore never set to legacy 'delivered' and
-  // profitReleased is never set true here; the refetch carries the
-  // server status (delivered_confirmed) and timestamps.
-  const confirmOrderDelivery = async (orderId: string) => {
+  const readCustomerOrder = async (order: Order, isCurrent: () => boolean) => {
+    if (!order.storeId) return undefined;
+    try {
+      const { items } = await orderApi.getCustomerOrdersPage({ storeId: order.storeId, orderId: order.id });
+      if (!isCurrent()) return undefined;
+      const result = items.find(item => item.id === order.id && item.storeId === order.storeId);
+      return result ? { ...mapBackendOrder(result), refund: verifiedRefund(result.refund) } : undefined;
+    } catch { return undefined; }
+  };
+
+  const checkCustomerOrder = async (order: Order) => {
+    const isCurrent = captureSession();
+    if (!isCurrent() || !hasOrderSession || !isSessionReady) return;
+    const latest = await readCustomerOrder(order, isCurrent);
+    if (!isCurrent()) return;
+    if (!latest || (order.status === 'cancelled' && latest.status !== 'cancelled')) return null;
+    rememberCustomerOrder(latest);
+    return latest;
+  };
+
+  const cancelCustomerOrder = async (order: Order) => {
+    const isCurrent = captureSession();
+    if (!isCurrent() || !hasOrderSession || !isSessionReady) return;
+    let acknowledgement: Order | undefined;
+    try {
+      const result = await orderApi.cancelOrder(order.id);
+      if (!isCurrent()) return;
+      if (result?.success === true && result.orderId === order.id && result.status === 'cancelled') {
+        acknowledgement = { ...order, status: result.status, refund: verifiedRefund(result.refund) };
+        if (acknowledgement.refund) {
+          rememberCustomerOrder(acknowledgement);
+          return acknowledgement;
+        }
+      }
+    } catch (error) {
+      if (!isCurrent()) return;
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408) throw error;
+    }
+
+    // The order may already be cancelled even if the response was lost.
+    // Read the same order within the same account and storefront before asking for another decision.
+    const latest = await readCustomerOrder(order, isCurrent);
+    if (!isCurrent()) return;
+    const recovered = acknowledgement && latest?.status !== 'cancelled' ? acknowledgement : latest;
+    if (recovered) rememberCustomerOrder(recovered);
+    return recovered ?? null;
+  };
+
+  // Confirming delivery starts the return window. Only the server determines its dates.
+  const confirmOrderDelivery = async (target: string | Order) => {
     const isCurrent = captureSession();
     if (!isCurrent()) return;
-    const order = ordersRef.current.find((o) => o.id === orderId || o.orderNumber === orderId);
-    if (!order || [...deliveryOperations.current.values()].includes(orderId)) return;
+    const order = typeof target === 'string' ? ordersRef.current.find(o => o.id === target || o.orderNumber === target) : target;
+    if (!order || [...deliveryOperations.current.values()].includes(order.id)) return;
     if (isMockMode()) {
-      // Demo mode has no backend: mirror the server transition locally.
-      setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, status: 'delivered_confirmed' } : o)));
+      rememberCustomerOrder({ ...order, status: 'delivered_confirmed' });
       return;
     }
-    const finishDelivery = beginDelivery(orderId);
+    const refresh = async () => typeof target === 'string'
+      ? (await fetchMyOrders()).find(o => o.id === order.id)
+      : await readCustomerOrder(order, isCurrent);
+    const finishDelivery = beginDelivery(order.id);
     try {
-      await orderApi.confirmDelivery(order.orderNumber || order.id);
+      const result = await orderApi.confirmDelivery(order.orderNumber || order.id);
       if (!isCurrent()) return;
-      await fetchMyOrders();
+      const fresh = await refresh();
+      if (!isCurrent()) return;
+      const confirmed = fresh ?? (result?.success && result.status === 'delivered_confirmed' ? { ...order, status: result.status } : undefined);
+      if (confirmed) rememberCustomerOrder(confirmed);
+      if (typeof target !== 'string' && !confirmed) throw new Error('نتیجهٔ تأیید تحویل مشخص نیست. وضعیت سفارش را بررسی کنید.');
     } catch (err: any) {
       if (!isCurrent()) return;
       // Idempotent double-submit: the backend 404s a second confirm.
       // Refetch; if the order is now delivered_confirmed, the first
       // call already won and the 404 is swallowed as already-confirmed.
-      const fresh = await fetchMyOrders();
-      if (fresh.find((o) => o.id === order.id)?.status === 'delivered_confirmed') return;
+      const fresh = await refresh();
+      if (!isCurrent()) return;
+      if (fresh?.status === 'delivered_confirmed') {
+        rememberCustomerOrder(fresh);
+        return;
+      }
       throw err; // call site shows the error toast; local state untouched
     } finally {
       finishDelivery();
     }
   };
 
-  const disputeOrderDelivery = async (orderId: string, reason?: string): Promise<DisputeDeliveryResponse | null> => {
+  const disputeOrderDelivery = async (target: string | Order, reason?: string): Promise<DisputeDeliveryResponse | null> => {
     const isCurrent = captureSession();
     if (!isCurrent()) return null;
-    const order = ordersRef.current.find((o) => o.id === orderId || o.orderNumber === orderId);
-    if (!order || [...deliveryOperations.current.values()].includes(orderId)) return null;
+    const order = typeof target === 'string' ? ordersRef.current.find(o => o.id === target || o.orderNumber === target) : target;
+    if (!order || [...deliveryOperations.current.values()].includes(order.id)) return null;
     const disputeReason = (reason ?? '').trim() || 'خریدار اعلام کرد بسته پستی هنوز به دست ایشان نرسیده است.';
     if (isMockMode()) {
       // Demo mode has no backend: mirror the server transition locally.
       // No dispute id exists in mock mode, so the toast prints none.
-      setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, status: 'delivery_disputed', disputeReason } : o)));
+      rememberCustomerOrder({ ...order, status: 'delivery_disputed', disputeReason });
       return null;
     }
-    const finishDelivery = beginDelivery(orderId);
+    const finishDelivery = beginDelivery(order.id);
     try {
       const res = await orderApi.disputeDelivery(order.orderNumber || order.id, {
         type: 'delivery_undelivered',
@@ -612,8 +691,13 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         ...(order.items?.[0]?.product?.title ? { productTitle: order.items[0].product.title } : {}),
       });
       if (!isCurrent()) return null;
-      await fetchMyOrders();
+      const fresh = typeof target === 'string'
+        ? (await fetchMyOrders()).find(o => o.id === order.id)
+        : await readCustomerOrder(order, isCurrent);
       if (!isCurrent()) return null;
+      const disputed = fresh ?? (res?.orderId === order.id && res.status === 'pending'
+        ? { ...order, status: 'delivery_disputed' as const, disputeReason } : undefined);
+      if (disputed) rememberCustomerOrder(disputed);
       return res;
     } finally {
       finishDelivery();
@@ -654,7 +738,7 @@ const OrderSessionProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setIsTrackingModalOpen,
     placeOrder,
     checkoutAttempt, recoverCheckout, startNewCheckout,
-    fetchMyOrders,
+    fetchMyOrders, fetchMyOrdersPage, cancelCustomerOrder, checkCustomerOrder,
     trackOrder,
     confirmOrderDelivery,
     disputeOrderDelivery,

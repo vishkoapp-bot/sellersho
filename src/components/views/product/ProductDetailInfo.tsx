@@ -3,9 +3,10 @@ import { apiRequest } from '../../../services/apiClient';
 import { Product } from '../../../types';
 import { toPersianDigits } from '../../../utils/formatters';
 import { useStore } from '../../../context/StoreContext';
-import { Truck, ShieldCheck, RotateCcw, Star } from 'lucide-react';
+import { Truck, ShieldCheck, RotateCcw, Star, ChevronLeft } from 'lucide-react';
 import { CampaignDiscountBadge } from '../../../components/common/CampaignDiscountBadge';
 import { productWeightLabel, resolveStockBadge } from '../../../utils/productPurchase';
+import { productAttributeLabel } from '../../../utils/productAttributeLabels';
 import { toPersianDigits as toPersianDigitsFmt } from '../../../utils/formatters';
 
 export const ProductDetailTabs: React.FC<{ product: Product; fashion?: boolean; central?: boolean }> = ({ product, fashion = false, central = false }) => {
@@ -76,7 +77,7 @@ export const ProductDetailTabs: React.FC<{ product: Product; fashion?: boolean; 
                 )}
                 {Object.entries(product.specs || {}).map(([k, v]) => (
                   <div key={k} className="py-1.5 lg:py-2.5 flex justify-between gap-3 text-[11px] lg:text-sm">
-                    <dt className={fashion ? 'text-[#737373]' : 'text-slate-400'}>{k}</dt>
+                    <dt className={fashion ? 'text-[#737373]' : 'text-slate-400'}>{productAttributeLabel(k)}</dt>
                     <dd className={fashion ? 'font-bold text-[#1c1c1a]' : 'font-bold text-slate-800'}>{v}</dd>
                   </div>
                 ))}
@@ -214,13 +215,13 @@ export const ProductDetailInfo: React.FC<{ product: Product; fashion?: boolean; 
   return (
     <div className={central ? "central-pdp-intro" : "space-y-3.5 text-xs"}>
       {breadcrumb.length > 0 && (
-        <nav aria-label="مسیر صفحه" className={`flex flex-wrap items-center gap-x-1 text-[11px] lg:text-sm ${fashion ? 'text-[#737373]' : 'text-slate-500'}`}>
+        <nav aria-label="مسیر صفحه" className={central ? 'central-pdp-breadcrumb' : `flex flex-wrap items-center gap-x-1 text-[11px] lg:text-sm ${fashion ? 'text-[#737373]' : 'text-slate-500'}`}>
           <button type="button" onClick={() => { if (routeStoreSlug) setActiveView('seller_storefront', { storeSlug: routeStoreSlug }); else setActiveView('customer'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:underline">خانه</button>
           {breadcrumb.map((b) => (
-            <React.Fragment key={b.slug}>
-              <span aria-hidden="true">/</span>
+            <span className={central ? 'central-pdp-crumb' : 'contents'} key={b.slug}>
+              {central ? <ChevronLeft size={12} aria-hidden="true" /> : <span aria-hidden="true">/</span>}
               <button type="button" onClick={() => openCatalogCategory(b.slug)} className="hover:underline">{b.title}</button>
-            </React.Fragment>
+            </span>
           ))}
           {!central && <span aria-hidden="true">/</span>}
           {!central && <span aria-current="page" className="font-bold">{product.title}</span>}

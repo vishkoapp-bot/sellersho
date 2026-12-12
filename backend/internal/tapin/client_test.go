@@ -167,22 +167,58 @@ func TestCallSendsShopAndAuthHeader(t *testing.T) {
 	}
 }
 
-func TestExtractHashRawShapes(t *testing.T) {
-	// Guide p.31: single order object.
-	if got := ExtractHashRaw(json.RawMessage(`{"uuid":"u","hash_raw":"abc123"}`)); got != "abc123" {
-		t.Fatalf("single: %q", got)
+func TestAuthorizationAcceptsPastedToken(t *testing.T) {
+	const expected = "Bearer sample-tapin-token"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != expected {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"returns":{"status":332}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"returns":{"status":20},"entries":{}}`))
+	}))
+	defer srv.Close()
+	client := NewClient(srv.URL)
+
+	for name, token := range map[string]string{
+		"bare":   "sample-tapin-token",
+		"jwt":    "jwt sample-tapin-token",
+		"bearer": "  BEARER\t sample-tapin-token  ",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := client.Options(context.Background(), token, "shop-42"); err != nil {
+				t.Errorf("options rejected a valid token: %v", err)
+			}
+			status, _, _, err := client.GetRaw(context.Background(), token, "/label/")
+			if err != nil || status != http.StatusOK {
+				t.Errorf("label rejected a valid token: HTTP %d, %v", status, err)
+			}
+		})
 	}
-	if got := ExtractHashRaw(json.RawMessage(`[{"uuid":"u","hash_raw":"def456"}]`)); got != "def456" {
-		t.Fatalf("list: %q", got)
-	}
-	if got := ExtractHashRaw(json.RawMessage(`{"list":[{"hash_raw":"ghi789"}],"page":1}`)); got != "ghi789" {
-		t.Fatalf("wrapped: %q", got)
-	}
-	if got := ExtractHashRaw(json.RawMessage(`{"uuid":"u"}`)); got != "" {
-		t.Fatalf("missing: %q", got)
-	}
-	if got := ExtractHashRaw(nil); got != "" {
-		t.Fatalf("nil: %q", got)
+}
+
+func TestTipaxLabelLookupRequiresAnExactBarcode(t *testing.T) {
+	isolateTapinTestBudget(t)
+	const match = `{"contract_code":"ba219299518ir","hash_raw":"right-label"}`
+	const other = `{"contract_code":"ba219299720ir","hash_raw":"other-label"}`
+	for _, tc := range []struct{ name, entries, want string }{
+		{"single", match, "right-label"},
+		{"list", `[` + other + `,` + match + `]`, "right-label"},
+		{"wrapped", `{"list":[` + match + `],"total_count":1}`, "right-label"},
+		{"mismatched", other, ""},
+		{"missing barcode", `{"list":[{"hash_raw":"unknown-label"}]}`, ""},
+		{"empty", `null`, ""},
+		{"duplicate", `[` + match + `,` + match + `]`, ""},
+		{"incomplete listing", `{"list":[` + match + `],"total_count":2}`, ""},
+		{"invalid identifier shape", `{"contract_code":"ba219299518ir","hash_raw":"bad label"}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := fixedServer(t, `{"returns":{"status":20},"entries":`+tc.entries+`}`)
+			got, err := NewClient(srv.URL).TipaxFilterHashRaw(context.Background(), "fixture", "shop", "BA219299518IR")
+			if err != nil || got != tc.want {
+				t.Fatalf("label lookup = %q, %v, want %q", got, err, tc.want)
+			}
+		})
 	}
 }
 

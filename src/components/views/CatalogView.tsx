@@ -10,6 +10,7 @@ import { isMockMode } from '../../services/apiClient';
 import type { Category } from '../../types';
 import { remainingCatalogCount } from '../../utils/catalogRemaining';
 import { followStoreLink } from '../../utils/followStoreLink';
+import { productAttributeLabel } from '../../utils/productAttributeLabels';
 import { normalizePersianText, pathForView } from '../../utils/routing';
 import { ProductCard } from '../ProductCard';
 import { PriceRangeSlider, PRICE_RANGE_ERROR_MESSAGE } from '../PriceRangeSlider';
@@ -136,7 +137,11 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     ? [...new Set(facetSchema.brands.map(brand => brand.titleFa || brand.titleEn).filter(brand => observed.brands.has(brand) || brands.includes(brand)))]
     : [];
   const availableAttrs = facetSchema?.category === selectedCategory && observed?.category === selectedCategory
-    ? facetSchema.attrs.map(attr => ({ ...attr, values: attr.values.filter(value => observed.values.has(value.id) || attributes[attr.id]?.includes(value.id)) }))
+    ? facetSchema.attrs.map(attr => ({
+      ...attr,
+      title: productAttributeLabel(attr.title),
+      values: attr.values.filter(value => observed.values.has(value.id) || attributes[attr.id]?.includes(value.id)),
+    }))
       .filter(attr => attr.values.length > 0)
     : [];
   const currentBounds = serverBounds?.category === selectedCategory
@@ -169,8 +174,9 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const showSkeleton = catalogLoading && visible.length === 0;
   const total = liveMode ? catalogTotal : visible.length;
   const remaining = remainingCatalogCount(catalogTotal, visible.length);
-  const title = searchQuery.trim() ? `نتایج جستجوی «${searchQuery}»` : catalogBrandRequest && brands.includes(catalogBrandRequest.brand)
-    ? `کالاهای برند ${catalogBrandRequest.brand}` : hierarchy.selected?.title ?? 'کاتالوگ جامع کالاها';
+  const activeBrand = catalogBrandRequest && brands.includes(catalogBrandRequest.brand) ? catalogBrandRequest.brand : null;
+  const title = searchQuery.trim() ? <>نتایج جستجوی «<bdi>{searchQuery}</bdi>»</> : activeBrand
+    ? <>کالاهای برند <bdi>{activeBrand}</bdi></> : hierarchy.selected?.title ?? 'همهٔ کالاها';
   const closeFilters = () => {
     if (!filtersOpen) return;
     setFiltersOpen(false);
@@ -240,7 +246,7 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     <main id="main-content" tabIndex={-1} dir="rtl" className="central-catalog flex-1 bg-[var(--shop-bg,#f8f6ef)] pb-12 text-[var(--shop-ink,#172d26)]">
       <header className="central-list-heading">
         <div className={`${pageWidth} central-list-heading-inner`}>
-          <nav aria-label="مسیر صفحه" className="mb-2 flex flex-wrap items-center gap-x-1.5 text-xs font-bold text-[var(--shop-muted,#40574d)]">
+          <nav aria-label="مسیر صفحه" className="flex flex-wrap items-center gap-x-1.5 text-xs font-bold text-[var(--shop-muted,#40574d)]">
             <a href="/" onClick={event => followStoreLink(event, onBack)}
               className="inline-flex min-h-11 items-center rounded-md px-1 hover:underline focus-visible:outline-[var(--shop-forest,#164638)]">
               <ArrowRight size={16} className="me-1.5" aria-hidden /> خانه
@@ -258,10 +264,12 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </React.Fragment>
             ))}
           </nav>
-          <h1 className="central-page-title">{title}</h1>
-          <p className="mt-1.5 min-h-5 text-sm font-medium text-[var(--shop-muted,#506357)]" role="status">
-            {catalogLoading ? 'در حال بارگذاری کاتالوگ…' : catalogError ? 'به‌روزرسانی نتایج انجام نشد' : `${toPersianDigits(total)} کالا`}
-          </p>
+          <div className="central-catalog-heading">
+            <h1 className="central-page-title">{title}</h1>
+            <p className="text-sm font-medium tabular-nums text-[var(--shop-muted,#506357)]" role="status">
+              {catalogLoading ? 'در حال بارگذاری کاتالوگ…' : catalogError ? 'به‌روزرسانی نتایج انجام نشد' : `${toPersianDigits(total)} کالا`}
+            </p>
+          </div>
           {!!subcategories.length && (
             <nav aria-label={hierarchy.selected ? 'زیردسته‌ها' : 'دسته‌ها'} className="central-catalog-rail mt-3 -mb-1 flex gap-2 overflow-x-auto py-1">
               {subcategories.slice(0, 8).map(category => (
@@ -278,7 +286,7 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       <div className={`${pageWidth} pt-4 lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:grid-rows-[max-content_1fr] lg:gap-x-6 lg:pt-7`}>
         <div className="central-catalog-bar mb-3 flex flex-wrap items-center gap-2 lg:col-start-2 lg:row-start-1">
           <button ref={filterButton} type="button" aria-expanded={filtersOpen} aria-controls="catalog-filters"
-            onClick={() => setFiltersOpen(open => !open)} className={`${control} lg:hidden`}>
+            onClick={() => setFiltersOpen(open => !open)} className={`${control} central-filter-toggle lg:hidden`}>
             <SlidersHorizontal size={17} aria-hidden /> فیلترها
             {filterCount > 0 && <span className="rounded-full bg-[var(--shop-gold,#efc771)] px-2 py-0.5 text-xs text-[var(--shop-ink,#172d26)]">{toPersianDigits(filterCount)}</span>}
           </button>
@@ -299,7 +307,7 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
         <aside id="catalog-filters" aria-label="فیلترهای کاتالوگ"
           onKeyDown={event => { if (event.key === 'Escape' && filtersOpen) closeFilters(); }}
-          className={`${filtersOpen ? 'block' : 'hidden'} central-catalog-filters mb-4 min-w-0 self-start rounded-2xl border border-[var(--shop-line,#dce5d9)] bg-white p-3.5 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:mb-0 lg:block`}>
+          className={`${filtersOpen ? 'block' : 'hidden'} central-catalog-filters mb-4 min-w-0 self-start border border-[var(--shop-line,#dce5d9)] bg-white p-3.5 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:mb-0 lg:block`}>
           <div className="central-catalog-filter-heading mb-2 flex items-center justify-between border-b border-[var(--shop-line,#e1e8de)] pb-2">
             <h2 className="flex items-center gap-2 text-base font-black"><SlidersHorizontal size={17} aria-hidden /> فیلترها</h2>
             <button type="button" aria-label="بستن فیلترها" className={`${control} lg:hidden`} onClick={closeFilters}><X size={18} aria-hidden /></button>

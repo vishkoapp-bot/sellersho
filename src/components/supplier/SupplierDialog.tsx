@@ -1,12 +1,14 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 
-export function SupplierDialog({ titleId, descriptionId, onDismiss, wide, surface, children }: {
+export function SupplierDialog({ titleId, descriptionId, onDismiss, wide, surface, placement, header, children }: {
   titleId: string;
   descriptionId?: string;
   onDismiss?: () => void;
   wide?: boolean;
   surface?: 'brand';
+  placement?: 'navigation';
+  header?: ReactNode;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -23,8 +25,13 @@ export function SupplierDialog({ titleId, descriptionId, onDismiss, wide, surfac
   return (
     <dialog ref={ref} aria-labelledby={titleId} aria-describedby={descriptionId} dir="rtl"
       onCancel={event => { event.preventDefault(); event.stopPropagation(); onDismiss?.(); }}
-      className={`m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] overflow-y-auto overscroll-contain rounded-[22px] border p-4 text-slate-900 shadow-2xl backdrop:bg-slate-950/55 sm:p-5 ${surface === 'brand' ? 'border-brand-border bg-brand-bg' : 'border-[color:var(--panel-dialog-border,#e6e2f0)] bg-white'} ${wide ? 'max-w-2xl' : 'max-w-md'}`}>
-      {children}
+      className={`panel-dialog-theme overscroll-contain text-slate-900 ${placement === 'navigation'
+        ? 'panel-navigation-dialog overflow-y-auto bg-white'
+        : `m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] rounded-[var(--ui-surface-radius,12px)] border shadow-xl backdrop:bg-slate-950/55 ${header ? 'overflow-hidden p-0 open:flex open:flex-col' : 'overflow-y-auto p-4 sm:p-5'} ${surface === 'brand' ? 'border-brand-border bg-brand-bg' : 'border-[color:var(--panel-dialog-border,#e6e2f0)] bg-white'} ${wide ? 'max-w-2xl' : 'max-w-md'}`}`}>
+      {header ? <>
+        {header}
+        <div className="min-h-0 overflow-y-auto overscroll-contain p-3 sm:px-4">{children}</div>
+      </> : children}
     </dialog>
   );
 }

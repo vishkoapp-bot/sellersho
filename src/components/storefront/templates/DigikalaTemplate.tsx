@@ -270,7 +270,7 @@ export const DigikalaTemplate: React.FC<StorefrontTemplateProps> = ({ store, pro
       case 'categoryRail':
         return categoryGroups.length ? (
           <Panel>
-            <CategoryTiles groups={categoryGroups}
+            <CategoryTiles groups={categoryGroups.slice(0, customCount(cfg, 'categoriesCount', 12))}
               title={customText(cfg, 'categoriesTitle', 'دسته‌بندی‌ها')} accentColor={accentColor} />
           </Panel>
         ) : null;

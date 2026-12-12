@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { type CSSProperties } from 'react';
 import { ArrowLeft, LayoutGrid, ShoppingBag } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { pathForView } from '../utils/routing';
@@ -11,6 +11,8 @@ export const CategoriesBar: React.FC = () => {
   const previews = roots.slice(0, 7);
 
   if (!catalogLoading && !roots.length) return null;
+  const columns = roots.length ? Math.min(roots.length, 8) : 8;
+  const compactColumns = columns > 4 ? Math.ceil(columns / 2) : columns;
 
   return (
     <section id="category" data-testid="category" className="central-categories" aria-labelledby="central-categories-title">
@@ -20,7 +22,8 @@ export const CategoriesBar: React.FC = () => {
           همه دسته‌ها <ArrowLeft size={17} aria-hidden="true" />
         </a>}
       </div>
-      <div className="central-category-rail" aria-busy={catalogLoading && !roots.length}>
+      <div className="central-category-rail" aria-busy={catalogLoading && !roots.length}
+        style={{ '--category-columns': columns, '--category-columns-compact': compactColumns } as CSSProperties}>
         {catalogLoading && !roots.length ? Array.from({ length: 8 }, (_, index) => (
           <div className="central-category central-category--loading motion-safe:animate-pulse" key={index} aria-hidden="true" />
         )) : previews.map(category => (

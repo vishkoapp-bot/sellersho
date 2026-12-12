@@ -1,9 +1,11 @@
 import { SupplierGranularFeedback } from '../admin/ProductFieldReview';
-import React, { useState, useEffect, useCallback, useId } from 'react';
+import React, { useState, useCallback, useId } from 'react';
 import { useToast } from '../../context/ToastContext';
 import { supplierApi } from '../../services/supplierApi';
 import { Loader2, CheckCircle2, XCircle, Clock } from 'lucide-react';
 import { SupplierDialog, SupplierDialogHeading } from './SupplierDialog';
+import { SupplierResourceState } from './SupplierResourceState';
+import { useSupplierResource } from './useSupplierResource';
 import { SupplierReviewImages, SupplierReviewImageEditor } from './SupplierReviewImages';
 
 // Live manager-feedback modal (zl): per-field review dossier for one
@@ -115,28 +117,14 @@ export const SupplierFeedbackModal: React.FC<{
 }> = ({ proposalId, onClose, onResubmitted }) => {
   const { success, error } = useToast();
   const titleId = useId();
-  const [loading, setLoading] = useState(true);
-  const [proposal, setProposal] = useState<any>(null);
-  const [fields, setFields] = useState<any[]>([]);
-  const [history, setHistory] = useState<any[]>([]);
+  const load = useCallback(() => supplierApi.getCatalogReview(proposalId), [proposalId]);
+  const review = useSupplierResource(load);
+  const proposal = review.data?.proposal;
+  const fields: any[] = review.data?.fields ?? [];
+  const history: any[] = review.data?.history ?? [];
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data: any = await supplierApi.getCatalogReview(proposalId);
-      setProposal(data.proposal);
-      setFields(data.fields || []);
-      setHistory(data.history || []);
-    } catch {
-      error('خطا در بارگذاری.');
-    } finally {
-      setLoading(false);
-    }
-  }, [proposalId, error]);
-
-  useEffect(() => { load(); }, [load]);
 
   const fieldByKey = Object.fromEntries(fields.map((f) => [f.field_key, f]));
   const rejected = fields.filter((f) => f.decision === 'rejected');
@@ -183,8 +171,9 @@ export const SupplierFeedbackModal: React.FC<{
           if (raw) data.description = raw;
           break;
         case 'price_c': {
-          const n = Number(raw);
-          if (raw && Number.isFinite(n) && n >= 0) data.supplierBaseCost = n;
+          const digits = parseDigits(raw);
+          const n = Number(digits);
+          if (digits && /^[0-9۰-۹٬,\s]+$/.test(raw) && Number.isSafeInteger(n)) data.supplierBaseCost = n;
           break;
         }
         case 'stock': {
@@ -239,17 +228,17 @@ export const SupplierFeedbackModal: React.FC<{
       success('اصلاحات شما برای بررسی مجدد ارسال شد.');
       onResubmitted?.();
       onClose();
-    } catch {
-      error('خطا در ارسال مجدد.');
+    } catch (cause) {
+      error(cause instanceof Error ? cause.message : 'خطا در ارسال مجدد.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (loading) {
+  if (review.loading || review.error || !proposal) {
     return <SupplierDialog titleId={titleId} onDismiss={onClose}>
       <SupplierDialogHeading id={titleId} title="نتیجه بررسی مدیر" onClose={onClose} />
-      <p role="status" className="flex items-center gap-2 py-4 text-sm text-slate-600"><Loader2 className="size-5 animate-spin" aria-hidden="true" /> در حال بارگذاری</p>
+      <SupplierResourceState loading={review.loading} error={review.error || 'نتیجهٔ بررسی دریافت نشد.'} retry={review.reload} />
     </SupplierDialog>;
   }
 
@@ -262,7 +251,10 @@ export const SupplierFeedbackModal: React.FC<{
           {status === 'rejected' && (
             <div className="mt-2 flex items-center gap-2 text-sm bg-red-50 border border-red-200 rounded-xl px-3 py-2">
               <XCircle className="w-4 h-4 text-red-600 shrink-0"  strokeWidth={1.5}/>
-              <span>این محصول رد شد. {rejected.length} فیلد نیاز به اصلاح دارد.</span>
+              <div>
+                <p>{rejected.length ? 'بازبین برای بعضی موارد درخواست اصلاح ثبت کرده است.' : 'این پیشنهاد تأیید نشد.'}</p>
+                {proposal.rejection_reason && <p className="mt-1 [overflow-wrap:anywhere]">{proposal.rejection_reason}</p>}
+              </div>
             </div>
           )}
           {status === 'approved' && (

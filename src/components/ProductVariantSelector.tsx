@@ -2,6 +2,7 @@ import React from 'react';
 import { Product, ProductVariant, VariantPrice } from '../types';
 import { toPersianDigits } from '../utils/formatters';
 import { axisOptionVariant, isHiddenSyntheticVariant, requiresProductVariant, variantPurchasable } from '../utils/productPurchase';
+import { productAttributeLabel } from '../utils/productAttributeLabels';
 
 interface ProductVariantSelectorProps {
   product?: Product;
@@ -21,13 +22,6 @@ interface ProductVariantSelectorProps {
 // Selecting a variant overrides the displayed price/originalPrice/
 // discountPercent/stock from variantPrices[variant.id] (live bundle
 // behaviour), exactly like the candidate's detail modal now does.
-const LEGACY_ATTRIBUTE_LABELS = new Map([
-  ['style', 'سبک'],
-  ['color', 'رنگ'],
-  ['size', 'سایز'],
-  ['type', 'نوع'],
-]);
-
 function ColorSwatch({ color }: { color?: string }) {
   if (!color || !/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(color)) return null;
   return <span aria-hidden="true" className="size-5 shrink-0 rounded-full border border-black/25" style={{ backgroundColor: color }} />;
@@ -60,7 +54,7 @@ export const ProductVariantSelector: React.FC<ProductVariantSelectorProps> = ({
     const isStoreDefaultV2 = !!product.storeDefaultVariantId && selectedVariantV2?.id === product.storeDefaultVariantId;
     return <div data-testid="variant-selector" className="space-y-4">
       {axes.map((axis) => <fieldset key={axis.id} className="space-y-2" data-axis-id={axis.id}>
-        <legend className={`text-xs font-bold ${fashion ? 'text-[#1c1c1a]' : 'text-slate-800'}`}>{axis.name}</legend>
+        <legend className={`text-xs font-bold ${fashion ? 'text-[#1c1c1a]' : 'text-slate-800'}`}>{productAttributeLabel(axis.name, productAttributeLabel(axis.id, 'ویژگی تنوع'))}</legend>
         <div className="flex flex-wrap gap-2">
           {axis.values.map((value) => {
             const target = axisOptionVariant(product, selectedId, axis.id, value.id);
@@ -93,15 +87,13 @@ export const ProductVariantSelector: React.FC<ProductVariantSelectorProps> = ({
     return name;
   };
 
-  // Live label format (proven from the live product page): the variant
-  // attribute key plus the selected value, e.g. "style: ساده" — not a
-  // generic "choose model" heading, and buttons carry no price/stock.
+  // Keep the stored key for selection and localize the label shown to shoppers.
   const selectedVariant = visibleVariants.find((v) => v.id === selectedId);
   const attrKey = (() => {
     const keys = visibleVariants.flatMap((v) => Object.keys(v.attributes || {}));
     return keys.find((k) => k) || null;
   })();
-  const attrLabel = attrKey ? LEGACY_ATTRIBUTE_LABELS.get(attrKey) ?? attrKey : null;
+  const attrLabel = attrKey ? productAttributeLabel(attrKey, 'ویژگی تنوع') : null;
   const attrValue = selectedVariant && attrKey
     ? selectedVariant.attributes?.[attrKey]
     : null;

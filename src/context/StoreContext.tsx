@@ -24,12 +24,14 @@ import {
 } from './storeContextTypes';
 import { formatPrice, toPersianDigits } from '../utils/formatters';
 import { cartQuantityAllowed, resolvePurchase } from '../utils/productPurchase';
-import { isMockMode } from '../services/apiClient';
+import { selectCheckoutCart } from '../utils/cartCheckout';
+import { isMockMode, tokenStore } from '../services/apiClient';
 import { storeApi } from '../services/storeApi';
 import { catalogApi } from '../services/catalogApi';
 import { mapBackendProduct } from './ProductContext';
-import { parsePathname, buildProductUrl, pathForView, isSellerDashboardTab, CENTRAL_STORE_SLUG, isStoreScopeSlug, getSellerInvitationCode } from '../utils/routing';
+import { parsePathname, buildProductUrl, canonicalProductAddress, canonicalRouteAddress, resolvedStoreAddress, pathForView, isSellerDashboardTab, CENTRAL_STORE_SLUG, isStoreScopeSlug, getSellerInvitationCode } from '../utils/routing';
 import { mockStores } from '../data/mockData';
+import { RouteLoading } from '../components/common/RouteLoading';
 
 // Sibling Context Hooks
 import { useAuth } from './AuthContext';
@@ -99,6 +101,7 @@ export interface StoreState {
   setCurrentStore: (store: Store | null) => void;
   patchStore: (storeId: string, patch: Partial<Store>) => void;
   stores: Store[];
+  publicStores: Store[];
   addStore: (store: Store) => void;
   storeStatuses: { [storeId: string]: 'active' | 'suspended' };
   toggleStoreStatus: (storeId: string) => 'active' | 'suspended';
@@ -145,7 +148,7 @@ export interface StoreState {
   unreadNotificationCount: number;
   setUnreadNotificationCount: (count: number) => void;
   activeView: ActiveView;
-  setActiveView: (view: ActiveView, navigation?: { productId?: string; staticPageKey?: StaticPageKey; storeSlug?: string; sellerTab?: string; searchQuery?: string; categorySlug?: string }) => void;
+  setActiveView: (view: ActiveView, navigation?: { productId?: string; staticPageKey?: StaticPageKey; storeSlug?: string; sellerTab?: string; searchQuery?: string; categorySlug?: string }, openedProduct?: Product) => void;
   staticPageKey: StaticPageKey;
   openStaticPage: (key: StaticPageKey) => void;
   // Team 08 (D45/D46) router/storefront states ONLY.
@@ -179,7 +182,7 @@ export interface StoreState {
 const completePublicStore = (store: Store, slug: string): Store => ({
   ...store,
   id: store.id || `store-${slug}`,
-  slug,
+  slug: isStoreScopeSlug(store.slug) ? store.slug.toLowerCase() : slug,
   name: store.name || slug,
   ownerType: store.ownerType || 'dropshipper',
   ownerName: store.ownerName || '',
@@ -190,6 +193,14 @@ const completePublicStore = (store: Store, slug: string): Store => ({
   totalSales: store.totalSales || 0,
   monthlyRevenueEstimate: store.monthlyRevenueEstimate || 0,
 });
+
+function replacePublicStoreAddress(requested: string, canonical: string) {
+  if (typeof window === 'undefined' || requested === canonical) return;
+  const next = resolvedStoreAddress(window.location, requested, canonical);
+  if (next !== window.location.pathname + window.location.search + window.location.hash) {
+    window.history.replaceState(window.history.state, '', next);
+  }
+}
 
 const StoreContext = createContext<StoreState | undefined>(undefined);
 
@@ -205,6 +216,7 @@ export const StoreProvider: React.FC<{ children: ReactNode; allowUnselectedChild
   const { sellerSession } = useAuth();
   const onboardingDraft = useSellerOnboardingDraft();
   const [stores, setStores] = useState<Store[]>([]);
+  const [publicStores, setPublicStores] = useState<Store[]>([]);
   const [selectedStore, setCurrentStore] = useState<Store | null>(null);
   const [centralStore, setCentralStore] = useState<Store | null>(null);
   const [ownerStoreLoadedFor, setOwnerStoreLoadedFor] = useState<string | null>(null);
@@ -305,7 +317,7 @@ export const StoreProvider: React.FC<{ children: ReactNode; allowUnselectedChild
     categorySlug?: string;
   };
 
-  const setActiveView = (view: ActiveView, navigation: Partial<NavigationState> = {}) => {
+  const setActiveView = (view: ActiveView, navigation: Partial<NavigationState> = {}, openedProduct?: Product) => {
     const accountPage = view === 'customer_profile' || view === 'customer_orders' || view === 'customer_wishlist';
     const scopedPage = accountPage || view === 'static_page';
     const pageStore = scopedPage ? navigation.storeSlug ?? publicShopSlug ?? undefined : undefined;
@@ -361,9 +373,9 @@ export const StoreProvider: React.FC<{ children: ReactNode; allowUnselectedChild
       if (view === 'seller_storefront') {
         path = pathForView(view, { storeSlug: storefrontTarget ?? undefined });
       } else if (view === 'product_detail') {
-        const product = navigation.productId
+        const product = openedProduct ?? (navigation.productId
           ? products.find((item) => item.id === navigation.productId)
-          : undefined;
+          : undefined);
         // The written URL carries the store scope with the product:
         // the slug this navigation resolves to - the explicit
         // navigation value, else cleared for a fresh unscoped open,
@@ -416,7 +428,7 @@ export const StoreProvider: React.FC<{ children: ReactNode; allowUnselectedChild
       window.history.replaceState(
         { ...initialState, activeView: activeView },
         '',
-        window.location.href
+        canonicalRouteAddress(window.location)
       );
       navigationInitialized.current = true;
     }
@@ -425,6 +437,10 @@ export const StoreProvider: React.FC<{ children: ReactNode; allowUnselectedChild
       // Live router: back/forward re-parses the pathname (plus tab and
       // static-page params); stored history state is only a fallback.
       const parsed = parsePathname(window.location.pathname, window.location.search);
+      const canonical = canonicalRouteAddress(window.location);
+      if (canonical !== window.location.pathname + window.location.search + window.location.hash) {
+        window.history.replaceState(event.state, '', canonical);
+      }
       setRouteStoreSlug('storeSlug' in parsed ? parsed.storeSlug ?? null : null);
       if (parsed.view === 'seller_storefront') {
         setStorefrontSlug(parsed.slug);
@@ -533,6 +549,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
         if (cancelled) return;
         if (platformStore) setCentralStore(platformStore);
         setStores(available);
+        setPublicStores(publicList);
         setOwnerStoreLoadedFor(sellerSession?.storeId ?? null);
         setCurrentStore(previous => {
           if (!sellerSession?.storeId) return allowUnselectedChildren ? previous : null;
@@ -583,10 +600,13 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     setStorefrontInvalid(false);
     setStorefrontResolved(false);
     storeApi.getStoreBySlug(storefrontSlug)
-      .then((resolved: any) => {
+      .then(resolved => {
         if (cancelled) return;
-        resolvedStorefrontSlugRef.current = storefrontSlug;
-        setResolvedShop(completePublicStore(resolved, storefrontSlug));
+        const shop = completePublicStore(resolved, storefrontSlug);
+        replacePublicStoreAddress(storefrontSlug, shop.slug);
+        resolvedStorefrontSlugRef.current = shop.slug;
+        setStorefrontSlug(shop.slug);
+        setResolvedShop(shop);
         setStorefrontSuspended(resolved.status === 'suspended');
         setStorefrontResolved(true);
         setStorefrontLoading(false);
@@ -634,7 +654,10 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
           setRouteStoreInvalid(true);
           return;
         }
-        setResolvedShop(completePublicStore(resolved, routeStoreSlug));
+        const shop = completePublicStore(resolved, routeStoreSlug);
+        replacePublicStoreAddress(routeStoreSlug, shop.slug);
+        setRouteStoreSlug(shop.slug);
+        setResolvedShop(shop);
       })
       .catch(() => {
         if (!cancelled) setRouteStoreInvalid(true);
@@ -646,12 +669,9 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
   // lookup (catalogApi.getProductBySpn) for /product/spn-<n>/ URLs and
   // the normal detail endpoint for /product/<id>. No second lookup.
   useEffect(() => {
-    if (activeView !== 'product_detail' || !routeProduct) return;
-    // FIX 10: guard against re-resolving a route that is already showing.
-    // Without this, every provider re-render re-ran this effect for spn
-    // routes (the list DTO carries no spnNumber, so `found` never matches)
-    // and the spn fetch looped forever, leaving the page stuck on
-    // "loading product" in the preview browser check.
+    if (activeView !== 'product_detail' || !routeProduct || !routeStoreResolved || routeStoreInvalid) return;
+    // Guard against re-resolving a route that is already showing after a
+    // detail fetch, including when the product is absent from the list.
     // Slug routes: routeProduct.id carries the SLUG (parseProductRemainder
     // returns the path segment), while currentProductDetail.id is the real
     // product id — the id-only comparison above never matched, so every
@@ -668,6 +688,12 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
       (routeProduct.id !== undefined && currentProductDetail?.id === routeProduct.id) ||
       (routeProduct.id !== undefined && currentProductDetail?.slug === routeProduct.id));
     if (alreadyResolved) {
+      if (currentProductDetail && typeof window !== 'undefined') {
+        const canonical = canonicalProductAddress(window.location, currentProductDetail, routeStoreSlug ?? undefined);
+        if (canonical !== window.location.pathname + window.location.search + window.location.hash) {
+          window.history.replaceState(window.history.state, '', canonical);
+        }
+      }
       setRouteProductPending(false);
       return;
     }
@@ -709,7 +735,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
         setRouteProductInvalid(true);
       });
     return () => { cancelled = true; };
-  }, [activeView, routeProduct, routeStoreSlug, products, currentProductDetail]);
+  }, [activeView, routeProduct, routeStoreSlug, routeStoreResolved, routeStoreInvalid, products, currentProductDetail]);
 
   const openStaticPage = (key: StaticPageKey) => {
     setStaticPageKey(key);
@@ -1045,6 +1071,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     setCurrentStore,
     patchStore,
     stores,
+    publicStores,
     addStore,
     storeStatuses,
     toggleStoreStatus,
@@ -1114,9 +1141,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
   if (storesLoading || waitingForOwnerStore) {
     return (
       <StoreContext.Provider value={value}>
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 text-center">
-          <div className="text-sm text-slate-500">در حال بارگذاری فروشگاه‌ها...</div>
-        </div>
+        <RouteLoading label="در حال بارگذاری فروشگاه‌ها…" screen />
       </StoreContext.Provider>
     );
   }
@@ -1195,6 +1220,7 @@ export const useStore = (): StoreContextType => {
   const ord = useOrders();
   const fin = useFinance();
   const wh = useWarehouse();
+  const continuation = cart.directBuyLoginContinuation;
 
   if (!store.currentStore) {
     throw new Error('A store must be selected before consuming the store context');
@@ -1233,6 +1259,7 @@ export const useStore = (): StoreContextType => {
     setCurrentStore: store.setCurrentStore as (store: Store) => void,
     patchStore: store.patchStore,
     stores: store.stores,
+    publicStores: store.publicStores,
     addStore: store.addStore,
     storeStatuses: store.storeStatuses,
     toggleStoreStatus: store.toggleStoreStatus,
@@ -1346,6 +1373,7 @@ export const useStore = (): StoreContextType => {
       store.setActiveView(
         'product_detail',
         scopedSlug ? { productId: product.id, storeSlug: scopedSlug } : { productId: product.id },
+        product,
       );
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1416,6 +1444,10 @@ export const useStore = (): StoreContextType => {
     clearDirectBuy: store.clearDirectBuy,
     directBuyAddress: store.directBuyAddress,
     setDirectBuyAddress: store.setDirectBuyAddress,
+    directBuyLoginContinuation: continuation && auth.customerUser.isLoggedIn &&
+      continuation.userId === auth.currentUser?.id &&
+      continuation.sessionGeneration === tokenStore.getGeneration() ? continuation : null,
+    setDirectBuyLoginContinuation: cart.setDirectBuyLoginContinuation,
 
     // Order Context
     orders: ord.orders,
@@ -1423,13 +1455,13 @@ export const useStore = (): StoreContextType => {
     setTrackingOrder: ord.setTrackingOrder,
     isTrackingModalOpen: ord.isTrackingModalOpen,
     setIsTrackingModalOpen: ord.setIsTrackingModalOpen,
-    // Worker A (buy-now): live's placeOrder wrapper accepts a lines/store
-    // override for direct buy (index-MERGED.js ze(): placeOrder(p, y, j, N)
-    // with N.lines/N.store). A direct order must NOT clear the cart.
+    // A cart checkout records its submitted quantities. A direct purchase
+    // has its own lines and leaves the cart untouched.
     placeOrder: (customerInfo: Order['customerInfo'], paymentMethod: 'cash', discountCode?: string, shippingQuoteId?: string, direct?: { lines: CartItem[]; store?: DirectBuyStore }, address?: { addressId?: string; saveAddress?: boolean }) => {
       const directStore = direct?.store
         ? (store.stores.find((s) => s.id === direct.store!.id) || direct.store || store.currentStore || undefined)
         : (store.currentStore || undefined);
+      const cartItems = direct?.lines ?? cart.cart;
       return ord.placeOrder({
         customerInfo,
         paymentMethod,
@@ -1437,14 +1469,12 @@ export const useStore = (): StoreContextType => {
         shippingQuoteId,
         addressId: address?.addressId,
         saveAddress: address?.saveAddress,
-        cartItems: direct?.lines ?? cart.cart,
+        cartItems,
+        cartCheckout: direct ? undefined : selectCheckoutCart(cart.activeCartStoreId, cartItems),
         currentStore: direct ? directStore : (store.currentStore || undefined),
         customerPhone: auth.customerUser.mobile,
         referredStoreSlug: store.referredStoreSlug,
         stores: store.stores,
-      }).then((res: Order) => {
-        if (!direct) cart.clearCart();
-        return res;
       });
     },
     confirmOrderDelivery: ord.confirmOrderDelivery,

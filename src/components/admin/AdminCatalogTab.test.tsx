@@ -71,6 +71,11 @@ test('D2 dedupe, stale-while-revalidate, focus debounce and timeout error', { ti
     } catch { /* client aborted (timeout path) — nothing to do */ }
   };
   const server = createServer((req, res) => {
+    if (req.url === '/api/v1/admin/products/active-catalog') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end('[]');
+      return;
+    }
     if (req.url === '/api/v1/admin/products/proposals') {
       proposalRequests++;
       if (mode === 'hold') { held.push(res); return; }
@@ -83,7 +88,7 @@ test('D2 dedupe, stale-while-revalidate, focus debounce and timeout error', { ti
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const address = server.address(); assert.ok(address && typeof address === 'object');
-  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox', `--explicitly-allowed-ports=${address.port}`] });
   const text = async (page: Page) => await page.$eval('#root', (e) => e.textContent || '');
   const clickRefresh = async (page: Page) => {
     await page.evaluate(() => {
@@ -102,7 +107,7 @@ test('D2 dedupe, stale-while-revalidate, focus debounce and timeout error', { ti
     await page.goto(url);
     await waitFor(() => proposalRequests >= 1);
     assert.equal(proposalRequests, 1);
-    assert.match(await text(page), /در حال دریافت درخواست‌ها…/);
+    await page.waitForFunction(() => document.getElementById('root')?.textContent?.includes('در حال دریافت درخواست‌ها…'));
     await page.evaluate(() => { for (let i = 0; i < 3; i++) window.dispatchEvent(new Event('focus')); });
     await new Promise((r) => setTimeout(r, 500));
     assert.equal(proposalRequests, 1, 'focus storm within 10 s must not refetch');
@@ -154,7 +159,9 @@ test('D2 dedupe, stale-while-revalidate, focus debounce and timeout error', { ti
     mode = 'error500';
     await page.reload();
     await page.waitForFunction(() => document.querySelector('[role="alert"]'));
-    assert.match(await text(page), /بارگذاری صف بازبینی ناموفق بود/);
+    const immediateError = await text(page);
+    assert.match(immediateError, /بارگذاری صف بازبینی ناموفق بود/);
+    assert.doesNotMatch(immediateError, /ثانیه/, 'a server response should not appear as a timeout');
   } finally {
     held.splice(0).forEach((res) => { try { res.end('[]'); } catch { /* ignore */ } });
     await browser.close();
@@ -162,7 +169,7 @@ test('D2 dedupe, stale-while-revalidate, focus debounce and timeout error', { ti
   }
 });
 
-test('mobile catalog review approves pending fields in bulk and requires a current publication warehouse', { timeout: 60000 }, async () => {
+test('mobile catalog review approves pending fields in bulk and requires a current publication warehouse', { timeout: 120000 }, async () => {
   const [bundle, styles] = await Promise.all([
     buildCatalog(),
     buildStyles({ configFile: false, plugins: [tailwindcss()], logLevel: 'silent', build: { write: false, rollupOptions: { input: 'src/index.css' } } }),
@@ -170,11 +177,15 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
   const outputs = (Array.isArray(styles) ? styles : [styles]).flatMap(result => 'output' in result ? result.output : []);
   const css = outputs.find(output => output.type === 'asset' && output.fileName.endsWith('.css'));
   assert.ok(css && css.type === 'asset');
-  const secondRow = { ...ROW, id: 'prop-2', title: 'کالای دوم', supplierId: 'sup-2', supplierName: 'تأمین‌کننده دوم' };
+  const secondRow = { ...ROW, id: 'prop-2', title: 'کالای دوم', supplierId: 'sup-2', supplierName: 'شرکت کیان‌تجارت' };
+  const activeCatalog = [
+    ...Array.from({ length: 11 }, (_, i) => ({ id: 'active-' + i, title: 'کالای منتشرشده ' + i, supplierName: 'تأمین‌کننده دیگر' })),
+    { id: 'active-match', title: 'محصول منتشرشده هدف', supplierId: 'sup-2', supplierName: 'شرکت تأمین کیان‌تجارت' },
+  ];
   let rows = [ROW, secondRow];
   const initialFields = [
     { field_key: '/title', decision: 'pending', reason: '', value_hash: 'title-hash', value: ROW.title },
-    { field_key: '/description', decision: 'pending', reason: '', value_hash: 'corrected-description-hash', value: 'توضیحات اصلاح‌شده' },
+    { field_key: '/description', decision: 'pending', reason: '', value_hash: 'corrected-description-hash', value: 'توضیحات اصلاح‌شده دربارهٔ مشخصات محصول و شیوهٔ استفاده از آن. '.repeat(12) },
     { field_key: '/barcode', decision: 'approved', reason: '', value_hash: 'barcode-hash', value: ROW.barcode },
     { field_key: '/imageUrl', decision: 'pending', reason: '', value_hash: 'image-hash', value: '/static/uploads/products/test.webp' },
     { field_key: '/imageUrls/0', decision: 'pending', reason: '', value_hash: 'gallery-hash', value: '/static/uploads/products/test-gallery.webp' },
@@ -195,6 +206,7 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     const path = req.url ?? '';
     res.setHeader('Content-Type', 'application/json');
     if (path === '/api/v1/admin/products/proposals') return res.end(JSON.stringify(rows));
+    if (path === '/api/v1/admin/products/active-catalog') return res.end(JSON.stringify(activeCatalog));
     if (path.startsWith('/api/v1/admin/product-field-reviews/')) {
       const proposal = rows.find(row => path.endsWith(`/${row.id}`));
       if (req.method === 'PUT') {
@@ -226,8 +238,15 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
         return res.writeHead(409).end(JSON.stringify({ code: 'publication_warehouse_unavailable', error: warehouseError }));
       }
       decisions.push({ id: decision[1], ...parsed });
-      rows = rows.map(row => row.id === decision[1] ? { ...row, status: parsed.status } : row);
-      return res.end(JSON.stringify({ success: true, id: decision[1], status: parsed.status }));
+      const productId = parsed.status === 'approved' ? 'published-accurate' : undefined;
+      if (productId) {
+        activeCatalog.unshift(
+          { id: 'published-same-title', title: ROW.title, supplierId: 'sup-2', supplierName: 'تأمین‌کننده هم‌نام کالا' },
+          { id: productId, title: ROW.title, supplierId: ROW.supplierId, supplierName: ROW.supplierName },
+        );
+      }
+      rows = rows.map(row => row.id === decision[1] ? { ...row, status: parsed.status, product_id: productId } : row);
+      return res.end(JSON.stringify({ success: true, id: decision[1], status: parsed.status, productId }));
     }
     if (path.startsWith('/api/')) return res.end('[]');
     if (path === '/catalog.css') {
@@ -240,15 +259,28 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   assert.ok(address && typeof address === 'object');
-  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox', `--explicitly-allowed-ports=${address.port}`] });
   try {
     const page = await browser.newPage();
     await page.setViewport({ width: 320, height: 568, isMobile: true, hasTouch: true });
     await page.goto(`http://127.0.0.1:${address.port}`);
     await page.waitForFunction(() => document.getElementById('root')?.textContent?.includes('کالای تست'));
+    const active = '[aria-labelledby="admin-active-catalog"]';
+    await page.waitForFunction(selector => document.querySelectorAll(selector + ' article').length === 10, {}, active);
+    await page.type('input[aria-label="جستجوی کاتالوگ فعال"]', 'تامين كيان تجارت');
+    await page.waitForFunction(selector => {
+      const articles = document.querySelectorAll(selector + ' article');
+      return articles.length === 1 && articles[0].textContent?.includes('محصول منتشرشده هدف') &&
+        articles[0].textContent.includes('شرکت تأمین کیان‌تجارت');
+    }, {}, active);
     assert.ok(await page.$('button[aria-label="بازبینی کالای تست"]'), 'a proposal should have one explicit review button');
     assert.equal(await page.$$eval('article button', buttons => buttons.filter(button => button.closest('article')?.textContent?.includes('کالای تست')).length), 1);
-    await page.type('input[aria-label="جستجوی صف بازبینی"]', '123');
+    const search = 'input[aria-label="جستجوی صف بازبینی"]';
+    await page.type(search, 'كيان تجارت');
+    await page.waitForFunction(() => !!document.querySelector('button[aria-label="بازبینی کالای دوم"]') &&
+      !document.querySelector('button[aria-label="بازبینی کالای تست"]'));
+    await page.$eval(search, input => (input as HTMLInputElement).select());
+    await page.type(search, '123');
     await page.select('select[aria-label="فیلتر تأمین‌کننده"]', ROW.supplierId);
     await page.waitForFunction(() => !document.querySelector('button[aria-label="بازبینی کالای دوم"]'));
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
@@ -256,27 +288,51 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     await page.waitForSelector('dialog[open] [data-field-key="/title"]');
     const publish = 'dialog button::-p-text(تأیید نهایی و انتشار)';
     assert.equal(await page.$eval(publish, button => (button as HTMLButtonElement).disabled), true);
+    const approveAll = 'dialog button::-p-text(تأیید همه)';
+    const inMobileViewport = (bounds: DOMRect) => bounds.height >= 44 && bounds.top >= 0 && bounds.bottom <= 568 && bounds.left >= 0 && bounds.right <= 320;
+    assert.ok(inMobileViewport(await page.$eval(approveAll, button => button.getBoundingClientRect().toJSON())), 'bulk review is reachable as soon as the dialog opens');
+    assert.ok(inMobileViewport(await page.$eval('dialog [aria-label="تأیید نام کالا"]', button => button.getBoundingClientRect().toJSON())), 'the first decision is visible without scrolling past product metadata');
+    const firstField = 'dialog [data-field-key="/title"]';
+    const jump = 'dialog select[aria-label="رفتن به فیلد"]';
+    assert.equal(await page.$$eval('dialog [data-field-key]', fields => fields.length), 1, 'only one decision is shown at a time');
+    assert.equal(await page.$$eval(firstField + ' button', buttons => buttons.length), 2, 'pending fields only show the two decisions');
+    await page.tap('dialog [aria-label="مورد بعدی"]');
+    const description = 'dialog [data-field-key="/description"]';
+    const expandDescription = description + ' button::-p-text(نمایش کامل متن)';
+    const descriptionHeight = await page.$eval(description, row => row.getBoundingClientRect().height);
+    await page.tap(expandDescription);
+    assert.ok(await page.$eval(description, row => row.getBoundingClientRect().height) > descriptionHeight, 'long descriptions can be expanded');
+    await page.tap(description + ' button::-p-text(نمایش کمتر)');
+    await page.tap('dialog [aria-label="مورد قبلی"]');
+    await page.tap('dialog [aria-label="تأیید نام کالا"]');
+    await page.waitForSelector(description);
+    await page.select(jump, '/title');
+    await page.tap('dialog [aria-label="بازگرداندن نام کالا به در انتظار بررسی"]');
+    assert.equal(await page.$eval('dialog [aria-label="تأیید نام کالا"]', button => button.getAttribute('aria-pressed')), 'false');
+    assert.equal(await page.$$eval(firstField + ' button', buttons => buttons.length), 2);
+    await page.setViewport({ width: 1018, height: 678, isMobile: true, hasTouch: true });
+    assert.equal(await page.$$eval('dialog [data-field-key]', fields => fields.length), 1, 'desktop review keeps the same single-field workflow');
+    assert.equal(await page.$eval('dialog[open]', dialog => dialog.scrollWidth), await page.$eval('dialog[open]', dialog => dialog.clientWidth));
+    await page.setViewport({ width: 320, height: 568, isMobile: true, hasTouch: true });
     await page.tap('dialog [aria-label="رد و درخواست اصلاح نام کالا"]');
     await page.waitForSelector('textarea[aria-label="دلیل رد نام کالا"]');
     assert.equal(await page.$eval('dialog button::-p-text(ارسال برای اصلاح)', button => (button as HTMLButtonElement).disabled), true);
     await page.type('dialog textarea[aria-label="دلیل رد نام کالا"]', 'نام دقیق کالا را بنویسید');
-    const approveAll = 'dialog button::-p-text(تأیید همه)';
-    await page.waitForSelector(approveAll, { visible: true, timeout: 4000 });
-    const bulkBounds = await page.$eval(approveAll, button => {
-      button.scrollIntoView({ block: 'nearest' });
-      return button.getBoundingClientRect().toJSON();
-    });
-    assert.ok(bulkBounds.height >= 44 && bulkBounds.top >= 0 && bulkBounds.bottom <= 568 && bulkBounds.left >= 0 && bulkBounds.right <= 320);
+    await page.select(jump, '/imageUrl');
+    await page.waitForSelector('dialog [aria-label="تصاویر کالا"]', { visible: true });
+    assert.equal(await page.$(firstField), null);
+    await page.select(jump, '/title');
+    assert.equal(await page.$eval('dialog textarea[aria-label="دلیل رد نام کالا"]', el => (el as HTMLTextAreaElement).value), 'نام دقیق کالا را بنویسید');
     await page.tap(approveAll);
-    assert.equal(await page.$eval('dialog [aria-label="تأیید توضیحات"]', button => button.getAttribute('aria-pressed')), 'true');
-    assert.equal(await page.$$eval('dialog [aria-label="تصاویر کالا"] button', buttons => buttons.filter(button => button.getAttribute('aria-label')?.endsWith('تأیید شده')).length), 2);
+    assert.match(await page.$eval(`${jump} option[value="/description"]`, option => option.textContent ?? ''), /تأیید شده/);
+    assert.equal(await page.$$eval(`${jump} optgroup[label="تصاویر"] option`, options => options.filter(option => option.textContent?.includes('تأیید شده')).length), 2);
     assert.equal(await page.$eval('dialog [aria-label="رد و درخواست اصلاح نام کالا"]', button => button.getAttribute('aria-pressed')), 'true');
     assert.equal(await page.$eval('dialog textarea[aria-label="دلیل رد نام کالا"]', el => (el as HTMLTextAreaElement).value), 'نام دقیق کالا را بنویسید');
     assert.equal(await page.$eval(publish, button => (button as HTMLButtonElement).disabled), true);
     assert.deepEqual(fieldSaves, []);
     assert.deepEqual(decisions, []);
     await page.tap('dialog [aria-label="تأیید نام کالا"]');
-    assert.equal(await page.$eval('dialog [aria-label="تأیید نام کالا"]', button => button.getAttribute('aria-pressed')), 'true');
+    assert.match(await page.$eval(`${jump} option[value="/title"]`, option => option.textContent ?? ''), /تأیید شده/);
     const warehouse = 'dialog select::-p-aria(انبار مبدأ کالا)';
     await page.waitForSelector(warehouse, { visible: true, timeout: 4000 });
     assert.equal(await page.$eval(publish, button => (button as HTMLButtonElement).disabled), true);
@@ -298,8 +354,8 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     await page.select(warehouse, 'warehouse-1');
     await page.tap(publish);
     await page.waitForFunction(() => {
-      const select = document.querySelector<HTMLSelectElement>('dialog select');
-      return select && !select.querySelector('option[value="warehouse-1"]') && select.value === '';
+      const select = document.querySelector<HTMLSelectElement>('dialog footer select');
+      return select && !select.disabled && !select.querySelector('option[value="warehouse-1"]') && select.value === '';
     });
     assert.equal(await page.$eval(publish, button => (button as HTMLButtonElement).disabled), true);
     assert.deepEqual(decisions, []);
@@ -313,6 +369,15 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     ]);
     assert.deepEqual(decisions, [{ id: ROW.id, status: 'approved', supplierWarehouseId: 'warehouse-2' }]);
     await page.waitForFunction(() => !document.querySelector('button[aria-label="بازبینی کالای تست"]'));
+    await page.select('select[aria-label="فیلتر وضعیت"]', 'approved');
+    await page.tap('button::-p-text(یافتن در کاتالوگ فعال)');
+    await page.waitForFunction(selector => {
+      const articles = document.querySelectorAll(selector + ' article');
+      const search = document.querySelector<HTMLInputElement>(selector + ' input');
+      return search?.value === 'published-accurate' && articles.length === 1 &&
+        articles[0].textContent?.includes('تازه تأیید شده') && !articles[0].textContent.includes('هم‌نام کالا');
+    }, {}, active);
+    await page.select('select[aria-label="فیلتر وضعیت"]', 'pending');
     await page.select('select[aria-label="فیلتر تأمین‌کننده"]', 'all');
     await page.tap('button[aria-label="بازبینی کالای دوم"]');
     await page.tap('dialog button::-p-text(رد کل کالا)');

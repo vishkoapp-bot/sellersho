@@ -1,5 +1,6 @@
 import type { ProductSchema, CatalogProductAttribute } from '../types/productSchema';
 import { apiRequest } from './apiClient';
+import { sharedPublicRead } from './sharedPublicRead';
 
 export interface CategoryDto {
   id: string;
@@ -43,6 +44,7 @@ export interface ProductVariantDto {
   name: string;
   variantName: string;
   spnc: string;
+  spncNumber?: number;
   attributes: Record<string, unknown>;
   isDefault: boolean;
   stock: number;
@@ -163,6 +165,7 @@ export interface ProductDto {
 }
 
 export interface ProductFilterParams {
+  ids?: string[];
   category?: string;
   niche?: string;
   search?: string;
@@ -224,9 +227,7 @@ export interface ProductWalkResult {
 
 export const catalogApi = {
   getProductAttributes: (slug: string) => apiRequest<{attributes: CatalogProductAttribute[]; brands: FacetBrand[]}>(`/categories/${encodeURIComponent(slug)}/product-attributes`, {method:'GET'}),
-  getCategories: async (): Promise<CategoryDto[]> => {
-    return apiRequest<CategoryDto[]>('/categories', { method: 'GET' });
-  },
+  getCategories: sharedPublicRead(() => apiRequest<CategoryDto[]>('/categories', { method: 'GET' })),
 
   getNiches: async (categorySlug?: string): Promise<NicheDto[]> => {
     const query = categorySlug ? `?category=${encodeURIComponent(categorySlug)}` : '';
@@ -241,7 +242,7 @@ export const catalogApi = {
   // a changed filter must start again without a cursor. signal aborts
   // an obsolete in-flight page (filter change, unmount).
   getProductsPage: async (params: ProductFilterParams = {}, opts: { cursor?: string; signal?: AbortSignal } = {}): Promise<ProductListPage> => {
-    const searchParams = new URLSearchParams();
+    const searchParams = new URLSearchParams({ productLinks: '1' });
     if (params.category && params.category !== 'all') searchParams.set('category', params.category);
     if (params.niche) searchParams.set('niche', params.niche);
     if (params.search) searchParams.set('search', params.search);
@@ -252,6 +253,7 @@ export const catalogApi = {
     if (params.inStockOnly) searchParams.set('in_stock', 'true');
     if (params.isOriginal) searchParams.set('is_original', 'true');
     for (const brand of params.brands ?? []) searchParams.append('brand', brand);
+    for (const id of params.ids ?? []) searchParams.append('id', id);
     for (const [attrId, valueIds] of Object.entries(params.attributes ?? {})) {
       if (valueIds.length > 0) searchParams.set(`attr_${attrId}`, valueIds.join(','));
     }
@@ -317,7 +319,7 @@ export const catalogApi = {
     const qs = storeSlug ? `?storeSlug=${encodeURIComponent(storeSlug)}` : '';
     // Same scoped-cost gate as getProductsPage: authenticate only when a
     // store scope is present; unscoped detail requests stay anonymous.
-    return apiRequest<ProductDto>(`/products/${id}${qs}`, {
+    return apiRequest<ProductDto>(`/products/${encodeURIComponent(id)}${qs}`, {
       method: 'GET',
       ...(storeSlug ? { auth: true } : {}),
     });

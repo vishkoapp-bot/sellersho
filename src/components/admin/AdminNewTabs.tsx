@@ -1,18 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   adminApi,
-  HomepageSectionDto,
-  AdminBannerDto,
   AdminReviewRow,
   AdminStaffDto,
   CallbackRetryDto,
 } from '../../services/adminApi';
-import { useStore } from '../../context/StoreContext';
-import type { Store } from '../../types';
-import { RotateCcw, Store as StoreIcon, Home, Image, FileText, RefreshCw, Star, Users } from 'lucide-react';
+import { apiRequest } from '../../services/apiClient';
+import { useCursorList } from '../common/useCursorList';
+import { toPersianDigits } from '../../utils/formatters';
+import { Store as StoreIcon, ArrowUpLeft, Search, RefreshCw, Star, Users } from 'lucide-react';
+import { AdminStoreProfileDialog, type StoreDirectoryRow } from './AdminStoreProfileDialog';
+export { AdminHomepageSectionsListView, AdminHomepageTab } from './AdminHomepageTab';
+export { AdminSupportReturnsTab } from './AdminReturnsTab';
 
 // FIX 17: admin tabs added to reach live's 30-item structure.
-// support-returns wires to GET /admin/returns (read-only list).
 // D1 (Batch 4a): the other eight former stubs are now read-only v1
 // lists over the existing admin GET endpoints (plus the new
 // GET /admin/callback-retries). No writes in v1 — no edit/approve/
@@ -107,124 +108,110 @@ const rowTitleCls = 'min-w-0 font-bold text-slate-900';
 const badgeCls = 'max-w-full rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold leading-5 text-slate-700';
 const emptyCls = 'rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600';
 
-// --- stores-list: reuses useStore().stores (same client data as
-// AdminStoresTab); no new endpoint. Client Store objects carry no
-// createdAt, so the column renders '—' unless the API provides one.
-export const AdminStoresListView: React.FC<{ stores: Store[] }> = ({ stores }) => (
+const storeStatuses: Record<string, { label: string; color: string }> = {
+  active: { label: 'فعال', color: 'bg-emerald-50 text-emerald-800' },
+  pending: { label: 'در انتظار تأیید', color: 'bg-amber-50 text-amber-900' },
+  suspended: { label: 'تعلیق‌شده', color: 'bg-rose-50 text-rose-800' },
+  rejected: { label: 'ردشده', color: 'bg-rose-50 text-rose-800' },
+};
+export const AdminStoresListView: React.FC<{ stores: StoreDirectoryRow[]; onProfile?: (store: StoreDirectoryRow) => void }> = ({ stores, onProfile }) => (
   <>
     {stores.length === 0 && <div className={emptyCls}>فروشگاهی ثبت نشده است.</div>}
-    {stores.map((s) => (
-      <div key={s.id} className={rowCls}>
-        <div className={rowHeaderCls}>
-          <span className={rowTitleCls}>{s.name}</span>
-          <span className={badgeCls}>{pick(s, ['status'])}</span>
-        </div>
-        <p>نامک: <bdi>{s.slug}</bdi> • مالک: {s.ownerName || '—'}</p>
-        <p>تاریخ ثبت: {formatDate(pick(s, ['createdAt', 'created_at']))}</p>
-      </div>
-    ))}
+    {stores.length > 0 && <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+      {stores.map(store => {
+        const status = storeStatuses[store.status ?? ''];
+        return <li key={store.id} className="grid min-w-0 gap-2 px-3 py-3 text-sm leading-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center sm:gap-4 sm:px-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="font-bold text-slate-900 [overflow-wrap:anywhere]">{store.name}</h4>
+              <span className={'rounded-md px-2 py-0.5 text-xs font-bold leading-5 ' + (status?.color ?? 'bg-slate-100 text-slate-700')}>{status?.label ?? 'نامشخص'}</span>
+            </div>
+            <p className="text-xs text-slate-600 [overflow-wrap:anywhere]">{store.ownerType === 'central' && <span>فروشگاه پلتفرم · </span>}<bdi dir="ltr">{store.slug}</bdi></p>
+          </div>
+          <dl className="flex min-w-0 flex-wrap gap-x-4 text-xs text-slate-600 [overflow-wrap:anywhere]">
+            <div><dt className="inline">مالک </dt><dd className="inline font-semibold text-slate-800">{store.ownerName || 'ثبت نشده'}</dd></div>
+            {store.createdAt && <div><dt className="inline">تاریخ ثبت </dt><dd className="inline font-semibold text-slate-800">{formatDate(store.createdAt)}</dd></div>}
+          </dl>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {store.ownerType === 'dropshipper' && onProfile && <button type="button" onClick={() => onProfile(store)}
+              aria-label={`مشاهده پرونده ${store.name}`} className="min-h-11 rounded-lg bg-brand-soft px-2.5 text-xs font-bold text-brand-deep hover:bg-brand-border">
+              مشاهده پرونده
+            </button>}
+            {store.status === 'active' && <a href={store.ownerType === 'central' ? '/' : `/store/${encodeURIComponent(store.slug)}`}
+              target="_blank" rel="noopener noreferrer" aria-label={`مشاهده ویترین ${store.name} در تب جدید`}
+              className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold text-brand-deep hover:bg-brand-bg">
+              مشاهده ویترین <ArrowUpLeft size={15} aria-hidden="true" />
+            </a>}
+          </div>
+        </li>;
+      })}
+    </ul>}
   </>
 );
 
-export const AdminStoresListTab: React.FC = () => {
-  const { stores } = useStore();
-  return (
-    <AdminListShell title="لیست فروشگاه‌ها" icon={<StoreIcon className={iconCls} strokeWidth={1.5} />}>
-      <AdminStoresListView stores={stores} />
-    </AdminListShell>
-  );
-};
-
-// --- homepage: GET /admin/homepage-sections -> {sections: [...]}
-export const AdminHomepageSectionsListView: React.FC<{ sections: HomepageSectionDto[] }> = ({ sections }) => (
-  <>
-    {sections.length === 0 && <div className={emptyCls}>بخشی برای صفحه اصلی ثبت نشده است.</div>}
-    {sections.map((s) => (
-      <div key={s.id} className={rowCls}>
-        <div className={rowHeaderCls}>
-          <span className={rowTitleCls}>{s.title || s.sectionType}</span>
-          <span className={badgeCls}>{s.isActive ? 'فعال' : 'غیرفعال'}</span>
-        </div>
-        <p>نوع: {s.sectionType} • ترتیب: {s.sortOrder}</p>
+export function AdminStoreDirectory({ dropshippersOnly = false, enabled = true }: { dropshippersOnly?: boolean; enabled?: boolean }) {
+  const [input, setInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const [selectedStore, setSelectedStore] = useState<StoreDirectoryRow>();
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(input.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [input]);
+  const fetchPage = useCallback(async (cursor: string, signal: AbortSignal) => {
+    if (!enabled) return { items: [], nextCursor: '' };
+    const query = new URLSearchParams({ limit: '30' });
+    if (dropshippersOnly) query.set('ownerType', 'dropshipper');
+    if (search) query.set('q', search);
+    if (status) query.set('status', status);
+    if (cursor) query.set('cursor', cursor);
+    const page = await apiRequest<{ items: StoreDirectoryRow[]; nextCursor?: string }>(`/admin/stores?${query}`, { auth: true, signal });
+    if (!Array.isArray(page?.items)) throw new Error('پاسخ فهرست فروشگاه‌ها کامل نیست.');
+    return { items: page.items, nextCursor: page.nextCursor ?? '' };
+  }, [dropshippersOnly, enabled, search, status]);
+  const list = useCursorList(fetchPage, 'فهرست ویترین‌ها دریافت نشد.');
+  const control = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-base text-slate-900 sm:text-sm';
+  const button = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg disabled:opacity-50';
+  if (!enabled) return null;
+  return <section aria-labelledby="store-management-heading" className="space-y-2.5">
+    <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <h3 id="store-management-heading" className="flex items-center gap-2 text-sm font-extrabold text-slate-900"><StoreIcon size={17} aria-hidden="true" />ویترین‌های ثبت‌شده</h3>
+        <button type="button" className={button} disabled={list.pending} onClick={list.refresh}><RefreshCw size={14} aria-hidden="true" /> به‌روزرسانی</button>
       </div>
-    ))}
-  </>
-);
-
-export const AdminHomepageTab: React.FC = () => {
-  const { items, ...state } = useAdminList<HomepageSectionDto>(
-    adminApi.getAdminHomepageSections, 'خطا در دریافت بخش‌های صفحه اصلی');
-  return (
-    <AdminListShell title="صفحه اصلی" icon={<Home className={iconCls} strokeWidth={1.5} />} {...state}>
-      <AdminHomepageSectionsListView sections={items} />
-    </AdminListShell>
-  );
-};
-
-// --- banners: GET /admin/banners -> {banners: [...]} (sort_order)
-export const AdminBannersListView: React.FC<{ banners: AdminBannerDto[] }> = ({ banners }) => (
-  <>
-    {banners.length === 0 && <div className={emptyCls}>بنری ثبت نشده است.</div>}
-    {banners.map((b) => (
-      <div key={b.id} className={rowCls}>
-        <div className={rowHeaderCls}>
-          <span className={rowTitleCls}>{b.title}</span>
-          <span className={badgeCls}>{b.isActive ? 'فعال' : 'غیرفعال'}</span>
-        </div>
-        <p>جایگاه: {b.position} • ترتیب: {b.sortOrder}</p>
-        {(b.startsAt || b.endsAt) && (
-          <p>از {formatDate(b.startsAt)} تا {formatDate(b.endsAt)}</p>
-        )}
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,12rem)]">
+        <label className="block min-w-0 space-y-1 text-xs font-bold text-slate-700">جست‌وجو
+          <span className="relative block">
+            <Search size={16} aria-hidden="true" className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2" />
+            <input type="search" aria-label="جست‌وجوی نام، نامک یا مالک ویترین" placeholder="نام، نامک یا مالک" value={input} maxLength={100}
+              onChange={event => setInput(event.target.value)} className={control + ' ps-8'} />
+          </span>
+        </label>
+        <label className="block space-y-1 text-xs font-bold text-slate-700">وضعیت
+          <select value={status} onChange={event => setStatus(event.target.value)} className={control}>
+            <option value="">همهٔ وضعیت‌ها</option>
+            {Object.entries(storeStatuses).map(([value, meta]) => <option key={value} value={value}>{meta.label}</option>)}
+          </select>
+        </label>
       </div>
-    ))}
-  </>
-);
+    </div>
+    {list.loading && <p role="status" className={emptyCls}>در حال دریافت ویترین‌ها…</p>}
+    {list.error && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-900">
+      <p role="alert" className="[overflow-wrap:anywhere]">{list.error}</p><button type="button" className={button} onClick={list.retry}>تلاش دوباره</button>
+    </div>}
+    {list.items.length > 0 && <>
+      <p role="status" className="px-1 text-xs text-slate-600">{toPersianDigits(list.items.length)} ویترین در فهرست</p>
+      <AdminStoresListView stores={list.items} onProfile={setSelectedStore} />
+      {list.loadMore && !list.error && <button type="button" className={button} onClick={list.loadMore} disabled={list.pending}>{list.pending ? 'در حال دریافت…' : 'نمایش ویترین‌های بیشتر'}</button>}
+    </>}
+    {!list.loading && !list.error && list.items.length === 0 && <p className={emptyCls}>{search || status ? 'ویترینی با این فیلترها پیدا نشد.' : 'فروشگاهی ثبت نشده است.'}</p>}
+    {selectedStore && <AdminStoreProfileDialog key={selectedStore.id} store={selectedStore} onClose={() => setSelectedStore(undefined)} />}
+  </section>;
+}
 
-export const AdminBannersTab: React.FC = () => {
-  const { items, ...state } = useAdminList<AdminBannerDto>(
-    adminApi.getAdminBanners, 'خطا در دریافت بنرها');
-  return (
-    <AdminListShell title="بنرها" icon={<Image className={iconCls} strokeWidth={1.5} />} {...state}>
-      <AdminBannersListView banners={items} />
-    </AdminListShell>
-  );
-};
+export { AdminBannersTab, AdminBannersListView } from './AdminBannersTab';
 
-// --- site-content: GET /admin/site-content -> {content: {...}} (nested
-// map, rendered as a flattened key/value list)
-export const flattenSiteContent = (content: Record<string, any>, prefix = ''): Array<{ key: string; value: string }> => {
-  const rows: Array<{ key: string; value: string }> = [];
-  for (const [k, v] of Object.entries(content || {})) {
-    const key = prefix ? `${prefix}.${k}` : k;
-    if (v !== null && typeof v === 'object') rows.push(...flattenSiteContent(v as Record<string, any>, key));
-    else rows.push({ key, value: String(v) });
-  }
-  return rows;
-};
-
-export const AdminSiteContentListView: React.FC<{ content: Record<string, any> }> = ({ content }) => {
-  const rows = flattenSiteContent(content);
-  return (
-    <>
-      {rows.length === 0 && <div className={emptyCls}>محتوایی ثبت نشده است.</div>}
-      {rows.map((r) => (
-        <div key={r.key} className={rowCls}>
-          <p className={rowTitleCls}><bdi>{r.key}</bdi></p>
-          <p><bdi>{r.value}</bdi></p>
-        </div>
-      ))}
-    </>
-  );
-};
-
-export const AdminSiteContentTab: React.FC = () => {
-  const { data, ...state } = useAdminRead(adminApi.getAdminSiteContent, 'خطا در دریافت محتوای سایت');
-  return (
-    <AdminListShell title="محتوای سایت و صفحات" icon={<FileText className={iconCls} strokeWidth={1.5} />} {...state}>
-      <AdminSiteContentListView content={data ?? {}} />
-    </AdminListShell>
-  );
-};
+export { AdminSiteContentTab, AdminSiteContentListView, flattenSiteContent } from './AdminSiteContentTab';
 
 // --- finance-callback-retries: GET /admin/callback-retries -> {retries}
 // Read-only on purpose: no manual "retry now" button — replaying a
@@ -255,7 +242,6 @@ export const AdminCallbackRetriesTab: React.FC = () => {
     </AdminListShell>
   );
 };
-
 // --- reviews: GET /admin/reviews -> {reviews} over product_reviews.
 // The generic list handler returns raw table columns (snake_case).
 export const AdminReviewsListView: React.FC<{ reviews: AdminReviewRow[] }> = ({ reviews }) => (
@@ -311,25 +297,6 @@ export const AdminStaffTab: React.FC = () => {
   return (
     <AdminListShell title="کارکنان انبار" icon={<Users className={iconCls} strokeWidth={1.5} />} {...state}>
       <AdminStaffListView staff={items} />
-    </AdminListShell>
-  );
-};
-
-export const AdminSupportReturnsTab: React.FC = () => {
-  const { items, ...state } = useAdminList(adminApi.getAdminReturns, 'خطا در دریافت مرجوعی‌ها');
-  return (
-    <AdminListShell title="مرجوعی‌ها" icon={<RotateCcw className={iconCls} strokeWidth={1.5} />} {...state}>
-      {items.length === 0 && <div className={emptyCls}>مرجوعی ثبت‌شده‌ای وجود ندارد.</div>}
-      {items.map((r, i) => (
-        <div key={r.id || i} className={rowCls}>
-          <div className={rowHeaderCls}>
-            <span className={rowTitleCls}>سفارش <bdi>{pick(r, ['orderId', 'order_id', 'orderNumber'])}</bdi></span>
-            <span className={badgeCls}>{pick(r, ['status'])}</span>
-          </div>
-          {r.reason && <p>دلیل: {r.reason}</p>}
-          {r.trackingNumber && <p>کد رهگیری: <bdi>{r.trackingNumber}</bdi></p>}
-        </div>
-      ))}
     </AdminListShell>
   );
 };

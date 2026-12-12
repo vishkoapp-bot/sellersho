@@ -8,6 +8,8 @@ export function Code128Barcode({ value, height }: { value: string; height?: numb
     <div
       className="spncx-barcode"
       dir="ltr"
+      role="img"
+      aria-label={`بارکد ${value}`}
       dangerouslySetInnerHTML={{ __html: renderCode128Svg(value, { heightPx: height }) }}
     />
   );
@@ -21,8 +23,9 @@ interface UnitLabelSheetProps {
 }
 
 export function UnitLabelSheet({ units, printCountByCode, preview = false, printable = true }: UnitLabelSheetProps) {
+  const sheetClass = printable ? 'spncx-print-sheet' : 'no-print';
   return (
-    <div className={printable ? 'spncx-print-sheet' : 'no-print'} dir="rtl" style={preview ? { display: 'block' } : undefined}>
+    <div className={`${sheetClass}${preview ? ' spncx-print-sheet--preview' : ''}`} dir="rtl">
       {units.map(unit => {
         const printCount = printCountByCode?.[unit.code] ?? 0;
         const variantName = unit.variant_name.trim();

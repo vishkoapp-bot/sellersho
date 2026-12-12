@@ -152,6 +152,34 @@ body:has([data-panel-workspace]) [data-toast-stack] {
 
 .spncx-print-sheet { display: none; }
 
+/* The label sheet is also used as a review surface before a print job is
+   issued. Keep the physical 100×60 mm geometry for print, but make that
+   review surface fit inside a padded phone viewport instead of introducing
+   an accidental page-wide horizontal scroll. */
+@media screen {
+  .spncx-print-sheet--preview {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .75rem;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior: contain;
+  }
+  .spncx-print-sheet--preview .spncx-label {
+    flex: 0 0 auto;
+    max-width: 100%;
+  }
+  @media (max-width: 480px) {
+    .spncx-print-sheet--preview .spncx-label {
+      width: min(100mm, calc(100vw - 2rem)) !important;
+      height: auto !important;
+      aspect-ratio: 5 / 3;
+    }
+  }
+}
+
 /* Official Print Stylesheet for Invoices, Labels & Carrier Manifests */
 @media print {
   body {

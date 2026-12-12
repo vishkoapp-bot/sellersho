@@ -105,6 +105,7 @@ export const SupplierAuthGuard: React.FC<SupplierAuthGuardProps> = ({
         token: res.token,
         supplierId: profile.id,
         companyName: profile.company_name,
+        logoUrl: profile.logo_url ?? undefined,
         managerName: res.user.fullName,
         warehouseCity: profile.warehouse_city,
         warehouseCityConfirmed: profile.warehouse_city_confirmed !== false,

@@ -171,6 +171,11 @@ func TestSPNCXPrintIdempotencyMismatchAndSetReplay(t *testing.T) {
 	if err != nil || !bytes.Equal(initial, again) {
 		t.Fatalf("same code set in opposite order: %s (%v)", again, err)
 	}
+	reprintReplay := req
+	reprintReplay.Reprint = true
+	if _, err := MarkUnitsPrintedTx(ctx, db, reprintReplay); !errors.Is(err, ErrPrintIdempotencyMismatch) {
+		t.Fatalf("same idempotency key with different reprint mode must conflict: %v", err)
+	}
 	otherProduct := req
 	otherProduct.ProductID = "other"
 	otherCodes := req

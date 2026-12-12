@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useToast } from '../../context/ToastContext';
+import { useStore } from '../../context/StoreContext';
 import { ApiError } from '../../services/apiClient';
 import { supplierApi } from '../../services/supplierApi';
 import type { PrintUnitsRequest, UnitLabelListResponse, UnitLabelRow } from '../../services/unitsApi';
@@ -18,6 +19,7 @@ export function SupplierUnitPrint({ productId, variants, onInitialAvailability }
   variants: { id: string; variant_name: string }[];
   onInitialAvailability: (available: boolean) => void;
 }) {
+  const { supplierSession } = useStore();
   const { success } = useToast();
   const job = useUnitPrint();
   const [filters, setFilters] = useState(defaults);
@@ -183,6 +185,7 @@ export function SupplierUnitPrint({ productId, variants, onInitialAvailability }
     {message && <p role="status">{message}</p>}
     {loadFailed && !loading && message !== SERIAL_UNAVAILABLE && <button type="button" onClick={() => setRefresh(value => value + 1)}>تلاش مجدد</button>}
     {job.failure && <p role="alert" className="text-rose-700">{job.failure.message}</p>}
-    {shown.length > 0 && <UnitLabelSheet preview printable={job.units !== null} units={shown} printCountByCode={printCounts} />}
+    {shown.length > 0 && <UnitLabelSheet preview printable={job.units !== null} units={shown} printCountByCode={printCounts}
+      brandName={supplierSession?.companyName} brandLogo={supplierSession?.logoUrl} />}
   </div>;
 }

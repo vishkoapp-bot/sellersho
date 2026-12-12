@@ -40,7 +40,7 @@ function receiptNotes(line: SupplierCartonLine, status: string, quantity: (amoun
 }
 
 export function SupplierCartonDetails({ shipmentId }: { shipmentId: string }) {
-  const { toPersianDigits } = useStore();
+  const { toPersianDigits, supplierSession } = useStore();
   const unitListId = useId();
   const load = useCallback(() => supplierCartonApi.details(shipmentId), [shipmentId]);
   const detail = useSupplierResource(load);
@@ -177,7 +177,8 @@ export function SupplierCartonDetails({ shipmentId }: { shipmentId: string }) {
           );
         })}
       </>}
-      {job.units && <UnitLabelSheet units={job.units} />}
+      {job.units && <UnitLabelSheet units={job.units}
+        brandName={supplierSession?.companyName} brandLogo={supplierSession?.logoUrl} />}
     </section>
   );
 }

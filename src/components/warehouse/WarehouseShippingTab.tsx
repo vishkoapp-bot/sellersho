@@ -180,7 +180,7 @@ function ShipOrderForm({ order, busy, setBusy, onShipped, print, logo }: {
       {(order.storeName || order.customerName || order.customerCity) && <p className="break-words text-sm text-slate-600">{[order.storeName, order.customerName, order.customerCity].filter(Boolean).join(' · ')}</p>}
       {order.trackingCode && <p className="break-words text-sm text-slate-700">شناسه بسته در سامانه <bdi dir="ltr" className="font-mono font-bold">{order.trackingCode}</bdi></p>}
       <OrderSalesInvoiceButton order={order} items={order.invoiceItems ?? (order.fulfillmentMethod === 'mixed' ? [] : order.items ?? [])} logo={logo} />
-      {order.customerAddress && <button type="button" className={secondaryButton} onClick={() => print(<WarehousePackageLabel order={order} packageCode={order.trackingCode} />)}>
+      {order.customerAddress && <button type="button" className={secondaryButton} onClick={() => print(<WarehousePackageLabel order={order} packageCode={order.trackingCode} brandName={order.storeName} brandLogo={logo} />)}>
         <Printer aria-hidden="true" className="size-4" />چاپ برچسب بسته
       </button>}
     </div>

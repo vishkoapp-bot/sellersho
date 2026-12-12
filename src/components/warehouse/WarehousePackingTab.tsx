@@ -51,6 +51,7 @@ const dimensionFields = [
   ['packagingHeightCm', 'ارتفاع (سانتی‌متر)'],
 ] as const;
 export const WarehousePackingTab: React.FC<Props> = ({ selectedOrderNumber, selectedOrderId, onGoToShipping }) => {
+  const { stores } = useStore();
   const [orders, setOrders] = useState<ServerPackOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -104,7 +105,7 @@ export const WarehousePackingTab: React.FC<Props> = ({ selectedOrderNumber, sele
       <div className="flex flex-col gap-2 sm:flex-row">
         <OrderSalesInvoiceButton order={packed.order} items={packed.order.invoiceItems ?? (packed.order.fulfillmentMethod === 'mixed' ? [] : packed.order.items ?? [])} />
         <button type="button" className={primaryButton} onClick={() => onGoToShipping(packed.order.orderNumber, packed.order.id)}>ادامه به تحویل <ArrowLeft aria-hidden="true" className="size-4" /></button>
-        <button type="button" className={secondaryButton} onClick={() => print(<WarehousePackageLabel order={packed.order} packageCode={packed.trackingNumber} />)}>
+        <button type="button" className={secondaryButton} onClick={() => print(<WarehousePackageLabel order={packed.order} packageCode={packed.trackingNumber} brandName={packed.order.storeName} brandLogo={stores.find(store => store.id === packed.order.storeId)?.logo} />)}>
           <Printer aria-hidden="true" className="size-4" />چاپ برچسب بسته
         </button>
         <button type="button" className={secondaryButton} onClick={returnToQueue}>بازگشت به صف بسته‌بندی</button>

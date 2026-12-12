@@ -425,16 +425,17 @@ func missingPrintUnits(codes []string) *PrintNotPrintableError {
 func replayPrintJob(ctx context.Context, tx *sql.Tx, req MarkUnitsPrintedRequest, explicit []string) (json.RawMessage, error) {
 	var id, product, variant string
 	var receipt *string
+	var reprint bool
 	var codesJSON []byte
 	var payload json.RawMessage
-	err := tx.QueryRowContext(ctx, `SELECT id,product_id,COALESCE(variant_id::text,''),receipt_line_id,unit_codes,payload
+	err := tx.QueryRowContext(ctx, `SELECT id,product_id,COALESCE(variant_id::text,''),receipt_line_id,unit_codes,payload,reprint
 		FROM spncx_print_jobs WHERE idempotency_key=$1`, req.IdempotencyKey).
-		Scan(&id, &product, &variant, &receipt, &codesJSON, &payload)
+		Scan(&id, &product, &variant, &receipt, &codesJSON, &payload, &reprint)
 	if err != nil {
 		return nil, err
 	}
 	mismatch := &PrintConflictError{Reason: ErrPrintIdempotencyMismatch, JobID: id}
-	if product != req.ProductID || variant != req.VariantID ||
+	if product != req.ProductID || variant != req.VariantID || reprint != req.Reprint ||
 		!equalPrintReceiptLines(receipt, req.ReceiptLineID) {
 		return nil, mismatch
 	}

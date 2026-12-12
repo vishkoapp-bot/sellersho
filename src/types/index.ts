@@ -550,6 +550,7 @@ export interface SupplierSession {
   token: string;
   supplierId: string;
   companyName: string;
+  logoUrl?: string;
   managerName: string;
   warehouseCity: string;
   warehouseCityConfirmed?: boolean;

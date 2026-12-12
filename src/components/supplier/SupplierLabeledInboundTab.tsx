@@ -11,6 +11,7 @@ import { normalizePersianText } from '../../utils/routing';
 import { ContextSupportButton } from '../support/ContextSupportButton';
 import { SupplierCartonDetails } from './SupplierCartonDetails';
 import { renderCartonCode128Svg } from '../../vendor/code128';
+import { LABEL_SPECS, normalizeLabelBrand } from '../../utils/labelSpecs';
 import { CheckCircle2, ChevronDown, Package, Printer, RefreshCw, X, Tag } from 'lucide-react';
 
 const SHIPMENT_STATUS_LABELS: Record<string, string> = { draft: "پیش‌نویس", created: "ثبت‌شده", sent: "ارسال‌شده", partially_received: "بخشی رسیده", in_transit: "در راه انبار", received: "به انبار رسید", qc_passed: "کنترل کیفیت: قبول شد", qc_failed: "کنترل کیفیت: رد شد", cancelled: "لغو شده" };
@@ -25,7 +26,7 @@ const parseQuantity = (value: string) => {
   return Number(digits.replace(/[,٬]/g, ''));
 };
 
-const printCartonLabel = (shipment: ShipmentLabel) => {
+const printCartonLabel = (shipment: ShipmentLabel, brandName?: string, brandLogo?: string) => {
   const created = shipment.created_at ? new Date(shipment.created_at).toLocaleDateString("fa-IR") : "";
   const win = window.open("", "_blank");
   if (!win) return false;
@@ -34,14 +35,16 @@ const printCartonLabel = (shipment: ShipmentLabel) => {
     const doc = win.document;
     doc.documentElement.lang = 'fa';
     doc.documentElement.dir = 'rtl';
-    doc.title = 'برچسب کارتن محموله — سلرشو';
+    doc.title = 'برچسب کارتن محموله';
     const styles = doc.createElement('style');
     styles.textContent = `
-      @page { size: 100mm 70mm; margin: 4mm; }
+      @page { size: ${LABEL_SPECS.carton.widthMm}mm ${LABEL_SPECS.carton.heightMm}mm; margin: 4mm; }
       * { box-sizing: border-box; }
       body { margin: 0; color: #111; font: 10pt Tahoma, Arial, sans-serif; }
-      main { max-width: 92mm; margin: 0 auto; border: 1.5pt solid #111; border-radius: 3mm; padding: 4mm; break-inside: avoid; }
+      main { width: ${LABEL_SPECS.carton.widthMm - 8}mm; max-width: 100%; height: ${LABEL_SPECS.carton.heightMm - 8}mm; margin: 0 auto; border: 1.5pt solid #111; border-radius: 3mm; padding: 4mm; break-inside: avoid; }
       header { display: flex; justify-content: space-between; align-items: baseline; gap: 3mm; border-bottom: .6pt solid #111; padding-bottom: 2mm; }
+      header .brand { display: inline-flex; align-items: center; gap: 1.5mm; font-weight: bold; }
+      header .brand img { width: 7mm; height: 7mm; object-fit: contain; }
       h1, p { margin: 0; }
       h1 { font-size: 12pt; }
       strong { display: block; margin-top: 3mm; text-align: center; font: bold 24pt monospace; letter-spacing: .12em; overflow-wrap: anywhere; }
@@ -53,9 +56,21 @@ const printCartonLabel = (shipment: ShipmentLabel) => {
     const header = doc.createElement('header');
     const heading = doc.createElement('h1');
     heading.textContent = 'برچسب محموله انبار';
-    const brand = doc.createElement('span');
-    brand.textContent = 'سلرشو';
-    header.append(heading, brand);
+    const brand = normalizeLabelBrand({ name: brandName });
+    if (brand.name || brandLogo?.trim()) {
+      const brandNode = doc.createElement('span');
+      brandNode.className = 'brand';
+      if (brandLogo?.trim()) {
+        const logo = doc.createElement('img');
+        logo.src = brandLogo.trim();
+        logo.alt = '';
+        brandNode.append(logo);
+      }
+      if (brand.name) brandNode.append(doc.createTextNode(brand.name));
+      header.append(heading, brandNode);
+    } else {
+      header.append(heading);
+    }
     const code = doc.createElement('strong');
     code.dir = 'ltr';
     code.textContent = shipment.shipment_code;
@@ -183,7 +198,7 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
   const createdInList = visibleShipments.some(shipment => shipment.id === created?.id);
   const shipmentActionsDisabled = pendingShipmentId !== null || shipments.loading || !!shipments.error;
   const print = (shipment: ShipmentLabel) => {
-    if (!printCartonLabel(shipment)) error('پنجره چاپ باز نشد. اجازه باز شدن پنجره‌های چاپ را در مرورگر بده و دوباره تلاش کن.');
+    if (!printCartonLabel(shipment, supplierSession?.companyName, supplierSession?.logoUrl)) error('پنجره چاپ باز نشد. اجازه باز شدن پنجره‌های چاپ را در مرورگر بده و دوباره تلاش کن.');
   };
   const changeDispatch = async (id: string, action: 'dispatch' | 'cancel') => {
     if (shipmentActionRef.current) return;

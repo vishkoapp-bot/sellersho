@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CODE128_PATTERNS, encodeCode128B, renderCartonCode128Svg, renderCode128Svg } from './code128';
+import { CODE128_PATTERNS, encodeCode128B, renderCartonCode128Svg, renderCode128Svg, renderGenericCode128Svg } from './code128';
 
 test('carton labels have a separate validated barcode format', () => {
   assert.match(renderCartonCode128Svg('BOX27ABC') ?? '', /viewBox="0 0 \d+ 30"/);
   assert.equal(renderCartonCode128Svg('BOX-27'), null);
   assert.equal(renderCartonCode128Svg('<script>'), null);
+});
+
+test('generic shipment labels encode their provider tracking code without unit-code rules', () => {
+  assert.match(renderGenericCode128Svg('TRK-POST-57') ?? '', /<svg[^>]+viewBox=/);
+  assert.throws(() => renderGenericCode128Svg(''), /Invalid barcode value/);
 });
 
 test('encodes the reference vector in Code Set B', () => {

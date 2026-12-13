@@ -2990,19 +2990,27 @@ type CartonShipmentItem struct {
 	ExpectedQty int    `json:"expected_qty"`
 }
 
-// cartonShipmentCode alphabet omits confusables (0/O, 1/I) because the
-// code is hand-written on cartons. Live's exact code format is unproven;
-// this 8-character shape is provisional.
-const cartonShipmentCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+// Carton labels are printed on the same thermal stock as unit labels. Keep
+// their identifier numeric so warehouse staff can type it quickly and every
+// scanner/Code-128 reader accepts it without a keyboard-layout dependency.
+// Twelve digits retain the approximately 40 bits of entropy of the former
+// eight-character code; uniqueness is also enforced by shipments.shipment_code.
+const cartonShipmentCodeLength = 12
 
 func newCartonShipmentCode() string {
-	var b [8]byte
-	raw := make([]byte, 8)
+	var b [cartonShipmentCodeLength]byte
+	raw := make([]byte, cartonShipmentCodeLength)
 	if _, err := rand.Read(raw); err != nil {
 		return ""
 	}
 	for i, v := range raw {
-		b[i] = cartonShipmentCodeAlphabet[int(v)%len(cartonShipmentCodeAlphabet)]
+		// Avoid a leading zero: the code remains visibly 12 digits even when it
+		// is copied into systems that treat it as a number.
+		if i == 0 {
+			b[i] = '1' + v%9
+			continue
+		}
+		b[i] = '0' + v%10
 	}
 	return string(b[:])
 }

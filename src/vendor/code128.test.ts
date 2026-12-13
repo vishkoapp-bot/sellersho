@@ -4,6 +4,7 @@ import { CODE128_PATTERNS, encodeCode128B, renderCartonCode128Svg, renderCode128
 
 test('carton labels have a separate validated barcode format', () => {
   assert.match(renderCartonCode128Svg('BOX27ABC') ?? '', /viewBox="0 0 \d+ 30"/);
+  assert.match(renderCartonCode128Svg('123456789012') ?? '', /viewBox="0 0 \d+ 30"/);
   assert.equal(renderCartonCode128Svg('BOX-27'), null);
   assert.equal(renderCartonCode128Svg('<script>'), null);
 });

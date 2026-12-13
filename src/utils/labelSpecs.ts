@@ -1,8 +1,8 @@
 export const LABEL_SPECS = {
   /** 4-inch thermal unit label used for SPNCX product units. */
   unit: { widthMm: 100, heightMm: 60 },
-  /** Standard compact carton label for supplier inbound cartons. */
-  carton: { widthMm: 100, heightMm: 70 },
+  /** Same 100×60 mm thermal stock used for the orange inbound carton labels. */
+  carton: { widthMm: 100, heightMm: 60 },
   /** Address/parcel label for warehouse outbound packages. */
   package: { widthMm: 100, heightMm: 150 },
 } as const;

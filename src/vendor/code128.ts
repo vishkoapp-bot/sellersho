@@ -44,7 +44,9 @@ export function renderGenericCode128Svg(
 }
 
 export function renderCartonCode128Svg(value: string): string | null {
-  return /^[A-Z0-9]{8}$/.test(value) ? renderBarcode(value, { heightPx: 30 }) : null;
+  // Existing eight-character carton labels remain printable while newly
+  // created cartons use the numeric twelve-digit format.
+  return /^(?:[A-Z0-9]{8}|\d{12})$/.test(value) ? renderBarcode(value, { heightPx: 30 }) : null;
 }
 
 function renderBarcode(value: string, { moduleWidthPx = 2, heightPx = 48 } = {}): string {

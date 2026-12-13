@@ -418,9 +418,9 @@ export const ProductProvider: React.FC<{ children: ReactNode }> = ({ children })
     });
   };
 
-  const fetchCategories = async () => {
+  const fetchCategories = async (rootsOnly = false) => {
     try {
-      const data = await catalogApi.getCategories();
+      const data = await catalogApi.getCategories({ rootsOnly });
       if (Array.isArray(data) && data.length > 0) {
         setCategories(data.map(mapBackendCategory));
       }
@@ -618,7 +618,9 @@ export const ProductProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   useEffect(() => {
     if (!isMockMode()) {
-      fetchCategories();
+      // The public shell only needs top-level navigation. The complete
+      // category tree is requested by the catalog/directory/PDP on demand.
+      void fetchCategories(true);
       fetchNiches();
     }
   }, []);

@@ -227,7 +227,11 @@ export interface ProductWalkResult {
 
 export const catalogApi = {
   getProductAttributes: (slug: string) => apiRequest<{attributes: CatalogProductAttribute[]; brands: FacetBrand[]}>(`/categories/${encodeURIComponent(slug)}/product-attributes`, {method:'GET'}),
-  getCategories: sharedPublicRead(() => apiRequest<CategoryDto[]>('/categories', { method: 'GET' })),
+  getCategories: (() => {
+    const all = sharedPublicRead(() => apiRequest<CategoryDto[]>('/categories', { method: 'GET' }));
+    const roots = sharedPublicRead(() => apiRequest<CategoryDto[]>('/categories?roots=1', { method: 'GET' }), 300_000);
+    return (options: { rootsOnly?: boolean } = {}) => options.rootsOnly ? roots() : all();
+  })(),
 
   getNiches: async (categorySlug?: string): Promise<NicheDto[]> => {
     const query = categorySlug ? `?category=${encodeURIComponent(categorySlug)}` : '';

@@ -4,7 +4,7 @@ import {
   RotateCcw, SlidersHorizontal, X,
 } from 'lucide-react';
 import { useStore, activeStoreSlugOf } from '../../context/StoreContext';
-import { DEFAULT_CATALOG_FILTER } from '../../context/ProductContext';
+import { DEFAULT_CATALOG_FILTER, useProducts } from '../../context/ProductContext';
 import { catalogApi, type FacetAttribute, type FacetBrand } from '../../services/catalogApi';
 import { isMockMode } from '../../services/apiClient';
 import type { Category } from '../../types';
@@ -30,6 +30,7 @@ const sortOptions = [
 ] as const;
 
 export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
+  const { fetchCategories } = useProducts();
   const {
     products, selectedCategory, searchQuery, toPersianDigits, formatPrice, categories,
     catalogFilter = DEFAULT_CATALOG_FILTER, catalogLoading, catalogError, catalogPriceRangeError,
@@ -37,6 +38,10 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     setCatalogFilter, openCatalogCategory, catalogBrandRequest, clearCatalogBrand,
     setActiveView, currentStore, routeStoreSlug,
   } = useStore();
+
+  // The provider function is recreated during normal state updates. Fetch the
+  // full hierarchy once when this route opens rather than on every render.
+  useEffect(() => { void fetchCategories(); }, []);
 
   const storeSlug = activeStoreSlugOf({ routeStoreSlug, currentStore });
   const liveMode = !isMockMode();

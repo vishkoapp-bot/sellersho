@@ -414,7 +414,14 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/categories", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		ctx := r.Context()
+		rootsOnly := r.URL.Query().Get("roots") == "1"
 		cacheKey := "catalog:categories:all"
+		if rootsOnly {
+			cacheKey = "catalog:categories:roots"
+			// Category structure changes are uncommon; allow browsers to reuse
+			// the compact home-navigation response without caching the full tree.
+			w.Header().Set("Cache-Control", "public, max-age=300, stale-while-revalidate=3600")
+		}
 		var cached []domain.Category
 		if redisClient != nil {
 			if found, _ := redisClient.GetJSON(ctx, cacheKey, &cached); found {
@@ -432,6 +439,15 @@ func run(signalCtx context.Context) (result error) {
 		if err != nil {
 			writeInternalError(w, err)
 			return
+		}
+		if rootsOnly {
+			roots := make([]domain.Category, 0, len(categories))
+			for _, category := range categories {
+				if category.ParentID == nil {
+					roots = append(roots, category)
+				}
+			}
+			categories = roots
 		}
 
 		if redisClient != nil {

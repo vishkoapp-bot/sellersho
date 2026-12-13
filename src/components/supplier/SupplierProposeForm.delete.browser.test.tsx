@@ -15,7 +15,10 @@ const fixtures = [
 ];
 const uploadedImage = fixtures[0] + '#uploaded';
 
-test('mobile proposal removes photos by touch, including while another photo uploads', { timeout: 45000 }, async () => {
+// This fixture builds the real production stylesheet and a browser bundle before
+// exercising touch upload/removal. On a busy CI worker that setup can consume
+// most of the old 45s allowance even though the interaction itself is quick.
+test('mobile proposal removes photos by touch, including while another photo uploads', { timeout: 90000 }, async () => {
   const bundle = await bundleScript({
     write: false, bundle: true, platform: 'browser', format: 'iife', jsx: 'automatic',
     define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },

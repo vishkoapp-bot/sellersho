@@ -416,6 +416,12 @@ func run(signalCtx context.Context) (result error) {
 		ctx := r.Context()
 		rootsOnly := r.URL.Query().Get("roots") == "1"
 		cacheKey := "catalog:categories:all"
+		// The full tree is intentionally deferred until catalog, directory or
+		// PDP navigation. It is still roughly 600 KB, so allow a short browser
+		// cache window for repeat visits without making category edits stale for
+		// long. Root navigation below gets the longer window because it is tiny
+		// and only changes when the top-level taxonomy changes.
+		w.Header().Set("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
 		if rootsOnly {
 			cacheKey = "catalog:categories:roots"
 			// Category structure changes are uncommon; allow browsers to reuse

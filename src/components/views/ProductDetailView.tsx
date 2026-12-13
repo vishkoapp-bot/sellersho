@@ -12,7 +12,7 @@ import { tokenStore } from '../../services/apiClient';
 import { buildProductUrl, normalizePersianText, productVariantAddress } from '../../utils/routing';
 import { NotFoundView } from '../NotFoundView';
 import { resolvePdpTheme } from './product/pdpTheme';
-import { mapBackendProduct } from '../../context/ProductContext';
+import { mapBackendProduct, useProducts } from '../../context/ProductContext';
 import { ProductVariantSelector } from '../ProductVariantSelector';
 import { ArrowRight, Share2, Heart, ShoppingBag, ShoppingCart, Minus, Plus, PackageX } from 'lucide-react';
 import { ReturnWindowBadge } from '../ReturnWindowBadge';
@@ -22,6 +22,7 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
   product,
   onBack,
 }) => {
+  const { fetchCategories } = useProducts();
   const {
     addToCart,
     formatPrice,
@@ -45,6 +46,10 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
     stores,
   } = useStore();
   const { success, info, error } = useToast();
+  // Breadcrumbs need ancestors, while the initial public shell only loads
+  // category roots for a fast first paint.  Fetching here keeps PDP links
+  // complete without restoring the old 600 KB bootstrap request.
+  useEffect(() => { void fetchCategories(); }, []);
   // PDP store scope: the route scope (a /store/<slug>/product/ URL or
   // a storefront click) wins; otherwise a dropshipper current store
   // scopes its own PDP. Derived BEFORE the detail fetch so a cold

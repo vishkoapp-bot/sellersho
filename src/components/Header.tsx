@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Bell, ChevronLeft, Heart, LayoutGrid, Package, Search, ShoppingBag, Truck, User, X } from 'lucide-react';
 import { activeStoreSlugOf, expandCategorySlugsWithAncestors, useActiveStoreCategorySlugs, useStore, useStoreManager } from '../context/StoreContext';
-import { mapBackendProduct } from '../context/ProductContext';
+import { mapBackendProduct, useProducts } from '../context/ProductContext';
 import { catalogApi, type ProductDto } from '../services/catalogApi';
 import { cardPriceOf } from '../utils/cardPrice';
 import { followStoreLink } from '../utils/followStoreLink';
@@ -14,6 +14,7 @@ export const Header: React.FC<{ sticky?: boolean }> = ({ sticky = true }) => {
     openCatalogCategory, setIsTrackingModalOpen, customerUser, setActiveView,
     activeView, openProductDetail, formatPrice, toPersianDigits, categories,
   } = useStore();
+  const { fetchCategories } = useProducts();
   const { unreadNotificationCount } = useStoreManager();
   const [draft, setDraft] = useState(searchQuery);
   const [results, setResults] = useState<{ term: string; items: ProductDto[] } | null>(null);
@@ -207,7 +208,14 @@ export const Header: React.FC<{ sticky?: boolean }> = ({ sticky = true }) => {
             }
           }}>
             <button type="button" className="central-menu-trigger" aria-expanded={isCatMenuOpen} aria-controls={menuId}
-              onClick={() => setIsCatMenuOpen(open => !open)}><LayoutGrid size={17} aria-hidden="true" /> همه دسته‌ها</button>
+              onClick={() => {
+                // The landing shell deliberately receives only root nodes.
+                // Upgrade just-in-time so the opened mega menu still has its
+                // child links without making every first paint download the
+                // full category tree.
+                if (!isCatMenuOpen) void fetchCategories();
+                setIsCatMenuOpen(open => !open);
+              }}><LayoutGrid size={17} aria-hidden="true" /> همه دسته‌ها</button>
             <div className="central-menu-panel" id={menuId} hidden={!isCatMenuOpen}>
               <div className="central-menu-roots">
                 {roots.map(category => (

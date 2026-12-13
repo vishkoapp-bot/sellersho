@@ -154,7 +154,11 @@ export interface ProductContextType {
   toggleProductOriginality: (productId: string, isOriginal: boolean) => void;
   addProduct: (product: Product) => void;
   fetchProducts: () => Promise<void>;
-  fetchCategories: () => Promise<void>;
+  /**
+   * The shell starts with root categories only.  Screens that need a
+   * breadcrumb or a hierarchy can explicitly upgrade to the full tree.
+   */
+  fetchCategories: (rootsOnly?: boolean) => Promise<void>;
   fetchNiches: () => Promise<void>;
   searchProducts: (query: string) => Product[];
   filterByCategory: (categorySlug: string) => Product[];

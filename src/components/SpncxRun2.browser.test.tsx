@@ -38,7 +38,7 @@ before(async () => {
     plugins: [{ name: 'staff-store-fixture', setup(build) {
       build.onResolve({ filter: /\/StoreContext$/ }, () => ({ path: 'store', namespace: 'staff-fixture' }));
       build.onLoad({ filter: /.*/, namespace: 'staff-fixture' }, () => ({
-        contents: 'export const useStore = () => ({ toPersianDigits: String, stores: [] })',
+        contents: 'export const useStore = () => ({ toPersianDigits: String, stores: [], supplierSession: { companyName: "تأمین‌کننده نمونه", logoUrl: "" } })',
       }));
     } }],
     stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `
@@ -665,6 +665,7 @@ test('supplier paginated selection preserves server order and variant labels car
     assert.equal(await page.$eval('[data-label-kind="variant"] [data-variant-qr]', node => node.getAttribute('data-variant-qr')), label.spnc);
     assert.equal(await page.$eval('[data-label-kind="variant"] .variant-label-barcode', node => node.getAttribute('aria-label')), `بارکد ${label.spnc}`);
     assert.equal(await page.$eval('[data-label-kind="variant"]', node => node.getAttribute('data-variant-spnc')), label.spnc);
+    assert.equal(await page.$eval('[data-label-kind="variant"]', node => node.textContent?.includes('تأمین‌کننده نمونه')), true);
     assert.equal(await page.$('.spncx-print-sheet'), null);
   } finally { await close(); }
 });

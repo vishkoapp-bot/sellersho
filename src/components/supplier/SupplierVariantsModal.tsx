@@ -7,7 +7,7 @@ import { formatPrice, toPersianDigits } from '../../utils/formatters';
 import { extractSpncxErrorCode } from '../../services/spncxAdminApi';
 import type { UnitLabelListResponse } from '../../services/unitsApi';
 import { renderGenericCode128Svg } from '../../vendor/code128';
-import { LABEL_SPECS } from '../../utils/labelSpecs';
+import { LABEL_SPECS, normalizeLabelBrand } from '../../utils/labelSpecs';
 import { encodeQrMatrix } from '../seller/SellerLinksTab';
 import { X, Plus, Trash2, Printer, Loader2, Tag } from 'lucide-react';
 
@@ -30,10 +30,11 @@ function VariantQrCode({ value }: { value: string }) {
   );
 }
 
-function VariantPrintLabel({ spn, productTitle, label }: { spn: string; productTitle: string; label: { spnc: string; variant_name?: string; qr_payload?: string } }) {
+function VariantPrintLabel({ spn, productTitle, label, brandName, brandLogo }: { spn: string; productTitle: string; label: { spnc: string; variant_name?: string; qr_payload?: string }; brandName?: string; brandLogo?: string }) {
   // A variant QR must resolve to the same SPNC shown in human text and Code128.
   // Ignore old payloads that may have contained a presentation-only value.
   const qrPayload = label.spnc;
+  const brand = normalizeLabelBrand({ name: brandName, logoUrl: brandLogo });
   let barcode = '';
   try { barcode = renderGenericCode128Svg(label.spnc, { heightPx: 34 }); } catch { /* the human-readable SPNC remains printable */ }
   return (
@@ -43,6 +44,10 @@ function VariantPrintLabel({ spn, productTitle, label }: { spn: string; productT
       <div className="flex items-start gap-2 text-right">
         <VariantQrCode value={qrPayload} />
         <div className="min-w-0 flex-1">
+          {(brand.logoUrl || brand.name) && <div className="mb-0.5 flex items-center gap-1 text-xs text-slate-500">
+            {brand.logoUrl && <img src={brand.logoUrl} alt="" className="size-4 object-contain" />}
+            {brand.name && <span className="truncate">{brand.name}</span>}
+          </div>}
           <p className="text-[10px] font-bold text-slate-500">کد محصول</p>
           <p className="font-mono text-base font-black tracking-wide" dir="ltr">{spn}</p>
           <h3 className="mt-1 line-clamp-2 break-words text-sm font-extrabold leading-5 text-slate-900">{productTitle}</h3>
@@ -317,7 +322,7 @@ const LabelPrintPreview: React.FC<{
   onClose: () => void;
   initialMode?: 'unit' | 'variant';
 }> = ({ productId, variants, spn, productTitle, labels, onClose, initialMode }) => {
-  const { toPersianDigits } = useStore();
+  const { toPersianDigits, supplierSession } = useStore();
   const [mode, setMode] = useState<'loading' | 'variant' | 'unit'>(initialMode ?? 'loading');
   const applyAvailability = useCallback((available: boolean) => {
     setMode(previous => previous === 'loading' ? (available ? 'unit' : 'variant') : previous);
@@ -348,7 +353,8 @@ const LabelPrintPreview: React.FC<{
           <div className="bg-white rounded-2xl p-8 text-center text-xs text-slate-500">برچسبی برای چاپ وجود ندارد.</div>
         )}
         {labels.map((label: { spnc: string; variant_name?: string; qr_payload?: string }) => (
-          <VariantPrintLabel key={label.spnc} spn={spn} productTitle={productTitle} label={label} />
+          <VariantPrintLabel key={label.spnc} spn={spn} productTitle={productTitle} label={label}
+            brandName={supplierSession?.companyName} brandLogo={supplierSession?.logoUrl} />
         ))}
       </div>}
     </div>

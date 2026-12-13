@@ -480,7 +480,7 @@ func submitShippingViaTapin(
 				return tapinRegistrationUnresolved(http.StatusBadGateway)
 			}
 			return tapinOutcome(http.StatusBadGateway, map[string]interface{}{
-				"error": ue.Message, "tapinError": true, "providerCode": ue.Status,
+				"error": tapinProviderMessage(ue.Status), "tapinError": true, "providerCode": ue.Status,
 			})
 		}
 		// Unknown outcome: the guard stays stamped; a retry answers
@@ -575,7 +575,7 @@ func submitShippingViaPost(
 		var ue *tapin.UpstreamError
 		if errors.As(err, &ue) {
 			return tapinOutcome(http.StatusBadGateway, map[string]interface{}{
-				"error": ue.Message, "tapinError": true, "providerCode": ue.Status,
+				"error": tapinProviderMessage(ue.Status), "tapinError": true, "providerCode": ue.Status,
 			})
 		}
 		return tapinOutcome(http.StatusBadGateway, map[string]interface{}{
@@ -642,7 +642,7 @@ func submitShippingViaPost(
 				return tapinRegistrationUnresolved(http.StatusBadGateway)
 			}
 			return tapinOutcome(http.StatusBadGateway, map[string]interface{}{
-				"error": ue.Message, "tapinError": true, "providerCode": ue.Status,
+				"error": tapinProviderMessage(ue.Status), "tapinError": true, "providerCode": ue.Status,
 			})
 		}
 		// A transport/undecodable response has an unknown outcome. Keep the

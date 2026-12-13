@@ -1105,8 +1105,8 @@ func TestTapinRegistrationEnvelopeFailureChangesNothing(t *testing.T) {
 	if out.Status != http.StatusBadGateway {
 		t.Fatalf("outcome status = %d, want 502 (%v)", out.Status, out.Body)
 	}
-	if msg, _ := out.Body["error"].(string); !strings.Contains(msg, "توکن مورد نظر یافت نشد.") {
-		t.Fatalf("error = %q, want upstream message verbatim", msg)
+	if msg, _ := out.Body["error"].(string); !strings.Contains(msg, "توکن تاپین این فروشگاه معتبر نیست") {
+		t.Fatalf("error = %q, want safe credential guidance", msg)
 	}
 	if out.Body["providerCode"] != 332 {
 		t.Fatalf("provider code = %v, want 332", out.Body["providerCode"])

@@ -644,7 +644,7 @@ test('supplier key mismatch prints nothing and preserves the selection', async (
   } finally { await close(); }
 });
 
-test('supplier paginated selection preserves server order and legacy variant printing remains available', async () => {
+test('supplier paginated selection preserves server order and variant labels carry a scannable SPNC', async () => {
   const second = { ...row, code: 'D0F91A60-X0002' };
   const { page, requests, close } = await open('supplier', request => {
     if (request.path.endsWith('/variants')) return [{ id: 'variant-1', variant_name: 'آبی', spnc: label.spnc, stock: 2 }];
@@ -661,8 +661,10 @@ test('supplier paginated selection preserves server order and legacy variant pri
     await page.waitForFunction(expected => document.querySelector('output')?.textContent === expected, {}, second.code + ',' + code);
     assert.deepEqual((requests.find(request => request.method === 'POST')?.body as { unit_codes: string[] }).unit_codes, [code, second.code]);
     await clickText(page, 'برچسب تنوع');
-    await waitText(page, 'legacy-payload');
-    await waitText(page, 'موجودی ثبت‌شده: 2 عدد');
+    await page.waitForSelector('[data-label-kind="variant"]');
+    assert.equal(await page.$eval('[data-label-kind="variant"] [data-variant-qr]', node => node.getAttribute('data-variant-qr')), label.spnc);
+    assert.equal(await page.$eval('[data-label-kind="variant"] .variant-label-barcode', node => node.getAttribute('aria-label')), `بارکد ${label.spnc}`);
+    assert.equal(await page.$eval('[data-label-kind="variant"]', node => node.getAttribute('data-variant-spnc')), label.spnc);
     assert.equal(await page.$('.spncx-print-sheet'), null);
   } finally { await close(); }
 });

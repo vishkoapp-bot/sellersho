@@ -241,7 +241,31 @@ body:has([data-panel-workspace]) [data-toast-stack] {
     background-color: #fff;
     print-color-adjust: exact;
   }
+  .spncx-label [data-unit-qr] { width: 18mm; height: 18mm; }
   .spncx-pack-unit-code { display: none !important; }
+
+  @page variant-label { size: 100mm 60mm; margin: 0; }
+  body:has(.variant-label-print-sheet > [data-label-kind="variant"]) * { visibility: hidden; }
+  body:has(.variant-label-print-sheet > [data-label-kind="variant"]) .variant-label-print-sheet,
+  body:has(.variant-label-print-sheet > [data-label-kind="variant"]) .variant-label-print-sheet * { visibility: visible; }
+  body:has(.variant-label-print-sheet > [data-label-kind="variant"]) { page: variant-label; }
+  .variant-label-print-sheet { display: block !important; padding: 0 !important; }
+  .variant-print-label {
+    page: variant-label;
+    width: 100mm !important;
+    height: 60mm !important;
+    margin: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    overflow: hidden;
+    break-after: page;
+    page-break-after: always;
+  }
+  .variant-print-label:last-child { break-after: auto; page-break-after: auto; }
+  .variant-print-label, .variant-print-label * { color: #000 !important; }
+  .variant-label-barcode { margin-top: 1mm; }
+  .variant-label-barcode svg { display: block; width: 100%; background: #fff; print-color-adjust: exact; }
+  .variant-print-label [data-variant-qr] { width: 20mm; height: 20mm; }
 }
 
 

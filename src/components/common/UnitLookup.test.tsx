@@ -200,7 +200,12 @@ test('label card handles invalid payloads and hides the synthetic variant', asyn
     assert.equal(await page.$eval('.spncx-label .spncx-barcode', node => node.getAttribute('aria-label')), `بارکد ${code}`);
     assert.equal(cards[1].code, code);
     assert.equal(cards[1].dir, 'ltr');
-    assert.doesNotMatch(cards[1].copy!, /پیش‌فرض|موجودی ثبت‌شده|QR/);
+    assert.doesNotMatch(cards[1].copy!, /پیش‌فرض|موجودی ثبت‌شده/);
+    assert.equal(
+      await page.$eval('.spncx-label [data-unit-qr]', node => node.getAttribute('data-unit-qr')),
+      code,
+    );
+    assert.ok(await page.$eval('.spncx-label [data-unit-qr]', node => node.getAttribute('viewBox')));
   } finally {
     await context.close();
   }

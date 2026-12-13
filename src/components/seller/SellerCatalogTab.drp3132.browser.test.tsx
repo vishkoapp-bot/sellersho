@@ -5,7 +5,7 @@ import { OFFICIAL_NICHES } from '../../data/niches';
 
 const visit = batch8Browser();
 type Page = Parameters<Parameters<typeof visit>[2]>[0];
-type Scenario = 'picker' | 'undo' | 'paging' | 'bulk';
+type Scenario = 'picker' | 'undo' | 'paging' | 'bulk' | 'live-taxonomy';
 type FixtureWindow = typeof window & {
   batch8Fixture: {
     settingsPuts: Array<{ slug: string; config: { selectedNicheIds: string[] } }>;
@@ -143,6 +143,15 @@ test('DRP-31 saves the audio chip immediately without a products PUT', () =>
     assert.deepEqual(productsPuts, []);
     assert.equal(await chipSelected(page, audio), true);
     await waitForNoConfirm(page);
+  }));
+
+test('DRP-31 saves the live taxonomy ID instead of a stale frontend alias', () =>
+  withCatalog('live-taxonomy', async page => {
+    await clickNiche(page, audio);
+    await waitForSettings(page, 1);
+    const { settingsPuts } = await calls(page);
+    assert.deepEqual(settingsPuts, [{ slug, config: { selectedNicheIds: ['niche-smartwatch', 'niche-headphone'] } }]);
+    assert.equal(await chipSelected(page, audio), true);
   }));
 
 test('DRP-31 niche and product edits persist in separate PUTs', () =>

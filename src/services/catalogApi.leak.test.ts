@@ -111,15 +111,15 @@ test('real customer components and PDP variant selection keep unit data out of t
       import { CustomerOrdersView } from './src/components/views/CustomerOrdersView';
       import { ProductDetailView } from './src/components/views/ProductDetailView';
       import { ToastProvider } from './src/context/ToastContext';
-      import { mapBackendProduct } from './src/context/ProductContext';
+      import { mapBackendProduct, ProductProvider } from './src/context/ProductContext';
       const order = ${JSON.stringify(order)};
       const product = mapBackendProduct(${JSON.stringify(fixture.pdp)});
-      createRoot(document.querySelector('#root')).render(<ToastProvider>
+      createRoot(document.querySelector('#root')).render(<ProductProvider><ToastProvider>
         {location.pathname.startsWith('/product/')
           ? <ProductDetailView product={product} onBack={() => {}} />
           : <><section id="detail"><OrderDetailModal order={order} isOpen onClose={() => {}} /></section>
               <section id="tracking"><CustomerOrdersView onBack={() => {}} /></section></>}
-      </ToastProvider>);
+      </ToastProvider></ProductProvider>);
     ` },
   });
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH, pipe: true, args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] });

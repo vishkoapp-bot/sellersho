@@ -439,7 +439,13 @@ catalogApi.getCategories = async () => [
   { id: 'home', title: 'خانه', slug: 'home', iconName: 'Home' },
   { id: 'mobile', title: 'موبایل', slug: 'mobile', parentId: 'digital' },
 ];
-catalogApi.getNiches = async () => [];
+// The live database taxonomy is authoritative.  Keep one fixture whose
+// persisted ID intentionally differs from the historical frontend alias so
+// seller settings tests catch a stale-ID save before it reaches production.
+catalogApi.getNiches = async () => drp3132 === 'live-taxonomy' ? [
+  { id: 'niche-smartwatch', title: 'ساعت هوشمند و گجت‌های پوشیدنی', slug: 'smartwatch', categorySlug: 'digital' },
+  { id: 'niche-headphone', title: 'هدفون، هندزفری و اسپیکر بلوتوثی', slug: 'headphone', categorySlug: 'digital' },
+] : [];
 catalogApi.getStoreCategorySlugs = async () => [...new Set(products.slice(0, 16).map(product => product.category))];
 catalogApi.getPriceBounds = async () => ({ minPrice: 100000, maxPrice: 600000, count: 41 });
 catalogApi.getProductById = async () => products[0];

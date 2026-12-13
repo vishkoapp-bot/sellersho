@@ -134,6 +134,7 @@ function applyShowcaseDraft(saved: string[], draft: ShowcaseDraft): string[] {
 export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = ({ initialWorkFilter }) => {
   const {
     products,
+    niches,
     currentStore,
     sellerSession,
     patchStore,
@@ -144,6 +145,11 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
     toPersianDigits,
   } = useStore();
   const { success, error } = useToast();
+  // The taxonomy is administrated server-side.  Do not send the legacy
+  // fallback IDs when the API has supplied the live rows: the settings API
+  // validates every selected ID against `niches`, so an outdated browser
+  // constant otherwise makes a perfectly valid click fail with 400.
+  const availableNiches = niches.length > 0 ? niches : OFFICIAL_NICHES;
 
   const [nicheSearch, setNicheSearch] = useState('');
   const [extraSearch, setExtraSearch] = useState('');
@@ -795,7 +801,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
         </p>
 
           <div className="flex flex-wrap gap-2" role="group" aria-labelledby="seller-niche-heading">
-            {OFFICIAL_NICHES.map((niche) => {
+            {availableNiches.map((niche) => {
               const isSelected = pendingNicheIds.includes(niche.id);
               return (
                 <button

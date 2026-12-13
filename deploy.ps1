@@ -59,27 +59,41 @@ set -eu
 GIT_TERMINAL_PROMPT=0 git -C '$Target' fetch origin '$branch'
 test "`$(git -C '$Target' rev-parse FETCH_HEAD)" = '$commit'
 release='$Target/releases/$commit'
-test ! -e "`$release"
-mkdir -p "`$release"
-git -C '$Target' archive '$commit' | tar -xf - -C "`$release"
-test ! -e "`$release/docs/fa"
-test ! -e "`$release/backend/internal/networkreward"
-routes_hash=`$(python3 "`$release/scripts/release/contract_routes.py" "`$release/backend/cmd/server/main.go")
-docker run --rm -e PUPPETEER_SKIP_DOWNLOAD=true -v "`$release:/app" -v sellersho-npm-build-cache:/root/.npm -w /app node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 sh -c 'npm ci --no-audit --no-fund && npm run build && test -f /app/dist/index.html && test ! -L /app/node_modules && rm -rf -- /app/node_modules'
-docker run --rm -e CGO_ENABLED=0 -e GOMAXPROCS=1 -e RELEASE_COMMIT='$commit' -e RELEASE_CONTRACT="`$routes_hash" -v "`$release/backend:/app" -v sellersho-go-mod-cache:/go/pkg/mod -w /app golang:1.23@sha256:60deed95d3888cc5e4d9ff8a10c54e5edc008c6ae3fba6187be6fb592e19e8c0 sh -c 'mkdir -p bin && go build -buildvcs=false -trimpath -ldflags "-s -w -X main.ReleaseCommit=`$RELEASE_COMMIT -X main.ReleaseContract=`$RELEASE_CONTRACT" -o bin/server-linux ./cmd/server && go build -buildvcs=false -trimpath -ldflags "-s -w" -o bin/migrate-linux ./cmd/migrate'
-# MIG-02 step 2 (D-1) -- the release manifest is built by
-# make_manifest.py, not hand-written: it carries the migration file
-# set + hashes, lastCompatibleRevision (recomputed from the
-# classification + git, currently ff57367), per-migration timeout
-# budgets and post-conditions. --repo is the install dir (a git
-# checkout; the staged release has no .git). Payment mode is real
-# with no PSP pair (documented live state; FIN-010 still blocked).
-python3 "`$release/scripts/release/make_manifest.py" --stage "`$release" --commit "$commit" --branch "$branch" --payment-mode real --repo '$Target'
-# REL-02 R-1: fail fast if the manifest step exited 0 without writing
-# release.json. deploy_remote.py would otherwise fail later, after both
-# builds, on the missing file (FileNotFoundError reading release.json).
-# Same fail-fast pattern as the test -f /app/dist/index.html guard above.
-test -f "`$release/release.json"
+if [ -e "`$release" ]; then
+  # A client connection can disappear after the remote build has completed
+  # but before it prints the deployment result.  Reuse only a *complete*,
+  # manifest-verified stage for this exact commit; a partial or foreign
+  # directory remains a hard failure and is never deployed by a retry.
+  test -f "`$release/release.json"
+  test -f "`$release/dist/index.html"
+  test -f "`$release/dist/contract.json"
+  test -x "`$release/backend/bin/server-linux"
+  test -x "`$release/backend/bin/migrate-linux"
+  staged_commit=`$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["commit"])' "`$release/release.json")
+  test "`$staged_commit" = "$commit"
+  echo "Reusing verified staged release `$(printf %.12s "$commit") after a retry."
+else
+  mkdir -p "`$release"
+  git -C '$Target' archive '$commit' | tar -xf - -C "`$release"
+  test ! -e "`$release/docs/fa"
+  test ! -e "`$release/backend/internal/networkreward"
+  routes_hash=`$(python3 "`$release/scripts/release/contract_routes.py" "`$release/backend/cmd/server/main.go")
+  docker run --rm -e PUPPETEER_SKIP_DOWNLOAD=true -v "`$release:/app" -v sellersho-npm-build-cache:/root/.npm -w /app node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 sh -c 'npm ci --no-audit --no-fund && npm run build && test -f /app/dist/index.html && test ! -L /app/node_modules && rm -rf -- /app/node_modules'
+  docker run --rm -e CGO_ENABLED=0 -e GOMAXPROCS=1 -e RELEASE_COMMIT='$commit' -e RELEASE_CONTRACT="`$routes_hash" -v "`$release/backend:/app" -v sellersho-go-mod-cache:/go/pkg/mod -w /app golang:1.23@sha256:60deed95d3888cc5e4d9ff8a10c54e5edc008c6ae3fba6187be6fb592e19e8c0 sh -c 'mkdir -p bin && go build -buildvcs=false -trimpath -ldflags "-s -w -X main.ReleaseCommit=`$RELEASE_COMMIT -X main.ReleaseContract=`$RELEASE_CONTRACT" -o bin/server-linux ./cmd/server && go build -buildvcs=false -trimpath -ldflags "-s -w" -o bin/migrate-linux ./cmd/migrate'
+  # MIG-02 step 2 (D-1) -- the release manifest is built by
+  # make_manifest.py, not hand-written: it carries the migration file
+  # set + hashes, lastCompatibleRevision (recomputed from the
+  # classification + git, currently ff57367), per-migration timeout
+  # budgets and post-conditions. --repo is the install dir (a git
+  # checkout; the staged release has no .git). Payment mode is real
+  # with no PSP pair (documented live state; FIN-010 still blocked).
+  python3 "`$release/scripts/release/make_manifest.py" --stage "`$release" --commit "$commit" --branch "$branch" --payment-mode real --repo '$Target'
+  # REL-02 R-1: fail fast if the manifest step exited 0 without writing
+  # release.json. deploy_remote.py would otherwise fail later, after both
+  # builds, on the missing file (FileNotFoundError reading release.json).
+  # Same fail-fast pattern as the test -f /app/dist/index.html guard above.
+  test -f "`$release/release.json"
+fi
 python3 "`$release/scripts/deploy_remote.py" '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg'
 "@
     Write-Host "Deployed commit $commit (built on server)"

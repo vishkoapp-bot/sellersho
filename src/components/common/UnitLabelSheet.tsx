@@ -24,7 +24,7 @@ function UnitQrCode({ value }: { value: string }) {
   const path = matrix.flatMap((row, y) => row.map((dark, x) => (dark ? `M${x},${y}h1v1h-1z` : ''))).join('');
   return (
     <svg
-      className="h-[18mm] w-[18mm] shrink-0 bg-white p-0.5"
+      className="h-[15mm] w-[15mm] shrink-0 bg-white p-0.5"
       data-unit-qr={value}
       viewBox={`0 0 ${size} ${size}`}
       role="img"
@@ -57,7 +57,7 @@ export function UnitLabelSheet({ units, printCountByCode, preview = false, print
         const valid = UNIT_CODE_PATTERN.test(unit.code) && unit.barcode_value === unit.code;
         return (
           <div
-            className="spncx-label box-border border border-slate-200 bg-white p-[4mm] text-center"
+            className="spncx-label thermal-stock-preview box-border border border-slate-200 bg-white p-[4mm] text-center"
             data-label-kind="unit"
             key={unit.code}
             style={{ width: `${LABEL_SIZE_MM.widthMm}mm`, height: `${LABEL_SIZE_MM.heightMm}mm` }}

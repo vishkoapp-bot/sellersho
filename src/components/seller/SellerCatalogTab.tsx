@@ -146,12 +146,17 @@ export function normalizeSelectedNicheIds(selectedIds: string[], taxonomy: Niche
     let liveID = byID.has(selectedID) ? selectedID : undefined;
     if (!liveID) {
       const legacy = OFFICIAL_NICHES.find((niche) => niche.id === selectedID);
-      const matches = legacy
-        ? taxonomy.filter((niche) =>
-          (niche.title === legacy.title || niche.slug === legacy.slug) &&
-          niche.categorySlug === legacy.categorySlug,
-        )
-        : [];
+      // Titles are editorially curated and unique in the authoritative
+      // taxonomy. Prefer that identity first: category and slug may have
+      // changed too (the historic car niche is one such migration).  A
+      // slug/category match is retained as a conservative fallback when a
+      // title itself was edited.
+      const titleMatches = legacy ? taxonomy.filter((niche) => niche.title === legacy.title) : [];
+      const matches = titleMatches.length === 1
+        ? titleMatches
+        : legacy
+          ? taxonomy.filter((niche) => niche.slug === legacy.slug && niche.categorySlug === legacy.categorySlug)
+          : [];
       // A rename is safe to migrate only when the match is unambiguous.
       if (matches.length === 1) liveID = matches[0].id;
     }

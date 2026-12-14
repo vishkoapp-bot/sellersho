@@ -57,7 +57,7 @@ export function UnitLabelSheet({ units, printCountByCode, preview = false, print
         const valid = UNIT_CODE_PATTERN.test(unit.code) && unit.barcode_value === unit.code;
         return (
           <div
-            className="spncx-label thermal-stock-preview box-border border border-slate-200 bg-white p-[4mm] text-center"
+            className="spncx-label box-border border border-slate-200 bg-white p-[4mm] text-center"
             data-label-kind="unit"
             key={unit.code}
             style={{ width: `${LABEL_SIZE_MM.widthMm}mm`, height: `${LABEL_SIZE_MM.heightMm}mm` }}

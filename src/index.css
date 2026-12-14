@@ -157,12 +157,9 @@ body:has([data-panel-workspace]) [data-toast-stack] {
    review surface fit inside a padded phone viewport instead of introducing
    an accidental page-wide horizontal scroll. */
 @media screen {
-  /* Preview the orange thermal stock used in the warehouse. The print
-     stylesheet below intentionally makes it transparent: the real label
-     roll provides this colour, while the printer only needs crisp black. */
-  .thermal-stock-preview { background: #f05a19 !important; border-color: #c74612 !important; }
-  .thermal-stock-preview, .thermal-stock-preview * { color: #151515 !important; }
-  .thermal-stock-preview [data-unit-qr], .thermal-stock-preview [data-variant-qr] { background: #fff !important; }
+  /* Labels are printed onto pre-coloured thermal stock. Keep the preview
+     neutral as well: the application must never simulate or print the stock
+     colour, otherwise it wastes ink and misrepresents the physical label. */
   .spncx-print-sheet--preview {
     display: flex;
     flex-direction: column;
@@ -243,7 +240,6 @@ body:has([data-panel-workspace]) [data-toast-stack] {
   }
   .spncx-label:last-child { page-break-after: auto; break-after: auto; }
   .spncx-label, .spncx-label * { color: #000 !important; }
-  .spncx-label.thermal-stock-preview, .variant-print-label.thermal-stock-preview { background: transparent !important; }
   .spncx-barcode svg {
     background-color: #fff;
     print-color-adjust: exact;

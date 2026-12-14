@@ -39,7 +39,7 @@ function VariantPrintLabel({ spn, productTitle, label, brandName, brandLogo }: {
   try { barcode = renderGenericCode128Svg(label.spnc, { heightPx: 34 }); } catch { /* the human-readable SPNC remains printable */ }
   return (
     <article data-label-kind="variant" data-variant-spnc={label.spnc}
-      className="variant-print-label thermal-stock-preview box-border border border-slate-200 bg-white p-[4mm] text-center"
+      className="variant-print-label box-border border border-slate-200 bg-white p-[4mm] text-center"
       style={{ width: `${LABEL_SPECS.unit.widthMm}mm`, height: `${LABEL_SPECS.unit.heightMm}mm` }}>
       <div className="flex items-start gap-2 text-right">
         <VariantQrCode value={qrPayload} />

@@ -16,6 +16,7 @@ import { RouteLoading } from '../common/RouteLoading';
 type ProposalFilter = ProposedProduct['status'] | 'all';
 type QueueProposal = ProposedProduct & Partial<Pick<AdminProposal, 'variants'>>;
 type ActiveCatalogProduct = Pick<Product, 'id' | 'title' | 'category' | 'image' | 'isOriginal' | 'supplierId' | 'supplierName'>;
+const CENTRAL_CATALOG_SOURCE = 'فروشگاه مرکزی سلرشو';
 const proposalStatus = {
   pending: { label: 'در انتظار بررسی', className: 'bg-amber-50 text-amber-900' },
   approved: { label: 'تأییدشده', className: 'bg-emerald-50 text-emerald-800' },
@@ -26,6 +27,8 @@ const primaryButton = 'inline-flex min-h-11 items-center justify-center gap-2 ro
 const filterControl = 'min-h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-800 focus-visible:outline-2 focus-visible:outline-brand sm:text-sm';
 const normalizeCatalogSearch = (value: string) => normalizePersianText(value.normalize('NFD').replace(/\p{M}/gu, ''))
   .toLowerCase().replace(/[\s\u200c]+/g, ' ').trim();
+const catalogSourceLabel = (product: ActiveCatalogProduct) =>
+  product.supplierName?.trim() || (product.supplierId?.trim() ? 'تأمین‌کننده ثبت‌شده' : CENTRAL_CATALOG_SOURCE);
 
 export const AdminCatalogTab: React.FC = () => {
   const {
@@ -187,7 +190,7 @@ export const AdminCatalogTab: React.FC = () => {
   const catalogTerm = normalizeCatalogSearch(catalogSearch);
   const exactCatalogProduct = catalogTerm && catalogProducts.find(product => normalizeCatalogSearch(product.id) === catalogTerm);
   const filteredCatalog = exactCatalogProduct ? [exactCatalogProduct] : catalogTerm
-    ? catalogProducts.filter(product => [product.id, product.title, product.category, product.supplierName, product.supplierId]
+    ? catalogProducts.filter(product => [product.id, product.title, product.category, product.supplierName, product.supplierId, catalogSourceLabel(product)]
       .some(value => value && normalizeCatalogSearch(value).includes(catalogTerm)))
     : catalogProducts;
   const visibleCatalog = filteredCatalog.slice(0, catalogLimit);
@@ -301,7 +304,7 @@ export const AdminCatalogTab: React.FC = () => {
         <p className="text-sm leading-6 text-slate-600">وضعیت اصالت کالا در همهٔ ویترین‌ها نمایش داده می‌شود.</p>
         <div className="relative">
           <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 size-4 text-slate-500" />
-          <input type="search" aria-label="جستجوی کاتالوگ فعال" placeholder="نام کالا، دسته یا تأمین‌کننده" value={catalogSearch}
+          <input type="search" aria-label="جستجوی کاتالوگ فعال" placeholder="نام کالا، دسته، تأمین‌کننده یا فروشگاه مرکزی" value={catalogSearch}
             onChange={event => { setCatalogSearch(event.target.value); setCatalogLimit(10); }} className={filterControl + ' ps-9'} />
         </div>
 
@@ -321,7 +324,7 @@ export const AdminCatalogTab: React.FC = () => {
                   <img src={product.image} alt="" loading="lazy" className="size-10 shrink-0 rounded-lg border border-slate-200 bg-white object-cover" />
                   <div className="min-w-0">
                     <h3 className="text-sm font-bold leading-6 [overflow-wrap:anywhere]">{product.title}</h3>
-                    {product.supplierName && <p className="text-xs leading-5 text-slate-600 [overflow-wrap:anywhere]">{product.supplierName}</p>}
+                    <p className="text-xs leading-5 text-slate-600 [overflow-wrap:anywhere]">{catalogSourceLabel(product)}</p>
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       <span className={'rounded-full px-2 py-0.5 text-xs font-bold ' + (original ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-100 text-amber-900')}>
                         {original ? 'اصل' : 'غیر اصل (های‌کپی)'}

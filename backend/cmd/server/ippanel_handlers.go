@@ -7,12 +7,32 @@ import (
 	"github.com/drup/platform/internal/dependencybudget"
 	"github.com/drup/platform/internal/ippanel"
 	"github.com/google/uuid"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"database/sql"
 )
+
+// writeIPPanelUnavailable deliberately keeps provider details (endpoint
+// names, credentials and upstream diagnostics) out of an admin response.
+// The operator gets a stable code and request id instead; the error type is
+// available in structured server logs for diagnosis.
+func writeIPPanelUnavailable(w http.ResponseWriter, err error) {
+	requestID := w.Header().Get("X-Request-ID")
+	if err != nil {
+		slog.Error("ippanel request failed", "request_id", requestID, "error_type", fmt.Sprintf("%T", err))
+	}
+	payload := map[string]string{
+		"error": "سرویس پیامک در دسترس نیست؛ دوباره تلاش کنید.",
+		"code":  "sms_provider_unavailable",
+	}
+	if requestID != "" {
+		payload["requestId"] = requestID
+	}
+	t01WriteJSON(w, http.StatusBadGateway, payload)
+}
 
 func handleIPPanelCredit(w http.ResponseWriter, r *http.Request, client *ippanel.Client) {
 	w.Header().Set("Content-Type", "application/json")
@@ -25,7 +45,7 @@ func handleIPPanelCredit(w http.ResponseWriter, r *http.Request, client *ippanel
 		if writeDependencyOverload(w, err) {
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		writeIPPanelUnavailable(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(data)
@@ -47,7 +67,7 @@ func handleIPPanelRecipients(w http.ResponseWriter, r *http.Request, client *ipp
 		if writeDependencyOverload(w, err) {
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		writeIPPanelUnavailable(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(data)
@@ -162,7 +182,7 @@ func handleIPPanelTest(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 		if writeDependencyOverload(w, err) {
 			return
 		}
-		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadGateway)
+		writeIPPanelUnavailable(w, err)
 		return
 	}
 	// F8: the admin test SMS is a real send — write the same sms_logs

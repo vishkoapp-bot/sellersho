@@ -3,7 +3,7 @@ import { supplierApi } from '../../services/supplierApi';
 import { catalogApi, CategoryDto, NicheDto } from '../../services/catalogApi';
 import { suggestCategories, decideAutoApply, tokenize } from '../../services/categorySuggest';
 import type { SuggestedCategory, SuggestResult } from '../../services/categorySuggest';
-import { getApiBase, ApiError } from '../../services/apiClient';
+import { ApiError } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
 import { useStore } from '../../context/StoreContext';
 import { SupplierCategoryPicker, CategorySelection } from './SupplierCategoryPicker';
@@ -675,21 +675,7 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
     try {
       const uploaded: string[] = [];
       for (const file of files) {
-        const form = new FormData();
-        form.append('image', file);
-        const res = await fetch(`${getApiBase()}/upload/product-image`, {
-          method: 'POST',
-          headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {},
-          body: form,
-          signal: AbortSignal.timeout(60000),
-        });
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error((data as { error?: string }).error || 'خطا در آپلود تصویر');
-        }
-        const data = await res.json();
-        if (data.success && data.imageUrl) uploaded.push(data.imageUrl);
-        else throw new Error((data as { error?: string }).error || 'خطا در آپلود تصویر');
+        uploaded.push((await supplierApi.uploadVariantImage(file, sessionToken)).imageUrl);
       }
       if (generation !== imageUploadGeneration.current) return;
       setImages(current => [...current, ...uploaded]);

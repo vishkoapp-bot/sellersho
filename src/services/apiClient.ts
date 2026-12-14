@@ -99,6 +99,13 @@ export const getApiBase = (): string => API_BASE;
 
 export interface RequestOptions extends RequestInit {
   auth?: boolean;
+  /**
+   * A scoped session supplied by an in-progress authenticated flow.  This is
+   * intentionally an override, never a fallback persisted by the client;
+   * it lets multipart form steps share the same transport/error handling
+   * without copying a raw fetch implementation.
+   */
+  authToken?: string;
   responseType?: 'blob';
   /** حداکثر زمان انتظار پاسخ بر حسب میلی‌ثانیه؛ همراه با signal دستی نیز اعمال می‌شود */
   timeout?: number;
@@ -108,7 +115,7 @@ export async function apiRequest<T>(
   endpoint: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const { auth = false, headers = {}, timeout = DEFAULT_TIMEOUT_MS, responseType, ...rest } = options;
+  const { auth = false, authToken, headers = {}, timeout = DEFAULT_TIMEOUT_MS, responseType, ...rest } = options;
 
   const reqHeaders: Record<string, string> = {
     ...(rest.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
@@ -117,7 +124,7 @@ export async function apiRequest<T>(
   const requestGeneration = tokenStore.getGeneration();
 
   if (auth) {
-    const token = tokenStore.getToken();
+    const token = authToken ?? tokenStore.getToken();
     if (token) {
       reqHeaders['Authorization'] = `Bearer ${token}`;
     }

@@ -1,5 +1,5 @@
 import { financeOperation } from './financeOperation';
-import { apiRequest, tokenStore, getApiBase } from './apiClient';
+import { apiRequest } from './apiClient';
 import type { ProductSchema } from '../types/productSchema';
 import type { PrintLabelPayload, PrintUnitsRequest, UnitLabelListResponse } from './unitsApi';
 
@@ -378,17 +378,15 @@ export const supplierApi = {
   uploadVariantImage: async (file: File, sessionToken?: string): Promise<{ imageUrl: string }> => {
     const form = new FormData();
     form.append('image', file);
-    const token = sessionToken ?? tokenStore.getToken();
-    const res = await fetch(`${getApiBase()}/upload/product-image`, {
+    const data = await apiRequest<{ success?: boolean; imageUrl?: string; error?: string }>('/upload/product-image', {
       method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      auth: true,
+      authToken: sessionToken,
       body: form,
-      signal: AbortSignal.timeout(75000),
+      timeout: 75000,
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error((data as any)?.error || 'خطا در آپلود تصویر');
-    if (!(data as any)?.success || !(data as any)?.imageUrl) throw new Error((data as any)?.error || 'خطا در آپلود تصویر');
-    return data as { imageUrl: string };
+    if (!data?.success || !data.imageUrl) throw new Error(data?.error || 'خطا در آپلود تصویر');
+    return { imageUrl: data.imageUrl };
   },
   // P0: variant gallery (product_variant_images, cap 4/variant).
   getVariantImages: async (productId: string, variantId: string): Promise<any[]> => {
@@ -398,16 +396,12 @@ export const supplierApi = {
   uploadVariantImages: async (productId: string, variantId: string, files: File[]): Promise<any> => {
     const form = new FormData();
     files.forEach((f) => form.append('images', f));
-    const token = tokenStore.getToken();
-    const res = await fetch(`${getApiBase()}/supplier/products/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}/images`, {
+    return apiRequest<any>(`/supplier/products/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}/images`, {
       method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      auth: true,
       body: form,
-      signal: AbortSignal.timeout(75000),
+      timeout: 75000,
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error((data as any)?.error || 'خطا در آپلود تصاویر تنوع');
-    return data;
   },
   deleteVariantImage: (productId: string, variantId: string, imageId: string) => apiRequest(`/supplier/products/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}/images/${encodeURIComponent(imageId)}`, { method: 'DELETE', auth: true }),
   reorderVariantImages: (productId: string, variantId: string, orderedIds: string[]) => apiRequest(`/supplier/products/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}/images/reorder`, { method: 'PUT', auth: true, body: JSON.stringify({ orderedIds }) }),
@@ -418,16 +412,12 @@ export const supplierApi = {
   uploadProductImages: async (productId: string, files: File[]): Promise<any> => {
     const form = new FormData();
     files.forEach((f) => form.append('images', f));
-    const token = tokenStore.getToken();
-    const res = await fetch(`${getApiBase()}/supplier/products/${encodeURIComponent(productId)}/images`, {
+    return apiRequest<any>(`/supplier/products/${encodeURIComponent(productId)}/images`, {
       method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      auth: true,
       body: form,
-      signal: AbortSignal.timeout(75000),
+      timeout: 75000,
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error((data as any)?.error || 'خطا در آپلود تصاویر');
-    return data;
   },
   deleteProductImage: (productId: string, imageId: string) => apiRequest(`/supplier/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}`, { method: 'DELETE', auth: true }),
   setProductCoverImage: (productId: string, imageId: string) => apiRequest(`/supplier/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}/cover`, { method: 'PUT', auth: true }),
@@ -495,17 +485,14 @@ export const supplierApi = {
   uploadLogoImage: async (file: File): Promise<{ imageUrl: string }> => {
     const form = new FormData();
     form.append('image', file);
-    const token = tokenStore.getToken();
-    const res = await fetch(`${getApiBase()}/upload/product-image`, {
+    const data = await apiRequest<{ success?: boolean; imageUrl?: string; error?: string }>('/upload/product-image', {
       method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      auth: true,
       body: form,
-      signal: AbortSignal.timeout(75000),
+      timeout: 75000,
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error((data as any)?.error || 'خطا در آپلود لوگو');
-    if (!(data as any)?.success || !(data as any)?.imageUrl) throw new Error((data as any)?.error || 'خطا در آپلود لوگو');
-    return data as { imageUrl: string };
+    if (!data?.success || !data.imageUrl) throw new Error(data?.error || 'خطا در آپلود لوگو');
+    return { imageUrl: data.imageUrl };
   },
   getSettlementBalance: () => apiRequest<SupplierSettlementBalance>('/supplier/settlement/balance', { method: 'GET', auth: true }),
   getCampaigns: () => apiRequest<SupplierCampaignDto[]>('/supplier/campaigns', { method: 'GET', auth: true }),

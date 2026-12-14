@@ -243,6 +243,10 @@ const fixture = {
 if (drp3132 !== null) {
   const nicheStorageKey = 'batch8:drp31:niches';
   seller.selectedNicheIds = JSON.parse(localStorage.getItem(nicheStorageKey) ?? '["niche-smartwatch"]');
+  // A real persisted storefront can predate a taxonomy ID rename. Keep this
+  // fixture independent from localStorage so DRP-31 exercises that exact
+  // recovery path on every run.
+  if (drp3132 === 'stale-saved-niche') seller.selectedNicheIds = ['niche-audio'];
   if (drp3132 === 'undo') seller.activeProductIds.push('drp32-headphone');
 
   const candidates: SellerProductCandidate[] = [
@@ -442,7 +446,7 @@ catalogApi.getCategories = async () => [
 // The live database taxonomy is authoritative.  Keep one fixture whose
 // persisted ID intentionally differs from the historical frontend alias so
 // seller settings tests catch a stale-ID save before it reaches production.
-catalogApi.getNiches = async () => drp3132 === 'live-taxonomy' ? [
+catalogApi.getNiches = async () => ['live-taxonomy', 'stale-saved-niche'].includes(drp3132 ?? '') ? [
   { id: 'niche-smartwatch', title: 'ساعت هوشمند و گجت‌های پوشیدنی', slug: 'smartwatch', categorySlug: 'digital' },
   { id: 'niche-headphone', title: 'هدفون، هندزفری و اسپیکر بلوتوثی', slug: 'headphone', categorySlug: 'digital' },
 ] : [];

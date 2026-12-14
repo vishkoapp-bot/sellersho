@@ -5,7 +5,7 @@ import { OFFICIAL_NICHES } from '../../data/niches';
 
 const visit = batch8Browser();
 type Page = Parameters<Parameters<typeof visit>[2]>[0];
-type Scenario = 'picker' | 'undo' | 'paging' | 'bulk' | 'live-taxonomy';
+type Scenario = 'picker' | 'undo' | 'paging' | 'bulk' | 'live-taxonomy' | 'stale-saved-niche';
 type FixtureWindow = typeof window & {
   batch8Fixture: {
     settingsPuts: Array<{ slug: string; config: { selectedNicheIds: string[] } }>;
@@ -152,6 +152,21 @@ test('DRP-31 saves the live taxonomy ID instead of a stale frontend alias', () =
     const { settingsPuts } = await calls(page);
     assert.deepEqual(settingsPuts, [{ slug, config: { selectedNicheIds: ['niche-smartwatch', 'niche-headphone'] } }]);
     assert.equal(await chipSelected(page, audio), true);
+  }));
+
+test('DRP-31 replaces a persisted legacy niche alias before saving a new choice', () =>
+  withCatalog('stale-saved-niche', async page => {
+    // The old `niche-audio` ID represents the live `niche-headphone` row.
+    // The seller sees the meaningful live chip as selected and a subsequent
+    // edit never resubmits the invalid legacy value.
+    assert.equal(await chipSelected(page, audio), true);
+    await clickNiche(page, smartwatch);
+    await waitForSettings(page, 1);
+    assert.deepEqual((await calls(page)).settingsPuts, [{
+      slug,
+      config: { selectedNicheIds: ['niche-headphone', 'niche-smartwatch'] },
+    }]);
+    assert.equal(await chipSelected(page, smartwatch), true);
   }));
 
 test('DRP-31 niche and product edits persist in separate PUTs', () =>

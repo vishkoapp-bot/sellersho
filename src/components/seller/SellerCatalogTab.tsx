@@ -1,6 +1,6 @@
 import { markedUpPrice } from '../../utils/money';
 import React, { useEffect, useRef, useState } from 'react';
-import type { Product } from '../../types';
+import type { Niche, Product } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { SellerProductPricingModal } from './SellerProductPricingModal';
@@ -128,6 +128,36 @@ function readShowcaseDraft(key?: string): ShowcaseDraft {
 function applyShowcaseDraft(saved: string[], draft: ShowcaseDraft): string[] {
   const removed = new Set(draft.remove);
   return [...new Set([...saved.filter(id => !removed.has(id)), ...draft.add])];
+}
+
+/**
+ * The niche taxonomy belongs to the server.  Older storefronts can still
+ * carry an ID that was renamed in that taxonomy (for example the historic
+ * `niche-audio` alias).  Sending that old ID alongside a newly selected
+ * live ID makes the API correctly reject the whole settings write.  Resolve
+ * aliases by their stable editorial identity, then drop only IDs that no
+ * longer exist at all.  This keeps a seller's valid selection intact while
+ * preventing a stale saved value from blocking every future edit.
+ */
+export function normalizeSelectedNicheIds(selectedIds: string[], taxonomy: Niche[]): string[] {
+  const byID = new Set(taxonomy.map((niche) => niche.id));
+  const resolved: string[] = [];
+  for (const selectedID of selectedIds) {
+    let liveID = byID.has(selectedID) ? selectedID : undefined;
+    if (!liveID) {
+      const legacy = OFFICIAL_NICHES.find((niche) => niche.id === selectedID);
+      const matches = legacy
+        ? taxonomy.filter((niche) =>
+          (niche.title === legacy.title || niche.slug === legacy.slug) &&
+          niche.categorySlug === legacy.categorySlug,
+        )
+        : [];
+      // A rename is safe to migrate only when the match is unambiguous.
+      if (matches.length === 1) liveID = matches[0].id;
+    }
+    if (liveID && !resolved.includes(liveID)) resolved.push(liveID);
+  }
+  return resolved;
 }
 
 // Product changes stay in the draft until the seller confirms or cancels.
@@ -275,7 +305,8 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
   }, [pickerOpened, storeSlug, pickerQuery, walkRetry]);
 
   const savedProductIds = currentStore.activeProductIds ?? [];
-  const savedNicheIds = currentStore.selectedNicheIds || [];
+  const rawSavedNicheIds = currentStore.selectedNicheIds || [];
+  const savedNicheIds = normalizeSelectedNicheIds(rawSavedNicheIds, availableNiches);
   const draftKey = sellerSession?.storeId && currentStore.id ? `sellersho:showcase-draft:${JSON.stringify([sellerSession.storeId, currentStore.id])}` : undefined;
   const [showcaseDraft, setShowcaseDraft] = useState(() => readShowcaseDraft(draftKey));
   const pendingProductIds = applyShowcaseDraft(savedProductIds, showcaseDraft);
@@ -284,7 +315,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
     const next = update(applyShowcaseDraft(savedProductIds, previous));
     return { add: addedProductIds(next, savedProductIds), remove: removedProductIds(savedProductIds, next) };
   });
-  const savedNichesKey = savedNicheIds.join(',');
+  const savedNichesKey = `${savedNicheIds.join(',')}|${availableNiches.map((niche) => niche.id).join(',')}`;
   useEffect(() => { setPendingNicheIds(savedNicheIds); }, [savedNichesKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const productDiffCount =
@@ -302,15 +333,19 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
 
   const toggleNiche = async (nicheId: string) => {
     if (nicheSavingRef.current || productsBusy) return;
+    // Effects synchronise the displayed chips after a taxonomy response,
+    // but normalise again at the mutation boundary so a fast tap can never
+    // submit a stale saved ID.
+    const currentSelection = normalizeSelectedNicheIds(pendingNicheIds, availableNiches);
     let next: string[];
-    if (pendingNicheIds.includes(nicheId)) {
-      if (pendingNicheIds.length === 1) return; // Live label: "یک یا چند تا"
-      next = pendingNicheIds.filter((id) => id !== nicheId);
+    if (currentSelection.includes(nicheId)) {
+      if (currentSelection.length === 1) return; // Live label: "یک یا چند تا"
+      next = currentSelection.filter((id) => id !== nicheId);
     } else {
-      next = [...pendingNicheIds, nicheId];
+      next = [...currentSelection, nicheId];
     }
     if (!currentStore) return;
-    const serverAcked = currentStore.selectedNicheIds || [];
+    const serverAcked = savedNicheIds;
     setPendingNicheIds(next);
     if (!currentStore.slug || isMockMode()) {
       updateStoreSelectedNiches(next);

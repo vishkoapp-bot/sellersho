@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 )
@@ -19,12 +18,12 @@ func (h *SupplierHandlers) HandleCreateSupplierExclusivityChallenge(w http.Respo
 		return
 	}
 	var body struct {
-		Branch           string                 `json:"branch"`
-		ProposedPrice    int64                  `json:"proposedPrice"`
-		VariantName      string                 `json:"variantName"`
-		VariantAttrs     map[string]string      `json:"variantAttributes"`
-		VariantNames     []string               `json:"variantNames"`
-		Proposal         map[string]interface{} `json:"proposal"`
+		Branch        string                 `json:"branch"`
+		ProposedPrice int64                  `json:"proposedPrice"`
+		VariantName   string                 `json:"variantName"`
+		VariantAttrs  map[string]string      `json:"variantAttributes"`
+		VariantNames  []string               `json:"variantNames"`
+		Proposal      map[string]interface{} `json:"proposal"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
@@ -53,7 +52,7 @@ func (h *SupplierHandlers) HandleCreateSupplierExclusivityChallenge(w http.Respo
 	title, _ := body.Proposal["title"].(string)
 	holder, err := h.supplierRepo.FindDuplicateProduct(r.Context(), supplierID, title)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	if holder == nil {
@@ -67,7 +66,7 @@ func (h *SupplierHandlers) HandleCreateSupplierExclusivityChallenge(w http.Respo
 	}
 	id, err := h.supplierRepo.CreateExclusivityChallenge(r.Context(), supplierID, body.Branch, body.ProposedPrice, body.Proposal, holder, body.VariantName, variantAttrsJSON, body.VariantNames)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusCreated)

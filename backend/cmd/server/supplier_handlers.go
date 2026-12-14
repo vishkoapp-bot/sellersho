@@ -468,7 +468,7 @@ func (h *SupplierHandlers) HandleGetProposals(w http.ResponseWriter, r *http.Req
 		proposals, err = h.supplierRepo.GetSupplierProposals(r.Context(), supplierID)
 	}
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	if proposals == nil {
@@ -512,7 +512,7 @@ func (h *SupplierHandlers) HandleApproveProposal(w http.ResponseWriter, r *http.
 				http.Error(w, `{"error":"Proposal is not pending"}`, http.StatusConflict)
 				return
 			}
-			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+			writeInternalError(w, err)
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]interface{}{
@@ -542,7 +542,7 @@ func (h *SupplierHandlers) HandleGetProducts(w http.ResponseWriter, r *http.Requ
 
 	products, err := h.supplierRepo.GetSupplierProducts(r.Context(), supplierID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	if products == nil {
@@ -680,6 +680,10 @@ func (h *SupplierHandlers) HandleUpdateStock(w http.ResponseWriter, r *http.Requ
 		case errors.Is(err, repository.ErrStockOwnership), errors.Is(err, sql.ErrNoRows):
 			status = http.StatusNotFound
 		}
+		if status == http.StatusInternalServerError {
+			writeInternalError(w, err)
+			return
+		}
 		w.WriteHeader(status)
 		code := err.Error()
 		if errors.Is(err, repository.ErrStockBelowHeld) {
@@ -771,14 +775,14 @@ func (h *SupplierHandlers) HandleUpdatePricing(w http.ResponseWriter, r *http.Re
 	supplierID := getSupplierIDFromContext(r, h.supplierRepo)
 	currentCost, err := h.supplierRepo.GetSupplierProductBaseCost(r.Context(), supplierID, productID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 
 	if req.NewSupplierBaseCost <= currentCost {
 		err := h.supplierRepo.UpdateProductPricing(r.Context(), supplierID, productID, req.NewSupplierBaseCost, req.Reason)
 		if err != nil {
-			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+			writeInternalError(w, err)
 			return
 		}
 
@@ -802,10 +806,10 @@ func (h *SupplierHandlers) HandleUpdatePricing(w http.ResponseWriter, r *http.Re
 			return
 		}
 		if errors.Is(err, repository.ErrGovernedProductNotFound) {
-			http.Error(w, fmt.Sprintf(`{"error":"product %s not found"}`, productID), http.StatusInternalServerError)
+			writeInternalError(w, err)
 			return
 		}
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 
@@ -894,7 +898,7 @@ func (h *SupplierHandlers) HandleGetInbounds(w http.ResponseWriter, r *http.Requ
 
 	list, err := h.supplierRepo.GetSupplierInbounds(r.Context(), supplierID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	if list == nil {
@@ -945,7 +949,7 @@ func (h *SupplierHandlers) HandleDispatchInbound(w http.ResponseWriter, r *http.
 			http.Error(w, `{"error":"inbound not found or not scheduled"}`, http.StatusNotFound)
 			return
 		}
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{"success": true})
@@ -965,7 +969,7 @@ func (h *SupplierHandlers) HandleCancelInbound(w http.ResponseWriter, r *http.Re
 			http.Error(w, `{"error":"inbound not found or not scheduled"}`, http.StatusNotFound)
 			return
 		}
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{"success": true})
@@ -984,11 +988,11 @@ func (h *SupplierHandlers) HandleUpdateSupplyOption(w http.ResponseWriter, r *ht
 		return
 	}
 	if err := h.supplierRepo.UpdateProductSupplyOption(r.Context(), getSupplierIDFromContext(r, h.supplierRepo), productID, req.SupplyOption); err != nil {
-		status := http.StatusInternalServerError
 		if strings.HasPrefix(err.Error(), "invalid supply_option") {
-			status = http.StatusBadRequest
+			http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
+			return
 		}
-		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), status)
+		writeInternalError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "supply_option": req.SupplyOption})
@@ -1007,7 +1011,7 @@ func (h *SupplierHandlers) HandleCreateCampaign(w http.ResponseWriter, r *http.R
 
 	campaignID, err := h.supplierRepo.CreateCampaign(r.Context(), supplierID, payload)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 
@@ -1027,7 +1031,7 @@ func (h *SupplierHandlers) HandleGetCampaignStats(w http.ResponseWriter, r *http
 
 	stats, err := h.supplierRepo.GetCampaignStats(r.Context(), getSupplierIDFromContext(r, h.supplierRepo), campaignID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	if stats == nil {
@@ -1061,7 +1065,7 @@ func (h *SupplierHandlers) HandleGetSalesReport(w http.ResponseWriter, r *http.R
 
 	report, err := h.supplierRepo.GetSalesReport(r.Context(), supplierID, startDate, endDate)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(report)
@@ -1074,7 +1078,7 @@ func (h *SupplierHandlers) HandleGetDiscrepancies(w http.ResponseWriter, r *http
 
 	list, err := h.supplierRepo.GetDiscrepancies(r.Context(), supplierID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(list)
@@ -1109,7 +1113,7 @@ func (h *SupplierHandlers) HandleRespondDiscrepancy(w http.ResponseWriter, r *ht
 			http.NotFound(w, r)
 			return
 		}
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -1208,7 +1212,7 @@ func (h *SupplierHandlers) HandleGetSettlementHistory(w http.ResponseWriter, r *
 
 	list, err := h.supplierRepo.GetSettlementHistory(r.Context(), supplierID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(list)

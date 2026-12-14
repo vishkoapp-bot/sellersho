@@ -125,7 +125,7 @@ func handleIPPanelTest(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	w.Header().Set("Content-Type", "application/json")
 	client, enabled, loadErr := loadIPPanelClient(r.Context(), db)
 	if loadErr != nil {
-		http.Error(w, loadErr.Error(), http.StatusInternalServerError)
+		writeInternalError(w, loadErr)
 		return
 	}
 	if !enabled {

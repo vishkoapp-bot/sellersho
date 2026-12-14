@@ -1343,7 +1343,7 @@ func handleProductDetail(w http.ResponseWriter, r *http.Request, ctx context.Con
 			http.Error(w, `{"error":"Product pricing is unavailable"}`, http.StatusConflict)
 			return
 		}
-		http.Error(w, derr.Error(), http.StatusInternalServerError)
+		writeInternalError(w, derr)
 		return
 	}
 	json.NewEncoder(w).Encode(detail)

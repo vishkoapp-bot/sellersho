@@ -22,7 +22,7 @@ function VariantQrCode({ value }: { value: string }) {
   const size = matrix.length;
   const path = matrix.flatMap((row, y) => row.map((dark, x) => (dark ? `M${x},${y}h1v1h-1z` : ''))).join('');
   return (
-    <svg className="h-[20mm] w-[20mm] shrink-0 bg-white p-0.5" data-variant-qr={value}
+    <svg className="variant-print-label__qr shrink-0 bg-white p-px" data-variant-qr={value}
       viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`کد QR تنوع ${value}`}>
       <title>{`کد QR تنوع ${value}`}</title>
       <path d={path} fill="black" />
@@ -39,22 +39,21 @@ function VariantPrintLabel({ spn, productTitle, label, brandName, brandLogo }: {
   try { barcode = renderGenericCode128Svg(label.spnc, { heightPx: 34 }); } catch { /* the human-readable SPNC remains printable */ }
   return (
     <article data-label-kind="variant" data-variant-spnc={label.spnc}
-      className="variant-print-label box-border border border-slate-200 bg-white p-[4mm] text-center"
+      className="variant-print-label box-border border border-slate-200 bg-white p-0 text-center"
       style={{ width: `${LABEL_SPECS.unit.widthMm}mm`, height: `${LABEL_SPECS.unit.heightMm}mm` }}>
-      <div className="flex items-start gap-2 text-right">
+      <div className="variant-print-label__header flex items-start gap-1.5 text-right">
         <VariantQrCode value={qrPayload} />
         <div className="min-w-0 flex-1">
-          {(brand.logoUrl || brand.name) && <div className="mb-0.5 flex items-center gap-1 text-xs text-slate-500">
-            {brand.logoUrl && <img src={brand.logoUrl} alt="" className="size-4 object-contain" />}
+          {(brand.logoUrl || brand.name) && <div className="flex items-center gap-0.5 text-[7px] leading-3 text-slate-500">
+            {brand.logoUrl && <img src={brand.logoUrl} alt="" className="size-2.5 object-contain" />}
             {brand.name && <span className="truncate">{brand.name}</span>}
           </div>}
-          <p className="text-[10px] font-bold text-slate-500">کد محصول</p>
-          <p className="font-mono text-base font-black tracking-wide" dir="ltr">{spn}</p>
-          <h3 className="mt-1 line-clamp-2 break-words text-sm font-extrabold leading-5 text-slate-900">{productTitle}</h3>
-          {label.variant_name && <p className="truncate text-xs font-bold text-slate-600">{label.variant_name}</p>}
+          <p className="text-[7px] font-bold leading-3 text-slate-500">کد محصول: <bdi dir="ltr">{spn}</bdi></p>
+          <h3 className="line-clamp-2 break-words text-[8px] font-extrabold leading-[10px] text-slate-900">{productTitle}</h3>
+          {label.variant_name && <p className="truncate text-[7px] font-bold leading-3 text-slate-600">{label.variant_name}</p>}
         </div>
       </div>
-      <p className="mt-1 font-mono text-base font-black tracking-[0.14em] text-slate-900" dir="ltr">{label.spnc}</p>
+      <p className="variant-print-label__code font-mono text-[9px] font-black tracking-[0.1em] text-slate-900" dir="ltr">{label.spnc}</p>
       {barcode && <div className="variant-label-barcode" dir="ltr" role="img" aria-label={`بارکد ${label.spnc}`} dangerouslySetInnerHTML={{ __html: barcode }} />}
     </article>
   );

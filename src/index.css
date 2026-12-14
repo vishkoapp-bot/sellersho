@@ -153,7 +153,7 @@ body:has([data-panel-workspace]) [data-toast-stack] {
 .spncx-print-sheet { display: none; }
 
 /* The label sheet is also used as a review surface before a print job is
-   issued. Keep the physical 100×60 mm geometry for print, but make that
+   issued. Keep the physical 51×34 mm geometry for print, but make that
    review surface fit inside a padded phone viewport instead of introducing
    an accidental page-wide horizontal scroll. */
 @media screen {
@@ -176,9 +176,9 @@ body:has([data-panel-workspace]) [data-toast-stack] {
   }
   @media (max-width: 480px) {
     .spncx-print-sheet--preview .spncx-label {
-      width: min(100mm, calc(100vw - 2rem)) !important;
+      width: min(51mm, calc(100vw - 2rem)) !important;
       height: auto !important;
-      aspect-ratio: 5 / 3;
+      aspect-ratio: 3 / 2;
     }
   }
 }
@@ -204,7 +204,7 @@ body:has([data-panel-workspace]) [data-toast-stack] {
     margin: 0 !important;
   }
 
-  @page spncx-label { size: 100mm 60mm; margin: 0; }
+  @page spncx-label { size: 51mm 34mm; margin: 0; }
 
   /* Isolate unit-label jobs while preserving invoice and legacy label printing. */
   body:has(.spncx-print-sheet > .spncx-label) * { visibility: hidden; }
@@ -230,13 +230,15 @@ body:has([data-panel-workspace]) [data-toast-stack] {
   .spncx-print-sheet { display: block; position: absolute; inset: 0; }
   .spncx-label {
     page: spncx-label;
-    width: 100mm;
-    height: 60mm;
+    width: 51mm;
+    height: 34mm;
+    box-sizing: border-box !important;
     page-break-after: always;
     break-after: page;
     overflow: hidden;
     background-color: #fff;
     border: 0;
+    padding: 1.5mm !important;
   }
   .spncx-label:last-child { page-break-after: auto; break-after: auto; }
   .spncx-label, .spncx-label * { color: #000 !important; }
@@ -244,10 +246,18 @@ body:has([data-panel-workspace]) [data-toast-stack] {
     background-color: #fff;
     print-color-adjust: exact;
   }
-  .spncx-label [data-unit-qr] { width: 15mm; height: 15mm; }
+  /* A barcode SVG normally preserves its intrinsic aspect ratio. At 51×34 mm
+     that would grow vertically with the available width and push the human
+     code out of the printable area. Reserve a fixed scan band instead. */
+  .spncx-label .spncx-barcode { height: 5mm; line-height: 0; overflow: hidden; }
+  .spncx-label .spncx-barcode svg { width: 100% !important; height: 5mm !important; }
+  .spncx-label__header { height: 10mm !important; overflow: hidden; }
+  .spncx-label__qr { width: 10mm !important; height: 10mm !important; }
+  .spncx-label__code { height: 3mm; line-height: 3mm !important; overflow: hidden; }
+  .spncx-label__references { height: 3mm; line-height: 3mm !important; overflow: hidden; }
   .spncx-pack-unit-code { display: none !important; }
 
-  @page variant-label { size: 100mm 60mm; margin: 0; }
+  @page variant-label { size: 51mm 34mm; margin: 0; }
   body:has(.variant-label-print-sheet > [data-label-kind="variant"]) * { visibility: hidden; }
   body:has(.variant-label-print-sheet > [data-label-kind="variant"]) .variant-label-print-sheet,
   body:has(.variant-label-print-sheet > [data-label-kind="variant"]) .variant-label-print-sheet * { visibility: visible; }
@@ -255,12 +265,14 @@ body:has([data-panel-workspace]) [data-toast-stack] {
   .variant-label-print-sheet { display: block !important; padding: 0 !important; }
   .variant-print-label {
     page: variant-label;
-    width: 100mm !important;
-    height: 60mm !important;
+    width: 51mm !important;
+    height: 34mm !important;
+    box-sizing: border-box !important;
     margin: 0 !important;
     border: 0 !important;
     box-shadow: none !important;
     overflow: hidden;
+    padding: 1.5mm !important;
     break-after: page;
     page-break-after: always;
   }
@@ -268,7 +280,10 @@ body:has([data-panel-workspace]) [data-toast-stack] {
   .variant-print-label, .variant-print-label * { color: #000 !important; }
   .variant-label-barcode { margin-top: 1mm; }
   .variant-label-barcode svg { display: block; width: 100%; background: #fff; print-color-adjust: exact; }
-  .variant-print-label [data-variant-qr] { width: 20mm; height: 20mm; }
+  .variant-print-label__header { height: 10mm !important; overflow: hidden; }
+  .variant-print-label__qr { width: 10mm !important; height: 10mm !important; }
+  .variant-print-label__code { height: 3mm; line-height: 3mm !important; overflow: hidden; }
+  .variant-print-label [data-variant-qr] { width: 10mm; height: 10mm; }
 }
 
 

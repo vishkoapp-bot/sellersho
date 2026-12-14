@@ -316,7 +316,7 @@ test('reopening a carton restores receipt evidence and scans only arrivals while
   } finally { await close(); }
 });
 
-test('QC queue unit-print response paginates 5 and 50 issued labels at 100 by 60 mm', async () => {
+test('QC queue unit-print response paginates 5 and 50 issued labels at 51 by 34 mm', async () => {
   for (const count of [5, 50]) {
     const units = Array.from({ length: count }, (_, index) => {
       const serial = String(index + 10001).slice(1);
@@ -333,7 +333,7 @@ test('QC queue unit-print response paginates 5 and 50 issued labels at 100 by 60
       const pdf = await page.pdf({ preferCSSPageSize: true });
       const details = execFileSync('pdfinfo', ['-'], { input: pdf, encoding: 'utf8' });
       assert.match(details, new RegExp(`Pages:\\s+${count}\\b`));
-      assert.match(details, /Page size:\s+282\.96 x 169\.92 pts/);
+      assert.match(details, /Page size:\s+144\.96 x 96 pts/);
       const printedText = extractPdfTextOrNull(pdf, '-layout');
       if (printedText !== null) {
         const printed = printedText.split('\f').filter(page => page.trim());
@@ -690,7 +690,7 @@ test('supplier print response paginates 5 and 50 issued labels without blank pag
       const pdf = await page.pdf({ preferCSSPageSize: true });
       const details = execFileSync('pdfinfo', ['-'], { input: pdf, encoding: 'utf8' });
       assert.match(details, new RegExp('Pages:\\s+' + count + '\\b'));
-      assert.match(details, /Page size:\s+282\.96 x 169\.92 pts/);
+      assert.match(details, /Page size:\s+144\.96 x 96 pts/);
       const printedText = extractPdfTextOrNull(pdf, '-layout');
       if (printedText !== null) {
         const pages = printedText.split('\f').filter(page => page.trim());

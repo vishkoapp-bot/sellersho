@@ -46,20 +46,21 @@ const printCartonLabel = async (shipment: ShipmentLabel, brandName?: string, bra
     styles.textContent = `
       @page { size: ${LABEL_SPECS.carton.widthMm}mm ${LABEL_SPECS.carton.heightMm}mm; margin: 0; }
       * { box-sizing: border-box; }
-      body { margin: 0; color: #111; font: 9pt Tahoma, Arial, sans-serif; }
-      main { width: ${LABEL_SPECS.carton.widthMm}mm; max-width: 100%; height: ${LABEL_SPECS.carton.heightMm}mm; margin: 0 auto; border: 1.2pt solid #111; padding: 3mm 4mm 2mm; break-inside: avoid; }
-      header { display: flex; justify-content: space-between; align-items: center; gap: 3mm; border-bottom: .6pt solid #111; padding-bottom: 1.5mm; }
-      header .brand { display: inline-flex; align-items: center; gap: 1.5mm; font-weight: bold; }
-      header .brand img { width: 6mm; height: 6mm; object-fit: contain; }
+      body { margin: 0; color: #111; font: 6pt Tahoma, Arial, sans-serif; }
+      main { width: ${LABEL_SPECS.carton.widthMm}mm; max-width: 100%; height: ${LABEL_SPECS.carton.heightMm}mm; margin: 0 auto; border: 1.2pt solid #111; padding: 1.25mm 1.5mm 1mm; break-inside: avoid; overflow: hidden; }
+      header { display: flex; justify-content: space-between; align-items: center; gap: 1.5mm; border-bottom: .6pt solid #111; padding-bottom: .65mm; }
+      header .brand { display: inline-flex; align-items: center; gap: .75mm; font-weight: bold; }
+      header .brand img { width: 4mm; height: 4mm; object-fit: contain; }
       h1, p { margin: 0; }
-      h1 { font-size: 11pt; }
-      .summary { margin-top: 1.5mm; display: flex; justify-content: space-between; gap: 3mm; font-size: 8pt; }
-      .code-row { display: grid; grid-template-columns: 1fr 17mm; align-items: center; gap: 3mm; }
-      strong { display: block; margin-top: 1.2mm; text-align: center; font: bold 19pt monospace; letter-spacing: .08em; overflow-wrap: anywhere; }
-      .qr { width: 17mm; height: 17mm; }
+      h1 { font-size: 7pt; }
+      .summary { margin-top: .65mm; display: flex; justify-content: space-between; gap: 1.5mm; font-size: 5.5pt; }
+      .code-row { display: grid; grid-template-columns: 1fr 10mm; align-items: center; gap: 1.5mm; }
+      strong { display: block; margin-top: .35mm; text-align: center; font: bold 11pt monospace; letter-spacing: .05em; overflow-wrap: anywhere; }
+      .qr { width: 10mm; height: 10mm; }
       .qr svg { display: block; width: 100%; height: 100%; }
-      .barcode { display: block; margin: .8mm auto 0; width: 100%; }
-      footer { margin-top: .5mm; border-top: .6pt solid #111; padding-top: 1mm; text-align: center; font-size: 7.5pt; line-height: 1.25; }
+      .barcode { display: block; margin: .25mm auto 0; width: 100%; max-height: 5mm; overflow: hidden; }
+      .barcode svg { display: block; max-height: 5mm; }
+      footer { margin-top: .25mm; border-top: .6pt solid #111; padding-top: .45mm; text-align: center; font-size: 4.8pt; line-height: 1.1; }
     `;
     doc.head.append(styles);
     const label = doc.createElement('main');

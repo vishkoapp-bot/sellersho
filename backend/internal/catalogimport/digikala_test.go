@@ -2,6 +2,81 @@ package catalogimport
 
 import "testing"
 
+func TestPlanImportPublishesOnlyCentralPricedRecords(t *testing.T) {
+	price := int64(199900)
+	p := Product{Price: &price, PriceCurrency: "IRT"}
+	plan, err := planImport(p, ImportOptions{PublishFromCentralCatalog: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plan.productActive || !plan.variantActive || plan.productCost != 199900 {
+		t.Fatalf("central publication plan = %#v", plan)
+	}
+	if draft, err := planImport(p, ImportOptions{}); err != nil || draft.productActive || draft.variantActive || draft.productCost != 0 {
+		t.Fatalf("draft plan = %#v, %v", draft, err)
+	}
+
+	if _, err := planImport(Product{}, ImportOptions{PublishFromCentralCatalog: true}); err == nil {
+		t.Fatal("central publication accepted an unpriced item")
+	}
+	if cost, err := centralVariantCost(Variant{SourceVariantID: "inherits"}, plan, ImportOptions{PublishFromCentralCatalog: true}); err != nil || cost != 199900 {
+		t.Fatalf("variant fallback = %d, %v", cost, err)
+	}
+	zero := int64(0)
+	if _, err := centralVariantCost(Variant{SourceVariantID: "zero", Price: &zero, PriceCurrency: "IRT"}, plan, ImportOptions{PublishFromCentralCatalog: true}); err == nil {
+		t.Fatal("central publication accepted a zero-price variant")
+	}
+}
+
+func TestParseManualDigikalaProductPreservesReviewedCapture(t *testing.T) {
+	raw := []byte(`{
+  "source_product_id":"12456",
+  "source_url":"https://www.digikala.com/product/dkp-12456/example/",
+  "title":"محصول ثبت دستی",
+  "brand":"برند نمونه",
+  "description":"توضیحی که بازبین از صفحهٔ عمومی ثبت کرده است.",
+  "images":["https://dkstatics-public.digikala.com/example/main.jpg"],
+  "specifications":{"مشخصات • جنس":"پنبه"},
+  "price":{"amount":199900,"currency":"IRT"},
+  "variants":[{
+    "source_variant_id":"12456-black",
+    "title":"مشکی",
+    "attributes":{"رنگ":"مشکی"},
+    "price":{"amount":209900,"currency":"IRT"},
+    "available":true
+  }]
+}`)
+	p, err := ParseManualDigikalaProduct(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.SourceProductID != "12456" || p.Title != "محصول ثبت دستی" || p.Brand != "برند نمونه" {
+		t.Fatalf("identity = %#v", p)
+	}
+	if len(p.ImageURLs) != 1 || p.ImageURLs[0] != "https://dkstatics-public.digikala.com/example/main.jpg" {
+		t.Fatalf("images = %#v", p.ImageURLs)
+	}
+	if p.Specifications["مشخصات • جنس"] != "پنبه" || len(p.Variants) != 1 || p.Variants[0].Attributes["رنگ"] != "مشکی" {
+		t.Fatalf("facts = %#v %#v", p.Specifications, p.Variants)
+	}
+	price, err := PriceToman(p.Price, p.PriceCurrency)
+	if err != nil || price == nil || *price != 199900 {
+		t.Fatalf("price = %v,%v", price, err)
+	}
+}
+
+func TestParseManualDigikalaProductRejectsExternalImage(t *testing.T) {
+	raw := []byte(`{
+  "source_product_id":"12456",
+  "source_url":"https://www.digikala.com/product/dkp-12456/example/",
+  "title":"محصول ثبت دستی",
+  "images":["https://example.com/image.jpg"]
+}`)
+	if _, err := ParseManualDigikalaProduct(raw); err == nil {
+		t.Fatal("external image was accepted")
+	}
+}
+
 func TestParseDigikalaProductPreservesFactsAndVariants(t *testing.T) {
 	raw := []byte(`{
   "data":{"product":{

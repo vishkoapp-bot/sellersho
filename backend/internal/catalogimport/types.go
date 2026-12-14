@@ -1,5 +1,6 @@
-// Package catalogimport imports externally sourced product data as inactive
-// catalogue drafts. A public listing is never proof of Sellersho stock.
+// Package catalogimport imports externally sourced product data as reviewed
+// catalogue drafts by default. A deliberately published central-catalogue
+// record is still never proof of Sellersho stock.
 package catalogimport
 
 import (

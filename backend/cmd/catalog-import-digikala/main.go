@@ -1,13 +1,18 @@
 // catalog-import-digikala imports a reviewed JSONL capture of public product
-// responses. It is resumable: source identity is unique and re-runs update
-// provenance only, never overwrite a human-curated product.
+// responses or human-reviewed public-page captures. It is resumable: source
+// identity is unique and re-runs update provenance only, never overwrite a
+// human-curated product.
 //
-// Input line format:
+// API response line format:
 // {"category_slug":"mobile-phone","response": {<public product response>}}
+//
+// Manual line format (-format=manual):
+// {"category_slug":"mobile-phone","response":{"source_product_id":"123",...}}
 //
 // The command intentionally has no scraping loop. A source endpoint currently
 // returning 403/404 must be resolved through an authorized source feed, rather
-// than bypassed with cookies or evasive traffic.
+// than bypassed with cookies or evasive traffic. The manual format is for a
+// reviewer who reads a public product page in a normal browser.
 package main
 
 import (
@@ -32,11 +37,16 @@ type line struct {
 
 func main() {
 	input := flag.String("input", "", "Reviewed JSONL source capture (required)")
+	format := flag.String("format", "api", "Capture format: api or manual")
 	apply := flag.Bool("apply", false, "Write inactive catalogue drafts; omit for validation only")
+	publishCentral := flag.Bool("publish-central", false, "Publish reviewed records as zero-stock products owned by the central catalogue (requires -apply)")
 	dbURL := flag.String("db", os.Getenv("DATABASE_URL"), "PostgreSQL DSN (prefer DATABASE_URL)")
 	flag.Parse()
 	if *input == "" {
 		log.Fatal("-input is required")
+	}
+	if *publishCentral && !*apply {
+		log.Fatal("-publish-central requires -apply")
 	}
 	f, err := os.Open(*input)
 	if err != nil {
@@ -61,14 +71,23 @@ func main() {
 	defer cancel()
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 64*1024), 8*1024*1024)
-	var lineNo, valid, created, skipped int
+	var lineNo, valid, created, promoted, skipped int
 	for scanner.Scan() {
 		lineNo++
 		var item line
 		if err := json.Unmarshal(scanner.Bytes(), &item); err != nil {
 			log.Fatalf("line %d: invalid JSON: %v", lineNo, err)
 		}
-		p, err := catalogimport.ParseDigikalaProduct(item.Response)
+		var p catalogimport.Product
+		var err error
+		switch *format {
+		case "api":
+			p, err = catalogimport.ParseDigikalaProduct(item.Response)
+		case "manual":
+			p, err = catalogimport.ParseManualDigikalaProduct(item.Response)
+		default:
+			log.Fatalf("unsupported -format %q (use api or manual)", *format)
+		}
 		if err != nil {
 			log.Fatalf("line %d: invalid public product: %v", lineNo, err)
 		}
@@ -79,12 +98,20 @@ func main() {
 		if !*apply {
 			continue
 		}
-		result, err := store.ImportDraft(ctx, item.CategorySlug, p)
+		var result catalogimport.Result
+		if *publishCentral {
+			result, err = store.ImportCentralPublished(ctx, item.CategorySlug, p)
+		} else {
+			result, err = store.ImportDraft(ctx, item.CategorySlug, p)
+		}
 		if err != nil {
 			log.Fatalf("line %d product %s: %v", lineNo, p.SourceProductID, err)
 		}
 		if result.Created {
 			created++
+		}
+		if result.Promoted {
+			promoted++
 		}
 		if result.Skipped {
 			skipped++
@@ -97,5 +124,8 @@ func main() {
 	if *apply {
 		mode = "applied"
 	}
-	fmt.Printf("catalog import %s: valid=%d created=%d existing=%d\n", mode, valid, created, skipped)
+	if *publishCentral {
+		mode = "published centrally"
+	}
+	fmt.Printf("catalog import %s: valid=%d created=%d promoted=%d existing=%d\n", mode, valid, created, promoted, skipped)
 }

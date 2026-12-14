@@ -23,6 +23,12 @@ const testEnv = { ...process.env };
 if (!testEnv.PUPPETEER_EXECUTABLE_PATH && process.platform === 'win32' && existsSync(windowsChrome)) {
   testEnv.PUPPETEER_EXECUTABLE_PATH = windowsChrome;
 }
+// Some legacy browser fixtures read CHROME_PATH directly rather than
+// Puppeteer's variable. Keep both names aligned so `npm test` is the one
+// reliable command for every browser fixture on Windows.
+if (!testEnv.CHROME_PATH && process.platform === 'win32' && existsSync(windowsChrome)) {
+  testEnv.CHROME_PATH = windowsChrome;
+}
 const child = spawn(process.execPath, ['--import', 'tsx', '--test', '--test-concurrency=2', '--test-timeout=120000', ...files], {
   cwd: root, stdio: 'inherit', shell: false, env: testEnv,
 });

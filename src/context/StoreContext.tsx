@@ -224,6 +224,7 @@ export const StoreProvider: React.FC<{ children: ReactNode; allowUnselectedChild
   const [resolvedShop, setResolvedShop] = useState<Store | null>(null);
   const cart = useCart();
   const [storesLoading, setStoresLoading] = useState(true);
+  const [storesLoadError, setStoresLoadError] = useState<string | null>(null);
   const [storeStatuses, setStoreStatuses] = useState<{ [storeId: string]: 'active' | 'suspended' }>({
     'central-store': 'active',
     'store-bibi': 'active',
@@ -537,6 +538,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     let cancelled = false;
     const loadStores = async () => {
       try {
+        setStoresLoadError(null);
         const publicStores = isMockMode() ? Promise.resolve(mockStores) : storeApi.getAllStores();
         const ownedStores = !isMockMode() && sellerSession?.status === 'active' ? storeApi.getOwnedStores() : publicStores;
         const [publicResult, ownedResult] = await Promise.allSettled([publicStores, ownedStores]);
@@ -544,9 +546,25 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
 
         const publicList = publicResult.status === 'fulfilled' && Array.isArray(publicResult.value) ? publicResult.value : [];
         const available = ownedResult.status === 'fulfilled' && Array.isArray(ownedResult.value) ? ownedResult.value : [];
+        let centralLookupError: unknown;
         const platformStore = publicList.find(store => store.ownerType === 'central' || store.slug === CENTRAL_STORE_SLUG)
-          ?? await storeApi.getStoreBySlug(CENTRAL_STORE_SLUG).catch(() => null);
+          ?? await storeApi.getStoreBySlug(CENTRAL_STORE_SLUG).catch(error => {
+            centralLookupError = error;
+            return null;
+          });
         if (cancelled) return;
+        // A failed public catalogue and a failed central fallback must not
+        // impersonate an empty store list.  That used to collapse the whole
+        // public app into a vague error state and hid the real retry cause.
+        if (!platformStore && publicList.length === 0) {
+          const cause = centralLookupError
+            ?? (publicResult.status === 'rejected' ? publicResult.reason : null)
+            ?? (ownedResult.status === 'rejected' ? ownedResult.reason : null);
+          setStoresLoadError(cause instanceof Error && cause.message
+            ? cause.message
+            : 'دریافت اطلاعات فروشگاه انجام نشد. اتصال را بررسی و دوباره تلاش کنید.');
+          return;
+        }
         if (platformStore) setCentralStore(platformStore);
         setStores(available);
         setPublicStores(publicList);
@@ -1191,7 +1209,8 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
           <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 text-center">
             <div className="space-y-3">
               <p role="alert" className="text-sm text-slate-700">بارگذاری فروشگاه انجام نشد.</p>
-              <button type="button" onClick={() => { setStoresLoading(true); setReloadStores(value => value + 1); }}
+              {storesLoadError && <p className="max-w-sm text-xs leading-6 text-slate-600">{storesLoadError}</p>}
+              <button type="button" onClick={() => { setStoresLoadError(null); setStoresLoading(true); setReloadStores(value => value + 1); }}
                 className="min-h-11 rounded-xl bg-[#164638] px-4 text-sm font-bold text-white">تلاش دوباره</button>
             </div>
           </div>

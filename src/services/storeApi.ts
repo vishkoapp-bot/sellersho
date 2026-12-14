@@ -255,6 +255,18 @@ export function buildProductCandidatesQuery({ storeSlug, q, cursor, limit, ids }
 export const storeApi = {
   saveAdWidget: (slug: string, config: NonNullable<Store['sellerDealsWidgetConfig']>) => apiRequest<NonNullable<Store['sellerDealsWidgetConfig']>>(`/stores/${encodeURIComponent(slug)}/ad-widget`, { method: 'PUT', auth: true, body: JSON.stringify(config) }),
   getSellerCampaigns: async (slug: string): Promise<SellerCampaign[]> => apiRequest<SellerCampaign[]>(`/stores/${encodeURIComponent(slug)}/campaigns`, { auth: true }),
+  /**
+   * Keep campaign creation on the common authenticated client.  Besides
+   * attaching the current token, this gives the seller panel the same
+   * timeout, Persian error mapping and session-expiry handling as every
+   * other mutation in the product.
+   */
+  createSellerCampaign: (slug: string, payload: Pick<SellerCampaign, 'name' | 'type' | 'productIds' | 'status'> & { configuration?: Record<string, unknown> }) =>
+    apiRequest<SellerCampaign>(`/stores/${encodeURIComponent(slug)}/campaigns`, {
+      method: 'POST',
+      auth: true,
+      body: JSON.stringify({ ...payload, configuration: payload.configuration ?? {} }),
+    }),
   getSellerCampaignAnalytics: async (slug: string, id: string): Promise<SellerCampaignAnalytics> => apiRequest<SellerCampaignAnalytics>(`/stores/${encodeURIComponent(slug)}/campaigns/${id}/analytics`, { auth: true }),
   setSellerCampaignStatus: async (slug: string, id: string, status: SellerCampaign['status']): Promise<void> => apiRequest<void>(`/stores/${encodeURIComponent(slug)}/campaigns/${id}`, { method: 'PATCH', auth: true, body: JSON.stringify({ status }) }),
   updateSellerCampaign: async (slug: string, id: string, payload: { name: string; productIds: string[] }): Promise<void> => apiRequest<void>(`/stores/${encodeURIComponent(slug)}/campaigns/${id}`, { method: 'PATCH', auth: true, body: JSON.stringify(payload) }),

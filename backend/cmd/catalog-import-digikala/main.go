@@ -38,15 +38,20 @@ type line struct {
 func main() {
 	input := flag.String("input", "", "Reviewed JSONL source capture (required)")
 	format := flag.String("format", "api", "Capture format: api or manual")
-	apply := flag.Bool("apply", false, "Write inactive catalogue drafts; omit for validation only")
-	publishCentral := flag.Bool("publish-central", false, "Publish reviewed records as zero-stock products owned by the central catalogue (requires -apply)")
+	apply := flag.Bool("apply", false, "Write reviewed catalogue records; omit for validation only")
+	// Imports are central-catalogue records by default. External catalogue data
+	// must never silently become another supplier's stock or offer. A reviewer
+	// can still import an inactive draft explicitly when publication is not yet
+	// intended.
+	publishCentral := flag.Bool("publish-central", true, "Publish reviewed records as zero-stock products owned by the central catalogue")
+	draft := flag.Bool("draft", false, "Import reviewed records as inactive central-catalogue drafts")
 	dbURL := flag.String("db", os.Getenv("DATABASE_URL"), "PostgreSQL DSN (prefer DATABASE_URL)")
 	flag.Parse()
 	if *input == "" {
 		log.Fatal("-input is required")
 	}
-	if *publishCentral && !*apply {
-		log.Fatal("-publish-central requires -apply")
+	if *draft {
+		*publishCentral = false
 	}
 	f, err := os.Open(*input)
 	if err != nil {

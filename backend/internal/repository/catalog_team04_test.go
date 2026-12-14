@@ -186,6 +186,7 @@ func team04Seed(t *testing.T, db *sql.DB) {
 		`INSERT INTO dk_category_attributes VALUES ('cat-dk-1',2226)`,
 		`INSERT INTO dk_category_attribute_values VALUES ('cat-dk-1',2226,19239)`,
 		`INSERT INTO dk_category_brands VALUES ('cat-dk-1',7,'samsung','سامسونگ','Samsung')`,
+		`INSERT INTO dk_category_colors VALUES ('cat-dk-1',1,'مشکی','#000000')`,
 	}
 	for _, q := range seed {
 		if _, err := db.Exec(q); err != nil {
@@ -316,6 +317,22 @@ func TestTeam04CatalogRepo(t *testing.T) {
 	attrs, err := repo.GetCategoryAttributesBySlug(ctx, "mobile-phone")
 	if err != nil || len(attrs) != 1 || len(attrs[0].Values) != 1 || attrs[0].Values[0].TitleFa != "Android" {
 		t.Fatalf("GetCategoryAttributesBySlug = %+v (err %v)", attrs, err)
+	}
+	// A category that only groups descendants must still expose reusable
+	// selector metadata through the explicit inherited fallback. Its own
+	// definition remains empty, so callers can reliably tell the two cases
+	// apart via the endpoint's inherited flag.
+	parentOwn, err := repo.GetCategoryAttributesBySlug(ctx, "digital")
+	if err != nil || len(parentOwn) != 0 {
+		t.Fatalf("GetCategoryAttributesBySlug(digital) = %+v (err %v), want no own attrs", parentOwn, err)
+	}
+	parentInherited, err := repo.GetCategoryAttributesInherited(ctx, "digital")
+	if err != nil || len(parentInherited) != 1 || parentInherited[0].Title != "سیستم عامل" || len(parentInherited[0].Values) != 1 {
+		t.Fatalf("GetCategoryAttributesInherited(digital) = %+v (err %v)", parentInherited, err)
+	}
+	parentColors, err := repo.GetCategoryColorsInherited(ctx, "digital")
+	if err != nil || len(parentColors) != 1 || parentColors[0].Title != "مشکی" || parentColors[0].HexCode != "#000000" {
+		t.Fatalf("GetCategoryColorsInherited(digital) = %+v (err %v)", parentColors, err)
 	}
 	found, err := repo.SearchCategories(ctx, "موبایل")
 	if err != nil || len(found) != 1 || found[0].ID != "cat-dk-1" {

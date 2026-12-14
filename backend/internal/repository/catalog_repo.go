@@ -1114,6 +1114,39 @@ func (r *CatalogRepository) GetCategoryColorsBySlug(ctx context.Context, slugOrI
 	return out, rows.Err()
 }
 
+// GetCategoryColorsInherited returns a de-duplicated set of colors from a
+// category's descendants. It is intentionally a fallback for categories that
+// have no own facets; callers must prefer GetCategoryColorsBySlug whenever it
+// returns data so a category's precise palette is not broadened.
+func (r *CatalogRepository) GetCategoryColorsInherited(ctx context.Context, slugOrID string) ([]DkCategoryColor, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		WITH RECURSIVE sub AS (
+			SELECT id FROM categories WHERE slug = $1 OR id = $1
+			UNION ALL
+			SELECT c.id FROM categories c JOIN sub s ON c.parent_id = s.id
+		)
+		SELECT DISTINCT ON (cc.dk_color_id)
+			cc.dk_color_id, cc.title, COALESCE(cc.hex_code, '')
+		FROM dk_category_colors cc
+		WHERE cc.category_id IN (SELECT id FROM sub)
+		  AND cc.category_id NOT IN (SELECT id FROM categories WHERE slug = $1 OR id = $1)
+		ORDER BY cc.dk_color_id, cc.title ASC, COALESCE(cc.hex_code, '') ASC
+	`, slugOrID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []DkCategoryColor{}
+	for rows.Next() {
+		var color DkCategoryColor
+		if err := rows.Scan(&color.ID, &color.Title, &color.HexCode); err != nil {
+			return nil, err
+		}
+		out = append(out, color)
+	}
+	return out, rows.Err()
+}
+
 // GetCategoryAttributesInherited returns the attributes of a category's
 // descendant categories (live's ql "inherited" branch: shown when the
 // category itself has no attributes of its own).

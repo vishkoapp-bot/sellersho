@@ -10,11 +10,13 @@ package main
 // match over the real category table. These endpoints did NOT exist in
 // live (they 404ed while the live frontend called them and swallowed
 // the error), so their response shapes below are NEW API shapes, not
-// live-proven shapes, and are documented as such. No facet semantics
-// are invented beyond the tables: attributes are the category's OWN
-// attributes only (no inherited/descendant union; the migration comment
-// for 202610280011 describes a recursive-CTE union as a design idea,
-// not a proven live behaviour, so it is not implemented here).
+// live-proven shapes, and are documented as such. A non-leaf category
+// may have no own facets while its descendants do; returning an empty
+// selector in that case hides valid, reusable taxonomy metadata. The
+// attributes endpoint therefore falls back to descendants only when the
+// selected category has no own attributes, and marks that response as
+// inherited. Own data always wins, so a precise category definition is
+// never widened.
 // The supplier-proposal-form use of dk facets (authenticated path) is
 // TODO U30: it may use a different route prefix, which this file does
 // not guess.
@@ -117,12 +119,20 @@ func handleCategoryFacets(w http.ResponseWriter, r *http.Request, catalogRepo *r
 			writeInternalError(w, err)
 			return
 		}
-		// FIX 51 — live's ql editor also reads colors, brands and the
-		// inherited flag (attributes gathered from subcategories when the
-		// category itself has none).
 		inherited := false
+		if len(attrs) == 0 {
+			attrs, err = catalogRepo.GetCategoryAttributesInherited(r.Context(), slug)
+			if err != nil {
+				writeInternalError(w, err)
+				return
+			}
+			inherited = len(attrs) > 0
+		}
 
 		colors, _ := catalogRepo.GetCategoryColorsBySlug(r.Context(), slug)
+		if len(colors) == 0 && inherited {
+			colors, _ = catalogRepo.GetCategoryColorsInherited(r.Context(), slug)
+		}
 		brands, _ := catalogRepo.GetCategoryBrandsBySlug(r.Context(), slug)
 		if colors == nil {
 			colors = []repository.DkCategoryColor{}

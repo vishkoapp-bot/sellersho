@@ -115,6 +115,12 @@ def good_merged():
                                    ports=[9113], cpus="0.25",
                                    reservation="16M"),
     }
+    # The backend is built from the checked-out release. It intentionally
+    # has no image reference: Compose derives the resulting local image from
+    # this build block, while every independently pulled service stays
+    # digest-pinned.
+    services["backend"].pop("image")
+    services["backend"]["build"] = {"context": "/release/backend"}
     # The edge also publishes the public 80/443 — allowed (not app ports).
     services["edge"]["ports"] += [
         {"host_ip": "", "published": 80, "target": 80},
@@ -185,8 +191,8 @@ class TestAssertMergedConfig(unittest.TestCase):
     # --- M-1: image digests, cpus, reservations, stop_grace_period ---
 
     def test_unpinned_image_tag_raises_and_names_service(self):
-        # A future edit that drops the digest (floating tag) must fail
-        # the deploy gate, not sail through it.
+        # A future image override would turn the release build back into a
+        # remote/floating image path; fail at the deploy gate.
         cfg = json.loads(good_merged())
         cfg["services"]["backend"]["image"] = "alpine:3.19"
         with self.assertRaises(RuntimeError) as ctx:
@@ -195,6 +201,14 @@ class TestAssertMergedConfig(unittest.TestCase):
         self.assertIn("image", str(ctx.exception))
         # The offending value is never echoed (errors name keys only).
         self.assertNotIn("alpine:3.19", str(ctx.exception))
+
+    def test_backend_without_a_release_build_requires_a_digest_pin(self):
+        cfg = json.loads(good_merged())
+        del cfg["services"]["backend"]["build"]
+        with self.assertRaises(RuntimeError) as ctx:
+            assert_merged_config(json.dumps(cfg))
+        self.assertIn("backend", str(ctx.exception))
+        self.assertIn("image", str(ctx.exception))
 
     def test_malformed_digest_raises(self):
         # A truncated / non-hex digest is not a pin.

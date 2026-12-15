@@ -1058,8 +1058,10 @@ def assert_merged_config(config_json, require_edge=True, require_collectors=True
     deploy.resources.limits.pids, deploy.resources.limits.cpus,
     deploy.resources.reservations.memory, a healthcheck (except
     nginx-exporter, see above), and json-file log rotation (max-size
-    10m, max-file 3). Also requires every service image to be
-    digest-pinned (`name@sha256:<64 hex>`) and, where the compose
+    10m, max-file 3). Third-party service images must be digest-pinned
+    (`name@sha256:<64 hex>`). The backend is the deliberate exception:
+    it is built from the release source and must have a Compose build block
+    with no image override. Where the compose
     files declare one, stop_grace_period to equal the declared value
     (backend/frontend/edge: 30s). Also fails when any app/metrics port
     (5432/6379/8080/8081/9090/2019) is published on a non-loopback
@@ -1082,7 +1084,14 @@ def assert_merged_config(config_json, require_edge=True, require_collectors=True
         if cfg is None:
             problems.append(f'{service}: missing from merged config')
             continue
-        if not _image_is_digest_pinned(cfg.get('image') or ''):
+        image = cfg.get('image') or ''
+        if service == 'backend' and cfg.get('build'):
+            # A tag@digest override turns a local release build into an
+            # invalid Docker build tag. Leave the resulting image unnamed:
+            # Docker Compose will create it from this exact release source.
+            if image:
+                problems.append('backend: release build must not override image')
+        elif not _image_is_digest_pinned(image):
             problems.append(f'{service}: image is not digest-pinned')
         if cfg.get('restart') != restart:
             problems.append(f'{service}: restart is not {restart}')

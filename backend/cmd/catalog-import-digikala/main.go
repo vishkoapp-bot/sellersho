@@ -35,6 +35,15 @@ type line struct {
 	Response     json.RawMessage `json:"response"`
 }
 
+const defaultPublishCentral = true
+
+func importOptions(publishCentral, draft bool) catalogimport.ImportOptions {
+	if draft {
+		return catalogimport.ImportOptions{}
+	}
+	return catalogimport.ImportOptions{PublishFromCentralCatalog: publishCentral}
+}
+
 func main() {
 	input := flag.String("input", "", "Reviewed JSONL source capture (required)")
 	format := flag.String("format", "api", "Capture format: api or manual")
@@ -43,16 +52,14 @@ func main() {
 	// must never silently become another supplier's stock or offer. A reviewer
 	// can still import an inactive draft explicitly when publication is not yet
 	// intended.
-	publishCentral := flag.Bool("publish-central", true, "Publish reviewed records as zero-stock products owned by the central catalogue")
+	publishCentral := flag.Bool("publish-central", defaultPublishCentral, "Publish reviewed records as zero-stock products owned by the central catalogue")
 	draft := flag.Bool("draft", false, "Import reviewed records as inactive central-catalogue drafts")
 	dbURL := flag.String("db", os.Getenv("DATABASE_URL"), "PostgreSQL DSN (prefer DATABASE_URL)")
 	flag.Parse()
 	if *input == "" {
 		log.Fatal("-input is required")
 	}
-	if *draft {
-		*publishCentral = false
-	}
+	options := importOptions(*publishCentral, *draft)
 	f, err := os.Open(*input)
 	if err != nil {
 		log.Fatalf("open input: %v", err)
@@ -104,8 +111,8 @@ func main() {
 			continue
 		}
 		var result catalogimport.Result
-		if *publishCentral {
-			result, err = store.ImportCentralPublished(ctx, item.CategorySlug, p)
+		if options.PublishFromCentralCatalog {
+			result, err = store.Import(ctx, item.CategorySlug, p, options)
 		} else {
 			result, err = store.ImportDraft(ctx, item.CategorySlug, p)
 		}
@@ -129,7 +136,7 @@ func main() {
 	if *apply {
 		mode = "applied"
 	}
-	if *publishCentral {
+	if options.PublishFromCentralCatalog {
 		mode = "published centrally"
 	}
 	fmt.Printf("catalog import %s: valid=%d created=%d promoted=%d existing=%d\n", mode, valid, created, promoted, skipped)

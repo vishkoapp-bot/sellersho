@@ -189,6 +189,13 @@ func TestProposalCorrectionAndPublicationKeepExactSupplierProduct(t *testing.T) 
 func TestAdminActiveCatalogReturnsSupplierNamesForPublishedProducts(t *testing.T) {
 	db := supplierFlowDB(t)
 	fixture := supplierFlowSeed(t, db)
+	const centralProductID = "central-imported-catalog-item"
+	if _, err := db.Exec(`
+		INSERT INTO products(id,title,slug,category_slug,original_price,supplier_base_cost,platform_margin,stock,is_active)
+		VALUES($1,'کالای واردشدهٔ فروشگاه مرکزی',$1,'test',199900,199900,0,0,TRUE)
+	`, centralProductID); err != nil {
+		t.Fatal(err)
+	}
 	readCatalog := func() []struct{ ID, SupplierID, SupplierName string } {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -202,14 +209,21 @@ func TestAdminActiveCatalogReturnsSupplierNamesForPublishedProducts(t *testing.T
 		}
 		return rows
 	}
-	found := false
+	foundSupplier := false
+	foundCentral := false
 	for _, row := range readCatalog() {
 		if row.ID == fixture.product {
-			found = row.SupplierID == fixture.supplier && row.SupplierName == "Audit supplier"
+			foundSupplier = row.SupplierID == fixture.supplier && row.SupplierName == "Audit supplier"
+		}
+		if row.ID == centralProductID {
+			foundCentral = row.SupplierID == "" && row.SupplierName == ""
 		}
 	}
-	if !found {
+	if !foundSupplier {
 		t.Fatal("published product and its registered supplier name missing from active catalog")
+	}
+	if !foundCentral {
+		t.Fatal("published central-catalogue product was missing or assigned a supplier")
 	}
 	if _, err := db.Exec(`UPDATE products SET is_active = FALSE WHERE id = $1`, fixture.product); err != nil {
 		t.Fatal(err)

@@ -61,6 +61,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	centralSupplierID, err := centralSupplierID(ctx, db)
+	if err != nil {
+		log.Fatal(err)
+	}
 	products := make([]demoProduct, 0, len(categories)*(*perCategory))
 	for _, c := range categories {
 		for position := 1; position <= *perCategory; position++ {
@@ -71,11 +75,32 @@ func main() {
 		fmt.Printf("demo catalogue dry-run: leaf_categories=%d products=%d variants=%d\n", len(categories), len(products), len(products)*2)
 		return
 	}
-	created, existing, err := applyProducts(ctx, db, products)
+	created, existing, err := applyProducts(ctx, db, products, centralSupplierID)
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Printf("demo catalogue applied: created=%d existing=%d products=%d variants=%d\n", created, existing, len(products), len(products)*2)
+}
+
+// centralSupplierID finds the ownerless supplier record that represents
+// Sellersho itself. Demo products must belong to that platform record rather
+// than using a nullable supplier_id: public catalog reads and operational
+// ownership rules both expect every published product to have an owner.
+func centralSupplierID(ctx context.Context, db *sql.DB) (string, error) {
+	var id string
+	err := db.QueryRowContext(ctx, `
+		SELECT id FROM suppliers WHERE owner_user_id IS NULL ORDER BY id LIMIT 1
+	`).Scan(&id)
+	if err == sql.ErrNoRows {
+		return "", fmt.Errorf("central supplier record is required before seeding demo products")
+	}
+	if err != nil {
+		return "", fmt.Errorf("find central supplier: %w", err)
+	}
+	if strings.TrimSpace(id) == "" {
+		return "", fmt.Errorf("central supplier record has an empty id")
+	}
+	return id, nil
 }
 
 func activeLeafCategories(ctx context.Context, db *sql.DB) ([]category, error) {
@@ -139,7 +164,7 @@ func newDemoProduct(c category, position int) demoProduct {
 	}
 }
 
-func applyProducts(ctx context.Context, db *sql.DB, products []demoProduct) (created, existing int, err error) {
+func applyProducts(ctx context.Context, db *sql.DB, products []demoProduct, centralSupplierID string) (created, existing int, err error) {
 	for start := 0; start < len(products); start += 100 {
 		end := start + 100
 		if end > len(products) {
@@ -150,7 +175,7 @@ func applyProducts(ctx context.Context, db *sql.DB, products []demoProduct) (cre
 			return created, existing, err
 		}
 		for _, product := range products[start:end] {
-			wasCreated, err := insertProduct(ctx, tx, product)
+			wasCreated, err := insertProduct(ctx, tx, product, centralSupplierID)
 			if err != nil {
 				_ = tx.Rollback()
 				return created, existing, err
@@ -168,7 +193,7 @@ func applyProducts(ctx context.Context, db *sql.DB, products []demoProduct) (cre
 	return created, existing, nil
 }
 
-func insertProduct(ctx context.Context, tx *sql.Tx, product demoProduct) (bool, error) {
+func insertProduct(ctx context.Context, tx *sql.Tx, product demoProduct, centralSupplierID string) (bool, error) {
 	schema, _ := json.Marshal(map[string]any{
 		"version": 2, "type": "variable", "attributes": []any{map[string]any{
 			"id": "color", "name": "رنگ", "role": "axis", "source": "local",
@@ -180,8 +205,8 @@ func insertProduct(ctx context.Context, tx *sql.Tx, product demoProduct) (bool, 
 		"وضعیت فروش": "نمونهٔ آزمایشی؛ موجودی صفر", "منشأ تصویر": "تصویر دسته‌بندی سلرشو",
 	})
 	result, err := tx.ExecContext(ctx, `INSERT INTO products (id,title,slug,category_slug,supplier_id,original_price,supplier_base_cost,platform_margin,is_original,stock,image_url,specs,description,brand,is_active,product_type,schema_version,attribute_schema,fulfillment_method,warehouse_name,preparation_days)
-		VALUES ($1,$2,$3,$4,NULL,$5,$5,0,TRUE,0,$6,$7::jsonb,$8,'کاتالوگ نمایشی سلرشو',TRUE,'variable',2,$9::jsonb,'warehouse','انبار مرکزی',1)
-		ON CONFLICT (id) DO NOTHING`, product.ID, product.Title, product.Slug, product.Category.Slug, product.Price, product.ImageURL, string(specs), product.Description, string(schema))
+		VALUES ($1,$2,$3,$4,$5,$6,$6,0,TRUE,0,$7,$8::jsonb,$9,'کاتالوگ نمایشی سلرشو',TRUE,'variable',2,$10::jsonb,'warehouse','انبار مرکزی',1)
+		ON CONFLICT (id) DO NOTHING`, product.ID, product.Title, product.Slug, product.Category.Slug, centralSupplierID, product.Price, product.ImageURL, string(specs), product.Description, string(schema))
 	if err != nil {
 		return false, err
 	}
@@ -190,6 +215,12 @@ func insertProduct(ctx context.Context, tx *sql.Tx, product demoProduct) (bool, 
 		return false, err
 	}
 	if changed == 0 {
+		// An earlier version of this controlled seeder used a NULL owner.
+		// Repair only records that carry our explicit demo brand, never an
+		// operator-created product which happens to share an ID.
+		if _, err := tx.ExecContext(ctx, `UPDATE products SET supplier_id=$1 WHERE id=$2 AND brand='کاتالوگ نمایشی سلرشو' AND supplier_id IS DISTINCT FROM $1`, centralSupplierID, product.ID); err != nil {
+			return false, err
+		}
 		return false, nil
 	}
 	for index, v := range []struct{ id, title, hex string }{{"demo:olive", "سبز زیتونی", "#697C68"}, {"demo:stone", "طوسی روشن", "#CBD0CE"}} {

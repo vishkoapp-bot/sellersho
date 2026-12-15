@@ -199,7 +199,7 @@ func (r *CatalogRepository) GetProducts(ctx context.Context, filter ProductFilte
 	}
 
 	query := fmt.Sprintf(`
-		SELECT p.id, p.title, p.slug, COALESCE(p.category_slug, ''), p.supplier_id, p.original_price,
+		SELECT p.id, p.title, p.slug, COALESCE(p.category_slug, ''), COALESCE(p.supplier_id, ''), p.original_price,
 		       p.supplier_base_cost, p.platform_margin, p.is_original, p.stock,
 		       COALESCE(p.image_url, ''), COALESCE(p.description, ''), p.warehouse_name,
 		       p.preparation_days, COALESCE(p.supplier_warranty, ''), p.is_featured, p.is_special_deal,
@@ -253,7 +253,7 @@ func (r *CatalogRepository) getProductsByIDsQ(ctx context.Context, q catalogQuer
 		return []domain.Product{}, nil
 	}
 	rows, err := q.QueryContext(ctx, `
-		SELECT p.id, p.title, p.slug, COALESCE(p.category_slug, ''), p.supplier_id, p.original_price,
+		SELECT p.id, p.title, p.slug, COALESCE(p.category_slug, ''), COALESCE(p.supplier_id, ''), p.original_price,
 		       p.supplier_base_cost, p.platform_margin, p.is_original, p.stock,
 		       COALESCE(p.image_url, ''), COALESCE(p.description, ''), p.warehouse_name,
 		       p.preparation_days, COALESCE(p.supplier_warranty, ''), p.is_featured, p.is_special_deal,

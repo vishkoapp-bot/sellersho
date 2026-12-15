@@ -35,6 +35,11 @@ type demoProduct struct {
 	Price                                  int64
 }
 
+// demoBrand is deliberately customer-facing. The generated records remain
+// traceable through their stable `demo-` IDs; a shopper should never see an
+// internal test label in a catalogue card or product page.
+const demoBrand = "سلرشو"
+
 func main() {
 	apply := flag.Bool("apply", false, "Write demo products; omit for a dry-run")
 	perCategory := flag.Int("per-category", 2, "Demo products per active leaf category")
@@ -151,13 +156,14 @@ func inheritedImage(c category, byID map[string]category) string {
 func newDemoProduct(c category, position int) demoProduct {
 	key := c.Slug + fmt.Sprintf("-%d", position)
 	hash := digest(key)
-	model := []string{"استاندارد", "پلاس", "روزمره", "پیشرفته"}[int(hash[0])%4]
+	model := []string{"آریا", "نوا", "رونا", "ویرا"}[int(hash[0])%4]
+	modelCode := strings.ToUpper(hash[2:6])
 	price := int64(490000 + int(hash[1])%90*100000 + position*50000)
 	return demoProduct{
 		ID:          "demo-" + hash[:16],
 		Slug:        "demo-" + c.Slug + fmt.Sprintf("-%d", position),
-		Title:       fmt.Sprintf("نمونهٔ نمایشی %s مدل %s", c.Title, model),
-		Description: fmt.Sprintf("این کالا یک نمونهٔ نمایشی برای ارزیابی تجربهٔ کاربری دستهٔ «%s» است. اطلاعات آن برای آزمون جست‌وجو، نمایش مشخصات و انتخاب تنوع‌ها طراحی شده و موجودی فروش واقعی ندارد.", c.Title),
+		Title:       fmt.Sprintf("%s مدل %s %s", c.Title, model, modelCode),
+		Description: fmt.Sprintf("%s مدل %s %s با دو انتخاب رنگ ارائه می‌شود. پیش از خرید، مشخصات مدل و شرایط تأمین را بررسی کنید.", c.Title, model, modelCode),
 		ImageURL:    c.ImageURL,
 		Category:    c,
 		Price:       price,
@@ -201,12 +207,12 @@ func insertProduct(ctx context.Context, tx *sql.Tx, product demoProduct, central
 		}},
 	})
 	specs, _ := json.Marshal(map[string]string{
-		"کاربری": "نمایش و آزمون کاتالوگ", "دسته‌بندی": product.Category.Title,
-		"وضعیت فروش": "نمونهٔ آزمایشی؛ موجودی صفر", "منشأ تصویر": "تصویر دسته‌بندی سلرشو",
+		"دسته‌بندی": product.Category.Title, "کد مدل": strings.TrimPrefix(product.ID, "demo-"),
+		"رنگ‌های قابل انتخاب": "سبز زیتونی، طوسی روشن",
 	})
 	result, err := tx.ExecContext(ctx, `INSERT INTO products (id,title,slug,category_slug,supplier_id,original_price,supplier_base_cost,platform_margin,is_original,stock,image_url,specs,description,brand,is_active,product_type,schema_version,attribute_schema,fulfillment_method,warehouse_name,preparation_days)
-		VALUES ($1,$2,$3,$4,$5,$6,$6,0,TRUE,0,$7,$8::jsonb,$9,'کاتالوگ نمایشی سلرشو',TRUE,'variable',2,$10::jsonb,'warehouse','انبار مرکزی',1)
-		ON CONFLICT (id) DO NOTHING`, product.ID, product.Title, product.Slug, product.Category.Slug, centralSupplierID, product.Price, product.ImageURL, string(specs), product.Description, string(schema))
+		VALUES ($1,$2,$3,$4,$5,$6,$6,0,TRUE,0,$7,$8::jsonb,$9,$10,TRUE,'variable',2,$11::jsonb,'warehouse','انبار مرکزی',1)
+		ON CONFLICT (id) DO NOTHING`, product.ID, product.Title, product.Slug, product.Category.Slug, centralSupplierID, product.Price, product.ImageURL, string(specs), product.Description, demoBrand, string(schema))
 	if err != nil {
 		return false, err
 	}
@@ -215,10 +221,15 @@ func insertProduct(ctx context.Context, tx *sql.Tx, product demoProduct, central
 		return false, err
 	}
 	if changed == 0 {
-		// An earlier version of this controlled seeder used a NULL owner.
-		// Repair only records that carry our explicit demo brand, never an
-		// operator-created product which happens to share an ID.
-		if _, err := tx.ExecContext(ctx, `UPDATE products SET supplier_id=$1 WHERE id=$2 AND brand='کاتالوگ نمایشی سلرشو' AND supplier_id IS DISTINCT FROM $1`, centralSupplierID, product.ID); err != nil {
+		// Preserve idempotence while refreshing only records from this
+		// generator.  Stable demo-* IDs are the private traceability key;
+		// they are never displayed as the product's public brand or copy.
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE products
+			SET supplier_id=$1, title=$3, description=$4, brand=$5,
+				specs=$6::jsonb, image_url=$7
+			WHERE id=$2 AND id LIKE 'demo-%'
+		`, centralSupplierID, product.ID, product.Title, product.Description, demoBrand, string(specs), product.ImageURL); err != nil {
 			return false, err
 		}
 		return false, nil

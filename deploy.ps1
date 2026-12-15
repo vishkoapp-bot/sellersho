@@ -1,6 +1,7 @@
 param(
     [string]$SshHost = 'parspack-sellersho',
     [string]$Target = '/opt/drup',
+    [string]$PrimaryHost = '',
     [switch]$EnableSSL,
     [switch]$MoveXray443,
     [switch]$RequirePrimaryHTTPS,
@@ -11,6 +12,9 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location -LiteralPath $root
 if ($Target -ne '/opt/drup') { throw 'This deployment supports the verified /opt/drup installation only.' }
 if ($MoveXray443 -and -not $EnableSSL) { throw 'MoveXray443 requires EnableSSL.' }
+if ($PrimaryHost -and $PrimaryHost -notmatch '^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$') {
+    throw 'PrimaryHost must be a hostname or IPv4 address without a scheme, path, port, or shell characters.'
+}
 function Run-Git([string[]]$GitArgs) {
     $result = & git -c "safe.directory=$($root.Replace('\','/'))" -c core.autocrlf=false @GitArgs
     if ($LASTEXITCODE -ne 0) { throw "Git failed: $($GitArgs[0])" }
@@ -25,6 +29,7 @@ function Remote([string]$Script) {
 $commit = (Run-Git -GitArgs @('rev-parse','HEAD')).Trim()
 $branch = (Run-Git -GitArgs @('branch','--show-current')).Trim()
 $primaryHTTPSArg = if ($RequirePrimaryHTTPS) { '1' } else { '0' }
+$primaryHostEnv = if ($PrimaryHost) { "SELLERSHO_PRIMARY_HOST='$PrimaryHost' " } else { '' }
 if ((Run-Git -GitArgs @('status','--porcelain','--untracked-files=no'))) { throw 'Commit tracked changes before deployment.' }
 if ((Run-Git -GitArgs @('rev-parse',"refs/remotes/origin/$branch")).Trim() -ne $commit) { throw 'Push the current commit before deployment.' }
 # SEC-01 (supervisor F-03, gate G-15): fail fast on a reintroduced
@@ -94,7 +99,7 @@ else
   # Same fail-fast pattern as the test -f /app/dist/index.html guard above.
   test -f "`$release/release.json"
 fi
-python3 "`$release/scripts/deploy_remote.py" '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg'
+${primaryHostEnv}python3 "`$release/scripts/deploy_remote.py" '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg'
 "@
     Write-Host "Deployed commit $commit (built on server)"
     return
@@ -147,6 +152,6 @@ set -eu
 echo '$digest  $Target/incoming/$commit.tar.gz' | sha256sum -c -
 mkdir -p '$Target/releases/$commit'
 tar -xzf '$Target/incoming/$commit.tar.gz' -C '$Target/releases/$commit'
-python3 '$Target/releases/$commit/scripts/deploy_remote.py' '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg'
+${primaryHostEnv}python3 '$Target/releases/$commit/scripts/deploy_remote.py' '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg'
 "@
 Write-Host "Deployed commit $commit"

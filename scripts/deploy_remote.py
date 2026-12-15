@@ -53,6 +53,24 @@ def inspect(name):
     return json.loads(run('docker', 'inspect', name, capture=True))[0]
 
 
+def configured_primary_host(runtime_env):
+    """Return the primary public host for this deployment.
+
+    The install's running backend is the source of truth for a normal
+    release.  A validated SELLERSHO_PRIMARY_HOST is an explicit migration
+    override, used when the same verified stack is moved to another server.
+    It is intentionally a bare hostname/IP: URLs, ports and shell syntax are
+    rejected before this value reaches Caddy, curl or Compose.
+    """
+    explicit = os.environ.get('SELLERSHO_PRIMARY_HOST', '').strip()
+    configured = runtime_env.get('DOMAIN_EDGE_HOST', '').strip()
+    domains = runtime_env.get('PLATFORM_DOMAINS', '').split(',', 1)[0].strip()
+    host = explicit or configured or domains or '46.249.98.190'
+    if not re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?', host):
+        raise RuntimeError('Primary host must be a bare hostname or IPv4 address')
+    return host, bool(explicit)
+
+
 # MIG-02 (steps 2/3/4/5) — schema-aware deploy/rollback helpers.
 # Self-contained (json/hashlib/subprocess only, plus the rollback_points
 # ledger) so the staging rehearsal can exec them standalone against a
@@ -528,20 +546,27 @@ if any(p.name < '202611090001_operations_automation.up.sql' and p.name not in re
 runtime_file = root / '.env.deploy.runtime.json'
 old_runtime = runtime_file.read_bytes() if runtime_file.exists() else None
 runtime_env = {k: v for k, v in old_env.items() if k != 'PATH'}
+primary_host, primary_host_overridden = configured_primary_host(runtime_env)
 # Let Compose read the optional Post credentials from the restricted .env
 # when the running container carries only empty defaults.
 tapin_platform_keys = ('TAPIN_PLATFORM_SHOP_ID', 'TAPIN_PLATFORM_TOKEN')
 if not any(runtime_env.get(key, '').strip() for key in tapin_platform_keys):
     for key in tapin_platform_keys:
         runtime_env.pop(key, None)
-runtime_env.setdefault('DOMAIN_EDGE_HOST', '46.249.98.190')
+if primary_host_overridden:
+    # A server migration must not leave the old edge address in backend
+    # domain checks or the Caddy interpolation environment.
+    runtime_env['DOMAIN_EDGE_HOST'] = primary_host
+    runtime_env['PLATFORM_DOMAINS'] = primary_host
+else:
+    runtime_env.setdefault('DOMAIN_EDGE_HOST', primary_host)
+    runtime_env.setdefault('PLATFORM_DOMAINS', primary_host)
 runtime_env.setdefault('TRUSTED_PROXY_CIDRS', '172.18.0.0/16')
-runtime_env.setdefault('PLATFORM_DOMAINS', '46.249.98.190')
 # Compose resolves ${...} before merging service environments. Supply the
 # public edge settings to that interpolation as well as the backend process.
 for key in ['DOMAIN_EDGE_HOST', 'PLATFORM_DOMAINS']:
     os.environ[key] = runtime_env[key]
-os.environ.setdefault('PLATFORM_HTTP_HOST', '46.249.98.190')
+os.environ['PLATFORM_HTTP_HOST'] = primary_host
 # REL-02 reconciliation (S-1): TAPIN_TOKEN_KEY lives only in the running
 # backend container's env — it is ABSENT from /opt/drup/.env (verified
 # 2026-11-20) — while docker-compose.prod.yml requires it with
@@ -583,7 +608,7 @@ def build_edge_config(edge_environment):
 
 runtime = {'services': {'backend': {'environment': runtime_env, 'stop_grace_period': '30s'}}}
 if ssl:
-    edge_env = {'ACME_EMAIL': '', 'PLATFORM_HTTP_HOST': '46.249.98.190', 'PLATFORM_PRIMARY_HTTPS_ONLY': 'false'}
+    edge_env = {'ACME_EMAIL': '', 'PLATFORM_HTTP_HOST': primary_host, 'PLATFORM_PRIMARY_HTTPS_ONLY': 'false'}
     if previous_edge:
         actual_edge_env = dict(v.split('=', 1) for v in inspect(previous_edge[0])['Config']['Env'])
         edge_env.update({k: actual_edge_env[k] for k in edge_env if k in actual_edge_env})
@@ -1450,7 +1475,7 @@ try:
     if ssl:
         deploy_edge()
     run('curl', '--fail', '--silent', '--show-error', '--retry', '8', '--retry-connrefused',
-        '--retry-delay', '2', '--output', '/dev/null', 'http://46.249.98.190/')
+        '--retry-delay', '2', '--output', '/dev/null', 'http://' + primary_host + '/')
     health()
     verify_release_version(root / 'dist/contract.json', manifest)
     # MIG-02 step 2 — replaces the old hardcoded 202611090001

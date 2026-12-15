@@ -21,11 +21,3 @@ func TestNewDemoProductIsStableAndCustomerReady(t *testing.T) {
 		t.Fatalf("internal demo language must not be customer-facing: %#v", first)
 	}
 }
-
-func TestInheritedImagePrefersNearestAvailableAncestor(t *testing.T) {
-	root := category{ID: "root", ImageURL: "https://example.test/root.jpg"}
-	child := category{ID: "child", ParentID: "root"}
-	if got := inheritedImage(child, map[string]category{"root": root, "child": child}); got != root.ImageURL {
-		t.Fatalf("got %q", got)
-	}
-}

@@ -134,23 +134,15 @@ func activeLeafCategories(ctx context.Context, db *sql.DB) ([]category, error) {
 		if children[c.ID] {
 			continue
 		}
-		c.ImageURL = inheritedImage(c, byID)
+		// An ancestor/category hero is not a product photograph.  Showing a
+		// visually unrelated image is worse than leaving the card without a
+		// product image, so only retain media assigned directly to this leaf.
+		// Product-specific media can later be attached through the catalogue
+		// media workflow without being overwritten by this idempotent seed.
 		leaves = append(leaves, c)
 	}
 	sort.Slice(leaves, func(i, j int) bool { return leaves[i].Slug < leaves[j].Slug })
 	return leaves, nil
-}
-
-func inheritedImage(c category, byID map[string]category) string {
-	seen := map[string]bool{}
-	for c.ID != "" && !seen[c.ID] {
-		seen[c.ID] = true
-		if strings.TrimSpace(c.ImageURL) != "" {
-			return c.ImageURL
-		}
-		c = byID[c.ParentID]
-	}
-	return ""
 }
 
 func newDemoProduct(c category, position int) demoProduct {
@@ -222,12 +214,21 @@ func insertProduct(ctx context.Context, tx *sql.Tx, product demoProduct, central
 	}
 	if changed == 0 {
 		// Preserve idempotence while refreshing only records from this
-		// generator.  Stable demo-* IDs are the private traceability key;
+		// generator. Stable demo-* IDs are the private traceability key;
 		// they are never displayed as the product's public brand or copy.
+		// A prior seed copied category/fixture imagery into child products.
+		// Clear only those known generated paths; a later product-specific
+		// upload must always survive a repeat of this command.
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE products
 			SET supplier_id=$1, title=$3, description=$4, brand=$5,
-				specs=$6::jsonb, image_url=$7
+				specs=$6::jsonb,
+				image_url=CASE
+					WHEN COALESCE(image_url,'') LIKE '/static/uploads/categories/%'
+						OR COALESCE(image_url,'') LIKE '/static/uploads/products/democat-%'
+					THEN $7
+					ELSE image_url
+				END
 			WHERE id=$2 AND id LIKE 'demo-%'
 		`, centralSupplierID, product.ID, product.Title, product.Description, demoBrand, string(specs), product.ImageURL); err != nil {
 			return false, err

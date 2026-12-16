@@ -606,12 +606,31 @@ def build_edge_config(edge_environment):
         'caddy', 'validate', '--config', '/etc/caddy/Caddy.json')
 
 
+def edge_environment(primary_host, previous_environment=None):
+    """Build edge settings without resurrecting the prior primary host.
+
+    A server/domain migration supplies ``primary_host`` explicitly.  The
+    previous edge container may preserve only its ACME contact value; copying
+    PLATFORM_HTTP_HOST or HTTPS-only policy from it would silently undo that
+    migration before Caddy builds its certificate policy.
+    """
+    edge = {
+        'ACME_EMAIL': '',
+        'PLATFORM_HTTP_HOST': primary_host,
+        'PLATFORM_PRIMARY_HTTPS_ONLY': 'false',
+    }
+    email = (previous_environment or {}).get('ACME_EMAIL', '').strip()
+    if email:
+        edge['ACME_EMAIL'] = email
+    return edge
+
+
 runtime = {'services': {'backend': {'environment': runtime_env, 'stop_grace_period': '30s'}}}
 if ssl:
-    edge_env = {'ACME_EMAIL': '', 'PLATFORM_HTTP_HOST': primary_host, 'PLATFORM_PRIMARY_HTTPS_ONLY': 'false'}
+    previous_edge_env = {}
     if previous_edge:
-        actual_edge_env = dict(v.split('=', 1) for v in inspect(previous_edge[0])['Config']['Env'])
-        edge_env.update({k: actual_edge_env[k] for k in edge_env if k in actual_edge_env})
+        previous_edge_env = dict(v.split('=', 1) for v in inspect(previous_edge[0])['Config']['Env'])
+    edge_env = edge_environment(primary_host, previous_edge_env)
     runtime['services']['edge'] = {'environment': edge_env}
     run('docker', 'pull', EDGE_IMAGE)
     build_edge_config(edge_env)

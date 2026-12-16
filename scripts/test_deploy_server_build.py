@@ -352,6 +352,17 @@ class PrimaryTLSPolicy(unittest.TestCase):
             else:
                 os.environ['SELLERSHO_PRIMARY_HOST'] = previous
 
+    def test_edge_environment_keeps_explicit_primary_host_on_migration(self):
+        helper = self.load_policy_helper('edge_environment')
+        env = helper('sellersho.com', {
+            'PLATFORM_HTTP_HOST': '46.249.98.190',
+            'PLATFORM_PRIMARY_HTTPS_ONLY': 'true',
+            'ACME_EMAIL': 'ops@example.test',
+        })
+        self.assertEqual(env['PLATFORM_HTTP_HOST'], 'sellersho.com')
+        self.assertEqual(env['PLATFORM_PRIMARY_HTTPS_ONLY'], 'false')
+        self.assertEqual(env['ACME_EMAIL'], 'ops@example.test')
+
     def test_cannot_switch_to_redirects_when_trusted_https_fails(self):
         compose = Mock()
         configure = Mock()

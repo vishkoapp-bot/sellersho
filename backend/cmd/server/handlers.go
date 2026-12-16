@@ -601,8 +601,11 @@ func resolveListStore(ctx context.Context, storeRepo *repository.StoreRepository
 	if storeRepo == nil {
 		return nil
 	}
+	if storeSlug == "" {
+		storeSlug = "central"
+	}
 	store, _ := storeRepo.GetStoreBySlug(ctx, storeSlug)
-	if store == nil {
+	if store == nil && storeSlug != "central" {
 		store, _ = storeRepo.GetStoreBySlug(ctx, "central")
 	}
 	return store
@@ -714,6 +717,27 @@ func parseCatalogPageFilter(r *http.Request) (catalogpage.Filter, error) {
 		filter.Attributes[id] = vals
 	}
 	return filter, nil
+}
+
+func recordCatalogSearch(ctx context.Context, r *http.Request, catalogRepo *repository.CatalogRepository, filter catalogpage.Filter, ownerType, slug string, total int) {
+	// Log the first public result page only. Management and suggestion
+	// requests are not customer demand. A restricted result set cannot
+	// stand in for the public catalog.
+	if filter.Search != "" && r.URL.Query().Get("cursor") == "" && !filter.IncludeInactive && !filter.WidgetProductsOnly {
+		normalized := normalizeSearchTerm(filter.Search)
+		if utf8.RuneCountInString(normalized) >= minSearchLogTermRunes && r.URL.Query().Get("suggest") != "1" {
+			var catalogTotal *int
+			categorized := (filter.Category != "" && filter.Category != "all") || (filter.Niche != "" && filter.Niche != "all")
+			filtered := categorized || len(filter.Brands) > 0 || len(filter.ProductIDs) > 0 || len(filter.Attributes) > 0 ||
+				filter.IsOriginal != nil || filter.InStockOnly || filter.VisibleStockOnly || filter.MinPrice != nil || filter.MaxPrice != nil
+			if ownerType == "central" && !filtered {
+				catalogTotal = &total
+			}
+			logCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+			_ = catalogRepo.LogSearchEvent(logCtx, normalized, slug, total, catalogTotal)
+			cancel()
+		}
+	}
 }
 
 // isSerializationFailure reports whether err is a PostgreSQL
@@ -949,24 +973,7 @@ func handleProductsList(w http.ResponseWriter, r *http.Request, ctx context.Cont
 		return
 	}
 
-	// Log the first public result page only. Management and suggestion
-	// requests are not customer demand. A restricted result set cannot
-	// stand in for the public catalog.
-	if filter.Search != "" && r.URL.Query().Get("cursor") == "" && !filter.IncludeInactive && !filter.WidgetProductsOnly {
-		normalized := normalizeSearchTerm(filter.Search)
-		if utf8.RuneCountInString(normalized) >= minSearchLogTermRunes && r.URL.Query().Get("suggest") != "1" {
-			var catalogTotal *int
-			categorized := (filter.Category != "" && filter.Category != "all") || (filter.Niche != "" && filter.Niche != "all")
-			filtered := categorized || len(filter.Brands) > 0 || len(filter.ProductIDs) > 0 || len(filter.Attributes) > 0 ||
-				filter.IsOriginal != nil || filter.InStockOnly || filter.VisibleStockOnly || filter.MinPrice != nil || filter.MaxPrice != nil
-			if scope.OwnerType == "central" && !filtered {
-				catalogTotal = &page.Total
-			}
-			logCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-			_ = catalogRepo.LogSearchEvent(logCtx, normalized, store.Slug, page.Total, catalogTotal)
-			cancel()
-		}
-	}
+	recordCatalogSearch(ctx, r, catalogRepo, filter, scope.OwnerType, store.Slug, page.Total)
 
 	// Load ONLY the selected page (PERF-01) and restore its order:
 	// GetProductsByIDs returns rows in unspecified order.
@@ -1015,8 +1022,8 @@ func handleProductsList(w http.ResponseWriter, r *http.Request, ctx context.Cont
 	if store != nil && store.Slug != "central" {
 		storeIDForVariants = store.ID
 	}
-	variantsByProduct, _ := catalogRepo.GetVariantsByProductIDsForStore(ctx, ids, storeIDForVariants)
-	defaultsByProduct, _ := catalogRepo.GetStoreVariantDefaults(ctx, storeIDForVariants, ids)
+	variantsByProduct, variantErr := catalogRepo.GetVariantsByProductIDsForStore(ctx, ids, storeIDForVariants)
+	defaultsByProduct, defaultErr := catalogRepo.GetStoreVariantDefaults(ctx, storeIDForVariants, ids)
 
 	// An empty scoped list can mean all legacy variants are hidden. Keep
 	// their product-level margin controls suppressed even if the separate
@@ -1129,7 +1136,9 @@ func handleProductsList(w http.ResponseWriter, r *http.Request, ctx context.Cont
 		}
 		nextCursor = &token
 	}
-	json.NewEncoder(w).Encode(ProductListPageResponse{Items: resp, NextCursor: nextCursor, HasMore: page.HasMore, Total: page.Total, IncludeInactiveApplied: filter.IncludeInactive})
+	complete := store.Slug == "central" && store.OwnerType == "central" && !viewStore && !filter.IncludeInactive &&
+		variantErr == nil && defaultErr == nil && len(resp) == len(ids)
+	writeCatalogResponse(w, ProductListPageResponse{Items: resp, NextCursor: nextCursor, HasMore: page.HasMore, Total: page.Total, IncludeInactiveApplied: filter.IncludeInactive}, complete)
 }
 
 // assembleProductDetail builds the 20-key live detail shape (the
@@ -1446,7 +1455,7 @@ func handleProductPriceBounds(w http.ResponseWriter, r *http.Request, ctx contex
 		writeInternalError(w, err)
 		return
 	}
-	json.NewEncoder(w).Encode(productPriceBoundsResponse{MinPrice: bounds.MinPrice, MaxPrice: bounds.MaxPrice, Count: bounds.Count})
+	writeCatalogResponse(w, productPriceBoundsResponse{MinPrice: bounds.MinPrice, MaxPrice: bounds.MaxPrice, Count: bounds.Count}, store.Slug == "central" && store.OwnerType == "central")
 }
 
 // handleStoreCategorySlugs implements GET /api/v1/products/store-categories

@@ -87,11 +87,15 @@ func (r *CatalogRepository) BeginCatalogTx(ctx context.Context) (*sql.Tx, error)
 // creating the row at revision 1 when absent. A revision below 1 can only
 // come from a hand-written row; it is repaired to 1 in the same tx.
 func (r *CatalogRepository) GetCatalogScopeRevisionTx(ctx context.Context, tx *sql.Tx, storeID string) (int64, error) {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_scope_revisions(store_id, revision) VALUES ($1, 1) ON CONFLICT (store_id) DO NOTHING`, storeID); err != nil {
-		return 0, err
-	}
 	var revision int64
-	if err := tx.QueryRowContext(ctx, `SELECT revision FROM catalog_scope_revisions WHERE store_id = $1`, storeID).Scan(&revision); err != nil {
+	// Keep warm reads read-only. Even an INSERT that conflicts fires the
+	// statement-level invalidation trigger.
+	err := tx.QueryRowContext(ctx, `SELECT revision FROM catalog_scope_revisions WHERE store_id = $1`, storeID).Scan(&revision)
+	if err == sql.ErrNoRows {
+		err = tx.QueryRowContext(ctx, `INSERT INTO catalog_scope_revisions(store_id, revision) VALUES ($1, 1)
+			ON CONFLICT (store_id) DO UPDATE SET revision = catalog_scope_revisions.revision RETURNING revision`, storeID).Scan(&revision)
+	}
+	if err != nil {
 		return 0, err
 	}
 	if revision < 1 {

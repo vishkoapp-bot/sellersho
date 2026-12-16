@@ -499,12 +499,16 @@ func run(signalCtx context.Context) (result error) {
 	// seller / supplier / admin session unlocks the supplier cost
 	// fields on store views (see canSeeSupplierFields); anonymous
 	// traffic is served exactly as before.
+	publicCatalog := newPublicCatalogCache(db.DB)
+	publicList := publicCatalog.wrap(func(w http.ResponseWriter, r *http.Request) {
+		handleProductsList(w, r, r.Context(), catalogRepo, storeRepo, pricingRepo, supplierRepo)
+	})
 	mux.HandleFunc("/api/v1/products/", OptionalAuthMiddleware(jwtService, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		ctx := r.Context()
 		subPath := strings.TrimPrefix(r.URL.Path, "/api/v1/products/")
 		if subPath == "" {
-			handleProductsList(w, r, ctx, catalogRepo, storeRepo, pricingRepo, supplierRepo)
+			publicList(w, r)
 			return
 		}
 		if strings.HasSuffix(subPath, "/reviews") && r.Method == http.MethodGet {
@@ -516,21 +520,19 @@ func run(signalCtx context.Context) (result error) {
 		handleProductDetail(w, r, ctx, catalogRepo, storeRepo, pricingRepo, subPath, supplierRepo)
 	}))
 
-	mux.HandleFunc("/api/v1/products", OptionalAuthMiddleware(jwtService, func(w http.ResponseWriter, r *http.Request) {
-		handleProductsList(w, r, r.Context(), catalogRepo, storeRepo, pricingRepo, supplierRepo)
-	}))
+	mux.HandleFunc("/api/v1/products", OptionalAuthMiddleware(jwtService, publicList))
 
 	// Team 04 live parity (catalog): price bounds (D05), Digikala
 	// facets (D40 decision: build on dk data), review dossier (D61).
 	// These are the exact route lines added by Team 04; the supervisor
 	// resolves main.go conflicts at integration.
-	mux.HandleFunc("/api/v1/products/price-bounds", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/products/price-bounds", publicCatalog.wrap(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 			return
 		}
 		handleProductPriceBounds(w, r, r.Context(), catalogRepo, storeRepo, pricingRepo)
-	})
+	}))
 	// PERF-01: distinct category slugs for one store's assortment (one
 	// bounded query); replaces deriving them from the full catalog.
 	mux.HandleFunc("/api/v1/products/store-categories", func(w http.ResponseWriter, r *http.Request) {

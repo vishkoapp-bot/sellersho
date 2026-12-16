@@ -222,7 +222,7 @@ func prefilterPreimages(f rune) ([]rune, bool) {
 // for one search term, using the POSITION form (a literal substring
 // test, so '%', '_' and '\' need no LIKE escaping at all — the
 // preferred form of prefilter-soundness.md §1.6). It allocates one
-// bound arg per pre-image rune (reused across the three fields) through
+// bound arg per pre-image rune (reused across title and brand) through
 // arg. It returns ok=false when the pre-filter is vacuous (fail open:
 // no literal, combining-mark first literal, lone trailing backslash,
 // or unknown fold class) — the caller then emits no pre-filter and
@@ -238,12 +238,11 @@ func searchPrefilterSQL(search string, arg func(any) string) (sql string, ok boo
 	if !ok {
 		return "", false
 	}
-	parts := make([]string, 0, len(preimages)*3)
+	parts := make([]string, 0, len(preimages)*2)
 	for _, c := range preimages {
 		ph := arg(string(c))
 		parts = append(parts,
 			"POSITION("+ph+" IN p.title)>0",
-			"POSITION("+ph+" IN p.description)>0",
 			"POSITION("+ph+" IN p.brand)>0")
 	}
 	return "(" + strings.Join(parts, " OR ") + ")", true

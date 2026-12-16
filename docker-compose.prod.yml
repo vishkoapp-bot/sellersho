@@ -4,13 +4,11 @@ services:
     image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
     container_name: drup_postgres
     restart: always
-    # REL-02 budgets (audit §4.1: idle 163 MB; limit = idle × headroom,
-    # starting value to be confirmed by the 100-RPS rehearsal R-4).
-    # Sum of all memory limits ≈ 3.1 GB < 3.9 GB host RAM by design.
+    # Allow concurrent catalog reads and background work on the 8-vCPU host.
     deploy:
       resources:
         limits:
-          cpus: "1.0"
+          cpus: "3.0"
           memory: 1024M
           pids: 256
         reservations:

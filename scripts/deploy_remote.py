@@ -966,7 +966,7 @@ REL02_MERGED_EXPECTED = {
     # `docker compose config` fail ("can't set distinct values", Compose
     # v5.6; caught by the real-merge validation 2026-11-20). Do not
     # re-add a top-level pids_limit.
-    'postgres': ('always', '1024M', 256, True, '1.0', '256M', None),
+    'postgres': ('always', '1024M', 256, True, '3.0', '256M', None),
     'redis': ('always', '640M', 256, True, '0.5', '64M', None),
     'backend': ('always', '512M', 512, True, '2.0', '128M', '30s'),
     'frontend': ('always', '128M', 256, True, '0.5', '32M', '30s'),

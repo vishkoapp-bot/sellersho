@@ -974,10 +974,23 @@ func (r *CatalogRepository) RollupSearchQueries(ctx context.Context) ([]domain.S
 // (D40, new API shape: live 404ed here). Brands are reference-only
 // suggestion data, not merged into products.brand.
 func (r *CatalogRepository) GetBrands(ctx context.Context) ([]domain.CategoryBrand, error) {
+	// Seek past all duplicates of the previous ID via dk_category_brands_lookup_idx.
+	// A brand can be present in hundreds of categories. Keep the same first
+	// title as DISTINCT ON, with a deterministic tie-break for equal titles.
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT DISTINCT ON (dk_brand_id) dk_brand_id, COALESCE(code, ''), title_fa, COALESCE(title_en, '')
-		FROM dk_category_brands
-		ORDER BY dk_brand_id ASC, title_fa ASC
+		WITH RECURSIVE brands AS (
+			(SELECT dk_brand_id, code, title_fa, title_en FROM dk_category_brands
+			 ORDER BY dk_brand_id, title_fa, category_id LIMIT 1)
+			UNION ALL
+			SELECT next_brand.* FROM brands prev
+			CROSS JOIN LATERAL (
+				SELECT dk_brand_id, code, title_fa, title_en FROM dk_category_brands
+				WHERE dk_brand_id > prev.dk_brand_id
+				ORDER BY dk_brand_id, title_fa, category_id LIMIT 1
+			) next_brand
+		)
+		SELECT dk_brand_id, COALESCE(code, ''), title_fa, COALESCE(title_en, '')
+		FROM brands ORDER BY dk_brand_id
 	`)
 	if err != nil {
 		return nil, err

@@ -94,7 +94,7 @@ def _service(restart, memory, health=True, pids=256, ports=(), cpus="0.25",
 def good_merged():
     """A merged config matching the REL-02 rows exactly (all 9 services)."""
     services = {
-        "postgres": _service("always", "1024M", ports=[5432], cpus="3.0",
+        "postgres": _service("always", "1024M", ports=[5432], cpus="4.0",
                              reservation="256M"),
         "redis": _service("always", "640M", ports=[6379], cpus="0.5",
                           reservation="64M"),

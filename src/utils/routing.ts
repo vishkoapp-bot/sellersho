@@ -166,7 +166,7 @@ export type ParsedRoute =
   | { view: 'admin_panel' }
   | { view: 'catalog'; query?: string; category?: string }
   | { view: 'categories_tree' }
-  | { view: 'supplier_landing' | 'dropshipper_landing' }
+  | { view: 'supplier_landing' | 'dropshipper_landing' | 'join' }
   | { view: 'customer' }
   | { view: 'customer_profile' | 'customer_orders' | 'customer_wishlist'; storeSlug?: string }
   | { view: 'supplier_dashboard' }
@@ -299,6 +299,7 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   }
 
   if (path === '/categories') return { view: 'categories_tree' };
+  if (path === '/join') return { view: 'join' };
   if (path === '/become-supplier') return { view: 'supplier_landing' };
   if (path === '/become-seller') return { view: 'dropshipper_landing' };
   if (path === '/dashboard') return { view: 'dashboard' };
@@ -434,6 +435,7 @@ export function pathForView(
     }
     case 'categories_tree':
       return '/categories';
+    case 'join': return '/join';
     case 'supplier_landing':
       return '/become-supplier';
     case 'dropshipper_landing':

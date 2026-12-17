@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import { useState, type MouseEvent } from 'react';
 import { ChevronDown, type LucideIcon } from 'lucide-react';
 
 interface PanelNavigationItem<Section extends string> {
@@ -18,6 +18,10 @@ export function PanelNavigation<Section extends string>({ groups, current, href,
   onNavigate: (section: Section) => void;
   label: string;
 }) {
+  const [query, setQuery] = useState('');
+  const normalize = (value: string) => value.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c]/g, '');
+  const term = normalize(query);
+  const items = groups.flatMap(group => group.items.filter(item => normalize(group.label + ' ' + item.label).includes(term)));
   function renderItem({ id, label, icon: Icon }: PanelNavigationItem<Section>) {
     const active = id === current;
     return (
@@ -26,6 +30,7 @@ export function PanelNavigation<Section extends string>({ groups, current, href,
           onClick={(event: MouseEvent<HTMLAnchorElement>) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
             event.preventDefault();
+            setQuery('');
             onNavigate(id);
           }}
           className={`panel-nav-control panel-nav-link flex items-center gap-2 px-3 py-1.5 text-sm leading-6 ${active ? 'bg-brand-soft font-bold text-brand-deep' : 'font-medium text-slate-700 hover:bg-brand-bg'}`}>
@@ -38,8 +43,13 @@ export function PanelNavigation<Section extends string>({ groups, current, href,
 
   return (
     <nav aria-label={label}>
+      {(query || items.length > 6) && <input type="search" aria-label="جست‌وجو در منو" placeholder="جست‌وجو در منو" value={query}
+        onChange={event => setQuery(event.target.value)} onKeyDown={event => {
+          if (event.key === 'Escape' && query) { event.stopPropagation(); setQuery(''); }
+        }} className="mb-2 min-h-11 w-full rounded-xl border border-brand-border bg-white px-3 text-base focus-visible:outline-2 focus-visible:outline-brand" />}
+      {term && !items.length && <p role="status" className="p-3 text-sm">بخشی پیدا نشد. عبارت کوتاه‌تری بنویسید.</p>}
       <ul className="space-y-0.5">
-        {groups.map(({ id, label, items, icon: Icon }) => {
+        {term ? items.map(renderItem) : groups.map(({ id, label, items, icon: Icon }) => {
           if (items.length === 1) return renderItem(items[0]);
           const isCurrent = items.some(item => item.id === current);
           return (

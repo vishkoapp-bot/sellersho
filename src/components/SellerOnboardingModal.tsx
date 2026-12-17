@@ -17,7 +17,9 @@ import { AuthModal } from './auth/AuthModal';
 
 export const SellerOnboardingModal: React.FC = () => {
   const { isSellerModalOpen, setIsSellerModalOpen, setCurrentStore, addStore, platformSettings, toPersianDigits, updateContracts } = useStore();
-  const { refreshToken, isAuthenticated } = useAuth();
+  const { refreshToken, isAuthenticated, currentUser } = useAuth();
+  const { setActiveView } = useStore();
+  const [refreshing, setRefreshing] = useState(false);
   const { error: toastError, success: toastSuccess } = useToast();
   const draft = useSellerOnboardingDraft();
   const [localStep, setLocalStep] = useState<1 | 2 | 3 | 4>(1);
@@ -105,7 +107,8 @@ export const SellerOnboardingModal: React.FC = () => {
         toastError('شماره موبایل وارد شده نامعتبر است.');
         return;
       }
-      setStep(2);
+      // Only the demo stores categories locally. Live assortment is set in the catalog.
+      setStep(isMockMode() ? 2 : 3);
     } else if (step === 2) {
       setStep(3);
     } else if (step === 3) {
@@ -169,19 +172,26 @@ export const SellerOnboardingModal: React.FC = () => {
       toastSuccess(`فروشگاه «${createdStore.name}» با موفقیت افتتاح گردید.`);
       setStep(4);
       if (!isMockMode()) {
+        setRefreshing(true);
         void refreshToken().catch(() => {
           toastError('ویترین ساخته شد. برای دسترسی به پنل، نشست را دوباره بررسی کنید یا دوباره وارد حساب شوید.');
-        });
+        }).finally(() => setRefreshing(false));
       }
     }
   };
 
   const handleFinish = () => {
+    if (!isMockMode() && !currentUser?.capabilities?.includes('seller')) {
+      setRefreshing(true);
+      void refreshToken().catch(() => toastError('دریافت دسترسی انجام نشد. دوباره تلاش کنید.')).finally(() => setRefreshing(false));
+      return;
+    }
     if (createdStore) {
       setCurrentStore(createdStore);
     }
     setIsSellerModalOpen(false);
     setStep(1);
+    setActiveView('seller_dashboard', { sellerTab: 'catalog' });
   };
 
   return (
@@ -202,14 +212,14 @@ export const SellerOnboardingModal: React.FC = () => {
             </div>
             <div>
               <h3 id="seller-onboarding-title" className="font-extrabold text-base">افتتاح فروشگاه اختصاصی (دراپ‌شیپر)</h3>
-              <p className="mt-1 text-sm text-[var(--shop-muted,#4f6359)]">مرحله {toPersianDigits(step)} از ۴</p>
+              <p className="mt-1 text-sm text-[var(--shop-muted,#4f6359)]">مرحله {toPersianDigits(isMockMode() || step === 1 ? step : step - 1)} از {isMockMode() ? '۴' : '۳'}</p>
             </div>
           </div>
           <button
             type="button"
             aria-label="بستن افتتاح فروشگاه"
             disabled={creating}
-            onClick={() => setIsSellerModalOpen(false)}
+            onClick={() => { if (step === 4) setStep(1); setIsSellerModalOpen(false); }}
             className="grid size-11 shrink-0 place-items-center rounded-xl text-[var(--shop-forest,#164638)] hover:bg-white"
           >
             <X className="w-5 h-5"  strokeWidth={1.5}/>
@@ -217,7 +227,7 @@ export const SellerOnboardingModal: React.FC = () => {
         </div>
 
         {/* Content Body */}
-        <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
+        <div key={step} className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
           {step === 1 && <SellerStep1 formData={formData} setFormData={setFormData} />}
           {step === 2 && <SellerStep2 formData={formData} setFormData={setFormData} />}
           {step === 3 && (
@@ -271,7 +281,7 @@ export const SellerOnboardingModal: React.FC = () => {
             <button
               type="button"
               disabled={creating}
-              onClick={() => setStep((prev) => (prev - 1) as any)}
+              onClick={() => setStep(step === 3 && isMockMode() ? 2 : 1)}
               className="central-button central-button--outline"
             >
               <ArrowRight className="w-4 h-4"  strokeWidth={1.5}/>
@@ -293,9 +303,10 @@ export const SellerOnboardingModal: React.FC = () => {
             <button
               type="button"
               onClick={handleFinish}
+              disabled={refreshing}
               className="central-button w-full"
             >
-              ورود به فروشگاه من و شروع فروش
+              {refreshing ? 'در حال آماده‌سازی پنل…' : !isMockMode() && !currentUser?.capabilities?.includes('seller') ? 'بررسی دوبارهٔ دسترسی پنل' : 'ورود به پنل و انتخاب کالا'}
             </button>
           )}
         </div>

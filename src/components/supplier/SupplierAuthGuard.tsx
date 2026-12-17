@@ -27,14 +27,24 @@ export const SupplierAuthGuard: React.FC<SupplierAuthGuardProps> = ({
     }
   });
   const [otp, setOtp] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
-  const [countdown, setCountdown] = useState(120);
+  const [signup] = useState(() => {
+    try {
+      const notice = JSON.parse(sessionStorage.getItem('supplier:signup-otp') || 'null');
+      const seconds = Math.ceil((notice?.until - Date.now()) / 1000);
+      if (mobile && notice?.mobile === mobile && seconds > 0 && seconds <= 600)
+        return { seconds, pending: notice.pending === true };
+    } catch { /* Manual send remains available. */ }
+    return null;
+  });
+  const [otpSent, setOtpSent] = useState(!!signup);
+  const [countdown, setCountdown] = useState(signup?.seconds ?? 120);
   const [isOtpExpired, setIsOtpExpired] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [accountState, setAccountState] = useState<SupplierAccountStateInfo | null>(null);
-  const [deliveryPending, setDeliveryPending] = useState(false);
+  const [deliveryPending, setDeliveryPending] = useState(signup?.pending ?? false);
 
   useEffect(() => {
+    try { sessionStorage.removeItem('supplier:signup-otp'); } catch { /* storage unavailable */ }
     try { sessionStorage.removeItem('supplier:registered-mobile'); } catch { /* storage unavailable */ }
   }, []);
 
@@ -217,6 +227,7 @@ export const SupplierAuthGuard: React.FC<SupplierAuthGuardProps> = ({
                   <input
                     type="text"
                     id="supplier-sign-in-otp"
+                    autoFocus
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     maxLength={4}

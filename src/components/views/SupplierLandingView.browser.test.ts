@@ -30,7 +30,7 @@ for (const state of ['success', 'duplicate', 'stale']) {
       await page.waitForSelector(loginMobile, { visible: true });
       assert.equal(await page.$eval(loginMobile, input => (input as HTMLInputElement).value), '09123456789');
       assert.equal(await page.evaluate(() => sessionStorage.getItem('supplier:registered-mobile')), null);
-      await page.click('form:has(#supplier-sign-in-mobile) button[type="submit"]');
+      if (state === 'duplicate') await page.click('form:has(#supplier-sign-in-mobile) button[type="submit"]');
       await page.waitForSelector('#supplier-sign-in-otp', { visible: true });
     }));
 }

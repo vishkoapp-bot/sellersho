@@ -76,6 +76,10 @@ export function headForView(
   view: string,
   options: { storeName?: string; storeTagline?: string; storeDescription?: string; productTitle?: string } = {},
 ): SeoHead {
+  if (view === 'join') return {
+    title: 'همکاری با سلرشو | ثبت‌نام دراپ‌شیپر و تأمین‌کننده',
+    description: 'فروشگاه آنلاین خود را بدون خرید موجودی بسازید یا محصولاتتان را به فروشندگان سلرشو معرفی کنید.',
+  };
   if (view === 'seller_storefront' && options.storeName) {
     // Live uses the store tagline as the title suffix, not a generic
     // "online store" suffix.

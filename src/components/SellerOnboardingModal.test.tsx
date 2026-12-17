@@ -68,11 +68,9 @@ for (const scenario of ['invitation', 'unauthorized', 'store_slug_taken', 'store
       await fillInput(page, 'input[placeholder="my-store"]', 'batch-eight-store');
       await fillInput(page, 'input[placeholder="نام و نام خانوادگی"]', 'مدیر نمونه');
       const nextStep = () => page.locator('::-p-text(مرحله بعدی)').click();
-      await waitText(page, 'مرحله ۱ از ۴');
+      await waitText(page, 'مرحله ۱ از ۳');
       await nextStep();
-      await waitText(page, 'دسته‌بندی‌های فعال در فروشگاه شما:');
-      await nextStep();
-      await waitText(page, 'مرحله ۳ از ۴');
+      await waitText(page, 'مرحله ۲ از ۳');
       await waitText(page, 'SIG-DRP-');
       if (scenario === 'contract-unavailable') {
         assert.equal(await page.$eval('[role="dialog"] input[type="checkbox"]', input => (input as HTMLInputElement).disabled), true);
@@ -102,7 +100,7 @@ for (const scenario of ['invitation', 'unauthorized', 'store_slug_taken', 'store
       if (scenario === 'unauthorized') await waitText(page, 'برای افتتاح فروشگاه ابتدا وارد شوید');
       if (scenario === 'store_plan_limit') {
         await waitText(page, 'به سقف تعداد فروشگاه در طرح فعلی رسیده‌اید');
-        await waitText(page, 'مرحله ۳ از ۴');
+        await waitText(page, 'مرحله ۲ از ۳');
       }
       if (scenario === 'store_slug_taken') {
         await waitText(page, 'این نامک فروشگاه قبلاً گرفته شده است');
@@ -123,7 +121,7 @@ for (const scenario of ['invitation', 'unauthorized', 'store_slug_taken', 'store
       }
       if (scenario === 'refresh-failure') {
         await waitText(page, 'ویترین ساخته شد');
-        await waitText(page, 'مرحله ۴ از ۴');
+        await waitText(page, 'مرحله ۳ از ۳');
       }
       const content = await page.$eval('body', element => element.innerText);
       assert.doesNotMatch(content, /Unauthorized|\{"error"/);

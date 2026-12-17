@@ -85,6 +85,7 @@ export type ActiveView =
   | 'seller_storefront'
   | 'supplier_dashboard'
   | 'warehouse_panel'
+  | 'join'
   | 'supplier_landing'
   | 'dropshipper_landing'
   | 'admin_panel'

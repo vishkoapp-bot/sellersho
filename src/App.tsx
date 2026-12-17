@@ -34,6 +34,7 @@ const CustomerProfileView = lazy(() => import('./components/views/CustomerProfil
 const CustomerOrdersView = lazy(() => import('./components/views/CustomerOrdersView').then(module => ({ default: module.CustomerOrdersView })));
 const CustomerWishlistView = lazy(() => import('./components/views/CustomerWishlistView').then(module => ({ default: module.CustomerWishlistView })));
 const StaticPageView = lazy(() => import('./components/views/StaticPageView').then(module => ({ default: module.StaticPageView })));
+const JoinView = lazy(() => import('./components/views/PartnerCampaignFrame').then(module => ({ default: module.JoinView })));
 const SupplierLandingView = lazy(() => import('./components/views/SupplierLandingView').then(module => ({ default: module.SupplierLandingView })));
 const DropshipperLandingView = lazy(() => import('./components/views/DropshipperLandingView').then(module => ({ default: module.DropshipperLandingView })));
 const SellerStorefrontView = lazy(() => import('./components/storefront/SellerStorefrontView').then(module => ({ default: module.SellerStorefrontView })));
@@ -268,7 +269,7 @@ export const AppContent: React.FC = () => {
 
   const isCentralSite = !routeStoreSlug && [
     'customer', 'catalog', 'categories_tree', 'product_detail', 'customer_profile',
-    'customer_orders', 'customer_wishlist', 'static_page', 'supplier_landing', 'dropshipper_landing', 'not_found',
+    'customer_orders', 'customer_wishlist', 'static_page', 'supplier_landing', 'dropshipper_landing', 'join', 'not_found',
   ].includes(activeView);
   const showStorefrontNav = activeView === 'seller_storefront' ||
     (!!routeStoreSlug && activeView !== 'product_detail');
@@ -454,6 +455,10 @@ export const AppContent: React.FC = () => {
               <Footer />
             </>
           )
+        ) : activeView === 'join' ? (
+          <JoinView onBack={() => setActiveView('customer')}
+            onPrimary={() => { setActiveView('dropshipper_landing'); setIsSellerModalOpen(true); }}
+            onSecondary={() => window.location.assign('/become-supplier#supplier-form')} />
         ) : activeView === 'supplier_landing' ? (
           <>
             <Header sticky={false} />
@@ -497,7 +502,7 @@ export const AppContent: React.FC = () => {
         <Suspense fallback={<OverlayLoading />}>
           {isTrackingModalOpen && <OrderTrackingModal central={isCentralSite} />}
         </Suspense>
-        {showStorefrontNav ? <Suspense fallback={null}><StorefrontBottomNav /></Suspense> : isCentralSite ? <BottomNav /> : null}
+        {showStorefrontNav ? <Suspense fallback={null}><StorefrontBottomNav /></Suspense> : isCentralSite && activeView !== 'join' ? <BottomNav /> : null}
       </div>
     </div>
   );

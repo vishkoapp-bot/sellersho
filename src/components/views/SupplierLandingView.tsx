@@ -1,12 +1,13 @@
 import { markedUpPrice } from '../../utils/money';
 import React, { useRef, useState } from 'react';
-import { ArrowRight, ArrowLeft, Building2, CheckCircle2, Package, ChevronDown } from 'lucide-react';
+import { CheckCircle2, Package, ChevronDown } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { authApi } from '../../services/authApi';
 import { ApiError } from '../../services/apiClient';
 import { contractApi, type ContractRevision } from '../../services/contractApi';
 import { normalizeIranianMobile, isValidIranianMobile } from '../../utils/validators';
+import { PartnerCampaignFrame } from './PartnerCampaignFrame';
 
 const steps = [
   ['ثبت‌نام و پیشنهاد محصولات', 'محصولات خود را با قیمت عمده و مشخصات کامل پیشنهاد دهید.'],
@@ -24,7 +25,7 @@ const fields = [
   { key: 'managerName', label: 'نام مدیر (اختیاری)', type: 'text', autoComplete: 'name' },
   { key: 'phone', label: 'شمارهٔ موبایل', type: 'tel', autoComplete: 'tel-national', required: true },
   { key: 'email', label: 'ایمیل (اختیاری)', type: 'email', autoComplete: 'email' },
-  { key: 'warehouseCity', label: 'شهر انبار', type: 'text', autoComplete: 'off' },
+  { key: 'warehouseCity', label: 'شهر انبار (اختیاری)', type: 'text', autoComplete: 'off' },
 ] as const;
 const panel = 'rounded-[var(--shop-radius-lg)] border border-[var(--shop-line)] bg-white p-4 sm:p-6';
 
@@ -32,7 +33,10 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
   const { platformSettings, updateContracts, formatPrice, toPersianDigits, setActiveView } = useStore();
   const { success, error } = useToast();
   const [loading, setLoading] = useState(false);
-  const [form, setForm] = useState({ companyName: '', managerName: '', phone: '', email: '', warehouseCity: 'تهران' });
+  const [form, setForm] = useState({ companyName: '', managerName: '', phone: '', email: '', warehouseCity: '' });
+  React.useEffect(() => {
+    if (window.location.hash === '#supplier-form') document.getElementById('supplier-form')?.focus();
+  }, []);
   const [acceptedContract, setAcceptedContract] = useState<ContractRevision | null>(null);
   const [readingContract, setReadingContract] = useState(false);
   const [contractNeedsRefresh, setContractNeedsRefresh] = useState(false);
@@ -92,7 +96,15 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
         accepted_contract_version: contract.version,
       });
       if (!result.success || !result.supplierId) throw new Error('پاسخ ثبت‌نام معتبر نیست.');
-      success('ثبت‌نام انجام شد. برای ورود، کد پیامکی همین شماره را وارد کنید.');
+      try {
+        const sms = await authApi.sendOTP(normalizedPhone);
+        sessionStorage.setItem('supplier:signup-otp', JSON.stringify({
+          mobile: normalizedPhone, until: Date.now() + (sms.expiresIn || 120) * 1000, pending: sms.delivery === 'pending',
+        }));
+        success('ثبت‌نام انجام شد. کد پیامکی را وارد کنید.');
+      } catch {
+        error('حساب ساخته شد. برای ورود، دریافت کد تأیید را بزنید.');
+      }
       openSignIn();
     } catch (cause) {
       if (cause instanceof ApiError && cause.body?.code === 'contract_version_changed') {
@@ -113,19 +125,12 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
 
   return (
     <main id="main-content" dir="rtl" tabIndex={-1} className="central-wrap flex-1 space-y-6 py-6 lg:space-y-8 lg:py-10">
-      <button type="button" onClick={onBack} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-[var(--shop-forest)] hover:bg-[var(--shop-soft)]">
-        <ArrowRight size={17} aria-hidden="true" /> بازگشت به فروشگاه
-      </button>
-      <section className="grid items-center gap-6 rounded-[var(--shop-radius-lg)] bg-[var(--shop-forest)] p-6 text-white sm:p-9 md:grid-cols-[1fr_auto] lg:p-12" aria-labelledby="supplier-heading">
-        <div>
-          <h1 id="supplier-heading" className="text-3xl leading-tight font-black sm:text-5xl">همکاری با تأمین‌کنندگان</h1>
-          <p className="mt-4 max-w-lg text-sm leading-7 text-[#e2ebe4] sm:text-base">محصولاتتان را به کاتالوگ سلرشو اضافه کنید و موجودی، سفارش‌ها و تسویه را از پنل تأمین‌کننده مدیریت کنید.</p>
-          <a href="#supplier-form" className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-xl bg-[var(--shop-gold)] px-5 text-sm font-extrabold text-[var(--shop-ink)] hover:bg-[#f8d88e]">
-            ثبت‌نام تأمین‌کننده <ArrowLeft size={18} aria-hidden="true" />
-          </a>
-        </div>
-        <div className="hidden size-28 place-items-center rounded-3xl border border-white/25 bg-white/10 text-[var(--shop-gold)] md:grid" aria-hidden="true"><Building2 size={52} strokeWidth={1.4} /></div>
-      </section>
+      <PartnerCampaignFrame
+        role="supplier"
+        onBack={onBack}
+        onPrimary={() => document.getElementById('supplier-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+        onSecondary={openSignIn}
+      />
 
       <section className={panel}>
         <h2 className="mb-4 text-lg font-black">مراحل همکاری</h2>
@@ -157,7 +162,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
         </div>
         <section id="supplier-form" tabIndex={-1} className={panel} aria-labelledby="supplier-form-title">
           <h2 id="supplier-form-title" className="text-xl font-black">ثبت‌نام تأمین‌کننده</h2>
-          <p className="mt-2 text-sm leading-7 text-[var(--shop-muted)]">برای ورود به پنل، کد تأیید به همین شمارهٔ موبایل ارسال می‌شود.</p>
+          <p className="mt-2 text-sm leading-7 text-[var(--shop-muted)]">نام برند و شمارهٔ موبایل را وارد کن. بعد از پذیرش قرارداد، کد ورود به همین شماره پیامک می‌شود.</p>
           <form onSubmit={submit} className="mt-5 space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               {fields.map(field => (
@@ -185,7 +190,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
                 onChange={event => setAcceptedContract(event.target.checked ? contract : null)} className="size-4 shrink-0 accent-[var(--shop-forest)]" /> قرارداد تأمین‌کننده را مطالعه کرده‌ام و می‌پذیرم.
             </label>
             <button type="submit" disabled={loading || !contractAccepted} className="central-button w-full disabled:cursor-not-allowed disabled:opacity-60">
-              {loading ? 'در حال ثبت…' : 'ثبت‌نام و ادامه به ورود'}
+              {loading ? 'در حال ساخت حساب…' : 'ثبت‌نام و دریافت کد ورود'}
             </button>
             <button type="button" disabled={loading} onClick={openSignIn}
               className="min-h-11 w-full rounded-xl border border-[var(--shop-line)] text-sm font-bold text-[var(--shop-forest)]">

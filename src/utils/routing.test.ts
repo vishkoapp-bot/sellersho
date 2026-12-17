@@ -57,6 +57,8 @@ test('public account and information routes stay within their URL scope', () => 
 });
 
 test('collaboration landing pages have addresses that survive reload', () => {
+  assert.equal(pathForView('join'), '/join');
+  assert.deepEqual(parsePathname('/join'), { view: 'join' });
   assert.equal(pathForView('supplier_landing'), '/become-supplier');
   assert.equal(pathForView('dropshipper_landing'), '/become-seller');
   assert.deepEqual(parsePathname('/become-supplier'), { view: 'supplier_landing' });

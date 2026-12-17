@@ -65,6 +65,7 @@ export const Footer: React.FC = () => {
           </nav>}
           <nav aria-label="همکاری با سلرشو">
             <h2>همکاری با سلرشو</h2>
+            <a href="/join">شروع همکاری با سلرشو</a>
             <a href={pathForView('supplier_landing')} onClick={event => followStoreLink(event, () => setActiveView('supplier_landing'))}>{text('footer.link_supplier', 'همکاری تأمین‌کننده')}</a>
             <a href={pathForView('dropshipper_landing')} onClick={event => followStoreLink(event, () => setActiveView('dropshipper_landing'))}>{text('footer.link_dropship', 'راه‌اندازی ویترین دراپ‌شیپینگ')}</a>
             <a href={pathForView('warehouse_panel')} onClick={event => followStoreLink(event, () => setActiveView('warehouse_panel'))}>{text('footer.link_warehouse', 'ورود عملیات انبار')}</a>

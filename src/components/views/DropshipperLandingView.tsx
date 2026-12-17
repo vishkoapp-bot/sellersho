@@ -1,7 +1,8 @@
 import { markedUpPrice } from '../../utils/money';
 import React from 'react';
-import { ArrowRight, ArrowLeft, Store, CheckCircle2, ChevronDown } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronDown } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { PartnerCampaignFrame } from './PartnerCampaignFrame';
 
 const steps = [
   ['فروشگاه خود را بسازید', 'با شمارهٔ موبایل ثبت‌نام کنید و نام و نشانی فروشگاه خود را انتخاب کنید.'],
@@ -22,7 +23,7 @@ export const openSellerOnboarding = (setIsSellerModalOpen: (open: boolean) => vo
 };
 
 export const DropshipperLandingView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
-  const { setIsSellerModalOpen, platformSettings, formatPrice, toPersianDigits } = useStore();
+  const { setIsSellerModalOpen, setActiveView, platformSettings, formatPrice, toPersianDigits } = useStore();
   const start = () => openSellerOnboarding(setIsSellerModalOpen);
   const price = markedUpPrice(1200000, platformSettings.platformPct ?? 0);
   const profit = 200000;
@@ -31,19 +32,12 @@ export const DropshipperLandingView: React.FC<{ onBack: () => void }> = ({ onBac
 
   return (
     <main id="main-content" dir="rtl" tabIndex={-1} className="central-wrap flex-1 space-y-6 py-6 lg:space-y-8 lg:py-10">
-      <button type="button" onClick={onBack} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-[var(--shop-forest)] hover:bg-[var(--shop-soft)]">
-        <ArrowRight size={17} aria-hidden="true" /> بازگشت به فروشگاه
-      </button>
-      <section className="grid items-center gap-6 rounded-[var(--shop-radius-lg)] bg-[var(--shop-forest)] p-6 text-white sm:p-9 md:grid-cols-[1fr_auto] lg:p-12" aria-labelledby="seller-heading">
-        <div>
-          <h1 id="seller-heading" className="text-3xl leading-tight font-black sm:text-5xl">فروشگاه خودتان، بدون خرید موجودی اولیه</h1>
-          <p className="mt-4 max-w-xl text-sm leading-7 text-[#e2ebe4] sm:text-base">محصولات تأمین‌کنندگان را در ویترین اختصاصی خود عرضه کنید. کاتالوگ، سفارش‌ها و درآمد فروشگاه در پنل فروشنده در دسترس‌اند.</p>
-          <button type="button" onClick={start} className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-xl bg-[var(--shop-gold)] px-5 text-sm font-extrabold text-[var(--shop-ink)] hover:bg-[#f8d88e]">
-            ساخت فروشگاه <ArrowLeft size={18} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="hidden size-28 place-items-center rounded-3xl border border-white/25 bg-white/10 text-[var(--shop-gold)] md:grid" aria-hidden="true"><Store size={52} strokeWidth={1.4} /></div>
-      </section>
+      <PartnerCampaignFrame
+        role="dropshipper"
+        onBack={onBack}
+        onPrimary={start}
+        onSecondary={() => setActiveView('seller_dashboard')}
+      />
 
       <section className={panel}>
         <h2 className="mb-4 text-lg font-black">مراحل شروع فروش</h2>
@@ -107,7 +101,10 @@ export const DropshipperLandingView: React.FC<{ onBack: () => void }> = ({ onBac
           ))}
         </div>
       </section>
-      <button type="button" onClick={start} className="central-button w-full sm:w-auto">ثبت‌نام و ساخت فروشگاه <ArrowLeft size={18} aria-hidden="true" /></button>
+      <div className="flex flex-col gap-3 rounded-2xl border border-[var(--shop-line)] bg-[var(--shop-soft)] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+        <div><strong className="block text-sm font-black text-[var(--shop-forest)]">آماده‌ای اولین ویترینت را بسازی؟</strong><span className="mt-1 block text-xs leading-6 text-[var(--shop-muted)]">با کد پیامکی وارد شو و نشانی فروشگاهت را انتخاب کن.</span></div>
+        <button type="button" onClick={start} className="central-button w-full shrink-0 sm:w-auto">شروع ساخت فروشگاه <ArrowLeft size={18} aria-hidden="true" /></button>
+      </div>
     </main>
   );
 };

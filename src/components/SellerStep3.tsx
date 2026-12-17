@@ -17,7 +17,7 @@ export const SellerStep3: React.FC<SellerStep3Props> = ({ createdStore }) => {
         فروشگاه {createdStore.name} با موفقیت ساخته شد!
       </h4>
       <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-        ویترین شما فعال شد. هم‌اکنون می‌توانید وارد ویترین اختصاصی خود شوید یا لینک زیر را برای خریداران ارسال کنید:
+        از کاتالوگ پنل، اولین کالاها را انتخاب کنید. بعد از بررسی قیمت‌ها، این نشانی را با مشتریان خود به اشتراک بگذارید.
       </p>
       <div className="select-all break-all rounded-xl bg-[var(--shop-bg,#f8f6ef)] p-3 font-mono text-sm text-[var(--shop-forest,#164638)]" dir="ltr">
         {storePublicUrl(createdStore.slug)}

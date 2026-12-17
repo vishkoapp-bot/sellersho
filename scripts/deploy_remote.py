@@ -632,7 +632,8 @@ if ssl:
         previous_edge_env = dict(v.split('=', 1) for v in inspect(previous_edge[0])['Config']['Env'])
     edge_env = edge_environment(primary_host, previous_edge_env)
     runtime['services']['edge'] = {'environment': edge_env}
-    run('docker', 'pull', EDGE_IMAGE)
+    # build_edge_config runs the digest-pinned image. Docker pulls it if
+    # missing, so a registry outage need not block an already cached release.
     build_edge_config(edge_env)
     compose_files.append(root / 'docker-compose.ssl.yml')
     # OBS-01 deploy-fix: the metrics-ports file MUST come after ssl.yml —

@@ -39,21 +39,25 @@ func team04TestDB(t *testing.T) *sql.DB {
 func team04Seed(t *testing.T, db *sql.DB) {
 	t.Helper()
 
-	// Retain any migrated catalog trigram indexes when rebuilding products.
+	// This fixture rebuilds both tables in the shared disposable DB. Preserve
+	// the real migrated definitions so later catalog tests still check the
+	// migration, and a missing index is never manufactured by the fixture.
 	rows, err := db.Query(`SELECT pg_get_indexdef(indexrelid) FROM pg_index
-		WHERE indrelid = to_regclass('products')
-		  AND indexrelid IN (to_regclass('idx_products_title_trgm'), to_regclass('idx_products_description_trgm'))`)
+		WHERE (indrelid = to_regclass('products')
+		  AND indexrelid IN (to_regclass('idx_products_title_trgm'), to_regclass('idx_products_description_trgm')))
+		   OR (indrelid = to_regclass('dk_category_brands')
+		  AND indexrelid = to_regclass('dk_category_brands_lookup_idx'))`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	var trigramIndexes []string
+	var migratedIndexes []string
 	for rows.Next() {
 		var definition string
 		if err := rows.Scan(&definition); err != nil {
 			t.Fatal(err)
 		}
-		trigramIndexes = append(trigramIndexes, definition)
+		migratedIndexes = append(migratedIndexes, definition)
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
@@ -163,7 +167,7 @@ func team04Seed(t *testing.T, db *sql.DB) {
 		// unaffected.
 		`INSERT INTO suppliers (id, name) VALUES ('sup-ali',''),('sup-filimo',''),('sup-khanoumi',''),('sup-technolife','') ON CONFLICT (id) DO NOTHING`,
 	}
-	for _, q := range append(ddl, trigramIndexes...) {
+	for _, q := range append(ddl, migratedIndexes...) {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("DDL failed (%q): %v", q, err)
 		}

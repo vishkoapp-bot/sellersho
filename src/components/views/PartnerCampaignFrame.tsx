@@ -1,7 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import React, { useEffect, useRef, type ReactNode } from 'react';
 import { ArrowLeft, ChevronDown, PackageOpen, ShoppingBag, Store } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
-import { headForView, setDocumentHead } from '../../seo/seo';
 import { partnerArt } from '../../seo/partnerPages';
 import { partnerLink } from '../../utils/partnerLinks';
 
@@ -93,13 +91,11 @@ export function PartnerQuestions({ questions, children }: {questions: string[][]
   </section>;
 }
 
-export function JoinView() {
-  const { currentUser, isSessionReady } = useAuth();
-  const [role, setRole] = useState<Role>('seller');
-  const current = paths[role];
-  const destination = (key: Role) => isSessionReady && currentUser?.capabilities?.includes(key)
-    ? paths[key].panel : partnerLink(paths[key].start, location.search);
-  useEffect(() => { setDocumentHead(headForView('join')); }, []);
+// Shared by the build-time guest document and the interactive campaign.
+export function JoinContent({ roles = [], search = '' }: { roles?: readonly string[]; search?: string }) {
+  const choices = ['seller', 'supplier'] as const;
+  const destination = (key: Role) => roles.includes(key)
+    ? paths[key].panel : partnerLink(paths[key].start, search);
   return <div dir="rtl" className="partner-campaign">
     <CampaignHeader />
     <main id="main-content" tabIndex={-1}>
@@ -110,9 +106,9 @@ export function JoinView() {
             <h1>از انبار تا <em>ویترین</em></h1>
             <p>بدون خرید عمده، فروشگاه آنلاین خودت را بساز. اگر تولیدکننده یا عمده‌فروشی، کالایت را به فروشندگان سلرشو معرفی کن.</p>
             <div className="partner-actions">
-              {(['seller', 'supplier'] as const).map(key => {
+              {choices.map(key => {
                 const { name, icon: Icon } = paths[key];
-                const member = isSessionReady && currentUser?.capabilities?.includes(key);
+                const member = roles.includes(key);
                 return <a className={key === 'seller' ? 'partner-cta' : 'partner-cta partner-cta--alt'}
                   key={key} href={destination(key)}>
                   <Icon size={19}/>{member ? 'ورود به پنل ' : 'ثبت‌نام '}{name}<ArrowLeft size={17}/>
@@ -127,19 +123,23 @@ export function JoinView() {
         <section className="partner-block partner-guide" aria-labelledby="partner-choose">
           <div className="partner-heading">
             <h2 id="partner-choose">کدام مسیر برای توست؟</h2>
-            <div role="group" aria-label="مقایسهٔ مسیرهای همکاری" className="partner-switch">
-              {(['seller', 'supplier'] as const).map(key => <button key={key} type="button" aria-pressed={key === role}
-                onClick={() => setRole(key)}>{paths[key].intent}</button>)}
+            <div role="radiogroup" aria-label="مقایسهٔ مسیرهای همکاری" className="partner-switch">
+              {choices.map(role => <label key={role}>
+                <input type="radio" name="partner-role" value={role} defaultChecked={role === 'seller'}
+                  aria-controls={`guide-${role}`} />
+                <span>{paths[role].intent}</span>
+              </label>)}
             </div>
           </div>
-          <div aria-live="polite">
+          {choices.map(role => <div key={role} id={`guide-${role}`} role="region" aria-label={paths[role].intent}>
+            <h3 className="partner-guide-fallback">{paths[role].intent}</h3>
             <CampaignSteps role={role} action={<div className="partner-guide-links">
               <a className="partner-cta" href={destination(role)}>
-                {currentUser?.capabilities?.includes(role) ? 'ورود به پنل ' : 'ثبت‌نام '}{current.name}<ArrowLeft size={17}/>
+                {roles.includes(role) ? 'ورود به پنل ' : 'ثبت‌نام '}{paths[role].name}<ArrowLeft size={17}/>
               </a>
-              <a className="partner-link" href={partnerLink(current.link, location.search)}>{current.more}</a>
+              <a className="partner-link" href={partnerLink(paths[role].link, search)}>{paths[role].more}</a>
             </div>} />
-          </div>
+          </div>)}
         </section>
         <PartnerQuestions questions={[
           ['برای شروع فروش باید کالا بخرم؟', 'برای دراپ‌شیپینگ نیازی به خرید و نگهداری موجودی نداری. قیمت و ظرفیت پلن‌های فروشگاه را در صفحهٔ دراپ‌شیپر ببین.'],
@@ -149,8 +149,8 @@ export function JoinView() {
       </div>
     </main>
     <footer className="partner-foot"><div className="partner-wrap">
-      <a href={partnerLink('/become-seller', location.search)}>ساخت فروشگاه <ArrowLeft size={17}/></a>
-      <a href={partnerLink('/become-supplier', location.search)}>عرضهٔ کالا <ArrowLeft size={17}/></a>
+      <a href={partnerLink('/become-seller', search)}>ساخت فروشگاه <ArrowLeft size={17}/></a>
+      <a href={partnerLink('/become-supplier', search)}>عرضهٔ کالا <ArrowLeft size={17}/></a>
     </div></footer>
   </div>;
 }

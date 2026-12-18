@@ -8,6 +8,15 @@ test('store domain resolution is only needed for a DNS hostname', () => {
   for (const host of ['shop.example.com', 'xn--mgbh0fb.example']) assert.equal(shouldLookupStoreDomain(host), true);
 });
 
+test('campaign entry on the primary site skips tenant lookup without bypassing other hosts', () => {
+  for (const host of ['sellersho.com', 'SELLERSHO.COM', 'sellersho.com.']) {
+    assert.equal(shouldLookupStoreDomain(host), false, host);
+  }
+  for (const host of ['shop.sellersho.com', 'other-sellersho.com', 'sellersho.com.example', 'seller.example']) {
+    assert.equal(shouldLookupStoreDomain(host), true, host);
+  }
+});
+
 test('panel routes resolve to their guarded views and preserve seller tab deep links', () => {
   const overview = { view: 'seller_dashboard', sellerTab: 'overview' };
   assert.deepEqual(parsePathname('/seller'), overview);

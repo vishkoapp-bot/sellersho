@@ -33,10 +33,16 @@ for (const member of [false, true]) {
       await page.waitForSelector(member ? '.partner-actions [href="/supplier"]' : '.partner-actions [href="/become-seller#start"]');
       const actions = await page.$$eval('.partner-actions a', links => links.map(link => link.getAttribute('href')));
       assert.deepEqual(actions, member ? ['/seller', '/supplier'] : ['/become-seller#start', '/become-supplier#supplier-form']);
-      await clickText(page, 'کالا برای عرضه دارم');
-      await waitText(page, 'اولین کالا را پیشنهاد بده');
-      assert.equal(await page.$eval('.partner-guide-links .partner-cta', a => a.getAttribute('href')),
+      await page.waitForSelector('#guide-seller', { visible: true });
+      await page.click('.partner-switch input[value=supplier]');
+      await page.waitForSelector('#guide-seller', { hidden: true });
+      await page.waitForSelector('#guide-supplier', { visible: true });
+      assert.equal(await page.$eval('#guide-supplier .partner-cta', a => a.getAttribute('href')),
         member ? '/supplier' : '/become-supplier#supplier-form');
+      await page.focus('.partner-switch input[value=supplier]');
+      await page.keyboard.press('ArrowUp');
+      await page.waitForSelector('#guide-seller', { visible: true });
+      await page.waitForSelector('#guide-supplier', { hidden: true });
       await checkLayout(page, member ? 'member' : 'visitor');
     }));
 }

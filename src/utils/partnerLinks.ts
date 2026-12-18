@@ -15,3 +15,16 @@ export function partnerLink(path: string, search: string) {
   }
   return route + (tags.size ? '?' + tags : '') + (anchor ? '#' + anchor : '');
 }
+
+// A fast click on the pre-rendered links can precede their personalization.
+// Only recover allowed tags from our own /join page on an untagged signup.
+export function earlyPartnerLink(target: Pick<Location, 'origin' | 'pathname' | 'search' | 'hash'>, referrer: string) {
+  if (!referrer || target.search || !['/become-seller', '/become-supplier'].includes(target.pathname)) return;
+  try {
+    const from = new URL(referrer);
+    if (from.origin !== target.origin || !/^\/join\/?$/.test(from.pathname)) return;
+    const path = target.pathname + target.hash;
+    const tagged = partnerLink(path, from.search);
+    if (tagged !== path) return tagged;
+  } catch { /* Missing or unusable referrers carry no attribution. */ }
+}

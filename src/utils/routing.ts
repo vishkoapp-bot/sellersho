@@ -11,6 +11,7 @@
 // it in a browser before claiming live DOM parity.
 
 import { RESERVED_SLUGS } from './validators';
+import { PLATFORM_HOSTNAME } from './platformHost';
 import type { StaticPageKey } from '../context/storeContextTypes';
 
 export { RESERVED_SLUGS };
@@ -310,6 +311,8 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
 }
 
 export function shouldLookupStoreDomain(hostname: string): boolean {
+  // Avoid blocking first paint on a tenant request on the primary site.
+  if (hostname.toLowerCase().replace(/\.$/, '') === PLATFORM_HOSTNAME) return false;
   // The domain registry cannot bind a store to an IP literal or a bare hostname.
   return hostname.includes('.') && !hostname.startsWith('[') && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname);
 }

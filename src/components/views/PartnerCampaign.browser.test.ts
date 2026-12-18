@@ -111,6 +111,9 @@ for (const width of [360, 1280]) {
       assert.deepEqual(await page.evaluate(() => [location.search, location.hash, document.activeElement?.id]),
         ['?campaign-signup&campaign-offers=empty', '#plans', 'plans']);
       assert.equal(await page.$('[role="dialog"] input[type="tel"]'), null);
+      await page.keyboard.press('Tab');
+      assert.ok(await page.evaluate(() => document.activeElement?.matches('#plans .partner-cta')),
+        'the first Tab from the linked plans must reach the seller signup button');
       await checkIndependentEntry(page);
     }));
 }

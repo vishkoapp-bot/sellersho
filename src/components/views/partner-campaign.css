@@ -249,6 +249,17 @@
 .partner-block dl > div + div { border-top: 1px solid var(--partner-rule); }
 .partner-block dd { font-weight: 850; font-variant-numeric: tabular-nums; }
 .partner-block dl > div:last-child { color: var(--partner-copper); }
+/* Keep the fragment's focus marker at its heading, clear of the prices along both edges. */
+.partner-campaign #plans:focus-visible { outline: none; }
+.partner-campaign #plans:focus-visible > h2 { position: relative; }
+.partner-campaign #plans:focus-visible > h2::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: -.4em;
+  inline-size: 1.75em;
+  border-block-start: 3px solid var(--partner-copper);
+}
 .partner-plans {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +13,8 @@ import (
 	"github.com/drup/platform/internal/testdb"
 )
 
-func TestAdminHomepageChangesReachPublicFeed(t *testing.T) {
+func homepageSectionsFixture(t *testing.T) *sql.DB {
+	t.Helper()
 	db, err := testdb.Open(t, os.Getenv("SELLERSHO_TEST_DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
@@ -21,9 +23,24 @@ func TestAdminHomepageChangesReachPublicFeed(t *testing.T) {
 	_, err = db.Exec(`CREATE TEMP TABLE homepage_sections (
 		id text PRIMARY KEY, section_type text NOT NULL, title text,
 		config jsonb NOT NULL DEFAULT '{}', sort_order int NOT NULL,
-		is_active boolean NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
+		is_active boolean NOT NULL, starts_at timestamptz, ends_at timestamptz,
+		updated_at timestamptz NOT NULL DEFAULT now()
 	);
-	INSERT INTO homepage_sections (id, section_type, title, sort_order, is_active) VALUES
+	CREATE TEMP TABLE homepage_section_history (
+		id uuid PRIMARY KEY DEFAULT gen_random_uuid(), section_id text NOT NULL,
+		action text NOT NULL, section_type text, title text, config jsonb,
+		sort_order int, is_active boolean, starts_at timestamptz, ends_at timestamptz,
+		changed_by text, changed_at timestamptz NOT NULL DEFAULT now()
+	);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func TestAdminHomepageChangesReachPublicFeed(t *testing.T) {
+	db := homepageSectionsFixture(t)
+	_, err := db.Exec(`INSERT INTO homepage_sections (id, section_type, title, sort_order, is_active) VALUES
 		('promo', 'promo_banner', 'پیشنهاد قبلی', 10, true),
 		('stores', 'store_carousel', 'فروشندگان', 20, true);`)
 	if err != nil {
@@ -105,24 +122,8 @@ func TestAdminHomepageChangesReachPublicFeed(t *testing.T) {
 }
 
 func TestAdminHomepageSectionHistoryIsDurableAndPaginated(t *testing.T) {
-	db, err := testdb.Open(t, os.Getenv("SELLERSHO_TEST_DATABASE_URL"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`CREATE TEMP TABLE homepage_sections (
-		id text PRIMARY KEY, section_type text NOT NULL, title text,
-		config jsonb NOT NULL DEFAULT '{}', sort_order int NOT NULL,
-		is_active boolean NOT NULL, starts_at timestamptz, ends_at timestamptz,
-		updated_at timestamptz NOT NULL DEFAULT now()
-	);
-	CREATE TEMP TABLE homepage_section_history (
-		id uuid PRIMARY KEY DEFAULT gen_random_uuid(), section_id text NOT NULL,
-		action text NOT NULL, section_type text, title text, config jsonb,
-		sort_order int, is_active boolean, starts_at timestamptz, ends_at timestamptz,
-		changed_by text, changed_at timestamptz NOT NULL DEFAULT now()
-	);
-	INSERT INTO homepage_sections (id, section_type, title, sort_order, is_active)
+	db := homepageSectionsFixture(t)
+	_, err := db.Exec(`INSERT INTO homepage_sections (id, section_type, title, sort_order, is_active)
 	VALUES ('section-a', 'promo_banner', 'اولیه', 10, true);`)
 	if err != nil {
 		t.Fatal(err)

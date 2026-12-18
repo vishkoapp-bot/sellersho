@@ -424,7 +424,7 @@ func tapinTestSetup(t *testing.T) *tapinRepos {
 		`CREATE TABLE supplier_shipment_audit_logs (id TEXT PRIMARY KEY, shipment_id TEXT, actor_user_id TEXT, action TEXT, payload JSONB, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), timestamp TIMESTAMPTZ DEFAULT now() )`,
 		`INSERT INTO stores (id,name,slug,owner_type,panel_config,seller_deals_widget_config) VALUES ('store-central','مرکزی','central','central','{}'::jsonb,'null'::jsonb)`,
 		// sup-tapin: Tapin-connected. sup-plain: not connected.
-		`INSERT INTO suppliers (id, owner_user_id, approval_status, tapin_shop_id, tapin_token) VALUES ('sup-tapin','owner-tapin','approved','9b2f6d10-3f6d-4c1a-9c8a-2b7d11111111','test-token-tapin'), ('sup-plain','owner-plain','approved',NULL,NULL)`,
+		`INSERT INTO suppliers (id, owner_user_id, approval_status, tapin_shop_id, tapin_token) VALUES ('sup-tapin','owner-tapin','approved','9b2f6d10-3f6d-4c1a-9c8a-2b7d11111111','jwt fixture-post-token'), ('sup-plain','owner-plain','approved',NULL,NULL)`,
 		`INSERT INTO supplier_shipping_methods (owner_user_id, method, status) VALUES ('owner-tapin','direct','enabled'), ('owner-tapin','warehouse','enabled'), ('owner-plain','direct','enabled'), ('owner-plain','warehouse','enabled')`,
 		`INSERT INTO warehouses (id, name, province_name, city_name) VALUES ('wh-central','انبار مرکزی تهران','تهران','تهران')`,
 		// sup-tapin's default warehouse sits in Tehran (province 1, city 1).
@@ -667,8 +667,8 @@ func TestTapinQuoteIntraCityAndSubKgPadding(t *testing.T) {
 	}
 }
 
-// Fail-closed: an envelope failure on a connected leg fails the whole
-// quote with the upstream message — the formula is never substituted.
+// Fail closed with the public explanation for status 332. Never expose the
+// upstream response or substitute a formula for the failed provider quote.
 func TestTapinQuoteEnvelopeFailureFailsClosed(t *testing.T) {
 	rp := tapinTestSetup(t)
 	mock := newTapinMock(t)
@@ -678,8 +678,14 @@ func TestTapinQuoteEnvelopeFailureFailsClosed(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("quote status = %d, want 400 (%s)", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "توکن مورد نظر یافت نشد.") {
-		t.Fatalf("body must carry the upstream message verbatim: %s", rec.Body.String())
+	var failure struct {
+		Error      string `json:"error"`
+		TapinError bool   `json:"tapinError"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &failure); err != nil || !failure.TapinError ||
+		failure.Error != "توکن تاپین این فروشگاه معتبر نیست؛ توکن را دوباره ذخیره کنید." ||
+		strings.Contains(rec.Body.String(), "توکن مورد نظر یافت نشد.") {
+		t.Fatal("expected only the safe explanation for an invalid provider credential")
 	}
 	if strings.Contains(rec.Body.String(), "quoteId") {
 		t.Fatalf("a failed quote must not return a quote: %s", rec.Body.String())
@@ -969,7 +975,7 @@ func TestTapinPostRegistrationStoresProviderOrderIDAndReturnsLabel(t *testing.T)
 		t.Fatalf("Post label status=%d content type=%q body=%q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
 	}
 	calls := mock.calls("/api/v2/public/order/post/detail/label/")
-	if len(calls) != 1 || calls[0]["shop_id"] != "tapin-shop" {
+	if len(calls) != 1 || calls[0]["shop_id"] != "9b2f6d10-3f6d-4c1a-9c8a-2b7d11111111" {
 		t.Fatalf("Post label request = %#v", calls)
 	}
 	orders, _ := calls[0]["orders"].([]any)

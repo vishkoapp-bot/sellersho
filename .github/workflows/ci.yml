@@ -179,7 +179,10 @@ jobs:
             # surface.  Keep each database-shaping population in its own
             # disposable schema; otherwise an earlier fixture can make a
             # later global aggregate fail closed for the wrong reason.
-            migrated_store_contract='^(TestSupplierOperationalTrackingRequiresActiveBusiness|TestT01SellerAnalyticsWindowConsistency|TestOrderTrackingReceiptScope)$'
+            # The cache and dispatch checks also require the real products
+            # invalidation trigger and supplier_shipments registration snapshot.
+            # Legacy fixtures rebuild both tables and discard those migrations.
+            migrated_store_contract='^(TestSupplierOperationalTrackingRequiresActiveBusiness|TestT01SellerAnalyticsWindowConsistency|TestOrderTrackingReceiptScope|TestPublicCatalogCacheFreshness|TestSupplierShipmentProgressReportsOnlyScopedSavedDispatch)$'
             treasury_suite='^(TestFIN009Treasury|TestFIN011Treasury|TestTreasury|TestFinanceTreasuryDoesNotOmitUnreadSellerLiabilities)'
             suspension_suite='^TestSupplierSuspension'
             result=0

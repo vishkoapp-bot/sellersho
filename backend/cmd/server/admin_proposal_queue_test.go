@@ -189,10 +189,10 @@ func TestProposalCorrectionAndPublicationKeepExactSupplierProduct(t *testing.T) 
 func TestAdminActiveCatalogReturnsSupplierNamesForPublishedProducts(t *testing.T) {
 	db := supplierFlowDB(t)
 	fixture := supplierFlowSeed(t, db)
-	const centralProductID = "central-imported-catalog-item"
+	centralProductID := "central-" + fixture.product
 	if _, err := db.Exec(`
-		INSERT INTO products(id,title,slug,category_slug,original_price,supplier_base_cost,platform_margin,stock,is_active)
-		VALUES($1,'کالای واردشدهٔ فروشگاه مرکزی',$1,'test',199900,199900,0,0,TRUE)
+		INSERT INTO products(id,title,slug,original_price,supplier_base_cost,platform_margin,stock,is_active)
+		VALUES($1,'کالای واردشدهٔ فروشگاه مرکزی',$1,199900,199900,0,0,TRUE)
 	`, centralProductID); err != nil {
 		t.Fatal(err)
 	}

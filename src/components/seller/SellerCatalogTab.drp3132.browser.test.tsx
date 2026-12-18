@@ -134,6 +134,124 @@ async function reloadFixture(page: Page) {
   await waitForCatalog(page);
 }
 
+const topicQuery = 'input[aria-label="جست‌وجوی نیچ و دسته‌بندی"]';
+const topicButton = (title: string) => `button[aria-label="انتخاب موضوع ${title}"]`;
+const topicStock = async (page: Page) => page.$$eval('section[aria-labelledby="seller-niche-products"] h4',
+  rows => rows.map(row => row.textContent?.trim()));
+
+test('seller can find a nested category, keep the old niche, and reload a shared topic on mobile', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics', 360, async page => {
+    await waitForCatalog(page);
+    assert.ok(await page.$(topicQuery), 'catalogue needs a search covering the active category tree');
+    const inputOffset = () => page.$eval(topicQuery, input =>
+      input.getBoundingClientRect().top - input.closest('section')!.getBoundingClientRect().top);
+    const beforeSearch = await inputOffset();
+    await fillInput(page, topicQuery, 'غذاي گربه');
+    const select = topicButton('غذای گربه');
+    await page.waitForSelector(select, { visible: true });
+    assert.equal(await inputOffset(), beforeSearch, 'the input must not jump when the first results appear');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.click(select);
+    await waitForSettings(page, 1);
+    assert.deepEqual((await calls(page)).settingsPuts, [{ slug, config: { selectedNicheIds: ['niche-smartwatch', 'category:food'] } }]);
+    await reloadFixture(page);
+    await waitShowcaseRow(page, 'غذای خشک گربه');
+    assert.deepEqual(await topicStock(page), ['غذای خشک گربه']);
+    await clickNiche(page, audio);
+    await waitForSettings(page, 1);
+    assert.deepEqual((await calls(page)).settingsPuts[0].config.selectedNicheIds, ['niche-smartwatch', 'category:food', 'niche-audio']);
+    assert.deepEqual((await calls(page)).productsPuts, []);
+  }));
+
+test('items outside the chosen topics are still browsable past the first ten rows', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics&full-catalog', 390, async page => {
+    await waitForCatalog(page);
+    await openExtras(page);
+    const rows = '#seller-extra-catalog button[aria-label^="تنظیم سود "]';
+    assert.equal((await page.$$(rows)).length, 10);
+    const more = '#seller-extra-catalog button[aria-label="نمایش کالاهای بیشتر"]';
+    assert.ok(await page.$(more), 'the rest of the assortment must be reachable');
+    await page.click(more);
+    await page.waitForFunction(selector => document.querySelectorAll(selector).length > 10, {}, rows);
+    await page.click(more);
+    assert.equal((await page.$$(rows)).length, 24);
+    assert.equal(await page.$(more), null);
+    await searchExtras(page, 'کوهنوردی');
+    assert.equal((await page.$$(rows)).length, 1);
+    assert.deepEqual((await calls(page)).productsPuts, []);
+  }));
+
+test('category topics include descendants even with a separate product niche, without unrelated smartwatch matches', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics', 900, async page => {
+    await waitForCatalog(page);
+    assert.deepEqual(await topicStock(page), [], 'unmapped items must not all appear under watches');
+    await clickText(page, 'دسته‌بندی‌ها');
+    await page.click('button[aria-label="زیردسته‌های حیوانات خانگی"]');
+    await page.click(topicButton('لوازم گربه'));
+    await waitForSettings(page, 1);
+    assert.deepEqual(await topicStock(page), ['غذای خشک گربه', 'ظرف آب گربه']);
+    await openExtras(page);
+    await searchExtras(page, 'گربه');
+    assert.deepEqual(await page.$$eval('#seller-extra-catalog h4', els => els.filter(el => el.textContent?.includes('گربه'))), []);
+    await searchExtras(page, 'کوهنوردی');
+    await waitShowcaseRow(page, 'کولهٔ کوهنوردی');
+    await fillInput(page, topicQuery, 'ظرف آب');
+    await page.waitForFunction(() => document.querySelectorAll('button[aria-label="انتخاب موضوع ظرف آب"]').length === 2);
+    const matches = await page.$$eval(topicButton('ظرف آب'), rows => rows.map(el => el.textContent));
+    assert.ok(matches.some(match => match?.includes('حیوانات خانگی')) && matches.some(match => match?.includes('ورزش و سفر')));
+  }));
+
+test('an unavailable live taxonomy never exposes historical choices for saving and can be retried', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=live-taxonomy&fail-niches', 390, async page => {
+    await waitText(page, 'کالاهای نیچ‌های تو');
+    assert.equal(await page.evaluate(title => document.body.innerText.includes(title), powerbank), false);
+    await clickText(page, 'دریافت دوبارهٔ موضوع‌ها');
+    await waitForCatalog(page);
+    await clickNiche(page, audio);
+    await waitForSettings(page, 1);
+    assert.deepEqual((await calls(page)).settingsPuts[0].config.selectedNicheIds, ['niche-smartwatch', 'niche-headphone']);
+  }));
+
+test('an unavailable branch list is retryable without writing a partial selection', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics&fail-topics', 390, async page => {
+    await waitText(page, 'دریافت دوبارهٔ موضوع‌ها');
+    assert.equal(await page.$(topicQuery), null);
+    await clickText(page, 'دریافت دوبارهٔ موضوع‌ها');
+    await waitForCatalog(page);
+    await fillInput(page, topicQuery, 'لوازم گربه');
+    await page.click(topicButton('لوازم گربه'));
+    await waitForSettings(page, 1);
+    assert.deepEqual((await calls(page)).settingsPuts[0].config.selectedNicheIds, ['niche-smartwatch', 'category:cats']);
+  }));
+
+test('an account at its limit can browse all branches but cannot save an extra topic', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics&full-plan', 390, async page => {
+    await waitForCatalog(page);
+    await fillInput(page, topicQuery, 'غذای گربه');
+    await page.click(topicButton('غذای گربه'));
+    await waitText(page, 'ظرفیت نیچ‌های حسابت تکمیل شده');
+    assert.equal(await page.$eval(topicButton('غذای گربه'), node => node.getAttribute('aria-pressed')), 'false');
+    assert.deepEqual((await calls(page)).settingsPuts, []);
+  }));
+
+test('a topic chosen from categories never offers bulk pricing for an unrelated niche', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics', 390, async page => {
+    await waitForCatalog(page);
+    await fillInput(page, topicQuery, 'لوازم گربه');
+    await page.click(topicButton('لوازم گربه'));
+    await waitForSettings(page, 1);
+    const modal = 'dialog[aria-labelledby="seller-profit-title"]';
+    await page.click('button[aria-label="تنظیم سود غذای خشک گربه"]');
+    await page.waitForSelector(modal, { visible: true, timeout: 5000 });
+    const text = await page.$eval(modal, dialog => dialog.textContent ?? '');
+    assert.ok(!text.includes(smartwatch) && !text.includes('اعمال روی کالاهای سادهٔ نیچ'));
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(modal, { hidden: true });
+    await page.click('button[aria-label="تنظیم سود ظرف آب گربه"]');
+    await page.waitForSelector(modal, { visible: true });
+    assert.ok((await page.$eval(modal, dialog => dialog.textContent ?? '')).includes(audio));
+  }));
+
 test('DRP-31 saves the audio chip immediately without a products PUT', () =>
   withCatalog('picker', async page => {
     await clickNiche(page, audio);

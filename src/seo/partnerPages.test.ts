@@ -34,6 +34,23 @@ test('social previews describe each recruitment path and never rewrite the neutr
   assert.ok(!headForView('seller_storefront', { storeName: 'فروشگاه نمونه' }).partnerPage);
 });
 
+test('the campaign logo and the visible shop link still open the shopping home without JavaScript', () => {
+  const index = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+  const doc = partnerDocuments(index).find(doc => doc.fileName === 'campaign-join.html')!.source;
+  assert.match(doc, /class="partner-brand" href="\/\?shop=1"/);
+  assert.match(doc, /href="\/\?shop=1">فروشگاه<\/a>/);
+});
+
+test('a fast click on the platform root keeps only allowed campaign attribution', () => {
+  const entry = new URL('https://sellersho.com/become-seller#start');
+  assert.equal(earlyPartnerLink(entry, 'https://sellersho.com/?utm_source=launch&utm_medium=social'),
+    '/become-seller?utm_source=launch&utm_medium=social#start');
+  for (const source of ['https://sellersho.com/?shop=1&utm_source=test', 'https://sellersho.com/?category=pet&utm_source=test', 'https://example.test/?utm_source=test']) {
+    assert.equal(earlyPartnerLink(entry, source), undefined);
+  }
+  assert.equal(earlyPartnerLink(new URL('https://tenant.example/become-seller'), 'https://tenant.example/?utm_source=a'), undefined);
+});
+
 test('only campaign tags and a valid seller invitation survive a public campaign link', () => {
   const source = '?utm_source=social&utm_campaign=آغاز&utm_medium=story&utm_content=v3&invite=drup-ABCD&token=discard&next=/admin';
   const seller = new URL(partnerLink('/become-seller#start', source), 'https://example.test');

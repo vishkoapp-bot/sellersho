@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Package, Search } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { getCentralDealCandidates, getCentralDeals } from '../../utils/centralDeals';
+import { hasCategoryTopic } from '../../data/sellerTopics';
+import { useSellerTopics } from './useSellerTopics';
 import { SupplierEmptyState } from '../supplier/SupplierResourceState';
 
 const filterModes = [
@@ -13,14 +15,15 @@ const actionClass = 'min-h-11 rounded-xl border px-3 py-2 text-sm font-bold hove
 const neutralAction = ' border-slate-200 bg-white text-slate-700';
 
 export function SellerCentralDeals() {
-  const { currentStore, products, updateCentralDealsFilter, formatPrice, toPersianDigits } = useStore();
+  const { currentStore, products, niches, updateCentralDealsFilter, formatPrice, toPersianDigits } = useStore();
   const [search, setSearch] = useState('');
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [limit, setLimit] = useState(12);
   const mode = currentStore.centralDealsFilter || 'my_niches';
   const ids = currentStore.centralDealsProductIds || [];
   const candidates = getCentralDealCandidates(products);
-  const preview = getCentralDeals(products, currentStore);
+  const { topics } = useSellerTopics(niches, mode === 'my_niches' && hasCategoryTopic(currentStore.selectedNicheIds));
+  const preview = getCentralDeals(products, currentStore, topics);
   // Live (manual mode): the list is the current candidates PLUS previously
   // picked products that are no longer central deals; those carry a stale
   // badge and are not counted in the preview status line.

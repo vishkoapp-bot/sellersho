@@ -128,6 +128,7 @@ export interface ProductContextType {
   products: Product[];
   categories: Category[];
   niches: Niche[];
+  nichesStatus: 'loading' | 'ready' | 'error';
   catalogLoading: boolean;
   catalogError: string | null;
   // A4: true while the last catalog page fetch 400d on an inverted
@@ -212,6 +213,8 @@ export const ProductProvider: React.FC<{ children: ReactNode; deferCatalog?: boo
   const [backendCatalogProducts, setBackendCatalogProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>(() => isMockMode() ? mockCategories : []);
   const [niches, setNiches] = useState<Niche[]>([]);
+  const [nichesStatus, setNichesStatus] = useState<ProductContextType['nichesStatus']>(isMockMode() ? 'ready' : 'loading');
+  const nicheRequest = useRef(0);
   const [catalogLoading, setCatalogLoading] = useState(!isMockMode());
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [catalogPriceRangeError, setCatalogPriceRangeError] = useState(false);
@@ -434,13 +437,16 @@ export const ProductProvider: React.FC<{ children: ReactNode; deferCatalog?: boo
   };
 
   const fetchNiches = async () => {
+    const request = ++nicheRequest.current;
+    setNichesStatus('loading');
     try {
       const data = await catalogApi.getNiches();
-      if (Array.isArray(data) && data.length > 0) {
-        setNiches(data);
-      }
-    } catch (err: any) {
-      console.warn('Failed to fetch niches:', err.message);
+      if (request !== nicheRequest.current) return;
+      if (!Array.isArray(data)) throw new Error('Invalid niche list');
+      setNiches(data);
+      setNichesStatus('ready');
+    } catch {
+      if (request === nicheRequest.current) setNichesStatus('error');
     }
   };
 
@@ -726,6 +732,7 @@ export const ProductProvider: React.FC<{ children: ReactNode; deferCatalog?: boo
     products,
     categories,
     niches,
+    nichesStatus,
     catalogLoading,
     catalogError,
     catalogPriceRangeError,

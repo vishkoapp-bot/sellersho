@@ -2,6 +2,8 @@ import type { ProductSchema, CatalogProductAttribute } from '../types/productSch
 import { apiRequest } from './apiClient';
 import { sharedPublicRead } from './sharedPublicRead';
 
+export type TopicCategory = Pick<CategoryDto, 'id' | 'title' | 'slug' | 'parentId'>;
+
 export interface CategoryDto {
   id: string;
   title: string;
@@ -232,6 +234,14 @@ export const catalogApi = {
     const roots = sharedPublicRead(() => apiRequest<CategoryDto[]>('/categories?roots=1', { method: 'GET' }), 300_000);
     return (options: { rootsOnly?: boolean } = {}) => options.rootsOnly ? roots() : all();
   })(),
+
+  // Smaller and stricter than the storefront directory. Only read on
+  // account topic screens or when an existing selection uses a branch.
+  getTopicCategories: sharedPublicRead(async () => {
+    const rows = await apiRequest<TopicCategory[]>('/categories?topics=1', { method: 'GET' });
+    if (!Array.isArray(rows)) throw new Error('Invalid topic categories');
+    return rows;
+  }, 60_000),
 
   getNiches: async (categorySlug?: string): Promise<NicheDto[]> => {
     const query = categorySlug ? `?category=${encodeURIComponent(categorySlug)}` : '';

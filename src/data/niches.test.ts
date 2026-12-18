@@ -2,6 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CATEGORY_TO_OFFICIAL_NICHES_MAP, getProductNicheIds } from './niches';
 
+test('unclassified products do not acquire a made-up watch, book or car niche', () => {
+  for (const category of ['food-for-cats', 'supermarket', 'travel', 'tools', '', 'constructor']) {
+    assert.deepEqual(getProductNicheIds({ category, nicheIds: [] }), []);
+  }
+});
+
 // G10: the gold bracelet (prod-1793551155965, «دستبند طلا ۱۸ عیار»,
 // category 'gold-silver', nicheIds []) derived the shared fallback
 // niche-smartwatch because 'gold-silver' was missing from the map —

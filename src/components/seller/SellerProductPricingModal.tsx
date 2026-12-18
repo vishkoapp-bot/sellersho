@@ -8,7 +8,7 @@ import { catalogApi } from '../../services/catalogApi';
 import { mapBackendProduct } from '../../context/ProductContext';
 import { activeProductVariants, resolvePurchase, sellerVariantPreview } from '../../utils/productPurchase';
 import { isMockMode } from '../../services/apiClient';
-import { OFFICIAL_NICHES, getProductNicheIds } from '../../data/niches';
+import { OFFICIAL_NICHES } from '../../data/niches';
 import { roundTo100, resolveBaseCostR, resolvePlatformPct, resolvePricing } from '../../utils/pricingEngine';
 import { Layers, AlertTriangle } from 'lucide-react';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
@@ -18,6 +18,7 @@ const primaryAction = 'inline-flex min-h-11 items-center justify-center rounded-
 
 interface Props {
   product: Product | null;
+  assortment?: Product[];
   hasVariants?: boolean;
   isOpen: boolean;
   onClose: () => void;
@@ -26,14 +27,16 @@ interface Props {
 
 interface ModalContentProps {
   product: Product;
+  assortment?: Product[];
   hasVariants?: boolean;
   onClose: () => void;
   effectiveMargins?: ReadonlyMap<string, SellerVariantEffectiveMargin>;
 }
 
-const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product, onClose, effectiveMargins, hasVariants }) => {
+const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product, assortment, onClose, effectiveMargins, hasVariants }) => {
   const {
     products,
+    niches,
     currentStore,
     updateStoreProductPriceOverrideWithMode,
     updateStoreNichePriceOverride,
@@ -110,15 +113,13 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
   const allVariantsHidden = variantSettingsReady && variantCount > 0 && visibleVariantCount === 0;
   const baseUnknown = !isFinite(baseCostR) || baseCostR <= 0;
 
-  // Identify product niche
-  const pNicheIds = product.nicheIds && product.nicheIds.length > 0 ? product.nicheIds : getProductNicheIds(product);
-  const productNiche = OFFICIAL_NICHES.find((n) => pNicheIds.includes(n.id)) || OFFICIAL_NICHES[0];
-
-  // Products in this niche for bulk impact preview
-  const nicheProducts = products.filter((p) => {
-    const ids = p.nicheIds && p.nicheIds.length > 0 ? p.nicheIds : getProductNicheIds(p);
-    return p.productType !== 'variable' && !p.variants?.length && ids.includes(productNiche.id);
-  });
+  // A bulk pricing target must be an actual product_niches relation.
+  // Account topic selections and inferred category matches are display only.
+  const official = isMockMode() ? OFFICIAL_NICHES : niches;
+  const productNiche = official.find(n => product.nicheIds?.includes(n.id));
+  const nicheProducts = productNiche ? (assortment ?? products).filter(p =>
+    p.productType !== 'variable' && !p.variants?.length && p.nicheIds?.includes(productNiche.id)
+  ) : [];
 
   // Current product pricing state
   const existingOverride = isVariantProduct ? undefined : currentStore.productPriceOverrides?.[product.id];
@@ -233,6 +234,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
   };
 
   const handleConfirmNicheBulkApply = async () => {
+    if (!productNiche) return;
     const resNiche = await updateStoreNichePriceOverride(productNiche.id, numVal);
     const resProduct = await updateStoreProductPriceOverrideWithMode(product.id, numVal);
     if (!resNiche.ok || !resProduct.ok) {
@@ -538,7 +540,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
           )}
 
           {/* Section 3.3.b: Niche Bulk Checkbox (plain products only) */}
-          {showPlainPricing && (<>
+          {showPlainPricing && productNiche && (<>
           <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-brand-border bg-brand-bg p-3 focus-within:ring-2 focus-within:ring-brand">
             <span className="flex min-w-0 items-start gap-2">
               <Layers aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand-deep" strokeWidth={1.75} />
@@ -623,7 +625,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
         </form>
 
         {/* Requirement 3: Two-Step Confirmation Modal for Bulk Niche Pricing */}
-        {showPlainPricing && showNicheConfirmModal && (
+        {showPlainPricing && productNiche && showNicheConfirmModal && (
           <SupplierDialog titleId="seller-niche-profit-title" onDismiss={() => setShowNicheConfirmModal(false)}>
               <SupplierDialogHeading id="seller-niche-profit-title" title="بازبینی سود گروهی" onClose={() => setShowNicheConfirmModal(false)} />
               <div className="space-y-3 text-sm leading-6 text-slate-600">
@@ -671,8 +673,8 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
 };
 
 
-export const SellerProductPricingModal: React.FC<Props> = ({ product, isOpen, onClose, effectiveMargins, hasVariants }) => {
+export const SellerProductPricingModal: React.FC<Props> = ({ product, assortment, isOpen, onClose, effectiveMargins, hasVariants }) => {
   if (!isOpen || !product) return null;
-  return <SellerProductPricingModalContent key={product.id} product={product} onClose={onClose} effectiveMargins={effectiveMargins} hasVariants={hasVariants} />;
+  return <SellerProductPricingModalContent key={product.id} product={product} assortment={assortment} onClose={onClose} effectiveMargins={effectiveMargins} hasVariants={hasVariants} />;
 };
 

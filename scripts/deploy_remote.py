@@ -71,6 +71,14 @@ def configured_primary_host(runtime_env):
     return host, bool(explicit)
 
 
+def platform_domains_for_primary(primary_host, configured):
+    """Allow the campaign's canonical www redirect through the existing TLS gate."""
+    alias = 'www.sellersho.com'
+    if primary_host != 'sellersho.com' or alias in {h.strip() for h in configured.split(',')}:
+        return configured
+    return ','.join(filter(None, (configured, alias)))
+
+
 # MIG-02 (steps 2/3/4/5) — schema-aware deploy/rollback helpers.
 # Self-contained (json/hashlib/subprocess only, plus the rollback_points
 # ledger) so the staging rehearsal can exec them standalone against a
@@ -561,6 +569,7 @@ if primary_host_overridden:
 else:
     runtime_env.setdefault('DOMAIN_EDGE_HOST', primary_host)
     runtime_env.setdefault('PLATFORM_DOMAINS', primary_host)
+runtime_env['PLATFORM_DOMAINS'] = platform_domains_for_primary(primary_host, runtime_env['PLATFORM_DOMAINS'])
 runtime_env.setdefault('TRUSTED_PROXY_CIDRS', '172.18.0.0/16')
 # Compose resolves ${...} before merging service environments. Supply the
 # public edge settings to that interpolation as well as the backend process.

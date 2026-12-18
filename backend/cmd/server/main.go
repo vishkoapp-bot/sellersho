@@ -466,6 +466,22 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/categories", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		ctx := r.Context()
+		// Profile topics need the complete active hierarchy, not the public
+		// navigation's roots, media or product counts. Keep the two caches separate.
+		if r.URL.Query().Get("topics") == "1" {
+			if catalogRepo == nil {
+				http.Error(w, `{"error":"Database not initialized"}`, http.StatusInternalServerError)
+				return
+			}
+			topics, err := catalogRepo.TopicCategories(ctx)
+			if err != nil {
+				writeInternalError(w, err)
+				return
+			}
+			w.Header().Set("Cache-Control", "public, max-age=60")
+			json.NewEncoder(w).Encode(topics)
+			return
+		}
 		rootsOnly := r.URL.Query().Get("roots") == "1"
 		cacheKey := "catalog:categories:all"
 		// The full tree is intentionally deferred until catalog, directory or

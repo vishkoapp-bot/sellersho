@@ -503,7 +503,7 @@ export const AppContent: React.FC = () => {
   );
 };
 
-export const App: React.FC = () => {
+export const App: React.FC<{ campaignHome?: boolean }> = ({ campaignHome = false }) => {
   const [deferCatalog, setDeferCatalog] = useState(() => {
     if (typeof window === 'undefined' || isMockMode()) return false;
     const { view } = parsePathname(window.location.pathname, window.location.search);
@@ -511,7 +511,7 @@ export const App: React.FC = () => {
   });
   const startCatalog = React.useCallback(() => setDeferCatalog(false), []);
   // An ad click should never wait for the public catalogue, cart or order history.
-  if (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/join') {
+  if (campaignHome || (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/join')) {
     return <AuthProvider>
       <div className="central-site"><Suspense fallback={<StorePageLoading />}><JoinView /></Suspense></div>
     </AuthProvider>;

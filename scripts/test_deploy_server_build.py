@@ -326,6 +326,15 @@ class PrimaryTLSPolicy(unittest.TestCase):
         self.assertEqual(primary['subjects'], ['198.51.100.8', ''])
         self.assertEqual(seller, {'on_demand': True})
 
+    def test_campaign_www_is_an_exact_platform_alias_only_on_the_primary_deployment(self):
+        domains = self.load_policy_helper('platform_domains_for_primary')
+        self.assertEqual(domains('sellersho.com', 'sellersho.com'), 'sellersho.com,www.sellersho.com')
+        self.assertEqual(domains('sellersho.com', 'sellersho.com,www.sellersho.com'), 'sellersho.com,www.sellersho.com')
+        self.assertEqual(domains('sellersho.com', 'sellersho.com,existing.test'),
+                         'sellersho.com,existing.test,www.sellersho.com')
+        for other in ['staging.sellersho.com', 'sellersho.com.test', '127.0.0.1', 'localhost']:
+            self.assertEqual(domains(other, other), other)
+
     def test_primary_host_uses_the_explicit_migration_target(self):
         helper = self.load_policy_helper('configured_primary_host', {'os': os, 're': re})
         previous = os.environ.get('SELLERSHO_PRIMARY_HOST')

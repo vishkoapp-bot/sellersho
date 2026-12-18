@@ -1,3 +1,5 @@
+import { PLATFORM_HOSTNAME } from './platformHost';
+
 // Only forward campaign attribution between the public recruitment pages.
 // Never pass arbitrary URL parameters to the panel, OTP or account endpoints.
 export function partnerLink(path: string, search: string) {
@@ -17,12 +19,16 @@ export function partnerLink(path: string, search: string) {
 }
 
 // A fast click on the pre-rendered links can precede their personalization.
-// Only recover allowed tags from our own /join page on an untagged signup.
+// Recover only allowed tags on an untagged signup. The campaign can also
+// be served at the platform root, never at the root of a seller domain.
 export function earlyPartnerLink(target: Pick<Location, 'origin' | 'pathname' | 'search' | 'hash'>, referrer: string) {
   if (!referrer || target.search || !['/become-seller', '/become-supplier'].includes(target.pathname)) return;
   try {
     const from = new URL(referrer);
-    if (from.origin !== target.origin || !/^\/join\/?$/.test(from.pathname)) return;
+    if (from.origin !== target.origin) return;
+    const campaignHome = from.hostname === PLATFORM_HOSTNAME && from.pathname === '/' &&
+      [...from.searchParams.keys()].every(key => /^(?:utm_[a-z0-9_]+|invite|gclid|gbraid|wbraid|fbclid|ttclid|msclkid|yclid|srsltid)$/i.test(key));
+    if (!campaignHome && !/^\/join\/?$/.test(from.pathname)) return;
     const path = target.pathname + target.hash;
     const tagged = partnerLink(path, from.search);
     if (tagged !== path) return tagged;

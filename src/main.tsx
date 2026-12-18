@@ -12,7 +12,12 @@ import './utils/webVitals'; // OBS-01 (D-08): browser-local web-vitals measureme
 async function bootstrap() {
   const element = document.getElementById('root')!;
   const lookup = shouldLookupStoreDomain(window.location.hostname);
-  const hasPublicMarkup = !lookup && element.hasAttribute('data-partner-join') && /^\/join\/?$/.test(location.pathname);
+  // The primary server opts in by serving the existing Join document.
+  // Never infer the campaign from '/' alone: shops and previews share it.
+  const partnerDocument = !lookup && element.hasAttribute('data-partner-join');
+  const campaignHome = partnerDocument && location.pathname === '/' &&
+    !['#products-section', '#category', '#Campaign_Home'].includes(location.hash);
+  const hasPublicMarkup = partnerDocument && (campaignHome || /^\/join\/?$/.test(location.pathname));
   const root = hasPublicMarkup ? null : ReactDOM.createRoot(element);
   try {
     let slug: string | undefined;
@@ -26,7 +31,7 @@ async function bootstrap() {
     const isSellerPanel = parsePathname(currentPath, search).view === 'seller_dashboard';
     const path = slug && !isSellerPanel ? pathForStoreDomain(currentPath, slug) : currentPath;
     if (path !== currentPath) window.history.replaceState(null, '', path + search + hash);
-    const app = <React.StrictMode><ErrorBoundary><App /></ErrorBoundary></React.StrictMode>;
+    const app = <React.StrictMode><ErrorBoundary><App campaignHome={campaignHome} /></ErrorBoundary></React.StrictMode>;
     if (root) root.render(app);
     else ReactDOM.hydrateRoot(element, app);
   } catch {

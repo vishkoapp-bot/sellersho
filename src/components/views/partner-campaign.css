@@ -42,7 +42,9 @@
 }
 .partner-header .partner-brand { font-size: 1.53rem; font-weight: 950; gap: 10px; }
 .partner-header .partner-return { color: var(--partner-muted); }
+.partner-header .partner-shop { margin-inline-start: auto; color: var(--partner-ink); }
 .partner-menu { position: relative; margin-inline-start: auto; }
+.partner-shop + .partner-menu { margin-inline-start: 0; }
 .partner-campaign summary { cursor: pointer; list-style: none; }
 .partner-campaign summary::-webkit-details-marker { display: none; }
 .partner-campaign details[open] > summary svg:last-child { transform: rotate(180deg); }

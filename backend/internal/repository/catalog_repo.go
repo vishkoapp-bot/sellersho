@@ -475,7 +475,7 @@ func (r *CatalogRepository) GetNiches(ctx context.Context, categorySlug string) 
 	}
 	defer rows.Close()
 
-	var niches []domain.Niche
+	niches := make([]domain.Niche, 0)
 	for rows.Next() {
 		var n domain.Niche
 		if err := rows.Scan(&n.ID, &n.Title, &n.Slug, &n.CategorySlug, &n.Badge, &n.Description); err != nil {
@@ -483,7 +483,7 @@ func (r *CatalogRepository) GetNiches(ctx context.Context, categorySlug string) 
 		}
 		niches = append(niches, n)
 	}
-	return niches, nil
+	return niches, rows.Err()
 }
 
 // ---------------------------------------------------------------------------

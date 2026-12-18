@@ -1,20 +1,22 @@
 import { markedUpPrice } from '../../utils/money';
-import React, { useEffect, useRef, useState } from 'react';
-import type { Niche, Product } from '../../types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { Product } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { SellerProductPricingModal } from './SellerProductPricingModal';
 import { SellerVariantWorkspace } from './SellerVariantWorkspace';
-import { OFFICIAL_NICHES, getProductNicheIds } from '../../data/niches';
+import { SellerTopicPicker } from './SellerTopicPicker';
+import { useSellerTopics } from './useSellerTopics';
+export { normalizeSelectedNicheIds } from '../../data/sellerTopics';
 import { resolvePricing, resolvePlatformPct } from '../../utils/pricingEngine';
 import { storeApi, type SellerProductCandidate, type SellerVariantEffectiveMargin } from '../../services/storeApi';
 import { useSellerProfile } from '../../context/SellerProfileContext';
 import { ApiError, isMockMode } from '../../services/apiClient';
 import { catalogApi, type ProductDto } from '../../services/catalogApi';
-import { mapBackendProduct } from '../../context/ProductContext';
+import { mapBackendProduct, useProducts } from '../../context/ProductContext';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { SupplierEmptyState } from '../supplier/SupplierResourceState';
-import { Search, Check, SlidersHorizontal, Layers, ChevronDown, Package, X } from 'lucide-react';
+import { Search, SlidersHorizontal, Layers, ChevronDown, Package, X } from 'lucide-react';
 
 const searchBox = 'flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 focus-within:border-brand focus-within:ring-1 focus-within:ring-brand';
 const searchInput = 'min-h-11 min-w-0 flex-1 bg-transparent text-base text-slate-800 placeholder:text-slate-500 focus:outline-hidden';
@@ -131,41 +133,6 @@ function applyShowcaseDraft(saved: string[], draft: ShowcaseDraft): string[] {
   return [...new Set([...saved.filter(id => !removed.has(id)), ...draft.add])];
 }
 
-/**
- * The niche taxonomy belongs to the server.  Older storefronts can still
- * carry an ID that was renamed in that taxonomy (for example the historic
- * `niche-audio` alias).  Sending that old ID alongside a newly selected
- * live ID makes the API correctly reject the whole settings write.  Resolve
- * aliases by their stable editorial identity, then drop only IDs that no
- * longer exist at all.  This keeps a seller's valid selection intact while
- * preventing a stale saved value from blocking every future edit.
- */
-export function normalizeSelectedNicheIds(selectedIds: string[], taxonomy: Niche[]): string[] {
-  const byID = new Set(taxonomy.map((niche) => niche.id));
-  const resolved: string[] = [];
-  for (const selectedID of selectedIds) {
-    let liveID = byID.has(selectedID) ? selectedID : undefined;
-    if (!liveID) {
-      const legacy = OFFICIAL_NICHES.find((niche) => niche.id === selectedID);
-      // Titles are editorially curated and unique in the authoritative
-      // taxonomy. Prefer that identity first: category and slug may have
-      // changed too (the historic car niche is one such migration).  A
-      // slug/category match is retained as a conservative fallback when a
-      // title itself was edited.
-      const titleMatches = legacy ? taxonomy.filter((niche) => niche.title === legacy.title) : [];
-      const matches = titleMatches.length === 1
-        ? titleMatches
-        : legacy
-          ? taxonomy.filter((niche) => niche.slug === legacy.slug && niche.categorySlug === legacy.categorySlug)
-          : [];
-      // A rename is safe to migrate only when the match is unambiguous.
-      if (matches.length === 1) liveID = matches[0].id;
-    }
-    if (liveID && !resolved.includes(liveID)) resolved.push(liveID);
-  }
-  return resolved;
-}
-
 // Product changes stay in the draft until the seller confirms or cancels.
 export const SellerCatalogTab: React.FC<{
   initialWorkFilter?: 'attention';
@@ -189,19 +156,23 @@ export const SellerCatalogTab: React.FC<{
     toPersianDigits,
   } = useStore();
   const { success, error } = useToast();
-  // The taxonomy is administrated server-side.  Do not send the legacy
-  // fallback IDs when the API has supplied the live rows: the settings API
-  // validates every selected ID against `niches`, so an outdated browser
-  // constant otherwise makes a perfectly valid click fail with 400.
-  const availableNiches = niches.length > 0 ? niches : OFFICIAL_NICHES;
+  const { fetchNiches, nichesStatus } = useProducts();
+  const [workFilter, setWorkFilter] = useState(initialWorkFilter);
+  const directory = useSellerTopics(niches, workFilter !== 'attention');
+  const { topics } = directory;
+  const topicError = nichesStatus === 'error' || directory.failed;
+  const topicLoading = nichesStatus === 'loading' || directory.loading;
+  const retryTopics = () => {
+    if (nichesStatus === 'error') void fetchNiches();
+    if (directory.failed) directory.retry();
+  };
 
   const [nicheSearch, setNicheSearch] = useState('');
   const [extraSearch, setExtraSearch] = useState('');
+  const [extraShown, setExtraShown] = useState(10);
   const [showExtraSection, setShowExtraSection] = useState(false);
   const [pricingProduct, setPricingProduct] = useState<Product | null>(null);
-  const [workFilter, setWorkFilter] = useState(initialWorkFilter);
   useEffect(() => { setWorkFilter(initialWorkFilter); }, [initialWorkFilter]);
-  const [showNicheHelp, setShowNicheHelp] = useState(false);
   const [saving, setSaving] = useState(false);
   const [nicheSaving, setNicheSaving] = useState(false);
   const [undoableRemoval, setUndoableRemoval] = useState<string[] | null>(null);
@@ -331,7 +302,8 @@ export const SellerCatalogTab: React.FC<{
 
   const savedProductIds = currentStore.activeProductIds ?? [];
   const rawSavedNicheIds = profile?.nicheIds ?? currentStore.selectedNicheIds ?? [];
-  const savedNicheIds = normalizeSelectedNicheIds(rawSavedNicheIds, availableNiches);
+  // Never discard a persisted choice while one source is unavailable.
+  const savedNicheIds = topicLoading || topicError ? rawSavedNicheIds : topics.resolve(rawSavedNicheIds);
   const draftKey = sellerSession?.storeId && currentStore.id ? `sellersho:showcase-draft:${JSON.stringify([sellerSession.storeId, currentStore.id])}` : undefined;
   const [showcaseDraft, setShowcaseDraft] = useState(() => readShowcaseDraft(draftKey));
   const pendingProductIds = applyShowcaseDraft(savedProductIds, showcaseDraft);
@@ -343,7 +315,7 @@ export const SellerCatalogTab: React.FC<{
     const next = update(applyShowcaseDraft(savedProductIds, previous));
     return { add: addedProductIds(next, savedProductIds), remove: removedProductIds(savedProductIds, next) };
   });
-  const savedNichesKey = `${savedNicheIds.join(',')}|${availableNiches.map((niche) => niche.id).join(',')}`;
+  const savedNichesKey = JSON.stringify([currentStore.id, savedNicheIds]);
   useEffect(() => { setPendingNicheIds(savedNicheIds); }, [savedNichesKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const productDiffCount =
@@ -360,14 +332,14 @@ export const SellerCatalogTab: React.FC<{
   }, [draftKey, hasChanges, showcaseDraft]);
 
   const toggleNiche = async (nicheId: string) => {
-    if (nicheSavingRef.current || productsBusy) return;
+    if (nicheSavingRef.current || productsBusy || topicLoading || topicError || !topics.byId.has(nicheId)) return;
     // Effects synchronise the displayed chips after a taxonomy response,
     // but normalise again at the mutation boundary so a fast tap can never
     // submit a stale saved ID.
-    const currentSelection = normalizeSelectedNicheIds(pendingNicheIds, availableNiches);
+    const currentSelection = topics.resolve(pendingNicheIds);
     let next: string[];
     if (currentSelection.includes(nicheId)) {
-      if (currentSelection.length === 1) return; // Live label: "یک یا چند تا"
+      if (currentSelection.length === 1) return error('برای تغییر آخرین موضوع، اول موضوع جدید را انتخاب کن.');
       next = currentSelection.filter((id) => id !== nicheId);
     } else {
       if (profile?.expired) return error('برای انتخاب موضوع جدید، اشتراک را تمدید کن.');
@@ -543,26 +515,20 @@ export const SellerCatalogTab: React.FC<{
     setSaving(false);
   };
 
-  // 1. Primary Niche Products strictly aligned with official niches
-  const nicheProducts = displayProducts.filter((p) => {
-    const pNiches = p.nicheIds && p.nicheIds.length > 0 ? p.nicheIds : getProductNicheIds(p);
-    const isInSelectedNiches = pNiches.some((nId) => pendingNicheIds.includes(nId));
-    const matchesSearch = !nicheSearch || p.title.includes(nicheSearch);
-    return isInSelectedNiches && matchesSearch;
-  });
-
-  // 2. Extra (Outside Niches) Products
-  // G10: derive niches exactly like §1 above (raw nicheIds || [] let a
-  // product with empty nicheIds and a category-derived niche appear in
-  // BOTH sections). Belt-and-braces: also exclude ids already in §1.
-  const nicheProductIds = new Set(nicheProducts.map((p) => p.id));
-  const outsideNicheProducts = displayProducts.filter((p) => {
-    if (nicheProductIds.has(p.id)) return false;
-    const pNiches = p.nicheIds && p.nicheIds.length > 0 ? p.nicheIds : getProductNicheIds(p);
-    const isOutside = !pNiches.some((nId) => pendingNicheIds.includes(nId));
-    const matchesSearch = !extraSearch || p.title.includes(extraSearch);
-    return isOutside && matchesSearch;
-  });
+  // Partition once, before applying either search. A product can have an
+  // explicit curated niche and also belong to a chosen category subtree.
+  const [matched, other] = useMemo(() => {
+    const active = new Set(pendingNicheIds);
+    const inside: Product[] = [];
+    const outside: Product[] = [];
+    for (const product of displayProducts) {
+      const match = topics.productIds(product).some(id => active.has(id));
+      (match ? inside : outside).push(product);
+    }
+    return [inside, outside];
+  }, [displayProducts, pendingNicheIds, topics]);
+  const nicheProducts = matched.filter(product => !nicheSearch || product.title.includes(nicheSearch));
+  const outsideNicheProducts = other.filter(product => !extraSearch || product.title.includes(extraSearch));
 
   const [variantMargins, setVariantMargins] = useState<{
     storeId: string;
@@ -908,44 +874,9 @@ export const SellerCatalogTab: React.FC<{
         </div>
       )}
 
-      <section aria-labelledby="seller-niche-heading" className="space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 id="seller-niche-heading" className="text-sm font-extrabold text-[#261b41]">موضوع‌های حساب شما {profile && <span className="text-sm font-normal text-slate-600">({toPersianDigits(pendingNicheIds.length)} از {profile.nicheLimit ? toPersianDigits(profile.nicheLimit) : 'نامحدود'})</span>}</h3>
-            <p className="mt-1 text-sm leading-6 text-slate-600">موضوع‌ها برای همهٔ فروشگاه‌های حسابت یکسان‌اند و همان لحظه ذخیره می‌شوند. انتخاب کالا برای هر فروشگاه جداست.</p>
-          </div>
-          <button type="button" onClick={() => setShowNicheHelp(value => !value)} aria-expanded={showNicheHelp}
-            aria-controls="seller-niche-help" className={secondaryAction}>
-            «نیچ» یعنی چه؟
-          </button>
-        </div>
-        <p id="seller-niche-help" hidden={!showNicheHelp} className="rounded-xl bg-brand-bg p-3 text-sm leading-6 text-slate-700">
-          نیچ یعنی یک موضوع تخصصی مثل ساعت هوشمند یا پاوربانک. موضوع‌ها کالاهای ثبت‌شدهٔ فروشگاهت را گروه‌بندی می‌کنند. کالاهای جدید را در «افزودن کالا از پلتفرم» پیدا کن.
-        </p>
-
-          <div className="flex flex-wrap gap-2" role="group" aria-labelledby="seller-niche-heading">
-            {availableNiches.map((niche) => {
-              const isSelected = pendingNicheIds.includes(niche.id);
-              return (
-                <button
-                  key={niche.id}
-                  type="button"
-                  onClick={() => toggleNiche(niche.id)}
-                  disabled={nicheSaving || productsBusy}
-                  aria-pressed={isSelected}
-                  className={`flex min-h-11 items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-bold transition-colors focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-wait disabled:opacity-60 ${
-                    isSelected
-                      ? 'border-brand bg-brand text-white'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-brand-bg'
-                  }`}
-                >
-                  <span>{niche.title}</span>
-                  {isSelected && <Check aria-hidden="true" className="size-4" strokeWidth={1.5} />}
-                </button>
-              );
-            })}
-          </div>
-      </section>
+      <SellerTopicPicker topics={topics} selected={pendingNicheIds} limit={profile?.nicheLimit}
+        disabled={nicheSaving || productsBusy} saving={nicheSaving}
+        loading={topicLoading} failed={topicError} retry={retryTopics} onToggle={toggleNiche} />
 
       {scopedLoading ? (
         <p role="status" className="rounded-xl border border-[#e6e2f0] bg-white p-4 text-sm text-slate-700">در حال دریافت قیمت‌های تأمین‌کننده…</p>
@@ -1000,12 +931,17 @@ export const SellerCatalogTab: React.FC<{
               <label className={searchBox}>
                 <Search aria-hidden="true" className="size-4 shrink-0 text-slate-600" strokeWidth={1.75} />
                 <input type="search" aria-label="جست‌وجوی کالاهای خارج از موضوع‌های انتخاب‌شده" placeholder="جستجو در بقیه کالاها…"
-                  value={extraSearch} onChange={event => setExtraSearch(event.target.value)} className={searchInput} />
+                  value={extraSearch} onChange={event => { setExtraSearch(event.target.value); setExtraShown(10); }} className={searchInput} />
               </label>
               {outsideNicheProducts.length === 0 ? (
                 <p role="status" className="rounded-xl bg-slate-50 px-3 py-4 text-center text-sm text-slate-600">کالایی پیدا نشد</p>
               ) : (
-                outsideNicheProducts.slice(0, 10).map(renderRow)
+                outsideNicheProducts.slice(0, extraShown).map(renderRow)
+              )}
+              {extraShown < outsideNicheProducts.length && (
+                <button type="button" className={secondaryAction} aria-label="نمایش کالاهای بیشتر" onClick={() => setExtraShown(n => n + 10)}>
+                  نمایش کالاهای بیشتر ({toPersianDigits(outsideNicheProducts.length - extraShown)} کالای دیگر)
+                </button>
               )}
             </section>
           </div>
@@ -1050,6 +986,7 @@ export const SellerCatalogTab: React.FC<{
       <SellerProductPricingModal
         isOpen={!!pricingProduct}
         product={pricingProduct}
+        assortment={displayProducts}
         effectiveMargins={pricingProduct ? effectiveByProduct?.get(pricingProduct.id) : undefined}
         hasVariants={!!(pricingProduct && costPresence[pricingProduct.id]?.hasVariants)}
         onClose={() => {

@@ -1,4 +1,5 @@
 import React from 'react';
+import { OFFICIAL_NICHES } from '../../../src/data/niches';
 import { createRoot } from 'react-dom/client';
 import { App, AppContent } from '../../../src/App';
 import { AuthProvider, useAuth } from '../../../src/context/AuthContext';
@@ -277,6 +278,12 @@ if (drp3132 !== null) {
   // fixture independent from localStorage so DRP-31 exercises that exact
   // recovery path on every run.
   if (drp3132 === 'stale-saved-niche') seller.selectedNicheIds = ['niche-audio'];
+  if (drp3132 === 'topics') {
+    if (routeParams.has('full-catalog')) seller.activeProductIds = products.map(product => product.id);
+    Object.assign(products[0], { title: 'غذای خشک گربه', category: 'food-for-cats', baseCostB: 50000, nicheIds: [] });
+    Object.assign(products[1], { title: 'ظرف آب گربه', category: 'bowl', baseCostB: 50000, nicheIds: ['niche-audio'] });
+    Object.assign(products[2], { title: 'کولهٔ کوهنوردی', category: 'climbing' });
+  }
   if (drp3132 === 'undo') seller.activeProductIds.push('drp32-headphone');
 
   const candidates: SellerProductCandidate[] = [
@@ -487,10 +494,32 @@ catalogApi.getCategories = async () => [
 // The live database taxonomy is authoritative.  Keep one fixture whose
 // persisted ID intentionally differs from the historical frontend alias so
 // seller settings tests catch a stale-ID save before it reaches production.
-catalogApi.getNiches = async () => ['live-taxonomy', 'stale-saved-niche'].includes(drp3132 ?? '') ? [
+let failTopicLoad = routeParams.has('fail-topics');
+catalogApi.getTopicCategories = async () => {
+  if (failTopicLoad) {
+    failTopicLoad = false;
+    throw new Error('topic list unavailable');
+  }
+  return [
+    { id: 'food', title: 'غذای گربه', slug: 'food-for-cats', parentId: 'cats' },
+    { id: 'pet', title: 'حیوانات خانگی', slug: 'pet' },
+    { id: 'cats', title: 'لوازم گربه', slug: 'cat-accessories', parentId: 'pet' },
+    { id: 'bowl', title: 'ظرف آب', slug: 'bowl', parentId: 'cats' },
+    { id: 'sport', title: 'ورزش و سفر', slug: 'sport' },
+    { id: 'bottle', title: 'ظرف آب', slug: 'sports-bottle', parentId: 'sport' },
+  ];
+};
+let failNicheLoad = routeParams.has('fail-niches');
+catalogApi.getNiches = async () => {
+  if (failNicheLoad) {
+    failNicheLoad = false;
+    throw new Error('niche list unavailable');
+  }
+  return ['live-taxonomy', 'stale-saved-niche'].includes(drp3132 ?? '') ? [
   { id: 'niche-smartwatch', title: 'ساعت هوشمند و گجت‌های پوشیدنی', slug: 'smartwatch', categorySlug: 'digital' },
   { id: 'niche-headphone', title: 'هدفون، هندزفری و اسپیکر بلوتوثی', slug: 'headphone', categorySlug: 'digital' },
-] : [];
+] : (drp3132 || drp33) ? OFFICIAL_NICHES : [];
+};
 catalogApi.getStoreCategorySlugs = async () => [...new Set(products.slice(0, 16).map(product => product.category))];
 catalogApi.getPriceBounds = async () => ({ minPrice: 100000, maxPrice: 600000, count: 41 });
 catalogApi.getProductById = async () => products[0];
@@ -1108,7 +1137,7 @@ function FixtureControls() {
 }
 
 createRoot(document.getElementById('root')!).render(
-  campaignSignup ? <App /> :
+  campaignSignup ? <App campaignHome={routeParams.has('campaign-home')} /> :
   <AuthProvider><ProductProvider><CartProvider><SellerOnboardingProvider><OrderProvider><FinanceProvider><WarehouseProvider>
     <StoreProvider><ToastProvider><AppContent /><FixtureControls /></ToastProvider></StoreProvider>
   </WarehouseProvider></FinanceProvider></OrderProvider></SellerOnboardingProvider></CartProvider></ProductProvider></AuthProvider>,

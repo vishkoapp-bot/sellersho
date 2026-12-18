@@ -5,6 +5,7 @@ import { mapBackendProduct, useProducts } from '../context/ProductContext';
 import { catalogApi, type ProductDto } from '../services/catalogApi';
 import { cardPriceOf } from '../utils/cardPrice';
 import { followStoreLink } from '../utils/followStoreLink';
+import { CENTRAL_SHOP_PATH } from '../utils/platformHost';
 import { buildProductUrl, pathForView } from '../utils/routing';
 const NotificationDrawer = lazy(() => import('./common/NotificationDrawer').then(module => ({ default: module.NotificationDrawer })));
 
@@ -114,7 +115,7 @@ export const Header: React.FC<{ sticky?: boolean }> = ({ sticky = true }) => {
   return (
     <header ref={headerRef} className={`central-header ${sticky ? 'central-header--sticky' : ''}`}>
       <div className="central-wrap central-header-main">
-        <a className="central-wordmark" href="/" onClick={event => followStoreLink(event, () => setActiveView('customer'))}>
+        <a className="central-wordmark" href={CENTRAL_SHOP_PATH} onClick={event => followStoreLink(event, () => setActiveView('customer'))}>
           <span className="central-mark"><ShoppingBag size={22} aria-hidden="true" /></span>
           <span>سلرشو</span>
         </a>

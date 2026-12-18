@@ -27,6 +27,26 @@ async function checkLayout(page: Page, name: string) {
   }
 }
 
+test('a campaign home visit keeps the root URL, shows both CTAs, and skips the shopping bootstrap', () =>
+  visit('/?campaign-signup&campaign-home&utm_source=launch', 360, async page => {
+    await page.waitForSelector('main h1', { visible: true, timeout: 6000 });
+    assert.equal(new URL(page.url()).pathname, '/');
+    assert.deepEqual(await page.$$eval('.partner-actions a', links => links.map(link => link.getAttribute('href'))),
+      ['/become-seller?utm_source=launch#start', '/become-supplier?utm_source=launch#supplier-form']);
+    await page.waitForSelector('.partner-header a.partner-shop[href="/?shop=1"]', { visible: true });
+    await checkIndependentEntry(page);
+    await checkLayout(page, 'campaign-root');
+  }));
+
+test('shopping home links also open the shop in a new tab during the campaign', () =>
+  visit('/?category=all', 390, async page => {
+    await page.waitForSelector('.central-catalog nav a', { visible: true, timeout: 6000 });
+    await page.waitForSelector('.central-footer .central-wordmark');
+    const links = await page.$$eval('a.central-wordmark, .central-catalog nav[aria-label="مسیر صفحه"] a:first-child',
+      links => links.map(link => link.getAttribute('href')));
+    assert.deepEqual(links, ['/?shop=1', '/?shop=1', '/?shop=1']);
+  }));
+
 for (const member of [false, true]) {
   test(`join points ${member ? 'existing partners to their panels' : 'visitors to the correct registration step'}`, () =>
     visit('/join' + (member ? '?access-fixture-role=customer&access-fixture-caps=seller,supplier' : ''), 360, async page => {

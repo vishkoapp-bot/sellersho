@@ -29,6 +29,7 @@ import { isMockMode, tokenStore } from '../services/apiClient';
 import { storeApi } from '../services/storeApi';
 import { catalogApi } from '../services/catalogApi';
 import { mapBackendProduct } from './ProductContext';
+import { CENTRAL_SHOP_PATH, PLATFORM_HOSTNAME } from '../utils/platformHost';
 import { parsePathname, buildProductUrl, canonicalProductAddress, canonicalRouteAddress, resolvedStoreAddress, pathForView, isSellerDashboardTab, CENTRAL_STORE_SLUG, isStoreScopeSlug, getSellerInvitationCode } from '../utils/routing';
 import { mockStores } from '../data/mockData';
 import { RouteLoading } from '../components/common/RouteLoading';
@@ -383,7 +384,8 @@ export const StoreProvider: React.FC<StoreProviderProps> = ({ children, allowUns
       // here, which in the /preview/ build escaped the preview prefix and
       // landed on the live root URL. Route every view through pathForView
       // (which the preview build prefixes) instead.
-      let path = pathForView(view);
+      let path = view === 'customer' && window.location.hostname === PLATFORM_HOSTNAME
+        ? CENTRAL_SHOP_PATH : pathForView(view);
       if (view === 'seller_storefront') {
         path = pathForView(view, { storeSlug: storefrontTarget ?? undefined });
       } else if (view === 'product_detail') {

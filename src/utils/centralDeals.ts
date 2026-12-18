@@ -1,5 +1,6 @@
 import { Product, Store } from '../types';
 import { getProductNicheIds } from '../data/niches';
+import type { SellerTopics } from '../data/sellerTopics';
 
 export const getCentralDealCandidates = (products: Product[]) =>
   products.filter((product) => product.stock > 0 && (product.specialDeal || product.discountPercent > 10));
@@ -15,7 +16,7 @@ export const getCentralDealCandidates = (products: Product[]) =>
 // unaffected (ownerType !== 'dropshipper' keeps the old behaviour),
 // and a dropshipper with no recorded activeProductIds shows no deals
 // at all instead of the whole central catalogue.
-export function getCentralDeals(products: Product[], store: Store) {
+export function getCentralDeals(products: Product[], store: Store, topics?: SellerTopics) {
   const candidates = getCentralDealCandidates(products);
   if (store.ownerType !== 'dropshipper') return candidates;
   const active = store.activeProductIds;
@@ -25,7 +26,8 @@ export function getCentralDeals(products: Product[], store: Store) {
   if (store.centralDealsFilter === 'manual') {
     return own.filter((product) => store.centralDealsProductIds?.includes(product.id));
   }
-  const niches = store.selectedNicheIds?.length ? store.selectedNicheIds :
-    products.filter((product) => active.includes(product.id)).flatMap(getProductNicheIds);
-  return own.filter((product) => getProductNicheIds(product).some((id) => niches.includes(id)));
+  if (!store.selectedNicheIds?.length) return own;
+  const selected = new Set(store.selectedNicheIds);
+  const productIds = topics?.productIds ?? getProductNicheIds;
+  return own.filter((product) => productIds(product).some(id => selected.has(id)));
 }

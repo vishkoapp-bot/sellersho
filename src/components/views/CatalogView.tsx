@@ -9,6 +9,7 @@ import { catalogApi, type FacetAttribute, type FacetBrand } from '../../services
 import { isMockMode } from '../../services/apiClient';
 import type { Category } from '../../types';
 import { remainingCatalogCount } from '../../utils/catalogRemaining';
+import { CENTRAL_SHOP_PATH } from '../../utils/platformHost';
 import { followStoreLink } from '../../utils/followStoreLink';
 import { productAttributeLabel } from '../../utils/productAttributeLabels';
 import { normalizePersianText, pathForView } from '../../utils/routing';
@@ -252,7 +253,7 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       <header className="central-list-heading">
         <div className={`${pageWidth} central-list-heading-inner`}>
           <nav aria-label="مسیر صفحه" className="flex flex-wrap items-center gap-x-1.5 text-xs font-bold text-[var(--shop-muted,#40574d)]">
-            <a href="/" onClick={event => followStoreLink(event, onBack)}
+            <a href={CENTRAL_SHOP_PATH} onClick={event => followStoreLink(event, onBack)}
               className="inline-flex min-h-11 items-center rounded-md px-1 hover:underline focus-visible:outline-[var(--shop-forest,#164638)]">
               <ArrowRight size={16} className="me-1.5" aria-hidden /> خانه
             </a>

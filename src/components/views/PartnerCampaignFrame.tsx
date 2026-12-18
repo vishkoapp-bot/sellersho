@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, type ReactNode } from 'react';
 import { ArrowLeft, ChevronDown, PackageOpen, ShoppingBag, Store } from 'lucide-react';
 import { partnerArt } from '../../seo/partnerPages';
+import { CENTRAL_SHOP_PATH } from '../../utils/platformHost';
 import { partnerLink } from '../../utils/partnerLinks';
 
 type Role = 'seller' | 'supplier';
@@ -43,12 +44,13 @@ export function CampaignHeader({ role, onBack }: { role?: Role; onBack?: () => v
   }, []);
   return <header className="partner-header">
     <nav aria-label="همکاری با سلرشو" className="partner-wrap">
-      <a className="partner-brand" href="/" aria-label="فروشگاه سلرشو" onClick={e => {
+      <a className="partner-brand" href={CENTRAL_SHOP_PATH} aria-label="فروشگاه سلرشو" onClick={e => {
         if (onBack && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); onBack(); }
       }}><span className="central-mark"><ShoppingBag size={21}/></span>سلرشو</a>
       {role && <a className="partner-back" href={partnerLink('/join#partner-choose', location.search)}>مسیرهای همکاری</a>}
       {!role && <><a className="partner-return" href="#partner-choose">مراحل همکاری</a>
         <a className="partner-return" href="#partner-questions">پرسش‌های متداول</a></>}
+      {!role && <a className="partner-shop" href={CENTRAL_SHOP_PATH}>فروشگاه</a>}
       <details ref={panelMenu} className="partner-menu" onKeyDown={e => {
         if (e.key === 'Escape') {
           e.currentTarget.open = false;

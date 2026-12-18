@@ -125,12 +125,8 @@ func saveProfileNiches(ctx context.Context, tx *sql.Tx, owner string, ids []stri
 			return ErrPlanNiches
 		}
 	}
-	var valid int
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM niches WHERE id=ANY($1::varchar[])`, pq.Array(ids)).Scan(&valid); err != nil {
+	if err = validateProfileTopics(ctx, tx, ids); err != nil {
 		return err
-	}
-	if valid != len(ids) {
-		return ErrStoreInput
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO seller_profiles(owner_user_id,plan_id,expires_at,trial_used,niche_ids) VALUES($1,$2,$3,$4,$5)
   ON CONFLICT(owner_user_id) DO UPDATE SET niche_ids=EXCLUDED.niche_ids,updated_at=now()`, owner, p.PlanID, p.ExpiresAt, p.TrialUsed, pq.Array(ids))

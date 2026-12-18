@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, ExternalLink, History, Monitor, Pencil, Plus, RefreshCw } from 'lucide-react';
+import { CENTRAL_SHOP_PATH } from '../../utils/platformHost';
 import { catalogApi, type CategoryDto } from '../../services/catalogApi';
 import { isContentTextValid, useContentLimits } from '../../services/contentPolicy';
 import { ContentCounter } from '../common/ContentCounter';
@@ -362,7 +363,7 @@ export function AdminHomepageTab() {
         <div className="flex flex-wrap gap-1.5">
           <button type="button" aria-expanded={preview} className={action} onClick={() => setPreview(value => !value)}><Monitor size={16} aria-hidden="true" />{preview ? 'بستن پیش‌نمایش' : 'پیش‌نمایش صفحه'}</button>
           <button type="button" className={action} onClick={() => void openHistory()}><History size={16} aria-hidden="true" />تاریخچهٔ تغییرات</button>
-          <a href="/" target="_blank" rel="noopener" className={action}>مشاهدهٔ صفحهٔ اصلی <ExternalLink size={15} aria-hidden="true" /></a>
+          <a href={CENTRAL_SHOP_PATH} target="_blank" rel="noopener" className={action}>مشاهدهٔ فروشگاه <ExternalLink size={15} aria-hidden="true" /></a>
         </div>
       </div>
       {message && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm font-bold text-emerald-800">{message}</p>}

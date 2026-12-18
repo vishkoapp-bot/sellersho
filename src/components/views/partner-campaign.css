@@ -102,6 +102,14 @@
   text-wrap: balance;
 }
 .partner-copy em { font-style: normal; color: var(--partner-copper); }
+.partner-fork {
+  display: inline-block;
+  width: .84em;
+  height: .84em;
+  margin-inline-end: .22em;
+  vertical-align: -.05em;
+  color: var(--partner-copper);
+}
 .partner-copy h1 + p {
   max-width: 30em;
   font-size: clamp(1rem, 1.32vw, 1.16rem);

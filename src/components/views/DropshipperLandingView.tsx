@@ -61,8 +61,14 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
       <section className="partner-cover">
         <div className="partner-wrap partner-hero partner-hero--role">
           <div className="partner-copy">
-            <p className="partner-eyebrow">دراپ‌شیپینگ با سلرشو</p>
-            <h1>فروشگاه خودت،<br/><em>بدون خرید عمده</em></h1>
+            <p className="partner-eyebrow">کسب و کار</p>
+            <h1>
+              آینده{' '}
+              <svg className="partner-fork" viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M20 36V26C20 17 7 19 7 10V4m-5 5 5-5 5 5M20 26C20 17 33 19 33 10V4m-5 5 5-5 5 5"/>
+              </svg>
+              خودت<br/> <em>رو بساز</em>
+            </h1>
             <p>کالا را از کاتالوگ انتخاب کن و با نام فروشگاهت بفروش. بسته‌بندی و ارسال با تأمین‌کننده یا انبار مرکزی است.</p>
             <div className="partner-actions">
               <button type="button" className="partner-cta" onClick={start}>

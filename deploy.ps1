@@ -84,7 +84,8 @@ else
   test ! -e "`$release/backend/internal/networkreward"
   routes_hash=`$(python3 "`$release/scripts/release/contract_routes.py" "`$release/backend/cmd/server/main.go")
   docker run --rm -e PUPPETEER_SKIP_DOWNLOAD=true -v "`$release:/app" -v sellersho-npm-build-cache:/root/.npm -w /app node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 sh -c 'npm ci --no-audit --no-fund && npm run build && test -f /app/dist/index.html && test ! -L /app/node_modules && rm -rf -- /app/node_modules'
-  docker run --rm -e CGO_ENABLED=0 -e GOMAXPROCS=1 -e RELEASE_COMMIT='$commit' -e RELEASE_CONTRACT="`$routes_hash" -v "`$release/backend:/app" -v sellersho-go-mod-cache:/go/pkg/mod -w /app golang:1.23@sha256:60deed95d3888cc5e4d9ff8a10c54e5edc008c6ae3fba6187be6fb592e19e8c0 sh -c 'mkdir -p bin && go build -buildvcs=false -trimpath -ldflags "-s -w -X main.ReleaseCommit=`$RELEASE_COMMIT -X main.ReleaseContract=`$RELEASE_CONTRACT" -o bin/server-linux ./cmd/server && go build -buildvcs=false -trimpath -ldflags "-s -w" -o bin/migrate-linux ./cmd/migrate'
+  # WebP's optional native loader needs glibc even with CGO off. Use the embedded codec on Alpine.
+  docker run --rm -e CGO_ENABLED=0 -e GOMAXPROCS=1 -e RELEASE_COMMIT='$commit' -e RELEASE_CONTRACT="`$routes_hash" -v "`$release/backend:/app" -v sellersho-go-mod-cache:/go/pkg/mod -w /app golang:1.23@sha256:60deed95d3888cc5e4d9ff8a10c54e5edc008c6ae3fba6187be6fb592e19e8c0 sh -c 'mkdir -p bin && go build -tags=nodynamic -buildvcs=false -trimpath -ldflags "-s -w -X main.ReleaseCommit=`$RELEASE_COMMIT -X main.ReleaseContract=`$RELEASE_CONTRACT" -o bin/server-linux ./cmd/server && go build -buildvcs=false -trimpath -ldflags "-s -w" -o bin/migrate-linux ./cmd/migrate'
   # MIG-02 step 2 (D-1) -- the release manifest is built by
   # make_manifest.py, not hand-written: it carries the migration file
   # set + hashes, lastCompatibleRevision (recomputed from the
@@ -99,6 +100,7 @@ else
   # Same fail-fast pattern as the test -f /app/dist/index.html guard above.
   test -f "`$release/release.json"
 fi
+python3 "`$release/scripts/release/check_runtime.py" "`$release" "$commit"
 ${primaryHostEnv}python3 "`$release/scripts/deploy_remote.py" '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg'
 "@
     Write-Host "Deployed commit $commit (built on server)"
@@ -123,7 +125,7 @@ $previousGoOS = $env:GOOS; $previousGoArch = $env:GOARCH; $previousCGO = $env:CG
 Push-Location (Join-Path $stage 'backend')
 try {
     $env:GOOS = 'linux'; $env:GOARCH = 'amd64'; $env:CGO_ENABLED = '0'
-    & go build -buildvcs=false -trimpath -ldflags "-s -w -X main.ReleaseCommit=$commit -X main.ReleaseContract=$routesHash" -o bin/server-linux ./cmd/server
+    & go build -tags=nodynamic -buildvcs=false -trimpath -ldflags "-s -w -X main.ReleaseCommit=$commit -X main.ReleaseContract=$routesHash" -o bin/server-linux ./cmd/server
     if ($LASTEXITCODE -ne 0) { throw 'Backend build failed.' }
     & go build -buildvcs=false -trimpath -ldflags '-s -w' -o bin/migrate-linux ./cmd/migrate
     if ($LASTEXITCODE -ne 0) { throw 'Migration runner build failed.' }
@@ -139,7 +141,7 @@ try {
 & $pythonExe scripts/release/make_manifest.py --stage $stage --commit $commit --branch $branch --payment-mode real --repo $root
 if ($LASTEXITCODE -ne 0) { throw 'Release manifest build failed.' }
 $artifact = Join-Path $root "releases\release-$commit.tar.gz"
-& tar -czf $artifact -C $stage .
+& $pythonExe scripts/release/package_local.py $stage $sourceTar $artifact
 if ($LASTEXITCODE -ne 0) { throw 'Release packaging failed.' }
 $digest = (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant()
 Remote "mkdir -p '$Target/incoming' '$Target/releases'"
@@ -150,8 +152,10 @@ $xrayArg = if ($MoveXray443) { '1' } else { '0' }
 Remote @"
 set -eu
 echo '$digest  $Target/incoming/$commit.tar.gz' | sha256sum -c -
-mkdir -p '$Target/releases/$commit'
-tar -xzf '$Target/incoming/$commit.tar.gz' -C '$Target/releases/$commit'
+umask 022
+mkdir '$Target/releases/$commit'
+tar --no-same-owner --no-same-permissions -xzf '$Target/incoming/$commit.tar.gz' -C '$Target/releases/$commit'
+python3 '$Target/releases/$commit/scripts/release/check_runtime.py' '$Target/releases/$commit' '$commit'
 ${primaryHostEnv}python3 '$Target/releases/$commit/scripts/deploy_remote.py' '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg'
 "@
 Write-Host "Deployed commit $commit"

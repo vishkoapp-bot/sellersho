@@ -227,7 +227,7 @@ mkdir -p "$OUT_DIR/backend/bin"
 echo "building backend from staged source..."
 (cd "$OUT_DIR/backend" && env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" \
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOMAXPROCS=1 \
-  "$GO_BIN" build -buildvcs=false -trimpath \
+  "$GO_BIN" build -tags=nodynamic -buildvcs=false -trimpath \
   -ldflags "-s -w -X main.ReleaseCommit=$COMMIT -X main.ReleaseContract=$ROUTES_HASH" \
   -o bin/server-linux ./cmd/server)
 (cd "$OUT_DIR/backend" && env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" \

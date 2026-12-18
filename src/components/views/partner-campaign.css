@@ -102,14 +102,27 @@
   text-wrap: balance;
 }
 .partner-copy em { font-style: normal; color: var(--partner-copper); }
+.seller-intro { container-type: inline-size; }
+.partner-copy.seller-intro h1 {
+  font-size: min(10cqi, 3.65rem);
+  white-space: nowrap;
+  padding-block-start: 1.24em;
+}
 .partner-fork {
   display: inline-block;
-  width: .84em;
-  height: .84em;
-  margin-inline-end: .22em;
-  vertical-align: -.05em;
+  position: relative;
+  width: .45em;
+  height: .85em;
+  vertical-align: -.08em;
   color: var(--partner-copper);
 }
+.partner-fork > * {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.partner-fork svg { bottom: 0; width: 1.12em; max-width: none; }
+.partner-fork span { bottom: 1.85em; font-size: .64em; line-height: 1.45; }
 .partner-copy h1 + p {
   max-width: 30em;
   font-size: clamp(1rem, 1.32vw, 1.16rem);

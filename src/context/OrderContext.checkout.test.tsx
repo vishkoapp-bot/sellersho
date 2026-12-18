@@ -5,7 +5,28 @@ import { build } from 'esbuild';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 
 let browser: Browser; let server: Server; let url: string;
-let tokenRequests = 0; let breakRecovery = false; let loseResponse = false; let holdResponse = false; let releaseResponse: (()=>void)|null = null; let creates: any[] = []; const orders = new Map<string, any>(); const abandoned = new Set<string>();
+let tokenRequests = 0; let breakRecovery = false; let loseResponse = false; let creates: any[] = []; const orders = new Map<string, any>(); const abandoned = new Set<string>();
+// A durable attempt can appear in React before the fixture has seen the POST.
+// Synchronize on the actual held response so the next scenario never inherits it.
+let holdResponse: ((send: () => void) => void) | undefined;
+async function startDelayedOrder(page: Page) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const held = new Promise<() => void>((resolve, reject) => {
+      holdResponse = resolve;
+      timer = setTimeout(() => reject(new Error('Fixture did not receive the order')), 10000);
+    });
+    const [release] = await Promise.all([held, page.evaluate(() => {
+      const h = (window as any).checkoutHarness;
+      h.late = h.place();
+    })]);
+    await page.waitForFunction(() => !!(window as any).checkoutHarness.orders.checkoutAttempt);
+    return release;
+  } finally {
+    clearTimeout(timer);
+    holdResponse = undefined;
+  }
+}
 let loseBeforeRegistration = false;
 let commitDuringReset = false;
 let pendingCommit: { key: string; order: any } | null = null;
@@ -55,7 +76,11 @@ before(async () => {
         }
         orders.set(key,order);
       }
-      if(loseResponse){loseResponse=false;dropResponse();return;}const send=()=>res.end(JSON.stringify({...order,checkoutReplayed:replay}));if(holdResponse){holdResponse=false;releaseResponse=send;}else send();return;
+      if(loseResponse){loseResponse=false;dropResponse();return;}const send=()=>res.end(JSON.stringify({...order,checkoutReplayed:replay}));if (holdResponse) {
+        const ready = holdResponse;
+        holdResponse = undefined;
+        ready(send);
+      } else send();;return;
     }
     if(req.url?.startsWith('/api/v1/checkout-attempts/')) {
       const id=decodeURIComponent(req.url.split('/').at(-1)!);const key=owner+':'+id;
@@ -190,7 +215,7 @@ test('two deliberate identical purchases get different identities',async()=>{
  creates=[];orders.clear();tokenRequests=0;const context=await browser.createBrowserContext();try{const page=await context.newPage();await ready(page);const first=await place(page);await page.evaluate(()=>(window as any).checkoutHarness.startFresh());const second=await place(page);assert.notEqual(first.id,second.id);assert.equal(orders.size,2);assert.notEqual(creates[0].idempotencyKey,creates[1].idempotencyKey);}finally{await context.close();}
 });
 test('logout and a new identity discard stale order completion without copying private data',async()=>{
- creates=[];orders.clear();tokenRequests=0;const context=await browser.createBrowserContext();try{const page=await context.newPage();await ready(page);holdResponse=true;await page.evaluate(()=>{const h=(window as any).checkoutHarness;h.late=h.place();});await page.waitForFunction(()=>!!(window as any).checkoutHarness.orders.checkoutAttempt,{polling:50,timeout:5000});assert.equal(creates.length,1);await page.evaluate(()=>(window as any).checkoutHarness.login('B'));await page.waitForFunction(()=>(window as any).checkoutAuth.currentUser.id==='B'&&(window as any).checkoutHarness.orders.currentOrder===null);releaseResponse!();releaseResponse=null;const late=await page.evaluate(()=>(window as any).checkoutHarness.late);assert.match(late.error,/Session changed/);const second=await place(page);assert.ok(second.id);assert.equal(orders.size,2);assert.notEqual(creates[0].idempotencyKey,creates[1].idempotencyKey);assert.equal(await page.evaluate(()=>(window as any).checkoutHarness.orders.currentOrder.id),second.id);
+ creates=[];orders.clear();tokenRequests=0;const context=await browser.createBrowserContext();try{const page=await context.newPage();await ready(page);const releaseResponse=await startDelayedOrder(page);assert.equal(creates.length,1);await page.evaluate(()=>(window as any).checkoutHarness.login('B'));await page.waitForFunction(()=>(window as any).checkoutAuth.currentUser.id==='B'&&(window as any).checkoutHarness.orders.currentOrder===null);releaseResponse();const late=await page.evaluate(()=>(window as any).checkoutHarness.late);assert.match(late.error,/Session changed/);const second=await place(page);assert.ok(second.id);assert.equal(orders.size,2);assert.notEqual(creates[0].idempotencyKey,creates[1].idempotencyKey);assert.equal(await page.evaluate(()=>(window as any).checkoutHarness.orders.currentOrder.id),second.id);
  const records=await page.evaluate(()=>new Promise<any[]>((resolve,reject)=>{const r=indexedDB.open('sellersho.checkout.v1',1);r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result;const q=db.transaction('attempts').objectStore('attempts').getAll();q.onsuccess=()=>{resolve(q.result);db.close();};};}));assert.ok(!JSON.stringify(records).includes('PRIVATE-ADDRESS'));assert.ok(!JSON.stringify(records).includes('synthetic-'));
  }finally{await context.close();}
 });
@@ -198,7 +223,7 @@ test('unavailable durable browser storage fails closed before sending an order',
  creates=[];orders.clear();tokenRequests=0;const context=await browser.createBrowserContext();try{const page=await context.newPage();await ready(page);await page.evaluate(()=>Object.defineProperty(window,'indexedDB',{get(){throw new Error('synthetic storage disabled')}}));assert.ok((await place(page)).error);assert.equal(creates.length,0);assert.equal(orders.size,0);}finally{await context.close();}
 });
 test('late old-tab completion cannot overwrite a deliberately new active attempt',async()=>{
- creates=[];orders.clear();tokenRequests=0;const context=await browser.createBrowserContext();try{const a=await context.newPage();const b=await context.newPage();await ready(a);await ready(b);holdResponse=true;await a.evaluate(()=>{const h=(window as any).checkoutHarness;h.late=h.place();});await a.waitForFunction(()=>!!(window as any).checkoutHarness.orders.checkoutAttempt,{polling:50,timeout:5000});await place(b);await b.evaluate(()=>(window as any).checkoutHarness.startFresh());const fresh=await place(b);releaseResponse!();releaseResponse=null;await a.evaluate(()=>(window as any).checkoutHarness.late);const replay=await place(a);assert.equal(replay.id,fresh.id);assert.equal(orders.size,2);}finally{await context.close();}
+ creates=[];orders.clear();tokenRequests=0;const context=await browser.createBrowserContext();try{const a=await context.newPage();const b=await context.newPage();await ready(a);await ready(b);const releaseResponse=await startDelayedOrder(a);await place(b);await b.evaluate(()=>(window as any).checkoutHarness.startFresh());const fresh=await place(b);releaseResponse();await a.evaluate(()=>(window as any).checkoutHarness.late);const replay=await place(a);assert.equal(replay.id,fresh.id);assert.equal(orders.size,2);}finally{await context.close();}
 });
 
 test('incomplete recovery response remains retryable without acknowledging missing order lines',async()=>{

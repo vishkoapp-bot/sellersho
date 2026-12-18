@@ -20,6 +20,7 @@ let browser: Browser;
 let failTemplateRead = false;
 let failSlugRequest = false;
 let domainRegistered = false;
+let activeDomain = false;
 let failDomainList = false;
 const domain = { domain: 'shop.example.com', storeId, status: 'pending_dns', approved: false, verificationToken: 'fixture-verification-token' };
 
@@ -75,6 +76,11 @@ const server = createServer(async (req, res) => {
       failDomainList = true;
       return send(domain, 201);
     }
+    if (activeDomain) return send([
+      {...domain, storeId:'different', domain:'foreign.example.com', approved:true, status:'active'},
+      {...domain, domain:'other.example.com', approved:false, status:'active'},
+      {...domain, approved:true, status:'active'},
+    ]);
     if (failDomainList) return send({ error: 'Service unavailable' }, 503);
     return send(domainRegistered ? [domain] : []);
   }
@@ -269,6 +275,30 @@ test('the banner URL shown after copy matches the URL written to the clipboard',
   assert.equal(copied, shown);
   assert.ok(new URL(shown).searchParams.get('ad_token'));
 }));
+
+test('newly activated domains replace the shop path for links, campaigns and the scannable QR', async () => {
+  activeDomain = true;
+  try {
+    await open('links', async page => {
+      await waitText(page, 'https://shop.example.com', '[data-qr-target]');
+      for (const channel of ['instagram-bio', 'website-banner']) {
+        await page.select('#seller-link-channel', channel);
+        const shown = await page.$eval('input[readonly]', el => (el as HTMLInputElement).value);
+        assert.equal(new URL(shown).origin, 'https://shop.example.com');
+        assert.equal(new URL(shown).pathname, '/');
+      }
+      const border = await page.$eval('canvas', el => {
+        const {width:w, height:h} = el;
+        const data = el.getContext('2d')!.getImageData(0,0,w,h).data;
+        const firstBlack = data.findIndex((n,i) => i%4===0 && n===0) / 4;
+        return [w,h,firstBlack%w, Math.floor(firstBlack/w)];
+      });
+      assert.equal(border[0],border[1]);
+      assert.equal(border[2],border[3]);
+      assert.ok(border[2] >= 40);
+    });
+  } finally { activeDomain = false; }
+});
 
 test('a registered domain stays visible when refreshing the domain list fails', async () => {
   try {

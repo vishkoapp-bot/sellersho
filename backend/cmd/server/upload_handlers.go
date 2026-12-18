@@ -2,127 +2,187 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
 	"encoding/json"
-	"fmt"
+	"errors"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
+	"github.com/gen2brain/webp"
 	"github.com/google/uuid"
+	"golang.org/x/image/draw"
+	webpdecoder "golang.org/x/image/webp"
 )
 
-// HandleProductImageUpload handles POST /api/v1/upload/product-image
-// Requires authenticated supplier or admin role. Enforces strict content magic-bytes verification (fail-closed).
+const (
+	maxUploadBytes  = 5 << 20
+	maxSourcePixels = 16_000_000
+	maxUploadEdge   = 2560
+)
+
+var (
+	errInvalidUpload = errors.New("تصویر معتبر JPG، PNG یا WebP تا ۵ مگابایت و ۱۶ مگاپیکسل انتخاب کنید.")
+	// Limit decoded buffers and the CPU-heavy encoder independently from
+	// concurrent multipart requests. Galleries process one file at a time.
+	imageConversionSlot = make(chan struct{}, 1)
+)
+
 func HandleProductImageUpload(w http.ResponseWriter, r *http.Request, uploadDir string) {
 	handlePublicImageUpload(w, r, uploadDir, "products")
 }
 
-func handlePublicImageUpload(w http.ResponseWriter, r *http.Request, uploadDir, collection string) {
-	w.Header().Set("Content-Type", "application/json")
+func storeMediaPrefix(storeID string) string {
+	digest := sha256.Sum256([]byte(storeID))
+	return hex.EncodeToString(digest[:12]) + "_"
+}
 
-	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+func handleSellerStoreImageUpload(w http.ResponseWriter, r *http.Request, db *sql.DB, productDir string) {
+	if !t01MethodOnly(w, r, http.MethodPost) || t01DBNil(w, db) {
 		return
 	}
+	userID := t01ClaimsUserID(r)
+	if userID == "" {
+		t01WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+		return
+	}
+	if strings.TrimSpace(r.URL.Query().Get("slug")) == "" && strings.TrimSpace(r.URL.Query().Get("storeId")) == "" {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "فروشگاه را انتخاب کنید."})
+		return
+	}
+	storeID, ok := t01SellerStoreID(w, r, db, userID)
+	if !ok {
+		return
+	}
+	dir := ""
+	if productDir != "" {
+		dir = filepath.Join(filepath.Dir(filepath.Clean(productDir)), "stores")
+	}
+	handleImageUpload(w, r, dir, "stores", storeMediaPrefix(storeID))
+}
 
+func handlePublicImageUpload(w http.ResponseWriter, r *http.Request, uploadDir, collection string) {
+	handleImageUpload(w, r, uploadDir, collection, "")
+}
+
+func handleImageUpload(w http.ResponseWriter, r *http.Request, uploadDir, collection, prefix string) {
+	if !t01MethodOnly(w, r, http.MethodPost) {
+		return
+	}
 	if uploadDir == "" {
 		uploadDir = filepath.Join("static", "uploads", collection)
 	}
-
-	// Limit request body to 10MB to prevent memory exhaustion
-	r.Body = http.MaxBytesReader(w, r.Body, 10*1024*1024)
-
-	err := r.ParseMultipartForm(10 * 1024 * 1024)
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes+(128<<10))
+	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
+		writeUploadError(w, errInvalidUpload)
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	files := r.MultipartForm.File["image"]
+	if len(files) != 1 || len(r.MultipartForm.File) != 1 {
+		writeUploadError(w, errInvalidUpload)
+		return
+	}
+	data, err := convertUpload(r.Context(), files[0])
 	if err != nil {
-		http.Error(w, `{"error":"خطا در پردازش فرم یا حجم بیش از حد مجاز"}`, http.StatusBadRequest)
+		writeUploadError(w, err)
 		return
 	}
-
-	file, header, err := r.FormFile("image")
-	if err != nil {
-		http.Error(w, `{"error":"فایل تصویر یافت نشد"}`, http.StatusBadRequest)
-		return
-	}
-	defer file.Close()
-
-	// 1. Validation: File extension whitelist
-	ext := strings.ToLower(filepath.Ext(header.Filename))
-	allowedExts := map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".webp": true}
-	if !allowedExts[ext] {
-		http.Error(w, `{"error":"پسوند تصویر نامعتبر است. فقط JPG، PNG و WEBP مجاز است."}`, http.StatusBadRequest)
-		return
-	}
-
-	// 2. Validation: Max size 5MB
-	if header.Size > 5*1024*1024 {
-		http.Error(w, `{"error":"حجم فایل بیش از ۵ مگابایت است"}`, http.StatusBadRequest)
-		return
-	}
-
-	// 3. Validation: Strict Magic-Bytes content inspection
-	headerBuf := make([]byte, 512)
-	n, readErr := file.Read(headerBuf)
-	if readErr != nil && readErr != io.EOF {
-		http.Error(w, `{"error":"خطا در خواندن محتوای فایل"}`, http.StatusBadRequest)
-		return
-	}
-	headerBuf = headerBuf[:n]
-
-	var safeExt string
-	switch {
-	case len(headerBuf) >= 3 && bytes.Equal(headerBuf[:3], []byte{0xFF, 0xD8, 0xFF}):
-		safeExt = ".jpg"
-	case len(headerBuf) >= 8 && bytes.Equal(headerBuf[:8], []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}):
-		safeExt = ".png"
-	case len(headerBuf) >= 12 && string(headerBuf[0:4]) == "RIFF" && string(headerBuf[8:12]) == "WEBP":
-		safeExt = ".webp"
-	default:
-		http.Error(w, `{"error":"محتوای فایل با فرمت‌های مجاز تصویری (JPEG, PNG, WEBP) تطابق ندارد"}`, http.StatusBadRequest)
-		return
-	}
-
-	// Reset stream position for copying
-	if seeker, ok := file.(io.Seeker); ok {
-		if _, err := seeker.Seek(0, io.SeekStart); err != nil {
-			http.Error(w, `{"error":"خطا در پردازش جریان فایل"}`, http.StatusInternalServerError)
-			return
-		}
-	}
-
-	// 4. Safe filename generation: UUID with strict validated extension, ignoring raw client filename
-	filename := fmt.Sprintf("%s_%d%s", uuid.New().String(), time.Now().Unix(), safeExt)
-
-	// Ensure upload directory exists
-	if err := os.MkdirAll(uploadDir, 0755); err != nil {
-		writeInternalError(w, err)
-		return
-	}
-
-	destPath := filepath.Join(uploadDir, filename)
-
-	// Write file to destination
-	dst, err := os.Create(destPath)
+	name, err := storeWebP(uploadDir, prefix, data)
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	defer dst.Close()
-
-	if _, err = io.Copy(dst, file); err != nil {
-		writeInternalError(w, err)
-		return
-	}
-
-	// 5. Construct public URL path
-	imageURL := fmt.Sprintf("/static/uploads/%s/%s", collection, filename)
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success":  true,
-		"imageUrl": imageURL,
-		"filename": filename,
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"success": true, "imageUrl": "/static/uploads/" + collection + "/" + name, "filename": name,
 	})
 }
 
+func writeUploadError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errInvalidUpload) {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": errInvalidUpload.Error()})
+		return
+	}
+	writeInternalError(w, err)
+}
+
+func storeWebP(dir, prefix string, data []byte) (string, error) {
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", err
+	}
+	name := prefix + uuid.NewString() + ".webp"
+	path := filepath.Join(dir, name)
+	dst, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if err != nil {
+		return "", err
+	}
+	_, writeErr := dst.Write(data)
+	if err := errors.Join(writeErr, dst.Close()); err != nil {
+		_ = os.Remove(path)
+		return "", err
+	}
+	return name, nil
+}
+
+// Decode the actual content with the decoder for the claimed extension.
+// Checking dimensions before decoding prevents small compressed images from
+// forcing huge allocations. Re-encoding drops appended data and metadata.
+func convertUpload(ctx context.Context, file *multipart.FileHeader) ([]byte, error) {
+	if file.Size <= 0 || file.Size > maxUploadBytes {
+		return nil, errInvalidUpload
+	}
+	var inspect func(io.Reader) (image.Config, error)
+	var decode func(io.Reader) (image.Image, error)
+	switch strings.ToLower(filepath.Ext(file.Filename)) {
+	case ".jpg", ".jpeg":
+		inspect, decode = jpeg.DecodeConfig, jpeg.Decode
+	case ".png":
+		inspect, decode = png.DecodeConfig, png.Decode
+	case ".webp":
+		inspect, decode = webpdecoder.DecodeConfig, webpdecoder.Decode
+	default:
+		return nil, errInvalidUpload
+	}
+	select {
+	case imageConversionSlot <- struct{}{}:
+		defer func() { <-imageConversionSlot }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	src, err := file.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer src.Close()
+	cfg, err := inspect(src)
+	if err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 16383 || cfg.Height > 16383 || cfg.Width*cfg.Height > maxSourcePixels {
+		return nil, errInvalidUpload
+	}
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	img, err := decode(src)
+	if err != nil || img.Bounds().Dx() != cfg.Width || img.Bounds().Dy() != cfg.Height {
+		return nil, errInvalidUpload
+	}
+	if edge := max(cfg.Width, cfg.Height); edge > maxUploadEdge {
+		scaled := image.NewNRGBA(image.Rect(0, 0, max(1, cfg.Width*maxUploadEdge/edge), max(1, cfg.Height*maxUploadEdge/edge)))
+		draw.ApproxBiLinear.Scale(scaled, scaled.Bounds(), img, img.Bounds(), draw.Src, nil)
+		img = scaled
+	}
+	var out bytes.Buffer
+	if err := webp.Encode(&out, img, webp.Options{Quality: 85, Method: 3}); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}

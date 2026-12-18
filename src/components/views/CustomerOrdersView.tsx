@@ -9,6 +9,7 @@ import { Package, Truck, CheckCircle2, Clock, Copy, Printer, AlertCircle, Rotate
 import { CustomerAccountLayout } from './CustomerProfileView';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { useCursorList } from '../common/useCursorList';
+import { BuyerOrderReview, canReviewOrder, useBuyerReviews } from '../reviews/BuyerOrderReview';
 import { toPersianDigits as formatPersianDigits } from '../../utils/formatters';
 import { customerOrderStage, matchesCustomerOrderFilter, processingOrderStatuses, type CustomerOrderFilter } from '../../utils/orderPresentation';
 
@@ -65,6 +66,8 @@ export const CustomerOrdersView: React.FC<{
     loadMore: loadMoreOrders, retry: retryOrders } = useCursorList(fetchOrdersPage, 'دریافت سفارش‌ها انجام نشد.');
   const knownOrders = new Map(orders.map(order => [order.id, order]));
   const storeOrders = loadedOrders.map(order => knownOrders.get(order.id) ?? order);
+  const confirmedOrders = showReturns ? '' : storeOrders.filter(order => canReviewOrder(order, storeId)).map(order => order.id).join(',');
+  const buyerReviews = useBuyerReviews(storeId, confirmedOrders);
   const fetchReturnsPage = useCallback((cursor: string, signal: AbortSignal) =>
     storeId ? orderApi.getMyReturnsPage(storeId, cursor, signal) : Promise.resolve({ items: [], nextCursor: '' }),
     [storeId]);
@@ -428,6 +431,12 @@ export const CustomerOrdersView: React.FC<{
       <>
         {orderForReview && !filtered.some(order => order.id === orderForReview.id) && <div className="mb-4">{cancellationStatus}</div>}
         {!storeOrders.length && ordersLoadError}
+        {buyerReviews.error && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 text-xs text-amber-900" role="alert">
+            <span>دریافت وضعیت نظرهای شما انجام نشد.</span>
+            <button type="button" className="min-h-11 font-bold underline" onClick={buyerReviews.reload}>تلاش مجدد</button>
+          </div>
+        )}
         {(storeOrders.length > 0 || filter !== 'all') && (
           <div aria-label="فیلتر وضعیت سفارش" className="mb-4 flex flex-wrap items-center gap-2">
             {orderFilters.map((entry) => (
@@ -464,9 +473,18 @@ export const CustomerOrdersView: React.FC<{
 
               <div className="space-y-2 rounded-xl bg-[var(--account-bg)] p-3 text-sm">
                 {ord.items.map((item, idx) => (
-                  <div key={idx} className="flex justify-between items-center">
-                    <span className="text-slate-700 min-w-0 break-words">{item.product.title}</span>
-                    <span className="text-slate-500 font-bold shrink-0 mr-2">{toPersianDigits(item.quantity)} عدد</span>
+                  <div key={item.orderItemId ?? idx} className="min-w-0">
+                    <div className="flex justify-between items-center">
+                      <span className="text-slate-700 min-w-0 break-words">{item.product.title}</span>
+                      <span className="text-slate-500 font-bold shrink-0 mr-2">{toPersianDigits(item.quantity)} عدد</span>
+                    </div>
+                    {canReviewOrder(ord, storeId) && !buyerReviews.loading && (buyerReviews.canSubmit(item) || buyerReviews.reviews.has(item.product.id)) && (
+                      <BuyerOrderReview order={ord} item={item} review={buyerReviews.reviews.get(item.product.id)}
+                        onRefresh={buyerReviews.reload} onSubmitted={review => {
+                          buyerReviews.add(review);
+                          success('نظر شما ثبت شد و در انتظار بررسی فروشگاه است.');
+                        }} />
+                    )}
                   </div>
                 ))}
               </div>

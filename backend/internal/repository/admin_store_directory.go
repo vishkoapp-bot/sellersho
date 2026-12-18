@@ -49,31 +49,43 @@ func (r *AdminRepository) GetStoreProfile(ctx context.Context, id string) (Admin
 	err := r.db.QueryRowContext(ctx, `
 		SELECT s.id, s.name, s.slug, s.owner_name, s.owner_type, s.status, s.created_at,
 		       COALESCE(u.full_name, ''), COALESCE(u.mobile, ''), COALESCE(u.email, ''), u.is_active,
-		       s.owner_phone, COALESCE(s.description, ''), COALESCE(s.custom_domain, ''),
-		       s.active_plan_id, s.plan_expires_at, s.signed_contract_version,
+		       s.owner_phone, COALESCE(s.description, ''),
+		       COALESCE(sp.plan_id,s.active_plan_id), CASE WHEN sp.plan_id IS NULL THEN s.plan_expires_at ELSE sp.expires_at END, s.signed_contract_version,
 		       s.profit_margin_percent, s.custom_store_margin_override, s.is_margin_locked_by_admin,
 		       COALESCE(s.rejection_reason, ''), (SELECT count(*) FROM store_products WHERE store_id = s.id),
 		       (SELECT count(*) FROM orders WHERE store_id = s.id)
-		FROM stores s LEFT JOIN users u ON u.id = s.owner_user_id
+		FROM stores s LEFT JOIN users u ON u.id = s.owner_user_id LEFT JOIN seller_profiles sp ON sp.owner_user_id=s.owner_user_id
 		WHERE s.id = $1 AND s.owner_type = 'dropshipper'`, id).Scan(
 		&profile.ID, &profile.Name, &profile.Slug, &profile.OwnerName, &profile.OwnerType, &profile.Status, &profile.CreatedAt,
 		&profile.AccountName, &profile.AccountMobile, &profile.AccountEmail, &profile.AccountActive,
-		&profile.OwnerPhone, &profile.Description, &profile.CustomDomain, &profile.Plan, &profile.PlanExpiresAt, &profile.ContractVersion,
+		&profile.OwnerPhone, &profile.Description, &profile.Plan, &profile.PlanExpiresAt, &profile.ContractVersion,
 		&profile.Margin, &profile.MarginOverride, &profile.MarginLocked, &profile.RejectionReason, &profile.ProductCount, &profile.OrderCount,
 	)
 	if err != nil {
 		return profile, err
 	}
 	profile.Domains = []AdminStoreDomain{}
-	rows, err := r.db.QueryContext(ctx, `SELECT domain, status FROM store_domains WHERE store_id = $1 ORDER BY domain`, id)
+	rows, err := r.db.QueryContext(ctx, `SELECT d.domain, d.status, d.verified_at IS NOT NULL AND (`+approvedDomainSQL+`)
+        FROM store_domains d WHERE d.store_id = $1 ORDER BY d.verified_at DESC NULLS LAST, d.domain`, id)
 	if err != nil {
 		return profile, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var domain AdminStoreDomain
-		if err := rows.Scan(&domain.Name, &domain.Status); err != nil {
+		var verified bool
+		if err := rows.Scan(&domain.Name, &domain.Status, &verified); err != nil {
 			return profile, err
+		}
+		if domain.Status == "active" {
+			switch {
+			case !verified:
+				domain.Status = "pending_dns"
+			case profile.Status != "active":
+				domain.Status = "disabled"
+			case profile.CustomDomain == "":
+				profile.CustomDomain = domain.Name
+			}
 		}
 		profile.Domains = append(profile.Domains, domain)
 	}

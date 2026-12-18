@@ -2,7 +2,10 @@ import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Image, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { adminApi, type AdminBannerDto } from '../../services/adminApi';
 import { apiRequest } from '../../services/apiClient';
-import { centralCampaignImage } from '../../services/bannersApi';
+import { centralCampaignImage, isCentralDestination } from '../../services/bannersApi';
+import { useContentLimits, isContentTextValid, isUploadPath, uploadBannerImage } from '../../services/contentPolicy';
+import { ContentCounter } from '../common/ContentCounter';
+import { BannerDestinationPicker } from './BannerDestinationPicker';
 import { toPersianDigits } from '../../utils/formatters';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 
@@ -62,7 +65,8 @@ const saveTime = (input: string, original?: string | null) =>
 
 function BannerEditor({ banner, onClose, onSaved }: { banner: AdminBannerDto; onClose: () => void; onSaved: (banner: AdminBannerDto) => void }) {
   const titleId = useId();
-  const [draft, setDraft] = useState(banner);
+  const limits = useContentLimits();
+  const [draft, setDraft] = useState({ ...banner, linkUrl: isCentralDestination(banner.linkUrl ?? '') ? banner.linkUrl ?? '' : '' });
   const [start, setStart] = useState(toLocalTime(banner.startsAt));
   const [end, setEnd] = useState(toLocalTime(banner.endsAt));
   const [busy, setBusy] = useState<'upload' | 'save'>();
@@ -75,11 +79,7 @@ function BannerEditor({ banner, onClose, onSaved }: { banner: AdminBannerDto; on
     setError('');
     setBusy('upload');
     try {
-      const body = new FormData();
-      body.append('image', file);
-      const result = await apiRequest<{ imageUrl: string }>('/admin/banners/upload-image', { method: 'POST', auth: true, body, timeout: 90_000 });
-      if (!result?.imageUrl) throw new Error('نشانی تصویر دریافت نشد.');
-      patch({ imageUrl: result.imageUrl });
+      patch({ imageUrl: await uploadBannerImage(file) });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'بارگذاری تصویر انجام نشد.');
     } finally {
@@ -90,6 +90,18 @@ function BannerEditor({ banner, onClose, onSaved }: { banner: AdminBannerDto; on
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
+    if (!draft.title.trim() || !isContentTextValid(draft.title, limits.bannerTitle) || !isContentTextValid(draft.subtitle ?? '', limits.bannerSubtitle)) {
+      setError('عنوان و زیرعنوان را در محدودهٔ مجاز و بدون کد، پیوند و اطلاعات تماس وارد کنید.');
+      return;
+    }
+    if (!draft.imageUrl || (banner.imageUrl !== draft.imageUrl && !isUploadPath(draft.imageUrl, 'banners'))) {
+      setError('ابتدا تصویر بنر را بارگذاری کنید.');
+      return;
+    }
+    if (!isCentralDestination(draft.linkUrl)) {
+      setError('مقصد بنر را از فهرست انتخاب کنید.');
+      return;
+    }
     if (start && end && new Date(start).getTime() >= new Date(end).getTime()) {
       setError('زمان پایان باید بعد از زمان شروع باشد.');
       return;
@@ -126,12 +138,16 @@ function BannerEditor({ banner, onClose, onSaved }: { banner: AdminBannerDto; on
           <BannerImage key={draft.imageUrl} url={draft.imageUrl} className="h-32 w-full rounded-md object-contain sm:h-44" />
           <label className="block text-xs font-bold">تصویر بنر <input type="file" accept="image/jpeg,image/png,image/webp" className={field}
             onChange={event => { void upload(event.target.files?.[0]); event.target.value = ''; }} /></label>
-          <label className="block text-xs font-bold">نشانی تصویر <input required dir="ltr" value={draft.imageUrl} onChange={event => patch({ imageUrl: event.target.value })} className={field} /></label>
+          <p className="text-xs leading-6 text-slate-600">تصویر JPG، PNG یا WebP تا ۵ مگابایت انتخاب کنید. تصویر بارگذاری‌شده با فرمت WebP ذخیره می‌شود.</p>
         </div>
-        <label className="text-xs font-bold">عنوان <input required maxLength={200} value={draft.title} onChange={event => patch({ title: event.target.value })} className={field} /></label>
-        <label className="text-xs font-bold">زیرعنوان <input value={draft.subtitle ?? ''} onChange={event => patch({ subtitle: event.target.value })} className={field} /></label>
-        <label className="text-xs font-bold sm:col-span-2">مقصد کلیک <input dir="ltr" maxLength={500} placeholder="/?category=all" value={draft.linkUrl ?? ''} onChange={event => patch({ linkUrl: event.target.value })} className={field} /></label>
-        <label className="text-xs font-bold">جایگاه نمایش <select value={draft.position} onChange={event => patch({ position: event.target.value })} className={field}>
+        <label className="text-xs font-bold">عنوان <input name="bannerTitle" required value={draft.title} onChange={event => patch({ title: event.target.value })} className={field} />
+          <ContentCounter value={draft.title} limit={limits.bannerTitle} />
+        </label>
+        <label className="text-xs font-bold">زیرعنوان <input name="bannerSubtitle" value={draft.subtitle ?? ''} onChange={event => patch({ subtitle: event.target.value })} className={field} />
+          <ContentCounter value={draft.subtitle ?? ''} limit={limits.bannerSubtitle} />
+        </label>
+        <BannerDestinationPicker value={draft.linkUrl} onChange={linkUrl => patch({ linkUrl })} />
+        <label className="text-xs font-bold">جایگاه نمایش <select name="bannerPosition" value={draft.position} onChange={event => patch({ position: event.target.value })} className={field}>
           {Object.entries(placements).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
         <label className="text-xs font-bold">ترتیب در این جایگاه <input dir="ltr" type="number" required step={1} value={Number.isNaN(draft.sortOrder) ? '' : draft.sortOrder} onChange={event => patch({ sortOrder: event.target.valueAsNumber })} className={field} /></label>

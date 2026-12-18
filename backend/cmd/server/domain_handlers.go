@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/customdomain"
 	"github.com/drup/platform/internal/observability"
@@ -39,7 +40,16 @@ func handleOwnedDomains(w http.ResponseWriter, r *http.Request, repo *repository
 		}
 		d, e := repo.RequestDomain(r.Context(), claims.UserID, p.Slug, p.Domain)
 		if e != nil {
-			http.Error(w, e.Error(), 400)
+			switch {
+			case errors.Is(e, repository.ErrPlanDomains):
+				t01WriteJSON(w, 400, map[string]string{"error": "ظرفیت دامنه‌های این حساب تکمیل است. طرح خود را ارتقا دهید یا یک دامنه را غیرفعال کنید."})
+			case errors.Is(e, repository.ErrPlanExpired):
+				t01WriteJSON(w, 400, map[string]string{"error": "برای افزودن دامنه، اشتراک را تمدید کنید."})
+			case errors.Is(e, repository.ErrStoreForbidden), errors.Is(e, repository.ErrStoreInput):
+				t01WriteJSON(w, 400, map[string]string{"error": "نام دامنه معتبر نیست یا قبلاً ثبت شده است."})
+			default:
+				writeInternalError(w, e)
+			}
 			return
 		}
 		t01WriteJSON(w, 201, d)
@@ -54,7 +64,7 @@ func handleOwnedDomainAction(w http.ResponseWriter, r *http.Request, repo *repos
 	raw = strings.TrimSuffix(raw, "/verify")
 	domain, e := customdomain.Normalize(raw)
 	if e != nil {
-		http.Error(w, e.Error(), 400)
+		t01WriteJSON(w, 400, map[string]string{"error": "نام دامنه قابل استفاده نیست."})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
@@ -68,7 +78,12 @@ func handleOwnedDomainAction(w http.ResponseWriter, r *http.Request, repo *repos
 		return
 	}
 	if e != nil {
-		http.Error(w, e.Error(), 409)
+		message := "امکان تغییر وضعیت دامنه وجود ندارد. تأیید مدیر و رکوردهای دامنه را بررسی کنید."
+		var dnsErr *customdomain.VerificationError
+		if errors.As(e, &dnsErr) {
+			message = dnsErr.Error()
+		}
+		t01WriteJSON(w, 409, map[string]string{"error": message})
 		return
 	}
 	t01WriteJSON(w, 200, map[string]bool{"success": true})

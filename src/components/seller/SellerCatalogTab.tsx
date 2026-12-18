@@ -8,7 +8,8 @@ import { SellerVariantWorkspace } from './SellerVariantWorkspace';
 import { OFFICIAL_NICHES, getProductNicheIds } from '../../data/niches';
 import { resolvePricing, resolvePlatformPct } from '../../utils/pricingEngine';
 import { storeApi, type SellerProductCandidate, type SellerVariantEffectiveMargin } from '../../services/storeApi';
-import { isMockMode } from '../../services/apiClient';
+import { useSellerProfile } from '../../context/SellerProfileContext';
+import { ApiError, isMockMode } from '../../services/apiClient';
 import { catalogApi, type ProductDto } from '../../services/catalogApi';
 import { mapBackendProduct } from '../../context/ProductContext';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
@@ -168,13 +169,17 @@ export function normalizeSelectedNicheIds(selectedIds: string[], taxonomy: Niche
 // Product changes stay in the draft until the seller confirms or cancels.
 export const SellerCatalogTab: React.FC<{
   initialWorkFilter?: 'attention';
+  onSubscription?: () => void;
   onOpenPricing?: () => void;
   onOpenStorefront?: () => void;
-}> = ({ initialWorkFilter, onOpenPricing, onOpenStorefront }) => {
+}> = ({ initialWorkFilter, onOpenPricing, onOpenStorefront, onSubscription }) => {
+  const account = useSellerProfile();
+  const profile = account.profile;
   const {
     products,
     niches,
     currentStore,
+    stores,
     sellerSession,
     patchStore,
     updateStoreActiveProducts,
@@ -326,12 +331,15 @@ export const SellerCatalogTab: React.FC<{
   }, [pickerOpened, storeSlug, pickerQuery, walkRetry]);
 
   const savedProductIds = currentStore.activeProductIds ?? [];
-  const rawSavedNicheIds = currentStore.selectedNicheIds || [];
+  const rawSavedNicheIds = profile?.nicheIds ?? currentStore.selectedNicheIds ?? [];
   const savedNicheIds = normalizeSelectedNicheIds(rawSavedNicheIds, availableNiches);
   const draftKey = sellerSession?.storeId && currentStore.id ? `sellersho:showcase-draft:${JSON.stringify([sellerSession.storeId, currentStore.id])}` : undefined;
   const [showcaseDraft, setShowcaseDraft] = useState(() => readShowcaseDraft(draftKey));
   const pendingProductIds = applyShowcaseDraft(savedProductIds, showcaseDraft);
   const [pendingNicheIds, setPendingNicheIds] = useState<string[]>(savedNicheIds);
+  const usedProducts = profile ? Math.max(0, profile.productCount - savedProductIds.length) + pendingProductIds.length : 0;
+  const productsAtLimit = !!profile?.productLimit && usedProducts >= profile.productLimit;
+  const nichesAtLimit = !!profile?.nicheLimit && pendingNicheIds.length >= profile.nicheLimit;
   const editProducts = (update: (ids: string[]) => string[]) => setShowcaseDraft(previous => {
     const next = update(applyShowcaseDraft(savedProductIds, previous));
     return { add: addedProductIds(next, savedProductIds), remove: removedProductIds(savedProductIds, next) };
@@ -363,6 +371,8 @@ export const SellerCatalogTab: React.FC<{
       if (currentSelection.length === 1) return; // Live label: "یک یا چند تا"
       next = currentSelection.filter((id) => id !== nicheId);
     } else {
+      if (profile?.expired) return error('برای انتخاب موضوع جدید، اشتراک را تمدید کن.');
+      if (nichesAtLimit) return error('ظرفیت نیچ‌های حسابت تکمیل شده. انتخاب قبلی را بردار یا اشتراک را ارتقا بده.');
       next = [...currentSelection, nicheId];
     }
     if (!currentStore) return;
@@ -378,9 +388,16 @@ export const SellerCatalogTab: React.FC<{
       const returned = await storeApi.saveStoreSettings(currentStore.slug, { selectedNicheIds: next });
       const selected = returned.selectedNicheIds ?? next;
       setPendingNicheIds(selected);
-      patchStore(currentStore.id, { selectedNicheIds: selected });
-    } catch {
+      const affected = new Set([currentStore.id, ...stores.filter(store => store.ownerType === 'dropshipper').map(store => store.id)]);
+      for (const id of affected) patchStore(id, { selectedNicheIds: selected });
+      account.refresh();
+    } catch (cause) {
       setPendingNicheIds(serverAcked);
+      if (cause instanceof ApiError && cause.status === 409) {
+        account.refresh();
+        error(cause.message);
+        return;
+      }
       error('ذخیره نیچ انجام نشد؛ دوباره تلاش کن');
     } finally {
       nicheSavingRef.current = false;
@@ -390,6 +407,10 @@ export const SellerCatalogTab: React.FC<{
 
   const toggleProductSelect = (id: string) => {
     if (productsBusy) return;
+    if (!pendingProductIds.includes(id) && !savedProductIds.includes(id)) {
+      if (profile?.expired) return error('برای افزودن کالا، اشتراک را تمدید کن.');
+      if (productsAtLimit) return error('ظرفیت کالاهای حسابت تکمیل شده. یک کالا را بردار یا اشتراک را ارتقا بده.');
+    }
     editProducts((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
@@ -461,6 +482,7 @@ export const SellerCatalogTab: React.FC<{
       if (remainingDiff === 0) return;
 
       const finish = () => {
+        account.refresh();
         setShowcaseDraft(emptyShowcaseDraft);
         const firstSelection = !savedBefore.length && additionCount > 0;
         if (firstSelection) setPickerOpened(false);
@@ -470,6 +492,11 @@ export const SellerCatalogTab: React.FC<{
         if (additionCount > 0 && !firstSelection) success('کالاها در فهرست فروشگاه ذخیره شدند.');
       };
       const result = await updateStoreActiveProducts(remaining);
+      if (!result.ok && result.status === 409) {
+        account.refresh();
+        error('ظرفیت کالا یا اعتبار اشتراک تغییر کرده. اشتراک حساب را بررسی کن.');
+        return;
+      }
       if (shouldRefetchCatalogAfterConfirm(remainingDiff, result)) {
         finish();
       } else {
@@ -495,6 +522,7 @@ export const SellerCatalogTab: React.FC<{
       if (!freshStore) throw new Error('Owned store missing');
       const union = unionUndoProductIds(freshStore.activeProductIds || [], undoableRemoval);
       const result = await updateStoreActiveProducts(union);
+      account.refresh();
       if (!result.ok) {
         await restoreProducts();
         error('بازگردانی انجام نشد؛ دوباره تلاش کن');
@@ -754,6 +782,11 @@ export const SellerCatalogTab: React.FC<{
         action={<span className="rounded-full border border-brand-border bg-brand-soft px-3 py-1 text-xs font-bold text-brand-deep">
           {toPersianDigits(savedProductIds.length)} کالا در فهرست فروشگاه
         </span>} />
+      {profile && <div className="flex flex-wrap items-center justify-between gap-2 text-sm leading-6 text-slate-700">
+        <span>مجموع کالاهای حساب با این انتخاب‌ها‌ <strong>{toPersianDigits(usedProducts)} از {profile.productLimit ? toPersianDigits(profile.productLimit) : 'نامحدود'}</strong></span>
+        {(productsAtLimit || nichesAtLimit || profile.expired) && onSubscription &&
+          <button type="button" className={secondaryAction} onClick={onSubscription}>بررسی ظرفیت اشتراک</button>}
+      </div>}
       {firstSave && !hasChanges && savedProductIds.length > 0 && <div ref={firstSaveNotice} role="status" tabIndex={-1} className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-border bg-brand-soft p-3 text-sm text-brand-deep">
         <p className="min-w-0 grow font-bold leading-7">انتخابت ذخیره شد. حالا قیمت و ظاهر ویترین را بررسی کن.</p>
         <button type="button" className={secondaryAction} onClick={onOpenPricing}>تنظیم سود</button>
@@ -867,8 +900,8 @@ export const SellerCatalogTab: React.FC<{
       <section aria-labelledby="seller-niche-heading" className="space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 id="seller-niche-heading" className="text-sm font-extrabold text-[#261b41]">موضوع‌های فروشگاه</h3>
-            <p className="mt-1 text-sm leading-6 text-slate-600">می‌توانی چند موضوع انتخاب کنی. تغییر موضوع‌ها همان لحظه ذخیره می‌شود.</p>
+            <h3 id="seller-niche-heading" className="text-sm font-extrabold text-[#261b41]">موضوع‌های حساب شما {profile && <span className="text-sm font-normal text-slate-600">({toPersianDigits(pendingNicheIds.length)} از {profile.nicheLimit ? toPersianDigits(profile.nicheLimit) : 'نامحدود'})</span>}</h3>
+            <p className="mt-1 text-sm leading-6 text-slate-600">موضوع‌ها برای همهٔ فروشگاه‌های حسابت یکسان‌اند و همان لحظه ذخیره می‌شوند. انتخاب کالا برای هر فروشگاه جداست.</p>
           </div>
           <button type="button" onClick={() => setShowNicheHelp(value => !value)} aria-expanded={showNicheHelp}
             aria-controls="seller-niche-help" className={secondaryAction}>

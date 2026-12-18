@@ -6,7 +6,7 @@
  * - `ref`: Used exclusively for CPS store referral attribution, persistent in localStorage, tracks store sales commissions
  */
 
-import { storePublicUrl } from './routing';
+import { sellerShareUrl } from './routing';
 
 export interface ParsedAttributionParams {
   adToken: string | null;
@@ -45,7 +45,7 @@ export const buildAdBannerLink = (targetUrl: string, sellerSlug: string, campaig
   return address + (address.includes('?') ? '&' : '?') + params + hash;
 };
 
-export const buildStoreReferralLink = (storeSlug: string, campaignTag: string = 'bio'): string => {
+export const buildStoreReferralLink = (storeSlug: string, campaignTag: string = 'bio', customDomain?: string): string => {
   const params = new URLSearchParams({ ref: generateStoreRefToken(storeSlug), utm_source: campaignTag });
-  return `${storePublicUrl(storeSlug)}?${params}`;
+  return `${sellerShareUrl({slug: storeSlug, customDomain})}?${params}`;
 };

@@ -18,51 +18,13 @@ import {
   DEFAULT_PACKAGING_TARIFFS 
 } from '../utils/pricingEngine';
 
+// Offline demonstration only. Live offers and checkout always read the plan API.
 const INITIAL_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
-  {
-    id: 'trial',
-    name: 'آزمایشی رایگان',
-    durationDays: 14,
-    durationLabel: '۱۴ روزه',
-    price: 0,
-    productLimit: 25,
-    allowedCustomDomains: 0,
-    maxStores: 1,
-    features: ['۲۵ قلم کالا در کاتالوگ', 'ویترین اختصاصی سلر', 'لجستیک و انبارداری متمرکز', 'تسویه حساب هفتگی پایا'],
-  },
-  {
-    id: 'standard',
-    name: 'استاندارد ۳ ماهه',
-    durationDays: 90,
-    durationLabel: '۳ ماهه',
-    price: 890000,
-    productLimit: 100,
-    allowedCustomDomains: 2,
-    maxStores: 1,
-    features: ['۱۰۰ قلم کالا در کاتالوگ', '۲ دامنه اختصاصی', 'تسویه حساب روزانه پایا'],
-  },
-  {
-    id: 'pro',
-    name: 'حرفه‌ای ۶ ماهه',
-    durationDays: 180,
-    durationLabel: '۶ ماهه',
-    price: 1490000,
-    productLimit: 300,
-    allowedCustomDomains: 5,
-    maxStores: 1,
-    features: ['۳۰۰ قلم کالا در کاتالوگ', '۵ دامنه اختصاصی', 'ربات تلگرام و اتوماسیون سفارش', 'ویجت تبلیغاتی اختصاصی'],
-  },
-  {
-    id: 'vip',
-    name: 'طلایی یک‌ساله VIP',
-    durationDays: 365,
-    durationLabel: 'یک‌ساله VIP',
-    price: 3900000,
-    productLimit: 9999,
-    allowedCustomDomains: 10,
-    maxStores: 10,
-    features: ['سقف کاتالوگ حداکثری (۹,۹۹۹ قلم کالا)', '۱۰ دامنه اختصاصی با اعتبارسنجی خودکار DNS', 'ساخت و مدیریت تا ۱۰ فروشگاه با یک حساب', 'کارمزد تسویه صفر', 'مدیر حساب اختصاصی'],
-  },
+  { id: 'base', name: 'پایه', durationDays: 1, durationLabel: 'رایگان', price: 0, productLimit: 100, maxStores: 1, allowedCustomDomains: 0, features: ['۴ نیچ'] },
+  { id: 'bronze', name: 'برنز', durationDays: 30, durationLabel: 'ماهانه', price: 199000, productLimit: 200, maxStores: 1, allowedCustomDomains: 1, features: ['۶ نیچ'] },
+  { id: 'silver', name: 'نقره‌ای', durationDays: 30, durationLabel: 'ماهانه', price: 499000, productLimit: 400, maxStores: 2, allowedCustomDomains: 1, features: ['۱۰ نیچ'] },
+  { id: 'gold', name: 'طلایی', durationDays: 30, durationLabel: 'ماهانه', price: 975000, productLimit: 1000, maxStores: 3, allowedCustomDomains: 2, features: ['۱۵ نیچ'] },
+  { id: 'platinum', name: 'پلاتینیوم', durationDays: 365, durationLabel: 'سالانه', price: 14900000, productLimit: 0, maxStores: 10, allowedCustomDomains: 10, features: ['نیچ و کالای نامحدود'] },
 ];
 
 const INITIAL_PLATFORM_SETTINGS: PlatformSettings = {
@@ -102,7 +64,7 @@ const INITIAL_PLATFORM_SETTINGS: PlatformSettings = {
   packagingTariffs: DEFAULT_PACKAGING_TARIFFS,
   subscriptionPlans: INITIAL_SUBSCRIPTION_PLANS,
   supplierPromotions: [],
-  subscriptionPlanLimits: { trial: 25, standard: 100, pro: 300, vip: 9999 },
+  subscriptionPlanLimits: { trial: 100, standard: 100, pro: 300, vip: 9999 },
   adRevenue: {
     centralClickRate: 5000,
     sellerClickShare: 3000,

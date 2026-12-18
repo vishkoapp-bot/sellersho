@@ -14,6 +14,7 @@ import (
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/bank"
+	"github.com/drup/platform/internal/contentpolicy"
 	"github.com/drup/platform/internal/domain"
 	"github.com/drup/platform/internal/phone"
 	"github.com/drup/platform/internal/repository"
@@ -347,6 +348,10 @@ func (h *SupplierHandlers) HandleProposeProduct(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	if !validProposalMedia(payload) {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "عکس کالا و تنوع‌ها را از دستگاه بارگذاری کنید."})
+		return
+	}
 	imageUrl, _ := payload["imageUrl"].(string)
 	if imageUrl == "" {
 		imageUrl, _ = payload["image_url"].(string)
@@ -355,16 +360,6 @@ func (h *SupplierHandlers) HandleProposeProduct(w http.ResponseWriter, r *http.R
 		imageUrl, _ = payload["image"].(string)
 	}
 	if imageUrl != "" {
-		trimmed := strings.TrimSpace(imageUrl)
-		if !strings.HasPrefix(trimmed, "http://") &&
-			!strings.HasPrefix(trimmed, "https://") &&
-			!strings.HasPrefix(trimmed, "/static/") &&
-			!strings.HasPrefix(trimmed, "/") &&
-			!strings.HasPrefix(trimmed, "data:image/") {
-			http.Error(w, `{"error":"Invalid image URL format"}`, http.StatusBadRequest)
-			return
-		}
-		imageUrl = trimmed
 		payload["imageUrl"] = imageUrl
 		payload["image_url"] = imageUrl
 	}
@@ -626,6 +621,12 @@ func (h *SupplierHandlers) HandleRequestWarranty(w http.ResponseWriter, r *http.
 	if json.NewDecoder(r.Body).Decode(&req) != nil {
 		http.Error(w, `{"error":"Invalid payload"}`, 400)
 		return
+	}
+	for _, image := range req.Images {
+		if !contentpolicy.UploadPath(image, "products") {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "تصویر ضمانت را بارگذاری کنید."})
+			return
+		}
 	}
 	id, err := h.supplierRepo.RequestWarrantyProperty(r.Context(), getSupplierIDFromContext(r, h.supplierRepo), req.ProductID, req.Name, req.Description, req.Images)
 	if err != nil {

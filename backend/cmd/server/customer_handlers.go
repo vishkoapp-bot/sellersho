@@ -386,10 +386,13 @@ func handleT01Reviews(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "productId is required"})
 		return
 	}
+	// Preserve the raw legacy array and field names, without exposing the
+	// author's private account identifier. A requested store is an exact scope.
 	rows, err := db.QueryContext(r.Context(),
-		`SELECT id, product_id, user_id, rating, comment, status, created_at
-		FROM product_reviews WHERE product_id = $1 AND status = 'published' ORDER BY created_at DESC`,
-		productID)
+		`SELECT id, product_id, rating, COALESCE(comment,''), 'published', created_at
+		FROM published_product_reviews WHERE product_id = $1
+		AND ($2 = '' OR store_id = $2) ORDER BY created_at DESC, id DESC`,
+		productID, strings.TrimSpace(r.URL.Query().Get("storeId")))
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -407,11 +410,13 @@ func handleT01Reviews(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	out := []review{}
 	for rows.Next() {
 		var rv review
-		if err := rows.Scan(&rv.ID, &rv.ProductID, &rv.UserID, &rv.Rating, &rv.Comment, &rv.Status, &rv.CreatedAt); err != nil {
+		if err := rows.Scan(&rv.ID, &rv.ProductID, &rv.Rating, &rv.Comment, &rv.Status, &rv.CreatedAt); err != nil {
 			writeInternalError(w, err)
 			return
 		}
-		out = append(out, rv)
+		if reviewPlainText(rv.Comment) {
+			out = append(out, rv)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		writeInternalError(w, err)
@@ -419,80 +424,24 @@ func handleT01Reviews(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	}
 	// FIX 14: live returns the RAW array (probed 2026-11-03:
 	// GET /reviews?productId=... -> []), not {"reviews":[...]}.
+	w.Header().Set("Cache-Control", "no-store")
 	t01WriteJSON(w, http.StatusOK, out)
 }
 
 // handleT01CustomerReviews serves GET/POST /api/v1/customer/reviews.
 func handleT01CustomerReviews(w http.ResponseWriter, r *http.Request, db *sql.DB) {
-	if t01DBNil(w, db) {
+	if !t01MethodOnly(w, r, http.MethodGet, http.MethodPost) || t01DBNil(w, db) {
 		return
 	}
-	userID := t01ClaimsUserID(r)
+	userID := reviewActor(w, r)
 	if userID == "" {
-		http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
 		return
 	}
-	ctx := r.Context()
-	switch r.Method {
-	case http.MethodGet:
-		rows, err := db.QueryContext(ctx,
-			`SELECT id, product_id, rating, comment, status, created_at FROM product_reviews
-			WHERE user_id = $1 ORDER BY created_at DESC`, userID)
-		if err != nil {
-			writeInternalError(w, err)
-			return
-		}
-		defer rows.Close()
-		out := []map[string]interface{}{}
-		for rows.Next() {
-			var id, productID, comment, status string
-			var rating int
-			var created time.Time
-			if err := rows.Scan(&id, &productID, &rating, &comment, &status, &created); err != nil {
-				writeInternalError(w, err)
-				return
-			}
-			out = append(out, map[string]interface{}{
-				"id": id, "productId": productID, "rating": rating,
-				"comment": comment, "status": status, "createdAt": created.Format(time.RFC3339),
-			})
-		}
-		if err := rows.Err(); err != nil {
-			writeInternalError(w, err)
-			return
-		}
-		// FIX 14 (reverted for this endpoint): only the public /reviews
-		// raw-array shape is live-proven; /customer/reviews keeps its
-		// previous {"reviews": [...]} wrapper (live shape unprobed).
-		t01WriteJSON(w, http.StatusOK, map[string]interface{}{"reviews": out})
-	case http.MethodPost:
-		var req struct {
-			ProductID string `json:"productId"`
-			Rating    int    `json:"rating"`
-			Comment   string `json:"comment"`
-		}
-		if !t01DecodeJSON(w, r, &req) {
-			return
-		}
-		if strings.TrimSpace(req.ProductID) == "" || req.Rating < 1 || req.Rating > 5 {
-			http.Error(w, `{"error":"productId and a rating between 1 and 5 are required"}`, http.StatusBadRequest)
-			return
-		}
-		id := "rev-" + uuid.NewString()
-		if _, err := db.ExecContext(ctx,
-			`INSERT INTO product_reviews (id, product_id, user_id, rating, comment) VALUES ($1, $2, $3, $4, $5)`,
-			id, req.ProductID, userID, req.Rating, req.Comment); err != nil {
-			if strings.Contains(err.Error(), "unique") || strings.Contains(err.Error(), "duplicate") {
-				http.Error(w, `{"error":"Review already exists for this product"}`, http.StatusConflict)
-				return
-			}
-			writeInternalError(w, err)
-			return
-		}
-		t01WriteJSON(w, http.StatusCreated, map[string]interface{}{"success": true, "id": id})
-	default:
-		writeMethodNotAllowed(w)
+	if r.Method == http.MethodGet {
+		listBuyerReviews(w, r, db, userID)
+		return
 	}
+	submitBuyerReview(w, r, db, userID)
 }
 
 // --- notifications (D06) -------------------------------------------------------

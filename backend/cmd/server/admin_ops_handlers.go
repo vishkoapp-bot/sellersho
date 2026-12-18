@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/drup/platform/internal/contentpolicy"
 	"github.com/drup/platform/internal/repository"
 	"github.com/google/uuid"
 )
@@ -41,32 +41,23 @@ type adminBannerUpdate struct {
 	EndsAt    *time.Time `json:"endsAt"`
 }
 
-func validBannerAddress(raw string, allowAnchor bool) bool {
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.User != nil || strings.Contains(raw, "\\") {
+func validateAdminBanner(w http.ResponseWriter, r *http.Request, db contentpolicy.Querier, banner *adminBannerUpdate, previousImage string) bool {
+	limits, err := contentpolicy.LoadLimits(r.Context(), db)
+	if err != nil {
+		writeInternalError(w, err)
 		return false
 	}
-	if allowAnchor && strings.HasPrefix(raw, "#") {
-		return parsed.Fragment != ""
-	}
-	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
-		return parsed.Host == ""
-	}
-	return (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Hostname() != ""
-}
-
-func validateAdminBanner(w http.ResponseWriter, banner *adminBannerUpdate) bool {
 	banner.Title = strings.TrimSpace(banner.Title)
 	banner.ImageURL = strings.TrimSpace(banner.ImageURL)
 	banner.LinkURL = strings.TrimSpace(banner.LinkURL)
 	var message string
 	switch {
-	case banner.Title == "" || len([]rune(banner.Title)) > 200:
-		message = "عنوان بنر را با حداکثر ۲۰۰ نویسه وارد کنید."
-	case !validBannerAddress(banner.ImageURL, false):
-		message = "نشانی تصویر باید یک مسیر سایت یا نشانی معتبر وب باشد."
-	case banner.LinkURL != "" && (!validBannerAddress(banner.LinkURL, true) || len([]rune(banner.LinkURL)) > 500):
-		message = "نشانی مقصد بنر معتبر نیست."
+	case banner.Title == "" || !contentpolicy.ValidText(banner.Title, limits.BannerTitle) || !contentpolicy.ValidText(banner.Subtitle, limits.BannerSubtitle):
+		message = "طول یا محتوای عنوان و زیرعنوان بنر معتبر نیست."
+	case !contentpolicy.UploadPath(banner.ImageURL, "banners") && (banner.ImageURL != previousImage || !validImportedBannerImage(previousImage)):
+		message = "لطفاً تصویر بنر را بارگذاری کنید."
+	case !validCentralDestination(banner.LinkURL):
+		message = "مقصد بنر را از صفحات، کالاها یا دسته‌های سایت انتخاب کنید."
 	case banner.Position != "hero" && banner.Position != "secondary" && banner.Position != "promo" && banner.Position != "tile":
 		message = "جایگاه نمایش بنر معتبر نیست."
 	case banner.StartsAt != nil && banner.EndsAt != nil && !banner.StartsAt.Before(*banner.EndsAt):
@@ -118,13 +109,13 @@ func handleT01AdminBanners(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	case http.MethodPost:
 		req := adminBannerUpdate{Position: "hero", IsActive: true}
 		r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
-		if !t01DecodeJSON(w, r, &req) {
+		if !decodeContentInput(w, r, &req, false) {
 			return
 		}
 		if req.Position == "" {
 			req.Position = "hero"
 		}
-		if !validateAdminBanner(w, &req) {
+		if !validateAdminBanner(w, r, db, &req, "") {
 			return
 		}
 		id := uuid.NewString()
@@ -164,7 +155,7 @@ func handleT01AdminBannerByID(w http.ResponseWriter, r *http.Request, db *sql.DB
 		var patch json.RawMessage
 		if r.Method != http.MethodGet {
 			r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
-			if !t01DecodeJSON(w, r, &patch) {
+			if !decodeContentInput(w, r, &patch, false) {
 				return
 			}
 		}
@@ -199,13 +190,14 @@ func handleT01AdminBannerByID(w http.ResponseWriter, r *http.Request, db *sql.DB
 			}{ID: id, adminBannerUpdate: banner})
 			return
 		}
+		previousImage := banner.ImageURL
 		decoder := json.NewDecoder(strings.NewReader(string(patch)))
 		decoder.DisallowUnknownFields()
 		if len(patch) == 0 || patch[0] != '{' || decoder.Decode(&banner) != nil {
 			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "اطلاعات ویرایش بنر معتبر نیست."})
 			return
 		}
-		if !validateAdminBanner(w, &banner) {
+		if !validateAdminBanner(w, r, tx, &banner, previousImage) {
 			return
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE banners SET title=$2, subtitle=$3, image_url=$4, link_url=$5,
@@ -249,34 +241,6 @@ func handleT01AdminBannersSyncSections(w http.ResponseWriter, r *http.Request, d
 
 // --- homepage sections (D15) -------------------------------------------------
 
-func validHomepageSectionConfig(raw json.RawMessage) bool {
-	if len(raw) == 0 || string(raw) == "null" {
-		return true
-	}
-	var config map[string]json.RawMessage
-	if json.Unmarshal(raw, &config) != nil {
-		return false
-	}
-	for _, key := range []string{"productIds", "storeIds", "bannerIds"} {
-		value, exists := config[key]
-		if !exists {
-			continue
-		}
-		var ids []string
-		if json.Unmarshal(value, &ids) != nil || len(ids) == 0 || len(ids) > 24 {
-			return false
-		}
-		seen := make(map[string]bool, len(ids))
-		for _, id := range ids {
-			if strings.TrimSpace(id) != id || id == "" || len(id) > 50 || seen[id] || strings.ContainsAny(id, "\x00\r\n\t") {
-				return false
-			}
-			seen[id] = true
-		}
-	}
-	return true
-}
-
 func handleT01AdminHomepageSections(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	if t01DBNil(w, db) {
 		return
@@ -296,15 +260,14 @@ func handleT01AdminHomepageSections(w http.ResponseWriter, r *http.Request, db *
 			SortOrder   int             `json:"sortOrder"`
 			IsActive    *bool           `json:"isActive"`
 		}
-		if !t01DecodeJSON(w, r, &req) {
+		if !decodeContentInput(w, r, &req, false) {
 			return
 		}
 		if strings.TrimSpace(req.SectionType) == "" {
 			http.Error(w, `{"error":"sectionType is required"}`, http.StatusBadRequest)
 			return
 		}
-		if !validHomepageSectionConfig(req.Config) {
-			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "تنظیمات یا فهرست موارد انتخاب‌شده معتبر نیست."})
+		if !validateHomepageContent(w, r, db, req.SectionType, &req.Title, req.Config) {
 			return
 		}
 		active := true
@@ -359,15 +322,11 @@ func handleT01AdminHomepageSectionByID(w http.ResponseWriter, r *http.Request, d
 			SortOrder   *int            `json:"sortOrder"`
 			IsActive    *bool           `json:"isActive"`
 		}
-		if !t01DecodeJSON(w, r, &req) {
+		if !decodeContentInput(w, r, &req, false) || !validateHomepageContent(w, r, db, req.SectionType, req.Title, req.Config) {
 			return
 		}
 		var config *string
 		if len(req.Config) > 0 {
-			if !validHomepageSectionConfig(req.Config) {
-				t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "تنظیمات یا فهرست موارد انتخاب‌شده معتبر نیست."})
-				return
-			}
 			value := string(req.Config)
 			config = &value
 		}
@@ -661,7 +620,7 @@ func handleT01AdminSiteContent(w http.ResponseWriter, r *http.Request, db *sql.D
 			Value   string                 `json:"value"`
 			Type    string                 `json:"valueType"`
 		}
-		if !t01DecodeJSON(w, r, &body) {
+		if !decodeContentInput(w, r, &body, false) {
 			return
 		}
 		flat := map[string]string{}
@@ -673,6 +632,15 @@ func handleT01AdminSiteContent(w http.ResponseWriter, r *http.Request, db *sql.D
 			http.Error(w, `{"error":"content or key+value is required"}`, http.StatusBadRequest)
 			return
 		}
+		limits, err := contentpolicy.LoadLimits(r.Context(), db)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if !validSiteContentPatch(flat, limits) || (body.Type != "" && body.Type != "text") {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "مقدار تنظیمات یا متن ارسالی معتبر نیست."})
+			return
+		}
 		tx, err := db.BeginTx(r.Context(), nil)
 		if err != nil {
 			writeInternalError(w, err)
@@ -680,17 +648,9 @@ func handleT01AdminSiteContent(w http.ResponseWriter, r *http.Request, db *sql.D
 		}
 		defer tx.Rollback()
 		for k, v := range flat {
-			valueType := "text"
-			if body.Key != "" && body.Type != "" {
-				valueType = body.Type
-			} else if strings.HasPrefix(v, "{") || strings.HasPrefix(v, "[") {
-				valueType = "json"
-			} else if v == "true" || v == "false" {
-				valueType = "boolean"
-			}
 			if _, err := tx.ExecContext(r.Context(),
-				`INSERT INTO site_content (key, value, value_type) VALUES ($1, $2, $3)
-				ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`, k, v, valueType); err != nil {
+				`INSERT INTO site_content (key, value, value_type) VALUES ($1, $2, 'text')
+				ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, value_type = EXCLUDED.value_type, updated_at = NOW()`, k, v); err != nil {
 				writeInternalError(w, err)
 				return
 			}
@@ -724,11 +684,10 @@ func handleT01AdminStaticPages(w http.ResponseWriter, r *http.Request, db *sql.D
 			SortOrder int    `json:"sortOrder"`
 			IsActive  *bool  `json:"isActive"`
 		}
-		if !t01DecodeJSON(w, r, &req) {
+		if !decodeContentInput(w, r, &req, false) {
 			return
 		}
-		if strings.TrimSpace(req.Key) == "" || strings.TrimSpace(req.Title) == "" {
-			http.Error(w, `{"error":"key and title are required"}`, http.StatusBadRequest)
+		if !validateStaticPage(w, r, db, req.Key, &req.Title, &req.Content) {
 			return
 		}
 		active := true
@@ -780,7 +739,10 @@ func handleT01AdminStaticPageByKey(w http.ResponseWriter, r *http.Request, db *s
 			SortOrder *int    `json:"sortOrder"`
 			IsActive  *bool   `json:"isActive"`
 		}
-		if !t01DecodeJSON(w, r, &req) {
+		if !decodeContentInput(w, r, &req, false) {
+			return
+		}
+		if !validateStaticPage(w, r, db, key, req.Title, req.Content) {
 			return
 		}
 		var updatedKey string
@@ -850,6 +812,12 @@ func handleT01AdminCategories(w http.ResponseWriter, r *http.Request, db *sql.DB
 			ImageURL string `json:"imageUrl"`
 		}
 		if !t01DecodeJSON(w, r, &req) {
+			return
+		}
+		if (req.ImageURL != "" && !contentpolicy.UploadPath(req.ImageURL, "banners") && !contentpolicy.UploadPath(req.ImageURL, "products")) ||
+			!templateSlug.MatchString(req.Slug) || !contentpolicy.ValidText(req.Title, 200) ||
+			!contentpolicy.PlainText(req.IconName, 100) || !contentpolicy.PlainText(req.Gradient, 200) {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "مشخصات دسته یا تصویر بارگذاری‌شده معتبر نیست."})
 			return
 		}
 		if strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.Slug) == "" {
@@ -1032,30 +1000,7 @@ func handleT01AdminTicketReply(w http.ResponseWriter, r *http.Request, db *sql.D
 }
 
 func handleT01AdminReviewByID(w http.ResponseWriter, r *http.Request, db *sql.DB, id string) {
-	if !t01MethodOnly(w, r, http.MethodPut, http.MethodPatch) || t01DBNil(w, db) {
-		return
-	}
-	var req struct {
-		Status string `json:"status"`
-	}
-	if !t01DecodeJSON(w, r, &req) {
-		return
-	}
-	if strings.TrimSpace(req.Status) == "" {
-		http.Error(w, `{"error":"status is required"}`, http.StatusBadRequest)
-		return
-	}
-	res, err := db.ExecContext(r.Context(),
-		`UPDATE product_reviews SET status = $1 WHERE id = $2`, req.Status, id)
-	if err != nil {
-		writeInternalError(w, err)
-		return
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		http.Error(w, `{"error":"Review not found"}`, http.StatusNotFound)
-		return
-	}
-	t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "id": id, "status": req.Status})
+	handleModerateReview(w, r, db, id, true)
 }
 
 // --- payouts / payments / customer withdrawals (D15) ---------------------------------

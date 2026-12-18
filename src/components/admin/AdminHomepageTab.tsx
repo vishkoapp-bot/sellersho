@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, ExternalLink, History, Monitor, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { catalogApi, type CategoryDto } from '../../services/catalogApi';
+import { isContentTextValid, useContentLimits } from '../../services/contentPolicy';
+import { ContentCounter } from '../common/ContentCounter';
 import {
   homepageApi, homepageNumber, homepageSectionLabel, homepageSectionTypes, homepageSelection, homepageSelectionKey, homepageTileLayout,
   isEditableHomepageSection, sortHomepageSections, type HomepageSection, type HomepageSectionHistory,
@@ -30,6 +32,9 @@ interface SectionEditProps {
 
 function SectionEdit({ section, busy, categories, onSave, onCancel, onDraft }: SectionEditProps) {
   const type = section.sectionType;
+  const { bannerTitle } = useContentLimits();
+  const [title, setTitle] = useState(section.title ?? '');
+  const validTitle = isContentTextValid(title, bannerTitle);
   const config = section.config ?? {};
   const form = useRef<HTMLFormElement>(null);
   const selectionKey = homepageSelectionKey(type);
@@ -80,7 +85,7 @@ function SectionEdit({ section, busy, categories, onSave, onCancel, onDraft }: S
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (manual && !selected.length) return;
+    if (!validTitle || (manual && !selected.length)) return;
     onSave(readDraft(event.currentTarget, selected, manual));
   };
 
@@ -94,7 +99,8 @@ function SectionEdit({ section, busy, categories, onSave, onCancel, onDraft }: S
       <fieldset disabled={busy} className="grid min-w-0 gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-sm font-semibold text-slate-700">
           عنوان نمایشی
-          <input name="title" autoFocus defaultValue={section.title || ''} maxLength={200} className={field} placeholder="عنوان پیش‌فرض بخش" />
+          <input name="title" autoFocus value={title} onChange={event => setTitle(event.target.value)} aria-invalid={!validTitle} className={field} placeholder="عنوان پیش‌فرض بخش" />
+          <ContentCounter value={title} limit={bannerTitle} />
         </label>
         <label className="grid gap-1 text-sm font-semibold text-slate-700">محتوای بخش
           <select name="selectionMode" value={manual ? 'manual' : 'auto'} className={field} onChange={event => {
@@ -159,7 +165,7 @@ function SectionEdit({ section, busy, categories, onSave, onCancel, onDraft }: S
         }} />}
       </fieldset>
       <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={busy || (manual && !selected.length)} className="inline-flex min-h-11 items-center rounded-lg bg-brand-deep px-4 text-sm font-bold text-white hover:bg-brand disabled:opacity-50">بررسی برای انتشار</button>
+        <button type="submit" disabled={busy || !validTitle || (manual && !selected.length)} className="inline-flex min-h-11 items-center rounded-lg bg-brand-deep px-4 text-sm font-bold text-white hover:bg-brand disabled:opacity-50">بررسی برای انتشار</button>
         <button type="button" disabled={busy} onClick={onCancel} className={action}>انصراف</button>
       </div>
     </form>

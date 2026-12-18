@@ -417,6 +417,9 @@ func (r *StoreRepository) createStoreWithBonus(ctx context.Context, s *domain.St
 		return err
 	}
 	s.ActivePlanID = planID
+	if expiry.Valid {
+		s.PlanExpiresAt = &expiry.Time
+	}
 	return nil
 }
 
@@ -425,38 +428,35 @@ func registrationPlan(ctx context.Context, tx *sql.Tx, ownerID *string) (string,
 	if ownerID == nil {
 		return "", expiry, ErrStoreForbidden
 	}
-	// Serialize admissions for the same seller so they cannot consume the same slot.
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('store-registration:' || ($1::uuid)::text, 0))`, *ownerID); err != nil {
+	if err := lockSellerProfile(ctx, tx, *ownerID); err != nil {
 		return "", expiry, err
 	}
-	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM stores WHERE owner_user_id=$1`, *ownerID).Scan(&count); err != nil {
+	p, err := readSellerProfile(ctx, tx, *ownerID)
+	if err != nil {
 		return "", expiry, err
 	}
-	planID, maxStores := "trial", 1
-	if count > 0 {
-		// Keep the existing VIP-only expansion. Inherit its deadline so a
-		// newly created store cannot extend a dated VIP grant indefinitely.
-		err := tx.QueryRowContext(ctx, `SELECT s.plan_expires_at
-			FROM stores s JOIN subscription_plans p ON p.id=s.active_plan_id AND p.is_active
-			WHERE s.owner_user_id=$1 AND s.active_plan_id='vip'
-			AND (s.plan_expires_at IS NULL OR s.plan_expires_at > NOW())
-			ORDER BY s.plan_expires_at DESC NULLS LAST, s.id LIMIT 1`, *ownerID).Scan(&expiry)
-		if err == nil {
-			planID, maxStores = "vip", 10
-		} else if err != sql.ErrNoRows {
+	if p.Expired || p.StoreCount >= p.MaxStores {
+		return "", expiry, ErrStorePlanLimit
+	}
+	if p.ExpiresAt != nil {
+		expiry = sql.NullTime{Time: *p.ExpiresAt, Valid: true}
+	}
+	if !p.Legacy {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO seller_profiles(owner_user_id) VALUES($1) ON CONFLICT DO NOTHING`, *ownerID); err != nil {
 			return "", expiry, err
 		}
 	}
-	if count >= maxStores {
-		return "", expiry, fmt.Errorf("%w (%d stores)", ErrStorePlanLimit, maxStores)
-	}
-	return planID, expiry, nil
+	return p.PlanID, expiry, nil
 }
 
 func insertStoreWithBonus(ctx context.Context, tx *sql.Tx, s *domain.Store, referrerStoreID, planID string, expiry sql.NullTime) error {
+	// The per-shop check constraint belongs to older releases. Their
+	// compatibility projection must not grant an unearned VIP entitlement.
+	if planID == "base" || planID == "bronze" || planID == "silver" || planID == "gold" || planID == "platinum" {
+		planID = "trial"
+	}
 	queryStore := `
-		INSERT INTO stores (
+  INSERT INTO stores (
 			id, name, slug, owner_type, owner_name, owner_user_id, profit_margin_percent,
 			active_plan_id, referral_code, referrer_seller_id, signed_contract_version
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)

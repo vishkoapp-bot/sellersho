@@ -49,6 +49,10 @@ func (h *SupplierHandlers) HandleCreateSupplierExclusivityChallenge(w http.Respo
 		http.Error(w, `{"error":"Proposal required"}`, http.StatusBadRequest)
 		return
 	}
+	if !validProposalMedia(body.Proposal) {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "عکس کالا و تنوع‌ها را از دستگاه بارگذاری کنید."})
+		return
+	}
 	title, _ := body.Proposal["title"].(string)
 	holder, err := h.supplierRepo.FindDuplicateProduct(r.Context(), supplierID, title)
 	if err != nil {

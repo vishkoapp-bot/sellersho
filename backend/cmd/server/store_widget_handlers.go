@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -37,7 +39,10 @@ func handleSaveStoreWidget(w http.ResponseWriter, r *http.Request, repo *reposit
 		EndsAt         string             `json:"endsAt"`
 		Discounts      map[string]float64 `json:"discounts,omitempty"`
 	}
-	if decodeMoneyJSON(http.MaxBytesReader(w, r.Body, 16384), &config) != nil || strings.TrimSpace(config.Title) == "" || len(config.Title) > 300 || config.CountdownHours < 1 || config.CountdownHours > 168 || len(config.ProductIDs) < 1 || len(config.ProductIDs) > 100 {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16384))
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if err != nil || decoder.Decode(&config) != nil || decodeMoneyJSON(bytes.NewReader(body), &config) != nil || strings.TrimSpace(config.Title) == "" || config.CountdownHours < 1 || config.CountdownHours > 168 || len(config.ProductIDs) < 1 || len(config.ProductIDs) > 100 {
 		http.Error(w, `{"error":"Invalid widget configuration"}`, http.StatusBadRequest)
 		return
 	}

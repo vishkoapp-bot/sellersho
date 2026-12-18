@@ -234,7 +234,7 @@ export interface CustomDomainRequest {
 export interface PreMadeWidget {
   id: string;
   title: string;
-  type: 'central_deals' | 'seller_deals' | 'best_sellers' | 'html_banner';
+  type: 'central_deals' | 'seller_deals' | 'best_sellers' | 'image_banner';
   description: string;
   bannerImage?: string;
   previewImageUrl?: string;
@@ -244,7 +244,6 @@ export interface PreMadeWidget {
   bannerSize?: 'square' | 'landscape' | 'story' | 'leaderboard';
   bannerWidth?: number;
   bannerHeight?: number;
-  htmlCodeSnippet?: string;
   createdAt: string;
 }
 
@@ -290,7 +289,7 @@ export interface Store {
   // which takes precedence whenever it is present.
   builderWidgets?: StoreBuilderConfig['widgets'];
   customDomain?: string;
-  activePlanId?: 'trial' | 'standard' | 'pro' | 'vip';
+  activePlanId?: 'base' | 'bronze' | 'silver' | 'gold' | 'platinum' | 'trial' | 'standard' | 'pro' | 'vip';
   planExpiresAt?: string;
   smsCredits?: number;
   referrerSellerId?: string; // Requirement 8: Seller referral relationship

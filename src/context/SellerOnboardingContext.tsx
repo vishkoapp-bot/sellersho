@@ -24,6 +24,7 @@ function useSellerOnboardingState() {
   const { currentUser, isSessionReady } = useAuth();
   const previousOwner = useRef<string | undefined>(undefined);
   const [isOpen, setOpen] = useState(false);
+  const [newStoreId, setNewStoreId] = useState<string | null>(null);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [formData, setFormData] = useState(makeSellerOnboardingForm);
   const [acceptedContract, setAcceptedContract] = useState<SellerContractConsent | null>(null);
@@ -34,6 +35,7 @@ function useSellerOnboardingState() {
     // identity or contract decision into a different signed-in account.
     if (previousOwner.current && previousOwner.current !== currentUser?.id) {
       setOpen(false);
+      setNewStoreId(null);
       setStep(1);
       setFormData(makeSellerOnboardingForm());
       setAcceptedContract(null);
@@ -46,7 +48,7 @@ function useSellerOnboardingState() {
     else setAcceptedContract(null);
     setOpen(open);
   }, []);
-  return { isOpen, setIsOpen, step, setStep, formData, setFormData, acceptedContract, setAcceptedContract, signatureCode };
+  return { isOpen, setIsOpen, newStoreId, setNewStoreId, step, setStep, formData, setFormData, acceptedContract, setAcceptedContract, signatureCode };
 }
 
 const SellerOnboardingContext = createContext<ReturnType<typeof useSellerOnboardingState> | null>(null);

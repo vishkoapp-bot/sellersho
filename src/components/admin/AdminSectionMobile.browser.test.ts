@@ -165,8 +165,8 @@ test('banner edits retain their new placement, content and visibility', () =>
     await waitText(page, 'بنر نمونه برای ویرایش');
     await page.click('button[aria-label="ویرایش بنر نمونه برای ویرایش"]');
     await page.waitForSelector('dialog[open] form');
-    await fillInput(page, 'dialog input[maxlength="200"]', 'بنر ویرایش‌شده');
-    await page.select('dialog select', 'promo');
+    await fillInput(page, 'dialog input[name="bannerTitle"]', 'بنر ویرایش‌شده');
+    await page.select('dialog select[name="bannerPosition"]', 'promo');
     await page.click('dialog input[type="checkbox"]');
     await clickText(page, 'ذخیره بنر');
     await waitText(page, 'بنر ذخیره شد.');

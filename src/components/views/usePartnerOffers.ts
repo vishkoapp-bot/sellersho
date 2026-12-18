@@ -7,6 +7,9 @@ type Plan = {
   price: number;
   durationLabel: string;
   productLimit: number;
+  maxStores?: number;
+  nicheLimit?: number;
+  allowedCustomDomains?: number;
   isActive: boolean;
 };
 

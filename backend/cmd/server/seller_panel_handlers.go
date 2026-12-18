@@ -61,6 +61,16 @@ func sellerError(w http.ResponseWriter, err error) {
 		http.Error(w, `{"error":"بسته‌های پیامک در حال حاضر قابل خرید نیستند؛ مسیر ارسال پیامک هنوز فعال نشده است."}`, http.StatusBadRequest)
 	case errors.Is(err, repository.ErrUnknownSellerService):
 		http.Error(w, `{"error":"این اشتراک یا خدمت در حال حاضر قابل خرید نیست."}`, http.StatusBadRequest)
+	case errors.Is(err, repository.ErrPlanProducts):
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "product_limit", "error": "سقف مجموع کالاهای حساب تکمیل است. کالایی را حذف کنید یا اشتراک را ارتقا دهید."})
+	case errors.Is(err, repository.ErrPlanNiches):
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "niche_limit", "error": "تعداد نیچ‌های انتخابی از سقف اشتراک بیشتر است."})
+	case errors.Is(err, repository.ErrPlanExpired):
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "plan_expired", "error": "برای افزودن مورد جدید، اشتراک خود را تمدید کنید."})
+	case errors.Is(err, repository.ErrPlanDowngrade):
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "downgrade", "error": "فقط تمدید اشتراک فعلی یا ارتقا به اشتراک بالاتر امکان‌پذیر است."})
+	case errors.Is(err, repository.ErrPlanChanged):
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "quote_changed", "error": "شرایط اشتراک تغییر کرده است. مبلغ را دوباره بررسی و تأیید کنید."})
 	case errors.Is(err, repository.ErrStoreInput):
 		http.Error(w, `{"error":"Invalid input"}`, http.StatusBadRequest)
 	default:
@@ -94,13 +104,14 @@ func handleSellerStore(w http.ResponseWriter, r *http.Request, repo *repository.
 			return
 		}
 		var payload struct {
-			Service string `json:"service"`
+			Service string                      `json:"service"`
+			Quote   *repository.SellerPlanQuote `json:"quote"`
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&payload) != nil {
 			http.Error(w, `{"error":"اطلاعات ارسالی نامعتبر است."}`, http.StatusBadRequest)
 			return
 		}
-		acknowledgment, purchaseErr := fin.PurchaseSellerServiceAcknowledgment(r.Context(), claims.UserID, store.ID, payload.Service, requestKey)
+		acknowledgment, purchaseErr := fin.PurchaseQuotedSellerPlan(r.Context(), claims.UserID, store.ID, payload.Service, payload.Quote, requestKey)
 		if purchaseErr != nil {
 			sellerError(w, purchaseErr)
 			return

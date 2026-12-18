@@ -87,7 +87,7 @@ test('site content saves actual footer fields and page changes without touching 
       await page.locator('details[data-page="about"] [name="title"]').fill('درباره فروشگاه تازه');
       await page.locator('details[data-page="about"] [name="content"]').fill('متن تازه درباره ما');
       await page.click('details[data-page="about"] button[type="submit"]');
-      await page.waitForFunction(() => document.body.innerText.includes('صفحه ذخیره شد'));
+      await page.waitForFunction(() => document.querySelector('details[data-page="about"] [role="status"]')?.textContent?.includes('صفحه ذخیره شد'));
       assert.deepEqual(writes[1], { path: '/api/v1/admin/static-pages/about', payload: { title: 'درباره فروشگاه تازه', content: 'متن تازه درباره ما' } });
 
       await page.locator('details[data-page="faq"] summary').click();

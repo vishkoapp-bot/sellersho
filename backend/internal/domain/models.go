@@ -148,6 +148,7 @@ type Store struct {
 	CustomStoreMarginOverride *float64        `json:"customStoreMarginOverride" db:"custom_store_margin_override"`
 	IsMarginLockedByAdmin     bool            `json:"isMarginLockedByAdmin" db:"is_margin_locked_by_admin"`
 	ActivePlanID              string          `json:"activePlanId" db:"active_plan_id"`
+	PlanExpiresAt             *time.Time      `json:"planExpiresAt,omitempty"`
 	ReferralCode              string          `json:"referralCode" db:"referral_code"`
 	ReferrerSellerID          *string         `json:"referrerSellerId" db:"referrer_seller_id"`
 	SignedContractVersion     int             `json:"signedContractVersion" db:"signed_contract_version"`

@@ -5,6 +5,7 @@ import { toPersianDigits } from '../../../utils/formatters';
 import { useStore } from '../../../context/StoreContext';
 import { Truck, ShieldCheck, RotateCcw, Star, ChevronLeft } from 'lucide-react';
 import { CampaignDiscountBadge } from '../../../components/common/CampaignDiscountBadge';
+import { VerifiedStoreReviews } from '../../storefront/VerifiedStoreReviews';
 import { productWeightLabel, resolveStockBadge } from '../../../utils/productPurchase';
 import { productAttributeLabel } from '../../../utils/productAttributeLabels';
 import { toPersianDigits as toPersianDigitsFmt } from '../../../utils/formatters';
@@ -85,61 +86,19 @@ export const ProductDetailTabs: React.FC<{ product: Product; fashion?: boolean; 
             ) : null}
           </div>
         ) : (
-          <ReviewsTab productId={product.id} fashion={fashion} />
+          <ReviewsTab productId={product.id} />
         )}
         </div>
       </div>
   );
 };
 
-// FIX 14: live's reviews tab is data-driven (GET /products/{id}/reviews);
-// the empty text renders only when items is actually empty.
-const ReviewsTab: React.FC<{ productId: string; fashion?: boolean }> = ({ productId, fashion = false }) => {
-  const [state, setState] = useState<{ loading: boolean; error: boolean; items: any[] }>({ loading: true, error: false, items: [] });
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    let on = true;
-    setState({ loading: true, error: false, items: [] });
-    apiRequest<{ items?: any[] }>('/products/' + productId + '/reviews')
-      .then((res) => { if (on) setState({ loading: false, error: false, items: res.items || [] }); })
-      .catch(() => { if (on) setState({ loading: false, error: true, items: [] }); });
-    return () => { on = false; };
-  }, [productId, retry]);
-  if (state.loading) {
-    return (
-      <div className={fashion ? 'p-2.5 bg-white border border-[#e5e0d8] rounded-none text-xs lg:text-sm space-y-1' : 'p-2.5 bg-slate-50 rounded-xl text-xs lg:text-sm space-y-1'}>
-        <p className={`${fashion ? 'text-[#737373]' : 'text-slate-500'} text-sm`} role="status">در حال بارگذاری نظرات…</p>
-      </div>
-    );
-  }
-  // Live rv error state (bundle-proven): exact copy + button.
-  if (state.error) {
-    return (
-      <div className="py-2 space-y-2">
-        <p className={`text-[11px] ${fashion ? 'text-[#737373]' : 'text-slate-600'}`} role="alert">بارگذاری نظرات ناموفق بود.</p>
-        <button type="button" onClick={() => setRetry((r) => r + 1)} className={fashion ? 'text-[11px] font-bold px-3 py-1.5 rounded-none border border-[#e5e0d8] text-[#1c1c1a] hover:bg-[#f2f2f2]' : 'text-[11px] font-bold px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50'}>تلاش مجدد</button>
-      </div>
-    );
-  }
-  if (state.items.length === 0) {
-    return (
-      <div className={fashion ? 'p-2.5 bg-white border border-[#e5e0d8] rounded-none text-xs lg:text-sm space-y-1' : 'p-2.5 bg-slate-50 rounded-xl text-xs lg:text-sm space-y-1'}>
-        <p className={`${fashion ? 'text-[#737373]' : 'text-slate-500'} text-[11px]`}>هنوز نظری برای این کالا ثبت نشده است.</p>
-      </div>
-    );
-  }
-  return (
-    <div className="space-y-2">
-      {state.items.map((r: any, i: number) => (
-        <div key={r.id || i} className={fashion ? 'p-2.5 bg-white border border-[#e5e0d8] rounded-none text-xs lg:text-sm space-y-1' : 'p-2.5 bg-slate-50 rounded-xl text-xs lg:text-sm space-y-1'}>
-          {(r.rating || r.score) && <p className="font-bold text-amber-500">★ {r.rating || r.score}</p>}
-          <p className={`${fashion ? 'text-[#737373]' : 'text-slate-600'} text-[11px] lg:text-sm leading-relaxed`}>{r.body || r.text || r.comment || r.content || ''}</p>
-          {(r.isVerifiedBuyer || r.verified) && <p className="text-emerald-600 text-[10px] font-bold">خریدار تأییدشده</p>}
-        </div>
-      ))}
-    </div>
-  );
-};
+function ReviewsTab({ productId }: { productId: string }) {
+  const { currentStore } = useStore();
+  const accent = currentStore?.templateConfig?.accentColor;
+  return <VerifiedStoreReviews storeId={currentStore?.id} productId={productId}
+    accentColor={typeof accent === 'string' && /^#[0-9a-f]{6}$/i.test(accent) ? accent : 'var(--tpl-accent, var(--color-brand-deep, #103e32))'} />;
+}
 
 export const ProductStockLine: React.FC<{ product: Product; fashion?: boolean; selectedVariantId?: string | null }> = ({
   product, fashion = false, selectedVariantId = null,

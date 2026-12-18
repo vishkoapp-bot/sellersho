@@ -1,3 +1,4 @@
+import { StoreTrustManager } from '../common/StoreTrustManager';
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { apiRequest } from '../../services/apiClient';
@@ -17,7 +18,7 @@ type Activity = { id: string; title: string; status: string; paymentStatus?: str
 
 const sections = { overview: 'مشخصات', products: 'کالاها', orders: 'سفارش‌ها' } as const;
 const statusNames: Record<string, string> = { active: 'فعال', pending: 'در انتظار تأیید', suspended: 'تعلیق‌شده', rejected: 'ردشده' };
-const planNames: Record<string, string> = { trial: 'آزمایشی', standard: 'استاندارد', pro: 'حرفه‌ای', vip: 'ویژه' };
+const planNames: Record<string, string> = { base: 'پایه', bronze: 'برنز', silver: 'نقره‌ای', gold: 'طلایی', platinum: 'پلاتینیوم', trial: 'آزمایشی', standard: 'استاندارد', pro: 'حرفه‌ای', vip: 'ویژه' };
 const domainNames: Record<string, string> = { active: 'فعال', pending_dns: 'در انتظار تأیید دامنه', disabled: 'غیرفعال' };
 const dates = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeZone: 'Asia/Tehran' });
 const formatDate = (date?: string | null) => {
@@ -31,7 +32,7 @@ function ProfileBlock({ title, items }: { title: string; items: [string, ReactNo
     <h4 className="border-b border-brand-border bg-brand-soft px-3 py-2 text-sm font-bold">{title}</h4>
     <dl className="divide-y divide-brand-border px-3 text-xs">
       {items.map(([label, value]) => <div key={label} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-baseline gap-2 py-2 leading-5">
-        <dt className="text-slate-600">{label}</dt><dd className="text-end font-semibold [overflow-wrap:anywhere]">{value || 'ثبت نشده'}</dd>
+        <dt className="text-slate-600 [overflow-wrap:anywhere]"><bdi>{label}</bdi></dt><dd className="text-end font-semibold [overflow-wrap:anywhere]">{value || 'ثبت نشده'}</dd>
       </div>)}
     </dl>
   </section>;
@@ -110,13 +111,16 @@ export function AdminStoreProfileDialog({ store, onClose }: { store: StoreDirect
           ['قفل حاشیه سود', profile.marginLocked ? 'فعال' : 'غیرفعال'],
         ]} />
         <ProfileBlock title="دامنه‌ها" items={[
-          ['دامنهٔ ثبت‌شده', profile.customDomain && <bdi>{profile.customDomain}</bdi>],
-          ...profile.domains.map(({ name, status }): [string, string] => [name, domainNames[status] ?? 'نامشخص']),
+          ...(profile.customDomain ? [['دامنهٔ اصلی ویترین', <bdi>{profile.customDomain}</bdi>] as [string, ReactNode]] : []),
+          ...(!profile.domains.length && !profile.customDomain ? [['دامنهٔ اختصاصی', 'ثبت نشده'] as [string, string]] : []),
+          ...profile.domains.filter(({ name }) => name !== profile.customDomain)
+            .map(({ name, status }): [string, string] => [name, domainNames[status] ?? 'نامشخص']),
         ]} />
         {(profile.description || profile.rejectionReason) && <ProfileBlock title="توضیحات" items={[
           ...(profile.description ? [['توضیح ویترین', profile.description] as [string, string]] : []),
           ...(profile.rejectionReason ? [['دلیل رد', profile.rejectionReason] as [string, string]] : []),
         ]} />}
+        <div className="min-w-0 sm:col-span-2"><StoreTrustManager key={profile.id} role="admin" storeId={profile.id} /></div>
       </div>}
   </SupplierDialog>;
 }

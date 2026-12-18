@@ -10,6 +10,7 @@ import (
 
 func TestStoreRegistrationCommitsStoreAndCapabilityTogether(t *testing.T) {
 	db, ctx := supplierGapsRepoSetup(t)
+	addPlanFixture(t, db, false)
 	repo := NewStoreRepository(db)
 	owner := uuid.NewString()
 	if _, err := db.ExecContext(ctx, `INSERT INTO users (id, mobile) VALUES ($1, '09125558899')`, owner); err != nil {
@@ -41,13 +42,14 @@ func TestStoreRegistrationCommitsStoreAndCapabilityTogether(t *testing.T) {
 		WHERE user_id = $1 AND capability = 'seller' AND status = 'active'`, owner).Scan(&sourceID); err != nil || sourceID != store.ID {
 		t.Fatalf("seller grant does not match registered store: %q, %v", sourceID, err)
 	}
-	if store.ActivePlanID != "trial" {
-		t.Fatalf("expected trial plan for first store, got %q", store.ActivePlanID)
+	if store.ActivePlanID != "base" {
+		t.Fatalf("expected free base plan for first store, got %q", store.ActivePlanID)
 	}
 }
 
 func TestStoreRegistrationRequiresTheDisplayedContractVersion(t *testing.T) {
 	db, ctx := supplierGapsRepoSetup(t)
+	addPlanFixture(t, db, false)
 	repo := NewStoreRepository(db)
 	if _, err := db.ExecContext(ctx, `UPDATE platform_settings SET seller_contract_version = 4 WHERE id = 1`); err != nil {
 		t.Fatal(err)

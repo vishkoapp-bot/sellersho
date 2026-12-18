@@ -103,6 +103,8 @@ export interface SellerPayoutResponse {
 }
 
 interface SellerServicePurchaseResponse {
+  trial?: boolean;
+  revision?: number;
   id: string;
   activePlanId: string;
   planExpiresAt: string;
@@ -405,10 +407,13 @@ export const storeApi = {
   saveStoreProducts: async (slug: string, productIds: string[]): Promise<Store> => apiRequest<Store>(`/stores/${encodeURIComponent(slug)}/products`, { method: 'PUT', auth: true, body: JSON.stringify({ productIds }) }),
   getSellerProductCandidates: async (params: SellerProductCandidatesParams): Promise<SellerProductCandidatesResponse> =>
     apiRequest<SellerProductCandidatesResponse>(`/seller/product-candidates?${buildProductCandidatesQuery(params)}`, { method: 'GET', auth: true }),
-  purchaseService: (slug: string, service: string, storeId: string) => financeOperation<SellerServicePurchaseResponse>(
-    `/stores/${encodeURIComponent(slug)}/services`, { service }, `seller:${storeId}:service`,
+  purchaseService: (slug: string, service: string, storeId: string, quote?: import('./sellerMembership').PlanQuote) => financeOperation<SellerServicePurchaseResponse>(
+    `/stores/${encodeURIComponent(slug)}/services`, { service, quote }, `seller:${storeId}:service`,
     value => value.id === storeId && value.activePlanId === service
-      && Number.isSafeInteger(value.amount) && value.amount > 0 && Number.isSafeInteger(value.durationDays) && value.durationDays > 0
+      && Number.isSafeInteger(value.amount)
+      && (quote ? value.amount === quote.amount && value.revision === quote.revision + 1
+        && (quote.amount === 0 ? value.trial === true : quote.amount > 0 && !value.trial) : value.amount > 0)
+      && Number.isSafeInteger(value.durationDays) && value.durationDays > 0
       && typeof value.planExpiresAt === 'string' && Number.isFinite(Date.parse(value.planExpiresAt)),
   ),
   getOwnedBalance: async (slug: string, { signal }: { signal?: AbortSignal } = {}): Promise<StoreBalanceResponse> => apiRequest<StoreBalanceResponse>(`/stores/${encodeURIComponent(slug)}/balance`, { auth: true, signal }),

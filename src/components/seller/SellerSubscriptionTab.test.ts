@@ -47,36 +47,39 @@ test('resolvePlanFeatures passes a plan features array through; missing, null, o
   assert.deepEqual(resolvePlanFeatures({ ...plan(), features: 'x' as unknown as string[] }), []);
 });
 
-test('resolveTrialQuota returns the configured trial quota, and 25 (the INITIAL_PLATFORM_SETTINGS default) for missing/non-numeric limits', () => {
-  const withTrial = (trial: unknown): PlatformSettings =>
-    ({ subscriptionPlanLimits: { trial } }) as unknown as PlatformSettings;
+test('resolveTrialQuota preserves known quotas and falls back to the free plan', () => {
+  const withTrial = (trial: unknown) => ({ subscriptionPlanLimits: { trial } }) as unknown as PlatformSettings;
   assert.equal(resolveTrialQuota(withTrial(40)), 40);
-  assert.equal(resolveTrialQuota(withTrial(25)), 25);
-  assert.equal(resolveTrialQuota(undefined), 25);
-  assert.equal(resolveTrialQuota(null), 25);
-  assert.equal(resolveTrialQuota({} as unknown as PlatformSettings), 25);
-  assert.equal(resolveTrialQuota({ subscriptionPlanLimits: undefined } as unknown as PlatformSettings), 25);
-  assert.equal(resolveTrialQuota({ subscriptionPlanLimits: {} } as unknown as PlatformSettings), 25);
-  assert.equal(resolveTrialQuota(withTrial('x')), 25);
-  assert.equal(resolveTrialQuota(withTrial(NaN)), 25);
+  for (const value of [undefined, null, withTrial('x'), withTrial(NaN)]) assert.equal(resolveTrialQuota(value), 100);
 });
 
-test('subscription prevents duplicate and competing purchases while awaiting a response', () => withSubscription('', async page => {
-  const firstPurchase = '#seller-subscription-plans + div button';
-  await page.waitForSelector(firstPurchase);
-  await page.evaluate(selector => {
-    const [first, second] = Array.from(document.querySelectorAll<HTMLButtonElement>(selector));
-    first.click();
-    first.click();
-    second.click();
-  }, firstPurchase);
+const confirm = '[data-confirm-plan]';
+const plans = 'button[data-plan]';
+const bronze = '[data-plan="bronze"]';
+
+test('subscription shows the free month before submitting and prevents duplicate and competing purchases', () => withSubscription('', async page => {
+  await page.waitForSelector(bronze);
+  assert.equal((await page.$$(plans)).length, 4);
+  await page.click(bronze);
+  await page.waitForSelector(confirm);
+  assert.match(await page.$eval('dialog', el => el.textContent ?? ''), /اکنون مبلغی از کیف پول کم نمی‌شود/);
+  assert.equal(await page.evaluate(() => (window as any).sellerMoney.serviceRequests().length), 0);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog', {hidden:true});
+  await page.click(bronze);
+  await page.$eval(confirm, el => { (el as HTMLElement).click(); (el as HTMLElement).click(); });
   await page.waitForFunction(() => (window as any).sellerMoney.serviceRequests().length > 0);
-  assert.deepEqual(await page.$$eval(firstPurchase, buttons => buttons.map(button => (button as HTMLButtonElement).disabled)), [true, true]);
-  assert.deepEqual(await page.evaluate(() => (window as any).sellerMoney.serviceRequests().map((request: { service: string }) => request.service)), ['standard']);
+  assert.ok(await page.$$eval(plans, buttons => buttons.every(button => (button as HTMLButtonElement).disabled)));
+  const requests = await page.evaluate(() => (window as any).sellerMoney.serviceRequests());
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].service, 'bronze');
+  assert.deepEqual(requests[0].quote, { revision: 0, listedPrice: 199000, amount: 0 });
 }));
 
-test('a delayed acknowledgement for the prior store does not reload the newly selected subscription', () => withSubscription('', async page => {
-  await page.click('#seller-subscription-plans + div button');
+test('switching shops during a request does not apply the prior response to the new view', () => withSubscription('', async page => {
+  await page.waitForSelector(bronze);
+  await page.click(bronze);
+  await page.click(confirm);
   await page.waitForFunction(() => (window as any).sellerMoney.serviceRequests().length === 1);
   await page.evaluate(() => (window as any).sellerMoney.select('b'));
   await page.waitForFunction(() => document.body.textContent?.includes('Seller b'));
@@ -85,37 +88,74 @@ test('a delayed acknowledgement for the prior store does not reload the newly se
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
   assert.match(await page.$eval('body', el => el.textContent ?? ''), /فعال: Seller b/);
-  assert.doesNotMatch(await page.$eval('body', el => el.textContent ?? ''), /اشتراک با موفقیت فعال شد/);
+  assert.doesNotMatch(await page.$eval('body', el => el.textContent ?? ''), /ماه رایگان طرح برنز فعال شد/);
   await page.evaluate(() => (window as any).sellerMoney.select('a'));
-  await page.waitForFunction(() => document.body.textContent?.includes('اشتراک فعلی: استاندارد'), { timeout: 3000 });
+  await page.waitForFunction(() => document.body.textContent?.includes('اشتراک فعلی: برنز'), { timeout: 3000 });
 }));
 
-test('subscription displays the acknowledged purchase without reloading the page', () => withSubscription('', async page => {
-  await page.click('#seller-subscription-plans + div button');
+test('renewal and upgrades charge the displayed amount with the next revision, trial is once per account', () => withSubscription('', async page => {
+  await page.waitForSelector(bronze);
+  await page.click(bronze);
+  await page.click(confirm);
   await page.waitForFunction(() => (window as any).sellerMoney.serviceRequests().length === 1);
   await page.evaluate(() => (window as any).sellerMoney.completeService(0));
-  await page.waitForFunction(() => document.body.textContent?.includes('اشتراک فعلی: استاندارد'), { timeout: 3000 });
-  assert.equal(await page.evaluate(() => (window as any).sellerMoney.serviceRequests().length), 1);
+  await page.waitForFunction(() => document.body.textContent?.includes('اشتراک فعلی: برنز'), { timeout: 3000 });
+  assert.doesNotMatch(await page.$eval('body', el => el.textContent ?? ''), /شروع رایگان/);
+  await page.click('[data-plan="platinum"]');
+  assert.match(await page.$eval('dialog', el => el.textContent ?? ''), /پرداخت یک‌جای سالانه/);
+  await page.click(confirm);
+  await page.waitForFunction(() => (window as any).sellerMoney.serviceRequests().length === 2);
+  assert.deepEqual(await page.evaluate(() => (window as any).sellerMoney.serviceRequests()[1].quote), { revision: 1, listedPrice: 14900000, amount: 14900000 });
+  await page.evaluate(() => (window as any).sellerMoney.completeService(1));
+  await page.waitForFunction(() => document.body.textContent?.includes('اشتراک فعلی: پلاتینیوم'));
+  assert.equal((await page.$$(plans)).length, 1);
 }));
 
-test('only currently entitled VIP stores increase the account store limit', () => {
-  const now = Date.parse('2026-11-29T12:00:00Z');
-  assert.equal(subscriptionTab.sellerStoreLimit([{ activePlanId: 'vip', planExpiresAt: '2026-11-29T11:59:59Z' }], now), 1);
-  assert.equal(subscriptionTab.sellerStoreLimit([{ activePlanId: 'vip', planExpiresAt: '2026-11-29T12:00:00Z' }], now), 1);
-  assert.equal(subscriptionTab.sellerStoreLimit([{ activePlanId: 'vip', planExpiresAt: '2026-11-29T12:00:01Z' }], now), 10);
-  assert.equal(subscriptionTab.sellerStoreLimit([{ activePlanId: 'vip' }], now), 10);
-});
-
-test('subscription offers renewal for an expired VIP without showing the active VIP store limit', () => withSubscription('&expiredVip', async page => {
-  const initialText = await page.$eval('body', elem => elem.textContent ?? '');
-  assert.match(initialText, /اشتراک پایان‌یافته: طلایی/);
-  assert.match(initialText, /فروشگاه‌ها: ۱ از ۱/);
-  await page.evaluate(() => {
-    Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'تمدید با کیف پول')?.click();
-  });
-  await page.waitForFunction(() => (window as any).sellerMoney.serviceRequests().length === 1, { timeout: 3000 });
-  assert.equal(await page.evaluate(() => (window as any).sellerMoney.serviceRequests()[0].service), 'vip');
+test('renewal is available to an expired account and lower plans cannot be selected', () => withSubscription('&expiredGold', async page => {
+  await page.waitForSelector('[data-plan="gold"]');
+  assert.match(await page.$eval('body', el => el.textContent ?? ''), /اشتراک پایان‌یافته: طلایی/);
+  assert.equal(await page.$(bronze), null);
+  await page.click('[data-plan="gold"]');
+  await page.click(confirm);
+  await page.waitForFunction(() => (window as any).sellerMoney.serviceRequests().length === 1);
+  assert.equal(await page.evaluate(() => (window as any).sellerMoney.serviceRequests()[0].quote.amount), 975000);
   await page.evaluate(() => (window as any).sellerMoney.completeService(0));
   await page.waitForFunction(() => document.body.textContent?.includes('اشتراک فعلی: طلایی'), { timeout: 3000 });
-  assert.match(await page.$eval('body', elem => elem.textContent ?? ''), /فروشگاه‌ها: ۱ از ۱۰/);
 }));
+
+test('a lost subscription receipt can only be retried with the identical quote and idempotency key', () => withSubscription('&lostAck', async page => {
+  await page.waitForSelector(bronze);
+  await page.click(bronze);
+  await page.click(confirm);
+  await page.waitForFunction(() => (window as any).sellerMoney.serviceRequests().length === 1);
+  await page.evaluate(() => (window as any).sellerMoney.completeService(0));
+  await page.waitForSelector('[role="alert"] button');
+  assert.ok(await page.$$eval(plans, buttons => buttons.every(button => (button as HTMLButtonElement).disabled)));
+  await page.click('[role="alert"] button');
+  await page.waitForFunction(() => (window as any).sellerMoney.serviceRequests().length === 2);
+  const [a,b] = await page.evaluate(() => (window as any).sellerMoney.serviceRequests());
+  assert.ok(a.key);
+  assert.deepEqual(a,b);
+  await page.evaluate(() => (window as any).sellerMoney.completeService(1));
+  await page.waitForFunction(() => document.body.textContent?.includes('اشتراک فعلی: برنز'));
+}));
+
+test('a stale quote returns to the list without a second request or a local grant', () => withSubscription('&staleQuote', async page => {
+  await page.waitForSelector(bronze);
+  await page.click(bronze);
+  await page.click(confirm);
+  await page.waitForFunction(() => (window as any).sellerMoney.serviceRequests().length === 1);
+  await page.evaluate(() => (window as any).sellerMoney.completeService(0));
+  await page.waitForSelector('[role="alert"]');
+  assert.equal(await page.evaluate(() => (window as any).sellerMoney.serviceRequests().length), 1);
+  assert.match(await page.$eval('body', el => el.textContent ?? ''), /اشتراک فعلی: پایه/);
+}));
+
+test('current store limits support the existing legacy grants and the new subscriptions', () => {
+  const now = Date.parse('2026-11-29T12:00:00Z');
+  assert.equal(subscriptionTab.sellerStoreLimit([{ activePlanId: 'vip', planExpiresAt: '2026-11-29T12:00:00Z' }], now), 1);
+  assert.equal(subscriptionTab.sellerStoreLimit([{ activePlanId: 'vip' }], now), 10);
+  assert.equal(subscriptionTab.sellerStoreLimit([{ activePlanId: 'silver' }], now), 2);
+  assert.equal(subscriptionTab.sellerStoreLimit([{ activePlanId: 'gold' }], now), 3);
+  assert.equal(subscriptionTab.sellerStoreLimit([{ activePlanId: 'platinum' }], now), 10);
+});

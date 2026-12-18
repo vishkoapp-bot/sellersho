@@ -20,6 +20,7 @@ export const SELLER_DASHBOARD_TABS = [
   'overview',
   'orders',
   'returns',
+  'reviews',
   'catalog',
   'template',
   'pricing',
@@ -87,6 +88,15 @@ export function storePublicUrlPrefix() {
 
 export function storePublicUrl(slug: string, origin = globalThis.location?.origin ?? ''): string {
   return origin + pathForView('seller_storefront', { storeSlug: slug.trim().toLowerCase() });
+}
+
+// customDomain on owned shops is projected exclusively from verified,
+ // admin-approved domain records. Never treat a free-form URL as a hostname.
+export function sellerShareUrl(store: { slug: string; customDomain?: string }, origin = globalThis.location?.origin ?? ''): string {
+  const host = store.customDomain?.toLowerCase();
+  if (host && host.length <= 253 && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)
+    && !/\.(?:localhost|local|internal)$/.test(host)) return 'https://' + host;
+  return storePublicUrl(store.slug, origin);
 }
 
 function isPathSegment(value: string): boolean {

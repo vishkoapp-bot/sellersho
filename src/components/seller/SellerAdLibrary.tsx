@@ -1,4 +1,5 @@
 import { buildProductUrl } from '../../utils/routing';
+import { filterStoreProducts } from '../../utils/storeAssortment';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Copy, Images, Search, Check } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
@@ -47,7 +48,7 @@ export const SellerAdLibrary: React.FC = () => {
       setActiveBannerCampaignId(active ? active.id : null);
     }).catch(() => setActiveBannerCampaignId(null));
   }, [currentStore.slug]);
-  const eligibleProducts = products.filter((product) => product.stock > 0);
+  const eligibleProducts = filterStoreProducts(currentStore, products).filter((product) => product.stock > 0);
   const sortedProducts = [...eligibleProducts].sort((a, b) => Number(getProductNicheIds(b).some((id) => ownNiches.includes(id))) - Number(getProductNicheIds(a).some((id) => ownNiches.includes(id))) || a.title.localeCompare(b.title, 'fa'));
   const filteredProducts = sortedProducts.filter((product) =>
     (nicheFilter === 'all' || (nicheFilter === 'mine' ? getProductNicheIds(product).some((id) => ownNiches.includes(id)) : getProductNicheIds(product).includes(nicheFilter))) &&

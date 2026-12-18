@@ -67,8 +67,8 @@ func TestTeam05PublicStoreViewKeys(t *testing.T) {
 	if string(got["templateId"]) != `"tpl-fashion-1"` {
 		t.Fatalf("public templateId not emitted: %s", raw)
 	}
-	if string(got["logo"]) != `"https://example.test/logo.png"` {
-		t.Fatalf("public logo not emitted: %s", raw)
+	if string(got["logo"]) != `""` || strings.Contains(string(raw), "https://example.test") {
+		t.Fatalf("public store leaked remote media: %s", raw)
 	}
 	var pubCfg map[string]json.RawMessage
 	if err := json.Unmarshal(got["templateConfig"], &pubCfg); err != nil {
@@ -106,8 +106,8 @@ func TestTeam05PublicStoreViewKeys(t *testing.T) {
 	if string(got["activeCategories"]) != "[]" || string(got["selectedNicheIds"]) != "[]" {
 		t.Fatalf("nil lists must marshal as []: %s", raw)
 	}
-	if string(got["sellerDealsWidgetConfig"]) != `{"widget":true}` {
-		t.Fatalf("widget config not passed through: %s", raw)
+	if string(got["sellerDealsWidgetConfig"]) != `null` {
+		t.Fatalf("unrecognized widget config leaked: %s", raw)
 	}
 	// A nil store still yields the 15 keys (empty values), never null.
 	raw, err = json.Marshal(team05PublicStoreView(nil))
@@ -440,23 +440,10 @@ func TestTeam05PublicTemplateConfigSanitizer(t *testing.T) {
 	if _, ok := custom["ownerNote"]; ok {
 		t.Fatalf("non-allowlisted custom key leaked: %s", got)
 	}
-	// Storefront contact: the seller-published phone/Instagram must
-	// reach the public storefront, otherwise the contact tab can never
-	// show what the seller configured.
+	// Legacy contact fields must not survive a read, even as strings.
 	contact := team05PublicTemplateConfig(json.RawMessage(`{"custom":{"contactPhone":"09121234567","contactInstagram":"@shop"}}`), "")
-	var contactDoc map[string]json.RawMessage
-	if err := json.Unmarshal(contact, &contactDoc); err != nil {
-		t.Fatalf("contact config is not JSON: %v", err)
-	}
-	var contactCustom map[string]json.RawMessage
-	if err := json.Unmarshal(contactDoc["custom"], &contactCustom); err != nil {
-		t.Fatalf("contact custom is not JSON: %v", err)
-	}
-	if string(contactCustom["contactPhone"]) != `"09121234567"` {
-		t.Fatalf("contactPhone dropped or changed: %s", contact)
-	}
-	if string(contactCustom["contactInstagram"]) != `"@shop"` {
-		t.Fatalf("contactInstagram dropped or changed: %s", contact)
+	if strings.Contains(string(contact), "contact") {
+		t.Fatalf("contact fields escaped sanitization: %s", contact)
 	}
 	malformed := team05PublicTemplateConfig(json.RawMessage(`{"custom":{"contactPhone":{"internal":"hidden"},"contactInstagram":null}}`), "")
 	if strings.Contains(string(malformed), "contactPhone") || strings.Contains(string(malformed), "contactInstagram") {

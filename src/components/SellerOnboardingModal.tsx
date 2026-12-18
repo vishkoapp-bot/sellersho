@@ -10,7 +10,6 @@ import { ApiError, isMockMode } from '../services/apiClient';
 import { isValidIranianMobile } from '../utils/validators';
 import { SellerStep1 } from './SellerStep1';
 import { SellerStep2 } from './SellerStep2';
-import { SellerStep3 } from './SellerStep3';
 import { X, Store, ArrowLeft, ArrowRight, ShieldCheck } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
@@ -85,6 +84,20 @@ export const SellerOnboardingModal: React.FC = () => {
     }
   }, [showingWizard, currentUser, setFormData]);
 
+  // Registration grants the seller capability in the same transaction. Let
+  // the normal session refresh verify it before entering the protected view.
+  const entered = useRef(false);
+  useEffect(() => {
+    if (!isSellerModalOpen) { entered.current = false; return; }
+    if (step !== 4 || entered.current || (!isMockMode() && !currentUser?.capabilities?.includes('seller'))) return;
+    entered.current = true;
+    if (createdStore) setCurrentStore(createdStore);
+    setFormData(makeSellerOnboardingForm());
+    setStep(1);
+    setIsSellerModalOpen(false);
+    setActiveView('seller_dashboard', { sellerTab: 'catalog' });
+  }, [createdStore, currentUser, isSellerModalOpen, setActiveView, setCurrentStore, setFormData, setIsSellerModalOpen, setStep, step]);
+
   if (!isSellerModalOpen) return null;
   if (!isMockMode() && (!isAuthenticated || isAuthModalOpen)) {
     return (
@@ -147,7 +160,7 @@ export const SellerOnboardingModal: React.FC = () => {
         activeCategories: formData.categories,
         totalSales: 0,
         monthlyRevenueEstimate: 0,
-        activePlanId: 'trial', // Requirement 15: 1-month free trial
+        activePlanId: 'base',
         signedContractVersion: contract.version,
       };
       let createdStore = newStore;
@@ -190,6 +203,7 @@ export const SellerOnboardingModal: React.FC = () => {
       addStore(createdStore);
       setCurrentStore(createdStore);
       setCreatedStore(createdStore);
+      draft?.setNewStoreId(createdStore.id);
       setStep(4);
       if (!isMockMode()) {
         setRefreshing(true);
@@ -213,13 +227,7 @@ export const SellerOnboardingModal: React.FC = () => {
     if (!isMockMode() && !currentUser?.capabilities?.includes('seller')) {
       setRefreshing(true);
       void refreshToken().catch(() => toastError('دریافت دسترسی انجام نشد. دوباره تلاش کنید.')).finally(() => setRefreshing(false));
-      return;
     }
-    if (createdStore) {
-      setCurrentStore(createdStore);
-    }
-    dismiss();
-    setActiveView('seller_dashboard', { sellerTab: 'catalog' });
   };
 
   return (
@@ -253,7 +261,7 @@ export const SellerOnboardingModal: React.FC = () => {
               <h3 id="seller-onboarding-title" ref={title} tabIndex={-1} className="font-extrabold text-base outline-none">
                 {step === 1 ? 'مشخصات فروشگاه' : step === 2 ? 'انتخاب دسته‌بندی' : step === 3 ? 'بررسی و تأیید قرارداد' : 'فروشگاه آماده است'}
               </h3>
-              <p className="mt-1 text-sm text-[var(--shop-muted,#4f6359)]">مرحله {toPersianDigits(isMockMode() || step === 1 ? step : step - 1)} از {isMockMode() ? '۴' : '۳'}</p>
+              {step < 4 && <p className="mt-1 text-sm text-[var(--shop-muted,#4f6359)]">مرحله {toPersianDigits(isMockMode() || step === 1 ? step : step - 1)} از {isMockMode() ? '۳' : '۲'}</p>}
             </div>
           </div>
           <button
@@ -317,7 +325,7 @@ export const SellerOnboardingModal: React.FC = () => {
               </label>
             </div>
           )}
-          {step === 4 && createdStore && <SellerStep3 createdStore={createdStore} />}
+          {step === 4 && <p role="status" className="text-sm leading-7">{refreshing ? 'در حال باز کردن بخش انتخاب کالا…' : 'فروشگاه ثبت شده است. برای ورود به پنل، دسترسی حساب را دوباره بررسی کنید.'}</p>}
         </div>
 
         {/* Footer Buttons */}
@@ -353,7 +361,7 @@ export const SellerOnboardingModal: React.FC = () => {
               disabled={refreshing}
               className="central-button w-full"
             >
-              {refreshing ? 'در حال آماده‌سازی پنل…' : !isMockMode() && !currentUser?.capabilities?.includes('seller') ? 'بررسی دوبارهٔ دسترسی پنل' : 'ورود به پنل و انتخاب کالا'}
+              {refreshing ? 'در حال آماده‌سازی پنل…' : 'بررسی دوبارهٔ دسترسی پنل'}
             </button>
           )}
         </div>

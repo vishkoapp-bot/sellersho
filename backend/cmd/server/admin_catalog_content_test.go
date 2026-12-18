@@ -105,6 +105,31 @@ func TestAdminStoreProfileScopesOwnerProductsAndOrders(t *testing.T) {
 	if err := json.Unmarshal(get(id, "", 200), &profile); err != nil || profile.AccountEmail != "profile@example.invalid" || profile.MarginOverride == nil || *profile.MarginOverride != 0 || profile.OrderCount != 1 || profile.ProductCount != 1 || len(profile.Domains) != 1 {
 		t.Fatalf("unexpected profile: %+v (%v)", profile, err)
 	}
+	// The profile must use the same verified, approved host as the seller's share link.
+	host := prefix + ".example.invalid"
+	checkDomain := func(want, state string) {
+		t.Helper()
+		var p repository.AdminStoreProfile
+		if err := json.Unmarshal(get(id, "", 200), &p); err != nil || p.CustomDomain != want || len(p.Domains) != 1 || p.Domains[0].Status != state {
+			t.Fatalf("admin domain %q, want %q (%s), err=%v", p.CustomDomain, want, state, err)
+		}
+	}
+	checkDomain("", "pending_dns")
+	if _, err := db.Exec(`UPDATE store_domains SET status='active', verified_at=now() WHERE store_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	checkDomain("", "pending_dns")
+	approval := "req-" + uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by,status)
+		VALUES($1,'custom_domain',$2,'Fixture',jsonb_build_object('value',$3::text),$4,'approved')`, approval, id, host, owner); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM pending_approvals WHERE id=$1`, approval) })
+	checkDomain(host, "active")
+	if _, err := db.Exec(`UPDATE store_domains SET status='disabled',verified_at=NULL WHERE store_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	checkDomain("", "disabled")
 	for section, want := range map[string]string{"orders": id + "-ord", "products": fixture.product} {
 		var items repository.ListPage[repository.AdminStoreActivityRow]
 		if err := json.Unmarshal(get(id, "section="+section, 200), &items); err != nil || len(items.Items) != 1 || items.Items[0].ID != want {

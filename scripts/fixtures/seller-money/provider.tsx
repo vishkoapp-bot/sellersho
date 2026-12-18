@@ -5,6 +5,7 @@ import { ToastProvider } from '../../../src/context/ToastContext';
 import { SellerAnalyticsTab } from '../../../src/components/seller/SellerAnalyticsTab';
 import { SellerOverviewTab } from '../../../src/components/seller/SellerOverviewTab';
 import { SellerWalletTab } from '../../../src/components/seller/SellerWalletTab';
+import { SellerProfileProvider } from '../../../src/context/SellerProfileContext';
 import { SellerSubscriptionTab } from '../../../src/components/seller/SellerSubscriptionTab';
 import { storeApi } from '../../../src/services/storeApi';
 import { isMockMode, tokenStore } from '../../../src/services/apiClient';
@@ -17,7 +18,7 @@ const withdrawalRequests: Array<{ amount: number; shaba: string }> = [];
 const withdrawalKeys: string[] = [];
 const recordedWithdrawals = new Map<string, Record<string, unknown>>();
 const earlyReads: Array<{ storeId: string; resolve: (response: Response) => void }> = [];
-const serviceRequests: Array<{ storeId: string; service: string; key: string; complete: () => void }> = [];
+const serviceRequests: Array<{ storeId: string; service: string; key: string; quote: object; complete: () => void }> = [];
 let payoutReads = 0;
 let withdrawalReads = 0;
 const availableAmount = Number(params.get('balance') ?? 52800);
@@ -61,9 +62,19 @@ storeApi.getOwnedStores = async () => [];
 storeApi.getStoreBySlug = async () => undefined;
 storeApi.getStoreOrders = async () => [{ storeId: 'a', status: 'processing', dropshipperProfit: 900 }] as Awaited<ReturnType<typeof storeApi.getStoreOrders>>;
 
+import { plans } from '../membership';
+let active = params.has('expiredGold') ? plans[3] : plans[0];
+let expiresAt: string | null = active === plans[0] ? null : '2025-11-29T12:00:00Z';
+let revision = 0;
+let trial = false;
 const nativeFetch = window.fetch.bind(window);
 window.fetch = (input, options) => {
   const url = new URL(String(input), window.location.href);
+  if (url.pathname === '/api/v1/subscription-plans') return Promise.resolve(Response.json(plans));
+  if (url.pathname === '/api/v1/seller/profile') return Promise.resolve(Response.json({ profile: {
+    ...active, planId: active.id, planName: active.name, rank: active.sortOrder, expiresAt, expired: expiresAt !== null && Date.parse(expiresAt) <= Date.now(),
+    trialActive: trial, trialUsed: active !== plans[0], revision, legacy: false, productCount: 20, storeCount: 1, domainCount: 0, nicheIds: [],
+  } }));
   const financeRoute = /^\/api\/v1\/stores\/([^/]+)\/(payouts|early-withdrawals|services)$/.exec(url.pathname);
   const [, storeId, operation] = financeRoute ?? [];
   if (operation === 'payouts') {
@@ -99,13 +110,24 @@ window.fetch = (input, options) => {
     return Promise.resolve(Response.json([...recordedWithdrawals.values()].filter(withdrawal => withdrawal.storeId === storeId)));
   }
   if (operation === 'services' && options?.method === 'POST') {
-    const { service } = JSON.parse(String(options.body));
+    const { service, quote } = JSON.parse(String(options.body));
     const key = new Headers(options.headers).get('Idempotency-Key') ?? '';
-    const { amount, durationDays } = service === 'vip' ? { amount: 3900000, durationDays: 365 } : { amount: 890000, durationDays: 90 };
+    const selected = plans.find(plan => plan.id === service)!;
     return new Promise(resolve => serviceRequests.push({
-      storeId, service, key, complete: () => resolve(Response.json({
-        id: storeId, activePlanId: service, amount, durationDays, planExpiresAt: new Date(Date.now() + durationDays * 86400000).toISOString(),
-      })),
+      storeId, service, key, quote, complete: () => {
+        if (params.has('staleQuote')) return resolve(Response.json({ error: 'قیمت تغییر کرد' }, {status: 409}));
+        if (quote.revision === revision) {
+          trial = active === plans[0];
+          active = selected;
+          revision++;
+          expiresAt = new Date(Date.now() + (trial ? 30 : selected.durationDays) * 86400000).toISOString();
+        }
+        if (params.has('lostAck') && serviceRequests.length === 1) return resolve(Response.json({}));
+        resolve(Response.json({
+          id: storeId, activePlanId: service, amount: trial ? 0 : selected.price, trial, revision,
+          durationDays: trial ? 30 : selected.durationDays, planExpiresAt: expiresAt,
+        }));
+      },
     }));
   }
   if (url.pathname !== '/api/v1/seller/analytics') return nativeFetch(input, options);
@@ -118,7 +140,7 @@ function Fixture() {
     id: params.has('noStore') ? undefined : 'a', slug: 'a', name: 'Seller A',
   });
   const [planPatches, setPlanPatches] = useState<Record<string, { activePlanId: string; planExpiresAt: string }>>(() =>
-    params.has('expiredVip') ? { a: { activePlanId: 'vip', planExpiresAt: '2025-11-29T12:00:00Z' } } : {});
+    params.has('expiredGold') ? { a: { activePlanId: 'gold', planExpiresAt: '2025-11-29T12:00:00Z' } } : {});
   const [orders, setOrders] = useState<unknown[]>(() => view === 'wallet' && isMockMode()
     ? [{ storeId: 'a', status: 'delivered', profitReleased: true, dropshipperProfit: availableAmount }]
     : []);
@@ -140,7 +162,7 @@ function Fixture() {
         shaba: 'IR060170000000000000000000', bankName: 'Fixture Bank', status: 'pending', createdAt: '2026-11-29T12:00:00Z',
       }]));
     },
-    serviceRequests: () => serviceRequests.map(({ storeId, service, key }) => ({ storeId, service, key })),
+    serviceRequests: () => serviceRequests.map(({ storeId, service, key, quote }) => ({ storeId, service, key, quote })),
     completeService: (index: number) => serviceRequests[index].complete(),
     invalidEvents: () => invalidEvents,
     analytics: () => analyticsRequests.map(request => ({ storeId: request.storeId, aborted: !!request.signal?.aborted })),
@@ -159,7 +181,7 @@ function Fixture() {
       patchStore: (storeId, patch) => setPlanPatches(previous => ({ ...previous, [storeId]: patch })),
     }}>
       <ToastProvider>
-        {view === 'analytics' ? <SellerAnalyticsTab /> : view === 'wallet' ? <SellerWalletTab /> : view === 'subscription' ? <SellerSubscriptionTab onManageStores={() => {}} /> : (
+        {view === 'analytics' ? <SellerAnalyticsTab /> : view === 'wallet' ? <SellerWalletTab /> : view === 'subscription' ? <SellerProfileProvider key={currentStore.id}><SellerSubscriptionTab onManageStores={() => {}} /></SellerProfileProvider> : (
           <SellerOverviewTab onNavigateTab={() => {}} onOpenStorefront={() => {}} />
         )}
       </ToastProvider>

@@ -8,17 +8,17 @@ import { SellerCampaign, storeApi } from '../../services/storeApi';
 import { resolvePricing } from '../../utils/pricingEngine';
 import type { Product } from '../../types';
 import { isMockMode } from '../../services/apiClient';
+import { useContentLimits, isContentTextValid } from '../../services/contentPolicy';
+import { ContentCounter } from '../common/ContentCounter';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { matchesPromotionProduct, useSellerPromotionProducts } from './useSellerPromotionProducts';
 import {
   Megaphone,
   MousePointerClick,
   Check,
-  Copy,
   Clock,
   Flame,
   TrendingUp,
-  Code2,
   ChevronDown,
 } from 'lucide-react';
 
@@ -31,11 +31,11 @@ export const SellerAdsWidgetTab: React.FC = () => {
     updateStoreBuilderConfig,
     updateSellerDealsWidgetConfig,
     updateCentralDealsFilter,
-    preMadeWidgets,
     formatPrice,
     toPersianDigits,
   } = useStore();
   const { success, error } = useToast();
+  const limits = useContentLimits();
   const [productSearch, setProductSearch] = useState('');
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -150,6 +150,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
   };
 
   const handleSaveSellerDeals = async () => {
+    if (!isContentTextValid(dealTitle, limits.bannerTitle)) { error('عنوان ویجت را در محدودهٔ مجاز و بدون پیوند یا کد وارد کنید.'); return; }
     if (!dealTitle.trim() || !Number.isInteger(Number(customDealsHours)) || Number(customDealsHours) < 1 || Number(customDealsHours) > 168) { error('عنوان و زمان معتبر بین ۱ تا ۱۶۸ ساعت وارد کنید.'); return; }
     if (eligibleSelectedIds.length === 0) { error('حداقل یک کالا انتخاب کنید.'); return; }
     // Discounts ship only for currently-selected products, re-clamped
@@ -180,6 +181,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
   };
 
   const createCampaign = async () => {
+    if (!isContentTextValid(newCampaignName, limits.bannerTitle)) { error('عنوان برنامه را در محدودهٔ مجاز و بدون پیوند یا کد وارد کنید.'); return; }
     if (!newCampaignName.trim() || creatingCampaign) { error('اول اسم برنامه تبلیغاتی را بنویس.'); return; }
     setCreatingCampaign(true);
     try {
@@ -193,17 +195,6 @@ export const SellerAdsWidgetTab: React.FC = () => {
     } catch (cause: any) { error(cause.message || 'ساختن برنامه انجام نشد. دوباره تلاش کن.'); } finally { setCreatingCampaign(false); }
   };
 
-  const handleCopyHtmlSnippet = (code: string) => {
-    // Item 1: Ad tokens (CPC) strictly separated from store referral cookies (CPS)
-    const personalized = code
-      .replace(/ref=\{\{STORE_SLUG\}\}/g, `ad_token=${currentStore.slug}_banner`)
-      .replace(/\{\{STORE_SLUG\}\}/g, `${currentStore.slug}_banner`);
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(personalized);
-      success('کد HTML بنر با توکن رهگیری تبلیغاتی (ad_token) در حافظه کپی شد.');
-    }
-  };
-
   return (
     <div className="space-y-4 pb-6">
       <SupplierSectionHeading title="تبلیغات فروشگاه" description="پیشنهاد ویژه برای ویترین بساز، بنر کالا دریافت کن و کلیک‌ها را ببین." icon={<Megaphone />} />
@@ -214,7 +205,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
         <p className="text-sm leading-6 text-slate-600">پیشنهاد ذخیره‌شده در قالب‌های مدرن، الکترونیک و دیجی‌استایل نمایش داده می‌شود.</p>
         <label className="flex items-center gap-2 text-xs font-bold"><input aria-label="نمایش شگفت‌انگیز اختصاصی در پیش‌نمایش پنل" type="checkbox" checked={isSellerDealsActive} onChange={() => toggleWidget('storeDealsWidget')} />نمایش در پیش‌نمایش همین بخش</label>
         <p className="text-xs leading-6 text-slate-500">تصویر، نام و قیمت کالاها را ببینید و انتخاب کنید. فقط کالاهای فعال کاتالوگ فروشگاه در این ویجت قرار می‌گیرند.</p>
-        <label className="block text-xs">عنوان ویجت<input aria-label="عنوان ویجت" value={dealTitle} onChange={(event) => setDealTitle(event.target.value)} className="mt-1 w-full rounded-xl border bg-slate-50 p-2" /></label>
+        <label className="block text-xs">عنوان ویجت<input aria-label="عنوان ویجت" value={dealTitle} onChange={(event) => setDealTitle(event.target.value)} className="mt-1 w-full rounded-xl border bg-slate-50 p-2" /><ContentCounter value={dealTitle} limit={limits.bannerTitle} /></label>
         <label className="block text-xs">مدت پیشنهاد (ساعت)<input aria-label="مدت پیشنهاد (ساعت)" type="number" min="1" max="168" value={customDealsHours} onChange={(event) => setCustomDealsHours(event.target.value)} className="mt-1 w-full rounded-xl border bg-slate-50 p-2" /></label>
         <p className="text-[11px] leading-6 text-slate-500">زمان پیشنهاد از لحظه ذخیره شروع می‌شود. ذخیره دوباره زمان را از نو آغاز می‌کند. برای هر کالای انتخاب‌شده می‌توانی درصدی از سود خودت را به‌عنوان تخفیف بگذاری؛ تخفیف فقط در بازه همین پیشنهاد اعمال می‌شود و از سود همان کالا بیشتر نمی‌شود.</p>
         <input aria-label="جست‌وجوی کالاهای ویجت" placeholder="جستجوی نام کالا…" value={productSearch} onChange={(event) => setProductSearch(event.target.value)} className="w-full rounded-xl border bg-slate-50 p-2 text-xs" />
@@ -255,7 +246,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
             }}>{nextStatus === 'paused' ? 'متوقف کن' : 'دوباره فعال کن'}</button>}
           </div>;
         })}
-        <div className="grid gap-2 border-t border-slate-100 pt-2 sm:grid-cols-[1fr_auto_auto]"><input value={newCampaignName} onChange={(event) => setNewCampaignName(event.target.value)} placeholder="اسم برنامه، مثلاً: بنر اینستاگرام" className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs" /><select value={newCampaignType} onChange={(event) => setNewCampaignType(event.target.value as 'banner'|'link')} className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs"><option value="banner">بنر</option><option value="link">لینک</option></select><button type="button" disabled={creatingCampaign} onClick={createCampaign} className="rounded-xl bg-brand-deep px-3 py-2 text-xs font-bold text-white disabled:opacity-50">ساختن</button></div>
+        <div className="grid gap-2 border-t border-slate-100 pt-2 sm:grid-cols-[1fr_auto_auto]"><label><input aria-label="نام برنامه تبلیغاتی" value={newCampaignName} onChange={(event) => setNewCampaignName(event.target.value)} placeholder="اسم برنامه، مثلاً: بنر اینستاگرام" className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs" /><ContentCounter value={newCampaignName} limit={limits.bannerTitle} /></label><select value={newCampaignType} onChange={(event) => setNewCampaignType(event.target.value as 'banner'|'link')} className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs"><option value="banner">بنر</option><option value="link">لینک</option></select><button type="button" disabled={creatingCampaign} onClick={createCampaign} className="rounded-xl bg-brand-deep px-3 py-2 text-xs font-bold text-white disabled:opacity-50">ساختن</button></div>
       </section>
       <div className="space-y-3">
         {/* Widget A: شگفت‌انگیز سراسری (Central Amazing Deals) */}

@@ -290,6 +290,23 @@ test('picking a sole result keeps it identifiable and lets the seller remove it 
     assert.deepEqual((await calls(page)).productsPuts, []);
   }));
 
+test('full account quota prevents additions across stores and keeps current selections intact', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=picker&full-plan', 390, async page => {
+    await waitForCatalog(page);
+    await waitText(page, 'بررسی ظرفیت اشتراک');
+    await clickNiche(page, audio);
+    await waitText(page, 'ظرفیت نیچ‌های حسابت تکمیل شده');
+    assert.equal(await chipSelected(page, audio), false);
+    await openExtras(page);
+    await searchPicker(page, speaker);
+    await page.waitForSelector(addButtons);
+    await page.click(addButtons);
+    await waitText(page, 'ظرفیت کالاهای حسابت تکمیل شده');
+    await waitForNoConfirm(page);
+    assert.deepEqual((await calls(page)).settingsPuts, []);
+    assert.deepEqual((await calls(page)).productsPuts, []);
+  }));
+
 test('seller validation retains all eligible additions across API batch limits', () =>
   withCatalog('bulk', async page => {
     await openExtras(page);

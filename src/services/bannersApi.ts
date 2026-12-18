@@ -44,3 +44,21 @@ export const bannersApi = {
   getBanners: async (position: string): Promise<ApiBanner[]> =>
     (await getActiveBanners()).filter(banner => banner.position === position),
 };
+
+export const centralDestinations: Record<string, string> = {
+  '': 'پیشنهاد خودکار ویترین', '/': 'صفحهٔ نخست', '/catalog': 'همهٔ کالاها', '/categories': 'فهرست دسته‌ها',
+  '#products-section': 'منتخب کالاهای صفحهٔ نخست',
+  '/about': 'دربارهٔ سلرشو', '/faq': 'پرسش‌های متداول', '/terms': 'قوانین', '/privacy': 'حریم خصوصی', '/license': 'مجوزها',
+};
+
+export function isCentralDestination(value: string): boolean {
+  if (Object.hasOwn(centralDestinations, value)) return true;
+  if (/^\/product\/[A-Za-z0-9_-]{1,128}$/.test(value)) return true;
+  const category = /^\/(?:catalog)?\?category=(.+)$/.exec(value);
+  if (!category || value.length > 500) return false;
+  try {
+    return /^[\p{L}\p{N}\p{M}\u200c_-]{1,150}$/u.test(decodeURIComponent(category[1]));
+  } catch {
+    return false;
+  }
+}

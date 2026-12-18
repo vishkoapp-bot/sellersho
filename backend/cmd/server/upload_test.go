@@ -2,13 +2,19 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"image"
+	"image/jpeg"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/drup/platform/internal/auth"
+	"golang.org/x/image/webp"
 )
 
 func TestUploadProductImage_Unauthorized(t *testing.T) {
@@ -53,20 +59,21 @@ func TestUploadProductImage_InvalidContentMagicBytes(t *testing.T) {
 }
 
 func TestUploadProductImage_ValidJPEG(t *testing.T) {
-	// Valid JPEG file with magic bytes FF D8 FF E0
+	// Exercise the full decoder with real image data.
 	var b bytes.Buffer
 	w := multipart.NewWriter(&b)
 	part, err := w.CreateFormFile("image", "test_camera.jpg")
 	if err != nil {
 		t.Fatalf("failed to create form file: %v", err)
 	}
-	// JPEG magic bytes: FF D8 FF
-	jpegBytes := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01, 0x01, 0x01, 0x00, 0x60, 0x00, 0x60, 0x00, 0x00}
-	_, _ = part.Write(jpegBytes)
-	w.Close()
+	if err := jpeg.Encode(part, image.NewRGBA(image.Rect(0, 0, 23, 12)), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	tempDir := t.TempDir()
-	defer os.RemoveAll(tempDir)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/upload/product-image", &b)
 	req.Header.Set("Content-Type", w.FormDataContentType())
@@ -76,5 +83,20 @@ func TestUploadProductImage_ValidJPEG(t *testing.T) {
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected HTTP 200 OK for valid JPEG upload, got %d. Body: %s", rec.Code, rec.Body.String())
+	}
+	var data struct {
+		ImageURL string `json:"imageUrl"`
+		Filename string `json:"filename"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &data); err != nil || !strings.HasSuffix(data.Filename, ".webp") || data.ImageURL != "/static/uploads/products/"+data.Filename {
+		t.Fatalf("unexpected result %s", rec.Body.String())
+	}
+	raw, err := os.ReadFile(filepath.Join(tempDir, data.Filename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := webp.Decode(bytes.NewReader(raw))
+	if err != nil || img.Bounds().Dx() != 23 || img.Bounds().Dy() != 12 {
+		t.Fatalf("invalid WebP output: %v", err)
 	}
 }

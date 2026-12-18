@@ -405,7 +405,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
         <form onSubmit={handleInitialSubmit} className="space-y-4 text-sm">
           {/* Section 3.1: Single unified base price (R) */}
           {showPlainPricing && <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/80 flex items-center justify-between gap-3">
-            <span className="font-bold text-slate-700">قیمت پایه</span>
+            <span className="font-bold text-slate-700">قیمت خرید</span>
             <span className="font-extrabold tabular-nums text-slate-900">{baseUnknown ? 'اعلام نشده' : `${formatPrice(baseCostR)} تومان`}</span>
           </div>}
 
@@ -473,7 +473,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                     ))}
                     {baseV != null && finalV != null ? (
                       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-slate-100 pt-2 text-xs text-slate-600">
-                        <span>قیمت پایه <strong className="tabular-nums text-slate-800">{formatPrice(baseV)} تومان</strong></span>
+                        <span>قیمت خرید <strong className="tabular-nums text-slate-800">{formatPrice(baseV)} تومان</strong></span>
                         <span>قیمت فروش <strong className="tabular-nums text-slate-800">{formatPrice(finalV)} تومان</strong></span>
                       </div>
                     ) : (
@@ -637,7 +637,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                     {nicheProducts.map((p) => (
                       <li key={p.id} className="flex flex-wrap justify-between gap-x-2 py-1.5 text-xs leading-5">
                         <span className="min-w-0 break-words">{p.title}</span>
-                        <span className="tabular-nums text-slate-600">قیمت پایه {formatPrice(resolveBaseCostR(p, platformSettings))} تومان</span>
+                        <span className="tabular-nums text-slate-600">قیمت خرید {formatPrice(resolveBaseCostR(p, platformSettings))} تومان</span>
                       </li>
                     ))}
                   </ul>

@@ -1,5 +1,7 @@
 import { StorefrontCatalogue } from './StorefrontCatalogue';
 import { StorefrontHero } from './StorefrontHero';
+import { storeDisplayName } from './templateContent';
+import { StorefrontLink } from '../StorefrontLinks';
 import React from 'react';
 import type { StorefrontTemplateProps } from './templateTypes';
 import {
@@ -54,7 +56,7 @@ const CategoryChips: React.FC<{ groups: CategoryGroup[]; config: TemplateConfig;
   const top = groups.slice(0, customCount(config, 'categoriesCount', 8));
   if (!top.length) return null;
   return (
-    <section className="showcase-rail" data-testid="store-category-tiles" aria-label="دسته‌بندی‌ها">
+    <section className="showcase-rail" id="categoryRail" data-testid="store-category-tiles" aria-label="دسته‌بندی‌ها">
       <SectionTitle accentColor={accentColor}>{customText(config, 'categoriesTitle', 'دسته‌بندی‌ها')}</SectionTitle>
       <div className="flex snap-x gap-2 overflow-x-auto rounded-2xl border border-slate-200/70 bg-white/85 p-2 shadow-sm backdrop-blur no-scrollbar">
         {top.map((g) => (
@@ -118,7 +120,7 @@ const PromoTiles: React.FC<{ config: TemplateConfig }> = ({ config }) => {
   const banners = bannersOf(config);
   if (banners.length < 2) return null;
   return (
-    <section data-testid="store-banners" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <section id="banners" data-testid="store-banners" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {banners.map((b, i) => {
         const inner = (
           <>
@@ -136,14 +138,10 @@ const PromoTiles: React.FC<{ config: TemplateConfig }> = ({ config }) => {
           </>
         );
         const cls = 'group relative block overflow-hidden rounded-3xl shadow-sm transition duration-300 hover:shadow-lg';
-        return b.link ? (
-          <a key={`${b.image}-${i}`} href={b.link} {...(/^https?:\/\//i.test(b.link) ? { target: '_blank', rel: 'noreferrer' } : {})} className={cls}>
+        return (
+          <StorefrontLink key={i} to={b.link} label={b.title || 'مشاهدهٔ بنر'} className={cls} inactive="container">
             {inner}
-          </a>
-        ) : (
-          <div key={`${b.image}-${i}`} className={cls}>
-            {inner}
-          </div>
+          </StorefrontLink>
         );
       })}
     </section>
@@ -213,7 +211,7 @@ export const ElectronicTemplate: React.FC<StorefrontTemplateProps> = ({ store, p
       case 'trustStrip':
         return (
           <div className="rounded-3xl border border-slate-100 bg-white p-3 shadow-sm empty:hidden lg:p-4">
-            <TrustStripSection config={cfg} accentColor={accentColor} />
+            <TrustStripSection store={store} config={cfg} />
           </div>
         );
       case 'categoryRail':
@@ -244,13 +242,13 @@ export const ElectronicTemplate: React.FC<StorefrontTemplateProps> = ({ store, p
       case 'topRated':
         return <TopRatedSection products={items} config={cfg} accentColor={accentColor} />;
       case 'about':
-        return <AboutSection store={store} config={cfg} accentColor={accentColor} />;
+        return <AboutSection store={store} products={items} categories={categories} config={cfg} accentColor={accentColor} />;
       case 'campaign':
         return <CampaignSection store={store} products={items} config={cfg} accentColor={accentColor} />;
       case 'testimonials':
         return (
           <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm empty:hidden lg:p-5">
-            <TestimonialsSection config={cfg} accentColor={accentColor} />
+            <TestimonialsSection store={store} config={cfg} accentColor={accentColor} />
           </div>
         );
       case 'faq':
@@ -275,7 +273,7 @@ export const ElectronicTemplate: React.FC<StorefrontTemplateProps> = ({ store, p
   return (
     <main className="fashion-storefront storefront-showcase" data-storefront-theme="tpl-electronic-1"
       style={{ '--tpl-accent': accentColor } as React.CSSProperties}>
-      {!order.some(key => key === 'hero' || key === 'heroSlides') && <h1 className="sr-only">{store.name}</h1>}
+      {!order.some(key => key === 'hero' || key === 'heroSlides') && <h1 className="sr-only">{storeDisplayName(store)}</h1>}
       <div className="showcase-sections">
         {order.map(key => <React.Fragment key={key}>{renderSection(key)}</React.Fragment>)}
       </div>

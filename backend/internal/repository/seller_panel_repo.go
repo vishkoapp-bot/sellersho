@@ -6,15 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/drup/platform/internal/customdomain"
-	"github.com/drup/platform/internal/pricing"
 	"math"
 	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/drup/platform/internal/contentpolicy"
+	"github.com/drup/platform/internal/customdomain"
 	"github.com/drup/platform/internal/domain"
+	"github.com/drup/platform/internal/pricing"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
@@ -63,7 +64,23 @@ func (r *StoreRepository) loadPanelConfig(ctx context.Context, store *domain.Sto
 	// turns every GetStoreBySlug into a 500 (the widget 403-vs-500).
 	// NULL here means the same as a missing column (already treated as
 	// an empty config by the 42703 branch below): an empty config.
-	if err := r.db.QueryRowContext(ctx, `SELECT COALESCE(panel_config, '{}'::jsonb), COALESCE(tagline,''), COALESCE(description,''), COALESCE(status,'active'), active_categories, COALESCE(addon_section_title,'') FROM stores WHERE id=$1`, store.ID).Scan(&raw, &store.Tagline, &store.Description, &store.Status, pq.Array(&store.ActiveCategories), &store.AddonSectionTitle); err != nil {
+	var plan sql.NullString
+	var saved []string
+	// Older store schemas can contain text owner identifiers. Use a typed
+	// parameter for the indexed lookup and also match the current owner on the row.
+	var profileOwner *string
+	if store.OwnerUserID != nil && uuid.Validate(*store.OwnerUserID) == nil {
+		profileOwner = store.OwnerUserID
+	}
+	if err := r.db.QueryRowContext(ctx, `
+ SELECT COALESCE(s.panel_config,'{}'::jsonb),COALESCE(s.tagline,''),COALESCE(s.description,''),COALESCE(s.status,'active'),
+        s.active_categories, COALESCE(s.addon_section_title,''),pr.plan_id,pr.niche_ids,
+        CASE WHEN pr.plan_id IS NOT NULL THEN pr.expires_at ELSE s.plan_expires_at END,
+        COALESCE((SELECT d.domain FROM store_domains d WHERE d.store_id=s.id AND s.status='active'
+             AND d.status='active' AND d.verified_at IS NOT NULL AND (`+approvedDomainSQL+`)
+             ORDER BY d.verified_at DESC,d.domain LIMIT 1),'')
+ FROM stores s LEFT JOIN seller_profiles pr ON pr.owner_user_id=$2::uuid AND s.owner_user_id::text=pr.owner_user_id::text AND s.owner_type='dropshipper'
+ WHERE s.id=$1`, store.ID, profileOwner).Scan(&raw, &store.Tagline, &store.Description, &store.Status, pq.Array(&store.ActiveCategories), &store.AddonSectionTitle, &plan, pq.Array(&saved), &store.PlanExpiresAt, &store.CustomDomain); err != nil {
 		if pgErr, ok := err.(*pq.Error); ok && (pgErr.Code == "42703" || pgErr.Code == "42P01") {
 			store.SelectedNicheIDs = []string{}
 			store.ActiveProductIDs = []string{}
@@ -86,6 +103,10 @@ func (r *StoreRepository) loadPanelConfig(ctx context.Context, store *domain.Sto
 	store.PanelConfig = raw
 	store.ShortDescription = config.ShortDescription
 	store.SelectedNicheIDs = config.SelectedNicheIDs
+	if plan.Valid {
+		store.ActivePlanID = plan.String
+		store.SelectedNicheIDs = saved
+	}
 	store.BuilderConfig = config.BuilderConfig
 	store.CentralDealsFilter = config.CentralDealsFilter
 	store.CentralDealsProductIDs = config.CentralDealsProductIDs
@@ -121,16 +142,16 @@ func (r *StoreRepository) loadPanelConfig(ctx context.Context, store *domain.Sto
 }
 
 func (r *StoreRepository) SaveStoreProducts(ctx context.Context, ownerID, slug string, ids []string) error {
+	if ids == nil {
+		ids = []string{}
+	}
 	store, err := r.OwnedStore(ctx, ownerID, slug)
 	if err != nil {
 		return err
 	}
-	if len(ids) > 1000 {
-		return ErrStoreInput
-	}
 	seen := map[string]bool{}
 	for _, id := range ids {
-		if id == "" || seen[id] {
+		if id == "" || len(id) > 100 || seen[id] {
 			return ErrStoreInput
 		}
 		seen[id] = true
@@ -140,6 +161,9 @@ func (r *StoreRepository) SaveStoreProducts(ctx context.Context, ownerID, slug s
 		return err
 	}
 	defer tx.Rollback()
+	if err := checkProductSlots(ctx, tx, ownerID, store.ID, ids); err != nil {
+		return err
+	}
 	var count int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM products p WHERE p.id=ANY($1::varchar[]) AND p.supplier_base_cost>0`, pq.Array(ids)).Scan(&count); err != nil {
 		return err
@@ -168,10 +192,9 @@ func (r *StoreRepository) SaveStoreProducts(ctx context.Context, ownerID, slug s
 	if _, err := tx.ExecContext(ctx, `DELETE FROM store_variant_defaults WHERE store_id=$1::varchar AND NOT (product_id = ANY($2::varchar[]))`, store.ID, pq.Array(ids)); err != nil {
 		return err
 	}
-	for i, id := range ids {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO store_products(store_id,product_id,position) SELECT $1::varchar,$2::varchar,$3 WHERE EXISTS(SELECT 1 FROM stores WHERE id=$1::varchar AND owner_user_id::text=$4)`, store.ID, id, i, ownerID); err != nil {
-			return err
-		}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO store_products(store_id,product_id,position)
+ SELECT $1,id,ord-1 FROM unnest($2::varchar[]) WITH ORDINALITY AS picked(id,ord)`, store.ID, pq.Array(ids)); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -226,63 +249,33 @@ func (r *StoreRepository) SaveStoreSettings(ctx context.Context, ownerID, slug s
 			return ErrStoreInput
 		}
 	}
-	for _, key := range []string{"tagline", "shortDescription"} {
-		if value, exists := config[key]; exists {
-			text, ok := value.(string)
-			if !ok || len(text) > 3000 {
-				return ErrStoreInput
-			}
-		}
+	if err := r.validatePanelContent(ctx, config); err != nil {
+		return err
 	}
-	// G2 (Batch 4b): addonSectionTitle lives in the dedicated
-	// stores.addon_section_title VARCHAR(200) column (migration
-	// 202610250403) — the same column the PDP reads
-	// (GetPDPAddons), so the bound is the column's: 200 characters.
-	// Rune count, not bytes: PostgreSQL VARCHAR(n) counts
-	// characters, and a Persian title is multi-byte.
-	if title, exists := config["addonSectionTitle"]; exists {
-		text, ok := title.(string)
-		if !ok || utf8.RuneCountInString(text) > 200 {
-			return ErrStoreInput
-		}
-	}
+	var profileNiches []string
 	if ids, exists := config["selectedNicheIds"]; exists {
 		values, ok := ids.([]interface{})
-		if !ok || len(values) > 100 {
-			return ErrStoreInput
-		}
-		seen := map[string]bool{}
-		for _, raw := range values {
-			id, ok := raw.(string)
-			if !ok || seen[id] {
-				return ErrStoreInput
-			}
-			seen[id] = true
-			var found bool
-			if err := r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM niches WHERE id=$1)`, id).Scan(&found); err != nil {
-				return err
-			}
-			if !found {
-				return ErrStoreInput
-			}
-		}
-	}
-	if builder, exists := config["builderConfig"]; exists {
-		value, ok := builder.(map[string]interface{})
 		if !ok {
 			return ErrStoreInput
 		}
-		theme, _ := value["selectedTheme"].(string)
-		if theme != "general" && theme != "digital" && theme != "fashion" && theme != "home" {
-			return ErrStoreInput
+		profileNiches = make([]string, 0, len(values))
+		seen := make(map[string]bool, len(values))
+		for _, raw := range values {
+			id, ok := raw.(string)
+			if !ok || id == "" || len(id) > 100 || seen[id] {
+				return ErrStoreInput
+			}
+			seen[id] = true
+			profileNiches = append(profileNiches, id)
 		}
-		color, _ := value["accentColor"].(string)
-		if len(color) != 7 || !strings.HasPrefix(color, "#") {
-			return ErrStoreInput
+		// Never save a second copy of profile preferences to an individual store.
+		filtered := make(map[string]any, len(config))
+		for k, v := range config {
+			if k != "selectedNicheIds" {
+				filtered[k] = v
+			}
 		}
-		if len(value) > 6 {
-			return ErrStoreInput
-		}
+		config = filtered
 	}
 	// Validate acceptance before merging any of the settings.
 	signedVersion, hasSignedVersion, err := parseSignedContractVersion(config)
@@ -297,18 +290,28 @@ func (r *StoreRepository) SaveStoreSettings(ctx context.Context, ownerID, slug s
 	updateArgs := []interface{}{string(raw), store.ID, ownerID}
 	exec := r.db.ExecContext
 	var tx *sql.Tx
-	if hasSignedVersion {
+	if hasSignedVersion || profileNiches != nil {
 		tx, err = r.db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}
 		defer tx.Rollback()
+		exec = tx.ExecContext
+	}
+	if hasSignedVersion {
 		if err := requireCurrentSellerContract(ctx, tx, signedVersion); err != nil {
 			return err
 		}
 		updateQuery = `UPDATE stores SET panel_config=panel_config || $1::jsonb, tagline=COALESCE($1::jsonb->>'tagline',tagline), description=COALESCE($1::jsonb->>'shortDescription',description), addon_section_title=COALESCE($1::jsonb->>'addonSectionTitle',addon_section_title), signed_contract_version=$4, updated_at=NOW() WHERE id=$2 AND owner_user_id=$3`
 		updateArgs = append(updateArgs, signedVersion)
-		exec = tx.ExecContext
+	}
+	if profileNiches != nil {
+		if err = lockSellerProfile(ctx, tx, ownerID); err != nil {
+			return err
+		}
+		if err = saveProfileNiches(ctx, tx, ownerID, profileNiches); err != nil {
+			return err
+		}
 	}
 	result, err := exec(ctx, updateQuery, updateArgs...)
 	if err != nil {
@@ -625,28 +628,41 @@ func (r *StoreRepository) RequestStoreChange(ctx context.Context, userID, slug, 
 	if kind != "store_name" && kind != "store_slug" && kind != "custom_domain" {
 		return ErrStoreInput
 	}
-	if strings.TrimSpace(value) == "" || len(value) > 150 {
-		return ErrStoreInput
-	}
-	if kind != "custom_domain" {
-		value, err = normalizeStoreChangeValue(kind, value)
+	if kind == "custom_domain" {
+		d, err := customdomain.Normalize(value)
+		if err != nil {
+			return ErrStoreInput
+		}
+		// A re-review of an already active domain consumes no new slot. New
+		// registrations must always go through account quota and DNS checks.
+		res, err := r.db.ExecContext(ctx, `INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by,status)
+   SELECT $1,'custom_domain',d.store_id,$2,jsonb_build_object('value',d.domain,'storeId',d.store_id),$3::varchar,'pending'
+   FROM store_domains d JOIN stores s ON d.store_id=s.id
+   WHERE d.domain=$4 AND d.store_id=$5 AND d.status='active' AND d.verified_at IS NOT NULL AND s.owner_user_id::text=$3::varchar`,
+			"req-"+uuid.NewString(), "بازبینی دامنه "+d, userID, d, store.ID)
 		if err != nil {
 			return err
 		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n > 0 {
+			customdomain.DefaultAllowCache.Invalidate(d)
+			return nil
+		}
+		_, err = r.RequestDomain(ctx, userID, slug, d)
+		return err
+	}
+	if strings.TrimSpace(value) == "" || utf8.RuneCountInString(value) > 150 {
+		return ErrStoreInput
+	}
+	value, err = normalizeStoreChangeValue(kind, value)
+	if err != nil {
+		return err
 	}
 	raw, _ := json.Marshal(map[string]string{"value": value, "storeId": store.ID})
 	_, err = r.db.ExecContext(ctx, `INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by,status) VALUES($1,$2,$3,$4,$5,$6,'pending')`, "req-"+uuid.NewString(), kind, store.ID, fmt.Sprintf("%s: %s", kind, value), raw, userID)
 	if err != nil {
 		return err
-	}
-	// EDGE-01 step 4: a new pending custom_domain row becomes the
-	// latest approval for the store, so the allow decision can flip
-	// approved -> denied until it is re-approved. store_name /
-	// store_slug rows never affect the allow check and are not
-	// invalidated. (Invalidate normalizes internally; an
-	// unnormalizable value is a no-op.)
-	if kind == "custom_domain" {
-		customdomain.DefaultAllowCache.Invalidate(value)
 	}
 	return nil
 }
@@ -659,7 +675,7 @@ func normalizeStoreChangeValue(kind, value string) (string, error) {
 		return "", ErrStoreInput
 	}
 	if kind == "store_name" {
-		if utf8.RuneCountInString(value) > 100 {
+		if !contentpolicy.ValidText(value, 100) {
 			return "", ErrStoreInput
 		}
 		return value, nil

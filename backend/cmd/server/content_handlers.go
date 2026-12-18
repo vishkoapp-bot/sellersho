@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/drup/platform/internal/contentpolicy"
 )
 
 // Team 01 (Phase 2, live parity): public content, subscription plans,
@@ -79,8 +81,15 @@ func handleT01Banners(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 			writeInternalError(w, err)
 			return
 		}
-		b.Subtitle = subtitle.String
-		b.LinkURL = linkURL.String
+		limits := contentpolicy.MaxLimits()
+		b.Title = contentpolicy.PublicText(b.Title, limits.BannerTitle)
+		b.Subtitle = contentpolicy.PublicText(subtitle.String, limits.BannerSubtitle)
+		if validCentralDestination(linkURL.String) {
+			b.LinkURL = linkURL.String
+		}
+		if !validImportedBannerImage(b.ImageURL) {
+			b.ImageURL = ""
+		}
 		banners = append(banners, b)
 	}
 	if err := rows.Err(); err != nil {
@@ -124,13 +133,10 @@ func t01QueryHomepageSections(w http.ResponseWriter, r *http.Request, db *sql.DB
 		// FIX 9: an empty-string title becomes nil, so omitempty omits
 		// the title key exactly like live (live omits the key for its
 		// title-less sections; it does not emit an empty string).
-		if s.Title != nil && *s.Title == "" {
+		if s.Title != nil && (*s.Title == "" || !contentpolicy.ValidText(*s.Title, contentpolicy.MaxLimits().BannerTitle)) {
 			s.Title = nil
 		}
-		if len(cfg) == 0 {
-			cfg = []byte("{}")
-		}
-		s.Config = json.RawMessage(cfg)
+		s.Config, _ = cleanHomepageConfig(cfg)
 		sections = append(sections, s)
 	}
 	if err := rows.Err(); err != nil {
@@ -302,11 +308,16 @@ func handleT01MarketingSettings(w http.ResponseWriter, r *http.Request, db *sql.
 		return
 	}
 	ctx := r.Context()
+	var quota int
+	if err := db.QueryRowContext(ctx, `SELECT product_limit FROM subscription_plans WHERE id='base' AND billing_period='free'`).Scan(&quota); err != nil {
+		writeInternalError(w, err)
+		return
+	}
 	t01WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"settings": map[string]interface{}{
 			"referralCommissionPercent": t01PlatformFloat(ctx, db, "referral_commission_percent", 2),
 			"referralIsEnabled":         t01PlatformBool(ctx, db, "referral_is_enabled", false),
-			"trialCatalogQuota":         t01PlatformInt(ctx, db, "trial_catalog_quota", 25),
+			"trialCatalogQuota":         quota,
 		},
 		"success": true,
 	})
@@ -314,10 +325,7 @@ func handleT01MarketingSettings(w http.ResponseWriter, r *http.Request, db *sql.
 
 // --- subscription plans (D02) ------------------------------------------------
 
-// NOTE (D02): plan seed data and prices are owned by the identity team;
-// these handlers only read the subscription_plans table. The public
-// probe returns 200 [] because every live plan row is inactive, so the
-// public handler filters to is_active plans.
+// Historical tiers remain available for existing grants only.
 type t01SubscriptionPlan struct {
 	ID                   string          `json:"id"`
 	Name                 string          `json:"name"`
@@ -330,14 +338,17 @@ type t01SubscriptionPlan struct {
 	Features             json.RawMessage `json:"features"`
 	SortOrder            int             `json:"sortOrder"`
 	IsActive             bool            `json:"isActive"`
+	BillingPeriod        string          `json:"billingPeriod"`
+	NicheLimit           int             `json:"nicheLimit"`
+	UpdatedAt            time.Time       `json:"updatedAt"`
 }
 
 func t01QueryPlans(w http.ResponseWriter, r *http.Request, db *sql.DB, activeOnly bool) []t01SubscriptionPlan {
-	q := `SELECT id, name, duration_days, duration_label, price, product_limit,
-		allowed_custom_domains, max_stores, features, sort_order, is_active
-		FROM subscription_plans`
+	q := `SELECT id,name,duration_days,duration_label,price,CASE WHEN unlimited_products THEN 0 ELSE product_limit END,
+  allowed_custom_domains,max_stores,features,sort_order,is_active,billing_period,niche_limit,updated_at
+  FROM subscription_plans WHERE billing_period IN ('free','month','year')`
 	if activeOnly {
-		q += ` WHERE is_active = TRUE`
+		q += " AND is_active"
 	}
 	q += ` ORDER BY sort_order ASC, id ASC`
 	rows, err := db.QueryContext(r.Context(), q)
@@ -351,7 +362,7 @@ func t01QueryPlans(w http.ResponseWriter, r *http.Request, db *sql.DB, activeOnl
 		var p t01SubscriptionPlan
 		var features []byte
 		if err := rows.Scan(&p.ID, &p.Name, &p.DurationDays, &p.DurationLabel, &p.Price,
-			&p.ProductLimit, &p.AllowedCustomDomains, &p.MaxStores, &features, &p.SortOrder, &p.IsActive); err != nil {
+			&p.ProductLimit, &p.AllowedCustomDomains, &p.MaxStores, &features, &p.SortOrder, &p.IsActive, &p.BillingPeriod, &p.NicheLimit, &p.UpdatedAt); err != nil {
 			writeInternalError(w, err)
 			return nil
 		}
@@ -383,6 +394,10 @@ func handleT01PublicPlans(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 
 // handleT01AdminPlans serves GET /api/v1/admin/subscription-plans.
 func handleT01AdminPlans(w http.ResponseWriter, r *http.Request, db *sql.DB) {
+	if r.Method == http.MethodPut && db != nil {
+		handleAdminPlanChange(w, r, db)
+		return
+	}
 	if !t01MethodOnly(w, r, http.MethodGet) || t01DBNil(w, db) {
 		return
 	}

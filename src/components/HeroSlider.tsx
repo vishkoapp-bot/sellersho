@@ -1,17 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { bannersApi, centralCampaignImage, cleanBannerTitle, isUsableBanner, type ApiBanner } from '../services/bannersApi';
+import { bannersApi, centralCampaignImage, cleanBannerTitle, isCentralDestination, isUsableBanner, type ApiBanner } from '../services/bannersApi';
 import { pathForView } from '../utils/routing';
 import { followStoreLink } from '../utils/followStoreLink';
 import { orderHomepageItems } from '../services/homepageApi';
 
 export function campaignAddress(banner: ApiBanner) {
   const link = banner.linkUrl?.trim();
-  if (link?.startsWith('#')) return link.length > 1 ? link : null;
-  if (link?.startsWith('/') && !/^\/[\\/]/.test(link)) return link;
-  if (link && /^https?:\/\//i.test(link)) return link;
-  return null;
+  return link && isCentralDestination(link) ? link : null;
 }
 
 export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary'; sectionTitle?: string; limit?: number; selection?: string[]; wide?: boolean }> = ({ position = 'hero', sectionTitle, limit, selection, wide }) => {

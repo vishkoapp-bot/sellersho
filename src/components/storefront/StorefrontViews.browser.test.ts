@@ -4,16 +4,29 @@ import { batch8Browser, clickText } from '../../../scripts/fixtures/catalog/batc
 
 const visit = batch8Browser();
 
-test('mobile storefront footers expose their configured contact links', async () => {
+test('mobile storefronts suppress legacy contact information and links', async () => {
   for (const theme of ['template=modern', 'fashion']) {
     await visit(`/store/batch-eight-store?${theme}&store-contact`, 390, async page => {
-      await page.waitForSelector('footer a[href="tel:02112345678"]');
-      assert.ok(await page.$('footer a[href="https://instagram.com/sample.shop"]'));
+      await page.waitForSelector('footer.fashion-footer');
+      assert.equal(await page.$('a[href^="tel:"], a[href*="instagram.com"], a[href$="#fashion-contact"]'), null);
+      assert.doesNotMatch(await page.$eval('footer', node => node.innerText), /۱۲۳۴۵۶۷۸|sample\.shop/);
     });
   }
   await visit('/store/batch-eight-store?template=modern', 390, async page => {
     await page.waitForSelector('footer');
     assert.equal(await page.$('footer a[href="#storefront-contact"], footer a[href^="tel:"]'), null);
+  });
+});
+
+test('a standalone product announcement and a deep category link stay within their published storefront', async () => {
+  const home = '/store/batch-eight-store';
+  await visit(home + '/product/batch8-product-0?template=modern&pdp-flow&template-links', 390, async page => {
+    await page.waitForSelector('#announcement a', { timeout: 8000 });
+    assert.equal(await page.$eval('#announcement a', node => node.getAttribute('href')), home + '#category:digital');
+  });
+  await visit(home + '?template=modern&template-links#category:digital', 390, async page => {
+    await page.waitForSelector('#products button[data-category="digital"][aria-pressed="true"]', { timeout: 8000 });
+    assert.equal(new URL(page.url()).pathname, home);
   });
 });
 

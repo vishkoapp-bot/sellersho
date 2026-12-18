@@ -249,9 +249,33 @@
 .partner-block dl > div + div { border-top: 1px solid var(--partner-rule); }
 .partner-block dd { font-weight: 850; font-variant-numeric: tabular-nums; }
 .partner-block dl > div:last-child { color: var(--partner-copper); }
-.partner-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); margin-block-start: 24px; gap: 28px; }
-.partner-plans li { border-top: 2px solid #97a892; padding-block-start: 18px; }
-.partner-plans strong { display: block; font-size: 1.24rem; margin-block: 8px; }
+.partner-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  margin-block-start: 24px;
+  gap: clamp(14px, 1.8vw, 26px);
+}
+.partner-plans li { border-top: 2px solid #97a892; padding-block-start: 16px; }
+.partner-plans strong { display: block; font-size: clamp(1rem, 1.35vw, 1.16rem); margin-block: 8px; font-variant-numeric: tabular-nums; }
+.partner-plans small { font-size: .79rem; font-weight: 600; color: var(--partner-muted); }
+.partner-plans li p { font-size: .88rem; }
+@media (max-width: 1110px) {
+  .partner-plans { grid-template-columns: 1fr; gap: 0; border-bottom: 1px solid var(--partner-rule); }
+  .partner-plans li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1.65fr) minmax(0, 2.2fr);
+    gap: 10px;
+    align-items: baseline;
+    padding-block: 14px;
+    border-top: 1px solid var(--partner-rule);
+  }
+  .partner-plans strong { margin: 0; }
+}
+@media (max-width: 760px) {
+  .partner-plans li { grid-template-columns: 1fr auto; gap: 2px 6px; }
+  .partner-plans li strong { text-align: end; font-size: .94rem; }
+  .partner-plans li p { grid-column: 1 / -1; line-height: 1.6; }
+}
 @media (min-width: 761px) and (max-width: 1000px) {
   .partner-hero:not(.partner-hero--role) .partner-cta { flex-basis: 100%; }
   .partner-steps li { gap: 10px; }

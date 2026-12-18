@@ -3,13 +3,16 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/drup/platform/internal/auth"
+	"github.com/drup/platform/internal/contentpolicy"
 	"github.com/drup/platform/internal/domain"
+	"github.com/drup/platform/internal/pricing"
 	"github.com/drup/platform/internal/repository"
 	"github.com/google/uuid"
 )
@@ -156,48 +159,6 @@ func team05PublicBuilderWidgetsFrom(raw json.RawMessage) *team05PublicBuilderWid
 	}
 }
 
-// team05PublicTemplateConfigAllowlist is the FIX3 least-privilege
-// filter for template_config: only keys that change what a public
-// visitor sees (accent, section on/off toggles, and custom slide /
-// banner / title / count presentation values). Anything else a seller
-// may have stored in template_config is dropped, never emitted.
-var team05PublicTemplateCustomAllowlist = map[string]bool{
-	"heroSlides": true, "banners": true,
-	"heroFallbackBanner1": true, "heroFallbackBanner2": true,
-	"heroFallbackBanner3": true, "heroFallbackSubtitle": true,
-	"categoriesTitle": true, "categoriesCount": true,
-	"categoriesViewAll": true, "categoryOverrides": true,
-	"categoryRailsMax": true, "categoryRailsCount": true,
-	"dealsTitle": true, "dealsCount": true,
-	"discountedTitle": true, "discountedCount": true,
-	"featuredTitle": true, "featuredCount": true,
-	"bestSellersTitle": true, "bestsellersCount": true,
-	"topRatedTitle": true, "topRatedCount": true,
-	"newestTitle": true, "newestCount": true,
-	"promoTilesCount": true, "promoBadge": true,
-	"viewAllText": true, "heroAutoplay": true,
-	"lookbookTitle": true, "lookbookImage": true, "collectionsTitle": true,
-	"lookbookSubtitle": true, "lookbookLink": true,
-	"campaignImage": true, "campaignLink": true, "campaignEndsAt": true,
-	"trustItems": true, "aboutImage": true,
-	// Editable-appearance keys (seller panel section editor): the
-	// storefront renders these on the public page, so they are
-	// presentation values of exactly the same class as the keys above.
-	"announcementText": true, "announcementLink": true,
-	"heroTitle": true, "heroSubtitle": true, "heroCtaText": true,
-	"heroCtaLink": true, "heroImage": true,
-	"aboutTitle": true, "aboutText": true,
-	"brandsTitle": true, "productsTitle": true,
-	"testimonials": true, "faqItems": true,
-	"newsletterTitle": true, "newsletterSubtitle": true,
-	// Storefront contact (seller panel «راه‌های ارتباط»): the phone and
-	// the Instagram handle are public by definition — the storefront
-	// footer and the contact tab render them for visitors. The seller
-	// sets both keys; no other party reads them, so they carry no
-	// private data.
-	"contactPhone": true, "contactInstagram": true,
-}
-
 // team05TemplateBlueprintSections is the backend-owned mirror of the
 // frontend TEMPLATE_BLUEPRINTS section orders
 // (src/components/storefront/templates/templateTypes.ts:309-386 —
@@ -319,78 +280,34 @@ func team05NormalizeTemplateSectionsDict(dict map[string]json.RawMessage, templa
 	return b, true
 }
 
-// team05PublicTemplateConfig returns the public-safe subset of a raw
-// template_config document: {accentColor, sections, custom?} with
-// custom filtered through the allowlist above. Invalid or empty input
-// yields {} (never null), so the storefront can render defaults.
-//
-// B3: a dict-form sections value is normalised to a blueprint-ordered
-// array (see team05NormalizeTemplateSectionsDict) — a dict carries
-// no order, and the stored jsonb has already lost the seller's
-// insertion order, so the order is re-derived from the blueprint,
-// never recovered from the dict. An array-form sections value is the
-// seller's drag-to-reorder order and passes through byte-identical;
-// a dict for an unknown template passes through unchanged and the
-// frontend's own blueprint fallback owns it.
+// Public output never includes dormant profiles or unrecognized seller data.
 func team05PublicTemplateConfig(raw json.RawMessage, templateID string) json.RawMessage {
-	var doc map[string]json.RawMessage
-	if len(raw) == 0 || json.Unmarshal(raw, &doc) != nil {
-		return json.RawMessage(`{}`)
-	}
-	out := map[string]json.RawMessage{}
-	if v, ok := doc["accentColor"]; ok {
-		out["accentColor"] = v
-	}
-	if v, ok := doc["sections"]; ok {
-		if sections, ok := team05NormalizeTemplateSections(v, templateID); ok {
-			out["sections"] = sections
-		} else {
-			out["sections"] = v
-		}
-	}
-	if customRaw, ok := doc["custom"]; ok {
-		var custom map[string]json.RawMessage
-		if json.Unmarshal(customRaw, &custom) == nil {
-			filtered := map[string]json.RawMessage{}
-			for k, v := range custom {
-				if !team05PublicTemplateCustomAllowlist[k] {
-					continue
-				}
-				if k == "contactPhone" || k == "contactInstagram" {
-					var value *string
-					if json.Unmarshal(v, &value) != nil || value == nil {
-						continue
-					}
-				}
-				filtered[k] = v
-			}
-			if b, err := json.Marshal(filtered); err == nil {
-				out["custom"] = b
-			}
-		}
-	}
-	b, err := json.Marshal(out)
-	if err != nil {
-		return json.RawMessage(`{}`)
-	}
-	return b
+	policy := templatePolicy{limits: contentpolicy.MaxLimits()}
+	return policy.clean(raw, templateID, false)
 }
 
-// team05NormalizeTemplateSections normalises a raw sections value for
-// emission. Only a dict (first non-space byte '{') is normalised, and
-// only for a known template; every other form — array (seller
-// reorder, authoritative), null, or any other JSON value — passes
-// through byte-identical. ok=false means "pass the original through".
-func team05NormalizeTemplateSections(v json.RawMessage, templateID string) (json.RawMessage, bool) {
-	trimmed := strings.TrimSpace(string(v))
-	if !strings.HasPrefix(trimmed, "{") {
-		return nil, false
+func publicStoreWidget(raw json.RawMessage) json.RawMessage {
+	widget := pricing.ParseDealsWidgetConfig(raw)
+	if widget == nil || len(widget.ProductIDs) == 0 || !contentpolicy.ValidText(widget.Title, contentpolicy.MaxLimits().BannerTitle) {
+		return nil
 	}
-	var dict map[string]json.RawMessage
-	if json.Unmarshal(v, &dict) != nil || dict == nil {
-		return nil, false
+	if widget.EndsAt != "" {
+		if _, err := time.Parse(time.RFC3339, widget.EndsAt); err != nil {
+			return nil
+		}
 	}
-	return team05NormalizeTemplateSectionsDict(dict, templateID)
+	for _, id := range widget.ProductIDs {
+		if !templateProductID.MatchString(id) {
+			return nil
+		}
+	}
+	for id := range widget.Discounts {
+		if !templateProductID.MatchString(id) {
+			return nil
+		}
+	}
+	clean, _ := json.Marshal(widget)
+	return clean
 }
 
 // team05PublicStoreView converts a loaded store to the public shape.
@@ -405,25 +322,44 @@ func team05PublicStoreView(s *domain.Store) team05PublicStore {
 			TemplateConfig:   json.RawMessage(`{}`),
 		}
 	}
+	policy := templatePolicy{limits: contentpolicy.MaxLimits(), storeID: s.ID}
+	if s.OwnerType == "dropshipper" {
+		policy.scope = func(kind, value string) bool {
+			// Category membership is checked on write and again by the
+			// storefront against its active, scoped category feed.
+			return kind == "category" || slices.Contains(s.ActiveProductIDs, value)
+		}
+	}
+	logo := ""
+	if policy.validImage(s.Logo) || contentpolicy.UploadPath(s.Logo, "products") {
+		logo = s.Logo
+	}
 	out := team05PublicStore{
 		ActiveCategories:        s.ActiveCategories,
 		ActiveProductIDs:        s.ActiveProductIDs,
 		BuilderWidgets:          team05PublicBuilderWidgetsFrom(s.BuilderConfig),
-		CentralDealsFilter:      s.CentralDealsFilter,
-		CentralDealsProductIDs:  s.CentralDealsProductIDs,
-		Description:             s.Description,
+		Description:             contentpolicy.PublicText(s.Description, policy.limits.LongDescription),
 		ID:                      s.ID,
-		Logo:                    s.Logo,
-		Name:                    s.Name,
+		Logo:                    logo,
+		Name:                    contentpolicy.PublicText(s.Name, 100),
 		OwnerType:               s.OwnerType,
 		SelectedNicheIDs:        s.SelectedNicheIDs,
-		SellerDealsWidgetConfig: s.SellerDealsWidgetConfig,
-		ShortDescription:        s.ShortDescription,
+		SellerDealsWidgetConfig: publicStoreWidget(s.SellerDealsWidgetConfig),
+		ShortDescription:        contentpolicy.PublicText(s.ShortDescription, policy.limits.ShortDescription),
 		Slug:                    s.Slug,
 		Status:                  s.Status,
-		Tagline:                 s.Tagline,
-		TemplateConfig:          team05PublicTemplateConfig(s.TemplateConfig, s.TemplateID),
+		Tagline:                 contentpolicy.PublicText(s.Tagline, policy.limits.Tagline),
+		TemplateConfig:          policy.clean(s.TemplateConfig, s.TemplateID, false),
 		TemplateID:              s.TemplateID,
+	}
+	switch s.CentralDealsFilter {
+	case "manual", "all", "my_niches":
+		out.CentralDealsFilter = s.CentralDealsFilter
+	}
+	for _, id := range s.CentralDealsProductIDs {
+		if templateProductID.MatchString(id) {
+			out.CentralDealsProductIDs = append(out.CentralDealsProductIDs, id)
+		}
 	}
 	if out.ActiveCategories == nil {
 		out.ActiveCategories = []string{}

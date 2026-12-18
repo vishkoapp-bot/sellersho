@@ -1,6 +1,9 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { adminApi } from '../../services/adminApi';
-import { parseFaqItems, type FaqItem, type StaticPageContent } from '../../services/siteContentApi';
+import { AdminContentLimits } from './AdminContentLimits';
+import { ContentCounter } from '../common/ContentCounter';
+import { CONTENT_LIMIT_PREFIX, DEFAULT_CONTENT_LIMITS, contentLimitsFrom, isContentTextValid, isPlainTextValid, type ContentLimits } from '../../services/contentPolicy';
+import { siteContentApi, parseFaqItems, type FaqItem, type StaticPageContent } from '../../services/siteContentApi';
 import { STATIC_PAGE_PATHS } from '../../utils/routing';
 import type { StaticPageKey } from '../../context/storeContextTypes';
 
@@ -76,7 +79,9 @@ function CmsPanel<T>({ load, children }: { load: () => Promise<T>; children: (da
   return children(data);
 }
 
-function FooterEditor({ content }: { content: Record<string, unknown> }) {
+function FooterEditor({ content, limits }: { content: Record<string, unknown>; limits: ContentLimits }) {
+  const maxLength = (key: string) => key === 'footer.about_text' ? limits.longDescription
+    : key === 'footer.copyright' ? limits.shortDescription : ['footer.phone', 'footer.email'].includes(key) ? 200 : limits.bannerTitle;
   const rows = flattenSiteContent(content);
   const [saved, setSaved] = useState<Record<string, string>>(() => Object.fromEntries(rows.filter(row => footerKeys.has(row.key)).map(row => [row.key, row.value])));
   const [draft, setDraft] = useState(saved);
@@ -85,7 +90,7 @@ function FooterEditor({ content }: { content: Record<string, unknown> }) {
   const [error, setError] = useState('');
   const changes = Object.fromEntries(Object.entries(draft).filter(([key, value]) => value !== (saved[key] ?? '')));
   const unsaved = Object.keys(changes).length > 0;
-  const legacy = Object.fromEntries(rows.filter(row => !footerKeys.has(row.key)).map(row => [row.key, row.value]));
+  const legacy = Object.fromEntries(rows.filter(row => !footerKeys.has(row.key) && !row.key.startsWith(CONTENT_LIMIT_PREFIX)).map(row => [row.key, row.value]));
 
   const change = (key: string, value: string) => {
     setDraft(current => ({ ...current, [key]: value }));
@@ -94,12 +99,19 @@ function FooterEditor({ content }: { content: Record<string, unknown> }) {
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (!unsaved || pending) return;
+    if (Object.entries(changes).some(([key, value]) => ['footer.phone', 'footer.email'].includes(key)
+      ? !isPlainTextValid(value, 200) || value.includes('://')
+      : !isContentTextValid(value, maxLength(key)))) {
+      setError('متن یا طول یکی از فیلدهای پایین صفحه معتبر نیست.');
+      return;
+    }
     setPending(true);
     setError('');
     setSavedMessage(false);
     try {
       const response = await adminApi.updateAdminSiteContent(changes);
       if (response?.success !== true) throw new Error('تأیید ذخیره از سرور دریافت نشد.');
+      siteContentApi.clearCache();
       setSaved(draft);
       setSavedMessage(true);
     } catch (cause) {
@@ -122,6 +134,7 @@ function FooterEditor({ content }: { content: Record<string, unknown> }) {
               ? <textarea name={field.key} value={draft[field.key] ?? ''} onChange={event => change(field.key, event.target.value)} rows={3} className={input} />
               : <input name={field.key} value={draft[field.key] ?? ''} onChange={event => change(field.key, event.target.value)}
                 type={field.type ?? 'text'} dir={field.type ? 'ltr' : 'auto'} className={input} />}
+            <ContentCounter value={draft[field.key] ?? ''} limit={maxLength(field.key)} allowContact={field.type === 'email' || field.type === 'tel'} />
           </label>)}
         </fieldset>)}
         <button type="submit" disabled={!unsaved} className={saveButton}>{pending ? 'در حال ذخیره…' : 'ذخیره پایین صفحه'}</button>
@@ -136,7 +149,7 @@ function FooterEditor({ content }: { content: Record<string, unknown> }) {
   </>;
 }
 
-function FaqFields({ items, onChange }: { items: FaqItem[]; onChange: (items: FaqItem[]) => void }) {
+function FaqFields({ items, onChange, limits }: { items: FaqItem[]; limits: ContentLimits; onChange: (items: FaqItem[]) => void }) {
   const update = (index: number, key: 'q' | 'a', value: string) => {
     onChange(items.map((item, i) => i === index ? { ...item, [key]: value } : item));
   };
@@ -145,17 +158,19 @@ function FaqFields({ items, onChange }: { items: FaqItem[]; onChange: (items: Fa
       <legend className="px-1 text-xs font-bold text-slate-700">پرسش {new Intl.NumberFormat('fa-IR').format(index + 1)}</legend>
       <label className="block space-y-1 text-sm">پرسش
         <input name={`question-${index}`} required value={item.q} onChange={event => update(index, 'q', event.target.value)} className={input} />
+        <ContentCounter value={item.q} limit={limits.shortDescription} />
       </label>
       <label className="block space-y-1 text-sm">پاسخ
         <textarea rows={2} required value={item.a} onChange={event => update(index, 'a', event.target.value)} className={input} />
+        <ContentCounter value={item.a} limit={limits.longDescription} />
       </label>
       <button type="button" className={button} onClick={() => onChange(items.filter((_, i) => i !== index))}>حذف این پرسش</button>
     </fieldset>)}
-    <button type="button" className={button} onClick={() => onChange([...items, { q: '', a: '' }])}>افزودن پرسش</button>
+    <button type="button" className={button} disabled={items.length >= 100} onClick={() => onChange([...items, { q: '', a: '' }])}>افزودن پرسش</button>
   </div>;
 }
 
-function StaticPageEditor({ page, onSaved }: { page: StaticPageContent; onSaved: (page: StaticPageContent) => void }) {
+function StaticPageEditor({ page, onSaved, limits }: { page: StaticPageContent; limits: ContentLimits; onSaved: (page: StaticPageContent) => void }) {
   const [draft, setDraft] = useState(page);
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -177,12 +192,17 @@ function StaticPageEditor({ page, onSaved }: { page: StaticPageContent; onSaved:
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (!unsaved || pending) return;
-    if (!draft.title.trim() || !Number.isInteger(draft.sortOrder)) {
+    if (!draft.title.trim() || !Number.isInteger(draft.sortOrder) || (changes.title !== undefined && !isContentTextValid(draft.title, limits.bannerTitle))) {
       setError('عنوان صفحه و ترتیب معتبر وارد کنید.');
       return;
     }
-    if (isFaq && changes.content !== undefined && (!faqItems || faqItems.some(item => !item.q.trim() || !item.a.trim()))) {
-      setError('برای هر پرسش، متن پرسش و پاسخ را وارد کنید.');
+    if (changes.content !== undefined && !isFaq && !isPlainTextValid(draft.content, limits.longDescription)) {
+      setError('متن صفحه را بدون کد و در محدودهٔ مجاز وارد کنید.');
+      return;
+    }
+    if (isFaq && changes.content !== undefined && (!faqItems || faqItems.length > 100 || faqItems.some(item =>
+      !item.q.trim() || !item.a.trim() || !isContentTextValid(item.q, limits.shortDescription) || !isContentTextValid(item.a, limits.longDescription)))) {
+      setError('برای هر پرسش، متن پرسش و پاسخ را در محدودهٔ مجاز و بدون کد یا پیوند وارد کنید.');
       return;
     }
     setPending(true);
@@ -191,6 +211,7 @@ function StaticPageEditor({ page, onSaved }: { page: StaticPageContent; onSaved:
     try {
       const response = await adminApi.updateAdminStaticPage(page.key, changes);
       if (response?.success !== true) throw new Error('تأیید ذخیره از سرور دریافت نشد.');
+      siteContentApi.clearCache();
       const updated = { ...draft, title: draft.title.trim() };
       setDraft(updated);
       onSaved(updated);
@@ -213,18 +234,21 @@ function StaticPageEditor({ page, onSaved }: { page: StaticPageContent; onSaved:
       <fieldset disabled={pending} className="min-w-0 space-y-3">
         <div className="grid gap-3 sm:grid-cols-[1fr_9rem]">
           <label className="min-w-0 space-y-1 text-sm">عنوان صفحه
-            <input name="title" required maxLength={200} value={draft.title} onChange={event => change({ title: event.target.value })} className={input} />
+            <input name="title" required value={draft.title} onChange={event => change({ title: event.target.value })} className={input} />
+            <ContentCounter value={draft.title} limit={limits.bannerTitle} />
           </label>
           <label className="min-w-0 space-y-1 text-sm">ترتیب نمایش
             <input name="sortOrder" type="number" required min={-2147483648} max={2147483647}
               value={Number.isNaN(draft.sortOrder) ? '' : draft.sortOrder} onChange={event => change({ sortOrder: event.target.valueAsNumber })} className={input} />
           </label>
         </div>
-        {isFaq && faqItems !== null ? <FaqFields items={faqItems} onChange={items => change({ content: JSON.stringify(items) })} /> : (
+        {isFaq && <p className="text-xs leading-6 text-slate-600">پرسش‌ها و پاسخ‌های منتشرشده در سایت اصلی و همهٔ ویترین‌هایی که بخش پرسش‌های متداول را فعال کرده‌اند نمایش داده می‌شود.</p>}
+        {isFaq && faqItems !== null ? <FaqFields limits={limits} items={faqItems} onChange={items => change({ content: JSON.stringify(items) })} /> : (
           <label className="block space-y-1 text-sm">
             {isFaq ? 'پرسش‌های ذخیره‌شده (JSON)' : 'متن صفحه'}
             {isFaq && <span className="block text-xs text-rose-800">قالب ذخیره‌شده نیاز به اصلاح دارد.</span>}
             <textarea name="content" rows={6} value={draft.content} onChange={event => change({ content: event.target.value })} className={input} />
+            {!isFaq && <ContentCounter value={draft.content} limit={limits.longDescription} allowContact />}
           </label>
         )}
         <label className="flex min-h-11 items-center gap-2 text-sm">
@@ -239,23 +263,32 @@ function StaticPageEditor({ page, onSaved }: { page: StaticPageContent; onSaved:
   </details>;
 }
 
-function StaticPagesEditor({ pages }: { pages: StaticPageContent[] }) {
+function StaticPagesEditor({ pages, limits }: { pages: StaticPageContent[]; limits: ContentLimits }) {
   const [items, setItems] = useState(pages);
   if (!items.length) return <p className="text-sm text-slate-600">صفحه‌ای برای ویرایش ثبت نشده است.</p>;
   return [...items].sort((a, b) => a.sortOrder - b.sortOrder || a.key.localeCompare(b.key)).map(page => (
-    <StaticPageEditor key={page.key} page={page} onSaved={updated => setItems(current => current.map(item => item.key === updated.key ? updated : item))} />
+    <StaticPageEditor key={page.key} limits={limits} page={page} onSaved={updated => setItems(current => current.map(item => item.key === updated.key ? updated : item))} />
   ));
 }
 
 export function AdminSiteContentTab() {
+  const [limits, setLimits] = useState(DEFAULT_CONTENT_LIMITS);
+  const loadContent = useCallback(async () => {
+    const content = await adminApi.getAdminSiteContent();
+    setLimits(contentLimitsFrom(content));
+    return content;
+  }, []);
   return <div className="space-y-3">
-    <section className={card} aria-labelledby="cms-footer-title">
-      <h2 id="cms-footer-title" className="text-sm font-bold text-slate-900">پایین صفحهٔ سایت اصلی</h2>
-      <CmsPanel load={adminApi.getAdminSiteContent}>{content => <FooterEditor content={content} />}</CmsPanel>
-    </section>
+    <CmsPanel load={loadContent}>{content => <>
+      <AdminContentLimits initial={limits} onSave={setLimits} />
+      <section className={card} aria-labelledby="cms-footer-title">
+        <h2 id="cms-footer-title" className="text-sm font-bold text-slate-900">پایین صفحهٔ سایت اصلی</h2>
+        <FooterEditor content={content} limits={limits} />
+      </section>
+    </>}</CmsPanel>
     <section className={card} aria-labelledby="cms-pages-title">
-      <h2 id="cms-pages-title" className="text-sm font-bold text-slate-900">صفحات راهنمای خرید</h2>
-      <CmsPanel load={adminApi.getAdminStaticPages}>{pages => <StaticPagesEditor pages={pages} />}</CmsPanel>
+      <h2 id="cms-pages-title" className="text-sm font-bold text-slate-900">صفحات راهنمای خرید و پرسش‌های متداول ویترین‌ها</h2>
+      <CmsPanel load={adminApi.getAdminStaticPages}>{pages => <StaticPagesEditor pages={pages} limits={limits} />}</CmsPanel>
     </section>
   </div>;
 }

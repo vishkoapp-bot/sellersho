@@ -54,8 +54,12 @@ func TestSellerFinanceCommandReplay(t *testing.T) {
 		handleSellerStore(w, r, stores, fin, storeID, action, "")
 		return w
 	}
+	// Exercise the paid path after the single introductory month has been consumed.
+	if _, err := db.Exec(`INSERT INTO seller_profiles(owner_user_id,trial_used) VALUES ($1,true)`, owner); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ action, body, changed, table string }{
-		{"services", `{"service":"standard"}`, `{"service":"vip"}`, "seller_service_purchases"},
+		{"services", `{"service":"bronze","quote":{"revision":0,"amount":199000,"listedPrice":199000}}`, `{"service":"gold","quote":{"revision":0,"amount":975000,"listedPrice":975000}}`, "seller_service_purchases"},
 		{"payouts", fmt.Sprintf(`{"amount":2000000,"shaba":"%s"}`, iban), fmt.Sprintf(`{"amount":3000000,"shaba":"%s"}`, iban), "payout_requests"},
 		{"early-withdrawals", fmt.Sprintf(`{"amount":2000000,"shaba":"%s"}`, iban), fmt.Sprintf(`{"amount":3000000,"shaba":"%s"}`, iban), "seller_early_withdrawals"},
 	} {
@@ -74,7 +78,7 @@ func TestSellerFinanceCommandReplay(t *testing.T) {
 				t.Fatalf("first %d %s", first.Code, first.Body.String())
 			}
 			if tc.action == "services" {
-				if _, err := db.Exec(`UPDATE stores SET active_plan_id='vip',plan_expires_at=NOW()+INTERVAL '900 days' WHERE id=$1`, storeID); err != nil {
+				if _, err := db.Exec(`UPDATE seller_profiles SET plan_id='gold',expires_at=NOW()+INTERVAL '900 days',billing_revision=billing_revision+1 WHERE owner_user_id=$1`, owner); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -100,7 +104,7 @@ func TestSellerFinanceCommandReplay(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if statement.TotalDebit != 890000 || statement.OpeningAvailable+statement.TotalCredit != 20000000 || statement.ClosingAvailable != 19110000 {
+				if statement.TotalDebit != 199000 || statement.OpeningAvailable+statement.TotalCredit != 20000000 || statement.ClosingAvailable != 19801000 {
 					t.Fatalf("migrated statement %+v", statement)
 				}
 				creditStatement, err := fin.GetStoreStatement(ctx, storeID, creditMonth)

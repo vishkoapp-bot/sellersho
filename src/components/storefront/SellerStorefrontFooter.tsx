@@ -3,20 +3,13 @@ import { useStore } from '../../context/StoreContext';
 import { mapBackendProduct } from '../../context/ProductContext';
 import { catalogApi } from '../../services/catalogApi';
 import type { Product } from '../../types';
-import { Store, Phone, Instagram, Home, LayoutGrid, User, X, Heart, ShoppingBag } from 'lucide-react';
-import { orderedEnabledSections, resolveTemplateConfig, storefrontProducts, templateCustom } from './templates/templateTypes';
+import { Store, Home, LayoutGrid, User, X, Heart, ShoppingBag } from 'lucide-react';
+import { orderedEnabledSections, resolveTemplateConfig, storefrontProducts } from './templates/templateTypes';
 import { ProductCard } from '../ProductCard';
 import { pathForView } from '../../utils/routing';
 import { followStoreLink } from '../../utils/followStoreLink';
-import { storefrontContact } from './storefrontContact';
+import { storeDisplayName } from './templates/templateContent';
 
-// FIX 13: live's storefront footer (bundle component z4) — dark #1C1917
-// rounded-top footer with the about line, store navigation, trust
-// links, and the fixed bottom nav (bundle component I4). The old
-// Shaparak line is dropped: live does not have it. Contact row only
-// when phone/instagram are configured (none of the three observed
-// stores configure them, matching live). The bottom nav is visible at
-// all sizes (live's I4 has no responsive hiding), centred, max 504px.
 const ACCENT = '#0D7377';
 
 interface SellerStorefrontFooterProps {
@@ -65,14 +58,12 @@ export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ 
       .catch(() => { if (!cancelled) setWalkStatus('failed'); });
     return () => { cancelled = true; };
   }, [allProductsOpen, currentStore.ownerType, currentStore.slug, walkAttempt]);
-  const { phone, phoneHref, instagramHandle } = storefrontContact(currentStore.templateConfig);
-  const hasContact = Boolean(phoneHref || instagramHandle);
+  const name = storeDisplayName(currentStore);
   const templateId = currentStore.templateId || 'tpl-modern-1';
   const config = resolveTemplateConfig(templateId, currentStore.templateConfig);
   const sections = orderedEnabledSections(config);
   const homePath = pathForView('seller_storefront', { storeSlug: currentStore.slug });
-  const aboutText = templateCustom(config).aboutText || currentStore.description || currentStore.shortDescription || (templateId !== 'tpl-fashion-1' ? currentStore.tagline : '');
-  const hasAbout = sections.includes('about') && Boolean(aboutText?.trim());
+  const hasAbout = sections.includes('about');
   const hasCatalogue = sections.includes('products') || sections.includes('allProducts');
   const followSection = (event: React.MouseEvent<HTMLAnchorElement>, section: string) => followStoreLink(event, () => {
     if (activeView !== 'seller_storefront') setActiveView('seller_storefront', { storeSlug: currentStore.slug });
@@ -105,11 +96,10 @@ export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ 
 
   return (
     <>
-    {variant === 'themed' ? <footer id="fashion-contact" className="fashion-footer" data-storefront-theme={templateId}>
+    {variant === 'themed' ? <footer id="store-footer" className="fashion-footer" data-storefront-theme={templateId}>
       <div className="fashion-footer-inner">
-        <div className="fashion-footer-brand"><h2>{currentStore.name}</h2>
-          {currentStore.footerText && <p>{currentStore.footerText}</p>}
-          <p>© {toPersianDigits(year)} {currentStore.name}</p>
+        <div className="fashion-footer-brand"><h2>{name}</h2>
+          <p>© {toPersianDigits(year)} {name}</p>
         </div>
         <nav className="fashion-footer-links" aria-label="راهنمای فروشگاه">
           {hasAbout && <a href={homePath + '#about'} onClick={event => followSection(event, 'about')}>درباره ما</a>}
@@ -118,10 +108,6 @@ export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ 
           <button onClick={() => openStaticPage('privacy')}>حریم خصوصی</button>
           <button onClick={() => openStaticPage('faq')}>سوالات متداول</button>
         </nav>
-        {hasContact && <div className="fashion-footer-social">
-          {phoneHref && <a href={phoneHref} className="fashion-icon-button" aria-label="تماس با فروشگاه"><Phone size={20} strokeWidth={1.5} /></a>}
-          {instagramHandle && <a href={`https://instagram.com/${instagramHandle}`} target="_blank" rel="noreferrer" className="fashion-icon-button" aria-label="اینستاگرام فروشگاه"><Instagram size={20} strokeWidth={1.5} /></a>}
-        </div>}
       </div>
     </footer> : <footer className="rounded-t-[32px] mt-2" style={{ backgroundColor: '#1C1917' }}>
       <div className="px-6 pt-8 pb-[84px]">
@@ -132,37 +118,8 @@ export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ 
           >
             <Store className="w-5 h-5" strokeWidth={1.5} style={{ color: ACCENT }} />
           </div>
-          <h2 className="text-lg font-black text-white">{currentStore.name}</h2>
+          <h2 className="text-lg font-black text-white">{name}</h2>
         </div>
-        <p className="text-[13px] text-stone-400 leading-6 mt-3 max-w-[300px]">
-          {currentStore.footerText && currentStore.footerText.trim() !== ''
-            ? currentStore.footerText
-            : `ویترین اختصاصی ${currentStore.name} — خرید مستقیم، ارسال سریع و ضمانت تست ۷ روزه.`}
-        </p>
-        {hasContact && (
-          <div id="storefront-contact" tabIndex={-1} className="flex flex-wrap gap-2 mt-5">
-            {phoneHref && (
-              <a
-                href={phoneHref}
-                className="inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2 text-[13px] text-stone-200 transition-colors hover:border-white/30"
-              >
-                <Phone className="w-4 h-4" style={{ color: ACCENT }}  strokeWidth={1.5}/>
-                <span dir="ltr">{phone}</span>
-              </a>
-            )}
-            {instagramHandle && (
-              <a
-                href={`https://instagram.com/${instagramHandle}`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2 text-[13px] text-stone-200 transition-colors hover:border-white/30"
-              >
-                <Instagram className="w-4 h-4" style={{ color: ACCENT }}  strokeWidth={1.5}/>
-                <span dir="ltr">@{instagramHandle}</span>
-              </a>
-            )}
-          </div>
-        )}
         <nav aria-label="ناوبری فروشگاه" className="flex items-center gap-5 mt-6">
           <button onClick={scrollToTop} className="text-[13px] font-bold text-stone-400 transition-colors hover:text-white">
             خانه
@@ -170,9 +127,6 @@ export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ 
           <button onClick={() => setAllProductsOpen(true)} className="text-[13px] font-bold text-stone-400 transition-colors hover:text-white">
             محصولات
           </button>
-          {hasContact && <a href="#storefront-contact" className="text-[13px] font-bold text-stone-400 transition-colors hover:text-white">
-            تماس
-          </a>}
         </nav>
         <nav aria-label="لینک‌های اعتماد" className="flex flex-wrap items-center gap-x-5 gap-y-2 mt-5">
           <button onClick={goToStoreAbout} className="text-[11px] text-stone-500 transition-colors hover:text-stone-200">
@@ -190,7 +144,7 @@ export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ 
         </nav>
         <div className="border-t border-white/10 mt-6 pt-4">
           <p className="text-[11px] text-stone-500">
-            © {toPersianDigits(year)} {currentStore.name} — تمامی حقوق محفوظ است.
+            © {toPersianDigits(year)} {name} — تمامی حقوق محفوظ است.
           </p>
         </div>
       </div>
@@ -232,7 +186,7 @@ export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ 
 };
 
 // Storefront bottom nav (bundle component I4): fixed, centred,
-// max 504px. Tabs: خانه / دسته‌بندی‌ها / حساب من / تماس. Active tab:
+// max 504px. Tabs: خانه / کالاها / علاقه‌مندی‌ها / سبد خرید / حساب من. Active tab:
 // accent tint background + accent text. Mobile/tablet only (owner
 // order, Nov 5, 2026): on desktop the pill overlapped hero titles and
 // footer content, and the store header already carries these actions

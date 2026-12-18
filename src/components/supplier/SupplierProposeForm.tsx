@@ -1,3 +1,4 @@
+import { isUploadPath } from '../../services/contentPolicy';
 import { DRAFT_VERSION, proposeDraftKey } from './supplierProposalDraft';
 import React, { useState, useEffect, useId, useRef, useCallback } from 'react';
 import { supplierApi } from '../../services/supplierApi';
@@ -112,7 +113,6 @@ interface ProposeDraftV1 {
   packHeightCm: string;
   isOriginal: boolean;
   images: string[];
-  imageLink: string;
 }
 
 const normalizeDraftRow = (v: Partial<DraftProductSKU>): DraftProductSKU => ({
@@ -348,11 +348,10 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
   const [isOriginal, setIsOriginal] = useState(restoredDraft?.isOriginal ?? true);
   const [images, setImages] = useState<string[]>(() => {
     const list = restoredDraft?.images;
-    return Array.isArray(list) ? list.filter((u) => typeof u === 'string') : [];
+    return Array.isArray(list) ? list.filter((u) => isUploadPath(u, 'products')) : [];
   });
   const firstImage = images[0];
   const imageUploadGeneration = useRef(0);
-  const [imageLink, setImageLink] = useState(restoredDraft?.imageLink ?? '');
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [challenge, setChallenge] = useState<{ publicProductId: string; message: string } | null>(null);
@@ -387,15 +386,15 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
 
   // Flush the latest change on navigation as well as during editing.
   useEffect(() => {
-    const pristine = step === 1 && title === '' && brand === '' && !noBrand && category === null && description === '' && cost === '' && warranty === defaultWarranty && stock === '100' && prepDays === '1' && fulfillment === 'warehouse' && warehouseId === '' && productType === 'simple' && productSchema.attributes.length === 0 && variants.length === 1 && variants[0]?.cost === '' && variants[0]?.stock === '' && weightGrams === '' && lengthCm === '' && widthCm === '' && heightCm === '' && packLengthCm === '' && packWidthCm === '' && packHeightCm === '' && isOriginal && images.length === 0 && imageLink === '';
+    const pristine = step === 1 && title === '' && brand === '' && !noBrand && category === null && description === '' && cost === '' && warranty === defaultWarranty && stock === '100' && prepDays === '1' && fulfillment === 'warehouse' && warehouseId === '' && productType === 'simple' && productSchema.attributes.length === 0 && variants.length === 1 && variants[0]?.cost === '' && variants[0]?.stock === '' && weightGrams === '' && lengthCm === '' && widthCm === '' && heightCm === '' && packLengthCm === '' && packWidthCm === '' && packHeightCm === '' && isOriginal && images.length === 0;
     if (pristine) {
       discardStoredDraft();
       return;
     }
-    pendingDraft.current = { version: DRAFT_VERSION, savedAt: new Date().toISOString(), step, title, brand, noBrand, warranty, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images, imageLink };
+    pendingDraft.current = { version: DRAFT_VERSION, savedAt: new Date().toISOString(), step, title, brand, noBrand, warranty, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images };
     const timer = window.setTimeout(savePendingDraft, 500);
     return () => clearTimeout(timer);
-  }, [step, title, brand, noBrand, warranty, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images, imageLink, discardStoredDraft, savePendingDraft]);
+  }, [step, title, brand, noBrand, warranty, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images, discardStoredDraft, savePendingDraft]);
 
   useEffect(() => {
     window.addEventListener('pagehide', savePendingDraft);
@@ -634,7 +633,6 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
     setPackHeightCm('');
     setIsOriginal(true);
     setImages([]);
-    setImageLink('');
     setSelectedNicheIds(visibleNiches.length > 0 ? [visibleNiches[0].id] : []);
     setNicheManual(false);
     categoryRef.current = null;
@@ -732,8 +730,8 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
       nicheIds: selectedNicheIds,
       barcode: '',
       warranty,
-      imageUrl: images[0] || imageLink.trim() || '',
-      imageUrls: images.length > 0 ? images : imageLink.trim() ? [imageLink.trim()] : [],
+      imageUrl: images[0] || '',
+      imageUrls: images,
       description: description.trim(),
       specs: specsObject,
       stock: variantPayload.length > 0 ? variantStockSum : Number(stock) || 0,
@@ -782,7 +780,6 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
       setPackHeightCm('');
       setIsOriginal(true);
       setImages([]);
-      setImageLink('');
       setSelectedNicheIds(visibleNiches.length > 0 ? [visibleNiches[0].id] : []);
       setNicheManual(false);
       discardStoredDraft();
@@ -1233,10 +1230,6 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
                   <span className="text-xs text-slate-600">تا ۸ تصویر JPG، PNG یا WEBP، هرکدام حداکثر ۲ مگابایت</span>
                   <input id="product-image-input" aria-label="انتخاب تصاویر محصول از دستگاه" type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={uploading} onChange={onFiles} className="sr-only" />
                 </label>
-                <details open={Boolean(imageLink)} className="rounded-xl border border-slate-200 px-3">
-                  <summary className={`min-h-11 cursor-pointer rounded-lg py-3 text-sm font-bold text-slate-700 ${focusClass}`}>استفاده از لینک تصویر</summary>
-                  <input aria-label="نشانی اینترنتی تصویر محصول" type="url" value={imageLink} onChange={(e) => setImageLink(e.target.value)} placeholder="https://…" className={`${inputClass} mb-3 font-mono`} dir="ltr" />
-                </details>
               </div>
             )}
           </div>
@@ -1260,7 +1253,7 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
                 <img src={images[0]} alt="تصویر شاخص" className="w-8 h-8 rounded-lg object-cover border border-slate-200" />
                 <span>{toPersianDigits(images.length)} تصویر</span>
               </span>
-            ) : (imageLink.trim() ? 'لینک تصویر اینترنتی' : '—'), 4)}
+            ) : '—', 4)}
           </div>
         </div>
       )}

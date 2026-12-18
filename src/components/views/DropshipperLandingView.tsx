@@ -36,11 +36,11 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
     else openSellerOnboarding(setIsSellerModalOpen);
   }, [isSessionReady, member, setActiveView, setIsSellerModalOpen]);
 
-  const [percent, setPercent] = useState(15);
+  const [percent, setPercent] = useState(20);
   const min = Math.max(0, platformSettings.minProfitMargin ?? 5);
   const max = Math.max(min, platformSettings.maxProfitMargin ?? 35);
   const margin = Math.min(max, Math.max(min, percent));
-  const price = 1200000;
+  const price = 1000000;
   const retail = markedUpPrice(price, margin);
 
   return <div dir="rtl" className="partner-campaign">
@@ -75,7 +75,7 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
           </div>
           <div>
             <label htmlFor="partner-margin" className="flex items-center justify-between font-bold">
-              درصد سود روی قیمت پایه
+              درصد سود روی قیمت خرید
               <output htmlFor="partner-margin">{toPersianDigits(margin)}٪</output>
             </label>
             <input id="partner-margin" type="range" dir="rtl" min={min} max={max} step="any"
@@ -83,7 +83,7 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
               onChange={event => setPercent(Math.round(event.target.valueAsNumber))}
               className="h-11 w-full cursor-pointer accent-[var(--shop-forest)]" />
             <dl>
-              <div><dt>قیمت پایه</dt><dd>{formatPrice(price)} تومان</dd></div>
+              <div><dt>قیمت خرید</dt><dd>{formatPrice(price)} تومان</dd></div>
               <div><dt>قیمت فروش به مشتری</dt><dd>{formatPrice(retail)} تومان</dd></div>
               <div><dt>سود این فروش</dt><dd>{formatPrice(retail - price)} تومان</dd></div>
             </dl>
@@ -92,21 +92,22 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
 
         <section id="plans" className="partner-block">
           <h2>هزینهٔ راه‌اندازی فروشگاه</h2>
-          <p className="mt-2">اولین فروشگاهت را با طرح آزمایشی شروع می‌کنی. برای ساخت ویترین به خرید اشتراک نیاز نداری.</p>
+          <p className="mt-2">ساخت اولین فروشگاه با طرح پایه رایگان است و محدودیت زمانی ندارد. با انتخاب اولین طرح پولی، یک ماه رایگان داری. تمدید با تأیید خودت انجام می‌شود.</p>
           {!offer && <div role="status" aria-label="دریافت شرایط اشتراک" className="mt-3 h-6 max-w-sm animate-pulse rounded bg-[var(--shop-soft)]" />}
-          {offer && offer.quota !== null && offer.quota > 0 && <p>در دورهٔ آزمایشی می‌توانی تا {toPersianDigits(offer.quota)} کالا در ویترین بگذاری.</p>}
+          {offer && offer.quota !== null && offer.quota > 0 && <p>در طرح پایه می‌توانی تا {toPersianDigits(offer.quota)} کالا در ویترین بگذاری.</p>}
           {offer?.incomplete && <div role="status" className="mt-2 flex flex-wrap items-center gap-3 text-sm">
             جزئیات طرح‌ها کامل دریافت نشد. <button type="button" className="partner-link" onClick={retry}>تلاش دوباره</button>
           </div>}
           {offer && offer.plans.length > 0 && <ul className="partner-plans">
             {offer.plans.map(plan => <li key={plan.id}>
               <h3>{plan.name}</h3>
-              <strong>{plan.price === 0 ? 'رایگان' : formatPrice(plan.price) + ' تومان'} <small> / {plan.durationLabel}</small></strong>
-              <p>{toPersianDigits(plan.productLimit)} محصول</p>
+              <strong>{plan.price === 0 ? 'رایگان' : <>{formatPrice(plan.price)} تومان <small>{plan.durationLabel}</small></>}</strong>
+              <p>{plan.productLimit === 0 ? 'کالای نامحدود' : toPersianDigits(plan.productLimit) + ' کالا'}{plan.maxStores && <> · {toPersianDigits(plan.maxStores)} فروشگاه</>}</p>
+              {plan.nicheLimit !== undefined && <p>{plan.nicheLimit ? toPersianDigits(plan.nicheLimit) + ' نیچ' : 'نیچ نامحدود'} · {plan.allowedCustomDomains ? toPersianDigits(plan.allowedCustomDomains) + ' دامنهٔ اختصاصی' : 'بدون دامنهٔ اختصاصی'}</p>}
             </li>)}
           </ul>}
           <button type="button" className="partner-cta mt-5" onClick={start}>
-            {member ? 'ورود به پنل' : 'شروع با طرح آزمایشی'}<ArrowLeft size={17}/>
+            {member ? 'ورود به پنل' : 'ساخت رایگان فروشگاه'}<ArrowLeft size={17}/>
           </button>
         </section>
         <PartnerQuestions questions={[...faqs,

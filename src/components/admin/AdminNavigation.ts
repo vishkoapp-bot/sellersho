@@ -60,7 +60,7 @@ const groups = [
     { id: 'shipping-settings', label: 'تنظیمات حمل‌ونقل', icon: Truck, roles: supervisors },
   ] },
   { id: 'marketing', label: 'بازاریابی و ارتباطات', icon: Crown, items: [
-    { id: 'campaigns', label: 'کمپین‌ها و بودجه', icon: Crown, roles: administrators },
+    { id: 'campaigns', label: 'طرح‌های اشتراک', icon: Crown, roles: administrators },
     { id: 'ad-network', label: 'تبلیغات و ضدتقلب', icon: Activity, roles: support },
     { id: 'referral-network', label: 'دعوت همکاران', icon: GitFork, roles: administrators },
     { id: 'sms', label: 'پیامک و اعتبار', icon: MessageSquare, roles: administrators },

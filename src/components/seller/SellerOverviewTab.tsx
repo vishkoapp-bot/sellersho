@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Award, BarChart3, Check, ChevronDown, ChevronLeft, DollarSign, ExternalLink, Package, ShoppingBag } from 'lucide-react';
+import { storeLogo } from '../storefront/templates/templateContent';
 import { useStore } from '../../context/StoreContext';
 import { storeApi, type SellerReportResponse } from '../../services/storeApi';
 import { isMockMode } from '../../services/apiClient';
@@ -58,7 +59,7 @@ function SellerSetupChecklist({ onNavigateTab }: Pick<Props, 'onNavigateTab'>) {
     { done: latest === 0 || signed >= latest, title: 'قرارداد همکاری را تأیید کن', detail: 'متن قرارداد را در مشخصات فروشگاه ببین.', tab: 'store-setup', action: 'دیدن قرارداد' },
     { done: (serverActiveCount ?? currentStore.activeProductIds?.length ?? 0) > 0, title: 'اولین کالا را به ویترین اضافه کن', detail: 'از فهرست کالاها انتخاب کن و «تأیید و ذخیره» را بزن. بعد می‌توانی سود هر کالا را تنظیم کنی.', tab: 'catalog', action: 'انتخاب کالا' },
     { done: !!currentStore.templateId, title: 'ظاهر فروشگاه را انتخاب کن', detail: 'با یک قالب آماده شروع کن و رنگ و بنر را متناسب با فروشگاهت تنظیم کن.', tab: 'template', action: 'انتخاب قالب' },
-    { done: !!(currentStore.tagline?.trim() && currentStore.logo), title: 'شعار و لوگوی فروشگاه را اضافه کن', detail: 'این مرحله اختیاری است. می‌توانی همین حالا ویترین را ببینی و لینک آن را به اشتراک بگذاری.', tab: 'template', action: 'ویرایش ظاهر فروشگاه' },
+    { done: !!(currentStore.tagline?.trim() && storeLogo(currentStore)), title: 'شعار و لوگوی فروشگاه را اضافه کن', detail: 'شعار را در مشخصات فروشگاه و لوگو را در ظاهر فروشگاه تنظیم کن. هر دو اختیاری‌اند.', tab: currentStore.tagline?.trim() ? 'template' : 'store-setup', action: currentStore.tagline?.trim() ? 'افزودن لوگو' : 'افزودن شعار' },
   ] as const;
   const [next, ...remaining] = steps.filter(step => !step.done);
   if (!next) return <p className="business-overview-complete"><Check aria-hidden="true" className="size-4 shrink-0" /> راه‌اندازی فروشگاه کامل است</p>;

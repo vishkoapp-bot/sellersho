@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { storefrontProducts } from './templates/templateTypes';
+import { publicStoreText, storeDisplayName } from './templates/templateContent';
 
 // FIX 13: live's storefront hero (bundle component v4). Live's public
 // store API strips templateConfig entirely, so the custom heroSlides
@@ -23,7 +24,8 @@ export const SellerStorefrontHero: React.FC = () => {
   const [imgFailed, setImgFailed] = useState(false);
   const items = storefrontProducts(currentStore, products);
   const hasProducts = items.length > 0;
-  const tagline = currentStore.tagline || currentStore.shortDescription || '';
+  const tagline = publicStoreText(currentStore.tagline);
+  const name = storeDisplayName(currentStore);
 
   if (imgFailed) {
     // Live's decorative no-photo hero (beige gradients, dot pattern,
@@ -48,7 +50,7 @@ export const SellerStorefrontHero: React.FC = () => {
           className="absolute -left-2 -bottom-10 font-black leading-none select-none pointer-events-none"
           style={{ fontSize: '190px', color: `${ACCENT}14` }}
         >
-          {(currentStore.name || '?').charAt(0)}
+          {name.charAt(0)}
         </span>
         <div className="relative px-6 py-8">
           <span
@@ -70,7 +72,7 @@ export const SellerStorefrontHero: React.FC = () => {
     <section className="relative w-full overflow-hidden" aria-label="معرفی فروشگاه">
       <img
         src={DEFAULT_HERO_IMAGE}
-        alt={currentStore.name}
+        alt={name}
         className="w-full h-[300px] object-cover"
         onError={() => setImgFailed(true)}
       />

@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/drup/platform/internal/auth"
+	"github.com/drup/platform/internal/contentpolicy"
 	"github.com/drup/platform/internal/repository"
 )
 
@@ -78,6 +79,10 @@ func (h *SupplierHandlers) HandleUpdateSupplierProfile(w http.ResponseWriter, r 
 		var v *string
 		if err := json.Unmarshal(raw, &v); err != nil || v == nil {
 			http.Error(w, `{"error":"Invalid logo url"}`, http.StatusBadRequest)
+			return
+		}
+		if *v != "" && !contentpolicy.UploadPath(*v, "products") {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "لوگو را از دستگاه بارگذاری کنید."})
 			return
 		}
 		logoURL = v

@@ -35,6 +35,7 @@ func TestMoneyIdempotencyBinding(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	exec(`INSERT INTO seller_profiles(owner_user_id,trial_used) VALUES ($1,true)`, owner)
 	exec(`INSERT INTO referral_bonuses(id,referrer_store_id,referred_store_id,amount,status,released_at) VALUES($1,$2,$3,20000000,'released',NOW())`, uuid.NewString(), store, referred)
 	var previousFee sql.NullFloat64
 	if err := db.QueryRow(`SELECT early_withdrawal_fee_pct FROM platform_settings WHERE id=1`).Scan(&previousFee); err != nil {
@@ -72,7 +73,7 @@ func TestMoneyIdempotencyBinding(t *testing.T) {
 		name, path, body, changed, countSQL, principal string
 		handler                                        http.HandlerFunc
 	}{
-		{"seller services", "/api/v1/stores/" + store + "/services", `{"service":"standard"}`, `{"service":"vip"}`, `SELECT count(*) FROM seller_service_purchases WHERE store_id=$1`, store, seller("services")},
+		{"seller services", "/api/v1/stores/" + store + "/services", `{"service":"silver","quote":{"revision":0,"amount":499000,"listedPrice":499000}}`, `{"service":"gold","quote":{"revision":1,"amount":975000,"listedPrice":975000}}`, `SELECT count(*) FROM seller_service_purchases WHERE store_id=$1`, store, seller("services")},
 		{"seller payouts", "/api/v1/stores/" + store + "/payouts", sellerAmount(2000000), sellerAmount(3000000), `SELECT count(*) FROM payout_requests WHERE store_id=$1`, store, seller("payouts")},
 		{"seller early withdrawals", "/api/v1/stores/" + store + "/early-withdrawals", sellerAmount(2000000), sellerAmount(3000000), `SELECT count(*) FROM seller_early_withdrawals WHERE store_id=$1`, store, seller("early-withdrawals")},
 		{"supplier settlement", "/api/v1/supplier/settlement/request", supplierAmount(2000000), supplierAmount(3000000), `SELECT count(*) FROM payout_requests WHERE supplier_id=$1`, supplier, func(w http.ResponseWriter, r *http.Request) {

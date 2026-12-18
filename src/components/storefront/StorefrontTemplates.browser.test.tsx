@@ -17,9 +17,12 @@ test('Modern makes categories and the catalogue reachable early on narrow screen
   visit(`${storefront}?template=modern&modern-support-order`, 320, async page => {
     await page.waitForSelector(items);
     await page.waitForSelector('[data-testid="store-faq"]');
-    const order = await page.$$eval('.modern-sections > section[data-testid]', sections =>
+    await page.waitForSelector('[data-testid="store-trust-badges"]');
+    const order = await page.$$eval('.modern-sections > [data-testid]', sections =>
       sections.map(section => section.getAttribute('data-testid')));
-    assert.deepEqual(order.slice(0, 5), ['store-hero-slider', 'store-category-mosaic', 'store-products', 'store-featured', 'store-trust-strip']);
+    assert.deepEqual(order.slice(0, 5), ['store-hero-slider', 'store-category-mosaic', 'store-products', 'store-featured', 'store-trust-badges']);
+    assert.match(await page.$eval('#faq', node => node.textContent ?? ''), /پرسش سراسری/);
+    assert.doesNotMatch(await page.$eval('main.modern-showcase', node => node.textContent ?? ''), /امکان پیگیری سفارش|ارسال چقدر طول می‌کشد/);
     assert.equal(order.at(-1), 'store-faq');
     assert.equal(await page.$('[data-testid="store-newsletter"]'), null);
     const category = 'a.modern-category';
@@ -78,6 +81,36 @@ test('modern keeps its category links, spotlight and availability filter usable 
   }));
 
 for (const template of [...Object.keys(themes), 'fashion']) {
+  test(template + ' resolves independent slide, button, banner and announcement destinations in the same store', () =>
+    visit(storefront + '?template=' + template + '&template-links', 390, async page => {
+      await page.waitForSelector('#products [data-testid="product-item"], #products .fashion-product');
+      await page.waitForSelector('#faq');
+      await page.waitForFunction(() => {
+        const logo = document.querySelector<HTMLImageElement>('header .fashion-wordmark img');
+        return logo?.getAttribute('src') === '/static/uploads/stores/fixture-upload.webp'
+          && logo.naturalWidth > 0 && logo.getBoundingClientRect().width >= 30;
+      }, { timeout: 8000 });
+      await page.waitForSelector('#banners a[href$="/product/batch8-product-15"]');
+      assert.equal(await page.$$eval('#banners a', links => links.length), 2);
+      assert.ok(await page.$('#hero a[href="/store/batch-eight-store/product/batch8-product-0"]'));
+      assert.ok(await page.$('#hero a[href="/store/batch-eight-store#about"]'));
+      assert.equal(await page.$('#lookbook a, a[href*="other.invalid"], img[src*="other.invalid"]'), null);
+      assert.match(await page.$eval('#about', node => node.textContent ?? ''), /فروشگاه نمونه/);
+      assert.match(await page.$eval('#faq', node => node.textContent ?? ''), /پرسش سراسری/);
+      assert.doesNotMatch(await page.$eval('body', node => node.innerText), /معرفی دستی|پرسش دستی|نظر دستی|نشان دستی|تصویر بیرونی/);
+      await page.click('#hero button[aria-label="اسلاید بعدی"]');
+      await page.waitForFunction(() => document.querySelector('#hero h1')?.textContent === 'اسلاید دوم');
+      assert.deepEqual(await page.$$eval('#hero a', links => links.map(link => link.textContent?.trim())), ['دکمهٔ مستقل']);
+      assert.equal(await page.$eval('#hero a', node => node.getAttribute('href')), storefront + '#about');
+      await page.click('[data-testid="store-announcement"] a');
+      await page.waitForSelector('#products button[data-category="digital"][aria-pressed="true"]');
+      assert.equal(new URL(page.url()).hash, '#category:digital');
+      await page.$eval('#banners a[href$="#category:mobile"]', node => (node as HTMLAnchorElement).click());
+      await page.waitForSelector('#products button[data-category="mobile"][aria-pressed="true"]');
+      assert.equal(new URL(page.url()).pathname, storefront);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    }));
+
   test(`${template} displays merchant appearance settings on the mobile storefront`, () =>
     visit(`${storefront}?template=${template}&theme-customization`, 390, async page => {
       await waitText(page, 'پیام سفارشی فروشگاه');

@@ -8,16 +8,15 @@ import {
 import { apiRequest } from '../../services/apiClient';
 import { useCursorList } from '../common/useCursorList';
 import { toPersianDigits } from '../../utils/formatters';
-import { Store as StoreIcon, ArrowUpLeft, Search, RefreshCw, Star, Users } from 'lucide-react';
+import { Store as StoreIcon, ArrowUpLeft, Search, RefreshCw, Users } from 'lucide-react';
+import { ReviewModeration } from '../reviews/ReviewModeration';
 import { AdminStoreProfileDialog, type StoreDirectoryRow } from './AdminStoreProfileDialog';
 export { AdminHomepageSectionsListView, AdminHomepageTab } from './AdminHomepageTab';
 export { AdminSupportReturnsTab } from './AdminReturnsTab';
 
 // FIX 17: admin tabs added to reach live's 30-item structure.
-// D1 (Batch 4a): the other eight former stubs are now read-only v1
-// lists over the existing admin GET endpoints (plus the new
-// GET /admin/callback-retries). No writes in v1 — no edit/approve/
-// reject/suspend controls anywhere in this file.
+// The review queue has its own moderation actions. The legacy list helpers
+// remain available to read-only consumers of earlier response shapes.
 
 export const AdminPlaceholderTab: React.FC<{ title: string; description?: string }> = ({ title, description }) => (
   <div className="space-y-3">
@@ -242,15 +241,14 @@ export const AdminCallbackRetriesTab: React.FC = () => {
     </AdminListShell>
   );
 };
-// --- reviews: GET /admin/reviews -> {reviews} over product_reviews.
-// The generic list handler returns raw table columns (snake_case).
+// Compatibility view for the original snake_case review records.
 export const AdminReviewsListView: React.FC<{ reviews: AdminReviewRow[] }> = ({ reviews }) => (
   <>
     {reviews.length === 0 && <div className={emptyCls}>نظری ثبت نشده است.</div>}
     {reviews.map((r: any, i: number) => (
       <div key={pick(r, ['id']) + '-' + i} className={rowCls}>
         <div className={rowHeaderCls}>
-          <span className={rowTitleCls}>{pick(r, ['customer_display_name', 'customer_name', 'customer_id'])}</span>
+          <span className={rowTitleCls}>{pick(r, ['displayName', 'customer_display_name', 'customer_name'])}</span>
           <span className={badgeCls}>{pick(r, ['status'])}</span>
         </div>
         <p>کالا: {pick(r, ['product_id', 'productId', 'product_title'])} • امتیاز: {pick(r, ['rating'])} از ۵</p>
@@ -262,15 +260,7 @@ export const AdminReviewsListView: React.FC<{ reviews: AdminReviewRow[] }> = ({ 
   </>
 );
 
-export const AdminReviewsTab: React.FC = () => {
-  const { items, ...state } = useAdminList<AdminReviewRow>(
-    adminApi.getAdminReviews, 'خطا در دریافت نظرات مشتریان');
-  return (
-    <AdminListShell title="نظرات مشتریان" icon={<Star className={iconCls} strokeWidth={1.5} />} {...state}>
-      <AdminReviewsListView reviews={items} />
-    </AdminListShell>
-  );
-};
+export const AdminReviewsTab: React.FC = () => <ReviewModeration role="admin" />;
 
 // --- staff: GET /admin/staff -> {success, staff}. The staff query
 // scopes to staff roles and does NOT include super_admin itself

@@ -1435,16 +1435,24 @@ type PublicProductReview struct {
 // GetPublishedReviewPage keeps the page and aggregate rating in the same
 // snapshot. Resolve names after limiting the page, using the users primary key.
 func (r *CatalogRepository) GetPublishedReviewPage(ctx context.Context, productID string, limit, offset int) ([]PublicProductReview, int, float64, error) {
+	return r.GetPublishedReviewPageForStore(ctx, productID, "", limit, offset)
+}
+
+// An explicit store scope never inherits another seller's or a historic
+// unattributed review. The supplier modal still uses the global product feed.
+func (r *CatalogRepository) GetPublishedReviewPageForStore(ctx context.Context, productID, storeID string, limit, offset int) ([]PublicProductReview, int, float64, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		WITH stats AS (
+		WITH visible AS (
+			SELECT id, user_id, rating, comment, created_at
+			FROM published_product_reviews
+			WHERE product_id=$1 AND ($4='' OR store_id=$4)
+		), stats AS (
 			SELECT COUNT(*) AS total, COALESCE(AVG(rating), 0)::double precision AS average
-			FROM product_reviews
-			WHERE product_id = $1 AND status = 'published'
+			FROM visible
 		),
 		page AS (
 			SELECT id, user_id, rating, comment, created_at
-			FROM product_reviews
-			WHERE product_id = $1 AND status = 'published'
+			FROM visible
 			ORDER BY created_at DESC, id DESC
 			LIMIT $2 OFFSET $3
 		)
@@ -1455,7 +1463,7 @@ func (r *CatalogRepository) GetPublishedReviewPage(ctx context.Context, productI
 			WHEN p.user_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN p.user_id::uuid
 		END
 		ORDER BY p.created_at DESC, p.id DESC
-	`, productID, limit, offset)
+	`, productID, limit, offset, storeID)
 	if err != nil {
 		return nil, 0, 0, err
 	}

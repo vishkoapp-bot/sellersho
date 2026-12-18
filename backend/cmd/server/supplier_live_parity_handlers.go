@@ -1023,31 +1023,6 @@ func (h *SupplierHandlers) HandleGetProductVariants(w http.ResponseWriter, r *ht
 
 // FIX 47 — live gallery modal (Ll) + variants modal (Fl) handlers.
 // Gallery cap is live's ft=8; the first image (sort_order 0) is the cover.
-// Upload validation mirrors HandleProductImageUpload (extension whitelist,
-// 5MB per file, magic bytes) and returns live's client-side strings so
-// toasts match whether the check fires client- or server-side.
-func fix47ImageExt(buf []byte, filename string) (string, bool) {
-	ext := ""
-	if i := strings.LastIndex(filename, "."); i >= 0 {
-		ext = strings.ToLower(filename[i:])
-	}
-	switch ext {
-	case ".jpg", ".jpeg":
-		if len(buf) >= 3 && buf[0] == 0xFF && buf[1] == 0xD8 && buf[2] == 0xFF {
-			return ".jpg", true
-		}
-	case ".png":
-		if len(buf) >= 8 && buf[0] == 0x89 && buf[1] == 0x50 && buf[2] == 0x4E && buf[3] == 0x47 {
-			return ".png", true
-		}
-	case ".webp":
-		if len(buf) >= 12 && string(buf[0:4]) == "RIFF" && string(buf[8:12]) == "WEBP" {
-			return ".webp", true
-		}
-	}
-	return "", false
-}
-
 // GET /api/v1/supplier/products/{id}/images
 func (h *SupplierHandlers) HandleGetProductImages(w http.ResponseWriter, r *http.Request, productID string) {
 	supplierID, ok := supplierLiveParitySupplierID(w, r, h)
@@ -1142,7 +1117,7 @@ func (h *SupplierHandlers) HandleReorderProductImages(w http.ResponseWriter, r *
 
 // P0 variant images (2026-11-13): mirrors the product gallery handlers
 // above, scoped to product_variant_images (cap 4/variant). Same upload
-// validation: 5 MB/file, magic bytes via fix47ImageExt, UUID filenames.
+// validation: 5 MB/file, decode and convert to WebP, UUID filenames.
 
 // GET /api/v1/supplier/products/{id}/variants/{vid}/images
 func (h *SupplierHandlers) HandleGetVariantImages(w http.ResponseWriter, r *http.Request, productID, variantID string) {
@@ -1502,7 +1477,7 @@ func (h *SupplierHandlers) HandleCreateProductVariantsBulk(w http.ResponseWriter
 			http.Error(w, `{"error":"invalid SKU"}`, 400)
 			return
 		}
-		if err := json.Unmarshal(raw, &fields); err != nil {
+		if err := json.Unmarshal(raw, &fields); err != nil || !validProposalMedia(fields) {
 			http.Error(w, `{"error":"invalid SKU"}`, 400)
 			return
 		}
@@ -1764,6 +1739,10 @@ func (h *SupplierHandlers) HandleResubmitCatalogReview(w http.ResponseWriter, r 
 	}
 	if len(body.Data) == 0 {
 		http.Error(w, `{"error":"حداقل یک فیلد ردشده را اصلاح کنید تا ارسال مجدد انجام شود."}`, http.StatusBadRequest)
+		return
+	}
+	if !validProposalMedia(body.Data) {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "فقط تصویر بارگذاری‌شده را برای اصلاح کالا انتخاب کنید."})
 		return
 	}
 	if err := h.supplierRepo.ResubmitCatalogReview(r.Context(), supplierID, proposalID, body.Data); err != nil {

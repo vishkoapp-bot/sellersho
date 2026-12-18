@@ -57,7 +57,7 @@ test('mobile seller can open a shop, pick a first item without searching and sav
     await page.waitForFunction(() => (window as any).batch8Fixture.initialProfilePending());
     assert.equal(await page.$('#seller-details'), null, 'no transitory form while the verified account is still loading');
     await page.evaluate(() => (window as any).batch8Fixture.finishInitialProfile());
-    await waitText(page, 'مرحله ۱ از ۳');
+    await waitText(page, 'مرحله ۱ از ۲');
     assert.equal(await page.$eval('#onboarding-owner-name', field => (field as HTMLInputElement).value), 'کاربر نمونه');
     await fillInput(page, '#onboarding-store-name', 'فروشگاه نمونه');
     await fillInput(page, '#onboarding-store-slug', 'ab');
@@ -72,7 +72,9 @@ test('mobile seller can open a shop, pick a first item without searching and sav
     await checkLayout(page, 'seller-contract');
     await page.click('[role="dialog"] input[type="checkbox"]');
     await clickText(page, 'امضای دیجیتال و افتتاح فروشگاه');
-    await waitText(page, 'ورود به پنل و انتخاب کالا');
+    await page.waitForSelector('#seller-picker-list', { visible: true });
+    assert.equal(await page.$('[aria-labelledby="seller-onboarding-title"]'), null);
+    await waitText(page, 'اولین کالاهایت را انتخاب و ذخیره کن.');
     await checkLayout(page, 'seller-created');
     await page.evaluate(() => {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
@@ -82,7 +84,6 @@ test('mobile seller can open a shop, pick a first item without searching and sav
     await page.click('[aria-label="کپی نشانی فروشگاه"]');
     await waitText(page, 'نشانی فروشگاه کپی شد');
     assert.equal(new URL(await page.evaluate(() => (window as any).copiedAddress)).pathname, '/store/batch-eight-store');
-    await clickText(page, 'ورود به پنل و انتخاب کالا');
     const add = '[aria-label="افزودن اسپیکر بلوتوثی تست به فروشگاه"]';
     await page.waitForSelector(add, { visible: true });
     assert.match(await page.$eval('#seller-picker-list button', button => button.getAttribute('aria-label')!), /اسپیکر/);

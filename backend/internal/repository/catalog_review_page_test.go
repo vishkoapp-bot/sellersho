@@ -13,6 +13,7 @@ func TestPublishedReviewPageKeepsTotalsAndOnlyPublicAuthorData(t *testing.T) {
 	for _, statement := range []string{
 		"CREATE TEMP TABLE users(id uuid PRIMARY KEY, full_name text)",
 		"CREATE TEMP TABLE product_reviews(id text PRIMARY KEY, product_id text, user_id text, rating smallint, comment text, status text, created_at timestamptz)",
+		"CREATE TEMP VIEW published_product_reviews AS SELECT *,NULL::text AS store_id FROM product_reviews WHERE status='published'",
 		"INSERT INTO users VALUES ('64bd0cb5-d256-49b9-868e-31d3ee5e6d45', 'خریدار نمونه')",
 		`INSERT INTO product_reviews VALUES
 			('1', 'product-a', 'historical-author', 3, 'second', 'published', '2026-01-02T00:00:00Z'),

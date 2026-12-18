@@ -61,6 +61,7 @@ export function batch8Browser({
     editorialBanner = await readFile('public/storefront/campaigns/selersho-editorial-digital-v1.webp');
     fashionImages = new Map(await Promise.all(['hero.webp', 'knitwear.webp', 'categories.webp'].map(async file =>
       [`/templates/fashion/${file}`, await readFile(`public/templates/fashion/${file}`)] as const)));
+    fashionImages.set('/static/uploads/stores/fixture-upload.webp', fashionImages.get('/templates/fashion/hero.webp')!);
     if (inlineVazirmatn) {
       // Geometry tests need the app font; the hermetic browser aborts asset requests.
       const sources = new Set(styles.match(/(?:[^"'()\s]*\/)?Vazirmatn(?:\[wght\]|%5Bwght%5D)\.woff2/gi));

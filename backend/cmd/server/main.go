@@ -115,6 +115,53 @@ func main() {
 	}
 }
 
+func registerSellerProfileRoutes(mux *http.ServeMux, jwt *auth.JWTService, store *repository.StoreRepository, db *sql.DB) {
+	mux.HandleFunc("/api/v1/public/store-trust", storeTrustHandler(db, "public"))
+	mux.HandleFunc("/api/v1/admin/store-trust", RequireRoles(jwt, "admin")(storeTrustHandler(db, "admin")))
+	mux.HandleFunc("/api/v1/seller/store-trust", RequireRoles(jwt, "seller")(storeTrustHandler(db, "seller")))
+	mux.HandleFunc("/api/v1/seller/domain-target", RequireRoles(jwt, "seller")(func(w http.ResponseWriter, r *http.Request) {
+		if !t01MethodOnly(w, r, http.MethodGet) {
+			return
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		v4, v6 := sellerDomainIPs(ctx, net.DefaultResolver, os.Getenv("DOMAIN_EDGE_HOST"))
+		t01WriteJSON(w, http.StatusOK, map[string]string{"a": v4, "aaaa": v6})
+	}))
+	mux.HandleFunc("/api/v1/seller/profile", RequireRoles(jwt, "seller")(func(w http.ResponseWriter, r *http.Request) {
+		if !t01MethodOnly(w, r, http.MethodGet) {
+			return
+		}
+		claims := r.Context().Value(userClaimsKey).(*auth.UserClaims)
+		p, err := store.SellerProfile(r.Context(), claims.UserID)
+		if err != nil {
+			sellerError(w, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		t01WriteJSON(w, http.StatusOK, map[string]any{"profile": p, "edgeHost": publicDomainDestination(os.Getenv("DOMAIN_EDGE_HOST"))})
+	}))
+}
+
+func registerStoreReviewRoutes(mux *http.ServeMux, jwt *auth.JWTService, db *sql.DB) {
+	mux.HandleFunc("/api/v1/store-reviews", func(w http.ResponseWriter, r *http.Request) {
+		handleStoreReviews(w, r, db)
+	})
+	mux.HandleFunc("/api/v1/customer/reviews/{id}/report", RequireRoles(jwt, "customer")(func(w http.ResponseWriter, r *http.Request) {
+		handleReviewReport(w, r, db, r.PathValue("id"))
+	}))
+	mux.HandleFunc("/api/v1/seller/reviews", RequireRoles(jwt, "seller")(func(w http.ResponseWriter, r *http.Request) {
+		handleReviewQueue(w, r, db, false)
+	}))
+	mux.HandleFunc("/api/v1/seller/reviews/{id}", RequireRoles(jwt, "seller")(func(w http.ResponseWriter, r *http.Request) {
+		handleModerateReview(w, r, db, r.PathValue("id"), false)
+	}))
+	mux.HandleFunc("/api/v1/admin/review-blocks", RequireRoles(jwt, "admin")(func(w http.ResponseWriter, r *http.Request) {
+		handleReviewBlock(w, r, db)
+	}))
+}
+
 func registerSupplierTeamRoutes(mux *http.ServeMux, jwtService *auth.JWTService, repo *repository.SupplierRepository, otpService *auth.OTPService) {
 	guard := RequireSupplierAccess(jwtService, repo)
 	mux.HandleFunc("/api/v1/supplier/team", guard(func(w http.ResponseWriter, r *http.Request) {
@@ -328,6 +375,11 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/internal/domains/allow", func(w http.ResponseWriter, r *http.Request) { handleDomainPermission(w, r, storeRepo) })
 	mux.HandleFunc("/internal/store-address", func(w http.ResponseWriter, r *http.Request) { handleStoreAddressRedirect(w, r, storeRepo) })
 	mux.HandleFunc("/api/v1/domain-store", func(w http.ResponseWriter, r *http.Request) { handleDomainStore(w, r, storeRepo) })
+	registerSellerProfileRoutes(mux, jwtService, storeRepo, db.DB)
+	registerStoreReviewRoutes(mux, jwtService, db.DB)
+	mux.HandleFunc("/api/v1/seller/store/upload-image", RequireRoles(jwtService, "seller")(func(w http.ResponseWriter, r *http.Request) {
+		handleSellerStoreImageUpload(w, r, db.DB, cfg.UploadDir)
+	}))
 	mux.HandleFunc("/api/v1/seller/domains", RequireRoles(jwtService, "seller")(func(w http.ResponseWriter, r *http.Request) { handleOwnedDomains(w, r, storeRepo) }))
 	mux.HandleFunc("/api/v1/seller/domains/", RequireRoles(jwtService, "seller")(func(w http.ResponseWriter, r *http.Request) { handleOwnedDomainAction(w, r, storeRepo) }))
 	adGuard := adguard.New(cfg.JWTSecret)
@@ -2322,7 +2374,7 @@ func run(signalCtx context.Context) (result error) {
 		handleT01AdminGenericList(w, r, db.DB, "customer_returns", "returns", "")
 	}))
 	mux.HandleFunc("/api/v1/admin/reviews", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
-		handleT01AdminGenericList(w, r, db.DB, "product_reviews", "reviews", "")
+		handleAdminReviewList(w, r, db.DB)
 	}))
 	mux.HandleFunc("/api/v1/admin/reviews/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		sub := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/reviews/")

@@ -4,14 +4,14 @@
  "repo_commit": "92f9cca",
  "counts": {
   "EXPAND": 115,
-  "BACKFILL": 54,
-  "CONTRACT": 62,
+  "BACKFILL": 55,
+  "CONTRACT": 63,
   "DESTRUCTIVE": 1,
-  "total": 232
+  "total": 234
  },
  "verdicts": {
-  "compatible": 209,
-  "tightening": 19,
+  "compatible": 210,
+  "tightening": 20,
   "breaking": 4
  },
  "breaking_files": [
@@ -6614,6 +6614,73 @@
    "verdict": "compatible",
    "old_binary_write": "Existing catalog writes also advance the generation in their own transaction. No new client fields.",
    "notes": "Anonymous central catalog read invalidation. Separate per-writer counters avoid serializing unrelated transactions.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612180001_seller_profiles.up.sql",
+   "class": "BACKFILL",
+   "sha256": "eaae6850cee8779d3606b92cc8d0c1f3be44118bd8e937eafd17668343785922",
+   "has_down_sql": true,
+   "tables": [
+    "subscription_plans",
+    "seller_profiles",
+    "stores",
+    "store_trust",
+    "seller_service_purchases"
+   ],
+   "operations": [
+    "ADD COLUMN billing_period, niche_limit, unlimited_products",
+    "CREATE TABLE seller_profiles, store_trust",
+    "INSERT plan catalog and distinct per-owner memberships"
+   ],
+   "runtime_ms_disposable": 23,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM subscription_plans WHERE id IN ('base','bronze','silver','gold','platinum') AND billing_period IN ('free','month','year')",
+     "expected": 5
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Existing per-store columns and receipt types are unchanged. Trial stores can still be inserted by previous builds.",
+   "notes": "Distinct niche selections from the existing shops are preserved. No wallet mutation. Migration scope verified on the small seller directory before deployment.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612180002_verified_store_reviews.up.sql",
+   "class": "CONTRACT",
+   "sha256": "8b02d45d4bb091d24970c8a236751df68ded5ab4eac55c86737fcdb5723bbd0e",
+   "has_down_sql": true,
+   "tables": [
+    "product_reviews",
+    "product_review_reports",
+    "product_review_blocks",
+    "product_review_decisions",
+    "published_product_reviews"
+   ],
+   "operations": [
+    "ADD COLUMN store, verified order evidence and moderation",
+    "CREATE TABLE product_review_reports, product_review_blocks, product_review_decisions",
+    "CREATE TRIGGER guard_verified_store_review, per-store buyer uniqueness",
+    "CREATE FUNCTION verified_review_purchase_retained and VIEW published_product_reviews"
+   ],
+   "runtime_ms_disposable": 65,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM pg_trigger WHERE tgrelid='product_reviews'::regclass AND tgname='product_reviews_verify' AND tgenabled='O'",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "tightening",
+   "old_binary_write": "Previous plain review inserts are quarantined. Moderators cannot present an unverified submission as a verified purchase.",
+   "notes": "Historical rows are retained. Binary rollback keeps the expanded schema after verified submissions. The order-linked and product/user legacy schemas are covered by isolated integration tests.",
    "moves_floor": false
   }
  ]

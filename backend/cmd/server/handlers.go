@@ -17,6 +17,7 @@ import (
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/catalogpage"
 	"github.com/drup/platform/internal/catalogpricing"
+	"github.com/drup/platform/internal/contentpolicy"
 	"github.com/drup/platform/internal/domain"
 	"github.com/drup/platform/internal/pricing"
 	"github.com/drup/platform/internal/repository"
@@ -1610,7 +1611,12 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 		return
 	}
 
-	if req.StoreName == "" || req.Slug == "" {
+	req.StoreName = strings.TrimSpace(req.StoreName)
+	if !contentpolicy.ValidText(req.StoreName, 100) || req.StoreName == "" {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "نام فروشگاه را بدون پیوند، شماره تماس یا کد و تا ۱۰۰ نویسه وارد کنید."})
+		return
+	}
+	if req.Slug == "" {
 		http.Error(w, `{"error":"Missing required fields"}`, http.StatusBadRequest)
 		return
 	}
@@ -1688,7 +1694,7 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 			return
 		}
 		if errors.Is(err, repository.ErrStorePlanLimit) {
-			t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "store_plan_limit", "error": err.Error()})
+			t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "store_plan_limit", "error": "سقف فروشگاه‌های این حساب تکمیل شده یا اعتبار اشتراک به پایان رسیده است."})
 			return
 		}
 		writeInternalError(w, err)

@@ -48,6 +48,7 @@ func openFinanceBalanceDB(t *testing.T) *sql.DB {
 			t.Fatal(err)
 		}
 	}
+	addPlanFixture(t, db, true)
 	return db
 }
 
@@ -375,7 +376,7 @@ func TestFinanceBalanceConcurrentDebits(t *testing.T) {
 			case 0:
 				_, _ = repo.RequestStorePayout(ctx, "race", "bank", "bank", 2000000)
 			case 1:
-				_ = repo.PurchaseSellerService(ctx, "00000000-0000-4000-8000-000000000001", "race", "standard")
+				_, _ = repo.PurchaseQuotedSellerPlan(ctx, "00000000-0000-4000-8000-000000000001", "race", "bronze", paidBronzeQuote())
 			case 2:
 				_, _ = repo.RequestEarlyWithdrawal(ctx, "00000000-0000-4000-8000-000000000001", "race", 2000000, "bank", "bank")
 			}
@@ -508,7 +509,7 @@ func TestFinanceBalanceConcurrentRefundAndIndependentDebits(t *testing.T) {
 			case 0:
 				_, _ = repo.RequestStorePayout(ctx, "refund-race", "bank", "bank", 2000000)
 			case 1:
-				_ = repo.PurchaseSellerService(ctx, "00000000-0000-4000-8000-000000000001", "refund-race", "standard")
+				_, _ = repo.PurchaseQuotedSellerPlan(ctx, "00000000-0000-4000-8000-000000000001", "refund-race", "bronze", paidBronzeQuote())
 			case 2:
 				_, _ = repo.RequestEarlyWithdrawal(ctx, "00000000-0000-4000-8000-000000000001", "refund-race", 2000000, "bank", "bank")
 			}

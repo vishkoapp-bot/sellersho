@@ -1,6 +1,6 @@
 import {
   BarChart3, Crown, DollarSign, Headphones, LayoutDashboard, LayoutTemplate, Link2,
-  Megaphone, Package, Percent, RotateCcw, Search, ShoppingBag, Store, Tag, Users, Wallet,
+  Megaphone, MessageSquareText, Package, Percent, RotateCcw, Search, ShoppingBag, Store, Tag, Users, Wallet,
 } from 'lucide-react';
 import type { PanelNavigationGroup } from '../common/PanelNavigation';
 import { pathForView, type SellerDashboardTab } from '../../utils/routing';
@@ -13,6 +13,7 @@ export const sellerNavigation: readonly PanelNavigationGroup<SellerDashboardTab>
   { id: 'sales', label: 'سفارش و مرجوعی', icon: ShoppingBag, items: [
     { id: 'orders', keywords: 'فاکتور رهگیری سفارشات', label: 'سفارش‌ها', icon: ShoppingBag },
     { id: 'returns', keywords: 'بازگشت کالا عودت', label: 'مرجوعی‌ها', icon: RotateCcw },
+    { id: 'reviews', keywords: 'دیدگاه امتیاز خریداران تجربه خرید تأیید نظر', label: 'نظرات مشتریان', icon: MessageSquareText },
   ] },
   { id: 'catalogue', label: 'کالا و سود', icon: Package, items: [
     { id: 'catalog', keywords: 'محصول افزودن محصول کاتالوگ انتخاب محصول نیچ کالای جدید محصولات تنوع موجودی', label: 'انتخاب کالا', icon: Package },
@@ -25,7 +26,7 @@ export const sellerNavigation: readonly PanelNavigationGroup<SellerDashboardTab>
   ] },
   { id: 'money', label: 'مالی و اشتراک', icon: Wallet, items: [
     { id: 'wallet', keywords: 'برداشت درآمد شبا حساب بانکی', label: 'کیف پول و تسویه', icon: Wallet },
-    { id: 'subscription', keywords: 'پلن تمدید', label: 'اشتراک فروشگاه', icon: Crown },
+    { id: 'subscription', keywords: 'پلن تمدید', label: 'اشتراک حساب', icon: Crown },
   ] },
   { id: 'reports', label: 'گزارش‌های فروش', icon: BarChart3, items: [
     { id: 'analytics', label: 'تحلیل فروش', icon: BarChart3 },

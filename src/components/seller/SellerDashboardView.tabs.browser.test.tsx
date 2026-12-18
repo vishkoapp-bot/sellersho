@@ -32,7 +32,7 @@ async function selectSection(page: Page, id: string, onMobile: boolean) {
 }
 
 test('mobile seller menu supports keyboard navigation, direct links and store switching', { timeout: 180000 }, () =>
-  visit('/?panel=seller&tab=discount-codes&seller&multi-store', 320, async page => {
+  visit('/?panel=seller&tab=discount-codes&seller&multi-store&membership', 320, async page => {
     await page.waitForSelector('#seller-page-title');
     assert.equal(await page.$eval('#seller-page-title', heading => heading.textContent), 'کدهای تخفیف');
     await page.focus(menuButton);
@@ -70,7 +70,7 @@ test('mobile seller menu supports keyboard navigation, direct links and store sw
     await page.goBack();
     await page.waitForSelector('aside a[aria-current="page"][data-section="overview"]');
     await selectSection(page, 'subscription', true);
-    await clickText(page, 'مدیریت و ساخت فروشگاه', 'main button');
+    await clickText(page, 'مدیریت فروشگاه‌ها', 'main button');
     await page.waitForFunction(() => {
       const summary = document.activeElement;
       return summary?.tagName === 'SUMMARY' && summary.textContent?.includes('فروشگاه‌های من') &&

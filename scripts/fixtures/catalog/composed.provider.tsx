@@ -175,6 +175,29 @@ if (routeParams.has('store-contact')) {
     contactInstagram: '@sample.shop',
   } };
 }
+if (routeParams.has('template-links')) {
+  seller.templateConfig = {
+    sections: { announcement: true, hero: true, banners: true, lookbook: true, about: true, faq: true, testimonials: true, trustStrip: true },
+    custom: {
+      logo: '/static/uploads/stores/fixture-upload.webp',
+      announcementText: 'پیام فروشگاه', announcementLink: 'category:digital',
+      heroCtaText: 'دکمهٔ مستقل', heroCtaLink: '#about',
+      heroSlides: [
+        { title: 'اسلاید اول', image: '/templates/fashion/hero.webp', link: 'product:batch8-product-0' },
+        { title: 'اسلاید دوم', image: '/templates/fashion/knitwear.webp', link: '' },
+      ],
+      banners: [
+        { title: 'بنر دسته', image: '/templates/fashion/categories.webp', link: 'category:mobile' },
+        { title: 'بنر کالای دیگر', image: '/templates/fashion/hero.webp', link: 'product:batch8-product-15' },
+        { title: 'بنر قدیمی', image: '/templates/fashion/knitwear.webp', link: 'https://other.invalid' },
+        { title: 'تصویر بیرونی', image: 'https://other.invalid/image.webp', link: 'page:home' },
+      ],
+      lookbookTitle: 'مجموعهٔ ویژه', lookbookImage: '/templates/fashion/hero.webp', lookbookLink: 'product:not-published',
+      faqItems: [{ q: 'پرسش دستی', a: 'پاسخ دستی' }], testimonials: [{ name: 'مشتری', text: 'نظر دستی' }],
+      trustItems: [{ title: 'نشان دستی' }], aboutText: 'معرفی دستی', contactInstagram: '@legacy',
+    },
+  };
+}
 const promoWidget = routeParams.get('promotion-widget');
 const promoItem = { ...products[20], title: 'کالای اختصاصی پیشنهاد', price: 150000, originalPrice: 150000, baseCostB: 100000 };
 if (promoWidget === 'active' || promoWidget === 'expired') {
@@ -353,7 +376,8 @@ storeApi.getAllStores = async () => {
   fixture.publicStoreReads++;
   return [central] as Awaited<ReturnType<typeof storeApi.getAllStores>>;
 };
-storeApi.getOwnedStores = async () => hasSeller || (campaignSignup && fixture.registrations > 0)
+let registeredSeller = false;
+storeApi.getOwnedStores = async () => hasSeller || registeredSeller
   ? [drp3132 === null ? seller : { ...seller }, ...(secondStore ? [secondStore] : [])]
   : [];
 storeApi.getStoreBySlug = async slug => [central, seller, secondStore]
@@ -410,7 +434,7 @@ authApi.getMe = async () => {
     rejectInitialProfile = false;
     throw new ApiError(0, 'Fixture session unavailable');
   }
-  const updated = campaignSignup && fixture.registrations > 0 ? [...capabilities, 'seller'] : capabilities;
+  const updated = registeredSeller ? [...capabilities, 'seller'] : capabilities;
   return { ...user, userId: user.id, capabilities: updated } as Awaited<ReturnType<typeof authApi.getMe>>;
 };
 authApi.updateProfileName = async fullName => {
@@ -538,6 +562,8 @@ if (drp33) {
     id === plainProduct.id ? plainProduct : storeSlug ? scopedVariantProduct : variantProduct;
 }
 
+import { membershipResponses } from '../membership';
+const membership = routeParams.has('membership') ? membershipResponses() : undefined;
 const nativeFetch = window.fetch.bind(window);
 const viewEvents: Array<{ kind: string; storeSlug: string; productId?: string; token: string }> = [];
 Object.assign(window, { fixtureViewEvents: viewEvents });
@@ -546,6 +572,34 @@ let offerReads = 0;
 window.fetch = async (input, init) => {
   const url = String(input);
   if (!url.includes('/api/')) return nativeFetch(input, init);
+  const response = membership?.(url, init);
+  if (response) return response;
+  if (url.startsWith('/api/v1/seller/reviews?')) return Response.json({ reviews: [], hasMore: false });
+  if (url.startsWith('/api/v1/customer/reviews?')) return Response.json({ reviews: [],
+    eligibleOrderItemIds: routeParams.has('customer-return-flow') ? ['return-line-fixture'] : [] });
+  if (url.startsWith('/api/v1/store-reviews?')) return Response.json({ items: [], total: 0, rating: 0 });
+  if (routeParams.has('modern-support-order') && url.endsWith('/public/store-trust?storeId=fixture-store')) {
+    return Response.json({ platformVerified: true, status: 'none' });
+  }
+  if (routeParams.has('appearance-fixture') && url.endsWith('/seller/store/upload-image?slug=batch-eight-store') && init?.method === 'POST') {
+    if (!(init.body instanceof FormData) || !(init.body.get('image') instanceof File)) return Response.json({}, { status: 400 });
+    return Response.json({ success: true, imageUrl: '/static/uploads/stores/fixture-upload.webp' });
+  }
+  if (routeParams.has('appearance-fixture') && url.endsWith('/seller/store/template/publish?storeId=fixture-store') && init?.method === 'POST') {
+    const payload = JSON.parse(String(init.body));
+    Object.assign(fixture, { publishedAppearance: payload });
+    return Response.json({ success: true, published: true, storeId: seller.id, templateId: payload.templateId });
+  }
+  if (url === '/api/v1/seller/profile') {
+    const full = routeParams.has('full-plan');
+    const bulk = drp3132 === 'bulk';
+    return Response.json({ profile: {
+      planId: bulk ? 'bronze' : 'base', planName: bulk ? 'برنز' : 'پایه', rank: bulk ? 10 : 0, expiresAt: null, expired: false, trialActive: false, trialUsed: bulk,
+      revision: 0, legacy: false, productCount: full ? 100 : seller.activeProductIds.length,
+      storeCount: 1, domainCount: 0, nicheIds: seller.selectedNicheIds ?? [],
+      productLimit: bulk ? 200 : 100, maxStores: 1, nicheLimit: full ? 1 : bulk ? 6 : 4, allowedCustomDomains: bulk ? 1 : 0,
+    }, edgeHost: 'example.org' });
+  }
   if (routeParams.has('campaign-offers')) {
     if (url === '/api/v1/marketing-settings') {
       return Response.json({ success: true, settings: { trialCatalogQuota: 37, referralIsEnabled: false } });
@@ -633,8 +687,10 @@ window.fetch = async (input, init) => {
       if (fixture.registrationRequest?.acceptedContractVersion !== fixture.activeSellerContractVersion) {
         return Response.json({ code: 'contract_version_changed', error: 'متن جدید قرارداد را بخوانید و دوباره تأیید کنید.' }, { status: 409 });
       }
-      return Response.json({ ...seller, signedContractVersion: fixture.activeSellerContractVersion }, { status: 201 });
+      seller.signedContractVersion = fixture.activeSellerContractVersion;
     }
+    registeredSeller = true;
+    seller.activeProductIds = [];
     return Response.json(seller, { status: 201 });
   }
   if (drp33 === 'workspace' && url.includes('/seller/variant-effective-margins?') && url.includes('workspace=1')) {
@@ -693,7 +749,9 @@ window.fetch = async (input, init) => {
       ] }
     : url.endsWith('/static-pages')
     ? { pages: ['about', 'terms', 'privacy', 'faq', 'license'].map((key, sortOrder) => ({
-        key, sortOrder, isActive: true, title: key, content: 'متن نمونه',
+        key, sortOrder, isActive: true, title: key,
+        content: key === 'faq' && (routeParams.has('modern-support-order') || routeParams.has('template-links'))
+          ? JSON.stringify([{ q: 'پرسش سراسری', a: 'پاسخ سراسری' }]) : 'متن نمونه',
       })) }
     : {};
   return Response.json(body);
@@ -942,6 +1000,9 @@ if (hasAdmin || matrixCaps || routeParams.has('current-supplier-contract')) {
     }
     if (!pathname.startsWith('/api/v1/admin/')) return originalFetch(input, options);
     adminReads.push(pathname);
+    const planResponse = membership?.(String(input), options);
+    if (planResponse) return planResponse;
+    if (pathname === '/api/v1/admin/reviews') return Response.json({ reviews: [], hasMore: false });
     if (pathname === '/api/v1/admin/notifications') return Response.json({ notifications: [], unreadCount: 0 });
     if (pathname === '/api/v1/admin/banners') return Response.json({ banners: [] });
     if (pathname === '/api/v1/admin/site-content') return Response.json({ content: {} });
@@ -968,7 +1029,8 @@ if (hasAdmin || matrixCaps || routeParams.has('current-supplier-contract')) {
       if (query.get('section') === 'products') return Response.json({ items: [{ id: 'product-one', title: 'کالای ویژه ویترین', status: 'active' }] });
       return Response.json({ id: 'directory-active', slug: 'sample-shop', ownerName: 'مالک نمونه', accountName: 'حساب نمونه', accountMobile: '09000000000', accountEmail: 'owner@example.invalid',
         accountActive: true, status: 'active', contractVersion: 2, margin: 12, marginOverride: 0, marginLocked: true, plan: 'standard', productCount: 1, orderCount: 2,
-        createdAt: '2026-11-22T12:00:00Z', domains: [{ name: 'sample.example.invalid', status: 'pending_dns' }] });
+        createdAt: '2026-11-22T12:00:00Z', customDomain: membership ? 'shop.example.com' : '',
+        domains: membership ? [{ name: 'shop.example.com', status: 'active' }] : [{ name: 'sample.example.invalid', status: 'pending_dns' }] });
     }
     if (pathname === '/api/v1/admin/overview/leaders') return Response.json({ data: { suppliers: [], stores: [] } });
     if (pathname === '/api/v1/admin/jobs') return Response.json({ jobs: [] });

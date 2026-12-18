@@ -18,7 +18,6 @@ import (
 
 func TestHistoricalReportDeterministicAndReviewReadOnly(t *testing.T) {
 	db := openReturnsIntegrationDB(t)
-	defer db.Close()
 	ctx := context.Background()
 	suffix := uuid.NewString()[:12]
 	productID := "hist-report-product-" + suffix
@@ -34,6 +33,7 @@ func TestHistoricalReportDeterministicAndReviewReadOnly(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		_, _ = db.ExecContext(ctx, `DELETE FROM historical_reconciliation_reviews WHERE product_id=$1`, productID)
+		_, _ = db.ExecContext(ctx, `DELETE FROM historical_reconciliation_review_decisions WHERE product_id=$1`, productID)
 		_, _ = db.ExecContext(ctx, `DELETE FROM audit_logs WHERE action='historical_reconciliation_review' AND details LIKE '%' || $1 || '%'`, productID)
 		_, _ = db.ExecContext(ctx, `DELETE FROM inventory_reservations WHERE product_id=$1`, productID)
 		_, _ = db.ExecContext(ctx, `DELETE FROM inventory_balances WHERE product_id=$1`, productID)
@@ -156,6 +156,91 @@ func TestHistoricalReportDeterministicAndReviewReadOnly(t *testing.T) {
 	}
 	if beforeStock != afterStock || beforeBalances != afterBalances || beforeMovements != afterMovements {
 		t.Fatalf("review mutated inventory: before=%d/%d/%d after=%d/%d/%d", beforeStock, beforeBalances, beforeMovements, afterStock, afterBalances, afterMovements)
+	}
+}
+
+// A first review has no current row for SELECT FOR UPDATE to lock. Hold
+// the decision table until the retry is waiting, then commit both rows.
+// At READ COMMITTED, a later history read can otherwise see the first
+// decision as superseded even though it is still the current one.
+func TestHistoricalFirstDecisionBecomesVisibleDuringRetry(t *testing.T) {
+	db := openReturnsIntegrationDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	product := "hist-first-" + uuid.NewString()
+	if _, err := db.ExecContext(ctx, `INSERT INTO products (id,title,slug,category_slug,supplier_id,original_price,supplier_base_cost,platform_margin,is_original,stock,fulfillment_method)
+		VALUES ($1,'Retry fixture',$1,'digital','sup-technolife',100000,50000,1000,TRUE,2,'warehouse')`, product); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for _, cleanup := range []string{
+			"DELETE FROM historical_reconciliation_reviews WHERE product_id=$1",
+			"DELETE FROM historical_reconciliation_review_decisions WHERE product_id=$1",
+			"DELETE FROM products WHERE id=$1",
+		} {
+			if _, err := db.Exec(cleanup, product); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	first, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Rollback()
+	var pid int
+	if err := first.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.ExecContext(ctx, lockHistoricalDecisionSQL, product); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.ExecContext(ctx, `LOCK TABLE historical_reconciliation_review_decisions IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		review *HistoricalReview
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		r, err := NewSupplierRepository(db).ReviewHistoricalInventory(ctx, product, "in_review", "checking", "reviewer", []string{})
+		done <- result{r, err}
+	}()
+	for {
+		var blocked bool
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))`, pid).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			break
+		}
+		select {
+		case early := <-done:
+			t.Fatalf("retry finished before first commit: %v", early.err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	key := historicalReviewDecisionKey("in_review", "checking", "reviewer", []byte("[]"))
+	if _, err := first.ExecContext(ctx, `INSERT INTO historical_reconciliation_review_decisions
+		(id,product_id,decision_key,review_status,decision_reason,reviewer_user_id,reviewed_at)
+		VALUES ('history-'||$1,$1,$2,'in_review','checking','reviewer',NOW())`, product, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.ExecContext(ctx, `INSERT INTO historical_reconciliation_reviews
+		(id,product_id,review_status,decision_reason,reviewer_user_id,reviewed_at)
+		VALUES ('current-'||$1,$1,'in_review','checking','reviewer',NOW())`, product); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	retry := <-done
+	if retry.err != nil {
+		t.Fatal(retry.err)
+	}
+	if retry.review.ID != "current-"+product || retry.review.CurrentStatus != "in_review" || retry.review.SupersededReplay {
+		t.Fatalf("retry misidentified current decision as superseded, status=%s", retry.review.CurrentStatus)
 	}
 }
 

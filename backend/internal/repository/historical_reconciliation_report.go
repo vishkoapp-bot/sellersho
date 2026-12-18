@@ -644,6 +644,10 @@ func historicalReviewDecisionKey(status, reason, reviewer string, evidenceJSON [
 	return hex.EncodeToString(sum[:])
 }
 
+// Use a separate statement so the following READ COMMITTED query sees the
+// preceding writer's commit, including when there was no current row to lock.
+const lockHistoricalDecisionSQL = `SELECT pg_advisory_xact_lock(hashtextextended('historical-review:' || $1::text,0))`
+
 // Durable replay semantics (QUAL-01 G4c), consistent with the wallet
 // withdrawal idempotency contract in this tree (same submission replays the
 // persisted outcome; a submission under the same scope never silently
@@ -658,7 +662,8 @@ func historicalReviewDecisionKey(status, reason, reviewer string, evidenceJSON [
 //   - A genuinely NEW decision is recorded as its own durable entry, then
 //     becomes the current row (same stable review ID) with one audit event.
 // Concurrent identical first writes converge on one current review, one
-// history entry and one audit event via the product unique key.
+// history entry and one audit event. The per-product transaction lock also
+// protects the gap between the current-row read and the history read.
 func (r *SupplierRepository) ReviewHistoricalInventory(ctx context.Context, productID, status, reason, reviewer string, evidence []string) (*HistoricalReview, error) {
 	if !validHistoricalReviewStatus(status) || productID == "" || reviewer == "" || strings.TrimSpace(reason) == "" {
 		return nil, ErrInvalidHistoricalReview
@@ -688,6 +693,9 @@ func (r *SupplierRepository) ReviewHistoricalInventory(ctx context.Context, prod
 			return err
 		}
 		defer tx.Rollback()
+		if _, err := tx.ExecContext(ctx, lockHistoricalDecisionSQL, productID); err != nil {
+			return err
+		}
 		previousStatus := "needs_review"
 		currentExists := false
 		var currentID, currentStatus, currentReason, currentReviewer string

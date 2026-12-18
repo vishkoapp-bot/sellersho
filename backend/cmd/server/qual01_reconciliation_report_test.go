@@ -65,7 +65,8 @@ func TestQual01HistoricalReconciliationReportProjection(t *testing.T) {
 	request(http.MethodGet, "", nil, http.StatusForbidden)
 	request(http.MethodPost, "", []string{"logistics_specialist"}, http.StatusMethodNotAllowed)
 	for _, role := range []string{"logistics_specialist", "admin"} {
-		body := request(http.MethodGet, "?view=full", []string{role}, http.StatusOK)
+		// Target this fixture even when more than a page of older IDs sorts before it.
+		body := request(http.MethodGet, "?view=full&query="+product, []string{role}, http.StatusOK)
 		var envelope map[string]json.RawMessage
 		if err := json.Unmarshal(body, &envelope); err != nil || len(envelope) != 7 || string(envelope["readOnly"]) != "true" {
 			t.Fatalf("unexpected reconciliation envelope: %s (%v)", body, err)

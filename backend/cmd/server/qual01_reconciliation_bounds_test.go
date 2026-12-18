@@ -116,8 +116,12 @@ func TestQual01HistoricalReconciliationReportPagination(t *testing.T) {
 		t.Fatalf("total not reported: %s (%v)", def["total"], err)
 	}
 	defRows := rowsOf(def)
-	if len(defRows) != total && total <= 200 {
+	if len(defRows) != min(total, 50) {
 		t.Fatalf("default fetch returned %d rows for total %d", len(defRows), total)
+	}
+	var more bool
+	if err := json.Unmarshal(def["hasMore"], &more); err != nil || more != (total > 50) {
+		t.Fatalf("default page hasMore=%s for total %d", def["hasMore"], total)
 	}
 	if !slices.IsSorted(idsOf(defRows)) {
 		t.Fatalf("default fetch is not deterministically ordered by product ID")

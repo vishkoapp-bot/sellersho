@@ -15,7 +15,8 @@ export function membershipResponses() {
   let seller = base;
   let admin: Badge = { ...base, status: 'pending', domain, enamadId: '123456', code: 'ABCD1234567' };
   const writes: object[] = [];
-  Object.assign(window, { membershipWrites: writes });
+  const membershipDomains = { otherStatus: 'active', profileUnavailable: false };
+  Object.assign(window, { membershipWrites: writes, membershipDomains });
   return function(url: string, init?: RequestInit) {
     const path = new URL(url, location.origin).pathname.replace('/api/v1/', '');
     const update = init?.method === 'PUT';
@@ -31,10 +32,11 @@ export function membershipResponses() {
     }
     if (path === 'seller/domain-target') return Response.json({a: '203.0.113.8', aaaa: ''});
     if (path === 'seller/domains') return Response.json([
-      { storeId: 'other-store', status: 'active', approved: true, domain:'other.example.com' },
+      { storeId: 'other-store', status: membershipDomains.otherStatus, approved: true, domain:'other.example.com' },
       { storeId: 'fixture-store', status: 'active', approved: true, domain },
     ]);
     if (path === 'seller/profile') {
+      if (membershipDomains.profileUnavailable) return Response.json({}, {status:503});
       return Response.json({profile:{
         ...plans[3], planId:'gold',planName:plans[3].name,rank:30,expiresAt:'2032-03-19T13:00:00Z',expired:false,trialActive:false,trialUsed:true,
         revision: 8,legacy:false, productCount: 27, storeCount: 2,domainCount:1,nicheIds:['niche-audio','niche-smartwatch'],

@@ -70,7 +70,20 @@ export const SellerDomainsPanel: React.FC<{
   useEffect(() => {
     if (!loading && !refreshError) changed.current?.(selectedDomain);
   }, [loading, selectedDomain, refreshError]);
-  const full = profile && (profile.expired || Math.max(profile.domainCount, domains.filter(row => row.status !== 'disabled').length) >= profile.allowedCustomDomains);
+  // A second shop can claim a slot after the profile loads. Use one
+  // conservative count for both the capacity label and the form.
+  const listedCount = domains.filter(row => row.status !== 'disabled').length;
+  const reportedCount = profile?.domainCount;
+  const domainCount = Math.max(reportedCount ?? 0, listedCount);
+  const full = profile && (profile.expired || domainCount >= profile.allowedCustomDomains);
+  const canRegister = !!profile && !full && !busy && !loading && !refreshError;
+  const refreshProfile = account.refresh;
+
+  useEffect(() => {
+    if (!loading && !refreshError && reportedCount !== undefined && listedCount !== reportedCount) {
+      refreshProfile();
+    }
+  }, [loading, refreshError, listedCount, reportedCount, refreshProfile]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -87,6 +100,7 @@ export const SellerDomainsPanel: React.FC<{
   }, [refreshAttempt, slug]);
 
   const refresh = () => {
+    refreshProfile();
     setLoading(true);
     setRefreshAttempt(attempt => attempt + 1);
   };
@@ -99,7 +113,6 @@ export const SellerDomainsPanel: React.FC<{
     try {
       await action();
       setDisabling(undefined);
-      account.refresh();
       setNotice(message);
       refresh();
     } catch (err) {
@@ -111,7 +124,7 @@ export const SellerDomainsPanel: React.FC<{
 
   const registerDomain = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!name.trim() || full) return;
+    if (!canRegister || !name.trim()) return;
     void run(async () => {
       const response = await apiRequest<Domain>('/seller/domains', { method: 'POST', auth: true, body: JSON.stringify({ slug, domain: name.trim() }) });
       const [domain] = normalizeDomainRows([response]);
@@ -141,7 +154,8 @@ export const SellerDomainsPanel: React.FC<{
       <div className="mt-3 space-y-4 border-t border-slate-100 pt-4">
         <div className="space-y-2 text-sm leading-7 text-slate-700">
           <p>اتصال دامنه اختیاری است. با نشانی رایگان سلرشو می‌توانی فروش را شروع کنی.</p>
-          {profile && <p className="font-bold">دامنه‌های حساب · {profile.domainCount.toLocaleString('fa-IR')} از {profile.allowedCustomDomains.toLocaleString('fa-IR')}</p>}
+          {profile && <p className="font-bold">دامنه‌های حساب · {domainCount.toLocaleString('fa-IR')} از {profile.allowedCustomDomains.toLocaleString('fa-IR')}</p>}
+          {profile && profile.allowedCustomDomains > 0 && <p className="text-xs leading-6 text-slate-600">هر دامنه تا وقتی غیرفعال نشود، یک جایگاه از ظرفیت مشترک فروشگاه‌هایت را می‌گیرد.</p>}
           {full && <div className="flex flex-wrap items-center gap-3">
             <p>{profile.expired ? 'برای اتصال دامنه، اشتراک را تمدید کن.' : !profile.allowedCustomDomains ? 'اتصال دامنهٔ شخصی از طرح برنز در دسترس است.' : 'ظرفیت دامنه‌های حساب تکمیل شده است.'}</p>
             {onSubscription && <button className={domainAction} type="button" onClick={onSubscription}>مقایسهٔ طرح‌ها</button>}
@@ -153,11 +167,12 @@ export const SellerDomainsPanel: React.FC<{
             <p>۳. پس از تأیید مدیر و بررسی DNS، دامنه به همین فروشگاه وصل می‌شود. اگر رکوردها هنوز به‌روز نشده‌اند، بعداً «بررسی DNS» را بزن.</p>
           </>}
         </div>
-        {!full && <form onSubmit={registerDomain} className="max-w-xl space-y-1.5">
+        {account.error && <p role="alert" className="text-sm leading-6 text-rose-700">دریافت ظرفیت حساب انجام نشد. برای تلاش دوباره «به‌روزرسانی دامنه‌ها» را بزن.</p>}
+        {!full && !account.error && <form onSubmit={registerDomain} className="max-w-xl space-y-1.5">
           <label htmlFor={domainInputId} className="block text-sm font-bold text-slate-800">نام دامنه</label>
           <div className="flex flex-wrap items-center gap-2">
-            <input id={domainInputId} dir="ltr" placeholder="shop.example.com" value={name} onChange={e => setName(e.target.value)} disabled={busy} required autoComplete="off" className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm focus-visible:ring-2 focus-visible:ring-brand" />
-            <button type="submit" disabled={busy || loading || !name.trim()} className="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">ثبت دامنه</button>
+            <input id={domainInputId} dir="ltr" placeholder="shop.example.com" value={name} onChange={e => setName(e.target.value)} disabled={!canRegister} required autoComplete="off" className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm focus-visible:ring-2 focus-visible:ring-brand" />
+            <button type="submit" disabled={!canRegister || !name.trim()} className="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">ثبت دامنه</button>
           </div>
         </form>}
         <button type="button" className={domainAction} onClick={refresh} disabled={loading || busy}>به‌روزرسانی دامنه‌ها</button>

@@ -36,6 +36,12 @@ test('domain instructions and the seller seal form accept only the two values fo
     await clickText(page, 'دامنهٔ اختصاصی و HTTPS', 'summary');
     await waitText(page, '203.0.113.8');
     await waitText(page, 'shop.example.com');
+    // Another shop already occupies the second slot. The older account
+    // response says 1, but the newer domain list covers both stores.
+    assert.match(await page.$eval('main', el => el.innerText), /دامنه‌های حساب · ۲ از ۲/);
+    await waitText(page, 'ظرفیت دامنه‌های حساب تکمیل شده است.');
+    assert.equal(await page.$('input[placeholder="shop.example.com"]'), null);
+    assert.doesNotMatch(await page.$eval('main', el => el.innerText), /other\.example\.com/);
     await clickText(page, 'نشان سلرشو و اینماد','summary');
     await page.waitForSelector('[name="enamadId"]');
     assert.deepEqual(await page.$$eval('[aria-label="نشان‌های اعتماد"] option', opts => opts.map(el => el.textContent)), ['shop.example.com']);
@@ -49,6 +55,32 @@ test('domain instructions and the seller seal form accept only the two values fo
     await waitText(page,'تغییرات نشان‌ها ذخیره شد.');
     assert.deepEqual(await writes(page), [{action:'submit',revision:0,domain:'shop.example.com',enamadId:'123456',code:'ABCD1234567'}]);
     await fits(page, 'owner');
+  }));
+
+test('domain refresh checks shared capacity again and fails closed if the profile is unavailable', () =>
+  visit('/?panel=seller&tab=store-setup&seller&membership', 360, async page => {
+    await clickText(page, 'دامنهٔ اختصاصی و HTTPS', 'summary');
+    await waitText(page, 'ظرفیت دامنه‌های حساب تکمیل شده است.');
+    const field = 'input[placeholder="shop.example.com"]';
+    assert.equal(await page.$(field), null);
+
+    // Another shop releases its domain while this session is open.
+    await page.evaluate(() => {
+      const fixture = (window as any).membershipDomains;
+      fixture.otherStatus = 'disabled';
+      fixture.profileUnavailable = true;
+    });
+    await clickText(page, 'به‌روزرسانی دامنه‌ها', 'details button:enabled');
+    const warning = 'دریافت ظرفیت حساب انجام نشد.';
+    await page.waitForFunction(text => document.body.innerText.includes(text), { timeout: 5000 }, warning);
+    assert.equal(await page.$(field + ':enabled'), null);
+    await page.evaluate(() => { (window as any).membershipDomains.profileUnavailable = false; });
+    await clickText(page, 'به‌روزرسانی دامنه‌ها', 'details button:enabled');
+    await waitText(page, 'دامنه‌های حساب · ۱ از ۲');
+    await page.waitForSelector(field + ':enabled', {visible: true});
+    assert.doesNotMatch(await page.$eval('main', el => el.innerText), /ظرفیت دامنه‌های حساب تکمیل شده|other\.example\.com/);
+    await fits(page, 'domain-available');
+    assert.deepEqual(await writes(page), []);
   }));
 
 test('admin reviews the official seal before approval and separately confirms the platform badge', () =>

@@ -70,6 +70,11 @@ const server = createServer(async (req, res) => {
   }
   if (route === '/stores') return send([{ id: 'central-store', slug: 'central', ownerType: 'central' }]);
   if (route === '/stores/mine') return send([store]);
+  if (route === '/seller/profile') return send({ profile: {
+    planId: 'bronze', planName: 'برنز', rank: 10, expiresAt: null, expired: false, trialActive: false, trialUsed: true,
+    revision: 1, legacy: false, productCount: 0, storeCount: 1, domainCount: domainRegistered ? 1 : 0,
+    productLimit: 200, maxStores: 1, nicheLimit: 6, allowedCustomDomains: 1, nicheIds: [],
+  } });
   if (route === '/seller/domains') {
     if (req.method === 'POST') {
       domainRegistered = true;
@@ -107,6 +112,7 @@ before(async () => {
     stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `
       import { createRoot } from 'react-dom/client';
       import { StoreProvider, useStoreManager } from './src/context/StoreContext';
+      import { SellerProfileProvider } from './src/context/SellerProfileContext';
       import { ToastProvider } from './src/context/ToastContext';
       import { SellerTemplateTab } from './src/components/seller/SellerTemplateTab';
       import { SellerStoreSetupTab } from './src/components/seller/SellerStoreSetupTab';
@@ -114,7 +120,7 @@ before(async () => {
       function Fixture() {
         const { currentStore } = useStoreManager();
         if (currentStore?.id !== '${storeId}') return null;
-        const pages = { '/template': <SellerTemplateTab />, '/settings': <SellerStoreSetupTab />, '/links': <SellerLinksTab /> };
+        const pages = { '/template': <SellerTemplateTab />, '/settings': <SellerProfileProvider><SellerStoreSetupTab /></SellerProfileProvider>, '/links': <SellerLinksTab /> };
         return <><output id="store-state" hidden>{JSON.stringify(currentStore)}</output>{pages[location.pathname]}</>;
       }
       createRoot(document.querySelector('#root')).render(<StoreProvider allowUnselectedChildren><ToastProvider><Fixture /></ToastProvider></StoreProvider>);
@@ -304,9 +310,12 @@ test('a registered domain stays visible when refreshing the domain list fails', 
   try {
     await open('settings', async page => {
       await clickText(page, 'دامنهٔ اختصاصی و HTTPS', 'summary');
+      await page.waitForSelector('input[placeholder="shop.example.com"]:enabled');
       await page.type('input[placeholder="shop.example.com"]', domain.domain);
       await clickText(page, 'ثبت دامنه');
       await waitText(page, 'درخواست دامنه ثبت شد.', '[role=status]');
+      await waitText(page, 'دامنه‌های حساب · ۱ از ۱');
+      assert.equal(await page.$('input[placeholder="shop.example.com"]'), null);
       await waitText(page, domain.verificationToken, 'code');
       await waitText(page, 'به‌روزرسانی فهرست دامنه‌ها انجام نشد.', '[role=alert]');
       failDomainList = false;

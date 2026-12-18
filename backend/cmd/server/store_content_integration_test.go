@@ -16,7 +16,7 @@ import (
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/testdb"
-	"golang.org/x/image/webp"
+	"github.com/gen2brain/webp"
 )
 
 func TestStoreContentEndToEnd(t *testing.T) {
@@ -161,12 +161,28 @@ func TestStoreContentImageUpload(t *testing.T) {
 	}
 	encoded := convert("cover.PNG", append(testPNG(t, 2*maxUploadEdge, 20), []byte("discard-me")...))
 	convert("again.webp", append(encoded, []byte("discard-me")...))
+	// The transparent PNG creates an extended still WebP. Animation must be
+	// rejected up front, even when its declared canvas fits our pixel limit.
+	if string(encoded[12:16]) != "VP8X" {
+		t.Fatal("expected an extended WebP with alpha")
+	}
+	animated := bytes.Clone(encoded)
+	animated[20] |= 0x02
+	if _, err := inspectStaticWebP(bytes.NewReader(animated)); err == nil {
+		t.Fatal("animation admitted to still decoder")
+	}
+	var lossless bytes.Buffer
+	if err := webp.Encode(&lossless, image.NewNRGBA(image.Rect(0, 0, maxUploadEdge, 10)), webp.Options{Lossless: true}); err != nil {
+		t.Fatal(err)
+	}
+	convert("lossless.webp", lossless.Bytes())
 	for _, tc := range []struct {
 		name string
 		data []byte
 	}{
 		{"wrong.jpg", testPNG(t, 2, 2)}, {"truncated.jpg", []byte{0xff, 0xd8, 0xff, 0xe0, 0x01}},
 		{"vector.svg", []byte("<svg/>")}, {"bad.webp", []byte("RIFF1234WEBPVP8 ")},
+		{"animated.webp", animated}, {"truncated.webp", encoded[:len(encoded)/2]}, {"empty.webp", nil},
 		{"huge.png", testPNG(t, 16384, 1)}, {"oversize.png", make([]byte, maxUploadBytes+1)},
 	} {
 		w := httptest.NewRecorder()
@@ -175,7 +191,7 @@ func TestStoreContentImageUpload(t *testing.T) {
 			t.Errorf("accepted %s: %d", tc.name, w.Code)
 		}
 	}
-	if files, err := os.ReadDir(root); err != nil || len(files) != 2 {
+	if files, err := os.ReadDir(root); err != nil || len(files) != 3 {
 		t.Fatalf("rejected uploads wrote files: %v %v", files, err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,7 +22,6 @@ import (
 	"github.com/gen2brain/webp"
 	"github.com/google/uuid"
 	"golang.org/x/image/draw"
-	webpdecoder "golang.org/x/image/webp"
 )
 
 const (
@@ -134,6 +134,26 @@ func storeWebP(dir, prefix string, data []byte) (string, error) {
 	return name, nil
 }
 
+// Use the same libwebp implementation for both reading and encoding. The
+// gallery accepts still images only. Check the VP8X animation flag before
+// decoding so a frame count can never multiply the per-image pixel budget.
+func inspectStaticWebP(src io.Reader) (image.Config, error) {
+	var h [21]byte
+	if _, err := io.ReadFull(src, h[:]); err != nil || string(h[:4]) != "RIFF" || string(h[8:12]) != "WEBP" {
+		return image.Config{}, errInvalidUpload
+	}
+	switch string(h[12:16]) {
+	case "VP8 ", "VP8L":
+	case "VP8X":
+		if binary.LittleEndian.Uint32(h[16:20]) != 10 || h[20]&0x02 != 0 {
+			return image.Config{}, errInvalidUpload
+		}
+	default:
+		return image.Config{}, errInvalidUpload
+	}
+	return webp.DecodeConfig(io.MultiReader(bytes.NewReader(h[:]), src))
+}
+
 // Decode the actual content with the decoder for the claimed extension.
 // Checking dimensions before decoding prevents small compressed images from
 // forcing huge allocations. Re-encoding drops appended data and metadata.
@@ -149,7 +169,7 @@ func convertUpload(ctx context.Context, file *multipart.FileHeader) ([]byte, err
 	case ".png":
 		inspect, decode = png.DecodeConfig, png.Decode
 	case ".webp":
-		inspect, decode = webpdecoder.DecodeConfig, webpdecoder.Decode
+		inspect, decode = inspectStaticWebP, webp.Decode
 	default:
 		return nil, errInvalidUpload
 	}
@@ -172,7 +192,7 @@ func convertUpload(ctx context.Context, file *multipart.FileHeader) ([]byte, err
 		return nil, err
 	}
 	img, err := decode(src)
-	if err != nil || img.Bounds().Dx() != cfg.Width || img.Bounds().Dy() != cfg.Height {
+	if err != nil || img == nil || img.Bounds().Dx() != cfg.Width || img.Bounds().Dy() != cfg.Height {
 		return nil, errInvalidUpload
 	}
 	if edge := max(cfg.Width, cfg.Height); edge > maxUploadEdge {

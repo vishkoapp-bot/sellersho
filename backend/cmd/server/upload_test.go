@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/drup/platform/internal/auth"
-	"golang.org/x/image/webp"
+	"github.com/gen2brain/webp"
 )
 
 func TestUploadProductImage_Unauthorized(t *testing.T) {

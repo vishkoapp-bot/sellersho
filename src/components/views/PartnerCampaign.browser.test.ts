@@ -99,6 +99,22 @@ test('mobile seller can open a shop, pick a first item without searching and sav
     }), [1, 1, [['drp32-speaker']]]);
   }));
 
+for (const width of [360, 1280]) {
+  test(`seller offer deep link reaches the plans on first load at ${width}px`, () =>
+    visit('/become-seller?campaign-signup&campaign-offers=empty#plans', width, async page => {
+      await waitText(page, '۳۷ کالا');
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForFunction(() => {
+        const heading = document.querySelector('#plans h2')?.getBoundingClientRect();
+        return heading && heading.top >= 0 && heading.bottom < innerHeight / 2;
+      }, { timeout: 3000 });
+      assert.deepEqual(await page.evaluate(() => [location.search, location.hash, document.activeElement?.id]),
+        ['?campaign-signup&campaign-offers=empty', '#plans', 'plans']);
+      assert.equal(await page.$('[role="dialog"] input[type="tel"]'), null);
+      await checkIndependentEntry(page);
+    }));
+}
+
 for (const state of ['empty', 'retry']) {
   test(`seller offer uses public quota and active plans only: ${state}`, () =>
     visit('/become-seller?campaign-offers=' + state, 390, async page => {

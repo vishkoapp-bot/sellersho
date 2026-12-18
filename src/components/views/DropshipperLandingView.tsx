@@ -28,6 +28,18 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
   const start = () => member ? setActiveView('seller_dashboard') : openSellerOnboarding(setIsSellerModalOpen);
   const { offer, retry } = usePartnerOffers(isSellerModalOpen);
 
+  // A shared fragment can arrive before this lazy view mounts. Don't jump again on offer refresh.
+  useEffect(() => {
+    if (window.location.hash !== '#plans') return;
+    const frame = window.requestAnimationFrame(() => {
+      if (window.location.hash !== '#plans') return;
+      const section = document.getElementById('plans');
+      section?.focus({ preventScroll: true });
+      section?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
   // Consume the campaign entry once. Back, close and OTP revalidation must not reopen the wizard.
   useEffect(() => {
     if (!isSessionReady || window.location.hash !== '#start') return;
@@ -90,8 +102,8 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
           </div>
         </section>
 
-        <section id="plans" className="partner-block">
-          <h2>هزینهٔ راه‌اندازی فروشگاه</h2>
+        <section id="plans" className="partner-block" tabIndex={-1} aria-labelledby="seller-plans-title">
+          <h2 id="seller-plans-title">هزینهٔ راه‌اندازی فروشگاه</h2>
           <p className="mt-2">ساخت اولین فروشگاه با طرح پایه رایگان است و محدودیت زمانی ندارد. با انتخاب اولین طرح پولی، یک ماه رایگان داری. تمدید با تأیید خودت انجام می‌شود.</p>
           {!offer && <div role="status" aria-label="دریافت شرایط اشتراک" className="mt-3 h-6 max-w-sm animate-pulse rounded bg-[var(--shop-soft)]" />}
           {offer && offer.quota !== null && offer.quota > 0 && <p>در طرح پایه می‌توانی تا {toPersianDigits(offer.quota)} کالا در ویترین بگذاری.</p>}

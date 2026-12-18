@@ -347,7 +347,10 @@ if (drp3132 !== null) {
   };
   storeApi.getSellerProductCandidates = async (params) => {
     drpFixture.candidateCalls.push(params);
-    const available = candidates.filter((product) => !seller.activeProductIds.includes(product.id));
+    const available = candidates.filter(product => !seller.activeProductIds.includes(product.id))
+      .map(product => params.inStockOnly === undefined ? product
+        : { ...product, inStock: product.isActive && product.id !== 'drp32-watch' })
+      .filter(product => !params.inStockOnly || product.inStock);
     if (params.ids) {
       if (params.ids.length > 100) throw new ApiError(400, '{"error":"Invalid input"}', null);
       const eligible = available.filter(({ id }) => params.ids?.includes(id) && !drpFixture.staleCandidateIds.includes(id));

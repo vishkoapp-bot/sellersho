@@ -215,6 +215,7 @@ export const SellerCatalogTab: React.FC<{
     firstSaveNotice.current.scrollIntoView({ block: 'center', behavior: 'instant' });
   }, [firstSave]);
   const [pickerQuery, setPickerQuery] = useState('');
+  const [pickerInStockOnly, setPickerInStockOnly] = useState(() => !currentStore.activeProductIds?.length);
   const [pickerResults, setPickerResults] = useState<SellerProductCandidate[]>([]);
   const [pickerLoading, setPickerLoading] = useState(true);
   const [pickerError, setPickerError] = useState<string | null>(null);
@@ -293,15 +294,13 @@ export const SellerCatalogTab: React.FC<{
     setPickerError(null);
     try {
       const response = await storeApi.getSellerProductCandidates({
-        storeSlug: slug, q: query, ...(cursor ? { cursor } : {}),
+        storeSlug: slug, q: query, inStockOnly: pickerInStockOnly, ...(cursor ? { cursor } : {}),
       });
       if (request !== pickerRequestRef.current) return;
       if (!Array.isArray(response.products)) throw new Error('Invalid product candidates response');
-      // Prioritize visible products on an empty shop's first visit. Keep search
-      // relevance and cursor order intact, and still allow access to inactive items.
-      const page = !cursor && !query && !currentStore.activeProductIds?.length
-        ? [...response.products].sort((a, b) => Number(b.isActive) - Number(a.isActive))
-        : response.products;
+      // Filter stock on the server before pagination. Keep the unfiltered
+      // list and draft revalidation independent for shops planning restocks.
+      const page = response.products;
       setPickerResults((previous) => cursor
         ? [...new Map([...previous, ...page].map((product) => [product.id, product])).values()]
         : page);
@@ -328,7 +327,7 @@ export const SellerCatalogTab: React.FC<{
       window.clearTimeout(timer);
       pickerRequestRef.current += 1;
     };
-  }, [pickerOpened, storeSlug, pickerQuery, walkRetry]);
+  }, [pickerOpened, storeSlug, pickerQuery, pickerInStockOnly, walkRetry]);
 
   const savedProductIds = currentStore.activeProductIds ?? [];
   const rawSavedNicheIds = profile?.nicheIds ?? currentStore.selectedNicheIds ?? [];
@@ -804,11 +803,17 @@ export const SellerCatalogTab: React.FC<{
           </div>
           <label className={searchBox}>
             <Search aria-hidden="true" className="size-4 shrink-0 text-slate-600" strokeWidth={1.75} />
-            <input type="search" aria-label="جستجوی همه کالاهای پلتفرم" placeholder="جستجو در همه کالاهای پلتفرم…"
+            <input type="search" aria-label={pickerInStockOnly ? 'جستجوی کالاهای موجود پلتفرم' : 'جستجوی همه کالاهای پلتفرم'}
+              placeholder={pickerInStockOnly ? 'جستجو در کالاهای موجود…' : 'جستجو در همه کالاهای پلتفرم…'}
               value={pickerQuery} onFocus={() => setPickerOpened(true)} onChange={event => { setPickerOpened(true); setPickerQuery(event.target.value); }} className={searchInput} />
           </label>
           <div id="seller-picker-list" hidden={!pickerOpened}>
             {pickerOpened && <>
+              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-bold text-brand-deep">
+                <input type="checkbox" className="size-4 accent-brand" checked={pickerInStockOnly}
+                  onChange={event => setPickerInStockOnly(event.currentTarget.checked)} />
+                فقط کالاهای موجود
+              </label>
               <div className="grid gap-x-5 overflow-y-auto overscroll-contain lg:grid-cols-2" style={{ maxHeight: 'min(54dvh, 30rem)' }}>
               {pickerRows.map(product => {
                 const picked = pendingProductIds.includes(product.id);
@@ -822,8 +827,8 @@ export const SellerCatalogTab: React.FC<{
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="break-words font-bold text-slate-800">{product.title}</p>
-                      {!product.isActive && (
-                        <p className="mt-1 text-xs leading-5 text-amber-800">{inactiveBadge}</p>
+                      {(!product.isActive || product.inStock === false) && (
+                        <p className="mt-1 text-xs leading-5 text-amber-800">{product.isActive ? 'ناموجود' : inactiveBadge}</p>
                       )}
                       {picked && <p className="mt-1 text-xs font-bold text-amber-800">در انتظار افزودن</p>}
                     </div>
@@ -854,8 +859,14 @@ export const SellerCatalogTab: React.FC<{
                 </p>
               )}
               {!pickerLoading && !pickerError && pickerRows.length === 0 && (
-                <p role="status" className="py-2 text-sm leading-7 text-slate-600">{pickerHasMore ? 'کالاهای این صفحه در ویترین تو هستند. صفحهٔ بعد را ببین.' :
-                  pickerQuery ? 'در همه کالاهای پلتفرم کالایی با این جستجو پیدا نشد' : 'فعلاً کالای دیگری برای افزودن در دسترس نیست.'}</p>
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm leading-7 text-slate-600">
+                  <p role="status">{pickerHasMore ? 'کالاهای این صفحه در ویترین تو هستند. صفحهٔ بعد را ببین.'
+                    : pickerInStockOnly
+                      ? pickerQuery ? 'برای این جست‌وجو کالای موجودی پیدا نشد.' : 'فعلاً کالای موجود دیگری برای افزودن نیست.'
+                      : pickerQuery ? 'در همه کالاهای پلتفرم کالایی با این جستجو پیدا نشد' : 'فعلاً کالای دیگری برای افزودن در دسترس نیست.'}</p>
+                  {pickerInStockOnly && !pickerHasMore && <button type="button" className={secondaryAction}
+                    onClick={() => setPickerInStockOnly(false)}>نمایش همهٔ کالاها</button>}
+                </div>
               )}
               {pickerHasMore && (
                 <button

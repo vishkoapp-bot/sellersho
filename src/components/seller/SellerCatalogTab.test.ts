@@ -178,6 +178,9 @@ test('staleAddedIds returns the additions missing from the eligible response', (
 test('buildProductCandidatesQuery includes only supplied options and joins ids in one value', () => {
   assert.equal(buildProductCandidatesQuery({ storeSlug: 'mone' }), 'storeSlug=mone');
   assert.equal(buildProductCandidatesQuery({ storeSlug: 'mone', ids: [], q: '' }), 'storeSlug=mone&q=');
+  assert.equal(buildProductCandidatesQuery({ storeSlug: 'mone', inStockOnly: false }), 'storeSlug=mone&inStockOnly=false');
+  assert.equal(buildProductCandidatesQuery({ storeSlug: 'mone', inStockOnly: true, q: '', cursor: 'next' }),
+    'storeSlug=mone&q=&cursor=next&inStockOnly=true');
   const query = buildProductCandidatesQuery({
     storeSlug: 'mone', q: 'هدفون & اسپیکر', cursor: 'a+b=', limit: 2, ids: ['one', 'two'],
   });

@@ -228,6 +228,7 @@ export interface SellerProductCandidate {
   title: string;
   imageUrl: string;
   isActive: boolean;
+  inStock?: boolean;
 }
 
 export interface SellerProductCandidatesResponse {
@@ -239,18 +240,20 @@ export interface SellerProductCandidatesResponse {
 
 interface SellerProductCandidatesParams {
   storeSlug: string;
+  inStockOnly?: boolean;
   q?: string;
   cursor?: string;
   limit?: number;
   ids?: string[];
 }
 
-export function buildProductCandidatesQuery({ storeSlug, q, cursor, limit, ids }: SellerProductCandidatesParams): string {
+export function buildProductCandidatesQuery({ storeSlug, q, cursor, limit, ids, inStockOnly }: SellerProductCandidatesParams): string {
   const query = new URLSearchParams({ storeSlug });
   if (q !== undefined) query.set('q', q);
   if (cursor !== undefined) query.set('cursor', cursor);
   if (limit !== undefined) query.set('limit', String(limit));
   if (ids?.length) query.set('ids', ids.join(','));
+  if (inStockOnly !== undefined) query.set('inStockOnly', String(inStockOnly));
   return query.toString();
 }
 

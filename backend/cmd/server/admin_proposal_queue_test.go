@@ -150,7 +150,7 @@ func TestProposalCorrectionAndPublicationKeepExactSupplierProduct(t *testing.T) 
 	catalog := repository.NewCatalogRepository(db)
 	seller, _ := seedCandidateSeller(t, db)
 	store := seedCandidateStore(t, db, stores, seller)
-	candidates, _, err := stores.ListSellerProductCandidates(ctx, store.ID, "", "", []string{product}, 50)
+	candidates, _, err := stores.ListSellerProductCandidates(ctx, store.ID, repository.SellerProductCandidateFilter{IDs: []string{product}, Limit: 50})
 	if err != nil || len(candidates) != 1 || candidates[0].ID != product || !candidates[0].IsActive {
 		t.Fatalf("seller could not find the published product: %#v (%v)", candidates, err)
 	}

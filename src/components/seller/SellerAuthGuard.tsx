@@ -1,8 +1,7 @@
 import { storePublicUrlPrefix } from '../../utils/routing';
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../../context/StoreContext';
-import { PartnerSignIn } from '../auth/PartnerSignIn';
-import { useAuth } from '../../context/AuthContext';
+import { SellerSignIn } from '../auth/PartnerSignIn';
 import { useToast } from '../../context/ToastContext';
 import { isValidIranianMobile, validateStoreSlug } from '../../utils/validators';
 import {
@@ -20,7 +19,6 @@ import {
   UserPlus,
   Check,
 } from 'lucide-react';
-import { authApi } from '../../services/authApi';
 import { isMockMode } from '../../services/apiClient';
 
 interface SellerAuthGuardProps {
@@ -44,7 +42,6 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
     setActiveView,
     setIsSellerModalOpen,
   } = useStore();
-  const { authenticate } = useAuth();
   const { success, error, warning, info } = useToast();
 
   // Login Step States
@@ -230,9 +227,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
   if (!sellerSession || !sellerSession.token) {
     if (!isMockMode()) {
       // The shared providers resolve seller access and select the owned store.
-      return <PartnerSignIn role="seller" onBack={onBackToCustomerSite} verify={async (phone, code) => {
-        await authenticate(() => authApi.verifyOTP(phone, code));
-      }} />;
+      return <SellerSignIn onBack={onBackToCustomerSite} />;
     }
     return (
       <div className="flex-1 flex flex-col bg-[#f8fafc] select-none min-h-[82vh]">

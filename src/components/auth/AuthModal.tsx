@@ -8,7 +8,7 @@ import { motion } from 'motion/react';
 import { authApi, pendingOtpNotice } from '../../services/authApi';
 import { isMockMode } from '../../services/apiClient';
 import { adminRolesForCapabilities, useAuth } from '../../context/AuthContext';
-import { useStore } from '../../context/StoreContext';
+import { useStoreManager } from '../../context/StoreContext';
 import { storeApi } from '../../services/storeApi';
 
 interface Props {
@@ -32,7 +32,7 @@ export const AuthModal: React.FC<Props> = ({
 }) => {
   const { success, error, info } = useToast();
   const { loginWithOTP } = useAuth();
-  const { currentStore, setActiveView, setCurrentStore } = useStore();
+  const { currentStore, setActiveView, setCurrentStore } = useStoreManager();
   const titleId = useId();
   const fieldId = useId();
   const otpValidityId = useId();

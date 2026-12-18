@@ -1,6 +1,8 @@
 import { storePublicUrlPrefix } from '../utils/routing';
 import React, { useState, useEffect, useRef } from 'react';
-import { useStore } from '../context/StoreContext';
+import { useStoreManager } from '../context/StoreContext';
+import { useFinance } from '../context/FinanceContext';
+import { toPersianDigits } from '../utils/formatters';
 import { useToast } from '../context/ToastContext';
 import { Store as StoreType } from '../types';
 import { storeApi } from '../services/storeApi';
@@ -16,9 +18,9 @@ import { makeSellerOnboardingForm, makeSellerSignatureCode, useSellerOnboardingD
 import { AuthModal } from './auth/AuthModal';
 
 export const SellerOnboardingModal: React.FC = () => {
-  const { isSellerModalOpen, setIsSellerModalOpen, setCurrentStore, addStore, platformSettings, toPersianDigits, updateContracts } = useStore();
+  const { isSellerModalOpen, setIsSellerModalOpen, setCurrentStore, addStore, setActiveView } = useStoreManager();
+  const { platformSettings, updateContracts } = useFinance();
   const { refreshToken, isAuthenticated, currentUser } = useAuth();
-  const { setActiveView } = useStore();
   const [refreshing, setRefreshing] = useState(false);
   const { error: toastError } = useToast();
   const draft = useSellerOnboardingDraft();

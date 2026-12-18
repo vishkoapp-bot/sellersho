@@ -57,6 +57,15 @@ function supplierSectionHref(section: string, destination?: SectionDestination, 
 }
 
 export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite }) => {
+  const { supplierSession } = useStore();
+  // Keep the private workspace (including its requests and selected proposal)
+  // outside the sign-in flow and reset it when the supplier changes.
+  return <SupplierAuthGuard onBackToCustomerSite={onBackToCustomerSite}>
+    <SupplierWorkspace key={supplierSession?.supplierId} onBackToCustomerSite={onBackToCustomerSite} />
+  </SupplierAuthGuard>;
+};
+
+const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
   const { supplierSession, setSupplierSession, logoutSupplier, platformSettings, updateContracts, toPersianDigits } = useStore();
   const { info, success, error } = useToast();
   const [location, setLocation] = useState(readSupplierLocation);
@@ -93,10 +102,6 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [workflowProductId, setWorkflowProductId] = useState('');
   const [focusProposalId, setFocusProposalId] = useState<string | null>(null);
-  const refreshUnreadNotifCount = useCallback(() => {
-    supplierApi.getNotifications().then((res) => setUnreadNotifCount(res.unreadCount)).catch(() => {});
-  }, []);
-  useEffect(() => { refreshUnreadNotifCount(); }, [refreshUnreadNotifCount]);
   const [reviewedContract, setReviewedContract] = useState<ContractRevision | null>(null);
   const [contractSaving, setContractSaving] = useState(false);
   const [readingContract, setReadingContract] = useState(false);
@@ -173,9 +178,16 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
     info('از حساب تأمین‌کننده خارج شدی.');
   };
 
-  // A rejection that lands while the panel is open shows only after
-  // the next drawer open / Products activation (no polling in v1).
-  useEffect(() => { if (visibleTab === 'products') refreshUnreadNotifCount(); }, [visibleTab, refreshUnreadNotifCount]);
+  // Read once on entry, including a direct link to Products, then refresh
+  // on subsequent visits to Products. Only the latest response may apply.
+  const latestUnreadRequest = useRef(0);
+  useEffect(() => {
+    if (latestUnreadRequest.current && visibleTab !== 'products') return;
+    const request = ++latestUnreadRequest.current;
+    supplierApi.getNotifications().then(res => {
+      if (request === latestUnreadRequest.current) setUnreadNotifCount(res.unreadCount);
+    }).catch(() => {});
+  }, [visibleTab]);
   const handleSelectNotifProposal = useCallback((proposalId: string) => {
     setIsNotifOpen(false);
     navigateTab('products', 'proposals', false);
@@ -188,11 +200,11 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
   }, [navigateTab]);
 
   return (
-    <SupplierAuthGuard onBackToCustomerSite={onBackToCustomerSite}>
+    <>
       <PanelWorkspace id="supplier" label="تأمین‌کننده" name={supplierSession?.companyName || 'پنل تأمین‌کننده'}
         title={activeTabLabel} current={visibleTab} home={panelHome} groups={navigation} href={supplierSectionHref} onNavigate={navigateTab}
         onBackToSite={onBackToCustomerSite} onLogout={logout} unreadCount={unreadNotifCount} formatCount={toPersianDigits}
-        onOpenNotifications={() => setIsNotifOpen(true)} mainRef={mainRef}
+        onOpenNotifications={() => { latestUnreadRequest.current++; setIsNotifOpen(true); }} mainRef={mainRef}
         modal={showContractModal ? (
           <SupplierDialog titleId="supplier-contract-title" descriptionId="supplier-contract-description">
           <h2 id="supplier-contract-title" className="text-lg font-extrabold text-slate-900">قرارداد همکاری به‌روز شده است</h2>
@@ -292,6 +304,6 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
         onSelectProduct={canManageProducts ? openApprovedProduct : undefined}
         onUnreadCountChange={setUnreadNotifCount}
       />
-    </SupplierAuthGuard>
+    </>
   );
 };

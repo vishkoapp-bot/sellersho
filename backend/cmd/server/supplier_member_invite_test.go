@@ -40,6 +40,18 @@ func TestSupplierPermissionsUseRouteNotResourceID(t *testing.T) {
 	}
 }
 
+func TestSupplierPostBoxesReadOnlyForDispatchers(t *testing.T) {
+	const route = "/api/v1/supplier/tapin/post-boxes"
+	if got := supplierPermissionForPath(http.MethodGet, route); got != "orders.manage" {
+		t.Errorf("read permission = %s, want orders.manage", got)
+	}
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		if got := supplierPermissionForPath(method, route); got != "supplier.manage" {
+			t.Errorf("%s permission = %s, want supplier.manage", method, got)
+		}
+	}
+}
+
 func TestSupplierMemberRegistrationRequiresInviteCode(t *testing.T) {
 	db := supplierInviteTestDB(t)
 	ctx := context.Background()

@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown } from 'lucide-react';
-import { useStore } from '../../context/StoreContext';
+import { useStoreManager } from '../../context/StoreContext';
+import { useFinance } from '../../context/FinanceContext';
+import { toPersianDigits } from '../../utils/formatters';
 import { useToast } from '../../context/ToastContext';
 import { authApi } from '../../services/authApi';
 import { ApiError } from '../../services/apiClient';
@@ -18,7 +20,8 @@ const faqs = [
 ];
 
 export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
-  const { platformSettings, updateContracts, toPersianDigits, setActiveView } = useStore();
+  const { platformSettings, updateContracts } = useFinance();
+  const { setActiveView } = useStoreManager();
   const { success, error } = useToast();
   const { currentUser, logoutUser, isSessionReady, sessionCheckFailed, retrySessionCheck } = useAuth();
   const member = currentUser?.capabilities?.includes('supplier');

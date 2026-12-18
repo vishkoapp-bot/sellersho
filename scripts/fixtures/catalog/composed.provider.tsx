@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { AppContent } from '../../../src/App';
+import { App, AppContent } from '../../../src/App';
 import { AuthProvider, useAuth } from '../../../src/context/AuthContext';
 import { ProductProvider } from '../../../src/context/ProductContext';
 import { CartProvider } from '../../../src/context/CartContext';
@@ -227,6 +227,11 @@ const fixture = {
   sellerContractUnavailable: routeParams.has('seller-contract-unavailable'),
   registrationRequest: undefined as Parameters<typeof storeApi.registerStore>[0] | undefined,
   verifications: 0,
+  supplierNotificationReads: 0,
+  catalogReads: 0,
+  publicStoreReads: 0,
+  supplierSignupRequests: 0,
+  supplierSignupMessages: 0,
   initialProfilePending: () => resolveInitialProfile !== undefined,
   finishInitialProfile: () => {
     const finish = resolveInitialProfile;
@@ -344,7 +349,10 @@ if (drp3132 !== null) {
 }
 Object.assign(window, { batch8Fixture: fixture });
 
-storeApi.getAllStores = async () => [central] as Awaited<ReturnType<typeof storeApi.getAllStores>>;
+storeApi.getAllStores = async () => {
+  fixture.publicStoreReads++;
+  return [central] as Awaited<ReturnType<typeof storeApi.getAllStores>>;
+};
 storeApi.getOwnedStores = async () => hasSeller || (campaignSignup && fixture.registrations > 0)
   ? [drp3132 === null ? seller : { ...seller }, ...(secondStore ? [secondStore] : [])]
   : [];
@@ -460,6 +468,7 @@ catalogApi.getStoreCategorySlugs = async () => [...new Set(products.slice(0, 16)
 catalogApi.getPriceBounds = async () => ({ minPrice: 100000, maxPrice: 600000, count: 41 });
 catalogApi.getProductById = async () => products[0];
 catalogApi.getProductsPage = async (filter = {}, options = {}) => {
+  fixture.catalogReads++;
   if (filter.storeSlug) {
     if (promoWidget && filter.widgetProductsOnly) {
       const items = promoWidget === 'active' ? [{ ...promoItem, price: 135000, discountPercent: 10 }] : [];
@@ -565,6 +574,7 @@ window.fetch = async (input, init) => {
   }
   if (routeParams.has('supplier-signup')) {
     if (url === '/api/v1/auth/supplier/register' && init?.method === 'POST') {
+      fixture.supplierSignupRequests++;
       const { phone, accepted_contract_version } = JSON.parse(String(init.body));
       if (phone !== '09123456789') return Response.json({ error: 'Unexpected mobile' }, { status: 400 });
       if (routeParams.get('supplier-signup') === 'stale' && accepted_contract_version !== fixture.activeSupplierContractVersion) {
@@ -574,6 +584,10 @@ window.fetch = async (input, init) => {
       return Response.json({ success: true, supplierId: 'fixture-supplier' }, { status: 201 });
     }
     if (url === '/api/v1/auth/otp/send' && init?.method === 'POST') {
+      fixture.supplierSignupMessages++;
+      if (routeParams.get('supplier-signup') === 'sms-retry' && fixture.supplierSignupMessages === 1) {
+        return Response.json({ error: 'SMS unavailable' }, { status: 503 });
+      }
       const { mobile } = JSON.parse(String(init.body));
       if (mobile !== '09123456789') return Response.json({ error: 'Unexpected mobile' }, { status: 400 });
       return Response.json({ success: true, mobile, expiresIn: 120 });
@@ -915,6 +929,10 @@ if (hasAdmin || matrixCaps || routeParams.has('current-supplier-contract')) {
     if (campaignSignup && pathname === '/api/v1/supplier/work-queue') {
       return Response.json({ ready: 0, overdue: 0, openCartons: 0, discrepancies: 0 });
     }
+    if (campaignSignup && pathname === '/api/v1/supplier/notifications') {
+      fixture.supplierNotificationReads++;
+      return Response.json({ unreadCount: 0, notifications: [] });
+    }
     if (routeParams.has('current-supplier-contract') && [
       '/api/v1/supplier/products', '/api/v1/supplier/products/proposals',
       '/api/v1/supplier/products/origin-warehouses',
@@ -1025,6 +1043,7 @@ function FixtureControls() {
 }
 
 createRoot(document.getElementById('root')!).render(
+  campaignSignup ? <App /> :
   <AuthProvider><ProductProvider><CartProvider><SellerOnboardingProvider><OrderProvider><FinanceProvider><WarehouseProvider>
     <StoreProvider><ToastProvider><AppContent /><FixtureControls /></ToastProvider></StoreProvider>
   </WarehouseProvider></FinanceProvider></OrderProvider></SellerOnboardingProvider></CartProvider></ProductProvider></AuthProvider>,

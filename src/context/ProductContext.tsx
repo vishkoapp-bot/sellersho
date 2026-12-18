@@ -205,7 +205,7 @@ const categoryScopedFilters: Partial<CatalogFilter> = { minPrice: null, maxPrice
 const EMPTY_WISHLIST_IDS: string[] = [];
 
 const ProductContext = createContext<ProductContextType | undefined>(undefined);
-export const ProductProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+export const ProductProvider: React.FC<{ children: ReactNode; deferCatalog?: boolean }> = ({ children, deferCatalog = false }) => {
   const { customerUser, currentUser, authToken, isSessionReady } = useAuth();
   const wishlistOwner = currentUser && authToken ? JSON.stringify([currentUser.id, currentUser.storeId ?? null, authToken]) : 'guest';
   const wishlistOwnerRef = useRef(wishlistOwner);
@@ -621,21 +621,21 @@ export const ProductProvider: React.FC<{ children: ReactNode }> = ({ children })
   }, [catalogFilterKey, catalogServerFilter, hasMoreCatalog, catalogLoading]);
 
   useEffect(() => {
-    if (!isMockMode()) {
+    if (!isMockMode() && !deferCatalog) {
       // The public shell only needs top-level navigation. The complete
       // category tree is requested by the catalog/directory/PDP on demand.
       void fetchCategories(true);
       fetchNiches();
     }
-  }, []);
+  }, [deferCatalog]);
 
   // Page 1 reloads whenever the server filter changes (category,
   // search, sort, facets, price). The filter key is a JSON string,
   // so an identical filter never triggers a second fetch.
   useLayoutEffect(() => {
-    if (isMockMode()) return;
+    if (isMockMode() || deferCatalog) return;
     fetchProducts();
-  }, [fetchProducts]);
+  }, [fetchProducts, deferCatalog]);
 
   const baseCatalogList = isMockMode() ? mockProducts : backendCatalogProducts;
 

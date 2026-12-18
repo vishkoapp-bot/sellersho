@@ -55,7 +55,7 @@ func supplierPermissionForPath(method, path string) string {
 		}
 	case "tapin":
 		// Dispatchers can check saved credentials and package sizes.
-		if sub == "boxes" || (sub == "settings" && method == http.MethodGet) ||
+		if sub == "boxes" || ((sub == "settings" || sub == "post-boxes") && method == http.MethodGet) ||
 			(sub == "test" && method == http.MethodPost) {
 			return "orders.manage"
 		}

@@ -25,6 +25,7 @@ import { NotFoundView } from './components/NotFoundView';
 import { SeoManager } from './seo/SeoManager';
 import { isMockMode } from './services/apiClient';
 import { RouteLoading } from './components/common/RouteLoading';
+import { parsePathname } from './utils/routing';
 
 const ProductDetailView = lazy(() => import('./components/views/ProductDetailView').then(module => ({ default: module.ProductDetailView })));
 const HomepagePreviewPage = lazy(() => import('./components/HomepagePreviewPage').then(module => ({ default: module.HomepagePreviewPage })));
@@ -35,6 +36,7 @@ const CustomerOrdersView = lazy(() => import('./components/views/CustomerOrdersV
 const CustomerWishlistView = lazy(() => import('./components/views/CustomerWishlistView').then(module => ({ default: module.CustomerWishlistView })));
 const StaticPageView = lazy(() => import('./components/views/StaticPageView').then(module => ({ default: module.StaticPageView })));
 const partnerRoutes = () => import('./components/views/partnerRoutes');
+const PartnerEntry = lazy(() => import('./components/views/PartnerEntry'));
 const JoinView = lazy(() => partnerRoutes().then(module => ({ default: module.JoinView })));
 const SupplierLandingView = lazy(() => partnerRoutes().then(module => ({ default: module.SupplierLandingView })));
 const DropshipperLandingView = lazy(() => partnerRoutes().then(module => ({ default: module.DropshipperLandingView })));
@@ -502,6 +504,12 @@ export const AppContent: React.FC = () => {
 };
 
 export const App: React.FC = () => {
+  const [deferCatalog, setDeferCatalog] = useState(() => {
+    if (typeof window === 'undefined' || isMockMode()) return false;
+    const { view } = parsePathname(window.location.pathname, window.location.search);
+    return ['dropshipper_landing', 'supplier_landing', 'seller_dashboard', 'supplier_dashboard'].includes(view);
+  });
+  const startCatalog = React.useCallback(() => setDeferCatalog(false), []);
   // An ad click should never wait for the public catalogue, cart or order history.
   if (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/join') {
     return <AuthProvider>
@@ -516,13 +524,15 @@ export const App: React.FC = () => {
 
   return (
     <AuthProvider>
-      <ProductProvider>
+      <ProductProvider deferCatalog={deferCatalog}>
         <CartProvider>
           <SellerOnboardingProvider>
             <OrderProvider>
               <FinanceProvider>
                 <WarehouseProvider>
-                  <StoreProvider>
+                  <StoreProvider onCatalogRequired={startCatalog} partnerEntry={
+                    <ToastProvider><Suspense fallback={<StorePageLoading />}><PartnerEntry /></Suspense></ToastProvider>
+                  }>
                     <ToastProvider>
                       {previewHomepage ? <Suspense fallback={<StorePageLoading />}><HomepagePreviewPage /></Suspense> : <AppContent />}
                     </ToastProvider>

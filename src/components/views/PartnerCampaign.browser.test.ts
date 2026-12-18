@@ -9,6 +9,13 @@ const quick = 'nav[aria-label="دسترسی سریع پنل"]';
 const menu = 'button[aria-label="باز کردن منوی پنل"]';
 const search = 'dialog[open] [aria-label="جست‌وجو در منو"]';
 
+async function checkIndependentEntry(page: Page) {
+  assert.deepEqual(await page.evaluate(() => {
+    const { publicStoreReads, catalogReads, supplierNotificationReads } = (window as any).batch8Fixture;
+    return [publicStoreReads, catalogReads, supplierNotificationReads];
+  }), [0, 0, 0], 'ad clicks and OTP do not require a shopping session, catalogue or private notifications');
+}
+
 async function checkLayout(page: Page, name: string) {
   await page.evaluate(() => document.fonts.ready);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -37,6 +44,7 @@ for (const member of [false, true]) {
 test('mobile seller can open a shop, pick a first item without searching and save the correct product', () =>
   visit('/become-seller?campaign-signup&drp3132=picker&holdInitialProfile#start', 360, async page => {
     await fillInput(page, 'input[type="tel"][placeholder="۰۹۱۲۳۴۵۶۷۸۹"]', '۰۹۱۲۰۰۰۰۰۰۰');
+    await checkIndependentEntry(page);
     await clickText(page, 'دریافت کد تأیید');
     await fillInput(page, 'input[maxlength="4"]', '۱۲۳۴');
     await clickText(page, 'تأیید و ورود');
@@ -115,9 +123,11 @@ test('mobile supplier verifies the signup SMS directly, sees the next step and s
     await page.click('#supplier-form button[type="submit"]');
     await fillInput(page, '#supplier-sign-in-otp', '١٢٣٤');
     await checkLayout(page, 'supplier-otp');
+    await checkIndependentEntry(page);
     await clickText(page, 'تأیید و ورود');
     await waitText(page, 'اولین کالایت را پیشنهاد بده');
     assert.equal(await page.evaluate(() => (window as any).batch8Fixture.verifications), 1);
+    await page.waitForFunction(() => (window as any).batch8Fixture.supplierNotificationReads > 0);
     await checkLayout(page, 'supplier-overview');
     await page.click('.business-overview-next-action');
     await page.waitForSelector('section[aria-label="فرم پیشنهاد کالای جدید"]:not([hidden])');
@@ -129,6 +139,39 @@ test('mobile supplier verifies the signup SMS directly, sees the next step and s
     await fillInput(page, search, 'محموله');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => location.search.includes('section=inbound'));
+  }));
+
+test('a failed supplier SMS can be retried without registering twice', () =>
+  visit('/become-supplier?' + supplier + '&supplier-signup=sms-retry&access-fixture-otp&fixture-otp-wire#supplier-form', 360, async page => {
+    await fillInput(page, 'input[name="companyName"]', 'برند فروشگاه');
+    await fillInput(page, 'input[name="phone"]', '۰۹۱۲۳۴۵۶۷۸۹');
+    await page.waitForSelector('#supplier-form input[type="checkbox"]:enabled');
+    await page.click('#supplier-form input[type="checkbox"]');
+    await page.click('#supplier-form button[type="submit"]');
+    await page.waitForSelector('#supplier-sign-in-mobile');
+    assert.equal(await page.$eval('#supplier-sign-in-mobile', node => (node as HTMLInputElement).value), '09123456789');
+    assert.equal(await page.$('#supplier-sign-in-otp'), null);
+    await page.click('form:has(#supplier-sign-in-mobile) button[type="submit"]');
+    await page.waitForSelector('#supplier-sign-in-otp');
+    await checkIndependentEntry(page);
+    assert.deepEqual(await page.evaluate(() => {
+      const { supplierSignupRequests, supplierSignupMessages } = (window as any).batch8Fixture;
+      return [supplierSignupRequests, supplierSignupMessages];
+    }), [1, 2]);
+  }));
+
+test('leaving a cold campaign entry activates the catalogue and back reopens registration', () =>
+  visit('/become-supplier?campaign-signup#supplier-form', 360, async page => {
+    await page.waitForSelector('#supplier-form input[name=phone]');
+    await checkIndependentEntry(page);
+    await page.click('.partner-brand');
+    await page.waitForFunction(() => {
+      const f = (window as any).batch8Fixture;
+      return location.pathname === '/' && f.catalogReads && f.publicStoreReads && document.querySelector('.central-header');
+    });
+    await page.goBack();
+    await page.waitForSelector('#supplier-form input[name=phone]', { visible: true });
+    assert.equal(new URL(page.url()).pathname, '/become-supplier');
   }));
 
 test('an order clerk gets only permitted destinations and a short menu without a search box', () =>
@@ -168,6 +211,7 @@ test('seller can correct mobile, recover from expired SMS, and retry a mistyped 
     const phone = '#seller-sign-in-mobile';
     const code = '#seller-sign-in-otp';
     await fillInput(page, phone, '۰۹۱');
+    await checkIndependentEntry(page);
     await clickText(page, 'دریافت کد تأیید');
     await waitText(page, 'در ۱۱ رقم');
     await fillInput(page, phone, '٠٩١٢٠٠٠٠٠٠٠');

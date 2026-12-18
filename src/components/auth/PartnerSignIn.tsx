@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, PackageOpen, Store } from 'lucide-react';
-import { AuthRequestSupersededError } from '../../context/AuthContext';
+import { AuthRequestSupersededError, useAuth } from '../../context/AuthContext';
 import { authApi, pendingOtpNotice } from '../../services/authApi';
 import { ApiError } from '../../services/apiClient';
 import { isValidIranianMobile, normalizeDigits, normalizeIranianMobile } from '../../utils/validators';
@@ -15,6 +15,13 @@ type Props = {
 
 const persian = new Intl.NumberFormat('fa-IR', { minimumIntegerDigits: 2, useGrouping: false });
 const secondsLeft = (until: number) => Math.max(0, Math.ceil((until - Date.now()) / 1000));
+
+export function SellerSignIn({ onBack }: Pick<Props, 'onBack'>) {
+  const { authenticate } = useAuth();
+  return <PartnerSignIn role="seller" onBack={onBack} verify={async (phone, code) => {
+    await authenticate(() => authApi.verifyOTP(phone, code));
+  }} />;
+}
 
 export function PartnerSignIn({ role, onBack, verify, initial }: Props) {
   const seller = role === 'seller';

@@ -211,9 +211,16 @@ type StorefrontPreviewState = Pick<StoreContextType,
 const StorefrontPreviewContext = createContext<StorefrontPreviewState | null>(null);
 export const StorefrontPreviewProvider = StorefrontPreviewContext.Provider;
 
-export const StoreProvider: React.FC<{ children: ReactNode; allowUnselectedChildren?: boolean }> = ({ children, allowUnselectedChildren = false }) => {
+interface StoreProviderProps {
+  children: ReactNode;
+  allowUnselectedChildren?: boolean;
+  partnerEntry?: ReactNode;
+  onCatalogRequired?: () => void;
+}
+
+export const StoreProvider: React.FC<StoreProviderProps> = ({ children, allowUnselectedChildren = false, partnerEntry, onCatalogRequired }) => {
   const { products, openProductDetail, currentProductDetail, setSearchQuery, setSelectedCategory, clearCatalogBrand, resetCatalogFilter, setWishlistScope } = useProducts();
-  const { sellerSession } = useAuth();
+  const { sellerSession, currentUser } = useAuth();
   const onboardingDraft = useSellerOnboardingDraft();
   const [stores, setStores] = useState<Store[]>([]);
   const [publicStores, setPublicStores] = useState<Store[]>([]);
@@ -254,6 +261,12 @@ export const StoreProvider: React.FC<{ children: ReactNode; allowUnselectedChild
   const [initialRouteState] = useState(initialRoute);
 
   const [activeView, setActiveViewState] = useState<ActiveView>(initialRouteState.view);
+  // These public screens consume no store data. Authenticated dashboards
+  // always go through the normal owner-store and panel permission checks.
+  const independentEntry = !!partnerEntry && !isMockMode() && (
+    activeView === 'dropshipper_landing' || activeView === 'supplier_landing' ||
+    (!currentUser && (activeView === 'supplier_dashboard' || activeView === 'seller_dashboard'))
+  );
   const [storefrontSlug, setStorefrontSlug] = useState<string | null>(initialRouteState.slug);
   const [storefrontLoading, setStorefrontLoading] = useState<boolean>(initialRouteState.view === 'seller_storefront' && !!initialRouteState.slug);
   const [storefrontResolved, setStorefrontResolved] = useState<boolean>(false);
@@ -535,6 +548,8 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
   });
 
   useEffect(() => {
+    if (independentEntry) return;
+    onCatalogRequired?.();
     let cancelled = false;
     const loadStores = async () => {
       try {
@@ -580,7 +595,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     };
     void loadStores();
     return () => { cancelled = true; };
-  }, [sellerSession?.storeId, sellerSession?.status, allowUnselectedChildren, reloadStores]);
+  }, [sellerSession?.storeId, sellerSession?.status, allowUnselectedChildren, reloadStores, independentEntry, onCatalogRequired]);
 
   const setReferredStoreSlug = (slug: string | null) => {
     setReferredStoreSlugState(slug);
@@ -1155,6 +1170,10 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     routeStoreInvalid,
     openStorefront,
   };
+
+  if (independentEntry) {
+    return <StoreContext.Provider value={value}>{partnerEntry}</StoreContext.Provider>;
+  }
 
   if (storesLoading || waitingForOwnerStore) {
     return (

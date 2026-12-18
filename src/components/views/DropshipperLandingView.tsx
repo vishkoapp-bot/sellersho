@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { useStore } from '../../context/StoreContext';
+import { useStoreManager } from '../../context/StoreContext';
+import { useFinance } from '../../context/FinanceContext';
+import { formatPrice, toPersianDigits } from '../../utils/formatters';
 import { useAuth } from '../../context/AuthContext';
 import { markedUpPrice } from '../../utils/money';
 import { partnerLink } from '../../utils/partnerLinks';
@@ -19,7 +21,8 @@ export const openSellerOnboarding = (setIsSellerModalOpen: (open: boolean) => vo
 
 
 export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
-  const { isSellerModalOpen, setIsSellerModalOpen, setActiveView, platformSettings, formatPrice, toPersianDigits } = useStore();
+  const { isSellerModalOpen, setIsSellerModalOpen, setActiveView } = useStoreManager();
+  const { platformSettings } = useFinance();
   const { currentUser, isSessionReady } = useAuth();
   const member = isSessionReady && currentUser?.capabilities?.includes('seller');
   const start = () => member ? setActiveView('seller_dashboard') : openSellerOnboarding(setIsSellerModalOpen);

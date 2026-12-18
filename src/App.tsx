@@ -34,9 +34,10 @@ const CustomerProfileView = lazy(() => import('./components/views/CustomerProfil
 const CustomerOrdersView = lazy(() => import('./components/views/CustomerOrdersView').then(module => ({ default: module.CustomerOrdersView })));
 const CustomerWishlistView = lazy(() => import('./components/views/CustomerWishlistView').then(module => ({ default: module.CustomerWishlistView })));
 const StaticPageView = lazy(() => import('./components/views/StaticPageView').then(module => ({ default: module.StaticPageView })));
-const JoinView = lazy(() => import('./components/views/PartnerCampaignFrame').then(module => ({ default: module.JoinView })));
-const SupplierLandingView = lazy(() => import('./components/views/SupplierLandingView').then(module => ({ default: module.SupplierLandingView })));
-const DropshipperLandingView = lazy(() => import('./components/views/DropshipperLandingView').then(module => ({ default: module.DropshipperLandingView })));
+const partnerRoutes = () => import('./components/views/partnerRoutes');
+const JoinView = lazy(() => partnerRoutes().then(module => ({ default: module.JoinView })));
+const SupplierLandingView = lazy(() => partnerRoutes().then(module => ({ default: module.SupplierLandingView })));
+const DropshipperLandingView = lazy(() => partnerRoutes().then(module => ({ default: module.DropshipperLandingView })));
 const SellerStorefrontView = lazy(() => import('./components/storefront/SellerStorefrontView').then(module => ({ default: module.SellerStorefrontView })));
 const SellerStorefrontHeader = lazy(() => import('./components/storefront/SellerStorefrontHeader').then(module => ({ default: module.SellerStorefrontHeader })));
 const SellerStorefrontFooter = lazy(() => import('./components/storefront/SellerStorefrontFooter').then(module => ({ default: module.SellerStorefrontFooter })));
@@ -184,13 +185,15 @@ export const AppContent: React.FC = () => {
     openProductDetail(product);
   }, [products, openProductDetail, activeView, storefrontResolved, storefrontInvalid, storefrontSuspended, routeStoreSlug, routeStoreResolved]);
 
-  // Public pages can render while the session is verified. Workspace entry still waits.
-  if (!isSessionReady && (protectedPanel || activeView === 'dashboard')) {
+  // The account-scoped providers remount when verification finishes. Don't
+  // expose editable onboarding fields while that replacement is pending.
+  if (!isSessionReady && (protectedPanel || activeView === 'dashboard' || isSellerModalOpen)) {
     if (sessionCheckFailed) {
       return (
         <main dir="rtl" className="grid min-h-dvh place-content-center justify-items-center gap-4 bg-[#f8f6ef] px-4 text-center">
           <p role="alert" className="text-sm font-semibold text-[#172d26]">بررسی حساب ممکن نشد. اتصال اینترنت را بررسی کنید.</p>
           <button type="button" onClick={retrySessionCheck} className="central-button">تلاش مجدد</button>
+          {isSellerModalOpen && <button type="button" onClick={() => setIsSellerModalOpen(false)} className="central-button central-button--outline">بازگشت</button>}
         </main>
       );
     }
@@ -456,25 +459,15 @@ export const AppContent: React.FC = () => {
             </>
           )
         ) : activeView === 'join' ? (
-          <JoinView onBack={() => setActiveView('customer')}
-            onPrimary={() => { setActiveView('dropshipper_landing'); setIsSellerModalOpen(true); }}
-            onSecondary={() => window.location.assign('/become-supplier#supplier-form')} />
+          <JoinView />
         ) : activeView === 'supplier_landing' ? (
-          <>
-            <Header sticky={false} />
-            <Suspense fallback={<StorePageLoading />}>
-              <SupplierLandingView onBack={() => setActiveView('customer')} />
-            </Suspense>
-            <Footer />
-          </>
+          <Suspense fallback={<StorePageLoading />}>
+            <SupplierLandingView onBack={() => setActiveView('customer')} />
+          </Suspense>
         ) : activeView === 'dropshipper_landing' ? (
-          <>
-            <Header sticky={false} />
-            <Suspense fallback={<StorePageLoading />}>
-              <DropshipperLandingView onBack={() => setActiveView('customer')} />
-            </Suspense>
-            <Footer />
-          </>
+          <Suspense fallback={<StorePageLoading />}>
+            <DropshipperLandingView onBack={() => setActiveView('customer')} />
+          </Suspense>
         ) : (
           <>
             <Header />
@@ -502,13 +495,19 @@ export const AppContent: React.FC = () => {
         <Suspense fallback={<OverlayLoading />}>
           {isTrackingModalOpen && <OrderTrackingModal central={isCentralSite} />}
         </Suspense>
-        {showStorefrontNav ? <Suspense fallback={null}><StorefrontBottomNav /></Suspense> : isCentralSite && activeView !== 'join' ? <BottomNav /> : null}
+        {showStorefrontNav ? <Suspense fallback={null}><StorefrontBottomNav /></Suspense> : isCentralSite && !['join', 'supplier_landing', 'dropshipper_landing'].includes(activeView) ? <BottomNav /> : null}
       </div>
     </div>
   );
 };
 
 export const App: React.FC = () => {
+  // An ad click should never wait for the public catalogue, cart or order history.
+  if (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/join') {
+    return <AuthProvider>
+      <div className="central-site"><Suspense fallback={<StorePageLoading />}><JoinView /></Suspense></div>
+    </AuthProvider>;
+  }
   if (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/panels') {
     return <Suspense fallback={<PanelLoading />}><PanelsPreview /></Suspense>;
   }

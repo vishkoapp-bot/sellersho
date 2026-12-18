@@ -5,6 +5,15 @@ import { PanelNavigation, type PanelNavigationGroup } from './PanelNavigation';
 import { hasPreviousPanelLocation, returnToPanelHome } from '../../utils/panelHistory';
 
 const panelMarks = { seller: Store, supplier: Building2, warehouse: Warehouse, admin: ShieldCheck };
+const shortcuts = {
+  seller: ['overview', 'catalog', 'orders', 'wallet'],
+  supplier: ['overview', 'products', 'orders', 'inventory', 'inbound', 'settlement', 'support'],
+  admin: [], warehouse: [],
+};
+const compactTitle: Record<string, string> = {
+  overview: 'پیشخوان', catalog: 'کالاها', orders: 'سفارش‌ها', wallet: 'کیف پول',
+  products: 'کالاها', inventory: 'موجودی', inbound: 'ثبت کالا', settlement: 'تسویه', support: 'پشتیبانی',
+};
 
 export function PanelWorkspace<Section extends string>({
   id, label, name, title, current, home, groups, href, onNavigate, onBackToSite, onLogout,
@@ -41,6 +50,9 @@ export function PanelWorkspace<Section extends string>({
   const pageTitle = `${id}-page-title`;
   const mainId = `${id}-main`;
   const Mark = panelMarks[id];
+  // Resolve only against the filtered navigation provided by this panel.
+  const allowed = groups.flatMap(group => group.items);
+  const mobileSections = shortcuts[id].flatMap(key => allowed.filter(item => item.id === key)).slice(0, 4);
 
   useEffect(() => {
     const closeMenu = () => setMenuOpen(false);
@@ -104,6 +116,22 @@ export function PanelWorkspace<Section extends string>({
           </div>
         </div>
       </header>
+
+      {mobileSections.length > 1 && <nav aria-label="دسترسی سریع پنل" className="flex border-b border-[var(--ui-line)] bg-white px-2 lg:hidden">
+        {mobileSections.map(({ id: section, icon: Icon }) => (
+          <a key={section} href={href(section)} aria-current={current === section ? 'page' : undefined}
+            onClick={event => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+              event.preventDefault();
+              if (current !== section || location.search) onNavigate(section);
+            }}
+            className={`inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 border-b-2 py-1 text-[.8125rem] font-semibold focus-visible:outline-2 focus-visible:outline-brand ${current === section
+              ? 'border-brand-deep font-extrabold text-brand-deep' : 'border-transparent text-slate-600 hover:bg-brand-bg'}`}>
+            <Icon size={16} aria-hidden="true" className="hidden shrink-0 min-[410px]:block"/>
+            {compactTitle[section]}
+          </a>
+        ))}
+      </nav>}
 
       {menuOpen && !modal && (
         <SupplierDialog titleId={menuTitle} onDismiss={() => setMenuOpen(false)} placement="navigation">

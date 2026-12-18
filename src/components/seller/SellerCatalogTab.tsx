@@ -16,7 +16,7 @@ import { SupplierEmptyState } from '../supplier/SupplierResourceState';
 import { Search, Check, SlidersHorizontal, Layers, ChevronDown, Package, X } from 'lucide-react';
 
 const searchBox = 'flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 focus-within:border-brand focus-within:ring-1 focus-within:ring-brand';
-const searchInput = 'min-h-11 min-w-0 flex-1 bg-transparent text-sm text-slate-800 placeholder:text-slate-500 focus:outline-hidden';
+const searchInput = 'min-h-11 min-w-0 flex-1 bg-transparent text-base text-slate-800 placeholder:text-slate-500 focus:outline-hidden';
 const secondaryAction = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-brand-bg focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60';
 const inactiveBadge = 'غیرفعال — تا فعال نشود در فروشگاه نمایش داده نمی‌شود';
 const candidateValidationBatchSize = 50;
@@ -166,7 +166,11 @@ export function normalizeSelectedNicheIds(selectedIds: string[], taxonomy: Niche
 }
 
 // Product changes stay in the draft until the seller confirms or cancels.
-export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = ({ initialWorkFilter }) => {
+export const SellerCatalogTab: React.FC<{
+  initialWorkFilter?: 'attention';
+  onOpenPricing?: () => void;
+  onOpenStorefront?: () => void;
+}> = ({ initialWorkFilter, onOpenPricing, onOpenStorefront }) => {
   const {
     products,
     niches,
@@ -197,7 +201,14 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
   const [nicheSaving, setNicheSaving] = useState(false);
   const [undoableRemoval, setUndoableRemoval] = useState<string[] | null>(null);
   const [undoSaving, setUndoSaving] = useState(false);
-  const [pickerOpened, setPickerOpened] = useState(false);
+  const [pickerOpened, setPickerOpened] = useState(() => !initialWorkFilter && !currentStore.activeProductIds?.length);
+  const [firstSave, setFirstSave] = useState(false);
+  const firstSaveNotice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!firstSave || !firstSaveNotice.current) return;
+    firstSaveNotice.current.focus({ preventScroll: true });
+    firstSaveNotice.current.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }, [firstSave]);
   const [pickerQuery, setPickerQuery] = useState('');
   const [pickerResults, setPickerResults] = useState<SellerProductCandidate[]>([]);
   const [pickerLoading, setPickerLoading] = useState(true);
@@ -281,9 +292,14 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
       });
       if (request !== pickerRequestRef.current) return;
       if (!Array.isArray(response.products)) throw new Error('Invalid product candidates response');
+      // Prioritize visible products on an empty shop's first visit. Keep search
+      // relevance and cursor order intact, and still allow access to inactive items.
+      const page = !cursor && !query && !currentStore.activeProductIds?.length
+        ? [...response.products].sort((a, b) => Number(b.isActive) - Number(a.isActive))
+        : response.products;
       setPickerResults((previous) => cursor
-        ? [...new Map([...previous, ...response.products].map((product) => [product.id, product])).values()]
-        : response.products);
+        ? [...new Map([...previous, ...page].map((product) => [product.id, product])).values()]
+        : page);
       setPickerCursor(response.nextCursor);
       setPickerHasMore(response.hasMore);
     } catch {
@@ -302,7 +318,7 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
     setPickerCursor(null);
     const timer = window.setTimeout(() => {
       void loadPickerPage(storeSlug, pickerQuery);
-    }, 300);
+    }, pickerQuery ? 300 : 0);
     return () => {
       window.clearTimeout(timer);
       pickerRequestRef.current += 1;
@@ -446,9 +462,12 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
 
       const finish = () => {
         setShowcaseDraft(emptyShowcaseDraft);
+        const firstSelection = !savedBefore.length && additionCount > 0;
+        if (firstSelection) setPickerOpened(false);
+        setFirstSave(firstSelection);
         setUndoableRemoval(removed.length > 0 ? removed : null);
         setWalkRetry(value => value + 1);
-        if (additionCount > 0) success('کالاها در فهرست فروشگاه ذخیره شدند.');
+        if (additionCount > 0 && !firstSelection) success('کالاها در فهرست فروشگاه ذخیره شدند.');
       };
       const result = await updateStoreActiveProducts(remaining);
       if (shouldRefetchCatalogAfterConfirm(remainingDiff, result)) {
@@ -729,28 +748,46 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
 
   return (
     <div className={`space-y-4 ${hasChanges ? 'pb-36 [&_button]:scroll-mb-36 [&_input]:scroll-mb-36' : 'pb-6'}`}>
-      <SupplierSectionHeading title="انتخاب کالا برای فروشگاهت" description="کالاهای ویترین، سود و نحوه نمایش تنوع‌ها را مدیریت کن." icon={<Package />}
+      <SupplierSectionHeading title="انتخاب کالا برای فروشگاهت" description={savedProductIds.length
+        ? 'کالاهای ویترین، سود و نحوه نمایش تنوع‌ها را مدیریت کن.'
+        : 'اولین کالا را از فهرست زیر انتخاب کن و «تأیید و ذخیره» را بزن.'} icon={<Package />}
         action={<span className="rounded-full border border-brand-border bg-brand-soft px-3 py-1 text-xs font-bold text-brand-deep">
           {toPersianDigits(savedProductIds.length)} کالا در فهرست فروشگاه
         </span>} />
+      {firstSave && !hasChanges && savedProductIds.length > 0 && <div ref={firstSaveNotice} role="status" tabIndex={-1} className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-border bg-brand-soft p-3 text-sm text-brand-deep">
+        <p className="min-w-0 grow font-bold leading-7">انتخابت ذخیره شد. حالا قیمت و ظاهر ویترین را بررسی کن.</p>
+        <button type="button" className={secondaryAction} onClick={onOpenPricing}>تنظیم سود</button>
+        <button type="button" className={secondaryAction} onClick={onOpenStorefront}>دیدن ویترین</button>
+      </div>}
       {storeSlug && (
-        <section aria-labelledby="seller-add-platform-product" className="space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-          <div>
-            <h3 id="seller-add-platform-product" className="text-sm font-extrabold text-[#261b41]">افزودن کالا از پلتفرم</h3>
-            <p className="mt-1 text-sm leading-6 text-slate-600">برای ثبت کالاهای افزوده‌شده، «تأیید و ذخیره» را بزن.</p>
+        <section aria-labelledby="seller-add-platform-product" className="panel-surface space-y-3 p-3 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 id="seller-add-platform-product" className="text-sm font-extrabold text-slate-900">افزودن کالا از پلتفرم</h3>
+            <button type="button" aria-expanded={pickerOpened} aria-controls="seller-picker-list"
+              onClick={() => setPickerOpened(open => !open)}
+              className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-brand-deep">
+              {pickerOpened ? 'بستن فهرست' : 'مرور کالاها'} <ChevronDown size={16} className={pickerOpened ? 'rotate-180' : ''}/>
+            </button>
           </div>
           <label className={searchBox}>
             <Search aria-hidden="true" className="size-4 shrink-0 text-slate-600" strokeWidth={1.75} />
             <input type="search" aria-label="جستجوی همه کالاهای پلتفرم" placeholder="جستجو در همه کالاهای پلتفرم…"
-              value={pickerQuery} onFocus={() => setPickerOpened(true)} onChange={event => setPickerQuery(event.target.value)} className={searchInput} />
+              value={pickerQuery} onFocus={() => setPickerOpened(true)} onChange={event => { setPickerOpened(true); setPickerQuery(event.target.value); }} className={searchInput} />
           </label>
-          {pickerOpened && (
-            <>
+          <div id="seller-picker-list" hidden={!pickerOpened}>
+            {pickerOpened && <>
+              <div className="grid gap-x-5 overflow-y-auto overscroll-contain lg:grid-cols-2" style={{ maxHeight: 'min(54dvh, 30rem)' }}>
               {pickerRows.map(product => {
                 const picked = pendingProductIds.includes(product.id);
                 return (
-                  <div key={product.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-sm">
-                    <div className="min-w-0 flex-1 basis-36">
+                  <div key={product.id} className="flex items-center justify-between gap-2 border-b border-[var(--ui-line)] py-2.5 text-sm">
+                    <span className="relative grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-50 text-slate-400">
+                      <Package aria-hidden="true" size={19}/>
+                      {product.imageUrl && <img alt="" src={product.imageUrl} loading="lazy" decoding="async" width="48" height="48"
+                        onError={event => { event.currentTarget.hidden = true; }}
+                        className="absolute inset-0 size-full bg-slate-50 object-contain"/>}
+                    </span>
+                    <div className="min-w-0 flex-1">
                       <p className="break-words font-bold text-slate-800">{product.title}</p>
                       {!product.isActive && (
                         <p className="mt-1 text-xs leading-5 text-amber-800">{inactiveBadge}</p>
@@ -762,13 +799,14 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
                       aria-label={picked ? `برداشتن ${product.title} از پیش‌نویس` : `افزودن ${product.title} به فروشگاه`}
                       onClick={() => togglePickerProduct(product)}
                       disabled={productsBusy}
-                      className={secondaryAction}
+                      className={secondaryAction + (picked ? ' text-amber-900' : ' text-brand-deep')}
                     >
                       {picked ? 'برداشتن' : 'افزودن'}
                     </button>
                   </div>
                 );
               })}
+              </div>
               {pickerLoading && <p role="status" className="text-sm text-slate-600">در حال جستجو…</p>}
               {pickerError && (
                 <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-rose-800">
@@ -783,7 +821,8 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
                 </p>
               )}
               {!pickerLoading && !pickerError && pickerRows.length === 0 && (
-                <p role="status" className="text-sm text-slate-600">در همه کالاهای پلتفرم کالایی با این جستجو پیدا نشد</p>
+                <p role="status" className="py-2 text-sm leading-7 text-slate-600">{pickerHasMore ? 'کالاهای این صفحه در ویترین تو هستند. صفحهٔ بعد را ببین.' :
+                  pickerQuery ? 'در همه کالاهای پلتفرم کالایی با این جستجو پیدا نشد' : 'فعلاً کالای دیگری برای افزودن در دسترس نیست.'}</p>
               )}
               {pickerHasMore && (
                 <button
@@ -795,8 +834,8 @@ export const SellerCatalogTab: React.FC<{ initialWorkFilter?: 'attention' }> = (
                   نمایش بیشتر
                 </button>
               )}
-            </>
-          )}
+            </>}
+          </div>
         </section>
       )}
       {storeForWork && <SellerVariantWorkspace key={storeId} store={storeForWork} onChanged={refreshVariantRows} />}

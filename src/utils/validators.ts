@@ -7,12 +7,14 @@ export const isValidIranianMobile = (mobile: string): boolean => {
   return /^09[0-9]{9}$/.test(normalizeIranianMobile(mobile));
 };
 
-/**
- * Standardizes mobile to 09xxxxxxxxx
- */
+export const normalizeDigits = (value: string): string =>
+  value.replace(/[۰-۹٠-٩]/g, digit => String('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'.indexOf(digit) % 10));
+
+/** Standardizes mobile to 09xxxxxxxxx. */
 export const normalizeIranianMobile = (mobile: string): string => {
-  const cleaned = mobile.replace(/[۰-۹٠-٩]/g, digit => String('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'.indexOf(digit) % 10)).replace(/[^0-9]/g, '');
-  if (cleaned.startsWith('98')) return '0' + cleaned.slice(2);
+  const cleaned = normalizeDigits(mobile).replace(/[^0-9]/g, '');
+  if (cleaned.length === 12 && cleaned.startsWith('98')) return '0' + cleaned.slice(2);
+  if (cleaned.length === 14 && cleaned.startsWith('0098')) return '0' + cleaned.slice(4);
   if (cleaned.startsWith('9') && cleaned.length === 10) return '0' + cleaned;
   return cleaned;
 };

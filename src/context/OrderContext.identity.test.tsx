@@ -231,9 +231,10 @@ test('actual seller OTP guard keeps the pending form mounted and opens the authe
   try {
     const page = await context.newPage(); await page.goto(url + '?seller-guard'); await page.waitForSelector('input[type="tel"]');
     await page.type('input[type="tel"]', '09121112233'); await page.click('button[type="submit"]');
-    await page.waitForSelector('input[placeholder="1234"]'); await page.type('input[placeholder="1234"]', '1234'); await page.click('button[type="submit"]');
+    const otp = 'input[autocomplete="one-time-code"]';
+    await page.waitForSelector(otp); await page.type(otp, '1234'); await page.click('button[type="submit"]');
     await page.waitForFunction(() => typeof (window as any).orderHarness.finishOtp === 'function');
-    assert.equal(await page.$eval('input[placeholder="1234"]', el => (el as HTMLInputElement).value), '1234');
+    assert.equal(await page.$eval(otp, el => (el as HTMLInputElement).value), '1234');
     await page.evaluate(() => (window as any).orderHarness.finishOtp()); await page.waitForSelector('#seller-panel-ready');
     assert.equal((await state(page)).user, 'account-700');
   } finally { await context.close(); }

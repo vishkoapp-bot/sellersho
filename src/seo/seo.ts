@@ -8,12 +8,14 @@
 // businesses — and link scrapers (WhatsApp/Telegram) do not run
 // JavaScript. Static brand-specific tags (og:site_name, brand-specific
 // og:title, central-logo og:image) would mislabel every shared storefront
-// link, so they are intentionally absent/neutral here. True per-URL OG
-// for scrapers requires SSR, which is out of scope.
+// link, so they are intentionally absent/neutral here. The three
+// platform recruitment links use their own build-time HTML documents.
+import { partnerPages } from './partnerPages';
 
 export interface SeoHead {
   title: string;
   description: string;
+  partnerPage?: boolean;
 }
 
 const DEFAULT_HEAD: SeoHead = {
@@ -45,9 +47,11 @@ export function setDocumentHead(head: Partial<SeoHead> = {}): void {
   const description = head.description || DEFAULT_HEAD.description;
   document.title = title;
   upsertMeta('meta[name="description"]', description);
-  upsertMeta('meta[property="og:title"]', 'فروشگاه اینترنتی');
+  if (!head.partnerPage) document.head.querySelectorAll('[data-partner-preview]').forEach(node => node.remove());
+  const socialTitle = head.partnerPage ? title : 'فروشگاه اینترنتی';
+  upsertMeta('meta[property="og:title"]', socialTitle);
   upsertMeta('meta[property="og:description"]', description);
-  upsertMeta('meta[name="twitter:title"]', 'فروشگاه اینترنتی');
+  upsertMeta('meta[name="twitter:title"]', socialTitle);
   upsertMeta('meta[name="twitter:description"]', description);
 }
 
@@ -76,10 +80,8 @@ export function headForView(
   view: string,
   options: { storeName?: string; storeTagline?: string; storeDescription?: string; productTitle?: string } = {},
 ): SeoHead {
-  if (view === 'join') return {
-    title: 'همکاری با سلرشو | ثبت‌نام دراپ‌شیپر و تأمین‌کننده',
-    description: 'فروشگاه آنلاین خود را بدون خرید موجودی بسازید یا محصولاتتان را به فروشندگان سلرشو معرفی کنید.',
-  };
+  const partner = partnerPages.find(page => page.view === view);
+  if (partner) return { title: partner.title, description: partner.description, partnerPage: true };
   if (view === 'seller_storefront' && options.storeName) {
     // Live uses the store tagline as the title suffix, not a generic
     // "online store" suffix.

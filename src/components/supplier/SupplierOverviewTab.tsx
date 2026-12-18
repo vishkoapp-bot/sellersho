@@ -6,6 +6,7 @@ import { getSupplierWorkCounts } from '../../services/panelWorkApi';
 import { PanelWorkQueue } from '../common/PanelWorkQueue';
 import { useSupplierResource } from './useSupplierResource';
 import { SupplierResourceState } from './SupplierResourceState';
+import { hasProposalDraft } from './supplierProposalDraft';
 
 type Destination = 'ready' | 'overdue' | 'open' | 'awaiting-response' | 'prepare' | 'propose' | 'proposals';
 type OverviewNavigation = {
@@ -32,12 +33,15 @@ function OverviewLink({ tab, destination, children, className = linkClass, onNav
 }
 
 function GettingStarted({ products, ...navigation }: OverviewNavigation & { products: Products }) {
-  const { toPersianDigits } = useStore();
+  const { toPersianDigits, supplierSession } = useStore();
+  const draft = hasProposalDraft(supplierSession?.supplierId, supplierSession?.token);
   const proposals = useSupplierResource(supplierApi.getProposals);
   const methods = useSupplierResource(supplierApi.getShippingMethods);
   const warehouseEnabled = methods.data?.some(method => method.method === 'warehouse' && method.status === 'enabled') ?? false;
-  const shipments = useSupplierResource(warehouseEnabled ? supplierApi.getShipments : noShipments);
-  const resources = warehouseEnabled ? [products, proposals, methods, shipments] : [products, proposals, methods];
+  const hasActiveProduct = products.data?.some(isSupplierProductActive) ?? false;
+  const needsShipmentCheck = warehouseEnabled && hasActiveProduct;
+  const shipments = useSupplierResource(needsShipmentCheck ? supplierApi.getShipments : noShipments);
+  const resources = needsShipmentCheck ? [products, proposals, methods, shipments] : [products, proposals, methods];
   const loading = resources.some(resource => resource.loading);
   const error = resources.find(resource => resource.error)?.error ?? '';
   if (loading || error) {
@@ -46,19 +50,26 @@ function GettingStarted({ products, ...navigation }: OverviewNavigation & { prod
     }} />;
   }
 
-  const hasActiveProduct = products.data?.some(isSupplierProductActive) ?? false;
   const hasProposal = (proposals.data?.length ?? 0) > 0;
+  const rejected = proposals.data?.some(proposal => proposal.status === 'rejected');
   const awaitingProposal = proposals.data?.some(proposal => proposal.status === 'pending');
   const shippingReady = methods.data?.some(method => method.status === 'enabled') ?? false;
   const awaitingShipping = !shippingReady && methods.data?.some(method => method.status === 'requested');
   const hasSentShipment = shipments.data?.some(shipment => !['draft', 'created', 'cancelled'].includes(shipment.status)) ?? false;
   const steps: { title: string; detail: string; tab: string; destination?: Destination; action: string }[] = [];
+  if (draft) {
+    steps.push({ title: 'پیشنهاد نیمه‌کاره‌ات را کامل کن', detail: 'پیش‌نویس روی همین دستگاه ذخیره شده است. از همان مرحله ادامه بده.',
+      tab: 'products', destination: 'propose', action: 'ادامهٔ پیش‌نویس' });
+  }
   if (!hasActiveProduct) {
-    if (hasProposal) {
+    if (rejected) {
+      steps.push({ title: 'پیشنهاد ردشده را اصلاح کن', detail: 'دلیل رد را بخوان، اطلاعات را ویرایش کن و دوباره برای بررسی بفرست.',
+        tab: 'products', destination: 'proposals', action: 'دیدن دلیل رد' });
+    } else if (hasProposal) {
       steps.push({ title: awaitingProposal ? 'در انتظار بررسی کالا' : 'نتیجهٔ بررسی کالا را ببین',
         detail: 'در فهرست پیشنهادها می‌توانی نتیجه و کار بعدی را ببینی.', tab: 'products', destination: 'proposals', action: 'پیگیری پیشنهاد کالا' });
-    } else {
-      steps.push({ title: 'اولین کالایت را پیشنهاد بده', detail: 'نام، تصویر، قیمت و مشخصات کالا را وارد کن.',
+    } else if (!draft) {
+      steps.push({ title: 'اولین کالایت را پیشنهاد بده', detail: 'عکس، قیمت عمده و ابعاد را آماده کن. اگر موجودی اولیه داری، انبار مبدأ را هم انتخاب کن.',
         tab: 'products', destination: 'propose', action: 'پیشنهاد کالا' });
     }
   }
@@ -169,25 +180,29 @@ export function SupplierOverviewTab(navigation: OverviewNavigation) {
     { icon: Truck, label: 'محموله‌های باز', count: counts.data?.openCartons, tab: 'inbound', destination: 'open' },
     { icon: CircleAlert, label: 'مغایرت‌های نیازمند پاسخ', count: counts.data?.discrepancies, tab: 'discrepancies', destination: 'awaiting-response' },
   ] as const;
+  const setupFirst = workItems.every(item => item.count === 0);
+  const setup = <GettingStarted key="setup" {...navigation} products={products} />;
   return (
     <div className="business-overview">
       <div className="business-overview-lead">
-        <PanelWorkQueue items={workItems.map(({ tab, destination, ...item }) => ({
+        {setupFirst && setup}
+        <PanelWorkQueue compactEmpty items={workItems.map(({ tab, destination, ...item }) => ({
           ...item, href: navigation.sectionHref(tab, destination), open: () => navigation.onNavigateTab(tab, destination),
         }))} loading={counts.loading} error={counts.error} retry={counts.reload} />
-        <GettingStarted {...navigation} products={products} />
+        {!setupFirst && setup}
       </div>
 
       <section aria-labelledby="supplier-quick-actions" className="business-overview-actions">
         <h2 id="supplier-quick-actions" className="text-base font-extrabold text-slate-900">کارهای پرکاربرد</h2>
-        <ul className="mt-2 grid gap-1 sm:grid-cols-3">
+        <ul className="mt-2 grid gap-1 sm:grid-cols-2 xl:grid-cols-4">
           {[
             { tab: 'inbound', title: 'ثبت کالا و ارسال به انبار', icon: PackagePlus },
+            { tab: 'products', title: 'پیگیری پیشنهادها', icon: Clock, destination: 'proposals' as const },
             { tab: 'inventory', title: 'بررسی موجودی کالاها', icon: Boxes },
             { tab: 'settlement', title: 'تسویه‌حساب', icon: Wallet },
-          ].map(({ tab, title, icon: Icon }) => (
+          ].map(({ tab, title, icon: Icon, destination }) => (
             <li key={tab} className="min-w-0">
-              <OverviewLink {...navigation} tab={tab} className={`${linkClass} w-full justify-between`}>
+              <OverviewLink {...navigation} tab={tab} destination={destination} className={`${linkClass} w-full justify-between`}>
                 <Icon aria-hidden="true" className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1">{title}</span>
                 <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />

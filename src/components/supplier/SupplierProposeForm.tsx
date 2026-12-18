@@ -1,3 +1,4 @@
+import { DRAFT_VERSION, proposeDraftKey } from './supplierProposalDraft';
 import React, { useState, useEffect, useId, useRef, useCallback } from 'react';
 import { supplierApi } from '../../services/supplierApi';
 import { catalogApi, CategoryDto, NicheDto } from '../../services/catalogApi';
@@ -74,8 +75,6 @@ const DEFAULT_CATEGORY: CategorySelection = {
 
 // ---- Wizard: draft autosave + per-step validation (SPEC launch-readiness/ux-wizard) ----
 
-const DRAFT_KEY = 'sellersho:supplier-propose-draft:v1';
-const DRAFT_VERSION = 1;
 
 type WizardStep = 1 | 2 | 3 | 4;
 const STEP_LABELS = ['کالا و دسته', 'ویژگی‌ها و قیمت', 'ارسال و بسته‌بندی', 'تصویر و بازبینی'];
@@ -159,16 +158,6 @@ export function normalizeRestoredDraftNumerics(draft: ProposeDraftV1): ProposeDr
     }
   }
   return next;
-}
-
-function proposeDraftKey(supplierId?: string, token?: string): string | undefined {
-  if (!supplierId || !token) return undefined;
-  try {
-    // Only used to partition local drafts. Authorization remains server-side.
-    const { userId } = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-    if (typeof userId === 'string' && userId) return `${DRAFT_KEY}:${JSON.stringify([supplierId, userId])}`;
-  } catch { /* do not fall back to a shared draft */ }
-  return undefined;
 }
 
 function readDraftFromStorage(key?: string): ProposeDraftV1 | null {

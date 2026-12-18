@@ -27,6 +27,7 @@ import type { DiscountCode, DiscountCodePayload } from '../../../src/services/st
 const params = new URLSearchParams(window.location.search);
 history.replaceState(null, '', params.get('route') || '/');
 const routeParams = new URLSearchParams(window.location.search);
+const campaignSignup = routeParams.has('campaign-signup');
 const matrixRole = routeParams.get('access-fixture-role');
 const matrixCaps = matrixRole === null ? undefined : (routeParams.get('access-fixture-caps') ?? '').split(',').filter(Boolean);
 const hasWarehouse = routeParams.has('warehouse');
@@ -47,7 +48,7 @@ if (matrixRole && !routeParams.has('access-fixture-otp')) localStorage.setItem('
 if (hasAdmin || staleWarehouseRole) localStorage.setItem('seler_sho_jwt_token', 'fixture-existing-token');
 if (hasWarehouse) localStorage.setItem('seler_sho_jwt_token', 'fixture-warehouse-token');
 if (hasSeller) {
-  localStorage.setItem('seler_sho_jwt_token', 'fixture-seller-token');
+  if (!routeParams.has('access-fixture-otp')) localStorage.setItem('seler_sho_jwt_token', 'fixture-seller-token');
   if (!matrixCaps) capabilities.push('seller');
 }
 if (hasSupplier) {
@@ -241,6 +242,7 @@ const fixture = {
   finish: (outcome: 'success' | 'error' = 'success') => release?.(outcome),
 };
 if (drp3132 !== null) {
+  if (campaignSignup) seller.activeProductIds = [];
   const nicheStorageKey = 'batch8:drp31:niches';
   seller.selectedNicheIds = JSON.parse(localStorage.getItem(nicheStorageKey) ?? '["niche-smartwatch"]');
   // A real persisted storefront can predate a taxonomy ID rename. Keep this
@@ -343,7 +345,7 @@ if (drp3132 !== null) {
 Object.assign(window, { batch8Fixture: fixture });
 
 storeApi.getAllStores = async () => [central] as Awaited<ReturnType<typeof storeApi.getAllStores>>;
-storeApi.getOwnedStores = async () => hasSeller
+storeApi.getOwnedStores = async () => hasSeller || (campaignSignup && fixture.registrations > 0)
   ? [drp3132 === null ? seller : { ...seller }, ...(secondStore ? [secondStore] : [])]
   : [];
 storeApi.getStoreBySlug = async slug => [central, seller, secondStore]
@@ -378,8 +380,11 @@ storeApi.registerStore = async (payload) => {
   throw new ApiError(401, '{"error":"Unauthorized"}', null);
 };
 if (!routeParams.has('fixture-otp-wire')) authApi.sendOTP = async () => ({ message: 'Fixture OTP' }) as Awaited<ReturnType<typeof authApi.sendOTP>>;
-authApi.verifyOTP = async () => {
+authApi.verifyOTP = async (mobile, code) => {
   fixture.verifications += 1;
+  if (campaignSignup && (code !== '1234' || !/^09[0-9]{9}$/.test(mobile))) {
+    throw new ApiError(400, 'Invalid code');
+  }
   return { token: 'fixture-token', user } as Awaited<ReturnType<typeof authApi.verifyOTP>>;
 };
 authApi.getMe = async () => {
@@ -397,7 +402,8 @@ authApi.getMe = async () => {
     rejectInitialProfile = false;
     throw new ApiError(0, 'Fixture session unavailable');
   }
-  return { ...user, userId: user.id } as Awaited<ReturnType<typeof authApi.getMe>>;
+  const updated = campaignSignup && fixture.registrations > 0 ? [...capabilities, 'seller'] : capabilities;
+  return { ...user, userId: user.id, capabilities: updated } as Awaited<ReturnType<typeof authApi.getMe>>;
 };
 authApi.updateProfileName = async fullName => {
   sessionStorage.setItem('fixture-account-name', fullName);
@@ -410,7 +416,7 @@ if (hasSupplier) {
     company_name: 'شرکت نمونه',
     warehouse_city: 'تهران',
     warehouse_city_confirmed: true,
-    permissions: ['supplier.manage'],
+    permissions: routeParams.has('orders-only') ? ['orders.manage'] : ['supplier.manage'],
     signedContractVersion: routeParams.has('current-supplier-contract') ? 2 : 1,
   });
 }
@@ -527,9 +533,27 @@ const nativeFetch = window.fetch.bind(window);
 const viewEvents: Array<{ kind: string; storeSlug: string; productId?: string; token: string }> = [];
 Object.assign(window, { fixtureViewEvents: viewEvents });
 let fixtureCodes: DiscountCode[] = [];
+let offerReads = 0;
 window.fetch = async (input, init) => {
   const url = String(input);
   if (!url.includes('/api/')) return nativeFetch(input, init);
+  if (routeParams.has('campaign-offers')) {
+    if (url === '/api/v1/marketing-settings') {
+      return Response.json({ success: true, settings: { trialCatalogQuota: 37, referralIsEnabled: false } });
+    }
+    if (url === '/api/v1/subscription-plans') {
+      if (routeParams.get('campaign-offers') === 'empty') return Response.json([]);
+      if (offerReads++ === 0) return Response.json({ error: 'Unavailable' }, { status: 503 });
+      return Response.json([
+        { id: 'public', name: 'اشتراک منتشرشده', isActive: true, price: 250000, durationLabel: 'یک ماه', productLimit: 80 },
+        { id: 'hidden', name: 'اشتراک خصوصی', isActive: false, price: 500000, durationLabel: 'دو ماه', productLimit: 100 },
+      ]);
+    }
+  }
+  if (campaignSignup && url === `/api/v1/stores/${seller.slug}/work-queue`) return Response.json({ orderFollowUp: 0 });
+  if (campaignSignup && url.startsWith('/api/v1/seller/variant-effective-margins?')) {
+    return Response.json({ attentionCount: 0, workItems: [] });
+  }
   if (url === '/api/v1/platform/contracts') {
     if (fixture.sellerContractUnavailable) return Response.json({ error: 'Contract unavailable' }, { status: 503 });
     return Response.json({
@@ -888,8 +912,12 @@ if (hasAdmin || matrixCaps || routeParams.has('current-supplier-contract')) {
   window.fetch = async (input, options) => {
     const { pathname, searchParams: query } = new URL(String(input), window.location.href);
     if (matrixCaps && ['/api/v1/supplier/products', '/api/v1/supplier/products/proposals'].includes(pathname)) return Response.json([]);
+    if (campaignSignup && pathname === '/api/v1/supplier/work-queue') {
+      return Response.json({ ready: 0, overdue: 0, openCartons: 0, discrepancies: 0 });
+    }
     if (routeParams.has('current-supplier-contract') && [
       '/api/v1/supplier/products', '/api/v1/supplier/products/proposals',
+      '/api/v1/supplier/products/origin-warehouses',
       '/api/v1/supplier/shipping-methods', '/api/v1/supplier/price-increases',
     ].includes(pathname)) {
       return Response.json([]);

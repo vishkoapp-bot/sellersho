@@ -56,9 +56,9 @@ function SellerSetupChecklist({ onNavigateTab }: Pick<Props, 'onNavigateTab'>) {
   const signed = Math.max(serverSignedVersion ?? 0, currentStore.signedContractVersion ?? 0);
   const steps = [
     { done: latest === 0 || signed >= latest, title: 'قرارداد همکاری را تأیید کن', detail: 'متن قرارداد را در مشخصات فروشگاه ببین.', tab: 'store-setup', action: 'دیدن قرارداد' },
+    { done: (serverActiveCount ?? currentStore.activeProductIds?.length ?? 0) > 0, title: 'اولین کالا را به ویترین اضافه کن', detail: 'از فهرست کالاها انتخاب کن و «تأیید و ذخیره» را بزن. بعد می‌توانی سود هر کالا را تنظیم کنی.', tab: 'catalog', action: 'انتخاب کالا' },
     { done: !!currentStore.templateId, title: 'ظاهر فروشگاه را انتخاب کن', detail: 'با یک قالب آماده شروع کن و رنگ و بنر را متناسب با فروشگاهت تنظیم کن.', tab: 'template', action: 'انتخاب قالب' },
-    { done: (serverActiveCount ?? currentStore.activeProductIds?.length ?? 0) > 0, title: 'اولین کالا را برای فروش انتخاب کن', detail: 'از کالاهای آمادهٔ سلرشو مواردی را که می‌خواهی در ویترین بگذار.', tab: 'catalog', action: 'انتخاب کالا' },
-    { done: !!(currentStore.tagline?.trim() && currentStore.logo), title: 'شعار و لوگوی فروشگاه را اضافه کن', detail: 'این اطلاعات در ویترین به مشتری‌ها نشان داده می‌شود.', tab: 'template', action: 'ویرایش ظاهر فروشگاه' },
+    { done: !!(currentStore.tagline?.trim() && currentStore.logo), title: 'شعار و لوگوی فروشگاه را اضافه کن', detail: 'این مرحله اختیاری است. می‌توانی همین حالا ویترین را ببینی و لینک آن را به اشتراک بگذاری.', tab: 'template', action: 'ویرایش ظاهر فروشگاه' },
   ] as const;
   const [next, ...remaining] = steps.filter(step => !step.done);
   if (!next) return <p className="business-overview-complete"><Check aria-hidden="true" className="size-4 shrink-0" /> راه‌اندازی فروشگاه کامل است</p>;
@@ -167,10 +167,13 @@ export function SellerOverviewTab({ onNavigateTab, onOpenStorefront }: Props) {
   const availableValue = overviewValue(balance, slug);
   const pendingValue = overviewValue(pending, slug);
 
+  const setupFirst = !mockMode && activeWork?.orders === 0 && activeWork.products === 0;
+  const checklist = <SellerSetupChecklist key={currentStore.id} onNavigateTab={onNavigateTab} />;
   return (
     <div className="business-overview">
       <div className="business-overview-lead">
-        {!mockMode && <PanelWorkQueue
+        {setupFirst && checklist}
+        {!mockMode && <PanelWorkQueue compactEmpty
           loading={Boolean(slug && !activeWork)}
           error={activeWork?.failed ? 'دریافت بخشی از شمارنده‌ها انجام نشد.' : undefined}
           retry={() => setWorkAttempt(value => value + 1)}
@@ -179,7 +182,7 @@ export function SellerOverviewTab({ onNavigateTab, onOpenStorefront }: Props) {
             { icon: Package, label: 'کالاهای غیرفعال یا ناموجود', count: activeWork?.products, href: sellerSectionHref('catalog', 'attention'), open: () => onNavigateTab('catalog', 'attention') },
           ]}
         />}
-        <SellerSetupChecklist key={currentStore.id} onNavigateTab={onNavigateTab} />
+        {!setupFirst && checklist}
       </div>
 
       <section aria-labelledby="seller-quick-actions" className="business-overview-actions">

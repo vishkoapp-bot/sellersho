@@ -1,53 +1,156 @@
-import { ArrowLeft, ArrowRight, Store, PackageOpen } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, ChevronDown, PackageOpen, ShoppingBag, Store } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { headForView, setDocumentHead } from '../../seo/seo';
+import { partnerArt } from '../../seo/partnerPages';
+import { partnerLink } from '../../utils/partnerLinks';
 
-type Role = 'dropshipper' | 'supplier';
-const roles = {
-  dropshipper: ['فروشگاه خودت را بساز، بدون خرید عمده', 'از کاتالوگ سلرشو کالا انتخاب کن و با نام خودت بفروش. تأمین‌کننده یا انبار مرکزی سفارش را برای مشتری می‌فرستد.', 'ساخت فروشگاه', 'دراپ‌شیپر', 'style'],
-  supplier: ['یک بار ثبت کن، در چند ویترین بفروش', 'قیمت عمده و موجودی را تو تعیین می‌کنی. فروشندگان سلرشو می‌توانند کالاهای تأییدشده‌ات را به ویترین خود اضافه کنند.', 'ثبت‌نام تأمین‌کننده', 'تأمین‌کننده', 'home'],
+type Role = 'seller' | 'supplier';
+const paths = {
+  seller: {
+    name: 'دراپ‌شیپر', link: '/become-seller', start: '/become-seller#start', panel: '/seller', icon: Store,
+    intent: 'می‌خواهم آنلاین بفروشم',
+    steps: [
+      ['ویترینت را بساز', 'با کد پیامکی وارد شو و نام و نشانی فروشگاهت را انتخاب کن.'],
+      ['کالا بچین', 'از کاتالوگ سلرشو کالا بردار و سود هر فروش را تنظیم کن.'],
+      ['لینکت را به اشتراک بگذار', 'مشتری از ویترین تو خرید می‌کند. تأمین‌کننده یا انبار مرکزی سفارش را می‌فرستد.'],
+    ],
+    more: 'هزینه‌ها و محاسبهٔ سود',
+  },
+  supplier: {
+    name: 'تأمین‌کننده', link: '/become-supplier', start: '/become-supplier#supplier-form', panel: '/supplier', icon: PackageOpen,
+    intent: 'کالا برای عرضه دارم',
+    steps: [
+      ['کسب‌وکارت را معرفی کن', 'نام برند و شمارهٔ موبایلت را ثبت کن. با کد پیامکی وارد پنل شو.'],
+      ['اولین کالا را پیشنهاد بده', 'عکس، مشخصات، قیمت عمده و موجودی را برای بازبینی بفرست.'],
+      ['سفارش‌ها را مدیریت کن', 'فروشندگان می‌توانند کالای تأییدشده را به ویترینشان اضافه کنند. ارسال و تسویه را در پنل پیگیری کن.'],
+    ],
+    more: 'شرایط همکاری و تسویه',
+  },
 } as const;
 
-export function PartnerCampaignFrame({role, onBack, onPrimary, onSecondary}: {
-  role?: Role; onBack: () => void; onPrimary: () => void; onSecondary: () => void;
-}) {
-  const [title, description, action, name, image] = role ? roles[role] : [
-    'از انبار تو تا ویترین من', 'برای فروش، فروشگاه خودت را بدون خرید موجودی بساز. اگر تولیدکننده یا عمده‌فروشی، کالاهایت را به فروشندگان سلرشو معرفی کن.',
-    'ثبت‌نام دراپ‌شیپر', '', 'gifts',
-  ];
-  return <>
-    <nav className="flex items-center justify-between gap-2 text-sm text-brand-deep">
-      <button onClick={onBack} className="flex min-h-11 items-center gap-2"><ArrowRight size={17}/> فروشگاه سلرشو</button>
-      {role && <a className="inline-flex min-h-11 items-center font-bold" href="/join">همهٔ مسیرهای همکاری</a>}
-    </nav>
-    <section className="grid overflow-hidden rounded-2xl bg-[#123b30] text-white md:grid-cols-[1.12fr_1fr]">
-      <div className="self-center p-5 sm:p-9 lg:p-12">
-        <p className="flex items-center gap-3 text-sm font-bold text-[#efcf84]"><span className="h-px w-9 bg-current"/>همکاری با سلرشو {name && ' / ' + name}</p>
-        <h1 className="my-4 text-[clamp(1.75rem,3.8vw,3.6rem)] leading-[1.45] font-black text-balance">{title}</h1>
-        <p className="max-w-lg text-sm leading-7 text-[#e2ebe4] lg:text-base lg:leading-8">{description}</p>
-        <div className="mt-6 flex flex-wrap gap-3 text-sm font-extrabold">
-          <button onClick={onPrimary} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#efc771] px-4 text-[#123b30] hover:bg-[#ffdc94] sm:w-auto">{action}<ArrowLeft size={17}/></button>
-          <button onClick={onSecondary} className="min-h-12 w-full rounded-xl border border-white/50 px-4 hover:bg-white/10 sm:w-auto">{role ? 'ورود به پنل ' + name : 'ثبت‌نام تأمین‌کننده'}</button>
+export function CampaignHeader({ role, onBack }: { role?: Role; onBack?: () => void }) {
+  const panelMenu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: Event) => {
+      const menu = panelMenu.current;
+      if (menu?.open && !menu.contains(e.target as Node)) menu.open = false;
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('focusin', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('focusin', close);
+    };
+  }, []);
+  return <header className="partner-header">
+    <nav aria-label="همکاری با سلرشو" className="partner-wrap">
+      <a className="partner-brand" href="/" aria-label="فروشگاه سلرشو" onClick={e => {
+        if (onBack && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); onBack(); }
+      }}><span className="central-mark"><ShoppingBag size={21}/></span>سلرشو</a>
+      {role && <a className="partner-back" href={partnerLink('/join#partner-choose', location.search)}>مسیرهای همکاری</a>}
+      {!role && <><a className="partner-return" href="#partner-choose">مراحل همکاری</a>
+        <a className="partner-return" href="#partner-questions">پرسش‌های متداول</a></>}
+      <details ref={panelMenu} className="partner-menu" onKeyDown={e => {
+        if (e.key === 'Escape') {
+          e.currentTarget.open = false;
+          e.currentTarget.querySelector('summary')?.focus();
+        }
+      }}>
+        <summary>ورود به پنل <ChevronDown size={16}/></summary>
+        <div>
+          {Object.values(paths).map(({ name, panel, icon: Icon }) =>
+            <a href={panel} key={panel}><Icon size={18}/>پنل {name}</a>)}
         </div>
-      </div>
-      <img alt="" fetchPriority="high" src={'/storefront/campaigns/selersho-editorial-' + image + '-v1.webp'} className="h-44 w-full object-cover object-left sm:h-64 md:h-full"/>
-    </section>
+      </details>
+    </nav>
+  </header>;
+}
+
+export function CampaignImage() {
+  return <img className="partner-art" {...partnerArt} width="1536" height="1024" fetchPriority="high" />;
+}
+
+export function CampaignSteps({ role, action }: { role: Role; action?: ReactNode }) {
+  return <>
+    <ol className="partner-steps">
+      {paths[role].steps.map(([title, copy], i) => <li key={title}>
+        <span aria-hidden="true">{'۱۲۳'[i]}</span><div><h3>{title}</h3><p>{copy}</p></div>
+      </li>)}
+    </ol>
+    {action}
   </>;
 }
 
-export function JoinView({onBack, onPrimary, onSecondary}: Parameters<typeof PartnerCampaignFrame>[0]) {
-  return <main dir="rtl" id="main-content" className="central-wrap space-y-5 py-5">
-    <PartnerCampaignFrame {...{onBack, onPrimary, onSecondary}}/>
-    <section className="grid gap-6 py-4 md:grid-cols-2">
-      {(['dropshipper','supplier'] as const).map(role => {
-        const seller = role === 'dropshipper';
-        const Icon = seller ? Store : PackageOpen;
-        return <article key={role} className="border-t border-[var(--shop-line)] py-5">
-          <h2 className="flex items-center gap-3 text-xl font-black"><Icon/>{seller ? 'می‌خواهم آنلاین بفروشم' : 'کالا برای عرضه دارم'}</h2>
-          <ol className="my-4 space-y-2 text-sm leading-7">
-            {(seller ? ['شماره‌ات را با پیامک تأیید کن.', 'نام و نشانی فروشگاهت را انتخاب کن.', 'کالاها و سودت را تنظیم کن و لینک فروشگاه را به مشتری بده.'] : ['نام برند، موبایل و شهر انبار را ثبت کن.', 'با کد پیامکی وارد پنل شو.', 'عکس، قیمت و موجودی کالا را برای بازبینی بفرست.']).map((line,i)=><li key={line}><b className="me-3 text-brand-deep">{'۱۲۳'[i]}</b>{line}</li>)}
-          </ol>
-          <a className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-brand-deep underline underline-offset-4" href={seller ? '/become-seller' : '/become-supplier'}>{seller ? 'بررسی پلن‌ها و نحوهٔ محاسبه سود' : 'شرایط همکاری و تسویه'}<ArrowLeft size={16}/></a>
-        </article>;
-      })}
-    </section>
-  </main>;
+export function PartnerQuestions({ questions, children }: {questions: string[][]; children?: ReactNode}) {
+  return <section className="partner-block partner-questions">
+    <h2 id="partner-questions">پرسش‌های متداول</h2>
+    <div>{questions.map(([question, answer]) => <details key={question}>
+      <summary>{question}<ChevronDown size={18}/></summary>
+      <p>{answer}</p>
+    </details>)}
+    {children}</div>
+  </section>;
+}
+
+export function JoinView() {
+  const { currentUser, isSessionReady } = useAuth();
+  const [role, setRole] = useState<Role>('seller');
+  const current = paths[role];
+  const destination = (key: Role) => isSessionReady && currentUser?.capabilities?.includes(key)
+    ? paths[key].panel : partnerLink(paths[key].start, location.search);
+  useEffect(() => { setDocumentHead(headForView('join')); }, []);
+  return <div dir="rtl" className="partner-campaign">
+    <CampaignHeader />
+    <main id="main-content" tabIndex={-1}>
+      <section className="partner-cover">
+        <div className="partner-wrap partner-hero">
+          <div className="partner-copy">
+            <p className="partner-eyebrow">همکاری با سلرشو</p>
+            <h1>از انبار تا <em>ویترین</em></h1>
+            <p>بدون خرید عمده، فروشگاه آنلاین خودت را بساز. اگر تولیدکننده یا عمده‌فروشی، کالایت را به فروشندگان سلرشو معرفی کن.</p>
+            <div className="partner-actions">
+              {(['seller', 'supplier'] as const).map(key => {
+                const { name, icon: Icon } = paths[key];
+                const member = isSessionReady && currentUser?.capabilities?.includes(key);
+                return <a className={key === 'seller' ? 'partner-cta' : 'partner-cta partner-cta--alt'}
+                  key={key} href={destination(key)}>
+                  <Icon size={19}/>{member ? 'ورود به پنل ' : 'ثبت‌نام '}{name}<ArrowLeft size={17}/>
+                </a>;
+              })}
+            </div>
+          </div>
+          <CampaignImage />
+        </div>
+      </section>
+      <div className="partner-wrap">
+        <section className="partner-block partner-guide" aria-labelledby="partner-choose">
+          <div className="partner-heading">
+            <h2 id="partner-choose">کدام مسیر برای توست؟</h2>
+            <div role="group" aria-label="مقایسهٔ مسیرهای همکاری" className="partner-switch">
+              {(['seller', 'supplier'] as const).map(key => <button key={key} type="button" aria-pressed={key === role}
+                onClick={() => setRole(key)}>{paths[key].intent}</button>)}
+            </div>
+          </div>
+          <div aria-live="polite">
+            <CampaignSteps role={role} action={<div className="partner-guide-links">
+              <a className="partner-cta" href={destination(role)}>
+                {currentUser?.capabilities?.includes(role) ? 'ورود به پنل ' : 'ثبت‌نام '}{current.name}<ArrowLeft size={17}/>
+              </a>
+              <a className="partner-link" href={partnerLink(current.link, location.search)}>{current.more}</a>
+            </div>} />
+          </div>
+        </section>
+        <PartnerQuestions questions={[
+          ['برای شروع فروش باید کالا بخرم؟', 'برای دراپ‌شیپینگ نیازی به خرید و نگهداری موجودی نداری. قیمت و ظرفیت پلن‌های فروشگاه را در صفحهٔ دراپ‌شیپر ببین.'],
+          ['تأمین‌کننده چه چیزی را مدیریت می‌کند؟', 'قیمت عمده، موجودی، مشخصات کالا و روش تأمین را در پنل ثبت می‌کنی. فروشندگان از بین کالاهای تأییدشده انتخاب می‌کنند.'],
+          ['بعد از ثبت سفارش، چه کسی بسته را ارسال می‌کند؟', 'بسته به روش تأمین کالا، سفارش از انبار مرکزی یا مستقیم از انبار تأمین‌کننده به مشتری می‌رسد.'],
+        ]}/>
+      </div>
+    </main>
+    <footer className="partner-foot"><div className="partner-wrap">
+      <a href={partnerLink('/become-seller', location.search)}>ساخت فروشگاه <ArrowLeft size={17}/></a>
+      <a href={partnerLink('/become-supplier', location.search)}>عرضهٔ کالا <ArrowLeft size={17}/></a>
+    </div></footer>
+  </div>;
 }

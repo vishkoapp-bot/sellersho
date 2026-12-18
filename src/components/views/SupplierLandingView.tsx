@@ -1,42 +1,41 @@
-import { markedUpPrice } from '../../utils/money';
 import React, { useRef, useState } from 'react';
-import { CheckCircle2, Package, ChevronDown } from 'lucide-react';
+import { ArrowLeft, ChevronDown } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { authApi } from '../../services/authApi';
 import { ApiError } from '../../services/apiClient';
 import { contractApi, type ContractRevision } from '../../services/contractApi';
 import { normalizeIranianMobile, isValidIranianMobile } from '../../utils/validators';
-import { PartnerCampaignFrame } from './PartnerCampaignFrame';
+import { prepareSupplierEntry } from '../auth/supplierEntry';
+import { partnerLink } from '../../utils/partnerLinks';
+import { useAuth } from '../../context/AuthContext';
+import { CampaignHeader, CampaignSteps, PartnerQuestions } from './PartnerCampaignFrame';
 
-const steps = [
-  ['ثبت‌نام و پیشنهاد محصولات', 'محصولات خود را با قیمت عمده و مشخصات کامل پیشنهاد دهید.'],
-  ['بررسی و انتشار', 'تیم ما محصولات را بررسی می‌کند و موارد تأییدشده در کاتالوگ مرکزی منتشر می‌شوند.'],
-  ['ارسال و تسویه', 'دراپ‌شیپرها می‌فروشند و پس از ارسال و تأیید تحویل، تسویه انجام می‌شود.'],
-];
-const benefits = ['عرضهٔ کالا در شبکهٔ فروشندگان', 'قیمت‌گذاری شفاف و کنترل موجودی', 'ارسال مستقیم یا از انبار مرکزی', 'گزارش فروش، موجودی و تسویه'];
 const faqs = [
-  ['چطور قیمت‌گذاری پلکانی تعریف کنم؟', 'در پنل تأمین‌کننده برای هر محصول، بازهٔ تعداد و قیمت مربوط به آن را اضافه کنید.'],
+  ['برای ثبت اولین کالا چه لازم دارم؟', 'عکس، مشخصات، ابعاد و قیمت عمده را آماده کن. برای ثبت موجودی اولیه، یک انبار مبدأ فعال هم لازم داری.'],
   ['زمان تسویه چقدر است؟', 'تسویه طبق چرخهٔ مالی پلتفرم و پس از تأیید تحویل سفارش انجام می‌شود.'],
-  ['آیا می‌توانم مستقیم ارسال کنم؟', 'بله، گزینهٔ ارسال مستقیم از انبار تأمین‌کننده در پنل قابل فعال‌سازی است.'],
+  ['می‌توانم از انبار خودم ارسال کنم؟', 'در پنل، از بخش «روش‌های ارسال» درخواست ارسال مستقیم بده. بعد از تأیید می‌توانی از انبار خودت ارسال کنی.'],
 ];
-const fields = [
-  { key: 'companyName', label: 'نام شرکت یا برند', type: 'text', autoComplete: 'organization', required: true },
-  { key: 'managerName', label: 'نام مدیر (اختیاری)', type: 'text', autoComplete: 'name' },
-  { key: 'phone', label: 'شمارهٔ موبایل', type: 'tel', autoComplete: 'tel-national', required: true },
-  { key: 'email', label: 'ایمیل (اختیاری)', type: 'email', autoComplete: 'email' },
-  { key: 'warehouseCity', label: 'شهر انبار (اختیاری)', type: 'text', autoComplete: 'off' },
-] as const;
-const panel = 'rounded-[var(--shop-radius-lg)] border border-[var(--shop-line)] bg-white p-4 sm:p-6';
 
 export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
-  const { platformSettings, updateContracts, formatPrice, toPersianDigits, setActiveView } = useStore();
+  const { platformSettings, updateContracts, toPersianDigits, setActiveView } = useStore();
   const { success, error } = useToast();
+  const { currentUser, logoutUser, isSessionReady, sessionCheckFailed, retrySessionCheck } = useAuth();
+  const member = currentUser?.capabilities?.includes('supplier');
+  const [problem, setProblem] = useState<{ field?: string; text: string } | null>(null);
+  const mounted = useRef(true);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({ companyName: '', managerName: '', phone: '', email: '', warehouseCity: '' });
   React.useEffect(() => {
-    if (window.location.hash === '#supplier-form') document.getElementById('supplier-form')?.focus();
-  }, []);
+    if (!isSessionReady || window.location.hash !== '#supplier-form') return;
+    const target = document.getElementById('supplier-form');
+    target?.focus({ preventScroll: true });
+    if (window.matchMedia('(max-width: 760px)').matches) target?.scrollIntoView({ block: 'start' });
+  }, [isSessionReady]);
   const [acceptedContract, setAcceptedContract] = useState<ContractRevision | null>(null);
   const [readingContract, setReadingContract] = useState(false);
   const [contractNeedsRefresh, setContractNeedsRefresh] = useState(false);
@@ -46,21 +45,10 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
   const contract = { version: platformSettings.contracts.supplierContractVersion, text: platformSettings.contracts.supplierContractText };
   const contractAvailable = !contractNeedsRefresh && contract.version > 0 && Boolean(contract.text.trim());
   const contractAccepted = contractAvailable && acceptedContract?.version === contract.version && acceptedContract.text === contract.text;
-  const wholesalePrice = 1200000;
-  const basePrice = markedUpPrice(wholesalePrice, platformSettings.platformPct ?? 0);
-  const sellerProfit = 200000;
-  const example = [
-    ['قیمت عمدهٔ شما', wholesalePrice],
-    ['قیمت پایه در فروشگاه‌ها', basePrice],
-    ['سود فروشنده', sellerProfit],
-    ['قیمت نهایی مشتری', basePrice + sellerProfit],
-  ] as const;
 
   const openSignIn = () => {
     const mobile = normalizeIranianMobile(form.phone);
-    if (isValidIranianMobile(mobile)) {
-      try { sessionStorage.setItem('supplier:registered-mobile', mobile); } catch { /* storage unavailable */ }
-    }
+    if (isValidIranianMobile(mobile)) prepareSupplierEntry({ mobile });
     setActiveView('supplier_dashboard');
   };
 
@@ -80,42 +68,54 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (submitting.current || !contractAccepted) return;
-    if (!form.companyName.trim()) return error('نام شرکت یا برند الزامی است.');
+    if (submitting.current || !contractAccepted || currentUser || !isSessionReady) return;
+    const invalid = (field: string, text: string) => {
+      setProblem({ field, text });
+      document.querySelector<HTMLInputElement>('#supplier-form input[name="' + field + '"]')?.focus();
+    };
+    if (!form.companyName.trim()) return invalid('companyName', 'نام شرکت یا برند را وارد کن.');
     const normalizedPhone = normalizeIranianMobile(form.phone);
-    if (!isValidIranianMobile(normalizedPhone)) return error('شمارهٔ موبایل معتبر وارد کنید (۱۱ رقم، با ۰۹ شروع شود).');
+    if (!isValidIranianMobile(normalizedPhone)) return invalid('phone', 'شمارهٔ موبایل را با ۰۹ و در ۱۱ رقم وارد کن.');
+    setProblem(null);
     submitting.current = true;
     setLoading(true);
     try {
       const result = await authApi.registerSupplier({
-        company_name: form.companyName,
-        contact_person: form.managerName || form.companyName,
+        company_name: form.companyName.trim(),
+        contact_person: form.managerName.trim() || form.companyName.trim(),
         phone: normalizedPhone,
-        email: form.email,
-        warehouse_city: form.warehouseCity,
+        email: form.email.trim(),
+        warehouse_city: form.warehouseCity.trim(),
         accepted_contract_version: contract.version,
       });
+      if (!mounted.current) return;
       if (!result.success || !result.supplierId) throw new Error('پاسخ ثبت‌نام معتبر نیست.');
+      prepareSupplierEntry({ mobile: normalizedPhone });
       try {
         const sms = await authApi.sendOTP(normalizedPhone);
-        sessionStorage.setItem('supplier:signup-otp', JSON.stringify({
+        if (!mounted.current) return;
+        prepareSupplierEntry({
           mobile: normalizedPhone, until: Date.now() + (sms.expiresIn || 120) * 1000, pending: sms.delivery === 'pending',
-        }));
+        });
         success('ثبت‌نام انجام شد. کد پیامکی را وارد کنید.');
       } catch {
+        if (!mounted.current) return;
         error('حساب ساخته شد. برای ورود، دریافت کد تأیید را بزنید.');
       }
-      openSignIn();
+      setActiveView('supplier_dashboard');
     } catch (cause) {
+      if (!mounted.current) return;
       if (cause instanceof ApiError && cause.body?.code === 'contract_version_changed') {
         setAcceptedContract(null);
         setContractNeedsRefresh(true);
         error('نسخهٔ قرارداد تغییر کرده است. متن تازه را بخوانید و دوباره تأیید کنید.');
         await refreshContract();
       } else if (cause instanceof ApiError && cause.status === 409) {
-        error('این شماره موبایل قبلاً ثبت شده است. وارد شوید یا شمارهٔ دیگری بزنید.');
+        setProblem({ field: 'phone', text: 'این شماره موبایل قبلاً ثبت شده است. اگر تأمین‌کننده‌ای، وارد پنل شو. برای حساب جدید از شمارهٔ دیگری استفاده کن.' });
       } else {
-        error(cause instanceof Error ? cause.message : 'ثبت‌نام انجام نشد.');
+        setProblem({ text: cause instanceof ApiError && cause.status === 429
+          ? 'تعداد درخواست‌ها زیاد است. کمی بعد دوباره تلاش کن.'
+          : 'ثبت‌نام تأیید نشد. اتصال را بررسی کن و دوباره تلاش کن.' });
       }
     } finally {
       submitting.current = false;
@@ -123,96 +123,104 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
     }
   };
 
-  return (
-    <main id="main-content" dir="rtl" tabIndex={-1} className="central-wrap flex-1 space-y-6 py-6 lg:space-y-8 lg:py-10">
-      <PartnerCampaignFrame
-        role="supplier"
-        onBack={onBack}
-        onPrimary={() => document.getElementById('supplier-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-        onSecondary={openSignIn}
-      />
-
-      <section className={panel}>
-        <h2 className="mb-4 text-lg font-black">مراحل همکاری</h2>
-        <ol className="grid gap-3 md:grid-cols-3">
-          {steps.map(([title, copy], index) => (
-            <li key={title} className="flex gap-3 rounded-[var(--shop-radius)] bg-[var(--shop-soft)] p-4">
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white text-sm font-black text-[var(--shop-forest)]" aria-hidden="true">{toPersianDigits(index + 1)}</span>
-              <div><h3 className="text-sm font-bold">{title}</h3><p className="mt-1 text-sm leading-6 text-[var(--shop-muted)]">{copy}</p></div>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
-        <div className="space-y-5">
-          <section className={panel}>
-            <h2 className="mb-4 text-lg font-black">امکانات تأمین‌کنندگان</h2>
-            <ul className="grid gap-3">
-              {benefits.map(benefit => <li key={benefit} className="flex items-center gap-2 text-sm leading-6"><CheckCircle2 size={17} className="shrink-0 text-[var(--shop-forest)]" aria-hidden="true" />{benefit}</li>)}
-            </ul>
-          </section>
-          <section className={panel}>
-            <h2 className="flex items-center gap-2 text-lg font-black"><Package size={20} className="text-[var(--shop-forest)]" aria-hidden="true" /> نمونهٔ محاسبهٔ یک فروش</h2>
-            <p className="mt-2 text-sm leading-6 text-[var(--shop-muted)]">این ارقام نمونه‌اند.</p>
-            <dl className="mt-4 divide-y divide-[var(--shop-line)] text-sm">
-              {example.map(([label, value]) => <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2.5"><dt>{label}</dt><dd className="font-bold tabular-nums">{formatPrice(value)} تومان</dd></div>)}
-            </dl>
-          </section>
-        </div>
-        <section id="supplier-form" tabIndex={-1} className={panel} aria-labelledby="supplier-form-title">
-          <h2 id="supplier-form-title" className="text-xl font-black">ثبت‌نام تأمین‌کننده</h2>
-          <p className="mt-2 text-sm leading-7 text-[var(--shop-muted)]">نام برند و شمارهٔ موبایل را وارد کن. بعد از پذیرش قرارداد، کد ورود به همین شماره پیامک می‌شود.</p>
-          <form onSubmit={submit} className="mt-5 space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              {fields.map(field => (
-                <label key={field.key} className="grid gap-1.5 text-sm font-bold">
-                  {field.label}
-                  <input name={field.key} autoComplete={field.autoComplete} type={field.type} required={'required' in field}
-                    dir={field.type === 'text' ? 'rtl' : 'ltr'} value={form[field.key]}
-                    onChange={event => setForm(current => ({ ...current, [field.key]: event.target.value }))}
-                    className="min-h-12 w-full rounded-xl border border-[var(--shop-line)] bg-[var(--shop-bg)] px-3 text-base font-medium focus:bg-white" />
-                </label>
-              ))}
-            </div>
-            <details ref={contractDetails} className="rounded-xl border border-[var(--shop-line)] bg-[var(--shop-soft)] px-3" hidden={!contractAvailable}>
-              <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-bold">مطالعهٔ قرارداد تأمین‌کننده، نسخهٔ {toPersianDigits(contract.version)} <ChevronDown size={16} aria-hidden="true" /></summary>
-              <p className="pb-4 text-sm leading-7 whitespace-pre-wrap break-words text-[var(--shop-muted)]">{contract.text}</p>
-            </details>
-            {!contractAvailable && <div className="space-y-2">
-              {contractError && <p role="alert" className="text-sm text-rose-800">{contractError}</p>}
-              <button type="button" className="central-button central-button--outline" disabled={readingContract} onClick={() => void refreshContract()}>
-                {readingContract ? 'در حال دریافت متن قرارداد…' : 'دریافت متن قرارداد'}
-              </button>
-            </div>}
-            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm leading-6">
-              <input type="checkbox" required checked={contractAccepted} disabled={loading || !contractAvailable}
-                onChange={event => setAcceptedContract(event.target.checked ? contract : null)} className="size-4 shrink-0 accent-[var(--shop-forest)]" /> قرارداد تأمین‌کننده را مطالعه کرده‌ام و می‌پذیرم.
-            </label>
-            <button type="submit" disabled={loading || !contractAccepted} className="central-button w-full disabled:cursor-not-allowed disabled:opacity-60">
-              {loading ? 'در حال ساخت حساب…' : 'ثبت‌نام و دریافت کد ورود'}
-            </button>
-            <button type="button" disabled={loading} onClick={openSignIn}
-              className="min-h-11 w-full rounded-xl border border-[var(--shop-line)] text-sm font-bold text-[var(--shop-forest)]">
-              ورود به پنل تأمین‌کننده
-            </button>
-          </form>
-        </section>
-      </div>
-
-      <section className={panel}>
-        <h2 className="mb-2 text-lg font-black">پرسش‌های متداول</h2>
-        <div className="divide-y divide-[var(--shop-line)]">
-          {faqs.map(([question, answer]) => (
-            <details key={question} className="group">
-              <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 py-2 text-sm font-bold">
-                {question}<ChevronDown size={17} className="shrink-0 group-open:rotate-180" aria-hidden="true" />
-              </summary>
-              <p className="pb-4 text-sm leading-7 text-[var(--shop-muted)]">{answer}</p>
-            </details>
-          ))}
-        </div>
-      </section>
-    </main>
+  const field = (name: keyof typeof form, label: string, type: string, autoComplete: string, required = false) => (
+    <label key={name} className="grid min-w-0 gap-1.5 text-sm font-bold">
+      {label}
+      <input name={name} autoComplete={autoComplete} type={type} required={required}
+        dir={type === 'text' ? 'rtl' : 'ltr'} value={form[name]}
+        placeholder={type === 'tel' ? '۰۹۱۲۳۴۵۶۷۸۹' : undefined}
+        aria-invalid={problem?.field === name} aria-describedby={problem?.field === name ? 'signup-problem' : undefined}
+        onChange={event => {
+          const value = event.target.value;
+          setForm(current => ({ ...current, [name]: value }));
+          if (problem?.field === name) setProblem(null);
+        }} />
+    </label>
   );
+
+  return <div dir="rtl" className="partner-campaign">
+    <CampaignHeader role="supplier" onBack={onBack} />
+    <main id="main-content" tabIndex={-1}>
+      <section className="partner-cover">
+        <div className="partner-wrap partner-hero partner-hero--role">
+          <div className="partner-copy">
+            <p className="partner-eyebrow">تولیدکنندگان و عمده‌فروشان</p>
+            <h1>کالای تو،<br/><em>در ویترین فروشندگان</em></h1>
+            <p>قیمت عمده و موجودی را تو تعیین کن. بعد از تأیید کالا، فروشندگان سلرشو می‌توانند آن را به فروشگاهشان اضافه کنند.</p>
+          </div>
+          <section id="supplier-form" tabIndex={-1} className="partner-form" aria-labelledby="supplier-form-title">
+            <h2 id="supplier-form-title">{member ? 'حساب تأمین‌کنندهٔ تو' : 'ثبت‌نام تأمین‌کننده'}</h2>
+            {!isSessionReady ? (sessionCheckFailed
+              ? <button className="partner-link" onClick={retrySessionCheck}>بررسی دوبارهٔ حساب</button>
+              : <div role="status" aria-label="بررسی حساب" className="my-4 h-14 animate-pulse rounded-lg bg-[var(--shop-soft)]" />)
+            : currentUser ? <div className="mt-4 grid gap-4">
+              <p>{member ? 'قبلاً ثبت‌نام کرده‌ای. از پنلت کالا اضافه کن و سفارش‌ها را ببین.' :
+                'حساب فعلی دسترسی تأمین‌کننده ندارد. برای ثبت‌نام با یک شمارهٔ جدید یا ورود به حساب تأمین‌کننده باید از این حساب خارج شوی.'}</p>
+              {member ? <button className="partner-cta" onClick={() => setActiveView('supplier_dashboard')}>ورود به پنل تأمین‌کننده <ArrowLeft size={17}/></button>
+                : <button className="partner-cta" onClick={logoutUser}>خروج و ادامه با شمارهٔ دیگر</button>}
+            </div> : <>
+              <p className="mt-1">بعد از ثبت‌نام، کد ورود به همین شماره پیامک می‌شود.</p>
+              <form onSubmit={submit} className="mt-4" aria-busy={loading}>
+                <fieldset disabled={loading} className="min-w-0 space-y-3">
+                  <div className="grid min-w-0 gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
+                    {field('companyName', 'نام شرکت یا برند', 'text', 'organization', true)}
+                    {field('phone', 'شمارهٔ موبایل', 'tel', 'tel-national', true)}
+                  </div>
+                  {problem && <p id="signup-problem" role="alert">{problem.text}</p>}
+                  <details>
+                    <summary>نام مدیر، ایمیل و شهر انبار (اختیاری)<ChevronDown size={16}/></summary>
+                    <div className="grid gap-3 py-2">
+                      {field('managerName', 'نام مدیر', 'text', 'name')}
+                      {field('email', 'ایمیل', 'email', 'email')}
+                      {field('warehouseCity', 'شهر انبار', 'text', 'off')}
+                    </div>
+                  </details>
+                  <details ref={contractDetails} className="rounded-lg bg-[var(--shop-soft)] px-3" hidden={!contractAvailable}>
+                    <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-bold">مطالعهٔ قرارداد تأمین‌کننده، نسخهٔ {toPersianDigits(contract.version)} <ChevronDown size={16} aria-hidden="true" /></summary>
+                    <p tabIndex={0} className="max-h-52 overflow-y-auto pb-4 text-sm leading-7 whitespace-pre-wrap break-words text-[var(--shop-muted)]">{contract.text}</p>
+                  </details>
+                  {!contractAvailable && <div className="space-y-2">
+                    {contractError && <p role="alert" className="text-sm text-rose-800">{contractError}</p>}
+                    <button type="button" className="central-button central-button--outline" disabled={readingContract} onClick={() => void refreshContract()}>
+                      {readingContract ? 'در حال دریافت متن قرارداد…' : 'دریافت متن قرارداد'}
+                    </button>
+                  </div>}
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm leading-6">
+                    <input type="checkbox" required checked={contractAccepted} disabled={loading || !contractAvailable}
+                      onChange={event => setAcceptedContract(event.target.checked ? contract : null)} className="size-4 shrink-0 accent-[var(--shop-forest)]" /> قرارداد تأمین‌کننده را مطالعه کرده‌ام و می‌پذیرم.
+                  </label>
+                  <button type="submit" disabled={loading || !contractAccepted} className="partner-cta w-full">
+                    {loading ? 'در حال ثبت‌نام…' : 'ثبت‌نام و دریافت کد ورود'}<ArrowLeft size={17}/>
+                  </button>
+                  <button type="button" onClick={openSignIn} className="partner-link">ورود به پنل تأمین‌کننده</button>
+                </fieldset>
+              </form>
+            </>}
+          </section>
+        </div>
+      </section>
+      <div className="partner-wrap">
+        <section className="partner-block">
+          <h2>از معرفی کالا تا تسویه</h2>
+          <CampaignSteps role="supplier" />
+        </section>
+        <section className="partner-block partner-economics">
+          <div>
+            <h2>قیمت نهایی چطور تعیین می‌شود؟</h2>
+            <p className="mt-3">تو قیمت عمده را تعیین می‌کنی. فروشنده روی قیمت پایه سود می‌گذارد و ممکن است قیمت یک کالا در ویترین‌های مختلف متفاوت باشد.</p>
+          </div>
+          <dl>
+            <div><dt>قیمت عمده</dt><dd>مبلغی که برای هر مدل ثبت می‌کنی</dd></div>
+            <div><dt>قیمت پایه</dt><dd>قیمت عمده به‌علاوهٔ سهم پلتفرم</dd></div>
+            <div><dt>قیمت فروش پیش از تخفیف</dt><dd>قیمت پایه به‌علاوهٔ سود فروشنده</dd></div>
+          </dl>
+        </section>
+        <PartnerQuestions questions={faqs} />
+      </div>
+    </main>
+    <footer className="partner-foot"><div className="partner-wrap">
+      <a href="#supplier-form">{member ? 'حساب تأمین‌کننده' : 'شروع همکاری'} <ArrowLeft size={17}/></a>
+      <a href={partnerLink('/become-seller', location.search)}>می‌خواهم فروشگاه بسازم</a>
+    </div></footer>
+  </div>;
 };

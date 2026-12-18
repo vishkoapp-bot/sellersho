@@ -98,6 +98,7 @@ export const AuthModal: React.FC<Props> = ({
   };
 
   const handleResendOtp = async () => {
+    if (isLoading || timer > 0) return;
     const cleanMobile = normalizeIranianMobile(mobile);
     if (!isMockMode()) {
       setIsLoading(true);
@@ -121,6 +122,7 @@ export const AuthModal: React.FC<Props> = ({
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading || timer <= 0) return;
     if (!otp.trim()) {
       error('لطفاً کد یکبارمصرف را وارد کنید.');
       return;
@@ -215,15 +217,15 @@ export const AuthModal: React.FC<Props> = ({
       >
         <div className="flex items-center justify-between border-b border-slate-100 pb-2">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-brand-soft text-brand-deep flex items-center justify-center">
+            <div className="w-8 h-8 shrink-0 rounded-xl bg-brand-soft text-brand-deep flex items-center justify-center">
               {step === 'phone' ? <Phone className="w-4 h-4"  strokeWidth={1.5}/> : <KeyRound className="w-4 h-4"  strokeWidth={1.5}/>}
             </div>
             <div>
               <h3 id={titleId} className="auth-dialog-heading text-xs font-bold text-slate-900">{roleTitle}</h3>
-              <span className="auth-dialog-caption text-xs text-slate-600 block">{step === 'phone' ? 'ورود با کد پیامکی' : 'کد پیامک‌شده را وارد کنید.'}</span>
+              <span className="auth-dialog-caption text-xs text-slate-600 block">{step === 'phone' ? 'ورود با کد پیامکی' : <>کد پیامک‌شده به <bdi dir="ltr">{toPersianDigits(normalizeIranianMobile(mobile))}</bdi> را وارد کنید.</>}</span>
             </div>
           </div>
-          <button onClick={onClose} aria-label="بستن" className="w-11 h-11 rounded-lg text-slate-400 hover:bg-slate-100 flex items-center justify-center">
+          <button onClick={onClose} aria-label="بستن" className="w-11 h-11 shrink-0 rounded-lg text-slate-400 hover:bg-slate-100 flex items-center justify-center">
             <X className="w-4 h-4"  strokeWidth={1.5}/>
           </button>
         </div>
@@ -263,6 +265,7 @@ export const AuthModal: React.FC<Props> = ({
                 <label htmlFor={fieldId} className="font-bold text-slate-700">کد ۴ رقمی</label>
                 <button
                   type="button"
+                  disabled={isLoading}
                   onClick={() => { setOtp(''); setStep('phone'); }}
                   className="min-h-11 text-brand-deep text-xs font-bold hover:underline px-1"
                 >

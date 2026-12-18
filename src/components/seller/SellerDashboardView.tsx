@@ -245,7 +245,8 @@ export function SellerDashboardView({ onBackToCustomerSite, onOpenStorefront }: 
             </details>
           </>}
           {activeTab === 'store-setup' && <SellerStoreSetupTab />}
-          {activeTab === 'catalog' && <SellerCatalogTab key={workFilter ?? 'all'} initialWorkFilter={workFilter === 'attention' ? 'attention' : undefined} />}
+          {activeTab === 'catalog' && <SellerCatalogTab key={workFilter ?? 'all'} initialWorkFilter={workFilter === 'attention' ? 'attention' : undefined}
+            onOpenPricing={() => navigate('pricing')} onOpenStorefront={onOpenStorefront} />}
           {activeTab === 'pricing' && <SellerPricingTab onOpenCatalog={() => navigate('catalog')} />}
           {activeTab === 'orders' && <SellerOrdersTab key={workFilter ?? 'all'} initialWorkFilter={workFilter === 'follow-up' ? 'follow-up' : undefined} onNavigateTab={navigate} onOpenStorefront={onOpenStorefront} />}
           {activeTab === 'returns' && <SellerReturnsTab />}

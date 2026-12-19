@@ -3,6 +3,8 @@
  * Direct integration with Go Backend Core on /api/v1 (Port 8080 via Vite Proxy)
  */
 
+import { withRequestDeadline } from './requestDeadline';
+
 export class ApiError extends Error {
   public status: number;
   public body: any;
@@ -15,11 +17,16 @@ export class ApiError extends Error {
   }
 }
 
+const panelAccessDenied = 'این شماره به این پنل دسترسی ندارد. شمارهٔ دیگری وارد کنید.';
+
 export const API_ERROR_MESSAGE_FA: Record<string, string> = {
   'Resource does not belong to your supplier': 'دسترسی به این مورد ممکن نیست.',
   'Shipment is not ready for shipping': 'این سفارش آماده ارسال نیست.',
   'Order cannot be cancelled': 'این سفارش در وضعیت فعلی قابل لغو نیست.',
   'Unauthorized': 'نشست شما تمام شده؛ دوباره وارد شوید.',
+  'Requested role must already be provisioned': panelAccessDenied,
+  'Requested role is not an active capability': panelAccessDenied,
+  'Account is disabled': 'این حساب غیرفعال است. برای پیگیری با پشتیبانی تماس بگیرید.',
   'Supplier profile not found': 'پروفایل تأمین‌کننده پیدا نشد.',
   'Supplier scope required': 'دسترسی تأمین‌کننده برقرار نیست.',
   'Discount code is invalid or expired': 'کد تخفیف نامعتبر یا منقضی شده است.',
@@ -115,7 +122,12 @@ export async function apiRequest<T>(
   endpoint: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const { auth = false, authToken, headers = {}, timeout = DEFAULT_TIMEOUT_MS, responseType, ...rest } = options;
+  const { timeout = DEFAULT_TIMEOUT_MS, signal, ...request } = options;
+  return withRequestDeadline(timeout, signal, deadline => dispatchRequest<T>(endpoint, request, deadline));
+}
+
+async function dispatchRequest<T>(endpoint: string, options: RequestOptions, signal: AbortSignal): Promise<T> {
+  const { auth = false, authToken, headers = {}, responseType, ...rest } = options;
 
   const reqHeaders: Record<string, string> = {
     ...(rest.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
@@ -139,7 +151,7 @@ export async function apiRequest<T>(
     response = await fetch(url, {
       ...rest,
       headers: reqHeaders,
-      signal: rest.signal ? AbortSignal.any([rest.signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
+      signal,
     });
   } catch (err: any) {
     if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {

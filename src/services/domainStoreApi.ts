@@ -1,3 +1,5 @@
+import { withRequestDeadline } from './requestDeadline';
+
 /**
  * Resolves the storefront that owns the current custom domain.
  *
@@ -10,9 +12,9 @@ export type DomainStoreResolution = { slug: string } | null;
 
 const LOOKUP_TIMEOUT_MS = 4_000;
 
-async function lookupDomainStore(): Promise<DomainStoreResolution> {
+async function lookupDomainStore(signal: AbortSignal): Promise<DomainStoreResolution> {
   const response = await fetch('/api/v1/domain-store', {
-    signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+    signal,
     headers: { Accept: 'application/json' },
   });
 
@@ -31,9 +33,10 @@ async function lookupDomainStore(): Promise<DomainStoreResolution> {
  * retry a confirmed 404: that is the expected answer for a platform domain.
  */
 export async function resolveDomainStore(): Promise<DomainStoreResolution> {
+  const lookup = () => withRequestDeadline(LOOKUP_TIMEOUT_MS, null, lookupDomainStore);
   try {
-    return await lookupDomainStore();
+    return await lookup();
   } catch {
-    return await lookupDomainStore();
+    return await lookup();
   }
 }

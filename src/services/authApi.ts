@@ -9,7 +9,7 @@ export interface OTPSendResponse {
   delivery?: 'sent' | 'pending';
 }
 
-export const pendingOtpNotice = 'اگر پیامک را دریافت کرده‌اید، همان کد را وارد کنید.';
+export const pendingOtpNotice = 'وضعیت ارسال مشخص نیست. اگر پیامک را دریافت کرده‌اید، همان کد را وارد کنید.';
 
 export interface UserSummary {
   id: string;
@@ -36,6 +36,8 @@ export interface UserClaims {
 export const authApi = {
   sendOTP: async (mobile: string): Promise<OTPSendResponse> => {
     const normalizedMobile = normalizeIranianMobile(mobile);
+    const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+    const startedOffline = offline();
     const pending = (expiresIn = 120): OTPSendResponse => ({
       success: true, mobile: normalizedMobile, expiresIn, delivery: 'pending', message: pendingOtpNotice,
     });
@@ -50,6 +52,9 @@ export const authApi = {
       if (cause.status === 429 && cause.body?.code === 'otp_resend_cooldown' && Number.isInteger(cause.body.expiresIn) && cause.body.expiresIn > 0) {
         return pending(cause.body.expiresIn);
       }
+      // A stale connectivity flag alone must not block a working request. If
+      // the connection dropped mid-send, keep verification available below.
+      if (cause.status === 0 && startedOffline && offline()) throw cause;
       // A proxy timeout or lost browser response can happen after delivery.
       // Let the user verify any received code without sending another SMS.
       if (cause.status === 0 || cause.status === 504 || (cause.status === 502 && cause.body?.code !== 'otp_delivery_failed')) {

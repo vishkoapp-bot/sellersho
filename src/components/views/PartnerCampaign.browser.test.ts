@@ -290,6 +290,8 @@ test('a failed supplier SMS can be retried without registering twice', () =>
     await page.waitForSelector('#supplier-sign-in-mobile');
     assert.equal(await page.$eval('#supplier-sign-in-mobile', node => (node as HTMLInputElement).value), '09123456789');
     assert.equal(await page.$('#supplier-sign-in-otp'), null);
+    assert.match(await page.$eval('form:has(#supplier-sign-in-mobile)', e => e.innerText), /حساب.*ثبت شد[\s\S]*پیامک/);
+    assert.ok(!await page.$('a[href="/become-supplier#supplier-form"]'), 'a newly registered supplier needs an SMS retry, not another signup');
     await page.click('form:has(#supplier-sign-in-mobile) button[type="submit"]');
     await page.waitForSelector('#supplier-sign-in-otp');
     await checkIndependentEntry(page);

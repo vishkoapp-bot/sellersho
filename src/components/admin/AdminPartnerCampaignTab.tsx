@@ -120,8 +120,8 @@ export function AdminPartnerCampaignTab() {
         <dl className="mt-2 divide-y divide-brand-border">
           {([['دراپ‌شیپر',settings.sellerRemaining,settings.sellerUnits],['تأمین‌کننده',settings.supplierRemaining,settings.supplierUnits]] as const).map(([role, left, cost]) =>
             <div className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm" key={role}>
-              <dt>{role}<span className="mt-1 block text-xs text-slate-600">هر ثبت‌نام {toPersianDigits(cost)} واحد</span></dt>
-              <dd className="font-bold tabular-nums">{formatPrice(left)} واحد</dd>
+              <dt>{role}<span className="mt-1 block text-xs text-slate-600">کاهش به ازای هر ثبت‌نام {toPersianDigits(cost)}</span></dt>
+              <dd className="font-bold tabular-nums">{formatPrice(left)}</dd>
             </div>)}
         </dl>
         <p className="text-xs leading-6 text-slate-600">این اعداد فقط برای نمایش ظرفیت کمپین هستند. پایان مهلت یا صفر شدن ظرفیت، ثبت‌نام عادی سایت را متوقف نمی‌کند.</p>

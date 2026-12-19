@@ -137,10 +137,11 @@ test('weighted availability, end date and FAQ stay legible on a phone and after 
     assert.equal(await page.$('.campaign-numbers'), null);
     await page.tap('.campaign-message button');
     await page.waitForSelector('.campaign-numbers dd');
-    assert.deepEqual(await page.$$eval('.campaign-numbers dd', els => els.map(el => el.textContent)), ['۴۹٬۹۶۵ واحد','۹٬۸۶۵ واحد','۱۰ روز']);
+    assert.deepEqual(await page.$$eval('.campaign-numbers dd', els => els.map(el => el.textContent)), ['۴۹٬۹۶۵','۹٬۸۶۵','۱۰ روز']);
     await page.tap('.campaign-explainer');
-    await waitText(page, '۳۵ واحد');
-    await waitText(page, '۱۳۵ واحد');
+    const rules = await page.$eval('#campaign-rules', el => el.textContent ?? '');
+    assert.match(rules, /دراپ‌شیپر.*۳۵.*تأمین‌کننده.*۱۳۵/);
+    assert.doesNotMatch(rules, /واحد|[۰-۹0-9]\s*نفر/);
     for (const width of [320,390,768,1280]) {
       await page.setViewport({width, height: 760});
       await layout(page, 'progress-' + width);
@@ -154,7 +155,7 @@ test('weighted availability, end date and FAQ stay legible on a phone and after 
     await waitText(page,'کار تو معرفی کالا و جذب مشتری است');
     const empty = await page.openFixture('/join?launch=empty', 390);
     await empty.waitForSelector('.campaign-numbers dd');
-    assert.equal(await empty.$eval('.campaign-numbers dd', count => count.textContent), '۰ واحد');
+    assert.equal(await empty.$eval('.campaign-numbers dd', count => count.textContent), '۰');
     assert.ok(await empty.$('.partner-actions a[href="/become-seller#start"]'));
     const ended = await page.openFixture('/join?launch=ended', 390);
     await waitText(ended, 'مهلت این دوره از کمپین به پایان رسید');
@@ -166,6 +167,7 @@ test('only super admin can edit days, bad inputs and stale updates cannot overwr
     const input = '#launch-duration';
     const submit = '#admin-main form button[type="submit"]';
     await page.waitForSelector(input);
+    assert.deepEqual(await page.$$eval('[aria-label="ظرفیت کمپین"] dd', els => els.map(el => el.textContent)), ['۴۹٬۹۶۵','۹٬۸۶۵']);
     await layout(page, 'launch-admin');
     const campaign = await page.openFixture('/join?campaign-signup&campaign-home', 360);
     await waitText(campaign, '۱۰ روز');
@@ -189,7 +191,7 @@ test('only super admin can edit days, bad inputs and stale updates cannot overwr
     await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#launch-duration')?.value === '۱۴');
     await campaign.bringToFront();
     await waitText(campaign, '۱۴ روز');
-    assert.equal(await campaign.$eval('.campaign-numbers dd', count => count.textContent), '۴۹٬۹۶۵ واحد');
+    assert.equal(await campaign.$eval('.campaign-numbers dd', count => count.textContent), '۴۹٬۹۶۵');
     const late = await page.openFixture(admin + '&launch=late', 360);
     await fillInput(late, input, '۵');
     await late.waitForSelector(submit + ':disabled');

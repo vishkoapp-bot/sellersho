@@ -59,11 +59,11 @@ export function CampaignProgress() {
           aria-controls="campaign-rules" onClick={() => setExpanded(open => !open)}>
           ظرفیت باقی‌مانده <Info size={16} aria-hidden="true"/>
         </button>
-        <p id="campaign-rules" hidden={!expanded}>با ثبت‌نام هر دراپ‌شیپر {number.format(data.sellerUnits)} واحد و هر تأمین‌کننده {number.format(data.supplierUnits)} واحد از ظرفیت همان گروه کم می‌شود.
-            {' '}هر نفر در هر گروه فقط یک بار محاسبه می‌شود. مهلت کمپین تا پایان {campaignEndDate(data)} به وقت تهران است.</p>
+        <p id="campaign-rules" hidden={!expanded}>هر ثبت‌نام دراپ‌شیپر {number.format(data.sellerUnits)} و هر ثبت‌نام تأمین‌کننده {number.format(data.supplierUnits)} از ظرفیت همان گروه کم می‌کند.
+            {' '}ثبت‌نام تکراری در یک گروه، ظرفیت را تغییر نمی‌دهد. مهلت کمپین تا پایان {campaignEndDate(data)} به وقت تهران است.</p>
         <dl className="campaign-numbers">
-          <div><dt>دراپ‌شیپر</dt><dd>{number.format(data.sellerRemaining)} <small>واحد</small></dd></div>
-          <div><dt>تأمین‌کننده</dt><dd>{number.format(data.supplierRemaining)} <small>واحد</small></dd></div>
+          <div><dt>دراپ‌شیپر</dt><dd>{number.format(data.sellerRemaining)}</dd></div>
+          <div><dt>تأمین‌کننده</dt><dd>{number.format(data.supplierRemaining)}</dd></div>
           <div><dt>تا پایان کمپین</dt><dd>{number.format(data.daysRemaining)} <small>روز</small></dd></div>
         </dl>
       </>}

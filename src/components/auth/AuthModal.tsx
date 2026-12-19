@@ -6,7 +6,9 @@ import { toPersianDigits } from '../../utils/formatters';
 import { Phone, KeyRound, X, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { authApi, pendingOtpNotice } from '../../services/authApi';
-import { isMockMode } from '../../services/apiClient';
+import { loginOtpInput, otpSendError } from './loginOtpForm';
+import { LoginOtpTimer, useLoginOtpTimer } from './LoginOtpTimer';
+import { ApiError, isMockMode } from '../../services/apiClient';
 import { adminRolesForCapabilities, useAuth } from '../../context/AuthContext';
 import { useStoreManager } from '../../context/StoreContext';
 import { storeApi } from '../../services/storeApi';
@@ -39,7 +41,8 @@ export const AuthModal: React.FC<Props> = ({
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [mobile, setMobile] = useState('');
   const [otp, setOtp] = useState('');
-  const [timer, setTimer] = useState(120);
+  const timer = useLoginOtpTimer();
+  const [sendError, setSendError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [deliveryPending, setDeliveryPending] = useState(false);
 
@@ -53,19 +56,11 @@ export const AuthModal: React.FC<Props> = ({
     return () => { style.overflow = overflow; style.paddingRight = paddingRight; };
   }, [isOpen]);
 
-  useEffect(() => {
-    let interval: any;
-    if (step === 'otp' && timer > 0) {
-      interval = setInterval(() => setTimer((t) => t - 1), 1000);
-    }
-    return () => clearInterval(interval);
-  }, [step, timer]);
-
   if (!isOpen) return null;
 
-  const handleSendOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isLoading) return;
+  const sendCode = async () => {
+    if (isLoading || (step === 'otp' && timer.retryIn > 0)) return;
+    setSendError('');
     if (!mobile.trim()) {
       error('شماره موبایل را وارد کنید.');
       return;
@@ -81,48 +76,27 @@ export const AuthModal: React.FC<Props> = ({
       try {
         const res = await authApi.sendOTP(cleanMobile);
         setStep('otp');
-        setTimer(res.expiresIn || 120);
+        timer.start(res.expiresIn);
+        setOtp('');
         setDeliveryPending(res.delivery === 'pending');
         if (res.delivery !== 'pending') success(`کد یکبارمصرف به شماره ${toPersianDigits(cleanMobile)} پیامک شد.`);
-      } catch (err: any) {
-        error(err.message || 'خطا در ارسال کد تایید');
+      } catch (cause) {
+        setSendError(otpSendError(cause));
       } finally {
         setIsLoading(false);
       }
     } else {
       setStep('otp');
-      setTimer(120);
+      timer.start();
       setOtp('1234');
       success(`کد آزمایشی ۴ رقمی (۱۲۳۴) است؛ در حالت نمایشی پیامکی ارسال نمی‌شود.`);
     }
   };
 
-  const handleResendOtp = async () => {
-    if (isLoading || timer > 0) return;
-    const cleanMobile = normalizeIranianMobile(mobile);
-    if (!isMockMode()) {
-      setIsLoading(true);
-      try {
-        const res = await authApi.sendOTP(cleanMobile);
-        setTimer(res.expiresIn || 120);
-        setOtp('');
-        setDeliveryPending(res.delivery === 'pending');
-        if (res.delivery !== 'pending') success(`کد یکبارمصرف جدید به شماره ${toPersianDigits(cleanMobile)} پیامک شد.`);
-      } catch (err: any) {
-        error(err.message || 'خطا در ارسال مجدد کد');
-      } finally {
-        setIsLoading(false);
-      }
-    } else {
-      setTimer(120);
-      setOtp('');
-      success(`کد آزمایشی همان ۱۲۳۴ است؛ در حالت نمایشی پیامکی ارسال نمی‌شود.`);
-    }
-  };
-
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isLoading || timer <= 0) return;
+    if (isLoading || timer.expired()) return;
+    setSendError('');
     if (!otp.trim()) {
       error('لطفاً کد یکبارمصرف را وارد کنید.');
       return;
@@ -168,7 +142,14 @@ export const AuthModal: React.FC<Props> = ({
         setStep('phone');
         setOtp('');
       } catch (err: any) {
-        error(err.message || 'کد یکبارمصرف نادرست یا منقضی شده است.');
+        if (err instanceof ApiError && err.status === 403) {
+          timer.clear();
+          setOtp('');
+          setStep('phone');
+          setSendError(err.message);
+        } else {
+          error(err.message || 'کد یکبارمصرف نادرست یا منقضی شده است.');
+        }
       } finally {
         setIsLoading(false);
       }
@@ -222,7 +203,7 @@ export const AuthModal: React.FC<Props> = ({
             </div>
             <div>
               <h3 id={titleId} className="auth-dialog-heading text-xs font-bold text-slate-900">{roleTitle}</h3>
-              <span className="auth-dialog-caption text-xs text-slate-600 block">{step === 'phone' ? 'ورود با کد پیامکی' : <>کد پیامک‌شده به <bdi dir="ltr">{toPersianDigits(normalizeIranianMobile(mobile))}</bdi> را وارد کنید.</>}</span>
+              <span className="auth-dialog-caption text-xs text-slate-600 block">{step === 'phone' ? 'ورود با کد پیامکی' : <>تأیید شمارهٔ <bdi dir="ltr">{toPersianDigits(normalizeIranianMobile(mobile))}</bdi></>}</span>
             </div>
           </div>
           <button onClick={onClose} aria-label="بستن" className="w-11 h-11 shrink-0 rounded-lg text-slate-400 hover:bg-slate-100 flex items-center justify-center">
@@ -230,8 +211,9 @@ export const AuthModal: React.FC<Props> = ({
           </button>
         </div>
 
+        {sendError && <p role="alert" className="text-sm leading-6 text-rose-800">{sendError}</p>}
         {step === 'phone' ? (
-          <form onSubmit={handleSendOtp} className="space-y-3">
+          <form onSubmit={event => { event.preventDefault(); void sendCode(); }} className="space-y-3">
             <div>
               <label htmlFor={fieldId} className="text-xs font-bold text-slate-700 block mb-1">شماره موبایل</label>
               <input
@@ -241,7 +223,7 @@ export const AuthModal: React.FC<Props> = ({
                 type="tel"
                 placeholder="۰۹۱۲۳۴۵۶۷۸۹"
                 value={mobile}
-                onChange={(e) => setMobile(e.target.value)}
+                onChange={(e) => { setMobile(e.target.value); setSendError(''); }}
                 className="w-full text-base p-2.5 rounded-xl bg-slate-50 border border-slate-200 tracking-wider focus:outline-hidden focus:border-brand focus:ring-2 focus:ring-brand/20"
                 dir="ltr"
                 autoFocus
@@ -266,47 +248,30 @@ export const AuthModal: React.FC<Props> = ({
                 <button
                   type="button"
                   disabled={isLoading}
-                  onClick={() => { setOtp(''); setStep('phone'); }}
+                  onClick={() => { setOtp(''); setSendError(''); timer.clear(); setStep('phone'); }}
                   className="min-h-11 text-brand-deep text-xs font-bold hover:underline px-1"
                 >
                   ویرایش شماره
                 </button>
               </div>
               <input
-                type="text"
+                {...loginOtpInput(setOtp)}
                 id={fieldId}
                 name="one-time-code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
                 aria-describedby={otpValidityId}
-                maxLength={4}
                 placeholder="• • • •"
                 value={otp}
-                onChange={(e) => setOtp(e.target.value.replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632)).replace(/\D/g, '').slice(0, 4))}
                 className="w-full text-center text-lg tracking-widest p-2 rounded-xl bg-slate-50 border border-slate-200 focus:outline-hidden focus:border-brand focus:ring-2 focus:ring-brand/20"
-                dir="ltr"
                 autoFocus
-                disabled={isLoading}
+                disabled={isLoading || !timer.remaining}
               />
-              {timer > 0 ? (
-                <p id={otpValidityId} role="timer" className="mt-2 flex justify-end gap-2 text-xs text-slate-600">
-                  <span>اعتبار کد</span>
-                  <bdi dir="ltr" className="font-bold tabular-nums">
-                    {toPersianDigits(Math.floor(timer / 60))}:{toPersianDigits(String(timer % 60).padStart(2, '0'))}
-                  </bdi>
-                </p>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-x-2 mt-1.5">
-                  <span id={otpValidityId} role="status" className="text-xs text-rose-700 font-bold">کد منقضی شد.</span>
-                  <button type="button" onClick={handleResendOtp} disabled={isLoading} className="min-h-11 text-xs text-brand-deep font-bold hover:underline focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">
-                    ارسال مجدد کد
-                  </button>
-                </div>
-              )}
+              <div className="mt-1 text-slate-700">
+                <LoginOtpTimer id={otpValidityId} timer={timer} busy={isLoading} onResend={sendCode} />
+              </div>
             </div>
             <button
               type="submit"
-              disabled={isLoading}
+              disabled={isLoading || !timer.remaining}
               className="w-full py-3.5 bg-brand hover:bg-brand-deep disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5"
             >
               <span>{isLoading ? 'در حال بررسی…' : 'تأیید و ورود'}</span>

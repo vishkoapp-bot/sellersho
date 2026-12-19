@@ -1,5 +1,6 @@
 ﻿import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { ApiError } from '../../services/apiClient';
 import { authApi } from '../../services/authApi';
 import { PartnerSignIn } from '../auth/PartnerSignIn';
 import { clearSupplierEntry, readSupplierEntry } from '../auth/supplierEntry';
@@ -22,7 +23,7 @@ export function SupplierAuthGuard({ onBackToCustomerSite, children }: {
       // AuthContext loads the verified supplier profile once and handles retry.
       await authenticate(async () => {
         const response = await authApi.verifyOTP(mobile, code, 'supplier');
-        if (!response.user.capabilities?.includes('supplier')) throw new Error('این شماره مجوز پنل تأمین‌کننده را ندارد.');
+        if (!response.user.capabilities?.includes('supplier')) throw new ApiError(403, 'این شماره مجوز پنل تأمین‌کننده را ندارد.');
         return response;
       });
     } catch (reason) {

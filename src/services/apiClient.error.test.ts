@@ -2,6 +2,13 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { apiRequest, ApiError, toUserFacingErrorMessage } from './apiClient';
 
+test('a verified phone without panel access gets a specific message instead of a retry prompt', () => {
+  for (const error of ['Requested role must already be provisioned', 'Requested role is not an active capability']) {
+    assert.match(toUserFacingErrorMessage(JSON.stringify({ error }), 403), /به این پنل دسترسی ندارد/);
+  }
+  assert.match(toUserFacingErrorMessage({ error: 'Account is disabled' }, 403), /غیرفعال/);
+});
+
 function stubFetch(status: number, contentType: string, body: string) {
   return mock.method(globalThis, 'fetch', async () => new Response(body, {
     status,

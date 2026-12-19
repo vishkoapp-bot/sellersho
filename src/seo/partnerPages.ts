@@ -18,7 +18,9 @@ export const partnerPages = [
   },
 ] as const;
 
-export const sellerJourneyArt = '/storefront/campaigns/seller-journey-v1.webp';
+// The HTML preload and the SVG consumer share one immutable resource, even
+// when the route script arrives after the image has finished downloading.
+export const sellerJourneyArt = '/assets/seller-journey-4e4a57e27e0864ff.webp';
 
 export const partnerArt = {
   src: '/storefront/campaigns/partners-shop-1536.webp',

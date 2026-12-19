@@ -1,10 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { partnerDocuments } from '../../scripts/partner-documents';
 import { headForView } from './seo';
 import { partnerPages, partnerArt, sellerJourneyArt } from './partnerPages';
 import { earlyPartnerLink, partnerLink } from '../utils/partnerLinks';
+
+test('the immutable campaign texture changes its URL whenever the artwork changes', () => {
+  const bytes = readFileSync(new URL('../../public' + sellerJourneyArt, import.meta.url));
+  const version = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+  assert.equal(sellerJourneyArt, '/assets/seller-journey-' + version + '.webp');
+});
 
 test('social previews describe each recruitment path and never rewrite the neutral storefront shell', () => {
   const index = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');

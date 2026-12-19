@@ -20,10 +20,8 @@ export function partnerDocuments(index: string, hints: (path: string) => string[
       `<meta data-partner-preview property="og:image:alt" content="${escape(partnerArt.alt)}">`,
       `<meta data-partner-preview name="twitter:image" content="${image}">`,
     ];
-    if (path === 'become-seller') {
+    if (path === 'become-seller' || path === 'join') {
       tags.push(`<link data-partner-preview rel="preload" as="image" fetchpriority="high" href="${sellerJourneyArt}">`);
-    } else if (path === 'join') {
-      tags.push(`<link data-partner-preview rel="preload" as="image" fetchpriority="high" imagesrcset="${partnerArt.srcSet}" imagesizes="${partnerArt.sizes}">`);
     }
     tags.push(...hints(path));
     let source = index.replace(/<title>[^<]*<\/title>/, () => `<title>${escape(title)}</title>`)
@@ -31,11 +29,9 @@ export function partnerDocuments(index: string, hints: (path: string) => string[
         (_, prefix, name) => prefix + escape(name.endsWith('title') ? title : description))
       .replace('</head>', () => tags.join('\n    ') + '\n  </head>');
     if (path === 'join') {
-      // Match the public boundary in App. React adds its own image hint
-      // before the markup; the responsive one in <head> already covers it.
+      // Match the public boundary in App. The inline SVG also works before hydration.
       const content = renderToString(createElement('div', { className: 'central-site' },
-        createElement(Suspense, { fallback: null }, createElement(JoinContent, {}))))
-        .replace(/^<link rel="preload" as="image"[^>]*>/, '');
+        createElement(Suspense, { fallback: null }, createElement(JoinContent, {}))));
       source = source.replace('<div id="root"></div>', () => `<div id="root" data-partner-join>${content}</div>`);
     }
     return { fileName: `campaign-${path}.html`, source };

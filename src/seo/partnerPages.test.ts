@@ -18,15 +18,19 @@ test('social previews describe each recruitment path and never rewrite the neutr
     assert.ok(html.includes('name="twitter:description" content="' + description + '"'));
     assert.ok(html.includes('rel="canonical" href="https://sellersho.com/' + path + '"'));
     assert.ok(html.includes('property="og:image" content="https://sellersho.com/storefront/campaigns/partners-share.jpg"'));
-    assert.equal(html.includes(partnerArt.srcSet), path === 'join');
-    assert.equal(html.includes(sellerJourneyArt), path === 'become-seller');
+    assert.ok(!html.includes(partnerArt.srcSet));
+    assert.equal(html.includes(sellerJourneyArt), path === 'become-seller' || path === 'join');
     if (path === 'join') {
       const body = html.split('</head>')[1];
       assert.match(body, /id="root" data-partner-join/);
-      assert.equal(body.match(/<h1>/g)?.length, 1);
+      assert.equal(body.match(/<h1\b/g)?.length, 1);
+      assert.ok(body.includes('aria-label="آینده کسب و کار خودت رو بساز"'));
+      assert.ok(body.includes('class="partner-fork"'));
       assert.ok(body.includes('href="/become-seller#start"'));
       assert.ok(body.includes('href="/become-supplier#supplier-form"'));
-      assert.ok(body.includes('src="/storefront/campaigns/partners-shop-1536.webp"'));
+      assert.ok(body.includes('class="seller-journey-stage"'));
+      assert.ok(body.includes('href="' + sellerJourneyArt + '"'));
+      assert.ok(!body.includes(partnerArt.src));
       assert.equal(html.match(/as="image"/g)?.length, 1);
       assert.ok(!body.includes('type="tel"'));
     } else assert.equal(html.split('</head>')[1], index.split('</head>')[1]);

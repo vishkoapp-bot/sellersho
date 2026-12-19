@@ -17,6 +17,7 @@ export function batch8Browser({
   entryPoint = 'scripts/fixtures/catalog/composed.provider.tsx',
   extraStyles = [] as string[],
   extraWebp = [] as string[],
+  motion = undefined as 'reduce' | 'no-preference' | undefined,
   secureOrigin = false,
 } = {}) {
   let browser: Browser;
@@ -91,6 +92,11 @@ export function batch8Browser({
     const openPage = async (targetRoute: string, targetWidth: number): Promise<FixturePage> => {
       const page = await context.newPage();
       await page.setViewport({ width: targetWidth, height: 760 });
+      if (motion) {
+        // Autoplay depends on both the active tab and the OS preference.
+        await page.bringToFront();
+        await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: motion }]);
+      }
       page.setDefaultTimeout(30000);
       page.on('pageerror', error => process.stderr.write(`Browser fixture error: ${String(error)}\n`));
       await page.setRequestInterception(true);

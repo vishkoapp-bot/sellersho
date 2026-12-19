@@ -111,6 +111,8 @@
   align-items: center;
   gap: 12px;
 }
+.seller-journey-nav:has(button:disabled) { visibility: hidden; }
+@media (scripting: none) { .seller-journey-nav { display: none; } }
 .seller-journey-nav button {
   position: relative;
   min-height: 44px;
@@ -172,6 +174,7 @@
 .seller-intro { container-type: inline-size; }
 .partner-copy.seller-intro h1 {
   font-size: min(10cqi, 3.65rem);
+  line-height: 1.5;
   white-space: nowrap;
   padding-block-start: 1.24em;
 }

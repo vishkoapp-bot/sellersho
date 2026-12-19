@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, type ReactNode } from 'react';
 import { ArrowLeft, ChevronDown, PackageOpen, ShoppingBag, Store } from 'lucide-react';
-import { partnerArt } from '../../seo/partnerPages';
 import { CENTRAL_SHOP_PATH } from '../../utils/platformHost';
 import { partnerLink } from '../../utils/partnerLinks';
+import { SellerJourney } from './SellerJourney';
 
 type Role = 'seller' | 'supplier';
 const paths = {
@@ -67,8 +67,17 @@ export function CampaignHeader({ role, onBack }: { role?: Role; onBack?: () => v
   </header>;
 }
 
-export function CampaignImage() {
-  return <img className="partner-art" {...partnerArt} width="1536" height="1024" fetchPriority="high" />;
+export function CampaignHeadline() {
+  return <h1 aria-label="آینده کسب و کار خودت رو بساز">
+    آینده{' '}
+    <span className="partner-fork">
+      <span>کسب و کار</span>
+      <svg viewBox="0 0 72 76" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" aria-hidden="true">
+        <path d="M36 73Q36 24 68 4M36 73Q32 17 4 12"/>
+      </svg>
+    </span>{' '}
+    خودت رو بساز
+  </h1>;
 }
 
 export function CampaignSteps({ role, action }: { role: Role; action?: ReactNode }) {
@@ -103,9 +112,8 @@ export function JoinContent({ roles = [], search = '' }: { roles?: readonly stri
     <main id="main-content" tabIndex={-1}>
       <section className="partner-cover">
         <div className="partner-wrap partner-hero">
-          <div className="partner-copy">
-            <p className="partner-eyebrow">همکاری با سلرشو</p>
-            <h1>از انبار تا <em>ویترین</em></h1>
+          <div className="partner-copy seller-intro">
+            <CampaignHeadline />
             <p>بدون خرید عمده، فروشگاه آنلاین خودت را بساز. اگر تولیدکننده یا عمده‌فروشی، کالایت را به فروشندگان سلرشو معرفی کن.</p>
             <div className="partner-actions">
               {choices.map(key => {
@@ -118,7 +126,7 @@ export function JoinContent({ roles = [], search = '' }: { roles?: readonly stri
               })}
             </div>
           </div>
-          <CampaignImage />
+          <SellerJourney />
         </div>
       </section>
       <div className="partner-wrap">

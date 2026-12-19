@@ -6,6 +6,7 @@ import { sellerJourneyArt } from '../../seo/partnerPages';
 
 const visit = batch8Browser({
   inlineVazirmatn: true, extraStyles: ['/src/components/views/partner-campaign.css'], extraWebp: [sellerJourneyArt],
+  motion: 'no-preference',
 });
 const supplier = 'campaign-signup&current-supplier-contract&access-fixture-role=customer&access-fixture-caps=supplier';
 const quick = 'nav[aria-label="دسترسی سریع پنل"]';
@@ -37,10 +38,22 @@ test('a campaign home visit keeps the root URL, shows both CTAs, and skips the s
     assert.deepEqual(await page.$$eval('.partner-actions a', links => links.map(link => link.getAttribute('href'))),
       ['/become-seller?utm_source=launch#start', '/become-supplier?utm_source=launch#supplier-form']);
     await page.waitForSelector('.partner-header a.partner-shop[href="/?shop=1"]', { visible: true });
-    assert.equal(await page.$('.seller-journey'), null);
+    await checkCampaignHero(page);
+    await waitForJourney(page, 'running');
+    await page.click('.seller-journey-nav button:nth-child(2)');
+    await waitText(page, 'قبل از فروش، از عمده‌فروش');
+    await page.click('.seller-journey-nav button:first-child');
+    await waitText(page, 'چراغ را از کاتالوگ');
     await checkIndependentEntry(page);
     await checkLayout(page, 'campaign-root');
   }));
+
+async function checkCampaignHero(page: Page) {
+  await page.waitForSelector('.seller-journey-play:enabled', { visible: true });
+  assert.equal(await page.$eval('.partner-hero h1', el => el.getAttribute('aria-label')), 'آینده کسب و کار خودت رو بساز');
+  assert.equal(await page.$eval('.partner-fork span', el => el.textContent), 'کسب و کار');
+  assert.equal(await page.$$eval('.partner-hero .seller-journey-stage', nodes => nodes.length), 1);
+}
 
 async function waitForJourney(page: Page, state: 'running' | 'paused') {
   await page.waitForFunction(expected => {
@@ -51,6 +64,7 @@ async function waitForJourney(page: Page, state: 'running' | 'paused') {
 
 test('mobile sales example supports pausing, comparing, replaying and opening signup', () =>
   visit('/become-seller?campaign-signup', 360, async page => {
+    await checkCampaignHero(page);
     await waitForJourney(page, 'running');
     await page.click('.seller-journey-play');
     await waitForJourney(page, 'paused');
@@ -80,6 +94,7 @@ test('seller story respects reduced motion and offscreen playback without hiding
   visit('/become-seller', 320, async page => {
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
     await page.reloadFixture();
+    await checkCampaignHero(page);
     await waitForJourney(page, 'paused');
     await page.waitForSelector('.seller-journey-play[aria-label="پخش انیمیشن"]');
     await checkLayout(page, 'seller-static');
@@ -111,6 +126,7 @@ for (const member of [false, true]) {
     visit('/join' + (member ? '?access-fixture-role=customer&access-fixture-caps=seller,supplier' : ''), 360, async page => {
       await page.waitForSelector(member ? '.partner-actions [href="/supplier"]' : '.partner-actions [href="/become-seller#start"]');
       const actions = await page.$$eval('.partner-actions a', links => links.map(link => link.getAttribute('href')));
+      await checkCampaignHero(page);
       assert.deepEqual(actions, member ? ['/seller', '/supplier'] : ['/become-seller#start', '/become-supplier#supplier-form']);
       await page.waitForSelector('#guide-seller', { visible: true });
       await page.click('.partner-switch input[value=supplier]');

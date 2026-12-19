@@ -1,21 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw } from 'lucide-react';
-import { sellerJourneyArt } from '../../seo/partnerPages';
-import { CampaignImage } from './PartnerCampaignFrame';
+import { partnerArt, sellerJourneyArt } from '../../seo/partnerPages';
 import { SellerJourneyArt } from './SellerJourneyArt';
 import { animateJourney, salesStory, still, wholesaleStep } from './sellerJourneyMotion';
 
 const reducedMotion = '(prefers-reduced-motion: reduce)';
 const last = salesStory.length - 1;
 
-export function SellerJourney({ covered }: { covered: boolean }) {
+export function SellerJourney({ covered = false }: { covered?: boolean }) {
   const canvas = useRef<SVGSVGElement>(null);
   const progress = useRef<SVGCircleElement>(null);
   const scene = useRef<Animation[]>([]);
   const [media, setMedia] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [visible, setVisible] = useState(false);
-  const [playback, setPlayback] = useState<'play' | 'pause' | 'still' | 'end'>(() =>
-    window.matchMedia(reducedMotion).matches ? 'still' : 'play');
+  const [playback, setPlayback] = useState<'play' | 'pause' | 'still' | 'end'>('still');
   const [step, setStep] = useState(0);
   const traditional = step >= wholesaleStep && step < last;
   const running = media === 'ready' && playback === 'play' && visible && !covered;
@@ -38,6 +36,9 @@ export function SellerJourney({ covered }: { covered: boolean }) {
     if (!svg || !progress.current || media !== 'ready') return;
     if (typeof svg.animate !== 'function') { setMedia('failed'); return; }
     const preference = window.matchMedia(reducedMotion);
+    // The guest HTML and first client paint share a still poster. Only start
+    // playback once the browser's motion preference and visibility are known.
+    setPlayback(preference.matches ? 'still' : 'play');
     const animations = animateJourney(svg, progress.current);
     scene.current = animations;
     for (const track of animations) {
@@ -105,7 +106,9 @@ export function SellerJourney({ covered }: { covered: boolean }) {
     else setPlayback(playback === 'play' ? 'pause' : 'play');
   }
 
-  if (media === 'failed') return <CampaignImage />;
+  if (media === 'failed') {
+    return <img className="partner-art" {...partnerArt} width="1536" height="1024" fetchPriority="high" />;
+  }
   return <figure className="seller-journey" aria-label="مقایسهٔ فروش با سلرشو و خرید عمده">
     <SellerJourneyArt canvas={canvas} />
     <figcaption>

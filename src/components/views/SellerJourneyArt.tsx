@@ -1,4 +1,4 @@
-import { memo, useId, type Ref } from 'react';
+import React, { memo, type Ref } from 'react';
 import { sellerJourneyArt } from '../../seo/partnerPages';
 
 // Source pixels in the transparent, orthographic WebP atlas. All movement is
@@ -18,7 +18,9 @@ const crops = {
 } as const;
 
 export const SellerJourneyArt = memo(function SellerJourneyArt({ canvas }: { canvas: Ref<SVGSVGElement> }) {
-  const id = useId();
+  // Only one campaign hero per document. Keep fragment references identical
+  // in the build-time Join tree and the application that hydrates it.
+  const id = 'seller-journey-models';
   function model(kind: keyof typeof crops, width: number) {
     const rect = crops[kind];
     const height = width * rect[3] / rect[2];

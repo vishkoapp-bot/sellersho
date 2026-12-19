@@ -25,6 +25,7 @@ async function openSupplierFixture(t: TestContext, route: (path: string, method:
       build.onLoad({ filter: /^store$/, namespace: 'fixture' }, () => ({
         contents: `
           const supplierSession = { supplierId: 'fixture', token: 'test.' + btoa(JSON.stringify({ userId: 'fixture-user' })) + '.test', permissions: ['supplier.manage'] };
+          export const useStoreManager = () => ({ setActiveView: () => {} });
           export const useStore=()=>({ supplierSession, platformSettings: {}, formatPrice: String, toPersianDigits: String });
         `,
       }));
@@ -32,9 +33,10 @@ async function openSupplierFixture(t: TestContext, route: (path: string, method:
     } }],
     stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `
       import { createRoot } from 'react-dom/client';
+      import { AuthProvider } from './src/context/AuthContext';
       import { ToastProvider } from './src/context/ToastContext';
       import { SupplierDashboardView } from './src/components/supplier/SupplierDashboardView';
-      createRoot(document.getElementById('root')).render(<ToastProvider><SupplierDashboardView onBackToCustomerSite={()=>{}} /></ToastProvider>);
+      createRoot(document.getElementById('root')).render(<AuthProvider><ToastProvider><SupplierDashboardView onBackToCustomerSite={()=>{}} /></ToastProvider></AuthProvider>);
     ` },
   });
   const server = createServer(async (request, response) => {

@@ -3,14 +3,14 @@
  "generated_by": "scripts/release/build_classification.py (MIG-02 step 1). Regenerate: python3 scripts/release/build_classification.py, then python3 scripts/release/generate_classification_md.py.",
  "repo_commit": "92f9cca",
  "counts": {
-  "EXPAND": 115,
+  "EXPAND": 116,
   "BACKFILL": 55,
   "CONTRACT": 63,
   "DESTRUCTIVE": 1,
-  "total": 234
+  "total": 235
  },
  "verdicts": {
-  "compatible": 210,
+  "compatible": 211,
   "tightening": 20,
   "breaking": 4
  },
@@ -6681,6 +6681,39 @@
    "verdict": "tightening",
    "old_binary_write": "Previous plain review inserts are quarantined. Moderators cannot present an unverified submission as a verified purchase.",
    "notes": "Historical rows are retained. Binary rollback keeps the expanded schema after verified submissions. The order-linked and product/user legacy schemas are covered by isolated integration tests.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612190001_partner_campaign.up.sql",
+   "class": "EXPAND",
+   "sha256": "b415df01f8c961113340a24ca2442431ba7efefd933427054f0a96eea04ddf25",
+   "has_down_sql": true,
+   "tables": [
+    "partner_campaign",
+    "user_capabilities"
+   ],
+   "operations": [
+    "CREATE TABLE partner_campaign and initialize the launch clock once",
+    "CREATE INDEX partner_campaign_registration_idx for time-bounded registration counts"
+   ],
+   "runtime_ms_disposable": 8,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM partner_campaign WHERE id = 1 AND duration_days BETWEEN 1 AND 365 AND revision > 0",
+     "expected": 1
+    },
+    {
+     "sql": "SELECT count(*) FROM pg_index WHERE indexrelid = 'partner_campaign_registration_idx'::regclass AND indisvalid",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Existing seller and supplier registration transactions are unchanged.",
+   "notes": "Standalone launch schedule and a partial read index. Replaying the migration preserves the original start and admin edits.",
    "moves_floor": false
   }
  ]

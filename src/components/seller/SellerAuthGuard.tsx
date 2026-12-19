@@ -1,5 +1,6 @@
 import { storePublicUrlPrefix } from '../../utils/routing';
 import React, { useState, useEffect } from 'react';
+import { WorkspaceAlternatives } from '../common/WorkspaceAlternatives';
 import { useStore } from '../../context/StoreContext';
 import { SellerSignIn } from '../auth/PartnerSignIn';
 import { useToast } from '../../context/ToastContext';
@@ -477,6 +478,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
             <h2 className="text-sm font-extrabold text-slate-900">
               دسترسی به داشبورد دراپ‌شیپر به صورت موقت محدود شده است
             </h2>
+            <WorkspaceAlternatives current="seller" />
             <p className="text-xs text-slate-600 leading-relaxed">
               کاربر گرامی <strong>{sellerSession.fullName}</strong>، ویترین شما به علت زیر در وضعیت تعلیق قرار دارد:
             </p>
@@ -545,6 +547,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
               setIsSellerModalOpen(true);
             }}>ادامهٔ راه‌اندازی ویترین</button>
             <button type="button" className="central-button central-button--outline w-full" onClick={logoutSeller}>خروج از حساب</button>
+            <WorkspaceAlternatives current="seller" />
           </section>
         </main>
       );

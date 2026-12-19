@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { WorkspaceAlternatives } from './components/common/WorkspaceAlternatives';
 import { AuthProvider } from './context/AuthContext';
 import { ProductProvider } from './context/ProductContext';
 import { CartProvider } from './context/CartContext';
@@ -230,7 +231,7 @@ export const AppContent: React.FC = () => {
   if (currentUser && protectedPanel && !isWarehouseView) {
     if (!canOpenCentralProfile && !authorizedPanels.includes(protectedPanel)) {
       return (
-        <main dir="rtl" className="grid min-h-dvh w-full content-center justify-items-center bg-[#f7f7fa] p-4">
+        <main dir="rtl" className="workspace-access grid min-h-dvh w-full content-center justify-items-center bg-[var(--ui-canvas)] p-4">
           <section aria-labelledby="workspace-access-title" className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
             <h1 id="workspace-access-title" className="text-base font-extrabold text-slate-900">حساب فعلی مجوز پنل {workspaceLabels[protectedPanel]} را ندارد.</h1>
             <div className="flex flex-wrap gap-2">
@@ -244,6 +245,7 @@ export const AppContent: React.FC = () => {
                   className="min-h-11 rounded-xl border border-brand-border px-3 text-sm font-bold text-brand-deep focus-visible:outline-2 focus-visible:outline-brand">ثبت فروشگاه جدید</button>
               )}
             </div>
+            {!routeStoreSlug && <WorkspaceAlternatives />}
           </section>
         </main>
       );
@@ -254,8 +256,9 @@ export const AppContent: React.FC = () => {
       const panelSessionError = protectedPanel === 'supplier_dashboard' || protectedPanel === 'seller_dashboard'
         ? panelSessionErrors[protectedPanel] : undefined;
       return panelSessionError
-        ? <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-4" dir="rtl">
+        ? <div className="workspace-access mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center gap-4 p-4" dir="rtl">
             <p role="alert">{panelSessionError}</p>
+            <WorkspaceAlternatives current={protectedPanel === 'supplier_dashboard' ? 'supplier' : 'seller'} />
             <button type="button" className="min-h-11 rounded-xl bg-brand-soft px-4 font-bold text-brand-deep" onClick={retryPanelSession}>تلاش مجدد</button>
           </div>
         : <RouteLoading label="در حال آماده‌سازی پنل…" screen />;

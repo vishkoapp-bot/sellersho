@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowRight, Warehouse } from 'lucide-react';
+import { WorkspaceAlternatives } from '../common/WorkspaceAlternatives';
 import { AuthRequestSupersededError, useAuth, warehouseRoleFromCapabilities } from '../../context/AuthContext';
 import { isMockMode } from '../../services/apiClient';
 import { authApi, pendingOtpNotice } from '../../services/authApi';
@@ -89,7 +90,7 @@ export function WarehouseAuthGuard({ onBackToCustomerSite, children }: {
   }
 
   return (
-    <div dir="rtl" className="flex min-h-dvh flex-1 items-start justify-center bg-[#f7f7fa] px-3 py-6 text-slate-900 sm:items-center sm:p-8">
+    <div dir="rtl" className="workspace-access flex min-h-dvh flex-1 items-start justify-center bg-[var(--ui-canvas)] px-3 py-6 text-slate-900 sm:items-center sm:p-8">
       <div className="w-full max-w-md space-y-4">
         <button type="button" onClick={onBackToCustomerSite}
           className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-slate-700 hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-brand">
@@ -103,6 +104,7 @@ export function WarehouseAuthGuard({ onBackToCustomerSite, children }: {
           {currentUser && !verifiedMobile && (
             <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">حساب فعلی مجوز پنل انبار را ندارد. می‌توانید با شمارهٔ دیگری وارد شوید.</p>
           )}
+          {currentUser && !verifiedMobile && <WorkspaceAlternatives />}
           {verifiedMobile ? (
             <form onSubmit={verifyCode} className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">

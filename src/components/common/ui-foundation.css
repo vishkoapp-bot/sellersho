@@ -15,7 +15,7 @@
   --ui-touch: 44px;
 }
 
-.panel-workspace, .panel-dialog-theme {
+.panel-workspace, .panel-dialog-theme, .workspace-access {
   --panel-canvas: #f5f6f1;
   --panel-dialog-border: var(--ui-line);
   --panel-dialog-heading: var(--ui-ink);
@@ -41,6 +41,66 @@
 :is(.panel-workspace, .panel-dialog-theme) :is(button, a, summary, input, select, textarea):focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
+}
+
+/* One verified destination is a link. With multiple grants the same
+   control becomes a disclosure, leaving the rest of the header in place. */
+.workspace-picker { position: relative; flex: none; }
+.workspace-shortcut, .workspace-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: var(--ui-touch);
+  border-radius: var(--ui-control-radius);
+  font-size: .875rem;
+  font-weight: 700;
+  color: var(--ui-accent-dark);
+  cursor: pointer;
+}
+.workspace-shortcut {
+  padding-inline: 12px;
+  white-space: nowrap;
+  border: 1px solid #b6c6b8;
+  list-style: none;
+}
+.workspace-shortcut::-webkit-details-marker { display: none; }
+.workspace-picker[open] > summary svg { transform: rotate(180deg); }
+.workspace-picker[open] > summary, .workspace-shortcut:hover, .workspace-option:hover { background: var(--ui-tint); }
+.workspace-picker > div {
+  position: absolute;
+  z-index: 4;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + 6px);
+  display: grid;
+  inline-size: min(216px, 100vw - 32px);
+  max-block-size: min(70dvh, 300px);
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-surface-radius);
+  background: var(--ui-paper);
+  box-shadow: 0 8px 24px rgb(26 56 41 / 12%);
+}
+.workspace-option { padding-inline: 12px; }
+.workspace-option[aria-current] { background: var(--ui-tint); box-shadow: inset -3px 0 var(--ui-accent); }
+.workspace-shortcut:focus-visible, .workspace-option:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -2px;
+}
+@media (max-width: 760px) {
+  .workspace-shortcut { padding-inline: 8px; gap: 4px; font-size: .8125rem; }
+}
+@media (max-width: 479px) {
+  .panel-header:has(.workspace-picker) .panel-menu-word { display: none; }
+  .panel-header:has(.workspace-picker) .panel-header-inner { gap: 4px; padding-inline: 8px; }
+  .panel-header:has(.workspace-picker) .panel-nav-control { padding-inline: 0; min-inline-size: 44px; justify-content: center; }
+  .panel-header .workspace-shortcut { font-size: .75rem; }
+}
+@media (max-width: 389px) {
+  .panel-header:has(.workspace-picker) .panel-heading-group { gap: 4px; }
+  .panel-header:has(.workspace-picker) .panel-page-title { font-size: .9375rem; text-wrap: balance; }
+  .panel-header .workspace-possessive { display: none; }
+  .workspace-picker > div { inline-size: min(196px, 100vw - 32px); }
 }
 
 .panel-header {

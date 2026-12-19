@@ -4,15 +4,16 @@ import { batch8Browser, clickText, waitText } from '../../../scripts/fixtures/ca
 
 const visit = batch8Browser();
 
-test('mobile account shows shopping shortcuts before the permitted dashboards', () =>
+test('mobile account keeps both partner links and orders in the first screen', () =>
   visit('/account?access-fixture-role=customer&access-fixture-caps=customer,seller,supplier', 390, async page => {
     const orders = 'button[data-account-section="orders"]';
     await page.waitForSelector(orders, { visible: true });
     const positions = await page.evaluate(selector => ({
       orders: document.querySelector(selector)!.getBoundingClientRect().top,
-      dashboards: document.querySelector('nav[aria-labelledby="account-panels-title"]')!.getBoundingClientRect().top,
+      dashboards: document.querySelector('nav[aria-labelledby="account-panels-title"]')!.getBoundingClientRect().bottom,
+      screen: innerHeight,
     }), orders);
-    assert.ok(positions.orders < positions.dashboards);
+    assert.ok(positions.dashboards <= positions.orders && positions.orders < positions.screen);
     assert.deepEqual(await page.$$eval('nav[aria-labelledby="account-panels-title"] a', rows => rows.map(row => row.getAttribute('href'))),
       ['/seller', '/supplier']);
     await page.click(orders);

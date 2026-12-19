@@ -3,18 +3,23 @@ import { ArrowLeft } from 'lucide-react';
 import { useStoreManager } from '../../context/StoreContext';
 import { useFinance } from '../../context/FinanceContext';
 import { formatPrice, toPersianDigits } from '../../utils/formatters';
+import { useVerifiedCapabilities } from '../common/WorkspaceMenu';
 import { useAuth } from '../../context/AuthContext';
 import { markedUpPrice } from '../../utils/money';
 import { partnerLink } from '../../utils/partnerLinks';
-import { CampaignHeader, CampaignHeadline, CampaignSteps, PartnerQuestions } from './PartnerCampaignFrame';
+import { CampaignHeader, CampaignHeadline, CampaignSteps, PartnerQuestions, dropshipperFAQ, profitFAQ, shippingFAQ, panelFAQ } from './PartnerCampaignFrame';
 import { SellerJourney } from './SellerJourney';
 import { usePartnerOffers } from './usePartnerOffers';
 
 const faqs = [
-  ['آیا باید کالا را از قبل بخرم؟', 'در مدل دراپ‌شیپینگ نیازی به خرید موجودی اولیه نیست. هزینهٔ پلن و سایر خدمات را هنگام انتخاب بررسی کنید.'],
-  ['چه کسی سفارش را ارسال می‌کند؟', 'بر اساس روش تأمین محصول، سفارش از انبار تأمین‌کننده یا انبار مرکزی ارسال می‌شود.'],
-  ['سود چه زمانی قابل برداشت است؟', 'پس از تأیید تحویل و پایان دورهٔ نگهداری وجه، مطابق قواعد مالی پلتفرم. وضعیت درآمد در پنل قابل مشاهده است.'],
-  ['آیا درآمد تضمین شده است؟', 'فروش به انتخاب محصول، بازاریابی، قیمت‌گذاری و تجربهٔ مشتری بستگی دارد.'],
+  dropshipperFAQ,
+  ['بدون سرمایه هم می‌توانم شروع کنم؟', 'ساخت فروشگاه با طرح پایه رایگان است و به خرید عمده یا اجارهٔ انبار نیاز نداری. برای تبلیغات یا امکانات بیشتر، هزینه‌ها را پیش از انتخاب بررسی کن.'],
+  ['اولین مشتری را از کجا پیدا کنم؟', 'از کالایی شروع کن که خوب می‌شناسی. کاربردش را با عکس و توضیح کوتاه نشان بده و لینک همان کالا را برای مخاطبانت بفرست.'],
+  profitFAQ,
+  shippingFAQ,
+  ['کی می‌توانم سودم را برداشت کنم؟', 'بعد از تأیید تحویل سفارش و پایان دورهٔ نگهداری وجه، مبلغ قابل برداشت را در کیف پول پنل می‌بینی.'],
+  ['آیا درآمد تضمین شده است؟', 'درآمد به انتخاب کالا، قیمت‌گذاری و جذب مشتری بستگی دارد. ساخت فروشگاه به‌تنهایی فروش را تضمین نمی‌کند.'],
+  panelFAQ,
 ];
 export const openSellerOnboarding = (setIsSellerModalOpen: (open: boolean) => void) => {
   setIsSellerModalOpen(true);
@@ -24,8 +29,9 @@ export const openSellerOnboarding = (setIsSellerModalOpen: (open: boolean) => vo
 export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
   const { isSellerModalOpen, setIsSellerModalOpen, setActiveView } = useStoreManager();
   const { platformSettings } = useFinance();
-  const { currentUser, isSessionReady } = useAuth();
-  const member = isSessionReady && currentUser?.capabilities?.includes('seller');
+  const { isSessionReady } = useAuth();
+  const roles = useVerifiedCapabilities();
+  const member = roles?.includes('seller');
   const start = () => member ? setActiveView('seller_dashboard') : openSellerOnboarding(setIsSellerModalOpen);
   const { offer, retry } = usePartnerOffers(isSellerModalOpen);
 
@@ -57,13 +63,13 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
   const retail = markedUpPrice(price, margin);
 
   return <div dir="rtl" className="partner-campaign">
-    <CampaignHeader role="seller" onBack={onBack} />
+    <CampaignHeader role="seller" roles={roles} onBack={onBack} />
     <main id="main-content" tabIndex={-1}>
       <section className="partner-cover">
         <div className="partner-wrap partner-hero partner-hero--role">
           <div className="partner-copy seller-intro">
             <CampaignHeadline />
-            <p>کالا را از کاتالوگ انتخاب کن و با نام فروشگاهت بفروش. بسته‌بندی و ارسال با تأمین‌کننده یا انبار مرکزی است.</p>
+            <p>بدون خرید عمده، با نام خودت بفروش. تو کالا را انتخاب کن و مشتری پیدا کن. بسته‌بندی و ارسال با تأمین‌کننده یا انبار مرکزی است.</p>
             <div className="partner-actions">
               <button type="button" className="partner-cta" onClick={start}>
                 {member ? 'ورود به پنل دراپ‌شیپر' : 'ساخت فروشگاه'}<ArrowLeft size={17}/>
@@ -83,7 +89,7 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
         <section className="partner-block partner-economics">
           <div>
             <h2>سود هر فروش چقدر است؟</h2>
-            <p className="mt-3">درصد سود را تغییر بده تا قیمت فروش را ببینی. این یک مثال است. بازهٔ مجاز هر کالا را در پنل می‌بینی. هزینه‌های جانبی و تخفیف‌ها در این محاسبه نیامده‌اند.</p>
+            <p className="mt-3">فرض کن قیمت خرید یک کالا یک میلیون تومان است. درصد سود را تغییر بده و ببین مشتری چقدر می‌پردازد و سهم تو چقدر می‌شود. در این مثال، تخفیف و هزینه‌های جانبی را حساب نکرده‌ایم.</p>
           </div>
           <div>
             <label htmlFor="partner-margin" className="flex items-center justify-between font-bold">
@@ -119,7 +125,7 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
             </li>)}
           </ul>}
           <button type="button" className="partner-cta mt-5" onClick={start}>
-            {member ? 'ورود به پنل' : 'ساخت رایگان فروشگاه'}<ArrowLeft size={17}/>
+            {member ? 'ورود به پنل دراپ‌شیپر' : 'ساخت رایگان فروشگاه'}<ArrowLeft size={17}/>
           </button>
         </section>
         <PartnerQuestions questions={[...faqs,
@@ -131,9 +137,10 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
     </main>
     <footer className="partner-foot"><div className="partner-wrap">
       <button type="button" onClick={start} className="inline-flex min-h-11 items-center gap-2 font-bold">
-        {member ? 'مدیریت فروشگاه' : 'شروع ساخت فروشگاه'} <ArrowLeft size={17}/>
+        {member ? 'پنل دراپ‌شیپر' : 'شروع ساخت فروشگاه'} <ArrowLeft size={17}/>
       </button>
-      <a href={partnerLink('/become-supplier', location.search)}>کالا برای عرضه دارم</a>
+      {roles?.includes('supplier') ? <a href="/supplier">پنل تأمین‌کننده</a>
+        : <a href={partnerLink('/become-supplier', location.search)}>کالا برای عرضه دارم</a>}
     </div></footer>
   </div>;
 }

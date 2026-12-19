@@ -1,13 +1,13 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
-import { adminRolesForCapabilities, panelsForCapabilities, useAuth, type AuthenticatedPanel } from '../../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
+import { workspaceLinks } from '../common/WorkspaceMenu';
 import { isMockMode } from '../../services/apiClient';
-import { ArrowRight, User, Package, Heart, ShieldCheck, LogOut, ChevronLeft, Wallet, RotateCcw, Store, Building2, Warehouse } from 'lucide-react';
+import { ArrowRight, User, Package, Heart, ShieldCheck, LogOut, ChevronLeft, Wallet, RotateCcw } from 'lucide-react';
 import { orderApi } from '../../services/orderApi';
 import { toPersianDigits } from '../../utils/formatters';
 import { HelpExplainer } from '../common/HelpExplainer';
-import { pathForView } from '../../utils/routing';
 import { followStoreLink } from '../../utils/followStoreLink';
 import { RouteLoading } from '../common/RouteLoading';
 
@@ -21,13 +21,6 @@ function readAccountSection(): AccountSection | null {
   const section = new URLSearchParams(window.location.search).get('section');
   return section === 'orders' || section === 'returns' || section === 'wishlist' || section === 'terms' ? section : null;
 }
-
-const workspaceLinks = {
-  seller_dashboard: { title: 'پنل دراپ‌شیپر', icon: Store },
-  supplier_dashboard: { title: 'پنل تأمین‌کننده', icon: Building2 },
-  warehouse_panel: { title: 'پنل انبار', icon: Warehouse },
-  admin_panel: { title: 'پنل مدیریت', icon: ShieldCheck },
-} satisfies Record<Exclude<AuthenticatedPanel, 'customer'>, { title: string; icon: typeof Store }>;
 
 type AccountLayoutProps = React.PropsWithChildren<{
   title: string;
@@ -180,9 +173,8 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
   }, [accountSection]);
   const mobile = currentUser?.mobile || customerUser.mobile;
   const panels = central && isAuthenticated && isSessionReady && currentUser
-    ? panelsForCapabilities(capabilities).filter(panel => panel !== 'customer')
+    ? workspaceLinks(capabilities ?? [])
     : [];
-  const isSuperAdmin = adminRolesForCapabilities(capabilities).includes('super_admin');
 
   const saveName = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -229,17 +221,14 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
   const workspaceNavigation = panels.length > 0 && (
     <nav aria-labelledby="account-panels-title" className={`overflow-hidden rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white ${central ? 'central-account-workspaces' : ''}`}>
       <h2 id="account-panels-title" className="px-4 pb-2 pt-4 text-base font-bold sm:px-5">پنل‌های من</h2>
-      {panels.map(panel => {
-        const { title, icon: Icon } = workspaceLinks[panel];
-        return (
-          <a key={panel} href={pathForView(panel)} onClick={event => followStoreLink(event, () => setActiveView(panel))}
+      {panels.map(({ view, title, icon: Icon, href }) => (
+          <a key={view} href={href} onClick={event => followStoreLink(event, () => setActiveView(view))}
             className="flex min-h-12 items-center gap-3 border-t border-[var(--account-line)] px-4 py-2 text-sm font-bold hover:bg-[var(--account-soft)] focus-visible:outline-offset-[-3px] sm:px-5">
             <Icon className="size-4 shrink-0 text-[var(--account-accent)]" aria-hidden="true" />
-            <span className="min-w-0 flex-1">{panel === 'admin_panel' && isSuperAdmin ? 'پنل سوپر ادمین' : title}</span>
+            <span className="min-w-0 flex-1">{title}</span>
             <ChevronLeft className="size-4 shrink-0 text-[var(--account-muted)]" aria-hidden="true" />
           </a>
-        );
-      })}
+      ))}
     </nav>
   );
 
@@ -292,7 +281,6 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
             )}
             {nameSaved && <p role="status" className="mt-2 text-sm text-[var(--account-muted)]">نام ذخیره شد.</p>}
           </section>
-          {!central && workspaceNavigation}
           {!central && <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-4 text-xs">
             <span className="flex items-center gap-1.5 font-bold">
               <Wallet className="size-4 text-[var(--account-accent)]" aria-hidden="true" /> کیف پول و پاداش خرید
@@ -302,6 +290,7 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
           </div>}
         </div>
 
+        {workspaceNavigation}
         {canShop && (section ? (
           <div tabIndex={-1} ref={accountContentRef} className={`account-section-content order-first min-w-0 lg:order-none ${central ? 'central-account-shopping' : ''}`}>
             <Suspense fallback={<RouteLoading label="در حال باز کردن بخش حساب…" />}>
@@ -325,7 +314,6 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
           </AccountRow>
         </nav>
         ))}
-        {central && workspaceNavigation}
       </div>
     </CustomerAccountLayout>
   );

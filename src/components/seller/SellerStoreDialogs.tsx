@@ -1,3 +1,4 @@
+import { WorkspaceAlternatives } from '../common/WorkspaceAlternatives';
 import { useRef, useState, type FormEvent } from 'react';
 import { validateStoreSlug } from '../../utils/validators';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
@@ -151,6 +152,7 @@ export function SellerRenewContractDialog({ contract, onRetry, onAccept, onExit 
           <button type="button" disabled={busy} onClick={onExit} className="min-h-11 rounded-xl px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand">خروج از حساب</button>
         </div>
       </form>
+      {!busy && <WorkspaceAlternatives current="seller" />}
     </SupplierDialog>
   );
 }

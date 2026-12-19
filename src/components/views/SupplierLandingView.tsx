@@ -10,13 +10,18 @@ import { contractApi, type ContractRevision } from '../../services/contractApi';
 import { normalizeIranianMobile, isValidIranianMobile } from '../../utils/validators';
 import { prepareSupplierEntry } from '../auth/supplierEntry';
 import { partnerLink } from '../../utils/partnerLinks';
+import { useVerifiedCapabilities } from '../common/WorkspaceMenu';
 import { useAuth } from '../../context/AuthContext';
-import { CampaignHeader, CampaignSteps, PartnerQuestions } from './PartnerCampaignFrame';
+import { CampaignHeader, CampaignSteps, PartnerQuestions, dropshipperFAQ, panelFAQ } from './PartnerCampaignFrame';
 
 const faqs = [
-  ['برای ثبت اولین کالا چه لازم دارم؟', 'عکس، مشخصات، ابعاد و قیمت عمده را آماده کن. برای ثبت موجودی اولیه، یک انبار مبدأ فعال هم لازم داری.'],
-  ['زمان تسویه چقدر است؟', 'تسویه طبق چرخهٔ مالی پلتفرم و پس از تأیید تحویل سفارش انجام می‌شود.'],
+  ['همکاری با سلرشو برای چه کسانی مناسب است؟', 'اگر تولیدکننده، واردکننده یا عمده‌فروشی و می‌توانی قیمت و موجودی کالاهایت را به‌روز نگه داری، از مسیر تأمین‌کننده شروع کن.'],
+  ['برای ثبت اولین کالا چه لازم دارم؟', 'عکس، مشخصات، ابعاد، وزن و قیمت عمده را آماده کن. برای ثبت موجودی اولیه، یک انبار مبدأ فعال هم لازم داری.'],
+  ['بعد از ثبت کالا، چه کسی آن را می‌فروشد؟', 'پس از تأیید کالا، فروشنده‌های سلرشو می‌توانند آن را در فروشگاهشان بگذارند و به مشتری معرفی کنند. در پنل خودت می‌توانی سفارش هر کالا را ببینی.'],
+  dropshipperFAQ,
   ['می‌توانم از انبار خودم ارسال کنم؟', 'در پنل، از بخش «روش‌های ارسال» درخواست ارسال مستقیم بده. بعد از تأیید می‌توانی از انبار خودت ارسال کنی.'],
+  ['پول سفارش‌ها چه زمانی تسویه می‌شود؟', 'پس از تأیید تحویل، تسویه طبق برنامهٔ مالی سلرشو انجام می‌شود. مبلغ و وضعیت هر تسویه را در بخش مالی پنل ببین.'],
+  panelFAQ,
 ];
 
 export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
@@ -24,7 +29,8 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
   const { setActiveView } = useStoreManager();
   const { success, error } = useToast();
   const { currentUser, logoutUser, isSessionReady, sessionCheckFailed, retrySessionCheck } = useAuth();
-  const member = currentUser?.capabilities?.includes('supplier');
+  const roles = useVerifiedCapabilities();
+  const member = roles?.includes('supplier');
   const [problem, setProblem] = useState<{ field?: string; text: string } | null>(null);
   const mounted = useRef(true);
   React.useEffect(() => {
@@ -142,14 +148,14 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
   );
 
   return <div dir="rtl" className="partner-campaign">
-    <CampaignHeader role="supplier" onBack={onBack} />
+    <CampaignHeader role="supplier" roles={roles} onBack={onBack} />
     <main id="main-content" tabIndex={-1}>
       <section className="partner-cover">
         <div className="partner-wrap partner-hero partner-hero--role">
           <div className="partner-copy">
             <p className="partner-eyebrow">تولیدکنندگان و عمده‌فروشان</p>
             <h1>کالای تو،<br/><em>در ویترین فروشندگان</em></h1>
-            <p>قیمت عمده و موجودی را تو تعیین کن. بعد از تأیید کالا، فروشندگان سلرشو می‌توانند آن را به فروشگاهشان اضافه کنند.</p>
+            <p>کالایت را یک‌بار ثبت کن تا بعد از تأیید، فروشندگان سلرشو بتوانند آن را در فروشگاهشان عرضه کنند. قیمت عمده و موجودی دست توست.</p>
           </div>
           <section id="supplier-form" tabIndex={-1} className="partner-form" aria-labelledby="supplier-form-title">
             <h2 id="supplier-form-title">{member ? 'حساب تأمین‌کنندهٔ تو' : 'ثبت‌نام تأمین‌کننده'}</h2>
@@ -222,8 +228,9 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
       </div>
     </main>
     <footer className="partner-foot"><div className="partner-wrap">
-      <a href="#supplier-form">{member ? 'حساب تأمین‌کننده' : 'شروع همکاری'} <ArrowLeft size={17}/></a>
-      <a href={partnerLink('/become-seller', location.search)}>می‌خواهم فروشگاه بسازم</a>
+      <a href={member ? '/supplier' : '#supplier-form'}>{member ? 'پنل تأمین‌کننده' : 'شروع همکاری'} <ArrowLeft size={17}/></a>
+      {roles?.includes('seller') ? <a href="/seller">پنل دراپ‌شیپر</a>
+        : <a href={partnerLink('/become-seller', location.search)}>می‌خواهم فروشگاه بسازم</a>}
     </div></footer>
   </div>;
 };

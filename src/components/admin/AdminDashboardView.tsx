@@ -13,6 +13,7 @@ import { AdminSuppliersTab } from './AdminSuppliersTab';
 import { AdminCatalogTab } from './AdminCatalogTab';
 import { AdminCommissionTab } from './AdminCommissionTab';
 import { AdminWarehousesTab } from './AdminWarehousesTab';
+import { AdminPartnerCampaignTab } from './AdminPartnerCampaignTab';
 import { AdminCampaignsPlansTab } from './AdminCampaignsPlansTab';
 import { AdminAdNetworkTab } from './AdminAdNetworkTab';
 import { AdminJobsQueueTab } from './AdminJobsQueueTab';
@@ -137,6 +138,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
     'commission': () => <AdminCommissionTab />,
     'warehouses': () => <AdminWarehousesTab />,
     'historical-reconciliation': () => <HistoricalReconciliationReviewTab enableSpncx={adminSession.role === 'super_admin'} />,
+    'partner-campaign': () => <AdminPartnerCampaignTab />,
     'campaigns': () => <AdminCampaignsPlansTab />,
     'ad-network': () => <AdminAdNetworkTab />,
     'referral-network': () => <AdminReferralNetworkTab />,

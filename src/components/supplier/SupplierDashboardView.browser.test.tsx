@@ -25,6 +25,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
         resolveDir: process.cwd(),
         contents: `
           import { useState } from 'react';
+          export const useStoreManager = () => ({ setActiveView: () => {} });
           export const useStore = () => {
             const [supplierSession, setSupplierSession] = useState(() => ({
               supplierId: 'supplier', token: 'fixture', signedContractVersion: 1,
@@ -42,9 +43,10 @@ test('supplier sections, navigation history and daily workflows work on mobile a
     } }],
     stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `
       import { createRoot } from 'react-dom/client';
+      import { AuthProvider } from './src/context/AuthContext';
       import { ToastProvider } from './src/context/ToastContext';
       import { SupplierDashboardView } from './src/components/supplier/SupplierDashboardView';
-      createRoot(document.getElementById('root')).render(<ToastProvider><SupplierDashboardView onBackToCustomerSite={()=>{}} /></ToastProvider>);
+      createRoot(document.getElementById('root')).render(<AuthProvider><ToastProvider><SupplierDashboardView onBackToCustomerSite={()=>{}} /></ToastProvider></AuthProvider>);
     ` },
   });
   const statuses = ['pending', 'processing', 'cancelled', 'delivered_confirmed'];

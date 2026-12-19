@@ -1,0 +1,132 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowUpLeft } from 'lucide-react';
+import { ApiError } from '../../services/apiClient';
+import { campaignEndDate, launchSettings, type LaunchSettings } from '../../services/partnerCampaign';
+import { normalizeDigits } from '../../utils/validators';
+import { formatPrice, toPersianDigits } from '../../utils/formatters';
+
+export function AdminPartnerCampaignTab() {
+  const [settings, setSettings] = useState<LaunchSettings>();
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [error, setError] = useState('');
+  const request = useRef<AbortController | null>(null);
+  const durationDays = Number(value);
+  const valid = /^\d{1,3}$/.test(value) && durationDays >= 1 && durationDays <= 365;
+  const changed = Boolean(settings && settings.durationDays !== durationDays);
+
+  const endsNow = settings && settings.daysRemaining > 0 && valid &&
+    durationDays <= settings.durationDays - settings.daysRemaining;
+  const canSave = valid && changed && !busy && !error && (!endsNow || confirmEnd);
+
+  async function sync(edit?: { durationDays: number; revision: number }) {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setSaved(false);
+    setConfirmEnd(false);
+    setError('');
+    try {
+      const updated = await launchSettings(controller.signal, edit);
+      if (controller.signal.aborted) return;
+      setSettings(updated);
+      setValue(String(updated.durationDays));
+      setSaved(Boolean(edit));
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      setError(cause instanceof ApiError && cause.status === 409
+        ? 'مدت کمپین را شخص دیگری تغییر داده است. آخرین تنظیمات را دریافت کنید.'
+        : edit ? 'ذخیرهٔ تغییر تأیید نشد. پیش از تلاش دوباره آخرین تنظیمات را بگیرید.' : 'دریافت اطلاعات کمپین ممکن نشد.');
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
+        setBusy(false);
+      }
+    }
+  }
+
+  useEffect(() => {
+    void sync();
+    return () => {
+      request.current?.abort();
+      request.current = null;
+    };
+  }, []);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (canSave && settings) {
+      void sync({ durationDays, revision: settings.revision });
+    }
+  }
+
+  const retry = error && <div role="alert" className="space-y-2 text-sm text-rose-800">{error}
+    <button type="button" onClick={() => void sync()} className="block min-h-11 font-bold underline underline-offset-4">دریافت آخرین تنظیمات</button>
+  </div>;
+
+  return <section className="mx-auto max-w-3xl space-y-4 pb-6" aria-labelledby="launch-title">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-base font-bold" id="launch-title">جذب دراپ‌شیپر و تأمین‌کننده</h2>
+      <a href="/join" target="_blank" rel="noopener" className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-brand-deep underline underline-offset-4">
+        مشاهدهٔ صفحهٔ کمپین <ArrowUpLeft size={16} aria-hidden="true" />
+      </a>
+    </div>
+    {!settings && !error && <div role="status" aria-label="دریافت تنظیمات کمپین" className="h-52 rounded-xl bg-brand-soft motion-safe:animate-pulse" />}
+    {settings && <>
+      <form className="space-y-4 rounded-xl border border-brand-border bg-white p-4 sm:p-6" onSubmit={submit} aria-busy={busy}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border pb-4">
+          <h3 className="font-bold">{settings.daysRemaining ? toPersianDigits(settings.daysRemaining) + ' روز تا پایان کمپین' : 'کمپین پایان یافته است'}</h3>
+          <p className="text-sm text-slate-600">شروع در {new Date(settings.startedAt).toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+        </div>
+        <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto]">
+          <label htmlFor="launch-duration" className="grid gap-2 text-sm font-bold">
+            مدت کل کمپین (روز)
+            <input id="launch-duration" inputMode="numeric" autoComplete="off" dir="ltr"
+              value={toPersianDigits(value)} onChange={event => {
+                setValue(normalizeDigits(event.target.value.trim()));
+                setSaved(false);
+                setConfirmEnd(false);
+              }}
+              aria-invalid={!valid} aria-describedby="launch-preview launch-help" disabled={busy}
+              className="min-h-11 w-full min-w-0 rounded-lg border border-brand-border px-3 text-end text-base tabular-nums" />
+          </label>
+          <button type="submit" disabled={!canSave}
+            className="min-h-11 rounded-lg bg-brand-deep px-5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
+            {busy ? 'لطفاً صبر کنید…' : 'ذخیرهٔ مدت کمپین'}
+          </button>
+        </div>
+        <p id="launch-preview" aria-live="polite" className="text-sm font-bold leading-7 text-brand-deep">
+          {valid ? <>{changed ? 'مهلت پیشنهادی' : 'مهلت فعلی'} تا پایان {campaignEndDate(settings, durationDays - settings.durationDays)} به وقت تهران</>
+            : <span className="text-rose-800">یک عدد صحیح بین ۱ تا ۳۶۵ وارد کنید.</span>}
+        </p>
+        <p id="launch-help" className="text-sm leading-7 text-slate-600">روز شروع جزو مدت کمپین است. با تغییر مدت، تاریخ شروع ثابت می‌ماند و ثبت‌نام‌ها از نو شمرده نمی‌شوند.</p>
+        {endsNow && <label className="flex min-h-11 items-center gap-2 rounded-lg bg-amber-50 p-3 text-sm font-bold leading-6 text-amber-950">
+          <input type="checkbox" className="size-4 shrink-0 accent-brand-deep" checked={confirmEnd}
+            onChange={event => setConfirmEnd(event.target.checked)} />
+          تاریخ انتخابی گذشته است. تأیید می‌کنم که کمپین همین حالا پایان یابد.
+        </label>}
+        {retry}
+        {saved && <p role="status" className="text-sm font-bold text-emerald-800">مدت کمپین ذخیره شد.</p>}
+      </form>
+      <section className="rounded-xl border border-brand-border bg-white p-4 sm:p-6" aria-label="ظرفیت کمپین">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-bold">ظرفیت باقی‌مانده</h3>
+          {!changed && !error && <button type="button" disabled={busy} onClick={() => void sync()}
+            className="min-h-11 text-sm font-bold text-brand-deep underline underline-offset-4">تازه‌سازی</button>}
+        </div>
+        <dl className="mt-2 divide-y divide-brand-border">
+          {([['دراپ‌شیپر',settings.sellerRemaining,settings.sellerUnits],['تأمین‌کننده',settings.supplierRemaining,settings.supplierUnits]] as const).map(([role, left, cost]) =>
+            <div className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm" key={role}>
+              <dt>{role}<span className="mt-1 block text-xs text-slate-600">هر ثبت‌نام {toPersianDigits(cost)} واحد</span></dt>
+              <dd className="font-bold tabular-nums">{formatPrice(left)} واحد</dd>
+            </div>)}
+        </dl>
+        <p className="text-xs leading-6 text-slate-600">این اعداد فقط برای نمایش ظرفیت کمپین هستند. پایان مهلت یا صفر شدن ظرفیت، ثبت‌نام عادی سایت را متوقف نمی‌کند.</p>
+      </section>
+    </>}
+    {!settings && retry}
+  </section>;
+}

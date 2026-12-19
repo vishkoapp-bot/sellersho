@@ -115,6 +115,17 @@
 .central-count { position: absolute; inset-block-start: 1px; inset-inline-end: 1px; min-width: 17px; padding-inline: 4px; min-height: 17px; border-radius: 20px; background: #164638; color: #fff; font-size: 10px; font-weight: 800; line-height: 17px; text-align: center; box-shadow: 0 0 0 2px white; }
 .central-count--dot { width: 9px; height: 9px; min-width: 0; min-height: 0; padding: 0; background: #ac4926; inset-block-start: 8px; inset-inline-end: 8px; }
 .central-track-mobile { display: none; }
+@media (max-width: 480px) {
+  .central-header-actions:has(.workspace-shortcut) { gap: 2px; }
+  .central-header-actions:has(.workspace-shortcut) .central-track-mobile { justify-content: center; min-width: 44px; }
+  .central-header-actions:has(.workspace-shortcut) .central-track-mobile span,
+  .central-header-actions a.workspace-shortcut > svg { display: none; }
+}
+@media (max-width: 359px) {
+  .central-header-main:has(.workspace-shortcut) { column-gap: 4px; }
+  .central-header-main:has(.workspace-shortcut) .central-wordmark { font-size: 18px; gap: 4px; }
+  .central-header-actions .workspace-shortcut { font-size: .75rem; padding-inline: 6px; }
+}
 
 .central-search { min-width: 0; }
 .central-search form { display: flex; align-items: center; gap: 8px; padding: 4px; padding-inline-start: 12px; border: 1px solid var(--shop-line); border-radius: var(--shop-radius); background: #f3f6f0; }

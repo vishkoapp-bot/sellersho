@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode, type Ref } from 'react';
 import { ArrowRight, ArrowUpLeft, Bell, Building2, LogOut, Menu, ShieldCheck, Store, Warehouse } from 'lucide-react';
+import { useStoreManager } from '../../context/StoreContext';
+import { useVerifiedCapabilities, WorkspaceMenu } from './WorkspaceMenu';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { PanelNavigation, type PanelNavigationGroup } from './PanelNavigation';
 import { hasPreviousPanelLocation, returnToPanelHome } from '../../utils/panelHistory';
@@ -42,6 +44,8 @@ export function PanelWorkspace<Section extends string>({
   logoutLabel?: string;
   children: ReactNode;
 }) {
+  const capabilities = useVerifiedCapabilities();
+  const { setActiveView } = useStoreManager();
   const [menuOpen, setMenuOpen] = useState(false);
   const [goingBack, setGoingBack] = useState(false);
   const previousInPanel = hasPreviousPanelLocation(id);
@@ -83,11 +87,11 @@ export function PanelWorkspace<Section extends string>({
       <a href={`#${mainId}`} className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-2 focus:z-40 focus:rounded-lg focus:bg-white focus:p-3 focus:text-brand-deep focus:outline-2 focus:outline-brand">رفتن به محتوای پنل</a>
       <header className="panel-header sticky top-0 z-30">
         <div className="panel-header-inner mx-auto flex w-full max-w-[1480px] items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <div className="panel-heading-group flex min-w-0 items-center gap-2 sm:gap-3">
             {groups.length > 0 && (
               <button type="button" onClick={() => setMenuOpen(true)} aria-label="باز کردن منوی پنل" aria-haspopup="dialog" aria-expanded={menuOpen}
                 className="panel-nav-control inline-flex shrink-0 items-center gap-2 border border-brand-border bg-brand-soft px-3 text-xs font-bold text-brand-deep hover:bg-brand-border lg:hidden">
-                <Menu aria-hidden="true" className="size-4" strokeWidth={1.75} /> منو
+                <Menu aria-hidden="true" className="size-4" strokeWidth={1.75} /> <span className="panel-menu-word">منو</span>
               </button>
             )}
             {showBack ? <button type="button" disabled={goingBack} onClick={goBack} aria-label="بازگشت در پنل"
@@ -100,6 +104,7 @@ export function PanelWorkspace<Section extends string>({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            <WorkspaceMenu capabilities={capabilities} current={id} onNavigate={setActiveView} />
             {headerActions && <div className="hidden items-center gap-2 lg:flex">{headerActions}</div>}
             <button type="button" onClick={onOpenNotifications}
               aria-label={unreadCount ? `اعلان‌ها، ${formatCount(unreadCount)} خوانده‌نشده` : 'اعلان‌ها'} aria-haspopup="dialog"

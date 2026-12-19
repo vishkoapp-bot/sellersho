@@ -20,6 +20,7 @@ import { SupplierProfileTab } from './SupplierProfileTab';
 import { supplierApi } from '../../services/supplierApi';
 import { SupplierNotificationDrawer } from './SupplierNotificationDrawer';
 import { SupplierDialog } from './SupplierDialog';
+import { WorkspaceAlternatives } from '../common/WorkspaceAlternatives';
 import { PanelWorkspace } from '../common/PanelWorkspace';
 import { pushPanelLocation } from '../../utils/panelHistory';
 import { getSupplierNavigation } from './SupplierNavigation';
@@ -230,6 +231,7 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
             </button>
             <button type="button" disabled={contractSaving} onClick={logout} className="min-h-11 rounded-xl px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">خروج از حساب</button>
           </div>
+          {!contractSaving && <WorkspaceAlternatives current="supplier" />}
         </SupplierDialog>
         ) : null}>
           <div className="min-w-0">

@@ -1,0 +1,208 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Page } from 'puppeteer';
+import { batch8Browser, clickText, fillInput, waitText } from '../../../scripts/fixtures/catalog/batch8-browser';
+import { sellerJourneyArt } from '../../seo/partnerPages';
+
+const visit = batch8Browser({
+  entryPoint: 'scripts/fixtures/catalog/partner-campaign.provider.tsx',
+  inlineVazirmatn: true, extraStyles: ['/src/components/views/partner-campaign.css'], extraWebp: [sellerJourneyArt],
+  motion: 'reduce',
+});
+const dual = 'access-fixture-role=customer&access-fixture-caps=customer,seller,supplier';
+const picker = 'header .workspace-picker';
+const admin = '/admin?admin=super&section=partner-campaign';
+
+async function layout(page: Page, name: string) {
+  await page.evaluate(() => document.fonts.ready);
+  const issues = await page.evaluate(() => {
+    const boxes = [...document.querySelectorAll('header .workspace-shortcut, header .workspace-picker[open] > div, .campaign-numbers dd')];
+    return [
+      document.documentElement.scrollWidth > innerWidth + 1,
+      ...boxes.map(box => {
+        const rect = box.getBoundingClientRect();
+        return rect.left < -1 || rect.right > innerWidth + 1 || box.scrollWidth > box.clientWidth + 1;
+      }),
+    ];
+  });
+  assert(!issues.includes(true), name + ' overflow');
+  if (process.env.PARTNER_SCREENSHOTS) await page.screenshot({ path: `${process.env.PARTNER_SCREENSHOTS}/campaign-${name}.png` });
+}
+
+async function openPicker(page: Page, name: string) {
+  await page.waitForSelector(picker + ' summary', { visible: true });
+  await page.tap(picker + ' summary');
+  await page.waitForSelector(picker + '[open] a[href="/supplier"]', { visible: true });
+  assert.deepEqual(await page.$$eval(picker + ' a', links => links.map(a => a.getAttribute('href'))), ['/seller','/supplier']);
+  await layout(page, name);
+}
+
+test('one OTP permits a supplier to switch into the seller panel and back without history navigation', () =>
+  visit('/supplier?campaign-signup&current-supplier-contract&' + dual + '&access-fixture-otp', 360, async page => {
+    await fillInput(page, '#supplier-sign-in-mobile', '09120000000');
+    await page.tap('button[type="submit"]');
+    await fillInput(page, '#supplier-sign-in-otp', '1234');
+    await page.tap('button[type="submit"]');
+    await page.waitForSelector('[data-panel-workspace="supplier"]');
+    await openPicker(page,'dual-supplier');
+    await page.tap(picker + ' a[href="/seller"]');
+    await page.waitForSelector('[data-panel-workspace="seller"]');
+    assert.equal(new URL(page.url()).pathname, '/seller');
+    await page.setViewport({ width: 320, height: 720 });
+    await openPicker(page,'dual-seller');
+    await page.tap(picker + ' a[href="/supplier"]');
+    await page.waitForSelector('[data-panel-workspace="supplier"]');
+    assert.equal(await page.evaluate(() => (window as any).batch8Fixture.verifications), 1);
+    assert.equal(await page.$('input[autocomplete="one-time-code"]'), null);
+  }));
+
+test('an outstanding agreement never forces a multi-role owner to sign or log out to use the other panel', () =>
+  visit('/supplier?' + dual + '&renew-contract', 360, async page => {
+    const blocked = 'dialog[open] nav[aria-label="سایر پنل‌های من"] a';
+    for (const [from, to] of [['supplier', 'seller'], ['seller', 'supplier']]) {
+      await page.waitForSelector(blocked, { visible: true });
+      assert.deepEqual(await page.$$eval(blocked, items => items.map(item => item.getAttribute('href'))), ['/' + to]);
+      assert.equal(await page.$eval('dialog[open] input[type="checkbox"]', box => (box as HTMLInputElement).checked), false);
+      await layout(page, 'agreement-' + from);
+      await page.tap(blocked);
+      await page.waitForSelector('[data-panel-workspace="' + to + '"]');
+    }
+    await page.waitForSelector('dialog[open] #supplier-contract-title');
+    assert.equal(await page.evaluate(() => (window as any).batch8Fixture.verifications), 0);
+  }));
+
+test('an unavailable panel offers direct, tappable alternatives to verified accounts', () =>
+  visit('/admin?' + dual + '&current-supplier-contract', 320, async page => {
+    const alternatives = 'nav[aria-label="سایر پنل‌های من"]';
+    await page.waitForSelector('#workspace-access-title');
+    await layout(page, 'denied');
+    assert.deepEqual(await page.$$eval(alternatives + ' a', items => items.map(item => item.getAttribute('href'))), ['/seller', '/supplier']);
+    await page.tap(alternatives + ' a[href="/supplier"]');
+    await page.waitForSelector('#supplier-main');
+    const warehouse = await page.openFixture('/warehouse?' + dual, 360);
+    await warehouse.waitForSelector(alternatives);
+    await layout(warehouse, 'warehouse');
+    await warehouse.tap(alternatives + ' a[href="/seller"]');
+    await warehouse.waitForSelector('[data-panel-workspace="seller"]');
+  }));
+
+test('central shopping, account and campaign expose the same verified choices', () =>
+  visit('/account?' + dual, 390, async page => {
+    await page.waitForSelector('#account-panels-title');
+    assert(await page.evaluate(() => document.querySelector('#account-panels-title')!.getBoundingClientRect().top <
+      document.querySelector('nav[aria-label="امکانات حساب"]')!.getBoundingClientRect().top));
+    await openPicker(page, 'dual-account');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(picker + '[open]', { hidden: true });
+    await page.tap('a.central-wordmark');
+    await page.waitForSelector('.central-header');
+    await openPicker(page, 'dual-shop');
+    await page.tap(picker + ' a[href="/seller"]');
+    await page.waitForSelector('[data-panel-workspace="seller"]');
+    for (const route of ['/join','/become-seller','/become-supplier']) {
+      const other = await page.openFixture(route + '?campaign-signup&' + dual, 360);
+      await other.waitForSelector('.partner-foot [href="/supplier"]');
+      await openPicker(other, 'dual-' + route.slice(1));
+      assert.ok(await other.$('.partner-foot [href="/seller"]') || await other.$('.partner-foot button'));
+      await other.close();
+    }
+  }));
+
+test('partner shortcuts disappear at logout and never appear on seller storefront accounts', () =>
+  visit('/account?' + dual, 360, async page => {
+    await page.waitForSelector('#account-panels-title');
+    const shop = await page.openFixture('/store/batch-eight-store/account?' + dual, 360);
+    await shop.waitForSelector('[data-account-section="orders"]');
+    assert.equal(await shop.$('.workspace-shortcut, #account-panels-title, a[href="/seller"], a[href="/supplier"]'), null);
+    await shop.close();
+    await page.bringToFront();
+    await clickText(page, 'خروج', '#main-content button');
+    await page.waitForSelector('.central-hero', { visible: true });
+    assert.equal(await page.$('.workspace-shortcut, #account-panels-title'), null);
+  }));
+
+test('only the single verified grant is a shortcut, including on the opposite signup page', () =>
+  visit('/become-supplier?campaign-signup&access-fixture-role=super_admin&access-fixture-caps=seller', 320, async page => {
+    await page.waitForSelector('header a.workspace-shortcut[href="/seller"]', { visible: true });
+    assert.equal(await page.$('header a[href="/supplier"], header a[href="/admin"]'), null);
+    await layout(page, 'one-panel');
+    const customer = await page.openFixture('/join?access-fixture-role=seller&access-fixture-caps=customer', 390);
+    await customer.waitForSelector('header a.workspace-shortcut[href="/account"]');
+    assert.equal(await customer.$('a[href="/seller"], a[href="/supplier"]'), null);
+  }));
+
+test('weighted availability, end date and FAQ stay legible on a phone and after expanding on desktop', () =>
+  visit('/join?launch=retry', 320, async page => {
+    await page.waitForSelector('.campaign-message button');
+    assert.equal(await page.$('.campaign-numbers'), null);
+    await page.tap('.campaign-message button');
+    await page.waitForSelector('.campaign-numbers dd');
+    assert.deepEqual(await page.$$eval('.campaign-numbers dd', els => els.map(el => el.textContent)), ['۴۹٬۹۶۵ واحد','۹٬۸۶۵ واحد','۱۰ روز']);
+    await page.tap('.campaign-explainer');
+    await waitText(page, '۳۵ واحد');
+    await waitText(page, '۱۳۵ واحد');
+    for (const width of [320,390,768,1280]) {
+      await page.setViewport({width, height: 760});
+      await layout(page, 'progress-' + width);
+      assert(await page.evaluate(() => {
+        const bar = document.querySelector('.campaign-numbers')!.getBoundingClientRect();
+        const text = document.querySelector('#campaign-rules')!.getBoundingClientRect();
+        return text.top >= bar.bottom && bar.width > innerWidth * .4;
+      }));
+    }
+    await page.click('.partner-questions summary');
+    await waitText(page,'کار تو معرفی کالا و جذب مشتری است');
+    const empty = await page.openFixture('/join?launch=empty', 390);
+    await empty.waitForSelector('.campaign-numbers dd');
+    assert.equal(await empty.$eval('.campaign-numbers dd', count => count.textContent), '۰ واحد');
+    assert.ok(await empty.$('.partner-actions a[href="/become-seller#start"]'));
+    const ended = await page.openFixture('/join?launch=ended', 390);
+    await waitText(ended, 'مهلت این دوره از کمپین به پایان رسید');
+    assert.equal(await ended.$('.campaign-numbers'), null);
+  }));
+
+test('only super admin can edit days, bad inputs and stale updates cannot overwrite the published countdown', () =>
+  visit(admin, 390, async page => {
+    const input = '#launch-duration';
+    const submit = '#admin-main form button[type="submit"]';
+    await page.waitForSelector(input);
+    await layout(page, 'launch-admin');
+    const campaign = await page.openFixture('/join?campaign-signup&campaign-home', 360);
+    await waitText(campaign, '۱۰ روز');
+    const second = await page.openFixture(admin, 320);
+    await second.waitForSelector(input);
+    for (const invalid of ['۰', '۳۶۶', '۲.۵', '']) {
+      await fillInput(second, input, invalid);
+      await second.waitForSelector(submit + ':disabled');
+      assert.equal(await second.$eval(input, e => e.getAttribute('aria-invalid')), 'true');
+    }
+    await fillInput(second, input, '۱۴');
+    await second.waitForSelector(submit + ':enabled');
+    await second.tap(submit);
+    await waitText(second, 'مدت کمپین ذخیره شد.');
+    await layout(second,'launch-saved');
+    await page.bringToFront();
+    await fillInput(page,input,'12');
+    await page.tap(submit);
+    await waitText(page, 'مدت کمپین را شخص دیگری تغییر داده است');
+    await page.tap('#admin-main [role="alert"] button');
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#launch-duration')?.value === '۱۴');
+    await campaign.bringToFront();
+    await waitText(campaign, '۱۴ روز');
+    assert.equal(await campaign.$eval('.campaign-numbers dd', count => count.textContent), '۴۹٬۹۶۵ واحد');
+    const late = await page.openFixture(admin + '&launch=late', 360);
+    await fillInput(late, input, '۵');
+    await late.waitForSelector(submit + ':disabled');
+    await late.tap('#admin-main form input[type="checkbox"]');
+    await late.waitForSelector(submit + ':enabled');
+    await fillInput(late, input, '۴');
+    await late.waitForSelector(submit + ':disabled');
+    await late.tap('#admin-main form input[type="checkbox"]');
+    await late.tap(submit);
+    await waitText(late, 'کمپین پایان یافته است');
+    await campaign.bringToFront();
+    await waitText(campaign, 'مهلت این دوره از کمپین به پایان رسید.');
+    const denied = await page.openFixture('/admin?admin=regular&section=partner-campaign', 390);
+    await denied.waitForSelector('#admin-main');
+    assert.equal(await denied.$('#launch-duration, [data-section="partner-campaign"]'), null);
+  }));

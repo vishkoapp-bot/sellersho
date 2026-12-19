@@ -6,7 +6,8 @@ import { formatPrice, toPersianDigits } from '../../utils/formatters';
 import { useAuth } from '../../context/AuthContext';
 import { markedUpPrice } from '../../utils/money';
 import { partnerLink } from '../../utils/partnerLinks';
-import { CampaignHeader, CampaignImage, CampaignSteps, PartnerQuestions } from './PartnerCampaignFrame';
+import { CampaignHeader, CampaignSteps, PartnerQuestions } from './PartnerCampaignFrame';
+import { SellerJourney } from './SellerJourney';
 import { usePartnerOffers } from './usePartnerOffers';
 
 const faqs = [
@@ -79,7 +80,7 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
               <a className="partner-link" href="#plans">هزینهٔ شروع</a>
             </div>
           </div>
-          <CampaignImage />
+          <SellerJourney covered={isSellerModalOpen} />
         </div>
       </section>
       <div className="partner-wrap">

@@ -16,6 +16,7 @@ export function batch8Browser({
   inlineVazirmatn = false,
   entryPoint = 'scripts/fixtures/catalog/composed.provider.tsx',
   extraStyles = [] as string[],
+  extraWebp = [] as string[],
   secureOrigin = false,
 } = {}) {
   let browser: Browser;
@@ -26,7 +27,7 @@ export function batch8Browser({
   let javascript: string;
   let styles: string;
   let editorialBanner: Buffer;
-  let fashionImages: Map<string, Buffer>;
+  let images: Map<string, Buffer>;
   const editorialPath = '/static/uploads/banners/selersho-editorial-digital-v1.webp';
   const bundledEditorialPath = '/storefront/campaigns/selersho-editorial-digital-v1.webp';
   before(async () => {
@@ -59,9 +60,10 @@ export function batch8Browser({
       return style.code;
     }).join('\n');
     editorialBanner = await readFile('public/storefront/campaigns/selersho-editorial-digital-v1.webp');
-    fashionImages = new Map(await Promise.all(['hero.webp', 'knitwear.webp', 'categories.webp'].map(async file =>
+    images = new Map(await Promise.all(['hero.webp', 'knitwear.webp', 'categories.webp'].map(async file =>
       [`/templates/fashion/${file}`, await readFile(`public/templates/fashion/${file}`)] as const)));
-    fashionImages.set('/static/uploads/stores/fixture-upload.webp', fashionImages.get('/templates/fashion/hero.webp')!);
+    images.set('/static/uploads/stores/fixture-upload.webp', images.get('/templates/fashion/hero.webp')!);
+    for (const path of extraWebp) images.set(path, await readFile(join('public', path)));
     if (inlineVazirmatn) {
       // Geometry tests need the app font; the hermetic browser aborts asset requests.
       const sources = new Set(styles.match(/(?:[^"'()\s]*\/)?Vazirmatn(?:\[wght\]|%5Bwght%5D)\.woff2/gi));
@@ -98,8 +100,8 @@ export function batch8Browser({
           void request.respond({ status: 200, contentType: 'text/html', body: html });
         } else if (url.origin === origin && [editorialPath, bundledEditorialPath].includes(url.pathname)) {
           void request.respond({ status: 200, contentType: 'image/webp', body: editorialBanner });
-        } else if (url.origin === origin && fashionImages.has(url.pathname)) {
-          void request.respond({ status: 200, contentType: 'image/webp', body: fashionImages.get(url.pathname) });
+        } else if (url.origin === origin && images.has(url.pathname)) {
+          void request.respond({ status: 200, contentType: 'image/webp', body: images.get(url.pathname) });
         } else if (url.protocol === 'data:') {
           void request.continue();
         } else {

@@ -18,6 +18,8 @@ export const partnerPages = [
   },
 ] as const;
 
+export const sellerJourneyArt = '/storefront/campaigns/seller-journey-v1.webp';
+
 export const partnerArt = {
   src: '/storefront/campaigns/partners-shop-1536.webp',
   srcSet: '/storefront/campaigns/partners-shop-720.webp 720w, /storefront/campaigns/partners-shop-1536.webp 1536w',

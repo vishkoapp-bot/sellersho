@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { partnerDocuments } from '../../scripts/partner-documents';
 import { headForView } from './seo';
-import { partnerPages, partnerArt } from './partnerPages';
+import { partnerPages, partnerArt, sellerJourneyArt } from './partnerPages';
 import { earlyPartnerLink, partnerLink } from '../utils/partnerLinks';
 
 test('social previews describe each recruitment path and never rewrite the neutral storefront shell', () => {
@@ -18,7 +18,8 @@ test('social previews describe each recruitment path and never rewrite the neutr
     assert.ok(html.includes('name="twitter:description" content="' + description + '"'));
     assert.ok(html.includes('rel="canonical" href="https://sellersho.com/' + path + '"'));
     assert.ok(html.includes('property="og:image" content="https://sellersho.com/storefront/campaigns/partners-share.jpg"'));
-    assert.equal(html.includes(partnerArt.srcSet), path !== 'become-supplier');
+    assert.equal(html.includes(partnerArt.srcSet), path === 'join');
+    assert.equal(html.includes(sellerJourneyArt), path === 'become-seller');
     if (path === 'join') {
       const body = html.split('</head>')[1];
       assert.match(body, /id="root" data-partner-join/);

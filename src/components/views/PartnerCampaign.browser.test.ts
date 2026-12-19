@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'puppeteer';
 import { batch8Browser, clickText, fillInput, waitText } from '../../../scripts/fixtures/catalog/batch8-browser';
+import { sellerJourneyArt } from '../../seo/partnerPages';
 
-const visit = batch8Browser({ inlineVazirmatn: true, extraStyles: ['/src/components/views/partner-campaign.css'] });
+const visit = batch8Browser({
+  inlineVazirmatn: true, extraStyles: ['/src/components/views/partner-campaign.css'], extraWebp: [sellerJourneyArt],
+});
 const supplier = 'campaign-signup&current-supplier-contract&access-fixture-role=customer&access-fixture-caps=supplier';
 const quick = 'nav[aria-label="دسترسی سریع پنل"]';
 const menu = 'button[aria-label="باز کردن منوی پنل"]';
@@ -34,8 +37,64 @@ test('a campaign home visit keeps the root URL, shows both CTAs, and skips the s
     assert.deepEqual(await page.$$eval('.partner-actions a', links => links.map(link => link.getAttribute('href'))),
       ['/become-seller?utm_source=launch#start', '/become-supplier?utm_source=launch#supplier-form']);
     await page.waitForSelector('.partner-header a.partner-shop[href="/?shop=1"]', { visible: true });
+    assert.equal(await page.$('.seller-journey'), null);
     await checkIndependentEntry(page);
     await checkLayout(page, 'campaign-root');
+  }));
+
+async function waitForJourney(page: Page, state: 'running' | 'paused') {
+  await page.waitForFunction(expected => {
+    const animations = document.querySelector('.seller-journey-stage')?.getAnimations({ subtree: true });
+    return animations?.length && animations.every(a => a.playState === expected);
+  }, { timeout: 8000 }, state);
+}
+
+test('mobile sales example supports pausing, comparing, replaying and opening signup', () =>
+  visit('/become-seller?campaign-signup', 360, async page => {
+    await waitForJourney(page, 'running');
+    await page.click('.seller-journey-play');
+    await waitForJourney(page, 'paused');
+    await clickText(page, 'خرید سنتی');
+    await waitText(page, 'قبل از فروش، از عمده‌فروش');
+    const visible = (name: string) => page.$eval(`[data-cue="${name}"]`, e => getComputedStyle(e).opacity === '1');
+    assert.ok(await visible('broker') && await visible('shelf'));
+    await clickText(page, 'با سلرشو');
+    await waitForJourney(page, 'paused');
+    assert.ok(await visible('listing') && await visible('stock'));
+    await page.focus('.seller-journey-play');
+    await page.keyboard.press('Enter');
+    await waitForJourney(page, 'running');
+    await page.evaluate(() => document.querySelector('.seller-journey-stage')!
+      .getAnimations({ subtree: true }).forEach(a => a.finish()));
+    await page.waitForSelector('[aria-label="پخش دوبارهٔ مقایسه"]');
+    await page.click('.seller-journey-play');
+    await waitForJourney(page, 'running');
+    await checkLayout(page, 'seller-story');
+    await checkIndependentEntry(page);
+    await page.click('.partner-actions .partner-cta');
+    await page.waitForSelector('input[type="tel"]');
+    await waitForJourney(page, 'paused');
+  }));
+
+test('seller story respects reduced motion and offscreen playback without hiding the CTA', () =>
+  visit('/become-seller', 320, async page => {
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+    await page.reloadFixture();
+    await waitForJourney(page, 'paused');
+    await page.waitForSelector('.seller-journey-play[aria-label="پخش انیمیشن"]');
+    await checkLayout(page, 'seller-static');
+    await page.click('.seller-journey-play');
+    await waitForJourney(page, 'running');
+    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+    await waitForJourney(page, 'paused');
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await waitForJourney(page, 'running');
+    const cdp = await page.createCDPSession();
+    await cdp.send('Network.enable');
+    await cdp.send('Network.setBlockedURLs', { urls: ['*' + sellerJourneyArt] });
+    await page.reloadFixture();
+    await page.waitForSelector('.partner-hero .partner-art');
+    await page.waitForSelector('.partner-actions .partner-cta', { visible: true });
   }));
 
 test('shopping home links also open the shop in a new tab during the campaign', () =>

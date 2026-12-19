@@ -1,7 +1,7 @@
 import { createElement, Suspense } from 'react';
 import { renderToString } from 'react-dom/server';
 import { JoinContent } from '../src/components/views/PartnerCampaignFrame';
-import { partnerArt, partnerPages } from '../src/seo/partnerPages';
+import { partnerArt, partnerPages, sellerJourneyArt } from '../src/seo/partnerPages';
 import { PLATFORM_HOSTNAME } from '../src/utils/platformHost';
 
 const root = 'https://' + PLATFORM_HOSTNAME;
@@ -20,7 +20,9 @@ export function partnerDocuments(index: string, hints: (path: string) => string[
       `<meta data-partner-preview property="og:image:alt" content="${escape(partnerArt.alt)}">`,
       `<meta data-partner-preview name="twitter:image" content="${image}">`,
     ];
-    if (path !== 'become-supplier') {
+    if (path === 'become-seller') {
+      tags.push(`<link data-partner-preview rel="preload" as="image" fetchpriority="high" href="${sellerJourneyArt}">`);
+    } else if (path === 'join') {
       tags.push(`<link data-partner-preview rel="preload" as="image" fetchpriority="high" imagesrcset="${partnerArt.srcSet}" imagesizes="${partnerArt.sizes}">`);
     }
     tags.push(...hints(path));

@@ -1,6 +1,9 @@
-﻿import React, { useState, useEffect } from 'react';
+﻿import React, { useState } from 'react';
+import { loginOtpInput, otpSendError } from '../auth/loginOtpForm';
+import { LoginOtpTimer, useLoginOtpTimer } from '../auth/LoginOtpTimer';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
+import { ApiError } from '../../services/apiClient';
 import { authApi, pendingOtpNotice } from '../../services/authApi';
 import { adminRoleLabels, adminRolesForCapabilities, AuthRequestSupersededError, useAuth, type AuthenticationResponse } from '../../context/AuthContext';
 import { isValidIranianMobile, normalizeIranianMobile } from '../../utils/validators';
@@ -15,12 +18,7 @@ interface AdminLoginPageProps {
 }
 
 
-export const normalizeOtpInput = (value: string): string =>
-  value
-    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
-    .replace(/\D/g, '')
-    .slice(0, 4);
+export { normalizeOtpInput } from '../auth/loginOtpForm';
 
 export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onBackToCustomerSite }) => {
   const { toPersianDigits } = useStore();
@@ -30,51 +28,29 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onBackToCustomer
   const [mobile, setMobile] = useState('');
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState<'mobile' | 'otp'>('mobile');
-  const [countdown, setCountdown] = useState(120);
+  const timer = useLoginOtpTimer();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [deliveryPending, setDeliveryPending] = useState(false);
 
-  useEffect(() => {
-    if (step !== 'otp' || countdown <= 0) return;
-    const timer = setInterval(() => setCountdown((c) => Math.max(0, c - 1)), 1000);
-    return () => clearInterval(timer);
-  }, [step, countdown]);
-
-  const handleSendOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const sendCode = async () => {
+    if (isSubmitting || (step === 'otp' && timer.retryIn > 0)) return;
     if (!isValidIranianMobile(mobile)) {
       error('شماره موبایل معتبر ایران (مثال: ۰۹۱۲۳۴۵۶۷۸۹) وارد کنید.');
       return;
     }
     const clean = normalizeIranianMobile(mobile);
+    setLoginError('');
     setIsSubmitting(true);
     try {
       const res = await authApi.sendOTP(clean);
       setOtp('');
-      setLoginError('');
       setStep('otp');
-      setCountdown(res.expiresIn || 120);
+      timer.start(res.expiresIn);
       setDeliveryPending(res.delivery === 'pending');
       if (res.delivery !== 'pending') success('کد یکبارمصرف ارسال شد.');
-    } catch (err: any) {
-      error(err.message || 'خطا در ارسال کد تایید');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleResendOtp = async () => {
-    setIsSubmitting(true);
-    try {
-      const res = await authApi.sendOTP(normalizeIranianMobile(mobile));
-      setOtp('');
-      setLoginError('');
-      setCountdown(res.expiresIn || 120);
-      setDeliveryPending(res.delivery === 'pending');
-      if (res.delivery !== 'pending') success('کد یکبارمصرف ارسال شد.');
-    } catch (err: any) {
-      error(err.message || 'خطا در ارسال مجدد کد.');
+    } catch (cause) {
+      setLoginError(otpSendError(cause));
     } finally {
       setIsSubmitting(false);
     }
@@ -82,7 +58,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onBackToCustomer
 
   function withAdminMembership<T extends AuthenticationResponse>(response: T): T {
     if (!adminRolesForCapabilities(response.user.capabilities).length) {
-      throw new Error('این شماره مجوز ورود به پنل مدیریت را ندارد.');
+      throw new ApiError(403, 'این شماره مجوز ورود به پنل مدیریت را ندارد.');
     }
     return response;
   }
@@ -90,8 +66,8 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onBackToCustomer
   const handleVerifyOtp = async (event: React.FormEvent) => {
     event.preventDefault();
     if (isSubmitting) return;
-    if (otp.length !== 4 || countdown <= 0) {
-      setLoginError(countdown <= 0 ? 'اعتبار کد تمام شده است. کد تازه بگیرید.' : 'کد ۴ رقمی را کامل وارد کنید.');
+    if (otp.length !== 4 || timer.expired()) {
+      setLoginError(timer.expired() ? 'اعتبار کد تمام شده است. کد تازه بگیرید.' : 'کد ۴ رقمی را کامل وارد کنید.');
       return;
     }
     setLoginError('');
@@ -104,6 +80,11 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onBackToCustomer
       if (result.isCurrent()) success(`ورود با نقش «${adminRoleLabels[role]}» انجام شد.`);
     } catch (cause) {
       if (cause instanceof AuthRequestSupersededError) return;
+      if (cause instanceof ApiError && cause.status === 403) {
+        timer.clear();
+        setOtp('');
+        setStep('mobile');
+      }
       setLoginError(cause instanceof Error ? cause.message : 'کد پیامکی معتبر نیست.');
     } finally {
       setIsSubmitting(false);
@@ -155,10 +136,10 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onBackToCustomer
 
           {loginError && <p role="alert" className="rounded-xl bg-rose-950 p-3 text-sm leading-6 text-rose-200">{loginError}</p>}
           {step === 'mobile' ? (
-            <form onSubmit={handleSendOtp} className="space-y-3.5">
+            <form onSubmit={event => { event.preventDefault(); void sendCode(); }} className="space-y-3.5">
               <p className="text-[11px] font-bold text-slate-400">قدم ۱ از ۲: شماره موبایلت را بنویس</p>
               <label className="block text-xs font-bold text-slate-300">شماره موبایل
-                <input type="tel" value={mobile} onChange={(e) => setMobile(e.target.value)} placeholder="۰۹۱۲۳۴۵۶۷۸۹" className="mt-1.5 w-full min-h-[48px] bg-slate-950/80 border border-slate-800 rounded-2xl p-3 text-sm text-white" dir="ltr" required disabled={isSubmitting} />
+                <input type="tel" value={mobile} onChange={(e) => { setMobile(e.target.value); setLoginError(''); }} placeholder="۰۹۱۲۳۴۵۶۷۸۹" className="mt-1.5 w-full min-h-[48px] bg-slate-950/80 border border-slate-800 rounded-2xl p-3 text-sm text-white" dir="ltr" required disabled={isSubmitting} />
               </label>
               <p className="text-[11px] leading-5 text-slate-400">وقتی دکمه را بزنی، یک کد ۴ رقمی با پیامک به همین شماره می‌آید.</p>
               <button type="submit" disabled={isSubmitting} className="w-full min-h-[48px] bg-brand-deep text-white font-extrabold text-xs rounded-2xl">{isSubmitting ? 'در حال ارسال…' : 'دریافت کد پیامکی'}</button>
@@ -169,37 +150,30 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onBackToCustomer
               <div>
                 <div className="flex justify-between items-center mb-1 text-xs">
                   <label htmlFor="admin-otp" className="font-bold text-slate-300">کد پیامکی</label>
-                  <button type="button" disabled={isSubmitting} onClick={() => { setLoginError(''); setStep('mobile'); }} className="text-brand text-[11px] min-h-[44px] px-2 inline-flex items-center hover:underline">عوض کردن شماره</button>
+                  <button type="button" disabled={isSubmitting} onClick={() => { setLoginError(''); timer.clear(); setOtp(''); setStep('mobile'); }} className="text-brand text-[11px] min-h-[44px] px-2 inline-flex items-center hover:underline">عوض کردن شماره</button>
                 </div>
                 <p role="status" className="text-[11px] leading-5 text-slate-400 mb-1.5">
                   {deliveryPending ? pendingOtpNotice : <>کد ۴ رقمی به شماره {toPersianDigits(mobile)} پیامک شد؛ همان را اینجا بنویس.</>}
                 </p>
                 <input
                   id="admin-otp"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={4}
+                  aria-describedby="admin-otp-timer"
+                  autoFocus
+                  {...loginOtpInput(setOtp)}
                   value={otp}
-                  onChange={(e) => setOtp(normalizeOtpInput(e.target.value))}
                   placeholder="• • • •"
                   className="w-full bg-slate-950/80 border border-slate-800 rounded-2xl p-2.5 text-center text-base tracking-widest font-mono font-bold text-white focus:outline-hidden"
-                  dir="ltr"
                   required
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || !timer.remaining}
                 />
-                <div className="flex items-center justify-between mt-1">
-                  {countdown > 0 ? (
-                    <span className="text-[11px] text-slate-400">کد نیامد؟ بعد از {toPersianDigits(Math.floor(countdown / 60))}:{toPersianDigits(String(countdown % 60).padStart(2, '0'))} می‌توانی دوباره بفرستی</span>
-                  ) : (
-                    <button type="button" onClick={handleResendOtp} disabled={isSubmitting} className="text-[11px] text-brand font-bold min-h-[44px] px-2 inline-flex items-center hover:underline disabled:opacity-50">فرستادن دوباره کد</button>
-                  )}
+                <div className="mt-1 text-slate-300">
+                  <LoginOtpTimer id="admin-otp-timer" timer={timer} busy={isSubmitting} onResend={sendCode} />
                 </div>
               </div>
               <button
                 type="submit"
-                disabled={isSubmitting}
-                className="w-full min-h-[48px] bg-brand-deep hover:bg-brand disabled:opacity-50 text-white font-extrabold text-xs rounded-2xl shadow-lg shadow-brand-deep/25 transition-all flex items-center justify-center gap-2"
+                disabled={isSubmitting || !timer.remaining}
+                className="w-full min-h-[48px] disabled:opacity-50 bg-brand-deep hover:bg-brand disabled:opacity-50 text-white font-extrabold text-xs rounded-2xl shadow-lg shadow-brand-deep/25 transition-all flex items-center justify-center gap-2"
               >
                 {isSubmitting ? 'در حال بررسی…' : 'ورود به پنل'}
               </button>

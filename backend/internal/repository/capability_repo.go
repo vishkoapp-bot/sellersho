@@ -192,6 +192,12 @@ func (r *CapabilityRepository) IsUserActive(ctx context.Context, userID string) 
 // Grant activates an existing membership or creates it. The unique key makes
 // repeated ownership/backfill events idempotent.
 func (r *CapabilityRepository) Grant(ctx context.Context, userID, capability, sourceType, sourceID string, grantedBy *string) error {
+	return grantCapability(ctx, r.db, userID, capability, sourceType, sourceID, grantedBy)
+}
+
+func grantCapability(ctx context.Context, writer interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, userID, capability, sourceType, sourceID string, grantedBy *string) error {
 	capability = strings.TrimSpace(capability)
 	if userID == "" || capability == "" {
 		return fmt.Errorf("user ID and capability are required")
@@ -199,7 +205,7 @@ func (r *CapabilityRepository) Grant(ctx context.Context, userID, capability, so
 	if capability == accesspolicy.SuperAdminCapability {
 		return fmt.Errorf("super admin requires OTP verification")
 	}
-	_, err := r.db.ExecContext(ctx, `
+	_, err := writer.ExecContext(ctx, `
 		INSERT INTO user_capabilities
 			(user_id, capability, status, source_type, source_id, granted_by, granted_at, revoked_at, updated_at)
 		VALUES ($1, $2, 'active', $3, NULLIF($4, ''), $5, NOW(), NULL, NOW())

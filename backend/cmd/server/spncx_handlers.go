@@ -23,7 +23,7 @@ func HandleGetUnit(w http.ResponseWriter, r *http.Request, db *sql.DB, supplierR
 	if !t01MethodOnly(w, r, http.MethodGet) {
 		return
 	}
-	supplierID, scoped := unitLookupScope(r, supplierRepo)
+	supplierID, scoped := unitLookupScope(r, supplierRepo, "supplier.manage")
 	if scoped && supplierID == "" {
 		// Supplier caller with no supplier profile owns no products, so
 		// every code is outside their scope: 404, same body as unknown.
@@ -40,12 +40,16 @@ func HandleListUnits(w http.ResponseWriter, r *http.Request, db *sql.DB, supplie
 	if !t01MethodOnly(w, r, http.MethodGet) {
 		return
 	}
-	supplierID, scoped := unitLookupScope(r, supplierRepo)
+	query := r.URL.Query()
+	permission := "supplier.manage"
+	if query.Get("balance_id") != "" {
+		permission = "inventory.manage"
+	}
+	supplierID, scoped := unitLookupScope(r, supplierRepo, permission)
 	if scoped && supplierID == "" {
 		t01WriteJSON(w, http.StatusOK, repository.ListUnitsResponse{Units: []repository.UnitLabelRow{}})
 		return
 	}
-	query := r.URL.Query()
 	opts := repository.ListUnitsOptions{
 		VariantID:   query.Get("variant_id"),
 		Status:      query.Get("status"),
@@ -70,10 +74,9 @@ func HandleListUnits(w http.ResponseWriter, r *http.Request, db *sql.DB, supplie
 // unitLookupScope resolves the §7.1 supplier scope from the request claims.
 // Admin and warehouse callers are unscoped (the spec names no warehouse-city
 // restriction for lookup). A supplier caller — or any staff caller without a
-// staff capability — is scoped to their own supplier id; the second return
-// value reports that scoping. With no claims in context (direct handler
-// calls in tests) the lookup is unscoped.
-func unitLookupScope(r *http.Request, supplierRepo *repository.SupplierRepository) (supplierID string, scoped bool) {
+// staff capability — must have the requested supplier permission and is then
+// scoped to that supplier. Direct handler calls in tests can omit claims.
+func unitLookupScope(r *http.Request, supplierRepo *repository.SupplierRepository, permission string) (supplierID string, scoped bool) {
 	claims, _ := r.Context().Value(userClaimsKey).(*auth.UserClaims)
 	if claims == nil {
 		return "", false
@@ -82,14 +85,10 @@ func unitLookupScope(r *http.Request, supplierRepo *repository.SupplierRepositor
 		claims.HasCapability("logistics_specialist") {
 		return "", false
 	}
-	if supplierRepo == nil {
-		return "", true
+	if id, ok := supplierAccess(r, supplierRepo, permission); ok {
+		return id, true
 	}
-	supplier, err := supplierRepo.GetSupplierByUserID(r.Context(), claims.UserID)
-	if err != nil || supplier == nil || supplier.ApprovalStatus == "suspended" {
-		return "", true
-	}
-	return supplier.ID, true
+	return "", true
 }
 
 func supplierUnitLabelRoute(sub string) (productID, action string) {

@@ -3,9 +3,8 @@ package tapin
 import "sort"
 
 // Box is one entry of the platform-managed postal-box catalogue
-// (table tapin_boxes, migration 202611050008). Tapin's API exposes
-// no boxes endpoint (verified in the capture), so the catalogue is
-// ours: admins maintain it, and PickBox chooses from it.
+// (table tapin_boxes, migration 202611050008). Admins maintain it and
+// PickBox chooses from it. The live Post catalogue is a separate source.
 type Box struct {
 	ID             string `json:"id"`
 	Title          string `json:"title"`

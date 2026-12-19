@@ -87,7 +87,6 @@ const renderView = (props: Partial<SupplierInventoryViewProps> = {}) =>
       returns={[]}
       productsById={{ p1: healthy, p2: outOfStock, p3: low, p4: variable }}
       shareData={null}
-      shareLoaded={false}
       loading={false}
       error=""
       retry={() => {}}
@@ -322,12 +321,14 @@ it('return modal lists per-variant returnable stock before a variant is chosen',
   assert.match(html, /آماده برگشت: ۰ عدد/);
 });
 
-it('renders the stock-share box only when loaded, with the fast-shipping accent', () => {
-  const html = renderView({ shareLoaded: true, shareData: { centralStockShare: 0.4, centralUnits: 4, supplierUnits: 6 } });
+it('shows the central share and separates stock with no confirmed warehouse', () => {
+  const shareData = { centralStockShare: 0.4, centralUnits: 4, supplierUnits: 6, unassignedUnits: 3 };
+  const html = renderView({ shareData });
   assert.match(html, /سهم انبار مرکزی/);
   assert.match(html, /ارسال سریع/);
   assert.match(html, /۴۰٪/);
-  assert.doesNotMatch(renderView({ shareLoaded: false, shareData: { centralStockShare: 0.4, centralUnits: 4, supplierUnits: 6 } }), /سهم انبار مرکزی/);
+  assert.match(html, /۳ واحد محل ثبت‌شده ندارد/);
+  assert.doesNotMatch(renderView({ loading: true, shareData }), /سهم انبار مرکزی/);
 });
 
 it('empty states distinguish search misses from a status filter with no matches', () => {

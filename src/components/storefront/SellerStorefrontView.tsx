@@ -5,15 +5,17 @@ import { SellerStorefrontHero } from './SellerStorefrontHero';
 import { SellerStorefrontCategories } from './SellerStorefrontCategories';
 import { SellerStorefrontProductGrid } from './SellerStorefrontProductGrid';
 import { SellerStorefrontAbout } from './SellerStorefrontAbout';
-import { SellerStorefrontContact } from './SellerStorefrontContact';
 import { SellerStorefrontFooter } from './SellerStorefrontFooter';
 import { ProductCard } from '../ProductCard';
 import { SpecialDealsSlider } from '../SpecialDealsSlider';
-import { Search, Home, Info, PhoneCall, PackageSearch, X } from 'lucide-react';
+import { Search, Home, Info, PackageSearch, X } from 'lucide-react';
 import { storeApi } from '../../services/storeApi';
 import { catalogApi } from '../../services/catalogApi';
 import { StorefrontTemplate, TemplateFallback, isKnownTemplateId, resolveTemplateAccent } from './templates/TemplateRegistry';
-import { templateCustom } from './templates/templateTypes';
+import { resolveTemplateConfig, templateCustom } from './templates/templateTypes';
+import { publicStoreText, storeDisplayName } from './templates/templateContent';
+import { StorefrontLinks } from './StorefrontLinks';
+import { useContentPolicy } from '../../services/contentPolicy';
 import type { TemplateConfig } from './templates/templateTypes';
 import { StorefrontWidgetProducts } from './templates/StoreSections';
 import { useStorefrontProducts } from './useStorefrontProducts';
@@ -34,6 +36,7 @@ const newUuid = (): string => {
 
 export const SellerStorefrontView: React.FC<Props> = ({ onBackToCustomerSite }) => {
   const { currentStore, products: centralProducts, categories, searchQuery, setSearchQuery, setIsTrackingModalOpen, sellerSession } = useStore();
+  const { faqItems } = useContentPolicy();
 
   // Editorial sections use the unfiltered assortment and its store prices.
   // The catalogue switches to a separate paged feed when a filter is active.
@@ -106,8 +109,8 @@ export const SellerStorefrontView: React.FC<Props> = ({ onBackToCustomerSite }) 
     }
     setTemplateId('tpl-modern-1');
     setTemplateStoreId(storeId);
-  }, [currentStore.id, currentStore.slug, currentStore.templateId, sellerSession?.storeId]);
-  const [activeTab, setActiveTab] = useState<'home' | 'about' | 'contact'>('home');
+  }, [currentStore.id, currentStore.slug, currentStore.templateId, currentStore.templateConfig, sellerSession?.storeId]);
+  const [activeTab, setActiveTab] = useState<'home' | 'about'>('home');
   // The storefront footer's «درباره ما» points at the store's OWN
   // about: template layouts render it as a page section and the
   // footer scrolls to it directly; this fallback layout keeps the
@@ -133,7 +136,6 @@ export const SellerStorefrontView: React.FC<Props> = ({ onBackToCustomerSite }) 
     categoriesGrid: true,
     storeDealsWidget: true,
     trustBar: true,
-    contactInfo: true,
   };
   useEffect(() => {
     // ISO-E: clear the previous store's widget FIRST (it used to
@@ -168,7 +170,7 @@ export const SellerStorefrontView: React.FC<Props> = ({ onBackToCustomerSite }) 
   }
 
   // FIX3: when a template is resolved, the template component
-  // renders the storefront (with the existing about/contact/footer
+  // renders the storefront (with the existing about/footer
   // sections below it, placement unchanged). An unknown templateId
   // renders the status page, not another template and not the builder
   // layout. The source builder layout below is the fallback only while
@@ -178,7 +180,11 @@ export const SellerStorefrontView: React.FC<Props> = ({ onBackToCustomerSite }) 
   const resolvedTemplateId = templateStoreId === currentStore.id ? templateId : null;
   if (resolvedTemplateId) {
     const known = isKnownTemplateId(resolvedTemplateId);
+    const config = resolveTemplateConfig(resolvedTemplateId, templateConfig);
+    const categorySlugs = categoryFeed && categoryFeed.slug === storeSlug ? categoryFeed.slugs : undefined;
     return (
+      <StorefrontLinks store={currentStore} config={config} products={products} categorySlugs={categorySlugs}
+        widgetProducts={widgetFeed.items} faqItems={faqItems}>
       <div className="flex-1 flex flex-col bg-white">
         <SellerStorefrontHeader onOpenSearch={() => setIsSearchOpen(true)}
           variant={known ? 'themed' : 'modern'} navigationProducts={products} />
@@ -186,18 +192,19 @@ export const SellerStorefrontView: React.FC<Props> = ({ onBackToCustomerSite }) 
           <StorefrontWidgetProducts.Provider value={widgetFeed.items}>
             <StorefrontTemplate key={currentStore.id} templateId={resolvedTemplateId} store={currentStore}
               products={products} categories={categories}
-              accentColor={resolveTemplateAccent(resolvedTemplateId, templateConfig.accentColor)}
-              config={templateConfig}
+              accentColor={resolveTemplateAccent(resolvedTemplateId, config.accentColor)}
+              config={config}
               productFeed={storeSlug ? {
                 ...productsFeed, store: currentStore,
-                categorySlugs: categoryFeed?.slug === storeSlug ? categoryFeed.slugs : undefined,
-                categoryLabels: Object.fromEntries((templateCustom(templateConfig).categoryOverrides ?? [])
+                categorySlugs,
+                categoryLabels: Object.fromEntries((templateCustom(config).categoryOverrides ?? [])
                   .flatMap(category => category.label || category.name ? [[category.slug, (category.label || category.name)!]] : [])),
               } : undefined} />
           </StorefrontWidgetProducts.Provider>
         ) : <TemplateFallback templateId={resolvedTemplateId} />}
         <SellerStorefrontFooter variant={known ? 'themed' : 'modern'} storeProducts={products} />
       </div>
+      </StorefrontLinks>
     );
   }
 
@@ -255,16 +262,6 @@ export const SellerStorefrontView: React.FC<Props> = ({ onBackToCustomerSite }) 
         </button>
 
         <button
-          onClick={() => setActiveTab('contact')}
-          className={`flex items-center gap-1 py-1 px-3 rounded-lg transition-all ${
-            activeTab === 'contact' ? 'bg-[#007dfa] text-white shadow-2xs' : 'hover:text-blue-600'
-          }`}
-        >
-          <PhoneCall className="w-3.5 h-3.5"  strokeWidth={1.5}/>
-          <span>تماس با ما</span>
-        </button>
-
-        <button
           onClick={() => setIsTrackingModalOpen(true)}
           className="flex items-center gap-1 py-1 px-3 rounded-lg text-slate-600 hover:text-blue-600"
         >
@@ -279,12 +276,12 @@ export const SellerStorefrontView: React.FC<Props> = ({ onBackToCustomerSite }) 
           <>
             {builderWidgets.heroBanner && <SellerStorefrontHero />}
             {builderWidgets.categoriesGrid && <SellerStorefrontCategories />}
-            {builderWidgets.dealsSlider && <SpecialDealsSlider products={products} storeBrand={{ name: currentStore.name, accentColor: currentStore.builderConfig?.accentColor ?? resolveTemplateAccent(currentStore.templateId || 'tpl-modern-1', templateConfig.accentColor) }} />}
+            {builderWidgets.dealsSlider && <SpecialDealsSlider products={products} storeBrand={{ name: storeDisplayName(currentStore), accentColor: resolveTemplateAccent(currentStore.templateId || 'tpl-modern-1', templateConfig.accentColor) }} />}
             {builderWidgets.storeDealsWidget && publicWidget && widgetFeed.items.length > 0 && (
               <div className="mx-3.5 my-2 p-3 bg-gradient-to-r from-blue-600 to-indigo-600 rounded-2xl text-white flex items-center justify-between shadow-xs">
                 <div>
                   <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded-full font-bold">پیشنهاد شگفت‌انگیز ویترین</span>
-                  <h4 className="text-xs font-black mt-1">{publicWidget.name}</h4>
+                  <h4 className="text-xs font-black mt-1">{publicStoreText(publicWidget.name)}</h4>
                 </div>
                 <span className="text-[11px] font-bold bg-white text-blue-700 px-2.5 py-1 rounded-xl">مشاهده تخفیف‌ها</span>
               </div>
@@ -296,8 +293,7 @@ export const SellerStorefrontView: React.FC<Props> = ({ onBackToCustomerSite }) 
           </>
         )}
 
-        {activeTab === 'about' && <SellerStorefrontAbout />}
-        {activeTab === 'contact' && builderWidgets.contactInfo && <SellerStorefrontContact />}
+        {activeTab === 'about' && <SellerStorefrontAbout products={products} />}
       </main>
 
       {/* 4. Branded Footer */}

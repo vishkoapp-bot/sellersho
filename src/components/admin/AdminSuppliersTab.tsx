@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ArrowLeft, Building2, ChevronDown, FileText, RefreshCw, Search, Star } from 'lucide-react';
+import { ArrowLeft, Building2, ChevronDown, FileText, Package, RefreshCw, Search, Star, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { apiRequest } from '../../services/apiClient';
 import { formatPrice } from '../../utils/formatters';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
+import { AdminOrdersTab, orderStatusLabel, type SupplierOrdersScope } from './AdminOrdersTab';
 
 export interface AdminSupplierRow {
   id: string;
@@ -48,7 +49,7 @@ export interface SupplierDetailCounts {
   activeProducts: number;
   variants: number;
   proposals: { pending: number; approved: number; rejected: number };
-  orders: { paid: number; directShipmentsByStatus: { [status: string]: number } };
+  orders: { total?: number; paid: number; directShipmentsByStatus: { [status: string]: number } };
 }
 
 export interface SupplierDetailWarehouse {
@@ -220,25 +221,140 @@ export function AdminSupplierCardView({ supplier, toPersianDigits, onOpenDetail 
 
 function Facts({ entries }: { entries: ReadonlyArray<readonly [string, React.ReactNode]> }) {
   return (
-    <dl className="divide-y divide-slate-100 text-sm">
+    <dl className="grid sm:grid-cols-2 sm:gap-x-5">
       {entries.map(([label, value]) => (
-        <div key={label} className="grid grid-cols-2 gap-2 py-2">
+        <div key={label} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2 border-b border-slate-100 py-1.5 last:border-b-0 sm:last:border-b">
           <dt className="min-w-0 break-words text-slate-600">{label}</dt>
-          <dd className="min-w-0 break-words text-end font-semibold text-slate-900">{value}</dd>
+          <dd className="min-w-0 text-end font-semibold text-slate-900 [overflow-wrap:anywhere]">{value}</dd>
         </div>
       ))}
     </dl>
   );
 }
 
-function DetailSection({ title, children }: { title: string; children: React.ReactNode }) {
+function DetailSection({ title, children, ref }: { title: string; children: React.ReactNode; ref?: React.Ref<HTMLDetailsElement> }) {
   return (
-    <details className="group rounded-xl border border-slate-200">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm font-bold hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
+    <details ref={ref} className="group">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-bold hover:bg-brand-bg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand group-open:bg-brand-bg group-open:text-brand-deep [&::-webkit-details-marker]:hidden">
         {title}<ChevronDown aria-hidden="true" className="size-4 shrink-0 text-slate-600 group-open:rotate-180" />
       </summary>
       <div className="space-y-2 border-t border-slate-100 px-3 py-2 text-sm text-slate-700">{children}</div>
     </details>
+  );
+}
+
+type CatalogStatus = 'all' | 'active' | 'inactive';
+const catalogFilters = { all: 'همهٔ کالاها', active: 'فعال', inactive: 'غیرفعال' } satisfies Record<CatalogStatus, string>;
+
+interface SupplierCatalogRow {
+  id: string;
+  title: string;
+  category: string;
+  image?: string;
+  spn?: number;
+  active: boolean;
+  variants: number;
+}
+
+function SupplierCatalog({ supplierId, status, onStatus, onClose, digits }: {
+  supplierId: string;
+  status: CatalogStatus;
+  onStatus: (status: CatalogStatus) => void;
+  onClose: () => void;
+  digits: AdminSupplierCardViewProps['toPersianDigits'];
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const titleId = useId();
+  const request = useRef<AbortController | null>(null);
+  const [draft, setDraft] = useState('');
+  const [query, setQuery] = useState('');
+  const [items, setItems] = useState<SupplierCatalogRow[]>([]);
+  const [nextCursor, setNextCursor] = useState('');
+  const [pending, setPending] = useState(true);
+  const [failure, setFailure] = useState<{ cursor: string } | null>(null);
+
+  const load = useCallback(async (cursor = '') => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(true);
+    setFailure(null);
+    if (!cursor) {
+      setItems([]);
+      setNextCursor('');
+    }
+    const params = new URLSearchParams({ status, limit: '20' });
+    if (query) params.set('q', query);
+    if (cursor) params.set('cursor', cursor);
+    try {
+      const page = await apiRequest<{ items: SupplierCatalogRow[]; nextCursor?: string }>(
+        '/admin/suppliers/' + encodeURIComponent(supplierId) + '/products?' + params,
+        { auth: true, signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      setItems(current => cursor ? [...current, ...page.items] : page.items);
+      setNextCursor(page.nextCursor && page.nextCursor !== cursor ? page.nextCursor : '');
+    } catch {
+      if (!controller.signal.aborted) setFailure({ cursor });
+    } finally {
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }, [supplierId, status, query]);
+
+  useEffect(() => {
+    void load();
+    return () => request.current?.abort();
+  }, [load]);
+  useEffect(() => { heading.current?.focus(); }, []);
+
+  return (
+    <section aria-labelledby={titleId} className="space-y-3 rounded-xl border border-brand-border bg-white p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 ref={heading} id={titleId} tabIndex={-1} className="scroll-mt-4 text-sm font-extrabold text-brand-deep">فهرست کالاهای تأمین‌کننده</h3>
+        <button type="button" className={secondaryButton} onClick={onClose}>بستن فهرست</button>
+      </div>
+      <div role="group" aria-label="وضعیت کالا" className="flex flex-wrap gap-2">
+        {(Object.keys(catalogFilters) as CatalogStatus[]).map(value => (
+          <button key={value} type="button" className={value === status ? primaryButton : secondaryButton}
+            aria-pressed={status === value} onClick={() => onStatus(value)}>{catalogFilters[value]}</button>
+        ))}
+      </div>
+      <form className="flex flex-wrap gap-2" onSubmit={event => {
+        event.preventDefault();
+        const term = draft.trim();
+        if (term === query) void load();
+        else setQuery(term);
+      }}>
+        <input aria-label="جست‌وجوی کالای تأمین‌کننده" type="search" value={draft} maxLength={100}
+          onChange={event => setDraft(event.target.value)} placeholder="نام کالا، شناسه یا شمارهٔ SPN" className={inputClass + ' flex-1'} />
+        <button type="submit" className={secondaryButton}>جست‌وجو</button>
+        {query && <button type="button" className={secondaryButton} onClick={() => { setDraft(''); setQuery(''); }}>پاک‌کردن جست‌وجو</button>}
+      </form>
+      {pending && <p role="status" className="text-sm text-slate-600">در حال دریافت کالاها…</p>}
+      {failure && <div className="space-y-2">
+        <ErrorMessage message="دریافت فهرست کالاها ناموفق بود." />
+        <button type="button" className={secondaryButton} onClick={() => void load(failure.cursor)}>تلاش دوباره</button>
+      </div>}
+      {!pending && !failure && items.length === 0 && <p role="status" className="rounded-lg bg-brand-bg p-3 text-sm text-slate-700">{query ? 'کالایی مطابق جست‌وجو پیدا نشد.' : 'کالایی با این وضعیت ثبت نشده است.'}</p>}
+      {items.length > 0 && <ul aria-label="نتایج کالا" className="divide-y divide-slate-100 border-y border-slate-100">
+        {items.map(item => <li key={item.id} className="flex min-w-0 items-start gap-3 py-3">
+          {item.image ? <img src={item.image} alt="" loading="lazy" className="size-12 shrink-0 rounded-lg bg-brand-bg object-cover" />
+            : <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-brand-bg text-brand-deep"><Package aria-hidden="true" className="size-5" /></span>}
+          <div className="min-w-0 flex-1 break-words">
+            <p className="text-sm font-bold text-slate-900">{item.title}</p>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
+              <span className={item.active ? 'font-bold text-emerald-800' : 'font-bold text-slate-700'}>{item.active ? 'فعال' : 'غیرفعال'}</span>
+              {item.category && <span>{item.category}</span>}
+              <span>{digits(item.variants)} تنوع</span>
+            </div>
+            <bdi dir="ltr" className="mt-1 block w-fit text-xs text-slate-600 [overflow-wrap:anywhere]">{item.spn ? `SPN ${item.spn}` : item.id}</bdi>
+            <a href={'/product/' + encodeURIComponent(item.id)} target="_blank" rel="noopener" aria-label={'مشاهدهٔ ' + item.title + ' در زبانهٔ جدید'}
+              className="inline-flex min-h-11 items-center gap-1 text-xs font-bold text-brand-deep hover:underline focus-visible:outline-2 focus-visible:outline-brand">مشاهدهٔ کالا <ArrowLeft aria-hidden="true" className="size-3" /></a>
+          </div>
+        </li>)}
+      </ul>}
+      {nextCursor && !failure && <button disabled={pending} type="button" onClick={() => void load(nextCursor)} className={secondaryButton + ' w-full sm:w-auto'}>نمایش کالاهای بیشتر</button>}
+    </section>
   );
 }
 
@@ -271,24 +387,49 @@ export function AdminSupplierDetailView({
   toPersianDigits, onClose, onRetryDetail, onContract, onApprove, onReject, onSuspend, onReactivate, onToggleDirectShip,
 }: AdminSupplierDetailViewProps) {
   const id = useId();
+  const [catalogStatus, setCatalogStatus] = useState<CatalogStatus | null>(null);
+  const [ordersScope, setOrdersScope] = useState<Omit<SupplierOrdersScope, 'id'> | null>(null);
+  const ordersSection = useRef<HTMLDetailsElement>(null);
+  const orderActions = useRef<HTMLDivElement>(null);
+  const orderOpener = useRef<HTMLButtonElement>(null);
+  const openOrders = (scope: Omit<SupplierOrdersScope, 'id'>, button: HTMLButtonElement) => {
+    orderOpener.current = button;
+    if (ordersSection.current) ordersSection.current.open = true;
+    setOrdersScope(scope);
+    requestAnimationFrame(() => orderActions.current?.focus());
+  };
+  const catalogOpener = useRef<HTMLButtonElement | null>(null);
+  const openCatalog = (status: CatalogStatus, button: HTMLButtonElement) => {
+    catalogOpener.current = button;
+    setCatalogStatus(status);
+  };
   const busy = busyId === supplier.id;
   const owner = detail?.supplier.owner;
-  const counts = detail?.counts;
+  const counts = detail?.gaps.includes('counts') ? undefined : detail?.counts;
+  const count = (value: number | undefined) => value == null ? '—' : toPersianDigits(value);
   const directShipCount = Object.values(counts?.orders.directShipmentsByStatus ?? {}).reduce((a, b) => a + b, 0);
   const markup = formatMarkup(supplier.defaultMarkupType, supplier.defaultMarkupValue, toPersianDigits);
   const status = supplier.approvalStatus;
   const decisionReason = status === 'rejected' ? supplier.rejectionReason : status === 'suspended' ? supplier.suspensionReason : null;
+  const summaryButton = 'grid min-h-16 content-between gap-0.5 rounded-lg border px-2 py-1.5 text-start text-xs leading-5 font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:px-3 sm:text-sm';
 
   return (
-    <SupplierDialog titleId={id} onDismiss={onClose} wide>
-      <SupplierDialogHeading id={id} title={supplier.name} detail={supplier.warehouseCity} onClose={onClose} busy={busy} />
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <SupplierStatus status={status} />
-          {supplier.createdAt && <p className="text-sm text-slate-600">ثبت‌شده در <bdi>{datePart(supplier.createdAt, toPersianDigits)}</bdi></p>}
+    <SupplierDialog titleId={id} onDismiss={onClose} wide header={
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-3 py-2.5 sm:px-4">
+        <div className="min-w-0">
+          <h3 id={id} title={supplier.name} className="line-clamp-2 text-base font-extrabold leading-6 text-[color:var(--panel-dialog-heading,#261b41)] [overflow-wrap:anywhere]">{supplier.name}</h3>
+          <div className="mt-1 flex min-w-0 items-center gap-2">
+            <SupplierStatus status={status} />
+            {supplier.warehouseCity && <span className="truncate border-s border-slate-200 ps-2 text-xs text-slate-600">{supplier.warehouseCity}</span>}
+          </div>
         </div>
+        <button type="button" aria-label={`بستن ${supplier.name}`} disabled={busy} onClick={onClose}
+          className={secondaryButton + ' size-11 shrink-0'}><X aria-hidden="true" className="size-5 shrink-0" strokeWidth={1.75} /></button>
+      </header>
+    }>
+      <div className="space-y-3">
         {decisionReason && <p className="break-words rounded-xl bg-slate-100 p-3 text-sm text-slate-700">{status === 'rejected' ? 'دلیل رد' : 'دلیل تعلیق'} — {decisionReason}</p>}
-        {supplier.description && <p className="break-words text-sm leading-6 text-slate-700">{supplier.description}</p>}
+        {(!detail || detailError) && supplier.description && <p className="break-words text-sm leading-6 text-slate-700">{supplier.description}</p>}
         {actionMessage && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm font-medium text-emerald-800">{actionMessage}</p>}
         {actionError && <ErrorMessage message={actionError} />}
         {detailLoading && !detail && <p role="status" className="text-sm text-slate-600">در حال دریافت جزئیات تأمین‌کننده…</p>}
@@ -301,55 +442,79 @@ export function AdminSupplierDetailView({
 
         {detail && !detailError && (
           <>
-            <section className="rounded-xl border border-slate-200 px-3 pt-3">
-              <h3 className="text-sm font-extrabold text-slate-900">مالک و تماس</h3>
-              {owner ? (
-                <Facts entries={[
-                  ['نام', owner.fullName],
-                  ['موبایل', <bdi dir="ltr">{owner.mobile || '—'}</bdi>],
-                  ['ایمیل', <bdi dir="ltr">{owner.email || '—'}</bdi>],
-                  ['حساب کاربری', owner.isActive ? 'فعال' : 'غیرفعال'],
-                ]} />
-              ) : <p className="py-2 text-sm text-slate-600">مالکی برای این رکورد ثبت نشده است (رکورد مرکزی پلتفرم).</p>}
-            </section>
-
-            <section className="space-y-3 rounded-xl border border-brand-border bg-brand-bg p-3">
-              <h3 className="text-sm font-extrabold text-brand-deep">عملیات مدیریتی</h3>
-              {status === 'pending_approval' && (
-                <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
-                  <button type="button" disabled={busy} onClick={() => onApprove(supplier.id)} className={primaryButton}>تأیید تأمین‌کننده</button>
-                  <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => onReject(supplier)} className={plainButton + ' text-rose-800'}>رد درخواست</button>
-                </div>
-              )}
-              {status === 'approved' && (
-                <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => onSuspend(supplier)} className={plainButton + ' w-full text-amber-900 sm:w-auto'}>تعلیق تأمین‌کننده</button>
-              )}
-              {status === 'suspended' && (
-                <button type="button" disabled={busy} onClick={() => onReactivate(supplier.id)} className={primaryButton + ' w-full sm:w-auto'}>فعال‌سازی مجدد</button>
-              )}
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => onContract(supplier)} className={secondaryButton}>
-                  <FileText aria-hidden="true" className="size-4" /> خلاصه قرارداد
+            <section aria-label="خلاصه عملکرد" className="space-y-2">
+              <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+                <button type="button" className={summaryButton + ' border-brand-border bg-brand-bg text-brand-deep hover:bg-brand-soft'}
+                  onClick={event => openCatalog('active', event.currentTarget)}>
+                  <span>کالای فعال</span>{' '}<span className="flex items-center justify-between gap-1"><strong className="text-base">{count(counts?.activeProducts)}</strong><ArrowLeft aria-hidden="true" className="size-3.5 shrink-0" /></span>
                 </button>
-                <button type="button" disabled={busy} onClick={() => onToggleDirectShip(supplier.id)} className={secondaryButton}>
-                  {hasDirectShip ? 'لغو مجوز ارسال مستقیم' : 'فعال‌کردن ارسال مستقیم'}
+                <button type="button" className={summaryButton + ' border-slate-200 text-slate-700 hover:bg-brand-bg'} onClick={event => openCatalog('all', event.currentTarget)}>
+                  <span>کل کالاها</span>{' '}<span className="flex items-center justify-between gap-1"><strong className="text-base">{count(counts?.products)}</strong><ArrowLeft aria-hidden="true" className="size-3.5 shrink-0" /></span>
+                </button>
+                <button type="button" className={summaryButton + ' border-slate-200 text-slate-700 hover:bg-brand-bg'} onClick={event => openOrders({}, event.currentTarget)}>
+                  <span>همهٔ سفارش‌ها</span>{' '}<span className="flex items-center justify-between gap-1"><strong className="text-base">{count(counts?.orders.total)}</strong><ArrowLeft aria-hidden="true" className="size-3.5 shrink-0" /></span>
                 </button>
               </div>
-              <p className="text-xs leading-5 text-slate-700">مجوز ارسال مستقیم {hasDirectShip ? 'فعال است.' : 'غیرفعال است و ارسال از انبار انجام می‌شود.'}</p>
+              {catalogStatus && <SupplierCatalog supplierId={supplier.id} status={catalogStatus} onStatus={setCatalogStatus} digits={toPersianDigits}
+                onClose={() => { setCatalogStatus(null); catalogOpener.current?.focus(); }} />}
             </section>
-
-            <div className="space-y-2">
-              <DetailSection title="کالا و سفارش">
+            <div className="divide-y divide-slate-200 rounded-xl border border-slate-200">
+              <DetailSection title="مشخصات و تماس">
+                {supplier.description && <p className="break-words border-b border-slate-100 pb-2 leading-6">{supplier.description}</p>}
                 <Facts entries={[
-                  ['کالا (محاسبه‌شده)', toPersianDigits(counts?.products ?? 0)],
-                  ['کالای فعال', toPersianDigits(counts?.activeProducts ?? 0)],
-                  ['تنوع کالا', toPersianDigits(counts?.variants ?? 0)],
-                  ['پیشنهاد در انتظار', toPersianDigits(counts?.proposals.pending ?? 0)],
-                  ['سفارش پرداخت‌شده', toPersianDigits(counts?.orders.paid ?? 0)],
-                  ['ارسال مستقیم', toPersianDigits(directShipCount)],
-                  ['امتیاز تحویل به‌موقع', '٪' + toPersianDigits(supplier.deliveryScore)],
+                  ['شناسهٔ تأمین‌کننده', <bdi dir="ltr">{supplier.id}</bdi>],
+                  ['شهر انبار', supplier.warehouseCity || '—'],
+                  ['امتیاز تأمین‌کننده', toPersianDigits(supplier.rating)],
+                  ['تاریخ ثبت', <bdi>{datePart(supplier.createdAt, toPersianDigits)}</bdi>],
+                  ...(owner ? [
+                    ['نام مالک', owner.fullName],
+                    ['حساب مالک', owner.isActive ? 'فعال' : 'غیرفعال'],
+                    ['موبایل', <bdi dir="ltr">{owner.mobile || '—'}</bdi>],
+                    ['ایمیل', <bdi dir="ltr">{owner.email || '—'}</bdi>],
+                  ] as const : []),
                 ]} />
-                <p className="text-xs leading-5 text-slate-600">امتیاز، امتیاز تحویل و تعداد کالا در فهرست، مقادیر ثبت‌شده در پرونده‌اند. شمارش‌های این بخش از داده‌های عملیاتی محاسبه شده‌اند.</p>
+                {!owner && <p className="text-slate-600">{detail.gaps.includes('owner') ? 'اطلاعات مالک در دسترس نیست.' : 'مالکی برای این رکورد ثبت نشده است (رکورد مرکزی پلتفرم).'}</p>}
+              </DetailSection>
+
+              <DetailSection title="کالا و سفارش" ref={ordersSection}>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={secondaryButton} onClick={event => openOrders({ subset: 'paid' }, event.currentTarget)}>
+                    سفارش پرداخت‌شده <strong>{count(counts?.orders.paid)}</strong>
+                  </button>
+                  <button type="button" className={secondaryButton} onClick={event => openOrders({ subset: 'direct' }, event.currentTarget)}>
+                    مرسولهٔ ارسال مستقیم <strong>{count(counts ? directShipCount : undefined)}</strong>
+                  </button>
+                </div>
+                {counts && directShipCount > 0 && <div role="group" aria-label="وضعیت مرسوله‌های ارسال مستقیم" className="flex flex-wrap gap-2">
+                  {Object.entries(counts.orders.directShipmentsByStatus).map(([status, total]) => (
+                    <button key={status} type="button" className={secondaryButton}
+                      onClick={event => openOrders({ subset: 'direct', shipmentStatus: status }, event.currentTarget)}>
+                      <bdi>{orderStatusLabel(status)}</bdi> <strong>{count(total)}</strong>
+                    </button>
+                  ))}
+                </div>}
+                {ordersScope && <section aria-label="فهرست سفارش‌های تأمین‌کننده" className="space-y-3 rounded-xl border border-brand-border bg-brand-bg p-2 sm:p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div ref={orderActions} tabIndex={-1} className="scroll-mt-4 font-extrabold text-brand-deep">
+                      {ordersScope.subset === 'paid' ? 'سفارش‌های پرداخت‌شده' : ordersScope.subset === 'direct'
+                        ? <>سفارش‌های دارای ارسال مستقیم{ordersScope.shipmentStatus && <> · <bdi>{orderStatusLabel(ordersScope.shipmentStatus)}</bdi></>}</>
+                        : 'همهٔ سفارش‌های تأمین‌کننده'}
+                    </div>
+                    <button type="button" onClick={() => { setOrdersScope(null); orderOpener.current?.focus(); }} className={secondaryButton}>بستن فهرست سفارش‌ها</button>
+                  </div>
+                  {ordersScope.subset === 'direct' && <p className="text-xs leading-5 text-slate-600">شمارنده تعداد مرسوله‌ها را نشان می‌دهد. هر سفارش یک‌بار در فهرست می‌آید و مرسوله‌هایش در جزئیات دیده می‌شوند.</p>}
+                  <AdminOrdersTab key={JSON.stringify([supplier.id, ordersScope])} supplier={{ id: supplier.id, ...ordersScope }} />
+                </section>}
+                <div className="space-y-1 border-t border-slate-100 pt-2">
+                  {counts ? <Facts entries={[
+                    ['تنوع کالا', toPersianDigits(counts.variants)],
+                    ['پیشنهاد در انتظار', toPersianDigits(counts.proposals.pending)],
+                    ['پیشنهاد تأییدشده', toPersianDigits(counts.proposals.approved)],
+                    ['پیشنهاد ردشده', toPersianDigits(counts.proposals.rejected)],
+                    ['امتیاز تحویل به‌موقع', '٪' + toPersianDigits(supplier.deliveryScore)],
+                  ]} /> : <p role="status">آمار کالا و سفارش در دسترس نیست.</p>}
+                  <p className="text-xs leading-5 text-slate-600">امتیاز و امتیاز تحویل، مقادیر ثبت‌شده در پرونده‌اند. تعدادها از داده‌های عملیاتی خوانده می‌شوند.</p>
+                </div>
               </DetailSection>
 
               <DetailSection title="انبارها و تیم">
@@ -359,10 +524,11 @@ export function AdminSupplierDetailView({
                     {detail.warehouses.map(w => (
                       <li key={w.id} className="break-words border-b border-slate-100 pb-2">
                         <strong>{w.name}</strong><p>{w.cityName}، {w.provinceName}{w.isActive ? '' : ' (غیرفعال)'}</p>
+                        {w.address && <p className="text-xs text-slate-600">{w.address}</p>}
                       </li>
                     ))}
                   </ul>
-                ) : <p>انباری ثبت نشده است.</p>}
+                ) : <p>{detail.gaps.includes('warehouses') ? 'فهرست انبارها در دسترس نیست.' : 'انباری ثبت نشده است.'}</p>}
                 {detail.members.length ? (
                   <ul className="space-y-2">
                     {detail.members.map(m => (
@@ -372,17 +538,17 @@ export function AdminSupplierDetailView({
                       </li>
                     ))}
                   </ul>
-                ) : <p>عضو دیگری ثبت نشده است.</p>}
+                ) : <p>{detail.gaps.includes('members') ? 'فهرست اعضا در دسترس نیست.' : 'عضو دیگری ثبت نشده است.'}</p>}
               </DetailSection>
 
               <DetailSection title="تاپین و ارسال">
                 <Facts entries={[
                   ['فروشگاه تاپین', <bdi dir="ltr">{detail.tapin.shopId || '—'}</bdi>],
-                  ['اتصال تاپین', detail.tapin.connected ? 'متصل' : 'متصل نیست'],
+                  ['اتصال تاپین', detail.gaps.includes('tapin') ? 'نامشخص' : detail.tapin.connected ? 'متصل' : 'متصل نیست'],
                   ['ارسال مستقیم', hasDirectShip ? 'فعال (با مجوز)' : 'غیرفعال (ارسال انبار)'],
                   ...detail.shippingMethods.map(m => ['روش ' + m.method, m.status === 'enabled' ? 'فعال' : 'غیرفعال'] as const),
                 ]} />
-                {detail.shippingMethods.length === 0 && <p>روش ارسالی ثبت نشده است.</p>}
+                {detail.shippingMethods.length === 0 && <p>{detail.gaps.includes('shippingMethods') ? 'فهرست روش‌های ارسال در دسترس نیست.' : 'روش ارسالی ثبت نشده است.'}</p>}
               </DetailSection>
 
               <DetailSection title="مالی (تومان)">
@@ -391,6 +557,10 @@ export function AdminSupplierDetailView({
                     ['درآمد', formatPrice(detail.finance.balance.earned) + ' تومان'],
                     ['رزرو شده', formatPrice(detail.finance.balance.reserved) + ' تومان'],
                     ['پرداخت‌شده', formatPrice(detail.finance.balance.paid) + ' تومان'],
+                    ['هزینهٔ مرجوعی', formatPrice(detail.finance.balance.returnCharges) + ' تومان'],
+                    ['بازگشت مبلغ مرجوعی', formatPrice(detail.finance.balance.returnClawbacks) + ' تومان'],
+                    ['تعدیلات', formatPrice(detail.finance.balance.adjustments) + ' تومان'],
+                    ['هزینهٔ انبارداری', formatPrice(detail.finance.balance.storageFees) + ' تومان'],
                     ['قابل برداشت', formatPrice(detail.finance.balance.available) + ' تومان'],
                   ]} />
                 ) : <p>موجودی در دسترس نیست.</p>}
@@ -402,10 +572,10 @@ export function AdminSupplierDetailView({
                       </li>
                     ))}
                   </ul>
-                ) : <p>تسویه‌ای ثبت نشده است.</p>}
+                ) : <p>{detail.gaps.includes('settlements') ? 'سوابق تسویه در دسترس نیست.' : 'تسویه‌ای ثبت نشده است.'}</p>}
               </DetailSection>
 
-              <DetailSection title="قرارداد و سابقه بررسی">
+              <DetailSection title="قرارداد و سوابق تأمین‌کننده">
                 <Facts entries={[
                   ['نسخهٔ امضاشده', supplier.signedContractVersion != null ? toPersianDigits(supplier.signedContractVersion) : '—'],
                   ['نسخهٔ جاری پلتفرم', supplier.platformContractVersion != null ? toPersianDigits(supplier.platformContractVersion) : 'نامشخص'],
@@ -419,18 +589,39 @@ export function AdminSupplierDetailView({
                       const reason = auditHistoryReason(row.details);
                       return (
                         <li key={row.id} className="break-words py-2">
-                          <bdi>{row.action}</bdi> · <bdi>{row.operator}</bdi> · <bdi>{datePart(row.timestamp, toPersianDigits)}</bdi>
+                          <bdi>{row.action === 'inventory_shortage' ? 'گزارش مغایرت موجودی' : row.action}</bdi> · <bdi>{row.operator}</bdi> · <bdi>{datePart(row.timestamp, toPersianDigits)}</bdi>
                           {reason && <p>دلیل — {reason}</p>}
                         </li>
                       );
                     })}
                   </ul>
-                ) : <p>رویداد مدیریتی ثبت‌شده‌ای برای این تأمین‌کننده وجود ندارد.</p>}
+                ) : <p>{detail.gaps.includes('history') ? 'تاریخچهٔ مدیریت در دسترس نیست.' : 'رویداد مدیریتی ثبت‌شده‌ای برای این تأمین‌کننده وجود ندارد.'}</p>}
                 {detail.gaps.filter(gap => gap.includes('تأیید/رد')).map(gap => (
                   <p key={gap} className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">{gap}</p>
                 ))}
               </DetailSection>
             </div>
+            <section className="space-y-2 rounded-xl border border-brand-border bg-brand-bg p-3">
+              <h3 className="text-sm font-extrabold text-brand-deep">عملیات مدیریتی</h3>
+              <div className="grid gap-2 min-[360px]:grid-cols-2 sm:flex sm:flex-wrap">
+                {status === 'pending_approval' && <>
+                  <button type="button" disabled={busy} onClick={() => onApprove(supplier.id)} className={primaryButton}>تأیید تأمین‌کننده</button>
+                  <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => onReject(supplier)} className={plainButton + ' text-rose-800'}>رد درخواست</button>
+                </>}
+                {status === 'approved' && (
+                  <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => onSuspend(supplier)} className={plainButton + ' text-amber-900'}>تعلیق تأمین‌کننده</button>
+                )}
+                {status === 'suspended' && (
+                  <button type="button" disabled={busy} onClick={() => onReactivate(supplier.id)} className={primaryButton}>فعال‌سازی مجدد</button>
+                )}
+                <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => onContract(supplier)} className={secondaryButton}>
+                  <FileText aria-hidden="true" className="size-4" /> خلاصه قرارداد
+                </button>
+                <button type="button" disabled={busy} onClick={() => onToggleDirectShip(supplier.id)} className={secondaryButton}>
+                  {hasDirectShip ? 'لغو مجوز ارسال مستقیم' : 'فعال‌کردن ارسال مستقیم'}
+                </button>
+              </div>
+            </section>
           </>
         )}
       </div>

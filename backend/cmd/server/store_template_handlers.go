@@ -3,6 +3,8 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
 )
@@ -123,8 +125,9 @@ func handleT01SellerStoreTemplate(w http.ResponseWriter, r *http.Request, db *sq
 			writeInternalError(w, err)
 			return
 		}
-		if len(cfg) == 0 {
-			cfg = []byte("{}")
+		cfg, ok := sellerTemplateConfig(w, r, db, storeID, templateID.String, cfg, false)
+		if !ok {
+			return
 		}
 		t01WriteJSON(w, http.StatusOK, map[string]interface{}{
 			"storeId":        storeID,
@@ -136,7 +139,7 @@ func handleT01SellerStoreTemplate(w http.ResponseWriter, r *http.Request, db *sq
 			TemplateID     string          `json:"templateId"`
 			TemplateConfig json.RawMessage `json:"templateConfig"`
 		}
-		if !t01DecodeJSON(w, r, &req) {
+		if !decodeContentInput(w, r, &req, false) {
 			return
 		}
 		if strings.TrimSpace(req.TemplateID) == "" {
@@ -153,13 +156,13 @@ func handleT01SellerStoreTemplate(w http.ResponseWriter, r *http.Request, db *sq
 			http.Error(w, `{"error":"Unknown template"}`, http.StatusBadRequest)
 			return
 		}
-		cfg := req.TemplateConfig
-		if len(cfg) == 0 {
-			cfg = []byte("{}")
+		cfg, ok := sellerTemplateConfig(w, r, db, storeID, req.TemplateID, req.TemplateConfig, true)
+		if !ok {
+			return
 		}
 		if _, err := db.ExecContext(ctx,
-			`UPDATE stores SET template_id = $1, template_config = $2::jsonb WHERE id = $3`,
-			req.TemplateID, string(cfg), storeID); err != nil {
+			`UPDATE stores SET template_id = $1, template_config = $2::jsonb WHERE id = $3 AND owner_user_id = $4`,
+			req.TemplateID, string(cfg), storeID, userID); err != nil {
 			writeInternalError(w, err)
 			return
 		}
@@ -177,9 +180,6 @@ func handleT01SellerStoreTemplate(w http.ResponseWriter, r *http.Request, db *sq
 // handleT01SellerStoreTemplatePublish serves POST
 // /api/v1/seller/store/template/publish. It persists the given (or
 // currently selected) template as the store's live template.
-// TODO: no publish-state column exists in the migrations, so the exact
-// live publish semantics (draft vs published) are unverified; publish
-// here is the persist step, not a separate state transition.
 func handleT01SellerStoreTemplatePublish(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	if !t01MethodOnly(w, r, http.MethodPost) || t01DBNil(w, db) {
 		return
@@ -198,10 +198,17 @@ func handleT01SellerStoreTemplatePublish(w http.ResponseWriter, r *http.Request,
 		TemplateID     string          `json:"templateId"`
 		TemplateConfig json.RawMessage `json:"templateConfig"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	if !decodeContentInput(w, r, &req, true) {
+		return
+	}
 	templateID := strings.TrimSpace(req.TemplateID)
 	cfg := req.TemplateConfig
-	if templateID == "" {
+	fromStored := templateID == ""
+	if fromStored {
+		if len(cfg) != 0 {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "templateId is required"})
+			return
+		}
 		var current sql.NullString
 		var curCfg []byte
 		if err := db.QueryRowContext(ctx,
@@ -211,17 +218,29 @@ func handleT01SellerStoreTemplatePublish(w http.ResponseWriter, r *http.Request,
 		}
 		templateID = current.String
 		cfg = curCfg
+	} else {
+		var active bool
+		if err := db.QueryRowContext(ctx,
+			`SELECT EXISTS(SELECT 1 FROM store_templates WHERE id = $1 AND is_active = TRUE)`, templateID).Scan(&active); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if !active {
+			http.Error(w, `{"error":"Unknown template"}`, http.StatusBadRequest)
+			return
+		}
 	}
 	if templateID == "" {
 		http.Error(w, `{"error":"templateId is required"}`, http.StatusBadRequest)
 		return
 	}
-	if len(cfg) == 0 {
-		cfg = []byte("{}")
+	cfg, ok = sellerTemplateConfig(w, r, db, storeID, templateID, cfg, !fromStored)
+	if !ok {
+		return
 	}
 	if _, err := db.ExecContext(ctx,
-		`UPDATE stores SET template_id = $1, template_config = $2::jsonb WHERE id = $3`,
-		templateID, string(cfg), storeID); err != nil {
+		`UPDATE stores SET template_id = $1, template_config = $2::jsonb WHERE id = $3 AND owner_user_id = $4`,
+		templateID, string(cfg), storeID, userID); err != nil {
 		writeInternalError(w, err)
 		return
 	}
@@ -231,4 +250,18 @@ func handleT01SellerStoreTemplatePublish(w http.ResponseWriter, r *http.Request,
 		"storeId":    storeID,
 		"templateId": templateID,
 	})
+}
+
+func decodeContentInput(w http.ResponseWriter, r *http.Request, input any, allowEmpty bool) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
+	decoder.DisallowUnknownFields()
+	err := decoder.Decode(input)
+	if allowEmpty && errors.Is(err, io.EOF) {
+		return true
+	}
+	if err != nil || decoder.Decode(new(any)) != io.EOF {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request payload"})
+		return false
+	}
+	return true
 }

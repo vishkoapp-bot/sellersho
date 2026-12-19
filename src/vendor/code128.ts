@@ -34,8 +34,19 @@ export function renderCode128Svg(
   return renderBarcode(value, settings);
 }
 
+/** Code 128-B for shipment/provider references (not SPNCX unit codes). */
+export function renderGenericCode128Svg(
+  value: string,
+  settings?: { moduleWidthPx?: number; heightPx?: number },
+): string {
+  if (!value || value.length > 80 || /[^\x20-\x7e]/.test(value)) throw new RangeError('Invalid barcode value.');
+  return renderBarcode(value, settings);
+}
+
 export function renderCartonCode128Svg(value: string): string | null {
-  return /^[A-Z0-9]{8}$/.test(value) ? renderBarcode(value, { heightPx: 30 }) : null;
+  // Existing eight-character carton labels remain printable while newly
+  // created cartons use the numeric twelve-digit format.
+  return /^(?:[A-Z0-9]{8}|\d{12})$/.test(value) ? renderBarcode(value, { heightPx: 30 }) : null;
 }
 
 function renderBarcode(value: string, { moduleWidthPx = 2, heightPx = 48 } = {}): string {

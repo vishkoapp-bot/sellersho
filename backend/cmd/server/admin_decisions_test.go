@@ -158,6 +158,59 @@ func TestAdminStoreDecisionAppliesChange(t *testing.T) {
 	if name != "New name" || slug != "review-new-"+suffix {
 		t.Fatalf("store = (%q, %q), want updated name and slug", name, slug)
 	}
+
+	handler := handleStoresBlock(nil, repo, nil, nil, nil, nil)
+	public := httptest.NewRecorder()
+	handler.ServeHTTP(public, httptest.NewRequest(http.MethodGet, "/api/v1/stores/"+strings.ToUpper(store), nil))
+	var view struct{ ID, Slug string }
+	if public.Code != http.StatusOK || json.Unmarshal(public.Body.Bytes(), &view) != nil || view.ID != store || view.Slug != slug {
+		t.Fatalf("old public address returned %d %s", public.Code, public.Body)
+	}
+	id, found, err := t01StoreIDBySlug(ctx, db, store)
+	if err != nil || !found || id != store {
+		t.Fatalf("old address account scope = (%q, %t, %v)", id, found, err)
+	}
+	path := "/store/" + store + "/product/spn-101/example/?spnc=VAR2&utm_source=qr"
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/internal/store-address", nil)
+	r.Header.Set("X-Storefront-URI", path)
+	handleStoreAddressRedirect(w, r, repo)
+	if w.Code != http.StatusTemporaryRedirect || w.Header().Get("Location") != strings.Replace(path, store, slug, 1) ||
+		w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("redirect: %d %#v", w.Code, w.Header())
+	}
+
+	other := "review-other-" + suffix
+	if _, err := db.Exec(`INSERT INTO stores(id,name,slug,owner_name,owner_user_id) VALUES($1,'Other shop',$1,'Fixture owner',$2)`, other, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE stores SET slug=$1 WHERE id=$2`, strings.ToUpper(store), other); err == nil {
+		t.Fatal("another store claimed the historical address")
+	}
+	if _, err := db.Exec(`INSERT INTO stores(id,name,slug,owner_name) VALUES($1,'New shop',$2,'Fixture owner')`, other+"-new", store); err == nil {
+		t.Fatal("new shop registered the historical address")
+	}
+	if err := repo.RequestStoreChange(ctx, owner, other, "store_slug", store); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT id FROM pending_approvals WHERE target_id=$1 AND entity_type='store_slug'`, other).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if w := reviewAdminDecision(db, id, `{"status":"approved"}`); w.Code != http.StatusConflict {
+		t.Fatalf("address collision approval: %d %s", w.Code, w.Body)
+	}
+	if err := repo.RequestStoreChange(ctx, owner, slug, "store_slug", store); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT id FROM pending_approvals WHERE target_id=$1 AND entity_type='store_slug' AND status='pending'`, store).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if w := reviewAdminDecision(db, id, `{"status":"approved"}`); w.Code != http.StatusOK {
+		t.Fatalf("restore previous address: %d %s", w.Code, w.Body)
+	}
+	if gotID, gotSlug, err := repo.LookupStoreAddress(ctx, slug); err != nil || gotID != store || gotSlug != store {
+		t.Fatalf("previous address after restoring original = %q, %q, %v", gotID, gotSlug, err)
+	}
 }
 
 func TestAdminProductPricingRollsBackCeilingWhenMarkupFails(t *testing.T) {

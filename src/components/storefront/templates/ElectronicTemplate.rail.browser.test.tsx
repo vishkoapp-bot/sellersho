@@ -4,7 +4,7 @@ import { batch8Browser } from '../../../../scripts/fixtures/catalog/batch8-brows
 
 const visit = batch8Browser();
 const headerSelector = 'header[data-storefront-theme="tpl-electronic-1"]';
-const railSelector = 'div:has(> div.snap-x > a[href="#products"])';
+const railSelector = '.showcase-rail:has(> div.snap-x > a[href="#products"])';
 
 for (const width of [390, 1280]) {
   test(`category chip rail sticks below the storefront header at ${width}px`, async () => {

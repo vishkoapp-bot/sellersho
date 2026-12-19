@@ -6,14 +6,21 @@ import { pathForView } from '../utils/routing';
 import { activeStoreSlugOf, useStore } from '../context/StoreContext';
 import { useOrders } from '../context/OrderContext';
 import { maskName, type ViewerRole } from '../utils/privacyMasker';
-import { orderApi, type OrderShippingInfo } from '../services/orderApi';
+import { ApiError } from '../services/apiClient';
+import { orderApi, type OrderShippingInfo, type PublicOrderStatus } from '../services/orderApi';
+import { normalizePersianText } from '../utils/routing';
 import { ReturnWindowBadge } from './ReturnWindowBadge';
 import { TrackingTimeline } from './TrackingTimeline';
+import { customerOrderStage } from '../utils/orderPresentation';
 
 interface OrderTrackingModalProps {
   viewerRole?: ViewerRole;
   central?: boolean;
 }
+
+type ReceiptLookup =
+  | { scope: string; kind: 'loading' | 'not-found' | 'error' | 'private' }
+  | { scope: string; kind: 'public'; result: PublicOrderStatus };
 
 export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRole, central = false }) => {
   const {
@@ -21,26 +28,35 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
     confirmOrderDelivery, disputeOrderDelivery, busyOrderId, activeView, currentStore, routeStoreSlug, setActiveView,
     formatPrice, toPersianDigits,
   } = useStore();
-  const { fetchMyOrders } = useOrders();
-  const { isAuthenticated } = useAuth();
-  const loadOrdersRef = useRef(fetchMyOrders);
-  loadOrdersRef.current = fetchMyOrders;
+  const { fetchMyOrdersPage, trackOrder } = useOrders();
+  const { currentUser, isAuthenticated } = useAuth();
   const dialog = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const helpId = useId();
   const inputId = useId();
   const [inputCode, setInputCode] = useState('');
-  const [ordersLoading, setOrdersLoading] = useState(false);
-  const [searchError, setSearchError] = useState(false);
+  const [ordersState, setOrdersState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const [lookup, setLookup] = useState<ReceiptLookup>();
+  const lookupRequest = useRef<AbortController | undefined>(undefined);
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
   const [shipment, setShipment] = useState<{ orderId: string; info: OrderShippingInfo } | null>(null);
   const [shippingError, setShippingError] = useState(false);
   const [shippingAttempt, setShippingAttempt] = useState(0);
   const effectiveRole = viewerRole ?? (activeView === 'seller_dashboard' ? 'seller' : 'customer');
   const isSeller = effectiveRole === 'seller';
+  const canReadOwnOrders = effectiveRole === 'customer' && isAuthenticated;
+  const lookupScope = JSON.stringify([currentStore.id, currentUser?.id, effectiveRole, canReadOwnOrders]);
+  const activeLookup = lookup?.scope === lookupScope ? lookup : undefined;
+  const publicResult = activeLookup?.kind === 'public' ? activeLookup.result : undefined;
   const storeOrders = orders.filter(order => order.storeId === currentStore.id);
-  const current = searchError ? null : trackingOrder?.storeId === currentStore.id ? trackingOrder : (isSeller ? null : storeOrders[0] ?? null);
+  const selectedOrder = trackingOrder?.storeId === currentStore.id ? trackingOrder : null;
+  const refreshedOrder = selectedOrder && !isSeller && activeLookup?.kind !== 'private'
+    ? storeOrders.find(order => order.id === selectedOrder.id) ?? selectedOrder
+    : selectedOrder;
+  const current = (isSeller || canReadOwnOrders) && (!activeLookup || activeLookup.kind === 'private')
+    ? refreshedOrder ?? (isSeller ? null : storeOrders[0] ?? null)
+    : null;
   const currentOrderId = current?.id;
   const shippingInfo = shipment && shipment.orderId === currentOrderId ? shipment.info : null;
   const isMaskedForViewer = effectiveRole === 'seller' || effectiveRole === 'public';
@@ -48,7 +64,6 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
   useEffect(() => {
     if (!isTrackingModalOpen) return;
     setInputCode('');
-    setSearchError(false);
     setFeedback(null);
     const panel = dialog.current;
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -57,15 +72,24 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
   }, [isTrackingModalOpen, currentStore.id]);
 
   useEffect(() => {
-    if (!isTrackingModalOpen || !isAuthenticated || isSeller) {
-      setOrdersLoading(false);
+    setLookup(undefined);
+    return () => lookupRequest.current?.abort();
+  }, [isTrackingModalOpen, lookupScope]);
+
+  useEffect(() => {
+    if (!isTrackingModalOpen || !canReadOwnOrders) {
+      setOrdersState('idle');
       return;
     }
-    let active = true;
-    setOrdersLoading(true);
-    void loadOrdersRef.current().finally(() => { if (active) setOrdersLoading(false); });
-    return () => { active = false; };
-  }, [isTrackingModalOpen, isAuthenticated, isSeller]);
+    const request = new AbortController();
+    setOrdersState('loading');
+    void fetchMyOrdersPage(currentStore.id, 'all', '', request.signal).then(() => {
+      if (!request.signal.aborted) setOrdersState('idle');
+    }).catch(() => {
+      if (!request.signal.aborted) setOrdersState('error');
+    });
+    return () => request.abort();
+  }, [isTrackingModalOpen, canReadOwnOrders, currentStore.id, fetchMyOrdersPage]);
 
   useEffect(() => {
     if (!isTrackingModalOpen || !currentOrderId) return;
@@ -81,19 +105,34 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
   if (!isTrackingModalOpen) return null;
 
   const close = () => {
+    lookupRequest.current?.abort();
     if (dialog.current?.open) dialog.current.close();
     returnFocus.current?.focus({ preventScroll: true });
     if (isSeller) setTrackingOrder(null);
     setIsTrackingModalOpen(false);
   };
-  const search = (event: React.FormEvent<HTMLFormElement>) => {
+  const search = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const normalized = inputCode.trim().toLowerCase();
-    if (!normalized || ordersLoading) return;
-    const found = storeOrders.find(order => order.trackingCode?.toLowerCase() === normalized);
-    setSearchError(!found);
+    const normalized = normalizePersianText(inputCode.trim());
+    if (!normalized) return;
+    lookupRequest.current?.abort();
+    const request = new AbortController();
+    lookupRequest.current = request;
+    setLookup({ scope: lookupScope, kind: 'loading' });
     setFeedback(null);
-    if (found) setTrackingOrder(found);
+    try {
+      if (canReadOwnOrders) {
+        const found = await trackOrder(normalized, currentStore, request.signal);
+        if (request.signal.aborted) return;
+        if (found) setTrackingOrder(found);
+        setLookup({ scope: lookupScope, kind: found ? 'private' : 'not-found' });
+      } else {
+        const result = await orderApi.getPublicOrderStatus(normalized, currentStore.slug, request.signal);
+        if (!request.signal.aborted) setLookup({ scope: lookupScope, kind: 'public', result });
+      }
+    } catch (error) {
+      if (!request.signal.aborted) setLookup({ scope: lookupScope, kind: error instanceof ApiError && error.status === 404 ? 'not-found' : 'error' });
+    }
   };
   const recipient = current
     ? [isMaskedForViewer ? maskName(current.customerInfo.fullName) : current.customerInfo.fullName,
@@ -124,24 +163,36 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
 
         <div className="tracking-content">
           {!isSeller && <form className="tracking-search" onSubmit={search}>
-            <label htmlFor={inputId}>کد رهگیری</label>
+            <label htmlFor={inputId}>{canReadOwnOrders ? 'کد رهگیری یا شمارهٔ سفارش' : 'کد رهگیری'}</label>
             <div className="tracking-search-row">
               <input id={inputId} name="tracking-code" type="text" dir="ltr" autoComplete="off" spellCheck={false}
-                enterKeyHint="search" placeholder="TRK-123456" value={inputCode}
-                aria-describedby={helpId} aria-invalid={searchError || undefined}
-                onChange={event => { setInputCode(event.target.value); setSearchError(false); }} />
-              <button type="submit" className="tracking-submit" disabled={!inputCode.trim() || ordersLoading}>
+                enterKeyHint="search" placeholder="TRK-123456" value={inputCode} maxLength={50}
+                aria-describedby={helpId} aria-invalid={activeLookup?.kind === 'not-found' || undefined}
+                onChange={event => { setInputCode(event.target.value); lookupRequest.current?.abort(); setLookup(undefined); }} />
+              <button type="submit" className="tracking-submit" disabled={!inputCode.trim() || activeLookup?.kind === 'loading'}>
                 <Search size={17} aria-hidden="true" /> رهگیری
               </button>
             </div>
             <p id={helpId}>کد درج‌شده در رسید سفارش این فروشگاه را وارد کنید.</p>
           </form>}
 
-          {searchError ? (
+          {activeLookup?.kind === 'not-found' || activeLookup?.kind === 'error' ? (
             <div className="tracking-notice tracking-notice--error" role="alert">
               <AlertCircle size={19} aria-hidden="true" />
-              <p>سفارشی با این کد پیدا نشد. کد روی رسید را بررسی کنید.</p>
+              <p>{activeLookup.kind === 'not-found' ? 'سفارشی با این کد در این فروشگاه پیدا نشد. کد روی رسید را بررسی کنید.' : 'دریافت وضعیت سفارش انجام نشد. دوباره رهگیری کنید.'}</p>
             </div>
+          ) : activeLookup?.kind === 'loading' ? (
+            <p className="tracking-empty" role="status">در حال دریافت وضعیت سفارش…</p>
+          ) : publicResult ? (
+            <>
+              <section className="tracking-card" aria-label="خلاصه رهگیری">
+                <dl className="tracking-facts">
+                  <Fact label="کد رهگیری"><bdi>{publicResult.trackingCode}</bdi></Fact>
+                  <Fact label="فروشگاه">{currentStore.name}</Fact>
+                </dl>
+              </section>
+              <TrackingTimeline status={publicResult.status} />
+            </>
           ) : current ? (
             <>
               <section className="tracking-card" aria-label="خلاصه سفارش">
@@ -153,7 +204,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
                 </dl>
               </section>
 
-              <TrackingTimeline status={isSeller && shippingInfo?.status ? shippingInfo.status : current.status} />
+              <TrackingTimeline status={isSeller ? shippingInfo?.status || current.status : customerOrderStage(current)} />
 
               {shippingInfo && (
                 <section className="tracking-card" aria-label="مشخصات ارسال">
@@ -184,7 +235,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
                   <div className="tracking-actions">
                     <button type="button" className="tracking-submit" disabled={busyOrderId === current.id} onClick={async () => {
                       try {
-                        await confirmOrderDelivery(current.id);
+                        await confirmOrderDelivery(current);
                         setFeedback({ error: false, text: 'دریافت مرسوله ثبت شد.' });
                       } catch (error) { setFeedback({ error: true, text: error instanceof Error ? error.message : 'تأیید تحویل انجام نشد.' }); }
                     }}>
@@ -192,7 +243,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
                     </button>
                     <button type="button" className="tracking-secondary" disabled={busyOrderId === current.id} onClick={async () => {
                       try {
-                        await disputeOrderDelivery(current.id, 'خریدار اعلام کرد بسته پستی هنوز به دست ایشان نرسیده است.');
+                        await disputeOrderDelivery(current, 'خریدار اعلام کرد بسته پستی هنوز به دست ایشان نرسیده است.');
                         setFeedback({ error: false, text: 'گزارش عدم دریافت ثبت شد و در صف پیگیری پشتیبانی قرار گرفت.' });
                       } catch (error) { setFeedback({ error: true, text: error instanceof Error ? error.message : 'ثبت گزارش عدم دریافت انجام نشد.' }); }
                     }}>هنوز دریافت نکرده‌ام</button>
@@ -202,8 +253,10 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
             </>
           ) : isSeller ? (
             <p className="tracking-empty" role="status">سفارشی برای پیگیری در فروشگاه فعال انتخاب نشده است.</p>
-          ) : ordersLoading ? (
+          ) : ordersState === 'loading' ? (
             <p className="tracking-empty" role="status">در حال بارگذاری سفارش‌ها…</p>
+          ) : ordersState === 'error' ? (
+            <p className="tracking-notice tracking-notice--error" role="alert">دریافت سفارش‌ها انجام نشد. می‌توانید با کد رهگیری جست‌وجو کنید.</p>
           ) : (
             <div className="tracking-empty">
               <span className="tracking-icon"><PackageSearch size={23} aria-hidden="true" /></span>

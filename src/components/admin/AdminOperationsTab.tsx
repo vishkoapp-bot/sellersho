@@ -76,6 +76,7 @@ export const RequestLookupResult: React.FC<{ result: RequestLookup | null; notFo
 const jobNames: Record<string, string> = {
   'unpaid-order-expiry': 'لغو سفارش‌های پرداخت‌نشده',
   'ad-cleanup': 'پاک‌سازی داده‌های منقضی تبلیغات',
+  'view-dedupe-cleanup': 'پاک‌سازی شناسه‌های منقضی بازدید',
   'qc-response-deadline': 'ارجاع مغایرت‌های بی‌پاسخ',
   'supplier-sla': 'ارزیابی ارسال تأمین‌کنندگان',
   'delivery-lock-releaser': 'تأیید تحویل و آزادسازی سود',

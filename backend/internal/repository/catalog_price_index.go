@@ -87,11 +87,15 @@ func (r *CatalogRepository) BeginCatalogTx(ctx context.Context) (*sql.Tx, error)
 // creating the row at revision 1 when absent. A revision below 1 can only
 // come from a hand-written row; it is repaired to 1 in the same tx.
 func (r *CatalogRepository) GetCatalogScopeRevisionTx(ctx context.Context, tx *sql.Tx, storeID string) (int64, error) {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_scope_revisions(store_id, revision) VALUES ($1, 1) ON CONFLICT (store_id) DO NOTHING`, storeID); err != nil {
-		return 0, err
-	}
 	var revision int64
-	if err := tx.QueryRowContext(ctx, `SELECT revision FROM catalog_scope_revisions WHERE store_id = $1`, storeID).Scan(&revision); err != nil {
+	// Keep warm reads read-only. Even an INSERT that conflicts fires the
+	// statement-level invalidation trigger.
+	err := tx.QueryRowContext(ctx, `SELECT revision FROM catalog_scope_revisions WHERE store_id = $1`, storeID).Scan(&revision)
+	if err == sql.ErrNoRows {
+		err = tx.QueryRowContext(ctx, `INSERT INTO catalog_scope_revisions(store_id, revision) VALUES ($1, 1)
+			ON CONFLICT (store_id) DO UPDATE SET revision = catalog_scope_revisions.revision RETURNING revision`, storeID).Scan(&revision)
+	}
+	if err != nil {
 		return 0, err
 	}
 	if revision < 1 {
@@ -122,15 +126,27 @@ func (r *CatalogRepository) GetCatalogScopeRevisionTx(ctx context.Context, tx *s
 // with '#' — a character no campaign field can contain — so the split is
 // unambiguous. The lock part keeps v1's string_agg ORDER BY scope,
 // scope_id over the same row set (product / niche / variant scopes).
-func priceFingerprintJoins(storePlaceholder string, scoped bool) string {
+// For page probes and refresh batches $1 is the selected product ID array.
+// Push it into the aggregate itself. An outer filter on products does not
+// prevent PostgreSQL from serializing unrelated variants before the join.
+func priceFingerprintJoins(storePlaceholder string, scoped, bounded bool) string {
 	sp := storePlaceholder
-	variantExpr := `jsonb_build_array(v.id,v.supplier_base_cost,v.is_default,to_jsonb(v)->'is_active',
-		to_jsonb(v)->'inventory_mode',v.sale_price,v.sale_from,v.sale_to,v.variant_name,v.attributes,v.created_at,
-		to_jsonb(v)->'min_cart_qty',to_jsonb(v)->'max_cart_qty',v.stock)::text`
-	variantSet := `SELECT v.product_id, string_agg(` + variantExpr + `, ',' ORDER BY v.id) AS s FROM product_variants v GROUP BY v.product_id`
+	variantExpr := `jsonb_build_array(v.id,v.supplier_base_cost,v.is_default,v.is_active,
+		v.inventory_mode,v.sale_price,v.sale_from,v.sale_to,v.variant_name,v.attributes,v.created_at,
+		v.min_cart_qty,v.max_cart_qty,v.stock)::text`
+	variantSet := `SELECT v.product_id, string_agg(` + variantExpr + `, ',' ORDER BY v.id) AS s FROM product_variants v`
 	if scoped {
-		variantSet = `SELECT v.product_id, string_agg(` + variantExpr + `, ',' ORDER BY v.id) AS s FROM product_variants v LEFT JOIN store_variant_visibility svv ON svv.variant_id = v.id AND svv.store_id=` + sp + ` WHERE svv.is_visible IS DISTINCT FROM FALSE GROUP BY v.product_id`
+		variantSet += ` LEFT JOIN store_variant_visibility svv ON svv.variant_id = v.id AND svv.store_id=` + sp
 	}
+	variantSet += ` WHERE TRUE`
+	if scoped {
+		variantSet += ` AND svv.is_visible IS DISTINCT FROM FALSE`
+	}
+	var variantLimit string
+	if bounded {
+		variantLimit = ` AND v.product_id = ANY($1)`
+	}
+	variantSet += variantLimit + ` GROUP BY v.product_id`
 	campExpr := `c.id || ':' || c.scope || ':' || c.target_id || ':' || c.mode || ':' || c.value::text || ':' || c.starts_at::text || ':' || c.ends_at::text || ':' || c.is_active::text || ':' || c.created_at::text`
 	joins := `
 	LEFT JOIN platform_pct_products fp_ppp ON fp_ppp.product_id = p.id
@@ -145,14 +161,14 @@ func priceFingerprintJoins(storePlaceholder string, scoped bool) string {
 		UNION ALL
 		SELECT l.scope, l.scope_id, l.lock_mode, l.lock_value, pn.product_id FROM store_margin_locks l JOIN product_niches pn ON pn.niche_id = l.scope_id WHERE l.store_id = ` + sp + ` AND l.scope = 'niche'
 		UNION ALL
-		SELECT l.scope, l.scope_id, l.lock_mode, l.lock_value, v.product_id FROM store_margin_locks l JOIN product_variants v ON v.id::text = l.scope_id WHERE l.store_id = ` + sp + ` AND l.scope = 'variant'
+		SELECT l.scope, l.scope_id, l.lock_mode, l.lock_value, v.product_id FROM store_margin_locks l JOIN product_variants v ON v.id::text = l.scope_id WHERE l.store_id = ` + sp + ` AND l.scope = 'variant'` + variantLimit + `
 	) u GROUP BY u.product_id) fp_locks ON fp_locks.product_id = p.id
 	LEFT JOIN (SELECT u.product_id, string_agg(u.s, ',' ORDER BY u.cid) AS s FROM (
 		SELECT c.target_id AS product_id, c.id AS cid, ` + campExpr + ` AS s FROM seller_discount_campaigns c WHERE c.store_id = ` + sp + ` AND c.scope = 'product'
 		UNION ALL
 		SELECT pn.product_id, c.id AS cid, ` + campExpr + ` AS s FROM seller_discount_campaigns c JOIN product_niches pn ON pn.niche_id = c.target_id WHERE c.store_id = ` + sp + ` AND c.scope = 'niche'
 		UNION ALL
-		SELECT v.product_id, c.id AS cid, ` + campExpr + ` AS s FROM seller_discount_campaigns c JOIN product_variants v ON v.id::text = c.target_id WHERE c.store_id = ` + sp + ` AND c.scope = 'variant'
+		SELECT v.product_id, c.id AS cid, ` + campExpr + ` AS s FROM seller_discount_campaigns c JOIN product_variants v ON v.id::text = c.target_id WHERE c.store_id = ` + sp + ` AND c.scope = 'variant'` + variantLimit + `
 	) u GROUP BY u.product_id) fp_camp ON fp_camp.product_id = p.id`
 	return joins
 }
@@ -186,8 +202,8 @@ func priceFingerprintExpr(storePlaceholder, productAlias string, scoped bool) st
 		`COALESCE(` + p + `.original_price::text,'')`,
 		`COALESCE(` + p + `.category_slug,'')`,
 		`jsonb_build_array(` + p + `.is_active,` + p + `.stock,
-			CASE WHEN to_jsonb(` + p + `)->>'product_type'='variable' THEN regexp_replace(` + p + `.title,'[[:space:]‌‍]','','g')='پیشفرض' ELSE FALSE END,
-			to_jsonb(` + p + `)->'product_type',to_jsonb(` + p + `)->'schema_version')::text`,
+			CASE WHEN ` + p + `.product_type='variable' THEN regexp_replace(` + p + `.title,'[[:space:]‌‍]','','g')='پیشفرض' ELSE FALSE END,
+			` + p + `.product_type,` + p + `.schema_version)::text`,
 		`COALESCE((SELECT platform_pct::text || '/' || central_profit_pct::text || '/' || max_profit_margin::text FROM platform_settings WHERE id = 1),'')`,
 		`COALESCE(fp_ppp.pct::text,'')`,
 		`COALESCE(fp_ppc.pct::text,'')`,
@@ -227,7 +243,7 @@ func priceFilterParts(scope catalogpage.Scope, filter catalogpage.Filter, withIn
 	if withIndex {
 		from += ` JOIN catalog_public_prices idx ON idx.store_id=` + arg(scope.ID) + ` AND idx.product_id=p.id`
 	}
-	where = []string{`(to_regclass('public.suppliers') IS NULL OR ` + notSuspendedSupplierClause + `)`}
+	where = []string{`((SELECT to_regclass('public.suppliers')) IS NULL OR ` + notSuspendedSupplierClause + `)`}
 	if filter.WidgetProductsOnly {
 		where = append(where, sellerWidgetProductClause)
 	}
@@ -247,6 +263,9 @@ func priceFilterParts(scope catalogpage.Scope, filter catalogpage.Filter, withIn
 	}
 	if len(filter.Brands) > 0 {
 		where = append(where, `p.brand=ANY(`+arg(pq.Array(filter.Brands))+`::text[])`)
+	}
+	if len(filter.ProductIDs) > 0 {
+		where = append(where, `p.id=ANY(`+arg(pq.Array(filter.ProductIDs))+`::text[])`)
 	}
 	if filter.IsOriginal != nil {
 		where = append(where, `p.is_original=`+arg(*filter.IsOriginal))
@@ -307,7 +326,7 @@ func (r *CatalogRepository) ProbeCatalogPricesTx(ctx context.Context, tx *sql.Tx
 	args = append(args, scope.ID)
 	fpStore := fmt.Sprintf("$%d", len(args))
 	fp := priceFingerprintExpr(fpStore, "p", scope.OwnerType == "dropshipper")
-	fpJoins := priceFingerprintJoins(fpStore, scope.OwnerType == "dropshipper")
+	fpJoins := priceFingerprintJoins(fpStore, scope.OwnerType == "dropshipper", false)
 	query := `WITH cand AS (SELECT p.id, ` + fp + ` AS fp` + from + fpJoins + ` WHERE ` + strings.Join(where, ` AND `) + `)
 		SELECT (SELECT COUNT(*) FROM cand), c.id FROM cand c
 		LEFT JOIN catalog_public_prices idx ON idx.store_id=` + fpStore + ` AND idx.product_id=c.id
@@ -349,7 +368,7 @@ func (r *CatalogRepository) ProbeCatalogPricesForIDsTx(ctx context.Context, tx *
 		return []string{}, nil
 	}
 	fp := priceFingerprintExpr("$2", "p", scoped)
-	fpJoins := priceFingerprintJoins("$2", scoped)
+	fpJoins := priceFingerprintJoins("$2", scoped, true)
 	rows, err := tx.QueryContext(ctx, `SELECT p.id FROM products p
 		LEFT JOIN catalog_public_prices idx ON idx.store_id=$2 AND idx.product_id=p.id`+fpJoins+`
 		WHERE p.id = ANY($1) AND (idx.product_id IS NULL OR idx.input_fingerprint <> `+fp+` OR (idx.valid_until IS NOT NULL AND idx.valid_until <= NOW()))
@@ -449,6 +468,10 @@ func (r *CatalogRepository) refreshCatalogPriceBatchTx(ctx context.Context, tx *
 	}
 	changed := false
 	errorIDs := []string{}
+	// Build one parameterized statement per bounded batch. Keep the Go
+	// pricing engine and the snapshot used for the fingerprints unchanged.
+	values := make([]string, 0, len(products))
+	args := []any{store.ID}
 	for _, p := range products {
 		relevant := make([]domain.SellerDiscountCampaign, 0, len(campaigns))
 		active := make([]domain.SellerDiscountCampaign, 0, len(campaigns))
@@ -478,17 +501,20 @@ func (r *CatalogRepository) refreshCatalogPriceBatchTx(ctx context.Context, tx *
 		if !ok || old.MainPrice != main.Price || old.OriginalPrice != main.OriginalPrice || old.DiscountPct != main.DiscountPercent || !equalPricePtr(old.PriceMin, main.PriceMin) || !equalPricePtr(old.PriceMax, main.PriceMax) {
 			changed = true
 		}
+		n := len(args) + 1
+		values = append(values, fmt.Sprintf("($1,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,NOW())", n, n+1, n+2, n+3, n+4, n+5, n+6, n+7))
+		args = append(args, p.ID, main.Price, main.OriginalPrice, main.DiscountPercent,
+			nullablePrice(main.PriceMin), nullablePrice(main.PriceMax), fingerprints[p.ID], nullableTime(main.ValidUntil))
+	}
+	if len(values) > 0 {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_public_prices
 			(store_id, product_id, main_price, original_price, discount_pct, price_min, price_max, input_fingerprint, valid_until, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+			VALUES `+strings.Join(values, ",")+`
 			ON CONFLICT (store_id, product_id) DO UPDATE SET
 			main_price = EXCLUDED.main_price, original_price = EXCLUDED.original_price,
 			discount_pct = EXCLUDED.discount_pct, price_min = EXCLUDED.price_min,
 			price_max = EXCLUDED.price_max, input_fingerprint = EXCLUDED.input_fingerprint,
-			valid_until = EXCLUDED.valid_until, updated_at = NOW()`,
-			store.ID, p.ID, main.Price, main.OriginalPrice, main.DiscountPercent,
-			nullablePrice(main.PriceMin), nullablePrice(main.PriceMax),
-			fingerprints[p.ID], nullableTime(main.ValidUntil)); err != nil {
+			valid_until = EXCLUDED.valid_until, updated_at = NOW()`, args...); err != nil {
 			return false, err
 		}
 	}
@@ -573,7 +599,7 @@ func (r *CatalogRepository) catalogExistingPricesTx(ctx context.Context, tx *sql
 
 func (r *CatalogRepository) catalogFingerprintsTx(ctx context.Context, tx *sql.Tx, storeID string, scoped bool, ids []string) (map[string]string, error) {
 	fp := priceFingerprintExpr("$2", "p", scoped)
-	fpJoins := priceFingerprintJoins("$2", scoped)
+	fpJoins := priceFingerprintJoins("$2", scoped, true)
 	rows, err := tx.QueryContext(ctx, `SELECT p.id, `+fp+` FROM products p`+fpJoins+` WHERE p.id = ANY($1)`, pq.Array(ids), storeID)
 	if err != nil {
 		return nil, err
@@ -619,13 +645,13 @@ func (r *CatalogRepository) catalogProductsByIDsTx(ctx context.Context, tx *sql.
 		       COALESCE(p.supply_option, '1day'),
 		       p.is_active, COALESCE(p.brand, ''), p.spn_number, p.specs,
 		       p.length_mm, p.width_mm, p.height_mm, p.weight_grams,
-		       COALESCE(to_jsonb(p)->>'product_type','legacy'), COALESCE((to_jsonb(p)->>'schema_version')::int,0), to_jsonb(p)->'attribute_schema',
+		       p.product_type, p.schema_version, p.attribute_schema,
 		       COALESCE(ARRAY_AGG(pn.niche_id) FILTER (WHERE pn.niche_id IS NOT NULL), '{}') AS niche_ids,
 		       COALESCE(p.shipping_class, 'standard'), COALESCE(p.tax_class, 'standard')
 		FROM products p
 		LEFT JOIN product_niches pn ON p.id = pn.product_id
 		WHERE p.id = ANY($1)
-		GROUP BY p.id
+		GROUP BY p.id ORDER BY p.id
 	`, pq.Array(ids))
 	if err != nil {
 		return nil, err
@@ -653,10 +679,10 @@ func (r *CatalogRepository) catalogProductsByIDsTx(ctx context.Context, tx *sql.
 func (r *CatalogRepository) catalogVariantsByIDsTx(ctx context.Context, tx *sql.Tx, storeID string, scoped bool, ids []string) (map[string][]domain.ProductVariant, error) {
 	query := `
 		SELECT v.id, v.product_id, v.supplier_base_cost, v.is_default,
-		       COALESCE((to_jsonb(v)->>'is_active')::boolean, TRUE),
-		       COALESCE((to_jsonb(v)->>'inventory_mode')::text, 'legacy'),
+		       v.is_active,
+		       v.inventory_mode,
 		       v.sale_price, v.sale_from, v.sale_to, COALESCE(v.variant_name,''), COALESCE(v.attributes,'{}'::jsonb),
-		       COALESCE((to_jsonb(v)->>'min_cart_qty')::int,1), (to_jsonb(v)->>'max_cart_qty')::int, v.stock
+		       v.min_cart_qty, v.max_cart_qty, v.stock
 		FROM product_variants v
 	`
 	args := []any{pq.Array(ids)}
@@ -1093,7 +1119,7 @@ func (r *CatalogRepository) listStoreCategorySlugsQ(ctx context.Context, q catal
 	if scoped {
 		from += ` JOIN store_products sp ON sp.store_id=$1 AND sp.product_id=p.id`
 	}
-	where := []string{`(to_regclass('public.suppliers') IS NULL OR ` + notSuspendedSupplierClause + `)`}
+	where := []string{`((SELECT to_regclass('public.suppliers')) IS NULL OR ` + notSuspendedSupplierClause + `)`}
 	// The unscoped query has no placeholder: passing the store ID
 	// anyway fails in pq ("got 1 parameters but the statement
 	// requires 0").

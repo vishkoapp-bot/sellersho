@@ -1,0 +1,376 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Page } from 'puppeteer';
+import { batch8Browser, clickText, fillInput, waitText } from '../../../scripts/fixtures/catalog/batch8-browser';
+import { sellerJourneyArt } from '../../seo/partnerPages';
+
+const visit = batch8Browser({
+  inlineVazirmatn: true, extraStyles: ['/src/components/views/partner-campaign.css'], extraWebp: [sellerJourneyArt],
+  motion: 'no-preference',
+});
+const supplier = 'campaign-signup&current-supplier-contract&access-fixture-role=customer&access-fixture-caps=supplier';
+const quick = 'nav[aria-label="دسترسی سریع پنل"]';
+const menu = 'button[aria-label="باز کردن منوی پنل"]';
+const search = 'dialog[open] [aria-label="جست‌وجو در منو"]';
+
+async function checkIndependentEntry(page: Page) {
+  assert.deepEqual(await page.evaluate(() => {
+    const { publicStoreReads, catalogReads, supplierNotificationReads } = (window as any).batch8Fixture;
+    return [publicStoreReads, catalogReads, supplierNotificationReads];
+  }), [0, 0, 0], 'ad clicks and OTP do not require a shopping session, catalogue or private notifications');
+}
+
+async function checkLayout(page: Page, name: string) {
+  await page.evaluate(() => document.fonts.ready);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  assert.ok(overflow <= 1, `${name} overflowed by ${overflow}px`);
+  if (process.env.PARTNER_SCREENSHOTS) {
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('[role="dialog"]'))
+      .every(node => getComputedStyle(node).opacity === '1'));
+    await page.screenshot({ path: `campaign-${name}.png` });
+  }
+}
+
+test('a campaign home visit keeps the root URL, shows both CTAs, and skips the shopping bootstrap', () =>
+  visit('/?campaign-signup&campaign-home&utm_source=launch', 360, async page => {
+    await page.waitForSelector('main h1', { visible: true, timeout: 6000 });
+    assert.equal(new URL(page.url()).pathname, '/');
+    assert.deepEqual(await page.$$eval('.partner-actions a', links => links.map(link => link.getAttribute('href'))),
+      ['/become-seller?utm_source=launch#start', '/become-supplier?utm_source=launch#supplier-form']);
+    await page.waitForSelector('.partner-header a.partner-shop[href="/?shop=1"]', { visible: true });
+    await checkCampaignHero(page);
+    await waitForJourney(page, 'running');
+    await page.click('.seller-journey-nav button:nth-child(2)');
+    await waitText(page, 'قبل از فروش، از عمده‌فروش');
+    await page.click('.seller-journey-nav button:first-child');
+    await waitText(page, 'چراغ را از کاتالوگ');
+    await checkIndependentEntry(page);
+    await checkLayout(page, 'campaign-root');
+  }));
+
+async function checkCampaignHero(page: Page) {
+  await page.waitForSelector('.seller-journey-play:enabled', { visible: true });
+  assert.equal(await page.$eval('.partner-hero h1', el => el.getAttribute('aria-label')), 'آینده کسب و کار خودت رو بساز');
+  assert.equal(await page.$eval('.partner-fork span', el => el.textContent), 'کسب و کار');
+  assert.equal(await page.$$eval('.partner-hero .seller-journey-stage', nodes => nodes.length), 1);
+}
+
+async function waitForJourney(page: Page, state: 'running' | 'paused') {
+  await page.waitForFunction(expected => {
+    const animations = document.querySelector('.seller-journey-stage')?.getAnimations({ subtree: true });
+    return animations?.length && animations.every(a => a.playState === expected);
+  }, { timeout: 8000 }, state);
+}
+
+test('mobile sales example supports pausing, comparing, replaying and opening signup', () =>
+  visit('/become-seller?campaign-signup', 360, async page => {
+    await checkCampaignHero(page);
+    await waitForJourney(page, 'running');
+    await page.click('.seller-journey-play');
+    await waitForJourney(page, 'paused');
+    await clickText(page, 'خرید سنتی');
+    await waitText(page, 'قبل از فروش، از عمده‌فروش');
+    const visible = (name: string) => page.$eval(`[data-cue="${name}"]`, e => getComputedStyle(e).opacity === '1');
+    assert.ok(await visible('broker') && await visible('shelf'));
+    await clickText(page, 'با سلرشو');
+    await waitForJourney(page, 'paused');
+    assert.ok(await visible('listing') && await visible('stock'));
+    await page.focus('.seller-journey-play');
+    await page.keyboard.press('Enter');
+    await waitForJourney(page, 'running');
+    await page.evaluate(() => document.querySelector('.seller-journey-stage')!
+      .getAnimations({ subtree: true }).forEach(a => a.finish()));
+    await page.waitForSelector('[aria-label="پخش دوبارهٔ مقایسه"]');
+    await page.click('.seller-journey-play');
+    await waitForJourney(page, 'running');
+    await checkLayout(page, 'seller-story');
+    await checkIndependentEntry(page);
+    await page.click('.partner-actions .partner-cta');
+    await page.waitForSelector('input[type="tel"]');
+    await waitForJourney(page, 'paused');
+  }));
+
+test('seller story respects reduced motion and offscreen playback without hiding the CTA', () =>
+  visit('/become-seller', 320, async page => {
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+    await page.reloadFixture();
+    await checkCampaignHero(page);
+    await waitForJourney(page, 'paused');
+    await page.waitForSelector('.seller-journey-play[aria-label="پخش انیمیشن"]');
+    await checkLayout(page, 'seller-static');
+    await page.click('.seller-journey-play');
+    await waitForJourney(page, 'running');
+    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+    await waitForJourney(page, 'paused');
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await waitForJourney(page, 'running');
+    const cdp = await page.createCDPSession();
+    await cdp.send('Network.enable');
+    await cdp.send('Network.setBlockedURLs', { urls: ['*' + sellerJourneyArt] });
+    await page.reloadFixture();
+    await page.waitForSelector('.partner-hero .partner-art');
+    await page.waitForSelector('.partner-actions .partner-cta', { visible: true });
+  }));
+
+test('shopping home links also open the shop in a new tab during the campaign', () =>
+  visit('/?category=all', 390, async page => {
+    await page.waitForSelector('.central-catalog nav a', { visible: true, timeout: 6000 });
+    await page.waitForSelector('.central-footer .central-wordmark');
+    const links = await page.$$eval('a.central-wordmark, .central-catalog nav[aria-label="مسیر صفحه"] a:first-child',
+      links => links.map(link => link.getAttribute('href')));
+    assert.deepEqual(links, ['/?shop=1', '/?shop=1', '/?shop=1']);
+  }));
+
+for (const member of [false, true]) {
+  test(`join points ${member ? 'existing partners to their panels' : 'visitors to the correct registration step'}`, () =>
+    visit('/join' + (member ? '?access-fixture-role=customer&access-fixture-caps=seller,supplier' : ''), 360, async page => {
+      await page.waitForSelector(member ? '.partner-actions [href="/supplier"]' : '.partner-actions [href="/become-seller#start"]');
+      const actions = await page.$$eval('.partner-actions a', links => links.map(link => link.getAttribute('href')));
+      await checkCampaignHero(page);
+      assert.deepEqual(actions, member ? ['/seller', '/supplier'] : ['/become-seller#start', '/become-supplier#supplier-form']);
+      await page.waitForSelector('#guide-seller', { visible: true });
+      await page.click('.partner-switch input[value=supplier]');
+      await page.waitForSelector('#guide-seller', { hidden: true });
+      await page.waitForSelector('#guide-supplier', { visible: true });
+      assert.equal(await page.$eval('#guide-supplier .partner-cta', a => a.getAttribute('href')),
+        member ? '/supplier' : '/become-supplier#supplier-form');
+      await page.focus('.partner-switch input[value=supplier]');
+      await page.keyboard.press('ArrowUp');
+      await page.waitForSelector('#guide-seller', { visible: true });
+      await page.waitForSelector('#guide-supplier', { hidden: true });
+      await checkLayout(page, member ? 'member' : 'visitor');
+    }));
+}
+
+test('mobile seller can open a shop, pick a first item without searching and save the correct product', () =>
+  visit('/become-seller?campaign-signup&drp3132=picker&holdInitialProfile#start', 360, async page => {
+    await fillInput(page, 'input[type="tel"][placeholder="۰۹۱۲۳۴۵۶۷۸۹"]', '۰۹۱۲۰۰۰۰۰۰۰');
+    await checkIndependentEntry(page);
+    await clickText(page, 'دریافت کد تأیید');
+    await fillInput(page, 'input[maxlength="4"]', '۱۲۳۴');
+    await clickText(page, 'تأیید و ورود');
+    await page.waitForFunction(() => (window as any).batch8Fixture.initialProfilePending());
+    assert.equal(await page.$('#seller-details'), null, 'no transitory form while the verified account is still loading');
+    await page.evaluate(() => (window as any).batch8Fixture.finishInitialProfile());
+    await waitText(page, 'مرحله ۱ از ۲');
+    assert.equal(await page.$eval('#onboarding-owner-name', field => (field as HTMLInputElement).value), 'کاربر نمونه');
+    await fillInput(page, '#onboarding-store-name', 'فروشگاه نمونه');
+    await fillInput(page, '#onboarding-store-slug', 'ab');
+    await clickText(page, 'مرحله بعدی');
+    await page.waitForSelector('#onboarding-store-slug-error');
+    await page.waitForFunction(() => document.activeElement?.id === 'onboarding-store-slug');
+    await fillInput(page, '#onboarding-store-slug', 'batch-eight-store');
+    await page.waitForSelector('#slug-preview bdi');
+    await checkLayout(page, 'seller-shop');
+    await clickText(page, 'مرحله بعدی');
+    await waitText(page, 'متن اولیه قرارداد ویترین');
+    await checkLayout(page, 'seller-contract');
+    await page.click('[role="dialog"] input[type="checkbox"]');
+    await clickText(page, 'امضای دیجیتال و افتتاح فروشگاه');
+    await page.waitForSelector('#seller-picker-list', { visible: true });
+    assert.equal(await page.$('[aria-labelledby="seller-onboarding-title"]'), null);
+    await waitText(page, 'اولین کالاهایت را انتخاب و ذخیره کن.');
+    await checkLayout(page, 'seller-created');
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        async writeText(value: string) { (window as any).copiedAddress = value; },
+      } });
+    });
+    await page.click('[aria-label="کپی نشانی فروشگاه"]');
+    await waitText(page, 'نشانی فروشگاه کپی شد');
+    assert.equal(new URL(await page.evaluate(() => (window as any).copiedAddress)).pathname, '/store/batch-eight-store');
+    const add = '[aria-label="افزودن اسپیکر بلوتوثی تست به فروشگاه"]';
+    await page.waitForSelector(add, { visible: true });
+    assert.match(await page.$eval('#seller-picker-list button', button => button.getAttribute('aria-label')!), /اسپیکر/);
+    const stockFilter = '#seller-picker-list input[type="checkbox"]';
+    const outOfStock = '[aria-label="افزودن ساعت مچی تست به فروشگاه"]';
+    assert.equal(await page.$eval(stockFilter, input => (input as HTMLInputElement).checked), true);
+    assert.equal(await page.$(outOfStock), null);
+    await checkLayout(page, 'seller-picker');
+    await page.click(stockFilter);
+    await page.waitForSelector(outOfStock, { visible: true });
+    assert.ok(await page.$eval(outOfStock, el => el.parentElement?.innerText.includes('ناموجود')));
+    assert.equal(await page.$eval(add, el => el.parentElement?.innerText.includes('ناموجود')), false);
+    await page.$eval('#seller-picker-list', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await checkLayout(page, 'seller-unfiltered');
+    await fillInput(page, 'input[aria-label="جستجوی همه کالاهای پلتفرم"]', 'ساعت');
+    await page.click(stockFilter);
+    await waitText(page, 'برای این جست‌وجو کالای موجودی پیدا نشد.');
+    await clickText(page, 'نمایش همهٔ کالاها', '#seller-picker-list button');
+    await page.waitForSelector(outOfStock, { visible: true });
+    await page.click(stockFilter);
+    await fillInput(page, 'input[aria-label="جستجوی کالاهای موجود پلتفرم"]', '');
+    await page.waitForSelector(add, { visible: true });
+    await page.click(add);
+    await clickText(page, 'تأیید و ذخیره');
+    await waitText(page, 'انتخابت ذخیره شد');
+    await page.waitForFunction(() => document.activeElement?.textContent?.startsWith('انتخابت ذخیره شد'));
+    assert.equal(await page.$eval('#seller-picker-list', list => (list as HTMLElement).hidden), true);
+    assert.deepEqual(await page.evaluate(() => {
+      const fixture = (window as any).batch8Fixture;
+      return [fixture.verifications, fixture.registrations, fixture.productsPuts.map((row: { productIds: string[] }) => row.productIds)];
+    }), [1, 1, [['drp32-speaker']]]);
+  }));
+
+for (const width of [360, 1280]) {
+  test(`seller offer deep link reaches the plans on first load at ${width}px`, () =>
+    visit('/become-seller?campaign-signup&campaign-offers=empty#plans', width, async page => {
+      await waitText(page, '۳۷ کالا');
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForFunction(() => {
+        const heading = document.querySelector('#plans h2')?.getBoundingClientRect();
+        return heading && heading.top >= 0 && heading.bottom < innerHeight / 2;
+      }, { timeout: 3000 });
+      assert.deepEqual(await page.evaluate(() => [location.search, location.hash, document.activeElement?.id]),
+        ['?campaign-signup&campaign-offers=empty', '#plans', 'plans']);
+      assert.equal(await page.$('[role="dialog"] input[type="tel"]'), null);
+      await page.keyboard.press('Tab');
+      assert.ok(await page.evaluate(() => document.activeElement?.matches('#plans .partner-cta')),
+        'the first Tab from the linked plans must reach the seller signup button');
+      await checkIndependentEntry(page);
+    }));
+}
+
+for (const state of ['empty', 'retry']) {
+  test(`seller offer uses public quota and active plans only: ${state}`, () =>
+    visit('/become-seller?campaign-offers=' + state, 390, async page => {
+      await waitText(page, '۳۷ کالا');
+      assert.equal(await page.$('#plans li'), null);
+      if (state === 'retry') {
+        await clickText(page, 'تلاش دوباره', '#plans button');
+        await waitText(page, 'اشتراک منتشرشده');
+        assert.equal(await page.$$eval('#plans li', plans => plans.length), 1);
+        assert.doesNotMatch(await page.$eval('#plans', plans => plans.textContent ?? ''), /اشتراک خصوصی/);
+      }
+      const price = await page.$eval('.partner-economics dd:last-of-type', node => node.textContent);
+      const profit = () => page.$eval('.partner-economics dl > div:last-child dd', node => node.textContent);
+      const previous = await profit();
+      await page.focus('#partner-margin');
+      await page.keyboard.press('End');
+      assert.notEqual(await profit(), previous);
+      assert.equal(await page.$eval('.partner-economics dd:last-of-type', node => node.textContent), price);
+    }));
+}
+
+test('mobile supplier verifies the signup SMS directly, sees the next step and starts a proposal', () =>
+  visit('/become-supplier?' + supplier + '&supplier-signup=success&access-fixture-otp&fixture-otp-wire#supplier-form', 390, async page => {
+    await fillInput(page, 'input[name="companyName"]', 'برند فروشگاه');
+    await fillInput(page, 'input[name="phone"]', '۰۹۱۲۳۴۵۶۷۸۹');
+    const agreement = '#supplier-form input[type="checkbox"]:enabled';
+    await page.waitForSelector(agreement);
+    await page.click(agreement);
+    await page.click('#supplier-form button[type="submit"]');
+    await fillInput(page, '#supplier-sign-in-otp', '١٢٣٤');
+    await checkLayout(page, 'supplier-otp');
+    await checkIndependentEntry(page);
+    await clickText(page, 'تأیید و ورود');
+    await waitText(page, 'اولین کالایت را پیشنهاد بده');
+    assert.equal(await page.evaluate(() => (window as any).batch8Fixture.verifications), 1);
+    await page.waitForFunction(() => (window as any).batch8Fixture.supplierNotificationReads > 0);
+    await checkLayout(page, 'supplier-overview');
+    await page.click('.business-overview-next-action');
+    await page.waitForSelector('section[aria-label="فرم پیشنهاد کالای جدید"]:not([hidden])');
+    await checkLayout(page, 'supplier-proposal');
+    await page.click(menu);
+    await fillInput(page, search, 'نامرتبط');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$eval(search, input => (input as HTMLInputElement).value), '');
+    await fillInput(page, search, 'محموله');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => location.search.includes('section=inbound'));
+  }));
+
+test('a failed supplier SMS can be retried without registering twice', () =>
+  visit('/become-supplier?' + supplier + '&supplier-signup=sms-retry&access-fixture-otp&fixture-otp-wire#supplier-form', 360, async page => {
+    await fillInput(page, 'input[name="companyName"]', 'برند فروشگاه');
+    await fillInput(page, 'input[name="phone"]', '۰۹۱۲۳۴۵۶۷۸۹');
+    await page.waitForSelector('#supplier-form input[type="checkbox"]:enabled');
+    await page.click('#supplier-form input[type="checkbox"]');
+    await page.click('#supplier-form button[type="submit"]');
+    await page.waitForSelector('#supplier-sign-in-mobile');
+    assert.equal(await page.$eval('#supplier-sign-in-mobile', node => (node as HTMLInputElement).value), '09123456789');
+    assert.equal(await page.$('#supplier-sign-in-otp'), null);
+    assert.match(await page.$eval('form:has(#supplier-sign-in-mobile)', e => e.innerText), /حساب.*ثبت شد[\s\S]*پیامک/);
+    assert.ok(!await page.$('a[href="/become-supplier#supplier-form"]'), 'a newly registered supplier needs an SMS retry, not another signup');
+    await page.click('form:has(#supplier-sign-in-mobile) button[type="submit"]');
+    await page.waitForSelector('#supplier-sign-in-otp');
+    await checkIndependentEntry(page);
+    assert.deepEqual(await page.evaluate(() => {
+      const { supplierSignupRequests, supplierSignupMessages } = (window as any).batch8Fixture;
+      return [supplierSignupRequests, supplierSignupMessages];
+    }), [1, 2]);
+  }));
+
+test('leaving a cold campaign entry activates the catalogue and back reopens registration', () =>
+  visit('/become-supplier?campaign-signup#supplier-form', 360, async page => {
+    await page.waitForSelector('#supplier-form input[name=phone]');
+    await checkIndependentEntry(page);
+    await page.click('.partner-brand');
+    await page.waitForFunction(() => {
+      const f = (window as any).batch8Fixture;
+      return location.pathname === '/' && f.catalogReads && f.publicStoreReads && document.querySelector('.central-header');
+    });
+    await page.goBack();
+    await page.waitForSelector('#supplier-form input[name=phone]', { visible: true });
+    assert.equal(new URL(page.url()).pathname, '/become-supplier');
+  }));
+
+test('an order clerk gets only permitted destinations and a short menu without a search box', () =>
+  visit('/supplier?' + supplier + '&orders-only', 390, async page => {
+    await page.waitForSelector('[data-panel-workspace="supplier"]');
+    assert.doesNotMatch(await page.$$eval(quick, nodes => nodes.map(node => node.textContent).join('')), /کالا|موجودی/);
+    await page.click(menu);
+    await page.waitForSelector('dialog[open] [data-section="orders"]');
+    assert.equal(await page.$(search), null);
+    const destinations = await page.$$eval('dialog[open] [data-section]', links => links.map(link => link.getAttribute('data-section')));
+    assert.deepEqual(destinations, ['orders', 'customer-returns', 'shipping-methods', 'support']);
+    await page.click('dialog[open] [data-section="shipping-methods"]');
+    await page.waitForSelector('dialog[open] [data-section]', { hidden: true });
+    assert.ok(new URL(page.url()).search.includes('shipping-methods'));
+  }));
+
+test('returning seller opens the dashboard from the ad without creating another shop', () =>
+  visit('/become-seller?campaign-signup&seller&access-fixture-otp#start', 390, async page => {
+    await fillInput(page, 'input[type="tel"][placeholder="۰۹۱۲۳۴۵۶۷۸۹"]', '۰۹۱۲۰۰۰۰۰۰۰');
+    await clickText(page, 'دریافت کد تأیید');
+    await fillInput(page, 'input[maxlength="4"]', '۱۲۳۴');
+    await clickText(page, 'تأیید و ورود');
+    await page.waitForSelector('[data-panel-workspace="seller"]');
+    assert.equal(await page.evaluate(() => (window as any).batch8Fixture.registrations), 0);
+    assert.equal(await page.$('#seller-details'), null);
+    await waitText(page, 'فعلاً کاری در صف نیست.');
+    await checkLayout(page, 'seller-overview');
+    await page.click(menu);
+    await fillInput(page, search, 'فاکتور');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(search, { hidden: true });
+    await page.waitForFunction(() => location.search.includes('orders'));
+  }));
+
+test('seller can correct mobile, recover from expired SMS, and retry a mistyped code without losing the number', () =>
+  visit('/seller?campaign-signup&seller&access-fixture-otp', 360, async page => {
+    const phone = '#seller-sign-in-mobile';
+    const code = '#seller-sign-in-otp';
+    await fillInput(page, phone, '۰۹۱');
+    await checkIndependentEntry(page);
+    await clickText(page, 'دریافت کد تأیید');
+    await waitText(page, 'در ۱۱ رقم');
+    await fillInput(page, phone, '٠٩١٢٠٠٠٠٠٠٠');
+    await clickText(page, 'دریافت کد تأیید');
+    await clickText(page, 'ویرایش شماره');
+    assert.equal(await page.$(code), null);
+    await fillInput(page, phone, '۰۹۱۲۳۴۵۶۷۸۹');
+    await clickText(page, 'دریافت کد تأیید');
+    await page.waitForSelector(code);
+    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 180000; });
+    await clickText(page, 'ارسال مجدد کد یکبارمصرف');
+    await page.waitForSelector(code + ':enabled');
+    await fillInput(page, code, '۱۱۱۱');
+    await clickText(page, 'تأیید و ورود');
+    await page.waitForSelector('#login-error');
+    assert.equal(await page.$eval(phone, node => (node as HTMLInputElement).value), '09123456789');
+    await fillInput(page, code, '۱۲۳۴');
+    await clickText(page, 'تأیید و ورود');
+    await page.waitForSelector('[data-panel-workspace="seller"]');
+    assert.equal(await page.evaluate(() => (window as any).batch8Fixture.verifications), 2);
+  }));

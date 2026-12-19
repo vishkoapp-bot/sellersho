@@ -1,22 +1,19 @@
+import { storePublicUrl } from '../../utils/routing';
 import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { isMockMode } from '../../services/apiClient';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { AdminApprovalInbox } from './AdminApprovalInbox';
-import { AdminStoresListView } from './AdminNewTabs';
+import { AdminStoreDirectory } from './AdminNewTabs';
 import { Search, Globe, Check, X, Clock, Store, Lock, Unlock, DollarSign, Package, TrendingUp, Layers, Inbox } from 'lucide-react';
 
-export const AdminStoresTab: React.FC = () => {
-  return isMockMode() ? <SampleStoreManagement /> : <StoreManagement />;
+export const AdminStoresTab: React.FC<{ includeCentral?: boolean }> = ({ includeCentral }) => {
+  return isMockMode() ? <SampleStoreManagement /> : <StoreManagement includeCentral={includeCentral} />;
 };
 
-function StoreManagement() {
-  const { stores } = useStore();
+function StoreManagement({ includeCentral }: { includeCentral?: boolean }) {
   const [section, setSection] = useState<'stores' | 'inbox'>('stores');
-  const [search, setSearch] = useState('');
-  const query = search.trim().toLowerCase();
-  const filtered = stores.filter(store => store.name.toLowerCase().includes(query) || store.slug.toLowerCase().includes(query));
 
   return (
     <div className="space-y-3 pb-6">
@@ -28,22 +25,8 @@ function StoreManagement() {
           </button>
         ))}
       </div>
-      {section === 'inbox' ? <AdminApprovalInbox /> : (
-        <section aria-labelledby="store-management-heading" className="space-y-3">
-          <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
-            <h3 id="store-management-heading" className="text-sm font-bold text-slate-900">ویترین‌های ثبت‌شده</h3>
-            <p className="text-sm leading-6 text-slate-600">تعلیق ویترین و تغییر تنظیمات حاشیه سود از این صفحه در دسترس نیست.</p>
-            <label className="block space-y-1">
-              <span className="block text-sm font-bold text-slate-700">جست‌وجوی نام یا نامک فروشگاه</span>
-              <input type="search" value={search} onChange={event => setSearch(event.target.value)}
-                className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base focus-visible:outline-2 focus-visible:outline-brand" />
-            </label>
-          </div>
-          {query && filtered.length === 0
-            ? <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">ویترینی با این عبارت پیدا نشد.</p>
-            : <AdminStoresListView stores={filtered} />}
-        </section>
-      )}
+      <AdminStoreDirectory dropshippersOnly={!includeCentral} enabled={section === 'stores'} />
+      {section === 'inbox' && <AdminApprovalInbox />}
     </div>
   );
 }
@@ -224,7 +207,7 @@ function SampleStoreManagement() {
                     </span>
                   </div>
                   <span className="text-[10px] text-slate-400 font-mono mt-0.5 block" dir="ltr">
-                    sellershow.ir/store/{store.slug}
+                    {storePublicUrl(store.slug)}
                   </span>
                 </div>
 

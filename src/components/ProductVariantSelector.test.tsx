@@ -23,8 +23,8 @@ const product = {
 it('renders named independent axes, selected values, and disabled unavailable combinations', () => {
   const html = renderToStaticMarkup(<ProductVariantSelector product={product} variants={product.variants!} selectedId="red-s" onSelect={() => {}} />);
   assert.equal((html.match(/<fieldset/g) ?? []).length, 2);
-  assert.match(html, /<legend[^>]*>Color<\/legend>/);
-  assert.match(html, /<legend[^>]*>Size<\/legend>/);
+  assert.match(html, /<legend[^>]*>رنگ<\/legend>/);
+  assert.match(html, /<legend[^>]*>سایز<\/legend>/);
   assert.match(html, /aria-pressed="true"[^>]*><span[^>]*><span>Red<\/span>/);
   assert.match(html, /disabled=""[^>]*><span[^>]*><span>Medium<\/span>/);
   assert.doesNotMatch(html, /disabled=""[^>]*><span[^>]*><span>Blue<\/span>/);
@@ -70,7 +70,11 @@ it('localizes legacy attribute labels and keeps unknown keys selectable', () => 
     ['style', 'نگیندار', 'سبک'],
     ['color', 'قرمز', 'رنگ'],
     ['size', 'بزرگ', 'سایز'],
-    ['material', 'طلا', 'material'],
+    ['material', 'طلا', 'جنس'],
+    ['system', 'متریک', 'سیستم اندازه‌گیری'],
+    ['dust_system', 'کیسه‌ای', 'سیستم جمع‌آوری گردوغبار'],
+    ['ویژگی فارسی', 'نمونه', 'ویژگی فارسی'],
+    ['unfamiliar_code', 'نمونه', 'ویژگی تنوع'],
   ]) {
     const entry = { ...variant('default', {}), name: 'مدل اول', variantName: 'مدل اول', isDefault: true, attributes: { [key]: value } };
     const html = renderToStaticMarkup(<ProductVariantSelector variants={[entry, variant("alternate", {})]} selectedId="default" onSelect={() => {}} />);

@@ -98,6 +98,25 @@ export interface CreateAdjustmentResponse {
   docId: string; // e.g. ADJ-<uuid>
 }
 
+export interface FinanceAdjustmentDto {
+  id: string;
+  targetKind: 'supplier' | 'seller';
+  targetId: string;
+  direction: 'debit' | 'credit';
+  amount: number;
+  reason: string;
+  operator: string;
+  createdAt: string;
+}
+
+export interface FinanceAdjustmentsPage {
+  success?: boolean;
+  adjustments: FinanceAdjustmentDto[];
+  hasMore: boolean;
+  limit: number;
+  offset?: number;
+}
+
 export interface ResolveDisputePayload {
   action: string;
   responsibleParty: string;
@@ -121,6 +140,33 @@ export const financeApi = {
     if (Array.isArray(res)) return { entries: res, hasMore: false, limit: params?.limit ?? 50 };
     if (Array.isArray(res?.entries)) return res;
     throw new Error('اسناد دفتر کل بارگذاری نشد.');
+  },
+
+  getAdjustments: async (params?: { limit?: number; offset?: number; targetKind?: 'supplier' | 'seller'; targetId?: string }): Promise<FinanceAdjustmentsPage> => {
+    const query = new URLSearchParams();
+    if (params?.limit) query.set('limit', String(params.limit));
+    if (params?.offset) query.set('offset', String(params.offset));
+    if (params?.targetKind) query.set('targetKind', params.targetKind);
+    if (params?.targetId) query.set('targetId', params.targetId);
+    const suffix = query.toString() ? `?${query}` : '';
+    const page = await apiRequest<FinanceAdjustmentsPage>(`/finance/adjustments${suffix}`, {
+      method: 'GET',
+      auth: true,
+    });
+    if (!page || page.success !== true || !Array.isArray(page.adjustments)
+      || page.adjustments.some(item => !item || typeof item.id !== 'string'
+        || (item.targetKind !== 'seller' && item.targetKind !== 'supplier')
+        || (item.direction !== 'debit' && item.direction !== 'credit')
+        || !Number.isSafeInteger(item.amount) || item.amount <= 0
+        || typeof item.targetId !== 'string' || typeof item.createdAt !== 'string')) {
+      throw new Error('اسناد تعدیل بارگذاری نشد.');
+    }
+    return {
+      adjustments: page.adjustments,
+      hasMore: page.hasMore,
+      limit: page.limit,
+      ...(page.offset === undefined ? {} : { offset: page.offset }),
+    };
   },
 
   getDisputes: async (): Promise<DisputeDto[]> => {
@@ -188,14 +234,17 @@ export const financeApi = {
     throw new Error('سفارش‌های پرداخت‌نشده بارگذاری نشد.');
   },
 
-  getPendingSettlements: async (): Promise<PendingSettlementDto[]> => {
-    const res = await apiRequest<any>('/finance/settlements/pending', {
+  getPendingSettlements: async (): Promise<PendingSettlementsPage> => {
+    const res = await apiRequest<(PendingSettlementsPage & { success?: boolean }) | PendingSettlementDto[]>('/finance/settlements/pending', {
       method: 'GET',
       auth: true,
     });
-    if (Array.isArray(res)) return res;
-    if (Array.isArray(res?.settlements)) return res.settlements;
-    return [];
+    const page = Array.isArray(res) ? { settlements: res, hasMore: false } : res;
+    if (!page || typeof page !== 'object' || ('success' in page && page.success === false) || !Array.isArray(page.settlements)
+      || page.settlements.some(item => !item || !Number.isSafeInteger(item.amount) || item.amount < 0)) {
+      throw new Error('اطلاعات تسویه‌های در صف بارگذاری نشد.');
+    }
+    return { settlements: page.settlements, hasMore: page.hasMore === true };
   },
 };
 
@@ -297,5 +346,9 @@ export interface ProfitLocksDto {
 
 export interface PendingSettlementDto {
   amount: number;
-  [key: string]: any;
+}
+
+export interface PendingSettlementsPage {
+  settlements: PendingSettlementDto[];
+  hasMore: boolean;
 }

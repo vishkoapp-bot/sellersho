@@ -165,7 +165,14 @@ func TestSellerPanelPersistenceOwnershipAndWallet(t *testing.T) {
 	if err := fin.PurchaseSellerService(ctx, stranger, store.ID, "vip"); !errors.Is(err, repository.ErrStoreForbidden) {
 		t.Fatalf("foreign subscription: %v", err)
 	}
-	if err := fin.PurchaseSellerService(ctx, owner, store.ID, "vip"); !errors.Is(err, repository.ErrStoreInsufficientBalance) {
+	if err := fin.PurchaseSellerService(ctx, owner, store.ID, "vip"); !errors.Is(err, repository.ErrUnknownSellerService) {
+		t.Fatalf("retired plan sold: %v", err)
+	}
+	trial, err := fin.PurchaseQuotedSellerPlan(ctx, owner, store.ID, "silver", &repository.SellerPlanQuote{ListedPrice: 499000}, "test-silver-first")
+	if err != nil || !trial.Trial || trial.Amount != 0 {
+		t.Fatalf("free month: %+v %v", trial, err)
+	}
+	if _, err := fin.PurchaseQuotedSellerPlan(ctx, owner, store.ID, "silver", &repository.SellerPlanQuote{ListedPrice: 499000, Amount: 499000, Revision: trial.Revision}, "test-silver-renew"); !errors.Is(err, repository.ErrStoreInsufficientBalance) {
 		t.Fatalf("unfunded subscription: %v", err)
 	}
 	var credits int

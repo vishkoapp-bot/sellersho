@@ -61,7 +61,16 @@ func handleUpdateBinCapacity(w http.ResponseWriter, r *http.Request, ctx context
 		return
 	}
 	if err := wmsRepo.UpdateBinCapacity(ctx, binCode, claims.UserID, req.CapacityVolumeCm3, req.MaxWeightGrams, req.Verify); err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			t01WriteJSON(w, http.StatusNotFound, map[string]string{"error": "جایگاه انبار پیدا نشد."})
+		case errors.Is(err, repository.ErrInvalidBinCapacity):
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "حجم باید مثبت باشد. برای تأیید ظرفیت، حداکثر وزن مثبت را هم وارد کنید."})
+		case errors.Is(err, repository.ErrBinCapacityBelowUsage):
+			t01WriteJSON(w, http.StatusConflict, map[string]string{"error": "ظرفیت حجم یا وزن از مقدار اشغال‌شده و رزروشده کمتر است."})
+		default:
+			writeInternalError(w, err)
+		}
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "binCode": binCode, "capacityStatus": map[bool]string{true: "verified", false: "unverified"}[req.Verify]})
@@ -183,7 +192,19 @@ func handleCreateDispute(w http.ResponseWriter, r *http.Request, ctx context.Con
 		CreatedAt:    time.Now(),
 	}
 
-	if err := finRepo.CreateDispute(ctx, dispute); err != nil {
+	claims, _ := ctx.Value(userClaimsKey).(*auth.UserClaims)
+	customerScoped := customerScopedDispute(claims)
+	var createErr error
+	if customerScoped {
+		createErr = finRepo.CreateCustomerDispute(ctx, dispute, claims.UserID)
+	} else {
+		createErr = finRepo.CreateDispute(ctx, dispute)
+	}
+	if err := createErr; err != nil {
+		if errors.Is(err, repository.ErrDisputeOrderNotOwned) {
+			http.Error(w, `{"error":"فقط برای سفارش‌های حساب خودتان می‌توانید اختلاف ثبت کنید."}`, http.StatusForbidden)
+			return
+		}
 		msg := err.Error()
 		if errors.Is(err, repository.ErrDisputeInput) || strings.Contains(msg, "order not found") || strings.Contains(msg, "order reference") || strings.Contains(msg, "store mismatch") || strings.Contains(msg, "product title") {
 			http.Error(w, fmt.Sprintf(`{"error":%q}`, msg), http.StatusBadRequest)
@@ -195,6 +216,15 @@ func handleCreateDispute(w http.ResponseWriter, r *http.Request, ctx context.Con
 
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(dispute)
+}
+
+// customerScopedDispute identifies a plain customer request. Multi-role
+// accounts with an operational capability keep their staff workflow and are
+// not constrained to one customer's orders by this route.
+func customerScopedDispute(claims *auth.UserClaims) bool {
+	return claims != nil && claims.HasCapability("customer") &&
+		!claims.HasCapability("admin") && !claims.HasCapability("finance") &&
+		!claims.HasCapability("finance_specialist") && !claims.HasCapability("support_specialist")
 }
 
 // The transaction records a verdict and reserves a refund; payment progress is order-level.

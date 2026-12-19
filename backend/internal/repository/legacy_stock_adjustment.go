@@ -20,7 +20,7 @@ var ErrStockProjectionLimit = errors.New("مجموع موجودی تنوع‌ه�
 
 // Caller preholds supplier/product guards. Balance IDs are locked bytewise;
 // only the named local legacy pool changes. Every other sellable lot is held.
-func setSupplierSellableTotalTx(ctx context.Context, tx *sql.Tx, product, supplier string, total int, reason, actor string) (int, error) {
+func setSupplierSellableTotalTx(ctx context.Context, tx *sql.Tx, product, supplier string, total int, reason, actor string, holds *RedisClient) (int, error) {
 	if total < 0 || int64(total) > 2147483647 || strings.TrimSpace(reason) == "" || len(reason) > 2000 {
 		return 0, ErrStockAdjustmentInput
 	}
@@ -50,8 +50,12 @@ func setSupplierSellableTotalTx(ctx context.Context, tx *sql.Tx, product, suppli
 	if originErr != nil && !errors.Is(originErr, sql.ErrNoRows) {
 		return 0, originErr
 	}
-	var held int64
-	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(quantity),0) FROM inventory_balances WHERE product_id=$1 AND status='sellable' AND NOT(variant_id IS NULL AND owner_type='supplier' AND location_type='supplier' AND location_key=$2)`, product, location).Scan(&held); err != nil {
+	var held, variantStock int64
+	if err = tx.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(quantity),0), COALESCE(SUM(quantity) FILTER (WHERE variant_id IS NOT NULL),0)
+		FROM inventory_balances WHERE product_id=$1 AND status='sellable'
+		AND NOT(variant_id IS NULL AND owner_type='supplier' AND location_type='supplier' AND location_key=$2)
+	`, product, location).Scan(&held, &variantStock); err != nil {
 		return 0, err
 	}
 	if int64(total) < held {
@@ -72,6 +76,15 @@ func setSupplierSellableTotalTx(ctx context.Context, tx *sql.Tx, product, suppli
 			return 0, ErrStockOwnership
 		}
 		delta := target - int64(previous)
+		if delta < 0 && holds != nil {
+			reserved, err := countLegacyStockReservations(ctx, tx, holds, product)
+			if err != nil {
+				return 0, err
+			}
+			if int64(total)-variantStock < int64(reserved) {
+				return 0, ErrStockBelowHeld
+			}
+		}
 		if delta != 0 {
 			if id == "" {
 				_, err = tx.ExecContext(ctx, `INSERT INTO inventory_balances(id,product_id,supplier_id,owner_type,location_type,location_key,status,quantity,reconciled) VALUES($1,$2,$3,'supplier','supplier',$4,'sellable',$5,FALSE)`, "INV-"+uuid.NewString(), product, supplier, location, target)
@@ -115,4 +128,27 @@ func setSupplierSellableTotalTx(ctx context.Context, tx *sql.Tx, product, suppli
 		return 0, fmt.Errorf("%w: stock projection requires reconciliation", ErrInsufficientInventory)
 	}
 	return actual, nil
+}
+
+func countLegacyStockReservations(ctx context.Context, tx *sql.Tx, holds *RedisClient, product string) (int, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id::text FROM product_variants WHERE product_id=$1 AND COALESCE(inventory_mode,'legacy')<>'tracked'
+	`, product)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	// Legacy selections may have separate hold keys, but they consume the same variant-less stock.
+	refs := []InventoryHoldRef{{ProductID: product}}
+	for rows.Next() {
+		ref := InventoryHoldRef{ProductID: product}
+		if err := rows.Scan(&ref.VariantID); err != nil {
+			return 0, err
+		}
+		refs = append(refs, ref)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	return holds.liveInventoryHeld(ctx, refs...)
 }

@@ -1,6 +1,7 @@
 import type { Product, ProductVariant, VariantPrice, CartItem } from '../types';
 import { cartItemKey, cartKeyOf } from './cartKey';
 import { toPersianDigits } from './formatters';
+import { normalizePersianText } from './routing';
 
 export interface PurchaseResolution {
   product: Product;
@@ -233,10 +234,28 @@ export const cheapestPurchaseVariant = <V extends PurchaseVariantCandidate>(prod
   return cheapest;
 };
 
+const numericVariantCode = (variant: ProductVariant): string | undefined =>
+  variant.spncNumber != null && Number.isSafeInteger(variant.spncNumber) && variant.spncNumber > 0
+    ? String(variant.spncNumber)
+    : undefined;
+
+const legacyVariantCode = (variant: ProductVariant): string =>
+  normalizePersianText(variant.spnc?.trim() ?? '');
+
+export const productVariantLinkCode = (variant?: ProductVariant): string | null =>
+  variant ? (numericVariantCode(variant) ?? legacyVariantCode(variant)) || null : null;
+
+const findLinkedVariant = (variants: ProductVariant[], spnc?: string | null): ProductVariant | undefined => {
+  const code = normalizePersianText(spnc?.trim() ?? '');
+  if (!code) return undefined;
+  return variants.find(variant => numericVariantCode(variant) === code)
+    ?? variants.find(variant => legacyVariantCode(variant) === code);
+};
+
 // Explicit links and purchasable store defaults take precedence over the cheapest SKU.
 export const initialPurchaseVariant = (product: Product, spnc?: string | null, storeDefaultVariantId?: string | null): ProductVariant | undefined => {
   const variants = activeProductVariants(product).filter((variant) => !isHiddenSyntheticVariant(product, variant));
-  const linked = spnc ? variants.find((variant) => variant.spnc === spnc) : undefined;
+  const linked = findLinkedVariant(variants, spnc);
   const storeDefault = storeDefaultVariantId
     ? variants.find((variant) => variant.id === storeDefaultVariantId && variantPurchasable(product, variant))
     : undefined;
@@ -246,7 +265,10 @@ export const initialPurchaseVariant = (product: Product, spnc?: string | null, s
 
 export const initialDetailPurchaseVariant = (product: Product, spnc?: string | null): ProductVariant | undefined => {
   if (!requiresProductVariant(product)) return initialPurchaseVariant(product, spnc, product.storeDefaultVariantId);
-  const linked = spnc ? activeProductVariants(product).find(variant => variant.spnc === spnc && !isHiddenSyntheticVariant(product, variant)) : undefined;
+  const linked = findLinkedVariant(
+    activeProductVariants(product).filter(variant => !isHiddenSyntheticVariant(product, variant)),
+    spnc,
+  );
   return linked ?? cheapestPurchaseVariant(product);
 };
 

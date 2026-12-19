@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
 import { setDocumentHead, headForView, setStoreIdentity } from './seo';
+import { automaticStoreAbout, publicStoreText, storeDisplayName, storeLogo } from '../components/storefront/templates/templateContent';
 import { resolveTemplateAccent } from '../components/storefront/templates/TemplateRegistry';
 
 // Team 08 live parity (D65): runtime SEO manager. Runs on every route
@@ -27,19 +28,19 @@ export const SeoManager: React.FC = () => {
       headForView(activeView === 'seller_storefront' && (storefrontSuspended || storefrontInvalid) ? 'not_found' : activeView, {
         storeName:
           activeView === 'seller_storefront'
-            ? currentStore?.name || storefrontSlug || undefined
+            ? currentStore ? storeDisplayName(currentStore) : storefrontSlug || undefined
             : activeView === 'product_detail'
-              ? scopedStore?.name
+              ? scopedStore ? storeDisplayName(scopedStore) : undefined
               : undefined,
         storeTagline:
           activeView === 'seller_storefront'
-            ? currentStore?.tagline || undefined
+            ? publicStoreText(currentStore?.tagline) || undefined
             : activeView === 'product_detail'
-              ? scopedStore?.tagline || undefined
+              ? publicStoreText(scopedStore?.tagline) || undefined
               : undefined,
         storeDescription:
-          activeView === 'product_detail'
-            ? scopedStore?.description || scopedStore?.shortDescription || undefined
+          activeView === 'product_detail' && scopedStore
+            ? automaticStoreAbout(scopedStore, currentProductDetail ? [currentProductDetail] : [])
             : undefined,
         productTitle: activeView === 'product_detail' ? currentProductDetail?.title : undefined,
       }),
@@ -56,7 +57,7 @@ export const SeoManager: React.FC = () => {
           scopedStore.templateId || 'tpl-modern-1',
           (scopedStore.templateConfig as { accentColor?: string } | undefined)?.accentColor,
         ),
-        iconHref: scopedStore.logo || undefined,
+        iconHref: storeLogo(scopedStore) || undefined,
       });
     } else {
       setStoreIdentity(null);

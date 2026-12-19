@@ -9,7 +9,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/domain"
@@ -55,8 +54,12 @@ func TestSellerFinanceCommandReplay(t *testing.T) {
 		handleSellerStore(w, r, stores, fin, storeID, action, "")
 		return w
 	}
+	// Exercise the paid path after the single introductory month has been consumed.
+	if _, err := db.Exec(`INSERT INTO seller_profiles(owner_user_id,trial_used) VALUES ($1,true)`, owner); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ action, body, changed, table string }{
-		{"services", `{"service":"standard"}`, `{"service":"vip"}`, "seller_service_purchases"},
+		{"services", `{"service":"bronze","quote":{"revision":0,"amount":199000,"listedPrice":199000}}`, `{"service":"gold","quote":{"revision":0,"amount":975000,"listedPrice":975000}}`, "seller_service_purchases"},
 		{"payouts", fmt.Sprintf(`{"amount":2000000,"shaba":"%s"}`, iban), fmt.Sprintf(`{"amount":3000000,"shaba":"%s"}`, iban), "payout_requests"},
 		{"early-withdrawals", fmt.Sprintf(`{"amount":2000000,"shaba":"%s"}`, iban), fmt.Sprintf(`{"amount":3000000,"shaba":"%s"}`, iban), "seller_early_withdrawals"},
 	} {
@@ -75,7 +78,7 @@ func TestSellerFinanceCommandReplay(t *testing.T) {
 				t.Fatalf("first %d %s", first.Code, first.Body.String())
 			}
 			if tc.action == "services" {
-				if _, err := db.Exec(`UPDATE stores SET active_plan_id='vip',plan_expires_at=NOW()+INTERVAL '900 days' WHERE id=$1`, storeID); err != nil {
+				if _, err := db.Exec(`UPDATE seller_profiles SET plan_id='gold',expires_at=NOW()+INTERVAL '900 days',billing_revision=billing_revision+1 WHERE owner_user_id=$1`, owner); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -87,12 +90,26 @@ func TestSellerFinanceCommandReplay(t *testing.T) {
 				t.Fatalf("service recovery changed original acknowledgment: %s / %s", first.Body.String(), second.Body.String())
 			}
 			if tc.action == "services" {
-				statement, err := fin.GetStoreStatement(ctx, storeID, time.Now().UTC().Format("2006-01"))
+				// Statement periods use Tehran midnight. Read the recorded event
+				// months so the assertion also works across a month boundary.
+				var debitMonth, creditMonth string
+				if err := db.QueryRow(`
+					SELECT to_char(p.created_at AT TIME ZONE 'Asia/Tehran', 'YYYY-MM'),
+					       to_char(b.released_at AT TIME ZONE 'Asia/Tehran', 'YYYY-MM')
+					FROM seller_service_purchases p JOIN referral_bonuses b ON b.referrer_store_id=p.store_id
+					WHERE p.store_id=$1`, storeID).Scan(&debitMonth, &creditMonth); err != nil {
+					t.Fatal(err)
+				}
+				statement, err := fin.GetStoreStatement(ctx, storeID, debitMonth)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if statement.TotalDebit != 890000 || statement.TotalCredit != 20000000 || statement.ClosingAvailable != 19110000 {
+				if statement.TotalDebit != 199000 || statement.OpeningAvailable+statement.TotalCredit != 20000000 || statement.ClosingAvailable != 19801000 {
 					t.Fatalf("migrated statement %+v", statement)
+				}
+				creditStatement, err := fin.GetStoreStatement(ctx, storeID, creditMonth)
+				if err != nil || creditStatement.TotalCredit != 20000000 {
+					t.Fatalf("referral credit missing from its statement period: %+v (%v)", creditStatement, err)
 				}
 			}
 

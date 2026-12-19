@@ -45,6 +45,20 @@ func TestCartonCreationHonorsWarehouseReceivingGate(t *testing.T) {
 	}
 }
 
+func TestNewCartonShipmentCodeIsTwelveDigits(t *testing.T) {
+	for range 32 {
+		code := newCartonShipmentCode()
+		if len(code) != 12 {
+			t.Fatalf("shipment code length = %d, want 12 (%q)", len(code), code)
+		}
+		for _, digit := range code {
+			if digit < '0' || digit > '9' {
+				t.Fatalf("shipment code must contain only ASCII digits, got %q", code)
+			}
+		}
+	}
+}
+
 func cartonFixture(t *testing.T) (*sql.DB, *SupplierRepository, string, string) {
 	t.Helper()
 	_, schema, red, blue := skuInventoryFixture(t)

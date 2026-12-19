@@ -552,28 +552,40 @@ func handleShippingQuote(w http.ResponseWriter, r *http.Request, ctx context.Con
 
 func resolveQuoteOrigins(ctx context.Context, db *sql.DB, lines []shippingQuoteLine) ([]shippingQuoteLine, error) {
 	lines = append([]shippingQuoteLine(nil), lines...)
+	type inventoryPool struct{ product, variant, routing string }
+	type selection struct{ product, variant string }
+	pools := make([]inventoryPool, len(lines))
+	poolVariants := make(map[selection]string)
+	totals := make(map[inventoryPool]int)
 	for i := range lines {
 		resolved, err := repository.ResolveLegacyPurchaseVariant(ctx, db, lines[i].ProductID, lines[i].VariantID)
 		if err != nil {
 			return nil, err
 		}
 		lines[i].VariantID = resolved
-	}
-	totals := map[string]int{}
-	for _, line := range lines {
-		key := line.ProductID + "/" + line.VariantID
+		line := lines[i]
+		selected := selection{product: line.ProductID, variant: resolved}
+		variant, ok := poolVariants[selected]
+		if !ok {
+			variant, err = repository.InventoryPoolVariant(ctx, db, line.ProductID, resolved)
+			if err != nil {
+				return nil, err
+			}
+			poolVariants[selected] = variant
+		}
+		key := inventoryPool{product: line.ProductID, variant: variant, routing: line.Fulfillment}
+		pools[i] = key
 		if line.Quantity <= 0 || totals[key] > int(^uint(0)>>1)-line.Quantity {
 			return nil, repository.ErrInsufficientInventory
 		}
 		totals[key] += line.Quantity
 	}
-	plans := map[string][]repository.FulfillmentOrigin{}
-	for _, line := range lines {
-		key := line.ProductID + "/" + line.VariantID
+	plans := make(map[inventoryPool][]repository.FulfillmentOrigin)
+	for _, key := range pools {
 		if _, ok := plans[key]; ok {
 			continue
 		}
-		origins, err := repository.ResolveInventoryOrigins(ctx, db, line.ProductID, line.VariantID, line.Fulfillment, totals[key])
+		origins, err := repository.ResolveInventoryOrigins(ctx, db, key.product, key.variant, key.routing, totals[key])
 		if err != nil {
 			return nil, err
 		}
@@ -581,7 +593,7 @@ func resolveQuoteOrigins(ctx context.Context, db *sql.DB, lines []shippingQuoteL
 	}
 	var result []shippingQuoteLine
 	for i, line := range lines {
-		key := line.ProductID + "/" + line.VariantID
+		key := pools[i]
 		remaining := line.Quantity
 		plan := plans[key]
 		for j := range plan {

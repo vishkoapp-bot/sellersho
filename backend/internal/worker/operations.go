@@ -15,6 +15,10 @@ func (w *BackgroundWorker) jobs() []jobrunner.Job {
 			n, e := repository.CleanupExpiredAds(ctx, w.db)
 			return jobrunner.Result{Affected: n}, e
 		}},
+		{ID: repository.ViewDedupeCleanupJob, Period: repository.ViewDedupeCleanupPeriod, Timeout: repository.ViewDedupeCleanupTimeout, Run: func(ctx context.Context) (jobrunner.Result, error) {
+			n, err := repository.CleanupExpiredViewTokens(ctx, w.db)
+			return jobrunner.Result{Affected: n}, err
+		}},
 		{ID: "qc-response-deadline", Period: 30 * time.Second, Timeout: 2 * time.Second, Run: func(ctx context.Context) (jobrunner.Result, error) {
 			n, e := repository.EscalateQCDeadlines(ctx, w.db)
 			return jobrunner.Result{Affected: n}, e

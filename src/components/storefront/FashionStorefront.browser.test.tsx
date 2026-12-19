@@ -7,7 +7,7 @@ const storefront = '/store/batch-eight-store';
 const products = '#products .fashion-product';
 
 test('fashion shoppers can search, sort, add a page and open a scoped product at 320 pixels', () =>
-  visit(storefront + '?fashion', 320, async page => {
+  visit(storefront + '?fashion&product-links', 320, async page => {
     await page.waitForSelector('.fashion-hero-photo', { visible: true });
     await page.waitForSelector(products, { visible: true });
     assert.equal(await page.$$eval(products, cards => cards.length), 8);
@@ -29,7 +29,7 @@ test('fashion shoppers can search, sort, add a page and open a scoped product at
     await page.select('.fashion-sort-field select', 'cheapest');
     await page.waitForSelector(products, { visible: true });
     const link = await page.$eval(products, card => card.getAttribute('href'));
-    assert.equal(link, storefront + '/product/batch8-product-0');
+    assert.equal(decodeURI(link ?? ''), storefront + '/product/spn-10000001/کالای-دیجیتال-نمونه-0/');
     await page.click(products);
     await page.waitForFunction(path => location.pathname === path, {}, link);
     await page.waitForSelector('.fashion-pdp h1', { visible: true });
@@ -60,4 +60,47 @@ test('fashion hero uses a balanced desktop grid and renders the original photo',
       };
     });
     assert.deepEqual(geometry, { sideBySide: true, mobileNavHidden: true, width: 1440 });
+  }));
+
+test('a shared legacy product URL opens inside the right storefront and keeps its variant and attribution', async () => {
+  const sharedQuery = '?fashion&pdp-flow&product-links&variant-numbers&spnc=PDP-FOREST&utm_source=qr#details';
+  const canonicalPath = storefront + '/product/spn-10000001/کالای-دیجیتال-نمونه-0/';
+  await visit('/product/batch8-product-0' + sharedQuery.replace('?', '?storeSlug=Retired-Batch-Eight-Store&'), 390, async page => {
+    await page.waitForSelector('.fashion-pdp h1', { visible: true });
+    await page.waitForFunction(() => location.pathname.startsWith('/store/batch-eight-store/product/spn-10000001/'));
+    const url = new URL(page.url());
+    assert.equal(decodeURI(url.pathname), canonicalPath);
+    assert.equal(url.searchParams.get('spnc'), 'PDP-FOREST');
+    assert.equal(url.searchParams.get('utm_source'), 'qr');
+    assert.equal(url.searchParams.has('storeSlug'), false);
+    assert.equal(url.hash, '#details');
+  });
+  const variantSelector = '.fashion-pdp [data-testid="variant-selector"]';
+  const activeOption = `${variantSelector} button[aria-pressed="true"]`;
+  let copiedAddress = '';
+  await visit(encodeURI(canonicalPath) + sharedQuery, 390, async page => {
+    await page.waitForSelector('.fashion-pdp h1', { visible: true });
+    await page.waitForSelector(activeOption, { visible: true });
+    assert.equal(await page.$eval(activeOption, button => button.textContent?.trim()), 'سبز');
+    await clickText(page, 'سنگی', `${variantSelector} button`);
+    const updated = new URL(await page.evaluate(() => location.href));
+    assert.equal(decodeURI(updated.pathname), canonicalPath);
+    assert.equal(updated.searchParams.get('spnc'), '20000001');
+    assert.equal(updated.searchParams.get('utm_source'), 'qr');
+    assert.equal(updated.hash, '#details');
+    copiedAddress = updated.pathname + updated.search + updated.hash;
+  });
+  await visit(copiedAddress, 390, async page => {
+    await page.waitForSelector(activeOption, { visible: true });
+    assert.equal(await page.$eval(activeOption, button => button.textContent?.trim()), 'سنگی');
+  });
+});
+
+test('a renamed storefront keeps the old mobile account link in the same store', () =>
+  visit('/store/retired-batch-eight-store/account/orders?fashion&utm_source=qr#returns', 390, async page => {
+    await page.waitForSelector('input[type="tel"]', { visible: true });
+    const url = new URL(page.url());
+    assert.equal(url.pathname, storefront + '/account/orders');
+    assert.equal(url.searchParams.get('utm_source'), 'qr');
+    assert.equal(url.hash, '#returns');
   }));

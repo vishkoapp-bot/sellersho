@@ -43,6 +43,11 @@ func (r *StoreRepository) patchSellerCampaign(ctx context.Context, owner, slug, 
 	if err != nil {
 		return err
 	}
+	if metadata != nil {
+		if err := r.validateCampaignTitle(ctx, metadata.name); err != nil {
+			return err
+		}
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

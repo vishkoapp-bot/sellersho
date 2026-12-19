@@ -53,6 +53,32 @@ def inspect(name):
     return json.loads(run('docker', 'inspect', name, capture=True))[0]
 
 
+def configured_primary_host(runtime_env):
+    """Return the primary public host for this deployment.
+
+    The install's running backend is the source of truth for a normal
+    release.  A validated SELLERSHO_PRIMARY_HOST is an explicit migration
+    override, used when the same verified stack is moved to another server.
+    It is intentionally a bare hostname/IP: URLs, ports and shell syntax are
+    rejected before this value reaches Caddy, curl or Compose.
+    """
+    explicit = os.environ.get('SELLERSHO_PRIMARY_HOST', '').strip()
+    configured = runtime_env.get('DOMAIN_EDGE_HOST', '').strip()
+    domains = runtime_env.get('PLATFORM_DOMAINS', '').split(',', 1)[0].strip()
+    host = explicit or configured or domains or '46.249.98.190'
+    if not re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?', host):
+        raise RuntimeError('Primary host must be a bare hostname or IPv4 address')
+    return host, bool(explicit)
+
+
+def platform_domains_for_primary(primary_host, configured):
+    """Allow the campaign's canonical www redirect through the existing TLS gate."""
+    alias = 'www.sellersho.com'
+    if primary_host != 'sellersho.com' or alias in {h.strip() for h in configured.split(',')}:
+        return configured
+    return ','.join(filter(None, (configured, alias)))
+
+
 # MIG-02 (steps 2/3/4/5) — schema-aware deploy/rollback helpers.
 # Self-contained (json/hashlib/subprocess only, plus the rollback_points
 # ledger) so the staging rehearsal can exec them standalone against a
@@ -528,14 +554,28 @@ if any(p.name < '202611090001_operations_automation.up.sql' and p.name not in re
 runtime_file = root / '.env.deploy.runtime.json'
 old_runtime = runtime_file.read_bytes() if runtime_file.exists() else None
 runtime_env = {k: v for k, v in old_env.items() if k != 'PATH'}
-runtime_env.setdefault('DOMAIN_EDGE_HOST', '46.249.98.190')
+primary_host, primary_host_overridden = configured_primary_host(runtime_env)
+# Let Compose read the optional Post credentials from the restricted .env
+# when the running container carries only empty defaults.
+tapin_platform_keys = ('TAPIN_PLATFORM_SHOP_ID', 'TAPIN_PLATFORM_TOKEN')
+if not any(runtime_env.get(key, '').strip() for key in tapin_platform_keys):
+    for key in tapin_platform_keys:
+        runtime_env.pop(key, None)
+if primary_host_overridden:
+    # A server migration must not leave the old edge address in backend
+    # domain checks or the Caddy interpolation environment.
+    runtime_env['DOMAIN_EDGE_HOST'] = primary_host
+    runtime_env['PLATFORM_DOMAINS'] = primary_host
+else:
+    runtime_env.setdefault('DOMAIN_EDGE_HOST', primary_host)
+    runtime_env.setdefault('PLATFORM_DOMAINS', primary_host)
+runtime_env['PLATFORM_DOMAINS'] = platform_domains_for_primary(primary_host, runtime_env['PLATFORM_DOMAINS'])
 runtime_env.setdefault('TRUSTED_PROXY_CIDRS', '172.18.0.0/16')
-runtime_env.setdefault('PLATFORM_DOMAINS', '46.249.98.190')
 # Compose resolves ${...} before merging service environments. Supply the
 # public edge settings to that interpolation as well as the backend process.
 for key in ['DOMAIN_EDGE_HOST', 'PLATFORM_DOMAINS']:
     os.environ[key] = runtime_env[key]
-os.environ.setdefault('PLATFORM_HTTP_HOST', '46.249.98.190')
+os.environ['PLATFORM_HTTP_HOST'] = primary_host
 # REL-02 reconciliation (S-1): TAPIN_TOKEN_KEY lives only in the running
 # backend container's env — it is ABSENT from /opt/drup/.env (verified
 # 2026-11-20) — while docker-compose.prod.yml requires it with
@@ -575,14 +615,34 @@ def build_edge_config(edge_environment):
         'caddy', 'validate', '--config', '/etc/caddy/Caddy.json')
 
 
+def edge_environment(primary_host, previous_environment=None):
+    """Build edge settings without resurrecting the prior primary host.
+
+    A server/domain migration supplies ``primary_host`` explicitly.  The
+    previous edge container may preserve only its ACME contact value; copying
+    PLATFORM_HTTP_HOST or HTTPS-only policy from it would silently undo that
+    migration before Caddy builds its certificate policy.
+    """
+    edge = {
+        'ACME_EMAIL': '',
+        'PLATFORM_HTTP_HOST': primary_host,
+        'PLATFORM_PRIMARY_HTTPS_ONLY': 'false',
+    }
+    email = (previous_environment or {}).get('ACME_EMAIL', '').strip()
+    if email:
+        edge['ACME_EMAIL'] = email
+    return edge
+
+
 runtime = {'services': {'backend': {'environment': runtime_env, 'stop_grace_period': '30s'}}}
 if ssl:
-    edge_env = {'ACME_EMAIL': '', 'PLATFORM_HTTP_HOST': '46.249.98.190', 'PLATFORM_PRIMARY_HTTPS_ONLY': 'false'}
+    previous_edge_env = {}
     if previous_edge:
-        actual_edge_env = dict(v.split('=', 1) for v in inspect(previous_edge[0])['Config']['Env'])
-        edge_env.update({k: actual_edge_env[k] for k in edge_env if k in actual_edge_env})
+        previous_edge_env = dict(v.split('=', 1) for v in inspect(previous_edge[0])['Config']['Env'])
+    edge_env = edge_environment(primary_host, previous_edge_env)
     runtime['services']['edge'] = {'environment': edge_env}
-    run('docker', 'pull', EDGE_IMAGE)
+    # build_edge_config runs the digest-pinned image. Docker pulls it if
+    # missing, so a registry outage need not block an already cached release.
     build_edge_config(edge_env)
     compose_files.append(root / 'docker-compose.ssl.yml')
     # OBS-01 deploy-fix: the metrics-ports file MUST come after ssl.yml —
@@ -916,7 +976,7 @@ REL02_MERGED_EXPECTED = {
     # `docker compose config` fail ("can't set distinct values", Compose
     # v5.6; caught by the real-merge validation 2026-11-20). Do not
     # re-add a top-level pids_limit.
-    'postgres': ('always', '1024M', 256, True, '1.0', '256M', None),
+    'postgres': ('always', '1024M', 256, True, '4.0', '256M', None),
     'redis': ('always', '640M', 256, True, '0.5', '64M', None),
     'backend': ('always', '512M', 512, True, '2.0', '128M', '30s'),
     'frontend': ('always', '128M', 256, True, '0.5', '32M', '30s'),
@@ -1027,8 +1087,10 @@ def assert_merged_config(config_json, require_edge=True, require_collectors=True
     deploy.resources.limits.pids, deploy.resources.limits.cpus,
     deploy.resources.reservations.memory, a healthcheck (except
     nginx-exporter, see above), and json-file log rotation (max-size
-    10m, max-file 3). Also requires every service image to be
-    digest-pinned (`name@sha256:<64 hex>`) and, where the compose
+    10m, max-file 3). Third-party service images must be digest-pinned
+    (`name@sha256:<64 hex>`). The backend is the deliberate exception:
+    it is built from the release source and must have a Compose build block
+    with no image override. Where the compose
     files declare one, stop_grace_period to equal the declared value
     (backend/frontend/edge: 30s). Also fails when any app/metrics port
     (5432/6379/8080/8081/9090/2019) is published on a non-loopback
@@ -1051,7 +1113,14 @@ def assert_merged_config(config_json, require_edge=True, require_collectors=True
         if cfg is None:
             problems.append(f'{service}: missing from merged config')
             continue
-        if not _image_is_digest_pinned(cfg.get('image') or ''):
+        image = cfg.get('image') or ''
+        if service == 'backend' and cfg.get('build'):
+            # A tag@digest override turns a local release build into an
+            # invalid Docker build tag. Leave the resulting image unnamed:
+            # Docker Compose will create it from this exact release source.
+            if image:
+                problems.append('backend: release build must not override image')
+        elif not _image_is_digest_pinned(image):
             problems.append(f'{service}: image is not digest-pinned')
         if cfg.get('restart') != restart:
             problems.append(f'{service}: restart is not {restart}')
@@ -1444,7 +1513,7 @@ try:
     if ssl:
         deploy_edge()
     run('curl', '--fail', '--silent', '--show-error', '--retry', '8', '--retry-connrefused',
-        '--retry-delay', '2', '--output', '/dev/null', 'http://46.249.98.190/')
+        '--retry-delay', '2', '--output', '/dev/null', 'http://' + primary_host + '/')
     health()
     verify_release_version(root / 'dist/contract.json', manifest)
     # MIG-02 step 2 — replaces the old hardcoded 202611090001

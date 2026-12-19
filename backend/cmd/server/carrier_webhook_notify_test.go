@@ -319,6 +319,11 @@ func carrierWebhookNotifyDB(t *testing.T) *sql.DB {
 	if _, err := db.Exec(carrierWebhookNotifyDDL); err != nil {
 		t.Fatalf("seed DDL: %v", err)
 	}
+	// Keep this compact notification fixture compatible with the production
+	// supplier shipment work-list, which reads the persisted dispatch SLA.
+	if _, err := db.Exec(`ALTER TABLE supplier_shipments ADD COLUMN IF NOT EXISTS dispatch_due_at TIMESTAMPTZ`); err != nil {
+		t.Fatalf("supplier shipment commitment column: %v", err)
+	}
 	// TEST-02 round 4: the DDL above DROP TABLEs stores, which destroys
 	// the migrated pre-seed central store ('store-central', slug
 	// 'central') that the catalog list handler needs for its store

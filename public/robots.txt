@@ -1,0 +1,9 @@
+User-agent: *
+Disallow: /admin
+Disallow: /seller
+Disallow: /supplier
+Disallow: /warehouse
+Disallow: /dashboard
+Disallow: /account
+Disallow: /store/*/account
+Disallow: /?panel=seller

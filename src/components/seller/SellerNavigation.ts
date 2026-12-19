@@ -1,6 +1,6 @@
 import {
   BarChart3, Crown, DollarSign, Headphones, LayoutDashboard, LayoutTemplate, Link2,
-  Megaphone, Package, Percent, RotateCcw, Search, ShoppingBag, Store, Tag, Users, Wallet,
+  Megaphone, MessageSquareText, Package, Percent, RotateCcw, Search, ShoppingBag, Store, Tag, Users, Wallet,
 } from 'lucide-react';
 import type { PanelNavigationGroup } from '../common/PanelNavigation';
 import { pathForView, type SellerDashboardTab } from '../../utils/routing';
@@ -8,24 +8,25 @@ import { pathForView, type SellerDashboardTab } from '../../utils/routing';
 export type SellerWorkFilter = 'attention' | 'follow-up';
 export const sellerNavigation: readonly PanelNavigationGroup<SellerDashboardTab>[] = [
   { id: 'home', label: 'پیشخوان', icon: LayoutDashboard, items: [
-    { id: 'overview', label: 'پیشخوان', icon: LayoutDashboard },
+    { id: 'overview', keywords: 'خانه داشبورد شروع', label: 'پیشخوان', icon: LayoutDashboard },
   ] },
   { id: 'sales', label: 'سفارش و مرجوعی', icon: ShoppingBag, items: [
-    { id: 'orders', label: 'سفارش‌ها', icon: ShoppingBag },
-    { id: 'returns', label: 'مرجوعی‌ها', icon: RotateCcw },
+    { id: 'orders', keywords: 'فاکتور رهگیری سفارشات', label: 'سفارش‌ها', icon: ShoppingBag },
+    { id: 'returns', keywords: 'بازگشت کالا عودت', label: 'مرجوعی‌ها', icon: RotateCcw },
+    { id: 'reviews', keywords: 'دیدگاه امتیاز خریداران تجربه خرید تأیید نظر', label: 'نظرات مشتریان', icon: MessageSquareText },
   ] },
   { id: 'catalogue', label: 'کالا و سود', icon: Package, items: [
-    { id: 'catalog', label: 'انتخاب کالا', icon: Package },
-    { id: 'pricing', label: 'تنظیم سود', icon: DollarSign },
+    { id: 'catalog', keywords: 'محصول افزودن محصول کاتالوگ انتخاب محصول نیچ کالای جدید محصولات تنوع موجودی', label: 'انتخاب کالا', icon: Package },
+    { id: 'pricing', keywords: 'قیمت قیمت گذاری حاشیه سود', label: 'تنظیم سود', icon: DollarSign },
   ] },
   { id: 'store', label: 'فروشگاه من', icon: Store, items: [
     { id: 'store-setup', label: 'مشخصات و آدرس فروشگاه', icon: Store },
-    { id: 'template', label: 'قالب و ظاهر فروشگاه', icon: LayoutTemplate },
-    { id: 'links', label: 'لینک و کد QR', icon: Link2 },
+    { id: 'template', keywords: 'ویترین بنر طراحی لوگو رنگ پوسته', label: 'قالب و ظاهر فروشگاه', icon: LayoutTemplate },
+    { id: 'links', keywords: 'اشتراک گذاری آدرس فروشگاه بارکد کیو آر', label: 'لینک و کد QR', icon: Link2 },
   ] },
   { id: 'money', label: 'مالی و اشتراک', icon: Wallet, items: [
-    { id: 'wallet', label: 'کیف پول و تسویه', icon: Wallet },
-    { id: 'subscription', label: 'اشتراک فروشگاه', icon: Crown },
+    { id: 'wallet', keywords: 'برداشت درآمد شبا حساب بانکی', label: 'کیف پول و تسویه', icon: Wallet },
+    { id: 'subscription', keywords: 'پلن تمدید', label: 'اشتراک حساب', icon: Crown },
   ] },
   { id: 'reports', label: 'گزارش‌های فروش', icon: BarChart3, items: [
     { id: 'analytics', label: 'تحلیل فروش', icon: BarChart3 },
@@ -35,10 +36,10 @@ export const sellerNavigation: readonly PanelNavigationGroup<SellerDashboardTab>
     { id: 'discount-campaigns', label: 'کمپین‌های تخفیف', icon: Percent },
     { id: 'discount-codes', label: 'کدهای تخفیف', icon: Tag },
     { id: 'ads', label: 'تبلیغات', icon: Megaphone },
-    { id: 'referral', label: 'دعوت و پاداش', icon: Users },
+    { id: 'referral', keywords: 'معرفی همکار', label: 'دعوت و پاداش', icon: Users },
   ] },
   { id: 'help', label: 'پشتیبانی', icon: Headphones, items: [
-    { id: 'support', label: 'پشتیبانی', icon: Headphones },
+    { id: 'support', keywords: 'تیکت راهنما', label: 'پشتیبانی', icon: Headphones },
   ] },
 ];
 

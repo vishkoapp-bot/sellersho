@@ -32,11 +32,15 @@ func (r *OrderRepository) CancelOrderWithRefund(ctx context.Context, idOrNumber,
 	if err := r.cancelOrder(ctx, id, customer, admin, ""); err != nil {
 		return result, err
 	}
+	// Retain the committed ID even if the response projection fails, so the
+	// caller can still release any temporary stock reservations for this order.
+	result = OrderCancellationResult{Success: true, OrderID: id, Status: "cancelled"}
 	orders := []domain.Order{{ID: id}}
 	if err := r.attachRefundSummaries(ctx, orders); err != nil {
 		return result, err
 	}
-	return OrderCancellationResult{true, id, "cancelled", *orders[0].Refund}, nil
+	result.Refund = *orders[0].Refund
+	return result, nil
 }
 
 // Bounded batched projection; no tokens, provider references, raw source IDs or

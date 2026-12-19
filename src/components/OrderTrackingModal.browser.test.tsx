@@ -26,7 +26,20 @@ test('mobile tracking uses the shop palette, fits at 320px, and closes back to i
   });
 });
 
-test('opening tracking loads account orders, keeps the current store, and shows pending payment honestly', async () => {
+test('a guest can track an order by its receipt code and only sees the public shipment status', async () => {
+  await visit('/?tracking-orders', 390, async page => {
+    await page.locator('.central-track-mobile').click();
+    await fillInput(page, 'input[name="tracking-code"]', 'public-۱۲۳');
+    await page.keyboard.press('Enter');
+    await waitText(page, 'در مسیر تحویل');
+    const text = await page.$eval('dialog.tracking-dialog', node => node.textContent ?? '');
+    assert.match(text, /PUBLIC-123/);
+    assert.equal(await page.$('dialog section[aria-label="خلاصه سفارش"]'), null);
+    assert.doesNotMatch(text, /مبلغ سفارش|دریافت کردم|خریدار آزمایشی/);
+  });
+});
+
+test('opening tracking loads account orders and can find an older order in the current store', async () => {
   await visit('/?access-fixture-role=customer&access-fixture-caps=customer&tracking-orders', 1280, async page => {
     await page.waitForFunction(() => (window as any).batch8Fixture?.state().isSessionReady);
     await page.locator('.central-track').click();
@@ -40,5 +53,10 @@ test('opening tracking loads account orders, keeps the current store, and shows 
     await page.keyboard.press('Enter');
     await waitText(page, 'شرکت حمل نمونه');
     assert.equal(await page.$('dialog [role="alert"]'), null);
+    await fillInput(page, 'input[name="tracking-code"]', 'older-212');
+    await page.keyboard.press('Enter');
+    await waitText(page, 'OLDER-212');
+    await waitText(page, 'در مسیر تحویل');
+    await waitText(page, 'خریدار آزمایشی');
   });
 });

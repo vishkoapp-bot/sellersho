@@ -289,10 +289,12 @@ export const SellerAnalyticsTab: React.FC = () => {
           </div>
           <div>
             <dt className="text-xs text-slate-600">نرخ تبدیل بازدید به سفارش</dt>
-            <dd className="text-base font-extrabold text-slate-900">{toPersianDigits(((data.conversionRate ?? 0) * 100).toFixed(1))}٪</dd>
+            <dd className="text-base font-extrabold text-slate-900">
+              {(data.views ?? 0) > 0 ? `${toPersianDigits(((data.conversionRate ?? 0) * 100).toFixed(1))}٪` : 'بازدیدی ثبت نشده'}
+            </dd>
           </div>
         </dl>
-        <p className="mt-2 text-xs leading-6 text-slate-600">هر بازدیدکننده در هر روز یک بار شمرده می‌شود. نرخ تبدیل از تقسیم سفارش‌های پرداخت‌شده بر بازدید به دست می‌آید.</p>
+        <p className="mt-2 text-xs leading-6 text-slate-600">بازدید هر مرورگر در هر روز یک بار شمرده می‌شود. نرخ تبدیل از تقسیم سفارش‌های پرداخت‌شده بر تعداد بازدید به دست می‌آید.</p>
       </section>
 
       {statusRows.length > 0 && (

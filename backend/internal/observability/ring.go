@@ -113,7 +113,7 @@ func (m *Registry) RecordSpan(ctx context.Context, component, operation, outcome
 	}
 	rec.Spans = append(rec.Spans, requestSpan{
 		Component:  bounded(component, "redis", "provider", "sql", "worker", "backup"),
-		Operation:  bounded(operation, "get", "set", "setnx", "del", "eval", "evalsha", "ping", "pipeline", "request", "tapin_request", "ippanel_request", "verify", "refund", "unpaid-order-expiry", "ad-cleanup", "qc-response-deadline", "supplier-sla", "delivery-lock-releaser", "monthly-settlement", "backup", "query"),
+		Operation:  bounded(operation, "get", "set", "setnx", "del", "eval", "evalsha", "ping", "pipeline", "request", "tapin_request", "ippanel_request", "verify", "refund", "unpaid-order-expiry", "ad-cleanup", "view-dedupe-cleanup", "qc-response-deadline", "supplier-sla", "delivery-lock-releaser", "monthly-settlement", "backup", "query"),
 		Outcome:    bounded(outcome, "success", "error", "timeout", "canceled", "unknown", "overloaded"),
 		DurationMs: d.Milliseconds(),
 	})

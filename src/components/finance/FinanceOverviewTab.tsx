@@ -3,7 +3,7 @@ import { useStore } from '../../context/StoreContext';
 import { FinanceLedgerDetailModal } from './FinanceLedgerDetailModal';
 import { Sparkline } from './Sparkline';
 import { ApiError } from '../../services/apiClient';
-import { financeApi, recentLedgerWindow, LedgerEntryDto, CashPositionDto, ProfitLocksDto, PendingSettlementDto } from '../../services/financeApi';
+import { financeApi, recentLedgerWindow, LedgerEntryDto, CashPositionDto, ProfitLocksDto, PendingSettlementDto, PendingSettlementsPage } from '../../services/financeApi';
 import { BadgePercent, DollarSign, ArrowDownToLine, ShieldCheck, CheckCircle2, FileText, AlertCircle } from 'lucide-react';
 
 interface Props {
@@ -269,20 +269,22 @@ export interface PendingSettlementsCardProps {
   pending: PendingSettlementDto[];
   pendingError: boolean;
   pendingLoaded: boolean;
+  pendingHasMore?: boolean;
   formatPrice: (n: number) => string;
   toPersianDigits: (v: string | number) => string;
 }
 
 /** Pure pending-settlements summary card. A failed load renders an error state — never "0 requests" (FIN-008 D-18). */
-export const PendingSettlementsCard: React.FC<PendingSettlementsCardProps> = ({ pending, pendingError, pendingLoaded, formatPrice, toPersianDigits }) => {
-  const pendingSum = pending.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+export const PendingSettlementsCard: React.FC<PendingSettlementsCardProps> = ({ pending, pendingError, pendingLoaded, pendingHasMore, formatPrice, toPersianDigits }) => {
+  const pendingSum = pending.reduce((sum, p) => sum + p.amount, 0);
+  const badTotal = !Number.isSafeInteger(pendingSum);
   return (
     <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs">
       <div className="flex items-center justify-between mb-1">
         <span className="text-[11px] font-bold text-slate-700">در صف تسویه</span>
         <ArrowDownToLine className="w-3.5 h-3.5 text-amber-600" strokeWidth={1.5} />
       </div>
-      {pendingError ? (
+      {pendingError || badTotal ? (
         <>
           <div className="text-sm font-extrabold text-rose-600">خطا در بارگذاری</div>
           <span className="text-[9px] text-rose-600 font-medium block mt-1">تسویه‌های در صف بارگذاری نشد؛ صفر فرض نشده است.</span>
@@ -299,6 +301,7 @@ export const PendingSettlementsCard: React.FC<PendingSettlementsCardProps> = ({ 
           </div>
           <span className="text-[9px] text-amber-600 font-medium block mt-1">
             {toPersianDigits(pending.length)} درخواست شبا
+            {pendingHasMore && ' در صفحهٔ اول'}
           </span>
         </>
       )}
@@ -322,7 +325,7 @@ export const FinanceOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
   } | null>(null);
   const currentCash = cashResponse?.days === cashDays ? cashResponse : null;
 
-  const [pending, setPending] = useState<PendingSettlementDto[]>([]);
+  const [pending, setPending] = useState<PendingSettlementsPage | null>(null);
   const [pendingLoaded, setPendingLoaded] = useState(false);
   const [pendingError, setPendingError] = useState(false);
   const [locks, setLocks] = useState<ProfitLocksDto | null>(null);
@@ -466,9 +469,10 @@ export const FinanceOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
         </div>
 
         <PendingSettlementsCard
-          pending={pending}
+          pending={pending?.settlements ?? []}
           pendingError={pendingError}
           pendingLoaded={pendingLoaded}
+          pendingHasMore={pending?.hasMore}
           formatPrice={formatPrice}
           toPersianDigits={toPersianDigits}
         />

@@ -3,15 +3,15 @@
  "generated_by": "scripts/release/build_classification.py (MIG-02 step 1). Regenerate: python3 scripts/release/build_classification.py, then python3 scripts/release/generate_classification_md.py.",
  "repo_commit": "92f9cca",
  "counts": {
-  "EXPAND": 106,
-  "BACKFILL": 54,
-  "CONTRACT": 62,
+  "EXPAND": 116,
+  "BACKFILL": 55,
+  "CONTRACT": 63,
   "DESTRUCTIVE": 1,
-  "total": 223
+  "total": 235
  },
  "verdicts": {
-  "compatible": 201,
-  "tightening": 18,
+  "compatible": 211,
+  "tightening": 20,
   "breaking": 4
  },
  "breaking_files": [
@@ -6360,6 +6360,360 @@
    "verdict": "compatible",
    "old_binary_write": "Existing checkout and seller writes continue to work with the default column. The previous binary does not enforce per-customer limits during a rollback.",
    "notes": "Adds a default limit of one and includes the new field in coupon revision tracking. No stored coupons, order snapshots, or reservations are rewritten.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612010001_warehouse_stock_review.up.sql",
+   "class": "EXPAND",
+   "sha256": "0753bb864f478d793a656122d922e0a2be16fb104becc99e3a60122da00132ff",
+   "has_down_sql": true,
+   "tables": [
+    "orders"
+   ],
+   "operations": [
+    "ADD COLUMN: orders.warehouse_stock_review",
+    "ADD COLUMN: orders.warehouse_carrier_tracking",
+    "CREATE UNIQUE INDEX: idx_warehouse_registered_tracking orders(warehouse_carrier_tracking)"
+   ],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='orders' AND column_name='warehouse_stock_review' AND is_nullable='NO'",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "The default preserves existing inserts. The previous binary can still pick paid orders during a rollback.",
+   "notes": "Separates physical stock review from payment and fulfillment status. Orders already being collected or dispatched retain their current fulfillment state.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612080001_store_addresses.up.sql",
+   "class": "EXPAND",
+   "sha256": "6aa35e15a198b888591106339a45a7144919a977cc758f223ac55324946b4733",
+   "has_down_sql": true,
+   "tables": ["store_addresses", "stores"],
+   "operations": ["CREATE TABLE: store_addresses", "BACKFILL: current store addresses", "CREATE TRIGGER: reserve_store_address"],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM stores s WHERE NOT EXISTS (SELECT 1 FROM store_addresses a WHERE a.slug=lower(s.slug) AND a.store_id=s.id)",
+     "expected": 0
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "tightening",
+   "old_binary_write": "Existing store inserts and renames still work, except an address previously used by a different store is rejected.",
+   "notes": "Backfills current addresses. The trigger retains previous addresses under the same store ID and enforces case-insensitive uniqueness across current and earlier names.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612080002_warehouse_return_address.up.sql",
+   "class": "EXPAND",
+   "sha256": "82d629bc558adb332ed6d435358ed369f470d1c27aa2c1c2ff0cda7b33c48481",
+   "has_down_sql": true,
+   "tables": ["warehouses"],
+   "operations": ["ADD COLUMN: warehouses.return_address", "ADD COLUMN: warehouses.return_postal_code"],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='warehouses' AND column_name IN ('return_address','return_postal_code') AND is_nullable='NO'",
+     "expected": 2
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Existing warehouse writes leave the new address fields at their default or preserve an already registered address.",
+   "notes": "Stores a separately configured customer return shipping address. Existing warehouses require real address information before they can display it.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612100001_failed_payment_expiry.up.sql",
+   "class": "EXPAND",
+   "sha256": "cb0a7ee82c0e2022ae28ca9bd5b3594142581e9bead85ce01b9d32bb96a523fa",
+   "has_down_sql": true,
+   "tables": ["orders"],
+   "operations": ["CREATE INDEX: orders_job_unpaid_deadline_idx", "DROP INDEX: orders_job_payment_deadline_idx"],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM pg_indexes WHERE schemaname=current_schema() AND tablename='orders' AND indexname='orders_job_unpaid_deadline_idx' AND indexdef LIKE '%''failed''%'",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Both versions can write the same orders. The partial index also includes orders whose payment failed.",
+   "notes": "Replaces the background order-expiry index so the updated job can find failed and still-unpaid orders with expired payment windows.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612100002_customer_return_submissions.up.sql",
+   "class": "EXPAND",
+   "sha256": "635c3457b33bdc962398e3d4f70f4f4a3de7eaa8f32b624bf63e712cd64f0513",
+   "has_down_sql": true,
+   "tables": ["customer_return_submissions", "customer_returns", "users"],
+   "operations": ["CREATE TABLE: customer_return_submissions"],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM pg_constraint WHERE conrelid='customer_return_submissions'::regclass AND contype='p' AND pg_get_constraintdef(oid)='PRIMARY KEY (order_id, customer_id, submission_key)'",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Existing clients and binaries can still insert customer returns without a submission key.",
+   "notes": "Binds a customer retry to the original return and request digest in the same transaction. The new table has no backfill.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612100003_tapin_registration_attempt.up.sql",
+   "class": "EXPAND",
+   "sha256": "b4ad8b5ed813fef2323d1129e1680c893f26944b4d0d7a0210f2b9cf748853af",
+   "has_down_sql": true,
+   "tables": ["supplier_shipments"],
+   "operations": ["ADD COLUMN: supplier_shipments.tapin_register_attempt"],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='supplier_shipments' AND column_name='tapin_register_attempt' AND data_type='jsonb' AND is_nullable='YES'",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Earlier binaries can create shipments and stamp a registration attempt without the new optional snapshot.",
+   "notes": "Stores the shop identifier, parcel reference and selected box before Tipax registration. Contains no token or destination details. Attempts created before this change need manual reconciliation.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612140001_external_catalog_provenance.up.sql",
+   "class": "EXPAND",
+   "sha256": "ae0ec693b46c212361a1f9c906904a59ef2f1882c94f5654a0527e846d19fd6d",
+   "has_down_sql": true,
+   "tables": [
+    "product_external_sources",
+    "product_variant_external_sources"
+   ],
+   "operations": [
+    "CREATE TABLE: product_external_sources",
+    "CREATE TABLE: product_variant_external_sources"
+   ],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name IN ('product_external_sources','product_variant_external_sources')",
+     "expected": 2
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "No existing column, constraint or write contract changes.",
+   "notes": "The two provenance tables are optional for pre-import clients.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612160001_catalog_lookup_indexes.up.sql",
+   "class": "EXPAND",
+   "sha256": "b6acadbbd452c1aec5c444cf3de530540c2cf49a6355a2bc8e098de44338fe6a",
+   "has_down_sql": true,
+   "tables": [
+    "dk_category_brands",
+    "products"
+   ],
+   "operations": [
+    "CREATE INDEX: dk_category_brands_lookup_idx",
+    "CREATE INDEX: products_public_featured_idx"
+   ],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM pg_index WHERE indisvalid AND indexrelid IN (to_regclass('dk_category_brands_lookup_idx'),to_regclass('products_public_featured_idx'))",
+     "expected": 2
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "No existing column, constraint or write contract changes.",
+   "notes": "Ordered indexes for the public brand directory and featured page.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612160002_public_catalog_generation.up.sql",
+   "class": "EXPAND",
+   "sha256": "6839e733aa4bb86b14184005ddb16fe461641c55050e3071b7a8289c4c2cbf81",
+   "has_down_sql": true,
+   "tables": [
+    "public_catalog_generations",
+    "products",
+    "product_variants",
+    "product_variant_images",
+    "product_niches",
+    "niches",
+    "categories",
+    "product_attribute_values",
+    "suppliers",
+    "stores",
+    "store_products",
+    "store_variant_visibility",
+    "store_variant_defaults",
+    "store_niche_overrides",
+    "store_product_overrides",
+    "store_variant_overrides",
+    "store_margin_locks",
+    "platform_settings",
+    "platform_pct_products",
+    "platform_pct_categories",
+    "product_margin_ceilings",
+    "seller_discount_campaigns",
+    "catalog_public_prices",
+    "catalog_scope_revisions"
+   ],
+   "operations": [
+    "CREATE TABLE: public_catalog_generations",
+    "CREATE FUNCTION: advance_public_catalog_generation",
+    "CREATE TRIGGER: invalidate_public_catalog on catalog input and price tables"
+   ],
+   "runtime_ms_disposable": 22,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM pg_trigger WHERE tgname='invalidate_public_catalog' AND tgenabled='O' AND tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace=current_schema()::regnamespace)",
+     "expected": 23
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Existing catalog writes also advance the generation in their own transaction. No new client fields.",
+   "notes": "Anonymous central catalog read invalidation. Separate per-writer counters avoid serializing unrelated transactions.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612180001_seller_profiles.up.sql",
+   "class": "BACKFILL",
+   "sha256": "eaae6850cee8779d3606b92cc8d0c1f3be44118bd8e937eafd17668343785922",
+   "has_down_sql": true,
+   "tables": [
+    "subscription_plans",
+    "seller_profiles",
+    "stores",
+    "store_trust",
+    "seller_service_purchases"
+   ],
+   "operations": [
+    "ADD COLUMN billing_period, niche_limit, unlimited_products",
+    "CREATE TABLE seller_profiles, store_trust",
+    "INSERT plan catalog and distinct per-owner memberships"
+   ],
+   "runtime_ms_disposable": 23,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM subscription_plans WHERE id IN ('base','bronze','silver','gold','platinum') AND billing_period IN ('free','month','year')",
+     "expected": 5
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Existing per-store columns and receipt types are unchanged. Trial stores can still be inserted by previous builds.",
+   "notes": "Distinct niche selections from the existing shops are preserved. No wallet mutation. Migration scope verified on the small seller directory before deployment.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612180002_verified_store_reviews.up.sql",
+   "class": "CONTRACT",
+   "sha256": "8b02d45d4bb091d24970c8a236751df68ded5ab4eac55c86737fcdb5723bbd0e",
+   "has_down_sql": true,
+   "tables": [
+    "product_reviews",
+    "product_review_reports",
+    "product_review_blocks",
+    "product_review_decisions",
+    "published_product_reviews"
+   ],
+   "operations": [
+    "ADD COLUMN store, verified order evidence and moderation",
+    "CREATE TABLE product_review_reports, product_review_blocks, product_review_decisions",
+    "CREATE TRIGGER guard_verified_store_review, per-store buyer uniqueness",
+    "CREATE FUNCTION verified_review_purchase_retained and VIEW published_product_reviews"
+   ],
+   "runtime_ms_disposable": 65,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM pg_trigger WHERE tgrelid='product_reviews'::regclass AND tgname='product_reviews_verify' AND tgenabled='O'",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "tightening",
+   "old_binary_write": "Previous plain review inserts are quarantined. Moderators cannot present an unverified submission as a verified purchase.",
+   "notes": "Historical rows are retained. Binary rollback keeps the expanded schema after verified submissions. The order-linked and product/user legacy schemas are covered by isolated integration tests.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612190001_partner_campaign.up.sql",
+   "class": "EXPAND",
+   "sha256": "b415df01f8c961113340a24ca2442431ba7efefd933427054f0a96eea04ddf25",
+   "has_down_sql": true,
+   "tables": [
+    "partner_campaign",
+    "user_capabilities"
+   ],
+   "operations": [
+    "CREATE TABLE partner_campaign and initialize the launch clock once",
+    "CREATE INDEX partner_campaign_registration_idx for time-bounded registration counts"
+   ],
+   "runtime_ms_disposable": 8,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM partner_campaign WHERE id = 1 AND duration_days BETWEEN 1 AND 365 AND revision > 0",
+     "expected": 1
+    },
+    {
+     "sql": "SELECT count(*) FROM pg_index WHERE indexrelid = 'partner_campaign_registration_idx'::regclass AND indisvalid",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Existing seller and supplier registration transactions are unchanged.",
+   "notes": "Standalone launch schedule and a partial read index. Replaying the migration preserves the original start and admin edits.",
    "moves_floor": false
   }
  ]

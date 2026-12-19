@@ -4,10 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/drup/platform/internal/jobrunner"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/drup/platform/internal/jobrunner"
+	"github.com/drup/platform/internal/repository"
 )
 
 // Team 01 (Phase 2, live parity): admin insight APIs (MASTER-AUDIT D13).
@@ -659,17 +663,41 @@ func handleT01AdminSupportTickets(w http.ResponseWriter, r *http.Request, db *sq
 	if !t01MethodOnly(w, r, http.MethodGet) || t01DBNil(w, db) {
 		return
 	}
+	query := r.URL.Query()
+	search := normalizePersianDigits(strings.TrimSpace(query.Get("query")))
+	status := query.Get("status")
+	if len(search) > 512 || strings.ContainsRune(search, '\x00') || (status != "" && !validStaffSupportStatus(status)) {
+		writeSupportError(w, repository.ErrStoreInput)
+		return
+	}
+	limit := t01Limit(r)
+	var before *time.Time
+	var beforeID string
+	if raw := query.Get("cursor"); raw != "" {
+		date, id, err := repository.DecodeCreatedAtCursor(raw)
+		if err != nil || len(id) > 50 || !utf8.ValidString(id) || strings.ContainsRune(id, '\x00') {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "صفحهٔ تیکت‌ها معتبر نیست."})
+			return
+		}
+		before, beforeID = &date, id
+	}
 	rows, err := db.QueryContext(r.Context(),
 		`SELECT id, requester_user_id, requester_role, subject, status, priority,
 			related_order_number, created_at, updated_at, requester_account_id, category,
 			reference_type, reference_id, reference_label
-		FROM support_tickets WHERE NOT $2 OR section='finance' ORDER BY created_at DESC,id DESC LIMIT $1`, t01Limit(r), supportStaffFinanceOnly(r))
+		FROM support_tickets
+		WHERE (NOT $2 OR section='finance')
+		AND ($3 = '' OR STRPOS(LOWER(TRANSLATE(CONCAT_WS(' ', id, subject, related_order_number, requester_account_id, reference_id, reference_label), '۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789')), LOWER($3)) > 0)
+		AND ($4 = '' OR status=$4)
+		AND ($5::timestamptz IS NULL OR (created_at,id) < ($5,$6))
+		ORDER BY created_at DESC,id DESC LIMIT $1`, limit+1, supportStaffFinanceOnly(r), search, status, before, beforeID)
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
 	defer rows.Close()
 	out := []map[string]interface{}{}
+	nextCursor := ""
 	for rows.Next() {
 		var id, role, subject, status, priority string
 		var account, category, referenceType, referenceID, referenceLabel string
@@ -689,12 +717,22 @@ func handleT01AdminSupportTickets(w http.ResponseWriter, r *http.Request, db *sq
 			"relatedOrderNumber": orderNo.String,
 			"createdAt":          created.Format(time.RFC3339), "updatedAt": updated.Format(time.RFC3339),
 		})
+		if len(out) == limit {
+			nextCursor = repository.EncodeCreatedAtCursor(created, id)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	t01WriteJSON(w, http.StatusOK, map[string]interface{}{"tickets": out})
+	hasMore := len(out) > limit
+	if hasMore {
+		out = out[:limit]
+	} else {
+		nextCursor = ""
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	t01WriteJSON(w, http.StatusOK, map[string]interface{}{"tickets": out, "nextCursor": nextCursor, "hasMore": hasMore})
 }
 
 // handleT01AdminSupportMetrics serves GET

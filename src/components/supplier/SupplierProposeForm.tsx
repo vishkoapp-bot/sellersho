@@ -1,14 +1,18 @@
+import { isUploadPath } from '../../services/contentPolicy';
+import { DRAFT_VERSION, proposeDraftKey } from './supplierProposalDraft';
 import React, { useState, useEffect, useId, useRef, useCallback } from 'react';
 import { supplierApi } from '../../services/supplierApi';
 import { catalogApi, CategoryDto, NicheDto } from '../../services/catalogApi';
 import { suggestCategories, decideAutoApply, tokenize } from '../../services/categorySuggest';
 import type { SuggestedCategory, SuggestResult } from '../../services/categorySuggest';
-import { getApiBase, ApiError } from '../../services/apiClient';
+import { ApiError } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
 import { useStore } from '../../context/StoreContext';
 import { SupplierCategoryPicker, CategorySelection } from './SupplierCategoryPicker';
 import { SupplierProductDefinitionEditor } from './SupplierProductDefinitionEditor';
 import { SupplierDialog } from './SupplierDialog';
+import { SupplierResourceState } from './SupplierResourceState';
+import { useSupplierResource } from './useSupplierResource';
 import type { ProductSchema } from '../../types/productSchema';
 import { buildProductMatrix, serializeProductDraft, DraftProductSKU, selectionKey, ensureCanonicalUuid } from '../../services/productModel';
 import { Plus, Trash2, Loader2, ImagePlus, ExternalLink, AlertTriangle } from 'lucide-react';
@@ -72,8 +76,6 @@ const DEFAULT_CATEGORY: CategorySelection = {
 
 // ---- Wizard: draft autosave + per-step validation (SPEC launch-readiness/ux-wizard) ----
 
-const DRAFT_KEY = 'sellersho:supplier-propose-draft:v1';
-const DRAFT_VERSION = 1;
 
 type WizardStep = 1 | 2 | 3 | 4;
 const STEP_LABELS = ['کالا و دسته', 'ویژگی‌ها و قیمت', 'ارسال و بسته‌بندی', 'تصویر و بازبینی'];
@@ -111,7 +113,6 @@ interface ProposeDraftV1 {
   packHeightCm: string;
   isOriginal: boolean;
   images: string[];
-  imageLink: string;
 }
 
 const normalizeDraftRow = (v: Partial<DraftProductSKU>): DraftProductSKU => ({
@@ -157,16 +158,6 @@ export function normalizeRestoredDraftNumerics(draft: ProposeDraftV1): ProposeDr
     }
   }
   return next;
-}
-
-function proposeDraftKey(supplierId?: string, token?: string): string | undefined {
-  if (!supplierId || !token) return undefined;
-  try {
-    // Only used to partition local drafts. Authorization remains server-side.
-    const { userId } = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-    if (typeof userId === 'string' && userId) return `${DRAFT_KEY}:${JSON.stringify([supplierId, userId])}`;
-  } catch { /* do not fall back to a shared draft */ }
-  return undefined;
 }
 
 function readDraftFromStorage(key?: string): ProposeDraftV1 | null {
@@ -249,11 +240,9 @@ export function isProposeMatrixStale(schema: ProductSchema, rows: DraftProductSK
 
 export interface ProposeFormProps {
   warranties: { id: string; name: string }[];
-  myWarehouses: { id: string; name: string; cityName?: string; isActive?: boolean; isDefault?: boolean }[];
-  profileCity: string;
-  profileCityConfirmed: boolean;
   supplierId?: string;
   sessionToken?: string;
+  onOpenWarehouses?: () => void;
   onSubmitted: () => void;
   onChallengeSubmitted: () => void;
 }
@@ -265,7 +254,7 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = props => {
 
 const defaultWarranty = '۱۸ ماه گارانتی شرکتی';
 
-function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConfirmed, sessionToken, onSubmitted, onChallengeSubmitted, draftKey }: ProposeFormProps & { draftKey?: string }) {
+function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitted, onChallengeSubmitted, draftKey }: ProposeFormProps & { draftKey?: string }) {
   const { toPersianDigits } = useStore();
   const { success, error } = useToast();
 
@@ -310,16 +299,18 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
   const categoryRef = useRef<CategorySelection | null>(category);
   const autoSlugRef = useRef<string | null>(null);
   const dismissedAutoRef = useRef<{ title: string; slug: string } | null>(null);
-  const [allNiches, setAllNiches] = useState<NicheDto[]>([]);
+  const nichesResource = useSupplierResource(catalogApi.getNiches);
+  const allNiches = nichesResource.error ? [] : nichesResource.data ?? [];
   const [selectedNicheIds, setSelectedNicheIds] = useState<string[]>(() => {
     const ids = restoredDraft?.selectedNicheIds;
-    return Array.isArray(ids) && ids.length > 0 && ids.every((id) => typeof id === 'string') ? ids : ['niche-smartwatch'];
+    return Array.isArray(ids) && ids.length === 1 && typeof ids[0] === 'string' ? ids : [];
   });
   const [description, setDescription] = useState(restoredDraft?.description ?? '');
   const [stock, setStock] = useState(restoredDraft?.stock ?? '100');
   const [prepDays, setPrepDays] = useState(restoredDraft?.prepDays ?? '1');
   const [fulfillment, setFulfillment] = useState(restoredDraft?.fulfillment ?? 'warehouse');
   const [warehouseId, setWarehouseId] = useState(restoredDraft?.warehouseId ?? '');
+  const warehousesResource = useSupplierResource(supplierApi.getOriginWarehouseOptions);
   const [productType, setProductType] = useState<'simple' | 'variable'>(restoredDraft?.productType === 'variable' ? 'variable' : 'simple');
   const [productSchema,setProductSchema]=useState<ProductSchema>(() => {
     const s = restoredDraft?.productSchema;
@@ -329,6 +320,17 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
     const rows = restoredDraft?.variants;
     return Array.isArray(rows) && rows.length > 0 ? rows.map(normalizeDraftRow) : buildProductMatrix({version:2,type:'simple',attributes:[]},[]);
   });
+  const initialStock = variants.reduce((total, row) => row.active && row.selected !== false ? total + (Number(row.stock) || 0) : total, 0);
+  const warehouses = warehousesResource.error ? [] : warehousesResource.data ?? [];
+  const defaultWarehouse = warehouses.find(warehouse => warehouse.isDefault) ?? (warehouses.length === 1 ? warehouses[0] : undefined);
+  const selectedWarehouse = warehouseId ? warehouses.find(warehouse => warehouse.id === warehouseId) : initialStock > 0 ? defaultWarehouse : undefined;
+  let warehouseIssue = '';
+  if (initialStock > 0 || warehouseId) {
+    if (warehousesResource.loading) warehouseIssue = 'صبر کن تا انبارهای مبدأ بارگذاری شوند.';
+    else if (warehousesResource.error) warehouseIssue = 'دریافت انبارهای مبدأ انجام نشد.';
+    else if (initialStock > 0 && warehouses.length === 0) warehouseIssue = 'برای ثبت موجودی اولیه، یک انبار مبدأ فعال لازم است.';
+    else if (warehouseId && !selectedWarehouse) warehouseIssue = 'انبار انتخاب‌شده دیگر فعال نیست. مبدأ را دوباره انتخاب کن.';
+  }
   // Restored schema/variants must survive the mount run of the reset
   // effect below (it would otherwise rebuild an empty matrix). Skip the
   // reset only while category+type still match the restored draft; any
@@ -346,11 +348,10 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
   const [isOriginal, setIsOriginal] = useState(restoredDraft?.isOriginal ?? true);
   const [images, setImages] = useState<string[]>(() => {
     const list = restoredDraft?.images;
-    return Array.isArray(list) ? list.filter((u) => typeof u === 'string') : [];
+    return Array.isArray(list) ? list.filter((u) => isUploadPath(u, 'products')) : [];
   });
   const firstImage = images[0];
   const imageUploadGeneration = useRef(0);
-  const [imageLink, setImageLink] = useState(restoredDraft?.imageLink ?? '');
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [challenge, setChallenge] = useState<{ publicProductId: string; message: string } | null>(null);
@@ -364,10 +365,6 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
   // Step-1 brand options: same endpoint the editor uses for its brand list.
   const [step1Brands, setStep1Brands] = useState<{ id: number; titleFa: string; titleEn: string }[]>([]);
   const [brandsLoading, setBrandsLoading] = useState(false);
-
-  useEffect(() => {
-    catalogApi.getNiches().then(setAllNiches).catch(() => undefined);
-  }, []);
 
   useEffect(() => {
     if (!category?.isLeaf || !category.slug) { setStep1Brands([]); setBrandsLoading(false); return; }
@@ -389,15 +386,15 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
 
   // Flush the latest change on navigation as well as during editing.
   useEffect(() => {
-    const pristine = step === 1 && title === '' && brand === '' && !noBrand && category === null && description === '' && cost === '' && warranty === defaultWarranty && stock === '100' && prepDays === '1' && fulfillment === 'warehouse' && warehouseId === '' && productType === 'simple' && productSchema.attributes.length === 0 && variants.length === 1 && variants[0]?.cost === '' && variants[0]?.stock === '' && weightGrams === '' && lengthCm === '' && widthCm === '' && heightCm === '' && packLengthCm === '' && packWidthCm === '' && packHeightCm === '' && isOriginal && images.length === 0 && imageLink === '';
+    const pristine = step === 1 && title === '' && brand === '' && !noBrand && category === null && description === '' && cost === '' && warranty === defaultWarranty && stock === '100' && prepDays === '1' && fulfillment === 'warehouse' && warehouseId === '' && productType === 'simple' && productSchema.attributes.length === 0 && variants.length === 1 && variants[0]?.cost === '' && variants[0]?.stock === '' && weightGrams === '' && lengthCm === '' && widthCm === '' && heightCm === '' && packLengthCm === '' && packWidthCm === '' && packHeightCm === '' && isOriginal && images.length === 0;
     if (pristine) {
       discardStoredDraft();
       return;
     }
-    pendingDraft.current = { version: DRAFT_VERSION, savedAt: new Date().toISOString(), step, title, brand, noBrand, warranty, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images, imageLink };
+    pendingDraft.current = { version: DRAFT_VERSION, savedAt: new Date().toISOString(), step, title, brand, noBrand, warranty, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images };
     const timer = window.setTimeout(savePendingDraft, 500);
     return () => clearTimeout(timer);
-  }, [step, title, brand, noBrand, warranty, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images, imageLink, discardStoredDraft, savePendingDraft]);
+  }, [step, title, brand, noBrand, warranty, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images, discardStoredDraft, savePendingDraft]);
 
   useEffect(() => {
     window.addEventListener('pagehide', savePendingDraft);
@@ -414,7 +411,8 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
   const pathTitles = category?.path.map((p) => p.title) ?? [];
   const nichesForTop = topSlug ? allNiches.filter((n) => n.categorySlug === topSlug) : [];
   const visibleNiches = nichesForTop.length > 0 ? nichesForTop : allNiches;
-  const showNoMappingNote = visibleNiches.length === allNiches.length && (!topSlug || nichesForTop.length === 0);
+  const showNoMappingNote = !!topSlug && allNiches.length > 0 && nichesForTop.length === 0;
+  const hasValidNiche = !nichesResource.loading && selectedNicheIds.length === 1 && visibleNiches.some(n => n.id === selectedNicheIds[0]);
 
   // A hand-picked niche is never auto-overridden; a restored draft counts
   // as hand-picked. When the category changes and the pick was auto (or is
@@ -558,10 +556,23 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
   const goBack = () => {
     if (step > 1) changeStep((step - 1) as WizardStep);
   };
+  const requireNiche = () => {
+    if (hasValidNiche) return true;
+    changeStep(1);
+    applyFieldErrors([{ field: 'niche', message: 'برای ادامه، یک موضوع از فهرست موضوع‌های کالا انتخاب کن.' }]);
+    return false;
+  };
+  const requireWarehouse = () => {
+    if (!warehouseIssue) return true;
+    changeStep(3);
+    applyFieldErrors([{ field: 'origin', message: warehouseIssue }]);
+    return false;
+  };
   const goNext = () => {
     if (step === 1) {
       const errs = validateProposeStep1({ title, brand, noBrand, category, description, selectedNicheIds, nichesReady: visibleNiches.length > 0 });
       if (errs.length > 0) { applyFieldErrors(errs); return; }
+      if (!requireNiche()) return;
       changeStep(2);
       return;
     }
@@ -588,6 +599,7 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
         applyFieldErrors(errs);
         return;
       }
+      if (!requireWarehouse()) return;
       changeStep(4);
     }
   };
@@ -621,7 +633,6 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
     setPackHeightCm('');
     setIsOriginal(true);
     setImages([]);
-    setImageLink('');
     setSelectedNicheIds(visibleNiches.length > 0 ? [visibleNiches[0].id] : []);
     setNicheManual(false);
     categoryRef.current = null;
@@ -651,21 +662,7 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
     try {
       const uploaded: string[] = [];
       for (const file of files) {
-        const form = new FormData();
-        form.append('image', file);
-        const res = await fetch(`${getApiBase()}/upload/product-image`, {
-          method: 'POST',
-          headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {},
-          body: form,
-          signal: AbortSignal.timeout(60000),
-        });
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error((data as { error?: string }).error || 'خطا در آپلود تصویر');
-        }
-        const data = await res.json();
-        if (data.success && data.imageUrl) uploaded.push(data.imageUrl);
-        else throw new Error((data as { error?: string }).error || 'خطا در آپلود تصویر');
+        uploaded.push((await supplierApi.uploadVariantImage(file, sessionToken)).imageUrl);
       }
       if (generation !== imageUploadGeneration.current) return;
       setImages(current => [...current, ...uploaded]);
@@ -699,7 +696,8 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
     let productDraft:ReturnType<typeof serializeProductDraft>;
     try{productDraft=serializeProductDraft(productSchema,variants)}catch(cause){error(cause instanceof Error?cause.message:'ساختار محصول را کامل کنید.');return;}
     const costNum=productDraft.supplierBaseCost;
-    if (selectedNicheIds.length !== 1) { error('حداقل یک موضوع (نیچ) برای این کالا انتخاب کن.'); return; }
+    if (!requireNiche()) return;
+    if (!requireWarehouse()) return;
     // G5 half B: shared parsePosInt (see validateProposeStep3) — submit
     // must accept exactly what step-3 validation accepts.
     const posInt = parsePosInt;
@@ -732,14 +730,14 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
       nicheIds: selectedNicheIds,
       barcode: '',
       warranty,
-      imageUrl: images[0] || imageLink.trim() || '',
-      imageUrls: images.length > 0 ? images : imageLink.trim() ? [imageLink.trim()] : [],
+      imageUrl: images[0] || '',
+      imageUrls: images,
       description: description.trim(),
       specs: specsObject,
       stock: variantPayload.length > 0 ? variantStockSum : Number(stock) || 0,
       ...(variantPayload.length > 0 ? { variants: variantPayload } : {}),
       fulfillmentMethod: fulfillment,
-      supplierWarehouseId: fulfillment === 'supplier_direct' ? warehouseId : '',
+      supplierWarehouseId: selectedWarehouse?.id ?? '',
       weightGrams: weight,
       lengthMm: lenMm * 10,
       widthMm: widMm * 10,
@@ -782,7 +780,6 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
       setPackHeightCm('');
       setIsOriginal(true);
       setImages([]);
-      setImageLink('');
       setSelectedNicheIds(visibleNiches.length > 0 ? [visibleNiches[0].id] : []);
       setNicheManual(false);
       discardStoredDraft();
@@ -886,16 +883,12 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
   const inputClass = 'w-full min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-brand';
   const labelClass = 'mb-1.5 block text-sm font-semibold text-slate-700';
   const focusClass = 'focus-visible:ring-2 focus-visible:ring-brand';
-  const filledVariantStock = variants.filter((v) => v.name.trim() !== '').reduce((sum, v) => sum + (Number(v.stock) || 0), 0);
 
   // ---- Step 4 review summary (read-only) ----
   const nicheTitle = allNiches.find((n) => n.id === selectedNicheIds[0])?.title ?? selectedNicheIds[0] ?? '—';
   const reviewVariantCount = variants.filter((v) => v.selected !== false).length;
   const reviewActiveCosts = variants.filter((v) => v.active && v.selected !== false).map((v) => Number(v.cost)).filter((n) => Number.isSafeInteger(n) && n > 0);
   const reviewMinCost = reviewActiveCosts.length > 0 ? Math.min(...reviewActiveCosts) : null;
-  const reviewWarehouse = fulfillment === 'supplier_direct'
-    ? (myWarehouses.find((w) => w.id === warehouseId)?.name ?? (profileCityConfirmed ? `شهر انبار پروفایل${profileCity ? ` (${profileCity})` : ''}` : '—'))
-    : 'ارسال از انبار مرکزی';
   const descChars = Array.from(description.trim());
   const descPreview = descChars.slice(0, 120).join('') + (descChars.length > 120 ? '…' : '');
   const reviewRow = (label: string, value: React.ReactNode, editStep: WizardStep) => (
@@ -1032,6 +1025,11 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
             <fieldset>
               <legend className={labelClass}>موضوع کالا (نیچ)</legend>
               <p className="mb-2 text-xs leading-5 text-slate-600">یک موضوع انتخاب کن تا فروشگاه‌ها بتوانند کالا را پیدا کنند.</p>
+              {nichesResource.loading ? <p role="status" className="text-xs text-slate-600">در حال دریافت موضوع‌های کالا…</p>
+                : allNiches.length === 0 && <div role="alert" className="space-y-2 rounded-xl bg-rose-50 p-3 text-xs text-rose-800">
+                  <p>{nichesResource.error ? 'دریافت موضوع‌های کالا انجام نشد.' : 'هنوز موضوعی برای ثبت کالا در دسترس نیست.'}</p>
+                  <button type="button" onClick={() => { clearFieldError('niche'); void nichesResource.reload(); }} className="min-h-11 rounded-lg bg-white px-3 font-bold focus-visible:ring-2 focus-visible:ring-brand">دریافت دوبارهٔ موضوع‌ها</button>
+                </div>}
               {showNoMappingNote && (
                 <p className="text-[10px] leading-5 bg-slate-50 border border-slate-200 text-slate-500 rounded-xl px-2.5 py-2 mb-1.5">برای این دسته نیچ تخصصی ثبت نشده است؛ همهٔ موضوع‌ها نمایش داده می‌شوند — یکی را انتخاب کن.</p>
               )}
@@ -1110,36 +1108,37 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
             </div>
             <div>
               <label htmlFor={fieldId('fulfillment')} className={labelClass}>روش ارسال</label>
-              <select id={fieldId('fulfillment')} value={fulfillment} onChange={(e) => {
-                setFulfillment(e.target.value);
-                setWarehouseId(e.target.value === 'supplier_direct' ? myWarehouses.find(w => w.isActive && w.isDefault)?.id ?? '' : '');
-              }} className={inputClass}>
+              <select id={fieldId('fulfillment')} value={fulfillment} onChange={(e) => setFulfillment(e.target.value)} className={inputClass}>
                 <option value="warehouse">ارسال از انبار مرکزی</option>
                 <option value="supplier_direct">ارسال مستقیم از من</option>
               </select>
             </div>
           </div>
-          {fulfillment === 'supplier_direct' && (
-            <div className="space-y-1.5">
-              <label htmlFor={fieldId('origin')} className={labelClass}>مبدأ ارسال</label>
-              <select id={fieldId('origin')} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} className={inputClass}>
-                {profileCityConfirmed ? (
-                  <option value="">شهر انبار پروفایل{profileCity ? ` (${profileCity})` : ''}</option>
-                ) : (
-                  <option value="">— انباری انتخاب نشده (مبدأ نامشخص) —</option>
-                )}
-                {myWarehouses.filter((w) => w.isActive).map((w) => (
+          <div className={`space-y-1.5 ${focusClass}`} ref={refFor('origin')} tabIndex={-1}>
+            {(warehouses.length > 0 || warehouseId) && (
+              <>
+                <label htmlFor={fieldId('origin')} className={labelClass}>انبار مبدأ موجودی</label>
+                <select id={fieldId('origin')} value={selectedWarehouse?.id ?? warehouseId} onChange={(e) => { setWarehouseId(e.target.value); clearFieldError('origin'); }} className={inputClass} {...invalidProps('origin')}>
+                  <option value="">{initialStock > 0 ? 'تعیین مبدأ هنگام انتشار' : 'بدون تعیین مبدأ'}</option>
+                  {warehouseId && !selectedWarehouse && <option value={warehouseId}>انبار انتخاب‌شده در دسترس نیست</option>}
+                  {warehouses.map(w => (
                   <option key={w.id} value={w.id}>{w.name} — {w.cityName}{w.isDefault ? ' (پیش‌فرض)' : ''}</option>
-                ))}
-              </select>
-              {!profileCityConfirmed && (
-                <p className="text-[10px] leading-5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-2.5 py-2">شهر انبار پروفایلت هنوز تأیید نشده است؛ اگر انباری انتخاب نکنی، مبدأ این کالا «انبار تأمین‌کننده» بدون شهر نمایش داده می‌شود. انبارهایت را از تب «انبارهای من» ثبت کن.</p>
-              )}
-              {myWarehouses.length === 0 && (
-                <p className="text-[10px] text-slate-500">هنوز انباری ثبت نکرده‌ای — از تب «انبارهای من» می‌توانی کارخانه یا انبار خودت را ثبت کنی.</p>
-              )}
-            </div>
-          )}
+                  ))}
+                </select>
+                <p className="text-xs leading-5 text-slate-600">انبار مبدأ، محل نگهداری موجودی اولیهٔ کالا است.</p>
+              </>
+            )}
+            <SupplierResourceState loading={warehousesResource.loading} error={warehousesResource.error} retry={() => { clearFieldError('origin'); void warehousesResource.reload(); }} />
+            {!warehousesResource.loading && !warehousesResource.error && warehouses.length === 0 && initialStock > 0 && (
+              <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-6 text-amber-950">
+                {!fieldErrors.origin && <p>برای ثبت موجودی اولیه، یک انبار مبدأ فعال لازم است.</p>}
+                {onOpenWarehouses
+                  ? <button type="button" onClick={onOpenWarehouses} className={`min-h-11 rounded-lg bg-white px-3 font-bold ${focusClass}`}>رفتن به انبارهای من</button>
+                  : <p>از مدیر حساب بخواه انبار مبدأ را ثبت کند.</p>}
+              </div>
+            )}
+            {fieldError('origin')}
+          </div>
           <details open={Boolean(packLengthCm || packWidthCm || packHeightCm)} className="rounded-xl border border-slate-200 px-3">
             <summary className={`min-h-11 cursor-pointer rounded-lg py-3 text-sm font-bold text-slate-700 ${focusClass}`}>ابعاد بسته‌بندی (اختیاری)</summary>
             <div className="grid gap-2 pb-2 sm:grid-cols-3">
@@ -1231,10 +1230,6 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
                   <span className="text-xs text-slate-600">تا ۸ تصویر JPG، PNG یا WEBP، هرکدام حداکثر ۲ مگابایت</span>
                   <input id="product-image-input" aria-label="انتخاب تصاویر محصول از دستگاه" type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={uploading} onChange={onFiles} className="sr-only" />
                 </label>
-                <details open={Boolean(imageLink)} className="rounded-xl border border-slate-200 px-3">
-                  <summary className={`min-h-11 cursor-pointer rounded-lg py-3 text-sm font-bold text-slate-700 ${focusClass}`}>استفاده از لینک تصویر</summary>
-                  <input aria-label="نشانی اینترنتی تصویر محصول" type="url" value={imageLink} onChange={(e) => setImageLink(e.target.value)} placeholder="https://…" className={`${inputClass} mb-3 font-mono`} dir="ltr" />
-                </details>
               </div>
             )}
           </div>
@@ -1245,10 +1240,11 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
             {reviewRow('برند', noBrand ? 'بدون برند' : brand.trim() || '—', 1)}
             {reviewRow('توضیحات', descPreview || '—', 1)}
             {reviewRow('موضوع (نیچ)', nicheTitle, 1)}
-            {reviewRow('تنوع‌ها', `${toPersianDigits(reviewVariantCount)} تنوع • ${toPersianDigits(filledVariantStock)} موجودی • ${reviewMinCost !== null ? `${toPersianDigits(reviewMinCost)} تومان` : '—'}`, 2)}
+            {reviewRow('تنوع‌ها', `${toPersianDigits(reviewVariantCount)} تنوع • ${toPersianDigits(initialStock)} موجودی • ${reviewMinCost !== null ? `${toPersianDigits(reviewMinCost)} تومان` : '—'}`, 2)}
             {reviewRow('گارانتی', warranty, 3)}
             {reviewRow('آماده‌سازی', `${formatSep(prepDays) || '۱'} روز`, 3)}
-            {reviewRow('ارسال', reviewWarehouse, 3)}
+            {reviewRow('روش ارسال', fulfillment === 'supplier_direct' ? 'ارسال مستقیم از تأمین‌کننده' : 'ارسال از انبار مرکزی', 3)}
+            {(initialStock > 0 || selectedWarehouse) && reviewRow('انبار مبدأ موجودی', selectedWarehouse?.name ?? 'تعیین هنگام انتشار', 3)}
             {reviewRow('وزن و ابعاد', weightGrams ? `${formatSep(weightGrams)} گرم • ${formatSep(lengthCm)}×${formatSep(widthCm)}×${formatSep(heightCm)} سانتی‌متر` : '—', 2)}
             {reviewRow('بسته‌بندی', packLengthCm && packWidthCm && packHeightCm ? `${formatSep(packLengthCm)}×${formatSep(packWidthCm)}×${formatSep(packHeightCm)} سانتی‌متر` : '—', 3)}
             {reviewRow('اصل بودن', isOriginal ? 'اصل و اورجینال' : 'غیر اصل', 4)}
@@ -1257,7 +1253,7 @@ function ProposalWizard({ warranties, myWarehouses, profileCity, profileCityConf
                 <img src={images[0]} alt="تصویر شاخص" className="w-8 h-8 rounded-lg object-cover border border-slate-200" />
                 <span>{toPersianDigits(images.length)} تصویر</span>
               </span>
-            ) : (imageLink.trim() ? 'لینک تصویر اینترنتی' : '—'), 4)}
+            ) : '—', 4)}
           </div>
         </div>
       )}

@@ -4,13 +4,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 
 	"github.com/drup/platform/internal/repository"
-	"github.com/google/uuid"
 )
 
 func (h *SupplierHandlers) uploadSupplierGallery(w http.ResponseWriter, r *http.Request, uploadDir, supplierID, productID, variantID string) {
@@ -29,34 +27,21 @@ func (h *SupplierHandlers) uploadSupplierGallery(w http.ResponseWriter, r *http.
 		return
 	}
 
-	// Validate the entire batch before any file enters gallery storage.
-	extensions := make([]string, 0, len(files))
-	for _, file := range files {
-		if file.Size > 5*1024*1024 {
-			http.Error(w, `{"error":"حجم هر فایل نباید بیشتر از ۵ مگابایت باشد."}`, http.StatusBadRequest)
-			return
-		}
-		src, err := file.Open()
-		if err != nil {
-			writeInternalError(w, err)
-			return
-		}
-		var header [512]byte
-		n, err := io.ReadFull(src, header[:])
-		src.Close()
-		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-			writeInternalError(w, err)
-			return
-		}
-		ext, valid := fix47ImageExt(header[:n], file.Filename)
-		if !valid {
-			http.Error(w, `{"error":"فرمت نامعتبر. فقط JPG، PNG و WEBP مجاز است."}`, http.StatusBadRequest)
-			return
-		}
-		extensions = append(extensions, ext)
+	// Validate and re-encode every item before any gallery file is visible.
+	if len(files) > 8 || variantID != "" && len(files) > 4 {
+		writeUploadError(w, errInvalidUpload)
+		return
 	}
-
 	ctx := r.Context()
+	encoded := make([][]byte, len(files))
+	for i, file := range files {
+		data, err := convertUpload(ctx, file)
+		if err != nil {
+			writeUploadError(w, err)
+			return
+		}
+		encoded[i] = data
+	}
 	var checkErr error
 	if variantID == "" {
 		checkErr = h.supplierRepo.CheckProductGalleryRoom(ctx, supplierID, productID, len(files))
@@ -69,11 +54,6 @@ func (h *SupplierHandlers) uploadSupplierGallery(w http.ResponseWriter, r *http.
 		}
 		return
 	}
-	if err := os.MkdirAll(uploadDir, 0755); err != nil {
-		writeInternalError(w, err)
-		return
-	}
-
 	paths := make([]string, 0, len(files))
 	urls := make([]string, 0, len(files))
 	keepFiles := false
@@ -84,28 +64,13 @@ func (h *SupplierHandlers) uploadSupplierGallery(w http.ResponseWriter, r *http.
 			}
 		}
 	}()
-	for i, file := range files {
-		src, err := file.Open()
+	for _, data := range encoded {
+		name, err := storeWebP(uploadDir, "", data)
 		if err != nil {
 			writeInternalError(w, err)
 			return
 		}
-		name := uuid.NewString() + extensions[i]
-		path := filepath.Join(uploadDir, name)
-		dst, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
-		if err != nil {
-			src.Close()
-			writeInternalError(w, err)
-			return
-		}
-		paths = append(paths, path)
-		_, copyErr := io.Copy(dst, src)
-		closeErr := dst.Close()
-		src.Close()
-		if err := errors.Join(copyErr, closeErr); err != nil {
-			writeInternalError(w, err)
-			return
-		}
+		paths = append(paths, filepath.Join(uploadDir, name))
 		urls = append(urls, "/static/uploads/products/"+name)
 	}
 

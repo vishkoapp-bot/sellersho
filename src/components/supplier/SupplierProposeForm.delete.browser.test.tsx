@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import tailwindcss from '@tailwindcss/vite';
 import { build as bundleScript } from 'esbuild';
@@ -9,13 +10,13 @@ import { build as buildStyles } from 'vite';
 const legacyDraftKey = 'sellersho:supplier-propose-draft:v1';
 const draftKey = `${legacyDraftKey}:${JSON.stringify(['fixture-supplier', 'member-a'])}`;
 const thumbnails = '.group > img[alt^="تصویر "]';
-const fixtures = [
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQkE8GAAEdAKsz/POGAAAAAElFTkSuQmCC',
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOIdfkBAAKbAZrQLohoAAAAAElFTkSuQmCC',
-];
-const uploadedImage = fixtures[0] + '#uploaded';
+const fixtures = ['/static/uploads/products/first.webp', '/static/uploads/products/second.webp'];
+const uploadedImage = '/static/uploads/products/uploaded.webp';
 
-test('mobile proposal removes photos by touch, including while another photo uploads', { timeout: 45000 }, async () => {
+// This fixture builds the real production stylesheet and a browser bundle before
+// exercising touch upload/removal. On a busy CI worker that setup can consume
+// most of the old 45s allowance even though the interaction itself is quick.
+test('mobile proposal removes photos by touch, including while another photo uploads', { timeout: 90000 }, async () => {
   const bundle = await bundleScript({
     write: false, bundle: true, platform: 'browser', format: 'iife', jsx: 'automatic',
     define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
@@ -35,7 +36,7 @@ test('mobile proposal removes photos by touch, including while another photo upl
         const member = new URLSearchParams(location.search).get('member') || 'member-a';
         const token = 'test.' + btoa(JSON.stringify({ userId: member })) + '.test';
         return <ToastProvider><button id="switch-form" onClick={() => setOpen(value => !value)}>تغییر نمایش فرم</button>{open &&
-        <SupplierProposeForm warranties={[]} myWarehouses={[]} profileCity="" profileCityConfirmed={false}
+        <SupplierProposeForm warranties={[]}
           supplierId="fixture-supplier" sessionToken={token} onSubmitted={()=>{}} onChallengeSubmitted={()=>{}} />}
         </ToastProvider>;
       }
@@ -53,8 +54,12 @@ test('mobile proposal removes photos by touch, including while another photo upl
 
   let finishUpload!: () => void;
   const uploadGate = new Promise<void>(resolve => { finishUpload = resolve; });
+  const testPhoto = await readFile('public/storefront/campaigns/selersho-editorial-tile-style-v1.webp');
   const server = createServer(async (request, response) => {
-    if (request.method === 'POST' && request.url === '/api/v1/upload/product-image') {
+    if (request.url?.startsWith('/static/uploads/products/')) {
+      response.setHeader('Content-Type', 'image/webp');
+      response.end(testPhoto);
+    } else if (request.method === 'POST' && request.url === '/api/v1/upload/product-image') {
       for await (const _chunk of request) { /* consume the multipart body */ }
       await uploadGate;
       response.setHeader('Content-Type', 'application/json');
@@ -82,13 +87,14 @@ test('mobile proposal removes photos by touch, including while another photo upl
       await page.evaluateOnNewDocument((key, oldKey, images) => {
         if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ version: 1, step: 4, images }));
         if (!localStorage.getItem(oldKey)) localStorage.setItem(oldKey, JSON.stringify({ version: 1, step: 4, images }));
-      }, draftKey, legacyDraftKey, fixtures);
+      }, draftKey, legacyDraftKey, [...fixtures, 'https://other.invalid/file.png', 'data:image/png;base64,abc']);
       const href = `http://127.0.0.1:${address.port}/`;
       await page.goto(href);
       await page.waitForFunction(selector => {
         const images = [...document.querySelectorAll<HTMLImageElement>(selector)];
         return images.length === 2 && images.every(image => image.complete && image.naturalWidth > 0);
       }, { timeout: 5000 }, thumbnails);
+      assert.equal(await page.$('input[aria-label="نشانی اینترنتی تصویر محصول"]'), null);
       const buttons = await page.$$eval('button[title="حذف"]', elements => elements.map(button => {
         const rect = button.getBoundingClientRect();
         return { opacity: getComputedStyle(button).opacity, width: rect.width, height: rect.height, label: button.getAttribute('aria-label') };

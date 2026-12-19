@@ -211,7 +211,7 @@ test('supplier can resume a multi-product carton draft and print only that carto
         return {
           code: doc.querySelector('main strong')?.textContent,
           hasBarcode: !!doc.querySelector('.barcode svg rect'),
-          printSize: doc.querySelector('style')?.textContent?.includes('100mm 70mm'),
+          printSize: doc.querySelector('style')?.textContent?.includes('51mm 34mm'),
         };
       }), { code: 'CARTON01', hasBarcode: true, printSize: true });
       const moreHandle = await page.waitForFunction(() => [...document.querySelectorAll('article details summary')].find(summary => summary.getBoundingClientRect().width && summary.textContent?.includes('گزینه‌های بیشتر')));

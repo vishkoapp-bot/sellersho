@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useStore, useActiveStoreCategorySlugs, expandCategorySlugsWithAncestors } from '../../context/StoreContext';
+import { useProducts } from '../../context/ProductContext';
 import { ArrowRight, ChevronDown, ChevronLeft, LayoutGrid, Package, Search, X } from 'lucide-react';
 import type { Category } from '../../types';
 import { normalizePersianText, pathForView } from '../../utils/routing';
@@ -33,10 +34,15 @@ const action = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded
 
 export const CategoriesTreeView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const { openCatalogCategory, toPersianDigits, categories, catalogLoading, currentStore } = useStore();
+  const { fetchCategories } = useProducts();
   const { storeSlug, categorySlugs } = useActiveStoreCategorySlugs();
   const searchInput = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState('');
   const [expandedSlugs, setExpandedSlugs] = useState<Set<string>>(new Set());
+
+  // fetchCategories is intentionally not memoized by its provider; this view
+  // needs one complete tree on entry, not a request on every render.
+  React.useEffect(() => { void fetchCategories(); }, []);
 
   const loaded = !storeSlug || categorySlugs !== null;
   const roots = useMemo(() => {

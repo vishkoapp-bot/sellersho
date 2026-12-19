@@ -1,5 +1,7 @@
 import { StorefrontCatalogue } from './StorefrontCatalogue';
 import { StorefrontHero } from './StorefrontHero';
+import { storeDisplayName } from './templateContent';
+import { StorefrontLink } from '../StorefrontLinks';
 import React from 'react';
 import type { Product } from '../../../types';
 import type { StorefrontTemplateProps, TemplateConfig, TemplateBanner } from './templateTypes';
@@ -80,7 +82,7 @@ const CategoryTiles: React.FC<{ groups: CategoryGroup[]; title: string; accentCo
   title,
   accentColor,
 }) => (
-  <section data-testid="store-category-tiles" aria-label="دسته‌بندی‌ها" className="space-y-3">
+  <section id="categoryRail" data-testid="store-category-tiles" aria-label="دسته‌بندی‌ها" className="space-y-3">
     <div className="flex items-center justify-between gap-2">
       <SectionTitle accentColor={accentColor}>{title}</SectionTitle>
       <span className="shrink-0 text-[11px] font-bold text-slate-400">
@@ -130,19 +132,13 @@ const BannerTile: React.FC<{ banner: TemplateBanner }> = ({ banner }) => {
       ) : null}
     </div>
   );
-  return banner.link ? (
-    <a href={banner.link} {...(/^https?:\/\//i.test(banner.link) ? { target: '_blank', rel: 'noreferrer' } : {})} className="block h-full">
-      {body}
-    </a>
-  ) : (
-    body
-  );
+  return <StorefrontLink to={banner.link} label={banner.title || 'مشاهدهٔ بنر'} className="block h-full">{body}</StorefrontLink>;
 };
 
 const BannerMosaic: React.FC<{ banners: TemplateBanner[] }> = ({ banners }) => {
   if (banners.length === 1) {
     return (
-      <section data-testid="store-banners">
+      <section id="banners" data-testid="store-banners">
         <div className="h-40 lg:h-56">
           <BannerTile banner={banners[0]} />
         </div>
@@ -151,7 +147,7 @@ const BannerMosaic: React.FC<{ banners: TemplateBanner[] }> = ({ banners }) => {
   }
   if (banners.length === 2) {
     return (
-      <section data-testid="store-banners" className="grid grid-cols-2 gap-3">
+      <section id="banners" data-testid="store-banners" className="grid grid-cols-2 gap-3">
         {banners.map((banner, i) => (
           <div key={`${banner.image}-${i}`} className="h-32 lg:h-44">
             <BannerTile banner={banner} />
@@ -161,7 +157,7 @@ const BannerMosaic: React.FC<{ banners: TemplateBanner[] }> = ({ banners }) => {
     );
   }
   return (
-    <section data-testid="store-banners" className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+    <section id="banners" data-testid="store-banners" className="grid grid-cols-2 gap-3 lg:grid-cols-3">
       <div className="col-span-2 h-44 lg:row-span-2 lg:h-auto lg:min-h-[300px]">
         <BannerTile banner={banners[0]} />
       </div>
@@ -190,7 +186,7 @@ const DealsPanel: React.FC<{ products: Product[]; config: TemplateConfig; accent
   const title = customText(config, 'dealsTitle', 'پیشنهاد شگفت‌انگیز');
   return (
     <section
-      data-testid="store-deals"
+      id="deals" data-testid="store-deals"
       className="rounded-2xl border border-rose-100 p-3 shadow-sm lg:p-4"
       style={{ backgroundColor: '#fff5f6', borderColor: `${accentColor}40` }}
     >
@@ -231,7 +227,7 @@ export const DigikalaTemplate: React.FC<StorefrontTemplateProps> = ({ store, pro
       <aside className="marketplace-details">
         <div className="marketplace-seller">
           <StoreIcon size={20} aria-hidden="true" />
-          <div><strong>{store.ownerName || store.name}</strong>{store.city && <p>{store.city}</p>}</div>
+          <strong>{storeDisplayName(store)}</strong>
         </div>
         <dl>
           <div><dt>کالاهای ویترین</dt><dd>{toPersianDigits(items.length)}</dd></div>
@@ -240,7 +236,7 @@ export const DigikalaTemplate: React.FC<StorefrontTemplateProps> = ({ store, pro
         </dl>
         {order.includes('deals') && discountedProducts(items).length > 0 && (
           <a className="marketplace-promotion" href="#marketplace-deals">
-            <Flame size={16} aria-hidden="true" />{custom.heroFallbackBanner1 || custom.heroFallbackBanner3 || 'مشاهده پیشنهادها'}
+            <Flame size={16} aria-hidden="true" />مشاهده پیشنهادها
           </a>
         )}
       </aside>
@@ -264,13 +260,13 @@ export const DigikalaTemplate: React.FC<StorefrontTemplateProps> = ({ store, pro
       case 'trustStrip':
         return (
           <Panel>
-            <TrustStripSection config={cfg} accentColor={accentColor} />
+            <TrustStripSection store={store} config={cfg} />
           </Panel>
         );
       case 'categoryRail':
         return categoryGroups.length ? (
           <Panel>
-            <CategoryTiles groups={categoryGroups}
+            <CategoryTiles groups={categoryGroups.slice(0, customCount(cfg, 'categoriesCount', 12))}
               title={customText(cfg, 'categoriesTitle', 'دسته‌بندی‌ها')} accentColor={accentColor} />
           </Panel>
         ) : null;
@@ -314,7 +310,7 @@ export const DigikalaTemplate: React.FC<StorefrontTemplateProps> = ({ store, pro
       case 'about':
         return (
           <Panel>
-            <AboutSection store={store} config={cfg} accentColor={accentColor} />
+            <AboutSection store={store} products={items} categories={categories} config={cfg} accentColor={accentColor} />
           </Panel>
         );
       case 'campaign':
@@ -326,7 +322,7 @@ export const DigikalaTemplate: React.FC<StorefrontTemplateProps> = ({ store, pro
       case 'testimonials':
         return (
           <Panel>
-            <TestimonialsSection config={cfg} accentColor={accentColor} />
+            <TestimonialsSection store={store} config={cfg} accentColor={accentColor} />
           </Panel>
         );
       case 'faq':
@@ -351,7 +347,7 @@ export const DigikalaTemplate: React.FC<StorefrontTemplateProps> = ({ store, pro
   return (
     <main className="fashion-storefront storefront-showcase" data-storefront-theme="tpl-digikala-1"
       style={{ '--tpl-accent': accentColor } as React.CSSProperties}>
-      {!order.some(key => key === 'hero' || key === 'heroSlides') && <h1 className="sr-only">{store.name}</h1>}
+      {!order.some(key => key === 'hero' || key === 'heroSlides') && <h1 className="sr-only">{storeDisplayName(store)}</h1>}
       <div className="showcase-sections">
         {order.map(key => <React.Fragment key={key}>{renderSection(key)}</React.Fragment>)}
       </div>

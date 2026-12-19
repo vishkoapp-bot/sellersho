@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/drup/platform/internal/repository"
@@ -142,11 +144,13 @@ func handleReviewApproval(w http.ResponseWriter, r *http.Request, ctx context.Co
 		return
 	}
 
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success": true,
-		"id":      id,
-		"status":  req.Status,
-	})
+	out := map[string]any{"success": true, "id": id, "status": req.Status}
+	if entityType == "custom_domain" && req.Status == "approved" {
+		verify, cancel := context.WithTimeout(ctx, 4*time.Second)
+		defer cancel()
+		out["dnsVerified"] = adminRepo.ActivateApprovedDomain(verify, id, os.Getenv("DOMAIN_EDGE_HOST"), net.DefaultResolver) == nil
+	}
+	json.NewEncoder(w).Encode(out)
 }
 
 func writeProposalPublicationError(w http.ResponseWriter, err error) {

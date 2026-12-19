@@ -80,6 +80,7 @@ type Filter struct {
 	Search      string
 	Sort        string
 	Brands      []string
+	ProductIDs  []string
 	IsOriginal  *bool
 	InStockOnly bool
 	// VisibleStockOnly applies the stricter storefront stock filter to
@@ -135,8 +136,9 @@ type canonical struct {
 	Attributes                    []attribute
 	StorePosition                 bool
 	IncludeInactive               bool
-	VisibleStockOnly              bool `json:",omitempty"`
-	WidgetProductsOnly            bool `json:",omitempty"`
+	VisibleStockOnly              bool     `json:",omitempty"`
+	WidgetProductsOnly            bool     `json:",omitempty"`
+	ProductIDs                    []string `json:",omitempty"`
 }
 
 func validText(value string, max int) bool {
@@ -181,6 +183,17 @@ func bind(scope Scope, filter Filter) (string, Filter, error) {
 	}
 	sort.Strings(brands)
 	brands = unique(brands)
+	if len(filter.ProductIDs) > 24 {
+		return "", filter, ErrInvalid
+	}
+	ids := append([]string(nil), filter.ProductIDs...)
+	for _, id := range ids {
+		if id == "" || !validText(id, 50) {
+			return "", filter, ErrInvalid
+		}
+	}
+	sort.Strings(ids)
+	ids = unique(ids)
 	attrs := make([]attribute, 0, len(filter.Attributes))
 	for id, values := range filter.Attributes {
 		if id < 1 || len(values) > 20 {
@@ -205,7 +218,7 @@ func bind(scope Scope, filter Filter) (string, Filter, error) {
 	if filter.VisibleStockOnly && (!filter.InStockOnly || scope.OwnerType != "dropshipper") {
 		return "", filter, ErrInvalid
 	}
-	data, err := json.Marshal(canonical{scope, filter.Category, filter.Niche, filter.Search, filter.Sort, brands, filter.IsOriginal, filter.InStockOnly, filter.MinPrice, filter.MaxPrice, attrs, filter.StorePosition, filter.IncludeInactive, filter.VisibleStockOnly, filter.WidgetProductsOnly})
+	data, err := json.Marshal(canonical{scope, filter.Category, filter.Niche, filter.Search, filter.Sort, brands, filter.IsOriginal, filter.InStockOnly, filter.MinPrice, filter.MaxPrice, attrs, filter.StorePosition, filter.IncludeInactive, filter.VisibleStockOnly, filter.WidgetProductsOnly, ids})
 	if err != nil {
 		return "", filter, ErrInvalid
 	}

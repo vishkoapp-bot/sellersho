@@ -108,6 +108,7 @@ func TestSellerProductCandidates(t *testing.T) {
 	reject(url.Values{"limit": {"0"}})
 	reject(url.Values{"ids": {strings.Repeat("x,", 100) + "x"}})
 
+	ready, low, variant := prefix+"-f", prefix+"-g", prefix+"-h"
 	type page struct {
 		Success    bool                         `json:"success"`
 		Products   []map[string]json.RawMessage `json:"products"`
@@ -125,11 +126,21 @@ func TestSellerProductCandidates(t *testing.T) {
 		for _, product := range result.Products {
 			var id, title, image string
 			var activeFlag bool
-			if len(product) != 4 || json.Unmarshal(product["id"], &id) != nil ||
+			wantFields := 4
+			if params.Has("inStockOnly") {
+				wantFields++
+			}
+			if len(product) != wantFields || json.Unmarshal(product["id"], &id) != nil ||
 				json.Unmarshal(product["title"], &title) != nil || title == "" ||
 				json.Unmarshal(product["imageUrl"], &image) != nil || image != "/fixture.jpg" ||
 				json.Unmarshal(product["isActive"], &activeFlag) != nil || activeFlag != (id != inactive) {
 				t.Fatalf("unexpected candidate fields: %s", body)
+			}
+			if params.Has("inStockOnly") {
+				var available bool
+				if json.Unmarshal(product["inStock"], &available) != nil || available != (id == ready || id == variant) {
+					t.Fatalf("unexpected stock status for %s", id)
+				}
 			}
 			ids = append(ids, id)
 		}
@@ -151,6 +162,36 @@ func TestSellerProductCandidates(t *testing.T) {
 	if last.HasMore || last.NextCursor != "" {
 		t.Fatalf("last-page cursor = %q, hasMore = %v", last.NextCursor, last.HasMore)
 	}
+
+	// The default catalogue includes out-of-stock and inactive items. New shops
+	// can request the public stock rules before the cursor limit is applied.
+	seedCandidateProduct(t, db, ready, prefix+" Ready", nil, 500, true)
+	seedCandidateProduct(t, db, low, prefix+" Below minimum", nil, 500, true)
+	seedCandidateProduct(t, db, variant, prefix+" Variant stock", nil, 500, true)
+	if _, err := db.Exec(`UPDATE products SET stock=3 WHERE id IN ($1,$2,$3,$4,$5,$6)`,
+		inactive, showcase, free, blocked, ready, low); err != nil {
+		t.Fatal(err)
+	}
+	for product, stock := range map[string]int{low: 1, variant: 2} {
+		seedCandidateFixtureRow(t, db, `INSERT INTO product_variants
+			(id,product_id,spnc,variant_name,stock,min_cart_qty,is_active,inventory_mode)
+			VALUES ($1,$2,$3,'Blue',$4,2,true,'tracked')`, `DELETE FROM product_variants WHERE id=$1`,
+			uuid.NewString(), product, uuid.NewString()[:8], stock)
+	}
+	available := url.Values{"q": {prefix}, "inStockOnly": {"true"}, "limit": {"1"}}
+	one := get(available, ready)
+	if !one.HasMore || one.NextCursor == "" {
+		t.Fatal("expected another stocked item beyond the first page")
+	}
+	available.Set("cursor", one.NextCursor)
+	two := get(available, variant)
+	if two.HasMore || two.NextCursor != "" {
+		t.Fatal("stocked page should finish at the sellable variant")
+	}
+	get(url.Values{"q": {prefix + " Speaker"}, "inStockOnly": {"true"}})
+	get(url.Values{"q": {prefix}, "inStockOnly": {"false"}}, active, inactive, ready, low, variant)
+	reject(url.Values{"inStockOnly": {"unexpected"}})
+	reject(url.Values{"inStockOnly": {"true", "false"}})
 
 	put := handleStoresBlock(fixture.jwtService, repo, nil, nil, nil, nil)
 	for _, tc := range []struct {

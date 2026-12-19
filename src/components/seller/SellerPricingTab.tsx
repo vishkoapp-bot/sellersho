@@ -18,7 +18,7 @@ export const SellerPricingTab: React.FC<{ onOpenCatalog?: () => void }> = ({ onO
   const profitId = useId();
 
   // Trial calculator (never saved; own local inputs only).
-  const [baseCost, setBaseCost] = useState('800000');
+  const [baseCost, setBaseCost] = useState('1000000');
   const [profitInput, setProfitInput] = useState<string>('20');
 
   const maxProfit = platformSettings.maxProfitMargin ?? 35;
@@ -44,7 +44,7 @@ export const SellerPricingTab: React.FC<{ onOpenCatalog?: () => void }> = ({ onO
             <div className="space-y-1.5">
               <label htmlFor={baseCostId} className="block text-sm font-bold text-slate-800">قیمت خرید (تومان)</label>
               <input id={baseCostId} type="number" inputMode="numeric" dir="ltr" value={baseCost}
-                onChange={event => setBaseCost(event.target.value)} placeholder="۸۰۰٬۰۰۰"
+                onChange={event => setBaseCost(event.target.value)} placeholder="۱٬۰۰۰٬۰۰۰"
                 className="min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-end text-sm font-bold tabular-nums text-slate-900 focus-visible:ring-2 focus-visible:ring-brand" />
             </div>
             <div className="space-y-1.5">
@@ -78,7 +78,7 @@ export const SellerPricingTab: React.FC<{ onOpenCatalog?: () => void }> = ({ onO
           <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 rounded-xl px-1 text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand [&::-webkit-details-marker]:hidden">
             «حاشیه سود» یعنی چه؟ <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
           </summary>
-          <p className="rounded-xl bg-brand-bg p-3 text-sm leading-6 text-slate-700">حاشیه سود درصدی است که روی قیمت خرید می‌گذاری. کالایی با قیمت خرید ۱۰۰ هزار تومان و سود ۲۰٪، با قیمت ۱۲۰ هزار تومان فروخته می‌شود و ۲۰ هزار تومان آن سود توست.</p>
+          <p className="rounded-xl bg-brand-bg p-3 text-sm leading-6 text-slate-700">مثلاً با قیمت خرید ۱٬۰۰۰٬۰۰۰ تومان و سود ۲۰٪، قیمت فروش به مشتری ۱٬۲۰۰٬۰۰۰ تومان و سود قبل از تخفیف و هزینه‌های جانبی ۲۰۰٬۰۰۰ تومان است.</p>
         </details>
       </section>
     </div>

@@ -396,6 +396,58 @@ func TestCancellationRestoreReplayAndPartialReturn(t *testing.T) {
 	}
 }
 
+func TestCancellationClosesAllUnsentSupplierLegsInMixedOrder(t *testing.T) {
+	db := openCancellationDB(t)
+	r := NewOrderRepository(db)
+	const orderID = "cancel-unsent-legs"
+	seedCancellation(t, db, orderID, "mixed")
+	if _, err := db.Exec(`
+		INSERT INTO supplier_shipments(id,order_id,supplier_id,status,tracking_number,carrier,tapin_service,tapin_registered_at)
+		VALUES
+			('leg-pending',$1,'supplier-a','pending',NULL,NULL,NULL,NULL),
+			('leg-processing',$1,'supplier-b','processing',NULL,NULL,NULL,NULL),
+			('leg-ready',$1,'supplier-c','ready','TIPAX-READY','tapin-tipax','tipax',NOW()),
+			('leg-stock-issue',$1,'supplier-d','stock_issue',NULL,NULL,NULL,NULL)`, orderID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.CancelOrder(context.Background(), orderID, "", true); err != nil {
+		t.Fatal(err)
+	}
+	var open int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM supplier_shipments WHERE order_id=$1 AND status <> 'cancelled'`, orderID).Scan(&open); err != nil {
+		t.Fatal(err)
+	}
+	if open != 0 {
+		t.Fatalf("unsent supplier legs still open after cancellation: %d", open)
+	}
+	var tracking, carrier, service string
+	if err := db.QueryRow(`SELECT tracking_number,carrier,tapin_service FROM supplier_shipments WHERE id='leg-ready'`).Scan(&tracking, &carrier, &service); err != nil {
+		t.Fatal(err)
+	}
+	if tracking != "TIPAX-READY" || carrier != "tapin-tipax" || service != "tipax" {
+		t.Fatalf("cancellation erased ready-leg metadata: %q/%q/%q", tracking, carrier, service)
+	}
+
+	// A retry must remain idempotent and must not reopen or duplicate inventory.
+	if err := r.CancelOrder(context.Background(), orderID, "", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM supplier_shipments WHERE order_id=$1 AND status <> 'cancelled'`, orderID).Scan(&open); err != nil {
+		t.Fatal(err)
+	}
+	if open != 0 {
+		t.Fatalf("unsent supplier legs reopened after cancellation retry: %d", open)
+	}
+	var stock int
+	if err := db.QueryRow(`SELECT stock FROM products WHERE id=$1`, orderID).Scan(&stock); err != nil {
+		t.Fatal(err)
+	}
+	if stock != 10 {
+		t.Fatalf("cancellation retry restored stock more than once: %d", stock)
+	}
+}
+
 func TestCancelledOrderRejectsAlternateDispatchWriters(t *testing.T) {
 	db := openCancellationDB(t)
 	seedCancellation(t, db, "alternates", "supplier_direct")
@@ -424,7 +476,7 @@ func TestCancelledOrderRejectsAlternateDispatchWriters(t *testing.T) {
 		}
 	}
 	var status string
-	if err := db.QueryRow(`SELECT status FROM supplier_shipments WHERE id='leg'`).Scan(&status); err != nil || status != "pending" {
+	if err := db.QueryRow(`SELECT status FROM supplier_shipments WHERE id='leg'`).Scan(&status); err != nil || status != "cancelled" {
 		t.Fatalf("shipment changed: %s %v", status, err)
 	}
 }

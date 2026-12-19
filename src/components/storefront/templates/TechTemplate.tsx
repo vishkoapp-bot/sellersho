@@ -1,5 +1,6 @@
 import { StorefrontCatalogue } from './StorefrontCatalogue';
 import { StorefrontHero } from './StorefrontHero';
+import { storeDisplayName } from './templateContent';
 import React from 'react';
 import type { StorefrontTemplateProps, TemplateConfig } from './templateTypes';
 import {
@@ -7,6 +8,7 @@ import {
   orderedEnabledSections,
   templateCustom,
   customText,
+  customCount,
   storefrontProducts,
 } from './templateTypes';
 import {
@@ -81,13 +83,13 @@ const CategoryTiles: React.FC<{
 }> = ({ groups, config, accentColor }) => {
   if (groups.length === 0) return null;
   return (
-    <section data-testid="store-category-tiles" aria-label="دسته‌بندی‌ها" className="space-y-3">
+    <section id="categoryRail" data-testid="store-category-tiles" aria-label="دسته‌بندی‌ها" className="space-y-3">
       <div className="flex items-center gap-2">
         <span className="h-4 w-1 rounded-full" style={{ backgroundColor: accentColor }} />
         <h3 className="text-sm font-black text-slate-900">{customText(config, 'categoriesTitle', 'دسته‌بندی‌ها')}</h3>
       </div>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-        {groups.slice(0, 6).map((g) => {
+        {groups.slice(0, customCount(config, 'categoriesCount', 6)).map((g) => {
           const img = g.image || g.products[0]?.image || '';
           return (
             <StorefrontCategoryLink key={g.slug} slug={g.slug}
@@ -194,21 +196,8 @@ export const TechTemplate: React.FC<StorefrontTemplateProps> = ({ store, product
       case 'hero':
       case 'heroSlides':
         return once('hero') ? renderHero() : null;
-      case 'trustStrip': {
-        // Panel only when the seller configured trust items; the
-        // platform-fetched fallback renders bare so an empty fetch
-        // never leaves an empty panel shell.
-        const hasTrustItems = (custom.trustItems || []).some(
-          (t) => t && typeof t.title === 'string' && t.title.trim() !== '',
-        );
-        return hasTrustItems ? (
-          <Panel>
-            <TrustStripSection config={cfg} accentColor={accentColor} />
-          </Panel>
-        ) : (
-          <TrustStripSection config={cfg} accentColor={accentColor} />
-        );
-      }
+      case 'trustStrip':
+        return <TrustStripSection store={store} config={cfg} />;
       case 'categoryRail':
         // Precise local tiles when categories carry products;
         // the shared rail remains the fallback presentation.
@@ -256,43 +245,18 @@ export const TechTemplate: React.FC<StorefrontTemplateProps> = ({ store, product
           </Panel>
         );
       case 'about': {
-        const aboutText = (custom.aboutText || '').trim()
-          || (store.description || store.shortDescription || store.tagline || '').trim();
-        if (!aboutText) return null;
         return (
           <Panel>
-            <AboutSection store={store} config={cfg} accentColor={accentColor} />
+            <AboutSection store={store} products={items} categories={categories} config={cfg} accentColor={accentColor} />
           </Panel>
         );
       }
       case 'campaign':
         return <CampaignSection store={store} products={items} config={cfg} accentColor={accentColor} />;
-      case 'testimonials': {
-        const hasTestimonials = (custom.testimonials || []).some(
-          (t) => t && typeof t.text === 'string' && t.text.trim() !== '',
-        );
-        if (!hasTestimonials) return null;
-        return (
-          <Panel>
-            <TestimonialsSection config={cfg} accentColor={accentColor} />
-          </Panel>
-        );
-      }
-      case 'faq': {
-        // Panel only for seller-configured FAQ items; the platform
-        // /static-pages fallback renders bare (same shell rule as
-        // the trust strip).
-        const hasFaqItems = (custom.faqItems || []).some(
-          (f) => f && typeof f.q === 'string' && f.q.trim() !== '' && typeof f.a === 'string' && f.a.trim() !== '',
-        );
-        return hasFaqItems ? (
-          <Panel>
-            <FaqSection config={cfg} accentColor={accentColor} />
-          </Panel>
-        ) : (
-          <FaqSection config={cfg} accentColor={accentColor} />
-        );
-      }
+      case 'testimonials':
+        return <TestimonialsSection store={store} config={cfg} accentColor={accentColor} />;
+      case 'faq':
+        return <FaqSection config={cfg} accentColor={accentColor} />;
       case 'lookbook':
         return <LookbookSection config={cfg} accentColor={accentColor} />;
       case 'products':
@@ -309,7 +273,7 @@ export const TechTemplate: React.FC<StorefrontTemplateProps> = ({ store, product
   return (
     <main className="fashion-storefront storefront-showcase" data-storefront-theme="tpl-tech-1"
       style={{ '--tpl-accent': accentColor } as React.CSSProperties}>
-      {!order.some(key => key === 'hero' || key === 'heroSlides') && <h1 className="sr-only">{store.name}</h1>}
+      {!order.some(key => key === 'hero' || key === 'heroSlides') && <h1 className="sr-only">{storeDisplayName(store)}</h1>}
       <div className="showcase-sections">
         {order.map(key => <React.Fragment key={key}>{renderSection(key)}</React.Fragment>)}
       </div>

@@ -37,6 +37,27 @@ func TestCapacityReleaseCohort(t *testing.T) {
 	if seeded < 100000 {
 		t.Fatalf("release cohort needs the seeded floor: cap orders=%d want >= 100000 (run TestCapacityDataFloor first)", seeded)
 	}
+	// The data-floor seed is intentionally made of cancelled orders so it can
+	// be reused by read-heavy capacity probes. Promote a deterministic cohort
+	// here to the real, eligible post-delivery state that this release gate is
+	// meant to exercise; otherwise the test can only ever report released=0.
+	if _, err := db.Exec(`UPDATE orders
+		SET status='delivered_confirmed', payment_status='paid',
+			confirmed_at=NOW()-INTERVAL '8 days',
+			return_window_ends_at=NOW()-INTERVAL '1 hour',
+			dropshipper_profit=1000, referral_commission_released=FALSE,
+			profit_released=FALSE
+		WHERE id IN (
+			SELECT id FROM orders
+			WHERE id LIKE 'cap-order-%' AND profit_released=FALSE
+			-- IDs are strings, so lexical ordering would select a mixture of
+			-- already-released historical rows (cap-order-1000 before
+			-- cap-order-2) and leave the intended 1..100 cohort behind.
+			ORDER BY regexp_replace(id, '^cap-order-', '')::bigint
+			LIMIT 100
+		)`); err != nil {
+		t.Fatalf("prepare release cohort: %v", err)
+	}
 	ctx := context.Background()
 	orders := repository.NewOrderRepository(db)
 	released, err := orders.ReleaseClosedReturnWindows(ctx)

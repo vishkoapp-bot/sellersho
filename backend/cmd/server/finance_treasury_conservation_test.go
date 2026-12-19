@@ -1950,6 +1950,12 @@ func TestTreasuryOpeningCashNoWriterInNonTestGo(t *testing.T) {
 			if strings.HasPrefix(d.Name(), ".") {
 				return filepath.SkipDir
 			}
+			if filepath.Dir(path) == root {
+				switch d.Name() {
+				case "node_modules", "dist", "releases":
+					return filepath.SkipDir
+				}
+			}
 			return nil
 		}
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {

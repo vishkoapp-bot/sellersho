@@ -65,7 +65,8 @@ func TestQual01HistoricalReconciliationReportProjection(t *testing.T) {
 	request(http.MethodGet, "", nil, http.StatusForbidden)
 	request(http.MethodPost, "", []string{"logistics_specialist"}, http.StatusMethodNotAllowed)
 	for _, role := range []string{"logistics_specialist", "admin"} {
-		body := request(http.MethodGet, "?view=full", []string{role}, http.StatusOK)
+		// Target this fixture even when more than a page of older IDs sorts before it.
+		body := request(http.MethodGet, "?view=full&query="+product, []string{role}, http.StatusOK)
 		var envelope map[string]json.RawMessage
 		if err := json.Unmarshal(body, &envelope); err != nil || len(envelope) != 7 || string(envelope["readOnly"]) != "true" {
 			t.Fatalf("unexpected reconciliation envelope: %s (%v)", body, err)
@@ -152,6 +153,7 @@ func TestQual01HistoricalReconciliationReviewAdmission(t *testing.T) {
 	request(http.MethodPost, product, "fixture-reviewer", body, admin, -time.Hour, http.StatusUnauthorized)
 	request(http.MethodGet, product, "fixture-reviewer", body, admin, time.Hour, http.StatusMethodNotAllowed)
 	request(http.MethodPost, product, "fixture-reviewer", `{"status":"unknown"}`, admin, time.Hour, http.StatusConflict)
+	request(http.MethodPost, product, "fixture-reviewer", `{"status":"in_review","reason":"   "}`, admin, time.Hour, http.StatusConflict)
 	request(http.MethodPost, "missing-"+product, "fixture-reviewer", body, admin, time.Hour, http.StatusConflict)
 	result := request(http.MethodPost, product, strings.Repeat("x", 81), body, admin, time.Hour, http.StatusInternalServerError)
 	if strings.Contains(result, "pq:") || strings.Contains(result, "character varying") {

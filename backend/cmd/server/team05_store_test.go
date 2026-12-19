@@ -39,7 +39,7 @@ func TestTeam05PublicStoreViewKeys(t *testing.T) {
 		Tagline: "tag", Description: "desc", ShortDescription: "short",
 		Status: "suspended", BuilderConfig: json.RawMessage(`{"theme":"x"}`),
 		TemplateID: "tpl-fashion-1", Logo: "https://example.test/logo.png",
-		TemplateConfig:          json.RawMessage(`{"accentColor":"#FF3B30","custom":{"heroSlides":[{"image":"https://example.test/h.jpg","title":"Hi"}],"secretNote":"drop me"},"sections":[{"key":"deals","enabled":true}]}`),
+		TemplateConfig:          json.RawMessage(`{"accentColor":"#FF3B30","custom":{"heroSlides":[{"image":"https://example.test/h.jpg","title":"Hi"}],"discountedTitle":"Special picks","discountedCount":3,"collectionsTitle":"Seller collections","secretNote":"drop me"},"sections":[{"key":"deals","enabled":true}],"templateProfiles":{"tpl-modern-1":{"accentColor":"#000000"}}}`),
 		SellerDealsWidgetConfig: json.RawMessage(`{"widget":true}`),
 		ActiveProductIDs:        []string{"p-1"},
 	}
@@ -67,8 +67,8 @@ func TestTeam05PublicStoreViewKeys(t *testing.T) {
 	if string(got["templateId"]) != `"tpl-fashion-1"` {
 		t.Fatalf("public templateId not emitted: %s", raw)
 	}
-	if string(got["logo"]) != `"https://example.test/logo.png"` {
-		t.Fatalf("public logo not emitted: %s", raw)
+	if string(got["logo"]) != `""` || strings.Contains(string(raw), "https://example.test") {
+		t.Fatalf("public store leaked remote media: %s", raw)
 	}
 	var pubCfg map[string]json.RawMessage
 	if err := json.Unmarshal(got["templateConfig"], &pubCfg); err != nil {
@@ -87,6 +87,14 @@ func TestTeam05PublicStoreViewKeys(t *testing.T) {
 	if _, ok := pubCustom["secretNote"]; ok {
 		t.Fatalf("public templateConfig leaked non-allowlisted key: %s", got["templateConfig"])
 	}
+	for _, key := range []string{"discountedTitle", "discountedCount", "collectionsTitle"} {
+		if _, ok := pubCustom[key]; !ok {
+			t.Fatalf("public templateConfig dropped appearance field %q", key)
+		}
+	}
+	if _, ok := pubCfg["templateProfiles"]; ok {
+		t.Fatal("inactive template profiles must stay private")
+	}
 	for _, private := range []string{"ownerName", "profitMarginPercent", "referralCode", "customDomain", "totalSales", "builderConfig", "ownerPhone"} {
 		if _, ok := got[private]; ok {
 			t.Fatalf("private key %q leaked into public store: %s", private, raw)
@@ -98,8 +106,8 @@ func TestTeam05PublicStoreViewKeys(t *testing.T) {
 	if string(got["activeCategories"]) != "[]" || string(got["selectedNicheIds"]) != "[]" {
 		t.Fatalf("nil lists must marshal as []: %s", raw)
 	}
-	if string(got["sellerDealsWidgetConfig"]) != `{"widget":true}` {
-		t.Fatalf("widget config not passed through: %s", raw)
+	if string(got["sellerDealsWidgetConfig"]) != `null` {
+		t.Fatalf("unrecognized widget config leaked: %s", raw)
 	}
 	// A nil store still yields the 15 keys (empty values), never null.
 	raw, err = json.Marshal(team05PublicStoreView(nil))
@@ -431,6 +439,15 @@ func TestTeam05PublicTemplateConfigSanitizer(t *testing.T) {
 	}
 	if _, ok := custom["ownerNote"]; ok {
 		t.Fatalf("non-allowlisted custom key leaked: %s", got)
+	}
+	// Legacy contact fields must not survive a read, even as strings.
+	contact := team05PublicTemplateConfig(json.RawMessage(`{"custom":{"contactPhone":"09121234567","contactInstagram":"@shop"}}`), "")
+	if strings.Contains(string(contact), "contact") {
+		t.Fatalf("contact fields escaped sanitization: %s", contact)
+	}
+	malformed := team05PublicTemplateConfig(json.RawMessage(`{"custom":{"contactPhone":{"internal":"hidden"},"contactInstagram":null}}`), "")
+	if strings.Contains(string(malformed), "contactPhone") || strings.Contains(string(malformed), "contactInstagram") {
+		t.Fatalf("malformed contact data returned: %s", malformed)
 	}
 }
 

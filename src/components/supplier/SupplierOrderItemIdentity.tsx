@@ -4,6 +4,7 @@ import { toPersianDigits } from '../../utils/formatters';
 import { ApiError } from '../../services/apiClient';
 import { extractSpncxErrorCode } from '../../services/spncxAdminApi';
 import { unitsApi, type ListUnitsParams, type ListUnitsResponse } from '../../services/unitsApi';
+import { FallbackImage } from '../common/FallbackImage';
 
 export function loadOrderItemUnits(
   listUnits: (params: ListUnitsParams) => Promise<ListUnitsResponse>,
@@ -53,6 +54,7 @@ export function OrderUnitCodesList({
 
 function CapturedOrderItemUnits({ orderItemId }: { orderItemId: string }) {
   const [page, setPage] = useState<ListUnitsResponse>();
+  const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
@@ -68,7 +70,10 @@ function CapturedOrderItemUnits({ orderItemId }: { orderItemId: string }) {
       const code = extractSpncxErrorCode(cause);
       setError(code ? `دریافت کدهای واحد انجام نشد. (${code})` : 'دریافت کدهای واحد انجام نشد.');
     } finally {
-      if (cursor && isActive()) setLoadingMore(false);
+      if (isActive()) {
+        if (cursor) setLoadingMore(false);
+        else setLoading(false);
+      }
     }
   }, [orderItemId]);
 
@@ -78,6 +83,10 @@ function CapturedOrderItemUnits({ orderItemId }: { orderItemId: string }) {
     return () => { active = false; };
   }, [fetchPage]);
 
+  if (loading) return <p role="status" className="text-xs text-slate-600">در حال دریافت کدهای واحد…</p>;
+  if (!error && !page?.units.length && page?.next_cursor == null) {
+    return <p className="text-xs text-slate-600">برای این قلم کد واحدی ثبت نشده است.</p>;
+  }
   return <OrderUnitCodesList codes={page?.units.map(unit => unit.code) ?? []} nextCursor={page?.next_cursor}
     expanded={expanded} loadingMore={loadingMore} error={error} onToggle={() => setExpanded(value => !value)}
     onLoadMore={() => {
@@ -88,20 +97,32 @@ function CapturedOrderItemUnits({ orderItemId }: { orderItemId: string }) {
     }} />;
 }
 
+const orderAmount = new Intl.NumberFormat('fa-IR');
+
 export function SupplierOrderItemIdentity({ item, showQuantity = true }: { item: SupplierOrderItemDto; showQuantity?: boolean }) {
-  return <div className="min-w-0 text-[11px] leading-6">
-    <p className="font-bold text-slate-700 break-words">{item.productTitle}</p>
-    {(item.variantId || item.variantName || item.variantSpnc) && <p className="text-slate-500 break-words">
-      {item.variantName || 'تنوع خریداری‌شده'}{item.variantSpnc && <> · <span dir="ltr" className="font-mono">{item.variantSpnc}</span></>}
-    </p>}
-    {showQuantity && <p className="text-slate-500">تعداد: {toPersianDigits(item.quantity)}</p>}
-    {item.orderItemId && <CapturedOrderItemUnits key={item.orderItemId} orderItemId={item.orderItemId} />}
+  const [showUnits, setShowUnits] = useState(false);
+  return <div className="flex min-w-0 items-start gap-3 text-sm leading-6">
+    {item.imageUrl && <FallbackImage srcs={[item.imageUrl]} alt="" loading="lazy" width={52} height={52} className="size-[52px] shrink-0 rounded-lg bg-white object-cover" fallback={null} />}
+    <div className="min-w-0">
+      <p className="font-bold text-slate-700 break-words">{item.productTitle}</p>
+      {(item.variantId || item.variantName || item.variantSpnc) && <p className="text-slate-500 break-words">
+        {item.variantName || 'تنوع خریداری‌شده'}{item.variantSpnc && <> · <span dir="ltr" className="font-mono">{item.variantSpnc}</span></>}
+      </p>}
+      {showQuantity && <p className="text-slate-600">{toPersianDigits(item.quantity)} عدد
+        {item.wholesaleCost != null && item.wholesaleCost > 0 && <> · واحد {orderAmount.format(item.wholesaleCost)} تومان</>}
+        {item.lineTotal != null && item.lineTotal > 0 && <> · جمع {orderAmount.format(item.lineTotal)} تومان</>}
+      </p>}
+      {item.orderItemId && <details onToggle={event => { if (event.currentTarget.open) setShowUnits(true); }}>
+        <summary className="min-h-8 cursor-pointer text-xs font-bold text-brand-deep">کدهای واحد کالا</summary>
+        {showUnits && <CapturedOrderItemUnits key={item.orderItemId} orderItemId={item.orderItemId} />}
+      </details>}
+    </div>
   </div>;
 }
 
 export function SupplierOrderLines({ items }: { items?: SupplierOrderItemDto[] }) {
-  if (!items?.length) return null;
-  return <ul aria-label="کالاها و تنوع‌های خریداری‌شده" className="space-y-2 max-h-64 overflow-auto">
+  if (!items?.length) return <p className="text-sm text-slate-600">قلمی برای این ارسال ثبت نشده است.</p>;
+  return <ul aria-label="کالاها و تنوع‌های خریداری‌شده" className="space-y-2">
     {items.map((item, index) => <li key={item.orderItemId || `${item.productId}:${item.variantId || ''}:${index}`} className="bg-slate-50 rounded-xl p-2.5"><SupplierOrderItemIdentity item={item} /></li>)}
   </ul>;
 }

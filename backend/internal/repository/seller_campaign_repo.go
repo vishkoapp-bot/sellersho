@@ -5,10 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/drup/platform/internal/adguard"
 	"strings"
 	"time"
 
+	"github.com/drup/platform/internal/adguard"
+	"github.com/drup/platform/internal/contentpolicy"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
@@ -50,7 +51,7 @@ type SellerCampaignAnalytics struct {
 }
 
 func validateCampaignInput(name, kind string, productIDs []string) error {
-	if strings.TrimSpace(name) == "" || len(name) > 200 {
+	if strings.TrimSpace(name) == "" || !contentpolicy.ValidText(name, contentpolicy.MaxLimits().BannerTitle) {
 		return ErrCampaignInput
 	}
 	if kind != "widget" && kind != "banner" && kind != "link" {
@@ -61,10 +62,21 @@ func validateCampaignInput(name, kind string, productIDs []string) error {
 	}
 	seen := map[string]bool{}
 	for _, id := range productIDs {
-		if id == "" || seen[id] {
+		if !dealProductID.MatchString(id) || seen[id] {
 			return ErrCampaignInput
 		}
 		seen[id] = true
+	}
+	return nil
+}
+
+func (r *StoreRepository) validateCampaignTitle(ctx context.Context, title string) error {
+	limits, err := contentpolicy.LoadLimits(ctx, r.db)
+	if err != nil {
+		return err
+	}
+	if !contentpolicy.ValidText(title, limits.BannerTitle) {
+		return ErrCampaignInput
 	}
 	return nil
 }
@@ -101,6 +113,9 @@ func (r *StoreRepository) CreateSellerCampaign(ctx context.Context, ownerID, slu
 		return nil, err
 	}
 	if err = validateCampaignInput(name, kind, productIDs); err != nil {
+		return nil, err
+	}
+	if err := r.validateCampaignTitle(ctx, name); err != nil {
 		return nil, err
 	}
 	if status != "draft" && status != "active" {
@@ -155,6 +170,9 @@ func (r *StoreRepository) SaveOwnedWidgetConfig(ctx context.Context, ownerID, sl
 	}
 	if json.Unmarshal(config, &parsed) != nil || validateCampaignInput(parsed.Title, "widget", parsed.ProductIDs) != nil {
 		return ErrCampaignInput
+	}
+	if err := r.validateCampaignTitle(ctx, parsed.Title); err != nil {
+		return err
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {

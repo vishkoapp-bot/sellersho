@@ -187,14 +187,19 @@ for (const [route, width] of [
         await page.evaluate(() => (window as any).batch8Fixture.finish());
         await waitText(page, 'کالایی یافت نشد');
       }
+      if (route.startsWith('/store/')) {
+        await page.waitForSelector(`#products ${rows}`, { visible: true });
+      }
       const nav = route.startsWith('/store/') ? 'nav[aria-label="منوی پایین ویترین"]' : 'nav[aria-label="منوی پایین فروشگاه"]';
       await page.waitForSelector(nav, { visible: true });
       await page.waitForSelector('footer', { visible: true });
       const bounds = await page.evaluate(async navSelector => {
+        await document.fonts.ready;
         const footer = document.querySelector('footer')!;
         const nav = document.querySelector(navSelector)!;
+        const viewport = document.scrollingElement!;
         const reset = [...document.querySelectorAll('main button')].find(node => node.textContent?.trim() === 'مشاهده همه محصولات');
-        window.scrollTo(0, document.documentElement.scrollHeight);
+        window.scrollTo({ top: viewport.scrollHeight, behavior: 'instant' });
         await new Promise(resolve => requestAnimationFrame(resolve));
         const navBounds = nav.getBoundingClientRect();
         const footerControls = [...footer.querySelectorAll('a, button, input')].filter(node => node.getClientRects().length > 0);
@@ -205,12 +210,14 @@ for (const [route, width] of [
           navBottomOffset: innerHeight - navBounds.bottom,
           navHeight: navBounds.height,
           emptyButtonBottom: reset?.getBoundingClientRect().bottom,
+          bottomGap: viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop,
         };
       }, nav);
       assert.ok(bounds.navHeight >= 64);
       assert.ok(Math.abs(bounds.navBottomOffset) < 1);
       assert.ok(bounds.footerControlCount > 0);
-      assert.ok(bounds.footerLastControlBottom <= bounds.navTop);
+      assert.ok(bounds.bottomGap <= 1, `test did not scroll to the footer: ${JSON.stringify(bounds)}`);
+      assert.ok(bounds.footerLastControlBottom <= bounds.navTop, `footer is covered: ${JSON.stringify(bounds)}`);
       if (route.includes('missing')) {
         assert.ok(bounds.emptyButtonBottom != null && bounds.emptyButtonBottom < bounds.navTop);
       }

@@ -30,16 +30,21 @@ test('paid cancellation shows pending and unknown refunds on response and reload
   let cancellations = 0; let cancelled = false; let refundStatus = 'pending';
   const refund = () => ({ status: refundStatus, currency: 'TOMAN', amountToman: 10000000, pendingToman: refundStatus === 'pending' ? 10000000 : 0, succeededToman: 0, unknownToman: refundStatus === 'unknown' ? 10000000 : 0, failedToman: 0, destination: 'original_payment', needsReview: refundStatus === 'unknown' });
   const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
     res.setHeader('Content-Type', 'application/json');
-    if (req.url === '/api/v1/orders') res.end(JSON.stringify([{ id: 'paid-order', orderNumber: 'PAID-10M', storeId: 'central', storeName: 'central', totalAmount: 10000000, payableAmount: 10000000, discountAmount: 0, status: cancelled ? 'cancelled' : 'processing', paymentStatus: 'paid', items: [], createdAt: '2026-11-15', refund: cancelled ? refund() : undefined }]));
-    else if (req.url === '/api/v1/returns') res.end('[]');
-    else if (req.url?.endsWith('/cancel')) { cancellations++; if (cancellations === 1) { res.statusCode = 409; res.end('{"error":"dispatched child rejects cancellation"}'); } else { cancelled = true; res.end(JSON.stringify({ success: true, orderId: 'paid-order', status: 'cancelled', refund: refund() })); } }
+    if (url.pathname === '/api/v1/orders') {
+      const scoped = url.searchParams.get('storeId') === 'central';
+      const orders = scoped ? [{ id: 'paid-order', orderNumber: 'PAID-10M', storeId: 'central', storeName: 'central', totalAmount: 10000000, payableAmount: 10000000, discountAmount: 0, status: cancelled ? 'cancelled' : 'processing', paymentStatus: 'paid', items: [], createdAt: '2026-11-15', refund: cancelled ? refund() : undefined }] : [];
+      res.end(JSON.stringify({ orders, hasMore: false }));
+    }
+    else if (url.pathname === '/api/v1/returns') res.end(JSON.stringify({ returns: [], hasMore: false }));
+    else if (url.pathname.endsWith('/cancel')) { cancellations++; if (cancellations === 1) { res.statusCode = 409; res.end('{"error":"dispatched child rejects cancellation"}'); } else { cancelled = true; res.end(JSON.stringify({ success: true, orderId: 'paid-order', status: 'cancelled', refund: refund() })); } }
     else { res.setHeader('Content-Type', 'text/html'); res.end('<div id="notice"></div><div id="root"></div><script>' + bundle.outputFiles[0].text + '</script>'); }
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); const address = server.address(); assert.ok(address && typeof address === 'object');
   const browser = await puppeteer.launch({
     headless: true, executablePath: process.env.CHROME_PATH, pipe: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', `--explicitly-allowed-ports=${address.port}`],
   }).catch(async e => { await new Promise<void>(resolve => server.close(() => resolve())); throw e; });
   try {
     const page = await browser.newPage(); await page.goto(`http://127.0.0.1:${address.port}/refund-fixture`); await page.waitForFunction(() => document.body.innerText.includes('PAID-10M'));

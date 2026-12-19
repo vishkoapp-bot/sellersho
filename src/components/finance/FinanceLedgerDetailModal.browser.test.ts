@@ -51,7 +51,7 @@ test('ledger loads the next cursor page and can open an earlier date window', { 
   const address = server.address();
   assert.ok(address && typeof address === 'object');
   const browser = await puppeteer.launch({
-    headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    headless: true, pipe: true, args: ['--no-sandbox', '--disable-setuid-sandbox'],
     ...(process.platform === 'win32' ? { channel: 'chrome' as const } : {}),
   }).catch(async error => {
     await new Promise<void>(resolve => server.close(() => resolve()));
@@ -59,13 +59,16 @@ test('ledger loads the next cursor page and can open an earlier date window', { 
   });
   try {
     const page = await browser.newPage();
-    await page.goto(`http://127.0.0.1:${address.port}/ledger-fixture`);
+    await page.emulateTimezone('America/New_York');
+    await page.goto(`http://127.0.0.1:${address.port}/ledger-fixture`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.body.textContent?.includes('initial ledger entry'));
     const text = await page.$eval('body', body => body.textContent ?? '');
     assert.match(text, /اسناد ۳۱ روز اخیر/);
     assert.match(text, /100 سند نمایش داده شده/);
     assert.match(requests[0].get('dateFrom') ?? '', /^\d{4}-\d{2}-\d{2}$/);
     assert.equal(requests[0].get('limit'), '100');
+    const reportDate = new Date(requests[0].get('dateFrom')!).toLocaleDateString('fa-IR', { timeZone: 'UTC' });
+    assert.ok(text.includes(`تاریخ: ${reportDate}`), 'each document date is shown in the same UTC day as the report');
     const click = (name: string) => page.evaluate(label => {
       const button = Array.from(document.querySelectorAll('button')).find(element => element.textContent?.trim() === label);
       if (!button) throw new Error('Button not found');

@@ -9,6 +9,7 @@ const stages = [
 
 const states: Record<string, { completed: number; text: string }> = {
   pending: { completed: 1, text: 'در انتظار پرداخت' },
+  payment_failed: { completed: 1, text: 'پرداخت ناموفق' },
   processing: { completed: 1, text: 'در حال آماده‌سازی' },
   picking: { completed: 1, text: 'در حال آماده‌سازی' },
   picked: { completed: 1, text: 'در حال آماده‌سازی' },

@@ -10,7 +10,10 @@ import (
 )
 
 var ErrPaymentExpired = errors.New("payment window has expired or order was cancelled")
+var ErrPaymentAttemptClosed = errors.New("payment attempt is closed")
 var ErrQCResponseExpired = errors.New("مهلت ۴۸ساعته پاسخ به مغایرت تمام شده؛ پرونده برای بررسی مدیر ارجاع شده است")
+
+const unpaidOrderEligibility = `o.payment_status IN ('pending','failed') AND o.status IN ('pending','processing') AND NOT o.inventory_captured`
 
 type ExpiredOrder struct {
 	ID             string
@@ -23,11 +26,33 @@ func (r *OrderRepository) PaymentDeadline(ctx context.Context, id string) *sql.R
 	return r.db.QueryRowContext(ctx, `SELECT payment_expires_at FROM orders WHERE id=$1`, id)
 }
 
+func (r *OrderRepository) OrderPaymentOpen(ctx context.Context, id string) (bool, error) {
+	var open, failed bool
+	err := r.db.QueryRowContext(ctx, `
+		SELECT (payment_status='pending' AND status IN ('pending','processing') AND NOT inventory_captured
+		        AND payment_expires_at>clock_timestamp()) IS TRUE, payment_status='failed'
+		FROM orders WHERE id=$1
+	`, id).Scan(&open, &failed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if failed {
+		return false, ErrPaymentAttemptClosed
+	}
+	return open, nil
+}
+
 // Each order is one transaction: acquiring a later order's account after an
 // earlier order's products would invert the global financial lock prefix.
 // Committed results are returned even if a later order fails, for Redis cleanup.
 func (r *OrderRepository) ExpireUnpaidOrders(ctx context.Context) ([]ExpiredOrder, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT id FROM orders WHERE NOT EXISTS(SELECT 1 FROM background_job_candidate_retry b WHERE b.job='unpaid-order-expiry' AND b.candidate=orders.id AND b.next_retry_at>clock_timestamp()) AND NOT EXISTS(SELECT 1 FROM order_expiry_review_state e WHERE e.order_id=orders.id AND e.next_retry_at>clock_timestamp()) AND payment_status='pending' AND status IN ('pending','processing') AND NOT inventory_captured AND payment_expires_at<=NOW() ORDER BY payment_expires_at,id COLLATE "C" LIMIT 200`)
+	rows, err := r.db.QueryContext(ctx, `SELECT o.id FROM orders o WHERE `+unpaidOrderEligibility+` AND o.payment_expires_at<=NOW()
+		AND NOT EXISTS(SELECT 1 FROM background_job_candidate_retry b WHERE b.job='unpaid-order-expiry' AND b.candidate=o.id AND b.next_retry_at>clock_timestamp())
+		AND NOT EXISTS(SELECT 1 FROM order_expiry_review_state e WHERE e.order_id=o.id AND e.next_retry_at>clock_timestamp())
+		ORDER BY o.payment_expires_at,o.id COLLATE "C" LIMIT 200`)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +156,8 @@ func (r *OrderRepository) expireUnpaidOrder(ctx context.Context, id string) (*Ex
 	}
 	defer tx.Rollback()
 	var o ExpiredOrder
-	err = tx.QueryRowContext(ctx, `SELECT id,COALESCE(customer_user_id::text,''),order_number FROM orders WHERE id=$1 AND payment_status='pending' AND status IN ('pending','processing') AND NOT inventory_captured AND payment_expires_at<=NOW() FOR UPDATE SKIP LOCKED`, id).Scan(&o.ID, &o.CustomerUserID, &o.OrderNumber)
+	err = tx.QueryRowContext(ctx, `SELECT o.id,COALESCE(o.customer_user_id::text,''),o.order_number FROM orders o
+		WHERE o.id=$1 AND `+unpaidOrderEligibility+` AND o.payment_expires_at<=NOW() FOR UPDATE SKIP LOCKED`, id).Scan(&o.ID, &o.CustomerUserID, &o.OrderNumber)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -144,20 +170,7 @@ func (r *OrderRepository) expireUnpaidOrder(ctx context.Context, id string) (*Ex
 	if err = assertOrderCancellationAllowedTx(ctx, tx, id); err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT product_id, COALESCE(variant_id::text,'') FROM order_items WHERE order_id=$1`, id)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var p, v string
-		if err = rows.Scan(&p, &v); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		o.Products = append(o.Products, InventoryHoldRef{ProductID: p, VariantID: v})
-	}
-	err = rows.Err()
-	rows.Close()
+	o.Products, err = orderInventoryHoldRefs(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +186,7 @@ func (r *OrderRepository) expireUnpaidOrder(ctx context.Context, id string) (*Ex
 	if err = ensureCancellationRefundsTx(ctx, tx, id, "system:payment-expiry"); err != nil {
 		return nil, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE supplier_shipments SET status='cancelled',updated_at=NOW() WHERE order_id=$1 AND status IN ('pending','processing')`, id); err != nil {
+	if err = cancelUnsentSupplierShipmentsTx(ctx, tx, id); err != nil {
 		return nil, err
 	}
 	var confirmed bool
@@ -189,6 +202,29 @@ func (r *OrderRepository) expireUnpaidOrder(ctx context.Context, id string) (*Ex
 		notifyExpiredOrder(ctx, r.db, o.ID, o.OrderNumber, o.CustomerUserID)
 	}
 	return &o, nil
+}
+
+func (r *OrderRepository) OrderInventoryHoldRefs(ctx context.Context, id string) ([]InventoryHoldRef, error) {
+	return orderInventoryHoldRefs(ctx, r.db, id)
+}
+
+func orderInventoryHoldRefs(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, id string) ([]InventoryHoldRef, error) {
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT product_id, COALESCE(variant_id::text,'') FROM order_items WHERE order_id=$1`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var refs []InventoryHoldRef
+	for rows.Next() {
+		var ref InventoryHoldRef
+		if err := rows.Scan(&ref.ProductID, &ref.VariantID); err != nil {
+			return nil, err
+		}
+		refs = append(refs, ref)
+	}
+	return refs, rows.Err()
 }
 
 // Expiry escalates for human review; silence never accepts a shortage or
@@ -316,4 +352,24 @@ func CleanupExpiredAds(ctx context.Context, db *sql.DB) (int64, error) {
 		}
 	}
 	return total, nil
+}
+
+const (
+	ViewDedupeCleanupJob     = "view-dedupe-cleanup"
+	ViewDedupeCleanupPeriod  = 15 * time.Minute
+	ViewDedupeCleanupTimeout = 3 * time.Second
+)
+
+func CleanupExpiredViewTokens(ctx context.Context, db *sql.DB) (int64, error) {
+	result, err := db.ExecContext(ctx, `
+		WITH expired AS (
+			SELECT ctid FROM view_dedupe_daily
+			WHERE day < (NOW() AT TIME ZONE 'Asia/Tehran')::date - 2
+			ORDER BY day LIMIT 10000 FOR UPDATE SKIP LOCKED
+		)
+		DELETE FROM view_dedupe_daily v USING expired e WHERE v.ctid = e.ctid`)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

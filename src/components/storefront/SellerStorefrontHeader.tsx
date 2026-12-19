@@ -2,20 +2,16 @@ import React, { useState, useEffect } from 'react';
 import type { Product } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { ShoppingCart, Search, Store, Heart, User, Bell, Menu, X, ShoppingBag } from 'lucide-react';
-import { resolveTemplateConfig, sectionEnabled, orderedEnabledSections, templateCustom, storefrontProducts } from './templates/templateTypes';
+import { resolveTemplateConfig, orderedEnabledSections, templateCustom, storefrontProducts } from './templates/templateTypes';
 import { groupProductsByCategory } from './templates/StoreSections';
+import { publicStoreText, storeDisplayName, storeLogo } from './templates/templateContent';
+import { resolveTemplateAccent } from './templates/TemplateRegistry';
 import './templates/fashion.css';
 import { NotificationDrawer } from '../common/NotificationDrawer';
 import { pathForView } from '../../utils/routing';
 import { followStoreLink } from '../../utils/followStoreLink';
 import { StorefrontSearch } from './StorefrontSearch';
-
-const TEMPLATE_ACCENTS: Record<string, string> = {
-  'tpl-electronic-1': '#f97847',
-  'tpl-fashion-1': '#793f3c',
-  'tpl-digikala-1': '#ef4056',
-  'tpl-modern-1': '#0D7377',
-};
+import { StorefrontAnnouncement } from './StorefrontAnnouncement';
 
 interface Props {
   onOpenSearch: () => void;
@@ -29,6 +25,7 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
   navigationProducts,
 }) => {
   const { currentStore, cartItemsCount, setIsCartOpen, setActiveView, toPersianDigits, customerUser, activeView, routeStoreSlug, products, categories, setIsTrackingModalOpen, setSelectedCategory, clearCatalogBrand, setSearchQuery } = useStore();
+  const logo = storeLogo(currentStore);
   const [logoFailed, setLogoFailed] = useState(false);
   const [fashionMenuOpen, setFashionMenuOpen] = useState(false);
   const fashionMenuId = React.useId();
@@ -36,18 +33,16 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
   useEffect(() => { setFashionMenuOpen(false); }, [currentStore.id]);
   // ISO-E: a failed logo for store A must not suppress store B's
   // valid logo (same component instance across SPA navigation).
-  useEffect(() => { setLogoFailed(false); }, [currentStore.id, currentStore.logo]);
+  useEffect(() => { setLogoFailed(false); }, [currentStore.id, logo]);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   // FIX 14: live's public store API strips templateConfig, so live's
   // observed storefronts all render the teal default icon (#0D7377),
   // not the staging per-store accent colours.
   const iconBg = '#0D7377';
-  const accent =
-    (currentStore.templateConfig as { accentColor?: string } | undefined)?.accentColor ||
-    TEMPLATE_ACCENTS[currentStore.templateId || ''] ||
-    '#0D7377';
-  const tagline = currentStore.shortDescription || currentStore.tagline || '';
-  const initial = (currentStore.name || '?').charAt(0);
+  const accent = resolveTemplateAccent(currentStore.templateId || 'tpl-modern-1', (currentStore.templateConfig as { accentColor?: string } | undefined)?.accentColor);
+  const tagline = publicStoreText(currentStore.tagline);
+  const name = storeDisplayName(currentStore);
+  const initial = name.charAt(0);
 
   // Brand click goes to THIS store's home (owner decision, Nov 5,
   // 2026 — reverses the Fix70 goToCentral escape to the central
@@ -70,14 +65,14 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
     setActiveView('seller_storefront', slug ? { storeSlug: slug } : {});
   };
 
-  const iconContent = currentStore.logo && !logoFailed ? (
+  const iconContent = logo && !logoFailed ? (
     <img
-      src={currentStore.logo}
-      alt={currentStore.name}
+      src={logo}
+      alt={name}
       className="w-full h-full object-cover"
       onError={() => setLogoFailed(true)}
     />
-  ) : currentStore.logo ? (
+  ) : logo ? (
     <span className="text-white font-black text-lg leading-none select-none">{initial}</span>
   ) : (
     <Store className="w-5 h-5" strokeWidth={1.5} />
@@ -137,27 +132,29 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
       });
     };
     return <>
-      {sectionEnabled(cfg, 'announcement') && custom.announcementText && <div className="fashion-announcement" data-storefront-theme={templateId} data-testid="store-announcement">
-        {custom.announcementLink ? <a href={custom.announcementLink} {...(/^https?:\/\//i.test(custom.announcementLink) ? { target: '_blank', rel: 'noreferrer' } : {})}>{custom.announcementText}</a> : custom.announcementText}
-      </div>}
-      <header className="fashion-header" data-storefront-theme={templateId} onKeyDown={event => {
-      if (event.key !== 'Escape' || !fashionMenuOpen) return;
-      setFashionMenuOpen(false);
-      fashionMenuButton.current?.focus();
-    }}>
+      <StorefrontAnnouncement templateId={templateId} config={cfg} />
+      <header className="fashion-header" data-storefront-theme={templateId}
+        onBlur={event => {
+          if (fashionMenuOpen && !event.currentTarget.contains(event.relatedTarget)) setFashionMenuOpen(false);
+        }}
+        onKeyDown={event => {
+          if (event.key !== 'Escape' || !fashionMenuOpen) return;
+          setFashionMenuOpen(false);
+          fashionMenuButton.current?.focus();
+        }}>
       <div className="fashion-header-row">
         <button ref={fashionMenuButton} type="button" className="fashion-icon-button fashion-mobile-toggle" onClick={() => setFashionMenuOpen(v => !v)} aria-label={fashionMenuOpen ? 'بستن منو' : 'باز کردن منو'} aria-expanded={fashionMenuOpen} aria-controls={fashionMenuId}>
           {fashionMenuOpen ? <X size={22} strokeWidth={1.5} /> : <Menu size={22} strokeWidth={1.5} />}
         </button>
-        <a href={homePath} className="fashion-wordmark" onClick={event => followStoreLink(event, goToStoreHome)} aria-label={`خانه ${currentStore.name}`}>
-          {currentStore.logo && !logoFailed && <img src={currentStore.logo} alt="" width={36} height={36} onError={() => setLogoFailed(true)} />}
-          <span>{currentStore.name}</span>
+        <a href={homePath} className="fashion-wordmark" onClick={event => followStoreLink(event, goToStoreHome)} aria-label={`خانه ${name}`}>
+          {logo && !logoFailed && <img src={logo} alt="" width={36} height={36} onError={() => setLogoFailed(true)} />}
+          <span>{name}</span>
         </a>
         <nav className="fashion-header-nav" aria-label="منوی فروشگاه">
           {hasCatalogue && <a href={homePath + '#products'} onClick={event => jump(event, 'products', 'all')}>همه کالاها</a>}
           {hasCatalogue && navItems.map(item => <a key={item.slug} href={homePath + '#products'} onClick={event => jump(event, 'products', item.slug)}>{item.title}</a>)}
           <button type="button" onClick={() => setIsTrackingModalOpen(true)}>پیگیری سفارش</button>
-          <a href={homePath + '#fashion-contact'} onClick={event => jump(event, 'fashion-contact')}>تماس با ما</a>
+          {sections.includes('about') && <a href={homePath + '#about'} onClick={event => jump(event, 'about')}>درباره فروشگاه</a>}
         </nav>
         <div className="fashion-header-actions">
           {hasCatalogue && <StorefrontSearch key={currentStore.id} homePath={homePath}
@@ -166,19 +163,25 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
           <a href={pathForView('customer_profile', { storeSlug })} onClick={accountLink('customer_profile')} className="fashion-icon-button fashion-desktop-action" aria-label="حساب کاربری"><User size={21} strokeWidth={1.5} aria-hidden="true" /></a>
           <button type="button" onClick={() => setIsNotifOpen(true)} className="fashion-icon-button fashion-extra-action" aria-label="اعلان‌ها"><Bell size={21} strokeWidth={1.5} aria-hidden="true" /></button>
           <button type="button" onClick={() => setIsCartOpen(true)} className="fashion-icon-button" aria-label="سبد خرید">
-            <ShoppingBag size={21} strokeWidth={1.5} />
-            {cartItemsCount > 0 && <span className="absolute top-0 right-0 min-w-4 h-4 bg-[#1c1c1a] text-white text-[9px] flex items-center justify-center rounded-full">{cartItemsCount > 99 ? '۹۹+' : toPersianDigits(cartItemsCount)}</span>}
+            <ShoppingBag size={21} strokeWidth={1.5} aria-hidden="true" />
+            {cartItemsCount > 0 && <span aria-hidden="true" className="absolute end-0 top-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--fashion-accent)] text-[10px] font-bold tabular-nums text-white">{cartItemsCount > 99 ? '۹۹+' : toPersianDigits(cartItemsCount)}</span>}
           </button>
         </div>
       </div>
       <nav id={fashionMenuId} hidden={!fashionMenuOpen} className="fashion-header-menu" aria-label="منوی موبایل">
-        {hasCatalogue && <a href={homePath + '#products'} onClick={event => jump(event, 'products', 'all')}>همه کالاها</a>}
-        {hasCatalogue && navItems.map(item => <a key={item.slug} href={homePath + '#products'} onClick={event => jump(event, 'products', item.slug)}>{item.title}</a>)}
-        <button type="button" onClick={() => { setFashionMenuOpen(false); setIsTrackingModalOpen(true); }}>پیگیری سفارش</button>
-        <button type="button" onClick={() => { setFashionMenuOpen(false); setIsNotifOpen(true); }}>اعلان‌ها</button>
-        <a href={homePath + '#fashion-contact'} onClick={event => jump(event, 'fashion-contact')}>تماس با ما</a>
-        <a href={pathForView('customer_wishlist', { storeSlug })} onClick={accountLink('customer_wishlist')}>علاقه‌مندی‌ها</a>
-        <a href={pathForView('customer_profile', { storeSlug })} onClick={accountLink('customer_profile')}>حساب کاربری</a>
+        {hasCatalogue && <div className="fashion-menu-group" role="group" aria-label="دسته‌های کالا">
+          <p aria-hidden="true">دسته‌های کالا</p>
+          <a href={homePath + '#products'} onClick={event => jump(event, 'products', 'all')}>همه کالاها</a>
+          {navItems.map(item => <a key={item.slug} href={homePath + '#products'} onClick={event => jump(event, 'products', item.slug)}>{item.title}</a>)}
+        </div>}
+        <div className="fashion-menu-group" role="group" aria-label="حساب و پشتیبانی">
+          <p aria-hidden="true">حساب و پشتیبانی</p>
+          <a href={pathForView('customer_profile', { storeSlug })} onClick={accountLink('customer_profile')}>حساب کاربری</a>
+          <button type="button" onClick={() => { setFashionMenuOpen(false); setIsTrackingModalOpen(true); }}>پیگیری سفارش</button>
+          <a href={pathForView('customer_wishlist', { storeSlug })} onClick={accountLink('customer_wishlist')}>علاقه‌مندی‌ها</a>
+          <button type="button" onClick={() => { setFashionMenuOpen(false); setIsNotifOpen(true); }}>اعلان‌ها</button>
+          {sections.includes('about') && <a href={homePath + '#about'} onClick={event => jump(event, 'about')}>درباره فروشگاه</a>}
+        </div>
       </nav>
     </header><NotificationDrawer storefrontTheme={templateId} isOpen={isNotifOpen} onClose={() => setIsNotifOpen(false)} /></>;
   }
@@ -190,7 +193,7 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
       style={{ backgroundColor: '#FAF8F4', borderColor: '#ECE4D6' }}
     >
       <div className="mx-auto w-full max-w-[1440px] px-4 md:px-6 lg:px-10 flex items-center justify-between py-2.5">
-        <div className="flex items-center gap-2.5 min-w-0 cursor-pointer" onClick={goToStoreHome} title={`خانه ${currentStore.name}`}>
+        <div className="flex items-center gap-2.5 min-w-0 cursor-pointer" onClick={goToStoreHome} title={`خانه ${name}`}>
           <div
             className="w-10 h-10 rounded-full flex items-center justify-center text-white font-black text-base shrink-0 shadow-sm overflow-hidden"
             style={{ backgroundColor: iconBg }}
@@ -199,7 +202,7 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
           </div>
           <div className="min-w-0">
             <h1 className="font-extrabold text-[15px] tracking-tight leading-tight truncate" style={{ color: '#1C1917' }}>
-              {currentStore.name}
+              {name}
             </h1>
             {tagline !== '' && (
               <span className="text-[10px] text-stone-400 mt-0.5 block line-clamp-1">{tagline}</span>

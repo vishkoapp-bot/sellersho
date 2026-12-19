@@ -427,21 +427,24 @@ func TestFIN006FrontierAdvancesPastUnresolvedHistory(t *testing.T) {
 	for i := 0; i < 101; i++ {
 		fin006KnownReceipt(t, db, f, wh, 1, time.Now().Add(-time.Second))
 	}
+	// This test counts a complete scan. Start at its first page even when
+	// another case left the shared fixture's cursor mid-scan.
+	var previousCursor string
+	var previousPending bool
+	if err := db.QueryRow(`SELECT last_receipt_id,cycle_pending FROM warehouse_storage_assessment_cursor WHERE id=1`).Scan(&previousCursor, &previousPending); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := db.Exec(`UPDATE warehouse_storage_assessment_cursor SET last_receipt_id=$1,cycle_pending=$2 WHERE id=1`, previousCursor, previousPending); err != nil {
+			t.Errorf("restore storage assessment cursor: %v", err)
+		}
+	})
+	opsExec(t, db, `UPDATE warehouse_storage_assessment_cursor SET last_receipt_id='',cycle_pending=FALSE WHERE id=1`)
 	var total int64
 	var examined int
 	repo := NewSupplierRepository(db)
-	// TEST-02 round 5 (revised after the r5b full run): in a shared
-	// DB the backlog (earlier tests' lots plus this test's 102) is
-	// larger than a few bounded passes can drain, and the global
-	// cursor may sit past this test's old lot when the test starts,
-	// so a fixed small loop can finish a cycle WITHOUT ever
-	// examining the old lot (r5b: 10 runs, total charged 0, own
-	// amount 0). Loop (bounded, up to 30 passes) until BOTH the
-	// old lot is charged AND a pass reports the cycle complete.
-	// The per-pass invariants (bounded discovery, unresolved-sample
-	// reporting) still hold every pass; the exact skipped count is
-	// relaxed (earlier tests' lots share the window, so it need not
-	// be exactly this test's 100).
+	// The shared backlog can span multiple bounded pages. Stop after the old
+	// lot is charged and the frontier confirms completion in the same pass.
 	charged := false
 	for i := 0; i < 30; i++ {
 		r, err := repo.RunStorageFeeAssessment(context.Background())

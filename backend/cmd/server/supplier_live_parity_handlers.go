@@ -6,15 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/domain"
 	"github.com/drup/platform/internal/pricing"
 	"github.com/drup/platform/internal/repository"
 	"github.com/drup/platform/internal/tapin"
-	"time"
 )
 
 // Live-parity supplier handlers (Team 06, Phase 2; MASTER-AUDIT D11/D12/D15).
@@ -217,11 +219,8 @@ func (h *SupplierHandlers) HandleDeleteTapinSettings(w http.ResponseWriter, r *h
 }
 
 // GET /api/v1/supplier/tapin/boxes (D11, gaps 1-3).
-// Tapin's API has NO boxes endpoint (verified against Tapin's
-// official Tipax guide — the capture in ~/workspace/tapin-spec), so
-// the box catalogue is platform-managed (tapin_boxes, migration
-// 202611050008): this returns the active catalogue plus the
-// platform default box id the client pre-selects.
+// Returns the active platform catalogue (tapin_boxes) and its default ID
+// for use in the local packing selection attached to Tipax shipments.
 func (h *SupplierHandlers) HandleTapinBoxes(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if _, ok := supplierLiveParitySupplierID(w, r, h); !ok {
@@ -243,23 +242,69 @@ func (h *SupplierHandlers) HandleTapinBoxes(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// POST /api/v1/supplier/tapin/test (D11, gaps 1-3).
-// Envelope-aware connectivity test: the stored token + shop id are
-// sent to Tapin's Tipax options method (the shop id in the BODY —
-// an empty body is answered 338 "no shop selected", live-verified)
-// through internal/tapin, and the verdict reads the ENVELOPE, not
-// the HTTP status class (Tapin wraps business failures in HTTP 200;
-// the old status-class test called a dead token "connected").
-// Verdicts (live-verified codes, 2026-11-05):
-//   - envelope success (20/21): connected, Tipax service active.
-//   - 30129: token + shop are VALID but the Tipax service is not
-//     activated for this shop (activation is a Tapin support ticket)
-//     -> ok:true with serviceActive:false, upstream message shown.
-//   - 332 (token not found) and every other envelope failure:
-//     ok:false with the upstream Persian message verbatim.
-//   - transport failure: 502, unreachable.
-//
-// The token and shop id never appear in any response or log line.
+// GET /api/v1/supplier/tapin/post-boxes.
+// Post packing-box ids are owned by Tapin and are not interchangeable with
+// the platform's local/Tipax catalogue. Keep this provider read separate so
+// the supplier never selects a local id that the Post contract does not know.
+func (h *SupplierHandlers) HandleTapinPostBoxes(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+	supplierID, ok := supplierLiveParitySupplierID(w, r, h)
+	if !ok {
+		return
+	}
+	if h.tapinRepo == nil {
+		supplierLiveParityStub(w, r, "U07/U63", "Tapin repository not wired; Post box catalogue unavailable.")
+		return
+	}
+	creds, err := h.tapinRepo.GetSupplierCredentials(r.Context(), supplierID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if !creds.Connected() {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "اتصال تاپین تنظیم نشده است. ابتدا شناسهٔ فروشگاه و توکن را ذخیره کنید.",
+		})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	boxes, err := newTapinClient().PostPackingBoxes(ctx, creds.Token, creds.ShopID)
+	if writeDependencyOverload(w, err) {
+		return
+	}
+	if err != nil {
+		response := map[string]any{"error": "دریافت فهرست جعبه‌های پست تاپین انجام نشد."}
+		var providerErr *tapin.UpstreamError
+		if errors.As(err, &providerErr) {
+			response["providerCode"] = providerErr.Status
+		}
+		t01WriteJSON(w, http.StatusBadGateway, response)
+		return
+	}
+	defaultID := h.tapinRepo.DefaultBoxID(r.Context())
+	defaultMatches := ""
+	out := make([]map[string]any, 0, len(boxes))
+	for i, box := range boxes {
+		id := strconv.Itoa(box.ID)
+		if id == defaultID {
+			defaultMatches = id
+		}
+		out = append(out, map[string]any{
+			"id": id, "title": box.Title,
+			"lengthCm": box.LengthCm, "widthCm": box.WidthCm, "heightCm": box.HeightCm,
+			"isActive": true, "sort": i,
+		})
+	}
+	t01WriteJSON(w, http.StatusOK, map[string]any{"success": true, "boxes": out, "defaultBoxId": defaultMatches})
+}
+
+// POST /api/v1/supplier/tapin/test checks saved credentials against Tipax
+// options by default, or reads the Post box catalogue for service "post".
 func (h *SupplierHandlers) HandleTapinTest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if r.Method != http.MethodPost {
@@ -268,6 +313,29 @@ func (h *SupplierHandlers) HandleTapinTest(w http.ResponseWriter, r *http.Reques
 	}
 	supplierID, ok := supplierLiveParitySupplierID(w, r, h)
 	if !ok {
+		return
+	}
+	var input struct {
+		Service string `json:"service"`
+	}
+	if r.Body != nil {
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		if err := decoder.Decode(&input); err != io.EOF &&
+			(err != nil || decoder.Decode(&struct{}{}) != io.EOF) {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]any{
+				"ok": false, "error": "درخواست بررسی تاپین معتبر نیست.",
+			})
+			return
+		}
+	}
+	service := input.Service
+	if service == "" {
+		service = "tipax"
+	}
+	if service != "tipax" && service != "post" {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]any{
+			"ok": false, "error": "نوع بررسی تاپین معتبر نیست.",
+		})
 		return
 	}
 	sup, err := h.supplierRepo.GetSupplierByID(r.Context(), supplierID)
@@ -293,35 +361,57 @@ func (h *SupplierHandlers) HandleTapinTest(w http.ResponseWriter, r *http.Reques
 		})
 		return
 	}
-	callErr := newTapinClient().Options(r.Context(), token, shopID)
+	client := newTapinClient()
+	var callErr error
+	if service == "post" {
+		probeCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		_, callErr = client.PostPackingBoxes(probeCtx, token, shopID)
+	} else {
+		callErr = client.Options(r.Context(), token, shopID)
+	}
 	if writeDependencyOverload(w, callErr) {
 		return
 	}
 	if callErr == nil {
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":            true,
-			"serviceActive": true,
-			"message":       "اتصال به تاپین برقرار است و سرویس تیپاکس برای فروشگاه شما فعال است.",
-		})
+		result := map[string]any{"ok": true, "service": service}
+		if service == "post" {
+			result["message"] = "دسترسی به فهرست بسته‌های پستی برای این فروشگاه تأیید شد."
+		} else {
+			result["serviceActive"] = true
+			result["message"] = "اتصال به تاپین برقرار است و سرویس تیپاکس برای فروشگاه شما فعال است."
+		}
+		json.NewEncoder(w).Encode(result)
 		return
 	}
 	var ue *tapin.UpstreamError
 	if errors.As(callErr, &ue) {
-		if ue.Status == tapin.StatusServiceNotActivated {
-			// Credentials proven valid; only the Tipax activation is
-			// missing on Tapin's side.
-			json.NewEncoder(w).Encode(map[string]interface{}{
+		if service == "tipax" && ue.Status == tapin.StatusServiceNotActivated {
+			json.NewEncoder(w).Encode(map[string]any{
 				"ok":            true,
+				"service":       service,
 				"serviceActive": false,
-				"message":       ue.Message,
+				"providerCode":  ue.Status,
+				"message":       "فروشگاه دسترسی استفاده از این سرویس را ندارد. فعال‌سازی تیپاکس را از پشتیبانی تاپین پیگیری کنید.",
 			})
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		// Provider text can include request credentials. Keep only the code.
+		message := "تاپین دسترسی به سرویس انتخاب‌شده را تأیید نکرد."
+		switch ue.Status {
+		case tapin.StatusTokenNotFound:
+			message = "توکن مورد نظر یافت نشد."
+		case 337:
+			message = "تاپین مجوز دسترسی به این سرویس را نداده است."
+		case tapin.StatusNoShopSelected:
+			message = "تاپین فروشگاه فعالی برای این شناسه پیدا نکرد."
+		}
+		json.NewEncoder(w).Encode(map[string]any{
 			"ok":           false,
+			"service":      service,
 			"providerCode": ue.Status,
-			"error":        ue.Message,
-			"message":      ue.Message,
+			"error":        message,
+			"message":      message,
 		})
 		return
 	}
@@ -667,11 +757,18 @@ func (h *SupplierHandlers) HandleSupplierPriceIncreaseExceptionTicket(w http.Res
 	json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "ticketId": ticketID})
 }
 
-// GET /api/v1/supplier/stock-share (D12, stub).
-// TODO (U07): no stock-share table, column, or body shape exists in
-// source; a share percentage or quantity is not guessed.
+// GET /api/v1/supplier/stock-share returns the same totals as the inventory snapshot.
 func (h *SupplierHandlers) HandleGetSupplierStockShare(w http.ResponseWriter, r *http.Request) {
-	supplierLiveParityStub(w, r, "U07", "No stock-share data source exists in source; not guessed.")
+	supplierID, ok := supplierLiveParitySupplierID(w, r, h)
+	if !ok {
+		return
+	}
+	locations, err := h.supplierRepo.GetSupplierInventory(r.Context(), supplierID)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	t01WriteJSON(w, http.StatusOK, repository.SummarizeSupplierStock(locations))
 }
 
 // GET /api/v1/supplier/customer-returns (D12).
@@ -926,31 +1023,6 @@ func (h *SupplierHandlers) HandleGetProductVariants(w http.ResponseWriter, r *ht
 
 // FIX 47 — live gallery modal (Ll) + variants modal (Fl) handlers.
 // Gallery cap is live's ft=8; the first image (sort_order 0) is the cover.
-// Upload validation mirrors HandleProductImageUpload (extension whitelist,
-// 5MB per file, magic bytes) and returns live's client-side strings so
-// toasts match whether the check fires client- or server-side.
-func fix47ImageExt(buf []byte, filename string) (string, bool) {
-	ext := ""
-	if i := strings.LastIndex(filename, "."); i >= 0 {
-		ext = strings.ToLower(filename[i:])
-	}
-	switch ext {
-	case ".jpg", ".jpeg":
-		if len(buf) >= 3 && buf[0] == 0xFF && buf[1] == 0xD8 && buf[2] == 0xFF {
-			return ".jpg", true
-		}
-	case ".png":
-		if len(buf) >= 8 && buf[0] == 0x89 && buf[1] == 0x50 && buf[2] == 0x4E && buf[3] == 0x47 {
-			return ".png", true
-		}
-	case ".webp":
-		if len(buf) >= 12 && string(buf[0:4]) == "RIFF" && string(buf[8:12]) == "WEBP" {
-			return ".webp", true
-		}
-	}
-	return "", false
-}
-
 // GET /api/v1/supplier/products/{id}/images
 func (h *SupplierHandlers) HandleGetProductImages(w http.ResponseWriter, r *http.Request, productID string) {
 	supplierID, ok := supplierLiveParitySupplierID(w, r, h)
@@ -1045,7 +1117,7 @@ func (h *SupplierHandlers) HandleReorderProductImages(w http.ResponseWriter, r *
 
 // P0 variant images (2026-11-13): mirrors the product gallery handlers
 // above, scoped to product_variant_images (cap 4/variant). Same upload
-// validation: 5 MB/file, magic bytes via fix47ImageExt, UUID filenames.
+// validation: 5 MB/file, decode and convert to WebP, UUID filenames.
 
 // GET /api/v1/supplier/products/{id}/variants/{vid}/images
 func (h *SupplierHandlers) HandleGetVariantImages(w http.ResponseWriter, r *http.Request, productID, variantID string) {
@@ -1405,7 +1477,7 @@ func (h *SupplierHandlers) HandleCreateProductVariantsBulk(w http.ResponseWriter
 			http.Error(w, `{"error":"invalid SKU"}`, 400)
 			return
 		}
-		if err := json.Unmarshal(raw, &fields); err != nil {
+		if err := json.Unmarshal(raw, &fields); err != nil || !validProposalMedia(fields) {
 			http.Error(w, `{"error":"invalid SKU"}`, 400)
 			return
 		}
@@ -1667,6 +1739,10 @@ func (h *SupplierHandlers) HandleResubmitCatalogReview(w http.ResponseWriter, r 
 	}
 	if len(body.Data) == 0 {
 		http.Error(w, `{"error":"حداقل یک فیلد ردشده را اصلاح کنید تا ارسال مجدد انجام شود."}`, http.StatusBadRequest)
+		return
+	}
+	if !validProposalMedia(body.Data) {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "فقط تصویر بارگذاری‌شده را برای اصلاح کالا انتخاب کنید."})
 		return
 	}
 	if err := h.supplierRepo.ResubmitCatalogReview(r.Context(), supplierID, proposalID, body.Data); err != nil {

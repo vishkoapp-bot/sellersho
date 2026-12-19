@@ -337,7 +337,7 @@ func handleVerifyOTP(
 	if supplierRepo != nil {
 		supplierUser, supplierErr := supplierRepo.FindUserByMobile(ctx, mobile)
 		if supplierErr != nil {
-			http.Error(w, supplierErr.Error(), http.StatusInternalServerError)
+			writeInternalError(w, supplierErr)
 			return
 		}
 		if supplierUser != nil {

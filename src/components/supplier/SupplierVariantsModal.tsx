@@ -6,14 +6,58 @@ import { supplierApi, SupplierPriceIncreaseDto } from '../../services/supplierAp
 import { formatPrice, toPersianDigits } from '../../utils/formatters';
 import { extractSpncxErrorCode } from '../../services/spncxAdminApi';
 import type { UnitLabelListResponse } from '../../services/unitsApi';
+import { renderGenericCode128Svg } from '../../vendor/code128';
+import { LABEL_SPECS, normalizeLabelBrand } from '../../utils/labelSpecs';
+import { encodeQrMatrix } from '../seller/SellerLinksTab';
 import { X, Plus, Trash2, Printer, Loader2, Tag } from 'lucide-react';
 
 // Live variants modal (Fl) + cart-limits editor (Ul) + label print
-// preview (Ol). QR images are NOT rendered: no QR library exists in the
-// pinned node_modules (same known gap as Fix 46's carton print); the
-// sheet still shows SPN/SPNC/qr_payload text and stock.
+// preview (Ol). Variant labels are distinct from serialized unit labels:
+// their QR and Code128 encode the SPNC (the variant), never a stock unit.
 const MAX_BULK = 24;
 const ATTR_KEYS = ['رنگ', 'سایز'];
+
+function VariantQrCode({ value }: { value: string }) {
+  const matrix = encodeQrMatrix(value);
+  const size = matrix.length;
+  const path = matrix.flatMap((row, y) => row.map((dark, x) => (dark ? `M${x},${y}h1v1h-1z` : ''))).join('');
+  return (
+    <svg className="variant-print-label__qr shrink-0 bg-white p-px" data-variant-qr={value}
+      viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`کد QR تنوع ${value}`}>
+      <title>{`کد QR تنوع ${value}`}</title>
+      <path d={path} fill="black" />
+    </svg>
+  );
+}
+
+function VariantPrintLabel({ spn, productTitle, label, brandName, brandLogo }: { spn: string; productTitle: string; label: { spnc: string; variant_name?: string; qr_payload?: string }; brandName?: string; brandLogo?: string }) {
+  // A variant QR must resolve to the same SPNC shown in human text and Code128.
+  // Ignore old payloads that may have contained a presentation-only value.
+  const qrPayload = label.spnc;
+  const brand = normalizeLabelBrand({ name: brandName, logoUrl: brandLogo });
+  let barcode = '';
+  try { barcode = renderGenericCode128Svg(label.spnc, { heightPx: 34 }); } catch { /* the human-readable SPNC remains printable */ }
+  return (
+    <article data-label-kind="variant" data-variant-spnc={label.spnc}
+      className="variant-print-label box-border border border-slate-200 bg-white p-0 text-center"
+      style={{ width: `${LABEL_SPECS.unit.widthMm}mm`, height: `${LABEL_SPECS.unit.heightMm}mm` }}>
+      <div className="variant-print-label__header flex items-start gap-1.5 text-right">
+        <VariantQrCode value={qrPayload} />
+        <div className="min-w-0 flex-1">
+          {(brand.logoUrl || brand.name) && <div className="flex items-center gap-0.5 text-[7px] leading-3 text-slate-500">
+            {brand.logoUrl && <img src={brand.logoUrl} alt="" className="size-2.5 object-contain" />}
+            {brand.name && <span className="truncate">{brand.name}</span>}
+          </div>}
+          <p className="text-[7px] font-bold leading-3 text-slate-500">کد محصول: <bdi dir="ltr">{spn}</bdi></p>
+          <h3 className="line-clamp-2 break-words text-[8px] font-extrabold leading-[10px] text-slate-900">{productTitle}</h3>
+          {label.variant_name && <p className="truncate text-[7px] font-bold leading-3 text-slate-600">{label.variant_name}</p>}
+        </div>
+      </div>
+      <p className="variant-print-label__code font-mono text-[9px] font-black tracking-[0.1em] text-slate-900" dir="ltr">{label.spnc}</p>
+      {barcode && <div className="variant-label-barcode" dir="ltr" role="img" aria-label={`بارکد ${label.spnc}`} dangerouslySetInnerHTML={{ __html: barcode }} />}
+    </article>
+  );
+}
 
 interface VariantRow {
   id: string;
@@ -274,11 +318,10 @@ const LabelPrintPreview: React.FC<{
   spn: string;
   productTitle: string;
   labels: any[];
-  stockBySpnc: Record<string, number>;
   onClose: () => void;
   initialMode?: 'unit' | 'variant';
-}> = ({ productId, variants, spn, productTitle, labels, stockBySpnc, onClose, initialMode }) => {
-  const { toPersianDigits } = useStore();
+}> = ({ productId, variants, spn, productTitle, labels, onClose, initialMode }) => {
+  const { toPersianDigits, supplierSession } = useStore();
   const [mode, setMode] = useState<'loading' | 'variant' | 'unit'>(initialMode ?? 'loading');
   const applyAvailability = useCallback((available: boolean) => {
     setMode(previous => previous === 'loading' ? (available ? 'unit' : 'variant') : previous);
@@ -304,29 +347,13 @@ const LabelPrintPreview: React.FC<{
         <button type="button" aria-pressed={mode === 'unit'} onClick={() => setMode('unit')}>برچسب واحد</button>
       </div>
       {mode !== 'variant' && <SupplierUnitPrint productId={productId} variants={variants} onInitialAvailability={applyAvailability} />}
-      {mode === 'variant' && <div className="p-4 flex flex-col items-center gap-4">
+      {mode === 'variant' && <div className="variant-label-print-sheet p-4 flex flex-col items-center gap-4">
         {labels.length === 0 && (
           <div className="bg-white rounded-2xl p-8 text-center text-xs text-slate-500">برچسبی برای چاپ وجود ندارد.</div>
         )}
-        {labels.map((label: any) => (
-          <div key={label.spnc} className="bg-white rounded-2xl border-2 border-slate-200 shadow-md p-4 w-full max-w-[340px] space-y-2.5">
-            <div className="text-center pb-2 border-b-2 border-brand/20">
-              <span className="text-[10px] font-bold text-brand-deep block">کد محصول (SPN)</span>
-              <span className="font-mono text-lg font-black text-brand-deep tracking-wider" dir="ltr">{spn}</span>
-            </div>
-            <div className="text-center">
-              <h3 className="text-sm font-extrabold text-slate-900 leading-relaxed">{productTitle}</h3>
-              {label.variant_name && <p className="text-xs font-bold text-slate-500 mt-0.5">{label.variant_name}</p>}
-            </div>
-            <div className="text-center bg-slate-50 rounded-xl py-2">
-              <span className="text-[10px] font-bold text-slate-400 block mb-0.5">کد تنوع (SPNC)</span>
-              <span className="font-mono text-xl font-black text-slate-900 tracking-widest" dir="ltr">{label.spnc}</span>
-            </div>
-            <p className="text-center text-[9px] text-slate-400 font-mono break-all" dir="ltr">{label.qr_payload}</p>
-            {typeof stockBySpnc[label.spnc] === 'number' && (
-              <p className="text-center text-[11px] font-bold text-slate-600">موجودی ثبت‌شده: {toPersianDigits(stockBySpnc[label.spnc])} عدد</p>
-            )}
-          </div>
+        {labels.map((label: { spnc: string; variant_name?: string; qr_payload?: string }) => (
+          <VariantPrintLabel key={label.spnc} spn={spn} productTitle={productTitle} label={label}
+            brandName={supplierSession?.companyName} brandLogo={supplierSession?.logoUrl} />
         ))}
       </div>}
     </div>
@@ -657,10 +684,6 @@ export const SupplierVariantsModal: React.FC<{
   };
 
   const inputCls = 'rounded-xl border border-slate-200 p-2.5 text-xs bg-white focus:border-brand-deep outline-none';
-  const stockBySpnc = variants.reduce<Record<string, number>>((acc, v) => {
-    if (v.stock !== undefined && v.stock !== null) acc[v.spnc] = v.stock;
-    return acc;
-  }, {});
 
   return (
     <>
@@ -805,7 +828,7 @@ export const SupplierVariantsModal: React.FC<{
         <LabelPrintPreview productId={productId} variants={printSelection === 'all' ? variants : [printSelection]}
           initialMode={printSelection === 'all' ? undefined : 'unit'} spn={spn} productTitle={productTitle}
           labels={printSelection === 'all' ? labels : labels.filter(label => label.spnc === printSelection.spnc)}
-          stockBySpnc={stockBySpnc} onClose={() => setPrintSelection(null)} />
+          onClose={() => setPrintSelection(null)} />
       )}
     </>
   );

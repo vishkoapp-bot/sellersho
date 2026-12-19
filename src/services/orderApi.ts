@@ -1,4 +1,15 @@
-import { apiRequest } from './apiClient';
+import { ApiError, apiRequest } from './apiClient';
+import { postIdempotent } from './idempotentPost';
+import type { OrderPaymentStatus } from '../types';
+import type { CustomerOrderFilter } from '../utils/orderPresentation';
+
+interface CustomerOrdersQuery {
+  storeId?: string;
+  stage?: CustomerOrderFilter;
+  cursor?: string;
+  orderId?: string;
+  signal?: AbortSignal;
+}
 
 export interface CreateOrderItemPayload {
   productId: string;
@@ -41,6 +52,7 @@ export interface ConfirmDeliveryResponse {
   success: boolean;
   message: string;
   orderNumber?: string;
+  status?: 'delivered_confirmed';
 }
 
 export interface DisputeDeliveryPayload {
@@ -103,7 +115,7 @@ export interface BackendOrderDto {
   discountCode?: string;
   payableAmount: number;
   paymentMethod: 'cash' | 'installments';
-  paymentStatus: 'pending' | 'paid' | 'failed' | 'cancelled' | 'refunded';
+  paymentStatus: OrderPaymentStatus;
   customerFullName: string;
   customerPhone: string;
   customerProvince: string;
@@ -179,6 +191,7 @@ export interface ReturnQuoteResponse {
 export interface CustomerReturnDto {
   id: string;
   orderId: string;
+  orderNumber?: string;
   customerId?: string;
   status: string;
   reason: string;
@@ -186,6 +199,8 @@ export interface CustomerReturnDto {
   destinationSupplierWarehouseId?: string;
   destinationName?: string;
   destinationCity?: string;
+  destinationAddress?: string;
+  destinationPostalCode?: string;
   destinationType?: string;
   prepaid?: boolean;
   trackingNumber?: string;
@@ -194,6 +209,9 @@ export interface CustomerReturnDto {
 }
 
 export interface CheckoutRecovery { attemptId: string; state: 'open'|'completed'|'abandoned'; order?: BackendOrderDto; }
+export type PublicOrderStatus = Pick<BackendOrderDto, 'trackingCode'> & {
+  status: BackendOrderDto['status'] | 'payment_failed';
+};
 export const orderApi = {
   getCheckoutAttempt: (id: string): Promise<CheckoutRecovery> => apiRequest(`/checkout-attempts/${encodeURIComponent(id)}`, {auth:true}),
   abandonCheckoutAttempt: (id: string): Promise<CheckoutRecovery> => apiRequest(`/checkout-attempts/${encodeURIComponent(id)}`, {auth:true,method:'POST',body:JSON.stringify({action:'abandon'})}),
@@ -205,11 +223,15 @@ export const orderApi = {
     });
   },
 
-  trackOrder: async (trackingCode: string): Promise<BackendOrderDto> => {
-    return apiRequest<BackendOrderDto>(`/orders/track/${encodeURIComponent(trackingCode.trim())}`, {
-      method: 'GET',
-    });
-  },
+  getPublicOrderStatus: (trackingCode: string, storeSlug: string, signal?: AbortSignal) =>
+    apiRequest<PublicOrderStatus>('/orders/track/', {
+      method: 'POST', signal, body: JSON.stringify({ trackingCode, storeSlug }),
+    }),
+
+  trackOrder: (trackingCode: string, storeSlug: string, signal?: AbortSignal) =>
+    apiRequest<BackendOrderDto>('/orders/track/', {
+      method: 'POST', auth: true, signal, body: JSON.stringify({ trackingCode, storeSlug, mine: true }),
+    }),
 
   confirmDelivery: async (idOrNumber: string): Promise<ConfirmDeliveryResponse> => {
     return apiRequest<ConfirmDeliveryResponse>(`/orders/confirm-delivery/${encodeURIComponent(idOrNumber)}`, {
@@ -251,7 +273,7 @@ export const orderApi = {
   // ({groups, totalFareToman}), not a refund estimate.
   requestReturnQuote: async (
     idOrNumber: string,
-    items: { order_item_id: string }[],
+    items: { order_item_id: string; qty?: number }[],
   ): Promise<ReturnQuoteResponse> => {
     return apiRequest<ReturnQuoteResponse>(`/orders/${encodeURIComponent(idOrNumber)}/return-quote`, {
       method: 'POST',
@@ -264,30 +286,64 @@ export const orderApi = {
     idOrNumber: string,
     body: { items: { order_item_id: string; qty: number }[]; reason: string; warehouse_id?: string; prepaid?: boolean },
   ): Promise<CustomerReturnDto> => {
-    // FIX 14: live wraps the single return as {return: ...}; unwrap
-    // tolerantly so a bare DTO still works.
-    const data = await apiRequest<any>(`/orders/${encodeURIComponent(idOrNumber)}/return`, {
+    const payload = {
+      items: [...body.items].sort((a, b) => a.order_item_id.localeCompare(b.order_item_id, 'en')),
+      reason: body.reason.trim(),
+      prepaid: body.prepaid ?? false,
+      warehouse_id: body.warehouse_id,
+    };
+    return postIdempotent(`/orders/${encodeURIComponent(idOrNumber)}/return`, payload, 'customer-return', idOrNumber, data => {
+      const created = data && typeof data === 'object' && 'return' in data ? data.return : data;
+      if (!created || typeof created !== 'object' || !('id' in created) || typeof created.id !== 'string' || !created.id) {
+        throw new ApiError(0, 'پاسخ سرور کامل دریافت نشد؛ نتیجه درخواست هنوز مشخص نیست.');
+      }
+      return created as CustomerReturnDto;
+    });
+  },
+
+  getMyReturnsPage: async (storeId: string, cursor: string, signal?: AbortSignal): Promise<{ items: CustomerReturnDto[]; nextCursor: string }> => {
+    const params = new URLSearchParams({ storeId });
+    if (cursor) params.set('cursor', cursor);
+    const page = await apiRequest<{ returns: CustomerReturnDto[]; nextCursor?: string }>(`/returns?${params}`, { auth: true, signal });
+    return { items: page.returns, nextCursor: page.nextCursor ?? '' };
+  },
+
+  getMyReturnCount: async (storeId: string, signal?: AbortSignal): Promise<number> => {
+    const params = new URLSearchParams({ storeId, summary: '1' });
+    const result = await apiRequest<{ total: number }>(`/returns?${params}`, { auth: true, signal });
+    return result.total;
+  },
+
+  updateReturn: async (
+    id: string,
+    update: { action: 'cancel' } | { action: 'ship'; trackingNumber: string; prepaid: boolean },
+  ): Promise<CustomerReturnDto> => {
+    const { action } = update;
+    const data = await apiRequest<{ return: CustomerReturnDto }>(`/returns/${encodeURIComponent(id)}/${action}`, {
       method: 'POST',
       auth: true,
-      body: JSON.stringify(body),
+      ...(action === 'ship' ? { body: JSON.stringify({ tracking_number: update.trackingNumber, prepaid: update.prepaid }) } : {}),
     });
-    return (data?.return ?? data) as CustomerReturnDto;
+    return data.return;
   },
 
-  getMyReturns: async (): Promise<CustomerReturnDto[]> => {
-    // FIX 14: live wraps lists as {returns: [...]}; unwrap tolerantly.
-    const data = await apiRequest<any>('/returns', {
-      method: 'GET',
-      auth: true,
-    });
-    return (Array.isArray(data) ? data : (data?.returns ?? [])) as CustomerReturnDto[];
-  },
+  getCustomerOrders: async (): Promise<BackendOrderDto[]> => (await orderApi.getCustomerOrdersPage()).items,
 
-  getCustomerOrders: async (phone?: string): Promise<BackendOrderDto[]> => {
-    const qs = phone ? `?phone=${encodeURIComponent(phone)}` : '';
-    return apiRequest<BackendOrderDto[]>(`/orders${qs}`, {
+  getCustomerOrdersPage: async ({ storeId, stage, cursor, orderId, signal }: CustomerOrdersQuery = {}): Promise<{ items: BackendOrderDto[]; nextCursor: string }> => {
+    const query = new URLSearchParams();
+    if (storeId) query.set('storeId', storeId);
+    if (stage && stage !== 'all') query.set('stage', stage);
+    if (cursor) query.set('cursor', cursor);
+    if (orderId) query.set('orderId', orderId);
+    const data = await apiRequest<{ orders: BackendOrderDto[]; nextCursor?: string; hasMore?: boolean } | BackendOrderDto[]>(query.size ? `/orders?${query}` : '/orders', {
       method: 'GET',
       auth: true,
+      signal,
     });
+    if (Array.isArray(data)) return { items: data, nextCursor: '' };
+    if (!Array.isArray(data?.orders) || (data.hasMore && (!data.nextCursor || data.nextCursor === cursor))) {
+      throw new Error('دریافت سفارش‌ها انجام نشد.');
+    }
+    return { items: data.orders, nextCursor: data.hasMore ? data.nextCursor ?? '' : '' };
   },
 };

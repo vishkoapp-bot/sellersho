@@ -10,6 +10,7 @@ export interface ProductVariant {
   isActive?: boolean;
   id: string;
   spnc: string;
+  spncNumber?: number;
   name: string;
   variantName: string;
   attributes: Record<string, unknown>;
@@ -233,7 +234,7 @@ export interface CustomDomainRequest {
 export interface PreMadeWidget {
   id: string;
   title: string;
-  type: 'central_deals' | 'seller_deals' | 'best_sellers' | 'html_banner';
+  type: 'central_deals' | 'seller_deals' | 'best_sellers' | 'image_banner';
   description: string;
   bannerImage?: string;
   previewImageUrl?: string;
@@ -243,7 +244,6 @@ export interface PreMadeWidget {
   bannerSize?: 'square' | 'landscape' | 'story' | 'leaderboard';
   bannerWidth?: number;
   bannerHeight?: number;
-  htmlCodeSnippet?: string;
   createdAt: string;
 }
 
@@ -289,7 +289,7 @@ export interface Store {
   // which takes precedence whenever it is present.
   builderWidgets?: StoreBuilderConfig['widgets'];
   customDomain?: string;
-  activePlanId?: 'trial' | 'standard' | 'pro' | 'vip';
+  activePlanId?: 'base' | 'bronze' | 'silver' | 'gold' | 'platinum' | 'trial' | 'standard' | 'pro' | 'vip';
   planExpiresAt?: string;
   smsCredits?: number;
   referrerSellerId?: string; // Requirement 8: Seller referral relationship
@@ -328,10 +328,13 @@ export interface CartItem {
   // FIX 14b: live cart lines carry addonIds; the key gains the sorted
   // suffix (see utils/cartKey), so different addons are two lines.
   selectedAddonIds?: string[];
+  quantityBatches?: Array<{ id: string; quantity: number }>;
   orderItemId?: string;
   storeId?: string;
   storeName?: string;
 }
+
+export type OrderPaymentStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'refunded';
 
 export interface Order {
   refund?: import('../services/orderApi').OrderRefundSummary;
@@ -342,6 +345,7 @@ export interface Order {
   discountAmount: number;
   payableAmount: number;
   paymentMethod: 'cash';
+  paymentStatus?: OrderPaymentStatus;
   customerInfo: {
     fullName: string;
     phone: string;
@@ -545,6 +549,7 @@ export interface SupplierSession {
   token: string;
   supplierId: string;
   companyName: string;
+  logoUrl?: string;
   managerName: string;
   warehouseCity: string;
   warehouseCityConfirmed?: boolean;

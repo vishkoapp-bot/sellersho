@@ -3,12 +3,19 @@ import { createPortal } from 'react-dom';
 import { Monitor, Smartphone } from 'lucide-react';
 import { StorefrontPreviewProvider } from '../../context/StoreContext';
 import { StorefrontSearch } from '../storefront/StorefrontSearch';
+import { StorefrontAnnouncement } from '../storefront/StorefrontAnnouncement';
+import { StorefrontLinks } from '../storefront/StorefrontLinks';
+import { storeDisplayName, storeLogo } from '../storefront/templates/templateContent';
+import { PREVIEW_NOTE } from './TemplateEditorFields';
 import { StorefrontTemplate } from '../storefront/templates/TemplateRegistry';
 import { orderedEnabledSections, resolveTemplateConfig } from '../storefront/templates/templateTypes';
 import type { StorefrontTemplateProps } from '../storefront/templates/templateTypes';
 
 export interface TemplatePreviewEmulatorProps extends StorefrontTemplateProps {
   templateId: string;
+  activeSection?: string;
+  previewSlide?: { index: number };
+  faqItems: { q: string; a: string }[];
 }
 
 const DESKTOP_STAGE_WIDTH = 1280;
@@ -19,11 +26,14 @@ const ignoreStorefrontAction = () => {};
 
 export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = ({
   templateId,
+  activeSection,
+  previewSlide,
   store,
   products,
   accentColor,
   config,
   categories,
+  faqItems,
 }) => {
   const [device, setDevice] = useState<'mobile' | 'desktop'>('mobile');
   const stageWrapRef = useRef<HTMLDivElement | null>(null);
@@ -57,8 +67,29 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
     return () => observer.disconnect();
   }, [frameDocument]);
 
+  useLayoutEffect(() => {
+    if (!frameDocument?.defaultView || !activeSection) return;
+    const aliases: Record<string, string> = { allProducts: 'products', heroSlides: 'hero', promo: 'banners' };
+    const otherBlocks: Record<string, string> = {
+      trustStrip: 'store-trust-badges', testimonials: 'store-testimonials', categoryGrid: 'store-category-cards',
+      collections: 'store-collections', brands: 'store-brands',
+    };
+    const section = otherBlocks[activeSection]
+      ? frameDocument.querySelector('[data-testid="' + otherBlocks[activeSection] + '"]')
+      : frameDocument.getElementById(aliases[activeSection] || activeSection);
+    if (!section) return;
+    // Keep the dashboard stationary when a section is opened from the editor.
+    const view = frameDocument.defaultView;
+    const header = frameDocument.querySelector('header')?.getBoundingClientRect().height ?? 0;
+    const top = activeSection === 'announcement' || activeSection === 'hero'
+      ? 0 : view.scrollY + section.getBoundingClientRect().top - header - 12;
+    view.scrollTo({ top, behavior: 'instant' });
+  }, [activeSection, frameDocument, device, templateId]);
+
   const desktopScale = Math.min(1, Math.max(0, stageWrapWidth - 2) / DESKTOP_STAGE_WIDTH);
-  const hasCatalogue = orderedEnabledSections(resolveTemplateConfig(templateId, config))
+  const resolvedConfig = resolveTemplateConfig(templateId, config);
+  const logo = storeLogo(store, resolvedConfig.custom);
+  const hasCatalogue = orderedEnabledSections(resolvedConfig)
     .some(section => section === 'products' || section === 'allProducts');
   const mobile = device === 'mobile';
 
@@ -106,7 +137,7 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
             sandbox="allow-same-origin allow-forms"
             onLoad={event => setFrameDocument(event.currentTarget.contentDocument)}
             className={mobile
-              ? 'block h-[min(720px,75dvh)] w-full rounded-[1.35rem] bg-white'
+              ? 'block h-[clamp(280px,100dvh-320px,720px)] w-full rounded-[1.35rem] bg-white'
               : 'absolute left-0 top-0 block max-w-none bg-white'}
             style={mobile ? undefined : {
               width: DESKTOP_STAGE_WIDTH,
@@ -135,6 +166,7 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
           openProductDetail: ignoreStorefrontAction,
           addToCart: ignoreStorefrontAction,
         }}>
+          <StorefrontLinks store={store} config={resolvedConfig} products={products} faqItems={faqItems} preview previewSlide={previewSlide}>
           <div
             onClick={event => {
               const href = (event.target as Element).closest?.('a[href]')?.getAttribute('href');
@@ -146,9 +178,13 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
             }}
             onSubmit={event => event.preventDefault()}
           >
+            <StorefrontAnnouncement templateId={templateId} config={resolvedConfig} />
             <header className="fashion-header" data-storefront-theme={templateId} style={{ '--tpl-accent': accentColor } as React.CSSProperties}>
               <div className="flex min-h-14 items-center justify-between gap-3 px-4">
-                <span className="truncate text-sm font-bold">{store.name}</span>
+                <span className="fashion-wordmark min-w-0">
+                  {logo && <img src={logo} alt="" width={36} height={36} />}
+                  <span className="truncate text-sm font-bold">{storeDisplayName(store)}</span>
+                </span>
                 {hasCatalogue && <div className="fashion-header-actions shrink-0"><StorefrontSearch /></div>}
               </div>
             </header>
@@ -161,12 +197,13 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
               categories={categories}
             />
           </div>
+          </StorefrontLinks>
         </StorefrontPreviewProvider>,
         frameDocument.body,
       )}
 
-      <p className="text-center text-[11px] leading-5 text-slate-400">
-        پیش‌نمایش زنده — تغییرات ذخیره‌نشده هم این‌جا دیده می‌شود
+      <p className="text-center text-xs leading-6 text-slate-600">
+        {PREVIEW_NOTE}
       </p>
     </div>
   );

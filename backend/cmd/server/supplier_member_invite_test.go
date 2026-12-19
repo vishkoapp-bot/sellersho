@@ -30,10 +30,24 @@ func TestSupplierPermissionsUseRouteNotResourceID(t *testing.T) {
 		{"/api/v1/supplier/campaigns/settlement-campaign", "marketing.manage"},
 		{"/api/v1/supplier/inbounds/team-sku", "inventory.manage"},
 		{"/api/v1/supplier/orders/settlement-order", "orders.manage"},
+		{"/api/v1/supplier/tapin/test", "orders.manage"},
+		{"/api/v1/supplier/tapin/settings", "supplier.manage"},
 		{"/api/v1/supplier/team/invite-otp", "supplier.manage"},
 	} {
 		if got := supplierPermissionForPath(http.MethodPost, tc.path); got != tc.permission {
 			t.Errorf("%s permission = %s, want %s", tc.path, got, tc.permission)
+		}
+	}
+}
+
+func TestSupplierPostBoxesReadOnlyForDispatchers(t *testing.T) {
+	const route = "/api/v1/supplier/tapin/post-boxes"
+	if got := supplierPermissionForPath(http.MethodGet, route); got != "orders.manage" {
+		t.Errorf("read permission = %s, want orders.manage", got)
+	}
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		if got := supplierPermissionForPath(method, route); got != "supplier.manage" {
+			t.Errorf("%s permission = %s, want supplier.manage", method, got)
 		}
 	}
 }

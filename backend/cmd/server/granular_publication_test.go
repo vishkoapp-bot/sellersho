@@ -88,12 +88,12 @@ func TestGranularFullPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	corrections := map[string]interface{}{"/variants/0/stock": float64(7), "/imageUrl": "/static/corrected-primary.png", "/variants/2/supplier_base_cost": float64(3333), "/variants/1/attributes/color": "orange"}
+	corrections := map[string]interface{}{"/variants/0/stock": float64(7), "/imageUrl": "/static/uploads/products/corrected-primary.webp", "/variants/2/supplier_base_cost": float64(3333), "/variants/1/attributes/color": "orange"}
 	body, _ := json.Marshal(map[string]interface{}{"data": corrections})
 	resubmit := httptest.NewRequest("POST", "/api/v1/supplier/catalog/review/"+id+"/resubmit", bytes.NewReader(body))
 	resubmit.Header.Set("Authorization", "Bearer "+supplierToken)
 	result := httptest.NewRecorder()
-	supplierHandlers := NewSupplierHandlers(repo, supplierJWT, false, repository.NewCapabilityRepository(db))
+	supplierHandlers := NewSupplierHandlers(repo, supplierJWT, false)
 	RequireSupplierAccess(supplierJWT, repo)(func(w http.ResponseWriter, r *http.Request) { supplierHandlers.HandleResubmitCatalogReview(w, r, id) })(result, resubmit)
 	if result.Code != 200 {
 		t.Fatal("supplier HTTP correction failed", result.Code, result.Body.String())
@@ -167,7 +167,7 @@ func TestGranularFullPublication(t *testing.T) {
 	}
 
 	var primary string
-	if err := db.QueryRow(`SELECT image_url FROM products WHERE id=$1`, product).Scan(&primary); err != nil || primary != "/static/corrected-primary.png" {
+	if err := db.QueryRow(`SELECT image_url FROM products WHERE id=$1`, product).Scan(&primary); err != nil || primary != "/static/uploads/products/corrected-primary.webp" {
 		t.Fatal("primary correction lost", primary, err)
 	}
 	var count, defaults, total, images int

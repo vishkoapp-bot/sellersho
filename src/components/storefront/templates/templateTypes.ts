@@ -1,6 +1,7 @@
 import type { Store, Product, Category } from '../../../types';
 import type { CategoryGroup } from './StoreSections';
 import { filterStoreProducts } from '../../../utils/storeAssortment';
+import { cleanTemplateCustom, type SlideInterval } from './templateContent';
 
 // FIX3 — store template section model, rebuilt from live behaviour
 // (live template chunks, read-only evidence), NOT copied live code:
@@ -50,7 +51,7 @@ const SECTION_ALIASES: Record<string, string> = {
 };
 
 export function canonicalSectionKey(key: string): string {
-  return SECTION_ALIASES[key] || key;
+  return typeof key === 'string' ? (Object.hasOwn(SECTION_ALIASES, key) ? SECTION_ALIASES[key] : key) : '';
 }
 
 export interface TemplateHeroSlide {
@@ -66,40 +67,21 @@ export interface TemplateBanner {
   link?: string;
 }
 
-export interface TemplateTestimonial {
-  name: string;
-  text: string;
-}
-
-export interface TemplateFaqItem {
-  q: string;
-  a: string;
-}
-
-export interface TemplateTrustItem {
-  icon?: string;
-  title: string;
-  subtitle?: string;
-}
-
 export interface TemplateCategoryOverride {
   slug: string;
   label?: string;
   name?: string;
-  count?: number;
   image?: string;
+  collectionLink?: string;
 }
 
 // Presentation-only custom values from templateConfig.custom. These
 // are exactly the keys the FIX3 public API allowlist emits, so a
 // public visitor only ever sees what the backend already approved.
 export interface TemplateCustom {
+  logo?: string;
   heroSlides?: TemplateHeroSlide[];
   banners?: TemplateBanner[];
-  heroFallbackBanner1?: string;
-  heroFallbackBanner2?: string;
-  heroFallbackBanner3?: string;
-  heroFallbackSubtitle?: string;
   categoriesTitle?: string;
   categoriesCount?: number;
   collectionsTitle?: string;
@@ -116,10 +98,6 @@ export interface TemplateCustom {
   bestsellersCount?: number;
   topRatedTitle?: string;
   topRatedCount?: number;
-  newestTitle?: string;
-  newestCount?: number;
-  promoBadge?: string;
-  viewAllText?: string;
   heroAutoplay?: boolean;
   lookbookTitle?: string;
   lookbookImage?: string;
@@ -135,14 +113,9 @@ export interface TemplateCustom {
   heroCtaText?: string;
   heroCtaLink?: string;
   heroImage?: string;
-  aboutTitle?: string;
-  aboutText?: string;
-  aboutImage?: string;
   brandsTitle?: string;
   productsTitle?: string;
-  testimonials?: TemplateTestimonial[];
-  faqItems?: TemplateFaqItem[];
-  trustItems?: TemplateTrustItem[];
+  heroIntervalSeconds?: SlideInterval;
 }
 
 // FIX6 - the public store API returns templateConfig.sections as a
@@ -288,7 +261,7 @@ export function sectionEnabled(config: TemplateConfig, key: string): boolean {
 export function templateCustom(config: TemplateConfig): TemplateCustom {
   const custom = (config as { custom?: unknown }).custom;
   if (custom && typeof custom === 'object' && !Array.isArray(custom)) {
-    return custom as TemplateCustom;
+    return cleanTemplateCustom(custom);
   }
   return {};
 }
@@ -354,7 +327,6 @@ export const TEMPLATE_BLUEPRINTS: Record<string, TemplateBlueprint> = {
     featuredTitle: 'منتخب‌های فروشگاه',
     bestSellersTitle: 'پرفروش‌ترین‌ها',
     productsTitle: 'همه کالاهای فروشگاه',
-    aboutTitle: 'درباره فروشگاه ما',
   }),
   'tpl-electronic-1': bp('tpl-electronic-1', 'پرانرژی و ریل‌محور؛ مخصوص گجت و کالای دیجیتال', [
     'announcement', 'hero', 'categoryRail', 'deals', 'timedDeals', 'banners',
@@ -391,7 +363,6 @@ export const TEMPLATE_BLUEPRINTS: Record<string, TemplateBlueprint> = {
     lookbookImage: '/templates/fashion/knitwear.webp',
     lookbookLink: '#products',
     brandsTitle: 'برندها',
-    aboutTitle: 'درباره فروشگاه',
   }),
   'tpl-digikala-1': bp('tpl-digikala-1', 'مارکت‌پلیس متراکم؛ مثل فروشگاه‌های بزرگ', [
     'announcement', 'hero', 'categoryRail', 'deals', 'timedDeals', 'banners',
@@ -413,14 +384,21 @@ export const TEMPLATE_BLUEPRINTS: Record<string, TemplateBlueprint> = {
     featuredTitle: 'منتخب تکنولوژی',
     topRatedTitle: 'پرامتیازترین‌ها',
     brandsTitle: 'برندها',
-    aboutTitle: 'چرا از ما بخرید؟',
     productsTitle: 'کاتالوگ کامل',
   }),
 };
 
 export function blueprintFor(templateId: string): TemplateBlueprint | undefined {
-  return TEMPLATE_BLUEPRINTS[templateId];
+  return Object.hasOwn(TEMPLATE_BLUEPRINTS, templateId) ? TEMPLATE_BLUEPRINTS[templateId] : undefined;
 }
+
+const optionalSections: Record<string, string[]> = {
+  'tpl-modern-1': ['brands', 'discounted', 'lookbook'],
+  'tpl-electronic-1': ['featured', 'trustStrip', 'about'],
+  'tpl-fashion-1': ['collections', 'banners', 'brands', 'featured', 'timedDeals', 'trustStrip', 'testimonials', 'faq'],
+  'tpl-digikala-1': ['featured', 'trustStrip', 'about', 'testimonials'],
+  'tpl-tech-1': ['banners', 'discounted', 'timedDeals', 'testimonials'],
+};
 
 function sectionLabel(key: string): string {
   return DEFAULT_TEMPLATE_SECTIONS.find((d) => sectionKey(d) === key)?.label || key;
@@ -438,22 +416,23 @@ function sectionLabel(key: string): string {
 export function resolveTemplateConfig(templateId: string, saved?: TemplateConfig | null): TemplateConfig {
   const blueprint = blueprintFor(templateId);
   const base: TemplateConfig = saved && typeof saved === 'object' ? saved : {};
-  if (!blueprint) return base;
+  if (!blueprint) return { custom: templateCustom(base) };
   const savedSections = normalizeTemplateSections(base.sections, blueprint.sections) || [];
   const savedByKey = new Map(savedSections.map((sec) => [canonicalSectionKey(sectionKey(sec)), sec] as const));
   const orderedKeys: string[] = [];
   for (const sec of savedSections) {
     const k = canonicalSectionKey(sectionKey(sec));
-    if (!k) continue;
+    // Only first-party block identifiers can become labels in the editor.
+    if (!k || !DEFAULT_TEMPLATE_SECTIONS.some(section => sectionKey(section) === k)) continue;
     if (!orderedKeys.includes(k)) orderedKeys.push(k);
   }
-  for (const k of blueprint.sections) {
+  for (const k of [...blueprint.sections, ...(optionalSections[templateId] || [])]) {
     if (!orderedKeys.includes(k)) orderedKeys.push(k);
   }
   // Apply the shopping-first layout to older Modern configurations and the editor preview.
   const fixedStartSections = templateId === 'tpl-modern-1'
     ? ['announcement', 'hero', 'heroSlides', 'categoryRail', 'products', 'allProducts']
-    : [];
+    : ['announcement'];
   const fixedEndSections = templateId === 'tpl-modern-1'
     ? ['trustStrip', 'about', 'testimonials', 'faq']
     : [];
@@ -477,9 +456,9 @@ export function resolveTemplateConfig(templateId: string, saved?: TemplateConfig
   });
   const savedCustom = templateCustom(base);
   return {
-    accentColor: base.accentColor,
+    accentColor: typeof base.accentColor === 'string' && /^#[a-f0-9]{6}$/i.test(base.accentColor) ? base.accentColor : '',
     sections,
-    custom: { ...blueprint.custom, ...savedCustom },
+    custom: { heroCtaLink: '#products', ...blueprint.custom, ...savedCustom },
   };
 }
 
@@ -518,14 +497,14 @@ export const resolveFashionMacroEntries = (
     return groups.slice(0, limit).map((group) => ({
       title: group.title,
       image: group.image || group.products[0]?.image,
-      link: '#products',
+      link: 'category:' + group.slug,
       slug: group.slug,
     }));
   }
   return banners.slice(0, limit).map((b) => ({
     title: b.title || 'مشاهده مجموعه',
     image: b.image,
-    link: b.link || '#products',
+    link: b.link ?? '',
     slug: '',
   }));
 };

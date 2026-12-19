@@ -7,7 +7,7 @@ const withPage = sellerMoneyBrowserFixture('overview');
 test('overview uses wallet balance and pending profit and labels the report window', () => withPage('', async page => {
   await page.waitForFunction(() => document.body.textContent?.includes('۵۲٬۸۰۰'));
   const text = await page.evaluate(() => document.body.textContent);
-  assert.match(text ?? '', /سود آماده برداشت۵۲٬۸۰۰/);
+  assert.match(text ?? '', /موجودی قابل برداشت۵۲٬۸۰۰/);
   assert.match(text ?? '', /سود در راه۱۲٬۰۰۰.*مهلت مرجوعی/);
   assert.match(text ?? '', /۳۱ روز اخیر۳ سفارش · ۴ کالا/);
 }));
@@ -15,8 +15,8 @@ test('overview uses wallet balance and pending profit and labels the report wind
 test('overview displays an error when the balance read fails', () => withPage('&balanceFailure', async page => {
   await page.waitForFunction(() => document.body.textContent?.includes('بارگذاری مبلغ انجام نشد.'));
   const text = await page.evaluate(() => document.body.textContent);
-  assert.match(text ?? '', /سود آماده برداشتبارگذاری مبلغ انجام نشد/);
-  assert.doesNotMatch(text ?? '', /سود آماده برداشت۰/);
+  assert.match(text ?? '', /موجودی قابل برداشتبارگذاری مبلغ انجام نشد/);
+  assert.doesNotMatch(text ?? '', /موجودی قابل برداشت۰/);
 }));
 
 test('switching stores discards the first report even if it resolves last', () => withPage('&deferReport', async page => {

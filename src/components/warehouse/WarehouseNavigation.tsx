@@ -80,7 +80,7 @@ export function WarehouseWorkflow({ section, navigate }: {
   return (
     <div className="space-y-2">
       <nav aria-label={intake ? 'مراحل ورود کالا' : 'مراحل آماده‌سازی و ارسال سفارش'}
-        className="rounded-2xl border border-slate-200 bg-white p-2 sm:p-2.5">
+        className="panel-surface p-1.5 sm:p-2.5">
         <ol className="grid grid-cols-3 gap-1">
           {stages.map((step, index) => {
             const current = step.section === stageSection;
@@ -88,7 +88,7 @@ export function WarehouseWorkflow({ section, navigate }: {
               <li key={step.section} className="min-w-0">
                 <a href={warehouseSectionHref(step.section)} aria-current={current ? 'step' : undefined}
                   onClick={event => followWarehouseLink(event, () => { if (!current) navigate(step.section); })}
-                  className={`flex min-h-11 items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-center text-xs font-bold leading-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:gap-2 sm:text-sm ${current ? 'bg-brand-deep text-white' : 'text-brand-deep hover:bg-brand-soft'}`}>
+                  className={`flex h-full min-h-11 items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-center text-xs font-bold leading-5 sm:gap-2 sm:text-sm ${current ? 'bg-brand-deep text-white' : 'text-brand-deep hover:bg-brand-soft'}`}>
                   <span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] ${current ? 'bg-white/15' : 'bg-brand-soft'}`}>{digits.format(index + 1)}</span>
                   {step.label}
                 </a>

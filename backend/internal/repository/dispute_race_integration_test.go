@@ -14,7 +14,11 @@ import (
 func fin005WaitOrderWriters(t *testing.T, ctx context.Context, dbQuery func(context.Context, string, ...any) (int, error), want int) {
 	t.Helper()
 	for {
-		n, err := dbQuery(ctx, `SELECT COUNT(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%SELECT id FROM orders WHERE id%FOR UPDATE%'`)
+		// The return path locks the order together with the customer scope and
+		// selects the fields it needs, so do not couple this observable barrier
+		// to a particular SELECT list. We only need to observe the order-row
+		// lock that the filing is waiting on.
+		n, err := dbQuery(ctx, `SELECT COUNT(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FROM orders WHERE id%FOR UPDATE%'`)
 		if err != nil {
 			t.Fatal(err)
 		}

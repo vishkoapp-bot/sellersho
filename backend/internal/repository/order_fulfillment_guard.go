@@ -35,6 +35,13 @@ func assertOrderCancellationAllowedTx(ctx context.Context, tx *sql.Tx, orderID s
 	return nil
 }
 
+func cancelUnsentSupplierShipmentsTx(ctx context.Context, tx *sql.Tx, orderID string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE supplier_shipments SET status='cancelled',updated_at=NOW()
+		WHERE order_id=$1 AND status IN ('pending','processing','ready','stock_issue')
+			AND shipped_at IS NULL AND delivered_at IS NULL`, orderID)
+	return err
+}
+
 func assertOrderDispatchAllowedTx(ctx context.Context, tx *sql.Tx, orderID string, existingMetadata ...bool) error {
 	if err := lockFulfillmentOrderTx(ctx, tx, orderID); err != nil {
 		return err

@@ -149,6 +149,12 @@ func TestTeam04HTTPListAndDetail(t *testing.T) {
 			t.Fatalf("list item must not contain %q", forbidden)
 		}
 	}
+	withLinks := team04Get(t, listHandler, "/api/v1/products?productLinks=1")
+	var publicProducts ProductListPageResponse
+	if withLinks.Code != http.StatusOK || json.Unmarshal(withLinks.Body.Bytes(), &publicProducts) != nil ||
+		len(publicProducts.Items) != 1 || publicProducts.Items[0].SpnNumber == nil || *publicProducts.Items[0].SpnNumber != 10000002 {
+		t.Fatalf("public product link identity: %d %s", withLinks.Code, withLinks.Body)
+	}
 	var vp map[string]map[string]int64
 	if err := json.Unmarshal(list[0]["variantPrices"], &vp); err != nil {
 		t.Fatalf("variantPrices decode: %v", err)

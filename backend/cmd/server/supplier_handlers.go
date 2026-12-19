@@ -14,6 +14,7 @@ import (
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/bank"
+	"github.com/drup/platform/internal/contentpolicy"
 	"github.com/drup/platform/internal/domain"
 	"github.com/drup/platform/internal/phone"
 	"github.com/drup/platform/internal/repository"
@@ -22,20 +23,14 @@ import (
 
 type SupplierHandlers struct {
 	supplierRepo                  *repository.SupplierRepository
-	capabilityRepo                *repository.CapabilityRepository
 	pricingRepo                   *repository.PricingRepository
 	tapinRepo                     *repository.TapinRepository
 	networkVolumeIncentiveEnabled bool
 }
 
-func NewSupplierHandlers(supplierRepo *repository.SupplierRepository, _ *auth.JWTService, networkVolumeIncentiveEnabled bool, capabilityRepos ...*repository.CapabilityRepository) *SupplierHandlers {
-	var capabilityRepo *repository.CapabilityRepository
-	if len(capabilityRepos) > 0 {
-		capabilityRepo = capabilityRepos[0]
-	}
+func NewSupplierHandlers(supplierRepo *repository.SupplierRepository, _ *auth.JWTService, networkVolumeIncentiveEnabled bool) *SupplierHandlers {
 	return &SupplierHandlers{
 		supplierRepo:                  supplierRepo,
-		capabilityRepo:                capabilityRepo,
 		networkVolumeIncentiveEnabled: networkVolumeIncentiveEnabled,
 	}
 }
@@ -61,11 +56,12 @@ func (h *SupplierHandlers) WithTapinRepository(tapinRepo *repository.TapinReposi
 func (h *SupplierHandlers) HandleRegister(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	var req struct {
-		CompanyName   string `json:"company_name"`
-		ContactPerson string `json:"contact_person"`
-		Phone         string `json:"phone"`
-		Email         string `json:"email"`
-		WarehouseCity string `json:"warehouse_city"`
+		CompanyName             string `json:"company_name"`
+		ContactPerson           string `json:"contact_person"`
+		Phone                   string `json:"phone"`
+		Email                   string `json:"email"`
+		WarehouseCity           string `json:"warehouse_city"`
+		AcceptedContractVersion *int   `json:"accepted_contract_version"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
@@ -83,24 +79,34 @@ func (h *SupplierHandlers) HandleRegister(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	user, supplier, err := h.supplierRepo.RegisterSupplier(
-		r.Context(), strings.TrimSpace(req.CompanyName), req.ContactPerson, uuid.NewString(), "", req.Phone, req.Email, req.WarehouseCity,
+	acceptedVersion := 2 // Compatibility for signups sent by the original version-2 form.
+	if req.AcceptedContractVersion != nil {
+		acceptedVersion = *req.AcceptedContractVersion
+	}
+	if acceptedVersion < 1 {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "نسخهٔ قرارداد را مشخص کنید."})
+		return
+	}
+	_, supplier, err := h.supplierRepo.RegisterSupplierWithContract(
+		r.Context(), strings.TrimSpace(req.CompanyName), req.ContactPerson, uuid.NewString(), req.Phone, req.Email, req.WarehouseCity, acceptedVersion,
 	)
 	if err != nil {
+		if errors.Is(err, repository.ErrSupplierContractVersionChanged) {
+			t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "contract_version_changed", "error": "متن جدید قرارداد را بخوانید و دوباره تأیید کنید."})
+			return
+		}
 		if errors.Is(err, repository.ErrInvalidSupplierPhone) {
 			http.Error(w, `{"error":"phone must be a valid Iranian mobile (09xxxxxxxxx)"}`, http.StatusBadRequest)
 			return
 		}
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		if errors.Is(err, repository.ErrSupplierMobileTaken) {
+			http.Error(w, `{"error":"این شماره موبایل قبلاً ثبت شده است. وارد شوید یا شمارهٔ دیگری بزنید."}`, http.StatusConflict)
+			return
+		}
+		writeInternalError(w, err)
 		return
 	}
 
-	if h.capabilityRepo != nil {
-		if err := h.capabilityRepo.Grant(r.Context(), user.ID, "supplier", "supplier_registration", supplier.ID, nil); err != nil {
-			writeInternalError(w, err)
-			return
-		}
-	}
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"success":    true,
@@ -342,6 +348,10 @@ func (h *SupplierHandlers) HandleProposeProduct(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	if !validProposalMedia(payload) {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "عکس کالا و تنوع‌ها را از دستگاه بارگذاری کنید."})
+		return
+	}
 	imageUrl, _ := payload["imageUrl"].(string)
 	if imageUrl == "" {
 		imageUrl, _ = payload["image_url"].(string)
@@ -350,16 +360,6 @@ func (h *SupplierHandlers) HandleProposeProduct(w http.ResponseWriter, r *http.R
 		imageUrl, _ = payload["image"].(string)
 	}
 	if imageUrl != "" {
-		trimmed := strings.TrimSpace(imageUrl)
-		if !strings.HasPrefix(trimmed, "http://") &&
-			!strings.HasPrefix(trimmed, "https://") &&
-			!strings.HasPrefix(trimmed, "/static/") &&
-			!strings.HasPrefix(trimmed, "/") &&
-			!strings.HasPrefix(trimmed, "data:image/") {
-			http.Error(w, `{"error":"Invalid image URL format"}`, http.StatusBadRequest)
-			return
-		}
-		imageUrl = trimmed
 		payload["imageUrl"] = imageUrl
 		payload["image_url"] = imageUrl
 	}
@@ -463,7 +463,7 @@ func (h *SupplierHandlers) HandleGetProposals(w http.ResponseWriter, r *http.Req
 		proposals, err = h.supplierRepo.GetSupplierProposals(r.Context(), supplierID)
 	}
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	if proposals == nil {
@@ -507,7 +507,7 @@ func (h *SupplierHandlers) HandleApproveProposal(w http.ResponseWriter, r *http.
 				http.Error(w, `{"error":"Proposal is not pending"}`, http.StatusConflict)
 				return
 			}
-			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+			writeInternalError(w, err)
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]interface{}{
@@ -537,7 +537,7 @@ func (h *SupplierHandlers) HandleGetProducts(w http.ResponseWriter, r *http.Requ
 
 	products, err := h.supplierRepo.GetSupplierProducts(r.Context(), supplierID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	if products == nil {
@@ -622,8 +622,18 @@ func (h *SupplierHandlers) HandleRequestWarranty(w http.ResponseWriter, r *http.
 		http.Error(w, `{"error":"Invalid payload"}`, 400)
 		return
 	}
+	for _, image := range req.Images {
+		if !contentpolicy.UploadPath(image, "products") {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "تصویر ضمانت را بارگذاری کنید."})
+			return
+		}
+	}
 	id, err := h.supplierRepo.RequestWarrantyProperty(r.Context(), getSupplierIDFromContext(r, h.supplierRepo), req.ProductID, req.Name, req.Description, req.Images)
 	if err != nil {
+		if errors.Is(err, repository.ErrWarrantyProductForbidden) {
+			http.Error(w, `{"error":"product_not_owned_by_supplier"}`, http.StatusForbidden)
+			return
+		}
 		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err), 400)
 		return
 	}
@@ -670,6 +680,10 @@ func (h *SupplierHandlers) HandleUpdateStock(w http.ResponseWriter, r *http.Requ
 			status = http.StatusConflict
 		case errors.Is(err, repository.ErrStockOwnership), errors.Is(err, sql.ErrNoRows):
 			status = http.StatusNotFound
+		}
+		if status == http.StatusInternalServerError {
+			writeInternalError(w, err)
+			return
 		}
 		w.WriteHeader(status)
 		code := err.Error()
@@ -762,14 +776,14 @@ func (h *SupplierHandlers) HandleUpdatePricing(w http.ResponseWriter, r *http.Re
 	supplierID := getSupplierIDFromContext(r, h.supplierRepo)
 	currentCost, err := h.supplierRepo.GetSupplierProductBaseCost(r.Context(), supplierID, productID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 
 	if req.NewSupplierBaseCost <= currentCost {
 		err := h.supplierRepo.UpdateProductPricing(r.Context(), supplierID, productID, req.NewSupplierBaseCost, req.Reason)
 		if err != nil {
-			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+			writeInternalError(w, err)
 			return
 		}
 
@@ -793,10 +807,10 @@ func (h *SupplierHandlers) HandleUpdatePricing(w http.ResponseWriter, r *http.Re
 			return
 		}
 		if errors.Is(err, repository.ErrGovernedProductNotFound) {
-			http.Error(w, fmt.Sprintf(`{"error":"product %s not found"}`, productID), http.StatusInternalServerError)
+			writeInternalError(w, err)
 			return
 		}
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 
@@ -885,7 +899,7 @@ func (h *SupplierHandlers) HandleGetInbounds(w http.ResponseWriter, r *http.Requ
 
 	list, err := h.supplierRepo.GetSupplierInbounds(r.Context(), supplierID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	if list == nil {
@@ -936,7 +950,7 @@ func (h *SupplierHandlers) HandleDispatchInbound(w http.ResponseWriter, r *http.
 			http.Error(w, `{"error":"inbound not found or not scheduled"}`, http.StatusNotFound)
 			return
 		}
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{"success": true})
@@ -956,7 +970,7 @@ func (h *SupplierHandlers) HandleCancelInbound(w http.ResponseWriter, r *http.Re
 			http.Error(w, `{"error":"inbound not found or not scheduled"}`, http.StatusNotFound)
 			return
 		}
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{"success": true})
@@ -975,11 +989,11 @@ func (h *SupplierHandlers) HandleUpdateSupplyOption(w http.ResponseWriter, r *ht
 		return
 	}
 	if err := h.supplierRepo.UpdateProductSupplyOption(r.Context(), getSupplierIDFromContext(r, h.supplierRepo), productID, req.SupplyOption); err != nil {
-		status := http.StatusInternalServerError
 		if strings.HasPrefix(err.Error(), "invalid supply_option") {
-			status = http.StatusBadRequest
+			http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
+			return
 		}
-		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), status)
+		writeInternalError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "supply_option": req.SupplyOption})
@@ -998,7 +1012,7 @@ func (h *SupplierHandlers) HandleCreateCampaign(w http.ResponseWriter, r *http.R
 
 	campaignID, err := h.supplierRepo.CreateCampaign(r.Context(), supplierID, payload)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 
@@ -1018,7 +1032,7 @@ func (h *SupplierHandlers) HandleGetCampaignStats(w http.ResponseWriter, r *http
 
 	stats, err := h.supplierRepo.GetCampaignStats(r.Context(), getSupplierIDFromContext(r, h.supplierRepo), campaignID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	if stats == nil {
@@ -1052,7 +1066,7 @@ func (h *SupplierHandlers) HandleGetSalesReport(w http.ResponseWriter, r *http.R
 
 	report, err := h.supplierRepo.GetSalesReport(r.Context(), supplierID, startDate, endDate)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(report)
@@ -1065,7 +1079,7 @@ func (h *SupplierHandlers) HandleGetDiscrepancies(w http.ResponseWriter, r *http
 
 	list, err := h.supplierRepo.GetDiscrepancies(r.Context(), supplierID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(list)
@@ -1100,7 +1114,7 @@ func (h *SupplierHandlers) HandleRespondDiscrepancy(w http.ResponseWriter, r *ht
 			http.NotFound(w, r)
 			return
 		}
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -1199,7 +1213,7 @@ func (h *SupplierHandlers) HandleGetSettlementHistory(w http.ResponseWriter, r *
 
 	list, err := h.supplierRepo.GetSettlementHistory(r.Context(), supplierID)
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		writeInternalError(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(list)

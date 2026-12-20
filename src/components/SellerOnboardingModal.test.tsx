@@ -141,8 +141,17 @@ for (const scenario of ['invitation', 'unauthorized', 'store_slug_taken', 'store
         if (value.startsWith('owned-store-')) fixture.ownerReadFailureStatus = value === 'owned-store-denied' ? 403 : 0;
         else if (value === 'refresh-failure') fixture.failRefreshAfterRegistration = true;
         else if (value === 'contract-stale') fixture.activeSellerContractVersion = 3;
-        else if (value === 'contract-withdrawn') fixture.sellerContractUnpublished = true;
-        else if (value !== 'invitation' && !value.startsWith('contract-')) fixture.rejectRegistration = value === 'unauthorized' ? true : value;
+        else if (value === 'contract-withdrawn') {
+          fixture.sellerContractUnpublished = true;
+          const fetchFixture = window.fetch.bind(window);
+          window.fetch = async (input, init) => {
+            const response = await fetchFixture(input, init);
+            if (response.status === 409 && init?.method === 'POST' && String(input).endsWith('/stores/register')) {
+              await new Promise<void>(resolve => { fixture.releaseWithdrawal = resolve; });
+            }
+            return response;
+          };
+        } else if (value !== 'invitation' && !value.startsWith('contract-')) fixture.rejectRegistration = value === 'unauthorized' ? true : value;
       }, scenario);
       await page.evaluate(() => {
         const button = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
@@ -162,11 +171,20 @@ for (const scenario of ['invitation', 'unauthorized', 'store_slug_taken', 'store
       }
       if (scenario === 'contract-withdrawn') {
         const approval = '[role="dialog"] input[type="checkbox"]';
+        // Submitting also disables the control. Only the withdrawal response
+        // invalidates consent and replaces the previously displayed terms.
+        await page.waitForFunction(() => !!(window as any).batch8Fixture.releaseWithdrawal, { timeout: 5000 });
         await page.waitForSelector(approval + ':disabled');
+        assert.equal(await page.evaluate(() => (window as any).batch8Fixture.registrations), 1);
+        await page.evaluate(() => (window as any).batch8Fixture.releaseWithdrawal());
+        await waitText(page, 'متن تأییدشدهٔ قرارداد فعلاً در دسترس نیست');
+        assert.equal(await page.$('[role="dialog"] [aria-label="متن قرارداد"]'), null);
+        assert.equal(await page.$eval(approval, input => (input as HTMLInputElement).disabled), true);
         assert.equal(await page.$eval(approval, input => (input as HTMLInputElement).checked), false);
         await page.evaluate(() => { (window as any).batch8Fixture.sellerContractUnpublished = false; });
         await clickText(page, 'دریافت متن قرارداد', '[role="dialog"] button');
         await page.waitForSelector(approval + ':enabled');
+        assert.equal(await page.$eval(approval, input => (input as HTMLInputElement).checked), false);
         await page.click(approval);
         await page.locator('::-p-text(امضای دیجیتال و افتتاح فروشگاه)').click();
       }

@@ -249,11 +249,18 @@ const fixture = {
   activeSellerContractVersion: 2,
   activeSupplierContractVersion: 2,
   sellerContractUnavailable: routeParams.has('seller-contract-unavailable'),
+  sellerContractInvalid: routeParams.has('seller-contract-invalid'),
+  sellerContractUnpublished: routeParams.has('seller-contract-unpublished'),
+  supplierContractInvalid: routeParams.has('supplier-contract-invalid'),
+  supplierContractUnavailable: routeParams.has('supplier-contract-unavailable'),
   registrationRequest: undefined as Parameters<typeof storeApi.registerStore>[0] | undefined,
   verifications: 0,
   supplierNotificationReads: 0,
   catalogReads: 0,
   publicStoreReads: 0,
+  ownerReadFailureStatus: null as number | null,
+  ownerReads: 0,
+  ownerReadFailures: 0,
   supplierSignupRequests: 0,
   supplierSignupMessages: 0,
   initialProfilePending: () => resolveInitialProfile !== undefined,
@@ -387,9 +394,15 @@ storeApi.getAllStores = async () => {
   return [central] as Awaited<ReturnType<typeof storeApi.getAllStores>>;
 };
 let registeredSeller = false;
-storeApi.getOwnedStores = async () => hasSeller || registeredSeller
-  ? [drp3132 === null ? seller : { ...seller }, ...(secondStore ? [secondStore] : [])]
-  : [];
+storeApi.getOwnedStores = async () => {
+  if (fixture.ownerReadFailureStatus !== null && registeredSeller && ++fixture.ownerReads === 2) {
+    fixture.ownerReadFailures++;
+    throw new ApiError(fixture.ownerReadFailureStatus, 'پاسخ فروشگاه دریافت نشد.');
+  }
+  return hasSeller || registeredSeller
+    ? [drp3132 === null ? seller : { ...seller }, ...(secondStore ? [secondStore] : [])]
+    : [];
+};
 storeApi.getStoreBySlug = async slug => [central, seller, secondStore]
   .find(store => store?.slug === (slug === 'retired-batch-eight-store' ? seller.slug : slug)) as Awaited<ReturnType<typeof storeApi.getStoreBySlug>>;
 if (routeParams.has('appearance-fixture')) {
@@ -651,16 +664,24 @@ window.fetch = async (input, init) => {
   }
   if (url === '/api/v1/platform/contracts') {
     if (fixture.sellerContractUnavailable) return Response.json({ error: 'Contract unavailable' }, { status: 503 });
+    const copy = 'روی صفحهٔ مرور، نام کالا و تصویر آن کنار هم دیده می‌شوند. در سطر بعد نام شهر و شمارهٔ سفارش نمایش داده می‌شود.';
     return Response.json({
-      sellerContractVersion: fixture.activeSellerContractVersion,
-      sellerContractText: fixture.activeSellerContractVersion === 2 ? 'متن اولیه قرارداد ویترین' : 'متن تازه قرارداد ویترین',
-      supplierContractVersion: fixture.activeSupplierContractVersion,
-      supplierContractText: fixture.activeSupplierContractVersion === 2 ? 'متن اولیه قرارداد تأمین‌کننده' : 'متن تازه قرارداد تأمین‌کننده',
+      sellerContractVersion: fixture.sellerContractInvalid || fixture.sellerContractUnpublished ? 3 : fixture.activeSellerContractVersion,
+      sellerContractAvailable: !fixture.sellerContractUnpublished,
+      sellerContractText: fixture.sellerContractUnpublished ? '' : fixture.sellerContractInvalid ? 'test'
+        : (fixture.activeSellerContractVersion === 2 ? 'متن اولیه قرارداد ویترین' : 'متن تازه قرارداد ویترین') + '\n' + copy,
+      supplierContractVersion: fixture.supplierContractInvalid || fixture.supplierContractUnavailable ? 3 : fixture.activeSupplierContractVersion,
+      supplierContractAvailable: !fixture.supplierContractUnavailable,
+      supplierContractText: fixture.supplierContractUnavailable ? '' : fixture.supplierContractInvalid ? 'test'
+        : (fixture.activeSupplierContractVersion === 2 ? 'متن اولیه قرارداد تأمین‌کننده' : 'متن تازه قرارداد تأمین‌کننده') + '\n' + copy,
     });
   }
   if (routeParams.has('supplier-signup')) {
     if (url === '/api/v1/auth/supplier/register' && init?.method === 'POST') {
       fixture.supplierSignupRequests++;
+      if (fixture.supplierContractUnavailable || fixture.supplierContractInvalid) {
+        return Response.json({ error: 'Contract unavailable', code: 'contract_unavailable' }, { status: 409 });
+      }
       const { phone, accepted_contract_version } = JSON.parse(String(init.body));
       if (phone !== '09123456789') return Response.json({ error: 'Unexpected mobile' }, { status: 400 });
       if (routeParams.get('supplier-signup') === 'stale' && accepted_contract_version !== fixture.activeSupplierContractVersion) {
@@ -715,6 +736,9 @@ window.fetch = async (input, init) => {
   if (url.endsWith('/stores/register') && init?.method === 'POST') {
     fixture.registrations += 1;
     fixture.registrationRequest = JSON.parse(String(init.body));
+    if (fixture.sellerContractUnpublished || fixture.sellerContractInvalid) {
+      return Response.json({ error: 'Contract unavailable', code: 'contract_unavailable' }, { status: 409 });
+    }
     if (routeParams.has('seller-contract-change')) {
       if (fixture.registrationRequest?.acceptedContractVersion !== fixture.activeSellerContractVersion) {
         return Response.json({ code: 'contract_version_changed', error: 'متن جدید قرارداد را بخوانید و دوباره تأیید کنید.' }, { status: 409 });

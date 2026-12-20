@@ -5,6 +5,7 @@ import { useToast } from '../../context/ToastContext';
 import { ApiError, isMockMode } from '../../services/apiClient';
 import { sellerNotificationsApi } from '../../services/notificationsApi';
 import { storeApi } from '../../services/storeApi';
+import { isUsableContract } from '../../services/contractApi';
 import { newUuid } from '../../services/uuid';
 import type { Store } from '../../types';
 import { isSellerDashboardTab } from '../../utils/routing';
@@ -132,9 +133,9 @@ function SellerDashboardContent({ onBackToCustomerSite, onOpenStorefront }: Sell
   const canCreateStore = !account.profile?.expired && Math.max(account.profile?.storeCount ?? 0, ownedStores.length) < maxStores;
   const contract = {
     text: platformSettings.contracts?.sellerContractText ?? '',
-    version: platformSettings.contracts?.sellerContractVersion || 2,
+    version: platformSettings.contracts?.sellerContractVersion ?? 0,
   };
-  const needsContract = (currentStore.signedContractVersion || 1) < contract.version;
+  const needsContract = isUsableContract(contract) && (currentStore.signedContractVersion ?? 0) < contract.version;
 
   async function refreshContract() {
     updateContracts(await storeApi.getSellerContract());
@@ -144,7 +145,10 @@ function SellerDashboardContent({ onBackToCustomerSite, onOpenStorefront }: Sell
     try {
       return await save();
     } catch (cause) {
-      if (cause instanceof ApiError && cause.body?.code === 'contract_version_changed') {
+      if (cause instanceof ApiError && cause.body?.code === 'contract_unavailable') {
+        updateContracts({ sellerContractText: '' });
+        info('قرارداد تأییدشده در دسترس نیست. پذیرشی ثبت نشد.');
+      } else if (cause instanceof ApiError && cause.body?.code === 'contract_version_changed') {
         updateContracts({ sellerContractText: '' });
         try { await refreshContract(); }
         catch { /* The contract form offers a retry while there is no text. */ }

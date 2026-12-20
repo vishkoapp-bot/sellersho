@@ -2,6 +2,6 @@
 // panel bundles, and make the signup logic importable without a browser.
 import './partner-campaign.css';
 
-export { JoinView } from './JoinView';
+export { JoinView, JoinEntry } from './JoinView';
 export { SupplierLandingView } from './SupplierLandingView';
 export { DropshipperLandingView } from './DropshipperLandingView';

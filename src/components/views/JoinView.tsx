@@ -1,9 +1,18 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { Suspense, useEffect, useSyncExternalStore } from 'react';
+import { AuthProvider } from '../../context/AuthContext';
 import { useVerifiedCapabilities } from '../common/WorkspaceMenu';
 import { headForView, setDocumentHead } from '../../seo/seo';
 import { JoinContent } from './PartnerCampaignFrame';
 
 const subscribe = () => () => {};
+
+// The generated campaign document already contains the entire public view.
+// Hydrate it without loading checkout, catalogue or panel providers.
+export function JoinEntry() {
+  return <AuthProvider>
+    <div className="central-site"><Suspense fallback={null}><JoinView /></Suspense></div>
+  </AuthProvider>;
+}
 
 export function JoinView() {
   const roles = useVerifiedCapabilities();

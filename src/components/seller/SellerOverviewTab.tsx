@@ -4,6 +4,7 @@ import { storeLogo } from '../storefront/templates/templateContent';
 import { useStore } from '../../context/StoreContext';
 import { storeApi, type SellerReportResponse } from '../../services/storeApi';
 import { isMockMode } from '../../services/apiClient';
+import { isUsableContract } from '../../services/contractApi';
 import { getSellerWorkCounts } from '../../services/panelWorkApi';
 import { countSellerVariantAttention } from '../../services/variantWorkspaceApi';
 import type { SellerDashboardTab } from '../../utils/routing';
@@ -54,9 +55,10 @@ function SellerSetupChecklist({ onNavigateTab }: Pick<Props, 'onNavigateTab'>) {
   if (!currentStore) return null;
 
   const latest = platformSettings.contracts?.sellerContractVersion ?? 0;
+  const published = isUsableContract({ version: latest, text: platformSettings.contracts?.sellerContractText });
   const signed = Math.max(serverSignedVersion ?? 0, currentStore.signedContractVersion ?? 0);
   const steps = [
-    { done: latest === 0 || signed >= latest, title: 'قرارداد همکاری را تأیید کن', detail: 'متن قرارداد را در مشخصات فروشگاه ببین.', tab: 'store-setup', action: 'دیدن قرارداد' },
+    ...(published ? [{ done: signed >= latest, title: 'قرارداد همکاری را تأیید کن', detail: 'متن قرارداد را در مشخصات فروشگاه ببین.', tab: 'store-setup' as const, action: 'دیدن قرارداد' }] : []),
     { done: (serverActiveCount ?? currentStore.activeProductIds?.length ?? 0) > 0, title: 'اولین کالا را به ویترین اضافه کن', detail: 'از فهرست کالاها انتخاب کن و «تأیید و ذخیره» را بزن. بعد می‌توانی سود هر کالا را تنظیم کنی.', tab: 'catalog', action: 'انتخاب کالا' },
     { done: !!currentStore.templateId, title: 'ظاهر فروشگاه را انتخاب کن', detail: 'با یک قالب آماده شروع کن و رنگ و بنر را متناسب با فروشگاهت تنظیم کن.', tab: 'template', action: 'انتخاب قالب' },
     { done: !!(currentStore.tagline?.trim() && storeLogo(currentStore)), title: 'شعار و لوگوی فروشگاه را اضافه کن', detail: 'شعار را در مشخصات فروشگاه و لوگو را در ظاهر فروشگاه تنظیم کن. هر دو اختیاری‌اند.', tab: currentStore.tagline?.trim() ? 'template' : 'store-setup', action: currentStore.tagline?.trim() ? 'افزودن لوگو' : 'افزودن شعار' },

@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { supplierApi, type TapinProbeService } from '../../services/supplierApi';
 import { tokenStore } from '../../services/apiClient';
+import { isUsableContract } from '../../services/contractApi';
 import { newUuid } from '../../services/uuid';
 import { ProvinceCityPicker, toLatinDigits } from '../ProvinceCityPicker';
 import { SupplierSLACard } from './SupplierSLACard';
@@ -20,8 +21,8 @@ const serviceFieldClass = 'mt-1 min-h-11 w-full rounded-xl border border-slate-2
 // Analytics / customer-returns / my-warehouses / shipping-methods /
 // profile are wired to real GET endpoints that exist in main.go.
 // Demand-insight is wired to GET /supplier/search-insight (real tab in
-// SupplierDemandInsightTab.tsx, re-exported below). Contract has no GET
-// endpoint in this branch, so it stays an honest placeholder.
+// SupplierDemandInsightTab.tsx, re-exported below). Published contract
+// text is loaded by FinanceContext and is independent of signing history.
 
 export const SupplierPlaceholderTab: React.FC<{ title: string; description?: string }> = ({ title, description }) => (
   <div className="space-y-3">
@@ -990,25 +991,26 @@ export const SupplierContractTab: React.FC = () => {
   const text = platformSettings.contracts?.supplierContractText?.trim() || '';
   const version = platformSettings.contracts?.supplierContractVersion || 0;
   const signed = supplierSession?.signedContractVersion;
+  const available = isUsableContract({ version, text });
   return (
     <div className="space-y-4 pb-6">
       <SupplierSectionHeading title="قرارداد من" description="نسخهٔ فعلی قرارداد تأمین و توزیع و وضعیت امضای آن." icon={<FileText />} />
       <section aria-labelledby="supplier-contract-text" className="space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 id="supplier-contract-text" className="text-base font-extrabold text-[#261b41]">متن قرارداد</h3>
-          {version > 0 && (
+          {available && (
             <span className="rounded-lg bg-brand-soft px-2.5 py-1 text-xs font-bold text-brand-deep">نسخهٔ {toPersianDigits(version)}</span>
           )}
         </div>
         {typeof signed === 'number' && signed > 0 && (
-          <p className={`rounded-xl p-3 text-sm leading-6 ${signed >= version ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>
-            {signed >= version
+          <p className={`rounded-xl p-3 text-sm leading-6 ${!available ? 'bg-slate-50 text-slate-700' : signed >= version ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>
+            {!available ? <>نسخهٔ {toPersianDigits(signed)} را قبلاً امضا کرده‌ای.</> : signed >= version
               ? <>قرارداد به‌روز است. نسخهٔ {toPersianDigits(signed)} را امضا کرده‌ای.</>
               : <>نسخهٔ {toPersianDigits(signed)} را امضا کرده‌ای. برای ادامهٔ کار باید نسخهٔ جدید را تأیید کنی.</>}
           </p>
         )}
         <div className="whitespace-pre-line break-words rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-8 text-slate-800">
-          {text || 'متن قرارداد دریافت نشد. صفحه را دوباره بارگذاری کن.'}
+          {available ? text : 'متن تأییدشدهٔ قرارداد فعلاً در دسترس نیست.'}
         </div>
       </section>
     </div>

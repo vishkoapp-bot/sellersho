@@ -6,10 +6,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"github.com/drup/platform/internal/pricing"
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/drup/platform/internal/contentpolicy"
+	"github.com/drup/platform/internal/pricing"
+	"github.com/drup/platform/internal/repository"
 )
 
 // Team 01 (Phase 2, live parity): admin settings family, non-pricing
@@ -279,21 +282,20 @@ func handleT01AdminSettingsMarketing(w http.ResponseWriter, r *http.Request, db 
 	}
 }
 
-func t01ContractsSettingsFields() []t01SettingField {
-	return []t01SettingField{
-		{JSONKey: "sellerContractVersion", Column: "seller_contract_version", Kind: "int", Min: 0, HasMin: true},
-		{JSONKey: "supplierContractVersion", Column: "supplier_contract_version", Kind: "int", Min: 0, HasMin: true},
+// Allow the editor to repair legacy zero revisions without making them signable.
+func adminContractVersion(version int) int {
+	if version < 1 {
+		return 2
 	}
+	return version
 }
 
 func handleT01AdminSettingsContracts(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	switch r.Method {
 	case http.MethodGet:
-		handleT01PlatformContracts(w, r, db)
+		readPartnerContracts(w, r, db, true)
 	case http.MethodPost:
 		handleAdminPublishContract(w, r, db)
-	case http.MethodPut, http.MethodPatch:
-		t01SettingsPut(w, r, db, t01ContractsSettingsFields())
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -307,6 +309,7 @@ func handleAdminPublishContract(w http.ResponseWriter, r *http.Request, db *sql.
 		Party           string `json:"party"`
 		ExpectedVersion int    `json:"expectedVersion"`
 		Text            string `json:"text"`
+		Approved        bool   `json:"approved"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	decoder.DisallowUnknownFields()
@@ -315,16 +318,18 @@ func handleAdminPublishContract(w http.ResponseWriter, r *http.Request, db *sql.
 		return
 	}
 	input.Text = strings.TrimSpace(input.Text)
-	if input.ExpectedVersion < 1 || input.Text == "" {
-		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "متن قرارداد و شمارهٔ نسخهٔ فعلی لازم است."})
+	if !input.Approved || input.ExpectedVersion < 1 || !contentpolicy.ValidPartnerContract(input.Text) {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{
+			"code": "invalid_contract", "error": "برای انتشار، متن کامل و تأییدشده و شمارهٔ نسخهٔ فعلی لازم است.",
+		})
 		return
 	}
-	var textColumn, versionColumn string
+	var textColumn, versionColumn, digestColumn string
 	switch input.Party {
 	case "seller":
-		textColumn, versionColumn = "seller_contract_text", "seller_contract_version"
+		textColumn, versionColumn, digestColumn = "seller_contract_text", "seller_contract_version", "seller_contract_approval_digest"
 	case "supplier":
-		textColumn, versionColumn = "supplier_contract_text", "supplier_contract_version"
+		textColumn, versionColumn, digestColumn = "supplier_contract_text", "supplier_contract_version", "supplier_contract_approval_digest"
 	default:
 		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "نوع قرارداد معتبر نیست."})
 		return
@@ -338,29 +343,38 @@ func handleAdminPublishContract(w http.ResponseWriter, r *http.Request, db *sql.
 	}
 	defer tx.Rollback()
 	var published struct {
-		Version int    `json:"version"`
-		Text    string `json:"text"`
+		Version   int    `json:"version"`
+		Text      string `json:"text"`
+		Available bool   `json:"available"`
 	}
-	read := `SELECT COALESCE(NULLIF(` + versionColumn + `, 0), 2), COALESCE(` + textColumn + `, '') FROM platform_settings WHERE id = 1 FOR UPDATE`
-	if err := tx.QueryRowContext(ctx, read).Scan(&published.Version, &published.Text); err != nil {
+	var digest string
+	read := `SELECT ` + versionColumn + `, ` + textColumn + `, COALESCE(` + digestColumn + `, '') FROM platform_settings WHERE id = 1 FOR UPDATE`
+	if err := tx.QueryRowContext(ctx, read).Scan(&published.Version, &published.Text, &digest); err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	if input.Text != published.Text {
+	published.Available = contentpolicy.ApprovedPartnerContract(input.Party, published.Version, published.Text, digest)
+	published.Version = adminContractVersion(published.Version)
+	if !published.Available || input.Text != published.Text {
 		if input.ExpectedVersion != published.Version {
+			if !contentpolicy.ValidPartnerContract(published.Text) {
+				published.Text = ""
+			}
 			t01WriteJSON(w, http.StatusConflict, map[string]any{
 				"code": "contract_version_changed", "error": "نسخهٔ فعال تغییر کرده است. متن تازه را بررسی کنید.",
 				"published": published,
 			})
 			return
 		}
-		update := `UPDATE platform_settings SET ` + textColumn + `=$1, ` + versionColumn + `=$2, updated_at=NOW() WHERE id=1`
-		if _, err := tx.ExecContext(ctx, update, input.Text, published.Version+1); err != nil {
+		update := `UPDATE platform_settings SET ` + textColumn + `=$1, ` + versionColumn + `=$2, ` + digestColumn + `=$3, updated_at=NOW() WHERE id=1`
+		digest = contentpolicy.PartnerContractDigest(input.Party, published.Version+1, input.Text)
+		if _, err := tx.ExecContext(ctx, update, input.Text, published.Version+1, digest); err != nil {
 			writeInternalError(w, err)
 			return
 		}
 		published.Version++
 		published.Text = input.Text
+		published.Available = true
 	}
 	if err := tx.Commit(); err != nil {
 		writeInternalError(w, err)
@@ -478,17 +492,20 @@ func handleT01AdminSettingsTapinPlatform(w http.ResponseWriter, r *http.Request,
 }
 
 func handleT01AdminSettingsSupplierContract(w http.ResponseWriter, r *http.Request, db *sql.DB) {
-	fields := []t01SettingField{
-		{JSONKey: "supplierContractVersion", Column: "supplier_contract_version", Kind: "int", Min: 0, HasMin: true},
+	// Version-only mutations could reassign already recorded signatures.
+	if !t01MethodOnly(w, r, http.MethodGet) || t01DBNil(w, db) {
+		return
 	}
-	switch r.Method {
-	case http.MethodGet:
-		t01SettingsGet(w, r, db, fields)
-	case http.MethodPut, http.MethodPatch:
-		t01SettingsPut(w, r, db, fields)
-	default:
-		writeMethodNotAllowed(w)
+	w.Header().Set("Cache-Control", "no-store")
+	version, available, err := repository.NewSupplierRepository(db).GetSupplierContractStatus(r.Context())
+	if err != nil {
+		writeInternalError(w, err)
+		return
 	}
+	t01WriteJSON(w, http.StatusOK, map[string]any{
+		"supplierContractVersion":   version,
+		"supplierContractAvailable": available,
+	})
 }
 
 // handleT01AdminSettingsStorageFees serves GET/PUT

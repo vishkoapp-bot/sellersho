@@ -85,6 +85,10 @@ func (h *SupplierHandlers) acceptSupplierContract(w http.ResponseWriter, r *http
 		return
 	}
 	accepted, err := h.supplierRepo.AcceptSupplierContractVersion(r.Context(), supplierID, body.Version)
+	if errors.Is(err, repository.ErrContractUnavailable) {
+		writeContractUnavailable(w)
+		return
+	}
 	if errors.Is(err, repository.ErrSupplierContractVersionChanged) {
 		t01WriteJSON(w, http.StatusConflict, map[string]any{
 			"error":                   "نسخهٔ قرارداد تغییر کرده است. متن جدید را بخوان و دوباره تأیید کن.",
@@ -2165,16 +2169,15 @@ func (h *SupplierHandlers) HandleAdminSupplierDetail(w http.ResponseWriter, r *h
 		settlements = []map[string]interface{}{}
 	}
 
-	// Contract: the supplier's signed version vs the platform-current
-	// version. No per-supplier version history exists — the response
-	// carries only the two current numbers.
-	var platformContractVersion interface{}
-	if v, verr := h.supplierRepo.GetSupplierContractVersion(ctx); verr == nil {
-		platformContractVersion = v
+	// An older signature remains on record even if publication is suspended.
+	var platformContractVersion, platformContractAvailable any
+	if v, available, verr := h.supplierRepo.GetSupplierContractStatus(ctx); verr == nil {
+		platformContractVersion, platformContractAvailable = v, available
 	} else {
 		gaps = append(gaps, "platformContractVersion")
 	}
 	supplierRow["platformContractVersion"] = platformContractVersion
+	supplierRow["platformContractAvailable"] = platformContractAvailable
 
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"supplier":        supplierRow,

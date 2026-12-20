@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'puppeteer';
 import { batch8Browser, clickText, fillInput, waitText } from '../../../scripts/fixtures/catalog/batch8-browser';
-import { sellerJourneyArt } from '../../seo/partnerPages';
+import { sellerJourneyArt, journeyModels, supplierImages } from '../../seo/partnerPages';
 
 const visit = batch8Browser({
-  inlineVazirmatn: true, extraStyles: ['/src/components/views/partner-campaign.css'], extraWebp: [sellerJourneyArt],
+  inlineVazirmatn: true, extraStyles: ['/src/components/views/partner-campaign.css'], extraImages: [...Object.values(journeyModels), ...Object.values(supplierImages)],
   motion: 'no-preference',
 });
 const supplier = 'campaign-signup&current-supplier-contract&access-fixture-role=customer&access-fixture-caps=supplier';
@@ -37,21 +37,24 @@ test('a campaign home visit keeps the root URL, shows both CTAs, and skips the s
     assert.equal(new URL(page.url()).pathname, '/');
     assert.deepEqual(await page.$$eval('.partner-actions a', links => links.map(link => link.getAttribute('href'))),
       ['/become-seller?utm_source=launch#start', '/become-supplier?utm_source=launch#supplier-form']);
-    await page.waitForSelector('.partner-header a.partner-shop[href="/?shop=1"]', { visible: true });
+    await page.waitForSelector('.partner-header a.partner-shop[href="/?shop=1"]');
     await checkCampaignHero(page);
     await waitForJourney(page, 'running');
     await page.click('.seller-journey-nav button:nth-child(2)');
-    await waitText(page, 'قبل از فروش، از عمده‌فروش');
+    await waitText(page, 'قیمت فروشت رو مشخص کن');
     await page.click('.seller-journey-nav button:first-child');
-    await waitText(page, 'چراغ را از کاتالوگ');
+    await waitText(page, 'محصولت رو انتخاب کن');
     await checkIndependentEntry(page);
     await checkLayout(page, 'campaign-root');
   }));
 
 async function checkCampaignHero(page: Page) {
   await page.waitForSelector('.seller-journey-play:enabled', { visible: true });
-  assert.equal(await page.$eval('.partner-hero h1', el => el.getAttribute('aria-label')), 'آینده کسب و کار خودت رو بساز');
-  assert.equal(await page.$eval('.partner-fork span', el => el.textContent), 'کسب و کار');
+  const title = await page.$eval('.partner-hero h1', el => (el.textContent || '').replace(/\s+/g,' ').trim());
+  if (new URL(page.url()).pathname === '/become-seller') assert.match(title, /فروشگاه/);
+  else assert.equal(title, 'بدون اینکه محصول بخری، فروشگاه اینترنتی خودت رو داشته باش!');
+  assert.doesNotMatch(await page.$eval('.partner-hero', el => el.textContent!), /عمده‌فروش|خرید سنتی/);
+  assert.equal(await page.$$eval('#comparison tbody tr', rows => rows.length), 8);
   assert.equal(await page.$$eval('.partner-hero .seller-journey-stage', nodes => nodes.length), 1);
 }
 
@@ -68,19 +71,19 @@ test('mobile sales example supports pausing, comparing, replaying and opening si
     await waitForJourney(page, 'running');
     await page.click('.seller-journey-play');
     await waitForJourney(page, 'paused');
-    await clickText(page, 'خرید سنتی');
-    await waitText(page, 'قبل از فروش، از عمده‌فروش');
+    await page.click('.seller-journey-nav button:nth-child(4)');
+    await waitText(page, 'سفارش مستقیم ارسال می‌شه');
     const visible = (name: string) => page.$eval(`[data-cue="${name}"]`, e => getComputedStyle(e).opacity === '1');
-    assert.ok(await visible('broker') && await visible('shelf'));
-    await clickText(page, 'با سلرشو');
+    assert.ok(await visible('van') && await visible('home'));
+    await page.click('.seller-journey-nav button:first-child');
     await waitForJourney(page, 'paused');
-    assert.ok(await visible('listing') && await visible('stock'));
+    assert.ok(await visible('listing') && await visible('shop'));
     await page.focus('.seller-journey-play');
     await page.keyboard.press('Enter');
     await waitForJourney(page, 'running');
     await page.evaluate(() => document.querySelector('.seller-journey-stage')!
       .getAnimations({ subtree: true }).forEach(a => a.finish()));
-    await page.waitForSelector('[aria-label="پخش دوبارهٔ مقایسه"]');
+    await page.waitForSelector('[aria-label="پخش دوبارهٔ مسیر فروش"]');
     await page.click('.seller-journey-play');
     await waitForJourney(page, 'running');
     await checkLayout(page, 'seller-story');
@@ -144,9 +147,10 @@ for (const member of [false, true]) {
 
 test('mobile seller can open a shop, pick a first item without searching and save the correct product', () =>
   visit('/become-seller?campaign-signup&drp3132=picker&holdInitialProfile#start', 360, async page => {
+    await page.evaluate(() => sessionStorage.setItem('sellersho:campaign:choice', JSON.stringify({id:'drp32-speaker',until:Date.now()+600000})));
     await fillInput(page, 'input[type="tel"][placeholder="۰۹۱۲۳۴۵۶۷۸۹"]', '۰۹۱۲۰۰۰۰۰۰۰');
     await checkIndependentEntry(page);
-    await clickText(page, 'دریافت کد تأیید');
+    await clickText(page, 'دریافت کد و ادامه');
     await fillInput(page, 'input[maxlength="4"]', '۱۲۳۴');
     await clickText(page, 'تأیید و ورود');
     await page.waitForFunction(() => (window as any).batch8Fixture.initialProfilePending());
@@ -181,6 +185,8 @@ test('mobile seller can open a shop, pick a first item without searching and sav
     assert.equal(new URL(await page.evaluate(() => (window as any).copiedAddress)).pathname, '/store/batch-eight-store');
     const add = '[aria-label="افزودن اسپیکر بلوتوثی تست به فروشگاه"]';
     await page.waitForSelector(add, { visible: true });
+    await page.waitForSelector('[data-campaign-choice="drp32-speaker"]',{visible:true});
+    assert.equal(await page.$('[aria-label="برداشتن اسپیکر بلوتوثی تست از پیش‌نویس"]'),null);
     assert.match(await page.$eval('#seller-picker-list button', button => button.getAttribute('aria-label')!), /اسپیکر/);
     const stockFilter = '#seller-picker-list input[type="checkbox"]';
     const outOfStock = '[aria-label="افزودن ساعت مچی تست به فروشگاه"]';
@@ -306,6 +312,10 @@ test('leaving a cold campaign entry activates the catalogue and back reopens reg
     await page.waitForSelector('#supplier-form input[name=phone]');
     await checkIndependentEntry(page);
     await page.click('.partner-brand');
+    await page.waitForFunction(() => location.hash === '#partner-top');
+    await checkIndependentEntry(page);
+    await page.click('.campaign-menu-toggle');
+    await page.click('.partner-shop');
     await page.waitForFunction(() => {
       const f = (window as any).batch8Fixture;
       return location.pathname === '/' && f.catalogReads && f.publicStoreReads && document.querySelector('.central-header');
@@ -332,7 +342,7 @@ test('an order clerk gets only permitted destinations and a short menu without a
 test('returning seller opens the dashboard from the ad without creating another shop', () =>
   visit('/become-seller?campaign-signup&seller&access-fixture-otp#start', 390, async page => {
     await fillInput(page, 'input[type="tel"][placeholder="۰۹۱۲۳۴۵۶۷۸۹"]', '۰۹۱۲۰۰۰۰۰۰۰');
-    await clickText(page, 'دریافت کد تأیید');
+    await clickText(page, 'دریافت کد و ادامه');
     await fillInput(page, 'input[maxlength="4"]', '۱۲۳۴');
     await clickText(page, 'تأیید و ورود');
     await page.waitForSelector('[data-panel-workspace="seller"]');

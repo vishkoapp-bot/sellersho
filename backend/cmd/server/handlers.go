@@ -1620,20 +1620,14 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 		http.Error(w, `{"error":"Missing required fields"}`, http.StatusBadRequest)
 		return
 	}
-	// Older clients displayed version 2. They may only continue while that
-	// version is current; the repository rejects a stale acknowledgement.
-	acceptedVersion := 2
-	if req.AcceptedContractVersion != nil {
-		acceptedVersion = *req.AcceptedContractVersion
-		if acceptedVersion < 1 {
-			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "نسخهٔ قرارداد را مشخص کنید."})
-			return
-		}
-	}
 
 	cleanSlug, err := repository.NormalizeStoreSlug(req.Slug)
 	if err != nil {
 		http.Error(w, `{"error":"نامک ویترین باید ۳ تا ۳۰ نویسه باشد و فقط از حروف انگلیسی، عدد و خط تیره تشکیل شود. نامک‌های رزروشده قابل استفاده نیستند."}`, http.StatusBadRequest)
+		return
+	}
+	if req.AcceptedContractVersion == nil || *req.AcceptedContractVersion < 1 {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "نسخهٔ قرارداد را مشخص کنید."})
 		return
 	}
 	existing, err := storeRepo.GetStoreBySlug(ctx, cleanSlug)
@@ -1663,7 +1657,7 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 		OwnerUserID:           &claims.UserID,
 		ProfitMarginPercent:   req.ProfitMarginPercent,
 		ReferralCode:          uniqueReferralCode,
-		SignedContractVersion: acceptedVersion,
+		SignedContractVersion: *req.AcceptedContractVersion,
 	}
 	if req.ProfitMarginPercent <= 0 {
 		newStore.ProfitMarginPercent = 12.0
@@ -1683,6 +1677,10 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 	}
 
 	if err := storeRepo.RegisterStore(ctx, &newStore, referrerStoreID); err != nil {
+		if errors.Is(err, repository.ErrContractUnavailable) {
+			writeContractUnavailable(w)
+			return
+		}
 		if errors.Is(err, repository.ErrSellerContractVersionChanged) {
 			t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "contract_version_changed", "error": "متن جدید قرارداد را بخوانید و دوباره تأیید کنید."})
 			return

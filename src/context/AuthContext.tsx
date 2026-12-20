@@ -8,6 +8,8 @@ import {
   AdminRole,
   SellerSession 
 } from './storeContextTypes';
+import { forgetProduct } from '../services/partnerProductChoice';
+import { endPartnerVisit } from '../services/partnerIntent';
 import { authApi } from '../services/authApi';
 import { ApiError, tokenStore, isMockMode } from '../services/apiClient';
 import { storeApi } from '../services/storeApi';
@@ -351,6 +353,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, [authToken, currentUser]);
 
   const clearSession = useCallback(() => {
+    forgetProduct();
+    endPartnerVisit();
     authGeneration.current += 1;
     tokenStore.clearToken();
     for (const key of ['drup_auth_token', 'drup_current_user', 'drup_customer_user',

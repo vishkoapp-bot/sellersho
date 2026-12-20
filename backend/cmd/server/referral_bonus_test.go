@@ -41,6 +41,8 @@ func setupTestPostgresDB(t *testing.T) *sql.DB {
 func TestReferralBonusLifecycle(t *testing.T) {
 	db := setupTestPostgresDB(t)
 	defer db.Close()
+	defer restoreContractsAfterTest(t, db)()
+	setReviewedContractFixture(t, db, "seller", 2)
 	// TEST-02 round 4: CreateStoreWithBonus does INSERT INTO
 	// referral_bonuses ... ON CONFLICT (referred_store_id), but the
 	// referral_bonuses rebuilds in this package carry no UNIQUE on
@@ -97,10 +99,11 @@ func TestReferralBonusLifecycle(t *testing.T) {
 
 	referredSlug := fmt.Sprintf("sub-store-%s", uniqueSuffix)
 	body := map[string]interface{}{
-		"storeName":           "فروشگاه زیرمجموعه",
-		"slug":                referredSlug,
-		"profitMarginPercent": 14.0,
-		"referralCode":        refCode,
+		"storeName":               "فروشگاه زیرمجموعه",
+		"slug":                    referredSlug,
+		"acceptedContractVersion": 2,
+		"profitMarginPercent":     14.0,
+		"referralCode":            refCode,
 	}
 	b, _ := json.Marshal(body)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/stores", bytes.NewBuffer(b))
@@ -158,10 +161,11 @@ func TestReferralBonusLifecycle(t *testing.T) {
 	// 4. Test Self-referral rejection: should not create a bonus for same user
 	selfSlug := fmt.Sprintf("self-store-%s", uniqueSuffix)
 	selfBody := map[string]interface{}{
-		"storeName":           "فروشگاه سلف ریفرال",
-		"slug":                selfSlug,
-		"profitMarginPercent": 12.0,
-		"referralCode":        refCode, // Self code
+		"storeName":               "فروشگاه سلف ریفرال",
+		"slug":                    selfSlug,
+		"acceptedContractVersion": 2,
+		"profitMarginPercent":     12.0,
+		"referralCode":            refCode, // Self code
 	}
 	sb, _ := json.Marshal(selfBody)
 	selfReq := httptest.NewRequest(http.MethodPost, "/api/v1/stores", bytes.NewBuffer(sb))

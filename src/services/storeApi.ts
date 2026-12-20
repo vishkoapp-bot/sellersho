@@ -1,4 +1,5 @@
 import { apiRequest } from './apiClient';
+import { contractApi } from './contractApi';
 import { Store, Order } from '../types';
 import { recordVerifiedAdEvent } from './adProof';
 import { financeOperation } from './financeOperation';
@@ -290,15 +291,7 @@ export const storeApi = {
     return apiRequest<Store>(`/stores/${encodeURIComponent(slug)}`, { method: 'GET' });
   },
 
-  getSellerContract: async () => {
-    const result = await apiRequest<{ sellerContractVersion?: number; sellerContractText?: string }>('/platform/contracts');
-    const { sellerContractVersion, sellerContractText } = result;
-    if (typeof sellerContractVersion !== 'number' || !Number.isInteger(sellerContractVersion) ||
-      typeof sellerContractText !== 'string' || !sellerContractText.trim()) {
-      throw new Error('متن قرارداد دریافت نشد.');
-    }
-    return { sellerContractVersion: sellerContractVersion || 2, sellerContractText };
-  },
+  getSellerContract: contractApi.sellerContract,
 
   registerStore: async (payload: RegisterStorePayload): Promise<Store> => {
     return apiRequest<Store>('/stores/register', {

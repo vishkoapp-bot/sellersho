@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/drup/platform/internal/contentpolicy"
 	"github.com/drup/platform/internal/domain"
 	phoneutil "github.com/drup/platform/internal/phone"
 	"github.com/drup/platform/internal/pricing"
@@ -391,7 +392,8 @@ var ErrInvalidSupplierPhone = errors.New("phone must be a valid Iranian mobile (
 // instead of leaking the users.mobile unique constraint as a 500.
 var ErrSupplierMobileTaken = errors.New("mobile number already registered")
 
-// RegisterSupplier creates both a user account and an associated supplier entity
+// RegisterSupplier is internal provisioning without a signature. Public signup
+// always calls RegisterSupplierWithContract and requires explicit consent.
 func (r *SupplierRepository) RegisterSupplier(ctx context.Context, companyName, contactPerson, username, password, phone, email, warehouseCity string) (*domain.User, *domain.Supplier, error) {
 	return r.registerSupplier(ctx, companyName, contactPerson, username, password, phone, email, warehouseCity, nil)
 }
@@ -431,12 +433,15 @@ func (r *SupplierRepository) registerSupplier(ctx context.Context, companyName, 
 		return nil, nil, err
 	}
 	defer tx.Rollback()
-	currentVersion, err := currentSupplierContractForAccept(ctx, tx)
-	if err != nil {
-		return nil, nil, err
-	}
-	if acceptedVersion != nil && *acceptedVersion != currentVersion {
-		return nil, nil, ErrSupplierContractVersionChanged
+	currentVersion := 0
+	if acceptedVersion != nil {
+		currentVersion, err = currentSupplierContractForAccept(ctx, tx)
+		if err != nil {
+			return nil, nil, err
+		}
+		if *acceptedVersion != currentVersion {
+			return nil, nil, ErrSupplierContractVersionChanged
+		}
 	}
 
 	userID := uuid.New().String()
@@ -938,15 +943,22 @@ func (r *SupplierRepository) GetSupplierByUserID(ctx context.Context, userID str
 	return &s, nil
 }
 
-// GetSupplierContractVersion returns the platform's current supplier
-// contract version (used to gate the supplier re-confirmation flow).
-func (r *SupplierRepository) GetSupplierContractVersion(ctx context.Context) (int, error) {
-	var v int
-	err := r.db.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(supplier_contract_version, 0), 2) FROM platform_settings WHERE id = 1`).Scan(&v)
-	if err != nil {
-		return 2, err
+const supplierContractReadSQL = `
+	SELECT supplier_contract_version, supplier_contract_text, COALESCE(supplier_contract_approval_digest, '')
+	FROM platform_settings WHERE id = 1`
+
+func readSupplierContractStatus(row *sql.Row) (int, bool, error) {
+	var version int
+	var text, digest string
+	if err := row.Scan(&version, &text, &digest); err != nil {
+		return 0, false, err
 	}
-	return v, nil
+	return version, contentpolicy.ApprovedPartnerContract("supplier", version, text, digest), nil
+}
+
+// GetSupplierContractStatus reports the stored revision and availability for administrators.
+func (r *SupplierRepository) GetSupplierContractStatus(ctx context.Context) (int, bool, error) {
+	return readSupplierContractStatus(r.db.QueryRowContext(ctx, supplierContractReadSQL))
 }
 
 var ErrSupplierContractVersionChanged = errors.New("supplier contract version changed")
@@ -959,8 +971,10 @@ type SupplierContractAcceptance struct {
 
 // Keep the published version fixed until the transaction records acceptance.
 func currentSupplierContractForAccept(ctx context.Context, tx *sql.Tx) (int, error) {
-	var version int
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(supplier_contract_version, 0), 2) FROM platform_settings WHERE id = 1 FOR SHARE`).Scan(&version)
+	version, available, err := readSupplierContractStatus(tx.QueryRowContext(ctx, supplierContractReadSQL+" FOR SHARE"))
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !available) {
+		return 0, ErrContractUnavailable
+	}
 	return version, err
 }
 

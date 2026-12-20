@@ -9,6 +9,7 @@ import { SellerTopicPicker } from './SellerTopicPicker';
 import { useSellerTopics } from './useSellerTopics';
 export { normalizeSelectedNicheIds } from '../../data/sellerTopics';
 import { resolvePricing, resolvePlatformPct } from '../../utils/pricingEngine';
+import { chosenProduct, forgetProduct } from '../../services/partnerProductChoice';
 import { storeApi, type SellerProductCandidate, type SellerVariantEffectiveMargin } from '../../services/storeApi';
 import { useSellerProfile } from '../../context/SellerProfileContext';
 import { ApiError, isMockMode } from '../../services/apiClient';
@@ -177,7 +178,10 @@ export const SellerCatalogTab: React.FC<{
   const [nicheSaving, setNicheSaving] = useState(false);
   const [undoableRemoval, setUndoableRemoval] = useState<string[] | null>(null);
   const [undoSaving, setUndoSaving] = useState(false);
-  const [pickerOpened, setPickerOpened] = useState(() => !initialWorkFilter && !currentStore.activeProductIds?.length);
+  const [campaignChoice] = useState(() => initialWorkFilter ? undefined : chosenProduct());
+  const [choiceCheck, setChoiceCheck] = useState<{ slug: string; product?: SellerProductCandidate; failed?: boolean }>();
+  const [choiceAttempt, setChoiceAttempt] = useState(0);
+  const [pickerOpened, setPickerOpened] = useState(() => !initialWorkFilter && (!!campaignChoice || !currentStore.activeProductIds?.length));
   const [firstSave, setFirstSave] = useState(false);
   const firstSaveNotice = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -387,7 +391,34 @@ export const SellerCatalogTab: React.FC<{
     );
   };
 
-  const pickerRows = pickerResults.filter(product => !savedProductIds.includes(product.id));
+  // The public catalogue never authorises a store change. Recheck this one
+  // product in the seller's own catalogue even when it is beyond page one.
+  const alreadyListed = !!campaignChoice && savedProductIds.includes(campaignChoice);
+  useEffect(() => {
+    if (!campaignChoice || !storeSlug) return;
+    const consume = () => {
+      if (chosenProduct() === campaignChoice) forgetProduct();
+    };
+    if (alreadyListed) { consume(); return; }
+    let cancelled = false;
+    setChoiceCheck(undefined);
+    void storeApi.getSellerProductCandidates({ storeSlug, ids: [campaignChoice], inStockOnly: true })
+      .then(({ products }) => {
+        if (cancelled) return;
+        const product = products.find(p => p.id === campaignChoice && p.isActive && p.inStock === true);
+        setChoiceCheck({ slug: storeSlug, product });
+        consume();
+      }).catch(() => {
+        if (!cancelled) setChoiceCheck({ slug: storeSlug, failed: true });
+      });
+    return () => { cancelled = true; };
+  }, [campaignChoice, alreadyListed, storeSlug, choiceAttempt]);
+
+  const checkingChoice = !!campaignChoice && !pickerQuery && !alreadyListed;
+  const checkedChoice = checkingChoice && choiceCheck?.slug === storeSlug ? choiceCheck : undefined;
+  const highlighted = checkedChoice?.product;
+  const unlisted = pickerResults.filter(product => !savedProductIds.includes(product.id));
+  const pickerRows = highlighted ? [highlighted, ...unlisted.filter(p => p.id !== highlighted.id)] : unlisted;
   const togglePickerProduct = ({ id, title }: SellerProductCandidate) => {
     if (productsBusy) return;
     toggleProductSelect(id);
@@ -780,11 +811,19 @@ export const SellerCatalogTab: React.FC<{
                   onChange={event => setPickerInStockOnly(event.currentTarget.checked)} />
                 فقط کالاهای موجود
               </label>
+              {campaignChoice && !pickerQuery && !highlighted && (
+                <p role="status" className="my-2 text-sm leading-6 text-slate-700">
+                  {alreadyListed ? 'کالایی که در صفحهٔ همکاری دیدی، در ویترینت هست.' :
+                    !checkedChoice ? 'در حال بررسی کالای انتخابی…' :
+                    checkedChoice.failed ? <>بررسی کالای انتخابی انجام نشد. <button type="button" className="min-h-11 underline" onClick={() => setChoiceAttempt(n => n + 1)}>تلاش دوباره</button></> :
+                    'کالایی که انتخاب کرده بودی فعلاً برای این فروشگاه قابل عرضه نیست. می‌تونی کالای دیگری انتخاب کنی.'}
+                </p>
+              )}
               <div className="grid gap-x-5 overflow-y-auto overscroll-contain lg:grid-cols-2" style={{ maxHeight: 'min(54dvh, 30rem)' }}>
               {pickerRows.map(product => {
                 const picked = pendingProductIds.includes(product.id);
                 return (
-                  <div key={product.id} className="flex items-center justify-between gap-2 border-b border-[var(--ui-line)] py-2.5 text-sm">
+                  <div key={product.id} data-campaign-choice={highlighted?.id === product.id ? product.id : undefined} className="flex items-center justify-between gap-2 border-b border-[var(--ui-line)] py-2.5 text-sm">
                     <span className="relative grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-50 text-slate-400">
                       <Package aria-hidden="true" size={19}/>
                       {product.imageUrl && <img alt="" src={product.imageUrl} loading="lazy" decoding="async" width="48" height="48"
@@ -793,6 +832,7 @@ export const SellerCatalogTab: React.FC<{
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="break-words font-bold text-slate-800">{product.title}</p>
+                      {highlighted?.id === product.id && <p className="mt-1 text-xs leading-5 text-brand-deep">انتخابت در صفحهٔ همکاری</p>}
                       {(!product.isActive || product.inStock === false) && (
                         <p className="mt-1 text-xs leading-5 text-amber-800">{product.isActive ? 'ناموجود' : inactiveBadge}</p>
                       )}

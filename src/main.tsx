@@ -1,6 +1,5 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { RouteLoading } from './components/common/RouteLoading';
 import { parsePathname, pathForStoreDomain, shouldLookupStoreDomain } from './utils/routing';
@@ -17,7 +16,10 @@ async function bootstrap() {
   const partnerDocument = !lookup && element.hasAttribute('data-partner-join');
   const campaignHome = partnerDocument && location.pathname === '/' &&
     !['#products-section', '#category', '#Campaign_Home'].includes(location.hash);
-  const hasPublicMarkup = partnerDocument && (campaignHome || /^\/join\/?$/.test(location.pathname));
+  const partnerRole = element.getAttribute('data-partner-entry');
+  const hasPublicMarkup = (partnerDocument && (campaignHome || /^\/join\/?$/.test(location.pathname))) ||
+    (!lookup && import.meta.env.VITE_USE_MOCK !== 'true' && !!partnerRole &&
+      ['become-seller','become-supplier'].includes(partnerRole) && location.pathname.replace(/\/$/, '') === '/'+partnerRole);
   const root = hasPublicMarkup ? null : ReactDOM.createRoot(element);
   try {
     let slug: string | undefined;
@@ -31,7 +33,11 @@ async function bootstrap() {
     const isSellerPanel = parsePathname(currentPath, search).view === 'seller_dashboard';
     const path = slug && !isSellerPanel ? pathForStoreDomain(currentPath, slug) : currentPath;
     if (path !== currentPath) window.history.replaceState(null, '', path + search + hash);
-    const app = <React.StrictMode><ErrorBoundary><App campaignHome={campaignHome} /></ErrorBoundary></React.StrictMode>;
+    const publicJoin = partnerDocument && hasPublicMarkup;
+    const Root = publicJoin
+      ? (await import('./components/views/partnerRoutes')).JoinEntry
+      : (await import('./App')).default;
+    const app = <React.StrictMode><ErrorBoundary><Root /></ErrorBoundary></React.StrictMode>;
     if (root) root.render(app);
     else ReactDOM.hydrateRoot(element, app);
   } catch {

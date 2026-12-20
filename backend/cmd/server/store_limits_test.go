@@ -37,6 +37,8 @@ func TestRegisterStoreRejectsInvalidSlugBeforeDatabaseAccess(t *testing.T) {
 func TestStoreLimitsAndOwnership(t *testing.T) {
 	db := setupTestPostgresDB(t)
 	defer db.Close()
+	defer restoreContractsAfterTest(t, db)()
+	setReviewedContractFixture(t, db, "seller", 2)
 	ctx := context.Background()
 	repo := repository.NewStoreRepository(db)
 	for _, plan := range []string{"trial", "vip"} {
@@ -67,7 +69,7 @@ func TestStoreLimitsAndOwnership(t *testing.T) {
 					t.Fatalf("want conflict %q, got %d: %s", code, response.Code, response.Body)
 				}
 			}
-			payload, err := json.Marshal(map[string]string{"storeName": "Duplicate", "slug": first.Slug})
+			payload, err := json.Marshal(map[string]any{"storeName": "Duplicate", "slug": first.Slug, "acceptedContractVersion": 2})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -80,7 +82,7 @@ func TestStoreLimitsAndOwnership(t *testing.T) {
 				limit = 10
 			}
 			for count := 2; count <= limit+1; count++ {
-				payload, err := json.Marshal(map[string]string{"storeName": "Additional", "slug": "s-" + uuid.New().String()[:20]})
+				payload, err := json.Marshal(map[string]any{"storeName": "Additional", "slug": "s-" + uuid.New().String()[:20], "acceptedContractVersion": 2})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -140,22 +142,11 @@ func TestStoreRegistrationRecordsTheCurrentAcceptedContract(t *testing.T) {
 		VALUES ($1, $2, 'Contract fixture', 'customer')`, owner, "09"+owner[:13]); err != nil {
 		t.Fatal(err)
 	}
-	var current int
-	var currentText string
-	if err := db.QueryRow(`SELECT seller_contract_version, seller_contract_text FROM platform_settings WHERE id = 1`).Scan(&current, &currentText); err != nil {
-		t.Fatal(err)
-	}
-	const newText = "Contract reviewed by the storefront owner"
-	var newVersion int
-	if err := db.QueryRow(`UPDATE platform_settings
-		SET seller_contract_version = GREATEST(seller_contract_version, 2) + 1, seller_contract_text = $1
-		WHERE id = 1 RETURNING seller_contract_version`, newText).Scan(&newVersion); err != nil {
-		t.Fatal(err)
-	}
+	defer restoreContractsAfterTest(t, db)()
+	const newText = contractFixtureBody
+	const newVersion = 3
+	setReviewedContractFixture(t, db, "seller", newVersion)
 	defer func() {
-		if _, err := db.Exec(`UPDATE platform_settings SET seller_contract_version = $1, seller_contract_text = $2 WHERE id = 1`, current, currentText); err != nil {
-			t.Error(err)
-		}
 		for _, action := range []struct {
 			query string
 			value any
@@ -202,9 +193,7 @@ func TestStoreRegistrationRecordsTheCurrentAcceptedContract(t *testing.T) {
 	}
 	t.Run("renewal rejects obsolete and unpublished versions", func(t *testing.T) {
 		revisedVersion := newVersion + 1
-		if _, err := db.Exec(`UPDATE platform_settings SET seller_contract_version = $1 WHERE id = 1`, revisedVersion); err != nil {
-			t.Fatal(err)
-		}
+		setReviewedContractFixture(t, db, "seller", revisedVersion)
 		renew := func(version int) *httptest.ResponseRecorder {
 			t.Helper()
 			body, err := json.Marshal(map[string]any{"signedContractVersion": version, "tagline": "renewed"})
@@ -239,6 +228,14 @@ func TestStoreRegistrationRecordsTheCurrentAcceptedContract(t *testing.T) {
 		}
 		if stored := readStore(); stored.SignedContractVersion != revisedVersion || stored.Tagline != "renewed" {
 			t.Fatal("renewal and settings were not saved together")
+		}
+		// A rollback of platform settings cannot erase a later signature.
+		setReviewedContractFixture(t, db, "seller", newVersion)
+		if rec := renew(newVersion); rec.Code != http.StatusConflict {
+			t.Errorf("a downgrade of a signed contract returned %d", rec.Code)
+		}
+		if stored := readStore(); stored.SignedContractVersion != revisedVersion {
+			t.Fatal("renewing against a rolled-back version replaced a later signature")
 		}
 	})
 }

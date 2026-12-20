@@ -163,6 +163,8 @@ func prepareMembership(t *testing.T) membershipTest {
 
 func TestSellerProfileSharedNichesAndConcurrentProductLimit(t *testing.T) {
 	f := prepareMembership(t)
+	defer restoreContractsAfterTest(t, f.db)()
+	setReviewedContractFixture(t, f.db, "seller", 2)
 	ctx := context.Background()
 	prefix := f.first + "-"
 	t.Cleanup(func() {

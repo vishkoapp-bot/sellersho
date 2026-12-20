@@ -163,6 +163,15 @@ test('the appearance preview uses device breakpoints and reflects the unsaved dr
     assert.ok(await page.$('#seller-page-title'));
   }));
 
+test('invalid seller terms do not block existing stores or ask for impossible renewal', () =>
+  visit('/seller?seller&renew-contract&seller-contract-invalid', 390, async page => {
+    await page.waitForSelector('#seller-main');
+    assert.equal(await page.$('dialog[open][aria-labelledby="seller-renew-contract-title"]'), null);
+    assert.doesNotMatch(await page.$eval('#seller-main', node => node.textContent ?? ''), /قرارداد همکاری را تأیید کن/);
+    await selectSection(page, 'catalog', true);
+    assert.ok(await page.$('#seller-main'));
+  }));
+
 test('renewed seller contract is accepted in the shared keyboard-accessible dialog', { timeout: 180000 }, () =>
   visit('/seller?seller&renew-contract', 390, async page => {
     const modal = 'dialog[open][aria-labelledby="seller-renew-contract-title"]';

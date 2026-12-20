@@ -111,6 +111,8 @@ CREATE TABLE platform_settings (
 	referral_is_enabled boolean NOT NULL DEFAULT true,
 	referral_subject_to_delivery_lock boolean NOT NULL DEFAULT true,
 	return_window_days integer NOT NULL DEFAULT 7,
+	seller_contract_approval_digest text,
+	supplier_contract_approval_digest text,
 	seller_contract_text text NOT NULL DEFAULT ''::text,
 	seller_contract_version integer NOT NULL DEFAULT 2,
 	shipping_base_rate bigint NOT NULL DEFAULT 0,

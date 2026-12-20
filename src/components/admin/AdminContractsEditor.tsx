@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { ApiError } from '../../services/apiClient';
-import { contractApi, isContractRevision, type ContractParty, type ContractRevision } from '../../services/contractApi';
+import { contractApi, isContractRevision, isContractText, type ContractParty, type ContractRevision } from '../../services/contractApi';
 import { SupplierDialog } from '../supplier/SupplierDialog';
 
 const parties = { seller: 'فروشندگان', supplier: 'تأمین‌کنندگان' } as const;
@@ -18,6 +18,7 @@ export function AdminContractsEditor() {
   const [readError, setReadError] = useState(false);
   const [readAttempt, setReadAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [approved, setApproved] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const saving = useRef(false);
 
@@ -30,12 +31,12 @@ export function AdminContractsEditor() {
   }, [readAttempt]);
 
   async function publishReview() {
-    if (!review || saving.current) return;
+    if (!review || !approved || saving.current) return;
     saving.current = true;
     setBusy(true);
     setNotice(null);
     try {
-      const saved = await contractApi.publish(review.party, review.version, review.text);
+      const saved = await contractApi.publish(review.party, review.version, review.text, approved);
       setPublished(current => current && { ...current, [review.party]: saved });
       updateContracts(review.party === 'seller'
         ? { sellerContractVersion: saved.version, sellerContractText: saved.text }
@@ -61,7 +62,8 @@ export function AdminContractsEditor() {
   const active = published?.[party];
   const draft = drafts[party] ?? active?.text ?? '';
   const draftID = `admin-contract-${party}-text`;
-  const changed = Boolean(draft.trim()) && draft.trim() !== active?.text.trim();
+  const valid = isContractText(draft);
+  const changed = valid && (!active?.available || draft.trim() !== active.text.trim());
 
   return (
     <section aria-labelledby="admin-contracts-title" className="space-y-4 rounded-xl border border-brand-border bg-white p-3 sm:p-5">
@@ -81,19 +83,27 @@ export function AdminContractsEditor() {
         <div id={`admin-contract-${party}`} className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label htmlFor={draftID} className="text-sm font-bold text-slate-900">متن قرارداد {parties[party]}</label>
-            <span className="rounded-md bg-brand-soft px-2 py-1 text-xs font-bold text-brand-deep">نسخهٔ فعال {digits.format(active.version)}</span>
+            <span className="rounded-md bg-brand-soft px-2 py-1 text-xs font-bold text-brand-deep">{active.available ? 'نسخهٔ فعال' : 'نسخهٔ غیرفعال'} {digits.format(active.version)}</span>
           </div>
-          <textarea id={draftID} rows={7} value={draft} onChange={event => {
-            setDrafts(current => ({ ...current, [party]: event.target.value }));
+          {!active.available && <p role="status" className="text-sm leading-7 text-amber-900">
+            برای این گروه قرارداد تأییدشده‌ای منتشر نشده است. ثبت‌نام رسمی و پذیرش قرارداد تا انتشار نسخهٔ معتبر غیرفعال است.
+          </p>}
+          <textarea id={draftID} rows={7} value={draft} aria-invalid={Boolean(draft) && !valid} aria-describedby={draft && !valid ? draftID + '-error' : undefined} onChange={event => {
+            const value = event.currentTarget.value;
+            setDrafts(current => ({ ...current, [party]: value }));
             setNotice(null);
           }} className="w-full min-w-0 resize-y rounded-xl border border-brand-border bg-brand-bg p-3 text-sm leading-7 text-slate-900 focus-visible:outline-2 focus-visible:outline-brand" />
-          {changed && <details className="rounded-lg border border-brand-border px-3 text-sm">
+          {draft && !valid && <p id={draftID + '-error'} className="text-sm leading-7 text-rose-800">
+            متن کامل قرارداد را بدون عبارت آزمایشی، جای خالی یا نشانه‌گذاری قالب وارد کنید.
+          </p>}
+          {changed && active.available && <details className="rounded-lg border border-brand-border px-3 text-sm">
             <summary className="min-h-11 cursor-pointer py-3 font-bold text-brand-deep">متن نسخهٔ فعال</summary>
             <p className="pb-3 whitespace-pre-wrap break-words leading-7 text-slate-700">{active.text || 'متنی برای این نسخه منتشر نشده است.'}</p>
           </details>}
           {!review && notice && <p role={notice.error ? 'alert' : 'status'} className={`text-sm leading-7 ${notice.error ? 'text-rose-800' : 'text-brand-deep'}`}>{notice.text}</p>}
           <button type="button" className={primary} disabled={!changed} onClick={() => {
             setNotice(null);
+            setApproved(false);
             setReview({ party, version: active.version, text: draft.trim() });
           }}>بازبینی و انتشار</button>
         </div>
@@ -103,10 +113,14 @@ export function AdminContractsEditor() {
           <h3 id="admin-contract-confirm-title" className="text-base font-extrabold">بازبینی قرارداد {parties[review.party]}</h3>
           <p id="admin-contract-confirm-description" className="text-sm leading-7 text-slate-700">پس از انتشار، {parties[review.party]} هنگام ورود متن این نسخه را برای تأیید می‌بینند.</p>
           <div tabIndex={0} role="region" aria-label="متن پیش‌نویس قرارداد" className="max-h-60 overflow-y-auto rounded-lg border border-brand-border bg-brand-bg p-3 text-sm leading-7 whitespace-pre-wrap break-words focus-visible:outline-2 focus-visible:outline-brand">{review.text}</div>
+          <label className="flex min-h-11 items-start gap-2 text-sm font-bold leading-7">
+            <input type="checkbox" className="mt-1 size-5 shrink-0" checked={approved} disabled={busy} onChange={event => setApproved(event.target.checked)} />
+            متن کامل این نسخه را بازبینی کرده‌ام و تأیید می‌کنم که برای انتشار رسمی مجاز است.
+          </label>
           {notice && <p role="alert" className="text-sm leading-7 text-rose-800">{notice.text}</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" autoFocus className={button} disabled={busy} onClick={() => { setReview(null); setNotice(null); }}>بازگشت به ویرایش</button>
-            <button type="button" className={primary} disabled={busy} onClick={() => void publishReview()}>{busy ? 'در حال انتشار…' : `انتشار نسخهٔ ${digits.format(review.version + 1)}`}</button>
+            <button type="button" className={primary} disabled={busy || !approved} onClick={() => void publishReview()}>{busy ? 'در حال انتشار…' : `انتشار نسخهٔ ${digits.format(review.version + 1)}`}</button>
           </div>
         </div>
       </SupplierDialog>}

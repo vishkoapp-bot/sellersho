@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Page } from 'puppeteer';
 import { batch8Browser, clickText, fillInput, waitText } from '../../../scripts/fixtures/catalog/batch8-browser';
-import { sellerJourneyArt } from '../../seo/partnerPages';
+import { journeyModels, supplierImages } from '../../seo/partnerPages';
 
 const visit = batch8Browser({
   entryPoint: 'scripts/fixtures/catalog/partner-campaign.provider.tsx',
-  inlineVazirmatn: true, extraStyles: ['/src/components/views/partner-campaign.css'], extraWebp: [sellerJourneyArt],
+  inlineVazirmatn: true, extraStyles: ['/src/components/views/partner-campaign.css'], extraImages: [...Object.values(journeyModels), ...Object.values(supplierImages)],
   motion: 'reduce',
 });
 const dual = 'access-fixture-role=customer&access-fixture-caps=customer,seller,supplier';
@@ -116,9 +116,15 @@ test('partner shortcuts disappear at logout and never appear on seller storefron
     assert.equal(await shop.$('.workspace-shortcut, #account-panels-title, a[href="/seller"], a[href="/supplier"]'), null);
     await shop.close();
     await page.bringToFront();
+    await page.evaluate(()=>{
+      sessionStorage.setItem('sellersho:campaign:choice',JSON.stringify({id:'campaign-choice',until:Date.now()+60000}));
+      sessionStorage.setItem('sellersho:campaign:visit','6d68d3e6-3bfa-4d09-a26a-0646dfa865c9');
+    });
     await clickText(page, 'خروج', '#main-content button');
     await page.waitForSelector('.central-hero', { visible: true });
     assert.equal(await page.$('.workspace-shortcut, #account-panels-title'), null);
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem('sellersho:campaign:choice')),null);
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem('sellersho:campaign:visit')),null);
   }));
 
 test('only the single verified grant is a shortcut, including on the opposite signup page', () =>
@@ -131,6 +137,26 @@ test('only the single verified grant is a shortcut, including on the opposite si
     assert.equal(await customer.$('a[href="/seller"], a[href="/supplier"]'), null);
   }));
 
+test('supplier handoff only loads a wishlist for an account with customer access', () =>
+  visit('/supplier?current-supplier-contract&access-fixture-role=supplier&access-fixture-caps=supplier',390,async page=>{
+    await waitText(page,'اولین کالایت را پیشنهاد بده');
+    const reads = (p:Page)=>p.evaluate(()=>(window as any).partnerTest.wishlistReads);
+    assert.equal(await reads(page),0);
+    const both = await page.openFixture('/supplier?current-supplier-contract&'+dual,390);
+    await both.waitForFunction(()=>(window as any).partnerTest.wishlistReads>0,{timeout:6000});
+    assert.ok(await reads(both)>0);
+  }));
+
+test('campaign hides expiring benefits at the server boundary before a slow refresh finishes', () =>
+  visit('/join?launch=expiring', 390, async page => {
+    await page.waitForSelector('.campaign-numbers dd');
+    await page.waitForSelector('.campaign-numbers', {hidden:true, timeout:4000});
+    assert.equal(await page.$('.campaign-benefits'), null);
+    assert.ok(await page.$('.campaign-skeleton'));
+    await waitText(page, 'مهلت این دوره از کمپین به پایان رسید');
+    assert.equal(await page.$('.campaign-numbers'), null);
+  }));
+
 test('weighted availability, end date and FAQ stay legible on a phone and after expanding on desktop', () =>
   visit('/join?launch=retry', 320, async page => {
     await page.waitForSelector('.campaign-message button');
@@ -138,6 +164,12 @@ test('weighted availability, end date and FAQ stay legible on a phone and after 
     await page.tap('.campaign-message button');
     await page.waitForSelector('.campaign-numbers dd');
     assert.deepEqual(await page.$$eval('.campaign-numbers dd', els => els.map(el => el.textContent)), ['۴۹٬۹۶۵','۹٬۸۶۵','۱۰ روز']);
+    await page.waitForSelector('.campaign-fixed', {hidden:true});
+    assert.ok(await page.$eval('.campaign-explainer',button=>{
+      const r = button.getBoundingClientRect();
+      const x=r.left+r.width/2, y=r.top+r.height/2;
+      return y >= innerHeight || y < 0 || button.contains(document.elementFromPoint(x,y));
+    }));
     await page.tap('.campaign-explainer');
     const rules = await page.$eval('#campaign-rules', el => el.textContent ?? '');
     assert.match(rules, /دراپ‌شیپر.*۳۵.*تأمین‌کننده.*۱۳۵/);
@@ -206,5 +238,65 @@ test('only super admin can edit days, bad inputs and stale updates cannot overwr
     await waitText(campaign, 'مهلت این دوره از کمپین به پایان رسید.');
     const denied = await page.openFixture('/admin?admin=regular&section=partner-campaign', 390);
     await denied.waitForSelector('#admin-main');
-    assert.equal(await denied.$('#launch-duration, [data-section="partner-campaign"]'), null);
+    assert.equal(await denied.$('#launch-duration, [data-section="partner-campaign"], #campaign-leads'), null);
+  }));
+
+test('campaign content requires confirmation, accepts local digits and updates both public routes', () =>
+  visit(admin, 360, async page => {
+    await page.waitForSelector('#launch-duration');
+    await clickText(page,'متن و مزایا','#admin-main button');
+    await fillInput(page,'#campaign-title','آموزش افتتاح فروشگاه');
+    const file = await page.waitForSelector('input#campaign-image[type=file]');
+    assert(file);
+    await file.uploadFile('public/storefront/campaigns/partners-shop-720.webp');
+    await page.waitForSelector('#campaign-image-caption');
+    await fillInput(page,'#campaign-image-caption','بسته‌بندی سفارشی');
+    await fillInput(page,'#campaign-privacyNotice','شیوهٔ ثبت رضایت برای تماس');
+    await fillInput(page,'#campaign-phone','۰۲۱');
+    const save = '#campaign-editor button[type=submit]';
+    assert.ok(await page.$(save + ':disabled'));
+    await fillInput(page,'#campaign-phone','۰۲۱۱۲۳۴۵۶۷۸');
+    await fillInput(page,'#campaign-sellerBenefits','آموزش حسابداری\nآموزش حسابداری');
+    await page.click('#campaign-confirm');
+    assert.ok(await page.$(save + ':disabled'));
+    await fillInput(page,'#campaign-sellerBenefits','آموزش حسابداری');
+    await page.waitForSelector('#campaign-confirm:not(:checked)');
+    assert.ok(await page.$(save + ':disabled'));
+    await page.click('#campaign-confirm');
+    await page.click(save);
+    await waitText(page,'محتوای کمپین ذخیره شد.');
+    const landing = await page.openFixture('/join',390);
+    await waitText(landing,'آموزش حسابداری');
+    assert.ok(await landing.$('a[href="tel:02112345678"]'));
+    await landing.click('.operations-notice summary');
+    await waitText(landing,'شیوهٔ ثبت رضایت برای تماس');
+    await landing.waitForSelector('.real-work img[alt="بسته‌بندی سفارشی"]');
+    const supplier = await page.openFixture('/become-supplier?campaign-signup',360);
+    await waitText(supplier,'آموزش افتتاح فروشگاه');
+    assert.equal(await supplier.$eval('main',el => el.textContent?.includes('آموزش حسابداری')),false);
+  }));
+
+test('only requested lead data are loaded and an admin can retry, change and filter the follow-up state', () =>
+  visit(admin + '&launch=lead-error',320,async page=>{
+    await page.waitForSelector('#launch-duration');
+    assert.equal(await page.evaluate(()=>(window as any).partnerTest.adminReads?.length || 0),0);
+    await clickText(page,'پیگیری درخواست‌ها','#admin-main button');
+    await waitText(page,'دریافت درخواست‌ها انجام نشد');
+    await clickText(page,'تلاش دوباره','#campaign-leads button');
+    await waitText(page,'کارگاه بهار');
+    await layout(page,'leads');
+    await page.select('#campaign-lead-filter','new');
+    await page.waitForFunction(()=>(window as any).partnerTest.adminReads.some((s:string)=>s.includes('status=new')));
+    await page.waitForSelector('#campaign-leads article select:enabled');
+    await page.select('#campaign-leads article select','contacted');
+    await clickText(page,'ذخیرهٔ وضعیت','#campaign-leads button');
+    await waitText(page,'درخواستی با این وضعیت پیدا نشد');
+    await page.select('#campaign-lead-filter','contacted');
+    await waitText(page,'کارگاه بهار');
+    assert.equal(await page.$eval('#campaign-leads article select',e=>(e as HTMLSelectElement).value),'contacted');
+    await clickText(page,'قیف تبدیل','#admin-main button');
+    await waitText(page,'اولین سفارش پرداخت‌شده');
+    assert.equal(await page.$('#campaign-leads'),null);
+    assert.equal(await page.$$eval('#campaign-funnel dd',els=>els.map(el=>el.textContent).length),13);
+    await layout(page,'funnel');
   }));

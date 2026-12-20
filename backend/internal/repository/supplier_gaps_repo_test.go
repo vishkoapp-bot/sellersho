@@ -137,6 +137,8 @@ CREATE TABLE platform_settings (
 	referral_is_enabled boolean NOT NULL DEFAULT true,
 	referral_subject_to_delivery_lock boolean NOT NULL DEFAULT true,
 	return_window_days integer NOT NULL DEFAULT 7,
+	seller_contract_approval_digest text,
+	supplier_contract_approval_digest text,
 	seller_contract_text text NOT NULL DEFAULT ''::text,
 	seller_contract_version integer NOT NULL DEFAULT 2,
 	shipping_base_rate bigint NOT NULL DEFAULT 0,
@@ -299,6 +301,9 @@ func TestRegisterSupplierPersistsEmail(t *testing.T) {
 	}
 	if supplier == nil || supplier.ApprovalStatus != "approved" || !user.IsActive {
 		t.Fatal("registration must return an approved supplier and active owner")
+	}
+	if supplier.SignedContractVersion != 0 {
+		t.Fatal("internal provisioning recorded a contract without consent")
 	}
 	var grantSupplier string
 	if err := db.QueryRowContext(ctx, `SELECT source_id FROM user_capabilities

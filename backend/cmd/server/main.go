@@ -424,12 +424,13 @@ func run(signalCtx context.Context) (result error) {
 	}))
 
 	// 0. Authentication & OTP Endpoints
+	partnerOTP := observePartnerOTP(db.DB)
 	mux.HandleFunc("/api/v1/auth/otp/send", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeMethodNotAllowed(w)
 			return
 		}
-		handleSendOTP(w, r, r.Context(), otpService)
+		handleSendOTP(w, r, r.Context(), otpService, partnerOTP)
 	})
 
 	mux.HandleFunc("/api/v1/auth/otp/verify", func(w http.ResponseWriter, r *http.Request) {
@@ -437,7 +438,7 @@ func run(signalCtx context.Context) (result error) {
 			writeMethodNotAllowed(w)
 			return
 		}
-		handleVerifyOTP(w, r, r.Context(), otpService, userRepo, jwtService, supplierRepo, capabilityRepo, storeRepo)
+		handleVerifyOTP(w, r, r.Context(), otpService, userRepo, jwtService, supplierRepo, capabilityRepo, storeRepo, partnerOTP)
 	})
 
 	mux.HandleFunc("/api/v1/auth/supplier/register", func(w http.ResponseWriter, r *http.Request) {
@@ -2203,6 +2204,7 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/static-pages", func(w http.ResponseWriter, r *http.Request) { handleT01StaticPages(w, r, db.DB) })
 	mux.HandleFunc("/api/v1/marketing-settings", func(w http.ResponseWriter, r *http.Request) { handleT01MarketingSettings(w, r, db.DB) })
 	registerPartnerCampaignRoutes(mux, jwtService, db.DB)
+	registerPartnerGrowthRoutes(mux, jwtService, db.DB, adGuard)
 	mux.HandleFunc("/api/v1/subscription-plans", func(w http.ResponseWriter, r *http.Request) { handleT01PublicPlans(w, r, db.DB) })
 	mux.HandleFunc("/api/v1/public/return-window-days", func(w http.ResponseWriter, r *http.Request) { handleT01ReturnWindowDays(w, r, db.DB) })
 	mux.HandleFunc("/api/v1/platform/contracts", func(w http.ResponseWriter, r *http.Request) { handleT01PlatformContracts(w, r, db.DB) })

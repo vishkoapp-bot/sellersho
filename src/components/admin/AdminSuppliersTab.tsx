@@ -19,6 +19,7 @@ export interface AdminSupplierRow {
   approvalStatus?: string;
   signedContractVersion?: number;
   platformContractVersion?: number | null;
+  platformContractAvailable?: boolean | null;
   defaultMarkupType?: string | null;
   defaultMarkupValue?: number | null;
   rejectionReason?: string | null;
@@ -577,8 +578,9 @@ export function AdminSupplierDetailView({
 
               <DetailSection title="قرارداد و سوابق تأمین‌کننده">
                 <Facts entries={[
-                  ['نسخهٔ امضاشده', supplier.signedContractVersion != null ? toPersianDigits(supplier.signedContractVersion) : '—'],
+                  ['نسخهٔ امضاشده', supplier.signedContractVersion ? toPersianDigits(supplier.signedContractVersion) : 'ثبت نشده'],
                   ['نسخهٔ جاری پلتفرم', supplier.platformContractVersion != null ? toPersianDigits(supplier.platformContractVersion) : 'نامشخص'],
+                  ['وضعیت انتشار قرارداد', contractPublicationLabel(supplier.platformContractAvailable)],
                   ...(markup ? [['سود پیش‌فرض توافق', markup] as const] : []),
                   ...(supplier.approvedBy ? [['تأییدکننده', <bdi>{supplier.approvedBy}</bdi>] as const] : []),
                   ...(supplier.approvedAt ? [['تاریخ تأیید', <bdi>{datePart(supplier.approvedAt, toPersianDigits)}</bdi>] as const] : []),
@@ -666,6 +668,11 @@ function SupplierReasonDialog({ action, supplier, busy, error, onConfirm, onClos
   );
 }
 
+function contractPublicationLabel(available: boolean | null | undefined) {
+  if (available == null) return 'نامشخص';
+  return available ? 'آمادهٔ پذیرش' : 'در انتظار انتشار قرارداد';
+}
+
 function SupplierContractDialog({ supplier, toPersianDigits, onClose }: {
   supplier: AdminSupplierRow;
   toPersianDigits: AdminSupplierCardViewProps['toPersianDigits'];
@@ -676,10 +683,10 @@ function SupplierContractDialog({ supplier, toPersianDigits, onClose }: {
     <SupplierDialog titleId={id} onDismiss={onClose}>
       <SupplierDialogHeading id={id} title="خلاصه قرارداد تجاری" detail={supplier.name} onClose={onClose} />
       <Facts entries={[
-        ['مدل همکاری', 'امانی در انبار مرکزی (Consignment)'],
-        ['دوره تسویه حساب', 'پس از انقضای ۷ روز مهلت تست خریدار'],
+        ['نسخهٔ جاری پلتفرم', supplier.platformContractVersion != null ? toPersianDigits(supplier.platformContractVersion) : 'نامشخص'],
+        ['وضعیت انتشار قرارداد', contractPublicationLabel(supplier.platformContractAvailable)],
         ['وضعیت تأیید', statusLabel(supplier.approvalStatus)],
-        ['نسخه قرارداد امضاشده', supplier.signedContractVersion != null ? toPersianDigits(supplier.signedContractVersion) : '—'],
+        ['نسخه قرارداد امضاشده', supplier.signedContractVersion ? toPersianDigits(supplier.signedContractVersion) : 'ثبت نشده'],
         ['اتصال تاپین', supplier.tapinConnected ? 'متصل' : 'متصل نیست'],
         ['امتیاز SLA تحویل', '٪' + toPersianDigits(supplier.deliveryScore)],
       ]} />

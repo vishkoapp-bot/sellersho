@@ -125,7 +125,7 @@ test('public landing matches all five plans without overflow on small and large 
     await page.waitForSelector('.partner-plans li:nth-child(5)');
     const labels = await page.$$eval('.partner-plans h3', els => els.map(el=>el.textContent));
     assert.deepEqual(labels, ['پایه','برنز','نقره‌ای','طلایی','پلاتینیوم']);
-    await waitText(page,'نیچ نامحدود');
+    assert.match(await page.$eval('.partner-plans li:last-child', el => el.textContent ?? ''), /حوزه‌های فروش نامحدود/);
     assert.equal(await page.$('#plans [role=status]'), null);
     for (const width of [1920, 1440, 1280, 1024, 768, 390, 360, 320]) {
       await page.setViewport({width,height:800});

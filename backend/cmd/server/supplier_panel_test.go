@@ -29,6 +29,8 @@ func panelSourceFixture(t *testing.T, db *sql.DB, supplier string) string {
 func TestSupplierRegistrationDoesNotIssueSession(t *testing.T) {
 	db := setupTestPostgresDB(t)
 	defer db.Close()
+	defer restoreContractsAfterTest(t, db)()
+	setReviewedContractFixture(t, db, "supplier", 2)
 	handlers := NewSupplierHandlers(repository.NewSupplierRepository(db), nil, false)
 	mobile := fmt.Sprintf("09%09d", time.Now().UnixNano()%1e9)
 	var contractVersion int

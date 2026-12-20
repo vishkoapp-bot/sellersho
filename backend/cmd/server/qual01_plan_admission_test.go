@@ -21,6 +21,8 @@ func TestQual01PlanAdmissionPreservesStoresAndDomains(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer restoreContractsAfterTest(t, db)()
+	setReviewedContractFixture(t, db, "seller", 2)
 	repo := repository.NewStoreRepository(db)
 	for i, tc := range []struct {
 		name, plan, expiry string
@@ -76,7 +78,7 @@ func TestQual01PlanAdmissionPreservesStoresAndDomains(t *testing.T) {
 				return w
 			}
 			newSlug := slug + "-new"
-			w := request(func(w http.ResponseWriter, r *http.Request) { handleRegisterStore(w, r, r.Context(), repo) }, http.MethodPost, "/api/v1/stores/register", fmt.Sprintf(`{"storeName":"New store","slug":%q}`, newSlug))
+			w := request(func(w http.ResponseWriter, r *http.Request) { handleRegisterStore(w, r, r.Context(), repo) }, http.MethodPost, "/api/v1/stores/register", fmt.Sprintf(`{"storeName":"New store","slug":%q,"acceptedContractVersion":2}`, newSlug))
 			want := http.StatusConflict
 			if tc.entitled || tc.plan == "" {
 				want = http.StatusCreated
@@ -101,7 +103,7 @@ func TestQual01PlanAdmissionPreservesStoresAndDomains(t *testing.T) {
 						t.Fatalf("did not inherit exact expiry: %v, %v", original, err)
 					}
 					exec(`UPDATE stores SET plan_expires_at=NOW()-INTERVAL '1 day' WHERE owner_user_id=$1`, owner)
-					w = request(func(w http.ResponseWriter, r *http.Request) { handleRegisterStore(w, r, r.Context(), repo) }, http.MethodPost, "/api/v1/stores/register", fmt.Sprintf(`{"storeName":"Third store","slug":%q}`, slug+"-third"))
+					w = request(func(w http.ResponseWriter, r *http.Request) { handleRegisterStore(w, r, r.Context(), repo) }, http.MethodPost, "/api/v1/stores/register", fmt.Sprintf(`{"storeName":"Third store","slug":%q,"acceptedContractVersion":2}`, slug+"-third"))
 					if w.Code != http.StatusConflict {
 						t.Fatalf("inherited VIP outlived expiry: %d %s", w.Code, w.Body)
 					}

@@ -1,17 +1,31 @@
 package repository
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"testing"
 
+	"github.com/drup/platform/internal/contentpolicy"
 	"github.com/drup/platform/internal/domain"
 	"github.com/google/uuid"
 )
+
+func reviewSellerFixture(t *testing.T, ctx context.Context, db *sql.DB, version int) {
+	t.Helper()
+	const body = "روی صفحهٔ مرور، نام کالا و تصویر آن کنار هم دیده می‌شوند. در سطر بعد نام شهر و شمارهٔ سفارش نمایش داده می‌شود."
+	if _, err := db.ExecContext(ctx, `UPDATE platform_settings SET seller_contract_version=$1,
+		seller_contract_text=$2, seller_contract_approval_digest=$3 WHERE id=1`, version, body,
+		contentpolicy.PartnerContractDigest("seller", version, body)); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestStoreRegistrationCommitsStoreAndCapabilityTogether(t *testing.T) {
 	db, ctx := supplierGapsRepoSetup(t)
 	addPlanFixture(t, db, false)
 	repo := NewStoreRepository(db)
+	reviewSellerFixture(t, ctx, db, 2)
 	owner := uuid.NewString()
 	if _, err := db.ExecContext(ctx, `INSERT INTO users (id, mobile) VALUES ($1, '09125558899')`, owner); err != nil {
 		t.Fatal(err)
@@ -51,9 +65,7 @@ func TestStoreRegistrationRequiresTheDisplayedContractVersion(t *testing.T) {
 	db, ctx := supplierGapsRepoSetup(t)
 	addPlanFixture(t, db, false)
 	repo := NewStoreRepository(db)
-	if _, err := db.ExecContext(ctx, `UPDATE platform_settings SET seller_contract_version = 4 WHERE id = 1`); err != nil {
-		t.Fatal(err)
-	}
+	reviewSellerFixture(t, ctx, db, 4)
 	owner := uuid.NewString()
 	store := domain.Store{
 		ID: "store-contract", Slug: "store-contract", Name: "Fixture", OwnerName: "Fixture",

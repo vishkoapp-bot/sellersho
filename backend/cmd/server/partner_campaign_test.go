@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -124,7 +125,13 @@ func TestPartnerCampaignRegistrationWindow(t *testing.T) {
 		t.Fatalf("invalid edit: %+v", changed)
 	}
 	campaignCall(t, mux, jwt, "super_admin", "PUT", adminCampaignPath, `{"durationDays":10,"revision":1}`, 409)
-	if next := read(false, ""); next.campaignProgress != changed.campaignProgress {
+	next := read(false, "")
+	if next.ServerNow.IsZero() || next.ServerNow.Before(changed.ServerNow) {
+		t.Fatal("public campaign must use a fresh server clock")
+	}
+	// The two reads have different timestamps but share every other public field.
+	next.ServerNow = changed.ServerNow
+	if !reflect.DeepEqual(next.campaignProgress, changed.campaignProgress) {
 		t.Fatalf("public state does not match edit: %+v", next)
 	}
 	exec(`INSERT INTO user_capabilities SELECT i,'seller','store_ownership' FROM generate_series(100,1600)i;

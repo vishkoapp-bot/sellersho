@@ -15,6 +15,9 @@ import (
 func TestAdminContractPublicationFeedsSupplierSignup(t *testing.T) {
 	db := setupTestPostgresDB(t)
 	defer db.Close()
+	defer restoreContractsAfterTest(t, db)()
+	setReviewedContractFixture(t, db, "seller", 2)
+	setReviewedContractFixture(t, db, "supplier", 2)
 	var sellerText, supplierText string
 	var sellerVersion, supplierVersion int
 	if err := db.QueryRow(`SELECT seller_contract_text, seller_contract_version, supplier_contract_text, supplier_contract_version
@@ -22,15 +25,9 @@ func TestAdminContractPublicationFeedsSupplierSignup(t *testing.T) {
 		t.Fatal(err)
 	}
 	mobile := fmt.Sprintf("09%09d", time.Now().UnixNano()%1e9)
-	defer func() {
-		if _, err := db.Exec(`UPDATE platform_settings SET seller_contract_text=$1, seller_contract_version=$2,
-			supplier_contract_text=$3, supplier_contract_version=$4 WHERE id=1`, sellerText, sellerVersion, supplierText, supplierVersion); err != nil {
-			t.Error(err)
-		}
-	}()
 	publish := func(party string, expected int, terms string) *httptest.ResponseRecorder {
 		t.Helper()
-		body := fmt.Sprintf(`{"party":%q,"expectedVersion":%d,"text":%q}`, party, expected, terms)
+		body := fmt.Sprintf(`{"party":%q,"expectedVersion":%d,"text":%q,"approved":true}`, party, expected, terms)
 		rec := httptest.NewRecorder()
 		handleT01AdminSettingsContracts(rec, httptest.NewRequest(http.MethodPost, "/api/v1/admin/settings/contracts", strings.NewReader(body)), db)
 		return rec
@@ -52,8 +49,8 @@ func TestAdminContractPublicationFeedsSupplierSignup(t *testing.T) {
 	if loaded := read(true); loaded["sellerContractText"] != sellerText || loaded["supplierContractText"] != supplierText {
 		t.Fatalf("admin did not receive published contract text: %v", loaded)
 	}
-	const supplierTerms = "متن آزمایشی جدید قرارداد تأمین‌کننده"
-	const sellerTerms = "متن آزمایشی جدید قرارداد فروشنده"
+	const supplierTerms = "تأمین‌کننده " + contractFixtureBody
+	const sellerTerms = "فروشنده " + contractFixtureBody
 	if rec := publish("seller", sellerVersion, sellerTerms); rec.Code != http.StatusOK {
 		t.Fatalf("seller publication returned %d: %s", rec.Code, rec.Body)
 	}
@@ -63,13 +60,14 @@ func TestAdminContractPublicationFeedsSupplierSignup(t *testing.T) {
 	if rec := publish("supplier", supplierVersion, supplierTerms); rec.Code != http.StatusOK {
 		t.Fatalf("replay returned %d: %s", rec.Code, rec.Body)
 	}
-	if rec := publish("supplier", supplierVersion, "متن هم‌زمان"); rec.Code != http.StatusConflict {
+	if rec := publish("supplier", supplierVersion, "متن هم‌زمان "+contractFixtureBody); rec.Code != http.StatusConflict {
 		t.Fatalf("stale publication returned %d: %s", rec.Code, rec.Body)
 	}
 	if rec := publish("supplier", supplierVersion+1, "   "); rec.Code != http.StatusBadRequest {
 		t.Fatalf("empty publication returned %d: %s", rec.Code, rec.Body)
 	}
-	if loaded := read(false); loaded["sellerContractText"] != sellerTerms || loaded["sellerContractVersion"] != float64(sellerVersion+1) ||
+	if loaded := read(false); loaded["sellerContractAvailable"] != true || loaded["supplierContractAvailable"] != true ||
+		loaded["sellerContractText"] != sellerTerms || loaded["sellerContractVersion"] != float64(sellerVersion+1) ||
 		loaded["supplierContractText"] != supplierTerms || loaded["supplierContractVersion"] != float64(supplierVersion+1) {
 		t.Fatalf("public data did not match the two publications: %v", loaded)
 	}
@@ -92,7 +90,7 @@ func TestAdminContractPublicationFeedsSupplierSignup(t *testing.T) {
 		t.Fatalf("stored acceptance was version %d: %v", signedVersion, err)
 	}
 	results := make(chan int, 2)
-	for _, text := range []string{"پیشنهاد مدیر اول", "پیشنهاد مدیر دوم"} {
+	for _, text := range []string{"پیشنهاد مدیر اول " + contractFixtureBody, "پیشنهاد مدیر دوم " + contractFixtureBody} {
 		go func() { results <- publish("seller", sellerVersion+1, text).Code }()
 	}
 	first, second := <-results, <-results

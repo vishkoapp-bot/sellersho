@@ -19,6 +19,8 @@ interface Props {
   onSuccess?: (user: { id: string; mobile: string; fullName: string; role: string; capabilities?: string[] }) => void;
   disableAutoNavigate?: boolean;
   roleTitle?: string;
+  requestLabel?: string;
+  phoneNotice?: React.ReactNode;
   central?: boolean;
   standalone?: boolean;
 }
@@ -28,6 +30,8 @@ export const AuthModal: React.FC<Props> = ({
   onClose,
   onSuccess,
   roleTitle = 'ورود سریع به حساب کاربری',
+  requestLabel = 'دریافت کد تأیید',
+  phoneNotice,
   disableAutoNavigate = false,
   central = false,
   standalone = false,
@@ -211,6 +215,7 @@ export const AuthModal: React.FC<Props> = ({
           </button>
         </div>
 
+        {step === 'phone' && phoneNotice}
         {sendError && <p role="alert" className="text-sm leading-6 text-rose-800">{sendError}</p>}
         {step === 'phone' ? (
           <form onSubmit={event => { event.preventDefault(); void sendCode(); }} className="space-y-3">
@@ -235,7 +240,7 @@ export const AuthModal: React.FC<Props> = ({
               disabled={isLoading}
               className="w-full py-3.5 bg-brand hover:bg-brand-deep disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5"
             >
-              <span>{isLoading ? 'در حال ارسال…' : 'دریافت کد تأیید'}</span>
+              <span>{isLoading ? 'در حال ارسال…' : requestLabel}</span>
               <ArrowLeft className="w-3.5 h-3.5"  strokeWidth={1.5}/>
             </button>
           </form>

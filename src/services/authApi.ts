@@ -1,4 +1,5 @@
 import { ApiError, apiRequest } from './apiClient';
+import { clearPartnerIntent, partnerOtpIntent } from './partnerIntent';
 import { normalizeIranianMobile } from '../utils/validators';
 
 export interface OTPSendResponse {
@@ -44,7 +45,7 @@ export const authApi = {
     try {
       const response = await apiRequest<OTPSendResponse>('/auth/otp/send', {
         method: 'POST',
-        body: JSON.stringify({ mobile: normalizedMobile }),
+        body: JSON.stringify({ mobile: normalizedMobile, partner: partnerOtpIntent() }),
       });
       return response?.success === true ? response : pending();
     } catch (cause) {
@@ -70,10 +71,12 @@ export const authApi = {
     role?: string,
     storeSlug?: string
   ): Promise<OTPVerifyResponse> => {
-    return apiRequest<OTPVerifyResponse>('/auth/otp/verify', {
+    const result = await apiRequest<OTPVerifyResponse>('/auth/otp/verify', {
       method: 'POST',
-      body: JSON.stringify({ mobile: normalizeIranianMobile(mobile), code, role, storeSlug }),
+      body: JSON.stringify({ mobile: normalizeIranianMobile(mobile), code, role, storeSlug, partner: partnerOtpIntent(storeSlug) }),
     });
+    if (result.success) clearPartnerIntent();
+    return result;
   },
 
   registerSupplier: async (payload: {

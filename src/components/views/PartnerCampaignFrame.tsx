@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ArrowDown, Check, CircleDollarSign, Layers, PackageCheck, Store } from 'lucide-react';
+import { ArrowDown, Check, CircleDollarSign, Layers, PackageCheck, Store, Truck } from 'lucide-react';
 import { partnerLink } from '../../utils/partnerLinks';
 import { partnerArt, supplierSrcSet } from '../../seo/partnerPages';
 import { SellerJourney } from './SellerJourney';
@@ -24,9 +24,9 @@ function Hero() {
     <div className="partner-wrap partner-hero">
       <div className="partner-copy">
         <h1>{headline.map((line,i)=><React.Fragment key={line}>{i!==0 && ' '}<span>{line}</span></React.Fragment>)}</h1>
-        <p>{supplier ? 'هر کالا رو یک‌بار ثبت کن تا فروشنده‌های سلرشو بتونن اون رو به ویترین خودشون اضافه کنن.' :
-          <><span>کالا انتخاب کن، سودت رو تعیین کن و بفروش.</span>{' '}
-            <span>ارسال رو به تأمین‌کننده یا انبار سلرشو بسپار.</span></>}</p>
+        <p>{supplier ? 'یک‌بار ثبت کن تا فروشنده‌های سلرشو بتونن محصولت رو در ویترین خودشون بذارن.' :
+          <><span>کالا رو انتخاب کن و سودت رو تعیین کن.</span>{' '}
+            <span>ارسال با تأمین‌کننده یا انبار سلرشو.</span></>}</p>
         <div className="partner-actions">
           <Start at="hero" role={supplier?'supplier':'seller'}/>
           {page==='general' ? <Start at="hero" role="supplier" secondary>{supplierAction}</Start> :
@@ -46,34 +46,33 @@ function Hero() {
 
 const steps = {
   seller:[
-    ['فروشگاهت رو بساز','با شماره موبایلت وارد شو. نام و نشانی اینترنتی فروشگاهت رو انتخاب کن.'],
-    ['محصولاتت رو انتخاب کن','از بین کالاهای تأییدشده انتخاب کن و به ویترینت اضافه کن.'],
-    ['سودت رو مشخص کن','درصد سود مجاز رو انتخاب کن و لینک محصول رو به مشتری‌هات بده.'],
-    ['فروش رو پیگیری کن','تأمین‌کننده یا انبار مرکزی سفارش رو می‌فرسته. بعد از طی مراحل تسویه، سهمت قابل برداشته.'],
+    ['فروشگاهت رو بساز','با موبایلت وارد شو و اسم فروشگاهت رو انتخاب کن.'],
+    ['ویترینت رو بچین','از کاتالوگ، کالاهای دلخواهت رو اضافه کن.'],
+    ['قیمت بذار','درصد سودت رو تعیین کن و لینک کالا رو به مشتری بده.'],
+    ['سفارشت رو دنبال کن','ارسال و تسویه رو از پنلت پیگیری کن.'],
   ],
   supplier:[
-    ['شرایط رو بررسی کن','برای همکاری رسمی، نام کسب‌وکار و شمارهٔ مدیر رو وارد کن و متن قرارداد رو بخون.'],
-    ['اولین کالا رو ثبت کن','تصاویر، مشخصات و تنوع‌ها رو اضافه کن. موجودی هر انبار و قیمت عمده رو وارد کن.'],
-    ['نتیجهٔ بازبینی رو ببین','بعد از تأیید و انتشار، فروشنده‌ها می‌تونن کالای موجودت رو در ویترینشون بذارن.'],
-    ['سفارش‌ها رو مدیریت کن','وضعیت سفارش‌های هر مبدأ و مبلغ قابل برداشت رو در پنلت پیگیری کن.'],
+    ['درخواست بده','نام کسب‌وکار و شمارهٔ مدیر رو وارد کن.'],
+    ['کالا رو ثبت کن','عکس، مشخصات، قیمت عمده و موجودی هر تنوع رو بده.'],
+    ['نتیجهٔ بررسی رو ببین','بعد از تأیید، کالا در دسترس فروشنده‌ها قرار می‌گیره.'],
+    ['سفارش‌ها رو پیگیری کن','سفارش هر انبار و سهمت از فروش رو در پنل ببین.'],
   ],
 };
-const stepIcons = [Store, Layers, CircleDollarSign, PackageCheck];
+const stepIcons = {seller:[Store, Layers, CircleDollarSign, PackageCheck], supplier:[Store, Layers, PackageCheck, Truck]};
 
 const sellerRoute = [
-  ['catalog','کالای اولت رو پیدا کن','کالاها رو بر اساس دسته ببین و یکیشون رو در ویترین امتحان کن.'],
-  ['profit','قیمت فروش رو حساب کن','درصد سود رو تغییر بده و نتیجه رو با یک مثال ببین.'],
-  ['plans','هزینه‌ها رو ببین','سقف طرح پایه رو با نیاز فروشگاهت مقایسه کن.'],
-  ['dashboard','داخل پنل رو ببین','با انتخاب کالا، چیدن ویترین و معرفی محصول آشنا شو.'],
+  ['catalog','انتخاب کالا'],
+  ['profit','محاسبهٔ سود'],
+  ['plans','هزینه‌ها'],
+  ['dashboard','دیدن پنل'],
 ];
 
 function SellerRoute() {
   return <section className="partner-wrap seller-route" id="seller-route" aria-labelledby="partner-choose" data-observe="how_it_works_viewed">
-    <h2 id="partner-choose" tabIndex={-1}>قبل از ساخت فروشگاه، از اینجا شروع کن</h2>
-    <ol>{sellerRoute.map(([target,label,description],index)=><li key={target}>
+    <h2 id="partner-choose" tabIndex={-1}>قبل از شروع</h2>
+    <ol>{sellerRoute.map(([target,label],index)=><li key={target}>
       <a href={'#'+target}>
         <span aria-hidden="true">{'۱۲۳۴'[index]}</span><strong>{label}</strong><ArrowDown size={16} aria-hidden="true"/>
-        <small>{description}</small>
       </a>
     </li>)}</ol>
   </section>;
@@ -85,7 +84,7 @@ function Steps() {
   const choices = page==='general' ? (['seller','supplier'] as const) : [role];
   return <section className="partner-wrap campaign-band partner-guide" data-observe="how_it_works_viewed" aria-labelledby="partner-choose">
     <div className="partner-heading">
-      <h2 id="partner-choose" tabIndex={-1}>{role==='seller'?'از انتخاب محصول تا اولین فروش، چطور پیش می‌ری؟':'از معرفی محصول تا اولین سفارش'}</h2>
+      <h2 id="partner-choose" tabIndex={-1}>{role==='seller'?'تا اولین فروش':'از ثبت کالا تا اولین سفارش'}</h2>
       {page==='general' && <div className="partner-switch" role="radiogroup" aria-label="مراحل همکاری">
         {choices.map(key=><label key={key}>
           <input type="radio" name="partner-role" value={key} aria-controls={'guide-'+key}
@@ -97,18 +96,18 @@ function Steps() {
     {choices.map(key=><div key={key} id={'guide-'+key} hidden={key!==role}>
       <ol className="partner-steps">
         {steps[key].map(([title,description],i)=>{
-          const Icon = key==='supplier' && i===2 ? PackageCheck : stepIcons[i];
+          const Icon = stepIcons[key][i];
           return <li key={title}>
             <div className="step-index" aria-hidden="true"><Icon size={20}/>{'۱۲۳۴'[i]}</div>
             <div><h3>{title}</h3><p>{description}</p></div>
           </li>;
         })}
       </ol>
-      <div className="steps-end">
+      {page==='general' && <div className="steps-end">
         <Start role={key} at="steps"/>
-        {page==='general' && <a className="partner-link" href={partnerLink(key==='seller'?'/become-seller':'/become-supplier#terms',search)}>
-          {key==='seller'?'جزئیات ساخت فروشگاه':'شرایط عرضهٔ کالا'}</a>}
-      </div>
+        <a className="partner-link" href={partnerLink(key==='seller'?'/become-seller':'/become-supplier#terms',search)}>
+          {key==='seller'?'جزئیات ساخت فروشگاه':'شرایط عرضهٔ کالا'}</a>
+      </div>}
     </div>)}
   </section>;
 }
@@ -162,11 +161,8 @@ export function JoinContent({page='general', roles, search='', onBack, start, co
         {page==='supplier' ? <SupplierTerms content={content}/> : <CampaignPricing min={interactive?min:undefined} max={interactive?max:undefined}/>}
         {page==='seller' && (interactive ? plans : <section id="plans" className="partner-wrap campaign-band"><h2>هزینهٔ راه‌اندازی فروشگاه</h2><p>ساخت اولین فروشگاه با طرح پایه رایگانه.</p></section>)}
         <PanelTour/>
-        {page==='general' && <><Comparison/><SupplyInvite/></>}
-        {page==='seller' && <details className="seller-compare">
-          <summary className="partner-wrap">این روش چه فرقی با فروش سنتی داره؟</summary>
-          <Comparison/>
-        </details>}
+        {page!=='supplier' && <Comparison/>}
+        {page==='general' && <SupplyInvite/>}
         <Operations content={content}/>
         <div id="offer-zone"><CampaignProgress launch={launch}/></div>
         {page==='supplier' && (interactive ? registration : <section id="supplier-form" className="partner-wrap campaign-band"><h2>ثبت‌نام تأمین‌کننده</h2><p>برای ثبت‌نام رسمی، قرارداد تأییدشده رو بخون و شمارهٔ موبایلت رو تأیید کن.</p></section>)}

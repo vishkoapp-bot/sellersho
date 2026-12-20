@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { useStoreManager } from '../../context/StoreContext';
 import { useFinance } from '../../context/FinanceContext';
@@ -29,6 +29,7 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
     }
   };
   const { offer, retry } = usePartnerOffers(isSellerModalOpen);
+  const [requestedDetails, setRequestedDetails] = useState(false);
 
   // A shared fragment can arrive before this lazy view mounts. Don't jump again on offer refresh.
   useEffect(() => {
@@ -57,21 +58,24 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
     covered={isSellerModalOpen} start={start} referral={offer?.referral}
     min={platformSettings.minProfitMargin} max={platformSettings.maxProfitMargin} plans={
         <section id="plans" className="partner-wrap campaign-band" tabIndex={-1} aria-labelledby="seller-plans-title">
-          <h2 id="seller-plans-title">هزینهٔ راه‌اندازی فروشگاه</h2>
-          <p className="mt-2">فروشگاه اولت رو با طرح پایه رایگان بساز. اگر بعداً به امکانات بیشتری نیاز داشتی، شرایط ارتقا رو توی پنل ببین.</p>
+          <h2 id="seller-plans-title">هزینهٔ ساخت فروشگاه</h2>
+          <p className="mt-2">با طرح پایه رایگان شروع کن. ارتقا اختیاریه.</p>
           {!offer && <div role="status" aria-label="دریافت شرایط اشتراک" className="mt-3 h-6 max-w-sm animate-pulse rounded bg-[var(--shop-soft)]" />}
           {offer && offer.quota !== null && offer.quota > 0 && <p>در طرح پایه می‌توانی تا {toPersianDigits(offer.quota)} کالا در ویترین بگذاری.</p>}
           {offer?.incomplete && <div role="status" className="mt-2 flex flex-wrap items-center gap-3 text-sm">
-            جزئیات طرح‌ها کامل دریافت نشد. <button type="button" className="partner-link" onClick={retry}>تلاش دوباره</button>
+            جزئیات طرح‌ها کامل دریافت نشد. <button type="button" className="partner-link" onClick={() => { setRequestedDetails(true); retry(); }}>تلاش دوباره</button>
           </div>}
-          {offer && offer.plans.length > 0 && <ul className="partner-plans">
+          {offer && offer.plans.length > 0 && <details className="plan-options" open={requestedDetails} onToggle={event => setRequestedDetails(event.currentTarget.open)}>
+            <summary>{offer.plans.length === 1 ? 'قیمت و امکانات طرح' : 'مقایسهٔ قیمت و امکانات طرح‌ها'}</summary>
+            <ul className="partner-plans">
             {offer.plans.map(plan => <li key={plan.id}>
               <h3>{plan.name}</h3>
               <strong>{plan.price === 0 ? 'رایگان' : <>{formatPrice(plan.price)} تومان <small>{plan.durationLabel}</small></>}</strong>
               <p>{plan.productLimit === 0 ? 'کالای نامحدود' : toPersianDigits(plan.productLimit) + ' کالا'}{plan.maxStores && <> · {toPersianDigits(plan.maxStores)} فروشگاه</>}</p>
               {plan.nicheLimit !== undefined && <p>{plan.nicheLimit ? toPersianDigits(plan.nicheLimit) + ' حوزهٔ فروش' : 'حوزه‌های فروش نامحدود'} · {plan.allowedCustomDomains ? toPersianDigits(plan.allowedCustomDomains) + ' دامنهٔ اختصاصی' : 'بدون دامنهٔ اختصاصی'}</p>}
             </li>)}
-          </ul>}
+            </ul>
+          </details>}
           <button type="button" className="partner-cta mt-5" onClick={start}>
             {member ? 'ورود به پنل دراپ‌شیپر' : 'ساخت رایگان فروشگاه'}<ArrowLeft size={17}/>
           </button>

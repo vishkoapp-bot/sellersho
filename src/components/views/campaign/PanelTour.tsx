@@ -5,13 +5,13 @@ import { useCampaign } from './CampaignNav';
 
 const views = {
   seller:[
-    ['catalog','انتخاب محصولات','کالاهای موجود رو ببین، انتخاب کن و بعد از بررسی در ویترین ذخیره کن.'],
-    ['appearance','ظاهر فروشگاه','قالب رو انتخاب کن و پیش‌نمایش ویترین رو قبل از انتشار ببین.'],
-    ['campaigns','کمپین فروش','برای محصولاتت تخفیف زمان‌دار بساز و بازهٔ اجرای اون رو مشخص کن.'],
+    ['catalog','انتخاب محصولات','کالاهای موجود رو ببین و به ویترینت اضافه کن.'],
+    ['appearance','ظاهر فروشگاه','قالب فروشگاهت رو قبل از انتشار امتحان کن.'],
+    ['campaigns','کمپین فروش','برای محصولاتت تخفیف زمان‌دار بساز.'],
     ['orders','سفارش و سود','در مثال چراغ مطالعه، مبلغ فروش، سود ناخالص و وضعیت ارسال رو کنار هم می‌بینی.'],
   ],
   supplier:[
-    ['product','ثبت محصول','مشخصات و عکس‌ها رو در یک مسیر وارد کن و نتیجهٔ بازبینی رو ببین.'],
+    ['product','ثبت محصول','مشخصات و عکس‌ها رو ثبت کن و نتیجهٔ بررسی رو ببین.'],
     ['inventory','قیمت و موجودی','قیمت عمده و موجودی هر تنوع رو برای انبار مبدأ بررسی کن.'],
     ['shipping','ارسال محموله','محمولهٔ انبار مرکزی رو آماده کن و برچسب کارتن رو بگیر.'],
   ],
@@ -47,7 +47,7 @@ export function PanelTour() {
   return <section className="panel-tour campaign-band" id="dashboard" aria-labelledby="panel-tour-title" tabIndex={-1}>
     <div className="partner-wrap">
       <div>
-        <h2 id="panel-tour-title">{role === 'seller'?'همه‌چیز برای مدیریت کسب‌وکارت، در یک پنل':'از ثبت کالا تا ارسال محموله در پنل تأمین‌کننده'}</h2>
+        <h2 id="panel-tour-title">{role === 'seller'?'داخل پنل فروشنده':'داخل پنل تأمین‌کننده'}</h2>
         <div className="tour-choices" data-audience={role} role="group" aria-label="امکانات پنل">
           {tabs.map(([slug,label],index)=><button type="button" key={slug} aria-controls="panel-example"
             onClick={()=>change(index)} aria-pressed={selected===index}>{label}<ArrowLeft size={18} aria-hidden="true"/></button>)}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	_ "embed"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -435,6 +436,14 @@ func writeContractUnavailable(w http.ResponseWriter) {
 	})
 }
 
+// Editorial starting points for the admin editor only. Never use these as
+// stored terms, fallback consent text, an approval digest or a new version.
+//go:embed agreements/seller.fa.txt
+var sellerProposal string
+
+//go:embed agreements/supplier.fa.txt
+var supplierProposal string
+
 func readPartnerContracts(w http.ResponseWriter, r *http.Request, db *sql.DB, admin bool) {
 	if !t01MethodOnly(w, r, http.MethodGet) || t01DBNil(w, db) {
 		return
@@ -464,12 +473,21 @@ func readPartnerContracts(w http.ResponseWriter, r *http.Request, db *sql.DB, ad
 		sellerVersion = adminContractVersion(sellerVersion)
 		supplierVersion = adminContractVersion(supplierVersion)
 	}
-	t01WriteJSON(w, http.StatusOK, map[string]any{
+	result := map[string]any{
 		"sellerContractText":        sellerText,
 		"sellerContractVersion":     sellerVersion,
 		"sellerContractAvailable":   sellerAvailable,
 		"supplierContractText":      supplierText,
 		"supplierContractVersion":   supplierVersion,
 		"supplierContractAvailable": supplierAvailable,
-	})
+	}
+	if admin {
+		if sellerText == "" {
+			result["sellerContractProposal"] = strings.TrimSpace(strings.ReplaceAll(sellerProposal, "\r\n", "\n"))
+		}
+		if supplierText == "" {
+			result["supplierContractProposal"] = strings.TrimSpace(strings.ReplaceAll(supplierProposal, "\r\n", "\n"))
+		}
+	}
+	t01WriteJSON(w, http.StatusOK, result)
 }

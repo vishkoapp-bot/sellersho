@@ -1,8 +1,76 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { batch8Browser, clickText, waitText } from '../../../scripts/fixtures/catalog/batch8-browser';
 
 const visit = batch8Browser({ inlineVazirmatn: true });
+
+test('a superadmin can review both suggested agreements without publishing or overwriting either one', { timeout: 60000 }, () =>
+  visit('/admin?admin=super', 360, async page => {
+    await page.waitForSelector('#admin-main');
+    const proposal = (party: string) => readFileSync(`backend/cmd/server/agreements/${party}.fa.txt`, 'utf8').trim().replace(/\r\n/g, '\n');
+    const seller = proposal('seller');
+    const supplier = proposal('supplier');
+    await page.evaluate(({ seller, supplier }) => {
+      const originalFetch = window.fetch.bind(window);
+      Object.assign(window, { contractWrites: 0 });
+      window.fetch = async (input, options) => {
+        if (new URL(String(input), location.href).pathname !== '/api/v1/admin/settings/contracts') return originalFetch(input, options);
+        if ((options?.method ?? 'GET') !== 'GET') (window as any).contractWrites++;
+        return Response.json({
+          sellerContractVersion: 3, sellerContractAvailable: false, sellerContractText: '', sellerContractProposal: seller,
+          supplierContractVersion: 3, supplierContractAvailable: false, supplierContractText: '', supplierContractProposal: supplier,
+        });
+      };
+    }, { seller, supplier });
+    await page.click('header button[aria-label="باز کردن منوی پنل"]');
+    const section = 'dialog[open] a[data-section="commission"]';
+    await page.waitForSelector(section);
+    assert.match(await page.$eval(section, link => link.textContent ?? ''), /قراردادها/);
+    await page.$eval(section, link => link.closest('details')?.querySelector('summary')?.click());
+    await page.click(section);
+    const editor = '#admin-contract-seller-text';
+    await page.waitForSelector(editor, { visible: true });
+    await page.click('#admin-main a[href="#admin-contracts"]');
+    await page.waitForFunction(() => {
+      const top = document.getElementById('admin-contracts-title')?.getBoundingClientRect().top;
+      return location.hash === '#admin-contracts' && top !== undefined && top >= 0 && top < 240;
+    }, {timeout: 3500});
+    const value = (selector: string) => page.$eval(selector, el => (el as HTMLTextAreaElement).value);
+    assert.equal(await value(editor), seller);
+    await waitText(page, 'پیش‌نویس پیشنهادی');
+    await page.focus(editor);
+    await page.keyboard.press('End');
+    await page.keyboard.sendCharacter(' تأیید تحویل');
+    const changed = await value(editor);
+    assert.notEqual(changed, seller);
+    await page.evaluate(() => {
+      HTMLAnchorElement.prototype.click = async function () {
+        const file = await (await fetch(this.href)).text();
+        Object.assign(window, { downloaded: { file, name: this.download } });
+      };
+    });
+    await clickText(page, 'دریافت فایل متنی', '#admin-contract-seller button');
+    await page.waitForFunction(() => 'downloaded' in window);
+    assert.deepEqual(await page.evaluate(() => (window as any).downloaded),
+      { file: changed, name: 'sellersho-seller-draft.txt' });
+    const tabs = '#admin-main [aria-label="انتخاب قرارداد"] button';
+    await clickText(page, 'تأمین‌کنندگان', tabs);
+    await page.waitForSelector('#admin-contract-supplier-text');
+    assert.equal(await value('#admin-contract-supplier-text'), supplier);
+    await clickText(page, 'بازبینی و انتشار', '#admin-contract-supplier button');
+    const dialog = 'dialog[open][aria-labelledby="admin-contract-confirm-title"]';
+    await page.waitForSelector(dialog, { visible: true });
+    assert.ok((await page.$eval(dialog, el => el.textContent ?? '')).includes(supplier));
+    assert.equal(await page.$$eval(dialog + ' [role=region] strong', elements => elements.length), 11);
+    assert.ok(await page.$(dialog + ' button:disabled'));
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(dialog, { hidden: true });
+    await clickText(page, 'فروشندگان', tabs);
+    assert.equal(await value(editor), changed);
+    assert.equal(await page.evaluate(() => (window as any).contractWrites), 0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }));
 
 test('connected commission keeps the recorded report and price reviews and hides demo settings', { timeout: 60000 }, () =>
   visit('/admin?admin=super', 320, async page => {

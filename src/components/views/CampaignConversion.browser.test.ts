@@ -94,6 +94,33 @@ for (const flag of ['supplier-contract-invalid','supplier-contract-unavailable']
     }));
 }
 
+test('mobile landing keeps comparison, example pricing and secondary questions available on demand', () =>
+  visit('/join?launch=paged-products',360,async page=>{
+    await page.waitForSelector('#guide-request fieldset:enabled');
+    assert.equal(await page.$$eval('.partner-questions details:not([hidden])', rows=>rows.length),4);
+    await page.click('#more-answers');
+    await page.waitForFunction(()=>document.activeElement?.matches('#extra-answer summary'));
+    assert.equal(await page.$$eval('.partner-questions details:not([hidden])', rows=>rows.length),17);
+    await page.click('#more-answers');
+    await page.click('#questions-supplier');
+    assert.equal(await page.$$eval('.partner-questions details:not([hidden])', rows=>rows.length),4);
+    await page.click('#more-answers');
+    await page.waitForFunction(()=>document.activeElement?.matches('#extra-answer summary'));
+    assert.equal(await page.$$eval('.partner-questions details:not([hidden])', rows=>rows.length),13);
+    // Chromium can lay out descendants of a closed details without painting them.
+    assert.equal(await page.$eval('#comparison table', el=>el.checkVisibility()),false);
+    await page.focus('.seller-compare > summary');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('#comparison tbody tr:nth-child(8)')?.checkVisibility());
+    await page.$eval('#catalog',el=>el.scrollIntoView());
+    await page.waitForSelector('#catalog article');
+    assert.equal(await page.$eval('#catalog .catalog-sample dl', el=>el.checkVisibility()),false);
+    await page.click('#catalog .catalog-sample summary');
+    await page.waitForFunction(()=>document.querySelector('#catalog .catalog-sample dl')?.checkVisibility());
+    assert.match(await page.$eval('#catalog .catalog-sample dl',el=>el.textContent || ''),/۲۰۰٬۰۰۰/);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }));
+
 test('calculator, filtered catalogue and isolated storefront demo use a shared educational example', () =>
   visit('/join?launch=retry-products&utm_source=story',390,async page=>{
     await page.waitForSelector('#partner-base');
@@ -138,6 +165,21 @@ for (const width of [390,768]) {
       assert.ok(shift <= 2, 'The panel shifted by '+shift+'px');
     }));
 }
+
+test('a short product list does not move the panel button under a mobile visitor’s finger', () =>
+  visit('/join',320,async page=>{
+    const choice = '.tour-choices button:nth-child(4)';
+    await page.waitForSelector('[data-mobile="true"] img');
+    await page.evaluate(() => document.fonts.ready);
+    const y = await page.$eval(choice, button=>{
+      button.scrollIntoView({block:'center', behavior:'instant'});
+      return button.getBoundingClientRect().top;
+    });
+    await page.waitForSelector('.partner-shelf[aria-busy="false"]');
+    assert.equal((await page.$$('.partner-shelf article')).length,2);
+    const shift = Math.abs(await page.$eval(choice, button=>button.getBoundingClientRect().top) - y);
+    assert.ok(shift <= 2, 'The tour button moved by '+shift+'px');
+  }));
 
 test('visitors can inspect the result of a sale on either device without creating an order', () =>
   visit('/join',320,async page=>{

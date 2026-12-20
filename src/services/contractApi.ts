@@ -9,9 +9,13 @@ export interface ContractRevision {
   available?: boolean;
 }
 
+export type AdminContractRevision = ContractRevision & { proposal?: string };
+
 type ContractResponse = Partial<PlatformContracts> & {
   sellerContractAvailable?: boolean;
   supplierContractAvailable?: boolean;
+  sellerContractProposal?: string;
+  supplierContractProposal?: string;
 };
 
 // Keep the same plain-text checks as contentpolicy.ValidPartnerContract.
@@ -74,9 +78,15 @@ export const contractApi = {
     return { sellerContractVersion, sellerContractText };
   },
 
-  async adminContracts(signal?: AbortSignal): Promise<Record<ContractParty, ContractRevision>> {
+  async adminContracts(signal?: AbortSignal): Promise<Record<ContractParty, AdminContractRevision>> {
     const result = await apiRequest<ContractResponse>('/admin/settings/contracts', { auth: true, signal });
-    return { seller: readRevision(result, 'seller', true), supplier: readRevision(result, 'supplier', true) };
+    const forEditor = (party: ContractParty) => {
+      const current = readRevision(result, party, true);
+      const proposal = result[`${party}ContractProposal`];
+      if (!current.text && !current.available && isContractText(proposal)) return { ...current, proposal };
+      return current;
+    };
+    return { seller: forEditor('seller'), supplier: forEditor('supplier') };
   },
 
   async publish(party: ContractParty, expectedVersion: number, text: string, approved: boolean): Promise<ContractRevision> {

@@ -54,7 +54,7 @@ const groups = [
     { id: 'finance-callback-retries', label: 'پرداخت‌های ناموفق', icon: RefreshCw, roles: administrators },
     { id: 'finance-payouts', label: 'تسویه شبا', icon: ArrowDownToLine, roles: finance },
     { id: 'finance-adjustments', label: 'تعدیل و برگشتی', icon: FileEdit, roles: finance },
-    { id: 'commission', label: 'سهم پلتفرم', icon: DollarSign, roles: administrators },
+    { id: 'commission', label: 'سهم پلتفرم و قراردادها', icon: DollarSign, roles: administrators },
     { id: 'settlement-settings', label: 'تنظیمات تسویه ماهانه', icon: CalendarClock, roles: supervisors },
     { id: 'storage-fee-settings', label: 'هزینه انبارداری', icon: Warehouse, roles: supervisors },
     { id: 'shipping-settings', label: 'تنظیمات حمل‌ونقل', icon: Truck, roles: supervisors },

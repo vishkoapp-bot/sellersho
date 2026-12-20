@@ -158,14 +158,15 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
     </label>
   );
 
+  const awaitingTerms = isSessionReady && !currentUser && !existing && !contractAvailable && !contractsPending;
   return <JoinContent page="supplier" roles={roles} onBack={onBack} search={location.search} registration={
-    <section id="supplier-form" tabIndex={-1} className="partner-wrap partner-form campaign-band" aria-labelledby="supplier-form-title">
+    <section id="supplier-form" tabIndex={-1} data-awaiting-terms={awaitingTerms} className="partner-wrap partner-form campaign-band" aria-labelledby="supplier-form-title">
       <div>
             <h2 id="supplier-form-title">{member ? 'حساب تأمین‌کنندهٔ تو' : existing ? 'ورود تأمین‌کننده' : 'ثبت‌نام تأمین‌کننده'}</h2>
-            {!member && !existing && <p>{!contractsPending && !contractAvailable ?
-              'فعلاً قرارداد تأییدشده در دسترس نیست و ثبت‌نام رسمی انجام نمی‌شه. می‌تونی درخواست بررسی همکاری بدی.' :
-              'ثبت‌نام رسمی به تأیید قرارداد و ورود پیامکی نیاز داره. اگر هنوز تصمیم نگرفتی، می‌تونی اول درخواست بررسی همکاری بدی.'}</p>}
-            <a href="#guide-request" className="partner-link">درخواست بررسی همکاری <ArrowLeft size={16} aria-hidden="true"/></a>
+            {!currentUser && !existing && <p>{!contractsPending && !contractAvailable ?
+              'فعلاً قرارداد تأییدشده در دسترس نیست. می‌تونی درخواست همکاری بدی.' :
+              'برای ثبت‌نام، قرارداد رو بخون و شماره‌ات رو تأیید کن.'}</p>}
+            {!member && <a href="#guide-request" className="partner-link">فرم درخواست همکاری <ArrowLeft size={16} aria-hidden="true"/></a>}
       </div>
       <div className="partner-register">
             {!isSessionReady ? (sessionCheckFailed
@@ -180,8 +181,8 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
               {contractsPending ? <div role="status" aria-label="دریافت قرارداد" className="h-14 animate-pulse rounded-lg bg-[var(--shop-soft)]" />
                 : <>
                   {contractError && <p role="alert" className="text-sm text-rose-800">{contractError}</p>}
-                  <button type="button" className="central-button central-button--outline" disabled={readingContract} onClick={() => void refreshContract()}>
-                    {readingContract ? 'در حال بررسی قرارداد…' : 'بررسی دوبارهٔ وضعیت قرارداد'}
+                  <button type="button" className="partner-link" disabled={readingContract} onClick={() => void refreshContract()}>
+                    {readingContract ? 'در حال بررسی قرارداد…' : <>بررسی دوباره<span className="sr-only">ٔ وضعیت قرارداد</span></>}
                   </button>
                 </>}
               <button type="button" onClick={openSignIn} className="partner-link">ورود به پنل تأمین‌کننده</button>

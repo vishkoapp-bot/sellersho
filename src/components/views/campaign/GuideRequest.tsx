@@ -99,10 +99,10 @@ export function GuideRequest({interactive}:{interactive:boolean}) {
   });
   return <section id="guide-request" tabIndex={-1} aria-labelledby="guide-title" className="partner-wrap campaign-band guide-request">
     <div>
-      <h2 id="guide-title">{page === 'supplier' ? 'برای همکاری درخواست بررسی بده' : 'هنوز برای شروع مطمئن نیستی؟'}</h2>
-      <p>{supplier ? 'نام کسب‌وکارت رو برای بررسی همکاری ثبت کن. راهنمای آماده‌کردن اولین کالا رو همین‌جا دریافت می‌کنی.' :
-        'راهنمای قدم‌به‌قدم شروع فروش رو همین‌جا بخون یا ذخیره کن.'}</p>
-      <p className="guide-note">این درخواست حساب کاربری نمی‌سازه و به معنی پذیرش قرارداد نیست.</p>
+      <h2 id="guide-title">{supplier ? 'همکاری با سلرشو' : 'راهنمای شروع فروش'}</h2>
+      <p>{supplier ? 'راهنمای ثبت اولین کالا رو همین‌جا بگیر.' :
+        'راهنمای ساخت فروشگاه رو همین‌جا بخون یا ذخیره کن.'}</p>
+      <p className="guide-note">این درخواست باعث ساخت حساب یا پذیرش قرارداد نمی‌شه.</p>
     </div>
     {done ? <Delivered role={done}/> : <form method="post" noValidate onSubmit={submit} aria-busy={busy} onFocus={()=>record('lead_form_started',role,'guide')}>
       <fieldset disabled={!interactive || busy}>
@@ -130,7 +130,7 @@ export function GuideRequest({interactive}:{interactive:boolean}) {
         {problem && <p id="lead-error" role="alert">{problem.text}</p>}
         <button className="partner-cta" type="submit" disabled={busy || cooldown>0}>
           {busy ? 'در حال ارسال…' : cooldown ? 'تلاش دوباره تا '+cooldown.toLocaleString('fa-IR')+' ثانیهٔ دیگر' :
-            supplier ? 'درخواست بررسی همکاری' : 'دریافت راهنمای شروع'}<ArrowLeft aria-hidden="true" size={18}/>
+            supplier ? 'ثبت درخواست همکاری' : 'دریافت راهنمای شروع'}<ArrowLeft aria-hidden="true" size={18}/>
         </button>
       </fieldset>
     </form>}

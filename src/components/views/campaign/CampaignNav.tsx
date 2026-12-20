@@ -152,8 +152,8 @@ export function CloseCampaign() {
   return <>
     <section className="campaign-closing" aria-labelledby="campaign-close-title">
       <div className="partner-wrap">
-        <h2 id="campaign-close-title">{role === 'supplier' ? 'اولین محصولت رو برای بررسی بفرست' : 'فروشگاهت رو با یک محصول شروع کن'}</h2>
-        <Start role={role} at="final">{role === 'supplier' ? 'شروع همکاری و ثبت محصولات' : primaryAction}</Start>
+        <h2 id="campaign-close-title">{role === 'supplier' ? 'آماده‌ای محصولت رو عرضه کنی؟' : 'فروشگاهت رو با یک محصول شروع کن'}</h2>
+        <Start role={role} at="final">{role === 'supplier' ? 'درخواست همکاری' : primaryAction}</Start>
       </div>
     </section>
     <footer className="partner-foot">

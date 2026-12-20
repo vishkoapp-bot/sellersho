@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, PackageOpen, Store } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, PackageOpen, Store } from 'lucide-react';
 import { apiRequest } from '../../../services/apiClient';
 import { journeyModels } from '../../../seo/partnerPages';
 import { record } from './acquisition';
@@ -49,8 +49,8 @@ export function CampaignPricing({min=5,max=35}:{min?:number;max?:number}) {
     <section className="partner-economics campaign-band" id="profit" tabIndex={-1} aria-labelledby="profit-title">
       <div className="partner-wrap pricing-sheet">
         <div className="price-intro">
-          <h2 id="profit-title">ببین از فروش یک محصول چقدر سود می‌کنی</h2>
-          <p>فرض کن می‌خوای این چراغ رو بفروشی. قیمت پایه، قیمت عمده به‌علاوهٔ سهم سلرشوئه. سودت روی همین مبلغ حساب می‌شه.</p>
+          <h2 id="profit-title">سهم تو از هر فروش</h2>
+          <p>سودت روی قیمت پایه حساب می‌شه، یعنی قیمت عمده به‌علاوهٔ سهم سلرشو.</p>
           <div className="price-input">
             <SampleLamp/>
             <div>
@@ -73,11 +73,11 @@ export function CampaignPricing({min=5,max=35}:{min?:number;max?:number}) {
             <div><dt>سود ناخالص</dt><dd id="example-gross" aria-live="polite" aria-atomic="true">{price(estimate?.gross)}</dd></div>
           </dl>
           <Start role="seller" at="calculator">فروشگاهم رو بسازم</Start>
-          {page === 'general' && <a className="example-more" href="#catalog">می‌خوام اول محصولات رو ببینم</a>}
+          {page === 'general' && <a className="example-more" href="#catalog">دیدن کالاها</a>}
         </div>
         <div className="price-disclosure">
           <p>این محاسبه یک مثال آموزشی است. تخفیف‌ها، هزینه‌های تبلیغات، مرجوعی و سایر هزینه‌های احتمالی می‌توانند سود خالص را تغییر دهند.</p>
-          <p>قیمت فروش به صد تومان گرد می‌شه. محدودهٔ مجاز هر محصول رو در پنلت ببین.</p>
+          <p>قیمت فروش به صد تومان گرد می‌شه.</p>
         </div>
       </div>
     </section>
@@ -150,7 +150,7 @@ function Showcase({example}:{example:Example}) {
       فهرست محصولات دریافت نشد. <button id="retry-products" className="partner-link" onClick={()=>retry(n=>n+1)}>تلاش دوباره</button>
     </div> : products?.length === 0 ? <p className="campaign-message">فعلاً محصولی برای نمایش عمومی موجود نیست. فهرست به‌روز کالاها رو در پنل فروشنده ببین.</p> :
       <>
-        <p className="catalog-caption">موجودی مربوط به زمان دریافت فهرسته. قیمت واقعی هر کالا رو داخل پنل می‌بینی.</p>
+        <p className="catalog-caption">قیمت واقعی هر کالا رو در پنل ببین.</p>
         {!products ? <div role="status" aria-label="دریافت محصولات قابل عرضه" className="catalog-loading" /> :
           groups.size > 3 ? <label className="group-select">دستهٔ محصول
             <select value={group} onChange={event=>changeGroup(event.target.value)}>
@@ -163,15 +163,17 @@ function Showcase({example}:{example:Example}) {
               <button key={slug} type="button" aria-pressed={slug===group} data-group={slug}
                 onClick={()=>changeGroup(slug)}>{title}</button>)}
           </div>}
-        <div className="catalog-sample">
-          <strong>مثال آموزشی برای همهٔ کالاها</strong>
-          {example.base ? <dl>
-            <div><dt>قیمت پایه</dt><dd>{price(example.base)}</dd></div>
-            <div><dt>قیمت فروش</dt><dd>{price(estimate?.retail)}</dd></div>
-            <div><dt>سود ناخالص</dt><dd>{price(estimate?.gross)}</dd></div>
-          </dl> : <span>یک مبلغ معتبر وارد کن.</span>}
-          <a href="#profit" className="partner-link">تغییر مثال</a>
-        </div>
+        <details className="catalog-sample">
+          <summary>مثال آموزشی قیمت و سود <ChevronDown size={17} aria-hidden="true"/></summary>
+          <div>
+            {example.base ? <dl>
+              <div><dt>قیمت پایه</dt><dd>{price(example.base)}</dd></div>
+              <div><dt>قیمت فروش</dt><dd>{price(estimate?.retail)}</dd></div>
+              <div><dt>سود ناخالص</dt><dd>{price(estimate?.gross)}</dd></div>
+            </dl> : <span>یک مبلغ معتبر وارد کن.</span>}
+            <a href="#profit" className="partner-link">تغییر مثال</a>
+          </div>
+        </details>
         <div className="partner-shelf" aria-busy={!products}>
           {!products && [0,1,2,3].map(i=><div key={i} className="catalog-stub" aria-hidden="true">
             <div className="showcase-photo"/>
@@ -182,8 +184,10 @@ function Showcase({example}:{example:Example}) {
             <div className="showcase-photo"><ProductImage product={product}/></div>
             <div className="product-meta">{product.categoryTitle}<span><Check size={15} aria-hidden="true"/>موجود</span></div>
             <h3>{product.title}</h3>
-            <button type="button" onClick={()=>sample(product)}><Store aria-hidden="true" size={16}/> امتحان در ویترین</button>
-            <Start role="seller" at="product" product={product.id}>می‌خوام این محصول رو بفروشم</Start>
+            <button type="button" onClick={()=>sample(product)} aria-label={'امتحان در ویترین، '+product.title}>
+              <Store aria-hidden="true" size={16}/> امتحان در ویترین
+            </button>
+            <Start role="seller" at="product" product={product.id}>فروش این کالا<span className="sr-only">، {product.title}</span></Start>
           </article>)}
         </div>
         {!products && <div className="catalog-nav-slot" aria-hidden="true"/>}
@@ -207,6 +211,6 @@ function Showcase({example}:{example:Example}) {
           </div>
         </div>}
       </>}
-    <p className="continue-product">بعد از ورود، موجودی محصول انتخابی دوباره بررسی می‌شه. تا خودت تأیید و ذخیره نکنی، کالایی به فروشگاهت اضافه نمی‌شه.</p>
+    {!failed && products?.length !== 0 && <p className="continue-product">بعد از ورود، موجودی دوباره بررسی می‌شه. افزودن کالا با تأیید توئه.</p>}
   </section>;
 }

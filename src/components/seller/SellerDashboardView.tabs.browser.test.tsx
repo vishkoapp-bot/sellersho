@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'puppeteer';
-import { batch8Browser, clickText } from '../../../scripts/fixtures/catalog/batch8-browser';
+import { batch8Browser, clickText, fillInput } from '../../../scripts/fixtures/catalog/batch8-browser';
 import { SELLER_DASHBOARD_TABS } from '../../utils/routing';
 
 const visit = batch8Browser({
@@ -42,16 +42,22 @@ test('mobile seller menu supports keyboard navigation, direct links and store sw
     await page.keyboard.press('Escape');
     await page.waitForSelector(mobileMenu, { hidden: true });
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'باز کردن منوی پنل');
-    await page.click(menuButton);
-    const picker = await page.waitForSelector(`${mobileMenu} select`, { visible: true });
+    const picker = await page.waitForSelector('header + div select', { visible: true });
     assert.ok(picker);
     await picker.select('fixture-second-store');
     await page.waitForFunction(() => document.querySelector('header p')?.textContent === 'فروشگاه دوم');
+    assert.equal(new URL(page.url()).searchParams.get('shop'), 'fixture-second-store');
+    await page.goBack();
+    await page.waitForFunction(() => document.querySelector('header p')?.textContent === 'فروشگاه نمونه');
+    await page.goForward();
+    await page.waitForFunction(() => document.querySelector('header p')?.textContent === 'فروشگاه دوم');
+    await page.click(menuButton);
     await page.focus(`${mobileMenu} a[data-section="support"]`);
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'پشتیبانی' && document.activeElement?.id === 'seller-main');
     await page.goBack();
     await page.waitForSelector('aside a[aria-current="page"][data-section="discount-codes"]');
+    assert.equal(new URL(page.url()).searchParams.get('shop'), 'fixture-second-store');
     await page.goForward();
     await page.waitForSelector('aside a[aria-current="page"][data-section="support"]');
     await selectSection(page, 'overview', true);
@@ -91,6 +97,73 @@ test('mobile seller menu supports keyboard navigation, direct links and store sw
     await page.waitForSelector(createDialog, { hidden: true });
     assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'ساخت فروشگاه جدید');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }));
+
+test('work links keep the right shop, restore the active filter and exit without a back loop', () =>
+  visit('/seller?shop=fixture-second-store&seller&multi-store&membership', 390, async page => {
+    await page.waitForFunction(() => document.querySelector('header p')?.textContent === 'فروشگاه دوم');
+    const overviewStorefront = await page.$eval('main a[target="_blank"][aria-label*="ویترین عمومی"]', link => (link as HTMLAnchorElement).pathname);
+    assert.equal(overviewStorefront, '/store/second-store');
+    const orderLink = 'main a[href*="work=follow-up"]';
+    await page.waitForSelector(orderLink, { visible: true });
+    const scopedLink = await page.$eval(orderLink, link => (link as HTMLAnchorElement).search);
+    assert.equal(new URLSearchParams(scopedLink).get('shop'), 'fixture-second-store');
+    await page.click(orderLink);
+    await page.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'سفارش‌های نیازمند پیگیری');
+    await clickText(page, 'همه سفارش‌ها', 'main [aria-label="وضعیت سفارش"] button');
+    assert.equal(new URL(page.url()).searchParams.get('work'), null);
+    await page.goBack();
+    await page.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'پیشخوان');
+    await page.goForward();
+    await page.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'سفارش‌ها');
+
+    const direct = await page.openFixture('/seller?tab=catalog&work=attention&shop=fixture-second-store&seller&multi-store&membership', 1280);
+    await direct.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'کالاهای نیازمند رسیدگی');
+    await clickText(direct, 'بازگشت به کاتالوگ', 'main button');
+    const backAddress = new URL(direct.url());
+    assert.equal(backAddress.searchParams.get('work'), null);
+    assert.equal(backAddress.searchParams.get('shop'), 'fixture-second-store');
+    const reloaded = await page.openFixture(`${backAddress.pathname}${backAddress.search}&seller&multi-store&membership`, 390);
+    await reloaded.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'انتخاب کالا' &&
+      document.querySelector('header p')?.textContent === 'فروشگاه دوم');
+    const search = 'main input[type="search"][aria-label*="پلتفرم"]';
+    await fillInput(reloaded, search, 'اسپیکر');
+    await selectSection(reloaded, 'pricing', true);
+    await reloaded.goBack();
+    await reloaded.waitForFunction(selector => (document.querySelector(selector) as HTMLInputElement)?.value === 'اسپیکر', {}, search);
+  }));
+
+test('an unavailable shop link shows recovery instead of the wrong shop workspace', () =>
+  visit('/seller?tab=orders&seller&multi-store&shop=unavailable-store', 390, async page => {
+    await page.waitForSelector('#seller-shop-unavailable', { visible: true });
+    assert.equal(await page.$('main [aria-label="وضعیت سفارش"]'), null);
+    assert.equal(await page.$('aside a[target="_blank"]'), null);
+    await clickText(page, 'پیشخوان فروشگاه «فروشگاه نمونه»', 'main button');
+    await page.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'پیشخوان');
+    await page.click(menuButton);
+    await fillInput(page, `${mobileMenu} input[type="search"]`, 'مرسوله شماره');
+    await page.waitForSelector(`${mobileMenu} a[data-section="orders"]`, { visible: true });
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'سفارش‌ها');
+    assert.equal(new URL(page.url()).searchParams.get('shop'), 'fixture-store');
+  }));
+
+test('switching shops and returning to settings restores only that shop’s unfinished edits', () =>
+  visit('/seller?tab=store-setup&seller&multi-store&membership', 390, async page => {
+    const tagline = '#seller-store-tagline';
+    await fillInput(page, tagline, 'شعار تازه برای فروشگاه اول');
+    const picker = await page.waitForSelector('header + div select', { visible: true });
+    assert.ok(picker);
+    await picker.select('fixture-second-store');
+    await page.waitForFunction(() => document.querySelector('header p')?.textContent === 'فروشگاه دوم');
+    assert.notEqual(await page.$eval(tagline, node => (node as HTMLInputElement).value), 'شعار تازه برای فروشگاه اول');
+    await page.goBack();
+    await page.waitForFunction(selector => (document.querySelector(selector) as HTMLInputElement)?.value === 'شعار تازه برای فروشگاه اول', {}, tagline);
+    await clickText(page, 'کنار گذاشتن تغییرات', 'main form button');
+    await selectSection(page, 'links', true);
+    await page.goBack();
+    await page.waitForSelector(tagline, { visible: true });
+    assert.notEqual(await page.$eval(tagline, node => (node as HTMLInputElement).value), 'شعار تازه برای فروشگاه اول');
   }));
 
 test('all seller sections open from the same grouped navigation on mobile and desktop', { timeout: 180000 }, () =>

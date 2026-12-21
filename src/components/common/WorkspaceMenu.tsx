@@ -57,7 +57,9 @@ export function WorkspaceMenu({ capabilities, campaign, current, onNavigate }: M
       aria-current={current === id ? 'page' : undefined}
       aria-label={title} onClick={event => {
         if (menu.current) menu.current.open = false;
-        if (onNavigate) followStoreLink(event, () => onNavigate(view));
+        if (onNavigate) followStoreLink(event, () => {
+          if (current !== id) onNavigate(view);
+        });
       }}>
       <Icon aria-hidden="true" size={17} />
       <span>{title}</span>

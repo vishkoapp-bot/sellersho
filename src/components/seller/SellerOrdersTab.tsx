@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { getSellerOrderPage } from '../../services/panelWorkApi';
 import { isMockMode } from '../../services/apiClient';
@@ -92,8 +92,9 @@ const PaymentStatusBadge: React.FC<{ status: string | null | undefined }> = ({ s
 
 interface SellerOrdersTabProps {
   onNavigateTab?: (tab: string) => void;
-  onOpenStorefront?: () => void;
-  initialWorkFilter?: 'follow-up';
+  storefrontHref?: string;
+  followUpOnly?: boolean;
+  onFollowUpChange?: (enabled: boolean) => void;
 }
 
 const orderStatusLabels: Record<string, string> = {
@@ -113,12 +114,39 @@ const orderStatusLabel = (status: string, paymentStatus?: string) => status === 
   ? (paymentStatus === 'paid' ? 'در صف آماده‌سازی' : 'سفارش ثبت شده')
   : (orderStatusLabels[status] ?? 'وضعیت سفارش در دست بررسی');
 
-export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab, onOpenStorefront, initialWorkFilter }) => {
+export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab, storefrontHref, followUpOnly = false, onFollowUpChange }) => {
   const { orders, currentStore, formatPrice, toPersianDigits } = useStore();
   const [searchTerm, setSearchTerm] = useState('');
   const [search, setSearch] = useState('');
-  const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
-  const [followUpOnly, setFollowUpOnly] = useState(initialWorkFilter === 'follow-up');
+  const [selectedOrder, setSelectedOrder] = useState<ReturnType<typeof normalizeOrder> | null>(null);
+  const lastOrder = useRef<typeof selectedOrder>(null);
+  const closingDetails = useRef(false);
+  const storeId = currentStore.id;
+  useEffect(() => {
+    const restoreDetails = (event: PopStateEvent) => {
+      const marker = event.state?.sellerOrderPanel;
+      const order = lastOrder.current;
+      closingDetails.current = false;
+      setSelectedOrder(marker?.shop === storeId && marker?.order === order?.id ? order : null);
+    };
+    window.addEventListener('popstate', restoreDetails);
+    return () => window.removeEventListener('popstate', restoreDetails);
+  }, [storeId]);
+  function showDetails(order: ReturnType<typeof normalizeOrder>) {
+    const historyState = window.history.state;
+    const state = { ...historyState, sellerOrderPanel: { shop: storeId, order: order.id } };
+    if (historyState?.sellerOrderPanel?.shop === storeId) window.history.replaceState(state, '');
+    else window.history.pushState(state, '');
+    lastOrder.current = order;
+    setSelectedOrder(order);
+  }
+  function closeDetails() {
+    if (closingDetails.current) return;
+    if (window.history.state?.sellerOrderPanel?.shop === storeId) {
+      closingDetails.current = true;
+      window.history.back();
+    } else setSelectedOrder(null);
+  }
   const mockOrders = isMockMode() ? orders : undefined;
   const fetchPage = useCallback(async (cursor: string, signal: AbortSignal) => {
     if (mockOrders) return {
@@ -211,7 +239,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div role="group" aria-label="وضعیت سفارش" className="flex flex-wrap gap-2">
             {ORDER_FILTERS.map(({ followUp, label }) => (
-              <button key={label} type="button" aria-pressed={followUpOnly === followUp} onClick={() => setFollowUpOnly(followUp)}
+              <button key={label} type="button" aria-pressed={followUpOnly === followUp} onClick={() => onFollowUpChange?.(followUp)}
                 className={`min-h-11 rounded-lg border px-3 text-sm font-bold transition-colors ${followUpOnly === followUp ? 'border-brand-deep bg-brand-deep text-white' : 'border-brand-border text-brand-deep hover:bg-brand-soft'}`}>
                 {label}
               </button>
@@ -225,12 +253,13 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
       {!loading && !error && filteredOrders.length === 0 && (
         search ? <SupplierEmptyState icon={<Package />} title="با این جستجو سفارشی پیدا نشد." />
           : followUpOnly ? <SupplierEmptyState icon={<Package />} title="سفارشی در صف پیگیری نیست."
-            action={<button type="button" onClick={() => setFollowUpOnly(false)} className={secondaryActionClass}>دیدن همه سفارش‌ها</button>} />
+            action={<button type="button" onClick={() => onFollowUpChange?.(false)} className={secondaryActionClass}>دیدن همه سفارش‌ها</button>} />
             : <SupplierEmptyState icon={<Package />} title="هنوز سفارشی نداری" description="برای اولین فروش، لینک فروشگاهت را با مشتری‌ها به اشتراک بگذار."
-              action={(onNavigateTab || onOpenStorefront) && (
+              action={(onNavigateTab || storefrontHref) && (
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   {onNavigateTab && <button type="button" onClick={() => onNavigateTab('links')} className={primaryActionClass}>گرفتن لینک فروشگاه</button>}
-                  {onOpenStorefront && <button type="button" onClick={onOpenStorefront} className={secondaryActionClass}>مشاهده فروشگاه من</button>}
+                  {storefrontHref && <a href={storefrontHref} target="_blank" rel="noopener noreferrer" className={secondaryActionClass}
+                    aria-label="مشاهدهٔ ویترین من در زبانهٔ جدید">مشاهدهٔ ویترین من</a>}
                 </div>
               )} />
       )}
@@ -286,7 +315,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
               )}
 
               <div className="flex flex-wrap items-start gap-x-3 gap-y-1 border-t border-slate-100 pt-3">
-                <button type="button" onClick={() => setSelectedOrder(order)} className={primaryActionClass}>
+                <button type="button" onClick={() => showDetails(order)} className={primaryActionClass}>
                   <Eye aria-hidden="true" className="size-4" strokeWidth={1.5} />
                   دیدن جزئیات
                 </button>
@@ -313,7 +342,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
         hideSensitiveCustomerInfo={true}
         statusLabel={selectedOrder ? orderStatusLabel(selectedOrder.status, selectedOrder.paymentStatus) : undefined}
         trackingNumber={selectedOrder?.trackingNumber}
-        onClose={() => setSelectedOrder(null)}
+        onClose={closeDetails}
       />
     </div>
   );

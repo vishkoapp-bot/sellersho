@@ -135,13 +135,29 @@ function applyShowcaseDraft(saved: string[], draft: ShowcaseDraft): string[] {
   return [...new Set([...saved.filter(id => !removed.has(id)), ...draft.add])];
 }
 
+function readCatalogBrowsing(key: string) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null') as Record<string, unknown> | null;
+    return {
+      query: typeof saved?.query === 'string' ? saved.query : '',
+      topicQuery: typeof saved?.topicQuery === 'string' ? saved.topicQuery : '',
+      category: typeof saved?.category === 'string' ? saved.category : undefined,
+      expanded: typeof saved?.expanded === 'boolean' ? saved.expanded : undefined,
+      inStock: typeof saved?.inStock === 'boolean' ? saved.inStock : undefined,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 // Product changes stay in the draft until the seller confirms or cancels.
 export const SellerCatalogTab: React.FC<{
-  initialWorkFilter?: 'attention';
+  attentionOnly?: boolean;
+  onExitAttention?: () => void;
   onSubscription?: () => void;
   onOpenPricing?: () => void;
-  onOpenStorefront?: () => void;
-}> = ({ initialWorkFilter, onOpenPricing, onOpenStorefront, onSubscription }) => {
+  storefrontHref?: string;
+}> = ({ attentionOnly, onExitAttention, onOpenPricing, storefrontHref, onSubscription }) => {
   const account = useSellerProfile();
   const profile = account.profile;
   const {
@@ -159,8 +175,7 @@ export const SellerCatalogTab: React.FC<{
   } = useStore();
   const { success, error } = useToast();
   const { fetchNiches, nichesStatus } = useProducts();
-  const [workFilter, setWorkFilter] = useState(initialWorkFilter);
-  const directory = useSellerTopics(niches, workFilter !== 'attention');
+  const directory = useSellerTopics(niches, !attentionOnly);
   const { topics } = directory;
   const topicError = nichesStatus === 'error' || directory.failed;
   const topicLoading = nichesStatus === 'loading' || directory.loading;
@@ -169,22 +184,23 @@ export const SellerCatalogTab: React.FC<{
     if (directory.failed) directory.retry();
   };
 
-  const [nicheSearch, setNicheSearch] = useState('');
-  const [categoryFilterId, setCategoryFilterId] = useState<string>();
+  const browsingKey = `sellersho:catalog-browsing:${JSON.stringify([sellerSession?.storeId, currentStore.id])}`;
+  const [previousBrowsing] = useState(() => readCatalogBrowsing(browsingKey));
+  const [nicheSearch, setNicheSearch] = useState(previousBrowsing?.topicQuery ?? '');
+  const [categoryFilterId, setCategoryFilterId] = useState(previousBrowsing?.category);
   const nicheProductsHeading = useRef<HTMLHeadingElement>(null);
   const [extraSearch, setExtraSearch] = useState('');
   const [extraShown, setExtraShown] = useState(10);
   const [showExtraSection, setShowExtraSection] = useState(false);
   const [pricingProduct, setPricingProduct] = useState<Product | null>(null);
-  useEffect(() => { setWorkFilter(initialWorkFilter); }, [initialWorkFilter]);
   const [saving, setSaving] = useState(false);
   const [nicheSaving, setNicheSaving] = useState(false);
   const [undoableRemoval, setUndoableRemoval] = useState<string[] | null>(null);
   const [undoSaving, setUndoSaving] = useState(false);
-  const [campaignChoice] = useState(() => initialWorkFilter ? undefined : chosenProduct());
+  const [campaignChoice] = useState(chosenProduct);
   const [choiceCheck, setChoiceCheck] = useState<{ slug: string; product?: SellerProductCandidate; failed?: boolean }>();
   const [choiceAttempt, setChoiceAttempt] = useState(0);
-  const [pickerOpened, setPickerOpened] = useState(() => !initialWorkFilter && (!!campaignChoice || !currentStore.activeProductIds?.length));
+  const [pickerOpened, setPickerOpened] = useState(() => !!campaignChoice || (previousBrowsing?.expanded ?? !currentStore.activeProductIds?.length));
   const [firstSave, setFirstSave] = useState(false);
   const firstSaveNotice = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -192,8 +208,16 @@ export const SellerCatalogTab: React.FC<{
     firstSaveNotice.current.focus({ preventScroll: true });
     firstSaveNotice.current.scrollIntoView({ block: 'center', behavior: 'instant' });
   }, [firstSave]);
-  const [pickerQuery, setPickerQuery] = useState('');
-  const [pickerInStockOnly, setPickerInStockOnly] = useState(() => !currentStore.activeProductIds?.length);
+  const [pickerQuery, setPickerQuery] = useState(campaignChoice ? '' : previousBrowsing?.query ?? '');
+  const [pickerInStockOnly, setPickerInStockOnly] = useState(() => previousBrowsing?.inStock ?? !currentStore.activeProductIds?.length);
+  useEffect(() => {
+    if (attentionOnly) return;
+    try {
+      sessionStorage.setItem(browsingKey, JSON.stringify({
+        query: pickerQuery, topicQuery: nicheSearch, category: categoryFilterId, expanded: pickerOpened, inStock: pickerInStockOnly,
+      }));
+    } catch { /* Catalogue browsing also works with storage disabled. */ }
+  }, [attentionOnly, browsingKey, categoryFilterId, nicheSearch, pickerInStockOnly, pickerOpened, pickerQuery]);
   const [pickerResults, setPickerResults] = useState<SellerProductCandidate[]>([]);
   const [pickerLoading, setPickerLoading] = useState(true);
   const [pickerError, setPickerError] = useState<string | null>(null);
@@ -229,7 +253,7 @@ export const SellerCatalogTab: React.FC<{
   // store itself changes, never on a plain refetch.
   const prevSlugRef = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!storeSlug) return;
+    if (!storeSlug || attentionOnly) return;
     if (pricingProduct) return;
     const slugChanged = prevSlugRef.current !== storeSlug;
     prevSlugRef.current = storeSlug;
@@ -256,7 +280,7 @@ export const SellerCatalogTab: React.FC<{
       })
       .catch(() => { if (!cancelled) setScopedError('walk'); });
     return () => { cancelled = true; };
-  }, [storeSlug, pricingProduct, walkRetry]);
+  }, [storeSlug, pricingProduct, walkRetry, attentionOnly]);
   // M-1: while the walk has errored and no scoped list was ever
   // loaded, show an empty error state — never the central list.
   const displayProducts = scopedProducts ?? (scopedError ? [] : products);
@@ -292,7 +316,7 @@ export const SellerCatalogTab: React.FC<{
   };
 
   useEffect(() => {
-    if (!pickerOpened || !storeSlug) return;
+    if (attentionOnly || !pickerOpened || !storeSlug) return;
     setPickerLoading(true);
     setPickerError(null);
     setPickerResults([]);
@@ -305,7 +329,7 @@ export const SellerCatalogTab: React.FC<{
       window.clearTimeout(timer);
       pickerRequestRef.current += 1;
     };
-  }, [pickerOpened, storeSlug, pickerQuery, pickerInStockOnly, walkRetry]);
+  }, [attentionOnly, pickerOpened, storeSlug, pickerQuery, pickerInStockOnly, walkRetry]);
 
   const savedProductIds = currentStore.activeProductIds ?? [];
   const rawSavedNicheIds = profile?.nicheIds ?? currentStore.selectedNicheIds ?? [];
@@ -780,11 +804,11 @@ export const SellerCatalogTab: React.FC<{
 
   const refreshVariantRows = () => setWalkRetry(value => value + 1);
   const storeForWork = storeSlug ? { id: storeId, slug: storeSlug, name: currentStore.name } : undefined;
-  if (storeForWork && workFilter === 'attention') {
+  if (storeForWork && attentionOnly) {
     return <div className="space-y-4">
       <SupplierSectionHeading title="تنوع‌های نیازمند رسیدگی" description="وضعیت فروش و نمایش هر تنوع را بررسی کن." icon={<Layers />} />
       <SellerVariantWorkspace key={storeId + '-attention'} store={storeForWork} attentionOnly
-        onBack={() => setWorkFilter(undefined)} onChanged={refreshVariantRows} />
+        onBack={onExitAttention} onChanged={refreshVariantRows} />
     </div>;
   }
 
@@ -804,7 +828,8 @@ export const SellerCatalogTab: React.FC<{
       {firstSave && !hasChanges && savedProductIds.length > 0 && <div ref={firstSaveNotice} role="status" tabIndex={-1} className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-border bg-brand-soft p-3 text-sm text-brand-deep">
         <p className="min-w-0 grow font-bold leading-7">انتخابت ذخیره شد. حالا قیمت و ظاهر ویترین را بررسی کن.</p>
         <button type="button" className={secondaryAction} onClick={onOpenPricing}>تنظیم سود</button>
-        <button type="button" className={secondaryAction} onClick={onOpenStorefront}>دیدن ویترین</button>
+        {storefrontHref && <a className={secondaryAction} href={storefrontHref} target="_blank" rel="noopener noreferrer"
+          aria-label="دیدن ویترین در زبانهٔ جدید">دیدن ویترین</a>}
       </div>}
       {storeSlug && (
         <section aria-labelledby="seller-add-platform-product" className="panel-surface space-y-3 p-3 sm:p-5">

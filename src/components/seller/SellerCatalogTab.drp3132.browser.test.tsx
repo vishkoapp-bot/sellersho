@@ -487,7 +487,8 @@ test('the public storefront search finds the saved active item and excludes the 
     await addPickerRow(page, headphone);
     await confirmDraft(page);
     await waitText(page, 'کالاها در فهرست فروشگاه ذخیره شدند.');
-    await clickText(page, 'مشاهدهٔ فروشگاه', 'aside button');
+    assert.equal(await page.$eval('aside a[target="_blank"]', node => (node as HTMLAnchorElement).pathname), `/store/${slug}`);
+    await page.evaluate(storeSlug => (window as any).batch8Fixture.openWorkspace('seller_storefront', storeSlug), slug);
     await page.waitForFunction(path => location.pathname === path, {}, `/store/${slug}`);
 
     const trigger = 'header a[aria-label="جست‌وجو در ویترین"]';

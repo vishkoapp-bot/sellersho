@@ -25,8 +25,9 @@ export function PanelNavigation<Section extends string>({ groups, current, href,
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null);
   const term = normalize(query);
+  const words = query.split(/\s+/u).map(normalize).filter(Boolean);
   const items = groups.flatMap(group => group.items.filter(item =>
-    [group.label, item.label, item.keywords].some(value => value && normalize(value).includes(term))));
+    words.every(word => [group.label, item.label, item.keywords].some(value => value && normalize(value).includes(word)))));
   const clear = () => { setQuery(''); search.current?.focus(); };
   function renderItem({ id, label, icon: Icon }: PanelNavigationItem<Section>) {
     const active = id === current;

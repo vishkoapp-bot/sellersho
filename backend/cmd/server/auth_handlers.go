@@ -256,8 +256,9 @@ func handleSendOTP(w http.ResponseWriter, r *http.Request, ctx context.Context, 
 	}
 
 	mobile := phone.Normalize(req.Mobile)
+	started := time.Now()
 	_, err := otpService.GenerateAndStoreOTP(ctx, mobile)
-	remaining := int(auth.LoginOTPLifetime / time.Second)
+	remaining := max(0, int(auth.LoginOTPLifetime/time.Second)-int(time.Since(started)/time.Second))
 	status, delivery := http.StatusOK, "sent"
 	message := "کد یکبارمصرف ارسال شد."
 	responseCode := ""

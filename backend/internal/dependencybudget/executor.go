@@ -1,4 +1,4 @@
-// Package dependencybudget bounds dependency calls without detached work or queues.
+// Package dependencybudget bounds dependency calls and any configured admission wait.
 package dependencybudget
 
 import (
@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"sync"
@@ -44,6 +45,8 @@ func MarkAmbiguous(err error) error {
 
 type Policy struct {
 	MaxInFlight            int
+	MaxWaiting             int
+	AdmissionWait          time.Duration
 	Rate                   float64
 	Burst                  int
 	Budget                 time.Duration
@@ -60,6 +63,8 @@ func DefaultPolicy(inflight, rate int) Policy {
 type Executor struct {
 	policy  Policy
 	slots   chan struct{}
+	waiting chan struct{}
+	turn    chan struct{}
 	mu      sync.Mutex
 	tokens  float64
 	updated time.Time
@@ -69,7 +74,15 @@ func New(p Policy) *Executor {
 	if p.MaxInFlight <= 0 || p.Rate <= 0 || p.Burst <= 0 || p.Budget <= 0 || p.ReadAttemptTimeout <= 0 || p.MaxReadAttempts < 1 || p.MaxReadAttempts > 2 || p.BackoffMin < 0 || p.BackoffMax < p.BackoffMin {
 		panic("invalid dependency budget")
 	}
-	return &Executor{policy: p, slots: make(chan struct{}, p.MaxInFlight), tokens: float64(p.Burst), updated: time.Now()}
+	if p.MaxWaiting < 0 || p.AdmissionWait < 0 || (p.MaxWaiting > 0) != (p.AdmissionWait > 0) {
+		panic("invalid dependency admission limits")
+	}
+	e := &Executor{policy: p, slots: make(chan struct{}, p.MaxInFlight), tokens: float64(p.Burst), updated: time.Now()}
+	if p.MaxWaiting > 0 {
+		e.waiting = make(chan struct{}, p.MaxWaiting)
+		e.turn = make(chan struct{}, 1)
+	}
+	return e
 }
 
 type Reply struct {
@@ -78,7 +91,9 @@ type Reply struct {
 	Body       []byte
 }
 
-func (e *Executor) takeToken() bool {
+// takeToken returns zero when a dispatch is admitted, or the time until a
+// token would next be available. The caller must recheck after waiting.
+func (e *Executor) takeToken() time.Duration {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := time.Now()
@@ -88,11 +103,65 @@ func (e *Executor) takeToken() bool {
 		e.tokens = float64(e.policy.Burst)
 	}
 	if e.tokens < 1 {
-		return false
+		return time.Duration(math.Ceil((1 - e.tokens) / e.policy.Rate * float64(time.Second)))
 	}
 	e.tokens--
-	return true
+	return 0
 }
+
+func admissionError(parent context.Context) error {
+	if err := parent.Err(); err != nil {
+		return &callError{cause: err}
+	}
+	return ErrOverloaded
+}
+
+func (e *Executor) admit(parent context.Context) error {
+	if e.waiting == nil {
+		select {
+		case e.slots <- struct{}{}:
+			return nil
+		default:
+			return ErrOverloaded
+		}
+	}
+	select {
+	case e.waiting <- struct{}{}:
+		defer func() { <-e.waiting }()
+	default:
+		return ErrOverloaded
+	}
+	ctx, cancel := context.WithTimeout(parent, e.policy.AdmissionWait)
+	defer cancel()
+	// Let one waiting request look for the next dispatch slot and token. Other
+	// callers wait for their turn without polling the rate bucket.
+	select {
+	case e.turn <- struct{}{}:
+		defer func() { <-e.turn }()
+	case <-ctx.Done():
+		return admissionError(parent)
+	}
+	select {
+	case e.slots <- struct{}{}:
+	case <-ctx.Done():
+		return admissionError(parent)
+	}
+	for ctx.Err() == nil {
+		wait := e.takeToken()
+		if wait == 0 {
+			return nil
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+		}
+	}
+	<-e.slots
+	return admissionError(parent)
+}
+
 func classify(err error) string {
 	switch {
 	case err == nil:
@@ -122,12 +191,10 @@ func (e *Executor) Do(parent context.Context, client *http.Client, makeRequest f
 	if maxBody < 1 {
 		return reply, &callError{cause: errors.New("invalid body limit")}
 	}
-	select {
-	case e.slots <- struct{}{}:
-		defer func() { <-e.slots }()
-	default:
-		return reply, ErrOverloaded
+	if err := e.admit(parent); err != nil {
+		return reply, err
 	}
+	defer func() { <-e.slots }()
 	ctx, cancel := context.WithTimeout(parent, e.policy.Budget)
 	defer cancel()
 	// Redirects can replay a POST or add uncounted outbound requests. Keep the
@@ -142,7 +209,8 @@ func (e *Executor) Do(parent context.Context, client *http.Client, makeRequest f
 		if ctx.Err() != nil {
 			return Reply{}, &callError{cause: ctx.Err()}
 		}
-		if !e.takeToken() {
+		// A queued admission already took the first attempt's token.
+		if (e.waiting == nil || attempt != 0) && e.takeToken() != 0 {
 			return Reply{}, ErrOverloaded
 		}
 		duration := e.policy.Budget

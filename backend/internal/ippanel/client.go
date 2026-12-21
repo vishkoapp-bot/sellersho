@@ -32,13 +32,20 @@ var sharedBudget = func() *dependencybudget.Executor {
 // raise just moves the 503s to the provider; calibration stays OPEN
 // pending IPPanel's documented limit), but admin reads can no longer
 // starve OTP sends, and OTP bursts can no longer starve admin reads.
-var otpBudget = func() *dependencybudget.Executor {
+// Allow a short, bounded admission wait for bursts instead of asking the
+// browser to retry before the provider has received a request.
+var otpBudget = newOTPBudget()
+
+func newOTPBudget() *dependencybudget.Executor {
 	p := dependencybudget.DefaultPolicy(8, 8)
+	p.MaxWaiting = 32
+	p.AdmissionWait = 3 * time.Second
 	p.Observe = func(ctx context.Context, outcome string, d time.Duration) {
 		observability.LogOperation(ctx, "provider", "ippanel_request", outcome, d)
 	}
 	return dependencybudget.New(p)
-}()
+}
+
 var sharedHTTP = &http.Client{Timeout: 6 * time.Second, Transport: &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: time.Second, KeepAlive: 30 * time.Second}).DialContext, ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 64 * 1024, MaxConnsPerHost: 8, MaxIdleConns: 16, MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second, TLSHandshakeTimeout: 2 * time.Second}}
 
 type Client struct {

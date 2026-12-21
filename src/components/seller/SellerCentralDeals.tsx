@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Package, Search } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { getCentralDealCandidates, getCentralDeals } from '../../utils/centralDeals';
-import { hasCategoryTopic } from '../../data/sellerTopics';
+import { topicSelectionNeedsCategories } from '../../data/sellerTopics';
 import { useSellerTopics } from './useSellerTopics';
 import { SupplierEmptyState } from '../supplier/SupplierResourceState';
 
@@ -22,7 +22,7 @@ export function SellerCentralDeals() {
   const mode = currentStore.centralDealsFilter || 'my_niches';
   const ids = currentStore.centralDealsProductIds || [];
   const candidates = getCentralDealCandidates(products);
-  const { topics } = useSellerTopics(niches, mode === 'my_niches' && hasCategoryTopic(currentStore.selectedNicheIds));
+  const { topics } = useSellerTopics(niches, mode === 'my_niches' && topicSelectionNeedsCategories(currentStore.selectedNicheIds, niches));
   const preview = getCentralDeals(products, currentStore, topics);
   // Live (manual mode): the list is the current candidates PLUS previously
   // picked products that are no longer central deals; those carry a stale

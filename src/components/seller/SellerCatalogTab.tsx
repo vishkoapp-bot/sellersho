@@ -170,6 +170,8 @@ export const SellerCatalogTab: React.FC<{
   };
 
   const [nicheSearch, setNicheSearch] = useState('');
+  const [categoryFilterId, setCategoryFilterId] = useState<string>();
+  const nicheProductsHeading = useRef<HTMLHeadingElement>(null);
   const [extraSearch, setExtraSearch] = useState('');
   const [extraShown, setExtraShown] = useState(10);
   const [showExtraSection, setShowExtraSection] = useState(false);
@@ -321,7 +323,10 @@ export const SellerCatalogTab: React.FC<{
     return { add: addedProductIds(next, savedProductIds), remove: removedProductIds(savedProductIds, next) };
   });
   const savedNichesKey = JSON.stringify([currentStore.id, savedNicheIds]);
-  useEffect(() => { setPendingNicheIds(savedNicheIds); }, [savedNichesKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setPendingNicheIds(savedNicheIds);
+    setCategoryFilterId(undefined);
+  }, [savedNichesKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const productDiffCount =
     addedProductIds(pendingProductIds, savedProductIds).length +
@@ -347,9 +352,10 @@ export const SellerCatalogTab: React.FC<{
       if (currentSelection.length === 1) return error('برای تغییر آخرین موضوع، اول موضوع جدید را انتخاب کن.');
       next = currentSelection.filter((id) => id !== nicheId);
     } else {
+      next = topics.resolve([...currentSelection, nicheId]);
+      if (!next.includes(nicheId)) return;
       if (profile?.expired) return error(showPaidSellerPlans ? 'برای انتخاب موضوع جدید، اشتراک را تمدید کن.' : 'اعتبار دسترسی حساب تمام شده است. وضعیت را در بخش ظرفیت حساب ببین.');
-      if (nichesAtLimit) return error(showPaidSellerPlans ? 'ظرفیت نیچ‌های حسابت تکمیل شده. انتخاب قبلی را بردار یا اشتراک را ارتقا بده.' : 'ظرفیت نیچ‌های حسابت تکمیل شده. برای افزودن نیچ جدید، یکی از انتخاب‌های قبلی را بردار.');
-      next = [...currentSelection, nicheId];
+      if (profile?.nicheLimit && next.length > profile.nicheLimit) return error(showPaidSellerPlans ? 'ظرفیت نیچ‌های حسابت تکمیل شده. انتخاب قبلی را بردار یا اشتراک را ارتقا بده.' : 'ظرفیت نیچ‌های حسابت تکمیل شده. برای افزودن نیچ جدید، یکی از انتخاب‌های قبلی را بردار.');
     }
     if (!currentStore) return;
     const serverAcked = savedNicheIds;
@@ -559,8 +565,19 @@ export const SellerCatalogTab: React.FC<{
     }
     return [inside, outside];
   }, [displayProducts, pendingNicheIds, topics]);
-  const nicheProducts = matched.filter(product => !nicheSearch || product.title.includes(nicheSearch));
+  const categoryFilter = categoryFilterId && topics.coveringTopic(categoryFilterId, new Set(pendingNicheIds))
+    ? topics.byId.get(categoryFilterId) : undefined;
+  const nicheProducts = matched.filter(product =>
+    (!categoryFilter || topics.productIds(product).includes(categoryFilter.id)) &&
+    (!nicheSearch || product.title.includes(nicheSearch)));
   const outsideNicheProducts = other.filter(product => !extraSearch || product.title.includes(extraSearch));
+  const browseCoveredTopic = (id: string) => {
+    setCategoryFilterId(id);
+    setNicheSearch('');
+    const heading = nicheProductsHeading.current;
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: 'start' });
+  };
 
   const [variantMargins, setVariantMargins] = useState<{
     storeId: string;
@@ -917,7 +934,7 @@ export const SellerCatalogTab: React.FC<{
 
       <SellerTopicPicker topics={topics} selected={pendingNicheIds} limit={profile?.nicheLimit}
         disabled={nicheSaving || productsBusy} saving={nicheSaving}
-        loading={topicLoading} failed={topicError} retry={retryTopics} onToggle={toggleNiche} />
+        loading={topicLoading} failed={topicError} retry={retryTopics} onToggle={toggleNiche} onBrowseCovered={browseCoveredTopic} />
 
       {scopedLoading ? (
         <p role="status" className="rounded-xl border border-[#e6e2f0] bg-white p-4 text-sm text-slate-700">در حال دریافت قیمت‌های تأمین‌کننده…</p>
@@ -926,11 +943,15 @@ export const SellerCatalogTab: React.FC<{
       <section aria-labelledby="seller-niche-products" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-2 px-0.5">
           <div>
-            <h3 id="seller-niche-products" className="text-base font-extrabold text-[#261b41]">کالاهای نیچ‌های تو</h3>
+            <h3 ref={nicheProductsHeading} id="seller-niche-products" tabIndex={-1} className="scroll-mt-24 text-base font-extrabold text-[#261b41]">کالاهای نیچ‌های تو</h3>
             <p className="mt-1 text-sm leading-6 text-slate-600">بعد از تغییر وضعیت کالاها، «تأیید و ذخیره» را بزن تا تغییر در ویترین اعمال شود.</p>
           </div>
           <span className="text-sm font-bold text-slate-600">{toPersianDigits(nicheProducts.length)} کالا</span>
         </div>
+        {categoryFilter && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-0.5 text-sm">
+          <span role="status">دستهٔ {categoryFilter.title}</span>
+          <button type="button" className={secondaryAction} onClick={() => setCategoryFilterId(undefined)}>نمایش همهٔ کالاهای نیچ‌ها</button>
+        </div>}
         <label className={searchBox}>
           <Search aria-hidden="true" className="size-4 shrink-0 text-slate-600" strokeWidth={1.75} />
           <input type="search" aria-label="جست‌وجوی کالاهای موضوع‌های انتخاب‌شده" placeholder="جستجوی کالا در نیچ‌هایی که انتخاب کردی…"
@@ -939,7 +960,7 @@ export const SellerCatalogTab: React.FC<{
 
         {nicheProducts.length === 0 ? (
           <SupplierEmptyState icon={<Package />} title="کالایی پیدا نشد"
-            description={nicheSearch ? 'عبارت دیگری جست‌وجو کن یا موضوع دیگری را هم انتخاب کن.' : 'موضوع دیگری را انتخاب کن یا در «افزودن کالا از پلتفرم» دنبال کالای جدید بگرد.'}
+            description={nicheSearch ? 'عبارت دیگری جست‌وجو کن.' : categoryFilter ? 'هنوز کالایی از این دسته در ویترین تو قرار ندارد.' : 'موضوع دیگری را انتخاب کن یا در «افزودن کالا از پلتفرم» دنبال کالای جدید بگرد.'}
             action={nicheSearch && <button type="button" onClick={() => setNicheSearch('')} className={secondaryAction}>پاک کردن جستجو</button>} />
         ) : (
           nicheProducts.map(renderRow)

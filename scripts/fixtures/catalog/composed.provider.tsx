@@ -292,6 +292,11 @@ if (drp3132 !== null) {
     Object.assign(products[1], { title: 'ظرف آب گربه', category: 'bowl', baseCostB: 50000, nicheIds: ['niche-audio'] });
     Object.assign(products[2], { title: 'کولهٔ کوهنوردی', category: 'climbing' });
   }
+  if (drp3132 === 'covered-topics') {
+    Object.assign(products[0], { title: 'ساعت فروشگاه نمونه', category: 'smart-watch', nicheIds: [] });
+    Object.assign(products[1], { title: 'مچ‌بند فروشگاه نمونه', category: 'smartband', nicheIds: [] });
+    Object.assign(products[2], { title: 'نمایشگر فروشگاه نمونه', category: 'monitor', nicheIds: [] });
+  }
   if (drp3132 === 'undo') seller.activeProductIds.push('drp32-headphone');
 
   const candidates: SellerProductCandidate[] = [
@@ -521,6 +526,13 @@ catalogApi.getTopicCategories = async () => {
     { id: 'bowl', title: 'ظرف آب', slug: 'bowl', parentId: 'cats' },
     { id: 'sport', title: 'ورزش و سفر', slug: 'sport' },
     { id: 'bottle', title: 'ظرف آب', slug: 'sports-bottle', parentId: 'sport' },
+    ...(drp3132 === 'covered-topics' ? [
+      { id: 'cat-digital', title: 'کالای دیجیتال', slug: 'digital' },
+      { id: 'cat-dk-6890', title: 'ساعت و مچ بند هوشمند', slug: 'wearable-gadget', parentId: 'cat-digital' },
+      { id: 'cat-dk-5848', title: 'ساعت هوشمند', slug: 'smart-watch', parentId: 'cat-dk-6890' },
+      { id: 'cat-dk-6727', title: 'مچ بند هوشمند', slug: 'smartband', parentId: 'cat-dk-6890' },
+      { id: 'monitor', title: 'نمایشگر', slug: 'monitor', parentId: 'cat-digital' },
+    ] : []),
   ];
 };
 let failNicheLoad = routeParams.has('fail-niches');
@@ -529,6 +541,8 @@ catalogApi.getNiches = async () => {
     failNicheLoad = false;
     throw new Error('niche list unavailable');
   }
+  if (drp3132 === 'covered-topics') return OFFICIAL_NICHES.map(niche => niche.id === 'niche-smartwatch'
+    ? { ...niche, topicRootCategoryIds: ['cat-dk-6890'] } : niche);
   return ['live-taxonomy', 'stale-saved-niche'].includes(drp3132 ?? '') ? [
   { id: 'niche-smartwatch', title: 'ساعت هوشمند و گجت‌های پوشیدنی', slug: 'smartwatch', categorySlug: 'digital' },
   { id: 'niche-headphone', title: 'هدفون، هندزفری و اسپیکر بلوتوثی', slug: 'headphone', categorySlug: 'digital' },

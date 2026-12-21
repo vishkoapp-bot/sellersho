@@ -177,6 +177,7 @@ export interface Niche {
   categorySlug: string;
   badge?: string;
   description?: string;
+  topicRootCategoryIds?: string[];
 }
 
 export interface StoreNameChangeRequest {

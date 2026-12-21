@@ -109,12 +109,13 @@ type Category struct {
 // is kept here. The niche-auto -> digital categorySlug mapping
 // suspicion is left as-is (TODO, see Team 04 report).
 type Niche struct {
-	ID           string `json:"id" db:"id"`
-	Title        string `json:"title" db:"title"`
-	Slug         string `json:"slug" db:"slug"`
-	CategorySlug string `json:"categorySlug" db:"category_slug"`
-	Badge        string `json:"badge" db:"badge"`
-	Description  string `json:"description" db:"description"`
+	ID                   string   `json:"id" db:"id"`
+	Title                string   `json:"title" db:"title"`
+	Slug                 string   `json:"slug" db:"slug"`
+	CategorySlug         string   `json:"categorySlug" db:"category_slug"`
+	Badge                string   `json:"badge" db:"badge"`
+	Description          string   `json:"description" db:"description"`
+	TopicRootCategoryIDs []string `json:"topicRootCategoryIds,omitempty"`
 }
 
 // Store represents dropshipper storefront or central marketplace

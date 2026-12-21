@@ -38,7 +38,12 @@ export function normalizeSelectedNicheIds(selectedIds: string[], taxonomy: Niche
   return resolved;
 }
 
-export const hasCategoryTopic = (ids?: string[]) => !!ids?.some(id => id.startsWith('category:'));
+export function topicSelectionNeedsCategories(ids: string[] | undefined, niches: Niche[]) {
+  if (!ids?.length) return false;
+  if (ids.some(id => id.startsWith('category:'))) return true;
+  const selected = new Set(normalizeSelectedNicheIds(ids, niches));
+  return niches.some(niche => niche.topicRootCategoryIds?.length && selected.has(niche.id));
+}
 
 const clean = (text: string) => normalizePersianText(text).toLowerCase()
   .replace(/[\u0640\u064b-\u065f]/g, '').replace(/[\s\u200c\u200d_-]+/g, ' ').trim();
@@ -68,6 +73,15 @@ export function buildSellerTopics(niches: Niche[], categories: TopicCategory[]) 
   }
   const parents = new Map(categories.map(c => [c.id, c]));
   const bySlug = new Map<string, string[]>();
+  const roots = new Map<string, string[]>();
+  for (const niche of niches) {
+    for (const id of niche.topicRootCategoryIds ?? []) {
+      const covering = roots.get(id);
+      if (covering) covering.push(niche.id);
+      else roots.set(id, [niche.id]);
+    }
+  }
+  const coverage = new Map<string, string[]>();
   const children = new Map<string, SellerTopic[]>();
   const branches: SellerTopic[] = [];
   for (const c of categories) {
@@ -81,11 +95,13 @@ export function buildSellerTopics(niches: Niche[], categories: TopicCategory[]) 
     }
     if (parent) continue;
     const ids = path.map(item => 'category:' + item.id);
+    const coveringNiches = path.flatMap(item => roots.get(item.id) ?? []);
+    coverage.set(ids[0], [...ids.slice(1), ...coveringNiches]);
     // Resolve breadcrumb text separately: identifiers never reach the UI.
     const labels = path.slice(1).reverse().map(item => item.title);
     const branch = topic(ids[0], c.title, ids.slice(1).reverse(), labels);
     byId.set(branch.id, branch);
-    bySlug.set(c.slug, ids);
+    bySlug.set(c.slug, [...ids, ...coveringNiches]);
     branches.push(branch);
     const key = ids[1] ?? '';
     if (!children.has(key)) children.set(key, []);
@@ -93,14 +109,18 @@ export function buildSellerTopics(niches: Niche[], categories: TopicCategory[]) 
   }
   const collator = new Intl.Collator('fa', { numeric: true });
   for (const siblings of children.values()) siblings.sort((a, b) => collator.compare(a.title, b.title));
-  const resolve = (ids: string[]) => [...new Set(ids.map(id => aliases.get(id) ?? id).filter(id => byId.has(id)))];
+  const coveringTopic = (id: string, selected: ReadonlySet<string>) => coverage.get(id)?.find(ancestor => selected.has(ancestor));
+  const resolve = (ids: string[]) => {
+    const selected = new Set(ids.map(id => aliases.get(id) ?? id).filter(id => byId.has(id)));
+    return [...selected].filter(id => !coveringTopic(id, selected));
+  };
   return {
-    all: [...curated, ...branches], curated, branches, byId, children, resolve,
+    all: [...curated, ...branches], curated, branches, byId, children, resolve, coveringTopic,
     productIds(product: Pick<Product, 'category' | 'nicheIds'>) {
       // Only presentation uses category ancestry. Never write these IDs
       // back to product_niches or use them as price / discount targets.
       const explicit = getProductNicheIds(product).map(id => aliases.get(id) ?? id);
-      return explicit.concat(bySlug.get(product.category) ?? []);
+      return [...new Set(explicit.concat(bySlug.get(product.category) ?? []))];
     },
   };
 }

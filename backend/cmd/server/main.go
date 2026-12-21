@@ -537,7 +537,7 @@ func run(signalCtx context.Context) (result error) {
 		ctx := r.Context()
 		categorySlug := r.URL.Query().Get("category")
 
-		cacheKey := fmt.Sprintf("catalog:niches:%s", categorySlug)
+		cacheKey := fmt.Sprintf("catalog:niches:v2:%s", categorySlug)
 		var cached []domain.Niche
 		if redisClient != nil {
 			if found, _ := redisClient.GetJSON(ctx, cacheKey, &cached); found {

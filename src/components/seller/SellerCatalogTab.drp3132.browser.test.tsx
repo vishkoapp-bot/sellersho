@@ -196,8 +196,9 @@ test('category topics include descendants even with a separate product niche, wi
     await searchExtras(page, 'کوهنوردی');
     await waitShowcaseRow(page, 'کولهٔ کوهنوردی');
     await fillInput(page, topicQuery, 'ظرف آب');
-    await page.waitForFunction(() => document.querySelectorAll('button[aria-label="انتخاب موضوع ظرف آب"]').length === 2);
-    const matches = await page.$$eval(topicButton('ظرف آب'), rows => rows.map(el => el.textContent));
+    const bowlOptions = 'button[aria-label="انتخاب موضوع ظرف آب"], button[aria-label="دیدن کالاهای ظرف آب"]';
+    await page.waitForFunction(selector => document.querySelectorAll(selector).length === 2, {}, bowlOptions);
+    const matches = await page.$$eval(bowlOptions, rows => rows.map(el => el.textContent));
     assert.ok(matches.some(match => match?.includes('حیوانات خانگی')) && matches.some(match => match?.includes('ورزش و سفر')));
   }));
 
@@ -231,6 +232,30 @@ test('an account at its limit can browse all branches but cannot save an extra t
     await page.click(topicButton('غذای گربه'));
     await waitText(page, 'ظرفیت نیچ‌های حسابت تکمیل شده');
     assert.equal(await page.$eval(topicButton('غذای گربه'), node => node.getAttribute('aria-pressed')), 'false');
+    assert.deepEqual((await calls(page)).settingsPuts, []);
+  }));
+
+test('a seller at full capacity can open a wearable subcategory and browse its products without saving another topic', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=covered-topics&full-plan', 390, async page => {
+    await waitForCatalog(page);
+    await waitShowcaseRow(page, 'ساعت فروشگاه نمونه');
+    assert.deepEqual(await topicStock(page), ['ساعت فروشگاه نمونه', 'مچ‌بند فروشگاه نمونه']);
+    await clickText(page, 'دسته‌بندی‌ها');
+    await page.click('button[aria-label="زیردسته‌های کالای دیجیتال"]');
+    await page.click('button[aria-label="زیردسته‌های ساعت و مچ بند هوشمند"]');
+    const inherited = 'button[aria-label="دیدن کالاهای ساعت هوشمند"]';
+    await page.waitForSelector(inherited, { visible: true });
+    assert.equal(await page.$eval(inherited, node => node.getAttribute('aria-description')), `زیرمجموعهٔ ${smartwatch}`);
+    await page.click(inherited);
+    await waitText(page, 'دستهٔ ساعت هوشمند');
+    assert.deepEqual(await topicStock(page), ['ساعت فروشگاه نمونه']);
+    assert.match(await page.$eval('#seller-niche-heading', node => node.textContent ?? ''), /۱ از ۱/);
+    assert.deepEqual((await calls(page)).settingsPuts, []);
+    await clickText(page, 'نمایش همهٔ کالاهای نیچ‌ها');
+    assert.deepEqual(await topicStock(page), ['ساعت فروشگاه نمونه', 'مچ‌بند فروشگاه نمونه']);
+    await fillInput(page, topicQuery, 'نمایشگر');
+    await page.click(topicButton('نمایشگر'));
+    await waitText(page, 'ظرفیت نیچ‌های حسابت تکمیل شده');
     assert.deepEqual((await calls(page)).settingsPuts, []);
   }));
 

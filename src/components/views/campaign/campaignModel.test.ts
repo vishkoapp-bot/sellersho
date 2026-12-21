@@ -34,7 +34,7 @@ test('campaign contact validation and attribution keep Iranian forms and reject 
 
 test('public products keep only eligible display properties and local image paths', () => {
   const safe = { id: 'prod-demo', title: 'چراغ', categorySlug: 'home', categoryTitle: 'خانه',
-    imageUrl: '/static/uploads/products/lamp.webp', inStock: true, nicheIds: ['niche-appliances'] };
+    imageUrl: '/static/uploads/products/lamp.webp', inStock: true, nicheIds: ['niche-appliances'], nicheTitles: ['لوازم برقی و پخت‌وپز خانه'] };
   const raw = [{...safe, wholesale:1, supplier:'private'}, safe, {...safe,id:'absent',inStock:false},
     {...safe,id:'other',imageUrl:'//outside.example/test.jpg'}, {...safe,id:'relative',imageUrl:'/../session'},
     {...safe,id:'other2',imageUrl:'https://outside.example/1'}, null];

@@ -126,8 +126,8 @@ function Showcase({example}:{example:Example}) {
     return ()=>controller.abort();
   },[near,attempt]);
   const niches = new Map<string,string>();
-  products?.forEach(product => product.nicheIds.forEach(id => {
-    const title = OFFICIAL_NICHES.find(item => item.id === id)?.title;
+  products?.forEach(product => product.nicheIds.forEach((id,index) => {
+    const title = OFFICIAL_NICHES.find(item => item.id === id)?.title || product.nicheTitles[index];
     if (title) niches.set(id, title);
   }));
   const filtered = products?.filter(p=>!niche || p.nicheIds.includes(niche)) || [];

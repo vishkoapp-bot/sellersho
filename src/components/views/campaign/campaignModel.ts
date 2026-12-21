@@ -55,7 +55,7 @@ export function campaignTags(search: string) {
 }
 
 export type PartnerProduct = {
-  id: string; title: string; categorySlug: string; categoryTitle: string; imageUrl: string; inStock: true; nicheIds: string[];
+  id: string; title: string; categorySlug: string; categoryTitle: string; imageUrl: string; inStock: true; nicheIds: string[]; nicheTitles: string[];
 };
 
 export function publicProducts(rows: unknown): PartnerProduct[] {
@@ -63,16 +63,20 @@ export function publicProducts(rows: unknown): PartnerProduct[] {
   const unique = new Map<string, PartnerProduct>();
   for (const row of rows) {
     if (!row || row.inStock !== true) continue;
-    const { id, title, categorySlug, categoryTitle, imageUrl, nicheIds } = row;
+    const { id, title, categorySlug, categoryTitle, imageUrl, nicheIds, nicheTitles } = row;
     if (![id, title, categorySlug, categoryTitle, imageUrl].every(v => typeof v === 'string' && v.trim()) ||
         !/^[A-Za-z0-9_-]{1,50}$/.test(id) || unique.has(id) ||
         !/^\/static\/uploads\/products\/[A-Za-z0-9][A-Za-z0-9_-]{0,199}\.webp$/.test(imageUrl)) continue;
     const safeNicheIds = Array.isArray(nicheIds)
       ? nicheIds.filter((value): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value))
       : [];
+    const safeNicheTitles = Array.isArray(nicheTitles)
+      ? nicheTitles.filter((value): value is string => typeof value === 'string' && value.trim().length > 0).slice(0, safeNicheIds.length)
+      : [];
     unique.set(id, {
       id, title, categorySlug, categoryTitle, imageUrl, inStock:true,
       nicheIds: getProductNicheIds({ nicheIds: safeNicheIds, category: categorySlug }),
+      nicheTitles: safeNicheTitles,
     });
   }
   return Array.from(unique.values());

@@ -56,6 +56,8 @@ func TestPartnerProductsOnlyPublicInStockCandidates(t *testing.T) {
 			supplier_base_cost bigint DEFAULT 91721);
 		CREATE TEMP TABLE product_niches (product_id text, niche_id text);
 		INSERT INTO product_niches VALUES ('ready','niche-home'),('with-sku','niche-digital');
+		CREATE TEMP TABLE niches (id text PRIMARY KEY, title text);
+		INSERT INTO niches VALUES ('niche-home','لوازم خانه'),('niche-digital','کالای دیجیتال');
 		CREATE TEMP TABLE store_variant_visibility(store_id text,product_id text,variant_id text,is_visible bool);
 		CREATE TEMP TABLE platform_settings (id int,platform_pct numeric,central_profit_pct numeric,max_profit_margin numeric);
 		INSERT INTO platform_settings VALUES (1,10,12,25);
@@ -111,9 +113,10 @@ func TestPartnerProductsOnlyPublicInStockCandidates(t *testing.T) {
 			id, _ := p["id"].(string)
 			want, found := expected[id]
 			niches, nicheOK := p["nicheIds"].([]any)
-			if !found || len(p) != 7 || p["title"] != want[0] || p["categorySlug"] != want[1] ||
+			nicheTitles, nicheTitleOK := p["nicheTitles"].([]any)
+			if !found || len(p) != 8 || p["title"] != want[0] || p["categorySlug"] != want[1] ||
 				p["categoryTitle"] != want[2] || p["inStock"] != true || p["imageUrl"] != "/static/uploads/products/actual.webp" ||
-				!nicheOK || len(niches) != 1 || niches[0] != want[3] {
+				!nicheOK || len(niches) != 1 || niches[0] != want[3] || !nicheTitleOK || len(nicheTitles) != 1 || nicheTitles[0] == "" {
 				t.Fatalf("unexpected product or private fields for %q", id)
 			}
 			delete(expected, id)

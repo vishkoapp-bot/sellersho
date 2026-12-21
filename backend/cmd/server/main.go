@@ -1271,6 +1271,8 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/admin/users", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		handleGetAdminUsers(w, r, r.Context(), adminRepo)
 	}))
+	mux.HandleFunc("/api/v1/admin/user-directory", RequireCapabilities(jwtService, "super_admin")(handleAdminUserDirectory(adminRepo)))
+	mux.HandleFunc("/api/v1/admin/user-directory/", RequireCapabilities(jwtService, "super_admin")(handleAdminUserDirectory(adminRepo)))
 
 	mux.HandleFunc("/api/v1/admin/users/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()

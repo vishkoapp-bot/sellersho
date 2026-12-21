@@ -1,9 +1,10 @@
 import {
-  BarChart3, Crown, DollarSign, Headphones, LayoutDashboard, LayoutTemplate, Link2,
+  BarChart3, Crown, DollarSign, Gauge, Headphones, LayoutDashboard, LayoutTemplate, Link2,
   Megaphone, MessageSquareText, Package, Percent, RotateCcw, Search, ShoppingBag, Store, Tag, Users, Wallet,
 } from 'lucide-react';
 import type { PanelNavigationGroup } from '../common/PanelNavigation';
 import { pathForView, type SellerDashboardTab } from '../../utils/routing';
+import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
 
 export type SellerWorkFilter = 'attention' | 'follow-up';
 export const sellerNavigation: readonly PanelNavigationGroup<SellerDashboardTab>[] = [
@@ -11,8 +12,8 @@ export const sellerNavigation: readonly PanelNavigationGroup<SellerDashboardTab>
     { id: 'overview', keywords: 'خانه داشبورد شروع', label: 'پیشخوان', icon: LayoutDashboard },
   ] },
   { id: 'sales', label: 'سفارش و مرجوعی', icon: ShoppingBag, items: [
-    { id: 'orders', keywords: 'فاکتور رهگیری سفارشات', label: 'سفارش‌ها', icon: ShoppingBag },
-    { id: 'returns', keywords: 'بازگشت کالا عودت', label: 'مرجوعی‌ها', icon: RotateCcw },
+    { id: 'orders', keywords: 'فاکتور کد رهگیری وضعیت ارسال شماره مرسوله سفارشات', label: 'سفارش‌ها', icon: ShoppingBag },
+    { id: 'returns', keywords: 'بازگشت کالا پول عودت استرداد', label: 'مرجوعی‌ها', icon: RotateCcw },
     { id: 'reviews', keywords: 'دیدگاه امتیاز خریداران تجربه خرید تأیید نظر', label: 'نظرات مشتریان', icon: MessageSquareText },
   ] },
   { id: 'catalogue', label: 'کالا و سود', icon: Package, items: [
@@ -20,13 +21,13 @@ export const sellerNavigation: readonly PanelNavigationGroup<SellerDashboardTab>
     { id: 'pricing', keywords: 'قیمت قیمت گذاری حاشیه سود', label: 'تنظیم سود', icon: DollarSign },
   ] },
   { id: 'store', label: 'فروشگاه من', icon: Store, items: [
-    { id: 'store-setup', label: 'مشخصات و آدرس فروشگاه', icon: Store },
+    { id: 'store-setup', keywords: 'نام نشانی سایت نامک دامنه تغییر آدرس', label: 'مشخصات و آدرس فروشگاه', icon: Store },
     { id: 'template', keywords: 'ویترین بنر طراحی لوگو رنگ پوسته', label: 'قالب و ظاهر فروشگاه', icon: LayoutTemplate },
     { id: 'links', keywords: 'اشتراک گذاری آدرس فروشگاه بارکد کیو آر', label: 'لینک و کد QR', icon: Link2 },
   ] },
-  { id: 'money', label: 'مالی و اشتراک', icon: Wallet, items: [
+  { id: 'money', label: showPaidSellerPlans ? 'مالی و اشتراک' : 'مالی و حساب', icon: Wallet, items: [
     { id: 'wallet', keywords: 'برداشت درآمد شبا حساب بانکی', label: 'کیف پول و تسویه', icon: Wallet },
-    { id: 'subscription', keywords: 'پلن تمدید', label: 'اشتراک حساب', icon: Crown },
+    { id: 'subscription', keywords: 'ظرفیت کالا نیچ دامنه اشتراک', label: showPaidSellerPlans ? 'اشتراک حساب' : 'ظرفیت حساب', icon: showPaidSellerPlans ? Crown : Gauge },
   ] },
   { id: 'reports', label: 'گزارش‌های فروش', icon: BarChart3, items: [
     { id: 'analytics', label: 'تحلیل فروش', icon: BarChart3 },
@@ -43,10 +44,15 @@ export const sellerNavigation: readonly PanelNavigationGroup<SellerDashboardTab>
   ] },
 ];
 
-export function sellerSectionHref(tab: SellerDashboardTab, work?: SellerWorkFilter): string {
-  const path = pathForView('seller_dashboard', { sellerTab: tab });
-  if ((tab === 'orders' && work === 'follow-up') || (tab === 'catalog' && work === 'attention')) {
-    return `${path}&work=${work}`;
-  }
-  return path;
+export function readSellerWork(tab: string | null, work: string | null): SellerWorkFilter | undefined {
+  if ((tab === 'orders' && work === 'follow-up') || (tab === 'catalog' && work === 'attention')) return work;
+}
+
+export function sellerSectionHref(tab: SellerDashboardTab, work?: SellerWorkFilter, shop?: string): string {
+  const [path, search] = pathForView('seller_dashboard', { sellerTab: tab }).split('?');
+  const params = new URLSearchParams(search);
+  const filter = readSellerWork(tab, work ?? null);
+  if (filter) params.set('work', filter);
+  if (shop) params.set('shop', shop);
+  return params.size ? `${path}?${params}` : path;
 }

@@ -1,16 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ExternalLink, Plus, Store as StoreIcon } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { ApiError, isMockMode } from '../../services/apiClient';
 import { sellerNotificationsApi } from '../../services/notificationsApi';
 import { storeApi } from '../../services/storeApi';
+import { isUsableContract } from '../../services/contractApi';
 import { newUuid } from '../../services/uuid';
 import type { Store } from '../../types';
-import { isSellerDashboardTab } from '../../utils/routing';
+import { isSellerDashboardTab, isStoreScopeSlug, sellerShareUrl, type SellerDashboardTab } from '../../utils/routing';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { PanelWorkspace } from '../common/PanelWorkspace';
-import { pushPanelLocation } from '../../utils/panelHistory';
+import { hasPreviousPanelLocation, pushPanelLocation } from '../../utils/panelHistory';
 import { RoleNotificationDrawer } from '../common/RoleNotificationDrawer';
 import { ReviewModeration } from '../reviews/ReviewModeration';
 import { SellerAdsWidgetTab } from './SellerAdsWidgetTab';
@@ -21,7 +22,7 @@ import { SellerCatalogTab } from './SellerCatalogTab';
 import { SellerDiscountCampaignsTab } from './SellerDiscountCampaignsTab';
 import { SellerDiscountTab } from './SellerDiscountTab';
 import { SellerLinksTab } from './SellerLinksTab';
-import { sellerNavigation, sellerSectionHref, type SellerWorkFilter } from './SellerNavigation';
+import { readSellerWork, sellerNavigation, sellerSectionHref, type SellerWorkFilter } from './SellerNavigation';
 import { SellerOrdersTab } from './SellerOrdersTab';
 import { SellerOverviewTab } from './SellerOverviewTab';
 import { SellerPricingTab } from './SellerPricingTab';
@@ -39,16 +40,12 @@ import { SellerWalletTab } from './SellerWalletTab';
 
 interface SellerDashboardViewProps {
   onBackToCustomerSite: () => void;
-  onOpenStorefront: () => void;
 }
 
-function readWorkFilter() {
-  if (typeof window === 'undefined') return null;
-  const params = new URLSearchParams(window.location.search);
-  const work = params.get('work');
-  const tab = params.get('tab');
-  return work === 'attention' && tab === 'catalog' || work === 'follow-up' && tab === 'orders' ? work : null;
-}
+const readSectionSearch = () => typeof window === 'undefined' ? '' : window.location.search;
+const tabLabel = (tab: string) => sellerNavigation.flatMap(group => group.items).find(item => item.id === tab)?.label ?? 'پیشخوان';
+const sectionTitle = (tab: string, work?: SellerWorkFilter) => work === 'attention' ? 'کالاهای نیازمند رسیدگی'
+  : work === 'follow-up' ? 'سفارش‌های نیازمند پیگیری' : tabLabel(tab);
 
 function StorePicker({ current, stores, onSelect }: {
   current: Store;
@@ -76,7 +73,7 @@ export function SellerDashboardView(props: SellerDashboardViewProps) {
   </SellerAuthGuard>;
 }
 
-function SellerDashboardContent({ onBackToCustomerSite, onOpenStorefront }: SellerDashboardViewProps) {
+function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewProps) {
   const account = useSellerProfile();
   const {
     currentStore, setCurrentStore, patchStore, stores, addStore, platformSettings, updateContracts, sellerSession, logoutSeller,
@@ -87,7 +84,7 @@ function SellerDashboardContent({ onBackToCustomerSite, onOpenStorefront }: Sell
   const [unreadCount, setUnreadCount] = useState(0);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [showStoreForm, setShowStoreForm] = useState(false);
-  const [workFilter, setWorkFilter] = useState(readWorkFilter);
+  const [sectionSearch, setSectionSearch] = useState(readSectionSearch);
   const mainRef = useRef<HTMLElement>(null);
   const storeManagement = useRef<HTMLDetailsElement>(null);
 
@@ -102,39 +99,73 @@ function SellerDashboardContent({ onBackToCustomerSite, onOpenStorefront }: Sell
 
   useEffect(() => {
     const restoreSearch = () => {
-      setWorkFilter(readWorkFilter());
+      const search = readSectionSearch();
+      if (search === sectionSearch) return;
+      setSectionSearch(search);
       window.requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
     };
     window.addEventListener('popstate', restoreSearch);
     return () => window.removeEventListener('popstate', restoreSearch);
-  }, []);
+  }, [sectionSearch]);
 
   const activeTab = isSellerDashboardTab(sellerDashboardTab) ? sellerDashboardTab : 'overview';
-  const activeTitle = sellerNavigation.flatMap(group => group.items).find(item => item.id === activeTab)?.label ?? 'پیشخوان';
-  const navigate = (tab: string, work?: SellerWorkFilter) => {
-    if (!isSellerDashboardTab(tab)) return;
-    const href = sellerSectionHref(tab, work);
-    if (href !== window.location.pathname + window.location.search + window.location.hash) {
-      pushPanelLocation('seller', href, { ...window.history.state, activeView: 'seller_dashboard', sellerTab: tab });
-    }
-    setSellerDashboardTab(tab);
-    setWorkFilter(readWorkFilter());
-    window.requestAnimationFrame(() => {
-      mainRef.current?.focus({ preventScroll: true });
-      window.scrollTo({ top: 0, behavior: 'instant' });
-    });
-  };
-
+  const params = new URLSearchParams(sectionSearch);
+  const workFilter = readSellerWork(activeTab, params.get('work'));
+  const activeTitle = sectionTitle(activeTab, workFilter);
+  const requestedShopId = params.get('shop');
   const ownedStores = stores.filter(store => store.ownerType === 'dropshipper' &&
     (!isMockMode() || store.id === sellerSession?.storeId || store.ownerName === currentStore.ownerName))
     .map(store => store.id === currentStore.id ? currentStore : store);
+  const linkedShop = ownedStores.find(store => store.id === requestedShopId);
+  const unavailableShop = requestedShopId !== null && !linkedShop;
+  const switchingShop = Boolean(linkedShop && linkedShop.id !== currentStore.id);
+  const selectedShopId = ownedStores.length > 1 || requestedShopId !== null ? currentStore.id : undefined;
+
+  useLayoutEffect(() => {
+    if (switchingShop && linkedShop) setCurrentStore(linkedShop);
+    if (ownedStores.length <= 1 || requestedShopId !== null) return;
+    // Keep the entry scoped before another storefront adds a history entry.
+    const url = new URL(window.location.href);
+    url.searchParams.set('shop', currentStore.id);
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    setSectionSearch(url.search);
+  }, [switchingShop, linkedShop, ownedStores.length, requestedShopId, currentStore.id, setCurrentStore]);
+
+  const sectionHref = (tab: SellerDashboardTab, work?: SellerWorkFilter) => sellerSectionHref(tab, work, selectedShopId);
+  const navigate = (tab: string, work?: SellerWorkFilter, options?: { replace?: boolean; keepPosition?: boolean; store?: Store }) => {
+    if (!isSellerDashboardTab(tab)) return;
+    if (tab === activeTab && work === workFilter && !unavailableShop && !options?.store) return;
+    const href = sellerSectionHref(tab, work, options?.store?.id ?? selectedShopId);
+    if (href === window.location.pathname + window.location.search + window.location.hash) return;
+    const state = { ...window.history.state, activeView: 'seller_dashboard', sellerTab: tab };
+    if (options?.replace) window.history.replaceState(state, '', href);
+    else pushPanelLocation('seller', href, state);
+    setSellerDashboardTab(tab);
+    setSectionSearch(readSectionSearch());
+    if (!options?.keepPosition) window.requestAnimationFrame(() => {
+      if (!options?.store) mainRef.current?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    });
+  };
+  const selectShop = (store: Store) => {
+    if (store.id !== currentStore.id || unavailableShop) navigate(activeTab, workFilter, { store });
+  };
+  const canGoBack = hasPreviousPanelLocation('seller');
+  const previous = canGoBack && window.history.state?.previousPanelHref;
+  const previousParams = typeof previous === 'string' ? new URLSearchParams(previous.split('?')[1]) : null;
+  const previousTab = previousParams?.get('tab') ?? 'overview';
+  const previousShop = ownedStores.find(store => store.id === previousParams?.get('shop'));
+  const backDescription = canGoBack && !previousParams ? 'بازگشت به بخش قبلی'
+    : `بازگشت به ${sectionTitle(previousTab, readSellerWork(previousTab, previousParams?.get('work') ?? null))}${previousShop && previousShop.id !== currentStore.id ? `، ${previousShop.name}` : ''}`;
+  const storefrontHref = !unavailableShop && !switchingShop && isStoreScopeSlug(currentStore.slug)
+    ? sellerShareUrl(currentStore) : undefined;
   const maxStores = account.profile?.maxStores ?? sellerStoreLimit(ownedStores);
   const canCreateStore = !account.profile?.expired && Math.max(account.profile?.storeCount ?? 0, ownedStores.length) < maxStores;
   const contract = {
     text: platformSettings.contracts?.sellerContractText ?? '',
-    version: platformSettings.contracts?.sellerContractVersion || 2,
+    version: platformSettings.contracts?.sellerContractVersion ?? 0,
   };
-  const needsContract = (currentStore.signedContractVersion || 1) < contract.version;
+  const needsContract = isUsableContract(contract) && (currentStore.signedContractVersion ?? 0) < contract.version;
 
   async function refreshContract() {
     updateContracts(await storeApi.getSellerContract());
@@ -144,7 +175,10 @@ function SellerDashboardContent({ onBackToCustomerSite, onOpenStorefront }: Sell
     try {
       return await save();
     } catch (cause) {
-      if (cause instanceof ApiError && cause.body?.code === 'contract_version_changed') {
+      if (cause instanceof ApiError && cause.body?.code === 'contract_unavailable') {
+        updateContracts({ sellerContractText: '' });
+        info('قرارداد تأییدشده در دسترس نیست. پذیرشی ثبت نشد.');
+      } else if (cause instanceof ApiError && cause.body?.code === 'contract_version_changed') {
         updateContracts({ sellerContractText: '' });
         try { await refreshContract(); }
         catch { /* The contract form offers a retry while there is no text. */ }
@@ -154,7 +188,7 @@ function SellerDashboardContent({ onBackToCustomerSite, onOpenStorefront }: Sell
   }
 
   async function createStore(name: string, slug: string, acceptedContractVersion: number) {
-    if (!canCreateStore) throw new Error('ظرفیت ساخت فروشگاه در اشتراک فعلی تکمیل شده است.');
+    if (!canCreateStore) throw new Error('ظرفیت ساخت فروشگاه در این حساب تکمیل شده است.');
     let created: Store;
     if (isMockMode()) {
       created = {
@@ -184,6 +218,7 @@ function SellerDashboardContent({ onBackToCustomerSite, onOpenStorefront }: Sell
       }));
     }
     addStore(created);
+    navigate('catalog', undefined, { store: created });
     account.refresh();
     success(`فروشگاه «${created.name}» ساخته شد.`);
   }
@@ -219,30 +254,37 @@ function SellerDashboardContent({ onBackToCustomerSite, onOpenStorefront }: Sell
       details.querySelector<HTMLElement>('summary')?.focus();
     });
   };
-  const shopLink = (
-    <button type="button" onClick={onOpenStorefront} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">
-      مشاهدهٔ فروشگاه <ExternalLink aria-hidden="true" className="size-4" />
-    </button>
+  const shopLink = storefrontHref && (
+    <a href={storefrontHref} target="_blank" rel="noopener noreferrer"
+      aria-label="مشاهدهٔ ویترین عمومی در زبانهٔ جدید"
+      className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">
+      ویترین عمومی <ExternalLink aria-hidden="true" className="size-4" />
+    </a>
   );
+  const storePicker = ownedStores.length > 1
+    ? <StorePicker current={currentStore} stores={ownedStores} onSelect={selectShop} /> : undefined;
 
   return (
     <>
-      <PanelWorkspace id="seller" label="فروشنده" name={currentStore.name || 'پنل دراپ‌شیپر'}
-        title={activeTitle} current={activeTab} home="overview" groups={sellerNavigation} href={sellerSectionHref} onNavigate={navigate}
+      <PanelWorkspace id="seller" label="فروشنده" name={unavailableShop ? 'پنل دراپ‌شیپر' : currentStore.name || 'پنل دراپ‌شیپر'}
+        title={activeTitle} current={activeTab} home="overview" groups={unavailableShop ? [] : sellerNavigation} href={sectionHref} onNavigate={navigate}
         onBackToSite={onBackToCustomerSite} onLogout={logout} onOpenNotifications={() => setNotificationsOpen(true)}
         unreadCount={unreadCount} formatCount={toPersianDigits} mainRef={mainRef} sidebarActions={shopLink}
-        headerActions={ownedStores.length > 1 ? <StorePicker current={currentStore} stores={ownedStores} onSelect={setCurrentStore} /> : undefined}
-        mobileActions={<>
-          {ownedStores.length > 1 && <StorePicker current={currentStore} stores={ownedStores} onSelect={setCurrentStore} />}
-          {shopLink}
-        </>}
-        modal={needsContract ? <SellerRenewContractDialog key={currentStore.id} contract={contract} onRetry={refreshContract} onAccept={acceptContract} onExit={logout} />
+        headerActions={storePicker} mobileContext={storePicker} backDescription={backDescription} mobileActions={shopLink}
+        modal={!unavailableShop && !switchingShop && needsContract ? <SellerRenewContractDialog key={currentStore.id} contract={contract} onRetry={refreshContract} onAccept={acceptContract} onExit={logout} />
           : showStoreForm ? <SellerCreateStoreDialog maxStores={maxStores} contract={contract} onRetry={refreshContract} onCreate={createStore} onClose={() => setShowStoreForm(false)} />
           : null}>
-        <ErrorBoundary key={`${currentStore.id}:${activeTab}`} title={activeTitle} onReset={() => navigate('overview')}>
+        {unavailableShop ? <section className="panel-surface space-y-3 p-4 sm:p-5" aria-labelledby="seller-shop-unavailable">
+          <h2 id="seller-shop-unavailable" className="text-base font-extrabold text-slate-900">این فروشگاه در دسترس نیست</h2>
+          <p className="text-sm leading-7 text-slate-700">پیوند ممکن است قدیمی باشد یا فروشگاه به حساب دیگری تعلق داشته باشد.</p>
+          <button type="button" onClick={() => navigate('overview', undefined, { replace: true })}
+            className="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white focus-visible:outline-2 focus-visible:outline-brand">
+            پیشخوان فروشگاه «{currentStore.name}»
+          </button>
+        </section> : !switchingShop && <ErrorBoundary key={`${currentStore.id}:${activeTab}`} title={activeTitle} onReset={() => navigate('overview')}>
           {account.profile && activeTab !== 'subscription' && <ProfileExpiry profile={account.profile} onRenew={() => navigate('subscription')} />}
           {activeTab === 'overview' && <>
-            <SellerOverviewTab onNavigateTab={navigate} onOpenStorefront={onOpenStorefront} />
+            <SellerOverviewTab onNavigateTab={navigate} sectionHref={sectionHref} storefrontHref={storefrontHref} />
             <details ref={storeManagement} className="group mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-1 sm:px-5">
               <summary className="flex min-h-11 scroll-mt-24 cursor-pointer list-none items-center gap-2 rounded-lg text-sm font-bold text-slate-900 focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
                 <StoreIcon aria-hidden="true" className="size-4 shrink-0 text-brand-deep" />
@@ -251,21 +293,24 @@ function SellerDashboardContent({ onBackToCustomerSite, onOpenStorefront }: Sell
                 <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-slate-500 group-open:rotate-180" />
               </summary>
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 py-3">
-                <StorePicker current={currentStore} stores={ownedStores} onSelect={setCurrentStore} />
+                <StorePicker current={currentStore} stores={ownedStores} onSelect={selectShop} />
                 <button type="button" onClick={openManagement} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-soft px-3 text-sm font-bold text-brand-deep hover:bg-brand-border focus-visible:outline-2 focus-visible:outline-brand">
                   {canCreateStore && <Plus aria-hidden="true" className="size-4" />}
-                  {canCreateStore ? 'ساخت فروشگاه جدید' : 'دیدن ظرفیت اشتراک'}
+                  {canCreateStore ? 'ساخت فروشگاه جدید' : 'دیدن ظرفیت حساب'}
                 </button>
               </div>
             </details>
           </>}
           {activeTab === 'store-setup' && <SellerStoreSetupTab onSubscription={() => navigate('subscription')} />}
-          {activeTab === 'catalog' && onboarding?.newStoreId === currentStore.id && !currentStore.activeProductIds?.length &&
+          {activeTab === 'catalog' && !workFilter && onboarding?.newStoreId === currentStore.id && !currentStore.activeProductIds?.length &&
             <SellerStep3 createdStore={currentStore} onDismiss={() => onboarding?.setNewStoreId(null)} />}
-          {activeTab === 'catalog' && <SellerCatalogTab onSubscription={() => navigate('subscription')} key={workFilter ?? 'all'} initialWorkFilter={workFilter === 'attention' ? 'attention' : undefined}
-            onOpenPricing={() => navigate('pricing')} onOpenStorefront={onOpenStorefront} />}
+          {activeTab === 'catalog' && <SellerCatalogTab onSubscription={() => navigate('subscription')} attentionOnly={workFilter === 'attention'}
+            onExitAttention={() => navigate('catalog', undefined, { replace: true })}
+            onOpenPricing={() => navigate('pricing')} storefrontHref={storefrontHref} />}
           {activeTab === 'pricing' && <SellerPricingTab onOpenCatalog={() => navigate('catalog')} />}
-          {activeTab === 'orders' && <SellerOrdersTab key={workFilter ?? 'all'} initialWorkFilter={workFilter === 'follow-up' ? 'follow-up' : undefined} onNavigateTab={navigate} onOpenStorefront={onOpenStorefront} />}
+          {activeTab === 'orders' && <SellerOrdersTab followUpOnly={workFilter === 'follow-up'}
+            onFollowUpChange={enabled => navigate('orders', enabled ? 'follow-up' : undefined, { replace: true, keepPosition: true })}
+            onNavigateTab={navigate} storefrontHref={storefrontHref} />}
           {activeTab === 'returns' && <SellerReturnsTab />}
           {activeTab === 'reviews' && <ReviewModeration role="seller" storeId={currentStore.id} />}
           {activeTab === 'links' && <SellerLinksTab />}
@@ -279,7 +324,7 @@ function SellerDashboardContent({ onBackToCustomerSite, onOpenStorefront }: Sell
           {activeTab === 'search-insight' && <SellerSearchInsightTab />}
           {activeTab === 'discount-campaigns' && <SellerDiscountCampaignsTab />}
           {activeTab === 'discount-codes' && <SellerDiscountTab />}
-        </ErrorBoundary>
+        </ErrorBoundary>}
       </PanelWorkspace>
       <RoleNotificationDrawer isOpen={notificationsOpen} onClose={() => setNotificationsOpen(false)} title="اعلان‌های فروشگاه"
         emptyTitle="اعلان جدیدی نیست." emptyHint="سفارش تازه، تسویه و تغییرهای مالی فروشگاه اینجا نمایش داده می‌شوند."

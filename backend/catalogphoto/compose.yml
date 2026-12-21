@@ -1,0 +1,27 @@
+services:
+  worker:
+    image: ${CATALOG_PHOTO_IMAGE:-sellersho-catalog-photos:local}
+    build:
+      context: .
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cpus: 0.75
+    mem_limit: 640m
+    volumes:
+      - ${CATALOG_PHOTO_ROOT:-../catalog-originals}/pending:/catalog/pending
+      - ${CATALOG_UPLOADS:-../static/uploads}/catalog-display:/uploads/catalog-display
+    healthcheck:
+      test: ["CMD", "python", "/app/worker.py", "--healthy"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

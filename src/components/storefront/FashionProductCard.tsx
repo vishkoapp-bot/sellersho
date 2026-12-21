@@ -7,6 +7,7 @@ import { buildProductUrl } from '../../utils/routing';
 import { followStoreLink } from '../../utils/followStoreLink';
 import { activeStoreSlugOf, useStore } from '../../context/StoreContext';
 import { activeProductVariants, resolvePurchase } from '../../utils/productPurchase';
+import { productDisplayImage } from '../../utils/productImage';
 import './templates/fashion.css';
 
 export const FashionProductCard: React.FC<{ product: Product; onOpen: (p: Product) => void }> = ({ product, onOpen }) => {
@@ -31,11 +32,11 @@ export const FashionProductCard: React.FC<{ product: Product; onOpen: (p: Produc
     onPointerEnter={event => { if (event.pointerType === 'mouse') setPreviewRequested(true); }}
     onFocus={() => setPreviewRequested(true)}
     className="fashion-product group" aria-label={`مشاهده ${product.title}`}>
-    <div className="fashion-product-image" data-secondary-ready={secondaryReady}>
-      {primaryImage ? <img src={primaryImage} alt="" width={480} height={600} loading="lazy" decoding="async"
+    <div className="fashion-product-image product-media-surface" data-secondary-ready={secondaryReady}>
+      {primaryImage ? <img src={productDisplayImage(primaryImage)} alt="" width={480} height={600} loading="lazy" decoding="async"
         onError={() => markFailed(primaryImage)} className={secondaryReady ? 'fashion-primary-image' : ''} />
         : <div className="fashion-no-image" role="img" aria-label="تصویر محصول موجود نیست"><ImageOff size={28} strokeWidth={1} /><span>تصویر محصول موجود نیست</span></div>}
-      {previewRequested && secondImage && <img src={secondImage} alt="" width={480} height={600} loading="lazy" decoding="async"
+      {previewRequested && secondImage && <img src={productDisplayImage(secondImage)} alt="" width={480} height={600} loading="lazy" decoding="async"
         onLoad={() => setReadyPreview(secondImage)} onError={() => markFailed(secondImage)} className="fashion-secondary-image" />}
       {!available ? <span className="fashion-discount fashion-stock-badge">ناموجود</span>
         : price.discountPercent > 0 && <span className="fashion-discount">{toPersianDigits(price.discountPercent)}٪ تخفیف</span>}

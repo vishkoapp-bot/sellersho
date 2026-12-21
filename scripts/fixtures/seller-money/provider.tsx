@@ -4,6 +4,7 @@ import { FixtureStoreContext } from './storeContext';
 import { ToastProvider } from '../../../src/context/ToastContext';
 import { SellerAnalyticsTab } from '../../../src/components/seller/SellerAnalyticsTab';
 import { SellerOverviewTab } from '../../../src/components/seller/SellerOverviewTab';
+import { sellerSectionHref } from '../../../src/components/seller/SellerNavigation';
 import { SellerWalletTab } from '../../../src/components/seller/SellerWalletTab';
 import { SellerProfileProvider } from '../../../src/context/SellerProfileContext';
 import { SellerSubscriptionTab } from '../../../src/components/seller/SellerSubscriptionTab';
@@ -182,7 +183,7 @@ function Fixture() {
     }}>
       <ToastProvider>
         {view === 'analytics' ? <SellerAnalyticsTab /> : view === 'wallet' ? <SellerWalletTab /> : view === 'subscription' ? <SellerProfileProvider key={currentStore.id}><SellerSubscriptionTab onManageStores={() => {}} /></SellerProfileProvider> : (
-          <SellerOverviewTab onNavigateTab={() => {}} onOpenStorefront={() => {}} />
+          <SellerOverviewTab onNavigateTab={() => {}} sectionHref={(tab, work) => sellerSectionHref(tab, work, currentStore.id)} />
         )}
       </ToastProvider>
     </FixtureStoreContext.Provider>

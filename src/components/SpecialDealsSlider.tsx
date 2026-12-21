@@ -1,6 +1,6 @@
 import React from 'react';
 import { useStore } from '../context/StoreContext';
-import { hasCategoryTopic } from '../data/sellerTopics';
+import { topicSelectionNeedsCategories } from '../data/sellerTopics';
 import { useSellerTopics } from './seller/useSellerTopics';
 import { getCentralDeals } from '../utils/centralDeals';
 import { Product } from '../types';
@@ -30,7 +30,7 @@ export const SpecialDealsSlider: React.FC<SpecialDealsSliderProps> = ({ products
   const products = productsProp ?? contextProducts;
 
   const { topics } = useSellerTopics(niches, currentStore.ownerType === 'dropshipper' &&
-    (currentStore.centralDealsFilter ?? 'my_niches') === 'my_niches' && hasCategoryTopic(currentStore.selectedNicheIds));
+    (currentStore.centralDealsFilter ?? 'my_niches') === 'my_niches' && topicSelectionNeedsCategories(currentStore.selectedNicheIds, niches));
   const dealProducts = getCentralDeals(products, currentStore, topics);
   if (dealProducts.length === 0) return null;
 

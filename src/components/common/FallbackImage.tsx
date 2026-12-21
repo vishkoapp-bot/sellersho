@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { productDisplayImage } from '../../utils/productImage';
 
 // P1-12/13/14: ONE shared image-fallback pattern, standardised on the
 // codebase's own correct implementations (FashionProductCard's
@@ -29,6 +30,7 @@ interface FallbackImageProps
   fallback: React.ReactNode;
   onLoad?: () => void;
   onExhausted?: () => void;
+  productMedia?: boolean;
 }
 
 export const FallbackImage: React.FC<FallbackImageProps> = ({
@@ -39,6 +41,7 @@ export const FallbackImage: React.FC<FallbackImageProps> = ({
   decoding = 'async',
   onLoad,
   onExhausted,
+  productMedia = false,
   ...imgProps
 }) => {
   const candidates = Array.from(
@@ -66,7 +69,7 @@ export const FallbackImage: React.FC<FallbackImageProps> = ({
   return (
     <img
       {...imgProps}
-      src={current}
+      src={productMedia ? productDisplayImage(current) : current}
       alt={alt}
       loading={loading}
       decoding={decoding}

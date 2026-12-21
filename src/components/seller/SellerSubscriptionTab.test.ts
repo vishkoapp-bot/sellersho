@@ -4,7 +4,8 @@ import * as subscriptionTab from './SellerSubscriptionTab';
 import type { PlatformSettings, SubscriptionPlan } from '../../types';
 import { sellerMoneyBrowserFixture } from './sellerMoneyBrowserFixture';
 
-const withSubscription = sellerMoneyBrowserFixture('subscription');
+const withSubscription = sellerMoneyBrowserFixture('subscription', false, { paidSellerPlans: true });
+const withFreeSubscription = sellerMoneyBrowserFixture('subscription');
 const { resolveSubscriptionPlans, resolvePlanFeatures, resolveTrialQuota } = subscriptionTab;
 
 const plan = (overrides: Partial<SubscriptionPlan> = {}): SubscriptionPlan => ({
@@ -56,6 +57,21 @@ test('resolveTrialQuota preserves known quotas and falls back to the free plan',
 const confirm = '[data-confirm-plan]';
 const plans = 'button[data-plan]';
 const bronze = '[data-plan="bronze"]';
+
+test('only the free plan is displayed and existing paid account capacity remains accurate', async () => {
+  await withFreeSubscription('', async page => {
+    await page.waitForFunction(() => document.body.textContent?.includes('طرح پایهٔ رایگان'));
+    assert.equal(await page.$('#seller-subscription-plans'), null);
+    assert.equal(await page.$(plans), null);
+  });
+  await withFreeSubscription('&expiredGold', async page => {
+    await page.waitForFunction(() => document.body.textContent?.includes('اعتبار دسترسی حساب تمام شده است.'));
+    const text = await page.$eval('#root', el => el.textContent ?? '');
+    assert.match(text, /۲۰ از ۱٬۰۰۰/);
+    assert.doesNotMatch(text, /طلایی|طرح پایهٔ رایگان|تمدید یا ارتقای اشتراک/);
+    assert.equal(await page.$(plans), null);
+  });
+});
 
 test('subscription shows the free month before submitting and prevents duplicate and competing purchases', () => withSubscription('', async page => {
   await page.waitForSelector(bronze);

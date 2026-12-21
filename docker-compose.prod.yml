@@ -152,6 +152,7 @@ services:
       - /opt/drup/backend/bin/server-linux:/app/server:ro
       - /opt/drup/backend/migrations:/app/migrations:ro
       - /opt/drup/static:/app/static
+      - /opt/drup/catalog-originals:/app/catalog-originals
     depends_on:
       postgres:
         condition: service_healthy

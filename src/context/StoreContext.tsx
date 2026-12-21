@@ -25,7 +25,7 @@ import {
 import { formatPrice, toPersianDigits } from '../utils/formatters';
 import { cartQuantityAllowed, resolvePurchase } from '../utils/productPurchase';
 import { selectCheckoutCart } from '../utils/cartCheckout';
-import { isMockMode, tokenStore } from '../services/apiClient';
+import { ApiError, isMockMode, tokenStore } from '../services/apiClient';
 import { storeApi } from '../services/storeApi';
 import { catalogApi } from '../services/catalogApi';
 import { mapBackendProduct } from './ProductContext';
@@ -553,11 +553,26 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     if (independentEntry) return;
     onCatalogRequired?.();
     let cancelled = false;
+    // During the landing → dashboard handoff the store may already have
+    // been created when this second, read-only ownership check drops.
+    // Retry only that GET, once, while the original session still owns it.
+    const readOwned = async () => {
+      const generation = tokenStore.getGeneration();
+      try {
+        return await storeApi.getOwnedStores();
+      } catch (error) {
+        if (!(error instanceof ApiError) || ![0, 408, 502, 503, 504].includes(error.status)) throw error;
+        if (cancelled) throw error;
+        await new Promise(resolve => window.setTimeout(resolve, 250));
+        if (cancelled || generation !== tokenStore.getGeneration() || tokenStore.getToken() !== sellerSession?.token) throw error;
+        return storeApi.getOwnedStores();
+      }
+    };
     const loadStores = async () => {
       try {
         setStoresLoadError(null);
         const publicStores = isMockMode() ? Promise.resolve(mockStores) : storeApi.getAllStores();
-        const ownedStores = !isMockMode() && sellerSession?.status === 'active' ? storeApi.getOwnedStores() : publicStores;
+        const ownedStores = !isMockMode() && sellerSession?.status === 'active' ? readOwned() : publicStores;
         const [publicResult, ownedResult] = await Promise.allSettled([publicStores, ownedStores]);
         if (cancelled) return;
 
@@ -582,6 +597,12 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
             : 'دریافت اطلاعات فروشگاه انجام نشد. اتصال را بررسی و دوباره تلاش کنید.');
           return;
         }
+        if (sellerSession?.storeId && ownedResult.status === 'rejected') {
+          const error = ownedResult.reason;
+          setStoresLoadError(error instanceof ApiError && (error.status === 401 || error.status === 403)
+            ? 'دسترسی به فروشگاه تأیید نشد. با حساب مالک فروشگاه وارد شوید.'
+            : 'ارتباط برای دریافت فهرست فروشگاه‌ها قطع شد. نیازی به ثبت دوبارهٔ فروشگاه نیست.');
+        }
         if (platformStore) setCentralStore(platformStore);
         setStores(available);
         setPublicStores(publicList);
@@ -597,7 +618,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     };
     void loadStores();
     return () => { cancelled = true; };
-  }, [sellerSession?.storeId, sellerSession?.status, allowUnselectedChildren, reloadStores, independentEntry, onCatalogRequired]);
+  }, [sellerSession?.storeId, sellerSession?.status, sellerSession?.token, allowUnselectedChildren, reloadStores, independentEntry, onCatalogRequired]);
 
   const setReferredStoreSlug = (slug: string | null) => {
     setReferredStoreSlugState(slug);
@@ -1177,7 +1198,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     return <StoreContext.Provider value={value}>{partnerEntry}</StoreContext.Provider>;
   }
 
-  if (storesLoading || waitingForOwnerStore) {
+  if (storesLoading || (waitingForOwnerStore && !storesLoadError)) {
     return (
       <StoreContext.Provider value={value}>
         <RouteLoading label="در حال بارگذاری فروشگاه‌ها…" screen />

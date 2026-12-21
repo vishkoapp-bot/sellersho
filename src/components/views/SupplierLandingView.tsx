@@ -8,26 +8,17 @@ import { otpDeadline } from '../auth/LoginOtpTimer';
 import { otpSendError } from '../auth/loginOtpForm';
 import { authApi } from '../../services/authApi';
 import { ApiError } from '../../services/apiClient';
-import { contractApi, type ContractRevision } from '../../services/contractApi';
+import { contractApi, isUsableContract, type ContractRevision } from '../../services/contractApi';
 import { normalizeIranianMobile, isValidIranianMobile } from '../../utils/validators';
 import { prepareSupplierEntry } from '../auth/supplierEntry';
-import { partnerLink } from '../../utils/partnerLinks';
+import { record } from './campaign/acquisition';
+import { campaignMobile } from './campaign/campaignModel';
 import { useVerifiedCapabilities } from '../common/WorkspaceMenu';
 import { useAuth } from '../../context/AuthContext';
-import { CampaignHeader, CampaignSteps, PartnerQuestions, dropshipperFAQ, panelFAQ } from './PartnerCampaignFrame';
-
-const faqs = [
-  ['همکاری با سلرشو برای چه کسانی مناسب است؟', 'اگر تولیدکننده، واردکننده یا عمده‌فروشی و می‌توانی قیمت و موجودی کالاهایت را به‌روز نگه داری، از مسیر تأمین‌کننده شروع کن.'],
-  ['برای ثبت اولین کالا چه لازم دارم؟', 'عکس، مشخصات، ابعاد، وزن و قیمت عمده را آماده کن. برای ثبت موجودی اولیه، یک انبار مبدأ فعال هم لازم داری.'],
-  ['بعد از ثبت کالا، چه کسی آن را می‌فروشد؟', 'پس از تأیید کالا، فروشنده‌های سلرشو می‌توانند آن را در فروشگاهشان بگذارند و به مشتری معرفی کنند. در پنل خودت می‌توانی سفارش هر کالا را ببینی.'],
-  dropshipperFAQ,
-  ['می‌توانم از انبار خودم ارسال کنم؟', 'در پنل، از بخش «روش‌های ارسال» درخواست ارسال مستقیم بده. بعد از تأیید می‌توانی از انبار خودت ارسال کنی.'],
-  ['پول سفارش‌ها چه زمانی تسویه می‌شود؟', 'پس از تأیید تحویل، تسویه طبق برنامهٔ مالی سلرشو انجام می‌شود. مبلغ و وضعیت هر تسویه را در بخش مالی پنل ببین.'],
-  panelFAQ,
-];
+import { JoinContent } from './PartnerCampaignFrame';
 
 export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
-  const { platformSettings, updateContracts } = useFinance();
+  const { platformSettings, updateContracts, contractsPending } = useFinance();
   const { setActiveView } = useStoreManager();
   const { error } = useToast();
   const { currentUser, logoutUser, isSessionReady, sessionCheckFailed, retrySessionCheck } = useAuth();
@@ -47,8 +38,9 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
     if (!isSessionReady || window.location.hash !== '#supplier-form') return;
     const target = document.getElementById('supplier-form');
     target?.focus({ preventScroll: true });
-    if (window.matchMedia('(max-width: 760px)').matches) target?.scrollIntoView({ block: 'start' });
-  }, [isSessionReady]);
+    target?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    if (!currentUser) record('signup_started','supplier','registration');
+  }, [isSessionReady, currentUser]);
   const [acceptedContract, setAcceptedContract] = useState<ContractRevision | null>(null);
   const [readingContract, setReadingContract] = useState(false);
   const [contractNeedsRefresh, setContractNeedsRefresh] = useState(false);
@@ -56,7 +48,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
   const contractDetails = useRef<HTMLDetailsElement>(null);
   const submitting = useRef(false);
   const contract = { version: platformSettings.contracts.supplierContractVersion, text: platformSettings.contracts.supplierContractText };
-  const contractAvailable = !contractNeedsRefresh && contract.version > 0 && Boolean(contract.text.trim());
+  const contractAvailable = !contractNeedsRefresh && isUsableContract(contract);
   const contractAccepted = contractAvailable && acceptedContract?.version === contract.version && acceptedContract.text === contract.text;
 
   const openSignIn = () => {
@@ -100,8 +92,9 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
       document.querySelector<HTMLInputElement>('#supplier-form input[name="' + field + '"]')?.focus();
     };
     if (!existing && !form.companyName.trim()) return invalid('companyName', 'نام شرکت یا برند را وارد کن.');
-    const normalizedPhone = normalizeIranianMobile(form.phone);
-    if (!isValidIranianMobile(normalizedPhone)) return invalid('phone', 'شمارهٔ موبایل را با ۰۹ و در ۱۱ رقم وارد کن.');
+    const normalizedPhone = campaignMobile(form.phone);
+    if (!normalizedPhone) return invalid('phone', 'شمارهٔ موبایل را با ۰۹ و در ۱۱ رقم وارد کن.');
+    record('signup_started','supplier','registration');
     submitting.current = true;
     try {
       if (existing) {
@@ -128,6 +121,11 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
         setContractNeedsRefresh(true);
         error('نسخهٔ قرارداد تغییر کرده است. متن تازه را بخوانید و دوباره تأیید کنید.');
         await refreshContract();
+      } else if (cause instanceof ApiError && cause.body?.code === 'contract_unavailable') {
+        setAcceptedContract(null);
+        setContractNeedsRefresh(true);
+        updateContracts({supplierContractText:''});
+        setContractError('این نسخه برای پذیرش در دسترس نیست. دوباره بررسی کن یا درخواست همکاری بده.');
       } else if (cause instanceof ApiError && cause.status === 409) {
         setProblem({ field: 'phone', existing: true, text: 'این شماره موبایل قبلاً ثبت شده است. برای ورود کد بگیر یا شماره را تغییر بده.' });
       } else {
@@ -145,6 +143,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
     <label key={name} className="grid min-w-0 gap-1.5 text-sm font-bold">
       {label}
       <input name={name} autoComplete={autoComplete} type={type} required={required}
+        inputMode={type==='tel'?'tel':undefined} maxLength={type==='tel'?22:undefined}
         dir={type === 'text' ? 'rtl' : 'ltr'} value={form[name]}
         placeholder={type === 'tel' ? '۰۹۱۲۳۴۵۶۷۸۹' : undefined}
         aria-invalid={!existing && problem?.field === name} aria-describedby={problem?.field === name ? 'signup-problem' : undefined}
@@ -159,18 +158,17 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
     </label>
   );
 
-  return <div dir="rtl" className="partner-campaign">
-    <CampaignHeader role="supplier" roles={roles} onBack={onBack} />
-    <main id="main-content" tabIndex={-1}>
-      <section className="partner-cover">
-        <div className="partner-wrap partner-hero partner-hero--role">
-          <div className="partner-copy">
-            <p className="partner-eyebrow">تولیدکنندگان و عمده‌فروشان</p>
-            <h1>کالای تو،<br/><em>در ویترین فروشندگان</em></h1>
-            <p>کالایت را یک‌بار ثبت کن تا بعد از تأیید، فروشندگان سلرشو بتوانند آن را در فروشگاهشان عرضه کنند. قیمت عمده و موجودی دست توست.</p>
-          </div>
-          <section id="supplier-form" tabIndex={-1} className="partner-form" aria-labelledby="supplier-form-title">
+  const awaitingTerms = isSessionReady && !currentUser && !existing && !contractAvailable && !contractsPending;
+  return <JoinContent page="supplier" roles={roles} onBack={onBack} search={location.search} registration={
+    <section id="supplier-form" tabIndex={-1} data-awaiting-terms={awaitingTerms} className="partner-wrap partner-form campaign-band" aria-labelledby="supplier-form-title">
+      <div>
             <h2 id="supplier-form-title">{member ? 'حساب تأمین‌کنندهٔ تو' : existing ? 'ورود تأمین‌کننده' : 'ثبت‌نام تأمین‌کننده'}</h2>
+            {!currentUser && !existing && <p>{!contractsPending && !contractAvailable ?
+              'فعلاً قرارداد تأییدشده در دسترس نیست. می‌تونی درخواست همکاری بدی.' :
+              'برای ثبت‌نام، قرارداد رو بخون و شماره‌ات رو تأیید کن.'}</p>}
+            {!member && <a href="#guide-request" className="partner-link">فرم درخواست همکاری <ArrowLeft size={16} aria-hidden="true"/></a>}
+      </div>
+      <div className="partner-register">
             {!isSessionReady ? (sessionCheckFailed
               ? <button className="partner-link" onClick={retrySessionCheck}>بررسی دوبارهٔ حساب</button>
               : <div role="status" aria-label="بررسی حساب" className="my-4 h-14 animate-pulse rounded-lg bg-[var(--shop-soft)]" />)
@@ -179,9 +177,18 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
                 'حساب فعلی دسترسی تأمین‌کننده ندارد. برای ثبت‌نام با یک شمارهٔ جدید یا ورود به حساب تأمین‌کننده باید از این حساب خارج شوی.'}</p>
               {member ? <button className="partner-cta" onClick={() => setActiveView('supplier_dashboard')}>ورود به پنل تأمین‌کننده <ArrowLeft size={17}/></button>
                 : <button className="partner-cta" onClick={logoutUser}>خروج و ادامه با شمارهٔ دیگر</button>}
+            </div> : !existing && !contractAvailable ? <div className="grid gap-3">
+              {contractsPending ? <div role="status" aria-label="دریافت قرارداد" className="h-14 animate-pulse rounded-lg bg-[var(--shop-soft)]" />
+                : <>
+                  {contractError && <p role="alert" className="text-sm text-rose-800">{contractError}</p>}
+                  <button type="button" className="partner-link" disabled={readingContract} onClick={() => void refreshContract()}>
+                    {readingContract ? 'در حال بررسی قرارداد…' : <>بررسی دوباره<span className="sr-only">ٔ وضعیت قرارداد</span></>}
+                  </button>
+                </>}
+              <button type="button" onClick={openSignIn} className="partner-link">ورود به پنل تأمین‌کننده</button>
             </div> : <>
               {!existing && <p className="mt-1">بعد از ثبت‌نام، کد ورود به همین شماره پیامک می‌شود.</p>}
-              <form onSubmit={submit} className="mt-4" aria-busy={loading}>
+              <form onSubmit={submit} className="mt-4" aria-busy={loading} onFocus={()=>record('signup_started','supplier','registration')}>
                 <fieldset disabled={loading} className="min-w-0 space-y-3">
                   <div className={existing ? '' : 'grid min-w-0 gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2'}>
                     {!existing && field('companyName', 'نام شرکت یا برند', 'text', 'organization', true)}
@@ -208,16 +215,10 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
                         {field('warehouseCity', 'شهر انبار', 'text', 'off')}
                       </div>
                     </details>
-                    <details ref={contractDetails} className="rounded-lg bg-[var(--shop-soft)] px-3" hidden={!contractAvailable}>
+                    {contractAvailable && <details ref={contractDetails} className="rounded-lg bg-[var(--shop-soft)] px-3">
                       <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-bold">مطالعهٔ قرارداد تأمین‌کننده، نسخهٔ {toPersianDigits(contract.version)} <ChevronDown size={16} aria-hidden="true" /></summary>
                       <p tabIndex={0} className="max-h-52 overflow-y-auto pb-4 text-sm leading-7 whitespace-pre-wrap break-words text-[var(--shop-muted)]">{contract.text}</p>
-                    </details>
-                    {!contractAvailable && <div className="space-y-2">
-                      {contractError && <p role="alert" className="text-sm text-rose-800">{contractError}</p>}
-                      <button type="button" className="central-button central-button--outline" disabled={readingContract} onClick={() => void refreshContract()}>
-                        {readingContract ? 'در حال دریافت متن قرارداد…' : 'دریافت متن قرارداد'}
-                      </button>
-                    </div>}
+                    </details>}
                     <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm leading-6">
                       <input type="checkbox" required checked={contractAccepted} disabled={loading || !contractAvailable}
                         onChange={event => setAcceptedContract(event.target.checked ? contract : null)} className="size-4 shrink-0 accent-[var(--shop-forest)]" /> قرارداد تأمین‌کننده را مطالعه کرده‌ام و می‌پذیرم.
@@ -230,32 +231,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
                 </fieldset>
               </form>
             </>}
-          </section>
-        </div>
-      </section>
-      <div className="partner-wrap">
-        <section className="partner-block">
-          <h2>از معرفی کالا تا تسویه</h2>
-          <CampaignSteps role="supplier" />
-        </section>
-        <section className="partner-block partner-economics">
-          <div>
-            <h2>قیمت نهایی چطور تعیین می‌شود؟</h2>
-            <p className="mt-3">تو قیمت عمده را تعیین می‌کنی. فروشنده روی قیمت پایه سود می‌گذارد و ممکن است قیمت یک کالا در ویترین‌های مختلف متفاوت باشد.</p>
-          </div>
-          <dl>
-            <div><dt>قیمت عمده</dt><dd>مبلغی که برای هر مدل ثبت می‌کنی</dd></div>
-            <div><dt>قیمت پایه</dt><dd>قیمت عمده به‌علاوهٔ سهم پلتفرم</dd></div>
-            <div><dt>قیمت فروش پیش از تخفیف</dt><dd>قیمت پایه به‌علاوهٔ سود فروشنده</dd></div>
-          </dl>
-        </section>
-        <PartnerQuestions questions={faqs} />
       </div>
-    </main>
-    <footer className="partner-foot"><div className="partner-wrap">
-      <a href={member ? '/supplier' : '#supplier-form'}>{member ? 'پنل تأمین‌کننده' : 'شروع همکاری'} <ArrowLeft size={17}/></a>
-      {roles?.includes('seller') ? <a href="/seller">پنل دراپ‌شیپر</a>
-        : <a href={partnerLink('/become-seller', location.search)}>می‌خواهم فروشگاه بسازم</a>}
-    </div></footer>
-  </div>;
+    </section>
+  }/>;
 };

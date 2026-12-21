@@ -63,6 +63,7 @@ services:
       JWT_SECRET: "${JWT_SECRET}"
       TRACKING_WEBHOOK_SECRET: "${TRACKING_WEBHOOK_SECRET}"
       UPLOAD_DIR: "${UPLOAD_DIR:-/app/static/uploads/products}"
+      CATALOG_PHOTO_DIR: "/app/catalog-originals"
       ALLOWED_ORIGINS: "${ALLOWED_ORIGINS}"
       IPPANEL_ENABLED: "${IPPANEL_ENABLED:-false}"
       IPPANEL_BASE_URL: "${IPPANEL_BASE_URL:-https://edge.ippanel.com/v1}"
@@ -73,6 +74,7 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - ./backend/static:/app/static
+      - ./backend/catalog-originals:/app/catalog-originals
     depends_on:
       postgres:
         condition: service_healthy

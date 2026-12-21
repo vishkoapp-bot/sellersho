@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Page } from 'puppeteer';
 import { batch8Browser, clickText, fillInput, waitText } from '../../../scripts/fixtures/catalog/batch8-browser';
 
-const visit = batch8Browser({ inlineVazirmatn: true, extraStyles: ['/src/components/views/partner-campaign.css'] });
+const visit = batch8Browser({ inlineVazirmatn: true, extraStyles: ['/src/components/views/partner-campaign.css'], paidSellerPlans: true });
 const writes = (page:Page) => page.evaluate(() => (window as any).membershipWrites as Record<string, unknown>[]);
 async function fits(page: Page, name: string) {
   await page.evaluate(() => document.fonts.ready);
@@ -125,11 +125,21 @@ test('public landing matches all five plans without overflow on small and large 
     await page.waitForSelector('.partner-plans li:nth-child(5)');
     const labels = await page.$$eval('.partner-plans h3', els => els.map(el=>el.textContent));
     assert.deepEqual(labels, ['پایه','برنز','نقره‌ای','طلایی','پلاتینیوم']);
-    await waitText(page,'نیچ نامحدود');
+    assert.match(await page.$eval('.partner-plans li:last-child', el => el.textContent ?? ''), /حوزه‌های فروش نامحدود/);
     assert.equal(await page.$('#plans [role=status]'), null);
     for (const width of [1920, 1440, 1280, 1024, 768, 390, 360, 320]) {
       await page.setViewport({width,height:800});
       await page.$eval('#plans', el => el.scrollIntoView({block:'start'}));
       await fits(page, 'offers'+width);
     }
+  }));
+
+test('enabled public offers can retry and still exclude unpublished plans', () =>
+  visit('/become-seller?campaign-offers=retry', 390, async page => {
+    await waitText(page, '۳۷ کالا');
+    assert.equal(await page.$('#plans li'), null);
+    await clickText(page, 'تلاش دوباره', '#plans button');
+    await waitText(page, 'اشتراک منتشرشده');
+    assert.equal(await page.$$eval('#plans li', plans => plans.length), 1);
+    assert.doesNotMatch(await page.$eval('#plans', plans => plans.textContent ?? ''), /اشتراک خصوصی/);
   }));

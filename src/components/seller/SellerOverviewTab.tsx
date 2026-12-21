@@ -4,28 +4,31 @@ import { storeLogo } from '../storefront/templates/templateContent';
 import { useStore } from '../../context/StoreContext';
 import { storeApi, type SellerReportResponse } from '../../services/storeApi';
 import { isMockMode } from '../../services/apiClient';
+import { isUsableContract } from '../../services/contractApi';
 import { getSellerWorkCounts } from '../../services/panelWorkApi';
 import { countSellerVariantAttention } from '../../services/variantWorkspaceApi';
 import type { SellerDashboardTab } from '../../utils/routing';
 import { PanelWorkQueue } from '../common/PanelWorkQueue';
-import { sellerSectionHref, type SellerWorkFilter } from './SellerNavigation';
+import type { SellerWorkFilter } from './SellerNavigation';
 
 interface Props {
   onNavigateTab: (tab: string, work?: SellerWorkFilter) => void;
-  onOpenStorefront: () => void;
+  sectionHref: (tab: SellerDashboardTab, work?: SellerWorkFilter) => string;
+  storefrontHref?: string;
 }
 
 const summaryClass = 'flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg font-bold text-slate-800 focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden';
 const linkClass = 'inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand';
 
-function SellerShortcut({ tab, onNavigateTab, children, className = linkClass }: {
+function SellerShortcut({ tab, onNavigateTab, sectionHref, children, className = linkClass }: {
   tab: SellerDashboardTab;
   onNavigateTab: Props['onNavigateTab'];
+  sectionHref: Props['sectionHref'];
   children: ReactNode;
   className?: string;
 }) {
   return (
-    <a href={sellerSectionHref(tab)} className={className} onClick={event => {
+    <a href={sectionHref(tab)} className={className} onClick={event => {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       onNavigateTab(tab);
@@ -33,7 +36,7 @@ function SellerShortcut({ tab, onNavigateTab, children, className = linkClass }:
   );
 }
 
-function SellerSetupChecklist({ onNavigateTab }: Pick<Props, 'onNavigateTab'>) {
+function SellerSetupChecklist({ onNavigateTab, sectionHref }: Pick<Props, 'onNavigateTab' | 'sectionHref'>) {
   const { currentStore, platformSettings, toPersianDigits } = useStore();
   const [serverSignedVersion, setServerSignedVersion] = useState<number | null>(null);
   const [serverActiveCount, setServerActiveCount] = useState<number | null>(null);
@@ -54,9 +57,10 @@ function SellerSetupChecklist({ onNavigateTab }: Pick<Props, 'onNavigateTab'>) {
   if (!currentStore) return null;
 
   const latest = platformSettings.contracts?.sellerContractVersion ?? 0;
+  const published = isUsableContract({ version: latest, text: platformSettings.contracts?.sellerContractText });
   const signed = Math.max(serverSignedVersion ?? 0, currentStore.signedContractVersion ?? 0);
   const steps = [
-    { done: latest === 0 || signed >= latest, title: 'قرارداد همکاری را تأیید کن', detail: 'متن قرارداد را در مشخصات فروشگاه ببین.', tab: 'store-setup', action: 'دیدن قرارداد' },
+    ...(published ? [{ done: signed >= latest, title: 'قرارداد همکاری را تأیید کن', detail: 'متن قرارداد را در مشخصات فروشگاه ببین.', tab: 'store-setup' as const, action: 'دیدن قرارداد' }] : []),
     { done: (serverActiveCount ?? currentStore.activeProductIds?.length ?? 0) > 0, title: 'اولین کالا را به ویترین اضافه کن', detail: 'از فهرست کالاها انتخاب کن و «تأیید و ذخیره» را بزن. بعد می‌توانی سود هر کالا را تنظیم کنی.', tab: 'catalog', action: 'انتخاب کالا' },
     { done: !!currentStore.templateId, title: 'ظاهر فروشگاه را انتخاب کن', detail: 'با یک قالب آماده شروع کن و رنگ و بنر را متناسب با فروشگاهت تنظیم کن.', tab: 'template', action: 'انتخاب قالب' },
     { done: !!(currentStore.tagline?.trim() && storeLogo(currentStore)), title: 'شعار و لوگوی فروشگاه را اضافه کن', detail: 'شعار را در مشخصات فروشگاه و لوگو را در ظاهر فروشگاه تنظیم کن. هر دو اختیاری‌اند.', tab: currentStore.tagline?.trim() ? 'template' : 'store-setup', action: currentStore.tagline?.trim() ? 'افزودن لوگو' : 'افزودن شعار' },
@@ -79,7 +83,7 @@ function SellerSetupChecklist({ onNavigateTab }: Pick<Props, 'onNavigateTab'>) {
           <h2 id="seller-next-title">{next.title}</h2>
           <p className="business-overview-next-copy">{next.detail}</p>
         </div>
-        <SellerShortcut tab={next.tab} onNavigateTab={onNavigateTab}
+        <SellerShortcut tab={next.tab} onNavigateTab={onNavigateTab} sectionHref={sectionHref}
           className="business-overview-next-action">
           {next.action}<ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
         </SellerShortcut>
@@ -91,7 +95,7 @@ function SellerSetupChecklist({ onNavigateTab }: Pick<Props, 'onNavigateTab'>) {
             {remaining.map(step => (
               <li key={step.title} className="flex flex-wrap items-center justify-between gap-2 py-1">
                 <span className="text-sm">{step.title}</span>
-                <SellerShortcut tab={step.tab} onNavigateTab={onNavigateTab}>{step.action}</SellerShortcut>
+                <SellerShortcut tab={step.tab} onNavigateTab={onNavigateTab} sectionHref={sectionHref}>{step.action}</SellerShortcut>
               </li>
             ))}
           </ul>
@@ -113,7 +117,7 @@ function SellerOverviewAmount({ value, formatPrice }: { value?: number | null; f
   return <div className="break-words text-base font-extrabold tabular-nums text-slate-900">{formatPrice(value)} <span className="text-[10px] font-normal text-slate-500">تومان</span></div>;
 }
 
-export function SellerOverviewTab({ onNavigateTab, onOpenStorefront }: Props) {
+export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }: Props) {
   const { currentStore, formatPrice, toPersianDigits } = useStore();
   const slug = currentStore.slug;
   const [report, setReport] = useState<OverviewRead<SellerReportResponse>>();
@@ -169,7 +173,7 @@ export function SellerOverviewTab({ onNavigateTab, onOpenStorefront }: Props) {
   const pendingValue = overviewValue(pending, slug);
 
   const setupFirst = !mockMode && activeWork?.orders === 0 && activeWork.products === 0;
-  const checklist = <SellerSetupChecklist key={currentStore.id} onNavigateTab={onNavigateTab} />;
+  const checklist = <SellerSetupChecklist key={currentStore.id} onNavigateTab={onNavigateTab} sectionHref={sectionHref} />;
   return (
     <div className="business-overview">
       <div className="business-overview-lead">
@@ -179,8 +183,8 @@ export function SellerOverviewTab({ onNavigateTab, onOpenStorefront }: Props) {
           error={activeWork?.failed ? 'دریافت بخشی از شمارنده‌ها انجام نشد.' : undefined}
           retry={() => setWorkAttempt(value => value + 1)}
           items={[
-            { icon: ShoppingBag, label: 'سفارش‌های نیازمند پیگیری', count: activeWork?.orders, urgent: true, href: sellerSectionHref('orders', 'follow-up'), open: () => onNavigateTab('orders', 'follow-up') },
-            { icon: Package, label: 'کالاهای غیرفعال یا ناموجود', count: activeWork?.products, href: sellerSectionHref('catalog', 'attention'), open: () => onNavigateTab('catalog', 'attention') },
+            { icon: ShoppingBag, label: 'سفارش‌های نیازمند پیگیری', count: activeWork?.orders, urgent: true, href: sectionHref('orders', 'follow-up'), open: () => onNavigateTab('orders', 'follow-up') },
+            { icon: Package, label: 'کالاهای غیرفعال یا ناموجود', count: activeWork?.products, href: sectionHref('catalog', 'attention'), open: () => onNavigateTab('catalog', 'attention') },
           ]}
         />}
         {!setupFirst && checklist}
@@ -190,25 +194,26 @@ export function SellerOverviewTab({ onNavigateTab, onOpenStorefront }: Props) {
         <h2 id="seller-quick-actions" className="text-base font-extrabold text-slate-900">کارهای پرکاربرد</h2>
         <ul className="mt-2 grid gap-1 sm:grid-cols-3">
           <li>
-            <SellerShortcut tab="catalog" onNavigateTab={onNavigateTab} className={`${linkClass} w-full`}>
+            <SellerShortcut tab="catalog" onNavigateTab={onNavigateTab} sectionHref={sectionHref} className={`${linkClass} w-full`}>
               <Package aria-hidden="true" className="size-4 shrink-0" />
               <span className="min-w-0 flex-1">انتخاب کالا</span>
               <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
             </SellerShortcut>
           </li>
           <li>
-            <SellerShortcut tab="pricing" onNavigateTab={onNavigateTab} className={`${linkClass} w-full`}>
+            <SellerShortcut tab="pricing" onNavigateTab={onNavigateTab} sectionHref={sectionHref} className={`${linkClass} w-full`}>
               <DollarSign aria-hidden="true" className="size-4 shrink-0" />
               <span className="min-w-0 flex-1">تنظیم سود فروشگاه</span>
               <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
             </SellerShortcut>
           </li>
-          <li>
-            <button type="button" onClick={onOpenStorefront} className={`${linkClass} w-full text-start`}>
-              <span className="min-w-0 flex-1">مشاهدهٔ فروشگاه</span>
+          {storefrontHref && <li>
+            <a href={storefrontHref} target="_blank" rel="noopener noreferrer" aria-label="مشاهدهٔ ویترین عمومی در زبانهٔ جدید"
+              className={`${linkClass} w-full text-start`}>
+              <span className="min-w-0 flex-1">ویترین عمومی</span>
               <ExternalLink aria-hidden="true" className="size-4 shrink-0" />
-            </button>
-          </li>
+            </a>
+          </li>}
         </ul>
       </section>
 
@@ -263,8 +268,8 @@ export function SellerOverviewTab({ onNavigateTab, onOpenStorefront }: Props) {
           </section>
         </div>
         <div className="flex flex-wrap gap-1">
-          <SellerShortcut tab="wallet" onNavigateTab={onNavigateTab}>کیف پول و تسویه <ChevronLeft aria-hidden="true" className="size-4" /></SellerShortcut>
-          <SellerShortcut tab="analytics" onNavigateTab={onNavigateTab}>تحلیل فروش <ChevronLeft aria-hidden="true" className="size-4" /></SellerShortcut>
+          <SellerShortcut tab="wallet" onNavigateTab={onNavigateTab} sectionHref={sectionHref}>کیف پول و تسویه <ChevronLeft aria-hidden="true" className="size-4" /></SellerShortcut>
+          <SellerShortcut tab="analytics" onNavigateTab={onNavigateTab} sectionHref={sectionHref}>تحلیل فروش <ChevronLeft aria-hidden="true" className="size-4" /></SellerShortcut>
         </div>
       </details>
       {/* 4. Network reward (live: collapsible, real values) */}

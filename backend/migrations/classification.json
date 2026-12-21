@@ -3,14 +3,14 @@
  "generated_by": "scripts/release/build_classification.py (MIG-02 step 1). Regenerate: python3 scripts/release/build_classification.py, then python3 scripts/release/generate_classification_md.py.",
  "repo_commit": "92f9cca",
  "counts": {
-  "EXPAND": 116,
+  "EXPAND": 119,
   "BACKFILL": 55,
   "CONTRACT": 63,
   "DESTRUCTIVE": 1,
-  "total": 235
+  "total": 238
  },
  "verdicts": {
-  "compatible": 211,
+  "compatible": 214,
   "tightening": 20,
   "breaking": 4
  },
@@ -6714,6 +6714,92 @@
    "verdict": "compatible",
    "old_binary_write": "Existing seller and supplier registration transactions are unchanged.",
    "notes": "Standalone launch schedule and a partial read index. Replaying the migration preserves the original start and admin edits.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612200001_partner_contract_approval.up.sql",
+   "class": "EXPAND",
+   "sha256": "ba40bfb24ea18da9627badc42e346887b1e419e6702be0bc205fd166c4cac8aa",
+   "has_down_sql": true,
+   "tables": [
+    "platform_settings"
+   ],
+   "operations": [
+    "ADD COLUMN seller_contract_approval_digest and supplier_contract_approval_digest as nullable text"
+   ],
+   "runtime_ms_disposable": 3,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'platform_settings' AND column_name IN ('supplier_contract_approval_digest','seller_contract_approval_digest') AND data_type = 'text' AND is_nullable = 'YES' AND column_default IS NULL",
+     "expected": 2
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Existing settings updates still work and leave the new optional approval fields unchanged.",
+   "notes": "No historical text or signatures change. Unreviewed versions have no approval digest.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612200002_partner_campaign_content.up.sql",
+   "class": "EXPAND",
+   "sha256": "e8a33d80bdecd634426e48dd4dd3bdab6edea27405de494a3107de6ad02de2b2",
+   "has_down_sql": true,
+   "tables": [
+    "partner_campaign"
+   ],
+   "operations": [
+    "ADD COLUMN content JSONB NOT NULL with empty object default and object check"
+   ],
+   "runtime_ms_disposable": 13,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM partner_campaign WHERE id=1 AND jsonb_typeof(content)='object'",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Existing duration-only updates preserve approved text and benefits.",
+   "notes": "The original launch clock and all registration counts are retained. Public copy is optional.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612200003_partner_growth.up.sql",
+   "class": "EXPAND",
+   "sha256": "4528b00873378ae46a73f70dbb3a0ea95f7fba690ddbdc1c59689d20c4ab75d8",
+   "has_down_sql": true,
+   "tables": [
+    "partner_campaign_leads",
+    "partner_campaign_events",
+    "partner_campaign_attributions"
+   ],
+   "operations": [
+    "CREATE TABLE partner_campaign_leads for consented follow-up with per-role uniqueness",
+    "CREATE TABLE partner_campaign_events for anonymous campaign interactions and idempotent success events",
+    "CREATE TABLE partner_campaign_attributions for verified account linkage and first selection time",
+    "CREATE INDEX for the follow-up queue, recent leads and owner lookups"
+   ],
+   "runtime_ms_disposable": 130,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name IN ('partner_campaign_leads','partner_campaign_events','partner_campaign_attributions')",
+     "expected": 3
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "The previous application can ignore these tables. Its existing account, store and payment writes remain valid.",
+   "notes": "The account linkage is separate from interactions and contact details. No payment triggers or registration backfill.",
    "moves_floor": false
   }
  ]

@@ -1,9 +1,10 @@
 import { storePublicUrlPrefix } from '../../utils/routing';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { validateStoreSlug } from '../../utils/validators';
+import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
 import { storeApi } from '../../services/storeApi';
 import { isContentTextValid, useContentLimits } from '../../services/contentPolicy';
 import { SellerDomainsPanel } from './SellerDomainsPanel';
@@ -25,9 +26,24 @@ export function storeSettingsSaveErrorMessage(err: unknown): string {
   return 'ذخیره انجام نشد. دوباره تلاش کن.';
 }
 
+function readSettingsDraft(key: string) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null') as Record<string, unknown> | null;
+    return {
+      name: typeof saved?.name === 'string' ? saved.name : undefined,
+      slug: typeof saved?.slug === 'string' ? saved.slug : undefined,
+      tagline: typeof saved?.tagline === 'string' ? saved.tagline : undefined,
+      addonSectionTitle: typeof saved?.addonSectionTitle === 'string' ? saved.addonSectionTitle : undefined,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({ onSubscription }) => {
   const {
     currentStore,
+    sellerSession,
     patchStore,
     storeNameChangeRequests,
     requestStoreNameChange,
@@ -40,10 +56,12 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
   } = useStore();
   const { success, error, info } = useToast();
   const limits = useContentLimits();
-  const [name, setName] = useState(currentStore.name);
-  const [slug, setSlug] = useState(currentStore.slug);
-  const [tagline, setTagline] = useState(currentStore.tagline || '');
-  const [addonSectionTitle, setAddonSectionTitle] = useState(currentStore.addonSectionTitle || '');
+  const draftKey = `sellersho:store-settings-draft:${JSON.stringify([sellerSession?.storeId, currentStore.id])}`;
+  const [draft] = useState(() => readSettingsDraft(draftKey));
+  const [name, setName] = useState(draft?.name ?? currentStore.name);
+  const [slug, setSlug] = useState(draft?.slug ?? currentStore.slug);
+  const [tagline, setTagline] = useState(draft?.tagline ?? currentStore.tagline ?? '');
+  const [addonSectionTitle, setAddonSectionTitle] = useState(draft?.addonSectionTitle ?? currentStore.addonSectionTitle ?? '');
   const invalidName = name.trim() !== currentStore.name && !isContentTextValid(name.trim(), 100);
   const invalidTagline = !!tagline && !isContentTextValid(tagline, limits.tagline);
   const invalidAddon = !!addonSectionTitle && !isContentTextValid(addonSectionTitle, limits.bannerTitle);
@@ -70,6 +88,17 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
     (r) => r.storeId === currentStore.id && r.status === 'pending'
   );
 
+  const nameChanged = name.trim() !== currentStore.name && name.trim() !== pendingNameRequest?.requestedName;
+  const slugChanged = slug.trim().toLowerCase() !== currentStore.slug && slug.trim().toLowerCase() !== pendingSlugRequest?.requestedSlug;
+  const hasDraft = nameChanged || slugChanged || tagline !== (currentStore.tagline ?? '')
+    || addonSectionTitle.trim() !== (currentStore.addonSectionTitle ?? '');
+  useEffect(() => {
+    try {
+      if (hasDraft) sessionStorage.setItem(draftKey, JSON.stringify({ name, slug, tagline, addonSectionTitle }));
+      else sessionStorage.removeItem(draftKey);
+    } catch { /* The form can still be saved when browser storage is unavailable. */ }
+  }, [draftKey, hasDraft, name, slug, tagline, addonSectionTitle]);
+
   const storeDomains = customDomainRequests.filter((r) => r.storeId === currentStore.id);
 
   const handleCopyNs = (val: string, type: 'ns1' | 'ns2') => {
@@ -84,12 +113,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
     if (saving) return;
     const newName = name.trim();
     const newSlug = slug.trim().toLowerCase();
-    const nameChanged = newName !== currentStore.name && !storeNameChangeRequests.some(
-      request => request.storeId === currentStore.id && request.status === 'pending' && request.requestedName === newName,
-    );
-    const slugChanged = newSlug !== currentStore.slug && !storeSlugChangeRequests.some(
-      request => request.storeId === currentStore.id && request.status === 'pending' && request.requestedSlug === newSlug,
-    );
+    if (!hasDraft) return;
     if (nameChanged && (!newName || [...newName].length > 100 || newName.includes('\0'))) {
       error('نام فروشگاه خالی یا بیش از حد طولانی است.');
       return;
@@ -123,6 +147,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
           if (savedStore?.id !== id) throw new Error('Invalid storefront settings response');
         }
         patchStore(id, settings);
+        setAddonSectionTitle(addonTitle);
       }
 
       if (nameChanged) {
@@ -155,7 +180,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
     }
 
     if (storeDomains.length >= allowedCustomDomains) {
-      error(`سقف دامنه پلن شما (${toPersianDigits(allowedCustomDomains)} دامنه) تکمیل است. لطفاً پلن را ارتقا دهید.`);
+      error(`ظرفیت دامنه‌های حساب (${toPersianDigits(allowedCustomDomains)} دامنه) تکمیل شده است.${showPaidSellerPlans ? ' برای افزایش ظرفیت، طرح را ارتقا دهید.' : ''}`);
       return;
     }
 
@@ -179,8 +204,8 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
   return (
     <div className="space-y-4">
       <SupplierSectionHeading title="مشخصات فروشگاه" description="نام، آدرس و شعار فروشگاه را تنظیم کن. متن «درباره فروشگاه» از نام فروشگاه و دسته‌های کالا به‌صورت خودکار ساخته می‌شود." icon={<Store />} />
-      <form onSubmit={handleSave} className="space-y-4 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-        <h3 className="text-base font-extrabold text-[#261b41]">اطلاعات ویترین</h3>
+      <form onSubmit={handleSave} className="panel-surface space-y-4 p-4 sm:p-5">
+        <h3 className="text-base font-extrabold text-slate-900">اطلاعات ویترین</h3>
         <p className="text-xs leading-6 text-slate-600">فقط متن ساده وارد کن. پیوند، اطلاعات تماس و کد در ویترین مجاز نیست.</p>
 
         <div className="grid gap-4 xl:grid-cols-2">
@@ -236,7 +261,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
               />
             </div>
             <span id="seller-store-slug-hint" className="mt-1 block text-xs leading-5 text-slate-600">
-              تغییر آدرس به تأیید مدیر نیاز دارد. بعد از تغییر، لینک قبلی از کار می‌افتد.
+              آدرس جدید پس از تأیید مدیر اعمال می‌شود.
             </span>
           </div>
 
@@ -285,10 +310,20 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
           </div>
         </details>
 
-        <button type="submit" disabled={saving} className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50 sm:w-auto ${saved ? 'bg-emerald-700' : 'bg-brand-deep hover:bg-brand-deep/90'}`}>
-          {saved ? <Check aria-hidden="true" className="size-4" /> : <Save aria-hidden="true" className="size-4" />}
-          {saving ? 'در حال ذخیره…' : saved ? 'ذخیره شد' : 'ذخیره تغییرات'}
-        </button>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <button type="submit" disabled={saving || !hasDraft} className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand sm:w-auto ${saved && !hasDraft ? 'bg-emerald-700' : 'bg-brand-deep hover:bg-brand-deep/90 disabled:opacity-50'}`}>
+            {saved && !hasDraft ? <Check aria-hidden="true" className="size-4" /> : <Save aria-hidden="true" className="size-4" />}
+            {saving ? 'در حال ذخیره…' : saved && !hasDraft ? 'ذخیره شد' : 'ذخیره تغییرات'}
+          </button>
+          {hasDraft && <button type="button" disabled={saving} className="min-h-11 px-2 text-sm font-bold text-slate-700 hover:text-brand-deep"
+            onClick={() => {
+              setName(currentStore.name);
+              setSlug(currentStore.slug);
+              setTagline(currentStore.tagline ?? '');
+              setAddonSectionTitle(currentStore.addonSectionTitle ?? '');
+              setSaved(false);
+            }}>کنار گذاشتن تغییرات</button>}
+        </div>
       </form>
 
       {!isMockMode() && <SellerDomainsPanel key={currentStore.id} slug={currentStore.slug} storeId={currentStore.id}
@@ -363,7 +398,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
             </div>
 
             <div className="flex items-center justify-between text-[10px] text-slate-500 bg-slate-50 p-2 rounded-xl border border-slate-100">
-              <span>سقف دامنه اختصاصی طبق پلن ({activePlan.name}):</span>
+              <span>{showPaidSellerPlans ? `ظرفیت دامنهٔ اختصاصی طرح ${activePlan.name}` : 'ظرفیت دامنهٔ اختصاصی حساب'}</span>
               <span className="font-bold text-slate-800">
                 {toPersianDigits(storeDomains.length)} از {toPersianDigits(allowedCustomDomains)} دامنه
               </span>
@@ -434,7 +469,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
 
             {storeDomains.length >= allowedCustomDomains && (
               <div className="p-2 bg-rose-50 text-rose-700 rounded-xl text-[10px]">
-                سقف دامنه‌های مجاز پلن فعلی شما ({toPersianDigits(allowedCustomDomains)} دامنه) تکمیل شده است. برای افزودن دامنه بیشتر، پلن خود را ارتقا دهید.
+                ظرفیت دامنه‌های حساب ({toPersianDigits(allowedCustomDomains)} دامنه) تکمیل شده است.{showPaidSellerPlans && ' برای افزایش ظرفیت، طرح را ارتقا دهید.'}
               </div>
             )}
 

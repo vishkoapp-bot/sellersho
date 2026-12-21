@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	_ "embed"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -426,25 +427,67 @@ func handleT01ReturnWindowDays(w http.ResponseWriter, r *http.Request, db *sql.D
 // handleT01PlatformContracts serves GET /api/v1/platform/contracts.
 // Read each contract's version and text in the same database snapshot.
 func handleT01PlatformContracts(w http.ResponseWriter, r *http.Request, db *sql.DB) {
+	readPartnerContracts(w, r, db, false)
+}
+
+func writeContractUnavailable(w http.ResponseWriter) {
+	t01WriteJSON(w, http.StatusConflict, map[string]string{
+		"code": "contract_unavailable", "error": "متن تأییدشدهٔ قرارداد فعلاً در دسترس نیست. پذیرشی ثبت نشد.",
+	})
+}
+
+// Editorial starting points for the admin editor only. Never use these as
+// stored terms, fallback consent text, an approval digest or a new version.
+//go:embed agreements/seller.fa.txt
+var sellerProposal string
+
+//go:embed agreements/supplier.fa.txt
+var supplierProposal string
+
+func readPartnerContracts(w http.ResponseWriter, r *http.Request, db *sql.DB, admin bool) {
 	if !t01MethodOnly(w, r, http.MethodGet) || t01DBNil(w, db) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	var sellerText, supplierText string
+	var sellerText, supplierText, sellerDigest, supplierDigest string
 	var sellerVersion, supplierVersion int
 	err := db.QueryRowContext(r.Context(), `
-		SELECT COALESCE(seller_contract_text, ''), COALESCE(NULLIF(seller_contract_version, 0), 2),
-		       COALESCE(supplier_contract_text, ''), COALESCE(NULLIF(supplier_contract_version, 0), 2)
+		SELECT seller_contract_text, seller_contract_version, COALESCE(seller_contract_approval_digest, ''),
+		       supplier_contract_text, supplier_contract_version, COALESCE(supplier_contract_approval_digest, '')
 		FROM platform_settings WHERE id = 1
-	`).Scan(&sellerText, &sellerVersion, &supplierText, &supplierVersion)
+	`).Scan(&sellerText, &sellerVersion, &sellerDigest, &supplierText, &supplierVersion, &supplierDigest)
 	if err != nil {
 		t01WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "دریافت قراردادهای همکاری انجام نشد."})
 		return
 	}
-	t01WriteJSON(w, http.StatusOK, map[string]interface{}{
-		"sellerContractText":      sellerText,
-		"sellerContractVersion":   sellerVersion,
-		"supplierContractText":    supplierText,
-		"supplierContractVersion": supplierVersion,
-	})
+	sellerAvailable := contentpolicy.ApprovedPartnerContract("seller", sellerVersion, sellerText, sellerDigest)
+	supplierAvailable := contentpolicy.ApprovedPartnerContract("supplier", supplierVersion, supplierText, supplierDigest)
+	// Only an admin can review an existing, non-placeholder text for publication.
+	if !sellerAvailable && (!admin || !contentpolicy.ValidPartnerContract(sellerText)) {
+		sellerText = ""
+	}
+	if !supplierAvailable && (!admin || !contentpolicy.ValidPartnerContract(supplierText)) {
+		supplierText = ""
+	}
+	if admin {
+		sellerVersion = adminContractVersion(sellerVersion)
+		supplierVersion = adminContractVersion(supplierVersion)
+	}
+	result := map[string]any{
+		"sellerContractText":        sellerText,
+		"sellerContractVersion":     sellerVersion,
+		"sellerContractAvailable":   sellerAvailable,
+		"supplierContractText":      supplierText,
+		"supplierContractVersion":   supplierVersion,
+		"supplierContractAvailable": supplierAvailable,
+	}
+	if admin {
+		if sellerText == "" {
+			result["sellerContractProposal"] = strings.TrimSpace(strings.ReplaceAll(sellerProposal, "\r\n", "\n"))
+		}
+		if supplierText == "" {
+			result["supplierContractProposal"] = strings.TrimSpace(strings.ReplaceAll(supplierProposal, "\r\n", "\n"))
+		}
+	}
+	t01WriteJSON(w, http.StatusOK, result)
 }

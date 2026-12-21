@@ -4,6 +4,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, Globe } from 'lucide-react';
 import { apiRequest } from '../../services/apiClient';
 import { activeStoreDomains, fetchSellerDomains, normalizeDomainRows, type Domain } from '../../services/sellerDomains';
+import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
 export { normalizeDomainRows } from '../../services/sellerDomains';
 
 const domainAction = 'min-h-11 rounded-xl border border-brand-border bg-white px-3 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50';
@@ -157,8 +158,10 @@ export const SellerDomainsPanel: React.FC<{
           {profile && <p className="font-bold">دامنه‌های حساب · {domainCount.toLocaleString('fa-IR')} از {profile.allowedCustomDomains.toLocaleString('fa-IR')}</p>}
           {profile && profile.allowedCustomDomains > 0 && <p className="text-xs leading-6 text-slate-600">هر دامنه تا وقتی غیرفعال نشود، یک جایگاه از ظرفیت مشترک فروشگاه‌هایت را می‌گیرد.</p>}
           {full && <div className="flex flex-wrap items-center gap-3">
-            <p>{profile.expired ? 'برای اتصال دامنه، اشتراک را تمدید کن.' : !profile.allowedCustomDomains ? 'اتصال دامنهٔ شخصی از طرح برنز در دسترس است.' : 'ظرفیت دامنه‌های حساب تکمیل شده است.'}</p>
-            {onSubscription && <button className={domainAction} type="button" onClick={onSubscription}>مقایسهٔ طرح‌ها</button>}
+            <p>{profile.expired ? (showPaidSellerPlans ? 'برای اتصال دامنه، اشتراک را تمدید کن.' : 'اعتبار اتصال دامنه در این حساب تمام شده است.')
+              : !profile.allowedCustomDomains ? (showPaidSellerPlans ? 'اتصال دامنهٔ شخصی از طرح برنز در دسترس است.' : 'اتصال دامنهٔ شخصی برای این حساب در دسترس نیست.')
+              : 'ظرفیت دامنه‌های حساب تکمیل شده است.'}</p>
+            {onSubscription && <button className={domainAction} type="button" onClick={onSubscription}>{showPaidSellerPlans ? 'مقایسهٔ طرح‌ها' : 'دیدن ظرفیت حساب'}</button>}
           </div>}
           {(!full || mine.some(d => d.status !== 'disabled')) && <>
             <p>۱. در پنل شرکتی که دامنه را خریده‌ای، تنظیمات DNS را باز کن. برای دامنهٔ اصلی نام رکورد را @ و برای زیردامنه، نام همان زیردامنه را وارد کن. فقط رکوردهای همان نشانی را تغییر بده.</p>

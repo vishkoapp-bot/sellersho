@@ -109,7 +109,7 @@ export const SupplierGalleryModal: React.FC<{
                   const number = toPersianDigits(index + 1);
                   return (
                     <li key={image.id} className="min-w-0 overflow-hidden rounded-2xl border border-[#e6e2f0] bg-[#f8f6fc]">
-                      <div className="relative aspect-square bg-slate-50">
+                      <div className="product-media-surface relative aspect-square">
                         {image.imageUrl
                           ? <img src={image.imageUrl} alt={`تصویر ${number} از ${productTitle}`} className="size-full object-cover" loading="lazy" />
                           : <ImageIcon aria-hidden="true" className="absolute inset-0 m-auto size-6 text-slate-400" />}

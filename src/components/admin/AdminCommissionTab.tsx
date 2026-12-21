@@ -145,6 +145,9 @@ export const AdminCommissionTab: React.FC = () => {
 
   return (
     <div className="space-y-3.5 pb-6">
+      {!mock && <a href="#admin-contracts" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-brand-border bg-white px-3 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-brand">
+        <ShieldCheck size={17} aria-hidden="true" />قراردادهای همکاری
+      </a>}
       {/* Live commission stats: recorded platform share on paid orders */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
         <div className="p-3.5 pb-2 flex items-center justify-between">

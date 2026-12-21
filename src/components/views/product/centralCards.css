@@ -99,7 +99,6 @@
 
 :where(.central-site, .central-catalog, .central-pdp) .product-card-media {
   color: var(--shop-muted, #4f6359);
-  background: #eeefe7;
   border-radius: 0;
 }
 

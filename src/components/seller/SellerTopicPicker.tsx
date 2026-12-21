@@ -12,6 +12,7 @@ type Props = {
   failed: boolean;
   retry: () => void;
   onToggle: (id: string) => void;
+  onBrowseCovered: (id: string) => void;
 };
 
 const digits = new Intl.NumberFormat('fa-IR');
@@ -19,7 +20,7 @@ const focus = 'focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus
 const button = 'min-h-11 rounded-xl px-3 text-sm font-bold transition-colors ' + focus;
 const pageSize = 24;
 
-export function SellerTopicPicker({ topics, selected, limit, disabled, saving, loading, failed, retry, onToggle }: Props) {
+export function SellerTopicPicker({ topics, selected, limit, disabled, saving, loading, failed, retry, onToggle, onBrowseCovered }: Props) {
   const [help, setHelp] = useState(false);
   const [query, setQuery] = useState('');
   const [browse, setBrowse] = useState(false);
@@ -62,7 +63,7 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
     </div>
     <p className="text-sm leading-6 text-slate-600">یک نیچ یا دسته انتخاب کن. انتخابت برای همهٔ فروشگاه‌های حسابت ذخیره می‌شود.</p>
     <p id="seller-niche-help" hidden={!help} className="rounded-xl bg-brand-bg p-3 text-sm leading-6 text-slate-700">
-      نیچ موضوع تخصصی فروشگاهت است، مثلاً پاوربانک. هر دسته با همهٔ زیردسته‌هایش یک جایگاه می‌گیرد.
+      نیچ موضوع تخصصی فروشگاهت است، مثلاً پاوربانک. هر موضوع با دسته‌های زیرمجموعه‌اش یک جایگاه می‌گیرد. برای دیدن کالاهای یک زیردسته، روی نامش بزن.
       انتخاب موضوع فقط کالاهای فعلی را گروه‌بندی می‌کند. کالاهای جدید را از «افزودن کالا از پلتفرم» بردار.
     </p>
 
@@ -130,13 +131,20 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
           className="max-h-[min(50dvh,26rem)] divide-y divide-slate-100 overflow-y-auto overscroll-contain focus:outline-none">
           {items.slice(0, shown).map(row => {
             const active = selectedIds.has(row.id);
+            const coveringId = !active ? topics.coveringTopic(row.id, selectedIds) : undefined;
+            const covering = coveringId ? topics.byId.get(coveringId) : undefined;
             const childCount = topics.children.get(row.id)?.length || 0;
             return <div key={row.id} className={'flex min-w-0 items-center gap-1 p-1' + (active ? ' bg-brand-soft' : '')}>
-              <button type="button" aria-label={'انتخاب موضوع ' + row.title} aria-description={path(row.ancestors) || undefined} aria-pressed={active} disabled={disabled} onClick={() => onToggle(row.id)}
+              <button type="button" aria-label={(covering ? 'دیدن کالاهای ' : 'انتخاب موضوع ') + row.title}
+                aria-description={covering ? 'زیرمجموعهٔ ' + covering.title : path(row.ancestors) || undefined}
+                aria-pressed={covering ? undefined : active} disabled={disabled}
+                onClick={() => covering ? onBrowseCovered(row.id) : onToggle(row.id)}
                 className={'flex min-h-11 min-w-0 grow items-center gap-2 rounded-lg px-2 py-1 text-start text-sm leading-6 hover:bg-brand-bg disabled:opacity-60 ' + focus}>
                 <span aria-hidden="true" className={'grid size-5 shrink-0 place-items-center rounded-md border ' +
-                  (active ? 'border-brand bg-brand text-white' : 'border-slate-400 bg-white')}>{active && <Check size={14}/>}</span>
+                  (active ? 'border-brand bg-brand text-white' : covering ? 'border-brand bg-brand-soft text-brand-deep' : 'border-slate-400 bg-white')}>
+                  {(active || covering) && <Check size={14}/>}</span>
                 <span className="min-w-0"><span className="block font-bold">{row.title}</span>
+                  {covering && <span className="block text-xs leading-5 text-slate-600">زیرمجموعهٔ {covering.title}</span>}
                   {searching && <span className="block text-xs leading-5 text-slate-600">{path(row.ancestors) || (row.id.startsWith('category:') ? 'دستهٔ اصلی' : 'نیچ تخصصی')}</span>}
                 </span>
               </button>

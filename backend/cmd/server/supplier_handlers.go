@@ -79,18 +79,18 @@ func (h *SupplierHandlers) HandleRegister(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	acceptedVersion := 2 // Compatibility for signups sent by the original version-2 form.
-	if req.AcceptedContractVersion != nil {
-		acceptedVersion = *req.AcceptedContractVersion
-	}
-	if acceptedVersion < 1 {
+	if req.AcceptedContractVersion == nil || *req.AcceptedContractVersion < 1 {
 		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "نسخهٔ قرارداد را مشخص کنید."})
 		return
 	}
 	_, supplier, err := h.supplierRepo.RegisterSupplierWithContract(
-		r.Context(), strings.TrimSpace(req.CompanyName), req.ContactPerson, uuid.NewString(), req.Phone, req.Email, req.WarehouseCity, acceptedVersion,
+		r.Context(), strings.TrimSpace(req.CompanyName), req.ContactPerson, uuid.NewString(), req.Phone, req.Email, req.WarehouseCity, *req.AcceptedContractVersion,
 	)
 	if err != nil {
+		if errors.Is(err, repository.ErrContractUnavailable) {
+			writeContractUnavailable(w)
+			return
+		}
 		if errors.Is(err, repository.ErrSupplierContractVersionChanged) {
 			t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "contract_version_changed", "error": "متن جدید قرارداد را بخوانید و دوباره تأیید کنید."})
 			return

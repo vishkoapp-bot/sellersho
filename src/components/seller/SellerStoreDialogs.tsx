@@ -1,6 +1,7 @@
 import { WorkspaceAlternatives } from '../common/WorkspaceAlternatives';
 import { useRef, useState, type FormEvent } from 'react';
 import { validateStoreSlug } from '../../utils/validators';
+import { isUsableContract } from '../../services/contractApi';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 
 const digits = new Intl.NumberFormat('fa-IR', { useGrouping: false });
@@ -21,10 +22,10 @@ function ContractApproval({ contract, checked, disabled, onChange, onRetry }: {
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const textAvailable = !!contract.text.trim();
+  const textAvailable = isUsableContract(contract);
   return (
     <fieldset className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3" disabled={disabled}>
-      <legend className="px-1 text-sm font-bold text-slate-900">قرارداد همکاری، نسخهٔ {digits.format(contract.version)}</legend>
+      <legend className="px-1 text-sm font-bold text-slate-900">قرارداد همکاری{textAvailable ? `، نسخهٔ ${digits.format(contract.version)}` : ''}</legend>
       {textAvailable ? (
         <div role="region" aria-label="متن قرارداد همکاری" tabIndex={0}
           className="max-h-44 overflow-y-auto overscroll-contain whitespace-pre-line rounded-lg border border-slate-200 bg-white p-3 text-sm leading-7 text-slate-800 focus-visible:outline-2 focus-visible:outline-brand">
@@ -65,7 +66,7 @@ export function SellerCreateStoreDialog({ maxStores, contract, onRetry, onCreate
   const [busy, setBusy] = useState(false);
   const [invalid, setInvalid] = useState<{ field?: 'name' | 'slug'; message: string } | null>(null);
   const submitting = useRef(false);
-  const checked = !!contract.text.trim() && accepted?.version === contract.version && accepted?.text === contract.text;
+  const checked = isUsableContract(contract) && accepted?.version === contract.version && accepted?.text === contract.text;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -127,7 +128,7 @@ export function SellerRenewContractDialog({ contract, onRetry, onAccept, onExit 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submitting = useRef(false);
-  const checked = !!contract.text.trim() && accepted?.version === contract.version && accepted?.text === contract.text;
+  const checked = isUsableContract(contract) && accepted?.version === contract.version && accepted?.text === contract.text;
 
   async function submit(event: FormEvent) {
     event.preventDefault();

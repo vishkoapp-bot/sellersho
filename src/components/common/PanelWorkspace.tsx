@@ -20,7 +20,7 @@ const compactTitle: Record<string, string> = {
 export function PanelWorkspace<Section extends string>({
   id, label, name, title, current, home, groups, href, onNavigate, onBackToSite, onLogout,
   onOpenNotifications, unreadCount, formatCount, mainRef, headerActions, sidebarActions,
-  mobileActions, modal, logoutLabel = 'خروج از حساب', children,
+  mobileActions, mobileContext, backDescription, modal, logoutLabel = 'خروج از حساب', children,
 }: {
   id: 'seller' | 'supplier' | 'warehouse' | 'admin';
   label: string;
@@ -40,6 +40,8 @@ export function PanelWorkspace<Section extends string>({
   headerActions?: ReactNode;
   sidebarActions?: ReactNode;
   mobileActions?: ReactNode;
+  mobileContext?: ReactNode;
+  backDescription?: string;
   modal?: ReactNode;
   logoutLabel?: string;
   children: ReactNode;
@@ -95,6 +97,7 @@ export function PanelWorkspace<Section extends string>({
               </button>
             )}
             {showBack ? <button type="button" disabled={goingBack} onClick={goBack} aria-label="بازگشت در پنل"
+              title={backDescription} aria-description={backDescription}
               className="panel-nav-control inline-flex min-w-11 shrink-0 items-center justify-center gap-1.5 text-sm font-bold text-brand-deep hover:bg-brand-soft sm:px-2.5">
               <ArrowRight aria-hidden="true" className="size-5" strokeWidth={1.75} /><span className="hidden sm:inline">بازگشت</span>
             </button> : <span aria-hidden="true" className="panel-mark hidden lg:grid"><Mark className="size-5" strokeWidth={1.75} /></span>}
@@ -122,6 +125,7 @@ export function PanelWorkspace<Section extends string>({
         </div>
       </header>
 
+      {mobileContext && <div className="border-b border-brand-border bg-white px-4 py-2 sm:px-6 lg:hidden">{mobileContext}</div>}
       {mobileSections.length > 1 && <nav aria-label="دسترسی سریع پنل" className="flex border-b border-[var(--ui-line)] bg-white px-2 lg:hidden">
         {mobileSections.map(({ id: section, icon: Icon }) => (
           <a key={section} href={href(section)} aria-current={current === section ? 'page' : undefined}

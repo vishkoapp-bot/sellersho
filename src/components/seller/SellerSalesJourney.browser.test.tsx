@@ -15,6 +15,12 @@ test('seller searches older orders by Persian digits and sees the postal number 
     await waitText(page, '1234567890');
     await clickText(page, 'دیدن جزئیات');
     await waitText(page, 'جزئیات کامل سفارش');
+    await page.goBack();
+    await page.waitForFunction(() => !document.body.innerText.includes('جزئیات کامل سفارش'));
+    await waitText(page, 'ORDER-100');
+    assert.equal(new URL(page.url()).searchParams.get('tab'), 'orders');
+    await page.goForward();
+    await waitText(page, 'جزئیات کامل سفارش');
     assert.doesNotMatch(await page.$eval('main', element => element.innerText), /پردازش انبار/);
     await page.emulateMediaType('print');
     assert.equal(await page.$eval('main article', element => getComputedStyle(element).display), 'none');

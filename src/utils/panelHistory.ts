@@ -6,7 +6,8 @@ const panelViews = { admin: 'admin_panel', seller: 'seller_dashboard', supplier:
 export function pushPanelLocation(panel: Panel, href: string, state: Record<string, unknown> | null) {
   const { pathname, search } = window.location;
   const previousPanel = parsePathname(pathname, search).view === panelViews[panel] ? panel : undefined;
-  window.history.pushState({ ...state, previousPanel }, '', href);
+  const previousPanelHref = previousPanel ? pathname + search : undefined;
+  window.history.pushState({ ...state, previousPanel, previousPanelHref }, '', href);
 }
 
 export function hasPreviousPanelLocation(panel: Panel) {
@@ -14,7 +15,7 @@ export function hasPreviousPanelLocation(panel: Panel) {
 }
 
 export function returnToPanelHome(href: string) {
-  const state = { ...window.history.state, previousPanel: undefined, warehouseWorkflow: undefined };
+  const state = { ...window.history.state, previousPanel: undefined, previousPanelHref: undefined, warehouseWorkflow: undefined };
   window.history.replaceState(state, '', href);
   window.dispatchEvent(new PopStateEvent('popstate', { state }));
 }

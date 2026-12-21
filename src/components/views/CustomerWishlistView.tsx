@@ -147,8 +147,8 @@ export const CustomerWishlistView: React.FC<{ onBack: () => void; embedded?: boo
                   return (
                     <li key={product.id} className="flex min-w-0 flex-col overflow-hidden rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white p-2.5 sm:p-3">
                       <a href={productUrl} onClick={openProduct} className="group flex-1 rounded-lg focus-visible:outline-offset-[-2px]">
-                        <div className="grid aspect-square place-items-center overflow-hidden rounded-xl bg-[var(--account-bg)]">
-                          <FallbackImage srcs={[product.image]} alt="" width={240} height={240} loading="lazy" decoding="async"
+                        <div className="product-media-surface grid aspect-square place-items-center overflow-hidden rounded-xl">
+                          <FallbackImage productMedia srcs={[product.image]} alt="" width={240} height={240} loading="lazy" decoding="async"
                             className="size-full object-contain p-1 motion-safe:transition-transform motion-safe:group-hover:scale-105"
                             fallback={<PackageOpen className="size-8 text-[var(--account-muted)]" aria-hidden="true" />} />
                         </div>

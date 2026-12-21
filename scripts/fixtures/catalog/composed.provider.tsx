@@ -245,15 +245,23 @@ let holdInitialProfile = routeParams.has('holdInitialProfile');
 let rejectInitialProfile = routeParams.has('rejectInitialProfile');
 let resolveInitialProfile: (() => void) | undefined;
 const fixture = {
+  get planOfferReads() { return offerReads; },
   registrations: 0,
   activeSellerContractVersion: 2,
   activeSupplierContractVersion: 2,
   sellerContractUnavailable: routeParams.has('seller-contract-unavailable'),
+  sellerContractInvalid: routeParams.has('seller-contract-invalid'),
+  sellerContractUnpublished: routeParams.has('seller-contract-unpublished'),
+  supplierContractInvalid: routeParams.has('supplier-contract-invalid'),
+  supplierContractUnavailable: routeParams.has('supplier-contract-unavailable'),
   registrationRequest: undefined as Parameters<typeof storeApi.registerStore>[0] | undefined,
   verifications: 0,
   supplierNotificationReads: 0,
   catalogReads: 0,
   publicStoreReads: 0,
+  ownerReadFailureStatus: null as number | null,
+  ownerReads: 0,
+  ownerReadFailures: 0,
   supplierSignupRequests: 0,
   supplierSignupMessages: 0,
   initialProfilePending: () => resolveInitialProfile !== undefined,
@@ -283,6 +291,11 @@ if (drp3132 !== null) {
     Object.assign(products[0], { title: 'غذای خشک گربه', category: 'food-for-cats', baseCostB: 50000, nicheIds: [] });
     Object.assign(products[1], { title: 'ظرف آب گربه', category: 'bowl', baseCostB: 50000, nicheIds: ['niche-audio'] });
     Object.assign(products[2], { title: 'کولهٔ کوهنوردی', category: 'climbing' });
+  }
+  if (drp3132 === 'covered-topics') {
+    Object.assign(products[0], { title: 'ساعت فروشگاه نمونه', category: 'smart-watch', nicheIds: [] });
+    Object.assign(products[1], { title: 'مچ‌بند فروشگاه نمونه', category: 'smartband', nicheIds: [] });
+    Object.assign(products[2], { title: 'نمایشگر فروشگاه نمونه', category: 'monitor', nicheIds: [] });
   }
   if (drp3132 === 'undo') seller.activeProductIds.push('drp32-headphone');
 
@@ -387,9 +400,15 @@ storeApi.getAllStores = async () => {
   return [central] as Awaited<ReturnType<typeof storeApi.getAllStores>>;
 };
 let registeredSeller = false;
-storeApi.getOwnedStores = async () => hasSeller || registeredSeller
-  ? [drp3132 === null ? seller : { ...seller }, ...(secondStore ? [secondStore] : [])]
-  : [];
+storeApi.getOwnedStores = async () => {
+  if (fixture.ownerReadFailureStatus !== null && registeredSeller && ++fixture.ownerReads === 2) {
+    fixture.ownerReadFailures++;
+    throw new ApiError(fixture.ownerReadFailureStatus, 'پاسخ فروشگاه دریافت نشد.');
+  }
+  return hasSeller || registeredSeller
+    ? [drp3132 === null ? seller : { ...seller }, ...(secondStore ? [secondStore] : [])]
+    : [];
+};
 storeApi.getStoreBySlug = async slug => [central, seller, secondStore]
   .find(store => store?.slug === (slug === 'retired-batch-eight-store' ? seller.slug : slug)) as Awaited<ReturnType<typeof storeApi.getStoreBySlug>>;
 if (routeParams.has('appearance-fixture')) {
@@ -507,6 +526,13 @@ catalogApi.getTopicCategories = async () => {
     { id: 'bowl', title: 'ظرف آب', slug: 'bowl', parentId: 'cats' },
     { id: 'sport', title: 'ورزش و سفر', slug: 'sport' },
     { id: 'bottle', title: 'ظرف آب', slug: 'sports-bottle', parentId: 'sport' },
+    ...(drp3132 === 'covered-topics' ? [
+      { id: 'cat-digital', title: 'کالای دیجیتال', slug: 'digital' },
+      { id: 'cat-dk-6890', title: 'ساعت و مچ بند هوشمند', slug: 'wearable-gadget', parentId: 'cat-digital' },
+      { id: 'cat-dk-5848', title: 'ساعت هوشمند', slug: 'smart-watch', parentId: 'cat-dk-6890' },
+      { id: 'cat-dk-6727', title: 'مچ بند هوشمند', slug: 'smartband', parentId: 'cat-dk-6890' },
+      { id: 'monitor', title: 'نمایشگر', slug: 'monitor', parentId: 'cat-digital' },
+    ] : []),
   ];
 };
 let failNicheLoad = routeParams.has('fail-niches');
@@ -515,6 +541,8 @@ catalogApi.getNiches = async () => {
     failNicheLoad = false;
     throw new Error('niche list unavailable');
   }
+  if (drp3132 === 'covered-topics') return OFFICIAL_NICHES.map(niche => niche.id === 'niche-smartwatch'
+    ? { ...niche, topicRootCategoryIds: ['cat-dk-6890'] } : niche);
   return ['live-taxonomy', 'stale-saved-niche'].includes(drp3132 ?? '') ? [
   { id: 'niche-smartwatch', title: 'ساعت هوشمند و گجت‌های پوشیدنی', slug: 'smartwatch', categorySlug: 'digital' },
   { id: 'niche-headphone', title: 'هدفون، هندزفری و اسپیکر بلوتوثی', slug: 'headphone', categorySlug: 'digital' },
@@ -637,8 +665,9 @@ window.fetch = async (input, init) => {
       return Response.json({ success: true, settings: { trialCatalogQuota: 37, referralIsEnabled: false } });
     }
     if (url === '/api/v1/subscription-plans') {
+      offerReads++;
       if (routeParams.get('campaign-offers') === 'empty') return Response.json([]);
-      if (offerReads++ === 0) return Response.json({ error: 'Unavailable' }, { status: 503 });
+      if (routeParams.get('campaign-offers') === 'retry' && offerReads === 1) return Response.json({ error: 'Unavailable' }, { status: 503 });
       return Response.json([
         { id: 'public', name: 'اشتراک منتشرشده', isActive: true, price: 250000, durationLabel: 'یک ماه', productLimit: 80 },
         { id: 'hidden', name: 'اشتراک خصوصی', isActive: false, price: 500000, durationLabel: 'دو ماه', productLimit: 100 },
@@ -651,16 +680,24 @@ window.fetch = async (input, init) => {
   }
   if (url === '/api/v1/platform/contracts') {
     if (fixture.sellerContractUnavailable) return Response.json({ error: 'Contract unavailable' }, { status: 503 });
+    const copy = 'روی صفحهٔ مرور، نام کالا و تصویر آن کنار هم دیده می‌شوند. در سطر بعد نام شهر و شمارهٔ سفارش نمایش داده می‌شود.';
     return Response.json({
-      sellerContractVersion: fixture.activeSellerContractVersion,
-      sellerContractText: fixture.activeSellerContractVersion === 2 ? 'متن اولیه قرارداد ویترین' : 'متن تازه قرارداد ویترین',
-      supplierContractVersion: fixture.activeSupplierContractVersion,
-      supplierContractText: fixture.activeSupplierContractVersion === 2 ? 'متن اولیه قرارداد تأمین‌کننده' : 'متن تازه قرارداد تأمین‌کننده',
+      sellerContractVersion: fixture.sellerContractInvalid || fixture.sellerContractUnpublished ? 3 : fixture.activeSellerContractVersion,
+      sellerContractAvailable: !fixture.sellerContractUnpublished,
+      sellerContractText: fixture.sellerContractUnpublished ? '' : fixture.sellerContractInvalid ? 'test'
+        : (fixture.activeSellerContractVersion === 2 ? 'متن اولیه قرارداد ویترین' : 'متن تازه قرارداد ویترین') + '\n' + copy,
+      supplierContractVersion: fixture.supplierContractInvalid || fixture.supplierContractUnavailable ? 3 : fixture.activeSupplierContractVersion,
+      supplierContractAvailable: !fixture.supplierContractUnavailable,
+      supplierContractText: fixture.supplierContractUnavailable ? '' : fixture.supplierContractInvalid ? 'test'
+        : (fixture.activeSupplierContractVersion === 2 ? 'متن اولیه قرارداد تأمین‌کننده' : 'متن تازه قرارداد تأمین‌کننده') + '\n' + copy,
     });
   }
   if (routeParams.has('supplier-signup')) {
     if (url === '/api/v1/auth/supplier/register' && init?.method === 'POST') {
       fixture.supplierSignupRequests++;
+      if (fixture.supplierContractUnavailable || fixture.supplierContractInvalid) {
+        return Response.json({ error: 'Contract unavailable', code: 'contract_unavailable' }, { status: 409 });
+      }
       const { phone, accepted_contract_version } = JSON.parse(String(init.body));
       if (phone !== '09123456789') return Response.json({ error: 'Unexpected mobile' }, { status: 400 });
       if (routeParams.get('supplier-signup') === 'stale' && accepted_contract_version !== fixture.activeSupplierContractVersion) {
@@ -715,6 +752,9 @@ window.fetch = async (input, init) => {
   if (url.endsWith('/stores/register') && init?.method === 'POST') {
     fixture.registrations += 1;
     fixture.registrationRequest = JSON.parse(String(init.body));
+    if (fixture.sellerContractUnpublished || fixture.sellerContractInvalid) {
+      return Response.json({ error: 'Contract unavailable', code: 'contract_unavailable' }, { status: 409 });
+    }
     if (routeParams.has('seller-contract-change')) {
       if (fixture.registrationRequest?.acceptedContractVersion !== fixture.activeSellerContractVersion) {
         return Response.json({ code: 'contract_version_changed', error: 'متن جدید قرارداد را بخوانید و دوباره تأیید کنید.' }, { status: 409 });

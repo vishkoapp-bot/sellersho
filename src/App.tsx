@@ -223,7 +223,6 @@ export const AppContent: React.FC = () => {
       <Suspense fallback={<PanelLoading />}>
         <SellerDashboardView
           onBackToCustomerSite={() => setActiveView('customer')}
-          onOpenStorefront={() => setActiveView('seller_storefront')}
         />
       </Suspense>
     );
@@ -235,9 +234,9 @@ export const AppContent: React.FC = () => {
           <section aria-labelledby="workspace-access-title" className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
             <h1 id="workspace-access-title" className="text-base font-extrabold text-slate-900">حساب فعلی مجوز پنل {workspaceLabels[protectedPanel]} را ندارد.</h1>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setActiveView(authorizedPanels.length ? 'customer_profile' : 'customer')}
+              <button type="button" onClick={() => setActiveView(authorizedPanels.includes('customer') ? 'customer_profile' : 'customer')}
                 className="min-h-11 rounded-xl bg-brand-deep px-3 text-sm font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
-                {authorizedPanels.length ? 'رفتن به حساب کاربری' : 'بازگشت به سایت'}
+                {authorizedPanels.includes('customer') ? 'رفتن به حساب کاربری' : 'بازگشت به سایت'}
               </button>
               <button type="button" onClick={logoutUser} className="min-h-11 rounded-xl border border-slate-200 px-3 text-sm font-bold text-slate-800 focus-visible:outline-2 focus-visible:outline-brand">خروج و ورود با حساب دیگر</button>
               {protectedPanel === 'seller_dashboard' && authorizedPanels.includes('customer') && (
@@ -297,7 +296,6 @@ export const AppContent: React.FC = () => {
           <Suspense fallback={<PanelLoading />}>
             <SellerDashboardView
               onBackToCustomerSite={() => setActiveView('customer')}
-              onOpenStorefront={() => setActiveView('seller_storefront')}
             />
           </Suspense>
         ) : activeView === 'seller_storefront' ? (

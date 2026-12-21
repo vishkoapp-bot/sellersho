@@ -125,6 +125,8 @@ CREATE TABLE IF NOT EXISTS platform_settings (
 	referral_is_enabled boolean NOT NULL DEFAULT true,
 	referral_subject_to_delivery_lock boolean NOT NULL DEFAULT true,
 	return_window_days integer NOT NULL DEFAULT 7,
+	seller_contract_approval_digest text,
+	supplier_contract_approval_digest text,
 	seller_contract_text text NOT NULL DEFAULT ''::text,
 	seller_contract_version integer NOT NULL DEFAULT 2,
 	shipping_base_rate bigint NOT NULL DEFAULT 0,
@@ -284,6 +286,10 @@ func TestAdminSupplierDetailHandler(t *testing.T) {
 	}
 	if out.Supplier["platformContractVersion"] == nil || out.Supplier["platformContractVersion"].(float64) != 3 {
 		t.Errorf("platformContractVersion = %v, want 3", out.Supplier["platformContractVersion"])
+	}
+
+	if out.Supplier["platformContractAvailable"] != false {
+		t.Errorf("blank supplier contract was not clearly marked unavailable")
 	}
 
 	// Live-computed counts — never the stored total_products column.

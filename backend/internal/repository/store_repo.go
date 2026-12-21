@@ -8,6 +8,7 @@ import (
 	"github.com/drup/platform/internal/pricing"
 	"strings"
 
+	"github.com/drup/platform/internal/contentpolicy"
 	"github.com/drup/platform/internal/domain"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -354,17 +355,23 @@ func (r *StoreRepository) GetStoreByReferralCode(ctx context.Context, code strin
 // ErrStorePlanLimit indicates that the owner cannot add another store.
 var ErrStorePlanLimit = errors.New("Store limit reached for your plan")
 var ErrSellerContractVersionChanged = errors.New("seller contract version changed")
+var ErrContractUnavailable = errors.New("reviewed contract unavailable")
 
 // Keep the active version fixed until the transaction records acceptance.
 func requireCurrentSellerContract(ctx context.Context, tx *sql.Tx, version int) error {
 	var currentVersion int
-	if err := tx.QueryRowContext(ctx, `
-		SELECT COALESCE(NULLIF(seller_contract_version, 0), 2)
+	var text, digest string
+	err := tx.QueryRowContext(ctx, `
+		SELECT seller_contract_version, seller_contract_text, COALESCE(seller_contract_approval_digest, '')
 		FROM platform_settings WHERE id = 1 FOR SHARE
-	`).Scan(&currentVersion); err != nil {
-		return fmt.Errorf("read seller contract version: %w", err)
+	`).Scan(&currentVersion, &text, &digest)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !contentpolicy.ApprovedPartnerContract("seller", currentVersion, text, digest)) {
+		return ErrContractUnavailable
 	}
-	if version != currentVersion || currentVersion < 1 {
+	if err != nil {
+		return fmt.Errorf("read seller contract: %w", err)
+	}
+	if version != currentVersion {
 		return ErrSellerContractVersionChanged
 	}
 	return nil

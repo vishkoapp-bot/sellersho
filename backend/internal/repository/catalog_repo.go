@@ -458,7 +458,9 @@ func (r *CatalogRepository) GetCategories(ctx context.Context) ([]domain.Categor
 // hardcoded official list). The niche-auto -> digital mapping
 // suspicion is left as-is (TODO, see Team 04 report).
 func (r *CatalogRepository) GetNiches(ctx context.Context, categorySlug string) ([]domain.Niche, error) {
-	query := `SELECT id, title, slug, category_slug, COALESCE(badge, ''), COALESCE(description, '') FROM niches`
+	query := `SELECT id, title, slug, category_slug, COALESCE(badge, ''), COALESCE(description, ''),
+	 ARRAY(SELECT category_id FROM ` + nicheTopicRoots + ` roots(niche_id, category_id) WHERE niche_id=niches.id)
+	 FROM niches`
 	var rows *sql.Rows
 	var err error
 
@@ -478,7 +480,7 @@ func (r *CatalogRepository) GetNiches(ctx context.Context, categorySlug string) 
 	niches := make([]domain.Niche, 0)
 	for rows.Next() {
 		var n domain.Niche
-		if err := rows.Scan(&n.ID, &n.Title, &n.Slug, &n.CategorySlug, &n.Badge, &n.Description); err != nil {
+		if err := rows.Scan(&n.ID, &n.Title, &n.Slug, &n.CategorySlug, &n.Badge, &n.Description, pq.Array(&n.TopicRootCategoryIDs)); err != nil {
 			return nil, err
 		}
 		niches = append(niches, n)

@@ -502,7 +502,7 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
           <article key={item.id} id={`inventory-${item.id}`} aria-labelledby={`inventory-title-${item.id}`} className="scroll-mt-24 space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
             <div className="flex gap-3">
               {item.imageUrl ? (
-                <img src={item.imageUrl} alt="" width={48} height={48} loading="lazy" className="size-12 shrink-0 rounded-xl border border-[#e6e2f0] object-cover" />
+                <img src={item.imageUrl} alt="" width={48} height={48} loading="lazy" className="product-media-surface size-12 shrink-0 rounded-xl border border-[#e6e2f0] object-cover" />
               ) : (
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border bg-slate-50 text-[10px] text-slate-400">بدون عکس</div>
               )}

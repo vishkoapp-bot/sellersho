@@ -1,118 +1,77 @@
 import React, { memo, type Ref } from 'react';
-import { sellerJourneyArt } from '../../seo/partnerPages';
+import { journeyModels } from '../../seo/partnerPages';
 
-// Source pixels in the transparent, orthographic WebP atlas. All movement is
-// relative to the 720 × 380 stage, with the pivot at each miniature's centre.
-const crops = {
-  shop: [0, 0, 641, 670],
-  factory: [644, 0, 695, 626],
-  lamp: [1344, 0, 228, 242],
-  parcel: [1344, 248, 240, 181],
-  clock: [1344, 432, 203, 203],
-  home: [0, 672, 558, 505],
-  wholesale: [560, 672, 508, 422],
-  rack: [1072, 672, 508, 434],
-  van: [560, 1108, 437, 274],
-  coin: [1004, 1114, 138, 138],
-  badge: [1146, 1114, 165, 165],
+// Use the actual dimensions of each rendered model to preserve the original
+// camera projections. Only four models are visible on the initial poster.
+const dimensions = {
+  shop: [641, 670], factory: [695, 626], lamp: [228, 242], parcel: [240, 181],
+  clock: [203, 203], home: [558, 505], van: [437, 274], badge: [165, 165],
 } as const;
 
-export const SellerJourneyArt = memo(function SellerJourneyArt({ canvas }: { canvas: Ref<SVGSVGElement> }) {
-  // Only one campaign hero per document. Keep fragment references identical
-  // in the build-time Join tree and the application that hydrates it.
-  const id = 'seller-journey-models';
-  function model(kind: keyof typeof crops, width: number) {
-    const rect = crops[kind];
-    const height = width * rect[3] / rect[2];
-    return <svg x={-width / 2} y={-height / 2} width={width} height={height} overflow="hidden" viewBox={rect.join(' ')}>
-      <use href={'#' + id} />
-    </svg>;
-  }
+function model(kind: keyof typeof journeyModels, width: number, x = 0, y = 0) {
+  const [w,h] = dimensions[kind];
+  const height = width * h / w;
+  return <image href={journeyModels[kind]} x={x-width/2} y={y-height/2} width={width} height={height}/>;
+}
 
-  return <svg className="seller-journey-stage" viewBox="0 0 720 380" ref={canvas} aria-hidden="true" focusable="false">
+export const SellerJourneyArt = memo(function SellerJourneyArt({ canvas, ready }: {
+  canvas: Ref<SVGSVGElement>;
+  ready: boolean;
+}) {
+  return <svg className="seller-journey-stage" viewBox="0 0 720 442" ref={canvas} aria-hidden="true" focusable="false"
+    textAnchor="middle" fontWeight="700" fontSize="24" fill="#153b31" direction="rtl">
     <defs>
-      <image id={id} href={sellerJourneyArt} width="1584" height="1384" />
-      <radialGradient id={id + '-shadow'}>
-        <stop stopColor="#5a3314" stopOpacity=".45" />
-        <stop offset="1" stopColor="#5a3314" stopOpacity="0" />
+      <radialGradient id="studio-shadow">
+        <stop stopColor="#874821" stopOpacity=".22"/><stop offset="1" stopColor="#874821" stopOpacity="0"/>
       </radialGradient>
-      <radialGradient id={id + '-light'}>
-        <stop stopColor="#fffcc2" /><stop offset="1" stopColor="#ffba38" stopOpacity="0" />
-      </radialGradient>
-      <g id={id + '-rays'} fill="none" stroke="#ad5a21" strokeWidth="5" strokeLinecap="round">
-        <path d="M-21 -10l-9 -12M0 -16v-18M21 -10l9 -12" />
-      </g>
     </defs>
-
-    <g data-cue="source" transform="translate(536 205)">
-      {model('factory', 360)}
-      <g transform="translate(-65 70)">
-        <ellipse rx="39" ry="9" cy="33" fill={'url(#' + id + '-shadow)'} />
-        <g data-cue="stock">{model('lamp', 66)}</g>
-        <g data-cue="packed" opacity="0">{model('parcel', 91)}</g>
-      </g>
+    <g data-cue="route" opacity="0" fill="none" stroke="#84582f" strokeWidth="4" strokeDasharray="5 12" strokeLinecap="round">
+      <path d="M445 90C490 90 516 109 530 149 M505 350H197" />
     </g>
-
-    <g data-cue="window" transform="translate(176 188)">
-      {model('shop', 352)}
-      <g transform="translate(7 1)">
-        <ellipse data-cue="light" fill={'url(#' + id + '-light)'} rx="85" ry="83" opacity="0" />
-        <g data-cue="add" fill="none" stroke="#82603e" strokeWidth="4" strokeLinecap="round" opacity="0">
-          <circle r="33" strokeWidth="2.5" strokeDasharray="6 8" />
-          <path d="M0 -12v24M-12 0h24" />
-        </g>
-        <ellipse data-cue="base" rx="50" ry="10" cy="51" fill={'url(#' + id + '-shadow)'} />
-      </g>
+    <g data-cue="shop" transform="translate(301 213)">
+      <ellipse cx="0" cy="176" rx="275" ry="47" fill="url(#studio-shadow)"/>
+      {model('shop',400)}
     </g>
-    <g data-cue="route" stroke="#98602f" strokeWidth="4.3" strokeLinecap="round" fill="none">
-      <path d="M412 218Q351 90 278 163" strokeDasharray="5 13" />
-      <path d="M298 162l-22 4 5-22" strokeLinejoin="round" />
+    <g data-cue="listing" transform="translate(546 185) rotate(5)">
+      <rect x="-96" y="-136" width="192" height="296" rx="19" fill="#b69264" opacity=".23" />
+      <rect x="-96" y="-142" width="192" height="296" rx="19" fill="#fffdf7" stroke="#d4c5ab" strokeWidth="2" />
+      <text y="-100">کاتالوگ</text>
+      <rect x="-78" y="-83" width="156" height="124" rx="11" fill="#faefe0" stroke="#166148" strokeWidth="3" />
+      <circle cx="-65" cy="-70" r="17" fill="#14503e"/>
+      <path d="M-72-70l5 5 9-11" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round"/>
+      <text y="26" fontSize="21">چراغ مطالعه</text>
+      {model('clock',78,0,94)}
     </g>
-    <g data-cue="listing" transform="translate(183 189)">{model('lamp', 110)}</g>
-    <g data-cue="order" opacity="0">
-      <path d="M-60-78H60V83L45 73 30 83 15 73 0 83-15 73-30 83-45 73-60 83Z" fill="#ac764c" />
-      <path d="M-60-82H60V79L45 69 30 79 15 69 0 79-15 69-30 79-45 69-60 79Z" fill="#fffdf3" />
-      <path d="M-37-54h74m-45 19h45m-74 19h74" stroke="#b3bfad" strokeWidth="7" strokeLinecap="round" />
-      <g transform="translate(0 26)">{model('badge', 72)}</g>
+    <g data-cue="lamp" transform="translate(550 142) rotate(5)">{model('lamp',79)}</g>
+    <g data-cue="pricing" opacity="0">
+      <rect x="-132" y="-121" width="264" height="242" rx="22" fill="#fffdf7" stroke="#d4c5ab" strokeWidth="2"/>
+      <text y="-72" fontSize="22">درصد سود من</text><text y="-12" fontSize="46">۲۰٪</text>
+      <path d="M-93 20H93" stroke="#d2dbd0" strokeWidth="9" strokeLinecap="round"/>
+      <path d="M-8 20H93" stroke="#20634e" strokeWidth="9" strokeLinecap="round"/>
+      <circle cx="-8" cy="20" r="13" fill="#fff" stroke="#20634e" strokeWidth="4"/>
+      <text y="84" fontSize="26">۱٬۲۰۰٬۰۰۰ تومان</text>
     </g>
-    <g data-cue="door" opacity="0">{model('home', 336)}</g>
-    <g data-cue="delivered" opacity="0">{model('parcel', 106)}</g>
-    <g data-cue="received" opacity="0">{model('badge', 90)}</g>
-    <g data-cue="van" opacity="0">
-      <path d="M102 7h26m-16 13h23m-31 14h9" stroke="#b26e37" strokeWidth="4" strokeLinecap="round" />
-      {model('van', 231)}
+    <g data-cue="receipt" opacity="0">
+      <rect x="-115" y="-91" width="230" height="182" rx="21" fill="#fffdf7" stroke="#d4c5ab" strokeWidth="2"/>
+      {ready && model('badge',69,0,-44)}
+      <text y="21">خرید انجام شد</text><text y="60" fontSize="22">یک چراغ مطالعه</text>
     </g>
-
-    <g data-cue="broker" opacity="0">{model('wholesale', 253)}</g>
-    <g data-cue="shelf" opacity="0">{model('rack', 238)}</g>
-    <g data-cue="chain" opacity="0">
-      <g textAnchor="middle" fill="#57351e" fontSize="26" fontWeight="800">
-        <text x="605" y="350">تولیدکننده</text><text x="360" y="350">عمده‌فروش</text><text x="115" y="350">انبار تو</text>
-      </g>
-      <path d="M543 119Q484 45 419 102m0 0 6-21m-6 21 22-1M301 94Q248 43 198 88m0 0 5-21m-5 21 21-1"
-        fill="none" stroke="#9e612e" strokeWidth="4.7" strokeLinecap="round" strokeLinejoin="round" />
+    <g data-cue="factory" opacity="0">{ready && model('factory',278)}</g>
+    <g data-cue="home" opacity="0">{ready && model('home',252)}</g>
+    <g data-cue="parcel" transform="translate(100 343) rotate(-5)">{model('parcel',181)}</g>
+    <g data-cue="van" opacity="0">{ready && model('van',187)}</g>
+    <g data-cue="delivered" opacity="0">{ready && model('badge',68)}</g>
+    <g data-cue="cursor" opacity="0">
+      <path d="M0 0L16 57 28 41 45 60 56 50 39 32 59 25Z" fill="#123d30" stroke="white" strokeWidth="4" strokeLinejoin="round"/>
     </g>
-    <g data-cue="lot" opacity="0">{model('parcel', 98)}</g>
-    <g data-cue="payment" opacity="0">{model('coin', 74)}</g>
-    <g data-cue="boxes" opacity="0">
-      {model('parcel', 131)}
-      <g transform="translate(82 9)">{model('parcel', 118)}</g>
-      <g transform="translate(42 -63)">{model('parcel', 119)}</g>
-    </g>
-    <g data-cue="time" opacity="0">
-      {model('clock', 173)}
-      <g stroke="#452614" strokeWidth="8" strokeLinecap="round">
-        <path data-cue="hours" d="M0 0v-38" />
-        <path data-cue="minutes" d="M0 0v-52" strokeWidth="5" />
-      </g>
-      <circle r="7" fill="#a24a1f" />
-    </g>
-
-    <g data-cue="spark" opacity="0"><use href={'#' + id + '-rays'}/></g>
-    <circle data-cue="tap" opacity="0" r="36" fill="none" stroke="#fff4d6" strokeWidth="4" />
-    <g data-cue="pointer" opacity="0">
-      <path d="M0 5 13 65 26 48 43 70 56 60 39 38 61 34Z" fill="#18382d" stroke="#18382d" strokeWidth="7" strokeLinejoin="round"/>
-      <path d="M0 0 13 60 26 43 43 65 56 55 39 33 61 29Z" fill="#fffdf4" stroke="#174538" strokeWidth="3" strokeLinejoin="round"/>
+    <g data-cue="result" opacity="0">
+      <rect x="-305" y="-56" width="610" height="114" rx="18" fill="#fffdf7" stroke="#d5c6ac" strokeWidth="2" />
+      <text x="202" y="-14" fontSize="22">قیمت پایه</text>
+      <text y="-14" fontSize="22">فروش</text>
+      <text x="-202" y="-14" fontSize="22" fill="#915023">سود ناخالص</text>
+      <text x="202" y="29" fontSize="27">۱٬۰۰۰٬۰۰۰</text>
+      <text y="29" fontSize="27">۱٬۲۰۰٬۰۰۰</text>
+      <text x="-202" y="29" fontSize="27" fill="#915023">۲۰۰٬۰۰۰</text>
     </g>
   </svg>;
 });

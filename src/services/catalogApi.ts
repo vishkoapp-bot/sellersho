@@ -110,6 +110,7 @@ export interface NicheDto {
   categorySlug: string;
   badge?: string;
   description?: string;
+  topicRootCategoryIds?: string[];
 }
 
 export interface ProductDto {

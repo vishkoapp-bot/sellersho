@@ -1,4 +1,5 @@
 import { ApiError, apiRequest } from './apiClient';
+import { clearPartnerIntent, partnerOtpIntent } from './partnerIntent';
 import { normalizeIranianMobile } from '../utils/validators';
 
 export interface OTPSendResponse {
@@ -10,6 +11,7 @@ export interface OTPSendResponse {
 }
 
 export const pendingOtpNotice = 'وضعیت ارسال مشخص نیست. اگر پیامک را دریافت کرده‌اید، همان کد را وارد کنید.';
+const MAX_OTP_ADMISSION_RETRIES = 2;
 
 export interface UserSummary {
   id: string;
@@ -41,26 +43,36 @@ export const authApi = {
     const pending = (expiresIn = 120): OTPSendResponse => ({
       success: true, mobile: normalizedMobile, expiresIn, delivery: 'pending', message: pendingOtpNotice,
     });
-    try {
-      const response = await apiRequest<OTPSendResponse>('/auth/otp/send', {
-        method: 'POST',
-        body: JSON.stringify({ mobile: normalizedMobile }),
-      });
-      return response?.success === true ? response : pending();
-    } catch (cause) {
-      if (!(cause instanceof ApiError)) throw cause;
-      if (cause.status === 429 && cause.body?.code === 'otp_resend_cooldown' && Number.isInteger(cause.body.expiresIn) && cause.body.expiresIn > 0) {
-        return pending(cause.body.expiresIn);
+    const body = JSON.stringify({ mobile: normalizedMobile, partner: partnerOtpIntent() });
+    for (let retries = 0; ; retries++) {
+      try {
+        const response = await apiRequest<OTPSendResponse>('/auth/otp/send', { method: 'POST', body });
+        return response?.success === true ? response : pending();
+      } catch (cause) {
+        if (!(cause instanceof ApiError)) throw cause;
+        const retryAfter = cause.body?.retryAfterSeconds;
+        if (cause.status === 503 && cause.body?.code === 'otp_unavailable' &&
+            Number.isInteger(retryAfter) && retryAfter >= 1 && retryAfter <= 2 &&
+            retries < MAX_OTP_ADMISSION_RETRIES && !offline()) {
+          // Only the server's admission refusal guarantees that SMS delivery
+          // was never attempted. Jitter spreads retries over new rate slots.
+          const delay = retryAfter * 1000 + Math.floor(Math.random() * 1500);
+          await new Promise(resolve => setTimeout(resolve, delay));
+          if (offline()) throw cause;
+          continue;
+        }
+        if (cause.status === 429 && cause.body?.code === 'otp_resend_cooldown' && Number.isInteger(cause.body.expiresIn) && cause.body.expiresIn > 0) {
+          return pending(cause.body.expiresIn);
+        }
+        // A stale connectivity flag alone must not block a working request.
+        if (cause.status === 0 && startedOffline && offline()) throw cause;
+        // A proxy timeout or lost browser response can happen after delivery.
+        // Let the user verify any received code without sending another SMS.
+        if (cause.status === 0 || cause.status === 504 || (cause.status === 502 && cause.body?.code !== 'otp_delivery_failed')) {
+          return pending();
+        }
+        throw cause;
       }
-      // A stale connectivity flag alone must not block a working request. If
-      // the connection dropped mid-send, keep verification available below.
-      if (cause.status === 0 && startedOffline && offline()) throw cause;
-      // A proxy timeout or lost browser response can happen after delivery.
-      // Let the user verify any received code without sending another SMS.
-      if (cause.status === 0 || cause.status === 504 || (cause.status === 502 && cause.body?.code !== 'otp_delivery_failed')) {
-        return pending();
-      }
-      throw cause;
     }
   },
 
@@ -70,10 +82,12 @@ export const authApi = {
     role?: string,
     storeSlug?: string
   ): Promise<OTPVerifyResponse> => {
-    return apiRequest<OTPVerifyResponse>('/auth/otp/verify', {
+    const result = await apiRequest<OTPVerifyResponse>('/auth/otp/verify', {
       method: 'POST',
-      body: JSON.stringify({ mobile: normalizeIranianMobile(mobile), code, role, storeSlug }),
+      body: JSON.stringify({ mobile: normalizeIranianMobile(mobile), code, role, storeSlug, partner: partnerOtpIntent(storeSlug) }),
     });
+    if (result.success) clearPartnerIntent();
+    return result;
   },
 
   registerSupplier: async (payload: {

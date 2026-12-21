@@ -1,15 +1,25 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowUpLeft } from 'lucide-react';
 import { ApiError } from '../../services/apiClient';
 import { campaignEndDate, launchSettings, type LaunchSettings } from '../../services/partnerCampaign';
 import { normalizeDigits } from '../../utils/validators';
 import { formatPrice, toPersianDigits } from '../../utils/formatters';
 
+import { AdminCampaignContent } from './AdminCampaignContent';
+
+const CampaignLeads = lazy(() => import('./AdminCampaignInsights').then(m=>({default:m.CampaignLeads})));
+const CampaignFunnel = lazy(() => import('./AdminCampaignInsights').then(m=>({default:m.CampaignFunnel})));
+const sections = { timing:'زمان و سهمیه', content:'متن و مزایا', leads:'پیگیری درخواست‌ها', funnel:'قیف تبدیل' };
+
 export function AdminPartnerCampaignTab() {
+  const [active,navigate] = useState<keyof typeof sections>('timing');
+  const [editing,setEditing] = useState(false);
+  const [contentSync,setContentSync] = useState(0);
+  const [rejected,setRejected] = useState(false);
   const [settings, setSettings] = useState<LaunchSettings>();
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<'duration'|'content'|false>(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
@@ -19,13 +29,14 @@ export function AdminPartnerCampaignTab() {
 
   const endsNow = settings && settings.daysRemaining > 0 && valid &&
     durationDays <= settings.durationDays - settings.daysRemaining;
-  const canSave = valid && changed && !busy && !error && (!endsNow || confirmEnd);
+  const canSave = valid && changed && !busy && !editing && !error && (!endsNow || confirmEnd);
 
-  async function sync(edit?: { durationDays: number; revision: number }) {
+  async function sync(edit?: Parameters<typeof launchSettings>[1]) {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
+    setRejected(false);
     setSaved(false);
     setConfirmEnd(false);
     setError('');
@@ -33,12 +44,21 @@ export function AdminPartnerCampaignTab() {
       const updated = await launchSettings(controller.signal, edit);
       if (controller.signal.aborted) return;
       setSettings(updated);
+      // A retry after a failed request can legitimately return the same
+      // revision. Discard stale form state only after a successful read.
+      setContentSync(current => current + 1);
       setValue(String(updated.durationDays));
-      setSaved(Boolean(edit));
+      setSaved(edit?.content ? 'content' : edit ? 'duration' : false);
+      setEditing(false);
     } catch (cause) {
       if (controller.signal.aborted) return;
+      if (edit?.content && cause instanceof ApiError && cause.status === 400) {
+        setRejected(true);
+        return;
+      }
       setError(cause instanceof ApiError && cause.status === 409
-        ? 'مدت کمپین را شخص دیگری تغییر داده است. آخرین تنظیمات را دریافت کنید.'
+        ? (edit?.content ? 'تنظیمات کمپین تغییر کرده است. متن خود را کپی کنید و آخرین تنظیمات را دریافت کنید.' :
+          'مدت کمپین را شخص دیگری تغییر داده است. آخرین تنظیمات را دریافت کنید.')
         : edit ? 'ذخیرهٔ تغییر تأیید نشد. پیش از تلاش دوباره آخرین تنظیمات را بگیرید.' : 'دریافت اطلاعات کمپین ممکن نشد.');
     } finally {
       if (request.current === controller) {
@@ -74,8 +94,21 @@ export function AdminPartnerCampaignTab() {
         مشاهدهٔ صفحهٔ کمپین <ArrowUpLeft size={16} aria-hidden="true" />
       </a>
     </div>
+    <div className="grid grid-cols-2 gap-1 rounded-xl bg-brand-soft p-1 sm:grid-cols-4" role="group" aria-label="بخش‌های کمپین">
+      {(Object.keys(sections) as Array<keyof typeof sections>).map(key=>
+        <button type="button" key={key} aria-pressed={key===active} disabled={busy}
+          onClick={()=>navigate(key)} className="min-h-11 rounded-lg px-1 text-sm font-bold text-brand-deep aria-pressed:bg-white">
+          {sections[key]}</button>)}
+    </div>
+    {(active==='leads' || active==='funnel') &&
+      <Suspense fallback={<p role="status">در حال آماده‌سازی…</p>}>
+        {active==='leads'? <CampaignLeads/> : <CampaignFunnel/>}
+      </Suspense>}
+    <div hidden={active!=='timing' && active!=='content'} className="space-y-4">
     {!settings && !error && <div role="status" aria-label="دریافت تنظیمات کمپین" className="h-52 rounded-xl bg-brand-soft motion-safe:animate-pulse" />}
     {settings && <>
+      <div hidden={active!=='timing'} className="space-y-4">
+      {editing && <p role="status" className="text-sm text-amber-900">برای تغییر زمان، ابتدا ویرایش «متن و مزایا» را ذخیره یا لغو کنید.</p>}
       <form className="space-y-4 rounded-xl border border-brand-border bg-white p-4 sm:p-6" onSubmit={submit} aria-busy={busy}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border pb-4">
           <h3 className="font-bold">{settings.daysRemaining ? toPersianDigits(settings.daysRemaining) + ' روز تا پایان کمپین' : 'کمپین پایان یافته است'}</h3>
@@ -90,7 +123,7 @@ export function AdminPartnerCampaignTab() {
                 setSaved(false);
                 setConfirmEnd(false);
               }}
-              aria-invalid={!valid} aria-describedby="launch-preview launch-help" disabled={busy}
+              aria-invalid={!valid} aria-describedby="launch-preview launch-help" disabled={busy || editing}
               className="min-h-11 w-full min-w-0 rounded-lg border border-brand-border px-3 text-end text-base tabular-nums" />
           </label>
           <button type="submit" disabled={!canSave}
@@ -108,13 +141,12 @@ export function AdminPartnerCampaignTab() {
             onChange={event => setConfirmEnd(event.target.checked)} />
           تاریخ انتخابی گذشته است. تأیید می‌کنم که کمپین همین حالا پایان یابد.
         </label>}
-        {retry}
-        {saved && <p role="status" className="text-sm font-bold text-emerald-800">مدت کمپین ذخیره شد.</p>}
+        {saved==='duration' && <p role="status" className="text-sm font-bold text-emerald-800">مدت کمپین ذخیره شد.</p>}
       </form>
       <section className="rounded-xl border border-brand-border bg-white p-4 sm:p-6" aria-label="ظرفیت کمپین">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-bold">ظرفیت باقی‌مانده</h3>
-          {!changed && !error && <button type="button" disabled={busy} onClick={() => void sync()}
+          {!changed && !editing && !error && <button type="button" disabled={busy} onClick={() => void sync()}
             className="min-h-11 text-sm font-bold text-brand-deep underline underline-offset-4">تازه‌سازی</button>}
         </div>
         <dl className="mt-2 divide-y divide-brand-border">
@@ -126,7 +158,17 @@ export function AdminPartnerCampaignTab() {
         </dl>
         <p className="text-xs leading-6 text-slate-600">این اعداد فقط برای نمایش ظرفیت کمپین هستند. پایان مهلت یا صفر شدن ظرفیت، ثبت‌نام عادی سایت را متوقف نمی‌کند.</p>
       </section>
+      </div>
+      <div hidden={active!=='content'} className="space-y-3">
+        {changed && <p role="status" className="text-sm text-amber-900">برای ویرایش محتوا، ابتدا تغییر مدت را ذخیره کنید یا به مقدار قبلی برگردانید.</p>}
+        <AdminCampaignContent key={contentSync} published={settings.content} busy={busy}
+          blocked={changed || !!error} saved={saved==='content'}
+          onChange={dirty=>{setEditing(dirty); setSaved(false); setRejected(false);}}
+          onPublish={content=>void sync({revision:settings.revision, durationDays:settings.durationDays, content})}/>
+        {rejected && <p role="alert" className="text-sm text-rose-800">متن یا شمارهٔ واردشده معتبر نیست. اطلاعات تماس را فقط در کادر تلفن بنویسید و پیوندها را بردارید.</p>}
+      </div>
     </>}
-    {!settings && retry}
+    {retry}
+    </div>
   </section>;
 }

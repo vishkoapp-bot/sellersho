@@ -124,6 +124,9 @@ for (const template of [...Object.keys(themes), 'fashion']) {
       const body = template === 'fashion' ? 'main#fashion-main' : `main[data-storefront-theme="tpl-${template}-1"]`;
       assert.equal(await page.$eval(body, node =>
         (node as HTMLElement).style.getPropertyValue('--tpl-accent')), '#31556c');
+      const photo = template === 'fashion' ? '.fashion-product-image' : '.product-card-media';
+      await page.waitForSelector(photo);
+      assert.equal(await page.$eval(photo, node => getComputedStyle(node).backgroundColor), 'rgb(242, 242, 242)');
     }));
 }
 

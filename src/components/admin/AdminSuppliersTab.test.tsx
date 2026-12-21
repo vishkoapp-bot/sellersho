@@ -144,6 +144,13 @@ it('detail modal: owner, computed counts, warehouses, finance in Toman', () => {
   assert.ok(html.includes('مقادیر ثبت‌شده در پرونده‌اند'), 'stored-vs-computed note renders');
 });
 
+it('detail separates previous signatures from current publication status', () => {
+  const unavailable = detailHtml(detail({ supplier: row({ signedContractVersion: 2, platformContractVersion: 3, platformContractAvailable: false }) }));
+  assert.match(unavailable, /در انتظار انتشار قرارداد/);
+  const ready = detailHtml(detail({ supplier: row({ platformContractVersion: 4, platformContractAvailable: true }) }));
+  assert.match(ready, /آمادهٔ پذیرش/);
+});
+
 it('detail modal: honest empty states when sections are empty', () => {
   const empty = detail({
     warehouses: [],

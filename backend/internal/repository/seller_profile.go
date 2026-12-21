@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/lib/pq"
@@ -96,7 +97,17 @@ func readSellerProfile(ctx context.Context, db profileQuerier, owner string) (Se
 }
 
 func (r *StoreRepository) SellerProfile(ctx context.Context, owner string) (SellerProfile, error) {
-	return readSellerProfile(ctx, r.db, owner)
+	p, err := readSellerProfile(ctx, r.db, owner)
+	if err != nil {
+		return p, err
+	}
+	for _, id := range p.NicheIDs {
+		if strings.HasPrefix(id, categoryTopicPrefix) {
+			p.NicheIDs, _, err = resolveProfileTopics(ctx, r.db, p.NicheIDs)
+			break
+		}
+	}
+	return p, err
 }
 
 func containsNewValues(ids, original []string) bool {
@@ -117,19 +128,23 @@ func saveProfileNiches(ctx context.Context, tx *sql.Tx, owner string, ids []stri
 	if err != nil {
 		return err
 	}
-	if containsNewValues(ids, p.NicheIDs) {
+	selected, valid, err := resolveProfileTopics(ctx, tx, ids)
+	if err != nil {
+		return err
+	}
+	if valid != len(ids) {
+		return ErrStoreInput
+	}
+	if containsNewValues(selected, p.NicheIDs) {
 		if p.Expired {
 			return ErrPlanExpired
 		}
-		if p.NicheLimit > 0 && len(ids) > p.NicheLimit {
+		if p.NicheLimit > 0 && len(selected) > p.NicheLimit {
 			return ErrPlanNiches
 		}
 	}
-	if err = validateProfileTopics(ctx, tx, ids); err != nil {
-		return err
-	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO seller_profiles(owner_user_id,plan_id,expires_at,trial_used,niche_ids) VALUES($1,$2,$3,$4,$5)
-  ON CONFLICT(owner_user_id) DO UPDATE SET niche_ids=EXCLUDED.niche_ids,updated_at=now()`, owner, p.PlanID, p.ExpiresAt, p.TrialUsed, pq.Array(ids))
+  ON CONFLICT(owner_user_id) DO UPDATE SET niche_ids=EXCLUDED.niche_ids,updated_at=now()`, owner, p.PlanID, p.ExpiresAt, p.TrialUsed, pq.Array(selected))
 	return err
 }
 

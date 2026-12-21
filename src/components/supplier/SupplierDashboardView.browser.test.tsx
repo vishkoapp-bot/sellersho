@@ -32,7 +32,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
               permissions: new URLSearchParams(location.search).has('finance-only') ? ['finance.manage'] : ['supplier.manage'],
             }));
             const [contracts, updateContracts] = useState(() => new URLSearchParams(location.search).has('contract-check')
-              ? { supplierContractVersion: 2, supplierContractText: 'متن قرارداد قبلی' } : undefined);
+              ? { supplierContractVersion: 2, supplierContractText: location.search.includes('contract-check=invalid') ? 'test' : 'متن قرارداد قبلی روی صفحهٔ مرور، نام کالا و تصویر آن کنار هم دیده می‌شوند. در سطر بعد نام شهر و شمارهٔ سفارش نمایش داده می‌شود.' } : undefined);
             return { supplierSession, setSupplierSession, platformSettings: { contracts }, updateContracts, formatPrice: String, toPersianDigits: String };
           };
         `,
@@ -76,6 +76,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
   let shipmentStatus = 'draft';
   let deletedPhotos = 0;
   const contractVersions: number[] = [];
+  let revisionWithdrawn = false;
   const shipmentUpdates: unknown[] = [];
   const cartonReads: string[] = [];
   const cartonSupportReads: Record<string, string>[] = [];
@@ -87,7 +88,9 @@ test('supplier sections, navigation history and daily workflows work on mobile a
     if (font) { response.setHeader('Content-Type', 'font/woff2'); response.end(font.source); }
     else if (path === '/favicon.ico') { response.writeHead(204); response.end(); }
     else if (path === '/supplier-test.css') { response.setHeader('Content-Type', 'text/css'); response.end(css.source); }
-    else if (path === '/api/v1/platform/contracts') response.end(JSON.stringify({ supplierContractVersion: 3, supplierContractText: 'متن قرارداد به‌روزشده' }));
+    else if (path === '/api/v1/platform/contracts') response.end(JSON.stringify(revisionWithdrawn
+      ? { supplierContractVersion: 3, supplierContractAvailable: false, supplierContractText: '' }
+      : { supplierContractVersion: 3, supplierContractAvailable: true, supplierContractText: 'متن قرارداد به‌روزشده روی صفحهٔ مرور، نام کالا و تصویر آن کنار هم دیده می‌شوند. در سطر بعد نام شهر و شمارهٔ سفارش نمایش داده می‌شود.' }));
     else if (path === '/api/v1/supplier/contract/accept' && request.method === 'POST') {
       let body = '';
       for await (const chunk of request) body += chunk;
@@ -276,6 +279,11 @@ test('supplier sections, navigation history and daily workflows work on mobile a
         await item.click();
         if (mobile) await page.waitForSelector(mobileMenu, { hidden: true });
       };
+      checkpoint = 'no invalid renewal or lockout for existing accounts';
+      await page.goto(`${base}?contract-check=invalid`);
+      await page.waitForSelector('main');
+      assert.equal(await page.$('dialog[open][aria-labelledby="supplier-contract-title"]'), null);
+      assert.deepEqual(contractVersions, []);
       checkpoint = 'accepting the current contract';
       await page.goto(`${base}?contract-check=stale`);
       const contractCheckbox = await page.waitForSelector('label input[type="checkbox"]', { visible: true });
@@ -296,6 +304,15 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await submitContract();
       await page.waitForSelector('label input[type="checkbox"]', { hidden: true });
       assert.deepEqual(contractVersions, [2, 3]);
+      checkpoint = 'withdrawn replacement does not trap a signed-in supplier';
+      revisionWithdrawn = true;
+      await page.goto(`${base}?contract-check=withdrawn`);
+      await page.waitForSelector('dialog[open] input[type="checkbox"]');
+      await page.click('dialog[open] input[type="checkbox"]');
+      await submitContract();
+      await page.waitForSelector('dialog[open][aria-labelledby="supplier-contract-title"]', { hidden: true, timeout: 5000 });
+      assert.deepEqual(contractVersions, [2, 3, 2]);
+      revisionWithdrawn = false;
       await page.goto(base);
       checkpoint = 'opening the overview work queue';
       await page.waitForFunction(() => {

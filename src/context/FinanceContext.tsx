@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { apiRequest, isMockMode } from '../services/apiClient';
+import { contractApi } from '../services/contractApi';
 import { useAuth } from './AuthContext';
 import { 
   PlatformSettings, 
@@ -101,6 +102,7 @@ export interface FinanceContextType {
   executeSupplierMonthlyPayouts: () => void;
   platformSettings: PlatformSettings;
   updatePlatformSettings: (settings: Partial<PlatformSettings>) => void;
+  contractsPending: boolean;
   updateContracts: (contracts: Partial<PlatformContracts>) => void;
   updateSubscriptionPlans: (plans: SubscriptionPlan[]) => void;
   updateTrialCatalogQuota: (quota: number) => void;
@@ -206,26 +208,33 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() => seedFinanceState(isMockMode(), INITIAL_AUDIT_LOGS));
   const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(() => isMockMode() ? INITIAL_PLATFORM_SETTINGS : {
     ...INITIAL_PLATFORM_SETTINGS,
-    contracts: { ...INITIAL_PLATFORM_SETTINGS.contracts, sellerContractText: '', supplierContractText: '' },
+    contracts: { sellerContractVersion: 0, sellerContractText: '', supplierContractVersion: 0, supplierContractText: '', lastUpdated: '' },
   });
 
+  const [contractsPending, setContractsPending] = useState(() => !isMockMode());
   // Only enable consent after fetching each contract's text and version from the server.
   useEffect(() => {
     if (isMockMode()) return;
-    apiRequest<{ sellerContractText?: string; sellerContractVersion?: number; supplierContractText?: string; supplierContractVersion?: number }>('/platform/contracts', { method: 'GET' })
-      .then((c) => setPlatformSettings((prev) => ({
+    let active = true;
+    contractApi.publicContracts().then(contracts => {
+      if (active) setPlatformSettings(prev => ({
         ...prev,
         contracts: {
           ...prev.contracts,
-          ...(typeof c.sellerContractText === 'string' && typeof c.sellerContractVersion === 'number' &&
-            Number.isInteger(c.sellerContractVersion) && c.sellerContractVersion >= 0
-            ? { sellerContractText: c.sellerContractText, sellerContractVersion: c.sellerContractVersion } : {}),
-          ...(typeof c.supplierContractText === 'string' && typeof c.supplierContractVersion === 'number' &&
-            Number.isInteger(c.supplierContractVersion) && c.supplierContractVersion > 0
-            ? { supplierContractText: c.supplierContractText, supplierContractVersion: c.supplierContractVersion } : {}),
+          ...(!prev.contracts.sellerContractVersion ? {
+            sellerContractText: contracts.sellerContractText, sellerContractVersion: contracts.sellerContractVersion,
+          } : {}),
+          ...(!prev.contracts.supplierContractVersion ? {
+            supplierContractText: contracts.supplierContractText, supplierContractVersion: contracts.supplierContractVersion,
+          } : {}),
         },
-      })))
-      .catch(() => {});
+      }));
+    }).catch(() => {
+      // Leave both agreements unavailable. Each form offers a fresh read.
+    }).finally(() => {
+      if (active) setContractsPending(false);
+    });
+    return () => { active = false; };
   }, []);
   // Seller pricing rules come from the server (GET /seller/pricing-settings);
   // Fetch only after an authorized session is ready. Supplier-only users
@@ -380,6 +389,7 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     platformSettings,
     updatePlatformSettings,
     updateContracts,
+    contractsPending,
     updateSubscriptionPlans,
     updateTrialCatalogQuota,
     updateDeliveryConfirmationSettings,

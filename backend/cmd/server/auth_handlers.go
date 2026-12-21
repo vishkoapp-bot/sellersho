@@ -243,10 +243,11 @@ func RequireRoles(jwtService *auth.JWTService, roles ...string) func(http.Handle
 	return RequireCapabilities(jwtService, allowed...)
 }
 
-func handleSendOTP(w http.ResponseWriter, r *http.Request, ctx context.Context, otpService *auth.OTPService) {
+func handleSendOTP(w http.ResponseWriter, r *http.Request, ctx context.Context, otpService *auth.OTPService, observers ...partnerOTPObserver) {
 	w.Header().Set("Content-Type", "application/json")
 	var req struct {
-		Mobile string `json:"mobile"`
+		Mobile  string          `json:"mobile"`
+		Partner json.RawMessage `json:"partner"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !phone.IsValid(req.Mobile) {
@@ -255,8 +256,9 @@ func handleSendOTP(w http.ResponseWriter, r *http.Request, ctx context.Context, 
 	}
 
 	mobile := phone.Normalize(req.Mobile)
+	started := time.Now()
 	_, err := otpService.GenerateAndStoreOTP(ctx, mobile)
-	remaining := int(auth.LoginOTPLifetime / time.Second)
+	remaining := max(0, int(auth.LoginOTPLifetime/time.Second)-int(time.Since(started)/time.Second))
 	status, delivery := http.StatusOK, "sent"
 	message := "کد یکبارمصرف ارسال شد."
 	responseCode := ""
@@ -274,7 +276,15 @@ func handleSendOTP(w http.ResponseWriter, r *http.Request, ctx context.Context, 
 		} else {
 			status = http.StatusAccepted
 		}
-	case errors.Is(err, dependencybudget.ErrOverloaded), errors.Is(err, auth.ErrOTPStoreUnavailable):
+	case errors.Is(err, dependencybudget.ErrOverloaded):
+		// The provider was never called. A client may retry this admission
+		// failure after the token bucket has had time to refill.
+		w.Header().Set("Retry-After", "1")
+		t01WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"code": "otp_unavailable", "error": "سرویس ورود موقتاً شلوغ است؛ کمی بعد تلاش کنید.", "retryAfterSeconds": 1,
+		})
+		return
+	case errors.Is(err, auth.ErrOTPStoreUnavailable):
 		w.Header().Set("Retry-After", "1")
 		t01WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"code": "otp_unavailable", "error": "سرویس ورود موقتاً در دسترس نیست؛ کمی بعد تلاش کنید."})
 		return
@@ -286,6 +296,11 @@ func handleSendOTP(w http.ResponseWriter, r *http.Request, ctx context.Context, 
 		return
 	}
 
+	if status == http.StatusOK && len(req.Partner) != 0 && !partnerTrackingDisabled(r) {
+		for _, observe := range observers {
+			observe(ctx, req.Partner, "otp_requested", "")
+		}
+	}
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(struct {
 		Success   bool   `json:"success"`
@@ -307,13 +322,15 @@ func handleVerifyOTP(
 	supplierRepo *repository.SupplierRepository,
 	capabilityRepo *repository.CapabilityRepository,
 	storeRepo *repository.StoreRepository,
+	observers ...partnerOTPObserver,
 ) {
 	w.Header().Set("Content-Type", "application/json")
 	var req struct {
-		Mobile    string `json:"mobile"`
-		Code      string `json:"code"`
-		Role      string `json:"role"`
-		StoreSlug string `json:"storeSlug"`
+		Mobile    string          `json:"mobile"`
+		Code      string          `json:"code"`
+		Role      string          `json:"role"`
+		StoreSlug string          `json:"storeSlug"`
+		Partner   json.RawMessage `json:"partner"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -452,7 +469,11 @@ func handleVerifyOTP(
 			}
 		}
 	}
-	writeAuthenticatedSession(w, jwtService, user, selectedRole, capabilities)
+	if writeAuthenticatedSession(w, jwtService, user, selectedRole, capabilities) && len(req.Partner) != 0 && !partnerTrackingDisabled(r) {
+		for _, observe := range observers {
+			observe(ctx, req.Partner, "otp_verified", user.ID)
+		}
+	}
 }
 
 // Preserve the selected role while it remains active. Older clients can use
@@ -470,15 +491,15 @@ func sessionRole(preferred string, capabilities []string) string {
 	return ""
 }
 
-func writeAuthenticatedSession(w http.ResponseWriter, jwtService *auth.JWTService, user *domain.User, role string, capabilities []string) {
+func writeAuthenticatedSession(w http.ResponseWriter, jwtService *auth.JWTService, user *domain.User, role string, capabilities []string) bool {
 	capabilities = append([]string{}, capabilities...)
 	token, err := jwtService.GenerateTokenWithCapabilities(user.ID, user.Mobile, user.FullName, role, capabilities, 7*24*time.Hour)
 	if err != nil {
 		writeInternalError(w, err)
-		return
+		return false
 	}
 
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	return json.NewEncoder(w).Encode(map[string]interface{}{
 		"success": true,
 		"token":   token,
 		"user": map[string]interface{}{
@@ -488,7 +509,7 @@ func writeAuthenticatedSession(w http.ResponseWriter, jwtService *auth.JWTServic
 			"role":         role,
 			"capabilities": capabilities,
 		},
-	})
+	}) == nil
 }
 
 // Supplier account states after OTP verification. The

@@ -267,7 +267,7 @@ export const AdminCatalogTab: React.FC = () => {
               <article key={item.id} className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:flex sm:items-start sm:justify-between sm:gap-4 sm:space-y-0">
                 <div className="flex min-w-0 items-start gap-3">
                   {item.imageUrl
-                    ? <img src={item.imageUrl} alt="" loading="lazy" className="size-12 shrink-0 rounded-xl border border-slate-200 bg-white object-cover" />
+                    ? <img src={item.imageUrl} alt="" loading="lazy" className="product-media-surface size-12 shrink-0 rounded-xl border border-slate-200 object-cover" />
                     : <span className="grid size-12 shrink-0 place-items-center rounded-xl border border-brand-border bg-brand-bg text-brand-deep"><Package aria-hidden="true" className="size-5" /></span>}
                   <div className="min-w-0 space-y-1">
                     <h3 className="font-extrabold leading-6 [overflow-wrap:anywhere]">{item.title}</h3>
@@ -321,7 +321,7 @@ export const AdminCatalogTab: React.FC = () => {
             return (
               <article key={product.id} className={'flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-3 ' + (fresh ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-200 bg-slate-50/70')}>
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <img src={product.image} alt="" loading="lazy" className="size-10 shrink-0 rounded-lg border border-slate-200 bg-white object-cover" />
+                  <img src={product.image} alt="" loading="lazy" className="product-media-surface size-10 shrink-0 rounded-lg border border-slate-200 object-cover" />
                   <div className="min-w-0">
                     <h3 className="text-sm font-bold leading-6 [overflow-wrap:anywhere]">{product.title}</h3>
                     <p className="text-xs leading-5 text-slate-600 [overflow-wrap:anywhere]">{catalogSourceLabel(product)}</p>

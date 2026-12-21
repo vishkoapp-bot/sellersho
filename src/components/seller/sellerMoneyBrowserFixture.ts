@@ -33,7 +33,7 @@ async function listenOnBrowserSafePort(server: Server): Promise<number> {
   throw new Error('Could not allocate a browser-safe fixture port');
 }
 
-export function sellerMoneyBrowserFixture(view: 'overview' | 'wallet' | 'analytics' | 'subscription', mock = false) {
+export function sellerMoneyBrowserFixture(view: 'overview' | 'wallet' | 'analytics' | 'subscription', mock = false, { paidSellerPlans = false } = {}) {
   let httpServer: Server;
   let url: string;
   before(async () => {
@@ -46,7 +46,9 @@ export function sellerMoneyBrowserFixture(view: 'overview' | 'wallet' | 'analyti
         bundle: true,
         write: false,
         jsx: 'automatic',
-        define: { 'import.meta.env.VITE_USE_MOCK': JSON.stringify(String(mock)) },
+        define: { 'import.meta.env': JSON.stringify({
+          VITE_USE_MOCK: String(mock), VITE_SHOW_PAID_SELLER_PLANS: String(paidSellerPlans),
+        }) },
         plugins: [{
           name: 'seller-money-fixture-store',
           setup(builder) {

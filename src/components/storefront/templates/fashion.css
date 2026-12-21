@@ -80,7 +80,7 @@
 .fashion-catalogue-filters button:focus-visible { outline-offset: -3px; }
 
 .fashion-product { width: 100%; display: flex; flex-direction: column; min-width: 0; text-align: right; cursor: pointer; color: var(--fashion-ink); background: transparent; }
-.fashion-product-image { width: 100%; aspect-ratio: 4/5; position: relative; overflow: hidden; background: var(--fashion-surface); }
+.fashion-product-image { width: 100%; aspect-ratio: 4/5; position: relative; overflow: hidden; }
 .fashion-product-image > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; padding: 0; transition: opacity .35s; }
 .fashion-product-image > .fashion-secondary-image { opacity: 0; }
 .fashion-discount { position: absolute; top: 10px; inset-inline-start: 10px; color: #fff; background: var(--fashion-ink); padding: 3px 8px; font-size: 11px; }

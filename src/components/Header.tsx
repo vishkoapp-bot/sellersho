@@ -4,6 +4,7 @@ import { activeStoreSlugOf, expandCategorySlugsWithAncestors, useActiveStoreCate
 import { mapBackendProduct, useProducts } from '../context/ProductContext';
 import { catalogApi, type ProductDto } from '../services/catalogApi';
 import { cardPriceOf } from '../utils/cardPrice';
+import { productDisplayImage } from '../utils/productImage';
 import { followStoreLink } from '../utils/followStoreLink';
 import { useVerifiedCapabilities, WorkspaceMenu } from './common/WorkspaceMenu';
 import { CENTRAL_SHOP_PATH } from '../utils/platformHost';
@@ -166,7 +167,7 @@ export const Header: React.FC<{ sticky?: boolean }> = ({ sticky = true }) => {
                           stopSearch(liveDraft.current.trim());
                           openProductDetail(mapBackendProduct(row));
                         })}>
-                        {row.image && <img src={row.image} alt="" width="44" height="44" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} />}
+                        {row.image && <img className="product-media-surface" src={productDisplayImage(row.image)} alt="" width="44" height="44" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} />}
                         <span className="min-w-0 flex-1 truncate">{row.title}</span>
                         <strong>{formatPrice(cardPriceOf(row).price)} تومان</strong>
                       </a>

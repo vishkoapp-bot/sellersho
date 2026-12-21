@@ -54,7 +54,7 @@ const groups = [
     { id: 'finance-callback-retries', label: 'پرداخت‌های ناموفق', icon: RefreshCw, roles: administrators },
     { id: 'finance-payouts', label: 'تسویه شبا', icon: ArrowDownToLine, roles: finance },
     { id: 'finance-adjustments', label: 'تعدیل و برگشتی', icon: FileEdit, roles: finance },
-    { id: 'commission', label: 'سهم پلتفرم', icon: DollarSign, roles: administrators },
+    { id: 'commission', label: 'سهم پلتفرم و قراردادها', icon: DollarSign, roles: administrators },
     { id: 'settlement-settings', label: 'تنظیمات تسویه ماهانه', icon: CalendarClock, roles: supervisors },
     { id: 'storage-fee-settings', label: 'هزینه انبارداری', icon: Warehouse, roles: supervisors },
     { id: 'shipping-settings', label: 'تنظیمات حمل‌ونقل', icon: Truck, roles: supervisors },
@@ -67,6 +67,7 @@ const groups = [
     { id: 'sms', label: 'پیامک و اعتبار', icon: MessageSquare, roles: administrators },
   ] },
   { id: 'system', label: 'عملیات و دسترسی‌ها', icon: ShieldCheck, items: [
+    { id: 'users', label: 'کاربران و ثبت‌نام‌ها', icon: Users, roles: supervisors },
     { id: 'staff', label: 'کارکنان انبار', icon: Users, roles: supervisors },
     { id: 'operations', label: 'پایش عملیات خودکار', icon: Activity, roles: logistics, globalWarehouse: true },
     { id: 'jobs-queue', label: 'صف کارها', icon: Cpu, roles: administrators },

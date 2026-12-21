@@ -130,6 +130,73 @@ func TestOverloadNeverQueuesAndCapacityReturns(t *testing.T) {
 		t.Fatal("capacity was not released", err)
 	}
 }
+
+func TestQueuedAdmissionBoundsPendingRequestsAndStopsBeforeSending(t *testing.T) {
+	for _, canceled := range []bool{false, true} {
+		t.Run(map[bool]string{false: "admission timeout", true: "caller cancellation"}[canceled], func(t *testing.T) {
+			p := testPolicy()
+			p.MaxInFlight, p.MaxWaiting = 1, 1
+			p.AdmissionWait = 500 * time.Millisecond
+			e := New(p)
+			var calls atomic.Int32
+			entered := make(chan struct{}, 1)
+			release := make(chan struct{})
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+				<-release
+				io.WriteString(w, "ok")
+			}))
+			defer provider.Close()
+			call := func(ctx context.Context) error {
+				_, err := e.Do(ctx, provider.Client(), requestAt(http.MethodPost, provider.URL), false, 100)
+				return err
+			}
+			inFlight := make(chan error, 1)
+			go func() { inFlight <- call(context.Background()) }()
+			defer func() {
+				close(release)
+				<-inFlight
+			}()
+			select {
+			case <-entered:
+			case <-time.After(time.Second):
+				t.Fatal("first request did not reach provider")
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			waiting := make(chan error, 1)
+			go func() { waiting <- call(ctx) }()
+			for deadline := time.Now().Add(300 * time.Millisecond); len(e.waiting) == 0; time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("second request did not enter the admission queue")
+				}
+			}
+			if err := call(context.Background()); !errors.Is(err, ErrOverloaded) || IsAmbiguous(err) {
+				t.Fatalf("full admission queue should reject before sending: %v", err)
+			}
+			want := ErrOverloaded
+			if canceled {
+				cancel()
+				want = context.Canceled
+			}
+			select {
+			case err := <-waiting:
+				if !errors.Is(err, want) || IsAmbiguous(err) {
+					t.Fatalf("waiting request must stop before sending: %v", err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("waiting request never returned")
+			}
+			if calls.Load() != 1 || len(e.waiting) != 0 {
+				t.Fatalf("rejected request reached provider or stayed queued: calls=%d queued=%d", calls.Load(), len(e.waiting))
+			}
+		})
+	}
+}
 func TestRateBudgetCountsAttempts(t *testing.T) {
 	var calls atomic.Int32
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(503) }))

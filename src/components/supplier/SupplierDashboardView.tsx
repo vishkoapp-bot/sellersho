@@ -3,7 +3,7 @@ import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { SupplierAuthGuard } from './SupplierAuthGuard';
 import { ApiError } from '../../services/apiClient';
-import { contractApi, type ContractRevision } from '../../services/contractApi';
+import { contractApi, isUsableContract, type ContractRevision } from '../../services/contractApi';
 
 import { SupplierOverviewTab } from './SupplierOverviewTab';
 import { SupplierProductsTab } from './SupplierProductsTab';
@@ -110,7 +110,8 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
   useEffect(() => { setReviewedContract(null); }, [supplierSession?.token]);
   const latestContractVersion = platformSettings.contracts?.supplierContractVersion || 0;
   const contractText = platformSettings.contracts?.supplierContractText ?? '';
-  const contractAvailable = !contractNeedsRefresh && Boolean(contractText.trim());
+  const validRevision = isUsableContract({ version: latestContractVersion, text: contractText });
+  const contractAvailable = !contractNeedsRefresh && validRevision;
   const contractChecked = contractAvailable && reviewedContract?.version === latestContractVersion && reviewedContract.text === contractText;
   const signedContractVersion = supplierSession?.signedContractVersion ?? 0;
   const canAcceptContract = supplierSession?.permissions?.includes('supplier.manage') ?? false;
@@ -118,13 +119,16 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
   // نامشخص only when warehouseCityConfirmed is explicitly false, otherwise the city.
   // Cast: the flag rides on the session object at runtime (see AuthContext) but is not yet
   // declared on the SupplierSession type; drop the cast once the type field lands.
-  const showContractModal = !!supplierSession && canAcceptContract && latestContractVersion > 0 && signedContractVersion < latestContractVersion;
+  const showContractModal = !!supplierSession && canAcceptContract && validRevision && signedContractVersion < latestContractVersion;
   async function refreshContract() {
     setReadingContract(true);
     try {
-      updateContracts(await contractApi.supplierContract());
+      const { supplierContractText, supplierContractVersion } = await contractApi.publicContracts();
+      updateContracts({ supplierContractText, supplierContractVersion });
       setContractNeedsRefresh(false);
-      info('متن تازهٔ قرارداد بارگذاری شد. آن را بخوان و دوباره تأیید کن.');
+      info(supplierContractText
+        ? 'متن تازهٔ قرارداد بارگذاری شد. آن را بخوان و دوباره تأیید کن.'
+        : 'قرارداد تأییدشده در دسترس نیست. پذیرشی ثبت نشد.');
     } catch {
       error('دریافت متن تازهٔ قرارداد انجام نشد. دوباره تلاش کن.');
     } finally {
@@ -139,7 +143,11 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
       setSupplierSession(current => current?.token === supplierSession.token ? { ...current, signedContractVersion: acceptedVersion } : current);
       success(`نسخهٔ ${toPersianDigits(acceptedVersion)} قرارداد تأیید و ثبت شد.`);
     } catch (cause: unknown) {
-      if (cause instanceof ApiError && cause.status === 409 && cause.body?.code === 'contract_version_changed') {
+      if (cause instanceof ApiError && cause.body?.code === 'contract_unavailable') {
+        setReviewedContract(null);
+        updateContracts({ supplierContractText: '' });
+        info('قرارداد تأییدشده در دسترس نیست. پذیرشی ثبت نشد.');
+      } else if (cause instanceof ApiError && cause.status === 409 && cause.body?.code === 'contract_version_changed') {
         setReviewedContract(null);
         setContractNeedsRefresh(true);
         await refreshContract();

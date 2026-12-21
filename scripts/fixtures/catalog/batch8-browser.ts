@@ -16,9 +16,10 @@ export function batch8Browser({
   inlineVazirmatn = false,
   entryPoint = 'scripts/fixtures/catalog/composed.provider.tsx',
   extraStyles = [] as string[],
-  extraWebp = [] as string[],
+  extraImages = [] as string[],
   motion = undefined as 'reduce' | 'no-preference' | undefined,
   secureOrigin = false,
+  paidSellerPlans = false,
 } = {}) {
   let browser: Browser;
   let server: ViteDevServer;
@@ -41,7 +42,9 @@ export function batch8Browser({
       format: 'iife',
       jsx: 'automatic',
       loader: { '.css': 'empty' },
-      define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{"VITE_USE_MOCK":"false"}' },
+      define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': JSON.stringify({
+        VITE_USE_MOCK: 'false', VITE_SHOW_PAID_SELLER_PLANS: String(paidSellerPlans),
+      }) },
     });
     server = await createServer({
       configFile: false,
@@ -64,14 +67,15 @@ export function batch8Browser({
     images = new Map(await Promise.all(['hero.webp', 'knitwear.webp', 'categories.webp'].map(async file =>
       [`/templates/fashion/${file}`, await readFile(`public/templates/fashion/${file}`)] as const)));
     images.set('/static/uploads/stores/fixture-upload.webp', images.get('/templates/fashion/hero.webp')!);
-    for (const path of extraWebp) images.set(path, await readFile(join('public', path)));
+    for (const path of extraImages) images.set(path, await readFile(join('public', path)));
     if (inlineVazirmatn) {
       // Geometry tests need the app font; the hermetic browser aborts asset requests.
-      const sources = new Set(styles.match(/(?:[^"'()\s]*\/)?Vazirmatn(?:\[wght\]|%5Bwght%5D)\.woff2/gi));
+      const sources = new Set(styles.match(/(?:[^"'()\s]*\/)?Vazirmatn(?:-NL)?(?:\[wght\]|%5Bwght%5D)\.woff2/gi));
       if (!sources.size) throw new Error('Missing Vazirmatn asset references in compiled fixture styles');
       for (const source of sources) {
         const file = decodeURIComponent(source.split('/').at(-1)!);
-        const font = await readFile(join('node_modules/vazirmatn/fonts/webfonts', file));
+        const variant = file.startsWith('Vazirmatn-NL') ? 'misc/Non-Latin' : '';
+        const font = await readFile(join('node_modules/vazirmatn', variant, 'fonts/webfonts', file));
         styles = styles.replaceAll(source, `data:font/woff2;base64,${font.toString('base64')}`);
       }
     }
@@ -107,7 +111,7 @@ export function batch8Browser({
         } else if (url.origin === origin && [editorialPath, bundledEditorialPath].includes(url.pathname)) {
           void request.respond({ status: 200, contentType: 'image/webp', body: editorialBanner });
         } else if (url.origin === origin && images.has(url.pathname)) {
-          void request.respond({ status: 200, contentType: 'image/webp', body: images.get(url.pathname) });
+          void request.respond({ status: 200, contentType: url.pathname.endsWith('.avif') ? 'image/avif' : 'image/webp', body: images.get(url.pathname) });
         } else if (url.protocol === 'data:') {
           void request.continue();
         } else {
@@ -156,7 +160,8 @@ export async function fillInput(page: Page, selector: string, value: string) {
   await page.$eval(selector, (node, text) => {
     const input = node as HTMLInputElement;
     input.focus();
-    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    const prototype = node instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setValue = Object.getOwnPropertyDescriptor(prototype, 'value')!.set!;
     setValue.call(input, text);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }, value);

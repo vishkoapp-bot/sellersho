@@ -52,6 +52,33 @@ test('failed callback history can be reloaded and long gateway references wrap o
     assert.equal(await page.$('#admin-main [role="alert"]'), null);
   }));
 
+test('super-admin can page, find a registration by business name and open its profile on mobile', { timeout: 60000 }, () =>
+  visit('/admin?admin=super&section=users', 320, async page => {
+    const section = '[aria-labelledby="admin-users-title"]';
+    const list = `${section} ul[aria-label="حساب‌های کاربری"]`;
+    await waitText(page, 'مینا کیان');
+    assert.match(await page.$eval(list, node => node.textContent ?? ''), /مشتری، دراپ‌شیپر/);
+    await clickText(page, 'نمایش بیشتر', `${section} button`);
+    await waitText(page, 'آوا رضایی');
+    assert.equal(await page.$$eval(`${list} li`, rows => rows.length), 2);
+    await fillInput(page, `${section} input[type="search"]`, 'شرکت کیان');
+    await page.waitForFunction(selector => document.querySelectorAll(`${selector} li`).length === 1 &&
+      document.querySelector(selector)?.textContent?.includes('آوا رضایی'), {}, list);
+    await page.click(`${list} button`);
+    await waitText(page, 'directory-fixture@example.invalid');
+    const dialog = 'dialog[aria-labelledby="admin-user-profile-title"]';
+    assert.match(await page.$eval(dialog, node => node.textContent ?? ''), /شرکت کیان.*نسخهٔ ثبت‌شدهٔ قرارداد۴.*قم/s);
+    assert.equal(await page.$eval(dialog, node => node.scrollWidth - node.clientWidth > 1), false);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(dialog, { hidden: true });
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent?.includes('آوا رضایی')), true);
+    await fillInput(page, `${section} input[type="search"]`, 'بدون نتیجه');
+    await waitText(page, 'حسابی با این جست‌وجو پیدا نشد.');
+    await clickText(page, 'پاک کردن فیلترها', `${section} button`);
+    await waitText(page, 'مینا کیان');
+    assert.equal(await hasOverflow(page), false);
+  }));
+
 test('warehouse capacity load can be retried and a failed update is reported as a failure', { timeout: 60000 }, () =>
   visit('/admin?admin=super&section=warehouses&fail-first', 320, async page => {
     await waitText(page, 'ظرفیت واقعی جایگاه‌ها');

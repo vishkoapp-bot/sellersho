@@ -208,6 +208,7 @@ const EMPTY_WISHLIST_IDS: string[] = [];
 const ProductContext = createContext<ProductContextType | undefined>(undefined);
 export const ProductProvider: React.FC<{ children: ReactNode; deferCatalog?: boolean }> = ({ children, deferCatalog = false }) => {
   const { customerUser, currentUser, authToken, isSessionReady } = useAuth();
+  const canSyncWishlist = Boolean(currentUser?.id && authToken && currentUser.capabilities?.includes('customer'));
   const wishlistOwner = currentUser && authToken ? JSON.stringify([currentUser.id, currentUser.storeId ?? null, authToken]) : 'guest';
   const wishlistOwnerRef = useRef(wishlistOwner);
   const [backendCatalogProducts, setBackendCatalogProducts] = useState<Product[]>([]);
@@ -349,7 +350,7 @@ export const ProductProvider: React.FC<{ children: ReactNode; deferCatalog?: boo
   // pass, so later store switches just hydrate. API failures leave
   // the local list untouched.
   useEffect(() => {
-    if (isMockMode() || !isSessionReady || !currentUser?.id || !authToken || wishlistCache.owner !== wishlistOwner) return;
+    if (isMockMode() || !isSessionReady || !canSyncWishlist || wishlistCache.owner !== wishlistOwner) return;
     const { storeId, storeSlug } = wishlistScope;
     let cancelled = false;
     const generation = tokenStore.getGeneration();
@@ -387,7 +388,7 @@ export const ProductProvider: React.FC<{ children: ReactNode; deferCatalog?: boo
     return () => {
       cancelled = true;
     };
-  }, [wishlistOwner, wishlistCache.owner, wishlistScope, isSessionReady]);
+  }, [wishlistOwner, wishlistCache.owner, wishlistScope, isSessionReady, canSyncWishlist]);
   const [productOriginalityOverrides, setProductOriginalityOverrides] = useState<Record<string, boolean>>(
     () => isMockMode() ? ({ 'prod-3': false } as Record<string, boolean>) : {}
   );
@@ -698,7 +699,7 @@ export const ProductProvider: React.FC<{ children: ReactNode; deferCatalog?: boo
     });
     // Write-through for logged-in customers: the optimistic local
     // apply stands even if the API call fails.
-    if (!isMockMode() && customerUser.isLoggedIn) {
+    if (!isMockMode() && customerUser.isLoggedIn && canSyncWishlist) {
       const call = adding
         ? wishlistApi.add(productId, targetSlug)
         : wishlistApi.remove(productId, targetSlug);

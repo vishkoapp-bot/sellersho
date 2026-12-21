@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -46,11 +46,14 @@ import { AdminOperationsTab } from './AdminOperationsTab';
 import { AdminSpncxTab } from './AdminSpncxTab';
 
 import { PanelWorkspace } from '../common/PanelWorkspace';
+import { RouteLoading } from '../common/RouteLoading';
 import { pushPanelLocation } from '../../utils/panelHistory';
 import { ErrorBoundary } from '../ErrorBoundary';
 import {
   adminDefaultSection, adminNavigationFor, adminSectionAllowed, adminSectionHref, findAdminSection, requestedAdminSection,
 } from './AdminNavigation';
+
+const AdminUsersTab = lazy(() => import('./AdminUsersTab').then(module => ({ default: module.AdminUsersTab })));
 
 interface AdminOverviewAlert {
   id: string;
@@ -144,6 +147,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
     'referral-network': () => <AdminReferralNetworkTab />,
     'jobs-queue': () => <AdminJobsQueueTab />,
     'sms': () => <AdminSmsTab />,
+    'users': () => <Suspense fallback={<RouteLoading label="در حال باز کردن فهرست کاربران…" compact />}><AdminUsersTab /></Suspense>,
     'finance-overview': () => <FinanceOverviewTab onNavigateTab={navigate} />,
     'finance-reconciliation': () => <FinanceReconciliationTab onNavigateTab={navigate} />,
     'finance-payouts': () => <FinancePayoutsTab />,

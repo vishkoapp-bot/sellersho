@@ -55,10 +55,7 @@ func (s *Seeder) SeedBootstrap(ctx context.Context) error {
 			referral_commission_percent = EXCLUDED.referral_commission_percent,
 			referral_is_enabled = EXCLUDED.referral_is_enabled,
 			referral_subject_to_delivery_lock = EXCLUDED.referral_subject_to_delivery_lock,
-			seller_contract_version = EXCLUDED.seller_contract_version,
-			seller_contract_text = EXCLUDED.seller_contract_text,
-			supplier_contract_version = EXCLUDED.supplier_contract_version,
-			supplier_contract_text = EXCLUDED.supplier_contract_text,
+			-- Preserve existing revisions and the approval tied to their exact text.
 			updated_at = NOW()
 	`
 	if _, err := tx.ExecContext(ctx, querySettings,

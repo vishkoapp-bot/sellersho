@@ -286,6 +286,8 @@ func tapinTestSetup(t *testing.T) *tapinRepos {
 			referral_commission_percent numeric(5,2) NOT NULL DEFAULT 2.00,
 			referral_is_enabled boolean NOT NULL DEFAULT true,
 			referral_subject_to_delivery_lock boolean NOT NULL DEFAULT true,
+			seller_contract_approval_digest text,
+			supplier_contract_approval_digest text,
 			seller_contract_text text NOT NULL DEFAULT ''::text,
 			seller_contract_version integer NOT NULL DEFAULT 2,
 			storage_fee_enabled boolean NOT NULL DEFAULT false,

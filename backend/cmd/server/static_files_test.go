@@ -10,6 +10,39 @@ import (
 	"time"
 )
 
+func TestCatalogDisplayImagesAreOptIn(t *testing.T) {
+	dir := t.TempDir()
+	for file, body := range map[string]string{
+		"uploads/products/available.jpg":             "original photo",
+		"uploads/products/unprocessed.jpg":           "unprocessed photo",
+		"uploads/banners/available.jpg":              "original banner",
+		"uploads/catalog-display/available.jpg.webp": "gray catalog photo",
+	} {
+		target := filepath.Join(dir, filepath.FromSlash(file))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := http.StripPrefix("/static/", withCatalogDisplayImages(dir, withStaticETag(dir, http.FileServer(http.Dir(dir)))))
+	cases := []struct{ path, body, contentType string }{
+		{"/uploads/products/available.jpg?display=gray", "gray catalog photo", "image/webp"},
+		{"/uploads/products/available.jpg", "original photo", "image/jpeg"},
+		{"/uploads/products/unprocessed.jpg?display=gray", "unprocessed photo", "image/jpeg"},
+		{"/uploads/banners/available.jpg?display=gray", "original banner", "image/jpeg"},
+	}
+	for _, entry := range cases {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/static"+entry.path, nil))
+		if w.Code != http.StatusOK || w.Body.String() != entry.body ||
+			w.Header().Get("Content-Type") != entry.contentType || w.Header().Get("ETag") == "" {
+			t.Fatalf("%s returned %d %q %q", entry.path, w.Code, w.Body.String(), w.Header().Get("Content-Type"))
+		}
+	}
+}
+
 // TestEDGE01StaticETag (EDGE-01 step 6 follow-up): /static/ files
 // carry a strong ETag and answer If-None-Match with 304; missing
 // files 404 without an ETag; replacing a file changes its ETag.

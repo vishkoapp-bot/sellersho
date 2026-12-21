@@ -52,8 +52,8 @@ export const DealProductCard: React.FC<DealProductCardProps> = ({ product }) => 
       data-testid="product-item"
       className="central-deal-card relative w-full min-h-[172px] lg:min-h-[200px] shrink-0 self-center bg-white rounded-[12px] border border-[#e2e5ee] overflow-hidden hover:shadow-md transition-shadow duration-200 flex cursor-pointer select-none group"
     >
-      <div className="product-card-media relative w-[min(112px,32%)] lg:w-[160px] xl:w-[180px] shrink-0 bg-[#f8fafc] overflow-hidden flex items-center justify-center">
-        <FallbackImage srcs={[product.image, ...(product.images ?? [])]} alt="" width={240} height={240}
+      <div className="product-card-media product-media-surface relative w-[min(112px,32%)] lg:w-[160px] xl:w-[180px] shrink-0 overflow-hidden flex items-center justify-center">
+        <FallbackImage productMedia srcs={[product.image, ...(product.images ?? [])]} alt="" width={240} height={240}
           className="absolute inset-0 w-full h-full object-cover motion-safe:group-hover:scale-105 transition-transform duration-300"
           loading="lazy" decoding="async" fallback={<Package className="size-10 text-slate-400" strokeWidth={1.5} aria-hidden="true" />} />
       </div>

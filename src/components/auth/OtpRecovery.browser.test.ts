@@ -80,7 +80,13 @@ for (const [url, phone] of roles) {
       const input = 'input[autocomplete="one-time-code"]';
       const resend = 'button[aria-label="ارسال مجدد کد"]';
       await fillInput(page, phone, '۰۹۱۲۰۰۰۰۰۰۰');
-      await page.click('form:has(input[type="tel"]) button[type="submit"]');
+      // The campaign also has a guide request with a phone field. Only
+      // submit the login form that owns the field filled above.
+      const loginForm = phone.startsWith('[role="dialog"]')
+        ? '[role="dialog"] form:has(input[type="tel"])'
+        : 'form:has(' + phone + ')';
+      assert.equal((await page.$$(loginForm)).length, 1);
+      await page.click(loginForm + ' button[type="submit"]');
       await page.waitForSelector(input + ':enabled', { visible: true, timeout: 5000 });
       await waitText(page, 'اگر پیامک را دریافت کرده‌اید، همان کد را وارد کنید.');
       assert.equal(await page.$(resend + ':enabled'), null);

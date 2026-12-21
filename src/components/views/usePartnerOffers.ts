@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../services/apiClient';
+import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
 
 type Plan = {
   id: string;
@@ -37,7 +38,7 @@ export function usePartnerOffers(inWizard: boolean) {
       apiRequest<{ success: boolean; settings?: {
         trialCatalogQuota: number; referralIsEnabled: boolean; referralCommissionPercent: number;
       } }>('/marketing-settings', options),
-      apiRequest<Plan[]>('/subscription-plans', options),
+      showPaidSellerPlans ? apiRequest<Plan[]>('/subscription-plans', options) : Promise.resolve([]),
     ]).then(([rules, plans]) => {
       if (controller.signal.aborted) return;
       const settings = rules.status === 'fulfilled' && rules.value?.success ? rules.value.settings : null;

@@ -40,7 +40,7 @@ const PreviewSessions: React.FC = () => {
 };
 
 const RealPanel: React.FC<{ panel: Exclude<PanelKey, 'overview'> }> = ({ panel }) => {
-  if (panel === 'dropshipper') return <SellerDashboardView onBackToCustomerSite={() => {}} onOpenStorefront={() => {}} />;
+  if (panel === 'dropshipper') return <SellerDashboardView onBackToCustomerSite={() => {}} />;
   if (panel === 'supplier') return <SupplierDashboardView onBackToCustomerSite={() => {}} />;
   if (panel === 'warehouse') return <WarehouseDashboardView onBackToCustomerSite={() => {}} />;
   return <AdminDashboardView onBackToCustomerSite={() => {}} />;

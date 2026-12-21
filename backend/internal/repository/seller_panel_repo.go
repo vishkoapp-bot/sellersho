@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"regexp"
 	"strings"
@@ -196,7 +197,21 @@ func (r *StoreRepository) SaveStoreProducts(ctx context.Context, ownerID, slug s
  SELECT $1,id,ord-1 FROM unnest($2::varchar[]) WITH ORDINALITY AS picked(id,ord)`, store.ID, pq.Array(ids)); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	// store_products is replaced on every save and has no timestamp. Keep the
+	// first committed listing even after removal. Attribution failures must
+	// never roll back or report a failed assortment update.
+	if len(ids) != 0 {
+		measurement, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+		defer cancel()
+		if _, err := r.db.ExecContext(measurement, `UPDATE partner_campaign_attributions SET first_product_added_at=now()
+			WHERE user_id=$1 AND role='seller' AND campaign_id=1 AND first_product_added_at IS NULL`, ownerID); err != nil {
+			slog.Warn("partner first listing attribution unavailable")
+		}
+	}
+	return nil
 }
 
 // parseSignedContractVersion extracts the seller contract version
@@ -302,7 +317,11 @@ func (r *StoreRepository) SaveStoreSettings(ctx context.Context, ownerID, slug s
 		if err := requireCurrentSellerContract(ctx, tx, signedVersion); err != nil {
 			return err
 		}
-		updateQuery = `UPDATE stores SET panel_config=panel_config || $1::jsonb, tagline=COALESCE($1::jsonb->>'tagline',tagline), description=COALESCE($1::jsonb->>'shortDescription',description), addon_section_title=COALESCE($1::jsonb->>'addonSectionTitle',addon_section_title), signed_contract_version=$4, updated_at=NOW() WHERE id=$2 AND owner_user_id=$3`
+		// Preserve a later signature even after a rollback of platform settings.
+		if store.SignedContractVersion > signedVersion {
+			return ErrSellerContractVersionChanged
+		}
+		updateQuery = `UPDATE stores SET panel_config=panel_config || $1::jsonb, tagline=COALESCE($1::jsonb->>'tagline',tagline), description=COALESCE($1::jsonb->>'shortDescription',description), addon_section_title=COALESCE($1::jsonb->>'addonSectionTitle',addon_section_title), signed_contract_version=$4, updated_at=NOW() WHERE id=$2 AND owner_user_id=$3 AND signed_contract_version <= $4`
 		updateArgs = append(updateArgs, signedVersion)
 	}
 	if profileNiches != nil {

@@ -28,6 +28,25 @@ window.fetch = async (input, options) => {
   const attempt = (attempts.get(pathname) ?? 0) + 1;
   attempts.set(pathname, attempt);
   const failure = (error: string) => Response.json({ error }, { status: 503 });
+  if (pathname === '/api/v1/admin/user-directory' && options?.method === 'POST') {
+    const { search, role, status } = JSON.parse(String(options.body));
+    const createdAt = '2026-11-22T00:00:00Z';
+    const seller = { id: 'seller', fullName: 'مینا کیان', mobile: '09010000001', role: 'customer', isActive: true, createdAt, capabilities: ['customer', 'seller'] };
+    const supplier = { id: 'supplier', fullName: 'آوا رضایی', mobile: '09010000002', role: 'supplier', isActive: false, createdAt, capabilities: ['supplier'] };
+    if (search && search !== 'شرکت کیان') return Response.json({ items: [], total: 0 });
+    if (role === 'supplier' || status === 'inactive' || search) return Response.json({ items: [supplier], total: 1 });
+    if (searchParams.get('cursor') === 'fixture-cursor') return Response.json({ items: [supplier] });
+    return Response.json({ items: [seller], total: 2, nextCursor: 'fixture-cursor' });
+  }
+  if (pathname === '/api/v1/admin/user-directory/supplier') {
+    const createdAt = '2026-11-22T00:00:00Z';
+    return Response.json({
+      id: 'supplier', fullName: 'آوا رضایی', mobile: '09010000002', role: 'supplier', isActive: false,
+      createdAt, capabilities: ['supplier'], username: '', email: 'directory-fixture@example.invalid', stores: [],
+      memberships: [{ capability: 'supplier', status: 'active', source: 'supplier_registration', grantedAt: createdAt }],
+      suppliers: [{ name: 'شرکت کیان', city: 'قم', createdAt, status: 'suspended', contractVersion: 4 }],
+    });
+  }
   if (params.has('seed-banners') && pathname === '/api/v1/admin/banners/upload-image') {
     if (!(options?.body instanceof FormData) || !options.body.get('image')) return failure('تصویر دریافت نشد');
     return Response.json({ success: true, imageUrl: '/storefront/campaigns/selersho-editorial-digital-v1.webp' });

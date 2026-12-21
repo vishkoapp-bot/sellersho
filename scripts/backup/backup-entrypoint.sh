@@ -381,7 +381,11 @@ cmd_run() {
 
   # 2) Uploads.
   [ -d "$BAK_ROOT/static/uploads" ] || fail "uploads dir missing: $BAK_ROOT/static/uploads"
-  tar -czf "$WORK/uploads.tar.gz" -C "$BAK_ROOT" static/uploads \
+  local upload_paths=(static/uploads)
+  if [ -d "$BAK_ROOT/catalog-originals/originals" ]; then
+    upload_paths+=(catalog-originals/originals)
+  fi
+  tar --exclude='catalog-originals/originals/.upload-*' -czf "$WORK/uploads.tar.gz" -C "$BAK_ROOT" "${upload_paths[@]}" \
     || fail "uploads tar failed"
   ARTIFACTS+=(uploads.tar.gz)
 

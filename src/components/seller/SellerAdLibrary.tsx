@@ -6,7 +6,7 @@ import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { storeApi } from '../../services/storeApi';
 import { buildAdBannerLink } from '../../utils/attributionTokens';
-import { hasCategoryTopic } from '../../data/sellerTopics';
+import { topicSelectionNeedsCategories } from '../../data/sellerTopics';
 import { useSellerTopics } from './useSellerTopics';
 import { cardPriceVariantOf } from '../../utils/cardPrice';
 
@@ -28,7 +28,7 @@ const escapeHtml = (value: string) => value.replace(/[&<>\"']/g, (char) => ({ '&
 export const SellerAdLibrary: React.FC = () => {
   const { currentStore, products, niches, formatPrice, toPersianDigits } = useStore();
   const { success, error } = useToast();
-  const { topics } = useSellerTopics(niches, hasCategoryTopic(currentStore.selectedNicheIds));
+  const { topics } = useSellerTopics(niches, topicSelectionNeedsCategories(currentStore.selectedNicheIds, niches));
   const ownNiches = useMemo(() => {
     if (currentStore.selectedNicheIds?.length) return currentStore.selectedNicheIds;
     const mapped = (currentStore.activeCategories ?? []).flatMap(category => topics.productIds({ category }));

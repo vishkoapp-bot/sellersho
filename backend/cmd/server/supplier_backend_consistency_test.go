@@ -111,16 +111,12 @@ func TestSupplierContractAcceptanceRequiresDisplayedVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	version, err := repo.GetSupplierContractVersion(ctx)
+	version, _, err := repo.GetSupplierContractStatus(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`UPDATE platform_settings SET supplier_contract_version=$1 WHERE id=1`, version+1); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = db.Exec(`UPDATE platform_settings SET supplier_contract_version=$1 WHERE id=1`, version)
-	})
+	defer restoreContractsAfterTest(t, db)()
+	setReviewedContractFixture(t, db, "supplier", version+1)
 	handlers := NewSupplierHandlers(repo, nil, false)
 	call := func(handler http.HandlerFunc, body string, want int) map[string]any {
 		t.Helper()

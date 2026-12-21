@@ -33,13 +33,15 @@ export function Comparison() {
   </details>;
 }
 
+export const supplierReach = 'محصولت رو یک‌بار ثبت کن. با انتخاب فروشنده‌ها، می‌تونه هم‌زمان توی هزاران فروشگاه اینترنتی دیده بشه.';
+
 export function SupplyInvite() {
   const {search} = useCampaign();
   return <section className="supply-invite" id="supply" aria-labelledby="invite-title">
     <div className="partner-wrap">
       <div>
         <h2 id="invite-title">خودت محصول داری؟</h2>
-        <p>کالات رو به فروشنده‌های سلرشو معرفی کن. قیمت عمده و موجودی دست خودته.</p>
+        <p>{supplierReach}</p>
         <div className="invite-actions">
           <Start role="supplier" at="supplier_intro">درخواست همکاری</Start>
           <a className="partner-link" href={partnerLink('/become-supplier#terms',search)}>شرایط همکاری</a>

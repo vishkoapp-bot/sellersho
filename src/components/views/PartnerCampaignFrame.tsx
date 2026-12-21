@@ -8,7 +8,7 @@ import { observeSections, record } from './campaign/acquisition';
 import { CampaignContext, CampaignHeader, CloseCampaign, Start, useCampaign } from './campaign/CampaignNav';
 import { campaignVariant, heroVariants, supplierAction, type CampaignPage, type PartnerRole } from './campaign/campaignModel';
 import { CampaignPricing } from './campaign/CampaignPricing';
-import { Comparison, Operations, SupplierTerms, SupplyInvite } from './campaign/Operations';
+import { Comparison, Operations, SupplierTerms, SupplyInvite, supplierReach } from './campaign/Operations';
 import { PartnerQuestions } from './campaign/PartnerQuestions';
 import { GuideRequest } from './campaign/GuideRequest';
 import { PanelTour } from './campaign/PanelTour';
@@ -24,7 +24,7 @@ function Hero() {
     <div className="partner-wrap partner-hero">
       <div className="partner-copy">
         <h1>{headline.map((line,i)=><React.Fragment key={line}>{i!==0 && ' '}<span>{line}</span></React.Fragment>)}</h1>
-        <p>{supplier ? 'یک‌بار ثبت کن تا فروشنده‌های سلرشو بتونن محصولت رو در ویترین خودشون بذارن.' :
+        <p>{supplier ? supplierReach :
           <><span>کالا رو انتخاب کن و سودت رو تعیین کن.</span>{' '}
             <span>ارسال با تأمین‌کننده یا انبار سلرشو.</span></>}</p>
         <div className="partner-actions">

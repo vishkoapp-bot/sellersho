@@ -106,6 +106,10 @@ test('social previews describe each recruitment path and never rewrite the neutr
       assert.ok(body.includes('data-partner-entry'));
       assert.ok(body.includes(path === 'become-seller' ? 'href="#start"' : 'href="#supplier-form"'));
     }
+    if (path === 'join' || path === 'become-supplier') {
+      const area = path === 'join' ? body.split('id="supply"')[1] : body.split('class="partner-copy"')[1];
+      assert.match(area.split('</section>')[0], /یک‌بار ثبت کن.*با انتخاب فروشنده‌ها.*هم‌زمان.*هزاران فروشگاه اینترنتی/);
+    }
     if (path === 'become-seller') {
       assert.ok(body.includes('id="seller-route"'));
       assert.ok(body.indexOf('id="catalog"') < body.indexOf('id="profit"'));

@@ -33,7 +33,7 @@ export function Comparison() {
   </details>;
 }
 
-export const supplierReach = 'محصولت رو یک‌بار ثبت کن. با انتخاب فروشنده‌ها، می‌تونه هم‌زمان توی هزاران فروشگاه اینترنتی دیده بشه.';
+export const supplierReach = 'محصولت رو یک‌بار ثبت کن. بعد از تأیید، فروشنده‌های سلرشو می‌تونن اون رو هم‌زمان توی ویترین خودشون عرضه کنن.';
 
 export function SupplyInvite() {
   const {search} = useCampaign();

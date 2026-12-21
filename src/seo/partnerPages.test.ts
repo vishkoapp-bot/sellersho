@@ -108,7 +108,9 @@ test('social previews describe each recruitment path and never rewrite the neutr
     }
     if (path === 'join' || path === 'become-supplier') {
       const area = path === 'join' ? body.split('id="supply"')[1] : body.split('class="partner-copy"')[1];
-      assert.match(area.split('</section>')[0], /یک‌بار ثبت کن.*با انتخاب فروشنده‌ها.*هم‌زمان.*هزاران فروشگاه اینترنتی/);
+      const supplierCopy = area.split('</section>')[0];
+      assert.match(supplierCopy, /یک‌بار ثبت کن.*فروشنده‌ها.*ویترین/);
+      assert.doesNotMatch(supplierCopy, /هزاران فروشگاه/);
     }
     if (path === 'become-seller') {
       assert.ok(body.includes('id="seller-route"'));

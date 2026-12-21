@@ -25,7 +25,7 @@ import (
 // but their content can change in place, so modtime+size changes
 // whenever the file is replaced, and the short nginx Cache-Control
 // (public, max-age=3600, must-revalidate) still bounds staleness.
-// No Cache-Control is set here — nginx owns that header.
+// nginx sets the default Cache-Control for completed static assets.
 func staticFileHandler() http.Handler {
 	const dir = "./static"
 	files := withStaticETag(dir, http.FileServer(http.Dir(dir)))
@@ -49,6 +49,8 @@ func withCatalogDisplayImages(dir string, next http.Handler) http.Handler {
 					next.ServeHTTP(w, displayRequest)
 					return
 				}
+				// Don't cache a temporary original as the gray representation.
+				w.Header().Set("Cache-Control", "no-store")
 			}
 		}
 		next.ServeHTTP(w, r)

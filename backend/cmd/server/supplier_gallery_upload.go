@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 
 	"github.com/drup/platform/internal/repository"
 )
@@ -54,23 +52,23 @@ func (h *SupplierHandlers) uploadSupplierGallery(w http.ResponseWriter, r *http.
 		}
 		return
 	}
-	paths := make([]string, 0, len(files))
+	names := make([]string, 0, len(files))
 	urls := make([]string, 0, len(files))
 	keepFiles := false
 	defer func() {
 		if !keepFiles {
-			for _, path := range paths {
-				_ = os.Remove(path)
+			for _, name := range names {
+				removeCatalogPhoto(uploadDir, name)
 			}
 		}
 	}()
-	for _, data := range encoded {
-		name, err := storeWebP(uploadDir, "", data)
+	for i, data := range encoded {
+		name, err := storeCatalogPhoto(uploadDir, data, files[i])
 		if err != nil {
 			writeInternalError(w, err)
 			return
 		}
-		paths = append(paths, filepath.Join(uploadDir, name))
+		names = append(names, name)
 		urls = append(urls, "/static/uploads/products/"+name)
 	}
 

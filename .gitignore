@@ -41,6 +41,8 @@ backend/coverage/
 backend/coverage.out
 
 backend/vendor/
+backend/catalog-originals/
+backend/catalogphoto/__pycache__/
 
 
 

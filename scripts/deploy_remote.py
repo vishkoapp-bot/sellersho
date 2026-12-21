@@ -53,6 +53,26 @@ def inspect(name):
     return json.loads(run('docker', 'inspect', name, capture=True))[0]
 
 
+def catalog_photo_worker(stage, revision, *args, build=False):
+    config = stage / 'backend/catalogphoto/compose.yml'
+    if not config.is_file():
+        return
+    private = root / 'catalog-originals'
+    private.mkdir(mode=0o700, exist_ok=True)
+    (private / 'pending').mkdir(mode=0o700, exist_ok=True)
+    image = f'sellersho-catalog-photos:{revision}'
+    if build:
+        run('docker', 'build', '-t', image, str(config.parent))
+        return
+    env = {
+        **os.environ,
+        'CATALOG_PHOTO_ROOT': str(private),
+        'CATALOG_UPLOADS': str(root / 'static/uploads'),
+        'CATALOG_PHOTO_IMAGE': image,
+    }
+    run('docker', 'compose', '-p', 'drup-catalog-photos', '-f', str(config), *args, env=env)
+
+
 def configured_primary_host(runtime_env):
     """Return the primary public host for this deployment.
 
@@ -1271,6 +1291,7 @@ def deploy_observability():
           f'alert rules loaded: {rules_loaded}', flush=True)
 
 
+photo_worker_changed = False
 try:
     # OBS-01 deploy-fix round 2 (critic B-1): ship the metrics-ports
     # file from the release to root BEFORE any `compose config`
@@ -1355,6 +1376,7 @@ try:
     # require_edge=False.)
     assert_merged_config(compose('config', '--format', 'json', capture=True),
                          require_edge=ssl, require_collectors=False)
+    catalog_photo_worker(release, commit, build=True)
     # MIG-02 step 3b — pre-deploy applied-set snapshot (version +
     # checksum, exactly what the rollback/forward-repair path needs to
     # know which rows this deploy added). Written before `migrate`
@@ -1526,6 +1548,8 @@ try:
     # always-rolled-back transaction (no real orders are created).
     run_write_probe(release, 'current')
     deploy_observability()
+    photo_worker_changed = (release / 'backend/catalogphoto/compose.yml').is_file()
+    catalog_photo_worker(release, commit, 'up', '-d', '--no-build', '--wait', '--wait-timeout', '45', 'worker')
     (root / '.deployed-commit').write_text(commit + '\n')
     # MIG-02 step 2 — terminal record: deployed. The ledger entry is
     # the audit trail the next rollback reads.
@@ -1638,6 +1662,7 @@ except Exception as deploy_error:
             health()
             verify_release_version(root / 'dist/contract.json', manifest)
             run_write_probe(release, 'current')
+            catalog_photo_worker(release, commit, 'up', '-d', '--no-build', '--wait', '--wait-timeout', '45', 'worker')
             rollback_point['status'] = 'forward-repaired'
             rollback_point['restoredCommit'] = None
             rollback_point['observabilityReverified'] = False
@@ -1720,6 +1745,11 @@ except Exception as deploy_error:
             run(*cmd, 'up', '-d', '--no-deps', '--force-recreate', 'backend', 'frontend')
             if previous_edge:
                 run(*cmd, 'up', '-d', '--no-deps', '--force-recreate', 'edge')
+            if photo_worker_changed:
+                if (old_release / 'backend/catalogphoto/compose.yml').is_file():
+                    catalog_photo_worker(old_release, old_commit, 'up', '-d', '--no-build', '--wait', '--wait-timeout', '45', 'worker')
+                else:
+                    catalog_photo_worker(release, commit, 'rm', '-s', '-f', 'worker')
             health()
             # MIG-02 step 4 (D-3) — the probe runs against the
             # rolled-back binary too: /api/health passing does not

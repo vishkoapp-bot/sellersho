@@ -97,7 +97,12 @@ func handleImageUpload(w http.ResponseWriter, r *http.Request, uploadDir, collec
 		writeUploadError(w, err)
 		return
 	}
-	name, err := storeWebP(uploadDir, prefix, data)
+	var name string
+	if collection == "products" {
+		name, err = storeCatalogPhoto(uploadDir, data, files[0])
+	} else {
+		name, err = storeWebP(uploadDir, prefix, data)
+	}
 	if err != nil {
 		writeInternalError(w, err)
 		return

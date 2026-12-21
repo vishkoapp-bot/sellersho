@@ -52,8 +52,8 @@ export const CartItemList: React.FC<{ onBrowse: () => void }> = ({ onBrowse }) =
               const linePricing = computeCartPricing([item]);
               return (
                 <li key={key} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 px-3 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center sm:gap-4 sm:px-4">
-                  <div className="grid size-16 place-items-center overflow-hidden rounded-xl bg-[var(--checkout-bg)] text-[var(--checkout-muted)] sm:size-20">
-                    <FallbackImage srcs={[item.product.image]} alt="" width={80} height={80} loading="lazy"
+                  <div className="product-media-surface grid size-16 place-items-center overflow-hidden rounded-xl text-[var(--checkout-muted)] sm:size-20">
+                    <FallbackImage productMedia srcs={[item.product.image]} alt="" width={80} height={80} loading="lazy"
                       className="size-full object-contain"
                       fallback={<Package className="size-6" aria-hidden="true" />} />
                   </div>

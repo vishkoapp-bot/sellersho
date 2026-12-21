@@ -65,7 +65,8 @@ export function StorefrontHero({ store, config, products, aside }: {
       </div>
       {media.length > 0 && <div className="showcase-hero-media" data-count={media.length}>
         <StorefrontLink to={image ? slide?.link : undefined} label={title} className="block min-h-0 min-w-0">
-          {media.map((src, position) => <FallbackImage key={src} srcs={[src]} alt="" width={720} height={540}
+          {media.map((src, position) => <FallbackImage key={src} productMedia={!image} srcs={[src]} alt="" width={720} height={540}
+            className={image ? undefined : 'product-media-surface'}
             fetchPriority={position === 0 ? 'high' : 'auto'} loading={position === 0 ? 'eager' : 'lazy'} fallback={null} />)}
         </StorefrontLink>
       </div>}

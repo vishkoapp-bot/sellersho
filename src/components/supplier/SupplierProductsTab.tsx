@@ -377,7 +377,7 @@ export const SupplierProductsTab: React.FC<{
                     <img
                       src={product.imageUrl}
                       alt="" width={48} height={48} loading="lazy"
-                      className="w-12 h-12 rounded-xl object-contain bg-slate-50 border border-slate-100 p-1 shrink-0"
+                      className="product-media-surface w-12 h-12 rounded-xl object-contain border border-slate-100 p-1 shrink-0"
                     />
                   ) : (
                     <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center shrink-0" aria-label={product.title}>

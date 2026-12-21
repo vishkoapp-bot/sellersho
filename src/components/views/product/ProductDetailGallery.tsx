@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ZoomIn, X, Package, ChevronLeft, ChevronRight } from 'lucide-react';
 import { toPersianDigits } from '../../../utils/formatters';
+import { productDisplayImage } from '../../../utils/productImage';
 import { SaleCountdown } from '../../common/SaleCountdown';
 import { FallbackImage } from '../../common/FallbackImage';
 import { CampaignDiscountBadge } from '../../common/CampaignDiscountBadge';
@@ -89,16 +90,15 @@ export const ProductDetailGallery: React.FC<Props> = ({
 
   // Imageless products get a designed empty state, not the giant
   // aspect-square frame: a short surface panel with a small centred
-  // «بدون تصویر» treatment (tile surface in fashion, slate in the
-  // central design). With an image the frame is the usual square.
+  // «بدون تصویر» treatment. With an image the frame is the usual square.
   const hasImage = mainSrcs.length > 0;
   const frameClass = !hasImage
     ? fashion
-      ? 'relative w-full h-44 lg:h-64 bg-[#f2f2f2] rounded-none border border-[#e5e0d8] flex flex-col items-center justify-center gap-2 overflow-hidden'
-      : 'relative w-full h-44 lg:h-64 bg-slate-50 rounded-3xl border border-slate-200/90 flex flex-col items-center justify-center gap-2 overflow-hidden shadow-xs'
+      ? 'relative w-full h-44 lg:h-64 rounded-none border border-[#e5e0d8] flex flex-col items-center justify-center gap-2 overflow-hidden'
+      : 'relative w-full h-44 lg:h-64 rounded-3xl border border-slate-200/90 flex flex-col items-center justify-center gap-2 overflow-hidden shadow-xs'
     : fashion
-      ? 'relative w-full aspect-square xl:max-h-[560px] 2xl:max-h-[620px] bg-[#eee6dc] rounded-xl border border-[#ded4c8] flex items-center justify-center overflow-hidden group'
-      : 'relative w-full aspect-square xl:max-h-[560px] 2xl:max-h-[620px] bg-white rounded-3xl border border-slate-200/90 flex items-center justify-center overflow-hidden shadow-xs group';
+      ? 'relative w-full aspect-square xl:max-h-[560px] 2xl:max-h-[620px] rounded-xl border border-[#ded4c8] flex items-center justify-center overflow-hidden group'
+      : 'relative w-full aspect-square xl:max-h-[560px] 2xl:max-h-[620px] rounded-3xl border border-slate-200/90 flex items-center justify-center overflow-hidden shadow-xs group';
 
   const swipeHandlers = {
     onTouchStart: (event: React.TouchEvent) => {
@@ -123,7 +123,7 @@ export const ProductDetailGallery: React.FC<Props> = ({
   return (
     <div className={central ? 'central-pdp-gallery-card' : fashion ? 'p-3.5 bg-[#faf8f5] border-b border-[#e5e0d8] lg:sticky lg:top-24' : 'p-3.5 bg-slate-50/70 border-b border-slate-100 lg:sticky lg:top-24'}>
       {/* Main Image Frame */}
-      <div className={`${frameClass}${central ? ' central-pdp-gallery-frame' : ''}`} {...swipeHandlers}>
+      <div className={`product-media-surface ${frameClass}${central ? ' central-pdp-gallery-frame' : ''}`} {...swipeHandlers}>
 
         {/* Zoom Button */}
         {hasImage && !mainImageFailed && (
@@ -169,6 +169,7 @@ export const ProductDetailGallery: React.FC<Props> = ({
         )}
 
         <FallbackImage
+          productMedia
           srcs={mainSrcs}
           alt={title}
           className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 motion-safe:group-hover:scale-105 cursor-zoom-in"
@@ -209,18 +210,18 @@ export const ProductDetailGallery: React.FC<Props> = ({
               aria-label={`تصویر ${toPersianDigits(idx + 1)}`}
               aria-pressed={selectedImg === im}
               onClick={() => setSelectedImg(im)}
-              className={`relative w-12 h-12 lg:w-16 lg:h-16 ${fashion ? 'rounded-none' : 'rounded-2xl'} bg-white border overflow-hidden shrink-0 transition-all ${
+              className={`product-media-surface relative w-12 h-12 lg:w-16 lg:h-16 ${fashion ? 'rounded-none' : 'rounded-2xl'} border overflow-hidden shrink-0 transition-all ${
                 selectedImg === im
                   ? fashion
                     ? 'border-[#1c1c1a] ring-1 ring-[#1c1c1a] scale-105'
                     : 'border-brand-deep ring-2 ring-brand-border shadow-xs scale-105'
                   : fashion
-                    ? 'border-[#e5e0d8] opacity-70 hover:opacity-100'
-                    : 'border-slate-200 opacity-70 hover:opacity-100'
+                    ? 'border-[#e5e0d8] hover:border-[#1c1c1a]'
+                    : 'border-slate-200 hover:border-brand-deep'
               }`}
             >
             <Package aria-hidden="true" className="absolute inset-0 m-auto w-5 h-5 text-slate-300" strokeWidth={1.5} />
-            <img src={im} alt="" loading="lazy" decoding="async" className="relative w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+            <img src={productDisplayImage(im)} alt="" loading="lazy" decoding="async" className="relative w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
             </button>
           ))}
         </div>
@@ -256,10 +257,11 @@ export const ProductDetailGallery: React.FC<Props> = ({
           <div className="flex-1 relative flex items-center justify-center p-4">
             {hasImage && (
               <FallbackImage
+                productMedia
                 srcs={mainSrcs}
                 alt={title}
                 loading="eager"
-                className={fashion ? 'max-h-[75vh] max-w-full object-contain rounded-none' : 'max-h-[75vh] max-w-full object-contain rounded-2xl'}
+                className={`product-media-surface max-h-[75vh] max-w-full object-contain ${fashion ? 'rounded-none' : 'rounded-2xl'}`}
                 fallback={
                   <div className="flex flex-col items-center justify-center gap-2 text-white/70">
                     <Package aria-hidden="true" className="w-8 h-8" strokeWidth={1.5} />
@@ -304,16 +306,16 @@ export const ProductDetailGallery: React.FC<Props> = ({
                   aria-label={`تصویر ${toPersianDigits(idx + 1)}`}
                   aria-pressed={selectedImg === im}
                   onClick={() => setSelectedImg(im)}
-                  className={`relative w-12 h-12 ${fashion ? 'rounded-none' : 'rounded-xl'} border overflow-hidden shrink-0 ${
+                  className={`product-media-surface relative w-12 h-12 ${fashion ? 'rounded-none' : 'rounded-xl'} border overflow-hidden shrink-0 ${
                     selectedImg === im
                       ? fashion
                         ? 'border-white ring-2 ring-white'
                         : 'border-brand ring-2 ring-brand'
-                      : 'border-white/30 opacity-60'
+                      : 'border-white/30 hover:border-white'
                   }`}
                 >
                   <Package aria-hidden="true" className="absolute inset-0 m-auto w-5 h-5 text-white/50" strokeWidth={1.5} />
-                  <img src={im} alt="" loading="lazy" decoding="async" className="relative w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+                  <img src={productDisplayImage(im)} alt="" loading="lazy" decoding="async" className="relative w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                 </button>
               ))}
             </div>

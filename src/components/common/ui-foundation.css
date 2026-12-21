@@ -9,11 +9,14 @@
   --ui-paper: #fff;
   --ui-canvas: #f8f6ef;
   --ui-tint: #edf2e9;
+  --ui-product-media: #f2f2f2;
   --ui-focus: #98601c;
   --ui-control-radius: 8px;
   --ui-surface-radius: 12px;
   --ui-touch: 44px;
 }
+
+.product-media-surface { background-color: var(--ui-product-media); }
 
 .panel-workspace, .panel-dialog-theme, .workspace-access {
   --panel-canvas: #f5f6f1;

@@ -32,7 +32,8 @@
 .modern-category-grid[data-single="true"] { grid-template-columns: minmax(0, min(100%, 335px)); }
 .modern-category { min-width: 0; display: flex; flex-direction: column; padding: 5px; border: 1px solid var(--fashion-line); border-radius: 15px; background: #fff; }
 .modern-category:is(a):hover, .modern-category[aria-current="true"] { border-color: var(--fashion-accent); }
-.modern-category-image, .modern-spotlight-image { display: grid; place-items: center; overflow: hidden; background: var(--fashion-surface); color: var(--fashion-accent); }
+.modern-category-image, .modern-spotlight-image { display: grid; place-items: center; overflow: hidden; color: var(--fashion-accent); }
+.modern-category-image { background: var(--fashion-surface); }
 .modern-category-image { aspect-ratio: 4 / 3; border-radius: 10px; }
 .modern-category-image img, .modern-spotlight-image img { width: 100%; height: 100%; }
 .modern-category-image img { object-fit: contain; }

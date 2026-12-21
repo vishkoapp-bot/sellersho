@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Package } from 'lucide-react';
+import { productDisplayImage } from '../utils/productImage';
 
 interface ProductGalleryProps {
   images?: string[];
@@ -18,9 +19,9 @@ export const ProductGallery: React.FC<ProductGalleryProps> = ({ images, mainImag
 
   return (
     <div className="space-y-2">
-      <div className="h-52 w-full rounded-2xl overflow-hidden bg-slate-50 border border-slate-100 flex items-center justify-center">
+      <div className="product-media-surface h-52 w-full rounded-2xl overflow-hidden border border-slate-100 flex items-center justify-center">
         {current ? (
-          <img src={current} alt={title} className="h-full w-full object-cover" />
+          <img src={productDisplayImage(current)} alt={title} className="h-full w-full object-cover" />
         ) : (
           <Package aria-label="تصویر کالا موجود نیست" className="w-12 h-12 text-slate-300"  strokeWidth={1.5}/>
         )}
@@ -31,11 +32,11 @@ export const ProductGallery: React.FC<ProductGalleryProps> = ({ images, mainImag
             <button
               key={i}
               onClick={() => setActiveIdx(i)}
-              className={`w-12 h-12 rounded-xl overflow-hidden border-2 transition-all bg-white ${
+              className={`product-media-surface w-12 h-12 rounded-xl overflow-hidden border-2 transition-all ${
                 activeIdx === i ? 'border-blue-600 scale-105' : 'border-slate-200 opacity-70'
               }`}
             >
-              <img src={img} alt="" className="w-full h-full object-cover" />
+              <img src={productDisplayImage(img)} alt="" className="w-full h-full object-cover" />
             </button>
           ))}
         </div>

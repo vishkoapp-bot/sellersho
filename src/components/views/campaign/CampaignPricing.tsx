@@ -6,6 +6,7 @@ import { record } from './acquisition';
 import { Start, useCampaign } from './CampaignNav';
 import { educationalPrice, publicProducts, readExamplePrice, type PartnerProduct } from './campaignModel';
 import { OFFICIAL_NICHES } from '../../../data/niches';
+import { productDisplayImage } from '../../../utils/productImage';
 
 const fa = new Intl.NumberFormat('fa-IR', {maximumFractionDigits:2});
 const digits = new Intl.NumberFormat('fa-IR',{useGrouping:false});
@@ -89,7 +90,7 @@ export function CampaignPricing({min=5,max=35}:{min?:number;max?:number}) {
 function ProductImage({product}:{product:PartnerProduct}) {
   const [failed,setFailed] = useState(false);
   if (failed) return <span className="unavailable-image"><PackageOpen aria-hidden="true"/>تصویر در دسترس نیست</span>;
-  return <img src={product.imageUrl} alt={product.title} width="300" height="300"
+  return <img className="product-media-surface" src={productDisplayImage(product.imageUrl)} alt={product.title} width="300" height="300"
     loading="lazy" decoding="async" onError={()=>setFailed(true)}/>;
 }
 
@@ -186,7 +187,7 @@ function Showcase({example}:{example:Example}) {
             <span className="stub-preview"/><span className="stub-cta"/>
           </div>)}
           {filtered.slice(offset,offset+4).map(product=><article key={product.id}>
-            <div className="showcase-photo"><ProductImage product={product}/></div>
+            <div className="showcase-photo product-media-surface"><ProductImage product={product}/></div>
             <div className="product-meta">{product.categoryTitle}<span><Check size={15} aria-hidden="true"/>موجود</span></div>
             <h3>{product.title}</h3>
             <button type="button" onClick={()=>sample(product)} aria-label={'امتحان در ویترین، '+product.title}>

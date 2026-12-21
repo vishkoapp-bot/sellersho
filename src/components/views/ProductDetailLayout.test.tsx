@@ -18,18 +18,20 @@ test('central campaign and discount badges fit a narrow screen and keep the actu
       const box = promo.getBoundingClientRect();
       return {
         color: getComputedStyle(promo).backgroundColor,
+        mediaColor: getComputedStyle(node.querySelector('.product-card-media')!).backgroundColor,
         fits: box.left >= media.left && box.right <= media.right && box.bottom <= notice.getBoundingClientRect().top,
         campaignCount: node.querySelectorAll(selector).length,
         priceBadge: node.querySelector('[data-testid="discount-badge"]')?.textContent?.trim(),
       };
     }, campaign);
-    assert.deepEqual(badges, { color: palette, fits: true, campaignCount: 1, priceBadge: '۲۰٪' });
+    assert.deepEqual(badges, { color: palette, mediaColor: 'rgb(242, 242, 242)', fits: true, campaignCount: 1, priceBadge: '۲۰٪' });
   });
   await visit('/product/batch8-product-0?promo-badges', 320, async page => {
     const badge = '.central-pdp-gallery ' + campaign;
     await page.waitForSelector(badge);
     assert.equal(await page.$eval(badge, node => getComputedStyle(node).backgroundColor), palette);
     assert.equal(await page.$eval(badge + ' bdi', node => node.textContent), '۲۰٪');
+    assert.equal(await page.$eval('.central-pdp-gallery-frame', node => getComputedStyle(node).backgroundColor), 'rgb(242, 242, 242)');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
   });
 });

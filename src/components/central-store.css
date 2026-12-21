@@ -139,7 +139,7 @@
 .central-suggestions ul { max-height: min(360px, 48dvh); overflow-y: auto; }
 .central-suggestions a { display: flex; gap: 10px; align-items: center; min-height: 54px; padding: 5px 13px; font-size: 14px; }
 .central-suggestions a:hover, .central-suggestions a:focus-visible, .central-suggestion-all:hover { background: #eef3eb; }
-.central-suggestions a img { width: 38px; height: 38px; flex: none; border-radius: 9px; background: #f3f5f1; object-fit: cover; }
+.central-suggestions a img { width: 38px; height: 38px; flex: none; border-radius: 9px; object-fit: cover; }
 .central-suggestions strong { font-size: 11px; color: #365a4a; flex: none; max-width: 40%; }
 .central-suggestions p { padding: 16px; font-size: 14px; color: #53675c; }
 .central-suggestion-all { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 46px; padding-inline: 14px; border-top: 1px solid #e7eae4; color: #164638; font-weight: 800; font-size: 13px; }

@@ -700,7 +700,7 @@ export const SellerCatalogTab: React.FC<{
             src={product.image}
             alt=""
             loading="lazy"
-            className="size-12 shrink-0 rounded-xl border border-slate-100 bg-slate-50 object-contain p-1 sm:size-14"
+            className="product-media-surface size-12 shrink-0 rounded-xl border border-slate-100 object-contain p-1 sm:size-14"
           />
           <div className="min-w-0">
             <h4 className="mb-1 break-words text-sm font-extrabold leading-6 text-[#261b41]">
@@ -871,7 +871,7 @@ export const SellerCatalogTab: React.FC<{
                       <Package aria-hidden="true" size={19}/>
                       {product.imageUrl && <img alt="" src={product.imageUrl} loading="lazy" decoding="async" width="48" height="48"
                         onError={event => { event.currentTarget.hidden = true; }}
-                        className="absolute inset-0 size-full bg-slate-50 object-contain"/>}
+                        className="product-media-surface absolute inset-0 size-full object-contain"/>}
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="break-words font-bold text-slate-800">{product.title}</p>

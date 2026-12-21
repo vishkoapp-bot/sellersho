@@ -112,8 +112,8 @@ function FeaturedSpotlight({ products, config }: { products: Product[]; config: 
         <h2>{customText(config, 'featuredTitle', featured ? 'کالاهای منتخب' : 'نگاهی به کالاهای ویترین')}</h2>
       </div>
       <article className="modern-spotlight">
-        <div className="modern-spotlight-image">
-          <FallbackImage srcs={[productImage(lead), ...(lead.images ?? [])]} width={650} height={500} alt=""
+        <div className="modern-spotlight-image product-media-surface">
+          <FallbackImage productMedia srcs={[productImage(lead), ...(lead.images ?? [])]} width={650} height={500} alt=""
             loading="lazy" fallback={<Package size={44} strokeWidth={1.3} aria-hidden="true" />} />
         </div>
         <div className="modern-spotlight-copy">

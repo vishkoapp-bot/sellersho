@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -26,7 +27,32 @@ import (
 // (public, max-age=3600, must-revalidate) still bounds staleness.
 // No Cache-Control is set here — nginx owns that header.
 func staticFileHandler() http.Handler {
-	return http.StripPrefix("/static/", withStaticETag("./static", http.FileServer(http.Dir("./static"))))
+	const dir = "./static"
+	files := withStaticETag(dir, http.FileServer(http.Dir(dir)))
+	return http.StripPrefix("/static/", withCatalogDisplayImages(dir, files))
+}
+
+var catalogPhotoName = regexp.MustCompile(`(?i)^[a-z0-9][a-z0-9._-]{0,180}\.(webp|jpe?g|png|avif)$`)
+
+// Display derivatives live alongside the original uploads. Older images and
+// new uploads keep serving the original until a derivative is available.
+func withCatalogDisplayImages(dir string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			name, inCatalog := strings.CutPrefix(strings.TrimPrefix(r.URL.Path, "/"), "uploads/products/")
+			if inCatalog && catalogPhotoName.MatchString(name) && r.URL.Query().Get("display") == "gray" {
+				display := "uploads/catalog-display/" + name + ".webp"
+				if info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(display))); err == nil && info.Mode().IsRegular() {
+					displayRequest := r.Clone(r.Context())
+					displayRequest.URL.Path = "/" + display
+					displayRequest.URL.RawPath = ""
+					next.ServeHTTP(w, displayRequest)
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func withStaticETag(dir string, next http.Handler) http.Handler {

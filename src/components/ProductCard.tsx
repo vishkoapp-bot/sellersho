@@ -54,11 +54,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, compactAdd = 
       data-testid="product-item"
       className="cv-card relative w-full bg-white rounded-[12px] border border-[#e2e5ee] overflow-hidden hover:shadow-md transition-shadow duration-200 flex flex-col cursor-pointer select-none group h-full"
     >
-      <div className="product-card-media relative w-full aspect-square bg-[#f8fafc] overflow-hidden rounded-t-[12px] flex items-center justify-center">
+      <div className="product-card-media product-media-surface relative w-full aspect-square overflow-hidden rounded-t-[12px] flex items-center justify-center">
         {/* P1-12: shared FallbackImage — the first loadable URL wins
             (product.image, then gallery images); when all fail the
             existing Package icon renders instead of a blank square. */}
         <FallbackImage
+          productMedia
           srcs={[product.image, ...(product.images ?? [])].filter(Boolean)}
           alt=""
           width={360}

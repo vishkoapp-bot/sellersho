@@ -275,7 +275,15 @@ func handleSendOTP(w http.ResponseWriter, r *http.Request, ctx context.Context, 
 		} else {
 			status = http.StatusAccepted
 		}
-	case errors.Is(err, dependencybudget.ErrOverloaded), errors.Is(err, auth.ErrOTPStoreUnavailable):
+	case errors.Is(err, dependencybudget.ErrOverloaded):
+		// The provider was never called. A client may retry this admission
+		// failure after the token bucket has had time to refill.
+		w.Header().Set("Retry-After", "1")
+		t01WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"code": "otp_unavailable", "error": "سرویس ورود موقتاً شلوغ است؛ کمی بعد تلاش کنید.", "retryAfterSeconds": 1,
+		})
+		return
+	case errors.Is(err, auth.ErrOTPStoreUnavailable):
 		w.Header().Set("Retry-After", "1")
 		t01WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"code": "otp_unavailable", "error": "سرویس ورود موقتاً در دسترس نیست؛ کمی بعد تلاش کنید."})
 		return

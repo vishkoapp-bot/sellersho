@@ -35,6 +35,44 @@ test('older mobile browsers really dispatch one OTP request and can resolve a st
     assert.deepEqual(await resolveDomainStore(), { slug: 'fixture' });
   }));
 
+test('OTP retries a confirmed admission failure and keeps the original request', async t => {
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_input: string, init?: RequestInit) => {
+    requests.push(String(init?.body));
+    if (requests.length < 3) {
+      return Response.json({ code: 'otp_unavailable', retryAfterSeconds: 1 }, { status: 503 });
+    }
+    return Response.json({ success: true, expiresIn: 120, delivery: 'sent' });
+  });
+  assert.equal((await authApi.sendOTP('۰۹۱۲۰۰۰۰۰۰۰')).delivery, 'sent');
+  assert.equal(requests.length, 3);
+  assert.equal(new Set(requests).size, 1);
+});
+
+test('OTP stops after three attempts if admission stays unavailable', async t => {
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    requests++;
+    return Response.json({ code: 'otp_unavailable', retryAfterSeconds: 1 }, { status: 503 });
+  });
+  await assert.rejects(authApi.sendOTP('۰۹۱۲۰۰۰۰۰۰۰'), error => error instanceof ApiError && error.status === 503);
+  assert.equal(requests, 3);
+});
+
+test('OTP never replays an ambiguous send or a generic 503', async t => {
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    requests++;
+    return requests === 1
+      ? new Response(null, { status: 504 })
+      : Response.json({ code: 'otp_unavailable' }, { status: 503 });
+  });
+  assert.equal((await authApi.sendOTP('۰۹۱۲۰۰۰۰۰۰۰')).delivery, 'pending');
+  assert.equal(requests, 1);
+  await assert.rejects(authApi.sendOTP('۰۹۱۲۰۰۰۰۰۰۰'), error => error instanceof ApiError && error.status === 503);
+  assert.equal(requests, 2);
+});
+
 test('fallback aborts pending requests on caller cancellation, including an already cancelled caller', () =>
   withoutStaticSignals(async () => {
     const signals: AbortSignal[] = [];

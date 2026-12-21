@@ -4,6 +4,7 @@ import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { validateStoreSlug } from '../../utils/validators';
+import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
 import { storeApi } from '../../services/storeApi';
 import { isContentTextValid, useContentLimits } from '../../services/contentPolicy';
 import { SellerDomainsPanel } from './SellerDomainsPanel';
@@ -155,7 +156,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
     }
 
     if (storeDomains.length >= allowedCustomDomains) {
-      error(`سقف دامنه پلن شما (${toPersianDigits(allowedCustomDomains)} دامنه) تکمیل است. لطفاً پلن را ارتقا دهید.`);
+      error(`ظرفیت دامنه‌های حساب (${toPersianDigits(allowedCustomDomains)} دامنه) تکمیل شده است.${showPaidSellerPlans ? ' برای افزایش ظرفیت، طرح را ارتقا دهید.' : ''}`);
       return;
     }
 
@@ -363,7 +364,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
             </div>
 
             <div className="flex items-center justify-between text-[10px] text-slate-500 bg-slate-50 p-2 rounded-xl border border-slate-100">
-              <span>سقف دامنه اختصاصی طبق پلن ({activePlan.name}):</span>
+              <span>{showPaidSellerPlans ? `ظرفیت دامنهٔ اختصاصی طرح ${activePlan.name}` : 'ظرفیت دامنهٔ اختصاصی حساب'}</span>
               <span className="font-bold text-slate-800">
                 {toPersianDigits(storeDomains.length)} از {toPersianDigits(allowedCustomDomains)} دامنه
               </span>
@@ -434,7 +435,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
 
             {storeDomains.length >= allowedCustomDomains && (
               <div className="p-2 bg-rose-50 text-rose-700 rounded-xl text-[10px]">
-                سقف دامنه‌های مجاز پلن فعلی شما ({toPersianDigits(allowedCustomDomains)} دامنه) تکمیل شده است. برای افزودن دامنه بیشتر، پلن خود را ارتقا دهید.
+                ظرفیت دامنه‌های حساب ({toPersianDigits(allowedCustomDomains)} دامنه) تکمیل شده است.{showPaidSellerPlans && ' برای افزایش ظرفیت، طرح را ارتقا دهید.'}
               </div>
             )}
 

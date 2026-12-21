@@ -1,4 +1,5 @@
 import { markedUpPrice } from '../../utils/money';
+import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Product } from '../../types';
 import { useStore } from '../../context/StoreContext';
@@ -346,8 +347,8 @@ export const SellerCatalogTab: React.FC<{
       if (currentSelection.length === 1) return error('برای تغییر آخرین موضوع، اول موضوع جدید را انتخاب کن.');
       next = currentSelection.filter((id) => id !== nicheId);
     } else {
-      if (profile?.expired) return error('برای انتخاب موضوع جدید، اشتراک را تمدید کن.');
-      if (nichesAtLimit) return error('ظرفیت نیچ‌های حسابت تکمیل شده. انتخاب قبلی را بردار یا اشتراک را ارتقا بده.');
+      if (profile?.expired) return error(showPaidSellerPlans ? 'برای انتخاب موضوع جدید، اشتراک را تمدید کن.' : 'اعتبار دسترسی حساب تمام شده است. وضعیت را در بخش ظرفیت حساب ببین.');
+      if (nichesAtLimit) return error(showPaidSellerPlans ? 'ظرفیت نیچ‌های حسابت تکمیل شده. انتخاب قبلی را بردار یا اشتراک را ارتقا بده.' : 'ظرفیت نیچ‌های حسابت تکمیل شده. برای افزودن نیچ جدید، یکی از انتخاب‌های قبلی را بردار.');
       next = [...currentSelection, nicheId];
     }
     if (!currentStore) return;
@@ -383,8 +384,8 @@ export const SellerCatalogTab: React.FC<{
   const toggleProductSelect = (id: string) => {
     if (productsBusy) return;
     if (!pendingProductIds.includes(id) && !savedProductIds.includes(id)) {
-      if (profile?.expired) return error('برای افزودن کالا، اشتراک را تمدید کن.');
-      if (productsAtLimit) return error('ظرفیت کالاهای حسابت تکمیل شده. یک کالا را بردار یا اشتراک را ارتقا بده.');
+      if (profile?.expired) return error(showPaidSellerPlans ? 'برای افزودن کالا، اشتراک را تمدید کن.' : 'اعتبار دسترسی حساب تمام شده است. وضعیت را در بخش ظرفیت حساب ببین.');
+      if (productsAtLimit) return error(showPaidSellerPlans ? 'ظرفیت کالاهای حسابت تکمیل شده. یک کالا را بردار یا اشتراک را ارتقا بده.' : 'ظرفیت کالاهای حسابت تکمیل شده. برای افزودن کالای جدید، یکی از کالاهای ویترین را بردار.');
     }
     editProducts((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
@@ -781,7 +782,7 @@ export const SellerCatalogTab: React.FC<{
       {profile && <div className="flex flex-wrap items-center justify-between gap-2 text-sm leading-6 text-slate-700">
         <span>مجموع کالاهای حساب با این انتخاب‌ها‌ <strong>{toPersianDigits(usedProducts)} از {profile.productLimit ? toPersianDigits(profile.productLimit) : 'نامحدود'}</strong></span>
         {(productsAtLimit || nichesAtLimit || profile.expired) && onSubscription &&
-          <button type="button" className={secondaryAction} onClick={onSubscription}>بررسی ظرفیت اشتراک</button>}
+          <button type="button" className={secondaryAction} onClick={onSubscription}>{showPaidSellerPlans ? 'بررسی ظرفیت اشتراک' : 'بررسی ظرفیت حساب'}</button>}
       </div>}
       {firstSave && !hasChanges && savedProductIds.length > 0 && <div ref={firstSaveNotice} role="status" tabIndex={-1} className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-border bg-brand-soft p-3 text-sm text-brand-deep">
         <p className="min-w-0 grow font-bold leading-7">انتخابت ذخیره شد. حالا قیمت و ظاهر ویترین را بررسی کن.</p>

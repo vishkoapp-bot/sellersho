@@ -19,6 +19,7 @@ export function batch8Browser({
   extraImages = [] as string[],
   motion = undefined as 'reduce' | 'no-preference' | undefined,
   secureOrigin = false,
+  paidSellerPlans = false,
 } = {}) {
   let browser: Browser;
   let server: ViteDevServer;
@@ -41,7 +42,9 @@ export function batch8Browser({
       format: 'iife',
       jsx: 'automatic',
       loader: { '.css': 'empty' },
-      define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{"VITE_USE_MOCK":"false"}' },
+      define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': JSON.stringify({
+        VITE_USE_MOCK: 'false', VITE_SHOW_PAID_SELLER_PLANS: String(paidSellerPlans),
+      }) },
     });
     server = await createServer({
       configFile: false,

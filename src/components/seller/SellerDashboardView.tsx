@@ -158,7 +158,7 @@ function SellerDashboardContent({ onBackToCustomerSite, onOpenStorefront }: Sell
   }
 
   async function createStore(name: string, slug: string, acceptedContractVersion: number) {
-    if (!canCreateStore) throw new Error('ظرفیت ساخت فروشگاه در اشتراک فعلی تکمیل شده است.');
+    if (!canCreateStore) throw new Error('ظرفیت ساخت فروشگاه در این حساب تکمیل شده است.');
     let created: Store;
     if (isMockMode()) {
       created = {
@@ -258,7 +258,7 @@ function SellerDashboardContent({ onBackToCustomerSite, onOpenStorefront }: Sell
                 <StorePicker current={currentStore} stores={ownedStores} onSelect={setCurrentStore} />
                 <button type="button" onClick={openManagement} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-soft px-3 text-sm font-bold text-brand-deep hover:bg-brand-border focus-visible:outline-2 focus-visible:outline-brand">
                   {canCreateStore && <Plus aria-hidden="true" className="size-4" />}
-                  {canCreateStore ? 'ساخت فروشگاه جدید' : 'دیدن ظرفیت اشتراک'}
+                  {canCreateStore ? 'ساخت فروشگاه جدید' : 'دیدن ظرفیت حساب'}
                 </button>
               </div>
             </details>

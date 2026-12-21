@@ -96,7 +96,7 @@ export function CampaignHeader({interactive}:{interactive:boolean}) {
         <a href="#partner-choose">{supplier ? 'مراحل همکاری' : 'چطور کار می‌کنه؟'}</a>
         {supplier ? <><a href="#terms">شرایط همکاری</a><a href="#dashboard">امکانات پنل</a></> :
           <><a href="#profit">محاسبه سود</a><a href="#catalog">محصولات</a></>}
-        {page === 'seller' && <a href="#plans">تعرفه‌ها</a>}
+        {page === 'seller' && <a href="#plans">طرح رایگان</a>}
         <a href="#partner-questions">سؤالات متداول</a>
         {page !== 'general' && <a className="partner-back" href={partnerLink('/join#partner-choose',search)}>مسیرهای همکاری</a>}
         <a className="partner-shop" onClick={event => {

@@ -237,17 +237,14 @@ for (const width of [360, 1280]) {
     }));
 }
 
-for (const state of ['empty', 'retry']) {
-  test(`seller offer uses public quota and active plans only: ${state}`, () =>
+for (const state of ['empty', 'published']) {
+  test(`seller landing shows only the free start using the public quota: ${state}`, () =>
     visit('/become-seller?campaign-offers=' + state, 390, async page => {
       await waitText(page, '۳۷ کالا');
-      assert.equal(await page.$('#plans li'), null);
-      if (state === 'retry') {
-        await clickText(page, 'تلاش دوباره', '#plans button');
-        await waitText(page, 'اشتراک منتشرشده');
-        assert.equal(await page.$$eval('#plans li', plans => plans.length), 1);
-        assert.doesNotMatch(await page.$eval('#plans', plans => plans.textContent ?? ''), /اشتراک خصوصی/);
-      }
+      assert.equal(await page.$('#plans .plan-options'), null);
+      assert.equal(await page.$eval('#plans .partner-cta', button => button.textContent?.trim()), 'رایگان شروع کنید');
+      assert.doesNotMatch(await page.$eval('#plans', plans => plans.textContent ?? ''), /اشتراک منتشرشده|تومان|ارتقا/);
+      assert.equal(await page.evaluate(() => (window as any).batch8Fixture.planOfferReads), 0);
       const price = await page.$eval('.partner-economics dd:last-of-type', node => node.textContent);
       const profit = () => page.$eval('.partner-economics dl > div:last-child dd', node => node.textContent);
       const previous = await profit();

@@ -31,7 +31,7 @@ function Hero() {
           <Start at="hero" role={supplier?'supplier':'seller'}/>
           {page==='general' ? <Start at="hero" role="supplier" secondary>{supplierAction}</Start> :
             <a className="partner-link" href={supplier?'#terms':'#plans'} onClick={()=>record('secondary_cta_click',page,'hero')}>
-              {supplier?'مشاهده شرایط همکاری':'هزینهٔ شروع'}</a>}
+              {supplier ? 'مشاهده شرایط همکاری' : 'امکانات طرح رایگان'}</a>}
         </div>
         <ul className="partner-perks">{benefits.map(item=><li key={item}><Check size={16} aria-hidden="true"/>{item}</li>)}</ul>
       </div>
@@ -63,7 +63,7 @@ const stepIcons = {seller:[Store, Layers, CircleDollarSign, PackageCheck], suppl
 const sellerRoute = [
   ['catalog','انتخاب کالا'],
   ['profit','محاسبهٔ سود'],
-  ['plans','هزینه‌ها'],
+  ['plans','طرح رایگان'],
   ['dashboard','دیدن پنل'],
 ];
 
@@ -159,7 +159,7 @@ export function JoinContent({page='general', roles, search='', onBack, start, co
         <Hero/>
         {page==='seller' ? <SellerRoute/> : <Steps/>}
         {page==='supplier' ? <SupplierTerms content={content}/> : <CampaignPricing min={interactive?min:undefined} max={interactive?max:undefined}/>}
-        {page==='seller' && (interactive ? plans : <section id="plans" className="partner-wrap campaign-band"><h2>هزینهٔ راه‌اندازی فروشگاه</h2><p>ساخت اولین فروشگاه با طرح پایه رایگانه.</p></section>)}
+        {page==='seller' && (interactive ? plans : <section id="plans" className="partner-wrap campaign-band"><h2>ساخت رایگان فروشگاه</h2><p>ساخت اولین فروشگاه با طرح پایه رایگانه.</p></section>)}
         <PanelTour/>
         {page!=='supplier' && <Comparison/>}
         {page==='general' && <SupplyInvite/>}

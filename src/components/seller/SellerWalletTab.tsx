@@ -5,6 +5,7 @@ import { storeApi } from '../../services/storeApi';
 import { ApiError, isMockMode } from '../../services/apiClient';
 import { financeOutcomeUnknown } from '../../services/financeOperation';
 import { isValidIranianSheba } from '../../utils/validators';
+import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
 import { AccountStatement } from '../common/AccountStatement';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
@@ -471,7 +472,7 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
         </details>
       )}
 
-      {onSubscription && <section className={panelClass}>
+      {showPaidSellerPlans && onSubscription && <section className={panelClass}>
         <h3 className="flex items-center gap-2 font-bold text-brand-deep"><Crown size={18} aria-hidden="true" />اشتراک حساب</h3>
         <p className="text-sm leading-7 text-slate-600">طرح، مدت و مبلغ تمدید را پیش از برداشت از کیف پول همین فروشگاه بررسی کن.</p>
         <button type="button" className="min-h-11 rounded-xl border border-brand-border px-3 text-sm font-bold text-brand-deep hover:bg-brand-soft" disabled={submitting !== null || withdrawalUnconfirmed} onClick={onSubscription}>مدیریت اشتراک</button>

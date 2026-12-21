@@ -411,7 +411,7 @@ test('picking a sole result keeps it identifiable and lets the seller remove it 
 test('full account quota prevents additions across stores and keeps current selections intact', () =>
   visit('/?panel=seller&tab=catalog&seller&drp3132=picker&full-plan', 390, async page => {
     await waitForCatalog(page);
-    await waitText(page, 'بررسی ظرفیت اشتراک');
+    await waitText(page, 'بررسی ظرفیت حساب');
     await clickNiche(page, audio);
     await waitText(page, 'ظرفیت نیچ‌های حسابت تکمیل شده');
     assert.equal(await chipSelected(page, audio), false);

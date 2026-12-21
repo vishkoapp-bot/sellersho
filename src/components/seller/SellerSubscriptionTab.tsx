@@ -7,6 +7,7 @@ import { getSellerPlans, priceFor, type SellerPlan, type PlanQuote, type SellerP
 import { isMockMode, type ApiError } from '../../services/apiClient';
 import { financeOutcomeUnknown } from '../../services/financeOperation';
 import { storeApi } from '../../services/storeApi';
+import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
 import type { PlatformSettings, Store as SellerStore, SubscriptionPlan } from '../../types';
 
 export const resolveSubscriptionPlans = (settings: PlatformSettings | null | undefined): SubscriptionPlan[] => {
@@ -50,10 +51,12 @@ export function ProfileExpiry({ profile, onRenew }: { profile: SellerProfile; on
   const date = new Date(profile.expiresAt);
   const expiring = date.getTime() - Date.now() <= 7 * 86400000;
   if (onRenew && !expiring && !profile.expired) return null;
+  const validity = showPaidSellerPlans ? 'اعتبار طرح ' + profile.planName : 'اعتبار دسترسی حساب';
+  const dateLabel = date.toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'long' });
   return <div className={`mt-2 flex flex-wrap items-center justify-between gap-2 text-sm leading-6 ${expiring || profile.expired ? 'rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950' : 'text-slate-600'}`}>
-    <span>{profile.expired ? 'اعتبار طرح ' + profile.planName + ' تمام شده است. اطلاعات شما حفظ شده است. برای افزودن موارد جدید، اشتراک را تمدید کنید.'
-      : (profile.trialActive ? 'فرصت رایگان' : 'اعتبار طرح ' + profile.planName) + ' تا ' + date.toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'long' }) + ' است.'}</span>
-    {onRenew && <button className={secondaryStyle} type="button" onClick={onRenew}>بررسی و تمدید</button>}
+    <span>{profile.expired ? `${validity} تمام شده است. اطلاعات شما حفظ شده است.${showPaidSellerPlans ? ' برای افزودن موارد جدید، اشتراک را تمدید کنید.' : ''}`
+      : `${showPaidSellerPlans && profile.trialActive ? 'فرصت رایگان' : validity} تا ${dateLabel} است.`}</span>
+    {onRenew && <button className={secondaryStyle} type="button" onClick={onRenew}>{showPaidSellerPlans ? 'بررسی و تمدید' : 'دیدن وضعیت حساب'}</button>}
   </div>;
 }
 
@@ -76,6 +79,7 @@ function SellerSubscriptionContent({ onManageStores }: { onManageStores: () => v
   const [reload, setReload] = useState(0);
   const [completedRevision, setCompletedRevision] = useState(0);
   useEffect(() => {
+    if (!showPaidSellerPlans) return;
     mounted.current = true;
     const request = new AbortController();
     setPlans(undefined);
@@ -113,13 +117,13 @@ function SellerSubscriptionContent({ onManageStores }: { onManageStores: () => v
     }
   };
 
-  if (error || plans?.length === 0 || isMockMode()) {
+  if (error || (showPaidSellerPlans && plans?.length === 0) || isMockMode()) {
     return <section className="space-y-3 rounded-xl border border-brand-border bg-white p-4 text-sm">
-      <p role="alert">{isMockMode() ? 'فعال‌سازی اشتراک در حالت نمایشی در دسترس نیست.' : 'دریافت طرح‌ها یا اطلاعات حساب انجام نشد.'}</p>
+      <p role="alert">{isMockMode() ? 'اطلاعات اشتراک در حالت نمایشی در دسترس نیست.' : showPaidSellerPlans ? 'دریافت طرح‌ها یا اطلاعات حساب انجام نشد.' : 'دریافت اطلاعات حساب انجام نشد.'}</p>
       {!isMockMode() && <button className={secondaryStyle} onClick={reloadAll}>تلاش دوباره</button>}
     </section>;
   }
-  if (!profile || !plans || completedRevision > profile.revision) {
+  if (!profile || (showPaidSellerPlans && (!plans || completedRevision > profile.revision))) {
     return <div role="status" className="space-y-3" aria-label="دریافت وضعیت اشتراک">
       {[1, 2, 3].map(key => <div key={key} className="h-24 rounded-xl bg-slate-100 motion-safe:animate-pulse" />)}
     </div>;
@@ -131,11 +135,13 @@ function SellerSubscriptionContent({ onManageStores }: { onManageStores: () => v
     { label: 'دامنه‌های اختصاصی', used: profile.domainCount, max: profile.allowedCustomDomains },
   ];
   const trial = profile.planId === 'base' && !profile.trialUsed;
+  const heading = showPaidSellerPlans ? `${profile.expired ? 'اشتراک پایان‌یافته' : 'اشتراک فعلی'}: ${profile.planName}`
+    : profile.planId === 'base' ? 'طرح پایهٔ رایگان' : 'ظرفیت حساب';
   return <div className="space-y-4 pb-6">
     <section className="rounded-2xl border border-brand-border bg-white p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-base font-extrabold">{profile.expired ? 'اشتراک پایان‌یافته' : 'اشتراک فعلی'}: {profile.planName}</h3>
+          <h3 className="text-base font-extrabold">{heading}</h3>
           <p className="mt-1 break-words text-sm text-slate-600">فروشگاه فعال: <bdi>{currentStore.name}</bdi></p>
         </div>
         <button type="button" className={secondaryStyle} onClick={onManageStores}>مدیریت فروشگاه‌ها</button>
@@ -152,11 +158,11 @@ function SellerSubscriptionContent({ onManageStores }: { onManageStores: () => v
       </dl>
       <p className="mt-3 text-xs leading-6 text-slate-600">ظرفیت‌ها بین همهٔ فروشگاه‌های حساب مشترک‌اند. هر کالا در هر فروشگاه یک‌بار شمرده می‌شود. دامنه‌های در انتظار تأیید هم بخشی از ظرفیت را می‌گیرند.</p>
     </section>
-    {message && <div role="alert" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-950">
+    {showPaidSellerPlans && message && <div role="alert" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-950">
       <p>{message}</p>
       {uncertain && <button disabled={busy} className={secondaryStyle} onClick={() => void submit(uncertain)}>پیگیری درخواست {uncertain.plan.name}</button>}
     </div>}
-    <section className="overflow-hidden rounded-2xl border border-brand-border bg-white" aria-labelledby="seller-subscription-plans">
+    {showPaidSellerPlans && plans && <section className="overflow-hidden rounded-2xl border border-brand-border bg-white" aria-labelledby="seller-subscription-plans">
       <div className="space-y-1 px-4 py-3">
         <h3 className="font-bold" id="seller-subscription-plans">{trial ? 'ماه اول یکی از طرح‌های پولی، رایگان' : 'تمدید یا ارتقای اشتراک'}</h3>
         <p className="text-sm leading-6 text-slate-600">{trial ? 'این فرصت برای هر حساب فقط یک‌بار است. ' : ''}تمدید خودکار نیست. پس از ارتقا امکان بازگشت به طرح پایین‌تر وجود ندارد.</p>
@@ -182,8 +188,8 @@ function SellerSubscriptionContent({ onManageStores }: { onManageStores: () => v
           </div>
         </article>;
       })}
-    </section>
-    {chosen && <SupplierDialog titleId="confirm-plan" onDismiss={busy ? undefined : () => setChosen(undefined)}>
+    </section>}
+    {showPaidSellerPlans && chosen && <SupplierDialog titleId="confirm-plan" onDismiss={busy ? undefined : () => setChosen(undefined)}>
       <div className="space-y-3 p-4 text-sm leading-7">
         <SupplierDialogHeading id="confirm-plan" title={`تأیید طرح ${chosen.plan.name}`} busy={busy} onClose={() => setChosen(undefined)} />
         <p>{planCapacity(chosen.plan)}</p>

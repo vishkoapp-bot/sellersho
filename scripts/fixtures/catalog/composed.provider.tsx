@@ -245,6 +245,7 @@ let holdInitialProfile = routeParams.has('holdInitialProfile');
 let rejectInitialProfile = routeParams.has('rejectInitialProfile');
 let resolveInitialProfile: (() => void) | undefined;
 const fixture = {
+  get planOfferReads() { return offerReads; },
   registrations: 0,
   activeSellerContractVersion: 2,
   activeSupplierContractVersion: 2,
@@ -650,8 +651,9 @@ window.fetch = async (input, init) => {
       return Response.json({ success: true, settings: { trialCatalogQuota: 37, referralIsEnabled: false } });
     }
     if (url === '/api/v1/subscription-plans') {
+      offerReads++;
       if (routeParams.get('campaign-offers') === 'empty') return Response.json([]);
-      if (offerReads++ === 0) return Response.json({ error: 'Unavailable' }, { status: 503 });
+      if (routeParams.get('campaign-offers') === 'retry' && offerReads === 1) return Response.json({ error: 'Unavailable' }, { status: 503 });
       return Response.json([
         { id: 'public', name: 'اشتراک منتشرشده', isActive: true, price: 250000, durationLabel: 'یک ماه', productLimit: 80 },
         { id: 'hidden', name: 'اشتراک خصوصی', isActive: false, price: 500000, durationLabel: 'دو ماه', productLimit: 100 },

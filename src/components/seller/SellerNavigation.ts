@@ -1,9 +1,10 @@
 import {
-  BarChart3, Crown, DollarSign, Headphones, LayoutDashboard, LayoutTemplate, Link2,
+  BarChart3, Crown, DollarSign, Gauge, Headphones, LayoutDashboard, LayoutTemplate, Link2,
   Megaphone, MessageSquareText, Package, Percent, RotateCcw, Search, ShoppingBag, Store, Tag, Users, Wallet,
 } from 'lucide-react';
 import type { PanelNavigationGroup } from '../common/PanelNavigation';
 import { pathForView, type SellerDashboardTab } from '../../utils/routing';
+import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
 
 export type SellerWorkFilter = 'attention' | 'follow-up';
 export const sellerNavigation: readonly PanelNavigationGroup<SellerDashboardTab>[] = [
@@ -24,9 +25,9 @@ export const sellerNavigation: readonly PanelNavigationGroup<SellerDashboardTab>
     { id: 'template', keywords: 'ویترین بنر طراحی لوگو رنگ پوسته', label: 'قالب و ظاهر فروشگاه', icon: LayoutTemplate },
     { id: 'links', keywords: 'اشتراک گذاری آدرس فروشگاه بارکد کیو آر', label: 'لینک و کد QR', icon: Link2 },
   ] },
-  { id: 'money', label: 'مالی و اشتراک', icon: Wallet, items: [
+  { id: 'money', label: showPaidSellerPlans ? 'مالی و اشتراک' : 'مالی و حساب', icon: Wallet, items: [
     { id: 'wallet', keywords: 'برداشت درآمد شبا حساب بانکی', label: 'کیف پول و تسویه', icon: Wallet },
-    { id: 'subscription', keywords: 'پلن تمدید', label: 'اشتراک حساب', icon: Crown },
+    { id: 'subscription', keywords: 'ظرفیت کالا نیچ دامنه اشتراک', label: showPaidSellerPlans ? 'اشتراک حساب' : 'ظرفیت حساب', icon: showPaidSellerPlans ? Crown : Gauge },
   ] },
   { id: 'reports', label: 'گزارش‌های فروش', icon: BarChart3, items: [
     { id: 'analytics', label: 'تحلیل فروش', icon: BarChart3 },

@@ -5,6 +5,7 @@ import { journeyModels } from '../../../seo/partnerPages';
 import { record } from './acquisition';
 import { Start, useCampaign } from './CampaignNav';
 import { educationalPrice, publicProducts, readExamplePrice, type PartnerProduct } from './campaignModel';
+import { OFFICIAL_NICHES } from '../../../data/niches';
 
 const fa = new Intl.NumberFormat('fa-IR', {maximumFractionDigits:2});
 const digits = new Intl.NumberFormat('fa-IR',{useGrouping:false});
@@ -98,7 +99,7 @@ function Showcase({example}:{example:Example}) {
   const [attempt, retry] = useState(0);
   const [products,setProducts] = useState<PartnerProduct[]|null>(null);
   const [failed,setFailed] = useState(false);
-  const [group,setGroup] = useState('');
+  const [niche,setNiche] = useState('');
   const [offset,setOffset] = useState(0);
   const [preview,setPreview] = useState<PartnerProduct>();
   const estimate = educationalPrice(example.base,example.percent);
@@ -124,10 +125,14 @@ function Showcase({example}:{example:Example}) {
       }).catch(()=> { if(!signal.aborted) setFailed(true); });
     return ()=>controller.abort();
   },[near,attempt]);
-  const groups = new Map(products?.map(p=>[p.categorySlug,p.categoryTitle]));
-  const filtered = products?.filter(p=>!group || p.categorySlug===group) || [];
-  const changeGroup = (slug:string) => {
-    setGroup(slug);
+  const niches = new Map<string,string>();
+  products?.forEach(product => product.nicheIds.forEach(id => {
+    const title = OFFICIAL_NICHES.find(item => item.id === id)?.title;
+    if (title) niches.set(id, title);
+  }));
+  const filtered = products?.filter(p=>!niche || p.nicheIds.includes(niche)) || [];
+  const changeNiche = (id:string) => {
+    setNiche(id);
     setOffset(0);
     setPreview(undefined);
   };
@@ -152,16 +157,16 @@ function Showcase({example}:{example:Example}) {
       <>
         <p className="catalog-caption">قیمت واقعی هر کالا رو در پنل ببین.</p>
         {!products ? <div role="status" aria-label="دریافت محصولات قابل عرضه" className="catalog-loading" /> :
-          groups.size > 3 ? <label className="group-select">دستهٔ محصول
-            <select value={group} onChange={event=>changeGroup(event.target.value)}>
-              <option value="">همهٔ دسته‌ها</option>
-              {Array.from(groups,([slug,title])=><option value={slug} key={slug}>{title}</option>)}
+          niches.size > 3 ? <label className="group-select">نیچ محصول
+            <select aria-label="فیلتر بر اساس نیچ" value={niche} onChange={event=>changeNiche(event.target.value)}>
+              <option value="">همهٔ نیچ‌ها</option>
+              {Array.from(niches,([id,title])=><option value={id} key={id}>{title}</option>)}
             </select>
             <span role="status">{fa.format(filtered.length)} کالا</span>
-          </label> : <div className="campaign-filter" role="group" aria-label="دسته محصولات">
-            {Array.from(new Map([['','همه'],...groups])).map(([slug,title])=>
-              <button key={slug} type="button" aria-pressed={slug===group} data-group={slug}
-                onClick={()=>changeGroup(slug)}>{title}</button>)}
+          </label> : <div className="campaign-filter" role="group" aria-label="فیلتر نیچ محصولات">
+            {Array.from(new Map([['','همهٔ نیچ‌ها'],...niches])).map(([id,title])=>
+              <button key={id} type="button" aria-pressed={id===niche} data-niche={id}
+                onClick={()=>changeNiche(id)}>{title}</button>)}
           </div>}
         <details className="catalog-sample">
           <summary>مثال آموزشی قیمت و سود <ChevronDown size={17} aria-hidden="true"/></summary>

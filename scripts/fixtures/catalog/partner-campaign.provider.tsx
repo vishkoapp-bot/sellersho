@@ -37,6 +37,7 @@ window.fetch = async (input, options) => {
     if (scenario === 'retry-products' && !productAttempts++) return Response.json({}, {status:503});
     if (scenario === 'paged-products') return Response.json({products: Array.from({length:8},(_,index)=>({
       id:'lamp-'+index,title:'چراغ مطالعه '+index,categorySlug:'home-'+index,categoryTitle:'خانه '+index,
+      nicheIds:[['niche-smartwatch','niche-powerbank','niche-audio','niche-gold','niche-leather','niche-appliances','niche-beauty','niche-culture'][index]],
       inStock:true,imageUrl:'/static/uploads/products/lamp.webp',
     }))});
     return Response.json({products: scenario === 'no-products' ? [] : [

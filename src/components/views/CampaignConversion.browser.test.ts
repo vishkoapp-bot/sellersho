@@ -134,8 +134,8 @@ test('calculator, filtered catalogue and isolated storefront demo use a shared e
     await page.$eval('#catalog',el=>el.scrollIntoView());
     await page.waitForSelector('#retry-products');
     await page.click('#retry-products');
-    await page.waitForSelector('[data-group="digital"]');
-    await page.click('[data-group="digital"]');
+    await page.waitForSelector('select[aria-label="فیلتر بر اساس نیچ"]');
+    await page.select('select[aria-label="فیلتر بر اساس نیچ"]', 'niche-audio');
     assert.equal((await page.$$('#catalog article')).length,1);
     assert.equal(await page.$eval('#catalog article a',el=>el.getAttribute('href')), '/become-seller?utm_source=story#start');
     await page.click('#catalog article button');

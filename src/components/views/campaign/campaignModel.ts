@@ -1,5 +1,6 @@
 import { markedUpPrice } from '../../../utils/money';
 import { normalizeDigits, normalizeIranianMobile } from '../../../utils/validators';
+import { getProductNicheIds } from '../../../data/niches';
 
 export type PartnerRole = 'seller' | 'supplier';
 export type CampaignPage = PartnerRole | 'general';
@@ -54,7 +55,7 @@ export function campaignTags(search: string) {
 }
 
 export type PartnerProduct = {
-  id: string; title: string; categorySlug: string; categoryTitle: string; imageUrl: string; inStock: true;
+  id: string; title: string; categorySlug: string; categoryTitle: string; imageUrl: string; inStock: true; nicheIds: string[];
 };
 
 export function publicProducts(rows: unknown): PartnerProduct[] {
@@ -62,11 +63,17 @@ export function publicProducts(rows: unknown): PartnerProduct[] {
   const unique = new Map<string, PartnerProduct>();
   for (const row of rows) {
     if (!row || row.inStock !== true) continue;
-    const { id, title, categorySlug, categoryTitle, imageUrl } = row;
+    const { id, title, categorySlug, categoryTitle, imageUrl, nicheIds } = row;
     if (![id, title, categorySlug, categoryTitle, imageUrl].every(v => typeof v === 'string' && v.trim()) ||
         !/^[A-Za-z0-9_-]{1,50}$/.test(id) || unique.has(id) ||
         !/^\/static\/uploads\/products\/[A-Za-z0-9][A-Za-z0-9_-]{0,199}\.webp$/.test(imageUrl)) continue;
-    unique.set(id, { id, title, categorySlug, categoryTitle, imageUrl, inStock:true });
+    const safeNicheIds = Array.isArray(nicheIds)
+      ? nicheIds.filter((value): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value))
+      : [];
+    unique.set(id, {
+      id, title, categorySlug, categoryTitle, imageUrl, inStock:true,
+      nicheIds: getProductNicheIds({ nicheIds: safeNicheIds, category: categorySlug }),
+    });
   }
   return Array.from(unique.values());
 }

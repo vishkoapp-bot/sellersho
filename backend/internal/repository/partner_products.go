@@ -5,17 +5,19 @@ import (
 
 	"github.com/drup/platform/internal/domain"
 	"github.com/drup/platform/internal/pricing"
+	"github.com/lib/pq"
 )
 
 // PartnerProduct is the complete public projection. In particular, no
 // authenticated seller cost, supplier details or stock counts leave the repo.
 type PartnerProduct struct {
-	ID            string `json:"id"`
-	Title         string `json:"title"`
-	ImageURL      string `json:"imageUrl"`
-	CategorySlug  string `json:"categorySlug"`
-	CategoryTitle string `json:"categoryTitle"`
-	InStock       bool   `json:"inStock"`
+	ID            string   `json:"id"`
+	Title         string   `json:"title"`
+	ImageURL      string   `json:"imageUrl"`
+	CategorySlug  string   `json:"categorySlug"`
+	CategoryTitle string   `json:"categoryTitle"`
+	InStock       bool     `json:"inStock"`
+	NicheIDs      []string `json:"nicheIds"`
 }
 
 // ListPartnerProducts uses the same SKU visibility and minimum-quantity
@@ -27,7 +29,8 @@ func (r *CatalogRepository) ListPartnerProducts(ctx context.Context) ([]PartnerP
 	// Bound the category interleaving and the pricing work to a small sample
 	// in the existing public featured order (products_public_featured_idx).
 	const query = `WITH sample AS (
-		SELECT p.id,p.title,p.image_url,p.category_slug,c.title AS category_title,
+		  SELECT p.id,p.title,p.image_url,p.category_slug,c.title AS category_title,
+		         COALESCE((SELECT array_agg(pn.niche_id ORDER BY pn.niche_id) FROM product_niches pn WHERE pn.product_id=p.id), '{}') AS niche_ids,
 		       COALESCE(p.is_featured,false) AS featured,p.created_at,
 		       p.supplier_base_cost,p.original_price,
 		       COALESCE(pp.pct,cp.pct,ps.platform_pct) AS platform_pct,
@@ -48,7 +51,7 @@ func (r *CatalogRepository) ListPartnerProducts(ctx context.Context) ([]PartnerP
 		 ORDER BY COALESCE(p.is_featured,false) DESC,p.created_at DESC,p.id
 		 LIMIT 72
 	)
-	SELECT id,title,image_url,category_slug,category_title,
+	SELECT id,title,image_url,category_slug,category_title,niche_ids,
 	       GREATEST(supplier_base_cost,sku.highest),original_price,
 	       platform_pct,central_profit_pct,ceiling
 	FROM sample
@@ -69,7 +72,7 @@ func (r *CatalogRepository) ListPartnerProducts(ctx context.Context) ([]PartnerP
 		var item PartnerProduct
 		var product domain.Product
 		var settings pricing.PlatformPricingSettings
-		if err := rows.Scan(&item.ID, &item.Title, &item.ImageURL, &item.CategorySlug, &item.CategoryTitle,
+		if err := rows.Scan(&item.ID, &item.Title, &item.ImageURL, &item.CategorySlug, &item.CategoryTitle, pq.Array(&item.NicheIDs),
 			&product.SupplierBaseCost, &product.OriginalPrice, &settings.PlatformPct, &settings.CentralProfitPct,
 			&settings.MaxProfitMargin); err != nil {
 			return nil, err

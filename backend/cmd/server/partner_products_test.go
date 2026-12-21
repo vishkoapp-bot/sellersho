@@ -54,6 +54,8 @@ func TestPartnerProductsOnlyPublicInStockCandidates(t *testing.T) {
 			id text PRIMARY KEY, product_id text, stock int, min_cart_qty int, variant_name text,
 			is_active bool DEFAULT true, attributes jsonb DEFAULT '{}', inventory_mode text DEFAULT 'tracked',
 			supplier_base_cost bigint DEFAULT 91721);
+		CREATE TEMP TABLE product_niches (product_id text, niche_id text);
+		INSERT INTO product_niches VALUES ('ready','niche-home'),('with-sku','niche-digital');
 		CREATE TEMP TABLE store_variant_visibility(store_id text,product_id text,variant_id text,is_visible bool);
 		CREATE TEMP TABLE platform_settings (id int,platform_pct numeric,central_profit_pct numeric,max_profit_margin numeric);
 		INSERT INTO platform_settings VALUES (1,10,12,25);
@@ -104,12 +106,14 @@ func TestPartnerProductsOnlyPublicInStockCandidates(t *testing.T) {
 		if len(products) != 2 {
 			t.Fatalf("only ready and with-sku should be eligible, got %d products", len(products))
 		}
-		expected := map[string][3]string{"ready": {"چراغ", "home", "خانه"}, "with-sku": {"لوازم دیجیتال", "tech", "دیجیتال"}}
+		expected := map[string][4]string{"ready": {"چراغ", "home", "خانه", "niche-home"}, "with-sku": {"لوازم دیجیتال", "tech", "دیجیتال", "niche-digital"}}
 		for _, p := range products {
 			id, _ := p["id"].(string)
 			want, found := expected[id]
-			if !found || len(p) != 6 || p["title"] != want[0] || p["categorySlug"] != want[1] ||
-				p["categoryTitle"] != want[2] || p["inStock"] != true || p["imageUrl"] != "/static/uploads/products/actual.webp" {
+			niches, nicheOK := p["nicheIds"].([]any)
+			if !found || len(p) != 7 || p["title"] != want[0] || p["categorySlug"] != want[1] ||
+				p["categoryTitle"] != want[2] || p["inStock"] != true || p["imageUrl"] != "/static/uploads/products/actual.webp" ||
+				!nicheOK || len(niches) != 1 || niches[0] != want[3] {
 				t.Fatalf("unexpected product or private fields for %q", id)
 			}
 			delete(expected, id)

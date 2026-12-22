@@ -52,15 +52,26 @@ export const centralDestinations: Record<string, string> = {
   '/about': 'دربارهٔ سلرشو', '/faq': 'پرسش‌های متداول', '/terms': 'قوانین', '/privacy': 'حریم خصوصی', '/license': 'مجوزها',
 };
 
+const attributionParams = new Set(['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']);
+
 export function isCentralDestination(value: string): boolean {
   if (Object.hasOwn(centralDestinations, value)) return true;
   if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\') || value.length > 500) return false;
   try {
     const url = new URL(value, 'https://sellersho.com');
-    if (url.origin !== 'https://sellersho.com') return false;
+    if (url.origin !== 'https://sellersho.com' || url.hash) return false;
     const path = decodeURIComponent(url.pathname);
-    if (/^\/product\/[A-Za-z0-9_-]{1,128}(?:\/[\p{L}\p{N}\p{M}\u200c_-]{1,150})?\/?$/u.test(path)) return true;
-    if (path === '/' && url.searchParams.get('shop') === '1') return true;
+    const productPath = /^\/product\/[A-Za-z0-9_-]{1,128}(?:\/[\p{L}\p{N}\p{M}\u200c_-]{1,150})?\/?$/u.test(path);
+    const routeParams = productPath ? ['spnc'] : ['shop', 'category'];
+    for (const key of url.searchParams.keys()) {
+      if ((!attributionParams.has(key) && !routeParams.includes(key)) || url.searchParams.getAll(key).length > 1) return false;
+    }
+    if (productPath) {
+      const model = url.searchParams.get('spnc');
+      return model === null || /^[A-Za-z0-9_-]{1,128}$/.test(model);
+    }
+    if (path === '/' && url.searchParams.get('shop') === '1' && !url.searchParams.has('category')) return true;
+    if (url.searchParams.has('shop')) return false;
     const category = url.searchParams.get('category');
     return (path === '/' || path === '/catalog') && !!category && /^[\p{L}\p{N}\p{M}\u200c_-]{1,150}$/u.test(category);
   } catch {

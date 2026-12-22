@@ -80,6 +80,7 @@ test('central PDP follows the linked model and reflects new selection, price, an
   await visit('/product/batch8-product-0?pdp-flow&spnc=PDP-FOREST&utm_source=qr#details', 390, async page => {
     await page.waitForSelector('.central-pdp-options button[aria-pressed="true"]');
     assert.equal(await page.$eval('.central-pdp-options button[aria-pressed="true"]', node => node.textContent?.trim()), 'سبز');
+    await waitText(page, 'برای مدل انتخاب‌شده تصویر جداگانه ثبت نشده است.');
     assert.equal(await page.$eval('.central-pdp-subtotal strong', node => node.textContent?.trim()), '۱۵۰٬۰۰۰ تومان');
     const historyLength = await page.evaluate(() => history.length);
     await clickText(page, 'سنگی', '.central-pdp-options button');

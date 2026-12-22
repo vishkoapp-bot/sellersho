@@ -180,8 +180,12 @@ test('approved benefits, server end date and FAQ stay legible from 320px to desk
         return text.top >= bar.bottom && bar.width > innerWidth * .4;
       }));
     }
-    await page.click('.partner-questions summary');
-    await waitText(page,'کار تو معرفی کالا و جذب مشتری است');
+    const firstQuestion = '.partner-questions details:first-child > summary';
+    assert.equal(await page.$eval(firstQuestion, el=>el.innerText.trim()), 'خودم باید مشتری پیدا کنم؟');
+    await page.click(firstQuestion);
+    const answer = await page.waitForSelector('.partner-questions details[open] > p', {visible:true});
+    assert.equal(await answer?.evaluate(el=>el.innerText.trim()),
+      'بله. کالا رو انتخاب می‌کنی، قیمت می‌ذاری و لینک ویترینت رو به مشتری‌ها معرفی می‌کنی.');
     const empty = await page.openFixture('/join?launch=empty', 390);
     await empty.waitForSelector('.campaign-progress .campaign-message');
     await waitText(empty,'مزایای این دوره برای فروشنده‌ها دیگه در دسترس نیست.');
@@ -266,6 +270,7 @@ test('campaign draft persists privately, previews both roles and publishes only 
     const draftLanding = await page.openFixture('/join',390);
     await draftLanding.waitForSelector('.campaign-benefits');
     assert.doesNotMatch(await draftLanding.$eval('.campaign-progress',el=>el.textContent||''), /آموزش حسابداری/);
+    assert.equal(await draftLanding.$('#campaign-privacy'), null);
     await page.bringToFront();
     await page.reloadFixture();
     await page.waitForSelector('#launch-duration');
@@ -280,8 +285,11 @@ test('campaign draft persists privately, previews both roles and publishes only 
     const landing = await page.openFixture('/join',390);
     await waitText(landing,'آموزش حسابداری');
     assert.ok(await landing.$('a[href="tel:02112345678"]'));
-    await landing.click('.operations-notice summary');
-    await waitText(landing,'شیوهٔ ثبت رضایت برای تماس');
+    const publishedPrivacy = 'footer #campaign-privacy > summary';
+    assert.equal(await landing.$eval(publishedPrivacy,el=>el.innerText.trim()),'حریم خصوصی');
+    await landing.click(publishedPrivacy);
+    const notice = await landing.waitForSelector('footer #campaign-privacy[open] > p', {visible:true});
+    assert.equal(await notice?.evaluate(el=>el.innerText.trim()),'شیوهٔ ثبت رضایت برای تماس');
     await landing.waitForSelector('.real-work img[alt="بسته‌بندی سفارشی"]');
     const supplier = await page.openFixture('/become-supplier?campaign-signup',360);
     await waitText(supplier,'آموزش افتتاح فروشگاه');

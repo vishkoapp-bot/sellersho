@@ -35,10 +35,12 @@ test('CMS and storefront media have separate collections, with internal banner d
     '/static/uploads/stores/../elsewhere.webp', '/static/uploads/stores/a.webp?key=1']) {
     assert.equal(isUploadPath(bad, 'stores'), false);
   }
-  for (const raw of ['', '#products-section', '/catalog', '/?category=کیف', '/catalog?category=test', '/product/sku-1', '/faq']) {
-    assert.equal(isCentralDestination(raw), true);
+  for (const raw of ['', '#products-section', '/catalog', '/?category=کیف', '/catalog?category=test', '/product/sku-1', '/faq',
+    '/?shop=1&utm_source=homepage-test', '/?category=style&utm_campaign=launch', '/product/spn-1/کیف/?spnc=MODEL-1']) {
+    assert.equal(isCentralDestination(raw), true, raw);
   }
-  for (const bad of ['#arbitrary', '#products-section?foo=1', '//example.org', '/store/other', 'javascript:alert(1)', '/?category=slug&other=1', '/product/../admin', '/?category=%2F%2Fhost']) {
-    assert.equal(isCentralDestination(bad), false);
+  for (const bad of ['#arbitrary', '#products-section?foo=1', '//example.org', '/store/other', 'javascript:alert(1)', '/?category=slug&other=1',
+    '/product/../admin', '/?category=%2F%2Fhost', '/?category=style&category=home', '/?shop=0&category=style', '/product/sku-1?spnc=one%2Ftwo']) {
+    assert.equal(isCentralDestination(bad), false, bad);
   }
 });

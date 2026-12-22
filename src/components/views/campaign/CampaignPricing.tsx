@@ -21,13 +21,13 @@ function SampleLamp() {
 }
 
 type Example = { base:number|null; percent:number; onPercent:(p:number) => void; min:number; max:number };
-function Slider({example, preview=false}:{example:Example;preview?:boolean}) {
+function Slider({example, preview=false, disabled=false}:{example:Example;preview?:boolean;disabled?:boolean}) {
   const id = preview ? 'demo-margin' : 'partner-margin';
   const {percent,onPercent,min,max} = example;
   return <div className="margin-control">
     <label htmlFor={id}>درصد سود روی قیمت پایه <output htmlFor={id}>{fa.format(percent)}٪</output></label>
     <input id={id} type="range" min={min} max={max} step={Number.isInteger(min) && Number.isInteger(max) ? 1 : .01}
-      value={percent} disabled={min === max} dir="rtl" aria-valuetext={fa.format(percent)+' درصد'}
+      value={percent} disabled={disabled || min === max} dir="rtl" aria-valuetext={fa.format(percent)+' درصد'}
       onChange={event => onPercent(event.target.valueAsNumber)} />
     <div className="margin-limits" aria-hidden="true"><span>{fa.format(min)}٪</span><span>{fa.format(max)}٪</span></div>
   </div>;
@@ -157,6 +157,7 @@ function Showcase({example}:{example:Example}) {
   }));
   const filtered = products?.filter(p=>!niche || p.nicheIds.includes(niche)) || [];
   const sampleProduct = preview ?? filtered[0];
+  const loadingExample = !products && !failed;
   const changeNiche = (id:string) => {
     setNiche(id);
     setOffset(0);
@@ -228,27 +229,28 @@ function Showcase({example}:{example:Example}) {
           <button aria-label="محصولات بعدی" disabled={offset+4>=filtered.length} onClick={()=>{setOffset(n=>n+4);setPreview(undefined);}}><ArrowLeft/></button>
         </div>}
       </>}
-    <div id="shop-example" tabIndex={-1} className="campaign-shop-example">
-      {sampleProduct ? <>
+    <div id="shop-example" tabIndex={-1} className="campaign-shop-example" aria-busy={loadingExample}>
+      {sampleProduct || loadingExample ? <>
         <div className="partner-heading">
           <h2>فروشگاه تو می‌تونه این شکلی باشه</h2>
           <div className="audience-tabs" role="group" aria-label="اندازهٔ ویترین نمونه">
-            <button type="button" aria-pressed={sampleLayout==='phone'} onClick={()=>setSampleLayout('phone')}>موبایل</button>
-            <button type="button" aria-pressed={sampleLayout==='desktop'} onClick={()=>setSampleLayout('desktop')}>دسکتاپ</button>
+            <button type="button" disabled={loadingExample} aria-pressed={sampleLayout==='phone'} onClick={()=>setSampleLayout('phone')}>موبایل</button>
+            <button type="button" disabled={loadingExample} aria-pressed={sampleLayout==='desktop'} onClick={()=>setSampleLayout('desktop')}>دسکتاپ</button>
           </div>
         </div>
         <div ref={previewRef} tabIndex={-1} id="demo-shop" data-layout={sampleLayout}>
           <div className="sample-preview">
-            <ProductImage product={sampleProduct} key={sampleProduct.id}/>
-            <div><h3>{sampleProduct.title}</h3>
+            {sampleProduct ? <ProductImage product={sampleProduct} key={sampleProduct.id}/> : <span aria-hidden="true" className="sample-image-placeholder"/>}
+            <div><h3>{sampleProduct?.title || 'در حال دریافت کالا'}</h3>
               <p aria-live="polite">قیمت نمونه {price(estimate?.retail)}</p></div>
           </div>
           <div>
             <h3>فروشگاه نمونه</h3>
             <p>فقط برای تمرین با قیمت پایهٔ نمونه است. چیزی در فروشگاهت ثبت نمی‌شه.</p>
-            <Slider example={example} preview/>
+            <Slider example={example} preview disabled={loadingExample}/>
             {example.base ? <p>سود ناخالص نمونه {price(estimate?.gross)}</p> : <a className="partner-link" href="#profit">قیمت پایه رو اصلاح کن</a>}
-            <Start at="example_shop" role="seller" product={{ ...sampleProduct, samplePercent: example.percent }}>همین محصول رو انتخاب کنم</Start>
+            {sampleProduct ? <Start at="example_shop" role="seller" product={{ ...sampleProduct, samplePercent: example.percent }}>همین محصول رو انتخاب کنم</Start> :
+              <button type="button" className="partner-cta" disabled>همین محصول رو انتخاب کنم<ArrowLeft aria-hidden="true" size={18}/></button>}
           </div>
         </div>
       </> : products?.length === 0 || failed ? <p className="campaign-message">وقتی کالای قابل عرضه برای نمایش باشه، می‌تونی همین‌جا ویترین نمونه رو امتحان کنی.</p> : null}

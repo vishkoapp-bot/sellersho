@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { ArrowDown, Check, CircleDollarSign, Layers, Link2, PackageCheck, Store, Truck } from 'lucide-react';
 import { partnerArt, supplierSrcSet } from '../../seo/partnerPages';
+import { partnerLink } from '../../utils/partnerLinks';
 import { SellerJourney } from './SellerJourney';
 import { CampaignProgress, useLaunch } from './CampaignProgress';
 import { observeSections, record } from './campaign/acquisition';
@@ -88,7 +89,7 @@ function SellerRoute() {
 }
 
 function Steps() {
-  const {page} = useCampaign();
+  const {page,search} = useCampaign();
   const role:PartnerRole = page==='supplier'?'supplier':'seller';
   const titleId = page==='seller'?'seller-steps':'partner-choose';
   return <section className="partner-wrap campaign-band partner-guide" data-audience={role} data-observe="how_it_works_viewed" aria-labelledby={titleId}>
@@ -106,6 +107,10 @@ function Steps() {
           </li>;
         })}
       </ol>
+      {page==='general' && <div className="steps-end">
+        <Start role="seller" at="steps"/>
+        <a className="partner-link" href={partnerLink('/become-seller',search)}>جزئیات ساخت فروشگاه</a>
+      </div>}
       {role==='supplier' && <div className="steps-end"><a className="partner-link" href="#guide-request">راهنمای همکاری رو می‌خوام</a></div>}
     </div>
   </section>;

@@ -106,7 +106,8 @@ for (const flag of ['supplier-contract-invalid','supplier-contract-unavailable']
 test('mobile landing keeps comparison, example pricing and secondary questions available on demand', () =>
   visit('/join?launch=paged-products',360,async page=>{
     await page.waitForSelector('#guide-request fieldset:enabled');
-    assert.equal(await page.$$eval('.partner-questions details:not([hidden])', rows=>rows.length),4);
+    assert.equal(await page.$$eval('.partner-questions details:not([hidden])', rows=>rows.length),5);
+    assert.match(await page.$eval('.partner-questions details:not([hidden]):first-child summary',el=>el.textContent || ''),/خودم باید مشتری پیدا کنم/);
     await page.click('#more-answers');
     await page.waitForFunction(()=>document.activeElement?.matches('#extra-answer summary'));
     assert.equal(await page.$$eval('.partner-questions details:not([hidden])', rows=>rows.length),17);
@@ -284,17 +285,20 @@ test('the sticky signup action never covers the product actions on a small scree
   }));
 
 test('the mobile signup bar yields to the visible steps action and its details link', () =>
-  visit('/join',360,async page=>{
+  visit('/join?utm_source=steps',360,async page=>{
     await page.setViewport({width:360,height:740});
     const link = '#guide-seller .steps-end .partner-link';
+    const signup = '#guide-seller .steps-end .partner-cta';
     await page.waitForSelector(link);
     await page.evaluate(()=>document.fonts.ready);
-    await page.$eval('.partner-guide',el=>el.scrollIntoView({behavior:'instant',block:'start'}));
+    assert.equal(await page.$eval(signup,el=>el.getAttribute('href')),'/become-seller?utm_source=steps#start');
+    assert.equal(await page.$eval(link,el=>el.getAttribute('href')),'/become-seller?utm_source=steps');
+    await page.$eval('.steps-end',el=>window.scrollBy(0,el.getBoundingClientRect().bottom-innerHeight+16));
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    assert.ok(await page.$eval(link,el=>{
+    for (const action of [signup,link]) assert.ok(await page.$eval(action,el=>{
       const rect = el.getBoundingClientRect();
       return rect.top>0 && rect.bottom<innerHeight && el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
-    }), 'the details link must receive the tap');
+    }), 'both steps actions must receive taps');
     assert.equal(await page.$('.campaign-fixed'),null);
     await page.$eval(link,el=>el.addEventListener('click', event=>{
       event.preventDefault();
@@ -335,18 +339,18 @@ test('a FAQ question near the viewport edge stays tappable above the mobile navi
 
 test('menu, keyboard, mobile sticky CTA and FAQ support both audiences', () =>
   visit('/join?launch=no-offer',320,async page=>{
-    const menu = '.campaign-menu-toggle';
+    const menu = 'button.campaign-menu-toggle';
     await page.waitForSelector(menu);
     await page.click(menu);
     await page.waitForSelector('#partner-nav a[href="#profit"]',{visible:true});
     await page.keyboard.press('Escape');
     assert.ok(await page.$eval(menu,el=>el===document.activeElement));
     assert.equal(await page.$('.campaign-fixed'),null);
-    await page.$eval('#profit',el=>el.scrollIntoView());
-    // The inline calculator action is visible at 760px. Only the shorter
-    // window needs a floating shortcut, without covering the slider.
+    await page.evaluate(()=>document.fonts.ready);
+    await page.$eval('#profit .example-result .partner-cta',el=>el.scrollIntoView({behavior:'instant',block:'center'}));
     await page.waitForSelector('.campaign-fixed',{hidden:true});
     await page.setViewport({width:320,height:568});
+    await page.$eval('#profit',el=>el.scrollIntoView({behavior:'instant',block:'start'}));
     await page.waitForSelector('.campaign-fixed a',{visible:true});
     assert.ok(await page.$eval('#profit input[type=range]',el=>{
       const rect=el.getBoundingClientRect();

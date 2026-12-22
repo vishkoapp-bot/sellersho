@@ -320,7 +320,11 @@
 .partner-campaign .continue-product { margin-top:16px; font-size:.88rem; }
 #demo-shop { display:grid; grid-template-columns:1fr 1fr; gap:28px; margin-top:30px; background:var(--partner-low); padding:28px; border-radius:var(--partner-radius); }
 .sample-preview { display:flex; align-items:center; justify-content:center; gap:18px; background:white; border-radius:10px; padding:20px; }
-.sample-preview img { width: min(40%,150px); height:auto; }
+.sample-preview :is(img,.sample-image-placeholder) { flex:none; width:min(40%,150px); aspect-ratio:1; object-fit:contain; height:auto; }
+.sample-preview .sample-image-placeholder { background:var(--partner-low); border-radius:8px; }
+.sample-preview > div { min-width:0; }
+.sample-preview h3 { min-height:2lh; overflow-wrap:anywhere; }
+#shop-example[aria-busy="true"] button:disabled { cursor:wait; }
 #demo-shop .partner-cta { margin-top:16px; }
 .panel-tour { background:var(--partner-ink); color:var(--partner-paper); }
 .panel-tour .partner-wrap { grid-template-columns: minmax(0,.72fr) minmax(0,1.28fr); align-items:center; }

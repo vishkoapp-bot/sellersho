@@ -219,6 +219,9 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
   const wishlisted = isWishlisted(product.id, pdpStore);
   const showVariantSelector = requiresChoice && visibleVariants.length > 0;
   const displayProduct = productForVariant(displayBase, selectedVariant);
+  const variantHasPhoto = Boolean(selectedVariant?.imageUrl?.trim()
+    || selectedVariant?.images?.some(photo => typeof photo === 'string' && photo.trim()));
+  const showsSamplePhoto = Boolean(selectedVariant && !variantHasPhoto && (displayProduct.image || displayProduct.images?.length));
   const { minQty, maxQty } = purchaseLimits(displayBase, selectedVariant);
   const qty = Math.max(minQty, Math.min(quantity, maxQty));
   const purchase = resolvePurchase(displayBase, selectedVariant?.id);
@@ -478,18 +481,23 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
   );
 
   const gallery = (
-    <ProductDetailGallery
-      mainImage={displayProduct.image}
-      images={displayProduct.images}
-      title={displayProduct.title}
-      discountPercent={displayProduct.discountPercent}
-      campaignName={displayProduct.campaignName}
-      fashion={themed}
-      central={central}
-      fallbackImage={displayBase.image}
-      saleEndsAt={displayProduct.saleTo}
-      saleStartsAt={displayProduct.saleFrom}
-    />
+    <>
+      <ProductDetailGallery
+        mainImage={displayProduct.image}
+        images={displayProduct.images}
+        title={displayProduct.title}
+        discountPercent={displayProduct.discountPercent}
+        campaignName={displayProduct.campaignName}
+        fashion={themed}
+        central={central}
+        fallbackImage={displayBase.image}
+        saleEndsAt={displayProduct.saleTo}
+        saleStartsAt={displayProduct.saleFrom}
+      />
+      {showsSamplePhoto && <p className="mx-3 mt-2 text-sm leading-6 text-slate-600" role="status">
+        تصویر نمونهٔ کالا. برای مدل انتخاب‌شده تصویر جداگانه ثبت نشده است.
+      </p>}
+    </>
   );
   const selectionControls = (
     <>

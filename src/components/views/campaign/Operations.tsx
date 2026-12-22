@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { BadgeCheck, PackageCheck, Phone, Wallet } from 'lucide-react';
 import type { CampaignContent } from '../../../services/partnerCampaign';
 import { partnerLink } from '../../../utils/partnerLinks';
-import { Start, useCampaign } from './CampaignNav';
+import { Start, SupplierIntroLink, useCampaign } from './CampaignNav';
 
 const comparison = [
   ['خرید عمده','معمولاً لازمه','نیاز نداری'],
@@ -33,7 +33,7 @@ export function Comparison() {
   </details>;
 }
 
-export const supplierReach = 'محصولت رو یک‌بار ثبت کن. بعد از تأیید، فروشنده‌های سلرشو می‌تونن اون رو هم‌زمان توی ویترین خودشون عرضه کنن.';
+export const supplierReach = 'محصولت رو یک‌بار ثبت کن تا بعد از تأیید، فروشنده‌ها بتونن اون رو در ویترین خودشون عرضه کنن. قیمت عمده، موجودی و سفارش‌ها رو از یک پنل مدیریت کن.';
 
 export function SupplyInvite() {
   const {search} = useCampaign();
@@ -43,7 +43,7 @@ export function SupplyInvite() {
         <h2 id="invite-title">خودت محصول داری؟</h2>
         <p>{supplierReach}</p>
         <div className="invite-actions">
-          <Start role="supplier" at="supplier_intro">درخواست همکاری</Start>
+          <SupplierIntroLink at="supplier_intro">مسیر عرضهٔ کالا</SupplierIntroLink>
           <a className="partner-link" href={partnerLink('/become-supplier#terms',search)}>شرایط همکاری</a>
         </div>
       </div>
@@ -57,13 +57,13 @@ export function SupplierTerms({content}:{content?:CampaignContent}) {
   return <section id="terms" className="partner-wrap campaign-band terms-sheet" tabIndex={-1} aria-labelledby="terms-title">
     <div><h2 id="terms-title">شرایط همکاری و تسویه</h2>
       <p>قیمت عمده رو تو تعیین می‌کنی. سهم سلرشو، سود فروشنده و تخفیف‌ها روی قیمت نهایی ویترین اثر دارن.</p>
-      <Start at="terms" role="supplier">درخواست همکاری</Start>
+      <Start at="terms" role="supplier"/>
     </div>
     <dl>
-      <div><dt>ارسال از انبار خودت</dt><dd>انبارت رو ثبت کن. با تأیید ارسال مستقیم، سفارش‌های مجاز رو خودت می‌فرستی.</dd></div>
-      <div><dt>ارسال از انبار مرکزی</dt><dd>محموله رو به انبار سلرشو تحویل بده. کنترل کیفیت، بسته‌بندی و ارسال با انباره.</dd></div>
+      <div><dt>ارسال از انبار خودت</dt><dd>انبارت رو ثبت کن و برای ارسال مستقیم تأیید بگیر. بسته‌بندی و تحویل سفارش‌های مجاز با توئه. مغایرت موجودی و وضعیت مرجوعی رو از پنل پیگیری کن.</dd></div>
+      <div><dt>ارسال از انبار مرکزی</dt><dd>محموله رو برای پذیرش به انبار سلرشو تحویل بده. انبار کالا رو بررسی، بسته‌بندی و ارسال می‌کنه. نتیجهٔ مغایرت و مرجوعی در پنل ثبت می‌شه.</dd></div>
       <div><dt>کارمزد و هزینهٔ خدمات</dt><dd>{content?.supplierCommission ||
-        'تعرفهٔ انبارداری، بسته‌بندی و کارمزد رو پیش از تحویل کالا بررسی کن.'}</dd></div>
+        <>تعرفه به روش ارسال و خدماتی که می‌گیری بستگی داره. قبل از ثبت‌نام <a className="partner-link" href="#guide-contact">دربارهٔ هزینه‌ها سؤال کن</a>.</>}</dd></div>
       <div><dt>تسویه</dt><dd>{content?.supplierSettlement ||
         'بعد از پرداخت و تحویل، سهمت با احتساب هزینه‌ها و مرجوعی در بخش مالی نمایش داده می‌شه.'}</dd></div>
     </dl>
@@ -87,9 +87,6 @@ export function Operations({content}:{content?:CampaignContent}) {
         پشتیبانی <bdi dir="ltr">{content.supportPhone.replace(/\d/g,n=>'۰۱۲۳۴۵۶۷۸۹'[Number(n)])}</bdi></a>}
       {content?.operationsImage && content.operationsCaption && <VerifiedPhoto key={content.operationsImage}
         src={content.operationsImage} description={content.operationsCaption}/>}
-      {content?.privacyNotice && <details className="operations-notice"><summary>حریم خصوصی و نحوهٔ تماس</summary>
-        <p>{content.privacyNotice}</p>
-      </details>}
     </div>
     <ul>
       <li><PackageCheck aria-hidden="true"/><div><h3>ارسال</h3><p>{supplier ?

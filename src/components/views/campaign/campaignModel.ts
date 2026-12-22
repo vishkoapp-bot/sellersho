@@ -7,14 +7,14 @@ export type CampaignPage = PartnerRole | 'general';
 
 // An explicit build-time choice keeps the server document, browser and attribution in sync.
 export const heroVariants = {
-  A: ['بدون اینکه محصول بخری،', 'فروشگاه اینترنتی', 'خودت رو داشته باش!'],
+  A: ['بدون خرید محصول،', 'فروشگاه اینترنتی', 'خودت رو بساز'],
   B: ['بدون خرید محصول،', 'فروش اینترنتی رو', 'شروع کن'],
   C: ['برای فروش اینترنتی', 'لازم نیست محصول', 'داشته باشی!'],
   D: ['فروشگاه خودت،', 'محصولات تأمین‌کننده‌ها،', 'سود برای تو'],
 } as const;
 export const campaignVariant: keyof typeof heroVariants = 'A';
-export const primaryAction = 'رایگان فروشگاهم رو بسازم';
-export const supplierAction = 'محصول دارم، می‌خوام عرضه کنم';
+export const primaryAction = 'فروشگاهم رو بسازم';
+export const supplierAction = 'محصول داری؟ با سلرشو عرضه کن';
 
 export function readExamplePrice(text: string): number | null {
   const value = normalizeDigits(text.trim());
@@ -27,6 +27,20 @@ export function educationalPrice(base: number | null, margin: number) {
   if (base === null) return null;
   const retail = markedUpPrice(base, margin);
   return { retail, gross: retail - base };
+}
+
+export function readExampleQuantity(text: string): number | null {
+  const value = normalizeDigits(text.trim());
+  if (!/^\d{1,6}$/.test(value)) return null;
+  const quantity = Number(value);
+  return quantity > 0 ? quantity : null;
+}
+
+export function educationalSales(unit: ReturnType<typeof educationalPrice>, quantity: number | null) {
+  if (!unit || quantity === null || !Number.isSafeInteger(quantity) || quantity <= 0) return null;
+  const retail = unit.retail * quantity;
+  const gross = unit.gross * quantity;
+  return Number.isSafeInteger(retail) && Number.isSafeInteger(gross) ? { retail, gross } : null;
 }
 
 export function campaignMobile(text: string): string | null {

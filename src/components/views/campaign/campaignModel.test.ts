@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  campaignMobile, campaignTags, campaignVariant, educationalPrice, heroVariants,
-  publicProducts, readExamplePrice, supplierName,
+  campaignMobile, campaignTags, campaignVariant, educationalPrice, educationalSales, heroVariants,
+  publicProducts, readExamplePrice, readExampleQuantity, supplierName,
 } from './campaignModel';
 
 test('the campaign uses the approved A copy with no randomized exposure', () => {
   assert.equal(campaignVariant, 'A');
   assert.deepEqual(Object.keys(heroVariants), ['A', 'B', 'C', 'D']);
-  assert.equal(heroVariants.A.join(' '), 'بدون اینکه محصول بخری، فروشگاه اینترنتی خودت رو داشته باش!');
+  assert.equal(heroVariants.A.join(' '), 'بدون خرید محصول، فروشگاه اینترنتی خودت رو بساز');
 });
 
 test('the sample accepts localized whole toman values and uses the same price rounding as checkout', () => {
@@ -18,6 +18,20 @@ test('the sample accepts localized whole toman values and uses the same price ro
   assert.deepEqual(educationalPrice(1000042, 20), { retail: 1200100, gross: 200058 });
   assert.deepEqual(educationalPrice(1021, 0), { retail: 1021, gross: 0 });
   assert.equal(educationalPrice(null, 20), null);
+});
+
+test('sample sales multiply rounded unit prices and reject invalid or unsafe quantities and totals', () => {
+  const unit = educationalPrice(readExamplePrice('۲٬۰۰۰٬۰۰۰'),20);
+  assert.deepEqual(unit,{retail:2400000,gross:400000});
+  for (const [input,count,gross] of [['۵',5,2000000],['١٠',10,4000000],['30',30,12000000]] as const) {
+    assert.equal(readExampleQuantity(input),count);
+    assert.deepEqual(educationalSales(unit,readExampleQuantity(input)),{retail:2400000*count,gross});
+  }
+  for (const input of ['۰','-1','1.5','۲ عدد','۱۰۰۰۰۰۰','']) assert.equal(readExampleQuantity(input),null);
+  assert.equal(educationalSales(unit,0),null);
+  assert.equal(educationalSales(unit,1.5),null);
+  assert.deepEqual(educationalSales(educationalPrice(1021,0),5),{retail:5105,gross:0});
+  assert.equal(educationalSales(educationalPrice(999999999999,1000),999999),null);
 });
 
 test('campaign contact validation and attribution keep Iranian forms and reject unintended data', () => {

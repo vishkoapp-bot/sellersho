@@ -3,7 +3,7 @@ import { useStore } from '../../context/StoreContext';
 import { isProductPublishedInStore } from '../../utils/storeAssortment';
 import { useToast } from '../../context/ToastContext';
 import { Product } from '../../types';
-import { activeProductVariants, initialDetailPurchaseVariant, isHiddenSyntheticVariant, productForVariant, productVariantLinkCode, purchaseLimits, resolvePurchase, cartQuantityAllowed, requiresProductVariant, variantPurchasable } from '../../utils/productPurchase';
+import { activeProductVariants, initialDetailPurchaseVariant, isHiddenSyntheticVariant, productCanBePurchased, productForVariant, productVariantLinkCode, purchaseLimits, resolvePurchase, cartQuantityAllowed, requiresProductVariant, variantPurchasable } from '../../utils/productPurchase';
 import { ProductDetailRelated } from './product/ProductDetailRelated';
 import { ProductDetailGallery } from './product/ProductDetailGallery';
 import { ProductDetailAssurances, ProductDetailInfo, ProductDetailTabs } from './product/ProductDetailInfo';
@@ -17,6 +17,7 @@ import { ProductVariantSelector } from '../ProductVariantSelector';
 import { ArrowRight, Share2, Heart, ShoppingBag, ShoppingCart, Minus, Plus, PackageX } from 'lucide-react';
 import { ReturnWindowBadge } from '../ReturnWindowBadge';
 import { BuyNowAddressModal } from '../BuyNowAddressModal';
+import { checkoutPaymentTitle, shippingExplainer } from '../common/helpTexts';
 
 export const ProductDetailView: React.FC<{ product: Product; onBack: () => void }> = ({
   product,
@@ -29,6 +30,7 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
     toPersianDigits,
     toggleWishlist,
     isWishlisted,
+    isCartOpen,
     setIsCartOpen,
     startDirectBuy,
     directBuy,
@@ -276,7 +278,7 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
     setQty(Math.max(min, Math.min(qty, max)));
   };
   const related = (scopedStoreSlug ? scopedRelated ?? [] : products)
-    .filter((p) => p.category === product.category && p.id !== product.id && isProductPublishedInStore(currentStore, p.id))
+    .filter((p) => p.category === product.category && p.id !== product.id && isProductPublishedInStore(pdpStore, p.id) && productCanBePurchased(p))
     .slice(0, 4);
 
   const handleShare = async () => {
@@ -645,7 +647,7 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
                       <span>{selectedAddonIds.length > 0 ? 'جمع کالا و گزینه‌های انتخابی' : 'جمع کالا'}</span>
                       <strong>{subtotal} تومان</strong>
                     </div>
-                    <p className="central-pdp-shipping-note">هزینهٔ ارسال پس از انتخاب نشانی مشخص می‌شود.</p>
+                    <p className="central-pdp-shipping-note">{shippingExplainer} {checkoutPaymentTitle}.</p>
                     <div className="central-pdp-actions">
                       <button type="button" onClick={handleAddToCart} disabled={!canAddToCart} className="central-pdp-primary">
                         <ShoppingCart size={18} aria-hidden="true" /> افزودن به سبد
@@ -665,7 +667,7 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
           <ProductDetailTabs key={product.id} product={displayProduct} central />
           <ProductDetailRelated products={related} fashion={false} central onOpen={openProductDetail} />
         </div>
-        {available && !purchaseInView && (
+        {available && !purchaseInView && !isCartOpen && !buyNowModalOpen && (
           <div className="central-pdp-mobile-buy lg:hidden">
             <span><small>{selectedAddonIds.length > 0 ? 'جمع کالا و گزینه‌ها' : 'جمع کالا'}</small><strong>{subtotal} تومان</strong></span>
             <button type="button" onClick={purchaseShortcut} className="central-pdp-primary">گزینه‌های خرید</button>
@@ -738,11 +740,12 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
         <div ref={buyBarRef} className={buyBarClasses}>
           {buyBarControls}
         </div>
-        {showFloatingBuyBar && (
+        {showFloatingBuyBar && !isCartOpen && !buyNowModalOpen && (
           <div className={`fixed ${scopedStoreSlug ? 'bottom-0' : 'bottom-16'} inset-x-0 max-w-[504px] mx-auto z-50 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] lg:hidden ${themed ? 'storefront-buy-panel--floating' : ''} ${buyBarClasses}`}>
             {buyBarControls}
           </div>
         )}
+        <p className={themed ? 'text-sm leading-6 text-[var(--fashion-muted)]' : 'text-sm leading-6 text-slate-600'}>{shippingExplainer} {checkoutPaymentTitle}.</p>
         <ProductDetailAssurances product={displayProduct} fashion={themed} />
         <ProductDetailTabs product={displayProduct} fashion={themed} />
 

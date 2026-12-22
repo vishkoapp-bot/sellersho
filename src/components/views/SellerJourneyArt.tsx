@@ -43,6 +43,12 @@ export const SellerJourneyArt = memo(function SellerJourneyArt({ canvas, ready }
       {model('clock',78,0,94)}
     </g>
     <g data-cue="lamp" transform="translate(550 142) rotate(5)">{model('lamp',79)}</g>
+    <g data-cue="added" opacity="0">
+      <rect x="-112" y="-65" width="224" height="130" rx="18" fill="#fffdf7" stroke="#d4c5ab" strokeWidth="2" />
+      <circle cy="-20" r="23" fill="#14503e" />
+      <path d="M-10-19l7 7 13-16" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" />
+      <text y="37" fontSize="23">در ویترین تو</text>
+    </g>
     <g data-cue="pricing" opacity="0">
       <rect x="-132" y="-121" width="264" height="242" rx="22" fill="#fffdf7" stroke="#d4c5ab" strokeWidth="2"/>
       <text y="-72" fontSize="22">درصد سود من</text><text y="-12" fontSize="46">۲۰٪</text>

@@ -167,7 +167,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
             {!currentUser && !existing && <p>{!contractsPending && !contractAvailable ?
               'فعلاً قرارداد تأییدشده در دسترس نیست. می‌تونی درخواست همکاری بدی.' :
               'برای ثبت‌نام، قرارداد رو بخون و شماره‌ات رو تأیید کن.'}</p>}
-            {!member && <a href="#guide-request" className="partner-link">فرم درخواست همکاری <ArrowLeft size={16} aria-hidden="true"/></a>}
+            {!member && <a href="#guide-request" className="partner-link">دریافت راهنمای همکاری <ArrowLeft size={16} aria-hidden="true"/></a>}
       </div>
       <div className="partner-register">
             {!isSessionReady ? (sessionCheckFailed

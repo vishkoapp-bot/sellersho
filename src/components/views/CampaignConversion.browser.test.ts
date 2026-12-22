@@ -143,8 +143,8 @@ test('calculator, filtered catalogue and isolated storefront demo use a shared e
     await page.$eval('#catalog',el=>el.scrollIntoView());
     await page.waitForSelector('#retry-products');
     await page.click('#retry-products');
-    await page.waitForSelector('select[aria-label="فیلتر بر اساس نیچ"]');
-    await page.select('select[aria-label="فیلتر بر اساس نیچ"]', 'niche-audio');
+    await page.waitForSelector('select[aria-label="فیلتر بر اساس حوزهٔ فروش"]');
+    await page.select('select[aria-label="فیلتر بر اساس حوزهٔ فروش"]', 'niche-audio');
     assert.equal((await page.$$('#catalog article')).length,1);
     assert.equal(await page.$eval('#catalog article a',el=>el.getAttribute('href')), '/become-seller?utm_source=story#start');
     await page.click('#catalog article button');
@@ -158,6 +158,27 @@ test('calculator, filtered catalogue and isolated storefront demo use a shared e
     await page.$eval('#catalog article a',a=>a.addEventListener('click',e=>e.preventDefault(),{once:true}));
     await page.click('#catalog article a');
     await page.waitForFunction(()=>sessionStorage.getItem('sellersho:campaign:choice')?.includes('drp32-speaker'));
+  }));
+
+test('the mobile calculator estimates quantity totals with Persian values and rejects invalid quantities', () =>
+  visit('/become-seller',320,async page=>{
+    const quantity = '#partner-quantity';
+    await fillInput(page,'#partner-base','۲۰۰۰۰۰۰');
+    assert.match(await page.$eval('#example-unit-price',el=>el.textContent || ''),/۲٬۴۰۰٬۰۰۰/);
+    assert.match(await page.$eval('#example-gross',el=>el.textContent || ''),/۴۰۰٬۰۰۰/);
+    for (const [button,retail,gross] of [['۵ فروش','۱۲٬۰۰۰٬۰۰۰','۲٬۰۰۰٬۰۰۰'],['۱۰ فروش','۲۴٬۰۰۰٬۰۰۰','۴٬۰۰۰٬۰۰۰'],['۳۰ فروش','۷۲٬۰۰۰٬۰۰۰','۱۲٬۰۰۰٬۰۰۰']]) {
+      await page.click('.example-presets button::-p-text('+button+')');
+      assert.ok((await page.$eval('#example-total-sales',el=>el.textContent || '')).includes(retail));
+      assert.ok((await page.$eval('#example-total-gross',el=>el.textContent || '')).includes(gross));
+    }
+    for (const value of ['۰','۱۲٫۵','۹۹۹۹۹۹۹']) {
+      await fillInput(page,quantity,value);
+      await page.waitForSelector(quantity+'[aria-invalid=true]');
+      assert.equal(await page.$eval('#example-total-sales',el=>el.textContent),'—');
+    }
+    await fillInput(page,quantity,'٥');
+    assert.match(await page.$eval('#example-total-gross',el=>el.textContent || ''),/۲٬۰۰۰٬۰۰۰/);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }));
 
 for (const width of [390,768]) {

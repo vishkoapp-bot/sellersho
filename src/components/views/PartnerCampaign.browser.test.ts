@@ -36,11 +36,17 @@ test('a campaign home visit keeps the root URL, shows both CTAs, and skips the s
     await page.waitForSelector('main h1', { visible: true, timeout: 6000 });
     assert.equal(new URL(page.url()).pathname, '/');
     assert.deepEqual(await page.$$eval('.partner-actions a', links => links.map(link => link.getAttribute('href'))),
-      ['/become-seller?utm_source=launch#start', '/become-supplier?utm_source=launch#supplier-form']);
+      ['/become-seller?utm_source=launch#start', '#partner-choose']);
+    assert.equal(await page.$eval('.partner-copy .supplier-intro-link', link => link.getAttribute('href')),
+      '/become-supplier?utm_source=launch');
     await page.waitForSelector('.partner-header a.partner-shop[href="/?shop=1"]');
     await checkCampaignHero(page);
     await waitForJourney(page, 'running');
+    assert.equal(await page.$$eval('.seller-journey-nav button[aria-pressed]',buttons=>buttons.length),6);
     await page.click('.seller-journey-nav button:nth-child(2)');
+    await waitText(page, 'محصول وارد ویترینت می‌شه');
+    assert.equal(await page.$eval('[data-cue="added"]', el=>getComputedStyle(el).opacity),'1');
+    await page.click('.seller-journey-nav button:nth-child(3)');
     await waitText(page, 'قیمت فروشت رو مشخص کن');
     await page.click('.seller-journey-nav button:first-child');
     await waitText(page, 'محصولت رو انتخاب کن');
@@ -52,7 +58,7 @@ async function checkCampaignHero(page: Page) {
   await page.waitForSelector('.seller-journey-play:enabled', { visible: true });
   const title = await page.$eval('.partner-hero h1', el => (el.textContent || '').replace(/\s+/g,' ').trim());
   if (new URL(page.url()).pathname === '/become-seller') assert.match(title, /فروشگاه/);
-  else assert.equal(title, 'بدون اینکه محصول بخری، فروشگاه اینترنتی خودت رو داشته باش!');
+  else assert.equal(title, 'بدون خرید محصول، فروشگاه اینترنتی خودت رو بساز');
   assert.doesNotMatch(await page.$eval('.partner-hero', el => el.textContent!), /عمده‌فروش|خرید سنتی/);
   assert.equal(await page.$$eval('#comparison tbody tr', rows => rows.length), 8);
   assert.equal(await page.$$eval('.partner-hero .seller-journey-stage', nodes => nodes.length), 1);
@@ -71,7 +77,7 @@ test('mobile sales example supports pausing, comparing, replaying and opening si
     await waitForJourney(page, 'running');
     await page.click('.seller-journey-play');
     await waitForJourney(page, 'paused');
-    await page.click('.seller-journey-nav button:nth-child(4)');
+    await page.click('.seller-journey-nav button:nth-child(5)');
     await waitText(page, 'سفارش مستقیم ارسال می‌شه');
     const visible = (name: string) => page.$eval(`[data-cue="${name}"]`, e => getComputedStyle(e).opacity === '1');
     assert.ok(await visible('van') && await visible('home'));
@@ -112,7 +118,21 @@ test('seller story respects reduced motion and offscreen playback without hiding
     await cdp.send('Network.setBlockedURLs', { urls: ['*' + sellerJourneyArt] });
     await page.reloadFixture();
     await page.waitForSelector('.partner-hero .partner-art');
+    assert.match(await page.$eval('.seller-journey-example', el=>el.textContent || ''),/۲۰۰٬۰۰۰ تومان/);
     await page.waitForSelector('.partner-actions .partner-cta', { visible: true });
+  }));
+
+test('a limited device keeps a static sales example and loads motion on request', () =>
+  visit('/become-seller', 320, async page => {
+    await page.evaluateOnNewDocument(()=>{ Object.defineProperty(navigator,'hardwareConcurrency',{value:2}); });
+    await page.reloadFixture();
+    await page.waitForSelector('.seller-journey-play:enabled');
+    assert.equal(await page.$$eval('.seller-journey-nav button[aria-pressed]:disabled',nodes=>nodes.length),6);
+    assert.equal(await page.$eval('.seller-journey-stage',el=>el.getAnimations({subtree:true}).length),0);
+    assert.match(await page.$eval('.seller-journey-example',el=>el.textContent || ''),/۲۰۰٬۰۰۰/);
+    await page.click('.seller-journey-play');
+    await waitForJourney(page,'running');
+    await checkLayout(page,'seller-low-power');
   }));
 
 test('shopping home links also open the shop in a new tab during the campaign', () =>
@@ -125,22 +145,15 @@ test('shopping home links also open the shop in a new tab during the campaign', 
   }));
 
 for (const member of [false, true]) {
-  test(`join points ${member ? 'existing partners to their panels' : 'visitors to the correct registration step'}`, () =>
+  test(`join points ${member ? 'members to their panel' : 'visitors to the seller signup'} and introduces supplying separately`, () =>
     visit('/join' + (member ? '?access-fixture-role=customer&access-fixture-caps=seller,supplier' : ''), 360, async page => {
-      await page.waitForSelector(member ? '.partner-actions [href="/supplier"]' : '.partner-actions [href="/become-seller#start"]');
+      await page.waitForSelector(member ? '.partner-actions [href="/seller"]' : '.partner-actions [href="/become-seller#start"]');
       const actions = await page.$$eval('.partner-actions a', links => links.map(link => link.getAttribute('href')));
       await checkCampaignHero(page);
-      assert.deepEqual(actions, member ? ['/seller', '/supplier'] : ['/become-seller#start', '/become-supplier#supplier-form']);
+      assert.deepEqual(actions, member ? ['/seller', '#partner-choose'] : ['/become-seller#start', '#partner-choose']);
       await page.waitForSelector('#guide-seller', { visible: true });
-      await page.click('.partner-switch input[value=supplier]');
-      await page.waitForSelector('#guide-seller', { hidden: true });
-      await page.waitForSelector('#guide-supplier', { visible: true });
-      assert.equal(await page.$eval('#guide-supplier .partner-cta', a => a.getAttribute('href')),
-        member ? '/supplier' : '/become-supplier#supplier-form');
-      await page.focus('.partner-switch input[value=supplier]');
-      await page.keyboard.press('ArrowUp');
-      await page.waitForSelector('#guide-seller', { visible: true });
-      await page.waitForSelector('#guide-supplier', { hidden: true });
+      assert.equal(await page.$eval('.partner-guide .supplier-intro-link', link => link.getAttribute('href')), '/become-supplier');
+      assert.equal(await page.$('#guide-supplier'), null);
       await checkLayout(page, member ? 'member' : 'visitor');
     }));
 }
@@ -209,8 +222,8 @@ test('mobile seller can open a shop, pick a first item without searching and sav
     await page.waitForSelector(add, { visible: true });
     await page.click(add);
     await clickText(page, 'تأیید و ذخیره');
-    await waitText(page, 'انتخابت ذخیره شد');
-    await page.waitForFunction(() => document.activeElement?.textContent?.startsWith('انتخابت ذخیره شد'));
+    await waitText(page, 'کالای موجود ذخیره شد.');
+    await page.waitForFunction(() => document.activeElement?.textContent?.startsWith('کالای موجود ذخیره شد.'));
     assert.equal(await page.$eval('#seller-picker-list', list => (list as HTMLElement).hidden), true);
     assert.deepEqual(await page.evaluate(() => {
       const fixture = (window as any).batch8Fixture;
@@ -245,13 +258,14 @@ for (const state of ['empty', 'published']) {
       assert.equal(await page.$eval('#plans .partner-cta', button => button.textContent?.trim()), 'رایگان شروع کنید');
       assert.doesNotMatch(await page.$eval('#plans', plans => plans.textContent ?? ''), /اشتراک منتشرشده|تومان|ارتقا/);
       assert.equal(await page.evaluate(() => (window as any).batch8Fixture.planOfferReads), 0);
-      const price = await page.$eval('.partner-economics dd:last-of-type', node => node.textContent);
-      const profit = () => page.$eval('.partner-economics dl > div:last-child dd', node => node.textContent);
+      const base = () => page.$eval('#partner-base', input => (input as HTMLInputElement).value);
+      const startingBase = await base();
+      const profit = () => page.$eval('#example-gross', node => node.textContent);
       const previous = await profit();
       await page.focus('#partner-margin');
       await page.keyboard.press('End');
       assert.notEqual(await profit(), previous);
-      assert.equal(await page.$eval('.partner-economics dd:last-of-type', node => node.textContent), price);
+      assert.equal(await base(), startingBase);
     }));
 }
 

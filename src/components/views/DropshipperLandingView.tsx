@@ -56,7 +56,7 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
   }, [isSessionReady, member, setActiveView, setIsSellerModalOpen]);
 
   return <JoinContent page="seller" roles={roles} onBack={onBack} search={location.search}
-    covered={isSellerModalOpen} start={start} referral={offer?.referral}
+    covered={isSellerModalOpen} start={start} referral={offer?.referral} trialQuota={offer?.quota}
     min={platformSettings.minProfitMargin} max={platformSettings.maxProfitMargin} plans={
         <section id="plans" className="partner-wrap campaign-band" tabIndex={-1} aria-labelledby="seller-plans-title">
           <h2 id="seller-plans-title">ساخت رایگان فروشگاه</h2>

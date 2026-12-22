@@ -47,17 +47,22 @@ export const bannersApi = {
 
 export const centralDestinations: Record<string, string> = {
   '': 'پیشنهاد خودکار ویترین', '/': 'صفحهٔ نخست', '/catalog': 'همهٔ کالاها', '/categories': 'فهرست دسته‌ها',
+  '/?shop=1': 'فروشگاه مرکزی',
   '#products-section': 'منتخب کالاهای صفحهٔ نخست',
   '/about': 'دربارهٔ سلرشو', '/faq': 'پرسش‌های متداول', '/terms': 'قوانین', '/privacy': 'حریم خصوصی', '/license': 'مجوزها',
 };
 
 export function isCentralDestination(value: string): boolean {
   if (Object.hasOwn(centralDestinations, value)) return true;
-  if (/^\/product\/[A-Za-z0-9_-]{1,128}$/.test(value)) return true;
-  const category = /^\/(?:catalog)?\?category=(.+)$/.exec(value);
-  if (!category || value.length > 500) return false;
+  if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\') || value.length > 500) return false;
   try {
-    return /^[\p{L}\p{N}\p{M}\u200c_-]{1,150}$/u.test(decodeURIComponent(category[1]));
+    const url = new URL(value, 'https://sellersho.com');
+    if (url.origin !== 'https://sellersho.com') return false;
+    const path = decodeURIComponent(url.pathname);
+    if (/^\/product\/[A-Za-z0-9_-]{1,128}(?:\/[\p{L}\p{N}\p{M}\u200c_-]{1,150})?\/?$/u.test(path)) return true;
+    if (path === '/' && url.searchParams.get('shop') === '1') return true;
+    const category = url.searchParams.get('category');
+    return (path === '/' || path === '/catalog') && !!category && /^[\p{L}\p{N}\p{M}\u200c_-]{1,150}$/u.test(category);
   } catch {
     return false;
   }

@@ -42,7 +42,8 @@ test('homepage changes persist and update the public feed', { timeout: 60000 }, 
     { id: 'slider', sectionType: 'secondary_slider', title: 'اسلایدر پیشنهادهای منتخب', isActive: true, sortOrder: 50, config: { limit: 1 } },
   ];
   const productChoices = ['کالای نمونهٔ اول', 'کالای نمونهٔ دوم', 'کالای انتخاب‌نشده'].map((title, index) => ({
-    id: `sample-${index + 1}`, title, slug: `sample-${index + 1}`, originalPrice: 100000, price: 90000, stock: 4, category: 'test', isOriginal: true,
+    id: `sample-${index + 1}`, title, slug: `sample-${index + 1}`, originalPrice: 100000, price: 90000, stock: 4,
+    category: 'test', isOriginal: true, image: '/storefront/test-product.svg',
   }));
   let writes = 0;
   const server = createServer(async (request, response) => {
@@ -67,10 +68,13 @@ test('homepage changes persist and update the public feed', { timeout: 60000 }, 
       { id: '0', name: 'فروشگاه یک' }, { id: '1', name: 'فروشگاه دو' }, { id: '2', name: 'فروشگاه سه' },
     ] }));
     else if (url.pathname === '/api/v1/banners' || url.pathname === '/api/v1/admin/banners') response.end(JSON.stringify({ banners: [
-      { id: 'hero', position: 'hero', title: 'بنر اصلی ثابت', imageUrl: '/static/uploads/banners/selersho-editorial-central-selection-v1.webp', sortOrder: 0, isActive: true },
+      { id: 'hero', position: 'hero', title: 'بنر اصلی ثابت', imageUrl: '/static/uploads/banners/selersho-editorial-central-selection-v1.webp',
+        linkUrl: '/?shop=1&utm_source=homepage-test', sortOrder: 0, isActive: true },
       ...Object.entries({ promo: ['بنر فصل اول', 'بنر فصل دوم'], tile: ['تصویر الف', 'تصویر ب', 'تصویر پ', 'تصویر ت'], secondary: ['اسلاید یک', 'اسلاید دو'] })
         .flatMap(([position, titles]) => titles.map((title, index) => ({ id: position + index, position, title,
-          subtitle: 'پیشنهاد محدود', linkUrl: '/shop', sortOrder: index, isActive: true }))),
+          subtitle: 'پیشنهاد محدود', linkUrl: '/?category=home-' + index,
+          imageUrl: '/storefront/test-' + position + '-' + index + '.svg', sortOrder: index, isActive: true }))),
+      { id: 'missing-destination', position: 'tile', title: 'کاشی بدون مقصد', imageUrl: '/storefront/no-link.svg', sortOrder: 0, isActive: true },
     ] }));
     else if (url.pathname.startsWith('/storefront/')) {
       response.setHeader('Content-Type', 'image/svg+xml');
@@ -148,7 +152,7 @@ test('homepage changes persist and update the public feed', { timeout: 60000 }, 
       assert.deepEqual(await page.$$eval('h2', headings => headings.map(heading => heading.textContent)), ['بنر اصلی ثابت', 'فروشگاه منتخب', 'پیشنهاد جشنواره', 'کاشی‌های منتخب', 'اسلایدر پیشنهادهای منتخب']);
       assert.match(await page.$eval('body', body => body.innerText), /فروشگاه دو/);
       assert.match(await page.$eval('#tile-tiles', tiles => (tiles as HTMLElement).innerText), /تصویر ب/);
-      assert.doesNotMatch(await page.$eval('body', body => body.innerText), /فروشگاه یک|فروشگاه سه|بنر فصل اول|نشان‌های اعتماد|تصویر الف|تصویر ت|اسلاید دو/);
+      assert.doesNotMatch(await page.$eval('body', body => body.innerText), /فروشگاه یک|فروشگاه سه|بنر فصل اول|نشان‌های اعتماد|تصویر الف|تصویر ت|اسلاید دو|کاشی بدون مقصد/);
       assert.equal(await page.$('[data-testid="slider-banner"] button'), null);
 
       await page.goto(origin + '/admin');

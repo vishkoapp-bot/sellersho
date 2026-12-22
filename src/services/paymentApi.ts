@@ -65,6 +65,16 @@ export const demoGatewayApi = {
 };
 
 export const paymentApi = {
+  getBaleAvailability: (signal?: AbortSignal): Promise<{ available: boolean }> =>
+    apiRequest('/payments/bale/status', { method: 'GET', signal }),
+
+  startBalePayment: (orderId: string): Promise<{ paymentUrl: string }> =>
+    apiRequest('/payments/bale/token', {
+      method: 'POST',
+      auth: true,
+      body: JSON.stringify({ orderId }),
+    }),
+
   getShaparakToken: async (payload: ShaparakTokenRequest): Promise<ShaparakTokenResponse> => {
     return apiRequest<ShaparakTokenResponse>('/payments/shaparak/token', {
       method: 'POST',

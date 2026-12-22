@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/drup/platform/internal/auth"
@@ -14,6 +15,7 @@ import (
 	"github.com/drup/platform/internal/domain"
 	"github.com/drup/platform/internal/payment"
 	"github.com/drup/platform/internal/repository"
+	"github.com/google/uuid"
 )
 
 const closedPaymentMessage = "این تلاش پرداخت بسته شده است. وضعیت را در سفارش‌های من بررسی کنید."
@@ -31,6 +33,10 @@ func HandleShaparakTokenHTTP(w http.ResponseWriter, r *http.Request, environment
 }
 
 func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Context, orderRepo *repository.OrderRepository, catalogRepo *repository.CatalogRepository, redisClient *repository.RedisClient) {
+	handleOnlinePaymentToken(w, r, ctx, orderRepo, catalogRepo, redisClient, nil)
+}
+
+func handleOnlinePaymentToken(w http.ResponseWriter, r *http.Request, ctx context.Context, orderRepo *repository.OrderRepository, catalogRepo *repository.CatalogRepository, redisClient *repository.RedisClient, bale *payment.BaleClient) {
 	w.Header().Set("Content-Type", "application/json")
 	var req struct {
 		OrderID     string `json:"orderId"`
@@ -66,6 +72,12 @@ func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Con
 		return
 	}
 	orderID = orderRecord.ID
+	if bale != nil {
+		if _, valid := payment.BaleAmount(orderRecord.PayableAmount); !valid {
+			writePaymentError(w, http.StatusConflict, "bale_amount_unavailable", "مبلغ سفارش برای پرداخت با بله قابل قبول نیست")
+			return
+		}
+	}
 	var expiresAt *time.Time
 	if err := orderRepo.PaymentDeadline(ctx, orderID).Scan(&expiresAt); err != nil {
 		writeInternalError(w, err)
@@ -76,7 +88,7 @@ func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Con
 		writeInternalError(w, existingErr)
 		return
 	}
-	if existing != nil && existing.Status == "paid" {
+	if bale == nil && existing != nil && existing.Status == "paid" && !strings.HasPrefix(existing.GatewayToken, payment.BaleTokenPrefix) {
 		writeTokenResponse(w, existing.GatewayToken, existing.OrderNumber, existing.Amount, "توکن پرداخت موجود بازگردانده شد")
 		return
 	}
@@ -127,11 +139,14 @@ func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Con
 		return
 	}
 	if existing != nil {
-		writeTokenResponse(w, existing.GatewayToken, existing.OrderNumber, existing.Amount, "توکن پرداخت موجود بازگردانده شد")
+		writeOnlinePaymentResponse(w, existing, bale)
 		return
 	}
 
 	token := fmt.Sprintf("SHP-TKN-%d", secureRandomInt64(100000, 999999))
+	if bale != nil {
+		token = payment.BaleTokenPrefix + uuid.NewString()
+	}
 	if err := orderRepo.CreatePaymentTransaction(ctx, repository.PaymentTransaction{
 		ID: fmt.Sprintf("pay-%d", time.Now().UnixNano()), OrderID: orderRecord.ID,
 		OrderNumber: orderRecord.OrderNumber, GatewayToken: token, Amount: orderRecord.PayableAmount,
@@ -163,7 +178,7 @@ func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Con
 		}
 		return
 	}
-	writeTokenResponse(w, persisted.GatewayToken, persisted.OrderNumber, persisted.Amount, "توکن پرداخت اینترنتی شاپرک صادر شد")
+	writeOnlinePaymentResponse(w, persisted, bale)
 }
 
 type PaymentOrderRepository interface {
@@ -231,7 +246,7 @@ func handleShaparakCallback(
 		cardMask = "6037-99**-****-1234"
 	}
 
-	if orderRepo == nil || req.Token == "" {
+	if orderRepo == nil || req.Token == "" || strings.HasPrefix(req.Token, payment.BaleTokenPrefix) {
 		http.Error(w, `{"error":"Invalid payment token"}`, http.StatusBadRequest)
 		return
 	}
@@ -291,14 +306,7 @@ func handleShaparakCallback(
 			http.Error(w, "Order not found", http.StatusNotFound)
 			return
 		}
-		productQuantities := make(map[repository.InventoryHoldRef]int)
-		for _, item := range orderRecord.Items {
-			ref := repository.InventoryHoldRef{ProductID: item.ProductID}
-			if item.VariantID != nil {
-				ref.VariantID = *item.VariantID
-			}
-			productQuantities[ref] += item.Quantity
-		}
+		productQuantities := paymentInventoryQuantities(orderRecord)
 		productIDs := make([]repository.InventoryHoldRef, 0, len(productQuantities))
 		for ref, quantity := range productQuantities {
 			productIDs = append(productIDs, ref)
@@ -388,14 +396,7 @@ func reserveOrderInventory(ctx context.Context, order *domain.Order, catalogRepo
 	// variants of one product hold against different pools, each bounded by
 	// its own stock; the PG capture in captureOrderInventoryTx stays the
 	// authoritative backstop.
-	quantities := make(map[repository.InventoryHoldRef]int)
-	for _, item := range order.Items {
-		ref := repository.InventoryHoldRef{ProductID: item.ProductID}
-		if item.VariantID != nil {
-			ref.VariantID = *item.VariantID
-		}
-		quantities[ref] += item.Quantity
-	}
+	quantities := paymentInventoryQuantities(order)
 
 	reservedProducts := make([]repository.InventoryHoldRef, 0, len(quantities))
 	for ref, qty := range quantities {
@@ -413,6 +414,19 @@ func reserveOrderInventory(ctx context.Context, order *domain.Order, catalogRepo
 		reservedProducts = append(reservedProducts, ref)
 	}
 	return reservedProducts, nil
+}
+
+func writeOnlinePaymentResponse(w http.ResponseWriter, tx *repository.PaymentTransaction, bale *payment.BaleClient) {
+	isBale := strings.HasPrefix(tx.GatewayToken, payment.BaleTokenPrefix)
+	if isBale != (bale != nil) || tx.Status != "pending" {
+		writePaymentError(w, http.StatusConflict, "payment_attempt_closed", closedPaymentMessage)
+		return
+	}
+	if bale == nil {
+		writeTokenResponse(w, tx.GatewayToken, tx.OrderNumber, tx.Amount, "توکن پرداخت اینترنتی شاپرک صادر شد")
+		return
+	}
+	t01WriteJSON(w, http.StatusOK, map[string]string{"paymentUrl": bale.PaymentURL(tx.GatewayToken)})
 }
 
 func writeTokenResponse(w http.ResponseWriter, token, orderNumber string, amount int64, message string) {

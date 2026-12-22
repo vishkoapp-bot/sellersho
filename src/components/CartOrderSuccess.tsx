@@ -6,6 +6,7 @@ import { Order } from '../types';
 import { computeOrderBreakdown } from '../utils/cartPricing';
 import { customerOrderStage } from '../utils/orderPresentation';
 import { CheckCircle2, Truck, Copy, Printer, ReceiptText } from 'lucide-react';
+import { BalePayButton, useBaleAvailability } from './BalePayButton';
 
 interface CartOrderSuccessProps {
   order: Order;
@@ -22,6 +23,7 @@ export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClo
   const breakdown = computeOrderBreakdown(order);
   const stage = customerOrderStage(order);
   const awaitingPayment = stage === 'pending';
+  const baleAvailable = useBaleAvailability(awaitingPayment);
   const paymentFailed = stage === 'payment_failed';
   const paymentConfirmed = order.paymentStatus === 'paid' && stage !== 'cancelled';
   const { success, error } = useToast();
@@ -60,11 +62,17 @@ export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClo
           {recovered
             ? 'رسید زیر برای سفارش قبلی شماست. برای ثبت سفارش دیگری، بعد از بررسی این رسید خرید تازه‌ای شروع کنید.'
             : awaitingPayment
-            ? 'درگاه پرداخت آنلاین فعلاً در دسترس نیست. وضعیت سفارش را در «سفارش‌های من» ببینید.'
+            ? baleAvailable
+              ? 'صورتحساب را در بله پرداخت کنید و وضعیت سفارش را در «سفارش‌های من» ببینید.'
+              : baleAvailable === false
+                ? 'درگاه پرداخت آنلاین فعلاً در دسترس نیست. وضعیت سفارش را در «سفارش‌های من» ببینید.'
+                : 'وضعیت سفارش را در «سفارش‌های من» ببینید.'
             : paymentFailed || stage === 'cancelled'
             ? 'آخرین وضعیت سفارش را در «سفارش‌های من» دنبال کنید.'
             : 'جزئیات و آخرین وضعیت ارسال سفارش را در «سفارش‌های من» ببینید.'}
         </p>
+        {awaitingPayment && baleAvailable && <BalePayButton orderId={order.id}
+          className="mt-4 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-70 sm:w-auto" />}
         <button type="button" onClick={() => onClose(() => setActiveView('customer_orders'))}
           className="no-print mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--checkout-accent,_#4a33d8)] px-4 text-sm font-bold text-white hover:brightness-90 sm:w-auto">
           <ReceiptText className="size-4" aria-hidden="true" />

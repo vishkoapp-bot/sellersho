@@ -12,6 +12,7 @@ import { useCursorList } from '../common/useCursorList';
 import { BuyerOrderReview, canReviewOrder, useBuyerReviews } from '../reviews/BuyerOrderReview';
 import { toPersianDigits as formatPersianDigits } from '../../utils/formatters';
 import { customerOrderStage, matchesCustomerOrderFilter, processingOrderStatuses, type CustomerOrderFilter } from '../../utils/orderPresentation';
+import { BalePayButton, useBaleAvailability } from '../BalePayButton';
 
 const orderFilters = [
   { id: 'all', label: 'همه' },
@@ -66,6 +67,7 @@ export const CustomerOrdersView: React.FC<{
     loadMore: loadMoreOrders, retry: retryOrders } = useCursorList(fetchOrdersPage, 'دریافت سفارش‌ها انجام نشد.');
   const knownOrders = new Map(orders.map(order => [order.id, order]));
   const storeOrders = loadedOrders.map(order => knownOrders.get(order.id) ?? order);
+  const baleAvailable = useBaleAvailability(!showReturns && storeOrders.some(order => customerOrderStage(order) === 'pending'));
   const confirmedOrders = showReturns ? '' : storeOrders.filter(order => canReviewOrder(order, storeId)).map(order => order.id).join(',');
   const buyerReviews = useBuyerReviews(storeId, confirmedOrders);
   const fetchReturnsPage = useCallback((cursor: string, signal: AbortSignal) =>
@@ -509,6 +511,8 @@ export const CustomerOrdersView: React.FC<{
                 )}
               </div>
 
+              {baleAvailable && customerOrderStage(ord) === 'pending' && <BalePayButton orderId={ord.id}
+                className="min-h-11 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-70" />}
               {/* Requirement 4: Delivery Confirmation & Dispute Triggers */}
               {(ord.status === 'shipped' || ord.status === 'delivered_unconfirmed' || ord.status === 'delivered') && (
                 <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">

@@ -81,14 +81,18 @@ test('an address edit disables checkout before the debounced shipping quote refr
   });
 });
 
-for (const loseResponse of [false, true]) {
-  test(`mobile checkout keeps unpaid orders out of fulfillment after ${loseResponse ? 'recovery' : 'registration'}`, async () => {
+for (const { loseResponse, baleAvailable } of [
+  { loseResponse: false, baleAvailable: false },
+  { loseResponse: true, baleAvailable: false },
+  { loseResponse: false, baleAvailable: true },
+]) {
+  test(`mobile checkout keeps unpaid orders out of fulfillment after ${loseResponse ? 'recovery' : 'registration'}${baleAvailable ? ' with Bale available' : ''}`, async () => {
     await visit('/?access-fixture-role=customer&access-fixture-caps=customer', 390, async page => {
       await page.waitForFunction(() => {
         const state = (window as any).batch8Fixture?.state?.();
         return state?.productCount === 24 && state.isSessionReady && !!state.userId;
       });
-      await page.evaluate(dropResponse => {
+      await page.evaluate((dropResponse, available) => {
         const fetchFixture = window.fetch.bind(window);
         const order = {
           id: 'unpaid-mobile', orderNumber: 'MOBILE-UNPAID', storeId: 'fixture-central', storeName: 'فروشگاه مرکزی',
@@ -119,21 +123,32 @@ for (const loseResponse of [false, true]) {
             return Response.json({ attemptId, state: 'completed', order });
           }
           if (path === '/api/v1/payments/shaparak/token') return Response.json({ error: 'Payment unavailable' }, { status: 503 });
+          if (path === '/api/v1/payments/bale/status') return Response.json({ available });
+          if (path === '/api/v1/payments/bale/token') {
+            (window as any).baleOrderId = JSON.parse(String(options?.body)).orderId;
+            return Response.json({ error: 'پرداخت آزمایشی بله در دسترس نیست' }, { status: 503 });
+          }
           if (path === '/api/v1/returns') return Response.json([]);
           return fetchFixture(input, options);
         };
         (window as any).batch8Fixture.addCartProduct(2, 1);
         (window as any).batch8Fixture.openCheckout(15000);
-      }, loseResponse);
+      }, loseResponse, baleAvailable);
       const submit = 'button[form="checkout-details"]';
       await page.locator(`${submit}:not(:disabled)`).click();
       if (loseResponse) {
         await clickText(page, 'بازیابی سفارش قبلی');
       } else {
         await waitText(page, 'سفارش شما ثبت شد');
+        if (baleAvailable) {
+          await clickText(page, 'پرداخت با بله');
+          await waitText(page, 'پرداخت آزمایشی بله در دسترس نیست');
+          assert.equal(await page.evaluate(() => (window as any).baleOrderId), 'unpaid-mobile');
+        } else {
+          await waitText(page, 'درگاه پرداخت آنلاین فعلاً در دسترس نیست');
+        }
         const receipt = await page.$eval('[aria-labelledby="cart-drawer-title"]', node => node.textContent);
         assert.match(receipt ?? '', /در انتظار پرداخت/);
-        assert.match(receipt ?? '', /درگاه پرداخت آنلاین فعلاً در دسترس نیست/);
         await clickText(page, 'مشاهدهٔ سفارش‌های من');
       }
       await page.waitForFunction(() => {
@@ -146,6 +161,10 @@ for (const loseResponse of [false, true]) {
       ])));
       assert.equal(badges['MOBILE-UNPAID'], 'در انتظار پرداخت');
       assert.equal(badges['MOBILE-PAID'], 'پردازش انبار');
+      if (baleAvailable) {
+        await page.waitForFunction(() => [...document.querySelectorAll('article button')]
+          .filter(button => button.textContent === 'پرداخت با بله').length === 1);
+      }
       await clickText(page, 'در انتظار پرداخت');
       await page.waitForFunction(() => {
         const numbers = document.querySelectorAll('article h2 bdi');

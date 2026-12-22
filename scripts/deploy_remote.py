@@ -574,6 +574,10 @@ if any(p.name < '202611090001_operations_automation.up.sql' and p.name not in re
 runtime_file = root / '.env.deploy.runtime.json'
 old_runtime = runtime_file.read_bytes() if runtime_file.exists() else None
 runtime_env = {k: v for k, v in old_env.items() if k != 'PATH'}
+# Compose reads the Bale credentials from the server's .env. Allow activation
+# and rotation there even when the previous container used empty defaults.
+for key in ('BALE_BOT_USERNAME', 'BALE_BOT_TOKEN', 'BALE_PROVIDER_TOKEN'):
+    runtime_env.pop(key, None)
 primary_host, primary_host_overridden = configured_primary_host(runtime_env)
 # Let Compose read the optional Post credentials from the restricted .env
 # when the running container carries only empty defaults.

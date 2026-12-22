@@ -3,14 +3,14 @@
  "generated_by": "scripts/release/build_classification.py (MIG-02 step 1). Regenerate: python3 scripts/release/build_classification.py, then python3 scripts/release/generate_classification_md.py.",
  "repo_commit": "92f9cca",
  "counts": {
-  "EXPAND": 119,
+  "EXPAND": 120,
   "BACKFILL": 55,
   "CONTRACT": 63,
   "DESTRUCTIVE": 1,
-  "total": 238
+  "total": 239
  },
  "verdicts": {
-  "compatible": 214,
+  "compatible": 215,
   "tightening": 20,
   "breaking": 4
  },
@@ -6800,6 +6800,39 @@
    "verdict": "compatible",
    "old_binary_write": "The previous application can ignore these tables. Its existing account, store and payment writes remain valid.",
    "notes": "The account linkage is separate from interactions and contact details. No payment triggers or registration backfill.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612220001_bale_payment.up.sql",
+   "class": "EXPAND",
+   "sha256": "026ad8bd73a2df26eba7971b8f8f7363035c6873425dc945ccee51c7f272c0e9",
+   "has_down_sql": true,
+   "tables": [
+    "bale_payment_checkouts",
+    "payment_transactions"
+   ],
+   "operations": [
+    "CREATE TABLE bale_payment_checkouts and index pending settlements",
+    "Widen payment_transactions.rrn from VARCHAR(30) to TEXT"
+   ],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM pg_index WHERE indexrelid = 'bale_payment_checkouts_pending_settlement'::regclass AND indisvalid",
+     "expected": 1
+    },
+    {
+     "sql": "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='payment_transactions' AND column_name='rrn' AND data_type='text'",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Existing payment transaction writes retain their behavior.",
+   "notes": "Bale provider charge identities and settlement are durable. Binary rollback retains checkout evidence and extended references.",
    "moves_floor": false
   }
  ]

@@ -1219,7 +1219,46 @@ func run(signalCtx context.Context) (result error) {
 	})
 
 	// 10. Shaparak Payment Gateway Simulator & Sheba Bank Validator
+	var bale *balePayments
+	baleUsername := strings.TrimSpace(os.Getenv("BALE_BOT_USERNAME"))
+	baleBotToken := strings.TrimSpace(os.Getenv("BALE_BOT_TOKEN"))
+	baleProviderToken := strings.TrimSpace(os.Getenv("BALE_PROVIDER_TOKEN"))
+	if baleUsername != "" || baleBotToken != "" || baleProviderToken != "" {
+		gateway, err := payment.NewBaleClient(baleUsername, baleBotToken, baleProviderToken)
+		switch {
+		case err != nil:
+			log.Print("Bale payments disabled: credentials are invalid or incomplete")
+		case gateway.TestMode() && !IsCallbackSimulatorAllowed(cfg.Environment):
+			log.Print("Bale payments disabled: the test token requires a development environment")
+		case orderRepo != nil && redisClient != nil:
+			bale = &balePayments{gateway: gateway, orders: orderRepo, redis: redisClient}
+		}
+	}
+	mux.HandleFunc("/api/v1/payments/bale/status", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeMethodNotAllowed(w)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		t01WriteJSON(w, http.StatusOK, map[string]bool{"available": bale.enabled()})
+	})
+	mux.HandleFunc("/api/v1/payments/bale/token", RequireRoles(jwtService, "customer", "admin")(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeMethodNotAllowed(w)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		if !bale.enabled() {
+			writePaymentError(w, http.StatusServiceUnavailable, "online_payment_unavailable", "پرداخت با بله فعلاً در دسترس نیست.")
+			return
+		}
+		handleOnlinePaymentToken(w, r, r.Context(), orderRepo, catalogRepo, redisClient, bale.gateway)
+	}))
 	mux.HandleFunc("/api/v1/payments/shaparak/token", RequireRoles(jwtService, "customer", "admin")(func(w http.ResponseWriter, r *http.Request) {
+		if bale != nil && cfg.PaymentGatewayMode == "mock" {
+			writePaymentError(w, http.StatusServiceUnavailable, "online_payment_unavailable", "پرداخت این محیط از طریق بله انجام می‌شود.")
+			return
+		}
 		HandleShaparakTokenHTTP(w, r, cfg.Environment, cfg.PaymentGatewayMode, orderRepo, catalogRepo, redisClient)
 	}))
 
@@ -2656,5 +2695,35 @@ func run(signalCtx context.Context) (result error) {
 
 	process.Server = server
 	stopStartup()
-	return process.Serve(signalCtx, listener, backgroundWorker.Start)
+	if bale == nil {
+		return process.Serve(signalCtx, listener, backgroundWorker.Start)
+	}
+	baleCtx, stopBale := context.WithCancel(signalCtx)
+	defer stopBale()
+	baleDone := make(chan struct{})
+	stopJobs := process.StopWorker
+	var baleStarted bool
+	process.StopWorker = func(ctx context.Context) error {
+		stopBale()
+		if err := stopJobs(ctx); err != nil {
+			return err
+		}
+		if !baleStarted {
+			return nil
+		}
+		select {
+		case <-baleDone:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return process.Serve(signalCtx, listener, func() {
+		backgroundWorker.Start()
+		baleStarted = true
+		go func() {
+			defer close(baleDone)
+			bale.run(baleCtx, db.DB)
+		}()
+	})
 }

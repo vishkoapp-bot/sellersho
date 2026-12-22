@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test, { after, before } from 'node:test';
 import { build } from 'esbuild';
-import puppeteer, { type Browser, type Page } from 'puppeteer';
+import puppeteer, { type Browser, type Dialog, type Page } from 'puppeteer';
 
 const storeId = 'second-store';
 const slug = 'second-shop';
@@ -165,6 +165,22 @@ async function clickText(page: Page, copy: string, selector: 'button' | 'summary
 
 const readStore = (page: Page) => page.$eval('#store-state', node => JSON.parse(node.textContent ?? '{}'));
 
+async function reloadTemplateDraft(page: Page) {
+  let warned = false;
+  const confirmReload = (dialog: Dialog) => {
+    if (dialog.type() !== 'beforeunload') return dialog.dismiss();
+    warned = true;
+    return dialog.accept();
+  };
+  page.on('dialog', confirmReload);
+  try {
+    await page.reload();
+  } finally {
+    page.off('dialog', confirmReload);
+  }
+  return warned;
+}
+
 async function edit(page: Page, selector: string, value: string) {
   await page.focus(selector);
   await page.keyboard.press('Home');
@@ -199,7 +215,7 @@ test('a color-only draft restores the chosen color after reloading the editor', 
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await waitText(page, 'پیش‌نویس منتشر نشده است');
-  await page.reload();
+  await reloadTemplateDraft(page);
   await page.waitForSelector(color);
   assert.equal(await page.$eval(color, input => (input as HTMLInputElement).value), '#bb2244');
 }));
@@ -213,7 +229,7 @@ test('switching templates is a recoverable draft, publishing writes once, and th
   await (await choiceButton.toElement('button')).click();
   await waitText(page, 'در پیش‌نمایش: Modern template');
   assert.deepEqual(templateWrites, []);
-  await page.reload();
+  assert.equal(await reloadTemplateDraft(page), true, 'an unpublished edit warns before leaving the editor');
   await waitText(page, 'در پیش‌نمایش: Modern template');
   assert.equal(await page.$eval('#seller-template-accent', field => (field as HTMLInputElement).value), '#365849');
   await clickText(page, 'ذخیره و انتشار');

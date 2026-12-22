@@ -102,7 +102,9 @@ test('mobile seller menu supports keyboard navigation, direct links and store sw
 test('work links keep the right shop, restore the active filter and exit without a back loop', () =>
   visit('/seller?shop=fixture-second-store&seller&multi-store&membership', 390, async page => {
     await page.waitForFunction(() => document.querySelector('header p')?.textContent === 'فروشگاه دوم');
-    const overviewStorefront = await page.$eval('main a[target="_blank"][aria-label*="ویترین عمومی"]', link => (link as HTMLAnchorElement).pathname);
+    const storefront = 'main a[target="_blank"][aria-label*="ویترین عمومی"]';
+    await page.waitForSelector(storefront, { visible: true });
+    const overviewStorefront = await page.$eval(storefront, link => (link as HTMLAnchorElement).pathname);
     assert.equal(overviewStorefront, '/store/second-store');
     const orderLink = 'main a[href*="work=follow-up"]';
     await page.waitForSelector(orderLink, { visible: true });
@@ -264,12 +266,17 @@ test('seller renewal reloads the newly published text and requires fresh consent
     const modal = 'dialog[open][aria-labelledby="seller-renew-contract-title"]';
     const approval = `${modal} input[type="checkbox"]`;
     const submit = `${modal} button[type="submit"]`;
-    const terms = `${modal} [aria-label="متن قرارداد همکاری"]`;
+    const summary = `${modal} details > summary`;
+    const terms = `${modal} details > p`;
+    await page.waitForSelector(summary, { visible: true });
+    await page.click(summary);
     await page.waitForSelector(terms, { visible: true });
     await page.click(approval);
     await page.evaluate(() => { (window as any).batch8Fixture.activeSellerContractVersion = 3; });
     await page.click(submit);
     await page.waitForFunction(selector => document.querySelector(selector)?.textContent?.includes('متن تازه قرارداد ویترین'), { timeout: 5000 }, terms);
+    if (await page.$(`${modal} details:not([open]) > summary`)) await page.click(summary);
+    await page.waitForSelector(terms, { visible: true });
     assert.equal(await page.$eval(approval, input => (input as HTMLInputElement).checked), false);
     assert.equal(await page.$eval(submit, button => (button as HTMLButtonElement).disabled), true);
     await page.click(approval);

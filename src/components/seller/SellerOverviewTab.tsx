@@ -201,7 +201,11 @@ export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }
               <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
             </SellerShortcut>
           </li>
-          {storefrontHref && (counts?.published ?? 0) > 0 && <li><SellerStoreShare key={storefrontHref} href={storefrontHref} /></li>}
+          {storefrontHref && <li>{(counts?.published ?? 0) > 0 ? <SellerStoreShare key={storefrontHref} href={storefrontHref} /> :
+            <a className={`${linkClass} w-full`} href={storefrontHref} target="_blank" rel="noopener noreferrer" aria-label="دیدن ویترین عمومی در زبانهٔ جدید">
+              پیش‌نمایش ویترین عمومی
+              <ChevronLeft aria-hidden="true" className="ms-auto size-4 shrink-0" />
+            </a>}</li>}
         </ul>
       </section>
 

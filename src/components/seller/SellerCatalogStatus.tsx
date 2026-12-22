@@ -97,7 +97,7 @@ export function SellerStoreShare({ href }: { href: string }) {
     <div className="grid min-w-0 flex-1 gap-2">
       <bdi dir="ltr" className="select-all break-all text-start text-sm font-bold text-brand-deep">{url}</bdi>
       <div className="flex flex-wrap gap-2">
-        <a className={action} href={url} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true" size={14} /> ویترین عمومی</a>
+        <a className={action} href={url} target="_blank" rel="noopener noreferrer" aria-label="دیدن ویترین عمومی در زبانهٔ جدید"><ExternalLink aria-hidden="true" size={14} /> ویترین عمومی</a>
         <button className={action} type="button" onClick={() => void copy()}><Copy aria-hidden="true" size={14} /> کپی لینک</button>
         <button className={action} type="button" onClick={() => void share()}><Share2 aria-hidden="true" size={14} /> اشتراک‌گذاری</button>
       </div>

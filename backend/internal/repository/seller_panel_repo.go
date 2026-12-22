@@ -222,19 +222,27 @@ func (r *StoreRepository) SaveStoreProducts(ctx context.Context, ownerID, slug s
 			WHERE user_id=$1 AND role='seller' AND campaign_id=1 AND first_product_added_at IS NULL`, ownerID); err != nil {
 			slog.Warn("partner first listing attribution unavailable")
 		}
-		if _, err := r.db.ExecContext(measurement, `UPDATE partner_campaign_attributions
-			SET first_store_buyable_at=now()
-			WHERE user_id=$1 AND role='seller' AND campaign_id=1 AND first_store_buyable_at IS NULL
-			  AND EXISTS (
-			    SELECT 1 FROM stores scope_store
-			    JOIN store_products sp ON sp.store_id=scope_store.id
-			    JOIN products p ON p.id=sp.product_id
-			    WHERE scope_store.id=$2 AND scope_store.owner_type='dropshipper' AND scope_store.status='active'
-			    AND `+notSuspendedSupplierClause+` AND `+sellerCandidateInStock+`)`, ownerID, store.ID); err != nil {
-			slog.Warn("partner first buyable attribution unavailable")
-		}
+		r.recordPartnerStoreBuyable(measurement, store.ID)
 	}
 	return nil
+}
+
+func (r *StoreRepository) recordPartnerStoreBuyable(ctx context.Context, storeID string) {
+	measurement, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	if _, err := r.db.ExecContext(measurement, `UPDATE partner_campaign_attributions a
+		SET first_store_buyable_at=now()
+		FROM stores scope_store
+		WHERE scope_store.id=$1 AND scope_store.owner_type='dropshipper' AND scope_store.status='active'
+		AND a.user_id=scope_store.owner_user_id::text::uuid
+		AND a.role='seller' AND a.campaign_id=1 AND a.first_store_buyable_at IS NULL
+		AND EXISTS (
+			SELECT 1 FROM store_products sp
+			JOIN products p ON p.id=sp.product_id
+			WHERE sp.store_id=scope_store.id
+			AND `+notSuspendedSupplierClause+` AND `+sellerCandidateInStock+`)`, storeID); err != nil {
+		slog.Warn("partner first buyable attribution unavailable")
+	}
 }
 
 // parseSignedContractVersion extracts the seller contract version
@@ -493,8 +501,19 @@ func (r *StoreRepository) IsVariantVisibleInStore(ctx context.Context, storeID, 
 // the variant belongs to the product.
 func (r *StoreRepository) SetStoreVariantVisibility(ctx context.Context, storeID, productID, variantID string, visible bool) error {
 	if visible {
-		_, err := r.db.ExecContext(ctx, `DELETE FROM store_variant_visibility WHERE store_id=$1 AND product_id=$2 AND variant_id=$3`, storeID, productID, variantID)
-		return err
+		var restored bool
+		err := r.db.QueryRowContext(ctx, `DELETE FROM store_variant_visibility WHERE store_id=$1 AND product_id=$2 AND variant_id=$3
+			RETURNING NOT is_visible`, storeID, productID, variantID).Scan(&restored)
+		if err == sql.ErrNoRows {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if restored {
+			r.recordPartnerStoreBuyable(ctx, storeID)
+		}
+		return nil
 	}
 	_, err := r.db.ExecContext(ctx, `INSERT INTO store_variant_visibility (store_id, product_id, variant_id, is_visible) VALUES ($1,$2,$3,FALSE)
 		ON CONFLICT (store_id, product_id, variant_id) DO UPDATE SET is_visible = FALSE, updated_at = NOW()`, storeID, productID, variantID)
@@ -831,6 +850,46 @@ func (r *StoreRepository) DiscountApplicationLocked(ctx context.Context, storeID
 	return lockedCount > 0, nil
 }
 
+var ErrDiscountTargetUnavailable = errors.New("discount campaign requires a sellable target")
+var ErrDiscountTargetLocked = errors.New("discount campaign target margin is locked")
+
+func (r *StoreRepository) validateActiveDiscountTarget(ctx context.Context, c domain.SellerDiscountCampaign) error {
+	if !c.IsActive {
+		return nil
+	}
+	locked, err := r.DiscountCampaignCreationBlocked(ctx, c.StoreID, c.Scope, c.TargetID)
+	if err != nil {
+		return err
+	}
+	if locked {
+		return ErrDiscountTargetLocked
+	}
+	// The stock predicate also accounts for model visibility and minimum quantity
+	// within this storefront. A variant campaign must match that exact model.
+	var eligible bool
+	err = r.db.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM stores scope_store
+		JOIN store_products sp ON sp.store_id=scope_store.id
+		JOIN products p ON p.id=sp.product_id
+		WHERE scope_store.id=$1 AND scope_store.status='active' AND p.is_active
+		AND `+notSuspendedSupplierClause+`
+		AND CASE $2::text
+			WHEN 'variant' THEN EXISTS (`+storefrontStockedVariantRows+` AND v.id::text=$3)
+			WHEN 'product' THEN p.id=$3 AND `+catalogSellableStockPredicate+`
+			WHEN 'niche' THEN EXISTS (SELECT 1 FROM product_niches pn WHERE pn.product_id=p.id AND pn.niche_id=$3)
+				AND `+catalogSellableStockPredicate+`
+			WHEN 'store' THEN `+catalogSellableStockPredicate+`
+			ELSE FALSE END
+	)`, c.StoreID, c.Scope, c.TargetID).Scan(&eligible)
+	if err != nil {
+		return err
+	}
+	if !eligible {
+		return ErrDiscountTargetUnavailable
+	}
+	return nil
+}
+
 // CreateStoreDiscountCampaign validates, inserts and re-reads the row
 // so the caller gets the database timestamps.
 func (r *StoreRepository) CreateStoreDiscountCampaign(ctx context.Context, c domain.SellerDiscountCampaign) (*domain.SellerDiscountCampaign, error) {
@@ -844,11 +903,11 @@ func (r *StoreRepository) CreateStoreDiscountCampaign(ctx context.Context, c dom
 	if c.Scope == "store" {
 		c.TargetID = ""
 	}
-	if c.Scope == "variant" && strings.TrimSpace(c.TargetID) == "" {
+	if c.Scope != "store" && strings.TrimSpace(c.TargetID) == "" {
 		return nil, ErrStoreInput
 	}
-	if c.Scope == "variant" && strings.TrimSpace(c.TargetID) == "" {
-		return nil, ErrStoreInput
+	if err := r.validateActiveDiscountTarget(ctx, c); err != nil {
+		return nil, err
 	}
 	if _, err := r.db.ExecContext(ctx, `INSERT INTO seller_discount_campaigns (id, store_id, name, scope, target_id, mode, value, starts_at, ends_at, is_active) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, c.ID, c.StoreID, c.Name, c.Scope, c.TargetID, c.Mode, c.Value, c.StartsAt, c.EndsAt, c.IsActive); err != nil {
 		return nil, err
@@ -900,6 +959,12 @@ func (r *StoreRepository) UpdateStoreDiscountCampaign(ctx context.Context, store
 	// stored with a non-empty target_id, or it would stay unmatchable.
 	if current.Scope == "store" {
 		current.TargetID = ""
+	}
+	if current.Scope != "store" && strings.TrimSpace(current.TargetID) == "" {
+		return false, ErrStoreInput
+	}
+	if err := r.validateActiveDiscountTarget(ctx, *current); err != nil {
+		return false, err
 	}
 	_, err = r.db.ExecContext(ctx, `UPDATE seller_discount_campaigns SET name = $1, scope = $2, target_id = $3, mode = $4, value = $5, starts_at = $6, ends_at = $7, is_active = $8, updated_at = NOW() WHERE id = $9 AND store_id = $10`, current.Name, current.Scope, current.TargetID, current.Mode, current.Value, current.StartsAt, current.EndsAt, current.IsActive, id, storeID)
 	if err != nil {

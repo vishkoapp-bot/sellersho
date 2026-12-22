@@ -323,7 +323,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
           {activeTab === 'template' && <SellerTemplateTab key={currentStore.id} />}
           {activeTab === 'analytics' && <SellerAnalyticsTab />}
           {activeTab === 'search-insight' && <SellerSearchInsightTab />}
-          {activeTab === 'discount-campaigns' && <SellerDiscountCampaignsTab />}
+          {activeTab === 'discount-campaigns' && <SellerDiscountCampaignsTab key={currentStore.id} onOpenCatalog={() => navigate('catalog')} />}
           {activeTab === 'discount-codes' && <SellerDiscountTab />}
         </ErrorBoundary>}
       </PanelWorkspace>

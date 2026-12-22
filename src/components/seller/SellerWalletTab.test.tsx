@@ -12,26 +12,24 @@ test('wallet retains the authoritative withdrawable figure and labels the releas
   await page.waitForFunction(() => document.body.textContent?.includes('تفکیک موجودی کیف پول'));
   const text = await page.evaluate(() => document.body.textContent);
   assert.match(text ?? '', /پولی که همین حالا می‌توانی برداشت کنی۵۲٬۸۰۰/);
-  assert.match(text ?? '', /سود آزادشده پس از پایان مهلت ۷ روزهٔ مرجوعی/);
+  assert.match(text ?? '', /پایان مهلت مرجوعی همان سفارش/);
+  assert.match(text ?? '', /در انتظار آزادسازی۱۲٬۰۰۰ تومان/);
+  assert.match(text ?? '', /درخواست‌شده برای واریز/);
+  assert.match(text ?? '', /واریزشده‌های اخیر/);
   assert.match(text ?? '', /سود سفارش‌های در راه۱۲٬۰۰۰ تومان/);
-  assert.match(text ?? '', /سود آزادشده قابل برداشت۶۳٬۰۰۰ تومان/);
+  assert.match(text ?? '', /سود آزادشده۶۳٬۰۰۰ تومان/);
 }));
 
 test('wallet explicitly labels the local pending value if the breakdown read fails', () => withPage('&breakdownFailure', async page => {
   await page.waitForFunction(() => document.body.textContent?.includes('۹۰۰'));
   const text = await page.evaluate(() => document.body.textContent);
-  assert.match(text ?? '', /سود سفارش‌های در راه \(برآورد محلی\):۹۰۰/);
+  assert.match(text ?? '', /در انتظار آزادسازی \(برآورد محلی\)۹۰۰/);
   assert.doesNotMatch(text ?? '', /تفکیک موجودی کیف پول/);
 }));
 
 test('wallet opens pending orders by keyboard and restores focus when Escape closes the dialog', () => withPage('', async page => {
-  const summary = await page.evaluateHandle(() => Array.from(document.querySelectorAll('summary'))
-    .find(el => el.textContent?.trim() === 'جزئیات موجودی'));
-  assert.ok(summary.asElement(), 'the balance has a keyboard-accessible disclosure');
-  await summary.asElement()!.focus();
-  await page.keyboard.press('Enter');
-  const opener = await page.evaluateHandle(() => Array.from(document.querySelectorAll('details[open] button'))
-    .find(el => el.textContent?.includes('سود سفارش‌های در راه (برآورد محلی)')));
+  const opener = await page.evaluateHandle(() => Array.from(document.querySelectorAll('button[aria-haspopup="dialog"]'))
+    .find(el => el.textContent?.includes('در انتظار آزادسازی')));
   assert.ok(opener.asElement(), 'the pending-order breakdown has a keyboard-accessible control');
   await opener.asElement()!.focus();
   await page.keyboard.press('Enter');
@@ -39,7 +37,7 @@ test('wallet opens pending orders by keyboard and restores focus when Escape clo
   assert.match(await page.$eval('dialog[open]', dialog => dialog.textContent ?? ''), /سفارش‌هایی که سودشان هنوز آزاد نشده/);
   await page.keyboard.press('Escape');
   await page.waitForSelector('dialog[open]', { hidden: true, timeout: 2500 });
-  assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /^سود سفارش‌های در راه \(برآورد محلی\)/);
+  assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /^در انتظار آزادسازی/);
 }));
 
 test('wallet hides the withdrawal form at 52,800 without a POST or native validation', () => withPage('', async page => {
@@ -157,14 +155,13 @@ test('wallet retries failed payout and withdrawal histories independently', () =
   await page.waitForFunction(() => document.body.textContent?.includes('دریافت سوابق برداشت زودهنگام انجام نشد.'), { timeout: 3000 });
   assert.doesNotMatch(await page.$eval('body', el => el.textContent ?? ''), /هنوز برداشت زودهنگامی ثبت نشده است/);
   await page.evaluate(() => {
-    const details = document.querySelector('details')!;
-    details.open = true;
-    Array.from(details.querySelectorAll('button')).find(button => button.textContent?.includes('پول در راه حساب بانکی‌ات'))?.click();
+    Array.from(document.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]'))
+      .find(button => button.textContent?.includes('درخواست‌شده برای واریز'))?.click();
   });
   await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent?.includes('دریافت وضعیت واریزها انجام نشد.'), { timeout: 3000 });
-  assert.doesNotMatch(await page.$eval('dialog[open]', el => el.textContent ?? ''), /واریزی در راه نداری/);
+  assert.doesNotMatch(await page.$eval('dialog[open]', el => el.textContent ?? ''), /موردی با این وضعیت دیده نشد/);
   await page.click('dialog[open] [role="alert"] button');
-  await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent?.includes('واریزی در راه نداری.'), { timeout: 3000 });
+  await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent?.includes('موردی با این وضعیت دیده نشد.'), { timeout: 3000 });
   await page.keyboard.press('Escape');
   await page.click('section[aria-labelledby="seller-early-withdrawals"] [role="alert"] button');
   await page.waitForFunction(() => document.body.textContent?.includes('هنوز برداشت زودهنگامی ثبت نشده است.'), { timeout: 3000 });

@@ -31,7 +31,7 @@ export function AdminPartnerCampaignTab() {
     durationDays <= settings.durationDays - settings.daysRemaining;
   const canSave = valid && changed && !busy && !editing && !error && (!endsNow || confirmEnd);
 
-  async function sync(edit?: Parameters<typeof launchSettings>[1], keepLocal=false) {
+  async function sync(edit?: Parameters<typeof launchSettings>[1]) {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
@@ -44,10 +44,8 @@ export function AdminPartnerCampaignTab() {
       const updated = await launchSettings(controller.signal, edit);
       if (controller.signal.aborted) return;
       setSettings(updated);
-      if (!keepLocal) {
-        setContentSync(current => current + 1);
-        setEditing(false);
-      }
+      setContentSync(current => current + 1);
+      setEditing(false);
       setValue(String(updated.durationDays));
       setSaved(edit?.content ? 'content' : edit?.draft ? 'draft' : edit ? 'duration' : false);
     } catch (cause) {
@@ -57,7 +55,7 @@ export function AdminPartnerCampaignTab() {
         return;
       }
       setError(cause instanceof ApiError && cause.status === 409
-        ? (edit?.content || edit?.draft ? 'تنظیمات کمپین در جای دیگری تغییر کرده است. آخرین نسخه را دریافت و تغییرات خود را دوباره مرور کنید.' :
+        ? (edit?.content || edit?.draft ? 'محتوای کمپین را شخص دیگری تغییر داده است. برای ادامه، آخرین نسخه را دریافت کنید.' :
           'مدت کمپین را شخص دیگری تغییر داده است. آخرین تنظیمات را دریافت کنید.')
         : edit ? 'ذخیرهٔ تغییر تأیید نشد. پیش از تلاش دوباره آخرین تنظیمات را بگیرید.' : 'دریافت اطلاعات کمپین ممکن نشد.');
     } finally {
@@ -84,7 +82,10 @@ export function AdminPartnerCampaignTab() {
   }
 
   const retry = error && <div role="alert" className="space-y-2 text-sm text-rose-800">{error}
-    <button type="button" onClick={() => void sync(undefined,editing)} className="block min-h-11 font-bold underline underline-offset-4">دریافت آخرین تنظیمات</button>
+    {editing && <p>پس از دریافت موفق نسخهٔ تازه، ویرایش ذخیره‌نشده و تأیید انتشار پاک می‌شوند.</p>}
+    <button type="button" onClick={() => void sync()} className="block min-h-11 font-bold underline underline-offset-4">
+      {editing ? 'کنار گذاشتن تغییرات و دریافت آخرین نسخه' : 'دریافت آخرین تنظیمات'}
+    </button>
   </div>;
 
   return <section className="mx-auto max-w-3xl space-y-4 pb-6" aria-labelledby="launch-title">

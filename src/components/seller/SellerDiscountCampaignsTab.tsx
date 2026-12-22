@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { storeApi, DiscountCampaign } from '../../services/storeApi';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import { Product, ProductVariant } from '../../types';
 import { cardPriceRangeOf, cardPriceVariantOf } from '../../utils/cardPrice';
+import { activeProductVariants, isHiddenSyntheticVariant, productCanBePurchased, variantPurchasable } from '../../utils/productPurchase';
+import { parsePercent } from '../../utils/money';
 import { matchesPromotionProduct, useSellerPromotionProducts } from './useSellerPromotionProducts';
 
 const toLocalInput = (d: Date) => {
@@ -48,13 +50,31 @@ interface ProductDiscountConfig {
   variantDiscounts: Record<string, number>;
 }
 
-export const SellerDiscountCampaignsTab: React.FC = () => {
+const sellableModels = (product: Product) => activeProductVariants(product).filter(variant =>
+  !isHiddenSyntheticVariant(product, variant) && variantPurchasable(product, variant));
+
+const validDiscountPercent = (amount: number) => {
+  try { return amount > 0 && parsePercent(amount) <= 10000n; } catch { return false; }
+};
+
+function discountPreview(final: number, base: number, amount: number) {
+  if (!Number.isSafeInteger(final) || !Number.isSafeInteger(base) || base <= 0 || final < base || !validDiscountPercent(amount)) return;
+  const difference = BigInt(final) * parsePercent(amount);
+  const cap = BigInt(final - base) * 10000n;
+  const remaining = BigInt(final) * 10000n - (difference < cap ? difference : cap);
+  const rounded = Number(((remaining + 500000n) / 1000000n) * 100n);
+  const after = Math.max(base, Math.min(final, rounded));
+  return { before: final - base, after: after - base, difference: final - after };
+}
+
+export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }> = ({ onOpenCatalog }) => {
   const { currentStore, products, niches, formatPrice, toPersianDigits } = useStore();
   const slug = currentStore?.slug || '';
   const [campaigns, setCampaigns] = useState<DiscountCampaign[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const inFlight = useRef(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
 
@@ -74,7 +94,44 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
 
   // Products available in current store
   const { products: showcaseProducts, loading: loadingProducts, incomplete: incompleteProducts, reload: reloadProducts } = useSellerPromotionProducts(slug, products, currentStore?.activeProductIds);
-  const filteredProducts = useMemo(() => showcaseProducts.filter(product => matchesPromotionProduct(product, productSearch)), [showcaseProducts, productSearch]);
+  const eligibleProducts = useMemo(() => showcaseProducts.filter(product => product.discountEligible !== false && productCanBePurchased(product)), [showcaseProducts]);
+  const filteredProducts = useMemo(() => eligibleProducts.filter(product => matchesPromotionProduct(product, productSearch)), [eligibleProducts, productSearch]);
+  const [formOpen, setFormOpen] = useState(false);
+  const [appliedTargets, setAppliedTargets] = useState<string[]>([]);
+  const storeId = currentStore?.id;
+  const [modelPrices, setModelPrices] = useState<Awaited<ReturnType<typeof storeApi.getSellerVariantEffectiveMargins>>>([]);
+  const hasModels = eligibleProducts.some(product => sellableModels(product).length > 0);
+  useEffect(() => {
+    setModelPrices([]);
+    if (!formOpen || !hasModels || !storeId) return;
+    const controller = new AbortController();
+    void storeApi.getSellerVariantEffectiveMargins(storeId, controller.signal).then(result => {
+      if (!controller.signal.aborted) setModelPrices(result);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [storeId, formOpen, hasModels]);
+
+  const scopeProducts = eligibleProducts.filter(product => campaignTargetMode === 'store' ||
+    (campaignTargetMode === 'niche' ? product.nicheIds?.includes(selectedNicheId) : selectedProductIds.includes(product.id)));
+  const campaignItems = scopeProducts.flatMap(product => {
+    const config = productConfigs[product.id];
+    const scopePercent = Number(campaignTargetMode === 'store' ? storeDiscountValue : nicheDiscountValue);
+    const models = sellableModels(product);
+    return (models.length ? models : [undefined]).flatMap(model => {
+      const percent = campaignTargetMode === 'custom_products'
+        ? (model && config?.variantDiscounts[model.id]) ?? config?.discountPercent ?? 10 : scopePercent;
+      if (!validDiscountPercent(percent)) return [];
+      const pricing = model ? modelPrices.find(row => row.variantId === model.id && row.productId === product.id) : undefined;
+      if (pricing?.locked) return [];
+      const preview = pricing
+        ? discountPreview(pricing.finalPrice, pricing.referenceCost, percent)
+        : model || !product.supplierBaseCost ? undefined
+          : discountPreview(product.discountPercent > 0 ? product.originalPrice : product.price,
+              product.supplierBaseCost + product.platformMargin, percent);
+      return [{ product, model, percent, preview }];
+    });
+  });
+  const sample = campaignItems.find(item => item.preview);
 
   useEffect(() => {
     setProductSearch('');
@@ -102,7 +159,7 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
     } else {
       setSelectedProductIds((prev) => [...prev, product.id]);
       if (!productConfigs[product.id]) {
-        const variants = product.variants || [];
+      const variants = sellableModels(product);
         const variantDiscounts: Record<string, number> = {};
         variants.forEach((v) => { variantDiscounts[v.id] = 10; });
         setProductConfigs((prev) => ({
@@ -153,7 +210,7 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
   const applyUniformDiscountToVariants = (product: Product, val: number) => {
     const clamped = Math.max(0, Math.min(99, val));
     const variantDiscounts: Record<string, number> = {};
-    (product.variants || []).forEach((v) => { variantDiscounts[v.id] = clamped; });
+    sellableModels(product).forEach((v) => { variantDiscounts[v.id] = clamped; });
     setProductConfigs((prev) => ({
       ...prev,
       [product.id]: {
@@ -171,6 +228,7 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
   // Handle festival creation
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlight.current || loadingProducts || incompleteProducts) return;
     setFormError(null);
     setFormSuccess(null);
 
@@ -186,103 +244,41 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
       return;
     }
 
+    if (!campaignItems.length) {
+      setFormError('برای این کمپین دست‌کم یک کالا یا مدل قابل خرید و درصد تخفیف معتبر لازم است.');
+      return;
+    }
+    const shared = { mode: 'percent' as const, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), isActive: true };
+    const entries = campaignTargetMode === 'custom_products'
+      ? campaignItems.map(({ product, model, percent }) => ({ ...shared,
+          name: `${name.trim()} (${product.title}${model ? ` - ${model.name}` : ''})`,
+          scope: model ? 'variant' as const : 'product' as const,
+          targetId: model?.id ?? product.id, productId: product.id, value: percent,
+        }))
+      : [{ ...shared, name: name.trim(), scope: campaignTargetMode,
+          targetId: campaignTargetMode === 'niche' ? selectedNicheId : '', value: campaignItems[0].percent }];
+    const remaining = entries.filter(entry => !appliedTargets.includes(`${entry.scope}:${entry.targetId}`));
+    if (!remaining.length) return;
+    inFlight.current = true;
     setSubmitting(true);
-
     try {
-      if (campaignTargetMode === 'store') {
-        const val = Number(storeDiscountValue);
-        if (!Number.isFinite(val) || val <= 0) throw new Error('درصد تخفیف کل فروشگاه باید عددی مثبت باشد.');
-        const created = await storeApi.createDiscountCampaign(slug, {
-          name: name.trim(),
-          scope: 'store',
-          targetId: '',
-          mode: 'percent',
-          value: val,
-          startsAt: startsAt.toISOString(),
-          endsAt: endsAt.toISOString(),
-          isActive: true,
-        });
-        setCampaigns((prev) => [created, ...prev]);
-      } else if (campaignTargetMode === 'niche') {
-        const val = Number(nicheDiscountValue);
-        if (!selectedNicheId) throw new Error('لطفاً نیچ مورد نظر را انتخاب کنید.');
-        if (!Number.isFinite(val) || val <= 0) throw new Error('درصد تخفیف نیچ باید عددی مثبت باشد.');
-        const created = await storeApi.createDiscountCampaign(slug, {
-          name: name.trim(),
-          scope: 'niche',
-          targetId: selectedNicheId,
-          mode: 'percent',
-          value: val,
-          startsAt: startsAt.toISOString(),
-          endsAt: endsAt.toISOString(),
-          isActive: true,
-        });
-        setCampaigns((prev) => [created, ...prev]);
-      } else {
-        // Custom Selected Products & Variants
-        if (selectedProductIds.length === 0) {
-          throw new Error('حداقل یک محصول را برای این جشنواره انتخاب کنید.');
-        }
-
-        const promises: Promise<DiscountCampaign>[] = [];
-
-        for (const prodId of selectedProductIds) {
-          const product = showcaseProducts.find((p) => p.id === prodId);
-          if (!product) continue;
-          const config = productConfigs[prodId] || { productId: prodId, discountPercent: 10, variantDiscounts: {} };
-          const variants = product.variants || [];
-
-          if (variants.length > 0) {
-            // Create a campaign per variant
-            for (const v of variants) {
-              const variantVal = config.variantDiscounts[v.id] ?? config.discountPercent ?? 10;
-              if (variantVal > 0) {
-                promises.push(
-                  storeApi.createDiscountCampaign(slug, {
-                    name: `${name.trim()} (${product.title} - ${v.name})`,
-                    scope: 'variant',
-                    targetId: v.id,
-                    productId: product.id,
-                    mode: 'percent',
-                    value: variantVal,
-                    startsAt: startsAt.toISOString(),
-                    endsAt: endsAt.toISOString(),
-                    isActive: true,
-                  })
-                );
-              }
-            }
-          } else {
-            // Create a campaign for the product
-            const prodVal = config.discountPercent || 10;
-            if (prodVal > 0) {
-              promises.push(
-                storeApi.createDiscountCampaign(slug, {
-                  name: `${name.trim()} (${product.title})`,
-                  scope: 'product',
-                  targetId: product.id,
-                  mode: 'percent',
-                  value: prodVal,
-                  startsAt: startsAt.toISOString(),
-                  endsAt: endsAt.toISOString(),
-                  isActive: true,
-                })
-              );
-            }
-          }
-        }
-
-        const createdList = await Promise.all(promises);
-        setCampaigns((prev) => [...createdList, ...prev]);
+      const results = await Promise.allSettled(remaining.map(entry => storeApi.createDiscountCampaign(slug, entry)));
+      const created = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+      const failure = results.find(result => result.status === 'rejected');
+      setCampaigns(previous => [...created, ...previous]);
+      if (failure?.status === 'rejected') {
+        setAppliedTargets(previous => [...previous, ...created.map(result => `${result.scope}:${result.targetId}`)]);
+        const explanation = failure.reason instanceof Error ? failure.reason.message : 'ساخت کمپین انجام نشد.';
+        setFormError(created.length ? `${toPersianDigits(created.length)} بخش ثبت شد. با تلاش دوباره فقط بخش‌های باقی‌مانده ثبت می‌شوند. ${explanation}` : explanation);
+        return;
       }
-
-      setFormSuccess(`جشنواره «${name.trim()}» با موفقیت ثبت و تخفیف‌ها فعال شدند.`);
+      setFormSuccess(`کمپین «${name.trim()}» ثبت شد. زمان اجرا را در فهرست کمپین‌ها ببین.`);
       setName('');
       setSelectedProductIds([]);
       setRange(defaultRange());
-    } catch (err: any) {
-      setFormError(err.message || 'ساخت کمپین انجام نشد. اگر حاشیه سود قفل باشد امکان ساخت کمپین نیست.');
+      setAppliedTargets([]);
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   };
@@ -382,8 +378,17 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
         </div>
       )}
 
-      <details className="group rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-lg text-base font-extrabold text-[#261b41] focus-visible:ring-2 focus-visible:ring-brand">
+      {loadingProducts ? <p role="status" className="panel-surface p-4 text-sm text-slate-600">در حال بررسی کالاهای قابل خرید ویترین…</p> :
+        incompleteProducts ? <div role="alert" className="panel-surface flex flex-wrap items-center gap-3 p-4 text-sm text-amber-900">
+          دریافت فهرست کامل کالاهای قابل خرید انجام نشد.
+          <button type="button" className="min-h-11 font-bold underline" onClick={reloadProducts}>تلاش دوباره</button>
+        </div> : !eligibleProducts.length ? <section className="panel-surface space-y-3 p-4 sm:p-5">
+          <h3 className="font-bold text-[var(--ui-ink)]">برای ساخت اولین کمپین تخفیف، یک محصول قابل فروش به ویترینت اضافه کن</h3>
+          {onOpenCatalog && <button type="button" className="inline-flex min-h-11 items-center rounded-xl bg-brand-deep px-4 text-sm font-bold text-white"
+            onClick={onOpenCatalog}>انتخاب کالا</button>}
+        </section> : <details className="group rounded-[22px] border border-[var(--ui-line)] bg-white p-4 shadow-sm sm:p-5"
+        onToggle={event => setFormOpen(event.currentTarget.open)}>
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-lg text-base font-extrabold text-[var(--ui-ink)] focus-visible:ring-2 focus-visible:ring-brand">
           <Plus aria-hidden="true" className="size-5 shrink-0 text-brand-deep" />
           ساخت کمپین تخفیف
           <ChevronDown aria-hidden="true" className="ms-auto size-5 shrink-0 text-brand-deep group-open:rotate-180" />
@@ -533,7 +538,7 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
             <div className="space-y-3 border border-slate-200 rounded-2xl p-3 bg-slate-50/50">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/80 pb-2.5">
                 <div>
-                  <h4 className="text-xs font-black text-slate-800">انتخاب کالاها و تنوع‌ها (Variants)</h4>
+                  <h4 className="text-xs font-black text-slate-800">انتخاب کالاها و مدل‌ها</h4>
                   <p className="text-[10px] text-slate-500">
                     کالاهایی که تیک می‌خورند وارد جشنواره می‌شوند. برای کالاهای دارای تنوع، می‌توانید روی هر رنگ/سایز تخفیف جدا بگذارید.
                   </p>
@@ -551,15 +556,13 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
                 </div>
               </div>
 
-              {loadingProducts && <p role="status" className="text-xs text-slate-500">در حال دریافت کالاهای فروشگاه…</p>}
-              {incompleteProducts && <div className="flex flex-wrap items-center gap-2 text-xs text-amber-700"><p role="alert">فهرست کامل کالاها دریافت نشد.</p><button type="button" onClick={reloadProducts} className="rounded-lg bg-amber-100 px-2 py-1">تلاش دوباره</button></div>}
-              {!loadingProducts && !incompleteProducts && !filteredProducts.length && <p className="text-xs text-slate-500">{productSearch.trim() ? 'کالایی با این جستجو پیدا نشد.' : 'هنوز کالای منتشرشده‌ای در این فروشگاه نیست.'}</p>}
+              {!filteredProducts.length && <p className="text-xs text-slate-600">کالای قابل خریدی با این جست‌وجو پیدا نشد.</p>}
 
               {/* Product List */}
               <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
                 {filteredProducts.map((product) => {
                   const isSelected = selectedProductIds.includes(product.id);
-                  const variants = product.variants || [];
+                  const variants = sellableModels(product);
                   const hasVariants = variants.length > 0;
                   // B7: price shown is the card price (default variant) —
                   // name that variant; the range line covers the rest.
@@ -604,7 +607,7 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
                               )}
                               {hasVariants && (
                                 <span className="bg-indigo-50 text-indigo-700 px-1.5 py-0.2 rounded font-semibold">
-                                  {toPersianDigits(variants.length)} واریانت
+                                  {toPersianDigits(variants.length)} مدل
                                 </span>
                               )}
                             </div>
@@ -633,7 +636,7 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
                                 onClick={() => toggleExpand(product.id)}
                                 className="inline-flex items-center gap-1 text-[11px] text-indigo-600 hover:text-indigo-800 font-bold px-2 py-1 rounded-lg bg-indigo-50/80 border border-indigo-100"
                               >
-                                <span>تنظیم تخفیف واریانت‌ها</span>
+                                <span>تنظیم تخفیف مدل‌ها</span>
                                 {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                               </button>
                             )}
@@ -645,7 +648,7 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
                       {isSelected && hasVariants && isExpanded && (
                         <div className="border-t border-slate-100 bg-slate-50/70 p-3 rounded-b-xl space-y-2">
                           <div className="flex items-center justify-between pb-2 border-b border-slate-200/60 text-[10px] text-slate-600">
-                            <span className="font-bold">واریانت‌های کالا (رنگ / سایز / ویژگی):</span>
+                            <span className="font-bold">مدل‌های کالا (رنگ، سایز یا ویژگی)</span>
                             <div className="flex items-center gap-1.5">
                               <span>اعمال سریع درصد یکسان:</span>
                               <input
@@ -705,17 +708,26 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
             </div>
           )}
 
-          {/* Submit Button */}
+          {campaignItems.length > 0 && <section aria-label="پیش‌نمایش اثر تخفیف" className="space-y-2 rounded-xl border border-brand-border bg-brand-soft p-3 text-sm text-[var(--ui-ink)]">
+            <p className="font-bold">{toPersianDigits(new Set(campaignItems.map(item => item.product.id)).size)} کالا · {toPersianDigits(campaignItems.length)} مورد شامل مدل‌ها</p>
+            <p>درصد تخفیف از قیمت فروش کم می‌شود و حداکثر به اندازهٔ حاشیهٔ سود فروشنده است.</p>
+            {sample?.preview && <p>نمونهٔ {sample.product.title}{sample.model ? `، ${sample.model.name}` : ''} با {toPersianDigits(sample.percent)}٪ تخفیف تنظیم‌شده
+              <span className="block">کاهش قیمت {formatPrice(sample.preview.difference)} تومان · سود هر فروش از {formatPrice(sample.preview.before)} به {formatPrice(sample.preview.after)} تومان</span>
+              <span className="block text-xs text-slate-600">محاسبه با تعرفهٔ فعلی و پیش از اعمال تخفیف‌های دیگر.</span>
+            </p>}
+            <p className="text-xs leading-6">شروع و پایان کمپین مطابق زمان‌بندی بالا خواهد بود.</p>
+          </section>}
+
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || !campaignItems.length}
             className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white hover:bg-brand-deep/90 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50 sm:w-auto"
           >
             <Plus className="w-4 h-4" />
             <span>{submitting ? 'در حال ثبت جشنواره...' : 'ایجاد و فعال‌سازی جشنواره'}</span>
           </button>
         </form>
-      </details>
+      </details>}
 
       {/* Existing Active Campaigns List */}
       <section className="rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
@@ -763,8 +775,10 @@ export const SellerDiscountCampaignsTab: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleToggle(c)}
-                      className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 transition"
+                      disabled={!c.isActive && (loadingProducts || incompleteProducts || !eligibleProducts.length)}
+                      className="min-h-11 min-w-11 rounded-lg text-slate-500 hover:bg-slate-200 transition disabled:opacity-40"
                       title={c.isActive ? 'غیرفعال‌سازی' : 'فعال‌سازی'}
+                      aria-label={c.isActive ? 'غیرفعال‌سازی کمپین' : 'فعال‌سازی کمپین'}
                     >
                       {c.isActive ? (
                         <ToggleRight className="w-5 h-5 text-emerald-600" />

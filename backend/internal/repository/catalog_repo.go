@@ -507,8 +507,9 @@ type productRowScanner interface {
 // Specs arrive as raw JSONB and are decoded by the caller.
 func scanProductRow(scanner productRowScanner, p *domain.Product, nicheIDs *pq.StringArray, specsRaw *[]byte) error {
 	var schemaRaw []byte
+	var supplierID sql.NullString
 	err := scanner.Scan(
-		&p.ID, &p.Title, &p.Slug, &p.CategorySlug, &p.SupplierID, &p.OriginalPrice,
+		&p.ID, &p.Title, &p.Slug, &p.CategorySlug, &supplierID, &p.OriginalPrice,
 		&p.SupplierBaseCost, &p.PlatformMargin, &p.IsOriginal, &p.Stock,
 		&p.ImageURL, &p.Description, &p.WarehouseName,
 		&p.PreparationDays, &p.SupplierWarranty, &p.IsFeatured, &p.IsSpecialDeal,
@@ -522,6 +523,7 @@ func scanProductRow(scanner productRowScanner, p *domain.Product, nicheIDs *pq.S
 	if err != nil {
 		return err
 	}
+	p.SupplierID = supplierID.String
 	if len(schemaRaw) > 0 && string(schemaRaw) != "null" {
 		if err = json.Unmarshal(schemaRaw, &p.ProductSchema); err != nil {
 			return fmt.Errorf("invalid persisted product schema: %w", err)

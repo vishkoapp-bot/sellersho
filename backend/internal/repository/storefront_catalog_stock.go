@@ -17,8 +17,10 @@ const storefrontStockPredicate = `(
 			AND p.supplier_base_cost > 0
 			AND NOT EXISTS (SELECT 1 FROM product_variants any_variant WHERE any_variant.product_id = p.id)
 		)
-		OR EXISTS (
-			SELECT 1
+		OR EXISTS (` + storefrontStockedVariantRows + `)
+	)`
+
+const storefrontStockedVariantRows = `SELECT 1
 			FROM product_variants v
 			LEFT JOIN store_variant_visibility svv
 				ON svv.store_id = scope_store.id AND svv.product_id = v.product_id AND svv.variant_id = v.id
@@ -60,5 +62,4 @@ const storefrontStockPredicate = `(
 						) attribute WHERE btrim(attribute.value) <> ''
 					)
 				)
-		)
-	)`
+	`

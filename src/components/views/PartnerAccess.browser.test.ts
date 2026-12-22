@@ -288,6 +288,32 @@ test('campaign draft persists privately, previews both roles and publishes only 
     assert.equal(await supplier.$eval('main',el => el.textContent?.includes('آموزش حسابداری')),false);
   }));
 
+test('a stale campaign editor discards local fields and approval before retrying against the latest version', () =>
+  visit(admin, 360, async page => {
+    await page.waitForSelector('#launch-duration');
+    await clickText(page,'متن و مزایا','#admin-main button');
+    const savedTitle = await page.$eval('#campaign-title',el=>(el as HTMLInputElement).value);
+    const publish = '#campaign-editor button[type=submit]';
+    await fillInput(page,'#campaign-title','ویرایش این برگه');
+    await page.click('#campaign-confirm');
+    const latest = await page.openFixture(admin,390);
+    await latest.waitForSelector('#launch-duration');
+    await clickText(latest,'متن و مزایا','#admin-main button');
+    await fillInput(latest,'#campaign-about','ویرایش ذخیره‌شده در برگهٔ دیگر');
+    await clickText(latest,'ذخیرهٔ پیش‌نویس','#campaign-editor button');
+    await waitText(latest,'پیش‌نویس ذخیره شد.');
+    await page.bringToFront();
+    await page.click(publish);
+    await waitText(page,'محتوای کمپین را شخص دیگری تغییر داده است.');
+    assert.equal(await page.$eval('#campaign-title',el=>(el as HTMLInputElement).value),'ویرایش این برگه');
+    await page.waitForSelector(publish+':disabled');
+    await clickText(page,'کنار گذاشتن تغییرات و دریافت آخرین نسخه','#admin-main [role="alert"] button');
+    await page.waitForFunction(()=>document.querySelector<HTMLTextAreaElement>('#campaign-about')?.value==='ویرایش ذخیره‌شده در برگهٔ دیگر');
+    assert.equal(await page.$eval('#campaign-title',el=>(el as HTMLInputElement).value),savedTitle);
+    await page.waitForSelector('#campaign-confirm:not(:checked)');
+    await page.waitForSelector(publish+':disabled');
+  }));
+
 test('only requested lead data are loaded and an admin can retry, change and filter the follow-up state', () =>
   visit(admin + '&launch=lead-error',320,async page=>{
     await page.waitForSelector('#launch-duration');

@@ -1,14 +1,13 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  proposalStatusCounts,
   resolveProposalFocus,
   supplierProductStatusLabel,
   supplierStockNeedsOrigin,
   resolveSupplierOriginDisplay,
   isStockOriginRequiredError,
 } from './SupplierProductsTab';
-import { isSupplierProductActive } from '../../services/supplierApi';
+import { isSupplierProductActive, proposalStatusCounts } from '../../services/supplierApi';
 
 // Deep-link decision tests (DESIGN.md §4.3-4.4): the bell badge → drawer
 // click → Products / proposed_offers → SupplierFeedbackModal chain.

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Copy, ExternalLink, Share2 } from 'lucide-react';
 import { catalogApi } from '../../services/catalogApi';
 import { isMockMode } from '../../services/apiClient';
+import { recordSellerStoreLinkShared } from '../../services/partnerIntent';
 import { getSellerCatalogCounts } from '../../services/variantWorkspaceApi';
 import { toPersianDigits } from '../../utils/formatters';
 
@@ -75,6 +76,7 @@ export function SellerStoreShare({ href }: { href: string }) {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url);
+      if (!isMockMode()) recordSellerStoreLinkShared();
       setMessage('نشانی فروشگاه کپی شد.');
     } catch {
       setMessage('نشانی را انتخاب و دستی کپی کن.');
@@ -84,6 +86,7 @@ export function SellerStoreShare({ href }: { href: string }) {
     if (!navigator.share) return copy();
     try {
       await navigator.share({ url });
+      if (!isMockMode()) recordSellerStoreLinkShared();
       setMessage('نشانی فروشگاه به اشتراک گذاشته شد.');
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) await copy();

@@ -541,7 +541,7 @@ func (h *SupplierHandlers) HandleGetProducts(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if products == nil {
-		products = []domain.Product{}
+		products = []repository.SupplierCatalogProduct{}
 	}
 	json.NewEncoder(w).Encode(products)
 }

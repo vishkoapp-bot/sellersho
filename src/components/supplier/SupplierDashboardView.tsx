@@ -29,14 +29,16 @@ interface Props {
   onBackToCustomerSite: () => void;
 }
 
-type SectionDestination = 'ready' | 'overdue' | 'open' | 'awaiting-response' | 'propose' | 'proposals' | 'carton-source' | ShipmentStage;
+type SectionDestination = 'ready' | 'overdue' | 'open' | 'awaiting-response' | 'propose' | 'proposals'
+  | 'pending-review' | 'needs-correction' | 'approved' | 'offer-ready' | 'carton-source' | ShipmentStage;
 
 function readSupplierLocation() {
   const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
   const section = params.get('section') || 'overview';
   const view = params.get('view');
   const destination = (section === 'orders' && (view === 'ready' || view === 'overdue'))
-    || (section === 'products' && (view === 'propose' || view === 'proposals'))
+    || (section === 'products' && (view === 'propose' || view === 'proposals' || view === 'pending-review'
+      || view === 'needs-correction' || view === 'approved' || view === 'offer-ready'))
     || (section === 'inbound' && (view === 'products' || view === 'prepare' || view === 'track' || view === 'open'))
     || (section === 'my-warehouses' && view === 'carton-source')
     || (section === 'discrepancies' && view === 'awaiting-response') ? view : undefined;
@@ -170,6 +172,8 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
   const visibleTab = currentTab?.id;
   const activeTabLabel = currentTab?.label ?? 'پنل تأمین‌کننده';
   const tabDestination = visibleTab === location.section ? location.destination : undefined;
+  const proposalFilter = tabDestination === 'pending-review' ? 'pending' : tabDestination === 'needs-correction' ? 'rejected'
+    : tabDestination === 'approved' ? 'approved' : undefined;
   const sectionUnavailable = location.section !== 'overview' && location.section !== visibleTab && !!visibleTab;
   const canManageProducts = manager || permissions.includes('products.manage');
   const canManageShipments = manager || permissions.includes('inventory.manage');
@@ -257,7 +261,9 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
             {visibleTab === 'products' && <SupplierProductsTab
               key={location.productId ? `product:${location.productId}` : tabDestination ?? 'catalog'}
               openProposal={tabDestination === 'propose'}
-              showProposals={tabDestination === 'proposals'}
+              showProposals={tabDestination === 'proposals' || !!proposalFilter}
+              initialProposalFilter={proposalFilter}
+              initialOfferFilter={tabDestination === 'offer-ready'}
               onProposalSubmitted={tabDestination === 'proposals' ? undefined : () => navigateTab('products', 'proposals')}
               onOpenWarehouses={canManageShipments ? () => navigateTab('my-warehouses') : undefined}
               onPrepareShipment={canManageShipments ? (id) => { setWorkflowProductId(id); navigateTab('inbound', 'prepare'); } : undefined}

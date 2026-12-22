@@ -447,18 +447,6 @@ func handleTeam05StoreDiscountCampaigns(w http.ResponseWriter, r *http.Request, 
 			http.Error(w, `{"error":"Invalid request"}`, http.StatusBadRequest)
 			return
 		}
-		// FIX 14: margin-lock check at CREATION time (previously only
-		// application was blocked, so a locked seller could create a
-		// campaign that silently never applied).
-		blocked, berr := repo.DiscountCampaignCreationBlocked(r.Context(), store.ID, payload.Scope, payload.TargetID)
-		if berr != nil {
-			writeInternalError(w, berr)
-			return
-		}
-		if blocked {
-			http.Error(w, `{"error":"Margin is locked by admin for this target"}`, http.StatusForbidden)
-			return
-		}
 		created, err := repo.CreateStoreDiscountCampaign(r.Context(), domain.SellerDiscountCampaign{
 			ID:       "dcamp-" + uuid.NewString(),
 			StoreID:  store.ID,

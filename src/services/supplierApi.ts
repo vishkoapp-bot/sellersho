@@ -32,6 +32,7 @@ export interface SupplierProductDto {
   platformMargin: number;
   isOriginal: boolean;
   isActive?: boolean;
+  offerReady?: boolean;
   stock: number;
   imageUrl: string;
   description: string;
@@ -177,6 +178,15 @@ export interface SupplierProposalDto {
   created_at: string;
   rejection_reason?: string;
 }
+
+export type SupplierProposalStatus = 'pending' | 'rejected' | 'approved';
+
+export const proposalStatusCounts = (offers: { status: string }[]) => ({
+  total: offers.length,
+  pending: offers.filter(offer => offer.status === 'pending').length,
+  approved: offers.filter(offer => offer.status === 'approved').length,
+  rejected: offers.filter(offer => offer.status === 'rejected').length,
+});
 
 export interface SupplierCampaignDto {
   id: string;

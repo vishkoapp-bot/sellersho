@@ -73,9 +73,11 @@ async function openExtras(page: Page) {
 
 const searchPicker = (page: Page, query: string) => fillInput(page, pickerInput, query);
 async function showAllPickerProducts(page: Page) {
+  await page.waitForSelector(pickerInput, { visible: true });
   await page.focus(pickerInput);
   const stockOnly = await page.waitForSelector(stockCheckbox, { visible: true });
-  if (await stockOnly?.evaluate(input => (input as HTMLInputElement).checked)) await stockOnly.click();
+  assert.ok(stockOnly);
+  if (await stockOnly.evaluate(input => (input as HTMLInputElement).checked)) await page.click(stockCheckbox);
 }
 const pickerButton = (title: string) => `button[aria-label="افزودن ${title} به فروشگاه"]`;
 const pickerRowText = async (page: Page, title: string) => {

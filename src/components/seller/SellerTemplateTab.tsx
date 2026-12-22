@@ -187,6 +187,7 @@ export const SellerTemplateTab: React.FC = () => {
   const [savedConfig, setSavedConfig] = useState<SavedAppearance>({});
   const [selectedId, setSelectedId] = useState<string>('tpl-modern-1');
   const [draft, setDraft] = useState<TemplateConfig | null>(null);
+  const [draftPersistence, setDraftPersistence] = useState<'local' | 'memory'>('local');
   const [dirty, setDirty] = useState<boolean>(false);
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
@@ -299,10 +300,21 @@ export const SellerTemplateTab: React.FC = () => {
     try {
       window.localStorage.setItem(draftStorageKey(slug, selectedId), JSON.stringify(draft));
       window.localStorage.setItem(activeDraftKey(slug), selectedId);
+      setDraftPersistence('local');
     } catch {
-      // storage full/blocked: keep editing in memory.
+      setDraftPersistence('memory');
     }
   }, [draft, dirty, slug, selectedId]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warnBeforeLeaving);
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
+  }, [dirty]);
 
   const accent = typeof draft?.accentColor === 'string' && /^#[0-9a-f]{6}$/i.test(draft.accentColor) ? draft.accentColor : '';
   const effectiveAccent = accent || resolveTemplateAccent(selectedId);
@@ -871,9 +883,11 @@ export const SellerTemplateTab: React.FC = () => {
               <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => revealInvalid(invalidText)}>اصلاح «{invalidText.label}»</button>
             </div>
           ) : error ? <span role="alert" className="text-xs font-bold text-rose-700">{error}</span> : uploading ? <span role="status" className="text-xs font-bold text-brand-deep">در حال بارگذاری تصویر…</span> : dirty ? (
-            <span className="flex items-center gap-1.5 text-[11px] font-bold text-amber-600">
+            <span role="status" className="flex items-center gap-1.5 text-xs font-bold text-amber-800">
               <span className="h-2 w-2 rounded-full bg-amber-500" />
-              پیش‌نویس منتشر نشده است
+              {draftPersistence === 'local'
+                ? 'پیش‌نویس منتشر نشده است و در این دستگاه ذخیره شد.'
+                : 'پیش‌نویس در این دستگاه ذخیره نشد. برای حفظ تغییرات در ویترین، منتشر کن.'}
             </span>
           ) : (
             <span className="text-[11px] font-bold text-emerald-600">همه تغییرات منتشر شده است</span>

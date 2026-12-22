@@ -46,6 +46,10 @@ func sellerError(w http.ResponseWriter, err error) {
 		http.Error(w, `{"error":"Financial request payload conflict"}`, http.StatusConflict)
 	case errors.Is(err, repository.ErrStoreForbidden):
 		http.Error(w, `{"error":"Forbidden"}`, http.StatusForbidden)
+	case errors.Is(err, repository.ErrDiscountTargetUnavailable):
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "discount_target_unavailable", "error": "این کمپین به یک کالای قابل خرید در ویترین نیاز دارد."})
+	case errors.Is(err, repository.ErrDiscountTargetLocked):
+		t01WriteJSON(w, http.StatusForbidden, map[string]string{"code": "discount_margin_locked", "error": "حاشیه سود این دامنه توسط مدیر قفل شده است."})
 	case errors.Is(err, repository.ErrContractUnavailable):
 		writeContractUnavailable(w)
 	case errors.Is(err, repository.ErrSellerContractVersionChanged):

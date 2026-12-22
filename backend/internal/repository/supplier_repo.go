@@ -2115,15 +2115,25 @@ func uniqueSPNCTx(ctx context.Context, tx *sql.Tx) (string, error) {
 }
 
 // GetSupplierProducts returns active products for a supplier
-func (r *SupplierRepository) GetSupplierProducts(ctx context.Context, supplierID string) ([]domain.Product, error) {
+type SupplierCatalogProduct struct {
+	domain.Product
+	OfferReady bool `json:"offerReady"`
+}
+
+func (r *SupplierRepository) GetSupplierProducts(ctx context.Context, supplierID string) ([]SupplierCatalogProduct, error) {
+	// An unscoped catalogue check excludes store-specific visibility overrides.
 	query := `
-		SELECT id, title, slug, category_slug, supplier_id, original_price, supplier_base_cost,
+		SELECT p.id, title, slug, category_slug, supplier_id, original_price, supplier_base_cost,
 		       platform_margin, is_original, stock, COALESCE(image_url, ''), COALESCE(description, ''),
 		       warehouse_name, preparation_days, COALESCE(supplier_warranty, ''), is_featured, is_special_deal,
 		       COALESCE(supply_option, '1day'), COALESCE(warranty_property_id, ''),
 		       COALESCE(brand, ''), rating, reviews_count, created_at, is_active, origin_supplier_warehouse_id, COALESCE(fulfillment_method, 'warehouse'),
-		       COALESCE(to_jsonb(p)->>'product_type','legacy'),COALESCE((to_jsonb(p)->>'schema_version')::int,0),to_jsonb(p)->'attribute_schema'
+		       COALESCE(to_jsonb(p)->>'product_type','legacy'),COALESCE((to_jsonb(p)->>'schema_version')::int,0),to_jsonb(p)->'attribute_schema',
+		       (p.is_active IS TRUE AND p.supplier_base_cost > 0 AND EXISTS (
+		          SELECT 1 FROM suppliers s WHERE s.id = p.supplier_id AND s.approval_status = 'approved'
+		        ) AND ` + catalogSellableStockPredicate + `) IS TRUE
 		FROM products p
+		CROSS JOIN (SELECT NULL::text AS id) scope_store
 		WHERE supplier_id = $1 OR $1 = 'all'
 		ORDER BY created_at DESC
 	`
@@ -2133,9 +2143,9 @@ func (r *SupplierRepository) GetSupplierProducts(ctx context.Context, supplierID
 	}
 	defer rows.Close()
 
-	var products []domain.Product
+	var products []SupplierCatalogProduct
 	for rows.Next() {
-		var p domain.Product
+		var p SupplierCatalogProduct
 		var productSchemaRaw []byte
 		if err := rows.Scan(
 			&p.ID, &p.Title, &p.Slug, &p.CategorySlug, &p.SupplierID, &p.OriginalPrice,
@@ -2144,7 +2154,7 @@ func (r *SupplierRepository) GetSupplierProducts(ctx context.Context, supplierID
 			&p.PreparationDays, &p.SupplierWarranty, &p.IsFeatured, &p.IsSpecialDeal,
 			&p.SupplyOption, &p.WarrantyPropertyID,
 			&p.Brand, &p.Rating, &p.ReviewsCount, &p.CreatedAt, &p.IsActive, &p.OriginSupplierWarehouseId, &p.FulfillmentMethod,
-			&p.ProductType, &p.SchemaVersion, &productSchemaRaw,
+			&p.ProductType, &p.SchemaVersion, &productSchemaRaw, &p.OfferReady,
 		); err != nil {
 			return nil, err
 		}
@@ -2155,7 +2165,7 @@ func (r *SupplierRepository) GetSupplierProducts(ctx context.Context, supplierID
 		}
 		products = append(products, p)
 	}
-	return products, nil
+	return products, rows.Err()
 }
 
 // First publication seeds a declared lot independently from later aggregate edits.

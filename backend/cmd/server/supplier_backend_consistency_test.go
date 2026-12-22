@@ -20,6 +20,57 @@ func supplierConsistencyFixtureMobile(key string) string {
 	return fmt.Sprintf("09%09d", value%1000000000)
 }
 
+func TestSupplierProductsSeparatesApprovalFromOfferReadiness(t *testing.T) {
+	db := opsHTTPDB(t)
+	ctx := context.Background()
+	repo := repository.NewSupplierRepository(db)
+	key := "supply-ready-" + uuid.NewString()[:8]
+	if _, err := db.Exec(`INSERT INTO suppliers(id,name,approval_status) VALUES($1,'Fixture supplier','approved');`, key); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = db.Exec(`DELETE FROM products WHERE supplier_id=$1`, key)
+		_, _ = db.Exec(`DELETE FROM suppliers WHERE id=$1`, key)
+		_, _ = db.Exec(`DELETE FROM categories WHERE id=$1`, key)
+	})
+	if _, err := db.Exec(`INSERT INTO categories(id,title,slug,icon_name) VALUES($1,'Fixture category',$1,'box')`, key); err != nil {
+		t.Fatal(err)
+	}
+	for i, stock := range []int{8, 0, 8, 1} {
+		id := fmt.Sprintf("%s-%d", key, i)
+		if err := repo.CreateDirectProduct(ctx, domain.Product{ID: id, Slug: id, Title: "Fixture product", CategorySlug: key, SupplierID: key, SupplierBaseCost: 1000, Stock: stock, FulfillmentMethod: "warehouse"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`UPDATE products SET is_active=FALSE WHERE id=$1`, key+"-2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO product_variants(product_id, spnc, variant_name, stock, min_cart_qty, inventory_mode) VALUES($1,$2,'Fixture model',1,2,'tracked')`, key+"-3", "S"+uuid.NewString()[:8]); err != nil {
+		t.Fatal(err)
+	}
+	products, err := repo.GetSupplierProducts(ctx, key)
+	if err != nil || len(products) != 4 {
+		t.Fatalf("supplier products: got %d rows, err=%v", len(products), err)
+	}
+	for _, product := range products {
+		if want := product.ID == key+"-0"; product.OfferReady != want {
+			t.Errorf("product %s offerReady=%v, want %v", product.ID, product.OfferReady, want)
+		}
+	}
+	if _, err := db.Exec(`UPDATE suppliers SET approval_status='suspended' WHERE id=$1`, key); err != nil {
+		t.Fatal(err)
+	}
+	products, err = repo.GetSupplierProducts(ctx, key)
+	if err != nil || len(products) != 4 {
+		t.Fatalf("suspended supplier products: got %d rows, err=%v", len(products), err)
+	}
+	for _, product := range products {
+		if product.OfferReady {
+			t.Errorf("suspended supplier product %s was marked offer-ready", product.ID)
+		}
+	}
+}
+
 func TestSupplierAnalyticsMatchesSalesReportAndScopesDailyTotals(t *testing.T) {
 	db := opsHTTPDB(t)
 	ctx := context.Background()

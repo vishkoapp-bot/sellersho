@@ -11,6 +11,16 @@ export function campaignAddress(banner: ApiBanner) {
   return link && isCentralDestination(link) ? link : null;
 }
 
+export function uniqueCampaignBanners(banners: ApiBanner[]) {
+  const seen = new Set<string>();
+  return banners.filter(banner => {
+    const key = JSON.stringify([centralCampaignImage(banner.imageUrl ?? ''), banner.linkUrl?.trim() ?? '']);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary'; sectionTitle?: string; limit?: number; selection?: string[]; wide?: boolean }> = ({ position = 'hero', sectionTitle, limit, selection, wide }) => {
   const { openCatalogCategory, toPersianDigits, categories } = useStore();
   const [banners, setBanners] = useState<ApiBanner[]>([]);
@@ -28,7 +38,10 @@ export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary'; sectionTitl
     return () => { cancelled = true; };
   }, [position]);
 
-  const visible = orderHomepageItems(banners, selection).slice(0, position === 'secondary' ? limit : undefined);
+  const visible = uniqueCampaignBanners(orderHomepageItems(banners, selection).filter(banner => {
+    const title = cleanBannerTitle(banner.title);
+    return campaignAddress(banner) || (title && categories.some(category => category.title === title));
+  })).slice(0, position === 'secondary' ? limit : undefined);
   const activeIndex = Math.min(index, Math.max(0, visible.length - 1));
   const banner = visible[activeIndex];
   const title = cleanBannerTitle(banner?.title);
@@ -70,6 +83,8 @@ export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary'; sectionTitl
         {(address || hasCampaignAction) && <a className="central-hero-link" href={address || pathForView('catalog', { categorySlug })}
           aria-label={title ? `مشاهده پیشنهاد: ${title}` : 'مشاهده پیشنهاد'}
           onClick={address ? undefined : event => followStoreLink(event, () => openCatalogCategory(categorySlug))} />}
+        {!banner && <a className="central-hero-link" href={pathForView('catalog')} aria-label="مشاهده کالاهای فروشگاه"
+          onClick={event => followStoreLink(event, () => openCatalogCategory('all'))} />}
         {controls}
       </div>
     </section>
@@ -89,7 +104,7 @@ export const HeroSlider: React.FC<{ position?: 'hero' | 'secondary'; sectionTitl
         </a>
         {controls}
       </div>
-      {banner.imageUrl && <img className="central-campaign-image" src={centralCampaignImage(banner.imageUrl)} alt={title ? '' : 'بنر پیشنهاد فروشگاه'} width="760" height="320" loading="lazy" decoding="async" />}
+      {banner.imageUrl && <img className="central-campaign-image" onError={() => setBanners(items => items.filter(item => item.id !== banner.id))} src={centralCampaignImage(banner.imageUrl)} alt={title ? '' : 'بنر پیشنهاد فروشگاه'} width="760" height="320" loading="lazy" decoding="async" />}
     </section>
   );
 };

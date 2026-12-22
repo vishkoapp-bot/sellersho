@@ -271,7 +271,7 @@ func priceFilterParts(scope catalogpage.Scope, filter catalogpage.Filter, withIn
 		where = append(where, `p.is_original=`+arg(*filter.IsOriginal))
 	}
 	if filter.VisibleStockOnly {
-		where = append(where, storefrontStockPredicate)
+		where = append(where, catalogSellableStockPredicate)
 	} else if filter.InStockOnly {
 		where = append(where, `p.stock>0`)
 	}

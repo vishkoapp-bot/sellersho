@@ -1,6 +1,9 @@
 import { WorkspaceAlternatives } from '../common/WorkspaceAlternatives';
 import { useRef, useState, type FormEvent } from 'react';
 import { validateStoreSlug } from '../../utils/validators';
+import { storePublicUrlPrefix } from '../../utils/routing';
+import { ContractReader } from '../common/ContractReader';
+import { storeAddressNotice, useStoreAddressAvailability } from './useStoreAddressAvailability';
 import { isUsableContract } from '../../services/contractApi';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 
@@ -27,10 +30,11 @@ function ContractApproval({ contract, checked, disabled, onChange, onRetry }: {
     <fieldset className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3" disabled={disabled}>
       <legend className="px-1 text-sm font-bold text-slate-900">قرارداد همکاری{textAvailable ? `، نسخهٔ ${digits.format(contract.version)}` : ''}</legend>
       {textAvailable ? (
-        <div role="region" aria-label="متن قرارداد همکاری" tabIndex={0}
-          className="max-h-44 overflow-y-auto overscroll-contain whitespace-pre-line rounded-lg border border-slate-200 bg-white p-3 text-sm leading-7 text-slate-800 focus-visible:outline-2 focus-visible:outline-brand">
-          {contract.text}
-        </div>
+        <details className="rounded-lg border border-slate-200 bg-white px-3 text-sm leading-7 text-slate-800">
+          <summary className="min-h-11 cursor-pointer py-2 font-bold">متن قرارداد همکاری</summary>
+          <ContractReader title="قرارداد همکاری فروشنده" contract={contract} />
+          <p className="whitespace-pre-wrap break-words pb-3">{contract.text}</p>
+        </details>
       ) : (
         <div className="rounded-lg bg-amber-50 p-2 text-sm leading-6 text-amber-950">
           <p role="status">{loading ? 'در حال دریافت متن قرارداد…' : 'متن قرارداد در دسترس نیست.'}</p>
@@ -62,6 +66,10 @@ export function SellerCreateStoreDialog({ maxStores, contract, onRetry, onCreate
 }) {
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
+  const slugValid = validateStoreSlug(slug).valid;
+  const availability = useStoreAddressAvailability(slug);
+  const addressIssue = availability === 'taken' ? 'این نشانی قبلاً گرفته شده است.' :
+    availability === 'invalid' ? 'این نشانی رزرو شده یا قابل استفاده نیست.' : undefined;
   const [accepted, setAccepted] = useState<Contract | null>(null);
   const [busy, setBusy] = useState(false);
   const [invalid, setInvalid] = useState<{ field?: 'name' | 'slug'; message: string } | null>(null);
@@ -73,7 +81,7 @@ export function SellerCreateStoreDialog({ maxStores, contract, onRetry, onCreate
     if (!checked || submitting.current) return;
     const slugValidation = validateStoreSlug(slug);
     const failure = !name.trim() ? { field: 'name' as const, message: 'نام فروشگاه را وارد کن.' }
-      : !slugValidation.valid ? { field: 'slug' as const, message: slugValidation.error || 'آدرس فروشگاه را با حروف انگلیسی وارد کن.' }
+      : !slugValidation.valid || addressIssue ? { field: 'slug' as const, message: addressIssue || slugValidation.error || 'آدرس فروشگاه را با حروف انگلیسی وارد کن.' }
       : null;
     setInvalid(failure);
     if (failure) {
@@ -105,12 +113,17 @@ export function SellerCreateStoreDialog({ maxStores, contract, onRetry, onCreate
         </label>
         <label className="block text-sm font-bold text-slate-800">آدرس انگلیسی فروشگاه
           <input name="slug" required dir="ltr" value={slug} disabled={busy} onChange={event => { setSlug(event.target.value); setInvalid(null); }}
-            autoCapitalize="off" autoComplete="off" spellCheck={false} aria-invalid={invalid?.field === 'slug'}
+            autoCapitalize="off" autoComplete="off" spellCheck={false} aria-invalid={invalid?.field === 'slug' || Boolean(addressIssue)}
             aria-describedby={invalid?.field === 'slug' ? 'seller-store-slug-hint seller-store-create-error' : 'seller-store-slug-hint'}
             placeholder="raha-shop" className={fieldClass} />
-          <span id="seller-store-slug-hint" className="mt-1 block text-xs font-normal leading-6 text-slate-600">مشتری‌ها با این آدرس وارد فروشگاهت می‌شوند. از حرف و عدد انگلیسی و خط تیره استفاده کن.</span>
+          <span id="seller-store-slug-hint" className="mt-1 block text-xs font-normal leading-6 text-slate-600">
+            {slugValid ? <bdi dir="ltr" className="block break-all text-left">{storePublicUrlPrefix()}{slug.trim().toLowerCase()}</bdi>
+              : 'از حرف و عدد انگلیسی و خط تیره استفاده کن.'}
+            <span role="status" className={addressIssue ? 'text-rose-800' : undefined}>{addressIssue ?? storeAddressNotice(availability)}</span>
+          </span>
         </label>
         {invalid && <p id="seller-store-create-error" role="alert" className="rounded-lg bg-rose-50 p-2 text-sm text-rose-800">{invalid.message}</p>}
+        <p className="text-sm leading-7 text-slate-600">نام و نشانی این فرم برای فروشگاه جدید است. سقف تعداد فروشگاه‌ها برای کل حساب محاسبه می‌شود.</p>
         <ContractApproval contract={contract} checked={checked} onChange={value => setAccepted(value ? contract : null)} disabled={busy} onRetry={onRetry} />
         <button type="submit" className={`${primaryClass} w-full`} disabled={busy || !checked}>{busy ? 'در حال ساخت…' : 'ساخت فروشگاه'}</button>
       </form>

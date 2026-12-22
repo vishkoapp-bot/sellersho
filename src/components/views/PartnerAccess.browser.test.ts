@@ -149,45 +149,43 @@ test('supplier handoff only loads a wishlist for an account with customer access
 
 test('campaign hides expiring benefits at the server boundary before a slow refresh finishes', () =>
   visit('/join?launch=expiring', 390, async page => {
-    await page.waitForSelector('.campaign-numbers dd');
-    await page.waitForSelector('.campaign-numbers', {hidden:true, timeout:4000});
+    await page.waitForSelector('.campaign-benefits');
+    await page.waitForSelector('.campaign-benefits', {hidden:true, timeout:4000});
     assert.equal(await page.$('.campaign-benefits'), null);
     assert.ok(await page.$('.campaign-skeleton'));
     await waitText(page, 'مهلت این دوره از کمپین به پایان رسید');
     assert.equal(await page.$('.campaign-numbers'), null);
   }));
 
-test('weighted availability, end date and FAQ stay legible on a phone and after expanding on desktop', () =>
+test('approved benefits, server end date and FAQ stay legible from 320px to desktop', () =>
   visit('/join?launch=retry', 320, async page => {
     await page.waitForSelector('.campaign-message button');
     assert.equal(await page.$('.campaign-numbers'), null);
     await page.tap('.campaign-message button');
-    await page.waitForSelector('.campaign-numbers dd');
-    assert.deepEqual(await page.$$eval('.campaign-numbers dd', els => els.map(el => el.textContent)), ['۴۹٬۹۶۵','۹٬۸۶۵','۱۰ روز']);
+    await page.waitForSelector('.campaign-benefits');
+    await waitText(page,'۱۰ روز تا پایان این دوره');
+    assert.doesNotMatch(await page.$eval('.campaign-progress', el=>el.textContent || ''), /۴۹٬۹۶۵|۹٬۸۶۵|سهمیه/);
     await page.waitForSelector('.campaign-fixed', {hidden:true});
-    assert.ok(await page.$eval('.campaign-explainer',button=>{
+    assert.ok(await page.$eval('.campaign-benefits .partner-link',button=>{
       const r = button.getBoundingClientRect();
       const x=r.left+r.width/2, y=r.top+r.height/2;
       return y >= innerHeight || y < 0 || button.contains(document.elementFromPoint(x,y));
     }));
-    await page.tap('.campaign-explainer');
-    const rules = await page.$eval('#campaign-rules', el => el.textContent ?? '');
-    assert.match(rules, /دراپ‌شیپر.*۳۵.*تأمین‌کننده.*۱۳۵/);
-    assert.doesNotMatch(rules, /واحد|[۰-۹0-9]\s*نفر/);
     for (const width of [320,390,768,1280]) {
       await page.setViewport({width, height: 760});
       await layout(page, 'progress-' + width);
       assert(await page.evaluate(() => {
-        const bar = document.querySelector('.campaign-numbers')!.getBoundingClientRect();
-        const text = document.querySelector('#campaign-rules')!.getBoundingClientRect();
+        const bar = document.querySelector('.campaign-benefits')!.getBoundingClientRect();
+        const text = document.querySelector('.campaign-progress .campaign-message')!.getBoundingClientRect();
         return text.top >= bar.bottom && bar.width > innerWidth * .4;
       }));
     }
     await page.click('.partner-questions summary');
     await waitText(page,'کار تو معرفی کالا و جذب مشتری است');
     const empty = await page.openFixture('/join?launch=empty', 390);
-    await empty.waitForSelector('.campaign-numbers dd');
-    assert.equal(await empty.$eval('.campaign-numbers dd', count => count.textContent), '۰');
+    await empty.waitForSelector('.campaign-progress .campaign-message');
+    await waitText(empty,'مزایای این دوره برای فروشنده‌ها دیگه در دسترس نیست.');
+    assert.equal(await empty.$$('.campaign-benefits h3').then(items=>items.length),1);
     assert.ok(await empty.$('.partner-actions a[href="/become-seller#start"]'));
     const ended = await page.openFixture('/join?launch=ended', 390);
     await waitText(ended, 'مهلت این دوره از کمپین به پایان رسید');
@@ -199,7 +197,7 @@ test('only super admin can edit days, bad inputs and stale updates cannot overwr
     const input = '#launch-duration';
     const submit = '#admin-main form button[type="submit"]';
     await page.waitForSelector(input);
-    assert.deepEqual(await page.$$eval('[aria-label="ظرفیت کمپین"] dd', els => els.map(el => el.textContent)), ['۴۹٬۹۶۵','۹٬۸۶۵']);
+    assert.deepEqual(await page.$$eval('[aria-label="ظرفیت کمپین"] dd', els => els.map(el => el.textContent)), ['۴۹٬۹۶۵ واحد','۹٬۸۶۵ واحد']);
     await layout(page, 'launch-admin');
     const campaign = await page.openFixture('/join?campaign-signup&campaign-home', 360);
     await waitText(campaign, '۱۰ روز');
@@ -223,7 +221,7 @@ test('only super admin can edit days, bad inputs and stale updates cannot overwr
     await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#launch-duration')?.value === '۱۴');
     await campaign.bringToFront();
     await waitText(campaign, '۱۴ روز');
-    assert.equal(await campaign.$eval('.campaign-numbers dd', count => count.textContent), '۴۹٬۹۶۵');
+    assert.doesNotMatch(await campaign.$eval('.campaign-progress', progress => progress.textContent || ''), /۴۹٬۹۶۵/);
     const late = await page.openFixture(admin + '&launch=late', 360);
     await fillInput(late, input, '۵');
     await late.waitForSelector(submit + ':disabled');
@@ -241,7 +239,7 @@ test('only super admin can edit days, bad inputs and stale updates cannot overwr
     assert.equal(await denied.$('#launch-duration, [data-section="partner-campaign"], #campaign-leads'), null);
   }));
 
-test('campaign content requires confirmation, accepts local digits and updates both public routes', () =>
+test('campaign draft persists privately, previews both roles and publishes only on confirmation', () =>
   visit(admin, 360, async page => {
     await page.waitForSelector('#launch-duration');
     await clickText(page,'متن و مزایا','#admin-main button');
@@ -262,9 +260,23 @@ test('campaign content requires confirmation, accepts local digits and updates b
     await fillInput(page,'#campaign-sellerBenefits','آموزش حسابداری');
     await page.waitForSelector('#campaign-confirm:not(:checked)');
     assert.ok(await page.$(save + ':disabled'));
+    await clickText(page,'ذخیرهٔ پیش‌نویس','#campaign-editor button');
+    await waitText(page,'پیش‌نویس ذخیره شد.');
+    await layout(page,'campaign-private-draft');
+    const draftLanding = await page.openFixture('/join',390);
+    await draftLanding.waitForSelector('.campaign-benefits');
+    assert.doesNotMatch(await draftLanding.$eval('.campaign-progress',el=>el.textContent||''), /آموزش حسابداری/);
+    await page.bringToFront();
+    await page.reloadFixture();
+    await page.waitForSelector('#launch-duration');
+    await clickText(page,'متن و مزایا','#admin-main button');
+    assert.equal(await page.$eval('#campaign-title',el=>(el as HTMLInputElement).value),'آموزش افتتاح فروشگاه');
+    await page.select('[aria-labelledby="campaign-draft-preview"] select','supplier');
+    await waitText(page,'راهنمای درج کالا');
+    await page.select('[aria-labelledby="campaign-draft-preview"] label:nth-child(2) select','desktop');
     await page.click('#campaign-confirm');
     await page.click(save);
-    await waitText(page,'محتوای کمپین ذخیره شد.');
+    await waitText(page,'محتوای کمپین منتشر شد.');
     const landing = await page.openFixture('/join',390);
     await waitText(landing,'آموزش حسابداری');
     assert.ok(await landing.$('a[href="tel:02112345678"]'));
@@ -297,6 +309,9 @@ test('only requested lead data are loaded and an admin can retry, change and fil
     await clickText(page,'قیف تبدیل','#admin-main button');
     await waitText(page,'اولین سفارش پرداخت‌شده');
     assert.equal(await page.$('#campaign-leads'),null);
-    assert.equal(await page.$$eval('#campaign-funnel dd',els=>els.map(el=>el.textContent).length),13);
+    assert.equal(await page.$$eval('#campaign-funnel dd',els=>els.length),15);
+    await fillInput(page,'#campaign-funnel input[name="source"]','ig');
+    await clickText(page,'اعمال فیلتر','#campaign-funnel button');
+    await page.waitForFunction(()=>(window as any).partnerTest.adminReads.some((s:string)=>s.includes('funnel?source=ig')));
     await layout(page,'funnel');
   }));

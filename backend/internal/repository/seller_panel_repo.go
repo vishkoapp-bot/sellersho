@@ -142,7 +142,7 @@ func (r *StoreRepository) loadPanelConfig(ctx context.Context, store *domain.Sto
 	return rows.Err()
 }
 
-func (r *StoreRepository) SaveStoreProducts(ctx context.Context, ownerID, slug string, ids []string) error {
+func (r *StoreRepository) SaveStoreProducts(ctx context.Context, ownerID, slug string, ids []string, requireAvailable ...string) error {
 	if ids == nil {
 		ids = []string{}
 	}
@@ -165,8 +165,20 @@ func (r *StoreRepository) SaveStoreProducts(ctx context.Context, ownerID, slug s
 	if err := checkProductSlots(ctx, tx, ownerID, store.ID, ids); err != nil {
 		return err
 	}
+	for _, id := range requireAvailable {
+		if !seen[id] {
+			return ErrStoreInput
+		}
+	}
+	// Keep previously managed rows even if their price or supplier status has changed.
 	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM products p WHERE p.id=ANY($1::varchar[]) AND p.supplier_base_cost>0`, pq.Array(ids)).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM products p
+		JOIN stores scope_store ON scope_store.id=$2 AND scope_store.owner_user_id::text=$3
+		WHERE p.id=ANY($1::varchar[])
+		AND (EXISTS (SELECT 1 FROM store_products sp WHERE sp.store_id=scope_store.id AND sp.product_id=p.id)
+		     OR (p.supplier_base_cost>0 AND `+notSuspendedSupplierClause+`))
+		AND (p.id<>ALL($4::varchar[]) OR (`+sellerCandidateInStock+`))`,
+		pq.Array(ids), store.ID, ownerID, pq.Array(append([]string{}, requireAvailable...))).Scan(&count); err != nil {
 		return err
 	}
 	if count != len(ids) {
@@ -209,6 +221,17 @@ func (r *StoreRepository) SaveStoreProducts(ctx context.Context, ownerID, slug s
 		if _, err := r.db.ExecContext(measurement, `UPDATE partner_campaign_attributions SET first_product_added_at=now()
 			WHERE user_id=$1 AND role='seller' AND campaign_id=1 AND first_product_added_at IS NULL`, ownerID); err != nil {
 			slog.Warn("partner first listing attribution unavailable")
+		}
+		if _, err := r.db.ExecContext(measurement, `UPDATE partner_campaign_attributions
+			SET first_store_buyable_at=now()
+			WHERE user_id=$1 AND role='seller' AND campaign_id=1 AND first_store_buyable_at IS NULL
+			  AND EXISTS (
+			    SELECT 1 FROM stores scope_store
+			    JOIN store_products sp ON sp.store_id=scope_store.id
+			    JOIN products p ON p.id=sp.product_id
+			    WHERE scope_store.id=$2 AND scope_store.owner_type='dropshipper' AND scope_store.status='active'
+			    AND `+notSuspendedSupplierClause+` AND `+sellerCandidateInStock+`)`, ownerID, store.ID); err != nil {
+			slog.Warn("partner first buyable attribution unavailable")
 		}
 	}
 	return nil

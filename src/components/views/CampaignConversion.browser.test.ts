@@ -13,6 +13,8 @@ const visit = batch8Browser({
 test('the first direct click on an offscreen consent checkbox reaches the checkbox', () =>
   visit('/join',390,async page=>{
     const selector = '#guide-request fieldset:enabled #lead-permission';
+    await page.waitForSelector('#guide-contact > summary', { visible:true });
+    await page.click('#guide-contact > summary');
     await page.waitForSelector(selector, { visible:true });
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.$eval(selector, el => (el as HTMLInputElement).checked), false);
@@ -25,6 +27,12 @@ test('mobile guide validates, retries and delivers without signup or leaking for
   visit('/join?launch=lead-retry&utm_source=story&utm_medium=social&utm_campaign=launch&utm_content=۰۹۱۲۳۴۵۶۷۸۹',360,async page=>{
     const field = '#lead-number';
     const submit = '#guide-request button[type=submit]';
+    await page.waitForSelector('#guide-public > summary', { visible:true });
+    await page.click('#guide-public > summary');
+    assert.ok(await page.$('#guide-public[open] button.partner-link'));
+    assert.equal(await page.evaluate(()=>(window as any).partnerTest.leads.length),0);
+    await page.click('#guide-public > summary');
+    await page.click('#guide-contact > summary');
     await fillInput(page,field,'۱۲۳');
     await page.click(submit);
     await page.waitForSelector('#lead-number[aria-invalid=true]');
@@ -36,7 +44,7 @@ test('mobile guide validates, retries and delivers without signup or leaking for
     await page.click(submit);
     await waitText(page,'دوباره تلاش کن');
     await page.click(submit);
-    await page.waitForSelector('#guide-delivered button.partner-link');
+    await page.waitForSelector('#guide-delivered');
     const {events,leads} = await page.evaluate(() => (window as any).partnerTest);
     assert.equal(leads.length,2);
     assert.deepEqual(leads[0],leads[1]);
@@ -78,6 +86,7 @@ for (const flag of ['supplier-contract-invalid','supplier-contract-unavailable']
       assert.equal(await page.$('#supplier-form details p'),null);
       assert.equal(await page.$('#supplier-form input[type=checkbox]:enabled,#supplier-form button[type=submit]:enabled'),null);
       await page.click('#supplier-form a[href="#guide-request"]');
+      await page.click('#guide-contact > summary');
       await fillInput(page,'#lead-business','تولیدی بهار');
       await fillInput(page,'#lead-number','٠٩١٢٣٤٥٦٧٨٩');
       await page.click('#lead-permission');
@@ -216,11 +225,12 @@ test('panel tour follows device width until an explicit selection and supports k
     assert.ok(await page.$eval('.tour-enlarge',button=>button===document.activeElement));
   }));
 
-test('campaign quota only represents roles with published benefits and a view requires an offer', () =>
+test('only published benefits appear without public weights, and a view requires an offer', () =>
   visit('/join?launch=seller-only',390,async page=>{
-    await page.waitForSelector('.campaign-numbers');
-    const labels = await page.$$eval('.campaign-numbers dt',els=>els.map(el=>el.textContent));
-    assert.deepEqual(labels,['سهمیهٔ فروشنده','تا پایان دوره']);
+    await page.waitForSelector('.campaign-benefits');
+    const labels = await page.$$eval('.campaign-benefits h3',els=>els.map(el=>el.textContent));
+    assert.deepEqual(labels,['برای فروشنده‌ها']);
+    assert.doesNotMatch(await page.$eval('.campaign-progress',el=>el.textContent||''),/سهمیه|۴۹٬۹۶۵|۹٬۸۶۵/);
     await page.$eval('.campaign-progress',el=>el.scrollIntoView({block:'center'}));
     await page.waitForFunction(()=>(window as any).partnerTest.events.some((event:any)=>event.event==='campaign_viewed'));
     const retry = await page.openFixture('/join?launch=retry',390);
@@ -229,7 +239,7 @@ test('campaign quota only represents roles with published benefits and a view re
     await retry.waitForFunction(()=>(window as any).partnerTest.events.length);
     assert.equal(await retry.evaluate(()=>(window as any).partnerTest.events.some((e:any)=>e.event==='campaign_viewed')),false);
     await retry.click('.campaign-progress .campaign-message button');
-    await retry.waitForSelector('.campaign-numbers');
+    await retry.waitForSelector('.campaign-benefits');
     await retry.$eval('.campaign-progress',el=>el.scrollIntoView({block:'center'}));
     await retry.waitForFunction(()=>(window as any).partnerTest.events.filter((e:any)=>e.event==='campaign_viewed').length===1);
     const expired = await page.openFixture('/join?launch=ended',390);

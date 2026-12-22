@@ -83,8 +83,7 @@ type Filter struct {
 	ProductIDs  []string
 	IsOriginal  *bool
 	InStockOnly bool
-	// VisibleStockOnly applies the stricter storefront stock filter to
-	// selectable variants. It is derived only for a public storefront.
+	// VisibleStockOnly filters by sellable stock in the requested scope.
 	VisibleStockOnly bool
 	MinPrice         *int64
 	MaxPrice         *int64
@@ -215,7 +214,7 @@ func bind(scope Scope, filter Filter) (string, Filter, error) {
 	if filter.StorePosition && filter.Sort != "featured" {
 		return "", filter, ErrInvalid
 	}
-	if filter.VisibleStockOnly && (!filter.InStockOnly || scope.OwnerType != "dropshipper") {
+	if filter.VisibleStockOnly && !filter.InStockOnly {
 		return "", filter, ErrInvalid
 	}
 	data, err := json.Marshal(canonical{scope, filter.Category, filter.Niche, filter.Search, filter.Sort, brands, filter.IsOriginal, filter.InStockOnly, filter.MinPrice, filter.MaxPrice, attrs, filter.StorePosition, filter.IncludeInactive, filter.VisibleStockOnly, filter.WidgetProductsOnly, ids})

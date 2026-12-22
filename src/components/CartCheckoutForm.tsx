@@ -1,3 +1,4 @@
+import { checkoutPaymentNotice, checkoutPaymentTitle } from './common/helpTexts';
 import React, { useEffect, useState } from 'react';
 import { useStore } from '../context/StoreContext';
 import { MapPin, ReceiptText, UserRound } from 'lucide-react';
@@ -214,9 +215,9 @@ export const CartCheckoutForm: React.FC<CartCheckoutFormProps> = ({
       <section aria-labelledby="checkout-payment-title" className="rounded-xl border border-[var(--checkout-line)] bg-[var(--checkout-soft)] p-3.5">
         <h4 id="checkout-payment-title" className="flex items-center gap-2 text-sm font-black text-[var(--checkout-accent)]">
           <ReceiptText className="size-4" aria-hidden="true" />
-          پرداخت پس از ثبت سفارش
+          {checkoutPaymentTitle}
         </h4>
-        <p className="mt-1.5 text-sm leading-7 text-[var(--checkout-muted)]">با زدن «ثبت سفارش» مبلغی کسر نمی‌شود. وضعیت و نحوهٔ پرداخت را از «سفارش‌های من» پیگیری کنید.</p>
+        <p className="mt-1.5 text-sm leading-7 text-[var(--checkout-muted)]">{checkoutPaymentNotice}</p>
       </section>
     </div>
   );

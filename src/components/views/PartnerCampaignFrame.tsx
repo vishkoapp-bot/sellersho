@@ -13,7 +13,7 @@ import { PartnerQuestions } from './campaign/PartnerQuestions';
 import { GuideRequest } from './campaign/GuideRequest';
 import { PanelTour } from './campaign/PanelTour';
 
-function Hero() {
+function Hero({activeBenefit}:{activeBenefit?:string}) {
   const {page,covered} = useCampaign();
   const supplier = page==='supplier';
   const headline = supplier ? ['محصولاتت رو از طریق','فروشگاه‌های بیشتری بفروش'] :
@@ -34,6 +34,8 @@ function Hero() {
               {supplier ? 'مشاهده شرایط همکاری' : 'امکانات طرح رایگان'}</a>}
         </div>
         <ul className="partner-perks">{benefits.map(item=><li key={item}><Check size={16} aria-hidden="true"/>{item}</li>)}</ul>
+        {activeBenefit && <a className="partner-link hero-offer" href="#offer-zone"
+          onClick={()=>record('campaign_cta_clicked',supplier?'supplier':'seller','hero')}>{activeBenefit}</a>}
       </div>
       {supplier ? <picture>
         <source type="image/avif" srcSet={supplierSrcSet} sizes={partnerArt.sizes}/>
@@ -136,6 +138,9 @@ export function JoinContent({page='general', roles, search='', onBack, start, co
   const interactive = useSyncExternalStore(subscribe, client, server);
   const launch = useLaunch();
   const content = launch.data?.content;
+  const activeBenefit = page==='supplier'
+    ? launch.data?.supplierState==='active' ? content?.supplierBenefits[0] : undefined
+    : launch.data?.sellerState==='active' ? content?.sellerBenefits[0] : undefined;
   useEffect(()=>{
     record('landing_view',page);
   },[page]);
@@ -156,7 +161,7 @@ export function JoinContent({page='general', roles, search='', onBack, start, co
     <div dir="rtl" className="partner-campaign" data-audience={page} id="partner-top" tabIndex={-1}>
       <CampaignHeader interactive={interactive}/>
       <main ref={main} id="main-content" tabIndex={-1}>
-        <Hero/>
+        <Hero activeBenefit={activeBenefit}/>
         {page==='seller' ? <SellerRoute/> : <Steps/>}
         {page==='supplier' ? <SupplierTerms content={content}/> : <CampaignPricing min={interactive?min:undefined} max={interactive?max:undefined}/>}
         {page==='seller' && (interactive ? plans : <section id="plans" className="partner-wrap campaign-band"><h2>ساخت رایگان فروشگاه</h2><p>ساخت اولین فروشگاه با طرح پایه رایگانه.</p></section>)}

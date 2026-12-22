@@ -173,6 +173,29 @@ func TestPartnerFunnelRequiresAccountRegistrationAndRealPayment(t *testing.T) {
 	f.exec(t, `UPDATE partner_campaign_attributions SET first_product_added_at=now() WHERE user_id=$1`, owner)
 	f.exec(t, `UPDATE order_payment_receipts SET funding_kind='gateway' WHERE payment_id='p1'`)
 	f.check(t, "seller", map[string]int{"store_created": 1, "first_product_added": 1, "first_order_paid": 1})
+	const share = "/api/v1/seller/partner-campaign/shared-store"
+	campaignCall(t, f.mux, f.jwt, "", "POST", share, "", 401)
+	campaignCall(t, f.mux, f.jwt, "supplier", "POST", share, "", 403)
+	shareAsOwner := func(want int) {
+		t.Helper()
+		bearer, err := f.jwt.GenerateToken(owner, "", "", "seller", time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("POST", share, nil)
+		req.Header.Set("Authorization", "Bearer "+bearer)
+		w := httptest.NewRecorder()
+		f.mux.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("sharing store got %d, want %d", w.Code, want)
+		}
+	}
+	shareAsOwner(200)
+	f.check(t, "seller", map[string]int{"first_store_buyable": 0, "first_store_link_shared": 0})
+	f.exec(t, `UPDATE partner_campaign_attributions SET first_store_buyable_at=now() WHERE user_id=$1`, owner)
+	shareAsOwner(200)
+	shareAsOwner(200)
+	f.check(t, "seller", map[string]int{"first_store_buyable": 1, "first_store_link_shared": 1})
 	f.session = uuid.NewString()
 	f.start(t, "seller", token)
 	f.check(t, "seller", map[string]int{"store_created": 1, "first_product_added": 1, "first_order_paid": 1})

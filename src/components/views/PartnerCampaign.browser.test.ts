@@ -381,3 +381,49 @@ test('seller can correct mobile, recover from expired SMS, and retry a mistyped 
     await page.waitForSelector('[data-panel-workspace="seller"]');
     assert.equal(await page.evaluate(() => (window as any).batch8Fixture.verifications), 2);
   }));
+
+test('the selected public product and sample percentage carry into the seller OTP form', () =>
+  visit('/become-seller?campaign-signup', 360, async page => {
+    await page.waitForSelector('#catalog', { visible: true });
+    await page.evaluate(() => {
+      const fetchFixture = window.fetch.bind(window);
+      window.fetch = async (request, options) => {
+        if (!String(request).includes('/public/partner-products')) return fetchFixture(request, options);
+        return Response.json({ products: [{
+          id: 'drp32-speaker', title: 'اسپیکر بلوتوثی', categorySlug: 'digital', categoryTitle: 'دیجیتال',
+          inStock: true, imageUrl: '/static/uploads/products/speaker.webp',
+        }] });
+      };
+      document.getElementById('catalog')?.scrollIntoView();
+    });
+    const retry = await page.$('#retry-products');
+    if (retry) await retry.click();
+    await page.waitForSelector('.partner-shelf article button', { visible: true, timeout: 7000 });
+    await page.click('.partner-shelf article button');
+    await page.waitForSelector('#demo-shop #demo-margin', { visible: true });
+    await page.focus('#demo-margin');
+    await page.keyboard.press('End');
+    const percent = await page.$eval('#demo-margin', input => new Intl.NumberFormat('fa-IR').format((input as HTMLInputElement).valueAsNumber));
+    await page.click('#demo-shop a[data-action="example_shop"]');
+    await waitText(page, 'اولین محصول فروشگاهت رو انتخاب کردی!');
+    const intro = await page.$eval('[role="dialog"]', dialog => (dialog as HTMLElement).innerText);
+    assert.match(intro, /اسپیکر بلوتوثی/);
+    assert.ok(intro.includes(percent + '٪'));
+    assert.ok(await page.$('[role="dialog"] img[src*="speaker.webp"]'));
+    assert.equal(await page.evaluate(() => (window as any).batch8Fixture.registrations), 0);
+  }));
+
+test('a supplier can read the agreement at mobile width and return without changing their draft or consent', () =>
+  visit('/become-supplier?' + supplier + '&access-fixture-otp#supplier-form', 320, async page => {
+    await fillInput(page, '#supplier-form input[name="companyName"]', 'فروشگاه نمونه');
+    const reader = '#supplier-form button[aria-haspopup="dialog"]';
+    await page.click('#supplier-form details:has(button[aria-haspopup="dialog"]) > summary');
+    await page.click(reader);
+    await page.waitForSelector('dialog[open]', { visible: true });
+    assert.ok(await page.$eval('dialog[open]', dialog => dialog.getBoundingClientRect().width <= innerWidth));
+    assert.equal(await page.$eval('#supplier-form input[type="checkbox"]', input => (input as HTMLInputElement).checked), false);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    assert.ok(await page.evaluate(selector => document.activeElement?.matches(selector), reader));
+    assert.equal(await page.$eval('#supplier-form input[name="companyName"]', input => (input as HTMLInputElement).value), 'فروشگاه نمونه');
+  }));

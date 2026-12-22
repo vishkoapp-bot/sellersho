@@ -189,7 +189,7 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
   const activeCatalog = [
     ...Array.from({ length: 11 }, (_, i) => ({ id: 'active-' + i, title: 'کالای منتشرشده ' + i, supplierName: 'تأمین‌کننده دیگر' })),
     { id: 'active-match', title: 'محصول منتشرشده هدف', supplierId: 'sup-2', supplierName: 'شرکت تأمین کیان‌تجارت' },
-    { id: 'central-match', title: 'کالای واردشدهٔ مرکزی', category: 'کالای دیجیتال' },
+    { id: 'central-match', title: 'کالای واردشدهٔ مرکزی', category: 'کالای دیجیتال', image: '/fixture-image.png' },
   ];
   let rows = [ROW, secondRow];
   const initialFields = [
@@ -258,6 +258,10 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
       return res.end(JSON.stringify({ success: true, id: decision[1], status: parsed.status, productId }));
     }
     if (path.startsWith('/api/')) return res.end('[]');
+    if (path === '/fixture-image.png') {
+      res.setHeader('Content-Type', 'image/png');
+      return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5x8AAAAASUVORK5CYII=', 'base64'));
+    }
     if (path === '/catalog.css') {
       res.setHeader('Content-Type', 'text/css');
       return res.end(css.source);
@@ -298,8 +302,13 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
       return articles.length === 1 && articles[0].textContent?.includes('کالای واردشدهٔ مرکزی') &&
         articles[0].textContent.includes('فروشگاه مرکزی سلرشو');
     }, {}, active);
+    const quality = active + ' input[type="checkbox"]';
+    await page.tap(quality);
+    await page.waitForFunction(selector => document.querySelectorAll(selector + ' article').length === 0, {}, active);
+    await page.tap(quality);
     await page.$eval(catalogSearch, input => (input as HTMLInputElement).select());
     await page.type(catalogSearch, 'تامين كيان تجارت');
+    await page.waitForFunction(selector => document.querySelector(selector + ' article')?.textContent?.includes('تصویر ندارد'), {}, active);
     assert.ok(await page.$('button[aria-label="بازبینی کالای تست"]'), 'a proposal should have one explicit review button');
     assert.equal(await page.$$eval('article button', buttons => buttons.filter(button => button.closest('article')?.textContent?.includes('کالای تست')).length), 1);
     const search = 'input[aria-label="جستجوی صف بازبینی"]';

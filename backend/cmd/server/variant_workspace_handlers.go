@@ -35,6 +35,8 @@ type sellerVariantWorkProduct struct {
 	ProductID      string                   `json:"productId"`
 	Title          string                   `json:"title"`
 	NeedsAttention bool                     `json:"needsAttention"`
+	Ready          bool                     `json:"ready"`
+	Issue          string                   `json:"issue,omitempty"`
 	Variants       []sellerWorkspaceVariant `json:"variants"`
 }
 
@@ -93,6 +95,7 @@ func buildSellerWorkspaceProduct(p domain.Product, variants []domain.ProductVari
 		if price, ok := prices[variant.ID]; ok && price.PricingError == "" && price.Price > 0 {
 			row.Price = &price.Price
 			row.Available = catalogpricing.WorkspaceVariantPurchasable(p, variant)
+			out.Ready = out.Ready || row.Available
 		}
 		if variant.IsActive {
 			eligibleVariants++
@@ -105,7 +108,20 @@ func buildSellerWorkspaceProduct(p domain.Product, variants []domain.ProductVari
 			out.NeedsAttention = true
 		} else {
 			resolved := pricing.ResolveReferencePricing(p, store, settings, locks)
-			out.NeedsAttention = !p.IsActive || p.Stock <= 0 || resolved.PricingError != "" || resolved.FinalPrice <= 0
+			out.Ready = p.IsActive && p.Stock > 0 && resolved.PricingError == "" && resolved.FinalPrice > 0
+			out.NeedsAttention = !out.Ready
+		}
+	}
+	if out.NeedsAttention && len(out.Variants) == 0 {
+		switch {
+		case !p.IsActive:
+			out.Issue = "inactive"
+		case len(variants) > 0 || p.SchemaVersion == 2 || p.ProductType == "variable":
+			out.Issue = "invalid_models"
+		case p.Stock <= 0:
+			out.Issue = "out_of_stock"
+		default:
+			out.Issue = "pricing"
 		}
 	}
 	return out, nil

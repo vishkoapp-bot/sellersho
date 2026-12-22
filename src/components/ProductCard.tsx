@@ -19,9 +19,10 @@ interface ProductCardProps {
   // The deals band keeps the full text button (re-check match) via
   // compactAdd={false} in DealProductCard.
   compactAdd?: boolean;
+  onImageUnavailable?: () => void;
 }
 
-export const ProductCard: React.FC<ProductCardProps> = ({ product, compactAdd = true }) => {
+export const ProductCard: React.FC<ProductCardProps> = ({ product, compactAdd = true, onImageUnavailable }) => {
   const { openProductDetail, addToCart, formatPrice, toPersianDigits, currentStore, routeStoreSlug, cart } = useStore();
   const published = isProductPublishedInStore(currentStore, product.id);
   const central = !routeStoreSlug && currentStore?.ownerType !== 'dropshipper';
@@ -60,6 +61,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, compactAdd = 
             existing Package icon renders instead of a blank square. */}
         <FallbackImage
           productMedia
+          onExhausted={onImageUnavailable}
           srcs={[product.image, ...(product.images ?? [])].filter(Boolean)}
           alt=""
           width={360}

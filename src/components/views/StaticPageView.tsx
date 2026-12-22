@@ -6,6 +6,7 @@ import { siteContentApi, type StaticPageContent, type FaqItem } from '../../serv
 import { followStoreLink } from '../../utils/followStoreLink';
 import { pathForView } from '../../utils/routing';
 import { RouteLoading } from '../common/RouteLoading';
+import { checkoutPaymentNotice, checkoutPaymentTitle } from '../common/helpTexts';
 
 // FIX 14: static pages read the SAME public CMS source live uses
 // (GET /api/v1/static-pages) instead of hardcoded texts. The old
@@ -180,6 +181,12 @@ export const StaticPageView: React.FC<{ onBack: () => void; embedded?: boolean }
           <RouteLoading label="در حال بارگذاری راهنمای خرید…" />
         )}
         {!loadError && pages && !activePage && <p className={`${card} p-5 text-sm`}>این صفحه در حال حاضر منتشر نشده است.</p>}
+        {!loadError && activePage && ['faq', 'license'].includes(activePage.key) && (
+          <section aria-label={checkoutPaymentTitle} className={card + ' mb-3 p-4 sm:p-5'}>
+            <h2 className="mb-1 font-bold">{checkoutPaymentTitle}</h2>
+            <p className="text-sm leading-7">{checkoutPaymentNotice}</p>
+          </section>
+        )}
         {!loadError && pages && activePage && activePage.key === 'faq' && renderFaq(activePage.content)}
         {!loadError && pages && activePage && activePage.key !== 'faq' && renderParagraphs(activePage.content)}
       </div>

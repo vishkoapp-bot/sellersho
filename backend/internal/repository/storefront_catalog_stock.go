@@ -1,5 +1,10 @@
 package repository
 
+// A stocked model can supply the product even when the legacy parent stock is zero.
+const catalogSellableStockPredicate = `(p.stock > 0 OR EXISTS (
+	SELECT 1 FROM product_variants pv WHERE pv.product_id=p.id AND pv.stock>0
+)) AND ` + storefrontStockPredicate
+
 // Availability mirrors the stock and quantity rules used by the public
 // purchase flow. A legacy product carrying no variants uses product stock.
 // A variant must be visible in this storefront and meet its minimum order
@@ -9,6 +14,7 @@ const storefrontStockPredicate = `(
 			COALESCE(to_jsonb(p)->>'product_type', 'legacy') <> 'variable'
 			AND COALESCE((to_jsonb(p)->>'schema_version')::integer, 0) <> 2
 			AND p.stock > 0
+			AND p.supplier_base_cost > 0
 			AND NOT EXISTS (SELECT 1 FROM product_variants any_variant WHERE any_variant.product_id = p.id)
 		)
 		OR EXISTS (
@@ -24,6 +30,7 @@ const storefrontStockPredicate = `(
 			WHERE v.product_id = p.id
 				AND svv.is_visible IS DISTINCT FROM FALSE
 				AND COALESCE((to_jsonb(v)->>'is_active')::boolean, TRUE)
+				AND COALESCE((to_jsonb(v)->>'supplier_base_cost')::bigint, p.supplier_base_cost) > 0
 				AND (CASE
 					WHEN COALESCE(to_jsonb(v)->>'inventory_mode', 'legacy') = 'tracked'
 						OR limits.kind = 'variable' OR limits.schema_version = 2 OR v.stock > 0 THEN v.stock

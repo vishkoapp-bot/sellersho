@@ -370,10 +370,11 @@ export const catalogApi = {
   // FIX 14: live server price bounds (GET /products/price-bounds =
   // {"minPrice":198000,"maxPrice":63800000,"count":40}); the grid and
   // catalog sliders must use these, not client-computed bounds.
-  getPriceBounds: async (params: { category?: string; storeSlug?: string } = {}): Promise<{ minPrice: number; maxPrice: number; count: number }> => {
+  getPriceBounds: async (params: { category?: string; storeSlug?: string; inStockOnly?: boolean } = {}): Promise<{ minPrice: number; maxPrice: number; count: number }> => {
     const qs = new URLSearchParams();
     if (params.category && params.category !== 'all') qs.set('category', params.category);
     if (params.storeSlug) qs.set('storeSlug', params.storeSlug);
+    if (params.inStockOnly) qs.set('in_stock', 'true');
     const q = qs.toString();
     return apiRequest<{ minPrice: number; maxPrice: number; count: number }>(`/products/price-bounds${q ? `?${q}` : ''}`, { method: 'GET' });
   },

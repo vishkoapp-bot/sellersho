@@ -14,7 +14,7 @@ export interface ApiBanner {
 // Live title cleaning (live bundle `ms`): placeholder titles such as
 // "بنر تبلیغاتی ۱" or "بنر کاشی‌ای ۲" are not display titles — live
 // renders them as empty and shows only the banner image.
-const GENERIC_TITLE = /^\s*(بنر\s+)?(کاشی‌?ای|تبلیغات(ی)?)(\s*[۰-۹0-9]+)?\s*$/;
+const GENERIC_TITLE = /^\s*(بنر\s+)?(کاشی[\s\u200c-]*ای|تبلیغات(ی)?)([\s\u200c-]*[۰-۹٠-٩0-9]+)?\s*$/;
 
 export const cleanBannerTitle = (title?: string | null): string => {
   const t = (title || '').trim();

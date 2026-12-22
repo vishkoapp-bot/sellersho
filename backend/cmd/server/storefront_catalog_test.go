@@ -40,7 +40,8 @@ func TestStorefrontAvailabilityUsesVisibleVariantStock(t *testing.T) {
 	}{
 		{"?storeSlug=shop-a&storefront=1&in_stock=true", true},
 		{"?storeSlug=shop-a&storefront=1", false},
-		{"?in_stock=true", false},
+		{"?in_stock=true", true},
+		{"?in_stock=false", false},
 	} {
 		filter, err := parseCatalogPageFilter(httptest.NewRequest("GET", "/api/v1/products/"+tc.query, nil))
 		if err != nil || filter.VisibleStockOnly != tc.want {

@@ -3,6 +3,7 @@ import { useStore } from '../context/StoreContext';
 import { topicSelectionNeedsCategories } from '../data/sellerTopics';
 import { useSellerTopics } from './seller/useSellerTopics';
 import { getCentralDeals } from '../utils/centralDeals';
+import { productCanBePurchased } from '../utils/productPurchase';
 import { Product } from '../types';
 import { DealProductCard } from './DealProductCard';
 import { ProductCarousel } from "./ProductCarousel";
@@ -31,7 +32,8 @@ export const SpecialDealsSlider: React.FC<SpecialDealsSliderProps> = ({ products
 
   const { topics } = useSellerTopics(niches, currentStore.ownerType === 'dropshipper' &&
     (currentStore.centralDealsFilter ?? 'my_niches') === 'my_niches' && topicSelectionNeedsCategories(currentStore.selectedNicheIds, niches));
-  const dealProducts = getCentralDeals(products, currentStore, topics);
+  const dealProducts = getCentralDeals(products, currentStore, topics).filter(product =>
+    product.title.trim() && (product.image?.trim() || product.images?.some(src => src.trim())) && productCanBePurchased(product));
   if (dealProducts.length === 0) return null;
 
   if (!productsProp && !storeBrand) {

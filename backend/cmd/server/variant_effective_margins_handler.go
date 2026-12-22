@@ -78,10 +78,12 @@ func handleSellerVariantEffectiveMargins(w http.ResponseWriter, r *http.Request,
 		WorkItems      []sellerVariantWorkProduct `json:"workItems,omitempty"`
 		NextCursor     string                     `json:"nextCursor,omitempty"`
 		AttentionCount *int                       `json:"attentionCount,omitempty"`
+		ReadyCount     *int                       `json:"readyCount,omitempty"`
 	}{}
-	attentionCount := 0
+	attentionCount, readyCount := 0, 0
 	if workspace == "count" {
 		workPage.AttentionCount = &attentionCount
+		workPage.ReadyCount = &readyCount
 	}
 	if len(ids) > pageSize {
 		ids = ids[:pageSize]
@@ -146,15 +148,31 @@ func handleSellerVariantEffectiveMargins(w http.ResponseWriter, r *http.Request,
 		}
 		asOf := time.Now()
 		for _, product := range products {
+			suspended, err := catalogRepo.IsSupplierSuspended(ctx, product.SupplierID)
+			if err != nil {
+				unavailable()
+				return
+			}
+			if suspended {
+				product.IsActive = false
+			}
 			row, err := buildSellerWorkspaceProduct(product, variants[product.ID], *store, settings, locks, workspaceOverrides, hidden, campaigns, asOf)
 			if err != nil {
 				unavailable()
 				return
 			}
+			if suspended {
+				row.Issue = "supplier_suspended"
+			}
 			if workspace == "1" {
 				workPage.WorkItems = append(workPage.WorkItems, row)
-			} else if row.NeedsAttention {
-				attentionCount++
+			} else {
+				if row.NeedsAttention {
+					attentionCount++
+				}
+				if row.Ready {
+					readyCount++
+				}
 			}
 		}
 		writePricingJSON(w, workPage)

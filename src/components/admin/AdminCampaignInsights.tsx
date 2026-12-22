@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   conversionSteps, leadStatuses, pageSize, readFunnel, readQueue, saveStatus,
-  type CampaignQueue, type ConversionReport, type Lead, type LeadStatus,
+  type CampaignQueue, type ConversionReport, type FunnelFilters, type Lead, type LeadStatus, type ReportGroup,
 } from '../../services/partnerGrowthAdmin';
 
 const actions = 'min-h-11 rounded-lg border border-brand-border px-3 text-sm font-bold text-brand-deep disabled:opacity-50';
@@ -122,35 +122,81 @@ export function CampaignFunnel() {
   const [data,setData] = useState<ConversionReport>();
   const [failed,setFailed] = useState(false);
   const [attempt,refresh] = useState(0);
+  const [editable,setEditable] = useState<FunnelFilters>({});
+  const [filters,setFilters] = useState<FunnelFilters>({});
   useEffect(()=>{
     const controller = new AbortController();
     setData(undefined);
     setFailed(false);
-    void readFunnel(controller.signal).then(result=>{
+    void readFunnel(controller.signal,filters).then(result=>{
       if (!controller.signal.aborted) setData(result);
     }).catch(()=>{if(!controller.signal.aborted) setFailed(true);});
     return ()=>controller.abort();
-  },[attempt]);
+  },[attempt,filters]);
   const reload = ()=>refresh(n=>n+1);
+  const labels = {general:'ورودی عمومی',seller:'فروشنده',supplier:'تأمین‌کننده'};
+  const groups = (Object.keys(labels) as ReportGroup[]).filter(role=>!filters.role || filters.role===role);
+  const hasEvents = groups.some(role=>data?.[role]?.some(step=>step.count>0));
   return <section id="campaign-funnel" className={box} aria-labelledby="funnel-title">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 id="funnel-title" className="font-bold">مسیر جذب تا اولین نتیجه</h3>
       <button onClick={reload} type="button" className={actions}>تازه‌سازی</button>
     </div>
-    <p className="my-3 text-sm leading-7 text-slate-700">اعداد نشان‌دهندهٔ نشست‌های ثبت‌شده در هر مرحله هستند. بازدید عمومی در هر دو مسیر شمرده می‌شود. هر نشست در هر مرحله فقط یک‌بار حساب می‌شود.</p>
-    <p className="mb-4 text-sm leading-7 text-slate-600">ورود قبلی یا غیرفعال بودن رهگیری ممکن است باعث پرش از بعضی مراحل شود. طول نوارها نسبت به بیشترین مقدار در همان مسیر است.</p>
+    <p className="my-3 text-sm leading-7 text-slate-700">هر برگهٔ مرورگر در هر مرحله یک‌بار شمرده می‌شود. نرخ عبور سهم نشست‌هایی است که پس از مرحلهٔ قبلی، در همین بازه به مرحلهٔ بعد رسیده‌اند.</p>
+    <p className="mb-4 text-sm leading-7 text-slate-600">بازدید عمومی جدا گزارش می‌شود. ورود مستقیم و کاربران واردشده ممکن است فقط در مراحل بعد دیده شوند. گزارش برای داده‌های ثبت‌شده در همین محیط است و داده‌های قبل از شروع رهگیری در دسترس نیستند.</p>
+    <form className="mb-5 grid gap-3 rounded-lg bg-brand-soft p-3 text-sm sm:grid-cols-2"
+      onSubmit={event=>{event.preventDefault();setFilters({...editable});}}>
+      <label className="grid gap-1">از تاریخ به وقت تهران
+        <input type="date" dir="ltr" className={actions+' min-w-0 bg-white'} value={editable.from??''} max={editable.through||undefined}
+          onChange={event=>setEditable({...editable,from:event.target.value})}/>
+      </label>
+      <label className="grid gap-1">تا تاریخ به وقت تهران
+        <input type="date" dir="ltr" className={actions+' min-w-0 bg-white'} value={editable.through??''} min={editable.from||undefined}
+          onChange={event=>setEditable({...editable,through:event.target.value})}/>
+      </label>
+      <label className="grid gap-1">نقش
+        <select className={actions+' min-w-0 bg-white'} value={editable.role??''}
+          onChange={event=>setEditable({...editable,role:event.target.value as FunnelFilters['role']})}>
+          <option value="">همه</option>{(Object.keys(labels) as ReportGroup[]).map(role=><option key={role} value={role}>{labels[role]}</option>)}
+        </select>
+      </label>
+      <label className="grid gap-1">دستگاه
+        <select className={actions+' min-w-0 bg-white'} value={editable.device??''}
+          onChange={event=>setEditable({...editable,device:event.target.value as FunnelFilters['device']})}>
+          <option value="">همه</option><option value="mobile">موبایل</option><option value="tablet">تبلت</option><option value="desktop">دسکتاپ</option>
+        </select>
+      </label>
+      <label className="grid gap-1">منبع ورودی
+        <input name="source" dir="auto" maxLength={96} className={actions+' min-w-0 bg-white'} value={editable.source??''}
+          onChange={event=>setEditable({...editable,source:event.target.value})}/>
+      </label>
+      <label className="grid gap-1">نام کمپین ورودی
+        <input name="campaign" dir="auto" maxLength={96} className={actions+' min-w-0 bg-white'} value={editable.campaign??''}
+          onChange={event=>setEditable({...editable,campaign:event.target.value})}/>
+      </label>
+      <div className="flex flex-wrap gap-2 sm:col-span-2">
+        <button className={actions+' bg-white'} type="submit">اعمال فیلتر</button>
+        <button className="min-h-11 px-3 text-brand-deep underline underline-offset-4" type="button" onClick={()=>{setEditable({});setFilters({});}}>پاک کردن فیلترها</button>
+      </div>
+    </form>
     {failed ? <Retry message="گزارش دریافت نشد." retry={reload}/> :
       !data ? <p role="status">دریافت آمار…</p> :
       <div className="grid gap-6 sm:grid-cols-2">
-        {(['seller','supplier'] as const).map(role=>{
-          const max = Math.max(1,...data[role].map(step=>step.count));
-          return <section key={role}>
-            <h4 className="mb-3 font-bold text-brand-deep">{role==='seller'?'دراپ‌شیپر':'تأمین‌کننده'}</h4>
+        {!hasEvents && <p role="status" className="text-sm sm:col-span-2">در این بازه و با فیلترهای انتخاب‌شده داده‌ای ثبت نشده است.</p>}
+        {groups.map(role=>{
+          const rows = data[role];
+          if (!rows?.length) return null;
+          const max = Math.max(1,...rows.map(step=>step.count));
+          return <section key={role} className={role==='general'?'sm:col-span-2':''}>
+            <h4 className="mb-3 font-bold text-brand-deep">{labels[role]}</h4>
             <dl className="space-y-4 text-sm">
-              {data[role].map(({event,count})=>
+              {rows.map(({event,count,previous,progressed})=>
                 <div key={event} className="relative grid grid-cols-[1fr_auto] items-center gap-2 pb-3">
-                  <dt>{role==='supplier' && event==='signup_started'?'شروع درخواست همکاری':conversionSteps[event]}</dt>
+                  <dt>{conversionSteps[event]}</dt>
                   <dd className="font-bold tabular-nums">{fa.format(count)}
+                    {Boolean(previous) && <span className="ms-2 text-xs font-normal text-slate-700">
+                      عبور {new Intl.NumberFormat('fa-IR',{style:'percent',maximumFractionDigits:1}).format((progressed??0)/previous!)}
+                    </span>}
                     <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1.5 overflow-hidden rounded-full bg-brand-soft">
                       <span className="block h-full rounded-full bg-brand-deep" style={{width:count/max*100+'%'}}/>
                     </span>

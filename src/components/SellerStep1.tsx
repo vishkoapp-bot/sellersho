@@ -2,6 +2,7 @@ import { useState, type Dispatch, type SetStateAction } from 'react';
 import { storePublicUrlPrefix } from '../utils/routing';
 import { normalizeDigits, validateStoreSlug } from '../utils/validators';
 import type { makeSellerOnboardingForm } from '../context/SellerOnboardingContext';
+import { storeAddressNotice, useStoreAddressAvailability } from './seller/useStoreAddressAvailability';
 
 type Draft = ReturnType<typeof makeSellerOnboardingForm>;
 type Field = 'storeName' | 'slug' | 'ownerName';
@@ -19,15 +20,18 @@ const fieldClass = 'mt-1.5 min-h-12 w-full rounded-lg border border-[var(--ui-li
 export function SellerStep1({ formData, setFormData, unavailableSlug, onNext }: Props) {
   const [visited, setVisited] = useState<Partial<Record<Field, boolean>>>({});
   const slug = formData.slug.trim();
-  const taken = unavailableSlug && slug === unavailableSlug;
+  const availability = useStoreAddressAvailability(slug);
+  const taken = availability === 'taken' || unavailableSlug && slug === unavailableSlug;
+  const reserved = availability === 'invalid';
   const slugIssue = validateStoreSlug(slug).error?.replaceAll('نامک', 'نشانی');
   const errors = {
     storeName: !formData.storeName.trim() ? 'نام فروشگاه را وارد کن.' : '',
     ownerName: !formData.ownerName.trim() ? 'نام و نام خانوادگی مدیر را وارد کن.' : '',
     slug: taken ? 'این نشانی قبلاً گرفته شده است. یک نشانی دیگر انتخاب کن.' :
+      reserved ? 'این نشانی رزرو شده یا قابل استفاده نیست.' :
       /[^a-z0-9-]/.test(slug) ? 'برای نشانی از حروف انگلیسی، عدد و خط تیره استفاده کن.' : slugIssue,
   };
-  const errorFor = (key: Field) => (visited[key] || key === 'slug' && taken) && errors[key];
+  const errorFor = (key: Field) => (visited[key] || key === 'slug' && (taken || reserved)) && errors[key];
   const bind = (key: Field) => ({
     id: fieldId[key], value: formData[key], required: true,
     onBlur: () => setVisited(prev => ({ ...prev, [key]: true })),
@@ -64,6 +68,7 @@ export function SellerStep1({ formData, setFormData, unavailableSlug, onNext }: 
         {slug && !errors.slug
           ? <bdi dir="ltr" className="block break-all text-left font-mono text-[var(--ui-accent)]">{storePublicUrlPrefix()}{slug}</bdi>
           : <p>۳ تا ۳۰ حرف انگلیسی، عدد یا خط تیره</p>}
+        <p role="status">{storeAddressNotice(availability)}</p>
       </div>
       {message('slug')}
     </div>

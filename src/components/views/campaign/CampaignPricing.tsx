@@ -76,6 +76,7 @@ export function CampaignPricing({min=5,max=35}:{min?:number;max?:number}) {
           </dl>
           <Start role="seller" at="calculator">فروشگاهم رو بسازم</Start>
           {page === 'general' && <a className="example-more" href="#catalog">دیدن کالاها</a>}
+          <a className="example-more" href="#guide-request">راهنمای شروع رو می‌خوام</a>
         </div>
         <div className="price-disclosure">
           <p>این محاسبه یک مثال آموزشی است. تخفیف‌ها، هزینه‌های تبلیغات، مرجوعی و سایر هزینه‌های احتمالی می‌توانند سود خالص را تغییر دهند.</p>
@@ -193,7 +194,7 @@ function Showcase({example}:{example:Example}) {
             <button type="button" onClick={()=>sample(product)} aria-label={'امتحان در ویترین، '+product.title}>
               <Store aria-hidden="true" size={16}/> امتحان در ویترین
             </button>
-            <Start role="seller" at="product" product={product.id}>فروش این کالا<span className="sr-only">، {product.title}</span></Start>
+            <Start role="seller" at="product" product={product}>فروش این کالا<span className="sr-only">، {product.title}</span></Start>
           </article>)}
         </div>
         {!products && <div className="catalog-nav-slot" aria-hidden="true"/>}
@@ -213,7 +214,7 @@ function Showcase({example}:{example:Example}) {
             <p>فقط برای تمرین با قیمت پایهٔ نمونه است. چیزی در فروشگاهت ثبت نمی‌شه.</p>
             <Slider example={example} preview/>
             {example.base ? <p>سود ناخالص نمونه {price(estimate?.gross)}</p> : <a className="partner-link" href="#profit">قیمت پایه رو اصلاح کن</a>}
-            <Start at="example_shop" role="seller" product={preview.id}>همین محصول رو انتخاب کنم</Start>
+            <Start at="example_shop" role="seller" product={{ ...preview, samplePercent: example.percent }}>همین محصول رو انتخاب کنم</Start>
           </div>
         </div>}
       </>}

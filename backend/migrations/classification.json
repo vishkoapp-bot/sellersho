@@ -3,14 +3,14 @@
  "generated_by": "scripts/release/build_classification.py (MIG-02 step 1). Regenerate: python3 scripts/release/build_classification.py, then python3 scripts/release/generate_classification_md.py.",
  "repo_commit": "92f9cca",
  "counts": {
-  "EXPAND": 119,
+  "EXPAND": 121,
   "BACKFILL": 55,
   "CONTRACT": 63,
   "DESTRUCTIVE": 1,
-  "total": 238
+  "total": 240
  },
  "verdicts": {
-  "compatible": 214,
+  "compatible": 216,
   "tightening": 20,
   "breaking": 4
  },
@@ -6396,8 +6396,15 @@
    "class": "EXPAND",
    "sha256": "6aa35e15a198b888591106339a45a7144919a977cc758f223ac55324946b4733",
    "has_down_sql": true,
-   "tables": ["store_addresses", "stores"],
-   "operations": ["CREATE TABLE: store_addresses", "BACKFILL: current store addresses", "CREATE TRIGGER: reserve_store_address"],
+   "tables": [
+    "store_addresses",
+    "stores"
+   ],
+   "operations": [
+    "CREATE TABLE: store_addresses",
+    "BACKFILL: current store addresses",
+    "CREATE TRIGGER: reserve_store_address"
+   ],
    "runtime_ms_disposable": null,
    "chunked": false,
    "timeout_lock_seconds": null,
@@ -6419,8 +6426,13 @@
    "class": "EXPAND",
    "sha256": "82d629bc558adb332ed6d435358ed369f470d1c27aa2c1c2ff0cda7b33c48481",
    "has_down_sql": true,
-   "tables": ["warehouses"],
-   "operations": ["ADD COLUMN: warehouses.return_address", "ADD COLUMN: warehouses.return_postal_code"],
+   "tables": [
+    "warehouses"
+   ],
+   "operations": [
+    "ADD COLUMN: warehouses.return_address",
+    "ADD COLUMN: warehouses.return_postal_code"
+   ],
    "runtime_ms_disposable": null,
    "chunked": false,
    "timeout_lock_seconds": null,
@@ -6442,8 +6454,13 @@
    "class": "EXPAND",
    "sha256": "cb0a7ee82c0e2022ae28ca9bd5b3594142581e9bead85ce01b9d32bb96a523fa",
    "has_down_sql": true,
-   "tables": ["orders"],
-   "operations": ["CREATE INDEX: orders_job_unpaid_deadline_idx", "DROP INDEX: orders_job_payment_deadline_idx"],
+   "tables": [
+    "orders"
+   ],
+   "operations": [
+    "CREATE INDEX: orders_job_unpaid_deadline_idx",
+    "DROP INDEX: orders_job_payment_deadline_idx"
+   ],
    "runtime_ms_disposable": null,
    "chunked": false,
    "timeout_lock_seconds": null,
@@ -6465,8 +6482,14 @@
    "class": "EXPAND",
    "sha256": "635c3457b33bdc962398e3d4f70f4f4a3de7eaa8f32b624bf63e712cd64f0513",
    "has_down_sql": true,
-   "tables": ["customer_return_submissions", "customer_returns", "users"],
-   "operations": ["CREATE TABLE: customer_return_submissions"],
+   "tables": [
+    "customer_return_submissions",
+    "customer_returns",
+    "users"
+   ],
+   "operations": [
+    "CREATE TABLE: customer_return_submissions"
+   ],
    "runtime_ms_disposable": null,
    "chunked": false,
    "timeout_lock_seconds": null,
@@ -6488,8 +6511,12 @@
    "class": "EXPAND",
    "sha256": "b4ad8b5ed813fef2323d1129e1680c893f26944b4d0d7a0210f2b9cf748853af",
    "has_down_sql": true,
-   "tables": ["supplier_shipments"],
-   "operations": ["ADD COLUMN: supplier_shipments.tapin_register_attempt"],
+   "tables": [
+    "supplier_shipments"
+   ],
+   "operations": [
+    "ADD COLUMN: supplier_shipments.tapin_register_attempt"
+   ],
    "runtime_ms_disposable": null,
    "chunked": false,
    "timeout_lock_seconds": null,
@@ -6800,6 +6827,60 @@
    "verdict": "compatible",
    "old_binary_write": "The previous application can ignore these tables. Its existing account, store and payment writes remain valid.",
    "notes": "The account linkage is separate from interactions and contact details. No payment triggers or registration backfill.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612220001_partner_campaign_draft.up.sql",
+   "class": "EXPAND",
+   "sha256": "bed3b17a61880e2fe60965aa566b5ce8153d05e09ff3e092f46607239bca6c1d",
+   "has_down_sql": true,
+   "tables": [
+    "partner_campaign"
+   ],
+   "operations": [
+    "ADD COLUMN draft_content as nullable object JSONB"
+   ],
+   "runtime_ms_disposable": 18,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='partner_campaign' AND column_name IN ('draft_content') AND is_nullable='YES' AND column_default IS NULL",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Older binaries preserve the new optional columns and can keep writing existing fields.",
+   "notes": "Stores the private, revisioned draft independently of public content. No old content is copied or changed.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612220002_partner_campaign_milestones.up.sql",
+   "class": "EXPAND",
+   "sha256": "0fdaf0711000460bebc89d831044c4a96aa4135ed27acab08077900cfe6ea33a",
+   "has_down_sql": true,
+   "tables": [
+    "partner_campaign_attributions"
+   ],
+   "operations": [
+    "ADD COLUMN first_store_buyable_at and first_store_link_shared_at as nullable timestamps"
+   ],
+   "runtime_ms_disposable": 92,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='partner_campaign_attributions' AND column_name IN ('first_store_buyable_at','first_store_link_shared_at') AND is_nullable='YES' AND column_default IS NULL",
+     "expected": 2
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Older binaries preserve the new optional columns and can keep writing existing fields.",
+   "notes": "New milestones begin with verified activity. Existing attribution and payment records are preserved.",
    "moves_floor": false
   }
  ]

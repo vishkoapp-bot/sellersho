@@ -60,7 +60,7 @@ const partnerMilestones = `WITH registrations AS (
     SELECT DISTINCT ON (a.campaign_id,a.user_id,a.role)
            e.campaign_id,e.session_hash,e.role,e.page,e.cta_location,e.variant,e.device,
            e.utm_source,e.utm_medium,e.utm_campaign,e.utm_content,
-           a.user_id,a.first_product_added_at,c.source_id,
+           a.user_id,a.first_product_added_at,a.first_store_buyable_at,a.first_store_link_shared_at,c.source_id,
            GREATEST(a.linked_at,c.created_at) AS completed_at,c.created_at AS registered_at
     FROM partner_campaign_attributions a
     JOIN partner_campaign_events e USING(campaign_id,session_hash,role)
@@ -98,6 +98,8 @@ const partnerMilestones = `WITH registrations AS (
         ('signup_completed',a.completed_at),
         ('store_created',CASE WHEN a.role='seller' THEN a.registered_at END),
         ('first_product_added',CASE WHEN a.role='seller' THEN a.first_product_added_at END),
+        ('first_store_buyable',CASE WHEN a.role='seller' THEN a.first_store_buyable_at END),
+        ('first_store_link_shared',CASE WHEN a.role='seller' THEN a.first_store_link_shared_at END),
         ('first_order_paid',s.paid_at),
         ('first_product_submitted',p.submitted_at),
         ('first_product_approved',p.approved_at)

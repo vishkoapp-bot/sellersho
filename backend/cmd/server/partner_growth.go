@@ -27,9 +27,28 @@ func registerPartnerGrowthRoutes(mux *http.ServeMux, jwt *auth.JWTService, db *s
 	g := partnerGrowth{db: db, guard: guard}
 	mux.HandleFunc("/api/v1/public/partner-campaign/leads", g.createLead)
 	mux.HandleFunc("/api/v1/public/partner-campaign/events", OptionalAuthMiddleware(jwt, g.recordEvent))
+	mux.HandleFunc("/api/v1/seller/partner-campaign/shared-store", RequireCapabilities(jwt, "seller")(g.recordStoreShare))
 	admin := RequireCapabilities(jwt, "super_admin")
 	mux.HandleFunc("/api/v1/admin/partner-campaign/leads", admin(g.adminLeads))
 	mux.HandleFunc("/api/v1/admin/partner-campaign/funnel", admin(g.adminFunnel))
+}
+
+func (g partnerGrowth) recordStoreShare(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !t01MethodOnly(w, r, http.MethodPost) || t01DBNil(w, g.db) {
+		return
+	}
+	if !partnerTrackingDisabled(r) {
+		_, err := g.db.ExecContext(r.Context(), `UPDATE partner_campaign_attributions
+		    SET first_store_link_shared_at=now()
+		    WHERE user_id=$1 AND role='seller' AND campaign_id=1
+		      AND first_store_buyable_at IS NOT NULL AND first_store_link_shared_at IS NULL`, t01ClaimsUserID(r))
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+	}
+	partnerSuccess(w)
 }
 
 type partnerMeta struct {

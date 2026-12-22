@@ -1,9 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Info } from 'lucide-react';
 import { Start, useCampaign } from './campaign/CampaignNav';
 import { campaignEndDate, readLaunchProgress, type LaunchProgress } from '../../services/partnerCampaign';
-
-const number = new Intl.NumberFormat('fa-IR');
 
 export function useLaunch() {
   const [data, setData] = useState<LaunchProgress>();
@@ -64,7 +61,6 @@ export function useLaunch() {
 
 export function CampaignProgress({launch}:{launch:ReturnType<typeof useLaunch>}) {
   const {data,failed,retry} = launch;
-  const [expanded,setExpanded] = useState(false);
   const {page} = useCampaign();
   const groups = (['seller','supplier'] as const)
     .filter(role => page==='general' || page===role)
@@ -72,7 +68,6 @@ export function CampaignProgress({launch}:{launch:ReturnType<typeof useLaunch>})
       role,
       state:role==='seller' ? data?.sellerState : data?.supplierState,
       benefits:role==='seller' ? data?.content.sellerBenefits : data?.content.supplierBenefits,
-      remaining:data && (role==='seller' ? data.sellerRemaining : data.supplierRemaining),
     }))
     // The API deliberately withholds upcoming, expired and exhausted
     // benefits. Their status can still be shown without an active offer.
@@ -82,7 +77,7 @@ export function CampaignProgress({launch}:{launch:ReturnType<typeof useLaunch>})
   const active = groups.filter(group => group.state==='active');
   const full = groups.filter(group => group.state==='full');
   const notice = ended ? 'مهلت این دوره از کمپین به پایان رسید.' : upcoming ? 'این دوره از کمپین هنوز شروع نشده.' :
-    full.length ? 'ظرفیت این دوره برای '+ (full.length===2 ? 'هر دو گروه' : full[0].role==='seller'?'فروشنده‌ها':'تأمین‌کننده‌ها') + ' تکمیل شده.' : '';
+    full.length ? 'مزایای این دوره برای '+ (full.length===2 ? 'هر دو گروه' : full[0].role==='seller'?'فروشنده‌ها':'تأمین‌کننده‌ها') + ' دیگه در دسترس نیست.' : '';
   if (data && (!groups.length || (!active.length && !notice))) return null;
   return <section className="campaign-progress partner-wrap" aria-label="شرایط کمپین" data-observe={active.length && !ended && !upcoming ? 'campaign_viewed' : undefined}>
     {failed ? <div className="campaign-message" role="status">
@@ -100,22 +95,7 @@ export function CampaignProgress({launch}:{launch:ReturnType<typeof useLaunch>})
               <Start at="campaign" role={role} secondary>{role==='seller'?'شروع فروش':'درخواست همکاری'}</Start>
             </div>)}
           </div>
-          <div className="campaign-quota">
-            <button type="button" className="campaign-explainer" aria-expanded={expanded}
-              aria-controls="campaign-rules" onClick={() => setExpanded(open => !open)}>
-              ظرفیت چطور حساب می‌شه؟ <Info size={16} aria-hidden="true"/>
-            </button>
-            <dl className="campaign-numbers">
-              {groups.map(({role,remaining})=><div key={role}>
-                <dt>سهمیهٔ {role==='seller'?'فروشنده':'تأمین‌کننده'}</dt>
-                <dd>{remaining!==undefined && number.format(remaining)}</dd>
-              </div>)}
-              <div><dt>تا پایان دوره</dt><dd>{number.format(data.daysRemaining)} <small>روز</small></dd></div>
-            </dl>
-            <p id="campaign-rules" hidden={!expanded}>این اعداد سهمیهٔ وزنی کمپین هستن و تعداد افراد یا اعتبار پولی رو نشون نمی‌دن.
-              هر ثبت‌نام جدید {groups.map(({role}) => role==='seller' ? 'دراپ‌شیپر '+number.format(data.sellerUnits) : 'تأمین‌کننده '+number.format(data.supplierUnits)).join(' و ')} از سهمیهٔ همون گروه کم می‌کنه.
-              ثبت‌نام تکراری سهمیه رو تغییر نمی‌ده. مهلت تا پایان {campaignEndDate(data)} به وقت تهرانه.</p>
-          </div>
+          <p className="campaign-message">{data.daysRemaining.toLocaleString('fa-IR')} روز تا پایان این دوره، {campaignEndDate(data)} به وقت تهران.</p>
         </>}
       </>}
   </section>;

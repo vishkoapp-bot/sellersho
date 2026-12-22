@@ -2,18 +2,28 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 
+	"github.com/drup/platform/internal/catalogpricing"
+	"github.com/drup/platform/internal/pricing"
 	"github.com/lib/pq"
 )
 
 type SellerProductCandidate struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	ImageURL string `json:"imageUrl"`
-	IsActive bool   `json:"isActive"`
-	InStock  *bool  `json:"inStock,omitempty"`
+	ID       string                  `json:"id"`
+	Title    string                  `json:"title"`
+	ImageURL string                  `json:"imageUrl"`
+	IsActive bool                    `json:"isActive"`
+	InStock  *bool                   `json:"inStock,omitempty"`
+	Pricing  *SellerCandidatePricing `json:"pricing,omitempty"`
+}
+
+type SellerCandidatePricing struct {
+	ReferenceCost   int64 `json:"referenceCost"`
+	SuggestedPrice  int64 `json:"suggestedPrice"`
+	EstimatedMargin int64 `json:"estimatedMargin"`
 }
 
 type SellerProductCandidateFilter struct {
@@ -25,12 +35,7 @@ type SellerProductCandidateFilter struct {
 	InStockOnly *bool
 }
 
-// The cheap precondition rules out empty products before the storefront
-// checks visibility, minimum quantities and placeholder variants. A stocked
-// SKU can still be available when its parent has no stock of its own.
-const sellerCandidateInStock = `p.is_active AND (p.stock > 0 OR EXISTS (
-	SELECT 1 FROM product_variants pv WHERE pv.product_id=p.id AND pv.stock>0
-)) AND ` + storefrontStockPredicate
+const sellerCandidateInStock = `p.is_active AND ` + catalogSellableStockPredicate
 
 // ListSellerProductCandidates reads a page of eligible products outside the
 // showcase of a store already checked by OwnedStore. One extra row indicates
@@ -88,4 +93,70 @@ func (r *StoreRepository) ListSellerProductCandidates(ctx context.Context, store
 		return products[:limit], true, nil
 	}
 	return products, false, nil
+}
+
+// PriceSellerProductCandidates prices only the requested page, using the same
+// store-scoped reference pricing as the seller's pricing editor.
+func (r *StoreRepository) PriceSellerProductCandidates(ctx context.Context, storeID string, candidates []SellerProductCandidate) error {
+	ids := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		if candidate.InStock != nil && *candidate.InStock {
+			ids = append(ids, candidate.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	catalog := NewCatalogRepository(r.db)
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	inputs, err := catalog.LoadCatalogScopeInputsTx(ctx, tx, storeID)
+	if err != nil {
+		return err
+	}
+	products, err := catalog.catalogProductsByIDsTx(ctx, tx, ids)
+	if err != nil {
+		return err
+	}
+	variants, err := catalog.catalogVariantsByIDsTx(ctx, tx, storeID, true, ids)
+	if err != nil {
+		return err
+	}
+	values := make(map[string]*SellerCandidatePricing, len(products))
+	for _, p := range products {
+		remember := func(result pricing.ReferenceResolution) {
+			if result.PricingError != "" || result.FinalPrice <= 0 {
+				return
+			}
+			current := values[p.ID]
+			if current == nil || result.FinalPrice < current.SuggestedPrice {
+				values[p.ID] = &SellerCandidatePricing{result.ReferenceCost, result.FinalPrice, result.SellerMargin}
+			}
+		}
+		models := variants[p.ID]
+		if len(models) == 0 && p.IsActive && p.Stock > 0 && p.SchemaVersion < 2 && p.ProductType != "variable" {
+			remember(pricing.ResolveReferencePricing(p, inputs.Store, inputs.Settings, inputs.Locks))
+		}
+		for _, v := range models {
+			if catalogpricing.IsParentPlaceholder(p, v, len(models)) || !catalogpricing.WorkspaceVariantPurchasable(p, v) {
+				continue
+			}
+			cost := p.SupplierBaseCost
+			if v.SupplierBaseCost != nil {
+				cost = *v.SupplierBaseCost
+			}
+			var override *pricing.StoreVariantOverride
+			if saved, ok := inputs.Overrides[p.ID+"/"+v.ID]; ok {
+				override = &saved
+			}
+			remember(pricing.ResolveReferencePricingForStoreProductVariantWithCost(p, cost, v.ID, inputs.Store, inputs.Settings, inputs.Locks, override))
+		}
+	}
+	for i := range candidates {
+		candidates[i].Pricing = values[candidates[i].ID]
+	}
+	return tx.Commit()
 }

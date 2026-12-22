@@ -306,6 +306,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
             <SellerStep3 createdStore={currentStore} onDismiss={() => onboarding?.setNewStoreId(null)} />}
           {activeTab === 'catalog' && <SellerCatalogTab onSubscription={() => navigate('subscription')} attentionOnly={workFilter === 'attention'}
             onExitAttention={() => navigate('catalog', undefined, { replace: true })}
+            onShowAttention={() => navigate('catalog', 'attention')}
             onOpenPricing={() => navigate('pricing')} storefrontHref={storefrontHref} />}
           {activeTab === 'pricing' && <SellerPricingTab onOpenCatalog={() => navigate('catalog')} />}
           {activeTab === 'orders' && <SellerOrdersTab followUpOnly={workFilter === 'follow-up'}

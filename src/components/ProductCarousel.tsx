@@ -8,7 +8,7 @@ type CarouselProduct = React.ComponentProps<typeof ProductCard>['product'];
 // with .carousel-card widths from live CSS, desktop arrow buttons, and a
 // "مشاهده همه" end tile handled by the caller. Used by the homepage
 // "منتخب محصولات" section in its unfiltered state.
-export const ProductCarousel: React.FC<{ products: CarouselProduct[]; endTile?: React.ReactNode }> = ({ products, endTile }) => {
+export const ProductCarousel: React.FC<{ products: CarouselProduct[]; endTile?: React.ReactNode; onImageUnavailable?: (product: CarouselProduct) => void }> = ({ products, endTile, onImageUnavailable }) => {
   const trackRef = useRef<HTMLDivElement>(null);
   const [canPrev, setCanPrev] = useState(false);
   const [canNext, setCanNext] = useState(false);
@@ -93,7 +93,7 @@ export const ProductCarousel: React.FC<{ products: CarouselProduct[]; endTile?: 
       >
         {products.map((product) => (
           <div key={product.id} className="carousel-card shrink-0 snap-start">
-            <ProductCard product={product} />
+            <ProductCard product={product} onImageUnavailable={onImageUnavailable ? () => onImageUnavailable(product) : undefined} />
           </div>
         ))}
         {endTile && (

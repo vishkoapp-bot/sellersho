@@ -86,6 +86,12 @@ func handleSellerProductCandidates(w http.ResponseWriter, r *http.Request, repo 
 		sellerError(w, err)
 		return
 	}
+	if query.Get("includePricing") == "1" {
+		if err := repo.PriceSellerProductCandidates(ctx, store.ID, products); err != nil {
+			sellerError(w, err)
+			return
+		}
+	}
 	nextCursor := ""
 	if hasMore {
 		nextCursor = base64.RawURLEncoding.EncodeToString([]byte(products[len(products)-1].ID))

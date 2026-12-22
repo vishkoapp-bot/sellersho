@@ -160,6 +160,7 @@
 .partner-campaign .partner-perks { margin-top:17px; }
 .partner-perks li { display:flex; align-items:center; gap:4px; font-size:.825rem; font-weight:500; color:#435447; }
 .partner-perks .lucide { color: var(--partner-action); stroke-width:2.4px; }
+.partner-copy .hero-offer { display:inline-flex; min-height:44px; margin-block-start:5px; }
 .partner-hero picture { display:block; min-width:0; }
 .partner-hero .partner-art { display:block; width: 100%; height:auto; aspect-ratio: 3/2; object-fit:cover; border-radius:var(--partner-radius); }
 .partner-campaign[data-audience="supplier"] .partner-cover { background:#f7e6d3; }
@@ -369,14 +370,6 @@ body:has(.panel-picture[open]) { overflow:hidden; }
 .campaign-benefits > div { flex:1 1 255px; }
 .campaign-benefits ul { padding-inline-start:1.15em; margin-top:10px; list-style:disc; }
 .campaign-benefits li { overflow-wrap:anywhere; }
-.campaign-quota { padding:18px 0 0; border-block-start:1px solid var(--partner-rule); gap:12px 28px; }
-.campaign-explainer { display:flex; align-items:center; gap:7px; min-height:44px; font-weight:700; color:var(--partner-action); }
-.campaign-numbers { display:flex; flex:1 1 420px; align-items:center; }
-.campaign-numbers div { flex:1; display:flex; flex-direction:column-reverse; align-items:center; }
-.campaign-numbers div+div { border-inline-start:1px solid var(--partner-rule); }
-.campaign-numbers dt,#campaign-rules { color:var(--partner-muted); font-size:.86rem; }
-.campaign-numbers dd { font-weight:800; font-size:1.28rem; }
-#campaign-rules { flex:1 0 100%; }
 .partner-campaign :is(.guide-request,.partner-form) fieldset { min-width:0; }
 .guide-request fieldset,.guide-request > div:first-child { display:grid; gap:14px; }
 .guide-request .guide-note { font-size:.9rem; }
@@ -386,8 +379,18 @@ body:has(.panel-picture[open]) { overflow:hidden; }
   display:flex; align-items:flex-start; gap:11px; min-height:44px; font-weight:500; font-size:.94rem;
 }
 .partner-campaign :is(.guide-request,.partner-form) input[type=checkbox] { width:19px; height:19px; accent-color:var(--partner-action); margin:4px 0; flex-shrink:0; }
-#guide-delivered ol { list-style:persian; padding-inline-start:22px; }
-#guide-delivered li { margin-top:10px; font-size:.95rem; }
+#guide-public ol { list-style:persian; padding-inline-start:22px; }
+#guide-public li { margin-top:10px; font-size:.95rem; }
+#guide-public > summary,#guide-contact > summary {
+  display:list-item;
+  width:fit-content;
+  min-height:44px;
+  padding-block:10px;
+  list-style-position:inside;
+  cursor:pointer;
+}
+#guide-contact form { margin-block-start:12px; }
+#guide-contact .guide-note { margin-block-end:12px; }
 .guide-buttons { display:flex; align-items:center; flex-wrap:wrap; gap:24px; margin-top:18px; }
 .partner-register { padding:clamp(16px,2vw,30px); background:white; border:1px solid var(--partner-rule); border-radius:var(--partner-radius); }
 .partner-form[data-awaiting-terms=true] { align-items:center; padding-block:24px; row-gap:4px; }
@@ -543,9 +546,6 @@ body:has(.panel-picture[open]) { overflow:hidden; }
   .real-work ul { gap:18px; }
   .real-work li { gap:14px; }
   .campaign-quota { gap:5px; }
-  .campaign-numbers { gap:0; }
-  .campaign-numbers dt { font-size:.74rem; text-align:center; }
-  .campaign-numbers dd { font-size:1rem; }
   #plans .partner-plans { grid-template-columns:minmax(0,1fr); gap:6px; }
   #plans li { display:grid; grid-template-columns:1fr auto; align-items:center; }
   #plans p { grid-column:1/-1; }

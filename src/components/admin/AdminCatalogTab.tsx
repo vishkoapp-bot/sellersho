@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { ProductFieldReview } from './ProductFieldReview';
@@ -100,6 +100,8 @@ export const AdminCatalogTab: React.FC = () => {
   const [publishedIds, setPublishedIds] = useState<Set<string>>(() => new Set());
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogLimit, setCatalogLimit] = useState(10);
+  const [catalogQualityOnly, setCatalogQualityOnly] = useState(false);
+  const [failedCatalogImages, setFailedCatalogImages] = useState<Set<string>>(() => new Set());
   const [activeCatalog, setActiveCatalog] = useState<ActiveCatalogProduct[]>([]);
   const [activeCatalogLoading, setActiveCatalogLoading] = useState(false);
   const [activeCatalogError, setActiveCatalogError] = useState(false);
@@ -157,8 +159,27 @@ export const AdminCatalogTab: React.FC = () => {
   });
 
   const catalogProducts = isMockMode() ? products : activeCatalog;
+  const sharedCatalogImages = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const product of catalogProducts) {
+      const image = product.image?.trim();
+      if (image) counts.set(image, (counts.get(image) ?? 0) + 1);
+    }
+    return counts;
+  }, [catalogProducts]);
+  const catalogQuality = (product: ActiveCatalogProduct) => {
+    const image = product.image?.trim();
+    return [
+      !product.title?.trim() && 'عنوان ندارد',
+      !image && 'تصویر ندارد',
+      image && failedCatalogImages.has(image) && 'تصویر باز نشد',
+      image && (sharedCatalogImages.get(image) ?? 0) > 1 && 'تصویر مشترک با کالای دیگر',
+    ].filter(Boolean);
+  };
+  const flaggedCatalogCount = catalogProducts.filter(product => catalogQuality(product).length > 0).length;
   const findInActiveCatalog = (productId: string) => {
     setCatalogSearch(productId);
+    setCatalogQualityOnly(false);
     setCatalogLimit(10);
     catalogHeading.current?.focus();
   };
@@ -189,10 +210,11 @@ export const AdminCatalogTab: React.FC = () => {
   };
   const catalogTerm = normalizeCatalogSearch(catalogSearch);
   const exactCatalogProduct = catalogTerm && catalogProducts.find(product => normalizeCatalogSearch(product.id) === catalogTerm);
-  const filteredCatalog = exactCatalogProduct ? [exactCatalogProduct] : catalogTerm
+  const matchedCatalog = exactCatalogProduct ? [exactCatalogProduct] : catalogTerm
     ? catalogProducts.filter(product => [product.id, product.title, product.category, product.supplierName, product.supplierId, catalogSourceLabel(product)]
       .some(value => value && normalizeCatalogSearch(value).includes(catalogTerm)))
     : catalogProducts;
+  const filteredCatalog = catalogQualityOnly ? matchedCatalog.filter(product => catalogQuality(product).length > 0) : matchedCatalog;
   const visibleCatalog = filteredCatalog.slice(0, catalogLimit);
 
   return (
@@ -307,6 +329,12 @@ export const AdminCatalogTab: React.FC = () => {
           <input type="search" aria-label="جستجوی کاتالوگ فعال" placeholder="نام کالا، دسته، تأمین‌کننده یا فروشگاه مرکزی" value={catalogSearch}
             onChange={event => { setCatalogSearch(event.target.value); setCatalogLimit(10); }} className={filterControl + ' ps-9'} />
         </div>
+        <label className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-slate-800">
+          <input type="checkbox" checked={catalogQualityOnly} className="size-4 accent-[var(--shop-forest)]"
+            onChange={event => { setCatalogQualityOnly(event.target.checked); setCatalogLimit(10); }} />
+          نیازمند بازبینی عنوان یا تصویر ({toPersianDigits(flaggedCatalogCount)})
+        </label>
+        {catalogQualityOnly && <p className="text-sm leading-6 text-slate-600">عنوان و تصویر را با مشخصات و دارایی تأییدشدهٔ همان کالا تطبیق دهید. تصویر مشترک می‌تواند برای برخی کالاها درست باشد.</p>}
 
         <div className="space-y-2">
           {activeCatalogLoading && <p role="status" className="text-sm text-slate-600">در حال دریافت کاتالوگ فعال…</p>}
@@ -318,18 +346,23 @@ export const AdminCatalogTab: React.FC = () => {
           {visibleCatalog.map(product => {
             const original = product.isOriginal !== false;
             const fresh = isFreshlyApprovedProduct(product);
+            const image = product.image?.trim();
             return (
               <article key={product.id} className={'flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-3 ' + (fresh ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-200 bg-slate-50/70')}>
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <img src={product.image} alt="" loading="lazy" className="product-media-surface size-10 shrink-0 rounded-lg border border-slate-200 object-cover" />
+                  {image && !failedCatalogImages.has(image) ? <img src={image} alt="" loading="lazy"
+                    onError={() => setFailedCatalogImages(images => images.has(image) ? images : new Set(images).add(image))}
+                    className="product-media-surface size-10 shrink-0 rounded-lg border border-slate-200 object-contain" />
+                    : <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-brand-border bg-brand-bg text-brand-deep"><Package aria-hidden="true" className="size-4" /></span>}
                   <div className="min-w-0">
-                    <h3 className="text-sm font-bold leading-6 [overflow-wrap:anywhere]">{product.title}</h3>
+                    <h3 className="text-sm font-bold leading-6 [overflow-wrap:anywhere]">{product.title?.trim() || 'کالای بدون عنوان'}</h3>
                     <p className="text-xs leading-5 text-slate-600 [overflow-wrap:anywhere]">{catalogSourceLabel(product)}</p>
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       <span className={'rounded-full px-2 py-0.5 text-xs font-bold ' + (original ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-100 text-amber-900')}>
                         {original ? 'اصل' : 'غیر اصل (های‌کپی)'}
                       </span>
                       {fresh && <span className="rounded-full bg-emerald-700 px-2 py-0.5 text-xs font-bold text-white">تازه تأیید شده</span>}
+                      {catalogQuality(product).map(issue => <span key={String(issue)} className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">{issue}</span>)}
                     </div>
                   </div>
                 </div>

@@ -26,6 +26,7 @@ export interface WorkspaceRow extends VariantBaseline {
   stockOriginRequired?: boolean;
   originWarehouseId?: string;
   summary?: boolean;
+  issue?: string;
 }
 
 type SaveVariant = Parameters<typeof runVariantEdits>[2];
@@ -41,10 +42,13 @@ const percent = (value: number | null | undefined) => value == null ? '—' : to
 const count = (value: number | undefined) => value == null ? '—' : toPersianDigits(value);
 const searchKey = (value: string) => value.toLowerCase().replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').trim();
 const statusText = (row: WorkspaceRow, role: VariantWorkspaceRole) => {
+  if (row.issue) return row.issue;
   if (!row.active) return 'غیرفعال';
   if (role === 'supplier') return row.stock === 0 ? 'ناموجود' : (row.stock ?? 0) <= 5 ? 'موجودی کم' : 'موجود';
   if (row.visible === false) return 'پنهان در فروشگاه';
-  return row.available ? 'قابل فروش' : 'غیرقابل فروش';
+  if (row.available) return 'قابل فروش';
+  return row.price == null ? 'قیمت یا مدل قابل فروش نیست؛ وضعیت را با پشتیبانی بررسی کن.'
+    : 'نمایش روشن است، اما موجودی کافی نیست و مهمان نمی‌تواند این مدل را بخرد.';
 };
 const editable = (row: WorkspaceRow, role: VariantWorkspaceRole) =>
   !row.summary && (role === 'supplier' ? row.canEditStock || row.canEditCost : row.canEditSeller);

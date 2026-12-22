@@ -43,6 +43,7 @@ func TestPartnerCampaignPublication(t *testing.T) {
 			OperationsImage, OperationsCaption, PrivacyNotice, ReturnsPolicy   string
 			SellerBenefits, SupplierBenefits                                   []string
 		}
+		Draft *struct{ Title, About string }
 	}
 	call := func(role, body string) response {
 		t.Helper()
@@ -69,14 +70,26 @@ func TestPartnerCampaignPublication(t *testing.T) {
 		len(initial.Content.SellerBenefits)+len(initial.Content.SupplierBenefits) != 0 || initial.Content.SupportPhone != "" {
 		t.Fatal("unset campaign must return empty benefit lists and no default phone")
 	}
-	edit := `{"durationDays":10,"revision":1,"content":{
+	draft := call("super_admin", `{"durationDays":10,"revision":1,"draft":{"title":"پیش‌نویس","about":"فقط برای بازبینی"}}`)
+	if draft.Draft == nil || draft.Draft.Title != "پیش‌نویس" || draft.Revision != 2 || draft.Content.About != "" {
+		t.Fatal("draft must save separately from the published content")
+	}
+	if public := call("", ""); public.Draft != nil || public.Content.About != "" {
+		t.Fatal("public settings exposed a draft")
+	}
+	campaignCall(t, mux, jwt, "super_admin", "PUT", adminCampaignPath,
+		`{"durationDays":10,"revision":1,"draft":{"title":"ویرایش قدیمی"}}`, 409)
+	if refreshed := call("super_admin", ""); refreshed.Draft == nil || refreshed.Draft.About != "فقط برای بازبینی" {
+		t.Fatal("the conflict must preserve the saved draft")
+	}
+	edit := `{"durationDays":10,"revision":2,"content":{
 		"title":"راه‌اندازی","about":"  دربارهٔ همکاری  ","supportPhone":"۰۲۱۱۲۳۴۵۶۷۸",
 		"sellerBenefits":[" آموزش فروش "],"supplierBenefits":["آموزش عرضه"],
 		"supplierCommission":"شرایط کارمزد","supplierSettlement":"شرایط تسویه",
         "operationsImage":"/static/uploads/banners/warehouse_2.webp","operationsCaption":" بسته‌بندی کالا ",
         "privacyNotice":"رضایت برای تماس","returnsPolicy":"مراحل پیگیری مرجوعی"}}`
 	saved := call("super_admin", edit)
-	if saved.Revision != 2 || len(saved.Content.SellerBenefits) != 1 || saved.Content.SellerBenefits[0] != "آموزش فروش" ||
+	if saved.Revision != 3 || saved.Draft != nil || len(saved.Content.SellerBenefits) != 1 || saved.Content.SellerBenefits[0] != "آموزش فروش" ||
 		len(saved.Content.SupplierBenefits) != 1 || saved.Content.SupplierBenefits[0] != "آموزش عرضه" {
 		t.Fatal("admin edit must return the saved copy including unpublished benefits")
 	}
@@ -94,7 +107,7 @@ func TestPartnerCampaignPublication(t *testing.T) {
 		}
 	}
 	exec(`UPDATE partner_campaign SET started_at=now()-interval '1 hour'`)
-	call("super_admin", `{"durationDays":14,"revision":2}`)
+	call("super_admin", `{"durationDays":14,"revision":3}`)
 	open := call("", "")
 	if open.SellerState != "active" || open.SupplierState != "active" || open.Content.Title != "راه‌اندازی" ||
 		len(open.Content.SellerBenefits) != 1 || len(open.Content.SupplierBenefits) != 1 ||
@@ -123,10 +136,10 @@ func TestPartnerCampaignPublication(t *testing.T) {
 		ended.Content.About == "" || ended.ServerNow.Before(ended.EndsAt) {
 		t.Fatal("exclusive Tehran deadline must stop counts and promotional claims, not remove support")
 	}
-	if admin := call("super_admin", ""); len(admin.Content.SupplierBenefits) != 1 || admin.Revision != 3 {
+	if admin := call("super_admin", ""); len(admin.Content.SupplierBenefits) != 1 || admin.Revision != 4 {
 		t.Fatal("public filtering must never erase the administrator's settings")
 	}
-	cleared := call("super_admin", `{"durationDays":14,"revision":3,"content":{}}`)
+	cleared := call("super_admin", `{"durationDays":14,"revision":4,"content":{}}`)
 	if cleared.Content.About != "" || cleared.Content.Title != "" || len(cleared.Content.SellerBenefits) != 0 {
 		t.Fatal("an explicit empty content object should unpublish previously saved copy")
 	}

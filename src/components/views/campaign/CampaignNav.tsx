@@ -3,7 +3,7 @@ import { ArrowLeft, Menu, ShoppingBag, X } from 'lucide-react';
 import { WorkspaceMenu } from '../../common/WorkspaceMenu';
 import { CENTRAL_SHOP_PATH } from '../../../utils/platformHost';
 import { partnerLink } from '../../../utils/partnerLinks';
-import { rememberProduct } from '../../../services/partnerProductChoice';
+import { forgetProduct, rememberProduct, type PartnerProductHint } from '../../../services/partnerProductChoice';
 import { record } from './acquisition';
 import { primaryAction, type CampaignPage, type PartnerRole } from './campaignModel';
 
@@ -18,7 +18,7 @@ const path = {seller:'/become-seller', supplier:'/become-supplier'};
 const anchor = {seller:'#start', supplier:'#supplier-form'};
 
 export function Start({ role, at, children, secondary=false, product }: {
-  role:PartnerRole; at:string; children?:ReactNode; secondary?:boolean; product?:string;
+  role:PartnerRole; at:string; children?:ReactNode; secondary?:boolean; product?:PartnerProductHint;
 }) {
   const {roles, page, search, start} = useCampaign();
   const member = roles?.includes(role);
@@ -28,6 +28,7 @@ export function Start({ role, at, children, secondary=false, product }: {
     : children || (role === 'seller' ? primaryAction : 'درخواست همکاری با سلرشو');
   const follow = (event:MouseEvent<HTMLAnchorElement>) => {
     if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+    if (role === 'supplier') forgetProduct();
     if (product) {
       rememberProduct(product);
       record('product_selected',role,at);

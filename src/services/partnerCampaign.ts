@@ -30,7 +30,7 @@ export type LaunchProgress = {
   supplierUnits: number;
 };
 
-export type LaunchSettings = LaunchProgress & { durationDays: number; revision: number };
+export type LaunchSettings = LaunchProgress & { durationDays: number; revision: number; draft?: CampaignContent };
 
 function checked<T extends LaunchProgress>(data: T): T {
   if (!data || ![data.daysRemaining, data.sellerRemaining, data.supplierRemaining, data.sellerUnits, data.supplierUnits]
@@ -63,12 +63,13 @@ export function campaignEndDate(data: LaunchProgress, shiftDays = 0) {
   return new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', day: 'numeric', month: 'long', year: 'numeric' }).format(end);
 }
 
-export async function launchSettings(signal: AbortSignal, edit?: Pick<LaunchSettings, 'durationDays' | 'revision'> & {content?:CampaignContent}) {
+export async function launchSettings(signal: AbortSignal, edit?: Pick<LaunchSettings, 'durationDays' | 'revision' | 'draft'> & {content?:CampaignContent}) {
   const data = checked(await apiRequest<LaunchSettings>('/admin/settings/partner-campaign', {
     auth: true, signal, cache: 'no-store', method: edit ? 'PUT' : 'GET',
     body: edit ? JSON.stringify(edit) : undefined,
   }));
   if (!Number.isSafeInteger(data.durationDays) || data.durationDays < 1 || data.durationDays > 365 ||
       !Number.isSafeInteger(data.revision) || data.revision < 1) throw new Error('تنظیمات کمپین کامل نیست.');
+  if (data.draft) checked({ ...data, content:data.draft });
   return data;
 }

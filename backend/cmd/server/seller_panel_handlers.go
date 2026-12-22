@@ -137,13 +137,14 @@ func handleSellerStore(w http.ResponseWriter, r *http.Request, repo *repository.
 			return
 		}
 		var payload struct {
-			ProductIDs []string `json:"productIds"`
+			ProductIDs          []string `json:"productIds"`
+			RequireAvailableIDs []string `json:"requireAvailableIds,omitempty"`
 		}
 		if decodeMoneyJSON(r.Body, &payload) != nil || payload.ProductIDs == nil {
 			http.Error(w, `{"error":"Product IDs required"}`, 400)
 			return
 		}
-		err = repo.SaveStoreProducts(r.Context(), claims.UserID, slug, payload.ProductIDs)
+		err = repo.SaveStoreProducts(r.Context(), claims.UserID, slug, payload.ProductIDs, payload.RequireAvailableIDs...)
 	case "report":
 		if r.Method != http.MethodGet {
 			writeMethodNotAllowed(w)

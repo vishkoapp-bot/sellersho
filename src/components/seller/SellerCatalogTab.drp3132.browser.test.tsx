@@ -10,7 +10,7 @@ type FixtureWindow = typeof window & {
   batch8Fixture: {
     settingsPuts: Array<{ slug: string; config: { selectedNicheIds: string[] } }>;
     productsPuts: Array<{ slug: string; productIds: string[] }>;
-    candidateCalls: Array<{ storeSlug: string; q?: string; cursor?: string; ids?: string[] }>;
+    candidateCalls: Array<{ storeSlug: string; q?: string; cursor?: string; ids?: string[]; inStockOnly?: boolean }>;
     settingsInFlight: number;
     settingsMaxInFlight: number;
     failNextSettingsPut: boolean;
@@ -33,10 +33,11 @@ const watch = 'ساعت مچی تست';
 const showcaseProduct = 'کالای دیجیتال نمونه 0';
 const showcaseIds = Array.from({ length: 24 }, (_, index) => `batch8-product-${index}`);
 const inactiveBadge = 'غیرفعال — تا فعال نشود در فروشگاه نمایش داده نمی‌شود';
-const pickerEmpty = 'در همه کالاهای پلتفرم کالایی با این جستجو پیدا نشد';
+const pickerEmpty = 'برای این جست‌وجو کالای موجودی پیدا نشد.';
 const confirm = 'تأیید و ذخیره';
 const undoBanner = '۱ کالا از فروشگاه حذف شد';
-const pickerInput = 'input[aria-label="جستجوی همه کالاهای پلتفرم"]';
+const pickerInput = 'section[aria-labelledby="seller-add-platform-product"] input[type="search"]';
+const stockCheckbox = '#seller-picker-list input[type="checkbox"]';
 const extraInput = 'input[placeholder="جستجو در بقیه کالاها…"]';
 const nicheInput = 'input[placeholder="جستجوی کالا در نیچ‌هایی که انتخاب کردی…"]';
 const addButtons = 'button[aria-label^="افزودن "][aria-label$=" به فروشگاه"]';
@@ -71,6 +72,11 @@ async function openExtras(page: Page) {
 }
 
 const searchPicker = (page: Page, query: string) => fillInput(page, pickerInput, query);
+async function showAllPickerProducts(page: Page) {
+  await page.focus(pickerInput);
+  const stockOnly = await page.waitForSelector(stockCheckbox, { visible: true });
+  if (await stockOnly?.evaluate(input => (input as HTMLInputElement).checked)) await stockOnly.click();
+}
 const pickerButton = (title: string) => `button[aria-label="افزودن ${title} به فروشگاه"]`;
 const pickerRowText = async (page: Page, title: string) => {
   const selector = pickerButton(title);
@@ -405,6 +411,9 @@ test('DRP-32 inactive candidate is labelled and can rejoin the showcase', () =>
   withCatalog('picker', async page => {
     await openExtras(page);
     await searchPicker(page, 'هدفون');
+    await waitText(page, pickerEmpty);
+    assert.equal(await page.$(pickerButton(headphone)), null);
+    await clickText(page, 'نمایش همهٔ کالاها');
     assert.ok((await pickerRowText(page, headphone)).includes(inactiveBadge));
     await addPickerRow(page, headphone);
     await page.waitForSelector(pickerButton(headphone), { hidden: true });
@@ -481,6 +490,7 @@ test('DRP-32 active candidate can rejoin the showcase without an inactive badge'
 
 test('the public storefront search finds the saved active item and excludes the saved inactive item', () =>
   visit('/?panel=seller&tab=catalog&seller&drp3132=picker&template=modern', 1280, async page => {
+    await showAllPickerProducts(page);
     await searchPicker(page, speaker);
     await addPickerRow(page, speaker);
     await searchPicker(page, headphone);
@@ -528,13 +538,16 @@ test('DRP-32 picker excludes products already in the showcase', () =>
 test('DRP-32 picker appends the next candidate page', () =>
   withCatalog('paging', async page => {
     await page.focus(pickerInput);
+    await page.waitForSelector(pickerButton(speaker), { visible: true });
+    assert.equal(await page.$(pickerButton(watch)), null);
+    await showAllPickerProducts(page);
     await waitText(page, 'نمایش بیشتر');
     assert.equal(await page.$$eval(addButtons, buttons => buttons.length), 2);
     await clickText(page, 'نمایش بیشتر');
     await page.waitForSelector(pickerButton(watch), { visible: true });
     assert.equal(await page.$$eval(addButtons, buttons => buttons.length), 3);
-    assert.deepEqual((await calls(page)).candidateCalls.map(({ q, cursor }) => [q, cursor ?? null]),
-      [['', null], ['', 'drp32-cursor-1']]);
+    assert.deepEqual((await calls(page)).candidateCalls.map(({ q, cursor, inStockOnly }) => [q, cursor ?? null, inStockOnly]),
+      [['', null, true], ['', null, false], ['', 'drp32-cursor-1', false]]);
   }));
 
 test('DRP-32 undo restores a removed product and clears the offer', () =>
@@ -585,6 +598,7 @@ test('DRP-32 undo preserves a concurrent addition', () =>
 test('DRP-32 drops a stale candidate and confirms the eligible addition in the same tap', () =>
   withCatalog('picker', async page => {
     await openExtras(page);
+    await showAllPickerProducts(page);
     await searchPicker(page, 'هدفون');
     await addPickerRow(page, headphone);
     await page.evaluate(() => { (window as FixtureWindow).batch8Fixture.staleCandidateIds = ['drp32-headphone']; });
@@ -597,7 +611,7 @@ test('DRP-32 drops a stale candidate and confirms the eligible addition in the s
     await waitForNoConfirm(page);
     const { productsPuts, candidateCalls } = await calls(page);
     assert.deepEqual(productsPuts, [{ slug, productIds: [...showcaseIds, 'drp32-speaker'] }]);
-    assert.deepEqual(candidateCalls.filter(call => call.ids), [{ storeSlug: slug, ids: ['drp32-headphone', 'drp32-speaker'] }]);
+    assert.deepEqual(candidateCalls.filter(call => call.ids), [{ storeSlug: slug, ids: ['drp32-headphone', 'drp32-speaker'], inStockOnly: false }]);
   }));
 
 test('DRP-32 failed PUT drops a newly stale addition and preserves the removal draft for retry', () =>

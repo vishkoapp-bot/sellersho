@@ -87,7 +87,9 @@ func (r *CatalogRepository) GetProductCandidatePageTx(ctx context.Context, tx *s
 	if filter.IsOriginal != nil {
 		where = append(where, `p.is_original=`+arg(*filter.IsOriginal))
 	}
-	if filter.InStockOnly {
+	if filter.VisibleStockOnly {
+		where = append(where, catalogSellableStockPredicate)
+	} else if filter.InStockOnly {
 		where = append(where, `p.stock>0`)
 	}
 	rankExpr := ""

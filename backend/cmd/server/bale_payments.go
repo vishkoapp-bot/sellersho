@@ -321,7 +321,7 @@ func (b *balePayments) settle(ctx context.Context, settlement repository.BaleSet
 		return err
 	}
 	result := payment.VerificationResult{
-		Success: true, RRN: "bale:" + proof.ID, VerifiedAmount: tx.Amount, VerifiedAt: time.Now(),
+		Success: true, RRN: payment.BaleReceiptReference(proof.ID), VerifiedAmount: tx.Amount, VerifiedAt: time.Now(),
 	}
 	if err := b.orders.RecordPaymentVerification(ctx, verification, result); err != nil {
 		return err

@@ -6805,15 +6805,13 @@
   {
    "name": "202612220001_bale_payment.up.sql",
    "class": "EXPAND",
-   "sha256": "026ad8bd73a2df26eba7971b8f8f7363035c6873425dc945ccee51c7f272c0e9",
+   "sha256": "075f6d7ed2fc995ef0f1bc1c38700fe9d5bbf0dce3fa61fd38279b5cc4000009",
    "has_down_sql": true,
    "tables": [
-    "bale_payment_checkouts",
-    "payment_transactions"
+    "bale_payment_checkouts"
    ],
    "operations": [
-    "CREATE TABLE bale_payment_checkouts and index pending settlements",
-    "Widen payment_transactions.rrn from VARCHAR(30) to TEXT"
+    "CREATE TABLE bale_payment_checkouts and index pending settlements"
    ],
    "runtime_ms_disposable": null,
    "chunked": false,
@@ -6823,16 +6821,12 @@
     {
      "sql": "SELECT count(*) FROM pg_index WHERE indexrelid = 'bale_payment_checkouts_pending_settlement'::regclass AND indisvalid",
      "expected": 1
-    },
-    {
-     "sql": "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='payment_transactions' AND column_name='rrn' AND data_type='text'",
-     "expected": 1
     }
    ],
    "post_condition_status": "verified",
    "verdict": "compatible",
    "old_binary_write": "Existing payment transaction writes retain their behavior.",
-   "notes": "Bale provider charge identities and settlement are durable. Binary rollback retains checkout evidence and extended references.",
+   "notes": "Bale provider charge identities and settlement are durable. Binary rollback retains checkout evidence.",
    "moves_floor": false
   }
  ]

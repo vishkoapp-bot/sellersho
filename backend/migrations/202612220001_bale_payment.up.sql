@@ -10,5 +10,3 @@ CREATE TABLE bale_payment_checkouts (
 CREATE INDEX bale_payment_checkouts_pending_settlement
     ON bale_payment_checkouts (next_attempt_at, payment_id)
     WHERE success_received_at IS NOT NULL AND settled_at IS NULL;
-
-ALTER TABLE payment_transactions ALTER COLUMN rrn TYPE TEXT;

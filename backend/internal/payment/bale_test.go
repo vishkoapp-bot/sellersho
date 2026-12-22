@@ -85,3 +85,14 @@ func TestBaleAmountRejectsInvalidOrOutOfRangeToman(t *testing.T) {
 		t.Fatalf("got %d rial, valid=%v", got, ok)
 	}
 }
+
+func TestBaleReceiptReferenceFitsExistingColumn(t *testing.T) {
+	const chargeID = "9e7302d5-be37-421d-91af-35fb58d45e9b"
+	got := BaleReceiptReference(chargeID)
+	if len(got) > 30 || got != BaleReceiptReference(chargeID) || got == BaleReceiptReference(chargeID+"x") {
+		t.Fatal("long Bale references must be stable, distinguishable and fit the transaction column")
+	}
+	if got := BaleReceiptReference("1234"); got != "bale:1234" {
+		t.Fatalf("short reference changed: %q", got)
+	}
+}

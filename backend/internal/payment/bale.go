@@ -3,6 +3,8 @@ package payment
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -67,6 +69,16 @@ func BaleAmount(toman int64) (int64, bool) {
 		return 0, false
 	}
 	return toman * 10, true
+}
+
+// The full charge ID remains in bale_payment_checkouts for provider inquiries.
+// The existing transaction reference accepts at most 30 characters.
+func BaleReceiptReference(chargeID string) string {
+	if len(chargeID) <= 25 {
+		return "bale:" + chargeID
+	}
+	digest := sha256.Sum256([]byte(chargeID))
+	return "bale#" + base64.RawURLEncoding.EncodeToString(digest[:18])
 }
 
 type BaleUser struct {

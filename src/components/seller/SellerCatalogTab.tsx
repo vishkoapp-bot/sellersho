@@ -6,11 +6,12 @@ import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { SellerProductPricingModal } from './SellerProductPricingModal';
 import { SellerVariantWorkspace } from './SellerVariantWorkspace';
+import { SellerCatalogStatus, SellerStoreShare, useSellerCatalogStatus } from './SellerCatalogStatus';
 import { SellerTopicPicker } from './SellerTopicPicker';
 import { useSellerTopics } from './useSellerTopics';
 export { normalizeSelectedNicheIds } from '../../data/sellerTopics';
 import { resolvePricing, resolvePlatformPct } from '../../utils/pricingEngine';
-import { chosenProduct, forgetProduct } from '../../services/partnerProductChoice';
+import { chosenProduct, chosenProductHint, forgetProduct } from '../../services/partnerProductChoice';
 import { storeApi, type SellerProductCandidate, type SellerVariantEffectiveMargin } from '../../services/storeApi';
 import { useSellerProfile } from '../../context/SellerProfileContext';
 import { ApiError, isMockMode } from '../../services/apiClient';
@@ -118,14 +119,18 @@ export function staleAddedIds(addedIds: string[], eligibleIds: string[]): string
   return addedProductIds(addedIds, eligibleIds);
 }
 
-type ShowcaseDraft = { add: string[]; remove: string[] };
+type ShowcaseDraft = { add: string[]; remove: string[]; requireAvailable?: string[] };
 const emptyShowcaseDraft: ShowcaseDraft = { add: [], remove: [] };
 
 function readShowcaseDraft(key?: string): ShowcaseDraft {
   if (key) try {
     const draft = JSON.parse(sessionStorage.getItem(key) ?? 'null');
     if (Array.isArray(draft?.add) && Array.isArray(draft?.remove) &&
-        [...draft.add, ...draft.remove].every(id => typeof id === 'string')) return draft;
+        [...draft.add, ...draft.remove].every(id => typeof id === 'string')) return {
+      add: draft.add, remove: draft.remove,
+      requireAvailable: Array.isArray(draft.requireAvailable)
+        ? draft.requireAvailable.filter((id: unknown) => typeof id === 'string' && draft.add.includes(id)) : [],
+    };
   } catch { /* unavailable or invalid local draft */ }
   return emptyShowcaseDraft;
 }
@@ -154,10 +159,11 @@ function readCatalogBrowsing(key: string) {
 export const SellerCatalogTab: React.FC<{
   attentionOnly?: boolean;
   onExitAttention?: () => void;
+  onShowAttention?: () => void;
   onSubscription?: () => void;
   onOpenPricing?: () => void;
   storefrontHref?: string;
-}> = ({ attentionOnly, onExitAttention, onOpenPricing, storefrontHref, onSubscription }) => {
+}> = ({ attentionOnly, onExitAttention, onShowAttention, onOpenPricing, storefrontHref, onSubscription }) => {
   const account = useSellerProfile();
   const profile = account.profile;
   const {
@@ -194,10 +200,12 @@ export const SellerCatalogTab: React.FC<{
   const [showExtraSection, setShowExtraSection] = useState(false);
   const [pricingProduct, setPricingProduct] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [nicheSaving, setNicheSaving] = useState(false);
   const [undoableRemoval, setUndoableRemoval] = useState<string[] | null>(null);
   const [undoSaving, setUndoSaving] = useState(false);
-  const [campaignChoice] = useState(chosenProduct);
+  const [campaignHint] = useState(chosenProductHint);
+  const campaignChoice = campaignHint?.id;
   const [choiceCheck, setChoiceCheck] = useState<{ slug: string; product?: SellerProductCandidate; failed?: boolean }>();
   const [choiceAttempt, setChoiceAttempt] = useState(0);
   const [pickerOpened, setPickerOpened] = useState(() => !!campaignChoice || (previousBrowsing?.expanded ?? !currentStore.activeProductIds?.length));
@@ -209,7 +217,7 @@ export const SellerCatalogTab: React.FC<{
     firstSaveNotice.current.scrollIntoView({ block: 'center', behavior: 'instant' });
   }, [firstSave]);
   const [pickerQuery, setPickerQuery] = useState(campaignChoice ? '' : previousBrowsing?.query ?? '');
-  const [pickerInStockOnly, setPickerInStockOnly] = useState(() => previousBrowsing?.inStock ?? !currentStore.activeProductIds?.length);
+  const [pickerInStockOnly, setPickerInStockOnly] = useState(() => previousBrowsing?.inStock ?? true);
   useEffect(() => {
     if (attentionOnly) return;
     try {
@@ -247,6 +255,7 @@ export const SellerCatalogTab: React.FC<{
   const [scopedError, setScopedError] = useState<'walk' | 'inactive' | null>(null);
   const [walkRetry, setWalkRetry] = useState(0);
   const storeSlug = currentStore?.ownerType === 'dropshipper' ? currentStore?.slug : undefined;
+  const counts = useSellerCatalogStatus(currentStore.id, storeSlug, walkRetry);
   // Refetch when the pricing modal closes too: visibility/default changes
   // saved there must show in the list immediately (same staleness trap
   // as the variant percents below). The list is only blanked when the
@@ -296,7 +305,7 @@ export const SellerCatalogTab: React.FC<{
     setPickerError(null);
     try {
       const response = await storeApi.getSellerProductCandidates({
-        storeSlug: slug, q: query, inStockOnly: pickerInStockOnly, ...(cursor ? { cursor } : {}),
+        storeSlug: slug, q: query, inStockOnly: pickerInStockOnly, includePricing: true, ...(cursor ? { cursor } : {}),
       });
       if (request !== pickerRequestRef.current) return;
       if (!Array.isArray(response.products)) throw new Error('Invalid product candidates response');
@@ -342,9 +351,14 @@ export const SellerCatalogTab: React.FC<{
   const usedProducts = profile ? Math.max(0, profile.productCount - savedProductIds.length) + pendingProductIds.length : 0;
   const productsAtLimit = !!profile?.productLimit && usedProducts >= profile.productLimit;
   const nichesAtLimit = !!profile?.nicheLimit && pendingNicheIds.length >= profile.nicheLimit;
-  const editProducts = (update: (ids: string[]) => string[]) => setShowcaseDraft(previous => {
+  const editProducts = (update: (ids: string[]) => string[], requireAvailableId?: string) => setShowcaseDraft(previous => {
     const next = update(applyShowcaseDraft(savedProductIds, previous));
-    return { add: addedProductIds(next, savedProductIds), remove: removedProductIds(savedProductIds, next) };
+    const add = addedProductIds(next, savedProductIds);
+    const requireAvailable = [...(previous.requireAvailable ?? [])].filter(id => add.includes(id));
+    if (requireAvailableId && add.includes(requireAvailableId) && !requireAvailable.includes(requireAvailableId)) {
+      requireAvailable.push(requireAvailableId);
+    }
+    return { add, remove: removedProductIds(savedProductIds, next), requireAvailable };
   });
   const savedNichesKey = JSON.stringify([currentStore.id, savedNicheIds]);
   useEffect(() => {
@@ -411,15 +425,13 @@ export const SellerCatalogTab: React.FC<{
     }
   };
 
-  const toggleProductSelect = (id: string) => {
-    if (productsBusy) return;
+  const toggleProductSelect = (id: string, selected = !pendingProductIds.includes(id), requireAvailableId?: string) => {
+    if (productsBusy || savingRef.current) return;
     if (!pendingProductIds.includes(id) && !savedProductIds.includes(id)) {
       if (profile?.expired) return error(showPaidSellerPlans ? 'برای افزودن کالا، اشتراک را تمدید کن.' : 'اعتبار دسترسی حساب تمام شده است. وضعیت را در بخش ظرفیت حساب ببین.');
       if (productsAtLimit) return error(showPaidSellerPlans ? 'ظرفیت کالاهای حسابت تکمیل شده. یک کالا را بردار یا اشتراک را ارتقا بده.' : 'ظرفیت کالاهای حسابت تکمیل شده. برای افزودن کالای جدید، یکی از کالاهای ویترین را بردار.');
     }
-    editProducts((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
+    editProducts(prev => selected ? [...new Set([...prev, id])] : prev.filter(x => x !== id), requireAvailableId);
   };
 
   // The public catalogue never authorises a store change. Recheck this one
@@ -433,7 +445,7 @@ export const SellerCatalogTab: React.FC<{
     if (alreadyListed) { consume(); return; }
     let cancelled = false;
     setChoiceCheck(undefined);
-    void storeApi.getSellerProductCandidates({ storeSlug, ids: [campaignChoice], inStockOnly: true })
+    void storeApi.getSellerProductCandidates({ storeSlug, ids: [campaignChoice], inStockOnly: true, includePricing: true })
       .then(({ products }) => {
         if (cancelled) return;
         const product = products.find(p => p.id === campaignChoice && p.isActive && p.inStock === true);
@@ -450,9 +462,9 @@ export const SellerCatalogTab: React.FC<{
   const highlighted = checkedChoice?.product;
   const unlisted = pickerResults.filter(product => !savedProductIds.includes(product.id));
   const pickerRows = highlighted ? [highlighted, ...unlisted.filter(p => p.id !== highlighted.id)] : unlisted;
-  const togglePickerProduct = ({ id, title }: SellerProductCandidate) => {
+  const togglePickerProduct = ({ id, title, inStock }: SellerProductCandidate, picked: boolean) => {
     if (productsBusy) return;
-    toggleProductSelect(id);
+    toggleProductSelect(id, !picked, inStock === true ? id : undefined);
     setPickerTitleById((previous) => ({ ...previous, [id]: title }));
   };
 
@@ -472,27 +484,30 @@ export const SellerCatalogTab: React.FC<{
     }
   };
 
-  const revalidateAddedProducts = async (ids: string[]) => {
+  const revalidateAddedProducts = async (ids: string[], requireAvailable: string[]) => {
     if (!ids.length || !storeSlug || isMockMode()) return [];
     try {
       // The eligibility endpoint pages its results even with explicit IDs.
       // Keep every batch within a single page so an omitted ID is truly stale.
       const requests = [];
       for (let offset = 0; offset < ids.length; offset += candidateValidationBatchSize) {
-        requests.push(storeApi.getSellerProductCandidates({ storeSlug, ids: ids.slice(offset, offset + candidateValidationBatchSize) }));
+        requests.push(storeApi.getSellerProductCandidates({ storeSlug, ids: ids.slice(offset, offset + candidateValidationBatchSize),
+          ...(requireAvailable.length ? { inStockOnly: false } : {}) }));
       }
       const eligible = (await Promise.all(requests)).flatMap(response => response.products);
-      return staleAddedIds(ids, eligible.map((product) => product.id));
+      return staleAddedIds(ids, eligible.filter(product => !requireAvailable.includes(product.id) || product.inStock === true)
+        .map(product => product.id));
     } catch (err) {
       console.warn('Failed to re-validate seller product candidates:', err);
-      return [];
+      return null;
     }
   };
 
   const dropStaleProducts = (stale: string[]) => {
     if (!stale.length) return;
     const staleIds = new Set(stale);
-    setShowcaseDraft(draft => ({ ...draft, add: draft.add.filter(id => !staleIds.has(id)) }));
+    setShowcaseDraft(draft => ({ ...draft, add: draft.add.filter(id => !staleIds.has(id)),
+      requireAvailable: draft.requireAvailable?.filter(id => !staleIds.has(id)) }));
     for (const id of staleIds) {
       const title = pickerTitleById[id] ?? displayProducts.find((product) => product.id === id)?.title ?? id;
       error(`«${title}» دیگر قابل افزودن نیست و از تغییرات حذف شد`);
@@ -500,13 +515,19 @@ export const SellerCatalogTab: React.FC<{
   };
 
   const handleConfirm = async () => {
-    if (productsBusy || nicheSavingRef.current) return;
+    if (productsBusy || savingRef.current || nicheSavingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     const savedBefore = [...savedProductIds];
     const pendingBefore = [...pendingProductIds];
     try {
       const added = addedProductIds(pendingBefore, savedBefore);
-      const stale = await revalidateAddedProducts(added);
+      const requireAvailable = (showcaseDraft.requireAvailable ?? []).filter(id => added.includes(id));
+      const stale = await revalidateAddedProducts(added, requireAvailable);
+      if (!stale) {
+        error('بررسی دوبارهٔ کالاها انجام نشد. انتخاب‌ها در پیش‌نویس مانده‌اند؛ دوباره تلاش کن.');
+        return;
+      }
       dropStaleProducts(stale);
       const remaining = pendingBefore.filter((id) => !stale.includes(id));
       const removed = removedProductIds(savedBefore, remaining);
@@ -514,17 +535,18 @@ export const SellerCatalogTab: React.FC<{
       const remainingDiff = additionCount + removed.length;
       if (remainingDiff === 0) return;
 
+      const stocked = requireAvailable.filter(id => remaining.includes(id));
       const finish = () => {
         account.refresh();
         setShowcaseDraft(emptyShowcaseDraft);
-        const firstSelection = !savedBefore.length && additionCount > 0;
+        const firstSelection = stocked.length > 0 && (savedBefore.length === 0 || counts?.published === 0);
         if (firstSelection) setPickerOpened(false);
         setFirstSave(firstSelection);
         setUndoableRemoval(removed.length > 0 ? removed : null);
         setWalkRetry(value => value + 1);
         if (additionCount > 0 && !firstSelection) success('کالاها در فهرست فروشگاه ذخیره شدند.');
       };
-      const result = await updateStoreActiveProducts(remaining);
+      const result = await updateStoreActiveProducts(remaining, stocked.length ? stocked : undefined);
       if (!result.ok && result.status === 409) {
         account.refresh();
         error('ظرفیت کالا یا اعتبار اشتراک تغییر کرده. اشتراک حساب را بررسی کن.');
@@ -538,11 +560,12 @@ export const SellerCatalogTab: React.FC<{
           finish();
           return;
         }
-        const newlyStale = (await revalidateAddedProducts(added)).filter((id) => remaining.includes(id));
+        const newlyStale = (await revalidateAddedProducts(added, requireAvailable) ?? []).filter((id) => remaining.includes(id));
         dropStaleProducts(newlyStale);
         if (!newlyStale.length) error('ذخیره کالاها انجام نشد؛ دوباره تلاش کن');
       }
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -820,16 +843,19 @@ export const SellerCatalogTab: React.FC<{
         action={<span className="rounded-full border border-brand-border bg-brand-soft px-3 py-1 text-xs font-bold text-brand-deep">
           {toPersianDigits(savedProductIds.length)} کالا در فهرست فروشگاه
         </span>} />
+      {storeSlug && !isMockMode() && <SellerCatalogStatus selected={savedProductIds.length} counts={counts}
+        onAttention={onShowAttention} onRetry={() => setWalkRetry(value => value + 1)} />}
       {profile && <div className="flex flex-wrap items-center justify-between gap-2 text-sm leading-6 text-slate-700">
         <span>مجموع کالاهای حساب با این انتخاب‌ها‌ <strong>{toPersianDigits(usedProducts)} از {profile.productLimit ? toPersianDigits(profile.productLimit) : 'نامحدود'}</strong></span>
         {(productsAtLimit || nichesAtLimit || profile.expired) && onSubscription &&
           <button type="button" className={secondaryAction} onClick={onSubscription}>{showPaidSellerPlans ? 'بررسی ظرفیت اشتراک' : 'بررسی ظرفیت حساب'}</button>}
       </div>}
       {firstSave && !hasChanges && savedProductIds.length > 0 && <div ref={firstSaveNotice} role="status" tabIndex={-1} className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-border bg-brand-soft p-3 text-sm text-brand-deep">
-        <p className="min-w-0 grow font-bold leading-7">انتخابت ذخیره شد. حالا قیمت و ظاهر ویترین را بررسی کن.</p>
+        <p className="min-w-0 grow font-bold leading-7">کالای موجود ذخیره شد. قیمت و نمایش آن را در ویترین بررسی کن.</p>
         <button type="button" className={secondaryAction} onClick={onOpenPricing}>تنظیم سود</button>
-        {storefrontHref && <a className={secondaryAction} href={storefrontHref} target="_blank" rel="noopener noreferrer"
-          aria-label="دیدن ویترین در زبانهٔ جدید">دیدن ویترین</a>}
+        {storefrontHref && (counts?.published ?? 0) > 0 ? <SellerStoreShare href={storefrontHref} />
+          : storefrontHref && <a className={secondaryAction} href={storefrontHref} target="_blank" rel="noopener noreferrer"
+            aria-label="دیدن ویترین در زبانهٔ جدید">دیدن ویترین</a>}
       </div>}
       {storeSlug && (
         <section aria-labelledby="seller-add-platform-product" className="panel-surface space-y-3 p-3 sm:p-5">
@@ -875,20 +901,31 @@ export const SellerCatalogTab: React.FC<{
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="break-words font-bold text-slate-800">{product.title}</p>
-                      {highlighted?.id === product.id && <p className="mt-1 text-xs leading-5 text-brand-deep">انتخابت در صفحهٔ همکاری</p>}
+                      {highlighted?.id === product.id && <div className="mt-1 text-xs leading-5 text-brand-deep">
+                        <p>انتخابت در صفحهٔ همکاری</p>
+                        {campaignHint?.samplePercent !== undefined && (
+                          <p>درصد نمونهٔ ماشین‌حساب {new Intl.NumberFormat('fa-IR').format(campaignHint.samplePercent)}٪ بود. مبلغ و سود پیشنهادی این فروشگاه را اینجا بررسی کن.</p>
+                        )}
+                      </div>}
                       {(!product.isActive || product.inStock === false) && (
                         <p className="mt-1 text-xs leading-5 text-amber-800">{product.isActive ? 'ناموجود' : inactiveBadge}</p>
                       )}
-                      {picked && <p className="mt-1 text-xs font-bold text-amber-800">در انتظار افزودن</p>}
+                      {product.inStock === true && <p className="mt-1 text-xs font-bold text-brand-deep">موجود</p>}
+                        {product.pricing && <dl className="mt-1 flex flex-wrap gap-x-3 text-xs leading-6 text-slate-600">
+                          <div><dt className="inline">قیمت پایه </dt><dd className="inline font-bold">{formatPrice(product.pricing.referenceCost)} تومان</dd></div>
+                          <div><dt className="inline">فروش پیشنهادی </dt><dd className="inline font-bold">{formatPrice(product.pricing.suggestedPrice)} تومان</dd></div>
+                          <div><dt className="inline">سود نمونه </dt><dd className="inline font-bold">{formatPrice(product.pricing.estimatedMargin)} تومان</dd></div>
+                        </dl>}
+                        {picked && <p className="mt-1 text-xs font-bold text-amber-800">در انتظار افزودن</p>}
                     </div>
                     <button
                       type="button"
                       aria-label={picked ? `برداشتن ${product.title} از پیش‌نویس` : `افزودن ${product.title} به فروشگاه`}
-                      onClick={() => togglePickerProduct(product)}
+                      onClick={() => togglePickerProduct(product, picked)}
                       disabled={productsBusy}
                       className={secondaryAction + (picked ? ' text-amber-900' : ' text-brand-deep')}
                     >
-                      {picked ? 'برداشتن' : 'افزودن'}
+                      {picked ? 'برداشتن' : !product.isActive || product.inStock === false ? 'افزودن برای مدیریت' : 'افزودن به فروشگاه من'}
                     </button>
                   </div>
                 );

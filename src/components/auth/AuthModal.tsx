@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useToast } from '../../context/ToastContext';
 import { isValidIranianMobile, normalizeIranianMobile } from '../../utils/validators';
@@ -9,7 +9,7 @@ import { authApi, pendingOtpNotice } from '../../services/authApi';
 import { loginOtpInput, otpSendError } from './loginOtpForm';
 import { LoginOtpTimer, useLoginOtpTimer } from './LoginOtpTimer';
 import { ApiError, isMockMode } from '../../services/apiClient';
-import { adminRolesForCapabilities, useAuth } from '../../context/AuthContext';
+import { adminRolesForCapabilities, AuthRequestSupersededError, useAuth } from '../../context/AuthContext';
 import { useStoreManager } from '../../context/StoreContext';
 import { storeApi } from '../../services/storeApi';
 
@@ -21,6 +21,7 @@ interface Props {
   roleTitle?: string;
   requestLabel?: string;
   phoneNotice?: React.ReactNode;
+  intro?: React.ReactNode;
   central?: boolean;
   standalone?: boolean;
 }
@@ -32,6 +33,7 @@ export const AuthModal: React.FC<Props> = ({
   roleTitle = 'ورود سریع به حساب کاربری',
   requestLabel = 'دریافت کد تأیید',
   phoneNotice,
+  intro,
   disableAutoNavigate = false,
   central = false,
   standalone = false,
@@ -48,6 +50,7 @@ export const AuthModal: React.FC<Props> = ({
   const timer = useLoginOtpTimer();
   const [sendError, setSendError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const inFlight = useRef(false);
   const [deliveryPending, setDeliveryPending] = useState(false);
 
   useEffect(() => {
@@ -63,7 +66,7 @@ export const AuthModal: React.FC<Props> = ({
   if (!isOpen) return null;
 
   const sendCode = async () => {
-    if (isLoading || (step === 'otp' && timer.retryIn > 0)) return;
+    if (inFlight.current || (step === 'otp' && timer.retryIn > 0)) return;
     setSendError('');
     if (!mobile.trim()) {
       error('شماره موبایل را وارد کنید.');
@@ -76,6 +79,7 @@ export const AuthModal: React.FC<Props> = ({
     const cleanMobile = normalizeIranianMobile(mobile);
 
     if (!isMockMode()) {
+      inFlight.current = true;
       setIsLoading(true);
       try {
         const res = await authApi.sendOTP(cleanMobile);
@@ -87,6 +91,7 @@ export const AuthModal: React.FC<Props> = ({
       } catch (cause) {
         setSendError(otpSendError(cause));
       } finally {
+        inFlight.current = false;
         setIsLoading(false);
       }
     } else {
@@ -99,7 +104,7 @@ export const AuthModal: React.FC<Props> = ({
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isLoading || timer.expired()) return;
+    if (inFlight.current || timer.expired()) return;
     setSendError('');
     if (!otp.trim()) {
       error('لطفاً کد یکبارمصرف را وارد کنید.');
@@ -112,6 +117,7 @@ export const AuthModal: React.FC<Props> = ({
     const cleanMobile = normalizeIranianMobile(mobile);
 
     if (!isMockMode()) {
+      inFlight.current = true;
       setIsLoading(true);
       try {
         // Fix83: carry the storefront the buyer signs up from; omitted when
@@ -145,16 +151,22 @@ export const AuthModal: React.FC<Props> = ({
         onClose();
         setStep('phone');
         setOtp('');
-      } catch (err: any) {
-        if (err instanceof ApiError && err.status === 403) {
+      } catch (cause) {
+        if (cause instanceof AuthRequestSupersededError) return;
+        if (cause instanceof ApiError && cause.status === 403) {
           timer.clear();
           setOtp('');
           setStep('phone');
-          setSendError(err.message);
+          setSendError(cause.message);
+        } else if (cause instanceof ApiError && cause.status === 429) {
+          setSendError('تلاش‌های زیادی انجام شده. کمی بعد دوباره تلاش کن.');
+        } else if (cause instanceof ApiError && (cause.status === 0 || cause.status >= 500)) {
+          setSendError('تأیید شماره انجام نشد. اتصال را بررسی کن و دوباره تلاش کن.');
         } else {
-          error(err.message || 'کد یکبارمصرف نادرست یا منقضی شده است.');
+          setSendError('کد تأیید نشد. شماره و کد را بررسی کن یا کد جدید بگیر.');
         }
       } finally {
+        inFlight.current = false;
         setIsLoading(false);
       }
     } else {
@@ -215,6 +227,7 @@ export const AuthModal: React.FC<Props> = ({
           </button>
         </div>
 
+        {intro}
         {step === 'phone' && phoneNotice}
         {sendError && <p role="alert" className="text-sm leading-6 text-rose-800">{sendError}</p>}
         {step === 'phone' ? (

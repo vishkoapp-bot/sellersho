@@ -7,11 +7,18 @@ import { animateJourney, salesStory, chapterMs } from './sellerJourneyMotion';
 const reducedMotion = '(prefers-reduced-motion: reduce)';
 const last = salesStory.length - 1;
 
+function limitedDevice() {
+  const device = navigator as Navigator & {deviceMemory?:number; connection?:{saveData?:boolean; effectiveType?:string}};
+  return (device.hardwareConcurrency || 8) <= 2 || (device.deviceMemory || 8) <= 2 ||
+    device.connection?.saveData || /^(slow-)?2g$/.test(device.connection?.effectiveType || '');
+}
+
 export function SellerJourney({ covered = false }: { covered?: boolean }) {
   const canvas = useRef<SVGSVGElement>(null);
   const progress = useRef<SVGCircleElement>(null);
   const scene = useRef<Animation[]>([]);
-  const [media, setMedia] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [media, setMedia] = useState<'loading' | 'poster' | 'ready' | 'failed'>('loading');
+  const [requested, setRequested] = useState(false);
   const [visible, setVisible] = useState(false);
   const [playback, setPlayback] = useState<'play' | 'pause' | 'still' | 'end'>('still');
   const [step, setStep] = useState(0);
@@ -21,6 +28,10 @@ export function SellerJourney({ covered = false }: { covered?: boolean }) {
   // The prerendered frame is complete without the remaining scenes. Decode
   // them once JS is available so seeking never shows a partially loaded sale.
   useEffect(() => {
+    if (!requested && limitedDevice()) {
+      setMedia('poster');
+      return;
+    }
     let active = true;
     async function preload(src: string) {
       const model = new Image();
@@ -32,7 +43,7 @@ export function SellerJourney({ covered = false }: { covered?: boolean }) {
       () => { if (active) setMedia('failed'); },
     );
     return () => { active = false; };
-  }, []);
+  }, [requested]);
 
   useEffect(() => {
     const svg = canvas.current;
@@ -41,9 +52,7 @@ export function SellerJourney({ covered = false }: { covered?: boolean }) {
     const preference = window.matchMedia(reducedMotion);
     // The guest HTML and first client paint share a still poster. Only start
     // playback once the browser's motion preference and visibility are known.
-    const device = navigator as Navigator & { deviceMemory?: number; connection?: {saveData?: boolean} };
-    const still = preference.matches || (device.hardwareConcurrency || 8) <= 2 ||
-      (device.deviceMemory || 8) <= 2 || device.connection?.saveData;
+    const still = !requested && preference.matches;
     setPlayback(still ? 'still' : 'play');
     setStep(still ? last : 0);
     const animations = animateJourney(svg, progress.current);
@@ -72,7 +81,7 @@ export function SellerJourney({ covered = false }: { covered?: boolean }) {
       document.removeEventListener('visibilitychange', update);
       preference.removeEventListener?.('change', stopMotion);
     };
-  }, [media]);
+  }, [media, requested]);
 
   useEffect(() => {
     if (!running) return;
@@ -107,23 +116,27 @@ export function SellerJourney({ covered = false }: { covered?: boolean }) {
   }
 
   function toggle() {
+    if (media === 'poster') {
+      setMedia('loading');
+      setRequested(true);
+      return;
+    }
     if (playback === 'end' || playback === 'still') select(0, true);
     else setPlayback(playback === 'play' ? 'pause' : 'play');
   }
 
-  if (media === 'failed') {
-    return <img className="partner-art" {...partnerArt} width="1536" height="1024" fetchPriority="high" />;
-  }
   return <figure className="seller-journey" aria-label="مثال آموزشی فروش چراغ مطالعه">
-    <SellerJourneyArt canvas={canvas} ready={media === 'ready'} />
+    {media === 'failed' ? <img className="partner-art seller-journey-fallback" {...partnerArt} width="1536" height="1024" /> :
+      <SellerJourneyArt canvas={canvas} ready={media === 'ready'} />}
     <figcaption>
       <div className="story-type">مثال آموزشی <span aria-hidden="true">/</span> چراغ مطالعه</div>
-      <p className="seller-journey-line" aria-hidden="true">{salesStory[step]}</p>
-      <p className="sr-only">چراغ رو از کاتالوگ به ویترینت اضافه می‌کنی. قیمت پایه یک میلیون تومانه و مشتری یک میلیون و دویست هزار تومان می‌پردازه. تأمین‌کننده بسته رو براش می‌فرسته. سود ناخالص این مثال ۲۰۰ هزار تومانه.</p>
-      <div className="seller-journey-nav" role="group" aria-label="نمایش مراحل فروش">
+      <p className="seller-journey-line" aria-hidden="true">{media === 'failed' ? 'از انتخاب کالا تا ارسال سفارش' : salesStory[step]}</p>
+      <p className="seller-journey-example">فروش ۱٬۲۰۰٬۰۰۰ تومان · سود ناخالص ۲۰۰٬۰۰۰ تومان</p>
+      <p className="sr-only">چراغ رو از کاتالوگ به ویترینت اضافه می‌کنی. قیمت پایه یک میلیون تومانه و تأمین‌کننده بسته رو می‌فرسته.</p>
+      <div className="seller-journey-nav" role="group" aria-label="نمایش مراحل فروش" hidden={media === 'failed'}>
         {salesStory.map((chapter,index) => <button type="button" key={chapter} disabled={media !== 'ready'}
           aria-label={chapter} aria-pressed={index === step} onClick={() => select(index)} />)}
-        <button type="button" disabled={media !== 'ready'} className="seller-journey-play"
+        <button type="button" disabled={media === 'loading' || media === 'failed'} className="seller-journey-play"
           aria-label={playback === 'end' ? 'پخش دوبارهٔ مسیر فروش' : playback === 'play' ? 'توقف انیمیشن' : 'پخش انیمیشن'}
           onClick={toggle}>
           <svg className="seller-journey-ring" viewBox="0 0 36 36" aria-hidden="true">

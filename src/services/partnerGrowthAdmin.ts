@@ -32,16 +32,30 @@ export async function saveStatus(id:string, status:LeadStatus, signal:AbortSigna
 
 export const conversionSteps = {
   landing_view:'بازدید از لندینگ', cta_clicked:'کلیک برای شروع', signup_started:'شروع ثبت‌نام',
-  otp_verified:'تأیید شماره با پیامک', signup_completed:'تکمیل ثبت‌نام', store_created:'ساخت فروشگاه',
+  role_selected:'انتخاب نقش', otp_requested:'ارسال کد ورود', otp_verified:'تأیید شماره با پیامک',
+  signup_completed:'تکمیل ثبت‌نام', store_created:'ساخت فروشگاه',
   first_product_added:'افزودن اولین محصول', first_order_paid:'اولین سفارش پرداخت‌شده',
+  first_store_buyable:'اولین ویترین قابل خرید', first_store_link_shared:'اولین اشتراک لینک ویترین',
   first_product_submitted:'ثبت اولین محصول', first_product_approved:'تأیید اولین محصول',
+  lead_form_started:'باز کردن فرم تماس', lead_created:'درخواست تماس ثبت‌شده',
 };
-export type ConversionReport = Record<'seller'|'supplier',Array<{event:keyof typeof conversionSteps; count:number}>>;
+export type ReportGroup = 'general'|'seller'|'supplier';
+type Stage = {event:keyof typeof conversionSteps; count:number; previous?:number; progressed?:number};
+export type ConversionReport = Record<'seller'|'supplier',Stage[]> & {general?:Stage[]};
+export type FunnelFilters = {
+  from?:string; through?:string; source?:string; campaign?:string;
+  role?:ReportGroup|''; device?:'mobile'|'tablet'|'desktop'|'';
+};
 
-export async function readFunnel(signal:AbortSignal) {
-  const result = await apiRequest<ConversionReport>(admin+'funnel',{...adminOptions,signal});
+export async function readFunnel(signal:AbortSignal, filters:FunnelFilters) {
+  const query = new URLSearchParams();
+  for (const [key,value] of Object.entries(filters)) {
+    if (value?.trim()) query.set(key,value.trim());
+  }
+  const result = await apiRequest<ConversionReport>(admin+'funnel?'+query,{...adminOptions,signal});
   if (![result?.seller,result?.supplier].every(rows=>Array.isArray(rows) && rows.length &&
-    rows.every(row=>Object.hasOwn(conversionSteps,row.event) && Number.isSafeInteger(row.count) && row.count>=0))) {
+    rows.every(row=>Object.hasOwn(conversionSteps,row.event) && [row.count,row.previous??0,row.progressed??0]
+      .every(count=>Number.isSafeInteger(count) && count>=0) && (row.progressed??0)<=(row.previous??0)))) {
     throw new Error('گزارش ناقص است.');
   }
   return result;

@@ -3,9 +3,10 @@ import { ArrowLeft, Menu, ShoppingBag, X } from 'lucide-react';
 import { WorkspaceMenu } from '../../common/WorkspaceMenu';
 import { CENTRAL_SHOP_PATH } from '../../../utils/platformHost';
 import { partnerLink } from '../../../utils/partnerLinks';
-import { rememberProduct } from '../../../services/partnerProductChoice';
+import { forgetProduct, rememberProduct, type PartnerProductHint } from '../../../services/partnerProductChoice';
 import { record } from './acquisition';
 import { primaryAction, type CampaignPage, type PartnerRole } from './campaignModel';
+import type { CampaignContent } from '../../../services/partnerCampaign';
 
 type Navigation = {
   page:CampaignPage; roles?:readonly string[]; search:string;
@@ -13,21 +14,22 @@ type Navigation = {
 };
 export const CampaignContext = createContext<Navigation>({page:'general', search:''});
 export const useCampaign = () => useContext(CampaignContext);
-const panelLabel = { seller:'پنل دراپ‌شیپر', supplier:'پنل تأمین‌کننده' };
+const panelLabel = { seller:'پنل فروشنده', supplier:'پنل تأمین‌کننده' };
 const path = {seller:'/become-seller', supplier:'/become-supplier'};
 const anchor = {seller:'#start', supplier:'#supplier-form'};
 
 export function Start({ role, at, children, secondary=false, product }: {
-  role:PartnerRole; at:string; children?:ReactNode; secondary?:boolean; product?:string;
+  role:PartnerRole; at:string; children?:ReactNode; secondary?:boolean; product?:PartnerProductHint;
 }) {
   const {roles, page, search, start} = useCampaign();
   const member = roles?.includes(role);
   const href = member ? '/' + role + (product ? '?tab=catalog' : '') : page === role
     ? anchor[role] : partnerLink(path[role]+anchor[role], search);
   const label = member ? (product ? 'انتخاب در کاتالوگ من' : 'ورود به '+panelLabel[role])
-    : children || (role === 'seller' ? primaryAction : 'درخواست همکاری با سلرشو');
+    : children || (role === 'seller' ? primaryAction : 'ساخت حساب تأمین‌کننده');
   const follow = (event:MouseEvent<HTMLAnchorElement>) => {
     if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+    if (role === 'supplier') forgetProduct();
     if (product) {
       rememberProduct(product);
       record('product_selected',role,at);
@@ -47,6 +49,16 @@ export function Start({ role, at, children, secondary=false, product }: {
   };
   return <a href={href} className={secondary ? 'partner-link' : 'partner-cta'} data-action={at}
     onClick={follow}>{label}<ArrowLeft aria-hidden="true" size={18}/></a>;
+}
+
+export function SupplierIntroLink({at, children}:{at:string; children:ReactNode}) {
+  const {search} = useCampaign();
+  return <a className="partner-link supplier-intro-link" href={partnerLink(path.supplier,search)} onClick={event => {
+    if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+    forgetProduct();
+    record('role_selected','supplier',at);
+    record('secondary_cta_click','supplier',at);
+  }}>{children}<ArrowLeft aria-hidden="true" size={17}/></a>;
 }
 
 export function CampaignHeader({interactive}:{interactive:boolean}) {
@@ -93,10 +105,12 @@ export function CampaignHeader({interactive}:{interactive:boolean}) {
         <Menu aria-hidden="true"/>
       </a>}
       <div id="partner-nav" ref={menu} data-open={open} onClick={() => setOpen(false)}>
-        <a href="#partner-choose">{supplier ? 'مراحل همکاری' : 'چطور کار می‌کنه؟'}</a>
+        <a href={page==='seller'?'#seller-steps':'#partner-choose'}>{supplier ? 'مراحل همکاری' : 'چطور کار می‌کنه؟'}</a>
         {supplier ? <><a href="#terms">شرایط همکاری</a><a href="#dashboard">امکانات پنل</a></> :
-          <><a href="#profit">محاسبه سود</a><a href="#catalog">محصولات</a></>}
+          <><a href="#catalog">دیدن محصول‌ها</a><a href="#profit">محاسبه سود</a><a href="#shop-example">نمونه فروشگاه</a></>}
         {page === 'seller' && <a href="#plans">طرح رایگان</a>}
+        {!supplier && <a className="partner-mobile-nav" href={partnerLink('/become-supplier#terms',search)}>شرایط همکاری</a>}
+        <a className="partner-mobile-nav" href="#guide-request">راهنما</a>
         <a href="#partner-questions">سؤالات متداول</a>
         {page !== 'general' && <a className="partner-back" href={partnerLink('/join#partner-choose',search)}>مسیرهای همکاری</a>}
         <a className="partner-shop" onClick={event => {
@@ -105,12 +119,12 @@ export function CampaignHeader({interactive}:{interactive:boolean}) {
       </div>
       <WorkspaceMenu campaign capabilities={roles} />
       {!roles?.includes(supplier ? 'supplier' : 'seller') && <Start at="header" role={supplier ? 'supplier':'seller'}>
-        {supplier ? 'درخواست همکاری' : 'شروع رایگان'}</Start>}
+        {supplier ? 'ثبت‌نام' : 'شروع ساخت فروشگاه'}</Start>}
     </nav>
   </header>;
 }
 
-export function CloseCampaign() {
+export function CloseCampaign({content}:{content?:CampaignContent}) {
   const {page,roles,search,covered} = useCampaign();
   const role = page === 'supplier' ? 'supplier' : 'seller';
   const [sticky,setSticky] = useState(false);
@@ -153,17 +167,29 @@ export function CloseCampaign() {
     <section className="campaign-closing" aria-labelledby="campaign-close-title">
       <div className="partner-wrap">
         <h2 id="campaign-close-title">{role === 'supplier' ? 'آماده‌ای محصولت رو عرضه کنی؟' : 'فروشگاهت رو با یک محصول شروع کن'}</h2>
-        <Start role={role} at="final">{role === 'supplier' ? 'درخواست همکاری' : primaryAction}</Start>
+        <Start role={role} at="final"/>
       </div>
     </section>
     <footer className="partner-foot">
-      <div className="partner-wrap">
-        <a href="#partner-top" className="partner-brand">سلرشو</a>
-        {(['seller','supplier'] as const).map(key =>
-          <a key={key} href={roles?.includes(key) ? '/'+key : partnerLink(path[key],search)}>
-            {roles?.includes(key) ? panelLabel[key] : key === 'seller' ? 'ساخت فروشگاه' : 'عرضه محصولات'}</a>)}
-        <a href={CENTRAL_SHOP_PATH}>خرید از فروشگاه</a>
-        <a href="#partner-top">بازگشت به بالا</a>
+      <div className="partner-wrap campaign-footer-layout">
+        <div>
+          <a href="#partner-top" className="partner-brand">سلرشو</a>
+          <p>کاتالوگ، ویترین و پیگیری ارسال برای فروش آنلاین.</p>
+          {content?.supportPhone && <a href={'tel:'+content.supportPhone}>پشتیبانی <bdi dir="ltr">{content.supportPhone}</bdi></a>}
+        </div>
+        <nav aria-label="مسیرهای سلرشو">
+          {(['seller','supplier'] as const).map(key =>
+            <a key={key} href={roles?.includes(key) ? '/'+key : partnerLink(path[key],search)}>
+              {roles?.includes(key) ? panelLabel[key] : key === 'seller' ? 'ساخت فروشگاه' : 'عرضه محصولات'}</a>)}
+          <a href={CENTRAL_SHOP_PATH}>خرید از فروشگاه</a>
+          <a href={page==='supplier'?'#terms':partnerLink('/become-supplier#terms',search)}>شرایط همکاری و تسویه</a>
+          <a href="/faq">راهنمای خرید و مرجوعی</a>
+          {content?.privacyNotice && <a href="#campaign-privacy">حریم خصوصی</a>}
+          <a href="#partner-questions">پرسش‌های همکاری</a>
+        </nav>
+        {content?.privacyNotice && <details id="campaign-privacy" className="campaign-footer-privacy">
+          <summary>حریم خصوصی</summary><p>{content.privacyNotice}</p>
+        </details>}
       </div>
     </footer>
     {sticky && !covered && <div className="campaign-fixed" role="region" aria-label="شروع سریع">

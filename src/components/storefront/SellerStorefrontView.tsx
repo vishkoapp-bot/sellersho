@@ -19,12 +19,16 @@ import { useContentPolicy } from '../../services/contentPolicy';
 import type { TemplateConfig } from './templates/templateTypes';
 import { StorefrontWidgetProducts } from './templates/StoreSections';
 import { useStorefrontProducts } from './useStorefrontProducts';
+import { productCanBePurchased } from '../../utils/productPurchase';
+import { CENTRAL_SHOP_PATH, PLATFORM_HOSTNAME } from '../../utils/platformHost';
+import { sellerSectionHref } from '../seller/SellerNavigation';
 
 interface Props {
   onBackToCustomerSite?: () => void;
 }
 
-const widgetFilters = { widgetProductsOnly: true, limit: 100 };
+const widgetFilters = { widgetProductsOnly: true, inStockOnly: true, limit: 100 };
+const stockCheck = { inStockOnly: true, limit: 1 };
 
 // crypto.randomUUID exists only in secure contexts (HTTPS/localhost); the live and preview origins are plain HTTP, so fall back instead of throwing. Uniqueness is all the call sites need.
 const newUuid = (): string => {
@@ -52,6 +56,11 @@ export const SellerStorefrontView: React.FC<Props> = ({ onBackToCustomerSite }) 
     return () => window.clearTimeout(timer);
   }, [widgetDeadline]);
   const productsFeed = useStorefrontProducts(storeSlug, undefined, widgetExpired ? widget?.endsAt : undefined);
+  const firstPageHasBuyable = productsFeed.items.some(productCanBePurchased);
+  const stockFeed = useStorefrontProducts(storeSlug && !productsFeed.loading && productsFeed.total > 0 && !firstPageHasBuyable
+    ? storeSlug : undefined, stockCheck);
+  const emptyStore = Boolean(storeSlug && !productsFeed.loading && !productsFeed.error
+    && (productsFeed.total === 0 || (!firstPageHasBuyable && !stockFeed.loading && !stockFeed.error && stockFeed.total === 0)));
   const widgetFeed = useStorefrontProducts(widget?.productIds?.length && !widgetExpired ? storeSlug : undefined, widgetFilters, widget?.endsAt);
   const [categoryFeed, setCategoryFeed] = useState<{ slug: string; slugs: string[] } | null>(null);
   useEffect(() => {
@@ -178,6 +187,24 @@ export const SellerStorefrontView: React.FC<Props> = ({ onBackToCustomerSite }) 
   // ISO-E: only a template resolved for THIS store may render; any
   // other value means "not resolved yet" (builder loading layout).
   const resolvedTemplateId = templateStoreId === currentStore.id ? templateId : null;
+  if (emptyStore && (!resolvedTemplateId || isKnownTemplateId(resolvedTemplateId))) {
+    const isOwner = sellerSession?.storeId === currentStore.id;
+    const shopHref = new URL(CENTRAL_SHOP_PATH, location.hostname === PLATFORM_HOSTNAME || location.hostname === 'localhost' || location.hostname === '127.0.0.1'
+      ? location.origin : 'https://' + PLATFORM_HOSTNAME).href;
+    return (
+      <div className="flex flex-1 flex-col bg-white" dir="rtl">
+        <main className="mx-auto grid w-full max-w-xl flex-1 content-center justify-items-center gap-3 px-5 py-16 text-center">
+          <div className="grid size-14 place-items-center rounded-2xl bg-brand-soft text-brand-deep"><PackageSearch size={24} aria-hidden="true" /></div>
+          <p className="text-sm font-bold text-slate-600">{storeDisplayName(currentStore)}</p>
+          <h1 className="text-2xl font-black leading-10 text-brand-deep">فروشگاه در حال آماده‌سازی است</h1>
+          <p className="max-w-sm text-sm leading-7 text-slate-700">به‌زودی می‌توانی کالاهای این فروشگاه را اینجا ببینی.</p>
+          <a className="mt-1 inline-flex min-h-11 items-center rounded-xl bg-brand-deep px-4 text-sm font-bold text-white" href={shopHref}>رفتن به فروشگاه سلرشو</a>
+          {isOwner && <a className="inline-flex min-h-11 items-center px-3 text-sm font-bold text-brand-deep underline"
+            href={sellerSectionHref('catalog', undefined, currentStore.id)}>انتخاب کالای موجود برای ویترین</a>}
+        </main>
+      </div>
+    );
+  }
   if (resolvedTemplateId) {
     const known = isKnownTemplateId(resolvedTemplateId);
     const config = resolveTemplateConfig(resolvedTemplateId, templateConfig);

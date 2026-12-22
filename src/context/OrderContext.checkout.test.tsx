@@ -33,7 +33,11 @@ let pendingCommit: { key: string; order: any } | null = null;
 before(async () => {
   const bundle = await build({ write:false, bundle:true, platform:'browser', format:'iife', jsx:'automatic', define:{'process.env.NODE_ENV':'"production"','import.meta.env':'{}'}, plugins:[{name:'checkout-auth',setup(b){
     b.onResolve({filter:/(?:^|\/)AuthContext$/},()=>({path:'auth',namespace:'fixture'}));
-    b.onLoad({filter:/.*/,namespace:'fixture'},()=>({loader:'js',contents:`export const useAuth=()=>window.checkoutAuth; export const adminRolesForCapabilities=()=>[];`}));
+    b.onLoad({filter:/.*/,namespace:'fixture'},()=>({loader:'js',contents:`
+      export const useAuth = () => window.checkoutAuth;
+      export const adminRolesForCapabilities = () => [];
+      export class AuthRequestSupersededError extends Error {}
+    `}));
   }}], stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
     import React from 'react';import{createRoot}from'react-dom/client';import{OrderProvider,useOrders}from'./src/context/OrderContext';import{tokenStore}from'./src/services/apiClient';
     import {guardedReclaimSubmit} from './src/components/CartDrawer';

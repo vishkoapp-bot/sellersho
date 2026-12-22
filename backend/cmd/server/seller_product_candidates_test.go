@@ -190,15 +190,29 @@ func TestSellerProductCandidates(t *testing.T) {
 	}
 	get(url.Values{"q": {prefix + " Speaker"}, "inStockOnly": {"true"}})
 	get(url.Values{"q": {prefix}, "inStockOnly": {"false"}}, active, inactive, ready, low, variant)
+	code, body := request(token, url.Values{"ids": {ready}, "inStockOnly": {"true"}, "includePricing": {"1"}})
+	var priced struct {
+		Products []repository.SellerProductCandidate `json:"products"`
+	}
+	if err := json.Unmarshal([]byte(body), &priced); err != nil || code != http.StatusOK || len(priced.Products) != 1 ||
+		priced.Products[0].Pricing == nil || priced.Products[0].Pricing.ReferenceCost <= 0 || priced.Products[0].Pricing.SuggestedPrice <= 0 {
+		t.Fatalf("expected priced stocked candidate, status=%d body=%s err=%v", code, body, err)
+	}
 	reject(url.Values{"inStockOnly": {"unexpected"}})
 	reject(url.Values{"inStockOnly": {"true", "false"}})
 
 	put := handleStoresBlock(fixture.jwtService, repo, nil, nil, nil, nil)
 	for _, tc := range []struct {
-		id   string
-		want int
-	}{{inactive, http.StatusOK}, {free, http.StatusBadRequest}} {
-		payload, err := json.Marshal(map[string][]string{"productIds": {showcase, tc.id}})
+		id               string
+		requireAvailable bool
+		want             int
+	}{{inactive, false, http.StatusOK}, {free, false, http.StatusBadRequest},
+		{low, true, http.StatusBadRequest}, {variant, true, http.StatusOK}} {
+		fields := map[string][]string{"productIds": {showcase, tc.id}}
+		if tc.requireAvailable {
+			fields["requireAvailableIds"] = []string{tc.id}
+		}
+		payload, err := json.Marshal(fields)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,7 +224,7 @@ func TestSellerProductCandidates(t *testing.T) {
 			t.Fatalf("products PUT with %s: status %d, want %d, body %s", tc.id, rec.Code, tc.want, rec.Body.String())
 		}
 	}
-	get(url.Values{"ids": {inactive + "," + free}})
+	get(url.Values{"ids": {variant + "," + free}})
 }
 
 func TestSellerProductReAddResetsVariantPreferences(t *testing.T) {

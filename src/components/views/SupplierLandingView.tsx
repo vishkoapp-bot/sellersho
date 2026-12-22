@@ -11,6 +11,7 @@ import { ApiError } from '../../services/apiClient';
 import { contractApi, isUsableContract, type ContractRevision } from '../../services/contractApi';
 import { normalizeIranianMobile, isValidIranianMobile } from '../../utils/validators';
 import { prepareSupplierEntry } from '../auth/supplierEntry';
+import { ContractReader } from '../common/ContractReader';
 import { record } from './campaign/acquisition';
 import { campaignMobile } from './campaign/campaignModel';
 import { useVerifiedCapabilities } from '../common/WorkspaceMenu';
@@ -166,7 +167,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
             {!currentUser && !existing && <p>{!contractsPending && !contractAvailable ?
               'فعلاً قرارداد تأییدشده در دسترس نیست. می‌تونی درخواست همکاری بدی.' :
               'برای ثبت‌نام، قرارداد رو بخون و شماره‌ات رو تأیید کن.'}</p>}
-            {!member && <a href="#guide-request" className="partner-link">فرم درخواست همکاری <ArrowLeft size={16} aria-hidden="true"/></a>}
+            {!member && <a href="#guide-request" className="partner-link">دریافت راهنمای همکاری <ArrowLeft size={16} aria-hidden="true"/></a>}
       </div>
       <div className="partner-register">
             {!isSessionReady ? (sessionCheckFailed
@@ -217,7 +218,8 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
                     </details>
                     {contractAvailable && <details ref={contractDetails} className="rounded-lg bg-[var(--shop-soft)] px-3">
                       <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-bold">مطالعهٔ قرارداد تأمین‌کننده، نسخهٔ {toPersianDigits(contract.version)} <ChevronDown size={16} aria-hidden="true" /></summary>
-                      <p tabIndex={0} className="max-h-52 overflow-y-auto pb-4 text-sm leading-7 whitespace-pre-wrap break-words text-[var(--shop-muted)]">{contract.text}</p>
+                      <ContractReader title="قرارداد همکاری تأمین‌کننده" contract={contract} />
+                      <p className="pb-4 text-sm leading-7 whitespace-pre-wrap break-words text-[var(--shop-muted)]">{contract.text}</p>
                     </details>}
                     <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm leading-6">
                       <input type="checkbox" required checked={contractAccepted} disabled={loading || !contractAvailable}

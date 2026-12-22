@@ -3,14 +3,14 @@
  "generated_by": "scripts/release/build_classification.py (MIG-02 step 1). Regenerate: python3 scripts/release/build_classification.py, then python3 scripts/release/generate_classification_md.py.",
  "repo_commit": "92f9cca",
  "counts": {
-  "EXPAND": 120,
+  "EXPAND": 122,
   "BACKFILL": 55,
   "CONTRACT": 63,
   "DESTRUCTIVE": 1,
-  "total": 239
+  "total": 241
  },
  "verdicts": {
-  "compatible": 215,
+  "compatible": 217,
   "tightening": 20,
   "breaking": 4
  },
@@ -6827,6 +6827,60 @@
    "verdict": "compatible",
    "old_binary_write": "Existing payment transaction writes retain their behavior.",
    "notes": "Bale provider charge identities and settlement are durable. Binary rollback retains checkout evidence.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612220001_partner_campaign_draft.up.sql",
+   "class": "EXPAND",
+   "sha256": "bed3b17a61880e2fe60965aa566b5ce8153d05e09ff3e092f46607239bca6c1d",
+   "has_down_sql": true,
+   "tables": [
+    "partner_campaign"
+   ],
+   "operations": [
+    "ADD COLUMN draft_content as nullable object JSONB"
+   ],
+   "runtime_ms_disposable": 18,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='partner_campaign' AND column_name IN ('draft_content') AND is_nullable='YES' AND column_default IS NULL",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Older binaries preserve the new optional columns and can keep writing existing fields.",
+   "notes": "Stores the private, revisioned draft independently of public content. No old content is copied or changed.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612220002_partner_campaign_milestones.up.sql",
+   "class": "EXPAND",
+   "sha256": "0fdaf0711000460bebc89d831044c4a96aa4135ed27acab08077900cfe6ea33a",
+   "has_down_sql": true,
+   "tables": [
+    "partner_campaign_attributions"
+   ],
+   "operations": [
+    "ADD COLUMN first_store_buyable_at and first_store_link_shared_at as nullable timestamps"
+   ],
+   "runtime_ms_disposable": 92,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='partner_campaign_attributions' AND column_name IN ('first_store_buyable_at','first_store_link_shared_at') AND is_nullable='YES' AND column_default IS NULL",
+     "expected": 2
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Older binaries preserve the new optional columns and can keep writing existing fields.",
+   "notes": "New milestones begin with verified activity. Existing attribution and payment records are preserved.",
    "moves_floor": false
   }
  ]

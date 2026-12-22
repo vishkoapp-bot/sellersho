@@ -2,6 +2,7 @@ import React, { useId, useLayoutEffect, useRef } from 'react';
 import { CartItem, Order } from '../../types';
 import type { BackendOrderItemDto } from '../../services/orderApi';
 import { computeOrderBreakdown } from '../../utils/cartPricing';
+import { sellerOrderEarnings, sellerOrderPaymentLabel } from '../../utils/orderPresentation';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { maskName, maskPhone, maskAddress } from '../../utils/privacyMasker';
@@ -40,6 +41,8 @@ export const OrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose, hide
   // derived from the server snapshot only (never from catalog prices).
   // An incoherent snapshot falls back to the single مبلغ فاکتور row.
   const breakdown = computeOrderBreakdown(order);
+  const earnings = hideSensitiveCustomerInfo ? sellerOrderEarnings(order) : undefined;
+  const paymentLabel = sellerOrderPaymentLabel(order);
 
   return (
     <dialog ref={dialogRef} dir="rtl" aria-labelledby={titleId}
@@ -158,11 +161,11 @@ export const OrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose, hide
               </>
             )}
             <div className="flex justify-between"><span>مبلغ فاکتور:</span><strong>{formatPrice(order.payableAmount)} تومان</strong></div>
-            {order.dropshipperProfit > 0 && (
-              <div className="flex justify-between text-emerald-700 font-bold">
-                <span>سود سلر:</span><span>+{formatPrice(order.dropshipperProfit)} ت</span>
-              </div>
-            )}
+            {paymentLabel && <div className="flex justify-between gap-2"><span>وضعیت پرداخت</span><strong>{paymentLabel}</strong></div>}
+            {earnings && <div className={'flex justify-between gap-2 font-bold ' + (earnings.released ? 'text-emerald-800' : 'text-slate-800')}>
+              <span>{earnings.label}</span>
+              <span>{earnings.amount == null ? '—' : formatPrice(earnings.amount) + ' تومان'}</span>
+            </div>}
             {(trackingNumber || order.trackingCode) && <div className="flex flex-wrap items-center justify-between gap-x-3 text-brand-deep pt-1">
               <span>{trackingNumber ? 'شماره مرسوله' : 'کد پیگیری سفارش'}</span>
               <div className="flex min-w-0 items-center gap-1 font-bold">

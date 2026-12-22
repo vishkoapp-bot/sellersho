@@ -9,9 +9,10 @@ import { bannersApi, centralCampaignImage, cleanBannerTitle, isUsableBanner, typ
 import type { Product } from '../types';
 import { followStoreLink } from '../utils/followStoreLink';
 import { pathForView } from '../utils/routing';
+import { productCanBePurchased } from '../utils/productPurchase';
 import { ProductCarouselSection } from './ProductCarouselSection';
 import { ProductGridSection } from './ProductGridSection';
-import { campaignAddress, HeroSlider } from './HeroSlider';
+import { campaignAddress, uniqueCampaignBanners, HeroSlider } from './HeroSlider';
 
 function BannerTiles({ id, position, title, offset, limit, selection, wide }: { id: string; position: 'promo' | 'tile'; title?: string; offset: number; limit?: number; selection?: string[]; wide?: boolean }) {
   const { openCatalogCategory, categories } = useStore();
@@ -26,7 +27,10 @@ function BannerTiles({ id, position, title, offset, limit, selection, wide }: { 
   }, [position]);
 
   const first = selection ? 0 : offset;
-  const selected = orderHomepageItems(banners, selection).slice(first, limit === undefined ? undefined : first + limit);
+  const selected = uniqueCampaignBanners(orderHomepageItems(banners, selection).filter(banner => {
+    const title = cleanBannerTitle(banner.title);
+    return !!banner.imageUrl?.trim() && !!(campaignAddress(banner) || (title && categories.some(category => category.title === title)));
+  })).slice(first, limit === undefined ? undefined : first + limit);
   if (!selected.length) return null;
   return (
     <section id={id} aria-label={title || 'پیشنهادهای خرید'}>
@@ -40,7 +44,7 @@ function BannerTiles({ id, position, title, offset, limit, selection, wide }: { 
           <a key={banner.id} className="central-promo-tile" href={address || pathForView('catalog', { categorySlug })}
             onClick={address ? undefined : event => followStoreLink(event, () => openCatalogCategory(categorySlug))}>
             {banner.imageUrl && <img src={centralCampaignImage(banner.imageUrl)} alt={title ? '' : 'پیشنهاد فروشگاه'} width="640" height="320"
-              loading="lazy" decoding="async" onError={event => { event.currentTarget.hidden = true; }} />}
+              loading="lazy" decoding="async" onError={() => setBanners(items => items.filter(item => item.id !== banner.id))} />}
             {title && <span className="central-promo-caption">
               <span><strong>{title}</strong>{banner.subtitle && <small>{banner.subtitle}</small>}</span>
               <ArrowLeft size={17} aria-hidden="true" />
@@ -54,7 +58,7 @@ function BannerTiles({ id, position, title, offset, limit, selection, wide }: { 
 }
 
 function HomepageProducts({ section, primaryGrid }: { section: HomepageSection; primaryGrid: boolean }) {
-  const { products } = useStore();
+  const { products, catalogFilter, catalogLoading, catalogError } = useStore();
   const config = section.config ?? {};
   const selection = homepageSelection(config.productIds);
   const idsKey = selection === undefined ? undefined : JSON.stringify(selection);
@@ -65,7 +69,9 @@ function HomepageProducts({ section, primaryGrid }: { section: HomepageSection; 
   const [categoryProducts, setCategoryProducts] = useState<Product[] | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const scoped = (!!slug || !!selection?.length) && !isMockMode();
+  const [failedPhotos, setFailedPhotos] = useState<Set<string>>(new Set());
+  const photoKey = (product: Product) => JSON.stringify([product.id, product.image, product.images]);
+  const scoped = (!!slug || !!selection?.length || catalogFilter?.inStockOnly === false) && !isMockMode();
 
   useEffect(() => {
     if (!scoped) return;
@@ -73,7 +79,7 @@ function HomepageProducts({ section, primaryGrid }: { section: HomepageSection; 
     setCategoryProducts(null);
     setError(false);
     const ids: string[] | undefined = idsKey === undefined ? undefined : JSON.parse(idsKey);
-    void catalogApi.getProductsPage({ category: slug, ids, limit: ids?.length ?? limit }, { signal: controller.signal }).then(page => {
+    void catalogApi.getProductsPage({ category: slug, ids, inStockOnly: true, limit: ids?.length ?? limit }, { signal: controller.signal }).then(page => {
       if (!controller.signal.aborted) setCategoryProducts(orderHomepageItems(page.items, ids).map(mapBackendProduct));
     }).catch(() => {
       if (!controller.signal.aborted) setError(true);
@@ -83,12 +89,18 @@ function HomepageProducts({ section, primaryGrid }: { section: HomepageSection; 
 
   const items = scoped ? categoryProducts ?? [] : selection ? orderHomepageItems(products, selection) : slug ? products.filter(product => product.category === slug) : products;
 
+  const curated = items.filter(product => product.title.trim() && (product.image?.trim() || product.images?.some(src => src.trim()))
+    && productCanBePurchased(product) && !failedPhotos.has(photoKey(product)));
+  const loading = scoped ? categoryProducts === null && !error : Boolean(catalogLoading);
+  const failed = scoped ? error : Boolean(catalogError);
+  const rejectPhoto = (product: Product) => setFailedPhotos(previous => new Set([...previous, photoKey(product)]));
+  if (!curated.length && !loading && !failed) return null;
+
   return isGrid ? (
     <ProductGridSection id={primaryGrid ? undefined : section.id} title={title} categorySlug={slug || undefined}
-      limit={limit} previewProducts={slug || selection ? items : undefined}
-      previewLoading={scoped ? categoryProducts === null && !error : undefined}
-      previewError={scoped ? error : undefined} onRetry={scoped ? () => setAttempt(value => value + 1) : undefined} />
-  ) : <ProductCarouselSection id={section.id} title={title || 'پیشنهادها'} categorySlug={slug || undefined} products={items.slice(0, limit)} />;
+      limit={limit} previewProducts={curated} previewLoading={loading} previewError={failed}
+      onImageUnavailable={rejectPhoto} onRetry={scoped ? () => setAttempt(value => value + 1) : undefined} />
+  ) : <ProductCarouselSection id={section.id} title={title || 'پیشنهادها'} categorySlug={slug || undefined} products={curated.slice(0, limit)} onImageUnavailable={rejectPhoto} />;
 }
 
 export const HomeFeedSections: React.FC<{ draftSections?: HomepageSection[] }> = ({ draftSections }) => {

@@ -1,4 +1,5 @@
 import { HelpExplainer } from './common/HelpExplainer';
+import { checkoutPaymentNotice, checkoutPaymentTitle } from './common/helpTexts';
 import React from 'react';
 import { useStore } from '../context/StoreContext';
 import { useToast } from '../context/ToastContext';
@@ -62,11 +63,7 @@ export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClo
           {recovered
             ? 'رسید زیر برای سفارش قبلی شماست. برای ثبت سفارش دیگری، بعد از بررسی این رسید خرید تازه‌ای شروع کنید.'
             : awaitingPayment
-            ? baleAvailable
-              ? 'صورتحساب را در بله پرداخت کنید و وضعیت سفارش را در «سفارش‌های من» ببینید.'
-              : baleAvailable === false
-                ? 'درگاه پرداخت آنلاین فعلاً در دسترس نیست. وضعیت سفارش را در «سفارش‌های من» ببینید.'
-                : 'وضعیت سفارش را در «سفارش‌های من» ببینید.'
+            ? checkoutPaymentNotice(baleAvailable)
             : paymentFailed || stage === 'cancelled'
             ? 'آخرین وضعیت سفارش را در «سفارش‌های من» دنبال کنید.'
             : 'جزئیات و آخرین وضعیت ارسال سفارش را در «سفارش‌های من» ببینید.'}
@@ -126,10 +123,10 @@ export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClo
           <span className="text-slate-600">هزینه ارسال:</span>
           <span className="font-bold text-slate-800">{`${formatPrice(order.shippingCost || 0)} تومان`}</span>
         </div>
-        <div className="flex justify-between items-center text-sm">
-          <span className="text-slate-600">روش پرداخت:</span>
-          <span className="font-bold text-slate-800">پرداخت پس از ثبت سفارش</span>
-        </div>
+        {awaitingPayment && <div className="flex justify-between items-center text-sm">
+          <span className="text-slate-600">روش پرداخت</span>
+          <span className="font-bold text-slate-800">{checkoutPaymentTitle}</span>
+        </div>}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--checkout-soft,#edf2e9)] px-3 py-2.5 text-sm text-[var(--checkout-ink,#172d26)]">
           <span className="font-bold">{paymentConfirmed ? 'مبلغ پرداخت‌شده' : stage === 'cancelled' ? 'مبلغ سفارش' : 'مبلغ قابل پرداخت'}</span>
           <strong className="text-base font-extrabold">{formatPrice(order.payableAmount)} تومان</strong>

@@ -230,6 +230,7 @@ export interface SellerProductCandidate {
   imageUrl: string;
   isActive: boolean;
   inStock?: boolean;
+  pricing?: { referenceCost: number; suggestedPrice: number; estimatedMargin: number };
 }
 
 export interface SellerProductCandidatesResponse {
@@ -242,19 +243,21 @@ export interface SellerProductCandidatesResponse {
 interface SellerProductCandidatesParams {
   storeSlug: string;
   inStockOnly?: boolean;
+  includePricing?: boolean;
   q?: string;
   cursor?: string;
   limit?: number;
   ids?: string[];
 }
 
-export function buildProductCandidatesQuery({ storeSlug, q, cursor, limit, ids, inStockOnly }: SellerProductCandidatesParams): string {
+export function buildProductCandidatesQuery({ storeSlug, q, cursor, limit, ids, inStockOnly, includePricing }: SellerProductCandidatesParams): string {
   const query = new URLSearchParams({ storeSlug });
   if (q !== undefined) query.set('q', q);
   if (cursor !== undefined) query.set('cursor', cursor);
   if (limit !== undefined) query.set('limit', String(limit));
   if (ids?.length) query.set('ids', ids.join(','));
   if (inStockOnly !== undefined) query.set('inStockOnly', String(inStockOnly));
+  if (includePricing) query.set('includePricing', '1');
   return query.toString();
 }
 
@@ -289,6 +292,13 @@ export const storeApi = {
 
   getStoreBySlug: async (slug: string): Promise<Store> => {
     return apiRequest<Store>(`/stores/${encodeURIComponent(slug)}`, { method: 'GET' });
+  },
+
+  getAddressAvailability: async (slug: string, signal: AbortSignal): Promise<boolean> => {
+    const query = new URLSearchParams({ slug });
+    const result = await apiRequest<{ available?: boolean }>('/stores/register/availability?' + query, { auth: true, signal });
+    if (typeof result?.available !== 'boolean') throw new Error('پاسخ بررسی نشانی کامل نیست.');
+    return result.available;
   },
 
   getSellerContract: contractApi.sellerContract,
@@ -400,7 +410,7 @@ export const storeApi = {
   },
 
   saveStoreSettings: async (slug: string, config: Record<string, unknown>): Promise<Store> => apiRequest<Store>(`/stores/${encodeURIComponent(slug)}/settings`, { method: 'PUT', auth: true, body: JSON.stringify(config) }),
-  saveStoreProducts: async (slug: string, productIds: string[]): Promise<Store> => apiRequest<Store>(`/stores/${encodeURIComponent(slug)}/products`, { method: 'PUT', auth: true, body: JSON.stringify({ productIds }) }),
+  saveStoreProducts: async (slug: string, productIds: string[], requireAvailableIds?: string[]): Promise<Store> => apiRequest<Store>(`/stores/${encodeURIComponent(slug)}/products`, { method: 'PUT', auth: true, body: JSON.stringify({ productIds, requireAvailableIds }) }),
   getSellerProductCandidates: async (params: SellerProductCandidatesParams): Promise<SellerProductCandidatesResponse> =>
     apiRequest<SellerProductCandidatesResponse>(`/seller/product-candidates?${buildProductCandidatesQuery(params)}`, { method: 'GET', auth: true }),
   purchaseService: (slug: string, service: string, storeId: string, quote?: import('./sellerMembership').PlanQuote) => financeOperation<SellerServicePurchaseResponse>(

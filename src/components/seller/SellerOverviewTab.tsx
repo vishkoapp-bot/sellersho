@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Award, BarChart3, Check, ChevronDown, ChevronLeft, DollarSign, ExternalLink, Package, ShoppingBag } from 'lucide-react';
+import { Award, BarChart3, Check, ChevronDown, ChevronLeft, DollarSign, Package, ShoppingBag } from 'lucide-react';
 import { storeLogo } from '../storefront/templates/templateContent';
 import { useStore } from '../../context/StoreContext';
 import { storeApi, type SellerReportResponse } from '../../services/storeApi';
 import { isMockMode } from '../../services/apiClient';
 import { isUsableContract } from '../../services/contractApi';
 import { getSellerWorkCounts } from '../../services/panelWorkApi';
-import { countSellerVariantAttention } from '../../services/variantWorkspaceApi';
+import { SellerCatalogStatus, SellerStoreShare, useSellerCatalogStatus } from './SellerCatalogStatus';
 import type { SellerDashboardTab } from '../../utils/routing';
 import { PanelWorkQueue } from '../common/PanelWorkQueue';
 import type { SellerWorkFilter } from './SellerNavigation';
@@ -36,10 +36,9 @@ function SellerShortcut({ tab, onNavigateTab, sectionHref, children, className =
   );
 }
 
-function SellerSetupChecklist({ onNavigateTab, sectionHref }: Pick<Props, 'onNavigateTab' | 'sectionHref'>) {
+function SellerSetupChecklist({ onNavigateTab, sectionHref, publishedCount }: Pick<Props, 'onNavigateTab' | 'sectionHref'> & { publishedCount?: number }) {
   const { currentStore, platformSettings, toPersianDigits } = useStore();
   const [serverSignedVersion, setServerSignedVersion] = useState<number | null>(null);
-  const [serverActiveCount, setServerActiveCount] = useState<number | null>(null);
   useEffect(() => {
     if (!currentStore?.id) return;
     let cancelled = false;
@@ -47,11 +46,6 @@ function SellerSetupChecklist({ onNavigateTab, sectionHref }: Pick<Props, 'onNav
       const mine = owned.find(store => store.id === currentStore.id);
       if (!cancelled && typeof mine?.signedContractVersion === 'number') setServerSignedVersion(mine.signedContractVersion);
     }).catch(() => undefined);
-    if (currentStore.slug) {
-      storeApi.getStoreBySlug(currentStore.slug).then(store => {
-        if (!cancelled && Array.isArray(store.activeProductIds)) setServerActiveCount(store.activeProductIds.length);
-      }).catch(() => undefined);
-    }
     return () => { cancelled = true; };
   }, [currentStore?.id, currentStore?.slug]);
   if (!currentStore) return null;
@@ -59,14 +53,18 @@ function SellerSetupChecklist({ onNavigateTab, sectionHref }: Pick<Props, 'onNav
   const latest = platformSettings.contracts?.sellerContractVersion ?? 0;
   const published = isUsableContract({ version: latest, text: platformSettings.contracts?.sellerContractText });
   const signed = Math.max(serverSignedVersion ?? 0, currentStore.signedContractVersion ?? 0);
+  const hasSelected = !!currentStore.activeProductIds?.length;
   const steps = [
     ...(published ? [{ done: signed >= latest, title: 'قرارداد همکاری را تأیید کن', detail: 'متن قرارداد را در مشخصات فروشگاه ببین.', tab: 'store-setup' as const, action: 'دیدن قرارداد' }] : []),
-    { done: (serverActiveCount ?? currentStore.activeProductIds?.length ?? 0) > 0, title: 'اولین کالا را به ویترین اضافه کن', detail: 'از فهرست کالاها انتخاب کن و «تأیید و ذخیره» را بزن. بعد می‌توانی سود هر کالا را تنظیم کنی.', tab: 'catalog', action: 'انتخاب کالا' },
-    { done: !!currentStore.templateId, title: 'ظاهر فروشگاه را انتخاب کن', detail: 'با یک قالب آماده شروع کن و رنگ و بنر را متناسب با فروشگاهت تنظیم کن.', tab: 'template', action: 'انتخاب قالب' },
-    { done: !!(currentStore.tagline?.trim() && storeLogo(currentStore)), title: 'شعار و لوگوی فروشگاه را اضافه کن', detail: 'شعار را در مشخصات فروشگاه و لوگو را در ظاهر فروشگاه تنظیم کن. هر دو اختیاری‌اند.', tab: currentStore.tagline?.trim() ? 'template' : 'store-setup', action: currentStore.tagline?.trim() ? 'افزودن لوگو' : 'افزودن شعار' },
+    { done: (publishedCount ?? 0) > 0, title: hasSelected ? 'کالاهای قابل خرید ویترین را بررسی کن' : 'اولین کالا را به ویترین اضافه کن',
+      detail: hasSelected && publishedCount !== 0 ? 'موجودی و وضعیت نمایش کالاها را در فهرست فروشگاه بررسی کن.'
+        : 'کالای موجود را انتخاب کن، سودت را بررسی کن و «تأیید و ذخیره» را بزن.', tab: 'catalog', action: 'انتخاب کالا' },
   ] as const;
   const [next, ...remaining] = steps.filter(step => !step.done);
-  if (!next) return <p className="business-overview-complete"><Check aria-hidden="true" className="size-4 shrink-0" /> راه‌اندازی فروشگاه کامل است</p>;
+  if (!next) return <div className="business-overview-complete"><Check aria-hidden="true" className="size-4 shrink-0" />
+    <span>ویترین کالای قابل خرید دارد.</span>
+    {(!currentStore.templateId || !storeLogo(currentStore)) && <SellerShortcut tab="template" onNavigateTab={onNavigateTab} sectionHref={sectionHref}>تنظیم ظاهر ویترین</SellerShortcut>}
+  </div>;
   const completed = steps.length - remaining.length - 1;
 
   return (
@@ -125,23 +123,18 @@ export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }
   const [pending, setPending] = useState<OverviewRead<number>>();
   const [rewardOpen, setRewardOpen] = useState(false);
   const [workAttempt, setWorkAttempt] = useState(0);
-  const [work, setWork] = useState<{ store: string; orders?: number; products?: number; failed?: boolean }>();
+  const [work, setWork] = useState<{ store: string; orders?: number; failed?: boolean }>();
+  const counts = useSellerCatalogStatus(currentStore.id, slug, workAttempt);
   const mockMode = isMockMode();
   useEffect(() => {
     if (mockMode || !slug || !currentStore.id) return;
     const controller = new AbortController();
     const store = currentStore.id;
     setWork(undefined);
-    void Promise.allSettled([
-      getSellerWorkCounts(slug, controller.signal),
-      countSellerVariantAttention(store, controller.signal),
-    ]).then(([orders, variants]) => {
-      if (controller.signal.aborted) return;
-      setWork({ store,
-        orders: orders.status === 'fulfilled' ? orders.value.orderFollowUp : undefined,
-        products: variants.status === 'fulfilled' ? variants.value : undefined,
-        failed: orders.status === 'rejected' || variants.status === 'rejected',
-      });
+    void getSellerWorkCounts(slug, controller.signal).then(result => {
+      if (!controller.signal.aborted) setWork({ store, orders: result.orderFollowUp });
+    }).catch(() => {
+      if (!controller.signal.aborted) setWork({ store, failed: true });
     });
     return () => controller.abort();
   }, [slug, currentStore.id, mockMode, workAttempt]);
@@ -172,8 +165,8 @@ export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }
   const availableValue = overviewValue(balance, slug);
   const pendingValue = overviewValue(pending, slug);
 
-  const setupFirst = !mockMode && activeWork?.orders === 0 && activeWork.products === 0;
-  const checklist = <SellerSetupChecklist key={currentStore.id} onNavigateTab={onNavigateTab} sectionHref={sectionHref} />;
+  const setupFirst = (counts?.published === 0 || !currentStore.activeProductIds?.length) && !activeWork?.orders;
+  const checklist = !mockMode && <SellerSetupChecklist key={currentStore.id} onNavigateTab={onNavigateTab} sectionHref={sectionHref} publishedCount={counts?.published} />;
   return (
     <div className="business-overview">
       <div className="business-overview-lead">
@@ -184,10 +177,11 @@ export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }
           retry={() => setWorkAttempt(value => value + 1)}
           items={[
             { icon: ShoppingBag, label: 'سفارش‌های نیازمند پیگیری', count: activeWork?.orders, urgent: true, href: sectionHref('orders', 'follow-up'), open: () => onNavigateTab('orders', 'follow-up') },
-            { icon: Package, label: 'کالاهای غیرفعال یا ناموجود', count: activeWork?.products, href: sectionHref('catalog', 'attention'), open: () => onNavigateTab('catalog', 'attention') },
           ]}
         />}
         {!setupFirst && checklist}
+        {!mockMode && <SellerCatalogStatus selected={currentStore.activeProductIds?.length ?? 0} counts={counts}
+          onAttention={() => onNavigateTab('catalog', 'attention')} onRetry={() => setWorkAttempt(value => value + 1)} />}
       </div>
 
       <section aria-labelledby="seller-quick-actions" className="business-overview-actions">
@@ -207,13 +201,11 @@ export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }
               <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
             </SellerShortcut>
           </li>
-          {storefrontHref && <li>
-            <a href={storefrontHref} target="_blank" rel="noopener noreferrer" aria-label="مشاهدهٔ ویترین عمومی در زبانهٔ جدید"
-              className={`${linkClass} w-full text-start`}>
-              <span className="min-w-0 flex-1">ویترین عمومی</span>
-              <ExternalLink aria-hidden="true" className="size-4 shrink-0" />
-            </a>
-          </li>}
+          {storefrontHref && <li>{(counts?.published ?? 0) > 0 ? <SellerStoreShare key={storefrontHref} href={storefrontHref} /> :
+            <a className={`${linkClass} w-full`} href={storefrontHref} target="_blank" rel="noopener noreferrer" aria-label="دیدن ویترین عمومی در زبانهٔ جدید">
+              پیش‌نمایش ویترین عمومی
+              <ChevronLeft aria-hidden="true" className="ms-auto size-4 shrink-0" />
+            </a>}</li>}
         </ul>
       </section>
 

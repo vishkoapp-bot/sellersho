@@ -91,6 +91,7 @@ test('real customer components and PDP variant selection keep unit data out of t
       export const useOrders = () => ({ orders, fetchMyOrdersPage });`,
     AuthContext: `export const adminRolesForCapabilities = () => [];
       export const panelsForCapabilities = () => ['customer'];
+      export class AuthRequestSupersededError extends Error {}
       export const useAuth = () => ({ currentUser: { role: 'customer' }, isSessionReady: true });`,
   };
   const bundle = await build({

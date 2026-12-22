@@ -1,5 +1,5 @@
 import { apiRequest } from '../../../services/apiClient';
-import { beginPartnerSignup, newVisit, visitId } from '../../../services/partnerIntent';
+import { beginPartnerSignup, newVisit, partnerAttribution, visitId } from '../../../services/partnerIntent';
 import { campaignTags, campaignVariant, type CampaignPage, type PartnerRole } from './campaignModel';
 
 type Interaction = 'landing_view'|'hero_cta_click'|'secondary_cta_click'|'role_selected'|'how_it_works_viewed'|
@@ -17,7 +17,7 @@ function metadata(role: CampaignPage, ctaLocation?:string) {
   return {
     sessionId:visitId(), page, role, ctaLocation, variant:campaignVariant,
     device:innerWidth < 768 ? 'mobile' : innerWidth < 1100 ? 'tablet' : 'desktop',
-    ...campaignTags(location.search),
+    ...partnerAttribution(campaignTags(location.search)),
   };
 }
 

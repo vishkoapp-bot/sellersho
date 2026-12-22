@@ -173,6 +173,53 @@ func TestPartnerFunnelRequiresAccountRegistrationAndRealPayment(t *testing.T) {
 	f.exec(t, `UPDATE partner_campaign_attributions SET first_product_added_at=now() WHERE user_id=$1`, owner)
 	f.exec(t, `UPDATE order_payment_receipts SET funding_kind='gateway' WHERE payment_id='p1'`)
 	f.check(t, "seller", map[string]int{"store_created": 1, "first_product_added": 1, "first_order_paid": 1})
+	const share = "/api/v1/seller/partner-campaign/shared-store"
+	campaignCall(t, f.mux, f.jwt, "", "POST", share, "", 401)
+	campaignCall(t, f.mux, f.jwt, "supplier", "POST", share, "", 403)
+	shareAsOwner := func(want int) {
+		t.Helper()
+		bearer, err := f.jwt.GenerateToken(owner, "", "", "seller", time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("POST", share, nil)
+		req.Header.Set("Authorization", "Bearer "+bearer)
+		w := httptest.NewRecorder()
+		f.mux.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("sharing store got %d, want %d", w.Code, want)
+		}
+	}
+	shareAsOwner(200)
+	f.check(t, "seller", map[string]int{"first_store_buyable": 0, "first_store_link_shared": 0})
+	f.exec(t, `ALTER TABLE stores ADD COLUMN status text NOT NULL DEFAULT 'active';
+		ALTER TABLE suppliers ADD COLUMN approval_status text NOT NULL DEFAULT 'approved';
+		CREATE TEMP TABLE store_products (store_id text, product_id text);
+		CREATE TEMP TABLE products (id text, title text, stock bigint, supplier_base_cost bigint, supplier_id text, is_active bool, product_type text);
+		CREATE TEMP TABLE product_variants (id text, product_id text, stock bigint, variant_name text, attributes jsonb);
+		CREATE TEMP TABLE store_variant_visibility (store_id text, product_id text, variant_id text, is_visible bool,
+			updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(store_id, product_id, variant_id));
+		INSERT INTO store_products VALUES ('our-shop','fixture-item');
+		INSERT INTO products VALUES ('fixture-item','fixture item',0,1000,NULL,true,'variable');
+		INSERT INTO product_variants VALUES ('fixture-model','fixture-item',0,'مدل سبز','{}');
+		INSERT INTO store_variant_visibility (store_id, product_id, variant_id, is_visible) VALUES ('our-shop','fixture-item','fixture-model',false);`)
+	storeRepo := repository.NewStoreRepository(f.db)
+	visibility := func(visible bool) {
+		t.Helper()
+		if err := storeRepo.SetStoreVariantVisibility(context.Background(), "our-shop", "fixture-item", "fixture-model", visible); err != nil {
+			t.Fatal(err)
+		}
+	}
+	visibility(true)
+	f.check(t, "seller", map[string]int{"first_store_buyable": 0})
+	visibility(false)
+	f.exec(t, `UPDATE product_variants SET stock=2 WHERE id='fixture-model'`)
+	f.check(t, "seller", map[string]int{"first_store_buyable": 0})
+	visibility(true)
+	f.check(t, "seller", map[string]int{"first_store_buyable": 1})
+	shareAsOwner(200)
+	shareAsOwner(200)
+	f.check(t, "seller", map[string]int{"first_store_buyable": 1, "first_store_link_shared": 1})
 	f.session = uuid.NewString()
 	f.start(t, "seller", token)
 	f.check(t, "seller", map[string]int{"store_created": 1, "first_product_added": 1, "first_order_paid": 1})

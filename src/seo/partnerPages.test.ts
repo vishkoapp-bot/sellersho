@@ -81,9 +81,10 @@ test('social previews describe each recruitment path and never rewrite the neutr
     assert.equal(body.match(/<h1\b/g)?.length, 1);
     const heroCopy = body.split('class="partner-copy">')[1].split('<div class="partner-actions">')[0];
     const introduction = heroCopy.split('</h1>')[1].replace(/<[^>]*>/g,' ').trim();
-    assert.ok(introduction.split(/\s+/).length <= 20, 'keep the introductory copy short on mobile');
+    assert.ok(introduction.split(/\s+/).length <= 34, 'keep the introductory copy short on mobile');
     if (path !== 'become-supplier') {
       assert.match(introduction, /سود/);
+      assert.match(introduction, /جذب مشتری با توئه/);
       assert.match(introduction, /تأمین‌کننده یا انبار سلرشو/);
     }
     if (path === 'become-seller') {
@@ -99,9 +100,9 @@ test('social previews describe each recruitment path and never rewrite the neutr
     assert.ok(!body.includes('name="companyName"'), 'no static registration form or stale contract');
     if (path === 'join') {
       assert.match(body, /id="root" data-partner-join/);
-      assert.ok(body.includes('بدون اینکه محصول بخری،'));
+      assert.ok(body.includes('بدون خرید محصول،'));
       assert.ok(body.includes('href="/become-seller#start"'));
-      assert.ok(body.includes('href="/become-supplier#supplier-form"'));
+      assert.ok(body.includes('href="/become-supplier"'));
     } else {
       assert.ok(body.includes('data-partner-entry'));
       assert.ok(body.includes(path === 'become-seller' ? 'href="#start"' : 'href="#supplier-form"'));
@@ -130,7 +131,7 @@ test('social previews describe each recruitment path and never rewrite the neutr
       assert.ok(body.includes('سود ناخالص'));
     } else {
       const headline = body.match(/<h1[^>]*>(.*?)<\/h1>/)?.[1].replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim();
-      assert.equal(headline, 'محصولاتت رو از طریق فروشگاه‌های بیشتری بفروش');
+      assert.equal(headline, 'محصولاتت رو به فروشگاه‌های بیشتری برسون');
       assert.ok(body.includes('شرایط همکاری'));
     }
   }

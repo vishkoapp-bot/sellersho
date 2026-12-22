@@ -663,7 +663,7 @@ func parseCatalogPageFilter(r *http.Request) (catalogpage.Filter, error) {
 			return filter, err
 		}
 		filter.InStockOnly = b
-		filter.VisibleStockOnly = b && q.Get("storefront") == "1"
+		filter.VisibleStockOnly = b
 	}
 	if v := q.Get("min_price"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
@@ -1413,7 +1413,12 @@ func handleProductPriceBounds(w http.ResponseWriter, r *http.Request, ctx contex
 		http.Error(w, `{"error":"catalog store scope unavailable"}`, http.StatusInternalServerError)
 		return
 	}
-	filter := catalogpage.Filter{Category: r.URL.Query().Get("category"), Sort: "featured"}
+	filter, err := parseCatalogPageFilter(r)
+	if err != nil {
+		http.Error(w, `{"error":"invalid catalog filter"}`, http.StatusBadRequest)
+		return
+	}
+	filter.Sort = "featured"
 	scope := catalogpage.Scope{ID: store.ID, OwnerType: store.OwnerType}
 	if scope.OwnerType != "dropshipper" {
 		scope.OwnerType = "central"

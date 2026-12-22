@@ -43,12 +43,15 @@ export interface SellerVariantWorkProduct {
   productId: string;
   title: string;
   needsAttention: boolean;
+  ready?: boolean;
+  issue?: 'inactive' | 'invalid_models' | 'out_of_stock' | 'pricing' | 'supplier_suspended';
   variants: SellerVariantWorkRow[];
 }
 
 interface SellerVariantWorkPage {
   workItems?: SellerVariantWorkProduct[];
   attentionCount?: number;
+  readyCount?: number;
   nextCursor?: string;
 }
 
@@ -74,14 +77,22 @@ export async function loadSellerVariantWorkspace(storeId: string, signal?: Abort
   return result;
 }
 
-export async function countSellerVariantAttention(storeId: string, signal?: AbortSignal): Promise<number> {
-  let total = 0;
+export async function getSellerCatalogCounts(storeId: string, signal?: AbortSignal) {
+  let attention = 0;
+  let ready: number | undefined = 0;
   for await (const page of sellerVariantWorkPages(storeId, 'count', signal)) {
     const count = page.attentionCount;
-    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error('تعداد تنوع‌های نیازمند توجه دریافت نشد.');
-    total += count;
+    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error('تعداد کالاهای نیازمند رسیدگی دریافت نشد.');
+    attention += count;
+    const stocked = page.readyCount;
+    ready = ready !== undefined && typeof stocked === 'number' && Number.isSafeInteger(stocked) && stocked >= 0
+      ? ready + stocked : undefined;
   }
-  return total;
+  return { ready, attention };
+}
+
+export async function countSellerVariantAttention(storeId: string, signal?: AbortSignal): Promise<number> {
+  return (await getSellerCatalogCounts(storeId, signal)).attention;
 }
 
 export async function loadSupplierVariantWorkspace(signal?: AbortSignal): Promise<SupplierVariantWorkRow[]> {

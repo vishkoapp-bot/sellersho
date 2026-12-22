@@ -48,6 +48,8 @@ func TestPartnerGrowthRequiresSuperAdmin(t *testing.T) {
 	campaignCall(t, mux, jwt, "super_admin", "PATCH", adminLeadPath, `{"status":"contacted"}`, 400)
 	campaignCall(t, mux, jwt, "super_admin", "GET", adminLeadPath+"?limit=9999", "", 400)
 	campaignCall(t, mux, jwt, "super_admin", "GET", adminLeadPath+"?status=unknown", "", 400)
+	campaignCall(t, mux, jwt, "super_admin", "GET", adminFunnelPath+"?from=2026-12-30&through=2026-12-20", "", 400)
+	campaignCall(t, mux, jwt, "super_admin", "GET", adminFunnelPath+"?device=unknown", "", 400)
 }
 
 func TestPartnerGrowthRejectsUnsafeInputBeforeStorage(t *testing.T) {
@@ -197,7 +199,7 @@ func TestPartnerFunnelCountsDistinctSessionsPerRole(t *testing.T) {
 	mux, jwt := f.mux, f.jwt
 	visit := func(id, role, page, event string) {
 		t.Helper()
-		campaignCall(t, mux, jwt, "", "POST", eventPath, `{"sessionId":"`+id+`","role":"`+role+`","page":"`+page+`","event":"`+event+`"}`, 200)
+		campaignCall(t, mux, jwt, "", "POST", eventPath, `{"sessionId":"`+id+`","role":"`+role+`","page":"`+page+`","event":"`+event+`","utmSource":"story","utmCampaign":"winter","device":"mobile"}`, 200)
 	}
 	session := uuid.NewString()
 	visit(session, "general", "/join", "landing_view")
@@ -206,19 +208,30 @@ func TestPartnerFunnelCountsDistinctSessionsPerRole(t *testing.T) {
 	visit(session, "seller", "/become-seller", "hero_cta_click")
 	visit(session, "seller", "/become-seller", "campaign_cta_clicked")
 	visit(session, "seller", "/become-seller", "signup_started")
+	visit(uuid.NewString(), "seller", "/become-seller", "signup_started")
 	visit(uuid.NewString(), "supplier", "/become-supplier", "landing_view")
-	w := campaignCall(t, mux, jwt, "super_admin", "GET", adminFunnelPath, "", 200)
-	var data map[string][]struct {
-		Event string
-		Count int
+	read := func(filter string) map[string][]partnerStage {
+		t.Helper()
+		w := campaignCall(t, mux, jwt, "super_admin", "GET", adminFunnelPath+filter, "", 200)
+		var data map[string][]partnerStage
+		if err := json.Unmarshal(w.Body.Bytes(), &data); err != nil || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("invalid funnel result")
+		}
+		return data
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &data); err != nil || w.Header().Get("Cache-Control") != "no-store" {
-		t.Fatal("invalid funnel result")
-	}
-	if len(data["seller"]) != 7 || len(data["supplier"]) != 6 ||
-		data["seller"][0].Count != 1 || data["seller"][1].Count != 1 || data["seller"][2].Count != 1 ||
-		data["supplier"][0].Count != 2 || data["supplier"][1].Count != 0 {
+	data := read("")
+	if data["general"][0].Count != 1 || data["general"][1].Count != 1 ||
+		data["seller"][0].Count != 1 || data["seller"][1].Count != 1 ||
+		data["seller"][2].Count != 2 || data["seller"][2].Previous != 1 || data["seller"][2].Progressed != 1 ||
+		data["supplier"][0].Count != 1 || data["supplier"][1].Count != 0 {
 		t.Fatalf("wrong role/session counts: %+v", data)
+	}
+	filtered := read("?role=seller&device=mobile&source=story&campaign=winter")
+	if filtered["seller"][2].Count != 2 || filtered["supplier"][0].Count != 0 || filtered["general"][0].Count != 0 {
+		t.Fatal("report filters did not isolate the selected segment")
+	}
+	if read("?through=2000-01-01")["seller"][2].Count != 0 || read("?source=search")["seller"][2].Count != 0 {
+		t.Fatal("unmatched date/source returned campaign sessions")
 	}
 }
 

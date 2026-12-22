@@ -193,7 +193,7 @@ export interface CatalogFilter {
 
 export const DEFAULT_CATALOG_FILTER: CatalogFilter = {
   sort: 'featured',
-  inStockOnly: false,
+  inStockOnly: true,
   onlyOriginal: false,
   minPrice: null,
   maxPrice: null,

@@ -4,12 +4,13 @@ import { apiRequest } from '../../../services/apiClient';
 import { journeyModels } from '../../../seo/partnerPages';
 import { record } from './acquisition';
 import { Start, useCampaign } from './CampaignNav';
-import { educationalPrice, publicProducts, readExamplePrice, type PartnerProduct } from './campaignModel';
+import { educationalPrice, educationalSales, publicProducts, readExamplePrice, readExampleQuantity, type PartnerProduct } from './campaignModel';
 import { OFFICIAL_NICHES } from '../../../data/niches';
 import { productDisplayImage } from '../../../utils/productImage';
 
 const fa = new Intl.NumberFormat('fa-IR', {maximumFractionDigits:2});
 const digits = new Intl.NumberFormat('fa-IR',{useGrouping:false});
+const sampleQuantities = [5, 10, 30];
 function price(amount:number|undefined) {
   return amount === undefined ? '—' : <>{fa.format(amount)} <small>تومان</small></>;
 }
@@ -20,13 +21,13 @@ function SampleLamp() {
 }
 
 type Example = { base:number|null; percent:number; onPercent:(p:number) => void; min:number; max:number };
-function Slider({example, preview=false}:{example:Example;preview?:boolean}) {
+function Slider({example, preview=false, disabled=false}:{example:Example;preview?:boolean;disabled?:boolean}) {
   const id = preview ? 'demo-margin' : 'partner-margin';
   const {percent,onPercent,min,max} = example;
   return <div className="margin-control">
     <label htmlFor={id}>درصد سود روی قیمت پایه <output htmlFor={id}>{fa.format(percent)}٪</output></label>
     <input id={id} type="range" min={min} max={max} step={Number.isInteger(min) && Number.isInteger(max) ? 1 : .01}
-      value={percent} disabled={min === max} dir="rtl" aria-valuetext={fa.format(percent)+' درصد'}
+      value={percent} disabled={disabled || min === max} dir="rtl" aria-valuetext={fa.format(percent)+' درصد'}
       onChange={event => onPercent(event.target.valueAsNumber)} />
     <div className="margin-limits" aria-hidden="true"><span>{fa.format(min)}٪</span><span>{fa.format(max)}٪</span></div>
   </div>;
@@ -35,6 +36,7 @@ function Slider({example, preview=false}:{example:Example;preview?:boolean}) {
 export function CampaignPricing({min=5,max=35}:{min?:number;max?:number}) {
   const [value,setValue] = useState('۱٬۰۰۰٬۰۰۰');
   const [percent,setPercent] = useState(20);
+  const [quantityText,setQuantityText] = useState('۱');
   const priceInput = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
   useLayoutEffect(() => { if (editing) priceInput.current?.select(); }, [editing]);
@@ -45,6 +47,14 @@ export function CampaignPricing({min=5,max=35}:{min?:number;max?:number}) {
   const example = {base, percent:Math.min(high,Math.max(percent,low)), min:low, max:high,
     onPercent:(p:number) => { setPercent(p); interacted(); }};
   const estimate = educationalPrice(base,example.percent);
+  const quantity = readExampleQuantity(quantityText);
+  const sales = educationalSales(estimate,quantity);
+  const quantityError = quantity === null ? 'تعداد فروش رو با عدد صحیح بین ۱ تا ۹۹۹٬۹۹۹ بنویس.' :
+    estimate && !sales ? 'جمع فروش برای این مثال خیلی بزرگه. تعداد یا قیمت پایه رو کم کن.' : '';
+  function changeQuantity(text:string) {
+    setQuantityText(text);
+    interacted();
+  }
   const {page} = useCampaign();
   return <>
     {page==='seller' && <Showcase example={example}/>}
@@ -66,16 +76,29 @@ export function CampaignPricing({min=5,max=35}:{min?:number;max?:number}) {
             </div>
           </div>
           <Slider example={example}/>
+          <div className="example-quantity">
+            <label htmlFor="partner-quantity">تعداد فروش نمونه</label>
+            <input id="partner-quantity" dir="ltr" inputMode="numeric" autoComplete="off"
+              value={quantityText} aria-invalid={Boolean(quantityError)} aria-describedby={quantityError ? 'quantity-problem' : undefined}
+              onChange={event=>changeQuantity(event.target.value)} onBlur={()=>{ if (quantity !== null) setQuantityText(digits.format(quantity)); }}/>
+            <div className="example-presets" role="group" aria-label="تعداد فروش پیشنهادی برای مثال">
+              {sampleQuantities.map(count=><button key={count} type="button" aria-pressed={quantity===count}
+                onClick={()=>changeQuantity(digits.format(count))}>{fa.format(count)} فروش</button>)}
+            </div>
+            {quantityError && <p id="quantity-problem" className="quantity-problem" role="alert">{quantityError}</p>}
+          </div>
         </div>
         <div className="example-result">
-          <h3>مثال یک فروش</h3>
+          <h3>نتیجهٔ محاسبه</h3>
           <dl>
-            <div><dt>خرید اولیه موجودی</dt><dd>صفر <small>تومان</small></dd></div>
-            <div><dt>قیمت فروش به مشتری</dt><dd>{price(estimate?.retail)}</dd></div>
-            <div><dt>سود ناخالص</dt><dd id="example-gross" aria-live="polite" aria-atomic="true">{price(estimate?.gross)}</dd></div>
+            <div><dt>قیمت فروش هر واحد</dt><dd id="example-unit-price">{price(estimate?.retail)}</dd></div>
+            <div><dt>سود ناخالص هر فروش</dt><dd id="example-gross">{price(estimate?.gross)}</dd></div>
+            <div><dt>جمع فروش</dt><dd id="example-total-sales">{price(sales?.retail)}</dd></div>
+            <div><dt>سهم نمونهٔ فروشنده</dt><dd id="example-total-gross" aria-live="polite" aria-atomic="true">{price(sales?.gross)}</dd></div>
           </dl>
           <Start role="seller" at="calculator">فروشگاهم رو بسازم</Start>
           {page === 'general' && <a className="example-more" href="#catalog">دیدن کالاها</a>}
+          <a className="example-more" href="#guide-request">راهنمای شروع رو می‌خوام</a>
         </div>
         <div className="price-disclosure">
           <p>این محاسبه یک مثال آموزشی است. تخفیف‌ها، هزینه‌های تبلیغات، مرجوعی و سایر هزینه‌های احتمالی می‌توانند سود خالص را تغییر دهند.</p>
@@ -103,6 +126,7 @@ function Showcase({example}:{example:Example}) {
   const [niche,setNiche] = useState('');
   const [offset,setOffset] = useState(0);
   const [preview,setPreview] = useState<PartnerProduct>();
+  const [sampleLayout,setSampleLayout] = useState<'phone'|'desktop'>('phone');
   const estimate = educationalPrice(example.base,example.percent);
   useEffect(()=>{
     if (!root.current || !('IntersectionObserver' in window)) {setNear(true);return;}
@@ -132,6 +156,8 @@ function Showcase({example}:{example:Example}) {
     if (title) niches.set(id, title);
   }));
   const filtered = products?.filter(p=>!niche || p.nicheIds.includes(niche)) || [];
+  const sampleProduct = preview ?? filtered[0];
+  const loadingExample = !products && !failed;
   const changeNiche = (id:string) => {
     setNiche(id);
     setOffset(0);
@@ -158,14 +184,14 @@ function Showcase({example}:{example:Example}) {
       <>
         <p className="catalog-caption">قیمت واقعی هر کالا رو در پنل ببین.</p>
         {!products ? <div role="status" aria-label="دریافت محصولات قابل عرضه" className="catalog-loading" /> :
-          niches.size > 3 ? <label className="group-select">نیچ محصول
-            <select aria-label="فیلتر بر اساس نیچ" value={niche} onChange={event=>changeNiche(event.target.value)}>
-              <option value="">همهٔ نیچ‌ها</option>
+          niches.size > 3 ? <label className="group-select">حوزهٔ فروش
+            <select aria-label="فیلتر بر اساس حوزهٔ فروش" value={niche} onChange={event=>changeNiche(event.target.value)}>
+              <option value="">همهٔ حوزه‌ها</option>
               {Array.from(niches,([id,title])=><option value={id} key={id}>{title}</option>)}
             </select>
             <span role="status">{fa.format(filtered.length)} کالا</span>
-          </label> : <div className="campaign-filter" role="group" aria-label="فیلتر نیچ محصولات">
-            {Array.from(new Map([['','همهٔ نیچ‌ها'],...niches])).map(([id,title])=>
+          </label> : <div className="campaign-filter" role="group" aria-label="فیلتر حوزهٔ فروش">
+            {Array.from(new Map([['','همهٔ حوزه‌ها'],...niches])).map(([id,title])=>
               <button key={id} type="button" aria-pressed={id===niche} data-niche={id}
                 onClick={()=>changeNiche(id)}>{title}</button>)}
           </div>}
@@ -193,7 +219,7 @@ function Showcase({example}:{example:Example}) {
             <button type="button" onClick={()=>sample(product)} aria-label={'امتحان در ویترین، '+product.title}>
               <Store aria-hidden="true" size={16}/> امتحان در ویترین
             </button>
-            <Start role="seller" at="product" product={product.id}>فروش این کالا<span className="sr-only">، {product.title}</span></Start>
+            <Start role="seller" at="product" product={product}>فروش این کالا<span className="sr-only">، {product.title}</span></Start>
           </article>)}
         </div>
         {!products && <div className="catalog-nav-slot" aria-hidden="true"/>}
@@ -202,21 +228,33 @@ function Showcase({example}:{example:Example}) {
           <span role="status">صفحه {fa.format(offset/4+1)} از {fa.format(Math.ceil(filtered.length/4))}</span>
           <button aria-label="محصولات بعدی" disabled={offset+4>=filtered.length} onClick={()=>{setOffset(n=>n+4);setPreview(undefined);}}><ArrowLeft/></button>
         </div>}
-        {preview && <div ref={previewRef} tabIndex={-1} id="demo-shop">
+      </>}
+    <div id="shop-example" tabIndex={-1} className="campaign-shop-example" aria-busy={loadingExample}>
+      {sampleProduct || loadingExample ? <>
+        <div className="partner-heading">
+          <h2>فروشگاه تو می‌تونه این شکلی باشه</h2>
+          <div className="audience-tabs" role="group" aria-label="اندازهٔ ویترین نمونه">
+            <button type="button" disabled={loadingExample} aria-pressed={sampleLayout==='phone'} onClick={()=>setSampleLayout('phone')}>موبایل</button>
+            <button type="button" disabled={loadingExample} aria-pressed={sampleLayout==='desktop'} onClick={()=>setSampleLayout('desktop')}>دسکتاپ</button>
+          </div>
+        </div>
+        <div ref={previewRef} tabIndex={-1} id="demo-shop" data-layout={sampleLayout}>
           <div className="sample-preview">
-            <ProductImage product={preview} key={preview.id}/>
-            <div><h3>{preview.title}</h3>
+            {sampleProduct ? <ProductImage product={sampleProduct} key={sampleProduct.id}/> : <span aria-hidden="true" className="sample-image-placeholder"/>}
+            <div><h3>{sampleProduct?.title || 'در حال دریافت کالا'}</h3>
               <p aria-live="polite">قیمت نمونه {price(estimate?.retail)}</p></div>
           </div>
           <div>
-            <h3>ویترین تمرینی تو</h3>
+            <h3>فروشگاه نمونه</h3>
             <p>فقط برای تمرین با قیمت پایهٔ نمونه است. چیزی در فروشگاهت ثبت نمی‌شه.</p>
-            <Slider example={example} preview/>
+            <Slider example={example} preview disabled={loadingExample}/>
             {example.base ? <p>سود ناخالص نمونه {price(estimate?.gross)}</p> : <a className="partner-link" href="#profit">قیمت پایه رو اصلاح کن</a>}
-            <Start at="example_shop" role="seller" product={preview.id}>همین محصول رو انتخاب کنم</Start>
+            {sampleProduct ? <Start at="example_shop" role="seller" product={{ ...sampleProduct, samplePercent: example.percent }}>همین محصول رو انتخاب کنم</Start> :
+              <button type="button" className="partner-cta" disabled>همین محصول رو انتخاب کنم<ArrowLeft aria-hidden="true" size={18}/></button>}
           </div>
-        </div>}
-      </>}
+        </div>
+      </> : products?.length === 0 || failed ? <p className="campaign-message">وقتی کالای قابل عرضه برای نمایش باشه، می‌تونی همین‌جا ویترین نمونه رو امتحان کنی.</p> : null}
+    </div>
     {!failed && products?.length !== 0 && <p className="continue-product">بعد از ورود، موجودی دوباره بررسی می‌شه. افزودن کالا با تأیید توئه.</p>}
   </section>;
 }

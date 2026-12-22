@@ -8,6 +8,8 @@ import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
 import { normalizeGeoName, toLatinDigits } from '../ProvinceCityPicker';
 import { useCursorList } from '../common/useCursorList';
+import { sellerOrderEarnings, sellerOrderPaymentLabel } from '../../utils/orderPresentation';
+import type { Order } from '../../types';
 import { Package, Truck, CheckCircle2, Clock, Search, Eye, AlertCircle, XCircle } from 'lucide-react';
 
 const ORDER_FILTERS = [
@@ -39,7 +41,8 @@ export const normalizeOrder = (raw: any): any => {
     trackingNumber: String(raw.trackingNumber ?? raw.tracking_number ?? ''),
     createdAt: raw.createdAt ?? raw.created_at ?? '',
     payableAmount: raw.payableAmount ?? raw.payable_amount ?? raw.totalAmount ?? raw.total_amount ?? 0,
-    dropshipperProfit: raw.dropshipperProfit ?? raw.dropshipper_profit ?? 0,
+    dropshipperProfit: raw.dropshipperProfit ?? raw.dropshipper_profit,
+    profitReleased: raw.profitReleased ?? raw.profit_released,
     paymentStatus: raw.paymentStatus ?? raw.payment_status ?? null,
     disputeReason: raw.disputeReason ?? raw.dispute_reason,
     customerInfo: {
@@ -58,34 +61,21 @@ export const normalizeOrder = (raw: any): any => {
   };
 };
 
-// Live payment badge (index-MERGED.js j3/N3, ~byte 683196-683528):
-// paid "پرداخت شد", pending "در انتظار پرداخت", failed "پرداخت ناموفق",
-// cancelled "پرداخت لغو شد", refund_pending "در انتظار بازپرداخت";
-// unknown status renders its raw value; null renders nothing.
-const PaymentStatusBadge: React.FC<{ status: string | null | undefined }> = ({ status }) => {
-  if (!status) return null;
-  const map: Record<string, { label: string; cls: string; Icon: any }> = {
-    paid: { label: 'پرداخت شد', cls: 'text-emerald-700 bg-emerald-50 border-emerald-200', Icon: CheckCircle2 },
-    pending: { label: 'در انتظار پرداخت', cls: 'text-amber-700 bg-amber-50 border-amber-200', Icon: Clock },
-    failed: { label: 'پرداخت ناموفق', cls: 'text-rose-700 bg-rose-50 border-rose-200', Icon: XCircle },
-    cancelled: { label: 'پرداخت لغو شد', cls: 'text-slate-500 bg-slate-100 border-slate-200', Icon: XCircle },
-    refund_pending: { label: 'در انتظار بازپرداخت', cls: 'text-brand-deep bg-brand-soft border-brand-border', Icon: Clock },
-    refunded: { label: 'بازپرداخت شد', cls: 'text-emerald-700 bg-emerald-50 border-emerald-200', Icon: CheckCircle2 },
-  };
-  const entry = map[status];
-  if (!entry) {
-    return (
-      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border text-slate-500 bg-slate-100 border-slate-200">
-        <Clock className="w-3 h-3" />
-        <span>{status}</span>
-      </span>
-    );
-  }
-  const Icon = entry.Icon;
+const PaymentStatusBadge: React.FC<{ order: Pick<Order, 'status' | 'paymentStatus'> }> = ({ order }) => {
+  const label = sellerOrderPaymentLabel(order);
+  if (!label) return null;
+  const paid = order.paymentStatus === 'paid' || order.paymentStatus === 'refunded';
+  const failed = order.paymentStatus === 'failed';
+  const waiting = order.status !== 'cancelled' && order.paymentStatus === 'pending';
+  const tone = paid ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+    : failed ? 'text-rose-800 bg-rose-50 border-rose-200'
+    : waiting ? 'text-amber-800 bg-amber-50 border-amber-200'
+    : 'text-slate-600 bg-slate-100 border-slate-200';
+  const Icon = paid ? CheckCircle2 : failed ? XCircle : Clock;
   return (
-    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border ${entry.cls}`}>
-      <Icon className="w-3 h-3" />
-      <span>{entry.label}</span>
+    <span className={'flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ' + tone}>
+      <Icon aria-hidden="true" className="size-3" />
+      <span>{label}</span>
     </span>
   );
 };
@@ -265,7 +255,9 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
       )}
       {filteredOrders.length > 0 && (
         <div className="space-y-2.5">
-          {filteredOrders.map((order) => (
+          {filteredOrders.map((order) => {
+            const earnings = sellerOrderEarnings(order);
+            return (
             <article
               key={order.id}
               className="panel-surface space-y-3 p-4 sm:p-5"
@@ -277,7 +269,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
                 </div>
                 <div className="flex flex-wrap items-start gap-1.5">
                   {getStatusBadge(order.status, order.paymentStatus, order.disputeReason)}
-                  <PaymentStatusBadge status={order.paymentStatus} />
+                  <PaymentStatusBadge order={order} />
                 </div>
               </div>
 
@@ -287,8 +279,10 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
                   <dd className="break-words font-bold tabular-nums text-slate-800">{formatPrice(order.payableAmount)} تومان</dd>
                 </div>
                 <div className="min-w-0">
-                  <dt className="text-xs text-slate-600">سود ثبت‌شده هنگام سفارش</dt>
-                  <dd className="break-words font-extrabold tabular-nums text-emerald-700">{formatPrice(order.dropshipperProfit)} تومان</dd>
+                  <dt className="text-xs text-slate-600">{earnings.label}</dt>
+                  <dd className={'break-words font-bold tabular-nums ' + (earnings.released ? 'text-emerald-800' : 'text-slate-800')}>
+                    {earnings.amount == null ? '—' : formatPrice(earnings.amount) + ' تومان'}
+                  </dd>
                 </div>
               </dl>
 
@@ -330,7 +324,8 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
                 )}
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
 

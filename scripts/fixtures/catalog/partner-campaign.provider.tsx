@@ -49,8 +49,9 @@ window.fetch = async (input, options) => {
     if (!new Headers(options?.headers).has('Authorization')) return Response.json({}, {status:403});
     requests.adminReads.push(String(input));
     if (pathname.endsWith('/funnel')) {
-      const stages = (events:string[]) => events.map((event,i)=>({event,count:20-i}));
+      const stages = (events:string[]) => events.map((event,i)=>({event,count:20-i,previous:i?21-i:0,progressed:i?18-i:0}));
       return Response.json({
+        general:stages(['landing_view','role_selected']),
         seller:stages(['landing_view','cta_clicked','signup_started','otp_verified','store_created','first_product_added','first_order_paid']),
         supplier:stages(['landing_view','signup_started','otp_verified','signup_completed','first_product_submitted','first_product_approved']),
       });
@@ -77,9 +78,10 @@ window.fetch = async (input, options) => {
   let state = settings();
   if (options?.method === 'PUT') {
     const body = JSON.parse(String(options.body));
-    if (!admin || !['durationDays,revision','content,durationDays,revision'].includes(Object.keys(body).sort().join(','))) return Response.json({}, { status: 400 });
+    if (!admin || !['durationDays,revision','content,durationDays,revision','draft,durationDays,revision'].includes(Object.keys(body).sort().join(','))) return Response.json({}, { status: 400 });
     if (state.revision !== body.revision) return Response.json({}, { status: 409 });
     state = { ...state, ...body, revision: state.revision + 1 };
+    if (body.content) delete state.draft;
     localStorage.setItem(key, JSON.stringify(state));
   }
   const endsAt = Date.parse('2026-12-18T20:30:00Z') + state.durationDays * 86400000;

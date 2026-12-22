@@ -52,19 +52,22 @@ export function WorkspaceMenu({ capabilities, campaign, current, onNavigate }: M
 
   if (!links.length) return campaign ? <a className="workspace-shortcut" href="/account">حساب من</a> : null;
   if (current && !multiple) return null;
-  const link = ({ id, view, href, icon: Icon, title }: typeof links[number]) => (
+  const link = ({ id, view, href, icon: Icon, title }: typeof links[number]) => {
+    const label = campaign && id === 'seller' ? 'پنل فروشنده' : title;
+    return (
     <a key={id} href={href} className={multiple ? 'workspace-option' : 'workspace-shortcut'}
       aria-current={current === id ? 'page' : undefined}
-      aria-label={title} onClick={event => {
+      aria-label={label} onClick={event => {
         if (menu.current) menu.current.open = false;
         if (onNavigate) followStoreLink(event, () => {
           if (current !== id) onNavigate(view);
         });
       }}>
       <Icon aria-hidden="true" size={17} />
-      <span>{title}</span>
+      <span>{label}</span>
     </a>
-  );
+    );
+  };
   if (!multiple) return link(links[0]);
   return <details className="workspace-picker" ref={menu} onKeyDown={event => {
     if (event.key === 'Escape' && event.currentTarget.open) {

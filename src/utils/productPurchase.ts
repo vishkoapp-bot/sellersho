@@ -182,6 +182,16 @@ export const resolvePurchase = (product: Product, variantId?: string): PurchaseR
   return { product: productForVariant(product, variant), variant, ...limits };
 };
 
+export const productCanBePurchased = (product: Product): boolean => {
+  const choices = product.variants?.length
+    ? activeProductVariants(product).map(variant => variant.id)
+    : [undefined];
+  return choices.some(id => {
+    const purchase = resolvePurchase(product, id);
+    return !!purchase && Number.isFinite(purchase.product.price) && purchase.product.price > 0;
+  });
+};
+
 // B1(b): the PDP stock badge must agree with the buy bar. The badge
 // used to read the raw stock field, so an inactive product with stock
 // 500 showed «۵۰۰ عدد موجود در انبار» while the buy bar (which

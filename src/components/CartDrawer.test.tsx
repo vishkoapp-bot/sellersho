@@ -134,6 +134,7 @@ for (const { loseResponse, baleAvailable } of [
         (window as any).batch8Fixture.addCartProduct(2, 1);
         (window as any).batch8Fixture.openCheckout(15000);
       }, loseResponse, baleAvailable);
+      await waitText(page, baleAvailable ? 'صورتحساب را در بله پرداخت کنید' : 'درگاه پرداخت آنلاین فعلاً در دسترس نیست');
       const submit = 'button[form="checkout-details"]';
       await page.locator(`${submit}:not(:disabled)`).click();
       if (loseResponse) {
@@ -141,6 +142,7 @@ for (const { loseResponse, baleAvailable } of [
       } else {
         await waitText(page, 'سفارش شما ثبت شد');
         if (baleAvailable) {
+          await waitText(page, 'صورتحساب را در بله پرداخت کنید');
           await clickText(page, 'پرداخت با بله');
           await waitText(page, 'پرداخت آزمایشی بله در دسترس نیست');
           assert.equal(await page.evaluate(() => (window as any).baleOrderId), 'unpaid-mobile');

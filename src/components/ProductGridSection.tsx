@@ -15,11 +15,12 @@ interface ProductGridSectionProps {
   previewLoading?: boolean;
   previewError?: boolean;
   onRetry?: () => void;
+  onImageUnavailable?: (product: Product) => void;
 }
 
 export const ProductGridSection: React.FC<ProductGridSectionProps> = ({
   id = 'products-section', title = 'منتخب کالاها', categorySlug, limit = 8,
-  previewProducts, previewLoading, previewError, onRetry,
+  previewProducts, previewLoading, previewError, onRetry, onImageUnavailable,
 }) => {
   const { products, catalogLoading, catalogError, fetchCatalogProducts, openCatalogCategory } = useStore();
   const preview = (previewProducts ?? products).slice(0, limit);
@@ -40,7 +41,7 @@ export const ProductGridSection: React.FC<ProductGridSectionProps> = ({
         </div>
       ) : preview.length ? (
         <div className="central-product-grid">
-          {preview.map(product => <ProductCard key={product.id} product={product} />)}
+          {preview.map(product => <ProductCard key={product.id} product={product} onImageUnavailable={onImageUnavailable ? () => onImageUnavailable(product) : undefined} />)}
         </div>
       ) : (
         <div className="central-empty">

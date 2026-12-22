@@ -61,7 +61,10 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
         <CircleHelp size={18} aria-hidden="true" /><span className="sr-only sm:not-sr-only">«نیچ» یعنی چه؟</span>
       </button>
     </div>
-    <p className="text-sm leading-6 text-slate-600">یک نیچ یا دسته انتخاب کن. انتخابت برای همهٔ فروشگاه‌های حسابت ذخیره می‌شود.</p>
+    <p className="text-sm leading-6 text-slate-600">یک موضوع یا دسته انتخاب کن. انتخابت برای همهٔ فروشگاه‌های حسابت ذخیره می‌شود.</p>
+    {!!limit && selected.length > limit && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm leading-7 text-amber-950">
+      تعداد موضوع‌های ذخیره‌شدهٔ قبلی از ظرفیت فعلی حساب بیشتر است. برای افزودن موضوع تازه، انتخاب‌هایت را در همین بخش مدیریت کن.
+    </p>}
     <p id="seller-niche-help" hidden={!help} className="rounded-xl bg-brand-bg p-3 text-sm leading-6 text-slate-700">
       نیچ موضوع تخصصی فروشگاهت است، مثلاً پاوربانک. هر موضوع با دسته‌های زیرمجموعه‌اش یک جایگاه می‌گیرد. برای دیدن کالاهای یک زیردسته، روی نامش بزن.
       انتخاب موضوع فقط کالاهای فعلی را گروه‌بندی می‌کند. کالاهای جدید را از «افزودن کالا از پلتفرم» بردار.

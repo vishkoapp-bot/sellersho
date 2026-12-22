@@ -1,3 +1,5 @@
+import { apiRequest } from './apiClient';
+
 // Attribution is optional. A campaign intent never grants access or selects an OTP role.
 export type SignupIntent = { sessionId:string; role:'seller'|'supplier' };
 let intent: SignupIntent | undefined;
@@ -22,7 +24,9 @@ export function clearPartnerIntent() {
 }
 
 const sessionKey = 'sellersho:campaign:visit';
+const tagsKey = 'sellersho:campaign:tags';
 let localId: string | undefined;
+let localTags: Record<string,string> | undefined;
 export function newVisit() {
   if (crypto.randomUUID) return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -42,10 +46,31 @@ export function visitId() {
   return localId;
 }
 
+export function partnerAttribution(tags:Record<string,string>) {
+  if (Object.keys(tags).length) {
+    localTags = tags;
+    try { sessionStorage.setItem(tagsKey,JSON.stringify(tags)); } catch { /* use the in-page copy */ }
+  }
+  if (!localTags) {
+    try { localTags = JSON.parse(sessionStorage.getItem(tagsKey) || '{}'); } catch { /* first visit */ }
+  }
+  return localTags ?? {};
+}
+
 // Passwordless login clears only the short OTP intent. A true logout
 // also starts a fresh anonymous journey, including when storage is blocked.
 export function endPartnerVisit() {
   clearPartnerIntent();
   localId = undefined;
-  try { sessionStorage.removeItem(sessionKey); } catch { /* storage unavailable */ }
+  localTags = undefined;
+  try {
+    sessionStorage.removeItem(sessionKey);
+    sessionStorage.removeItem(tagsKey);
+  } catch { /* storage unavailable */ }
+}
+export function recordSellerStoreLinkShared() {
+  if (navigator.doNotTrack === '1' || (navigator as Navigator & {globalPrivacyControl?:boolean}).globalPrivacyControl) return;
+  void apiRequest('/seller/partner-campaign/shared-store', {
+    method:'POST', auth:true, timeout:4500, keepalive:true,
+  }).catch(()=>{ /* Finding customers does not depend on reporting. */ });
 }

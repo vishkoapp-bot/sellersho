@@ -23,9 +23,7 @@ const guide = {
 };
 const intro = { seller:'راهنمای شروع فروش با سلرشو',supplier:'راهنمای عرضهٔ محصول در سلرشو' };
 
-function Delivered({role}:{role:PartnerRole}) {
-  const title = useRef<HTMLHeadingElement>(null);
-  useEffect(()=>{title.current?.focus();},[]);
+function PublicGuide({role}: {role:PartnerRole}) {
   const download = () => {
     const content = [intro[role], ...guide[role].map((item,i)=>'۱۲۳۴۵'[i]+' ـ '+item),
       'https://sellersho.com/become-'+role].join('\r\n\r\n');
@@ -36,14 +34,14 @@ function Delivered({role}:{role:PartnerRole}) {
     link.click();
     setTimeout(()=>URL.revokeObjectURL(url),5000);
   };
-  return <div id="guide-delivered">
-    <h3 ref={title} tabIndex={-1}>درخواستت ثبت شد. {intro[role]}</h3>
+  return <details id="guide-public">
+    <summary className="partner-link">{intro[role]}</summary>
     <ol>{guide[role].map(item=><li key={item}>{item}</li>)}</ol>
     <div className="guide-buttons">
       <button type="button" className="partner-link" onClick={download}><Download aria-hidden="true" size={17}/>دانلود راهنما</button>
       <Start at="guide" role={role}/>
     </div>
-  </div>;
+  </details>;
 }
 
 export function GuideRequest({interactive}:{interactive:boolean}) {
@@ -58,6 +56,8 @@ export function GuideRequest({interactive}:{interactive:boolean}) {
   const [problem,setProblem] = useState<{field?:string;text:string}>();
   const [cooldown,setCooldown] = useState(0);
   const submitting = useRef(false);
+  const confirmation = useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{if (done) confirmation.current?.focus();},[done]);
   useEffect(()=>{
     if (!cooldown) return;
     const timer = window.setTimeout(()=>setCooldown(n => Math.max(0,n-1)),1000);
@@ -99,19 +99,31 @@ export function GuideRequest({interactive}:{interactive:boolean}) {
   });
   return <section id="guide-request" tabIndex={-1} aria-labelledby="guide-title" className="partner-wrap campaign-band guide-request">
     <div>
-      <h2 id="guide-title">{supplier ? 'همکاری با سلرشو' : 'راهنمای شروع فروش'}</h2>
-      <p>{supplier ? 'راهنمای ثبت اولین کالا رو همین‌جا بگیر.' :
-        'راهنمای ساخت فروشگاه رو همین‌جا بخون یا ذخیره کن.'}</p>
-      <p className="guide-note">این درخواست باعث ساخت حساب یا پذیرش قرارداد نمی‌شه.</p>
+      <h2 id="guide-title">{supplier ? 'راهنمای عرضهٔ کالا' : 'راهنمای شروع فروش'}</h2>
+      {page === 'general' && <div className="audience-tabs" role="group" aria-label="نوع راهنما">
+        {(['seller','supplier'] as const).map(key=><button key={key} type="button" aria-pressed={key===role}
+          disabled={!interactive || busy} onClick={()=>{
+            if (role===key) return;
+            setRole(key);
+            setConsent(false);
+            setProblem(undefined);
+            setDone(undefined);
+            record('role_selected',key,'guide');
+          }}>
+          {key==='seller'?'فروش آنلاین':'عرضهٔ کالا'}</button>)}
+      </div>}
+      <p>راهنما رو همین‌جا بخون یا ذخیره کن.</p>
+      <PublicGuide role={role}/>
     </div>
-    {done ? <Delivered role={done}/> : <form method="post" noValidate onSubmit={submit} aria-busy={busy} onFocus={()=>record('lead_form_started',role,'guide')}>
+    {done ? <div id="guide-delivered">
+      <h3 ref={confirmation} tabIndex={-1}>درخواست تماست ثبت شد.</h3>
+      <p>سلرشو می‌تونه برای پیگیری همین درخواست باهات تماس بگیره.</p>
+    </div> : <details id="guide-contact">
+      <summary className="partner-link">درخواست تماس دربارهٔ {supplier ? 'همکاری' : 'شروع فروش'}</summary>
+      <form method="post" noValidate onSubmit={submit} aria-busy={busy} onFocus={()=>record('lead_form_started',role,'guide')}>
+      <p className="guide-note">این درخواست باعث ساخت حساب یا پذیرش قرارداد نمی‌شه.</p>
       <fieldset disabled={!interactive || busy}>
-        <legend className="sr-only">درخواست راهنما</legend>
-        {page === 'general' && <div className="audience-tabs" role="group" aria-label="نوع راهنما">
-          {(['seller','supplier'] as const).map(key=><button key={key} type="button" aria-pressed={key===role}
-            onClick={()=>{if(role!==key){setRole(key);setConsent(false);setProblem(undefined);record('role_selected',key,'guide');}}}>
-            {key==='seller'?'فروش آنلاین':'عرضهٔ کالا'}</button>)}
-        </div>}
+        <legend className="sr-only">درخواست تماس</legend>
         {supplier && <label htmlFor="lead-business">نام برند یا کسب‌وکار
           <input type="text" id="lead-business" name="businessName" autoComplete="organization" required maxLength={100}
             value={company} {...fieldStatus('lead-business')} onChange={e=>{setCompany(e.target.value);setProblem(undefined);}}/>
@@ -125,14 +137,15 @@ export function GuideRequest({interactive}:{interactive:boolean}) {
         <label className="lead-consent">
           <input id="lead-permission" type="checkbox" required checked={consent} {...fieldStatus('lead-permission')}
             onChange={e=>{setConsent(e.target.checked);setProblem(undefined);}}/>
-          موافقم سلرشو برای پیگیری این درخواست و معرفی خدمات مرتبط با من تماس بگیره یا پیامک بفرسته.
+          برای پیگیری همین درخواست، اجازهٔ تماس تلفنی به سلرشو می‌دم.
         </label>
         {problem && <p id="lead-error" role="alert">{problem.text}</p>}
         <button className="partner-cta" type="submit" disabled={busy || cooldown>0}>
           {busy ? 'در حال ارسال…' : cooldown ? 'تلاش دوباره تا '+cooldown.toLocaleString('fa-IR')+' ثانیهٔ دیگر' :
-            supplier ? 'ثبت درخواست همکاری' : 'دریافت راهنمای شروع'}<ArrowLeft aria-hidden="true" size={18}/>
+            'ثبت درخواست تماس'}<ArrowLeft aria-hidden="true" size={18}/>
         </button>
       </fieldset>
-    </form>}
+      </form>
+    </details>}
   </section>;
 }

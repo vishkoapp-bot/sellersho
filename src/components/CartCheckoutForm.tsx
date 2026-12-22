@@ -1,8 +1,10 @@
+import { checkoutPaymentNotice, checkoutPaymentTitle } from './common/helpTexts';
 import React, { useEffect, useState } from 'react';
 import { useStore } from '../context/StoreContext';
 import { MapPin, ReceiptText, UserRound } from 'lucide-react';
 import { isValidIranianMobile, isValidIranianPostalCode } from '../utils/validators';
 import { AddressBook } from './AddressBook';
+import { useBaleAvailability } from './BalePayButton';
 import { ProvinceCityPicker, toLatinDigits } from './ProvinceCityPicker';
 import { addressApi, SavedAddress, stageSelectionForOrder } from '../services/addressApi';
 
@@ -33,6 +35,7 @@ export const CartCheckoutForm: React.FC<CartCheckoutFormProps> = ({
   hideSavedAddressSelector,
 }) => {
   const { customerUser } = useStore();
+  const baleAvailable = useBaleAvailability(true);
   const [addressBook, setAddressBook] = useState<SavedAddress[]>([]);
   // Team 08 (D63): load the saved-address book for logged-in customers.
   // The AddressBook component itself renders nothing when the book is
@@ -214,9 +217,9 @@ export const CartCheckoutForm: React.FC<CartCheckoutFormProps> = ({
       <section aria-labelledby="checkout-payment-title" className="rounded-xl border border-[var(--checkout-line)] bg-[var(--checkout-soft)] p-3.5">
         <h4 id="checkout-payment-title" className="flex items-center gap-2 text-sm font-black text-[var(--checkout-accent)]">
           <ReceiptText className="size-4" aria-hidden="true" />
-          پرداخت پس از ثبت سفارش
+          {checkoutPaymentTitle}
         </h4>
-        <p className="mt-1.5 text-sm leading-7 text-[var(--checkout-muted)]">با زدن «ثبت سفارش» مبلغی کسر نمی‌شود. وضعیت و نحوهٔ پرداخت را از «سفارش‌های من» پیگیری کنید.</p>
+        <p className="mt-1.5 text-sm leading-7 text-[var(--checkout-muted)]">{checkoutPaymentNotice(baleAvailable)}</p>
       </section>
     </div>
   );

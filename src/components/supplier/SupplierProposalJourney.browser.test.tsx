@@ -92,14 +92,30 @@ test('opening an approval notification locates the published product by ID even 
       return { body: { unreadCount: 0 } };
     }
     if (path === '/supplier/products') return { body: [
-      { id: 'old-product', title: productTitle, stock: 3, supplierBaseCost: 10000, isActive: false },
-      { id: 'new-product', title: productTitle, stock: 5, supplierBaseCost: 11000 },
+      { id: 'old-product', title: productTitle, stock: 3, supplierBaseCost: 10000, isActive: false, offerReady: false },
+      { id: 'new-product', title: productTitle, stock: 5, supplierBaseCost: 11000, offerReady: true },
     ] };
     if (path === '/supplier/products/proposals') return { body: [
       { ...proposal, status: 'approved', entity_type: 'proposed_product', product_id: 'new-product', rejection_reason: 'یادداشت تأیید مدیر' },
       { ...proposal, id: 'mutation', status: 'approved', entity_type: 'product_gallery_update' },
+      { ...proposal, id: 'needs-edit', status: 'rejected', rejection_reason: 'اندازه‌ها را کامل کنید.' },
     ] };
   });
+  await page.setViewport({ width: 320, height: 730 });
+  await page.goto(base);
+  const correctionLink = 'section[aria-labelledby="supplier-offer-progress"] a[href$="view=needs-correction"]';
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent?.includes('1'), {}, correctionLink);
+  await page.click(correctionLink);
+  await page.waitForSelector('#proposal-card-needs-edit');
+  assert.equal(await page.$('#proposal-card-proposal-new'), null);
+  assert.match(await page.$eval('#proposal-card-needs-edit', card => card.textContent || ''), /اندازه‌ها را کامل کنید/);
+  await page.goBack();
+  const readyLink = 'section[aria-labelledby="supplier-offer-progress"] a[href$="view=offer-ready"]';
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent?.includes('1'), {}, readyLink);
+  await page.click(readyLink);
+  await page.waitForSelector('article[aria-labelledby="supplier-product-title-new-product"]');
+  assert.equal(await page.$('article[aria-labelledby="supplier-product-title-old-product"]'), null);
+  assert.match(await page.$eval('article[aria-labelledby="supplier-product-title-new-product"]', article => article.textContent || ''), /قابل عرضه/);
   await page.goto(`${base}?section=products&view=propose`);
   await page.waitForSelector('section[aria-label="فرم پیشنهاد کالای جدید"]:not([hidden])');
   await page.click('header button[aria-label^="اعلان‌ها"]');
@@ -242,7 +258,7 @@ test('a first proposal survives a niche retry and draft reload, then returns for
   await clickButton('ارسال اصلاحات برای بازبینی', '[role="dialog"]');
   await page.waitForSelector('[role="dialog"]', { hidden: true });
   assert.deepEqual(corrections, [{ data: { '/description': revised } }]);
-  await page.waitForFunction(() => document.querySelector('#proposal-card-proposal-new')?.textContent?.includes('مدیر هنوز بررسی نکرده'));
+  await page.waitForFunction(() => document.querySelector('#proposal-card-proposal-new')?.textContent?.includes('در انتظار بررسی'));
   await page.waitForFunction(() => new URLSearchParams(location.search).get('view') === 'proposals');
 });
 

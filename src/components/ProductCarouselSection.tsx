@@ -13,13 +13,14 @@ interface ProductCarouselSectionProps {
   categorySlug?: string;
   products: Product[];
   icon?: string;
+  onImageUnavailable?: (product: Product) => void;
 }
 
 export const ProductCarouselSection: React.FC<ProductCarouselSectionProps> = ({
   id,
   title,
   categorySlug,
-  products,
+  products, onImageUnavailable,
 }) => {
   const { openCatalogCategory } = useStore();
 
@@ -34,7 +35,7 @@ export const ProductCarouselSection: React.FC<ProductCarouselSectionProps> = ({
           مشاهده همه <ArrowLeft size={17} aria-hidden="true" />
         </a>
       </div>
-      <ProductCarousel products={products.slice(0, 16)} />
+      <ProductCarousel products={products.slice(0, 16)} onImageUnavailable={onImageUnavailable} />
     </section>
   );
 };

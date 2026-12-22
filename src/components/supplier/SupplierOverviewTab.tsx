@@ -1,19 +1,21 @@
 import { useState, type ReactNode } from 'react';
 import { BarChart3, Boxes, Check, ChevronDown, ChevronLeft, CircleAlert, Clock, PackagePlus, ShoppingBag, Truck, Wallet } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { supplierApi, isSupplierProductActive } from '../../services/supplierApi';
+import { supplierApi, isSupplierProductActive, proposalStatusCounts } from '../../services/supplierApi';
 import { getSupplierWorkCounts } from '../../services/panelWorkApi';
 import { PanelWorkQueue } from '../common/PanelWorkQueue';
 import { useSupplierResource } from './useSupplierResource';
 import { SupplierResourceState } from './SupplierResourceState';
 import { hasProposalDraft } from './supplierProposalDraft';
 
-type Destination = 'ready' | 'overdue' | 'open' | 'awaiting-response' | 'prepare' | 'propose' | 'proposals';
+type Destination = 'ready' | 'overdue' | 'open' | 'awaiting-response' | 'prepare' | 'propose' | 'proposals'
+  | 'pending-review' | 'needs-correction' | 'approved' | 'offer-ready';
 type OverviewNavigation = {
   onNavigateTab: (tab: string, destination?: Destination) => void;
   sectionHref: (tab: string, destination?: Destination) => string;
 };
 type Products = ReturnType<typeof useSupplierResource<Awaited<ReturnType<typeof supplierApi.getProducts>>>>;
+type Proposals = ReturnType<typeof useSupplierResource<Awaited<ReturnType<typeof supplierApi.getProposals>>>>;
 const summaryClass = 'flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg font-bold text-slate-800 focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden';
 const linkClass = 'inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand';
 
@@ -32,10 +34,9 @@ function OverviewLink({ tab, destination, children, className = linkClass, onNav
   );
 }
 
-function GettingStarted({ products, ...navigation }: OverviewNavigation & { products: Products }) {
+function GettingStarted({ products, proposals, ...navigation }: OverviewNavigation & { products: Products; proposals: Proposals }) {
   const { toPersianDigits, supplierSession } = useStore();
   const draft = hasProposalDraft(supplierSession?.supplierId, supplierSession?.token);
-  const proposals = useSupplierResource(supplierApi.getProposals);
   const methods = useSupplierResource(supplierApi.getShippingMethods);
   const warehouseEnabled = methods.data?.some(method => method.method === 'warehouse' && method.status === 'enabled') ?? false;
   const hasActiveProduct = products.data?.some(isSupplierProductActive) ?? false;
@@ -51,8 +52,9 @@ function GettingStarted({ products, ...navigation }: OverviewNavigation & { prod
   }
 
   const hasProposal = (proposals.data?.length ?? 0) > 0;
-  const rejected = proposals.data?.some(proposal => proposal.status === 'rejected');
+  const rejected = proposals.data?.find(proposal => proposal.status === 'rejected');
   const awaitingProposal = proposals.data?.some(proposal => proposal.status === 'pending');
+  const approved = proposals.data?.some(proposal => proposal.status === 'approved');
   const shippingReady = methods.data?.some(method => method.status === 'enabled') ?? false;
   const awaitingShipping = !shippingReady && methods.data?.some(method => method.status === 'requested');
   const hasSentShipment = shipments.data?.some(shipment => !['draft', 'created', 'cancelled'].includes(shipment.status)) ?? false;
@@ -63,13 +65,15 @@ function GettingStarted({ products, ...navigation }: OverviewNavigation & { prod
   }
   if (!hasActiveProduct) {
     if (rejected) {
-      steps.push({ title: 'پیشنهاد ردشده را اصلاح کن', detail: 'دلیل رد را بخوان، اطلاعات را ویرایش کن و دوباره برای بررسی بفرست.',
-        tab: 'products', destination: 'proposals', action: 'دیدن دلیل رد' });
+      steps.push({ title: 'پیشنهاد نیازمند اصلاح را پیگیری کن',
+        detail: rejected.rejection_reason?.trim() || 'بازخورد مدیر را بخوان، اطلاعات را ویرایش کن و دوباره برای بررسی بفرست.',
+        tab: 'products', destination: 'needs-correction', action: 'دیدن بازخورد' });
     } else if (hasProposal) {
       steps.push({ title: awaitingProposal ? 'در انتظار بررسی کالا' : 'نتیجهٔ بررسی کالا را ببین',
-        detail: 'در فهرست پیشنهادها می‌توانی نتیجه و کار بعدی را ببینی.', tab: 'products', destination: 'proposals', action: 'پیگیری پیشنهاد کالا' });
+        detail: 'در فهرست پیشنهادها می‌توانی نتیجه و کار بعدی را ببینی.', tab: 'products',
+        destination: awaitingProposal ? 'pending-review' : approved ? 'approved' : 'proposals', action: 'پیگیری پیشنهاد کالا' });
     } else if (!draft) {
-      steps.push({ title: 'اولین کالایت را پیشنهاد بده', detail: 'عکس، قیمت عمده و ابعاد را آماده کن. اگر موجودی اولیه داری، انبار مبدأ را هم انتخاب کن.',
+      steps.push({ title: 'اولین کالایت را پیشنهاد بده', detail: 'عکس، مدل، قیمت عمده و ابعاد را آماده کن. برای ثبت موجودی اولیه، یک انبار مبدأ فعال لازم است.',
         tab: 'products', destination: 'propose', action: 'پیشنهاد کالا' });
     }
   }
@@ -82,6 +86,14 @@ function GettingStarted({ products, ...navigation }: OverviewNavigation & { prod
     steps.push({ title: 'اولین بار را به انبار بفرست', detail: 'اقلام محموله را انتخاب کن و برای کارتن برچسب بگیر.',
       tab: 'inbound', destination: 'prepare', action: 'آماده‌سازی محموله' });
   }
+  const activeProducts = (products.data ?? []).filter(isSupplierProductActive);
+  if (activeProducts.some(product => product.fulfillmentMethod === 'supplier_direct' && !product.originSupplierWarehouseId)) {
+    steps.push({ title: 'انبار مبدأ ارسال مستقیم را مشخص کن', detail: 'یک انبار فعال ثبت کن و در فهرست کالاها آن را به محصولات ارسال مستقیم وصل کن.',
+      tab: 'my-warehouses', action: 'مدیریت انبارها' });
+  } else if (activeProducts.length > 0 && activeProducts.every(product => product.offerReady === false)) {
+    steps.push({ title: 'کالای تأییدشده را برای عرضه آماده کن', detail: 'موجودی قابل فروش و قیمت مدل‌ها را در کالاهای تأییدشده بررسی کن.',
+      tab: 'products', action: 'بررسی کالاها' });
+  }
   const [next, ...remaining] = steps;
   if (!next) {
     return <p className="business-overview-complete"><Check aria-hidden="true" className="size-4 shrink-0" /> راه‌اندازی حساب کامل است</p>;
@@ -92,7 +104,7 @@ function GettingStarted({ products, ...navigation }: OverviewNavigation & { prod
       <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h2 id="supplier-next-title">{next.title}</h2>
-          <p className="business-overview-next-copy">{next.detail}</p>
+          <p className="business-overview-next-copy break-words">{next.detail}</p>
         </div>
         <OverviewLink {...navigation} {...next} className="business-overview-next-action">
           {next.action}<ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
@@ -116,6 +128,33 @@ function GettingStarted({ products, ...navigation }: OverviewNavigation & { prod
 }
 
 const noShipments = async (): Promise<Awaited<ReturnType<typeof supplierApi.getShipments>>> => [];
+
+function OfferProgress({ products, proposals, ...navigation }: OverviewNavigation & { products: Products; proposals: Proposals }) {
+  const { toPersianDigits } = useStore();
+  const counts = proposalStatusCounts(proposals.data ?? []);
+  const hasOfferData = products.data?.every(product => typeof product.offerReady === 'boolean');
+  const steps = [
+    { destination: 'pending-review', label: 'در انتظار بررسی', count: proposals.data ? counts.pending : undefined },
+    { destination: 'needs-correction', label: 'نیازمند اصلاح', count: proposals.data ? counts.rejected : undefined },
+    { destination: 'approved', label: 'پیشنهاد تأییدشده', count: proposals.data ? counts.approved : undefined },
+    { destination: 'offer-ready', label: 'کالای قابل عرضه', count: hasOfferData ? products.data?.filter(product => product.offerReady).length : undefined },
+  ] as const;
+  return (
+    <section aria-labelledby="supplier-offer-progress">
+      <h2 id="supplier-offer-progress" className="text-base font-extrabold text-slate-900">وضعیت بررسی و عرضهٔ کالا</h2>
+      <ul className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {steps.map(({ destination, label, count }) => (
+          <li key={destination} className="min-w-0">
+            <OverviewLink {...navigation} tab="products" destination={destination} className={`${linkClass} min-h-18 w-full flex-col items-start justify-between rounded-xl border border-brand-border bg-white py-2 xl:flex-row xl:items-center`}>
+              <span className="min-w-0 break-words">{label}</span>
+              {count !== undefined && <strong className={`min-w-7 rounded-md px-1 text-center tabular-nums ${destination === 'needs-correction' && count > 0 ? 'bg-amber-100 text-amber-900' : 'bg-brand-soft'}`}>{toPersianDigits(count)}</strong>}
+            </OverviewLink>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 function OverviewNumbers({ products, ...navigation }: OverviewNavigation & { products: Products }) {
   const { formatPrice, toPersianDigits } = useStore();
@@ -172,6 +211,7 @@ function OverviewNumbers({ products, ...navigation }: OverviewNavigation & { pro
 
 export function SupplierOverviewTab(navigation: OverviewNavigation) {
   const products = useSupplierResource(supplierApi.getProducts);
+  const proposals = useSupplierResource(supplierApi.getProposals);
   const counts = useSupplierResource(getSupplierWorkCounts);
   const [showNumbers, setShowNumbers] = useState(false);
   const workItems = [
@@ -181,7 +221,7 @@ export function SupplierOverviewTab(navigation: OverviewNavigation) {
     { icon: CircleAlert, label: 'مغایرت‌های نیازمند پاسخ', count: counts.data?.discrepancies, tab: 'discrepancies', destination: 'awaiting-response' },
   ] as const;
   const setupFirst = workItems.every(item => item.count === 0);
-  const setup = <GettingStarted key="setup" {...navigation} products={products} />;
+  const setup = <GettingStarted key="setup" {...navigation} products={products} proposals={proposals} />;
   return (
     <div className="business-overview">
       <div className="business-overview-lead">
@@ -191,6 +231,8 @@ export function SupplierOverviewTab(navigation: OverviewNavigation) {
         }))} loading={counts.loading} error={counts.error} retry={counts.reload} />
         {!setupFirst && setup}
       </div>
+
+      <OfferProgress {...navigation} products={products} proposals={proposals} />
 
       <section aria-labelledby="supplier-quick-actions" className="business-overview-actions">
         <h2 id="supplier-quick-actions" className="text-base font-extrabold text-slate-900">کارهای پرکاربرد</h2>

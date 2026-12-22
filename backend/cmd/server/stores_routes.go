@@ -20,6 +20,16 @@ func handleStoresBlock(jwtService *auth.JWTService, storeRepo *repository.StoreR
 			handleStoresList(w, r, ctx, storeRepo)
 			return
 		}
+		if subPath == "register/availability" {
+			if r.Method != http.MethodGet {
+				writeMethodNotAllowed(w)
+				return
+			}
+			RequireRoles(jwtService, "customer", "seller", "supplier", "admin")(func(w http.ResponseWriter, r *http.Request) {
+				handleStoreAddressAvailability(w, r, storeRepo)
+			})(w, r)
+			return
+		}
 		if subPath == "register" {
 			if r.Method == http.MethodPost {
 				RequireRoles(jwtService, "seller", "admin")(func(w http.ResponseWriter, r *http.Request) {
@@ -278,4 +288,19 @@ func handleStoresBlock(jwtService *auth.JWTService, storeRepo *repository.StoreR
 		}
 		json.NewEncoder(w).Encode(team05PublicStoreView(store))
 	}
+}
+
+func handleStoreAddressAvailability(w http.ResponseWriter, r *http.Request, storeRepo *repository.StoreRepository) {
+	w.Header().Set("Cache-Control", "no-store")
+	slug, err := repository.NormalizeStoreSlug(r.URL.Query().Get("slug"))
+	if err != nil {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"code": "invalid_store_slug", "error": "این نشانی قابل استفاده نیست."})
+		return
+	}
+	id, _, err := storeRepo.LookupStoreAddress(r.Context(), slug)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	t01WriteJSON(w, http.StatusOK, map[string]bool{"available": id == ""})
 }

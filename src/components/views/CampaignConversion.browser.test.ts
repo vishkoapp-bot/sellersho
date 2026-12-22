@@ -13,6 +13,8 @@ const visit = batch8Browser({
 test('the first direct click on an offscreen consent checkbox reaches the checkbox', () =>
   visit('/join',390,async page=>{
     const selector = '#guide-request fieldset:enabled #lead-permission';
+    await page.waitForSelector('#guide-contact > summary', { visible:true });
+    await page.click('#guide-contact > summary');
     await page.waitForSelector(selector, { visible:true });
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.$eval(selector, el => (el as HTMLInputElement).checked), false);
@@ -25,6 +27,12 @@ test('mobile guide validates, retries and delivers without signup or leaking for
   visit('/join?launch=lead-retry&utm_source=story&utm_medium=social&utm_campaign=launch&utm_content=۰۹۱۲۳۴۵۶۷۸۹',360,async page=>{
     const field = '#lead-number';
     const submit = '#guide-request button[type=submit]';
+    await page.waitForSelector('#guide-public > summary', { visible:true });
+    await page.click('#guide-public > summary');
+    assert.ok(await page.$('#guide-public[open] button.partner-link'));
+    assert.equal(await page.evaluate(()=>(window as any).partnerTest.leads.length),0);
+    await page.click('#guide-public > summary');
+    await page.click('#guide-contact > summary');
     await fillInput(page,field,'۱۲۳');
     await page.click(submit);
     await page.waitForSelector('#lead-number[aria-invalid=true]');
@@ -36,7 +44,7 @@ test('mobile guide validates, retries and delivers without signup or leaking for
     await page.click(submit);
     await waitText(page,'دوباره تلاش کن');
     await page.click(submit);
-    await page.waitForSelector('#guide-delivered button.partner-link');
+    await page.waitForSelector('#guide-delivered');
     const {events,leads} = await page.evaluate(() => (window as any).partnerTest);
     assert.equal(leads.length,2);
     assert.deepEqual(leads[0],leads[1]);
@@ -78,6 +86,7 @@ for (const flag of ['supplier-contract-invalid','supplier-contract-unavailable']
       assert.equal(await page.$('#supplier-form details p'),null);
       assert.equal(await page.$('#supplier-form input[type=checkbox]:enabled,#supplier-form button[type=submit]:enabled'),null);
       await page.click('#supplier-form a[href="#guide-request"]');
+      await page.click('#guide-contact > summary');
       await fillInput(page,'#lead-business','تولیدی بهار');
       await fillInput(page,'#lead-number','٠٩١٢٣٤٥٦٧٨٩');
       await page.click('#lead-permission');
@@ -97,7 +106,8 @@ for (const flag of ['supplier-contract-invalid','supplier-contract-unavailable']
 test('mobile landing keeps comparison, example pricing and secondary questions available on demand', () =>
   visit('/join?launch=paged-products',360,async page=>{
     await page.waitForSelector('#guide-request fieldset:enabled');
-    assert.equal(await page.$$eval('.partner-questions details:not([hidden])', rows=>rows.length),4);
+    assert.equal(await page.$$eval('.partner-questions details:not([hidden])', rows=>rows.length),5);
+    assert.match(await page.$eval('.partner-questions details:not([hidden]):first-child summary',el=>el.textContent || ''),/خودم باید مشتری پیدا کنم/);
     await page.click('#more-answers');
     await page.waitForFunction(()=>document.activeElement?.matches('#extra-answer summary'));
     assert.equal(await page.$$eval('.partner-questions details:not([hidden])', rows=>rows.length),17);
@@ -134,8 +144,8 @@ test('calculator, filtered catalogue and isolated storefront demo use a shared e
     await page.$eval('#catalog',el=>el.scrollIntoView());
     await page.waitForSelector('#retry-products');
     await page.click('#retry-products');
-    await page.waitForSelector('select[aria-label="فیلتر بر اساس نیچ"]');
-    await page.select('select[aria-label="فیلتر بر اساس نیچ"]', 'niche-audio');
+    await page.waitForSelector('select[aria-label="فیلتر بر اساس حوزهٔ فروش"]');
+    await page.select('select[aria-label="فیلتر بر اساس حوزهٔ فروش"]', 'niche-audio');
     assert.equal((await page.$$('#catalog article')).length,1);
     assert.equal(await page.$eval('#catalog article a',el=>el.getAttribute('href')), '/become-seller?utm_source=story#start');
     await page.click('#catalog article button');
@@ -149,6 +159,27 @@ test('calculator, filtered catalogue and isolated storefront demo use a shared e
     await page.$eval('#catalog article a',a=>a.addEventListener('click',e=>e.preventDefault(),{once:true}));
     await page.click('#catalog article a');
     await page.waitForFunction(()=>sessionStorage.getItem('sellersho:campaign:choice')?.includes('drp32-speaker'));
+  }));
+
+test('the mobile calculator estimates quantity totals with Persian values and rejects invalid quantities', () =>
+  visit('/become-seller',320,async page=>{
+    const quantity = '#partner-quantity';
+    await fillInput(page,'#partner-base','۲۰۰۰۰۰۰');
+    assert.match(await page.$eval('#example-unit-price',el=>el.textContent || ''),/۲٬۴۰۰٬۰۰۰/);
+    assert.match(await page.$eval('#example-gross',el=>el.textContent || ''),/۴۰۰٬۰۰۰/);
+    for (const [button,retail,gross] of [['۵ فروش','۱۲٬۰۰۰٬۰۰۰','۲٬۰۰۰٬۰۰۰'],['۱۰ فروش','۲۴٬۰۰۰٬۰۰۰','۴٬۰۰۰٬۰۰۰'],['۳۰ فروش','۷۲٬۰۰۰٬۰۰۰','۱۲٬۰۰۰٬۰۰۰']]) {
+      await page.click('.example-presets button::-p-text('+button+')');
+      assert.ok((await page.$eval('#example-total-sales',el=>el.textContent || '')).includes(retail));
+      assert.ok((await page.$eval('#example-total-gross',el=>el.textContent || '')).includes(gross));
+    }
+    for (const value of ['۰','۱۲٫۵','۹۹۹۹۹۹۹']) {
+      await fillInput(page,quantity,value);
+      await page.waitForSelector(quantity+'[aria-invalid=true]');
+      assert.equal(await page.$eval('#example-total-sales',el=>el.textContent),'—');
+    }
+    await fillInput(page,quantity,'٥');
+    assert.match(await page.$eval('#example-total-gross',el=>el.textContent || ''),/۲٬۰۰۰٬۰۰۰/);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }));
 
 for (const width of [390,768]) {
@@ -216,11 +247,12 @@ test('panel tour follows device width until an explicit selection and supports k
     assert.ok(await page.$eval('.tour-enlarge',button=>button===document.activeElement));
   }));
 
-test('campaign quota only represents roles with published benefits and a view requires an offer', () =>
+test('only published benefits appear without public weights, and a view requires an offer', () =>
   visit('/join?launch=seller-only',390,async page=>{
-    await page.waitForSelector('.campaign-numbers');
-    const labels = await page.$$eval('.campaign-numbers dt',els=>els.map(el=>el.textContent));
-    assert.deepEqual(labels,['سهمیهٔ فروشنده','تا پایان دوره']);
+    await page.waitForSelector('.campaign-benefits');
+    const labels = await page.$$eval('.campaign-benefits h3',els=>els.map(el=>el.textContent));
+    assert.deepEqual(labels,['برای فروشنده‌ها']);
+    assert.doesNotMatch(await page.$eval('.campaign-progress',el=>el.textContent||''),/سهمیه|۴۹٬۹۶۵|۹٬۸۶۵/);
     await page.$eval('.campaign-progress',el=>el.scrollIntoView({block:'center'}));
     await page.waitForFunction(()=>(window as any).partnerTest.events.some((event:any)=>event.event==='campaign_viewed'));
     const retry = await page.openFixture('/join?launch=retry',390);
@@ -229,7 +261,7 @@ test('campaign quota only represents roles with published benefits and a view re
     await retry.waitForFunction(()=>(window as any).partnerTest.events.length);
     assert.equal(await retry.evaluate(()=>(window as any).partnerTest.events.some((e:any)=>e.event==='campaign_viewed')),false);
     await retry.click('.campaign-progress .campaign-message button');
-    await retry.waitForSelector('.campaign-numbers');
+    await retry.waitForSelector('.campaign-benefits');
     await retry.$eval('.campaign-progress',el=>el.scrollIntoView({block:'center'}));
     await retry.waitForFunction(()=>(window as any).partnerTest.events.filter((e:any)=>e.event==='campaign_viewed').length===1);
     const expired = await page.openFixture('/join?launch=ended',390);
@@ -253,17 +285,20 @@ test('the sticky signup action never covers the product actions on a small scree
   }));
 
 test('the mobile signup bar yields to the visible steps action and its details link', () =>
-  visit('/join',360,async page=>{
+  visit('/join?utm_source=steps',360,async page=>{
     await page.setViewport({width:360,height:740});
     const link = '#guide-seller .steps-end .partner-link';
+    const signup = '#guide-seller .steps-end .partner-cta';
     await page.waitForSelector(link);
     await page.evaluate(()=>document.fonts.ready);
-    await page.$eval('.partner-guide',el=>el.scrollIntoView({behavior:'instant',block:'start'}));
+    assert.equal(await page.$eval(signup,el=>el.getAttribute('href')),'/become-seller?utm_source=steps#start');
+    assert.equal(await page.$eval(link,el=>el.getAttribute('href')),'/become-seller?utm_source=steps');
+    await page.$eval('.steps-end',el=>window.scrollBy(0,el.getBoundingClientRect().bottom-innerHeight+16));
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    assert.ok(await page.$eval(link,el=>{
+    for (const action of [signup,link]) assert.ok(await page.$eval(action,el=>{
       const rect = el.getBoundingClientRect();
       return rect.top>0 && rect.bottom<innerHeight && el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
-    }), 'the details link must receive the tap');
+    }), 'both steps actions must receive taps');
     assert.equal(await page.$('.campaign-fixed'),null);
     await page.$eval(link,el=>el.addEventListener('click', event=>{
       event.preventDefault();
@@ -304,18 +339,18 @@ test('a FAQ question near the viewport edge stays tappable above the mobile navi
 
 test('menu, keyboard, mobile sticky CTA and FAQ support both audiences', () =>
   visit('/join?launch=no-offer',320,async page=>{
-    const menu = '.campaign-menu-toggle';
+    const menu = 'button.campaign-menu-toggle';
     await page.waitForSelector(menu);
     await page.click(menu);
     await page.waitForSelector('#partner-nav a[href="#profit"]',{visible:true});
     await page.keyboard.press('Escape');
     assert.ok(await page.$eval(menu,el=>el===document.activeElement));
     assert.equal(await page.$('.campaign-fixed'),null);
-    await page.$eval('#profit',el=>el.scrollIntoView());
-    // The inline calculator action is visible at 760px. Only the shorter
-    // window needs a floating shortcut, without covering the slider.
+    await page.evaluate(()=>document.fonts.ready);
+    await page.$eval('#profit .example-result .partner-cta',el=>el.scrollIntoView({behavior:'instant',block:'center'}));
     await page.waitForSelector('.campaign-fixed',{hidden:true});
     await page.setViewport({width:320,height:568});
+    await page.$eval('#profit',el=>el.scrollIntoView({behavior:'instant',block:'start'}));
     await page.waitForSelector('.campaign-fixed a',{visible:true});
     assert.ok(await page.$eval('#profit input[type=range]',el=>{
       const rect=el.getBoundingClientRect();

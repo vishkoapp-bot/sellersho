@@ -239,3 +239,45 @@ func TestStoreRegistrationRecordsTheCurrentAcceptedContract(t *testing.T) {
 		}
 	})
 }
+
+func TestStoreAddressAvailabilityUsesCurrentAndHistoricalAddresses(t *testing.T) {
+	db := setupTestPostgresDB(t)
+	defer db.Close()
+	repo := repository.NewStoreRepository(db)
+	ctx := context.Background()
+	suffix := uuid.NewString()[:8]
+	current, historical, free := "current-"+suffix, "previous-"+suffix, "unused-"+suffix
+	store := domain.Store{ID: uuid.NewString(), Name: "Availability test", Slug: current, OwnerType: "dropshipper"}
+	if err := repo.CreateStore(ctx, store); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := db.ExecContext(ctx, "DELETE FROM stores WHERE id=$1", store.ID); err != nil {
+			t.Error(err)
+		}
+	}()
+	if _, err := db.ExecContext(ctx, "INSERT INTO store_addresses (slug, store_id) VALUES ($1, $2)", historical, store.ID); err != nil {
+		t.Fatal(err)
+	}
+	for slug, want := range map[string]bool{strings.ToUpper(current): false, historical: false, free: true} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/stores/register/availability?slug="+slug, nil)
+		response := httptest.NewRecorder()
+		handleStoreAddressAvailability(response, req, repo)
+		var data struct{ Available *bool }
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &data) != nil ||
+			data.Available == nil || *data.Available != want || response.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("addr %q: expected availability %v, got %d %s", slug, want, response.Code, response.Body)
+		}
+	}
+}
+
+func TestStoreAddressAvailabilityRejectsReservedSlugBeforeLookup(t *testing.T) {
+	for _, slug := range []string{"register", "mine", "central", "two--words", ""} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/stores/register/availability?slug="+slug, nil)
+		response := httptest.NewRecorder()
+		handleStoreAddressAvailability(response, req, nil)
+		if response.Code != http.StatusBadRequest || !json.Valid(response.Body.Bytes()) {
+			t.Fatalf("addr %q: expected JSON 400, got %d %s", slug, response.Code, response.Body)
+		}
+	}
+}

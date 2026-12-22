@@ -2,7 +2,7 @@ import { SupplierSectionHeading } from './SupplierSectionHeading';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
-import { supplierApi, isSupplierProductActive, SupplierProductDto, SupplierPriceIncreaseDto, WarrantyPropertyDto } from '../../services/supplierApi';
+import { supplierApi, isSupplierProductActive, proposalStatusCounts, SupplierProductDto, SupplierPriceIncreaseDto, SupplierProposalStatus, WarrantyPropertyDto } from '../../services/supplierApi';
 import { useSupplierResource } from './useSupplierResource';
 import { SupplierEmptyState, SupplierResourceState } from './SupplierResourceState';
 import { Package, Plus, CheckCircle2, Clock, ShieldCheck, Edit3, XCircle, AlertCircle, Save, Upload, Trash2, Star, Layers, Image as ImageIcon } from 'lucide-react';
@@ -44,15 +44,6 @@ export const resolveProposalFocus = (
   const target = proposals.find((prop) => String(prop.id) === String(focusProposalId));
   return { kind: 'focus', focusId: focusProposalId, targetId: target ? String(target.id) : null };
 };
-
-// G6: status counts for the proposals tab label. The list is an
-// all-status history; only `pending` is "awaiting review".
-export const proposalStatusCounts = (offers: { status: string }[]) => ({
-  total: offers.length,
-  pending: offers.filter((prop) => prop.status === 'pending').length,
-  approved: offers.filter((prop) => prop.status === 'approved').length,
-  rejected: offers.filter((prop) => prop.status === 'rejected').length,
-});
 
 // E1: row status label — an inactive row is «غیرفعال», never «تأییدشده».
 // The header count and this badge share isSupplierProductActive, so the
@@ -108,11 +99,13 @@ export const SupplierProductsTab: React.FC<{
   onPrepareShipment?: (productId: string) => void;
   openProposal?: boolean;
   showProposals?: boolean;
+  initialProposalFilter?: SupplierProposalStatus;
+  initialOfferFilter?: boolean;
   onProposalSubmitted?: () => void;
   onOpenWarehouses?: () => void;
   focusProductId?: string;
   onOpenProduct?: (productId: string) => void;
-}> = ({ focusProposalId, onFocusConsumed, onPrepareShipment, openProposal, showProposals, onProposalSubmitted, onOpenWarehouses, focusProductId, onOpenProduct }) => {
+}> = ({ focusProposalId, onFocusConsumed, onPrepareShipment, openProposal, showProposals, initialProposalFilter, initialOfferFilter, onProposalSubmitted, onOpenWarehouses, focusProductId, onOpenProduct }) => {
   const {
     supplierSession,
     formatPrice,
@@ -124,6 +117,8 @@ export const SupplierProductsTab: React.FC<{
   const [saving, setSaving] = useState(false);
   const [showAddForm, setShowAddForm] = useState(!!openProposal);
   const [productQuery, setProductQuery] = useState('');
+  const [offerOnly, setOfferOnly] = useState(!!initialOfferFilter);
+  const [proposalFilter, setProposalFilter] = useState<SupplierProposalStatus | 'all'>(initialProposalFilter ?? 'all');
   const focusedProductRef = useRef<HTMLElement>(null);
   const proposalFormRef = useRef<HTMLElement>(null);
   const proposalToggleRef = useRef<HTMLButtonElement>(null);
@@ -204,7 +199,9 @@ export const SupplierProductsTab: React.FC<{
     return () => window.cancelAnimationFrame(frame);
   }, [focusProductId, productAvailable, productsResource.loading, subTab, showAddForm]);
   const query = normalizePersianText(productQuery.trim().toLowerCase());
-  const visibleProducts = query ? supplierProducts.filter(product => [product.title, product.brand, product.slug].some(value => value && normalizePersianText(value.toLowerCase()).includes(query))) : supplierProducts;
+  const visibleProducts = supplierProducts.filter(product =>
+    (!offerOnly || product.offerReady === true) && (!query || [product.title, product.brand, product.slug]
+      .some(value => value && normalizePersianText(value.toLowerCase()).includes(query))));
   // E1: the header counts ACTIVE products only (same predicate as Overview).
   const activeSupplierProducts = supplierProducts.filter(isSupplierProductActive);
   const inactiveSupplierProductsCount = supplierProducts.length - activeSupplierProducts.length;
@@ -217,6 +214,7 @@ export const SupplierProductsTab: React.FC<{
   // and resubmit actions), so labelling its length as "awaiting
   // review" overstated the queue (46 vs the 3 actually pending).
   const proposalCounts = proposalStatusCounts(supplierProposedOffers);
+  const visibleProposals = proposalFilter === 'all' ? supplierProposedOffers : supplierProposedOffers.filter(proposal => proposal.status === proposalFilter);
   useEffect(() => {
     const outcome = resolveProposalFocus(focusProposalId, supplierProposedOffers, handledFocusRef.current, proposalsResource.loading);
     if (outcome.kind === 'reset') { handledFocusRef.current = null; return; }
@@ -224,6 +222,7 @@ export const SupplierProductsTab: React.FC<{
     handledFocusRef.current = outcome.focusId;
     setShowAddForm(false);
     setSubTab('proposed_offers');
+    setProposalFilter('all');
     if (outcome.targetId !== null) {
       const targetId = outcome.targetId;
       // Let the proposed_offers list render before scrolling/opening.
@@ -314,6 +313,9 @@ export const SupplierProductsTab: React.FC<{
               <label className="block text-sm font-bold text-[#261b41]">جستجوی کالاها
                 <input type="search" value={productQuery} onChange={event => setProductQuery(event.target.value)} placeholder="نام یا برند کالا" className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm font-normal focus-visible:ring-2 focus-visible:ring-brand sm:max-w-md" />
               </label>
+              {supplierProducts.some(product => product.offerReady !== undefined) && <label className="mt-1 inline-flex min-h-11 items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" checked={offerOnly} onChange={event => setOfferOnly(event.target.checked)} className="size-4 accent-brand-deep" /> فقط کالاهای قابل عرضه
+              </label>}
             </div>
           )}
           <SupplierVariantWorkspace session={supplierSession} onChanged={() => {
@@ -352,9 +354,9 @@ export const SupplierProductsTab: React.FC<{
             </details>
           )}
           {!productsResource.loading && !productsResource.error && !showAddForm && supplierProducts.length === 0 && <SupplierEmptyState icon={<Package />} title="هنوز کالای تأییدشده‌ای نداری." description="کالا را پیشنهاد بده و نتیجهٔ بررسی را در بخش «پیشنهادهای کالا» پیگیری کن." />}
-          {query && supplierProducts.length > 0 && visibleProducts.length === 0 && (
-            <SupplierEmptyState icon={<Package />} title="کالایی با این نام یا برند پیدا نشد."
-              action={<button type="button" onClick={() => setProductQuery('')} className="min-h-11 rounded-xl bg-brand-soft px-4 text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">پاک کردن جستجو</button>} />
+          {(query || offerOnly) && supplierProducts.length > 0 && visibleProducts.length === 0 && (
+            <SupplierEmptyState icon={<Package />} title={offerOnly ? 'کالای قابل عرضه‌ای با این فیلتر پیدا نشد.' : 'کالایی با این نام یا برند پیدا نشد.'}
+              action={<button type="button" onClick={() => { setProductQuery(''); setOfferOnly(false); }} className="min-h-11 rounded-xl bg-brand-soft px-4 text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">{offerOnly ? 'دیدن همهٔ کالاها' : 'پاک کردن جستجو'}</button>} />
           )}
           {visibleProducts.map((product) => {
             const effectiveCost = product.supplierBaseCost;
@@ -389,7 +391,7 @@ export const SupplierProductsTab: React.FC<{
                       <h3 id={`supplier-product-title-${product.id}`} className="min-w-0 break-words text-base font-extrabold text-[#261b41]">
                         {product.title}
                       </h3>
-                      <span className="flex items-center gap-1 shrink-0">
+                      <span className="flex max-w-full flex-wrap items-center gap-1">
                         {pendingPriceProductIds.has(product.id) && (
                           <span className="text-[9px] bg-amber-50 text-amber-700 font-bold px-1.5 py-0.2 rounded-full border border-amber-200">
                             در حال بررسی
@@ -398,6 +400,11 @@ export const SupplierProductsTab: React.FC<{
                         <span className={productActive ? "text-[9px] bg-emerald-50 text-emerald-700 font-bold px-1.5 py-0.2 rounded-full border border-emerald-200" : "text-[9px] bg-slate-100 text-slate-500 font-bold px-1.5 py-0.2 rounded-full border border-slate-200"}>
                           {supplierProductStatusLabel(product)}
                         </span>
+                        {productActive && product.offerReady !== undefined && (
+                          <span className={`rounded-full border px-1.5 py-0.5 text-xs font-bold ${product.offerReady ? 'border-brand-border bg-brand-soft text-brand-deep' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+                            {product.offerReady ? 'قابل عرضه' : 'در انتظار آمادگی عرضه'}
+                          </span>
+                        )}
                       </span>
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs leading-5 text-slate-600">
@@ -601,43 +608,53 @@ export const SupplierProductsTab: React.FC<{
       {subTab === 'proposed_offers' && (
         <div className="space-y-2.5">
           <SupplierResourceState loading={proposalsResource.loading} error={proposalsResource.error} retry={proposalsResource.reload} />
-          {rejectedProposals.length > 0 && (
+          {supplierProposedOffers.length > 0 && <label className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-slate-800">
+            وضعیت پیشنهادها
+            <select value={proposalFilter} onChange={event => setProposalFilter(event.target.value as SupplierProposalStatus | 'all')}
+              className="min-h-11 max-w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-normal focus-visible:ring-2 focus-visible:ring-brand">
+              <option value="all">همهٔ پیشنهادها</option><option value="pending">در انتظار بررسی</option>
+              <option value="rejected">نیازمند اصلاح</option><option value="approved">تأییدشده</option>
+            </select>
+          </label>}
+          {rejectedProposals.length > 0 && (proposalFilter === 'all' || proposalFilter === 'rejected') && (
             <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3 flex items-center justify-between gap-2 text-xs">
               <p className="text-rose-800 font-bold leading-5">{toPersianDigits(rejectedProposals.length)} پیشنهاد رد شده — علت را بخوانید، ویرایش کنید و دوباره بفرستید.</p>
-              <button type="button" onClick={() => scrollToProposal(String(rejectedProposals[0].id))} className="shrink-0 min-h-[36px] px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition">مشاهده اولین ردشده</button>
+              <button type="button" onClick={() => scrollToProposal(String(rejectedProposals[0].id))} className="min-h-11 rounded-xl bg-rose-700 px-3 text-xs font-bold text-white hover:bg-rose-800">مشاهده اولین ردشده</button>
             </div>
           )}
           {!proposalsResource.loading && !proposalsResource.error && (supplierProposedOffers.length === 0 ? (
             !showAddForm && <SupplierEmptyState icon={<Package />} title="هنوز پیشنهادی نفرستاده‌ای." description="با «پیشنهاد کالای جدید» شروع کن. وضعیت پیشنهادها و نتیجهٔ بررسی اینجا نمایش داده می‌شود." />
+          ) : visibleProposals.length === 0 ? (
+            <SupplierEmptyState icon={<Package />} title="پیشنهادی با این وضعیت پیدا نشد." description="وضعیت دیگری را انتخاب کن یا همهٔ پیشنهادها را ببین." />
           ) : (
-            supplierProposedOffers.map((prop) => (
+            visibleProposals.map((prop) => (
               <div key={prop.id} id={`proposal-card-${prop.id}`} className={`bg-white rounded-2xl p-3 border border-slate-200/90 shadow-2xs space-y-2 text-xs transition-shadow ${highlightedProposalId === String(prop.id) ? 'ring-2 ring-rose-400 border-rose-300' : ''}`}>
-                <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                  <div>
-                    <span className="font-bold text-slate-900">{prop.title}</span>
-                    <span className="text-[10px] text-slate-400 block mt-0.5 font-mono">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+                  <div className="min-w-0">
+                    <span className="break-words font-bold text-slate-900">{prop.title}</span>
+                    <span className="mt-0.5 block break-all font-mono text-xs text-slate-600">
                       {prop.id} • بارکد: {prop.barcode}
                     </span>
                   </div>
                   {prop.status === 'approved' ? (
                     <span className="text-[10px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
                       <CheckCircle2 className="w-3 h-3 text-emerald-600"  strokeWidth={1.5}/>
-                      <span>تأیید شد</span>
+                      <span>تأییدشده</span>
                     </span>
                   ) : prop.status === 'rejected' ? (
                     <span className="text-[10px] bg-rose-50 text-rose-700 font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
                       <XCircle className="w-3 h-3 text-rose-600"  strokeWidth={1.5}/>
-                      <span>مدیر رد کرده</span>
+                      <span>نیازمند اصلاح</span>
                     </span>
                   ) : (
                     <span className="text-[10px] bg-amber-50 text-amber-700 font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
                       <Clock className="w-3 h-3 text-amber-600"  strokeWidth={1.5}/>
-                      <span>مدیر هنوز بررسی نکرده</span>
+                      <span>{prop.status === 'pending' ? 'در انتظار بررسی' : 'وضعیت نامشخص'}</span>
                     </span>
                   )}
                 </div>
 
-                <div className="flex justify-between text-[11px] text-slate-600">
+                <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-600">
                     <span>قیمت عمده‌ای که گفتی: <strong>{formatPrice(prop.supplierBaseCost || 0)} تومان</strong></span>
                     <span>تاریخ: {new Date(prop.created_at).toLocaleDateString('fa-IR')}</span>
                 </div>

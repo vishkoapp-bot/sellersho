@@ -19,7 +19,7 @@ export function AdminPartnerCampaignTab() {
   const [settings, setSettings] = useState<LaunchSettings>();
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState<'duration'|'content'|false>(false);
+  const [saved, setSaved] = useState<'duration'|'content'|'draft'|false>(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
@@ -44,20 +44,18 @@ export function AdminPartnerCampaignTab() {
       const updated = await launchSettings(controller.signal, edit);
       if (controller.signal.aborted) return;
       setSettings(updated);
-      // A retry after a failed request can legitimately return the same
-      // revision. Discard stale form state only after a successful read.
       setContentSync(current => current + 1);
-      setValue(String(updated.durationDays));
-      setSaved(edit?.content ? 'content' : edit ? 'duration' : false);
       setEditing(false);
+      setValue(String(updated.durationDays));
+      setSaved(edit?.content ? 'content' : edit?.draft ? 'draft' : edit ? 'duration' : false);
     } catch (cause) {
       if (controller.signal.aborted) return;
-      if (edit?.content && cause instanceof ApiError && cause.status === 400) {
+      if ((edit?.content || edit?.draft) && cause instanceof ApiError && cause.status === 400) {
         setRejected(true);
         return;
       }
       setError(cause instanceof ApiError && cause.status === 409
-        ? (edit?.content ? 'تنظیمات کمپین تغییر کرده است. متن خود را کپی کنید و آخرین تنظیمات را دریافت کنید.' :
+        ? (edit?.content || edit?.draft ? 'محتوای کمپین را شخص دیگری تغییر داده است. برای ادامه، آخرین نسخه را دریافت کنید.' :
           'مدت کمپین را شخص دیگری تغییر داده است. آخرین تنظیمات را دریافت کنید.')
         : edit ? 'ذخیرهٔ تغییر تأیید نشد. پیش از تلاش دوباره آخرین تنظیمات را بگیرید.' : 'دریافت اطلاعات کمپین ممکن نشد.');
     } finally {
@@ -84,12 +82,15 @@ export function AdminPartnerCampaignTab() {
   }
 
   const retry = error && <div role="alert" className="space-y-2 text-sm text-rose-800">{error}
-    <button type="button" onClick={() => void sync()} className="block min-h-11 font-bold underline underline-offset-4">دریافت آخرین تنظیمات</button>
+    {editing && <p>پس از دریافت موفق نسخهٔ تازه، ویرایش ذخیره‌نشده و تأیید انتشار پاک می‌شوند.</p>}
+    <button type="button" onClick={() => void sync()} className="block min-h-11 font-bold underline underline-offset-4">
+      {editing ? 'کنار گذاشتن تغییرات و دریافت آخرین نسخه' : 'دریافت آخرین تنظیمات'}
+    </button>
   </div>;
 
   return <section className="mx-auto max-w-3xl space-y-4 pb-6" aria-labelledby="launch-title">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-base font-bold" id="launch-title">جذب دراپ‌شیپر و تأمین‌کننده</h2>
+      <h2 className="text-base font-bold" id="launch-title">جذب فروشنده و تأمین‌کننده</h2>
       <a href="/join" target="_blank" rel="noopener" className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-brand-deep underline underline-offset-4">
         مشاهدهٔ صفحهٔ کمپین <ArrowUpLeft size={16} aria-hidden="true" />
       </a>
@@ -111,7 +112,7 @@ export function AdminPartnerCampaignTab() {
       {editing && <p role="status" className="text-sm text-amber-900">برای تغییر زمان، ابتدا ویرایش «متن و مزایا» را ذخیره یا لغو کنید.</p>}
       <form className="space-y-4 rounded-xl border border-brand-border bg-white p-4 sm:p-6" onSubmit={submit} aria-busy={busy}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border pb-4">
-          <h3 className="font-bold">{settings.daysRemaining ? toPersianDigits(settings.daysRemaining) + ' روز تا پایان کمپین' : 'کمپین پایان یافته است'}</h3>
+          <h3 className="font-bold">{settings.sellerState==='upcoming'?'کمپین هنوز شروع نشده است':settings.daysRemaining ? toPersianDigits(settings.daysRemaining) + ' روز تا پایان کمپین' : 'کمپین پایان یافته است'}</h3>
           <p className="text-sm text-slate-600">شروع در {new Date(settings.startedAt).toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', day: 'numeric', month: 'long', year: 'numeric' })}</p>
         </div>
         <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto]">
@@ -145,25 +146,26 @@ export function AdminPartnerCampaignTab() {
       </form>
       <section className="rounded-xl border border-brand-border bg-white p-4 sm:p-6" aria-label="ظرفیت کمپین">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-bold">ظرفیت باقی‌مانده</h3>
+          <h3 className="font-bold">سهمیهٔ وزنی مدیریت</h3>
           {!changed && !editing && !error && <button type="button" disabled={busy} onClick={() => void sync()}
             className="min-h-11 text-sm font-bold text-brand-deep underline underline-offset-4">تازه‌سازی</button>}
         </div>
         <dl className="mt-2 divide-y divide-brand-border">
-          {([['دراپ‌شیپر',settings.sellerRemaining,settings.sellerUnits],['تأمین‌کننده',settings.supplierRemaining,settings.supplierUnits]] as const).map(([role, left, cost]) =>
+          {([['فروشنده',settings.sellerRemaining,settings.sellerUnits],['تأمین‌کننده',settings.supplierRemaining,settings.supplierUnits]] as const).map(([role, left, cost]) =>
             <div className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm" key={role}>
-              <dt>{role}<span className="mt-1 block text-xs text-slate-600">کاهش به ازای هر ثبت‌نام {toPersianDigits(cost)}</span></dt>
-              <dd className="font-bold tabular-nums">{formatPrice(left)}</dd>
+              <dt>{role}<span className="mt-1 block text-xs text-slate-600">کاهش به ازای هر ثبت‌نام {toPersianDigits(cost)} واحد</span></dt>
+              <dd className="font-bold tabular-nums">{formatPrice(left)} واحد</dd>
             </div>)}
         </dl>
-        <p className="text-xs leading-6 text-slate-600">این اعداد فقط برای نمایش ظرفیت کمپین هستند. پایان مهلت یا صفر شدن ظرفیت، ثبت‌نام عادی سایت را متوقف نمی‌کند.</p>
+        <p className="text-xs leading-6 text-slate-600">سامانه برای نمایش مزایای این دوره از سهمیهٔ وزنی استفاده می‌کند. ثبت‌نام عادی سایت با پایان دوره یا تکمیل سهمیه ادامه دارد.</p>
       </section>
       </div>
       <div hidden={active!=='content'} className="space-y-3">
         {changed && <p role="status" className="text-sm text-amber-900">برای ویرایش محتوا، ابتدا تغییر مدت را ذخیره کنید یا به مقدار قبلی برگردانید.</p>}
-        <AdminCampaignContent key={contentSync} published={settings.content} busy={busy}
-          blocked={changed || !!error} saved={saved==='content'}
+        <AdminCampaignContent key={contentSync} published={settings.content} savedDraft={settings.draft} busy={busy}
+          blocked={changed || !!error} saved={saved==='content' || saved==='draft' ? saved : false}
           onChange={dirty=>{setEditing(dirty); setSaved(false); setRejected(false);}}
+          onSave={draft=>void sync({revision:settings.revision, durationDays:settings.durationDays, draft})}
           onPublish={content=>void sync({revision:settings.revision, durationDays:settings.durationDays, content})}/>
         {rejected && <p role="alert" className="text-sm text-rose-800">متن یا شمارهٔ واردشده معتبر نیست. اطلاعات تماس را فقط در کادر تلفن بنویسید و پیوندها را بردارید.</p>}
       </div>

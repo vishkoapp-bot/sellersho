@@ -1,6 +1,7 @@
 import { storePublicUrlPrefix } from '../utils/routing';
 import React, { useState, useEffect, useRef } from 'react';
-import { chosenProduct } from '../services/partnerProductChoice';
+import { chosenProduct, chosenProductHint } from '../services/partnerProductChoice';
+import { productDisplayImage } from '../utils/productImage';
 import { useStoreManager } from '../context/StoreContext';
 import { useFinance } from '../context/FinanceContext';
 import { toPersianDigits } from '../utils/formatters';
@@ -17,6 +18,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
 import { makeSellerOnboardingForm, makeSellerSignatureCode, useSellerOnboardingDraft, type SellerContractConsent } from '../context/SellerOnboardingContext';
 import { AuthModal } from './auth/AuthModal';
+import { ContractReader } from './common/ContractReader';
 
 export const SellerOnboardingModal: React.FC = () => {
   const { isSellerModalOpen, setIsSellerModalOpen, setCurrentStore, addStore, setActiveView } = useStoreManager();
@@ -117,12 +119,23 @@ export const SellerOnboardingModal: React.FC = () => {
   if (!isSellerModalOpen) return null;
   if (!isMockMode() && (!isAuthenticated || isAuthModalOpen)) {
     const returningOnly = sellerCampaign && !contractsPending && !contractAvailable;
-    const phoneTitle = returningOnly ? 'ورود به پنل فروشنده' : 'برای ساخت فروشگاهت شماره موبایلت رو وارد کن';
+    const selection = chosenProductHint();
+    const phoneTitle = returningOnly ? 'ورود به پنل فروشنده'
+      : selection?.title ? 'اولین محصول فروشگاهت رو انتخاب کردی!' : 'برای ساخت فروشگاهت شماره موبایلت رو وارد کن';
     return (
       <AuthModal
         isOpen
         central
         roleTitle={sellerCampaign ? phoneTitle : 'برای افتتاح فروشگاه ابتدا وارد حساب کاربری شوید'}
+        intro={selection?.title && !returningOnly ? <div className="flex items-center gap-3 rounded-xl bg-brand-soft p-3 text-sm leading-6">
+          {selection.imageUrl && <img width={56} height={56} src={productDisplayImage(selection.imageUrl)} alt=""
+            className="size-14 shrink-0 rounded-lg bg-white object-contain" onError={event => { event.currentTarget.hidden = true; }} />}
+          <div className="min-w-0">
+            <p className="break-words font-bold text-brand-deep">{selection.title}</p>
+            <p>شماره موبایلت رو وارد کن تا ساخت فروشگاهت رو ادامه بدی.</p>
+            {selection.samplePercent !== undefined && <p>درصد نمونهٔ ماشین‌حساب {toPersianDigits(selection.samplePercent)}٪ است. قیمت و موجودی را بعد از ورود بررسی می‌کنیم.</p>}
+          </div>
+        </div> : undefined}
         requestLabel={sellerCampaign ? (returningOnly ? 'دریافت کد ورود' : 'دریافت کد و ادامه') : undefined}
         phoneNotice={returningOnly ? <div className="text-sm leading-7">
           <p role="status">اگر فروشگاه داری، با شمارهٔ ثبت‌شده وارد شو. ساخت فروشگاه جدید تا تأیید قرارداد فعال نیست. می‌تونی فعلاً راهنمای شروع رو بگیری.</p>
@@ -329,8 +342,12 @@ export const SellerOnboardingModal: React.FC = () => {
               </div>
 
               {contractAvailable ? (
-                <div tabIndex={0} aria-label="متن قرارداد" role="region" className="max-h-48 overflow-y-auto rounded-xl border border-[var(--shop-line,#dde2d7)] bg-[var(--shop-bg,#f8f6ef)] p-3 text-sm leading-7 whitespace-pre-line">
-                  {contract.text}
+                <div className="space-y-2">
+                  <p className="text-sm leading-7">پس از مطالعه، پذیرش قرارداد را مشخص کن. فروشگاه فقط بعد از تأیید و ثبت موفق ساخته می‌شود.</p>
+                  <ContractReader title="قرارداد همکاری فروشنده" contract={contract} />
+                  <div aria-label="متن قرارداد" role="region" className="rounded-xl border border-[var(--shop-line,#dde2d7)] bg-[var(--shop-bg,#f8f6ef)] p-3 text-sm leading-7 whitespace-pre-wrap break-words">
+                    {contract.text}
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-2">

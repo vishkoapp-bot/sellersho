@@ -12,6 +12,7 @@ import { remainingCatalogCount } from '../../utils/catalogRemaining';
 import { CENTRAL_SHOP_PATH } from '../../utils/platformHost';
 import { followStoreLink } from '../../utils/followStoreLink';
 import { productAttributeLabel } from '../../utils/productAttributeLabels';
+import { productCanBePurchased } from '../../utils/productPurchase';
 import { normalizePersianText, pathForView } from '../../utils/routing';
 import { ProductCard } from '../ProductCard';
 import { PriceRangeSlider, PRICE_RANGE_ERROR_MESSAGE } from '../PriceRangeSlider';
@@ -49,7 +50,7 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterButton = useRef<HTMLButtonElement>(null);
   const [expandedSlugs, setExpandedSlugs] = useState<Set<string>>(new Set());
-  const [serverBounds, setServerBounds] = useState<{ category: string; minPrice: number; maxPrice: number } | null>(null);
+  const [serverBounds, setServerBounds] = useState<{ category: string; inStockOnly: boolean; minPrice: number; maxPrice: number } | null>(null);
   const [facetSchema, setFacetSchema] = useState<{ category: string; brands: FacetBrand[]; attrs: FacetAttribute[] } | null>(null);
   // Keep observed choices visible when a selected facet narrows the results.
   const [observed, setObserved] = useState<{ category: string; brands: Set<string>; values: Set<number> } | null>(null);
@@ -99,11 +100,12 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     if (catalogBrandRequest) setCatalogFilter({ ...categoryFilter, brands: [catalogBrandRequest.brand] });
   }, [catalogBrandRequest, setCatalogFilter]);
 
+  const { sort, inStockOnly, onlyOriginal, minPrice, maxPrice, brands, attributes } = catalogFilter;
   useEffect(() => {
     if (storeSlug || !liveMode) return;
     let active = true;
-    catalogApi.getPriceBounds({ category: selectedCategory }).then(bounds => {
-      if (active) setServerBounds({ ...bounds, category: selectedCategory });
+    catalogApi.getPriceBounds({ category: selectedCategory, inStockOnly }).then(bounds => {
+      if (active) setServerBounds({ ...bounds, category: selectedCategory, inStockOnly });
     }).catch(() => {
       if (active) setServerBounds(null);
     });
@@ -116,7 +118,7 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       });
     }
     return () => { active = false; };
-  }, [liveMode, selectedCategory, storeSlug]);
+  }, [inStockOnly, liveMode, selectedCategory, storeSlug]);
 
   useEffect(() => {
     if (selectedCategory === 'all' || catalogLoading || catalogError || catalogPriceRangeError) return;
@@ -134,9 +136,8 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     });
   }, [products, selectedCategory, hierarchy.descendants, catalogLoading, catalogError, catalogPriceRangeError]);
 
-  const { sort, inStockOnly, onlyOriginal, minPrice, maxPrice, brands, attributes } = catalogFilter;
   const priceSelected = minPrice !== null || maxPrice !== null;
-  const filterCount = Number(inStockOnly) + Number(onlyOriginal) + Number(priceSelected) +
+  const filterCount = Number(!inStockOnly) + Number(onlyOriginal) + Number(priceSelected) +
     brands.length + Object.values(attributes).reduce((sum, values) => sum + values.length, 0);
   const hasSelection = filterCount > 0 || sort !== 'featured' || selectedCategory !== 'all' || Boolean(searchQuery);
   const availableBrands = facetSchema?.category === selectedCategory && observed?.category === selectedCategory
@@ -150,7 +151,7 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     }))
       .filter(attr => attr.values.length > 0)
     : [];
-  const currentBounds = serverBounds?.category === selectedCategory
+  const currentBounds = serverBounds?.category === selectedCategory && serverBounds.inStockOnly === inStockOnly
     ? serverBounds
     : !liveMode && products.length
       ? { minPrice: products.reduce((price, product) => Math.min(price, product.price), Infinity), maxPrice: products.reduce((price, product) => Math.max(price, product.price), 0) }
@@ -162,7 +163,7 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     const matches = products.filter(product => (
       (selectedCategory === 'all' || product.category === selectedCategory) &&
       (!query || normalizePersianText(`${product.title} ${product.description}`).toLowerCase().includes(query)) &&
-      (!inStockOnly || product.stock > 0) && (!onlyOriginal || product.isOriginal === true) &&
+      (!inStockOnly || productCanBePurchased(product)) && (!onlyOriginal || product.isOriginal === true) &&
       (minPrice === null || product.price >= minPrice) && (maxPrice === null || product.price <= maxPrice) &&
       (!brands.length || (product.brand !== undefined && brands.includes(product.brand))) &&
       Object.entries(attributes).every(([id, values]) => !values.length ||
@@ -391,9 +392,9 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
         <section aria-label="نتایج کاتالوگ" aria-busy={catalogLoading || catalogLoadingMore}
           className="min-w-0 scroll-mt-28 lg:col-start-2 lg:row-start-2">
-          {(inStockOnly || onlyOriginal || priceSelected || brands.length > 0 || Object.keys(attributes).length > 0) && (
+          {(!inStockOnly || onlyOriginal || priceSelected || brands.length > 0 || Object.keys(attributes).length > 0) && (
             <ul aria-label="فیلترهای فعال" className="mb-3 flex flex-wrap gap-2 text-xs">
-              {inStockOnly && <FilterChip label="کالاهای موجود" onRemove={() => setCatalogFilter({ inStockOnly: false })} />}
+              {!inStockOnly && <FilterChip label="با کالاهای ناموجود" onRemove={() => setCatalogFilter({ inStockOnly: true })} />}
               {onlyOriginal && <FilterChip label="کالاهای اصل" onRemove={() => setCatalogFilter({ onlyOriginal: false })} />}
               {priceSelected && <FilterChip label={[minPrice != null ? `از ${formatPrice(minPrice)}` : '', maxPrice != null ? `تا ${formatPrice(maxPrice)}` : '', 'تومان'].filter(Boolean).join(' ')}
                 onRemove={() => setCatalogFilter({ minPrice: null, maxPrice: null })} />}
@@ -420,7 +421,10 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               <div className="mx-auto mb-3 grid size-14 place-items-center rounded-2xl bg-[var(--shop-soft,#edf4ee)] text-[var(--shop-forest,#164638)]"><PackageX size={26} aria-hidden /></div>
               <h2 className="text-lg font-black">کالایی یافت نشد</h2>
               <p className="mt-1 text-sm leading-7 text-[var(--shop-muted,#506357)]">{searchQuery ? 'عبارت دیگری جستجو کنید یا همهٔ کالاها را ببینید.' : filterCount ? 'فیلترها را تغییر دهید تا کالاهای بیشتری ببینید.' : 'برای پیدا کردن کالا، دستهٔ دیگری را انتخاب کنید.'}</p>
-              <button type="button" onClick={resetFilters} className={`${primary} mt-4`}>مشاهده همه محصولات <ArrowLeft size={16} aria-hidden /></button>
+              <button type="button" onClick={() => {
+                resetFilters();
+                if (inStockOnly) setCatalogFilter({ inStockOnly: false });
+              }} className={`${primary} mt-4`}>مشاهده همه محصولات <ArrowLeft size={16} aria-hidden /></button>
             </div>
           ) : visible.length > 0 && (
             <>

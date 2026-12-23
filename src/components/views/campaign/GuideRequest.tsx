@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, Download } from 'lucide-react';
+import { ArrowLeft, BookOpen, ChevronDown, Download, Phone } from 'lucide-react';
 import { ApiError } from '../../../services/apiClient';
 import { campaignMobile, supplierName, type PartnerRole } from './campaignModel';
 import { record, requestGuide } from './acquisition';
@@ -35,7 +35,7 @@ function PublicGuide({role}: {role:PartnerRole}) {
     setTimeout(()=>URL.revokeObjectURL(url),5000);
   };
   return <details id="guide-public">
-    <summary className="partner-link">{intro[role]}</summary>
+    <summary><BookOpen size={19} aria-hidden="true"/>{intro[role]}<ChevronDown size={17} aria-hidden="true"/></summary>
     <ol>{guide[role].map(item=><li key={item}>{item}</li>)}</ol>
     <div className="guide-buttons">
       <button type="button" className="partner-link" onClick={download}><Download aria-hidden="true" size={17}/>دانلود راهنما</button>
@@ -99,7 +99,7 @@ export function GuideRequest({interactive}:{interactive:boolean}) {
   });
   return <section id="guide-request" tabIndex={-1} aria-labelledby="guide-title" className="partner-wrap campaign-band guide-request">
     <div>
-      <h2 id="guide-title">{supplier ? 'راهنمای عرضهٔ کالا' : 'راهنمای شروع فروش'}</h2>
+      <h2 id="guide-title">راهنما و درخواست تماس</h2>
       {page === 'general' && <div className="audience-tabs" role="group" aria-label="نوع راهنما">
         {(['seller','supplier'] as const).map(key=><button key={key} type="button" aria-pressed={key===role}
           disabled={!interactive || busy} onClick={()=>{
@@ -110,41 +110,43 @@ export function GuideRequest({interactive}:{interactive:boolean}) {
             setDone(undefined);
             record('role_selected',key,'guide');
           }}>
-          {key==='seller'?'فروش آنلاین':'عرضهٔ کالا'}</button>)}
+          {key==='seller'?'فروشنده‌ها':'تأمین‌کننده‌ها'}</button>)}
       </div>}
-      <PublicGuide role={role}/>
     </div>
-    {done ? <div id="guide-delivered">
-      <h3 ref={confirmation} tabIndex={-1}>درخواست تماست ثبت شد.</h3>
-      <p>سلرشو می‌تونه برای پیگیری همین درخواست باهات تماس بگیره.</p>
-    </div> : <details id="guide-contact">
-      <summary className="partner-link">درخواست تماس دربارهٔ {supplier ? 'همکاری' : 'شروع فروش'}</summary>
-      <form method="post" noValidate onSubmit={submit} aria-busy={busy} onFocus={()=>record('lead_form_started',role,'guide')}>
-      <p className="guide-note">این درخواست باعث ساخت حساب یا پذیرش قرارداد نمی‌شه.</p>
-      <fieldset disabled={!interactive || busy}>
-        <legend className="sr-only">درخواست تماس</legend>
-        {supplier && <label htmlFor="lead-business">نام برند یا کسب‌وکار
-          <input type="text" id="lead-business" name="businessName" autoComplete="organization" required maxLength={100}
-            value={company} {...fieldStatus('lead-business')} onChange={e=>{setCompany(e.target.value);setProblem(undefined);}}/>
-        </label>}
-        <label htmlFor="lead-number">شماره موبایل
-          <input id="lead-number" name="leadMobile" dir="ltr" type="tel" required inputMode="tel" autoComplete="tel"
-            placeholder="09•• ••• ••••" value={mobile} maxLength={22} {...fieldStatus('lead-number')}
-            onChange={e=>{setMobile(e.target.value);setProblem(undefined);}}/>
-        </label>
-        <input type="text" name="website" autoComplete="off" aria-hidden="true" tabIndex={-1} className="lead-trap"/>
-        <label className="lead-consent">
-          <input id="lead-permission" type="checkbox" required checked={consent} {...fieldStatus('lead-permission')}
-            onChange={e=>{setConsent(e.target.checked);setProblem(undefined);}}/>
-          برای همین درخواست، اجازهٔ تماس تلفنی و ارسال پیامک تأیید به سلرشو می‌دم.
-        </label>
-        {problem && <p id="lead-error" role="alert">{problem.text}</p>}
-        <button className="partner-cta" type="submit" disabled={busy || cooldown>0}>
-          {busy ? 'در حال ارسال…' : cooldown ? 'تلاش دوباره تا '+cooldown.toLocaleString('fa-IR')+' ثانیهٔ دیگر' :
-            'ثبت درخواست تماس'}<ArrowLeft aria-hidden="true" size={18}/>
-        </button>
-      </fieldset>
-      </form>
-    </details>}
+    <div className="guide-options">
+      <PublicGuide role={role}/>
+      {done ? <div id="guide-delivered">
+        <h3 ref={confirmation} tabIndex={-1}>درخواست تماست ثبت شد.</h3>
+        <p>سلرشو می‌تونه برای پیگیری همین درخواست باهات تماس بگیره.</p>
+      </div> : <details id="guide-contact">
+        <summary><Phone size={19} aria-hidden="true"/>درخواست تماس با من<ChevronDown size={17} aria-hidden="true"/></summary>
+        <form method="post" noValidate onSubmit={submit} aria-busy={busy} onFocus={()=>record('lead_form_started',role,'guide')}>
+          <p className="guide-note">این درخواست باعث ساخت حساب یا پذیرش قرارداد نمی‌شه.</p>
+          <fieldset disabled={!interactive || busy}>
+            <legend className="sr-only">درخواست تماس</legend>
+            {supplier && <label htmlFor="lead-business">نام برند یا کسب‌وکار
+              <input type="text" id="lead-business" name="businessName" autoComplete="organization" required maxLength={100}
+                value={company} {...fieldStatus('lead-business')} onChange={e=>{setCompany(e.target.value);setProblem(undefined);}}/>
+            </label>}
+            <label htmlFor="lead-number">شماره موبایل
+              <input id="lead-number" name="leadMobile" dir="ltr" type="tel" required inputMode="tel" autoComplete="tel"
+                placeholder="0912 345 6789…" value={mobile} maxLength={22} {...fieldStatus('lead-number')}
+                onChange={e=>{setMobile(e.target.value);setProblem(undefined);}}/>
+            </label>
+            <input type="text" name="website" autoComplete="off" aria-hidden="true" tabIndex={-1} className="lead-trap"/>
+            <label className="lead-consent">
+              <input id="lead-permission" name="contactPermission" type="checkbox" required checked={consent} {...fieldStatus('lead-permission')}
+                onChange={e=>{setConsent(e.target.checked);setProblem(undefined);}}/>
+              برای همین درخواست، اجازهٔ تماس تلفنی و ارسال پیامک تأیید به سلرشو می‌دم.
+            </label>
+            {problem && <p id="lead-error" role="alert">{problem.text}</p>}
+            <button className="partner-cta" type="submit" disabled={busy || cooldown>0}>
+              {busy ? 'در حال ارسال…' : cooldown ? 'تلاش دوباره تا '+cooldown.toLocaleString('fa-IR')+' ثانیهٔ دیگر' :
+                'ثبت درخواست تماس'}<ArrowLeft aria-hidden="true" size={18}/>
+            </button>
+          </fieldset>
+        </form>
+      </details>}
+    </div>
   </section>;
 }

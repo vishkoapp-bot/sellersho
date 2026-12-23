@@ -146,7 +146,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
       <input name={name} autoComplete={autoComplete} type={type} required={required}
         inputMode={type==='tel'?'tel':undefined} maxLength={type==='tel'?22:undefined}
         dir={type === 'text' ? 'rtl' : 'ltr'} value={form[name]}
-        placeholder={type === 'tel' ? '۰۹۱۲۳۴۵۶۷۸۹' : undefined}
+        placeholder={type === 'tel' ? '0912 345 6789…' : undefined}
         aria-invalid={!existing && problem?.field === name} aria-describedby={problem?.field === name ? 'signup-problem' : undefined}
         onChange={event => {
           const value = event.target.value;
@@ -166,7 +166,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
             <h2 id="supplier-form-title">{member ? 'حساب تأمین‌کنندهٔ تو' : existing ? 'ورود تأمین‌کننده' : 'ثبت‌نام تأمین‌کننده'}</h2>
             {!currentUser && !existing && <p>{!contractsPending && !contractAvailable ?
               'فعلاً قرارداد تأییدشده در دسترس نیست. می‌تونی درخواست همکاری بدی.' :
-              'برای ثبت‌نام، قرارداد رو بخون و شماره‌ات رو تأیید کن.'}</p>}
+              'بعد از ثبت‌نام، کد ورود به شمارهٔ مدیر پیامک می‌شه.'}</p>}
             {!member && <a href="#guide-request" className="partner-link">دریافت راهنمای همکاری <ArrowLeft size={16} aria-hidden="true"/></a>}
       </div>
       <div className="partner-register">
@@ -176,7 +176,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
             : currentUser ? <div className="mt-4 grid gap-4">
               <p>{member ? 'قبلاً ثبت‌نام کرده‌ای. از پنلت کالا اضافه کن و سفارش‌ها را ببین.' :
                 'حساب فعلی دسترسی تأمین‌کننده ندارد. برای ثبت‌نام با یک شمارهٔ جدید یا ورود به حساب تأمین‌کننده باید از این حساب خارج شوی.'}</p>
-              {member ? <button className="partner-cta" onClick={() => setActiveView('supplier_dashboard')}>ورود به پنل تأمین‌کننده <ArrowLeft size={17}/></button>
+              {member ? <button className="partner-cta" onClick={() => setActiveView('supplier_dashboard')}>ورود به پنل تأمین‌کننده <ArrowLeft size={17} aria-hidden="true"/></button>
                 : <button className="partner-cta" onClick={logoutUser}>خروج و ادامه با شمارهٔ دیگر</button>}
             </div> : !existing && !contractAvailable ? <div className="grid gap-3">
               {contractsPending ? <div role="status" aria-label="دریافت قرارداد" className="h-14 animate-pulse rounded-lg bg-[var(--shop-soft)]" />
@@ -188,8 +188,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
                 </>}
               <button type="button" onClick={openSignIn} className="partner-link">ورود به پنل تأمین‌کننده</button>
             </div> : <>
-              {!existing && <p className="mt-1">بعد از ثبت‌نام، کد ورود به همین شماره پیامک می‌شود.</p>}
-              <form onSubmit={submit} className="mt-4" aria-busy={loading} onFocus={()=>record('signup_started','supplier','registration')}>
+              <form onSubmit={submit} aria-busy={loading} onFocus={()=>record('signup_started','supplier','registration')}>
                 <fieldset disabled={loading} className="min-w-0 space-y-3">
                   <div className={existing ? '' : 'grid min-w-0 gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2'}>
                     {!existing && field('companyName', 'نام شرکت یا برند', 'text', 'organization', true)}
@@ -198,7 +197,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
                   {existing ? <>
                     <p id="signup-problem" role="status">{problem.text}</p>
                     <button type="submit" className="partner-cta w-full">
-                      {loading ? 'در حال درخواست کد…' : 'دریافت کد ورود برای همین شماره'}<ArrowLeft size={17}/>
+                      {loading ? 'در حال درخواست کد…' : 'دریافت کد ورود برای همین شماره'}<ArrowLeft size={17} aria-hidden="true"/>
                     </button>
                     <button type="button" className="partner-link" onClick={() => {
                       setProblem(null);
@@ -209,7 +208,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
                   </> : <>
                     {problem && <p id="signup-problem" role="alert">{problem.text}</p>}
                     <details>
-                      <summary>نام مدیر، ایمیل و شهر انبار (اختیاری)<ChevronDown size={16}/></summary>
+                      <summary>اطلاعات تکمیلی (اختیاری)<ChevronDown size={16} aria-hidden="true"/></summary>
                       <div className="grid gap-3 py-2">
                         {field('managerName', 'نام مدیر', 'text', 'name')}
                         {field('email', 'ایمیل', 'email', 'email')}
@@ -226,7 +225,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
                         onChange={event => setAcceptedContract(event.target.checked ? contract : null)} className="size-4 shrink-0 accent-[var(--shop-forest)]" /> قرارداد تأمین‌کننده را مطالعه کرده‌ام و می‌پذیرم.
                     </label>
                     <button type="submit" disabled={loading || !contractAccepted} className="partner-cta w-full">
-                      {phase === 'sms' ? 'در حال درخواست پیامک…' : loading ? 'در حال ثبت‌نام…' : 'ثبت‌نام و دریافت کد ورود'}<ArrowLeft size={17}/>
+                      {phase === 'sms' ? 'در حال درخواست پیامک…' : loading ? 'در حال ثبت‌نام…' : 'ثبت‌نام و دریافت کد ورود'}<ArrowLeft size={17} aria-hidden="true"/>
                     </button>
                     <button type="button" onClick={openSignIn} className="partner-link">ورود به پنل تأمین‌کننده</button>
                   </>}

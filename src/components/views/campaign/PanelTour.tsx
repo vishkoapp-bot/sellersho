@@ -5,13 +5,13 @@ import { useCampaign } from './CampaignNav';
 
 const views = {
   seller:[
-    ['catalog','انتخاب محصولات','موجودی و قیمت پایه رو ببین و کالا رو به ویترین اضافه کن.'],
+    ['catalog','انتخاب محصولات','موجودی و قیمت رو ببین و کالا رو به ویترینت اضافه کن.'],
     ['appearance','ظاهر فروشگاه','قالب فروشگاهت رو قبل از انتشار امتحان کن.'],
     ['campaigns','کمپین فروش','برای محصولاتت تخفیف زمان‌دار بساز.'],
     ['orders','سفارش و سود','مبلغ سفارش، سود و وضعیت ارسال رو یک‌جا ببین.'],
   ],
   supplier:[
-    ['product','پیگیری ثبت کالا','وضعیت بررسی و عرضهٔ کالا رو در پیشخوان ببین.'],
+    ['product','ثبت کالا','وضعیت بررسی و عرضهٔ کالا رو در پیشخوان ببین.'],
     ['inventory','قیمت و موجودی','قیمت عمده و موجودی هر تنوع رو برای انبار مبدأ بررسی کن.'],
     ['shipping','ارسال محموله','برای محمولهٔ انبار مرکزی برچسب کارتن بگیر.'],
   ],
@@ -47,7 +47,7 @@ export function PanelTour() {
   return <section className="panel-tour campaign-band" id="dashboard" aria-labelledby="panel-tour-title" tabIndex={-1}>
     <div className="partner-wrap">
       <div>
-        <h2 id="panel-tour-title">{role === 'seller'?'داخل پنل فروشنده':'داخل پنل تأمین‌کننده'}</h2>
+        <h2 id="panel-tour-title">{role === 'seller'?'پنل فروشنده':'پنل تأمین‌کننده'}</h2>
         <div className="tour-choices" data-audience={role} role="group" aria-label="امکانات پنل">
           {tabs.map(([slug,label],index)=><button type="button" key={slug} aria-controls="panel-example"
             onClick={()=>change(index)} aria-pressed={selected===index}>{label}<ArrowLeft size={18} aria-hidden="true"/></button>)}
@@ -60,7 +60,7 @@ export function PanelTour() {
             <button type="button" aria-pressed={!mobile} onClick={()=>change(selected,false)}>دسکتاپ</button>
             <button type="button" aria-pressed={!!mobile} onClick={()=>change(selected,true)}>موبایل</button>
           </div>
-          <span>نمونهٔ پنل با دادهٔ آموزشی</span>
+          <span>اطلاعات نمونه</span>
         </figcaption>
         <div className="tour-screen" data-mobile={mobile ?? "auto"}>
           {failed ? <p>تصویر پنل دریافت نشد. <button className="partner-link" onClick={()=>setFailed(false)}>تلاش دوباره</button></p> :
@@ -72,7 +72,7 @@ export function PanelTour() {
         </div>
         {!failed && <button type="button" className="tour-enlarge" aria-haspopup="dialog" aria-controls="panel-enlarged"
           onClick={()=>{dialog.current?.showModal();record('dashboard_demo_opened',role,id);}}>
-          <Maximize2 size={16} aria-hidden="true"/> بزرگ‌نمایی تصویر
+          <Maximize2 size={16} aria-hidden="true"/> بزرگ‌نمایی
         </button>}
         <dialog id="panel-enlarged" className="panel-picture" ref={dialog} aria-label={alt}>
           <div><h3>{title}</h3>

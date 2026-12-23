@@ -372,3 +372,42 @@ test('menu, keyboard, mobile sticky CTA and FAQ support both audiences', () =>
     await page.waitForSelector('.campaign-fixed',{hidden:true});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   }));
+
+test('seller steps open one tool at a time and the example returns focus to the chosen product', () =>
+  visit('/become-seller?launch=paged-products',360,async page=>{
+    await page.waitForSelector('#seller-route');
+    assert.deepEqual(await page.$$eval('#seller-route a',links=>links.map(a=>a.getAttribute('href'))),
+      ['#catalog','#profit','#dashboard']);
+    await page.click('#seller-route a[href="#catalog"]');
+    await page.waitForSelector('.product-actions button');
+    assert.equal(await page.$eval('#shop-example',node=>node.hasAttribute('open')),false);
+    const preview = '.partner-shelf article:nth-child(2) .product-actions button';
+    await page.click(preview);
+    await page.waitForSelector('#shop-example[open] #demo-margin',{visible:true});
+    assert.equal(await page.$eval('#demo-shop h3',el=>el.textContent),
+      await page.$eval('.partner-shelf article:nth-child(2) h3',el=>el.textContent));
+    await page.focus('#demo-margin');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#shop-example:not([open])');
+    assert.ok(await page.$eval(preview,el=>el===document.activeElement));
+    await page.click('.partner-actions a[href="#profit"]');
+    await page.waitForFunction(()=>location.hash==='#profit');
+    const visibleRows=()=>page.$$eval('.example-result dl > div',rows=>rows.filter(row=>row.checkVisibility()).length);
+    assert.equal(await visibleRows(),2);
+    await page.click('.example-presets button');
+    assert.equal(await visibleRows(),4);
+    assert.equal(await page.evaluate(()=>(window as any).partnerTest.leads.length),0);
+  }));
+
+test('a supplier can revisit the fee enquiry and keep a draft separate from registration', () =>
+  visit('/become-supplier?campaign-signup&current-supplier-contract#guide-contact',390,async page=>{
+    await page.waitForSelector('#guide-contact[open] fieldset:enabled #lead-business',{visible:true});
+    await fillInput(page,'#lead-business','کارگاه نمونه');
+    await page.click('#guide-contact summary');
+    await page.waitForFunction(()=>location.hash==='');
+    await page.click('#terms a[href="#guide-contact"]');
+    await page.waitForSelector('#guide-contact[open] #lead-business',{visible:true});
+    assert.equal(await page.$eval('#lead-business',el=>(el as HTMLInputElement).value),'کارگاه نمونه');
+    assert.equal(await page.$eval('#supplier-form input[name=companyName]',el=>(el as HTMLInputElement).value),'');
+    assert.equal(await page.evaluate(()=>(window as any).partnerTest.leads.length),0);
+  }));

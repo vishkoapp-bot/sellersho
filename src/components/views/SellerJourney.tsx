@@ -129,10 +129,10 @@ export function SellerJourney({ covered = false }: { covered?: boolean }) {
     {media === 'failed' ? <img className="partner-art seller-journey-fallback" {...partnerArt} width="1536" height="1024" /> :
       <SellerJourneyArt canvas={canvas} ready={media === 'ready'} />}
     <figcaption>
-      <div className="story-type">مثال آموزشی چراغ مطالعه</div>
-      <p className="seller-journey-line" aria-hidden="true">{media === 'failed' ? 'از انتخاب کالا تا ارسال سفارش' : salesStory[step]}</p>
-      <p className="seller-journey-example">سود ناخالص نمونه ۲۰۰٬۰۰۰ تومان</p>
-      <p className="sr-only">چراغ رو از کاتالوگ به ویترینت اضافه می‌کنی. قیمت پایه یک میلیون تومانه و تأمین‌کننده بسته رو می‌فرسته.</p>
+      {media === 'poster' || media === 'failed' ?
+        <p className="seller-journey-example">سود ناخالص نمونه ۲۰۰٬۰۰۰ تومان</p> :
+        <p className="seller-journey-line" aria-hidden="true">{step === last ? 'مثال فروش چراغ مطالعه به تومان' : salesStory[step]}</p>}
+      <p className="sr-only">چراغ رو از کاتالوگ به ویترینت اضافه می‌کنی. قیمت پایه یک میلیون تومانه. با ۲۰ درصد سود، قیمت فروش یک میلیون و دویست هزار تومان می‌شه. تأمین‌کننده بسته رو می‌فرسته.</p>
       <div className="seller-journey-nav" role="group" aria-label="نمایش مراحل فروش" hidden={media === 'failed'}>
         {salesStory.map((chapter,index) => <button type="button" key={chapter} disabled={media !== 'ready'}
           aria-label={chapter} aria-pressed={index === step} onClick={() => select(index)} />)}

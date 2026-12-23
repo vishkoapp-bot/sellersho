@@ -13,8 +13,8 @@ export const heroVariants = {
   D: ['فروشگاه خودت،', 'محصولات تأمین‌کننده‌ها،', 'سود برای تو'],
 } as const;
 export const campaignVariant: keyof typeof heroVariants = 'A';
-export const primaryAction = 'فروشگاهم رو بسازم';
-export const supplierAction = 'می‌خوام کالام رو عرضه کنم';
+export const primaryAction = 'ساخت فروشگاه';
+export const supplierAction = 'عرضهٔ کالای خودم';
 
 export function readExamplePrice(text: string): number | null {
   const value = normalizeDigits(text.trim());

@@ -26,7 +26,7 @@ export function Start({ role, at, children, secondary=false, product }: {
   const href = member ? '/' + role + (product ? '?tab=catalog' : '') : page === role
     ? anchor[role] : partnerLink(path[role]+anchor[role], search);
   const label = member ? (product ? 'انتخاب در کاتالوگ من' : 'ورود به '+panelLabel[role])
-    : children || (role === 'seller' ? primaryAction : 'ساخت حساب تأمین‌کننده');
+    : children || (role === 'seller' ? primaryAction : 'ثبت‌نام تأمین‌کننده');
   const follow = (event:MouseEvent<HTMLAnchorElement>) => {
     if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
     if (role === 'supplier') forgetProduct();
@@ -105,21 +105,20 @@ export function CampaignHeader({interactive}:{interactive:boolean}) {
         <Menu aria-hidden="true"/>
       </a>}
       <div id="partner-nav" ref={menu} data-open={open} onClick={() => setOpen(false)}>
-        <a href={page==='seller'?'#seller-steps':'#partner-choose'}>{supplier ? 'مراحل همکاری' : 'چطور کار می‌کنه؟'}</a>
+        <a href={page==='seller'?'#seller-steps':'#partner-choose'}>{supplier ? 'مراحل همکاری' : 'مراحل فروش'}</a>
+        {page==='general' && <a href="#supply">تأمین‌کننده‌ها</a>}
         {supplier ? <><a href="#terms">شرایط همکاری</a><a href="#dashboard">امکانات پنل</a></> :
-          <><a href="#catalog">دیدن محصول‌ها</a><a href="#profit">محاسبه سود</a><a href="#shop-example">نمونه فروشگاه</a></>}
+          <><a href="#catalog">کاتالوگ</a><a href="#profit">محاسبهٔ سود</a><a className="partner-mobile-nav" href="#shop-example">ویترین نمونه</a></>}
         {page === 'seller' && <a href="#plans">طرح رایگان</a>}
-        {!supplier && <a className="partner-mobile-nav" href={partnerLink('/become-supplier#terms',search)}>شرایط همکاری</a>}
-        <a className="partner-mobile-nav" href="#guide-request">راهنما</a>
+        {page==='seller' && <a className="partner-mobile-nav" href={partnerLink('/become-supplier#terms',search)}>همکاری تأمین‌کننده‌ها</a>}
+        <a className="partner-mobile-nav" href="#guide-request">راهنما و تماس</a>
         <a href="#partner-questions">سؤالات متداول</a>
-        {page !== 'general' && <a className="partner-back" href={partnerLink('/join#partner-choose',search)}>مسیرهای همکاری</a>}
+        {page !== 'general' && <a className="partner-mobile-nav" href={partnerLink('/join#partner-choose',search)}>مسیرهای همکاری</a>}
         <a className="partner-shop" onClick={event => {
           if (onBack && !event.metaKey && !event.shiftKey && !event.ctrlKey && !event.altKey) { event.preventDefault(); onBack(); }
         }} href={CENTRAL_SHOP_PATH}>خرید از فروشگاه</a>
       </div>
       <WorkspaceMenu campaign capabilities={roles} />
-      {!roles?.includes(supplier ? 'supplier' : 'seller') && <Start at="header" role={supplier ? 'supplier':'seller'}>
-        {supplier ? 'ثبت‌نام' : 'شروع ساخت فروشگاه'}</Start>}
     </nav>
   </header>;
 }
@@ -136,7 +135,7 @@ export function CloseCampaign({content}:{content?:CampaignContent}) {
     // the retry/loaded states of the offer and the guide confirmation.
     const suppress = document.querySelectorAll(`.partner-campaign :is(
       #guide-request, #supplier-form, #catalog, #offer-zone, .partner-questions, .campaign-closing, .partner-foot,
-      .steps-end, .partner-switch, .invite-actions, .real-work, #plans, #terms, .seller-compare > summary,
+      .steps-end, .partner-steps a, .invite-actions, .real-work, #plans, #terms, .seller-compare > summary,
       .tour-choices, .panel-tour .audience-tabs, .tour-enlarge, .example-result .partner-cta
     )`);
     const check = () => {
@@ -166,7 +165,7 @@ export function CloseCampaign({content}:{content?:CampaignContent}) {
   return <>
     <section className="campaign-closing" aria-labelledby="campaign-close-title">
       <div className="partner-wrap">
-        <h2 id="campaign-close-title">{role === 'supplier' ? 'آماده‌ای محصولت رو عرضه کنی؟' : 'فروشگاهت رو با یک محصول شروع کن'}</h2>
+        <h2 id="campaign-close-title">{role === 'supplier' ? 'کالات رو به فروشنده‌ها معرفی کن' : 'با یک کالا شروع کن'}</h2>
         <Start role={role} at="final"/>
       </div>
     </section>

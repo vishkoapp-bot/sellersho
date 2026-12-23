@@ -1,3 +1,4 @@
+import { DEFAULT_SELLER_MARGIN } from '../../utils/pricingEngine';
 import { storePublicUrl } from '../../utils/routing';
 import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
@@ -54,7 +55,7 @@ function SampleStoreManagement() {
   const [subTab, setSubTab] = useState<'stores' | 'name_requests' | 'domain_requests' | 'inbox'>('stores');
   const [search, setSearch] = useState('');
   const [inspectingStore, setInspectingStore] = useState<any | null>(null);
-  const [marginInput, setMarginInput] = useState<string>('20');
+  const [marginInput, setMarginInput] = useState<string>(String(DEFAULT_SELLER_MARGIN));
   const [isLockedInput, setIsLockedInput] = useState<boolean>(false);
   const [suspendingStore, setSuspendingStore] = useState<{ id: string; name: string; current: 'active' | 'suspended' } | null>(null);
 
@@ -67,7 +68,7 @@ function SampleStoreManagement() {
     setMarginInput(
       (store.customStoreMarginOverride !== undefined
         ? store.customStoreMarginOverride
-        : store.profitMarginPercent || 20
+        : DEFAULT_SELLER_MARGIN
       ).toString()
     );
     setIsLockedInput(Boolean(store.isMarginLockedByAdmin));
@@ -474,7 +475,7 @@ function SampleStoreManagement() {
                 </div>
               </div>
               <p className="text-[10px] text-amber-700 leading-relaxed">
-                این درصد، اولویتی بالاتر از سود دیفالت ۲۰٪ سراسری دارد. اگر قفل مدیریت را فعال کنید، سلر امکان بازنویسی آن را نخواهد داشت.
+                سود خودکار کالاها {toPersianDigits(DEFAULT_SELLER_MARGIN)}٪ است. با فعال کردن قفل مدیریت، فروشنده نمی‌تواند درصد قفل‌شده را تغییر دهد.
               </p>
 
               <div className="grid grid-cols-2 gap-2 items-center pt-1">

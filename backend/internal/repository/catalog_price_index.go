@@ -216,6 +216,10 @@ func priceFingerprintExpr(storePlaceholder, productAlias string, scoped bool) st
 		`COALESCE(fp_locks.s,'')`,
 		storeCamp + ` || '#' || COALESCE(fp_camp.s,'')`,
 	}
+	if scoped {
+		// Invalidate old maximum-margin prices only for seller stores.
+		parts = append(parts, "'automatic-seller-margin-5'")
+	}
 	return `('` + FingerprintVersion + `:' || md5(` + strings.Join(parts, ` || '|' || `) + `))`
 }
 

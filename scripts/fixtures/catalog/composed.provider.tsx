@@ -287,6 +287,7 @@ if (drp3132 !== null) {
   // recovery path on every run.
   if (drp3132 === 'stale-saved-niche') seller.selectedNicheIds = ['niche-audio'];
   if (drp3132 === 'topics') {
+    if (routeParams.has('three-saved')) seller.activeProductIds = products.slice(0, 3).map(product => product.id);
     if (routeParams.has('full-catalog')) seller.activeProductIds = products.map(product => product.id);
     Object.assign(products[0], { title: 'غذای خشک گربه', category: 'food-for-cats', baseCostB: 50000, nicheIds: [] });
     Object.assign(products[1], { title: 'ظرف آب گربه', category: 'bowl', baseCostB: 50000, nicheIds: ['niche-audio'] });
@@ -311,7 +312,7 @@ if (drp3132 !== null) {
     }
   }
   const candidateDtos: ProductDto[] = candidates.map(({ imageUrl, ...product }) => ({
-    ...products[0], ...product, baseCostB: 50000, nicheIds: ['niche-audio'],
+    ...products[0], ...product, baseCostB: 50000, nicheIds: [product.id === 'drp32-watch' ? 'niche-smartwatch' : 'niche-audio'],
     category: 'digital', stock: 10, image: imageUrl,
   }));
   const assortment = [...products, ...candidateDtos];
@@ -368,6 +369,10 @@ if (drp3132 !== null) {
   storeApi.getSellerProductCandidates = async (params) => {
     drpFixture.candidateCalls.push(params);
     const available = candidates.filter(product => !seller.activeProductIds.includes(product.id))
+      .filter(product => !params.topicIds?.length ||
+        (product.id === 'drp32-speaker' && params.topicIds.includes('category:cats')) ||
+        candidateDtos.find(dto => dto.id === product.id)
+        ?.nicheIds?.some(id => params.topicIds?.includes(id)))
       .map(product => params.inStockOnly === undefined ? product
         : { ...product, inStock: product.isActive && product.id !== 'drp32-watch' })
       .filter(product => !params.inStockOnly || product.inStock);
@@ -767,7 +772,7 @@ window.fetch = async (input, init) => {
   }
   if (drp33 === 'workspace' && url.includes('/seller/variant-effective-margins?') && url.includes('workspace=1')) {
     const variant = variantProduct.variants![0];
-    const margin = drp33Override ?? 35;
+    const margin = drp33Override ?? 5;
     return Response.json({ workItems: [{
       productId: variantProduct.id, title: variantProduct.title, needsAttention: !drp33Visible,
       variants: [{
@@ -786,11 +791,11 @@ window.fetch = async (input, init) => {
     if (drp33 === 'failure') return Response.json({ error: 'Fixture pricing unavailable' }, { status: 503 });
     const ceilingPct = drp33 === 'ceiling-high' ? 40 : drp33 === 'ceiling' ? 25 : 35;
     const locked = drp33 === 'locked';
-    const marginPct = locked ? 18 : drp33Override ?? ceilingPct;
+    const marginPct = locked ? 18 : drp33Override ?? 5;
     return Response.json({
       items: drp33 === 'missing' || drp33 === 'hidden' ? [] : [{
         productId: variantProduct.id, variantId: variantProduct.variants![0].id,
-        ceilingPct, locked, marginPct, tier: locked || drp33Override != null ? 'variant' : 'max-default',
+        ceilingPct, locked, marginPct, tier: locked || drp33Override != null ? 'variant' : 'default',
         referenceCost: 100000, finalPrice: 100000 + marginPct * 1000,
       }],
     });

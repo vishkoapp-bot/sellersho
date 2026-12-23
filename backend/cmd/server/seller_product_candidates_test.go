@@ -178,6 +178,37 @@ func TestSellerProductCandidates(t *testing.T) {
 			VALUES ($1,$2,$3,'Blue',$4,2,true,'tracked')`, `DELETE FROM product_variants WHERE id=$1`,
 			uuid.NewString(), product, uuid.NewString()[:8], stock)
 	}
+	// Filter the whole catalogue before paging. A selected branch includes
+	// descendants, but neither a hidden branch nor an already saved product.
+	parent, child, hidden, niche := prefix+"-p", prefix+"-i", prefix+"-j", prefix+"-n"
+	for _, id := range []string{parent, child, hidden} {
+		seedCandidateFixtureRow(t, db, `INSERT INTO categories(id,title,slug,icon_name,parent_id,is_active)
+			VALUES ($1::varchar,$1,$1,'tag',NULLIF($2::varchar,$1),$1<>$3::varchar)`, `DELETE FROM categories WHERE id=$1`, id, parent, hidden)
+	}
+	for id, slug := range map[string]string{ready: child, low: hidden, showcase: parent, variant: parent} {
+		seedCandidateFixtureRow(t, db, `UPDATE products SET category_slug=$2 WHERE id=$1`,
+			`UPDATE products SET category_slug=NULL WHERE id=$1`, id, slug)
+	}
+	seedCandidateFixtureRow(t, db, `INSERT INTO niches(id,title,slug) VALUES($1,$1,$1)`, `DELETE FROM niches WHERE id=$1`, niche)
+	seedCandidateFixtureRow(t, db, `INSERT INTO product_niches(product_id,niche_id) VALUES($1,$2)`,
+		`DELETE FROM product_niches WHERE product_id=$1`, inactive, niche)
+	scoped := url.Values{"q": {prefix}, "topic": {"category:" + parent}, "limit": {"1"}, "inStockOnly": {"false"}}
+	pageOne := get(scoped, ready)
+	if !pageOne.HasMore || pageOne.NextCursor == "" {
+		t.Fatal("expected a second matching item in the selected branch")
+	}
+	scoped.Set("cursor", pageOne.NextCursor)
+	if get(scoped, variant).HasMore {
+		t.Fatal("unexpected item beyond the selected branch")
+	}
+	get(url.Values{"q": {prefix}, "topic": {"category:" + child, niche}}, inactive, ready)
+	get(url.Values{"q": {prefix}, "topic": {"category:" + hidden}})
+	get(url.Values{"q": {prefix}, "topic": {niche}, "inStockOnly": {"true"}})
+	reject(url.Values{"topic": {""}})
+	reject(url.Values{"topic": {"category:"}})
+	reject(url.Values{"topic": {strings.Repeat("x", 51)}})
+	reject(url.Values{"topic": make([]string, 101)})
+
 	available := url.Values{"q": {prefix}, "inStockOnly": {"true"}, "limit": {"1"}}
 	one := get(available, ready)
 	if !one.HasMore || one.NextCursor == "" {

@@ -137,7 +137,7 @@ func TestSellerVariantEffectiveMargins(t *testing.T) {
 		t.Helper()
 		got := readEffectiveMargins(t, rp, store, owner)
 		for _, want := range []effectiveMarginProjection{
-			{ProductID: product, VariantID: unset, MarginPct: wantCeiling, CeilingPct: wantCeiling, Tier: "max-default"},
+			{ProductID: product, VariantID: unset, MarginPct: 5, CeilingPct: wantCeiling, Tier: "default"},
 			{ProductID: product, VariantID: overridden, MarginPct: 15, CeilingPct: wantCeiling, Tier: "variant"},
 			{ProductID: product, VariantID: locked, MarginPct: 29, CeilingPct: wantCeiling, Tier: "variant", Locked: true},
 		} {
@@ -210,16 +210,16 @@ func TestSellerVariantEffectiveMarginsMatchDropshipperCharge(t *testing.T) {
 	})
 	items := fmt.Sprintf(`[{"productId":%q,"variantId":%q,"quantity":1}]`, product, variant)
 	const destination = `{"province":"Tehran","city":"Tehran","address":"Synthetic DRP-33 address","postalCode":"1111111111"}`
-	const startingPrice = reference * 135 / 100
+	const startingPrice = reference * 105 / 100
 	for _, tc := range []struct {
 		name        string
 		wantPayable int64
 		setup       func(t *testing.T)
 	}{
 		{name: "without discounts", wantPayable: startingPrice},
-		{name: "widget subtracts ten margin points", wantPayable: reference * 125 / 100, setup: func(t *testing.T) {
+		{name: "widget subtracts two margin points", wantPayable: reference * 103 / 100, setup: func(t *testing.T) {
 			execEffectiveMarginsSQL(t, rp, `UPDATE stores SET seller_deals_widget_config=$2 WHERE id=$1`, store,
-				fmt.Sprintf(`{"productIds":[%q],"discounts":{%q:10},"endsAt":%q}`, product, product, time.Now().Add(time.Hour).Format(time.RFC3339)))
+				fmt.Sprintf(`{"productIds":[%q],"discounts":{%q:2},"endsAt":%q}`, product, product, time.Now().Add(time.Hour).Format(time.RFC3339)))
 			t.Cleanup(func() {
 				execEffectiveMarginsSQL(t, rp, `UPDATE stores SET seller_deals_widget_config=NULL WHERE id=$1`, store)
 			})
@@ -236,7 +236,7 @@ func TestSellerVariantEffectiveMarginsMatchDropshipperCharge(t *testing.T) {
 			projection := readEffectiveMargins(t, rp, store, owner)[variant]
 			// The projection always reports the independently calculated
 			// pre-discount starting price, even with a live seller promotion.
-			if projection.ProductID != product || projection.Tier != "max-default" || projection.Locked || projection.MarginPct != 35 ||
+			if projection.ProductID != product || projection.Tier != "default" || projection.Locked || projection.MarginPct != 5 ||
 				projection.ReferenceCost != reference || projection.FinalPrice != startingPrice {
 				t.Fatalf("projection = %+v, want reference cost %d and final price %d", projection, reference, startingPrice)
 			}

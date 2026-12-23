@@ -347,6 +347,9 @@ func TestPerf01HTTPListRestart(t *testing.T) {
 	}
 	t.Cleanup(func() { db.Close() })
 
+	if _, err := db.Exec(`UPDATE products SET supplier_base_cost=13000 WHERE id='http-003'`); err != nil {
+		t.Fatal(err)
+	}
 	page1 := perf01DecodeList(t, perf01HTTPGet(t, handler, "/api/v1/products?category=perf01-cat&sort=cheapest&limit=5"))
 	if page1.NextCursor == nil {
 		t.Fatal("page 1 has no cursor")
@@ -365,6 +368,11 @@ func TestPerf01HTTPListRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	defer func() {
+		if _, err := db.Exec(`UPDATE products SET supplier_base_cost=13000 WHERE id='http-003'`); err != nil {
+			t.Error(err)
+		}
+	}()
 	// A price-changing edit bumps the scope revision on the next
 	// refresh; a cursor issued before the bump must fail with 409 +
 	// restart:true.
@@ -671,9 +679,11 @@ func TestPerf01HTTPVariantCampaignScope(t *testing.T) {
 	c := list(base)[0]
 	exec(`INSERT INTO seller_discount_campaigns(id,store_id,name,scope,target_id,mode,value,starts_at,ends_at,is_active) VALUES
 		('parity-product-campaign','store-a','Product campaign','product','http-001','percent',12, NOW()-INTERVAL '1 hour',NOW()+INTERVAL '1 hour',TRUE)`)
+	// The 12% product promotion reaches the automatic margin floor.
+	// Keep the variant promotion below that floor to distinguish precedence.
 	withProduct := list(base + "&storeSlug=store-a")[0]
 	exec(`INSERT INTO seller_discount_campaigns(id,store_id,name,scope,target_id,mode,value,starts_at,ends_at,is_active) VALUES
-		('parity-variant-campaign','store-a','Variant campaign','variant','` + chosen + `','percent',5,NOW()-INTERVAL '1 hour',NOW()+INTERVAL '2 hour',TRUE)`)
+		('parity-variant-campaign','store-a','Variant campaign','variant','` + chosen + `','percent',2,NOW()-INTERVAL '1 hour',NOW()+INTERVAL '2 hour',TRUE)`)
 	selected, err := stores.GetActiveDiscountCampaign(ctx, "store-a", "http-001", nil, chosen)
 	if err != nil || selected == nil || selected.ID != "parity-variant-campaign" {
 		t.Fatalf("checkout precedence selected %+v err %v", selected, err)
@@ -688,10 +698,19 @@ func TestPerf01HTTPVariantCampaignScope(t *testing.T) {
 	if len(indexed) != 1 || perf01CardPrice(indexed[0]) != discounted {
 		t.Fatalf("variant promotion missing from narrow index range: %+v", indexed)
 	}
-	rec := perf01HTTPGet(t, func(w http.ResponseWriter, r *http.Request) { handleProductPriceBounds(w, r, ctx, cat, stores, nil) }, "/api/v1/products/price-bounds?"+base+"&storeSlug=store-a")
-	var bounds productPriceBoundsResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &bounds); rec.Code != 200 || err != nil || bounds.MinPrice != discounted || bounds.MaxPrice != 16200 || bounds.Count != 2 {
-		t.Fatalf("index bounds must match promoted card; status=%d body=%s", rec.Code, rec.Body.String())
+	for _, tc := range []struct {
+		query string
+		max   int64
+		count int
+	}{
+		{base, discounted, 1},
+		{"category=perf01-cat", 12600, 2},
+	} {
+		rec := perf01HTTPGet(t, func(w http.ResponseWriter, r *http.Request) { handleProductPriceBounds(w, r, ctx, cat, stores, nil) }, "/api/v1/products/price-bounds?"+tc.query+"&storeSlug=store-a")
+		var bounds productPriceBoundsResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &bounds); rec.Code != 200 || err != nil || bounds.MinPrice != discounted || bounds.MaxPrice != tc.max || bounds.Count != tc.count {
+			t.Fatalf("index bounds must match promoted card for %s; status=%d body=%s", tc.query, rec.Code, rec.Body.String())
+		}
 	}
 	if got := list(base)[0]; perf01CardPrice(got) != perf01CardPrice(c) || got.VariantPrices[chosen].Price != c.VariantPrices[chosen].Price {
 		t.Fatal("seller-specific variant promotion leaked to central scope")

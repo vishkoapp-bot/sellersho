@@ -69,6 +69,17 @@ func handleSellerProductCandidates(w http.ResponseWriter, r *http.Request, repo 
 			}
 		}
 	}
+	topics := query["topic"]
+	if len(topics) > 100 {
+		sellerError(w, repository.ErrStoreInput)
+		return
+	}
+	for _, topic := range topics {
+		if !validSellerCandidateID(strings.TrimPrefix(topic, "category:")) {
+			sellerError(w, repository.ErrStoreInput)
+			return
+		}
+	}
 	var inStockOnly *bool
 	if values, ok := query["inStockOnly"]; ok {
 		if len(values) != 1 || (values[0] != "true" && values[0] != "false") {
@@ -80,7 +91,7 @@ func handleSellerProductCandidates(w http.ResponseWriter, r *http.Request, repo 
 	}
 	products, hasMore, err := repo.ListSellerProductCandidates(ctx, store.ID, repository.SellerProductCandidateFilter{
 		Search: strings.TrimSpace(query.Get("q")), After: after, IDs: ids, Limit: limit,
-		InStockOnly: inStockOnly,
+		InStockOnly: inStockOnly, Topics: topics,
 	})
 	if err != nil {
 		sellerError(w, err)

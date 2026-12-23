@@ -129,10 +129,11 @@ test('work links keep the right shop, restore the active filter and exit without
     await reloaded.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'انتخاب کالا' &&
       document.querySelector('header p')?.textContent === 'فروشگاه دوم');
     const search = 'main input[type="search"][aria-label*="پلتفرم"]';
+    await reloaded.click('button[aria-label="همهٔ کالاها"]');
     await fillInput(reloaded, search, 'اسپیکر');
     await selectSection(reloaded, 'pricing', true);
     await reloaded.goBack();
-    await reloaded.waitForFunction(selector => (document.querySelector(selector) as HTMLInputElement)?.value === 'اسپیکر', {}, search);
+    await reloaded.waitForFunction(selector => (document.querySelector(selector) as HTMLInputElement)?.value === 'اسپیکر' && !!document.querySelector<HTMLElement>(selector)?.offsetHeight, {}, search);
   }));
 
 test('an unavailable shop link shows recovery instead of the wrong shop workspace', () =>

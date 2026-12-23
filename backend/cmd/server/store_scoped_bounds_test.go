@@ -13,7 +13,7 @@ package main
 // Bug covered: GET /api/v1/products/price-bounds?storeSlug=<store>
 // priced the GLOBAL active assortment with the store's resolver, so
 // the facets described foreign products (here: 46 items, min
-// 1,350,000 from the noise set) while the storefront listed only the
+// 1,050,000 from the noise set) while the storefront listed only the
 // store's own three. The fix mirrors handleProductsList: a
 // non-central dropshipper slug scopes the priced set to the store's
 // assortment and applies the deals-widget display discount, so the
@@ -80,12 +80,12 @@ func TestStoreScopedPriceBoundsMatchStorefront(t *testing.T) {
 	catalogRepo, storeRepo := storeScopedRepos(t)
 
 	// Scoped bounds: B1(a) — only the store's ACTIVE assortment
-	// product. p-old-1 (13,500,000) and p-old-2 (24,000,000) are
+	// product. p-old-1 (10,500,000) and p-old-2 (24,000,000) are
 	// globally inactive, so the bounds are p-old-3 alone
-	// {6,750,000, 6,750,000, 1}. The old code answered
-	// {1,350,000, 6,750,000, 46} here — foreign noise prices.
+	// {5,250,000, 5,250,000, 1}. The old code answered
+	// {1,050,000, 5,250,000, 46} here — foreign noise prices.
 	scoped := storeScopedBounds(t, catalogRepo, storeRepo, "/api/v1/products/price-bounds?storeSlug=shopx&category=beauty")
-	if want := (boundsDTO{MinPrice: 6750000, MaxPrice: 6750000, Count: 1}); scoped != want {
+	if want := (boundsDTO{MinPrice: 5250000, MaxPrice: 5250000, Count: 1}); scoped != want {
 		t.Fatalf("scoped bounds = %+v, want %+v", scoped, want)
 	}
 
@@ -132,7 +132,7 @@ func TestStoreScopedPriceBoundsMatchStorefront(t *testing.T) {
 		t.Fatalf("seed widget config: %v", err)
 	}
 	discounted := storeScopedBounds(t, catalogRepo, storeRepo, "/api/v1/products/price-bounds?storeSlug=shopx&category=beauty")
-	if want := (boundsDTO{MinPrice: 6750000, MaxPrice: 6750000, Count: 1}); discounted != want {
+	if want := (boundsDTO{MinPrice: 5250000, MaxPrice: 5250000, Count: 1}); discounted != want {
 		t.Fatalf("discounted scoped bounds = %+v, want %+v", discounted, want)
 	}
 	if lb := listBounds(t, catalogRepo, storeRepo, "/api/v1/products/?storeSlug=shopx"); lb != discounted {

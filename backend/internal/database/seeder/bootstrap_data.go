@@ -47,7 +47,7 @@ func DefaultBootstrapSettings() PlatformSettingsBootstrap {
 		BaseFeeF:                      100000,
 		MinProfitMargin:               5.00,
 		MaxProfitMargin:               35.00,
-		DefaultMargin:                 20.00,
+		DefaultMargin:                 5.00,
 		AttributionModel:              "last_touch",
 		CookieDays:                    30,
 		DeliveryHoldPeriodDays:        20,

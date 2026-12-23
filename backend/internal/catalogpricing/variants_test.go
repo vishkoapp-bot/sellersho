@@ -50,12 +50,12 @@ func TestVariantPricesUseOneExplicitTimeForAllSaleWindows(t *testing.T) {
 
 func TestVariantTimeAppliesToWidgetAndSaleTogether(t *testing.T) {
 	input := fixture()
-	// Variants without an override use the allowed maximum, not store defaults.
+	// The 5% automatic margin permits a 2-point widget and a lower promotional price.
 	input.Settings.MaxProfitMargin = 30
 	input.Store = domain.Store{Slug: "seller", OwnerType: "dropshipper"}
 	end := input.AsOf.Add(time.Hour)
-	sale := int64(575000)
-	input.Widget = &pricing.DealsWidgetConfig{ProductIDs: []string{"p"}, Discounts: map[string]float64{"p": 10}, EndsAt: end.Format(time.RFC3339)}
+	sale := int64(510000)
+	input.Widget = &pricing.DealsWidgetConfig{ProductIDs: []string{"p"}, Discounts: map[string]float64{"p": 2}, EndsAt: end.Format(time.RFC3339)}
 	for i := range input.Variants {
 		input.Variants[i].SalePrice = &sale
 		input.Variants[i].SaleTo = &end
@@ -70,7 +70,7 @@ func TestVariantTimeAppliesToWidgetAndSaleTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"v1", "v2"} {
-		if before[id].Price != 575000 || !before[id].OnSale || after[id].Price != 650000 || after[id].OnSale {
+		if before[id].Price != 510000 || !before[id].OnSale || after[id].Price != 525000 || after[id].OnSale {
 			t.Fatalf("shared widget/sale time mismatch: before%+v after%+v", before[id], after[id])
 		}
 	}

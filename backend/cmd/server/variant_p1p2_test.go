@@ -385,10 +385,10 @@ func TestP2SellerVisibilityAndDefaultEndpoints(t *testing.T) {
 	var priceMin, priceMax int64
 	_ = json.Unmarshal(shopA[0]["priceMin"], &priceMin)
 	_ = json.Unmarshal(shopA[0]["priceMax"], &priceMax)
-	// Cheap variant at shop-a max-default margin: cost 1,000,000
-	// x 1.35 = 1,350,000 — the range must reflect the STORE price.
-	if priceMin != 1350000 || priceMax != 1350000 {
-		t.Fatalf("shop-a range = %d/%d, want 1350000/1350000 (store margin)", priceMin, priceMax)
+	// Cheap variant at shop-a automatic margin: cost 1,000,000
+	// x 1.05 = 1,050,000 — the range must reflect the STORE price.
+	if priceMin != 1050000 || priceMax != 1050000 {
+		t.Fatalf("shop-a range = %d/%d, want 1050000/1050000 (store margin)", priceMin, priceMax)
 	}
 	central := list("central")
 	_ = json.Unmarshal(central[0]["variants"], &variants)

@@ -248,14 +248,16 @@ interface SellerProductCandidatesParams {
   cursor?: string;
   limit?: number;
   ids?: string[];
+  topicIds?: string[];
 }
 
-export function buildProductCandidatesQuery({ storeSlug, q, cursor, limit, ids, inStockOnly, includePricing }: SellerProductCandidatesParams): string {
+export function buildProductCandidatesQuery({ storeSlug, q, cursor, limit, ids, topicIds, inStockOnly, includePricing }: SellerProductCandidatesParams): string {
   const query = new URLSearchParams({ storeSlug });
   if (q !== undefined) query.set('q', q);
   if (cursor !== undefined) query.set('cursor', cursor);
   if (limit !== undefined) query.set('limit', String(limit));
   if (ids?.length) query.set('ids', ids.join(','));
+  topicIds?.forEach(id => query.append('topic', id));
   if (inStockOnly !== undefined) query.set('inStockOnly', String(inStockOnly));
   if (includePricing) query.set('includePricing', '1');
   return query.toString();

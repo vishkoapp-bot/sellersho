@@ -28,7 +28,7 @@ type SellerCandidatePricing struct {
 
 type SellerProductCandidateFilter struct {
 	Search, After string
-	IDs           []string
+	IDs, Topics   []string
 	Limit         int
 	// nil keeps the original response and the ID validation path lightweight.
 	// false includes availability for every item, true also filters before LIMIT.
@@ -42,7 +42,7 @@ const sellerCandidateInStock = `p.is_active AND ` + catalogSellableStockPredicat
 // whether there is a next page.
 func (r *StoreRepository) ListSellerProductCandidates(ctx context.Context, storeID string, filter SellerProductCandidateFilter) ([]SellerProductCandidate, bool, error) {
 	limit, ids := filter.Limit, filter.IDs
-	if limit < 1 || limit > 100 || len(ids) > 100 {
+	if limit < 1 || limit > 100 || len(ids) > 100 || len(filter.Topics) > 100 {
 		return nil, false, ErrStoreInput
 	}
 	args := []any{storeID, limit + 1}
@@ -72,6 +72,21 @@ func (r *StoreRepository) ListSellerProductCandidates(ctx context.Context, store
 	}
 	if len(ids) > 0 {
 		query += ` AND p.id = ANY(` + arg(pq.Array(ids)) + `::varchar[])`
+	}
+	if len(filter.Topics) > 0 {
+		// Match the same active subtrees as the seller's topic picker. Only
+		// verified roots expand curated niches, never a broad parent category.
+		selected := arg(pq.Array(filter.Topics)) + "::text[]"
+		query = activeTopicTree + `, selected_categories AS (
+			SELECT id FROM topic_tree
+			WHERE '` + categoryTopicPrefix + `' || id = ANY(` + selected + `)
+			   OR id IN (SELECT category_id FROM ` + nicheTopicRoots + ` roots(niche_id,category_id)
+			             JOIN niches n ON n.id=roots.niche_id WHERE n.id=ANY(` + selected + `))
+			UNION
+			SELECT c.id FROM topic_tree c JOIN selected_categories s ON c.parent_id=s.id
+		) ` + query + ` AND (p.category_slug IN (
+			SELECT slug FROM categories JOIN selected_categories USING(id)
+		) OR p.id IN (SELECT product_id FROM product_niches WHERE niche_id=ANY(` + selected + `)))`
 	}
 	rows, err := r.db.QueryContext(ctx, query+` ORDER BY p.id LIMIT $2`, args...)
 	if err != nil {

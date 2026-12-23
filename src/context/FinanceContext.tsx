@@ -33,7 +33,7 @@ const INITIAL_PLATFORM_SETTINGS: PlatformSettings = {
   centralProfitPct: 10,
   minProfitMargin: 5,
   maxProfitMargin: 35,
-  defaultMargin: 20,
+  defaultMargin: 5,
   attributionModel: 'last_touch',
   cookieDays: 30,
   autoConfirmDeliveryDays: 3,

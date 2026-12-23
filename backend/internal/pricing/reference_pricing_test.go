@@ -8,17 +8,13 @@ import (
 
 // Proven live examples (MASTER-AUDIT section 3(a)). Global platform_pct
 // is 0 in live, so platformFeeF = 0 and baseCostB = C in every case here.
-// Dropshipper expectations were updated for the owner rule of 2026-11-05:
-// there is no store-wide default profit anymore — a store's legacy
-// ProfitMarginPercent is inert, and unset percents resolve at the MAX
-// ALLOWED margin (per-product ceiling row, else MaxProfitMargin = 35).
-
+// Unset seller margins use 5% and ignore historical store preferences.
 func liveSettings() *PlatformPricingSettings {
 	return &PlatformPricingSettings{
 		PlatformPct:      0,
 		CentralProfitPct: 10,
 		DefaultMargin:    20,
-		MaxProfitMargin:   35,  // live row max_profit_margin; capSellerMargin needs a real ceiling
+		MaxProfitMargin:  35, // live row max_profit_margin; capSellerMargin needs a real ceiling
 	}
 }
 
@@ -40,13 +36,13 @@ func TestReferenceEarbudsPro(t *testing.T) {
 
 	// Owner rule (2026-11-05): the store's ProfitMarginPercent (15) is a
 	// legacy store default and no longer influences pricing; with no
-	// product override the margin is the max allowed (35).
+	// product override the margin is the automatic rate (5).
 	d := ResolveReferencePricing(prod, dropshipper, liveSettings(), nil)
-	if d.FinalPrice != 1620000 {
-		t.Errorf("dropshipper final = %d; want 1620000 (1200000 x 1.35, max-allowed fallback)", d.FinalPrice)
+	if d.FinalPrice != 1260000 {
+		t.Errorf("dropshipper final = %d; want 1260000 (1200000 x 1.05, automatic fallback)", d.FinalPrice)
 	}
-	if d.MarginPercent != 35 || d.ActiveTier != "max-default" {
-		t.Errorf("dropshipper margin=%v tier=%q; want 35/max-default", d.MarginPercent, d.ActiveTier)
+	if d.MarginPercent != 5 || d.ActiveTier != "default" {
+		t.Errorf("dropshipper margin=%v tier=%q; want 5/default", d.MarginPercent, d.ActiveTier)
 	}
 	if d.BaseCost != 1200000 {
 		t.Errorf("dropshipper baseCostB = %d; want 1200000 (= C, not C+F)", d.BaseCost)
@@ -54,8 +50,8 @@ func TestReferenceEarbudsPro(t *testing.T) {
 	if d.PlatformFee != 0 {
 		t.Errorf("dropshipper platformFee = %d; want 0", d.PlatformFee)
 	}
-	if DiscountPercent(prod.OriginalPrice, d.FinalPrice) != 12 {
-		t.Errorf("dropshipper discountPercent = %d; want 12", DiscountPercent(prod.OriginalPrice, d.FinalPrice))
+	if DiscountPercent(prod.OriginalPrice, d.FinalPrice) != 32 {
+		t.Errorf("dropshipper discountPercent = %d; want 32", DiscountPercent(prod.OriginalPrice, d.FinalPrice))
 	}
 }
 
@@ -90,15 +86,13 @@ func TestReferenceDemoGold(t *testing.T) {
 	if DiscountPercent(prod.OriginalPrice, c.FinalPrice) != 12 {
 		t.Errorf("central discountPercent = %d; want 12 (the x1.10 phenomenon, not a separate 12%% rule, U27)", DiscountPercent(prod.OriginalPrice, c.FinalPrice))
 	}
-	// Owner rule (2026-11-05): no store default — the max-allowed margin
-	// (35) applies, and the final price rises above OriginalPrice, so the
-	// derived discount is 0.
+	// The automatic margin stays below the original price.
 	d := ResolveReferencePricing(prod, domain.Store{OwnerType: "dropshipper", ProfitMarginPercent: 15}, liveSettings(), nil)
-	if d.FinalPrice != 78300000 {
-		t.Errorf("dropshipper final = %d; want 78300000 (58000000 x 1.35, max-allowed fallback)", d.FinalPrice)
+	if d.FinalPrice != 60900000 {
+		t.Errorf("dropshipper final = %d; want 60900000 (58000000 x 1.05, automatic fallback)", d.FinalPrice)
 	}
-	if DiscountPercent(prod.OriginalPrice, d.FinalPrice) != 0 {
-		t.Errorf("dropshipper discountPercent = %d; want 0 (final above original)", DiscountPercent(prod.OriginalPrice, d.FinalPrice))
+	if DiscountPercent(prod.OriginalPrice, d.FinalPrice) != 16 {
+		t.Errorf("dropshipper discountPercent = %d; want 16", DiscountPercent(prod.OriginalPrice, d.FinalPrice))
 	}
 }
 
@@ -131,8 +125,8 @@ func TestReferenceProfitSplit(t *testing.T) {
 	prod := domain.Product{ID: "prod-earbuds-pro", SupplierBaseCost: 1200000}
 	d := ResolveReferencePricing(prod, domain.Store{OwnerType: "dropshipper", ProfitMarginPercent: 15}, liveSettings(), nil)
 	split := ReferenceProfitSplit(d, false)
-	if split.PlatformFeeAmount != 0 || split.DropshipperMargin != 420000 || split.PlatformTotal != 0 {
-		t.Errorf("dropshipper split = %+v; want fee 0, margin 420000 (max-allowed 35%% of C), platform total 0", split)
+	if split.PlatformFeeAmount != 0 || split.DropshipperMargin != 60000 || split.PlatformTotal != 0 {
+		t.Errorf("dropshipper split = %+v; want fee 0, margin 60000 (automatic 5%% of C), platform total 0", split)
 	}
 	c := ResolveReferencePricing(prod, domain.Store{OwnerType: "central"}, liveSettings(), nil)
 	csplit := ReferenceProfitSplit(c, true)
@@ -145,11 +139,11 @@ func TestReferenceVariantPricing(t *testing.T) {
 	prod := domain.Product{ID: "prod-x", SupplierBaseCost: 1000000, OriginalPrice: 1500000}
 	store := domain.Store{OwnerType: "dropshipper", ProfitMarginPercent: 15}
 	// Variant with its own cost, no override: owner rule (2026-11-05) —
-	// the max-allowed margin (35) on the variant cost; the store's legacy
+	// the automatic margin (5) on the variant cost; the store's legacy
 	// ProfitMarginPercent (15) is inert and nothing is inherited.
 	v := ResolveReferencePricingForStoreProductVariantWithCost(prod, 500000, "var-1", store, liveSettings(), nil, nil)
-	if v.FinalPrice != 675000 || v.ActiveTier != "max-default" {
-		t.Errorf("variant final = %d tier %q; want 675000/max-default (500000 x 1.35)", v.FinalPrice, v.ActiveTier)
+	if v.FinalPrice != 525000 || v.ActiveTier != "default" {
+		t.Errorf("variant final = %d tier %q; want 525000/default (500000 x 1.05)", v.FinalPrice, v.ActiveTier)
 	}
 	// Variant percent override wins over the product margin.
 	ov := &StoreVariantOverride{StoreID: "store-ds", ProductID: "prod-x", VariantID: "var-1", Value: 25, Mode: "percent"}
@@ -182,40 +176,36 @@ func TestReferenceNicheAndFixedAreTODOU10(t *testing.T) {
 		NichePriceOverrideModes: map[string]string{"niche-a": "percent"},
 	}
 	res := ResolveReferencePricing(prod, store, liveSettings(), nil)
-	if res.FinalPrice != 1350000 {
-		t.Errorf("niche fallback final = %d; want 1350000 (max-allowed fallback; niche NOT applied, U10)", res.FinalPrice)
+	if res.FinalPrice != 1050000 {
+		t.Errorf("niche fallback final = %d; want 1050000 (automatic fallback; niche NOT applied, U10)", res.FinalPrice)
 	}
 	if res.UnverifiedNote == "" {
 		t.Errorf("expected a U10 unverified note for the niche override")
 	}
 }
 
-// Owner rule (2026-11-05): no store-wide default profit exists anymore.
-// Margins live only per-product and per-variant; wherever no percent is
-// set, the MAX ALLOWED margin for the product applies — its per-product
-// ceiling row when present, else settings.MaxProfitMargin (35 here).
-func TestMaxAllowedFallbackOwnerRule(t *testing.T) {
-	// (a) plain product, no override -> MaxProfitMargin, even though the
+func TestAutomaticSellerMarginAndOverrides(t *testing.T) {
+	// (a) plain product, no override -> 5%, even though the
 	// store still carries a legacy ProfitMarginPercent (15) and the
 	// settings a DefaultMargin (20): both are inert now.
 	prod := domain.Product{ID: "prod-a", SupplierBaseCost: 1000000, OriginalPrice: 2000000}
 	store := domain.Store{ID: "store-ds", OwnerType: "dropshipper", ProfitMarginPercent: 15}
 	res := ResolveReferencePricing(prod, store, liveSettings(), nil)
-	if res.MarginPercent != 35 || res.FinalPrice != 1350000 || res.ActiveTier != "max-default" {
-		t.Errorf("(a) margin=%v final=%d tier=%q; want 35/1350000/max-default", res.MarginPercent, res.FinalPrice, res.ActiveTier)
+	if res.MarginPercent != 5 || res.FinalPrice != 1050000 || res.ActiveTier != "default" {
+		t.Errorf("(a) margin=%v final=%d tier=%q; want 5/1050000/default", res.MarginPercent, res.FinalPrice, res.ActiveTier)
 	}
 
 	// (b) per-product ceiling row 25 replaces the global max.
 	s := liveSettings()
 	s.ProductMarginCeilings = map[string]float64{"prod-a": 25}
 	res = ResolveReferencePricing(prod, store, s, nil)
-	if res.MarginPercent != 25 || res.FinalPrice != 1250000 || res.ActiveTier != "max-default" {
-		t.Errorf("(b) margin=%v final=%d tier=%q; want 25/1250000/max-default", res.MarginPercent, res.FinalPrice, res.ActiveTier)
+	if res.MarginPercent != 5 || res.FinalPrice != 1050000 || res.ActiveTier != "default" {
+		t.Errorf("(b) margin=%v final=%d tier=%q; want 5/1050000/default", res.MarginPercent, res.FinalPrice, res.ActiveTier)
 	}
 
 	// (c) variant with NO override while a product override (20) exists:
 	// the variant does NOT inherit the product override — it resolves at
-	// the max allowed on the variant cost.
+	// the automatic rate on the variant cost.
 	prodC := domain.Product{ID: "prod-c", SupplierBaseCost: 1000000, OriginalPrice: 2000000}
 	storeC := domain.Store{
 		ID: "store-ds", OwnerType: "dropshipper",
@@ -223,23 +213,22 @@ func TestMaxAllowedFallbackOwnerRule(t *testing.T) {
 		ProductPriceOverrideModes: map[string]string{"prod-c": "percent"},
 	}
 	v := ResolveReferencePricingForStoreProductVariantWithCost(prodC, 500000, "var-1", storeC, liveSettings(), nil, nil)
-	if v.MarginPercent != 35 || v.FinalPrice != 675000 || v.ActiveTier != "max-default" {
-		t.Errorf("(c) variant margin=%v final=%d tier=%q; want 35/675000/max-default (NOT the product override 20)", v.MarginPercent, v.FinalPrice, v.ActiveTier)
+	if v.MarginPercent != 5 || v.FinalPrice != 525000 || v.ActiveTier != "default" {
+		t.Errorf("(c) variant margin=%v final=%d tier=%q; want 5/525000/default (NOT the product override 20)", v.MarginPercent, v.FinalPrice, v.ActiveTier)
 	}
-	// (c2) the variant fallback is ceiling-aware: a ceiling row of 25
-	// binds the variant too.
+	// (c2) A higher product ceiling leaves the default at 5%.
 	sC := liveSettings()
 	sC.ProductMarginCeilings = map[string]float64{"prod-c": 25}
 	v = ResolveReferencePricingForStoreProductVariantWithCost(prodC, 500000, "var-1", storeC, sC, nil, nil)
-	if v.MarginPercent != 25 || v.FinalPrice != 625000 {
-		t.Errorf("(c2) variant margin=%v final=%d; want 25/625000", v.MarginPercent, v.FinalPrice)
+	if v.MarginPercent != 5 || v.FinalPrice != 525000 {
+		t.Errorf("(c2) variant margin=%v final=%d; want 5/525000", v.MarginPercent, v.FinalPrice)
 	}
 	// (c3) a legacy fixed-mode variant row is inert and also resolves at
-	// the max fallback on the variant cost, keeping its U10 note.
+	// the automatic fallback on the variant cost, keeping its U10 note.
 	fixed := &StoreVariantOverride{StoreID: "store-ds", ProductID: "prod-c", VariantID: "var-1", Value: 999, Mode: "fixed"}
 	v = ResolveReferencePricingForStoreProductVariantWithCost(prodC, 500000, "var-1", storeC, liveSettings(), nil, fixed)
-	if v.MarginPercent != 35 || v.FinalPrice != 675000 || v.UnverifiedNote == "" {
-		t.Errorf("(c3) fixed variant margin=%v final=%d note=%q; want 35/675000/U10 note", v.MarginPercent, v.FinalPrice, v.UnverifiedNote)
+	if v.MarginPercent != 5 || v.FinalPrice != 525000 || v.UnverifiedNote == "" {
+		t.Errorf("(c3) fixed variant margin=%v final=%d note=%q; want 5/525000/U10 note", v.MarginPercent, v.FinalPrice, v.UnverifiedNote)
 	}
 
 	// (e) product override 20 on a plain product -> 20 (unchanged).
@@ -282,5 +271,22 @@ func TestVariantAdminSetLockWinsOverOverrideAndCeiling(t *testing.T) {
 	res := ResolveReferencePricingForStoreProductVariantWithCost(product, 500000, override.VariantID, store, settings, locks, &override)
 	if res.MarginPercent != 30 || res.FinalPrice != 650000 || res.ActiveTier != "variant" || !res.AdminLocked {
 		t.Fatalf("variant lock resolution = %+v, want 30%% at 650000 with variant tier and AdminLocked", res)
+	}
+}
+
+func TestFivePercentSellerDefault(t *testing.T) {
+	settings := liveSettings()
+	settings.DefaultMargin = 20 // historical stored value
+	store := domain.Store{OwnerType: "dropshipper", ProfitMarginPercent: 19}
+	product := domain.Product{ID: "sample", SupplierBaseCost: 100000}
+	for _, tc := range []struct{ ceiling, want float64 }{{35, 5}, {25, 5}, {4, 4}} {
+		settings.ProductMarginCeilings = map[string]float64{product.ID: tc.ceiling}
+		plain := ResolveReferencePricing(product, store, settings, nil)
+		variant := ResolveReferencePricingForStoreProductVariantWithCost(product, 100000, "blue", store, settings, nil, nil)
+		for _, price := range []ReferenceResolution{plain, variant} {
+			if price.MarginPercent != tc.want || price.FinalPrice != 100000+int64(1000*tc.want) || price.ActiveTier != "default" {
+				t.Errorf("ceiling %v: got %v%% at %d (%s), want %v%%", tc.ceiling, price.MarginPercent, price.FinalPrice, price.ActiveTier, tc.want)
+			}
+		}
 	}
 }

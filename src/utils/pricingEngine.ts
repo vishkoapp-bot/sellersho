@@ -80,13 +80,16 @@ export interface ResolvedPricingResult {
   pricingMode: 'percent';
 }
 
+// Mirrors pricing.DefaultSellerMargin in the server's reference engine.
+export const DEFAULT_SELLER_MARGIN = 5;
+export const automaticSellerMargin = (ceiling = 35) => Math.min(DEFAULT_SELLER_MARGIN, ceiling);
+
 /**
  * Universal Single-Source Pricing Engine (Priority 2.1) — percent-only.
  *
  * R = RoundTo100(C * (1 + pct/100)); P = RoundTo100(R * (1 + margin/100)).
  * Margin Priority: Admin Lock -> Single Product Override -> Niche Override
- * -> Category Override -> Auto: maximum allowed margin (no store-wide
- * default exists; wherever nothing is set, the platform max applies).
+ * -> Category Override -> Auto: 5%, limited by the product ceiling.
  * Central stores take the platform's centralProfitPct on R (default 10).
  * The anchor price follows the server rule: max(stored original, final).
  * Universal 100-Toman Price Rounding.
@@ -103,15 +106,8 @@ export const resolvePricing = (
 
   let activeTier: 'product' | 'niche' | 'category' | 'default' = 'default';
 
-  // Final fallback (owner rule): no store-wide default margin — where
-  // neither product, niche nor category percent is set, the maximum
-  // allowed margin applies automatically. The admin manual override
-  // (customStoreMarginOverride) applies ONLY through the flag-gated
-  // admin lock branch below — never as an ungated fallback (backend
-  // parity: legacy seller saves of that field must stay inert).
-  const effectiveDefaultMargin = platformSettings?.maxProfitMargin ?? 35;
-
-  let marginValue = effectiveDefaultMargin;
+  // Legacy store percentages do not override automatic pricing.
+  let marginValue = automaticSellerMargin(platformSettings?.maxProfitMargin);
 
   if (store?.ownerType === 'dropshipper') {
     if (store.isMarginLockedByAdmin && store.customStoreMarginOverride !== undefined) {
@@ -142,10 +138,6 @@ export const resolvePricing = (
 
       }
 
-      // Priority 4: nothing set — maximum allowed margin, automatically
-      if (activeTier === 'default') {
-
-      }
     }
   } else {
     // Central store: the platform's own margin on the base price.

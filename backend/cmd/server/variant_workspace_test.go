@@ -177,8 +177,11 @@ func TestVariantWorkspaceSellerVisibilityCanonicalPriceAndScope(t *testing.T) {
 	if !found {
 		t.Fatal("missing hidden SKU from management view")
 	}
-	wantAttention := 0
+	wantAttention, wantReady := 0, 0
 	for _, row := range page.WorkItems {
+		if row.Ready {
+			wantReady++
+		}
 		if row.NeedsAttention {
 			wantAttention++
 		}
@@ -186,8 +189,8 @@ func TestVariantWorkspaceSellerVisibilityCanonicalPriceAndScope(t *testing.T) {
 	countRec := request(owner, http.MethodGet, "/api/v1/seller/variant-effective-margins?workspace=count&storeId="+store, "", list)
 	var countPage map[string]int
 	if err := json.Unmarshal(countRec.Body.Bytes(), &countPage); countRec.Code != http.StatusOK || err != nil ||
-		len(countPage) != 1 || countPage["attentionCount"] != wantAttention {
-		t.Fatalf("attention count differs from workspace rows: HTTP=%d body=%s err=%v", countRec.Code, countRec.Body, err)
+		len(countPage) != 2 || countPage["attentionCount"] != wantAttention || countPage["readyCount"] != wantReady {
+		t.Fatalf("catalog counts differ from workspace rows: HTTP=%d body=%s err=%v", countRec.Code, countRec.Body, err)
 	}
 	write := func(w http.ResponseWriter, r *http.Request) {
 		handleSellerVariantOverrides(w, r, rp.pricingRepo, rp.storeRepo)

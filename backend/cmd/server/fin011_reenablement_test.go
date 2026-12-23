@@ -34,9 +34,8 @@ import (
 // 10.00 below): cap-product-1 supplier_base_cost 100,000, original_price
 // 120,000. referenceCost = MarkedUpPrice(100,000, 10%) = 110,000, so
 // the platform fee on one unit is 10,000 and the commission is
-// TruncatedPercent(10,000, 2.0) = 200. The margin is the max-default
-// 35% (store default abolished Nov 5; profit_margin_percent is not
-// consulted), so final unit price = 148,500.
+// TruncatedPercent(10,000, 2.0) = 200. The automatic seller margin is 5%,
+// so the final unit price is 115,500.
 func TestFIN011ReenablementCommissionBase(t *testing.T) {
 	raw := os.Getenv("SUPPLIER_FLOW_TEST_DATABASE_URL")
 	if raw == "" {

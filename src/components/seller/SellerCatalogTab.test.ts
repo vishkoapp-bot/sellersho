@@ -176,6 +176,8 @@ test('staleAddedIds returns the additions missing from the eligible response', (
 });
 
 test('buildProductCandidatesQuery includes only supplied options and joins ids in one value', () => {
+  const topicIds = ['category:cat-42', 'niche-watch'];
+  assert.deepEqual(new URLSearchParams(buildProductCandidatesQuery({ storeSlug: 'mone', topicIds })).getAll('topic'), topicIds);
   assert.equal(buildProductCandidatesQuery({ storeSlug: 'mone' }), 'storeSlug=mone');
   assert.equal(buildProductCandidatesQuery({ storeSlug: 'mone', ids: [], q: '' }), 'storeSlug=mone&q=');
   assert.equal(buildProductCandidatesQuery({ storeSlug: 'mone', inStockOnly: false }), 'storeSlug=mone&inStockOnly=false');

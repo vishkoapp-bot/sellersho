@@ -127,7 +127,7 @@ test('mobile landing keeps comparison, example pricing and secondary questions a
     assert.equal(await page.$eval('#catalog .catalog-sample dl', el=>el.checkVisibility()),false);
     await page.click('#catalog .catalog-sample summary');
     await page.waitForFunction(()=>document.querySelector('#catalog .catalog-sample dl')?.checkVisibility());
-    assert.match(await page.$eval('#catalog .catalog-sample dl',el=>el.textContent || ''),/۲۰۰٬۰۰۰/);
+    assert.match(await page.$eval('#catalog .catalog-sample dl',el=>el.textContent || ''),/۵۰٬۰۰۰/);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }));
 
@@ -136,7 +136,7 @@ test('calculator, filtered catalogue and isolated storefront demo use a shared e
     await page.waitForSelector('#partner-base');
     await page.$eval('#profit',el=>el.scrollIntoView());
     const gross = () => page.$eval('#example-gross',el=>el.textContent);
-    assert.match(await gross() || '',/۲۰۰٬۰۰۰/);
+    assert.match(await gross() || '',/۵۰٬۰۰۰/);
     await fillInput(page,'#partner-base','١٥٠٠٠٠٠');
     await page.focus('#partner-margin');
     await page.keyboard.press('End');
@@ -165,9 +165,9 @@ test('the mobile calculator estimates quantity totals with Persian values and re
   visit('/become-seller',320,async page=>{
     const quantity = '#partner-quantity';
     await fillInput(page,'#partner-base','۲۰۰۰۰۰۰');
-    assert.match(await page.$eval('#example-unit-price',el=>el.textContent || ''),/۲٬۴۰۰٬۰۰۰/);
-    assert.match(await page.$eval('#example-gross',el=>el.textContent || ''),/۴۰۰٬۰۰۰/);
-    for (const [button,retail,gross] of [['۵ فروش','۱۲٬۰۰۰٬۰۰۰','۲٬۰۰۰٬۰۰۰'],['۱۰ فروش','۲۴٬۰۰۰٬۰۰۰','۴٬۰۰۰٬۰۰۰'],['۳۰ فروش','۷۲٬۰۰۰٬۰۰۰','۱۲٬۰۰۰٬۰۰۰']]) {
+    assert.match(await page.$eval('#example-unit-price',el=>el.textContent || ''),/۲٬۱۰۰٬۰۰۰/);
+    assert.match(await page.$eval('#example-gross',el=>el.textContent || ''),/۱۰۰٬۰۰۰/);
+    for (const [button,retail,gross] of [['۵ فروش','۱۰٬۵۰۰٬۰۰۰','۵۰۰٬۰۰۰'],['۱۰ فروش','۲۱٬۰۰۰٬۰۰۰','۱٬۰۰۰٬۰۰۰'],['۳۰ فروش','۶۳٬۰۰۰٬۰۰۰','۳٬۰۰۰٬۰۰۰']]) {
       await page.click('.example-presets button::-p-text('+button+')');
       assert.ok((await page.$eval('#example-total-sales',el=>el.textContent || '')).includes(retail));
       assert.ok((await page.$eval('#example-total-gross',el=>el.textContent || '')).includes(gross));
@@ -178,7 +178,7 @@ test('the mobile calculator estimates quantity totals with Persian values and re
       assert.equal(await page.$eval('#example-total-sales',el=>el.textContent),'—');
     }
     await fillInput(page,quantity,'٥');
-    assert.match(await page.$eval('#example-total-gross',el=>el.textContent || ''),/۲٬۰۰۰٬۰۰۰/);
+    assert.match(await page.$eval('#example-total-gross',el=>el.textContent || ''),/۵۰۰٬۰۰۰/);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }));
 

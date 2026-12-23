@@ -141,7 +141,7 @@ func handleAdminMargins(w http.ResponseWriter, r *http.Request, pricingRepo *rep
 		return
 	}
 	writePricingJSON(w, map[string]interface{}{
-		"defaultMargin":             s.DefaultMargin,
+		"defaultMargin":             pricing.DefaultSellerMargin,
 		"maxProfitMargin":           s.MaxProfitMargin,
 		"centralProfitPct":          s.CentralProfitPct,
 		"centralStoreMarkupPercent": s.CentralStoreMarkupPercent,
@@ -330,7 +330,7 @@ func handleSellerPricingSettings(w http.ResponseWriter, r *http.Request, pricing
 		"centralProfitPct": s.CentralProfitPct,
 		"minProfitMargin":  s.MinProfitMargin,
 		"maxProfitMargin":  s.MaxProfitMargin,
-		"defaultMargin":    s.DefaultMargin,
+		"defaultMargin":    pricing.DefaultSellerMargin,
 	})
 }
 

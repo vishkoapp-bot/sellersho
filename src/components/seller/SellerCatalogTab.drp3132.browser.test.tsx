@@ -38,13 +38,14 @@ const confirm = 'تأیید و ذخیره';
 const undoBanner = '۱ کالا از فروشگاه حذف شد';
 const pickerInput = 'section[aria-labelledby="seller-add-platform-product"] input[type="search"]';
 const stockCheckbox = '#seller-picker-list input[type="checkbox"]';
-const extraInput = 'input[placeholder="جستجو در بقیه کالاها…"]';
-const nicheInput = 'input[placeholder="جستجوی کالا در نیچ‌هایی که انتخاب کردی…"]';
+const showcaseInput = 'input[aria-label="جستجو در ویترین من"]';
+const platformTab = 'button[aria-label="همهٔ کالاها"]';
+const savedTab = 'button[aria-label="کالاهای ویترین من"]';
 const addButtons = 'button[aria-label^="افزودن "][aria-label$=" به فروشگاه"]';
 
 const waitForCatalog = async (page: Page) => {
   await waitText(page, smartwatch);
-  await waitText(page, 'کالاهای نیچ‌های تو');
+  await page.waitForSelector('#seller-saved-products', { visible: true });
 };
 const withCatalog = (scenario: Scenario, run: (page: Page) => Promise<void>) =>
   visit(`/?panel=seller&tab=catalog&seller&drp3132=${scenario}`, 900, async page => {
@@ -63,21 +64,20 @@ const waitForSettings = (page: Page, count: number) => page.waitForFunction((tit
   return fixture.settingsPuts.length === expected && fixture.settingsInFlight === 0 && chip && !chip.disabled;
 }, {}, audio, count);
 
-async function openExtras(page: Page) {
-  await page.waitForFunction(() => [...document.querySelectorAll('button')]
-    .some(button => button.innerText.includes('بقیه کالاها')));
-  await page.evaluate(() => [...document.querySelectorAll('button')]
-    .find(button => button.innerText.includes('بقیه کالاها'))?.click());
-  await page.waitForSelector(extraInput, { visible: true });
-}
-
-const searchPicker = (page: Page, query: string) => fillInput(page, pickerInput, query);
-async function showAllPickerProducts(page: Page) {
+async function openPlatform(page: Page) {
+  await page.waitForSelector(platformTab, { visible: true });
+  if (await page.$eval(platformTab, button => button.getAttribute('aria-pressed') !== 'true')) {
+    await page.click(platformTab);
+  }
   await page.waitForSelector(pickerInput, { visible: true });
-  await page.focus(pickerInput);
-  const stockOnly = await page.waitForSelector(stockCheckbox, { visible: true });
-  assert.ok(stockOnly);
-  if (await stockOnly.evaluate(input => (input as HTMLInputElement).checked)) await page.click(stockCheckbox);
+}
+async function searchPicker(page: Page, query: string) {
+  await openPlatform(page);
+  await fillInput(page, pickerInput, query);
+}
+async function stockOnly(page: Page) {
+  await openPlatform(page);
+  if (!await page.$eval(stockCheckbox, input => (input as HTMLInputElement).checked)) await page.click(stockCheckbox);
 }
 const pickerButton = (title: string) => `button[aria-label="افزودن ${title} به فروشگاه"]`;
 const pickerRowText = async (page: Page, title: string) => {
@@ -122,16 +122,15 @@ const toggleShowcaseOff = async (page: Page, title: string) => {
   await waitShowcaseSwitch(page, title, false);
 };
 
-const searchExtras = (page: Page, query: string) => fillInput(page, extraInput, query);
-// The extra showcase list displays the first ten matches. Search for the
+const searchShowcase = (page: Page, query: string) => fillInput(page, showcaseInput, query);
+// The showcase list displays the first ten matches. Search for the
 // appended fixture products so assertions observe their actual showcase rows.
-async function findHeadphoneInExtras(page: Page) {
-  await openExtras(page);
-  await searchExtras(page, headphone);
+async function findHeadphoneInShowcase(page: Page) {
+  await searchShowcase(page, headphone);
   await waitShowcaseRow(page, headphone);
 }
 async function removeHeadphone(page: Page) {
-  await findHeadphoneInExtras(page);
+  await findHeadphoneInShowcase(page);
   await toggleShowcaseOff(page, headphone);
   await confirmDraft(page);
   await waitText(page, undoBanner);
@@ -144,7 +143,7 @@ async function reloadFixture(page: Page) {
 
 const topicQuery = 'input[aria-label="جست‌وجوی نیچ و دسته‌بندی"]';
 const topicButton = (title: string) => `button[aria-label="انتخاب موضوع ${title}"]`;
-const topicStock = async (page: Page) => page.$$eval('section[aria-labelledby="seller-niche-products"] h4',
+const topicStock = async (page: Page) => page.$$eval('#seller-niche-products h4',
   rows => rows.map(row => row.textContent?.trim()));
 
 test('seller can find a nested category, keep the old niche, and reload a shared topic on mobile', () =>
@@ -171,20 +170,64 @@ test('seller can find a nested category, keep the old niche, and reload a shared
     assert.deepEqual((await calls(page)).productsPuts, []);
   }));
 
+test('three saved items outside the niche stay visible while the platform and niche lists find new items', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics&three-saved', 390, async page => {
+    await waitForCatalog(page);
+    const savedTitles = ['غذای خشک گربه', 'ظرف آب گربه', 'کولهٔ کوهنوردی'];
+    const saved = () => page.$$eval('h4', headings => headings.filter(el => el.offsetHeight).map(el => el.textContent));
+    assert.deepEqual(await saved(), savedTitles);
+    await page.click('button[aria-label="همهٔ کالاها"]');
+    await page.waitForSelector(pickerButton(speaker), { visible: true });
+    assert.equal((await page.$$(addButtons)).length, 3);
+    await searchPicker(page, speaker);
+    await page.waitForFunction(selector => document.querySelectorAll(selector).length === 1, {}, addButtons);
+    await page.click('button[aria-label="کالاهای نیچ من"]');
+    await page.waitForSelector(pickerButton(watch), { visible: true });
+    assert.equal((await page.$$(addButtons)).length, 1);
+    await addPickerRow(page, watch);
+    await confirmDraft(page);
+    await waitShowcaseRow(page, watch);
+    await page.click('button[aria-label="کالاهای ویترین من"]');
+    assert.deepEqual((await saved()).sort(), [...savedTitles, watch].sort());
+    assert.deepEqual((await calls(page)).productsPuts, [{ slug, productIds: [...showcaseIds.slice(0, 3), 'drp32-watch'] }]);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }));
+
+test('multiple account topics filter new products as well as saved descendants without changing the account', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics&three-saved', 390, async page => {
+    await waitForCatalog(page);
+    await clickText(page, 'دسته‌بندی‌ها');
+    await page.click('button[aria-label="زیردسته‌های حیوانات خانگی"]');
+    await page.click(topicButton('لوازم گربه'));
+    await waitForSettings(page, 1);
+    await page.click('button[aria-label="کالاهای نیچ من"]');
+    await page.waitForSelector(pickerButton(watch), { visible: true });
+    await page.waitForSelector(pickerButton(speaker), { visible: true });
+    const selection = 'select[aria-label="فیلتر بر اساس نیچ"]';
+    await page.select(selection, 'category:cats');
+    await page.waitForSelector(pickerButton(speaker), { visible: true });
+    assert.equal(await page.$(pickerButton(watch)), null);
+    assert.deepEqual(await topicStock(page), ['غذای خشک گربه', 'ظرف آب گربه']);
+    await page.select(selection, 'niche-smartwatch');
+    await page.waitForSelector(pickerButton(watch), { visible: true });
+    assert.equal(await page.$(pickerButton(speaker)), null);
+    assert.equal((await calls(page)).settingsPuts.length, 1);
+    assert.deepEqual((await calls(page)).productsPuts, []);
+  }));
+
 test('items outside the chosen topics are still browsable past the first ten rows', () =>
   visit('/?panel=seller&tab=catalog&seller&drp3132=topics&full-catalog', 390, async page => {
     await waitForCatalog(page);
-    await openExtras(page);
     const rows = '#seller-extra-catalog button[aria-label^="تنظیم سود "]';
     assert.equal((await page.$$(rows)).length, 10);
-    const more = '#seller-extra-catalog button[aria-label="نمایش کالاهای بیشتر"]';
+    const more = 'section[aria-labelledby="seller-saved-products"] button[aria-label="نمایش کالاهای بیشتر"]';
     assert.ok(await page.$(more), 'the rest of the assortment must be reachable');
     await page.click(more);
     await page.waitForFunction(selector => document.querySelectorAll(selector).length > 10, {}, rows);
     await page.click(more);
     assert.equal((await page.$$(rows)).length, 24);
     assert.equal(await page.$(more), null);
-    await searchExtras(page, 'کوهنوردی');
+    await searchShowcase(page, 'کوهنوردی');
     assert.equal((await page.$$(rows)).length, 1);
     assert.deepEqual((await calls(page)).productsPuts, []);
   }));
@@ -198,10 +241,9 @@ test('category topics include descendants even with a separate product niche, wi
     await page.click(topicButton('لوازم گربه'));
     await waitForSettings(page, 1);
     assert.deepEqual(await topicStock(page), ['غذای خشک گربه', 'ظرف آب گربه']);
-    await openExtras(page);
-    await searchExtras(page, 'گربه');
+    await searchShowcase(page, 'گربه');
     assert.deepEqual(await page.$$eval('#seller-extra-catalog h4', els => els.filter(el => el.textContent?.includes('گربه'))), []);
-    await searchExtras(page, 'کوهنوردی');
+    await searchShowcase(page, 'کوهنوردی');
     await waitShowcaseRow(page, 'کولهٔ کوهنوردی');
     await fillInput(page, topicQuery, 'ظرف آب');
     const bowlOptions = 'button[aria-label="انتخاب موضوع ظرف آب"], button[aria-label="دیدن کالاهای ظرف آب"]';
@@ -212,7 +254,7 @@ test('category topics include descendants even with a separate product niche, wi
 
 test('an unavailable live taxonomy never exposes historical choices for saving and can be retried', () =>
   visit('/?panel=seller&tab=catalog&seller&drp3132=live-taxonomy&fail-niches', 390, async page => {
-    await waitText(page, 'کالاهای نیچ‌های تو');
+    await page.waitForSelector('#seller-saved-products', { visible: true });
     assert.equal(await page.evaluate(title => document.body.innerText.includes(title), powerbank), false);
     await clickText(page, 'دریافت دوبارهٔ موضوع‌ها');
     await waitForCatalog(page);
@@ -267,7 +309,7 @@ test('a seller at full capacity can open a wearable subcategory and browse its p
     assert.deepEqual((await calls(page)).settingsPuts, []);
   }));
 
-test('a topic chosen from categories never offers bulk pricing for an unrelated niche', () =>
+test('a topic chosen from categories and an explicit niche both keep live pricing scoped to the product', () =>
   visit('/?panel=seller&tab=catalog&seller&drp3132=topics', 390, async page => {
     await waitForCatalog(page);
     await fillInput(page, topicQuery, 'لوازم گربه');
@@ -282,7 +324,11 @@ test('a topic chosen from categories never offers bulk pricing for an unrelated 
     await page.waitForSelector(modal, { hidden: true });
     await page.click('button[aria-label="تنظیم سود ظرف آب گربه"]');
     await page.waitForSelector(modal, { visible: true });
-    assert.ok((await page.$eval(modal, dialog => dialog.textContent ?? '')).includes(audio));
+    const linkedText = await page.$eval(modal, dialog => dialog.textContent ?? '');
+    assert.ok(linkedText.includes(audio));
+    assert.match(linkedText, /فقط برای همین کالا/);
+    assert.doesNotMatch(linkedText, /اعمال روی کالاهای سادهٔ نیچ/);
+    assert.equal(await page.$(modal + ' input[type="checkbox"]'), null);
   }));
 
 test('DRP-31 saves the audio chip immediately without a products PUT', () =>
@@ -383,22 +429,20 @@ test('DRP-31 last selected niche cannot be deselected', () =>
     assert.deepEqual((await calls(page)).settingsPuts, []);
   }));
 
-test('DRP-32 absent product is absent from both showcase searches', () =>
+test('the unified showcase search finds saved items only and clears an empty result', () =>
   withCatalog('picker', async page => {
-    await waitShowcaseRow(page, headphone, false);
-    await fillInput(page, nicheInput, 'هدفون');
+    await searchShowcase(page, 'هدفون');
     await waitText(page, 'کالایی پیدا نشد');
-    await openExtras(page);
     await waitShowcaseRow(page, headphone, false);
-    await searchExtras(page, 'هدفون');
-    await page.waitForFunction(() => [...document.querySelectorAll('p')]
-      .filter(node => node.textContent === 'کالایی پیدا نشد').length === 2);
-    await waitShowcaseRow(page, headphone, false);
+    await clickText(page, 'پاک کردن جستجو');
+    await waitShowcaseRow(page, showcaseProduct);
+    assert.deepEqual((await calls(page)).productsPuts, []);
   }));
 
 test('a seller can search for and add a platform product while their assortment is loading', () =>
   visit('/?panel=seller&tab=catalog&seller&drp3132=pending-assortment', 390, async page => {
     await waitText(page, 'در حال دریافت قیمت‌های تأمین‌کننده…');
+    await page.click(platformTab);
     const search = await page.waitForSelector(pickerInput, { visible: true, timeout: 5000 });
     assert.ok(search);
     await searchPicker(page, 'اسپیکر');
@@ -411,7 +455,7 @@ test('a seller can search for and add a platform product while their assortment 
 
 test('DRP-32 inactive candidate is labelled and can rejoin the showcase', () =>
   withCatalog('picker', async page => {
-    await openExtras(page);
+    await stockOnly(page);
     await searchPicker(page, 'هدفون');
     await waitText(page, pickerEmpty);
     assert.equal(await page.$(pickerButton(headphone)), null);
@@ -421,7 +465,7 @@ test('DRP-32 inactive candidate is labelled and can rejoin the showcase', () =>
     await page.waitForSelector(pickerButton(headphone), { hidden: true });
     assert.deepEqual((await calls(page)).productsPuts, []);
     await confirmDraft(page);
-    await searchExtras(page, headphone);
+    await searchShowcase(page, headphone);
     await waitShowcaseRow(page, headphone);
     assert.ok(await page.evaluate((title, badge) => [...document.querySelectorAll('h4')].find(heading => heading.textContent === title)
       ?.parentElement?.textContent?.includes(badge), headphone, inactiveBadge));
@@ -451,7 +495,6 @@ test('full account quota prevents additions across stores and keeps current sele
     await clickNiche(page, audio);
     await waitText(page, 'ظرفیت نیچ‌های حسابت تکمیل شده');
     assert.equal(await chipSelected(page, audio), false);
-    await openExtras(page);
     await searchPicker(page, speaker);
     await page.waitForSelector(addButtons);
     await page.click(addButtons);
@@ -463,7 +506,6 @@ test('full account quota prevents additions across stores and keeps current sele
 
 test('seller validation retains all eligible additions across API batch limits', () =>
   withCatalog('bulk', async page => {
-    await openExtras(page);
     await searchPicker(page, 'کالای سری');
     for (const count of [50, 50, 1]) {
       await page.waitForFunction((selector, expected) => document.querySelectorAll(selector).length === expected, {}, addButtons, count);
@@ -481,18 +523,17 @@ test('seller validation retains all eligible additions across API batch limits',
 
 test('DRP-32 active candidate can rejoin the showcase without an inactive badge', () =>
   withCatalog('picker', async page => {
-    await openExtras(page);
     await searchPicker(page, 'اسپیکر');
     assert.ok(!(await pickerRowText(page, speaker)).includes(inactiveBadge));
     await addPickerRow(page, speaker);
     await confirmDraft(page);
-    await searchExtras(page, speaker);
+    await searchShowcase(page, speaker);
     await waitShowcaseRow(page, speaker);
   }));
 
 test('the public storefront search finds the saved active item and excludes the saved inactive item', () =>
   visit('/?panel=seller&tab=catalog&seller&drp3132=picker&template=modern', 1280, async page => {
-    await showAllPickerProducts(page);
+    await openPlatform(page);
     await searchPicker(page, speaker);
     await addPickerRow(page, speaker);
     await searchPicker(page, headphone);
@@ -522,7 +563,7 @@ test('the public storefront search finds the saved active item and excludes the 
 
 test('DRP-32 picker excludes zero-cost products', () =>
   withCatalog('picker', async page => {
-    await openExtras(page);
+    await stockOnly(page);
     await searchPicker(page, 'بدون قیمت');
     await waitText(page, pickerEmpty);
     assert.equal((await calls(page)).candidateCalls.at(-1)?.q, 'بدون قیمت');
@@ -531,25 +572,26 @@ test('DRP-32 picker excludes zero-cost products', () =>
 test('DRP-32 picker excludes products already in the showcase', () =>
   withCatalog('picker', async page => {
     await waitShowcaseRow(page, showcaseProduct);
-    await openExtras(page);
     await searchPicker(page, showcaseProduct);
-    await waitText(page, pickerEmpty);
+    await waitText(page, 'نتیجهٔ جستجو در ویترین توست.');
+    await waitShowcaseRow(page, showcaseProduct);
+    assert.equal(await page.$(pickerButton(showcaseProduct)), null);
     assert.equal((await calls(page)).candidateCalls.at(-1)?.q, showcaseProduct);
   }));
 
 test('DRP-32 picker appends the next candidate page', () =>
   withCatalog('paging', async page => {
-    await page.focus(pickerInput);
+    await stockOnly(page);
     await page.waitForSelector(pickerButton(speaker), { visible: true });
     assert.equal(await page.$(pickerButton(watch)), null);
-    await showAllPickerProducts(page);
+    await page.click(stockCheckbox);
     await waitText(page, 'نمایش بیشتر');
     assert.equal(await page.$$eval(addButtons, buttons => buttons.length), 2);
     await clickText(page, 'نمایش بیشتر');
     await page.waitForSelector(pickerButton(watch), { visible: true });
     assert.equal(await page.$$eval(addButtons, buttons => buttons.length), 3);
     assert.deepEqual((await calls(page)).candidateCalls.map(({ q, cursor, inStockOnly }) => [q, cursor ?? null, inStockOnly]),
-      [['', null, true], ['', null, false], ['', 'drp32-cursor-1', false]]);
+      [['', null, false], ['', null, true], ['', null, false], ['', 'drp32-cursor-1', false]]);
   }));
 
 test('DRP-32 undo restores a removed product and clears the offer', () =>
@@ -591,7 +633,7 @@ test('DRP-32 undo preserves a concurrent addition', () =>
     await page.evaluate(() => (window as FixtureWindow).batch8Fixture.simulateExternalAdd('drp32-speaker'));
     await clickText(page, 'بازگردانی');
     await waitShowcaseRow(page, headphone);
-    await searchExtras(page, speaker);
+    await searchShowcase(page, speaker);
     await waitShowcaseRow(page, speaker);
     assert.deepEqual((await calls(page)).productsPuts.at(-1),
       { slug, productIds: [...showcaseIds, 'drp32-speaker', 'drp32-headphone'] });
@@ -599,8 +641,7 @@ test('DRP-32 undo preserves a concurrent addition', () =>
 
 test('DRP-32 drops a stale candidate and confirms the eligible addition in the same tap', () =>
   withCatalog('picker', async page => {
-    await openExtras(page);
-    await showAllPickerProducts(page);
+    await openPlatform(page);
     await searchPicker(page, 'هدفون');
     await addPickerRow(page, headphone);
     await page.evaluate(() => { (window as FixtureWindow).batch8Fixture.staleCandidateIds = ['drp32-headphone']; });
@@ -608,7 +649,7 @@ test('DRP-32 drops a stale candidate and confirms the eligible addition in the s
     await addPickerRow(page, speaker);
     await confirmDraft(page);
     await waitText(page, `«${headphone}» دیگر قابل افزودن نیست و از تغییرات حذف شد`);
-    await searchExtras(page, speaker);
+    await searchShowcase(page, speaker);
     await waitShowcaseRow(page, speaker);
     await waitForNoConfirm(page);
     const { productsPuts, candidateCalls } = await calls(page);
@@ -618,9 +659,9 @@ test('DRP-32 drops a stale candidate and confirms the eligible addition in the s
 
 test('DRP-32 failed PUT drops a newly stale addition and preserves the removal draft for retry', () =>
   withCatalog('picker', async page => {
-    await openExtras(page);
     await searchPicker(page, 'اسپیکر');
     await addPickerRow(page, speaker);
+    await page.click(savedTab);
     await toggleShowcaseOff(page, showcaseProduct);
     await page.evaluate(() => {
       const fixture = (window as FixtureWindow).batch8Fixture;
@@ -643,7 +684,7 @@ test('DRP-32 failed PUT drops a newly stale addition and preserves the removal d
 
 test('DRP-32 cancel resets an unsaved removal without a PUT', () =>
   withCatalog('undo', async page => {
-    await findHeadphoneInExtras(page);
+    await findHeadphoneInShowcase(page);
     await toggleShowcaseOff(page, headphone);
     await clickText(page, 'انصراف');
     await waitShowcaseSwitch(page, headphone, true);
@@ -705,4 +746,17 @@ test('search insight only reports adding a product after its store save succeeds
     await waitText(page, 'در ویترین');
     const { productsPuts } = await calls(page);
     assert.deepEqual(productsPuts, [1, 2].map(() => ({ slug, productIds: [...showcaseIds, 'drp32-headphone'] })));
+  }));
+
+test('viewing a saved title and browsing the chosen niche never changes product selection', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics&three-saved', 390, async page => {
+    await waitForCatalog(page);
+    await page.click('#seller-extra-catalog h4');
+    assert.equal(await page.$('#seller-extra-catalog [role="switch"][aria-checked="false"]'), null);
+    await clickText(page, 'مدیریت نیچ‌ها');
+    await clickText(page, 'دیدن کالاهای این نیچ');
+    await page.waitForSelector(pickerButton(watch), { visible: true });
+    assert.equal((await calls(page)).settingsPuts.length, 0);
+    assert.equal((await calls(page)).productsPuts.length, 0);
+    await waitForNoConfirm(page);
   }));

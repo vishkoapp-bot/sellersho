@@ -6,6 +6,7 @@ import { record } from './acquisition';
 import { Start, useCampaign } from './CampaignNav';
 import { educationalPrice, educationalSales, publicProducts, readExamplePrice, readExampleQuantity, type PartnerProduct } from './campaignModel';
 import { OFFICIAL_NICHES } from '../../../data/niches';
+import { DEFAULT_SELLER_MARGIN } from '../../../utils/pricingEngine';
 import { productDisplayImage } from '../../../utils/productImage';
 
 const fa = new Intl.NumberFormat('fa-IR', {maximumFractionDigits:2});
@@ -35,7 +36,7 @@ function Slider({example, preview=false, disabled=false}:{example:Example;previe
 
 export function CampaignPricing({min=5,max=35}:{min?:number;max?:number}) {
   const [value,setValue] = useState('۱٬۰۰۰٬۰۰۰');
-  const [percent,setPercent] = useState(20);
+  const [percent,setPercent] = useState(DEFAULT_SELLER_MARGIN);
   const [quantityText,setQuantityText] = useState('۱');
   const priceInput = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);

@@ -227,8 +227,7 @@ func TestStoreScopedListReturnsOwnAssortment(t *testing.T) {
 	// TestStoreScopedListIncludeInactiveOwnerGated in
 	// b1a_include_inactive_test.go) is the only way they come back.
 	// Default pricing settings: platform pct 0, so reference =
-	// supplier cost; dropshipper fallback margin is the max allowed
-	// (35), so p-old-3 prices at 6,750,000.
+	// supplier cost; the 5% automatic margin prices p-old-3 at 5,250,000.
 	list := storeScopedList(t, catalogRepo, storeRepo, "/api/v1/products/?storeSlug=shopx")
 	ids := listIDs(list)
 	wantIDs := []string{"p-old-3"}
@@ -240,7 +239,7 @@ func TestStoreScopedListReturnsOwnAssortment(t *testing.T) {
 			t.Fatalf("store list order = %v, want %v", ids, wantIDs)
 		}
 	}
-	wantPrices := map[string]int64{"p-old-3": 6750000}
+	wantPrices := map[string]int64{"p-old-3": 5250000}
 	for _, item := range list {
 		var id string
 		_ = json.Unmarshal(item["id"], &id)

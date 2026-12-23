@@ -51,7 +51,7 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
   return <section aria-labelledby="seller-niche-heading" className="panel-surface min-w-0 space-y-3 p-3 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-x-3">
       <h3 id="seller-niche-heading" className="flex flex-wrap items-center gap-2 text-base font-extrabold text-slate-900">
-        موضوع‌های حساب شما
+        انتخاب نیچ
         {limit !== undefined && <span className="text-sm font-normal text-slate-600">
           {digits.format(selected.length)} از {limit ? digits.format(limit) : 'نامحدود'}
         </span>}
@@ -61,13 +61,13 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
         <CircleHelp size={18} aria-hidden="true" /><span className="sr-only sm:not-sr-only">«نیچ» یعنی چه؟</span>
       </button>
     </div>
-    <p className="text-sm leading-6 text-slate-600">یک موضوع یا دسته انتخاب کن. انتخابت برای همهٔ فروشگاه‌های حسابت ذخیره می‌شود.</p>
+    <p className="text-sm leading-6 text-slate-600">نیچ یعنی موضوع فروشگاه. تغییر نیچ فوراً برای همهٔ فروشگاه‌هایت ذخیره می‌شود و کالاهای ویترینت را تغییر نمی‌دهد.</p>
     {!!limit && selected.length > limit && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm leading-7 text-amber-950">
       تعداد موضوع‌های ذخیره‌شدهٔ قبلی از ظرفیت فعلی حساب بیشتر است. برای افزودن موضوع تازه، انتخاب‌هایت را در همین بخش مدیریت کن.
     </p>}
     <p id="seller-niche-help" hidden={!help} className="rounded-xl bg-brand-bg p-3 text-sm leading-6 text-slate-700">
-      نیچ موضوع تخصصی فروشگاهت است، مثلاً پاوربانک. هر موضوع با دسته‌های زیرمجموعه‌اش یک جایگاه می‌گیرد. برای دیدن کالاهای یک زیردسته، روی نامش بزن.
-      انتخاب موضوع فقط کالاهای فعلی را گروه‌بندی می‌کند. کالاهای جدید را از «افزودن کالا از پلتفرم» بردار.
+      مثلاً با انتخاب «لوازم گربه»، غذای گربه و ظرف آب هم در نتایج می‌آیند. هر دسته با زیردسته‌هایش یک جایگاه می‌گیرد.
+      برای افزودن کالا، فهرست نیچ را باز کن و کالاهای دلخواهت را انتخاب و ذخیره کن.
     </p>
 
     {failed ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
@@ -89,8 +89,9 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
             className={button + ' text-slate-700 aria-pressed:bg-white aria-pressed:text-brand-deep aria-pressed:shadow-sm'}>دسته‌بندی‌ها</button>
         </div>
       </div>
-      {chosen.length > 0 && <div role="group" aria-label="موضوع‌های انتخاب‌شده"
-        className="flex max-h-32 flex-wrap items-center gap-1.5 overflow-y-auto">
+      {chosen.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2">
+        <div role="group" aria-label="موضوع‌های انتخاب‌شده"
+        className="flex max-h-32 min-w-0 flex-1 basis-52 flex-wrap items-center gap-1.5 overflow-y-auto">
         {chosen.map(row => {
           const label = path([...row.ancestors, row.id]);
           return <span key={row.id} title={label}
@@ -104,14 +105,20 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
               <Check size={16} className="mx-2 shrink-0" aria-hidden="true"/>}
           </span>;
         })}
+        </div>
+        <button type="button" className={button + ' inline-flex items-center gap-1 bg-brand-deep text-white disabled:opacity-60'}
+          disabled={disabled} onClick={() => onBrowseCovered(chosen.length === 1 ? chosen[0].id : '*')}>
+          {saving ? 'در حال ذخیره…' : chosen.length === 1 ? 'دیدن کالاهای این نیچ' : 'دیدن کالاهای نیچ‌های من'}
+          <ChevronLeft size={16} aria-hidden="true" />
+        </button>
       </div>}
       <span className="sr-only" role="status">{saving ? 'در حال ذخیرهٔ موضوع‌ها' : digits.format(selected.length) + ' موضوع انتخاب شده'}</span>
       <div hidden={inTree}>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="نیچ‌های تخصصی">
+        <div className="grid gap-1 sm:grid-cols-2 xl:grid-cols-3" role="group" aria-label="نیچ‌های تخصصی">
           {topics.curated.map(row => {
             const active = selectedIds.has(row.id);
             return <button key={row.id} type="button" aria-pressed={active} disabled={disabled} onClick={() => onToggle(row.id)}
-              className={button + ' flex items-center gap-1.5 border text-start disabled:cursor-wait disabled:opacity-60 ' +
+              className={button + ' flex items-center justify-between gap-1.5 border py-1 text-start leading-6 disabled:cursor-wait disabled:opacity-60 ' +
                 (active ? 'border-brand bg-brand text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-brand-bg')}>
               {row.title}{active && <Check size={16} aria-hidden="true" className="shrink-0"/>}
             </button>;

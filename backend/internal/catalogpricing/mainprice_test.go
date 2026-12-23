@@ -6,7 +6,7 @@ package catalogpricing
 // below are hand-computed from the engine formulas, not copied from the
 // implementation: R = RoundTo100(C * 1.10) with platformPct 10;
 // central final = RoundTo100(R * 1.10); dropshipper final (no overrides)
-// = RoundTo100(R * 1.35) at the 35% max-allowed margin.
+// = RoundTo100(R * 1.05) at the automatic 5% margin.
 import (
 	"encoding/json"
 	"testing"
@@ -103,17 +103,16 @@ func TestMainPriceDropshipperCampaignWidgetSale(t *testing.T) {
 		Product: perf01Product(), Store: perf01Dropshipper(),
 		Settings: perf01Settings(), AsOf: asOf,
 	}
-	// Dropshipper, no overrides: margin 35% -> final 1,485,000;
-	// discount round(515,000/2,000,000) = 26.
+	// Dropshipper, no overrides: margin 5% -> final 1,155,000;
+	// discount round(845,000/2,000,000) = 42.
 	got, err := ResolveMainPrice(base)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Price != 1485000 || got.DiscountPercent != 26 {
+	if got.Price != 1155000 || got.DiscountPercent != 42 {
 		t.Fatalf("dropshipper base: got %+v", got)
 	}
-	// Store campaign 10%: discount = 10% of final = 148,500;
-	// 1,485,000 - 148,500 = 1,336,500 (already a multiple of 100).
+	// A 10% campaign cannot discount more than the seller margin.
 	ends := asOf.Add(2 * time.Hour)
 	campaign := domain.SellerDiscountCampaign{
 		ID: "camp-1", StoreID: "store-a", Scope: "store", Mode: "percent",
@@ -127,17 +126,17 @@ func TestMainPriceDropshipperCampaignWidgetSale(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Price != 1336500 {
+	if got.Price != 1100000 {
 		t.Fatalf("campaign price: got %+v", got)
 	}
 	if got.ValidUntil == nil || !got.ValidUntil.Equal(ends) {
 		t.Fatalf("validUntil must be the campaign end, got %v", got.ValidUntil)
 	}
-	// Widget 5 points off the 35% margin -> 30% -> 1,430,000; the
-	// widget rewrites OriginalPrice to the pre-widget final (1,485,000).
+	// Widget 2 points off the 5% margin -> 3% -> 1,133,000; the
+	// widget rewrites OriginalPrice to the pre-widget final (1,155,000).
 	raw, _ := json.Marshal(map[string]any{
 		"title": "deals", "productIds": []string{"perf01-prod"},
-		"discounts": map[string]float64{"perf01-prod": 5},
+		"discounts": map[string]float64{"perf01-prod": 2},
 		"endsAt":    asOf.Add(3 * time.Hour).Format(time.RFC3339),
 	})
 	widget := pricing.ParseDealsWidgetConfig(raw)
@@ -148,7 +147,7 @@ func TestMainPriceDropshipperCampaignWidgetSale(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Price != 1430000 || got.OriginalPrice != 1485000 || got.DiscountPercent != 4 {
+	if got.Price != 1133000 || got.OriginalPrice != 1155000 || got.DiscountPercent != 2 {
 		t.Fatalf("widget price: got %+v", got)
 	}
 	// Sale: default variant final 2,420,000 (R 2,200,000); sale 2,300,000

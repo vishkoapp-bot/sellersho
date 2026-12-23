@@ -71,8 +71,8 @@ type PlatformPricingSettings struct {
 	MaxProfitMargin  float64 `json:"maxProfitMargin"`  // max_profit_margin
 	MinProfitMargin  float64 `json:"minProfitMargin"`  // min_profit_margin, live = 5
 
-	// Store default margin chain.
-	DefaultMargin float64 `json:"defaultMargin"` // default_margin, live = 20
+	// Historical database field, not a seller pricing input.
+	DefaultMargin float64 `json:"defaultMargin"`
 
 	// Ladder overrides (D24): product > category > global.
 	ProductPlatformPcts  map[string]float64 `json:"productPlatformPcts,omitempty"`
@@ -133,7 +133,7 @@ func DefaultPlatformPricingSettings() *PlatformPricingSettings {
 		IncreaseLocked:        true,
 		MaxProfitMargin:       35,
 		MinProfitMargin:       5,
-		DefaultMargin:         20,
+		DefaultMargin:         DefaultSellerMargin,
 		ReferralIsEnabled:     false,
 		WalletMinWithdrawal:   0,
 		WalletSpendEnabled:    true,
@@ -167,6 +167,14 @@ func ResolvePlatformPct(productID, categorySlug string, settings *PlatformPricin
 		}
 	}
 	return settings.PlatformPct, "global"
+}
+
+// DefaultSellerMargin is the automatic markup on the reference cost for
+// dropshipper products and variants. Seller overrides keep their full range.
+const DefaultSellerMargin = 5.0
+
+func automaticSellerMargin(productID string, settings *PlatformPricingSettings) float64 {
+	return min(DefaultSellerMargin, EffectiveMarginCeiling(productID, settings))
 }
 
 // EffectiveMarginCeiling returns the ceiling that binds a seller-set
@@ -231,7 +239,7 @@ type ReferenceResolution struct {
 	SellerMargin      int64   `json:"sellerMargin"`  // D = P - R (dropshipper margin, or central profit for central stores)
 	FinalPrice        int64   `json:"finalPrice"`    // P
 	OriginalPrice     int64   `json:"originalPrice"`
-	ActiveTier        string  `json:"activeTier"`    // "central" | "product" | "product-locked" | "niche" | "variant" | "default" | "max-default"
+	ActiveTier        string  `json:"activeTier"`    // "central" | "product" | "product-locked" | "niche" | "variant" | "default"
 	PricingMode       string  `json:"pricingMode"`   // "percent" only (percent-only platform)
 	MarginPercent     float64 `json:"marginPercent"` // applied margin percent
 	// AdminLocked is true when an admin margin lock determined the
@@ -292,19 +300,13 @@ func applyDropshipperOverride(currentMargin float64, currentTier string, value f
 //     (read compatibility only, D29): when IsMarginLockedByAdmin is set
 //     with a CustomStoreMarginOverride, that value wins over the store
 //     default, as in the source lock behaviour.
-//  4. max-allowed fallback (owner rule, 2026-11-05): there is NO
-//     store-wide default profit anymore. When nothing above set a
-//     percent, the margin is the maximum allowed for the product — its
-//     per-product ceiling row when present, else settings
-//     MaxProfitMargin (tier "max-default"). Store ProfitMarginPercent
-//     and settings DefaultMargin no longer influence pricing, and
-//     CustomStoreMarginOverride reaches pricing only through the
-//     tier-3 legacy ADMIN lock above, never as a seller default.
+//  4. Automatic 5% margin, subject to the product ceiling. Legacy store
+//     preferences and platform_settings.default_margin have no effect.
 //
 // Niche overrides are NOT applied: TODO U10 (the niche table is empty in
 // live and no niche behaviour was observed). If a niche override exists
 // and nothing more specific won, the resolution notes U10 and uses the
-// max-allowed fallback instead of guessing niche precedence.
+// automatic fallback instead of guessing niche precedence.
 // Ceiling (ISO-C margin model): the margin selected here is capped at
 // compute time by capSellerMargin in ResolveReferencePricing (and in the
 // variant-override branch): a per-product ceiling row replaces the global
@@ -314,10 +316,7 @@ func applyDropshipperOverride(currentMargin float64, currentTier string, value f
 func selectDropshipperMarginForProduct(product domain.Product, store domain.Store, settings *PlatformPricingSettings, locks []MarginLock) (margin float64, tier string, mode string, note string, locked bool) {
 	settings = OrDefault(settings)
 
-	// Tier 4 (owner rule, 2026-11-05): the max-allowed fallback — the
-	// per-product ceiling row when present, else the global
-	// MaxProfitMargin. No store default participates anymore.
-	def := EffectiveMarginCeiling(product.ID, settings)
+	def := automaticSellerMargin(product.ID, settings)
 
 	// 1. admin_set product lock for this product.
 	for _, l := range locks {
@@ -340,7 +339,7 @@ func selectDropshipperMarginForProduct(product domain.Product, store domain.Stor
 				return m, t, md, "", false
 			}
 			// Fixed override: TODO U10 — fall through to the
-			// max-allowed fallback (or the legacy lock below) and
+			// automatic fallback (or the legacy lock below) and
 			// keep the note.
 			note = n
 			_ = m
@@ -350,7 +349,7 @@ func selectDropshipperMarginForProduct(product domain.Product, store domain.Stor
 			if store.IsMarginLockedByAdmin && store.CustomStoreMarginOverride != nil {
 				return *store.CustomStoreMarginOverride, "default", "percent", note, true
 			}
-			return def, "max-default", "percent", note, false
+			return def, "default", "percent", note, false
 		}
 	}
 
@@ -359,16 +358,16 @@ func selectDropshipperMarginForProduct(product domain.Product, store domain.Stor
 		return *store.CustomStoreMarginOverride, "default", "percent", "", true
 	}
 
-	// 4. max-allowed fallback (tier "max-default"). Niche overrides, if
+	// 4. automatic fallback (tier "default"). Niche overrides, if
 	// any, are deliberately not applied (TODO U10).
 	if len(store.NichePriceOverrides) > 0 {
 		for _, nid := range product.NicheIDs {
 			if _, ok := store.NichePriceOverrides[nid]; ok {
-				return def, "max-default", "percent", "U10: niche override present but not applied; max allowed margin used", false
+				return def, "default", "percent", "U10: niche override present but not applied; automatic margin used", false
 			}
 		}
 	}
-	return def, "max-default", "percent", "", false
+	return def, "default", "percent", "", false
 }
 
 // ResolveReferencePricing is the live percent engine (D23/D24/D26/D27).
@@ -474,10 +473,8 @@ func resolveVariantAtMargin(variantProduct domain.Product, variantCost int64, ma
 // variant. When NO percent variant override exists — no override row, or
 // a legacy fixed row, which is inert under percent-only — the variant
 // does NOT inherit the product override and there is no store default:
-// a dropshipper variant prices at the MAX ALLOWED margin for the product
-// (per-product ceiling when present, else MaxProfitMargin), computed on
-// the variant cost with the normal platform pct (owner rule,
-// 2026-11-05). Variant admin_set locks behave like product locks for
+// a dropshipper variant uses the automatic margin on its own cost.
+// Variant admin_set locks behave like product locks for
 // that variant, and a product admin_set lock binds its variants; both
 // keep winning over every seller value. Central stores keep central
 // pricing via the product resolution.
@@ -542,13 +539,8 @@ func ResolveReferencePricingForStoreProductVariantWithCost(product domain.Produc
 		if variantOverride.Mode == "fixed" {
 			// Percent-only defensive branch: legacy fixed rows are inert.
 			if store.OwnerType == "dropshipper" {
-				// Owner rule (2026-11-05): with no percent variant
-				// override, the variant resolves at the MAX ALLOWED
-				// margin for the product on the variant cost — never
-				// the product resolution (U10: the fixed row itself
-				// is still not applied).
-				res := resolveVariantAtMargin(variantProduct, variantCost, EffectiveMarginCeiling(product.ID, settings), "max-default", settings)
-				res.UnverifiedNote = "U10: fixed-mode variant override present but not applied; max allowed margin used"
+				res := resolveVariantAtMargin(variantProduct, variantCost, automaticSellerMargin(product.ID, settings), "default", settings)
+				res.UnverifiedNote = "U10: fixed-mode variant override present but not applied; automatic margin used"
 				return res
 			}
 			res := ResolveReferencePricing(variantProduct, store, settings, locks)
@@ -561,11 +553,8 @@ func ResolveReferencePricingForStoreProductVariantWithCost(product domain.Produc
 	variantProduct := product
 	variantProduct.SupplierBaseCost = variantCost
 	if store.OwnerType == "dropshipper" {
-		// Owner rule (2026-11-05): no variant percent override — the
-		// variant prices at the MAX ALLOWED margin for the product,
-		// computed on the variant cost. It does NOT inherit the product
-		// override, and no store default exists anymore.
-		return resolveVariantAtMargin(variantProduct, variantCost, EffectiveMarginCeiling(product.ID, settings), "max-default", settings)
+		// A variant never inherits the product override.
+		return resolveVariantAtMargin(variantProduct, variantCost, automaticSellerMargin(product.ID, settings), "default", settings)
 	}
 	return ResolveReferencePricing(variantProduct, store, settings, locks)
 }

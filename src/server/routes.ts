@@ -13,7 +13,7 @@ const serverPlatformSettings: PlatformSettings = {
   centralProfitPct: 10,
   minProfitMargin: 5,
   maxProfitMargin: 35,
-  defaultMargin: 20,
+  defaultMargin: 5,
   attributionModel: 'last_touch',
   cookieDays: 30,
   deliveryConfirmation: { holdPeriodDays: 20, followUpTriggerDays: 10 },

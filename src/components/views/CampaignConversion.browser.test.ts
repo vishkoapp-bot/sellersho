@@ -341,6 +341,13 @@ test('menu, keyboard, mobile sticky CTA and FAQ support both audiences', () =>
   visit('/join?launch=no-offer',320,async page=>{
     const menu = 'button.campaign-menu-toggle';
     await page.waitForSelector(menu);
+    const support = 'header a[href="https://t.me/+989331796649"]';
+    await page.waitForSelector(support, {visible:true});
+    assert.ok(await page.$eval(support, el => {
+      const rect = el.getBoundingClientRect();
+      return el.textContent?.includes('۰۹۳۳۱۷۹۶۶۴۹') && rect.left >= 0 && rect.right <= innerWidth &&
+        rect.height >= 44 && el.contains(document.elementFromPoint(innerWidth / 2, rect.top + 22));
+    }));
     await page.click(menu);
     await page.waitForSelector('#partner-nav a[href="#profit"]',{visible:true});
     await page.keyboard.press('Escape');

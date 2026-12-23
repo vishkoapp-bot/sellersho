@@ -1,3 +1,4 @@
+import { TelegramSupport } from '../../TelegramSupport';
 import React, { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ArrowLeft, Menu, ShoppingBag, X } from 'lucide-react';
 import { WorkspaceMenu } from '../../common/WorkspaceMenu';
@@ -94,6 +95,7 @@ export function CampaignHeader({interactive}:{interactive:boolean}) {
 
   return <header className="partner-header">
     <a href="#main-content" className="campaign-skip">رفتن به محتوای صفحه</a>
+    <TelegramSupport />
     <nav aria-label="همکاری با سلرشو" className="partner-wrap">
       <a className="partner-brand" href="#partner-top" aria-label="سلرشو، ابتدای صفحه">
         <span className="central-mark"><ShoppingBag size={21} aria-hidden="true"/></span>سلرشو

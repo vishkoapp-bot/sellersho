@@ -3,7 +3,8 @@ import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { workspaceLinks } from '../common/WorkspaceMenu';
-import { isMockMode } from '../../services/apiClient';
+import { ApiError, isMockMode } from '../../services/apiClient';
+import { authApi } from '../../services/authApi';
 import { ArrowRight, User, Package, Heart, ShieldCheck, LogOut, ChevronLeft, Wallet, RotateCcw } from 'lucide-react';
 import { orderApi } from '../../services/orderApi';
 import { toPersianDigits } from '../../utils/formatters';
@@ -114,7 +115,22 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
     setActiveView, formatPrice,
   } = useStore();
   const { success } = useToast();
-  const { currentUser, isAuthenticated, isSessionReady, updateProfileName } = useAuth();
+  const { currentUser, isAuthenticated, isSessionReady, updateProfileName, refreshToken } = useAuth();
+  const [activatingCustomer, setActivatingCustomer] = useState(false);
+  const [activationError, setActivationError] = useState('');
+  const activateCustomer = async () => {
+    setActivationError('');
+    setActivatingCustomer(true);
+    try {
+      await authApi.activateCustomer();
+      await refreshToken();
+    } catch (cause) {
+      setActivationError(cause instanceof ApiError && cause.status === 403
+        ? cause.message : 'فعال‌سازی خرید انجام نشد. دوباره تلاش کن.');
+    } finally {
+      setActivatingCustomer(false);
+    }
+  };
   const [section, setSection] = useState(readAccountSection);
   const accountContentRef = useRef<HTMLDivElement>(null);
   const accountMenuRef = useRef<HTMLElement>(null);
@@ -291,6 +307,16 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
         </div>
 
         {workspaceNavigation}
+        {central && currentUser && isSessionReady && (!canShop || !capabilities?.includes('seller') || !capabilities?.includes('supplier')) && (
+          <section aria-label="افزودن نقش" className="mb-4 grid gap-2 rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white p-4 text-sm">
+            {!canShop && <button className="central-button" type="button" disabled={activatingCustomer} onClick={() => void activateCustomer()}>
+              {activatingCustomer ? 'در حال فعال‌سازی…' : 'فعال‌سازی خرید با همین حساب'}
+            </button>}
+            {activationError && <p role="alert">{activationError}</p>}
+            {!capabilities?.includes('seller') && <a className="central-button central-button--outline" href="/become-seller#start">افزودن نقش دراپ‌شیپر</a>}
+            {!capabilities?.includes('supplier') && <a className="central-button central-button--outline" href="/become-supplier#supplier-form">افزودن نقش تأمین‌کننده</a>}
+          </section>
+        )}
         {canShop && (section ? (
           <div tabIndex={-1} ref={accountContentRef} className={`account-section-content order-first min-w-0 lg:order-none ${central ? 'central-account-shopping' : ''}`}>
             <Suspense fallback={<RouteLoading label="در حال باز کردن بخش حساب…" />}>

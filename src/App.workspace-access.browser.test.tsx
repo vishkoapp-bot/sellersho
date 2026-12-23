@@ -27,6 +27,35 @@ const cases = [
   { role: 'admin', capabilities: [], panels: [] },
 ] as const;
 
+test('a supplier opens a seller storefront with the same account and no SMS', () =>
+  visit('/become-seller?multi-role&access-fixture-role=supplier&access-fixture-caps=supplier&current-supplier-contract#start', 390, async page => {
+    await fillInput(page, '#onboarding-store-name', 'فروشگاه آزمایشی');
+    await fillInput(page, '#onboarding-store-slug', 'batch-eight-store');
+    await fillInput(page, '#onboarding-owner-name', 'مدیر نمونه');
+    assert.equal(await page.$('[role="dialog"] input[type="tel"]'), null);
+    await page.locator('::-p-text(مرحله بعدی)').click();
+    await waitText(page, 'مرحله ۲ از ۲');
+    await page.locator('::-p-text(متن کامل قرارداد همکاری تجاری دراپ‌شیپینگ را مطالعه نموده)').click();
+    await page.locator('::-p-text(امضای دیجیتال و افتتاح فروشگاه)').click();
+    await page.waitForSelector('[data-panel-workspace="seller"]', { visible: true });
+    const user = await page.evaluate(() => JSON.parse(localStorage.getItem('drup_current_user')!));
+    assert.deepEqual(user.capabilities, ['supplier', 'seller']);
+    await openWorkspace(page, 'supplier_dashboard');
+    await page.waitForSelector('[data-panel-workspace="supplier"]', { visible: true });
+  }));
+
+for (const initialRole of ['seller', 'supplier'] as const) {
+  test(`${initialRole} enables shopping on the existing account`, () =>
+    visit(scenario('/account?multi-role', initialRole, [initialRole]), 390, async page => {
+      await page.locator('::-p-text(فعال‌سازی خرید با همین حساب)').click();
+      await page.waitForSelector('nav[aria-label="امکانات حساب"]', { visible: true });
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem('drup_current_user') ?? '{}').capabilities?.includes('customer'));
+      const user = await page.evaluate(() => JSON.parse(localStorage.getItem('drup_current_user')!));
+      assert.deepEqual(user.capabilities, [initialRole, 'customer']);
+      assert.equal(user.role, initialRole);
+    }));
+}
+
 function scenario(path: string, role: string, capabilities: readonly string[], otp = false) {
   const url = new URL(path, 'http://fixture.test');
   url.searchParams.set('access-fixture-role', role);

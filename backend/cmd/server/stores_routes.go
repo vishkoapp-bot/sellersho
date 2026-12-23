@@ -25,14 +25,14 @@ func handleStoresBlock(jwtService *auth.JWTService, storeRepo *repository.StoreR
 				writeMethodNotAllowed(w)
 				return
 			}
-			RequireRoles(jwtService, "customer", "seller", "supplier", "admin")(func(w http.ResponseWriter, r *http.Request) {
+			AuthMiddleware(jwtService, func(w http.ResponseWriter, r *http.Request) {
 				handleStoreAddressAvailability(w, r, storeRepo)
 			})(w, r)
 			return
 		}
 		if subPath == "register" {
 			if r.Method == http.MethodPost {
-				RequireRoles(jwtService, "seller", "admin")(func(w http.ResponseWriter, r *http.Request) {
+				AuthMiddleware(jwtService, func(w http.ResponseWriter, r *http.Request) {
 					handleRegisterStore(w, r, r.Context(), storeRepo)
 				})(w, r)
 				return

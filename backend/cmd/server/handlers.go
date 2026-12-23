@@ -1682,6 +1682,10 @@ func handleRegisterStore(w http.ResponseWriter, r *http.Request, ctx context.Con
 	}
 
 	if err := storeRepo.RegisterStore(ctx, &newStore, referrerStoreID); err != nil {
+		if errors.Is(err, repository.ErrStoreForbidden) {
+			t01WriteJSON(w, http.StatusForbidden, map[string]string{"code": "seller_access_restricted", "error": "دسترسی دراپ‌شیپر این حساب محدود است. برای بررسی با پشتیبانی تماس بگیرید."})
+			return
+		}
 		if errors.Is(err, repository.ErrContractUnavailable) {
 			writeContractUnavailable(w)
 			return

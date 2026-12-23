@@ -54,6 +54,19 @@ func (h *SupplierHandlers) WithTapinRepository(tapinRepo *repository.TapinReposi
 
 // 1. POST /api/v1/auth/supplier/register
 func (h *SupplierHandlers) HandleRegister(w http.ResponseWriter, r *http.Request) {
+	h.register(w, r, "")
+}
+
+func (h *SupplierHandlers) HandleActivate(w http.ResponseWriter, r *http.Request) {
+	claims, ok := r.Context().Value(userClaimsKey).(*auth.UserClaims)
+	if !ok || claims == nil || claims.UserID == "" {
+		writeSessionError(w, nil)
+		return
+	}
+	h.register(w, r, claims.UserID)
+}
+
+func (h *SupplierHandlers) register(w http.ResponseWriter, r *http.Request, userID string) {
 	w.Header().Set("Content-Type", "application/json")
 	var req struct {
 		CompanyName             string `json:"company_name"`
@@ -74,7 +87,7 @@ func (h *SupplierHandlers) HandleRegister(w http.ResponseWriter, r *http.Request
 	// B2 (round 2): the phone is the supplier's login identity (OTP
 	// re-login) — it is required and must be a valid 09xxxxxxxxx
 	// mobile. No fabricated number is ever stored.
-	if !phone.IsValid(req.Phone) {
+	if userID == "" && !phone.IsValid(req.Phone) {
 		http.Error(w, `{"error":"phone must be a valid Iranian mobile (09xxxxxxxxx)"}`, http.StatusBadRequest)
 		return
 	}
@@ -83,9 +96,15 @@ func (h *SupplierHandlers) HandleRegister(w http.ResponseWriter, r *http.Request
 		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "نسخهٔ قرارداد را مشخص کنید."})
 		return
 	}
-	_, supplier, err := h.supplierRepo.RegisterSupplierWithContract(
-		r.Context(), strings.TrimSpace(req.CompanyName), req.ContactPerson, uuid.NewString(), req.Phone, req.Email, req.WarehouseCity, *req.AcceptedContractVersion,
-	)
+	var supplier *domain.Supplier
+	var err error
+	if userID != "" {
+		_, supplier, err = h.supplierRepo.ActivateSupplier(r.Context(), userID, strings.TrimSpace(req.CompanyName), req.ContactPerson, uuid.NewString(), req.WarehouseCity, *req.AcceptedContractVersion)
+	} else {
+		_, supplier, err = h.supplierRepo.RegisterSupplierWithContract(
+			r.Context(), strings.TrimSpace(req.CompanyName), req.ContactPerson, uuid.NewString(), req.Phone, req.Email, req.WarehouseCity, *req.AcceptedContractVersion,
+		)
+	}
 	if err != nil {
 		if errors.Is(err, repository.ErrContractUnavailable) {
 			writeContractUnavailable(w)
@@ -100,7 +119,11 @@ func (h *SupplierHandlers) HandleRegister(w http.ResponseWriter, r *http.Request
 			return
 		}
 		if errors.Is(err, repository.ErrSupplierMobileTaken) {
-			http.Error(w, `{"error":"این شماره موبایل قبلاً ثبت شده است. وارد شوید یا شمارهٔ دیگری بزنید."}`, http.StatusConflict)
+			t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "mobile_already_registered", "error": "این شماره موبایل قبلاً ثبت شده است. برای ادامه وارد حساب خود شوید."})
+			return
+		}
+		if errors.Is(err, repository.ErrSupplierAccessRestricted) {
+			t01WriteJSON(w, http.StatusForbidden, map[string]string{"code": "supplier_access_restricted", "error": "این حساب سابقهٔ همکاری تأمین دارد. برای بررسی دسترسی با پشتیبانی تماس بگیرید."})
 			return
 		}
 		writeInternalError(w, err)

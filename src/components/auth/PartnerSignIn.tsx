@@ -13,6 +13,7 @@ type Props = {
   onBack: () => void;
   verify: (mobile: string, otp: string) => Promise<void>;
   initial?: SupplierEntry;
+  embedded?: boolean;
 };
 
 export function SellerSignIn({ onBack }: Pick<Props, 'onBack'>) {
@@ -22,7 +23,7 @@ export function SellerSignIn({ onBack }: Pick<Props, 'onBack'>) {
   }} />;
 }
 
-export function PartnerSignIn({ role, onBack, verify, initial }: Props) {
+export function PartnerSignIn({ role, onBack, verify, initial, embedded }: Props) {
   const seller = role === 'seller';
   const Icon = seller ? Store : PackageOpen;
   const [mobile, setMobile] = useState(initial?.mobile ?? '');
@@ -93,12 +94,13 @@ export function PartnerSignIn({ role, onBack, verify, initial }: Props) {
     }
   };
 
-  return <main dir="rtl" className="grid min-h-dvh flex-1 grid-cols-1 place-content-center justify-items-center bg-[var(--ui-canvas)] px-4 py-8 text-[var(--ui-ink)]">
+  const Container = embedded ? 'div' : 'main';
+  return <Container dir="rtl" className={embedded ? 'grid gap-3 text-[var(--ui-ink)]' : 'grid min-h-dvh flex-1 grid-cols-1 place-content-center justify-items-center bg-[var(--ui-canvas)] px-4 py-8 text-[var(--ui-ink)]'}>
     <section className="w-full max-w-[26rem] space-y-5 rounded-2xl border border-[var(--ui-line)] bg-white p-5 sm:p-7" aria-labelledby="partner-login">
       <div className="flex items-center gap-3">
         <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--ui-tint)] text-[var(--ui-accent)]"><Icon size={22}/></span>
         <h1 id="partner-login" className="text-lg font-extrabold leading-8">
-          {seller ? 'ورود به پنل همکاری دراپ‌شیپر' : 'ورود به پنل شرکای تأمین کالا'}
+          {embedded ? 'تأیید شماره برای ادامهٔ ثبت‌نام' : seller ? 'ورود به پنل همکاری دراپ‌شیپر' : 'ورود به پنل شرکای تأمین کالا'}
         </h1>
       </div>
       <form className="space-y-4" onSubmit={event => { event.preventDefault(); void submit(); }} aria-busy={busy}>
@@ -132,9 +134,9 @@ export function PartnerSignIn({ role, onBack, verify, initial }: Props) {
           {busy ? 'لطفاً صبر کن…' : !deadline ? 'دریافت کد تأیید' : !remaining ? 'ارسال مجدد کد یکبارمصرف' : 'تأیید و ورود'}
         </button>
       </form>
-      {!deadline && !registered && <a className="flex min-h-11 items-center justify-center border-t border-[var(--ui-line)] pt-3 text-sm font-bold text-[var(--ui-accent)] underline underline-offset-4"
+      {!embedded && !deadline && !registered && <a className="flex min-h-11 items-center justify-center border-t border-[var(--ui-line)] pt-3 text-sm font-bold text-[var(--ui-accent)] underline underline-offset-4"
         href={seller ? '/become-seller#start' : '/become-supplier#supplier-form'}>{seller ? 'ساخت فروشگاه جدید' : 'ثبت‌نام تأمین‌کننده'}</a>}
     </section>
-    <button type="button" onClick={onBack} className="mt-4 flex min-h-11 items-center gap-2 text-sm text-[var(--ui-muted)]"><ArrowRight size={17}/>بازگشت به فروشگاه</button>
-  </main>;
+    <button type="button" onClick={onBack} className="mt-4 flex min-h-11 items-center gap-2 text-sm text-[var(--ui-muted)]"><ArrowRight size={17}/>{embedded ? 'بازگشت به فرم ثبت‌نام' : 'بازگشت به فروشگاه'}</button>
+  </Container>;
 }

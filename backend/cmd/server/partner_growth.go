@@ -276,9 +276,8 @@ func (g partnerGrowth) recordEvent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g partnerGrowth) saveEvent(ctx context.Context, m partnerMeta, event, userID string) error {
-	// An existing customer can start a store without another login. Only
-	// refreshed server claims can bind this session to an account.
-	if event == "signup_started" && m.Role == "seller" && userID != "" {
+	// Either business role can be added under a verified session.
+	if event == "signup_started" && (m.Role == "seller" || m.Role == "supplier") && userID != "" {
 		_, err := g.db.ExecContext(ctx, `WITH recorded AS (`+insertPartnerEvent+` ON CONFLICT DO NOTHING)
 			INSERT INTO partner_campaign_attributions(session_hash,role,user_id)
 			VALUES ($1,$2,$12) ON CONFLICT DO NOTHING`, append(m.eventArgs(event), userID)...)

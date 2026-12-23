@@ -449,7 +449,15 @@ func run(signalCtx context.Context) (result error) {
 		supplierHandlers.HandleRegister(w, r)
 	})
 
+	mux.HandleFunc("/api/v1/auth/supplier/activate", AuthMiddleware(jwtService, func(w http.ResponseWriter, r *http.Request) {
+		if !t01MethodOnly(w, r, http.MethodPost) {
+			return
+		}
+		supplierHandlers.HandleActivate(w, r)
+	}))
+
 	mux.HandleFunc("/api/v1/auth/me", AuthMiddleware(jwtService, handleAccountProfile(userRepo)))
+	mux.HandleFunc("/api/v1/auth/customer/activate", AuthMiddleware(jwtService, handleActivateCustomer(capabilityRepo)))
 
 	// 1. Health check
 	mux.HandleFunc("/api/live", state.Live)
@@ -647,7 +655,7 @@ func run(signalCtx context.Context) (result error) {
 		}
 		handleRegisterStore(w, r, r.Context(), storeRepo)
 	}
-	mux.HandleFunc("/api/v1/stores/register", RequireRoles(jwtService, "customer", "seller", "supplier", "admin")(registerStoreHandler))
+	mux.HandleFunc("/api/v1/stores/register", AuthMiddleware(jwtService, registerStoreHandler))
 
 	mux.HandleFunc("/api/v1/stores/", handleStoresBlock(jwtService, storeRepo, finRepo, catalogRepo, pricingRepo, orderRepo))
 

@@ -392,17 +392,26 @@ var ErrInvalidSupplierPhone = errors.New("phone must be a valid Iranian mobile (
 // instead of leaking the users.mobile unique constraint as a 500.
 var ErrSupplierMobileTaken = errors.New("mobile number already registered")
 
+var ErrSupplierAccessRestricted = errors.New("supplier access requires review")
+
 // RegisterSupplier is internal provisioning without a signature. Public signup
 // always calls RegisterSupplierWithContract and requires explicit consent.
 func (r *SupplierRepository) RegisterSupplier(ctx context.Context, companyName, contactPerson, username, password, phone, email, warehouseCity string) (*domain.User, *domain.Supplier, error) {
-	return r.registerSupplier(ctx, companyName, contactPerson, username, password, phone, email, warehouseCity, nil)
+	return r.registerSupplier(ctx, companyName, contactPerson, username, password, phone, email, warehouseCity, nil, "")
 }
 
 func (r *SupplierRepository) RegisterSupplierWithContract(ctx context.Context, companyName, contactPerson, username, phone, email, warehouseCity string, acceptedVersion int) (*domain.User, *domain.Supplier, error) {
-	return r.registerSupplier(ctx, companyName, contactPerson, username, "", phone, email, warehouseCity, &acceptedVersion)
+	return r.registerSupplier(ctx, companyName, contactPerson, username, "", phone, email, warehouseCity, &acceptedVersion, "")
 }
 
-func (r *SupplierRepository) registerSupplier(ctx context.Context, companyName, contactPerson, username, password, phone, email, warehouseCity string, acceptedVersion *int) (*domain.User, *domain.Supplier, error) {
+func (r *SupplierRepository) ActivateSupplier(ctx context.Context, userID, companyName, contactPerson, username, warehouseCity string, acceptedVersion int) (*domain.User, *domain.Supplier, error) {
+	if userID == "" {
+		return nil, nil, ErrSupplierAccessRestricted
+	}
+	return r.registerSupplier(ctx, companyName, contactPerson, username, "", "", "", warehouseCity, &acceptedVersion, userID)
+}
+
+func (r *SupplierRepository) registerSupplier(ctx context.Context, companyName, contactPerson, username, password, phone, email, warehouseCity string, acceptedVersion *int, existingUserID string) (*domain.User, *domain.Supplier, error) {
 	if warehouseCity == "" {
 		warehouseCity = "تهران"
 	}
@@ -415,7 +424,7 @@ func (r *SupplierRepository) registerSupplier(ctx context.Context, companyName, 
 	// 09xxxxxxxxx form. The old fabricated-mobile fallback
 	// (random 098… number) is deleted: never invent identity data.
 	mobile := phoneutil.Normalize(phone)
-	if !phoneutil.IsValid(mobile) {
+	if existingUserID == "" && !phoneutil.IsValid(mobile) {
 		return nil, nil, ErrInvalidSupplierPhone
 	}
 
@@ -444,32 +453,71 @@ func (r *SupplierRepository) registerSupplier(ctx context.Context, companyName, 
 		}
 	}
 
-	userID := uuid.New().String()
 	now := time.Now()
+	var u domain.User
+	if existingUserID != "" {
+		err = tx.QueryRowContext(ctx, `
+			SELECT id, mobile, full_name, role, is_active FROM users WHERE id = $1 FOR UPDATE
+		`, existingUserID).Scan(&u.ID, &u.Mobile, &u.FullName, &u.Role, &u.IsActive)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && !u.IsActive) {
+			return nil, nil, ErrSupplierAccessRestricted
+		}
+		if err != nil {
+			return nil, nil, err
+		}
 
-	// GAP 19a: the registration payload's email is persisted on the user
-	// row (users.email, migration 202611050004); it was previously
-	// decoded by the handler and silently discarded. Stored trimmed,
-	// empty as NULL; no format validation exists in the codebase for
-	// stored emails, so none is invented here.
-	email = strings.TrimSpace(email)
-	queryUser := `
+		// An approved owner can retry after losing the response. Existing
+		// staff, restricted owners and revoked grants require their own flow.
+		var existingSupplierID string
+		err = tx.QueryRowContext(ctx, `
+			SELECT s.id FROM suppliers s JOIN user_capabilities c ON c.user_id::text = s.owner_user_id::text
+			WHERE s.owner_user_id = $1 AND s.approval_status = 'approved'
+			  AND c.capability = 'supplier' AND c.status = 'active'
+		`, u.ID).Scan(&existingSupplierID)
+		if err == nil {
+			return &u, &domain.Supplier{ID: existingSupplierID}, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, nil, err
+		}
+		var hasSupplierRecord bool
+		err = tx.QueryRowContext(ctx, `
+			SELECT EXISTS (SELECT 1 FROM suppliers WHERE owner_user_id::text = $1)
+			    OR EXISTS (SELECT 1 FROM supplier_members WHERE user_id::text = $1)
+			    OR EXISTS (SELECT 1 FROM user_capabilities WHERE user_id::text = $1 AND capability = 'supplier')
+		`, u.ID).Scan(&hasSupplierRecord)
+		if err != nil {
+			return nil, nil, err
+		}
+		if hasSupplierRecord {
+			return nil, nil, ErrSupplierAccessRestricted
+		}
+	} else {
+
+		// GAP 19a: the registration payload's email is persisted on the user
+		// row (users.email, migration 202611050004); it was previously
+		// decoded by the handler and silently discarded. Stored trimmed,
+		// empty as NULL; no format validation exists in the codebase for
+		// stored emails, so none is invented here.
+		email = strings.TrimSpace(email)
+		queryUser := `
 		INSERT INTO users (id, mobile, full_name, role, is_active, username, password_hash, email, created_at, updated_at)
 		VALUES ($1, $2, $3, 'supplier', TRUE, $4, $5, NULLIF($6, ''), $7, $7)
 		RETURNING id, mobile, full_name, role, is_active, username, COALESCE(email, ''), created_at, updated_at
 	`
-	var u domain.User
-	err = tx.QueryRowContext(ctx, queryUser, userID, mobile, contactPerson, username, string(hashedPassword), email, now).Scan(
-		&u.ID, &u.Mobile, &u.FullName, &u.Role, &u.IsActive, &u.Username, &u.Email, &u.CreatedAt, &u.UpdatedAt,
-	)
-	if err != nil {
-		var pqErr *pq.Error
-		if errors.As(err, &pqErr) && pqErr.Code == "23505" && strings.Contains(pqErr.Constraint, "mobile") {
-			return nil, nil, ErrSupplierMobileTaken
+		err = tx.QueryRowContext(ctx, queryUser, uuid.NewString(), mobile, contactPerson, username, string(hashedPassword), email, now).Scan(
+			&u.ID, &u.Mobile, &u.FullName, &u.Role, &u.IsActive, &u.Username, &u.Email, &u.CreatedAt, &u.UpdatedAt,
+		)
+		if err != nil {
+			var pqErr *pq.Error
+			if errors.As(err, &pqErr) && pqErr.Code == "23505" && strings.Contains(pqErr.Constraint, "mobile") {
+				return nil, nil, ErrSupplierMobileTaken
+			}
+			return nil, nil, fmt.Errorf("failed to insert supplier user: %w", err)
 		}
-		return nil, nil, fmt.Errorf("failed to insert supplier user: %w", err)
 	}
 
+	userID := u.ID
 	supplierID := fmt.Sprintf("sup-%s", username)
 	querySupplier := `
 		INSERT INTO suppliers (id, owner_user_id, name, logo_url, rating, total_products, delivery_score, warehouse_city, description, badge, approval_status, approved_at, signed_contract_version, created_at)

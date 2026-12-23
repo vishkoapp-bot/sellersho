@@ -11,6 +11,7 @@ import { ApiError } from '../../services/apiClient';
 import { contractApi, isUsableContract, type ContractRevision } from '../../services/contractApi';
 import { normalizeIranianMobile, isValidIranianMobile } from '../../utils/validators';
 import { prepareSupplierEntry } from '../auth/supplierEntry';
+import { PartnerSignIn } from '../auth/PartnerSignIn';
 import { ContractReader } from '../common/ContractReader';
 import { record } from './campaign/acquisition';
 import { campaignMobile } from './campaign/campaignModel';
@@ -18,15 +19,21 @@ import { useVerifiedCapabilities } from '../common/WorkspaceMenu';
 import { useAuth } from '../../context/AuthContext';
 import { JoinContent } from './PartnerCampaignFrame';
 
+type SupplierForm = { companyName: string; managerName: string; phone: string; email: string; warehouseCity: string };
+// The guest landing provider remounts after login. Keep the form in memory
+// for the verified number, and require consent again under that account.
+let verifiedSignupDraft: { mobile: string; form: SupplierForm } | undefined;
+
 export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const { platformSettings, updateContracts, contractsPending } = useFinance();
   const { setActiveView } = useStoreManager();
   const { error } = useToast();
-  const { currentUser, logoutUser, isSessionReady, sessionCheckFailed, retrySessionCheck } = useAuth();
+  const { currentUser, authenticate, refreshToken, isSessionReady, sessionCheckFailed, retrySessionCheck } = useAuth();
   const roles = useVerifiedCapabilities();
   const member = roles?.includes('supplier');
   const [problem, setProblem] = useState<{ field?: string; text: string; existing?: boolean } | null>(null);
-  const existing = problem?.existing === true;
+  const existing = !currentUser && problem?.existing === true;
+  const [verification, setVerification] = useState<{ mobile: string; until?: number; pending?: boolean; sendError?: string }>();
   const mounted = useRef(true);
   React.useEffect(() => {
     mounted.current = true;
@@ -34,7 +41,18 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
   }, []);
   const [phase, setPhase] = useState<'idle' | 'register' | 'sms'>('idle');
   const loading = phase !== 'idle';
-  const [form, setForm] = useState({ companyName: '', managerName: '', phone: '', email: '', warehouseCity: '' });
+  const [form, setForm] = useState<SupplierForm>({ companyName: '', managerName: '', phone: '', email: '', warehouseCity: '' });
+  React.useEffect(() => {
+    if (!isSessionReady || !currentUser || !verifiedSignupDraft) return;
+    const draft = verifiedSignupDraft;
+    verifiedSignupDraft = undefined;
+    if (draft.mobile === normalizeIranianMobile(currentUser.mobile)) {
+      setForm(draft.form);
+      setAcceptedContract(null);
+      setProblem(null);
+      setVerification(undefined);
+    }
+  }, [isSessionReady, currentUser]);
   React.useEffect(() => {
     if (!isSessionReady || window.location.hash !== '#supplier-form') return;
     const target = document.getElementById('supplier-form');
@@ -87,19 +105,25 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (submitting.current || (!existing && !contractAccepted) || currentUser || !isSessionReady) return;
+    if (submitting.current || (!existing && !contractAccepted) || member || !isSessionReady) return;
     const invalid = (field: string, text: string) => {
       setProblem({ field, text });
       document.querySelector<HTMLInputElement>('#supplier-form input[name="' + field + '"]')?.focus();
     };
     if (!existing && !form.companyName.trim()) return invalid('companyName', 'نام شرکت یا برند را وارد کن.');
-    const normalizedPhone = campaignMobile(form.phone);
+    const normalizedPhone = currentUser?.mobile ?? campaignMobile(form.phone);
     if (!normalizedPhone) return invalid('phone', 'شمارهٔ موبایل را با ۰۹ و در ۱۱ رقم وارد کن.');
     record('signup_started','supplier','registration');
     submitting.current = true;
     try {
       if (existing) {
-        await sendSignInCode(normalizedPhone, false);
+        setPhase('sms');
+        try {
+          const sms = await authApi.sendOTP(normalizedPhone);
+          if (mounted.current) setVerification({ mobile: normalizedPhone, until: otpDeadline(sms.expiresIn), pending: sms.delivery === 'pending' });
+        } catch (cause) {
+          if (mounted.current) setVerification({ mobile: normalizedPhone, sendError: otpSendError(cause) });
+        }
         return;
       }
       setPhase('register');
@@ -111,10 +135,15 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
         email: form.email.trim(),
         warehouse_city: form.warehouseCity.trim(),
         accepted_contract_version: contract.version,
-      });
+      }, !!currentUser);
       if (!mounted.current) return;
       if (!result.success || !result.supplierId) throw new Error('پاسخ ثبت‌نام معتبر نیست.');
-      await sendSignInCode(normalizedPhone, true);
+      if (currentUser) {
+        await refreshToken();
+        if (mounted.current) setActiveView('supplier_dashboard');
+      } else {
+        await sendSignInCode(normalizedPhone, true);
+      }
     } catch (cause) {
       if (!mounted.current) return;
       if (cause instanceof ApiError && cause.body?.code === 'contract_version_changed') {
@@ -127,8 +156,10 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
         setContractNeedsRefresh(true);
         updateContracts({supplierContractText:''});
         setContractError('این نسخه برای پذیرش در دسترس نیست. دوباره بررسی کن یا درخواست همکاری بده.');
-      } else if (cause instanceof ApiError && cause.status === 409) {
-        setProblem({ field: 'phone', existing: true, text: 'این شماره موبایل قبلاً ثبت شده است. برای ورود کد بگیر یا شماره را تغییر بده.' });
+      } else if (!currentUser && cause instanceof ApiError && cause.status === 409) {
+        setProblem({ field: 'phone', existing: true, text: 'این شماره موبایل قبلاً ثبت شده است. شماره را تأیید کن تا ثبت‌نام تأمین‌کننده را در همان حساب ادامه بدهی.' });
+      } else if (cause instanceof ApiError && cause.body?.code === 'supplier_access_restricted') {
+        setProblem({ text: cause.message });
       } else {
         setProblem({ text: cause instanceof ApiError && cause.status === 429
           ? 'تعداد درخواست‌ها زیاد است. کمی بعد دوباره تلاش کن.'
@@ -159,7 +190,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
     </label>
   );
 
-  const awaitingTerms = isSessionReady && !currentUser && !existing && !contractAvailable && !contractsPending;
+  const awaitingTerms = isSessionReady && !member && !existing && !contractAvailable && !contractsPending;
   return <JoinContent page="supplier" roles={roles} onBack={onBack} search={location.search} registration={
     <section id="supplier-form" tabIndex={-1} data-awaiting-terms={awaitingTerms} className="partner-wrap partner-form campaign-band" aria-labelledby="supplier-form-title">
       <div>
@@ -173,11 +204,21 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
             {!isSessionReady ? (sessionCheckFailed
               ? <button className="partner-link" onClick={retrySessionCheck}>بررسی دوبارهٔ حساب</button>
               : <div role="status" aria-label="بررسی حساب" className="my-4 h-14 animate-pulse rounded-lg bg-[var(--shop-soft)]" />)
-            : currentUser ? <div className="mt-4 grid gap-4">
-              <p>{member ? 'قبلاً ثبت‌نام کرده‌ای. از پنلت کالا اضافه کن و سفارش‌ها را ببین.' :
-                'حساب فعلی دسترسی تأمین‌کننده ندارد. برای ثبت‌نام با یک شمارهٔ جدید یا ورود به حساب تأمین‌کننده باید از این حساب خارج شوی.'}</p>
-              {member ? <button className="partner-cta" onClick={() => setActiveView('supplier_dashboard')}>ورود به پنل تأمین‌کننده <ArrowLeft size={17} aria-hidden="true"/></button>
-                : <button className="partner-cta" onClick={logoutUser}>خروج و ادامه با شمارهٔ دیگر</button>}
+            : member ? <div className="mt-4 grid gap-4">
+              <p>قبلاً ثبت‌نام کرده‌ای. از پنلت کالا اضافه کن و سفارش‌ها را ببین.</p>
+              <button className="partner-cta" onClick={() => setActiveView('supplier_dashboard')}>ورود به پنل تأمین‌کننده <ArrowLeft size={17} aria-hidden="true"/></button>
+            </div> : verification && !currentUser ? <div>
+              <PartnerSignIn role="supplier" embedded initial={verification} onBack={() => setVerification(undefined)}
+                verify={async (mobile, code) => {
+                  const draft = { mobile, form };
+                  verifiedSignupDraft = draft;
+                  try {
+                    await authenticate(() => authApi.verifyOTP(mobile, code));
+                  } catch (cause) {
+                    if (verifiedSignupDraft === draft) verifiedSignupDraft = undefined;
+                    throw cause;
+                  }
+                }} />
             </div> : !existing && !contractAvailable ? <div className="grid gap-3">
               {contractsPending ? <div role="status" aria-label="دریافت قرارداد" className="h-14 animate-pulse rounded-lg bg-[var(--shop-soft)]" />
                 : <>
@@ -186,13 +227,14 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
                     {readingContract ? 'در حال بررسی قرارداد…' : <>بررسی دوباره<span className="sr-only">ٔ وضعیت قرارداد</span></>}
                   </button>
                 </>}
-              <button type="button" onClick={openSignIn} className="partner-link">ورود به پنل تأمین‌کننده</button>
+              {!currentUser && <button type="button" onClick={openSignIn} className="partner-link">ورود به پنل تأمین‌کننده</button>}
             </div> : <>
               <form onSubmit={submit} aria-busy={loading} onFocus={()=>record('signup_started','supplier','registration')}>
                 <fieldset disabled={loading} className="min-w-0 space-y-3">
                   <div className={existing ? '' : 'grid min-w-0 gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2'}>
                     {!existing && field('companyName', 'نام شرکت یا برند', 'text', 'organization', true)}
-                    {field('phone', 'شمارهٔ موبایل', 'tel', 'tel-national', true)}
+                    {currentUser ? <p className="self-center text-sm">حساب فعلی <bdi dir="ltr">{toPersianDigits(currentUser.mobile)}</bdi></p>
+                      : field('phone', 'شمارهٔ موبایل', 'tel', 'tel-national', true)}
                   </div>
                   {existing ? <>
                     <p id="signup-problem" role="status">{problem.text}</p>
@@ -210,8 +252,8 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
                     <details>
                       <summary>اطلاعات تکمیلی (اختیاری)<ChevronDown size={16} aria-hidden="true"/></summary>
                       <div className="grid gap-3 py-2">
-                        {field('managerName', 'نام مدیر', 'text', 'name')}
-                        {field('email', 'ایمیل', 'email', 'email')}
+                        {!currentUser && field('managerName', 'نام مدیر', 'text', 'name')}
+                        {!currentUser && field('email', 'ایمیل', 'email', 'email')}
                         {field('warehouseCity', 'شهر انبار', 'text', 'off')}
                       </div>
                     </details>
@@ -225,9 +267,9 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
                         onChange={event => setAcceptedContract(event.target.checked ? contract : null)} className="size-4 shrink-0 accent-[var(--shop-forest)]" /> قرارداد تأمین‌کننده را مطالعه کرده‌ام و می‌پذیرم.
                     </label>
                     <button type="submit" disabled={loading || !contractAccepted} className="partner-cta w-full">
-                      {phase === 'sms' ? 'در حال درخواست پیامک…' : loading ? 'در حال ثبت‌نام…' : 'ثبت‌نام و دریافت کد ورود'}<ArrowLeft size={17} aria-hidden="true"/>
+                      {phase === 'sms' ? 'در حال درخواست پیامک…' : loading ? 'در حال ثبت‌نام…' : currentUser ? 'افزودن نقش تأمین‌کننده' : 'ثبت‌نام و دریافت کد ورود'}<ArrowLeft size={17} aria-hidden="true"/>
                     </button>
-                    <button type="button" onClick={openSignIn} className="partner-link">ورود به پنل تأمین‌کننده</button>
+                    {!currentUser && <button type="button" onClick={openSignIn} className="partner-link">ورود به پنل تأمین‌کننده</button>}
                   </>}
                 </fieldset>
               </form>

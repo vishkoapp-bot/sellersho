@@ -7,6 +7,41 @@ const loginMobile = '#supplier-sign-in-mobile';
 const signup = '#supplier-form button[type="submit"]';
 const code = '#supplier-sign-in-otp';
 
+for (const initialRole of ['seller', 'customer'] as const) {
+  test(`${initialRole} adds supplier access and keeps the existing account`, () =>
+    visit(`/become-supplier?multi-role&access-fixture-role=${initialRole}&access-fixture-caps=${initialRole}#supplier-form`, 360, async page => {
+      await page.waitForSelector('#supplier-form input[type="checkbox"]:enabled');
+      assert.equal(await page.$('#supplier-form input[name="phone"]'), null);
+      assert.ok(await page.$(signup + ':disabled'));
+      await fillInput(page, 'input[name="companyName"]', 'شرکت آزمایشی');
+      await page.click('#supplier-form input[type="checkbox"]');
+      await page.click(signup);
+      await page.waitForSelector('[data-panel-workspace="supplier"]', { visible: true });
+      const current = await page.evaluate(() => JSON.parse(localStorage.getItem('drup_current_user')!));
+      assert.equal(current.role, initialRole);
+      assert.deepEqual(current.capabilities, [initialRole, 'supplier']);
+      assert.equal(await page.$(code), null);
+    }));
+}
+
+test('a guest verifies an existing seller number and returns to the same supplier form', () =>
+  visit('/become-supplier?multi-role&supplier-signup=duplicate&fixture-otp-wire&access-fixture-role=seller&access-fixture-caps=seller&access-fixture-otp#supplier-form', 360, async page => {
+    await fillInput(page, 'input[name="companyName"]', 'شرکت آزمایشی');
+    await fillInput(page, 'input[name="phone"]', '09123456789');
+    await page.waitForSelector('#supplier-form input[type="checkbox"]:enabled');
+    await page.click('#supplier-form input[type="checkbox"]');
+    await page.click(signup);
+    await waitText(page, 'این شماره موبایل قبلاً ثبت شده است');
+    await page.click(signup);
+    await fillInput(page, code, '1234');
+    await page.click(signup);
+    await waitText(page, 'افزودن نقش تأمین‌کننده');
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[name="companyName"]')?.value === 'شرکت آزمایشی');
+    await page.click('#supplier-form input[type="checkbox"]');
+    await page.click(signup);
+    await page.waitForSelector('[data-panel-workspace="supplier"]', { visible: true });
+  }));
+
 test('supplier sees progress during a slow SMS send and one registration despite repeated submits', () =>
   visit('/become-supplier?supplier-signup=success&fixture-otp-wire#supplier-form', 360, async page => {
     await fillInput(page, 'input[name="companyName"]', 'شرکت آزمایشی');

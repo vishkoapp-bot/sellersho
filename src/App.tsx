@@ -234,14 +234,19 @@ export const AppContent: React.FC = () => {
           <section aria-labelledby="workspace-access-title" className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
             <h1 id="workspace-access-title" className="text-base font-extrabold text-slate-900">حساب فعلی مجوز پنل {workspaceLabels[protectedPanel]} را ندارد.</h1>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setActiveView(authorizedPanels.includes('customer') ? 'customer_profile' : 'customer')}
+              <button type="button" onClick={() => setActiveView(authorizedPanels.length > 0 ? 'customer_profile' : 'customer')}
                 className="min-h-11 rounded-xl bg-brand-deep px-3 text-sm font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
-                {authorizedPanels.includes('customer') ? 'رفتن به حساب کاربری' : 'بازگشت به سایت'}
+                {authorizedPanels.length > 0 ? 'رفتن به حساب کاربری' : 'بازگشت به سایت'}
               </button>
               <button type="button" onClick={logoutUser} className="min-h-11 rounded-xl border border-slate-200 px-3 text-sm font-bold text-slate-800 focus-visible:outline-2 focus-visible:outline-brand">خروج و ورود با حساب دیگر</button>
-              {protectedPanel === 'seller_dashboard' && authorizedPanels.includes('customer') && (
+              {protectedPanel === 'seller_dashboard' && (
                 <button type="button" onClick={() => { setActiveView('dropshipper_landing'); setIsSellerModalOpen(true); }}
                   className="min-h-11 rounded-xl border border-brand-border px-3 text-sm font-bold text-brand-deep focus-visible:outline-2 focus-visible:outline-brand">ثبت فروشگاه جدید</button>
+              )}
+              {protectedPanel === 'supplier_dashboard' && (
+                <a href="/become-supplier#supplier-form" className="inline-flex min-h-11 items-center rounded-xl border border-brand-border px-3 text-sm font-bold text-brand-deep">
+                  افزودن نقش تأمین‌کننده
+                </a>
               )}
             </div>
             {!routeStoreSlug && <WorkspaceAlternatives />}

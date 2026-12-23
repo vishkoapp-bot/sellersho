@@ -235,6 +235,8 @@ export const SellerOnboardingModal: React.FC = () => {
             updateContracts({ sellerContractText: '' });
             toastError('نسخهٔ قرارداد تغییر کرده است. متن جدید را بخوانید و دوباره تأیید کنید.');
             await refreshContract();
+          } else if (err instanceof ApiError && err.body?.code === 'seller_access_restricted') {
+            toastError(err.message);
           } else {
             toastError(err instanceof ApiError && err.status === 401
               ? 'برای افتتاح فروشگاه ابتدا وارد شوید'

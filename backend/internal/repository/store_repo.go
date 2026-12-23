@@ -416,8 +416,21 @@ func (r *StoreRepository) createStoreWithBonus(ctx context.Context, s *domain.St
 		return err
 	}
 	if register {
-		if err := grantCapability(ctx, tx, *s.OwnerUserID, "seller", "store_ownership", s.ID, nil); err != nil {
+		result, err := tx.ExecContext(ctx, `
+			INSERT INTO user_capabilities (user_id, capability, source_type, source_id)
+			VALUES ($1, 'seller', 'store_ownership', $2)
+			ON CONFLICT (user_id, capability) DO UPDATE SET status = user_capabilities.status
+			WHERE user_capabilities.status = 'active'
+		`, *s.OwnerUserID, s.ID)
+		if err != nil {
 			return fmt.Errorf("grant seller capability: %w", err)
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if rows == 0 {
+			return ErrStoreForbidden
 		}
 	}
 	if err := tx.Commit(); err != nil {

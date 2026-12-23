@@ -52,8 +52,8 @@ func observePartnerOTP(db *sql.DB) partnerOTPObserver {
 
 // The first grant and its store/supplier record commit together. A later
 // login, extra store or supplier team invitation is not another conversion.
-// Attribute the grant to the last verified signup preceding it. Suppliers
-// register before OTP, so require both before reporting completion.
+// Attribute the grant to the last verified signup. A new supplier may
+// register before OTP, while an existing account can use its verified session.
 // All downstream outcomes are read from the authoritative business records.
 // Checkout and payment callbacks perform no analytics writes or extra I/O.
 const partnerMilestones = `WITH registrations AS (
@@ -67,9 +67,9 @@ const partnerMilestones = `WITH registrations AS (
     JOIN user_capabilities c ON c.user_id=a.user_id AND c.capability=a.role
     WHERE a.campaign_id=1 AND e.event='signup_started' AND e.created_at<=c.created_at
       AND ((a.role='seller' AND c.source_type='store_ownership' AND a.linked_at<=c.created_at)
-        OR (a.role='supplier' AND c.source_type='supplier_registration' AND EXISTS (
+        OR (a.role='supplier' AND c.source_type='supplier_registration' AND (a.linked_at<=c.created_at OR EXISTS (
             SELECT 1 FROM partner_campaign_events verified WHERE verified.campaign_id=a.campaign_id
-              AND verified.role=a.role AND verified.session_hash=a.session_hash AND verified.event='otp_verified')))
+              AND verified.role=a.role AND verified.session_hash=a.session_hash AND verified.event='otp_verified'))))
     ORDER BY a.campaign_id,a.user_id,a.role,e.created_at DESC,a.session_hash
 ), sales AS (
     SELECT a.session_hash,min(r.verified_at) AS paid_at

@@ -52,7 +52,7 @@ if (hasSeller) {
   if (!routeParams.has('access-fixture-otp')) localStorage.setItem('seler_sho_jwt_token', 'fixture-seller-token');
   if (!matrixCaps) capabilities.push('seller');
 }
-if (hasSupplier) {
+if (hasSupplier || routeParams.has('multi-role')) {
   if (!routeParams.has('access-fixture-otp')) localStorage.setItem('seler_sho_jwt_token', 'fixture-supplier-token');
   if (!matrixCaps) capabilities.push('supplier');
   localStorage.setItem('sellersho:supplier-propose-draft:v1', JSON.stringify({
@@ -447,6 +447,7 @@ storeApi.registerStore = async (payload) => {
 };
 if (!routeParams.has('fixture-otp-wire')) authApi.sendOTP = async () => ({ message: 'Fixture OTP' }) as Awaited<ReturnType<typeof authApi.sendOTP>>;
 authApi.verifyOTP = async (mobile, code) => {
+  if (routeParams.has('multi-role')) user.mobile = mobile;
   fixture.verifications += 1;
   if (campaignSignup && (code !== '1234' || !/^09[0-9]{9}$/.test(mobile))) {
     throw new ApiError(400, 'Invalid code');
@@ -483,7 +484,7 @@ if (hasSupplier) {
     warehouse_city: 'تهران',
     warehouse_city_confirmed: true,
     permissions: routeParams.has('orders-only') ? ['orders.manage'] : ['supplier.manage'],
-    signedContractVersion: routeParams.has('current-supplier-contract') ? 2 : 1,
+    signedContractVersion: routeParams.has('current-supplier-contract') || routeParams.has('multi-role') ? 2 : 1,
   });
 }
 bannersApi.getBanners = async position => {
@@ -696,6 +697,16 @@ window.fetch = async (input, init) => {
       supplierContractText: fixture.supplierContractUnavailable ? '' : fixture.supplierContractInvalid ? 'test'
         : (fixture.activeSupplierContractVersion === 2 ? 'متن اولیه قرارداد تأمین‌کننده' : 'متن تازه قرارداد تأمین‌کننده') + '\n' + copy,
     });
+  }
+  if (routeParams.has('multi-role') && init?.method === 'POST' &&
+      ['/api/v1/auth/supplier/activate', '/api/v1/auth/customer/activate'].includes(url)) {
+    if (!new Headers(init.headers).has('Authorization')) return Response.json({}, { status: 401 });
+    const role = url.includes('/supplier/') ? 'supplier' : 'customer';
+    if (role === 'supplier' && JSON.parse(String(init.body)).accepted_contract_version !== fixture.activeSupplierContractVersion) {
+      return Response.json({ code: 'contract_version_changed' }, { status: 409 });
+    }
+    if (!capabilities.includes(role)) capabilities.push(role);
+    return Response.json({ success: true, supplierId: 'fixture-supplier' });
   }
   if (routeParams.has('supplier-signup')) {
     if (url === '/api/v1/auth/supplier/register' && init?.method === 'POST') {

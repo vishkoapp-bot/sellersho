@@ -169,6 +169,33 @@ func writeSessionError(w http.ResponseWriter, err error) {
 	t01WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
 }
 
+func handleActivateCustomer(repo *repository.CapabilityRepository) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !t01MethodOnly(w, r, http.MethodPost) {
+			return
+		}
+		claims, ok := r.Context().Value(userClaimsKey).(*auth.UserClaims)
+		if !ok || claims == nil || claims.UserID == "" {
+			writeSessionError(w, nil)
+			return
+		}
+		if err := repo.GrantCustomerAfterOTP(r.Context(), claims.UserID); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		capabilities, err := repo.ListActive(r.Context(), claims.UserID)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if !slices.Contains(capabilities, "customer") {
+			t01WriteJSON(w, http.StatusForbidden, map[string]string{"error": "دسترسی خرید این حساب محدود است. برای بررسی با پشتیبانی تماس بگیرید."})
+			return
+		}
+		t01WriteJSON(w, http.StatusOK, map[string]bool{"success": true})
+	}
+}
+
 func handleSessionLogout(jwtService *auth.JWTService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

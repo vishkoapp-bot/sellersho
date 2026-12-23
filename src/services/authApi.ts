@@ -97,12 +97,15 @@ export const authApi = {
     email: string;
     warehouse_city: string;
     accepted_contract_version: number;
-  }): Promise<{ success: boolean; supplierId: string }> => {
-    return apiRequest<{ success: boolean; supplierId: string }>('/auth/supplier/register', {
+  }, signedIn = false): Promise<{ success: boolean; supplierId: string }> => {
+    return apiRequest<{ success: boolean; supplierId: string }>(signedIn ? '/auth/supplier/activate' : '/auth/supplier/register', {
       method: 'POST',
+      auth: signedIn,
       body: JSON.stringify(payload),
     });
   },
+
+  activateCustomer: () => apiRequest<{ success: boolean }>('/auth/customer/activate', { method: 'POST', auth: true }),
 
   getMe: async (signal?: AbortSignal): Promise<UserClaims> => {
     return apiRequest<UserClaims>('/auth/me', {

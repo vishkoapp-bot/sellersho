@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -111,5 +112,54 @@ func TestOPS02KnownSMSRejectionClearsOnlyOwnReservation(t *testing.T) {
 	}
 	if n, err := client.Client.Exists(ctx, "otp:09120000001", "otp:cooldown:09120000001").Result(); err != nil || n != 0 {
 		t.Fatalf("definite rejection retained own reservation %d %v", n, err)
+	}
+}
+
+func TestRejectedResendPreservesDeliveredOTP(t *testing.T) {
+	ctx := context.Background()
+	client := &repository.RedisClient{Client: testredis.Open(t, os.Getenv("SELLERSHO_TEST_REDIS_URL"), os.Getenv("SELLERSHO_TEST_REDIS_TOKEN"))}
+	var delayed atomic.Bool
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if delayed.Load() {
+			time.Sleep(50 * time.Millisecond)
+		}
+		w.Write([]byte(`{"meta":{"status":false,"message":"synthetic rejection"},"data":{}}`))
+	}))
+	defer provider.Close()
+	svc := NewOTPService(client, "production")
+	svc.ConfigureSMS(ippanel.New(provider.URL, "fixture", "fixture"), "fixture", nil)
+
+	for _, c := range []struct {
+		name, mobile string
+		attempts     int
+		remaining    time.Duration
+		wantVerified bool
+	}{
+		{"code still valid", "09120000971", 3, 30 * time.Second, true},
+		{"attempt limit preserved", "09120000972", 4, 30 * time.Second, false},
+		{"code expires while resend is pending", "09120000973", 0, 20 * time.Millisecond, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			const code = "1234"
+			delayed.Store(c.remaining < time.Second)
+			keys := loginOTPKeys(c.mobile)
+			if err := client.Client.Set(ctx, keys[0], code, c.remaining).Err(); err != nil {
+				t.Fatal(err)
+			}
+			if err := client.Client.Set(ctx, keys[2], c.attempts, c.remaining).Err(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.GenerateAndStoreOTP(ctx, c.mobile); !errors.Is(err, ErrOTPDeliveryFailed) {
+				t.Fatalf("expected definite resend rejection, got %v", err)
+			}
+			if !delayed.Load() {
+				if ttl, err := client.Client.PTTL(ctx, keys[0]).Result(); err != nil || ttl <= 0 || ttl > c.remaining {
+					t.Fatalf("previous code should keep its original remaining lifetime, got %v (%v)", ttl, err)
+				}
+			}
+			if svc.VerifyOTP(ctx, c.mobile, "0000") || svc.VerifyOTP(ctx, c.mobile, code) != c.wantVerified {
+				t.Fatal("resend rejection changed the previous code's verification state")
+			}
+		})
 	}
 }

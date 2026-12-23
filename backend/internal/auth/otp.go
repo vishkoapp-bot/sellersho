@@ -116,21 +116,32 @@ func (s *OTPService) sendOTP(ctx context.Context, mobile, messageType string, ke
 	code := fmt.Sprint(value.Int64() + codeCount/9)
 	generation := uuid.NewString()
 	const reserve = `
-if redis.call('EXISTS',KEYS[2])==1 then return 0 end
-if KEYS[4] and redis.call('EXISTS',KEYS[4])==1 then return 0 end
+if redis.call('EXISTS',KEYS[2])==1 then return {0} end
+if KEYS[4] and redis.call('EXISTS',KEYS[4])==1 then return {0} end
+local previousCode = redis.call('GET',KEYS[1]) or ''
+local previousCodeTTL = redis.call('PTTL',KEYS[1])
+local previousAttempts = redis.call('GET',KEYS[3]) or ''
+local previousAttemptsTTL = redis.call('PTTL',KEYS[3])
+local clock = redis.call('TIME')
+local now = clock[1]*1000+math.floor(clock[2]/1000)
+local previousCodeExpiry = previousCodeTTL>0 and now+previousCodeTTL or 0
+local previousAttemptsExpiry = previousAttemptsTTL>0 and now+previousAttemptsTTL or 0
 redis.call('SET',KEYS[2],ARGV[1],'EX',ARGV[3])
 if KEYS[4] then redis.call('SET',KEYS[4],ARGV[1],'EX',ARGV[3]) end
 redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[4])
 redis.call('DEL',KEYS[3])
-return 1`
+return {1, previousCode, previousCodeExpiry, previousAttempts, previousAttemptsExpiry}`
 	reserveStart := time.Now()
-	allowed, err := s.redisClient.Client.Eval(ctx, reserve, keys, generation, code, int(OTPResendCooldown/time.Second), int(ttl/time.Second)).Int()
+	reservation, err := s.redisClient.Client.Eval(ctx, reserve, keys, generation, code, int(OTPResendCooldown/time.Second), int(ttl/time.Second)).Slice()
 	observeOTP(ctx, "otp_reserve", reserveStart, err)
 	if err != nil {
 		return fmt.Errorf("%w: reservation could not be confirmed", ErrOTPStoreUnavailable)
 	}
-	if allowed != 1 {
+	if len(reservation) == 1 && reservation[0] == int64(0) {
 		return ErrOTPCooldown
+	}
+	if len(reservation) != 5 || reservation[0] != int64(1) {
+		return fmt.Errorf("%w: invalid reservation result", ErrOTPStoreUnavailable)
 	}
 	if s.sms == nil {
 		return nil
@@ -141,14 +152,25 @@ return 1`
 		if dependencybudget.IsAmbiguous(sendErr) {
 			status = "unknown"
 		} else {
-			// A failed old request cannot remove a newer reservation, even if the
-			// four-digit code happens to collide. Never detach cancellation cleanup.
+			// A definite rejection leaves an earlier delivered code usable for
+			// its remaining lifetime. Guard the restore by generation so it
+			// cannot overwrite a newer or already consumed reservation.
 			cleanup, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
-			const remove = `
+			const rollback = `
 if redis.call('GET',KEYS[2])~=ARGV[1] or redis.call('GET',KEYS[1])~=ARGV[2] then return 0 end
 if not KEYS[4] then redis.call('DEL',KEYS[2]) end
-return redis.call('DEL',KEYS[1],KEYS[3])`
-			s.redisClient.Client.Eval(cleanup, remove, keys, generation, code).Err()
+local clock = redis.call('TIME')
+local now = clock[1]*1000+math.floor(clock[2]/1000)
+if ARGV[3]=='' or tonumber(ARGV[4])<=now then return redis.call('DEL',KEYS[1],KEYS[3]) end
+redis.call('SET',KEYS[1],ARGV[3],'PXAT',ARGV[4])
+if ARGV[5]~='' and tonumber(ARGV[6])>now then
+  redis.call('SET',KEYS[3],ARGV[5],'PXAT',math.min(tonumber(ARGV[4]),tonumber(ARGV[6])))
+else
+  redis.call('DEL',KEYS[3])
+end
+return 1`
+			s.redisClient.Client.Eval(cleanup, rollback, keys, generation, code,
+				reservation[1], reservation[2], reservation[3], reservation[4]).Err()
 			cancel()
 		}
 		if s.logSMS != nil {

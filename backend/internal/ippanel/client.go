@@ -111,12 +111,6 @@ func (c *Client) request(ctx context.Context, method, path string, body any, out
 	return c.requestBudget(ctx, sharedBudget, method, path, body, out)
 }
 
-// requestOTP is the OTP-send path: same wire behaviour as request,
-// but through the OTP-only budget (PERF-03 G3).
-func (c *Client) requestOTP(ctx context.Context, method, path string, body any, out any) error {
-	return c.requestBudget(ctx, otpBudget, method, path, body, out)
-}
-
 func (c *Client) requestBudget(ctx context.Context, budget *dependencybudget.Executor, method, path string, body any, out any) error {
 	var encoded []byte
 	var err error
@@ -181,10 +175,17 @@ func normalizeRecipient(m string) string {
 }
 
 func (c *Client) SendPattern(ctx context.Context, recipient, pattern string, params map[string]string) ([]string, error) {
+	return c.sendPattern(ctx, otpBudget, recipient, pattern, params)
+}
+
+func (c *Client) SendNoticePattern(ctx context.Context, recipient, pattern string, params map[string]string) ([]string, error) {
+	return c.sendPattern(ctx, sharedBudget, recipient, pattern, params)
+}
+
+func (c *Client) sendPattern(ctx context.Context, budget *dependencybudget.Executor, recipient, pattern string, params map[string]string) ([]string, error) {
 	var out sendResponse
 	recipient = normalizeRecipient(recipient)
-	// PERF-03 G3: OTP sends use the OTP-only budget, never the shared one.
-	err := c.requestOTP(ctx, http.MethodPost, "/api/send", map[string]any{"sending_type": "pattern", "from_number": c.Sender, "code": pattern, "recipients": []string{recipient}, "params": params}, &out)
+	err := c.requestBudget(ctx, budget, http.MethodPost, "/api/send", map[string]any{"sending_type": "pattern", "from_number": c.Sender, "code": pattern, "recipients": []string{recipient}, "params": params}, &out)
 	if err != nil {
 		return nil, err
 	}

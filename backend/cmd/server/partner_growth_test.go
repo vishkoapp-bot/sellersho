@@ -27,7 +27,7 @@ func growthRoutes(db *sql.DB) (*http.ServeMux, *auth.JWTService) {
 	mux := http.NewServeMux()
 	jwt := auth.NewJWTService(uuid.NewString())
 	registerPartnerCampaignRoutes(mux, jwt, db)
-	registerPartnerGrowthRoutes(mux, jwt, db, adguard.New(uuid.NewString()))
+	registerPartnerGrowthRoutes(mux, jwt, db, adguard.New(uuid.NewString()), false)
 	return mux, jwt
 }
 
@@ -106,12 +106,30 @@ func growthTestDB(t *testing.T) *sql.DB {
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(`
 		CREATE TEMP TABLE partner_campaign_leads (LIKE public.partner_campaign_leads INCLUDING ALL);
+		CREATE TEMP TABLE partner_campaign_contact_sms (LIKE public.partner_campaign_contact_sms INCLUDING ALL);
 		CREATE TEMP TABLE partner_campaign_events (LIKE public.partner_campaign_events INCLUDING ALL);
 		CREATE TEMP TABLE partner_campaign_attributions (LIKE public.partner_campaign_attributions INCLUDING ALL);
 		CREATE TEMP TABLE ad_request_limits (LIKE public.ad_request_limits INCLUDING ALL)`); err != nil {
 		t.Fatal(err)
 	}
 	return db
+}
+
+func TestPartnerLeadQueuesConfirmationOnlyOnFirstConsentedSubmission(t *testing.T) {
+	db := growthTestDB(t)
+	defer db.Close()
+	mux := http.NewServeMux()
+	jwt := auth.NewJWTService(uuid.NewString())
+	registerPartnerGrowthRoutes(mux, jwt, db, adguard.New(uuid.NewString()), true)
+	body := `{"sessionId":"` + uuid.NewString() + `","page":"/join","role":"seller","mobile":"09121234567","consent":true}`
+	campaignCall(t, mux, jwt, "", "POST", leadPath, strings.Replace(body, "true", "false", 1), 400)
+	for i := 0; i < 2; i++ {
+		campaignCall(t, mux, jwt, "", "POST", leadPath, body, 200)
+	}
+	var queued int
+	if err := db.QueryRow(`SELECT count(*) FROM partner_campaign_contact_sms WHERE attempted_at IS NULL`).Scan(&queued); err != nil || queued != 1 {
+		t.Fatalf("expected one queued confirmation: count=%d, error=%v", queued, err)
+	}
 }
 
 func TestPartnerLeadConsentAttributionAndRetry(t *testing.T) {

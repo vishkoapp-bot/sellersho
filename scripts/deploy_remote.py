@@ -578,6 +578,8 @@ runtime_env = {k: v for k, v in old_env.items() if k != 'PATH'}
 # and rotation there even when the previous container used empty defaults.
 for key in ('BALE_BOT_USERNAME', 'BALE_BOT_TOKEN', 'BALE_PROVIDER_TOKEN'):
     runtime_env.pop(key, None)
+# Load the campaign receipt pattern from the server's .env on each release.
+runtime_env.pop('IPPANEL_CAMPAIGN_CONTACT_PATTERN_CODE', None)
 primary_host, primary_host_overridden = configured_primary_host(runtime_env)
 # Let Compose read the optional Post credentials from the restricted .env
 # when the running container carries only empty defaults.

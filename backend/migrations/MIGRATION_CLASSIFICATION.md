@@ -7,7 +7,7 @@
 > this file. `validate_release.py` fails a release when any `*.up.sql`
 > file is missing from the classification.
 
-Repo commit classified: `92f9cca`. Counts: EXPAND 122 / BACKFILL 55 / CONTRACT 63 / DESTRUCTIVE 1 (total 241). Verdicts: compatible 217 / tightening 20 / breaking 4.
+Repo commit classified: `92f9cca`. Counts: EXPAND 123 / BACKFILL 55 / CONTRACT 63 / DESTRUCTIVE 1 (total 242). Verdicts: compatible 218 / tightening 20 / breaking 4.
 
 ## Verdict vocabulary
 
@@ -1051,3 +1051,4 @@ JSON for tables, operations and runtimes.
 - `202612220001_bale_payment.up.sql`
 - `202612220001_partner_campaign_draft.up.sql`
 - `202612220002_partner_campaign_milestones.up.sql`
+- `202612220003_campaign_contact_sms.up.sql`

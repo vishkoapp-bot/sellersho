@@ -19,12 +19,13 @@ import (
 )
 
 type partnerGrowth struct {
-	db    *sql.DB
-	guard *adguard.Service
+	db       *sql.DB
+	guard    *adguard.Service
+	queueSMS bool
 }
 
-func registerPartnerGrowthRoutes(mux *http.ServeMux, jwt *auth.JWTService, db *sql.DB, guard *adguard.Service) {
-	g := partnerGrowth{db: db, guard: guard}
+func registerPartnerGrowthRoutes(mux *http.ServeMux, jwt *auth.JWTService, db *sql.DB, guard *adguard.Service, queueSMS bool) {
+	g := partnerGrowth{db: db, guard: guard, queueSMS: queueSMS}
 	mux.HandleFunc("/api/v1/public/partner-campaign/leads", g.createLead)
 	mux.HandleFunc("/api/v1/public/partner-campaign/events", OptionalAuthMiddleware(jwt, g.recordEvent))
 	mux.HandleFunc("/api/v1/seller/partner-campaign/shared-store", RequireCapabilities(jwt, "seller")(g.recordStoreShare))
@@ -216,9 +217,11 @@ func (g partnerGrowth) createLead(w http.ResponseWriter, r *http.Request) {
 	_, err := g.db.ExecContext(r.Context(), `WITH created AS (
         INSERT INTO partner_campaign_leads(role,mobile,business_name,page,utm_source,utm_medium,utm_campaign,utm_content,consented_at)
         VALUES ($2,$12,$13,$4,$8,$9,$10,$11,now())
-        ON CONFLICT(campaign_id,role,mobile) DO NOTHING RETURNING 1
+        ON CONFLICT(campaign_id,role,mobile) DO NOTHING RETURNING id
+    ), queued AS (
+        INSERT INTO partner_campaign_contact_sms(lead_id) SELECT id FROM created WHERE $15
     ) `+insertPartnerEvent+` FROM created WHERE $14 ON CONFLICT DO NOTHING`,
-		append(req.eventArgs("lead_created"), mobile, name, track)...)
+		append(req.eventArgs("lead_created"), mobile, name, track, g.queueSMS)...)
 	if err != nil {
 		writeInternalError(w, err)
 		return

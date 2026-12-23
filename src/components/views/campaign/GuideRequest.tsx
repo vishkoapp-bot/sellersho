@@ -137,7 +137,7 @@ export function GuideRequest({interactive}:{interactive:boolean}) {
         <label className="lead-consent">
           <input id="lead-permission" type="checkbox" required checked={consent} {...fieldStatus('lead-permission')}
             onChange={e=>{setConsent(e.target.checked);setProblem(undefined);}}/>
-          برای پیگیری همین درخواست، اجازهٔ تماس تلفنی به سلرشو می‌دم.
+          برای همین درخواست، اجازهٔ تماس تلفنی و ارسال پیامک تأیید به سلرشو می‌دم.
         </label>
         {problem && <p id="lead-error" role="alert">{problem.text}</p>}
         <button className="partner-cta" type="submit" disabled={busy || cooldown>0}>

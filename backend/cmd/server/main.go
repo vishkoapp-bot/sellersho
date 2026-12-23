@@ -2245,7 +2245,12 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/static-pages", func(w http.ResponseWriter, r *http.Request) { handleT01StaticPages(w, r, db.DB) })
 	mux.HandleFunc("/api/v1/marketing-settings", func(w http.ResponseWriter, r *http.Request) { handleT01MarketingSettings(w, r, db.DB) })
 	registerPartnerCampaignRoutes(mux, jwtService, db.DB)
-	registerPartnerGrowthRoutes(mux, jwtService, db.DB, adGuard)
+	campaignContactPattern := strings.TrimSpace(os.Getenv("IPPANEL_CAMPAIGN_CONTACT_PATTERN_CODE"))
+	campaignContactSMS := smsClient != nil && campaignContactPattern != ""
+	if campaignContactSMS {
+		backgroundWorker.SetCampaignContactSMS(smsClient, campaignContactPattern)
+	}
+	registerPartnerGrowthRoutes(mux, jwtService, db.DB, adGuard, campaignContactSMS)
 	mux.HandleFunc("/api/v1/subscription-plans", func(w http.ResponseWriter, r *http.Request) { handleT01PublicPlans(w, r, db.DB) })
 	mux.HandleFunc("/api/v1/public/return-window-days", func(w http.ResponseWriter, r *http.Request) { handleT01ReturnWindowDays(w, r, db.DB) })
 	mux.HandleFunc("/api/v1/platform/contracts", func(w http.ResponseWriter, r *http.Request) { handleT01PlatformContracts(w, r, db.DB) })

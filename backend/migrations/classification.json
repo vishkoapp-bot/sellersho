@@ -3,14 +3,14 @@
  "generated_by": "scripts/release/build_classification.py (MIG-02 step 1). Regenerate: python3 scripts/release/build_classification.py, then python3 scripts/release/generate_classification_md.py.",
  "repo_commit": "92f9cca",
  "counts": {
-  "EXPAND": 122,
+  "EXPAND": 123,
   "BACKFILL": 55,
   "CONTRACT": 63,
   "DESTRUCTIVE": 1,
-  "total": 241
+  "total": 242
  },
  "verdicts": {
-  "compatible": 217,
+  "compatible": 218,
   "tightening": 20,
   "breaking": 4
  },
@@ -6881,6 +6881,34 @@
    "verdict": "compatible",
    "old_binary_write": "Older binaries preserve the new optional columns and can keep writing existing fields.",
    "notes": "New milestones begin with verified activity. Existing attribution and payment records are preserved.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612220003_campaign_contact_sms.up.sql",
+   "class": "EXPAND",
+   "sha256": "cda896aa362ecb404998a9babd75e70a7d623d42ed2d1992494ded1aa8aac780",
+   "has_down_sql": true,
+   "tables": [
+    "partner_campaign_contact_sms"
+   ],
+   "operations": [
+    "CREATE TABLE: partner_campaign_contact_sms",
+    "CREATE INDEX: pending campaign confirmations"
+   ],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='partner_campaign_contact_sms'",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Previous releases can continue creating leads without writing to the new table.",
+   "notes": "Queues confirmations only for newly consented contacts. Existing leads are not backfilled.",
    "moves_floor": false
   }
  ]

@@ -212,6 +212,7 @@ func TestVariantWorkspaceSellerVisibilityCanonicalPriceAndScope(t *testing.T) {
 		value, expected string
 		code            int
 	}{
+		{"0", "null", 200}, {"1.25", "0", 200}, {"null", "1.25", 200},
 		{"15", "null", 200}, {"16", "null", 409}, {"null", "null", 409}, {"16", "15", 200}, {"16", "15", 200}, {"null", "16", 200},
 	} {
 		if rec := request(owner, http.MethodPut, marginPath, makePayload(tc.value, tc.expected, sku), write); rec.Code != tc.code {

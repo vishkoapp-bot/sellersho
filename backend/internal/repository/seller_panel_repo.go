@@ -380,6 +380,13 @@ func (r *StoreRepository) SaveStoreSettings(ctx context.Context, ownerID, slug s
 	return nil
 }
 
+// DeleteStoreProductOverride restores automatic pricing. The caller checks
+// ownership and the store lock before a reset, just as for a custom margin.
+func (r *StoreRepository) DeleteStoreProductOverride(ctx context.Context, storeID, productID string) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM store_product_overrides WHERE store_id=$1 AND product_id=$2`, storeID, productID)
+	return err
+}
+
 func (r *StoreRepository) SaveOwnedPricing(ctx context.Context, ownerID, slug, kind, target, mode string, value float64) error {
 	store, err := r.OwnedStore(ctx, ownerID, slug)
 	if err != nil {
@@ -388,19 +395,10 @@ func (r *StoreRepository) SaveOwnedPricing(ctx context.Context, ownerID, slug, k
 	if store.IsMarginLockedByAdmin {
 		return ErrStoreForbidden
 	}
-	// A non-positive value deletes the override (the StoreContext
-	// convention: local delete + server save with value <= 0). Deletion
-	// stays lock-gated above. Store margin has no delete: non-positive
-	// store margins keep falling through to the range check below.
-	if value <= 0 {
-		switch kind {
-		case "product":
-			_, err := r.db.ExecContext(ctx, `DELETE FROM store_product_overrides WHERE store_id = $1 AND product_id = $2`, store.ID, target)
-			return err
-		case "niche":
-			_, err := r.db.ExecContext(ctx, `DELETE FROM store_niche_overrides WHERE store_id = $1 AND niche_id = $2`, store.ID, target)
-			return err
-		}
+	// Only the legacy niche endpoint still uses non-positive values to clear.
+	if kind == "niche" && value <= 0 {
+		_, err := r.db.ExecContext(ctx, `DELETE FROM store_niche_overrides WHERE store_id = $1 AND niche_id = $2`, store.ID, target)
+		return err
 	}
 	if _, err := pricing.ParsePercent(value); err != nil {
 		return ErrStoreInput
@@ -426,7 +424,7 @@ func (r *StoreRepository) SaveOwnedPricing(ctx context.Context, ownerID, slug, k
 	if mode == "percent" && kind != "product" && (value < math.Max(0, settings.MinProfitMargin) || value > settings.MaxProfitMargin) {
 		return ErrStoreInput
 	}
-	if mode == "percent" && kind == "product" && value < math.Max(0, settings.MinProfitMargin) {
+	if kind == "product" && value < pricing.MinSellerMargin {
 		return ErrStoreInput
 	}
 	switch kind {

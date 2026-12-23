@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/drup/platform/internal/pricing"
@@ -686,7 +685,7 @@ func (r *PricingRepository) SetStoreVariantOverride(ctx context.Context, o prici
 		if err != nil {
 			return err
 		}
-		floor := math.Max(0, settings.MinProfitMargin)
+		floor := pricing.MinSellerMargin
 		ceiling := settings.MaxProfitMargin
 		if v, ok := settings.ProductMarginCeilings[o.ProductID]; ok {
 			ceiling = v

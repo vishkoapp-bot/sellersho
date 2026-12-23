@@ -109,7 +109,7 @@ export interface StoreState {
   updateStoreActiveProducts: (productIds: string[], requireAvailableIds?: string[]) => Promise<{ ok: boolean; status?: number }>;
   toggleCategoryActiveProducts: (categorySlug: string, enable: boolean) => void;
   updateStoreProductPriceOverride: (productId: string, profitD: number) => void;
-  updateStoreProductPriceOverrideWithMode: (productId: string, profitD: number) => Promise<{ ok: boolean; status?: number }>;
+  updateStoreProductPriceOverrideWithMode: (productId: string, profitD: number | null) => Promise<{ ok: boolean; status?: number }>;
   updateStoreCategoryPriceOverride: (categorySlug: string, marginPercent: number) => void;
   updateStoreNichePriceOverride: (nicheId: string, margin: number) => Promise<{ ok: boolean; status?: number }>;
   updateStoreBuilderConfig: (config: StoreBuilderConfig, publishImmediately?: boolean) => void;
@@ -857,17 +857,17 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
   const updateStoreProductPriceOverride = (productId: string, profitD: number) => {
     if (!currentStore) return;
     const overrides = { ...(currentStore.productPriceOverrides || {}) };
-    if (profitD <= 0) delete overrides[productId];
-    else overrides[productId] = profitD;
+    if (!Number.isFinite(profitD) || profitD < 0) return;
+    overrides[productId] = profitD;
     updateCurrentStoreObject({ ...currentStore, productPriceOverrides: overrides });
   };
 
 
-  const updateStoreProductPriceOverrideWithMode = (productId: string, profitD: number): Promise<{ ok: boolean; status?: number }> => {
-    if (!currentStore) return Promise.resolve({ ok: false });
+  const updateStoreProductPriceOverrideWithMode = (productId: string, profitD: number | null): Promise<{ ok: boolean; status?: number }> => {
+    if (!currentStore || (profitD !== null && (!Number.isFinite(profitD) || profitD < 0))) return Promise.resolve({ ok: false });
     const overrides = { ...(currentStore.productPriceOverrides || {}) };
     const modes = { ...(currentStore.productPriceOverrideModes || {}) };
-    if (profitD <= 0) {
+    if (profitD === null) {
       delete overrides[productId];
       delete modes[productId];
     } else {
@@ -885,7 +885,8 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
       return storeApi.updateStorePricing(currentStore.slug, {
         type: 'product',
         targetId: productId,
-        value: profitD,
+        value: profitD ?? 0,
+        action: profitD === null ? 'clear' : 'set',
         mode: 'percent',
       }).then(() => ({ ok: true })).catch((err: any) => { console.warn('Failed to persist product price override:', err); patchStore(currentStore.id, { productPriceOverrides: prevProductOverrides, productPriceOverrideModes: prevProductOverrideModes }); return { ok: false, status: typeof err?.status === 'number' ? err.status : undefined }; });
     }

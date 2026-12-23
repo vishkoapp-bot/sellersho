@@ -328,7 +328,7 @@ func handleSellerPricingSettings(w http.ResponseWriter, r *http.Request, pricing
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"platformPct":      s.PlatformPct,
 		"centralProfitPct": s.CentralProfitPct,
-		"minProfitMargin":  s.MinProfitMargin,
+		"minProfitMargin":  pricing.MinSellerMargin,
 		"maxProfitMargin":  s.MaxProfitMargin,
 		"defaultMargin":    pricing.DefaultSellerMargin,
 	})
@@ -386,8 +386,15 @@ func handleSellerVariantOverrides(w http.ResponseWriter, r *http.Request, pricin
 			handleSellerWorkspaceMargin(w, r, pricingRepo, storeRepo, claims.UserID)
 			return
 		}
-		var req pricing.StoreVariantOverride
-		if err := decodeMoneyJSON(r.Body, &req); err != nil || req.StoreID == "" || req.ProductID == "" || req.VariantID == "" {
+		// Missing and null must not be interpreted as a zero percent write.
+		var req struct {
+			StoreID   string   `json:"storeId"`
+			ProductID string   `json:"productId"`
+			VariantID string   `json:"variantId"`
+			Value     *float64 `json:"value"`
+			Mode      string   `json:"mode"`
+		}
+		if err := decodeMoneyJSON(r.Body, &req); err != nil || req.Value == nil || req.StoreID == "" || req.ProductID == "" || req.VariantID == "" {
 			http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
 			return
 		}
@@ -395,7 +402,9 @@ func handleSellerVariantOverrides(w http.ResponseWriter, r *http.Request, pricin
 			http.Error(w, `{"error":"Forbidden"}`, http.StatusForbidden)
 			return
 		}
-		if err := pricingRepo.SetStoreVariantOverride(r.Context(), req); err != nil {
+		if err := pricingRepo.SetStoreVariantOverride(r.Context(), pricing.StoreVariantOverride{
+			StoreID: req.StoreID, ProductID: req.ProductID, VariantID: req.VariantID, Value: *req.Value, Mode: req.Mode,
+		}); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}

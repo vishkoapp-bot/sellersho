@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/drup/platform/internal/auth"
+	"github.com/drup/platform/internal/pricing"
 	"github.com/drup/platform/internal/repository"
 	"github.com/drup/platform/internal/testdb"
 	"github.com/google/uuid"
@@ -210,13 +211,20 @@ func TestSellerVariantEffectiveMarginsMatchDropshipperCharge(t *testing.T) {
 	})
 	items := fmt.Sprintf(`[{"productId":%q,"variantId":%q,"quantity":1}]`, product, variant)
 	const destination = `{"province":"Tehran","city":"Tehran","address":"Synthetic DRP-33 address","postalCode":"1111111111"}`
-	const startingPrice = reference * 105 / 100
+	const defaultPrice = reference * 105 / 100
 	for _, tc := range []struct {
 		name        string
+		zero        bool
 		wantPayable int64
 		setup       func(t *testing.T)
 	}{
-		{name: "without discounts", wantPayable: startingPrice},
+		{name: "without discounts", wantPayable: defaultPrice},
+		{name: "explicit zero charges exactly the reference cost", zero: true, wantPayable: reference, setup: func(t *testing.T) {
+			execEffectiveMarginsSQL(t, rp, `INSERT INTO store_variant_overrides (store_id,product_id,variant_id,override_value,mode) VALUES ($1,$2,$3,0,'percent')`, store, product, variant)
+			t.Cleanup(func() {
+				execEffectiveMarginsSQL(t, rp, `DELETE FROM store_variant_overrides WHERE store_id=$1 AND product_id=$2 AND variant_id=$3`, store, product, variant)
+			})
+		}},
 		{name: "widget subtracts two margin points", wantPayable: reference * 103 / 100, setup: func(t *testing.T) {
 			execEffectiveMarginsSQL(t, rp, `UPDATE stores SET seller_deals_widget_config=$2 WHERE id=$1`, store,
 				fmt.Sprintf(`{"productIds":[%q],"discounts":{%q:2},"endsAt":%q}`, product, product, time.Now().Add(time.Hour).Format(time.RFC3339)))
@@ -233,10 +241,14 @@ func TestSellerVariantEffectiveMarginsMatchDropshipperCharge(t *testing.T) {
 			if tc.setup != nil {
 				tc.setup(t)
 			}
+			wantTier, wantMargin, startingPrice := "default", 5.0, int64(defaultPrice)
+			if tc.zero {
+				wantTier, wantMargin, startingPrice = "variant", 0, reference
+			}
 			projection := readEffectiveMargins(t, rp, store, owner)[variant]
 			// The projection always reports the independently calculated
 			// pre-discount starting price, even with a live seller promotion.
-			if projection.ProductID != product || projection.Tier != "default" || projection.Locked || projection.MarginPct != 5 ||
+			if projection.ProductID != product || projection.Tier != wantTier || projection.Locked || projection.MarginPct != wantMargin ||
 				projection.ReferenceCost != reference || projection.FinalPrice != startingPrice {
 				t.Fatalf("projection = %+v, want reference cost %d and final price %d", projection, reference, startingPrice)
 			}
@@ -275,5 +287,91 @@ func TestSellerVariantEffectiveMarginsMatchDropshipperCharge(t *testing.T) {
 				t.Fatalf("checkout snapshot variant %s: price %d discount %d wholesale %d platform fee %d seller margin %d", gotVariant, gotPrice, gotDiscount, gotWholesale, gotFee, gotMargin)
 			}
 		})
+	}
+}
+
+func TestSellerZeroProfitOverrideAndReset(t *testing.T) {
+	rp := variantEffectiveMarginFixture(t)
+	const store, product = "cap-store-3", "cap-product-2"
+	owner, variant := capacityFixtureUUID("cap-seller-3"), capacityFixtureUUID("cap-sku-6")
+	ctx := context.WithValue(context.Background(), userClaimsKey, &auth.UserClaims{
+		UserID: owner, Role: "seller", Capabilities: []string{"seller"},
+	})
+	t.Cleanup(func() {
+		execEffectiveMarginsSQL(t, rp, `DELETE FROM store_product_overrides WHERE store_id=$1 AND product_id=$2`, store, product)
+		execEffectiveMarginsSQL(t, rp, `DELETE FROM store_variant_overrides WHERE store_id=$1 AND variant_id=$2`, store, variant)
+	})
+	settings := httptest.NewRecorder()
+	handleSellerPricingSettings(settings, httptest.NewRequest(http.MethodGet, "/", nil), rp.pricingRepo)
+	var values map[string]float64
+	if json.Unmarshal(settings.Body.Bytes(), &values) != nil || values["minProfitMargin"] != 0 || values["defaultMargin"] != 5 {
+		t.Errorf("seller pricing should allow zero and default to five, got %v", values)
+	}
+	put := func(fields string, want int) {
+		t.Helper()
+		body := `{"type":"product","targetId":"cap-product-2","mode":"percent",` + fields + "}"
+		rec := httptest.NewRecorder()
+		handleStoreOverrides(rec, httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body)), ctx, store, rp.storeRepo)
+		if rec.Code != want {
+			t.Errorf("product %s: got status %d, want %d", fields, rec.Code, want)
+		}
+	}
+	item, err := rp.catalogRepo.GetProductByID(ctx, product)
+	if err != nil || item == nil {
+		t.Fatalf("load fixture product: %v", err)
+	}
+	check := func(want float64, present bool) {
+		t.Helper()
+		saved, err := rp.storeRepo.OwnedStore(ctx, owner, store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, ok := saved.ProductPriceOverrides[product]; ok != present || v != want {
+			t.Errorf("stored percent (%v, %v), want (%v, %v)", v, ok, want, present)
+		}
+		if !present {
+			want = pricing.DefaultSellerMargin
+		}
+		got := pricing.ResolveReferencePricing(*item, *saved, nil, nil)
+		if got.MarginPercent != want || (want == 0 && got.FinalPrice != got.ReferenceCost) {
+			t.Errorf("reloaded product: got %v%%, want %v%%", got.MarginPercent, want)
+		}
+	}
+	put(`"value":1.25`, 200)
+	check(1.25, true)
+	put(`"value":0,"action":"set"`, 200)
+	check(0, true)
+	t.Run("an admin lock prevents a reset as well as a change", func(t *testing.T) {
+		execEffectiveMarginsSQL(t, rp, `UPDATE stores SET is_margin_locked_by_admin=TRUE WHERE id=$1`, store)
+		t.Cleanup(func() {
+			execEffectiveMarginsSQL(t, rp, `UPDATE stores SET is_margin_locked_by_admin=FALSE WHERE id=$1`, store)
+		})
+		put(`"value":0,"action":"clear"`, 403)
+		put(`"value":15,"action":"set"`, 403)
+	})
+	put(`"value":-1`, 400)
+	put(`"value":36`, 400)
+	put(`"action":"set"`, 400)
+	check(0, true)
+	put(`"value":0,"action":"clear"`, 200)
+	check(0, false)
+	put(`"value":10`, 200)
+	put(`"value":0`, 200) // older browsers cleared the override with zero
+	check(0, false)
+
+	for _, tc := range []struct {
+		value string
+		code  int
+	}{{"1.25", 200}, {"0", 200}, {"-1", 400}, {"36", 400}, {"null", 400}} {
+		body := fmt.Sprintf(`{"storeId":%q,"productId":%q,"variantId":%q,"mode":"percent","value":%s}`, store, product, variant, tc.value)
+		rec := httptest.NewRecorder()
+		handleSellerVariantOverrides(rec, httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body)).WithContext(ctx), rp.pricingRepo, rp.storeRepo)
+		if rec.Code != tc.code {
+			t.Errorf("variant %s: status %d, want %d", tc.value, rec.Code, tc.code)
+		}
+	}
+	got := readEffectiveMargins(t, rp, store, owner)[variant]
+	if got.MarginPct != 0 || got.Tier != "variant" || got.ReferenceCost < 1 || got.ReferenceCost != got.FinalPrice {
+		t.Errorf("zero variant price not preserved: %+v", got)
 	}
 }

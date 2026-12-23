@@ -16,7 +16,7 @@ export const SellerPricingTab: React.FC<{ onOpenCatalog?: () => void }> = ({ onO
   // Trial calculator (never saved; own local inputs only).
   const [baseCost, setBaseCost] = useState('1000000');
   const maxProfit = platformSettings.maxProfitMargin ?? 35;
-  const minProfit = Math.max(0, platformSettings.minProfitMargin ?? 5);
+  const minProfit = 0;
   const [profitInput, setProfitInput] = useState(() => String(automaticSellerMargin(maxProfit)));
 
   const numBase = Number(baseCost) || 0;
@@ -55,7 +55,7 @@ export const SellerPricingTab: React.FC<{ onOpenCatalog?: () => void }> = ({ onO
               </div>
               <div className="space-y-1.5">
                 <label htmlFor={profitId} className="block text-sm font-bold text-slate-800">درصد سود</label>
-                <input id={profitId} type="number" inputMode="decimal" dir="ltr" value={profitInput}
+                <input id={profitId} type="number" inputMode="decimal" dir="ltr" min={minProfit} max={maxProfit} step="any" value={profitInput}
                   onChange={event => setProfitInput(event.target.value)} placeholder="۵"
                   className="min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-end text-sm font-bold tabular-nums text-slate-900 focus-visible:ring-2 focus-visible:ring-brand" />
               </div>

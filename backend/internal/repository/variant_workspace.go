@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"math"
 
 	"github.com/drup/platform/internal/domain"
 	"github.com/drup/platform/internal/pricing"
@@ -138,7 +137,7 @@ func (r *PricingRepository) SetWorkspaceVariantMargin(ctx context.Context, store
 		return ErrVariantWorkspaceConflict
 	}
 	if desired != nil {
-		if _, err := pricing.ParsePercent(*desired); err != nil || *desired < math.Max(0, settings.MinProfitMargin) ||
+		if _, err := pricing.ParsePercent(*desired); err != nil || *desired < pricing.MinSellerMargin ||
 			*desired > pricing.EffectiveMarginCeiling(override.ProductID, settings) {
 			return ErrVariantWorkspaceConflict
 		}

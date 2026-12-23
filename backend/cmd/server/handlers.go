@@ -1730,23 +1730,33 @@ func handleStoreOverrides(w http.ResponseWriter, r *http.Request, ctx context.Co
 	}
 
 	var req struct {
-		Type                string  `json:"type"` // "product" | "niche" | "store_margin"
-		TargetID            string  `json:"targetId"`
-		Value               float64 `json:"value"`
-		Mode                string  `json:"mode"` // "percent" only; fixed is rejected for product/niche sets
-		ProfitMarginPercent float64 `json:"profitMarginPercent"`
+		Type                string   `json:"type"` // "product" | "niche" | "store_margin"
+		TargetID            string   `json:"targetId"`
+		Value               *float64 `json:"value"`
+		Action              string   `json:"action"`
+		Mode                string   `json:"mode"` // "percent" only; fixed is rejected for product/niche sets
+		ProfitMarginPercent float64  `json:"profitMarginPercent"`
 	}
 
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeMoneyJSON(r.Body, &req); err != nil {
 		http.Error(w, `{"error":"Invalid payload"}`, http.StatusBadRequest)
 		return
 	}
 
-	// Percent-only: product/niche sets must carry mode "percent" (empty
-	// means percent). Deletes (value <= 0) ignore mode. This covers the
-	// admin direct-setter path; the seller path is double-covered by
-	// SaveOwnedPricing. Fixed values are rejected, never stored.
-	if (req.Type == "product" || req.Type == "niche") && req.Value > 0 {
+	// Legacy seller clients used value=0 to clear a product. Explicit
+	// actions let new clients distinguish a zero percent margin from reset.
+	isAdmin := claims.HasCapability("admin")
+	value := 0.0
+	if req.Value != nil {
+		value = *req.Value
+	}
+	if req.Action != "" && (req.Type != "product" || (req.Action != "set" && req.Action != "clear")) ||
+		req.Type == "product" && (req.Value == nil || value < 0 || (req.Action == "clear" && value != 0)) {
+		http.Error(w, `{"error":"Invalid pricing action or value"}`, http.StatusBadRequest)
+		return
+	}
+	clearProduct := req.Type == "product" && (req.Action == "clear" || (!isAdmin && req.Action == "" && value == 0))
+	if (req.Type == "product" && !clearProduct) || (req.Type == "niche" && value > 0) {
 		if req.Mode == "" {
 			req.Mode = "percent"
 		} else if req.Mode != "percent" {
@@ -1761,8 +1771,13 @@ func handleStoreOverrides(w http.ResponseWriter, r *http.Request, ctx context.Co
 	// direct setters performed no validation at all. Admin-capability
 	// callers keep the direct setters: setting a margin as the platform
 	// is a platform action, like an admin_set lock.
-	isAdmin := claims.HasCapability("admin")
 	savePricing := func(kind, target, mode string, value float64) error {
+		if clearProduct {
+			if !isAdmin && (store.OwnerType != "dropshipper" || store.IsMarginLockedByAdmin) {
+				return repository.ErrStoreForbidden
+			}
+			return storeRepo.DeleteStoreProductOverride(ctx, store.ID, target)
+		}
 		if isAdmin {
 			switch kind {
 			case "store_margin":
@@ -1786,7 +1801,7 @@ func handleStoreOverrides(w http.ResponseWriter, r *http.Request, ctx context.Co
 		}
 	}
 	if req.Type == "store_margin" || (req.ProfitMarginPercent > 0 && req.Type == "") {
-		margin := req.Value
+		margin := value
 		if req.ProfitMarginPercent > 0 {
 			margin = req.ProfitMarginPercent
 		}
@@ -1795,12 +1810,12 @@ func handleStoreOverrides(w http.ResponseWriter, r *http.Request, ctx context.Co
 			return
 		}
 	} else if req.Type == "product" {
-		if err := savePricing("product", req.TargetID, req.Mode, req.Value); err != nil {
+		if err := savePricing("product", req.TargetID, req.Mode, value); err != nil {
 			writePricingErr(err)
 			return
 		}
 	} else if req.Type == "niche" {
-		if err := savePricing("niche", req.TargetID, req.Mode, req.Value); err != nil {
+		if err := savePricing("niche", req.TargetID, req.Mode, value); err != nil {
 			writePricingErr(err)
 			return
 		}

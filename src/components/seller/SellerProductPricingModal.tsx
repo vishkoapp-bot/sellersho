@@ -25,23 +25,41 @@ interface Props {
   effectiveMargins?: ReadonlyMap<string, SellerVariantEffectiveMargin>;
 }
 
-function MarginChoices({ value, min, max, choose }: {
+function MarginChoices({ value, min, max, label, choose }: {
   value: string;
   min: number;
   max: number;
+  label: string;
   choose: (value: string) => void;
 }) {
   const format = (n: number) => n.toLocaleString('fa-IR');
-  const amounts = [10, 20, 30].filter(pct => pct >= min && pct < max);
-  return <div role="group" aria-label="انتخاب سریع درصد سود" className="flex flex-wrap gap-1">
-    {[...amounts.map(String), ''].map(pct => (
-      <button key={pct} type="button" onClick={() => choose(pct)}
-        aria-label={pct ? `انتخاب سود ${format(Number(pct))} درصد` : 'سود خودکار'}
-        aria-pressed={pct === value}
-        className="min-h-11 grow rounded-xl border border-slate-200 px-2 text-xs font-bold text-slate-700 aria-pressed:border-brand-deep aria-pressed:bg-brand-deep aria-pressed:text-white focus-visible:ring-2 focus-visible:ring-brand">
-        {pct ? format(Number(pct)) + '٪' : 'خودکار ' + format(automaticSellerMargin(max)) + '٪'}
-      </button>
-    ))}
+  const automatic = automaticSellerMargin(max);
+  const amounts = [0, 10, 20, 30].filter(pct => pct >= min && pct <= max);
+  const percent = value === '' ? automatic : Math.max(min, Math.min(max, Number(value)));
+  const percentLabel = format(percent) + '٪';
+  return <div className="space-y-1">
+    <div role="group" aria-label="انتخاب سریع درصد سود" className="flex flex-wrap gap-1">
+      {[...amounts.map(String), ''].map(pct => (
+        <button key={pct} type="button" onClick={() => choose(pct)}
+          aria-label={pct ? `انتخاب سود ${format(Number(pct))} درصد` : 'سود خودکار'}
+          aria-pressed={pct === value}
+          className="min-h-11 min-w-10 grow rounded-xl border border-slate-200 px-1.5 text-xs font-bold text-slate-700 aria-pressed:border-brand-deep aria-pressed:bg-brand-deep aria-pressed:text-white focus-visible:ring-2 focus-visible:ring-brand">
+          {pct ? format(Number(pct)) + '٪' : 'خودکار ' + format(automatic) + '٪'}
+        </button>
+      ))}
+    </div>
+    <div>
+      <input type="range" dir="rtl" min={min} max={max} value={percent}
+        step={Number.isInteger(max) && Number.isInteger(percent) ? 1 : 0.01}
+        disabled={max <= min} aria-label={label} aria-valuetext={percentLabel}
+        onChange={event => choose(event.currentTarget.value)}
+        className="block h-11 w-full cursor-pointer rounded-xl accent-brand-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-deep" />
+      <div aria-hidden="true" className="-mt-1 flex justify-between text-xs tabular-nums text-slate-600">
+        <span>{format(min)}٪</span>
+        <span className="font-bold text-brand-deep">{value === '' ? 'خودکار ' + percentLabel : percent === 0 ? 'بدون سود' : 'سود ' + percentLabel}</span>
+        <span>{format(max)}٪</span>
+      </div>
+    </div>
   </div>;
 }
 
@@ -155,9 +173,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
 
   const numVal = Number(profitVal);
 
-  // Requirement 1: Negative profit rejection (percent-only floor from
-  // platform settings; the server enforces the same range on save).
-  const minAllowed = Math.max(0, platformSettings.minProfitMargin ?? 5);
+  const minAllowed = 0;
   // ISO-C margin model: global ceiling from platform settings (a
   // per-product ceiling, when set by the platform, is enforced
   // server-side and surfaced by the save error path).
@@ -218,9 +234,9 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
         error('برای اعمال گروهی روی نیچ، ابتدا درصد سود را وارد کن.');
         return;
       }
-      // Saving zero removes an existing custom percentage.
+      // Only a blank draft resets a saved margin. Zero is a valid override.
       if (existingOverride !== undefined) {
-        const res = await updateStoreProductPriceOverrideWithMode(product.id, 0);
+        const res = await updateStoreProductPriceOverrideWithMode(product.id, null);
         if (!res.ok) {
           error(saveErrorText(res.status));
           return;
@@ -241,7 +257,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
       return;
     }
 
-    if (applyToNiche && productNiche) {
+    if (applyToNiche && productNiche && numVal > 0) {
       setShowNicheConfirmModal(true);
       return;
     }
@@ -253,27 +269,19 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
       error(saveErrorText(res.status));
       return;
     }
-    if (numVal <= 0) {
-      success(`سود سفارشی کالای «${product.title}» حذف شد؛ از این پس سود خودکار ${toPersianDigits(automatic)}٪ اعمال می‌شود.`);
-    } else {
-      success(`سود ${toPersianDigits(numVal)}٪ برای کالای «${product.title}» ذخیره شد؛ قیمت ویترین با همین درصد محاسبه می‌شود.`);
-    }
+    success(`سود ${toPersianDigits(numVal)}٪ برای «${product.title}» ذخیره شد.`);
     onClose();
   };
 
   const handleConfirmNicheBulkApply = async () => {
-    if (!productNiche || isLocked || !isProfitValid) return;
+    if (!productNiche || isLocked || !isProfitValid || numVal <= 0) return;
     const resNiche = await updateStoreNichePriceOverride(productNiche.id, numVal);
     const resProduct = await updateStoreProductPriceOverrideWithMode(product.id, numVal);
     if (!resNiche.ok || !resProduct.ok) {
       error(saveErrorText((!resNiche.ok ? resNiche.status : resProduct.status)));
       return;
     }
-    success(
-      numVal <= 0
-        ? `نرخ سود نیچ «${productNiche.title}» حذف شد؛ از این پس سود جداگانه هر کالا — یا سود خودکار — اعمال می‌شود.`
-        : `نرخ سود نیچ «${productNiche.title}» ذخیره شد؛ روی کالاهایی که سود جداگانه دارند اثری ندارد.`
-    );
+    success(`نرخ سود نیچ «${productNiche.title}» ذخیره شد.`);
     setShowNicheConfirmModal(false);
     onClose();
   };
@@ -304,7 +312,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
 
   const invalidVariant = (id: string) => {
     const raw = variantInputs[id];
-    if (!raw || Number(raw) === 0 || effectiveMargins?.get(id)?.locked) return false;
+    if (!raw || effectiveMargins?.get(id)?.locked) return false;
     const value = Number(raw);
     try { parsePercent(value); } catch { return true; }
     return value < minAllowed || value > effectiveCeiling;
@@ -324,7 +332,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
       const saved = variantSaved[v.id];
       if ((raw ?? '') === (saved ?? '')) continue;
       try {
-        if (raw === undefined || raw === '' || Number(raw) === 0) {
+        if (raw === undefined || raw === '') {
           if (saved !== undefined) {
             await storeApi.deleteSellerVariantOverride(currentStore.id, product.id, v.id);
             delete nextSaved[v.id];
@@ -392,7 +400,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
     const resolved = effectiveMargins?.get(variant.id);
     const draft = variantInputs[variant.id];
     const typed = Number(draft);
-    const draftMargin = Number.isFinite(typed) && typed > 0 ? Math.min(typed, effectiveCeiling) : automatic;
+    const draftMargin = draft !== '' && Number.isFinite(typed) && typed >= 0 ? Math.min(typed, effectiveCeiling) : automatic;
     const margin = resolved && (resolved.locked || draft === undefined) ? resolved.marginPct : draftMargin;
     const baseCost = resolved?.referenceCost;
     if (baseCost == null) return { ...sellerVariantPreview(pricingProduct, variant, platformPct, margin), margin };
@@ -458,6 +466,8 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                       <input
                         type="number"
                         inputMode="decimal"
+                        min={minAllowed}
+                        max={effectiveCeiling}
                         step="any"
                         disabled={lockedMargin || variantSaving}
                         value={lockedMargin ? String(preview.margin) : typed}
@@ -472,6 +482,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                     {lockedMargin
                       ? <p className="text-xs leading-6 text-slate-600">درصد سود این تنوع را مدیر تعیین کرده است.</p>
                       : !variantSaving && <MarginChoices value={typed} min={minAllowed} max={effectiveCeiling}
+                          label={`تنظیم درصد سود تنوع ${v.variantName || v.name}`}
                           choose={value => setVariantInputs(previous => ({ ...previous, [v.id]: value }))} />}
                     {!isCentralStore && !isMockMode() && (variantSettingsReady ? (
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-1.5 text-xs text-slate-700">
@@ -546,19 +557,20 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                 inputMode="decimal"
                 step="any"
                 min={minAllowed}
+                max={maxAllowed}
                 disabled={isLocked || plainSaving}
                 value={profitVal}
-                onChange={(e) => { setProfitVal(e.target.value); if (!e.target.value) setApplyToNiche(false); }}
+                onChange={(e) => { setProfitVal(e.target.value); if (!Number(e.target.value)) setApplyToNiche(false); }}
                 placeholder={toPersianDigits(automatic)}
                 className="min-h-11 min-w-0 flex-1 bg-transparent font-bold tabular-nums text-slate-800 focus:outline-hidden"
               />
               <span aria-hidden="true" className="shrink-0 font-bold text-slate-600">٪</span>
             </div>
 
-            {!isLocked && !plainSaving && <MarginChoices value={profitVal} min={minAllowed} max={maxAllowed}
-              choose={value => { setProfitVal(value); if (!value) setApplyToNiche(false); }} />}
+            {!isLocked && !plainSaving && <MarginChoices value={profitVal} min={minAllowed} max={maxAllowed} label="تنظیم درصد سود کالا"
+              choose={value => { setProfitVal(value); if (!Number(value)) setApplyToNiche(false); }} />}
             {previewValid && <p id="seller-product-margin-range" className="text-xs leading-6 text-slate-600">
-              {profitVal === '' ? 'اگر درصدی وارد نکنی، سود خودکار اعمال می‌شود.' : `درصد دلخواهت را ${rangeText} وارد کن.`}
+              {profitVal === '' ? 'برای تعیین سود دلخواه، نوار را جابه‌جا کن یا عدد وارد کن.' : numVal === 0 ? 'قیمت فروش برابر قیمت خرید است.' : 'برای برگشت به سود پیش‌فرض، «خودکار» را بزن.'}
             </p>}
             {/* Requirement 1: Real-time validation warning */}
             {!isProfitValid && profitVal !== '' && (
@@ -630,7 +642,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
             </span>
             <input
               type="checkbox"
-              disabled={isLocked || plainSaving || !isProfitValid}
+              disabled={isLocked || plainSaving || !isProfitValid || numVal === 0}
               checked={applyToNiche}
               onChange={(e) => setApplyToNiche(e.target.checked)}
               className="size-4 shrink-0 accent-brand-deep"
@@ -639,7 +651,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
 
           </>)}
 
-          <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+          <div className="sticky -bottom-4 z-10 -mb-4 flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-white py-3 sm:-bottom-5 sm:-mb-5">
             <button type="button" onClick={onClose} disabled={variantSaving || plainSaving} className={secondaryAction}>
               {showPlainPricing ? 'انصراف' : 'بستن'}
             </button>

@@ -26,6 +26,7 @@ export interface RegisterStorePayload {
 
 export interface StorePricingPayload {
   type?: 'product' | 'niche' | 'store_margin';
+  action?: 'set' | 'clear';
   targetId?: string;
   value?: number;
   mode?: 'percent';

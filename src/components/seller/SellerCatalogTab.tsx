@@ -196,6 +196,7 @@ export const SellerCatalogTab: React.FC<{
   const catalogNav = useRef<HTMLDivElement>(null);
   const topicSettings = useRef<HTMLDivElement>(null);
   const savedHeading = useRef<HTMLHeadingElement>(null);
+  const [lastPriced, setLastPriced] = useState<{ storeId: string; productId: string }>();
   const [pricingProduct, setPricingProduct] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -688,6 +689,7 @@ export const SellerCatalogTab: React.FC<{
   }, [storeId, marginRefresh, walkRetry]);
 
   const renderRow = (product: Product) => {
+    const isRecent = lastPriced?.storeId === storeId && lastPriced?.productId === product.id;
     const isPending = pendingProductIds.includes(product.id);
     const isSaved = savedProductIds.includes(product.id);
     const isNew = isPending && !isSaved;
@@ -739,7 +741,9 @@ export const SellerCatalogTab: React.FC<{
     return (
       <div
         key={product.id}
-        className={`flex flex-wrap items-center gap-3 rounded-2xl border p-3 transition-colors sm:p-4 ${isPending ? 'border-brand-border' : 'border-slate-200'} ${isRemoved ? 'bg-amber-50/50' : 'bg-white hover:border-brand-border'}`}
+        data-last-priced={isRecent || undefined}
+        aria-current={isRecent ? 'true' : undefined}
+        className={`flex flex-wrap items-center gap-3 rounded-2xl border p-3 transition-colors sm:p-4 ${isRecent ? 'border-brand-deep ring-1 ring-brand-deep' : isPending ? 'border-brand-border' : 'border-slate-200'} ${isRemoved ? 'bg-amber-50/50' : isRecent ? 'bg-emerald-50' : 'bg-white hover:border-brand-border'}`}
       >
         <div className="flex min-w-0 grow basis-full items-start gap-3 sm:basis-64">
           <img
@@ -749,6 +753,10 @@ export const SellerCatalogTab: React.FC<{
             className="product-media-surface size-12 shrink-0 rounded-xl border border-slate-100 object-contain p-1 sm:size-14"
           />
           <div className="min-w-0">
+            {isRecent && <span className="mb-1 flex items-center gap-1.5 text-xs font-bold text-brand-deep">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-700" />
+              آخرین کالای بررسی‌شده
+            </span>}
             <h4 className="mb-1 break-words text-sm font-extrabold leading-6 text-[#261b41]">
               {product.title}
             </h4>
@@ -1153,6 +1161,7 @@ export const SellerCatalogTab: React.FC<{
         effectiveMargins={pricingProduct ? effectiveByProduct?.get(pricingProduct.id) : undefined}
         hasVariants={!!(pricingProduct && costPresence[pricingProduct.id]?.hasVariants)}
         onClose={() => {
+          if (pricingProduct) setLastPriced({ storeId, productId: pricingProduct.id });
           setPricingProduct(null);
           setMarginRefresh((n) => n + 1);
         }}

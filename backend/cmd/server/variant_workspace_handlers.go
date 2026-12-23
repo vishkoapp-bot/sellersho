@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"math"
 	"net/http"
 	"time"
 
@@ -78,7 +77,7 @@ func buildSellerWorkspaceProduct(p domain.Product, variants []domain.ProductVari
 		row := sellerWorkspaceVariant{
 			ID: variant.ID, Name: catalogpricing.DisplayVariantName(p, variant, len(variants)), SPNC: variant.Spnc,
 			Visible: !hidden[variant.ID], Active: p.IsActive && variant.IsActive,
-			MinimumMargin: math.Max(0, settings.MinProfitMargin), MaximumMargin: pricing.EffectiveMarginCeiling(p.ID, settings),
+			MinimumMargin: pricing.MinSellerMargin, MaximumMargin: pricing.EffectiveMarginCeiling(p.ID, settings),
 		}
 		var override *pricing.StoreVariantOverride
 		if saved, ok := overrides[p.ID+"/"+variant.ID]; ok {

@@ -123,6 +123,7 @@ test('admin-locked variant displays the endpoint margin even with a conflicting 
     assert.match(await rowText(page, rowTitle), /۱۱۸٬۰۰۰/);
     await openModal(page);
     assert.match(await page.$eval(selector, input => input.parentElement?.parentElement?.textContent ?? ''), /۱۱۸٬۰۰۰/);
+    assert.equal(await page.$('dialog[open] input[type="range"]'), null);
   }));
 
 for (const scenario of ['failure', 'missing']) {
@@ -231,7 +232,7 @@ test('the pricing tab saves a product preset once and leaves the calculator inde
     await page.$eval('dialog button[type=submit]', button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
     await page.waitForSelector('dialog[open]', { hidden: true, timeout: 5000 });
     assert.deepEqual(await page.evaluate(() => (window as any).priceWrites), [
-      { type: 'product', targetId: 'batch8-product-1', value: 20, mode: 'percent' },
+      { type: 'product', targetId: 'batch8-product-1', value: 20, action: 'set', mode: 'percent' },
     ]);
     assert.match(await rowText(page, plainTitle), /۱۲۰٬۰۰۰/);
   }));
@@ -257,4 +258,100 @@ test('a seller sees five percent by default for a plain product and when clearin
     await page.waitForSelector('#seller-product-margin', { visible: true });
     await page.click('dialog button[aria-label="سود خودکار"]');
     assert.match(await page.$eval('dialog [aria-live="polite"]', node => node.textContent ?? ''), /۱۰۵٬۰۰۰/);
+  }));
+
+const slider = 'dialog[open] input[type="range"]';
+const plainAction = `button[aria-label="تنظیم سود ${plainTitle}"]`;
+const recentRow = '[data-last-priced="true"]';
+
+test('zero profit is saved as a product override and auto restores five percent', () =>
+  visit('/?panel=seller&tab=pricing&seller&drp33=override', 390, async page => {
+    await page.waitForSelector(plainAction, { visible: true });
+    await page.evaluate(() => {
+      const original = window.fetch;
+      (window as any).priceWrites = [];
+      window.fetch = async (input, init) => {
+        if (String(input).endsWith('/stores/batch-eight-store/pricing') && init?.method === 'PUT') {
+          (window as any).priceWrites.push(JSON.parse(String(init.body)));
+          return Response.json({ success: true });
+        }
+        return original(input, init);
+      };
+    });
+    await page.click(plainAction);
+    await page.waitForSelector(slider, { visible: true, timeout: 4000 });
+    await fillInput(page, '#seller-product-margin', '-1');
+    assert.ok(await page.$('dialog button[type=submit]:disabled'));
+    await page.click('dialog button[aria-label="انتخاب سود ۲۰ درصد"]');
+    assert.equal(await page.$eval(slider, el => (el as HTMLInputElement).value), '20');
+    await fillInput(page, '#seller-product-margin', '2.75');
+    assert.equal(await page.$eval(slider, el => (el as HTMLInputElement).value), '2.75');
+    await page.focus(slider);
+    await page.keyboard.press('Home');
+    assert.equal(await page.$eval('#seller-product-margin', el => (el as HTMLInputElement).value), '0');
+    assert.match(await page.$eval('dialog [aria-live="polite"]', el => el.textContent ?? ''), /۱۰۰٬۰۰۰.*۰ تومان.*۰٪/s);
+    await page.click('dialog button[type=submit]');
+    await page.waitForSelector('dialog[open]', { hidden: true, timeout: 5000 });
+    assert.match(await rowText(page, plainTitle), /\(۰٪\)/);
+    assert.ok(await page.$(recentRow + ' ' + plainAction));
+    await page.click(plainAction);
+    await page.waitForSelector(slider);
+    assert.equal(await page.$eval(slider, el => (el as HTMLInputElement).value), '0');
+    await page.click('dialog button[aria-label="سود خودکار"]');
+    assert.equal(await page.$eval(slider, el => (el as HTMLInputElement).value), '5');
+    await page.click('dialog button[type=submit]');
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    assert.match(await rowText(page, plainTitle), /\(۵٪\)/);
+    assert.deepEqual(await page.evaluate(() => (window as any).priceWrites.map(({ value, action }: any) => [value, action])), [[0, 'set'], [0, 'clear']]);
+  }));
+
+test('zero variant margin persists independently of automatic pricing and respects the product ceiling', () =>
+  withCatalog('ceiling', async page => {
+    await openModal(page);
+    await page.waitForSelector(slider, { visible: true, timeout: 3000 });
+    const track = await page.$eval(slider, el => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y + r.height / 2, width: r.width };
+    });
+    await page.mouse.move(track.x + track.width * 0.8, track.y);
+    await page.mouse.down();
+    await page.mouse.move(track.x + track.width * 0.28, track.y, { steps: 8 });
+    await page.mouse.up();
+    const drag = await page.$eval(selector, el => Number((el as HTMLInputElement).value));
+    assert.ok(drag > 10 && drag < 25);
+    await page.focus(slider);
+    await page.keyboard.press('End');
+    assert.equal(await page.$eval(selector, el => (el as HTMLInputElement).value), '25');
+    await fillInput(page, selector, '0');
+    assert.match(await page.$eval(selector, el => el.parentElement?.parentElement?.textContent ?? ''), /۱۰۰٬۰۰۰ تومان/);
+    await clickText(page, 'ذخیره تنظیمات تنوع‌ها');
+    await waitText(page, 'تنظیمات تنوع‌ها ذخیره شد.');
+    await clickText(page, 'بستن');
+    await waitRow(page, '۰٪');
+    assert.match(await rowText(page, rowTitle), /\(۰٪\)/);
+    await openModal(page);
+    await page.waitForFunction(query => document.querySelector<HTMLInputElement>(query)?.value === '0', {}, selector);
+    await page.click('dialog button[aria-label="سود خودکار"]');
+    await clickText(page, 'ذخیره تنظیمات تنوع‌ها');
+    await page.waitForFunction(() => (window as any).batch8Fixture.variantOverrideClears === 1);
+    await clickText(page, 'بستن');
+    await waitRow(page, '۵٪');
+  }));
+
+test('closing a price dialog marks only the last viewed product without toggling its showcase switch', () =>
+  withCatalog('override', async page => {
+    const switches = () => page.$$eval('[role="switch"]', nodes => nodes.map(n => n.getAttribute('aria-checked')));
+    const before = await switches();
+    assert.equal(await page.$(recentRow), null);
+    await openModal(page);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    assert.ok(await page.$(recentRow + ' [title="تنظیم سود این کالا"]'));
+    await page.click(plainAction);
+    await page.waitForSelector('#seller-product-margin');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    assert.equal((await page.$$(recentRow)).length, 1);
+    assert.ok(await page.$(recentRow + ' ' + plainAction));
+    assert.deepEqual(await switches(), before);
   }));

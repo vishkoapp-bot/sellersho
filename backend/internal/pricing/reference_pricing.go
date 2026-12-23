@@ -169,6 +169,9 @@ func ResolvePlatformPct(productID, categorySlug string, settings *PlatformPricin
 	return settings.PlatformPct, "global"
 }
 
+// MinSellerMargin permits selling at the reference price, including the platform fee.
+const MinSellerMargin = 0.0
+
 // DefaultSellerMargin is the automatic markup on the reference cost for
 // dropshipper products and variants. Seller overrides keep their full range.
 const DefaultSellerMargin = 5.0

@@ -8,7 +8,7 @@ import {
 test('the campaign uses the approved A copy with no randomized exposure', () => {
   assert.equal(campaignVariant, 'A');
   assert.deepEqual(Object.keys(heroVariants), ['A', 'B', 'C', 'D']);
-  assert.equal(heroVariants.A.join(' '), 'بدون خرید محصول، فروشگاه اینترنتی خودت رو بساز');
+  assert.equal(heroVariants.A.join(' '), 'فروش آنلاین، بدون خرید کالا');
 });
 
 test('the sample accepts localized whole toman values and uses the same price rounding as checkout', () => {

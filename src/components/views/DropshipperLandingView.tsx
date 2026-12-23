@@ -60,9 +60,8 @@ export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
     min={platformSettings.minProfitMargin} max={platformSettings.maxProfitMargin} plans={
         <section id="plans" className="partner-wrap campaign-band" tabIndex={-1} aria-labelledby="seller-plans-title">
           <h2 id="seller-plans-title">ساخت رایگان فروشگاه</h2>
-          <p className="mt-2">اولین ویترینت رو با طرح پایهٔ رایگان بساز.</p>
           {!offer && <div role="status" aria-label="دریافت ظرفیت طرح پایه" className="mt-3 h-6 max-w-sm motion-safe:animate-pulse rounded bg-[var(--shop-soft)]" />}
-          {offer && offer.quota !== null && offer.quota > 0 && <p>در طرح پایه می‌توانی تا {toPersianDigits(offer.quota)} کالا در ویترین بگذاری.</p>}
+          {offer && offer.quota !== null && offer.quota > 0 && <p>تا {toPersianDigits(offer.quota)} کالا در اولین فروشگاهت عرضه کن.</p>}
           {offer?.incomplete && <div role="status" className="mt-2 flex flex-wrap items-center gap-3 text-sm">
             {showPaidSellerPlans ? 'جزئیات طرح‌ها کامل دریافت نشد.' : 'ظرفیت طرح پایه دریافت نشد.'}{' '}
             <button type="button" className="partner-link" onClick={() => { if (showPaidSellerPlans) setRequestedDetails(true); retry(); }}>تلاش دوباره</button>

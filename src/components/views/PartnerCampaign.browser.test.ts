@@ -36,7 +36,7 @@ test('a campaign home visit keeps the root URL, shows both CTAs, and skips the s
     await page.waitForSelector('main h1', { visible: true, timeout: 6000 });
     assert.equal(new URL(page.url()).pathname, '/');
     assert.deepEqual(await page.$$eval('.partner-actions a', links => links.map(link => link.getAttribute('href'))),
-      ['/become-seller?utm_source=launch#start', '#partner-choose']);
+      ['/become-seller?utm_source=launch#start', '/become-supplier?utm_source=launch']);
     assert.equal(await page.$eval('.partner-copy .supplier-intro-link', link => link.getAttribute('href')),
       '/become-supplier?utm_source=launch');
     await page.waitForSelector('.partner-header a.partner-shop[href="/?shop=1"]');
@@ -58,9 +58,9 @@ async function checkCampaignHero(page: Page) {
   await page.waitForSelector('.seller-journey-play:enabled', { visible: true });
   const title = await page.$eval('.partner-hero h1', el => (el.textContent || '').replace(/\s+/g,' ').trim());
   if (new URL(page.url()).pathname === '/become-seller') assert.match(title, /فروشگاه/);
-  else assert.equal(title, 'بدون خرید محصول، فروشگاه اینترنتی خودت رو بساز');
+  else assert.equal(title, 'فروش آنلاین، بدون خرید کالا');
   assert.doesNotMatch(await page.$eval('.partner-hero', el => el.textContent!), /عمده‌فروش|خرید سنتی/);
-  assert.equal(await page.$$eval('#comparison tbody tr', rows => rows.length), 8);
+  assert.equal(await page.$$eval('#comparison tbody tr', rows => rows.length), 6);
   assert.equal(await page.$$eval('.partner-hero .seller-journey-stage', nodes => nodes.length), 1);
 }
 
@@ -150,9 +150,9 @@ for (const member of [false, true]) {
       await page.waitForSelector(member ? '.partner-actions [href="/seller"]' : '.partner-actions [href="/become-seller#start"]');
       const actions = await page.$$eval('.partner-actions a', links => links.map(link => link.getAttribute('href')));
       await checkCampaignHero(page);
-      assert.deepEqual(actions, member ? ['/seller', '#partner-choose'] : ['/become-seller#start', '#partner-choose']);
+      assert.deepEqual(actions, member ? ['/seller', '/become-supplier'] : ['/become-seller#start', '/become-supplier']);
       await page.waitForSelector('#guide-seller', { visible: true });
-      assert.equal(await page.$eval('.partner-guide .supplier-intro-link', link => link.getAttribute('href')), '/become-supplier');
+      assert.equal(await page.$eval('#supply .supplier-intro-link', link => link.getAttribute('href')), '/become-supplier');
       assert.equal(await page.$('#guide-supplier'), null);
       await checkLayout(page, member ? 'member' : 'visitor');
     }));

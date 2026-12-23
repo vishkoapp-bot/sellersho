@@ -100,7 +100,7 @@ test('social previews describe each recruitment path and never rewrite the neutr
     assert.ok(!body.includes('name="companyName"'), 'no static registration form or stale contract');
     if (path === 'join') {
       assert.match(body, /id="root" data-partner-join/);
-      assert.ok(body.includes('بدون خرید محصول،'));
+      assert.ok(body.includes('بدون خرید کالا'));
       assert.ok(body.includes('href="/become-seller#start"'));
       assert.ok(body.includes('href="/become-supplier"'));
     } else {

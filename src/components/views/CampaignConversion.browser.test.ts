@@ -106,7 +106,7 @@ for (const flag of ['supplier-contract-invalid','supplier-contract-unavailable']
 test('mobile landing keeps comparison, example pricing and secondary questions available on demand', () =>
   visit('/join?launch=paged-products',360,async page=>{
     await page.waitForSelector('#guide-request fieldset:enabled');
-    assert.equal(await page.$$eval('.partner-questions details:not([hidden])', rows=>rows.length),5);
+    assert.equal(await page.$$eval('.partner-questions details:not([hidden])', rows=>rows.length),4);
     assert.match(await page.$eval('.partner-questions details:not([hidden]):first-child summary',el=>el.textContent || ''),/خودم باید مشتری پیدا کنم/);
     await page.click('#more-answers');
     await page.waitForFunction(()=>document.activeElement?.matches('#extra-answer summary'));
@@ -121,7 +121,7 @@ test('mobile landing keeps comparison, example pricing and secondary questions a
     assert.equal(await page.$eval('#comparison table', el=>el.checkVisibility()),false);
     await page.focus('.seller-compare > summary');
     await page.keyboard.press('Enter');
-    await page.waitForFunction(()=>document.querySelector('#comparison tbody tr:nth-child(8)')?.checkVisibility());
+    await page.waitForFunction(()=>document.querySelector('#comparison tbody tr:last-child')?.checkVisibility());
     await page.$eval('#catalog',el=>el.scrollIntoView());
     await page.waitForSelector('#catalog article');
     assert.equal(await page.$eval('#catalog .catalog-sample dl', el=>el.checkVisibility()),false);

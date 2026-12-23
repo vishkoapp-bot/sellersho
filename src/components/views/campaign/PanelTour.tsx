@@ -5,15 +5,15 @@ import { useCampaign } from './CampaignNav';
 
 const views = {
   seller:[
-    ['catalog','انتخاب محصولات','موجودی، قیمت پایه و سود نمونه رو ببین و کالا رو به ویترینت اضافه کن.'],
+    ['catalog','انتخاب محصولات','موجودی و قیمت پایه رو ببین و کالا رو به ویترین اضافه کن.'],
     ['appearance','ظاهر فروشگاه','قالب فروشگاهت رو قبل از انتشار امتحان کن.'],
     ['campaigns','کمپین فروش','برای محصولاتت تخفیف زمان‌دار بساز.'],
-    ['orders','سفارش و سود','در مثال چراغ مطالعه، مبلغ فروش، سود ناخالص و وضعیت ارسال رو کنار هم می‌بینی.'],
+    ['orders','سفارش و سود','مبلغ سفارش، سود و وضعیت ارسال رو یک‌جا ببین.'],
   ],
   supplier:[
-    ['product','پیگیری ثبت کالا','بعد از ثبت، نتیجهٔ بررسی و وضعیت عرضهٔ کالا رو در پیشخوان ببین.'],
+    ['product','پیگیری ثبت کالا','وضعیت بررسی و عرضهٔ کالا رو در پیشخوان ببین.'],
     ['inventory','قیمت و موجودی','قیمت عمده و موجودی هر تنوع رو برای انبار مبدأ بررسی کن.'],
-    ['shipping','ارسال محموله','محمولهٔ انبار مرکزی رو آماده کن و برچسب کارتن رو بگیر.'],
+    ['shipping','ارسال محموله','برای محمولهٔ انبار مرکزی برچسب کارتن بگیر.'],
   ],
 };
 
@@ -60,7 +60,7 @@ export function PanelTour() {
             <button type="button" aria-pressed={!mobile} onClick={()=>change(selected,false)}>دسکتاپ</button>
             <button type="button" aria-pressed={!!mobile} onClick={()=>change(selected,true)}>موبایل</button>
           </div>
-          <span>پنل واقعی با دادهٔ آموزشی</span>
+          <span>نمونهٔ پنل با دادهٔ آموزشی</span>
         </figcaption>
         <div className="tour-screen" data-mobile={mobile ?? "auto"}>
           {failed ? <p>تصویر پنل دریافت نشد. <button className="partner-link" onClick={()=>setFailed(false)}>تلاش دوباره</button></p> :

@@ -7,14 +7,14 @@ export type CampaignPage = PartnerRole | 'general';
 
 // An explicit build-time choice keeps the server document, browser and attribution in sync.
 export const heroVariants = {
-  A: ['بدون خرید محصول،', 'فروشگاه اینترنتی', 'خودت رو بساز'],
+  A: ['فروش آنلاین،', 'بدون خرید کالا'],
   B: ['بدون خرید محصول،', 'فروش اینترنتی رو', 'شروع کن'],
   C: ['برای فروش اینترنتی', 'لازم نیست محصول', 'داشته باشی!'],
   D: ['فروشگاه خودت،', 'محصولات تأمین‌کننده‌ها،', 'سود برای تو'],
 } as const;
 export const campaignVariant: keyof typeof heroVariants = 'A';
 export const primaryAction = 'فروشگاهم رو بسازم';
-export const supplierAction = 'محصول داری؟ با سلرشو عرضه کن';
+export const supplierAction = 'می‌خوام کالام رو عرضه کنم';
 
 export function readExamplePrice(text: string): number | null {
   const value = normalizeDigits(text.trim());

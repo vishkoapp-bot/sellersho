@@ -97,12 +97,9 @@ export function CampaignPricing({min=5,max=35}:{min?:number;max?:number}) {
             <div><dt>سهم نمونهٔ فروشنده</dt><dd id="example-total-gross" aria-live="polite" aria-atomic="true">{price(sales?.gross)}</dd></div>
           </dl>
           <Start role="seller" at="calculator">فروشگاهم رو بسازم</Start>
-          {page === 'general' && <a className="example-more" href="#catalog">دیدن کالاها</a>}
-          <a className="example-more" href="#guide-request">راهنمای شروع رو می‌خوام</a>
         </div>
         <div className="price-disclosure">
-          <p>این محاسبه یک مثال آموزشی است. تخفیف‌ها، هزینه‌های تبلیغات، مرجوعی و سایر هزینه‌های احتمالی می‌توانند سود خالص را تغییر دهند.</p>
-          <p>قیمت فروش به صد تومان گرد می‌شه.</p>
+          <p>مثال آموزشی است. تخفیف، تبلیغات و مرجوعی سود خالص رو تغییر می‌دن. قیمت فروش به صد تومان گرد می‌شه.</p>
         </div>
       </div>
     </section>
@@ -232,7 +229,7 @@ function Showcase({example}:{example:Example}) {
     <div id="shop-example" tabIndex={-1} className="campaign-shop-example" aria-busy={loadingExample}>
       {sampleProduct || loadingExample ? <>
         <div className="partner-heading">
-          <h2>فروشگاه تو می‌تونه این شکلی باشه</h2>
+          <h2>پیش‌نمایش فروشگاه</h2>
           <div className="audience-tabs" role="group" aria-label="اندازهٔ ویترین نمونه">
             <button type="button" disabled={loadingExample} aria-pressed={sampleLayout==='phone'} onClick={()=>setSampleLayout('phone')}>موبایل</button>
             <button type="button" disabled={loadingExample} aria-pressed={sampleLayout==='desktop'} onClick={()=>setSampleLayout('desktop')}>دسکتاپ</button>

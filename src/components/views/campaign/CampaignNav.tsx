@@ -137,7 +137,7 @@ export function CloseCampaign({content}:{content?:CampaignContent}) {
     const suppress = document.querySelectorAll(`.partner-campaign :is(
       #guide-request, #supplier-form, #catalog, #offer-zone, .partner-questions, .campaign-closing, .partner-foot,
       .steps-end, .partner-switch, .invite-actions, .real-work, #plans, #terms, .seller-compare > summary,
-      .tour-choices, .panel-tour .audience-tabs, .tour-enlarge, .example-result .partner-cta, .example-more
+      .tour-choices, .panel-tour .audience-tabs, .tour-enlarge, .example-result .partner-cta
     )`);
     const check = () => {
       const keyboard = document.activeElement?.matches('input,textarea,select,[contenteditable="true"]') ||
@@ -174,7 +174,6 @@ export function CloseCampaign({content}:{content?:CampaignContent}) {
       <div className="partner-wrap campaign-footer-layout">
         <div>
           <a href="#partner-top" className="partner-brand">سلرشو</a>
-          <p>کاتالوگ، ویترین و پیگیری ارسال برای فروش آنلاین.</p>
           {content?.supportPhone && <a href={'tel:'+content.supportPhone}>پشتیبانی <bdi dir="ltr">{content.supportPhone}</bdi></a>}
         </div>
         <nav aria-label="مسیرهای سلرشو">

@@ -112,7 +112,6 @@ export function GuideRequest({interactive}:{interactive:boolean}) {
           }}>
           {key==='seller'?'فروش آنلاین':'عرضهٔ کالا'}</button>)}
       </div>}
-      <p>راهنما رو همین‌جا بخون یا ذخیره کن.</p>
       <PublicGuide role={role}/>
     </div>
     {done ? <div id="guide-delivered">

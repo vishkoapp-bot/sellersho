@@ -44,7 +44,7 @@ export function PartnerQuestions({content,referral}:{content?:CampaignContent;re
   const {page} = useCampaign();
   const [expanded,expand] = useState(false);
   const [role,setRole] = useState<PartnerRole>(page==='supplier'?'supplier':'seller');
-  const initialCount = role==='seller'?5:4;
+  const initialCount = 4;
   const questions: (readonly [string,string])[] = role === 'supplier' ? [...supplierQuestions] : [...sellerQuestions];
   if (role==='supplier') {
     if (content?.supplierCommission) questions[8]=[supplierQuestions[8][0],content.supplierCommission];
@@ -71,7 +71,7 @@ export function PartnerQuestions({content,referral}:{content?:CampaignContent;re
         onClick={()=>{
           expand(!expanded);
           if (!expanded) requestAnimationFrame(()=>document.querySelector<HTMLElement>('#extra-answer summary')?.focus());
-        }}>{expanded?'نمایش پرسش‌های کمتر':'همهٔ پرسش‌ها ('+questions.length.toLocaleString('fa-IR')+')'} <ChevronDown size={16} aria-hidden="true"/></button>}
+        }}>{expanded?'نمایش پرسش‌های کمتر':'دیدن همهٔ پرسش‌ها'} <ChevronDown size={16} aria-hidden="true"/></button>}
     </div>
   </section>;
 }

@@ -129,9 +129,9 @@ export function SellerJourney({ covered = false }: { covered?: boolean }) {
     {media === 'failed' ? <img className="partner-art seller-journey-fallback" {...partnerArt} width="1536" height="1024" /> :
       <SellerJourneyArt canvas={canvas} ready={media === 'ready'} />}
     <figcaption>
-      <div className="story-type">مثال آموزشی <span aria-hidden="true">/</span> چراغ مطالعه</div>
+      <div className="story-type">مثال آموزشی چراغ مطالعه</div>
       <p className="seller-journey-line" aria-hidden="true">{media === 'failed' ? 'از انتخاب کالا تا ارسال سفارش' : salesStory[step]}</p>
-      <p className="seller-journey-example">فروش ۱٬۲۰۰٬۰۰۰ تومان · سود ناخالص ۲۰۰٬۰۰۰ تومان</p>
+      <p className="seller-journey-example">سود ناخالص نمونه ۲۰۰٬۰۰۰ تومان</p>
       <p className="sr-only">چراغ رو از کاتالوگ به ویترینت اضافه می‌کنی. قیمت پایه یک میلیون تومانه و تأمین‌کننده بسته رو می‌فرسته.</p>
       <div className="seller-journey-nav" role="group" aria-label="نمایش مراحل فروش" hidden={media === 'failed'}>
         {salesStory.map((chapter,index) => <button type="button" key={chapter} disabled={media !== 'ready'}

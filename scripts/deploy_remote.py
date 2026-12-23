@@ -580,6 +580,9 @@ for key in ('BALE_BOT_USERNAME', 'BALE_BOT_TOKEN', 'BALE_PROVIDER_TOKEN'):
     runtime_env.pop(key, None)
 # Load the campaign receipt pattern from the server's .env on each release.
 runtime_env.pop('IPPANEL_CAMPAIGN_CONTACT_PATTERN_CODE', None)
+# Reload the bot configuration only from the restricted server .env.
+for key in ('TELEGRAM_CAMPAIGN_BOT_TOKEN', 'TELEGRAM_CAMPAIGN_CHAT_ID', 'TELEGRAM_CAMPAIGN_PROXY_URL'):
+    runtime_env.pop(key, None)
 primary_host, primary_host_overridden = configured_primary_host(runtime_env)
 # Let Compose read the optional Post credentials from the restricted .env
 # when the running container carries only empty defaults.

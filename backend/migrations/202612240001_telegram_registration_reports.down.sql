@@ -1,0 +1,3 @@
+DROP TRIGGER telegram_registration_report_trigger ON user_capabilities;
+DROP FUNCTION queue_telegram_registration_report();
+DROP TABLE telegram_registration_reports;

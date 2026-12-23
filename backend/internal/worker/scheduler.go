@@ -24,6 +24,7 @@ type BackgroundWorker struct {
 	finRepo     *repository.FinanceRepository
 	redisClient *repository.RedisClient
 	contactSMS  *campaignContactSMS
+	telegram    *registrationReporter
 	// refundProvider executes unknown-outcome refunds for the
 	// refund-reconciliation job. It is nil until FIN-010 adopts a
 	// real PSP adapter (ProcessOrderRefund treats nil as "leave the
@@ -66,7 +67,7 @@ func (w *BackgroundWorker) SetRefundProvider(p payment.RefundProvider) {
 
 func (w *BackgroundWorker) runner() *jobrunner.Runner {
 	w.engineOnce.Do(func() {
-		snapshot := &BackgroundWorker{db: w.db, orderRepo: w.orderRepo, finRepo: w.finRepo, redisClient: w.redisClient, refundProvider: w.refundProvider, contactSMS: w.contactSMS}
+		snapshot := &BackgroundWorker{db: w.db, orderRepo: w.orderRepo, finRepo: w.finRepo, redisClient: w.redisClient, refundProvider: w.refundProvider, contactSMS: w.contactSMS, telegram: w.telegram}
 		w.engine = jobrunner.New(repository.JobStore{DB: w.db}, snapshot.jobs())
 	})
 	return w.engine

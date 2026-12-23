@@ -3,14 +3,14 @@
  "generated_by": "scripts/release/build_classification.py (MIG-02 step 1). Regenerate: python3 scripts/release/build_classification.py, then python3 scripts/release/generate_classification_md.py.",
  "repo_commit": "92f9cca",
  "counts": {
-  "EXPAND": 123,
+  "EXPAND": 124,
   "BACKFILL": 55,
   "CONTRACT": 63,
   "DESTRUCTIVE": 1,
-  "total": 242
+  "total": 243
  },
  "verdicts": {
-  "compatible": 218,
+  "compatible": 219,
   "tightening": 20,
   "breaking": 4
  },
@@ -6909,6 +6909,37 @@
    "verdict": "compatible",
    "old_binary_write": "Previous releases can continue creating leads without writing to the new table.",
    "notes": "Queues confirmations only for newly consented contacts. Existing leads are not backfilled.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612240001_telegram_registration_reports.up.sql",
+   "class": "EXPAND",
+   "sha256": "63067f2d6b4919e5b88a6bd2f2c2b681b830ff82505ca6cfc89118f1a81e7731",
+   "has_down_sql": true,
+   "tables": [
+    "telegram_registration_reports",
+    "user_capabilities"
+   ],
+   "operations": [
+    "CREATE TABLE: telegram_registration_reports",
+    "CREATE INDEX: pending and date lookups",
+    "CREATE FUNCTION: enqueue role registration",
+    "CREATE TRIGGER: record role registrations"
+   ],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM pg_trigger WHERE tgrelid='public.user_capabilities'::regclass AND tgname='telegram_registration_report_trigger' AND tgenabled='O'",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Existing binaries can continue granting capabilities. The trigger records first seller and supplier registrations in the same transaction.",
+   "notes": "No existing registrations are queued. The outbox records role and registration time for Telegram delivery and stores no contact fields.",
    "moves_floor": false
   }
  ]

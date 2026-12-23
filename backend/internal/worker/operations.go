@@ -45,6 +45,9 @@ func (w *BackgroundWorker) jobs() []jobrunner.Job {
 	if w.contactSMS != nil {
 		jobs = append(jobs, jobrunner.Job{ID: "campaign-contact-sms", Period: 4 * time.Second, Timeout: 8 * time.Second, Run: w.sendCampaignContactSMS})
 	}
+	if w.telegram != nil {
+		jobs = append(jobs, jobrunner.Job{ID: "telegram-registration-reports", Period: 30 * time.Second, Timeout: 12 * time.Second, Run: w.telegram.sendPending})
+	}
 	return jobs
 }
 func (w *BackgroundWorker) expireOrders(ctx context.Context) (jobrunner.Result, error) {

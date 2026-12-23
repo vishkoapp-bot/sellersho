@@ -2250,6 +2250,9 @@ func run(signalCtx context.Context) (result error) {
 	if campaignContactSMS {
 		backgroundWorker.SetCampaignContactSMS(smsClient, campaignContactPattern)
 	}
+	if err := backgroundWorker.SetTelegramRegistrationReports(os.Getenv("TELEGRAM_CAMPAIGN_BOT_TOKEN"), os.Getenv("TELEGRAM_CAMPAIGN_CHAT_ID"), os.Getenv("TELEGRAM_CAMPAIGN_PROXY_URL")); err != nil {
+		log.Printf("[WARN] Telegram registration reports disabled: %v", err)
+	}
 	registerPartnerGrowthRoutes(mux, jwtService, db.DB, adGuard, campaignContactSMS)
 	mux.HandleFunc("/api/v1/subscription-plans", func(w http.ResponseWriter, r *http.Request) { handleT01PublicPlans(w, r, db.DB) })
 	mux.HandleFunc("/api/v1/public/return-window-days", func(w http.ResponseWriter, r *http.Request) { handleT01ReturnWindowDays(w, r, db.DB) })

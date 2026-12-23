@@ -197,7 +197,10 @@ func (r *OrderRepository) insertOrderWithShipmentsTx(ctx context.Context, tx *sq
 		queryItemVersion = strings.Replace(queryItemVersion, "$12, $13)", "$12, $13, $14)", 1)
 	}
 	for _, item := range order.Items {
-		itemID := uuid.New().String()
+		itemID := item.ID
+		if itemID == "" {
+			itemID = uuid.NewString()
+		}
 		itemArgs := []interface{}{itemID, order.ID, item.ProductID, item.Quantity,
 			item.WholesaleCost, item.PlatformFee, item.SellerMargin, item.FinalUnitPrice, item.DiscountAmount,
 			orderNullString(item.VariantID), orderNullString(item.VariantName), orderNullString(item.VariantSPNC)}

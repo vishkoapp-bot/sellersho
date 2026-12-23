@@ -611,6 +611,8 @@ func handleCreateOrder(
 			originLabel = "ارسال مستقیم تأمین‌کننده"
 		}
 		item := domain.OrderItem{
+			ID:                   uuid.NewString(),
+			OrderID:              orderID,
 			PricingPolicyVersion: res.MoneyPolicyVersion,
 			ProductID:            p.ID,
 			ProductTitle:         p.Title,

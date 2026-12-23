@@ -23,6 +23,53 @@ func TestCheckoutAttemptChangedPayloadRejectsReplay(t *testing.T) {
 	}
 }
 
+func TestCheckoutAttemptCreateReturnsPersistedLineIdentifiers(t *testing.T) {
+	for _, key := range []string{"direct-receipt", ""} {
+		name := "idempotent"
+		if key == "" {
+			name = "legacy"
+		}
+		t.Run(name, func(t *testing.T) {
+			rp := checkoutHTTPFixture(t)
+			items := `{"productId":"p-direct-both","quantity":1}`
+			body := gap13OrderBody(items, gap13QuoteID(t, rp, items))
+			if key != "" {
+				body = strings.TrimSuffix(body, "}") + `,"idempotencyKey":"` + key + `"}`
+			}
+			response := gap13CreateOrder(t, rp, body)
+			orderID := gap13OrderID(t, response)
+			var initial struct {
+				PaymentStatus string
+				Items         []struct{ ID, OrderID string }
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &initial); err != nil {
+				t.Fatal(err)
+			}
+			if initial.PaymentStatus != "pending" || len(initial.Items) != 1 ||
+				initial.Items[0].ID == "" || initial.Items[0].OrderID != orderID {
+				t.Fatalf("first response did not identify the pending order item: %+v", initial)
+			}
+			order, err := rp.orderRepo.GetOrderByID(context.Background(), orderID)
+			if err != nil || order == nil || len(order.Items) != 1 || order.Items[0].ID != initial.Items[0].ID {
+				t.Fatalf("first response did not use the saved item ID: %v", err)
+			}
+			var originItemID string
+			if err := rp.db.QueryRow("SELECT order_item_id FROM order_item_origins WHERE order_id=$1", orderID).Scan(&originItemID); err != nil ||
+				originItemID != initial.Items[0].ID {
+				t.Fatalf("shipment origin did not use the same item ID: %v", err)
+			}
+			if key != "" {
+				replay := gap13CreateOrder(t, rp, body)
+				var restored struct{ Items []struct{ ID string } }
+				if replay.Code != 200 || json.Unmarshal(replay.Body.Bytes(), &restored) != nil || len(restored.Items) != 1 ||
+					restored.Items[0].ID != initial.Items[0].ID {
+					t.Fatalf("replayed checkout did not retain the item ID: HTTP %d", replay.Code)
+				}
+			}
+		})
+	}
+}
+
 func checkoutHTTPFixture(t *testing.T) *gap13Repos {
 	t.Helper()
 	rp := gap13Setup(t)

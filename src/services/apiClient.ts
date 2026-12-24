@@ -129,20 +129,21 @@ function reportClientFailure(token: string, id: string, endpoint: string, method
   const err = error as { name?: string; message?: string };
   const message = (err?.message || 'API request failed').slice(0, 400);
   const payload = JSON.stringify({requestId:id,route:typeof location==='undefined'?'':location.pathname,pageUrl:typeof location==='undefined'?'':location.pathname,
-    component:'apiClient',endpoint:endpoint.slice(0,300),method:method.slice(0,10),action:'api_request',message,errorCode:err?.name||'',status,stack:'',appVersion:import.meta.env.VITE_APP_VERSION||'',commitSHA:import.meta.env.VITE_COMMIT_SHA||''});
+    component:'apiClient',endpoint:endpoint.split('?')[0].slice(0,300),method:method.slice(0,10),action:'api_request',message,errorCode:err?.name||'',status,stack:'',appVersion:import.meta.env.VITE_APP_VERSION||'',commitSHA:import.meta.env.VITE_COMMIT_SHA||''});
   void fetch(`${API_BASE}/monitoring/errors`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`,'X-Request-ID':id},body:payload,keepalive:true}).catch(()=>undefined);
 }
 
-function reportClientActivity(token:string,id:string,endpoint:string,method:string,status:number){
+function reportClientActivity(token:string,id:string,endpoint:string,method:string,status:number,durationMs:number){
   if(endpoint.startsWith('/admin/monitoring/')||endpoint.startsWith('/monitoring/'))return;
   void fetch(`${API_BASE}/monitoring/activity`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`,'X-Request-ID':id},
-    body:JSON.stringify({requestId:id,route:typeof location==='undefined'?'':location.pathname,endpoint:endpoint.slice(0,300),method:method.slice(0,10),status,action:'api_request'}),keepalive:true}).catch(()=>undefined);
+    body:JSON.stringify({requestId:id,route:typeof location==='undefined'?'':location.pathname,endpoint:endpoint.split('?')[0].slice(0,300),method:method.slice(0,10),status,durationMs:Math.round(durationMs),action:'api_request'}),keepalive:true}).catch(()=>undefined);
 }
 
 function sendMonitoringHeartbeat(token: string) {
-  if (typeof window==='undefined' || Date.now()-monitorHeartbeatAt<60000) return;
-  monitorHeartbeatAt=Date.now();
+  if (typeof window==='undefined') return;
   if(monitorSessionToken!==token){monitorSessionToken=token;monitorSessionRef=monitorRequestId();monitorHeartbeatAt=0;}
+  if(Date.now()-monitorHeartbeatAt<60000)return;
+  monitorHeartbeatAt=Date.now();
   const ref=monitorSessionRef;
   const ua=navigator.userAgent;
   const browser=/Edg\//.test(ua)?'Edge':/Firefox\//.test(ua)?'Firefox':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'Other';
@@ -208,6 +209,7 @@ async function dispatchRequest<T>(endpoint: string, options: RequestOptions, sig
     : `${API_BASE}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
 
   let response: Response;
+  const requestStartedAt = performance.now();
   try {
     response = await fetch(url, {
       ...rest,
@@ -215,7 +217,7 @@ async function dispatchRequest<T>(endpoint: string, options: RequestOptions, sig
       signal,
     });
   } catch (err: any) {
-    if(auth&&reqHeaders['Authorization']&&['POST','PUT','PATCH','DELETE'].includes(String(rest.method||'GET').toUpperCase()))reportClientActivity(reqHeaders['Authorization'].replace(/^Bearer\s+/,''),requestId,endpoint,String(rest.method||'GET'),0);
+    if(auth&&reqHeaders['Authorization']&&['POST','PUT','PATCH','DELETE'].includes(String(rest.method||'GET').toUpperCase()))reportClientActivity(reqHeaders['Authorization'].replace(/^Bearer\s+/,''),requestId,endpoint,String(rest.method||'GET'),0,performance.now()-requestStartedAt);
     if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
       const failure=new ApiError(0, 'پاسخی از سرور دریافت نشد؛ لطفاً دوباره تلاش کنید.');
       if(auth&&reqHeaders['Authorization'])reportClientFailure(reqHeaders['Authorization'].replace(/^Bearer\s+/,''),requestId,endpoint,String(rest.method||'GET'),0,failure);
@@ -226,7 +228,8 @@ async function dispatchRequest<T>(endpoint: string, options: RequestOptions, sig
     throw failure;
   }
   if(auth&&reqHeaders['Authorization']){startMonitoringHeartbeat();sendMonitoringHeartbeat(reqHeaders['Authorization'].replace(/^Bearer\s+/,''));}
-  if(auth&&reqHeaders['Authorization']&&['POST','PUT','PATCH','DELETE'].includes(String(rest.method||'GET').toUpperCase()))reportClientActivity(reqHeaders['Authorization'].replace(/^Bearer\s+/,''),requestId,endpoint,String(rest.method||'GET'),response.status);
+  const durationMs=performance.now()-requestStartedAt;
+  if(auth&&reqHeaders['Authorization']&&(['POST','PUT','PATCH','DELETE'].includes(String(rest.method||'GET').toUpperCase())||response.status>=500||durationMs>=1000))reportClientActivity(reqHeaders['Authorization'].replace(/^Bearer\s+/,''),requestId,endpoint,String(rest.method||'GET'),response.status,durationMs);
 
   if (response.status === 401) {
     const requestToken = reqHeaders['Authorization']?.replace(/^Bearer\s+/, '');

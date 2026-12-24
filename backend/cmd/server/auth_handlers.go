@@ -124,7 +124,7 @@ func AuthMiddleware(jwtService *auth.JWTService, next http.HandlerFunc) http.Han
 		}
 
 		ctx := context.WithValue(r.Context(), userClaimsKey, claims)
-		next(w, r.WithContext(ctx))
+		captureMonitoringRequest(w, r.WithContext(ctx), claims, next)
 	}
 }
 

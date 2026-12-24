@@ -1291,6 +1291,7 @@ func run(signalCtx context.Context) (result error) {
 	// super_admin capability; ordinary admin compatibility aliases do not apply.
 	mux.Handle("/api/v1/admin/monitoring/", RequireCapabilities(jwtService, "super_admin")(monitoringHandler(db.DB, jwtService)))
 	mux.HandleFunc("/api/v1/monitoring/", AuthMiddleware(jwtService, monitoringClientHandler(db.DB)))
+	startMonitoringBackend(db.DB)
 
 	mux.HandleFunc("/api/v1/admin/stores/pending", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		handleGetPendingStores(w, r, r.Context(), adminRepo)

@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,5 +47,12 @@ func TestMonitorPageBoundsPagination(t *testing.T) {
 	limit, offset := monitorPage(req)
 	if limit != 100 || offset != 0 {
 		t.Fatalf("pagination = (%d,%d), want (100,0)", limit, offset)
+	}
+}
+
+func TestMonitoringTextRedactsCredentials(t *testing.T) {
+	got := redactMonitoringText("Authorization: Bearer abc.def.secret otp=123456")
+	if strings.Contains(got, "abc.def.secret") || strings.Contains(got, "123456") {
+		t.Fatalf("credential was retained in monitoring text: %q", got)
 	}
 }

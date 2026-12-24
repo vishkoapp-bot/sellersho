@@ -325,7 +325,7 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
           </a>
         ))}
       </nav>
-      <AdminRegistrationStats />
+      <AdminRegistrationStats onNavigateTab={tab => onNavigateTab(tab)} />
       {/* Waiting tasks */}
       <section className="panel-surface p-4 sm:p-5" aria-labelledby="admin-overview-alerts">
         <div className="mb-2 flex items-center justify-between gap-2">

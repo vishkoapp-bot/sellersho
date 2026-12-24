@@ -20,6 +20,10 @@ it('registration stats table exposes total, today, and yesterday for all campaig
   assert.match(html, /دیروز/);
   assert.match(html, /ورودی امروز:[\s\S]*۱۲/);
   assert.match(html, /۱۲۰/);
+  assert.match(html, /href="\/admin\?section=users"/);
+  assert.match(html, /مشاهدهٔ کاربران/);
+  assert.match(html, /href="\/admin\?section=stores"/);
+  assert.match(html, /href="\/admin\?section=suppliers"/);
 });
 
 it('normalizes incomplete API payloads without fabricating non-zero counts', () => {

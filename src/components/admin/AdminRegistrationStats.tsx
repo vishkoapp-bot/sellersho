@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Building2, Store, Users } from 'lucide-react';
+import { ArrowLeft, Building2, Store, Users } from 'lucide-react';
 import { apiRequest } from '../../services/apiClient';
 import { toPersianDigits } from '../../utils/formatters';
+import { adminSectionHref, type AdminSection } from './AdminNavigation';
 
 export interface RegistrationStatsEntity {
   total: number;
@@ -42,20 +43,22 @@ export const normalizeRegistrationStats = (value: Partial<RegistrationStatsRespo
 type Row = {
   key: keyof Pick<RegistrationStatsResponse, 'users' | 'stores' | 'suppliers'>;
   label: string;
+  actionLabel: string;
+  target: AdminSection;
   Icon: typeof Users;
 };
 
 const rows: Row[] = [
-  { key: 'users', label: 'حساب‌های ثبت‌شده', Icon: Users },
-  { key: 'stores', label: 'ویترین‌های ثبت‌شده', Icon: Store },
-  { key: 'suppliers', label: 'تأمین‌کنندگان ثبت‌شده', Icon: Building2 },
+  { key: 'users', label: 'حساب‌های ثبت‌شده', actionLabel: 'مشاهدهٔ کاربران', target: 'users', Icon: Users },
+  { key: 'stores', label: 'ویترین‌های ثبت‌شده', actionLabel: 'مشاهدهٔ ویترین‌ها', target: 'stores', Icon: Store },
+  { key: 'suppliers', label: 'تأمین‌کنندگان ثبت‌شده', actionLabel: 'مشاهدهٔ تأمین‌کنندگان', target: 'suppliers', Icon: Building2 },
 ];
 
 function Count({ value }: { value: number }) {
   return <bdi dir="ltr" className="tabular-nums">{toPersianDigits(value)}</bdi>;
 }
 
-export function RegistrationStatsTable({ stats }: { stats: RegistrationStatsResponse }) {
+export function RegistrationStatsTable({ stats, onNavigateTab }: { stats: RegistrationStatsResponse; onNavigateTab?: (tab: AdminSection) => void }) {
   const todayTotal = stats.users.today + stats.stores.today + stats.suppliers.today;
   return (
     <section aria-labelledby="admin-registration-stats-title" className="panel-surface overflow-hidden">
@@ -69,10 +72,20 @@ export function RegistrationStatsTable({ stats }: { stats: RegistrationStatsResp
         </div>
       </div>
       <div className="grid divide-y divide-[var(--ui-line)] sm:grid-cols-3 sm:divide-x sm:divide-y-0 sm:divide-x-reverse">
-        {rows.map(({ key, label, Icon }) => {
+        {rows.map(({ key, label, actionLabel, target, Icon }) => {
           const item = stats[key] ?? emptyEntity;
           return (
-            <div key={key} className="min-w-0 p-4 sm:p-5">
+            <a
+              key={key}
+              href={adminSectionHref(target)}
+              aria-label={`${actionLabel}؛ ${label}`}
+              onClick={event => {
+                if (!onNavigateTab || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                onNavigateTab(target);
+              }}
+              className="group block min-w-0 p-4 transition-colors hover:bg-brand-bg/50 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand sm:p-5"
+            >
               <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
                 <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-deep"><Icon aria-hidden="true" className="size-4" strokeWidth={1.8} /></span>
                 <span>{label}</span>
@@ -83,7 +96,10 @@ export function RegistrationStatsTable({ stats }: { stats: RegistrationStatsResp
                 <div className="rounded-lg bg-emerald-50 px-2.5 py-2 text-emerald-900"><dt>امروز</dt><dd className="mt-0.5 text-sm font-extrabold"><Count value={item.today} /></dd></div>
                 <div className="rounded-lg bg-slate-50 px-2.5 py-2 text-slate-700"><dt>دیروز</dt><dd className="mt-0.5 text-sm font-extrabold"><Count value={item.yesterday} /></dd></div>
               </dl>
-            </div>
+              <span className="mt-4 inline-flex min-h-9 items-center gap-1 text-xs font-extrabold text-brand-deep group-hover:underline group-focus-visible:underline">
+                {actionLabel}<ArrowLeft aria-hidden="true" className="size-3.5" />
+              </span>
+            </a>
           );
         })}
       </div>
@@ -91,7 +107,7 @@ export function RegistrationStatsTable({ stats }: { stats: RegistrationStatsResp
   );
 }
 
-export function AdminRegistrationStats() {
+export function AdminRegistrationStats({ onNavigateTab }: { onNavigateTab?: (tab: AdminSection) => void } = {}) {
   const [stats, setStats] = useState<RegistrationStatsResponse | null>(null);
 
   useEffect(() => {
@@ -104,6 +120,6 @@ export function AdminRegistrationStats() {
     return () => { active = false; };
   }, []);
 
-  return stats ? <RegistrationStatsTable stats={stats} /> : null;
+  return stats ? <RegistrationStatsTable stats={stats} onNavigateTab={onNavigateTab} /> : null;
 }
 

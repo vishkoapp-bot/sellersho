@@ -95,12 +95,70 @@ export const tokenStore = {
   },
 };
 
+export function reportFrontendException(error: unknown, component = 'window') {
+  const token=tokenStore.getToken();
+  if(!token||typeof window==='undefined')return;
+  const err=error instanceof Error?error:new Error(String(error));
+  reportClientFailure(token,monitorRequestId(),window.location.pathname,'CLIENT',0,{name:err.name,message:`${component}: ${err.message}\n${err.stack||''}`});
+}
+
+if(typeof window!=='undefined' && !(window as any).__sellershoMonitorHandlers){
+  (window as any).__sellershoMonitorHandlers=true;
+  window.addEventListener('error',event=>reportFrontendException(event.error||event.message,'window.error'));
+  window.addEventListener('unhandledrejection',event=>reportFrontendException(event.reason,'unhandledrejection'));
+}
+
 export const isMockMode = (): boolean => {
   return import.meta.env.VITE_USE_MOCK === 'true';
 };
 
 const API_BASE = '/api/v1';
 const DEFAULT_TIMEOUT_MS = 15000;
+let monitorHeartbeatAt = 0;
+let monitorSessionToken = '';
+let monitorSessionRef = '';
+let monitorLastInteractionAt = Date.now();
+let monitorHeartbeatTimer: number | undefined;
+
+function monitorRequestId() {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `web-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function reportClientFailure(token: string, id: string, endpoint: string, method: string, status: number, error: unknown) {
+  if (endpoint.startsWith('/admin/monitoring/') || endpoint.startsWith('/monitoring/')) return;
+  const err = error as { name?: string; message?: string };
+  const message = (err?.message || 'API request failed').slice(0, 400);
+  const payload = JSON.stringify({requestId:id,route:typeof location==='undefined'?'':location.pathname,pageUrl:typeof location==='undefined'?'':location.pathname,
+    component:'apiClient',endpoint:endpoint.slice(0,300),method:method.slice(0,10),action:'api_request',message,errorCode:err?.name||'',status,stack:'',appVersion:import.meta.env.VITE_APP_VERSION||'',commitSHA:import.meta.env.VITE_COMMIT_SHA||''});
+  void fetch(`${API_BASE}/monitoring/errors`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`,'X-Request-ID':id},body:payload,keepalive:true}).catch(()=>undefined);
+}
+
+function reportClientActivity(token:string,id:string,endpoint:string,method:string,status:number){
+  if(endpoint.startsWith('/admin/monitoring/')||endpoint.startsWith('/monitoring/'))return;
+  void fetch(`${API_BASE}/monitoring/activity`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`,'X-Request-ID':id},
+    body:JSON.stringify({requestId:id,route:typeof location==='undefined'?'':location.pathname,endpoint:endpoint.slice(0,300),method:method.slice(0,10),status,action:'api_request'}),keepalive:true}).catch(()=>undefined);
+}
+
+function sendMonitoringHeartbeat(token: string) {
+  if (typeof window==='undefined' || Date.now()-monitorHeartbeatAt<60000) return;
+  monitorHeartbeatAt=Date.now();
+  if(monitorSessionToken!==token){monitorSessionToken=token;monitorSessionRef=monitorRequestId();monitorHeartbeatAt=0;}
+  const ref=monitorSessionRef;
+  const ua=navigator.userAgent;
+  const browser=/Edg\//.test(ua)?'Edge':/Firefox\//.test(ua)?'Firefox':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'Other';
+  const os=/Windows/.test(ua)?'Windows':/Android/.test(ua)?'Android':/iPhone|iPad/.test(ua)?'iOS':/Mac OS/.test(ua)?'macOS':/Linux/.test(ua)?'Linux':'Other';
+  const payload=JSON.stringify({sessionRef:ref,route:location.pathname,device:/Mobile|Android|iPhone/.test(ua)?'mobile':'desktop',browser,os,expiresAt:new Date(Date.now()+30*60*1000).toISOString()});
+  void fetch(`${API_BASE}/monitoring/heartbeat`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`,'X-Request-ID':monitorRequestId()},body:payload,keepalive:true}).catch(()=>undefined);
+}
+
+function startMonitoringHeartbeat() {
+  if(typeof window==='undefined'||monitorHeartbeatTimer!==undefined)return;
+  for(const name of ['pointerdown','keydown','touchstart','scroll'])window.addEventListener(name,()=>{monitorLastInteractionAt=Date.now()},{passive:true});
+  monitorHeartbeatTimer=window.setInterval(()=>{
+    const token=tokenStore.getToken();
+    if(token&&document.visibilityState==='visible'&&Date.now()-monitorLastInteractionAt<120000)sendMonitoringHeartbeat(token);
+  },60000);
+}
 
 export const getApiBase = (): string => API_BASE;
 
@@ -142,6 +200,9 @@ async function dispatchRequest<T>(endpoint: string, options: RequestOptions, sig
     }
   }
 
+  const requestId = monitorRequestId();
+  reqHeaders['X-Request-ID'] = requestId;
+
   const url = endpoint.startsWith('http')
     ? endpoint
     : `${API_BASE}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
@@ -154,11 +215,18 @@ async function dispatchRequest<T>(endpoint: string, options: RequestOptions, sig
       signal,
     });
   } catch (err: any) {
+    if(auth&&reqHeaders['Authorization']&&['POST','PUT','PATCH','DELETE'].includes(String(rest.method||'GET').toUpperCase()))reportClientActivity(reqHeaders['Authorization'].replace(/^Bearer\s+/,''),requestId,endpoint,String(rest.method||'GET'),0);
     if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
-      throw new ApiError(0, 'پاسخی از سرور دریافت نشد؛ لطفاً دوباره تلاش کنید.');
+      const failure=new ApiError(0, 'پاسخی از سرور دریافت نشد؛ لطفاً دوباره تلاش کنید.');
+      if(auth&&reqHeaders['Authorization'])reportClientFailure(reqHeaders['Authorization'].replace(/^Bearer\s+/,''),requestId,endpoint,String(rest.method||'GET'),0,failure);
+      throw failure;
     }
-    throw new ApiError(0, `خطای ارتباط با سرور: ${err.message || 'شبکه در دسترس نیست'}`);
+    const failure=new ApiError(0, `خطای ارتباط با سرور: ${err.message || 'شبکه در دسترس نیست'}`);
+    if(auth&&reqHeaders['Authorization'])reportClientFailure(reqHeaders['Authorization'].replace(/^Bearer\s+/,''),requestId,endpoint,String(rest.method||'GET'),0,failure);
+    throw failure;
   }
+  if(auth&&reqHeaders['Authorization']){startMonitoringHeartbeat();sendMonitoringHeartbeat(reqHeaders['Authorization'].replace(/^Bearer\s+/,''));}
+  if(auth&&reqHeaders['Authorization']&&['POST','PUT','PATCH','DELETE'].includes(String(rest.method||'GET').toUpperCase()))reportClientActivity(reqHeaders['Authorization'].replace(/^Bearer\s+/,''),requestId,endpoint,String(rest.method||'GET'),response.status);
 
   if (response.status === 401) {
     const requestToken = reqHeaders['Authorization']?.replace(/^Bearer\s+/, '');
@@ -194,7 +262,9 @@ async function dispatchRequest<T>(endpoint: string, options: RequestOptions, sig
   }
 
   if (!response.ok) {
-    throw new ApiError(response.status, toUserFacingErrorMessage(data, response.status), data);
+    const failure=new ApiError(response.status, toUserFacingErrorMessage(data, response.status), data);
+    if(auth&&response.status>=500&&reqHeaders['Authorization'])reportClientFailure(reqHeaders['Authorization'].replace(/^Bearer\s+/,''),requestId,endpoint,String(rest.method||'GET'),response.status,failure);
+    throw failure;
   }
 
   return data as T;

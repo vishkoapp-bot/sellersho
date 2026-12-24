@@ -56,10 +56,10 @@ func enableCORS(next http.Handler, cfg *config.Config) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", matchedOrigin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Webhook-Secret, Idempotency-Key")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Webhook-Secret, Idempotency-Key, X-Request-ID")
 		} else if isDev && reqOrigin == "" {
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Webhook-Secret, Idempotency-Key")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Webhook-Secret, Idempotency-Key, X-Request-ID")
 		}
 
 		if r.Method == http.MethodOptions {
@@ -1286,6 +1286,11 @@ func run(signalCtx context.Context) (result error) {
 		}
 		http.NotFound(w, r)
 	}))
+
+	// Monitoring records and session controls are restricted to the direct
+	// super_admin capability; ordinary admin compatibility aliases do not apply.
+	mux.Handle("/api/v1/admin/monitoring/", RequireCapabilities(jwtService, "super_admin")(monitoringHandler(db.DB, jwtService)))
+	mux.HandleFunc("/api/v1/monitoring/", AuthMiddleware(jwtService, monitoringClientHandler(db.DB)))
 
 	mux.HandleFunc("/api/v1/admin/stores/pending", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		handleGetPendingStores(w, r, r.Context(), adminRepo)

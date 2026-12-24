@@ -67,6 +67,7 @@ const groups = [
     { id: 'sms', label: 'پیامک و اعتبار', icon: MessageSquare, roles: administrators },
   ] },
   { id: 'system', label: 'عملیات و دسترسی‌ها', icon: ShieldCheck, items: [
+    { id: 'monitoring', label: 'مرکز مانیتورینگ و نظارت کاربران', icon: Activity, roles: supervisors },
     { id: 'staff', label: 'کارکنان انبار', icon: Users, roles: supervisors },
     { id: 'operations', label: 'پایش عملیات خودکار', icon: Activity, roles: logistics, globalWarehouse: true },
     { id: 'jobs-queue', label: 'صف کارها', icon: Cpu, roles: administrators },

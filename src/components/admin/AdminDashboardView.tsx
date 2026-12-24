@@ -44,6 +44,7 @@ import {
 import { AdminAuditLogTab } from './AdminAuditLogTab';
 import { AdminOperationsTab } from './AdminOperationsTab';
 import { AdminSpncxTab } from './AdminSpncxTab';
+import { AdminMonitoringTab } from './AdminMonitoringTab';
 
 import { PanelWorkspace } from '../common/PanelWorkspace';
 import { pushPanelLocation } from '../../utils/panelHistory';
@@ -163,6 +164,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
     'reviews': () => <AdminReviewsTab />,
     'support-returns': () => <AdminSupportReturnsTab />,
     'staff': () => <AdminStaffTab />,
+    'monitoring': () => <AdminMonitoringTab />,
     'audit-logs': () => <AdminAuditLogTab />,
 
   };

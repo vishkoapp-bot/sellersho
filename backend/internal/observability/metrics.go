@@ -494,7 +494,23 @@ func (b *body) Read(p []byte) (int, error) {
 func (m *Registry) HTTP(mux *http.ServeMux, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		r = r.WithContext(NewContext(r.Context()))
+		requestID := strings.TrimSpace(r.Header.Get("X-Request-ID"))
+		if len(requestID) > 80 || requestID == "" {
+			r = r.WithContext(NewContext(r.Context()))
+		} else {
+			valid := true
+			for _, ch := range requestID {
+				if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_') {
+					valid = false
+					break
+				}
+			}
+			if !valid {
+				r = r.WithContext(NewContext(r.Context()))
+			} else {
+				r = r.WithContext(context.WithValue(r.Context(), contextKey{}, requestID))
+			}
+		}
 		id := RequestID(r.Context())
 		w.Header().Set("X-Request-ID", id)
 		_, route := mux.Handler(r)

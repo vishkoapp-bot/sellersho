@@ -4,6 +4,7 @@ import { apiRequest } from '../../services/apiClient';
 import { toPersianDigits } from '../../utils/formatters';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
+import { AdminRegistrationStats } from './AdminRegistrationStats';
 
 interface DirectoryUser {
   id: string;
@@ -177,6 +178,7 @@ export function AdminUsersTab() {
   }, [load, search]);
 
   return <section aria-labelledby="admin-users-title" className="min-w-0 space-y-3">
+    <AdminRegistrationStats />
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
       <h2 id="admin-users-title" className="text-base font-extrabold text-slate-900">فهرست حساب‌های کاربری</h2>
       {page?.total !== undefined && <p role="status" className="text-sm text-slate-700">{toPersianDigits(page.total)} حساب{page.items.length < page.total && ` · ${toPersianDigits(page.items.length)} مورد نمایش داده شده`}</p>}

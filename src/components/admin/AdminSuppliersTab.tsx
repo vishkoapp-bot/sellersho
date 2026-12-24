@@ -5,6 +5,7 @@ import { apiRequest } from '../../services/apiClient';
 import { formatPrice } from '../../utils/formatters';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { AdminOrdersTab, orderStatusLabel, type SupplierOrdersScope } from './AdminOrdersTab';
+import { AdminRegistrationStats } from './AdminRegistrationStats';
 
 export interface AdminSupplierRow {
   id: string;
@@ -910,6 +911,7 @@ export function AdminSuppliersTab() {
 
   return (
     <section aria-labelledby={listTitle} dir="rtl" className="space-y-4 pb-6">
+      <AdminRegistrationStats />
       <div className={surfaceClass + ' space-y-4 p-4 sm:p-5'}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id={listTitle} className="text-base font-extrabold text-slate-900">فهرست تأمین‌کنندگان</h2>

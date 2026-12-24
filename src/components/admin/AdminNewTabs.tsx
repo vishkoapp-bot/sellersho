@@ -11,6 +11,7 @@ import { toPersianDigits } from '../../utils/formatters';
 import { Store as StoreIcon, ArrowUpLeft, Search, RefreshCw, Users } from 'lucide-react';
 import { ReviewModeration } from '../reviews/ReviewModeration';
 import { AdminStoreProfileDialog, type StoreDirectoryRow } from './AdminStoreProfileDialog';
+import { AdminRegistrationStats } from './AdminRegistrationStats';
 export { AdminHomepageSectionsListView, AdminHomepageTab } from './AdminHomepageTab';
 export { AdminSupportReturnsTab } from './AdminReturnsTab';
 
@@ -173,6 +174,7 @@ export function AdminStoreDirectory({ dropshippersOnly = false, enabled = true }
   const button = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg disabled:opacity-50';
   if (!enabled) return null;
   return <section aria-labelledby="store-management-heading" className="space-y-2.5">
+    <AdminRegistrationStats />
     <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 sm:px-4">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <h3 id="store-management-heading" className="flex items-center gap-2 text-sm font-extrabold text-slate-900"><StoreIcon size={17} aria-hidden="true" />ویترین‌های ثبت‌شده</h3>

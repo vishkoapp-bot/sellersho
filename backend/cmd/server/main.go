@@ -2317,6 +2317,7 @@ func run(signalCtx context.Context) (result error) {
 	// Admin insight (D13).
 	mux.HandleFunc("/api/v1/admin/subscription-plans", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminPlans(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/admin/overview", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminOverview(w, r, db.DB) }))
+	mux.HandleFunc("/api/v1/admin/registration-stats", RequireCapabilities(jwtService, "super_admin")(func(w http.ResponseWriter, r *http.Request) { handleAdminRegistrationStats(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/admin/overview/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		sub := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/overview/")
 		if sub == "" || strings.Contains(sub, "/") {

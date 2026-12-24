@@ -5,6 +5,7 @@ import { apiRequest, isMockMode } from '../../services/apiClient';
 import { ShieldCheck, DollarSign, Store, Building2, Activity, FileSpreadsheet, AlertTriangle, CheckCircle2, ChevronLeft, PackageCheck, Truck } from 'lucide-react';
 import { adminSectionHref } from './AdminNavigation';
 import { RouteLoading } from '../common/RouteLoading';
+import { AdminRegistrationStats } from './AdminRegistrationStats';
 
 interface Props {
   onNavigateTab: (tab: string) => void;
@@ -324,6 +325,7 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
           </a>
         ))}
       </nav>
+      <AdminRegistrationStats />
       {/* Waiting tasks */}
       <section className="panel-surface p-4 sm:p-5" aria-labelledby="admin-overview-alerts">
         <div className="mb-2 flex items-center justify-between gap-2">

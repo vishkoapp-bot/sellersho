@@ -1,0 +1,109 @@
+import React, { useEffect, useState } from 'react';
+import { Building2, Store, Users } from 'lucide-react';
+import { apiRequest } from '../../services/apiClient';
+import { toPersianDigits } from '../../utils/formatters';
+
+export interface RegistrationStatsEntity {
+  total: number;
+  today: number;
+  yesterday: number;
+}
+
+export interface RegistrationStatsResponse {
+  users: RegistrationStatsEntity;
+  stores: RegistrationStatsEntity;
+  suppliers: RegistrationStatsEntity;
+  generatedAt?: string;
+}
+
+const emptyEntity: RegistrationStatsEntity = { total: 0, today: 0, yesterday: 0 };
+
+const number = (value: unknown): number => typeof value === 'number' && Number.isFinite(value) ? value : 0;
+
+export const normalizeRegistrationStats = (value: Partial<RegistrationStatsResponse> | null | undefined): RegistrationStatsResponse => ({
+  users: {
+    total: number(value?.users?.total),
+    today: number(value?.users?.today),
+    yesterday: number(value?.users?.yesterday),
+  },
+  stores: {
+    total: number(value?.stores?.total),
+    today: number(value?.stores?.today),
+    yesterday: number(value?.stores?.yesterday),
+  },
+  suppliers: {
+    total: number(value?.suppliers?.total),
+    today: number(value?.suppliers?.today),
+    yesterday: number(value?.suppliers?.yesterday),
+  },
+  generatedAt: value?.generatedAt,
+});
+
+type Row = {
+  key: keyof Pick<RegistrationStatsResponse, 'users' | 'stores' | 'suppliers'>;
+  label: string;
+  Icon: typeof Users;
+};
+
+const rows: Row[] = [
+  { key: 'users', label: 'حساب‌های ثبت‌شده', Icon: Users },
+  { key: 'stores', label: 'ویترین‌های ثبت‌شده', Icon: Store },
+  { key: 'suppliers', label: 'تأمین‌کنندگان ثبت‌شده', Icon: Building2 },
+];
+
+function Count({ value }: { value: number }) {
+  return <bdi dir="ltr" className="tabular-nums">{toPersianDigits(value)}</bdi>;
+}
+
+export function RegistrationStatsTable({ stats }: { stats: RegistrationStatsResponse }) {
+  const todayTotal = stats.users.today + stats.stores.today + stats.suppliers.today;
+  return (
+    <section aria-labelledby="admin-registration-stats-title" className="panel-surface overflow-hidden">
+      <div className="border-b border-[var(--ui-line)] bg-gradient-to-l from-brand-bg to-white px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="admin-registration-stats-title" className="text-base font-extrabold text-slate-900">نمای کلی ثبت‌نام کمپین</h2>
+            <p className="mt-1 text-xs leading-5 text-[var(--ui-muted)]">تعداد واقعی ثبت‌نام‌ها و موجودیت‌های ایجادشده در پنل</p>
+          </div>
+          <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-brand-deep ring-1 ring-brand-border">ورودی امروز: <Count value={todayTotal} /> مورد</span>
+        </div>
+      </div>
+      <div className="grid divide-y divide-[var(--ui-line)] sm:grid-cols-3 sm:divide-x sm:divide-y-0 sm:divide-x-reverse">
+        {rows.map(({ key, label, Icon }) => {
+          const item = stats[key] ?? emptyEntity;
+          return (
+            <div key={key} className="min-w-0 p-4 sm:p-5">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-deep"><Icon aria-hidden="true" className="size-4" strokeWidth={1.8} /></span>
+                <span>{label}</span>
+              </div>
+              <p className="mt-3 text-2xl font-extrabold leading-none text-slate-900"><Count value={item.total} /></p>
+              <p className="mt-1 text-xs text-[var(--ui-muted)]">جمع کل</p>
+              <dl className="mt-4 grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-lg bg-emerald-50 px-2.5 py-2 text-emerald-900"><dt>امروز</dt><dd className="mt-0.5 text-sm font-extrabold"><Count value={item.today} /></dd></div>
+                <div className="rounded-lg bg-slate-50 px-2.5 py-2 text-slate-700"><dt>دیروز</dt><dd className="mt-0.5 text-sm font-extrabold"><Count value={item.yesterday} /></dd></div>
+              </dl>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export function AdminRegistrationStats() {
+  const [stats, setStats] = useState<RegistrationStatsResponse | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void apiRequest<RegistrationStatsResponse>('/admin/registration-stats', { method: 'GET', auth: true })
+      .then(result => { if (active) setStats(normalizeRegistrationStats(result)); })
+      // The card is intentionally quiet for non-super-admin sessions or a
+      // temporarily unavailable insight endpoint; the directory remains usable.
+      .catch(() => { if (active) setStats(null); });
+    return () => { active = false; };
+  }, []);
+
+  return stats ? <RegistrationStatsTable stats={stats} /> : null;
+}
+

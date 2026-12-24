@@ -287,6 +287,7 @@ func handleSendOTP(w http.ResponseWriter, r *http.Request, ctx context.Context, 
 	}
 
 	w.WriteHeader(status)
+	monitorAuthenticationEvent(r, "", "", "otp_request", status)
 	json.NewEncoder(w).Encode(struct {
 		Success   bool   `json:"success"`
 		Mobile    string `json:"mobile"`
@@ -325,6 +326,7 @@ func handleVerifyOTP(
 	code := strings.TrimSpace(req.Code)
 
 	if !otpService.VerifyOTP(ctx, mobile, code) {
+		monitorAuthenticationEvent(r, "", "", "otp_verification_failed", http.StatusUnauthorized)
 		http.Error(w, `{"error":"کد یکبارمصرف نادرست یا منقضی شده است"}`, http.StatusUnauthorized)
 		return
 	}
@@ -452,7 +454,7 @@ func handleVerifyOTP(
 			}
 		}
 	}
-	writeAuthenticatedSession(w, jwtService, user, selectedRole, capabilities)
+	writeAuthenticatedSession(w, r, jwtService, user, selectedRole, capabilities)
 }
 
 // Preserve the selected role while it remains active. Older clients can use
@@ -470,13 +472,14 @@ func sessionRole(preferred string, capabilities []string) string {
 	return ""
 }
 
-func writeAuthenticatedSession(w http.ResponseWriter, jwtService *auth.JWTService, user *domain.User, role string, capabilities []string) {
+func writeAuthenticatedSession(w http.ResponseWriter, r *http.Request, jwtService *auth.JWTService, user *domain.User, role string, capabilities []string) {
 	capabilities = append([]string{}, capabilities...)
 	token, err := jwtService.GenerateTokenWithCapabilities(user.ID, user.Mobile, user.FullName, role, capabilities, 7*24*time.Hour)
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
+	monitorAuthenticationEvent(r, user.ID, role, "login_success", http.StatusOK)
 
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"success": true,

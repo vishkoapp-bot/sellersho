@@ -19,6 +19,7 @@ type monitoringBackendEvent struct {
 	userID, role, requestID, path, method string
 	fingerprint                           string
 	auditAction                           string
+	category, action                      string
 	status                                int
 	duration                              time.Duration
 }
@@ -56,13 +57,31 @@ func startMonitoringBackend(db *sql.DB) {
 					if event.status >= 500 {
 						category, severity = "error", "high"
 					}
+					action := "http_request"
+					if event.category != "" {
+						category = event.category
+					}
+					if event.action != "" {
+						action = event.action
+					}
 					_, _ = db.ExecContext(ctx, `INSERT INTO monitoring_events(user_id,user_role,category,action,result,description,request_id,route,endpoint,http_method,http_status,severity,duration_ms,fingerprint)
-			 VALUES(NULLIF($1,'')::uuid,$2,$3,'http_request',$4,'Backend HTTP outcome',$5,$6,$6,$7,$8,$9,$10,$11)`, event.userID, event.role, category, result, event.requestID, event.path, event.method, event.status, severity, int(event.duration.Milliseconds()), event.fingerprint)
+			 VALUES(NULLIF($1,'')::uuid,$2,$3,$4,$5,'Backend HTTP outcome',$6,$7,$7,$8,$9,$10,$11,$12)`, event.userID, event.role, category, action, result, event.requestID, event.path, event.method, event.status, severity, int(event.duration.Milliseconds()), event.fingerprint)
 					cancel()
 				}
 			}
 		}()
 	})
+}
+
+func monitorAuthenticationEvent(r *http.Request, userID, role, action string, status int) {
+	if monitoringBackendQueue == nil {
+		return
+	}
+	event := monitoringBackendEvent{userID: userID, role: role, action: action, category: "authentication", path: r.URL.Path, method: r.Method, status: status, requestID: observability.RequestID(r.Context())}
+	select {
+	case monitoringBackendQueue <- event:
+	default:
+	}
 }
 
 type monitoringResponseWriter struct {

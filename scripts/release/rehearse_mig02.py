@@ -85,6 +85,7 @@ MY_FILES = [
     "backend/cmd/migrate/main.go",
     "backend/internal/migrations/runner_test.go",
     "scripts/deploy_remote.py",
+    "scripts/deploy_rolling.py",
     "deploy.ps1",
     "backend/internal/migrations/README.md",
     "scripts/backup/backup-entrypoint.sh",

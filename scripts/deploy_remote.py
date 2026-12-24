@@ -30,6 +30,7 @@ import urllib.request
 from migration_history import classify_history
 from deploy_migration_stage import prepare_migrator
 from rollback_points import append_record
+from deploy_rolling import RollingBridge
 
 root = Path(sys.argv[1]).resolve()
 commit, ssl, move_xray = sys.argv[2], sys.argv[3] == '1', sys.argv[4] == '1'
@@ -565,6 +566,24 @@ except ValueError as error:
     raise SystemExit(str(error)) from error
 pending = [release / 'backend/migrations' / name for name in pending_names]
 print('Pending migrations:', pending_names, 'reviewed legacy aliases:', len(accepted_aliases), flush=True)
+rolling = os.environ.get('SELLERSHO_ROLLING') == '1'
+bridge = None
+if rolling:
+    if len(previous_edge) != 1 or move_xray or require_primary_https or pending:
+        raise SystemExit('Rolling deployment requires the existing HTTPS edge and no pending migrations')
+    active_revision = (root / '.deployed-commit').read_text().strip()
+    if not re.fullmatch(r'[a-f0-9]{40}', active_revision):
+        raise SystemExit('Rolling deployment requires an identified active release')
+    guarded_paths = ('backend/migrations', 'backend/Dockerfile', 'backend/catalogphoto',
+                     'Caddyfile', 'nginx.conf', 'docker-compose*.yml', 'ops/observability')
+    if run('git', '-C', str(root), 'diff', '--name-only', active_revision, commit,
+           '--', *guarded_paths, capture=True).strip():
+        raise SystemExit('Rolling deployment blocked by migration or infrastructure changes')
+    for service in ('backend', 'frontend'):
+        probe = subprocess.run(['docker', 'container', 'inspect', 'drup-bridge-' + service],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if probe.returncode == 0:
+            raise SystemExit('A previous release bridge still exists; check live routing before retrying')
 # Reviewed live gap: attribution table is absent; its idempotent backfill
 # derives customer/store links without changing users, orders or balances.
 reviewed_historical = {'202611050001_customer_store_links.up.sql'}
@@ -581,6 +600,8 @@ for key in ('BALE_BOT_USERNAME', 'BALE_BOT_TOKEN', 'BALE_PROVIDER_TOKEN'):
 # Load the campaign receipt pattern from the server's .env on each release.
 runtime_env.pop('IPPANEL_CAMPAIGN_CONTACT_PATTERN_CODE', None)
 primary_host, primary_host_overridden = configured_primary_host(runtime_env)
+if rolling:
+    bridge = RollingBridge(run, inspect, root, previous_edge[0], active_revision, primary_host)
 # Let Compose read the optional Post credentials from the restricted .env
 # when the running container carries only empty defaults.
 tapin_platform_keys = ('TAPIN_PLATFORM_SHOP_ID', 'TAPIN_PLATFORM_TOKEN')
@@ -669,7 +690,8 @@ if ssl:
     runtime['services']['edge'] = {'environment': edge_env}
     # build_edge_config runs the digest-pinned image. Docker pulls it if
     # missing, so a registry outage need not block an already cached release.
-    build_edge_config(edge_env)
+    if not rolling:
+        build_edge_config(edge_env)
     compose_files.append(root / 'docker-compose.ssl.yml')
     # OBS-01 deploy-fix: the metrics-ports file MUST come after ssl.yml —
     # its frontend `!override` supersedes ssl.yml's `!reset []`. SSL-only:
@@ -1382,7 +1404,8 @@ try:
     # require_edge=False.)
     assert_merged_config(compose('config', '--format', 'json', capture=True),
                          require_edge=ssl, require_collectors=False)
-    catalog_photo_worker(release, commit, build=True)
+    if not rolling:
+        catalog_photo_worker(release, commit, build=True)
     # MIG-02 step 3b — pre-deploy applied-set snapshot (version +
     # checksum, exactly what the rollback/forward-repair path needs to
     # know which rows this deploy added). Written before `migrate`
@@ -1392,20 +1415,23 @@ try:
     (backup / 'applied-before.json').write_text(
         json.dumps({'versions': sorted(applied_before),
                     'checksums': applied_before}, indent=2, sort_keys=True) + '\n')
-    run('docker', 'exec', 'drup_backend', 'mkdir', '-p', migration_stage + '/migrations')
-    run('docker', 'cp', str(release / 'backend/bin/migrate-linux'), 'drup_backend:' + migration_stage + '/migrate')
-    prepare_migrator(run, 'drup_backend', migration_stage + '/migrate')
-    run('docker', 'cp', str(release / 'backend/migrations') + '/.', 'drup_backend:' + migration_stage + '/migrations')
-    # MIG-02 step 5 (D-5) — the staged manifest travels into the
-    # container so `migrate` reads its per-migration lock/statement
-    # timeout overrides from migrations.timeouts instead of relying on
-    # CLI defaults (lock 30s / statement 10min).
-    run('docker', 'cp', str(release / 'release.json'), 'drup_backend:' + migration_stage + '/release.json')
-    run('docker', 'exec', 'drup_backend', migration_stage + '/migrate',
-        '-dir', migration_stage + '/migrations', '-manifest', migration_stage + '/release.json', '-adopt-legacy')
-    run('docker', 'exec', 'drup_backend', migration_stage + '/migrate',
-        '-dir', migration_stage + '/migrations', '-manifest', migration_stage + '/release.json')
-    run('docker', 'exec', 'drup_backend', 'rm', '-rf', migration_stage)
+    if rolling:
+        check_manifest_recorded(manifest, applied_before, release / 'backend/migrations')
+    else:
+        run('docker', 'exec', 'drup_backend', 'mkdir', '-p', migration_stage + '/migrations')
+        run('docker', 'cp', str(release / 'backend/bin/migrate-linux'), 'drup_backend:' + migration_stage + '/migrate')
+        prepare_migrator(run, 'drup_backend', migration_stage + '/migrate')
+        run('docker', 'cp', str(release / 'backend/migrations') + '/.', 'drup_backend:' + migration_stage + '/migrations')
+        # MIG-02 step 5 (D-5) — the staged manifest travels into the
+        # container so `migrate` reads its per-migration lock/statement
+        # timeout overrides from migrations.timeouts instead of relying on
+        # CLI defaults (lock 30s / statement 10min).
+        run('docker', 'cp', str(release / 'release.json'), 'drup_backend:' + migration_stage + '/release.json')
+        run('docker', 'exec', 'drup_backend', migration_stage + '/migrate',
+            '-dir', migration_stage + '/migrations', '-manifest', migration_stage + '/release.json', '-adopt-legacy')
+        run('docker', 'exec', 'drup_backend', migration_stage + '/migrate',
+            '-dir', migration_stage + '/migrations', '-manifest', migration_stage + '/release.json')
+        run('docker', 'exec', 'drup_backend', 'rm', '-rf', migration_stage)
     missing_checksums = run('docker', 'exec', 'drup_postgres', 'psql', '-U', 'drup_admin', '-d', 'drup_db',
                             '-Atc', "SELECT count(*) FROM schema_migrations WHERE checksum IS NULL OR checksum=''",
                             capture=True).strip()
@@ -1429,6 +1455,10 @@ try:
     # repair below) instead of shipping a half-validated schema.
     checked = run_post_conditions(manifest, newly_applied)
     print(f"Post-conditions passed: {checked} checked for {len(newly_applied)} applied migration(s)", flush=True)
+    if rolling:
+        bridge.prepare()
+        bridge.switch()
+        print('Temporary release serving traffic', flush=True)
     changed = True
     # OBS-01 (C-02): ship the collector compose file with the release so
     # deploy_observability() can include it. It is also in saved_files
@@ -1447,7 +1477,7 @@ try:
     # re-copies them as the same no-op safety net.
     for name in ['Caddyfile', 'docker-compose.ssl.yml', 'docker-compose.observability.yml', 'docker-compose.yml', 'docker-compose.prod.yml']:
         shutil.copy2(release / name, root / name)
-    if ssl:
+    if ssl and not rolling:
         shutil.copy2(release / 'Caddy.json', root / 'Caddy.json')
     # OBS-01 (D-01/G-01): ship the collector config with the release so
     # the compose bind-mounts (./ops/observability/...) resolve on the
@@ -1538,7 +1568,7 @@ try:
         compose('stop', 'frontend')
     compose('up', '-d', '--no-deps', '--force-recreate', 'frontend')
     run('docker', 'exec', 'drup_frontend', 'nginx', '-t')
-    if ssl:
+    if ssl and not rolling:
         deploy_edge()
     run('curl', '--fail', '--silent', '--show-error', '--retry', '8', '--retry-connrefused',
         '--retry-delay', '2', '--output', '/dev/null', 'http://' + primary_host + '/')
@@ -1553,9 +1583,12 @@ try:
     # write paths a schema change can silently break, inside one
     # always-rolled-back transaction (no real orders are created).
     run_write_probe(release, 'current')
-    deploy_observability()
-    photo_worker_changed = (release / 'backend/catalogphoto/compose.yml').is_file()
-    catalog_photo_worker(release, commit, 'up', '-d', '--no-build', '--wait', '--wait-timeout', '45', 'worker')
+    if rolling:
+        bridge.restore(commit)
+    else:
+        deploy_observability()
+        photo_worker_changed = (release / 'backend/catalogphoto/compose.yml').is_file()
+        catalog_photo_worker(release, commit, 'up', '-d', '--no-build', '--wait', '--wait-timeout', '45', 'worker')
     (root / '.deployed-commit').write_text(commit + '\n')
     # MIG-02 step 2 — terminal record: deployed. The ledger entry is
     # the audit trail the next rollback reads.
@@ -1564,6 +1597,18 @@ try:
     append_record(root, rollback_point)
     print('DEPLOYED', commit, 'BACKUP', backup, flush=True)
 except Exception as deploy_error:
+    if rolling and not changed:
+        if bridge.on_bridge:
+            bridge.restore(active_revision)
+        if old_runtime is None:
+            runtime_file.unlink(missing_ok=True)
+        else:
+            runtime_file.write_bytes(old_runtime)
+        rollback_point['status'] = 'aborted-before-cutover'
+        write_rollback_point(backup, rollback_point)
+        raise
+    if rolling and not bridge.on_bridge:
+        bridge.switch()
     # MIG-02 step 4 — schema-aware rollback. Decide BEFORE touching
     # anything: the pre-check compares the old binary's migration set
     # against the live schema_migrations + persistent dir and checks
@@ -1589,7 +1634,9 @@ except Exception as deploy_error:
         # decrypt_saved_files). Reading the backup's plaintext copy
         # always missed and forced every rollback to Mode B.
         deployed_commit_path = root / '.deployed-commit'
-        if deployed_commit_path.is_file():
+        if rolling:
+            old_commit = active_revision
+        elif deployed_commit_path.is_file():
             old_commit = deployed_commit_path.read_text().strip()
         if old_commit:
             old_release = root / 'releases' / old_commit
@@ -1621,7 +1668,7 @@ except Exception as deploy_error:
     try:
         subprocess.run(['docker', 'exec', 'drup_backend', 'rm', '-rf', migration_stage],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if ssl and changed:
+        if ssl and changed and not rolling:
             # A configuration validation error must not prevent rollback.
             for edge in run('docker', 'ps', '--filter', 'label=com.docker.compose.project=drup',
                             '--filter', 'label=com.docker.compose.service=edge', '--format', '{{.ID}}', capture=True).splitlines():
@@ -1655,7 +1702,7 @@ except Exception as deploy_error:
             # old pins/budgets/healthchecks under the new release.
             for name in ['Caddyfile', 'docker-compose.ssl.yml', 'docker-compose.observability.yml', 'docker-compose.yml', 'docker-compose.prod.yml']:
                 shutil.copy2(release / name, root / name)
-            if ssl:
+            if ssl and not rolling:
                 shutil.copy2(release / 'Caddy.json', root / 'Caddy.json')
             for source, destination in backup_scripts:
                 if not source.is_file():
@@ -1663,12 +1710,15 @@ except Exception as deploy_error:
                 shutil.copy2(source, destination)
                 destination.chmod(0o755)
             compose('up', '-d', '--no-deps', '--force-recreate', 'backend', 'frontend')
-            if ssl:
+            if ssl and not rolling:
                 deploy_edge()
             health()
             verify_release_version(root / 'dist/contract.json', manifest)
             run_write_probe(release, 'current')
-            catalog_photo_worker(release, commit, 'up', '-d', '--no-build', '--wait', '--wait-timeout', '45', 'worker')
+            if rolling:
+                bridge.restore(commit)
+            else:
+                catalog_photo_worker(release, commit, 'up', '-d', '--no-build', '--wait', '--wait-timeout', '45', 'worker')
             rollback_point['status'] = 'forward-repaired'
             rollback_point['restoredCommit'] = None
             rollback_point['observabilityReverified'] = False
@@ -1749,7 +1799,7 @@ except Exception as deploy_error:
             for file in rollback_files:
                 cmd += ['-f', str(file)]
             run(*cmd, 'up', '-d', '--no-deps', '--force-recreate', 'backend', 'frontend')
-            if previous_edge:
+            if previous_edge and not rolling:
                 run(*cmd, 'up', '-d', '--no-deps', '--force-recreate', 'edge')
             if photo_worker_changed:
                 if (old_release / 'backend/catalogphoto/compose.yml').is_file():
@@ -1770,6 +1820,8 @@ except Exception as deploy_error:
                 append_record(root, rollback_point)
                 print(f'ROLLBACK PROBE FAILED: the restored binary passes /api/health but the write-path probe fails: {probe_error}', flush=True)
                 raise RuntimeError(f'rollback probe failed: {probe_error}') from probe_error
+            if rolling:
+                bridge.restore(old_commit)
             rollback_point['status'] = 'rolled-back'
             rollback_point['restoredCommit'] = old_commit
             write_rollback_point(backup, rollback_point)
@@ -1787,3 +1839,6 @@ except Exception as deploy_error:
         except Exception:
             pass
     raise
+finally:
+    if rolling:
+        bridge.cleanup()

@@ -135,7 +135,7 @@ function global:docker { throw 'Local Docker forbidden' }
         self.assertIn(f"git -C '/opt/drup' archive '{COMMIT}' | tar -xf - -C \"$release\"", self.release)
         # The existing runner owns backup, migration, runtime credentials and health.
         # Its exact release path/arguments must still be delivered after both builds.
-        delivery = f'SELLERSHO_PRIMARY_HOST=\'185.129.117.9\' python3 "$release/scripts/deploy_remote.py" \'/opt/drup\' \'{COMMIT}\' \'0\' \'0\''
+        delivery = f'SELLERSHO_PRIMARY_HOST=\'185.129.117.9\' SELLERSHO_ROLLING=1 python3 "$release/scripts/deploy_remote.py" \'/opt/drup\' \'{COMMIT}\' \'0\' \'0\''
         self.assertIn(delivery, self.release)
         self.assertGreater(self.release.index(delivery), self.release.index('golang:'))
         # REL-02 R-1: the literal 'release.json' below is the fail-fast guard

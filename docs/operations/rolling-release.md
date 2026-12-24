@@ -1,0 +1,9 @@
+# Rolling application releases
+
+`deploy.ps1` defaults to rolling releases on the existing HTTPS installation. It takes the existing verified database backup. A temporary copy of the active application shares PostgreSQL, Redis and upload storage. Caddy switches traffic to that copy, waits for the retired upstream connections to drain, and stays running while the canonical containers are replaced. The new origin passes the identity and write-path checks before Caddy switches back. Previous fingerprinted browser assets remain available.
+
+The temporary containers have private addresses and no public port mappings. Scheduled jobs and the Bale event poll use their existing PostgreSQL locks while two backend instances overlap. A failed drain prevents the next replacement. The deployment refuses pending migrations and diffs affecting the existing edge, Docker, worker or monitoring configuration. Physical host failure, incompatible old and new application contracts, and simultaneous provider outages need separate coverage. A maintenance release uses `-AllowServiceRestart` after separate approval.
+
+Run the Caddy cutover test on an isolated machine with `SELLERSHO_TEST_CADDY` pointing to an installed Caddy executable, then run `python -m unittest discover -s scripts -p test_deploy_rolling.py -v`. The test uses synthetic requests and localhost servers. Before the first production rollout, exercise the full Compose stack on staging with fake SMS/payment providers, active signup/checkout/callback requests and an intentional candidate failure. Check the uptime, persisted results, and one result per synthetic operation.
+
+If a deployment is interrupted and `drup-bridge-frontend` or `drup-bridge-backend` remains, treat them as live until the active Caddy routes and canonical release version have been checked. Keep Caddy running while the temporary containers serve traffic. A new rolling deployment refuses to proceed until that state is resolved.

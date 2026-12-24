@@ -1,11 +1,12 @@
 param(
-    [string]$SshHost = 'parspack-sellersho',
+    [string]$SshHost = 'sellersho-newserver',
     [string]$Target = '/opt/drup',
     [string]$PrimaryHost = '',
     [switch]$EnableSSL,
     [switch]$MoveXray443,
     [switch]$RequirePrimaryHTTPS,
-    [switch]$BuildOnServer
+    [switch]$BuildOnServer,
+    [switch]$AllowServiceRestart
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -30,6 +31,10 @@ $commit = (Run-Git -GitArgs @('rev-parse','HEAD')).Trim()
 $branch = (Run-Git -GitArgs @('branch','--show-current')).Trim()
 $primaryHTTPSArg = if ($RequirePrimaryHTTPS) { '1' } else { '0' }
 $primaryHostEnv = if ($PrimaryHost) { "SELLERSHO_PRIMARY_HOST='$PrimaryHost' " } else { '' }
+if (($EnableSSL -or $MoveXray443 -or $RequirePrimaryHTTPS) -and -not $AllowServiceRestart) {
+    throw 'Edge setup requires a separately approved maintenance release (-AllowServiceRestart).'
+}
+$releaseMode = if ($AllowServiceRestart) { '' } else { 'SELLERSHO_ROLLING=1 ' }
 if ((Run-Git -GitArgs @('status','--porcelain','--untracked-files=no'))) { throw 'Commit tracked changes before deployment.' }
 if ((Run-Git -GitArgs @('rev-parse',"refs/remotes/origin/$branch")).Trim() -ne $commit) { throw 'Push the current commit before deployment.' }
 # SEC-01 (supervisor F-03, gate G-15): fail fast on a reintroduced
@@ -101,7 +106,7 @@ else
   test -f "`$release/release.json"
 fi
 python3 "`$release/scripts/release/check_runtime.py" "`$release" "$commit"
-${primaryHostEnv}python3 "`$release/scripts/deploy_remote.py" '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg'
+${primaryHostEnv}${releaseMode}python3 "`$release/scripts/deploy_remote.py" '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg'
 "@
     Write-Host "Deployed commit $commit (built on server)"
     return
@@ -156,6 +161,6 @@ umask 022
 mkdir '$Target/releases/$commit'
 tar --no-same-owner --no-same-permissions -xzf '$Target/incoming/$commit.tar.gz' -C '$Target/releases/$commit'
 python3 '$Target/releases/$commit/scripts/release/check_runtime.py' '$Target/releases/$commit' '$commit'
-${primaryHostEnv}python3 '$Target/releases/$commit/scripts/deploy_remote.py' '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg'
+${primaryHostEnv}${releaseMode}python3 '$Target/releases/$commit/scripts/deploy_remote.py' '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg'
 "@
 Write-Host "Deployed commit $commit"

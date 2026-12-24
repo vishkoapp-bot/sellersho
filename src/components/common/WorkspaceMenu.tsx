@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Building2, ChevronDown, ShieldCheck, Store, Warehouse } from 'lucide-react';
+import { Building2, ChevronDown, Plus, ShieldCheck, Store, Warehouse } from 'lucide-react';
 import { panelsForCapabilities, useAuth, type AuthenticatedPanel } from '../../context/AuthContext';
 import { followStoreLink } from '../../utils/followStoreLink';
 import { pathForView } from '../../utils/routing';
@@ -34,11 +34,19 @@ type MenuProps = {
 
 export function WorkspaceMenu({ capabilities, campaign, current, onNavigate }: MenuProps) {
   const guest = campaign && capabilities === undefined;
-  const links = workspaceLinks(guest ? ['seller', 'supplier'] : capabilities ?? []);
+  const activeCapabilities = guest ? ['seller', 'supplier'] : capabilities ?? [];
+  const links = workspaceLinks(activeCapabilities);
+  const addRoleLinks = !guest && current && (current === 'seller' || current === 'supplier')
+    ? [
+        !activeCapabilities.includes('seller') ? { href: '/become-seller#start', label: 'افزودن نقش دراپ‌شیپر' } : null,
+        !activeCapabilities.includes('supplier') ? { href: '/become-supplier#supplier-form', label: 'افزودن نقش تأمین‌کننده' } : null,
+      ].filter((link): link is { href: string; label: string } => link !== null)
+    : [];
   const menu = useRef<HTMLDetailsElement>(null);
   const multiple = links.length > 1;
+  const showPicker = multiple || addRoleLinks.length > 0;
   useEffect(() => {
-    if (!multiple) return;
+    if (!showPicker) return;
     const closeOutside = (event: Event) => {
       if (menu.current?.open && !menu.current.contains(event.target as Node)) menu.current.open = false;
     };
@@ -48,14 +56,20 @@ export function WorkspaceMenu({ capabilities, campaign, current, onNavigate }: M
       document.removeEventListener('pointerdown', closeOutside);
       document.removeEventListener('focusin', closeOutside);
     };
-  }, [multiple]);
+  }, [showPicker]);
 
   if (!links.length) return campaign ? <a className="workspace-shortcut" href="/account">حساب من</a> : null;
-  if (current && !multiple) return null;
+  if (current && !multiple && addRoleLinks.length > 0) {
+    const [{ href }] = addRoleLinks;
+    return <a href={href} className="workspace-shortcut" aria-label="افزودن نقش">
+      <Plus aria-hidden="true" size={17} /> <span>افزودن نقش</span>
+    </a>;
+  }
+  if (current && !showPicker) return null;
   const link = ({ id, view, href, icon: Icon, title }: typeof links[number]) => {
     const label = campaign && id === 'seller' ? 'پنل فروشنده' : title;
     return (
-    <a key={id} href={href} className={multiple ? 'workspace-option' : 'workspace-shortcut'}
+    <a key={id} href={href} className={showPicker ? 'workspace-option' : 'workspace-shortcut'}
       aria-current={current === id ? 'page' : undefined}
       aria-label={label} onClick={event => {
         if (menu.current) menu.current.open = false;
@@ -68,7 +82,6 @@ export function WorkspaceMenu({ capabilities, campaign, current, onNavigate }: M
     </a>
     );
   };
-  if (!multiple) return link(links[0]);
   return <details className="workspace-picker" ref={menu} onKeyDown={event => {
     if (event.key === 'Escape' && event.currentTarget.open) {
       event.currentTarget.open = false;
@@ -79,6 +92,13 @@ export function WorkspaceMenu({ capabilities, campaign, current, onNavigate }: M
       {guest ? 'ورود به پنل' : <span>پنل‌ها<span className="workspace-possessive">ی من</span></span>}
       <ChevronDown size={16} aria-hidden="true" />
     </summary>
-    <div>{links.map(link)}</div>
+    <div>
+      {links.map(link)}
+      {addRoleLinks.length > 0 && <div className="border-t border-brand-border pt-1">
+        {addRoleLinks.map(({ href, label }) => <a key={href} href={href} className="workspace-option">
+          <Plus aria-hidden="true" size={17} /> <span>{label}</span>
+        </a>)}
+      </div>}
+    </div>
   </details>;
 }

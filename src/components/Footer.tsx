@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowUp, Mail, Phone, ShoppingBag } from 'lucide-react';
+import { ArrowUp, Mail, Phone, Send, ShoppingBag } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { apiRequest } from '../services/apiClient';
 import { siteContentApi } from '../services/siteContentApi';
@@ -45,6 +45,8 @@ export const Footer: React.FC = () => {
   const phone = text('footer.phone', '021-9100-8080');
   const dialNumber = normalizePersianText(phone).replace(/[\s().-]/g, '');
   const phoneHref = /^0[1-9]\d{9}$/.test(dialNumber) ? `+98${dialNumber.slice(1)}` : dialNumber;
+  const telegramPhone = '09331796649';
+  const telegramDisplayPhone = toPersianDigits(telegramPhone);
   const email = text('footer.email', 'support@selersho.ir').trim();
 
   return (
@@ -76,6 +78,9 @@ export const Footer: React.FC = () => {
             {/^(\+)?[0-9]{3,15}$/.test(dialNumber)
               ? <a href={`tel:${phoneHref}`}><Phone size={16} aria-hidden="true" /><bdi>{phone}</bdi></a>
               : <bdi>{phone}</bdi>}
+            <a href={`https://t.me/+98${telegramPhone.slice(1)}`} target="_blank" rel="noopener noreferrer">
+              <Send size={16} aria-hidden="true" /><bdi dir="ltr">{telegramDisplayPhone}</bdi><span>پشتیبانی تلگرام</span>
+            </a>
             {/^[^\s@?#&]+@[^\s@?#&]+\.[^\s@?#&]+$/.test(email)
               ? <a href={`mailto:${encodeURIComponent(email).replace('%40', '@')}`}><Mail size={16} aria-hidden="true" /><bdi>{email}</bdi></a>
               : <bdi>{email}</bdi>}

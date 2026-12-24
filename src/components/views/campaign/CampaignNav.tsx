@@ -1,4 +1,3 @@
-import { TelegramSupport } from '../../TelegramSupport';
 import React, { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ArrowLeft, Menu, ShoppingBag, X } from 'lucide-react';
 import { WorkspaceMenu } from '../../common/WorkspaceMenu';
@@ -18,6 +17,7 @@ export const useCampaign = () => useContext(CampaignContext);
 const panelLabel = { seller:'پنل فروشنده', supplier:'پنل تأمین‌کننده' };
 const path = {seller:'/become-seller', supplier:'/become-supplier'};
 const anchor = {seller:'#start', supplier:'#supplier-form'};
+const telegramSupportHref = 'https://t.me/+989331796649';
 
 export function Start({ role, at, children, secondary=false, product }: {
   role:PartnerRole; at:string; children?:ReactNode; secondary?:boolean; product?:PartnerProductHint;
@@ -95,7 +95,6 @@ export function CampaignHeader({interactive}:{interactive:boolean}) {
 
   return <header className="partner-header">
     <a href="#main-content" className="campaign-skip">رفتن به محتوای صفحه</a>
-    <TelegramSupport />
     <nav aria-label="همکاری با سلرشو" className="partner-wrap">
       <a className="partner-brand" href="#partner-top" aria-label="سلرشو، ابتدای صفحه">
         <span className="central-mark"><ShoppingBag size={21} aria-hidden="true"/></span>سلرشو
@@ -176,6 +175,7 @@ export function CloseCampaign({content}:{content?:CampaignContent}) {
         <div>
           <a href="#partner-top" className="partner-brand">سلرشو</a>
           {content?.supportPhone && <a href={'tel:'+content.supportPhone}>پشتیبانی <bdi dir="ltr">{content.supportPhone}</bdi></a>}
+          <a href={telegramSupportHref} target="_blank" rel="noopener noreferrer">پشتیبانی تلگرام <bdi dir="ltr">09331796649</bdi></a>
         </div>
         <nav aria-label="مسیرهای سلرشو">
           {(['seller','supplier'] as const).map(key =>

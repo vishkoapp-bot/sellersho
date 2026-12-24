@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronLeft, Search, Users } from 'lucide-react';
+import { ArrowUpLeft, ChevronLeft, Search, Users } from 'lucide-react';
 import { apiRequest } from '../../services/apiClient';
 import { toPersianDigits } from '../../utils/formatters';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
@@ -33,8 +33,8 @@ interface DirectoryProfile extends DirectoryUser {
   email: string;
   username: string;
   memberships: { capability: string; status: string; source: string; grantedAt: string }[];
-  stores: (Registration & { slug: string; ownerName: string })[];
-  suppliers: (Registration & { city: string })[];
+  stores: (Registration & { id: string; slug: string; ownerName: string; ownerPhone: string; description: string; plan: string; productCount: number })[];
+  suppliers: (Registration & { id: string; city: string; description: string; productCount: number; directShipping: boolean })[];
 }
 
 const path = '/admin/user-directory';
@@ -47,6 +47,7 @@ const statuses: Record<string, string> = {
   active: 'فعال', pending: 'در انتظار', revoked: 'لغوشده', pending_approval: 'در انتظار تأیید',
   approved: 'تأییدشده', suspended: 'تعلیق‌شده', rejected: 'ردشده', inactive: 'غیرفعال',
 };
+const plans: Record<string, string> = { trial: 'آزمایشی', base: 'پایه', bronze: 'برنز', silver: 'نقره‌ای', gold: 'طلایی', platinum: 'پلاتینیوم', standard: 'استاندارد', pro: 'حرفه‌ای', vip: 'ویژه' };
 const sources: Record<string, string> = {
   legacy_role: 'نقش قبلی حساب', legacy_role_alias: 'نقش قبلی حساب', store_ownership: 'ثبت ویترین',
   supplier_ownership: 'مالکیت پروندهٔ تأمین', supplier_registration: 'ثبت‌نام تأمین‌کننده',
@@ -122,19 +123,40 @@ function ProfileDialog({ user, onClose }: { user: DirectoryUser; onClose: () => 
           </li>)}
         </ul> : <p className="text-sm text-slate-600">دسترسی جداگانه‌ای برای این حساب ثبت نشده است.</p>}
       </section>
-      {(profile.stores.length > 0 || profile.suppliers.length > 0) && <section aria-labelledby="admin-user-registrations-title" className="space-y-2">
-        <h4 id="admin-user-registrations-title" className="text-sm font-extrabold">ثبت‌نام‌ها و ویترین‌ها</h4>
-        {profile.stores.map(store => <div key={store.slug} className="panel-surface space-y-2 p-3 text-sm">
-          <p className="text-xs text-slate-600">ویترین دراپ‌شیپر</p>
-          <RegistrationSummary registration={store} />
-          <dl className="grid grid-cols-2 gap-3"><Definition label="نامک ویترین">{ltr(store.slug)}</Definition><Definition label="نام مالک در ویترین">{store.ownerName.trim() || undefined}</Definition></dl>
-        </div>)}
-        {profile.suppliers.map(supplier => <div key={supplier.name} className="panel-surface space-y-2 p-3 text-sm">
-          <p className="text-xs text-slate-600">پروندهٔ تأمین‌کننده</p>
-          <RegistrationSummary registration={supplier} />
-          <dl><Definition label="شهر درج‌شده در پرونده">{supplier.city.trim() || undefined}</Definition></dl>
-        </div>)}
-      </section>}
+      <section aria-labelledby="admin-user-registrations-title" className="space-y-2">
+        <h4 id="admin-user-registrations-title" className="text-sm font-extrabold">اطلاعات نقش‌ها</h4>
+        {!profile.stores.length && !profile.suppliers.length && <p className="text-sm text-slate-600">هنوز پروندهٔ ویترین یا تأمین‌کننده‌ای برای این حساب ثبت نشده است.</p>}
+        {profile.stores.map(store => <details key={store.id || store.slug} className="panel-surface group p-3 text-sm">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 font-bold focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
+            <span className="min-w-0 break-words">ویترین دراپ‌شیپر · {store.name}</span><span className="shrink-0 text-xs text-brand-deep">{statuses[store.status] ?? 'وضعیت ثبت‌شده'} · <span className="group-open:hidden">نمایش جزئیات</span><span className="hidden group-open:inline">بستن جزئیات</span></span>
+          </summary>
+          <div className="space-y-3 border-t border-brand-border pt-3">
+            <RegistrationSummary registration={store} />
+            <dl className="grid grid-cols-2 gap-3">
+              <Definition label="نامک ویترین">{ltr(store.slug)}</Definition><Definition label="نام مالک در ویترین">{store.ownerName.trim() || undefined}</Definition>
+              <Definition label="شمارهٔ تماس ویترین">{ltr(toPersianDigits(store.ownerPhone || ''))}</Definition><Definition label="طرح ویترین">{plans[store.plan] ?? store.plan}</Definition>
+              <Definition label="کالاهای ویترین">{store.productCount === undefined ? undefined : toPersianDigits(store.productCount)}</Definition>
+              <Definition label="شناسهٔ ویترین">{ltr(store.id)}</Definition>
+            </dl>
+            {store.description && <p className="break-words text-sm leading-6 text-slate-700">{store.description}</p>}
+            {store.status === 'active' && <a className={button} href={`/store/${encodeURIComponent(store.slug)}`} target="_blank" rel="noopener noreferrer">نمایش ویترین <ArrowUpLeft aria-hidden="true" className="size-4" /></a>}
+          </div>
+        </details>)}
+        {profile.suppliers.map(supplier => <details key={supplier.id || supplier.name} className="panel-surface group p-3 text-sm">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 font-bold focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
+            <span className="min-w-0 break-words">تأمین‌کننده · {supplier.name}</span><span className="shrink-0 text-xs text-brand-deep">{statuses[supplier.status] ?? 'وضعیت ثبت‌شده'} · <span className="group-open:hidden">نمایش جزئیات</span><span className="hidden group-open:inline">بستن جزئیات</span></span>
+          </summary>
+          <div className="space-y-3 border-t border-brand-border pt-3">
+            <RegistrationSummary registration={supplier} />
+            <dl className="grid grid-cols-2 gap-3"><Definition label="شهر انبار">{supplier.city.trim() || undefined}</Definition>
+              <Definition label="کالاهای ثبت‌شده">{supplier.productCount === undefined ? undefined : toPersianDigits(supplier.productCount)}</Definition>
+              <Definition label="ارسال مستقیم">{supplier.directShipping === undefined ? undefined : supplier.directShipping ? 'فعال' : 'غیرفعال'}</Definition>
+              <Definition label="شناسهٔ تأمین‌کننده">{ltr(supplier.id)}</Definition>
+            </dl>
+            {supplier.description && <p className="break-words text-sm leading-6 text-slate-700">{supplier.description}</p>}
+          </div>
+        </details>)}
+      </section>
     </div>}
   </SupplierDialog>;
 }

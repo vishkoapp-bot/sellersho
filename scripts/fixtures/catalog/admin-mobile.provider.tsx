@@ -44,7 +44,16 @@ window.fetch = async (input, options) => {
       id: 'supplier', fullName: 'آوا رضایی', mobile: '09010000002', role: 'supplier', isActive: false,
       createdAt, capabilities: ['supplier'], username: '', email: 'directory-fixture@example.invalid', stores: [],
       memberships: [{ capability: 'supplier', status: 'active', source: 'supplier_registration', grantedAt: createdAt }],
-      suppliers: [{ name: 'شرکت کیان', city: 'قم', createdAt, status: 'suspended', contractVersion: 4 }],
+      suppliers: [{ id: 'supplier-record', name: 'شرکت کیان', city: 'قم', description: 'تأمین کالای دیجیتال', productCount: 3, directShipping: true, createdAt, status: 'suspended', contractVersion: 4 }],
+    });
+  }
+  if (pathname === '/api/v1/admin/user-directory/seller') {
+    const createdAt = '2026-11-22T00:00:00Z';
+    return Response.json({
+      id: 'seller', fullName: 'مینا کیان', mobile: '09010000001', role: 'customer', isActive: true,
+      createdAt, capabilities: ['customer', 'seller'], username: '', email: '', suppliers: [],
+      memberships: [{ capability: 'seller', status: 'active', source: 'store_ownership', grantedAt: createdAt }],
+      stores: [{ id: 'seller-store', name: 'ویترین کیان', slug: 'kian-shop', ownerName: 'مینا کیان', ownerPhone: '09010000001', description: 'پیشنهادهای منتخب', plan: 'trial', productCount: 3, createdAt, status: 'active', contractVersion: 4 }],
     });
   }
   if (params.has('seed-banners') && pathname === '/api/v1/admin/banners/upload-image') {

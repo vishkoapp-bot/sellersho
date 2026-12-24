@@ -36,17 +36,26 @@ type AdminDirectoryMembership struct {
 }
 
 type AdminDirectoryStore struct {
+	ID              string    `json:"id"`
 	Name            string    `json:"name"`
 	Slug            string    `json:"slug"`
 	OwnerName       string    `json:"ownerName"`
+	OwnerPhone      string    `json:"ownerPhone"`
+	Description     string    `json:"description"`
+	Plan            string    `json:"plan"`
+	ProductCount    int       `json:"productCount"`
 	Status          string    `json:"status"`
 	CreatedAt       time.Time `json:"createdAt"`
 	ContractVersion int       `json:"contractVersion"`
 }
 
 type AdminDirectorySupplier struct {
+	ID              string    `json:"id"`
 	Name            string    `json:"name"`
 	City            string    `json:"city"`
+	Description     string    `json:"description"`
+	ProductCount    int       `json:"productCount"`
+	DirectShipping  bool      `json:"directShipping"`
 	Status          string    `json:"status"`
 	CreatedAt       time.Time `json:"createdAt"`
 	ContractVersion int       `json:"contractVersion"`
@@ -153,12 +162,19 @@ func (r *AdminRepository) GetDirectoryProfile(ctx context.Context, userID uuid.U
 		       ) ORDER BY c.capability) FROM user_capabilities c WHERE c.user_id = u.id
 		           AND (c.capability <> 'super_admin' OR u.mobile = ANY($2::text[]))), '[]'::jsonb),
 		       COALESCE((SELECT jsonb_agg(jsonb_build_object(
-		           'name', s.name, 'slug', s.slug, 'ownerName', s.owner_name, 'status', s.status,
+		           'id', s.id, 'name', s.name, 'slug', s.slug, 'ownerName', s.owner_name,
+		           'ownerPhone', s.owner_phone, 'description', COALESCE(s.description, ''),
+		           'plan', s.active_plan_id, 'productCount', (SELECT count(*) FROM store_products sp WHERE sp.store_id = s.id),
+		           'status', s.status,
 		           'createdAt', s.created_at, 'contractVersion', s.signed_contract_version
 		       ) ORDER BY s.created_at DESC, s.id DESC) FROM stores s
 		           WHERE s.owner_user_id = u.id AND s.owner_type = 'dropshipper'), '[]'::jsonb),
 		       COALESCE((SELECT jsonb_agg(jsonb_build_object(
-		           'name', p.name, 'city', p.warehouse_city, 'status', p.approval_status,
+		           'id', p.id, 'name', p.name, 'city', p.warehouse_city,
+		           'description', COALESCE(p.description, ''), 'productCount', (SELECT count(*) FROM products pr WHERE pr.supplier_id = p.id),
+		           'directShipping', EXISTS (SELECT 1 FROM supplier_shipping_methods sm
+		               WHERE sm.supplier_id = u.id::text AND sm.method = 'direct' AND sm.status = 'enabled'),
+		           'status', p.approval_status,
 		           'createdAt', p.created_at, 'contractVersion', p.signed_contract_version
 		       ) ORDER BY p.created_at DESC, p.id DESC) FROM suppliers p
 		           WHERE p.owner_user_id = u.id), '[]'::jsonb)

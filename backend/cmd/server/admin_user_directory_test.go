@@ -150,10 +150,10 @@ func TestAdminUserDirectoryReadsSignupsAndAllPages(t *testing.T) {
 		}
 		return profile
 	}
-	if user := profile(owner.ID); len(user.Stores) != 1 || user.Stores[0].Slug != slug || user.Stores[0].OwnerName != "مینا کیان" || user.Stores[0].ContractVersion != 4 || len(user.Suppliers) != 0 {
+	if user := profile(owner.ID); len(user.Stores) != 1 || user.Stores[0].ID == "" || user.Stores[0].Slug != slug || user.Stores[0].OwnerName != "مینا کیان" || user.Stores[0].ContractVersion != 4 || user.Stores[0].ProductCount != 0 || len(user.Suppliers) != 0 {
 		t.Fatalf("wrong storefront details or scope: %+v", user)
 	}
-	if user := profile(supplierID); user.Email != "signup-directory@example.invalid" || len(user.Suppliers) != 1 || user.Suppliers[0].City != "قم" || user.Suppliers[0].ContractVersion != 4 || len(user.Stores) != 0 {
+	if user := profile(supplierID); user.Email != "signup-directory@example.invalid" || len(user.Suppliers) != 1 || user.Suppliers[0].ID == "" || user.Suppliers[0].City != "قم" || user.Suppliers[0].ContractVersion != 4 || user.Suppliers[0].ProductCount != 0 || len(user.Stores) != 0 {
 		t.Fatalf("wrong supplier details or scope: %+v", user)
 	}
 

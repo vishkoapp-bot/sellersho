@@ -67,7 +67,9 @@ test('super-admin can page, find a registration by business name and open its pr
     await page.click(`${list} button`);
     await waitText(page, 'directory-fixture@example.invalid');
     const dialog = 'dialog[aria-labelledby="admin-user-profile-title"]';
+    await page.click(`${dialog} details summary`);
     assert.match(await page.$eval(dialog, node => node.textContent ?? ''), /شرکت کیان.*نسخهٔ ثبت‌شدهٔ قرارداد۴.*قم/s);
+    assert.match(await page.$eval(`${dialog} details`, node => node.textContent ?? ''), /۳.*ارسال مستقیم.*فعال.*تأمین کالای دیجیتال/s);
     assert.equal(await page.$eval(dialog, node => node.scrollWidth - node.clientWidth > 1), false);
     await page.keyboard.press('Escape');
     await page.waitForSelector(dialog, { hidden: true });
@@ -77,6 +79,19 @@ test('super-admin can page, find a registration by business name and open its pr
     await clickText(page, 'پاک کردن فیلترها', `${section} button`);
     await waitText(page, 'مینا کیان');
     assert.equal(await hasOverflow(page), false);
+  }));
+
+test('user profile reveals its storefront and opens the public link', { timeout: 60000 }, () =>
+  visit('/admin?admin=super&section=users', 320, async page => {
+    await waitText(page, 'مینا کیان');
+    await page.click('[aria-labelledby="admin-users-title"] ul[aria-label="حساب‌های کاربری"] button');
+    const dialog = 'dialog[aria-labelledby="admin-user-profile-title"]';
+    await page.waitForSelector(`${dialog} details`);
+    await page.click(`${dialog} details summary`);
+    const link = `${dialog} a[href="/store/kian-shop"]`;
+    assert.equal(await page.$eval(link, node => (node as HTMLAnchorElement).target), '_blank');
+    assert.match(await page.$eval(`${dialog} details`, node => node.textContent ?? ''), /ویترین کیان.*۳.*پیشنهادهای منتخب/s);
+    assert.equal(await page.$eval(dialog, node => node.scrollWidth - node.clientWidth > 1), false);
   }));
 
 test('warehouse capacity load can be retried and a failed update is reported as a failure', { timeout: 60000 }, () =>

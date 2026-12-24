@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { LoginOtpTimer, useLoginOtpTimer } from '../auth/LoginOtpTimer';
+import { useSmsOtp } from '../auth/useSmsOtp';
 import { ArrowRight, Warehouse } from 'lucide-react';
 import { WorkspaceAlternatives } from '../common/WorkspaceAlternatives';
 import { AuthRequestSupersededError, useAuth, warehouseRoleFromCapabilities } from '../../context/AuthContext';
@@ -21,6 +22,7 @@ export function WarehouseAuthGuard({ onBackToCustomerSite, children }: {
   const [mobile, setMobile] = useState('');
   const [verifiedMobile, setVerifiedMobile] = useState('');
   const [otp, setOtp] = useState('');
+  const { send: sendSms, stop: stopSms } = useSmsOtp(setOtp);
   const timer = useLoginOtpTimer();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -44,10 +46,9 @@ export function WarehouseAuthGuard({ onBackToCustomerSite, children }: {
     setBusy(true);
     setError('');
     try {
-      const response = await authApi.sendOTP(clean);
+      const response = await sendSms(clean);
       setVerifiedMobile(clean);
-      setOtp('');
-      timer.start(response.expiresIn);
+      timer.start(response.expiresIn, response.resendAfter);
       setDeliveryPending(response.delivery === 'pending');
     } catch (cause) {
       setError(otpSendError(cause));
@@ -69,6 +70,7 @@ export function WarehouseAuthGuard({ onBackToCustomerSite, children }: {
     }
     setBusy(true);
     setError('');
+    stopSms();
     try {
       await authenticate(async () => {
         const response = await authApi.verifyOTP(verifiedMobile, otp);
@@ -108,7 +110,7 @@ export function WarehouseAuthGuard({ onBackToCustomerSite, children }: {
             <form onSubmit={verifyCode} className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p role="status" className="text-sm text-slate-700">{deliveryPending ? pendingOtpNotice : <>کد برای <bdi>{verifiedMobile}</bdi> ارسال شد.</>}</p>
-                <button type="button" disabled={busy} onClick={() => { setVerifiedMobile(''); timer.clear(); setOtp(''); setError(''); }}
+                <button type="button" disabled={busy} onClick={() => { stopSms(); setVerifiedMobile(''); timer.clear(); setOtp(''); setError(''); }}
                   className="min-h-11 rounded-lg px-2 text-sm font-bold text-brand-deep underline underline-offset-4">ویرایش شماره</button>
               </div>
               <label htmlFor="warehouse-otp" className="block text-sm font-bold">کد چهاررقمی</label>

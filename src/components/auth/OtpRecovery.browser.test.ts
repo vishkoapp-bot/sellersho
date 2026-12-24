@@ -66,7 +66,7 @@ for (const [url, phone] of roles) {
         window.fetch = async (input, init) => {
           if (!String(input).endsWith('/auth/otp/send')) return base(input, init);
           phones.push(JSON.parse(String(init?.body)).mobile);
-          if (phones.length === 1) return Response.json({ code: 'otp_resend_cooldown', expiresIn: 101 }, { status: 429 });
+          if (phones.length === 1) return Response.json({ code: 'otp_resend_cooldown', expiresIn: 101, resendAfter: 20 }, { status: 429 });
           if (phones.length === 2) return Response.json({ code: 'otp_delivery_failed', error: 'ارسال پیامک انجام نشد.' }, { status: 502 });
           return Response.json({ success: true, expiresIn: 120, delivery: 'sent' });
         };
@@ -91,6 +91,8 @@ for (const [url, phone] of roles) {
       await waitText(page, 'اگر پیامک را دریافت کرده‌اید، همان کد را وارد کنید.');
       assert.equal(await page.$(resend + ':enabled'), null);
       await advance(12);
+      assert.equal(await page.$(resend + ':enabled'), null);
+      await advance(9);
       await page.waitForSelector(resend + ':enabled', { timeout: 2000 });
       assert.deepEqual(await requests(), ['09120000000']);
       await page.focus(input);
@@ -114,3 +116,27 @@ for (const [url, phone] of roles) {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }));
 }
+
+test('WebOTP starts before the send and fills the code without submitting', () =>
+  visit('/supplier?fixture-otp-wire', 390, async page => {
+    await fillInput(page, '#supplier-sign-in-mobile', '۰۹۱۲۰۰۰۰۰۰۰');
+    await page.evaluate(() => {
+      Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+      Object.defineProperty(window, 'OTPCredential', { value: true, configurable: true });
+      Object.defineProperty(navigator, 'credentials', { value: {}, configurable: true });
+      let receive: ((credential: Credential) => void) | undefined;
+      navigator.credentials.get = () => new Promise(resolve => { receive = resolve; });
+      const base = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        if (String(input).endsWith('/auth/otp/verify')) throw new Error('Unexpected verification');
+        if (!String(input).endsWith('/auth/otp/send')) return base(input, init);
+        if (!receive) throw new Error('The receiver must be ready before sending');
+        receive({ code: '۴۲۱۹' } as unknown as Credential);
+        return Response.json({ success: true, delivery: 'sent', expiresIn: 118, resendAfter: 28 });
+      };
+    });
+    await page.click('form:has(#supplier-sign-in-mobile) button[type="submit"]');
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#supplier-sign-in-otp')?.value === '4219');
+    assert.ok(await page.$('#supplier-sign-in-otp:enabled'));
+    assert.equal(await page.$('#login-error'), null);
+  }));

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/ippanel"
@@ -59,9 +60,17 @@ func TestLoginOTPDeliveryUncertainKeepsVerificationAvailable(t *testing.T) {
 	if first["delivery"] != "pending" || first["success"] != true || first["expiresIn"] == float64(0) || first["code"] != nil {
 		t.Fatal("uncertain delivery must permit verification without exposing the code")
 	}
+	if err := redis.Client.PExpire(context.Background(), "otp:cooldown:"+mobile, 8*time.Second).Err(); err != nil {
+		t.Fatal(err)
+	}
 	retry := send(mobile, http.StatusTooManyRequests)
 	if retry["code"] != "otp_resend_cooldown" || retry["delivery"] != "pending" || sends.Load() != 1 {
 		t.Fatal("cooldown did not preserve the existing delivery attempt")
+	}
+	resendAfter, _ := retry["resendAfter"].(float64)
+	expiresIn, _ := retry["expiresIn"].(float64)
+	if resendAfter <= 0 || resendAfter > 8 || expiresIn <= resendAfter {
+		t.Fatalf("expected separate Redis deadlines, expiry=%v resend=%v", expiresIn, resendAfter)
 	}
 	code, _ := delivered.Load().(string)
 	if code == "" || !service.VerifyOTP(context.Background(), mobile, code) || service.VerifyOTP(context.Background(), mobile, code) {

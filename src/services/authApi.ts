@@ -6,6 +6,7 @@ export interface OTPSendResponse {
   success: boolean;
   mobile: string;
   expiresIn: number;
+  resendAfter?: number;
   message: string;
   delivery?: 'sent' | 'pending';
 }
@@ -40,8 +41,8 @@ export const authApi = {
     const normalizedMobile = normalizeIranianMobile(mobile);
     const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
     const startedOffline = offline();
-    const pending = (expiresIn = 120): OTPSendResponse => ({
-      success: true, mobile: normalizedMobile, expiresIn, delivery: 'pending', message: pendingOtpNotice,
+    const pending = (expiresIn = 120, resendAfter?: number): OTPSendResponse => ({
+      success: true, mobile: normalizedMobile, expiresIn, resendAfter, delivery: 'pending', message: pendingOtpNotice,
     });
     const body = JSON.stringify({ mobile: normalizedMobile, partner: partnerOtpIntent() });
     for (let retries = 0; ; retries++) {
@@ -61,8 +62,8 @@ export const authApi = {
           if (offline()) throw cause;
           continue;
         }
-        if (cause.status === 429 && cause.body?.code === 'otp_resend_cooldown' && Number.isInteger(cause.body.expiresIn) && cause.body.expiresIn > 0) {
-          return pending(cause.body.expiresIn);
+        if (cause.status === 429 && cause.body?.code === 'otp_resend_cooldown' && Number.isInteger(cause.body.expiresIn) && cause.body.expiresIn >= 0) {
+          return pending(cause.body.expiresIn, cause.body.resendAfter);
         }
         // A stale connectivity flag alone must not block a working request.
         if (cause.status === 0 && startedOffline && offline()) throw cause;

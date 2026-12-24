@@ -4,13 +4,11 @@ import { useStoreManager } from '../../context/StoreContext';
 import { useFinance } from '../../context/FinanceContext';
 import { toPersianDigits } from '../../utils/formatters';
 import { useToast } from '../../context/ToastContext';
-import { otpDeadline } from '../auth/LoginOtpTimer';
-import { otpSendError } from '../auth/loginOtpForm';
 import { authApi } from '../../services/authApi';
 import { ApiError } from '../../services/apiClient';
 import { contractApi, isUsableContract, type ContractRevision } from '../../services/contractApi';
 import { normalizeIranianMobile, isValidIranianMobile } from '../../utils/validators';
-import { prepareSupplierEntry } from '../auth/supplierEntry';
+import { prepareSupplierEntry, type SupplierEntry } from '../auth/supplierEntry';
 import { PartnerSignIn } from '../auth/PartnerSignIn';
 import { ContractReader } from '../common/ContractReader';
 import { record } from './campaign/acquisition';
@@ -33,13 +31,13 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
   const member = roles?.includes('supplier');
   const [problem, setProblem] = useState<{ field?: string; text: string; existing?: boolean } | null>(null);
   const existing = !currentUser && problem?.existing === true;
-  const [verification, setVerification] = useState<{ mobile: string; until?: number; pending?: boolean; sendError?: string }>();
+  const [verification, setVerification] = useState<SupplierEntry>();
   const mounted = useRef(true);
   React.useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  const [phase, setPhase] = useState<'idle' | 'register' | 'sms'>('idle');
+  const [phase, setPhase] = useState<'idle' | 'register'>('idle');
   const loading = phase !== 'idle';
   const [form, setForm] = useState<SupplierForm>({ companyName: '', managerName: '', phone: '', email: '', warehouseCity: '' });
   React.useEffect(() => {
@@ -90,19 +88,6 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
     }
   }
 
-  async function sendSignInCode(mobile: string, registered: boolean) {
-    setPhase('sms');
-    try {
-      const sms = await authApi.sendOTP(mobile);
-      if (!mounted.current) return;
-      prepareSupplierEntry({ mobile, registered, until: otpDeadline(sms.expiresIn), pending: sms.delivery === 'pending' });
-    } catch (cause) {
-      if (!mounted.current) return;
-      prepareSupplierEntry({ mobile, registered, sendError: otpSendError(cause) });
-    }
-    setActiveView('supplier_dashboard');
-  }
-
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (submitting.current || (!existing && !contractAccepted) || member || !isSessionReady) return;
@@ -117,13 +102,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
     submitting.current = true;
     try {
       if (existing) {
-        setPhase('sms');
-        try {
-          const sms = await authApi.sendOTP(normalizedPhone);
-          if (mounted.current) setVerification({ mobile: normalizedPhone, until: otpDeadline(sms.expiresIn), pending: sms.delivery === 'pending' });
-        } catch (cause) {
-          if (mounted.current) setVerification({ mobile: normalizedPhone, sendError: otpSendError(cause) });
-        }
+        setVerification({ mobile: normalizedPhone, requestCode: true });
         return;
       }
       setPhase('register');
@@ -142,7 +121,8 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
         await refreshToken();
         if (mounted.current) setActiveView('supplier_dashboard');
       } else {
-        await sendSignInCode(normalizedPhone, true);
+        prepareSupplierEntry({ mobile: normalizedPhone, registered: true, requestCode: true });
+        setActiveView('supplier_dashboard');
       }
     } catch (cause) {
       if (!mounted.current) return;
@@ -267,7 +247,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
                         onChange={event => setAcceptedContract(event.target.checked ? contract : null)} className="size-4 shrink-0 accent-[var(--shop-forest)]" /> قرارداد تأمین‌کننده را مطالعه کرده‌ام و می‌پذیرم.
                     </label>
                     <button type="submit" disabled={loading || !contractAccepted} className="partner-cta w-full">
-                      {phase === 'sms' ? 'در حال درخواست پیامک…' : loading ? 'در حال ثبت‌نام…' : currentUser ? 'افزودن نقش تأمین‌کننده' : 'ثبت‌نام و دریافت کد ورود'}<ArrowLeft size={17} aria-hidden="true"/>
+                      {loading ? 'در حال ثبت‌نام…' : currentUser ? 'افزودن نقش تأمین‌کننده' : 'ثبت‌نام و دریافت کد ورود'}<ArrowLeft size={17} aria-hidden="true"/>
                     </button>
                     {!currentUser && <button type="button" onClick={openSignIn} className="partner-link">ورود به پنل تأمین‌کننده</button>}
                   </>}

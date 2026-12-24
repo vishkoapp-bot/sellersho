@@ -71,9 +71,14 @@ func (s *OTPService) GenerateAndStoreOTP(ctx context.Context, mobile string) (st
 	return "", s.sendOTP(ctx, mobile, "otp", loginOTPKeys(mobile), 9000, LoginOTPLifetime)
 }
 
-// RemainingLoginOTP reads the lifetime without revealing or refreshing the code.
-func (s *OTPService) RemainingLoginOTP(ctx context.Context, mobile string) (time.Duration, error) {
-	return s.redisClient.Client.TTL(ctx, loginOTPKeys(phone.Normalize(mobile))[0]).Result()
+// LoginOTPTiming reads both deadlines without revealing or refreshing the code.
+func (s *OTPService) LoginOTPTiming(ctx context.Context, mobile string) (expiresIn, resendAfter time.Duration, err error) {
+	keys := loginOTPKeys(phone.Normalize(mobile))
+	pipe := s.redisClient.Client.TxPipeline()
+	expiry := pipe.PTTL(ctx, keys[0])
+	retry := pipe.PTTL(ctx, keys[1])
+	_, err = pipe.Exec(ctx)
+	return expiry.Val(), retry.Val(), err
 }
 
 // SendSupplierMemberOTP sends a six-digit invitation code to the employee.
@@ -155,7 +160,7 @@ return {1, previousCode, previousCodeExpiry, previousAttempts, previousAttemptsE
 			// A definite rejection leaves an earlier delivered code usable for
 			// its remaining lifetime. Guard the restore by generation so it
 			// cannot overwrite a newer or already consumed reservation.
-			cleanup, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 250*time.Millisecond)
 			const rollback = `
 if redis.call('GET',KEYS[2])~=ARGV[1] or redis.call('GET',KEYS[1])~=ARGV[2] then return 0 end
 if not KEYS[4] then redis.call('DEL',KEYS[2]) end

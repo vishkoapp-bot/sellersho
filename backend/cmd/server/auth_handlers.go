@@ -285,7 +285,12 @@ func handleSendOTP(w http.ResponseWriter, r *http.Request, ctx context.Context, 
 	mobile := phone.Normalize(req.Mobile)
 	started := time.Now()
 	_, err := otpService.GenerateAndStoreOTP(ctx, mobile)
-	remaining := max(0, int(auth.LoginOTPLifetime/time.Second)-int(time.Since(started)/time.Second))
+	secondsLeft := func(duration time.Duration) int {
+		return int((max(0, duration) + time.Second - 1) / time.Second)
+	}
+	elapsed := time.Since(started)
+	remaining := secondsLeft(auth.LoginOTPLifetime - elapsed)
+	resendAfter := secondsLeft(auth.OTPResendCooldown - elapsed)
 	status, delivery := http.StatusOK, "sent"
 	message := "کد یکبارمصرف ارسال شد."
 	responseCode := ""
@@ -294,12 +299,8 @@ func handleSendOTP(w http.ResponseWriter, r *http.Request, ctx context.Context, 
 	case errors.Is(err, auth.ErrOTPDeliveryUnknown), errors.Is(err, auth.ErrOTPCooldown):
 		delivery = "pending"
 		message = "اگر پیامک را دریافت کرده‌اید، همان کد را وارد کنید."
-		if ttl, ttlErr := otpService.RemainingLoginOTP(ctx, mobile); ttlErr == nil {
-			remaining = max(0, int(ttl/time.Second))
-		}
 		if errors.Is(err, auth.ErrOTPCooldown) {
 			status, responseCode = http.StatusTooManyRequests, "otp_resend_cooldown"
-			w.Header().Set("Retry-After", strconv.Itoa(int(auth.OTPResendCooldown/time.Second)))
 		} else {
 			status = http.StatusAccepted
 		}
@@ -323,6 +324,13 @@ func handleSendOTP(w http.ResponseWriter, r *http.Request, ctx context.Context, 
 		return
 	}
 
+	if expiry, retry, timingErr := otpService.LoginOTPTiming(ctx, mobile); timingErr == nil {
+		remaining, resendAfter = secondsLeft(expiry), secondsLeft(retry)
+	}
+	if status == http.StatusTooManyRequests {
+		w.Header().Set("Retry-After", strconv.Itoa(resendAfter))
+	}
+
 	if status == http.StatusOK && len(req.Partner) != 0 && !partnerTrackingDisabled(r) {
 		for _, observe := range observers {
 			observe(ctx, req.Partner, "otp_requested", "")
@@ -330,13 +338,14 @@ func handleSendOTP(w http.ResponseWriter, r *http.Request, ctx context.Context, 
 	}
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(struct {
-		Success   bool   `json:"success"`
-		Mobile    string `json:"mobile"`
-		ExpiresIn int    `json:"expiresIn"`
-		Message   string `json:"message"`
-		Delivery  string `json:"delivery"`
-		Code      string `json:"code,omitempty"`
-	}{status != http.StatusTooManyRequests, mobile, remaining, message, delivery, responseCode})
+		Success     bool   `json:"success"`
+		Mobile      string `json:"mobile"`
+		ExpiresIn   int    `json:"expiresIn"`
+		ResendAfter int    `json:"resendAfter"`
+		Message     string `json:"message"`
+		Delivery    string `json:"delivery"`
+		Code        string `json:"code,omitempty"`
+	}{status != http.StatusTooManyRequests, mobile, remaining, resendAfter, message, delivery, responseCode})
 }
 
 func handleVerifyOTP(

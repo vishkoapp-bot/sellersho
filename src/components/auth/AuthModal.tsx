@@ -5,9 +5,10 @@ import { isValidIranianMobile, normalizeIranianMobile } from '../../utils/valida
 import { toPersianDigits } from '../../utils/formatters';
 import { Phone, KeyRound, X, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { authApi, pendingOtpNotice } from '../../services/authApi';
+import { pendingOtpNotice } from '../../services/authApi';
 import { loginOtpInput, otpSendError } from './loginOtpForm';
 import { LoginOtpTimer, useLoginOtpTimer } from './LoginOtpTimer';
+import { useSmsOtp } from './useSmsOtp';
 import { ApiError, isMockMode } from '../../services/apiClient';
 import { adminRolesForCapabilities, AuthRequestSupersededError, useAuth } from '../../context/AuthContext';
 import { useStoreManager } from '../../context/StoreContext';
@@ -47,6 +48,7 @@ export const AuthModal: React.FC<Props> = ({
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [mobile, setMobile] = useState('');
   const [otp, setOtp] = useState('');
+  const { send: sendSms, stop: stopSms } = useSmsOtp(setOtp);
   const timer = useLoginOtpTimer();
   const [sendError, setSendError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -60,8 +62,8 @@ export const AuthModal: React.FC<Props> = ({
     const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
     style.overflow = 'hidden';
     style.paddingRight = `${scrollbarWidth}px`;
-    return () => { style.overflow = overflow; style.paddingRight = paddingRight; };
-  }, [isOpen]);
+    return () => { stopSms(); style.overflow = overflow; style.paddingRight = paddingRight; };
+  }, [isOpen, stopSms]);
 
   if (!isOpen) return null;
 
@@ -82,10 +84,9 @@ export const AuthModal: React.FC<Props> = ({
       inFlight.current = true;
       setIsLoading(true);
       try {
-        const res = await authApi.sendOTP(cleanMobile);
+        const res = await sendSms(cleanMobile);
         setStep('otp');
-        timer.start(res.expiresIn);
-        setOtp('');
+        timer.start(res.expiresIn, res.resendAfter);
         setDeliveryPending(res.delivery === 'pending');
         if (res.delivery !== 'pending') success(`کد یکبارمصرف به شماره ${toPersianDigits(cleanMobile)} پیامک شد.`);
       } catch (cause) {
@@ -115,6 +116,7 @@ export const AuthModal: React.FC<Props> = ({
       return;
     }
     const cleanMobile = normalizeIranianMobile(mobile);
+    stopSms();
 
     if (!isMockMode()) {
       inFlight.current = true;
@@ -266,7 +268,7 @@ export const AuthModal: React.FC<Props> = ({
                 <button
                   type="button"
                   disabled={isLoading}
-                  onClick={() => { setOtp(''); setSendError(''); timer.clear(); setStep('phone'); }}
+                  onClick={() => { stopSms(); setOtp(''); setSendError(''); timer.clear(); setStep('phone'); }}
                   className="min-h-11 text-brand-deep text-xs font-bold hover:underline px-1"
                 >
                   ویرایش شماره

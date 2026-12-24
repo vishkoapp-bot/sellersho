@@ -6,6 +6,7 @@ import { ApiError } from '../../services/apiClient';
 import { isValidIranianMobile, normalizeIranianMobile } from '../../utils/validators';
 import { loginOtpInput, otpSendError } from './loginOtpForm';
 import { LoginOtpTimer, useLoginOtpTimer } from './LoginOtpTimer';
+import { useSmsOtp } from './useSmsOtp';
 import type { SupplierEntry } from './supplierEntry';
 
 type Props = {
@@ -28,13 +29,15 @@ export function PartnerSignIn({ role, onBack, verify, initial, embedded }: Props
   const Icon = seller ? Store : PackageOpen;
   const [mobile, setMobile] = useState(initial?.mobile ?? '');
   const [code, setCode] = useState('');
-  const timer = useLoginOtpTimer(initial?.until);
+  const { send: sendSms, stop: stopSms } = useSmsOtp(setCode);
+  const timer = useLoginOtpTimer();
   const { until: deadline, remaining } = timer;
-  const [pending, setPending] = useState(initial?.pending ?? false);
+  const [pending, setPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const registered = initial?.registered && initial.mobile === normalizeIranianMobile(mobile);
-  const [problem, setProblem] = useState(initial?.sendError ?? '');
+  const [problem, setProblem] = useState('');
+  const autoRequested = useRef(false);
   const mobileInput = useRef<HTMLInputElement>(null);
   const otpInput = useRef<HTMLInputElement>(null);
   const mobileId = role + '-sign-in-mobile';
@@ -45,7 +48,7 @@ export function PartnerSignIn({ role, onBack, verify, initial, embedded }: Props
   }, [deadline]);
 
   const submit = async (resend = false) => {
-    if (inFlight.current || (resend && timer.retryIn > 0)) return;
+    if (inFlight.current || ((resend || !remaining) && timer.retryIn > 0)) return;
     const phone = normalizeIranianMobile(mobile);
     if (!isValidIranianMobile(phone)) {
       setProblem('شمارهٔ موبایل را با ۰۹ و در ۱۱ رقم وارد کن.');
@@ -62,17 +65,18 @@ export function PartnerSignIn({ role, onBack, verify, initial, embedded }: Props
       otpInput.current?.focus();
       return;
     }
+    autoRequested.current = true;
     inFlight.current = true;
     setBusy(true);
     setProblem('');
     try {
       if (checking) {
+        stopSms();
         await verify(phone, code);
       } else {
-        const response = await authApi.sendOTP(phone);
+        const response = await sendSms(phone);
         setMobile(phone);
-        setCode('');
-        timer.start(response.expiresIn);
+        timer.start(response.expiresIn, response.resendAfter);
         setPending(response.delivery === 'pending');
       }
     } catch (reason) {
@@ -94,6 +98,14 @@ export function PartnerSignIn({ role, onBack, verify, initial, embedded }: Props
     }
   };
 
+  useEffect(() => {
+    if (!initial?.requestCode || autoRequested.current) return;
+    const request = window.setTimeout(() => {
+      void submit();
+    }, 0);
+    return () => window.clearTimeout(request);
+  }, [initial?.requestCode, submit]);
+
   const Container = embedded ? 'div' : 'main';
   return <Container dir="rtl" className={embedded ? 'grid gap-3 text-[var(--ui-ink)]' : 'grid min-h-dvh flex-1 grid-cols-1 place-content-center justify-items-center bg-[var(--ui-canvas)] px-4 py-8 text-[var(--ui-ink)]'}>
     <section className="w-full max-w-[26rem] space-y-5 rounded-2xl border border-[var(--ui-line)] bg-white p-5 sm:p-7" aria-labelledby="partner-login">
@@ -110,7 +122,7 @@ export function PartnerSignIn({ role, onBack, verify, initial, embedded }: Props
             <label htmlFor={mobileId} className="text-sm font-bold">شماره موبایل</label>
             {!!deadline && <button type="button" className="min-h-11 text-sm font-bold text-[var(--ui-accent)] underline underline-offset-4"
               disabled={busy} onClick={() => {
-                setCode(''); setProblem(''); timer.clear(); setPending(false);
+                stopSms(); setCode(''); setProblem(''); timer.clear(); setPending(false);
                 mobileInput.current?.focus();
               }}>ویرایش شماره</button>}
           </div>
@@ -127,11 +139,11 @@ export function PartnerSignIn({ role, onBack, verify, initial, embedded }: Props
             readOnly={busy} disabled={!remaining} required={remaining > 0} value={code}
             aria-describedby={problem ? 'otp-timer login-error' : 'otp-timer'}
             className="min-h-12 w-full rounded-lg border border-[var(--ui-line)] text-center text-xl font-bold tracking-[.4em] disabled:bg-[var(--ui-canvas)]"/>
-          <LoginOtpTimer id="otp-timer" timer={timer} busy={busy} onResend={remaining ? () => void submit(true) : undefined} />
+          <LoginOtpTimer id="otp-timer" timer={timer} busy={busy} onResend={remaining || timer.retryIn ? () => void submit(true) : undefined} />
         </div>}
         {problem && <p role="alert" id="login-error" className="text-sm leading-6 text-rose-800">{problem}</p>}
-        <button type="submit" className="min-h-12 w-full rounded-lg bg-[var(--ui-accent)] px-3 text-sm font-bold text-white hover:bg-[var(--ui-accent-hover)] disabled:opacity-60" disabled={busy}>
-          {busy ? 'لطفاً صبر کن…' : !deadline ? 'دریافت کد تأیید' : !remaining ? 'ارسال مجدد کد یکبارمصرف' : 'تأیید و ورود'}
+        <button type="submit" className="min-h-12 w-full rounded-lg bg-[var(--ui-accent)] px-3 text-sm font-bold text-white hover:bg-[var(--ui-accent-hover)] disabled:opacity-60" disabled={busy || (!remaining && timer.retryIn > 0)}>
+          {busy ? (deadline && remaining ? 'لطفاً صبر کن…' : 'در حال درخواست پیامک…') : !deadline ? 'دریافت کد تأیید' : !remaining ? 'ارسال مجدد کد یکبارمصرف' : 'تأیید و ورود'}
         </button>
       </form>
       {!embedded && !deadline && !registered && <a className="flex min-h-11 items-center justify-center border-t border-[var(--ui-line)] pt-3 text-sm font-bold text-[var(--ui-accent)] underline underline-offset-4"

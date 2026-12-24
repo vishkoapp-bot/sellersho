@@ -60,8 +60,9 @@ test('supplier sees progress during a slow SMS send and one registration despite
     });
     await page.click(signup);
     await page.waitForFunction(() => !!(window as any).finishSend);
-    await page.$eval('#supplier-form form', form => (form as HTMLFormElement).requestSubmit());
-    assert.match(await page.$eval(signup, e => e.innerText), /پیامک/);
+    const login = 'form:has(#supplier-sign-in-mobile)';
+    await page.$eval(login, form => (form as HTMLFormElement).requestSubmit());
+    assert.match(await page.$eval(login + ' button[type="submit"]:disabled', e => e.textContent ?? ''), /پیامک/);
     await page.evaluate(() => (window as any).finishSend());
     await page.waitForSelector(code, { visible: true });
     assert.match(await page.$eval('form:has(#supplier-sign-in-otp)', e => e.innerText), /حساب تأمین‌کننده ثبت شد/);

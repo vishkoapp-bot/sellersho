@@ -1,6 +1,6 @@
 // Registration and sign-in are two views of the same SPA. Carry only the
 // destination phone and delivery metadata across that transition, never a code.
-export type SupplierEntry = { mobile: string; until?: number; pending?: boolean; registered?: boolean; sendError?: string };
+export type SupplierEntry = { mobile: string; requestCode?: boolean; registered?: boolean };
 let nextEntry: SupplierEntry | undefined;
 
 export function prepareSupplierEntry(entry: SupplierEntry) {

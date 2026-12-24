@@ -2267,10 +2267,10 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/views/events", func(w http.ResponseWriter, r *http.Request) { handleT01ViewEvent(w, r, db.DB) })
 	mux.HandleFunc("/api/v1/newsletter/subscribe", func(w http.ResponseWriter, r *http.Request) { handleT01NewsletterSubscribe(w, r, db.DB) })
 	mux.HandleFunc("/api/v1/newsletter/unsubscribe", func(w http.ResponseWriter, r *http.Request) { handleT01NewsletterUnsubscribe(w, r, db.DB) })
-	// Demo gateway (D18, demo-only, public: unauthenticated probe reaches validation).
-	mux.HandleFunc("/api/v1/payments/demo-gateway/info", func(w http.ResponseWriter, r *http.Request) { handleT01DemoGatewayInfo(w, r, db.DB) })
-	mux.HandleFunc("/api/v1/payments/demo-gateway/status", func(w http.ResponseWriter, r *http.Request) { handleT01DemoGatewayStatus(w, r, db.DB) })
-	mux.HandleFunc("/api/v1/payments/demo-gateway/callback", func(w http.ResponseWriter, r *http.Request) { handleT01DemoGatewayCallback(w, r, db.DB) })
+	// Demo gateway (D18, demo-only, development/test environments only).
+	mux.HandleFunc("/api/v1/payments/demo-gateway/info", demoGatewayEnvironmentGate(cfg.Environment, func(w http.ResponseWriter, r *http.Request) { handleT01DemoGatewayInfo(w, r, db.DB) }))
+	mux.HandleFunc("/api/v1/payments/demo-gateway/status", demoGatewayEnvironmentGate(cfg.Environment, func(w http.ResponseWriter, r *http.Request) { handleT01DemoGatewayStatus(w, r, db.DB) }))
+	mux.HandleFunc("/api/v1/payments/demo-gateway/callback", demoGatewayEnvironmentGate(cfg.Environment, func(w http.ResponseWriter, r *http.Request) { handleT01DemoGatewayCallback(w, r, db.DB) }))
 	// Geo (D06): probe 401, so any valid token is required; role is unverified.
 	mux.HandleFunc("/api/v1/geo/provinces", AuthMiddleware(jwtService, func(w http.ResponseWriter, r *http.Request) { handleT01GeoProvinces(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/geo/cities", AuthMiddleware(jwtService, func(w http.ResponseWriter, r *http.Request) { handleT01GeoCities(w, r, db.DB) }))
@@ -2704,7 +2704,7 @@ func run(signalCtx context.Context) (result error) {
 	log.Printf("Running at http://localhost%s", addr)
 	log.Printf("==================================================")
 
-	server := newHTTPServer(addr, observability.Default.HTTP(mux, state.Admission(enableCORS(requestbudget.NewWithReporter(requestbudget.DefaultConfig(), observability.Default)(mux), cfg))))
+	server := newHTTPServer(addr, limitAPIRequestBody(observability.Default.HTTP(mux, state.Admission(enableCORS(requestbudget.NewWithReporter(requestbudget.DefaultConfig(), observability.Default)(mux), cfg)))))
 
 	process.Server = server
 	stopStartup()

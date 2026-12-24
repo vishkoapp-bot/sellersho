@@ -3,6 +3,8 @@ package main
 import (
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -33,5 +35,52 @@ func TestProductionSlowHeaderSocketDeadline(t *testing.T) {
 	}
 	if server.ReadTimeout != 65*time.Second || server.WriteTimeout != 70*time.Second || server.IdleTimeout != 60*time.Second || server.MaxHeaderBytes != 64<<10 {
 		t.Fatal("production socket ceilings changed")
+	}
+}
+
+func TestLimitAPIRequestBodyRejectsOversizedJSONBeforeHandler(t *testing.T) {
+	called := false
+	handler := limitAPIRequestBody(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		called = true
+	}))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/otp/send", strings.NewReader(strings.Repeat("x", maxAPIRequestBytes+1)))
+	req.Header.Set("Content-Type", "application/json")
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != http.StatusRequestEntityTooLarge || called {
+		t.Fatalf("oversized JSON request reached handler or returned wrong status: code=%d called=%v", res.Code, called)
+	}
+}
+
+func TestLimitAPIRequestBodyKeepsMultipartUploadsUnchanged(t *testing.T) {
+	called := false
+	handler := limitAPIRequestBody(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/upload/product-image", strings.NewReader(strings.Repeat("x", maxAPIRequestBytes+1)))
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=fixture")
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != http.StatusNoContent || !called {
+		t.Fatalf("multipart upload was unexpectedly rejected by global JSON limit: code=%d called=%v", res.Code, called)
+	}
+}
+
+func TestLimitAPIRequestBodyCapsChunkedJSON(t *testing.T) {
+	handler := limitAPIRequestBody(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		buf := make([]byte, maxAPIRequestBytes+1)
+		if _, err := r.Body.Read(buf); err == nil {
+			t.Error("chunked request body was not capped")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/otp/send", strings.NewReader(strings.Repeat("x", maxAPIRequestBytes+1)))
+	req.ContentLength = -1
+	req.Header.Set("Content-Type", "application/json")
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != http.StatusNoContent {
+		t.Fatalf("chunked request reached unexpected response: code=%d", res.Code)
 	}
 }

@@ -14,21 +14,31 @@ import (
 // behaviour is untouched. Nothing here moves money, marks an order
 // paid, or writes a payment transaction: the callback only simulates
 // a gateway round-trip. In a real production deployment this demo
-// gateway must be disabled or restricted to test environments
-// (live evidence, U63, notes a DEMO_GATEWAY_ENABLED-style gate whose
-// exact semantics are unverified, so no gate is invented here — the
-// restriction is documented, not silently assumed).
+// gateway is restricted to explicit development/test environments by the
+// route gate below; production has no simulator surface.
 //
-// Confirmed probe contract: GET /payments/demo-gateway/info without a
-// token returns 400 "token required". The routes are therefore public
-// (no auth middleware: the unauthenticated probe reached validation,
-// not 401).
+// In development/test, GET /payments/demo-gateway/info without a token
+// returns 400 "token required". The simulator remains unauthenticated in
+// those isolated environments so checkout fixtures can exercise it.
 
 func t01DemoToken(r *http.Request) string {
 	if t := strings.TrimSpace(r.URL.Query().Get("token")); t != "" {
 		return t
 	}
 	return ""
+}
+
+// demoGatewayEnvironmentGate keeps the simulator absent from production. A
+// production caller must not be able to probe or invoke a route that is only
+// intended for development/test checkout flows.
+func demoGatewayEnvironmentGate(env string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !IsCallbackSimulatorAllowed(env) {
+			http.NotFound(w, r)
+			return
+		}
+		next(w, r)
+	}
 }
 
 // handleT01DemoGatewayInfo serves GET /api/v1/payments/demo-gateway/info.

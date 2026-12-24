@@ -102,6 +102,7 @@
     # report. Do NOT add `encode`: nginx already compresses
     # everything worth compressing (audit §4.3.4).
     log
+    header Strict-Transport-Security "max-age=31536000; includeSubDomains"
     # Preserve deny/auth/proxy order explicitly; handle groups otherwise sort
     # before a top-level respond directive in the Caddy adapter.
     route {
@@ -134,6 +135,7 @@ https://{$PLATFORM_HTTP_HOST:localhost} {
         }
     }
     log
+    header Strict-Transport-Security "max-age=31536000; includeSubDomains"
     route {
         @internal path /internal/*
         respond @internal 404

@@ -1,10 +1,12 @@
 import React, { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Bell, ChevronLeft, Heart, LayoutGrid, Package, Search, ShoppingBag, Truck, User, X } from 'lucide-react';
 import { activeStoreSlugOf, expandCategorySlugsWithAncestors, useActiveStoreCategorySlugs, useStore, useStoreManager } from '../context/StoreContext';
-import { mapBackendProduct } from '../context/ProductContext';
+import { mapBackendProduct, useProducts } from '../context/ProductContext';
 import { catalogApi, type ProductDto } from '../services/catalogApi';
 import { cardPriceOf } from '../utils/cardPrice';
 import { followStoreLink } from '../utils/followStoreLink';
+import { useVerifiedCapabilities, WorkspaceMenu } from './common/WorkspaceMenu';
+import { CENTRAL_SHOP_PATH } from '../utils/platformHost';
 import { buildProductUrl, pathForView } from '../utils/routing';
 const NotificationDrawer = lazy(() => import('./common/NotificationDrawer').then(module => ({ default: module.NotificationDrawer })));
 
@@ -14,6 +16,8 @@ export const Header: React.FC<{ sticky?: boolean }> = ({ sticky = true }) => {
     openCatalogCategory, setIsTrackingModalOpen, customerUser, setActiveView,
     activeView, openProductDetail, formatPrice, toPersianDigits, categories,
   } = useStore();
+  const capabilities = useVerifiedCapabilities();
+  const { fetchCategories } = useProducts();
   const { unreadNotificationCount } = useStoreManager();
   const [draft, setDraft] = useState(searchQuery);
   const [results, setResults] = useState<{ term: string; items: ProductDto[] } | null>(null);
@@ -113,7 +117,7 @@ export const Header: React.FC<{ sticky?: boolean }> = ({ sticky = true }) => {
   return (
     <header ref={headerRef} className={`central-header ${sticky ? 'central-header--sticky' : ''}`}>
       <div className="central-wrap central-header-main">
-        <a className="central-wordmark" href="/" onClick={event => followStoreLink(event, () => setActiveView('customer'))}>
+        <a className="central-wordmark" href={CENTRAL_SHOP_PATH} onClick={event => followStoreLink(event, () => setActiveView('customer'))}>
           <span className="central-mark"><ShoppingBag size={22} aria-hidden="true" /></span>
           <span>سلرشو</span>
         </a>
@@ -178,6 +182,7 @@ export const Header: React.FC<{ sticky?: boolean }> = ({ sticky = true }) => {
         </div>
 
         <div className="central-header-actions">
+          {!routeStoreSlug && <WorkspaceMenu capabilities={capabilities} onNavigate={setActiveView} />}
           {customerUser.isLoggedIn && <button type="button" className="central-icon relative" onClick={() => setIsNotifOpen(true)}
             aria-label={unreadNotificationCount ? `اعلان‌ها، ${toPersianDigits(unreadNotificationCount)} خوانده‌نشده` : 'اعلان‌ها'} title="اعلان‌ها">
             <Bell size={20} aria-hidden="true" />{unreadNotificationCount > 0 && <span className="central-count central-count--dot" />}
@@ -192,7 +197,7 @@ export const Header: React.FC<{ sticky?: boolean }> = ({ sticky = true }) => {
             <ShoppingBag size={21} aria-hidden="true" />
             {cartItemsCount > 0 && <span className="central-count">{toPersianDigits(cartItemsCount)}</span>}
           </button>
-          <button type="button" className="central-track-mobile" onClick={() => setIsTrackingModalOpen(true)}><Truck size={17} aria-hidden="true" /> پیگیری سفارش</button>
+          <button type="button" className="central-track-mobile" aria-label="پیگیری سفارش" title="پیگیری سفارش" onClick={() => setIsTrackingModalOpen(true)}><Truck size={17} aria-hidden="true" /> <span>پیگیری سفارش</span></button>
         </div>
       </div>
 
@@ -207,7 +212,14 @@ export const Header: React.FC<{ sticky?: boolean }> = ({ sticky = true }) => {
             }
           }}>
             <button type="button" className="central-menu-trigger" aria-expanded={isCatMenuOpen} aria-controls={menuId}
-              onClick={() => setIsCatMenuOpen(open => !open)}><LayoutGrid size={17} aria-hidden="true" /> همه دسته‌ها</button>
+              onClick={() => {
+                // The landing shell deliberately receives only root nodes.
+                // Upgrade just-in-time so the opened mega menu still has its
+                // child links without making every first paint download the
+                // full category tree.
+                if (!isCatMenuOpen) void fetchCategories();
+                setIsCatMenuOpen(open => !open);
+              }}><LayoutGrid size={17} aria-hidden="true" /> همه دسته‌ها</button>
             <div className="central-menu-panel" id={menuId} hidden={!isCatMenuOpen}>
               <div className="central-menu-roots">
                 {roots.map(category => (

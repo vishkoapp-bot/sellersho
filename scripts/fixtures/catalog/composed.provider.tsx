@@ -1,11 +1,12 @@
 import React from 'react';
+import { OFFICIAL_NICHES } from '../../../src/data/niches';
 import { createRoot } from 'react-dom/client';
-import { AppContent } from '../../../src/App';
+import { App, AppContent } from '../../../src/App';
 import { AuthProvider, useAuth } from '../../../src/context/AuthContext';
 import { ProductProvider } from '../../../src/context/ProductContext';
 import { CartProvider } from '../../../src/context/CartContext';
 import { SellerOnboardingProvider } from '../../../src/context/SellerOnboardingContext';
-import { OrderProvider } from '../../../src/context/OrderContext';
+import { OrderProvider, useOrders } from '../../../src/context/OrderContext';
 import { FinanceProvider } from '../../../src/context/FinanceContext';
 import { WarehouseProvider } from '../../../src/context/WarehouseContext';
 import { StoreProvider, useStore } from '../../../src/context/StoreContext';
@@ -27,6 +28,7 @@ import type { DiscountCode, DiscountCodePayload } from '../../../src/services/st
 const params = new URLSearchParams(window.location.search);
 history.replaceState(null, '', params.get('route') || '/');
 const routeParams = new URLSearchParams(window.location.search);
+const campaignSignup = routeParams.has('campaign-signup');
 const matrixRole = routeParams.get('access-fixture-role');
 const matrixCaps = matrixRole === null ? undefined : (routeParams.get('access-fixture-caps') ?? '').split(',').filter(Boolean);
 const hasWarehouse = routeParams.has('warehouse');
@@ -47,7 +49,7 @@ if (matrixRole && !routeParams.has('access-fixture-otp')) localStorage.setItem('
 if (hasAdmin || staleWarehouseRole) localStorage.setItem('seler_sho_jwt_token', 'fixture-existing-token');
 if (hasWarehouse) localStorage.setItem('seler_sho_jwt_token', 'fixture-warehouse-token');
 if (hasSeller) {
-  localStorage.setItem('seler_sho_jwt_token', 'fixture-seller-token');
+  if (!routeParams.has('access-fixture-otp')) localStorage.setItem('seler_sho_jwt_token', 'fixture-seller-token');
   if (!matrixCaps) capabilities.push('seller');
 }
 if (hasSupplier) {
@@ -72,6 +74,9 @@ const products = Array.from({ length: 24 }, (_, index) => ({
   isActive: true,
   image: '/templates/fashion/knitwear.webp',
 } as ProductDto));
+if (routeParams.has('product-links')) {
+  Object.assign(products[0], { spnNumber: 10000001, slug: 'product-1793551139824' });
+}
 if (routeParams.has('modern-stock-filter')) products[1].stock = 0;
 if (routeParams.has('storefront-catalog')) {
   Object.assign(products[10], { title: 'دوربین کمیاب ویترین', category: 'camera' });
@@ -98,8 +103,8 @@ if (routeParams.has('pdp-flow')) {
     image: fixtureImages[0],
     images: fixtureImages,
     variants: [
-      { id: 'pdp-stone', name: 'سنگی', spnc: 'PDP-STONE', attributes: {}, minCartQty: 2, stock },
-      { id: 'pdp-forest', name: 'سبز', spnc: 'PDP-FOREST', attributes: {}, minCartQty: 1, stock: Math.min(stock, 1) },
+      { id: 'pdp-stone', name: 'سنگی', spnc: 'PDP-STONE', spncNumber: routeParams.has('variant-numbers') ? 20000001 : undefined, attributes: {}, minCartQty: 2, stock },
+      { id: 'pdp-forest', name: 'سبز', spnc: 'PDP-FOREST', spncNumber: routeParams.has('variant-numbers') ? 20000002 : undefined, attributes: {}, minCartQty: 1, stock: Math.min(stock, 1) },
     ],
     variantPrices: {
       'pdp-stone': { price: 100000, originalPrice: 100000, discountPercent: 0 },
@@ -139,6 +144,18 @@ const seller = {
         lookbookImage: '/templates/fashion/knitwear.webp',
       },
     },
+  } : routeParams.has('theme-customization') ? {
+    templateConfig: {
+      accentColor: '#31556c',
+      custom: {
+        heroTitle: 'عنوان سفارشی بنر',
+        announcementText: 'پیام سفارشی فروشگاه',
+        categoriesTitle: 'دسته‌های سفارشی',
+        categoriesCount: 1,
+        categoryOverrides: [{ slug: 'home', label: 'خانه و زندگی فروشگاه' }],
+        productsTitle: 'کاتالوگ سفارشی',
+      },
+    },
   } : routeParams.has('modern-support-order') ? {
     templateConfig: {
       sections: ['trustStrip', 'featured', 'faq', 'newsletter', 'products', 'hero', 'brands', 'categoryRail'].map(key => ({ key, enabled: true })),
@@ -151,6 +168,37 @@ const seller = {
   signedContractVersion: routeParams.has('renew-contract') ? 1 : 2,
   activePlanId: routeParams.has('multi-store') ? 'vip' : undefined,
 } as Store & { activeProductIds: string[] };
+if (routeParams.has('store-contact')) {
+  const config = seller.templateConfig ?? {};
+  seller.templateConfig = { ...config, custom: {
+    ...(config.custom as object | undefined),
+    contactPhone: '۰۲۱-۱۲۳۴۵۶۷۸',
+    contactInstagram: '@sample.shop',
+  } };
+}
+if (routeParams.has('template-links')) {
+  seller.templateConfig = {
+    sections: { announcement: true, hero: true, banners: true, lookbook: true, about: true, faq: true, testimonials: true, trustStrip: true },
+    custom: {
+      logo: '/static/uploads/stores/fixture-upload.webp',
+      announcementText: 'پیام فروشگاه', announcementLink: 'category:digital',
+      heroCtaText: 'دکمهٔ مستقل', heroCtaLink: '#about',
+      heroSlides: [
+        { title: 'اسلاید اول', image: '/templates/fashion/hero.webp', link: 'product:batch8-product-0' },
+        { title: 'اسلاید دوم', image: '/templates/fashion/knitwear.webp', link: '' },
+      ],
+      banners: [
+        { title: 'بنر دسته', image: '/templates/fashion/categories.webp', link: 'category:mobile' },
+        { title: 'بنر کالای دیگر', image: '/templates/fashion/hero.webp', link: 'product:batch8-product-15' },
+        { title: 'بنر قدیمی', image: '/templates/fashion/knitwear.webp', link: 'https://other.invalid' },
+        { title: 'تصویر بیرونی', image: 'https://other.invalid/image.webp', link: 'page:home' },
+      ],
+      lookbookTitle: 'مجموعهٔ ویژه', lookbookImage: '/templates/fashion/hero.webp', lookbookLink: 'product:not-published',
+      faqItems: [{ q: 'پرسش دستی', a: 'پاسخ دستی' }], testimonials: [{ name: 'مشتری', text: 'نظر دستی' }],
+      trustItems: [{ title: 'نشان دستی' }], aboutText: 'معرفی دستی', contactInstagram: '@legacy',
+    },
+  };
+}
 const promoWidget = routeParams.get('promotion-widget');
 const promoItem = { ...products[20], title: 'کالای اختصاصی پیشنهاد', price: 150000, originalPrice: 150000, baseCostB: 100000 };
 if (promoWidget === 'active' || promoWidget === 'expired') {
@@ -165,6 +213,7 @@ const secondStore = routeParams.has('multi-store')
   : null;
 const drp33 = routeParams.get('drp33');
 const drp3132 = routeParams.get('drp3132');
+let drpAssortment: ProductDto[] | undefined;
 const variantProduct: ProductDto = {
   ...products[0],
   title: 'کالای تنوع‌دار DRP-33',
@@ -197,15 +246,24 @@ let rejectInitialProfile = routeParams.has('rejectInitialProfile');
 let resolveInitialProfile: (() => void) | undefined;
 const fixture = {
   registrations: 0,
+  activeSellerContractVersion: 2,
+  activeSupplierContractVersion: 2,
+  sellerContractUnavailable: routeParams.has('seller-contract-unavailable'),
   registrationRequest: undefined as Parameters<typeof storeApi.registerStore>[0] | undefined,
   verifications: 0,
+  supplierNotificationReads: 0,
+  catalogReads: 0,
+  publicStoreReads: 0,
+  supplierSignupRequests: 0,
+  supplierSignupMessages: 0,
   initialProfilePending: () => resolveInitialProfile !== undefined,
   finishInitialProfile: () => {
     const finish = resolveInitialProfile;
     resolveInitialProfile = undefined;
     finish?.();
   },
-  rejectRegistration: false,
+  rejectRegistration: false as false | true | 'store_slug_taken' | 'store_plan_limit',
+  failRefreshAfterRegistration: false,
   pending: false,
   shipping: 0,
   effectiveMarginReads: 0,
@@ -213,8 +271,19 @@ const fixture = {
   finish: (outcome: 'success' | 'error' = 'success') => release?.(outcome),
 };
 if (drp3132 !== null) {
+  if (campaignSignup) seller.activeProductIds = [];
   const nicheStorageKey = 'batch8:drp31:niches';
   seller.selectedNicheIds = JSON.parse(localStorage.getItem(nicheStorageKey) ?? '["niche-smartwatch"]');
+  // A real persisted storefront can predate a taxonomy ID rename. Keep this
+  // fixture independent from localStorage so DRP-31 exercises that exact
+  // recovery path on every run.
+  if (drp3132 === 'stale-saved-niche') seller.selectedNicheIds = ['niche-audio'];
+  if (drp3132 === 'topics') {
+    if (routeParams.has('full-catalog')) seller.activeProductIds = products.map(product => product.id);
+    Object.assign(products[0], { title: 'غذای خشک گربه', category: 'food-for-cats', baseCostB: 50000, nicheIds: [] });
+    Object.assign(products[1], { title: 'ظرف آب گربه', category: 'bowl', baseCostB: 50000, nicheIds: ['niche-audio'] });
+    Object.assign(products[2], { title: 'کولهٔ کوهنوردی', category: 'climbing' });
+  }
   if (drp3132 === 'undo') seller.activeProductIds.push('drp32-headphone');
 
   const candidates: SellerProductCandidate[] = [
@@ -222,10 +291,18 @@ if (drp3132 !== null) {
     { id: 'drp32-speaker', title: 'اسپیکر بلوتوثی تست', imageUrl: fixtureImages[0], isActive: true },
     { id: 'drp32-watch', title: 'ساعت مچی تست', imageUrl: fixtureImages[0], isActive: true },
   ];
+  if (drp3132 === 'bulk') {
+    for (let index = 1; index <= 101; index += 1) {
+      const suffix = String(index).padStart(3, '0');
+      candidates.push({ id: `drp32-bulk-${suffix}`, title: `کالای سری ${suffix}`, imageUrl: fixtureImages[0], isActive: true });
+    }
+  }
   const candidateDtos: ProductDto[] = candidates.map(({ imageUrl, ...product }) => ({
     ...products[0], ...product, baseCostB: 50000, nicheIds: ['niche-audio'],
     category: 'digital', stock: 10, image: imageUrl,
   }));
+  const assortment = [...products, ...candidateDtos];
+  drpAssortment = assortment;
   const drpFixture = Object.assign(fixture, {
     settingsPuts: [] as Array<{ slug: string; config: Record<string, unknown> }>,
     productsPuts: [] as Array<{ slug: string; productIds: string[] }>,
@@ -242,8 +319,8 @@ if (drp3132 !== null) {
     },
   });
 
-  catalogApi.fetchAllProductPages = async () => ({
-    items: [...products, ...candidateDtos].filter((product) => seller.activeProductIds.includes(product.id)),
+  catalogApi.fetchAllProductPages = async () => drp3132 === 'pending-assortment' ? new Promise(() => {}) : ({
+    items: assortment.filter((product) => seller.activeProductIds.includes(product.id)),
     complete: true,
     includeInactiveApplied: true,
   });
@@ -277,13 +354,23 @@ if (drp3132 !== null) {
   };
   storeApi.getSellerProductCandidates = async (params) => {
     drpFixture.candidateCalls.push(params);
-    const available = candidates.filter((product) => !seller.activeProductIds.includes(product.id));
+    const available = candidates.filter(product => !seller.activeProductIds.includes(product.id))
+      .map(product => params.inStockOnly === undefined ? product
+        : { ...product, inStock: product.isActive && product.id !== 'drp32-watch' })
+      .filter(product => !params.inStockOnly || product.inStock);
     if (params.ids) {
+      if (params.ids.length > 100) throw new ApiError(400, '{"error":"Invalid input"}', null);
       const eligible = available.filter(({ id }) => params.ids?.includes(id) && !drpFixture.staleCandidateIds.includes(id));
-      return { success: true, products: eligible, nextCursor: null, hasMore: false };
+      return { success: true, products: eligible.slice(0, params.limit ?? 50), nextCursor: null, hasMore: eligible.length > (params.limit ?? 50) };
     }
     const query = params.q;
     const matches = query ? available.filter(({ title }) => title.includes(query)) : available;
+    if (drp3132 === 'bulk') {
+      const start = Number(params.cursor ?? 0);
+      const end = start + (params.limit ?? 50);
+      const hasMore = matches.length > end;
+      return { success: true, products: matches.slice(start, end), nextCursor: hasMore ? String(end) : null, hasMore };
+    }
     if (drp3132 === 'paging' && params.cursor === 'drp32-cursor-1') {
       return { success: true, products: matches.slice(2), nextCursor: null, hasMore: false };
     }
@@ -295,11 +382,16 @@ if (drp3132 !== null) {
 }
 Object.assign(window, { batch8Fixture: fixture });
 
-storeApi.getAllStores = async () => [central] as Awaited<ReturnType<typeof storeApi.getAllStores>>;
-storeApi.getOwnedStores = async () => hasSeller
+storeApi.getAllStores = async () => {
+  fixture.publicStoreReads++;
+  return [central] as Awaited<ReturnType<typeof storeApi.getAllStores>>;
+};
+let registeredSeller = false;
+storeApi.getOwnedStores = async () => hasSeller || registeredSeller
   ? [drp3132 === null ? seller : { ...seller }, ...(secondStore ? [secondStore] : [])]
   : [];
-storeApi.getStoreBySlug = async slug => [central, seller, secondStore].find(store => store?.slug === slug) as Awaited<ReturnType<typeof storeApi.getStoreBySlug>>;
+storeApi.getStoreBySlug = async slug => [central, seller, secondStore]
+  .find(store => store?.slug === (slug === 'retired-batch-eight-store' ? seller.slug : slug)) as Awaited<ReturnType<typeof storeApi.getStoreBySlug>>;
 if (routeParams.has('appearance-fixture')) {
   storeApi.getStoreTemplates = async () => ({ templates: [
     { id: seller.templateId!, name: 'قالب آزمایشی', description: '', thumbnailUrl: '', isActive: true },
@@ -312,6 +404,9 @@ if (routeParams.has('appearance-fixture')) {
 }
 if (routeParams.has('renew-contract')) {
   storeApi.saveStoreSettings = async (_slug, config) => {
+    if (config.signedContractVersion !== fixture.activeSellerContractVersion) {
+      throw new ApiError(409, 'نسخهٔ قرارداد تغییر کرده است. متن جدید را بخوان و دوباره تأیید کن.', { code: 'contract_version_changed' });
+    }
     seller.signedContractVersion = Number(config.signedContractVersion);
     return seller;
   };
@@ -321,11 +416,17 @@ storeApi.registerStore = async (payload) => {
   if (!fixture.rejectRegistration) return registerStore(payload);
   fixture.registrations += 1;
   fixture.registrationRequest = payload;
+  if (typeof fixture.rejectRegistration === 'string') {
+    throw new ApiError(409, 'Registration conflict', { code: fixture.rejectRegistration });
+  }
   throw new ApiError(401, '{"error":"Unauthorized"}', null);
 };
 if (!routeParams.has('fixture-otp-wire')) authApi.sendOTP = async () => ({ message: 'Fixture OTP' }) as Awaited<ReturnType<typeof authApi.sendOTP>>;
-authApi.verifyOTP = async () => {
+authApi.verifyOTP = async (mobile, code) => {
   fixture.verifications += 1;
+  if (campaignSignup && (code !== '1234' || !/^09[0-9]{9}$/.test(mobile))) {
+    throw new ApiError(400, 'Invalid code');
+  }
   return { token: 'fixture-token', user } as Awaited<ReturnType<typeof authApi.verifyOTP>>;
 };
 authApi.getMe = async () => {
@@ -335,11 +436,16 @@ authApi.getMe = async () => {
   } else {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
+  if (fixture.failRefreshAfterRegistration && fixture.registrations > 0) {
+    fixture.failRefreshAfterRegistration = false;
+    throw new ApiError(0, 'Fixture session unavailable after store creation');
+  }
   if (rejectInitialProfile) {
     rejectInitialProfile = false;
     throw new ApiError(0, 'Fixture session unavailable');
   }
-  return { ...user, userId: user.id } as Awaited<ReturnType<typeof authApi.getMe>>;
+  const updated = registeredSeller ? [...capabilities, 'seller'] : capabilities;
+  return { ...user, userId: user.id, capabilities: updated } as Awaited<ReturnType<typeof authApi.getMe>>;
 };
 authApi.updateProfileName = async fullName => {
   sessionStorage.setItem('fixture-account-name', fullName);
@@ -352,8 +458,8 @@ if (hasSupplier) {
     company_name: 'شرکت نمونه',
     warehouse_city: 'تهران',
     warehouse_city_confirmed: true,
-    permissions: ['supplier.manage'],
-    signedContractVersion: 1,
+    permissions: routeParams.has('orders-only') ? ['orders.manage'] : ['supplier.manage'],
+    signedContractVersion: routeParams.has('current-supplier-contract') ? 2 : 1,
   });
 }
 bannersApi.getBanners = async position => {
@@ -362,6 +468,10 @@ bannersApi.getBanners = async position => {
     id: 'editorial-digital', title: 'دیجیتال برای هر روز', subtitle: 'موبایل، هدفون و لوازم جانبی',
     imageUrl: '/static/uploads/banners/selersho-editorial-digital-v1.webp',
     linkUrl: '/?category=digital', position, sortOrder: 0, isActive: true,
+  }, {
+    id: 'editorial-home', title: 'خانه و زندگی', subtitle: 'لوازم کاربردی خانه',
+    imageUrl: '/static/uploads/banners/selersho-editorial-digital-v1.webp',
+    linkUrl: '/?category=home', position, sortOrder: 1, isActive: true,
   }];
   return [{
     id: `fixture-banner-${position}`,
@@ -381,11 +491,40 @@ catalogApi.getCategories = async () => [
   { id: 'home', title: 'خانه', slug: 'home', iconName: 'Home' },
   { id: 'mobile', title: 'موبایل', slug: 'mobile', parentId: 'digital' },
 ];
-catalogApi.getNiches = async () => [];
+// The live database taxonomy is authoritative.  Keep one fixture whose
+// persisted ID intentionally differs from the historical frontend alias so
+// seller settings tests catch a stale-ID save before it reaches production.
+let failTopicLoad = routeParams.has('fail-topics');
+catalogApi.getTopicCategories = async () => {
+  if (failTopicLoad) {
+    failTopicLoad = false;
+    throw new Error('topic list unavailable');
+  }
+  return [
+    { id: 'food', title: 'غذای گربه', slug: 'food-for-cats', parentId: 'cats' },
+    { id: 'pet', title: 'حیوانات خانگی', slug: 'pet' },
+    { id: 'cats', title: 'لوازم گربه', slug: 'cat-accessories', parentId: 'pet' },
+    { id: 'bowl', title: 'ظرف آب', slug: 'bowl', parentId: 'cats' },
+    { id: 'sport', title: 'ورزش و سفر', slug: 'sport' },
+    { id: 'bottle', title: 'ظرف آب', slug: 'sports-bottle', parentId: 'sport' },
+  ];
+};
+let failNicheLoad = routeParams.has('fail-niches');
+catalogApi.getNiches = async () => {
+  if (failNicheLoad) {
+    failNicheLoad = false;
+    throw new Error('niche list unavailable');
+  }
+  return ['live-taxonomy', 'stale-saved-niche'].includes(drp3132 ?? '') ? [
+  { id: 'niche-smartwatch', title: 'ساعت هوشمند و گجت‌های پوشیدنی', slug: 'smartwatch', categorySlug: 'digital' },
+  { id: 'niche-headphone', title: 'هدفون، هندزفری و اسپیکر بلوتوثی', slug: 'headphone', categorySlug: 'digital' },
+] : (drp3132 || drp33) ? OFFICIAL_NICHES : [];
+};
 catalogApi.getStoreCategorySlugs = async () => [...new Set(products.slice(0, 16).map(product => product.category))];
 catalogApi.getPriceBounds = async () => ({ minPrice: 100000, maxPrice: 600000, count: 41 });
 catalogApi.getProductById = async () => products[0];
 catalogApi.getProductsPage = async (filter = {}, options = {}) => {
+  fixture.catalogReads++;
   if (filter.storeSlug) {
     if (promoWidget && filter.widgetProductsOnly) {
       const items = promoWidget === 'active' ? [{ ...promoItem, price: 135000, discountPercent: 10 }] : [];
@@ -398,7 +537,9 @@ catalogApi.getProductsPage = async (filter = {}, options = {}) => {
       const items = options.cursor ? [{ ...products[20], title: 'کتاب فارسی ویژه' }] : [{ ...products[19], title: 'کالای منتشرشدهٔ نمونه' }];
       return { items, nextCursor: options.cursor ? null : 'promotions-2', total: 2, hasMore: !options.cursor };
     }
-    const catalogue = products.slice(0, 16);
+    const catalogue = filter.storeSlug === seller.slug && drpAssortment
+      ? drpAssortment.filter(product => product.isActive !== false && seller.activeProductIds.includes(product.id))
+      : products.slice(0, 16);
     if (filter.search || filter.category || filter.inStockOnly || filter.brands?.length || (filter.sort && filter.sort !== 'featured')) {
       const search = filter.search?.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
       const matches = catalogue.filter(product =>
@@ -414,7 +555,7 @@ catalogApi.getProductsPage = async (filter = {}, options = {}) => {
       const items = options.cursor ? products.slice(8, 16) : products.slice(0, 8);
       return { items, nextCursor: options.cursor ? null : 'fashion-page-2', total: 16, hasMore: !options.cursor };
     }
-    const items = products.slice(0, 8);
+    const items = catalogue.slice(0, 8);
     return { items, nextCursor: null, total: items.length, hasMore: false };
   }
   if (filter.suggest) return { items: products.slice(0, 2), nextCursor: null, total: 2, hasMore: false };
@@ -453,11 +594,96 @@ if (drp33) {
     id === plainProduct.id ? plainProduct : storeSlug ? scopedVariantProduct : variantProduct;
 }
 
+import { membershipResponses } from '../membership';
+const membership = routeParams.has('membership') ? membershipResponses() : undefined;
 const nativeFetch = window.fetch.bind(window);
+const viewEvents: Array<{ kind: string; storeSlug: string; productId?: string; token: string }> = [];
+Object.assign(window, { fixtureViewEvents: viewEvents });
 let fixtureCodes: DiscountCode[] = [];
+let offerReads = 0;
 window.fetch = async (input, init) => {
   const url = String(input);
   if (!url.includes('/api/')) return nativeFetch(input, init);
+  const response = membership?.(url, init);
+  if (response) return response;
+  if (url.startsWith('/api/v1/seller/reviews?')) return Response.json({ reviews: [], hasMore: false });
+  if (url.startsWith('/api/v1/customer/reviews?')) return Response.json({ reviews: [],
+    eligibleOrderItemIds: routeParams.has('customer-return-flow') ? ['return-line-fixture'] : [] });
+  if (url.startsWith('/api/v1/store-reviews?')) return Response.json({ items: [], total: 0, rating: 0 });
+  if (routeParams.has('modern-support-order') && url.endsWith('/public/store-trust?storeId=fixture-store')) {
+    return Response.json({ platformVerified: true, status: 'none' });
+  }
+  if (routeParams.has('appearance-fixture') && url.endsWith('/seller/store/upload-image?slug=batch-eight-store') && init?.method === 'POST') {
+    if (!(init.body instanceof FormData) || !(init.body.get('image') instanceof File)) return Response.json({}, { status: 400 });
+    return Response.json({ success: true, imageUrl: '/static/uploads/stores/fixture-upload.webp' });
+  }
+  if (routeParams.has('appearance-fixture') && url.endsWith('/seller/store/template/publish?storeId=fixture-store') && init?.method === 'POST') {
+    const payload = JSON.parse(String(init.body));
+    Object.assign(fixture, { publishedAppearance: payload });
+    return Response.json({ success: true, published: true, storeId: seller.id, templateId: payload.templateId });
+  }
+  if (url === '/api/v1/seller/profile') {
+    const full = routeParams.has('full-plan');
+    const bulk = drp3132 === 'bulk';
+    return Response.json({ profile: {
+      planId: bulk ? 'bronze' : 'base', planName: bulk ? 'برنز' : 'پایه', rank: bulk ? 10 : 0, expiresAt: null, expired: false, trialActive: false, trialUsed: bulk,
+      revision: 0, legacy: false, productCount: full ? 100 : seller.activeProductIds.length,
+      storeCount: 1, domainCount: 0, nicheIds: seller.selectedNicheIds ?? [],
+      productLimit: bulk ? 200 : 100, maxStores: 1, nicheLimit: full ? 1 : bulk ? 6 : 4, allowedCustomDomains: bulk ? 1 : 0,
+    }, edgeHost: 'example.org' });
+  }
+  if (routeParams.has('campaign-offers')) {
+    if (url === '/api/v1/marketing-settings') {
+      return Response.json({ success: true, settings: { trialCatalogQuota: 37, referralIsEnabled: false } });
+    }
+    if (url === '/api/v1/subscription-plans') {
+      if (routeParams.get('campaign-offers') === 'empty') return Response.json([]);
+      if (offerReads++ === 0) return Response.json({ error: 'Unavailable' }, { status: 503 });
+      return Response.json([
+        { id: 'public', name: 'اشتراک منتشرشده', isActive: true, price: 250000, durationLabel: 'یک ماه', productLimit: 80 },
+        { id: 'hidden', name: 'اشتراک خصوصی', isActive: false, price: 500000, durationLabel: 'دو ماه', productLimit: 100 },
+      ]);
+    }
+  }
+  if (campaignSignup && url === `/api/v1/stores/${seller.slug}/work-queue`) return Response.json({ orderFollowUp: 0 });
+  if (campaignSignup && url.startsWith('/api/v1/seller/variant-effective-margins?')) {
+    return Response.json({ attentionCount: 0, workItems: [] });
+  }
+  if (url === '/api/v1/platform/contracts') {
+    if (fixture.sellerContractUnavailable) return Response.json({ error: 'Contract unavailable' }, { status: 503 });
+    return Response.json({
+      sellerContractVersion: fixture.activeSellerContractVersion,
+      sellerContractText: fixture.activeSellerContractVersion === 2 ? 'متن اولیه قرارداد ویترین' : 'متن تازه قرارداد ویترین',
+      supplierContractVersion: fixture.activeSupplierContractVersion,
+      supplierContractText: fixture.activeSupplierContractVersion === 2 ? 'متن اولیه قرارداد تأمین‌کننده' : 'متن تازه قرارداد تأمین‌کننده',
+    });
+  }
+  if (routeParams.has('supplier-signup')) {
+    if (url === '/api/v1/auth/supplier/register' && init?.method === 'POST') {
+      fixture.supplierSignupRequests++;
+      const { phone, accepted_contract_version } = JSON.parse(String(init.body));
+      if (phone !== '09123456789') return Response.json({ error: 'Unexpected mobile' }, { status: 400 });
+      if (routeParams.get('supplier-signup') === 'stale' && accepted_contract_version !== fixture.activeSupplierContractVersion) {
+        return Response.json({ error: 'Contract changed', code: 'contract_version_changed' }, { status: 409 });
+      }
+      if (routeParams.get('supplier-signup') === 'duplicate') return Response.json({ error: 'Duplicate mobile' }, { status: 409 });
+      return Response.json({ success: true, supplierId: 'fixture-supplier' }, { status: 201 });
+    }
+    if (url === '/api/v1/auth/otp/send' && init?.method === 'POST') {
+      fixture.supplierSignupMessages++;
+      if (routeParams.get('supplier-signup') === 'sms-retry' && fixture.supplierSignupMessages === 1) {
+        return Response.json({ error: 'SMS unavailable' }, { status: 503 });
+      }
+      const { mobile } = JSON.parse(String(init.body));
+      if (mobile !== '09123456789') return Response.json({ error: 'Unexpected mobile' }, { status: 400 });
+      return Response.json({ success: true, mobile, expiresIn: 120 });
+    }
+  }
+  if (url === '/api/v1/orders/track/') return Response.json({ error: 'Order not found' }, { status: 404 });
+  if (url === '/api/v1/views/events' && init?.method === 'POST') {
+    viewEvents.push(JSON.parse(String(init.body)));
+    return Response.json({ success: true, counted: true });
+  }
   if (routeParams.has('promotion-codes') && url.includes('/discount-codes')) {
     if (init?.method === 'POST') {
       const payload: DiscountCodePayload = JSON.parse(String(init.body));
@@ -489,6 +715,14 @@ window.fetch = async (input, init) => {
   if (url.endsWith('/stores/register') && init?.method === 'POST') {
     fixture.registrations += 1;
     fixture.registrationRequest = JSON.parse(String(init.body));
+    if (routeParams.has('seller-contract-change')) {
+      if (fixture.registrationRequest?.acceptedContractVersion !== fixture.activeSellerContractVersion) {
+        return Response.json({ code: 'contract_version_changed', error: 'متن جدید قرارداد را بخوانید و دوباره تأیید کنید.' }, { status: 409 });
+      }
+      seller.signedContractVersion = fixture.activeSellerContractVersion;
+    }
+    registeredSeller = true;
+    seller.activeProductIds = [];
     return Response.json(seller, { status: 201 });
   }
   if (drp33 === 'workspace' && url.includes('/seller/variant-effective-margins?') && url.includes('workspace=1')) {
@@ -547,7 +781,9 @@ window.fetch = async (input, init) => {
       ] }
     : url.endsWith('/static-pages')
     ? { pages: ['about', 'terms', 'privacy', 'faq', 'license'].map((key, sortOrder) => ({
-        key, sortOrder, isActive: true, title: key, content: 'متن نمونه',
+        key, sortOrder, isActive: true, title: key,
+        content: key === 'faq' && (routeParams.has('modern-support-order') || routeParams.has('template-links'))
+          ? JSON.stringify([{ q: 'پرسش سراسری', a: 'پاسخ سراسری' }]) : 'متن نمونه',
       })) }
     : {};
   return Response.json(body);
@@ -577,10 +813,107 @@ function fixtureOrder(shippingCost: number, items?: FixtureOrderItems): Order {
   };
 }
 
+if (routeParams.has('customer-return-flow')) {
+  const previousFetch = window.fetch.bind(window);
+  const orderID = 'fixture-order';
+  const storeOrder = { ...fixtureOrder(0), status: 'delivered_confirmed', paymentStatus: 'paid',
+    items: [{ id: 'return-line-fixture', productId: 'product-bracelet', productTitle: 'دستبند آزمایشی', quantity: 3 }] };
+  const records = [{ id: 'approved-return', orderId: orderID, orderNumber: storeOrder.orderNumber,
+    status: 'approved', reason: 'درخواست تأییدشده', destinationName: 'انبار نمونه',
+    destinationAddress: 'خیابان آزمایشی، پلاک ۱۴', destinationPostalCode: '1234567890', trackingNumber: '' }];
+  const oldReturn = {
+    id: 'older-return', orderId: 'old-order', orderNumber: 'ORD-OLD-212', status: 'approved', reason: 'درخواست قدیمی',
+    destinationName: 'انبار نمونه', destinationAddress: 'خیابان آزمایشی، پلاک ۱۴', destinationPostalCode: '1234567890',
+  };
+  const pagedReturns = routeParams.has('customer-return-pages');
+  const loseSubmissionResponse = routeParams.has('customer-return-retry');
+  const savedSubmissions = loseSubmissionResponse
+    ? JSON.parse(sessionStorage.getItem('fixture.customer-return-submissions') ?? 'null')
+    : null;
+  const quoteQuantities: number[] = [];
+  const filedQuantities: number[] = savedSubmissions?.filedQuantities ?? [];
+  const submissionKeys: string[] = savedSubmissions?.submissionKeys ?? [];
+  const submittedRecords: typeof records = savedSubmissions?.records ?? [];
+  records.push(...submittedRecords);
+  const saveSubmissions = () => {
+    if (loseSubmissionResponse) {
+      sessionStorage.setItem('fixture.customer-return-submissions', JSON.stringify({
+        filedQuantities, submissionKeys, records: submittedRecords,
+      }));
+    }
+  };
+  const shipments: unknown[] = [];
+  Object.assign(fixture, { quoteQuantities, filedQuantities, submissionKeys, shipments });
+  window.fetch = async (input, options) => {
+    const url = new URL(String(input), window.location.href);
+    const { pathname: path, searchParams } = url;
+    if (path === '/api/v1/orders') return Response.json([storeOrder]);
+    if (path === '/api/v1/returns' && (!options?.method || options.method === 'GET')) {
+      if (searchParams.get('storeId') !== central.id) return Response.json({ error: 'wrong store scope' }, { status: 400 });
+      if (searchParams.get('summary') === '1') return Response.json({ total: records.length + Number(pagedReturns) });
+      if (searchParams.get('cursor') === 'older') return Response.json({ returns: [oldReturn] });
+      return Response.json({ returns: records, nextCursor: pagedReturns ? 'older' : '' });
+    }
+    if (path === '/api/v1/orders/fixture-order/return-quote') {
+      const qty = JSON.parse(String(options?.body)).items[0].qty;
+      quoteQuantities.push(qty);
+      return Response.json(qty === 3
+        ? { shippingQuoteUnavailable: true, totalFareToman: 0 }
+        : { totalFareToman: qty * 21000, groups: [] });
+    }
+    if (path === '/api/v1/orders/fixture-order/return') {
+      const body = JSON.parse(String(options?.body));
+      const key = new Headers(options?.headers).get('Idempotency-Key') ?? '';
+      submissionKeys.push(key);
+      if (loseSubmissionResponse && key && submissionKeys.length > 1 && key === submissionKeys[0]) {
+        saveSubmissions();
+        return Response.json({ return: records[1] }, { status: 201 });
+      }
+      filedQuantities.push(body.items[0].qty);
+      const returnID = filedQuantities.length === 1 ? 'new-return' : `new-return-${filedQuantities.length}`;
+      const record = { id: returnID, orderId: orderID, orderNumber: storeOrder.orderNumber, status: 'requested',
+        reason: body.reason, destinationName: '', destinationAddress: '', destinationPostalCode: '', trackingNumber: '' };
+      submittedRecords.push(record);
+      records.push(record);
+      saveSubmissions();
+      if (loseSubmissionResponse && submissionKeys.length === 1) {
+        return new Response('{"return":', { status: 201, headers: { 'Content-Type': 'application/json' } });
+      }
+      return Response.json({ return: record }, { status: 201 });
+    }
+    if (path === '/api/v1/returns/approved-return/ship') {
+      const body = JSON.parse(String(options?.body));
+      shipments.push(body);
+      Object.assign(records[0], { status: 'shipped', trackingNumber: body.tracking_number });
+      return Response.json({ return: records[0] });
+    }
+    if (path === '/api/v1/returns/new-return/cancel') {
+      records[1].status = 'cancelled';
+      return Response.json({ return: records[1] });
+    }
+    return previousFetch(input, options);
+  };
+}
+
 if (routeParams.has('tracking-orders')) {
   const previousFetch = window.fetch.bind(window);
   window.fetch = async (input, options) => {
     const path = new URL(String(input), window.location.href).pathname;
+    if (path === '/api/v1/orders/track/' && options?.method === 'POST') {
+      const lookup = JSON.parse(String(options.body));
+      const code = String(lookup.trackingCode).toUpperCase();
+      if (!lookup.mine && code === 'PUBLIC-123' && lookup.storeSlug === 'central') {
+        return Response.json({ trackingCode: code, status: 'shipped' });
+      }
+      if (lookup.mine && lookup.storeSlug === 'central' && ['DEMO-125', 'OLDER-212'].includes(code)) {
+        return Response.json({
+          ...fixtureOrder(0), id: code === 'DEMO-125' ? 'central-tracking' : 'older-tracking', trackingCode: code,
+          status: code === 'DEMO-125' ? 'pending' : 'shipped',
+          customerFullName: 'خریدار آزمایشی', customerProvince: 'تهران', customerCity: 'تهران',
+        });
+      }
+      return Response.json({ error: 'Order not found' }, { status: 404 });
+    }
     if (path === '/api/v1/orders') {
       const base = { ...fixtureOrder(0), customerFullName: 'خریدار آزمایشی', customerProvince: 'تهران', customerCity: 'تهران' };
       return Response.json([
@@ -676,16 +1009,61 @@ if (hasWarehouse) {
   };
 }
 
-if (hasAdmin || matrixCaps) {
+if (hasAdmin || matrixCaps || routeParams.has('current-supplier-contract')) {
   const originalFetch = window.fetch.bind(window);
   const adminReads: string[] = [];
   Object.assign(fixture, { adminReads });
   window.fetch = async (input, options) => {
     const { pathname, searchParams: query } = new URL(String(input), window.location.href);
     if (matrixCaps && ['/api/v1/supplier/products', '/api/v1/supplier/products/proposals'].includes(pathname)) return Response.json([]);
+    if (campaignSignup && pathname === '/api/v1/supplier/work-queue') {
+      return Response.json({ ready: 0, overdue: 0, openCartons: 0, discrepancies: 0 });
+    }
+    if (campaignSignup && pathname === '/api/v1/supplier/notifications') {
+      fixture.supplierNotificationReads++;
+      return Response.json({ unreadCount: 0, notifications: [] });
+    }
+    if (routeParams.has('current-supplier-contract') && [
+      '/api/v1/supplier/products', '/api/v1/supplier/products/proposals',
+      '/api/v1/supplier/products/origin-warehouses',
+      '/api/v1/supplier/shipping-methods', '/api/v1/supplier/price-increases',
+    ].includes(pathname)) {
+      return Response.json([]);
+    }
     if (!pathname.startsWith('/api/v1/admin/')) return originalFetch(input, options);
     adminReads.push(pathname);
+    const planResponse = membership?.(String(input), options);
+    if (planResponse) return planResponse;
+    if (pathname === '/api/v1/admin/reviews') return Response.json({ reviews: [], hasMore: false });
     if (pathname === '/api/v1/admin/notifications') return Response.json({ notifications: [], unreadCount: 0 });
+    if (pathname === '/api/v1/admin/banners') return Response.json({ banners: [] });
+    if (pathname === '/api/v1/admin/site-content') return Response.json({ content: {} });
+    if (pathname === '/api/v1/admin/static-pages') return Response.json({ pages: [] });
+    if (pathname === '/api/v1/admin/stores') {
+      const query = new URL(String(input), location.href).searchParams;
+      const records = [
+        { id: 'directory-active', ownerType: 'dropshipper', name: 'ویترین نمونه', slug: 'sample-shop', ownerName: 'مالک نمونه', status: 'active', createdAt: '2026-11-22T12:00:00Z' },
+        { id: 'directory-pending', ownerType: 'dropshipper', name: 'ویترین در انتظار', slug: 'pending-shop', ownerName: 'مالک دوم', status: 'pending', createdAt: '2026-11-20T12:00:00Z' },
+        { id: central.id, ownerType: 'central', name: central.name, slug: central.slug, ownerName: central.ownerName ?? '', status: 'active', createdAt: '2026-10-01T12:00:00Z' },
+      ];
+      const items = records.filter(record => (!query.get('ownerType') || record.ownerType === query.get('ownerType')) &&
+        (!query.get('status') || record.status === query.get('status')) &&
+        [record.name, record.slug, record.ownerName].some(value => value.includes(query.get('q') ?? '')));
+      return Response.json({ items, hasMore: false, limit: 30 });
+    }
+    if (pathname === '/api/v1/admin/stores/directory-active/profile') {
+      const query = new URL(String(input), location.href).searchParams;
+      if (query.get('section') === 'orders') {
+        return query.has('cursor')
+          ? Response.json({ items: [{ id: 'older', title: 'ORD-OLDER', status: 'cancelled', amount: 2500, paymentStatus: 'pending', createdAt: '2026-11-23T12:00:00Z' }] })
+          : Response.json({ items: [{ id: 'latest', title: 'ORD-LATEST', status: 'shipped', amount: 5320, paymentStatus: 'paid', createdAt: '2026-11-25T12:00:00Z' }], nextCursor: 'older' });
+      }
+      if (query.get('section') === 'products') return Response.json({ items: [{ id: 'product-one', title: 'کالای ویژه ویترین', status: 'active' }] });
+      return Response.json({ id: 'directory-active', slug: 'sample-shop', ownerName: 'مالک نمونه', accountName: 'حساب نمونه', accountMobile: '09000000000', accountEmail: 'owner@example.invalid',
+        accountActive: true, status: 'active', contractVersion: 2, margin: 12, marginOverride: 0, marginLocked: true, plan: 'standard', productCount: 1, orderCount: 2,
+        createdAt: '2026-11-22T12:00:00Z', customDomain: membership ? 'shop.example.com' : '',
+        domains: membership ? [{ name: 'shop.example.com', status: 'active' }] : [{ name: 'sample.example.invalid', status: 'pending_dns' }] });
+    }
     if (pathname === '/api/v1/admin/overview/leaders') return Response.json({ data: { suppliers: [], stores: [] } });
     if (pathname === '/api/v1/admin/jobs') return Response.json({ jobs: [] });
     if (pathname === '/api/v1/admin/overview/trends' || pathname === '/api/v1/admin/overview/alerts') return Response.json({ data: [] });
@@ -703,6 +1081,10 @@ if (hasAdmin || matrixCaps) {
         const matches = query.get('search') === '۷۱۲۳۴۵' && query.get('status') === 'preparing';
         return Response.json({ items: matches ? [{ ...order, id: '712', orderNumber: 'ORD-712' }] : [] });
       }
+      if (query.get('status') === 'tapin_review') {
+        return Response.json({ items: [{ ...order, id: 'tapin', orderNumber: 'ORD-TAPIN', trackingCode: '', trackingNumber: '',
+          supplierShipments: [{ id: 'leg-tapin', status: 'processing', carrier: '', trackingNumber: '', tapinReview: true, tapinReference: 'REF-TAPIN-FIXTURE' }] }] });
+      }
       return Response.json(query.get('cursor') === 'next-page'
         ? { items: [{ ...order, id: '456', orderNumber: 'ORD-456' }] }
         : { items: [order], nextCursor: 'next-page' });
@@ -713,6 +1095,7 @@ if (hasAdmin || matrixCaps) {
 
 function FixtureControls() {
   const store = useStore();
+  const { recoverCheckout } = useOrders();
   const { currentUser, isSessionReady } = useAuth();
   const toast = useToast();
   const [order, setOrder] = React.useState<Order | null>(null);
@@ -721,7 +1104,11 @@ function FixtureControls() {
   Object.assign(fixture, {
     toast: toast.showToast,
     showHelp,
-    openWorkspace: (view: ActiveView) => store.setActiveView(view),
+    openWorkspace: (view: ActiveView, storeSlug?: string) => store.setActiveView(view, storeSlug ? { storeSlug } : undefined),
+    addCartProduct: (index: number, quantity: number) => store.addToCart(store.products[index], quantity),
+    cartLines: () => store.cart.map(item => [item.product.id, item.quantity]),
+    placeCartOrder: () => store.placeOrder(fixtureOrder(0).customerInfo, 'cash', undefined, 'fixture-quote'),
+    recoverCartOrder: (settleCart: boolean) => recoverCheckout({ settleCart }),
     state: () => ({ view: store.activeView, catalogTotal: store.catalogTotal, productCount: store.products.length,
       userId: currentUser?.id, isSessionReady, storeSlug: store.currentStore.slug,
       stores: store.stores.map(entry => entry.id) }),
@@ -750,6 +1137,7 @@ function FixtureControls() {
 }
 
 createRoot(document.getElementById('root')!).render(
+  campaignSignup ? <App campaignHome={routeParams.has('campaign-home')} /> :
   <AuthProvider><ProductProvider><CartProvider><SellerOnboardingProvider><OrderProvider><FinanceProvider><WarehouseProvider>
     <StoreProvider><ToastProvider><AppContent /><FixtureControls /></ToastProvider></StoreProvider>
   </WarehouseProvider></FinanceProvider></OrderProvider></SellerOnboardingProvider></CartProvider></ProductProvider></AuthProvider>,

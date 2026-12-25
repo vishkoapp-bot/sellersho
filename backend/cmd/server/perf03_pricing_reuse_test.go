@@ -49,7 +49,8 @@ func TestPERF03CatalogListLoadsPricingInputsOnce(t *testing.T) {
 	// inside a different query — that read is part of page selection,
 	// not the handler/tx duplication this test measures.
 	queries := map[string]string{
-		"settings row":       "central_profit_pct%FROM platform_settings WHERE id = $1",
+		// The fingerprint also reads central_profit_pct::text in a subquery.
+		"settings row":       "SELECT platform_pct, central_profit_pct, increase_cap_pct%FROM platform_settings WHERE id = $1",
 		"ladder products":    "SELECT product_id, pct FROM platform_pct_products",
 		"ladder categories":  "SELECT category_slug, pct FROM platform_pct_categories",
 		"margin ceilings":    "SELECT product_id, max_margin_pct FROM product_margin_ceilings",

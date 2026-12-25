@@ -36,8 +36,7 @@ const groups = [
     { id: 'historical-reconciliation', label: 'تطبیق سوابق انبار', icon: ClipboardCheck, roles: logistics, globalWarehouse: true },
   ] },
   { id: 'storefronts', label: 'فروشگاه‌ها و محتوای سایت', icon: Store, items: [
-    { id: 'stores', label: 'ویترین‌های دراپ‌شیپر', icon: Store, roles: administrators },
-    { id: 'stores-list', label: 'لیست فروشگاه‌ها', icon: Store, roles: supervisors },
+    { id: 'stores', label: 'مدیریت ویترین‌ها', icon: Store, roles: administrators },
     { id: 'homepage', label: 'صفحه اصلی', icon: Home, roles: administrators },
     { id: 'banners', label: 'بنرها', icon: Image, roles: administrators },
     { id: 'site-content', label: 'محتوای سایت و صفحات', icon: FileText, roles: administrators },
@@ -61,12 +60,14 @@ const groups = [
     { id: 'shipping-settings', label: 'تنظیمات حمل‌ونقل', icon: Truck, roles: supervisors },
   ] },
   { id: 'marketing', label: 'بازاریابی و ارتباطات', icon: Crown, items: [
-    { id: 'campaigns', label: 'کمپین‌ها و بودجه', icon: Crown, roles: administrators },
+    { id: 'partner-campaign', label: 'کمپین ثبت‌نام', icon: CalendarClock, roles: supervisors },
+    { id: 'campaigns', label: 'طرح‌های اشتراک', icon: Crown, roles: administrators },
     { id: 'ad-network', label: 'تبلیغات و ضدتقلب', icon: Activity, roles: support },
     { id: 'referral-network', label: 'دعوت همکاران', icon: GitFork, roles: administrators },
     { id: 'sms', label: 'پیامک و اعتبار', icon: MessageSquare, roles: administrators },
   ] },
   { id: 'system', label: 'عملیات و دسترسی‌ها', icon: ShieldCheck, items: [
+    { id: 'monitoring', label: 'مرکز مانیتورینگ و نظارت کاربران', icon: Activity, roles: supervisors },
     { id: 'staff', label: 'کارکنان انبار', icon: Users, roles: supervisors },
     { id: 'operations', label: 'پایش عملیات خودکار', icon: Activity, roles: logistics, globalWarehouse: true },
     { id: 'jobs-queue', label: 'صف کارها', icon: Cpu, roles: administrators },
@@ -89,6 +90,7 @@ export const adminDefaultSection: Record<AdminRole, AdminSection> = {
 };
 
 const aliases: Readonly<Partial<Record<string, AdminSection>>> = {
+  'stores-list': 'stores',
   payouts: 'finance-payouts',
   disputes: 'support-disputes',
   reconciliation: 'finance-reconciliation',

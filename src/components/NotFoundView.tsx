@@ -3,6 +3,7 @@ import { Header } from './Header';
 import { SearchX, Home, ArrowRight } from 'lucide-react';
 import { Footer } from './Footer';
 import { followStoreLink } from '../utils/followStoreLink';
+import { shouldGoBackInHistory } from '../utils/notFoundNavigation';
 
 // Missing seller storefronts keep their own neutral view without platform chrome.
 export const NotFoundView: React.FC<{
@@ -12,7 +13,11 @@ export const NotFoundView: React.FC<{
   onBack: () => void;
 }> = ({ title, message, variant = 'generic', onBack }) => {
   const goBack = () => {
-    if (typeof window !== 'undefined' && window.history.length > 1) {
+    if (typeof window !== 'undefined' && shouldGoBackInHistory({
+      historyLength: window.history.length,
+      currentOrigin: window.location.origin,
+      referrer: document.referrer,
+    })) {
       window.history.back();
     } else {
       onBack();

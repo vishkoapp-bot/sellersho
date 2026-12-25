@@ -19,8 +19,26 @@ func TestWarehouseOutboundRetriesPreserveRecordedWork(t *testing.T) {
 	ctx := WithWarehouseStaffID(context.Background(), f.user)
 	repo := NewWarehouseRepository(db)
 
+	if err := repo.StartPickingOrder(ctx, order, f.user, true); !errors.Is(err, ErrShipmentState) {
+		t.Fatalf("paid order bypassed physical stock verification: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := repo.ReviewOutboundStock(ctx, order, f.user, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var reports int
+	if err := db.QueryRow(`SELECT count(*) FROM audit_logs WHERE category='warehouse' AND action='inventory_shortage' AND details=$1`, order).Scan(&reports); err != nil || reports != 1 {
+		t.Fatalf("stock shortage replay recorded %d reports: %v", reports, err)
+	}
+	if err := repo.StartPickingOrder(ctx, order, f.user, true); !errors.Is(err, ErrShipmentState) {
+		t.Fatalf("unresolved stock shortage bypassed collection gate: %v", err)
+	}
+	if err := repo.ReviewOutboundStock(ctx, order, f.user, false); err != nil {
+		t.Fatal(err)
+	}
 	for _, identifier := range []string{order, number} {
-		if err := repo.StartPickingOrder(ctx, identifier, f.user); err != nil {
+		if err := repo.StartPickingOrder(ctx, identifier, f.user, true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -63,7 +81,19 @@ func TestWarehouseOutboundRetriesPreserveRecordedWork(t *testing.T) {
 	if err != nil || len(selected) != 1 || selected[0].ID != order || !selected[0].WaitingForSupplier {
 		t.Fatalf("exact packed queue should report the pending direct leg, got %+v, %v", selected, err)
 	}
-	if err := repo.ShipOrderWithActor(ctx, order, "post", "", f.user); !errors.Is(err, ErrWarehousePendingSupplierDispatch) {
+	carrierTracking := "POST-" + number
+	if err := repo.ShipOrderWithActor(ctx, order, "post", carrierTracking, f.user, true); !errors.Is(err, ErrShipmentState) {
+		t.Fatalf("handover without issued carrier tracking: %v", err)
+	}
+	if err := repo.RegisterOutboundTracking(ctx, order, "post", carrierTracking); err != nil {
+		t.Fatal(err)
+	}
+	var packagePreserved bool
+	if err := db.QueryRow(`SELECT status='packed' AND tracking_code=$2 AND shipped_at IS NULL AND NULLIF(tracking_number,'') IS NULL
+		AND warehouse_carrier_tracking=$3 FROM orders WHERE id=$1`, order, tracking, carrierTracking).Scan(&packagePreserved); err != nil || !packagePreserved {
+		t.Fatalf("registration must preserve the package label and not dispatch the order: %v %v", packagePreserved, err)
+	}
+	if err := repo.ShipOrderWithActor(ctx, order, "post", carrierTracking, f.user, true); !errors.Is(err, ErrWarehousePendingSupplierDispatch) {
 		t.Fatalf("handover while direct leg is pending: got %v", err)
 	}
 	opsExec(t, db, `UPDATE supplier_shipments SET status='shipped' WHERE id=$1`, direct)
@@ -77,13 +107,13 @@ func TestWarehouseOutboundRetriesPreserveRecordedWork(t *testing.T) {
 		t.Fatalf("exact packed query leaked outside the city scope: %+v, %v", selected, err)
 	}
 	opsExec(t, db, `UPDATE users SET warehouse_city=(SELECT city_name FROM warehouses WHERE id=$2) WHERE id=$1`, f.user, warehouse)
-	if err := repo.ShipOrderWithActor(ctx, order, "post", "", f.user); err != nil {
+	if err := repo.ShipOrderWithActor(ctx, order, "post", carrierTracking, f.user, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.ShipOrderWithActor(ctx, number, "post", "", f.user); err != nil {
-		t.Errorf("ship retry should acknowledge handover without carrier tracking: %v", err)
+	if err := repo.ShipOrderWithActor(ctx, number, "post", carrierTracking, f.user, true); err != nil {
+		t.Errorf("ship retry should acknowledge handover with registered tracking: %v", err)
 	}
-	if err := repo.ShipOrderWithActor(ctx, number, "post", "changed", f.user); !errors.Is(err, ErrShipmentState) {
+	if err := repo.ShipOrderWithActor(ctx, number, "post", "changed", f.user, true); !errors.Is(err, ErrShipmentState) {
 		t.Errorf("ship retry with changed tracking should conflict, got %v", err)
 	}
 	var carrierCode sql.NullString
@@ -91,8 +121,8 @@ func TestWarehouseOutboundRetriesPreserveRecordedWork(t *testing.T) {
 	if err := db.QueryRow(`SELECT tracking_number, tracking_code FROM orders WHERE id=$1`, order).Scan(&carrierCode, &packageCode); err != nil {
 		t.Fatal(err)
 	}
-	if carrierCode.Valid || packageCode != tracking {
-		t.Errorf("without carrier tracking, got carrier %v and package %q, want NULL and %q", carrierCode, packageCode, tracking)
+	if !carrierCode.Valid || carrierCode.String != carrierTracking || packageCode != carrierTracking {
+		t.Errorf("after handover, got carrier %v and public tracking %q, want %q", carrierCode, packageCode, carrierTracking)
 	}
 	if err := db.QueryRow(`SELECT count(*) FROM notification_outbox WHERE payload->>'order_id'=$1 AND payload->>'event' IN ('packed','shipped')`, order).Scan(&count); err != nil {
 		t.Fatal(err)

@@ -3,15 +3,16 @@ import { useStore } from '../../context/StoreContext';
 import { isProductPublishedInStore } from '../../utils/storeAssortment';
 import { useToast } from '../../context/ToastContext';
 import { Product } from '../../types';
-import { activeProductVariants, initialDetailPurchaseVariant, isHiddenSyntheticVariant, productForVariant, purchaseLimits, resolvePurchase, cartQuantityAllowed, requiresProductVariant, variantPurchasable } from '../../utils/productPurchase';
+import { activeProductVariants, initialDetailPurchaseVariant, isHiddenSyntheticVariant, productForVariant, productVariantLinkCode, purchaseLimits, resolvePurchase, cartQuantityAllowed, requiresProductVariant, variantPurchasable } from '../../utils/productPurchase';
 import { ProductDetailRelated } from './product/ProductDetailRelated';
 import { ProductDetailGallery } from './product/ProductDetailGallery';
 import { ProductDetailAssurances, ProductDetailInfo, ProductDetailTabs } from './product/ProductDetailInfo';
 import { catalogApi } from '../../services/catalogApi';
-import { buildProductUrl } from '../../utils/routing';
+import { tokenStore } from '../../services/apiClient';
+import { buildProductUrl, normalizePersianText, productVariantAddress } from '../../utils/routing';
 import { NotFoundView } from '../NotFoundView';
 import { resolvePdpTheme } from './product/pdpTheme';
-import { mapBackendProduct } from '../../context/ProductContext';
+import { mapBackendProduct, useProducts } from '../../context/ProductContext';
 import { ProductVariantSelector } from '../ProductVariantSelector';
 import { ArrowRight, Share2, Heart, ShoppingBag, ShoppingCart, Minus, Plus, PackageX } from 'lucide-react';
 import { ReturnWindowBadge } from '../ReturnWindowBadge';
@@ -21,6 +22,7 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
   product,
   onBack,
 }) => {
+  const { fetchCategories } = useProducts();
   const {
     addToCart,
     formatPrice,
@@ -29,6 +31,9 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
     isWishlisted,
     setIsCartOpen,
     startDirectBuy,
+    directBuy,
+    directBuyLoginContinuation,
+    setDirectBuyLoginContinuation,
     setDirectBuyAddress,
     clearDirectBuy,
     currentStore,
@@ -41,6 +46,10 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
     stores,
   } = useStore();
   const { success, info, error } = useToast();
+  // Breadcrumbs need ancestors, while the initial public shell only loads
+  // category roots for a fast first paint.  Fetching here keeps PDP links
+  // complete without restoring the old 600 KB bootstrap request.
+  useEffect(() => { void fetchCategories(); }, []);
   // PDP store scope: the route scope (a /store/<slug>/product/ URL or
   // a storefront click) wins; otherwise a dropshipper current store
   // scopes its own PDP. Derived BEFORE the detail fetch so a cold
@@ -94,6 +103,7 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
   // FIX 14b: live PDP addon cards (variant -> addon cards -> buy bar).
   const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
   const [buyNowModalOpen, setBuyNowModalOpen] = useState(false);
+  const buyNowPath = useRef<string | null>(null);
   // FIX 13: live's PDP resolves the product via the DETAIL endpoint, not
   // the catalog list. The old guard (fetch only when warranty is
   // missing) never fired because the mapper falls back to
@@ -190,7 +200,9 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
   const displayBase = detailProduct?.id === product.id ? detailProduct : product;
   const variants = activeProductVariants(displayBase);
   const visibleVariants = variants.filter(variant => !isHiddenSyntheticVariant(displayBase, variant));
-  const linkedSpnc = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('spnc');
+  const linkedSpnc = typeof window === 'undefined'
+    ? null
+    : normalizePersianText(new URLSearchParams(window.location.search).get('spnc')?.trim() ?? '') || null;
   const manualVariant = variantChoice?.productId === displayBase.id && variantChoice.linkedSpnc === linkedSpnc
     ? visibleVariants.find(variant => variant.id === variantChoice.id)
     : undefined;
@@ -217,10 +229,49 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
     .reduce((sum, a) => sum + (a.feePerUnit || 0), 0);
   const buyNowUnit = displayProduct.price + addonFeePerUnit;
 
+  useEffect(() => {
+    const pending = directBuyLoginContinuation;
+    if (!pending || detailProduct?.id !== product.id || pending.productId !== product.id ||
+        pending.storeId !== currentStore?.id || (routeStoreSlug && currentStore.slug !== routeStoreSlug)) return;
+    setDirectBuyLoginContinuation(null);
+    const selectedPurchase = resolvePurchase(detailProduct, pending.variantId);
+    const availableAddons = detailProduct.addons ?? [];
+    if (!isProductPublishedInStore(currentStore, product.id) || !selectedPurchase ||
+        !cartQuantityAllowed([], selectedPurchase, pending.qty) ||
+        pending.addonIds.some(id => !availableAddons.some(addon => addon.id === id))) {
+      error('موجودی یا گزینه‌های کالا تغییر کرده است. لطفاً دوباره انتخاب کنید.');
+      return;
+    }
+    if (selectedPurchase.variant) {
+      setVariantChoice({ productId: product.id, id: selectedPurchase.variant.id, linkedSpnc });
+    }
+    setQty(pending.qty);
+    setSelectedAddonIds(pending.addonIds);
+    startDirectBuy({
+      product: selectedPurchase.product,
+      qty: pending.qty,
+      variantId: selectedPurchase.variant?.id,
+      variantLabel: selectedPurchase.variant?.name,
+      addonIds: pending.addonIds,
+      addonSnapshot: availableAddons,
+      store: { id: currentStore.id, name: currentStore.name, slug: currentStore.slug },
+    });
+    setBuyNowModalOpen(true);
+  }, [directBuyLoginContinuation, detailProduct, product.id, currentStore, routeStoreSlug, linkedSpnc,
+    setDirectBuyLoginContinuation, startDirectBuy, error]);
+
   const handleSelectVariant = (id: string) => {
     const variant = variants.find((item) => item.id === id);
     if (!variant || !resolvePurchase(displayBase, id)) return;
-    setVariantChoice({ productId: displayBase.id, id, linkedSpnc });
+    const spnc = productVariantLinkCode(variant);
+    if (typeof window !== 'undefined') {
+      const { location, history } = window;
+      const nextAddress = productVariantAddress(location, spnc);
+      if (nextAddress !== location.pathname + location.search + location.hash) {
+        history.replaceState(history.state, '', nextAddress);
+      }
+    }
+    setVariantChoice({ productId: displayBase.id, id, linkedSpnc: spnc });
     const { minQty: min, maxQty: max } = purchaseLimits(displayBase, variant);
     setQty(Math.max(min, Math.min(qty, max)));
   };
@@ -229,8 +280,9 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
     .slice(0, 4);
 
   const handleShare = async () => {
-    const url = window.location.origin + buildProductUrl(displayBase, scopedStoreSlug ?? undefined)
-      + (selectedVariant?.spnc ? `?spnc=${encodeURIComponent(selectedVariant.spnc)}` : '');
+    const pathname = buildProductUrl(displayBase, scopedStoreSlug ?? undefined);
+    const address = productVariantAddress({ pathname, search: '', hash: '' }, productVariantLinkCode(selectedVariant));
+    const url = window.location.origin + address;
     if (navigator.share) {
       try {
         await navigator.share({ title: displayBase.title, url });
@@ -285,6 +337,7 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
       addonSnapshot: detailAddons,
       store: { id: currentStore.id, name: currentStore.name, slug: currentStore.slug },
     });
+    buyNowPath.current = window.location.pathname;
     setBuyNowModalOpen(true);
   };
 
@@ -483,7 +536,20 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
         fashion={themed}
         open={buyNowModalOpen}
         item={{ title: product.title, qty, totalPrice: buyNowUnit * qty, ...(selectedVariant ? { variantLabel: selectedVariant.name } : {}) }}
-        onClose={() => { setBuyNowModalOpen(false); clearDirectBuy(); }}
+        onAuthenticated={userId => {
+          if (!directBuy || directBuy.product.id !== product.id || !userId ||
+              buyNowPath.current !== window.location.pathname) return;
+          setDirectBuyLoginContinuation({
+            userId,
+            sessionGeneration: tokenStore.getGeneration(),
+            productId: directBuy.product.id,
+            storeId: directBuy.store.id,
+            variantId: directBuy.variantId,
+            qty: directBuy.qty,
+            addonIds: directBuy.addonIds,
+          });
+        }}
+        onClose={() => { buyNowPath.current = null; setBuyNowModalOpen(false); clearDirectBuy(); }}
         onConfirm={(address) => { setDirectBuyAddress(address); setBuyNowModalOpen(false); setIsCartOpen(true); }}
       />
       {/* Team 08 (D62): return-window badge, only when Team 03's

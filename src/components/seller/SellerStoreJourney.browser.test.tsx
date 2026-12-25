@@ -6,7 +6,7 @@ import puppeteer, { type Browser, type Page } from 'puppeteer';
 
 const storeId = 'second-store';
 const slug = 'second-shop';
-const storefronts = new Map([
+const storefronts = new Map<string, { templateId: string; templateConfig: Record<string, unknown> }>([
   ['first-store', { templateId: 'tpl-modern-1', templateConfig: { accentColor: '#111111' } }],
   [storeId, { templateId: 'tpl-fashion-1', templateConfig: { accentColor: '#224466' } }],
 ]);
@@ -20,6 +20,7 @@ let browser: Browser;
 let failTemplateRead = false;
 let failSlugRequest = false;
 let domainRegistered = false;
+let activeDomain = false;
 let failDomainList = false;
 const domain = { domain: 'shop.example.com', storeId, status: 'pending_dns', approved: false, verificationToken: 'fixture-verification-token' };
 
@@ -69,12 +70,22 @@ const server = createServer(async (req, res) => {
   }
   if (route === '/stores') return send([{ id: 'central-store', slug: 'central', ownerType: 'central' }]);
   if (route === '/stores/mine') return send([store]);
+  if (route === '/seller/profile') return send({ profile: {
+    planId: 'bronze', planName: 'برنز', rank: 10, expiresAt: null, expired: false, trialActive: false, trialUsed: true,
+    revision: 1, legacy: false, productCount: 0, storeCount: 1, domainCount: domainRegistered ? 1 : 0,
+    productLimit: 200, maxStores: 1, nicheLimit: 6, allowedCustomDomains: 1, nicheIds: [],
+  } });
   if (route === '/seller/domains') {
     if (req.method === 'POST') {
       domainRegistered = true;
       failDomainList = true;
       return send(domain, 201);
     }
+    if (activeDomain) return send([
+      {...domain, storeId:'different', domain:'foreign.example.com', approved:true, status:'active'},
+      {...domain, domain:'other.example.com', approved:false, status:'active'},
+      {...domain, approved:true, status:'active'},
+    ]);
     if (failDomainList) return send({ error: 'Service unavailable' }, 503);
     return send(domainRegistered ? [domain] : []);
   }
@@ -101,6 +112,7 @@ before(async () => {
     stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `
       import { createRoot } from 'react-dom/client';
       import { StoreProvider, useStoreManager } from './src/context/StoreContext';
+      import { SellerProfileProvider } from './src/context/SellerProfileContext';
       import { ToastProvider } from './src/context/ToastContext';
       import { SellerTemplateTab } from './src/components/seller/SellerTemplateTab';
       import { SellerStoreSetupTab } from './src/components/seller/SellerStoreSetupTab';
@@ -108,7 +120,7 @@ before(async () => {
       function Fixture() {
         const { currentStore } = useStoreManager();
         if (currentStore?.id !== '${storeId}') return null;
-        const pages = { '/template': <SellerTemplateTab />, '/settings': <SellerStoreSetupTab />, '/links': <SellerLinksTab /> };
+        const pages = { '/template': <SellerTemplateTab />, '/settings': <SellerProfileProvider><SellerStoreSetupTab /></SellerProfileProvider>, '/links': <SellerLinksTab /> };
         return <><output id="store-state" hidden>{JSON.stringify(currentStore)}</output>{pages[location.pathname]}</>;
       }
       createRoot(document.querySelector('#root')).render(<StoreProvider allowUnselectedChildren><ToastProvider><Fixture /></ToastProvider></StoreProvider>);
@@ -192,21 +204,31 @@ test('a color-only draft restores the chosen color after reloading the editor', 
   assert.equal(await page.$eval(color, input => (input as HTMLInputElement).value), '#bb2244');
 }));
 
-test('template switch and publish only change the selected store, and publishing writes once', () => open('template', async page => {
+test('switching templates is a recoverable draft, publishing writes once, and the previous template settings survive', () => open('template', async page => {
   await waitText(page, 'Fashion template', 'h3');
   await page.evaluate(() => { document.querySelector('details summary')?.parentElement?.setAttribute('open', ''); });
   const choice = await page.waitForFunction(() => [...document.querySelectorAll('details button')].find(button => button.textContent?.includes('Modern template')));
   const choiceButton = choice.asElement();
   assert.ok(choiceButton);
   await (await choiceButton.toElement('button')).click();
-  await clickText(page, 'تغییر قالب');
-  await waitText(page, 'Modern template', 'h3');
-  await clickText(page, 'بازگشت به رنگ پیش‌فرض');
+  await waitText(page, 'در پیش‌نمایش: Modern template');
+  assert.deepEqual(templateWrites, []);
+  await page.reload();
+  await waitText(page, 'در پیش‌نمایش: Modern template');
+  assert.equal(await page.$eval('#seller-template-accent', field => (field as HTMLInputElement).value), '#365849');
   await clickText(page, 'ذخیره و انتشار');
   await waitText(page, 'ظاهر فروشگاه منتشر شد.', '[role=status]');
-  assert.deepEqual(templateWrites, [{ method: 'PUT', target: storeId }, { method: 'POST', target: storeId }]);
+  assert.deepEqual(templateWrites, [{ method: 'POST', target: storeId }]);
   assert.equal(storefronts.get('first-store')?.templateConfig.accentColor, '#111111');
   assert.equal(storefronts.get(storeId)?.templateId, 'tpl-modern-1');
+  await page.evaluate(() => { document.querySelector('details summary')?.parentElement?.setAttribute('open', ''); });
+  await page.click('details[open] button::-p-text(Fashion template)');
+  await waitText(page, 'در پیش‌نمایش: Fashion template');
+  assert.equal(await page.$eval('#seller-template-accent', field => (field as HTMLInputElement).value), '#224466');
+  await clickText(page, 'بازگردانی');
+  await waitText(page, 'Modern template', 'h3');
+  assert.equal(await page.$eval('#seller-template-accent', field => (field as HTMLInputElement).value), '#365849');
+  assert.equal(templateWrites.length, 1);
 }));
 
 test('a settings retry keeps acknowledged storefront fields and avoids a duplicate approval request', async () => {
@@ -260,13 +282,40 @@ test('the banner URL shown after copy matches the URL written to the clipboard',
   assert.ok(new URL(shown).searchParams.get('ad_token'));
 }));
 
+test('newly activated domains replace the shop path for links, campaigns and the scannable QR', async () => {
+  activeDomain = true;
+  try {
+    await open('links', async page => {
+      await waitText(page, 'https://shop.example.com', '[data-qr-target]');
+      for (const channel of ['instagram-bio', 'website-banner']) {
+        await page.select('#seller-link-channel', channel);
+        const shown = await page.$eval('input[readonly]', el => (el as HTMLInputElement).value);
+        assert.equal(new URL(shown).origin, 'https://shop.example.com');
+        assert.equal(new URL(shown).pathname, '/');
+      }
+      const border = await page.$eval('canvas', el => {
+        const {width:w, height:h} = el;
+        const data = el.getContext('2d')!.getImageData(0,0,w,h).data;
+        const firstBlack = data.findIndex((n,i) => i%4===0 && n===0) / 4;
+        return [w,h,firstBlack%w, Math.floor(firstBlack/w)];
+      });
+      assert.equal(border[0],border[1]);
+      assert.equal(border[2],border[3]);
+      assert.ok(border[2] >= 40);
+    });
+  } finally { activeDomain = false; }
+});
+
 test('a registered domain stays visible when refreshing the domain list fails', async () => {
   try {
     await open('settings', async page => {
       await clickText(page, 'دامنهٔ اختصاصی و HTTPS', 'summary');
+      await page.waitForSelector('input[placeholder="shop.example.com"]:enabled');
       await page.type('input[placeholder="shop.example.com"]', domain.domain);
       await clickText(page, 'ثبت دامنه');
       await waitText(page, 'درخواست دامنه ثبت شد.', '[role=status]');
+      await waitText(page, 'دامنه‌های حساب · ۱ از ۱');
+      assert.equal(await page.$('input[placeholder="shop.example.com"]'), null);
       await waitText(page, domain.verificationToken, 'code');
       await waitText(page, 'به‌روزرسانی فهرست دامنه‌ها انجام نشد.', '[role=alert]');
       failDomainList = false;

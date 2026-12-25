@@ -23,7 +23,7 @@ func TestOPS02TapinAttemptClaimIsExclusive(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			if repo.MarkTapinRegisterAttempted(context.Background(), shipment) == nil {
+			if repo.MarkTapinRegisterAttempted(context.Background(), shipment, TapinRegisterAttempt{ShopID: "shop", Reference: uuid.NewString()}) == nil {
 				claims.Add(1)
 			}
 		}()
@@ -42,19 +42,19 @@ func TestOPS02TapinAttemptLifecycleDoesNotReplayRegistration(t *testing.T) {
 	opsExec(t, db, `INSERT INTO supplier_shipments(id,order_id,supplier_id,shipping_address,customer_phone,customer_name,status) VALUES($1,$2,$3,'{}','09120000000','synthetic','processing')`, shipment, order, f.supplier)
 	repo := NewTapinRepository(db)
 	ctx := context.Background()
-	if err := repo.MarkTapinRegisterAttempted(ctx, shipment); err != nil {
+	if err := repo.MarkTapinRegisterAttempted(ctx, shipment, TapinRegisterAttempt{ShopID: "shop", Reference: "first"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.ClearTapinRegisterAttempted(ctx, shipment); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.MarkTapinRegisterAttempted(ctx, shipment); err != nil {
+	if err := repo.MarkTapinRegisterAttempted(ctx, shipment, TapinRegisterAttempt{ShopID: "shop", Reference: "second"}); err != nil {
 		t.Fatal("definite no-send did not rearm guard", err)
 	}
 	if err := repo.RecordTapinRegistration(ctx, shipment, "tipax", "synthetic", 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.MarkTapinRegisterAttempted(ctx, shipment); err == nil {
+	if err := repo.MarkTapinRegisterAttempted(ctx, shipment, TapinRegisterAttempt{ShopID: "shop", Reference: "third"}); err == nil {
 		t.Fatal("recorded registration allowed another provider send")
 	}
 }

@@ -97,7 +97,7 @@ function global:npm { throw 'Local npm forbidden' }
 function global:go { throw 'Local Go forbidden' }
 function global:tar { throw 'Local archive forbidden' }
 function global:docker { throw 'Local Docker forbidden' }
-& (Join-Path $PSScriptRoot 'deploy.ps1') -BuildOnServer -SshHost fixture.invalid
+& (Join-Path $PSScriptRoot 'deploy.ps1') -BuildOnServer -Rolling -SshHost fixture.invalid -PrimaryHost 185.129.117.9
 @{ bodies = @($global:remoteBodies); git = @($global:gitCalls) } |
     ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $PSScriptRoot 'captured.json')
 '''.replace('__PYTHON_DIR__', python_dir.replace("'", "''"))
@@ -113,8 +113,12 @@ function global:docker { throw 'Local Docker forbidden' }
                 raise AssertionError(result.stdout + result.stderr)
             cls.capture = json.loads((owned / 'captured.json').read_text(encoding='utf-8-sig'))
         cls.preflight, cls.release = cls.capture['bodies']
-        cls.commands = [shlex.split(line) for line in cls.release.splitlines()
-                        if line.startswith('docker run ')]
+        # The build commands live inside the shell's `else` branch and are
+        # indented in the emitted script.  Strip presentation whitespace
+        # before identifying them; otherwise this test silently sees no
+        # builds at all and cannot guard the release contract.
+        cls.commands = [shlex.split(line.strip()) for line in cls.release.splitlines()
+                        if line.lstrip().startswith('docker run ')]
         cls.node, cls.go = cls.commands
 
     def test_actual_remote_scripts_parse_and_deliver_guarded_release(self):
@@ -131,7 +135,7 @@ function global:docker { throw 'Local Docker forbidden' }
         self.assertIn(f"git -C '/opt/drup' archive '{COMMIT}' | tar -xf - -C \"$release\"", self.release)
         # The existing runner owns backup, migration, runtime credentials and health.
         # Its exact release path/arguments must still be delivered after both builds.
-        delivery = f'python3 "$release/scripts/deploy_remote.py" \'/opt/drup\' \'{COMMIT}\' \'0\' \'0\''
+        delivery = f'SELLERSHO_PRIMARY_HOST=\'185.129.117.9\' python3 "$release/scripts/deploy_remote.py" \'/opt/drup\' \'{COMMIT}\' \'0\' \'0\''
         self.assertIn(delivery, self.release)
         self.assertGreater(self.release.index(delivery), self.release.index('golang:'))
         # REL-02 R-1: the literal 'release.json' below is the fail-fast guard
@@ -144,9 +148,12 @@ function global:docker { throw 'Local Docker forbidden' }
         # deploy_remote.py consumes the manifest.
         self.assertIn(f'--commit "{COMMIT}" --branch "codex/server-build-fixture"', self.release)
         self.assertIn('release.json', self.release)
-        self.assertGreater(self.release.index('test -f "$release/release.json"'),
+        # The retry branch validates an already-staged manifest earlier; the
+        # post-build guard is the final occurrence and must remain between
+        # manifest generation and runner invocation.
+        self.assertGreater(self.release.rindex('test -f "$release/release.json"'),
                            self.release.index('python3 "$release/scripts/release/make_manifest.py"'))
-        self.assertLess(self.release.index('test -f "$release/release.json"'),
+        self.assertLess(self.release.rindex('test -f "$release/release.json"'),
                         self.release.index('python3 "$release/scripts/deploy_remote.py"'))
 
     def test_node_image_supports_actual_locked_puppeteer_engine(self):
@@ -263,9 +270,11 @@ fi
                 self.assertTrue((owned / 'node_modules/build-dependency').is_file(),
                                 'Failed build retains its generated diagnostics')
 
+    @unittest.skipIf(os.name == 'nt', 'Docker Desktop bind-mount ACLs do not map Linux fixture writes back to Windows')
     def test_successful_frontend_build_discards_only_generated_dependencies(self):
         self.exercise_frontend_build_phase()
 
+    @unittest.skipIf(os.name == 'nt', 'Docker Desktop bind-mount ACLs do not map Linux fixture writes back to Windows')
     def test_failed_or_incomplete_frontend_build_blocks_the_next_phase(self):
         for failure in ['install', 'build', 'missing-artifact']:
             with self.subTest(failure=failure):
@@ -318,6 +327,52 @@ class PrimaryTLSPolicy(unittest.TestCase):
         change(config, '198.51.100.8')
         self.assertEqual(primary['subjects'], ['198.51.100.8', ''])
         self.assertEqual(seller, {'on_demand': True})
+
+    def test_campaign_www_is_an_exact_platform_alias_only_on_the_primary_deployment(self):
+        domains = self.load_policy_helper('platform_domains_for_primary')
+        self.assertEqual(domains('sellersho.com', 'sellersho.com'), 'sellersho.com,www.sellersho.com')
+        self.assertEqual(domains('sellersho.com', 'sellersho.com,www.sellersho.com'), 'sellersho.com,www.sellersho.com')
+        self.assertEqual(domains('sellersho.com', 'sellersho.com,existing.test'),
+                         'sellersho.com,existing.test,www.sellersho.com')
+        for other in ['staging.sellersho.com', 'sellersho.com.test', '127.0.0.1', 'localhost']:
+            self.assertEqual(domains(other, other), other)
+
+    def test_primary_host_uses_the_explicit_migration_target(self):
+        helper = self.load_policy_helper('configured_primary_host', {'os': os, 're': re})
+        previous = os.environ.get('SELLERSHO_PRIMARY_HOST')
+        try:
+            os.environ['SELLERSHO_PRIMARY_HOST'] = '185.129.117.9'
+            host, overridden = helper({'DOMAIN_EDGE_HOST': '46.249.98.190', 'PLATFORM_DOMAINS': '46.249.98.190'})
+            self.assertEqual((host, overridden), ('185.129.117.9', True))
+        finally:
+            if previous is None:
+                os.environ.pop('SELLERSHO_PRIMARY_HOST', None)
+            else:
+                os.environ['SELLERSHO_PRIMARY_HOST'] = previous
+
+    def test_primary_host_rejects_a_url_or_shell_fragment(self):
+        helper = self.load_policy_helper('configured_primary_host', {'os': os, 're': re})
+        previous = os.environ.get('SELLERSHO_PRIMARY_HOST')
+        try:
+            os.environ['SELLERSHO_PRIMARY_HOST'] = 'https://example.invalid;bad'
+            with self.assertRaisesRegex(RuntimeError, 'bare hostname'):
+                helper({})
+        finally:
+            if previous is None:
+                os.environ.pop('SELLERSHO_PRIMARY_HOST', None)
+            else:
+                os.environ['SELLERSHO_PRIMARY_HOST'] = previous
+
+    def test_edge_environment_keeps_explicit_primary_host_on_migration(self):
+        helper = self.load_policy_helper('edge_environment')
+        env = helper('sellersho.com', {
+            'PLATFORM_HTTP_HOST': '46.249.98.190',
+            'PLATFORM_PRIMARY_HTTPS_ONLY': 'true',
+            'ACME_EMAIL': 'ops@example.test',
+        })
+        self.assertEqual(env['PLATFORM_HTTP_HOST'], 'sellersho.com')
+        self.assertEqual(env['PLATFORM_PRIMARY_HTTPS_ONLY'], 'false')
+        self.assertEqual(env['ACME_EMAIL'], 'ops@example.test')
 
     def test_cannot_switch_to_redirects_when_trusted_https_fails(self):
         compose = Mock()

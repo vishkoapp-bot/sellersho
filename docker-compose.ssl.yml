@@ -21,7 +21,9 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "0.5"
+          # A full core keeps TLS handshakes and HTTP/2 scheduling from being
+          # throttled during the controlled 1000-connection burst.
+          cpus: "1.0"
           memory: 256M
           pids: 256
         reservations:

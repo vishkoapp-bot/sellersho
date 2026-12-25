@@ -1,20 +1,16 @@
 # OBS-01 infrastructure checkpoint
 
 Metrics listen on 0.0.0.0:9090 INSIDE the backend container, separately
-from public routes. Do not publish that port publicly or proxy it through
-Caddy/nginx. The collector reaches it (and Caddy :2019/metrics and nginx
-:8081/status) through loopback-only publishes on the host (127.0.0.1:9090,
-127.0.0.1:2019, 127.0.0.1:8081) — the local tunnel this checkpoint allows,
-because the three endpoints live in three different network namespaces and
-no single shared namespace can reach all of them. The three publishes live
-in `docker-compose.metrics-ports.yml` (shipped by `scripts/deploy_remote.py`;
-see "Security-boundary move" below — the publishes are deliberately NOT in
-`docker-compose.prod.yml`, whose server copy is drifted and which the deploy
-never copies). Collector wiring is declared in
+from public routes. The active backend is discovered through
+`ops/observability/backend-targets.json`; the deploy writes its private
+Docker bridge IP before starting Prometheus. Backend metrics have no host
+port publish and are not proxied through Caddy/nginx. Caddy :2019/metrics
+and nginx :8081/status still use loopback-only host publishes
+(127.0.0.1:2019, 127.0.0.1:8081). Collector wiring is declared in
 `ops/observability/prometheus.yml` (15 s scrape) and
 `docker-compose.observability.yml`
 (Prometheus, Grafana, node_exporter, nginx-prometheus-exporter — all host
-networking, all loopback-bound); `scripts/deploy_remote.py` starts the stack
+networking); `scripts/deploy_remote.py` starts the stack
 in its observability step and imports `ops/observability/dashboard.json`
 (Grafana provisioning) and `ops/observability/alerts.yml` (Prometheus
 rule_files, loaded at container startup — the deploy force-recreates

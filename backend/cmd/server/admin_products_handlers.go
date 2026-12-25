@@ -2,11 +2,12 @@ package main
 
 import (
 	"database/sql"
-	"github.com/drup/platform/internal/pricing"
-	"github.com/drup/platform/internal/repository"
 	"net/http"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/drup/platform/internal/pricing"
+	"github.com/drup/platform/internal/repository"
 )
 
 // Fix69 (W-ROUTES) R3: admin-guarded /admin/products/ subtree.
@@ -42,6 +43,12 @@ func wr69AdminProducts(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/products/")
 	rest = strings.TrimSuffix(rest, "/")
+	if rest == "active-catalog" {
+		if t01MethodOnly(w, r, http.MethodGet) {
+			adminActiveCatalog(w, r, db)
+		}
+		return
+	}
 	idx := strings.LastIndex(rest, "/")
 	if idx < 0 {
 		http.NotFound(w, r)
@@ -75,6 +82,48 @@ func wr69AdminProducts(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// This list is served only by the admin-guarded products subtree.
+func adminActiveCatalog(w http.ResponseWriter, r *http.Request, db *sql.DB) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	rows, err := db.QueryContext(r.Context(), `
+		SELECT p.id, p.title, COALESCE(p.category_slug, ''), COALESCE(p.image_url, ''),
+		       p.is_original, COALESCE(p.supplier_id, ''), COALESCE(btrim(s.name), '')
+		FROM products p
+		LEFT JOIN suppliers s ON s.id = p.supplier_id
+		WHERE p.is_active = TRUE AND s.approval_status IS DISTINCT FROM 'suspended'
+		ORDER BY p.is_featured DESC NULLS LAST, p.created_at DESC, p.id DESC
+	`)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	defer rows.Close()
+	type item struct {
+		ID           string `json:"id"`
+		Title        string `json:"title"`
+		Category     string `json:"category"`
+		Image        string `json:"image"`
+		IsOriginal   bool   `json:"isOriginal"`
+		SupplierID   string `json:"supplierId"`
+		SupplierName string `json:"supplierName"`
+	}
+	items := []item{}
+	for rows.Next() {
+		var product item
+		if err := rows.Scan(&product.ID, &product.Title, &product.Category, &product.Image,
+			&product.IsOriginal, &product.SupplierID, &product.SupplierName); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		items = append(items, product)
+	}
+	if err := rows.Err(); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	t01WriteJSON(w, http.StatusOK, items)
 }
 
 func wr69AdminProductBrand(w http.ResponseWriter, r *http.Request, db *sql.DB, id string) {

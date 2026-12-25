@@ -229,9 +229,7 @@ class TestAssertMetricsPorts(unittest.TestCase):
 
 
 class TestThreeListsOneConstant(unittest.TestCase):
-    """Audit F-11: the metrics-ports file must be named in compose_files,
-    saved_files, the ship copy loop and rollback_files through ONE
-    constant. A hardcoded second copy of the filename is a failure."""
+    """Keep metrics-port Compose wiring and rollback state on one constant."""
 
     def test_single_constant_feeds_all_four_uses(self):
         src = DEPLOY_REMOTE.read_text()
@@ -239,10 +237,11 @@ class TestThreeListsOneConstant(unittest.TestCase):
                          "filename must appear literally exactly once (the constant)")
         self.assertIn("METRICS_PORTS_FILE = 'docker-compose.metrics-ports.yml'", src)
         for use in ("compose_files.append(root / METRICS_PORTS_FILE)",
-                    "METRICS_PORTS_FILE]",
-                    "shutil.copy2(release / METRICS_PORTS_FILE, root / METRICS_PORTS_FILE)",
-                    "rollback_files.insert(3, root / METRICS_PORTS_FILE)"):
+                    "shutil.copy2(release / METRICS_PORTS_FILE, root / METRICS_PORTS_FILE)"):
             self.assertIn(use, src, f"missing use of the constant: {use}")
+        saved = src[src.index("saved_files ="):src.index("existed = {}")]
+        self.assertIn("METRICS_PORTS_FILE]", saved)
+        self.assertIn("for relative in saved_files:", src[src.index("except Exception as deploy_error:"):])
 
     def test_metrics_file_ordered_after_ssl(self):
         src = DEPLOY_REMOTE.read_text()
@@ -253,13 +252,13 @@ class TestThreeListsOneConstant(unittest.TestCase):
 
     def test_rollback_order_mirrors_compose_order(self):
         src = DEPLOY_REMOTE.read_text()
-        self.assertLess(src.index("rollback_files.insert(2, root / 'docker-compose.ssl.yml')"),
-                        src.index("rollback_files.insert(3, root / METRICS_PORTS_FILE)"))
+        self.assertLess(src.index("compose_files.append(root / 'docker-compose.ssl.yml')"),
+                        src.index("compose_files.append(root / METRICS_PORTS_FILE)"))
 
-    def test_edge_up_uses_force_recreate(self):
+    def test_rolling_release_does_not_recreate_https_edge(self):
         src = DEPLOY_REMOTE.read_text()
-        self.assertIn("compose('up', '-d', '--no-deps', '--force-recreate', 'edge')", src)
-        self.assertIn("run(*cmd, 'up', '-d', '--no-deps', '--force-recreate', 'edge')", src)
+        self.assertEqual(src.count("deploy_edge()"), 1,
+                         "the helper definition may remain, but the rolling path must not invoke it")
 
 
 class TestMergeFixture(unittest.TestCase):
@@ -343,9 +342,10 @@ class TestComposeCaptureWiring(unittest.TestCase):
         argv = calls[0]["args"]
         self.assertEqual(argv[0:2], ("docker", "compose"))
         files = [argv[i + 1] for i, a in enumerate(argv) if a == "-f"]
-        self.assertEqual(files, ["/tmp/fake-drup/docker-compose.yml",
-                                 "/tmp/fake-drup/docker-compose.ssl.yml",
-                                 "/tmp/fake-drup/docker-compose.metrics-ports.yml"])
+        self.assertEqual([Path(f).as_posix() for f in files],
+                         ["/tmp/fake-drup/docker-compose.yml",
+                          "/tmp/fake-drup/docker-compose.ssl.yml",
+                          "/tmp/fake-drup/docker-compose.metrics-ports.yml"])
 
     def test_plain_compose_call_unchanged(self):
         namespace, calls = self._namespace()
@@ -443,7 +443,7 @@ class TestMetricsFileShippedBeforeConfig(unittest.TestCase):
                               extra_files=("docker-compose.metrics-ports.yml",))
         self.assertNotEqual(result.returncode, 0,
                             "compose config must fail when the -f file is absent")
-        self.assertIn("no such file or directory", result.stderr)
+        self.assertIn(str(root / "docker-compose.metrics-ports.yml").lower(), result.stderr.lower())
 
     def test_ship_then_config_succeeds(self):
         # POSITIVE (fixed ordering): the exact ship operation the deploy
@@ -482,7 +482,8 @@ class TestMetricsFileShippedBeforeConfig(unittest.TestCase):
             "shutil.copy2(release / METRICS_PORTS_FILE, root / METRICS_PORTS_FILE)")
         # Indented statement form: the plain string also occurs in the
         # B-1 comment above the ship step, which must not count.
-        config_at = src.index("    compose('config', '--quiet')")
+        deploy_at = src.index("try:\n    if not old_backend")
+        config_at = src.index("    compose('config', '--quiet')", deploy_at)
         self.assertLess(backup_at, ship_at,
                         "backup loop must record the file before it is shipped")
         self.assertLess(ship_at, config_at,

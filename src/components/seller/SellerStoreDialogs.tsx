@@ -1,3 +1,4 @@
+import { WorkspaceAlternatives } from '../common/WorkspaceAlternatives';
 import { useRef, useState, type FormEvent } from 'react';
 import { validateStoreSlug } from '../../utils/validators';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
@@ -55,7 +56,7 @@ export function SellerCreateStoreDialog({ maxStores, contract, onRetry, onCreate
   maxStores: number;
   contract: Contract;
   onRetry: () => Promise<void>;
-  onCreate: (name: string, slug: string) => Promise<void>;
+  onCreate: (name: string, slug: string, acceptedContractVersion: number) => Promise<void>;
   onClose: () => void;
 }) {
   const [name, setName] = useState('');
@@ -81,7 +82,7 @@ export function SellerCreateStoreDialog({ maxStores, contract, onRetry, onCreate
     submitting.current = true;
     setBusy(true);
     try {
-      await onCreate(name.trim(), slug.trim().toLowerCase());
+      await onCreate(name.trim(), slug.trim().toLowerCase(), contract.version);
       onClose();
     } catch (cause) {
       setInvalid({ message: cause instanceof Error ? cause.message : 'ساخت فروشگاه انجام نشد. دوباره تلاش کن.' });
@@ -151,6 +152,7 @@ export function SellerRenewContractDialog({ contract, onRetry, onAccept, onExit 
           <button type="button" disabled={busy} onClick={onExit} className="min-h-11 rounded-xl px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand">خروج از حساب</button>
         </div>
       </form>
+      {!busy && <WorkspaceAlternatives current="seller" />}
     </SupplierDialog>
   );
 }

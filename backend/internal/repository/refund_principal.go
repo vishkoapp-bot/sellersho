@@ -250,7 +250,7 @@ func recordLatePaidCancellationTx(ctx context.Context, tx *sql.Tx, p *PaymentTra
 	if _, err := tx.ExecContext(ctx, `UPDATE payment_transactions SET status='paid',rrn=$2,card_mask=$3,compensation_capture=TRUE WHERE id=$1 AND status<>'refunded'`, p.ID, rrn, mask); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE supplier_shipments SET status='cancelled',updated_at=NOW() WHERE order_id=$1 AND status IN ('pending','processing')`, p.OrderID); err != nil {
+	if err := cancelUnsentSupplierShipmentsTx(ctx, tx, p.OrderID); err != nil {
 		return err
 	}
 	if err := cancelOrderCouponTx(ctx, tx, p.OrderID, "late_payment"); err != nil {

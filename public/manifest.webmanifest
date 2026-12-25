@@ -3,6 +3,10 @@
   "short_name": "سلرشو",
   "start_url": "/",
   "display": "standalone",
-  "theme_color": "#5d44f8",
-  "background_color": "#ffffff"
+  "theme_color": "#164337",
+  "background_color": "#f8f6ef",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
 }

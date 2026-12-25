@@ -20,6 +20,7 @@ export interface RegisterStorePayload {
   ownerName: string;
   profitMarginPercent?: number;
   referralCode?: string;
+  acceptedContractVersion: number;
 }
 
 export interface StorePricingPayload {
@@ -102,6 +103,8 @@ export interface SellerPayoutResponse {
 }
 
 interface SellerServicePurchaseResponse {
+  trial?: boolean;
+  revision?: number;
   id: string;
   activePlanId: string;
   planExpiresAt: string;
@@ -225,6 +228,7 @@ export interface SellerProductCandidate {
   title: string;
   imageUrl: string;
   isActive: boolean;
+  inStock?: boolean;
 }
 
 export interface SellerProductCandidatesResponse {
@@ -236,24 +240,38 @@ export interface SellerProductCandidatesResponse {
 
 interface SellerProductCandidatesParams {
   storeSlug: string;
+  inStockOnly?: boolean;
   q?: string;
   cursor?: string;
   limit?: number;
   ids?: string[];
 }
 
-export function buildProductCandidatesQuery({ storeSlug, q, cursor, limit, ids }: SellerProductCandidatesParams): string {
+export function buildProductCandidatesQuery({ storeSlug, q, cursor, limit, ids, inStockOnly }: SellerProductCandidatesParams): string {
   const query = new URLSearchParams({ storeSlug });
   if (q !== undefined) query.set('q', q);
   if (cursor !== undefined) query.set('cursor', cursor);
   if (limit !== undefined) query.set('limit', String(limit));
   if (ids?.length) query.set('ids', ids.join(','));
+  if (inStockOnly !== undefined) query.set('inStockOnly', String(inStockOnly));
   return query.toString();
 }
 
 export const storeApi = {
   saveAdWidget: (slug: string, config: NonNullable<Store['sellerDealsWidgetConfig']>) => apiRequest<NonNullable<Store['sellerDealsWidgetConfig']>>(`/stores/${encodeURIComponent(slug)}/ad-widget`, { method: 'PUT', auth: true, body: JSON.stringify(config) }),
   getSellerCampaigns: async (slug: string): Promise<SellerCampaign[]> => apiRequest<SellerCampaign[]>(`/stores/${encodeURIComponent(slug)}/campaigns`, { auth: true }),
+  /**
+   * Keep campaign creation on the common authenticated client.  Besides
+   * attaching the current token, this gives the seller panel the same
+   * timeout, Persian error mapping and session-expiry handling as every
+   * other mutation in the product.
+   */
+  createSellerCampaign: (slug: string, payload: Pick<SellerCampaign, 'name' | 'type' | 'productIds' | 'status'> & { configuration?: Record<string, unknown> }) =>
+    apiRequest<SellerCampaign>(`/stores/${encodeURIComponent(slug)}/campaigns`, {
+      method: 'POST',
+      auth: true,
+      body: JSON.stringify({ ...payload, configuration: payload.configuration ?? {} }),
+    }),
   getSellerCampaignAnalytics: async (slug: string, id: string): Promise<SellerCampaignAnalytics> => apiRequest<SellerCampaignAnalytics>(`/stores/${encodeURIComponent(slug)}/campaigns/${id}/analytics`, { auth: true }),
   setSellerCampaignStatus: async (slug: string, id: string, status: SellerCampaign['status']): Promise<void> => apiRequest<void>(`/stores/${encodeURIComponent(slug)}/campaigns/${id}`, { method: 'PATCH', auth: true, body: JSON.stringify({ status }) }),
   updateSellerCampaign: async (slug: string, id: string, payload: { name: string; productIds: string[] }): Promise<void> => apiRequest<void>(`/stores/${encodeURIComponent(slug)}/campaigns/${id}`, { method: 'PATCH', auth: true, body: JSON.stringify(payload) }),
@@ -270,6 +288,16 @@ export const storeApi = {
 
   getStoreBySlug: async (slug: string): Promise<Store> => {
     return apiRequest<Store>(`/stores/${encodeURIComponent(slug)}`, { method: 'GET' });
+  },
+
+  getSellerContract: async () => {
+    const result = await apiRequest<{ sellerContractVersion?: number; sellerContractText?: string }>('/platform/contracts');
+    const { sellerContractVersion, sellerContractText } = result;
+    if (typeof sellerContractVersion !== 'number' || !Number.isInteger(sellerContractVersion) ||
+      typeof sellerContractText !== 'string' || !sellerContractText.trim()) {
+      throw new Error('متن قرارداد دریافت نشد.');
+    }
+    return { sellerContractVersion: sellerContractVersion || 2, sellerContractText };
   },
 
   registerStore: async (payload: RegisterStorePayload): Promise<Store> => {
@@ -382,10 +410,13 @@ export const storeApi = {
   saveStoreProducts: async (slug: string, productIds: string[]): Promise<Store> => apiRequest<Store>(`/stores/${encodeURIComponent(slug)}/products`, { method: 'PUT', auth: true, body: JSON.stringify({ productIds }) }),
   getSellerProductCandidates: async (params: SellerProductCandidatesParams): Promise<SellerProductCandidatesResponse> =>
     apiRequest<SellerProductCandidatesResponse>(`/seller/product-candidates?${buildProductCandidatesQuery(params)}`, { method: 'GET', auth: true }),
-  purchaseService: (slug: string, service: string, storeId: string) => financeOperation<SellerServicePurchaseResponse>(
-    `/stores/${encodeURIComponent(slug)}/services`, { service }, `seller:${storeId}:service`,
+  purchaseService: (slug: string, service: string, storeId: string, quote?: import('./sellerMembership').PlanQuote) => financeOperation<SellerServicePurchaseResponse>(
+    `/stores/${encodeURIComponent(slug)}/services`, { service, quote }, `seller:${storeId}:service`,
     value => value.id === storeId && value.activePlanId === service
-      && Number.isSafeInteger(value.amount) && value.amount > 0 && Number.isSafeInteger(value.durationDays) && value.durationDays > 0
+      && Number.isSafeInteger(value.amount)
+      && (quote ? value.amount === quote.amount && value.revision === quote.revision + 1
+        && (quote.amount === 0 ? value.trial === true : quote.amount > 0 && !value.trial) : value.amount > 0)
+      && Number.isSafeInteger(value.durationDays) && value.durationDays > 0
       && typeof value.planExpiresAt === 'string' && Number.isFinite(Date.parse(value.planExpiresAt)),
   ),
   getOwnedBalance: async (slug: string, { signal }: { signal?: AbortSignal } = {}): Promise<StoreBalanceResponse> => apiRequest<StoreBalanceResponse>(`/stores/${encodeURIComponent(slug)}/balance`, { auth: true, signal }),

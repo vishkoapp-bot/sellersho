@@ -29,10 +29,14 @@ func panelSourceFixture(t *testing.T, db *sql.DB, supplier string) string {
 func TestSupplierRegistrationDoesNotIssueSession(t *testing.T) {
 	db := setupTestPostgresDB(t)
 	defer db.Close()
-	handlers := NewSupplierHandlers(repository.NewSupplierRepository(db), nil, false, repository.NewCapabilityRepository(db))
+	handlers := NewSupplierHandlers(repository.NewSupplierRepository(db), nil, false)
 	mobile := fmt.Sprintf("09%09d", time.Now().UnixNano()%1e9)
+	var contractVersion int
+	if err := db.QueryRow(`SELECT COALESCE(NULLIF(supplier_contract_version, 0), 2) FROM platform_settings WHERE id = 1`).Scan(&contractVersion); err != nil {
+		t.Fatal(err)
+	}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/supplier/register",
-		strings.NewReader(fmt.Sprintf(`{"company_name":"OTP signup fixture","phone":%q}`, mobile)))
+		strings.NewReader(fmt.Sprintf(`{"company_name":"OTP signup fixture","phone":%q,"accepted_contract_version":%d}`, mobile, contractVersion)))
 	rec := httptest.NewRecorder()
 	handlers.HandleRegister(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -48,6 +52,13 @@ func TestSupplierRegistrationDoesNotIssueSession(t *testing.T) {
 	}
 	if len(rec.Result().Cookies()) != 0 {
 		t.Fatal("signup should not set a session cookie")
+	}
+	retry := httptest.NewRequest(http.MethodPost, "/api/v1/auth/supplier/register",
+		strings.NewReader(fmt.Sprintf(`{"company_name":"OTP signup fixture","phone":%q,"accepted_contract_version":%d}`, mobile, contractVersion)))
+	retryResponse := httptest.NewRecorder()
+	handlers.HandleRegister(retryResponse, retry)
+	if retryResponse.Code != http.StatusConflict || !strings.Contains(retryResponse.Body.String(), "قبلاً ثبت شده است") {
+		t.Fatalf("duplicate registration returned %d: %s", retryResponse.Code, retryResponse.Body.String())
 	}
 }
 

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +15,20 @@ import (
 	"github.com/drup/platform/internal/payment"
 	"github.com/drup/platform/internal/repository"
 )
+
+const closedPaymentMessage = "این تلاش پرداخت بسته شده است. وضعیت را در سفارش‌های من بررسی کنید."
+
+func HandleShaparakTokenHTTP(w http.ResponseWriter, r *http.Request, environment, gatewayMode string, orderRepo *repository.OrderRepository, catalogRepo *repository.CatalogRepository, redisClient *repository.RedisClient) {
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w)
+		return
+	}
+	if !seeder.IsDevEnvironment(environment) || gatewayMode != "mock" {
+		writePaymentError(w, http.StatusServiceUnavailable, "online_payment_unavailable", "درگاه پرداخت آنلاین فعلاً در دسترس نیست.")
+		return
+	}
+	handleShaparakToken(w, r, r.Context(), orderRepo, catalogRepo, redisClient)
+}
 
 func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Context, orderRepo *repository.OrderRepository, catalogRepo *repository.CatalogRepository, redisClient *repository.RedisClient) {
 	w.Header().Set("Content-Type", "application/json")
@@ -60,7 +73,7 @@ func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Con
 	}
 	existing, existingErr := orderRepo.GetPaymentTransactionByOrderID(ctx, orderID)
 	if existingErr != nil {
-		http.Error(w, existingErr.Error(), http.StatusInternalServerError)
+		writeInternalError(w, existingErr)
 		return
 	}
 	if existing != nil && existing.Status == "paid" {
@@ -73,6 +86,10 @@ func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Con
 	}
 	if expiresAt == nil {
 		writePaymentError(w, http.StatusConflict, "payment_deadline_review_required", "مهلت پرداخت ثبت نشده است؛ سفارش نیاز به بررسی دارد")
+		return
+	}
+	if orderRecord.PaymentStatus != "pending" || (existing != nil && existing.Status != "pending") {
+		writePaymentError(w, http.StatusConflict, "payment_attempt_closed", closedPaymentMessage)
 		return
 	}
 	if catalogRepo == nil || redisClient == nil {
@@ -93,6 +110,22 @@ func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Con
 		writeInternalError(w, err)
 		return
 	}
+	// Cancellation can commit while Redis is reserving the items. Recheck
+	// the order afterward so a hold created after cancellation is removed.
+	open, err := orderRepo.OrderPaymentOpen(ctx, orderID)
+	if err != nil || !open {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		_ = redisClient.ReleaseOrderInventory(cleanup, orderID, reservedProducts...)
+		cancel()
+		if errors.Is(err, repository.ErrPaymentAttemptClosed) {
+			writePaymentError(w, http.StatusConflict, "payment_attempt_closed", closedPaymentMessage)
+		} else if err != nil {
+			writeInternalError(w, err)
+		} else {
+			writePaymentError(w, http.StatusConflict, "payment_expired", "مهلت پرداخت سفارش تمام شده است")
+		}
+		return
+	}
 	if existing != nil {
 		writeTokenResponse(w, existing.GatewayToken, existing.OrderNumber, existing.Amount, "توکن پرداخت موجود بازگردانده شد")
 		return
@@ -104,6 +137,18 @@ func handleShaparakToken(w http.ResponseWriter, r *http.Request, ctx context.Con
 		OrderNumber: orderRecord.OrderNumber, GatewayToken: token, Amount: orderRecord.PayableAmount,
 	}); err != nil {
 		_ = redisClient.ReleaseOrderInventory(ctx, orderID, reservedProducts...)
+		if errors.Is(err, repository.ErrInventoryOriginUnavailable) {
+			writePaymentError(w, http.StatusConflict, "payment_origin_unavailable", "موجودی انبار انتخاب‌شده برای این سفارش کافی نیست")
+			return
+		}
+		if errors.Is(err, repository.ErrPaymentAttemptClosed) {
+			writePaymentError(w, http.StatusConflict, "payment_attempt_closed", closedPaymentMessage)
+			return
+		}
+		if errors.Is(err, repository.ErrPaymentExpired) {
+			writePaymentError(w, http.StatusConflict, "payment_expired", "مهلت پرداخت سفارش تمام شده است")
+			return
+		}
 		writeInternalError(w, err)
 		return
 	}
@@ -354,41 +399,11 @@ func reserveOrderInventory(ctx context.Context, order *domain.Order, catalogRepo
 
 	reservedProducts := make([]repository.InventoryHoldRef, 0, len(quantities))
 	for ref, qty := range quantities {
-		product, err := catalogRepo.GetProductByID(ctx, ref.ProductID)
-		if err != nil || product == nil {
-			_ = redisClient.ReleaseOrderInventory(ctx, order.ID, reservedProducts...)
-			return nil, fmt.Errorf("%w: محصول %s دیگر موجود نیست", repository.ErrInsufficientInventory, ref.ProductID)
-		}
-		availableStock := product.Stock
-		if ref.VariantID != "" {
-			// A tracked variant's own stock binds admission; legacy
-			// variants fall back to the product stock, matching the PG
-			// capture (which only enforces variant stock for tracked SKUs).
-			variantStock, mode, active, verr := catalogRepo.VariantInventory(ctx, ref.ProductID, ref.VariantID)
-			if verr != nil {
-				_ = redisClient.ReleaseOrderInventory(ctx, order.ID, reservedProducts...)
-				if errors.Is(verr, sql.ErrNoRows) {
-					return nil, fmt.Errorf("%w: محصول %s دیگر موجود نیست", repository.ErrInsufficientInventory, ref.ProductID)
-				}
-				return nil, verr
-			}
-			if mode == "tracked" {
-				if !active {
-					_ = redisClient.ReleaseOrderInventory(ctx, order.ID, reservedProducts...)
-					return nil, fmt.Errorf("%w: موجودی محصول %s برای پرداخت کافی نیست", repository.ErrInsufficientInventory, ref.ProductID)
-				}
-				availableStock = variantStock
-			}
-		}
-		if !time.Now().Before(deadline) {
-			_ = redisClient.ReleaseOrderInventory(ctx, order.ID, reservedProducts...)
-			return nil, repository.ErrPaymentExpired
-		}
 		holdDeadline := deadline
 		if maximum := time.Now().Add(15 * time.Minute); maximum.Before(holdDeadline) {
 			holdDeadline = maximum
 		}
-		if err := redisClient.HoldInventoryUntil(ctx, order.ID, ref.ProductID, ref.VariantID, qty, availableStock, holdDeadline); err != nil {
+		if err := catalogRepo.ReserveInventoryHold(ctx, redisClient, order.ID, ref, qty, holdDeadline); err != nil {
 			_ = redisClient.ReleaseOrderInventory(ctx, order.ID, reservedProducts...)
 			if errors.Is(err, repository.ErrInsufficientInventory) {
 				return nil, fmt.Errorf("%w: موجودی محصول %s برای پرداخت کافی نیست", repository.ErrInsufficientInventory, ref.ProductID)

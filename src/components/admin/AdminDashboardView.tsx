@@ -13,6 +13,7 @@ import { AdminSuppliersTab } from './AdminSuppliersTab';
 import { AdminCatalogTab } from './AdminCatalogTab';
 import { AdminCommissionTab } from './AdminCommissionTab';
 import { AdminWarehousesTab } from './AdminWarehousesTab';
+import { AdminPartnerCampaignTab } from './AdminPartnerCampaignTab';
 import { AdminCampaignsPlansTab } from './AdminCampaignsPlansTab';
 import { AdminAdNetworkTab } from './AdminAdNetworkTab';
 import { AdminJobsQueueTab } from './AdminJobsQueueTab';
@@ -32,7 +33,6 @@ import { AdminSettlementSettingsTab } from './AdminSettlementSettingsTab';
 import { AdminStorageFeeSettingsTab } from './AdminStorageFeeSettingsTab';
 import { AdminShippingSettingsTab } from './AdminShippingSettingsTab';
 import {
-  AdminStoresListTab,
   AdminHomepageTab,
   AdminBannersTab,
   AdminSiteContentTab,
@@ -44,8 +44,10 @@ import {
 import { AdminAuditLogTab } from './AdminAuditLogTab';
 import { AdminOperationsTab } from './AdminOperationsTab';
 import { AdminSpncxTab } from './AdminSpncxTab';
+import { AdminMonitoringTab } from './AdminMonitoringTab';
 
 import { PanelWorkspace } from '../common/PanelWorkspace';
+import { pushPanelLocation } from '../../utils/panelHistory';
 import { ErrorBoundary } from '../ErrorBoundary';
 import {
   adminDefaultSection, adminNavigationFor, adminSectionAllowed, adminSectionHref, findAdminSection, requestedAdminSection,
@@ -123,20 +125,21 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
     }
     const href = adminSectionHref(item.id);
     if (href !== window.location.pathname + window.location.search + window.location.hash) {
-      window.history.pushState({ activeView: 'admin_panel' }, '', href);
+      pushPanelLocation('admin', href, { activeView: 'admin_panel' });
     }
     setRequested(item.id === 'overview' ? null : item.id);
   }
 
   const tabs = {
     'overview': () => <AdminOverviewTab onNavigateTab={navigate} />,
-    'stores': () => <AdminStoresTab />,
+    'stores': () => <AdminStoresTab includeCentral={roles.includes('super_admin')} />,
     'suppliers': () => <AdminSuppliersTab />,
     'catalog': () => <AdminCatalogTab />,
     'orders': () => <AdminOrdersTab />,
     'commission': () => <AdminCommissionTab />,
     'warehouses': () => <AdminWarehousesTab />,
     'historical-reconciliation': () => <HistoricalReconciliationReviewTab enableSpncx={adminSession.role === 'super_admin'} />,
+    'partner-campaign': () => <AdminPartnerCampaignTab />,
     'campaigns': () => <AdminCampaignsPlansTab />,
     'ad-network': () => <AdminAdNetworkTab />,
     'referral-network': () => <AdminReferralNetworkTab />,
@@ -151,7 +154,6 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
     'finance-adjustments': () => <FinanceAdjustmentsTab />,
     'support-disputes': () => <SupportDisputesTab />,
     'support-tickets': () => <SupportTicketsTab />,
-    'stores-list': () => <AdminStoresListTab />,
     'homepage': () => <AdminHomepageTab />,
     'banners': () => <AdminBannersTab />,
     'site-content': () => <AdminSiteContentTab />,
@@ -162,6 +164,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
     'reviews': () => <AdminReviewsTab />,
     'support-returns': () => <AdminSupportReturnsTab />,
     'staff': () => <AdminStaffTab />,
+    'monitoring': () => <AdminMonitoringTab />,
     'audit-logs': () => <AdminAuditLogTab />,
 
   };
@@ -173,7 +176,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
   return (
     <div className={role === 'super_admin' ? 'contents central-portal super-admin-theme' : 'contents'}>
       <PanelWorkspace id="admin" label="مدیریت" name={adminSession.fullName || 'پنل مدیریت'}
-        title={title} current={activeTab} groups={groups} href={adminSectionHref} onNavigate={navigate}
+        title={title} current={activeTab} home={adminDefaultSection[role]} groups={groups} href={adminSectionHref} onNavigate={navigate}
         onBackToSite={onBackToCustomerSite} onLogout={logoutAdmin}
         onOpenNotifications={() => setNotificationsOpen(true)} unreadCount={unreadCount}
         formatCount={toPersianDigits} mainRef={mainRef}>

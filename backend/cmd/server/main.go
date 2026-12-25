@@ -56,10 +56,10 @@ func enableCORS(next http.Handler, cfg *config.Config) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", matchedOrigin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Webhook-Secret, Idempotency-Key")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Webhook-Secret, Idempotency-Key, X-Request-ID")
 		} else if isDev && reqOrigin == "" {
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Webhook-Secret, Idempotency-Key")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Webhook-Secret, Idempotency-Key, X-Request-ID")
 		}
 
 		if r.Method == http.MethodOptions {
@@ -113,6 +113,53 @@ func main() {
 		log.Printf("[ERROR] %v", err)
 		os.Exit(1)
 	}
+}
+
+func registerSellerProfileRoutes(mux *http.ServeMux, jwt *auth.JWTService, store *repository.StoreRepository, db *sql.DB) {
+	mux.HandleFunc("/api/v1/public/store-trust", storeTrustHandler(db, "public"))
+	mux.HandleFunc("/api/v1/admin/store-trust", RequireRoles(jwt, "admin")(storeTrustHandler(db, "admin")))
+	mux.HandleFunc("/api/v1/seller/store-trust", RequireRoles(jwt, "seller")(storeTrustHandler(db, "seller")))
+	mux.HandleFunc("/api/v1/seller/domain-target", RequireRoles(jwt, "seller")(func(w http.ResponseWriter, r *http.Request) {
+		if !t01MethodOnly(w, r, http.MethodGet) {
+			return
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		v4, v6 := sellerDomainIPs(ctx, net.DefaultResolver, os.Getenv("DOMAIN_EDGE_HOST"))
+		t01WriteJSON(w, http.StatusOK, map[string]string{"a": v4, "aaaa": v6})
+	}))
+	mux.HandleFunc("/api/v1/seller/profile", RequireRoles(jwt, "seller")(func(w http.ResponseWriter, r *http.Request) {
+		if !t01MethodOnly(w, r, http.MethodGet) {
+			return
+		}
+		claims := r.Context().Value(userClaimsKey).(*auth.UserClaims)
+		p, err := store.SellerProfile(r.Context(), claims.UserID)
+		if err != nil {
+			sellerError(w, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		t01WriteJSON(w, http.StatusOK, map[string]any{"profile": p, "edgeHost": publicDomainDestination(os.Getenv("DOMAIN_EDGE_HOST"))})
+	}))
+}
+
+func registerStoreReviewRoutes(mux *http.ServeMux, jwt *auth.JWTService, db *sql.DB) {
+	mux.HandleFunc("/api/v1/store-reviews", func(w http.ResponseWriter, r *http.Request) {
+		handleStoreReviews(w, r, db)
+	})
+	mux.HandleFunc("/api/v1/customer/reviews/{id}/report", RequireRoles(jwt, "customer")(func(w http.ResponseWriter, r *http.Request) {
+		handleReviewReport(w, r, db, r.PathValue("id"))
+	}))
+	mux.HandleFunc("/api/v1/seller/reviews", RequireRoles(jwt, "seller")(func(w http.ResponseWriter, r *http.Request) {
+		handleReviewQueue(w, r, db, false)
+	}))
+	mux.HandleFunc("/api/v1/seller/reviews/{id}", RequireRoles(jwt, "seller")(func(w http.ResponseWriter, r *http.Request) {
+		handleModerateReview(w, r, db, r.PathValue("id"), false)
+	}))
+	mux.HandleFunc("/api/v1/admin/review-blocks", RequireRoles(jwt, "admin")(func(w http.ResponseWriter, r *http.Request) {
+		handleReviewBlock(w, r, db)
+	}))
 }
 
 func registerSupplierTeamRoutes(mux *http.ServeMux, jwtService *auth.JWTService, repo *repository.SupplierRepository, otpService *auth.OTPService) {
@@ -321,13 +368,18 @@ func run(signalCtx context.Context) (result error) {
 		supplierRepo,
 		jwtService,
 		cfg.NetworkVolumeIncentiveEnabled,
-		capabilityRepo,
 	).WithPricingRepository(pricingRepo).WithTapinRepository(tapinRepo)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/admin/ad-network/report", RequireRoles(jwtService, "admin", "support_specialist")(func(w http.ResponseWriter, r *http.Request) { handleAdNetworkReport(w, r, storeRepo) }))
 	mux.HandleFunc("/internal/domains/allow", func(w http.ResponseWriter, r *http.Request) { handleDomainPermission(w, r, storeRepo) })
+	mux.HandleFunc("/internal/store-address", func(w http.ResponseWriter, r *http.Request) { handleStoreAddressRedirect(w, r, storeRepo) })
 	mux.HandleFunc("/api/v1/domain-store", func(w http.ResponseWriter, r *http.Request) { handleDomainStore(w, r, storeRepo) })
+	registerSellerProfileRoutes(mux, jwtService, storeRepo, db.DB)
+	registerStoreReviewRoutes(mux, jwtService, db.DB)
+	mux.HandleFunc("/api/v1/seller/store/upload-image", RequireRoles(jwtService, "seller")(func(w http.ResponseWriter, r *http.Request) {
+		handleSellerStoreImageUpload(w, r, db.DB, cfg.UploadDir)
+	}))
 	mux.HandleFunc("/api/v1/seller/domains", RequireRoles(jwtService, "seller")(func(w http.ResponseWriter, r *http.Request) { handleOwnedDomains(w, r, storeRepo) }))
 	mux.HandleFunc("/api/v1/seller/domains/", RequireRoles(jwtService, "seller")(func(w http.ResponseWriter, r *http.Request) { handleOwnedDomainAction(w, r, storeRepo) }))
 	adGuard := adguard.New(cfg.JWTSecret)
@@ -414,7 +466,36 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/categories", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		ctx := r.Context()
+		// Profile topics need the complete active hierarchy, not the public
+		// navigation's roots, media or product counts. Keep the two caches separate.
+		if r.URL.Query().Get("topics") == "1" {
+			if catalogRepo == nil {
+				http.Error(w, `{"error":"Database not initialized"}`, http.StatusInternalServerError)
+				return
+			}
+			topics, err := catalogRepo.TopicCategories(ctx)
+			if err != nil {
+				writeInternalError(w, err)
+				return
+			}
+			w.Header().Set("Cache-Control", "public, max-age=60")
+			json.NewEncoder(w).Encode(topics)
+			return
+		}
+		rootsOnly := r.URL.Query().Get("roots") == "1"
 		cacheKey := "catalog:categories:all"
+		// The full tree is intentionally deferred until catalog, directory or
+		// PDP navigation. It is still roughly 600 KB, so allow a short browser
+		// cache window for repeat visits without making category edits stale for
+		// long. Root navigation below gets the longer window because it is tiny
+		// and only changes when the top-level taxonomy changes.
+		w.Header().Set("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
+		if rootsOnly {
+			cacheKey = "catalog:categories:roots"
+			// Category structure changes are uncommon; allow browsers to reuse
+			// the compact home-navigation response without caching the full tree.
+			w.Header().Set("Cache-Control", "public, max-age=300, stale-while-revalidate=3600")
+		}
 		var cached []domain.Category
 		if redisClient != nil {
 			if found, _ := redisClient.GetJSON(ctx, cacheKey, &cached); found {
@@ -432,6 +513,15 @@ func run(signalCtx context.Context) (result error) {
 		if err != nil {
 			writeInternalError(w, err)
 			return
+		}
+		if rootsOnly {
+			roots := make([]domain.Category, 0, len(categories))
+			for _, category := range categories {
+				if category.ParentID == nil {
+					roots = append(roots, category)
+				}
+			}
+			categories = roots
 		}
 
 		if redisClient != nil {
@@ -477,12 +567,16 @@ func run(signalCtx context.Context) (result error) {
 	// seller / supplier / admin session unlocks the supplier cost
 	// fields on store views (see canSeeSupplierFields); anonymous
 	// traffic is served exactly as before.
+	publicCatalog := newPublicCatalogCache(db.DB)
+	publicList := publicCatalog.wrap(func(w http.ResponseWriter, r *http.Request) {
+		handleProductsList(w, r, r.Context(), catalogRepo, storeRepo, pricingRepo, supplierRepo)
+	})
 	mux.HandleFunc("/api/v1/products/", OptionalAuthMiddleware(jwtService, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		ctx := r.Context()
 		subPath := strings.TrimPrefix(r.URL.Path, "/api/v1/products/")
 		if subPath == "" {
-			handleProductsList(w, r, ctx, catalogRepo, storeRepo, pricingRepo, supplierRepo)
+			publicList(w, r)
 			return
 		}
 		if strings.HasSuffix(subPath, "/reviews") && r.Method == http.MethodGet {
@@ -494,21 +588,19 @@ func run(signalCtx context.Context) (result error) {
 		handleProductDetail(w, r, ctx, catalogRepo, storeRepo, pricingRepo, subPath, supplierRepo)
 	}))
 
-	mux.HandleFunc("/api/v1/products", OptionalAuthMiddleware(jwtService, func(w http.ResponseWriter, r *http.Request) {
-		handleProductsList(w, r, r.Context(), catalogRepo, storeRepo, pricingRepo, supplierRepo)
-	}))
+	mux.HandleFunc("/api/v1/products", OptionalAuthMiddleware(jwtService, publicList))
 
 	// Team 04 live parity (catalog): price bounds (D05), Digikala
 	// facets (D40 decision: build on dk data), review dossier (D61).
 	// These are the exact route lines added by Team 04; the supervisor
 	// resolves main.go conflicts at integration.
-	mux.HandleFunc("/api/v1/products/price-bounds", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/products/price-bounds", publicCatalog.wrap(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 			return
 		}
 		handleProductPriceBounds(w, r, r.Context(), catalogRepo, storeRepo, pricingRepo)
-	})
+	}))
 	// PERF-01: distinct category slugs for one store's assortment (one
 	// bounded query); replaces deriving them from the full catalog.
 	mux.HandleFunc("/api/v1/products/store-categories", func(w http.ResponseWriter, r *http.Request) {
@@ -552,7 +644,7 @@ func run(signalCtx context.Context) (result error) {
 			writeMethodNotAllowed(w)
 			return
 		}
-		handleRegisterStore(w, r, r.Context(), storeRepo, capabilityRepo)
+		handleRegisterStore(w, r, r.Context(), storeRepo)
 	}
 	mux.HandleFunc("/api/v1/stores/register", RequireRoles(jwtService, "customer", "seller", "supplier", "admin")(registerStoreHandler))
 
@@ -569,10 +661,10 @@ func run(signalCtx context.Context) (result error) {
 	})
 
 	// 6. Orders Placement, Tracking, Delivery Confirmation
-	mux.HandleFunc("/api/v1/orders/track/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/orders/track/", OptionalAuthMiddleware(jwtService, func(w http.ResponseWriter, r *http.Request) {
 		code := strings.TrimPrefix(r.URL.Path, "/api/v1/orders/track/")
-		handleTrackOrder(w, r, r.Context(), code, orderRepo)
-	})
+		handleTrackOrder(w, r, code, orderRepo, storeRepo)
+	}))
 
 	confirmDeliveryHandler := func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -626,7 +718,7 @@ func run(signalCtx context.Context) (result error) {
 		}
 		if strings.HasSuffix(sub, "/cancel") && r.Method == http.MethodPost {
 			orderID := strings.Trim(strings.TrimSuffix(sub, "/cancel"), "/")
-			handleOrderCancel(w, r, r.Context(), orderID, orderRepo)
+			handleOrderCancel(w, r, r.Context(), orderID, orderRepo, redisClient)
 			return
 		}
 		if strings.HasSuffix(sub, "/return-quote") && r.Method == http.MethodPost {
@@ -658,7 +750,7 @@ func run(signalCtx context.Context) (result error) {
 			return
 		}
 		if r.Method == http.MethodPost {
-			handleCreateCustomerReturnBody(w, r, r.Context(), orderRepo)
+			handleOrderReturn(w, r, r.Context(), "", orderRepo)
 			return
 		}
 		writeMethodNotAllowed(w)
@@ -952,6 +1044,12 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/warehouse/orders/", requireWarehouseCityRoles(jwtService, warehouseRoles...)(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		sub := strings.TrimPrefix(r.URL.Path, "/api/v1/warehouse/orders/")
+		for _, action := range []string{"/verify-stock", "/shortage", "/register-tracking"} {
+			if strings.HasSuffix(sub, action) && r.Method == http.MethodPost {
+				handleWarehouseOutboundReview(w, r, strings.TrimSuffix(sub, action), action, warehouseRepo)
+				return
+			}
+		}
 		if strings.HasSuffix(sub, "/start-picking") && r.Method == http.MethodPost {
 			ordID := strings.TrimSuffix(sub, "/start-picking")
 			handleStartPickingOrder(w, r, ctx, ordID, warehouseRepo)
@@ -1121,11 +1219,7 @@ func run(signalCtx context.Context) (result error) {
 
 	// 10. Shaparak Payment Gateway Simulator & Sheba Bank Validator
 	mux.HandleFunc("/api/v1/payments/shaparak/token", RequireRoles(jwtService, "customer", "admin")(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			writeMethodNotAllowed(w)
-			return
-		}
-		handleShaparakToken(w, r, r.Context(), orderRepo, catalogRepo, redisClient)
+		HandleShaparakTokenHTTP(w, r, cfg.Environment, cfg.PaymentGatewayMode, orderRepo, catalogRepo, redisClient)
 	}))
 
 	mux.HandleFunc("/api/v1/payments/shaparak/callback", func(w http.ResponseWriter, r *http.Request) {
@@ -1193,13 +1287,26 @@ func run(signalCtx context.Context) (result error) {
 		http.NotFound(w, r)
 	}))
 
+	// Monitoring records and session controls are restricted to the direct
+	// super_admin capability; ordinary admin compatibility aliases do not apply.
+	mux.Handle("/api/v1/admin/monitoring/", RequireCapabilities(jwtService, "super_admin")(monitoringHandler(db.DB, jwtService)))
+	mux.HandleFunc("/api/v1/monitoring/", AuthMiddleware(jwtService, monitoringClientHandler(db.DB)))
+	startMonitoringBackend(db.DB)
+
 	mux.HandleFunc("/api/v1/admin/stores/pending", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		handleGetPendingStores(w, r, r.Context(), adminRepo)
+	}))
+	mux.HandleFunc("/api/v1/admin/stores", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
+		handleAdminStoreDirectory(w, r, adminRepo)
 	}))
 
 	mux.HandleFunc("/api/v1/admin/stores/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		sub := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/stores/")
+		if storeID, ok := strings.CutSuffix(sub, "/profile"); ok {
+			handleAdminStoreProfile(w, r, storeID, adminRepo)
+			return
+		}
 		if strings.HasSuffix(sub, "/approve") && r.Method == http.MethodPost {
 			storeID := strings.TrimSuffix(sub, "/approve")
 			handleReviewStore(w, r, ctx, storeID, "active", adminRepo)
@@ -1350,6 +1457,30 @@ func run(signalCtx context.Context) (result error) {
 
 	mux.HandleFunc("/api/v1/supplier/shipments/", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
 		sub := strings.TrimPrefix(r.URL.Path, "/api/v1/supplier/shipments/")
+		if shipmentID, ok := strings.CutSuffix(sub, "/reconcile-tapin"); ok {
+			if shipmentID == "" || strings.Contains(shipmentID, "/") {
+				http.NotFound(w, r)
+				return
+			}
+			if r.Method != http.MethodPost {
+				writeMethodNotAllowed(w)
+				return
+			}
+			handleSupplierTapinReconciliation(w, r, shipmentID, shipmentRepo, tapinRepo)
+			return
+		}
+		if shipmentID, ok := strings.CutSuffix(sub, "/status"); ok {
+			if shipmentID == "" || strings.Contains(shipmentID, "/") {
+				http.NotFound(w, r)
+				return
+			}
+			if r.Method != http.MethodGet {
+				writeMethodNotAllowed(w)
+				return
+			}
+			handleSupplierShipmentProgress(w, r, r.Context(), shipmentID, shipmentRepo)
+			return
+		}
 		if strings.HasSuffix(sub, "/tapin-label") && r.Method == http.MethodGet {
 			shipmentID := strings.TrimSuffix(sub, "/tapin-label")
 			shipmentID = strings.Trim(shipmentID, "/")
@@ -1414,6 +1545,12 @@ func run(signalCtx context.Context) (result error) {
 			orderID = strings.Trim(orderID, "/")
 			handleSupplierAcceptOrder(w, r, r.Context(), orderID, shipmentRepo)
 			return
+		}
+		for _, action := range []string{"/shortage", "/handover"} {
+			if strings.HasSuffix(sub, action) && r.Method == http.MethodPost {
+				handleSupplierAcceptOrder(w, r, r.Context(), strings.TrimSuffix(sub, action), shipmentRepo)
+				return
+			}
 		}
 		if strings.HasSuffix(sub, "/addons") && r.Method == http.MethodGet {
 			orderID := strings.TrimSuffix(sub, "/addons")
@@ -1794,6 +1931,9 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/supplier/tapin/boxes", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
 		supplierHandlers.HandleTapinBoxes(w, r)
 	}))
+	mux.HandleFunc("/api/v1/supplier/tapin/post-boxes", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
+		supplierHandlers.HandleTapinPostBoxes(w, r)
+	}))
 	mux.HandleFunc("/api/v1/supplier/tapin/test", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
 		supplierHandlers.HandleTapinTest(w, r)
 	}))
@@ -2032,6 +2172,14 @@ func run(signalCtx context.Context) (result error) {
 			supplierHandlers.HandleAdminSupplierReactivate(w, r, strings.TrimSuffix(sub, "/reactivate"))
 			return
 		}
+		if supplierID, ok := strings.CutSuffix(sub, "/products"); ok && supplierID != "" && !strings.Contains(supplierID, "/") {
+			supplierHandlers.HandleAdminSupplierCatalog(w, r, supplierID)
+			return
+		}
+		if supplierID, ok := strings.CutSuffix(sub, "/orders"); ok && supplierID != "" && !strings.Contains(supplierID, "/") {
+			serveAdminOrderTracking(w, r, orderRepo, supplierID)
+			return
+		}
 		// Item 6 (admin supplier detail): GET /api/v1/admin/suppliers/<id>.
 		// Bare single segment only (no "/" in sub), so it is disjoint
 		// by shape from the four POST .../<id>/<action> branches above
@@ -2060,6 +2208,7 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/site-content", func(w http.ResponseWriter, r *http.Request) { handleT01SiteContent(w, r, db.DB) })
 	mux.HandleFunc("/api/v1/static-pages", func(w http.ResponseWriter, r *http.Request) { handleT01StaticPages(w, r, db.DB) })
 	mux.HandleFunc("/api/v1/marketing-settings", func(w http.ResponseWriter, r *http.Request) { handleT01MarketingSettings(w, r, db.DB) })
+	registerPartnerCampaignRoutes(mux, jwtService, db.DB)
 	mux.HandleFunc("/api/v1/subscription-plans", func(w http.ResponseWriter, r *http.Request) { handleT01PublicPlans(w, r, db.DB) })
 	mux.HandleFunc("/api/v1/public/return-window-days", func(w http.ResponseWriter, r *http.Request) { handleT01ReturnWindowDays(w, r, db.DB) })
 	mux.HandleFunc("/api/v1/platform/contracts", func(w http.ResponseWriter, r *http.Request) { handleT01PlatformContracts(w, r, db.DB) })
@@ -2186,11 +2335,17 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/admin/settings/tapin-tariff", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminSettingsTapinTariff(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/admin/settings/tapin-platform", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminSettingsTapinPlatform(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/admin/settings/tapin-boxes", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminSettingsTapinBoxes(w, r, db.DB) }))
+	mux.HandleFunc("/api/v1/admin/settings/tapin-boxes/post-preview", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
+		handleAdminTapinPostBoxes(w, r, tapinRepo, newTapinClient(), cfg.TapinPlatformShopID, cfg.TapinPlatformToken)
+	}))
 	mux.HandleFunc("/api/v1/admin/settings/supplier-contract", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminSettingsSupplierContract(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/admin/settings/storage-fees", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminSettingsStorageFees(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/admin/storage-fees/run", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleAdminStorageFeeRun(w, r, supplierRepo) }))
 	// Admin operations (D15). Supplier admin routes stay with Team 06.
 	mux.HandleFunc("/api/v1/admin/banners", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminBanners(w, r, db.DB) }))
+	mux.HandleFunc("/api/v1/admin/banners/upload-image", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
+		handlePublicImageUpload(w, r, "", "banners")
+	}))
 	mux.HandleFunc("/api/v1/admin/banners/sync-sections", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminBannersSyncSections(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/admin/banners/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		sub := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/banners/")
@@ -2242,7 +2397,7 @@ func run(signalCtx context.Context) (result error) {
 		handleT01AdminGenericList(w, r, db.DB, "customer_returns", "returns", "")
 	}))
 	mux.HandleFunc("/api/v1/admin/reviews", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
-		handleT01AdminGenericList(w, r, db.DB, "product_reviews", "reviews", "")
+		handleAdminReviewList(w, r, db.DB)
 	}))
 	mux.HandleFunc("/api/v1/admin/reviews/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		sub := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/reviews/")
@@ -2277,17 +2432,33 @@ func run(signalCtx context.Context) (result error) {
 	// Fix69 (W-ROUTES) R4: POST /api/v1/admin/payments/<id>/refund
 	// (live: AdminDashboardView-MERGED.js refundPayment).
 	mux.HandleFunc("/api/v1/admin/payments/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { wr69AdminPayments(w, r, db.DB) }))
-	mux.HandleFunc("/api/v1/admin/customer-withdrawals", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
+	// Finance operators need to see the withdrawal queue in order to pay
+	// approved requests. Review remains admin-only; the paid transition below
+	// is explicitly gated by the same finance role set as settlements.
+	mux.HandleFunc("/api/v1/admin/customer-withdrawals", RequireRoles(jwtService, financeRoles...)(func(w http.ResponseWriter, r *http.Request) {
 		handleT01AdminCustomerWithdrawals(w, r, db.DB)
 	}))
-	mux.HandleFunc("/api/v1/admin/customer-withdrawals/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/admin/customer-withdrawals/", func(w http.ResponseWriter, r *http.Request) {
 		sub := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/customer-withdrawals/")
 		if strings.HasSuffix(sub, "/review") {
-			handleT01AdminCustomerWithdrawalReview(w, r, db.DB, strings.TrimSuffix(sub, "/review"))
+			RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
+				handleT01AdminCustomerWithdrawalReview(w, r, db.DB, strings.TrimSuffix(sub, "/review"))
+			})(w, r)
+			return
+		}
+		if strings.HasSuffix(sub, "/confirm-transfer") {
+			id := strings.TrimSuffix(sub, "/confirm-transfer")
+			if id == "" || strings.Contains(id, "/") {
+				http.NotFound(w, r)
+				return
+			}
+			RequireRoles(jwtService, financeRoles...)(func(w http.ResponseWriter, r *http.Request) {
+				handleT01AdminCustomerWithdrawalConfirmTransfer(w, r, id, finRepo)
+			})(w, r)
 			return
 		}
 		http.NotFound(w, r)
-	}))
+	})
 	mux.HandleFunc("/api/v1/admin/newsletter/subscribers", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminNewsletterSubscribers(w, r, db.DB) }))
 	// D1 (Batch 4a): read-only list of failed PSP callback retries.
 	mux.HandleFunc("/api/v1/admin/callback-retries", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminCallbackRetries(w, r, db.DB) }))
@@ -2365,8 +2536,8 @@ func run(signalCtx context.Context) (result error) {
 		handleT01FinanceTreasury(w, r, db.DB, sub)
 	}))
 	// Fix69 (W-ROUTES) R5: POST /api/v1/finance/adjustments added;
-	// GET still delegates to the existing 501 stub inside
-	// wr69FinanceAdjustments (finance_parity_handlers.go untouched).
+	// GET returns the durable adjustment audit page through the same
+	// handler (finance_parity_handlers.go).
 	mux.HandleFunc("/api/v1/finance/adjustments", RequireRoles(jwtService, financeRoles...)(func(w http.ResponseWriter, r *http.Request) { wr69FinanceAdjustments(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/finance/reports/revenue/monthly", RequireRoles(jwtService, financeRoles...)(func(w http.ResponseWriter, r *http.Request) { handleT01FinanceRevenueMonthly(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/finance/settlements/monthly", RequireRoles(jwtService, financeRoles...)(func(w http.ResponseWriter, r *http.Request) { handleT01MonthlyList(w, r, db.DB) }))
@@ -2422,7 +2593,7 @@ func run(signalCtx context.Context) (result error) {
 	}))
 	mux.HandleFunc("/api/v1/warehouse/return-backs", requireWarehouseCityRoles(jwtService, warehouseRoles...)(func(w http.ResponseWriter, r *http.Request) { handleT01WarehouseReturnBacks(w, r, db.DB) }))
 	// Team 03 (D10): warehouses/returns from the customer returns engine.
-	// Distinct from /warehouse/return-backs above; that stub is untouched.
+	// Distinct from the legacy /warehouse/return-backs queue above.
 	mux.HandleFunc("/api/v1/warehouses/returns", requireWarehouseCityRoles(jwtService, warehouseRoles...)(func(w http.ResponseWriter, r *http.Request) { handleWarehousesReturns(w, r, r.Context(), orderRepo) }))
 	mux.HandleFunc("/api/v1/warehouse/putaway", requireWarehouseCityRoles(jwtService, warehouseRoles...)(func(w http.ResponseWriter, r *http.Request) {
 		handleT01WarehousePutaway(w, r, r.Context(), warehouseRepo)
@@ -2483,7 +2654,10 @@ func run(signalCtx context.Context) (result error) {
 	log.Printf("Running at http://localhost%s", addr)
 	log.Printf("==================================================")
 
-	server := newHTTPServer(addr, observability.Default.HTTP(mux, state.Admission(enableCORS(requestbudget.NewWithReporter(requestbudget.DefaultConfig(), observability.Default)(mux), cfg))))
+	budget := requestbudget.DefaultConfig()
+	budget.APIConcurrent = cfg.RequestAPIConcurrent
+	budget.UploadConcurrent = cfg.RequestUploadConcurrent
+	server := newHTTPServer(addr, observability.Default.HTTP(mux, state.Admission(enableCORS(requestbudget.NewWithReporter(budget, observability.Default)(mux), cfg))))
 
 	process.Server = server
 	stopStartup()

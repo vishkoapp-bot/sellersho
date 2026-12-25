@@ -102,7 +102,17 @@ export function ProductUnitChip({ unitCount, stock }: { unitCount: number | null
   );
 }
 
-export const SupplierProductsTab: React.FC<{ focusProposalId?: string | null; onFocusConsumed?: () => void; onPrepareShipment?: (productId: string) => void; openProposal?: boolean; showProposals?: boolean }> = ({ focusProposalId, onFocusConsumed, onPrepareShipment, openProposal, showProposals }) => {
+export const SupplierProductsTab: React.FC<{
+  focusProposalId?: string | null;
+  onFocusConsumed?: () => void;
+  onPrepareShipment?: (productId: string) => void;
+  openProposal?: boolean;
+  showProposals?: boolean;
+  onProposalSubmitted?: () => void;
+  onOpenWarehouses?: () => void;
+  focusProductId?: string;
+  onOpenProduct?: (productId: string) => void;
+}> = ({ focusProposalId, onFocusConsumed, onPrepareShipment, openProposal, showProposals, onProposalSubmitted, onOpenWarehouses, focusProductId, onOpenProduct }) => {
   const {
     supplierSession,
     formatPrice,
@@ -114,6 +124,7 @@ export const SupplierProductsTab: React.FC<{ focusProposalId?: string | null; on
   const [saving, setSaving] = useState(false);
   const [showAddForm, setShowAddForm] = useState(!!openProposal);
   const [productQuery, setProductQuery] = useState('');
+  const focusedProductRef = useRef<HTMLElement>(null);
   const proposalFormRef = useRef<HTMLElement>(null);
   const proposalToggleRef = useRef<HTMLButtonElement>(null);
   const wasProposalOpen = useRef(showAddForm);
@@ -130,8 +141,6 @@ export const SupplierProductsTab: React.FC<{ focusProposalId?: string | null; on
   const loadChallenges = useCallback(() => subTab === 'my_challenges' ? supplierApi.getMyExclusivityChallenges() : Promise.resolve(null), [subTab]);
   const challenges = useSupplierResource(loadChallenges);
   const [myWarehouses, setMyWarehouses] = useState<any[]>([]);
-  const [profileCity, setProfileCity] = useState('');
-  const [profileCityConfirmed, setProfileCityConfirmed] = useState(false);
   const [originEditingProduct, setOriginEditingProduct] = useState<SupplierProductDto | null>(null);
   const [galleryProduct, setGalleryProduct] = useState<SupplierProductDto | null>(null);
   const [variantsProduct, setVariantsProduct] = useState<SupplierProductDto | null>(null);
@@ -169,7 +178,6 @@ export const SupplierProductsTab: React.FC<{ focusProposalId?: string | null; on
   const [bulkResult, setBulkResult] = useState<string | null>(null);
   useEffect(() => {
     supplierApi.getMyWarehouses().then(setMyWarehouses).catch(() => {});
-    supplierApi.getProfile().then((pr: any) => { setProfileCity(pr.warehouse_city || pr.warehouseCity || ''); setProfileCityConfirmed(!!(pr.warehouse_city_confirmed || pr.warehouseCityConfirmed)); }).catch(() => {});
   }, []);
   const [warranties, setWarranties] = useState<WarrantyPropertyDto[]>([]);
 
@@ -186,6 +194,15 @@ export const SupplierProductsTab: React.FC<{ focusProposalId?: string | null; on
   const [editingSupplyProduct, setEditingSupplyProduct] = useState<SupplierProductDto | null>(null);
   const [editedSupplyOption, setEditedSupplyOption] = useState<'3hour_local' | '1day' | '3day'>('1day');
   const supplierProducts = productsResource.error ? [] : productsResource.data || [];
+  const productAvailable = !!focusProductId && supplierProducts.some(product => product.id === focusProductId);
+  useEffect(() => {
+    if (!productAvailable || productsResource.loading || subTab !== 'active_products' || showAddForm) return;
+    const frame = window.requestAnimationFrame(() => {
+      focusedProductRef.current?.focus({ preventScroll: true });
+      focusedProductRef.current?.scrollIntoView({ block: 'center' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusProductId, productAvailable, productsResource.loading, subTab, showAddForm]);
   const query = normalizePersianText(productQuery.trim().toLowerCase());
   const visibleProducts = query ? supplierProducts.filter(product => [product.title, product.brand, product.slug].some(value => value && normalizePersianText(value.toLowerCase()).includes(query))) : supplierProducts;
   // E1: the header counts ACTIVE products only (same predicate as Overview).
@@ -205,6 +222,7 @@ export const SupplierProductsTab: React.FC<{ focusProposalId?: string | null; on
     if (outcome.kind === 'reset') { handledFocusRef.current = null; return; }
     if (outcome.kind === 'skip') return;
     handledFocusRef.current = outcome.focusId;
+    setShowAddForm(false);
     setSubTab('proposed_offers');
     if (outcome.targetId !== null) {
       const targetId = outcome.targetId;
@@ -260,12 +278,14 @@ export const SupplierProductsTab: React.FC<{ focusProposalId?: string | null; on
       {showAddForm && (
         <SupplierProposeForm
             warranties={warranties}
-            myWarehouses={myWarehouses}
-            profileCity={profileCity}
-            profileCityConfirmed={profileCityConfirmed}
+            onOpenWarehouses={onOpenWarehouses}
             supplierId={supplierSession?.supplierId}
             sessionToken={supplierSession?.token}
-            onSubmitted={async () => { setShowAddForm(false); setSubTab('proposed_offers'); await proposalsResource.reload(); await productsResource.reload(); }}
+            onSubmitted={onProposalSubmitted ?? (() => {
+              setShowAddForm(false);
+              setSubTab('proposed_offers');
+              void proposalsResource.reload();
+            })}
             onChallengeSubmitted={() => { setShowAddForm(false); if (subTab === 'my_challenges') void challenges.reload(); else setSubTab('my_challenges'); }}
         />
       )}
@@ -273,7 +293,7 @@ export const SupplierProductsTab: React.FC<{ focusProposalId?: string | null; on
       <div hidden={showAddForm} className="space-y-4 sm:space-y-5">
       <div role="group" aria-label="بخش‌های کالاها" className="flex flex-wrap gap-1.5 rounded-2xl border border-brand-border bg-white p-1.5 shadow-sm">
         {([
-          { id: 'active_products', label: `کالاهای تأییدشده (${toPersianDigits(supplierProducts.length)})`, note: inactiveSupplierProductsCount > 0 ? `${toPersianDigits(inactiveSupplierProductsCount)} غیرفعال` : '' },
+          { id: 'active_products', label: `کالاهای تأییدشده (${toPersianDigits(activeSupplierProducts.length)})`, note: inactiveSupplierProductsCount > 0 ? `${toPersianDigits(inactiveSupplierProductsCount)} غیرفعال` : '' },
           { id: 'proposed_offers', label: `پیشنهادهای کالا (${toPersianDigits(proposalCounts.total)})`, note: proposalCounts.pending > 0 ? `${toPersianDigits(proposalCounts.pending)} در انتظار بررسی` : '' },
           { id: 'my_challenges', label: 'درخواست‌های من', note: '' },
         ] as const).map(({ id, label, note }) => (
@@ -286,6 +306,9 @@ export const SupplierProductsTab: React.FC<{ focusProposalId?: string | null; on
       {subTab === 'active_products' && (
         <div className="space-y-3">
           <SupplierResourceState loading={productsResource.loading} error={productsResource.error} retry={productsResource.reload} />
+          {focusProductId && !productsResource.loading && !productsResource.error && !productAvailable && (
+            <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">این کالا در فهرست کالاهای حساب شما پیدا نشد.</p>
+          )}
           {supplierProducts.length > 0 && (
             <div role="search" aria-label="جستجوی کالاهای تأییدشده" className="rounded-2xl border border-[#e6e2f0] bg-white p-4">
               <label className="block text-sm font-bold text-[#261b41]">جستجوی کالاها
@@ -344,8 +367,10 @@ export const SupplierProductsTab: React.FC<{ focusProposalId?: string | null; on
             return (
               <article
                 key={product.id}
+                ref={product.id === focusProductId ? focusedProductRef : undefined}
+                tabIndex={product.id === focusProductId ? -1 : undefined}
                 aria-labelledby={`supplier-product-title-${product.id}`}
-                className={`space-y-3 rounded-[22px] border border-[#e6e2f0] p-4 shadow-sm ${productActive ? 'bg-white' : 'bg-[#f8f6fc]'}`}
+                className={`space-y-3 rounded-[22px] border border-[#e6e2f0] p-4 shadow-sm ${productActive ? 'bg-white' : 'bg-[#f8f6fc]'} ${product.id === focusProductId ? 'ring-2 ring-brand' : ''}`}
               >
                 <div className="flex items-center gap-2.5">
                   {product.imageUrl ? (
@@ -597,7 +622,7 @@ export const SupplierProductsTab: React.FC<{ focusProposalId?: string | null; on
                   {prop.status === 'approved' ? (
                     <span className="text-[10px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
                       <CheckCircle2 className="w-3 h-3 text-emerald-600"  strokeWidth={1.5}/>
-                      <span>تأیید شده و در حال فروش</span>
+                      <span>تأیید شد</span>
                     </span>
                   ) : prop.status === 'rejected' ? (
                     <span className="text-[10px] bg-rose-50 text-rose-700 font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
@@ -617,11 +642,19 @@ export const SupplierProductsTab: React.FC<{ focusProposalId?: string | null; on
                     <span>تاریخ: {new Date(prop.created_at).toLocaleDateString('fa-IR')}</span>
                 </div>
 
-                {prop.rejection_reason && (
+                {prop.rejection_reason && prop.status === 'rejected' && (
                   <div className="p-2 bg-rose-50 text-rose-800 rounded-xl text-[10px] flex items-center gap-1">
                     <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0"  strokeWidth={1.5}/>
                     <span>علت عدم تأیید: {prop.rejection_reason}</span>
                   </div>
+                )}
+                {prop.rejection_reason && prop.status === 'approved' && (
+                  <p className="rounded-xl bg-slate-50 p-2 text-slate-700">یادداشت مدیر: {prop.rejection_reason}</p>
+                )}
+                {prop.status === 'approved' && prop.product_id && onOpenProduct && (
+                  <button type="button" onClick={() => onOpenProduct(prop.product_id!)} className="min-h-11 rounded-xl border border-brand-border bg-brand-soft px-4 text-sm font-bold text-brand-deep hover:bg-brand-border focus-visible:ring-2 focus-visible:ring-brand">
+                    مشاهدهٔ کالای تأییدشده
+                  </button>
                 )}
                 {(prop.status === 'rejected' || prop.status === 'pending') && (
                   <button type="button" onClick={() => setFeedbackProposalId(String(prop.id))} className="min-h-11 rounded-xl border border-brand-border bg-brand-soft px-4 text-sm font-bold text-brand-deep hover:bg-brand-border focus-visible:ring-2 focus-visible:ring-brand">

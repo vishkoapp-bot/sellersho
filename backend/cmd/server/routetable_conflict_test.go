@@ -63,6 +63,17 @@ func TestRouteTableNoConflicts(t *testing.T) {
 		}()
 	}
 
+	for _, path := range []string{
+		"/api/v1/seller/profile", "/api/v1/seller/domain-target", "/api/v1/seller/store/upload-image",
+		"/api/v1/public/store-trust", "/api/v1/admin/store-trust", "/api/v1/seller/store-trust",
+		"/api/v1/store-reviews", "/api/v1/customer/reviews/{id}/report", "/api/v1/admin/review-blocks",
+		"/api/v1/seller/reviews", "/api/v1/seller/reviews/{id}",
+	} {
+		if !seen[path] {
+			t.Errorf("seller route absent from the release contract: %s", path)
+		}
+	}
+
 	const pendingPayment = "/api/v1/admin/orders/pending-payment"
 	const adminOrderList = "/api/v1/admin/orders"
 	const adminOrders = "/api/v1/admin/orders/"

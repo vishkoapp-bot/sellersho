@@ -229,7 +229,7 @@ func (m *Registry) Observe(component, operation, outcome string, d time.Duration
 	// (treasury_cash_position, store_balance, settlement_candidates,
 	// refund_work_queue) are per-query latency series for the §2.6
 	// hot paths; they carry no account or order identifiers.
-	operation = bounded(operation, "get", "set", "setnx", "del", "eval", "evalsha", "ping", "pipeline", "request", "tapin_request", "ippanel_request", "verify", "refund", "unpaid-order-expiry", "ad-cleanup", "qc-response-deadline", "supplier-sla", "delivery-lock-releaser", "monthly-settlement", "refund-reconciliation", "backup", "query", "hold", "release", "has_hold", "otp_reserve", "otp_verify", "treasury_cash_position", "store_balance", "settlement_candidates", "refund_work_queue")
+	operation = bounded(operation, "get", "set", "setnx", "del", "eval", "evalsha", "ping", "pipeline", "request", "tapin_request", "ippanel_request", "verify", "refund", "unpaid-order-expiry", "ad-cleanup", "view-dedupe-cleanup", "qc-response-deadline", "supplier-sla", "delivery-lock-releaser", "monthly-settlement", "refund-reconciliation", "backup", "query", "hold", "release", "has_hold", "otp_reserve", "otp_verify", "treasury_cash_position", "store_balance", "settlement_candidates", "refund_work_queue")
 	outcome = bounded(outcome, "success", "error", "timeout", "canceled", "unknown", "overloaded")
 	key := fmt.Sprintf(`component=%q,operation=%q,outcome=%q`, component, operation, outcome)
 	m.mu.Lock()
@@ -335,7 +335,7 @@ func (m *Registry) FinanceReconciliationDiffsTotal() int64 {
 // (FIN-013 §5: the retry counter the six-job gauges never had). The
 // seven job IDs are the closed set; anything else is dropped.
 func (m *Registry) RecordJobRetry(job string) {
-	job = bounded(job, "unpaid-order-expiry", "ad-cleanup", "qc-response-deadline", "supplier-sla", "delivery-lock-releaser", "monthly-settlement", "refund-reconciliation")
+	job = bounded(job, "unpaid-order-expiry", "ad-cleanup", "view-dedupe-cleanup", "qc-response-deadline", "supplier-sla", "delivery-lock-releaser", "monthly-settlement", "refund-reconciliation")
 	if job == "other" {
 		return
 	}
@@ -446,7 +446,7 @@ func (m *Registry) SetAdmissionInflight(lane string, n int) {
 func LogOperation(ctx context.Context, component, operation, outcome string, d time.Duration) {
 	Default.Observe(component, operation, outcome, d)
 	Default.RecordSpan(ctx, component, operation, outcome, d)
-	log.Printf("operation request_id=%s component=%s operation=%s outcome=%s duration_ms=%d", RequestID(ctx), bounded(component, "redis", "provider", "sql", "worker", "backup"), bounded(operation, "request", "tapin_request", "ippanel_request", "verify", "refund", "unpaid-order-expiry", "ad-cleanup", "qc-response-deadline", "supplier-sla", "delivery-lock-releaser", "monthly-settlement", "refund-reconciliation", "backup", "query"), bounded(outcome, "success", "error", "timeout", "canceled", "unknown", "overloaded"), d.Milliseconds())
+	log.Printf("operation request_id=%s component=%s operation=%s outcome=%s duration_ms=%d", RequestID(ctx), bounded(component, "redis", "provider", "sql", "worker", "backup"), bounded(operation, "request", "tapin_request", "ippanel_request", "verify", "refund", "unpaid-order-expiry", "ad-cleanup", "view-dedupe-cleanup", "qc-response-deadline", "supplier-sla", "delivery-lock-releaser", "monthly-settlement", "refund-reconciliation", "backup", "query"), bounded(outcome, "success", "error", "timeout", "canceled", "unknown", "overloaded"), d.Milliseconds())
 }
 
 type response struct {
@@ -494,7 +494,23 @@ func (b *body) Read(p []byte) (int, error) {
 func (m *Registry) HTTP(mux *http.ServeMux, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		r = r.WithContext(NewContext(r.Context()))
+		requestID := strings.TrimSpace(r.Header.Get("X-Request-ID"))
+		if len(requestID) > 80 || requestID == "" {
+			r = r.WithContext(NewContext(r.Context()))
+		} else {
+			valid := true
+			for _, ch := range requestID {
+				if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_') {
+					valid = false
+					break
+				}
+			}
+			if !valid {
+				r = r.WithContext(NewContext(r.Context()))
+			} else {
+				r = r.WithContext(context.WithValue(r.Context(), contextKey{}, requestID))
+			}
+		}
 		id := RequestID(r.Context())
 		w.Header().Set("X-Request-ID", id)
 		_, route := mux.Handler(r)
@@ -627,7 +643,7 @@ func (m *Registry) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for _, kind := range []string{"orders_payments", "payments_ledger", "cancellations_obligations", "obligations_outcomes", "settlement", "coupons", "referral", "storage", "treasury", "statements"} {
 		fmt.Fprintf(w, "sellersho_finance_reconciliation_differences_total{kind=%q} %d\n", kind, m.financeReconDiff[kind])
 	}
-	for _, job := range []string{"unpaid-order-expiry", "ad-cleanup", "qc-response-deadline", "supplier-sla", "delivery-lock-releaser", "monthly-settlement", "refund-reconciliation"} {
+	for _, job := range []string{"unpaid-order-expiry", "ad-cleanup", "view-dedupe-cleanup", "qc-response-deadline", "supplier-sla", "delivery-lock-releaser", "monthly-settlement", "refund-reconciliation"} {
 		fmt.Fprintf(w, "sellersho_job_retries_total{job=%q} %d\n", job, m.jobRetries[job])
 	}
 	// D-06: admission rejects (counter by reason) and admission-slot

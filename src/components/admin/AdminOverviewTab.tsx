@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { AdminFullReportModal } from './AdminFullReportModal';
 import { apiRequest, isMockMode } from '../../services/apiClient';
-import { ShieldCheck, TrendingUp, DollarSign, Store, Building2, Activity, FileSpreadsheet, AlertTriangle, CheckCircle2, ChevronLeft, ShoppingBag, PackageCheck, Truck } from 'lucide-react';
+import { ShieldCheck, DollarSign, Store, Building2, Activity, FileSpreadsheet, AlertTriangle, CheckCircle2, ChevronLeft, PackageCheck, Truck } from 'lucide-react';
 import { adminSectionHref } from './AdminNavigation';
+import { RouteLoading } from '../common/RouteLoading';
 
 interface Props {
   onNavigateTab: (tab: string) => void;
@@ -78,10 +79,10 @@ interface LeadersData {
 
 const SEVERITY_ORDER: Record<string, number> = { high: 0, medium: 1, low: 2 };
 
-const SEVERITY_STYLES: Record<string, { bar: string; chip: string; text: string }> = {
-  high: { bar: 'bg-rose-500', chip: 'bg-rose-50 border-rose-200', text: 'text-rose-900' },
-  medium: { bar: 'bg-amber-500', chip: 'bg-amber-50 border-amber-200', text: 'text-amber-900' },
-  low: { bar: 'bg-sky-500', chip: 'bg-sky-50 border-sky-200', text: 'text-sky-900' },
+const SEVERITY_STYLES: Record<string, string> = {
+  high: 'bg-rose-50 text-rose-800',
+  medium: 'bg-amber-50 text-amber-900',
+  low: 'bg-brand-soft text-brand-deep',
 };
 
 const everydayTasks = [
@@ -307,66 +308,65 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
 
   return (
     <div className="space-y-4 pb-6">
-      <nav aria-label="مسیرهای اصلی مدیریت" className="grid gap-3 sm:grid-cols-3">
+      <nav aria-label="مسیرهای اصلی مدیریت" className="panel-surface grid overflow-hidden divide-y divide-[var(--ui-line)] md:grid-cols-3 md:divide-y-0 md:divide-x md:divide-x-reverse">
         {everydayTasks.map(({ section, label, hint, Icon }) => (
           <a key={section} href={adminSectionHref(section)} onClick={event => {
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             onNavigateTab(section);
-          }} className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-3 text-start hover:border-brand-border hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand sm:flex-wrap sm:p-4">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-deep"><Icon className="size-5" aria-hidden="true" /></span>
+          }} className="flex min-h-16 min-w-0 items-center gap-3 p-3 text-start hover:bg-brand-bg focus-visible:outline-offset-[-3px]">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-deep"><Icon className="size-[18px]" strokeWidth={1.75} aria-hidden="true" /></span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-extrabold leading-6 text-slate-900">{label}</span>
-              <span className="block text-xs leading-5 text-slate-600">{hint}</span>
+              <span className="block text-[13px] leading-5 text-[var(--ui-muted)]">{hint}</span>
             </span>
             <ChevronLeft className="size-4 shrink-0 text-brand-deep" aria-hidden="true" />
           </a>
         ))}
       </nav>
       {/* Waiting tasks */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4">
-        <div className="flex items-center justify-between mb-2">
-          <h3 className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
-            <AlertTriangle className="w-4 h-4 text-amber-500" strokeWidth={1.5} />
-            <span >کارهای نیازمند رسیدگی</span>
+      <section className="panel-surface p-4 sm:p-5" aria-labelledby="admin-overview-alerts">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h2 id="admin-overview-alerts" className="flex items-center gap-2 text-base font-bold text-slate-900">
+            <AlertTriangle aria-hidden="true" className="size-4 shrink-0 text-brand-deep" strokeWidth={1.75} />
+            <span>کارهای نیازمند رسیدگی</span>
             <ErrorBadge errorKey="alerts" />
-          </h3>
+          </h2>
           {sortedAlerts.length > 0 && (
-            <span className="text-[10px] font-bold text-rose-600 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">{toPersianDigits(sortedAlerts.length)} مورد</span>
+            <span className="shrink-0 text-[13px] font-semibold tabular-nums text-[var(--ui-muted)]">{toPersianDigits(sortedAlerts.length)} هشدار</span>
           )}
         </div>
         {errors.alerts ? (
           <p role="alert" className="py-2 text-sm text-rose-800">هشدارهای مدیریت دریافت نشدند.</p>
         ) : alerts === null ? (
-          <p role="status" className="py-2 text-sm text-slate-600">در حال دریافت هشدارها…</p>
+          <RouteLoading label="در حال دریافت هشدارها…" compact />
         ) : sortedAlerts.length === 0 ? (
-          <div className="flex items-center gap-2 py-2 text-emerald-700">
+          <div className="flex items-center gap-2 py-2 text-brand-deep">
             <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.5} />
-            <p className="text-[11px] font-bold leading-6">کار فوری برای رسیدگی وجود ندارد.</p>
+            <p className="text-sm leading-6">کار فوری برای رسیدگی وجود ندارد.</p>
           </div>
         ) : (
-          <div className="space-y-2">
+          <ul className="divide-y divide-[var(--ui-line)] border-t border-[var(--ui-line)]">
             {sortedAlerts.map((alert) => {
               const style = SEVERITY_STYLES[alert.severity] || SEVERITY_STYLES.low;
               return (
-                <button key={alert.id} onClick={() => onNavigateTab(alert.tab)} className={`w-full min-h-[44px] ${style.chip} border rounded-xl p-3 flex items-center gap-2 text-right hover:brightness-95 transition`}>
-                  <span className={`w-1.5 self-stretch rounded-full ${style.bar} shrink-0`} />
-                  <div className="flex-1 min-w-0">
-                    <div className={`text-[11px] font-extrabold ${style.text} flex items-center gap-1.5`}>
-                      {alert.title}
-                      <span className="text-[10px] font-bold">{toPersianDigits(alert.count)}</span>
-                    </div>
-                    <div className="text-[10px] text-slate-500 truncate mt-0.5">{alertSubtitle(alert)}</div>
-                  </div>
-                  <ChevronLeft className="w-4 h-4 text-slate-400 shrink-0" />
-                </button>
+                <li key={alert.id}>
+                  <button type="button" onClick={() => onNavigateTab(alert.tab)} className="flex min-h-14 w-full items-center gap-3 px-2 py-2 text-start hover:bg-brand-bg">
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-bold text-slate-900">{alert.title}</span>
+                      <span className="block text-[13px] leading-6 text-[var(--ui-muted)]">{alertSubtitle(alert)}</span>
+                    </span>
+                    <bdi className={`rounded-lg px-2 py-1 text-sm font-bold tabular-nums ${style}`}>{toPersianDigits(alert.count)}</bdi>
+                    <ChevronLeft aria-hidden="true" className="size-4 shrink-0 text-[var(--ui-muted)]" />
+                  </button>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
-      </div>
+      </section>
 
-      <section aria-label="خلاصهٔ عملکرد" className="rounded-2xl border border-slate-200 bg-white p-4">
+      <section aria-label="خلاصهٔ عملکرد" className="panel-surface p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
             <ShieldCheck aria-hidden="true" className="size-5 text-brand-deep" /> نمای کلی سلرشو
@@ -384,80 +384,52 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
         </div>
       </section>
 
-      {/* Four figure cards */}
-      <div className="grid grid-cols-2 gap-2.5">
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1" title="همان GMV است: جمع پول همه سفارش‌های امروز، قبل از کم شدن سهم فروشنده، تأمین‌کننده و هزینه‌ها.">
-              فروش امروز (مبلغ کل سفارش‌ها) <ErrorBadge errorKey="summary" />
-            </span>
-            <TrendingUp className="w-4 h-4 text-brand-deep shrink-0" strokeWidth={1.5} />
+      <dl aria-label="آمار فروش و سفارش‌ها" className="admin-overview-figures panel-surface">
+        {([
+          {
+            label: 'فروش امروز', definition: 'مجموع مبلغ سفارش‌های امروز پیش از کسر سهم‌ها و هزینه‌ها',
+            value: showFigure ? formatPrice(todayGMV) : null, unit: 'تومان',
+            context: 'میانگین روزانه در ۷ روز گذشته', comparison: summary ? formatPrice(d7GMVAvg) : null,
+          },
+          {
+            label: 'سفارش‌های امروز', value: showFigure ? toPersianDigits(todayOrders) : null, unit: 'عدد',
+            context: 'میانگین روزانه در ۷ روز گذشته', comparison: summary ? toPersianDigits(d7OrdersAvg) : null,
+          },
+          {
+            label: 'سود امروز پلتفرم', value: showFigure ? formatPrice(todayProfit) : null, unit: 'تومان',
+            context: 'میانگین روزانه در ۷ روز گذشته', comparison: summary ? formatPrice(d7ProfitAvg) : null,
+          },
+          {
+            label: 'فروش ۳۰ روز گذشته', value: summary ? formatPrice(d30GMV) : null, unit: 'تومان',
+            context: 'سود همین دوره', comparison: summary ? formatPrice(d30Profit) : null,
+          },
+        ]).map(({ label, definition, value, unit, context, comparison }, index) => (
+          <div key={label}>
+            <dt title={definition} className="text-[13px] font-semibold leading-6 text-[var(--ui-muted)]">
+              {label} {index === 0 && <ErrorBadge errorKey="summary" />}
+            </dt>
+            <dd className="mt-1 flex flex-wrap items-baseline gap-x-1 text-[var(--ui-ink)] tabular-nums">
+              <bdi dir="ltr" className="text-xl font-bold wrap-anywhere sm:text-2xl">{value ?? '—'}</bdi>
+              {value !== null && <span className="text-[13px] text-[var(--ui-muted)]">{unit}</span>}
+            </dd>
+            <dd className="mt-2 text-[13px] leading-5 text-[var(--ui-muted)]">
+              <span className="block">{context}</span>
+              <bdi className="font-semibold tabular-nums">{comparison ?? '—'}</bdi>
+              {comparison !== null && <span className="ms-1">{unit}</span>}
+            </dd>
           </div>
-          <div className="text-sm font-extrabold text-slate-900">
-            {showFigure ? (
-              <>{formatPrice(todayGMV)} <span className="text-[9px] font-normal text-slate-500">تومان</span></>
-            ) : '—'}
-          </div>
-          <span className="text-[10px] text-slate-400 block mt-1.5 leading-5">
-            میانگین فروش هر روز در ۷ روز گذشته: {summary ? formatPrice(d7GMVAvg) : '—'}
-          </span>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-bold text-slate-700">تعداد سفارش‌های امروز</span>
-            <ShoppingBag className="w-4 h-4 text-brand-deep shrink-0" strokeWidth={1.5} />
-          </div>
-          <div className="text-sm font-extrabold text-slate-900">
-            {showFigure ? (
-              <>{toPersianDigits(todayOrders)} <span className="text-[9px] font-normal text-slate-500">عدد</span></>
-            ) : '—'}
-          </div>
-          <span className="text-[10px] text-slate-400 block mt-1.5 leading-5">
-            میانگین هر روز در ۷ روز گذشته: {summary ? toPersianDigits(d7OrdersAvg) : '—'}
-          </span>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-bold text-slate-700">سود امروز پلتفرم</span>
-            <DollarSign className="w-4 h-4 text-emerald-600 shrink-0" strokeWidth={1.5} />
-          </div>
-          <div className="text-sm font-extrabold text-emerald-600">
-            {showFigure ? (
-              <>+{formatPrice(todayProfit)} <span className="text-[9px] font-normal text-slate-500">تومان</span></>
-            ) : '—'}
-          </div>
-          <span className="text-[10px] text-slate-400 block mt-1.5 leading-5">
-            میانگین سود هر روز در ۷ روز گذشته: {summary ? formatPrice(d7ProfitAvg) : '—'}
-          </span>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-bold text-slate-700">فروش ۳۰ روز گذشته</span>
-            <TrendingUp className="w-4 h-4 text-brand-deep shrink-0" strokeWidth={1.5} />
-          </div>
-          <div className="text-sm font-extrabold text-slate-900">
-            {summary ? (
-              <>{formatPrice(d30GMV)} <span className="text-[9px] font-normal text-slate-500">تومان</span></>
-            ) : '—'}
-          </div>
-          <span className="text-[10px] text-slate-400 block mt-1.5 leading-5">
-            سود همین ۳۰ روز: {summary ? formatPrice(d30Profit) : '—'}
-          </span>
-        </div>
-      </div>
+        ))}
+      </dl>
 
       {/* 30-day trend charts */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
-        <h3 className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+      <div className="panel-surface space-y-3 p-4 sm:p-5">
+        <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
           فروش هر روز در ۳۰ روز گذشته <ErrorBadge errorKey="trends" />
         </h3>
         {errors['trends'] ? (
           <ErrorCard title="دریافت نمودار فروش ناموفق بود" description="نمودار ۳۰ روز گذشته بارگذاری نشد؛ فروش‌ها ثبت شده‌اند، فقط نمایش نمودار به‌روز نیست." onRetry={loadTrends} />
         ) : trends === null ? (
-          <p className="text-[11px] text-slate-400 py-2 text-center">در حال دریافت…</p>
+          <RouteLoading label="در حال دریافت نمودار فروش…" compact />
         ) : hasTrendData ? (
           <>
             <div>
@@ -479,8 +451,8 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
       </div>
 
       {/* Funnel */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4">
-        <h3 className="text-xs font-extrabold text-slate-800 mb-2 flex items-center gap-1.5">
+      <div className="panel-surface p-4 sm:p-5">
+        <h3 className="mb-3 flex items-center gap-2 text-base font-bold text-slate-900">
           <span title="هر سفارش از «ثبت‌شده» شروع می‌شود و قدم‌به‌قدم به «تأیید نهایی» می‌رسد. هر ردیف می‌گوید همین حالا چند سفارش در آن مرحله مانده است.">سفارش‌ها الان در چه مرحله‌ای‌اند؟</span>
           <ErrorBadge errorKey="funnel" />
         </h3>
@@ -490,12 +462,12 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
           <>
             <div className="space-y-1.5">
               {funnelStages.map((stage) => (
-                <div key={stage.label} className="flex items-center gap-2">
-                  <span className="text-[10px] text-slate-600 w-28 shrink-0">{stage.label}</span>
-                  <div className="flex-1 h-5 bg-slate-100 rounded-md overflow-hidden">
-                    <div className="h-full bg-gradient-to-l from-brand to-brand-deep rounded-md transition-all" style={{ width: `${Math.max((stage.value / funnelMax) * 100, stage.value > 0 ? 3 : 0)}%` }} />
+                <div key={stage.label} className="grid grid-cols-[minmax(96px,1fr)_minmax(24px,2fr)_auto] items-center gap-3">
+                  <span className="text-[13px] text-[var(--ui-muted)]">{stage.label}</span>
+                  <div className="h-2 overflow-hidden rounded-sm bg-brand-soft" aria-hidden="true">
+                    <div className="h-full bg-brand" style={{ inlineSize: `${(stage.value / funnelMax) * 100}%` }} />
                   </div>
-                  <span className="text-[11px] font-extrabold text-slate-800 w-10 text-left shrink-0">{toPersianDigits(stage.value)}</span>
+                  <bdi className="min-w-[4ch] text-end text-[13px] font-bold tabular-nums">{toPersianDigits(stage.value)}</bdi>
                 </div>
               ))}
             </div>

@@ -1,26 +1,26 @@
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { createServer, type ViteDevServer } from 'vite';
 import puppeteer, { type Browser, type ElementHandle, type Page } from 'puppeteer';
 import { activeStoreSlugOf } from '../../context/StoreContext';
 import type { Store } from '../../types';
 import { batch8Browser, waitText } from '../../../scripts/fixtures/catalog/batch8-browser';
+import { startBrowserFixture } from '../../../scripts/fixtures/browser-fixture-server';
 
-let server: ViteDevServer;
+let fixture: Awaited<ReturnType<typeof startBrowserFixture>>;
 let browser: Browser;
 let url: string;
 before(async () => {
-  server = await createServer({ configFile: false, logLevel: 'error', cacheDir: 'releases/.vite-catalog-test',
-    esbuild: { jsx: 'automatic' }, define: { 'import.meta.env.VITE_USE_MOCK': '"false"' },
-    optimizeDeps: { entries: ['scripts/fixtures/catalog/index.html'] }, server: { host: '127.0.0.1', port: 0 } });
-  await server.listen();
-  url = `http://127.0.0.1:${(server.httpServer!.address() as any).port}/scripts/fixtures/catalog/index.html`;
+  fixture = await startBrowserFixture('scripts/fixtures/catalog/provider.tsx');
+  url = fixture.url;
   const executablePath = process.env.CHROME_PATH || ['C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
   browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'], ...(executablePath ? { executablePath } : {}) });
 });
-after(async () => { await browser?.close(); await server?.close(); });
+after(async () => {
+  await browser?.close();
+  await fixture?.close();
+});
 
 async function ready(page: Page) {
   await page.goto(url);

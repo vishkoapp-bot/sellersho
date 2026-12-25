@@ -16,6 +16,44 @@ import (
 	"github.com/google/uuid"
 )
 
+// financeAdjustmentRecord is the durable audit row written together with the
+// two ledger legs for an adjustment document. Keep this DTO deliberately
+// independent from ledger_entries: the audit table is the authoritative list
+// of documents and is not constrained by the report window used by the ledger
+// endpoint.
+type financeAdjustmentRecord struct {
+	ID         string
+	TargetKind string
+	TargetID   string
+	Direction  string
+	Amount     int64
+	Reason     string
+	Operator   string
+	CreatedAt  time.Time
+}
+
+func financeAdjustmentPageResponse(items []financeAdjustmentRecord, hasMore bool, limit int) map[string]interface{} {
+	rows := make([]map[string]interface{}, 0, len(items))
+	for _, item := range items {
+		rows = append(rows, map[string]interface{}{
+			"id":         item.ID,
+			"targetKind": item.TargetKind,
+			"targetId":   item.TargetID,
+			"direction":  item.Direction,
+			"amount":     item.Amount,
+			"reason":     item.Reason,
+			"operator":   item.Operator,
+			"createdAt":  item.CreatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	return map[string]interface{}{
+		"success":     true,
+		"adjustments": rows,
+		"hasMore":     hasMore,
+		"limit":       limit,
+	}
+}
+
 // Fix69 (W-ROUTES) R5: POST /finance/adjustments.
 //
 // Live evidence (live bundles, /opt/drup/dist/assets, read-only):
@@ -55,12 +93,9 @@ import (
 // are append-only by migration 202610160003, which is what makes
 // the document immutable. A finance_adjustments audit row is also
 // written atomically with its durable request identity (migration 202611140004).
-// GET keeps the existing deliberate 501 stub in
-// handleT01FinanceAdjustments (finance_parity_handlers.go, NOT
-// edited here): the stub stays the GET behaviour; only POST is
-// newly implemented, via a dispatch-target swap in main.go
-// (required because Go mux forbids registering the same pattern
-// twice).
+// GET is served by the same route through handleT01FinanceAdjustments and
+// reads the durable audit rows directly. POST remains the only writer and
+// still creates both immutable ledger legs atomically.
 
 var wr69TargetIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$`)
 

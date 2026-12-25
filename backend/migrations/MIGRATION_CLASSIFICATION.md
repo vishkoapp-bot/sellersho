@@ -7,7 +7,7 @@
 > this file. `validate_release.py` fails a release when any `*.up.sql`
 > file is missing from the classification.
 
-Repo commit classified: `92f9cca`. Counts: EXPAND 106 / BACKFILL 54 / CONTRACT 62 / DESTRUCTIVE 1 (total 223). Verdicts: compatible 201 / tightening 18 / breaking 4.
+Repo commit classified: `92f9cca`. Counts: EXPAND 116 / BACKFILL 55 / CONTRACT 63 / DESTRUCTIVE 1 (total 235). Verdicts: compatible 211 / tightening 20 / breaking 4.
 
 ## Verdict vocabulary
 
@@ -522,6 +522,16 @@ Post-conditions:
 
 - `SELECT count(*) FROM pg_constraint WHERE conrelid='observability_alert_state'::regclass AND conname='observability_alert_state_code_check' AND pg_get_constraintdef(oid) LIKE '%finance_invariant%' AND pg_get_constraintdef(oid) LIKE '%finance_unknown_stale%'` → eq 1
 
+### `202612180002_verified_store_reviews.up.sql` — tightening
+
+Old-binary write: Previous plain review inserts are quarantined. Moderators cannot present an unverified submission as a verified purchase.
+
+Historical rows are retained. Binary rollback keeps the expanded schema after verified submissions. The order-linked and product/user legacy schemas are covered by isolated integration tests.
+
+Post-conditions:
+
+- `SELECT count(*) FROM pg_trigger WHERE tgrelid='product_reviews'::regclass AND tgname='product_reviews_verify' AND tgenabled='O'` → eq 1
+
 ## Backfill files (53)
 
 Single full-table operation each (no chunking in any of the 210 files).
@@ -900,6 +910,12 @@ Single full-table operation (no chunking in any of the 210 files; the five LIMIT
 Batch 9: irreversibly derives display names from non-empty attribute values on variable or multi-variant products. Rows with no non-empty values are left for supplier action.
 
 
+### `202612180001_seller_profiles.up.sql` — 23 ms, tables: subscription_plans, seller_profiles, stores, store_trust, seller_service_purchases
+
+Distinct niche selections from the existing shops are preserved. No wallet mutation. Migration scope verified on the small seller directory before deployment.
+
+- `SELECT count(*) FROM subscription_plans WHERE id IN ('base','bronze','silver','gold','platinum') AND billing_period IN ('free','month','year')` → eq 5
+
 ## Destructive file (1)
 
 ### `202611030001_remove_pricing_tiers.up.sql` — breaking
@@ -1019,3 +1035,13 @@ JSON for tables, operations and runtimes.
 - `202611280001_supplier_default_warehouse.up.sql`
 - `202611280003_supplier_settlement_accounts.up.sql`
 - `202611290001_seller_coupon_user_limit.up.sql`
+- `202612010001_warehouse_stock_review.up.sql`
+- `202612080001_store_addresses.up.sql`
+- `202612080002_warehouse_return_address.up.sql`
+- `202612100001_failed_payment_expiry.up.sql`
+- `202612100002_customer_return_submissions.up.sql`
+- `202612100003_tapin_registration_attempt.up.sql`
+- `202612140001_external_catalog_provenance.up.sql`
+- `202612160001_catalog_lookup_indexes.up.sql`
+- `202612160002_public_catalog_generation.up.sql`
+- `202612190001_partner_campaign.up.sql`

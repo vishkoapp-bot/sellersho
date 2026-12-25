@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"sync"
 	"testing"
@@ -84,5 +85,12 @@ func TestPutawayCapacityConcurrencyAllowsOnlyOneReservation(t *testing.T) {
 	}
 	if activeReservations != 1 {
 		t.Fatalf("active reservations=%d, want 1", activeReservations)
+	}
+	wms := NewWMSRepository(db)
+	if err := wms.UpdateBinCapacity(ctx, binCode, "capacity-test", 1000, 0, true); !errors.Is(err, ErrInvalidBinCapacity) {
+		t.Fatalf("verification without a weight limit: %v", err)
+	}
+	if err := wms.UpdateBinCapacity(ctx, binCode, "capacity-test", 1000, 499, true); !errors.Is(err, ErrBinCapacityBelowUsage) {
+		t.Fatalf("weight limit below active reservation: %v", err)
 	}
 }

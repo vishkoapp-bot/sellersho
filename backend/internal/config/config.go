@@ -48,6 +48,9 @@ type Config struct {
 	// as a decryption fallback during a key rotation window.
 	TapinTokenKey         string
 	TapinPreviousTokenKey string
+	// Optional server-managed Authorization and shop ID for the Post catalogue.
+	TapinPlatformToken  string
+	TapinPlatformShopID string
 	// TapinTokenKeyExplicit records whether TAPIN_TOKEN_KEY was set
 	// explicitly via env (SEC-01 fix, critic F-11): in an
 	// explicitly-dev environment an unset key becomes an ephemeral
@@ -64,6 +67,11 @@ type Config struct {
 	DBPoolMaxIdle     int
 	DBPoolMaxLifetime time.Duration
 	DBPoolMaxIdleTime time.Duration
+	// RequestAPIConcurrent bounds ordinary application handlers.  It is
+	// separate from the database pool: a short burst should be absorbed at
+	// the HTTP boundary without turning healthy requests into immediate 503s.
+	RequestAPIConcurrent    int
+	RequestUploadConcurrent int
 }
 
 // Retired development defaults (SEC-01, gates G-01/G-03).
@@ -121,6 +129,20 @@ func LoadConfig() (*Config, error) {
 	}
 	if poolMaxIdle < 0 || poolMaxIdle > poolMaxOpen {
 		return nil, fmt.Errorf("DB_POOL_MAX_IDLE must be in 0..DB_POOL_MAX_OPEN (got %d, max open %d)", poolMaxIdle, poolMaxOpen)
+	}
+	requestAPIConcurrent, err := poolInt("REQUEST_API_CONCURRENT", 64)
+	if err != nil {
+		return nil, err
+	}
+	requestUploadConcurrent, err := poolInt("REQUEST_UPLOAD_CONCURRENT", 4)
+	if err != nil {
+		return nil, err
+	}
+	if requestAPIConcurrent < 1 || requestAPIConcurrent > 512 {
+		return nil, fmt.Errorf("REQUEST_API_CONCURRENT must be in 1..512 (got %d)", requestAPIConcurrent)
+	}
+	if requestUploadConcurrent < 1 || requestUploadConcurrent > 32 {
+		return nil, fmt.Errorf("REQUEST_UPLOAD_CONCURRENT must be in 1..32 (got %d)", requestUploadConcurrent)
 	}
 	// SEC-01: APP_ENV has NO default. An unset (or blank) APP_ENV is
 	// production behaviour — fail-closed. Development defaults apply
@@ -326,15 +348,19 @@ func LoadConfig() (*Config, error) {
 		UploadDir:                     uploadDir,
 		AllowedOrigins:                allowedOrigins,
 		IPPanelEnabled:                ippanelEnabled, IPPanelBaseURL: ippanelBaseURL, IPPanelAPIKey: ippanelKey, IPPanelSender: ippanelSender, IPPanelPatternCode: ippanelPattern,
-		PSPTerminalID:         pspTerminalID,
-		PSPAPIKey:             pspAPIKey,
-		TapinTokenKey:         tapinTokenKey,
-		TapinPreviousTokenKey: tapinPreviousTokenKey,
-		TapinTokenKeyExplicit: tapinTokenKeyExplicit,
-		DBPoolMaxOpen:         poolMaxOpen,
-		DBPoolMaxIdle:         poolMaxIdle,
-		DBPoolMaxLifetime:     poolMaxLifetime,
-		DBPoolMaxIdleTime:     poolMaxIdleTime,
+		PSPTerminalID:           pspTerminalID,
+		PSPAPIKey:               pspAPIKey,
+		TapinTokenKey:           tapinTokenKey,
+		TapinPreviousTokenKey:   tapinPreviousTokenKey,
+		TapinPlatformToken:      strings.TrimSpace(os.Getenv("TAPIN_PLATFORM_TOKEN")),
+		TapinPlatformShopID:     strings.TrimSpace(os.Getenv("TAPIN_PLATFORM_SHOP_ID")),
+		TapinTokenKeyExplicit:   tapinTokenKeyExplicit,
+		DBPoolMaxOpen:           poolMaxOpen,
+		DBPoolMaxIdle:           poolMaxIdle,
+		DBPoolMaxLifetime:       poolMaxLifetime,
+		DBPoolMaxIdleTime:       poolMaxIdleTime,
+		RequestAPIConcurrent:    requestAPIConcurrent,
+		RequestUploadConcurrent: requestUploadConcurrent,
 	}, nil
 }
 

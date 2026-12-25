@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import type { Product, Store } from '../../../types';
 import { toPersianDigits } from '../../../utils/formatters';
 import { FallbackImage } from '../../common/FallbackImage';
-import { followStoreSection } from '../../../utils/followStoreLink';
-import { customText, heroSlidesOf, orderedEnabledSections, templateCustom, type TemplateConfig } from './templateTypes';
+import { StorefrontLink, StorefrontLinkContext } from '../StorefrontLinks';
+import { publicStoreText, slideInterval, storeDisplayName } from './templateContent';
+import { customText, heroSlidesOf, templateCustom, type TemplateConfig } from './templateTypes';
 
 export function StorefrontHero({ store, config, products, aside }: {
   store: Store;
@@ -13,14 +14,15 @@ export function StorefrontHero({ store, config, products, aside }: {
   aside?: ReactNode;
 }) {
   const custom = templateCustom(config);
-  const sections = orderedEnabledSections(config);
   const slides = heroSlidesOf(config);
+  const previewSlide = useContext(StorefrontLinkContext)?.previewSlide;
   const [index, setIndex] = useState(0);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [stopped, setStopped] = useState(false);
   const [reduced, setReduced] = useState(false);
   const count = slides.length;
+  useEffect(() => { setIndex(previewSlide?.index ?? 0); }, [count, previewSlide]);
   const active = count > 0 ? index % count : 0;
   const slide = slides[active];
   useEffect(() => {
@@ -32,27 +34,25 @@ export function StorefrontHero({ store, config, products, aside }: {
   }, []);
   useEffect(() => {
     if (!custom.heroAutoplay || count < 2 || reduced || stopped || hovered || focused) return;
-    const timer = window.setInterval(() => setIndex(i => (i + 1) % count), 6000);
+    const timer = window.setInterval(() => setIndex(i => (i + 1) % count), slideInterval(custom.heroIntervalSeconds) * 1000);
     return () => window.clearInterval(timer);
-  }, [count, custom.heroAutoplay, focused, hovered, reduced, stopped]);
+  }, [count, custom.heroAutoplay, custom.heroIntervalSeconds, focused, hovered, reduced, stopped, previewSlide]);
 
-  const title = slide?.title || customText(config, 'heroTitle', store.name);
-  const subtitle = slide?.subtitle || custom.heroSubtitle || custom.heroFallbackSubtitle || store.shortDescription || store.tagline || store.description;
-  const catalogEnabled = sections.includes('products') || sections.includes('allProducts');
-  const href = slide?.link || custom.heroCtaLink || (catalogEnabled ? '#products' : '');
+  const title = slide?.title || customText(config, 'heroTitle', storeDisplayName(store));
+  const subtitle = slide?.subtitle || custom.heroSubtitle || publicStoreText(store.tagline);
   const image = slide?.image || custom.heroImage;
   const samples = image ? [] : [...new Set(products.map(product => product.image || product.images?.[0]).filter(Boolean))].slice(0, 3);
   const media = image ? [image] : samples;
   return (
-    <section className="showcase-hero" data-testid="store-hero-slider" data-media={media.length > 0} data-custom-image={Boolean(image)}
+    <section id="hero" className="showcase-hero" data-testid="store-hero-slider" data-media={media.length > 0} data-custom-image={Boolean(image)}
       onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
       onFocusCapture={() => setFocused(true)} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
       aria-label={count > 1 ? 'بنرهای فروشگاه' : undefined}>
       <div className="showcase-hero-copy">
-        <h1>{title}</h1>
+        <h1><StorefrontLink to={!image ? slide?.link : undefined}>{title}</StorefrontLink></h1>
         {subtitle && <p>{subtitle}</p>}
         <div className="showcase-hero-actions">
-          {href && <a href={href} className="showcase-hero-cta" onClick={href.startsWith('#') ? followStoreSection : undefined}>{custom.heroCtaText || 'مشاهده کالاها'}<ArrowLeft size={19} aria-hidden="true" /></a>}
+          <StorefrontLink to={custom.heroCtaLink} className="showcase-hero-cta" inactive="hide">{custom.heroCtaText || 'مشاهده کالاها'}<ArrowLeft size={19} aria-hidden="true" /></StorefrontLink>
         </div>
         {count > 1 && <div className="showcase-hero-controls">
           <button type="button" aria-label="اسلاید قبلی" onClick={() => setIndex((active - 1 + count) % count)}><ChevronRight size={18} aria-hidden="true" /></button>
@@ -63,9 +63,11 @@ export function StorefrontHero({ store, config, products, aside }: {
           </button>}
         </div>}
       </div>
-      {media.length > 0 && <div className="showcase-hero-media" data-count={media.length} aria-hidden="true">
-        {media.map((src, position) => <FallbackImage key={src} srcs={[src]} alt="" width={720} height={540}
-          fetchPriority={position === 0 ? 'high' : 'auto'} loading={position === 0 ? 'eager' : 'lazy'} fallback={null} />)}
+      {media.length > 0 && <div className="showcase-hero-media" data-count={media.length}>
+        <StorefrontLink to={image ? slide?.link : undefined} label={title} className="block min-h-0 min-w-0">
+          {media.map((src, position) => <FallbackImage key={src} srcs={[src]} alt="" width={720} height={540}
+            fetchPriority={position === 0 ? 'high' : 'auto'} loading={position === 0 ? 'eager' : 'lazy'} fallback={null} />)}
+        </StorefrontLink>
       </div>}
       {aside}
     </section>

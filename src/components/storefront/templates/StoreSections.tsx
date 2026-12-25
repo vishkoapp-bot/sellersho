@@ -9,9 +9,12 @@ import {
   customText,
   customCount,
 } from './templateTypes';
-import type { TemplateConfig, TemplateCustom } from './templateTypes';
+import type { TemplateConfig, TemplateCategoryOverride } from './templateTypes';
 import { toPersianDigits } from '../../../utils/formatters';
-import { apiRequest } from '../../../services/apiClient';
+import { automaticStoreAbout, publicStoreText, storeDisplayName } from './templateContent';
+import { StorefrontLink, StorefrontLinkContext } from '../StorefrontLinks';
+import { StoreTrustBadges } from '../StoreTrustBadges';
+import { VerifiedStoreReviews } from '../VerifiedStoreReviews';
 import { useStore } from '../../../context/StoreContext';
 import { followStoreLink } from '../../../utils/followStoreLink';
 
@@ -36,14 +39,6 @@ export const SectionTitle: React.FC<{ children: React.ReactNode; accentColor?: s
   </div>
 );
 
-// Seller-configured links open in a new tab ONLY when they point
-// at an external http(s) URL; internal links (#products, paths)
-// stay in the same tab. Same test as FashionTemplate's
-// externalLinkProps (duplicated here: FashionTemplate imports
-// from this module, so importing its helper back would cycle).
-const externalLinkProps = (link: string): { target?: string; rel?: string } =>
-  /^https?:\/\//i.test((link || '').trim()) ? { target: '_blank', rel: 'noreferrer' } : {};
-
 // --- Category helpers ----------------------------------------------
 export interface CategoryGroup {
   slug: string;
@@ -57,7 +52,7 @@ export interface CategoryGroup {
 export function groupProductsByCategory(
   products: Product[],
   categories: Category[] | undefined,
-  overrides?: { slug: string; label?: string; name?: string; count?: number; image?: string }[],
+  overrides?: TemplateCategoryOverride[],
 ): CategoryGroup[] {
   const bySlug = new Map<string, Product[]>();
   products.forEach((p) => {
@@ -76,7 +71,7 @@ export function groupProductsByCategory(
       title: override?.label || override?.name || cat?.title || slug,
       image: override?.image || cat?.image || '',
       gradient: cat?.gradient || 'from-slate-50 to-blue-50',
-      count: override?.count ?? list.length,
+      count: list.length,
       products: list,
     });
   });
@@ -142,7 +137,7 @@ export const CategoryRail: React.FC<{
   const rails = groups.slice(0, maxRails);
   const title = customText(config, 'categoriesTitle', 'دسته‌بندی‌ها'); // live Digikala + Electronic render default
   return (
-    <section data-testid="store-category-rail" aria-label="دسته‌بندی‌ها" className="space-y-5">
+    <section id="categoryRail" data-testid="store-category-rail" aria-label="دسته‌بندی‌ها" className="space-y-5">
       <SectionTitle accentColor={accentColor}>{title}</SectionTitle>
       {rails.map((group) => (
         <div key={group.slug} className="group space-y-3">
@@ -207,7 +202,7 @@ export const BannerRow: React.FC<{ config: TemplateConfig }> = ({ config }) => {
   const banners = bannersOf(config);
   if (!sectionEnabled(config, 'banners') || banners.length === 0) return null;
   return (
-    <section data-testid="store-banners" className="grid grid-cols-2 gap-3">
+    <section id="banners" data-testid="store-banners" className="grid grid-cols-2 gap-3">
       {banners.map((b, i) => {
         const tile = (
           <div className="group relative overflow-hidden rounded-3xl shadow-sm ring-1 ring-slate-900/5">
@@ -221,13 +216,7 @@ export const BannerRow: React.FC<{ config: TemplateConfig }> = ({ config }) => {
         );
         return (
           <div key={`${b.image}-${i}`}>
-            {b.link ? (
-              <a href={b.link} {...externalLinkProps(b.link)} className="block">
-                {tile}
-              </a>
-            ) : (
-              tile
-            )}
+            <StorefrontLink to={b.link} label={b.title || 'مشاهدهٔ بنر'} className="block">{tile}</StorefrontLink>
           </div>
         );
       })}
@@ -252,7 +241,7 @@ export const DealsSection: React.FC<{
   if (deals.length === 0) return null;
   const title = customText(config, 'dealsTitle', 'پیشنهاد شگفت‌انگیز'); // live Digikala + Electronic render default
   return (
-    <section data-testid="store-deals" className="space-y-4">
+    <section id="deals" data-testid="store-deals" className="space-y-4">
       <SectionTitle accentColor={accentColor}>{title}</SectionTitle>
       <TemplateProductGrid products={deals} columnsClass="grid-cols-2 lg:grid-cols-4" />
     </section>
@@ -288,10 +277,10 @@ export const TimedDealsSection: React.FC<{
     return () => clearInterval(timer);
   }, [endsAt]);
   if (!sectionEnabled(config, 'timedDeals') || !widget) return null;
-  const items = widgetProducts.filter((p) => (widget.productIds || []).includes(p.id)).map(withCampaignCompareAt);
+  const items = widgetProducts.filter((p) => Array.isArray(widget.productIds) && widget.productIds.includes(p.id)).map(withCampaignCompareAt);
   if (items.length === 0) return null;
   // An expired timed offer hides itself (live countdown behaviour).
-  if (!Number.isNaN(endsAt) && endsAt <= now) return null;
+  if (widget.endsAt && (!Number.isFinite(endsAt) || endsAt <= now)) return null;
   let countdown: string | null = null;
   if (!Number.isNaN(endsAt)) {
     const total = Math.max(0, Math.floor((endsAt - now) / 1000));
@@ -301,9 +290,9 @@ export const TimedDealsSection: React.FC<{
     countdown = `${toPersianDigits(String(h).padStart(2, '0'))}:${toPersianDigits(String(m).padStart(2, '0'))}:${toPersianDigits(String(s).padStart(2, '0'))}`;
   }
   return (
-    <section data-testid="store-timed-deals" className="space-y-4 rounded-3xl border border-slate-200/60 bg-gradient-to-b from-slate-50 to-white p-4 shadow-sm">
+    <section id="timedDeals" data-testid="store-timed-deals" className="space-y-4 rounded-3xl border border-slate-200/60 bg-gradient-to-b from-slate-50 to-white p-4 shadow-sm">
       <div className="flex items-center justify-between">
-        <SectionTitle accentColor={accentColor}>{widget.title || 'پیشنهاد زمان‌دار'}</SectionTitle>
+        <SectionTitle accentColor={accentColor}>{publicStoreText(widget.title) || 'پیشنهاد زمان‌دار'}</SectionTitle>
         {countdown ? (
           <span className="rounded-full bg-slate-900 px-2.5 py-1 text-[11px] font-black text-white shadow-sm" dir="ltr">
             {countdown}
@@ -359,7 +348,7 @@ export const FeaturedSection: React.FC<{
   if (featured.length === 0) return null;
   const title = customText(config, 'featuredTitle', 'کالاهای منتخب');
   return (
-    <section data-testid="store-featured" className="space-y-4">
+    <section id="featured" data-testid="store-featured" className="space-y-4">
       <SectionTitle accentColor={accentColor}>{title}</SectionTitle>
       <TemplateProductGrid products={featured} columnsClass="grid-cols-2 lg:grid-cols-4" />
     </section>
@@ -378,7 +367,7 @@ export const BestsellersSection: React.FC<{
   if (best.length === 0 || best.every((p) => (p.salesCount || 0) <= 0)) return null;
   const title = customText(config, 'bestSellersTitle', 'پرفروش‌ترین‌ها');
   return (
-    <section data-testid="store-bestsellers" className="space-y-4">
+    <section id="bestsellers" data-testid="store-bestsellers" className="space-y-4">
       <SectionTitle accentColor={accentColor}>{title}</SectionTitle>
       <div className="flex gap-3 overflow-x-auto pb-1.5 no-scrollbar">
         {best.map((p) => (
@@ -392,37 +381,9 @@ export const BestsellersSection: React.FC<{
 };
 
 
-// --- FIX 14: missing Modern sections (live Modern order) ---------------
-export const TrustStripSection: React.FC<{
-  config: TemplateConfig;
-  accentColor: string;
-}> = ({ config, accentColor }) => {
-  // ONLY the seller's own configured trust items render here. The
-  // platform-wide siteContent trust features used to be the fallback,
-  // which put platform marketing copy (naming the central warehouse)
-  // on the store's own surface as if it were the store's promise -
-  // removed: no seller items -> the section renders nothing.
-  const configItems = (templateCustom(config).trustItems || []).filter(
-    (t) => t && typeof t.title === 'string' && t.title.trim() !== '',
-  );
-  const items: { title: string; subtitle: string }[] = configItems
-    .slice(0, 4)
-    .map((t) => ({ title: t.title, subtitle: t.subtitle || '' }));
-  if (!sectionEnabled(config, 'trustStrip') || items.length === 0) return null;
-  return (
-    <section data-testid="store-trust-strip" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      {items.map((f) => (
-        <div key={f.title} className="rounded-3xl border border-slate-200/60 bg-white p-4 shadow-sm">
-          <span className="mb-2.5 flex h-9 w-9 items-center justify-center rounded-xl text-sm font-black text-white shadow-sm" style={{ backgroundColor: accentColor }}>
-            {f.title.slice(0, 1)}
-          </span>
-          <p className="text-[13px] font-black text-slate-900">{f.title}</p>
-          {f.subtitle ? <p className="text-[11px] text-slate-500 leading-6 mt-0.5">{f.subtitle}</p> : null}
-        </div>
-      ))}
-    </section>
-  );
-};
+export function TrustStripSection({ store, config }: { store: Store; config: TemplateConfig }) {
+  return sectionEnabled(config, 'trustStrip') ? <StoreTrustBadges storeId={store.id} /> : null;
+}
 
 export const DiscountedSection: React.FC<{
   products: Product[];
@@ -433,34 +394,24 @@ export const DiscountedSection: React.FC<{
   const items = discountedProducts(products).slice(0, customCount(config, 'discountedCount', 10));
   if (items.length === 0) return null;
   return (
-    <section data-testid="store-discounted" className="space-y-4">
+    <section id="discounted" data-testid="store-discounted" className="space-y-4">
       <SectionTitle accentColor={accentColor}>{customText(config, 'discountedTitle', 'کالاهای تخفیف‌دار')}</SectionTitle>
       <TemplateProductGrid products={items} columnsClass="grid-cols-2 lg:grid-cols-4" />
     </section>
   );
 };
 
-export const AboutSection: React.FC<{
-  store: Store;
-  config: TemplateConfig;
-  accentColor: string;
-}> = ({ store, config, accentColor }) => {
+export function AboutSection({ store, products, categories, config, accentColor }: {
+  store: Store; products: Product[]; categories?: Category[]; config: TemplateConfig; accentColor: string;
+}) {
   if (!sectionEnabled(config, 'about')) return null;
-  const custom = templateCustom(config);
-  const customAbout = (custom.aboutText || '').trim();
-  const text = customAbout || (store.description || store.shortDescription || store.tagline || '').trim();
-  if (!text) return null;
-  // aboutImage is read defensively: the key is part of the editable
-  // content contract and may land in TemplateCustom separately.
-  const aboutImage = ((custom as TemplateCustom & { aboutImage?: string }).aboutImage || '').trim();
   return (
     <section id="about" data-testid="store-about" className="space-y-3">
-      <SectionTitle accentColor={accentColor}>{customText(config, 'aboutTitle', 'درباره فروشگاه')}</SectionTitle>
-      {aboutImage ? <img src={aboutImage} alt="" className="h-48 w-full rounded-3xl object-cover shadow-sm lg:h-56" loading="lazy" /> : null}
-      <p className="text-[13px] leading-7 text-slate-500">{text}</p>
+      <SectionTitle accentColor={accentColor}>درباره {storeDisplayName(store)}</SectionTitle>
+      <p className="text-sm leading-8 text-slate-600">{automaticStoreAbout(store, products, categories)}</p>
     </section>
   );
-};
+}
 
 export const TopRatedSection: React.FC<{
   products: Product[];
@@ -474,7 +425,7 @@ export const TopRatedSection: React.FC<{
     .slice(0, customCount(config, 'topRatedCount', 10));
   if (items.length === 0) return null;
   return (
-    <section data-testid="store-top-rated" className="space-y-4">
+    <section id="topRated" data-testid="store-top-rated" className="space-y-4">
       <SectionTitle accentColor={accentColor}>{customText(config, 'topRatedTitle', 'پرامتیازترین‌ها')}</SectionTitle>
       <TemplateProductGrid products={items} columnsClass="grid-cols-2 lg:grid-cols-4" />
     </section>
@@ -495,12 +446,12 @@ export const CampaignSection: React.FC<{
   // Mirror TimedDealsSection's expiry rule: once the widget window
   // has ended, the campaign showcase hides itself instead of
   // presenting the widget products under the widget title forever.
-  if (!Number.isNaN(endsAt) && endsAt <= Date.now()) return null;
-  const items = widgetProducts.filter((p) => (widget.productIds || []).includes(p.id)).map(withCampaignCompareAt);
+  if (widget.endsAt && (!Number.isFinite(endsAt) || endsAt <= Date.now())) return null;
+  const items = widgetProducts.filter((p) => Array.isArray(widget.productIds) && widget.productIds.includes(p.id)).map(withCampaignCompareAt);
   if (items.length === 0) return null;
   return (
-    <section data-testid="store-campaign" className="space-y-4">
-      <SectionTitle accentColor={accentColor}>{widget.title || 'پیشنهاد ویژه'}</SectionTitle>
+    <section id="campaign" data-testid="store-campaign" className="space-y-4">
+      <SectionTitle accentColor={accentColor}>{publicStoreText(widget.title) || 'پیشنهاد ویژه'}</SectionTitle>
       <TemplateProductGrid products={items} columnsClass="grid-cols-2 lg:grid-cols-4" />
     </section>
   );
@@ -510,32 +461,10 @@ export const FaqSection: React.FC<{
   config: TemplateConfig;
   accentColor: string;
 }> = ({ config, accentColor }) => {
-  // Seller-configured FAQ items win: when the template config carries
-  // its own faqItems, the platform-wide /static-pages fetch is skipped.
-  const configItems = (templateCustom(config).faqItems || []).filter(
-    (f) => f && typeof f.q === 'string' && f.q.trim() !== '' && typeof f.a === 'string' && f.a.trim() !== '',
-  );
-  const [faqs, setFaqs] = useState<{ q: string; a: string }[]>([]);
-  useEffect(() => {
-    if (configItems.length > 0) return undefined;
-    let on = true;
-    apiRequest<{ pages: { key: string; content: string }[] }>('/static-pages')
-      .then((res) => {
-        if (!on) return;
-        const page = (res.pages || []).find((p) => p.key === 'faq');
-        if (!page) return;
-        try {
-          const parsed = JSON.parse(page.content);
-          if (Array.isArray(parsed)) setFaqs(parsed.filter((x) => x && x.q && x.a));
-        } catch { /* non-JSON faq content renders nothing */ }
-      })
-      .catch(() => {});
-    return () => { on = false; };
-  }, [config]);
-  const items = configItems.length > 0 ? configItems : faqs;
+  const items = useContext(StorefrontLinkContext)?.faqItems ?? [];
   if (!sectionEnabled(config, 'faq') || items.length === 0) return null;
   return (
-    <section data-testid="store-faq" className="space-y-3">
+    <section id="faq" data-testid="store-faq" className="space-y-3">
       <SectionTitle accentColor={accentColor}>پرسش‌های متداول</SectionTitle>
       {items.map((f) => (
         <div key={f.q} className="rounded-3xl border border-slate-200/60 bg-white p-4 shadow-sm">
@@ -546,38 +475,10 @@ export const FaqSection: React.FC<{
     </section>
   );
 };
-// --- Testimonials (seller-configured customer quotes) ---------------
-export const TestimonialsSection: React.FC<{
-  config: TemplateConfig;
-  accentColor: string;
-}> = ({ config, accentColor }) => {
-  if (!sectionEnabled(config, 'testimonials')) return null;
-  const items = (templateCustom(config).testimonials || []).filter(
-    (t) => t && typeof t.text === 'string' && t.text.trim() !== '',
-  );
-  if (items.length === 0) return null;
-  return (
-    <section data-testid="store-testimonials" className="space-y-4">
-      <SectionTitle accentColor={accentColor}>نظرات مشتریان</SectionTitle>
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-        {items.map((t, i) => (
-          <figure key={`${t.name || ''}-${i}`} className="rounded-3xl border border-slate-200/60 bg-white p-5 shadow-sm">
-            <span className="text-4xl font-black leading-none" style={{ color: accentColor }}>“</span>
-            <blockquote className="mt-2 text-[13px] leading-7 text-slate-600">{t.text}</blockquote>
-            {t.name ? (
-              <figcaption className="mt-3 flex items-center gap-2">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-black text-white" style={{ backgroundColor: accentColor }}>
-                  {t.name.slice(0, 1)}
-                </span>
-                <span className="text-xs font-bold text-slate-900">{t.name}</span>
-              </figcaption>
-            ) : null}
-          </figure>
-        ))}
-      </div>
-    </section>
-  );
-};
+export function TestimonialsSection({ store, config, accentColor }: { store: Store; config: TemplateConfig; accentColor: string }) {
+  const preview = useContext(StorefrontLinkContext)?.preview;
+  return sectionEnabled(config, 'testimonials') ? <VerifiedStoreReviews storeId={store.id} accentColor={accentColor} preview={preview} /> : null;
+}
 
 // --- Lookbook (wide collection banner with overlaid title) ----------
 export const LookbookSection: React.FC<{
@@ -609,14 +510,8 @@ export const LookbookSection: React.FC<{
     </div>
   );
   return (
-    <section data-testid="store-lookbook">
-      {link ? (
-        <a href={link} {...externalLinkProps(link)} className="block">
-          {body}
-        </a>
-      ) : (
-        body
-      )}
+    <section id="lookbook" data-testid="store-lookbook">
+      <StorefrontLink to={link} label={title || 'مشاهدهٔ مجموعه'} className="block">{body}</StorefrontLink>
     </section>
   );
 };

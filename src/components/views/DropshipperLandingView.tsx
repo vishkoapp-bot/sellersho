@@ -1,113 +1,146 @@
+import { useEffect, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { useStoreManager } from '../../context/StoreContext';
+import { useFinance } from '../../context/FinanceContext';
+import { formatPrice, toPersianDigits } from '../../utils/formatters';
+import { useVerifiedCapabilities } from '../common/WorkspaceMenu';
+import { useAuth } from '../../context/AuthContext';
 import { markedUpPrice } from '../../utils/money';
-import React from 'react';
-import { ArrowRight, ArrowLeft, Store, CheckCircle2, ChevronDown } from 'lucide-react';
-import { useStore } from '../../context/StoreContext';
+import { partnerLink } from '../../utils/partnerLinks';
+import { CampaignHeader, CampaignHeadline, CampaignSteps, PartnerQuestions, dropshipperFAQ, profitFAQ, shippingFAQ, panelFAQ } from './PartnerCampaignFrame';
+import { SellerJourney } from './SellerJourney';
+import { usePartnerOffers } from './usePartnerOffers';
 
-const steps = [
-  ['فروشگاه خود را بسازید', 'با شمارهٔ موبایل ثبت‌نام کنید و نام و نشانی فروشگاه خود را انتخاب کنید.'],
-  ['محصولات را انتخاب کنید', 'از کاتالوگ مرکزی محصول انتخاب کنید و سود فروش خود را در محدودهٔ مجاز تنظیم کنید.'],
-  ['فروش را آغاز کنید', 'لینک فروشگاه را منتشر کنید. تأمین و ارسال سفارش طبق روش محصول انجام می‌شود.'],
-];
-const tools = ['کاتالوگ مشترک تأمین‌کنندگان', 'فروشگاه با نشانی اختصاصی', 'مدیریت سفارش‌ها و گزارش فروش', 'تنظیم سود و مشاهدهٔ درآمد'];
 const faqs = [
-  ['آیا باید کالا را از قبل بخرم؟', 'در مدل دراپ‌شیپینگ نیازی به خرید موجودی اولیه نیست. هزینهٔ پلن و سایر خدمات را هنگام انتخاب بررسی کنید.'],
-  ['چه کسی سفارش را ارسال می‌کند؟', 'بر اساس روش تأمین محصول، سفارش از انبار تأمین‌کننده یا انبار مرکزی ارسال می‌شود.'],
-  ['سود چه زمانی قابل برداشت است؟', 'پس از تأیید تحویل و پایان دورهٔ نگهداری وجه، مطابق قواعد مالی پلتفرم. وضعیت درآمد در پنل قابل مشاهده است.'],
-  ['آیا درآمد تضمین شده است؟', 'فروش به انتخاب محصول، بازاریابی، قیمت‌گذاری و تجربهٔ مشتری بستگی دارد.'],
+  dropshipperFAQ,
+  ['بدون سرمایه هم می‌توانم شروع کنم؟', 'ساخت فروشگاه با طرح پایه رایگان است و به خرید عمده یا اجارهٔ انبار نیاز نداری. برای تبلیغات یا امکانات بیشتر، هزینه‌ها را پیش از انتخاب بررسی کن.'],
+  ['اولین مشتری را از کجا پیدا کنم؟', 'از کالایی شروع کن که خوب می‌شناسی. کاربردش را با عکس و توضیح کوتاه نشان بده و لینک همان کالا را برای مخاطبانت بفرست.'],
+  profitFAQ,
+  shippingFAQ,
+  ['کی می‌توانم سودم را برداشت کنم؟', 'بعد از تأیید تحویل سفارش و پایان دورهٔ نگهداری وجه، مبلغ قابل برداشت را در کیف پول پنل می‌بینی.'],
+  ['آیا درآمد تضمین شده است؟', 'درآمد به انتخاب کالا، قیمت‌گذاری و جذب مشتری بستگی دارد. ساخت فروشگاه به‌تنهایی فروش را تضمین نمی‌کند.'],
+  panelFAQ,
 ];
-const panel = 'rounded-[var(--shop-radius-lg)] border border-[var(--shop-line)] bg-white p-4 sm:p-6';
-
 export const openSellerOnboarding = (setIsSellerModalOpen: (open: boolean) => void) => {
   setIsSellerModalOpen(true);
 };
 
-export const DropshipperLandingView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
-  const { setIsSellerModalOpen, platformSettings, formatPrice, toPersianDigits } = useStore();
-  const start = () => openSellerOnboarding(setIsSellerModalOpen);
-  const price = markedUpPrice(1200000, platformSettings.platformPct ?? 0);
-  const profit = 200000;
-  const example = [['قیمت خرید شما', price], ['سود شما', profit], ['قیمت فروش به مشتری', price + profit]] as const;
-  const referralProgram = platformSettings.referralProgram;
 
-  return (
-    <main id="main-content" dir="rtl" tabIndex={-1} className="central-wrap flex-1 space-y-6 py-6 lg:space-y-8 lg:py-10">
-      <button type="button" onClick={onBack} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-[var(--shop-forest)] hover:bg-[var(--shop-soft)]">
-        <ArrowRight size={17} aria-hidden="true" /> بازگشت به فروشگاه
-      </button>
-      <section className="grid items-center gap-6 rounded-[var(--shop-radius-lg)] bg-[var(--shop-forest)] p-6 text-white sm:p-9 md:grid-cols-[1fr_auto] lg:p-12" aria-labelledby="seller-heading">
-        <div>
-          <h1 id="seller-heading" className="text-3xl leading-tight font-black sm:text-5xl">فروشگاه خودتان، بدون خرید موجودی اولیه</h1>
-          <p className="mt-4 max-w-xl text-sm leading-7 text-[#e2ebe4] sm:text-base">محصولات تأمین‌کنندگان را در ویترین اختصاصی خود عرضه کنید. کاتالوگ، سفارش‌ها و درآمد فروشگاه در پنل فروشنده در دسترس‌اند.</p>
-          <button type="button" onClick={start} className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-xl bg-[var(--shop-gold)] px-5 text-sm font-extrabold text-[var(--shop-ink)] hover:bg-[#f8d88e]">
-            ساخت فروشگاه <ArrowLeft size={18} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="hidden size-28 place-items-center rounded-3xl border border-white/25 bg-white/10 text-[var(--shop-gold)] md:grid" aria-hidden="true"><Store size={52} strokeWidth={1.4} /></div>
-      </section>
+export function DropshipperLandingView({ onBack }: { onBack: () => void }) {
+  const { isSellerModalOpen, setIsSellerModalOpen, setActiveView } = useStoreManager();
+  const { platformSettings } = useFinance();
+  const { isSessionReady } = useAuth();
+  const roles = useVerifiedCapabilities();
+  const member = roles?.includes('seller');
+  const start = () => member ? setActiveView('seller_dashboard') : openSellerOnboarding(setIsSellerModalOpen);
+  const { offer, retry } = usePartnerOffers(isSellerModalOpen);
 
-      <section className={panel}>
-        <h2 className="mb-4 text-lg font-black">مراحل شروع فروش</h2>
-        <ol className="grid gap-3 md:grid-cols-3">
-          {steps.map(([title, copy], index) => (
-            <li key={title} className="flex gap-3 rounded-[var(--shop-radius)] bg-[var(--shop-soft)] p-4">
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white text-sm font-black text-[var(--shop-forest)]" aria-hidden="true">{toPersianDigits(index + 1)}</span>
-              <div><h3 className="text-sm font-bold">{title}</h3><p className="mt-1 text-sm leading-6 text-[var(--shop-muted)]">{copy}</p></div>
-            </li>
-          ))}
-        </ol>
-      </section>
+  // A shared fragment can arrive before this lazy view mounts. Don't jump again on offer refresh.
+  useEffect(() => {
+    if (window.location.hash !== '#plans') return;
+    const frame = window.requestAnimationFrame(() => {
+      if (window.location.hash !== '#plans') return;
+      const section = document.getElementById('plans');
+      section?.focus({ preventScroll: true });
+      section?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className={panel}>
-          <h2 className="mb-4 text-lg font-black">امکانات فروشندگان</h2>
-          <ul className="grid gap-3">
-            {tools.map(tool => <li key={tool} className="flex items-center gap-2 text-sm leading-6"><CheckCircle2 size={17} className="shrink-0 text-[var(--shop-forest)]" aria-hidden="true" />{tool}</li>)}
-          </ul>
-        </section>
-        <section className={panel}>
-          <h2 className="text-lg font-black">سود یک سفارش چگونه محاسبه می‌شود؟</h2>
-          <p className="mt-2 text-sm leading-6 text-[var(--shop-muted)]">این ارقام نمونه‌اند. سود واقعی به قیمت و شرایط سفارش بستگی دارد.</p>
-          <dl className="mt-4 divide-y divide-[var(--shop-line)] text-sm">
-            {example.map(([label, value]) => <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2.5"><dt>{label}</dt><dd className="font-bold tabular-nums">{formatPrice(value)} تومان</dd></div>)}
-          </dl>
-        </section>
-      </div>
+  // Consume the campaign entry once. Back, close and OTP revalidation must not reopen the wizard.
+  useEffect(() => {
+    if (!isSessionReady || window.location.hash !== '#start') return;
+    history.replaceState(history.state, '', location.pathname + location.search);
+    if (member) setActiveView('seller_dashboard');
+    else openSellerOnboarding(setIsSellerModalOpen);
+  }, [isSessionReady, member, setActiveView, setIsSellerModalOpen]);
 
-      <section className={panel}>
-        <h2 className="text-lg font-black">پلن‌های فروشگاه</h2>
-        <p className="my-3 text-sm leading-6 text-[var(--shop-muted)]">سقف کاتالوگ آزمایشی {toPersianDigits(platformSettings.subscriptionPlanLimits.trial)} محصول است. امکانات هر پلن را پیش از انتخاب بررسی کنید.</p>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {platformSettings.subscriptionPlans.map(plan => (
-            <div key={plan.id} className="rounded-[var(--shop-radius)] border border-[var(--shop-line)] bg-[var(--shop-bg)] p-4">
-              <h3 className="flex flex-wrap justify-between gap-2 text-sm font-extrabold">
-                <span>{plan.name}</span>
-                <span className="text-[var(--shop-forest)]">{plan.price === 0 ? 'رایگان' : `${formatPrice(plan.price)} تومان`}</span>
-              </h3>
-              <p className="mt-2 text-sm leading-7 text-[var(--shop-muted)]">{plan.durationLabel} · {plan.productLimit === 9999 ? 'محصولات نامحدود' : `${toPersianDigits(plan.productLimit)} محصول`} · {toPersianDigits(plan.allowedCustomDomains)} دامنهٔ اختصاصی · {plan.maxStores > 1 ? `تا ${toPersianDigits(plan.maxStores)} فروشگاه` : 'یک فروشگاه'}</p>
+  const [percent, setPercent] = useState(20);
+  const min = Math.max(0, platformSettings.minProfitMargin ?? 5);
+  const max = Math.max(min, platformSettings.maxProfitMargin ?? 35);
+  const margin = Math.min(max, Math.max(min, percent));
+  const price = 1000000;
+  const retail = markedUpPrice(price, margin);
+
+  return <div dir="rtl" className="partner-campaign">
+    <CampaignHeader role="seller" roles={roles} onBack={onBack} />
+    <main id="main-content" tabIndex={-1}>
+      <section className="partner-cover">
+        <div className="partner-wrap partner-hero partner-hero--role">
+          <div className="partner-copy seller-intro">
+            <CampaignHeadline />
+            <p>بدون خرید عمده، با نام خودت بفروش. تو کالا را انتخاب کن و مشتری پیدا کن. بسته‌بندی و ارسال با تأمین‌کننده یا انبار مرکزی است.</p>
+            <div className="partner-actions">
+              <button type="button" className="partner-cta" onClick={start}>
+                {member ? 'ورود به پنل دراپ‌شیپر' : 'ساخت فروشگاه'}<ArrowLeft size={17}/>
+              </button>
+              <a className="partner-link" href="#plans">هزینهٔ شروع</a>
             </div>
-          ))}
+          </div>
+          <SellerJourney covered={isSellerModalOpen} />
         </div>
       </section>
+      <div className="partner-wrap">
+        <section className="partner-block">
+          <h2>از ساخت ویترین تا اولین فروش</h2>
+          <CampaignSteps role="seller"/>
+        </section>
 
-      <section className="rounded-[var(--shop-radius-lg)] border border-[var(--shop-line)] bg-[var(--shop-soft)] p-4 sm:p-6">
-        <h2 className="text-lg font-black">معرفی فروشندگان دیگر</h2>
-        <p className="mt-2 text-sm leading-7 text-[var(--shop-muted)]">{referralProgram.isEnabled ? `از بخش معرفی در پنل، لینک دعوت دریافت کنید. نرخ فعلی کمیسیون معرفی ${toPersianDigits(referralProgram.sellerCommissionPercent)} درصد از کارمزد پلتفرم است. پرداخت تابع شرایط برنامه و تأیید سفارش است.` : 'برنامهٔ معرفی در حال حاضر فعال نیست. وضعیت آن را در پنل بررسی کنید.'}</p>
-      </section>
+        <section className="partner-block partner-economics">
+          <div>
+            <h2>سود هر فروش چقدر است؟</h2>
+            <p className="mt-3">فرض کن قیمت خرید یک کالا یک میلیون تومان است. درصد سود را تغییر بده و ببین مشتری چقدر می‌پردازد و سهم تو چقدر می‌شود. در این مثال، تخفیف و هزینه‌های جانبی را حساب نکرده‌ایم.</p>
+          </div>
+          <div>
+            <label htmlFor="partner-margin" className="flex items-center justify-between font-bold">
+              درصد سود روی قیمت خرید
+              <output htmlFor="partner-margin">{toPersianDigits(margin)}٪</output>
+            </label>
+            <input id="partner-margin" type="range" dir="rtl" min={min} max={max} step="any"
+              value={margin} disabled={min === max} aria-valuetext={toPersianDigits(margin) + ' درصد'}
+              onChange={event => setPercent(Math.round(event.target.valueAsNumber))}
+              className="h-11 w-full cursor-pointer accent-[var(--shop-forest)]" />
+            <dl>
+              <div><dt>قیمت خرید</dt><dd>{formatPrice(price)} تومان</dd></div>
+              <div><dt>قیمت فروش به مشتری</dt><dd>{formatPrice(retail)} تومان</dd></div>
+              <div><dt>سود این فروش</dt><dd>{formatPrice(retail - price)} تومان</dd></div>
+            </dl>
+          </div>
+        </section>
 
-      <section className={panel}>
-        <h2 className="mb-2 text-lg font-black">پرسش‌های متداول</h2>
-        <div className="divide-y divide-[var(--shop-line)]">
-          {faqs.map(([question, answer]) => (
-            <details key={question} className="group">
-              <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 py-2 text-sm font-bold">
-                {question}<ChevronDown size={17} className="shrink-0 group-open:rotate-180" aria-hidden="true" />
-              </summary>
-              <p className="pb-4 text-sm leading-7 text-[var(--shop-muted)]">{answer}</p>
-            </details>
-          ))}
-        </div>
-      </section>
-      <button type="button" onClick={start} className="central-button w-full sm:w-auto">ثبت‌نام و ساخت فروشگاه <ArrowLeft size={18} aria-hidden="true" /></button>
+        <section id="plans" className="partner-block" tabIndex={-1} aria-labelledby="seller-plans-title">
+          <h2 id="seller-plans-title">هزینهٔ راه‌اندازی فروشگاه</h2>
+          <p className="mt-2">ساخت اولین فروشگاه با طرح پایه رایگان است و محدودیت زمانی ندارد. با انتخاب اولین طرح پولی، یک ماه رایگان داری. تمدید با تأیید خودت انجام می‌شود.</p>
+          {!offer && <div role="status" aria-label="دریافت شرایط اشتراک" className="mt-3 h-6 max-w-sm animate-pulse rounded bg-[var(--shop-soft)]" />}
+          {offer && offer.quota !== null && offer.quota > 0 && <p>در طرح پایه می‌توانی تا {toPersianDigits(offer.quota)} کالا در ویترین بگذاری.</p>}
+          {offer?.incomplete && <div role="status" className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+            جزئیات طرح‌ها کامل دریافت نشد. <button type="button" className="partner-link" onClick={retry}>تلاش دوباره</button>
+          </div>}
+          {offer && offer.plans.length > 0 && <ul className="partner-plans">
+            {offer.plans.map(plan => <li key={plan.id}>
+              <h3>{plan.name}</h3>
+              <strong>{plan.price === 0 ? 'رایگان' : <>{formatPrice(plan.price)} تومان <small>{plan.durationLabel}</small></>}</strong>
+              <p>{plan.productLimit === 0 ? 'کالای نامحدود' : toPersianDigits(plan.productLimit) + ' کالا'}{plan.maxStores && <> · {toPersianDigits(plan.maxStores)} فروشگاه</>}</p>
+              {plan.nicheLimit !== undefined && <p>{plan.nicheLimit ? toPersianDigits(plan.nicheLimit) + ' نیچ' : 'نیچ نامحدود'} · {plan.allowedCustomDomains ? toPersianDigits(plan.allowedCustomDomains) + ' دامنهٔ اختصاصی' : 'بدون دامنهٔ اختصاصی'}</p>}
+            </li>)}
+          </ul>}
+          <button type="button" className="partner-cta mt-5" onClick={start}>
+            {member ? 'ورود به پنل دراپ‌شیپر' : 'ساخت رایگان فروشگاه'}<ArrowLeft size={17}/>
+          </button>
+        </section>
+        <PartnerQuestions questions={[...faqs,
+          ['چطور فروشندگان دیگر را دعوت کنم؟', offer && offer.referral !== null
+            ? `لینک دعوت در بخش معرفی پنل است. نرخ فعلی کمیسیون معرفی ${toPersianDigits(offer.referral)} درصد از کارمزد پلتفرم است. پرداخت تابع شرایط برنامه و تأیید سفارش است.`
+            : 'در بخش معرفی پنل، وضعیت برنامه و شرایط دریافت پاداش را ببین.'],
+        ]}/>
+      </div>
     </main>
-  );
-};
+    <footer className="partner-foot"><div className="partner-wrap">
+      <button type="button" onClick={start} className="inline-flex min-h-11 items-center gap-2 font-bold">
+        {member ? 'پنل دراپ‌شیپر' : 'شروع ساخت فروشگاه'} <ArrowLeft size={17}/>
+      </button>
+      {roles?.includes('supplier') ? <a href="/supplier">پنل تأمین‌کننده</a>
+        : <a href={partnerLink('/become-supplier', location.search)}>کالا برای عرضه دارم</a>}
+    </div></footer>
+  </div>;
+}

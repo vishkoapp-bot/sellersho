@@ -148,6 +148,7 @@ type Store struct {
 	CustomStoreMarginOverride *float64        `json:"customStoreMarginOverride" db:"custom_store_margin_override"`
 	IsMarginLockedByAdmin     bool            `json:"isMarginLockedByAdmin" db:"is_margin_locked_by_admin"`
 	ActivePlanID              string          `json:"activePlanId" db:"active_plan_id"`
+	PlanExpiresAt             *time.Time      `json:"planExpiresAt,omitempty"`
 	ReferralCode              string          `json:"referralCode" db:"referral_code"`
 	ReferrerSellerID          *string         `json:"referrerSellerId" db:"referrer_seller_id"`
 	SignedContractVersion     int             `json:"signedContractVersion" db:"signed_contract_version"`
@@ -442,6 +443,14 @@ type SupplierShipment struct {
 	SupplierNotes    *string         `json:"supplierNotes,omitempty" db:"supplier_notes"`
 	CreatedAt        time.Time       `json:"createdAt" db:"created_at"`
 	UpdatedAt        time.Time       `json:"updatedAt" db:"updated_at"`
+
+	OriginWarehouses       []SupplierOrderOriginWarehouse `json:"originWarehouses,omitempty"`
+	TapinRegistrationState string                         `json:"-"`
+}
+
+type SupplierOrderOriginWarehouse struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // SupplierShipmentAuditLog tracks privacy access and status changes

@@ -1,5 +1,6 @@
 import { StorefrontCatalogue } from './StorefrontCatalogue';
 import { StorefrontHero } from './StorefrontHero';
+import { storeDisplayName } from './templateContent';
 import React, { useId, useState } from 'react';
 import { ArrowLeft, LayoutGrid, Package, Star } from 'lucide-react';
 import type { Product } from '../../../types';
@@ -67,7 +68,7 @@ function CategoryMosaic({ groups, config, hasCatalogue }: {
   if (groups.length === 0) return null;
   const shown = groups.slice(0, customCount(config, 'categoriesCount', 8));
   return (
-    <section data-testid="store-category-mosaic" aria-label="دسته‌بندی‌ها" className="modern-section">
+    <section id="categoryRail" data-testid="store-category-mosaic" aria-label="دسته‌بندی‌ها" className="modern-section">
       <div className="modern-section-heading">
         <h2>{customText(config, 'categoriesTitle', 'دسته‌بندی‌ها')}</h2>
         {hasCatalogue && <a href="#products" className="modern-text-link" onClick={followStoreSection}>فهرست کالاها <ArrowLeft size={16} aria-hidden="true" /></a>}
@@ -106,7 +107,7 @@ function FeaturedSpotlight({ products, config }: { products: Product[]; config: 
   const price = cardPriceOf(lead);
   const href = buildProductUrl(lead, activeStoreSlugOf({ currentStore, routeStoreSlug }) ?? undefined);
   return (
-    <section data-testid="store-featured" className="modern-section">
+    <section id="featured" data-testid="store-featured" className="modern-section">
       <div className="modern-section-heading">
         <h2>{customText(config, 'featuredTitle', featured ? 'کالاهای منتخب' : 'نگاهی به کالاهای ویترین')}</h2>
       </div>
@@ -163,7 +164,7 @@ export const ModernTemplate: React.FC<StorefrontTemplateProps> = ({ store, produ
       case 'heroSlides':
         return once('hero') ? renderHero() : null;
       case 'trustStrip':
-        return <TrustStripSection config={cfg} accentColor={accentColor} />;
+        return <TrustStripSection store={store} config={cfg} />;
       case 'categoryRail':
         return <CategoryMosaic groups={categoryGroups} config={cfg} hasCatalogue={hasCatalogue} />;
       case 'banners':
@@ -185,12 +186,12 @@ export const ModernTemplate: React.FC<StorefrontTemplateProps> = ({ store, produ
         return <TopRatedSection products={items} config={cfg} accentColor={accentColor} />;
       case 'about':
         return (
-          <AboutSection store={store} config={cfg} accentColor={accentColor} />
+          <AboutSection store={store} products={items} categories={categories} config={cfg} accentColor={accentColor} />
         );
       case 'campaign':
         return <CampaignSection store={store} products={items} config={cfg} accentColor={accentColor} />;
       case 'testimonials':
-        return <TestimonialsSection config={cfg} accentColor={accentColor} />;
+        return <TestimonialsSection store={store} config={cfg} accentColor={accentColor} />;
       case 'faq':
         return <FaqSection config={cfg} accentColor={accentColor} />;
       case 'lookbook':
@@ -209,7 +210,7 @@ export const ModernTemplate: React.FC<StorefrontTemplateProps> = ({ store, produ
   return (
     <main className="fashion-storefront storefront-showcase modern-showcase" data-storefront-theme="tpl-modern-1"
       style={{ '--tpl-accent': accentColor } as React.CSSProperties}>
-      {!order.some(key => key === 'hero' || key === 'heroSlides') && <h1 className="sr-only">{store.name}</h1>}
+      {!order.some(key => key === 'hero' || key === 'heroSlides') && <h1 className="sr-only">{storeDisplayName(store)}</h1>}
       <div className="showcase-sections modern-sections">
         {order.map(key => <React.Fragment key={key}>{renderSection(key)}</React.Fragment>)}
       </div>

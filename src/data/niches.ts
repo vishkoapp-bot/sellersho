@@ -75,10 +75,8 @@ export const OFFICIAL_NICHES: Niche[] = [
   },
 ];
 
-/**
- * Priority 3: Official Mapping between Central Categories and Official 9 Niches
- * Eliminates string-matching/Regex guessing in favor of explicit taxonomy mapping
- */
+// Legacy flat catalog aliases. Unrecognized or unrelated categories have
+// no inferred niche. Topic selections use the active tree separately.
 export const CATEGORY_TO_OFFICIAL_NICHES_MAP: Record<string, string[]> = {
   digital: ['niche-smartwatch', 'niche-powerbank', 'niche-audio'],
   electronics: ['niche-powerbank', 'niche-audio'],
@@ -95,9 +93,6 @@ export const CATEGORY_TO_OFFICIAL_NICHES_MAP: Record<string, string[]> = {
   culture: ['niche-culture'],
   books: ['niche-culture'],
   car: ['niche-car'],
-  tools: ['niche-car'],
-  supermarket: ['niche-culture'],
-  travel: ['niche-car'],
 };
 
 export const getProductNicheIds = (product: { nicheIds?: string[]; category?: string }): string[] => {
@@ -108,10 +103,10 @@ export const getProductNicheIds = (product: { nicheIds?: string[]; category?: st
 
   // 2. Formal taxonomy mapping based on category slug
   const cat = (product.category || '').toLowerCase().trim();
-  if (cat && CATEGORY_TO_OFFICIAL_NICHES_MAP[cat]) {
+  if (cat && Object.hasOwn(CATEGORY_TO_OFFICIAL_NICHES_MAP, cat)) {
     return CATEGORY_TO_OFFICIAL_NICHES_MAP[cat];
   }
 
-  return ['niche-smartwatch'];
+  return [];
 };
 

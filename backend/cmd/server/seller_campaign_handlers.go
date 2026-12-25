@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/drup/platform/internal/adguard"
 	"github.com/drup/platform/internal/auth"
+	"github.com/drup/platform/internal/contentpolicy"
 	"github.com/drup/platform/internal/repository"
 	"github.com/google/uuid"
 )
@@ -48,6 +48,15 @@ func handlePublicSellerCampaigns(w http.ResponseWriter, r *http.Request, repo *r
 	if err != nil {
 		campaignError(w, err)
 		return
+	}
+	for i := range list {
+		c := &list[i]
+		c.Name = contentpolicy.PublicText(c.Name, contentpolicy.MaxLimits().BannerTitle)
+		if c.Type == "widget" {
+			c.Configuration = publicStoreWidget(c.Configuration)
+		} else {
+			c.Configuration = json.RawMessage(`{}`)
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(list)
@@ -178,8 +187,8 @@ func handleSellerCampaigns(w http.ResponseWriter, r *http.Request, repo *reposit
 		Configuration map[string]interface{} `json:"configuration"`
 		Status        string                 `json:"status"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, sellerCampaignMaxBodyBytes)).Decode(&p) != nil {
-		campaignError(w, repository.ErrCampaignInput)
+	r.Body = http.MaxBytesReader(w, r.Body, sellerCampaignMaxBodyBytes)
+	if !decodeContentInput(w, r, &p, false) {
 		return
 	}
 	if p.Configuration == nil {
@@ -240,9 +249,8 @@ func handleSellerCampaignAction(w http.ResponseWriter, r *http.Request, repo *re
 		Name       string   `json:"name"`
 		ProductIDs []string `json:"productIds"`
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sellerCampaignMaxBodyBytes))
-	if err != nil || json.Unmarshal(body, &p) != nil {
-		campaignError(w, repository.ErrCampaignInput)
+	r.Body = http.MaxBytesReader(w, r.Body, sellerCampaignMaxBodyBytes)
+	if !decodeContentInput(w, r, &p, false) {
 		return
 	}
 	if err := repo.PatchSellerCampaign(r.Context(), claims.UserID, slug, id, p.Name, p.ProductIDs, p.Status); err != nil {

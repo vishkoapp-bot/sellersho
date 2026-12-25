@@ -1,11 +1,7 @@
 // Package tapin is the client for Tapin's upstream API
-// (https://api.tapin.ir), built ONLY from contracts captured in
-// Tapin's official Tipax implementation guide — see
-// ~/workspace/tapin-spec/tapin-contract-capture.md for the verbatim
-// evidence (page-cited). The Post (irpost) service contract is NOT
-// published in that guide, so this package deliberately has no Post
-// methods: callers must keep Post behind an explicit stub until the
-// panel's یکپارچه‌سازی ← وب سرویس material is captured.
+// (https://api.tapin.ir). The Tipax methods follow the official Tipax
+// guide. Post order registration and its packing-box catalogue follow the
+// separate Post order documentation at https://docs.tapin.ir/Orders/CreateOrder/.
 //
 // Every upstream method answers with the envelope
 // { "returns": { "status": <int>, "message": <string> },
@@ -35,6 +31,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // DefaultBaseURL is Tapin's production API host (guide pp.7, 16–31).
@@ -60,6 +58,7 @@ const (
 //	      support ticket + city review, guide p.2).
 const (
 	StatusTokenNotFound       = 332
+	StatusForbidden           = 337
 	StatusNoShopSelected      = 338
 	StatusServiceNotActivated = 30129
 )
@@ -167,7 +166,7 @@ var sharedHTTP = func() *http.Client {
 
 func safeReadPath(path string) bool {
 	switch path {
-	case "/api/v4/tipax/public/user/order/options/", "/api/v4/tipax/public/user/order/check-price/", "/api/v4/tipax/public/user/order/filter/":
+	case "/api/v4/tipax/public/user/order/options/", "/api/v4/tipax/public/user/order/check-price/", "/api/v4/tipax/public/user/order/filter/", tipaxStatusByReferencePath, postPackingBoxesPath:
 		return true
 	}
 	return false
@@ -193,6 +192,17 @@ func NewClient(baseURL string) *Client {
 // BaseURL returns the client's API host (no trailing slash).
 func (c *Client) BaseURL() string { return c.baseURL }
 
+func authorizationHeader(token string) string {
+	// Tapin's dashboard can copy a token with its jwt scheme already attached.
+	// Keep accepting existing bare tokens and send exactly one scheme.
+	token = strings.TrimSpace(token)
+	if fields := strings.Fields(token); len(fields) == 2 &&
+		(strings.EqualFold(fields[0], "jwt") || strings.EqualFold(fields[0], "bearer")) {
+		token = fields[1]
+	}
+	return "Bearer " + token
+}
+
 // Call POSTs payload as JSON with the shop token and returns the
 // envelope's entries on success. A non-success envelope status is an
 // *UpstreamError; a transport failure is a plain error (callers map
@@ -204,13 +214,18 @@ func (c *Client) Call(ctx context.Context, token, path string, payload interface
 		return nil, fmt.Errorf("tapin: encode request: %w", err)
 	}
 	safe := safeReadPath(path)
+	authorization := authorizationHeader(token)
+	if path == postPackingBoxesPath || path == postRegisterPath {
+		// The Post API takes the Authorization value as issued by its panel.
+		authorization = strings.TrimSpace(token)
+	}
 	reply, err := sharedBudget.Do(ctx, c.http, func(callCtx context.Context) (*http.Request, error) {
 		req, err := http.NewRequestWithContext(callCtx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
 		if err != nil {
 			return nil, err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Authorization", authorization)
 		// OBS-01 D-09: propagate the request correlation ID so a slow
 		// request can be followed into the provider call. Empty when
 		// the caller runs outside an HTTP request (background jobs
@@ -240,8 +255,13 @@ func (c *Client) Call(ctx context.Context, token, path string, payload interface
 		}
 		return nil, err
 	}
-	if !IsSuccessStatus(int(*env.Returns.Status)) {
-		return nil, &UpstreamError{Status: int(*env.Returns.Status), Message: env.Returns.Message}
+	status := int(*env.Returns.Status)
+	success := IsSuccessStatus(status)
+	if path == postPackingBoxesPath || path == postRegisterPath {
+		success = status == http.StatusOK
+	}
+	if !success {
+		return nil, &UpstreamError{Status: status, Message: env.Returns.Message}
 	}
 	return env.Entries, nil
 }
@@ -257,7 +277,7 @@ func (c *Client) GetRaw(ctx context.Context, token, path string) (int, string, [
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Authorization", authorizationHeader(token))
 		// OBS-01 D-09: propagate the request correlation ID (see Call).
 		if id := observability.RequestID(callCtx); id != "" {
 			req.Header.Set("X-Request-ID", id)
@@ -269,6 +289,33 @@ func (c *Client) GetRaw(ctx context.Context, token, path string) (int, string, [
 	}
 	return reply.StatusCode, reply.Header.Get("Content-Type"), reply.Body, nil
 
+}
+
+// PostRaw sends a read-only provider request whose successful response is a
+// raw document rather than Tapin's JSON envelope. It is intentionally kept
+// separate from Call: the Post label endpoint returns HTML directly and must
+// preserve the JWT value exactly as issued by Tapin's panel.
+func (c *Client) PostRaw(ctx context.Context, token, path string, payload interface{}) (int, string, []byte, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return 0, "", nil, fmt.Errorf("tapin: encode raw POST request: %w", err)
+	}
+	reply, err := sharedBudget.Do(ctx, c.http, func(callCtx context.Context) (*http.Request, error) {
+		req, err := http.NewRequestWithContext(callCtx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", strings.TrimSpace(token))
+		if id := observability.RequestID(callCtx); id != "" {
+			req.Header.Set("X-Request-ID", id)
+		}
+		return req, nil
+	}, true, 8<<20)
+	if err != nil {
+		return reply.StatusCode, reply.Header.Get("Content-Type"), reply.Body, err
+	}
+	return reply.StatusCode, reply.Header.Get("Content-Type"), reply.Body, nil
 }
 
 // Options calls the Tipax options method (guide p.7) with the shop
@@ -418,10 +465,64 @@ func (c *Client) TipaxRegisterOrder(ctx context.Context, token string, req Tipax
 	return &out, nil
 }
 
-// TipaxFilterHashRaw looks up an order's label hash_raw via the
-// filter method (guide pp.20, 30–31), matching by contract_code.
-// Returns "" when no entry carries a hash.
+const tipaxStatusByReferencePath = "/api/v4/tipax/public/user/order/get-status/bulk/"
+
+type TipaxReadyRegistration struct {
+	ContractCode string
+	Status       int
+}
+
+// TipaxLookupReadyRegistration uses the read-only, shop-scoped lookup in the
+// Tipax guide (p.29). An empty or inconclusive answer does not prove a failed send.
+func (c *Client) TipaxLookupReadyRegistration(ctx context.Context, token, shopID, reference string) (*TipaxReadyRegistration, error) {
+	if strings.TrimSpace(shopID) == "" || strings.TrimSpace(reference) == "" {
+		return nil, errors.New("tapin: shop and registration reference required")
+	}
+	entries, err := c.Call(ctx, token, tipaxStatusByReferencePath, struct {
+		ShopID    string   `json:"shop_id"`
+		ManualIDs []string `json:"manual_ids"`
+	}{ShopID: shopID, ManualIDs: []string{reference}})
+	if err != nil {
+		return nil, err
+	}
+	var response struct {
+		List []struct {
+			ID           string `json:"uuid"`
+			ManualID     string `json:"manual_id"`
+			ContractCode string `json:"contract_code"`
+			Status       *int   `json:"status"`
+		} `json:"list"`
+		TotalCount *int `json:"total_count"`
+		TotalPages int  `json:"total_pages"`
+	}
+	if err := json.Unmarshal(entries, &response); err != nil {
+		return nil, fmt.Errorf("tapin: decode status entries: %w", err)
+	}
+	if len(response.List) != 1 || (response.TotalCount != nil && *response.TotalCount != 1) || response.TotalPages > 1 {
+		return nil, nil
+	}
+	row := response.List[0]
+	// 0 stands for ready to send and 2 for awaiting pickup. Neither confirms handover.
+	if row.ManualID != reference || row.Status == nil || (*row.Status != 0 && *row.Status != 2) {
+		return nil, nil
+	}
+	if id, err := uuid.Parse(row.ID); err != nil || id == uuid.Nil {
+		return nil, nil
+	}
+	tracking := strings.TrimSpace(row.ContractCode)
+	if tracking == "" || len(tracking) > 255 || strings.ContainsAny(tracking, " \t\r\n") {
+		return nil, nil
+	}
+	return &TipaxReadyRegistration{ContractCode: tracking, Status: *row.Status}, nil
+}
+
+// TipaxFilterHashRaw returns a label identifier only when the filter response
+// identifies exactly one parcel with the requested contract code (guide p.31).
 func (c *Client) TipaxFilterHashRaw(ctx context.Context, token, shopID, contractCode string) (string, error) {
+	contractCode = strings.TrimSpace(contractCode)
+	if strings.TrimSpace(shopID) == "" || contractCode == "" {
+		return "", errors.New("tapin: shop and parcel contract code required")
+	}
 	entries, err := c.Call(ctx, token, "/api/v4/tipax/public/user/order/filter/", map[string]interface{}{
 		"shop_id":       shopID,
 		"contract_code": contractCode,
@@ -431,46 +532,52 @@ func (c *Client) TipaxFilterHashRaw(ctx context.Context, token, shopID, contract
 	if err != nil {
 		return "", err
 	}
-	return ExtractHashRaw(entries), nil
+	return matchedTipaxLabelHash(entries, contractCode), nil
 }
 
-// ExtractHashRaw pulls hash_raw out of a filter entries payload. The
-// guide's example shows a single order object; a list shape is
-// handled too (capture file, NOT-CAPTURED item 3 — parse
-// defensively, take the first hash found).
-func ExtractHashRaw(entries json.RawMessage) string {
-	if len(entries) == 0 {
+func matchedTipaxLabelHash(entries json.RawMessage, contractCode string) string {
+	type parcel struct {
+		ContractCode string `json:"contract_code"`
+		HashRaw      string `json:"hash_raw"`
+	}
+	var response struct {
+		parcel
+		List       []parcel `json:"list"`
+		TotalCount *int     `json:"total_count"`
+		TotalPages int      `json:"total_pages"`
+	}
+	var parcels []parcel
+	if err := json.Unmarshal(entries, &response); err == nil {
+		if (response.TotalCount != nil && *response.TotalCount != 1) || response.TotalPages > 1 {
+			return ""
+		}
+		parcels = response.List
+		if parcels == nil {
+			parcels = []parcel{response.parcel}
+		}
+	} else if err := json.Unmarshal(entries, &parcels); err != nil {
 		return ""
 	}
-	var single struct {
-		HashRaw string `json:"hash_raw"`
+	var match *parcel
+	for i := range parcels {
+		if !strings.EqualFold(strings.TrimSpace(parcels[i].ContractCode), contractCode) {
+			continue
+		}
+		if match != nil {
+			return ""
+		}
+		match = &parcels[i]
 	}
-	if err := json.Unmarshal(entries, &single); err == nil && single.HashRaw != "" {
-		return single.HashRaw
+	if match == nil || match.HashRaw == "" || len(match.HashRaw) > 128 {
+		return ""
 	}
-	var list []struct {
-		HashRaw string `json:"hash_raw"`
-	}
-	if err := json.Unmarshal(entries, &list); err == nil {
-		for _, item := range list {
-			if item.HashRaw != "" {
-				return item.HashRaw
-			}
+	// The opaque identifier occupies one path segment of the parcel endpoint.
+	for _, r := range match.HashRaw {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_' {
+			return ""
 		}
 	}
-	var wrapped struct {
-		List []struct {
-			HashRaw string `json:"hash_raw"`
-		} `json:"list"`
-	}
-	if err := json.Unmarshal(entries, &wrapped); err == nil {
-		for _, item := range wrapped.List {
-			if item.HashRaw != "" {
-				return item.HashRaw
-			}
-		}
-	}
-	return ""
+	return match.HashRaw
 }
 
 // TipaxLabelPath builds the parcel-label path (guide pp.20, 31).

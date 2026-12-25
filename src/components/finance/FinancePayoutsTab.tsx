@@ -55,7 +55,7 @@ function ApprovedManualTransfers() {
     setConfirmError('');
     setConfirming(true);
     try {
-      await apiRequest(`/admin/payouts/${encodeURIComponent(id)}/confirm-manual-transfer`, {
+      const result = await apiRequest<{ success: boolean; requestId: string; status: string; transferReference: string }>(`/admin/payouts/${encodeURIComponent(id)}/confirm-manual-transfer`, {
         method: 'POST',
         auth: true,
         body: JSON.stringify({
@@ -63,6 +63,9 @@ function ApprovedManualTransfers() {
           transfer_date: new Date().toISOString(),
         }),
       });
+      if (result?.success !== true || result.requestId !== id || result.status !== 'transfer_confirmed' || result.transferReference !== reference) {
+        throw new Error('تأیید ثبت واریز دریافت نشد. پیش از تلاش دوباره، وضعیت تسویه را به‌روزرسانی کنید.');
+      }
       success('انتقال بانکی تأیید شد و سند حسابداری در دفتر کل ثبت گردید.');
       setTrackingRef('');
       setExpandedId(null);
@@ -112,7 +115,7 @@ function ApprovedManualTransfers() {
               <form onSubmit={event => void handleConfirm(event, item.id)} className="space-y-2 border-t border-slate-200 pt-3">
                 <label className="block space-y-1">
                   <span className="block font-bold">شماره پیگیری انتقال بانکی</span>
-                  <input autoFocus value={trackingRef} onChange={event => setTrackingRef(event.target.value)} placeholder="شماره پیگیری انتقال بانکی" dir="ltr" required disabled={confirming}
+                  <input autoFocus value={trackingRef} onChange={event => setTrackingRef(event.target.value)} placeholder="شماره پیگیری انتقال بانکی" dir="ltr" required maxLength={100} disabled={confirming}
                     className="min-h-11 w-full min-w-0 rounded-xl border border-slate-300 px-3 font-mono text-base focus-visible:outline-2 focus-visible:outline-brand" />
                 </label>
                 {confirmError && <p role="alert" className="rounded-lg bg-rose-50 p-2 text-rose-800">{confirmError}</p>}

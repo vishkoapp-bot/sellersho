@@ -47,7 +47,7 @@ func handlePublicProductReviews(w http.ResponseWriter, r *http.Request, catalogR
 		return
 	}
 
-	reviews, total, rating, err := catalogRepo.GetPublishedReviewPage(ctx, product.ID, limit, offset)
+	reviews, total, rating, err := catalogRepo.GetPublishedReviewPageForStore(ctx, product.ID, strings.TrimSpace(r.URL.Query().Get("storeId")), limit, offset)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -62,16 +62,16 @@ func handlePublicProductReviews(w http.ResponseWriter, r *http.Request, catalogR
 	}
 	items := make([]item, 0, len(reviews))
 	for _, review := range reviews {
-		name := review.DisplayName
-		if name == "" || name == legacyProfileName {
-			name = "خریدار"
+		if !reviewPlainText(review.Body) {
+			continue
 		}
 		items = append(items, item{
-			ID: review.ID, DisplayName: name, Rating: review.Rating,
+			ID: review.ID, DisplayName: publicReviewName(review.DisplayName), Rating: review.Rating,
 			Body: review.Body, CreatedAt: review.CreatedAt.Format(time.RFC3339),
 		})
 	}
 
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"items": items, "total": total, "rating": rating, "reviewsCount": total,

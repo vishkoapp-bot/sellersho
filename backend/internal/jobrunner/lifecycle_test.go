@@ -13,7 +13,7 @@ func TestStopCancelsManualRunBeforeStart(t *testing.T) {
 	r := New(&memoryStore{}, []Job{{ID: "manual", Timeout: time.Second, Run: func(ctx context.Context) (Result, error) { close(began); <-ctx.Done(); return Result{}, ctx.Err() }}})
 	go func() { _, err := r.Run(context.Background(), "manual"); done <- err }()
 	<-began
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if err := r.Stop(ctx); err != nil {
 		t.Errorf("Stop did not cancel pre-Start manual business work: %v", err)

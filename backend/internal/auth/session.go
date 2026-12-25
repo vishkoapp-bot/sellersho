@@ -58,3 +58,15 @@ func (s *JWTService) RevokeSession(ctx context.Context, token string) error {
 	}
 	return nil
 }
+
+// RevokeDigest is used by the monitoring session registry, which retains only
+// a one-way token digest. The raw bearer credential is never persisted.
+func (s *JWTService) RevokeDigest(ctx context.Context, digest string, expiresAt time.Time) error {
+	if len(digest) != 64 || s.sessionRevocations == nil {
+		return ErrSessionStoreUnavailable
+	}
+	if err := s.sessionRevocations.RevokeSession(ctx, digest, expiresAt); err != nil {
+		return ErrSessionStoreUnavailable
+	}
+	return nil
+}

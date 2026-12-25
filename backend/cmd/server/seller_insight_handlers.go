@@ -8,6 +8,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/drup/platform/internal/repository"
+	"github.com/lib/pq"
 )
 
 // Merge-phase backend: seller analytics and search insight reshaped
@@ -21,8 +24,8 @@ import (
 // live in periodComparison/daily/views/conversionRate. "Paid" is the
 // tab's own rule: real stats appear once the first paid order exists.
 // productRows covers the store's assortment (store_products joined to
-// active products); per-product views have no source table, so they
-// are 0 and the tab renders its no-views state. daysLeft is stock /
+// active products); its views and paid-order conversion use the same
+// 30-day window as the store totals. daysLeft is stock /
 // 30-day sales velocity, null when nothing sold in 30 days. Return
 // counts cover received/refunded/completed returns only (requested
 // or rejected rows are not actual returns). Top products are all-time
@@ -33,10 +36,8 @@ import (
 // Search insight (live _n tab): the BARE shape {topSearches,
 // unmetInStore, unmetCatalog} with no wrapper. topSearches = the
 // store's most-searched terms; unmetInStore = terms that NEVER
-// returned a store result, with catalogMatches from a product-title
-// search for the quick-add UI; unmetCatalog = the unmet terms whose
-// every recorded row also has catalog_result_count = 0 (legacy NULL
-// rows are excluded — unknown is not reported as "not in catalog").
+// returned a store result. Catalog matches and gaps use the current
+// public catalog, so historical zero counts cannot suggest a false gap.
 // The store_id query param filters to one owned store (404 otherwise),
 // mirroring the analytics handler.
 
@@ -54,41 +55,32 @@ func t01MergeInClause(ids []string) (string, []interface{}) {
 	return placeholders, args
 }
 
-// t01MergeSellerScope resolves the caller's store scope: all owned
-// stores, or the single store named by storeFilter. It returns
-// (ids, slugs, true); ok is false when the filter names a store the
-// caller does not own.
-func t01MergeSellerScope(ctx context.Context, db *sql.DB, userID, storeFilter string) (ids, slugs []string, ok bool) {
-	ids = t01SellerStoreIDs(ctx, db, userID)
-	if storeFilter != "" {
-		owned := false
-		for _, id := range ids {
-			if id == storeFilter {
-				owned = true
-			}
-		}
-		if !owned {
-			return nil, nil, false
-		}
-		ids = []string{storeFilter}
-	}
-	slugs = []string{}
-	if len(ids) == 0 {
-		return ids, slugs, true
-	}
-	ph, args := t01MergeInClause(ids)
-	rows, err := db.QueryContext(ctx, `SELECT slug FROM stores WHERE id IN (`+ph+`) ORDER BY id`, args...)
+// Ordered owned store IDs scope orders. Reserved addresses of those same
+// stores scope traffic recorded under current and historical slugs.
+func t01MergeSellerScope(ctx context.Context, db *sql.DB, userID, storeFilter string) (ids, slugs []string, err error) {
+	rows, err := db.QueryContext(ctx, `
+		WITH owned AS (
+			SELECT id, slug FROM stores WHERE owner_user_id = $1 AND ($2 = '' OR id = $2)
+		)
+		SELECT id, slug FROM owned
+		UNION
+		SELECT o.id, a.slug FROM owned o JOIN store_addresses a ON a.store_id = o.id
+		ORDER BY id, slug`, userID, storeFilter)
 	if err != nil {
-		return ids, slugs, true
+		return nil, nil, err
 	}
+	defer rows.Close()
 	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err == nil {
-			slugs = append(slugs, s)
+		var id, slug string
+		if err := rows.Scan(&id, &slug); err != nil {
+			return nil, nil, err
 		}
+		if len(ids) == 0 || ids[len(ids)-1] != id {
+			ids = append(ids, id)
+		}
+		slugs = append(slugs, slug)
 	}
-	rows.Close()
-	return ids, slugs, true
+	return ids, slugs, rows.Err()
 }
 
 // handleT01SellerAnalytics serves GET /api/v1/seller/analytics.
@@ -102,8 +94,13 @@ func handleT01SellerAnalytics(w http.ResponseWriter, r *http.Request, db *sql.DB
 		return
 	}
 	ctx := r.Context()
-	storeIDs, slugs, ok := t01MergeSellerScope(ctx, db, userID, strings.TrimSpace(r.URL.Query().Get("storeId")))
-	if !ok {
+	storeFilter := strings.TrimSpace(r.URL.Query().Get("storeId"))
+	storeIDs, slugs, err := t01MergeSellerScope(ctx, db, userID, storeFilter)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if storeFilter != "" && len(storeIDs) == 0 {
 		http.Error(w, `{"error":"Store not found"}`, http.StatusNotFound)
 		return
 	}
@@ -163,9 +160,12 @@ func handleT01SellerAnalytics(w http.ResponseWriter, r *http.Request, db *sql.DB
 	var views30 int64
 	if t01TableExists(ctx, db, "store_view_daily") && len(slugs) > 0 {
 		ph, args := t01MergeInClause(slugs)
-		_ = db.QueryRowContext(ctx,
+		if err := db.QueryRowContext(ctx,
 			`SELECT COALESCE(SUM(views), 0) FROM store_view_daily WHERE store_slug IN (`+ph+`)`+window("day", "date", len(args)),
-			append(args, start.Format(time.DateOnly), end.Format(time.DateOnly))...).Scan(&views30)
+			append(args, start.Format(time.DateOnly), end.Format(time.DateOnly))...).Scan(&views30); err != nil {
+			writeInternalError(w, err)
+			return
+		}
 	}
 	conversion := 0.0
 	if views30 > 0 {
@@ -323,9 +323,9 @@ func handleT01SellerAnalytics(w http.ResponseWriter, r *http.Request, db *sql.DB
 				return
 			}
 			rows.Close()
-			qty30 := map[string]int64{}
+			qty30, orders30 := map[string]int64{}, map[string]int64{}
 			rows, err = db.QueryContext(ctx,
-				`SELECT oi.product_id, COALESCE(SUM(oi.quantity), 0)
+				`SELECT oi.product_id, COALESCE(SUM(oi.quantity), 0), COUNT(DISTINCT o.id)
 				FROM order_items oi JOIN orders o ON o.id = oi.order_id
 				WHERE o.store_id IN (`+ph+`) AND `+paid+window("o.created_at", "timestamptz", len(args))+`
 				GROUP BY oi.product_id`, append(args, start, end)...)
@@ -335,13 +335,13 @@ func handleT01SellerAnalytics(w http.ResponseWriter, r *http.Request, db *sql.DB
 			}
 			for rows.Next() {
 				var pid string
-				var n int64
-				if err := rows.Scan(&pid, &n); err != nil {
+				var qty, count int64
+				if err := rows.Scan(&pid, &qty, &count); err != nil {
 					rows.Close()
 					writeInternalError(w, err)
 					return
 				}
-				qty30[pid] = n
+				qty30[pid], orders30[pid] = qty, count
 			}
 			if err := rows.Err(); err != nil {
 				rows.Close()
@@ -349,6 +349,32 @@ func handleT01SellerAnalytics(w http.ResponseWriter, r *http.Request, db *sql.DB
 				return
 			}
 			rows.Close()
+			productViews := map[string]int64{}
+			if len(slugs) > 0 && t01TableExists(ctx, db, "product_view_daily") {
+				rows, err := db.QueryContext(ctx, `SELECT product_id, SUM(views) FROM product_view_daily
+					WHERE store_slug = ANY($1) AND product_id = ANY($2) AND day >= $3::date AND day < $4::date
+					GROUP BY product_id`, pq.Array(slugs), pq.Array(prodOrder), start.Format(time.DateOnly), end.Format(time.DateOnly))
+				if err != nil {
+					writeInternalError(w, err)
+					return
+				}
+				for rows.Next() {
+					var productID string
+					var views int64
+					if err := rows.Scan(&productID, &views); err != nil {
+						rows.Close()
+						writeInternalError(w, err)
+						return
+					}
+					productViews[productID] = views
+				}
+				if err := rows.Err(); err != nil {
+					rows.Close()
+					writeInternalError(w, err)
+					return
+				}
+				rows.Close()
+			}
 			returned := map[string]int64{}
 			rows, err = db.QueryContext(ctx,
 				`SELECT oi.product_id, COALESCE(SUM(ri.qty), 0)
@@ -432,11 +458,15 @@ func handleT01SellerAnalytics(w http.ResponseWriter, r *http.Request, db *sql.DB
 				if q := qty30[pid]; q > 0 {
 					daysLeft = prodStock[pid] * 30 / q
 				}
+				var productConversion float64
+				if views := productViews[pid]; views > 0 {
+					productConversion = float64(orders30[pid]) / float64(views)
+				}
 				productRows = append(productRows, map[string]interface{}{
 					"productId": pid, "name": prodTitle[pid],
 					"quantity": a.qty, "revenue": a.revenue, "profit": a.profit,
 					"returnRate": returnRate, "returnedQty": ret,
-					"views": 0, "conversionRate": 0,
+					"views": productViews[pid], "conversionRate": productConversion,
 					"reviewsCount": revCount[pid], "rating": revAvg[pid],
 					"stock": prodStock[pid], "daysLeft": daysLeft,
 				})
@@ -473,8 +503,13 @@ func handleT01SellerSearchInsight(w http.ResponseWriter, r *http.Request, db *sq
 		return
 	}
 	ctx := r.Context()
-	_, slugs, ok := t01MergeSellerScope(ctx, db, userID, strings.TrimSpace(r.URL.Query().Get("store_id")))
-	if !ok {
+	storeFilter := strings.TrimSpace(r.URL.Query().Get("store_id"))
+	storeIDs, slugs, err := t01MergeSellerScope(ctx, db, userID, storeFilter)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if storeFilter != "" && len(storeIDs) == 0 {
 		http.Error(w, `{"error":"Store not found"}`, http.StatusNotFound)
 		return
 	}
@@ -528,31 +563,17 @@ func handleT01SellerSearchInsight(w http.ResponseWriter, r *http.Request, db *sq
 		writeInternalError(w, err)
 		return
 	}
-	catalogZero := map[string]bool{}
-	rows, err := db.QueryContext(ctx,
-		`SELECT term_normalized FROM search_queries WHERE store_slug IN (`+ph+`) AND term_normalized != ''
-		GROUP BY term_normalized HAVING SUM(CASE WHEN catalog_result_count IS NULL OR catalog_result_count > 0 THEN 1 ELSE 0 END) = 0`, args...)
+	terms := make([]string, len(unmet))
+	for i, term := range unmet {
+		terms[i] = term.term
+	}
+	catalogCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	catalogMatches, err := repository.NewCatalogRepository(db).PublicCatalogSearchMatches(catalogCtx, terms)
+	cancel()
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	for rows.Next() {
-		var t string
-		if err := rows.Scan(&t); err != nil {
-			rows.Close()
-			writeInternalError(w, err)
-			return
-		}
-		catalogZero[t] = true
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		writeInternalError(w, err)
-		return
-	}
-	rows.Close()
-
-	likeReplacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	topSearches := []map[string]interface{}{}
 	for _, t := range top {
 		topSearches = append(topSearches, map[string]interface{}{"term": t.term, "searches": t.n, "zeroResultSearches": t.z})
@@ -560,42 +581,16 @@ func handleT01SellerSearchInsight(w http.ResponseWriter, r *http.Request, db *sq
 	unmetInStore := []map[string]interface{}{}
 	unmetCatalog := []map[string]interface{}{}
 	for _, t := range unmet {
-		matches := []map[string]interface{}{}
-		pattern := "%" + likeReplacer.Replace(t.term) + "%"
-		mrows, err := db.QueryContext(ctx,
-			`SELECT id, title, image_url FROM products WHERE is_active AND title ILIKE $1 ESCAPE '\' ORDER BY title LIMIT 4`, pattern)
-		if err != nil {
-			writeInternalError(w, err)
-			return
-		}
-		for mrows.Next() {
-			var pid, title string
-			var img sql.NullString
-			if err := mrows.Scan(&pid, &title, &img); err != nil {
-				mrows.Close()
-				writeInternalError(w, err)
-				return
-			}
-			m := map[string]interface{}{"productId": pid, "title": title}
-			if img.Valid && img.String != "" {
-				m["imageUrl"] = img.String
-			}
-			matches = append(matches, m)
-		}
-		if err := mrows.Err(); err != nil {
-			mrows.Close()
-			writeInternalError(w, err)
-			return
-		}
-		mrows.Close()
-		unmetInStore = append(unmetInStore, map[string]interface{}{
-			"term": t.term, "searches": t.n, "zeroResultSearches": t.z, "catalogMatches": matches,
-		})
-		if catalogZero[t.term] {
+		matches := catalogMatches[t.term]
+		if len(matches) == 0 {
+			matches = []repository.CatalogSearchMatch{}
 			unmetCatalog = append(unmetCatalog, map[string]interface{}{
 				"term": t.term, "searches": t.n, "zeroResultSearches": t.z,
 			})
 		}
+		unmetInStore = append(unmetInStore, map[string]interface{}{
+			"term": t.term, "searches": t.n, "zeroResultSearches": t.z, "catalogMatches": matches,
+		})
 	}
 
 	t01WriteJSON(w, http.StatusOK, map[string]interface{}{

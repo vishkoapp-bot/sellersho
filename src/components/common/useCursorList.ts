@@ -55,6 +55,8 @@ export function useCursorList<T>(fetchPage: FetchPage<T>, fallbackError: string)
     loading: !current || (current.pending && items.length === 0),
     pending: !current || current.pending,
     error: current?.error?.message ?? '',
+    updateItems: (update: (items: T[]) => T[]) => setState(previous =>
+      previous?.fetchPage === fetchPage ? { ...previous, items: update(previous.items) } : previous),
     refresh: () => void load(),
     retry: () => void load(current?.error?.cursor),
     loadMore: current?.nextCursor ? () => void load(current.nextCursor) : undefined,

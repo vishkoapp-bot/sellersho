@@ -1,3 +1,5 @@
+import { activeStoreDomains, fetchSellerDomains } from '../../services/sellerDomains';
+import { sellerShareUrl } from '../../utils/routing';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
@@ -13,20 +15,20 @@ import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 // the worktree), while live renders a real QR canvas. This encoder follows
 // the ISO/IEC 18004 placement rules (finder/timing/alignment patterns,
 // format + version info, zig-zag data mapping, mask evaluation) and was
-// verified module-for-module against a reference encoder for versions 1-10.
+// supports the longest permitted HTTPS domain in byte mode up to version 12.
 // It exists only so the tab can render and download a real, scannable QR
 // code exactly like live does, without adding a dependency.
 // ---------------------------------------------------------------------------
 const QR_ALIGN: number[][] = [
   [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34],
-  [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50],
+  [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50], [6, 30, 54], [6, 32, 58],
 ];
 // [totalCodewords, ecPerBlock, group1Count, group1Data, group2Count, group2Data] for level M.
 const QR_BLOCKS_M: number[][] = [
   [26, 10, 1, 16, 0, 0], [44, 16, 1, 28, 0, 0], [70, 26, 1, 44, 0, 0],
   [100, 18, 2, 32, 0, 0], [134, 24, 2, 43, 0, 0], [172, 16, 4, 27, 0, 0],
   [196, 18, 4, 31, 0, 0], [242, 22, 2, 38, 2, 39], [292, 22, 3, 36, 2, 37],
-  [346, 26, 4, 43, 1, 44],
+  [346, 26, 4, 43, 1, 44], [404, 30, 1, 50, 4, 51], [466, 22, 6, 36, 2, 37],
 ];
 const QR_EXP = new Array<number>(512);
 const QR_LOG = new Array<number>(256);
@@ -121,7 +123,7 @@ const qrPenalty = (m: boolean[][]): number => {
 export const encodeQrMatrix = (text: string): boolean[][] => {
   const bytes = Array.from(new TextEncoder().encode(text));
   let version = 0;
-  for (let v = 1; v <= 10; v++) {
+  for (let v = 1; v <= QR_BLOCKS_M.length; v++) {
     const [total, ec, g1n, g1d, g2n, g2d] = QR_BLOCKS_M[v - 1];
     const dataCw = g1n * g1d + g2n * g2d;
     const countBits = v < 10 ? 8 : 16;
@@ -255,7 +257,7 @@ export const encodeQrMatrix = (text: string): boolean[][] => {
 // but every label, toast and the QR flow itself differed. Ported verbatim:
 // intro banner, "لینک فروشگاهت" card, "این لینک را کجا می‌گذاری؟"
 // options, "کپی"/"کپی شد" button, banner warning, real QR canvas for the
-// plain store URL (no campaign params) with the sellershow.ir/store/<slug>
+// plain store URL with no campaign parameters in the
 // caption, and a real PNG download named qr-<slug>.png. The previous
 // candidate version showed a fake "QR: <slug>" box and only toasted that
 // a file "was ready" without downloading anything.
@@ -264,6 +266,19 @@ export const SellerLinksTab: React.FC = () => {
   const { success, error } = useToast();
   const { slug } = currentStore;
   const [copiedUrl, setCopiedUrl] = useState('');
+  const [verified, setVerified] = useState<{ storeId: string; domain?: string }>();
+  useEffect(() => {
+    if (isMockMode()) return;
+    const controller = new AbortController();
+    const storeId = currentStore.id;
+    void fetchSellerDomains(controller.signal).then(rows => {
+      if (!controller.signal.aborted) setVerified({ storeId, domain: activeStoreDomains(rows, storeId)[0] });
+    }).catch(() => {
+      if (!controller.signal.aborted) setVerified({ storeId });
+    });
+    return () => controller.abort();
+  }, [currentStore.id]);
+  const customDomain = verified?.storeId === currentStore.id && verified ? verified.domain : currentStore.customDomain;
   const [campaignTag, setCampaignTag] = useState('instagram-bio');
   const [campaigns, setCampaigns] = useState<SellerCampaign[]>([]);
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -279,12 +294,12 @@ export const SellerLinksTab: React.FC = () => {
 
   const isBannerAd = campaignTag === 'website-banner';
   const selectedCampaignId = campaigns.find(campaign => campaign?.type === (isBannerAd ? 'banner' : 'link') && campaign.status === 'active')?.id;
-  const storeUrl = `https://sellershow.ir/store/${slug}`;
+  const storeUrl = sellerShareUrl({ slug, customDomain });
   const mainStoreLink = useMemo(() => {
     if (selectedCampaignId) return `${buildAdBannerLink(storeUrl, slug, campaignTag)}&campaignId=${encodeURIComponent(selectedCampaignId)}`;
     if (isBannerAd) return buildAdBannerLink(storeUrl, slug, 'website_banner');
-    return buildStoreReferralLink(slug, campaignTag);
-  }, [campaignTag, isBannerAd, selectedCampaignId, slug, storeUrl]);
+    return buildStoreReferralLink(slug, campaignTag, customDomain);
+  }, [campaignTag, isBannerAd, selectedCampaignId, slug, storeUrl, customDomain]);
   const copiedLink = copiedUrl === mainStoreLink;
 
   const copyToClipboard = async () => {
@@ -305,22 +320,24 @@ export const SellerLinksTab: React.FC = () => {
     try {
       const matrix = encodeQrMatrix(storeUrl);
       const size = matrix.length;
-      const modulePx = Math.max(1, Math.floor(512 / size));
-      canvas.width = size * modulePx;
-      canvas.height = size * modulePx;
+      // Keep the scanner's quiet zone in the downloaded PNG, not just in CSS.
+      const border = 4;
+      const modulePx = Math.max(1, Math.floor(512 / (size + border * 2)));
+      canvas.width = (size + border * 2) * modulePx;
+      canvas.height = canvas.width;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.fillStyle = '#000000';
       for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
-        if (matrix[r][c]) ctx.fillRect(c * modulePx, r * modulePx, modulePx, modulePx);
+        if (matrix[r][c]) ctx.fillRect((c + border) * modulePx, (r + border) * modulePx, modulePx, modulePx);
       }
     } catch {
       error('رندر QR انجام نشد؛ لطفاً دوباره تلاش کنید.');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentStore.slug]);
+  }, [currentStore.slug, storeUrl]);
 
   const handleDownloadQr = () => {
     const canvas = qrCanvasRef.current;
@@ -384,6 +401,7 @@ export const SellerLinksTab: React.FC = () => {
             <h3 className="text-base font-extrabold text-[#261b41]">کد QR فروشگاهت</h3>
           </div>
           <p className="text-sm leading-6 text-slate-600">مشتری با اسکن این کد وارد فروشگاه می‌شود.</p>
+          <bdi dir="ltr" data-qr-target className="block break-all text-center text-xs text-slate-600">{storeUrl}</bdi>
 
           <div className="w-40 h-40 mx-auto bg-white border border-slate-200 rounded-2xl flex items-center justify-center p-2 shadow-inner">
             <canvas ref={qrCanvasRef} style={{ width: 144, height: 144 }} aria-label={`QR فروشگاه ${currentStore.name}`} />

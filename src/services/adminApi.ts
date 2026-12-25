@@ -1,4 +1,5 @@
 import { apiRequest } from './apiClient';
+import type { StaticPageContent } from './siteContentApi';
 import { PendingApprovalItem, AuditLogEntry } from '../types';
 
 export interface PendingApprovalDto {
@@ -33,7 +34,30 @@ export interface HistoricalLocationDetail { locationKey:string; locationType:str
 export interface HistoricalReservationDetail { id:string; locationKey:string; quantity:number; referenceId:string; status:string; }
 export interface HistoricalMovementDetail { id:string; quantity:number; fromStatus?:string; toStatus?:string; fromLocationKey?:string; toLocationKey?:string; referenceType:string; referenceId:string; createdAt:string; }
 export interface HistoricalMeasurementEvidenceDetail { id:string; newLengthMm:number; newWidthMm:number; newHeightMm:number; newWeightGrams:number; reason:string; actorUserId:string; createdAt:string; }
-export interface HistoricalInventoryReportRow { productId:string; productTitle:string; supplierId?:string; legacyStock:number; canonicalQuantity:number; canonicalSellableQuantity:number; physicalQuantity:number; canonicalRows:number; unreconciledRows:number; movementQuantity:number; measurementStatus:string; hasMeasurement:boolean; hasInboundEvidence:boolean; hasQCEvidence:boolean; hasPutawayEvidence:boolean; hasLedgerEvidence:boolean; classifications:string[]; classification:string; evidenceInsufficient:boolean; unresolved:boolean; suggestedAction:string; difference:number; physicalInventory:boolean; measurementClassification:string; locationBreakdown:HistoricalLocationDetail[]; activeReservations:HistoricalReservationDetail[]; movements:HistoricalMovementDetail[]; measurementEvidence:HistoricalMeasurementEvidenceDetail[]; evidenceIds:string[]; evidenceTotal?:number; evidenceTruncated?:boolean; reviewStatus:HistoricalReviewStatus; reviewId?:string; }
+export interface HistoricalInventoryReportRow { productId:string; productTitle:string; supplierId?:string; legacyStock:number; canonicalQuantity:number; canonicalSellableQuantity:number; physicalQuantity:number; canonicalRows:number; unreconciledRows:number; movementQuantity:number; measurementStatus:string; hasMeasurement:boolean; hasInboundEvidence:boolean; hasQCEvidence:boolean; hasPutawayEvidence:boolean; hasLedgerEvidence:boolean; classifications:string[]; classification:string; evidenceInsufficient:boolean; unresolved:boolean; suggestedAction:string; difference:number; physicalInventory:boolean; measurementClassification:string; locationBreakdown:HistoricalLocationDetail[]; activeReservations:HistoricalReservationDetail[]; movements:HistoricalMovementDetail[]; measurementEvidence:HistoricalMeasurementEvidenceDetail[]; evidenceIds:string[]; evidenceTotal?:number; evidenceTruncated?:boolean; reviewStatus:HistoricalReviewStatus; reviewId?:string; lastReviewReason?:string; lastReviewedAt?:string; }
+export interface HistoricalInventoryReportFilters { query?:string; classification?:string; reviewStatus?:HistoricalReviewStatus; }
+interface HistoricalInventoryReportPage { readOnly:boolean; rows:HistoricalInventoryReportRow[]; total:number; limit:number; nextCursor:string; hasMore:boolean; view:string; }
+
+function parseHistoricalReportRow(row: HistoricalInventoryReportRow, full: boolean): HistoricalInventoryReportRow {
+  if (!row || typeof row.productId !== 'string' || typeof row.productTitle !== 'string'
+    || !Array.isArray(row.classifications) || !row.classifications.every(code => typeof code === 'string')
+    || typeof row.reviewStatus !== 'string') {
+    throw new Error('اطلاعات پرونده تطبیق ناقص است.');
+  }
+  if (full && (![row.locationBreakdown, row.activeReservations, row.movements, row.measurementEvidence]
+    .every(items => Array.isArray(items) && items.every(item => item && typeof item === 'object'))
+    || !Array.isArray(row.evidenceIds) || !row.evidenceIds.every(id => typeof id === 'string'))) {
+    throw new Error('شواهد پرونده تطبیق کامل دریافت نشد.');
+  }
+  return {
+    ...row,
+    locationBreakdown: row.locationBreakdown ?? [],
+    activeReservations: row.activeReservations ?? [],
+    movements: row.movements ?? [],
+    measurementEvidence: row.measurementEvidence ?? [],
+    evidenceIds: row.evidenceIds ?? [],
+  };
+}
 
 export interface SettlementSettingsDto {
   settlementDay: number;
@@ -98,6 +122,14 @@ export interface AdminPriceIncreaseDto {
 
 export interface TapinBoxAdminDto { id: string; title: string; lengthCm: number; widthCm: number; heightCm: number; maxWeightGrams?: number | null; isActive: boolean; sort: number }
 
+export interface TapinPostPackingBoxDto {
+  id: number;
+  title: string;
+  lengthCm: number;
+  widthCm: number;
+  heightCm: number;
+}
+
 // D1 (Batch 4a): read-only list DTOs. Field names match the backend
 // envelopes (camelCase, except reviews: the generic list handler returns
 // raw product_reviews columns, snake_case, via t01ListRows).
@@ -154,7 +186,25 @@ export interface CallbackRetryDto {
   eventReceivedAt?: string | null;
 }
 
+export interface WarehouseReturnAddressDto {
+  id: string;
+  name: string;
+  cityName: string;
+  returnAddress: string;
+  returnPostalCode: string;
+}
+
 export const adminApi = {
+  listWarehouseReturnAddresses: async (signal?: AbortSignal): Promise<WarehouseReturnAddressDto[]> => {
+    const data = await apiRequest<{ warehouses: WarehouseReturnAddressDto[] }>('/admin/warehouses', { auth: true, signal });
+    return data.warehouses;
+  },
+
+  saveWarehouseReturnAddress: (id: string, returnAddress: string, returnPostalCode: string) =>
+    apiRequest<Pick<WarehouseReturnAddressDto, 'id' | 'returnAddress' | 'returnPostalCode'>>('/admin/warehouses', {
+      auth: true, method: 'PATCH', body: JSON.stringify({ id, returnAddress, returnPostalCode }),
+    }),
+
   getApprovals: async (status?: string): Promise<PendingApprovalDto[]> => {
     const qs = status ? `?status=${encodeURIComponent(status)}` : '';
     return apiRequest<PendingApprovalDto[]>(`/admin/approvals${qs}`, {
@@ -214,15 +264,18 @@ export const adminApi = {
     );
   },
 
-  // Gaps 1-3 — Tapin box catalogue (platform-managed; Tapin's API
-  // has no boxes endpoint). PUT upserts the edited list; removal is
-  // by deactivation so past shipments' box ids always resolve.
+  // Local catalogue used by SellerSho's packing and Tipax workflows.
   getTapinBoxes: async (): Promise<{ success: boolean; boxes: TapinBoxAdminDto[]; defaultBoxId: string }> => {
     return apiRequest<{ success: boolean; boxes: TapinBoxAdminDto[]; defaultBoxId: string }>('/admin/settings/tapin-boxes', {
       method: 'GET',
       auth: true,
     });
   },
+
+  getTapinPostPackingBoxes: () => apiRequest<{ success: boolean; boxes: TapinPostPackingBoxDto[] }>(
+    '/admin/settings/tapin-boxes/post-preview',
+    { method: 'GET', auth: true, cache: 'no-store', timeout: 20000 },
+  ),
 
   updateTapinBoxes: async (boxes: TapinBoxAdminDto[]): Promise<{ success: boolean; boxes: TapinBoxAdminDto[]; defaultBoxId: string }> => {
     return apiRequest<{ success: boolean; boxes: TapinBoxAdminDto[]; defaultBoxId: string }>('/admin/settings/tapin-boxes', {
@@ -285,14 +338,34 @@ export const adminApi = {
   },
 
   getAdminBanners: async (): Promise<AdminBannerDto[]> => {
-    const data = await apiRequest<any>('/admin/banners', { method: 'GET', auth: true });
-    return Array.isArray(data) ? data : (data?.banners ?? []);
+    const data = await apiRequest<AdminBannerDto[] | { banners: AdminBannerDto[] }>('/admin/banners', { method: 'GET', auth: true });
+    const banners = Array.isArray(data) ? data : data?.banners;
+    if (!Array.isArray(banners)) throw new Error('پاسخ فهرست بنرها کامل دریافت نشد.');
+    return banners;
   },
 
-  getAdminSiteContent: async (): Promise<Record<string, any>> => {
-    const data = await apiRequest<any>('/admin/site-content', { method: 'GET', auth: true });
-    return data?.content ?? {};
+  getAdminSiteContent: async () => {
+    const data = await apiRequest<{ content: Record<string, unknown> }>('/admin/site-content', { auth: true, cache: 'no-store' });
+    if (!data?.content || typeof data.content !== 'object' || Array.isArray(data.content)) {
+      throw new Error('پاسخ محتوای سایت کامل دریافت نشد.');
+    }
+    return data.content;
   },
+
+  updateAdminSiteContent: (content: Record<string, string>) => apiRequest<{ success: boolean }>('/admin/site-content', {
+    method: 'PATCH', auth: true, body: JSON.stringify({ content }),
+  }),
+
+  getAdminStaticPages: async () => {
+    const data = await apiRequest<{ pages: StaticPageContent[] }>('/admin/static-pages', { auth: true, cache: 'no-store' });
+    if (!Array.isArray(data?.pages)) throw new Error('پاسخ فهرست صفحات کامل دریافت نشد.');
+    return data.pages;
+  },
+
+  updateAdminStaticPage: (key: string, changes: Partial<Omit<StaticPageContent, 'key'>>) => apiRequest<{ success: boolean }>(
+    `/admin/static-pages/${encodeURIComponent(key)}`,
+    { method: 'PATCH', auth: true, body: JSON.stringify(changes) },
+  ),
 
   getAdminReviews: async (): Promise<AdminReviewRow[]> => {
     const data = await apiRequest<any>('/admin/reviews', { method: 'GET', auth: true });
@@ -354,15 +427,27 @@ export const historicalReviewApi = {
   // PERF-02 Step 9: cursor pages over the summary view by default
   // (counts/flags only, no nested evidence). Pass view:'full' only when
   // the caller needs capped evidence lists for the whole page.
-  report: (params?: { limit?: number; cursor?: string; view?: 'summary' | 'full' }) => {
+  report: async (params?: HistoricalInventoryReportFilters & { limit?: number; cursor?: string; view?: 'summary' | 'full'; signal?: AbortSignal }) => {
     const query = new URLSearchParams();
     if (params?.limit) query.set('limit', String(params.limit));
     if (params?.cursor) query.set('cursor', params.cursor);
     if (params?.view) query.set('view', params.view);
+    if (params?.query) query.set('query', params.query);
+    if (params?.classification) query.set('classification', params.classification);
+    if (params?.reviewStatus) query.set('reviewStatus', params.reviewStatus);
     const suffix = query.toString() ? `?${query}` : '';
-    return apiRequest<{ readOnly:boolean; rows:HistoricalInventoryReportRow[]; total:number; limit:number; nextCursor:string; hasMore:boolean; view:string }>(`/warehouse/inventory/reconciliation-report${suffix}`, { method:'GET', auth:true });
+    const page = await apiRequest<HistoricalInventoryReportPage>(`/warehouse/inventory/reconciliation-report${suffix}`, { method:'GET', auth:true, signal:params?.signal });
+    if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.total) || page.total < page.rows.length
+      || (page.hasMore && (typeof page.nextCursor !== 'string' || !page.nextCursor))) {
+      throw new Error('گزارش تطبیق کامل دریافت نشد.');
+    }
+    return { ...page, rows: page.rows.map(row => parseHistoricalReportRow(row, params?.view === 'full')) };
   },
   // Single FULL row (bounded evidence lists) for the review modal.
-  row: (productId:string) => apiRequest<HistoricalInventoryReportRow>(`/warehouse/inventory/reconciliation-report?productId=${encodeURIComponent(productId)}`, { method:'GET', auth:true }),
-  review: (productId:string, payload:{status:HistoricalReviewStatus; reason:string; evidence:string[]}) => apiRequest(`/warehouse/inventory/reconciliation-reviews/${encodeURIComponent(productId)}`, { method:'POST', auth:true, body:JSON.stringify(payload) }),
+  row: async (productId:string, signal?:AbortSignal) => {
+    const row = await apiRequest<HistoricalInventoryReportRow>(`/warehouse/inventory/reconciliation-report?productId=${encodeURIComponent(productId)}`, { method:'GET', auth:true, signal });
+    if (row?.productId !== productId) throw new Error('پرونده کالای انتخاب‌شده دریافت نشد.');
+    return parseHistoricalReportRow(row, true);
+  },
+  review: (productId:string, payload:{status:HistoricalReviewStatus; reason:string; evidence:string[]}) => apiRequest<{ reviewStatus:HistoricalReviewStatus; currentStatus?:HistoricalReviewStatus; supersededReplay?:boolean }>(`/warehouse/inventory/reconciliation-reviews/${encodeURIComponent(productId)}`, { method:'POST', auth:true, body:JSON.stringify(payload) }),
 };

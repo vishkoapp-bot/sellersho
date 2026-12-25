@@ -82,6 +82,16 @@
     }
 }
 
+# The advertising alias shares the main domain's DNS. Redirect to one
+# origin for login, cart and attribution; never redirect a tenant host.
+(primary_www_redirect) {
+    @platform_www {
+        host www.sellersho.com
+        expression `"{$PLATFORM_HTTP_HOST:localhost}" == "sellersho.com"`
+    }
+    redir @platform_www https://sellersho.com{uri} 308
+}
+
 (frontend_tls_routes) {
     # EDGE-01 step 5 (audit §5.4/§7): edge access log. The Caddyfile
     # had no `log` directive, so the edge emitted no access log at
@@ -104,6 +114,7 @@
                 response_header_timeout 4s
             }
         }
+        import primary_www_redirect
         import frontend_budget_proxy
     }
 }
@@ -134,6 +145,7 @@ https://{$PLATFORM_HTTP_HOST:localhost} {
     route {
         @internal path /internal/*
         respond @internal 404
+        import primary_www_redirect
         @primary_https_only {
             host {$PLATFORM_HTTP_HOST:localhost}
             expression `"{$PLATFORM_PRIMARY_HTTPS_ONLY:false}" == "true"`

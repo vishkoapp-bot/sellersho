@@ -8,6 +8,8 @@ import (
 	"github.com/drup/platform/internal/customdomain"
 	"github.com/drup/platform/internal/observability"
 	"github.com/google/uuid"
+	"os"
+	"strings"
 	"time"
 )
 
@@ -21,17 +23,52 @@ func init() {
 	}
 }
 
+// d refers to a particular shop/domain pair. Approval of a different
+// domain on the same shop does not confer any rights on this domain.
+const approvedDomainSQL = `COALESCE((SELECT p.status='approved' FROM pending_approvals p
+ WHERE p.target_id=d.store_id AND p.entity_type='custom_domain' AND p.requested_data->>'value'=d.domain
+ ORDER BY p.created_at DESC,p.id DESC LIMIT 1),FALSE)`
+
+func StoreHasVerifiedDomain(ctx context.Context, q profileQuerier, id, domain string) (bool, error) {
+	var ok bool
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM store_domains d JOIN stores s ON s.id=d.store_id
+  WHERE d.store_id=$1 AND d.domain=$2 AND d.status='active' AND d.verified_at IS NOT NULL
+   AND s.status='active' AND (`+approvedDomainSQL+`))`, id, domain).Scan(&ok)
+	return ok, err
+}
+
+// Check DNS outside the approval transaction. A propagation delay must
+// not roll back the administrator's decision. Owners can retry in the panel.
+func (r *AdminRepository) ActivateApprovedDomain(ctx context.Context, id, edge string, resolver customdomain.Resolver) error {
+	var owner, domain string
+	err := r.db.QueryRowContext(ctx, `SELECT s.owner_user_id,d.domain FROM pending_approvals p
+  JOIN store_domains d ON d.store_id=p.target_id AND d.domain=p.requested_data->>'value'
+  JOIN stores s ON s.id=d.store_id WHERE p.id=$1 AND p.entity_type='custom_domain'
+  AND p.status='approved' AND p.requested_by=s.owner_user_id::text AND d.status='pending_dns'`, id).Scan(&owner, &domain)
+	if err != nil {
+		return err
+	}
+	return NewStoreRepository(r.db).VerifyOwnedDomain(ctx, owner, domain, edge, resolver)
+}
+
 type StoreDomain struct {
 	Domain     string     `json:"domain"`
 	StoreID    string     `json:"storeId"`
 	Token      string     `json:"verificationToken,omitempty"`
 	Status     string     `json:"status"`
 	Approved   bool       `json:"approved"`
+	Rejected   bool       `json:"rejected,omitempty"`
 	VerifiedAt *time.Time `json:"verifiedAt,omitempty"`
 }
 
 func (r *StoreRepository) GetOwnedDomains(ctx context.Context, userID string) ([]StoreDomain, error) {
-	rows, e := r.db.QueryContext(ctx, `SELECT d.domain,d.store_id,d.verification_token,d.status,d.verified_at,COALESCE((SELECT p.status='approved' FROM pending_approvals p WHERE p.target_id=d.store_id AND p.entity_type='custom_domain' AND p.requested_data->>'value'=d.domain ORDER BY p.created_at DESC,p.id DESC LIMIT 1),FALSE) FROM store_domains d JOIN stores s ON s.id=d.store_id WHERE s.owner_user_id=$1 ORDER BY d.created_at DESC`, userID)
+	rows, e := r.db.QueryContext(ctx, `SELECT d.domain,d.store_id,d.verification_token,d.status,d.verified_at,
+  COALESCE(a.status='approved',false),COALESCE(a.status='rejected',false)
+  FROM store_domains d JOIN stores s ON s.id=d.store_id
+  LEFT JOIN LATERAL (SELECT status FROM pending_approvals p WHERE p.target_id=d.store_id
+   AND p.entity_type='custom_domain' AND p.requested_data->>'value'=d.domain
+   ORDER BY p.created_at DESC,p.id DESC LIMIT 1) a ON TRUE
+  WHERE s.owner_user_id=$1 AND s.owner_type='dropshipper' ORDER BY d.verified_at DESC NULLS LAST,d.created_at DESC`, userID)
 	if e != nil {
 		return nil, e
 	}
@@ -39,7 +76,7 @@ func (r *StoreRepository) GetOwnedDomains(ctx context.Context, userID string) ([
 	out := []StoreDomain{}
 	for rows.Next() {
 		var d StoreDomain
-		if e = rows.Scan(&d.Domain, &d.StoreID, &d.Token, &d.Status, &d.VerifiedAt, &d.Approved); e != nil {
+		if e = rows.Scan(&d.Domain, &d.StoreID, &d.Token, &d.Status, &d.VerifiedAt, &d.Approved, &d.Rejected); e != nil {
 			return nil, e
 		}
 		out = append(out, d)
@@ -49,7 +86,12 @@ func (r *StoreRepository) GetOwnedDomains(ctx context.Context, userID string) ([
 func (r *StoreRepository) RequestDomain(ctx context.Context, userID, slug, raw string) (*StoreDomain, error) {
 	domain, e := customdomain.Normalize(raw)
 	if e != nil {
-		return nil, e
+		return nil, ErrStoreInput
+	}
+	for _, platformDomain := range strings.Split(os.Getenv("PLATFORM_DOMAINS"), ",") {
+		if strings.EqualFold(domain, strings.TrimSpace(platformDomain)) {
+			return nil, ErrStoreInput
+		}
 	}
 	tx, e := r.db.BeginTx(ctx, nil)
 	if e != nil {
@@ -57,22 +99,24 @@ func (r *StoreRepository) RequestDomain(ctx context.Context, userID, slug, raw s
 	}
 	defer tx.Rollback()
 	var id string
-	var limit int
-	// Only new or re-enabled domains consume a plan grant. A NULL expiry is
-	// the legacy undated assignment, not a grant for a missing plan.
-	if e = tx.QueryRowContext(ctx, `SELECT s.id, COALESCE((
-		SELECT p.allowed_custom_domains FROM subscription_plans p
-		WHERE p.id=s.active_plan_id AND p.is_active
-		AND (s.plan_expires_at IS NULL OR s.plan_expires_at > NOW())
-	),0) FROM stores s WHERE s.slug=$1 AND s.owner_user_id=$2 AND s.owner_type='dropshipper' FOR UPDATE`, slug, userID).Scan(&id, &limit); e != nil {
-		return nil, ErrStoreForbidden
-	}
-	var count int
-	if e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM store_domains WHERE store_id=$1 AND status<>'disabled'`, id).Scan(&count); e != nil {
+	if e = lockSellerProfile(ctx, tx, userID); e != nil {
 		return nil, e
 	}
-	if count >= limit {
-		return nil, ErrStoreInput
+	if e = tx.QueryRowContext(ctx, `SELECT id FROM stores WHERE slug=$1 AND owner_user_id=$2 AND owner_type='dropshipper' AND status='active' FOR UPDATE`, slug, userID).Scan(&id); e != nil {
+		if errors.Is(e, sql.ErrNoRows) {
+			return nil, ErrStoreForbidden
+		}
+		return nil, e
+	}
+	profile, e := readSellerProfile(ctx, tx, userID)
+	if e != nil {
+		return nil, e
+	}
+	if profile.Expired {
+		return nil, ErrPlanExpired
+	}
+	if profile.DomainCount >= profile.AllowedDomains {
+		return nil, ErrPlanDomains
 	}
 	d := StoreDomain{Domain: domain, StoreID: id, Token: uuid.NewString(), Status: "pending_dns"}
 	res, e := tx.ExecContext(ctx, `INSERT INTO store_domains(domain,store_id,verification_token) VALUES($1,$2,$3) ON CONFLICT(domain) DO UPDATE SET verification_token=EXCLUDED.verification_token,status='pending_dns',verified_at=NULL,created_at=NOW() WHERE store_domains.store_id=EXCLUDED.store_id AND store_domains.status='disabled'`, domain, id, d.Token)
@@ -118,7 +162,7 @@ func (r *StoreRepository) VerifyOwnedDomain(ctx context.Context, userID, domain,
 	if e = customdomain.Verify(ctx, resolver, domain, selected.Token, edge); e != nil {
 		return e
 	}
-	res, e := r.db.ExecContext(ctx, `UPDATE store_domains d SET status='active',verified_at=NOW() FROM stores s WHERE d.domain=$1 AND s.id=d.store_id AND s.owner_user_id=$2 AND s.status='active' AND d.verification_token=$3 AND d.status<>'disabled'`, domain, userID, selected.Token)
+	res, e := r.db.ExecContext(ctx, `UPDATE store_domains d SET status='active',verified_at=NOW() FROM stores s WHERE d.domain=$1 AND s.id=d.store_id AND s.owner_user_id=$2 AND s.status='active' AND d.verification_token=$3 AND d.status<>'disabled' AND (`+approvedDomainSQL+`)`, domain, userID, selected.Token)
 	if e != nil {
 		return e
 	}
@@ -132,7 +176,7 @@ func (r *StoreRepository) VerifyOwnedDomain(ctx context.Context, userID, domain,
 	return nil
 }
 func (r *StoreRepository) DisableOwnedDomain(ctx context.Context, userID, domain string) error {
-	res, e := r.db.ExecContext(ctx, `UPDATE store_domains d SET status='disabled',verified_at=NULL,verification_token=$3 FROM stores s WHERE d.domain=$1 AND s.id=d.store_id AND s.owner_user_id=$2`, domain, userID, uuid.NewString())
+	res, e := r.db.ExecContext(ctx, `WITH disabled AS (UPDATE store_domains d SET status='disabled',verified_at=NULL,verification_token=$3 FROM stores s WHERE d.domain=$1 AND s.id=d.store_id AND s.owner_user_id=$2 RETURNING d.store_id,d.domain), clear_seal AS (UPDATE store_trust t SET enamad_status='none',enamad_id='',enamad_code='',enamad_domain='',revision=revision+1,updated_at=now() FROM disabled x WHERE t.store_id=x.store_id AND t.enamad_domain=x.domain) SELECT * FROM disabled`, domain, userID, uuid.NewString())
 	if e != nil {
 		return e
 	}
@@ -161,7 +205,7 @@ func (r *StoreRepository) AllowedDomain(ctx context.Context, domain string) (str
 	dec, err, hit := customdomain.DefaultAllowCache.Load(domain, func() (customdomain.AllowDecision, error) {
 		observability.Default.RecordDomainAllowDBQuery()
 		var slug string
-		e := r.db.QueryRowContext(ctx, `SELECT s.slug FROM store_domains d JOIN stores s ON s.id=d.store_id WHERE d.domain=$1 AND d.status='active' AND s.status='active' AND COALESCE((SELECT p.status='approved' FROM pending_approvals p WHERE p.target_id=s.id AND p.entity_type='custom_domain' AND p.requested_data->>'value'=d.domain ORDER BY p.created_at DESC,p.id DESC LIMIT 1),FALSE)`, domain).Scan(&slug)
+		e := r.db.QueryRowContext(ctx, `SELECT s.slug FROM store_domains d JOIN stores s ON s.id=d.store_id WHERE d.domain=$1 AND d.status='active' AND d.verified_at IS NOT NULL AND s.status='active' AND COALESCE((SELECT p.status='approved' FROM pending_approvals p WHERE p.target_id=s.id AND p.entity_type='custom_domain' AND p.requested_data->>'value'=d.domain ORDER BY p.created_at DESC,p.id DESC LIMIT 1),FALSE)`, domain).Scan(&slug)
 		if e != nil {
 			if errors.Is(e, sql.ErrNoRows) {
 				return customdomain.AllowDecision{Allowed: false}, nil

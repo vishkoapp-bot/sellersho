@@ -1,14 +1,16 @@
+import { storePublicUrlPrefix } from '../../utils/routing';
 import React, { useState } from 'react';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { validateStoreSlug } from '../../utils/validators';
 import { storeApi } from '../../services/storeApi';
+import { isContentTextValid, useContentLimits } from '../../services/contentPolicy';
 import { SellerDomainsPanel } from './SellerDomainsPanel';
 import { isMockMode } from '../../services/apiClient';
 import { Globe, Check, Save, Plus, Clock, CheckCircle2, XCircle, Copy, Loader2, Server, ChevronDown, Store } from 'lucide-react';
 
-// Name and slug changes require approval. Storefront descriptions save directly.
+// Name and slug changes require approval. The About section is generated from public data.
 // The live domain panel uses the DNS API, and the mock flow simulates review locally.
 // G2 (Batch 4b): map a save failure to Persian copy. A 400 validation
 // failure (e.g. an over-long addon-section title) must never surface
@@ -23,7 +25,7 @@ export function storeSettingsSaveErrorMessage(err: unknown): string {
   return 'ذخیره انجام نشد. دوباره تلاش کن.';
 }
 
-export const SellerStoreSetupTab: React.FC = () => {
+export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({ onSubscription }) => {
   const {
     currentStore,
     patchStore,
@@ -37,11 +39,14 @@ export const SellerStoreSetupTab: React.FC = () => {
     toPersianDigits,
   } = useStore();
   const { success, error, info } = useToast();
+  const limits = useContentLimits();
   const [name, setName] = useState(currentStore.name);
   const [slug, setSlug] = useState(currentStore.slug);
   const [tagline, setTagline] = useState(currentStore.tagline || '');
-  const [shortDescription, setShortDescription] = useState(currentStore.shortDescription || '');
   const [addonSectionTitle, setAddonSectionTitle] = useState(currentStore.addonSectionTitle || '');
+  const invalidName = name.trim() !== currentStore.name && !isContentTextValid(name.trim(), 100);
+  const invalidTagline = !!tagline && !isContentTextValid(tagline, limits.tagline);
+  const invalidAddon = !!addonSectionTitle && !isContentTextValid(addonSectionTitle, limits.bannerTitle);
   const [newDomain, setNewDomain] = useState('');
   const [showDomainModal, setShowDomainModal] = useState(false);
   const [isSubmittingDomain, setIsSubmittingDomain] = useState(false);
@@ -55,7 +60,7 @@ export const SellerStoreSetupTab: React.FC = () => {
     maxStores: 1,
     name: 'شروع رایگان یک‌ماهه',
   };
-  const allowedCustomDomains = activePlan.allowedCustomDomains || 1;
+  const allowedCustomDomains = activePlan.allowedCustomDomains ?? 0;
 
   const pendingNameRequest = storeNameChangeRequests.find(
     (r) => r.storeId === currentStore.id && r.status === 'pending'
@@ -85,8 +90,12 @@ export const SellerStoreSetupTab: React.FC = () => {
     const slugChanged = newSlug !== currentStore.slug && !storeSlugChangeRequests.some(
       request => request.storeId === currentStore.id && request.status === 'pending' && request.requestedSlug === newSlug,
     );
-    if (nameChanged && (!newName || [...newName].length > 100 || new TextEncoder().encode(newName).length > 150 || newName.includes('\0'))) {
+    if (nameChanged && (!newName || [...newName].length > 100 || newName.includes('\0'))) {
       error('نام فروشگاه خالی یا بیش از حد طولانی است.');
+      return;
+    }
+    if (invalidName || invalidTagline || invalidAddon) {
+      error('محدودیت طول متن را رعایت کن و پیوند، اطلاعات تماس یا کد را از متن فروشگاه بردار.');
       return;
     }
     if (slugChanged) {
@@ -106,7 +115,6 @@ export const SellerStoreSetupTab: React.FC = () => {
       const addonTitle = addonSectionTitle.trim();
       const settings = {
         ...(tagline !== (currentStore.tagline || '') && { tagline }),
-        ...(shortDescription !== (currentStore.shortDescription || '') && { shortDescription }),
         ...(addonTitle !== (currentStore.addonSectionTitle || '') && { addonSectionTitle: addonTitle }),
       };
       if (Object.keys(settings).length > 0) {
@@ -114,7 +122,7 @@ export const SellerStoreSetupTab: React.FC = () => {
           const savedStore = await storeApi.saveStoreSettings(storeSlug, settings);
           if (savedStore?.id !== id) throw new Error('Invalid storefront settings response');
         }
-        patchStore(id, { ...settings, ...(settings.shortDescription !== undefined && { description: settings.shortDescription }) });
+        patchStore(id, settings);
       }
 
       if (nameChanged) {
@@ -170,9 +178,10 @@ export const SellerStoreSetupTab: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <SupplierSectionHeading title="مشخصات فروشگاه" description="نام، آدرس و توضیحی را تنظیم کن که مشتری در فروشگاه می‌بیند." icon={<Store />} />
+      <SupplierSectionHeading title="مشخصات فروشگاه" description="نام، آدرس و شعار فروشگاه را تنظیم کن. متن «درباره فروشگاه» از نام فروشگاه و دسته‌های کالا به‌صورت خودکار ساخته می‌شود." icon={<Store />} />
       <form onSubmit={handleSave} className="space-y-4 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
         <h3 className="text-base font-extrabold text-[#261b41]">اطلاعات ویترین</h3>
+        <p className="text-xs leading-6 text-slate-600">فقط متن ساده وارد کن. پیوند، اطلاعات تماس و کد در ویترین مجاز نیست.</p>
 
         <div className="grid gap-4 xl:grid-cols-2">
           <div>
@@ -187,6 +196,7 @@ export const SellerStoreSetupTab: React.FC = () => {
             </div>
             <input
               id="seller-store-name"
+              aria-invalid={invalidName}
               aria-describedby="seller-store-name-hint"
               type="text"
               value={name}
@@ -195,8 +205,9 @@ export const SellerStoreSetupTab: React.FC = () => {
               className="w-full text-[13px] p-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand outline-hidden"
               required
             />
-            <span id="seller-store-name-hint" className="mt-1 block text-xs leading-5 text-slate-600">
-              نام جدید پس از تأیید مدیر در فروشگاه نمایش داده می‌شود.
+            <span id="seller-store-name-hint" className={invalidName ? "mt-1 block text-xs leading-5 text-rose-700" : "mt-1 block text-xs leading-5 text-slate-600"}>
+              {[...name.trim()].length > 100 ? 'نام را کوتاه‌تر کن.' : invalidName ? 'نام را بدون پیوند، اطلاعات تماس یا کد وارد کن.' : 'نام جدید پس از تأیید مدیر در فروشگاه نمایش داده می‌شود.'}
+              {' '}{toPersianDigits([...name.trim()].length)} از ۱۰۰ نویسه
             </span>
           </div>
 
@@ -211,7 +222,7 @@ export const SellerStoreSetupTab: React.FC = () => {
               )}
             </div>
             <div className="flex items-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 ps-2.5 focus-within:border-brand" dir="ltr">
-              <span className="font-mono text-xs text-slate-600">sellershow.ir/store/</span>
+              <span className="font-mono text-xs text-slate-600">{storePublicUrlPrefix()}</span>
               <input
                 id="seller-store-slug"
                 aria-describedby="seller-store-slug-hint"
@@ -233,6 +244,7 @@ export const SellerStoreSetupTab: React.FC = () => {
             <label htmlFor="seller-store-tagline" className="mb-1 block text-sm font-bold text-slate-700">شعار فروشگاهت</label>
             <input
               id="seller-store-tagline"
+              aria-invalid={invalidTagline}
               aria-describedby="seller-store-tagline-hint"
               type="text"
               value={tagline}
@@ -241,24 +253,10 @@ export const SellerStoreSetupTab: React.FC = () => {
               placeholder="مثال: مرجع تخصصی لوازم جانبی و دیجیتال"
               className="w-full text-[13px] p-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand outline-hidden"
             />
-            <span id="seller-store-tagline-hint" className="mt-1 block text-xs leading-5 text-slate-600">
-              یک جمله کوتاه که زیر اسم فروشگاهت به مشتری نشان داده می‌شود.
+            <span id="seller-store-tagline-hint" className={`mt-1 block text-xs leading-5 ${invalidTagline ? 'text-rose-700' : 'text-slate-600'}`}>
+              {invalidTagline ? 'متن شعار را بررسی کن.' : 'یک جملهٔ کوتاه برای معرفی ویترین.'}
+              {' '}{toPersianDigits([...tagline].length)} از {toPersianDigits(limits.tagline)} نویسه
             </span>
-          </div>
-
-          <div>
-            <label htmlFor="seller-store-description" className="mb-1 block text-sm font-bold text-slate-700">
-              درباره فروشگاهت (کوتاه)
-            </label>
-            <textarea
-              id="seller-store-description"
-              rows={2}
-              value={shortDescription}
-              disabled={saving}
-              onChange={(e) => setShortDescription(e.target.value)}
-              placeholder="یک یا دو جمله بنویس: چه چیزی می‌فروشی و چرا از تو بخرند…"
-              className="w-full text-[13px] p-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand outline-hidden leading-relaxed"
-            />
           </div>
         </div>
 
@@ -275,13 +273,14 @@ export const SellerStoreSetupTab: React.FC = () => {
               type="text"
               value={addonSectionTitle}
               disabled={saving}
-              maxLength={200}
+              aria-invalid={invalidAddon}
               onChange={(e) => setAddonSectionTitle(e.target.value)}
               placeholder="محصولات مکمل"
               className="w-full text-[13px] p-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand outline-hidden"
             />
-            <span id="seller-store-addon-title-hint" className="block text-xs leading-5 text-slate-600">
-              عنوانی که بالای مکمل‌ها در صفحه کالا نمایش داده می‌شود؛ خالی بگذاری همان «محصولات مکمل» نشان داده می‌شود.
+            <span id="seller-store-addon-title-hint" className={`block text-xs leading-5 ${invalidAddon ? 'text-rose-700' : 'text-slate-600'}`}>
+              {invalidAddon ? 'عنوان را بررسی کن.' : 'اگر عنوان را خالی بگذاری، «محصولات مکمل» در صفحهٔ کالا نمایش داده می‌شود.'}
+              {' '}{toPersianDigits([...addonSectionTitle].length)} از {toPersianDigits(limits.bannerTitle)} نویسه
             </span>
           </div>
         </details>
@@ -292,7 +291,10 @@ export const SellerStoreSetupTab: React.FC = () => {
         </button>
       </form>
 
-      {!isMockMode() && <SellerDomainsPanel key={currentStore.id} slug={currentStore.slug} storeId={currentStore.id} />}
+      {!isMockMode() && <SellerDomainsPanel key={currentStore.id} slug={currentStore.slug} storeId={currentStore.id}
+        onSubscription={onSubscription} onDomain={domain => {
+          if (currentStore.customDomain !== domain) patchStore(currentStore.id, { customDomain: domain });
+        }} />}
 
       <div hidden={!isMockMode()} className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
         <button

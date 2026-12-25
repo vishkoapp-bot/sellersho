@@ -59,10 +59,10 @@ func (h RedisHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.Pro
 }
 func (m *Registry) SetGauge(name string, value float64) {
 	// Per-job worker gauges (D-04): last-success timestamp, backlog
-	// count and oldest-age for ALL seven jobs. The legacy worker_expiry_*
+	// count and oldest-age for all scheduled jobs. The legacy worker_expiry_*
 	// names are kept as aliases of unpaid-order-expiry so existing
 	// dashboard panels and gate G-02 keep working.
-	name = bounded(name, "postgres_up", "redis_up", "pg_connections", "pg_locked", "pg_deadlocks_total", "pg_transactions_total", "redis_pool_hits_total", "redis_pool_misses_total", "redis_pool_timeouts_total", "redis_pool_connections", "worker_expiry_last_success_timestamp_seconds", "worker_expiry_backlog", "worker_expiry_oldest_age_seconds", "worker_unpaid_order_expiry_last_success_timestamp_seconds", "worker_unpaid_order_expiry_backlog", "worker_unpaid_order_expiry_oldest_age_seconds", "worker_ad_cleanup_last_success_timestamp_seconds", "worker_ad_cleanup_backlog", "worker_ad_cleanup_oldest_age_seconds", "worker_qc_response_deadline_last_success_timestamp_seconds", "worker_qc_response_deadline_backlog", "worker_qc_response_deadline_oldest_age_seconds", "worker_supplier_sla_last_success_timestamp_seconds", "worker_supplier_sla_backlog", "worker_supplier_sla_oldest_age_seconds", "worker_delivery_lock_releaser_last_success_timestamp_seconds", "worker_delivery_lock_releaser_backlog", "worker_delivery_lock_releaser_oldest_age_seconds", "worker_monthly_settlement_last_success_timestamp_seconds", "worker_monthly_settlement_backlog", "worker_monthly_settlement_oldest_age_seconds", "worker_refund_reconciliation_last_success_timestamp_seconds", "worker_refund_reconciliation_backlog", "worker_refund_reconciliation_oldest_age_seconds", "backup_last_success_timestamp_seconds", "disk_free_ratio", "pg_active_connections", "pg_idle_connections", "finance_oldest_unknown_refund_seconds", "finance_unknown_refund_count", "finance_oldest_unknown_payment_seconds", "finance_unknown_payment_count", "finance_balance_mismatch_count", "finance_lock_wait_seconds")
+	name = bounded(name, "postgres_up", "redis_up", "pg_connections", "pg_locked", "pg_deadlocks_total", "pg_transactions_total", "redis_pool_hits_total", "redis_pool_misses_total", "redis_pool_timeouts_total", "redis_pool_connections", "worker_expiry_last_success_timestamp_seconds", "worker_expiry_backlog", "worker_expiry_oldest_age_seconds", "worker_unpaid_order_expiry_last_success_timestamp_seconds", "worker_unpaid_order_expiry_backlog", "worker_unpaid_order_expiry_oldest_age_seconds", "worker_ad_cleanup_last_success_timestamp_seconds", "worker_ad_cleanup_backlog", "worker_ad_cleanup_oldest_age_seconds", "worker_view_dedupe_cleanup_last_success_timestamp_seconds", "worker_view_dedupe_cleanup_backlog", "worker_view_dedupe_cleanup_oldest_age_seconds", "worker_qc_response_deadline_last_success_timestamp_seconds", "worker_qc_response_deadline_backlog", "worker_qc_response_deadline_oldest_age_seconds", "worker_supplier_sla_last_success_timestamp_seconds", "worker_supplier_sla_backlog", "worker_supplier_sla_oldest_age_seconds", "worker_delivery_lock_releaser_last_success_timestamp_seconds", "worker_delivery_lock_releaser_backlog", "worker_delivery_lock_releaser_oldest_age_seconds", "worker_monthly_settlement_last_success_timestamp_seconds", "worker_monthly_settlement_backlog", "worker_monthly_settlement_oldest_age_seconds", "worker_refund_reconciliation_last_success_timestamp_seconds", "worker_refund_reconciliation_backlog", "worker_refund_reconciliation_oldest_age_seconds", "backup_last_success_timestamp_seconds", "disk_free_ratio", "pg_active_connections", "pg_idle_connections", "finance_oldest_unknown_refund_seconds", "finance_unknown_refund_count", "finance_oldest_unknown_payment_seconds", "finance_unknown_payment_count", "finance_balance_mismatch_count", "finance_lock_wait_seconds")
 	if name == "other" {
 		return
 	}
@@ -95,6 +95,9 @@ type workerJob struct {
 var workerJobs = []workerJob{
 	{id: "unpaid-order-expiry", gaugePrefix: "worker_unpaid_order_expiry", staleAfter: 18, historyTable: "operations_job_runs", historyJobColumn: "job", backlogQuery: `SELECT count(*),COALESCE(EXTRACT(EPOCH FROM (now()-MIN(payment_expires_at))),0)::float8 FROM orders WHERE payment_status='pending' AND status IN ('pending','processing') AND payment_expires_at<=now()`},
 	{id: "ad-cleanup", gaugePrefix: "worker_ad_cleanup", staleAfter: 32, historyTable: "operations_job_runs", historyJobColumn: "job", backlogQuery: `SELECT COUNT(*),COALESCE(GREATEST(0,EXTRACT(EPOCH FROM clock_timestamp()-MIN(due)))::float8,0) FROM (SELECT bucket+INTERVAL '10 minutes' AS due FROM ad_request_limits WHERE bucket<NOW()-INTERVAL '10 minutes' UNION ALL SELECT expires_at+INTERVAL '1 hour' AS due FROM ad_fraud_keys WHERE expires_at<NOW()-INTERVAL '1 hour') q`},
+	{id: "view-dedupe-cleanup", gaugePrefix: "worker_view_dedupe_cleanup", staleAfter: 2703, historyTable: "operations_job_runs", historyJobColumn: "job", backlogQuery: `SELECT COUNT(*),COALESCE(GREATEST(0,EXTRACT(EPOCH FROM clock_timestamp()-MIN(due)))::float8,0)
+		FROM (SELECT ((day + 3)::timestamp AT TIME ZONE 'Asia/Tehran') AS due FROM view_dedupe_daily
+		WHERE day < (NOW() AT TIME ZONE 'Asia/Tehran')::date - 2 ORDER BY day LIMIT 1001) q`},
 	{id: "qc-response-deadline", gaugePrefix: "worker_qc_response_deadline", staleAfter: 92, historyTable: "operations_job_runs", historyJobColumn: "job", backlogQuery: `SELECT COUNT(*),COALESCE(GREATEST(0,EXTRACT(EPOCH FROM clock_timestamp()-MIN(due)))::float8,0) FROM (SELECT response_due_at AS due FROM qc_discrepancies WHERE status='open' AND responded_at IS NULL AND response_due_at<=NOW() AND escalated_at IS NULL ORDER BY response_due_at LIMIT 1001) q`},
 	{id: "supplier-sla", gaugePrefix: "worker_supplier_sla", staleAfter: 93, historyTable: "operations_job_runs", historyJobColumn: "job", backlogQuery: `SELECT COUNT(*),COALESCE(GREATEST(0,EXTRACT(EPOCH FROM clock_timestamp()-MIN(due)))::float8,0) FROM (SELECT COALESCE(m.assessed_at+INTERVAL '30 seconds',s.created_at) AS due FROM suppliers s LEFT JOIN supplier_sla_metrics m ON m.supplier_id=s.id WHERE (m.assessed_at IS NULL OR m.assessed_at<=NOW()-INTERVAL '30 seconds') AND NOT EXISTS(SELECT 1 FROM background_job_candidate_retry r WHERE r.job='supplier-sla' AND r.candidate=s.id AND r.next_retry_at>clock_timestamp()) ORDER BY due LIMIT 1001) q`},
 	{id: "delivery-lock-releaser", gaugePrefix: "worker_delivery_lock_releaser", staleAfter: 190, historyTable: "job_runs", historyJobColumn: "job_id", backlogQuery: `SELECT COUNT(*),COALESCE(GREATEST(0,EXTRACT(EPOCH FROM clock_timestamp()-MIN(due)))::float8,0) FROM (SELECT due FROM (SELECT shipped_at+INTERVAL '20 days' AS due FROM orders o WHERE status IN ('shipped','delivered_unconfirmed') AND NOT profit_released AND shipped_at<=NOW()-INTERVAL '20 days' AND NOT EXISTS(SELECT 1 FROM background_job_candidate_retry r WHERE r.job='delivery-confirm' AND r.candidate=o.id AND r.next_retry_at>clock_timestamp()) UNION ALL SELECT return_window_ends_at AS due FROM orders o WHERE status='delivered_confirmed' AND NOT profit_released AND return_window_ends_at<=NOW() AND NOT EXISTS(SELECT 1 FROM background_job_candidate_retry r WHERE r.job='delivery-release' AND r.candidate=o.id AND r.next_retry_at>clock_timestamp())) q ORDER BY due LIMIT 1001) q`},
@@ -110,7 +113,7 @@ var workerJobs = []workerJob{
 }
 
 // pollWorkerGauges publishes last-success / backlog / oldest-age gauges
-// for ALL seven jobs (D-04 + FIN-013) and reports whether any job is stale (D-04
+// for all scheduled jobs and reports whether any job is stale (D-04
 // alert input). A query that fails (e.g. a table missing pre-migration)
 // leaves that job's gauges untouched instead of failing the whole poll.
 // A job with no successful run on record (last == 0) counts as stale,
@@ -188,6 +191,7 @@ func (m *Registry) pollWorkerGauges(c context.Context, db *sql.DB) bool {
 //     mismatch gauge counts only RELEASED orders missing their release
 //     entry — the state that would actually be inconsistent.
 //   - lock wait: longest current lock wait in pg_stat_activity.
+//
 // A query that fails leaves that gauge untouched instead of failing
 // the whole poll, like pollWorkerGauges.
 func (m *Registry) pollFinanceGauges(c context.Context, db *sql.DB) (float64, bool) {
@@ -413,7 +417,7 @@ func (m *Registry) PollDependencies(ctx context.Context, client *redis.Client) {
 					m.SetGauge("pg_deadlocks_total", deadlocks)
 					m.SetGauge("pg_transactions_total", queries)
 				}
-				// Per-job worker gauges for all seven jobs (D-04 +
+				// Per-job worker gauges for all scheduled jobs (D-04 +
 				// FIN-013); the return value feeds the job_stale alert
 				// condition.
 				jobStale = m.pollWorkerGauges(c, db)

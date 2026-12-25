@@ -3,6 +3,7 @@ import { mockProducts, mockStores, mockCategories, mockSuppliers } from '../data
 import { Order, Store, PlatformSettings } from '../types/index';
 import { resolvePricing, DEFAULT_PACKAGING_TARIFFS } from '../utils/pricingEngine';
 import { maskCustomerForRole, ViewerRole } from '../utils/privacyMasker';
+import { validateStoreSlug } from '../utils/validators';
 
 export const apiRouter = Router();
 
@@ -124,7 +125,8 @@ apiRouter.get('/stores', (req: Request, res: Response) => {
 
 // Get store by slug
 apiRouter.get('/stores/:slug', (req: Request, res: Response) => {
-  const store = dynamicStores.find((s) => s.slug === req.params.slug);
+  const slug = String(req.params.slug).toLowerCase();
+  const store = dynamicStores.find((s) => s.slug.toLowerCase() === slug);
   if (!store) {
     return res.status(404).json({ error: 'Store not found' });
   }
@@ -139,7 +141,11 @@ apiRouter.post('/sellers/register', (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Missing required store fields' });
   }
 
-  const existing = dynamicStores.find((s) => s.slug === slug.toLowerCase());
+  if (typeof slug !== 'string') return res.status(400).json({ error: 'نامک ویترین معتبر نیست.' });
+  const validation = validateStoreSlug(slug);
+  if (!validation.valid) return res.status(400).json({ error: validation.error });
+  const normalizedSlug = slug.trim().toLowerCase();
+  const existing = dynamicStores.find((s) => s.slug.toLowerCase() === normalizedSlug);
   if (existing) {
     return res.status(409).json({ error: 'Store slug already taken' });
   }
@@ -147,7 +153,7 @@ apiRouter.post('/sellers/register', (req: Request, res: Response) => {
   const newStore: Store = {
     id: `store-${Date.now()}`,
     name: storeName,
-    slug: slug.toLowerCase().trim(),
+    slug: normalizedSlug,
     ownerType: 'dropshipper',
     ownerName,
     tagline: `ویترین اختصاصی ${storeName} با ضمانت ارسال انبار مرکزی`,

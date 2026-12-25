@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Info, RotateCcw, X } from 'lucide-react';
 import { ApiError, apiRequest } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
 import type { ProposedProduct } from '../../types';
@@ -25,7 +26,7 @@ const isImageCollectionReviewField = (fieldKey: string) =>
     /^\/(?:variants\/[^/]+\/)?(?:imageUrls|images)$/.test(fieldKey);
 /** Pure grouping helper: maps a review field key to its review section. */
 export function fieldSection(fieldKey: string): { id: string; title: string } {
-    if (isImageReviewField(fieldKey))
+    if (isImageReviewField(fieldKey) || isImageCollectionReviewField(fieldKey))
         return { id: 'images', title: 'تصاویر' };
     if (fieldKey.startsWith('/variants') || fieldKey.startsWith('/productSchema'))
         return { id: 'variants', title: 'تنوع و ویژگی‌ها' };
@@ -47,34 +48,42 @@ export const decisionMeta: Record<string, { label: string; cls: string }> = {
     approved: { label: 'تأیید شده', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
     rejected: { label: 'رد شده', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
 };
-const reviewButton = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold leading-5 text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50';
-const reviewPrimary = 'inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-deep px-3 py-2 text-sm font-bold leading-5 text-white hover:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50';
+const reviewButton = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold leading-5 text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 sm:text-sm';
+const reviewPrimary = 'inline-flex min-h-11 items-center justify-center rounded-lg bg-brand-deep px-2.5 py-1.5 text-xs font-bold leading-5 text-white hover:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 sm:text-sm';
 
-function FieldDecisionControl({ field, caption, disabled, readOnly, onDecision, onReason }: {
+function FieldDecisionControl({ field, caption, disabled, readOnly, advanceOnApprove, onDecision, onReason }: {
     field: ReviewField;
     caption: string;
     disabled?: boolean;
     readOnly?: boolean;
+    advanceOnApprove?: boolean;
     onDecision: (fieldKey: string, decision: string) => void;
     onReason: (fieldKey: string, reason: string) => void;
 }) {
     const reasonHelp = useId();
+    const approveButton = useRef<HTMLButtonElement>(null);
     const missingReason = field.decision === 'rejected' && !field.reason?.trim();
     if (readOnly) return field.reason ? <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700 [overflow-wrap:anywhere]">{field.reason}</p> : null;
     return <div className="space-y-2">
-        <div role="group" aria-label={'نتیجه ' + caption} className="grid grid-cols-3 gap-1.5">
-            {[
-                { value: 'pending', text: 'در انتظار', action: 'در انتظار بررسی', active: 'border-amber-300 bg-amber-50 text-amber-900' },
-                { value: 'approved', text: 'تأیید', action: 'تأیید', active: 'border-emerald-300 bg-emerald-50 text-emerald-800' },
-                { value: 'rejected', text: 'درخواست اصلاح', action: 'رد و درخواست اصلاح', active: 'border-rose-300 bg-rose-50 text-rose-800' },
-            ].map(option => <button key={option.value} type="button" disabled={disabled}
-                aria-label={option.action + ' ' + caption} aria-pressed={field.decision === option.value}
-                onClick={() => onDecision(field.field_key, option.value)}
-                className={'min-h-11 rounded-lg border px-1.5 py-1.5 text-xs font-bold leading-5 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50 ' + (field.decision === option.value ? option.active : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50')}>
-                {option.text}
-            </button>)}
+        <div role="group" aria-label={'نتیجه ' + caption} className="flex flex-wrap items-center gap-2">
+            <button ref={approveButton} type="button" disabled={disabled} aria-label={'تأیید ' + caption}
+                aria-pressed={field.decision === 'approved'} onClick={() => onDecision(field.field_key, 'approved')}
+                className={field.decision === 'approved' ? reviewButton + ' bg-brand-soft text-brand-deep' : reviewPrimary}>
+                {field.decision === 'approved' ? 'تأیید شد' : advanceOnApprove ? 'تأیید و بعدی' : 'تأیید'}
+            </button>
+            <button type="button" disabled={disabled} aria-label={'رد و درخواست اصلاح ' + caption}
+                aria-pressed={field.decision === 'rejected'} onClick={() => onDecision(field.field_key, 'rejected')}
+                className={reviewButton + (field.decision === 'rejected' ? ' bg-rose-50 text-rose-800' : '')}>
+                {field.decision === 'rejected' ? 'نیاز به اصلاح' : 'درخواست اصلاح'}
+            </button>
+            {(field.decision === 'approved' || field.decision === 'rejected') && <button type="button" disabled={disabled}
+                aria-label={`بازگرداندن ${caption} به در انتظار بررسی`} title="بازگشت به در انتظار بررسی"
+                className={reviewButton + ' min-w-11'}
+                onClick={() => { onDecision(field.field_key, 'pending'); approveButton.current?.focus(); }}>
+                <RotateCcw size={15} aria-hidden="true" />
+            </button>}
         </div>
-        {field.decision === 'rejected' && <>
+        {field.decision === 'rejected' && <div className="space-y-1">
             <label className="block text-sm font-bold text-slate-800">دلیل رد
                 <textarea aria-label={'دلیل رد ' + caption} value={field.reason || ''} disabled={disabled} required maxLength={2000}
                     aria-invalid={missingReason} aria-describedby={missingReason ? reasonHelp : undefined}
@@ -83,7 +92,7 @@ function FieldDecisionControl({ field, caption, disabled, readOnly, onDecision, 
                     className={'mt-1 block w-full rounded-lg border bg-white p-2.5 text-base font-normal leading-6 focus-visible:outline-2 focus-visible:outline-brand sm:text-sm ' + (missingReason ? 'border-rose-400' : 'border-slate-300')} />
             </label>
             {missingReason && <p id={reasonHelp} role="alert" className="text-xs font-bold text-rose-700">دلیل رد الزامی است.</p>}
-        </>}
+        </div>}
     </div>;
 }
 /** Publish gate: every field — including image fields — must be approved. */
@@ -159,11 +168,14 @@ function displayReference(field: ReviewField, refs: any) {
 }
 function ExpandableText({ text }: { text: string }) {
     const [expanded, setExpanded] = useState(false);
+    const textId = useId();
+    const textStyle = 'whitespace-pre-wrap text-sm leading-7 [overflow-wrap:anywhere]';
     if (text.length <= 400)
-        return <p className="whitespace-pre-wrap break-words text-sm leading-7">{text}</p>;
+        return <p className={textStyle}>{text}</p>;
     return <div>
-        <p className={`whitespace-pre-wrap break-words text-sm leading-7 ${expanded ? '' : 'line-clamp-6'}`}>{text}</p>
-        <button type="button" onClick={() => setExpanded(v => !v)} className="mt-1 min-h-11 px-2 text-xs font-bold text-blue-700">{expanded ? 'نمایش کمتر' : 'نمایش کامل متن'}</button>
+        <p id={textId} className={`${textStyle} ${expanded ? '' : 'line-clamp-6'}`}>{text}</p>
+        <button type="button" aria-expanded={expanded} aria-controls={textId} onClick={() => setExpanded(v => !v)}
+            className="min-h-11 rounded-md text-xs font-bold text-brand-deep underline-offset-4 hover:underline">{expanded ? 'نمایش کمتر' : 'نمایش کامل متن'}</button>
     </div>;
 }
 function ReviewImage({ src, alt }: { src: string; alt: string }) {
@@ -177,12 +189,15 @@ export function imageFieldUrl(field: ReviewField, refs: any): string | null {
     const value = displayReference(field, refs) ?? field.value;
     return reviewImageSource(value);
 }
-export function ImageGallery({ fields, refs, title, disabled, readOnly, onDecision, onReason }: {
+export function ImageGallery({ fields, refs, title, disabled, readOnly, selectedFieldKey, onSelectField, advanceOnApprove, onDecision, onReason }: {
     fields: ReviewField[];
     refs: any;
     title: string;
     disabled?: boolean;
     readOnly?: boolean;
+    selectedFieldKey?: string;
+    onSelectField?: (key: string) => void;
+    advanceOnApprove?: boolean;
     onDecision: (fieldKey: string, decision: string) => void;
     onReason: (fieldKey: string, reason: string) => void;
 }) {
@@ -193,17 +208,17 @@ export function ImageGallery({ fields, refs, title, disabled, readOnly, onDecisi
     const [selectedKey, setSelectedKey] = useState<string>();
     const [broken, setBroken] = useState<Record<string, boolean>>({});
     if (!images.length) return null;
-    const selected = Math.max(0, images.findIndex(image => image.field.field_key === selectedKey));
+    const selected = Math.max(0, images.findIndex(image => image.field.field_key === (selectedFieldKey ?? selectedKey)));
     const current = images[selected];
     const currentMeta = decisionMeta[current.field.decision] || decisionMeta.pending;
-    return <div className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
-        {images.length > 1 && <div className="flex gap-2 overflow-x-auto p-1" role="group" aria-label="تصاویر کالا">
+    return <div className="min-w-0 space-y-2 rounded-lg border border-slate-200 bg-white p-2.5">
+        {images.length > 1 && <div className="flex gap-1.5 overflow-x-auto p-1" role="group" aria-label="تصاویر کالا">
             {images.map(({ field, url, caption }, index) => {
                 const meta = decisionMeta[field.decision] || decisionMeta.pending;
                 return <button key={field.field_key} type="button" aria-pressed={index === selected}
                     aria-label={'تصویر ' + (index + 1) + ': ' + caption + ' — ' + meta.label}
-                    onClick={() => setSelectedKey(field.field_key)}
-                    className={'relative size-14 shrink-0 overflow-hidden rounded-lg border-2 focus-visible:outline-2 focus-visible:outline-brand ' + (index === selected ? 'border-brand' : 'border-slate-200')}>
+                    onClick={() => onSelectField ? onSelectField(field.field_key) : setSelectedKey(field.field_key)}
+                    className={'relative size-11 shrink-0 overflow-hidden rounded-md border-2 focus-visible:outline-2 focus-visible:outline-brand ' + (index === selected ? 'border-brand' : 'border-slate-200')}>
                     {broken[field.field_key] ? <span className="text-[10px] text-slate-600">بارگذاری نشد</span>
                         : <img src={url} alt="" loading="lazy" onError={() => setBroken(items => ({ ...items, [field.field_key]: true }))} className="size-full object-cover" />}
                     {field.decision !== 'pending' && <span aria-hidden="true" title={meta.label} className={'absolute end-1 top-1 size-3 rounded-full border-2 border-white ' + (field.decision === 'approved' ? 'bg-emerald-500' : 'bg-rose-500')} />}
@@ -214,14 +229,14 @@ export function ImageGallery({ fields, refs, title, disabled, readOnly, onDecisi
             {broken[current.field.field_key] ? <p className="p-4 text-center text-sm leading-6 text-slate-600">تصویر بارگذاری نشد.</p>
                 : <img src={current.url} alt={'تصویر ' + (selected + 1) + ' از ' + images.length + ' — ' + title}
                     onError={() => setBroken(items => ({ ...items, [current.field.field_key]: true }))}
-                    className="mx-auto max-h-64 w-full rounded-lg object-contain sm:max-h-80" />}
+                    className="mx-auto max-h-44 w-full rounded-lg object-contain sm:max-h-64" />}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-1 text-sm">
+        <div className="flex flex-wrap items-center gap-x-2 text-sm">
             <p className="font-bold">{current.caption} <span className="font-normal text-slate-600">({toPersianDigits(selected + 1)} از {toPersianDigits(images.length)})</span></p>
             <span className={'rounded-full border px-2 py-0.5 text-xs font-bold ' + currentMeta.cls}>{currentMeta.label}</span>
+            <a href={current.url} target="_blank" rel="noreferrer" className="ms-auto inline-flex min-h-11 items-center px-1 text-xs font-bold text-brand-deep underline focus-visible:outline-2 focus-visible:outline-brand">باز کردن تصویر کامل</a>
         </div>
-        <a href={current.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-xl px-2 text-sm font-bold text-brand-deep underline hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">باز کردن تصویر کامل</a>
-        <FieldDecisionControl field={current.field} caption={current.caption} disabled={disabled} readOnly={readOnly} onDecision={onDecision} onReason={onReason} />
+        <FieldDecisionControl field={current.field} caption={current.caption} disabled={disabled} readOnly={readOnly} advanceOnApprove={advanceOnApprove} onDecision={onDecision} onReason={onReason} />
     </div>;
 }
 export function ReviewAttributeValue({ attribute }: { attribute: any }) {
@@ -255,6 +270,7 @@ export function FieldValue({ field, refs = {} }: { field: ReviewField; refs?: an
       const alt = refs.proposal?.title ? `تصویر ${num} — ${refs.proposal.title}` : `تصویر کالا ${num}`;
       return <ReviewImage src={image} alt={alt} />;
     }
+    if (value == null || value === '') return <p className="text-sm text-slate-600">ثبت نشده</p>;
     return <ExpandableText text={typeof value === 'number' ? value.toLocaleString('fa-IR') : shown(value)} />;
 }
 type PublicationWarehouse = { id: string; name: string; cityName: string };
@@ -269,12 +285,15 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     id: string;
     initialTitle?: string;
     onClose: (status?: ProposedProduct['status']) => void;
-    onUpdated: (status?: ProposedProduct['status']) => void;
+    onUpdated: (status?: ProposedProduct['status'], productId?: string) => void;
     onRejectProduct?: (reason: string) => Promise<void>;
 }) {
     const { success } = useToast();
     const dialogRef = useRef<HTMLDialogElement>(null);
+    const reviewBody = useRef<HTMLDivElement>(null);
+    const fieldHeading = useRef<HTMLHeadingElement>(null);
     const titleId = useId();
+    const summaryId = useId();
     const approveAllHelpId = useId();
     const publicationWarehouseId = useId();
     const publicationWarehouseHelpId = `${publicationWarehouseId}-help`;
@@ -283,6 +302,8 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     const [publicationWarehouses, setPublicationWarehouses] = useState<PublicationWarehouse[] | null>(null);
     const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
     const [showApproved, setShowApproved] = useState(false);
+    const [showSummary, setShowSummary] = useState(false);
+    const [selectedField, setSelectedField] = useState<string>();
     const [proposal, setProposal] = useState<FieldReviewResponse['proposal']>(null);
     const refs = useReviewReferences(proposal);
     const [loading, setLoading] = useState(true);
@@ -369,11 +390,11 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                 }
             }
             if (publish) {
-                await apiRequest('/admin/approvals/' + encodeURIComponent(id) + '/review', {
+                const publication = await apiRequest<{ productId?: string }>('/admin/approvals/' + encodeURIComponent(id) + '/review', {
                     method: 'POST', auth: true,
                     body: JSON.stringify({ status: 'approved', supplierWarehouseId: selectedPublicationWarehouse?.id }),
                 });
-                onUpdated('approved');
+                onUpdated('approved', publication.productId);
                 onClose('approved');
                 success('کالا تأیید و منتشر شد.');
             } else {
@@ -414,11 +435,20 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     };
 
     const visibleFields = fields.filter(field => showApproved || readOnly || field.decision !== 'approved'
-        || savedFields.get(field.field_key)?.decision !== 'approved');
+        || savedFields.get(field.field_key)?.decision !== 'approved')
+        .sort((a, b) => Number(b.field_key === '/title') - Number(a.field_key === '/title'));
     const groups = FIELD_SECTION_ORDER.map(section => ({
         ...section,
         fields: visibleFields.filter(field => fieldSection(field.field_key).id === section.id),
     })).filter(section => section.fields.length);
+    const reviewOrder = groups.flatMap(group => group.fields);
+    const fieldIndex = Math.max(0, reviewOrder.findIndex(field => field.field_key === selectedField));
+    const activeField = reviewOrder[fieldIndex];
+    const activeGroup = activeField ? groups.find(group => group.id === fieldSection(activeField.field_key).id) : undefined;
+    const fieldStatus = activeField ? decisionMeta[activeField.decision] ?? decisionMeta.pending : undefined;
+    const nextField = reviewOrder[fieldIndex + 1];
+    const images = activeGroup?.id === 'images' ? activeGroup.fields : [];
+    const canToggleApproved = !readOnly && baseline.some(field => field.decision === 'approved');
     const submittedAt = proposal?.submittedAt || proposal?.createdAt || proposal?.created_at;
     const contextRows = [
         ['تأمین‌کننده', proposal?.supplierName || proposal?.supplierId],
@@ -428,47 +458,50 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
         ['گارانتی', proposal?.warranty],
         ['نوع محصول', proposal?.productType && (valueLabels[proposal.productType] ?? proposal.productType)],
     ].filter(([, value]) => value);
+    const goToField = (fieldKey: string, focus = false) => {
+        setSelectedField(fieldKey);
+        if (reviewBody.current) reviewBody.current.scrollTop = 0;
+        if (focus) requestAnimationFrame(() => fieldHeading.current?.focus({ preventScroll: true }));
+    };
     const setFieldDecision = (fieldKey: string, decision: string) => {
         setNotice('');
         setActionError('');
         setFields(items => items.map(field => field.field_key === fieldKey ? { ...field, decision, reason: decision === 'rejected' ? field.reason : '' } : field));
+        if (decision === 'approved' && activeField?.decision !== 'approved' && nextField) goToField(nextField.field_key, true);
     };
     const approvePendingFields = () => {
         setNotice('');
         setActionError('');
         setFields(items => items.map(field => field.decision === 'pending' ? { ...field, decision: 'approved', reason: '' } : field));
+        const rejected = reviewOrder.find(field => field.decision === 'rejected' && !field.reason?.trim())
+            ?? reviewOrder.find(field => field.decision === 'rejected');
+        if (rejected) goToField(rejected.field_key, true);
     };
     const setFieldReason = (fieldKey: string, reason: string) => {
         setNotice('');
         setFields(items => items.map(field => field.field_key === fieldKey ? { ...field, reason } : field));
-    };
-    const renderFieldCard = (field: ReviewField) => {
-        const caption = fieldCaption(field, refs);
-        const meta = decisionMeta[field.decision] || decisionMeta.pending;
-        return <article key={field.field_key} data-field-key={field.field_key} className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-sm font-bold leading-6 [overflow-wrap:anywhere]">{caption}</h4>
-                <span className={'rounded-full border px-2 py-0.5 text-xs font-bold ' + meta.cls}>{meta.label}</span>
-            </div>
-            <FieldValue field={field} refs={refs} />
-            <FieldDecisionControl field={field} caption={caption} disabled={!!action} readOnly={readOnly}
-                onDecision={setFieldDecision} onReason={setFieldReason} />
-        </article>;
     };
     const errorMessage = actionError && <p role="alert" className="rounded-lg bg-rose-50 p-2 text-sm leading-6 text-rose-900">{actionError}</p>;
     const progress = { save: 'در حال ذخیرهٔ تصمیم‌ها…', publish: 'در حال انتشار کالا…', reject: 'در حال رد کالا…' };
 
     return <dialog ref={dialogRef} aria-labelledby={titleId} dir="rtl"
         onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }}
-        className="m-auto h-dvh max-h-dvh w-full max-w-none overflow-hidden bg-white p-0 text-slate-900 backdrop:bg-slate-950/55 open:flex open:flex-col sm:h-[min(54rem,calc(100dvh-2rem))] sm:w-[calc(100%_-_2rem)] sm:max-w-4xl sm:rounded-2xl sm:border sm:border-slate-200 sm:shadow-2xl">
-        <header className="shrink-0 border-b border-slate-200 p-3 sm:p-4">
-            <div className="flex items-start justify-between gap-2">
+        className="panel-dialog-theme m-auto h-dvh max-h-dvh w-full max-w-none overflow-hidden bg-white p-0 text-slate-900 backdrop:bg-slate-950/55 open:flex open:flex-col sm:h-[min(42rem,calc(100dvh-2rem))] sm:w-[calc(100%_-_2rem)] sm:max-w-3xl sm:rounded-xl sm:border sm:border-slate-200 sm:shadow-xl">
+        <header className="shrink-0 border-b border-slate-200 px-3 py-1.5 sm:px-4">
+            <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                    <h2 id={titleId} className="text-base font-extrabold leading-7 sm:text-lg">{rejecting ? 'رد کالا و بازگشت به تأمین‌کننده' : 'بازبینی کالا'}</h2>
-                    {title && <p title={title} className="line-clamp-2 text-sm font-medium leading-6 text-slate-700 [overflow-wrap:anywhere]">{title}</p>}
+                    <h2 id={titleId} className="flex flex-wrap items-baseline gap-x-2 leading-5">
+                        <span className="text-xs font-medium text-slate-600">{rejecting ? 'رد کالا و بازگشت به تأمین‌کننده' : 'بازبینی کالا'}</span>
+                        {title && <strong className="text-sm font-extrabold [overflow-wrap:anywhere] sm:text-base">{title}</strong>}
+                    </h2>
                 </div>
-                <button type="button" disabled={!!action} onClick={dismiss} className={reviewButton}
-                    aria-label={rejecting ? 'بازگشت به بازبینی' : 'بستن پنجره بازبینی'}>{rejecting ? 'بازگشت' : 'بستن'}</button>
+                {!rejecting && contextRows.length > 0 && <button type="button" aria-expanded={showSummary} aria-controls={summaryId}
+                    onClick={() => { setShowSummary(previous => !previous); if (reviewBody.current) reviewBody.current.scrollTop = 0; }}
+                    className="ms-auto inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-bold text-brand-deep hover:bg-brand-soft">
+                    <Info size={15} aria-hidden="true" /> خلاصهٔ پیشنهاد
+                </button>}
+                <button type="button" disabled={!!action} onClick={dismiss} className={reviewButton + ' shrink-0'}
+                    aria-label={rejecting ? 'بازگشت به بازبینی' : 'بستن پنجره بازبینی'}>{rejecting ? 'بازگشت' : <X size={18} aria-hidden="true" />}</button>
             </div>
         </header>
 
@@ -491,7 +524,17 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                 </div>
             </footer>
         </> : <>
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-slate-50 p-3 sm:p-4">
+            {((!loading && !loadError && fields.length > 0) || canRejectProduct) && <div className="shrink-0 border-b border-slate-200 bg-white px-3 sm:px-4">
+                {!readOnly && <div className="flex flex-wrap items-center gap-x-2">
+                    {!loading && !loadError && fields.length > 0 && <button type="button" disabled={unavailable || pendingCount === 0} onClick={approvePendingFields}
+                        aria-describedby={approveAllHelpId} className={reviewButton}>تأیید همه</button>}
+                    <span id={approveAllHelpId} className="sr-only">فقط موارد در انتظار تأیید می‌شوند. انتشار نیاز به تأیید نهایی دارد.</span>
+                    {fields.length > 0 && <p aria-live="polite" className="text-xs leading-5 text-slate-700">{toPersianDigits(pendingCount)} در انتظار{rejectedCount > 0 && <> · {toPersianDigits(rejectedCount)} نیازمند اصلاح</>}</p>}
+                    {canRejectProduct && <button type="button" disabled={!!action} onClick={() => { setActionError(''); setRejecting(true); }}
+                        className="ms-auto min-h-11 rounded-lg px-1.5 text-xs font-bold text-rose-800 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-rose-700 disabled:opacity-50 sm:px-2 sm:text-sm">رد کل کالا</button>}
+                </div>}
+            </div>}
+            <div ref={reviewBody} className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain bg-brand-bg p-2 sm:px-4">
                 {loading && <p role="status" className="rounded-xl bg-white p-3 text-sm leading-7">در حال دریافت فیلدهای بازبینی…</p>}
                 {loadError && <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm leading-7 text-rose-900">
                     <p className="font-bold">بارگذاری بازبینی ناموفق بود.</p>
@@ -500,57 +543,66 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                 </div>}
                 {readOnly && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm font-bold leading-6 text-emerald-800">این کالا تأیید و منتشر شده است.</p>}
                 {proposal?.rejection_reason && proposal.status === 'rejected' && <p className="rounded-xl bg-rose-50 p-3 text-sm leading-6 text-rose-900">دلیل رد کالا {proposal.rejection_reason}</p>}
-                {contextRows.length > 0 && <dl className="grid gap-x-4 gap-y-1 rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 sm:grid-cols-2">
-                    {contextRows.map(([label, value]) => <div key={label} className="flex min-w-0 items-start gap-2">
-                        <dt className="shrink-0 text-slate-600">{label}</dt>
-                        <dd className="min-w-0 font-semibold [overflow-wrap:anywhere]" dir="auto">{value}</dd>
-                    </div>)}
-                </dl>}
-                {proposal && !refs.refsReady && !refs.refsError && <p role="status" className="text-xs text-slate-600">در حال دریافت نام دسته‌ها و مرجع‌ها…</p>}
-                {proposal && refs.refsError && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-6 text-amber-900">نام بعضی دسته‌ها و ویژگی‌ها بارگذاری نشد.</p>}
-                {proposal?.productType && <div className="space-y-1 rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6">
-                    <p className="font-bold">قیمت و موجودی</p>
-                    <p>مجموع موجودی {toPersianDigits(proposal.stock ?? 0)} · قیمت مبنا {proposal.supplierBaseCost != null ? formatPrice(Number(proposal.supplierBaseCost)) + ' تومان' : 'ثبت نشده'}</p>
-                    {proposal.variants?.map((variant: any, index: number) => <p key={variant.id ?? index} className="[overflow-wrap:anywhere]">تنوع {toPersianDigits(index + 1)} · {skuReviewLabel(proposal, variant)}</p>)}
-                </div>}
-                {(!loading && !loadError && fields.length > 0 || canRejectProduct) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        {fields.length > 0 && <p aria-live="polite" className="text-sm leading-6 text-slate-700">{toPersianDigits(pendingCount)} در انتظار · {toPersianDigits(rejectedCount)} نیازمند اصلاح</p>}
-                        {!readOnly && baseline.some(field => field.decision === 'approved') && <button type="button" aria-pressed={showApproved}
-                            onClick={() => setShowApproved(previous => !previous)} className={reviewButton}>
-                            {showApproved ? 'پنهان کردن تأییدشده‌ها' : 'نمایش تأییدشده‌ها'}
-                        </button>}
-                        {canRejectProduct && <button type="button" disabled={!!action} onClick={() => { setActionError(''); setRejecting(true); }}
-                            className="min-h-11 rounded-xl px-3 text-sm font-bold text-rose-800 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-rose-700 disabled:opacity-50">رد کل کالا</button>}
+                {contextRows.length > 0 && <div id={summaryId} hidden={!showSummary} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs leading-5 sm:text-sm">
+                    <div className="space-y-2">
+                        <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                            {contextRows.map(([label, value]) => <div key={label} className="flex min-w-0 items-start gap-2">
+                                <dt className="shrink-0 text-slate-600">{label}</dt>
+                                <dd className="min-w-0 font-semibold [overflow-wrap:anywhere]" dir="auto">{value}</dd>
+                            </div>)}
+                        </dl>
+                        {proposal?.productType && <>
+                            <p className="font-semibold">مجموع موجودی {toPersianDigits(proposal.stock ?? 0)} · قیمت مبنا {proposal.supplierBaseCost != null ? formatPrice(Number(proposal.supplierBaseCost)) + ' تومان' : 'ثبت نشده'}</p>
+                            {!!proposal.variants?.length && <ul className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                                {proposal.variants.map((variant: any, index: number) => <li key={variant.id ?? index} className="[overflow-wrap:anywhere]">تنوع {toPersianDigits(index + 1)} · {skuReviewLabel(proposal, variant)}</li>)}
+                            </ul>}
+                        </>}
                     </div>
-                )}
-                {!readOnly && !loading && !loadError && fields.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-slate-200 bg-white p-3">
-                    <button type="button" disabled={unavailable || pendingCount === 0} onClick={approvePendingFields}
-                        aria-describedby={approveAllHelpId} className={reviewButton}>تأیید همه</button>
-                    <p id={approveAllHelpId} className="text-xs leading-6 text-slate-700">فقط موارد در انتظار تأیید می‌شوند. برای انتشار، «تأیید نهایی و انتشار» را بزنید.</p>
                 </div>}
-                {!loading && !loadError && groups.map(group => (
-                    <section key={group.id} aria-label={group.title} className="space-y-2">
-                        <h3 className="sticky top-0 z-10 bg-slate-50 py-2 text-sm font-extrabold">{group.title} <span className="font-normal text-slate-600">({toPersianDigits(group.fields.length)})</span></h3>
-                        {group.id === 'images' ? <>
-                            <ImageGallery fields={group.fields} refs={refs} title={title || ''} disabled={!!action} readOnly={readOnly}
-                                onDecision={setFieldDecision} onReason={setFieldReason} />
-                            {group.fields.filter(field => !imageFieldUrl(field, refs)).map(renderFieldCard)}
-                        </> : group.fields.map(renderFieldCard)}
-                    </section>
-                ))}
+                {proposal && refs.refsError && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-6 text-amber-900">نام بعضی دسته‌ها و ویژگی‌ها بارگذاری نشد.</p>}
+                {!loading && !loadError && activeField && <>
+                    <nav aria-label="جابه‌جایی بین فیلدهای بازبینی" className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <button type="button" aria-label="مورد قبلی" disabled={fieldIndex === 0 || !!action} className={reviewButton}
+                            onClick={() => goToField(reviewOrder[fieldIndex - 1].field_key)}><ChevronRight size={17} aria-hidden="true" /></button>
+                        <span className="shrink-0 text-xs tabular-nums text-slate-700">{toPersianDigits(fieldIndex + 1)} از {toPersianDigits(reviewOrder.length)}</span>
+                        <button type="button" aria-label="مورد بعدی" disabled={!nextField || !!action} className={reviewButton}
+                            onClick={() => nextField && goToField(nextField.field_key)}><ChevronLeft size={17} aria-hidden="true" /></button>
+                        <select aria-label="رفتن به فیلد" value="" disabled={!!action} onChange={event => goToField(event.target.value)}
+                            className="min-h-11 min-w-24 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-base text-slate-900 sm:text-sm">
+                            <option value="" disabled>رفتن به فیلد</option>
+                            {groups.map(group => <optgroup key={group.id} label={group.title}>
+                                {group.fields.map(field => <option key={field.field_key} value={field.field_key}>
+                                    {fieldCaption(field, refs)}{field.decision === 'approved' ? ' · تأیید شده' : field.decision === 'rejected' ? ' · نیاز به اصلاح' : ''}
+                                </option>)}
+                            </optgroup>)}
+                        </select>
+                    </nav>
+                    <article key={activeField.field_key} data-field-key={activeField.field_key} className="min-w-0 space-y-3 rounded-lg border border-brand-border bg-white p-3 sm:p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <h3 ref={fieldHeading} tabIndex={-1} className="text-base font-extrabold [overflow-wrap:anywhere]">
+                                <span className="me-2 text-xs font-medium text-slate-600">{activeGroup?.title}</span>{fieldCaption(activeField, refs)}
+                            </h3>
+                            {fieldStatus && (!images.length || !imageFieldUrl(activeField, refs)) && <span className="text-xs font-medium text-slate-600">{fieldStatus.label}</span>}
+                        </div>
+                        {images.length > 0 && imageFieldUrl(activeField, refs) ? <ImageGallery fields={images} refs={refs} title={title || ''} disabled={!!action} readOnly={readOnly}
+                            selectedFieldKey={activeField.field_key} onSelectField={goToField} advanceOnApprove={!!nextField} onDecision={setFieldDecision} onReason={setFieldReason} /> : <>
+                            <FieldValue field={activeField} refs={refs} />
+                            <FieldDecisionControl field={activeField} caption={fieldCaption(activeField, refs)} disabled={!!action} readOnly={readOnly}
+                                advanceOnApprove={!!nextField} onDecision={setFieldDecision} onReason={setFieldReason} />
+                        </>}
+                    </article>
+                </>}
+                {!loading && !loadError && canToggleApproved && <button type="button" aria-pressed={showApproved} disabled={!!action}
+                    onClick={() => setShowApproved(previous => !previous)} className="min-h-11 rounded-md px-2 text-xs font-bold text-brand-deep hover:bg-brand-soft">
+                    {showApproved ? 'پنهان کردن فیلدهای تأییدشده' : 'نمایش فیلدهای تأییدشده'}
+                </button>}
                 {!loading && !loadError && !fields.length && <p className="rounded-xl bg-white p-3 text-sm text-slate-700">فیلدی برای بازبینی ثبت نشده است.</p>}
                 {!loading && publishReady && !visibleFields.length && <p className="rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-800">همهٔ موارد تأیید شده‌اند.</p>}
             </div>
-            {!readOnly && !loading && !loadError && fields.length > 0 && <footer className="shrink-0 space-y-2 border-t border-slate-200 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4">
+            {!readOnly && !loading && !loadError && fields.length > 0 && <footer className="shrink-0 space-y-1.5 border-t border-slate-200 bg-white px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4">
                 {errorMessage}
                 {action && <p role="status" className="text-xs font-bold text-slate-700">{progress[action]}</p>}
                 {notice && <p role="status" className="text-sm font-bold text-emerald-800">{notice}</p>}
-                <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs leading-5 text-slate-700">
-                    <p><strong>{toPersianDigits(approvedCount)} از {toPersianDigits(fields.length)}</strong> مورد تأیید شده</p>
-                    {dirty.length > 0 && <p>{toPersianDigits(dirty.length)} تغییر ذخیره‌نشده</p>}
-                    {rejectedWithoutReason && <p className="font-bold text-rose-800">برای موارد ردشده دلیل بنویسید.</p>}
-                </div>
                 {publishReady && publicationWarehouses && (publicationWarehouses.length > 0 ? <div className="space-y-1">
                     <label htmlFor={publicationWarehouseId} className="block text-sm font-bold">انبار مبدأ کالا</label>
                     <p id={publicationWarehouseHelpId} className="text-xs leading-5 text-slate-700">انبار مبدأ را بر اساس محل نگهداری واقعی موجودی کالا انتخاب کنید.</p>
@@ -563,11 +615,18 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                         </option>)}
                     </select>
                 </div> : <p className="text-sm leading-6 text-amber-900">برای انتشار، تأمین‌کننده باید انبار مبدأ فعالی داشته باشد.</p>)}
-                <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
-                    <button type="button" disabled={unavailable || !dirty.length || rejectedWithoutReason}
-                        onClick={() => void save()} className={reviewButton}>{rejectedCount ? 'ارسال برای اصلاح' : 'ذخیره تصمیم‌ها'}</button>
-                    <button type="button" disabled={unavailable || !canPublish}
-                        onClick={() => void save(true)} className={reviewPrimary}>تأیید نهایی و انتشار</button>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+                    <div className="flex flex-wrap items-center gap-x-2 text-xs leading-5 text-slate-700">
+                        <p><strong>{toPersianDigits(approvedCount)} از {toPersianDigits(fields.length)}</strong> مورد تأیید شده</p>
+                        {dirty.length > 0 && <p>{toPersianDigits(dirty.length)} تغییر ذخیره‌نشده</p>}
+                        {rejectedWithoutReason && <p className="font-bold text-rose-800">برای موارد ردشده دلیل بنویسید.</p>}
+                    </div>
+                    <div className="grid w-full grid-cols-2 gap-2 sm:ms-auto sm:flex sm:w-auto">
+                        <button type="button" disabled={unavailable || !dirty.length || rejectedWithoutReason}
+                            onClick={() => void save()} className={reviewButton}>{rejectedCount ? 'ارسال برای اصلاح' : 'ذخیره تصمیم‌ها'}</button>
+                        <button type="button" disabled={unavailable || !canPublish}
+                            onClick={() => void save(true)} className={reviewPrimary}>تأیید نهایی و انتشار</button>
+                    </div>
                 </div>
             </footer>}
         </>}

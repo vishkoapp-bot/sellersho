@@ -47,7 +47,7 @@ const statusLabels: Record<string, string> = {
   qc_failed: 'کنترل کیفیت رد شده',
   cancelled: 'لغوشده',
 };
-const primaryButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-deep px-4 py-2 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50';
+const primaryButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-brand-deep px-4 py-2 text-sm font-bold text-white hover:bg-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50';
 const secondaryButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-brand-border bg-white px-3 py-2 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50';
 const fieldClass = 'min-h-11 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus-visible:ring-2 focus-visible:ring-brand disabled:bg-slate-50';
 
@@ -234,22 +234,23 @@ export function WarehouseReceiveTab({ onGoToQC }: Props) {
     <div className="space-y-4 pb-6 sm:space-y-5">
       <SupplierSectionHeading title="دریافت کارتن" description="برچسب کارتن را اسکن کنید تا اقلام همان محموله برای شمارش باز شوند." icon={<ScanLine />} />
       <form onSubmit={event => { event.preventDefault(); void lookup(); }}
-        className="space-y-2 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-        <label htmlFor="warehouse-carton-code" className="block text-sm font-extrabold text-[#261b41]">کد روی کارتن</label>
+        className="panel-surface space-y-2 p-4 sm:p-5">
+        <label htmlFor="warehouse-carton-code" className="block text-sm font-extrabold text-slate-900">کد روی کارتن</label>
         <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-          <input ref={codeInput} id="warehouse-carton-code" value={code}
+          <input ref={codeInput} id="warehouse-carton-code" name="cartonCode" value={code}
             onChange={event => { setCode(event.target.value); setLookupError(''); }} disabled={busy || pending}
-            placeholder="کد محموله روی کارتن (اسکن یا تایپ دستی)" className={fieldClass + ' font-mono'}
+            aria-invalid={!!lookupError} aria-describedby={lookupError ? 'warehouse-carton-code-error' : undefined}
+            placeholder="کد محموله را اسکن یا تایپ کنید" className={fieldClass + ' font-mono placeholder-shown:text-right'}
             dir="ltr" autoComplete="off" autoCapitalize="characters" spellCheck={false} enterKeyHint="search" />
           <button type="submit" disabled={busy || pending} className={primaryButton}>
             <ScanLine aria-hidden="true" className="size-4" /> {lookingUp ? 'در حال جست‌وجو…' : 'باز کردن کارتن'}
           </button>
         </div>
-        {lookupError && <p role="alert" className="text-sm text-rose-800">{lookupError}</p>}
+        {lookupError && <p id="warehouse-carton-code-error" role="alert" className="text-sm text-rose-800">{lookupError}</p>}
       </form>
 
       {shipment && (
-        <section aria-labelledby="warehouse-carton-heading" className="space-y-4 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
+        <section aria-labelledby="warehouse-carton-heading" className="panel-surface space-y-4 p-4 sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
             <div className="min-w-0 space-y-1">
               <h3 ref={cartonHeading} tabIndex={-1} id="warehouse-carton-heading" className="text-base font-extrabold text-[#261b41]">اقلام کارتن</h3>
@@ -363,8 +364,8 @@ export function WarehouseReceiveTab({ onGoToQC }: Props) {
         </section>
       )}
 
-      <section aria-labelledby="warehouse-unit-lookup-heading" className="space-y-2 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-        <h3 id="warehouse-unit-lookup-heading" className="text-sm font-extrabold text-[#261b41]">جست‌وجوی واحد</h3>
+      <section aria-labelledby="warehouse-unit-lookup-heading" className="panel-surface space-y-2 p-4 sm:p-5">
+        <h3 id="warehouse-unit-lookup-heading" className="text-sm font-extrabold text-slate-900">جست‌وجوی واحد</h3>
         <UnitLookup compact />
       </section>
     </div>

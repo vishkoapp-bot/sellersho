@@ -1,10 +1,13 @@
+import { buildProductUrl } from '../../utils/routing';
+import { filterStoreProducts } from '../../utils/storeAssortment';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Copy, Images, Search, Check } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { storeApi } from '../../services/storeApi';
 import { buildAdBannerLink } from '../../utils/attributionTokens';
-import { CATEGORY_TO_OFFICIAL_NICHES_MAP, getProductNicheIds, OFFICIAL_NICHES } from '../../data/niches';
+import { hasCategoryTopic } from '../../data/sellerTopics';
+import { useSellerTopics } from './useSellerTopics';
 import { cardPriceVariantOf } from '../../utils/cardPrice';
 
 const sizes = [
@@ -19,20 +22,20 @@ const escapeHtml = (value: string) => value.replace(/[&<>\"']/g, (char) => ({ '&
 // ~206517-214200): live titles/describes the library in the informal
 // second person, and — unlike the previous candidate build — the copied
 // banner link is NOT origin-relative with a hand-built ad_token. Live
-// builds it as buildAdBannerLink(store URL, slug, `ad_library_<size>`)
+// Open the advertised product directly, even when it is on a later catalog page.
 // plus &productId=<id>, plus &campaignId=<id> when an ACTIVE banner
 // campaign exists (fetched on mount). Copy below is live's, verbatim.
 export const SellerAdLibrary: React.FC = () => {
   const { currentStore, products, niches, formatPrice, toPersianDigits } = useStore();
   const { success, error } = useToast();
-  const taxonomy = niches.length ? niches : OFFICIAL_NICHES;
+  const { topics } = useSellerTopics(niches, hasCategoryTopic(currentStore.selectedNicheIds));
   const ownNiches = useMemo(() => {
     if (currentStore.selectedNicheIds?.length) return currentStore.selectedNicheIds;
-    const categories = currentStore.activeCategories || [];
-    const mapped = categories.flatMap((category) => CATEGORY_TO_OFFICIAL_NICHES_MAP[category] || []);
+    const mapped = (currentStore.activeCategories ?? []).flatMap(category => topics.productIds({ category }));
     if (mapped.length) return [...new Set(mapped)];
-    return [...new Set(products.filter((product) => currentStore.activeProductIds?.includes(product.id)).flatMap(getProductNicheIds))];
-  }, [currentStore, products]);
+    return [...new Set(products.filter(product => currentStore.activeProductIds?.includes(product.id)).flatMap(topics.productIds))];
+  }, [currentStore, products, topics]);
+  const taxonomy = [...topics.curated, ...topics.branches.filter(row => ownNiches.includes(row.id))];
   const [nicheFilter, setNicheFilter] = useState('all');
   const [sizeFilter, setSizeFilter] = useState('all');
   const [productFilter, setProductFilter] = useState('all');
@@ -46,10 +49,11 @@ export const SellerAdLibrary: React.FC = () => {
       setActiveBannerCampaignId(active ? active.id : null);
     }).catch(() => setActiveBannerCampaignId(null));
   }, [currentStore.slug]);
-  const eligibleProducts = products.filter((product) => product.stock > 0);
-  const sortedProducts = [...eligibleProducts].sort((a, b) => Number(getProductNicheIds(b).some((id) => ownNiches.includes(id))) - Number(getProductNicheIds(a).some((id) => ownNiches.includes(id))) || a.title.localeCompare(b.title, 'fa'));
+  const eligibleProducts = filterStoreProducts(currentStore, products).filter((product) => product.stock > 0);
+  const mine = (product: (typeof products)[number]) => topics.productIds(product).some(id => ownNiches.includes(id));
+  const sortedProducts = [...eligibleProducts].sort((a, b) => Number(mine(b)) - Number(mine(a)) || a.title.localeCompare(b.title, 'fa'));
   const filteredProducts = sortedProducts.filter((product) =>
-    (nicheFilter === 'all' || (nicheFilter === 'mine' ? getProductNicheIds(product).some((id) => ownNiches.includes(id)) : getProductNicheIds(product).includes(nicheFilter))) &&
+    (nicheFilter === 'all' || (nicheFilter === 'mine' ? mine(product) : topics.productIds(product).includes(nicheFilter))) &&
     (productFilter === 'all' || product.id === productFilter) &&
     product.title.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   const selectedSizes = sizes.filter((size) => sizeFilter === 'all' || size.id === sizeFilter);
@@ -57,8 +61,8 @@ export const SellerAdLibrary: React.FC = () => {
   const banners = filteredProducts.flatMap((product) => selectedSizes.map((size) => ({ product, size, id: `${product.id}-${size.id}` })));
 
   const copy = async (product: (typeof products)[number], size: (typeof sizes)[number], id: string) => {
-    const storeUrl = `https://sellershow.ir/store/${currentStore.slug}`;
-    let target = buildAdBannerLink(storeUrl, currentStore.slug, `ad_library_${size.id}`);
+    const productUrl = window.location.origin + buildProductUrl(product, currentStore.slug);
+    let target = buildAdBannerLink(productUrl, currentStore.slug, `ad_library_${size.id}`);
     target += `&productId=${encodeURIComponent(product.id)}`;
     if (activeBannerCampaignId) target += `&campaignId=${encodeURIComponent(activeBannerCampaignId)}`;
     const image = new URL(product.image, window.location.origin);
@@ -88,7 +92,7 @@ export const SellerAdLibrary: React.FC = () => {
       <div className="flex justify-between text-xs text-slate-500"><span>{toPersianDigits(banners.length)} بنر</span><button type="button" onClick={() => { setNicheFilter('all'); setSizeFilter('all'); setProductFilter('all'); setSearch(''); setLimit(12); }} className="text-brand-deep">پاک‌کردن فیلترها</button></div>
       {banners.length === 0 && <p className="rounded-xl bg-slate-50 p-6 text-center text-xs">بنری با این فیلترها پیدا نشد.</p>}
       <div className="grid gap-3 sm:grid-cols-2">{banners.slice(0, limit).map(({ product, size, id }) => { const priced = cardPriceVariantOf(product); return (<article key={id} className="space-y-2 rounded-xl border border-slate-200 p-3">
-        <div className="flex flex-wrap justify-between gap-1 text-[10px]"><span>{size.title} · {size.width}×{size.height}</span>{getProductNicheIds(product).some((niche) => ownNiches.includes(niche)) && <span className="rounded-full bg-emerald-50 px-2 text-emerald-700">مناسب نیچ شما</span>}</div>
+        <div className="flex flex-wrap justify-between gap-1 text-[10px]"><span>{size.title} · {size.width}×{size.height}</span>{mine(product) && <span className="rounded-full bg-emerald-50 px-2 text-emerald-700">مناسب نیچ شما</span>}</div>
         <div className="flex justify-center rounded-xl bg-slate-100 p-2"><div style={{ aspectRatio: `${size.width}/${size.height}`, width: size.id === 'story' ? '50%' : '100%' }} className={`flex overflow-hidden items-center justify-center gap-1 rounded-lg bg-white p-2 ${size.id === 'leaderboard' ? 'flex-row' : 'flex-col'}`}><img loading="lazy" src={product.image} alt={product.title} className={`${size.id === 'leaderboard' ? 'h-full w-12' : 'h-1/2 w-2/3'} object-contain`} /><span className="line-clamp-2 text-center text-[10px] font-bold">{product.title}</span><span className="text-[9px] text-emerald-700">{priced.variant?.label ? `${priced.variant.label} · ` : ''}{formatPrice(priced.triple.price)} تومان</span></div></div>
         <button type="button" onClick={() => copy(product, size, id)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-deep px-3 text-xs font-bold text-white focus-visible:ring-2 focus-visible:ring-brand">{copiedId === id ? <Check className="h-4 w-4" strokeWidth={1.5} /> : <Copy className="h-4 w-4" strokeWidth={1.5} />}{copiedId === id ? 'کد بنر کپی شد' : 'کپی کد بنر'}</button>
       </article>); })}</div>

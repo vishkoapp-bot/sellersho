@@ -26,6 +26,11 @@ type FinanceRepository struct {
 // so no second DISP row is created. Callers map it to 409 (M2, round 2).
 var ErrDisputeOrderNotDisputable = errors.New("order cannot be disputed in its current status")
 
+// ErrDisputeOrderNotOwned is returned when a customer attempts to open a
+// dispute for an order belonging to another account. Staff callers use the
+// existing CreateDispute path and are authorized by the HTTP role gate.
+var ErrDisputeOrderNotOwned = errors.New("order does not belong to customer")
+
 // ErrDisputeIDCollision is returned by CreateDispute when the
 // generated dispute id collides with an existing row. Callers map it
 // to a JSON 409, never a raw DB error body (M2, round 2).
@@ -141,6 +146,21 @@ func (r *FinanceRepository) GetDisputes(ctx context.Context) ([]domain.Dispute, 
 // mismatch and also fails closed. The dispute type is stored as given;
 // handlers validate it against the disputes CHECK values.
 func (r *FinanceRepository) CreateDispute(ctx context.Context, d domain.Dispute) error {
+	return r.createDispute(ctx, d, "")
+}
+
+// CreateCustomerDispute is the customer-scoped variant of CreateDispute. The
+// ownership check is performed inside the same transaction that locks and
+// admits the order, so the HTTP layer cannot be bypassed by changing an order
+// between a separate preflight query and the write.
+func (r *FinanceRepository) CreateCustomerDispute(ctx context.Context, d domain.Dispute, customerID string) error {
+	if strings.TrimSpace(customerID) == "" {
+		return ErrDisputeOrderNotOwned
+	}
+	return r.createDispute(ctx, d, customerID)
+}
+
+func (r *FinanceRepository) createDispute(ctx context.Context, d domain.Dispute, customerID string) error {
 	if d.ClaimAmount <= 0 || validateSignedFinanceMoney(d.ClaimAmount) != nil {
 		return ErrDisputeInput
 	}
@@ -160,12 +180,26 @@ func (r *FinanceRepository) CreateDispute(ctx context.Context, d domain.Dispute)
 
 	var resolvedID, resolvedNumber string
 	var orderStoreID sql.NullString
+	var orderCustomerID sql.NullString
 	var customerName string
-	if err := tx.QueryRowContext(ctx, `SELECT id, order_number, store_id, customer_full_name FROM orders WHERE id = $1 OR order_number = $1`, orderRef).Scan(&resolvedID, &resolvedNumber, &orderStoreID, &customerName); err != nil {
+	orderLookup := `SELECT id, order_number, store_id, customer_full_name FROM orders WHERE id = $1 OR order_number = $1`
+	if customerID != "" {
+		orderLookup = `SELECT id, order_number, store_id, customer_full_name, customer_user_id::text FROM orders WHERE id = $1 OR order_number = $1`
+	}
+	var lookupErr error
+	if customerID != "" {
+		lookupErr = tx.QueryRowContext(ctx, orderLookup, orderRef).Scan(&resolvedID, &resolvedNumber, &orderStoreID, &customerName, &orderCustomerID)
+	} else {
+		lookupErr = tx.QueryRowContext(ctx, orderLookup, orderRef).Scan(&resolvedID, &resolvedNumber, &orderStoreID, &customerName)
+	}
+	if err := lookupErr; err != nil {
 		if err == sql.ErrNoRows {
 			return fmt.Errorf("order not found: %s", orderRef)
 		}
 		return err
+	}
+	if customerID != "" && (!orderCustomerID.Valid || orderCustomerID.String != customerID) {
+		return ErrDisputeOrderNotOwned
 	}
 	if err := lockOrderFinanceTx(ctx, tx, resolvedID); err != nil {
 		return err

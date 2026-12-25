@@ -33,4 +33,14 @@ test('mobile admin order tracking searches filtered results, pages, and opens re
     await page.waitForSelector('dialog', { hidden: true });
     assert.equal(await button.evaluate(element => document.activeElement === element), true);
     assert.doesNotMatch(await page.$eval('main', main => main.innerText), /ORD-456/);
+
+    await fillInput(page, '#admin-orders-search', '');
+    await clickText(page, 'جست‌وجو');
+    await page.select('#admin-orders-status', 'tapin_review');
+    await waitText(page, 'ORD-TAPIN');
+    await clickText(page, 'جزئیات رهگیری');
+    const tapinDetails = await page.$eval('dialog[open]', dialog => dialog.innerText);
+    assert.match(tapinDetails, /نتیجهٔ ثبت در تاپین نامشخص است/);
+    assert.match(tapinDetails, /REF-TAPIN-FIXTURE/);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
   }));

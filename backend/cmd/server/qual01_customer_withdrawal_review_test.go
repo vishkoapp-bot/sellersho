@@ -94,6 +94,14 @@ func TestQual01CustomerWithdrawalReviewAtomicity(t *testing.T) {
 			Scan(&s.status, &s.by, &s.reason, &s.reviewedAt, &s.transferDate, &s.confirmedAt, &s.transferRef, &s.confirmedBy, &s.updatedAt); err != nil {
 			t.Fatal(err)
 		}
+		// Concurrent requests can put later reads on a different PostgreSQL
+		// connection that represents the same instant with a different Location.
+		s.updatedAt = s.updatedAt.UTC()
+		for _, timestamp := range []*sql.NullTime{&s.reviewedAt, &s.transferDate, &s.confirmedAt} {
+			if timestamp.Valid {
+				timestamp.Time = timestamp.Time.UTC()
+			}
+		}
 		return s
 	}
 	wallet := func(t *testing.T, owner string, wantLocked int64) {
@@ -152,8 +160,11 @@ func TestQual01CustomerWithdrawalReviewAtomicity(t *testing.T) {
 			t.Fatalf("wrong committed state for %s: %+v", winner.status, got)
 		}
 		wallet(t, owner, wantLocked)
-		if request(t, sibling) != other || journal(t) != ledger {
-			t.Fatal("review changed sibling request or ledger")
+		if request(t, sibling) != other {
+			t.Fatal("review changed the sibling request")
+		}
+		if journal(t) != ledger {
+			t.Fatal("review changed the ledger")
 		}
 	})
 

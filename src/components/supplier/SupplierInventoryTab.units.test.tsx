@@ -29,11 +29,11 @@ test('inventory location rows expose a drill-down only for an allocated balance 
   const html = renderToStaticMarkup(<SupplierInventoryView
     items={[product]} totalCount={1} productsById={{ p1: product }}
     locations={[
-      { ...base, locationKey: 'with-balance', allocation: 'sku', balanceId: 'b1' },
-      { ...base, locationKey: 'without-balance', allocation: 'sku' },
-      { ...base, locationKey: 'unallocated', allocation: 'unallocated', balanceId: 'b2' },
+      { ...base, locationKey: 'with-balance', warehouseName: 'انبار قم', allocation: 'sku', balanceId: 'b1' },
+      { ...base, locationKey: 'without-balance', warehouseName: 'انبار شیراز', allocation: 'sku' },
+      { ...base, locationKey: 'unallocated', warehouseName: 'انبار کرج', allocation: 'unallocated', balanceId: 'b2' },
     ]}
-    returns={[]} shareData={null} shareLoaded={false} loading={false} error="" retry={noop}
+    returns={[]} shareData={null} loading={false} error="" retry={noop}
     query="" onQueryChange={noop} statusFilter="all" onStatusFilterChange={noop}
     statusCounts={{ all: 1, in: 1, low: 0, out: 0 }}
     editing={null} editVariants={variants} saving={false}
@@ -44,9 +44,9 @@ test('inventory location rows expose a drill-down only for an allocated balance 
     onReturnVariantChange={noop} onReturnQuantityChange={noop} onReturnMethodChange={noop}
     onReturnReasonChange={noop} onSubmitReturn={noop} onCancelReturn={noop} returnableOf={() => 0}
   />);
-  assert.match(html, /with-balance[^<]*۵ عدد[^<]*<\/p><div[^>]*><button[^>]*>— واحد/);
-  assert.match(html, /without-balance[^<]*۵ عدد[^<]*<\/p><span>—<\/span>/);
-  assert.match(html, /unallocated[^<]*۵ عدد[^<]*<\/p><span>بدون واحد سریال‌دار<\/span>/);
+  assert.match(html, /انبار قم[^<]*۵ عدد[^<]*<\/p><div[^>]*><button[^>]*>کدهای واحد/);
+  assert.match(html, /انبار شیراز[^<]*۵ عدد[^<]*<\/p><span>—<\/span>/);
+  assert.match(html, /انبار کرج[^<]*۵ عدد[^<]*<\/p><span>بدون واحد سریال‌دار<\/span>/);
 });
 
 test('an expanded lot shows its unit codes, statuses, print states and pagination', () => {

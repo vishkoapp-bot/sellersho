@@ -3,9 +3,11 @@ import { apiRequest } from '../../../services/apiClient';
 import { Product } from '../../../types';
 import { toPersianDigits } from '../../../utils/formatters';
 import { useStore } from '../../../context/StoreContext';
-import { Truck, ShieldCheck, RotateCcw, Star } from 'lucide-react';
+import { Truck, ShieldCheck, RotateCcw, Star, ChevronLeft } from 'lucide-react';
 import { CampaignDiscountBadge } from '../../../components/common/CampaignDiscountBadge';
+import { VerifiedStoreReviews } from '../../storefront/VerifiedStoreReviews';
 import { productWeightLabel, resolveStockBadge } from '../../../utils/productPurchase';
+import { productAttributeLabel } from '../../../utils/productAttributeLabels';
 import { toPersianDigits as toPersianDigitsFmt } from '../../../utils/formatters';
 
 export const ProductDetailTabs: React.FC<{ product: Product; fashion?: boolean; central?: boolean }> = ({ product, fashion = false, central = false }) => {
@@ -76,7 +78,7 @@ export const ProductDetailTabs: React.FC<{ product: Product; fashion?: boolean; 
                 )}
                 {Object.entries(product.specs || {}).map(([k, v]) => (
                   <div key={k} className="py-1.5 lg:py-2.5 flex justify-between gap-3 text-[11px] lg:text-sm">
-                    <dt className={fashion ? 'text-[#737373]' : 'text-slate-400'}>{k}</dt>
+                    <dt className={fashion ? 'text-[#737373]' : 'text-slate-400'}>{productAttributeLabel(k)}</dt>
                     <dd className={fashion ? 'font-bold text-[#1c1c1a]' : 'font-bold text-slate-800'}>{v}</dd>
                   </div>
                 ))}
@@ -84,61 +86,19 @@ export const ProductDetailTabs: React.FC<{ product: Product; fashion?: boolean; 
             ) : null}
           </div>
         ) : (
-          <ReviewsTab productId={product.id} fashion={fashion} />
+          <ReviewsTab productId={product.id} />
         )}
         </div>
       </div>
   );
 };
 
-// FIX 14: live's reviews tab is data-driven (GET /products/{id}/reviews);
-// the empty text renders only when items is actually empty.
-const ReviewsTab: React.FC<{ productId: string; fashion?: boolean }> = ({ productId, fashion = false }) => {
-  const [state, setState] = useState<{ loading: boolean; error: boolean; items: any[] }>({ loading: true, error: false, items: [] });
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    let on = true;
-    setState({ loading: true, error: false, items: [] });
-    apiRequest<{ items?: any[] }>('/products/' + productId + '/reviews')
-      .then((res) => { if (on) setState({ loading: false, error: false, items: res.items || [] }); })
-      .catch(() => { if (on) setState({ loading: false, error: true, items: [] }); });
-    return () => { on = false; };
-  }, [productId, retry]);
-  if (state.loading) {
-    return (
-      <div className={fashion ? 'p-2.5 bg-white border border-[#e5e0d8] rounded-none text-xs lg:text-sm space-y-1' : 'p-2.5 bg-slate-50 rounded-xl text-xs lg:text-sm space-y-1'}>
-        <p className={`${fashion ? 'text-[#737373]' : 'text-slate-500'} text-sm`} role="status">در حال بارگذاری نظرات…</p>
-      </div>
-    );
-  }
-  // Live rv error state (bundle-proven): exact copy + button.
-  if (state.error) {
-    return (
-      <div className="py-2 space-y-2">
-        <p className={`text-[11px] ${fashion ? 'text-[#737373]' : 'text-slate-600'}`} role="alert">بارگذاری نظرات ناموفق بود.</p>
-        <button type="button" onClick={() => setRetry((r) => r + 1)} className={fashion ? 'text-[11px] font-bold px-3 py-1.5 rounded-none border border-[#e5e0d8] text-[#1c1c1a] hover:bg-[#f2f2f2]' : 'text-[11px] font-bold px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50'}>تلاش مجدد</button>
-      </div>
-    );
-  }
-  if (state.items.length === 0) {
-    return (
-      <div className={fashion ? 'p-2.5 bg-white border border-[#e5e0d8] rounded-none text-xs lg:text-sm space-y-1' : 'p-2.5 bg-slate-50 rounded-xl text-xs lg:text-sm space-y-1'}>
-        <p className={`${fashion ? 'text-[#737373]' : 'text-slate-500'} text-[11px]`}>هنوز نظری برای این کالا ثبت نشده است.</p>
-      </div>
-    );
-  }
-  return (
-    <div className="space-y-2">
-      {state.items.map((r: any, i: number) => (
-        <div key={r.id || i} className={fashion ? 'p-2.5 bg-white border border-[#e5e0d8] rounded-none text-xs lg:text-sm space-y-1' : 'p-2.5 bg-slate-50 rounded-xl text-xs lg:text-sm space-y-1'}>
-          {(r.rating || r.score) && <p className="font-bold text-amber-500">★ {r.rating || r.score}</p>}
-          <p className={`${fashion ? 'text-[#737373]' : 'text-slate-600'} text-[11px] lg:text-sm leading-relaxed`}>{r.body || r.text || r.comment || r.content || ''}</p>
-          {(r.isVerifiedBuyer || r.verified) && <p className="text-emerald-600 text-[10px] font-bold">خریدار تأییدشده</p>}
-        </div>
-      ))}
-    </div>
-  );
-};
+function ReviewsTab({ productId }: { productId: string }) {
+  const { currentStore } = useStore();
+  const accent = currentStore?.templateConfig?.accentColor;
+  return <VerifiedStoreReviews storeId={currentStore?.id} productId={productId}
+    accentColor={typeof accent === 'string' && /^#[0-9a-f]{6}$/i.test(accent) ? accent : 'var(--tpl-accent, var(--color-brand-deep, #103e32))'} />;
+}
 
 export const ProductStockLine: React.FC<{ product: Product; fashion?: boolean; selectedVariantId?: string | null }> = ({
   product, fashion = false, selectedVariantId = null,
@@ -214,13 +174,13 @@ export const ProductDetailInfo: React.FC<{ product: Product; fashion?: boolean; 
   return (
     <div className={central ? "central-pdp-intro" : "space-y-3.5 text-xs"}>
       {breadcrumb.length > 0 && (
-        <nav aria-label="مسیر صفحه" className={`flex flex-wrap items-center gap-x-1 text-[11px] lg:text-sm ${fashion ? 'text-[#737373]' : 'text-slate-500'}`}>
+        <nav aria-label="مسیر صفحه" className={central ? 'central-pdp-breadcrumb' : `flex flex-wrap items-center gap-x-1 text-[11px] lg:text-sm ${fashion ? 'text-[#737373]' : 'text-slate-500'}`}>
           <button type="button" onClick={() => { if (routeStoreSlug) setActiveView('seller_storefront', { storeSlug: routeStoreSlug }); else setActiveView('customer'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:underline">خانه</button>
           {breadcrumb.map((b) => (
-            <React.Fragment key={b.slug}>
-              <span aria-hidden="true">/</span>
+            <span className={central ? 'central-pdp-crumb' : 'contents'} key={b.slug}>
+              {central ? <ChevronLeft size={12} aria-hidden="true" /> : <span aria-hidden="true">/</span>}
               <button type="button" onClick={() => openCatalogCategory(b.slug)} className="hover:underline">{b.title}</button>
-            </React.Fragment>
+            </span>
           ))}
           {!central && <span aria-hidden="true">/</span>}
           {!central && <span aria-current="page" className="font-bold">{product.title}</span>}

@@ -256,7 +256,7 @@ def main() -> int:
     if not classification_path.is_file():
         print(f"missing migration classification: {classification_path} (MIG-02 step 1)", file=sys.stderr)
         return 2
-    classification = json.loads(classification_path.read_text())
+    classification = json.loads(classification_path.read_text(encoding="utf-8"))
     repo = Path(args.repo) if args.repo else REPO
     last_compatible = compute_last_compatible(classification, repo,
                                               args.commit)

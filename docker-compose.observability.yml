@@ -72,8 +72,7 @@ services:
       # so rules load from disk at startup. Do not re-add lifecycle
       # without a written reason and a loopback-only restriction.
     volumes:
-      - ./ops/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./ops/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./ops/observability:/etc/prometheus:ro
       - prometheus_data:/prometheus
 
   grafana:

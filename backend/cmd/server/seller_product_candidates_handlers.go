@@ -69,7 +69,19 @@ func handleSellerProductCandidates(w http.ResponseWriter, r *http.Request, repo 
 			}
 		}
 	}
-	products, hasMore, err := repo.ListSellerProductCandidates(ctx, store.ID, strings.TrimSpace(query.Get("q")), after, ids, limit)
+	var inStockOnly *bool
+	if values, ok := query["inStockOnly"]; ok {
+		if len(values) != 1 || (values[0] != "true" && values[0] != "false") {
+			sellerError(w, repository.ErrStoreInput)
+			return
+		}
+		only := values[0] == "true"
+		inStockOnly = &only
+	}
+	products, hasMore, err := repo.ListSellerProductCandidates(ctx, store.ID, repository.SellerProductCandidateFilter{
+		Search: strings.TrimSpace(query.Get("q")), After: after, IDs: ids, Limit: limit,
+		InStockOnly: inStockOnly,
+	})
 	if err != nil {
 		sellerError(w, err)
 		return

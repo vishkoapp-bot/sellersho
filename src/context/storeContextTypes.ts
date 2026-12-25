@@ -29,7 +29,7 @@ import {
   DeliveryConfirmationSettings,
   PendingApprovalItem,
 } from '../types';
-import { DisputeDeliveryResponse } from '../services/orderApi';
+import type { DisputeDeliveryResponse } from '../services/orderApi';
 
 // Worker A (buy-now): live direct-buy state types (index-MERGED.js
 // StoreProvider). The payload mirrors live's startDirectBuy arg
@@ -62,6 +62,15 @@ export interface DirectBuyAddress {
   addressDetail: string;
   isDefault?: boolean;
 }
+export interface DirectBuyLoginContinuation {
+  userId: string;
+  sessionGeneration: number;
+  productId: string;
+  storeId: string;
+  variantId?: string;
+  qty: number;
+  addonIds: string[];
+}
 export type ActiveView = 
   | 'customer'
   | 'product_detail'
@@ -76,6 +85,7 @@ export type ActiveView =
   | 'seller_storefront'
   | 'supplier_dashboard'
   | 'warehouse_panel'
+  | 'join'
   | 'supplier_landing'
   | 'dropshipper_landing'
   | 'admin_panel'
@@ -118,6 +128,7 @@ export interface StoreContextType {
   currentStore: Store;
   setCurrentStore: (store: Store) => void;
   stores: Store[];
+  publicStores: Store[];
   addStore: (store: Store) => void;
   storeStatuses: { [storeId: string]: 'active' | 'suspended' };
   toggleStoreStatus: (storeId: string) => 'active' | 'suspended';
@@ -308,8 +319,8 @@ export interface StoreContextType {
   setReferredStoreSlug: (slug: string | null) => void;
 
   // Order Delivery Confirmation & Dispute System (Section 4)
-  confirmOrderDelivery: (orderId: string) => Promise<void>;
-  disputeOrderDelivery: (orderId: string, reason?: string) => Promise<DisputeDeliveryResponse | null>;
+  confirmOrderDelivery: (target: string | Order) => Promise<void>;
+  disputeOrderDelivery: (target: string | Order, reason?: string) => Promise<DisputeDeliveryResponse | null>;
   busyOrderId: string | null;
   adminResolveDeliveryDispute: (
     orderId: string,
@@ -364,6 +375,8 @@ export interface StoreContextType {
   clearDirectBuy: () => void;
   directBuyAddress: DirectBuyAddress | null;
   setDirectBuyAddress: (address: DirectBuyAddress | null) => void;
+  directBuyLoginContinuation: DirectBuyLoginContinuation | null;
+  setDirectBuyLoginContinuation: (continuation: DirectBuyLoginContinuation | null) => void;
   isSellerModalOpen: boolean;
   setIsSellerModalOpen: (open: boolean) => void;
   isTrackingModalOpen: boolean;

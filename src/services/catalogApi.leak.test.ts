@@ -9,6 +9,7 @@ import type { ProductDto, ProductVariantDto } from './catalogApi';
 const unitPattern = /[0-9A-Z]+-X[0-9]{4}/;
 const variantKeys = ['id', 'name', 'variantName', 'spnc', 'attributes', 'isDefault', 'stock', 'minCartQty', 'maxCartQty'] as const;
 const existingOptionalKeys = [
+  'spncNumber',
   'selection', 'combinationKey', 'inventoryMode', 'isActive', 'supplierBaseCost', 'imageUrl', 'images',
   'weightGrams', 'lengthMm', 'widthMm', 'heightMm', 'shippingClass', 'taxClass', 'salePrice', 'saleFrom', 'saleTo',
 ] as const;
@@ -85,7 +86,9 @@ test('real customer components and PDP variant selection keep unit data out of t
         formatPrice: String, toPersianDigits: String, products: [], categories: [], stores: [], cart: [],
         cartItemsCount: 0, isWishlisted: () => false, setTrackingOrder: noop, setIsTrackingModalOpen: noop,
       });`,
-    OrderContext: `export const useOrders = () => ({ orders: [${JSON.stringify(order)}], fetchMyOrders: async () => {} });`,
+    OrderContext: `const orders = [${JSON.stringify(order)}];
+      const fetchMyOrdersPage = async storeId => ({ items: orders.filter(order => order.storeId === storeId), nextCursor: '' });
+      export const useOrders = () => ({ orders, fetchMyOrdersPage });`,
     AuthContext: `export const adminRolesForCapabilities = () => [];
       export const panelsForCapabilities = () => ['customer'];
       export const useAuth = () => ({ currentUser: { role: 'customer' }, isSessionReady: true });`,
@@ -108,15 +111,15 @@ test('real customer components and PDP variant selection keep unit data out of t
       import { CustomerOrdersView } from './src/components/views/CustomerOrdersView';
       import { ProductDetailView } from './src/components/views/ProductDetailView';
       import { ToastProvider } from './src/context/ToastContext';
-      import { mapBackendProduct } from './src/context/ProductContext';
+      import { mapBackendProduct, ProductProvider } from './src/context/ProductContext';
       const order = ${JSON.stringify(order)};
       const product = mapBackendProduct(${JSON.stringify(fixture.pdp)});
-      createRoot(document.querySelector('#root')).render(<ToastProvider>
+      createRoot(document.querySelector('#root')).render(<ProductProvider><ToastProvider>
         {location.pathname.startsWith('/product/')
           ? <ProductDetailView product={product} onBack={() => {}} />
           : <><section id="detail"><OrderDetailModal order={order} isOpen onClose={() => {}} /></section>
               <section id="tracking"><CustomerOrdersView onBack={() => {}} /></section></>}
-      </ToastProvider>);
+      </ToastProvider></ProductProvider>);
     ` },
   });
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH, pipe: true, args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] });

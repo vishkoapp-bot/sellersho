@@ -1,6 +1,8 @@
+import { storePublicUrlPrefix } from '../../utils/routing';
 import React, { useState, useEffect } from 'react';
+import { WorkspaceAlternatives } from '../common/WorkspaceAlternatives';
 import { useStore } from '../../context/StoreContext';
-import { AuthRequestSupersededError, useAuth } from '../../context/AuthContext';
+import { SellerSignIn } from '../auth/PartnerSignIn';
 import { useToast } from '../../context/ToastContext';
 import { isValidIranianMobile, validateStoreSlug } from '../../utils/validators';
 import {
@@ -18,8 +20,6 @@ import {
   UserPlus,
   Check,
 } from 'lucide-react';
-import { authApi, pendingOtpNotice } from '../../services/authApi';
-import { storeApi } from '../../services/storeApi';
 import { isMockMode } from '../../services/apiClient';
 
 interface SellerAuthGuardProps {
@@ -40,8 +40,9 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
     setCurrentStore,
     storeStatuses,
     toPersianDigits,
+    setActiveView,
+    setIsSellerModalOpen,
   } = useStore();
-  const { authenticate } = useAuth();
   const { success, error, warning, info } = useToast();
 
   // Login Step States
@@ -51,8 +52,6 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
   const [countdown, setCountdown] = useState(115);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [isOtpExpired, setIsOtpExpired] = useState(false);
-  const [deliveryPending, setDeliveryPending] = useState(false);
-  const [sendingOtp, setSendingOtp] = useState(false);
 
   // Onboarding Form States (for newly registered seller without a store)
   const [newStoreName, setNewStoreName] = useState('');
@@ -86,62 +85,26 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (sendingOtp) return;
     if (!isValidIranianMobile(mobile)) {
       error('لطفاً شماره موبایل معتبر ۱۱ رقمی ایران (با پیش‌شماره ۰۹) وارد نمایید.');
       return;
     }
-    const cleanMobile = mobile.trim();
-    if (!isMockMode()) {
-      setSendingOtp(true);
-      try {
-        const res = await authApi.sendOTP(cleanMobile);
-        setStep('otp');
-        setCountdown(res.expiresIn || 120);
-        setIsOtpExpired(false);
-        setOtpError(null);
-        setDeliveryPending(res.delivery === 'pending');
-        if (res.delivery !== 'pending') info(`کد یکبارمصرف به شماره ${toPersianDigits(cleanMobile)} پیامک شد.`);
-      } catch (err: any) {
-        error(err.message || 'خطا در ارسال کد تایید');
-      } finally {
-        setSendingOtp(false);
-      }
-    } else {
-      setStep('otp');
-      setCountdown(115);
-      setIsOtpExpired(false);
-      setOtpError(null);
-      setOtpCode('1234');
-      info(`کد آزمایشی ۴ رقمی (۱۲۳۴) است؛ در حالت نمایشی پیامکی ارسال نمی‌شود.`);
-    }
+    if (!isMockMode()) return;
+    setStep('otp');
+    setCountdown(115);
+    setIsOtpExpired(false);
+    setOtpError(null);
+    setOtpCode('1234');
+    info('کد آزمایشی ۴ رقمی (۱۲۳۴) است. در حالت نمایشی پیامکی ارسال نمی‌شود.');
   };
 
-  const handleResendOtp = async () => {
-    if (sendingOtp) return;
-    const cleanMobile = mobile.trim();
-    if (!isMockMode()) {
-      setSendingOtp(true);
-      try {
-        const res = await authApi.sendOTP(cleanMobile);
-        setOtpCode('');
-        setCountdown(res.expiresIn || 120);
-        setIsOtpExpired(false);
-        setOtpError(null);
-        setDeliveryPending(res.delivery === 'pending');
-        if (res.delivery !== 'pending') success(`کد تایید جدید مجدداً به شماره ${toPersianDigits(cleanMobile)} ارسال گردید.`);
-      } catch (err: any) {
-        error(err.message || 'خطا در ارسال مجدد کد');
-      } finally {
-        setSendingOtp(false);
-      }
-    } else {
-      setCountdown(120);
-      setIsOtpExpired(false);
-      setOtpError(null);
-      setOtpCode('1234');
-      success(`کد آزمایشی همان ۱۲۳۴ است؛ در حالت نمایشی پیامکی ارسال نمی‌شود.`);
-    }
+  const handleResendOtp = () => {
+    if (!isMockMode()) return;
+    setCountdown(120);
+    setIsOtpExpired(false);
+    setOtpError(null);
+    setOtpCode('1234');
+    success('کد آزمایشی همان ۱۲۳۴ است. در حالت نمایشی پیامکی ارسال نمی‌شود.');
   };
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
@@ -163,48 +126,13 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
     }
 
     const cleanMobile = mobile.trim();
-    let token = '';
-    let userFullName = '';
-
-    if (!isMockMode()) {
-      let requestIsCurrent = () => true;
-      try {
-        // Seller capability is granted only after the store onboarding flow
-        // succeeds. OTP authenticates the existing normalized identity.
-        const res = await authenticate(() => authApi.verifyOTP(cleanMobile, otpCode.trim()));
-        requestIsCurrent = res.isCurrent;
-        if (!requestIsCurrent()) return;
-        // Account verification leaves first-time applicants in the public
-        // store registration flow until the server grants seller access.
-        if (!res.user.capabilities?.includes('seller')) return;
-        token = res.token;
-        userFullName = res.user?.fullName || '';
-        const owned = await storeApi.getOwnedStores();
-        if (!requestIsCurrent()) return;
-        const selected = owned[0];
-        if (selected) { addStore(selected); setCurrentStore(selected); }
-        setSellerSession({ token, mobile: cleanMobile, fullName: userFullName, status: selected ? 'active' : 'onboarding', storeId: selected?.id, loginAt: new Date().toISOString() });
-        return;
-      } catch (err: any) {
-        if (err instanceof AuthRequestSupersededError || !requestIsCurrent()) return;
-        setOtpError(err.message || 'کد تایید واردشده صحیح نیست.');
-        error(err.message || 'کد یکبارمصرف نامعتبر است.');
-        return;
-      }
-    } else {
-      if (otpCode.trim() !== '1234') {
-        setOtpError('کد تایید واردشده صحیح نیست. (کد صحیح آزمایشی: ۱۲۳۴)');
-        error('کد یکبارمصرف نامعتبر است.');
-        return;
-      }
-      token = 'mock-seller';
-      userFullName = 'فروشنده نمایشی';
-    }
-
-    if (!token || !userFullName) {
-      setOtpError('اطلاعات حساب فروشنده از سرور دریافت نشد.');
+    if (!isMockMode()) return;
+    if (otpCode.trim() !== '1234') {
+      setOtpError('کد آزمایشی درست نیست.');
       return;
     }
+    const token = 'mock-seller';
+    const userFullName = 'فروشنده نمایشی';
 
     // Mock-only preset scenarios
     if (isMockMode() && cleanMobile === '09129998877') {
@@ -256,7 +184,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
     success('ورود به پنل مدیریت دراپ‌شیپر با موفقیت انجام شد.');
   };
 
-  const handleCompleteOnboarding = async (e: React.FormEvent) => {
+  const handleCompleteOnboarding = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newStoreName.trim()) {
       error('لطفاً نام فارسی ویترین خود را وارد کنید.');
@@ -268,7 +196,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
       return;
     }
 
-    let createdStore: any = {
+    const createdStore = {
       id: `store-${Date.now()}`,
       name: newStoreName.trim(),
       slug: newStoreSlug.trim().toLowerCase(),
@@ -281,23 +209,6 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
       totalSales: 0,
       monthlyRevenueEstimate: 18500000,
     };
-
-    if (!isMockMode()) {
-      try {
-        const backendStore = await storeApi.registerStore({
-          storeName: newStoreName.trim(),
-          slug: newStoreSlug.trim().toLowerCase(),
-          ownerName: sellerSession?.fullName || 'فروشنده جدید',
-        });
-        createdStore = {
-          ...createdStore,
-          ...backendStore,
-        };
-      } catch (err: any) {
-        error(err.message || 'خطا در ثبت ویترین در سرور');
-        return;
-      }
-    }
 
     addStore(createdStore);
     setCurrentStore(createdStore);
@@ -315,6 +226,10 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
   // CASE 1: NOT LOGGED IN -> RENDER DEDICATED MOBILE + OTP LOGIN PAGE
   // ============================================================================
   if (!sellerSession || !sellerSession.token) {
+    if (!isMockMode()) {
+      // The shared providers resolve seller access and select the owned store.
+      return <SellerSignIn onBack={onBackToCustomerSite} />;
+    }
     return (
       <div className="flex-1 flex flex-col bg-[#f8fafc] select-none min-h-[82vh]">
         <header className="sticky top-0 z-30 bg-white border-b border-slate-200/80 px-3.5 py-2.5 flex items-center justify-between">
@@ -426,16 +341,14 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
 
                   <button
                     type="submit"
-                    disabled={sendingOtp}
                     className="w-full py-3 bg-brand hover:bg-brand-deep text-white font-extrabold text-xs rounded-2xl shadow-xs transition-colors disabled:opacity-50"
                   >
-                    {sendingOtp ? 'در حال ارسال…' : 'دریافت کد یکبارمصرف (OTP)'}
+                    دریافت کد یکبارمصرف (OTP)
                   </button>
                 </form>
               </>
             ) : (
               <form onSubmit={handleVerifyOtp} className="space-y-4">
-                {deliveryPending && <p role="status" className="rounded-xl bg-brand-soft p-3 text-xs leading-6 text-brand-deep">{pendingOtpNotice}</p>}
                 {otpError && (
                   <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] flex items-center gap-2">
                     <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0"  strokeWidth={1.5}/>
@@ -502,7 +415,6 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
                     <button
                       type="button"
                       onClick={handleResendOtp}
-                      disabled={sendingOtp}
                       className="text-blue-600 font-bold flex items-center gap-1 hover:underline"
                     >
                       <RefreshCw className="w-3.5 h-3.5"  strokeWidth={1.5}/>
@@ -566,6 +478,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
             <h2 className="text-sm font-extrabold text-slate-900">
               دسترسی به داشبورد دراپ‌شیپر به صورت موقت محدود شده است
             </h2>
+            <WorkspaceAlternatives current="seller" />
             <p className="text-xs text-slate-600 leading-relaxed">
               کاربر گرامی <strong>{sellerSession.fullName}</strong>، ویترین شما به علت زیر در وضعیت تعلیق قرار دارد:
             </p>
@@ -623,6 +536,22 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
   // CASE 3: NEW SELLER ONBOARDING GUARD -> DIRECT TO STORE CREATION WIZARD
   // ============================================================================
   if (sellerSession.status === 'onboarding') {
+    if (!isMockMode()) {
+      return (
+        <main dir="rtl" className="grid min-h-dvh place-items-center p-4">
+          <section className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+            <h1 className="font-extrabold">راه‌اندازی ویترین</h1>
+            <p className="text-sm leading-7 text-slate-700">برای ورود به پنل، مشخصات ویترین را وارد و قرارداد همکاری را تأیید کنید.</p>
+            <button type="button" className="central-button w-full" onClick={() => {
+              setActiveView('dropshipper_landing');
+              setIsSellerModalOpen(true);
+            }}>ادامهٔ راه‌اندازی ویترین</button>
+            <button type="button" className="central-button central-button--outline w-full" onClick={logoutSeller}>خروج از حساب</button>
+            <WorkspaceAlternatives current="seller" />
+          </section>
+        </main>
+      );
+    }
     return (
       <div className="flex-1 flex flex-col bg-[#f8fafc] select-none min-h-[82vh]">
         <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-3.5 py-2.5 flex items-center justify-between">
@@ -674,7 +603,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
                 نامک انگلیسی ویترین (Slug) *
               </label>
               <div className="flex items-center rounded-2xl bg-slate-50 border border-slate-200 px-3" dir="ltr">
-                <span className="text-[11px] text-slate-400 font-mono">sellershow.ir/store/</span>
+                <span className="text-[11px] text-slate-400 font-mono">{storePublicUrlPrefix()}</span>
                 <input
                   type="text"
                   value={newStoreSlug}

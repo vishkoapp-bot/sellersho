@@ -74,6 +74,11 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def sha256_migration(path: Path) -> str:
+    """Hash migration source independent of a Windows checkout's CRLF."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 class Failures:
     def __init__(self):
         self.items: list[str] = []
@@ -106,7 +111,9 @@ def check_classification(mig_dir: Path, f: "Failures") -> None:
         f.fail(f"missing migration classification: {cpath} (MIG-02 step 1)")
         return
     try:
-        doc = json.loads(cpath.read_text())
+        # classification.json contains Persian explanatory fields; decode it
+        # explicitly so Windows' ANSI default cannot corrupt the render input.
+        doc = json.loads(cpath.read_text(encoding="utf-8"))
     except Exception as exc:
         f.fail(f"migration classification is not valid JSON: {exc}")
         return
@@ -127,8 +134,13 @@ def check_classification(mig_dir: Path, f: "Failures") -> None:
             bad_entry.append(name)
             continue
         staged_file = mig_dir / name
-        if staged_file.is_file() and e.get("sha256") and sha256_file(staged_file) != e["sha256"]:
-            bad_hash.append(name)
+        if staged_file.is_file() and e.get("sha256"):
+            expected = e["sha256"]
+            # Git archives preserve the committed bytes; a Windows checkout
+            # may additionally expose CRLF-normalised bytes.  Accept either
+            # representation, but never any other content.
+            if expected not in {sha256_file(staged_file), sha256_migration(staged_file)}:
+                bad_hash.append(name)
     if bad_entry:
         f.fail(f"classification entries missing class/verdict: {bad_entry}")
     if bad_hash:
@@ -146,7 +158,11 @@ def check_classification(mig_dir: Path, f: "Failures") -> None:
         try:
             sys.path.insert(0, str(HERE))
             from generate_classification_md import render
-            if md_path.read_text() != render(doc):
+            # Migration documentation is UTF-8 Persian/RTL text.  Windows
+            # defaults to the active ANSI code page (often cp1252), which
+            # turns the em-dash/Persian bytes into mojibake and falsely fails
+            # the release gate even when the generated file is byte-correct.
+            if md_path.read_text(encoding="utf-8") != render(doc):
                 f.fail("MIGRATION_CLASSIFICATION.md drifted from classification.json; regenerate it")
             else:
                 f.ok("MIGRATION_CLASSIFICATION.md matches classification.json")
@@ -192,7 +208,7 @@ def check_db_pending(stage: Path, db_url: str, f: Failures, required: bool):
     applied = set(r.stdout.split())
     canonical = {p.name for p in (stage / "backend/migrations").glob("*.up.sql")}
     aliases_path = stage / "backend/internal/migrations/legacy-aliases.json"
-    aliases = json.loads(aliases_path.read_text()) if aliases_path.is_file() else {}
+    aliases = json.loads(aliases_path.read_text(encoding="utf-8")) if aliases_path.is_file() else {}
     try:
         pending, _ = classify_history(applied, canonical, aliases)
     except ValueError as exc:
@@ -229,7 +245,7 @@ def main() -> int:
         print(f"FAIL: missing manifest: {manifest_path}", file=sys.stderr)
         return 2
     try:
-        manifest = json.loads(manifest_path.read_text())
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except Exception as exc:
         print(f"FAIL: manifest is not valid JSON: {exc}", file=sys.stderr)
         return 2
@@ -340,7 +356,7 @@ def main() -> int:
             f.fail("missing dist/contract.json")
         else:
             try:
-                cdoc = json.loads(cpath.read_text())
+                cdoc = json.loads(cpath.read_text(encoding="utf-8"))
                 if cdoc.get("routesHash") != recomputed:
                     f.fail("dist/contract.json routesHash != recomputed routes hash")
                 elif cdoc.get("commit") != expected_commit:

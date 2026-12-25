@@ -7,7 +7,7 @@ import { useToast } from '../context/ToastContext';
 import { AuthModal } from './auth/AuthModal';
 import { apiRequest } from '../services/apiClient';
 import { isValidIranianMobile, isValidIranianPostalCode } from '../utils/validators';
-import { geoApi, toLatinDigits, type GeoItem } from './ProvinceCityPicker';
+import { ProvinceCityPicker, toLatinDigits } from './ProvinceCityPicker';
 
 // Worker A — live parity (index-MERGED.js buy-now address modal s3).
 // Flow: خرید فوری stages a direct-buy payload, then this modal opens.
@@ -19,10 +19,6 @@ import { geoApi, toLatinDigits, type GeoItem } from './ProvinceCityPicker';
 // the /geo/* dataset (see ProvinceCityPicker); when it is unavailable the
 // form degrades to free-text inputs, like live.
 //
-// NOTE: this modal talks to /customer/addresses directly instead of
-// extending services/addressApi.ts (another team's file): list mapping
-// mirrors that file, create returns {success, id} on this backend.
-
 interface BackendAddress {
   id: string;
   label?: string | null;
@@ -61,9 +57,7 @@ interface NewAddressForm {
   receiverFullName: string;
   receiverPhone: string;
   provinceName: string;
-  provinceCode: unknown;
   cityName: string;
-  cityCode: unknown;
   postalCode: string;
   addressDetail: string;
   isDefault: boolean;
@@ -74,9 +68,7 @@ const blankForm: NewAddressForm = {
   receiverFullName: '',
   receiverPhone: '',
   provinceName: '',
-  provinceCode: undefined,
   cityName: '',
-  cityCode: undefined,
   postalCode: '',
   addressDetail: '',
   isDefault: false,
@@ -92,11 +84,12 @@ export interface BuyNowItemSummary {
 export const BuyNowAddressModal: React.FC<{
   open: boolean;
   item: BuyNowItemSummary;
+  onAuthenticated: (userId: string) => void;
   onClose: () => void;
   onConfirm: (address: DirectBuyAddress) => void;
   fashion?: boolean;
   central?: boolean;
-}> = ({ open, item, onClose, onConfirm, fashion = false, central = false }) => {
+}> = ({ open, item, onAuthenticated, onClose, onConfirm, fashion = false, central = false }) => {
   const { customerUser, formatPrice, toPersianDigits } = useStore();
   const dialogId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -105,56 +98,66 @@ export const BuyNowAddressModal: React.FC<{
     : fashion ? inputClassNameFashion : inputClassName;
   const labelCls = central ? 'mb-1.5 block text-sm font-bold text-[var(--shop-ink,#172d26)]' : fashion ? labelClassNameFashion : labelClassName;
   const { success, error } = useToast();
-  const [view, setView] = useState<'auth' | 'list' | 'new'>('auth');
+  const [view, setView] = useState<'list' | 'new'>('list');
   const [addresses, setAddresses] = useState<DirectBuyAddress[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
-  const [provinces, setProvinces] = useState<GeoItem[] | null>(null);
-  const [cities, setCities] = useState<GeoItem[] | null>(null);
-  const [citiesSnapshot, setCitiesSnapshot] = useState('');
   const [form, setForm] = useState<NewAddressForm>(blankForm);
   const [saving, setSaving] = useState(false);
   const [addressMessage, setAddressMessage] = useState<{ text: string; type: 'error' | 'success' } | null>(null);
-  const authJustSucceeded = useRef(false);
+  const authView = useRef<'pending' | 'verified' | 'dismissed'>('pending');
+  const addressRead = useRef<AbortController | null>(null);
+  const addressSave = useRef<AbortController | null>(null);
 
-  const loadAddresses = useCallback(async (): Promise<DirectBuyAddress[]> => {
+  const loadAddresses = useCallback(async (preferredId?: string) => {
+    addressRead.current?.abort();
+    const request = new AbortController();
+    addressRead.current = request;
     setLoading(true);
     setLoadError(false);
     try {
       const data = await apiRequest<{ addresses: BackendAddress[] }>('/customer/addresses', {
         method: 'GET',
         auth: true,
+        signal: request.signal,
       });
-      const list: DirectBuyAddress[] = Array.isArray((data as any)?.addresses)
-        ? (data as any).addresses.map(mapBackendAddress)
-        : [];
+      if (request.signal.aborted) return;
+      if (!Array.isArray(data?.addresses)) throw new Error('Invalid address list');
+      const list = data.addresses.map(mapBackendAddress);
       setAddresses(list);
       setSelectedId((prev) => {
-        if (prev && list.some((a) => a.id === prev)) return prev;
+        const selection = preferredId ?? prev;
+        if (selection && list.some(address => address.id === selection)) return selection;
         return list.find((a) => a.isDefault)?.id ?? list[0]?.id ?? null;
       });
-      return list;
     } catch {
-      setLoadError(true);
-      return [];
+      if (!request.signal.aborted) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     if (!open) return;
-    authJustSucceeded.current = false;
-    if (customerUser.isLoggedIn) {
-      setView('list');
-      void loadAddresses();
-    } else {
-      setView('auth');
+    if (!customerUser.isLoggedIn) {
+      authView.current = 'pending';
+      return;
     }
-  }, [open, customerUser.isLoggedIn, loadAddresses]);
+    setView('list');
+    setAddresses([]);
+    setSelectedId(null);
+    setAddressMessage(null);
+    setSaving(false);
+    void loadAddresses();
+    return () => {
+      addressRead.current?.abort();
+      addressSave.current?.abort();
+      addressSave.current = null;
+    };
+  }, [open, customerUser.isLoggedIn, customerUser.mobile, loadAddresses]);
 
-  const showAuth = view === 'auth' && !customerUser.isLoggedIn;
+  const showAuth = !customerUser.isLoggedIn;
   const showAddress = open && !showAuth;
   useEffect(() => {
     if (!showAddress) return;
@@ -170,75 +173,10 @@ export const BuyNowAddressModal: React.FC<{
     };
   }, [showAddress, central]);
 
-  const loadProvinces = useCallback(async () => {
-    if (provinces !== null) return;
-    try {
-      const res = await geoApi.provinces();
-      setProvinces(res.available ? res.items : []);
-    } catch {
-      setProvinces([]);
-    }
-  }, [provinces]);
-
-  const loadCities = useCallback(async (code: unknown) => {
-    const snapshot = JSON.stringify(code);
-    setCitiesSnapshot(snapshot);
-    setCities(null);
-    try {
-      const res = await geoApi.cities(code);
-      setCities(res.available ? res.items : []);
-    } catch {
-      setCities([]);
-    }
-  }, []);
-
-  const openNewAddress = useCallback(() => {
+  const openNewAddress = () => {
     setAddressMessage(null);
     setForm(blankForm);
-    setCities(null);
-    setCitiesSnapshot('');
-    void loadProvinces();
     setView('new');
-  }, [loadProvinces]);
-
-  const handleAuthSuccess = useCallback(() => {
-    // Live s3 swallows the AuthModal's own onClose that follows onSuccess.
-    authJustSucceeded.current = true;
-    setView('list');
-    void loadAddresses();
-  }, [loadAddresses]);
-
-  const handleAuthClose = useCallback(() => {
-    if (authJustSucceeded.current) {
-      authJustSucceeded.current = false;
-      return;
-    }
-    onClose();
-  }, [onClose]);
-
-  const handleProvinceSelect = (value: string) => {
-    if (value === '') {
-      setForm((prev) => ({ ...prev, provinceName: '', provinceCode: undefined, cityName: '', cityCode: undefined }));
-      setCities(null);
-      setCitiesSnapshot('');
-      return;
-    }
-    const node = (provinces || []).find((item) => JSON.stringify(item.code) === value);
-    if (node) {
-      setForm((prev) => ({ ...prev, provinceName: node.name, provinceCode: node.code, cityName: '', cityCode: undefined }));
-      void loadCities(node.code);
-    }
-  };
-
-  const handleCitySelect = (value: string) => {
-    if (value === '') {
-      setForm((prev) => ({ ...prev, cityName: '', cityCode: undefined }));
-      return;
-    }
-    const node = (cities || []).find((item) => JSON.stringify(item.code) === value);
-    if (node) {
-      setForm((prev) => ({ ...prev, cityName: node.name, cityCode: node.code }));
-    }
   };
 
   const reportAddressError = (text: string) => {
@@ -247,6 +185,7 @@ export const BuyNowAddressModal: React.FC<{
   };
 
   const handleSaveNewAddress = async () => {
+    if (addressSave.current) return;
     const phoneDigits = toLatinDigits(form.receiverPhone.trim()).replace(/\D/g, '');
     const postalDigits = toLatinDigits(form.postalCode.trim()).replace(/\D/g, '');
     if (!form.receiverFullName.trim()) {
@@ -278,30 +217,37 @@ export const BuyNowAddressModal: React.FC<{
       receiverFullName: form.receiverFullName.trim(),
       receiverPhone: phoneDigits,
       provinceName: form.provinceName.trim(),
-      provinceCode: form.provinceCode,
       cityName: form.cityName.trim(),
-      cityCode: form.cityCode,
       postalCode: postalDigits,
       addressDetail: form.addressDetail.trim(),
       isDefault: form.isDefault,
     };
+    const request = new AbortController();
+    addressSave.current = request;
     setAddressMessage(null);
     setSaving(true);
     try {
       const res = await apiRequest<{ success?: boolean; id?: string }>('/customer/addresses', {
         method: 'POST',
         auth: true,
+        signal: request.signal,
         body: JSON.stringify(payload),
       });
+      if (request.signal.aborted) return;
+      if (!res?.success || typeof res.id !== 'string' || !res.id) {
+        throw new Error('ذخیرهٔ نشانی تأیید نشد. فهرست نشانی‌ها را دوباره بررسی کنید.');
+      }
       if (central) setAddressMessage({ text: 'نشانی ذخیره شد.', type: 'success' });
       else success('آدرس ذخیره شد ✓');
-      await loadAddresses();
-      if ((res as any)?.id) setSelectedId((res as any).id);
-      setView('list');
-    } catch (e: any) {
-      reportAddressError(e?.message || 'ذخیره آدرس ناموفق بود.');
+      await loadAddresses(res.id);
+      if (!request.signal.aborted) setView('list');
+    } catch (e) {
+      if (!request.signal.aborted) reportAddressError(e instanceof Error ? e.message : 'ذخیره آدرس ناموفق بود.');
     } finally {
-      setSaving(false);
+      if (addressSave.current === request) {
+        addressSave.current = null;
+        setSaving(false);
+      }
     }
   };
 
@@ -317,19 +263,26 @@ export const BuyNowAddressModal: React.FC<{
       <AuthModal
         central={central}
         isOpen={open}
-        onClose={handleAuthClose}
-        onSuccess={handleAuthSuccess}
+        disableAutoNavigate
+        onClose={() => {
+          if (authView.current === 'verified') return;
+          authView.current = 'dismissed';
+          onClose();
+        }}
+        onSuccess={user => {
+          if (authView.current === 'dismissed') return;
+          authView.current = 'verified';
+          if (user.capabilities?.includes('customer') || user.role === 'customer') {
+            onAuthenticated(user.id);
+          } else {
+            onClose();
+          }
+        }}
         roleTitle="ورود برای خرید فوری"
       />
     );
   }
 
-  const hasProvinces = provinces !== null && provinces.length > 0;
-  const provinceValue = form.provinceCode !== undefined ? JSON.stringify(form.provinceCode) : '';
-  const showCitySelect =
-    hasProvinces && form.provinceCode !== undefined && cities !== null && cities.length > 0 && citiesSnapshot === provinceValue;
-  const showCityLoading =
-    hasProvinces && form.provinceCode !== undefined && cities === null && citiesSnapshot === provinceValue;
   const selected = addresses.find((a) => a.id === selectedId) ?? null;
 
   const content = (
@@ -472,135 +425,98 @@ export const BuyNowAddressModal: React.FC<{
         )}
 
         {view === 'new' && (
-          <div className={central ? 'space-y-3 rounded-2xl border border-[var(--shop-line,#dde2d7)] bg-white p-3 sm:p-4' : 'space-y-3'}>
-            <button type="button" onClick={() => setView('list')} className={central ? 'min-h-11 rounded-xl px-2 text-sm font-bold text-brand-deep hover:bg-brand-soft' : fashion ? 'text-[11px] text-[#1c1c1a] font-bold underline underline-offset-4' : 'text-[11px] text-brand-deep font-bold'}>
-              بازگشت به فهرست آدرس‌ها
-            </button>
-            <div>
-              <label htmlFor={`${dialogId}-recipient`} className={labelCls}>نام گیرنده *</label>
-              <input
-                id={`${dialogId}-recipient`} value={form.receiverFullName}
-                onChange={(e) => setForm((prev) => ({ ...prev, receiverFullName: e.target.value }))}
-                placeholder="نام و نام خانوادگی تحویل‌گیرنده"
-                className={inputCls}
-              />
-            </div>
-            <div>
-              <label htmlFor={`${dialogId}-phone`} className={labelCls}>شماره موبایل *</label>
-              <input
-                id={`${dialogId}-phone`} type="tel"
-                dir="ltr"
-                value={form.receiverPhone}
-                onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    receiverPhone: toLatinDigits(e.target.value).replace(/\D/g, '').slice(0, 11),
-                  }))
-                }
-                placeholder="۰۹۱۲۳۴۵۶۷۸۹"
-                className={`${inputCls} text-right`}
-              />
-            </div>
-            <div>
-              <label htmlFor={`${dialogId}-province`} className={labelCls}>استان *</label>
-              {hasProvinces ? (
-                <select id={`${dialogId}-province`} value={provinceValue} onChange={(e) => handleProvinceSelect(e.target.value)} className={inputCls}>
-                  <option value="">استان را انتخاب کنید</option>
-                  {(provinces || []).map((item) => (
-                    <option key={JSON.stringify(item.code)} value={JSON.stringify(item.code)}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              ) : (
+          <form onSubmit={event => { event.preventDefault(); void handleSaveNewAddress(); }} className={central ? 'rounded-2xl border border-[var(--shop-line,#dde2d7)] bg-white p-3 sm:p-4' : ''}>
+            <fieldset disabled={saving} className="min-w-0 space-y-3">
+              <button type="button" onClick={() => setView('list')} className={central ? 'min-h-11 rounded-xl px-2 text-sm font-bold text-brand-deep hover:bg-brand-soft' : fashion ? 'text-[11px] text-[#1c1c1a] font-bold underline underline-offset-4' : 'text-[11px] text-brand-deep font-bold'}>
+                بازگشت به فهرست آدرس‌ها
+              </button>
+              <div>
+                <label htmlFor={`${dialogId}-recipient`} className={labelCls}>نام گیرنده *</label>
                 <input
-                  id={`${dialogId}-province`} value={form.provinceName}
+                  id={`${dialogId}-recipient`} value={form.receiverFullName}
+                  onChange={(e) => setForm((prev) => ({ ...prev, receiverFullName: e.target.value }))}
+                  placeholder="نام و نام خانوادگی تحویل‌گیرنده"
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label htmlFor={`${dialogId}-phone`} className={labelCls}>شماره موبایل *</label>
+                <input
+                  id={`${dialogId}-phone`} type="tel"
+                  dir="ltr"
+                  value={form.receiverPhone}
                   onChange={(e) =>
-                    setForm((prev) => ({ ...prev, provinceName: e.target.value, provinceCode: undefined, cityName: '', cityCode: undefined }))
+                    setForm((prev) => ({
+                      ...prev,
+                      receiverPhone: toLatinDigits(e.target.value).replace(/\D/g, '').slice(0, 11),
+                    }))
                   }
-                  placeholder="استان"
-                  className={inputCls}
+                  placeholder="۰۹۱۲۳۴۵۶۷۸۹"
+                  className={`${inputCls} text-right`}
                 />
-              )}
-            </div>
-            <div>
-              <label htmlFor={`${dialogId}-city`} className={labelCls}>شهر *</label>
-              {showCitySelect ? (
-                <select
-                  id={`${dialogId}-city`} value={form.cityCode !== undefined ? JSON.stringify(form.cityCode) : ''}
-                  onChange={(e) => handleCitySelect(e.target.value)}
-                  className={inputCls}
-                >
-                  <option value="">شهر را انتخاب کنید</option>
-                  {(cities || []).map((item) => (
-                    <option key={JSON.stringify(item.code)} value={JSON.stringify(item.code)}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              ) : showCityLoading ? (
-                <input id={`${dialogId}-city`} disabled placeholder="در حال بارگذاری شهرها…" className={`${inputCls} opacity-60`} />
-              ) : (
+              </div>
+              <ProvinceCityPicker
+                province={form.provinceName}
+                city={form.cityName}
+                onProvinceChange={provinceName => setForm(previous => ({ ...previous, provinceName, cityName: '' }))}
+                onCityChange={cityName => setForm(previous => ({ ...previous, cityName }))}
+                provinceId={`${dialogId}-province`}
+                cityId={`${dialogId}-city`}
+                inputClassName={inputCls}
+                labelClassName={labelCls}
+              />
+              <div>
+                <label htmlFor={`${dialogId}-postal`} className={labelCls}>کد پستی ۱۰ رقمی *</label>
                 <input
-                  id={`${dialogId}-city`} value={form.cityName}
-                  onChange={(e) => setForm((prev) => ({ ...prev, cityName: e.target.value, cityCode: undefined }))}
-                  placeholder="شهر"
+                  dir="ltr"
+                  id={`${dialogId}-postal`} value={form.postalCode}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      postalCode: toLatinDigits(e.target.value).replace(/\D/g, '').slice(0, 10),
+                    }))
+                  }
+                  placeholder="بدون خط تیره"
+                  className={`${inputCls} text-right`}
+                />
+              </div>
+              <div>
+                <label htmlFor={`${dialogId}-address`} className={labelCls}>نشانی دقیق *</label>
+                <textarea
+                  id={`${dialogId}-address`} rows={2}
+                  value={form.addressDetail}
+                  onChange={(e) => setForm((prev) => ({ ...prev, addressDetail: e.target.value }))}
+                  placeholder="خیابان، کوچه، پلاک، واحد…"
                   className={inputCls}
                 />
-              )}
-            </div>
-            <div>
-              <label htmlFor={`${dialogId}-postal`} className={labelCls}>کد پستی ۱۰ رقمی *</label>
-              <input
-                dir="ltr"
-                id={`${dialogId}-postal`} value={form.postalCode}
-                onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    postalCode: toLatinDigits(e.target.value).replace(/\D/g, '').slice(0, 10),
-                  }))
-                }
-                placeholder="بدون خط تیره"
-                className={`${inputCls} text-right`}
-              />
-            </div>
-            <div>
-              <label htmlFor={`${dialogId}-address`} className={labelCls}>نشانی دقیق *</label>
-              <textarea
-                id={`${dialogId}-address`} rows={2}
-                value={form.addressDetail}
-                onChange={(e) => setForm((prev) => ({ ...prev, addressDetail: e.target.value }))}
-                placeholder="خیابان، کوچه، پلاک، واحد…"
-                className={inputCls}
-              />
-            </div>
-            <div>
-              <label htmlFor={`${dialogId}-address-label`} className={labelCls}>عنوان آدرس (اختیاری)</label>
-              <input
-                id={`${dialogId}-address-label`} value={form.label}
-                onChange={(e) => setForm((prev) => ({ ...prev, label: e.target.value }))}
-                placeholder="مثل خانه یا محل کار"
-                className={inputCls}
-              />
-            </div>
-            <label className={fashion ? 'flex items-center gap-2 text-xs text-[#1c1c1a] cursor-pointer' : 'flex items-center gap-2 text-xs text-slate-700 cursor-pointer'}>
-              <input
-                type="checkbox"
-                checked={form.isDefault}
-                onChange={(e) => setForm((prev) => ({ ...prev, isDefault: e.target.checked }))}
-                className={central ? 'size-4 accent-brand' : fashion ? 'w-4 h-4 accent-[#1c1c1a]' : 'w-4 h-4 accent-[#5d44f8]'}
-              />
-              ثبت به‌عنوان آدرس پیش‌فرض
-            </label>
-            {addressMessage?.type === 'error' && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-bold text-rose-800">{addressMessage.text}</p>}
-            <button
-              onClick={handleSaveNewAddress}
-              disabled={saving}
-              className={fashion ? 'w-full py-3.5 rounded-none bg-[#3a4441] hover:bg-[#1c1c1a] disabled:opacity-50 text-[#faf8f5] text-xs font-extrabold' : 'w-full py-3.5 rounded-2xl bg-brand hover:bg-brand-deep disabled:opacity-50 text-white text-xs font-extrabold'}
-            >
-              {saving ? 'در حال ذخیره…' : 'ذخیره آدرس و انتخاب آن'}
-            </button>
-          </div>
+              </div>
+              <div>
+                <label htmlFor={`${dialogId}-address-label`} className={labelCls}>عنوان آدرس (اختیاری)</label>
+                <input
+                  id={`${dialogId}-address-label`} value={form.label}
+                  onChange={(e) => setForm((prev) => ({ ...prev, label: e.target.value }))}
+                  placeholder="مثل خانه یا محل کار"
+                  className={inputCls}
+                />
+              </div>
+              <label className={fashion ? 'flex items-center gap-2 text-xs text-[#1c1c1a] cursor-pointer' : 'flex items-center gap-2 text-xs text-slate-700 cursor-pointer'}>
+                <input
+                  type="checkbox"
+                  checked={form.isDefault}
+                  onChange={(e) => setForm((prev) => ({ ...prev, isDefault: e.target.checked }))}
+                  className={central ? 'size-4 accent-brand' : fashion ? 'w-4 h-4 accent-[#1c1c1a]' : 'w-4 h-4 accent-[#5d44f8]'}
+                />
+                ثبت به‌عنوان آدرس پیش‌فرض
+              </label>
+              {addressMessage?.type === 'error' && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-bold text-rose-800">{addressMessage.text}</p>}
+              <button
+                type="submit"
+                className={fashion ? 'w-full py-3.5 rounded-none bg-[#3a4441] hover:bg-[#1c1c1a] disabled:opacity-50 text-[#faf8f5] text-xs font-extrabold' : 'w-full py-3.5 rounded-2xl bg-brand hover:bg-brand-deep disabled:opacity-50 text-white text-xs font-extrabold'}
+              >
+                {saving ? 'در حال ذخیره…' : 'ذخیره آدرس و انتخاب آن'}
+              </button>
+            </fieldset>
+          </form>
         )}
       </div>
     </>

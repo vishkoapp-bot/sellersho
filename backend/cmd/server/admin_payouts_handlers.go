@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/drup/platform/internal/repository"
 )
@@ -53,6 +54,10 @@ func wr69AdminPayoutConfirm(w http.ResponseWriter, r *http.Request, db *sql.DB, 
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		http.Error(w, `{"error":"transfer_reference required"}`, http.StatusBadRequest)
+		return
+	}
+	if utf8.RuneCountInString(ref) > 100 {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "شماره پیگیری واریز باید حداکثر ۱۰۰ نویسه باشد."})
 		return
 	}
 	dateRaw := req.TransferDate

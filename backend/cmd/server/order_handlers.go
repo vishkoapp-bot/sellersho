@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/catalogpricing"
@@ -1011,70 +1013,100 @@ func handleCreateOrder(
 		return
 	}
 
-	// FIX 14: saveAddress stores the order address in the address book
-	// (best-effort: an address-book failure must not fail the order).
-	if req.SaveAddress {
-		var existingCount int
-		_ = db.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM user_addresses WHERE user_id = $1::uuid`, claims.UserID).Scan(&existingCount)
-		_, _ = db.ExecContext(ctx,
-			`INSERT INTO user_addresses (id, user_id, label, receiver_full_name, receiver_phone,
-			province_name, city_name, postal_code, address_detail, is_default)
-			VALUES ($1, $2::uuid, 'order', $3, $4, $5, $6, $7, $8, $9)`,
-			"addr-"+uuid.NewString(), claims.UserID, req.CustomerInfo.FullName, req.CustomerInfo.Phone,
-			req.CustomerInfo.Province, req.CustomerInfo.City, req.CustomerInfo.PostalCode,
-			req.CustomerInfo.Address, existingCount == 0)
+	// An address-book failure cannot undo the committed order. Give the opted-in
+	// write time to finish even if the client lost the response after commit.
+	if req.SaveAddress && req.AddressID == "" {
+		address := addressBookEntry{
+			Label: "order", ReceiverName: req.CustomerInfo.FullName, ReceiverPhone: req.CustomerInfo.Phone,
+			ProvinceName: req.CustomerInfo.Province, CityName: req.CustomerInfo.City,
+			PostalCode: req.CustomerInfo.PostalCode, AddressDetail: req.CustomerInfo.Address,
+		}
+		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		if _, err := saveCustomerAddress(saveCtx, db, claims.UserID, address, true); err != nil {
+			slog.WarnContext(ctx, "checkout address save failed", "request_id", w.Header().Get("X-Request-ID"), "error_type", fmt.Sprintf("%T", err))
+		}
 	}
 
 	respondOrder(order, http.StatusCreated)
 }
 
-func handleTrackOrder(w http.ResponseWriter, r *http.Request, ctx context.Context, code string, orderRepo *repository.OrderRepository) {
+func handleTrackOrder(w http.ResponseWriter, r *http.Request, legacyCode string, orders *repository.OrderRepository, stores *repository.StoreRepository) {
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
-	if orderRepo == nil {
+	var lookup struct {
+		TrackingCode string `json:"trackingCode"`
+		StoreSlug    string `json:"storeSlug"`
+		Mine         bool   `json:"mine"`
+	}
+	switch r.Method {
+	case http.MethodGet:
+		lookup.TrackingCode = legacyCode
+		lookup.StoreSlug = r.URL.Query().Get("storeSlug")
+	case http.MethodPost:
+		if legacyCode != "" {
+			writeMethodNotAllowed(w)
+			return
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&lookup); err != nil {
+			http.Error(w, `{"error":"Invalid tracking request"}`, http.StatusBadRequest)
+			return
+		}
+	default:
+		writeMethodNotAllowed(w)
+		return
+	}
+	code := normalizePersianDigits(strings.TrimSpace(lookup.TrackingCode))
+	slug := strings.TrimSpace(lookup.StoreSlug)
+	if slug == "" && r.Method == http.MethodGet {
+		slug = "central"
+	}
+	if code == "" || utf8.RuneCountInString(code) > 50 || strings.ContainsAny(code, "\x00\r\n") || slug == "" || len(slug) > 100 {
+		http.Error(w, `{"error":"Invalid tracking request"}`, http.StatusBadRequest)
+		return
+	}
+	ctx := r.Context()
+	var customerID string
+	if lookup.Mine {
+		claims := orderHandlerClaims(ctx)
+		if claims == nil || claims.UserID == "" {
+			http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
+		if !claims.HasCapability("customer") {
+			http.Error(w, `{"error":"Forbidden"}`, http.StatusForbidden)
+			return
+		}
+		customerID = claims.UserID
+	}
+	if orders == nil || stores == nil {
 		http.Error(w, `{"error":"Database not initialized"}`, http.StatusInternalServerError)
 		return
 	}
-
-	order, err := orderRepo.GetOrderByTrackingCode(ctx, strings.TrimSpace(code))
-	if err != nil || order == nil {
+	storeID, _, err := stores.LookupStoreAddress(ctx, slug)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if storeID == "" {
 		http.Error(w, `{"error":"Order not found"}`, http.StatusNotFound)
 		return
 	}
-
-	callerRole := "public"
-	if claims, ok := ctx.Value(userClaimsKey).(*auth.UserClaims); ok && claims != nil && claims.Role != "" {
-		callerRole = claims.Role
+	var result any
+	if lookup.Mine {
+		result, err = orders.GetCustomerOrderByReceipt(ctx, customerID, storeID, code)
+	} else {
+		result, err = orders.GetPublicOrderTracking(ctx, storeID, code)
 	}
-
-	rawCust := privacy.CustomerInfo{
-		FullName:   order.CustomerFullName,
-		Phone:      order.CustomerPhone,
-		Province:   order.CustomerProvince,
-		City:       order.CustomerCity,
-		Address:    order.CustomerAddress,
-		PostalCode: order.CustomerPostalCode,
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, `{"error":"Order not found"}`, http.StatusNotFound)
+		return
 	}
-	maskedCust := privacy.MaskCustomerForRole(rawCust, callerRole)
-
-	order.CustomerFullName = maskedCust.FullName
-	order.CustomerPhone = maskedCust.Phone
-	order.CustomerAddress = maskedCust.Address
-	order.CustomerPostalCode = maskedCust.PostalCode
-	if callerRole != "admin" && callerRole != "super_admin" {
-		order.DropshipperProfit = 0
-		order.PlatformProfit = 0
-		order.ReferralCommission = 0
-		order.ReferrerSellerID = nil
-		order.WalletAmount = 0
-		order.GatewayAmount = 0
-		order.PlatformAddonAmount = 0
-		order.SupplierAddonAmount = 0
-		order.DiscountCode = ""
-		order.SellerDiscountAmount = 0
+	if err != nil {
+		writeInternalError(w, err)
+		return
 	}
-
-	json.NewEncoder(w).Encode(order)
+	json.NewEncoder(w).Encode(result)
 }
 
 func handleConfirmDelivery(w http.ResponseWriter, r *http.Request, ctx context.Context, idOrNumber string, orderRepo *repository.OrderRepository) {
@@ -1124,8 +1156,15 @@ func handleListOrders(w http.ResponseWriter, r *http.Request, ctx context.Contex
 		http.Error(w, `{"error":"Invalid limit"}`, http.StatusBadRequest)
 		return
 	}
-	page, err := orderRepo.GetOrdersByCustomerUserIDPage(ctx, claims.UserID, opts)
+	query := r.URL.Query()
+	page, err := orderRepo.GetCustomerOrdersPage(ctx, claims.UserID, repository.CustomerOrderPageOptions{
+		ListPageOptions: opts, StoreID: query.Get("storeId"), Stage: query.Get("stage"), OrderID: query.Get("orderId"),
+	})
 	if err != nil {
+		if errors.Is(err, repository.ErrInvalidCustomerOrderStage) {
+			http.Error(w, `{"error":"وضعیت سفارش نامعتبر است."}`, http.StatusBadRequest)
+			return
+		}
 		if isInvalidCursorError(err) {
 			http.Error(w, `{"error":"cursor is invalid"}`, http.StatusBadRequest)
 			return
@@ -1159,7 +1198,7 @@ func orderHandlerClaims(ctx context.Context) *auth.UserClaims {
 	return claims
 }
 
-func handleOrderCancel(w http.ResponseWriter, r *http.Request, ctx context.Context, idOrNumber string, orderRepo *repository.OrderRepository) {
+func handleOrderCancel(w http.ResponseWriter, r *http.Request, ctx context.Context, idOrNumber string, orderRepo *repository.OrderRepository, redisClient *repository.RedisClient) {
 	w.Header().Set("Content-Type", "application/json")
 	if orderRepo == nil {
 		http.Error(w, `{"error":"Database not initialized"}`, http.StatusInternalServerError)
@@ -1176,6 +1215,16 @@ func handleOrderCancel(w http.ResponseWriter, r *http.Request, ctx context.Conte
 		return
 	}
 	result, err := orderRepo.CancelOrderWithRefund(ctx, idOrNumber, claims.UserID, isAdmin)
+	if result.Success && redisClient != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		refs, holdErr := orderRepo.OrderInventoryHoldRefs(cleanup, result.OrderID)
+		if holdErr == nil {
+			_ = redisClient.ReleaseOrderInventory(cleanup, result.OrderID, refs...)
+		} else {
+			slog.WarnContext(cleanup, "cancelled order inventory reservation lookup failed", "request_id", w.Header().Get("X-Request-ID"), "error_type", fmt.Sprintf("%T", holdErr))
+		}
+		cancel()
+	}
 	if err != nil {
 		if err == sql.ErrNoRows {
 			http.Error(w, `{"error":"Order not found or not owned by user"}`, http.StatusNotFound)
@@ -1195,6 +1244,32 @@ func handleOrderCancel(w http.ResponseWriter, r *http.Request, ctx context.Conte
 	json.NewEncoder(w).Encode(result)
 }
 
+type orderReturnLine struct {
+	OrderItemID       string `json:"orderItemId"`
+	LegacyOrderItemID string `json:"order_item_id"`
+	Qty               *int   `json:"qty"`
+}
+
+func (line orderReturnLine) id() string {
+	if id := strings.TrimSpace(line.OrderItemID); id != "" {
+		return id
+	}
+	return strings.TrimSpace(line.LegacyOrderItemID)
+}
+
+func decodeReturnJSON(w http.ResponseWriter, r *http.Request, payload any, optional bool) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
+	err := decoder.Decode(payload)
+	if optional && err == io.EOF {
+		return true
+	}
+	if err != nil || decoder.Decode(new(any)) != io.EOF {
+		http.Error(w, `{"error":"اطلاعات مرجوعی معتبر نیست."}`, http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
 func handleOrderReturn(w http.ResponseWriter, r *http.Request, ctx context.Context, idOrNumber string, orderRepo *repository.OrderRepository) {
 	w.Header().Set("Content-Type", "application/json")
 	if orderRepo == nil {
@@ -1206,60 +1281,62 @@ func handleOrderReturn(w http.ResponseWriter, r *http.Request, ctx context.Conte
 		http.Error(w, `{"error":"Forbidden"}`, http.StatusForbidden)
 		return
 	}
-	// FIX 5 (Team 03 G5): live clients send order_item_id,
-	// warehouse_id and prepaid; the old camelCase shape still decodes.
-	body, _ := io.ReadAll(r.Body)
 	var req struct {
-		Reason      string `json:"reason"`
-		WarehouseID string `json:"warehouseId"`
-		Prepaid     bool   `json:"prepaid"`
-		Items       []struct {
-			OrderItemID string `json:"orderItemId"`
-			Qty         int    `json:"qty"`
-		} `json:"items"`
+		OrderID string            `json:"orderId"`
+		Reason  string            `json:"reason"`
+		Prepaid bool              `json:"prepaid"`
+		Items   []orderReturnLine `json:"items"`
 	}
-	if err := json.Unmarshal(body, &req); err != nil {
-		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
+	if !decodeReturnJSON(w, r, &req, false) {
 		return
 	}
-	var snake struct {
-		WarehouseID string `json:"warehouse_id"`
-		Items       []struct {
-			OrderItemID string `json:"order_item_id"`
-			Qty         int    `json:"qty"`
-		} `json:"items"`
+	if idOrNumber == "" {
+		idOrNumber = strings.TrimSpace(req.OrderID)
 	}
-	_ = json.Unmarshal(body, &snake)
-	if req.WarehouseID == "" {
-		req.WarehouseID = snake.WarehouseID
-	}
-	if len(req.Items) == 0 && len(snake.Items) > 0 {
-		for _, it := range snake.Items {
-			req.Items = append(req.Items, struct {
-				OrderItemID string `json:"orderItemId"`
-				Qty         int    `json:"qty"`
-			}{OrderItemID: it.OrderItemID, Qty: it.Qty})
-		}
+	reason := strings.TrimSpace(req.Reason)
+	if idOrNumber == "" || reason == "" || len(req.Items) == 0 {
+		http.Error(w, `{"error":"سفارش، دلیل مرجوعی و دست‌کم یک قلم را مشخص کنید."}`, http.StatusBadRequest)
+		return
 	}
 	items := make([]repository.CustomerReturnItemRequest, 0, len(req.Items))
-	for _, it := range req.Items {
-		items = append(items, repository.CustomerReturnItemRequest{OrderItemID: it.OrderItemID, Qty: it.Qty})
-	}
-	ret, err := orderRepo.CreateCustomerReturn(ctx, claims.UserID, idOrNumber, req.Reason, items, repository.CustomerReturnOptions{WarehouseID: req.WarehouseID, Prepaid: req.Prepaid})
-	if err != nil {
-		if err == sql.ErrNoRows {
-			http.Error(w, `{"error":"Order not found or not owned by user"}`, http.StatusNotFound)
+	seen := make(map[string]bool, len(req.Items))
+	for _, line := range req.Items {
+		id := line.id()
+		if id == "" || seen[id] || line.Qty == nil || *line.Qty <= 0 {
+			http.Error(w, `{"error":"قلم و تعداد مرجوعی را بررسی کنید."}`, http.StatusBadRequest)
 			return
 		}
-		if errors.Is(err, repository.ErrReturnWindowClosed) {
-			http.Error(w, `{"error":"Return window has closed"}`, http.StatusBadRequest)
+		seen[id] = true
+		items = append(items, repository.CustomerReturnItemRequest{OrderItemID: id, Qty: *line.Qty})
+	}
+	opts := repository.CustomerReturnOptions{Prepaid: req.Prepaid}
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) > 0 {
+		opts.IdempotencyKey = strings.TrimSpace(keys[0])
+		if len(keys) != 1 || opts.IdempotencyKey == "" || len(opts.IdempotencyKey) > 128 {
+			http.Error(w, `{"error":"شناسهٔ ثبت درخواست مرجوعی نامعتبر است."}`, http.StatusBadRequest)
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
 	}
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]interface{}{"return": ret})
+	// The destination is derived from the original shipment inside the repository.
+	ret, err := orderRepo.CreateCustomerReturn(ctx, claims.UserID, idOrNumber, reason, items, opts)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		http.Error(w, `{"error":"Order not found or not owned by user"}`, http.StatusNotFound)
+	case errors.Is(err, repository.ErrReturnWindowClosed):
+		http.Error(w, `{"error":"Return window has closed"}`, http.StatusBadRequest)
+	case errors.Is(err, repository.ErrReturnOrderNotDelivered):
+		http.Error(w, `{"error":"مرجوعی پس از تأیید تحویل سفارش قابل ثبت است."}`, http.StatusBadRequest)
+	case errors.Is(err, repository.ErrReturnItemSelection):
+		http.Error(w, `{"error":"قلم یا تعداد انتخاب‌شده برای این سفارش قابل مرجوعی نیست."}`, http.StatusBadRequest)
+	case errors.Is(err, repository.ErrReturnSubmissionConflict):
+		http.Error(w, `{"error":"با این شناسه قبلاً درخواست دیگری ثبت شده است. فهرست مرجوعی‌ها را بررسی کنید."}`, http.StatusConflict)
+	case err != nil:
+		writeInternalError(w, err)
+	default:
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(map[string]interface{}{"return": ret})
+	}
 }
 
 // FIX 14: return-quote means RETURN-SHIPPING COST on live
@@ -1275,31 +1352,20 @@ func handleOrderReturnQuote(w http.ResponseWriter, r *http.Request, ctx context.
 		http.Error(w, `{"error":"Database not initialized"}`, http.StatusInternalServerError)
 		return
 	}
-	// FIX 5: accept the live order_item_id shape as well as camelCase.
-	body, _ := io.ReadAll(r.Body)
 	var req struct {
-		Items []struct {
-			OrderItemID string `json:"orderItemId"`
-		} `json:"items"`
+		Items []orderReturnLine `json:"items"`
 	}
-	_ = json.Unmarshal(body, &req)
-	if len(req.Items) == 0 {
-		var snake struct {
-			Items []struct {
-				OrderItemID string `json:"order_item_id"`
-			} `json:"items"`
-		}
-		if json.Unmarshal(body, &snake) == nil {
-			for _, it := range snake.Items {
-				req.Items = append(req.Items, struct {
-					OrderItemID string `json:"orderItemId"`
-				}{OrderItemID: it.OrderItemID})
-			}
-		}
+	if !decodeReturnJSON(w, r, &req, true) {
+		return
 	}
-	var itemIDs []string
-	for _, it := range req.Items {
-		itemIDs = append(itemIDs, it.OrderItemID)
+	requested := make(map[string]*int, len(req.Items))
+	for _, line := range req.Items {
+		id := line.id()
+		if _, duplicate := requested[id]; id == "" || duplicate || (line.Qty != nil && *line.Qty <= 0) {
+			http.Error(w, `{"error":"قلم و تعداد مرجوعی را بررسی کنید."}`, http.StatusBadRequest)
+			return
+		}
+		requested[id] = line.Qty
 	}
 	order, err := orderRepo.GetOrderByID(ctx, idOrNumber)
 	if err != nil || order == nil {
@@ -1343,36 +1409,37 @@ func handleOrderReturnQuote(w http.ResponseWriter, r *http.Request, ctx context.
 		http.Error(w, `{"error":"Forbidden"}`, http.StatusForbidden)
 		return
 	}
-	wanted := map[string]bool{}
-	for _, id := range itemIDs {
-		wanted[id] = true
-	}
-	// F3 (critic): the selection still validates the catalog rows,
-	// but the FARE no longer groups by the products' CURRENT
-	// fulfillment flag — it prices from the order's persisted
-	// order_item_origins, grouped exactly the way the receive-time
-	// settlement groups them (ComputeReturnQuoteLegs), so the quoted
-	// fare and the destination below describe the same legs and the
-	// quote equals the settlement fare for the same returned set.
-	quantities := map[string]int{}
+	quantities := make(map[string]int, len(order.Items))
 	var pricedItemIDs []string
 	for _, it := range order.Items {
-		if len(wanted) > 0 && !wanted[it.ID] {
+		qty, selected := requested[it.ID]
+		if len(requested) > 0 && !selected {
 			continue
+		}
+		if qty != nil && *qty > it.Quantity {
+			http.Error(w, `{"error":"تعداد مرجوعی بیشتر از تعداد خریداری‌شده است."}`, http.StatusBadRequest)
+			return
 		}
 		if catalogRepo == nil {
 			http.Error(w, `{"error":"Database not initialized"}`, http.StatusInternalServerError)
 			return
 		}
 		p, perr := catalogRepo.GetProductByID(ctx, it.ProductID)
-		if perr != nil || p == nil {
+		if perr != nil {
+			writeInternalError(w, perr)
+			return
+		}
+		if p == nil {
 			http.Error(w, `{"error":"Order or item not found"}`, http.StatusNotFound)
 			return
 		}
 		quantities[it.ID] = it.Quantity
+		if qty != nil {
+			quantities[it.ID] = *qty
+		}
 		pricedItemIDs = append(pricedItemIDs, it.ID)
 	}
-	if len(pricedItemIDs) == 0 {
+	if len(pricedItemIDs) == 0 || (len(requested) > 0 && len(pricedItemIDs) != len(requested)) {
 		http.Error(w, `{"error":"Order or item not found"}`, http.StatusNotFound)
 		return
 	}
@@ -1397,7 +1464,7 @@ func handleOrderReturnQuote(w http.ResponseWriter, r *http.Request, ctx context.
 	}
 	quoteLegs, quoteTotal, qerr := orderRepo.ComputeReturnQuoteLegs(ctx, order.ID, quantities, rates)
 	if qerr != nil {
-		http.Error(w, qerr.Error(), http.StatusInternalServerError)
+		writeInternalError(w, qerr)
 		return
 	}
 	groups := make([]shippingQuoteLeg, 0, len(quoteLegs))
@@ -1668,7 +1735,25 @@ func handleListCustomerReturns(w http.ResponseWriter, r *http.Request, ctx conte
 	}
 	var page repository.ListPage[repository.CustomerReturn]
 	var err error
-	if claims.HasCapability("admin") {
+	w.Header().Set("Cache-Control", "no-store")
+	query := r.URL.Query()
+	if query.Has("storeId") {
+		storeID := strings.TrimSpace(query.Get("storeId"))
+		if storeID == "" || len(storeID) > 50 {
+			http.Error(w, `{"error":"نام فروشگاه معتبر نیست."}`, http.StatusBadRequest)
+			return
+		}
+		if query.Get("summary") == "1" {
+			total, countErr := orderRepo.CountAccountReturns(ctx, claims.UserID, storeID)
+			if countErr != nil {
+				writeInternalError(w, countErr)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]int{"total": total})
+			return
+		}
+		page, err = orderRepo.ListAccountReturnsPage(ctx, claims.UserID, storeID, opts)
+	} else if claims.HasCapability("admin") {
 		customerID := strings.TrimSpace(r.URL.Query().Get("customerId"))
 		page, err = orderRepo.ListCustomerReturnsPage(ctx, customerID, opts)
 	} else {
@@ -1687,72 +1772,6 @@ func handleListCustomerReturns(w http.ResponseWriter, r *http.Request, ctx conte
 		returns = []repository.CustomerReturn{}
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{"returns": returns, "nextCursor": page.NextCursor, "hasMore": page.HasMore, "limit": page.Limit})
-}
-
-func handleCreateCustomerReturnBody(w http.ResponseWriter, r *http.Request, ctx context.Context, orderRepo *repository.OrderRepository) {
-	w.Header().Set("Content-Type", "application/json")
-	if orderRepo == nil {
-		http.Error(w, `{"error":"Database not initialized"}`, http.StatusInternalServerError)
-		return
-	}
-	claims := orderHandlerClaims(ctx)
-	if claims == nil || !claims.HasCapability("customer") {
-		http.Error(w, `{"error":"Forbidden"}`, http.StatusForbidden)
-		return
-	}
-	body, _ := io.ReadAll(r.Body)
-	var req struct {
-		OrderID     string `json:"orderId"`
-		Reason      string `json:"reason"`
-		WarehouseID string `json:"warehouseId"`
-		Prepaid     bool   `json:"prepaid"`
-		Items       []struct {
-			OrderItemID string `json:"orderItemId"`
-			Qty         int    `json:"qty"`
-		} `json:"items"`
-	}
-	if err := json.Unmarshal(body, &req); err != nil || req.OrderID == "" {
-		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
-		return
-	}
-	var snake struct {
-		WarehouseID string `json:"warehouse_id"`
-		Items       []struct {
-			OrderItemID string `json:"order_item_id"`
-			Qty         int    `json:"qty"`
-		} `json:"items"`
-	}
-	_ = json.Unmarshal(body, &snake)
-	if req.WarehouseID == "" {
-		req.WarehouseID = snake.WarehouseID
-	}
-	if len(req.Items) == 0 && len(snake.Items) > 0 {
-		for _, it := range snake.Items {
-			req.Items = append(req.Items, struct {
-				OrderItemID string `json:"orderItemId"`
-				Qty         int    `json:"qty"`
-			}{OrderItemID: it.OrderItemID, Qty: it.Qty})
-		}
-	}
-	items := make([]repository.CustomerReturnItemRequest, 0, len(req.Items))
-	for _, it := range req.Items {
-		items = append(items, repository.CustomerReturnItemRequest{OrderItemID: it.OrderItemID, Qty: it.Qty})
-	}
-	ret, err := orderRepo.CreateCustomerReturn(ctx, claims.UserID, req.OrderID, req.Reason, items, repository.CustomerReturnOptions{WarehouseID: req.WarehouseID, Prepaid: req.Prepaid})
-	if err != nil {
-		if err == sql.ErrNoRows {
-			http.Error(w, `{"error":"Order not found or not owned by user"}`, http.StatusNotFound)
-			return
-		}
-		if errors.Is(err, repository.ErrReturnWindowClosed) {
-			http.Error(w, `{"error":"Return window has closed"}`, http.StatusBadRequest)
-			return
-		}
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]interface{}{"return": ret})
 }
 
 func handleGetCustomerReturn(w http.ResponseWriter, r *http.Request, ctx context.Context, id string, orderRepo *repository.OrderRepository) {
@@ -1777,6 +1796,22 @@ func handleGetCustomerReturn(w http.ResponseWriter, r *http.Request, ctx context
 			return
 		}
 	}
+	if claims.HasCapability("admin") {
+		if order, err := orderRepo.GetOrderByID(ctx, ret.OrderID); err == nil && order != nil {
+			ret.OrderNumber = order.OrderNumber
+			items := make(map[string]domain.OrderItem, len(order.Items))
+			for _, item := range order.Items {
+				items[item.ID] = item
+			}
+			for i := range ret.Items {
+				if item, ok := items[ret.Items[i].OrderItemID]; ok {
+					ret.Items[i].Title = item.ProductTitle
+					ret.Items[i].VariantName = item.VariantName
+				}
+			}
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
 	json.NewEncoder(w).Encode(map[string]interface{}{"return": ret})
 }
 
@@ -1797,18 +1832,16 @@ func handleCustomerReturnAction(w http.ResponseWriter, r *http.Request, ctx cont
 		http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
 		return
 	}
-	var noteReq struct {
-		AdminNote string `json:"adminNote"`
-		Items     []struct {
-			ReturnItemID string `json:"returnItemId"`
-			QCStatus     string `json:"qcStatus"`
-		} `json:"items"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&noteReq)
 	switch action {
 	case "approve", "reject":
 		if !claims.HasCapability("admin") {
 			http.Error(w, `{"error":"Forbidden"}`, http.StatusForbidden)
+			return
+		}
+		var noteReq struct {
+			AdminNote string `json:"adminNote"`
+		}
+		if !decodeReturnJSON(w, r, &noteReq, true) {
 			return
 		}
 		var err error
@@ -1828,6 +1861,15 @@ func handleCustomerReturnAction(w http.ResponseWriter, r *http.Request, ctx cont
 	case "receive":
 		if !claims.HasCapability("warehouse_staff") && !claims.HasCapability("logistics_specialist") && !claims.HasCapability("admin") {
 			http.Error(w, `{"error":"Forbidden"}`, http.StatusForbidden)
+			return
+		}
+		var noteReq struct {
+			Items []struct {
+				ReturnItemID string `json:"returnItemId"`
+				QCStatus     string `json:"qcStatus"`
+			} `json:"items"`
+		}
+		if !decodeReturnJSON(w, r, &noteReq, true) {
 			return
 		}
 		qc := make([]repository.CustomerReturnItemQC, 0, len(noteReq.Items))
@@ -1919,10 +1961,17 @@ func handleCustomerReturnAction(w http.ResponseWriter, r *http.Request, ctx cont
 			TrackingNumber2 string `json:"tracking_number"`
 			Prepaid         *bool  `json:"prepaid"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&shipReq)
-		tracking := shipReq.TrackingNumber
+		if !decodeReturnJSON(w, r, &shipReq, true) {
+			return
+		}
+		tracking := strings.TrimSpace(shipReq.TrackingNumber)
 		if tracking == "" {
-			tracking = shipReq.TrackingNumber2
+			tracking = strings.TrimSpace(shipReq.TrackingNumber2)
+		}
+		tracking = normalizePersianDigits(tracking)
+		if utf8.RuneCountInString(tracking) > 100 {
+			http.Error(w, `{"error":"کد رهگیری حداکثر ۱۰۰ نویسه است."}`, http.StatusBadRequest)
+			return
 		}
 		if err := orderRepo.ShipCustomerReturn(ctx, id, tracking, shipReq.Prepaid); err != nil {
 			if err == sql.ErrNoRows {
@@ -1988,8 +2037,8 @@ func handleStoreReturns(w http.ResponseWriter, r *http.Request, ctx context.Cont
 }
 
 // handleWarehousesReturns serves GET /api/v1/warehouses/returns (D10)
-// from the returns engine. It is a different route from Team 01's
-// /api/v1/warehouse/return-backs stub, which is not touched here.
+// from the returns engine. It is a different route from the legacy
+// /api/v1/warehouse/return-backs queue.
 func handleWarehousesReturns(w http.ResponseWriter, r *http.Request, ctx context.Context, orderRepo *repository.OrderRepository) {
 	if !t01MethodOnly(w, r, http.MethodGet) {
 		return

@@ -58,7 +58,7 @@ for (const account of cases) {
       if (!(account.capabilities as readonly string[]).includes('customer')) {
         await openWorkspace(page, 'customer_profile');
         if (account.panels.length) {
-          await waitText(page, 'پنل‌های من');
+          await page.waitForSelector('nav[aria-labelledby="account-panels-title"] a', { visible: true });
           assert.equal(await page.$('nav[aria-label="امکانات حساب"]'), null);
           const links = await page.$$eval('nav[aria-labelledby="account-panels-title"] a', elements => elements.map(link => link.getAttribute('href')));
           assert.deepEqual(links, account.panels.map(panel => '/' + panel));

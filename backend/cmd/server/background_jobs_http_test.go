@@ -61,7 +61,7 @@ func TestPaymentInitiationHoldEndsAtRecordedDeadline(t *testing.T) {
 	ctx := context.WithValue(context.Background(), userClaimsKey, &auth.UserClaims{Role: "admin"})
 	req := httptest.NewRequest("POST", "/api/v1/payments/shaparak/token", strings.NewReader(`{"orderId":"`+id+`"}`)).WithContext(ctx)
 	w := httptest.NewRecorder()
-	handleShaparakToken(w, req, ctx, repository.NewOrderRepository(db), repository.NewCatalogRepository(db), redis)
+	HandleShaparakTokenHTTP(w, req, "test", "mock", repository.NewOrderRepository(db), repository.NewCatalogRepository(db), redis)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -89,14 +89,15 @@ func TestPaymentNullDeadlineRequiresReviewButPaidReplayWorks(t *testing.T) {
 	if _, err := db.Exec(`UPDATE orders SET payment_expires_at=NULL WHERE id=$1`, id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO payment_transactions(id,order_id,order_number,gateway_token,amount,status) VALUES($1,$2,$2,'job-existing-token',2000,'pending')`, uuid.NewString(), id); err != nil {
+	token := "job-existing-" + uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO payment_transactions(id,order_id,order_number,gateway_token,amount,status) VALUES($1,$2,$2,$3,2000,'pending')`, uuid.NewString(), id, token); err != nil {
 		t.Fatal(err)
 	}
 	request := func() *httptest.ResponseRecorder {
 		ctx := context.WithValue(context.Background(), userClaimsKey, &auth.UserClaims{Role: "admin"})
 		req := httptest.NewRequest("POST", "/api/v1/payments/shaparak/token", strings.NewReader(`{"orderId":"`+id+`"}`)).WithContext(ctx)
 		w := httptest.NewRecorder()
-		handleShaparakToken(w, req, ctx, repository.NewOrderRepository(db), nil, nil)
+		HandleShaparakTokenHTTP(w, req, "test", "mock", repository.NewOrderRepository(db), nil, nil)
 		return w
 	}
 	w := request()
@@ -116,7 +117,7 @@ func TestPaymentNullDeadlineRequiresReviewButPaidReplayWorks(t *testing.T) {
 		t.Fatal(err)
 	}
 	w = request()
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "job-existing-token") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), token) {
 		t.Fatalf("paid replay unavailable: %d %s", w.Code, w.Body.String())
 	}
 }
@@ -140,6 +141,11 @@ func TestOperationsHealthIncludesMissingAndReviewBlockers(t *testing.T) {
 	if _, err := db.Exec(`UPDATE orders SET payment_expires_at=NULL WHERE id=$1`, id); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(`INSERT INTO view_dedupe_daily (token_hash, kind, target_id, day)
+		VALUES ($1, 'store', $1, (NOW() AT TIME ZONE 'Asia/Tehran')::date - 3)`, id); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM view_dedupe_daily WHERE target_id=$1`, id) })
 	req := httptest.NewRequest("GET", "/api/v1/admin/operations", nil)
 	w := httptest.NewRecorder()
 	handleOperationsOverview(w, req, db)
@@ -157,6 +163,7 @@ func TestOperationsHealthIncludesMissingAndReviewBlockers(t *testing.T) {
 	wantJobs := [...]string{
 		"unpaid-order-expiry",
 		"ad-cleanup",
+		"view-dedupe-cleanup",
 		"qc-response-deadline",
 		"supplier-sla",
 		"delivery-lock-releaser",
@@ -187,5 +194,8 @@ func TestOperationsHealthIncludesMissingAndReviewBlockers(t *testing.T) {
 	}
 	if refund := healthByJob["refund-reconciliation"]; refund.Disabled {
 		t.Fatalf("refund reconciler is not monitored: %+v", refund)
+	}
+	if cleanup := healthByJob["view-dedupe-cleanup"]; cleanup.Disabled || cleanup.Ready < 1 {
+		t.Fatalf("expired view token is missing from the cleanup queue: %+v", cleanup)
 	}
 }

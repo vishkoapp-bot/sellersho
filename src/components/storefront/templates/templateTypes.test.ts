@@ -25,12 +25,13 @@ test('dict-form sections resolve to blueprint order, never alphabetical', () => 
   assert.ok(enabled.indexOf('products') < enabled.indexOf('faq'), 'products before faq');
   assert.ok(enabled.indexOf('categoryRail') < enabled.indexOf('faq'), 'categories alias lands in the categoryRail blueprint slot');
   assert.ok(!enabled.includes('newsletter'), 'explicit false stays disabled');
-  // Additional sections render before Modern's fixed end-of-page sections.
+  // Retired or injected block names can never turn into editor labels.
   const withUnknown = resolveTemplateConfig('tpl-modern-1', {
-    sections: { faq: true, futureSection: true, hero: true },
+    sections: { faq: true, futureSection: true, hero: true, 'https://other.invalid': true },
   });
   const enabledUnknown = orderedEnabledSections(withUnknown);
-  assert.ok(enabledUnknown.indexOf('futureSection') < enabledUnknown.indexOf('faq'));
+  assert.ok(!enabledUnknown.includes('futureSection'));
+  assert.doesNotMatch(JSON.stringify(withUnknown.sections), /other\.invalid/);
 });
 
 test('Modern restores the shopping order and keeps saved promotional sections together', () => {
@@ -91,13 +92,13 @@ test('normalizeTemplateSections orders dict keys by blueprint with alias canonic
 test('explicit seller sections and disabled flags survive fashion preset resolution', () => {
   const resolved = resolveTemplateConfig('tpl-fashion-1', {
     sections: { hero: true, collections: true, lookbook: false, products: true },
-    custom: { heroImage: '/seller-banner.webp' },
+    custom: { heroImage: '/static/uploads/stores/seller-banner.webp' },
   });
   const enabled = orderedEnabledSections(resolved);
   assert(enabled.includes('collections'));
   assert(!enabled.includes('lookbook'));
   assert(!enabled.includes('categoryGrid'));
-  assert.equal(resolved.custom?.heroImage, '/seller-banner.webp');
+  assert.equal(resolved.custom?.heroImage, '/static/uploads/stores/seller-banner.webp');
 });
 
 // B4: the macro row used to take its tile images from the BANNERS by

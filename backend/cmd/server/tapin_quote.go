@@ -36,8 +36,8 @@ package main
 // legs, so a Tapin-priced quote re-derives identically at order
 // time (no shipping_quote_changed divergence). A short in-memory
 // cache (2 minutes) additionally pins a leg's fare across the
-// checkout -> order window; it is keyed by every input the fare
-// depends on, and only successful fares are cached.
+// checkout -> order window. It separates credentials, routes, aggregate
+// item totals and parcel dimensions, and caches only successful fares.
 //
 // Named origin legs use their selected supplier warehouse geography in both
 // quote paths. Origin-less historical/unit constructions retain the old default
@@ -45,6 +45,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -86,6 +87,26 @@ const (
 	tapinMsgDestUnmapped   = "استان/شهر مقصد در داده‌های جغرافیایی تاپین یافت نشد؛ هزینه ارسال قابل استعلام نیست."
 )
 
+// tapinProviderMessage translates only the provider's documented status
+// codes. Provider response text is deliberately never sent to a browser:
+// upstream text is outside our trust boundary and can be inconsistent or
+// include information that must not be reflected back to a customer.
+// Keep the numeric code in the API response where it is useful for support.
+func tapinProviderMessage(status int) string {
+	switch status {
+	case tapin.StatusTokenNotFound:
+		return "توکن تاپین این فروشگاه معتبر نیست؛ توکن را دوباره ذخیره کنید."
+	case tapin.StatusForbidden:
+		return "تاپین مجوز این عملیات را برای فروشگاه تأیید نکرد."
+	case tapin.StatusNoShopSelected:
+		return "شناسهٔ فروشگاه تاپین معتبر نیست یا فروشگاه فعالی انتخاب نشده است."
+	case tapin.StatusServiceNotActivated:
+		return "سرویس تیپاکس برای این فروشگاه در تاپین فعال نیست."
+	default:
+		return "تاپین این درخواست را تأیید نکرد؛ تنظیمات اتصال را بررسی و دوباره تلاش کنید."
+	}
+}
+
 // tapinQuoteErrorBody renders the quote failure in the quote
 // endpoints' {"error": ...} shape, flagged so clients can tell a
 // Tapin verdict from a local validation error.
@@ -113,6 +134,10 @@ var tapinFareCache = struct {
 
 const tapinFareCacheTTL = 2 * time.Minute
 
+func tapinCredentialCacheKey(creds repository.SupplierTapinCredentials) string {
+	return fmt.Sprintf("%q|%q|%x", creds.SupplierID, creds.ShopID, sha256.Sum256([]byte(creds.Token)))
+}
+
 func tapinFareCacheGet(key string) (int64, bool) {
 	tapinFareCache.Lock()
 	defer tapinFareCache.Unlock()
@@ -137,6 +162,14 @@ func tapinLineWeightGrams(line shippingQuoteLine) int {
 		return line.WeightG
 	}
 	return 500
+}
+
+// Round fractional centimetres up so a parcel cannot select a too-small box.
+func tapinDimensionCM(millimeters int) int {
+	if millimeters <= 0 {
+		return 0
+	}
+	return (millimeters-1)/10 + 1
 }
 
 // rialToToman converts Rials to Tomans rounded half-up — the same
@@ -245,7 +278,7 @@ func priceTapinQuoteLegs(ctx context.Context, tapinRepo *repository.TapinReposit
 		if !creds.Connected() {
 			continue // not connected: formula price stands
 		}
-		fare, err := tapinLegFare(ctx, repo, client, creds, linesByLeg[leg.OriginID], leg.WeightGrams, dest)
+		fare, err := tapinLegFare(ctx, repo, client, creds, legLines, dest)
 		if err != nil {
 			if errors.Is(err, errTapinServiceNotActivated) {
 				// F4: the shop's Tipax service is not activated —
@@ -276,7 +309,7 @@ func priceTapinQuoteLegs(ctx context.Context, tapinRepo *repository.TapinReposit
 
 // tapinLegFare prices ONE connected supplier's leg via the inquiry.
 // Any failure is a *tapinQuoteError carrying the message to surface.
-func tapinLegFare(ctx context.Context, repo *repository.TapinRepository, client *tapin.Client, creds repository.SupplierTapinCredentials, legLines []shippingQuoteLine, legWeightGrams int64, dest shippingQuoteDestination) (int64, error) {
+func tapinLegFare(ctx context.Context, repo *repository.TapinRepository, client *tapin.Client, creds repository.SupplierTapinCredentials, legLines []shippingQuoteLine, dest shippingQuoteDestination) (int64, error) {
 	origin, err := repo.GetSupplierDefaultWarehouseGeo(ctx, creds.SupplierID)
 	if len(legLines) > 0 && legLines[0].SupplierWarehouseID != "" {
 		origin, err = repo.GetSupplierWarehouseGeo(ctx, legLines[0].SupplierWarehouseID)
@@ -329,15 +362,14 @@ func tapinLegFare(ctx context.Context, repo *repository.TapinRepository, client 
 			maxH = line.HeightMM
 		}
 	}
-	// ceil(mm / 10); 0 stays 0.
-	legL, legW, legH := (maxL+9)/10, (maxW+9)/10, (maxH+9)/10
+	legL, legW, legH := tapinDimensionCM(maxL), tapinDimensionCM(maxW), tapinDimensionCM(maxH)
 	length, width, height := 5, 5, 5
-	if box, _, berr := repo.PickBoxForParcel(ctx, legL, legW, legH, int(legWeightGrams)); berr == nil &&
+	if box, _, berr := repo.PickBoxForParcel(ctx, legL, legW, legH, int(goodsWeight)+packageWeight); berr == nil &&
 		box.LengthCm > 0 && box.WidthCm > 0 && box.HeightCm > 0 {
 		length, width, height = box.LengthCm, box.WidthCm, box.HeightCm
 	}
 	cacheKey := fmt.Sprintf("%s|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",
-		creds.SupplierID, origin.TapinCityID, destProvinceID, destCityID,
+		tapinCredentialCacheKey(creds), origin.TapinCityID, destProvinceID, destCityID,
 		goodsWeight, goodsValueRial, serviceType, packageWeight, length, width, height)
 	if fare, hit := tapinFareCacheGet(cacheKey); hit {
 		return fare, nil
@@ -367,7 +399,7 @@ func tapinLegFare(ctx context.Context, repo *repository.TapinRepository, client 
 		}
 		var ue *tapin.UpstreamError
 		if errors.As(err, &ue) {
-			return 0, &tapinQuoteError{Message: ue.Message}
+			return 0, &tapinQuoteError{Message: tapinProviderMessage(ue.Status)}
 		}
 		return 0, &tapinQuoteError{Message: tapinMsgUnreachable}
 	}

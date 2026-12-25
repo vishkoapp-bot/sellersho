@@ -5,7 +5,7 @@ import { OFFICIAL_NICHES } from '../../data/niches';
 
 const visit = batch8Browser();
 type Page = Parameters<Parameters<typeof visit>[2]>[0];
-type Scenario = 'picker' | 'undo' | 'paging';
+type Scenario = 'picker' | 'undo' | 'paging' | 'bulk' | 'live-taxonomy' | 'stale-saved-niche';
 type FixtureWindow = typeof window & {
   batch8Fixture: {
     settingsPuts: Array<{ slug: string; config: { selectedNicheIds: string[] } }>;
@@ -134,6 +134,124 @@ async function reloadFixture(page: Page) {
   await waitForCatalog(page);
 }
 
+const topicQuery = 'input[aria-label="جست‌وجوی نیچ و دسته‌بندی"]';
+const topicButton = (title: string) => `button[aria-label="انتخاب موضوع ${title}"]`;
+const topicStock = async (page: Page) => page.$$eval('section[aria-labelledby="seller-niche-products"] h4',
+  rows => rows.map(row => row.textContent?.trim()));
+
+test('seller can find a nested category, keep the old niche, and reload a shared topic on mobile', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics', 360, async page => {
+    await waitForCatalog(page);
+    assert.ok(await page.$(topicQuery), 'catalogue needs a search covering the active category tree');
+    const inputOffset = () => page.$eval(topicQuery, input =>
+      input.getBoundingClientRect().top - input.closest('section')!.getBoundingClientRect().top);
+    const beforeSearch = await inputOffset();
+    await fillInput(page, topicQuery, 'غذاي گربه');
+    const select = topicButton('غذای گربه');
+    await page.waitForSelector(select, { visible: true });
+    assert.equal(await inputOffset(), beforeSearch, 'the input must not jump when the first results appear');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.click(select);
+    await waitForSettings(page, 1);
+    assert.deepEqual((await calls(page)).settingsPuts, [{ slug, config: { selectedNicheIds: ['niche-smartwatch', 'category:food'] } }]);
+    await reloadFixture(page);
+    await waitShowcaseRow(page, 'غذای خشک گربه');
+    assert.deepEqual(await topicStock(page), ['غذای خشک گربه']);
+    await clickNiche(page, audio);
+    await waitForSettings(page, 1);
+    assert.deepEqual((await calls(page)).settingsPuts[0].config.selectedNicheIds, ['niche-smartwatch', 'category:food', 'niche-audio']);
+    assert.deepEqual((await calls(page)).productsPuts, []);
+  }));
+
+test('items outside the chosen topics are still browsable past the first ten rows', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics&full-catalog', 390, async page => {
+    await waitForCatalog(page);
+    await openExtras(page);
+    const rows = '#seller-extra-catalog button[aria-label^="تنظیم سود "]';
+    assert.equal((await page.$$(rows)).length, 10);
+    const more = '#seller-extra-catalog button[aria-label="نمایش کالاهای بیشتر"]';
+    assert.ok(await page.$(more), 'the rest of the assortment must be reachable');
+    await page.click(more);
+    await page.waitForFunction(selector => document.querySelectorAll(selector).length > 10, {}, rows);
+    await page.click(more);
+    assert.equal((await page.$$(rows)).length, 24);
+    assert.equal(await page.$(more), null);
+    await searchExtras(page, 'کوهنوردی');
+    assert.equal((await page.$$(rows)).length, 1);
+    assert.deepEqual((await calls(page)).productsPuts, []);
+  }));
+
+test('category topics include descendants even with a separate product niche, without unrelated smartwatch matches', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics', 900, async page => {
+    await waitForCatalog(page);
+    assert.deepEqual(await topicStock(page), [], 'unmapped items must not all appear under watches');
+    await clickText(page, 'دسته‌بندی‌ها');
+    await page.click('button[aria-label="زیردسته‌های حیوانات خانگی"]');
+    await page.click(topicButton('لوازم گربه'));
+    await waitForSettings(page, 1);
+    assert.deepEqual(await topicStock(page), ['غذای خشک گربه', 'ظرف آب گربه']);
+    await openExtras(page);
+    await searchExtras(page, 'گربه');
+    assert.deepEqual(await page.$$eval('#seller-extra-catalog h4', els => els.filter(el => el.textContent?.includes('گربه'))), []);
+    await searchExtras(page, 'کوهنوردی');
+    await waitShowcaseRow(page, 'کولهٔ کوهنوردی');
+    await fillInput(page, topicQuery, 'ظرف آب');
+    await page.waitForFunction(() => document.querySelectorAll('button[aria-label="انتخاب موضوع ظرف آب"]').length === 2);
+    const matches = await page.$$eval(topicButton('ظرف آب'), rows => rows.map(el => el.textContent));
+    assert.ok(matches.some(match => match?.includes('حیوانات خانگی')) && matches.some(match => match?.includes('ورزش و سفر')));
+  }));
+
+test('an unavailable live taxonomy never exposes historical choices for saving and can be retried', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=live-taxonomy&fail-niches', 390, async page => {
+    await waitText(page, 'کالاهای نیچ‌های تو');
+    assert.equal(await page.evaluate(title => document.body.innerText.includes(title), powerbank), false);
+    await clickText(page, 'دریافت دوبارهٔ موضوع‌ها');
+    await waitForCatalog(page);
+    await clickNiche(page, audio);
+    await waitForSettings(page, 1);
+    assert.deepEqual((await calls(page)).settingsPuts[0].config.selectedNicheIds, ['niche-smartwatch', 'niche-headphone']);
+  }));
+
+test('an unavailable branch list is retryable without writing a partial selection', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics&fail-topics', 390, async page => {
+    await waitText(page, 'دریافت دوبارهٔ موضوع‌ها');
+    assert.equal(await page.$(topicQuery), null);
+    await clickText(page, 'دریافت دوبارهٔ موضوع‌ها');
+    await waitForCatalog(page);
+    await fillInput(page, topicQuery, 'لوازم گربه');
+    await page.click(topicButton('لوازم گربه'));
+    await waitForSettings(page, 1);
+    assert.deepEqual((await calls(page)).settingsPuts[0].config.selectedNicheIds, ['niche-smartwatch', 'category:cats']);
+  }));
+
+test('an account at its limit can browse all branches but cannot save an extra topic', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics&full-plan', 390, async page => {
+    await waitForCatalog(page);
+    await fillInput(page, topicQuery, 'غذای گربه');
+    await page.click(topicButton('غذای گربه'));
+    await waitText(page, 'ظرفیت نیچ‌های حسابت تکمیل شده');
+    assert.equal(await page.$eval(topicButton('غذای گربه'), node => node.getAttribute('aria-pressed')), 'false');
+    assert.deepEqual((await calls(page)).settingsPuts, []);
+  }));
+
+test('a topic chosen from categories never offers bulk pricing for an unrelated niche', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics', 390, async page => {
+    await waitForCatalog(page);
+    await fillInput(page, topicQuery, 'لوازم گربه');
+    await page.click(topicButton('لوازم گربه'));
+    await waitForSettings(page, 1);
+    const modal = 'dialog[aria-labelledby="seller-profit-title"]';
+    await page.click('button[aria-label="تنظیم سود غذای خشک گربه"]');
+    await page.waitForSelector(modal, { visible: true, timeout: 5000 });
+    const text = await page.$eval(modal, dialog => dialog.textContent ?? '');
+    assert.ok(!text.includes(smartwatch) && !text.includes('اعمال روی کالاهای سادهٔ نیچ'));
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(modal, { hidden: true });
+    await page.click('button[aria-label="تنظیم سود ظرف آب گربه"]');
+    await page.waitForSelector(modal, { visible: true });
+    assert.ok((await page.$eval(modal, dialog => dialog.textContent ?? '')).includes(audio));
+  }));
+
 test('DRP-31 saves the audio chip immediately without a products PUT', () =>
   withCatalog('picker', async page => {
     await clickNiche(page, audio);
@@ -143,6 +261,30 @@ test('DRP-31 saves the audio chip immediately without a products PUT', () =>
     assert.deepEqual(productsPuts, []);
     assert.equal(await chipSelected(page, audio), true);
     await waitForNoConfirm(page);
+  }));
+
+test('DRP-31 saves the live taxonomy ID instead of a stale frontend alias', () =>
+  withCatalog('live-taxonomy', async page => {
+    await clickNiche(page, audio);
+    await waitForSettings(page, 1);
+    const { settingsPuts } = await calls(page);
+    assert.deepEqual(settingsPuts, [{ slug, config: { selectedNicheIds: ['niche-smartwatch', 'niche-headphone'] } }]);
+    assert.equal(await chipSelected(page, audio), true);
+  }));
+
+test('DRP-31 replaces a persisted legacy niche alias before saving a new choice', () =>
+  withCatalog('stale-saved-niche', async page => {
+    // The old `niche-audio` ID represents the live `niche-headphone` row.
+    // The seller sees the meaningful live chip as selected and a subsequent
+    // edit never resubmits the invalid legacy value.
+    assert.equal(await chipSelected(page, audio), true);
+    await clickNiche(page, smartwatch);
+    await waitForSettings(page, 1);
+    assert.deepEqual((await calls(page)).settingsPuts, [{
+      slug,
+      config: { selectedNicheIds: ['niche-headphone', 'niche-smartwatch'] },
+    }]);
+    assert.equal(await chipSelected(page, smartwatch), true);
   }));
 
 test('DRP-31 niche and product edits persist in separate PUTs', () =>
@@ -221,6 +363,19 @@ test('DRP-32 absent product is absent from both showcase searches', () =>
     await waitShowcaseRow(page, headphone, false);
   }));
 
+test('a seller can search for and add a platform product while their assortment is loading', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=pending-assortment', 390, async page => {
+    await waitText(page, 'در حال دریافت قیمت‌های تأمین‌کننده…');
+    const search = await page.waitForSelector(pickerInput, { visible: true, timeout: 5000 });
+    assert.ok(search);
+    await searchPicker(page, 'اسپیکر');
+    await addPickerRow(page, speaker);
+    await confirmDraft(page);
+    await waitForNoConfirm(page);
+    await waitText(page, 'کالاها در فهرست فروشگاه ذخیره شدند.');
+    assert.deepEqual((await calls(page)).productsPuts, [{ slug, productIds: [...showcaseIds, 'drp32-speaker'] }]);
+  }));
+
 test('DRP-32 inactive candidate is labelled and can rejoin the showcase', () =>
   withCatalog('picker', async page => {
     await openExtras(page);
@@ -232,9 +387,60 @@ test('DRP-32 inactive candidate is labelled and can rejoin the showcase', () =>
     await confirmDraft(page);
     await searchExtras(page, headphone);
     await waitShowcaseRow(page, headphone);
+    assert.ok(await page.evaluate((title, badge) => [...document.querySelectorAll('h4')].find(heading => heading.textContent === title)
+      ?.parentElement?.textContent?.includes(badge), headphone, inactiveBadge));
     const { productsPuts, candidateCalls } = await calls(page);
     assert.deepEqual(productsPuts, [{ slug, productIds: [...showcaseIds, 'drp32-headphone'] }]);
     assert.deepEqual(candidateCalls.filter(call => call.ids), [{ storeSlug: slug, ids: ['drp32-headphone'] }]);
+  }));
+
+test('picking a sole result keeps it identifiable and lets the seller remove it from the draft', () =>
+  withCatalog('picker', async page => {
+    await searchPicker(page, speaker);
+    await addPickerRow(page, speaker);
+    const remove = `button[aria-label="برداشتن ${speaker} از پیش‌نویس"]`;
+    const picked = await page.waitForSelector(remove, { visible: true, timeout: 5000 });
+    assert.ok(picked);
+    assert.equal(await page.evaluate(text => document.body.innerText.includes(text), pickerEmpty), false);
+    await picked.click();
+    await page.waitForSelector(pickerButton(speaker), { visible: true });
+    await waitForNoConfirm(page);
+    assert.deepEqual((await calls(page)).productsPuts, []);
+  }));
+
+test('full account quota prevents additions across stores and keeps current selections intact', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=picker&full-plan', 390, async page => {
+    await waitForCatalog(page);
+    await waitText(page, 'بررسی ظرفیت اشتراک');
+    await clickNiche(page, audio);
+    await waitText(page, 'ظرفیت نیچ‌های حسابت تکمیل شده');
+    assert.equal(await chipSelected(page, audio), false);
+    await openExtras(page);
+    await searchPicker(page, speaker);
+    await page.waitForSelector(addButtons);
+    await page.click(addButtons);
+    await waitText(page, 'ظرفیت کالاهای حسابت تکمیل شده');
+    await waitForNoConfirm(page);
+    assert.deepEqual((await calls(page)).settingsPuts, []);
+    assert.deepEqual((await calls(page)).productsPuts, []);
+  }));
+
+test('seller validation retains all eligible additions across API batch limits', () =>
+  withCatalog('bulk', async page => {
+    await openExtras(page);
+    await searchPicker(page, 'کالای سری');
+    for (const count of [50, 50, 1]) {
+      await page.waitForFunction((selector, expected) => document.querySelectorAll(selector).length === expected, {}, addButtons, count);
+      await page.$$eval(addButtons, buttons => buttons.forEach(button => (button as HTMLButtonElement).click()));
+      await page.waitForFunction(selector => !document.querySelector(selector), {}, addButtons);
+      if (count === 50) await clickText(page, 'نمایش بیشتر');
+    }
+    await page.evaluate(() => { (window as FixtureWindow).batch8Fixture.staleCandidateIds = ['drp32-bulk-101']; });
+    await confirmDraft(page);
+    await waitForNoConfirm(page);
+    const expected = Array.from({ length: 100 }, (_, index) => `drp32-bulk-${String(index + 1).padStart(3, '0')}`);
+    const { productsPuts } = await calls(page);
+    assert.deepEqual(productsPuts.map(put => put.productIds.filter(id => id.startsWith('drp32-bulk-'))), [expected]);
   }));
 
 test('DRP-32 active candidate can rejoin the showcase without an inactive badge', () =>
@@ -246,6 +452,34 @@ test('DRP-32 active candidate can rejoin the showcase without an inactive badge'
     await confirmDraft(page);
     await searchExtras(page, speaker);
     await waitShowcaseRow(page, speaker);
+  }));
+
+test('the public storefront search finds the saved active item and excludes the saved inactive item', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=picker&template=modern', 1280, async page => {
+    await searchPicker(page, speaker);
+    await addPickerRow(page, speaker);
+    await searchPicker(page, headphone);
+    await addPickerRow(page, headphone);
+    await confirmDraft(page);
+    await waitText(page, 'کالاها در فهرست فروشگاه ذخیره شدند.');
+    await clickText(page, 'مشاهدهٔ فروشگاه', 'aside button');
+    await page.waitForFunction(path => location.pathname === path, {}, `/store/${slug}`);
+
+    const trigger = 'header a[aria-label="جست‌وجو در ویترین"]';
+    const search = async (term: string) => {
+      await page.waitForSelector(trigger, { visible: true });
+      await page.click(trigger);
+      await fillInput(page, 'header input[name="q"]', term);
+      await page.keyboard.press('Enter');
+    };
+    const products = '#products [data-testid="product-item"]';
+    await search(speaker);
+    await page.waitForFunction((selector, title) => [...document.querySelectorAll(selector)]
+      .some(product => product.textContent?.includes(title)), {}, products, speaker);
+    await search(headphone);
+    await waitText(page, 'کالایی با این مشخصات یافت نشد.');
+    assert.deepEqual(await page.$$eval(products, nodes => nodes.length), 0);
+    assert.deepEqual((await calls(page)).productsPuts, [{ slug, productIds: [...showcaseIds, 'drp32-speaker', 'drp32-headphone'] }]);
   }));
 
 test('DRP-32 picker excludes zero-cost products', () =>
@@ -267,7 +501,7 @@ test('DRP-32 picker excludes products already in the showcase', () =>
 
 test('DRP-32 picker appends the next candidate page', () =>
   withCatalog('paging', async page => {
-    await openExtras(page);
+    await page.focus(pickerInput);
     await waitText(page, 'نمایش بیشتر');
     assert.equal(await page.$$eval(addButtons, buttons => buttons.length), 2);
     await clickText(page, 'نمایش بیشتر');

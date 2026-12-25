@@ -1,4 +1,5 @@
 import React from 'react';
+import { reportFrontendException } from '../services/apiClient';
 
 // Batch 1 (C1/C6): the app had NO error boundary anywhere — a single
 // render throw in any tab unmounted the whole React root to a blank
@@ -49,16 +50,11 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
-    // REPORT, not just display (critic requirement): a silent boundary
-    // would mask future bugs. There is no error/telemetry backend in
-    // this app — no Sentry, no error endpoint; the only telemetry
-    // (src/utils/webVitals.ts) is deliberately browser-local, with no
-    // network send. So the caught error is reported two ways, both
-    // local: the console, and a window record mirroring the webVitals
-    // convention, inspectable in devtools as window.__sellershoLastError.
-    // Do NOT invent a network send here — no endpoint exists to receive it.
+    // Keep a local record for debugging and send a bounded diagnostic event
+    // when an authenticated session is available.
     // eslint-disable-next-line no-console
     console.error('ErrorBoundary caught a render error:', error, info.componentStack);
+    reportFrontendException(new Error(`${error.message}\n${info.componentStack}`), `React:${this.props.title||'boundary'}`);
     try {
       window.__sellershoLastError = {
         message: error.message,

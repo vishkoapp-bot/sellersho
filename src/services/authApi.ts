@@ -9,7 +9,7 @@ export interface OTPSendResponse {
   delivery?: 'sent' | 'pending';
 }
 
-export const pendingOtpNotice = 'اگر پیامک را دریافت کرده‌اید، همان کد را وارد کنید.';
+export const pendingOtpNotice = 'وضعیت ارسال مشخص نیست. اگر پیامک را دریافت کرده‌اید، همان کد را وارد کنید.';
 
 export interface UserSummary {
   id: string;
@@ -36,6 +36,8 @@ export interface UserClaims {
 export const authApi = {
   sendOTP: async (mobile: string): Promise<OTPSendResponse> => {
     const normalizedMobile = normalizeIranianMobile(mobile);
+    const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+    const startedOffline = offline();
     const pending = (expiresIn = 120): OTPSendResponse => ({
       success: true, mobile: normalizedMobile, expiresIn, delivery: 'pending', message: pendingOtpNotice,
     });
@@ -50,6 +52,9 @@ export const authApi = {
       if (cause.status === 429 && cause.body?.code === 'otp_resend_cooldown' && Number.isInteger(cause.body.expiresIn) && cause.body.expiresIn > 0) {
         return pending(cause.body.expiresIn);
       }
+      // A stale connectivity flag alone must not block a working request. If
+      // the connection dropped mid-send, keep verification available below.
+      if (cause.status === 0 && startedOffline && offline()) throw cause;
       // A proxy timeout or lost browser response can happen after delivery.
       // Let the user verify any received code without sending another SMS.
       if (cause.status === 0 || cause.status === 504 || (cause.status === 502 && cause.body?.code !== 'otp_delivery_failed')) {
@@ -77,6 +82,7 @@ export const authApi = {
     phone: string;
     email: string;
     warehouse_city: string;
+    accepted_contract_version: number;
   }): Promise<{ success: boolean; supplierId: string }> => {
     return apiRequest<{ success: boolean; supplierId: string }>('/auth/supplier/register', {
       method: 'POST',
@@ -106,7 +112,7 @@ export const authApi = {
   updateProfileName: (fullName: string): Promise<UserClaims> =>
     apiRequest<UserClaims>('/auth/me', { method: 'PATCH', auth: true, body: JSON.stringify({ fullName }) }),
 
-  getSupplierProfile: async (): Promise<{ id: string; company_name: string; warehouse_city: string; permissions: string[]; signedContractVersion?: number | null; warehouse_city_confirmed?: boolean }> => {
-    return apiRequest<{ id: string; company_name: string; warehouse_city: string; permissions: string[]; signedContractVersion?: number | null; warehouse_city_confirmed?: boolean }>('/supplier/profile', { method: 'GET', auth: true });
+  getSupplierProfile: async (): Promise<{ id: string; company_name: string; warehouse_city: string; permissions: string[]; signedContractVersion?: number | null; warehouse_city_confirmed?: boolean; logo_url?: string | null }> => {
+    return apiRequest<{ id: string; company_name: string; warehouse_city: string; permissions: string[]; signedContractVersion?: number | null; warehouse_city_confirmed?: boolean; logo_url?: string | null }>('/supplier/profile', { method: 'GET', auth: true });
   },
 };

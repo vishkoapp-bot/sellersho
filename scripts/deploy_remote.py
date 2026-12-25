@@ -30,10 +30,15 @@ import urllib.request
 from migration_history import classify_history
 from deploy_migration_stage import prepare_migrator
 from rollback_points import append_record
+from rolling_runtime import (active_container, candidate_compose, encode_compose_overlay,
+                             publish_dist, restore_dist, route_backend)
 
 root = Path(sys.argv[1]).resolve()
 commit, ssl, move_xray = sys.argv[2], sys.argv[3] == '1', sys.argv[4] == '1'
 require_primary_https = len(sys.argv) > 5 and sys.argv[5] == '1'
+rolling_mode = len(sys.argv) > 6 and sys.argv[6] == 'rolling'
+if not rolling_mode:
+    raise SystemExit('Production deployment requires rolling mode')
 if root != Path('/opt/drup') or not re.fullmatch(r'[a-f0-9]{40}', commit):
     raise SystemExit('Invalid installation or commit')
 os.umask(0o077)
@@ -51,6 +56,32 @@ def run(*args, capture=False, **kwargs):
 
 def inspect(name):
     return json.loads(run('docker', 'inspect', name, capture=True))[0]
+
+
+def configured_primary_host(runtime_env):
+    """Return the primary public host for this deployment.
+
+    The install's running backend is the source of truth for a normal
+    release.  A validated SELLERSHO_PRIMARY_HOST is an explicit migration
+    override, used when the same verified stack is moved to another server.
+    It is intentionally a bare hostname/IP: URLs, ports and shell syntax are
+    rejected before this value reaches Caddy, curl or Compose.
+    """
+    explicit = os.environ.get('SELLERSHO_PRIMARY_HOST', '').strip()
+    configured = runtime_env.get('DOMAIN_EDGE_HOST', '').strip()
+    domains = runtime_env.get('PLATFORM_DOMAINS', '').split(',', 1)[0].strip()
+    host = explicit or configured or domains or '46.249.98.190'
+    if not re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?', host):
+        raise RuntimeError('Primary host must be a bare hostname or IPv4 address')
+    return host, bool(explicit)
+
+
+def platform_domains_for_primary(primary_host, configured):
+    """Allow the campaign's canonical www redirect through the existing TLS gate."""
+    alias = 'www.sellersho.com'
+    if primary_host != 'sellersho.com' or alias in {h.strip() for h in configured.split(',')}:
+        return configured
+    return ','.join(filter(None, (configured, alias)))
 
 
 # MIG-02 (steps 2/3/4/5) — schema-aware deploy/rollback helpers.
@@ -466,12 +497,20 @@ if require_primary_https and not ssl:
 # fails if any of those four uses stops referencing this constant.
 METRICS_PORTS_FILE = 'docker-compose.metrics-ports.yml'
 compose_files = [root / 'docker-compose.yml', root / 'docker-compose.prod.yml']
-old_backend, old_frontend = inspect('drup_backend'), inspect('drup_frontend')
+previous_nginx_config = (root / 'nginx.conf').read_text(encoding='utf-8')
+active_backend_name = active_container(previous_nginx_config)
+old_backend, old_frontend = inspect(active_backend_name), inspect('drup_frontend')
 old_env = dict(item.split('=', 1) for item in old_backend['Config']['Env'])
 for container, destination in [(old_backend, '/app/server'), (old_frontend, '/usr/share/nginx/html')]:
     mounts = {m['Destination']: m['Source'] for m in container['Mounts']}
-    expected = root / ('backend/bin/server-linux' if destination == '/app/server' else 'dist')
-    if mounts.get(destination) != str(expected):
+    expected = root / 'dist'
+    source = mounts.get(destination)
+    backend_mount_ok = destination == '/app/server' and source and (
+        Path(source) == root / 'backend/bin/server-linux' or
+        (Path(source).is_relative_to(root / 'releases') and
+         Path(source).parts[-3:] == ('backend', 'bin', 'server-linux')))
+    frontend_mount_ok = destination == '/usr/share/nginx/html' and source == str(expected)
+    if not (backend_mount_ok or frontend_mount_ok):
         raise SystemExit('Unexpected production mount; refusing replacement')
 if json.loads((release / 'release.json').read_text())['commit'] != commit:
     raise SystemExit('Release manifest mismatch')
@@ -528,14 +567,28 @@ if any(p.name < '202611090001_operations_automation.up.sql' and p.name not in re
 runtime_file = root / '.env.deploy.runtime.json'
 old_runtime = runtime_file.read_bytes() if runtime_file.exists() else None
 runtime_env = {k: v for k, v in old_env.items() if k != 'PATH'}
-runtime_env.setdefault('DOMAIN_EDGE_HOST', '46.249.98.190')
+primary_host, primary_host_overridden = configured_primary_host(runtime_env)
+# Let Compose read the optional Post credentials from the restricted .env
+# when the running container carries only empty defaults.
+tapin_platform_keys = ('TAPIN_PLATFORM_SHOP_ID', 'TAPIN_PLATFORM_TOKEN')
+if not any(runtime_env.get(key, '').strip() for key in tapin_platform_keys):
+    for key in tapin_platform_keys:
+        runtime_env.pop(key, None)
+if primary_host_overridden:
+    # A server migration must not leave the old edge address in backend
+    # domain checks or the Caddy interpolation environment.
+    runtime_env['DOMAIN_EDGE_HOST'] = primary_host
+    runtime_env['PLATFORM_DOMAINS'] = primary_host
+else:
+    runtime_env.setdefault('DOMAIN_EDGE_HOST', primary_host)
+    runtime_env.setdefault('PLATFORM_DOMAINS', primary_host)
+runtime_env['PLATFORM_DOMAINS'] = platform_domains_for_primary(primary_host, runtime_env['PLATFORM_DOMAINS'])
 runtime_env.setdefault('TRUSTED_PROXY_CIDRS', '172.18.0.0/16')
-runtime_env.setdefault('PLATFORM_DOMAINS', '46.249.98.190')
 # Compose resolves ${...} before merging service environments. Supply the
 # public edge settings to that interpolation as well as the backend process.
 for key in ['DOMAIN_EDGE_HOST', 'PLATFORM_DOMAINS']:
     os.environ[key] = runtime_env[key]
-os.environ.setdefault('PLATFORM_HTTP_HOST', '46.249.98.190')
+os.environ['PLATFORM_HTTP_HOST'] = primary_host
 # REL-02 reconciliation (S-1): TAPIN_TOKEN_KEY lives only in the running
 # backend container's env — it is ABSENT from /opt/drup/.env (verified
 # 2026-11-20) — while docker-compose.prod.yml requires it with
@@ -575,14 +628,34 @@ def build_edge_config(edge_environment):
         'caddy', 'validate', '--config', '/etc/caddy/Caddy.json')
 
 
+def edge_environment(primary_host, previous_environment=None):
+    """Build edge settings without resurrecting the prior primary host.
+
+    A server/domain migration supplies ``primary_host`` explicitly.  The
+    previous edge container may preserve only its ACME contact value; copying
+    PLATFORM_HTTP_HOST or HTTPS-only policy from it would silently undo that
+    migration before Caddy builds its certificate policy.
+    """
+    edge = {
+        'ACME_EMAIL': '',
+        'PLATFORM_HTTP_HOST': primary_host,
+        'PLATFORM_PRIMARY_HTTPS_ONLY': 'false',
+    }
+    email = (previous_environment or {}).get('ACME_EMAIL', '').strip()
+    if email:
+        edge['ACME_EMAIL'] = email
+    return edge
+
+
 runtime = {'services': {'backend': {'environment': runtime_env, 'stop_grace_period': '30s'}}}
 if ssl:
-    edge_env = {'ACME_EMAIL': '', 'PLATFORM_HTTP_HOST': '46.249.98.190', 'PLATFORM_PRIMARY_HTTPS_ONLY': 'false'}
+    previous_edge_env = {}
     if previous_edge:
-        actual_edge_env = dict(v.split('=', 1) for v in inspect(previous_edge[0])['Config']['Env'])
-        edge_env.update({k: actual_edge_env[k] for k in edge_env if k in actual_edge_env})
+        previous_edge_env = dict(v.split('=', 1) for v in inspect(previous_edge[0])['Config']['Env'])
+    edge_env = edge_environment(primary_host, previous_edge_env)
     runtime['services']['edge'] = {'environment': edge_env}
-    run('docker', 'pull', EDGE_IMAGE)
+    # build_edge_config runs the digest-pinned image. Docker pulls it if
+    # missing, so a registry outage need not block an already cached release.
     build_edge_config(edge_env)
     compose_files.append(root / 'docker-compose.ssl.yml')
     # OBS-01 deploy-fix: the metrics-ports file MUST come after ssl.yml —
@@ -598,6 +671,76 @@ def compose(*args, capture=False):
     for file in compose_files:
         cmd += ['-f', str(file)]
     return run(*cmd, *args, capture=capture)
+
+
+def container_ip(container):
+    networks = container.get('NetworkSettings', {}).get('Networks', {})
+    addresses = [network.get('IPAddress', '') for network in networks.values() if network.get('IPAddress')]
+    if len(addresses) != 1 or not re.fullmatch(r'(?:\d{1,3}\.){3}\d{1,3}', addresses[0]):
+        raise RuntimeError('backend must have exactly one IPv4 Docker bridge address')
+    return addresses[0]
+
+
+def require_rolling_capacity():
+    limit = int(old_backend.get('HostConfig', {}).get('Memory') or 0)
+    if limit <= 0:
+        raise RuntimeError('active backend has no verified memory limit for rolling capacity')
+    memory = Path('/proc/meminfo').read_text(encoding='ascii')
+    match = re.search(r'^MemAvailable:\s+(\d+)\s+kB$', memory, re.MULTILINE)
+    if not match or int(match.group(1)) * 1024 < limit + 256 * 1024 * 1024:
+        raise RuntimeError('insufficient host memory for a parallel rolling backend')
+    if shutil.disk_usage(root).free < 256 * 1024 * 1024:
+        raise RuntimeError('insufficient free disk for a parallel rolling backend')
+
+
+def create_rolling_candidate(candidate_name):
+    existing = subprocess.run(['docker', 'inspect', candidate_name], capture_output=True, text=True)
+    if existing.returncode == 0:
+        raise RuntimeError('rolling candidate identity already exists; refusing ambiguous retry')
+    if existing.stderr and 'No such object' not in existing.stderr:
+        raise RuntimeError('cannot verify rolling candidate identity')
+    with socket.socket() as listener:
+        listener.bind(('127.0.0.1', 0))
+        api_host_port = listener.getsockname()[1]
+    merged = json.loads(compose('config', '--format', 'json', capture=True))
+    overlay = candidate_compose(
+        merged, candidate_name=candidate_name, image=old_backend['Config']['Image'],
+        binary_path=str(release / 'backend/bin/server-linux'), host_port=api_host_port)
+    overlay_path = root / ('.rolling-compose-' + commit[:12] + '-' + str(os.getpid()) + '.json')
+    descriptor = os.open(overlay_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
+            stream.write(encode_compose_overlay(overlay))
+            stream.flush()
+            os.fsync(stream.fileno())
+        compose_files.append(overlay_path)
+        try:
+            compose('config', '--quiet')
+            compose('up', '-d', '--no-deps', candidate_name)
+        finally:
+            compose_files.pop()
+    finally:
+        try:
+            overlay_path.unlink()
+        except FileNotFoundError:
+            pass
+    candidate = inspect(candidate_name)
+    return published_port(candidate, 8080), container_ip(candidate)
+
+
+def write_backend_target(release_dir, address):
+    target = Path(release_dir) / 'ops/observability/backend-targets.json'
+    if not target.is_file():
+        raise RuntimeError('release is missing the backend metrics discovery file')
+    target.write_text(json.dumps([{'targets': [address + ':9090']}], separators=(',', ':')) + '\n',
+                      encoding='utf-8')
+
+
+def drain_backend(container_name):
+    run('docker', 'stop', '--time', '30', container_name)
+    state = inspect(container_name).get('State', {})
+    if state.get('Running') or state.get('OOMKilled') or state.get('ExitCode') != 0:
+        raise RuntimeError('previous backend did not complete its graceful shutdown')
 
 
 def deploy_edge():
@@ -684,6 +827,12 @@ elif backup_proc.returncode != 0:
 print('Backup:', backup, flush=True)
 xray_path = xray_previous = None
 dist_saved = changed = False
+rolling_candidate_name = None
+rolling_candidate_port = None
+rolling_candidate_ip = None
+rolling_switched = False
+old_backend_stopped = False
+observability_started = False
 migration_stage = '/tmp/sellersho-migrate-' + commit[:12]
 # MIG-02 step 4 — the backup-script ship list is defined here (not
 # inside the try block) so the Mode B forward-repair path in the
@@ -699,10 +848,23 @@ backup_scripts = [
 ]
 
 
-def health():
+def published_port(container, target):
+    bindings = container.get('NetworkSettings', {}).get('Ports', {}).get(f'{target}/tcp') or []
+    if len(bindings) != 1 or bindings[0].get('HostIp') != '127.0.0.1':
+        raise RuntimeError(f'backend {target}/tcp must have exactly one loopback-only published port')
+    try:
+        port = int(bindings[0]['HostPort'])
+    except (KeyError, TypeError, ValueError) as error:
+        raise RuntimeError(f'backend {target}/tcp has no valid published port') from error
+    if not 1 <= port <= 65535:
+        raise RuntimeError(f'backend {target}/tcp published port is out of range')
+    return port
+
+
+def health(port=8080):
     for _ in range(45):
         try:
-            with urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=3) as response:
+            with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/health', timeout=3) as response:
                 value = json.load(response)
                 if value.get('status') == 'ok' and value.get('postgres') == 'up' and value.get('redis') == 'up':
                     return
@@ -712,20 +874,51 @@ def health():
     raise RuntimeError('Backend health check failed')
 
 
-def verify_release_version(contract_path, release_manifest):
+def ready(port):
+    try:
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/ready', timeout=5) as response:
+            value = json.load(response)
+    except Exception as error:
+        raise RuntimeError('backend readiness probe failed') from error
+    if value.get('status') != 'ok' or value.get('postgres') != 'up' or value.get('redis') != 'up':
+        raise RuntimeError('backend readiness probe reports a dependency failure')
+
+
+def verify_release_version(contract_path, release_manifest, port=8080):
     route_hash = release_manifest['contract']['routesHash']
     expected = {
         'commit': release_manifest['commit'],
         'contractVersion': route_hash,
         'routesHash': route_hash,
     }
-    with urllib.request.urlopen('http://127.0.0.1:8080/api/version', timeout=5) as response:
+    with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/version', timeout=5) as response:
         backend_version = json.load(response)
     frontend_version = json.loads(contract_path.read_text(encoding='utf-8'))
     for component, version in (('backend', backend_version), ('frontend', frontend_version)):
         if not isinstance(version, dict) or any(version.get(key) != value for key, value in expected.items()):
             raise RuntimeError(f'Active {component} version differs from the release manifest')
     print(f"Release identity verified: {expected['commit'][:12]} ({route_hash[:12]})", flush=True)
+
+
+def verify_routed_version(release_manifest):
+    expected = release_manifest['commit']
+    response = run('docker', 'exec', 'drup_frontend', 'wget', '-qO-',
+                   'http://127.0.0.1/api/version', capture=True)
+    value = json.loads(response)
+    if value.get('commit') != expected or value.get('routesHash') != release_manifest['contract']['routesHash']:
+        raise RuntimeError('frontend is not routing API traffic to the ready release')
+
+
+def write_nginx_config(config_text):
+    path = root / 'nginx.conf'
+    mode = path.stat().st_mode & 0o7777
+    with open(path, 'wb') as stream:
+        stream.write(config_text.encode('utf-8'))
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.chmod(path, mode)
+    run('docker', 'exec', 'drup_frontend', 'nginx', '-t')
+    run('docker', 'exec', 'drup_frontend', 'nginx', '-s', 'reload')
 
 
 # OBS-01 (C-04): the four Prometheus scrape jobs (prometheus.yml). The
@@ -916,11 +1109,11 @@ REL02_MERGED_EXPECTED = {
     # `docker compose config` fail ("can't set distinct values", Compose
     # v5.6; caught by the real-merge validation 2026-11-20). Do not
     # re-add a top-level pids_limit.
-    'postgres': ('always', '1024M', 256, True, '1.0', '256M', None),
+    'postgres': ('always', '1024M', 256, True, '4.0', '256M', None),
     'redis': ('always', '640M', 256, True, '0.5', '64M', None),
     'backend': ('always', '512M', 512, True, '2.0', '128M', '30s'),
-    'frontend': ('always', '128M', 256, True, '0.5', '32M', '30s'),
-    'edge': ('unless-stopped', '256M', 256, True, '0.5', '64M', '30s'),
+    'frontend': ('always', '128M', 256, True, '1.0', '32M', '30s'),
+    'edge': ('unless-stopped', '256M', 256, True, '1.0', '64M', '30s'),
     'prometheus': ('unless-stopped', '256M', 256, True, '0.25', '64M', None),
     'grafana': ('unless-stopped', '256M', 256, True, '0.25', '64M', None),
     'node-exporter': ('unless-stopped', '64M', 256, True, '0.25', '16M', None),
@@ -1027,8 +1220,10 @@ def assert_merged_config(config_json, require_edge=True, require_collectors=True
     deploy.resources.limits.pids, deploy.resources.limits.cpus,
     deploy.resources.reservations.memory, a healthcheck (except
     nginx-exporter, see above), and json-file log rotation (max-size
-    10m, max-file 3). Also requires every service image to be
-    digest-pinned (`name@sha256:<64 hex>`) and, where the compose
+    10m, max-file 3). Third-party service images must be digest-pinned
+    (`name@sha256:<64 hex>`). The backend is the deliberate exception:
+    it is built from the release source and must have a Compose build block
+    with no image override. Where the compose
     files declare one, stop_grace_period to equal the declared value
     (backend/frontend/edge: 30s). Also fails when any app/metrics port
     (5432/6379/8080/8081/9090/2019) is published on a non-loopback
@@ -1051,7 +1246,14 @@ def assert_merged_config(config_json, require_edge=True, require_collectors=True
         if cfg is None:
             problems.append(f'{service}: missing from merged config')
             continue
-        if not _image_is_digest_pinned(cfg.get('image') or ''):
+        image = cfg.get('image') or ''
+        if service == 'backend' and cfg.get('build'):
+            # A tag@digest override turns a local release build into an
+            # invalid Docker build tag. Leave the resulting image unnamed:
+            # Docker Compose will create it from this exact release source.
+            if image:
+                problems.append('backend: release build must not override image')
+        elif not _image_is_digest_pinned(image):
             problems.append(f'{service}: image is not digest-pinned')
         if cfg.get('restart') != restart:
             problems.append(f'{service}: restart is not {restart}')
@@ -1203,6 +1405,11 @@ def deploy_observability():
 
 
 try:
+    if not old_backend.get('State', {}).get('Running'):
+        raise RuntimeError('Nginx active backend is not running; refusing to begin a rolling release')
+    require_rolling_capacity()
+    active_backend_port = published_port(old_backend, 8080)
+    health(active_backend_port)
     # OBS-01 deploy-fix round 2 (critic B-1): ship the metrics-ports
     # file from the release to root BEFORE any `compose config`
     # invocation. compose_files already names root / METRICS_PORTS_FILE
@@ -1295,20 +1502,20 @@ try:
     (backup / 'applied-before.json').write_text(
         json.dumps({'versions': sorted(applied_before),
                     'checksums': applied_before}, indent=2, sort_keys=True) + '\n')
-    run('docker', 'exec', 'drup_backend', 'mkdir', '-p', migration_stage + '/migrations')
-    run('docker', 'cp', str(release / 'backend/bin/migrate-linux'), 'drup_backend:' + migration_stage + '/migrate')
-    prepare_migrator(run, 'drup_backend', migration_stage + '/migrate')
-    run('docker', 'cp', str(release / 'backend/migrations') + '/.', 'drup_backend:' + migration_stage + '/migrations')
+    run('docker', 'exec', active_backend_name, 'mkdir', '-p', migration_stage + '/migrations')
+    run('docker', 'cp', str(release / 'backend/bin/migrate-linux'), active_backend_name + ':' + migration_stage + '/migrate')
+    prepare_migrator(run, active_backend_name, migration_stage + '/migrate')
+    run('docker', 'cp', str(release / 'backend/migrations') + '/.', active_backend_name + ':' + migration_stage + '/migrations')
     # MIG-02 step 5 (D-5) — the staged manifest travels into the
     # container so `migrate` reads its per-migration lock/statement
     # timeout overrides from migrations.timeouts instead of relying on
     # CLI defaults (lock 30s / statement 10min).
-    run('docker', 'cp', str(release / 'release.json'), 'drup_backend:' + migration_stage + '/release.json')
-    run('docker', 'exec', 'drup_backend', migration_stage + '/migrate',
+    run('docker', 'cp', str(release / 'release.json'), active_backend_name + ':' + migration_stage + '/release.json')
+    run('docker', 'exec', active_backend_name, migration_stage + '/migrate',
         '-dir', migration_stage + '/migrations', '-manifest', migration_stage + '/release.json', '-adopt-legacy')
-    run('docker', 'exec', 'drup_backend', migration_stage + '/migrate',
+    run('docker', 'exec', active_backend_name, migration_stage + '/migrate',
         '-dir', migration_stage + '/migrations', '-manifest', migration_stage + '/release.json')
-    run('docker', 'exec', 'drup_backend', 'rm', '-rf', migration_stage)
+    run('docker', 'exec', active_backend_name, 'rm', '-rf', migration_stage)
     missing_checksums = run('docker', 'exec', 'drup_postgres', 'psql', '-U', 'drup_admin', '-d', 'drup_db',
                             '-Atc', "SELECT count(*) FROM schema_migrations WHERE checksum IS NULL OR checksum=''",
                             capture=True).strip()
@@ -1381,16 +1588,8 @@ try:
     print('Backup scripts shipped: scripts/publish-backup-success.sh, scripts/backup/backup-entrypoint.sh, scripts/backup/publish-backup-failure.sh, scripts/backup/check-backup-health.sh, scripts/backup/restore-verify.sh, backup-auto.sh, backup-daily.sh', flush=True)
     # Compose was already validated above (before migrations); it is
     # not re-run here.
-    # Keep old hashed assets available to clients with already-open pages.
-    assets = root / 'dist/assets'
-    if assets.exists():
-        for item in assets.iterdir():
-            target = release / 'dist/assets' / item.name
-            if item.is_file() and not target.exists():
-                shutil.copy2(item, target)
-    os.rename(root / 'dist', backup / 'dist')
     dist_saved = True
-    shutil.copytree(release / 'dist', root / 'dist')
+    publish_dist(release / 'dist', root / 'dist', backup / 'dist')
     shutil.copy2(release / 'nginx.conf', root / 'nginx.conf')
     new_binary = root / 'backend/bin/server-linux.next'
     shutil.copy2(release / 'backend/bin/server-linux', new_binary)
@@ -1435,18 +1634,21 @@ try:
             if shutil.which('ufw') and 'Status: active' in run('ufw', 'status', capture=True):
                 run('ufw', 'allow', '24443/tcp')
             print('Xray moved from 443 to 24443', flush=True)
-    compose('up', '-d', '--no-deps', '--force-recreate', 'backend')
-    health()
-    if ssl:
-        compose('stop', 'frontend')
-    compose('up', '-d', '--no-deps', '--force-recreate', 'frontend')
-    run('docker', 'exec', 'drup_frontend', 'nginx', '-t')
-    if ssl:
-        deploy_edge()
+    rolling_candidate_name = 'drup_backend_candidate_' + commit[:12]
+    rolling_candidate_port, rolling_candidate_ip = create_rolling_candidate(rolling_candidate_name)
+    health(rolling_candidate_port)
+    ready(rolling_candidate_port)
+    verify_release_version(root / 'dist/contract.json', manifest, rolling_candidate_port)
+    new_nginx, changed_routes = route_backend((root / 'nginx.conf').read_text(encoding='utf-8'),
+                                               rolling_candidate_name)
+    print(f'Rolling candidate ready; switching {changed_routes} Nginx backend routes', flush=True)
+    write_nginx_config(new_nginx)
+    rolling_switched = True
+    verify_routed_version(manifest)
     run('curl', '--fail', '--silent', '--show-error', '--retry', '8', '--retry-connrefused',
-        '--retry-delay', '2', '--output', '/dev/null', 'http://46.249.98.190/')
-    health()
-    verify_release_version(root / 'dist/contract.json', manifest)
+        '--retry-delay', '2', '--output', '/dev/null', 'http://' + primary_host + '/')
+    health(rolling_candidate_port)
+    ready(rolling_candidate_port)
     # MIG-02 step 2 — replaces the old hardcoded 202611090001
     # assertion: every manifest file must be recorded in
     # schema_migrations with a matching checksum.
@@ -1456,7 +1658,17 @@ try:
     # write paths a schema change can silently break, inside one
     # always-rolled-back transaction (no real orders are created).
     run_write_probe(release, 'current')
+    write_backend_target(release, rolling_candidate_ip)
+    observability_started = True
     deploy_observability()
+    # The candidate is serving and scraping before the old process receives
+    # SIGTERM. Its lifecycle drains admitted HTTP and worker work within the
+    # 30-second Compose stop budget; Nginx's old workers have already drained.
+    drain_backend(active_backend_name)
+    old_backend_stopped = True
+    health(rolling_candidate_port)
+    ready(rolling_candidate_port)
+    verify_routed_version(manifest)
     (root / '.deployed-commit').write_text(commit + '\n')
     # MIG-02 step 2 — terminal record: deployed. The ledger entry is
     # the audit trail the next rollback reads.
@@ -1520,63 +1732,51 @@ except Exception as deploy_error:
     rollback_point['compatibility'] = verdict
     write_rollback_point(backup, rollback_point)
     try:
-        subprocess.run(['docker', 'exec', 'drup_backend', 'rm', '-rf', migration_stage],
+        subprocess.run(['docker', 'exec', active_backend_name, 'rm', '-rf', migration_stage],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if ssl and changed:
-            # A configuration validation error must not prevent rollback.
-            for edge in run('docker', 'ps', '--filter', 'label=com.docker.compose.project=drup',
-                            '--filter', 'label=com.docker.compose.service=edge', '--format', '{{.ID}}', capture=True).splitlines():
-                run('docker', 'stop', edge)
         if verdict['verdict'] in ('incompatible', 'unavailable'):
-            # Mode B — forward repair (MIG-02 step 4): do NOT restore
-            # the old binary. Keep the new release: ensure it is fully
-            # shipped, recreate backend/frontend from it, and verify
-            # identity, health and the write-path probe. Accepted data is never
-            # erased (no DB restore). If this fails, the inner except
-            # below prints ROLLBACK NEEDS ATTENTION.
-            print('Mode B forward repair: keeping the new release; the old binary is not restored.', flush=True)
+            # Mode B can proceed only through a candidate that passed
+            # readiness. Never recreate the live backend/frontend here.
+            print('Mode B forward repair: checking the rolling candidate; the old binary is not restored.', flush=True)
             rollback_point['repair'] = 'mode-b'
             if applied_known:
                 mode_b_copied, mode_b_removed = copy_manifest_migrations(
                     manifest, release, root / 'backend/migrations', applied_now)
                 rollback_point['persistentFilesCopied'] = mode_b_copied
                 rollback_point['persistentFilesRemoved'] = mode_b_removed
-            new_binary = root / 'backend/bin/server-linux.next'
-            shutil.copy2(release / 'backend/bin/server-linux', new_binary)
-            new_binary.chmod(0o755)
-            os.replace(new_binary, root / 'backend/bin/server-linux')
             if not dist_saved:
-                if (root / 'dist').exists():
-                    os.rename(root / 'dist', backup / 'failed-dist')
-                shutil.copytree(release / 'dist', root / 'dist')
-            shutil.copy2(release / 'nginx.conf', root / 'nginx.conf')
-            # REL-02: forward repair re-ships the base + prod compose
-            # files too, exactly as the success path does — a repair
-            # that leaves stale root compose files behind would run the
-            # old pins/budgets/healthchecks under the new release.
-            for name in ['Caddyfile', 'docker-compose.ssl.yml', 'docker-compose.observability.yml', 'docker-compose.yml', 'docker-compose.prod.yml']:
-                shutil.copy2(release / name, root / name)
-            if ssl:
-                shutil.copy2(release / 'Caddy.json', root / 'Caddy.json')
-            for source, destination in backup_scripts:
-                if not source.is_file():
-                    raise RuntimeError(f'Backup script missing from release: {source}')
-                shutil.copy2(source, destination)
-                destination.chmod(0o755)
-            compose('up', '-d', '--no-deps', '--force-recreate', 'backend', 'frontend')
-            if ssl:
-                deploy_edge()
-            health()
-            verify_release_version(root / 'dist/contract.json', manifest)
+                dist_saved = True
+                publish_dist(release / 'dist', root / 'dist', backup / 'dist')
+            if not rolling_candidate_name:
+                raise RuntimeError('no rolling candidate was created; manual forward repair is required')
+            candidate = inspect(rolling_candidate_name)
+            if not candidate.get('State', {}).get('Running'):
+                raise RuntimeError('rolling candidate is not running; manual forward repair is required')
+            rolling_candidate_port = published_port(candidate, 8080)
+            rolling_candidate_ip = container_ip(candidate)
+            health(rolling_candidate_port)
+            ready(rolling_candidate_port)
+            verify_release_version(root / 'dist/contract.json', manifest, rolling_candidate_port)
+            current_config = (root / 'nginx.conf').read_text(encoding='utf-8')
+            repaired_config, _ = route_backend(current_config, rolling_candidate_name)
+            write_nginx_config(repaired_config)
+            rolling_switched = True
+            verify_routed_version(manifest)
+            write_backend_target(release, rolling_candidate_ip)
+            observability_started = True
+            deploy_observability()
             run_write_probe(release, 'current')
+            if inspect(active_backend_name).get('State', {}).get('Running'):
+                drain_backend(active_backend_name)
+                old_backend_stopped = True
             rollback_point['status'] = 'forward-repaired'
             rollback_point['restoredCommit'] = None
             rollback_point['observabilityReverified'] = False
             write_rollback_point(backup, rollback_point)
             append_record(root, rollback_point)
             (root / '.deployed-commit').write_text(commit + '\n')
-            print('FORWARD REPAIR SUCCEEDED: the new release is live and healthy '
-                  '(health + write-path probe pass); the original failure was: '
+            print('FORWARD REPAIR SUCCEEDED: the rolling candidate is live and healthy '
+                  '(readiness + identity + write-path probe pass); the original failure was: '
                   f'{type(deploy_error).__name__}: {deploy_error}. '
                   'Observability was NOT re-verified by this repair — check it separately. '
                   'This script still exits non-zero so the failure is reviewed.', flush=True)
@@ -1600,6 +1800,12 @@ except Exception as deploy_error:
             for relative in saved_files:
                 target = root / relative
                 if existed[relative]:
+                    if relative == 'nginx.conf':
+                        with open(target, 'wb') as stream:
+                            stream.write((decrypted / relative).read_bytes())
+                            stream.flush()
+                            os.fsync(stream.fileno())
+                        continue
                     restored = target.with_name(target.name + '.rollback')
                     shutil.copy2(decrypted / relative, restored)
                     # Preserve the replaced file's mode: the decrypted
@@ -1621,9 +1827,7 @@ except Exception as deploy_error:
                 shutil.rmtree(root / 'ops/observability', ignore_errors=True)
                 shutil.copytree(obs_backup, root / 'ops/observability')
             if dist_saved:
-                if (root / 'dist').exists():
-                    os.rename(root / 'dist', backup / 'failed-dist')
-                os.rename(backup / 'dist', root / 'dist')
+                restore_dist(backup / 'dist', root / 'dist')
             if xray_previous is not None:
                 xray_path.write_bytes(xray_previous)
                 run('systemctl', 'restart', 'xray')
@@ -1631,27 +1835,29 @@ except Exception as deploy_error:
                 runtime_file.write_bytes(old_runtime)
             else:
                 runtime_file.write_text(json.dumps({'services': {'backend': {'environment': {k: v for k, v in old_env.items() if k != 'PATH'}}}}))
-            # OBS-01 (C-02): the observability file is deliberately NOT in
-            # rollback_files either, so a rollback never interpolates
-            # GRAFANA_ADMIN_PASSWORD and cannot fail on an unset password.
-            rollback_files = [root / 'docker-compose.yml', root / 'docker-compose.prod.yml', runtime_file]
-            if previous_edge and (root / 'docker-compose.ssl.yml').exists():
-                rollback_files.insert(2, root / 'docker-compose.ssl.yml')
-            # OBS-01 deploy-fix: roll back the metrics-ports file too, in
-            # the same position it holds in compose_files (after ssl.yml),
-            # so a rollback leaves the stack in its pre-deploy shape. The
-            # file holds no secrets, so unlike the observability file it
-            # is safe to include here (no GRAFANA_ADMIN_PASSWORD
-            # interpolation).
-            if previous_edge and (root / METRICS_PORTS_FILE).exists():
-                rollback_files.insert(3, root / METRICS_PORTS_FILE)
-            cmd = ['docker', 'compose', '--project-directory', str(root)]
-            for file in rollback_files:
-                cmd += ['-f', str(file)]
-            run(*cmd, 'up', '-d', '--no-deps', '--force-recreate', 'backend', 'frontend')
-            if previous_edge:
-                run(*cmd, 'up', '-d', '--no-deps', '--force-recreate', 'edge')
-            health()
+            old_state = inspect(active_backend_name).get('State', {})
+            if not old_state.get('Running'):
+                run('docker', 'start', active_backend_name)
+            old_port = published_port(inspect(active_backend_name), 8080)
+            health(old_port)
+            ready(old_port)
+            run('docker', 'exec', 'drup_frontend', 'nginx', '-t')
+            run('docker', 'exec', 'drup_frontend', 'nginx', '-s', 'reload')
+            if rolling_candidate_name:
+                candidate_result = subprocess.run(['docker', 'inspect', rolling_candidate_name],
+                                                  capture_output=True, text=True)
+                if candidate_result.returncode == 0:
+                    candidate_state = json.loads(candidate_result.stdout)[0].get('State', {})
+                    if candidate_state.get('Running'):
+                        drain_backend(rolling_candidate_name)
+            old_manifest_path = old_release / 'release.json'
+            if old_manifest_path.is_file():
+                old_manifest = json.loads(old_manifest_path.read_text(encoding='utf-8'))
+                verify_release_version(root / 'dist/contract.json', old_manifest, old_port)
+                verify_routed_version(old_manifest)
+            if observability_started:
+                compose_observability('up', '-d', '--no-deps', '--force-recreate', 'prometheus')
+                prometheus_targets_up(timeout=60, interval=3)
             # MIG-02 step 4 (D-3) — the probe runs against the
             # rolled-back binary too: /api/health passing does not
             # prove the write paths work. A probe failure here means

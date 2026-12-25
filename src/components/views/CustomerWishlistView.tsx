@@ -73,7 +73,7 @@ export const CustomerWishlistView: React.FC<{ onBack: () => void; embedded?: boo
       const failed: string[] = [];
       for (let index = 0; active && index < ids.length; index += 6) {
         const batch = ids.slice(index, index + 6);
-        const outcomes = await Promise.allSettled(batch.map((id) => catalogApi.getProductById(encodeURIComponent(id), scopedStoreSlug ?? undefined)));
+        const outcomes = await Promise.allSettled(batch.map((id) => catalogApi.getProductById(id, scopedStoreSlug ?? undefined)));
         outcomes.forEach((outcome, offset) => {
           const id = batch[offset];
           if (outcome.status === 'fulfilled') {

@@ -57,27 +57,26 @@ function settlementDate(date?: string) {
   return date && Number.isFinite(Date.parse(date)) ? new Date(date).toLocaleDateString('fa-IR') : undefined;
 }
 
-export const SellerWalletTab: React.FC = () => {
+type WalletProps = { onSubscription?: () => void };
+export const SellerWalletTab: React.FC<WalletProps> = ({ onSubscription }) => {
   const { currentStore } = useStore();
-  return <SellerWalletContent key={`${currentStore.id}:${currentStore.slug}`} />;
+  return <SellerWalletContent onSubscription={onSubscription} key={`${currentStore.id}:${currentStore.slug}`} />;
 };
 
-const SellerWalletContent: React.FC = () => {
+const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
   const {
     currentStore,
     stores,
     orders,
     payoutRequests: localPayoutRequests,
     requestPayout,
-    purchaseServiceWithWallet,
-    patchStore,
     formatPrice,
     toPersianDigits,
   } = useStore();
   const { success, error } = useToast();
   const [shabaNumber, setShabaNumber] = useState('');
   const [withdrawAmount, setWithdrawAmount] = useState('');
-  const [submitting, setSubmitting] = useState<'withdrawal' | 'purchase' | null>(null);
+  const [submitting, setSubmitting] = useState<'withdrawal' | null>(null);
   const inFlight = useRef(false);
   const mounted = useRef(false);
   useEffect(() => {
@@ -87,8 +86,6 @@ const SellerWalletContent: React.FC = () => {
   const [submitted, setSubmitted] = useState(false);
   const [withdrawalError, setWithdrawalError] = useState('');
   const [withdrawalUnconfirmed, setWithdrawalUnconfirmed] = useState(false);
-  const [purchaseError, setPurchaseError] = useState('');
-  const [purchaseUnconfirmed, setPurchaseUnconfirmed] = useState(false);
   const [statementRefresh, setStatementRefresh] = useState(0);
   const [breakdownType, setBreakdownType] = useState<'pending' | 'reserved' | null>(null);
   const shabaId = useId();
@@ -167,47 +164,8 @@ const SellerWalletContent: React.FC = () => {
     return { text: 'مهلتش تمام شده؛ سود به‌زودی آزاد می‌شود', urgent: false };
   };
 
-  const handleServicePurchase = async () => {
-    if (inFlight.current || withdrawalUnconfirmed) return;
-    if (!mockMode) {
-      inFlight.current = true;
-      setSubmitting('purchase');
-      setPurchaseError('');
-      try {
-        const result = await storeApi.purchaseService(slug, 'standard', storeId);
-        patchStore(storeId, { activePlanId: 'standard', planExpiresAt: result.planExpiresAt });
-        if (!mounted.current) return;
-        setPurchaseUnconfirmed(false);
-        success('اشتراک تمدید شد و هزینه از کیف پول کسر شد.');
-        balance.reload();
-        breakdown.reload();
-        setStatementRefresh(value => value + 1);
-      } catch (cause) {
-        if (!mounted.current) return;
-        const unknown = financeOutcomeUnknown(cause);
-        setPurchaseUnconfirmed(unknown);
-        setPurchaseError(unknown ? 'نتیجهٔ تمدید اشتراک هنوز مشخص نیست. برای پیگیری، همین تمدید را دوباره بفرست.' : (cause as ApiError).message);
-      } finally {
-        inFlight.current = false;
-        if (mounted.current) setSubmitting(null);
-      }
-      return;
-    }
-    const cost = 890000;
-    if (availableBalance < cost) {
-      error(`موجودی قطعی قابل برداشت شما (${formatPrice(availableBalance)} ت) کمتر از مبلغ این خدمت (${formatPrice(cost)} ت) است. درآمدهای موقت در حال ارسال پس از تحویل قطعی آزاد خواهند شد.`);
-      return;
-    }
-    const ok = purchaseServiceWithWallet(storeId, 'plan_renewal', cost);
-    if (ok) {
-      success('خدمت ثبت و مبلغ از کیف پول کسر شد.');
-    } else {
-      error('خطا در انجام تراکنش کیف پول.');
-    }
-  };
-
   const submitLiveWithdrawal = async (amount: number) => {
-    if (inFlight.current || purchaseUnconfirmed) return;
+    if (inFlight.current) return;
     inFlight.current = true;
     setSubmitting('withdrawal');
     setWithdrawalError('');
@@ -241,7 +199,7 @@ const SellerWalletContent: React.FC = () => {
 
   const handleWithdraw = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (inFlight.current || !hasWithdrawalForm || withdrawalUnconfirmed || purchaseUnconfirmed) return;
+    if (inFlight.current || !hasWithdrawalForm || withdrawalUnconfirmed) return;
     setWithdrawalError('');
     setSubmitted(false);
     if (!isValidIranianSheba(shabaNumber)) {
@@ -408,7 +366,7 @@ const SellerWalletContent: React.FC = () => {
                 <p>{withdrawalError}</p>
                 {withdrawalUnconfirmed && <p>سوابق برداشت را بررسی کن یا همین مبلغ و شبا را برای دریافت نتیجه دوباره بفرست.</p>}
               </div>}
-              <button type={withdrawalUnconfirmed ? 'button' : 'submit'} disabled={submitting !== null || purchaseUnconfirmed}
+              <button type={withdrawalUnconfirmed ? 'button' : 'submit'} disabled={submitting !== null}
                 onClick={withdrawalUnconfirmed ? () => void submitLiveWithdrawal(draftAmount) : undefined}
                 className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50">
                 {submitting === 'withdrawal' ? 'در حال ثبت درخواست…' : withdrawalUnconfirmed ? 'پیگیری همین درخواست' : 'ثبت درخواست برداشت'}
@@ -513,30 +471,11 @@ const SellerWalletContent: React.FC = () => {
         </details>
       )}
 
-      <details className={panelClass}>
-        <summary className={summaryClass + ' text-[#261b41] focus-visible:ring-brand'}>خرید خدمات با پول فروشگاه</summary>
-        <p className="text-sm leading-6 text-slate-600">هزینهٔ خدمات از موجودی قابل برداشت کم می‌شود.</p>
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f6f3fb] p-3">
-          <div className="flex min-w-0 items-start gap-2">
-            <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-deep"><Crown aria-hidden="true" className="size-4" strokeWidth={1.5} /></div>
-            <div className="text-sm">
-              <h3 className="font-bold text-slate-800">تمدید اشتراک استاندارد</h3>
-              <p className="text-slate-600">۳ ماه دیگر با ظرفیت ۱۰۰ کالا</p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-extrabold tabular-nums text-slate-900">۸۹۰٬۰۰۰ تومان</span>
-            <button type="button" disabled={submitting !== null || withdrawalUnconfirmed} onClick={() => void handleServicePurchase()}
-              className="min-h-11 rounded-xl bg-brand-deep px-3 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50">
-              {submitting === 'purchase' ? 'در حال ثبت تمدید…' : purchaseUnconfirmed ? 'پیگیری همین تمدید' : 'خرید با کیف پول'}
-            </button>
-          </div>
-        </div>
-        {purchaseError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{purchaseError}</p>}
-        <p className="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
-          <Info aria-hidden="true" className="mt-1 size-4 shrink-0" strokeWidth={1.5} /> فروش بسته پیامک فعلاً متوقف است.
-        </p>
-      </details>
+      {onSubscription && <section className={panelClass}>
+        <h3 className="flex items-center gap-2 font-bold text-brand-deep"><Crown size={18} aria-hidden="true" />اشتراک حساب</h3>
+        <p className="text-sm leading-7 text-slate-600">طرح، مدت و مبلغ تمدید را پیش از برداشت از کیف پول همین فروشگاه بررسی کن.</p>
+        <button type="button" className="min-h-11 rounded-xl border border-brand-border px-3 text-sm font-bold text-brand-deep hover:bg-brand-soft" disabled={submitting !== null || withdrawalUnconfirmed} onClick={onSubscription}>مدیریت اشتراک</button>
+      </section>}
     </div>
   );
 };

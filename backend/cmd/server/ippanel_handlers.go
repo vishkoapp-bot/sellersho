@@ -7,6 +7,7 @@ import (
 	"github.com/drup/platform/internal/dependencybudget"
 	"github.com/drup/platform/internal/ippanel"
 	"github.com/google/uuid"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -14,10 +15,41 @@ import (
 	"database/sql"
 )
 
+// writeIPPanelUnavailable deliberately keeps provider details (endpoint
+// names, credentials and upstream diagnostics) out of an admin response.
+// The operator gets a stable code and request id instead; the error type is
+// available in structured server logs for diagnosis.
+func writeIPPanelUnavailable(w http.ResponseWriter, err error) {
+	requestID := w.Header().Get("X-Request-ID")
+	if err != nil {
+		slog.Error("ippanel request failed", "request_id", requestID, "error_type", fmt.Sprintf("%T", err))
+	}
+	payload := map[string]string{
+		"error": "سرویس پیامک در دسترس نیست؛ دوباره تلاش کنید.",
+		"code":  "sms_provider_unavailable",
+	}
+	if requestID != "" {
+		payload["requestId"] = requestID
+	}
+	t01WriteJSON(w, http.StatusBadGateway, payload)
+}
+
+// writeIPPanelDisabled is deliberately distinct from an upstream failure.
+// A disabled or incomplete configuration is actionable by an administrator,
+// but implementation names such as "IPPanel" must not leak into the UI as a
+// raw provider error. Keeping the response structured also lets every SMS
+// screen render the same Persian guidance.
+func writeIPPanelDisabled(w http.ResponseWriter) {
+	t01WriteJSON(w, http.StatusServiceUnavailable, map[string]string{
+		"error": "اتصال پیامک فعال نیست یا تنظیمات آن کامل نشده است.",
+		"code":  "sms_provider_disabled",
+	})
+}
+
 func handleIPPanelCredit(w http.ResponseWriter, r *http.Request, client *ippanel.Client) {
 	w.Header().Set("Content-Type", "application/json")
 	if client == nil {
-		http.Error(w, `{"error":"IPPanel is disabled"}`, http.StatusServiceUnavailable)
+		writeIPPanelDisabled(w)
 		return
 	}
 	data, err := client.Credit(r.Context())
@@ -25,7 +57,7 @@ func handleIPPanelCredit(w http.ResponseWriter, r *http.Request, client *ippanel
 		if writeDependencyOverload(w, err) {
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		writeIPPanelUnavailable(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(data)
@@ -39,7 +71,7 @@ func handleIPPanelRecipients(w http.ResponseWriter, r *http.Request, client *ipp
 		return
 	}
 	if client == nil {
-		http.Error(w, `{"error":"IPPanel is disabled"}`, http.StatusServiceUnavailable)
+		writeIPPanelDisabled(w)
 		return
 	}
 	data, err := client.Recipients(r.Context(), bulkID)
@@ -47,7 +79,7 @@ func handleIPPanelRecipients(w http.ResponseWriter, r *http.Request, client *ipp
 		if writeDependencyOverload(w, err) {
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		writeIPPanelUnavailable(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(data)
@@ -125,11 +157,11 @@ func handleIPPanelTest(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	w.Header().Set("Content-Type", "application/json")
 	client, enabled, loadErr := loadIPPanelClient(r.Context(), db)
 	if loadErr != nil {
-		http.Error(w, loadErr.Error(), http.StatusInternalServerError)
+		writeInternalError(w, loadErr)
 		return
 	}
 	if !enabled {
-		http.Error(w, `{"error":"IPPanel is disabled or incomplete"}`, http.StatusServiceUnavailable)
+		writeIPPanelDisabled(w)
 		return
 	}
 	var req struct {
@@ -162,7 +194,7 @@ func handleIPPanelTest(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 		if writeDependencyOverload(w, err) {
 			return
 		}
-		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadGateway)
+		writeIPPanelUnavailable(w, err)
 		return
 	}
 	// F8: the admin test SMS is a real send — write the same sms_logs

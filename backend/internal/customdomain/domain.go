@@ -30,6 +30,11 @@ func Normalize(raw string) (string, error) {
 	return d, nil
 }
 
+// VerificationError contains fixed user-facing instructions only.
+type VerificationError struct{ error }
+
+func verificationFailure(message string) error { return &VerificationError{errors.New(message)} }
+
 type Resolver interface {
 	LookupTXT(context.Context, string) ([]string, error)
 	LookupIPAddr(context.Context, string) ([]net.IPAddr, error)
@@ -40,7 +45,7 @@ type Resolver interface {
 func Verify(ctx context.Context, r Resolver, domain, token, edgeHost string) error {
 	txt, err := r.LookupTXT(ctx, "_sellersho-verification."+domain)
 	if err != nil {
-		return errors.New("رکورد TXT تأیید مالکیت پیدا نشد")
+		return verificationFailure("رکورد TXT تأیید مالکیت پیدا نشد")
 	}
 	found := false
 	for _, v := range txt {
@@ -49,10 +54,10 @@ func Verify(ctx context.Context, r Resolver, domain, token, edgeHost string) err
 		}
 	}
 	if !found {
-		return errors.New("رکورد TXT با کد تأیید مطابقت ندارد")
+		return verificationFailure("رکورد TXT با کد تأیید مطابقت ندارد")
 	}
 	if edgeHost == "" {
-		return errors.New("نشانی سرور دامنه اختصاصی هنوز پیکربندی نشده است")
+		return verificationFailure("نشانی سرور دامنه اختصاصی هنوز پیکربندی نشده است")
 	}
 	edge, err := r.LookupIPAddr(ctx, edgeHost)
 	if ip := net.ParseIP(edgeHost); ip != nil {
@@ -60,16 +65,16 @@ func Verify(ctx context.Context, r Resolver, domain, token, edgeHost string) err
 		err = nil
 	}
 	if err != nil || len(edge) == 0 {
-		return errors.New("نشانی سرور دامنه قابل resolve نیست")
+		return verificationFailure("نشانی سرور دامنه قابل resolve نیست")
 	}
 	ips, err := r.LookupIPAddr(ctx, domain)
 	if err != nil || len(ips) == 0 {
-		return errors.New("رکورد A یا AAAA دامنه پیدا نشد")
+		return verificationFailure("رکورد A یا AAAA دامنه پیدا نشد")
 	}
 	for _, ip := range ips {
 		match := false
 		if ip.IP.IsPrivate() || ip.IP.IsLoopback() || ip.IP.IsLinkLocalUnicast() || !ip.IP.IsGlobalUnicast() {
-			return errors.New("دامنه باید به سرور عمومی اشاره کند")
+			return verificationFailure("دامنه باید به سرور عمومی اشاره کند")
 		}
 		for _, e := range edge {
 			if ip.IP.Equal(e.IP) {
@@ -77,7 +82,7 @@ func Verify(ctx context.Context, r Resolver, domain, token, edgeHost string) err
 			}
 		}
 		if !match {
-			return errors.New("تمام رکوردهای A و AAAA باید به سرور پلتفرم اشاره کنند")
+			return verificationFailure("تمام رکوردهای A و AAAA باید به سرور پلتفرم اشاره کنند")
 		}
 	}
 	return nil

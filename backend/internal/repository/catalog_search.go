@@ -3,11 +3,59 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 	"unicode"
 
 	"github.com/drup/platform/internal/catalogpage"
 )
+
+const publicCatalogSearchBase = ` FROM products p WHERE p.is_active AND ` + notSuspendedSupplierClause + ` AND `
+
+type CatalogSearchMatch struct {
+	ProductID string `json:"productId"`
+	Title     string `json:"title"`
+	ImageURL  string `json:"imageUrl,omitempty"`
+}
+
+// PublicCatalogSearchMatches returns current public candidates using the same
+// title, brand, and category matching as the storefront search.
+func (r *CatalogRepository) PublicCatalogSearchMatches(ctx context.Context, terms []string) (map[string][]CatalogSearchMatch, error) {
+	matches := make(map[string][]CatalogSearchMatch, len(terms))
+	if len(terms) == 0 {
+		return matches, nil
+	}
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	setSearchJITOff(ctx, tx)
+	args := []any{}
+	arg := func(value any) string { args = append(args, value); return fmt.Sprintf("$%d", len(args)) }
+	arms := make([]string, 0, len(terms))
+	for _, term := range terms {
+		key := arg(term)
+		predicate, rank := buildSearchCondition(term, arg, true)
+		arms = append(arms, `(SELECT `+key+`::text AS term, p.id, p.title, COALESCE(p.image_url, '') AS image_url, `+rank+` AS rank
+			`+publicCatalogSearchBase+predicate+` ORDER BY rank, p.title, p.id LIMIT 4)`)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT term, id, title, image_url FROM (`+strings.Join(arms, " UNION ALL ")+`) AS candidates
+		ORDER BY term, rank, title, id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var term string
+		var match CatalogSearchMatch
+		if err := rows.Scan(&term, &match.ProductID, &match.Title, &match.ImageURL); err != nil {
+			return nil, err
+		}
+		matches[term] = append(matches[term], match)
+	}
+	return matches, rows.Err()
+}
 
 // Batch 2, A1 — shared search matching for the three catalog predicates
 // (priceFilterParts, GetProductCandidatePageTx, GetProducts). Go and SQL
@@ -174,7 +222,7 @@ func prefilterPreimages(f rune) ([]rune, bool) {
 // for one search term, using the POSITION form (a literal substring
 // test, so '%', '_' and '\' need no LIKE escaping at all — the
 // preferred form of prefilter-soundness.md §1.6). It allocates one
-// bound arg per pre-image rune (reused across the three fields) through
+// bound arg per pre-image rune (reused across title and brand) through
 // arg. It returns ok=false when the pre-filter is vacuous (fail open:
 // no literal, combining-mark first literal, lone trailing backslash,
 // or unknown fold class) — the caller then emits no pre-filter and
@@ -190,12 +238,11 @@ func searchPrefilterSQL(search string, arg func(any) string) (sql string, ok boo
 	if !ok {
 		return "", false
 	}
-	parts := make([]string, 0, len(preimages)*3)
+	parts := make([]string, 0, len(preimages)*2)
 	for _, c := range preimages {
 		ph := arg(string(c))
 		parts = append(parts,
 			"POSITION("+ph+" IN p.title)>0",
-			"POSITION("+ph+" IN p.description)>0",
 			"POSITION("+ph+" IN p.brand)>0")
 	}
 	return "(" + strings.Join(parts, " OR ") + ")", true

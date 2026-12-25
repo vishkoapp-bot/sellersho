@@ -81,9 +81,10 @@ func TestMarkPaymentPaidCapturesInventoryAndCancelRestores(t *testing.T) {
 	}
 
 	repo := NewOrderRepository(db)
+	rrn := "RRN-CAP-" + suffix
 
 	// Pay: stock is debited AND the capture flag is set, atomically.
-	payment, err := repo.MarkPaymentPaid(ctx, token, "RRN-CAP-1", "6037-****")
+	payment, err := repo.MarkPaymentPaid(ctx, token, rrn, "6037-****")
 	if err != nil {
 		t.Fatalf("MarkPaymentPaid: %v", err)
 	}
@@ -112,7 +113,7 @@ func TestMarkPaymentPaidCapturesInventoryAndCancelRestores(t *testing.T) {
 	}
 
 	// Idempotency: a replayed callback must not debit twice.
-	if _, err := repo.MarkPaymentPaid(ctx, token, "RRN-CAP-1", "6037-****"); err != nil {
+	if _, err := repo.MarkPaymentPaid(ctx, token, rrn, "6037-****"); err != nil {
 		t.Fatalf("MarkPaymentPaid replay: %v", err)
 	}
 	if got := stockOf(plainID); got != 7 {

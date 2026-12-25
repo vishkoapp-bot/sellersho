@@ -65,7 +65,7 @@ function Probe() {
   h.navigateCatalog = () => store.openCatalogCategory('women-tee-shirts');
   useLayoutEffect(() => {
     if (show) h.paints.push({ rows: document.querySelectorAll('[data-testid="product-item"]').length,
-      heading: document.body.textContent?.includes('کاتالوگ جامع کالاها') || false, view: store.activeView });
+      heading: document.querySelector('main h1')?.textContent?.trim() === 'همهٔ کالاها', view: store.activeView });
   });
   return show ? <CatalogView onBack={() => {}} /> : <div id="catalog-ready" />;
 }

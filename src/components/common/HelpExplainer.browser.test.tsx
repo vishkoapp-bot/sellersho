@@ -161,8 +161,8 @@ test('case 9-open: real F-C-04 sheet has two clean bullets, named close, backdro
     await page.waitForSelector(`${dialog}[aria-modal="true"]`);
     const bullets = await page.$$eval(`${dialog} li`, nodes => nodes.map(node => node.textContent ?? ''));
     assert.equal(bullets.length, 2);
-    assert.ok(bullets.join('').length > 300);
-    assert.ok(bullets[0].includes('FIXTURE'), 'order number is interpolated from the fixture');
+    assert.match(bullets[0], /پشتیبانی.*FIXTURE/, 'the order number is provided for support');
+    assert.match(bullets[1], /لغو سفارش پرداخت‌نشده.*سفارش‌های من/);
     assert.ok(bullets.every(text => !/^\s*[-•] /.test(text)));
     assert.ok(!(await page.$eval(dialog, node => node.textContent ?? '')).includes('\\n'));
     assert.equal(await page.$$eval(`${dialog} p`, nodes => nodes.length), 0, 'all-bullets content adds no paragraph');

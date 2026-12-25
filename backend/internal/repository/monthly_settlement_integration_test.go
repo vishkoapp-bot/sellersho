@@ -398,7 +398,7 @@ func TestFIN002TwoWorkersAndForegroundDebitsConserveTwoMillion(t *testing.T) {
 					case "early":
 						_, err = r.RequestEarlyWithdrawal(ctx, "00000000-0000-4000-8000-000000000001", "competing", 2000000, "bank", "bank")
 					case "service":
-						err = r.PurchaseSellerService(ctx, "00000000-0000-4000-8000-000000000001", "competing", "standard")
+						_, err = r.PurchaseQuotedSellerPlan(ctx, "00000000-0000-4000-8000-000000000001", "competing", "bronze", paidBronzeQuote())
 					}
 					if err != nil && !errors.Is(err, ErrStoreInsufficientBalance) {
 						t.Error(err)

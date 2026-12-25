@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { WorkspaceAlternatives } from './components/common/WorkspaceAlternatives';
 import { AuthProvider } from './context/AuthContext';
 import { ProductProvider } from './context/ProductContext';
 import { CartProvider } from './context/CartContext';
@@ -18,22 +19,28 @@ import { Footer } from './components/Footer';
 import { SellerOnboardingProvider } from './context/SellerOnboardingContext';
 import { BottomNav } from './components/BottomNav';
 import { storeApi } from './services/storeApi';
+import { recordStorefrontView } from './services/storefrontViews';
 import { defaultPanelForUser, panelsForCapabilities, useAuth, type AuthenticatedPanel } from './context/AuthContext';
 
 import { NotFoundView } from './components/NotFoundView';
 import { SeoManager } from './seo/SeoManager';
 import { isMockMode } from './services/apiClient';
 import { RouteLoading } from './components/common/RouteLoading';
+import { parsePathname } from './utils/routing';
 
 const ProductDetailView = lazy(() => import('./components/views/ProductDetailView').then(module => ({ default: module.ProductDetailView })));
+const HomepagePreviewPage = lazy(() => import('./components/HomepagePreviewPage').then(module => ({ default: module.HomepagePreviewPage })));
 const CatalogView = lazy(() => import('./components/views/CatalogView').then(module => ({ default: module.CatalogView })));
 const CategoriesTreeView = lazy(() => import('./components/views/CategoriesTreeView').then(module => ({ default: module.CategoriesTreeView })));
 const CustomerProfileView = lazy(() => import('./components/views/CustomerProfileView').then(module => ({ default: module.CustomerProfileView })));
 const CustomerOrdersView = lazy(() => import('./components/views/CustomerOrdersView').then(module => ({ default: module.CustomerOrdersView })));
 const CustomerWishlistView = lazy(() => import('./components/views/CustomerWishlistView').then(module => ({ default: module.CustomerWishlistView })));
 const StaticPageView = lazy(() => import('./components/views/StaticPageView').then(module => ({ default: module.StaticPageView })));
-const SupplierLandingView = lazy(() => import('./components/views/SupplierLandingView').then(module => ({ default: module.SupplierLandingView })));
-const DropshipperLandingView = lazy(() => import('./components/views/DropshipperLandingView').then(module => ({ default: module.DropshipperLandingView })));
+const partnerRoutes = () => import('./components/views/partnerRoutes');
+const PartnerEntry = lazy(() => import('./components/views/PartnerEntry'));
+const JoinView = lazy(() => partnerRoutes().then(module => ({ default: module.JoinView })));
+const SupplierLandingView = lazy(() => partnerRoutes().then(module => ({ default: module.SupplierLandingView })));
+const DropshipperLandingView = lazy(() => partnerRoutes().then(module => ({ default: module.DropshipperLandingView })));
 const SellerStorefrontView = lazy(() => import('./components/storefront/SellerStorefrontView').then(module => ({ default: module.SellerStorefrontView })));
 const SellerStorefrontHeader = lazy(() => import('./components/storefront/SellerStorefrontHeader').then(module => ({ default: module.SellerStorefrontHeader })));
 const SellerStorefrontFooter = lazy(() => import('./components/storefront/SellerStorefrontFooter').then(module => ({ default: module.SellerStorefrontFooter })));
@@ -75,7 +82,7 @@ function CustomerAccountSignIn({ onBack, central }: { onBack: () => void; centra
   return (
     <main dir="rtl" className={central ? "min-h-dvh bg-[#f8f6ef]" : "min-h-dvh bg-[#f7f7fa]"}>
       <Suspense fallback={<RouteLoading label="در حال آماده‌سازی ورود…" screen />}>
-        <AuthModal isOpen central={central} disableAutoNavigate roleTitle="ورود به حساب کاربری"
+        <AuthModal isOpen central={central} standalone disableAutoNavigate roleTitle="ورود به حساب کاربری"
           onSuccess={() => { signedIn.current = true; }}
           onClose={() => { if (!signedIn.current) onBack(); }} />
       </Suspense>
@@ -119,6 +126,22 @@ export const AppContent: React.FC = () => {
   const [cartOpened, setCartOpened] = useState(false);
   useEffect(() => { if (isCartOpen) setCartOpened(true); }, [isCartOpen]);
 
+  const viewingProduct = activeView === 'product_detail' && !routeProductPending && !routeProductInvalid && !routeStoreInvalid && routeStoreResolved;
+  const viewingStorefront = activeView === 'seller_storefront' && storefrontResolved && !storefrontLoading &&
+    !storefrontInvalid && !storefrontSuspended && !storefrontUnsubscribeSlug;
+  const productViewId = viewingProduct ? currentProductDetail?.id : undefined;
+  const viewStoreSlug = (
+    (currentStore?.ownerType === 'central' && (activeView === 'customer' || activeView === 'catalog' || activeView === 'categories_tree')) ||
+    (currentStore?.ownerType === 'dropshipper' && viewingStorefront && currentStore.slug === storefrontSlug) ||
+    (productViewId && (routeStoreSlug ? currentStore?.slug === routeStoreSlug : currentStore?.ownerType === 'central'))
+  ) ? currentStore?.slug : undefined;
+  useEffect(() => {
+    if (viewStoreSlug) void recordStorefrontView(viewStoreSlug).catch(() => undefined);
+  }, [viewStoreSlug]);
+  useEffect(() => {
+    if (viewStoreSlug && productViewId) void recordStorefrontView(viewStoreSlug, productViewId).catch(() => undefined);
+  }, [viewStoreSlug, productViewId]);
+
   const customerAccountView = activeView === 'customer_profile' || activeView === 'customer_orders' || activeView === 'customer_wishlist';
   const protectedPanel = customerAccountView ? 'customer' : (Object.keys(workspaceLabels) as AuthenticatedPanel[])
     .find(panel => panel !== 'customer' && activeView === panel);
@@ -156,6 +179,7 @@ export const AppContent: React.FC = () => {
       adClickRecorded.current = true;
       void storeApi.recordSellerAdEvent(campaignId, 'click', adToken, productId || undefined).catch(() => {});
     }
+    if (activeView === 'product_detail') return;
     if (activeView === 'seller_storefront' && (!storefrontResolved || storefrontInvalid || storefrontSuspended)) return;
     if (routeStoreSlug && !routeStoreResolved) return;
     const product = products.find(item => item.id === productId);
@@ -164,13 +188,15 @@ export const AppContent: React.FC = () => {
     openProductDetail(product);
   }, [products, openProductDetail, activeView, storefrontResolved, storefrontInvalid, storefrontSuspended, routeStoreSlug, routeStoreResolved]);
 
-  // Public pages can render while the session is verified. Workspace entry still waits.
-  if (!isSessionReady && (protectedPanel || activeView === 'dashboard')) {
+  // The account-scoped providers remount when verification finishes. Don't
+  // expose editable onboarding fields while that replacement is pending.
+  if (!isSessionReady && (protectedPanel || activeView === 'dashboard' || isSellerModalOpen)) {
     if (sessionCheckFailed) {
       return (
         <main dir="rtl" className="grid min-h-dvh place-content-center justify-items-center gap-4 bg-[#f8f6ef] px-4 text-center">
           <p role="alert" className="text-sm font-semibold text-[#172d26]">بررسی حساب ممکن نشد. اتصال اینترنت را بررسی کنید.</p>
           <button type="button" onClick={retrySessionCheck} className="central-button">تلاش مجدد</button>
+          {isSellerModalOpen && <button type="button" onClick={() => setIsSellerModalOpen(false)} className="central-button central-button--outline">بازگشت</button>}
         </main>
       );
     }
@@ -205,7 +231,7 @@ export const AppContent: React.FC = () => {
   if (currentUser && protectedPanel && !isWarehouseView) {
     if (!canOpenCentralProfile && !authorizedPanels.includes(protectedPanel)) {
       return (
-        <main dir="rtl" className="grid min-h-dvh w-full content-center justify-items-center bg-[#f7f7fa] p-4">
+        <main dir="rtl" className="workspace-access grid min-h-dvh w-full content-center justify-items-center bg-[var(--ui-canvas)] p-4">
           <section aria-labelledby="workspace-access-title" className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
             <h1 id="workspace-access-title" className="text-base font-extrabold text-slate-900">حساب فعلی مجوز پنل {workspaceLabels[protectedPanel]} را ندارد.</h1>
             <div className="flex flex-wrap gap-2">
@@ -219,6 +245,7 @@ export const AppContent: React.FC = () => {
                   className="min-h-11 rounded-xl border border-brand-border px-3 text-sm font-bold text-brand-deep focus-visible:outline-2 focus-visible:outline-brand">ثبت فروشگاه جدید</button>
               )}
             </div>
+            {!routeStoreSlug && <WorkspaceAlternatives />}
           </section>
         </main>
       );
@@ -229,8 +256,9 @@ export const AppContent: React.FC = () => {
       const panelSessionError = protectedPanel === 'supplier_dashboard' || protectedPanel === 'seller_dashboard'
         ? panelSessionErrors[protectedPanel] : undefined;
       return panelSessionError
-        ? <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-4" dir="rtl">
+        ? <div className="workspace-access mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center gap-4 p-4" dir="rtl">
             <p role="alert">{panelSessionError}</p>
+            <WorkspaceAlternatives current={protectedPanel === 'supplier_dashboard' ? 'supplier' : 'seller'} />
             <button type="button" className="min-h-11 rounded-xl bg-brand-soft px-4 font-bold text-brand-deep" onClick={retryPanelSession}>تلاش مجدد</button>
           </div>
         : <RouteLoading label="در حال آماده‌سازی پنل…" screen />;
@@ -249,7 +277,7 @@ export const AppContent: React.FC = () => {
 
   const isCentralSite = !routeStoreSlug && [
     'customer', 'catalog', 'categories_tree', 'product_detail', 'customer_profile',
-    'customer_orders', 'customer_wishlist', 'static_page', 'supplier_landing', 'dropshipper_landing', 'not_found',
+    'customer_orders', 'customer_wishlist', 'static_page', 'supplier_landing', 'dropshipper_landing', 'join', 'not_found',
   ].includes(activeView);
   const showStorefrontNav = activeView === 'seller_storefront' ||
     (!!routeStoreSlug && activeView !== 'product_detail');
@@ -435,22 +463,16 @@ export const AppContent: React.FC = () => {
               <Footer />
             </>
           )
+        ) : activeView === 'join' ? (
+          <JoinView />
         ) : activeView === 'supplier_landing' ? (
-          <>
-            <Header sticky={false} />
-            <Suspense fallback={<StorePageLoading />}>
-              <SupplierLandingView onBack={() => setActiveView('customer')} />
-            </Suspense>
-            <Footer />
-          </>
+          <Suspense fallback={<StorePageLoading />}>
+            <SupplierLandingView onBack={() => setActiveView('customer')} />
+          </Suspense>
         ) : activeView === 'dropshipper_landing' ? (
-          <>
-            <Header sticky={false} />
-            <Suspense fallback={<StorePageLoading />}>
-              <DropshipperLandingView onBack={() => setActiveView('customer')} />
-            </Suspense>
-            <Footer />
-          </>
+          <Suspense fallback={<StorePageLoading />}>
+            <DropshipperLandingView onBack={() => setActiveView('customer')} />
+          </Suspense>
         ) : (
           <>
             <Header />
@@ -478,28 +500,44 @@ export const AppContent: React.FC = () => {
         <Suspense fallback={<OverlayLoading />}>
           {isTrackingModalOpen && <OrderTrackingModal central={isCentralSite} />}
         </Suspense>
-        {showStorefrontNav ? <Suspense fallback={null}><StorefrontBottomNav /></Suspense> : isCentralSite ? <BottomNav /> : null}
+        {showStorefrontNav ? <Suspense fallback={null}><StorefrontBottomNav /></Suspense> : isCentralSite && !['join', 'supplier_landing', 'dropshipper_landing'].includes(activeView) ? <BottomNav /> : null}
       </div>
     </div>
   );
 };
 
-export const App: React.FC = () => {
+export const App: React.FC<{ campaignHome?: boolean }> = ({ campaignHome = false }) => {
+  const [deferCatalog, setDeferCatalog] = useState(() => {
+    if (typeof window === 'undefined' || isMockMode()) return false;
+    const { view } = parsePathname(window.location.pathname, window.location.search);
+    return ['dropshipper_landing', 'supplier_landing', 'seller_dashboard', 'supplier_dashboard'].includes(view);
+  });
+  const startCatalog = React.useCallback(() => setDeferCatalog(false), []);
+  // An ad click should never wait for the public catalogue, cart or order history.
+  if (campaignHome || (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/join')) {
+    return <AuthProvider>
+      <div className="central-site"><Suspense fallback={<StorePageLoading />}><JoinView /></Suspense></div>
+    </AuthProvider>;
+  }
   if (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/panels') {
     return <Suspense fallback={<PanelLoading />}><PanelsPreview /></Suspense>;
   }
+  const previewHomepage = typeof window !== 'undefined' && window.parent !== window && window.location.pathname === '/'
+    && new URLSearchParams(window.location.search).get('homepagePreview') === '1';
 
   return (
     <AuthProvider>
-      <ProductProvider>
+      <ProductProvider deferCatalog={deferCatalog}>
         <CartProvider>
           <SellerOnboardingProvider>
             <OrderProvider>
               <FinanceProvider>
                 <WarehouseProvider>
-                  <StoreProvider>
+                  <StoreProvider onCatalogRequired={startCatalog} partnerEntry={
+                    <ToastProvider><Suspense fallback={<StorePageLoading />}><PartnerEntry /></Suspense></ToastProvider>
+                  }>
                     <ToastProvider>
-                      <AppContent />
+                      {previewHomepage ? <Suspense fallback={<StorePageLoading />}><HomepagePreviewPage /></Suspense> : <AppContent />}
                     </ToastProvider>
                   </StoreProvider>
                 </WarehouseProvider>

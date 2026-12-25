@@ -39,21 +39,25 @@ func team04TestDB(t *testing.T) *sql.DB {
 func team04Seed(t *testing.T, db *sql.DB) {
 	t.Helper()
 
-	// Retain any migrated catalog trigram indexes when rebuilding products.
+	// This fixture rebuilds both tables in the shared disposable DB. Preserve
+	// the real migrated definitions so later catalog tests still check the
+	// migration, and a missing index is never manufactured by the fixture.
 	rows, err := db.Query(`SELECT pg_get_indexdef(indexrelid) FROM pg_index
-		WHERE indrelid = to_regclass('products')
-		  AND indexrelid IN (to_regclass('idx_products_title_trgm'), to_regclass('idx_products_description_trgm'))`)
+		WHERE (indrelid = to_regclass('products')
+		  AND indexrelid IN (to_regclass('idx_products_title_trgm'), to_regclass('idx_products_description_trgm')))
+		   OR (indrelid = to_regclass('dk_category_brands')
+		  AND indexrelid = to_regclass('dk_category_brands_lookup_idx'))`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	var trigramIndexes []string
+	var migratedIndexes []string
 	for rows.Next() {
 		var definition string
 		if err := rows.Scan(&definition); err != nil {
 			t.Fatal(err)
 		}
-		trigramIndexes = append(trigramIndexes, definition)
+		migratedIndexes = append(migratedIndexes, definition)
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
@@ -140,8 +144,7 @@ func team04Seed(t *testing.T, db *sql.DB) {
 		`CREATE TABLE product_images (id UUID  DEFAULT gen_random_uuid() PRIMARY KEY, product_id VARCHAR(50) NOT NULL, image_url TEXT NOT NULL, sort_order INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
 		`CREATE TABLE product_variant_images (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), variant_id UUID NOT NULL, image_url TEXT NOT NULL, sort_order INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
 		`CREATE TABLE store_products (store_id VARCHAR(50) NOT NULL, product_id VARCHAR(50) NOT NULL, position INT NOT NULL DEFAULT 0, PRIMARY KEY (store_id, product_id))`,
-		// search_queries WITHOUT catalog_result_count: LogSearchEvent's
-		// ensure step must add it (mirrors migration 202610310009).
+		// search_queries includes the migrated catalog_result_count column.
 		`CREATE TABLE search_queries (id BIGSERIAL PRIMARY KEY, term_normalized TEXT NOT NULL, store_slug TEXT NOT NULL, result_count INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			-- TEST-02 round 4: full demanded set (shared-DB pollution repair)
 			catalog_result_count integer)`,
@@ -164,7 +167,7 @@ func team04Seed(t *testing.T, db *sql.DB) {
 		// unaffected.
 		`INSERT INTO suppliers (id, name) VALUES ('sup-ali',''),('sup-filimo',''),('sup-khanoumi',''),('sup-technolife','') ON CONFLICT (id) DO NOTHING`,
 	}
-	for _, q := range append(ddl, trigramIndexes...) {
+	for _, q := range append(ddl, migratedIndexes...) {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("DDL failed (%q): %v", q, err)
 		}
@@ -187,6 +190,7 @@ func team04Seed(t *testing.T, db *sql.DB) {
 		`INSERT INTO dk_category_attributes VALUES ('cat-dk-1',2226)`,
 		`INSERT INTO dk_category_attribute_values VALUES ('cat-dk-1',2226,19239)`,
 		`INSERT INTO dk_category_brands VALUES ('cat-dk-1',7,'samsung','سامسونگ','Samsung')`,
+		`INSERT INTO dk_category_colors VALUES ('cat-dk-1',1,'مشکی','#000000')`,
 	}
 	for _, q := range seed {
 		if _, err := db.Exec(q); err != nil {
@@ -290,9 +294,9 @@ func TestTeam04CatalogRepo(t *testing.T) {
 	if err := json.Unmarshal(m["productCount"], &categoryCount); err != nil || categoryCount != 0 {
 		t.Fatalf("category count=%d error=%v, want zero for category without directly assigned products", categoryCount, err)
 	}
-	// D43: search logging writes the normalised term + catalog count,
-	// and the ensure step added catalog_result_count.
-	if err := repo.LogSearchEvent(ctx, "طلا", "central", 1, 1); err != nil {
+	// D43: search logging writes the normalised term and catalog count.
+	catalogCount := 1
+	if err := repo.LogSearchEvent(ctx, "طلا", "central", 1, &catalogCount); err != nil {
 		t.Fatalf("LogSearchEvent: %v", err)
 	}
 	var term string
@@ -317,6 +321,22 @@ func TestTeam04CatalogRepo(t *testing.T) {
 	attrs, err := repo.GetCategoryAttributesBySlug(ctx, "mobile-phone")
 	if err != nil || len(attrs) != 1 || len(attrs[0].Values) != 1 || attrs[0].Values[0].TitleFa != "Android" {
 		t.Fatalf("GetCategoryAttributesBySlug = %+v (err %v)", attrs, err)
+	}
+	// A category that only groups descendants must still expose reusable
+	// selector metadata through the explicit inherited fallback. Its own
+	// definition remains empty, so callers can reliably tell the two cases
+	// apart via the endpoint's inherited flag.
+	parentOwn, err := repo.GetCategoryAttributesBySlug(ctx, "digital")
+	if err != nil || len(parentOwn) != 0 {
+		t.Fatalf("GetCategoryAttributesBySlug(digital) = %+v (err %v), want no own attrs", parentOwn, err)
+	}
+	parentInherited, err := repo.GetCategoryAttributesInherited(ctx, "digital")
+	if err != nil || len(parentInherited) != 1 || parentInherited[0].Title != "سیستم عامل" || len(parentInherited[0].Values) != 1 {
+		t.Fatalf("GetCategoryAttributesInherited(digital) = %+v (err %v)", parentInherited, err)
+	}
+	parentColors, err := repo.GetCategoryColorsInherited(ctx, "digital")
+	if err != nil || len(parentColors) != 1 || parentColors[0].Title != "مشکی" || parentColors[0].HexCode != "#000000" {
+		t.Fatalf("GetCategoryColorsInherited(digital) = %+v (err %v)", parentColors, err)
 	}
 	found, err := repo.SearchCategories(ctx, "موبایل")
 	if err != nil || len(found) != 1 || found[0].ID != "cat-dk-1" {

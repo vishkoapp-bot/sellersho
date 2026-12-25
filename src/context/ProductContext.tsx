@@ -128,6 +128,7 @@ export interface ProductContextType {
   products: Product[];
   categories: Category[];
   niches: Niche[];
+  nichesStatus: 'loading' | 'ready' | 'error';
   catalogLoading: boolean;
   catalogError: string | null;
   // A4: true while the last catalog page fetch 400d on an inverted
@@ -154,7 +155,11 @@ export interface ProductContextType {
   toggleProductOriginality: (productId: string, isOriginal: boolean) => void;
   addProduct: (product: Product) => void;
   fetchProducts: () => Promise<void>;
-  fetchCategories: () => Promise<void>;
+  /**
+   * The shell starts with root categories only.  Screens that need a
+   * breadcrumb or a hierarchy can explicitly upgrade to the full tree.
+   */
+  fetchCategories: (rootsOnly?: boolean) => Promise<void>;
   fetchNiches: () => Promise<void>;
   searchProducts: (query: string) => Product[];
   filterByCategory: (categorySlug: string) => Product[];
@@ -201,13 +206,15 @@ const categoryScopedFilters: Partial<CatalogFilter> = { minPrice: null, maxPrice
 const EMPTY_WISHLIST_IDS: string[] = [];
 
 const ProductContext = createContext<ProductContextType | undefined>(undefined);
-export const ProductProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+export const ProductProvider: React.FC<{ children: ReactNode; deferCatalog?: boolean }> = ({ children, deferCatalog = false }) => {
   const { customerUser, currentUser, authToken, isSessionReady } = useAuth();
   const wishlistOwner = currentUser && authToken ? JSON.stringify([currentUser.id, currentUser.storeId ?? null, authToken]) : 'guest';
   const wishlistOwnerRef = useRef(wishlistOwner);
   const [backendCatalogProducts, setBackendCatalogProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>(() => isMockMode() ? mockCategories : []);
   const [niches, setNiches] = useState<Niche[]>([]);
+  const [nichesStatus, setNichesStatus] = useState<ProductContextType['nichesStatus']>(isMockMode() ? 'ready' : 'loading');
+  const nicheRequest = useRef(0);
   const [catalogLoading, setCatalogLoading] = useState(!isMockMode());
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [catalogPriceRangeError, setCatalogPriceRangeError] = useState(false);
@@ -418,9 +425,9 @@ export const ProductProvider: React.FC<{ children: ReactNode }> = ({ children })
     });
   };
 
-  const fetchCategories = async () => {
+  const fetchCategories = async (rootsOnly = false) => {
     try {
-      const data = await catalogApi.getCategories();
+      const data = await catalogApi.getCategories({ rootsOnly });
       if (Array.isArray(data) && data.length > 0) {
         setCategories(data.map(mapBackendCategory));
       }
@@ -430,13 +437,16 @@ export const ProductProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const fetchNiches = async () => {
+    const request = ++nicheRequest.current;
+    setNichesStatus('loading');
     try {
       const data = await catalogApi.getNiches();
-      if (Array.isArray(data) && data.length > 0) {
-        setNiches(data);
-      }
-    } catch (err: any) {
-      console.warn('Failed to fetch niches:', err.message);
+      if (request !== nicheRequest.current) return;
+      if (!Array.isArray(data)) throw new Error('Invalid niche list');
+      setNiches(data);
+      setNichesStatus('ready');
+    } catch {
+      if (request === nicheRequest.current) setNichesStatus('error');
     }
   };
 
@@ -617,19 +627,21 @@ export const ProductProvider: React.FC<{ children: ReactNode }> = ({ children })
   }, [catalogFilterKey, catalogServerFilter, hasMoreCatalog, catalogLoading]);
 
   useEffect(() => {
-    if (!isMockMode()) {
-      fetchCategories();
+    if (!isMockMode() && !deferCatalog) {
+      // The public shell only needs top-level navigation. The complete
+      // category tree is requested by the catalog/directory/PDP on demand.
+      void fetchCategories(true);
       fetchNiches();
     }
-  }, []);
+  }, [deferCatalog]);
 
   // Page 1 reloads whenever the server filter changes (category,
   // search, sort, facets, price). The filter key is a JSON string,
   // so an identical filter never triggers a second fetch.
   useLayoutEffect(() => {
-    if (isMockMode()) return;
+    if (isMockMode() || deferCatalog) return;
     fetchProducts();
-  }, [fetchProducts]);
+  }, [fetchProducts, deferCatalog]);
 
   const baseCatalogList = isMockMode() ? mockProducts : backendCatalogProducts;
 
@@ -720,6 +732,7 @@ export const ProductProvider: React.FC<{ children: ReactNode }> = ({ children })
     products,
     categories,
     niches,
+    nichesStatus,
     catalogLoading,
     catalogError,
     catalogPriceRangeError,

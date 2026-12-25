@@ -5,19 +5,6 @@ import assert from 'node:assert/strict';
 import { CustomerReturnsMenuRow } from './CustomerProfileView';
 import { orderApi } from '../../services/orderApi';
 
-// F1: the profile menu gains a «مرجوعی‌های من» row with a count badge from
-// orderApi.getMyReturns(), navigating to the existing returns section
-// inside the Orders view.
-//
-// Harness limit (same as SupplierInventoryTab.test.tsx): tsx --test +
-// renderToStaticMarkup has no DOM/jsdom, so effects never run — the
-// container's getMyReturns fetch and the scroll-to-section navigation
-// cannot run here. What IS covered: the row itself (title, count badge,
-// empty state, loading state, return-window note) as a pure component,
-// and the getMyReturns fetch contract (GET /returns, envelope unwrap).
-// The live click-through (tap the row → lands on the returns list with
-// matching statuses) stays owed to the parent's live-browser check.
-
 const stubFetch = (payload: unknown) => {
   const calls: Array<{ url: string; init: any }> = [];
   const prev = globalThis.fetch;
@@ -38,7 +25,7 @@ const renderRow = (returnsCount: number | null) =>
     <CustomerReturnsMenuRow returnsCount={returnsCount} onOpen={() => {}} />,
   );
 
-it('returns row shows the count badge from getMyReturns with the return-window note', () => {
+it('returns row shows the store return count with the return-window note', () => {
   const html = renderRow(2);
   assert.match(html, /مرجوعی‌های من/);
   assert.match(html, /۲ مرجوعی ثبت شده/);
@@ -52,26 +39,26 @@ it('returns row shows the honest empty state when there are no returns, and a lo
   assert.doesNotMatch(renderRow(null), /مرجوعی ثبت شده/);
 });
 
-it('getMyReturns hits GET /returns and unwraps the {returns: [...]} envelope', async () => {
-  const { calls, restore } = stubFetch({ returns: [{ id: 'r1' }, { id: 'r2' }] });
+it('return pages request the store and preserve the cursor from the response', async () => {
+  const { calls, restore } = stubFetch({ returns: [{ id: 'r1' }, { id: 'r2' }], nextCursor: 'second' });
   try {
-    const rows = await orderApi.getMyReturns();
+    const page = await orderApi.getMyReturnsPage('store-one', 'first');
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, '/api/v1/returns');
-    assert.equal(calls[0].init.method, 'GET');
-    assert.equal(rows.length, 2);
-    assert.equal(rows[0].id, 'r1');
+    assert.equal(calls[0].url, '/api/v1/returns?storeId=store-one&cursor=first');
+    assert.equal(calls[0].init.method ?? 'GET', 'GET');
+    assert.equal(page.items.length, 2);
+    assert.equal(page.items[0].id, 'r1');
+    assert.equal(page.nextCursor, 'second');
   } finally {
     restore();
   }
 });
 
-it('getMyReturns also accepts a bare array response', async () => {
-  const { restore } = stubFetch([{ id: 'r9' }]);
+it('the profile requests the total for the current store independently of its returns pages', async () => {
+  const { calls, restore } = stubFetch({ total: 72 });
   try {
-    const rows = await orderApi.getMyReturns();
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0].id, 'r9');
+    assert.equal(await orderApi.getMyReturnCount('store-two'), 72);
+    assert.equal(calls[0].url, '/api/v1/returns?storeId=store-two&summary=1');
   } finally {
     restore();
   }

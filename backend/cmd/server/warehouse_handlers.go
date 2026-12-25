@@ -337,15 +337,16 @@ func handleGetHistoricalInventoryReport(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, `{"error":"view must be summary or full"}`, http.StatusBadRequest)
 		return
 	}
-	var report []repository.HistoricalInventoryReportRow
-	var total int
-	var nextCursor string
-	if view == "summary" {
-		report, total, nextCursor, err = repo.GetHistoricalInventoryReportSummaryCursorPage(ctx, opts.Limit, opts.Cursor)
-	} else {
-		report, total, nextCursor, err = repo.GetHistoricalInventoryReportCursorPage(ctx, opts.Limit, opts.Cursor)
+	query := r.URL.Query()
+	filters := repository.HistoricalInventoryReportFilters{
+		Query: query.Get("query"), Classification: query.Get("classification"), ReviewStatus: query.Get("reviewStatus"),
 	}
+	report, total, nextCursor, err := repo.GetFilteredHistoricalInventoryReportPage(ctx, opts.Limit, opts.Cursor, view == "full", filters)
 	if err != nil {
+		if errors.Is(err, repository.ErrInvalidHistoricalReportFilters) {
+			http.Error(w, `{"error":"invalid historical report filters"}`, http.StatusBadRequest)
+			return
+		}
 		if isInvalidCursorError(err) {
 			http.Error(w, `{"error":"cursor is invalid"}`, http.StatusBadRequest)
 			return
@@ -523,17 +524,15 @@ func handleGetSupplierReturns(w http.ResponseWriter, r *http.Request, ctx contex
 }
 
 func handleGetSupplierInventory(w http.ResponseWriter, r *http.Request, ctx context.Context, repo *repository.SupplierRepository) {
-	w.Header().Set("Content-Type", "application/json")
 	supplierID := getSupplierIDFromContext(r, repo)
 	items, err := repo.GetSupplierInventory(ctx, supplierID)
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	if items == nil {
-		items = []repository.SupplierInventoryLocation{}
-	}
-	json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "inventory": items})
+	t01WriteJSON(w, http.StatusOK, map[string]any{
+		"success": true, "inventory": items, "stockShare": repository.SummarizeSupplierStock(items),
+	})
 }
 
 func handleGetReturnParcels(w http.ResponseWriter, r *http.Request, ctx context.Context, returnID string, repo *repository.SupplierRepository) {
@@ -776,7 +775,7 @@ func handleStartPickingOrder(w http.ResponseWriter, r *http.Request, ctx context
 		return
 	}
 	staffID := getCallerUserID(ctx)
-	if err := repo.StartPickingOrder(ctx, orderID, staffID); err != nil {
+	if err := repo.StartPickingOrder(ctx, orderID, staffID, true); err != nil {
 		writeWarehouseOrderMutationError(w, err)
 		return
 	}
@@ -892,7 +891,7 @@ func handleShipOrder(w http.ResponseWriter, r *http.Request, ctx context.Context
 		http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
 		return
 	}
-	if err := repo.ShipOrderWithActor(ctx, orderID, req.Carrier, req.TrackingNumber, actor); err != nil {
+	if err := repo.ShipOrderWithActor(ctx, orderID, req.Carrier, req.TrackingNumber, actor, true); err != nil {
 		writeWarehouseOrderMutationError(w, err)
 		return
 	}
@@ -903,6 +902,42 @@ func handleShipOrder(w http.ResponseWriter, r *http.Request, ctx context.Context
 		"carrier":        req.Carrier,
 		"trackingNumber": req.TrackingNumber,
 	})
+}
+
+func handleWarehouseOutboundReview(w http.ResponseWriter, r *http.Request, orderID, action string, repo *repository.WarehouseRepository) {
+	actor := callerUserID(r)
+	if actor == "" {
+		t01WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+		return
+	}
+	if repo == nil {
+		t01WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "ثبت اقدام در حال حاضر در دسترس نیست."})
+		return
+	}
+	var err error
+	if action == "/register-tracking" {
+		var req struct{ Carrier, TrackingNumber string }
+		if !t01DecodeJSON(w, r, &req) {
+			return
+		}
+		carrier, tracking := strings.TrimSpace(req.Carrier), strings.TrimSpace(req.TrackingNumber)
+		if carrier == "" || tracking == "" || strings.HasPrefix(strings.ToUpper(tracking), "TRK-POST-") || utf8.RuneCountInString(carrier) > 100 || utf8.RuneCountInString(tracking) > 50 {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "نام شرکت حمل و کد رهگیری صادرشده توسط آن را وارد کنید."})
+			return
+		}
+		err = repo.RegisterOutboundTracking(r.Context(), orderID, carrier, tracking)
+		if errors.Is(err, repository.ErrTrackingNumberInUse) {
+			t01WriteJSON(w, http.StatusConflict, map[string]string{"error": "این کد رهگیری قبلاً برای بستهٔ دیگری ثبت شده است."})
+			return
+		}
+	} else {
+		err = repo.ReviewOutboundStock(r.Context(), orderID, actor, action == "/shortage")
+	}
+	if err != nil {
+		writeWarehouseOrderMutationError(w, err)
+		return
+	}
+	t01WriteJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
 func handleGetWarehouseShipment(w http.ResponseWriter, r *http.Request, ctx context.Context, code string, repo *repository.SupplierRepository) {

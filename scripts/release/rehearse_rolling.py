@@ -49,7 +49,7 @@ def wait_json(url, predicate, timeout=35):
             status, value = json_http(url, timeout=2)
             if predicate(status, value):
                 return value
-        except (OSError, URLError, TimeoutError):
+        except (OSError, URLError, TimeoutError, json.JSONDecodeError):
             pass
         time.sleep(0.4)
     raise RuntimeError('rehearsal HTTP readiness timed out')
@@ -238,9 +238,7 @@ def main():
                 write_config(nginx, bad_route)
                 compose('exec', '-T', 'frontend', 'nginx', '-t')
                 compose('exec', '-T', 'frontend', 'nginx', '-s', 'reload')
-                status, _ = json_http(old_url + '/api/health')
-                if status != 503:
-                    raise RuntimeError('post-shift candidate failure was not detected')
+                wait_json(old_url + '/api/health', lambda s, b: s == 503, timeout=12)
                 recovered, _ = route_backend(nginx.read_text(encoding='utf-8'), active_name)
                 write_config(nginx, recovered)
                 compose('exec', '-T', 'frontend', 'nginx', '-t')

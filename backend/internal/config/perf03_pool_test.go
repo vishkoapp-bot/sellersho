@@ -24,6 +24,9 @@ func TestPERF03PoolDefaultsPreserve25And10(t *testing.T) {
 	if cfg.DBPoolMaxLifetime != 0 || cfg.DBPoolMaxIdleTime != 0 {
 		t.Fatalf("defaults: lifetime=%v idleTime=%v, want 0/0 (unlimited reuse)", cfg.DBPoolMaxLifetime, cfg.DBPoolMaxIdleTime)
 	}
+	if cfg.RequestAPIConcurrent != 64 || cfg.RequestUploadConcurrent != 4 {
+		t.Fatalf("request budgets: api=%d upload=%d, want 64/4", cfg.RequestAPIConcurrent, cfg.RequestUploadConcurrent)
+	}
 }
 
 func TestPERF03PoolValidCustomValuesAccepted(t *testing.T) {
@@ -32,6 +35,8 @@ func TestPERF03PoolValidCustomValuesAccepted(t *testing.T) {
 	t.Setenv("DB_POOL_MAX_IDLE", "5")
 	t.Setenv("DB_POOL_MAX_LIFETIME_SECONDS", "3600")
 	t.Setenv("DB_POOL_MAX_IDLE_SECONDS", "300")
+	t.Setenv("REQUEST_API_CONCURRENT", "256")
+	t.Setenv("REQUEST_UPLOAD_CONCURRENT", "8")
 	cfg, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +46,9 @@ func TestPERF03PoolValidCustomValuesAccepted(t *testing.T) {
 	}
 	if cfg.DBPoolMaxLifetime != time.Hour || cfg.DBPoolMaxIdleTime != 5*time.Minute {
 		t.Fatalf("lifetime=%v idleTime=%v, want 1h/5m", cfg.DBPoolMaxLifetime, cfg.DBPoolMaxIdleTime)
+	}
+	if cfg.RequestAPIConcurrent != 256 || cfg.RequestUploadConcurrent != 8 {
+		t.Fatalf("request budgets: api=%d upload=%d, want 256/8", cfg.RequestAPIConcurrent, cfg.RequestUploadConcurrent)
 	}
 }
 

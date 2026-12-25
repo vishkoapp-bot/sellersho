@@ -46,6 +46,13 @@ const statusText = (row: WorkspaceRow, role: VariantWorkspaceRole) => {
   if (row.visible === false) return 'پنهان در فروشگاه';
   return row.available ? 'قابل فروش' : 'غیرقابل فروش';
 };
+const statusReason = (row: WorkspaceRow, role: VariantWorkspaceRole) => {
+  if (role !== 'seller' || row.summary) return '';
+  if (!row.active) return 'تأمین‌کننده یا خود کالا این تنوع را غیرفعال کرده است؛ برای فروش باید کالای دیگری انتخاب کنی.';
+  if (row.visible === false) return 'این تنوع در ویترین پنهان است؛ نمایش آن را روشن کن تا مشتری ببیند.';
+  if (!row.available) return 'فعلاً قابل خرید نیست؛ موجودی یا قیمت تأمین‌کننده را در جزئیات بررسی کن یا کالای دیگری انتخاب کن.';
+  return '';
+};
 const editable = (row: WorkspaceRow, role: VariantWorkspaceRole) =>
   !row.summary && (role === 'supplier' ? row.canEditStock || row.canEditCost : row.canEditSeller);
 
@@ -249,6 +256,9 @@ export function VariantWorkspace({
       </div>
       {open && (
         <div id={panelId} className="space-y-3 border-t border-slate-100 p-3.5 sm:p-4">
+          {role === 'seller' && <p className="rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-700">
+            «در فهرست» یعنی برای فروشگاه انتخاب شده؛ «نمایش» یعنی مشتری آن را می‌بیند؛ «قابل فروش» یعنی دست‌کم یک تنوع فعال، دارای قیمت و موجودی قابل خرید است. این وضعیت‌ها جدا هستند.
+          </p>}
           <div className="grid gap-2 sm:grid-cols-[1fr_11rem_auto]">
             <label className="relative block">
               <span className="sr-only">جست‌وجوی تنوع</span>
@@ -426,6 +436,7 @@ export function VariantWorkspace({
                       <Metric label="قیمت مصرف‌کننده" value={money(row.price)} />
                     </>}
                     <Metric label="وضعیت" value={statusText(row, role)} attention={row.attention} />
+                    {statusReason(row, role) && <p className="col-span-full rounded-lg bg-amber-50 px-2 py-2 text-sm leading-6 text-amber-950">{statusReason(row, role)}</p>}
                     {role === 'supplier' && row.pendingCost != null && (
                       <p className="col-span-full text-xs font-bold text-amber-800">
                         در انتظار بررسی · {row.pendingClear ? 'ارث‌بری از قیمت کالا' : money(row.pendingCost)}

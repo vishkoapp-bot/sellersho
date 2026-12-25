@@ -1,13 +1,15 @@
 param(
-    [string]$SshHost = 'parspack-sellersho',
+    [string]$SshHost = 'sellersho-newserver',
     [string]$Target = '/opt/drup',
     [string]$PrimaryHost = '',
     [switch]$EnableSSL,
     [switch]$MoveXray443,
     [switch]$RequirePrimaryHTTPS,
-    [switch]$BuildOnServer
+    [switch]$BuildOnServer,
+    [switch]$Rolling
 )
 $ErrorActionPreference = 'Stop'
+if (-not $Rolling) { throw 'Production deployment requires the tested rolling mode: pass -Rolling.' }
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location -LiteralPath $root
 if ($Target -ne '/opt/drup') { throw 'This deployment supports the verified /opt/drup installation only.' }
@@ -101,7 +103,7 @@ else
   test -f "`$release/release.json"
 fi
 python3 "`$release/scripts/release/check_runtime.py" "`$release" "$commit"
-${primaryHostEnv}python3 "`$release/scripts/deploy_remote.py" '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg'
+${primaryHostEnv}python3 "`$release/scripts/deploy_remote.py" '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg' 'rolling'
 "@
     Write-Host "Deployed commit $commit (built on server)"
     return
@@ -156,6 +158,6 @@ umask 022
 mkdir '$Target/releases/$commit'
 tar --no-same-owner --no-same-permissions -xzf '$Target/incoming/$commit.tar.gz' -C '$Target/releases/$commit'
 python3 '$Target/releases/$commit/scripts/release/check_runtime.py' '$Target/releases/$commit' '$commit'
-${primaryHostEnv}python3 '$Target/releases/$commit/scripts/deploy_remote.py' '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg'
+${primaryHostEnv}python3 '$Target/releases/$commit/scripts/deploy_remote.py' '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg' 'rolling'
 "@
 Write-Host "Deployed commit $commit"

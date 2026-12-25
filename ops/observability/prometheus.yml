@@ -1,16 +1,13 @@
 # OBS-01 (D-01/G-01) — Prometheus scrape config for the production host.
 #
-# Topology (all loopback-only; nothing here is published publicly or
-# proxied through Caddy/nginx):
+# Topology (nothing here is published publicly or proxied through
+# Caddy/nginx):
 #   * Prometheus, Grafana, node_exporter and nginx-exporter run with
-#     host networking (see docker-compose.observability.yml) and scrape the
-#     metrics ports published on 127.0.0.1 only:
-#       - backend  127.0.0.1:9090  (0.0.0.0:9090 listener inside
-#                                    drup_backend since the 2026-11-18
-#                                    boundary move — the old 127.0.0.1
-#                                    in-container bind was unreachable at
-#                                    the container's eth0 IP; published
-#                                    to host loopback, NOT public)
+#     host networking (see docker-compose.observability.yml). Backend
+#     metrics use file discovery from backend-targets.json. The deploy
+#     writes the ready active container's bridge IP there before starting
+#     Prometheus; that listener has no host port publish. Other metrics
+#     endpoints use loopback-only host publishes:
 #       - Caddy    127.0.0.1:2019/metrics (admin endpoint inside the edge
 #                                    container; published to host loopback)
 #       - nginx    127.0.0.1:9113  (nginx-prometheus-exporter, which reads
@@ -47,8 +44,9 @@ rule_files:
 
 scrape_configs:
   - job_name: sellersho-backend
-    static_configs:
-      - targets: ['127.0.0.1:9090']
+    file_sd_configs:
+      - files: ['/etc/prometheus/backend-targets.json']
+        refresh_interval: 5s
 
   - job_name: caddy
     metrics_path: /metrics

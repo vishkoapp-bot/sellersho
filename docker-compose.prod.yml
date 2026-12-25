@@ -110,6 +110,17 @@ services:
       PORT: "8080"
       STARTUP_TIMEOUT_SECONDS: "${STARTUP_TIMEOUT_SECONDS:-30}"
       SHUTDOWN_GRACE_SECONDS: "${SHUTDOWN_GRACE_SECONDS:-20}"
+      # Capacity is tuned independently from the SQL pool.  The 1000-user
+      # rejection-only probe showed the old 64-slot gate returning immediate
+      # 503s while PostgreSQL and Redis were healthy.  Keep the values
+      # overridable for smaller hosts, with production defaults sized for the
+      # current 8-vCPU deployment.
+      REQUEST_API_CONCURRENT: "${REQUEST_API_CONCURRENT:-256}"
+      REQUEST_UPLOAD_CONCURRENT: "${REQUEST_UPLOAD_CONCURRENT:-8}"
+      DB_POOL_MAX_OPEN: "${DB_POOL_MAX_OPEN:-50}"
+      DB_POOL_MAX_IDLE: "${DB_POOL_MAX_IDLE:-20}"
+      DB_POOL_MAX_LIFETIME_SECONDS: "${DB_POOL_MAX_LIFETIME_SECONDS:-1800}"
+      DB_POOL_MAX_IDLE_SECONDS: "${DB_POOL_MAX_IDLE_SECONDS:-300}"
       APP_ENV: "production"
       PAYMENT_GATEWAY_MODE: "real"
       DATABASE_URL: "${DATABASE_URL:?required runtime secret}"
@@ -171,7 +182,10 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "0.5"
+          # Frontend proxy/TLS bursts share this container's CPU budget.
+          # The 1000-handshake rejection-only probe showed the old half-core
+          # edge path timing out before the backend was reached.
+          cpus: "1.0"
           memory: 128M
           pids: 256
         reservations:

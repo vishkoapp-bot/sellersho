@@ -97,7 +97,7 @@ function global:npm { throw 'Local npm forbidden' }
 function global:go { throw 'Local Go forbidden' }
 function global:tar { throw 'Local archive forbidden' }
 function global:docker { throw 'Local Docker forbidden' }
-& (Join-Path $PSScriptRoot 'deploy.ps1') -BuildOnServer -SshHost fixture.invalid -PrimaryHost 185.129.117.9
+& (Join-Path $PSScriptRoot 'deploy.ps1') -BuildOnServer -Rolling -SshHost fixture.invalid -PrimaryHost 185.129.117.9
 @{ bodies = @($global:remoteBodies); git = @($global:gitCalls) } |
     ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $PSScriptRoot 'captured.json')
 '''.replace('__PYTHON_DIR__', python_dir.replace("'", "''"))
@@ -270,9 +270,11 @@ fi
                 self.assertTrue((owned / 'node_modules/build-dependency').is_file(),
                                 'Failed build retains its generated diagnostics')
 
+    @unittest.skipIf(os.name == 'nt', 'Docker Desktop bind-mount ACLs do not map Linux fixture writes back to Windows')
     def test_successful_frontend_build_discards_only_generated_dependencies(self):
         self.exercise_frontend_build_phase()
 
+    @unittest.skipIf(os.name == 'nt', 'Docker Desktop bind-mount ACLs do not map Linux fixture writes back to Windows')
     def test_failed_or_incomplete_frontend_build_blocks_the_next_phase(self):
         for failure in ['install', 'build', 'missing-artifact']:
             with self.subTest(failure=failure):

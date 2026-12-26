@@ -63,6 +63,11 @@ test('only the free plan is displayed and existing paid account capacity remains
     await page.waitForFunction(() => document.body.textContent?.includes('طرح پایهٔ رایگان'));
     assert.equal(await page.$('#seller-subscription-plans'), null);
     assert.equal(await page.$(plans), null);
+    // Full-but-normal capacity (1 of 1 store) must not render as a red
+    // warning bar.
+    const limitBars = await page.evaluate(() => Array.from(document.querySelectorAll('dl div[style]')).map(el => el.className));
+    assert.ok(limitBars.length > 0);
+    assert.ok(limitBars.every(className => !className.includes('bg-rose-600')), limitBars.join(','));
   });
   await withFreeSubscription('&expiredGold', async page => {
     await page.waitForFunction(() => document.body.textContent?.includes('اعتبار دسترسی حساب تمام شده است.'));

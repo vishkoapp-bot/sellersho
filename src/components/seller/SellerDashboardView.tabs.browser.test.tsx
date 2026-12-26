@@ -10,7 +10,9 @@ const visit = batch8Browser({
     '/src/components/storefront/templates/modern.css',
   ],
 });
-const menuButton = 'button[aria-label="باز کردن منوی پنل"]';
+// Goal-based mobile navigation: the grouped sections live under the
+// bottom-nav "more" button instead of a hamburger menu.
+const menuButton = 'nav[aria-label="ناوبری اصلی فروشنده"] button[aria-label="بیشتر"]';
 const mobileMenu = 'dialog[open][aria-labelledby="seller-menu-title"]';
 
 async function selectSection(page: Page, id: string, onMobile: boolean) {
@@ -41,7 +43,7 @@ test('mobile seller menu supports keyboard navigation, direct links and store sw
     assert.ok(await page.$(`${mobileMenu} a[aria-current="page"][data-section="discount-codes"]`));
     await page.keyboard.press('Escape');
     await page.waitForSelector(mobileMenu, { hidden: true });
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'باز کردن منوی پنل');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'بیشتر');
     const picker = await page.waitForSelector('header + div select', { visible: true });
     assert.ok(picker);
     await picker.select('fixture-second-store');
@@ -102,7 +104,7 @@ test('mobile seller menu supports keyboard navigation, direct links and store sw
 test('work links keep the right shop, restore the active filter and exit without a back loop', () =>
   visit('/seller?shop=fixture-second-store&seller&multi-store&membership', 390, async page => {
     await page.waitForFunction(() => document.querySelector('header p')?.textContent === 'فروشگاه دوم');
-    const storefront = 'main a[target="_blank"][aria-label*="ویترین عمومی"]';
+    const storefront = 'main a[target="_blank"][aria-label*="فروشگاه عمومی"]';
     await page.waitForSelector(storefront, { visible: true });
     const overviewStorefront = await page.$eval(storefront, link => (link as HTMLAnchorElement).pathname);
     assert.equal(overviewStorefront, '/store/second-store');
@@ -115,7 +117,7 @@ test('work links keep the right shop, restore the active filter and exit without
     await clickText(page, 'همه سفارش‌ها', 'main [aria-label="وضعیت سفارش"] button');
     assert.equal(new URL(page.url()).searchParams.get('work'), null);
     await page.goBack();
-    await page.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'پیشخوان');
+    await page.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'خانه');
     await page.goForward();
     await page.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'سفارش‌ها');
 
@@ -128,11 +130,13 @@ test('work links keep the right shop, restore the active filter and exit without
     const reloaded = await page.openFixture(`${backAddress.pathname}${backAddress.search}&seller&multi-store&membership`, 390);
     await reloaded.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'انتخاب کالا' &&
       document.querySelector('header p')?.textContent === 'فروشگاه دوم');
-    const search = 'main input[type="search"][aria-label*="پلتفرم"]';
-    await fillInput(reloaded, search, 'اسپیکر');
-    await selectSection(reloaded, 'pricing', true);
+    // One add path: catalog enters the goal flow; back returns to catalog.
+    await clickText(reloaded, 'افزودن محصول', 'main button');
+    await reloaded.waitForSelector('[aria-label="قدم‌های افزودن محصول"]', { visible: true });
+    assert.equal(new URL(reloaded.url()).searchParams.get('flow'), 'add');
     await reloaded.goBack();
-    await reloaded.waitForFunction(selector => (document.querySelector(selector) as HTMLInputElement)?.value === 'اسپیکر', {}, search);
+    await reloaded.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'انتخاب کالا');
+    assert.equal(new URL(reloaded.url()).searchParams.get('shop'), 'fixture-second-store');
   }));
 
 test('an unavailable shop link shows recovery instead of the wrong shop workspace', () =>
@@ -140,8 +144,8 @@ test('an unavailable shop link shows recovery instead of the wrong shop workspac
     await page.waitForSelector('#seller-shop-unavailable', { visible: true });
     assert.equal(await page.$('main [aria-label="وضعیت سفارش"]'), null);
     assert.equal(await page.$('aside a[target="_blank"]'), null);
-    await clickText(page, 'پیشخوان فروشگاه «فروشگاه نمونه»', 'main button');
-    await page.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'پیشخوان');
+    await clickText(page, 'خانه فروشگاه «فروشگاه نمونه»', 'main button');
+    await page.waitForFunction(() => document.querySelector('#seller-page-title')?.textContent === 'خانه');
     await page.click(menuButton);
     await fillInput(page, `${mobileMenu} input[type="search"]`, 'مرسوله شماره');
     await page.waitForSelector(`${mobileMenu} a[data-section="orders"]`, { visible: true });
@@ -282,4 +286,25 @@ test('seller renewal reloads the newly published text and requires fresh consent
     await page.click(approval);
     await page.click(submit);
     await page.waitForSelector(modal, { hidden: true });
+  }));
+
+test('direct entry into the add flow: confirmed discard really leaves the flow', () =>
+  visit('/?panel=seller&tab=catalog&flow=add&seller&drp3132=picker', 390, async page => {
+    const flowInput = 'input[aria-label="جست‌وجو در کالاهای آمادهٔ فروش"]';
+    await page.waitForSelector(flowInput, { visible: true, timeout: 10000 });
+    await fillInput(page, flowInput, 'اسپیکر بلوتوثی تست');
+    const flowSwitch = 'button[role="switch"][aria-label="انتخاب اسپیکر بلوتوثی تست برای فروشگاه"]';
+    await page.waitForSelector(flowSwitch, { visible: true, timeout: 10000 });
+    await page.$eval(flowSwitch, button => (button as HTMLButtonElement).click());
+    await page.waitForFunction(selector =>
+      document.querySelector(selector)?.getAttribute('aria-checked') === 'true', {}, flowSwitch);
+    // The flow is the first history entry: browser back pops only the
+    // guard sentinel and asks; confirming must exit, not strand the
+    // seller in the draft (history.go(-2) has nowhere to go).
+    await page.goBack();
+    await clickText(page, 'دور بینداز و برو', 'dialog button');
+    await page.waitForFunction(() =>
+      document.querySelector('#seller-page-title')?.textContent === 'خانه');
+    assert.equal(new URL(page.url()).searchParams.get('flow'), null);
+    assert.equal(await page.$(flowInput), null);
   }));

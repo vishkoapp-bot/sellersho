@@ -1,6 +1,6 @@
 import {
   BarChart3, Crown, DollarSign, Gauge, Headphones, LayoutDashboard, LayoutTemplate, Link2,
-  Megaphone, MessageSquareText, Package, Percent, RotateCcw, Search, ShoppingBag, Store, Tag, Users, Wallet,
+  Megaphone, MessageSquareText, Package, Percent, RotateCcw, Search, ShoppingBag, Store, Tag, Target, Users, Wallet,
 } from 'lucide-react';
 import type { PanelNavigationGroup } from '../common/PanelNavigation';
 import { pathForView, type SellerDashboardTab } from '../../utils/routing';
@@ -8,8 +8,9 @@ import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
 
 export type SellerWorkFilter = 'attention' | 'follow-up';
 export const sellerNavigation: readonly PanelNavigationGroup<SellerDashboardTab>[] = [
-  { id: 'home', label: 'پیشخوان', icon: LayoutDashboard, items: [
-    { id: 'overview', keywords: 'خانه داشبورد شروع', label: 'پیشخوان', icon: LayoutDashboard },
+  { id: 'home', label: 'خانه', icon: LayoutDashboard, items: [
+    { id: 'overview', keywords: 'خانه داشبورد شروع پیشخوان', label: 'خانه', icon: LayoutDashboard },
+    { id: 'goals', keywords: 'هدف قدم بعدی راه‌اندازی نقشه راه', label: 'هدف‌های من', icon: Target },
   ] },
   { id: 'sales', label: 'سفارش و مرجوعی', icon: ShoppingBag, items: [
     { id: 'orders', keywords: 'فاکتور کد رهگیری وضعیت ارسال شماره مرسوله سفارشات', label: 'سفارش‌ها', icon: ShoppingBag },
@@ -22,7 +23,7 @@ export const sellerNavigation: readonly PanelNavigationGroup<SellerDashboardTab>
   ] },
   { id: 'store', label: 'فروشگاه من', icon: Store, items: [
     { id: 'store-setup', keywords: 'نام نشانی سایت نامک دامنه تغییر آدرس', label: 'مشخصات و آدرس فروشگاه', icon: Store },
-    { id: 'template', keywords: 'ویترین بنر طراحی لوگو رنگ پوسته', label: 'قالب و ظاهر فروشگاه', icon: LayoutTemplate },
+    { id: 'template', keywords: 'فروشگاه بنر طراحی لوگو رنگ پوسته', label: 'قالب و ظاهر فروشگاه', icon: LayoutTemplate },
     { id: 'links', keywords: 'اشتراک گذاری آدرس فروشگاه بارکد کیو آر', label: 'لینک و کد QR', icon: Link2 },
   ] },
   { id: 'money', label: showPaidSellerPlans ? 'مالی و اشتراک' : 'مالی و حساب', icon: Wallet, items: [

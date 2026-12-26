@@ -86,7 +86,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isValidIranianMobile(mobile)) {
-      error('لطفاً شماره موبایل معتبر ۱۱ رقمی ایران (با پیش‌شماره ۰۹) وارد نمایید.');
+      error('شماره موبایل معتبر ۱۱ رقمی ایران (با پیش‌شماره ۰۹) وارد کن.');
       return;
     }
     if (!isMockMode()) return;
@@ -139,14 +139,14 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
       setSellerSession({
         token,
         mobile: cleanMobile,
-        fullName: 'کامران فرهادی (ویترین تعلیق‌شده)',
+        fullName: 'کامران فرهادی (فروشگاه تعلیق‌شده)',
         status: 'suspended',
         storeId: 'store-techhub',
         suspensionReason:
           'عدم رعایت سقف قیمت رقابتی مصوب و ثبت تبلیغات خارج از ضوابط شبکه (بند ۶ و ۱۸ پروپوزال).',
         loginAt: new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }),
       });
-      warning('حساب شما دارای محدودیت تعلیق ویترین است.');
+      warning('حسابت محدودیت تعلیق فروشگاه دارد.');
       return;
     }
 
@@ -158,7 +158,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
         status: 'onboarding',
         loginAt: new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }),
       });
-      info('خوش آمدید! لطفاً مشخصات اولیه ویترین اختصاصی خود را تکمیل فرمایید.');
+      info('خوش آمدید! لطفاً مشخصات اولیه فروشگاه اختصاصی خود را تکمیل فرمایید.');
       return;
     }
 
@@ -177,7 +177,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
       storeId: bibiStore ? bibiStore.id : 'store-bibi',
       suspensionReason:
         currentAdminStatus === 'suspended'
-          ? 'این ویترین توسط مدیریت ارشد پلتفرم به حالت تعلیق موقت درآمده است.'
+          ? 'این فروشگاه توسط مدیریت ارشد پلتفرم به حالت تعلیق موقت درآمده است.'
           : undefined,
       loginAt: new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }),
     });
@@ -187,7 +187,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
   const handleCompleteOnboarding = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newStoreName.trim()) {
-      error('لطفاً نام فارسی ویترین خود را وارد کنید.');
+      error('لطفاً نام فارسی فروشگاه خود را وارد کنید.');
       return;
     }
     const slugValidation = validateStoreSlug(newStoreSlug);
@@ -202,9 +202,9 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
       slug: newStoreSlug.trim().toLowerCase(),
       ownerType: 'dropshipper' as const,
       ownerName: sellerSession?.fullName || 'دراپ‌شیپر جدید',
-      tagline: newStoreTagline.trim() || 'ویترین رسمی منتخب کالاها',
+      tagline: newStoreTagline.trim() || 'فروشگاه رسمی منتخب کالاها',
       profitMarginPercent: 0,
-      description: 'ویترین اختصاصی راه‌اندازی‌شده در شبکه سلرشو با ارسال مستقیم از انبار مرکزی.',
+      description: 'فروشگاه اختصاصی راه‌اندازی‌شده در شبکه سلرشو با ارسال مستقیم از انبار مرکزی.',
       activeCategories: ['digital', 'fashion', 'beauty', 'gold'],
       totalSales: 0,
       monthlyRevenueEstimate: 18500000,
@@ -219,7 +219,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
         storeId: createdStore.id,
       });
     }
-    success(`ویترین «${createdStore.name}» با موفقیت ساخته شد و داشبورد شما فعال گردید!`);
+    success(`فروشگاه «${createdStore.name}» ساخته شد و پنلت فعال شد!`);
   };
 
   // ============================================================================
@@ -231,7 +231,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
       return <SellerSignIn onBack={onBackToCustomerSite} />;
     }
     return (
-      <div className="flex-1 flex flex-col bg-[#f8fafc] select-none min-h-[82vh]">
+      <div className="flex-1 flex flex-col bg-slate-50 select-none min-h-[82vh]">
         <header className="sticky top-0 z-30 bg-white border-b border-slate-200/80 px-3.5 py-2.5 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <button
@@ -243,14 +243,14 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
             <div>
               <h1 className="text-xs font-bold text-slate-800">ورود به پنل همکاری دراپ‌شیپر</h1>
               <span className="text-[10px] text-slate-400 block">
-                احراز هویت با شماره همراه و رمز یکبارمصرف (OTP)
+                ورود با شماره همراه و کد یکبارمصرف
               </span>
             </div>
           </div>
         </header>
 
         <div className="p-4 flex-1 flex flex-col justify-center space-y-4">
-          <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-4">
             <div className="flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-2xl bg-brand-deep text-white flex items-center justify-center shadow-sm">
                 <Store className="w-5 h-5"  strokeWidth={1.5}/>
@@ -261,8 +261,8 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
                 </h2>
                 <p className="text-[11px] text-slate-500">
                   {step === 'mobile'
-                    ? 'شماره موبایل خود را جهت دریافت کد یکبارمصرف وارد کنید'
-                    : `کد ارسال‌شده به شماره ${toPersianDigits(mobile)} را وارد نمایید`}
+                    ? 'شماره موبایلت را برای دریافت کد یکبارمصرف وارد کن'
+                    : `کد ارسال‌شده به شماره ${toPersianDigits(mobile)} را وارد کن`}
                 </p>
               </div>
             </div>
@@ -280,7 +280,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
                       onClick={() => setMobile('09121112233')}
                       className={`p-2 rounded-xl border text-right text-[11px] flex items-center justify-between ${
                         mobile === '09121112233'
-                          ? 'bg-blue-50 border-blue-500 text-blue-900 font-bold'
+                          ? 'bg-brand-soft border-brand text-brand-deep font-bold'
                           : 'bg-white border-slate-200 text-slate-600'
                       }`}
                     >
@@ -296,7 +296,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
                           : 'bg-white border-slate-200 text-slate-600'
                       }`}
                     >
-                      <span>۲. کاربر تازه‌وارد (هدایت به راه‌اندازی ویترین)</span>
+                      <span>۲. کاربر تازه‌وارد (هدایت به راه‌اندازی فروشگاه)</span>
                       <span className="font-mono text-[10px]" dir="ltr">09120000000</span>
                     </button>
                     <button
@@ -415,7 +415,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
                     <button
                       type="button"
                       onClick={handleResendOtp}
-                      className="text-blue-600 font-bold flex items-center gap-1 hover:underline"
+                      className="text-brand-deep font-bold flex items-center gap-1 hover:underline"
                     >
                       <RefreshCw className="w-3.5 h-3.5"  strokeWidth={1.5}/>
                       <span>ارسال مجدد کد یکبارمصرف</span>
@@ -455,11 +455,11 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
 
   if (isSuspended) {
     return (
-      <div className="flex-1 flex flex-col bg-[#f8fafc] select-none min-h-[82vh]">
+      <div className="flex-1 flex flex-col bg-slate-50 select-none min-h-[82vh]">
         <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-3.5 py-2.5 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-5 h-5 text-rose-600"  strokeWidth={1.5}/>
-            <h1 className="text-xs font-extrabold text-slate-900">وضعیت حساب: تعلیق موقت ویترین</h1>
+            <h1 className="text-xs font-extrabold text-slate-900">وضعیت حساب: تعلیق موقت فروشگاه</h1>
           </div>
           <button
             onClick={logoutSeller}
@@ -471,7 +471,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
         </header>
 
         <div className="p-4 space-y-4">
-          <div className="bg-white rounded-3xl p-5 border border-rose-200 shadow-2xs space-y-3">
+          <div className="bg-white rounded-2xl p-5 border border-rose-200 shadow-2xs space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center">
               <ShieldAlert className="w-6 h-6"  strokeWidth={1.5}/>
             </div>
@@ -480,25 +480,25 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
             </h2>
             <WorkspaceAlternatives current="seller" />
             <p className="text-xs text-slate-600 leading-relaxed">
-              کاربر گرامی <strong>{sellerSession.fullName}</strong>، ویترین شما به علت زیر در وضعیت تعلیق قرار دارد:
+              <strong>{sellerSession.fullName}</strong>، فروشگاهت به علت زیر در وضعیت تعلیق است:
             </p>
             <div className="p-3 rounded-2xl bg-rose-50/70 border border-rose-200/80 text-xs text-rose-800 font-medium leading-relaxed">
               {sellerSession.suspensionReason ||
                 'تعلیق موقت توسط واحد نظارت و بازرسی پلتفرم سلرشو.'}
             </div>
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              توجه: موجودی قطعی کیف پول شما محفوظ است و سفارش‌های قبلی ثبت‌شده در انبار مرکزی بدون توقف پردازش و ارسال می‌شوند.
+              موجودی قطعی کیف پولت محفوظ است و سفارش‌های قبلی ثبت‌شده در انبار مرکزی بدون توقف پردازش و ارسال می‌شوند.
             </p>
           </div>
 
-          <div className="bg-white rounded-3xl p-4 border border-slate-200/90 shadow-2xs space-y-3">
+          <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs space-y-3">
             <h3 className="text-xs font-bold text-slate-800">
               ثبت درخواست بررسی مجدد و رفع تعلیق
             </h3>
             {appealSent ? (
               <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs flex items-center gap-2 font-bold">
                 <CheckCircle2 className="w-4 h-4 shrink-0"  strokeWidth={1.5}/>
-                <span>درخواست رفع تعلیق شما در صف واحد نظارت مدیریت ثبت شد.</span>
+                <span>درخواست رفع تعلیقت در صف بررسی مدیریت ثبت شد.</span>
               </div>
             ) : (
               <form
@@ -522,7 +522,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
                   className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5"
                 >
                   <Send className="w-3.5 h-3.5"  strokeWidth={1.5}/>
-                  <span>ارسال تعهدنامه و درخواست بازگشایی ویترین</span>
+                  <span>ارسال تعهدنامه و درخواست بازگشایی فروشگاه</span>
                 </button>
               </form>
             )}
@@ -540,12 +540,12 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
       return (
         <main dir="rtl" className="grid min-h-dvh place-items-center p-4">
           <section className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
-            <h1 className="font-extrabold">راه‌اندازی ویترین</h1>
-            <p className="text-sm leading-7 text-slate-700">برای ورود به پنل، مشخصات ویترین را وارد و قرارداد همکاری را تأیید کنید.</p>
+            <h1 className="font-extrabold">راه‌اندازی فروشگاه</h1>
+            <p className="text-sm leading-7 text-slate-700">برای ورود به پنل، مشخصات فروشگاه را وارد و قرارداد همکاری را تأیید کنید.</p>
             <button type="button" className="central-button w-full" onClick={() => {
               setActiveView('dropshipper_landing');
               setIsSellerModalOpen(true);
-            }}>ادامهٔ راه‌اندازی ویترین</button>
+            }}>ادامهٔ راه‌اندازی فروشگاه</button>
             <button type="button" className="central-button central-button--outline w-full" onClick={logoutSeller}>خروج از حساب</button>
             <WorkspaceAlternatives current="seller" />
           </section>
@@ -553,12 +553,12 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
       );
     }
     return (
-      <div className="flex-1 flex flex-col bg-[#f8fafc] select-none min-h-[82vh]">
+      <div className="flex-1 flex flex-col bg-slate-50 select-none min-h-[82vh]">
         <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-3.5 py-2.5 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <UserPlus className="w-4 h-4 text-blue-600"  strokeWidth={1.5}/>
+            <UserPlus className="w-4 h-4 text-brand-deep"  strokeWidth={1.5}/>
             <div>
-              <h1 className="text-xs font-extrabold text-slate-900">راه‌اندازی اولیه ویترین اختصاصی</h1>
+              <h1 className="text-xs font-extrabold text-slate-900">راه‌اندازی اولیه فروشگاه اختصاصی</h1>
               <span className="text-[10px] text-slate-400 block">
                 تکمیل مشخصات پایه قبل از ورود به داشبورد کامل سلر
               </span>
@@ -566,7 +566,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
           </div>
           <button
             onClick={logoutSeller}
-            className="text-[11px] font-bold text-slate-500 hover:text-rose-600 px-2 py-1 rounded-lg"
+            className="text-[11px] font-bold text-slate-500 hover:text-rose-600 px-2 py-1 rounded-xl"
           >
             خروج
           </button>
@@ -575,32 +575,32 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
         <div className="p-4">
           <form
             onSubmit={handleCompleteOnboarding}
-            className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs space-y-4"
+            className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-2xs space-y-4"
           >
-            <div className="p-3 rounded-2xl bg-blue-50/70 border border-blue-100 flex items-start gap-2.5">
-              <Sparkles className="w-5 h-5 text-blue-600 shrink-0 mt-0.5"  strokeWidth={1.5}/>
-              <div className="text-[11px] text-blue-900 leading-relaxed">
-                شماره همراه <strong>{toPersianDigits(sellerSession.mobile)}</strong> با موفقیت تأیید شد. برای فعال‌سازی داشبورد، نام و آدرس ویترین خود را انتخاب کنید:
+            <div className="p-3 rounded-2xl bg-brand-soft border border-brand-border flex items-start gap-2.5">
+              <Sparkles className="w-5 h-5 text-brand-deep shrink-0 mt-0.5"  strokeWidth={1.5}/>
+              <div className="text-[11px] text-brand-deep leading-relaxed">
+                شماره همراه <strong>{toPersianDigits(sellerSession.mobile)}</strong> تأیید شد. برای فعال‌سازی پنل، نام و آدرس فروشگاهت را انتخاب کن:
               </div>
             </div>
 
             <div>
               <label className="text-xs font-bold text-slate-700 block mb-1">
-                نام برند یا ویترین فروشگاهی شما *
+                نام برند یا فروشگاهت *
               </label>
               <input
                 type="text"
                 value={newStoreName}
                 onChange={(e) => setNewStoreName(e.target.value)}
                 placeholder="مثال: گالری مدرن آریا"
-                className="w-full text-xs p-3 rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 outline-hidden"
+                className="w-full text-xs p-3 rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand outline-hidden"
                 required
               />
             </div>
 
             <div>
               <label className="text-xs font-bold text-slate-700 block mb-1">
-                نامک انگلیسی ویترین (Slug) *
+                نامک انگلیسی فروشگاه (Slug) *
               </label>
               <div className="flex items-center rounded-2xl bg-slate-50 border border-slate-200 px-3" dir="ltr">
                 <span className="text-[11px] text-slate-400 font-mono">{storePublicUrlPrefix()}</span>
@@ -619,22 +619,22 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
 
             <div>
               <label className="text-xs font-bold text-slate-700 block mb-1">
-                شعار کوتاه ویترین
+                شعار کوتاه فروشگاه
               </label>
               <input
                 type="text"
                 value={newStoreTagline}
                 onChange={(e) => setNewStoreTagline(e.target.value)}
-                className="w-full text-xs p-3 rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 outline-hidden"
+                className="w-full text-xs p-3 rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand outline-hidden"
               />
             </div>
 
             <button
               type="submit"
-              className="w-full py-3 bg-[#007dfa] hover:bg-blue-600 text-white font-extrabold text-xs rounded-2xl shadow-xs flex items-center justify-center gap-1.5"
+              className="w-full py-3 bg-brand hover:bg-brand-deep text-white font-extrabold text-xs rounded-2xl shadow-xs flex items-center justify-center gap-1.5"
             >
               <Check className="w-4 h-4"  strokeWidth={1.5}/>
-              <span>ایجاد ویترین و ورود به داشبورد دراپ‌شیپر</span>
+              <span>ایجاد فروشگاه و ورود به داشبورد دراپ‌شیپر</span>
             </button>
           </form>
         </div>

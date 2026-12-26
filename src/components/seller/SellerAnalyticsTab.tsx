@@ -5,8 +5,8 @@ import { TrendingUp, TrendingDown, Minus, ShoppingBag, DollarSign, Wallet, BarCh
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
 
-const panelClass = 'min-w-0 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5';
-const summaryClass = 'min-h-11 cursor-pointer rounded-lg py-2.5 text-sm font-extrabold text-[#261b41] focus-visible:ring-2 focus-visible:ring-brand';
+const panelClass = 'min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5';
+const summaryClass = 'min-h-11 cursor-pointer rounded-xl py-2.5 text-sm font-extrabold text-slate-900 focus-visible:ring-2 focus-visible:ring-brand';
 
 // Live parity (W1): port of live's seller "آمار فروش" tab (live bundle
 // SellerDashboardView-MERGED.js, component En + helpers On/Wn/Rn/Ln).
@@ -91,7 +91,7 @@ const PeriodComparison: React.FC<{
 }> = ({ current, previous, formatValue, unit, toPersianDigits }) => {
   const delta = percentChange(current, previous);
   const direction = delta === null ? 'none' : delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
-  const color = direction === 'up' ? 'text-emerald-700' : direction === 'down' ? 'text-rose-700' : 'text-slate-600';
+  const color = direction === 'up' ? 'text-brand-deep' : direction === 'down' ? 'text-rose-700' : 'text-slate-600';
   const Icon = direction === 'up' ? TrendingUp : direction === 'down' ? TrendingDown : Minus;
   return (
     <div className="mt-1.5 space-y-0.5">
@@ -125,7 +125,7 @@ const SalesChart: React.FC<{
     <div dir="ltr" className="mx-auto w-full max-w-2xl">
       <svg viewBox="0 0 320 140" className="w-full h-auto" role="img" aria-label="نمودار فروش ۳۰ روز گذشته">
         {[0.25, 0.5, 0.75, 1].map((f) => (
-          <line key={f} x1={6} x2={312} y1={10 + height * (1 - f)} y2={10 + height * (1 - f)} stroke="#ede9fe" strokeWidth={1} strokeDasharray="3 3" />
+          <line key={f} x1={6} x2={312} y1={10 + height * (1 - f)} y2={10 + height * (1 - f)} stroke="var(--color-brand-border)" strokeWidth={1} strokeDasharray="3 3" />
         ))}
         {daily.map((d, j) => {
           const barHeight = (d.revenue / max) * height;
@@ -133,7 +133,7 @@ const SalesChart: React.FC<{
           const y = 10 + height - barHeight;
           return (
             <g key={d.date}>
-              <rect x={x} y={y} width={barWidth} height={Math.max(barHeight, d.revenue > 0 ? 2 : 0)} rx={barWidth / 2} className={d.revenue > 0 ? 'fill-brand' : 'fill-slate-100'}>
+              <rect x={x} y={y} width={barWidth} height={Math.max(barHeight, d.revenue > 0 ? 2 : 0)} rx={barWidth / 2} className={d.revenue > 0 ? 'fill-brand-soft stroke-brand-border' : 'fill-slate-100'}>
                 <title>{`${formatChartDate(d.date)} — ${formatPrice(d.revenue)} تومان • ${toPersianDigits(d.orders)} سفارش`}</title>
               </rect>
               {j % 6 === 0 && (
@@ -195,11 +195,11 @@ export const SellerAnalyticsTab: React.FC = () => {
       { icon: TrendingUp, label: 'مجموع فروش (همهٔ زمان)', value: formatPrice(data.totalRevenue), unit: 'تومان', period: period ? { current: period.current.revenue, previous: period.previous.revenue, format: formatPrice, unit: 'تومان' } : undefined },
       { icon: ShoppingBag, label: 'تعداد سفارش‌ها (همهٔ زمان)', value: toPersianDigits(data.orderCount), unit: '', period: period ? { current: period.current.orders, previous: period.previous.orders, format: (v: number) => toPersianDigits(v), unit: '' } : undefined },
       { icon: DollarSign, label: 'میانگین ارزش سفارش (همهٔ زمان)', value: formatPrice(data.avgOrderValue), unit: 'تومان', period: period ? { current: period.current.avgOrderValue, previous: period.previous.avgOrderValue, format: formatPrice, unit: 'تومان' } : undefined },
-      { icon: Wallet, label: 'سود شما (همهٔ زمان)', value: formatPrice(data.sellerProfit), unit: 'تومان', period: period ? { current: period.current.profit, previous: period.previous.profit, format: formatPrice, unit: 'تومان' } : undefined },
+      { icon: Wallet, label: 'سود تو (همهٔ زمان)', value: formatPrice(data.sellerProfit), unit: 'تومان', period: period ? { current: period.current.profit, previous: period.previous.profit, format: formatPrice, unit: 'تومان' } : undefined },
     ];
   }, [data, formatPrice, toPersianDigits]);
 
-  const heading = <SupplierSectionHeading title="تحلیل فروش" description="روند فروش، بازدید و عملکرد کالاهای فروشگاهت را بررسی کن." icon={<BarChart3 />} />;
+  const heading = <SupplierSectionHeading title="تحلیل فروش" description="روند فروش، بازدید و عملکرد کالاهای فروشگاهت را بررسی کن." icon={<BarChart3 />} help="روند فروش و بازدید فروشگاهت را می‌بینی تا بفهمی کدام کالا بهتر می‌فروشد. عددها از سفارش‌های واقعی فروشگاه تو هستند." />;
   const pending = loading || result?.storeId !== storeId;
   if (pending || failed) {
     return (
@@ -234,7 +234,7 @@ export const SellerAnalyticsTab: React.FC = () => {
       {heading}
       <dl className="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
         {cards.map((card) => (
-          <div key={card.label} className="min-w-0 rounded-2xl border border-[#e6e2f0] bg-white p-3.5 shadow-sm">
+          <div key={card.label} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
             <dt className="mb-2 flex items-center gap-1.5">
               <span className="w-7 h-7 rounded-xl bg-brand-soft border border-brand-border flex items-center justify-center shrink-0">
                 <card.icon aria-hidden="true" className="w-3.5 h-3.5 text-brand-deep" strokeWidth={1.5} />
@@ -282,7 +282,7 @@ export const SellerAnalyticsTab: React.FC = () => {
           </span>
           <h3 className="text-sm font-extrabold text-slate-800">بازدید و تبدیل — ۳۰ روز اخیر</h3>
         </div>
-        <dl className="grid grid-cols-2 gap-3 rounded-xl bg-[#f6f3fb] p-3">
+        <dl className="grid grid-cols-2 gap-3 rounded-xl bg-brand-bg p-3">
           <div>
             <dt className="text-xs text-slate-600">بازدید فروشگاه</dt>
             <dd className="text-base font-extrabold text-slate-900">{toPersianDigits(data.views ?? 0)}</dd>
@@ -306,7 +306,7 @@ export const SellerAnalyticsTab: React.FC = () => {
                 <span className="flex-1 min-w-0">
                   <span className="block text-[11px] font-bold text-slate-800">{STATUS_LABELS[row.status] || row.status}</span>
                   <span className="mt-1 block h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                    <span className="block h-full rounded-full bg-brand/70" style={{ width: `${statusTotal > 0 ? Math.max(2, (row.count / statusTotal) * 100) : 0}%` }} />
+                    <span className="block h-full rounded-full bg-brand-border" style={{ width: `${statusTotal > 0 ? Math.max(2, (row.count / statusTotal) * 100) : 0}%` }} />
                   </span>
                 </span>
                 <span className="text-[11px] font-extrabold text-slate-900 shrink-0">{toPersianDigits(row.count)} سفارش</span>
@@ -324,7 +324,7 @@ export const SellerAnalyticsTab: React.FC = () => {
           <ul className="divide-y divide-slate-50">
             {topProducts.map((p, i) => (
               <li key={p.productId} className="py-2.5 flex items-center gap-3">
-                <span className="w-6 h-6 rounded-lg bg-brand-soft border border-brand-border flex items-center justify-center text-[10px] font-extrabold text-brand-deep shrink-0">{toPersianDigits(i + 1)}</span>
+                <span className="w-6 h-6 rounded-xl bg-brand-soft border border-brand-border flex items-center justify-center text-[10px] font-extrabold text-brand-deep shrink-0">{toPersianDigits(i + 1)}</span>
                 <Package className="w-4 h-4 text-slate-300 shrink-0" strokeWidth={1.5} />
                 <div className="flex-1 min-w-0">
                   <p className="text-[11px] font-bold text-slate-800 truncate">{p.name}</p>
@@ -374,7 +374,7 @@ export const SellerAnalyticsTab: React.FC = () => {
                       </td>
                       <td className="py-2.5 pl-2 text-slate-600">{toPersianDigits(row.quantity)} عدد</td>
                       <td className="py-2.5 pl-2 font-bold text-slate-900 whitespace-nowrap">{formatPrice(row.revenue)} تومان</td>
-                      <td className="py-2.5 pl-2 text-emerald-600 font-bold whitespace-nowrap">{formatPrice(row.profit)} تومان</td>
+                      <td className="py-2.5 pl-2 text-brand-deep font-bold whitespace-nowrap">{formatPrice(row.profit)} تومان</td>
                       <td className={`py-2.5 pl-2 whitespace-nowrap ${highReturn ? 'text-rose-600 font-extrabold' : 'text-slate-600'}`}>
                         {toPersianDigits(returnPct.toFixed(1))}٪
                         {row.returnedQty > 0 && <span className="block text-[9px] font-normal text-slate-400">{toPersianDigits(row.returnedQty)} عدد برگشتی</span>}

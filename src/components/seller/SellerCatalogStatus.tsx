@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Copy, ExternalLink, Share2 } from 'lucide-react';
 import { catalogApi } from '../../services/catalogApi';
 import { isMockMode } from '../../services/apiClient';
-import { recordSellerStoreLinkShared } from '../../services/partnerIntent';
+import { recordStoreLinkShared, trackingDisabled } from '../../services/storeLinkShare';
+import { useStore } from '../../context/StoreContext';
 import { getSellerCatalogCounts } from '../../services/variantWorkspaceApi';
 import { toPersianDigits } from '../../utils/formatters';
 
@@ -70,34 +71,59 @@ export function SellerCatalogStatus({ selected, counts, onAttention, onRetry }: 
   );
 }
 
-export function SellerStoreShare({ href }: { href: string }) {
+export function SellerStoreShare({ href, onRecorded }: { href: string; onRecorded?: () => void }) {
+  const { currentStore } = useStore();
   const [message, setMessage] = useState('');
   const url = new URL(href, window.location.origin).href;
+  // Two distinct actions: «کپی لینک» only copies, «اشتراک‌گذاری» opens
+  // the share sheet (falling back to a copy, labelled as such, where
+  // the browser has no share sheet). Both record the roadmap tick.
+  const record = async (doneMessage: string) => {
+    const recorded = currentStore?.slug ? await recordStoreLinkShared(currentStore.slug) : false;
+    if (recorded) {
+      onRecorded?.();
+      setMessage(doneMessage);
+    } else {
+      setMessage(trackingDisabled()
+        ? `${doneMessage} به‌خاطر تنظیم حریم خصوصی مرورگرت، اشتراک در نقشهٔ راه ثبت نشد.`
+        : `${doneMessage} ثبت اشتراک در نقشهٔ راه انجام نشد؛ بعداً دوباره تلاش کن.`);
+    }
+  };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url);
-      if (!isMockMode()) recordSellerStoreLinkShared();
-      setMessage('نشانی فروشگاه کپی شد.');
     } catch {
-      setMessage('نشانی را انتخاب و دستی کپی کن.');
+      setMessage('کپی لینک انجام نشد؛ نشانی را دستی بردار یا از بخش «لینک و کد QR» کپی کن.');
+      return;
     }
+    await record('نشانی فروشگاه کپی شد؛ برای مشتری بفرستش.');
   };
   const share = async () => {
-    if (!navigator.share) return copy();
+    if (!navigator.share) {
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        setMessage('اشتراک‌گذاری مستقیم در این مرورگر نیست و کپی هم انجام نشد؛ نشانی را دستی بردار.');
+        return;
+      }
+      await record('اشتراک‌گذاری مستقیم در این مرورگر نیست؛ نشانی فروشگاه کپی شد تا خودت بفرستی.');
+      return;
+    }
     try {
       await navigator.share({ url });
-      if (!isMockMode()) recordSellerStoreLinkShared();
-      setMessage('نشانی فروشگاه به اشتراک گذاشته شد.');
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) await copy();
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === 'AbortError') return;
+      setMessage('اشتراک‌گذاری انجام نشد؛ با «کپی لینک» نشانی را بردار و بفرست.');
+      return;
     }
+    await record('لینک فروشگاه به اشتراک گذاشته شد.');
   };
   const action = 'inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-brand-border px-2.5 text-xs font-bold text-brand-deep focus-visible:outline-2 focus-visible:outline-brand';
   return (
     <div className="grid min-w-0 flex-1 gap-2">
       <bdi dir="ltr" className="select-all break-all text-start text-sm font-bold text-brand-deep">{url}</bdi>
       <div className="flex flex-wrap gap-2">
-        <a className={action} href={url} target="_blank" rel="noopener noreferrer" aria-label="دیدن ویترین عمومی در زبانهٔ جدید"><ExternalLink aria-hidden="true" size={14} /> ویترین عمومی</a>
+        <a className={action} href={url} target="_blank" rel="noopener noreferrer" aria-label="دیدن فروشگاه عمومی در زبانهٔ جدید"><ExternalLink aria-hidden="true" size={14} /> فروشگاه عمومی</a>
         <button className={action} type="button" onClick={() => void copy()}><Copy aria-hidden="true" size={14} /> کپی لینک</button>
         <button className={action} type="button" onClick={() => void share()}><Share2 aria-hidden="true" size={14} /> اشتراک‌گذاری</button>
       </div>

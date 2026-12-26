@@ -17,7 +17,7 @@ const ORDER_FILTERS = [
   { followUp: true, label: 'نیازمند پیگیری' },
 ] as const;
 
-const primaryActionClass = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-brand-deep px-3 py-2 text-sm font-bold text-white hover:bg-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2';
+const primaryActionClass = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-brand-deep px-3 py-2 text-sm font-bold text-white hover:bg-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2';
 const secondaryActionClass = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-brand-border px-3 py-2 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand';
 
 // Live shared date helper shape (fa-IR, year + long month + day; '—' when
@@ -67,7 +67,7 @@ const PaymentStatusBadge: React.FC<{ order: Pick<Order, 'status' | 'paymentStatu
   const paid = order.paymentStatus === 'paid' || order.paymentStatus === 'refunded';
   const failed = order.paymentStatus === 'failed';
   const waiting = order.status !== 'cancelled' && order.paymentStatus === 'pending';
-  const tone = paid ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+  const tone = paid ? 'text-brand-deep bg-brand-soft border-brand-border'
     : failed ? 'text-rose-800 bg-rose-50 border-rose-200'
     : waiting ? 'text-amber-800 bg-amber-50 border-amber-200'
     : 'text-slate-600 bg-slate-100 border-slate-200';
@@ -168,8 +168,8 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
       case 'delivered_confirmed':
       case 'delivered':
         return (
-          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full flex items-center gap-1">
-            <CheckCircle2 className="w-3 h-3 text-emerald-600" strokeWidth={1.5} />
+          <span className="text-[10px] font-bold text-brand-deep bg-brand-soft border border-brand-border px-2 py-0.5 rounded-full flex items-center gap-1">
+            <CheckCircle2 className="w-3 h-3 text-brand-deep" strokeWidth={1.5} />
             <span>{label}</span>
           </span>
         );
@@ -211,7 +211,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
 
   return (
     <div className="space-y-4 pb-6 sm:space-y-5">
-      <SupplierSectionHeading title="سفارش‌های من" description="وضعیت ارسال، پرداخت و سود سفارش‌های فروشگاهت را پیگیری کن. ارسال کالا با پلتفرم است." icon={<Truck />} />
+      <SupplierSectionHeading title="سفارش‌های من" description="وضعیت ارسال، پرداخت و سود سفارش‌های فروشگاهت را پیگیری کن. ارسال کالا با پلتفرم است." icon={<Truck />} help="سفارش‌های فروشگاهت اینجاست. «نیازمند پیگیری» یعنی اختلاف تحویل یا منتظر تأیید مشتری؛ اول آن‌ها را ببین. خرید، انبار و ارسال کالا با پلتفرم است و سود هر سفارش بعد از پایان مهلت مرجوعی آزاد می‌شود." />
 
       <div className="panel-surface space-y-3 p-3 sm:p-4">
         <form role="search" className="flex items-center gap-2" onSubmit={event => {
@@ -222,7 +222,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
             <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 size-4 text-[var(--ui-muted)]" strokeWidth={1.75} />
             <input type="search" name="orderSearch" aria-label="جستجوی سفارش‌ها" autoComplete="off" enterKeyHint="search" placeholder="شماره سفارش، شهر یا کد رهگیری"
               value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
-              className="min-h-11 w-full rounded-lg border border-brand-border bg-brand-bg ps-9 pe-3 text-base focus:bg-white sm:text-sm" />
+              className="min-h-11 w-full rounded-xl border border-brand-border bg-brand-bg ps-9 pe-3 text-base focus:bg-white sm:text-sm" />
           </div>
           <button type="submit" className={secondaryActionClass}>جستجو</button>
         </form>
@@ -230,7 +230,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
           <div role="group" aria-label="وضعیت سفارش" className="flex flex-wrap gap-2">
             {ORDER_FILTERS.map(({ followUp, label }) => (
               <button key={label} type="button" aria-pressed={followUpOnly === followUp} onClick={() => onFollowUpChange?.(followUp)}
-                className={`min-h-11 rounded-lg border px-3 text-sm font-bold transition-colors ${followUpOnly === followUp ? 'border-brand-deep bg-brand-deep text-white' : 'border-brand-border text-brand-deep hover:bg-brand-soft'}`}>
+                className={`min-h-11 rounded-xl border px-3 text-sm font-bold transition-colors ${followUpOnly === followUp ? 'border-brand-deep bg-brand-soft text-brand-deep' : 'border-brand-border text-brand-deep hover:bg-brand-soft'}`}>
                 {label}
               </button>
             ))}
@@ -249,7 +249,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   {onNavigateTab && <button type="button" onClick={() => onNavigateTab('links')} className={primaryActionClass}>گرفتن لینک فروشگاه</button>}
                   {storefrontHref && <a href={storefrontHref} target="_blank" rel="noopener noreferrer" className={secondaryActionClass}
-                    aria-label="مشاهدهٔ ویترین من در زبانهٔ جدید">مشاهدهٔ ویترین من</a>}
+                    aria-label="مشاهدهٔ فروشگاه من در زبانهٔ جدید">مشاهدهٔ فروشگاه من</a>}
                 </div>
               )} />
       )}
@@ -273,14 +273,14 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
                 </div>
               </div>
 
-              <dl className="grid grid-cols-2 gap-3 rounded-lg border border-brand-border bg-brand-bg p-3 text-sm">
+              <dl className="grid grid-cols-2 gap-3 rounded-xl border border-brand-border bg-brand-bg p-3 text-sm">
                 <div className="min-w-0">
                   <dt className="text-xs text-slate-600">مبلغ سفارش</dt>
                   <dd className="break-words font-bold tabular-nums text-slate-800">{formatPrice(order.payableAmount)} تومان</dd>
                 </div>
                 <div className="min-w-0">
                   <dt className="text-xs text-slate-600">{earnings.label}</dt>
-                  <dd className={'break-words font-bold tabular-nums ' + (earnings.released ? 'text-emerald-800' : 'text-slate-800')}>
+                  <dd className={'break-words font-bold tabular-nums ' + (earnings.released ? 'text-brand-deep' : 'text-slate-800')}>
                     {earnings.amount == null ? '—' : formatPrice(earnings.amount) + ' تومان'}
                   </dd>
                 </div>
@@ -315,7 +315,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
                 </button>
                 {!isMockMode() && (
                   <details className="min-w-0">
-                    <summary className="min-h-11 cursor-pointer rounded-lg px-2 py-2.5 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">پشتیبانی</summary>
+                    <summary className="min-h-11 cursor-pointer rounded-xl px-2 py-2.5 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">پشتیبانی</summary>
                     <div className="mt-1 flex flex-wrap gap-2">
                       <ContextSupportButton role="seller" kind="order" referenceId={order.id} storeId={currentStore.id} />
                       {order.trackingCode && order.paymentStatus === 'paid' && <ContextSupportButton role="seller" kind="shipment" referenceType="order_fulfillment" referenceId={order.id} storeId={currentStore.id} />}

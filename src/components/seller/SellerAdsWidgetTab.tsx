@@ -10,6 +10,7 @@ import type { Product } from '../../types';
 import { isMockMode } from '../../services/apiClient';
 import { useContentLimits, isContentTextValid } from '../../services/contentPolicy';
 import { ContentCounter } from '../common/ContentCounter';
+import { HelpExplainer } from '../common/HelpExplainer';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { matchesPromotionProduct, useSellerPromotionProducts } from './useSellerPromotionProducts';
 import {
@@ -141,7 +142,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
   const toggleWidget = (key: 'dealsSlider' | 'storeDealsWidget') => {
     updateStoreBuilderConfig({
       selectedTheme: currentStore.builderConfig?.selectedTheme || 'general',
-      accentColor: currentStore.builderConfig?.accentColor || '#007dfa',
+      accentColor: currentStore.builderConfig?.accentColor || '',
       widgets: {
         ...widgets,
         [key]: !widgets[key],
@@ -150,7 +151,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
   };
 
   const handleSaveSellerDeals = async () => {
-    if (!isContentTextValid(dealTitle, limits.bannerTitle)) { error('عنوان ویجت را در محدودهٔ مجاز و بدون پیوند یا کد وارد کنید.'); return; }
+    if (!isContentTextValid(dealTitle, limits.bannerTitle)) { error('عنوان بخش پیشنهاد ویژه را در محدودهٔ مجاز و بدون پیوند یا کد وارد کنید.'); return; }
     if (!dealTitle.trim() || !Number.isInteger(Number(customDealsHours)) || Number(customDealsHours) < 1 || Number(customDealsHours) > 168) { error('عنوان و زمان معتبر بین ۱ تا ۱۶۸ ساعت وارد کنید.'); return; }
     if (eligibleSelectedIds.length === 0) { error('حداقل یک کالا انتخاب کنید.'); return; }
     // Discounts ship only for currently-selected products, re-clamped
@@ -175,8 +176,8 @@ export const SellerAdsWidgetTab: React.FC = () => {
       const saved = isMockMode() ? config : await storeApi.saveAdWidget(currentStore.slug, config);
       updateSellerDealsWidgetConfig(saved);
       if (!isMockMode()) void storeApi.getSellerCampaigns(currentStore.slug).then(setCampaigns).catch(() => setCampaignError('گرفتن برنامه‌های تبلیغاتی انجام نشد.'));
-      success('تنظیمات ویجت شگفت‌انگیز اختصاصی فروشگاه ذخیره شد.');
-    } catch (err: unknown) { error((err as any)?.status === 400 ? 'برخی از کالاهای انتخاب‌شده در کاتالوگ فروشگاه نیستند؛ اول از تب «انتخاب کالا» آن‌ها را به فروشگاه اضافه کنید.' : err instanceof Error ? err.message : 'ذخیره ویجت انجام نشد.'); }
+      success('تنظیمات بخش پیشنهاد ویژه شگفت‌انگیز اختصاصی فروشگاه ذخیره شد.');
+    } catch (err: unknown) { error((err as any)?.status === 400 ? 'برخی از کالاهای انتخاب‌شده در کاتالوگ فروشگاه نیستند؛ اول از تب «انتخاب کالا» آن‌ها را به فروشگاه اضافه کنید.' : err instanceof Error ? err.message : 'ذخیره بخش پیشنهاد ویژه انجام نشد.'); }
     finally { setSaving(false); }
   };
 
@@ -197,28 +198,30 @@ export const SellerAdsWidgetTab: React.FC = () => {
 
   return (
     <div className="space-y-4 pb-6">
-      <SupplierSectionHeading title="تبلیغات فروشگاه" description="پیشنهاد ویژه برای ویترین بساز، بنر کالا دریافت کن و کلیک‌ها را ببین." icon={<Megaphone />} />
+      <SupplierSectionHeading title="تبلیغات فروشگاه" description="پیشنهاد ویژه برای فروشگاه بساز، بنر کالا دریافت کن و کلیک‌ها را ببین." icon={<Megaphone />} help="پیشنهاد ویژه برای فروشگاه خودت می‌سازی و کلیک‌ها را می‌بینی. تبلیغ فقط داخل فروشگاه تو نمایش داده می‌شود." />
 
       {/* 3. Section 4.3: Three Distinct Widgets */}
-      <section className="space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-        <h3 className="text-base font-extrabold text-[#261b41]">شگفت‌انگیز اختصاصی فروشگاه من</h3>
+      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <h3 className="flex items-center gap-1 text-base font-extrabold text-slate-900">
+          شگفت‌انگیز اختصاصی فروشگاه من
+          <HelpExplainer title="پیشنهاد ویژهٔ فروشگاه" text="زمان پیشنهاد از لحظهٔ ذخیره شروع می‌شود و ذخیرهٔ دوباره زمان را از نو آغاز می‌کند. برای هر کالای انتخاب‌شده می‌توانی درصدی از سود خودت را به‌عنوان تخفیف بگذاری؛ تخفیف فقط در بازهٔ همین پیشنهاد اعمال می‌شود و از سود همان کالا بیشتر نمی‌شود. فقط کالاهای فعال فروشگاهت در این بخش قرار می‌گیرند." />
+        </h3>
         <p className="text-sm leading-6 text-slate-600">پیشنهاد ذخیره‌شده در قالب‌های مدرن، الکترونیک و دیجی‌استایل نمایش داده می‌شود.</p>
-        <label className="flex items-center gap-2 text-xs font-bold"><input aria-label="نمایش شگفت‌انگیز اختصاصی در پیش‌نمایش پنل" type="checkbox" checked={isSellerDealsActive} onChange={() => toggleWidget('storeDealsWidget')} />نمایش در پیش‌نمایش همین بخش</label>
-        <p className="text-xs leading-6 text-slate-500">تصویر، نام و قیمت کالاها را ببینید و انتخاب کنید. فقط کالاهای فعال کاتالوگ فروشگاه در این ویجت قرار می‌گیرند.</p>
-        <label className="block text-xs">عنوان ویجت<input aria-label="عنوان ویجت" value={dealTitle} onChange={(event) => setDealTitle(event.target.value)} className="mt-1 w-full rounded-xl border bg-slate-50 p-2" /><ContentCounter value={dealTitle} limit={limits.bannerTitle} /></label>
+        <label className="flex items-center gap-2 text-xs font-bold"><input aria-label="نمایش شگفت‌انگیز اختصاصی در پیش‌نمایش پنل" type="checkbox" className="size-4 accent-brand-deep" checked={isSellerDealsActive} onChange={() => toggleWidget('storeDealsWidget')} />نمایش در پیش‌نمایش همین بخش</label>
+        <p className="text-xs leading-6 text-slate-500">تصویر، نام و قیمت کالاها را ببینید و انتخاب کنید. فقط کالاهای فعال کاتالوگ فروشگاه در این بخش پیشنهاد ویژه قرار می‌گیرند.</p>
+        <label className="block text-xs">عنوان بخش پیشنهاد ویژه<input aria-label="عنوان بخش پیشنهاد ویژه" value={dealTitle} onChange={(event) => setDealTitle(event.target.value)} className="mt-1 w-full rounded-xl border bg-slate-50 p-2" /><ContentCounter value={dealTitle} limit={limits.bannerTitle} /></label>
         <label className="block text-xs">مدت پیشنهاد (ساعت)<input aria-label="مدت پیشنهاد (ساعت)" type="number" min="1" max="168" value={customDealsHours} onChange={(event) => setCustomDealsHours(event.target.value)} className="mt-1 w-full rounded-xl border bg-slate-50 p-2" /></label>
-        <p className="text-[11px] leading-6 text-slate-500">زمان پیشنهاد از لحظه ذخیره شروع می‌شود. ذخیره دوباره زمان را از نو آغاز می‌کند. برای هر کالای انتخاب‌شده می‌توانی درصدی از سود خودت را به‌عنوان تخفیف بگذاری؛ تخفیف فقط در بازه همین پیشنهاد اعمال می‌شود و از سود همان کالا بیشتر نمی‌شود.</p>
-        <input aria-label="جست‌وجوی کالاهای ویجت" placeholder="جستجوی نام کالا…" value={productSearch} onChange={(event) => setProductSearch(event.target.value)} className="w-full rounded-xl border bg-slate-50 p-2 text-xs" />
-        <label className="flex gap-2 text-xs"><input type="checkbox" checked={selectedOnly} onChange={(event) => setSelectedOnly(event.target.checked)} />فقط انتخاب‌شده‌ها · {toPersianDigits(eligibleSelectedIds.length)} کالا</label>
+        <input aria-label="جست‌وجوی کالاهای بخش پیشنهاد ویژه" placeholder="جستجوی نام کالا…" value={productSearch} onChange={(event) => setProductSearch(event.target.value)} className="w-full rounded-xl border bg-slate-50 p-2 text-xs" />
+        <label className="flex gap-2 text-xs"><input type="checkbox" className="size-4 accent-brand-deep" checked={selectedOnly} onChange={(event) => setSelectedOnly(event.target.checked)} />فقط انتخاب‌شده‌ها · {toPersianDigits(eligibleSelectedIds.length)} کالا</label>
         {loadingProducts && <p role="status" className="text-xs text-slate-500">در حال دریافت کالاهای فروشگاه…</p>}
-        {incompleteProducts && <div className="flex flex-wrap items-center gap-2 text-xs text-amber-700"><p role="alert">فهرست کامل کالاها دریافت نشد.</p><button type="button" onClick={reloadProducts} className="rounded-lg bg-amber-100 px-2 py-1">تلاش دوباره</button></div>}
-        <div className="grid max-h-96 grid-cols-2 gap-2 overflow-y-auto">{visibleProducts.map((product) => { const isSelected = selectedDealsProducts.includes(product.id); const cap = dealMarginCap(product); return <div key={product.id} className={`space-y-2 rounded-xl border p-2 ${isSelected ? 'border-blue-600 bg-blue-50' : 'border-slate-200'}`}>
+        {incompleteProducts && <div className="flex flex-wrap items-center gap-2 text-xs text-amber-700"><p role="alert">فهرست کامل کالاها دریافت نشد.</p><button type="button" onClick={reloadProducts} className="rounded-xl bg-amber-100 px-2 py-1">تلاش دوباره</button></div>}
+        <div className="grid max-h-96 grid-cols-2 gap-2 overflow-y-auto">{visibleProducts.map((product) => { const isSelected = selectedDealsProducts.includes(product.id); const cap = dealMarginCap(product); return <div key={product.id} className={`space-y-2 rounded-xl border p-2 ${isSelected ? 'border-brand bg-brand-soft' : 'border-slate-200'}`}>
           <img loading="lazy" src={product.image} alt={product.title} className="h-24 w-full object-contain" />
           <span className="block text-[11px] font-bold">{product.title}</span><span className="block text-[10px] text-emerald-700">{formatPrice(product.price)} تومان</span>
-          <label className="flex cursor-pointer items-center gap-2 text-xs"><input aria-label={`انتخاب ${product.title}`} type="checkbox" checked={isSelected} onChange={(event) => setSelectedDealsProducts((ids) => event.target.checked ? [...ids, product.id] : ids.filter((id) => id !== product.id))} />انتخاب کالا</label>
-          {isSelected && <span className="block space-y-1 rounded-lg border border-blue-100 bg-white/80 p-1.5">
+          <label className="flex cursor-pointer items-center gap-2 text-xs"><input aria-label={`انتخاب ${product.title}`} type="checkbox" className="size-4 accent-brand-deep" checked={isSelected} onChange={(event) => setSelectedDealsProducts((ids) => event.target.checked ? [...ids, product.id] : ids.filter((id) => id !== product.id))} />انتخاب کالا</label>
+          {isSelected && <span className="block space-y-1 rounded-xl border border-brand-border bg-white/80 p-1.5">
             <span className="flex items-center justify-between gap-1 text-[10px] text-slate-500"><span>درصد تخفیف (٪)</span><span>از سود تو: حداکثر {toPersianDigits(cap)}٪</span></span>
-            <input aria-label={`درصد تخفیف ${product.title}`} type="number" min={0} max={cap} step={1} disabled={cap <= 0 || storeMarginLocked} value={dealDiscounts[product.id] ?? 0} onChange={(event) => setDealDiscount(product, Number(event.target.value))} className="w-full rounded-lg border bg-white p-1.5 text-center text-xs disabled:opacity-50" />
+            <input aria-label={`درصد تخفیف ${product.title}`} type="number" min={0} max={cap} step={1} disabled={cap <= 0 || storeMarginLocked} value={dealDiscounts[product.id] ?? 0} onChange={(event) => setDealDiscount(product, Number(event.target.value))} className="w-full rounded-xl border bg-white p-1.5 text-center text-xs disabled:opacity-50" />
             {storeMarginLocked && <span className="block text-[10px] leading-5 text-amber-700">قیمت این کالا قفل ادمین است و تخفیف کمپین روی آن اعمال نمی‌شود</span>}
           </span>}
         </div>; })}</div>
@@ -239,7 +242,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
           const nextStatus = campaign.status === 'active' ? 'paused' : 'active';
           return <div key={campaign.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-xs">
             <div><strong>{campaign.name}</strong><span className="mr-2 text-[10px] text-slate-500">{kind} · {status}</span></div>
-            {canChangeStatus && <button type="button" className={`rounded-lg px-2 py-1 text-[10px] ${nextStatus === 'paused' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`} onClick={() => {
+            {canChangeStatus && <button type="button" className={`rounded-xl px-2 py-1 text-[10px] ${nextStatus === 'paused' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`} onClick={() => {
               void storeApi.setSellerCampaignStatus(currentStore.slug, campaign.id, nextStatus)
                 .then(() => setCampaigns(items => items.map(item => item.id === campaign.id ? { ...item, status: nextStatus } : item)))
                 .catch(cause => error(cause instanceof Error ? cause.message : 'تغییر وضعیت برنامه انجام نشد.'));
@@ -263,7 +266,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
               type="checkbox"
               checked={isCentralDealsActive}
               onChange={() => toggleWidget('dealsSlider')}
-              className="w-4 h-4 accent-blue-600 cursor-pointer"
+              className="w-4 h-4 accent-brand-deep cursor-pointer"
             />
           </div>
 
@@ -287,8 +290,8 @@ export const SellerAdsWidgetTab: React.FC = () => {
         </div>
       </div>
 
-      <details className="group rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-lg text-base font-extrabold text-[#261b41] focus-visible:ring-2 focus-visible:ring-brand">
+      <details className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl text-base font-extrabold text-slate-900 focus-visible:ring-2 focus-visible:ring-brand">
           <MousePointerClick aria-hidden="true" className="size-5 shrink-0 text-brand-deep" />
           عملکرد تبلیغات
           <ChevronDown aria-hidden="true" className="ms-auto size-5 shrink-0 text-brand-deep group-open:rotate-180" />
@@ -298,7 +301,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
           <dl className="grid gap-2 sm:grid-cols-3">
             <div className="rounded-xl bg-slate-50 p-3"><dt className="text-xs text-slate-600">تعداد کلیک‌ها</dt><dd className="mt-1 text-sm font-extrabold text-slate-900">{toPersianDigits(validClicksCount)}</dd></div>
             <div className="rounded-xl bg-slate-50 p-3"><dt className="text-xs text-slate-600">هزینه هر کلیک</dt><dd className="mt-1 text-sm font-extrabold text-slate-900">هنوز تعیین نشده</dd></div>
-            <div className="rounded-xl bg-slate-50 p-3"><dt className="text-xs text-slate-600">درآمد از تبلیغات</dt><dd className="mt-1 text-sm font-extrabold text-slate-900">{formatPrice(totalAdRevenue)} تومان</dd></div>
+            <div className="rounded-xl bg-slate-50 p-3"><dt className="text-xs text-slate-600">درآمد از تبلیغات</dt><dd className="mt-1 text-sm font-extrabold text-slate-900">هنوز گزارشی نیست</dd></div>
           </dl>
           <button type="button" onClick={() => setShowStatsModal(true)} className="min-h-11 rounded-xl border border-brand-border px-3 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">دیدن گزارش کامل کلیک‌ها</button>
         </div>

@@ -203,10 +203,10 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
 
   return (
     <div className="space-y-4">
-      <SupplierSectionHeading title="مشخصات فروشگاه" description="نام، آدرس و شعار فروشگاه را تنظیم کن. متن «درباره فروشگاه» از نام فروشگاه و دسته‌های کالا به‌صورت خودکار ساخته می‌شود." icon={<Store />} />
+      <SupplierSectionHeading title="مشخصات فروشگاه" description="نام، آدرس و شعار فروشگاه را تنظیم کن. متن «درباره فروشگاه» از نام فروشگاه و دسته‌های کالا به‌صورت خودکار ساخته می‌شود." icon={<Store />} help="نام، آدرس اینترنتی و شعار فروشگاهت اینجاست. آدرس فروشگاه همان لینکی است که برای مشتری می‌فرستی؛ تغییرش لینک‌های قبلی را از کار می‌اندازد." />
       <form onSubmit={handleSave} className="panel-surface space-y-4 p-4 sm:p-5">
-        <h3 className="text-base font-extrabold text-slate-900">اطلاعات ویترین</h3>
-        <p className="text-xs leading-6 text-slate-600">فقط متن ساده وارد کن. پیوند، اطلاعات تماس و کد در ویترین مجاز نیست.</p>
+        <h3 className="text-base font-extrabold text-slate-900">اطلاعات فروشگاه</h3>
+        <p className="text-xs leading-6 text-slate-600">فقط متن ساده وارد کن. پیوند، اطلاعات تماس و کد در فروشگاه مجاز نیست.</p>
 
         <div className="grid gap-4 xl:grid-cols-2">
           <div>
@@ -279,14 +279,14 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
               className="w-full text-[13px] p-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand outline-hidden"
             />
             <span id="seller-store-tagline-hint" className={`mt-1 block text-xs leading-5 ${invalidTagline ? 'text-rose-700' : 'text-slate-600'}`}>
-              {invalidTagline ? 'متن شعار را بررسی کن.' : 'یک جملهٔ کوتاه برای معرفی ویترین.'}
+              {invalidTagline ? 'متن شعار را بررسی کن.' : 'یک جملهٔ کوتاه برای معرفی فروشگاه.'}
               {' '}{toPersianDigits([...tagline].length)} از {toPersianDigits(limits.tagline)} نویسه
             </span>
           </div>
         </div>
 
         <details className="group rounded-xl border border-slate-200 px-3">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg text-sm font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl text-sm font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand">
             عنوان بخش «محصولات مکمل»
             <ChevronDown aria-hidden="true" className="size-4 text-brand-deep group-open:rotate-180" />
           </summary>
@@ -311,7 +311,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
         </details>
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <button type="submit" disabled={saving || !hasDraft} className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand sm:w-auto ${saved && !hasDraft ? 'bg-emerald-700' : 'bg-brand-deep hover:bg-brand-deep/90 disabled:opacity-50'}`}>
+          <button type="submit" disabled={saving || !hasDraft} className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold focus-visible:ring-2 focus-visible:ring-brand sm:w-auto ${saved && !hasDraft ? 'border border-brand-border bg-brand-soft text-brand-deep' : 'bg-brand-deep text-white hover:bg-brand-deep/90 disabled:opacity-50'}`}>
             {saved && !hasDraft ? <Check aria-hidden="true" className="size-4" /> : <Save aria-hidden="true" className="size-4" />}
             {saving ? 'در حال ذخیره…' : saved && !hasDraft ? 'ذخیره شد' : 'ذخیره تغییرات'}
           </button>
@@ -366,7 +366,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 bg-brand-soft/50 rounded-xl border border-brand-border">
-              <div className="flex items-center justify-between p-2 bg-white rounded-lg border border-slate-200/70 text-xs">
+              <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-slate-200/70 text-xs">
                 <div>
                   <span className="text-[9px] text-slate-400 block">نیم‌سرور اول:</span>
                   <span className="font-mono font-bold text-brand-deep" dir="ltr">ns1.drup.ir</span>
@@ -377,11 +377,11 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
                   className="p-1 text-slate-400 hover:text-brand-deep rounded-md"
                   title="کپی نیم‌سرور اول"
                 >
-                  {copiedNs === 'ns1' ? <Check className="w-3.5 h-3.5 text-emerald-600" strokeWidth={1.5} /> : <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />}
+                  {copiedNs === 'ns1' ? <Check className="w-3.5 h-3.5 text-brand-deep" strokeWidth={1.5} /> : <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />}
                 </button>
               </div>
 
-              <div className="flex items-center justify-between p-2 bg-white rounded-lg border border-slate-200/70 text-xs">
+              <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-slate-200/70 text-xs">
                 <div>
                   <span className="text-[9px] text-slate-400 block">نیم‌سرور دوم:</span>
                   <span className="font-mono font-bold text-brand-deep" dir="ltr">ns2.drup.ir</span>
@@ -392,7 +392,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
                   className="p-1 text-slate-400 hover:text-brand-deep rounded-md"
                   title="کپی نیم‌سرور دوم"
                 >
-                  {copiedNs === 'ns2' ? <Check className="w-3.5 h-3.5 text-emerald-600" strokeWidth={1.5} /> : <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />}
+                  {copiedNs === 'ns2' ? <Check className="w-3.5 h-3.5 text-brand-deep" strokeWidth={1.5} /> : <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />}
                 </button>
               </div>
             </div>
@@ -422,8 +422,8 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
                       </span>
                     </div>
                     {dom.status === 'approved' ? (
-                      <span className="text-[9px] font-bold bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full flex items-center gap-1 border border-emerald-200">
-                        <CheckCircle2 className="w-3 h-3 text-emerald-600" strokeWidth={1.5} />
+                      <span className="text-[9px] font-bold bg-brand-soft text-brand-deep px-2 py-0.5 rounded-full flex items-center gap-1 border border-brand-border">
+                        <CheckCircle2 className="w-3 h-3 text-brand-deep" strokeWidth={1.5} />
                         <span>تأیید شده (فعال)</span>
                       </span>
                     ) : dom.status === 'rejected' ? (

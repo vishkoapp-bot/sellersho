@@ -585,7 +585,7 @@ func (r *StoreRepository) SellerReport(ctx context.Context, ownerID, slug, start
 	if err != nil {
 		return &result, err
 	}
-	err = r.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(dropshipper_profit),0) FROM orders WHERE store_id=$1 AND profit_released=false AND status<>'cancelled'`, store.ID).Scan(&result.PendingProfit)
+	err = r.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(dropshipper_profit),0) FROM orders WHERE store_id=$1 AND profit_released=false AND payment_status='paid' AND status NOT IN ('cancelled','returned','refunded')`, store.ID).Scan(&result.PendingProfit)
 	return &result, err
 }
 

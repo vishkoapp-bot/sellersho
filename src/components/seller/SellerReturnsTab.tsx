@@ -33,7 +33,7 @@ const STATUS_MAP: Record<string, { label: string; cls: string; Icon: any }> = {
   approved: { label: 'تأییدشده', cls: 'text-brand-deep bg-brand-soft border-brand-border', Icon: CheckCircle2 },
   rejected: { label: 'ردشده', cls: 'text-rose-700 bg-rose-50 border-rose-200', Icon: XCircle },
   shipped: { label: 'در مسیر مرجوعی', cls: 'text-brand-deep bg-brand-soft border-brand-border', Icon: Truck },
-  received: { label: 'دریافت‌شده', cls: 'text-sky-700 bg-sky-50 border-sky-200', Icon: Package },
+  received: { label: 'دریافت‌شده', cls: 'text-brand-deep bg-brand-soft border-brand-border', Icon: Package },
   refunded: { label: 'بازپرداخت‌شده', cls: 'text-emerald-700 bg-emerald-50 border-emerald-200', Icon: CheckCircle2 },
   completed: { label: 'تکمیل‌شده', cls: 'text-emerald-700 bg-emerald-50 border-emerald-200', Icon: CheckCircle2 },
   cancelled: { label: 'لغوشده', cls: 'text-slate-500 bg-slate-100 border-slate-200', Icon: XCircle },
@@ -110,9 +110,9 @@ export const SellerReturnsTab: React.FC = () => {
 
   return (
     <div className="space-y-4 pb-6 sm:space-y-5">
-      <SupplierSectionHeading title="مرجوعی‌های مشتریان" description="وضعیت مرجوعی‌ها و اثرشان روی سود فروشگاهت را ببین. بررسی کالا و بازپرداخت با پلتفرم است." icon={<RotateCcw />} />
+      <SupplierSectionHeading title="مرجوعی‌های مشتریان" description="وضعیت مرجوعی‌ها و اثرشان روی سود فروشگاهت را ببین. بررسی کالا و بازپرداخت با پلتفرم است." icon={<RotateCcw />} help="مرجوعی‌ها به انبار مرکزی برمی‌گردند و بررسی کالا و بازپرداخت با پلتفرم است. اثر هر مرجوعی روی سودت همین‌جا دیده می‌شود؛ کالای معیوب یا اشتباه از موجودی تأمین‌کننده کم می‌شود، نه از سود تو." />
 
-      <div className="space-y-3 rounded-[20px] border border-[#e6e2f0] bg-white p-3 shadow-sm">
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
         <div className="flex items-center gap-2">
           <form role="search" className="flex min-w-0 flex-1 items-center gap-2" onSubmit={event => {
             event.preventDefault();
@@ -122,7 +122,7 @@ export const SellerReturnsTab: React.FC = () => {
               <Search aria-hidden="true" className="pointer-events-none absolute inset-s-3 top-3.5 size-4 text-slate-500" strokeWidth={1.5} />
               <input type="search" aria-label="جستجوی مرجوعی‌ها" enterKeyHint="search" placeholder="کد مرجوعی یا شماره سفارش"
                 value={query} onChange={e => setQuery(e.target.value)}
-                className="min-h-11 w-full rounded-xl border border-[#e6e2f0] bg-[#f8f6fc] ps-9 pe-3 text-sm focus:bg-white focus-visible:ring-2 focus-visible:ring-brand" />
+                className="min-h-11 w-full rounded-xl border border-slate-200 bg-brand-bg ps-9 pe-3 text-sm focus:bg-white focus-visible:ring-2 focus-visible:ring-brand" />
             </div>
             <button type="submit" className={actionClass}>جستجو</button>
           </form>
@@ -146,10 +146,10 @@ export const SellerReturnsTab: React.FC = () => {
         const StatusIcon = status.Icon;
         const bearer = bearerLine(r.returnShippingBearer);
         return (
-          <article key={r.id || r.returnCode} className="space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#eeebf4] pb-3">
+          <article key={r.id || r.returnCode} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
               <div className="min-w-0">
-                <h3 className="text-sm font-extrabold text-[#261b41]">مرجوعی <bdi dir="ltr" className="break-all font-mono">{r.returnCode || String(r.id).slice(0, 8)}</bdi></h3>
+                <h3 className="text-sm font-extrabold text-slate-900">مرجوعی <bdi dir="ltr" className="break-all font-mono">{r.returnCode || String(r.id).slice(0, 8)}</bdi></h3>
                 <p className="mt-1 text-xs text-slate-600">
                   سفارش <bdi dir="ltr" className="break-all">{r.orderNumber}</bdi> · <time dateTime={r.createdAt || undefined}>{formatReturnDate(r.createdAt)}</time>
                 </p>
@@ -169,7 +169,7 @@ export const SellerReturnsTab: React.FC = () => {
 
             <ul className="space-y-1">
               {(r.items || []).map((item: any, idx: number) => (
-                <li key={item.id ?? idx} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f6f3fb] px-3 py-2 text-sm">
+                <li key={item.id ?? idx} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-bg px-3 py-2 text-sm">
                   <span className="min-w-0 break-words font-bold text-slate-700">
                     {item.productTitle || 'کالای مرجوعی'}
                     {item.variantName ? ` — ${item.variantName}` : ''}
@@ -184,7 +184,7 @@ export const SellerReturnsTab: React.FC = () => {
 
             {(r.refundedAmount != null || r.returnShippingAmount != null || bearer || r.walletCreditedAmount != null) && (
               <details>
-                <summary className="min-h-11 cursor-pointer rounded-lg px-2 py-2.5 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">جزئیات بازپرداخت و هزینهٔ مرجوعی</summary>
+                <summary className="min-h-11 cursor-pointer rounded-xl px-2 py-2.5 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">جزئیات بازپرداخت و هزینهٔ مرجوعی</summary>
                 <dl className="space-y-1 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
                   {r.refundedAmount != null && <div className="flex flex-wrap justify-between gap-x-4">
                     <dt>بهای برگشتی</dt>
@@ -208,7 +208,7 @@ export const SellerReturnsTab: React.FC = () => {
               </details>
             )}
 
-            <ContextSupportButton role="seller" kind="return" referenceId={r.id} storeId={currentStore.id} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-brand-border px-2.5 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand" />
+            <ContextSupportButton role="seller" kind="return" referenceId={r.id} storeId={currentStore.id} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-brand-border px-2.5 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand" />
           </article>
         );
       })}

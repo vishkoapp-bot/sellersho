@@ -230,7 +230,12 @@ export interface SellerProductCandidate {
   imageUrl: string;
   isActive: boolean;
   inStock?: boolean;
-  pricing?: { referenceCost: number; suggestedPrice: number; estimatedMargin: number };
+  pricing?: {
+    referenceCost: number; suggestedPrice: number; estimatedMargin: number;
+    isVariable?: boolean; variantCount?: number;
+    marginPercentMin?: number; marginPercentMax?: number;
+    profitMin?: number; profitMax?: number; marginIsMaxDefault?: boolean;
+  };
 }
 
 export interface SellerProductCandidatesResponse {

@@ -185,7 +185,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
     if (isLocked) return;
     if (profitVal === '') {
       if (applyToNiche) {
-        error('برای اعمال گروهی روی نیچ، ابتدا درصد سود را وارد کن.');
+        error('برای اعمال گروهی روی موضوع، ابتدا درصد سود را وارد کن.');
         return;
       }
       // No percent for this product: an existing custom percent is
@@ -228,7 +228,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
     if (numVal <= 0) {
       success(`سود سفارشی کالای «${product.title}» حذف شد؛ از این پس حداکثر سود مجاز پلتفرم به‌صورت خودکار اعمال می‌شود.`);
     } else {
-      success(`سود ${toPersianDigits(numVal)}٪ برای کالای «${product.title}» ذخیره شد؛ قیمت نهایی پس از اعلام مبنای فروش در ویترین اعمال می‌شود.`);
+      success(`سود ${toPersianDigits(numVal)}٪ برای کالای «${product.title}» ذخیره شد؛ قیمت نهایی پس از اعلام مبنای فروش در فروشگاه اعمال می‌شود.`);
     }
     onClose();
   };
@@ -243,8 +243,8 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
     }
     success(
       numVal <= 0
-        ? `نرخ سود نیچ «${productNiche.title}» حذف شد؛ از این پس سود جداگانه هر کالا — یا حداکثر سود مجاز پلتفرم به‌صورت خودکار — اعمال می‌شود.`
-        : `نرخ سود نیچ «${productNiche.title}» ذخیره شد؛ روی کالاهایی که سود جداگانه دارند اثری ندارد.`
+        ? `نرخ سود موضوع «${productNiche.title}» حذف شد؛ از این پس سود جداگانه هر کالا — یا حداکثر سود مجاز پلتفرم به‌صورت خودکار — اعمال می‌شود.`
+        : `نرخ سود موضوع «${productNiche.title}» ذخیره شد؛ روی کالاهایی که سود جداگانه دارند اثری ندارد.`
     );
     setShowNicheConfirmModal(false);
     onClose();
@@ -285,7 +285,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
       if (raw === undefined || raw === '') continue;
       const n = Number(raw);
       if (!Number.isFinite(n) || (n !== 0 && (n < minAllowed || n > effectiveCeiling))) {
-        error(`درصد سود تنوع «${v.variantName || v.name}» باید در بازه ${rangeText} باشد (صفر برای حذف سود سفارشی).`);
+        error(`درصد سود مدل «${v.variantName || v.name}» باید در بازه ${rangeText} باشد (صفر برای حذف سود سفارشی).`);
         return;
       }
     }
@@ -311,7 +311,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
         // Revert this row on server rejection (same rule as the product modal).
         setVariantInputs((prev) => ({ ...prev, [v.id]: saved ?? '' }));
         if (saved === undefined) delete nextSaved[v.id]; else nextSaved[v.id] = saved;
-        if (!firstError) firstError = err?.message || 'ذخیره سود تنوع انجام نشد.';
+        if (!firstError) firstError = err?.message || 'ذخیره سود مدل انجام نشد.';
       }
     }
     setVariantSaved(nextSaved);
@@ -329,7 +329,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
       } catch (err: any) {
         setVisibilityInputs((prev) => ({ ...prev, [v.id]: saved ?? true }));
         nextVisibilitySaved[v.id] = saved ?? true;
-        if (!firstError) firstError = err?.message || 'ذخیره نمایش تنوع انجام نشد.';
+        if (!firstError) firstError = err?.message || 'ذخیره نمایش مدل انجام نشد.';
       }
     }
     setVisibilitySaved(nextVisibilitySaved);
@@ -359,7 +359,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
     }
     setVariantSaving(false);
     if (firstError) { error(firstError); return; }
-    success('تنظیمات تنوع‌ها ذخیره شد.');
+    success('تنظیمات مدل‌ها ذخیره شد.');
   };
 
   const previewVariant = (variant: typeof pricingVariants[number]) => {
@@ -407,15 +407,15 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
         <form onSubmit={handleInitialSubmit} className="space-y-4 text-sm">
           {/* Section 3.1: Single unified base price (R) */}
           {showPlainPricing && <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/80 flex items-center justify-between gap-3">
-            <span className="font-bold text-slate-700">قیمت خرید</span>
+            <span className="font-bold text-slate-700">قیمت پایه</span>
             <span className="font-extrabold tabular-nums text-slate-900">{baseUnknown ? 'اعلام نشده' : `${formatPrice(baseCostR)} تومان`}</span>
           </div>}
 
           {variantCount > 0 && (
             <div className="space-y-3">
-              <h4 className="text-sm font-extrabold text-[#261b41]">سود و وضعیت نمایش تنوع‌ها</h4>
+              <h4 className="text-sm font-extrabold text-slate-900">سود و وضعیت نمایش مدل‌ها</h4>
               <p className="text-sm leading-6 text-slate-600">
-                بازه مجاز سود هر تنوع {rangeText} است. برای فیلد خالی، حداکثر سود مجاز کالا ({toPersianDigits(effectiveCeiling)}٪) اعمال می‌شود.
+                بازه مجاز سود هر مدل {rangeText} است. برای فیلد خالی، حداکثر سود مجاز کالا ({toPersianDigits(effectiveCeiling)}٪) اعمال می‌شود.
               </p>
               {pricingVariants.map((v) => {
                 const typed = variantInputs[v.id] ?? '';
@@ -427,7 +427,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                 return (
                   <div key={v.id} className={`space-y-2 rounded-2xl border border-slate-200 p-3 ${isVisible ? 'bg-white' : 'bg-slate-50'}`}>
                     <div className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 break-words font-extrabold text-[#261b41]">{v.variantName || v.name}</span>
+                      <span className="min-w-0 flex-1 break-words font-extrabold text-slate-900">{v.variantName || v.name}</span>
                       <input
                         type="number"
                         inputMode="decimal"
@@ -437,7 +437,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                         onChange={(e) => setVariantInputs((prev) => ({ ...prev, [v.id]: e.target.value }))}
                         placeholder={toPersianDigits(effectiveCeiling)}
                         className="min-h-11 w-20 shrink-0 rounded-xl border border-slate-200 bg-white px-2 text-center font-bold tabular-nums text-slate-800 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
-                        aria-label={`درصد سود تنوع ${v.variantName || v.name}`}
+                        aria-label={`درصد سود مدل ${v.variantName || v.name}`}
                       />
                       <span aria-hidden="true" className="shrink-0 text-xs font-bold text-slate-600">٪</span>
                     </div>
@@ -447,7 +447,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                             type="button"
                             role="switch"
                             aria-checked={isVisible}
-                            aria-label={`نمایش تنوع ${v.variantName || v.name} در فروشگاه`}
+                            aria-label={`نمایش مدل ${v.variantName || v.name} در فروشگاه`}
                             disabled={variantSaving}
                             onClick={() => setVisibilityInputs((prev) => ({ ...prev, [v.id]: !(prev[v.id] ?? true) }))}
                             className="flex min-h-11 items-center gap-2 rounded-xl px-2 font-bold hover:bg-brand-bg focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
@@ -471,16 +471,16 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                         </label>
                       </div>
                     ) : (
-                      <p className="border-t border-slate-100 pt-1.5 text-xs text-slate-600">در حال بارگذاری تنظیمات تنوع…</p>
+                      <p className="border-t border-slate-100 pt-1.5 text-xs text-slate-600">در حال بارگذاری تنظیمات مدل…</p>
                     ))}
                     {baseV != null && finalV != null ? (
                       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-slate-100 pt-2 text-xs text-slate-600">
-                        <span>قیمت خرید <strong className="tabular-nums text-slate-800">{formatPrice(baseV)} تومان</strong></span>
+                        <span>قیمت پایه <strong className="tabular-nums text-slate-800">{formatPrice(baseV)} تومان</strong></span>
                         <span>قیمت فروش <strong className="tabular-nums text-slate-800">{formatPrice(finalV)} تومان</strong></span>
                       </div>
                     ) : (
                       <p className="border-t border-slate-100 pt-2 text-xs leading-5 text-slate-600">
-                        {finalV != null ? `قیمت فعلی فروشگاه: ${formatPrice(finalV)} تومان. پیش‌نمایش سود پس از دریافت مبنای مجاز نمایش داده می‌شود.` : 'قیمت تنوع هنوز اعلام نشده است.'}
+                        {finalV != null ? `قیمت فعلی فروشگاه: ${formatPrice(finalV)} تومان. پیش‌نمایش سود پس از دریافت مبنای مجاز نمایش داده می‌شود.` : 'قیمت مدل هنوز اعلام نشده است.'}
                       </p>
                     )}
                   </div>
@@ -488,11 +488,11 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
               })}
               {allVariantsHidden && (
                 <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
-                  همه‌ی تنوع‌های این کالا در فروشگاهت خاموش شدند؛ کالا در فروشگاهت نمایش داده نمی‌شود.
+                  همه‌ی مدل‌های این کالا در فروشگاهت خاموش شدند؛ کالا در فروشگاهت نمایش داده نمی‌شود.
                 </p>
               )}
               {!isCentralStore && !isMockMode() && defaultInput && (
-                <button type="button" disabled={variantSaving} onClick={() => setDefaultInput(null)} className={secondaryAction}>بازگشت به تنوع پیش‌فرض کالا</button>
+                <button type="button" disabled={variantSaving} onClick={() => setDefaultInput(null)} className={secondaryAction}>بازگشت به مدل پیش‌فرض کالا</button>
               )}
             </div>
           )}
@@ -546,7 +546,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
               <Layers aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand-deep" strokeWidth={1.75} />
               <span>
                 <span className="block font-bold text-slate-800">
-                  اعمال روی کالاهای سادهٔ نیچ «{productNiche.title}»
+                  اعمال روی کالاهای سادهٔ موضوع «{productNiche.title}»
                 </span>
                 <span className="block text-xs leading-6 text-slate-600">
                   {toPersianDigits(nicheProducts.length)} کالا برای بازبینی در مرحله بعد
@@ -567,10 +567,10 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
           {variantCount > 0 && variantSummary ? (
             <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
               {variantSettingsReady && (
-                <p className="text-xs leading-6 text-emerald-900">تنوع‌های فعال در فروشگاهت: {toPersianDigits(visibleVariantCount)} از {toPersianDigits(variantCount)}{defaultSaved ? ` · پیش‌فرض: ${pricingVariants.find((v) => v.id === defaultSaved)?.variantName || pricingVariants.find((v) => v.id === defaultSaved)?.name || ''}` : ''}</p>
+                <p className="text-xs leading-6 text-emerald-900">مدل‌های فعال در فروشگاهت: {toPersianDigits(visibleVariantCount)} از {toPersianDigits(variantCount)}{defaultSaved ? ` · پیش‌فرض: ${pricingVariants.find((v) => v.id === defaultSaved)?.variantName || pricingVariants.find((v) => v.id === defaultSaved)?.name || ''}` : ''}</p>
               )}
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <span className="font-bold text-emerald-900">{variantSummary.hasCosts ? 'قیمت فروش تنوع‌ها' : 'قیمت فعلی تنوع‌ها در فروشگاه'}</span>
+                <span className="font-bold text-emerald-900">{variantSummary.hasCosts ? 'قیمت فروش مدل‌ها' : 'قیمت فعلی مدل‌ها در فروشگاه'}</span>
                 <span className="text-base font-extrabold tabular-nums text-emerald-900">
                   {variantSummary.minFinal === variantSummary.maxFinal
                     ? `${formatPrice(variantSummary.minFinal)} تومان`
@@ -583,7 +583,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
               </div>}
             </div>
           ) : isVariantProduct ? (
-            <p className="text-sm text-slate-600">قیمت تنوع‌ها هنوز اعلام نشده است.</p>
+            <p className="text-sm text-slate-600">قیمت مدل‌ها هنوز اعلام نشده است.</p>
           ) : !showPlainPricing ? null : baseUnknown ? (
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
               {previewValid ? (
@@ -592,7 +592,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                     <span className="font-bold text-slate-700">{profitVal === '' ? 'سود خودکار (حداکثر مجاز)' : 'سود انتخابی تو'}</span>
                     <span className="text-base font-extrabold tabular-nums text-slate-800">{toPersianDigits(fallbackPct)}٪</span>
                   </div>
-                  <p className="text-sm leading-6 text-slate-600">بعد از اعلام قیمت خرید، سودی که اینجا تعیین می‌کنی روی آن اعمال می‌شود.</p>
+                  <p className="text-sm leading-6 text-slate-600">بعد از اعلام قیمت پایه، سودی که اینجا تعیین می‌کنی روی آن اعمال می‌شود.</p>
                 </>
               ) : (
                 <p className="text-sm leading-6 text-slate-600">برای ذخیره، درصد سود را در بازه مجاز وارد کن.</p>
@@ -616,10 +616,10 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
               {showPlainPricing ? 'انصراف' : 'بستن'}
             </button>
             {showPlainPricing && <button type="submit" disabled={!previewValid || isLocked} className={primaryAction}>
-              {applyToNiche ? 'بازبینی و تأیید' : 'ذخیره و اعمال در ویترین'}
+              {applyToNiche ? 'بازبینی و تأیید' : 'ذخیره و اعمال در فروشگاه'}
             </button>}
             {variantCount > 0 && <button type="submit" disabled={isLocked || variantSaving} className={primaryAction}>
-              {variantSaving ? 'در حال ذخیره…' : 'ذخیره تنظیمات تنوع‌ها'}
+              {variantSaving ? 'در حال ذخیره…' : 'ذخیره تنظیمات مدل‌ها'}
             </button>}
           </div>
         </form>
@@ -634,12 +634,12 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                 </p>
 
                 <div className="space-y-2 rounded-xl border border-brand-border bg-brand-bg p-3">
-                  <p className="font-bold text-[#261b41]">کالاهای این موضوع ({toPersianDigits(nicheProducts.length)} کالا)</p>
+                  <p className="font-bold text-slate-900">کالاهای این موضوع ({toPersianDigits(nicheProducts.length)} کالا)</p>
                   <ul className="max-h-36 divide-y divide-brand-border overflow-y-auto">
                     {nicheProducts.map((p) => (
                       <li key={p.id} className="flex flex-wrap justify-between gap-x-2 py-1.5 text-xs leading-5">
                         <span className="min-w-0 break-words">{p.title}</span>
-                        <span className="tabular-nums text-slate-600">قیمت خرید {formatPrice(resolveBaseCostR(p, platformSettings))} تومان</span>
+                        <span className="tabular-nums text-slate-600">قیمت پایه {formatPrice(resolveBaseCostR(p, platformSettings))} تومان</span>
                       </li>
                     ))}
                   </ul>

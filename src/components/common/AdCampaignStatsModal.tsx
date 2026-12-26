@@ -23,7 +23,7 @@ export const AdCampaignStatsModal: React.FC<Props> = ({ campaign, isOpen, onClos
       >
         <div className="flex items-center justify-between border-b border-slate-100 pb-2">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-brand-soft text-brand-deep flex items-center justify-center">
               <Activity className="w-4 h-4"  strokeWidth={1.5}/>
             </div>
             <div>
@@ -41,7 +41,7 @@ export const AdCampaignStatsModal: React.FC<Props> = ({ campaign, isOpen, onClos
           <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80 space-y-1">
             <div className="flex items-center gap-1 text-slate-400 text-[10px]">
               <Users className="w-3 h-3"  strokeWidth={1.5}/>
-              <span>نمایش (Impression):</span>
+              <span>تعداد نمایش:</span>
             </div>
             <strong className="text-sm font-black text-slate-800 font-mono">
               {toPersianDigits(campaign.views || 0)}
@@ -51,7 +51,7 @@ export const AdCampaignStatsModal: React.FC<Props> = ({ campaign, isOpen, onClos
           <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80 space-y-1">
             <div className="flex items-center gap-1 text-slate-400 text-[10px]">
               <MousePointer className="w-3 h-3 text-brand-deep"  strokeWidth={1.5}/>
-              <span>کلیک (Clicks):</span>
+              <span>تعداد کلیک:</span>
             </div>
             <strong className="text-sm font-black text-brand-deep font-mono">
               {toPersianDigits(campaign.clicks || 0)}
@@ -61,7 +61,7 @@ export const AdCampaignStatsModal: React.FC<Props> = ({ campaign, isOpen, onClos
           <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80 space-y-1">
             <div className="flex items-center gap-1 text-slate-400 text-[10px]">
               <TrendingUp className="w-3 h-3 text-emerald-600"  strokeWidth={1.5}/>
-              <span>نرخ تبدیل (CTR):</span>
+              <span>نرخ کلیک (کلیک نسبت به نمایش):</span>
             </div>
             <strong className="text-sm font-black text-emerald-600 font-mono">
               ٪{toPersianDigits(campaign.ctr || 0)}
@@ -70,26 +70,19 @@ export const AdCampaignStatsModal: React.FC<Props> = ({ campaign, isOpen, onClos
 
           <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80 space-y-1">
             <div className="flex items-center gap-1 text-slate-400 text-[10px]">
-              <DollarSign className="w-3 h-3 text-purple-600"  strokeWidth={1.5}/>
-              <span>هزینه هر کلیک (CPC):</span>
+              <DollarSign className="w-3 h-3 text-brand-deep"  strokeWidth={1.5}/>
+              <span>هزینهٔ هر کلیک:</span>
             </div>
-            <strong className="text-sm font-black text-purple-700 font-mono">
+            <strong className="text-sm font-black text-brand-deep font-mono">
               {campaign.cpc ? `${toPersianDigits(campaign.cpc)} ت` : 'نامشخص'}
             </strong>
           </div>
         </div>
 
-        {/* Anti-fraud & Quality Score */}
-        <div className="bg-emerald-50/60 border border-emerald-200 p-2.5 rounded-xl space-y-1 text-[11px] text-emerald-800">
-          <span className="font-bold block">پایش ضدتقلب (Anti-Fraud Guard):</span>
-          <p className="text-[10px] leading-relaxed">
-            ۱۰۰٪ کلیک‌های نامعتبر یا ناشی از ربات فیلتر شده و هزینه‌ای بابت کلیک‌های تکراری منظور نشده است.
-          </p>
-        </div>
 
         <button
           onClick={onClose}
-          className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow-xs"
+          className="w-full py-2 bg-brand hover:bg-brand-deep text-white font-bold text-xs rounded-xl shadow-xs"
         >
           بستن گزارش
         </button>

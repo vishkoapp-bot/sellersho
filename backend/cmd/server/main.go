@@ -116,6 +116,7 @@ func main() {
 }
 
 func registerSellerProfileRoutes(mux *http.ServeMux, jwt *auth.JWTService, store *repository.StoreRepository, db *sql.DB) {
+	registerSellerSetupSignalRoutes(mux, jwt, store)
 	mux.HandleFunc("/api/v1/public/store-trust", storeTrustHandler(db, "public"))
 	mux.HandleFunc("/api/v1/admin/store-trust", RequireRoles(jwt, "admin")(storeTrustHandler(db, "admin")))
 	mux.HandleFunc("/api/v1/seller/store-trust", RequireRoles(jwt, "seller")(storeTrustHandler(db, "seller")))

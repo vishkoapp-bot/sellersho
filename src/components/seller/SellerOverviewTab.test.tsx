@@ -9,7 +9,7 @@ test('overview uses wallet balance and pending profit and labels the report wind
   const text = await page.evaluate(() => document.body.textContent);
   assert.match(text ?? '', /موجودی قابل برداشت۵۲٬۸۰۰/);
   assert.match(text ?? '', /سود در راه۱۲٬۰۰۰.*مهلت مرجوعی/);
-  assert.match(text ?? '', /۳۱ روز اخیر۳ سفارش · ۴ کالا/);
+  assert.match(text ?? '', /۳۰ روز اخیر۳ سفارش · ۴ کالا/);
 }));
 
 test('overview displays an error when the balance read fails', () => withPage('&balanceFailure', async page => {

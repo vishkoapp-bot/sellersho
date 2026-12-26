@@ -19,6 +19,10 @@ import { SellerAnalyticsTab } from './SellerAnalyticsTab';
 import { SellerProfileProvider, useSellerProfile } from '../../context/SellerProfileContext';
 import { SellerAuthGuard } from './SellerAuthGuard';
 import { SellerCatalogTab } from './SellerCatalogTab';
+import { SellerGoalsTab } from './SellerGoalsTab';
+import { SellerAddProductFlow } from './SellerAddProductFlow';
+import { SellerMobileNav } from './SellerMobileNav';
+import { getSellerWorkCounts } from '../../services/panelWorkApi';
 import { SellerDiscountCampaignsTab } from './SellerDiscountCampaignsTab';
 import { SellerDiscountTab } from './SellerDiscountTab';
 import { SellerLinksTab } from './SellerLinksTab';
@@ -31,19 +35,18 @@ import { SellerReturnsTab } from './SellerReturnsTab';
 import { SellerSearchInsightTab } from './SellerSearchInsightTab';
 import { SellerCreateStoreDialog, SellerRenewContractDialog } from './SellerStoreDialogs';
 import { SellerStoreSetupTab } from './SellerStoreSetupTab';
-import { useSellerOnboardingDraft } from '../../context/SellerOnboardingContext';
-import { SellerStep3 } from '../SellerStep3';
 import { SellerSubscriptionTab, sellerStoreLimit, ProfileExpiry } from './SellerSubscriptionTab';
 import { SellerSupportTab } from './SellerSupportTab';
 import { SellerTemplateTab } from './SellerTemplateTab';
 import { SellerWalletTab } from './SellerWalletTab';
+import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 
 interface SellerDashboardViewProps {
   onBackToCustomerSite: () => void;
 }
 
 const readSectionSearch = () => typeof window === 'undefined' ? '' : window.location.search;
-const tabLabel = (tab: string) => sellerNavigation.flatMap(group => group.items).find(item => item.id === tab)?.label ?? 'پیشخوان';
+const tabLabel = (tab: string) => sellerNavigation.flatMap(group => group.items).find(item => item.id === tab)?.label ?? 'خانه';
 const sectionTitle = (tab: string, work?: SellerWorkFilter) => work === 'attention' ? 'کالاهای نیازمند رسیدگی'
   : work === 'follow-up' ? 'سفارش‌های نیازمند پیگیری' : tabLabel(tab);
 
@@ -80,8 +83,8 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
     toPersianDigits, sellerDashboardTab, setSellerDashboardTab, setActiveView,
   } = useStore();
   const { info, success } = useToast();
-  const onboarding = useSellerOnboardingDraft();
   const [unreadCount, setUnreadCount] = useState(0);
+  const [orderFollowUp, setOrderFollowUp] = useState<{ slug: string; count: number }>();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [showStoreForm, setShowStoreForm] = useState(false);
   const [sectionSearch, setSectionSearch] = useState(readSectionSearch);
@@ -98,6 +101,16 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
   }, [sellerSession?.token]);
 
   useEffect(() => {
+    if (isMockMode() || !currentStore.slug) return;
+    const controller = new AbortController();
+    const slug = currentStore.slug;
+    getSellerWorkCounts(slug, controller.signal)
+      .then(result => { if (!controller.signal.aborted) setOrderFollowUp({ slug, count: result.orderFollowUp }); })
+      .catch(() => { if (!controller.signal.aborted) setOrderFollowUp(undefined); });
+    return () => controller.abort();
+  }, [currentStore.slug, sellerDashboardTab]);
+
+  useEffect(() => {
     const restoreSearch = () => {
       const search = readSectionSearch();
       if (search === sectionSearch) return;
@@ -111,7 +124,8 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
   const activeTab = isSellerDashboardTab(sellerDashboardTab) ? sellerDashboardTab : 'overview';
   const params = new URLSearchParams(sectionSearch);
   const workFilter = readSellerWork(activeTab, params.get('work'));
-  const activeTitle = sectionTitle(activeTab, workFilter);
+  const addFlow = activeTab === 'catalog' && !workFilter && params.get('flow') === 'add';
+  const activeTitle = addFlow ? 'افزودن محصول' : sectionTitle(activeTab, workFilter);
   const requestedShopId = params.get('shop');
   const ownedStores = stores.filter(store => store.ownerType === 'dropshipper' &&
     (!isMockMode() || store.id === sellerSession?.storeId || store.ownerName === currentStore.ownerName))
@@ -132,10 +146,93 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
   }, [switchingShop, linkedShop, ownedStores.length, requestedShopId, currentStore.id, setCurrentStore]);
 
   const sectionHref = (tab: SellerDashboardTab, work?: SellerWorkFilter) => sellerSectionHref(tab, work, selectedShopId);
-  const navigate = (tab: string, work?: SellerWorkFilter, options?: { replace?: boolean; keepPosition?: boolean; store?: Store }) => {
+  // Unsaved add-flow draft guard: EVERY way out asks first instead of
+  // dropping work — bottom nav, sidebar, mobile menu, store switch,
+  // the flow's own close, the panel header back button, the workspace
+  // menu, «سایت اصلی», logout, and the browser back button (via a
+  // sentinel history entry pushed while the draft is dirty; refresh /
+  // tab close are covered by the flow's beforeunload handler).
+  const flowDirtyRef = useRef(false);
+  const [flowDirty, setFlowDirty] = useState(false);
+  const guardBypassRef = useRef(false);
+  const guardSentinelRef = useRef(false);
+  const suppressGuardPopRef = useRef(false);
+  const [pendingLeave, setPendingLeave] = useState<{ action: () => void; historyBack?: boolean } | null>(null);
+  const guardLeave = (action: () => void, options?: { historyBack?: boolean }) => {
+    if (addFlow && flowDirtyRef.current && !guardBypassRef.current) {
+      setPendingLeave({ action, historyBack: options?.historyBack });
+    } else action();
+  };
+  useEffect(() => {
+    if (addFlow && flowDirty && !guardSentinelRef.current) {
+      guardSentinelRef.current = true;
+      window.history.pushState(
+        { ...window.history.state, sellerFlowGuard: true }, '',
+        window.location.pathname + window.location.search + window.location.hash);
+    } else if (!flowDirty && guardSentinelRef.current) {
+      guardSentinelRef.current = false;
+      if (window.history.state?.sellerFlowGuard) {
+        suppressGuardPopRef.current = true;
+        window.history.back();
+      }
+    }
+  }, [addFlow, flowDirty]);
+  useEffect(() => {
+    const onPop = (event: PopStateEvent) => {
+      if (suppressGuardPopRef.current) { suppressGuardPopRef.current = false; return; }
+      if (!guardSentinelRef.current || !flowDirtyRef.current) return;
+      if ((event.state as { sellerFlowGuard?: boolean } | null)?.sellerFlowGuard) return;
+      // The browser back button popped the sentinel onto the flow
+      // entry: re-arm it and ask before actually leaving.
+      window.history.pushState(
+        { ...window.history.state, sellerFlowGuard: true }, '',
+        window.location.pathname + window.location.search + window.location.hash);
+      setPendingLeave({ action: () => undefined, historyBack: true });
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const confirmLeave = () => {
+    if (!pendingLeave) return;
+    const { action, historyBack } = pendingLeave;
+    setPendingLeave(null);
+    guardBypassRef.current = true;
+    try {
+      if (historyBack && guardSentinelRef.current && window.history.state?.sellerFlowGuard
+        && hasPreviousPanelLocation('seller')) {
+        // Skip the sentinel and the flow entry in one move, back to
+        // the panel section the seller entered the flow from.
+        guardSentinelRef.current = false;
+        window.history.go(-2);
+      } else if (historyBack) {
+        // Direct entry (flow=add as the first history entry): there is
+        // no panel entry behind the flow, so go(-2) would go nowhere
+        // and strand the seller in the draft. Close the flow in place
+        // instead — replace the sentinel entry with the default
+        // dashboard view and clear every piece of guard state first,
+        // so no effect tries to pop history afterwards.
+        guardSentinelRef.current = false;
+        suppressGuardPopRef.current = false;
+        flowDirtyRef.current = false;
+        doNavigate('overview', undefined, { replace: true });
+        if (window.history.state?.sellerFlowGuard) {
+          window.history.replaceState(
+            { ...window.history.state, sellerFlowGuard: undefined }, '',
+            window.location.pathname + window.location.search + window.location.hash);
+        }
+        setFlowDirty(false);
+      } else action();
+    } finally {
+      guardBypassRef.current = false;
+    }
+  };
+  const doNavigate = (tab: string, work?: SellerWorkFilter, options?: { replace?: boolean; keepPosition?: boolean; store?: Store; flow?: 'add' }) => {
     if (!isSellerDashboardTab(tab)) return;
-    if (tab === activeTab && work === workFilter && !unavailableShop && !options?.store) return;
-    const href = sellerSectionHref(tab, work, options?.store?.id ?? selectedShopId);
+    if (tab === activeTab && work === workFilter && !unavailableShop && !options?.store
+      && Boolean(options?.flow) === addFlow) return;
+    const baseHref = sellerSectionHref(tab, work, options?.store?.id ?? selectedShopId);
+    const href = options?.flow
+      ? `${baseHref}${baseHref.includes('?') ? '&' : '?'}flow=${options.flow}` : baseHref;
     if (href === window.location.pathname + window.location.search + window.location.hash) return;
     const state = { ...window.history.state, activeView: 'seller_dashboard', sellerTab: tab };
     if (options?.replace) window.history.replaceState(state, '', href);
@@ -147,6 +244,8 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
       window.scrollTo({ top: 0, behavior: 'instant' });
     });
   };
+  const navigate = (tab: string, work?: SellerWorkFilter, options?: { replace?: boolean; keepPosition?: boolean; store?: Store; flow?: 'add' }) =>
+    guardLeave(() => doNavigate(tab, work, options));
   const selectShop = (store: Store) => {
     if (store.id !== currentStore.id || unavailableShop) navigate(activeTab, workFilter, { store });
   };
@@ -218,7 +317,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
       }));
     }
     addStore(created);
-    navigate('catalog', undefined, { store: created });
+    doNavigate('catalog', undefined, { store: created, flow: 'add' });
     account.refresh();
     success(`فروشگاه «${created.name}» ساخته شد.`);
   }
@@ -233,18 +332,18 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
     success(`نسخهٔ ${toPersianDigits(version)} قرارداد تأیید و ثبت شد.`);
   }
 
-  const logout = () => {
+  const logout = () => guardLeave(() => {
     const slug = currentStore.slug;
     logoutSeller();
     info('از حساب فروشنده خارج شدی.');
     if (slug) setActiveView('seller_storefront', { storeSlug: slug });
     else setActiveView('customer');
-  };
+  });
 
-  const openManagement = () => {
+  const openManagement = () => guardLeave(() => {
     if (canCreateStore) setShowStoreForm(true);
     else navigate('subscription');
-  };
+  });
   const showStores = () => {
     navigate('overview');
     window.requestAnimationFrame(() => {
@@ -256,9 +355,9 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
   };
   const shopLink = storefrontHref && (
     <a href={storefrontHref} target="_blank" rel="noopener noreferrer"
-      aria-label="مشاهدهٔ ویترین عمومی در زبانهٔ جدید"
+      aria-label="مشاهدهٔ فروشگاه عمومی در زبانهٔ جدید"
       className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">
-      ویترین عمومی <ExternalLink aria-hidden="true" className="size-4" />
+      فروشگاه عمومی <ExternalLink aria-hidden="true" className="size-4" />
     </a>
   );
   const storePicker = ownedStores.length > 1
@@ -268,9 +367,23 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
     <>
       <PanelWorkspace id="seller" label="فروشنده" name={unavailableShop ? 'پنل دراپ‌شیپر' : currentStore.name || 'پنل دراپ‌شیپر'}
         title={activeTitle} current={activeTab} home="overview" groups={unavailableShop ? [] : sellerNavigation} href={sectionHref} onNavigate={navigate}
-        onBackToSite={onBackToCustomerSite} onLogout={logout} onOpenNotifications={() => setNotificationsOpen(true)}
+        onBackToSite={() => guardLeave(onBackToCustomerSite)} onLogout={logout} leaveGuard={guardLeave} onOpenNotifications={() => setNotificationsOpen(true)}
         unreadCount={unreadCount} formatCount={toPersianDigits} mainRef={mainRef} sidebarActions={shopLink}
-        headerActions={storePicker} mobileContext={storePicker} backDescription={backDescription} mobileActions={shopLink}
+        headerActions={storePicker} mobileContext={storePicker} backDescription={backDescription}
+        menuHeading="بیشتر"
+        bottomNav={unavailableShop ? undefined : openMore => (
+          <SellerMobileNav current={activeTab} href={tab => sectionHref(tab)}
+            onNavigate={tab => navigate(tab)} onOpenMore={openMore}
+            orderFollowUp={orderFollowUp?.slug === currentStore.slug ? orderFollowUp.count : undefined} formatCount={toPersianDigits} />
+        )}
+        mobileActions={<div className="space-y-1">
+          {shopLink}
+          <button type="button" onClick={openManagement}
+            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">
+            {canCreateStore ? 'ساخت فروشگاه جدید' : 'دیدن ظرفیت حساب'}
+            {canCreateStore && <Plus aria-hidden="true" className="size-4" />}
+          </button>
+        </div>}
         modal={!unavailableShop && !switchingShop && needsContract ? <SellerRenewContractDialog key={currentStore.id} contract={contract} onRetry={refreshContract} onAccept={acceptContract} onExit={logout} />
           : showStoreForm ? <SellerCreateStoreDialog maxStores={maxStores} contract={contract} onRetry={refreshContract} onCreate={createStore} onClose={() => setShowStoreForm(false)} />
           : null}>
@@ -279,14 +392,14 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
           <p className="text-sm leading-7 text-slate-700">پیوند ممکن است قدیمی باشد یا فروشگاه به حساب دیگری تعلق داشته باشد.</p>
           <button type="button" onClick={() => navigate('overview', undefined, { replace: true })}
             className="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white focus-visible:outline-2 focus-visible:outline-brand">
-            پیشخوان فروشگاه «{currentStore.name}»
+            خانه فروشگاه «{currentStore.name}»
           </button>
         </section> : !switchingShop && <ErrorBoundary key={`${currentStore.id}:${activeTab}`} title={activeTitle} onReset={() => navigate('overview')}>
           {account.profile && activeTab !== 'subscription' && <ProfileExpiry profile={account.profile} onRenew={() => navigate('subscription')} />}
           {activeTab === 'overview' && <>
             <SellerOverviewTab onNavigateTab={navigate} sectionHref={sectionHref} storefrontHref={storefrontHref} />
             <details ref={storeManagement} className="group mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-1 sm:px-5">
-              <summary className="flex min-h-11 scroll-mt-24 cursor-pointer list-none items-center gap-2 rounded-lg text-sm font-bold text-slate-900 focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
+              <summary className="flex min-h-11 scroll-mt-24 cursor-pointer list-none items-center gap-2 rounded-xl text-sm font-bold text-slate-900 focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
                 <StoreIcon aria-hidden="true" className="size-4 shrink-0 text-brand-deep" />
                 <span className="flex-1">فروشگاه‌های من</span>
                 <span className="text-xs font-normal text-slate-600">{toPersianDigits(ownedStores.length)} از {toPersianDigits(maxStores)}</span>
@@ -301,13 +414,16 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
               </div>
             </details>
           </>}
+          {activeTab === 'goals' && <SellerGoalsTab onNavigateTab={navigate} sectionHref={sectionHref} />}
           {activeTab === 'store-setup' && <SellerStoreSetupTab onSubscription={() => navigate('subscription')} />}
-          {activeTab === 'catalog' && !workFilter && onboarding?.newStoreId === currentStore.id && !currentStore.activeProductIds?.length &&
-            <SellerStep3 createdStore={currentStore} onDismiss={() => onboarding?.setNewStoreId(null)} />}
-          {activeTab === 'catalog' && <SellerCatalogTab onSubscription={() => navigate('subscription')} attentionOnly={workFilter === 'attention'}
+          {addFlow && <SellerAddProductFlow key={currentStore.id} storefrontHref={storefrontHref}
+            onDirtyChange={dirty => { flowDirtyRef.current = dirty; setFlowDirty(dirty); }}
+            onCapacity={() => navigate('subscription')}
+            onExit={() => navigate('catalog')} onDone={() => doNavigate('overview')} />}
+          {activeTab === 'catalog' && !addFlow && <SellerCatalogTab onSubscription={() => navigate('subscription')} attentionOnly={workFilter === 'attention'}
             onExitAttention={() => navigate('catalog', undefined, { replace: true })}
             onShowAttention={() => navigate('catalog', 'attention')}
-            onOpenPricing={() => navigate('pricing')} storefrontHref={storefrontHref} />}
+            onOpenPricing={() => navigate('pricing')} onAddFlow={() => navigate('catalog', undefined, { flow: 'add' })} storefrontHref={storefrontHref} />}
           {activeTab === 'pricing' && <SellerPricingTab onOpenCatalog={() => navigate('catalog')} />}
           {activeTab === 'orders' && <SellerOrdersTab followUpOnly={workFilter === 'follow-up'}
             onFollowUpChange={enabled => navigate('orders', enabled ? 'follow-up' : undefined, { replace: true, keepPosition: true })}
@@ -327,6 +443,25 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
           {activeTab === 'discount-codes' && <SellerDiscountTab />}
         </ErrorBoundary>}
       </PanelWorkspace>
+      {pendingLeave && (
+        <SupplierDialog titleId="seller-flow-leave-title" onDismiss={() => setPendingLeave(null)}>
+          <div className="space-y-3 p-4 text-sm leading-7">
+            <SupplierDialogHeading id="seller-flow-leave-title" title="تغییرات ذخیره نشده‌اند"
+              onClose={() => setPendingLeave(null)} />
+            <p>در فلو افزودن محصول تغییرهایی داده‌ای که هنوز ذخیره نشده‌اند. اگر بروی، دور انداخته می‌شوند.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" autoFocus onClick={() => setPendingLeave(null)}
+                className="inline-flex min-h-11 items-center rounded-xl bg-brand px-4 font-bold text-white hover:bg-brand-deep focus-visible:outline-2 focus-visible:outline-brand">
+                می‌مانم و ذخیره می‌کنم
+              </button>
+              <button type="button" onClick={confirmLeave}
+                className="inline-flex min-h-11 items-center rounded-xl border border-rose-200 bg-white px-4 font-bold text-rose-800 focus-visible:outline-2 focus-visible:outline-brand">
+                دور بینداز و برو
+              </button>
+            </div>
+          </div>
+        </SupplierDialog>
+      )}
       <RoleNotificationDrawer isOpen={notificationsOpen} onClose={() => setNotificationsOpen(false)} title="اعلان‌های فروشگاه"
         emptyTitle="اعلان جدیدی نیست." emptyHint="سفارش تازه، تسویه و تغییرهای مالی فروشگاه اینجا نمایش داده می‌شوند."
         accent="brand" api={sellerNotificationsApi} onUnreadCountChange={setUnreadCount} panelDialogId="seller-notifications-title" />

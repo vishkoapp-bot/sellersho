@@ -650,6 +650,10 @@ window.fetch = async (input, init) => {
     Object.assign(fixture, { publishedAppearance: payload });
     return Response.json({ success: true, published: true, storeId: seller.id, templateId: payload.templateId });
   }
+  if (url.includes('/setup-signals')) {
+    // Established fixture seller: link already shared and orders exist.
+    return Response.json({ linkShared: true, hasOrders: true });
+  }
   if (url === '/api/v1/seller/profile') {
     const full = routeParams.has('full-plan');
     const bulk = drp3132 === 'bulk';

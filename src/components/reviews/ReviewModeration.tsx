@@ -5,6 +5,7 @@ import { isContentTextValid } from '../../services/contentPolicy';
 import { reviewApi, type ReviewDecision, type ReviewFilter, type ReviewQueue, type ReviewQueueItem, type ReviewScope } from '../../services/reviewApi';
 import { toPersianDigits } from '../../utils/formatters';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
+import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { ReviewDate, ReviewStars, ReviewStatusBadge, VerifiedBuyerBadge, reviewStatusLabels } from './ReviewDetails';
 
 type Action = ReviewDecision | 'blocked' | 'unblocked';
@@ -205,20 +206,14 @@ function ModerationPanel({ role, storeId }: ReviewScope) {
 
   return (
     <section dir="rtl" aria-label="نظرات مشتریان" className="min-w-0 space-y-4 text-start">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="max-w-2xl space-y-1">
-          <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-            <MessageSquareText className="size-5 text-brand-deep" aria-hidden="true" /> نظرات مشتریان
-          </h2>
-          <p className="text-sm leading-7 text-slate-600">
-            {admin ? 'نظرهای فروشگاه‌ها را مرور کنید و به گزارش‌های مشتریان رسیدگی کنید. تأیید فروشنده برای انتشار کافی است.'
-              : 'فقط خریدارانی که تحویل سفارش را تأیید کرده‌اند می‌توانند نظر بدهند. با تأیید شما، نظر در فروشگاه و صفحهٔ همان کالا منتشر می‌شود.'}
-          </p>
-        </div>
-        <button type="button" className={button} disabled={busy} onClick={() => { setNotice(''); reload(); }}>
+      <SupplierSectionHeading title="نظرات مشتریان" icon={<MessageSquareText />}
+        description={admin ? 'نظرهای فروشگاه‌ها را مرور کنید و به گزارش‌های مشتریان رسیدگی کنید.'
+          : 'نظر خریداران فروشگاهت را بررسی و منتشر کن.'}
+        help={admin ? 'تأیید فروشنده برای انتشار نظر کافی است؛ گزارش‌های مشتریان را هم از همین صف رسیدگی می‌کنید.'
+          : 'فقط خریدارانی که تحویل سفارش را تأیید کرده‌اند می‌توانند نظر بدهند. با تأیید تو، نظر در فروشگاه و صفحهٔ همان کالا منتشر می‌شود. نظر نامناسب را می‌توانی رد یا پنهان کنی.'}
+        action={<button type="button" className={button} disabled={busy} onClick={() => { setNotice(''); reload(); }}>
           <RefreshCw className="size-4" aria-hidden="true" /> به‌روزرسانی
-        </button>
-      </div>
+        </button>} />
       <div role="group" aria-label="فیلتر نظرات" className="flex flex-wrap gap-2">
         {(admin ? adminFilters : sellerFilters).map(status => (
           <button key={status} type="button" disabled={busy} aria-pressed={status === filter} onClick={() => changePage(0, status)}

@@ -102,7 +102,7 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
             type="button"
             onClick={() => setDevice('mobile')}
             aria-pressed={device === 'mobile'}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold ${
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold ${
               device === 'mobile' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
             }`}
           >
@@ -113,7 +113,7 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
             type="button"
             onClick={() => setDevice('desktop')}
             aria-pressed={device === 'desktop'}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold ${
+            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold ${
               device === 'desktop' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
             }`}
           >
@@ -132,7 +132,7 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
         >
           {mobile && <div className="mx-auto mb-2 h-1.5 w-14 rounded-full bg-slate-600" aria-hidden="true" />}
           <iframe
-            title="پیش‌نمایش ویترین فروشگاه"
+            title="پیش‌نمایش فروشگاه فروشگاه"
             srcDoc={PREVIEW_DOCUMENT}
             sandbox="allow-same-origin allow-forms"
             onLoad={event => setFrameDocument(event.currentTarget.contentDocument)}

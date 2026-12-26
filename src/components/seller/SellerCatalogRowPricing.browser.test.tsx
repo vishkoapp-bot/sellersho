@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { batch8Browser, clickText, fillInput, waitText } from '../../../scripts/fixtures/catalog/batch8-browser';
 
 const visit = batch8Browser();
-const selector = 'input[aria-label="درصد سود تنوع تنوع نمونه"]';
+const selector = 'input[aria-label="درصد سود مدل تنوع نمونه"]';
 const rowTitle = 'کالای تنوع‌دار DRP-33';
 const plainTitle = 'کالای ساده DRP-33';
 
@@ -74,17 +74,17 @@ test('explicit variant override displays 15% and saving or clearing it refreshes
     await page.waitForFunction(query => document.querySelector<HTMLInputElement>(query)?.value === '15', {}, selector);
     await fillInput(page, selector, '20');
     await page.keyboard.press('Enter');
-    await waitText(page, 'تنظیمات تنوع‌ها ذخیره شد.');
+    await waitText(page, 'تنظیمات مدل‌ها ذخیره شد.');
     await clickText(page, 'بستن');
     await waitRow(page, '۲۰٪');
 
     await openModal(page);
     await page.waitForFunction(query => document.querySelector<HTMLInputElement>(query)?.value === '20', {}, selector);
     await fillInput(page, selector, '');
-    await clickText(page, 'ذخیره تنظیمات تنوع‌ها');
+    await clickText(page, 'ذخیره تنظیمات مدل‌ها');
     await page.waitForFunction(() => (window as any).batch8Fixture.variantOverrideClears === 1);
     await page.waitForFunction(() => [...document.querySelectorAll('button')]
-      .some(button => button.textContent?.trim() === 'ذخیره تنظیمات تنوع‌ها' && !button.disabled));
+      .some(button => button.textContent?.trim() === 'ذخیره تنظیمات مدل‌ها' && !button.disabled));
     await clickText(page, 'بستن');
     await waitRow(page, '۳۵٪');
   }));
@@ -111,8 +111,8 @@ test('variant margin above the global max saves within the product ceiling', () 
     await waitRow(page, '۴۰٪');
     await openModal(page);
     await fillInput(page, selector, '38');
-    await clickText(page, 'ذخیره تنظیمات تنوع‌ها');
-    await waitText(page, 'تنظیمات تنوع‌ها ذخیره شد.');
+    await clickText(page, 'ذخیره تنظیمات مدل‌ها');
+    await waitText(page, 'تنظیمات مدل‌ها ذخیره شد.');
     await clickText(page, 'بستن');
     await waitRow(page, '۳۸٪');
   }));
@@ -149,7 +149,7 @@ test('a variable product with all variants hidden never shows its parent margin 
 
 test('seller variant workspace previews native Excel edits and updates the price on mobile', () =>
   visit('/?panel=seller&tab=catalog&seller&drp33=workspace', 390, async page => {
-    await clickText(page, 'تنوع‌های فروشگاه نمونه');
+    await clickText(page, 'مدل‌های فروشگاه نمونه');
     await waitText(page, 'پنهان در فروشگاه');
     await clickText(page, 'ورود از Excel یا CSV');
     const workbook = await readFile(new URL('../../../scripts/fixtures/catalog/variant-bulk-upload.xlsx', import.meta.url));
@@ -159,7 +159,7 @@ test('seller variant workspace previews native Excel edits and updates the price
       (input as HTMLInputElement).files = data.files;
       input.dispatchEvent(new Event('change', { bubbles: true }));
     }, Array.from(workbook));
-    await waitText(page, 'تنوع در این پنل پیدا نشد.');
+    await waitText(page, 'مدل در این پنل پیدا نشد.');
     await clickText(page, 'ثبت ۱ سطر');
     await waitText(page, 'درصد سود ثبت شد.');
     await waitText(page, '۱۱۵٬۰۰۰ تومان');

@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-// TestRouteTableNoConflicts guards the FULL route table registered in
-// main(). Handler-level suites boot only their own handler subsets, so a
-// Go 1.22+ ServeMux pattern conflict in main() is invisible to them — and
-// it is fatal: ServeMux panics at registration time when a new pattern
+// TestRouteTableNoConflicts guards the FULL route table registered at
+// boot. Handler-level suites boot only their own handler subsets, so a
+// Go 1.22+ ServeMux pattern conflict is invisible to them — and it is
+// fatal: ServeMux panics at registration time when a new pattern
 // overlaps an already-registered one and neither is more specific. That
 // exact failure shipped once: the gap-11 route
 // "/api/v1/admin/products/{productId}/price-exception" conflicted with the
@@ -19,44 +19,75 @@ import (
 // crash-looped on boot (both patterns match
 // "/api/v1/admin/products/approve/price-exception").
 //
-// The test parses the pattern literals out of main.go (every mux.Handle /
-// mux.HandleFunc call in this codebase takes a string literal as its first
-// argument; the count assertion below fails loudly if that ever stops
-// being true) and registers them, in source order, into a fresh ServeMux
-// with panic recovery per pattern so one run reports EVERY conflict, not
-// just the first.
+// Registration is NOT confined to main.go: helper registrars in sibling
+// files of this package (partner_campaign.go, partner_growth.go,
+// seller_setup_signals.go, …) register on the same mux, so scanning only
+// main.go left those patterns outside the gate. The test therefore parses
+// the pattern literals out of EVERY non-test .go file in this package
+// (every mux.Handle / mux.HandleFunc call in this codebase takes a string
+// literal as its first argument; the per-file count assertion below fails
+// loudly if that ever stops being true) and registers them all into one
+// fresh ServeMux with panic recovery per pattern so one run reports EVERY
+// conflict, not just the first. Files are scanned in directory order, not
+// boot order — a conflicting pair panics whichever of the two registers
+// second, so order does not affect what this gate catches.
 func TestRouteTableNoConflicts(t *testing.T) {
-	src, err := os.ReadFile("main.go")
-	if err != nil {
-		t.Fatalf("read main.go: %v", err)
-	}
-
 	callRe := regexp.MustCompile(`mux\.Handle(?:Func)?\(`)
 	litRe := regexp.MustCompile(`mux\.Handle(?:Func)?\(\s*"([^"]+)"`)
 
-	calls := callRe.FindAllIndex(src, -1)
-	matches := litRe.FindAllSubmatch(src, -1)
-	if len(calls) != len(matches) {
-		t.Fatalf("route extraction drift: main.go has %d mux.Handle* calls but only %d take a string-literal pattern; extend this extractor before trusting it", len(calls), len(matches))
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatalf("read package dir: %v", err)
 	}
-	if len(matches) < 200 {
-		t.Fatalf("route extraction sanity: only %d patterns found; the real table has 270+, so extraction is broken", len(matches))
+	type routePattern struct{ file, pattern string }
+	var routes []routePattern
+	filesWithRoutes := make(map[string]bool)
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		calls := callRe.FindAllIndex(src, -1)
+		matches := litRe.FindAllSubmatch(src, -1)
+		if len(calls) != len(matches) {
+			t.Fatalf("route extraction drift: %s has %d mux.Handle* calls but only %d take a string-literal pattern; extend this extractor before trusting it", name, len(calls), len(matches))
+		}
+		if len(matches) > 0 {
+			filesWithRoutes[name] = true
+		}
+		for _, m := range matches {
+			routes = append(routes, routePattern{file: name, pattern: string(m[1])})
+		}
+	}
+	// The gate is blind if a known registrar file drops out of the scan
+	// (renamed, moved, patterns made non-literal) — fail loudly instead.
+	for _, want := range []string{"main.go", "seller_setup_signals.go"} {
+		if !filesWithRoutes[want] {
+			t.Fatalf("route extraction sanity: no patterns extracted from %s; that file registers routes at boot, so the scan is broken", want)
+		}
+	}
+	if len(routes) < 300 {
+		t.Fatalf("route extraction sanity: only %d patterns found; the real table has 350+, so extraction is broken", len(routes))
 	}
 
 	mux := http.NewServeMux()
 	noop := func(w http.ResponseWriter, r *http.Request) {}
-	seen := make(map[string]bool, len(matches))
-	for _, m := range matches {
-		pattern := string(m[1])
+	seen := make(map[string]bool, len(routes))
+	for _, route := range routes {
+		pattern := route.pattern
 		if seen[pattern] {
-			t.Errorf("duplicate route pattern %q registered in main.go", pattern)
+			t.Errorf("duplicate route pattern %q registered in %s", pattern, route.file)
 			continue
 		}
 		seen[pattern] = true
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
-					t.Errorf("route pattern %q conflicts with an earlier registration: %v", pattern, r)
+					t.Errorf("route pattern %q (in %s) conflicts with an earlier registration: %v", pattern, route.file, r)
 				}
 			}()
 			mux.HandleFunc(pattern, noop)
@@ -68,6 +99,9 @@ func TestRouteTableNoConflicts(t *testing.T) {
 		"/api/v1/public/store-trust", "/api/v1/admin/store-trust", "/api/v1/seller/store-trust",
 		"/api/v1/store-reviews", "/api/v1/customer/reviews/{id}/report", "/api/v1/admin/review-blocks",
 		"/api/v1/seller/reviews", "/api/v1/seller/reviews/{id}",
+		// Registered in seller_setup_signals.go, not main.go — pinned here
+		// so the multi-file scan above cannot silently lose them.
+		"/api/v1/seller/stores/{slug}/setup-signals", "/api/v1/seller/stores/{slug}/link-shared",
 	} {
 		if !seen[path] {
 			t.Errorf("seller route absent from the release contract: %s", path)

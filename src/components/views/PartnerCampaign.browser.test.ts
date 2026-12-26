@@ -184,47 +184,27 @@ test('mobile seller can open a shop, pick a first item without searching and sav
     await checkLayout(page, 'seller-contract');
     await page.click('[role="dialog"] input[type="checkbox"]');
     await clickText(page, 'امضای دیجیتال و افتتاح فروشگاه');
-    await page.waitForSelector('#seller-picker-list', { visible: true });
+    // One add path: the catalog shows the campaign choice on the flow
+    // card; there is no browse picker to pick from any more.
+    await page.waitForSelector('[data-campaign-choice="drp32-speaker"]', { visible: true });
     assert.equal(await page.$('[aria-labelledby="seller-onboarding-title"]'), null);
-    await waitText(page, 'اولین کالاهایت را انتخاب و ذخیره کن.');
+    assert.equal(await page.$('#seller-picker-list'), null);
+    await waitText(page, 'انتخابت در صفحهٔ همکاری: اسپیکر بلوتوثی تست');
     await checkLayout(page, 'seller-created');
-    await page.evaluate(() => {
-      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
-        async writeText(value: string) { (window as any).copiedAddress = value; },
-      } });
-    });
-    await page.click('[aria-label="کپی نشانی فروشگاه"]');
-    await waitText(page, 'نشانی فروشگاه کپی شد');
-    assert.equal(new URL(await page.evaluate(() => (window as any).copiedAddress)).pathname, '/store/batch-eight-store');
-    const add = '[aria-label="افزودن اسپیکر بلوتوثی تست به فروشگاه"]';
-    await page.waitForSelector(add, { visible: true });
-    await page.waitForSelector('[data-campaign-choice="drp32-speaker"]',{visible:true});
-    assert.equal(await page.$('[aria-label="برداشتن اسپیکر بلوتوثی تست از پیش‌نویس"]'),null);
-    assert.match(await page.$eval('#seller-picker-list button', button => button.getAttribute('aria-label')!), /اسپیکر/);
-    const stockFilter = '#seller-picker-list input[type="checkbox"]';
-    const outOfStock = '[aria-label="افزودن ساعت مچی تست به فروشگاه"]';
-    assert.equal(await page.$eval(stockFilter, input => (input as HTMLInputElement).checked), true);
-    assert.equal(await page.$(outOfStock), null);
-    await checkLayout(page, 'seller-picker');
-    await page.click(stockFilter);
-    await page.waitForSelector(outOfStock, { visible: true });
-    assert.ok(await page.$eval(outOfStock, el => el.parentElement?.innerText.includes('ناموجود')));
-    assert.equal(await page.$eval(add, el => el.parentElement?.innerText.includes('ناموجود')), false);
-    await page.$eval('#seller-picker-list', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await checkLayout(page, 'seller-unfiltered');
-    await fillInput(page, 'input[aria-label="جستجوی همه کالاهای پلتفرم"]', 'ساعت');
-    await page.click(stockFilter);
-    await waitText(page, 'برای این جست‌وجو کالای موجودی پیدا نشد.');
-    await clickText(page, 'نمایش همهٔ کالاها', '#seller-picker-list button');
-    await page.waitForSelector(outOfStock, { visible: true });
-    await page.click(stockFilter);
-    await fillInput(page, 'input[aria-label="جستجوی کالاهای موجود پلتفرم"]', '');
-    await page.waitForSelector(add, { visible: true });
-    await page.click(add);
-    await clickText(page, 'تأیید و ذخیره');
-    await waitText(page, 'کالای موجود ذخیره شد.');
-    await page.waitForFunction(() => document.activeElement?.textContent?.startsWith('کالای موجود ذخیره شد.'));
-    assert.equal(await page.$eval('#seller-picker-list', list => (list as HTMLElement).hidden), true);
+    // Store-link sharing lives in the goal flow/home card now, not a Step-3 screen.
+    await clickText(page, 'افزودن محصول', 'main button');
+    await page.waitForSelector('input[aria-label="جست‌وجو در کالاهای آمادهٔ فروش"]', { visible: true });
+    const speakerSwitch = 'button[role="switch"][aria-label="انتخاب اسپیکر بلوتوثی تست برای فروشگاه"]';
+    await page.waitForSelector(speakerSwitch, { visible: true });
+    assert.equal(await page.$eval(speakerSwitch, button => button.getAttribute('aria-checked')), 'false');
+    assert.equal(await page.$('button[role="switch"][aria-label="انتخاب ساعت مچی تست برای فروشگاه"]'), null,
+      'the out-of-stock candidate is not offered by the only add path');
+    await checkLayout(page, 'seller-add-flow');
+    await page.$eval(speakerSwitch, button => (button as HTMLButtonElement).click());
+    await page.waitForFunction(selector =>
+      document.querySelector(selector)?.getAttribute('aria-checked') === 'true', {}, speakerSwitch);
+    await clickText(page, 'افزودن ۱ کالا به فروشگاهم');
+    await waitText(page, 'تمام شد؛ تغییرها ذخیره شدند');
     assert.deepEqual(await page.evaluate(() => {
       const fixture = (window as any).batch8Fixture;
       return [fixture.verifications, fixture.registrations, fixture.productsPuts.map((row: { productIds: string[] }) => row.productIds)];
@@ -359,9 +339,12 @@ test('returning seller opens the dashboard from the ad without creating another 
     await page.waitForSelector('[data-panel-workspace="seller"]');
     assert.equal(await page.evaluate(() => (window as any).batch8Fixture.registrations), 0);
     assert.equal(await page.$('#seller-details'), null);
-    await waitText(page, 'فعلاً کاری در صف نیست.');
+    // Goal-based home: established fixture seller lands on the active home.
+    await waitText(page, 'فروشگاهت فعال است');
     await checkLayout(page, 'seller-overview');
-    await page.click(menu);
+    // Goal-based mobile navigation: the seller panel opens its grouped
+    // sections from the fixed bottom bar's «بیشتر» button, not a hamburger.
+    await page.click('nav[aria-label="ناوبری اصلی فروشنده"] button[aria-label="بیشتر"]');
     await fillInput(page, search, 'فاکتور');
     await page.keyboard.press('Enter');
     await page.waitForSelector(search, { hidden: true });

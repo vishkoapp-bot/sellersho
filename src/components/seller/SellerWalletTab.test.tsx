@@ -42,7 +42,7 @@ test('wallet opens pending orders by keyboard and restores focus when Escape clo
 
 test('wallet hides the withdrawal form at 52,800 without a POST or native validation', () => withPage('', async page => {
   await page.waitForFunction(copy => document.body.textContent?.includes(copy), {}, unavailable);
-  assert.match(await page.$eval('body', el => el.textContent ?? ''), /موجودی قابل برداشت شما ۵۲٬۸۰۰ تومان است\. حداقل مبلغ برداشت زودهنگام ۱٬۰۰۰٬۰۰۰ تومان است؛ برداشت زودهنگام فعلاً ممکن نیست\./);
+  assert.match(await page.$eval('body', el => el.textContent ?? ''), /موجودی قابل برداشتت ۵۲٬۸۰۰ تومان است\. حداقل مبلغ برداشت زودهنگام ۱٬۰۰۰٬۰۰۰ تومان است؛ برداشت زودهنگام فعلاً ممکن نیست\./);
   await page.evaluate(() => document.querySelector<HTMLButtonElement>('form button[type="submit"]')?.click());
   await page.keyboard.press('Enter');
   assert.equal(await page.$('form'), null);
@@ -56,7 +56,7 @@ test('wallet hides the withdrawal form at 52,800 without a POST or native valida
 for (const [balance, digits] of [[0, '۰'], [999999, '۹۹۹٬۹۹۹']] as const) {
   test(`wallet hides the withdrawal form at ${balance}`, () => withPage(`&balance=${balance}`, async page => {
     await page.waitForFunction(copy => document.body.textContent?.includes(copy), {}, unavailable);
-    assert.ok((await page.$eval('body', el => el.textContent))?.includes(`موجودی قابل برداشت شما ${digits} تومان است.`));
+    assert.ok((await page.$eval('body', el => el.textContent))?.includes(`موجودی قابل برداشتت ${digits} تومان است.`));
     assert.equal(await page.$(amountInput), null);
   }));
 }
@@ -217,4 +217,14 @@ test('wallet reports a confirmed transfer on its linked early withdrawal', () =>
   const history = await page.$eval('section[aria-labelledby="seller-early-withdrawals"] li', item => item.textContent ?? '');
   assert.match(history, /۱٬۲۳۴٬۵۶۷/);
   assert.doesNotMatch(history, /در انتظار واریز/);
+}));
+
+test('wallet labels a negative balance as debt, never as withdrawable money', () => withPage('&balance=-5000', async page => {
+  await page.waitForFunction(() => document.body.textContent?.includes('موجودی کیف پولت منفی است'));
+  const text = await page.$eval('body', el => el.textContent ?? '');
+  assert.doesNotMatch(text, /پولی که همین حالا می‌توانی برداشت کنی/);
+  assert.doesNotMatch(text, /موجودی قابل برداشتت/);
+  assert.match(text, /فعلاً برداشت ممکن نیست/);
+  assert.ok(await page.$('button[aria-label="توضیح: موجودی منفی یعنی چه؟"]'), 'long negative-balance explanation sits behind the ? icon');
+  assert.equal(await page.$(amountInput), null);
 }));

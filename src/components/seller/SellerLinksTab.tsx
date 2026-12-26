@@ -8,6 +8,7 @@ import { Link2, QrCode, Copy, Check, Share2 } from 'lucide-react';
 import { SellerCampaign, storeApi } from '../../services/storeApi';
 import { isMockMode } from '../../services/apiClient';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { recordStoreLinkShared, trackingDisabled } from '../../services/storeLinkShare';
 
 // ---------------------------------------------------------------------------
 // Minimal QR encoder (byte mode, error-correction level M), self-contained:
@@ -306,7 +307,12 @@ export const SellerLinksTab: React.FC = () => {
     try {
       await navigator.clipboard.writeText(mainStoreLink);
       setCopiedUrl(mainStoreLink);
-      success('لینک فروشگاهت کپی شد؛ هر جا خواستی بفرستش.');
+      const recorded = slug ? await recordStoreLinkShared(slug) : false;
+      success(recorded
+        ? 'لینک فروشگاهت کپی شد؛ هر جا خواستی بفرستش.'
+        : trackingDisabled()
+          ? 'لینک فروشگاهت کپی شد؛ به‌خاطر تنظیم حریم خصوصی مرورگرت، اشتراک در نقشهٔ راه ثبت نشد.'
+          : 'لینک فروشگاهت کپی شد؛ ثبت اشتراک در نقشهٔ راه انجام نشد.');
       setTimeout(() => setCopiedUrl(url => url === mainStoreLink ? '' : url), 2000);
     } catch {
       error('کپی لینک انجام نشد. می‌توانی آن را از کادر لینک برداری.');
@@ -348,16 +354,23 @@ export const SellerLinksTab: React.FC = () => {
     document.body.appendChild(link);
     link.click();
     link.remove();
-    success(`تصویر QR فروشگاه «${currentStore.name}» دانلود شد.`);
+    void (async () => {
+      const recorded = slug ? await recordStoreLinkShared(slug) : false;
+      success(recorded
+        ? `تصویر QR فروشگاه «${currentStore.name}» دانلود شد.`
+        : trackingDisabled()
+          ? `تصویر QR فروشگاه «${currentStore.name}» دانلود شد؛ به‌خاطر تنظیم حریم خصوصی مرورگرت، اشتراک در نقشهٔ راه ثبت نشد.`
+          : `تصویر QR فروشگاه «${currentStore.name}» دانلود شد؛ ثبت اشتراک در نقشهٔ راه انجام نشد.`);
+    })();
   };
 
   return (
     <div className="space-y-4 pb-6">
-      <SupplierSectionHeading title="لینک و کد QR" description="لینک فروشگاه را برای مشتری بفرست یا کد QR را برای چاپ دانلود کن." icon={<Link2 />} />
+      <SupplierSectionHeading title="لینک و کد QR" description="لینک فروشگاه را برای مشتری بفرست یا کد QR را برای چاپ دانلود کن." icon={<Link2 />} help="لینک فروشگاهت را برای مشتری بفرست یا کد QR را چاپ کن. مشتری فقط فروشگاه تو را می‌بیند و فروشگاه‌های دیگر به او نشان داده نمی‌شود." />
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,0.65fr)]">
-        <section className="min-w-0 space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-          <h3 className="text-base font-extrabold text-[#261b41]">لینک فروشگاهت</h3>
+        <section className="min-w-0 space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+          <h3 className="text-base font-extrabold text-slate-900">لینک فروشگاهت</h3>
 
           <div>
             <label htmlFor="seller-link-channel" className="mb-1 block text-sm font-bold text-slate-700">این لینک را کجا می‌گذاری؟</label>
@@ -380,12 +393,12 @@ export const SellerLinksTab: React.FC = () => {
               aria-label="لینک اشتراک‌گذاری فروشگاه"
               readOnly
               value={mainStoreLink}
-              className="min-w-0 flex-1 rounded-lg bg-transparent px-1 py-2 font-mono text-xs text-slate-700 focus-visible:ring-2 focus-visible:ring-brand"
+              className="min-w-0 flex-1 rounded-xl bg-transparent px-1 py-2 font-mono text-xs text-slate-700 focus-visible:ring-2 focus-visible:ring-brand"
             />
             <button
               type="button"
               onClick={copyToClipboard}
-              className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg bg-brand-deep px-3 text-xs font-bold text-white focus-visible:ring-2 focus-visible:ring-brand"
+              className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl bg-brand-deep px-3 text-xs font-bold text-white focus-visible:ring-2 focus-visible:ring-brand"
             >
               {copiedLink ? <Check className="w-4 h-4" strokeWidth={1.5} /> : <Copy className="w-4 h-4" strokeWidth={1.5} />}
               <span>{copiedLink ? 'کپی شد' : 'کپی'}</span>
@@ -395,10 +408,10 @@ export const SellerLinksTab: React.FC = () => {
         </section>
 
         {/* 2. QR Code */}
-        <section className="min-w-0 space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 text-center shadow-sm sm:p-5">
+        <section className="min-w-0 space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-sm sm:p-5">
           <div className="flex items-center justify-center gap-2 text-brand-deep">
             <QrCode aria-hidden="true" className="size-4" strokeWidth={1.5} />
-            <h3 className="text-base font-extrabold text-[#261b41]">کد QR فروشگاهت</h3>
+            <h3 className="text-base font-extrabold text-slate-900">کد QR فروشگاهت</h3>
           </div>
           <p className="text-sm leading-6 text-slate-600">مشتری با اسکن این کد وارد فروشگاه می‌شود.</p>
           <bdi dir="ltr" data-qr-target className="block break-all text-center text-xs text-slate-600">{storeUrl}</bdi>

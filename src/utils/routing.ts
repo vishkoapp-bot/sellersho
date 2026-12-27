@@ -18,6 +18,7 @@ export { RESERVED_SLUGS };
 
 export const SELLER_DASHBOARD_TABS = [
   'overview',
+  'goals',
   'orders',
   'returns',
   'reviews',
@@ -431,6 +432,7 @@ export function pathForView(
   options: {
     storeSlug?: string;
     sellerTab?: string;
+    sellerFlow?: string;
     productUrl?: string;
     staticPageKey?: StaticPageKey;
     searchQuery?: string;
@@ -480,10 +482,13 @@ export function pathForView(
     }
     case 'dashboard':
       return '/dashboard';
-    case 'seller_dashboard':
-      return options.sellerTab && options.sellerTab !== 'overview'
-        ? `/seller?tab=${encodeURIComponent(options.sellerTab)}`
-        : '/seller';
+    case 'seller_dashboard': {
+      const params = new URLSearchParams();
+      if (options.sellerTab && options.sellerTab !== 'overview') params.set('tab', options.sellerTab);
+      if (options.sellerFlow) params.set('flow', options.sellerFlow);
+      const query = params.toString();
+      return query ? `/seller?${query}` : '/seller';
+    }
     case 'supplier_dashboard':
       return '/supplier';
     case 'warehouse_panel':

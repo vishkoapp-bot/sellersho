@@ -63,7 +63,7 @@
 .workspace-shortcut {
   padding-inline: 12px;
   white-space: nowrap;
-  border: 1px solid #b6c6b8;
+  border: 1px solid var(--ui-line);
   list-style: none;
 }
 .workspace-shortcut::-webkit-details-marker { display: none; }
@@ -82,7 +82,7 @@
   border: 1px solid var(--ui-line);
   border-radius: var(--ui-surface-radius);
   background: var(--ui-paper);
-  box-shadow: 0 8px 24px rgb(26 56 41 / 12%);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--ui-ink) 12%, transparent);
 }
 .workspace-option { padding-inline: 12px; }
 .workspace-option[aria-current] { background: var(--ui-tint); box-shadow: inset -3px 0 var(--ui-accent); }
@@ -133,9 +133,10 @@
   inline-size: 40px;
   block-size: 40px;
   flex: none;
+  border: 1px solid var(--ui-line);
   border-radius: var(--ui-control-radius);
-  background: var(--ui-accent);
-  color: #f7edcf;
+  background: var(--ui-tint);
+  color: var(--ui-accent-dark);
 }
 
 .panel-main {
@@ -172,6 +173,32 @@
   border: 1px solid var(--ui-line);
   border-radius: var(--ui-surface-radius);
   background: var(--ui-paper);
+}
+
+.panel-workspace[data-panel-workspace="seller"] {
+  --color-blue-50: var(--ui-tint);
+  --color-blue-100: var(--ui-line);
+  --color-blue-500: var(--ui-accent);
+  --color-blue-600: var(--ui-accent);
+  --color-blue-700: var(--ui-accent-hover);
+  --color-blue-800: var(--ui-accent-dark);
+  --ui-control-radius: 12px;
+  --ui-surface-radius: 16px;
+}
+.panel-workspace[data-panel-workspace="seller"] .panel-main :is(input:not([type=checkbox],[type=radio],[type=file],[type=range]),select,button[aria-label^="توضیح:"]) { min-height: 44px; }
+.panel-workspace[data-panel-workspace="seller"] button[aria-label^="توضیح:"] { min-width: 44px; }
+.panel-workspace[data-panel-workspace="seller"] .panel-main :is(input,select,textarea):focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.seller-next { border-inline-start: 4px solid var(--ui-accent); }
+@media (min-width: 768px) {
+  .seller-next { display:grid; grid-template-columns: minmax(0,1fr) auto; align-items:center; justify-items:start; column-gap:16px; }
+  .seller-next > :is(a,button) { grid-column:2; grid-row:1/4; width:auto; margin:0; }
+  .seller-next > :is(p,h3) { grid-column:1; }
+}
+.panel-workspace[data-panel-workspace="seller"] .panel-surface {
+  border-radius: 1rem;
+}
+.panel-workspace[data-panel-workspace="seller"] .panel-main :is(button, a, summary, input, select, textarea) {
+  scroll-margin-block-end: 96px;
 }
 
 .panel-sidebar {
@@ -246,12 +273,28 @@
   border-radius: 0;
   border: 0;
   border-inline-end: 1px solid var(--ui-line);
-  box-shadow: 0 0 32px rgb(23 45 38 / 14%);
+  box-shadow: 0 0 32px color-mix(in srgb, var(--ui-ink) 14%, transparent);
   overflow: hidden;
 }
 
+/* Seller "more" sheet: bottom sheet on mobile (goal-dashboard design),
+   grouped sections with simple names; supplier keeps the side drawer. */
+@media (max-width: 1023px) {
+  .panel-workspace[data-panel-workspace="seller"] .panel-navigation-dialog {
+    inset-block: auto 0;
+    inset-inline: 0;
+    inline-size: 100%;
+    block-size: auto;
+    max-block-size: 88dvh;
+    border-inline-end: 0;
+    border-top: 1px solid var(--ui-line);
+    border-radius: 1rem 1rem 0 0;
+    box-shadow: 0 -12px 32px color-mix(in srgb, var(--ui-ink) 18%, transparent);
+  }
+}
+
 .panel-navigation-dialog::backdrop {
-  background: #172d267a;
+  background: color-mix(in srgb, var(--ui-ink) 48%, transparent);
 }
 
 .panel-navigation-dialog[open] {

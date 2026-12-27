@@ -5,6 +5,7 @@ import { ChevronDown, Globe } from 'lucide-react';
 import { apiRequest } from '../../services/apiClient';
 import { activeStoreDomains, fetchSellerDomains, normalizeDomainRows, type Domain } from '../../services/sellerDomains';
 import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
+import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 export { normalizeDomainRows } from '../../services/sellerDomains';
 
 const domainAction = 'min-h-11 rounded-xl border border-brand-border bg-white px-3 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50';
@@ -35,7 +36,7 @@ function DNSDestination() {
     }).catch(() => { if (!controller.signal.aborted) setTarget({}); });
     return () => controller.abort();
   }, [attempt]);
-  if (!target) return <div className="h-12 rounded-lg bg-brand-bg motion-safe:animate-pulse" role="status" aria-label="دریافت مقصد دامنه" />;
+  if (!target) return <div className="h-12 rounded-xl bg-brand-bg motion-safe:animate-pulse" role="status" aria-label="دریافت مقصد دامنه" />;
   if (!target.a && !target.aaaa) return <div className="flex flex-wrap items-center gap-2">
     <p>نشانی سرور دامنه در دسترس نیست. اگر مشکل ادامه داشت با پشتیبانی تماس بگیر.</p>
     <button type="button" className={domainAction} onClick={() => setAttempt(n => n+1)}>دریافت دوبارهٔ مقصد</button>
@@ -145,9 +146,10 @@ export const SellerDomainsPanel: React.FC<{
   };
 
   return (
-    <>
+    <section className="space-y-3">
+    <SupplierSectionHeading title="دامنهٔ اختصاصی" description="دامنهٔ خودت را به همین فروشگاه وصل کن؛ اتصال دامنه اختیاری است و با نشانی رایگان سلرشو هم می‌توانی فروش را شروع کنی." icon={<Globe />} help="برای اتصال، در پنل شرکتی که دامنه را خریده‌ای رکوردهای DNS را طبق راهنمای همین بخش تنظیم می‌کنی و بعد نام دامنه را این‌جا ثبت می‌کنی. پس از تأیید مدیر و بررسی DNS، دامنه به فروشگاه وصل می‌شود و HTTPS آن فعال می‌شود. هر دامنه تا وقتی غیرفعال نشود، یک جایگاه از ظرفیت مشترک فروشگاه‌هایت را می‌گیرد." />
     <details onToggle={event => setShowDNS(event.currentTarget.open)} className="group min-w-0 rounded-2xl border border-brand-border bg-white p-4 sm:p-5">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-lg text-base font-extrabold text-[#261b41] focus-visible:ring-2 focus-visible:ring-brand">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl text-base font-extrabold text-slate-900 focus-visible:ring-2 focus-visible:ring-brand">
         <Globe aria-hidden="true" className="size-5 shrink-0 text-brand-deep" strokeWidth={1.75} />
         دامنهٔ اختصاصی و HTTPS
         <ChevronDown aria-hidden="true" className="ms-auto size-5 shrink-0 text-brand-deep group-open:rotate-180" />
@@ -229,6 +231,6 @@ export const SellerDomainsPanel: React.FC<{
       </summary>
       {showTrust && <StoreTrustManager key={storeId + ':' + verified.join(',')} role="seller" storeId={storeId} domains={verified} />}
     </details>
-    </>
+    </section>
   );
 };

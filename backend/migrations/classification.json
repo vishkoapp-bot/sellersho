@@ -3,14 +3,14 @@
  "generated_by": "scripts/release/build_classification.py (MIG-02 step 1). Regenerate: python3 scripts/release/build_classification.py, then python3 scripts/release/generate_classification_md.py.",
  "repo_commit": "92f9cca",
  "counts": {
-  "EXPAND": 123,
+  "EXPAND": 124,
   "BACKFILL": 55,
   "CONTRACT": 63,
   "DESTRUCTIVE": 1,
-  "total": 242
+  "total": 243
  },
  "verdicts": {
-  "compatible": 218,
+  "compatible": 219,
   "tightening": 20,
   "breaking": 4
  },
@@ -6909,6 +6909,33 @@
    "verdict": "compatible",
    "old_binary_write": "Previous releases can continue creating leads without writing to the new table.",
    "notes": "Queues confirmations only for newly consented contacts. Existing leads are not backfilled.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612260001_store_link_shares.up.sql",
+   "class": "EXPAND",
+   "sha256": "87b9efc5c6186db1ad5cf313e2a834af9e1f5d18e93ed49a8d8a4e136f415330",
+   "has_down_sql": true,
+   "tables": [
+    "store_link_shares"
+   ],
+   "operations": [
+    "CREATE TABLE: store_link_shares"
+   ],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='store_link_shares'",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Previous releases never read or write store_link_shares.",
+   "notes": "Per-store link-share tick for the goal dashboard roadmap. No backfill: the campaign attribution flag is per user with no store_id, so it cannot prove which store was shared; ticking all of a seller's stores would break store independence.",
    "moves_floor": false
   }
  ]

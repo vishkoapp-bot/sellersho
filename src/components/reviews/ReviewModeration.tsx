@@ -5,6 +5,7 @@ import { isContentTextValid } from '../../services/contentPolicy';
 import { reviewApi, type ReviewDecision, type ReviewFilter, type ReviewQueue, type ReviewQueueItem, type ReviewScope } from '../../services/reviewApi';
 import { toPersianDigits } from '../../utils/formatters';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
+import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { ReviewDate, ReviewStars, ReviewStatusBadge, VerifiedBuyerBadge, reviewStatusLabels } from './ReviewDetails';
 
 type Action = ReviewDecision | 'blocked' | 'unblocked';
@@ -137,7 +138,9 @@ function ModerationRow({ item, admin, busy, act }: {
   );
 }
 
-function ModerationPanel({ role, storeId }: ReviewScope) {
+type ModerationProps = ReviewScope & { onPending?: (count: { storeId: string; label: string }) => void };
+
+function ModerationPanel({ role, storeId, onPending }: ModerationProps) {
   const admin = role === 'admin';
   const [filter, setFilter] = useState<ReviewFilter>(admin ? 'all' : 'pending');
   const [offset, setOffset] = useState(0);
@@ -170,12 +173,16 @@ function ModerationPanel({ role, storeId }: ReviewScope) {
       if (controller.signal.aborted) return;
       if (!Array.isArray(result.reviews)) throw new Error('فهرست نظرها دریافت نشد.');
       if (offset > 0 && result.reviews.length === 0) { setOffset(previous => Math.max(0, previous - pageSize)); return; }
+      if (storeId && filter === 'pending') {
+        const total = offset + result.reviews.length;
+        onPending?.({ storeId, label: total ? total.toLocaleString('fa-IR') + (result.hasMore ? '+' : '') : '' });
+      }
       setQueue(result);
     }).catch(cause => {
       if (!controller.signal.aborted) setLoadError(cause instanceof Error ? cause.message : 'دریافت نظرها انجام نشد.');
     });
     return () => controller.abort();
-  }, [role, storeId, filter, offset, revision]);
+  }, [role, storeId, filter, offset, revision, onPending]);
 
   async function submit({ item, action }: Selection, reason: string) {
     if (submitting.current) return;
@@ -205,26 +212,20 @@ function ModerationPanel({ role, storeId }: ReviewScope) {
 
   return (
     <section dir="rtl" aria-label="نظرات مشتریان" className="min-w-0 space-y-4 text-start">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="max-w-2xl space-y-1">
-          <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-            <MessageSquareText className="size-5 text-brand-deep" aria-hidden="true" /> نظرات مشتریان
-          </h2>
-          <p className="text-sm leading-7 text-slate-600">
-            {admin ? 'نظرهای فروشگاه‌ها را مرور کنید و به گزارش‌های مشتریان رسیدگی کنید. تأیید فروشنده برای انتشار کافی است.'
-              : 'فقط خریدارانی که تحویل سفارش را تأیید کرده‌اند می‌توانند نظر بدهند. با تأیید شما، نظر در فروشگاه و صفحهٔ همان کالا منتشر می‌شود.'}
-          </p>
-        </div>
-        <button type="button" className={button} disabled={busy} onClick={() => { setNotice(''); reload(); }}>
+      <SupplierSectionHeading title="نظرات مشتریان" icon={<MessageSquareText />}
+        description={admin ? 'نظرهای فروشگاه‌ها را مرور کنید و به گزارش‌های مشتریان رسیدگی کنید.'
+          : 'نظر خریداران فروشگاهت را بررسی و منتشر کن.'}
+        help={admin ? 'تأیید فروشنده برای انتشار نظر کافی است؛ گزارش‌های مشتریان را هم از همین صف رسیدگی می‌کنید.'
+          : 'فقط خریدارانی که تحویل سفارش را تأیید کرده‌اند می‌توانند نظر بدهند. با تأیید تو، نظر در فروشگاه و صفحهٔ همان کالا منتشر می‌شود. نظر نامناسب را می‌توانی رد یا پنهان کنی.'}
+        action={<button type="button" className={button} disabled={busy} onClick={() => { setNotice(''); reload(); }}>
           <RefreshCw className="size-4" aria-hidden="true" /> به‌روزرسانی
-        </button>
-      </div>
+        </button>} />
       <div role="group" aria-label="فیلتر نظرات" className="flex flex-wrap gap-2">
         {(admin ? adminFilters : sellerFilters).map(status => (
           <button key={status} type="button" disabled={busy} aria-pressed={status === filter} onClick={() => changePage(0, status)}
             className={'min-h-11 rounded-full border px-3.5 text-xs font-bold focus-visible:outline-2 focus-visible:outline-brand ' +
               (filter === status ? 'border-brand-deep bg-brand-deep text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50')}>
-            {filterLabels[status]}
+            {filterLabels[status]}{!admin && filter === status && queue && <span className="ms-1 tabular-nums">{(offset + queue.reviews.length).toLocaleString("fa-IR")}{queue.hasMore && "+"}</span>}
           </button>
         ))}
       </div>
@@ -271,6 +272,6 @@ function ModerationPanel({ role, storeId }: ReviewScope) {
   );
 }
 
-export function ReviewModeration(scope: ReviewScope) {
+export function ReviewModeration(scope: ModerationProps) {
   return <ModerationPanel key={scope.role + '/' + (scope.storeId ?? '')} {...scope} />;
 }

@@ -21,6 +21,7 @@ export function PanelWorkspace<Section extends string>({
   id, label, name, title, current, home, groups, href, onNavigate, onBackToSite, onLogout,
   onOpenNotifications, unreadCount, formatCount, mainRef, headerActions, sidebarActions,
   mobileActions, mobileContext, backDescription, modal, logoutLabel = 'خروج از حساب', children,
+  bottomNav, menuHeading, leaveGuard,
 }: {
   id: 'seller' | 'supplier' | 'warehouse' | 'admin';
   label: string;
@@ -45,7 +46,28 @@ export function PanelWorkspace<Section extends string>({
   modal?: ReactNode;
   logoutLabel?: string;
   children: ReactNode;
+  /**
+   * Fixed mobile bottom navigation (seller panel). When provided it
+   * replaces the top quick-access row and the hamburger button, so the
+   * panel never shows two navigations at once; its "more" button opens
+   * the same grouped menu dialog via the callback argument.
+   */
+  bottomNav?: (openMore: () => void) => ReactNode;
+  /** Heading of the mobile menu dialog (seller: «بیشتر»). */
+  menuHeading?: string;
+  /**
+   * Unsaved-work guard (seller add-product draft): every way out of the
+   * panel — header back, section navigation, workspace menu, main
+   * site, logout — runs through it. `historyBack` marks actions that
+   * call window.history.back() so the guard can account for its own
+   * sentinel history entry.
+   */
+  leaveGuard?: (action: () => void, options?: { historyBack?: boolean }) => void;
 }) {
+  const guard = (action: () => void, options?: { historyBack?: boolean }) => {
+    if (leaveGuard) leaveGuard(action, options);
+    else action();
+  };
   const capabilities = useVerifiedCapabilities();
   const { setActiveView } = useStoreManager();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -76,11 +98,15 @@ export function PanelWorkspace<Section extends string>({
   function goBack() {
     if (goingBack) return;
     if (hasPreviousPanelLocation(id)) {
-      setGoingBack(true);
-      window.history.back();
+      guard(() => {
+        setGoingBack(true);
+        window.history.back();
+      }, { historyBack: true });
     } else if (home) {
-      returnToPanelHome(href(home));
-      window.scrollTo({ top: 0, behavior: 'instant' });
+      guard(() => {
+        returnToPanelHome(href(home));
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      });
     }
   }
 
@@ -90,7 +116,7 @@ export function PanelWorkspace<Section extends string>({
       <header className="panel-header sticky top-0 z-30">
         <div className="panel-header-inner mx-auto flex w-full max-w-[1480px] items-center justify-between gap-3 px-4 sm:px-6">
           <div className="panel-heading-group flex min-w-0 items-center gap-2 sm:gap-3">
-            {groups.length > 0 && (
+            {groups.length > 0 && !bottomNav && (
               <button type="button" onClick={() => setMenuOpen(true)} aria-label="باز کردن منوی پنل" aria-haspopup="dialog" aria-expanded={menuOpen}
                 className="panel-nav-control inline-flex shrink-0 items-center gap-2 border border-brand-border bg-brand-soft px-3 text-xs font-bold text-brand-deep hover:bg-brand-border lg:hidden">
                 <Menu aria-hidden="true" className="size-4" strokeWidth={1.75} /> <span className="panel-menu-word">منو</span>
@@ -107,17 +133,17 @@ export function PanelWorkspace<Section extends string>({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            <WorkspaceMenu capabilities={capabilities} current={id} onNavigate={setActiveView} />
+            <WorkspaceMenu capabilities={capabilities} current={id} onNavigate={view => guard(() => setActiveView(view))} />
             {headerActions && <div className="hidden items-center gap-2 lg:flex">{headerActions}</div>}
             <button type="button" onClick={onOpenNotifications}
               aria-label={unreadCount ? `اعلان‌ها، ${formatCount(unreadCount)} خوانده‌نشده` : 'اعلان‌ها'} aria-haspopup="dialog"
               className="panel-nav-control relative grid size-11 place-items-center text-slate-700 hover:bg-brand-soft">
               <Bell aria-hidden="true" className="size-5" strokeWidth={1.75} />
               {unreadCount > 0 && (
-                <span aria-hidden="true" className="absolute end-0 top-0 grid min-h-5 min-w-5 place-items-center rounded-full bg-brand-deep px-1 text-[10px] font-bold tabular-nums text-white ring-2 ring-white">{formatCount(unreadCount)}</span>
+                <span aria-hidden="true" className="absolute end-0 top-0 grid min-h-5 min-w-5 place-items-center rounded-full border border-brand-border bg-brand-soft px-1 text-[10px] font-bold tabular-nums text-brand-deep ring-2 ring-white">{formatCount(unreadCount)}</span>
               )}
             </button>
-            <button type="button" onClick={onLogout} aria-label={logoutLabel}
+            <button type="button" onClick={() => guard(onLogout)} aria-label={logoutLabel}
               className={`panel-nav-control ${groups.length > 0 ? 'hidden lg:flex' : 'flex'} items-center gap-2 px-3 text-sm font-bold text-slate-700 hover:bg-rose-50 hover:text-rose-800`}>
               <LogOut aria-hidden="true" className="size-4" strokeWidth={1.75} /> خروج
             </button>
@@ -126,13 +152,13 @@ export function PanelWorkspace<Section extends string>({
       </header>
 
       {mobileContext && <div className="border-b border-brand-border bg-white px-4 py-2 sm:px-6 lg:hidden">{mobileContext}</div>}
-      {mobileSections.length > 1 && <nav aria-label="دسترسی سریع پنل" className="flex border-b border-[var(--ui-line)] bg-white px-2 lg:hidden">
+      {!bottomNav && mobileSections.length > 1 && <nav aria-label="دسترسی سریع پنل" className="flex border-b border-[var(--ui-line)] bg-white px-2 lg:hidden">
         {mobileSections.map(({ id: section, icon: Icon }) => (
           <a key={section} href={href(section)} aria-current={current === section ? 'page' : undefined}
             onClick={event => {
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
               event.preventDefault();
-              if (current !== section || location.search) onNavigate(section);
+              if (current !== section || location.search) guard(() => onNavigate(section));
             }}
             className={`inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 border-b-2 py-1 text-[.8125rem] font-semibold focus-visible:outline-2 focus-visible:outline-brand ${current === section
               ? 'border-brand-deep font-extrabold text-brand-deep' : 'border-transparent text-slate-600 hover:bg-brand-bg'}`}>
@@ -145,32 +171,32 @@ export function PanelWorkspace<Section extends string>({
       {menuOpen && !modal && (
         <SupplierDialog titleId={menuTitle} onDismiss={() => setMenuOpen(false)} placement="navigation">
           <div className="panel-navigation-heading">
-            <SupplierDialogHeading id={menuTitle} title="بخش‌های پنل" detail={label} onClose={() => setMenuOpen(false)} />
+            <SupplierDialogHeading id={menuTitle} title={menuHeading ?? 'بخش‌های پنل'} detail={label} onClose={() => setMenuOpen(false)} />
           </div>
           <div className="panel-navigation-body">
             {mobileActions && <div className="mb-3 border-b border-brand-border pb-3">{mobileActions}</div>}
             <PanelNavigation groups={groups} current={current} href={href} label={`منوی موبایل ${label}`} onNavigate={section => {
               setMenuOpen(false);
-              onNavigate(section);
+              guard(() => onNavigate(section));
             }} />
           </div>
           <div className="panel-navigation-footer flex flex-wrap gap-2">
-            <button type="button" onClick={onBackToSite} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand">
+            <button type="button" onClick={() => { setMenuOpen(false); guard(onBackToSite); }} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand">
               سایت اصلی <ArrowUpLeft aria-hidden="true" className="size-4" />
             </button>
-            <button type="button" onClick={onLogout} className="min-h-11 rounded-xl px-3 text-sm font-bold text-rose-800 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-rose-700">{logoutLabel}</button>
+            <button type="button" onClick={() => { setMenuOpen(false); guard(onLogout); }} className="min-h-11 rounded-xl px-3 text-sm font-bold text-rose-800 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-rose-700">{logoutLabel}</button>
           </div>
         </SupplierDialog>
       )}
 
-      <div className="mx-auto flex w-full max-w-[1480px] flex-1 flex-col gap-4 px-3.5 pb-8 pt-4 sm:px-6 lg:flex-row lg:gap-6 lg:pt-6">
+      <div className={`mx-auto flex w-full max-w-[1480px] flex-1 flex-col gap-4 px-3.5 pt-4 sm:px-6 lg:flex-row lg:gap-6 lg:pt-6 ${bottomNav ? 'pb-28 lg:pb-8' : 'pb-8'}`}>
         {groups.length > 0 && (
           <aside className="panel-sidebar panel-surface hidden w-[245px] shrink-0 self-start overflow-y-auto overscroll-contain p-2.5 lg:sticky lg:block xl:w-[258px]">
             <p className="panel-sidebar-title">پنل {label}</p>
-            <PanelNavigation groups={groups} current={current} href={href} label={`منوی پنل ${label}`} onNavigate={onNavigate} />
+            <PanelNavigation groups={groups} current={current} href={href} label={`منوی پنل ${label}`} onNavigate={section => guard(() => onNavigate(section))} />
             <div className="mt-3 space-y-1 border-t border-slate-200 pt-2">
               {sidebarActions}
-              <button type="button" onClick={onBackToSite} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand">
+              <button type="button" onClick={() => guard(onBackToSite)} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand">
                 سایت اصلی <ArrowUpLeft aria-hidden="true" className="size-4" />
               </button>
             </div>
@@ -180,6 +206,7 @@ export function PanelWorkspace<Section extends string>({
           {children}
         </main>
       </div>
+      {bottomNav && groups.length > 0 && bottomNav(() => setMenuOpen(true))}
       {modal}
     </div>
   );

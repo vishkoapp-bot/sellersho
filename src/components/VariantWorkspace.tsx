@@ -115,7 +115,7 @@ export function VariantWorkspace({
       },
       cause => {
         if (controller.signal.aborted) return;
-        setLoadError(cause instanceof Error ? cause.message : 'تنوع‌ها بارگیری نشدند.');
+        setLoadError(cause instanceof Error ? cause.message : 'مدل‌ها بارگیری نشدند.');
         setLoading(false);
       },
     );
@@ -213,7 +213,7 @@ export function VariantWorkspace({
     const result = await runVariantEdits(preview, batch, (row, field, attempt) => {
       const source = rowsById.get(row.id);
       if (tokenStore.getGeneration() !== generation) controller.abort();
-      if (!source || controller.signal.aborted) return Promise.reject(new Error('تنوع در دسترس نیست.'));
+      if (!source || controller.signal.aborted) return Promise.reject(new Error('مدل در دسترس نیست.'));
       return save(source, row, field, attempt, controller.signal);
     }, {
       signal: controller.signal,
@@ -255,13 +255,13 @@ export function VariantWorkspace({
         <div id={panelId} className="space-y-3 border-t border-slate-100 p-3.5 sm:p-4">
           <div className="grid gap-2 sm:grid-cols-[1fr_11rem_auto]">
             <label className="relative block">
-              <span className="sr-only">جست‌وجوی تنوع</span>
+              <span className="sr-only">جست‌وجوی مدل</span>
               <Search className="pointer-events-none absolute right-3 top-3 text-slate-500" size={17} aria-hidden />
               <input type="search" value={query} onChange={event => { setQuery(event.target.value); setRowLimit(50); }}
-                placeholder="جست‌وجو با نام کالا، تنوع یا کد SPNC" className={controlClass + ' pr-9'} />
+                placeholder="جست‌وجو با نام کالا، مدل یا کد SPNC" className={controlClass + ' pr-9'} />
             </label>
             <label className="relative block">
-              <span className="sr-only">وضعیت تنوع</span>
+              <span className="sr-only">وضعیت مدل</span>
               <Filter className="pointer-events-none absolute right-3 top-3.5 text-slate-500" size={15} aria-hidden />
               <select value={filter} onChange={event => { setFilter(event.target.value); setRowLimit(50); }} className={controlClass + ' pr-9'}>
                 <option value="all">همه وضعیت‌ها</option>
@@ -279,7 +279,7 @@ export function VariantWorkspace({
           <div className="flex flex-wrap items-center gap-2">
             {(role !== 'supplier' || selectedRows.length > 0) && (
               <button type="button" className={role === 'supplier' ? supplierActionClass : buttonClass} disabled={loading || !!loadError || saving || !selectedRows.length}
-                onClick={() => showEdit(selectedRows)}>ویرایش {count(selectedRows.length)} تنوع</button>
+                onClick={() => showEdit(selectedRows)}>ویرایش {count(selectedRows.length)} مدل</button>
             )}
             <button type="button" className={buttonClass + ' inline-flex items-center gap-1.5'} disabled={loading || !!loadError || saving}
               aria-expanded={showImport} aria-controls={importId} onClick={() => {
@@ -291,8 +291,8 @@ export function VariantWorkspace({
             </button>}
           </div>
           {loadError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{loadError}</p>}
-          {loading && <p role="status" className="text-sm text-slate-600">در حال بارگیری تنوع‌ها…</p>}
-          {!loading && !loadError && !filtered.length && <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">تنوعی با این وضعیت یا عبارت پیدا نشد.</p>}
+          {loading && <p role="status" className="text-sm text-slate-600">در حال بارگیری مدل‌ها…</p>}
+          {!loading && !loadError && !filtered.length && <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">مدلی با این وضعیت یا عبارت پیدا نشد.</p>}
           {showImport && (
             <div id={importId} className="space-y-2 rounded-xl border border-blue-100 bg-blue-50/60 p-3">
               {role === 'supplier' && <button type="button" className={buttonClass + ' inline-flex items-center gap-1.5'} onClick={downloadTemplate} disabled={saving}>
@@ -329,7 +329,7 @@ export function VariantWorkspace({
               }
             }}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-slate-900">{targets.length === 1 ? targets[0].title + ' · ' + targets[0].name : 'ویرایش گروهی تنوع‌ها'}</h3>
+                <h3 className="text-sm font-bold text-slate-900">{targets.length === 1 ? targets[0].title + ' · ' + targets[0].name : 'ویرایش گروهی مدل‌ها'}</h3>
                 <button type="button" className={buttonClass} disabled={saving} onClick={() => showEdit([])}>بستن</button>
               </div>
               <fieldset disabled={saving} className="grid gap-2 sm:grid-cols-2">
@@ -345,7 +345,7 @@ export function VariantWorkspace({
                   <input className={controlClass + ' mt-1'} placeholder="مبلغ یا inherit" value={form.base_cost ?? ''} onChange={event => { setForm({ ...form, base_cost: event.target.value }); setPreview([]); }} />
                 </label>}
                 {canCost && <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 sm:col-span-2">
-                  <p className="text-xs font-bold text-slate-800">وزن و ابعاد تنوع</p>
+                  <p className="text-xs font-bold text-slate-800">وزن و ابعاد مدل</p>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {([['weight', 'وزن (گرم)'], ['length', 'طول (سانتی‌متر)'], ['width', 'عرض (سانتی‌متر)'], ['height', 'ارتفاع (سانتی‌متر)']] as const).map(([field, label]) => (
                       <label key={field} className="min-w-0 text-xs font-bold text-slate-800">{label}
@@ -450,7 +450,7 @@ export function VariantWorkspace({
               ))}
             </ul>
           )}
-          {displayed.length < filtered.length && <button type="button" className={buttonClass} onClick={() => setRowLimit(limit => limit + 50)}>تنوع‌های بیشتر</button>}
+          {displayed.length < filtered.length && <button type="button" className={buttonClass} onClick={() => setRowLimit(limit => limit + 50)}>مدل‌های بیشتر</button>}
         </div>
       )}
     </section>

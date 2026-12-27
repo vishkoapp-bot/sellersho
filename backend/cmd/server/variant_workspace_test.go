@@ -223,3 +223,50 @@ func TestVariantWorkspaceSellerVisibilityCanonicalPriceAndScope(t *testing.T) {
 		t.Fatalf("unrelated SKU accepted HTTP=%d body=%s", rec.Code, rec.Body)
 	}
 }
+
+func TestSellerExplicitZeroAndLegacyClear(t *testing.T) {
+	rp := variantEffectiveMarginFixture(t)
+	const store, product = "cap-store-2", "cap-product-1"
+	owner := capacityFixtureUUID("cap-seller-2")
+	var floor float64
+	if err := rp.db.QueryRow("SELECT min_profit_margin FROM platform_settings WHERE id=1").Scan(&floor); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		execEffectiveMarginsSQL(t, rp, "UPDATE platform_settings SET min_profit_margin=$1 WHERE id=1", floor)
+		execEffectiveMarginsSQL(t, rp, "DELETE FROM store_product_overrides WHERE store_id=$1 AND product_id=$2", store, product)
+	})
+	save := func(kind string, value int, want int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"type":%q,"targetId":%q,"mode":"percent","value":%d}`, kind, product, value)
+		req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body))
+		ctx := context.WithValue(req.Context(), userClaimsKey, &auth.UserClaims{UserID: owner, Role: "seller"})
+		rec := httptest.NewRecorder()
+		handleStoreOverrides(rec, req, ctx, store, rp.storeRepo)
+		if rec.Code != want {
+			t.Fatalf("pricing %s %d: got %d, want %d", kind, value, rec.Code, want)
+		}
+	}
+	execEffectiveMarginsSQL(t, rp, "UPDATE platform_settings SET min_profit_margin=0 WHERE id=1")
+	save("product", 10, http.StatusOK)
+	save("product_zero", 0, http.StatusOK)
+	read := func(want bool) {
+		t.Helper()
+		got, err := rp.storeRepo.GetStoreBySlug(context.Background(), store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if value, ok := got.ProductPriceOverrides[product]; ok != want || value != 0 {
+			t.Fatalf("product margin value=%v present=%v, want zero present=%v", value, ok, want)
+		}
+	}
+	read(true)
+	execEffectiveMarginsSQL(t, rp, "UPDATE platform_settings SET min_profit_margin=5 WHERE id=1")
+	// The live zero-profit policy permits 0% for products even with a legacy store floor.
+	save("product_zero", 0, http.StatusOK)
+	save("product_zero", 1, http.StatusBadRequest)
+	save("product", -1, http.StatusBadRequest)
+	read(true)
+	save("product", 0, http.StatusOK)
+	read(false)
+}

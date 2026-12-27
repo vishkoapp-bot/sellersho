@@ -37,7 +37,7 @@ export function SellerCentralDeals() {
   return (
     <div className="space-y-4 pt-2">
       <fieldset className="min-w-0 space-y-2">
-        <legend className="text-sm font-extrabold text-[#261b41]">پیشنهادهای قابل نمایش در ویترین</legend>
+        <legend className="text-sm font-extrabold text-slate-900">پیشنهادهای قابل نمایش در فروشگاه</legend>
         <p className="text-sm leading-6 text-slate-600">کالاهای موجود با نشان پیشنهاد ویژه یا بیش از ۱۰٪ تخفیف را انتخاب کن. انتخاب‌ها خودکار ذخیره می‌شوند.</p>
         <div className="grid gap-2 sm:grid-cols-3">
           {filterModes.map(item => (
@@ -51,8 +51,8 @@ export function SellerCentralDeals() {
       </fieldset>
       <p role="status" className="rounded-xl border border-brand-border bg-brand-bg p-3 text-sm leading-6 text-brand-deep">
         {mode === 'manual' && preview.length === 0
-          ? 'با انتخاب دست‌کم یک پیشنهاد موجود، این بخش در ویترین نمایش داده می‌شود.'
-          : `${toPersianDigits(preview.length)} کالا در ویترین نمایش داده می‌شود.`}
+          ? 'با انتخاب دست‌کم یک پیشنهاد موجود، این بخش در فروشگاه نمایش داده می‌شود.'
+          : `${toPersianDigits(preview.length)} کالا در فروشگاه نمایش داده می‌شود.`}
       </p>
       <div className="space-y-1.5">
         <label htmlFor="seller-deal-search" className="block text-sm font-bold text-slate-800">جست‌وجوی پیشنهاد سراسری</label>
@@ -80,9 +80,9 @@ export function SellerCentralDeals() {
             return <li key={product.id} className="min-w-0">
             <Card className={`block h-full space-y-2 rounded-2xl border p-2.5 sm:p-3 ${mode === 'manual' ? 'cursor-pointer focus-within:ring-2 focus-within:ring-brand' : ''} ${mode === 'manual' && ids.includes(product.id) ? 'border-brand-border bg-brand-bg' : 'border-slate-200 bg-white'}`}>
               <img src={product.image} alt="" loading="lazy" className="h-24 w-full rounded-xl bg-slate-50 object-contain" />
-              <span className="block break-words text-sm font-extrabold leading-6 text-[#261b41]">{product.title}</span>
+              <span className="block break-words text-sm font-extrabold leading-6 text-slate-900">{product.title}</span>
               <span className="block text-sm font-bold tabular-nums text-emerald-800">{formatPrice(product.price)} تومان</span>
-              {mode === 'manual' && staleIds.has(product.id) && <span className="block rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-xs leading-5 text-amber-900">این کالا دیگر شرایط پیشنهاد ویژه را ندارد و در این بخش نمایش داده نمی‌شود.</span>}
+              {mode === 'manual' && staleIds.has(product.id) && <span className="block rounded-xl border border-amber-200 bg-amber-50 px-2 py-1 text-xs leading-5 text-amber-900">این کالا دیگر شرایط پیشنهاد ویژه را ندارد و در این بخش نمایش داده نمی‌شود.</span>}
               {mode === 'manual' && <span className="flex min-h-11 items-center gap-2 border-t border-slate-100 pt-1 text-xs font-bold text-slate-700">
                 <input type="checkbox" aria-label={`پیشنهاد سراسری: ${product.title}`} checked={ids.includes(product.id)}
                   className="size-4 shrink-0 accent-brand-deep focus-visible:ring-2 focus-visible:ring-brand"

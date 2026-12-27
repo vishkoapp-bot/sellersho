@@ -13,6 +13,21 @@ const visitDiscountForm = (run: Parameters<typeof visit>[2]) =>
     await run(page);
   });
 
+test('Persian date picker preserves local time across Nowruz', () =>
+  visitDiscountForm(async page => {
+    const field = 'input#discount-code-starts-at';
+    await page.$eval(field, el => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, '2026-03-20T14:15');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await clickText(page, 'تقویم شمسی شروع', 'main summary');
+    await page.waitForSelector('main details[open] button[aria-pressed=true]');
+    await clickText(page, 'ماه بعد', 'main details[open] button');
+    await page.waitForFunction(() => document.querySelector('main details[open] strong')?.textContent?.includes('فروردین'));
+    await page.click('main details[open] button[aria-pressed]');
+    assert.equal(await page.$eval(field, el => el.value), '2026-03-21T14:15');
+  }));
+
 test('discount date inputs do not overlap and stay inside the card at 390px', async () => {
   await visitDiscountForm(async page => {
     const { card, inputs, scrollWidth } = await page.$$eval(dateSelector, (fields, selector) => ({
@@ -63,6 +78,7 @@ test('percentage and both usage limits are labelled and full-width at 390px', as
 test('seller creates a percentage code and updates both usage limits', () =>
   visit('/?panel=seller&tab=discount-codes&seller&promotion-codes', 650, async page => {
     await fillInput(page, '#seller-new-discount-code', 'DEAL10');
+    await fillInput(page, '#discount-code-value', '10');
     await fillInput(page, '#discount-code-max-uses', '5');
     await clickText(page, 'ساخت کد تخفیف');
     await page.waitForFunction(() => document.body.innerText.includes('DEAL10') && document.body.innerText.includes('0/5'));

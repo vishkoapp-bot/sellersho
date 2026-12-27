@@ -182,7 +182,7 @@ function parseVariantRows(records: CellRow[], role: VariantWorkspaceRole): Varia
 export function writeVariantCSV(role: VariantWorkspaceRole, ids: string[]): string {
   const columns = headers[role];
   const lines = ids.map(id => {
-    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(id)) throw new Error('شناسه تنوع معتبر نیست.');
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(id)) throw new Error('شناسه مدل معتبر نیست.');
     return id + ','.repeat(columns.length - 1);
   });
   return '\uFEFF' + [columns.join(','), ...lines].join('\r\n') + '\r\n';
@@ -197,17 +197,17 @@ export function previewVariantEdits(inputs: VariantEditInput[], rows: VariantBas
     const { edit } = input;
     let error = input.error;
     if (!error) {
-      if (!current) error = 'تنوع در این پنل پیدا نشد.';
+      if (!current) error = 'مدل در این پنل پیدا نشد.';
       else if ((frequencies.get(input.id) ?? 0) > 1) error = 'این شناسه در فایل تکراری است.';
-      else if (!editFields.some(field => edit[field] !== undefined)) error = 'برای این تنوع تغییری وارد نشده است.';
+      else if (!editFields.some(field => edit[field] !== undefined)) error = 'برای این مدل تغییری وارد نشده است.';
       else if (role === 'supplier') {
         if ((edit.stock !== undefined && current.canEditStock === false) || (edit.cost !== undefined && current.canEditCost === false)
           || ((edit.weight !== undefined || edit.dimensions !== undefined) && !current.canEditCost)) {
-          error = 'مجوز یا شرایط ویرایش این تنوع فراهم نیست.';
+          error = 'مجوز یا شرایط ویرایش این مدل فراهم نیست.';
         } else if (edit.stock !== undefined && (!edit.reason || edit.reason.length > 500)) error = 'علت اصلاح موجودی را در حداکثر ۵۰۰ نویسه وارد کنید.';
-      } else if (current.canEditSeller === false) error = 'این تنوع در فروشگاه قابل ویرایش نیست.';
+      } else if (current.canEditSeller === false) error = 'این مدل در فروشگاه قابل ویرایش نیست.';
       else if (edit.margin !== undefined) {
-        if (current.marginLocked) error = 'درصد سود این تنوع قفل است.';
+        if (current.marginLocked) error = 'درصد سود این مدل قفل است.';
         else if (edit.margin !== null && (edit.margin < (current.minimumMargin ?? 0) || edit.margin > (current.maximumMargin ?? 100))) {
           error = 'درصد سود خارج از بازه مجاز این کالا است.';
         }

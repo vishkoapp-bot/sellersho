@@ -55,13 +55,13 @@ storeApi.getWalletBreakdown = async slug => {
     storeId: slug, availableAmount, pendingProfit: 12000, releasedProfit: 63000, pendingEarlyGross: 0,
     settlementSettings: {
       earlyWithdrawalFeePct: 5,
-      ...(floor === null ? {} : { earlyWithdrawalMinimumToman: Number(floor) }),
+      earlyWithdrawalMinimumToman: floor === null ? 1000000 : Number(floor),
     },
   };
 };
 storeApi.getOwnedStores = async () => [];
 storeApi.getStoreBySlug = async () => undefined;
-storeApi.getStoreOrders = async () => [{ storeId: 'a', status: 'processing', dropshipperProfit: 900 }] as Awaited<ReturnType<typeof storeApi.getStoreOrders>>;
+storeApi.getStoreOrders = async () => [{ storeId: 'a', status: 'processing', paymentStatus: 'paid', dropshipperProfit: 900 }] as Awaited<ReturnType<typeof storeApi.getStoreOrders>>;
 
 import { plans } from '../membership';
 let active = params.has('expiredGold') ? plans[3] : plans[0];
@@ -72,6 +72,7 @@ const nativeFetch = window.fetch.bind(window);
 window.fetch = (input, options) => {
   const url = new URL(String(input), window.location.href);
   if (url.pathname === '/api/v1/subscription-plans') return Promise.resolve(Response.json(plans));
+  if (/^\/api\/v1\/seller\/stores\/[^/]+\/setup-signals$/.test(url.pathname)) return Promise.resolve(Response.json({ linkShared: true, hasOrders: true }));
   if (url.pathname === '/api/v1/seller/profile') return Promise.resolve(Response.json({ profile: {
     ...active, planId: active.id, planName: active.name, rank: active.sortOrder, expiresAt, expired: expiresAt !== null && Date.parse(expiresAt) <= Date.now(),
     trialActive: trial, trialUsed: active !== plans[0], revision, legacy: false, productCount: 20, storeCount: 1, domainCount: 0, nicheIds: [],
@@ -139,6 +140,7 @@ tokenStore.setToken('fixture');
 function Fixture() {
   const [currentStore, setStore] = useState({
     id: params.has('noStore') ? undefined : 'a', slug: 'a', name: 'Seller A',
+    activeProductIds: ['fixture-product'],
   });
   const [planPatches, setPlanPatches] = useState<Record<string, { activePlanId: string; planExpiresAt: string }>>(() =>
     params.has('expiredGold') ? { a: { activePlanId: 'gold', planExpiresAt: '2025-11-29T12:00:00Z' } } : {});
@@ -146,7 +148,7 @@ function Fixture() {
     ? [{ storeId: 'a', status: 'delivered', profitReleased: true, dropshipperProfit: availableAmount }]
     : []);
   (window as any).sellerMoney = {
-    select: (id: string) => setStore({ id, slug: id, name: 'Seller ' + id }),
+    select: (id: string) => setStore({ id, slug: id, name: 'Seller ' + id, activeProductIds: ['fixture-product'] }),
     refreshOrders: () => setOrders([{}]),
     balancePending: () => releaseBalance !== undefined,
     resolveBalance: () => releaseBalance?.(),

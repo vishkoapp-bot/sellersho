@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   addedProductIds,
   buildCatalogCostPresence,
+  buildUndoVariantSnapshot,
+  pickCatalogVariantRow,
   catalogRowCostMissing,
   catalogVariantCost,
   removedProductIds,
@@ -189,4 +191,48 @@ test('buildProductCandidatesQuery includes only supplied options and joins ids i
   assert.deepEqual([...new URLSearchParams(query)], [
     ['storeSlug', 'mone'], ['q', 'هدفون & اسپیکر'], ['cursor', 'a+b='], ['limit', '2'], ['ids', 'one,two'],
   ]);
+});
+
+test('pickCatalogVariantRow: base/sale/profit come from one real variant, never stitched minima', () => {
+  // Cheapest base (90k) belongs to a variant selling at 135k; cheapest
+  // sale (110k) belongs to a 100k-base variant with only 10k profit.
+  // The old per-field minima showed 90k / 110k / 10k — a combination
+  // no variant has. The chosen row must be internally consistent.
+  const rows = [
+    { baseV: 90000, finV: 135000, profitV: 45000, pct: 50, purchasable: true, unverified: false },
+    { baseV: 100000, finV: 110000, profitV: 10000, pct: 10, purchasable: true, unverified: false },
+  ];
+  const chosen = pickCatalogVariantRow(rows);
+  assert.deepEqual(chosen, rows[1]);
+  assert.equal(chosen!.finV - chosen!.baseV, chosen!.profitV);
+});
+
+test('pickCatalogVariantRow: cheapest purchasable wins over a cheaper out-of-stock variant', () => {
+  const rows = [
+    { baseV: 50000, finV: 60000, profitV: 10000, pct: 20, purchasable: false, unverified: false },
+    { baseV: 80000, finV: 100000, profitV: 20000, pct: 25, purchasable: true, unverified: true },
+  ];
+  assert.deepEqual(pickCatalogVariantRow(rows), rows[1]);
+  // Nothing purchasable: still one real (cheapest) variant, not minima.
+  assert.deepEqual(pickCatalogVariantRow(rows.map((row) => ({ ...row, purchasable: false }))),
+    { ...rows[0], purchasable: false });
+  assert.equal(pickCatalogVariantRow([]), undefined);
+});
+
+test('buildUndoVariantSnapshot: hidden variants and store default are captured before removal', () => {
+  const scoped = [{ id: 'p1', productType: 'variable', variants: [{ id: 'v1' }, { id: 'v3' }], storeDefaultVariantId: 'v3' }];
+  const central = [{ id: 'p1', variants: [{ id: 'v1' }, { id: 'v2' }, { id: 'v3' }] }];
+  assert.deepEqual(buildUndoVariantSnapshot(['p1'], scoped, central),
+    { p1: { hiddenVariantIds: ['v2'], defaultVariantId: 'v3' } });
+  // Simple product: provably nothing to lose, even without a central row.
+  assert.deepEqual(buildUndoVariantSnapshot(['p2'], [{ id: 'p2', variants: [] }], []),
+    { p2: { hiddenVariantIds: [], defaultVariantId: null } });
+});
+
+test('buildUndoVariantSnapshot: unreliable inputs return null so undo cannot claim full success', () => {
+  const scopedVar = [{ id: 'p1', productType: 'variable', variants: [{ id: 'v1' }] }];
+  assert.equal(buildUndoVariantSnapshot(['p1'], null, []), null); // scoped list never loaded
+  assert.equal(buildUndoVariantSnapshot(['gone'], scopedVar, []), null); // product not in scoped list
+  assert.equal(buildUndoVariantSnapshot(['p1'], scopedVar, []), null); // no central row to diff
+  assert.equal(buildUndoVariantSnapshot(['p1'], scopedVar, [{ id: 'p1', variants: [] }]), null); // central knows no variants
 });

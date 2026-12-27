@@ -158,7 +158,8 @@ for (const member of [false, true]) {
     }));
 }
 
-test('mobile seller can open a shop, pick a first item without searching and save the correct product', () =>
+for (const guided of [true, false]) {
+test('mobile seller opens a shop and saves the selected item using ' + (guided ? 'guided steps' : 'the catalogue'), () =>
   visit('/become-seller?campaign-signup&drp3132=picker&holdInitialProfile#start', 360, async page => {
     await page.evaluate(() => sessionStorage.setItem('sellersho:campaign:choice', JSON.stringify({id:'drp32-speaker',until:Date.now()+600000})));
     await fillInput(page, 'input[type="tel"][placeholder="۰۹۱۲۳۴۵۶۷۸۹"]', '۰۹۱۲۰۰۰۰۰۰۰');
@@ -206,30 +207,52 @@ test('mobile seller can open a shop, pick a first item without searching and sav
     assert.equal(await page.$eval(stockFilter, input => (input as HTMLInputElement).checked), true);
     assert.equal(await page.$(outOfStock), null);
     await checkLayout(page, 'seller-picker');
-    await page.click(stockFilter);
-    await page.waitForSelector(outOfStock, { visible: true });
-    assert.ok(await page.$eval(outOfStock, el => el.parentElement?.innerText.includes('ناموجود')));
-    assert.equal(await page.$eval(add, el => el.parentElement?.innerText.includes('ناموجود')), false);
-    await page.$eval('#seller-picker-list', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await checkLayout(page, 'seller-unfiltered');
-    await fillInput(page, 'input[aria-label="جستجوی همه کالاهای پلتفرم"]', 'ساعت');
-    await page.click(stockFilter);
-    await waitText(page, 'برای این جست‌وجو کالای موجودی پیدا نشد.');
-    await clickText(page, 'نمایش همهٔ کالاها', '#seller-picker-list button');
-    await page.waitForSelector(outOfStock, { visible: true });
-    await page.click(stockFilter);
-    await fillInput(page, 'input[aria-label="جستجوی کالاهای موجود پلتفرم"]', '');
-    await page.waitForSelector(add, { visible: true });
-    await page.click(add);
-    await clickText(page, 'تأیید و ذخیره');
-    await waitText(page, 'کالای موجود ذخیره شد.');
-    await page.waitForFunction(() => document.activeElement?.textContent?.startsWith('کالای موجود ذخیره شد.'));
-    assert.equal(await page.$eval('#seller-picker-list', list => (list as HTMLElement).hidden), true);
+    // Bring the target above the fixed seller navigation before tapping.
+    const tapCatalog = async (selector: string) => {
+      await page.$eval(selector, node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.click(selector);
+    };
+    if (guided) {
+      await clickText(page, 'افزودن محصول', 'main button');
+      await page.waitForSelector('input[aria-label="جست‌وجو در کالاهای آمادهٔ فروش"]', { visible: true });
+      const speakerSwitch = 'button[role="switch"][aria-label="انتخاب اسپیکر بلوتوثی تست برای فروشگاه"]';
+      await page.waitForSelector(speakerSwitch, { visible: true });
+      assert.equal(await page.$eval(speakerSwitch, button => button.getAttribute('aria-checked')), 'false');
+      assert.equal(await page.$('button[role="switch"][aria-label="انتخاب ساعت مچی تست برای فروشگاه"]'), null,
+        'the out-of-stock candidate is not offered by the guided add path');
+      await checkLayout(page, 'seller-add-flow');
+      await page.$eval(speakerSwitch, button => (button as HTMLButtonElement).click());
+      await page.waitForFunction(selector =>
+        document.querySelector(selector)?.getAttribute('aria-checked') === 'true', {}, speakerSwitch);
+      await clickText(page, 'افزودن ۱ کالا به فروشگاهم');
+      await waitText(page, 'تمام شد؛ تغییرها ذخیره شدند');
+    } else {
+      await tapCatalog(stockFilter);
+      await page.waitForSelector(outOfStock, { visible: true });
+      assert.ok(await page.$eval(outOfStock, el => el.parentElement?.innerText.includes('ناموجود')));
+      assert.equal(await page.$eval(add, el => el.parentElement?.innerText.includes('ناموجود')), false);
+      await page.$eval('#seller-picker-list', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await checkLayout(page, 'seller-unfiltered');
+      await fillInput(page, 'input[aria-label="جستجوی همه کالاهای پلتفرم"]', 'ساعت');
+      await tapCatalog(stockFilter);
+      await waitText(page, 'برای این جست‌وجو کالای موجودی پیدا نشد.');
+      await clickText(page, 'نمایش همهٔ کالاها', '#seller-picker-list button');
+      await page.waitForSelector(outOfStock, { visible: true });
+      await tapCatalog(stockFilter);
+      await fillInput(page, 'input[aria-label="جستجوی کالاهای موجود پلتفرم"]', '');
+      await page.waitForSelector(add, { visible: true });
+      await tapCatalog(add);
+      await clickText(page, 'تأیید و ذخیره');
+      await waitText(page, 'کالای موجود ذخیره شد.');
+      await page.waitForFunction(() => document.activeElement?.textContent?.startsWith('کالای موجود ذخیره شد.'));
+      assert.equal(await page.$eval('#seller-picker-list', list => (list as HTMLElement).hidden), true);
+    }
     assert.deepEqual(await page.evaluate(() => {
       const fixture = (window as any).batch8Fixture;
       return [fixture.verifications, fixture.registrations, fixture.productsPuts.map((row: { productIds: string[] }) => row.productIds)];
     }), [1, 1, [['drp32-speaker']]]);
   }));
+}
 
 for (const width of [360, 1280]) {
   test(`seller offer deep link reaches the plans on first load at ${width}px`, () =>
@@ -359,9 +382,12 @@ test('returning seller opens the dashboard from the ad without creating another 
     await page.waitForSelector('[data-panel-workspace="seller"]');
     assert.equal(await page.evaluate(() => (window as any).batch8Fixture.registrations), 0);
     assert.equal(await page.$('#seller-details'), null);
-    await waitText(page, 'فعلاً کاری در صف نیست.');
+    // Goal-based home: established fixture seller lands on the active home.
+    await page.waitForSelector('#seller-active-home-title', { visible: true });
     await checkLayout(page, 'seller-overview');
-    await page.click(menu);
+    // Goal-based mobile navigation: the seller panel opens its grouped
+    // sections from the fixed bottom bar's «بیشتر» button, not a hamburger.
+    await page.click('nav[aria-label="ناوبری اصلی فروشنده"] button[aria-label="بیشتر"]');
     await fillInput(page, search, 'فاکتور');
     await page.keyboard.press('Enter');
     await page.waitForSelector(search, { hidden: true });

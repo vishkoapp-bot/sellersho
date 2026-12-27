@@ -1754,13 +1754,26 @@ func handleStoreOverrides(w http.ResponseWriter, r *http.Request, ctx context.Co
 	if req.Value != nil {
 		value = *req.Value
 	}
+	// Accept the explicit-zero aliases from the goal dashboard as well
+	// as the action-based product API used by existing storefront sessions.
+	explicitZero := req.Type == "product_zero" || req.Type == "niche_zero"
+	if explicitZero {
+		if req.Value == nil || value != 0 || req.Action != "" || req.Mode != "percent" || req.TargetID == "" {
+			http.Error(w, "Invalid zero margin", http.StatusBadRequest)
+			return
+		}
+		req.Type = strings.TrimSuffix(req.Type, "_zero")
+		if req.Type == "product" {
+			req.Action = "set"
+		}
+	}
 	if req.Action != "" && (req.Type != "product" || (req.Action != "set" && req.Action != "clear")) ||
 		req.Type == "product" && (req.Value == nil || value < 0 || (req.Action == "clear" && value != 0)) {
 		http.Error(w, `{"error":"Invalid pricing action or value"}`, http.StatusBadRequest)
 		return
 	}
 	clearProduct := req.Type == "product" && (req.Action == "clear" || (!isAdmin && req.Action == "" && value == 0))
-	if (req.Type == "product" && !clearProduct) || (req.Type == "niche" && value > 0) {
+	if (req.Type == "product" && !clearProduct) || (req.Type == "niche" && (value > 0 || explicitZero)) {
 		if req.Mode == "" {
 			req.Mode = "percent"
 		} else if req.Mode != "percent" {
@@ -1793,7 +1806,7 @@ func handleStoreOverrides(w http.ResponseWriter, r *http.Request, ctx context.Co
 			}
 			return nil
 		}
-		return storeRepo.SaveOwnedPricing(ctx, claims.UserID, slug, kind, target, mode, value)
+		return storeRepo.SaveOwnedPricing(ctx, claims.UserID, slug, kind, target, mode, value, explicitZero)
 	}
 	writePricingErr := func(err error) {
 		if errors.Is(err, repository.ErrStoreForbidden) {

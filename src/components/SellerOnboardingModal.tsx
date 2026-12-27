@@ -113,7 +113,11 @@ export const SellerOnboardingModal: React.FC = () => {
     setFormData(makeSellerOnboardingForm());
     setStep(1);
     setIsSellerModalOpen(false);
-    setActiveView('seller_dashboard', { sellerTab: 'catalog' });
+    // A campaign-chosen product keeps the catalog picker (highlighted);
+    // everyone else enters the goal-based add-product flow.
+    setActiveView('seller_dashboard', chosenProduct()
+      ? { sellerTab: 'catalog' }
+      : { sellerTab: 'catalog', sellerFlow: 'add' });
   }, [createdStore, currentUser, isSellerModalOpen, setActiveView, setCurrentStore, setFormData, setIsSellerModalOpen, setStep, step]);
 
   if (!isSellerModalOpen) return null;

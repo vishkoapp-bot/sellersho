@@ -11,7 +11,7 @@ test('seller schedules an amazing deal for a published product', () =>
     const product = 'کالای اختصاصی پیشنهاد';
     await page.waitForSelector(`input[aria-label="انتخاب ${product}"]`, { visible: true });
     await page.click(`input[aria-label="انتخاب ${product}"]`);
-    await fillInput(page, 'input[aria-label="عنوان ویجت"]', 'پیشنهاد محلی فروشگاه');
+    await fillInput(page, 'input[aria-label="عنوان بخش پیشنهاد ویژه"]', 'پیشنهاد محلی فروشگاه');
     await fillInput(page, 'input[aria-label="مدت پیشنهاد (ساعت)"]', '2');
     await fillInput(page, `input[aria-label="درصد تخفیف ${product}"]`, '15');
     await clickText(page, 'ذخیره پیشنهاد ویژه');

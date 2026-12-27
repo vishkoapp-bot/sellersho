@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import { formatPrice, toPersianDigits } from '../../../src/utils/formatters';
 
 interface FixtureState {
-  currentStore: { id?: string; slug: string; name: string; activePlanId?: string; planExpiresAt?: string };
+  currentStore: { id?: string; slug: string; name: string; activePlanId?: string; planExpiresAt?: string; activeProductIds?: string[] };
   orders: unknown[];
   patchStore?: (storeId: string, patch: { activePlanId: string; planExpiresAt: string }) => void;
 }

@@ -149,7 +149,7 @@ export interface StoreState {
   unreadNotificationCount: number;
   setUnreadNotificationCount: (count: number) => void;
   activeView: ActiveView;
-  setActiveView: (view: ActiveView, navigation?: { productId?: string; staticPageKey?: StaticPageKey; storeSlug?: string; sellerTab?: string; searchQuery?: string; categorySlug?: string }, openedProduct?: Product) => void;
+  setActiveView: (view: ActiveView, navigation?: { productId?: string; staticPageKey?: StaticPageKey; storeSlug?: string; sellerTab?: string; sellerFlow?: string; searchQuery?: string; categorySlug?: string }, openedProduct?: Product) => void;
   staticPageKey: StaticPageKey;
   openStaticPage: (key: StaticPageKey) => void;
   // Team 08 (D45/D46) router/storefront states ONLY.
@@ -328,6 +328,7 @@ export const StoreProvider: React.FC<StoreProviderProps> = ({ children, allowUns
     staticPageKey?: StaticPageKey;
     storeSlug?: string;
     sellerTab?: string;
+    sellerFlow?: string;
     searchQuery?: string;
     categorySlug?: string;
   };
@@ -411,7 +412,7 @@ export const StoreProvider: React.FC<StoreProviderProps> = ({ children, allowUns
       } else if (view === 'static_page') {
         path = pathForView(view, { staticPageKey: navigation.staticPageKey || staticPageKey, storeSlug: pageStore });
       } else if (view === 'seller_dashboard') {
-        path = pathForView(view, { sellerTab: navigation.sellerTab || sellerDashboardTab });
+        path = pathForView(view, { sellerTab: navigation.sellerTab || sellerDashboardTab, sellerFlow: navigation.sellerFlow });
       } else if (view === 'dashboard') {
         path = '/dashboard';
       } else if (view === 'supplier_dashboard' || view === 'warehouse_panel' || view === 'admin_panel') {
@@ -906,7 +907,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     if (!currentStore) return Promise.resolve({ ok: false });
     const nicheOverrides = { ...(currentStore.nichePriceOverrides || {}) };
     const nicheModes = { ...(currentStore.nichePriceOverrideModes || {}) };
-    if (margin <= 0) {
+    if (margin < 0) {
       delete nicheOverrides[nicheId];
       delete nicheModes[nicheId];
     } else {
@@ -922,7 +923,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     });
     if (!isMockMode() && currentStore.slug) {
       return storeApi.updateStorePricing(currentStore.slug, {
-        type: 'niche',
+        type: margin === 0 ? 'niche_zero' : 'niche',
         targetId: nicheId,
         value: margin,
         mode: 'percent',

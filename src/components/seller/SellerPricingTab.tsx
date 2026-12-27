@@ -64,7 +64,7 @@ export const SellerPricingTab: React.FC<{ onOpenCatalog?: () => void }> = ({ onO
           {estimate !== undefined ? <dl aria-live="polite" className="divide-y divide-brand-border rounded-2xl border border-brand-border bg-brand-bg px-4">
             <div className="py-3">
               <dt className="text-sm text-slate-700">قیمت فروش به مشتری</dt>
-              <dd className="mt-1 text-lg font-extrabold tabular-nums text-[#261b41]">{formatPrice(estimate)} تومان</dd>
+              <dd className="mt-1 text-lg font-extrabold tabular-nums text-[var(--ui-ink)]">{formatPrice(estimate)} تومان</dd>
             </div>
             <div className="py-3">
               <dt className="text-sm text-slate-700">سود پیش از تخفیف</dt>

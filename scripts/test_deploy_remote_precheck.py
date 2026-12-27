@@ -30,7 +30,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 DEPLOY_REMOTE = REPO / "scripts/deploy_remote.py"
-REPO_GIT = Path.home() / "workspace/sellersho-git"
+REPO_GIT = REPO
 
 # Real SHAs: the floor check uses git merge-base, which fails closed
 # on fake SHAs.

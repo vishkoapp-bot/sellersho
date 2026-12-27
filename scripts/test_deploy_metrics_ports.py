@@ -342,7 +342,7 @@ class TestComposeCaptureWiring(unittest.TestCase):
         self.assertEqual(calls[0]["stdout"], "PIPE")
         argv = calls[0]["args"]
         self.assertEqual(argv[0:2], ("docker", "compose"))
-        files = [argv[i + 1] for i, a in enumerate(argv) if a == "-f"]
+        files = [Path(argv[i + 1]).as_posix() for i, a in enumerate(argv) if a == "-f"]
         self.assertEqual(files, ["/tmp/fake-drup/docker-compose.yml",
                                  "/tmp/fake-drup/docker-compose.ssl.yml",
                                  "/tmp/fake-drup/docker-compose.metrics-ports.yml"])
@@ -443,7 +443,8 @@ class TestMetricsFileShippedBeforeConfig(unittest.TestCase):
                               extra_files=("docker-compose.metrics-ports.yml",))
         self.assertNotEqual(result.returncode, 0,
                             "compose config must fail when the -f file is absent")
-        self.assertIn("no such file or directory", result.stderr)
+        self.assertIn("docker-compose.metrics-ports.yml", result.stderr)
+        self.assertRegex(result.stderr.lower(), "no such file or directory|cannot find the file specified")
 
     def test_ship_then_config_succeeds(self):
         # POSITIVE (fixed ordering): the exact ship operation the deploy

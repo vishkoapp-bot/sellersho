@@ -112,6 +112,16 @@ function global:docker { throw 'Local Docker forbidden' }
             if result.returncode:
                 raise AssertionError(result.stdout + result.stderr)
             cls.capture = json.loads((owned / 'captured.json').read_text(encoding='utf-8-sig'))
+            # Same fail-closed SSH shim, now with the exact expansion gates.
+            expanded = wrapper.replace('fixture.invalid', 'sellersho-newserver').replace(
+                '-PrimaryHost 185.129.117.9', '-PrimaryHost sellersho.com -StoreLinkExpansionCommit ' + COMMIT)
+            runner.write_text(expanded, encoding='utf-8')
+            result = subprocess.run([shell, '-NoProfile', '-NonInteractive',
+                                     '-ExecutionPolicy', 'Bypass', '-File', str(runner)],
+                                    capture_output=True, text=True, timeout=30)
+            if result.returncode:
+                raise AssertionError(result.stdout + result.stderr)
+            cls.expansion = json.loads((owned / 'captured.json').read_text(encoding='utf-8-sig'))['bodies'][1]
         cls.preflight, cls.release = cls.capture['bodies']
         # The build commands live inside the shell's `else` branch and are
         # indented in the emitted script.  Strip presentation whitespace
@@ -155,6 +165,12 @@ function global:docker { throw 'Local Docker forbidden' }
                            self.release.index('python3 "$release/scripts/release/make_manifest.py"'))
         self.assertLess(self.release.rindex('test -f "$release/release.json"'),
                         self.release.index('python3 "$release/scripts/deploy_remote.py"'))
+
+    def test_special_plan_is_explicit_and_separate(self):
+        self.assertIn(f"SELLERSHO_STORE_LINK_PLAN='{COMMIT}' python3", self.expansion)
+        self.assertNotIn('SELLERSHO_ROLLING=', self.expansion)
+        self.assertNotIn('SELLERSHO_STORE_LINK_PLAN=', self.release)
+        subprocess.run([str(BASH), '-n'], input=self.expansion, text=True, check=True, timeout=10)
 
     def test_node_image_supports_actual_locked_puppeteer_engine(self):
         engine = self.lock['packages']['node_modules/puppeteer']['engines']['node']
@@ -253,22 +269,30 @@ fi
             (owned / 'tools/npm').write_text(stub, encoding='utf-8', newline='\n')
             # cp makes the executable independent of Windows bind-mount modes.
             prepare = 'cp /app/tools/npm /usr/local/bin/npm && chmod 755 /usr/local/bin/npm && '
+            # Keep build products inside the Linux container. Docker Desktop
+            # may create host files inaccessible to the invoking Windows user.
+            verify = """
+set -eu
+cp -R /fixture/. /app/
+status=0
+sh -ec "$1" || status=$?
+test "$(cat /app/package.json)" = '{"fixture":true}'
+test -f /app/tools/npm
+if [ -z "$FAIL_PHASE" ]; then
+  test "$status" = 0
+  test "$(cat /app/dist/index.html)" = built
+  test ! -e /app/node_modules
+else
+  test "$status" != 0
+  test -f /app/node_modules/build-dependency
+fi
+"""
             command = ['docker', 'run', '--rm', '--network', 'none',
-                       '--mount', 'type=bind,source=' + str(owned) + ',target=/app',
+                       '--mount', 'type=bind,source=' + str(owned) + ',target=/fixture,readonly',
                        '--workdir', '/app', '--env', 'FAIL_PHASE=' + failure,
-                       'node:24-alpine', 'sh', '-c', prepare + self.node[-1]]
+                       'node:24-alpine', 'sh', '-c', verify, 'verify', prepare + self.node[-1]]
             result = subprocess.run(command, capture_output=True, text=True, timeout=30)
-            self.assertEqual((owned / 'package.json').read_text(), '{"fixture":true}')
-            self.assertTrue((owned / 'tools/npm').is_file(), 'Source must be preserved')
-            if not failure:
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual((owned / 'dist/index.html').read_text().strip(), 'built')
-                self.assertFalse((owned / 'node_modules').exists(),
-                                 'Generated npm dependencies must not overlap the Go build peak')
-            else:
-                self.assertNotEqual(result.returncode, 0, 'Failed/missing build must block release')
-                self.assertTrue((owned / 'node_modules/build-dependency').is_file(),
-                                'Failed build retains its generated diagnostics')
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_successful_frontend_build_discards_only_generated_dependencies(self):
         self.exercise_frontend_build_phase()

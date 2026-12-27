@@ -31,11 +31,12 @@ func openPaymentConcurrencyDB(t *testing.T) *sql.DB {
 
 func TestConcurrentPaymentCallbacksConsumeInventoryOnce(t *testing.T) {
 	db := openPaymentConcurrencyDB(t)
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	ctx := context.Background()
 	suffix := uuid.NewString()[:12]
 	userID := uuid.NewString()
 	storeID := "store-pay-" + suffix
+	supplierID := "supplier-pay-" + suffix
 	productID := "product-pay-" + suffix
 	orderID := "order-pay-" + suffix
 	orderNumber := "ORD-PAY-" + suffix
@@ -51,7 +52,13 @@ func TestConcurrentPaymentCallbacksConsumeInventoryOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.ExecContext(ctx, `INSERT INTO products(id,title,slug,category_slug,supplier_id,original_price,supplier_base_cost,platform_margin,stock) VALUES($1,'Payment concurrency product',$1,'digital','sup-ali',2000,1000,100,1)`, productID)
+	// Other integration tests rebuild the disposable schema without demo
+	// suppliers. The payment transaction must lock a real supplier row.
+	_, err = db.ExecContext(ctx, `INSERT INTO suppliers(id,name,owner_user_id,approval_status) VALUES($1,'Payment concurrency supplier',$2,'approved')`, supplierID, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(ctx, `INSERT INTO products(id,title,slug,category_slug,supplier_id,original_price,supplier_base_cost,platform_margin,stock) VALUES($1,'Payment concurrency product',$1,'digital',$2,2000,1000,100,1)`, productID, supplierID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,12 +78,13 @@ func TestConcurrentPaymentCallbacksConsumeInventoryOnce(t *testing.T) {
 		_, _ = db.Exec(`DELETE FROM payment_transactions WHERE id=$1`, paymentID)
 		_, _ = db.Exec(`DELETE FROM orders WHERE id=$1`, orderID)
 		_, _ = db.Exec(`DELETE FROM products WHERE id=$1`, productID)
+		_, _ = db.Exec(`DELETE FROM suppliers WHERE id=$1`, supplierID)
 		_, _ = db.Exec(`DELETE FROM stores WHERE id=$1`, storeID)
 		_, _ = db.Exec(`DELETE FROM users WHERE id=$1`, userID)
 	})
 
 	repo := NewOrderRepository(db)
-	warehouse := seedCanonicalWarehouseStock(t, db, productID, "sup-ali", 1)
+	warehouse := seedCanonicalWarehouseStock(t, db, productID, supplierID, 1)
 	seedCanonicalWarehouseOrderOrigins(t, db, orderID, warehouse)
 	start := make(chan struct{})
 	results := make(chan error, 2)

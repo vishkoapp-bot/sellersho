@@ -5,6 +5,7 @@ import { catalogApi, ProductDto } from '../services/catalogApi';
 import { isMockMode, tokenStore } from '../services/apiClient';
 import { useAuth } from './AuthContext';
 import { wishlistApi } from '../services/wishlistApi';
+import { catalogHierarchy } from '../utils/catalogHierarchy';
 
 // FIX 4 (team 04 G2): the backend serves gallery images, specs and
 // variants; map them through instead of hardcoding specs: {} and a
@@ -104,7 +105,7 @@ export const mapBackendProduct = (product: ProductDto): Product => ({
   description: product.description,
   warehouse: product.warehouse,
   preparationDays: 1,
-  supplierWarranty: product.supplierWarranty || (product.id.startsWith('jm-') ? 'ضمانت فروشنده ثبت نشده' : 'ضمانت اصالت کالا'),
+  supplierWarranty: product.supplierWarranty || (product.id.startsWith('jm-') ? '' : 'ضمانت اصالت کالا'),
   featured: false,
   specialDeal: false,
   nicheIds: product.nicheIds,
@@ -726,7 +727,8 @@ export const ProductProvider: React.FC<{ children: ReactNode; deferCatalog?: boo
 
   const filterByCategory = (categorySlug: string): Product[] => {
     if (categorySlug === 'all') return products;
-    return products.filter((p) => p.category === categorySlug);
+    const { descendants } = catalogHierarchy(categories, categorySlug);
+    return products.filter((p) => descendants.has(p.category));
   };
 
   const value: ProductContextType = {

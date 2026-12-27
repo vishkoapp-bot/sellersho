@@ -7,6 +7,7 @@ import { isProductPublishedInStore } from '../utils/storeAssortment';
 import { useToast } from "../context/ToastContext";
 import { Layers, Package, Plus } from "lucide-react";
 import { FallbackImage } from './common/FallbackImage';
+import { OriginalityBadge, showOriginalityNotice } from './common/OriginalityBadge';
 import { cardPriceOf, cardPriceRangeOf } from "../utils/cardPrice";
 
 import { activeProductVariants, cartQuantityAllowed, resolvePurchase } from '../utils/productPurchase';
@@ -67,7 +68,8 @@ export const DealProductCard: React.FC<DealProductCardProps> = ({ product }) => 
             <a className="product-title-link" href={buildProductUrl(product, activeStoreSlugOf({ currentStore, routeStoreSlug }) ?? undefined)}
               onClick={event => followStoreLink(event, () => openProductDetail(product))}>{product.title}</a>
           </p>
-          {product.isOriginal === false && (
+          <OriginalityBadge product={product} />
+          {showOriginalityNotice(product) && (
             <div className="flex mt-1">
               <span className="bg-amber-500 text-white font-extrabold text-[9px] px-1.5 py-0.5 rounded shadow-xs">
                 {product.id.startsWith('jm-') ? 'اصالت تأیید نشده' : 'غیر اصل'}

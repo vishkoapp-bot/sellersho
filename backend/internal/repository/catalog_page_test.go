@@ -31,7 +31,7 @@ func catalogCandidateFixture(t *testing.T) (*CatalogRepository, *sql.Tx) {
 	if _, err := tx.ExecContext(ctx, `CREATE SCHEMA `+schema); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"products", "suppliers", "stores", "store_products", "niches", "product_niches", "product_attribute_values"} {
+	for _, table := range []string{"products", "product_variants", "suppliers", "stores", "store_products", "niches", "product_niches", "product_attribute_values"} {
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE `+schema+`.`+table+` (LIKE public.`+table+` INCLUDING ALL)`); err != nil {
 			t.Fatal(err)
 		}
@@ -196,6 +196,17 @@ func TestCatalogCandidateScopeFiltersPrecedeLimit(t *testing.T) {
 	}
 	if len(stock.Keys) != 0 {
 		t.Fatal("stock filter applied after page selection or ignored")
+	}
+	if _, err := tx.Exec(`CREATE TABLE categories(id text, slug text, parent_id text, title text);
+		INSERT INTO categories VALUES ('a','root',NULL,'Root'),('b','branch','a','Branch'),('c','page-even','b','Leaf')`); err != nil {
+		t.Fatal(err)
+	}
+	original := true
+	branch, err := r.GetProductCandidatePageTx(context.Background(), tx, central, catalogpage.Filter{
+		Category: "root", IsOriginal: &original, InStockOnly: true, Niche: "page-niche",
+	}, 1, nil)
+	if err != nil || len(branch.Keys) != 1 || branch.Keys[0].ID != "page-prod-240" || branch.HasMore {
+		t.Fatalf("subtree with filters: %+v %v", branch, err)
 	}
 }
 

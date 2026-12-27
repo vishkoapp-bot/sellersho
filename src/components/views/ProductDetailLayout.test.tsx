@@ -5,6 +5,36 @@ import { batch8Browser, clickText, waitText } from '../../../scripts/fixtures/ca
 const visit = batch8Browser({ inlineVazirmatn: true });
 const buy = 'button[aria-label="افزایش تعداد"]';
 
+test('long Persian product titles fit without truncation and originality follows the catalog flag', async () => {
+  for (const width of [360, 1366]) {
+    await visit('/product/jm-79536?joy-title', width, async page => {
+      await page.waitForSelector('.central-pdp-title');
+      await page.evaluate(() => document.fonts.ready);
+      const result = await page.$eval('.central-pdp-title', title => {
+        const style = getComputedStyle(title);
+        return {
+          font: parseFloat(style.fontSize),
+          lines: Math.round(title.getBoundingClientRect().height / parseFloat(style.lineHeight)),
+          fits: title.scrollWidth <= title.clientWidth && title.scrollHeight <= title.clientHeight + 1,
+          intro: title.parentElement?.textContent,
+        };
+      });
+      assert.match(result.intro ?? '', /اصالت کالا/);
+      assert.match(result.intro ?? '', /OP_X8.*آب شیرین کن/);
+      assert.ok(result.font >= 17 && result.font <= 24 && result.lines <= 3 && result.fits, JSON.stringify(result));
+    });
+  }
+  for (const confirmed of [true, false]) {
+    await visit('/?category=all&joy-title' + (confirmed ? '' : '&unconfirmed'), 360, async page => {
+      const card = '[data-testid="product-item"]:has([href*="jm-79536"])';
+      await page.waitForSelector(card);
+      const text = await page.$eval(card, node => node.textContent ?? '');
+      assert.equal(text.includes('اصالت کالا'), confirmed);
+      assert.equal(text.includes('اصالت تأیید نشده'), !confirmed);
+    });
+  }
+});
+
 test('central campaign and discount badges fit a narrow screen and keep the actual discount beside the old price', async () => {
   const campaign = '.shop-badge--campaign';
   const palette = 'rgb(239, 199, 113)';

@@ -90,13 +90,12 @@
 
 .central-pdp-title {
   color: var(--pdp-ink);
-  font-size: clamp(1.45rem, 3.6vw, 2.65rem);
-  font-weight: 850;
-  line-height: 1.36;
-  padding-inline-start: .58em;
-  border-inline-start: 2px solid var(--ui-brass, #a37c47);
+  margin: 0;
+  font-size: clamp(1.0625rem, .9rem + .7vw, 1.5rem);
+  font-weight: 750;
+  line-height: 1.6;
   overflow-wrap: anywhere;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 .central-pdp-breadcrumb {

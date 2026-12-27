@@ -580,6 +580,43 @@ func TestCatalogPriceIndexStalenessAndRestart(t *testing.T) {
 	}
 }
 
+func TestCatalogSubtreePagingAndBounds(t *testing.T) {
+	fx := perf01FixtureSetup(t)
+	ctx := context.Background()
+	if _, err := fx.tx.Exec(`CREATE TABLE categories(id text PRIMARY KEY, parent_id text, slug text, title text);
+		INSERT INTO categories(id,parent_id,slug) VALUES
+		('1',NULL,'home'),('2','1','drinks'),('3','2','cat-odd'),('4','1','cat-even')`); err != nil {
+		t.Fatal(err)
+	}
+	var centralIDs []string
+	for i := 1; i <= 38; i++ {
+		centralIDs = append(centralIDs, perf01ProdID(i))
+	}
+	fx.refreshAll(t, fx.central, centralIDs)
+	fx.refreshAll(t, fx.storeA, []string{perf01ProdID(1), perf01ProdID(2), perf01ProdID(5), perf01ProdID(39)})
+	central := catalogpage.Scope{ID: "perf01-central", OwnerType: "central", Revision: 1}
+	store := catalogpage.Scope{ID: "perf01-A", OwnerType: "dropshipper", Revision: 1}
+	for _, tc := range []struct {
+		scope catalogpage.Scope
+		slug  string
+		want  int
+	}{{central, "home", 38}, {central, "drinks", 19}, {central, "cat-odd", 19}, {store, "home", 3}, {store, "drinks", 2}, {store, "missing", 0}} {
+		filter := catalogpage.Filter{Category: tc.slug, Sort: "cheapest"}
+		ids, total := b1aAllKeys(t, fx, tc.scope, filter)
+		bounds, err := fx.repo.GetCatalogPriceBoundsTx(ctx, fx.tx, tc.scope, filter)
+		if err != nil || len(ids) != tc.want || len(b1aIDSet(ids)) != tc.want || total != tc.want || bounds.Count != tc.want {
+			t.Fatalf("%+v: %v, total %d, bounds %+v, err %v", tc, ids, total, bounds, err)
+		}
+	}
+	if _, err := fx.tx.Exec("UPDATE categories SET parent_id='3' WHERE id='1'"); err != nil {
+		t.Fatal(err)
+	}
+	total, err := fx.repo.CountCatalogCandidatesTx(ctx, fx.tx, central, catalogpage.Filter{Category: "home"})
+	if err != nil || total != 38 {
+		t.Fatalf("cycle: total %d, err %v", total, err)
+	}
+}
+
 func TestCatalogPriceBoundsMatchEngine(t *testing.T) {
 	fx := perf01FixtureSetup(t)
 	ctx := context.Background()

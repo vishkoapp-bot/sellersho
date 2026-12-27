@@ -8,6 +8,7 @@ import { DEFAULT_CATALOG_FILTER, useProducts } from '../../context/ProductContex
 import { catalogApi, type FacetAttribute, type FacetBrand } from '../../services/catalogApi';
 import { isMockMode } from '../../services/apiClient';
 import type { Category } from '../../types';
+import { catalogHierarchy } from '../../utils/catalogHierarchy';
 import { remainingCatalogCount } from '../../utils/catalogRemaining';
 import { CENTRAL_SHOP_PATH } from '../../utils/platformHost';
 import { followStoreLink } from '../../utils/followStoreLink';
@@ -55,34 +56,7 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   // Keep observed choices visible when a selected facet narrows the results.
   const [observed, setObserved] = useState<{ category: string; brands: Set<string>; values: Set<number> } | null>(null);
 
-  const hierarchy = useMemo(() => {
-    const byId = new Map(categories.map(category => [category.id, category]));
-    const bySlug = new Map(categories.map(category => [category.slug, category]));
-    const byParent = new Map<string | null, Category[]>();
-    for (const category of categories) {
-      const parent = category.parentId && byId.has(category.parentId) ? category.parentId : null;
-      const children = byParent.get(parent) ?? [];
-      children.push(category);
-      byParent.set(parent, children);
-    }
-    const path: Category[] = [];
-    const seen = new Set<string>();
-    let current = bySlug.get(selectedCategory);
-    while (current && !seen.has(current.id)) {
-      seen.add(current.id);
-      path.unshift(current);
-      current = current.parentId ? byId.get(current.parentId) : undefined;
-    }
-    const selected = bySlug.get(selectedCategory);
-    const descendants = new Set<string>();
-    const walk = (category: Category) => {
-      if (descendants.has(category.slug)) return;
-      descendants.add(category.slug);
-      byParent.get(category.id)?.forEach(walk);
-    };
-    if (selected) walk(selected);
-    return { byParent, selected, path, descendants };
-  }, [categories, selectedCategory]);
+  const hierarchy = useMemo(() => catalogHierarchy(categories, selectedCategory), [categories, selectedCategory]);
 
   useEffect(() => {
     if (storeSlug) setActiveView('seller_storefront', { storeSlug });
@@ -161,7 +135,7 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     if (liveMode) return products;
     const query = normalizePersianText(searchQuery.trim()).toLowerCase();
     const matches = products.filter(product => (
-      (selectedCategory === 'all' || product.category === selectedCategory) &&
+      (selectedCategory === 'all' || hierarchy.descendants.has(product.category)) &&
       (!query || normalizePersianText(`${product.title} ${product.description}`).toLowerCase().includes(query)) &&
       (!inStockOnly || productCanBePurchased(product)) && (!onlyOriginal || product.isOriginal === true) &&
       (minPrice === null || product.price >= minPrice) && (maxPrice === null || product.price <= maxPrice) &&
@@ -176,7 +150,7 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       if (sort === 'discount') return b.discountPercent - a.discountPercent;
       return (b.salesCount || 0) - (a.salesCount || 0);
     });
-  }, [products, liveMode, searchQuery, selectedCategory, inStockOnly, onlyOriginal, minPrice, maxPrice, brands, attributes, sort]);
+  }, [products, liveMode, searchQuery, selectedCategory, hierarchy, inStockOnly, onlyOriginal, minPrice, maxPrice, brands, attributes, sort]);
 
   const showSkeleton = catalogLoading && visible.length === 0;
   const total = liveMode ? catalogTotal : visible.length;

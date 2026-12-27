@@ -3,6 +3,7 @@ import { Product } from '../types';
 import { useStore } from '../context/StoreContext';
 import { Truck, ShieldCheck, Building2, Star, RotateCcw, AlertTriangle, Package } from 'lucide-react';
 import { productWeightLabel } from '../utils/productPurchase';
+import { OriginalityBadge, showOriginalityNotice } from './common/OriginalityBadge';
 
 interface ProductInfoRightProps {
   product: Product;
@@ -49,7 +50,8 @@ export const ProductInfoRight: React.FC<ProductInfoRightProps> = ({ product }) =
         </div>
 
         {/* Requirement 23: Non-original legal authenticity badge */}
-        {product.isOriginal === false && (
+        <OriginalityBadge product={product} className="mb-1.5" />
+        {showOriginalityNotice(product) && (
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 border border-amber-300 text-amber-900 rounded-xl text-xs font-bold mb-1.5">
             <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0"  strokeWidth={1.5}/>
             <span>{product.id.startsWith('jm-') ? 'اصالت تأیید نشده' : 'کالای غیر اصل (High Copy)'}</span>
@@ -86,10 +88,10 @@ export const ProductInfoRight: React.FC<ProductInfoRightProps> = ({ product }) =
           <Truck className="w-4 h-4 text-emerald-600 shrink-0"  strokeWidth={1.5}/>
           <span>{product.warehouse} (آماده ارسال سریع)</span>
         </div>
-        <div className="flex items-center gap-2">
+        {product.supplierWarranty && <div className="flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0"  strokeWidth={1.5}/>
           <span>{product.supplierWarranty}</span>
-        </div>
+        </div>}
         <div className="flex items-center gap-2">
           <RotateCcw className="w-4 h-4 text-amber-600 shrink-0"  strokeWidth={1.5}/>
           <span>۷ روز مهلت تست و بازگشت کالا</span>

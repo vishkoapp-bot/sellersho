@@ -5,6 +5,7 @@ import { toPersianDigits } from '../../../utils/formatters';
 import { useStore } from '../../../context/StoreContext';
 import { Truck, ShieldCheck, RotateCcw, Star, ChevronLeft } from 'lucide-react';
 import { CampaignDiscountBadge } from '../../../components/common/CampaignDiscountBadge';
+import { OriginalityBadge } from '../../common/OriginalityBadge';
 import { VerifiedStoreReviews } from '../../storefront/VerifiedStoreReviews';
 import { productWeightLabel, resolveStockBadge } from '../../../utils/productPurchase';
 import { productAttributeLabel } from '../../../utils/productAttributeLabels';
@@ -134,10 +135,10 @@ export const ProductDetailAssurances: React.FC<{ product: Product; fashion?: boo
           <Truck className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.5} />
           ارسال پستی به سراسر کشور
         </li>}
-        <li className="flex items-center gap-1.5">
+        {(product.supplierWarranty || !product.id.startsWith('jm-')) && <li className="flex items-center gap-1.5">
           <ShieldCheck className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.5} />
           {product.supplierWarranty || 'ضمانت اصالت و سلامت'}
-        </li>
+        </li>}
         <li className="flex items-center gap-1.5">
           <RotateCcw className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.5} />
           {returnWindowDays != null ? `${toPersianDigits(returnWindowDays)} روز مهلت تست و بازگشت` : 'مهلت تست و بازگشت'}
@@ -189,6 +190,7 @@ export const ProductDetailInfo: React.FC<{ product: Product; fashion?: boolean; 
       <div className={`flex flex-wrap items-center gap-3 text-[11px] lg:text-sm ${fashion ? 'text-[#737373]' : 'text-slate-500'}`}>
         {!central && <span>دسته: {categoryTitle}</span>}
         {product.brand ? <button type="button" onClick={() => openCatalogBrand(product.brand!)} className={fashion ? 'hover:underline hover:text-[#1c1c1a] font-bold cursor-pointer' : 'hover:underline hover:text-brand-deep font-bold cursor-pointer'}>برند: {product.brand}</button> : null}
+        <OriginalityBadge product={product} />
       </div>
 
       <h1 className={fashion ? 'text-xl lg:text-[32px] font-extrabold text-[#1c1c1a] leading-[1.4] tracking-normal' : central ? 'central-pdp-title' : 'text-base lg:text-2xl font-extrabold text-slate-900 leading-snug'}>{product.title}</h1>

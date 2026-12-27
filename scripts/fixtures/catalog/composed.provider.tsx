@@ -78,6 +78,14 @@ if (routeParams.has('product-links')) {
   Object.assign(products[0], { spnNumber: 10000001, slug: 'product-1793551139824' });
 }
 if (routeParams.has('modern-stock-filter')) products[1].stock = 0;
+if (routeParams.has('joy-title')) {
+  Object.assign(products[0], {
+    id: 'jm-79536',
+    title: 'دستگاه تصفیه آب 8 مرحله ای O2 press مدل OP_X8 به همراه پک 3 عددی فیلتر اضافه – آب شیرین کن',
+    brand: 'O2 press',
+    isOriginal: !routeParams.has('unconfirmed'),
+  });
+}
 if (routeParams.has('storefront-catalog')) {
   Object.assign(products[10], { title: 'دوربین کمیاب ویترین', category: 'camera' });
   products[11].category = 'camera';

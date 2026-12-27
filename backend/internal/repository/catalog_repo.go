@@ -91,6 +91,25 @@ func (r *CatalogRepository) IsSupplierSuspended(ctx context.Context, supplierID 
 	return suspended, nil
 }
 
+// Apply the same subtree before pagination, price refresh and aggregation.
+// UNION terminates even for a malformed cycle. The direct match also supports
+// legacy products whose slug has no corresponding category row.
+func catalogCategoryPredicate(param string, hasCategories bool) string {
+	direct := "p.category_slug=" + param
+	if !hasCategories {
+		return direct
+	}
+	return "(" + direct + ` OR p.category_slug IN (
+		WITH RECURSIVE subtree(id, slug) AS (
+			SELECT id, slug FROM categories WHERE slug=` + param + `
+			UNION
+			SELECT child.id, child.slug FROM categories child
+			JOIN subtree parent ON child.parent_id=parent.id
+		)
+		SELECT slug FROM subtree
+	))`
+}
+
 // GetProducts returns active reference products matching the filter with their assigned niche IDs.
 // With filter.StoreScoped set it instead returns the named store's own
 // assortment (see ProductFilter), with no other change to the query shape.
@@ -100,7 +119,7 @@ func (r *CatalogRepository) GetProducts(ctx context.Context, filter ProductFilte
 	argIdx := 1
 
 	if filter.CategorySlug != "" && filter.CategorySlug != "all" {
-		whereClauses = append(whereClauses, fmt.Sprintf("p.category_slug = $%d", argIdx))
+		whereClauses = append(whereClauses, catalogCategoryPredicate(fmt.Sprintf("$%d", argIdx), r.categoriesTableExists(ctx)))
 		args = append(args, filter.CategorySlug)
 		argIdx++
 	}
@@ -379,12 +398,8 @@ func (r *CatalogRepository) ReserveInventoryHold(ctx context.Context, cache *Red
 	return cache.HoldInventoryUntil(ctx, orderID, ref.ProductID, ref.VariantID, quantity, stock, deadline)
 }
 
-// GetCategoryProductCounts returns, for every category id, the count
-// of ACTIVE products directly assigned to that category (products
-// whose category_slug equals the category's own slug). FIX 12: live
-// shows "موبایل" as ۲ کالا while the subtree count gave ۴ (mobile 2 +
-// child "گوشی موبایل" 2); every other top-level count matched either
-// way, so the direct count is the live definition.
+// GetCategoryProductCounts rolls each populated category up to its ancestors
+// once, retaining empty categories and the catalog's visibility rules.
 func (r *CatalogRepository) GetCategoryProductCounts(ctx context.Context) (map[string]int, error) {
 	// Gap 12 predicate, same to_regclass guard as GetProducts.
 	suspendedClause := ""
@@ -393,9 +408,17 @@ func (r *CatalogRepository) GetCategoryProductCounts(ctx context.Context) (map[s
 			AND NOT EXISTS (SELECT 1 FROM suppliers s WHERE s.id = p.supplier_id AND s.approval_status = 'suspended')`
 	}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT c.id, COUNT(p.id) FROM categories c
-		LEFT JOIN products p ON p.category_slug = c.slug AND p.is_active = TRUE`+suspendedClause+`
-		GROUP BY c.id
+		WITH RECURSIVE totals(id, parent_id, source_id, n) AS (
+			SELECT c.id, c.parent_id, c.id, COUNT(p.id)
+			FROM categories c
+			JOIN products p ON p.category_slug = c.slug AND p.is_active = TRUE`+suspendedClause+`
+			GROUP BY c.id, c.parent_id
+			UNION
+			SELECT c.id, c.parent_id, t.source_id, t.n
+			FROM totals t JOIN categories c ON c.id=t.parent_id
+		)
+		SELECT c.id, COALESCE(SUM(t.n),0) FROM categories c
+		LEFT JOIN totals t ON t.id=c.id GROUP BY c.id
 	`)
 	if err != nil {
 		return nil, err

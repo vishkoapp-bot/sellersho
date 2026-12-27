@@ -1386,7 +1386,7 @@ func handleProductDetail(w http.ResponseWriter, r *http.Request, ctx context.Con
 }
 
 // productPriceBoundsResponse is the D05 shape: minPrice/maxPrice/count
-// over active products only, with an exact category filter.
+// over active products in the requested category subtree.
 type productPriceBoundsResponse struct {
 	MinPrice int64 `json:"minPrice"`
 	MaxPrice int64 `json:"maxPrice"`
@@ -1415,7 +1415,7 @@ func computePriceBounds(prices []int64) productPriceBoundsResponse {
 // handleProductPriceBounds implements GET /products/price-bounds (D05).
 // Bounds are computed from the live percent engine's final prices over
 // active products only (GetProducts enforces is_active), with the same
-// exact category_slug match as the list. The live probe
+// category subtree as the list. The live probe
 // {198000, 63800000, 40} is a shape example, never hardcoded data.
 // Storefront exception, mirroring handleProductsList: a ?storeSlug=
 // naming an existing non-central dropshipper store scopes the priced

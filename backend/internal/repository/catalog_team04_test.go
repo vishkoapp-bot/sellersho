@@ -224,10 +224,10 @@ func TestTeam04CatalogRepo(t *testing.T) {
 	if err != nil || len(byPartial) != 1 || byPartial[0].ID != "prod-active-2" {
 		t.Fatalf("brand exact 'نشر' = %v (err %v), want only prod-active-2 (no partial match)", idsOf(byPartial), err)
 	}
-	// D39: category filter is an EXACT category_slug match.
+	// A shared slug prefix alone is not a category relationship.
 	byCat, err := repo.GetProducts(ctx, ProductFilter{CategorySlug: "gold"})
 	if err != nil || len(byCat) != 0 {
-		t.Fatalf("category 'gold' = %d, want 0 (no child expansion)", len(byCat))
+		t.Fatalf("category 'gold' = %d, want 0 (unrelated slug)", len(byCat))
 	}
 	// D42: detail of an inactive product still resolves (live 200).
 	inactive, err := repo.GetProductByID(ctx, "prod-inactive-1")
@@ -278,7 +278,7 @@ func TestTeam04CatalogRepo(t *testing.T) {
 			t.Fatalf("cat-gold parentId = %v, want nil", c.ParentID)
 		}
 	}
-	// Category JSON includes the direct active-product count.
+	// Category JSON includes the active-product count for its subtree.
 	b, _ := json.Marshal(cats[0])
 	var m map[string]json.RawMessage
 	_ = json.Unmarshal(b, &m)
@@ -292,7 +292,19 @@ func TestTeam04CatalogRepo(t *testing.T) {
 	}
 	var categoryCount int
 	if err := json.Unmarshal(m["productCount"], &categoryCount); err != nil || categoryCount != 0 {
-		t.Fatalf("category count=%d error=%v, want zero for category without directly assigned products", categoryCount, err)
+		t.Fatalf("category count=%d error=%v, want zero for empty subtree", categoryCount, err)
+	}
+	if _, err := db.Exec(`INSERT INTO categories(id,title,slug,parent_id) VALUES
+		('cat-metal','Metal','metal','cat-gold'),('cat-bracelet','Bracelet','gold-silver','cat-metal')`); err != nil {
+		t.Fatal(err)
+	}
+	counts, err := repo.GetCategoryProductCounts(ctx)
+	if err != nil || counts["cat-gold"] != 1 || counts["cat-metal"] != 1 || counts["cat-bracelet"] != 1 || counts["cat-digital"] != 0 {
+		t.Fatalf("subtree counts %v, error %v", counts, err)
+	}
+	byCat, err = repo.GetProducts(ctx, ProductFilter{CategorySlug: "gold"})
+	if err != nil || len(byCat) != 1 || byCat[0].ID != "prod-active-1" || byCat[0].CategorySlug != "gold-silver" {
+		t.Fatalf("grandchild products %v, error %v", idsOf(byCat), err)
 	}
 	// D43: search logging writes the normalised term and catalog count.
 	catalogCount := 1

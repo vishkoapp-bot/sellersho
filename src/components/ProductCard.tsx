@@ -8,6 +8,7 @@ import { useToast } from '../context/ToastContext';
 import { Layers, Package, Plus, ShoppingCart } from 'lucide-react';
 import { ReturnWindowBadge } from './ReturnWindowBadge';
 import { CampaignDiscountBadge } from './common/CampaignDiscountBadge';
+import { OriginalityBadge, showOriginalityNotice } from './common/OriginalityBadge';
 import { FallbackImage } from './common/FallbackImage';
 import { cardPriceOf, cardPriceRangeOf } from '../utils/cardPrice';
 
@@ -74,7 +75,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, compactAdd = 
         {central ? (
           <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex flex-col items-start gap-1">
             {displayPrice.discountPercent > 0 && product.campaignName && <CampaignDiscountBadge campaignName={product.campaignName} central size="sm" />}
-            {product.isOriginal === false && <span className="shop-badge shop-badge--notice">{product.id.startsWith('jm-') ? 'اصالت تأیید نشده' : 'غیر اصل'}</span>}
+            <OriginalityBadge product={product} />
+            {showOriginalityNotice(product) && <span className="shop-badge shop-badge--notice">{product.id.startsWith('jm-') ? 'اصالت تأیید نشده' : 'غیر اصل'}</span>}
           </div>
         ) : <>
         {displayPrice.discountPercent > 0 && (
@@ -87,7 +89,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, compactAdd = 
           </div>
         )}
 
-        {product.isOriginal === false && (
+        <OriginalityBadge product={product} className="pointer-events-none absolute bottom-2 right-2 z-10" />
+        {showOriginalityNotice(product) && (
           <div className="product-card-identity pointer-events-none absolute top-2 left-2 z-10 bg-amber-500 text-white font-extrabold text-[9px] px-1.5 py-0.5 rounded shadow-xs">
             {product.id.startsWith('jm-') ? 'اصالت تأیید نشده' : 'غیر اصل'}
           </div>

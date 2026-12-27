@@ -10,6 +10,7 @@ import type { Product } from '../types';
 import { followStoreLink } from '../utils/followStoreLink';
 import { pathForView } from '../utils/routing';
 import { productCanBePurchased } from '../utils/productPurchase';
+import { catalogHierarchy } from '../utils/catalogHierarchy';
 import { ProductCarouselSection } from './ProductCarouselSection';
 import { ProductGridSection } from './ProductGridSection';
 import { campaignAddress, uniqueCampaignBanners, HeroSlider } from './HeroSlider';
@@ -58,7 +59,7 @@ function BannerTiles({ id, position, title, offset, limit, selection, wide }: { 
 }
 
 function HomepageProducts({ section, primaryGrid }: { section: HomepageSection; primaryGrid: boolean }) {
-  const { products, catalogFilter, catalogLoading, catalogError } = useStore();
+  const { products, categories, catalogFilter, catalogLoading, catalogError } = useStore();
   const config = section.config ?? {};
   const selection = homepageSelection(config.productIds);
   const idsKey = selection === undefined ? undefined : JSON.stringify(selection);
@@ -88,7 +89,8 @@ function HomepageProducts({ section, primaryGrid }: { section: HomepageSection; 
     return () => controller.abort();
   }, [scoped, slug, idsKey, limit, attempt, includeUnavailable]);
 
-  const items = scoped ? categoryProducts ?? [] : selection ? orderHomepageItems(products, selection) : slug ? products.filter(product => product.category === slug) : products;
+  const subtree = !scoped && slug ? catalogHierarchy(categories, slug).descendants : null;
+  const items = scoped ? categoryProducts ?? [] : selection ? orderHomepageItems(products, selection) : subtree ? products.filter(p => subtree.has(p.category)) : products;
 
   const curated = items.filter(product => product.title.trim() && (product.image?.trim() || product.images?.some(src => src.trim()))
     && (includeUnavailable || (productCanBePurchased(product) && !failedPhotos.has(photoKey(product)))));

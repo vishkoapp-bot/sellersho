@@ -259,7 +259,7 @@ func priceFilterParts(scope catalogpage.Scope, filter catalogpage.Filter, withIn
 		where = append(where, `p.is_active=TRUE`)
 	}
 	if filter.Category != "" && filter.Category != "all" {
-		where = append(where, `p.category_slug=`+arg(filter.Category))
+		where = append(where, catalogCategoryPredicate(arg(filter.Category), hasCategories))
 	}
 	if filter.Niche != "" && filter.Niche != "all" {
 		niche := arg(filter.Niche)

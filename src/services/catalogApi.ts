@@ -322,10 +322,12 @@ export const catalogApi = {
       } catch {
         return done(false);
       }
+      if (!Array.isArray(res?.items)) return done(false);
       if (includeInactiveApplied === undefined) includeInactiveApplied = res.includeInactiveApplied;
       items.push(...res.items);
       if (opts.stopWhen?.(items)) return done(true);
-      if (!res.hasMore || !res.nextCursor) return done(true);
+      if (!res.hasMore) return done(true);
+      if (!res.nextCursor || res.nextCursor === cursor) return done(false);
       cursor = res.nextCursor;
     }
     return done(false);

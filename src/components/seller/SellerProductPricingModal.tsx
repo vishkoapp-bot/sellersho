@@ -277,9 +277,13 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
   const handleConfirmNicheBulkApply = async () => {
     if (!productNiche || isLocked || !isProfitValid || numVal <= 0) return;
     const resNiche = await updateStoreNichePriceOverride(productNiche.id, numVal);
+    if (!resNiche.ok) {
+      error(saveErrorText(resNiche.status));
+      return;
+    }
     const resProduct = await updateStoreProductPriceOverrideWithMode(product.id, numVal);
-    if (!resNiche.ok || !resProduct.ok) {
-      error(saveErrorText((!resNiche.ok ? resNiche.status : resProduct.status)));
+    if (!resProduct.ok) {
+      error('سود گروه ذخیره شد، اما ذخیرهٔ سود اختصاصی این محصول تأیید نشد.');
       return;
     }
     success(`نرخ سود نیچ «${productNiche.title}» ذخیره شد.`);

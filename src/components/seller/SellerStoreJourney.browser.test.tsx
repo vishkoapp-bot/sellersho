@@ -13,6 +13,12 @@ const storefronts = new Map<string, { templateId: string; templateConfig: Record
 const templateWrites: Array<{ method: string; target: string }> = [];
 const settingsWrites: Record<string, unknown>[] = [];
 const approvalWrites: unknown[] = [];
+const changes = new Map<string, { id: string; kind: string; value: string; status: string; rejectionReason?: string }>();
+let publishedName = '';
+let missingReceipt = false;
+let staleSettings = false;
+let suspended = false;
+const appeals: { key: string; storeId: string; message: string }[] = [];
 const store = { id: storeId, slug, name: 'Second shop', ownerType: 'dropshipper', tagline: 'Original tagline', activeCategories: [] };
 let script: string;
 let baseUrl: string;
@@ -57,19 +63,30 @@ const server = createServer(async (req, res) => {
       : { success: true, storeId: id, ...storefronts.get(id) });
   }
   if (route === `/stores/${slug}/settings` || route === `/stores/${slug}/change-requests`) {
+    if (req.method === 'GET') return send({ ...store, name: publishedName || store.name, changes: [...changes.values()] });
     let body = '';
     for await (const chunk of req) body += chunk;
     const input = JSON.parse(body);
     if (route.endsWith('/settings')) {
       settingsWrites.push(input);
+      if (staleSettings) return send(store);
       return send({ ...store, ...input });
     }
     approvalWrites.push(input);
     if (input.kind === 'store_slug' && failSlugRequest) return send({ error: 'Service unavailable' }, 503);
-    return send(store);
+    if (missingReceipt) return send(store);
+    const change = { ...input, id: 'receipt-' + input.kind, status: 'pending' };
+    changes.set(input.kind, change);
+    return send({ ...store, change });
   }
   if (route === '/stores') return send([{ id: 'central-store', slug: 'central', ownerType: 'central' }]);
-  if (route === '/stores/mine') return send([store]);
+  if (route === '/stores/mine') return send([{ ...store, status: suspended ? 'suspended' : 'active' }]);
+  if (route === '/seller/tickets' && req.method === 'POST') {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    appeals.push({ key: req.headers['idempotency-key'], ...JSON.parse(body) });
+    return send(appeals.length === 1 ? {} : { id: 'appeal-confirmed' }, 201);
+  }
   if (route === '/seller/profile') return send({ profile: {
     planId: 'bronze', planName: 'برنز', rank: 10, expiresAt: null, expired: false, trialActive: false, trialUsed: true,
     revision: 1, legacy: false, productCount: 0, storeCount: 1, domainCount: domainRegistered ? 1 : 0,
@@ -94,10 +111,13 @@ const server = createServer(async (req, res) => {
 
 before(async () => {
   const context = new Map([
-    ['AuthContext', `const auth = { sellerSession: { status: 'active', storeId: '${storeId}' } }; export const useAuth = () => auth;`],
-    ['ProductContext', `const products = []; const noop = () => {}; const ctx = { products, categories: [], openProductDetail: noop, setWishlistScope: noop, setSelectedCategory: noop, setSearchQuery: noop, clearCatalogBrand: noop, resetCatalogFilter: noop }; export const useProducts = () => ctx; export const mapBackendProduct = product => product;`],
+    ['AuthContext', `const auth = { sellerSession: { token: 'fixture-seller', status: 'active', storeId: '${storeId}' } };
+      export const useAuth = () => auth;
+      export class AuthRequestSupersededError extends Error {}
+      export const panelsForCapabilities = () => [];`],
+    ['ProductContext', `const products = []; const noop = () => {}; const ctx = { products, categories: [], niches: [], openProductDetail: noop, setWishlistScope: noop, setSelectedCategory: noop, setSearchQuery: noop, clearCatalogBrand: noop, resetCatalogFilter: noop }; export const useProducts = () => ctx; export const mapBackendProduct = product => product;`],
     ['CartContext', 'const cart = { setActiveCartStore() {} }; export const useCart = () => cart;'],
-    ['OrderContext', 'export const useOrders = () => ({});'],
+    ['OrderContext', 'export const useOrders = () => ({ orders: [] });'],
     ['FinanceContext', 'export const useFinance = () => ({ platformSettings: {} });'],
     ['WarehouseContext', 'export const useWarehouse = () => ({});'],
     ['TemplatePreviewEmulator', 'export const TemplatePreviewEmulator = () => null;'],
@@ -116,11 +136,14 @@ before(async () => {
       import { ToastProvider } from './src/context/ToastContext';
       import { SellerTemplateTab } from './src/components/seller/SellerTemplateTab';
       import { SellerStoreSetupTab } from './src/components/seller/SellerStoreSetupTab';
+      import { SellerAdsWidgetTab } from './src/components/seller/SellerAdsWidgetTab';
+      import { SellerAuthGuard } from './src/components/seller/SellerAuthGuard';
       import { SellerLinksTab } from './src/components/seller/SellerLinksTab';
       function Fixture() {
         const { currentStore } = useStoreManager();
         if (currentStore?.id !== '${storeId}') return null;
-        const pages = { '/template': <SellerTemplateTab />, '/settings': <SellerProfileProvider><SellerStoreSetupTab /></SellerProfileProvider>, '/links': <SellerLinksTab /> };
+        if (location.pathname === '/appeal') return <SellerAuthGuard onBackToCustomerSite={() => {}}><p>Dashboard</p></SellerAuthGuard>;
+        const pages = { '/template': <SellerTemplateTab />, '/settings': <SellerProfileProvider><SellerStoreSetupTab /></SellerProfileProvider>, '/links': <SellerLinksTab />, '/ads': <SellerAdsWidgetTab /> };
         return <><output id="store-state" hidden>{JSON.stringify(currentStore)}</output>{pages[location.pathname]}</>;
       }
       createRoot(document.querySelector('#root')).render(<StoreProvider allowUnselectedChildren><ToastProvider><Fixture /></ToastProvider></StoreProvider>);
@@ -145,7 +168,7 @@ async function open(route: string, run: (page: Page) => Promise<void>) {
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
     await page.goto(`${baseUrl}/${route}`);
-    await page.waitForSelector('#store-state');
+    await page.waitForSelector(route === 'appeal' ? 'textarea' : '#store-state');
     await run(page);
   } finally {
     await context.close();
@@ -268,10 +291,84 @@ test('a settings retry keeps acknowledged storefront fields and avoids a duplica
         { kind: 'store_slug', value: 'new-store-slug' },
         { kind: 'store_slug', value: 'new-store-slug' },
       ]);
+      await page.reload();
+      await waitText(page, 'در انتظار تأیید مدیر: «New store name»');
+      await waitText(page, 'در انتظار تأیید مدیر: «/new-store-slug»');
+      assert.equal((await readStore(page)).name, store.name);
+      changes.get('store_name')!.status = 'approved';
+      publishedName = 'New store name';
+      Object.assign(changes.get('store_slug')!, { status: 'rejected', rejectionReason: 'آدرس تکراری است' });
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await waitText(page, 'آدرس تکراری است');
+      assert.equal((await readStore(page)).name, publishedName);
+      assert.equal(await page.$eval('#seller-store-name', field => (field as HTMLInputElement).value), publishedName);
+      assert.equal(approvalWrites.length, 3);
     });
   } finally {
     failSlugRequest = false;
+    changes.clear();
+    publishedName = '';
   }
+});
+
+test('a 200 response without a stored change receipt leaves the draft editable', async () => {
+  missingReceipt = true;
+  try {
+    await open('settings', async page => {
+      await edit(page, '#seller-store-name', 'ثبت آزمایشی');
+      await clickText(page, 'ذخیره تغییرات');
+      await waitText(page, 'فرستادن اسم جدید انجام نشد');
+      assert.equal(await page.$eval('#seller-store-name', field => (field as HTMLInputElement).value), 'ثبت آزمایشی');
+      assert.doesNotMatch(await page.$eval('body', body => body.textContent ?? ''), /در انتظار تأیید مدیر:/);
+    });
+  } finally {
+    missingReceipt = false;
+  }
+});
+
+test('deal visibility and selection keep the saved state on a stale response, then apply a confirmed retry', async () => {
+  const toggle = 'input[aria-label="پیشنهادهای ویژه همه فروشگاه‌ها"]';
+  staleSettings = true;
+  try {
+    await open('ads', async page => {
+      // An incomplete product response must not allow overwriting the selection.
+      await waitText(page, 'فهرست کامل کالاها دریافت نشد.');
+      assert.ok(await page.$eval('body', body => [...body.querySelectorAll('button')].some(button =>
+        button.disabled && button.textContent?.includes('ذخیره پیشنهاد ویژه'))));
+      await clickText(page, 'انتخاب دستی');
+      await waitText(page, 'ذخیرهٔ پیشنهادهای ویژه تأیید نشد');
+      assert.notEqual((await readStore(page)).centralDealsFilter, 'manual');
+      await page.click(toggle);
+      await waitText(page, 'ذخیرهٔ وضعیت نمایش پیشنهادها تأیید نشد');
+      assert.equal(await page.$eval(toggle, node => (node as HTMLInputElement).checked), true);
+      staleSettings = false;
+      await clickText(page, 'انتخاب دستی');
+      await waitText(page, 'پاک‌کردن انتخاب‌ها');
+      assert.equal((await readStore(page)).centralDealsFilter, 'manual');
+      await page.click(toggle);
+      await page.waitForSelector(toggle + ':not(:checked)');
+      assert.equal((await readStore(page)).builderConfig.widgets.dealsSlider, false);
+      assert.equal((await readStore(page)).centralDealsFilter, 'manual');
+    });
+  } finally { staleSettings = false; }
+});
+
+test('a suspended shop receives a real support ticket receipt and reuses its key on retry', async () => {
+  suspended = true;
+  try {
+    await open('appeal', async page => {
+      await page.type('textarea', 'Please review this store');
+      await page.click('button[type=submit]');
+      await waitText(page, 'ثبت درخواست رفع تعلیق تأیید نشد');
+      assert.equal(await page.$eval('textarea', input => input.value), 'Please review this store');
+      await page.click('button[type=submit]');
+      await waitText(page, 'appeal-confirmed');
+      assert.equal(appeals.length, 2);
+      assert.equal(appeals[0].storeId, storeId);
+      assert.equal(appeals[0].key.length, 36);
+      assert.deepEqual(appeals[0], appeals[1]);
+    });
+  } finally { suspended = false; }
 });
 
 test('a denied clipboard write reports the failure and leaves the referral link available', () => open('links', async page => {

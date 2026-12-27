@@ -26,7 +26,7 @@ import { formatPrice, toPersianDigits } from '../utils/formatters';
 import { cartQuantityAllowed, resolvePurchase } from '../utils/productPurchase';
 import { selectCheckoutCart } from '../utils/cartCheckout';
 import { ApiError, isMockMode, tokenStore } from '../services/apiClient';
-import { storeApi } from '../services/storeApi';
+import { storeApi, type StorePricingPayload } from '../services/storeApi';
 import { catalogApi } from '../services/catalogApi';
 import { mapBackendProduct } from './ProductContext';
 import { CENTRAL_SHOP_PATH, PLATFORM_HOSTNAME } from '../utils/platformHost';
@@ -112,7 +112,7 @@ export interface StoreState {
   updateStoreProductPriceOverrideWithMode: (productId: string, profitD: number | null) => Promise<{ ok: boolean; status?: number }>;
   updateStoreCategoryPriceOverride: (categorySlug: string, marginPercent: number) => void;
   updateStoreNichePriceOverride: (nicheId: string, margin: number) => Promise<{ ok: boolean; status?: number }>;
-  updateStoreBuilderConfig: (config: StoreBuilderConfig, publishImmediately?: boolean) => void;
+  updateStoreBuilderConfig: (config: StoreBuilderConfig, publishImmediately?: boolean) => Promise<void>;
   revertStoreBuilderConfig: () => void;
   updateStoreCustomDomain: (domain: string) => void;
   updateStorePlan: (planId: 'trial' | 'standard' | 'pro' | 'vip') => void;
@@ -133,7 +133,7 @@ export interface StoreState {
   createPreMadeWidget: (widget: Omit<PreMadeWidget, 'id' | 'createdAt'>) => void;
   updatePreMadeWidget: (id: string, updated: Partial<PreMadeWidget>) => void;
   updateSellerDealsWidgetConfig: (config: Store['sellerDealsWidgetConfig']) => void;
-  updateCentralDealsFilter: (filter: 'my_niches' | 'manual' | 'all', productIds?: string[]) => void;
+  updateCentralDealsFilter: (filter: 'my_niches' | 'manual' | 'all', productIds?: string[]) => Promise<void>;
   referredStoreSlug: string | null;
   setReferredStoreSlug: (slug: string | null) => void;
   verifyAndConnectDomainAutomatically: (storeId: string, domain: string) => Promise<{ success: boolean; message: string }>;
@@ -819,19 +819,25 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     setStores((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
   };
 
-  const patchStore = (storeId: string, patch: Partial<Store>) => {
-    setCurrentStore(previous => previous?.id === storeId ? { ...previous, ...patch, id: storeId } : previous);
-    setStores(previous => previous.map(store => store.id === storeId ? { ...store, ...patch, id: storeId } : store));
+  const patchStore = (storeId: string, patch: Partial<Store> | ((store: Store) => Partial<Store>)) => {
+    const apply = (store: Store) => store.id === storeId
+      ? { ...store, ...(typeof patch === 'function' ? patch(store) : patch), id: storeId }
+      : store;
+    setCurrentStore(previous => previous ? apply(previous) : previous);
+    setStores(previous => previous.map(apply));
   };
 
   const updateStoreActiveProducts = (productIds: string[], requireAvailableIds?: string[]): Promise<{ ok: boolean; status?: number }> => {
     if (!currentStore) return Promise.resolve({ ok: false });
     const { id, slug } = currentStore;
-    const apply = (saved?: Store) => {
-      patchStore(id, { activeProductIds: saved?.activeProductIds ?? productIds });
+    const apply = (saved: Store) => {
+      const ids = saved?.activeProductIds;
+      if (saved?.id !== id || !Array.isArray(ids) || ids.length !== productIds.length
+        || ids.some((value, index) => value !== productIds[index])) return { ok: false };
+      patchStore(id, { activeProductIds: ids });
       return { ok: true };
     };
-    if (isMockMode()) return Promise.resolve(apply());
+    if (isMockMode()) return Promise.resolve(apply({ ...currentStore, activeProductIds: productIds }));
     if (!slug) return Promise.resolve({ ok: false });
 
     return storeApi.saveStoreProducts(slug, productIds, requireAvailableIds)
@@ -855,44 +861,43 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     updateStoreActiveProducts(nextActive);
   };
 
-  const updateStoreProductPriceOverride = (productId: string, profitD: number) => {
-    if (!currentStore) return;
-    const overrides = { ...(currentStore.productPriceOverrides || {}) };
-    if (!Number.isFinite(profitD) || profitD < 0) return;
-    overrides[productId] = profitD;
-    updateCurrentStoreObject({ ...currentStore, productPriceOverrides: overrides });
+  const persistPricing = async (payload: StorePricingPayload, patch: (store: Store) => Partial<Store>): Promise<{ ok: boolean; status?: number }> => {
+    if (!currentStore || !payload.targetId || !Number.isFinite(payload.value)) return { ok: false };
+    const { id, slug } = currentStore;
+    if (!isMockMode()) {
+      if (!slug) return { ok: false };
+      try {
+        const receipt = await storeApi.updateStorePricing(slug, payload);
+        if (receipt?.success !== true || receipt.storeId !== id) return { ok: false };
+      } catch (err) {
+        return { ok: false, status: err instanceof ApiError ? err.status : undefined };
+      }
+    }
+    patchStore(id, patch);
+    return { ok: true };
   };
-
 
   const updateStoreProductPriceOverrideWithMode = (productId: string, profitD: number | null): Promise<{ ok: boolean; status?: number }> => {
-    if (!currentStore || (profitD !== null && (!Number.isFinite(profitD) || profitD < 0))) return Promise.resolve({ ok: false });
-    const overrides = { ...(currentStore.productPriceOverrides || {}) };
-    const modes = { ...(currentStore.productPriceOverrideModes || {}) };
-    if (profitD === null) {
-      delete overrides[productId];
-      delete modes[productId];
-    } else {
-      overrides[productId] = profitD;
-      modes[productId] = 'percent';
-    }
-    const prevProductOverrides = currentStore.productPriceOverrides;
-    const prevProductOverrideModes = currentStore.productPriceOverrideModes;
-    updateCurrentStoreObject({
-      ...currentStore,
-      productPriceOverrides: overrides,
-      productPriceOverrideModes: modes,
+    if (profitD !== null && profitD < 0) return Promise.resolve({ ok: false });
+    return persistPricing({
+      type: 'product', targetId: productId, value: profitD ?? 0,
+      action: profitD === null ? 'clear' : 'set', mode: 'percent',
+    }, store => {
+      const overrides = { ...store.productPriceOverrides };
+      const modes = { ...store.productPriceOverrideModes };
+      if (profitD === null) {
+        delete overrides[productId];
+        delete modes[productId];
+      } else {
+        overrides[productId] = profitD;
+        modes[productId] = 'percent';
+      }
+      return { productPriceOverrides: overrides, productPriceOverrideModes: modes };
     });
-    if (!isMockMode() && currentStore.slug) {
-      return storeApi.updateStorePricing(currentStore.slug, {
-        type: 'product',
-        targetId: productId,
-        value: profitD ?? 0,
-        action: profitD === null ? 'clear' : 'set',
-        mode: 'percent',
-      }).then(() => ({ ok: true })).catch((err: any) => { console.warn('Failed to persist product price override:', err); patchStore(currentStore.id, { productPriceOverrides: prevProductOverrides, productPriceOverrideModes: prevProductOverrideModes }); return { ok: false, status: typeof err?.status === 'number' ? err.status : undefined }; });
-    }
-    return Promise.resolve({ ok: true });
   };
+
+  const updateStoreProductPriceOverride = (productId: string, profitD: number) =>
+    updateStoreProductPriceOverrideWithMode(productId, profitD);
 
   const updateStoreCategoryPriceOverride = (categorySlug: string, marginPercent: number) => {
     if (!currentStore) return;
@@ -903,37 +908,24 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
   };
 
 
-  const updateStoreNichePriceOverride = (nicheId: string, margin: number): Promise<{ ok: boolean; status?: number }> => {
-    if (!currentStore) return Promise.resolve({ ok: false });
-    const nicheOverrides = { ...(currentStore.nichePriceOverrides || {}) };
-    const nicheModes = { ...(currentStore.nichePriceOverrideModes || {}) };
-    if (margin < 0) {
-      delete nicheOverrides[nicheId];
-      delete nicheModes[nicheId];
-    } else {
-      nicheOverrides[nicheId] = margin;
-      nicheModes[nicheId] = 'percent';
-    }
-    const prevNicheOverrides = currentStore.nichePriceOverrides;
-    const prevNicheOverrideModes = currentStore.nichePriceOverrideModes;
-    updateCurrentStoreObject({
-      ...currentStore,
-      nichePriceOverrides: nicheOverrides,
-      nichePriceOverrideModes: nicheModes,
+  const updateStoreNichePriceOverride = (nicheId: string, margin: number) =>
+    persistPricing({
+      type: margin === 0 ? 'niche_zero' : 'niche', targetId: nicheId, value: margin, mode: 'percent',
+    }, store => {
+      const overrides = { ...store.nichePriceOverrides };
+      const modes = { ...store.nichePriceOverrideModes };
+      if (margin < 0) {
+        delete overrides[nicheId];
+        delete modes[nicheId];
+      } else {
+        overrides[nicheId] = margin;
+        modes[nicheId] = 'percent';
+      }
+      return { nichePriceOverrides: overrides, nichePriceOverrideModes: modes };
     });
-    if (!isMockMode() && currentStore.slug) {
-      return storeApi.updateStorePricing(currentStore.slug, {
-        type: margin === 0 ? 'niche_zero' : 'niche',
-        targetId: nicheId,
-        value: margin,
-        mode: 'percent',
-      }).then(() => ({ ok: true })).catch((err: any) => { console.warn('Failed to persist niche price override:', err); patchStore(currentStore.id, { nichePriceOverrides: prevNicheOverrides, nichePriceOverrideModes: prevNicheOverrideModes }); return { ok: false, status: typeof err?.status === 'number' ? err.status : undefined }; });
-    }
-    return Promise.resolve({ ok: true });
-  };
 
-  const updateStoreBuilderConfig = (config: StoreBuilderConfig, publishImmediately = false) => {
-    if (!currentStore) return;
+  const updateStoreBuilderConfig = async (config: StoreBuilderConfig, publishImmediately = false) => {
+    if (!currentStore) throw new Error('Missing store');
     const base = currentStore.builderConfig || {
       selectedTheme: 'general',
       accentColor: '#007dfa',
@@ -949,10 +941,19 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     const nextConfig: StoreBuilderConfig = publishImmediately
       ? { ...config, publishedAt: new Date().toLocaleDateString('fa-IR'), draftConfig: undefined }
       : { ...base, draftConfig: config };
-    updateCurrentStoreObject({ ...currentStore, builderConfig: nextConfig });
-    if (!isMockMode() && currentStore.slug) {
-      storeApi.saveStoreSettings(currentStore.slug, { builderConfig: nextConfig }).catch((err) => console.warn('Failed to persist builder config:', err));
+    let builderConfig = nextConfig;
+    if (!isMockMode()) {
+      if (!currentStore.slug) throw new Error('Missing store slug');
+      const saved = await storeApi.saveStoreSettings(currentStore.slug, { builderConfig });
+      const actual = publishImmediately ? saved?.builderConfig : saved?.builderConfig?.draftConfig;
+      if (saved?.id !== currentStore.id || !saved.builderConfig || !actual?.widgets
+        || actual.selectedTheme !== config.selectedTheme || actual.accentColor !== config.accentColor
+        || (Object.keys(config.widgets) as (keyof typeof config.widgets)[]).some(key => actual.widgets?.[key] !== config.widgets[key])) {
+        throw new Error('Missing widget confirmation');
+      }
+      builderConfig = saved.builderConfig;
     }
+    patchStore(currentStore.id, { builderConfig });
   };
 
   const revertStoreBuilderConfig = () => {
@@ -1081,16 +1082,23 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
 
   const updateSellerDealsWidgetConfig = (config: Store['sellerDealsWidgetConfig']) => {
     if (!currentStore) return;
-    updateCurrentStoreObject({ ...currentStore, sellerDealsWidgetConfig: config });
+    patchStore(currentStore.id, { sellerDealsWidgetConfig: config });
   };
 
-  const updateCentralDealsFilter = (filter: 'my_niches' | 'manual' | 'all', productIds?: string[]) => {
-    if (!currentStore) return;
-    const nextProductIds = productIds ?? currentStore.centralDealsProductIds;
-    updateCurrentStoreObject({ ...currentStore, centralDealsFilter: filter, centralDealsProductIds: nextProductIds });
-    if (!isMockMode() && currentStore.slug) {
-      storeApi.saveStoreSettings(currentStore.slug, { centralDealsFilter: filter, centralDealsProductIds: nextProductIds }).catch((err) => console.warn('Failed to persist central deals filter:', err));
+  const updateCentralDealsFilter = async (filter: 'my_niches' | 'manual' | 'all', productIds?: string[]) => {
+    if (!currentStore) throw new Error('Missing store');
+    const ids = productIds ?? currentStore.centralDealsProductIds ?? [];
+    const settings = { centralDealsFilter: filter, centralDealsProductIds: ids };
+    if (!isMockMode()) {
+      if (!currentStore.slug) throw new Error('Missing store slug');
+      const saved = await storeApi.saveStoreSettings(currentStore.slug, settings);
+      const actual = saved?.centralDealsProductIds ?? [];
+      if (saved?.id !== currentStore.id || saved.centralDealsFilter !== filter || !Array.isArray(actual)
+        || actual.length !== ids.length || ids.some((id, index) => actual[index] !== id)) {
+        throw new Error('Missing deal selection confirmation');
+      }
     }
+    patchStore(currentStore.id, settings);
   };
 
   const verifyAndConnectDomainAutomatically = async (storeId: string, domain: string) => {

@@ -269,6 +269,14 @@ export function buildProductCandidatesQuery({ storeSlug, q, cursor, limit, ids, 
   return query.toString();
 }
 
+export interface StoreIdentityChange {
+  id: string;
+  kind: 'store_name' | 'store_slug';
+  value: string;
+  status: 'pending' | 'approved' | 'rejected';
+  rejectionReason?: string;
+}
+
 export const storeApi = {
   saveAdWidget: (slug: string, config: NonNullable<Store['sellerDealsWidgetConfig']>) => apiRequest<NonNullable<Store['sellerDealsWidgetConfig']>>(`/stores/${encodeURIComponent(slug)}/ad-widget`, { method: 'PUT', auth: true, body: JSON.stringify(config) }),
   getSellerCampaigns: async (slug: string): Promise<SellerCampaign[]> => {
@@ -323,8 +331,8 @@ export const storeApi = {
     });
   },
 
-  updateStorePricing: async (slug: string, payload: StorePricingPayload): Promise<any> => {
-    return apiRequest<any>(`/stores/${encodeURIComponent(slug)}/pricing`, {
+  updateStorePricing: async (slug: string, payload: StorePricingPayload) => {
+    return apiRequest<{ success: boolean; storeId: string }>(`/stores/${encodeURIComponent(slug)}/pricing`, {
       method: 'PUT',
       auth: true,
       body: JSON.stringify(payload),
@@ -490,13 +498,14 @@ export const storeApi = {
     });
   },
 
-  // Team 05 (Phase 2, D49): live requestStoreChange. Files a
-  // name/slug/custom-domain change request on the server
-  // (POST /stores/:slug/change-requests {kind, value}); the
-  // backend stores it as a pending approval. TODO U40: the
-  // admin approval flow itself is unverified in live, so this
-  // only files the request.
-  requestStoreChange: async (slug: string, payload: { kind: 'store_name' | 'store_slug' | 'custom_domain'; value: string }): Promise<Store> => apiRequest<Store>(`/stores/${encodeURIComponent(slug)}/change-requests`, { method: 'POST', auth: true, body: JSON.stringify(payload) }),
+  getStoreChanges: (slug: string, signal: AbortSignal) =>
+    apiRequest<Pick<Store, 'id' | 'name' | 'slug'> & { changes: StoreIdentityChange[] }>(
+      `/stores/${encodeURIComponent(slug)}/change-requests`, { auth: true, cache: 'no-store', signal }),
+
+  requestStoreChange: (slug: string, payload: { kind: StoreIdentityChange['kind'] | 'custom_domain'; value: string }) =>
+    apiRequest<Store & { change?: StoreIdentityChange }>(`/stores/${encodeURIComponent(slug)}/change-requests`, {
+      method: 'POST', auth: true, body: JSON.stringify(payload),
+    }),
 
   updateSupplyOption: async (productId: string, supplyOption: '3hour_local' | '1day' | '3day'): Promise<{ success: boolean; supply_option: string }> => {
     return apiRequest<{ success: boolean; supply_option: string }>(`/supplier/products/${productId}/supply-option`, {

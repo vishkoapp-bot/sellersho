@@ -97,6 +97,8 @@ export const AdminCatalogTab: React.FC = () => {
   };
   const [inspectingItem, setInspectingItem] = useState<ProposedProduct | null>(null);
   const [pendingOriginality, setPendingOriginality] = useState<ActiveCatalogProduct | null>(null);
+  const [savingOriginality, setSavingOriginality] = useState(false);
+  const [originalityError, setOriginalityError] = useState('');
   const [publishedIds, setPublishedIds] = useState<Set<string>>(() => new Set());
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogLimit, setCatalogLimit] = useState(10);
@@ -106,6 +108,34 @@ export const AdminCatalogTab: React.FC = () => {
   const [activeCatalogLoading, setActiveCatalogLoading] = useState(false);
   const [activeCatalogError, setActiveCatalogError] = useState(false);
   const [catalogRevision, setCatalogRevision] = useState(0);
+  const saveOriginality = async () => {
+    if (!pendingOriginality || savingOriginality) return;
+    const { id } = pendingOriginality;
+    const isOriginal = pendingOriginality.isOriginal === false;
+    setSavingOriginality(true);
+    setOriginalityError('');
+    try {
+      if (isMockMode()) {
+        toggleProductOriginality(id, isOriginal);
+      } else {
+        const saved = await apiRequest<{ success: boolean; id: string; isOriginal: boolean }>(
+          `/admin/products/${encodeURIComponent(id)}/originality`,
+          { method: 'PATCH', auth: true, body: JSON.stringify({ isOriginal }) },
+        );
+        if (saved?.success !== true || saved.id !== id || saved.isOriginal !== isOriginal) {
+          throw new Error('Invalid originality acknowledgement');
+        }
+        setActiveCatalog(items => items.map(item => item.id === id ? { ...item, isOriginal } : item));
+        void fetchProducts();
+      }
+      setPendingOriginality(null);
+      success('وضعیت اصالت کالا تغییر کرد.');
+    } catch {
+      setOriginalityError('ذخیرهٔ وضعیت اصالت تأیید نشد. دوباره تلاش کنید.');
+    } finally {
+      setSavingOriginality(false);
+    }
+  };
   useEffect(() => {
     if (isMockMode() || !authToken) return;
     const controller = new AbortController();
@@ -371,7 +401,7 @@ export const AdminCatalogTab: React.FC = () => {
                     aria-label={'مشاهده ' + product.title + ' در کاتالوگ'} className={secondaryButton}>
                     <Eye aria-hidden="true" className="size-4 shrink-0" /> مشاهده
                   </button>
-                  <button type="button" onClick={() => setPendingOriginality(product)} className={secondaryButton}>تغییر اصالت</button>
+                  <button type="button" disabled={activeCatalogLoading || activeCatalogError} onClick={() => { setOriginalityError(''); setPendingOriginality(product); }} className={secondaryButton}>تغییر اصالت</button>
                 </div>
               </article>
             );
@@ -398,18 +428,13 @@ export const AdminCatalogTab: React.FC = () => {
         onRejectProduct={inspectingItem.status === 'pending' ? reason => rejectProposal(inspectingItem, reason) : undefined} />}
 
       {pendingOriginality && (
-        <SupplierDialog titleId="admin-originality-title" onDismiss={() => setPendingOriginality(null)}>
-          <SupplierDialogHeading id="admin-originality-title" title="تغییر وضعیت اصالت کالا" onClose={() => setPendingOriginality(null)} />
+        <SupplierDialog titleId="admin-originality-title" onDismiss={savingOriginality ? undefined : () => setPendingOriginality(null)}>
+          <SupplierDialogHeading id="admin-originality-title" title="تغییر وضعیت اصالت کالا" busy={savingOriginality} onClose={() => setPendingOriginality(null)} />
           <p className="text-sm leading-7 text-slate-700">وضعیت اصالت «{pendingOriginality.title}» به «{pendingOriginality.isOriginal !== false ? 'غیر اصل (های‌کپی)' : 'اصل'}» تغییر کند؟ این وضعیت در همهٔ ویترین‌ها نمایش داده می‌شود.</p>
+          {originalityError && <p role="alert" className="text-sm text-rose-800">{originalityError}</p>}
           <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" onClick={() => {
-              const { id, isOriginal } = pendingOriginality;
-              toggleProductOriginality(id, isOriginal === false);
-              setActiveCatalog(items => items.map(item => item.id === id ? { ...item, isOriginal: isOriginal === false } : item));
-              success('وضعیت اصالت کالا تغییر کرد.');
-              setPendingOriginality(null);
-            }} className={primaryButton}>تأیید تغییر</button>
-            <button type="button" onClick={() => setPendingOriginality(null)} className={secondaryButton}>انصراف</button>
+            <button type="button" disabled={savingOriginality} onClick={saveOriginality} className={primaryButton}>{savingOriginality ? 'در حال ذخیره…' : 'تأیید تغییر'}</button>
+            <button type="button" disabled={savingOriginality} onClick={() => setPendingOriginality(null)} className={secondaryButton}>انصراف</button>
           </div>
         </SupplierDialog>
       )}

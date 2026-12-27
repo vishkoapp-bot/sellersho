@@ -275,6 +275,18 @@ test('connected storefronts show real records and the approval inbox without loc
     await waitText(page, 'درخواستی در این صف وجود ندارد.');
   }));
 
+test('super admin opens a store change directly and retries a mismatched receipt', { timeout: 60000 }, () =>
+  visit('/admin?admin=super&section=approvals&wrong-receipt', 320, async page => {
+    await waitText(page, 'نام پیشین');
+    await waitText(page, 'ویترین تازه');
+    assert.equal(await hasOverflow(page), false);
+    await clickText(page, 'تأیید و اعمال');
+    await waitText(page, 'ثبت تصمیم تأیید نشد');
+    await waitText(page, 'ویترین تازه');
+    await clickText(page, 'تأیید و اعمال');
+    await waitText(page, 'درخواستی در این صف وجود ندارد.');
+  }));
+
 test('unpaid order details and manual-payment action fit on the same phone-width card', { timeout: 60000 }, () =>
   visit('/admin?admin=super&section=finance-pending-payments', 320, async page => {
     await waitText(page, fixtureReference);

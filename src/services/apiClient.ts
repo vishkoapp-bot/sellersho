@@ -197,5 +197,14 @@ async function dispatchRequest<T>(endpoint: string, options: RequestOptions, sig
     throw new ApiError(response.status, toUserFacingErrorMessage(data, response.status), data);
   }
 
+  // A proxy can serve the app shell with HTTP 200 for an unmatched write.
+  // A queued supplier price change deliberately returns 202 + success:false.
+  if (/^(POST|PUT|PATCH|DELETE)$/i.test(rest.method ?? '') && response.status !== 204) {
+    const queued = response.status === 202 && data?.status === 'pending_review' && data?.requestId;
+    if ((data?.success === false && !queued) || contentType?.includes('text/html')) {
+      throw new ApiError(0, 'تأیید ثبت تغییرات از سرور دریافت نشد. وضعیت را دوباره بررسی کنید.', data);
+    }
+  }
+
   return data as T;
 }

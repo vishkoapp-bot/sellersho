@@ -510,7 +510,8 @@ export const SellerCatalogTab: React.FC<{
     setNicheSaving(true);
     try {
       const returned = await storeApi.saveStoreSettings(currentStore.slug, { selectedNicheIds: next });
-      const selected = returned.selectedNicheIds ?? next;
+      const selected = returned?.selectedNicheIds;
+      if (returned?.id !== currentStore.id || !Array.isArray(selected) || (next.length && !selected.length)) throw new Error('Missing topic confirmation');
       setPendingNicheIds(selected);
       const affected = new Set([currentStore.id, ...stores.filter(store => store.ownerType === 'dropshipper').map(store => store.id)]);
       for (const id of affected) patchStore(id, { selectedNicheIds: selected });

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Package, Search } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { useToast } from '../../context/ToastContext';
 import { getCentralDealCandidates, getCentralDeals } from '../../utils/centralDeals';
 import { topicSelectionNeedsCategories } from '../../data/sellerTopics';
 import { useSellerTopics } from './useSellerTopics';
@@ -19,6 +20,20 @@ export function SellerCentralDeals() {
   const [search, setSearch] = useState('');
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [limit, setLimit] = useState(12);
+  const [saving, setSaving] = useState(false);
+  const { error } = useToast();
+  const save = async (filter: typeof filterModes[number]['id'], productIds?: string[]) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await updateCentralDealsFilter(filter, productIds);
+      if (!productIds) { setSearch(''); setSelectedOnly(false); setLimit(12); }
+    } catch {
+      error('ذخیرهٔ پیشنهادهای ویژه تأیید نشد. دوباره تلاش کن.');
+    } finally {
+      setSaving(false);
+    }
+  };
   const mode = currentStore.centralDealsFilter || 'my_niches';
   const ids = currentStore.centralDealsProductIds || [];
   const candidates = getCentralDealCandidates(products);
@@ -36,13 +51,13 @@ export function SellerCentralDeals() {
 
   return (
     <div className="space-y-4 pt-2">
-      <fieldset className="min-w-0 space-y-2">
+      <fieldset disabled={saving} className="min-w-0 space-y-2">
         <legend className="text-sm font-extrabold text-slate-900">پیشنهادهای قابل نمایش در فروشگاه</legend>
         <p className="text-sm leading-6 text-slate-600">کالاهای موجود با نشان پیشنهاد ویژه یا بیش از ۱۰٪ تخفیف را انتخاب کن. انتخاب‌ها خودکار ذخیره می‌شوند.</p>
         <div className="grid gap-2 sm:grid-cols-3">
           {filterModes.map(item => (
             <button key={item.id} type="button" aria-pressed={mode === item.id}
-              onClick={() => { updateCentralDealsFilter(item.id); setSearch(''); setSelectedOnly(false); setLimit(12); }}
+              onClick={() => void save(item.id)}
               className={actionClass + (mode === item.id ? ' border-brand-border bg-brand-soft text-brand-deep' : neutralAction)}>
               {item.label}
             </button>
@@ -68,7 +83,7 @@ export function SellerCentralDeals() {
             className="size-4 shrink-0 accent-brand-deep focus-visible:ring-2 focus-visible:ring-brand" />
           فقط کالاهای انتخاب‌شده
         </label>
-        <button type="button" disabled={ids.length === 0} onClick={() => updateCentralDealsFilter('manual', [])} className={actionClass + neutralAction}>پاک‌کردن انتخاب‌ها</button>
+        <button type="button" disabled={saving || ids.length === 0} onClick={() => void save('manual', [])} className={actionClass + neutralAction}>پاک‌کردن انتخاب‌ها</button>
       </div>}
       {visible.length === 0 ? (
         <SupplierEmptyState icon={<Package />} title="پیشنهادی پیدا نشد"
@@ -86,7 +101,7 @@ export function SellerCentralDeals() {
               {mode === 'manual' && <span className="flex min-h-11 items-center gap-2 border-t border-slate-100 pt-1 text-xs font-bold text-slate-700">
                 <input type="checkbox" aria-label={`پیشنهاد سراسری: ${product.title}`} checked={ids.includes(product.id)}
                   className="size-4 shrink-0 accent-brand-deep focus-visible:ring-2 focus-visible:ring-brand"
-                  onChange={event => updateCentralDealsFilter('manual', event.target.checked ? [...new Set([...ids, product.id])] : ids.filter(id => id !== product.id))} />
+                  disabled={saving} onChange={event => void save('manual', event.target.checked ? [...new Set([...ids, product.id])] : ids.filter(id => id !== product.id))} />
                 نمایش این کالا
               </span>}
             </Card>

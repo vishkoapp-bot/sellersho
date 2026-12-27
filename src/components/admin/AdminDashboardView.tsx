@@ -9,6 +9,7 @@ import { apiRequest } from '../../services/apiClient';
 import { AdminOverviewTab } from './AdminOverviewTab';
 import { AdminOrdersTab } from './AdminOrdersTab';
 import { AdminStoresTab } from './AdminStoresTab';
+import { AdminApprovalInbox } from './AdminApprovalInbox';
 import { AdminSuppliersTab } from './AdminSuppliersTab';
 import { AdminCatalogTab } from './AdminCatalogTab';
 import { AdminCommissionTab } from './AdminCommissionTab';
@@ -94,14 +95,27 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
   }, [activeTab]);
 
   useEffect(() => {
-    if (!adminSession?.token) return;
+    if (!adminSession?.token || notificationsOpen) return;
     let cancelled = false;
-    setUnreadCount(0);
-    adminNotificationsApi.getNotifications()
-      .then(result => { if (!cancelled) setUnreadCount(result.unreadCount); })
-      .catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [adminSession?.token]);
+    let loading = false;
+    const refresh = async () => {
+      if (loading || document.hidden) return;
+      loading = true;
+      try {
+        const result = await adminNotificationsApi.getNotifications();
+        if (!cancelled) setUnreadCount(result.unreadCount);
+      } catch { /* The notification drawer offers a retry. */ }
+      finally { loading = false; }
+    };
+    void refresh();
+    const interval = window.setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [adminSession?.token, notificationsOpen]);
 
   useEffect(() => {
     if (!notificationsOpen || !adminSession?.token || (role !== 'admin' && role !== 'super_admin')) return;
@@ -135,6 +149,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
   const tabs = {
     'overview': () => <AdminOverviewTab onNavigateTab={navigate} />,
     'stores': () => <AdminStoresTab includeCentral={roles.includes('super_admin')} />,
+    'approvals': () => <AdminApprovalInbox />,
     'suppliers': () => <AdminSuppliersTab />,
     'catalog': () => <AdminCatalogTab />,
     'orders': () => <AdminOrdersTab />,

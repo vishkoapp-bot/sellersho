@@ -58,9 +58,9 @@ const StatusBadge: React.FC<{ addon: SupplierAddonDto }> = ({ addon }) => {
     return <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1 shrink-0"><CheckCircle2 className="w-3 h-3" strokeWidth={1.5} />تأییدشده</span>;
   }
   if (s === 'rejected') {
-    return <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1 shrink-0"><XCircle className="w-3 h-3" strokeWidth={1.5} />ردشده</span>;
+    return <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1 shrink-0"><XCircle className="w-3 h-3" strokeWidth={1.5} />{addon.approvalStatus === 'approved' ? 'ویرایش رد شد' : 'ردشده'}</span>;
   }
-  return <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1 shrink-0"><Clock className="w-3 h-3" strokeWidth={1.5} />در انتظار تأیید</span>;
+  return <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1 shrink-0"><Clock className="w-3 h-3" strokeWidth={1.5} />{addon.approvalStatus === 'approved' ? 'ویرایش در انتظار تأیید' : 'در انتظار تأیید'}</span>;
 };
 
 export const SupplierAddonsWidget: React.FC<{ ownProducts: { id: string; title: string }[] }> = ({ ownProducts }) => {
@@ -204,8 +204,8 @@ export const SupplierAddonsWidget: React.FC<{ ownProducts: { id: string; title: 
             <span className="text-xs font-bold text-slate-800">{editing ? 'ویرایش محصول مکمل' : 'محصول مکمل تازه'}</span>
             <button type="button" onClick={() => setFormOpen(false)} aria-label="بستن فرم" className="p-1 text-slate-400"><X className="w-4 h-4" strokeWidth={1.5} /></button>
           </div>
-          {editing && addonStatus(editing) === 'approved' && (
-            <p className="text-[10px] leading-5 text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">این محصول مکمل تأییدشده و فعال است؛ تغییرات پس از تأیید مدیر اعمال می‌شود و تا آن زمان نسخه فعلی بدون تغییر کار می‌کند.</p>
+          {editing?.approvalStatus === 'approved' && (
+            <p className="text-[10px] leading-5 text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">فرم نسخهٔ تأییدشده را نشان می‌دهد. ذخیرهٔ مجدد جایگزین درخواست قبلی می‌شود. تغییرات پس از تأیید مدیر اعمال می‌شود.</p>
           )}
           <div className="flex rounded-xl bg-white border border-slate-200 p-1 gap-1" role="tablist" aria-label="نوع محصول مکمل">
             <button type="button" onClick={() => setForm((prev) => ({ ...prev, mode: 'custom' }))} className={`flex-1 min-h-[36px] rounded-lg text-[11px] font-bold ${form.mode === 'custom' ? 'text-white' : 'text-slate-600'}`} style={form.mode === 'custom' ? { backgroundColor: ACCENT } : undefined}>عنوان دلخواه</button>
@@ -269,7 +269,7 @@ export const SupplierAddonsWidget: React.FC<{ ownProducts: { id: string; title: 
               <div className="flex flex-wrap gap-1.5">
                 <button type="button" onClick={() => openEdit(addon)} className="min-h-[40px] px-3 bg-white border border-slate-200 text-slate-700 text-[11px] font-bold rounded-xl flex items-center gap-1"><Edit className="w-3.5 h-3.5" strokeWidth={1.5} />ویرایش</button>
                 <button type="button" onClick={() => toggleAttachPanel(addon)} className="min-h-[40px] px-3 bg-white border border-slate-200 text-slate-700 text-[11px] font-bold rounded-xl flex items-center gap-1"><Link2 className="w-3.5 h-3.5" strokeWidth={1.5} />اتصال به کالاها</button>
-                <button type="button" disabled={togglingId === addon.id} onClick={() => void toggleActive(addon)} className="min-h-[40px] px-3 bg-white border border-slate-200 text-slate-700 text-[11px] font-bold rounded-xl disabled:opacity-50">{addon.isActive ? 'غیرفعال‌کردن' : 'فعال‌کردن'}</button>
+                <button type="button" disabled={togglingId === addon.id || (!addon.isActive && addon.approvalStatus !== 'approved')} onClick={() => void toggleActive(addon)} className="min-h-[40px] px-3 bg-white border border-slate-200 text-slate-700 text-[11px] font-bold rounded-xl disabled:opacity-50">{addon.isActive ? 'غیرفعال‌کردن' : 'فعال‌کردن'}</button>
               </div>
               {attachId === addon.id && (
                 <div className="p-2.5 bg-white border border-slate-200 rounded-xl space-y-2">

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -122,6 +123,21 @@ func TestPublicCatalogCacheFreshness(t *testing.T) {
 		t.Fatal("warm page not reused")
 	}
 	id := page.Items[0].ID
+	// The same anonymous page must reflect admin originality edits on the
+	// first read after commit, even when it was already served from cache.
+	for _, original := range []bool{!page.Items[0].IsOriginal, page.Items[0].IsOriginal} {
+		body := `{"isOriginal":false}`
+		if original {
+			body = `{"isOriginal":true}`
+		}
+		w := httptest.NewRecorder()
+		wr69AdminProducts(w, httptest.NewRequest("PATCH", "/api/v1/admin/products/"+id+"/originality", strings.NewReader(body)), db)
+		if w.Code != 200 || read().Items[0].IsOriginal != original {
+			t.Fatalf("catalog did not reflect originality=%t after PATCH: %d", original, w.Code)
+		}
+	}
+	read()
+	before = calls
 	tx, err := db.Begin()
 	if err != nil {
 		t.Fatal(err)

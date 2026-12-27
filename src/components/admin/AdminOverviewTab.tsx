@@ -274,6 +274,8 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
         return `${fa} مرجوعی در صف تأیید و کنترل کیفیت`;
       case 'pendingStores':
         return `${fa} فروشگاه در انتظار تأیید شما`;
+      case 'pendingStoreChanges':
+        return `${fa} درخواست تغییر نام یا نشانی در انتظار تأیید شما`;
       case 'pendingProposals':
         return `${fa} کالای پیشنهادی در صف بررسی`;
       case 'stuckPayments':

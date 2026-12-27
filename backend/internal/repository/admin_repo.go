@@ -85,7 +85,7 @@ func (r *AdminRepository) GetPendingApprovals(ctx context.Context, status string
 		_ = json.Unmarshal(rawData, &item.RequestedData)
 		list = append(list, item)
 	}
-	return list, nil
+	return list, rows.Err()
 }
 
 // CreatePendingApproval inserts a new item into the approval inbox
@@ -139,19 +139,19 @@ func (r *AdminRepository) ReviewPendingApproval(ctx context.Context, id, status,
 	}
 	defer tx.Rollback()
 	var entity, title, requester, targetID, currentStatus string
-		var raw []byte
+	var raw []byte
 	err = tx.QueryRowContext(ctx, `SELECT entity_type,title,requested_by,target_id,status,requested_data
 		FROM pending_approvals WHERE id=$1 FOR UPDATE`, id).
 		Scan(&entity, &title, &requester, &targetID, &currentStatus, &raw)
 	if err != nil {
-			return err
-		}
+		return err
+	}
 	now := time.Now()
 	var domain string
 	switch entity {
 	case "proposed_product":
 		return ErrApprovalTargetChanged
-	case "warranty_property", "store_name", "store_slug":
+	case "warranty_property", "store_name", "store_slug", "product_addon":
 		if currentStatus != "pending" {
 			return ErrApprovalNotPending
 		}
@@ -160,19 +160,24 @@ func (r *AdminRepository) ReviewPendingApproval(ctx context.Context, id, status,
 		}
 		if entity == "warranty_property" {
 			err = reviewWarrantyProperty(ctx, tx, id, targetID, requester, status, reason, raw, now)
+		} else if entity == "product_addon" {
+			err = reviewSupplierAddon(ctx, tx, targetID, requester, status, reason, raw)
 		} else if status == "approved" {
 			err = applyStoreChangeApproval(ctx, tx, targetID, requester, entity, raw, now)
-			}
+		}
 		if err != nil {
-				return err
-			}
+			return err
+		}
 	case "custom_domain":
 		var requested struct {
 			Value string `json:"value"`
-			}
+		}
 		if json.Unmarshal(raw, &requested) == nil {
 			domain = requested.Value
 		}
+	default:
+		// Never represent a generic status flip as a published change.
+		return ErrApprovalTargetChanged
 	}
 	query := `
 		UPDATE pending_approvals
@@ -188,10 +193,13 @@ func (r *AdminRepository) ReviewPendingApproval(ctx context.Context, id, status,
 	// Custom domain approvals remain revocable. Invalidate after the
 	// commit so subsequent requests pick up the new allow decision.
 	if domain != "" {
-			customdomain.DefaultAllowCache.Invalidate(domain)
-		}
+		customdomain.DefaultAllowCache.Invalidate(domain)
+	}
 	if status == "rejected" && currentStatus != "rejected" {
 		notifyApprovalRejected(ctx, r.db, id, entity, title, requester, reason)
+	} else if status == "approved" && (entity == "store_name" || entity == "store_slug") {
+		notifyBestEffort(ctx, r.db, requester, NotifKindStoreChangeApproved, "تغییر فروشگاه تأیید شد", title,
+			map[string]any{"approval_id": id, "store_id": targetID, "entity_type": entity}, "store_change_approved")
 	}
 	return nil
 }
@@ -237,7 +245,8 @@ func reviewWarrantyProperty(ctx context.Context, tx *sql.Tx, approvalID, request
 
 func applyStoreChangeApproval(ctx context.Context, tx *sql.Tx, storeID, ownerID, kind string, raw []byte, now time.Time) error {
 	var requested struct {
-		Value string `json:"value"`
+		Value         string  `json:"value"`
+		PreviousValue *string `json:"previousValue"`
 	}
 	if err := json.Unmarshal(raw, &requested); err != nil {
 		return ErrStoreInput
@@ -246,7 +255,8 @@ func applyStoreChangeApproval(ctx context.Context, tx *sql.Tx, storeID, ownerID,
 	if err != nil {
 		return err
 	}
-	query := `UPDATE stores SET name=$1, updated_at=$2 WHERE id=$3 AND owner_user_id::text=$4 RETURNING id`
+	query := `UPDATE stores SET name=$1, updated_at=$2 WHERE id=$3 AND owner_user_id::text=$4
+		AND owner_type='dropshipper' AND ($5::text IS NULL OR name=$5) RETURNING id`
 	if kind == "store_slug" {
 		// The storefront resolves case-insensitively, including legacy
 		// mixed-case slugs. The unique constraint handles concurrent
@@ -259,10 +269,11 @@ func applyStoreChangeApproval(ctx context.Context, tx *sql.Tx, storeID, ownerID,
 		if exists {
 			return ErrStoreSlugTaken
 		}
-		query = `UPDATE stores SET slug=$1, updated_at=$2 WHERE id=$3 AND owner_user_id::text=$4 RETURNING id`
+		query = `UPDATE stores SET slug=$1, updated_at=$2 WHERE id=$3 AND owner_user_id::text=$4
+			AND owner_type='dropshipper' AND ($5::text IS NULL OR slug=$5) RETURNING id`
 	}
 	var updatedID string
-	err = tx.QueryRowContext(ctx, query, value, now, storeID, ownerID).Scan(&updatedID)
+	err = tx.QueryRowContext(ctx, query, value, now, storeID, ownerID, requested.PreviousValue).Scan(&updatedID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrApprovalTargetChanged
 	}

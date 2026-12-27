@@ -93,7 +93,9 @@ func assertStartupBindFailure(t *testing.T, metrics bool) {
 	}
 	bindAddress := ":0"
 	if metrics {
-		bindAddress = "127.0.0.1:9090"
+		// Reserve the same address as the metrics listener. Windows can
+		// allow a wildcard bind when only the loopback address is in use.
+		bindAddress = "0.0.0.0:9090"
 	}
 	listener, err := net.Listen("tcp", bindAddress)
 	if err != nil {

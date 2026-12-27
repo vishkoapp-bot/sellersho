@@ -1,11 +1,11 @@
 import { storePublicUrlPrefix } from '../../utils/routing';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { validateStoreSlug } from '../../utils/validators';
 import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
-import { storeApi } from '../../services/storeApi';
+import { storeApi, type StoreIdentityChange } from '../../services/storeApi';
 import { isContentTextValid, useContentLimits } from '../../services/contentPolicy';
 import { SellerDomainsPanel } from './SellerDomainsPanel';
 import { isMockMode } from '../../services/apiClient';
@@ -80,16 +80,56 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
   };
   const allowedCustomDomains = activePlan.allowedCustomDomains ?? 0;
 
-  const pendingNameRequest = storeNameChangeRequests.find(
-    (r) => r.storeId === currentStore.id && r.status === 'pending'
-  );
+  const live = !isMockMode();
+  const [changes, setChanges] = useState<StoreIdentityChange[]>([]);
+  const [readError, setReadError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const reading = useRef<AbortController | null>(null);
+  const nameRequest = changes.find(r => r.kind === 'store_name');
+  const slugRequest = changes.find(r => r.kind === 'store_slug');
+  const pendingName = live ? (nameRequest?.status === 'pending' ? nameRequest.value : undefined)
+    : storeNameChangeRequests.find(r => r.storeId === currentStore.id && r.status === 'pending')?.requestedName;
+  const pendingSlug = live ? (slugRequest?.status === 'pending' ? slugRequest.value : undefined)
+    : storeSlugChangeRequests?.find(r => r.storeId === currentStore.id && r.status === 'pending')?.requestedSlug;
 
-  const pendingSlugRequest = storeSlugChangeRequests?.find(
-    (r) => r.storeId === currentStore.id && r.status === 'pending'
-  );
+  useEffect(() => {
+    if (!live || saving) return;
+    const { id, slug, name } = currentStore;
+    const load = async () => {
+      if (reading.current) return;
+      const request = new AbortController();
+      reading.current = request;
+      try {
+        const state = await storeApi.getStoreChanges(slug, request.signal);
+        if (request.signal.aborted) return;
+        if (state?.id !== id || !state.name || !state.slug || !Array.isArray(state.changes)) throw new Error();
+        setChanges(state.changes);
+        setReadError(false);
+        if (state.name !== name || state.slug !== slug) {
+          setName(input => input === name ? state.name : input);
+          setSlug(input => input === slug ? state.slug : input);
+          patchStore(id, { name: state.name, slug: state.slug });
+        }
+      } catch {
+        if (!request.signal.aborted) setReadError(true);
+      } finally {
+        if (reading.current === request) reading.current = null;
+      }
+    };
+    void load();
+    const onFocus = () => { if (!document.hidden) void load(); };
+    window.addEventListener('focus', onFocus);
+    const interval = window.setInterval(onFocus, 30000);
+    return () => {
+      reading.current?.abort();
+      reading.current = null;
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(interval);
+    };
+  }, [live, currentStore.id, currentStore.slug, currentStore.name, saving, refresh]);
 
-  const nameChanged = name.trim() !== currentStore.name && name.trim() !== pendingNameRequest?.requestedName;
-  const slugChanged = slug.trim().toLowerCase() !== currentStore.slug && slug.trim().toLowerCase() !== pendingSlugRequest?.requestedSlug;
+  const nameChanged = !pendingName && name.trim() !== currentStore.name;
+  const slugChanged = !pendingSlug && slug.trim().toLowerCase() !== currentStore.slug;
   const hasDraft = nameChanged || slugChanged || tagline !== (currentStore.tagline ?? '')
     || addonSectionTitle.trim() !== (currentStore.addonSectionTitle ?? '');
   useEffect(() => {
@@ -101,8 +141,9 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
 
   const storeDomains = customDomainRequests.filter((r) => r.storeId === currentStore.id);
 
-  const handleCopyNs = (val: string, type: 'ns1' | 'ns2') => {
-    navigator.clipboard.writeText(val);
+  const handleCopyNs = async (val: string, type: 'ns1' | 'ns2') => {
+    try { await navigator.clipboard.writeText(val); }
+    catch { error('کپی انجام نشد. نشانی را دستی کپی کن.'); return; }
     setCopiedNs(type);
     success(`نیم‌سرور «${val}» در حافظه کپی شد.`);
     setTimeout(() => setCopiedNs(null), 2000);
@@ -133,7 +174,15 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
     setSaving(true);
     setSaved(false);
     const { id, slug: storeSlug } = currentStore;
-    const live = !isMockMode();
+    const submitChange = async (kind: StoreIdentityChange['kind'], value: string) => {
+      const result = await storeApi.requestStoreChange(storeSlug, { kind, value });
+      const change = result?.change;
+      if (result?.id !== id || !change?.id || change.kind !== kind || change.value !== value || change.status !== 'pending') {
+        throw new Error('Invalid change receipt');
+      }
+      setChanges(previous => [...previous.filter(r => r.kind !== kind), change]);
+    };
+    reading.current?.abort();
     let failure = '';
     try {
       const addonTitle = addonSectionTitle.trim();
@@ -144,7 +193,10 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
       if (Object.keys(settings).length > 0) {
         if (live) {
           const savedStore = await storeApi.saveStoreSettings(storeSlug, settings);
-          if (savedStore?.id !== id) throw new Error('Invalid storefront settings response');
+          if (savedStore?.id !== id || ('tagline' in settings && (savedStore.tagline ?? '') !== settings.tagline)
+            || ('addonSectionTitle' in settings && (savedStore.addonSectionTitle ?? '') !== settings.addonSectionTitle)) {
+            throw new Error('Invalid storefront settings response');
+          }
         }
         patchStore(id, settings);
         setAddonSectionTitle(addonTitle);
@@ -152,21 +204,23 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
 
       if (nameChanged) {
         failure = 'فرستادن اسم جدید انجام نشد. دوباره تلاش کن.';
-        if (live) await storeApi.requestStoreChange(storeSlug, { kind: 'store_name', value: newName });
-        requestStoreNameChange(id, newName);
+        if (live) await submitChange('store_name', newName);
+        else requestStoreNameChange(id, newName);
+        setName(currentStore.name);
         info(`اسم جدید «${newName}» برای تأیید مدیر فرستاده شد؛ تا تأیید شود، اسم فعلی می‌ماند.`);
       }
       if (slugChanged) {
         failure = 'فرستادن آدرس جدید انجام نشد. دوباره تلاش کن.';
-        if (live) await storeApi.requestStoreChange(storeSlug, { kind: 'store_slug', value: newSlug });
-        requestStoreSlugChange(id, newSlug);
+        if (live) await submitChange('store_slug', newSlug);
+        else requestStoreSlugChange(id, newSlug);
+        setSlug(currentStore.slug);
         info(`آدرس جدید «/${newSlug}» برای تأیید مدیر فرستاده شد؛ تا تأیید شود، آدرس فعلی می‌ماند.`);
       }
       setSaved(true);
       success([Object.keys(settings).length > 0 && 'تغییرات محتوای فروشگاه اعمال شد.', (nameChanged || slugChanged) && 'تغییر نام یا نشانی در انتظار تأیید مدیر است.'].filter(Boolean).join(' ') || 'ذخیره شد ✓');
       setTimeout(() => setSaved(false), 2500);
     } catch (err) {
-      error(failure || storeSettingsSaveErrorMessage(err));
+      error((err as { status?: number })?.status === 409 ? 'درخواست قبلی هنوز در انتظار بررسی مدیر است.' : failure || storeSettingsSaveErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -203,19 +257,23 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
 
   return (
     <div className="space-y-4">
-      <SupplierSectionHeading title="مشخصات فروشگاه" description="نام، آدرس و شعار فروشگاه را تنظیم کن. متن «درباره فروشگاه» از نام فروشگاه و دسته‌های کالا به‌صورت خودکار ساخته می‌شود." icon={<Store />} help="نام، آدرس اینترنتی و شعار فروشگاهت اینجاست. آدرس فروشگاه همان لینکی است که برای مشتری می‌فرستی؛ تغییرش لینک‌های قبلی را از کار می‌اندازد." />
+      <SupplierSectionHeading title="مشخصات فروشگاه" description="نام، آدرس و شعار فروشگاه را تنظیم کن. متن «درباره فروشگاه» از نام فروشگاه و دسته‌های کالا به‌صورت خودکار ساخته می‌شود." icon={<Store />} help="پس از تأیید نشانی جدید، لینک‌های قبلی هم مشتری را به همین فروشگاه می‌رسانند." />
       <form onSubmit={handleSave} className="panel-surface space-y-4 p-4 sm:p-5">
         <h3 className="text-base font-extrabold text-slate-900">اطلاعات فروشگاه</h3>
+        {readError && <p role="alert" className="text-sm text-rose-800">وضعیت درخواست‌ها دریافت نشد. <button type="button" className="underline" onClick={() => setRefresh(n => n + 1)}>تلاش دوباره</button></p>}
+        {changes.filter(change => change.status === 'rejected').map(change => (
+          <p key={change.id} className="text-xs leading-6 text-rose-800">درخواست تغییر {change.kind === 'store_name' ? 'نام' : 'نشانی'} به «{change.value}» رد شد. {change.rejectionReason}</p>
+        ))}
         <p className="text-xs leading-6 text-slate-600">فقط متن ساده وارد کن. پیوند، اطلاعات تماس و کد در فروشگاه مجاز نیست.</p>
 
         <div className="grid gap-4 xl:grid-cols-2">
           <div>
             <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
               <label htmlFor="seller-store-name" className="text-sm font-bold text-slate-700">نام فروشگاهت</label>
-              {pendingNameRequest && (
+              {pendingName && (
                 <span className="text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-1">
                   <Clock className="w-3 h-3 text-amber-600" strokeWidth={1.5} />
-                  <span>در انتظار تأیید مدیر: «{pendingNameRequest.requestedName}»</span>
+                  <span>در انتظار تأیید مدیر: «{pendingName}»</span>
                 </span>
               )}
             </div>
@@ -225,7 +283,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
               aria-describedby="seller-store-name-hint"
               type="text"
               value={name}
-              disabled={saving}
+              disabled={saving || !!pendingName}
               onChange={(e) => setName(e.target.value)}
               className="w-full text-[13px] p-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand outline-hidden"
               required
@@ -239,10 +297,10 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
           <div>
             <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
               <label htmlFor="seller-store-slug" className="text-sm font-bold text-slate-700">آدرس فروشگاهت (فقط انگلیسی)</label>
-              {pendingSlugRequest && (
+              {pendingSlug && (
                 <span className="text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-1">
                   <Clock className="w-3 h-3 text-amber-600" strokeWidth={1.5} />
-                  <span>در انتظار تأیید مدیر: «/{pendingSlugRequest.requestedSlug}»</span>
+                  <span>در انتظار تأیید مدیر: «/{pendingSlug}»</span>
                 </span>
               )}
             </div>
@@ -253,7 +311,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
                 aria-describedby="seller-store-slug-hint"
                 type="text"
                 value={slug}
-                disabled={saving}
+                disabled={saving || !!pendingSlug}
                 onChange={(e) => setSlug(e.target.value)}
                 className="min-w-0 flex-1 bg-transparent py-3 pe-3 font-mono text-sm focus:outline-hidden"
                 dir="ltr"

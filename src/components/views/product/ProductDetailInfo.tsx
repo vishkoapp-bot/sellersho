@@ -5,7 +5,7 @@ import { toPersianDigits } from '../../../utils/formatters';
 import { useStore } from '../../../context/StoreContext';
 import { Truck, ShieldCheck, RotateCcw, Star, ChevronLeft } from 'lucide-react';
 import { CampaignDiscountBadge } from '../../../components/common/CampaignDiscountBadge';
-import { OriginalityBadge } from '../../common/OriginalityBadge';
+import { OriginalityBadge, showOriginalityNotice } from '../../common/OriginalityBadge';
 import { VerifiedStoreReviews } from '../../storefront/VerifiedStoreReviews';
 import { productWeightLabel, resolveStockBadge } from '../../../utils/productPurchase';
 import { productAttributeLabel } from '../../../utils/productAttributeLabels';
@@ -137,7 +137,9 @@ export const ProductDetailAssurances: React.FC<{ product: Product; fashion?: boo
         </li>}
         {(product.supplierWarranty || !product.id.startsWith('jm-')) && <li className="flex items-center gap-1.5">
           <ShieldCheck className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.5} />
-          {product.supplierWarranty || 'ضمانت اصالت و سلامت'}
+          {product.isOriginal === false && (!product.supplierWarranty || product.supplierWarranty.includes('اصالت'))
+            ? 'اصالت این کالا تضمین نشده است'
+            : product.supplierWarranty || 'ضمانت اصالت و سلامت'}
         </li>}
         <li className="flex items-center gap-1.5">
           <RotateCcw className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.5} />
@@ -188,6 +190,9 @@ export const ProductDetailInfo: React.FC<{ product: Product; fashion?: boolean; 
         </nav>
       )}
       <div className={`flex flex-wrap items-center gap-3 text-[11px] lg:text-sm ${fashion ? 'text-[#737373]' : 'text-slate-500'}`}>
+        {showOriginalityNotice(product) && <span className="rounded-lg bg-amber-100 px-2 py-1 font-bold text-amber-900">
+          {product.id.startsWith('jm-') ? 'اصالت تأیید نشده' : 'کالای غیر اصل'}
+        </span>}
         {!central && <span>دسته: {categoryTitle}</span>}
         {product.brand ? <button type="button" onClick={() => openCatalogBrand(product.brand!)} className={fashion ? 'hover:underline hover:text-[#1c1c1a] font-bold cursor-pointer' : 'hover:underline hover:text-brand-deep font-bold cursor-pointer'}>برند: {product.brand}</button> : null}
         <OriginalityBadge product={product} />

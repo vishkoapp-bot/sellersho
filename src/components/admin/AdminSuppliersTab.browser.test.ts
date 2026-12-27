@@ -74,7 +74,7 @@ test('admin can find a supplier on a later page and review and reject its reques
       rejectPayload = JSON.parse(body);
       second.approvalStatus = 'rejected';
       second.rejectionReason = 'مدارک ناقص';
-      response.end('{}');
+      response.end(JSON.stringify({ success: true, supplierId: second.id, status: second.approvalStatus, reason: second.rejectionReason }));
     } else if (url.pathname === '/') {
       response.setHeader('Content-Type', 'text/html; charset=utf-8');
       response.end('<!doctype html><html dir="rtl" lang="fa"><meta name="viewport" content="width=device-width, initial-scale=1"><style>' + styles.source + '</style><div id="root"></div><script>' + bundle.outputFiles[0].text + '</script></html>');
@@ -145,7 +145,10 @@ test('admin can find a supplier on a later page and review and reject its reques
       assert.equal(catalogQueries.at(-1)?.get('cursor'), 'a');
       await page.type('dialog:modal input[type="search"]', 'کفش');
       await click('جست‌وجو', 'dialog:modal');
-      await page.waitForFunction(() => !document.querySelector('dialog:modal')?.textContent?.includes('کفش دوم'));
+      await page.waitForFunction(() => {
+        const list = document.querySelector('dialog:modal')?.textContent;
+        return list?.includes('کفش اول') && !list.includes('کفش دوم');
+      });
       assert.equal(catalogQueries.at(-1)?.get('q'), 'کفش');
       await click('سفارش پرداخت‌شده ۱', 'dialog:modal');
       await page.waitForSelector('button[aria-label="جزئیات سفارش ORD-1"]');

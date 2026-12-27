@@ -37,6 +37,7 @@ const groups = [
   ] },
   { id: 'storefronts', label: 'فروشگاه‌ها و محتوای سایت', icon: Store, items: [
     { id: 'stores', label: 'مدیریت ویترین‌ها', icon: Store, roles: administrators },
+    { id: 'approvals', label: 'درخواست‌های تأیید', icon: ClipboardCheck, roles: administrators },
     { id: 'homepage', label: 'صفحه اصلی', icon: Home, roles: administrators },
     { id: 'banners', label: 'بنرها', icon: Image, roles: administrators },
     { id: 'site-content', label: 'محتوای سایت و صفحات', icon: FileText, roles: administrators },

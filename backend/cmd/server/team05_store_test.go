@@ -234,6 +234,16 @@ func TestTeam05DiscountCampaignsCRUD(t *testing.T) {
 	if w := call(http.MethodPost, "/x", `{"name":"x","scope":"store","mode":"percent","value":5,"startsAt":"2030-01-01T00:00:00Z","endsAt":"2030-02-01T00:00:00Z","isActive":true}`, stranger, ""); w.Code != http.StatusForbidden {
 		t.Fatalf("stranger create: %d %s", w.Code, w.Body.String())
 	}
+	// Active campaigns require at least one buyable item in this store.
+	if w := call(http.MethodPost, "/x", `{"name":"empty","scope":"store","mode":"percent","value":5,"startsAt":"2030-01-01T00:00:00Z","endsAt":"2030-02-01T00:00:00Z","isActive":true}`, owner, ""); w.Code != http.StatusConflict {
+		t.Fatalf("empty store activation: %d %s", w.Code, w.Body)
+	}
+	product := "campaign-" + uuid.NewString()
+	seedCandidateProduct(t, db, product, "Campaign item", nil, 500, true)
+	seedCandidateFixtureRow(t, db, `INSERT INTO product_variants(id,product_id,spnc,variant_name,stock,min_cart_qty,is_active,inventory_mode)
+		VALUES ($1,$2,$3,'Model',3,1,true,'tracked')`, `DELETE FROM product_variants WHERE id=$1`,
+		uuid.NewString(), product, uuid.NewString()[:8])
+	seedCandidateFixtureRow(t, db, `INSERT INTO store_products(store_id,product_id,position) VALUES($1,$2,0)`, `DELETE FROM store_products WHERE store_id=$1`, storeID, product)
 	create := func(name string) string {
 		body, _ := json.Marshal(map[string]interface{}{
 			"name": name, "scope": "store", "targetId": "", "mode": "percent", "value": 10,

@@ -844,7 +844,14 @@ export function AdminSuppliersTab() {
     setActionError(null);
     setActionMessage(null);
     try {
-      await apiRequest(action.endpoint, { method: 'POST', auth: true, body: JSON.stringify(action.body) });
+      const receipt = await apiRequest<{ success: boolean; supplierId: string; status: string; method?: string }>(
+        action.endpoint, { method: 'POST', auth: true, body: JSON.stringify(action.body) },
+      );
+      if (receipt?.success !== true || receipt.supplierId !== supplierId
+        || receipt.status !== (patch.approvalStatus ?? action.body.status)
+        || (action.body.method && receipt.method !== action.body.method)) {
+        throw new Error('ثبت تغییرات این تأمین‌کننده تأیید نشد. وضعیت را دوباره بررسی کنید.');
+      }
       // Keep already loaded pages and the current search position after a decision.
       setList(current => ({
         ...current,

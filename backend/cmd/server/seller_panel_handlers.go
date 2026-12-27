@@ -11,6 +11,7 @@ import (
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/bank"
+	"github.com/drup/platform/internal/domain"
 	"github.com/drup/platform/internal/repository"
 )
 
@@ -46,6 +47,8 @@ func sellerError(w http.ResponseWriter, err error) {
 		http.Error(w, `{"error":"Financial request payload conflict"}`, http.StatusConflict)
 	case errors.Is(err, repository.ErrStoreForbidden):
 		http.Error(w, `{"error":"Forbidden"}`, http.StatusForbidden)
+	case errors.Is(err, repository.ErrStoreChangePending):
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "store_change_pending", "error": "درخواست قبلی هنوز در انتظار بررسی است."})
 	case errors.Is(err, repository.ErrDiscountTargetUnavailable):
 		t01WriteJSON(w, http.StatusConflict, map[string]string{"code": "discount_target_unavailable", "error": "این کمپین به یک کالای قابل خرید در ویترین نیاز دارد."})
 	case errors.Is(err, repository.ErrDiscountTargetLocked):
@@ -395,6 +398,16 @@ func handleSellerStore(w http.ResponseWriter, r *http.Request, repo *repository.
 		json.NewEncoder(w).Encode(item)
 		return
 	case "change-requests":
+		w.Header().Set("Cache-Control", "private, no-store")
+		if r.Method == http.MethodGet {
+			state, err := repo.StoreIdentityChanges(r.Context(), claims.UserID, store.ID)
+			if err != nil {
+				sellerError(w, err)
+				return
+			}
+			t01WriteJSON(w, http.StatusOK, state)
+			return
+		}
 		if r.Method != http.MethodPost {
 			writeMethodNotAllowed(w)
 			return
@@ -405,6 +418,19 @@ func handleSellerStore(w http.ResponseWriter, r *http.Request, repo *repository.
 		}
 		if decodeMoneyJSON(r.Body, &payload) != nil {
 			http.Error(w, `{"error":"Invalid request"}`, 400)
+			return
+		}
+		if payload.Kind != "custom_domain" {
+			change, err := repo.RequestStoreIdentityChange(r.Context(), claims.UserID, store.ID, payload.Kind, payload.Value)
+			if err != nil {
+				sellerError(w, err)
+				return
+			}
+			// Keep the existing Store fields for clients with an older bundle.
+			t01WriteJSON(w, http.StatusOK, struct {
+				*domain.Store
+				Change repository.StoreIdentityChange `json:"change"`
+			}{store, change})
 			return
 		}
 		err = repo.RequestStoreChange(r.Context(), claims.UserID, slug, payload.Kind, payload.Value)

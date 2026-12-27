@@ -209,6 +209,7 @@ export const adminApi = {
     const qs = status ? `?status=${encodeURIComponent(status)}` : '';
     return apiRequest<PendingApprovalDto[]>(`/admin/approvals${qs}`, {
       method: 'GET',
+      cache: 'no-store',
       auth: true,
     });
   },
@@ -224,8 +225,8 @@ export const adminApi = {
   reviewApproval: async (
     id: string,
     payload: ReviewApprovalPayload
-  ): Promise<{ success: boolean; id: string; status: string }> => {
-    return apiRequest<{ success: boolean; id: string; status: string }>(
+  ) => {
+    const result = await apiRequest<{ success: boolean; id: string; status: string; dnsVerified?: boolean }>(
       `/admin/approvals/${encodeURIComponent(id)}/review`,
       {
         method: 'POST',
@@ -233,6 +234,10 @@ export const adminApi = {
         body: JSON.stringify(payload),
       }
     );
+    if (result?.success !== true || result.id !== id || result.status !== payload.status) {
+      throw new Error('ثبت تصمیم تأیید نشد. صندوق را دوباره بررسی کنید.');
+    }
+    return result;
   },
 
   // Gap 11 — price-increase governance: review queue + exception grants.

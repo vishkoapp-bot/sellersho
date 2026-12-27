@@ -353,7 +353,8 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
     const { id, slug } = currentStore;
     if (!isMockMode()) {
       if (!slug) throw new Error('فروشگاه پیدا نشد. دوباره وارد حساب شو.');
-      await saveWithCurrentContract(() => storeApi.saveStoreSettings(slug, { signedContractVersion: version }));
+      const saved = await saveWithCurrentContract(() => storeApi.saveStoreSettings(slug, { signedContractVersion: version }));
+      if (saved?.id !== id || saved.signedContractVersion !== version) throw new Error('ثبت پذیرش این نسخهٔ قرارداد تأیید نشد.');
     }
     patchStore(id, { signedContractVersion: version });
     success(`نسخهٔ ${toPersianDigits(version)} قرارداد تأیید و ثبت شد.`);
@@ -442,7 +443,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
             </details>
           </>}
           {activeTab === 'goals' && <SellerGoalsTab key={currentStore.id} onWork={setOrderFollowUp} onNavigateTab={navigate} sectionHref={sectionHref} />}
-          {activeTab === 'store-setup' && <SellerStoreSetupTab onSubscription={() => navigate('subscription')} />}
+          {activeTab === 'store-setup' && <SellerStoreSetupTab key={currentStore.id} onSubscription={() => navigate('subscription')} />}
           {activeTab === 'catalog' && !workFilter && onboarding?.newStoreId === currentStore.id && !currentStore.activeProductIds?.length &&
             <SellerStep3 createdStore={currentStore} onDismiss={() => onboarding?.setNewStoreId(null)} />}
           {addFlow && <SellerAddProductFlow key={currentStore.id} storefrontHref={storefrontHref}

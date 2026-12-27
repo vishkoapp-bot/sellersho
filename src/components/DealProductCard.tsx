@@ -70,7 +70,7 @@ export const DealProductCard: React.FC<DealProductCardProps> = ({ product }) => 
           {product.isOriginal === false && (
             <div className="flex mt-1">
               <span className="bg-amber-500 text-white font-extrabold text-[9px] px-1.5 py-0.5 rounded shadow-xs">
-                غیر اصل
+                {product.id.startsWith('jm-') ? 'اصالت تأیید نشده' : 'غیر اصل'}
               </span>
             </div>
           )}

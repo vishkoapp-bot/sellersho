@@ -27,7 +27,7 @@ export const activeProductVariants = <V extends { isActive?: boolean }>(product:
   (product.variants ?? []).filter((variant) => variant.isActive !== false);
 
 type PurchaseVariantCandidate = Pick<ProductVariant, 'id'> & Partial<Pick<
-  ProductVariant, 'variantName' | 'name' | 'stock' | 'inventoryMode' | 'minCartQty' | 'maxCartQty' | 'isActive' | 'isDefault' | 'attributes' | 'selection'
+  ProductVariant, 'variantName' | 'name' | 'stock' | 'onDemand' | 'inventoryMode' | 'minCartQty' | 'maxCartQty' | 'isActive' | 'isDefault' | 'attributes' | 'selection'
 >>;
 type PurchaseProductCandidate = Pick<Product, 'schemaVersion' | 'productType' | 'isActive' | 'variantPrices'> & { stock?: number; title?: string };
 
@@ -41,7 +41,9 @@ export const purchaseLimits = (product: PurchaseProductCandidate, variant?: Purc
   const rawStock = tracked ? variantStock : variantStock > 0 ? variantStock : product.stock ?? 0;
   const stock = Number.isSafeInteger(rawStock) ? Math.max(0, rawStock) : 0;
   const maximum = variant?.maxCartQty == null ? Infinity : Math.max(0, variant.maxCartQty);
-  const maxQty = Math.min(stock, Number.isNaN(maximum) ? 0 : maximum);
+  // Match the per-line checkout guard. No synthetic warehouse quantity.
+  const onDemand = variant?.onDemand === true && variant.isActive === true && (product.variantPrices?.[variant.id]?.price ?? 0) > 0;
+  const maxQty = Math.min(onDemand ? 1000 : stock, Number.isNaN(maximum) ? 0 : maximum);
   return { minQty, maxQty };
 };
 
@@ -153,7 +155,7 @@ export const productForVariant = (product: Product, variant?: ProductVariant): P
     lengthMm: dimsComplete ? variant.lengthMm! : base.lengthMm,
     widthMm: dimsComplete ? variant.widthMm! : base.widthMm,
     heightMm: dimsComplete ? variant.heightMm! : base.heightMm,
-    stock: purchaseLimits(product, variant).maxQty,
+    stock: variant.onDemand ? variant.stock : purchaseLimits(product, variant).maxQty,
   };
 };
 

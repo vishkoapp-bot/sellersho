@@ -23,6 +23,7 @@ export interface CategoryDto {
 export interface ProductVariantDto {
   selection?: Record<string,string>;
   combinationKey?: string;
+  onDemand?: boolean;
   inventoryMode?: 'legacy' | 'tracked';
   isActive?: boolean;
   supplierBaseCost?: number;

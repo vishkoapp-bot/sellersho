@@ -3,7 +3,7 @@ import { getProductNicheIds } from '../data/niches';
 import type { SellerTopics } from '../data/sellerTopics';
 
 export const getCentralDealCandidates = (products: Product[]) =>
-  products.filter((product) => product.stock > 0 && (product.specialDeal || product.discountPercent > 10));
+  products.filter((product) => (product.stock > 0 || product.variants?.some(v => v.onDemand && v.isActive)) && (product.specialDeal || product.discountPercent > 10));
 
 // ISO-A (user-ordered storefront separation): a dropshipper storefront
 // may only ever show deals for products this store itself publishes.

@@ -83,6 +83,7 @@ export const ProductVariantSelector: React.FC<ProductVariantSelectorProps> = ({
       .map(String)
       .join(' • ');
     const name = variant.variantName || variant.name;
+    if (variant.onDemand && name) return name;
     if (attrs && attrs !== name) return `${name} (${attrs})`;
     return name;
   };
@@ -148,7 +149,7 @@ export const ProductVariantSelector: React.FC<ProductVariantSelectorProps> = ({
       {product?.storeDefaultVariantId && selectedVariant?.id === product.storeDefaultVariantId && (
         <p className="text-[10px] text-slate-400">پیش‌فرض این فروشگاه</p>
       )}
-      {selectedVariant && selectedVariant.stock > 0 && selectedVariant.stock <= 3 && (
+      {selectedVariant && !selectedVariant.onDemand && selectedVariant.stock > 0 && selectedVariant.stock <= 3 && (
         <p className="text-[10px] font-bold text-rose-600">
           {storeCount > 0
             ? `از این تنوع ${toPersianDigits(selectedVariant.stock)} عدد در ${toPersianDigits(storeCount)} فروشگاه باقی مانده است.`

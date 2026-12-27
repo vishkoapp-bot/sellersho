@@ -508,6 +508,10 @@ func captureOrderInventoryTx(ctx context.Context, tx *sql.Tx, orderID string) (b
 		if err := ValidateProductSKUSelection(version, typ, it.VariantID); err != nil {
 			return true, err
 		}
+		demand, err := OnDemandOrigin(ctx, tx, it.ProductID, it.VariantID)
+		if err != nil {
+			return true, err
+		}
 		mode := "legacy"
 		variantStock, minimum := 0, 1
 		var maximum sql.NullInt32
@@ -520,9 +524,9 @@ func captureOrderInventoryTx(ctx context.Context, tx *sql.Tx, orderID string) (b
 			if version >= 2 && mode != "tracked" {
 				return true, fmt.Errorf("typed products require tracked SKU inventory")
 			}
-			// Tracked SKU stock excludes staging and sibling variants. A zero
-			// projection cannot support a quantity-only capture for this SKU.
-			if mode == "tracked" && variantStock == 0 {
+			// A zero stock projection cannot supply a physical capture.
+			// Supply on demand is validated against its exact dispatch origin.
+			if mode == "tracked" && variantStock == 0 && !demand.OnDemand {
 				return true, ErrInsufficientInventory
 			}
 			if !validated[key] {
@@ -538,7 +542,7 @@ func captureOrderInventoryTx(ctx context.Context, tx *sql.Tx, orderID string) (b
 				validated[key] = true
 			}
 		}
-		allocations, err := consumeInventoryForOriginTx(ctx, tx, it, mode, exactOrigin)
+		allocations, err := consumeInventoryForOriginTx(ctx, tx, it, mode, exactOrigin, demand)
 		if err != nil {
 			return true, err
 		}

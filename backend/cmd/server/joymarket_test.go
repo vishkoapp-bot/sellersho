@@ -25,3 +25,29 @@ func TestHomeGridCanOptIntoUnavailableProducts(t *testing.T) {
 		t.Fatal("includeUnavailable must be a boolean")
 	}
 }
+
+func TestJoyMarketOnlyApprovedBatchCanOrderWithoutStock(t *testing.T) {
+	number, cost := int64(10031768), int64(500)
+	p := domain.Product{ID: "jm-63723", Slug: "joymarket-63723", SpnNumber: &number, SupplierID: "sup-joymarket", SupplierBaseCost: cost, FulfillmentMethod: "warehouse", IsActive: true}
+	v := domain.ProductVariant{ID: "sku", IsActive: true, InventoryMode: "tracked", SupplierBaseCost: &cost}
+	check := func(want bool) {
+		t.Helper()
+		got := buildProductResponse(p, pricing.ReferenceResolution{}, []domain.ProductVariant{v}, map[string]VariantPriceResponse{"sku": {Price: 600}})
+		if len(got.Variants) != 1 || got.Variants[0].OnDemand != want || got.Stock != 0 || got.Variants[0].Stock != 0 {
+			t.Fatalf("unexpected availability: %+v", got.Variants)
+		}
+	}
+	check(true)
+	p.SupplierID = "other"
+	check(false)
+	p.SupplierID = ""
+	check(true)
+	number = 10031991
+	check(false)
+	number = 10031768
+	v.IsActive = false
+	check(false)
+	v.IsActive = true
+	cost = 0
+	check(false)
+}

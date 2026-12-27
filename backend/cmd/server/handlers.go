@@ -39,6 +39,7 @@ import (
 // is a cost input to pricing, not a public field (same reasoning as the
 // removal of baseCostB from the product response, D21).
 type ProductVariantResponse struct {
+	OnDemand         bool              `json:"onDemand,omitempty"`
 	Selection        map[string]string `json:"selection"`
 	InventoryMode    string            `json:"inventoryMode"`
 	IsActive         bool              `json:"isActive"`
@@ -447,6 +448,7 @@ func buildProductResponse(p domain.Product, res pricing.ReferenceResolution, var
 			}
 		}
 		vresp = append(vresp, ProductVariantResponse{
+			OnDemand:  p.JoyMarketOnDemand(v),
 			Selection: selection, InventoryMode: mode, IsActive: active, CombinationKey: v.CombinationKey,
 			ID:          v.ID,
 			Spnc:        v.Spnc,

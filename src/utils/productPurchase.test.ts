@@ -281,3 +281,20 @@ for (const [productType, schemaVersion] of [['simple', 2], ['legacy', 0]] as con
     assert.equal(initialPurchaseVariant(product, null, variant.id), variant);
   });
 }
+
+it('accepts priced on-demand variants without exposing synthetic units', () => {
+  const product = fixture();
+  const variant = { ...sku('red-s', {}, 0), onDemand: true };
+  product.variants = [variant];
+  const purchase = resolvePurchase(product, variant.id)!;
+  assert.equal(purchase.product.stock, 0);
+  assert.equal(cartQuantityAllowed([], purchase, 1000), true);
+  assert.equal(cartQuantityAllowed([], purchase, 1001), false);
+  product.variants = [{ ...variant, maxCartQty: 3 }];
+  assert.equal(resolvePurchase(product, variant.id)?.maxQty, 3);
+  product.variants = [{ ...variant, isActive: false }];
+  assert.equal(resolvePurchase(product, variant.id), undefined);
+  product.variants = [variant];
+  product.variantPrices = {};
+  assert.equal(resolvePurchase(product, variant.id), undefined);
+});

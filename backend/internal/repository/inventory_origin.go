@@ -14,7 +14,7 @@ type inventoryOrigin struct {
 	Quantity                                               int
 }
 
-func consumeInventoryForOriginTx(ctx context.Context, tx *sql.Tx, it inventoryCaptureItem, mode string, exactOrigin bool) ([]skuAllocation, error) {
+func consumeInventoryForOriginTx(ctx context.Context, tx *sql.Tx, it inventoryCaptureItem, mode string, exactOrigin bool, demand FulfillmentOrigin) ([]skuAllocation, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT id,origin_type,COALESCE(supplier_id,''),COALESCE(warehouse_id,''),COALESCE(supplier_warehouse_id,''),quantity FROM order_item_origins WHERE order_item_id=$1 ORDER BY leg_index,id`, it.ID)
 	if err != nil {
 		return nil, err
@@ -64,6 +64,14 @@ func consumeInventoryForOriginTx(ctx context.Context, tx *sql.Tx, it inventoryCa
 		}
 		if !valid {
 			return nil, ErrInsufficientInventory
+		}
+		// On-demand lines record the agreed dispatch split, but never issue
+		// a fictitious receipt, debit a physical lot or mint return stock.
+		if demand.OnDemand {
+			if o.Kind != "warehouse" || o.WarehouseID != demand.WarehouseID {
+				return nil, ErrInsufficientInventory
+			}
+			continue
 		}
 		split := it
 		split.Quantity = o.Quantity
@@ -143,9 +151,10 @@ func supplierDeclaredLocationTx(ctx context.Context, tx *sql.Tx, productID, supp
 	return "supplier-warehouse:" + warehouse, nil
 }
 
-// FulfillmentOrigin is chosen from eligible attributed stock, never names or a
-// current routing flag. Payment revalidates this same identity under row locks.
+// FulfillmentOrigin comes from an eligible physical lot or the approved
+// on-demand dispatch point. Payment revalidates the same identity.
 type FulfillmentOrigin struct {
+	OnDemand                                bool
 	WarehouseID, SupplierWarehouseID, Label string
 	Quantity                                int
 }
@@ -165,7 +174,11 @@ func ResolveInventoryOrigins(ctx context.Context, db *sql.DB, productID, variant
 	var origins []FulfillmentOrigin
 	remaining := quantity
 	for _, origin := range available {
-		origin.Quantity = min(origin.Quantity, remaining)
+		if origin.OnDemand {
+			origin.Quantity = remaining
+		} else {
+			origin.Quantity = min(origin.Quantity, remaining)
+		}
 		origins = append(origins, origin)
 		remaining -= origin.Quantity
 		if remaining == 0 {
@@ -196,6 +209,15 @@ func InventoryPoolVariant(ctx context.Context, db *sql.DB, productID, variantID 
 // An issued payment transaction reserves its order's immutable origin until
 // payment ends, or the capture converts the reservation into an inventory debit.
 func availableInventoryOrigins(ctx context.Context, db inventoryOriginReader, productID, variantID, kind, excludeOrder string) ([]FulfillmentOrigin, error) {
+	if kind == "warehouse" {
+		demand, err := OnDemandOrigin(ctx, db, productID, variantID)
+		if err != nil {
+			return nil, err
+		}
+		if demand.OnDemand {
+			return []FulfillmentOrigin{demand}, nil
+		}
+	}
 	rows, err := db.QueryContext(ctx, `
  WITH pool AS (
    SELECT p.id,p.supplier_id,CASE WHEN v.inventory_mode='tracked' THEN v.id END AS variant_id

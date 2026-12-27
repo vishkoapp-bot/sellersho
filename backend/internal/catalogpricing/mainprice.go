@@ -269,7 +269,7 @@ func WorkspaceVariantPurchasable(p domain.Product, v domain.ProductVariant) bool
 	if v.InventoryMode != "tracked" && p.ProductType != "variable" && p.SchemaVersion != 2 && stock <= 0 {
 		stock = p.Stock
 	}
-	return p.IsActive && (v.InventoryMode == "" || v.IsActive) && stock >= minimum && (v.MaxCartQty == nil || *v.MaxCartQty >= minimum)
+	return p.IsActive && (v.InventoryMode == "" || v.IsActive) && (stock >= minimum || p.JoyMarketOnDemand(v)) && (v.MaxCartQty == nil || *v.MaxCartQty >= minimum)
 }
 
 // earliestBoundary returns the nearest future instant at which the

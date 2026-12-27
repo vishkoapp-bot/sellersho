@@ -10,7 +10,7 @@ const unitPattern = /[0-9A-Z]+-X[0-9]{4}/;
 const variantKeys = ['id', 'name', 'variantName', 'spnc', 'attributes', 'isDefault', 'stock', 'minCartQty', 'maxCartQty'] as const;
 const existingOptionalKeys = [
   'spncNumber',
-  'selection', 'combinationKey', 'inventoryMode', 'isActive', 'supplierBaseCost', 'imageUrl', 'images',
+  'selection', 'combinationKey', 'inventoryMode', 'onDemand', 'isActive', 'supplierBaseCost', 'imageUrl', 'images',
   'weightGrams', 'lengthMm', 'widthMm', 'heightMm', 'shippingClass', 'taxClass', 'salePrice', 'saleFrom', 'saleTo',
 ] as const;
 // The current tree calls the spec's CatalogVariantDto ProductVariantDto and

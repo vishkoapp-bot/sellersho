@@ -409,7 +409,12 @@ func handleCreateOrder(
 			http.Error(w, fmt.Sprintf(`{"error":"Product %s not found"}`, itemReq.ProductID), http.StatusBadRequest)
 			return
 		}
-		if p.Stock < productQuantities[p.ID] {
+		demand, demandErr := repository.OnDemandOrigin(ctx, db, p.ID, itemReq.VariantID)
+		if demandErr != nil {
+			writeInternalError(w, demandErr)
+			return
+		}
+		if !demand.OnDemand && p.Stock < productQuantities[p.ID] {
 			http.Error(w, fmt.Sprintf(`{"error":"Insufficient stock for product %s"}`, itemReq.ProductID), http.StatusBadRequest)
 			return
 		}
@@ -482,7 +487,7 @@ func handleCreateOrder(
 				q := int(vmax.Int32)
 				maxQuantity = &q
 			}
-			if qerr := repository.ValidateSKUQuantity(inventoryMode, active, vstock, vmin, maxQuantity, skuQuantities[p.ID+"/"+itemReq.VariantID]); qerr != nil {
+			if qerr := repository.ValidateSKUOrder(inventoryMode, active, vstock, vmin, maxQuantity, skuQuantities[p.ID+"/"+itemReq.VariantID], demand.OnDemand); qerr != nil {
 				http.Error(w, fmt.Sprintf(`{"error":"Invalid quantity or unavailable SKU %s"}`, itemReq.VariantID), http.StatusBadRequest)
 				return
 			}

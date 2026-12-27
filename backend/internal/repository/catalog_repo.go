@@ -112,7 +112,7 @@ func (r *CatalogRepository) GetProducts(ctx context.Context, filter ProductFilte
 	}
 
 	if filter.InStockOnly {
-		whereClauses = append(whereClauses, "p.stock > 0")
+		whereClauses = append(whereClauses, catalogAvailableSQL)
 	}
 
 	// D42 list-only: the public list returns active products only.
@@ -365,6 +365,16 @@ func (r *CatalogRepository) ReserveInventoryHold(ctx context.Context, cache *Red
 			}
 			stock = variantStock
 		}
+	}
+	demand, err := OnDemandOrigin(ctx, tx, ref.ProductID, ref.VariantID)
+	if err != nil {
+		return err
+	}
+	if demand.OnDemand {
+		if !deadline.After(time.Now()) {
+			return ErrPaymentExpired
+		}
+		return nil
 	}
 	return cache.HoldInventoryUntil(ctx, orderID, ref.ProductID, ref.VariantID, quantity, stock, deadline)
 }

@@ -277,7 +277,7 @@ func priceFilterParts(scope catalogpage.Scope, filter catalogpage.Filter, withIn
 	if filter.VisibleStockOnly {
 		where = append(where, catalogSellableStockPredicate)
 	} else if filter.InStockOnly {
-		where = append(where, `p.stock>0`)
+		where = append(where, catalogAvailableSQL)
 	}
 	if filter.Search != "" {
 		searchWhere, searchRank := buildSearchCondition(filter.Search, arg, hasCategories)

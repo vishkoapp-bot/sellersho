@@ -87,7 +87,7 @@ func checkPaymentOriginCapacity(ctx context.Context, tx *sql.Tx, orderID string)
 		}
 		for _, option := range available {
 			src := origin{warehouse: option.WarehouseID, supplierWarehouse: option.SupplierWarehouseID}
-			if sources[src] <= option.Quantity {
+			if option.OnDemand || sources[src] <= option.Quantity {
 				delete(sources, src)
 			}
 		}

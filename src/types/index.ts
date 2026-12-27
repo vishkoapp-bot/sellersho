@@ -6,6 +6,7 @@ export type { ProductSchema, ProductAttribute, ProductOption, CatalogProductAttr
 export interface ProductVariant {
   selection?: Record<string,string>;
   combinationKey?: string;
+  onDemand?: boolean;
   inventoryMode?: 'legacy' | 'tracked';
   isActive?: boolean;
   id: string;

@@ -19,6 +19,11 @@ func ValidateProductSKUSelection(version int, productType, variantID string) err
 // ValidateSKUQuantity is shared by checkout and payment-time revalidation.
 // Only explicit legacy inventory retains the historical untracked-zero rule.
 func ValidateSKUQuantity(mode string, active bool, stock, minimum int, maximum *int, quantity int) error {
+	return ValidateSKUOrder(mode, active, stock, minimum, maximum, quantity, false)
+}
+
+// ValidateSKUOrder always enforces per-order limits, even for supply on demand.
+func ValidateSKUOrder(mode string, active bool, stock, minimum int, maximum *int, quantity int, onDemand bool) error {
 	if !active {
 		return fmt.Errorf("selected SKU is inactive")
 	}
@@ -31,7 +36,7 @@ func ValidateSKUQuantity(mode string, active bool, stock, minimum int, maximum *
 	if maximum != nil && quantity > *maximum {
 		return fmt.Errorf("quantity exceeds the SKU maximum")
 	}
-	if (mode == "tracked" || stock > 0) && quantity > stock {
+	if !onDemand && (mode == "tracked" || stock > 0) && quantity > stock {
 		return ErrInsufficientInventory
 	}
 	return nil

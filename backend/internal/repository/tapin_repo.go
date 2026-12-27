@@ -74,6 +74,16 @@ func (r *TapinRepository) GetPlatformPostCatalogueCredentials(ctx context.Contex
 	return shopID, strings.TrimSpace(token), nil
 }
 
+// SavePlatformTapin replaces both validated values in a single write.
+func (r *TapinRepository) SavePlatformTapin(ctx context.Context, shopID, token string) error {
+	encrypted, err := r.tokenCipher.EncryptToken(token)
+	if err != nil {
+		return err
+	}
+	var id int
+	return r.db.QueryRowContext(ctx, `UPDATE platform_settings SET tapin_platform_shop_id=$1,tapin_platform_token=$2 WHERE id=1 RETURNING id`, shopID, encrypted).Scan(&id)
+}
+
 // ListBoxes returns the whole catalogue, inactive rows included
 // (admin view), ordered for display.
 func (r *TapinRepository) ListBoxes(ctx context.Context) ([]tapin.Box, error) {

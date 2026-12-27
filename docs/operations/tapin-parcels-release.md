@@ -1,6 +1,10 @@
-# Tapin checkout release from e1e0f17
+# Tapin checkout release after d813a9c
 
 Status is blocked for ordinary rolling deployment. The existing store-link exception does not apply. No service restart or production migration has been approved for this release.
+
+## Stage one
+
+Release the independent setup panel d813a9c from e1e0f17 through normal rolling mode after approval. The existing encrypted token storage requires no DDL. In the super admin warehouse tab, test the central shop and token, save, reload, then test the saved pair. The probe reads Post packing boxes and Tipax options. It does not quote, register or change a parcel. A server environment override disables editing. Keep the checkout change blocked until the saved account also passes a read-only price inquiry.
 
 ## Scope and gates
 
@@ -11,7 +15,7 @@ Status is blocked for ordinary rolling deployment. The existing store-link excep
 
 ## Separate rollout rehearsal required
 
-Before authorization, rehearse on isolated Compose using both exact application builds and synthetic data. Exercise migration lock contention, queued and in-flight signups, checkout, paid callbacks and replay. Verify the old binary can write with the expanded schema. Validate the new order, parcel amounts, multiple labels, interrupted second registration and reconciliation without retrying an accepted parcel. Reject a bad candidate and verify all acknowledged writes remain exactly once. Exercise recovery including old browser assets. A former checkout quote must be refreshed before submission.
+Use `python scripts/test_tapin_parcels.py` for the disposable up/down/up and constraint tests. Never use the down SQL for live rollback. Before authorization, rehearse on isolated Compose using both exact application builds and synthetic data. Exercise migration lock contention, queued and in-flight signups, checkout, paid callbacks and replay. Verify the old binary can write with the expanded schema. Validate the new order, parcel amounts, multiple labels, interrupted second registration and reconciliation without retrying an accepted parcel. Reject a bad candidate and verify all acknowledged writes remain exactly once. Exercise recovery including old browser assets. A former checkout quote must be refreshed before submission.
 
 Use only a separately rehearsed and approved release plan through deploy.ps1. Ordinary rolling mode refuses pending migrations and guarded diffs. A change to the release mechanism requires the full rehearsal in rolling-release.md. A maintenance window requires separate express approval.
 

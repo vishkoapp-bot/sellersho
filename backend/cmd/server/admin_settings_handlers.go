@@ -470,27 +470,6 @@ func handleT01AdminSettingsTapinTariff(w http.ResponseWriter, r *http.Request, d
 	}
 }
 
-// handleT01AdminSettingsTapinPlatform serves GET/PUT
-// /api/v1/admin/settings/tapin-platform. It NEVER accepts, stores, or
-// returns the platform Tapin token (U63): only the shop id and the
-// default box id are readable/writable here. Any other key in the
-// request body (including a token field) is rejected by the generic
-// PUT allowlist rather than silently dropped.
-func handleT01AdminSettingsTapinPlatform(w http.ResponseWriter, r *http.Request, db *sql.DB) {
-	fields := []t01SettingField{
-		{JSONKey: "tapinPlatformShopId", Column: "tapin_platform_shop_id", Kind: "text"},
-		{JSONKey: "tapinDefaultBoxId", Column: "tapin_default_box_id", Kind: "text"},
-	}
-	switch r.Method {
-	case http.MethodGet:
-		t01SettingsGet(w, r, db, fields)
-	case http.MethodPut, http.MethodPatch:
-		t01SettingsPut(w, r, db, fields)
-	default:
-		writeMethodNotAllowed(w)
-	}
-}
-
 func handleT01AdminSettingsSupplierContract(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	// Version-only mutations could reassign already recorded signatures.
 	if !t01MethodOnly(w, r, http.MethodGet) || t01DBNil(w, db) {

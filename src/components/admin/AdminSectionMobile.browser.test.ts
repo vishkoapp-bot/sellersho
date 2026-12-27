@@ -81,6 +81,22 @@ test('super-admin can page, find a registration by business name and open its pr
     assert.equal(await hasOverflow(page), false);
   }));
 
+test('central Tapin test, save and saved connection on mobile', { timeout: 60000 }, () =>
+  visit('/admin?admin=super&section=warehouses', 320, async page => {
+    const section = '[aria-labelledby="central-tapin"]';
+    await page.waitForSelector(section + ' input');
+    await fillInput(page, section + ' input', 'central');
+    await fillInput(page, section + ' input[type=password]', 'mock-value');
+    await clickText(page, 'تست اتصال', section + ' button');
+    await waitText(page, 'هنوز ذخیره نشده است');
+    await clickText(page, 'بررسی و ذخیره', section + ' button');
+    await waitText(page, 'تنظیمات ذخیره شد');
+    assert.equal(await page.$eval(section + ' input[type=password]', el => (el as HTMLInputElement).value), '');
+    await clickText(page, 'تست اتصال', section + ' button');
+    await waitText(page, 'اتصال ذخیره‌شده برقرار است');
+    assert.equal(await hasOverflow(page), false);
+  }));
+
 test('user profile reveals its storefront and opens the public link', { timeout: 60000 }, () =>
   visit('/admin?admin=super&section=users', 320, async page => {
     await waitText(page, 'مینا کیان');

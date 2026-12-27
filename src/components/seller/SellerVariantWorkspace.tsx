@@ -33,7 +33,7 @@ export function SellerVariantWorkspace({
       }));
     });
   }, [store.id]);
-  return <VariantWorkspace role="seller" title={store.name ? 'تنوع‌های ' + store.name : 'تنوع‌های فروشگاه'} load={load} initiallyOpen={attentionOnly} attentionOnly={attentionOnly}
+  return <VariantWorkspace role="seller" title={store.name ? 'مدل‌های ' + store.name : 'مدل‌های فروشگاه'} load={load} initiallyOpen={attentionOnly} attentionOnly={attentionOnly}
     save={(source, row, field, _attempt, signal) => saveSellerVariantWork(store, source.productId, row, field, signal)}
     onChanged={onChanged} onBack={onBack} />;
 }

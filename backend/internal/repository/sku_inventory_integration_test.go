@@ -867,8 +867,8 @@ func TestSKUInventoryReceiptAndReturnRemainExactAndIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	returnID, returnItem, secondReturnItem := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	opsExec(t, db, `INSERT INTO customer_returns(id,order_id,customer_id) VALUES($1,$2,$3)`, returnID, order, f.user)
-	opsExec(t, db, `INSERT INTO return_items(id,return_id,order_item_id,variant_id,qty)
+	fin005ReturnFixtureExec(t, db, order, `INSERT INTO customer_returns(id,order_id,customer_id) VALUES($1,$2,$3)`, returnID, order, f.user)
+	fin005ReturnFixtureExec(t, db, order, `INSERT INTO return_items(id,return_id,order_item_id,variant_id,qty)
 		VALUES($1,$3,$4,$5,1),($2,$3,$4,$5,1)`, returnItem, secondReturnItem, returnID, orderItem, red)
 	tx, err := db.Begin()
 	if err != nil {

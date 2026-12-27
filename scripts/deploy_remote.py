@@ -566,18 +566,36 @@ except ValueError as error:
     raise SystemExit(str(error)) from error
 pending = [release / 'backend/migrations' / name for name in pending_names]
 print('Pending migrations:', pending_names, 'reviewed legacy aliases:', len(accepted_aliases), flush=True)
-rolling = os.environ.get('SELLERSHO_ROLLING') == '1'
+plan = os.environ.get('SELLERSHO_STORE_LINK_PLAN', '')
+ordinary_rolling = os.environ.get('SELLERSHO_ROLLING') == '1'
+if plan and (ordinary_rolling or sys.argv[3] != '0'):
+    raise SystemExit('Conflicting deployment modes')
+rolling = ordinary_rolling or bool(plan)
 bridge = None
 if rolling:
-    if len(previous_edge) != 1 or move_xray or require_primary_https or pending:
+    if len(previous_edge) != 1 or move_xray or require_primary_https or (ordinary_rolling and pending):
         raise SystemExit('Rolling deployment requires the existing HTTPS edge and no pending migrations')
     active_revision = (root / '.deployed-commit').read_text().strip()
     if not re.fullmatch(r'[a-f0-9]{40}', active_revision):
         raise SystemExit('Rolling deployment requires an identified active release')
     guarded_paths = ('backend/migrations', 'backend/Dockerfile', 'backend/catalogphoto',
                      'Caddyfile', 'nginx.conf', 'docker-compose*.yml', 'ops/observability')
-    if run('git', '-C', str(root), 'diff', '--name-only', active_revision, commit,
-           '--', *guarded_paths, capture=True).strip():
+    guarded = set(run('git', '-C', str(root), 'diff', '--name-only', active_revision, commit,
+                      '--', *guarded_paths, capture=True).splitlines())
+    if plan:
+        import deploy_store_link as link_plan
+        link_plan.check_release(root, plan, active_revision, commit, guarded, pending_names,
+                                manifest['contract']['routesHash'], last_compatible)
+        # Never overwrite an uncommitted host configuration during the expansion.
+        for name in ('Caddyfile', 'nginx.conf', 'docker-compose.yml', 'docker-compose.prod.yml',
+                     METRICS_PORTS_FILE, 'docker-compose.ssl.yml', 'docker-compose.observability.yml'):
+            if (root / name).read_bytes() != (release / name).read_bytes():
+                raise SystemExit('Live configuration differs from the reviewed release: ' + name)
+        mounts = {m['Destination']: m['Source'] for m in old_backend['Mounts']}
+        if (mounts.get('/app/migrations') != str(root / 'backend/migrations')
+                or not (root / 'releases' / active_revision / 'backend/migrations').is_dir()):
+            raise SystemExit('Missing persistent migration mount or rollback release')
+    elif guarded:
         raise SystemExit('Rolling deployment blocked by migration or infrastructure changes')
     for service in ('backend', 'frontend'):
         probe = subprocess.run(['docker', 'container', 'inspect', 'drup-bridge-' + service],
@@ -602,6 +620,12 @@ runtime_env.pop('IPPANEL_CAMPAIGN_CONTACT_PATTERN_CODE', None)
 primary_host, primary_host_overridden = configured_primary_host(runtime_env)
 if rolling:
     bridge = RollingBridge(run, inspect, root, previous_edge[0], active_revision, primary_host)
+    if plan:
+        if primary_host != 'sellersho.com' or runtime_env.get('DOMAIN_EDGE_HOST') != primary_host:
+            raise SystemExit('Store-link release requires the existing primary site')
+        primary_host_overridden = False
+        bridge.contract = link_plan.CONTRACT
+    bridge.verify(active_revision)
 # Let Compose read the optional Post credentials from the restricted .env
 # when the running container carries only empty defaults.
 tapin_platform_keys = ('TAPIN_PLATFORM_SHOP_ID', 'TAPIN_PLATFORM_TOKEN')
@@ -783,8 +807,14 @@ for relative in saved_files:
     if existed[relative]:
         includes += ['--include', str(root / relative)]
 includes += ['--include', str(env_backup)]
-backup_proc = subprocess.run([str(entrypoint), 'run', 'deploy', '--commit', commit, '--dest', str(backup)] + includes,
-                             env={**os.environ, 'BAK_ROOT': str(root)})
+try:
+    backup_proc = subprocess.run([str(entrypoint), 'run', 'deploy', '--commit', commit, '--dest', str(backup)] + includes,
+                                 env={**os.environ, 'BAK_ROOT': str(root)})
+finally:
+    env_backup.unlink(missing_ok=True)
+    env_backup.parent.rmdir()
+if plan and backup_proc.returncode != 0:
+    raise SystemExit('Store-link plan requires a successful verified backup and offsite signal')
 if backup_proc.returncode == 3:
     print('WARNING: entry-point backup files verified good but the success signal / off-site copy failed (exit 3; marker left in the backup dir; continuing the deploy)', flush=True)
 elif backup_proc.returncode != 0:
@@ -792,6 +822,7 @@ elif backup_proc.returncode != 0:
 print('Backup:', backup, flush=True)
 xray_path = xray_previous = None
 dist_saved = changed = False
+applied_before = None
 migration_stage = '/tmp/sellersho-migrate-' + commit[:12]
 # MIG-02 step 4 — the backup-script ship list is defined here (not
 # inside the try block) so the Mode B forward-repair path in the
@@ -1415,7 +1446,20 @@ try:
     (backup / 'applied-before.json').write_text(
         json.dumps({'versions': sorted(applied_before),
                     'checksums': applied_before}, indent=2, sort_keys=True) + '\n')
-    if rolling:
+    if plan:
+        pool = int(old_env.get('DB_POOL_MAX_OPEN') or '25')
+        spare = int(psql_scalar(PSQL, """SELECT current_setting('max_connections')::int
+            - current_setting('superuser_reserved_connections')::int
+            - count(*) FROM pg_stat_activity WHERE backend_type='client backend'"""))
+        if pool <= 0 or spare < pool + 5:
+            raise RuntimeError('Insufficient PostgreSQL capacity for the bridge')
+        bridge.prepare()
+        bridge.verify(active_revision)
+        link_plan.expand(run, 'drup_backend', release, root / 'backend/migrations',
+                         applied_before, query_applied, aliases, pending_names,
+                         lambda sql: psql_scalar(PSQL, sql), backup_proc.returncode)
+        check_manifest_recorded(manifest, query_applied(), release / 'backend/migrations')
+    elif rolling:
         check_manifest_recorded(manifest, applied_before, release / 'backend/migrations')
     else:
         run('docker', 'exec', 'drup_backend', 'mkdir', '-p', migration_stage + '/migrations')
@@ -1456,7 +1500,9 @@ try:
     checked = run_post_conditions(manifest, newly_applied)
     print(f"Post-conditions passed: {checked} checked for {len(newly_applied)} applied migration(s)", flush=True)
     if rolling:
-        bridge.prepare()
+        if not plan:
+            bridge.prepare()
+        bridge.verify(active_revision)
         bridge.switch()
         print('Temporary release serving traffic', flush=True)
     changed = True
@@ -1528,8 +1574,13 @@ try:
     # remove unapplied extras, fail closed on an applied file the
     # manifest does not cover. The copied/removed sets are recorded
     # in rollback-point.json.
-    persistent_copied, persistent_removed = copy_manifest_migrations(
-        manifest, release, root / 'backend/migrations', applied_after)
+    if plan:
+        link_plan.check_history(release / 'backend/migrations', root / 'backend/migrations',
+                                applied_after, aliases, [], lambda sql: psql_scalar(PSQL, sql))
+        persistent_copied, persistent_removed = newly_applied, []
+    else:
+        persistent_copied, persistent_removed = copy_manifest_migrations(
+            manifest, release, root / 'backend/migrations', applied_after)
     rollback_point['persistentFilesCopied'] = persistent_copied
     rollback_point['persistentFilesRemoved'] = persistent_removed
     write_rollback_point(backup, rollback_point)
@@ -1584,6 +1635,12 @@ try:
     # always-rolled-back transaction (no real orders are created).
     run_write_probe(release, 'current')
     if rolling:
+        # The bridge still serves the previous dist inode. Keep new hashed
+        # chunks available there too if the candidate must be rolled back.
+        for item in (root / 'dist/assets').iterdir():
+            target = backup / 'dist/assets' / item.name
+            if item.is_file() and not target.exists():
+                shutil.copy2(item, target)
         bridge.restore(commit)
     else:
         deploy_observability()
@@ -1597,6 +1654,8 @@ try:
     append_record(root, rollback_point)
     print('DEPLOYED', commit, 'BACKUP', backup, flush=True)
 except Exception as deploy_error:
+    if rolling and bridge.unsafe:
+        raise RuntimeError('Unconfirmed edge recovery. Preserve both pairs for inspection') from deploy_error
     if rolling and not changed:
         if bridge.on_bridge:
             bridge.restore(active_revision)
@@ -1604,6 +1663,8 @@ except Exception as deploy_error:
             runtime_file.unlink(missing_ok=True)
         else:
             runtime_file.write_bytes(old_runtime)
+        if plan and applied_before is not None:
+            rollback_point['migrationsApplied'] = sorted(set(query_applied()) - set(applied_before))
         rollback_point['status'] = 'aborted-before-cutover'
         write_rollback_point(backup, rollback_point)
         raise
@@ -1673,6 +1734,8 @@ except Exception as deploy_error:
             for edge in run('docker', 'ps', '--filter', 'label=com.docker.compose.project=drup',
                             '--filter', 'label=com.docker.compose.service=edge', '--format', '{{.ID}}', capture=True).splitlines():
                 run('docker', 'stop', edge)
+        if plan and verdict['verdict'] in ('incompatible', 'unavailable'):
+            raise RuntimeError('Rollback compatibility unknown. Keep bridge serving for inspection')
         if verdict['verdict'] in ('incompatible', 'unavailable'):
             # Mode B — forward repair (MIG-02 step 4): do NOT restore
             # the old binary. Keep the new release: ensure it is fully
@@ -1798,7 +1861,14 @@ except Exception as deploy_error:
             cmd = ['docker', 'compose', '--project-directory', str(root)]
             for file in rollback_files:
                 cmd += ['-f', str(file)]
-            run(*cmd, 'up', '-d', '--no-deps', '--force-recreate', 'backend', 'frontend')
+            if rolling:
+                # Nginx resolves its upstream on startup. Recreate it only after
+                # the restored backend is healthy and has its new address.
+                run(*cmd, 'up', '-d', '--no-deps', '--force-recreate', 'backend')
+                health()
+                run(*cmd, 'up', '-d', '--no-deps', '--force-recreate', 'frontend')
+            else:
+                run(*cmd, 'up', '-d', '--no-deps', '--force-recreate', 'backend', 'frontend')
             if previous_edge and not rolling:
                 run(*cmd, 'up', '-d', '--no-deps', '--force-recreate', 'edge')
             if photo_worker_changed:
@@ -1822,6 +1892,7 @@ except Exception as deploy_error:
                 raise RuntimeError(f'rollback probe failed: {probe_error}') from probe_error
             if rolling:
                 bridge.restore(old_commit)
+                (root / '.deployed-commit').write_text(old_commit + '\n')
             rollback_point['status'] = 'rolled-back'
             rollback_point['restoredCommit'] = old_commit
             write_rollback_point(backup, rollback_point)

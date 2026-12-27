@@ -20,6 +20,7 @@ export function SellerSupportTab({ role = 'seller', storeId }: { role?: SupportR
     try {
       const page = await supportApi.list(role, next, controller.signal);
       if (controller.signal.aborted) return;
+      if (!Array.isArray(page?.tickets) || page.tickets.some(ticket => !ticket?.id)) throw new Error('پیام‌ها دریافت نشد. دوباره تلاش کن.');
       setTickets(current => next ? [...current, ...page.tickets] : page.tickets);
       setCursor(page.hasMore ? page.nextCursor : '');
     } catch (err: unknown) {
@@ -40,9 +41,9 @@ export function SellerSupportTab({ role = 'seller', storeId }: { role?: SupportR
 
   return (
     <div dir="rtl" className="space-y-4 pb-6">
-      {role === 'seller' && <SupplierSectionHeading title="پشتیبانی" description="سؤال یا مشکلت را بنویس و پاسخ را از همین بخش دنبال کن." icon={<Headphones />} />}
-      <details className="group rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-lg text-base font-extrabold text-[#261b41] focus-visible:ring-2 focus-visible:ring-brand">
+      {role === 'seller' && <SupplierSectionHeading title="پشتیبانی" description="سؤال یا مشکلت را بنویس و پاسخ را از همین بخش دنبال کن." icon={<Headphones />} help="سؤال یا مشکلت را بنویس؛ پاسخ را از همین بخش دنبال می‌کنی. برای مشکل سفارش، شمارهٔ سفارش را هم بنویس تا سریع‌تر رسیدگی شود." />}
+      <details className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl text-base font-extrabold text-slate-900 focus-visible:ring-2 focus-visible:ring-brand">
           <Headphones aria-hidden="true" className="size-5 shrink-0 text-brand-deep" strokeWidth={1.75} />
           پیام تازه به پشتیبانی
           <ChevronDown aria-hidden="true" className="ms-auto size-5 shrink-0 text-brand-deep group-open:rotate-180" />
@@ -52,8 +53,8 @@ export function SellerSupportTab({ role = 'seller', storeId }: { role?: SupportR
 
       <section aria-label="پیام‌های پشتیبانی" className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <h3 className="text-base font-extrabold text-[#261b41]">پیگیری پیام‌ها</h3>
-          <button type="button" onClick={() => void load()} disabled={loading} className="min-h-11 rounded-lg px-2 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60">تازه‌سازی پیام‌ها</button>
+          <h3 className="text-base font-extrabold text-slate-900">پیگیری پیام‌ها</h3>
+          <button type="button" onClick={() => void load()} disabled={loading} className="min-h-11 rounded-xl px-2 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60">تازه‌سازی پیام‌ها</button>
         </div>
         {loading && <p role="status" className="text-xs text-slate-600">در حال دریافت پیام‌ها…</p>}
         {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-800">{error}</p>}

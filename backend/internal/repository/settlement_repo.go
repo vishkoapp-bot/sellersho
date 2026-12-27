@@ -196,7 +196,7 @@ func (r *FinanceRepository) GetWalletBreakdown(ctx context.Context, storeID stri
 		return nil, err
 	}
 	var pending, released int64
-	if err := r.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(dropshipper_profit),0) FROM orders WHERE store_id=$1 AND profit_released=FALSE AND status != 'cancelled'`, storeID).Scan(&pending); err != nil {
+	if err := r.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(dropshipper_profit),0) FROM orders WHERE store_id=$1 AND profit_released=FALSE AND payment_status='paid' AND status NOT IN ('cancelled','returned','refunded')`, storeID).Scan(&pending); err != nil {
 		return nil, err
 	}
 	if err := r.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(dropshipper_profit),0) FROM orders WHERE store_id=$1 AND profit_released=TRUE AND status IN ('delivered','delivered_confirmed')`, storeID).Scan(&released); err != nil {

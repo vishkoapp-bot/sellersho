@@ -738,12 +738,12 @@ test('search insight only reports adding a product after its store save succeeds
         }] })) : originalFetch(input, init);
     }, headphone);
     await page.$eval('aside a[data-section="search-insight"]', link => (link as HTMLElement).click());
-    const add = `button[aria-label="افزودن ${headphone} به ویترین"]`;
+    const add = `button[aria-label="افزودن ${headphone} به فروشگاه"]`;
     await page.waitForSelector(add, { visible: true });
     await page.click(add);
     await page.waitForFunction(() => document.querySelector('main [role="alert"]')?.textContent?.includes('افزودن کالا انجام نشد'), { timeout: 4000 });
     await page.click(add);
-    await waitText(page, 'در ویترین');
+    await waitText(page, 'در فروشگاه');
     const { productsPuts } = await calls(page);
     assert.deepEqual(productsPuts, [1, 2].map(() => ({ slug, productIds: [...showcaseIds, 'drp32-headphone'] })));
   }));
@@ -759,4 +759,255 @@ test('viewing a saved title and browsing the chosen niche never changes product 
     assert.equal((await calls(page)).settingsPuts.length, 0);
     assert.equal((await calls(page)).productsPuts.length, 0);
     await waitForNoConfirm(page);
+  }));
+
+const flowInput = 'input[aria-label="جست‌وجو در کالاهای آمادهٔ فروش"]';
+const flowEmpty = 'کالایی با این جست‌وجو پیدا نشد.';
+
+const openAddFlow = async (page: Page) => {
+  await clickText(page, 'افزودن محصول', 'main button');
+  await page.waitForSelector(flowInput, { visible: true, timeout: 10000 });
+};
+const searchFlow = (page: Page, query: string) => fillInput(page, flowInput, query);
+// The flow debounces search and flashes its empty state first, so
+// assertions about a search must wait for the actual candidate call.
+const waitCandidateQuery = (page: Page, query: string) =>
+  page.waitForFunction(value =>
+    (window as FixtureWindow).batch8Fixture.candidateCalls.at(-1)?.q === value, {}, query);
+const flowSwitch = (title: string) =>
+  `button[role="switch"][aria-label="انتخاب ${title} برای فروشگاه"]`;
+const toggleFlowProduct = async (page: Page, title: string, checked: boolean) => {
+  await page.waitForSelector(flowSwitch(title), { visible: true, timeout: 10000 });
+  await page.$eval(flowSwitch(title), button => (button as HTMLButtonElement).click());
+  await page.waitForFunction((selector, expected) =>
+    document.querySelector(selector)?.getAttribute('aria-checked') === String(expected),
+  {}, flowSwitch(title), checked);
+};
+const saveFlow = async (page: Page) => {
+  await page.waitForFunction(() => [...document.querySelectorAll('button')]
+    .some(button => /^(افزودن|حذف|ذخیرهٔ تغییرها)/.test(button.innerText.trim()) && !button.disabled));
+  await page.evaluate(() => [...document.querySelectorAll('button')]
+    .find(button => /^(افزودن|حذف|ذخیرهٔ تغییرها)/.test(button.innerText.trim()) && !button.disabled)?.click());
+};
+const waitFlowDone = (page: Page) => waitText(page, 'تمام شد؛ تغییرها ذخیره شدند');
+const exitFlowToCatalog = async (page: Page) => {
+  await page.click('button[aria-label="بستن افزودن محصول"]');
+  await waitForCatalog(page);
+};
+test('a seller can search for and add a platform product through the flow while their assortment is loading', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=pending-assortment', 390, async page => {
+    await waitText(page, 'در حال دریافت قیمت‌های تأمین‌کننده…');
+    await openAddFlow(page);
+    await searchFlow(page, 'اسپیکر');
+    await toggleFlowProduct(page, speaker, true);
+    await saveFlow(page);
+    await waitFlowDone(page);
+    assert.deepEqual((await calls(page)).productsPuts, [{ slug, productIds: [...showcaseIds, 'drp32-speaker'] }]);
+  }));
+
+test('the catalog offers one guided add button and the flow does not offer inactive candidates', () =>
+  withCatalog('picker', async page => {
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('main button')]
+      .filter(button => button.innerText.trim() === 'افزودن محصول').length), 1);
+    await openAddFlow(page);
+    await searchFlow(page, 'هدفون');
+    await waitCandidateQuery(page, 'هدفون');
+    await waitText(page, flowEmpty);
+    assert.equal(await page.$(flowSwitch(headphone)), null);
+    const { productsPuts, candidateCalls } = await calls(page);
+    assert.deepEqual(productsPuts, []);
+    assert.ok(candidateCalls.length > 0 && candidateCalls.every(call => call.inStockOnly === true),
+      'the guided add path asks the server for ready-to-sell candidates only');
+  }));
+
+test('picking a sole flow result keeps it identifiable and lets the seller remove it from the draft', () =>
+  withCatalog('picker', async page => {
+    await openAddFlow(page);
+    await searchFlow(page, speaker);
+    await toggleFlowProduct(page, speaker, true);
+    await waitText(page, 'انتخاب شده — هنوز ذخیره نشده');
+    await toggleFlowProduct(page, speaker, false);
+    await waitText(page, 'تغییری نداده‌ای');
+    assert.deepEqual((await calls(page)).productsPuts, []);
+  }));
+
+test('full account quota prevents flow additions across stores and keeps current selections intact', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=picker&full-plan', 390, async page => {
+    await waitForCatalog(page);
+    await waitText(page, 'بررسی ظرفیت حساب');
+    await clickNiche(page, audio);
+    await waitText(page, 'ظرفیت نیچ‌های حسابت تکمیل شده');
+    assert.equal(await chipSelected(page, audio), false);
+    await openAddFlow(page);
+    await searchFlow(page, speaker);
+    await page.waitForSelector(flowSwitch(speaker), { visible: true });
+    await page.$eval(flowSwitch(speaker), button => (button as HTMLButtonElement).click());
+    await waitText(page, 'ظرفیت کالای حسابت تکمیل است');
+    assert.equal(await page.$eval(flowSwitch(speaker),
+      button => button.getAttribute('aria-checked')), 'false');
+    assert.deepEqual((await calls(page)).settingsPuts, []);
+    assert.deepEqual((await calls(page)).productsPuts, []);
+  }));
+
+test('seller can add additions across candidate API pages through the flow', { timeout: 60000 }, () =>
+  withCatalog('bulk', async page => {
+    await openAddFlow(page);
+    await searchFlow(page, 'کالای سری');
+    const bulkSwitches = 'button[role="switch"][aria-label^="انتخاب کالای سری "]';
+    for (const count of [50, 50, 1]) {
+      await page.waitForFunction((selector, expected) =>
+        [...document.querySelectorAll(selector)]
+          .filter(button => button.getAttribute('aria-checked') === 'false').length === expected,
+      {}, bulkSwitches, count);
+      // Toggle one by one with a frame between clicks, like a seller
+      // tapping each card; synchronous bulk clicks are not a real path.
+      await page.evaluate(async (selector) => {
+        const switches = [...document.querySelectorAll<HTMLButtonElement>(selector)]
+          .filter(button => button.getAttribute('aria-checked') === 'false');
+        for (const button of switches) {
+          button.click();
+          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        }
+      }, bulkSwitches);
+      if (count === 50) await clickText(page, 'دیدن کالاهای بیشتر');
+    }
+    await saveFlow(page);
+    await waitFlowDone(page);
+    const expected = Array.from({ length: 101 }, (_, index) => `drp32-bulk-${String(index + 1).padStart(3, '0')}`);
+    const { productsPuts, candidateCalls } = await calls(page);
+    assert.deepEqual(productsPuts.map(put => put.productIds.filter(id => id.startsWith('drp32-bulk-'))), [expected]);
+    assert.deepEqual(candidateCalls.filter(call => call.ids), [],
+      'the flow does not revalidate additions client-side; the products PUT is the guard');
+  }));
+
+test('DRP-32 active candidate can rejoin the showcase through the flow', () =>
+  withCatalog('picker', async page => {
+    await openAddFlow(page);
+    await searchFlow(page, 'اسپیکر');
+    await toggleFlowProduct(page, speaker, true);
+    await saveFlow(page);
+    await waitFlowDone(page);
+    await exitFlowToCatalog(page);
+    await page.click(savedTab);
+    await searchShowcase(page, speaker);
+    await waitShowcaseRow(page, speaker);
+    assert.deepEqual((await calls(page)).productsPuts,
+      [{ slug, productIds: [...showcaseIds, 'drp32-speaker'] }]);
+  }));
+
+test('the public storefront search finds the item saved through the flow and not an unadded one', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=picker&template=modern', 1280, async page => {
+    await waitForCatalog(page);
+    await openAddFlow(page);
+    await searchFlow(page, speaker);
+    await toggleFlowProduct(page, speaker, true);
+    await saveFlow(page);
+    await waitFlowDone(page);
+    await exitFlowToCatalog(page);
+    assert.equal(await page.$eval('aside a[target="_blank"]', node => (node as HTMLAnchorElement).pathname), `/store/${slug}`);
+    await page.evaluate(storeSlug => (window as any).batch8Fixture.openWorkspace('seller_storefront', storeSlug), slug);
+    await page.waitForFunction(path => location.pathname === path, {}, `/store/${slug}`);
+
+    const trigger = 'header a[aria-label="جست‌وجو در ویترین"]';
+    const search = async (term: string) => {
+      await page.waitForSelector(trigger, { visible: true });
+      await page.click(trigger);
+      await fillInput(page, 'header input[name="q"]', term);
+      await page.keyboard.press('Enter');
+    };
+    const products = '#products [data-testid="product-item"]';
+    await search(speaker);
+    await page.waitForFunction((selector, title) => [...document.querySelectorAll(selector)]
+      .some(product => product.textContent?.includes(title)), {}, products, speaker);
+    await search(headphone);
+    await waitText(page, 'کالایی با این مشخصات یافت نشد.');
+    assert.deepEqual(await page.$$eval(products, nodes => nodes.length), 0);
+    assert.deepEqual((await calls(page)).productsPuts, [{ slug, productIds: [...showcaseIds, 'drp32-speaker'] }]);
+  }));
+
+test('the flow search reports no ready product for an unmatched query', () =>
+  withCatalog('picker', async page => {
+    await openAddFlow(page);
+    await searchFlow(page, 'بدون قیمت');
+    await waitCandidateQuery(page, 'بدون قیمت');
+    await waitText(page, flowEmpty);
+    assert.equal((await calls(page)).candidateCalls.at(-1)?.q, 'بدون قیمت');
+  }));
+
+test('the flow shows a showcase product once, as already saved, not as a candidate', () =>
+  withCatalog('picker', async page => {
+    await waitShowcaseRow(page, showcaseProduct);
+    await openAddFlow(page);
+    await searchFlow(page, showcaseProduct);
+    await waitCandidateQuery(page, showcaseProduct);
+    await waitText(page, flowEmpty);
+    assert.equal((await calls(page)).candidateCalls.at(-1)?.q, showcaseProduct);
+    const switches = await page.$$(flowSwitch(showcaseProduct));
+    assert.equal(switches.length, 1);
+    assert.equal(await switches[0].evaluate(button => button.getAttribute('aria-checked')), 'true');
+  }));
+
+test('the flow offers in-stock candidates only, without a show-all escape', () =>
+  withCatalog('paging', async page => {
+    await openAddFlow(page);
+    await page.waitForSelector(flowSwitch(speaker), { visible: true });
+    assert.equal(await page.$(flowSwitch(watch)), null, 'out-of-stock candidate is not offered');
+    assert.equal(await page.$(flowSwitch(headphone)), null, 'inactive candidate is not offered');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('button')]
+      .some(button => button.innerText.trim() === 'دیدن کالاهای بیشتر')), false);
+    assert.deepEqual((await calls(page)).candidateCalls.map(({ q, cursor, inStockOnly }) => [q, cursor ?? null, inStockOnly]),
+      [['', null, true]]);
+  }));
+
+test('a failed flow save keeps the selection draft and a retry saves it', () =>
+  withCatalog('picker', async page => {
+    await openAddFlow(page);
+    await searchFlow(page, 'اسپیکر');
+    await toggleFlowProduct(page, speaker, true);
+    await page.evaluate(() => { (window as FixtureWindow).batch8Fixture.failNextProductsPut = true; });
+    await saveFlow(page);
+    await waitText(page, 'فهرست کالاها ذخیره نشد');
+    assert.equal(await page.$eval(flowSwitch(speaker),
+      button => button.getAttribute('aria-checked')), 'true');
+    await saveFlow(page);
+    await waitFlowDone(page);
+    assert.deepEqual((await calls(page)).productsPuts, [1, 2].map(() =>
+      ({ slug, productIds: [...showcaseIds, 'drp32-speaker'] })));
+  }));
+
+test('mobile confirm bar sits fully above the bottom navigation', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=undo', 390, async page => {
+    await waitForCatalog(page);
+    // Any draft change raises the fixed confirm bar.
+    await page.evaluate(() => {
+      const row = [...document.querySelectorAll('h4')]
+        .find(heading => heading.textContent === 'کالای دیجیتال نمونه 0');
+      row?.parentElement?.parentElement?.parentElement
+        ?.querySelector<HTMLButtonElement>('button[role="switch"]')?.click();
+    });
+    await page.waitForFunction(value => [...document.querySelectorAll('button')]
+      .some(button => button.innerText.trim() === value), {}, confirm);
+    const geometry = await page.evaluate((confirmText) => {
+      const nav = document.querySelector('nav[aria-label="ناوبری اصلی فروشنده"]')!;
+      const buttons = [...document.querySelectorAll('button')];
+      const confirmButton = buttons.find(button => button.innerText.trim() === confirmText)!;
+      const cancelButton = buttons.find(button => button.innerText.trim() === 'انصراف')!;
+      const confirmRect = confirmButton.getBoundingClientRect();
+      const cancelRect = cancelButton.getBoundingClientRect();
+      const confirmEl = document.elementFromPoint(
+        confirmRect.left + confirmRect.width / 2, confirmRect.top + confirmRect.height / 2);
+      const cancelEl = document.elementFromPoint(
+        cancelRect.left + cancelRect.width / 2, cancelRect.top + cancelRect.height / 2);
+      return {
+        navTop: nav.getBoundingClientRect().top,
+        confirm: { bottom: confirmRect.bottom, hit: confirmEl === confirmButton || confirmButton.contains(confirmEl) },
+        cancel: { bottom: cancelRect.bottom, hit: cancelEl === cancelButton || cancelButton.contains(cancelEl) },
+      };
+    }, confirm);
+    assert.ok(geometry.confirm.bottom <= geometry.navTop + 1,
+      `confirm bottom ${geometry.confirm.bottom} overlaps nav top ${geometry.navTop}`);
+    assert.ok(geometry.cancel.bottom <= geometry.navTop + 1,
+      `cancel bottom ${geometry.cancel.bottom} overlaps nav top ${geometry.navTop}`);
+    assert.equal(geometry.confirm.hit, true, 'confirm button centre is covered');
+    assert.equal(geometry.cancel.hit, true, 'cancel button centre is covered');
   }));

@@ -24,6 +24,19 @@ type SellerCandidatePricing struct {
 	ReferenceCost   int64 `json:"referenceCost"`
 	SuggestedPrice  int64 `json:"suggestedPrice"`
 	EstimatedMargin int64 `json:"estimatedMargin"`
+	// Authoritative variable detection + the real effective margin range
+	// across buyable variants, so a newcomer sees their profit on the
+	// card before the product ever enters the showcase (DRP-33: a
+	// variable product never gets a single product-level margin).
+	IsVariable       bool    `json:"isVariable"`
+	VariantCount     int     `json:"variantCount"`
+	MarginPercentMin float64 `json:"marginPercentMin"`
+	MarginPercentMax float64 `json:"marginPercentMax"`
+	ProfitMin        int64   `json:"profitMin"`
+	ProfitMax        int64   `json:"profitMax"`
+	// MarginIsAutomatic: every priced variant resolves through the
+	// automatic margin, so the UI labels it «حداکثر مجاز».
+	MarginIsAutomatic bool `json:"marginIsAutomatic"`
 }
 
 type SellerProductCandidateFilter struct {
@@ -142,23 +155,19 @@ func (r *StoreRepository) PriceSellerProductCandidates(ctx context.Context, stor
 	}
 	values := make(map[string]*SellerCandidatePricing, len(products))
 	for _, p := range products {
-		remember := func(result pricing.ReferenceResolution) {
-			if result.PricingError != "" || result.FinalPrice <= 0 {
-				return
-			}
-			current := values[p.ID]
-			if current == nil || result.FinalPrice < current.SuggestedPrice {
-				values[p.ID] = &SellerCandidatePricing{result.ReferenceCost, result.FinalPrice, result.SellerMargin}
-			}
+		remember := func(result pricing.ReferenceResolution, variable bool) {
+			values[p.ID] = aggregateCandidatePricing(values[p.ID], result, variable)
 		}
 		models := variants[p.ID]
 		if len(models) == 0 && p.IsActive && p.Stock > 0 && p.SchemaVersion < 2 && p.ProductType != "variable" {
-			remember(pricing.ResolveReferencePricing(p, inputs.Store, inputs.Settings, inputs.Locks))
+			remember(pricing.ResolveReferencePricing(p, inputs.Store, inputs.Settings, inputs.Locks), false)
 		}
+		buyable := 0
 		for _, v := range models {
 			if catalogpricing.IsParentPlaceholder(p, v, len(models)) || !catalogpricing.WorkspaceVariantPurchasable(p, v) {
 				continue
 			}
+			buyable++
 			cost := p.SupplierBaseCost
 			if v.SupplierBaseCost != nil {
 				cost = *v.SupplierBaseCost
@@ -167,11 +176,53 @@ func (r *StoreRepository) PriceSellerProductCandidates(ctx context.Context, stor
 			if saved, ok := inputs.Overrides[p.ID+"/"+v.ID]; ok {
 				override = &saved
 			}
-			remember(pricing.ResolveReferencePricingForStoreProductVariantWithCost(p, cost, v.ID, inputs.Store, inputs.Settings, inputs.Locks, override))
+			remember(pricing.ResolveReferencePricingForStoreProductVariantWithCost(p, cost, v.ID, inputs.Store, inputs.Settings, inputs.Locks, override), true)
+		}
+		if priced := values[p.ID]; priced != nil && priced.IsVariable {
+			priced.VariantCount = buyable
 		}
 	}
 	for i := range candidates {
 		candidates[i].Pricing = values[candidates[i].ID]
 	}
 	return tx.Commit()
+}
+
+// aggregateCandidatePricing folds one priced variant (or the simple
+// product itself) into the candidate card pricing: cheapest final price
+// drives the headline, margin percent/profit keep the real min-max
+// range, and MarginIsAutomatic survives only while every priced
+// variant resolves through the automatic margin.
+func aggregateCandidatePricing(current *SellerCandidatePricing, result pricing.ReferenceResolution, variable bool) *SellerCandidatePricing {
+	if result.PricingError != "" || result.FinalPrice <= 0 {
+		return current
+	}
+	if current == nil {
+		return &SellerCandidatePricing{
+			ReferenceCost: result.ReferenceCost, SuggestedPrice: result.FinalPrice,
+			EstimatedMargin:  result.SellerMargin,
+			IsVariable:       variable,
+			MarginPercentMin: result.MarginPercent, MarginPercentMax: result.MarginPercent,
+			ProfitMin: result.SellerMargin, ProfitMax: result.SellerMargin,
+			MarginIsAutomatic: result.ActiveTier == "default",
+		}
+	}
+	if result.FinalPrice < current.SuggestedPrice {
+		current.ReferenceCost, current.SuggestedPrice, current.EstimatedMargin =
+			result.ReferenceCost, result.FinalPrice, result.SellerMargin
+	}
+	if result.MarginPercent < current.MarginPercentMin {
+		current.MarginPercentMin = result.MarginPercent
+	}
+	if result.MarginPercent > current.MarginPercentMax {
+		current.MarginPercentMax = result.MarginPercent
+	}
+	if result.SellerMargin < current.ProfitMin {
+		current.ProfitMin = result.SellerMargin
+	}
+	if result.SellerMargin > current.ProfitMax {
+		current.ProfitMax = result.SellerMargin
+	}
+	current.MarginIsAutomatic = current.MarginIsAutomatic && result.ActiveTier == "default"
+	return current
 }

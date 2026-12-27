@@ -199,6 +199,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
   };
 
   // Priority 2.1: Use Canonical resolvePricing from pricingEngine
+  const currentPrice = showPlainPricing ? resolvePricing(pricingProduct, currentStore, platformSettings).finalPrice : undefined;
   const simulatedPricing = showPlainPricing ? resolvePricing(pricingProduct, {
     ...currentStore,
     productPriceOverrides: { ...(currentStore.productPriceOverrides || {}), [product.id]: previewValid ? fallbackPct : maxAllowed },
@@ -447,7 +448,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
 
           {variantCount > 0 && (
             <div className="space-y-3">
-              <h4 className="text-sm font-extrabold text-[#261b41]">سود و وضعیت نمایش تنوع‌ها</h4>
+              <h4 className="text-sm font-extrabold text-[var(--ui-ink)]">سود و وضعیت نمایش تنوع‌ها</h4>
               <p className="text-sm leading-6 text-slate-600">
                 سود هر تنوع را {rangeText} انتخاب کن. سود خودکار {toPersianDigits(automatic)}٪ است.
               </p>
@@ -462,7 +463,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                 return (
                   <div key={v.id} className={`space-y-2 rounded-2xl border border-slate-200 p-3 ${isVisible ? 'bg-white' : 'bg-slate-50'}`}>
                     <div className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 break-words font-extrabold text-[#261b41]">{v.variantName || v.name}</span>
+                      <span className="min-w-0 flex-1 break-words font-extrabold text-[var(--ui-ink)]">{v.variantName || v.name}</span>
                       <input
                         type="number"
                         inputMode="decimal"
@@ -614,7 +615,11 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
           ) : (
           <div aria-live="polite" className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-emerald-900">قیمت فروش به مشتری</span>
+              <span className="font-bold text-emerald-900">قیمت فروش به مشتری
+                {currentPrice != null && currentPrice !== finalPriceP && <small className="block text-xs font-normal text-slate-700">
+                  قبل از تغییر {formatPrice(currentPrice)} تومان
+                </small>}
+              </span>
               <span className="text-base font-extrabold tabular-nums text-emerald-900">{formatPrice(finalPriceP)} تومان</span>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200 pt-2 text-xs leading-5 text-emerald-900">
@@ -674,7 +679,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                 </p>
 
                 <div className="space-y-2 rounded-xl border border-brand-border bg-brand-bg p-3">
-                  <p className="font-bold text-[#261b41]">کالاهای این موضوع ({toPersianDigits(nicheProducts.length)} کالا)</p>
+                  <p className="font-bold text-[var(--ui-ink)]">کالاهای این موضوع ({toPersianDigits(nicheProducts.length)} کالا)</p>
                   <ul className="max-h-36 divide-y divide-brand-border overflow-y-auto">
                     {nicheProducts.map((p) => (
                       <li key={p.id} className="flex flex-wrap justify-between gap-x-2 py-1.5 text-xs leading-5">

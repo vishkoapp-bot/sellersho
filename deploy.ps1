@@ -6,6 +6,7 @@ param(
     [switch]$MoveXray443,
     [switch]$RequirePrimaryHTTPS,
     [switch]$BuildOnServer,
+    [string]$StoreLinkExpansionCommit = '',
     [switch]$AllowServiceRestart
 )
 $ErrorActionPreference = 'Stop'
@@ -35,6 +36,13 @@ if (($EnableSSL -or $MoveXray443 -or $RequirePrimaryHTTPS) -and -not $AllowServi
     throw 'Edge setup requires a separately approved maintenance release (-AllowServiceRestart).'
 }
 $releaseMode = if ($AllowServiceRestart) { '' } else { 'SELLERSHO_ROLLING=1 ' }
+if ($StoreLinkExpansionCommit) {
+    if ($StoreLinkExpansionCommit -cne $commit -or !$BuildOnServer -or $AllowServiceRestart -or $EnableSSL -or $MoveXray443 -or $RequirePrimaryHTTPS -or
+        $SshHost -cne 'sellersho-newserver' -or $PrimaryHost -cne 'sellersho.com') {
+        throw 'Store-link expansion requires the approved full HEAD, the existing sellersho.com edge, and an isolated server build without service restart.'
+    }
+    $releaseMode = "SELLERSHO_STORE_LINK_PLAN='$commit' "
+}
 if ((Run-Git -GitArgs @('status','--porcelain','--untracked-files=no'))) { throw 'Commit tracked changes before deployment.' }
 if ((Run-Git -GitArgs @('rev-parse',"refs/remotes/origin/$branch")).Trim() -ne $commit) { throw 'Push the current commit before deployment.' }
 # SEC-01 (supervisor F-03, gate G-15): fail fast on a reintroduced

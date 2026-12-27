@@ -173,7 +173,7 @@ func (r *AdminRepository) GetDirectoryProfile(ctx context.Context, userID uuid.U
 		           'id', p.id, 'name', p.name, 'city', p.warehouse_city,
 		           'description', COALESCE(p.description, ''), 'productCount', (SELECT count(*) FROM products pr WHERE pr.supplier_id = p.id),
 		           'directShipping', EXISTS (SELECT 1 FROM supplier_shipping_methods sm
-		               WHERE sm.supplier_id = u.id::text AND sm.method = 'direct' AND sm.status = 'enabled'),
+		               WHERE sm.owner_user_id = u.id::text AND sm.method = 'direct' AND sm.status = 'enabled'),
 		           'status', p.approval_status,
 		           'createdAt', p.created_at, 'contractVersion', p.signed_contract_version
 		       ) ORDER BY p.created_at DESC, p.id DESC) FROM suppliers p

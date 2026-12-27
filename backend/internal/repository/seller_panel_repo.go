@@ -387,7 +387,7 @@ func (r *StoreRepository) DeleteStoreProductOverride(ctx context.Context, storeI
 	return err
 }
 
-func (r *StoreRepository) SaveOwnedPricing(ctx context.Context, ownerID, slug, kind, target, mode string, value float64) error {
+func (r *StoreRepository) SaveOwnedPricing(ctx context.Context, ownerID, slug, kind, target, mode string, value float64, explicitZero bool) error {
 	store, err := r.OwnedStore(ctx, ownerID, slug)
 	if err != nil {
 		return err
@@ -396,7 +396,7 @@ func (r *StoreRepository) SaveOwnedPricing(ctx context.Context, ownerID, slug, k
 		return ErrStoreForbidden
 	}
 	// Only the legacy niche endpoint still uses non-positive values to clear.
-	if kind == "niche" && value <= 0 {
+	if kind == "niche" && value <= 0 && !explicitZero {
 		_, err := r.db.ExecContext(ctx, `DELETE FROM store_niche_overrides WHERE store_id = $1 AND niche_id = $2`, store.ID, target)
 		return err
 	}

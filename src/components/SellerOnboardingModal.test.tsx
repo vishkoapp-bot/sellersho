@@ -206,21 +206,21 @@ for (const scenario of ['invitation', 'unauthorized', 'store_slug_taken', 'store
           await waitText(page, 'دسترسی به فروشگاه تأیید نشد');
           const result = await page.evaluate(() => {
             const { registrations, ownerReads } = (window as any).batch8Fixture;
-            return { registrations, ownerReads, panel: !!document.querySelector('[aria-label="کپی نشانی فروشگاه"]') };
+            return { registrations, ownerReads, panel: !!document.querySelector('[aria-label="قدم‌های افزودن محصول"]') };
           });
           assert.deepEqual(result, { registrations:1, ownerReads:2, panel:false });
           return;
         }
         if (scenario === 'owned-store-retry') {
-          await page.waitForFunction(() => document.body.innerText.includes('اولین کالاهایت را انتخاب و ذخیره کن.') ||
+          await page.waitForFunction(() => document.body.innerText.includes('قدم‌های افزودن محصول') || document.querySelector('[aria-label="قدم‌های افزودن محصول"]') ||
             document.body.innerText.includes('بارگذاری فروشگاه انجام نشد'));
           assert.equal(await page.evaluate(()=>document.body.innerText.includes('بارگذاری فروشگاه انجام نشد')),false);
           assert.equal(await page.evaluate(()=>(window as any).batch8Fixture.ownerReadFailures),1);
         }
-        await waitText(page, 'اولین کالاهایت را انتخاب و ذخیره کن.');
+        await page.waitForSelector('[aria-label="قدم‌های افزودن محصول"]', { visible: true });
         assert.equal(await page.evaluate(() => (window as any).batch8Fixture.state().view), 'seller_dashboard');
         assert.equal(await page.$('[aria-labelledby="seller-onboarding-title"]'), null);
-        assert.equal(await page.$$eval('[aria-label="کپی نشانی فروشگاه"]', buttons => buttons.length), 1);
+        assert.equal(await page.$$eval('[aria-label="قدم‌های افزودن محصول"]', lists => lists.length), 1);
       }
       if (scenario === 'contract-stale') {
         assert.equal(await page.evaluate(() => (window as any).batch8Fixture.registrationRequest?.acceptedContractVersion), 3);
@@ -228,7 +228,7 @@ for (const scenario of ['invitation', 'unauthorized', 'store_slug_taken', 'store
       const content = await page.$eval('body', element => element.innerText);
       assert.doesNotMatch(content, /Unauthorized|\{"error"/);
       if (createsStore) {
-        assert.equal((content.match(/اولین کالاهایت را انتخاب و ذخیره کن/g) ?? []).length, 1);
+        assert.equal((content.match(/افزودن محصول/g) ?? []).length >= 1, true);
         const ids = await page.evaluate(() => (window as any).batch8Fixture.state().stores as string[]);
         assert.equal(ids.filter(id => id === 'fixture-store').length, 1);
         assert.equal(ids.some(id => /^store-\d+$/.test(id)), false);

@@ -119,6 +119,78 @@ export function staleAddedIds(addedIds: string[], eligibleIds: string[]): string
   return addedProductIds(addedIds, eligibleIds);
 }
 
+// One real variant row for the card triple: base / sale / profit / pct
+// all come from the SAME variant — the cheapest purchasable one (else
+// the cheapest overall, e.g. everything out of stock) — never the
+// per-field minima of different variants stitched into a combination
+// that does not exist.
+export interface CatalogVariantPriceRow {
+  baseV: number;
+  finV: number;
+  profitV: number;
+  pct: number;
+  purchasable: boolean;
+  unverified: boolean;
+}
+
+export function pickCatalogVariantRow<T extends CatalogVariantPriceRow>(rows: T[]): T | undefined {
+  const purchasable = rows.filter((row) => row.purchasable);
+  const pool = purchasable.length > 0 ? purchasable : rows;
+  return pool.reduce<T | undefined>(
+    (best, row) => (best === undefined || row.finV < best.finV ? row : best), undefined);
+}
+
+// Removing a product wipes its per-store variant visibility and store
+// default on the backend (variant margins survive). Snapshot both
+// BEFORE the removal PUT so undo can put them back. The scoped list
+// omits hidden variants and the central list carries all of them, so
+// hidden = central minus scoped (the same reading renderRow uses).
+// Returns null when the snapshot cannot be taken reliably — undo then
+// restores the product only and must say so, never claim full success.
+export interface UndoVariantSettings {
+  hiddenVariantIds: string[];
+  defaultVariantId: string | null;
+}
+
+type SnapshotProduct = {
+  id: string;
+  productType?: string;
+  variants?: Array<{ id: string }>;
+  storeDefaultVariantId?: string | null;
+};
+
+export function buildUndoVariantSnapshot(
+  removedIds: string[],
+  scopedProducts: SnapshotProduct[] | null,
+  centralProducts: SnapshotProduct[],
+): Record<string, UndoVariantSettings> | null {
+  if (!scopedProducts) return null;
+  const snapshot: Record<string, UndoVariantSettings> = {};
+  for (const id of removedIds) {
+    const scoped = scopedProducts.find((product) => product.id === id);
+    if (!scoped) return null;
+    const scopedVariantIds = new Set((scoped.variants ?? []).map((variant) => variant.id));
+    const central = centralProducts.find((product) => product.id === id);
+    if (!central) {
+      // No central row to diff against: only a plainly simple product
+      // (no variants anywhere, not variable) has provably nothing to lose.
+      if (scopedVariantIds.size > 0 || scoped.productType === 'variable') return null;
+      snapshot[id] = { hiddenVariantIds: [], defaultVariantId: scoped.storeDefaultVariantId ?? null };
+      continue;
+    }
+    const centralVariants = central.variants ?? [];
+    // Scoped shows variants the central list does not know: the diff
+    // would under-report hidden variants, so the snapshot is unreliable.
+    if (scopedVariantIds.size > 0 && centralVariants.length === 0) return null;
+    snapshot[id] = {
+      hiddenVariantIds: centralVariants.map((variant) => variant.id)
+        .filter((variantId) => !scopedVariantIds.has(variantId)),
+      defaultVariantId: scoped.storeDefaultVariantId ?? null,
+    };
+  }
+  return snapshot;
+}
+
 type ShowcaseDraft = { add: string[]; remove: string[]; requireAvailable?: string[] };
 const emptyShowcaseDraft: ShowcaseDraft = { add: [], remove: [] };
 
@@ -162,9 +234,10 @@ export const SellerCatalogTab: React.FC<{
   onExitAttention?: () => void;
   onShowAttention?: () => void;
   onSubscription?: () => void;
+  onAddFlow?: () => void;
   onOpenPricing?: () => void;
   storefrontHref?: string;
-}> = ({ pricingOnly = false, attentionOnly, onExitAttention, onShowAttention, onOpenPricing, storefrontHref, onSubscription }) => {
+}> = ({ pricingOnly = false, attentionOnly, onExitAttention, onShowAttention, onAddFlow, onOpenPricing, storefrontHref, onSubscription }) => {
   const account = useSellerProfile();
   const profile = account.profile;
   const {
@@ -180,7 +253,7 @@ export const SellerCatalogTab: React.FC<{
     formatPrice,
     toPersianDigits,
   } = useStore();
-  const { success, error } = useToast();
+  const { success, error, warning } = useToast();
   const { fetchNiches, nichesStatus } = useProducts();
   const directory = useSellerTopics(niches, !attentionOnly && !pricingOnly);
   const { topics } = directory;
@@ -201,7 +274,7 @@ export const SellerCatalogTab: React.FC<{
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [nicheSaving, setNicheSaving] = useState(false);
-  const [undoableRemoval, setUndoableRemoval] = useState<string[] | null>(null);
+  const [undoableRemoval, setUndoableRemoval] = useState<{ ids: string[]; variantSettings: Record<string, UndoVariantSettings> | null } | null>(null);
   const [undoSaving, setUndoSaving] = useState(false);
   const [campaignHint] = useState(() => pricingOnly ? undefined : chosenProductHint());
   const campaignChoice = campaignHint?.id;
@@ -567,6 +640,9 @@ export const SellerCatalogTab: React.FC<{
       if (remainingDiff === 0) return;
 
       const stocked = requireAvailable.filter(id => remaining.includes(id));
+      const undoVariantSettings = removed.length === 0 ? null
+        : isMockMode() ? {}
+        : buildUndoVariantSnapshot(removed, scopedProducts, products);
       const finish = () => {
         account.refresh();
         setShowcaseDraft(emptyShowcaseDraft);
@@ -576,7 +652,7 @@ export const SellerCatalogTab: React.FC<{
           if (!firstSelection) goTo(catalogNav.current);
         }
         setFirstSave(firstSelection);
-        setUndoableRemoval(removed.length > 0 ? removed : null);
+        setUndoableRemoval(removed.length > 0 ? { ids: removed, variantSettings: undoVariantSettings } : null);
         setWalkRetry(value => value + 1);
         if (additionCount > 0 && !firstSelection) success('کالاها در فهرست فروشگاه ذخیره شدند.');
       };
@@ -610,7 +686,7 @@ export const SellerCatalogTab: React.FC<{
     try {
       const freshStore = await findOwnedStore();
       if (!freshStore) throw new Error('Owned store missing');
-      const union = unionUndoProductIds(freshStore.activeProductIds || [], undoableRemoval);
+      const union = unionUndoProductIds(freshStore.activeProductIds || [], undoableRemoval.ids);
       const result = await updateStoreActiveProducts(union);
       account.refresh();
       if (!result.ok) {
@@ -618,9 +694,32 @@ export const SellerCatalogTab: React.FC<{
         error('بازگردانی انجام نشد؛ دوباره تلاش کن');
         return;
       }
+      // The product is back; now put back the variant visibility and
+      // store default the removal wiped (margins were never wiped).
+      // Any gap here is reported as a partial restore, not full success.
+      const settings = undoableRemoval.variantSettings;
+      let settingsRestored = settings !== null;
+      if (settings && storeSlug && !isMockMode()) {
+        for (const [productId, setting] of Object.entries(settings)) {
+          try {
+            for (const variantId of setting.hiddenVariantIds) {
+              await storeApi.setSellerVariantVisibility(storeSlug, productId, variantId, false);
+            }
+            if (setting.defaultVariantId) {
+              await storeApi.setSellerStoreDefaultVariant(storeSlug, productId, setting.defaultVariantId);
+            }
+          } catch {
+            settingsRestored = false;
+          }
+        }
+      } else if (settings && Object.keys(settings).length > 0 && !isMockMode()) {
+        settingsRestored = false;
+      }
       setWalkRetry((n) => n + 1);
       setUndoableRemoval(null);
-      success('کالاهای حذف‌شده بازگردانده شدند');
+      if (settingsRestored) success('کالاهای حذف‌شده بازگردانده شدند');
+      else if (settings === null) warning('کالا برگشت؛ نمایش مدل‌ها و مدل پیش‌فرض برنگشته است. در «تنظیم سود» کالا دوباره بررسیشان کن.');
+      else warning('کالا برگشت، اما نمایش مدل‌ها یا مدل پیش‌فرض کامل برنگشت. در «تنظیم سود» کالا بررسیشان کن.');
     } catch {
       error('بازگردانی انجام نشد؛ دوباره تلاش کن');
     } finally {
@@ -721,20 +820,23 @@ export const SellerCatalogTab: React.FC<{
         if (baseV == null) return [];
         const pct = resolved?.marginPct ?? automaticSellerMargin(platformSettings.maxProfitMargin);
         const finV = resolved?.finalPrice ?? markedUpPrice(baseV, pct);
-        if (!resolved) unverified = true;
-        return [{ pct, finV, profitV: finV - baseV, baseV }];
+        return [{
+          pct, finV, profitV: finV - baseV, baseV,
+          purchasable: product.isActive !== false && v.isActive !== false && (v.stock ?? 0) > 0,
+          unverified: !resolved,
+        }];
       });
       costMissing = rowsV.length === 0;
-      if (rowsV.length > 0) {
-        const pcts = rowsV.map((r) => r.pct);
-        const fins = rowsV.map((r) => r.finV);
-        const minPct = Math.min(...pcts);
-        const maxPct = Math.max(...pcts);
-        baseCostR = Math.min(...rowsV.map((r) => r.baseV));
-        displayFinal = Math.min(...fins);
-        displayProfit = Math.min(...rowsV.map((r) => r.profitV));
-        if (Math.max(...fins) !== displayFinal || maxPct !== minPct) fromPrefix = 'از ';
-        displayPctText = minPct === maxPct ? `${fa(minPct)}٪` : `${fa(minPct)}٪ تا ${fa(maxPct)}٪`;
+      const chosenRow = pickCatalogVariantRow(rowsV);
+      if (chosenRow) {
+        // Base, sale, profit and pct are this one variant's own numbers;
+        // «از» only marks that other variants sell for more.
+        baseCostR = chosenRow.baseV;
+        displayFinal = chosenRow.finV;
+        displayProfit = chosenRow.profitV;
+        unverified = chosenRow.unverified;
+        if (rowsV.some((r) => r.finV > displayFinal)) fromPrefix = 'از ';
+        displayPctText = `${fa(chosenRow.pct)}٪`;
       }
     }
 
@@ -757,7 +859,7 @@ export const SellerCatalogTab: React.FC<{
               <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-700" />
               آخرین کالای بررسی‌شده
             </span>}
-            <h4 className="mb-1 break-words text-sm font-extrabold leading-6 text-[#261b41]">
+            <h4 className="mb-1 break-words text-sm font-extrabold leading-6 text-[var(--ui-ink)]">
               {product.title}
             </h4>
             {product.isActive === false && (
@@ -861,6 +963,15 @@ export const SellerCatalogTab: React.FC<{
   return (
     <div className={`space-y-4 ${hasChanges ? 'pb-36 [&_button]:scroll-mb-36 [&_input]:scroll-mb-36' : 'pb-6'}`}>
       {!pricingOnly && <>
+      {storeSlug && onAddFlow && <section aria-labelledby="seller-add-flow" className="panel-surface flex flex-wrap items-center justify-between gap-3 p-4">
+        <div>
+          <h3 id="seller-add-flow" className="font-bold text-slate-900">افزودن کالای جدید</h3>
+          <p className="mt-1 text-sm leading-6 text-slate-600">موضوع، کالا و سود را در سه قدم انتخاب کن.</p>
+        </div>
+        <button type="button" disabled={saving || hasChanges} onClick={onAddFlow}
+          className="min-h-11 rounded-xl bg-brand px-4 text-sm font-bold text-white hover:bg-brand-deep disabled:opacity-50">افزودن محصول</button>
+        {hasChanges && <p className="basis-full text-sm text-slate-700">قبل از شروع، تغییرات ویترین را ذخیره یا لغو کن.</p>}
+      </section>}
       {storeSlug && !isMockMode() && (
         <details className="group rounded-xl border border-slate-200 bg-white">
           <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm text-slate-700">
@@ -1055,7 +1166,7 @@ export const SellerCatalogTab: React.FC<{
 
       {undoableRemoval && (
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-brand-border bg-brand-bg p-3 text-sm text-brand-deep">
-          <span role="status" className="grow">{toPersianDigits(undoableRemoval.length)} کالا از فروشگاه حذف شد</span>
+          <span role="status" className="grow">{toPersianDigits(undoableRemoval.ids.length)} کالا از فروشگاه حذف شد</span>
           <button type="button" onClick={handleUndo} disabled={productsBusy || nicheSaving} className={secondaryAction}>
             بازگردانی
           </button>
@@ -1066,7 +1177,7 @@ export const SellerCatalogTab: React.FC<{
       )}
 
       {scopedLoading ? (
-        <p role="status" className="rounded-xl border border-[#e6e2f0] bg-white p-4 text-sm text-slate-700">در حال دریافت قیمت‌های تأمین‌کننده…</p>
+        <p role="status" className="rounded-xl border border-brand-border bg-white p-4 text-sm text-slate-700">در حال دریافت قیمت‌های تأمین‌کننده…</p>
       ) : !noTopic && (!scopedError || scopedProducts) && (!pickerOpened || savedMatches > 0) && (
         <section aria-labelledby="seller-saved-products" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1123,7 +1234,7 @@ export const SellerCatalogTab: React.FC<{
 
       {/* Live's fixed bottom confirm bar, only while the draft differs. */}
       {hasChanges && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-30 px-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
           <div className="pointer-events-auto mx-auto max-w-[504px] space-y-2 rounded-2xl border border-amber-200 bg-white p-3 shadow-lg">
             <div role="status" className="flex flex-wrap items-center gap-x-1.5 text-amber-900">
               <span className="text-sm font-extrabold">

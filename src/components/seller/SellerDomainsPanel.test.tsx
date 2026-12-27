@@ -16,6 +16,10 @@ test('domain registration starts collapsed and supports keyboard form submission
   const markup = renderToStaticMarkup(createElement(SellerDomainsPanel, { slug: 'demo', storeId: 's-1' }));
   assert.match(markup, /<details(?![^>]*\bopen\b)[^>]*>\s*<summary\b/);
   assert.match(markup, /<form\b[^>]*>.*<label\b[^>]*>.*<input\b[^>]*>.*<button type="submit"/s);
+  // Uniform section heading like the other seller sections, with the
+  // long DNS explanation behind the "?" help icon.
+  assert.match(markup, /<h2[^>]*>دامنهٔ اختصاصی/);
+  assert.match(markup, /aria-label="توضیح: دامنهٔ اختصاصی"/);
 });
 
 test('normalizeDomainRows passes a bare array through', () => {

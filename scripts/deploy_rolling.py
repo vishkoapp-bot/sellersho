@@ -5,6 +5,7 @@ import ipaddress
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -87,6 +88,8 @@ class RollingBridge:
         self.original = None
         self.temporary = None
         self.on_bridge = False
+        self.unsafe = False
+        self.contract = None
 
     def reload(self, config):
         # Pipe via stdin. Never print the live configuration or its values.
@@ -110,14 +113,23 @@ class RollingBridge:
         return self.run("docker", "exec", self.edge, "wget", "-qO-", "-T", "8",
                         "--header", "Host: " + self.primary, f"http://{hostname}:{port}{path}", capture=True)
 
+    def verify(self, expected, frontend=""):
+        def read(path):
+            return json.loads(self.probe(frontend, 80, path, edge=not frontend))
+
+        version = read("/api/version")
+        if version.get("commit") != expected or (self.contract and
+                any(version.get(k) != self.contract for k in ("routesHash", "contractVersion"))):
+            raise RuntimeError("Upstream release identity mismatch")
+        ready = read("/api/ready")
+        if any(ready.get(k) != v for k, v in (("status", "ok"), ("postgres", "up"), ("redis", "up"))):
+            raise RuntimeError("Upstream is not ready")
+
     def wait_ready(self):
         deadline = time.monotonic() + 55
         while True:
             try:
-                version = json.loads(self.probe(self.frontend, 80, "/api/version"))["commit"]
-                if version != self.revision:
-                    raise RuntimeError("Bridge is not running the active release")
-                self.probe(self.frontend, 80, "/api/ready")
+                self.verify(self.revision, self.frontend)
                 self.probe(self.frontend, 80, "/")
                 return
             except (subprocess.CalledProcessError, ValueError, KeyError):
@@ -170,6 +182,9 @@ class RollingBridge:
         limits = [app["HostConfig"]["Memory"] for app in (backend, frontend)]
         if not available or min(limits) <= 0 or int(available[1]) * 1024 < sum(limits) + 256 * 1024**2:
             raise RuntimeError("Insufficient measured memory headroom for two application pairs")
+        assets = sum(p.stat().st_size for p in (self.root / "dist").rglob("*") if p.is_file())
+        if shutil.disk_usage(self.root).free < 2 * assets + 1024**3:
+            raise RuntimeError("Insufficient disk for asset retention and recovery")
         # Location is under the private install directory. The nginx config
         # remains mounted until cleanup, and the env file is removed at once.
         self.stage = Path(tempfile.mkdtemp(prefix=".bridge-", dir=self.root))
@@ -196,12 +211,14 @@ class RollingBridge:
         self.wait_ready()
 
     def switch(self):
+        self.verify(self.revision, self.frontend)
+        if config_snapshot(self.run, self.edge) != self.original:
+            raise RuntimeError("Live edge changed during deployment")
         # Set first: a lost response may follow a successful reload. Failure
         # recovery must preserve both sets until the actual route is known.
         self.on_bridge = True
         self.reload(self.temporary)
-        if json.loads(self.probe("", 0, "/api/version", edge=True))["commit"] != self.revision:
-            raise RuntimeError("Edge did not serve the active release through the bridge")
+        self.verify(self.revision)
         self.drain("drup_frontend", "drup_backend")
 
     def drain(self, frontend, backend):
@@ -214,14 +231,19 @@ class RollingBridge:
         ))
 
     def restore(self, expected):
+        self.verify(expected, "frontend")
         try:
             self.reload(self.original)
-            version = json.loads(self.probe("", 0, "/api/version", edge=True))["commit"]
-            if version != expected:
-                raise RuntimeError("Canonical release did not match the expected version")
+            self.verify(expected)
             self.drain(self.frontend, self.backend)
         except Exception:
+            # A failed verification may follow accepted writes. Never replace
+            # the candidate until traffic has returned and drained again.
+            self.unsafe = True
             self.reload(self.temporary)
+            self.verify(self.revision)
+            self.drain("drup_frontend", "drup_backend")
+            self.unsafe = False
             raise
         self.on_bridge = False
 

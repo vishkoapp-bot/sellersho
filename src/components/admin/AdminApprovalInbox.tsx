@@ -5,30 +5,19 @@ import { useToast } from '../../context/ToastContext';
 import { PendingApprovalItem, ApprovalEntityType } from '../../types';
 import { adminApi, PendingApprovalDto } from '../../services/adminApi';
 import { isMockMode } from '../../services/apiClient';
-import { adminSectionHref } from './AdminNavigation';
-import {
-  Inbox,
-  Check,
-  X,
-  Clock,
-  CheckCircle2,
-  Eye,
-  Store,
-  Globe,
-  Package,
-  DollarSign,
-  Link2
-} from 'lucide-react';
+import { adminSectionHref, approvalFilters, type ApprovalFilter } from './AdminNavigation';
+import { AlertTriangle, ArrowLeft, Check, Clock, DollarSign, Eye, Globe, Inbox, Link2, Package, RefreshCw, Search, ShieldCheck, Store, X } from 'lucide-react';
+import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 
 const detailLabels: Record<string, string> = {
-  value: 'مقدار درخواستی', previousValue: 'مقدار قبلی', storeName: 'فروشگاه', storeId: 'شناسه فروشگاه',
+  value: 'مقدار درخواستی', previousValue: 'هنگام ثبت درخواست', currentValue: 'مقدار فعلی', storeName: 'فروشگاه', storeId: 'شناسه فروشگاه',
   kind: 'نوع', priceMode: 'نوع قیمت', priceValue: 'مبلغ یا درصد', capToman: 'سقف (تومان)', linkedProductId: 'شناسه کالای مرتبط', sortOrder: 'ترتیب',
 };
 const detailLabel = (key: string) => detailLabels[key] ?? reviewLabel('/' + key);
 const canDecide = (type: ApprovalEntityType) => isMockMode()
   || ['store_name', 'store_slug', 'custom_domain', 'product_addon', 'warranty_property'].includes(type);
 
-const formatDetailValue = (v: any): string => {
+const formatDetailValue = (v: unknown): string => {
   if (v === null || v === undefined) return 'ثبت نشده';
   if (typeof v === 'boolean') return v ? 'بله' : 'خیر';
   if (typeof v === 'number') return v.toLocaleString('fa-IR');
@@ -37,11 +26,64 @@ const formatDetailValue = (v: any): string => {
   return String(v);
 };
 
-export const AdminApprovalInbox: React.FC = () => {
+const isStoreRequest = (type: ApprovalEntityType) => ['store_name', 'store_slug', 'custom_domain'].includes(type);
+const matchesFilter = (type: ApprovalEntityType, filter: ApprovalFilter) =>
+  filter === 'all' || (filter === 'stores' ? isStoreRequest(type) : type === filter);
+
+const hasChanged = ({ entityType, requestedData: { currentValue, previousValue } }: PendingApprovalItem) =>
+  (entityType === 'store_name' || entityType === 'store_slug') && Boolean(currentValue && previousValue && currentValue !== previousValue);
+
+const approveClass = 'inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 rounded-xl bg-brand-deep px-1 text-[13px] font-bold text-white hover:opacity-90 disabled:opacity-50';
+const rejectClass = 'inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 rounded-xl border border-rose-200 bg-white px-1 text-[13px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50';
+
+const typeLabels: Record<ApprovalEntityType, string> = {
+  store_name: 'تغییر نام فروشگاه', store_slug: 'تغییر نشانی فروشگاه', custom_domain: 'اتصال دامنه',
+  proposed_product: 'پیشنهاد کالا', product_addon: 'محصول مکمل', warranty_property: 'ضمانت', payout: 'تسویه',
+};
+const requestIcons = {
+  store_name: Store, store_slug: Link2, custom_domain: Globe, proposed_product: Package,
+  product_addon: Package, warranty_property: ShieldCheck, payout: DollarSign,
+};
+
+function StoreComparison({ item }: { item: PendingApprovalItem }) {
+  const { currentValue, previousValue, value } = item.requestedData;
+  const domain = item.entityType === 'custom_domain';
+  const display = (text: unknown) => (
+    <bdi dir={item.entityType === 'store_name' ? 'auto' : 'ltr'} className="block text-sm font-bold leading-6 [overflow-wrap:anywhere]">
+      {formatDetailValue(text)}
+    </bdi>
+  );
+  return (
+    <dl className={domain ? '' : 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch'}>
+      {!domain && <>
+        <div className="min-w-0 rounded-xl bg-slate-50 p-2.5 sm:p-3">
+          <dt className="mb-1 text-xs font-medium text-slate-600">{currentValue ? 'مقدار فعلی' : 'هنگام ثبت درخواست'}</dt>
+          <dd className="text-slate-800">{display(currentValue || previousValue)}</dd>
+        </div>
+        <ArrowLeft aria-hidden="true" className="mx-1 size-4 self-center text-slate-500 sm:mx-2" />
+      </>}
+      <div className="min-w-0 rounded-xl border border-brand-border bg-brand-soft p-2.5 sm:p-3">
+        <dt className="mb-1 text-xs font-medium text-brand-deep">{domain ? 'دامنهٔ درخواستی' : 'مقدار درخواستی'}</dt>
+        <dd className="text-brand-deep">{display(value)}</dd>
+      </div>
+    </dl>
+  );
+}
+
+interface InboxProps {
+  filter?: ApprovalFilter;
+  defaultFilter?: ApprovalFilter;
+  onFilterChange?: (filter: ApprovalFilter) => void;
+}
+
+export const AdminApprovalInbox: React.FC<InboxProps> = ({ filter, defaultFilter = 'all', onFilterChange }) => {
   const { unifiedPendingApprovals, approveUnifiedItem, rejectUnifiedItem, toPersianDigits } = useStore();
   const { success, warning, error } = useToast();
-  const [selectedType, setSelectedType] = useState<'all' | ApprovalEntityType>('all');
+  const [localFilter, setLocalFilter] = useState<ApprovalFilter>(defaultFilter);
+  const selectedType = filter ?? localFilter;
   const [searchQuery, setSearchQuery] = useState('');
+  const [reason, setReason] = useState('');
+  const [rejecting, setRejecting] = useState(false);
   const [inspectingItem, setInspectingItem] = useState<PendingApprovalItem | null>(null);
   const [serverApprovals, setServerApprovals] = useState<PendingApprovalDto[]>([]);
   const [loadError, setLoadError] = useState('');
@@ -86,71 +128,47 @@ export const AdminApprovalInbox: React.FC = () => {
       entityType: a.entityType as ApprovalEntityType,
       targetId: a.targetId,
       title: a.title,
-      requestedData: a.requestedData || {},
+      requestedData: {
+        ...a.requestedData,
+        ...(a.storeName && { storeName: a.storeName }),
+        ...(a.currentValue && { currentValue: a.currentValue }),
+      },
       requestedBy: a.requestedBy,
       status: a.status,
-      createdAt: a.createdAt ? new Date(a.createdAt).toLocaleDateString('fa-IR') : 'امروز',
+      createdAt: a.createdAt ? new Date(a.createdAt).toLocaleString('fa-IR', { dateStyle: 'short', timeStyle: 'short' }) : 'زمان نامشخص',
     })),
     ...(isMockMode() ? unifiedPendingApprovals : []),
   ];
 
-  const filtered = combinedApprovals.filter((item) => {
-    if (selectedType !== 'all' && item.entityType !== selectedType) return false;
-    if (item.status !== 'pending') return false;
+  const pending = combinedApprovals.filter(item => item.status === 'pending');
+  const related = new Map<string, number>();
+  for (const item of pending) {
+    if (item.entityType !== 'store_name' && item.entityType !== 'store_slug') continue;
+    const key = item.entityType + '/' + item.targetId;
+    related.set(key, (related.get(key) ?? 0) + 1);
+  }
+  const filtered = pending.filter((item) => {
+    if (!matchesFilter(item.entityType, selectedType)) return false;
     if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      return [item.title, item.requestedBy, item.targetId, item.id, item.requestedData.storeName, item.requestedData.value, item.requestedData.previousValue]
+      const q = searchQuery.trim().toLowerCase();
+      return [item.title, item.requestedBy, item.targetId, item.id, item.requestedData.storeName, item.requestedData.value, item.requestedData.previousValue, item.requestedData.currentValue]
         .some(value => typeof value === 'string' && value.toLowerCase().includes(q));
     }
     return true;
   });
-  const countByType = (type: ApprovalEntityType) => combinedApprovals.filter(i => i.status === 'pending' && i.entityType === type).length;
-
-  const getEntityIcon = (type: ApprovalEntityType) => {
-    switch (type) {
-      case 'store_name':
-        return <Store className="w-3.5 h-3.5 text-blue-600"  strokeWidth={1.5}/>;
-      case 'store_slug':
-        return <Link2 className="w-3.5 h-3.5 text-indigo-600"  strokeWidth={1.5}/>;
-      case 'custom_domain':
-        return <Globe className="w-3.5 h-3.5 text-teal-600"  strokeWidth={1.5}/>;
-      case 'proposed_product':
-        return <Package className="w-3.5 h-3.5 text-purple-600"  strokeWidth={1.5}/>;
-      case 'payout':
-        return <DollarSign className="w-3.5 h-3.5 text-emerald-600"  strokeWidth={1.5}/>;
-    }
-  };
-
-  const getEntityBadge = (type: ApprovalEntityType) => {
-    const labels: Record<ApprovalEntityType, { text: string; cls: string }> = {
-      store_name: { text: 'تغییر نام ویترین', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
-      store_slug: { text: 'تغییر نامک (Slug)', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-      custom_domain: { text: 'اتصال دامنه اختصاصی', cls: 'bg-teal-50 text-teal-700 border-teal-200' },
-      proposed_product: { text: 'کالای پیشنهادی تأمین', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
-      product_addon: { text: 'محصول مکمل', cls: 'bg-purple-50 text-purple-700' },
-      warranty_property: { text: 'ضمانت', cls: 'bg-teal-50 text-teal-700' },
-      payout: { text: 'تسویه حساب پایا', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-    };
-    const b = labels[type] || {text: String(type), cls: 'bg-slate-50 text-slate-700'};
-    return (
-      <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${b.cls}`}>
-        {b.text}
-      </span>
-    );
-  };
+  const countByType = (type: ApprovalFilter) => pending.filter(item => matchesFilter(item.entityType, type)).length;
 
   const review = async (item: PendingApprovalItem, status: 'approved' | 'rejected') => {
     if (deciding || !canDecide(item.entityType)) return;
-    const reason = 'عدم انطباق با ضوابط پلتفرم';
     setDeciding(item.id);
     try {
       let pendingDNS = false;
       if (isMockMode()) {
         if (status === 'approved') approveUnifiedItem(item);
-        else rejectUnifiedItem(item, reason);
+        else rejectUnifiedItem(item, reason.trim());
       } else {
         const result = await adminApi.reviewApproval(item.id, {
-          status, ...(status === 'rejected' && { rejectionReason: reason }),
+          status, ...(status === 'rejected' && { rejectionReason: reason.trim() }),
         });
         pendingDNS = item.entityType === 'custom_domain' && result.dnsVerified !== true;
         setServerApprovals(rows => rows.filter(row => row.id !== item.id));
@@ -169,181 +187,171 @@ export const AdminApprovalInbox: React.FC = () => {
     }
   };
 
+  const selectFilter = onFilterChange ?? setLocalFilter;
+  const storeFilter = selectedType === 'stores' || (selectedType !== 'all' && isStoreRequest(selectedType));
+  const countLabel = (type: ApprovalFilter) =>
+    loadError || (loading && !serverApprovals.length) ? '' : toPersianDigits(countByType(type));
+  const openDetails = (item: PendingApprovalItem, reject = false) => {
+    setReason('');
+    setRejecting(reject);
+    setInspectingItem(item);
+  };
+  const closeDetails = () => setInspectingItem(null);
+
   return (
-    <div className="space-y-3 pb-6">
-      <div className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-2xs space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-indigo-700">
-            <Inbox className="w-5 h-5"  strokeWidth={1.5}/>
-            <div>
-              <h3 className="text-sm font-bold text-slate-800">صندوق تأیید درخواست‌ها</h3>
-              <span className="text-xs text-slate-400 block mt-0.5">
-                تغییر نام و نشانی فروشگاه، دامنه، کالا، محصولات مکمل و ضمانت
-              </span>
-            </div>
-          </div>
-          {!isMockMode() && <button type="button" onClick={fetchApprovals} disabled={loading || !!deciding}
-            className="min-h-11 shrink-0 rounded-lg border px-2 text-xs font-bold text-brand-deep">به‌روزرسانی</button>}
-        </div>
-
-        <input
-          type="text"
-          placeholder="جستجوی عنوان یا متقاضی..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          aria-label="جستجوی درخواست‌ها"
-          className="w-full min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden"
-        />
-
-        <div className="flex gap-1 overflow-x-auto no-scrollbar pt-1 text-xs">
-          {[
-            { id: 'all', label: 'همه', count: combinedApprovals.filter(i => i.status === 'pending').length },
-            { id: 'store_name', label: 'نام ویترین', count: countByType('store_name') },
-            { id: 'store_slug', label: 'نامک (Slug)', count: countByType('store_slug') },
-            { id: 'custom_domain', label: 'دامنه', count: countByType('custom_domain') },
-            { id: 'proposed_product', label: 'کالای جدید', count: countByType('proposed_product') },
-            { id: 'product_addon', label: 'محصول مکمل', count: countByType('product_addon') },
-            { id: 'warranty_property', label: 'ضمانت', count: countByType('warranty_property') },
-            { id: 'payout', label: 'تسویه', count: countByType('payout') },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setSelectedType(tab.id as any)}
-              className={`min-h-9 py-1.5 px-3 rounded-xl font-bold whitespace-nowrap transition-all ${
-                selectedType === tab.id
-                  ? 'bg-slate-900 text-white shadow-2xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {tab.label} ({toPersianDigits(tab.count)})
+    <div className="space-y-4 pb-6">
+      <div className="panel-surface space-y-3 p-3 sm:p-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
+            <Inbox className="size-5 text-brand-deep" aria-hidden="true" /> صندوق تأیید درخواست‌ها
+          </h2>
+          {!isMockMode() && (
+            <button type="button" onClick={fetchApprovals} disabled={loading || !!deciding} aria-label="به‌روزرسانی"
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-brand-border px-2 text-xs font-bold text-brand-deep hover:bg-brand-soft disabled:opacity-60 sm:px-3">
+              <RefreshCw className={loading ? 'size-4 motion-safe:animate-spin' : 'size-4'} aria-hidden="true" />
+              <span className="hidden sm:inline">به‌روزرسانی</span>
             </button>
-          ))}
+          )}
         </div>
-      </div>
-
-      {loadError && <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs leading-7 text-rose-800"><p className="font-bold">بارگذاری صندوق تاییدات ناموفق بود.</p><p>{loadError}</p><button type="button" onClick={fetchApprovals} className="min-h-11 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white">تلاش مجدد</button></div>}
-
-      <div className="space-y-2.5">
-        {filtered.length === 0 && loading ? <p role="status">در حال دریافت درخواست‌ها…</p> : filtered.length === 0 && loadError ? null : filtered.length === 0 ? (
-          <div className="bg-white rounded-2xl p-6 text-center text-slate-400 text-sm border border-slate-100">
-            درخواستی در این صف وجود ندارد.
-          </div>
-        ) : (
-          filtered.map((item) => {
-            const entries = Object.entries(item.requestedData || {});
-            const previewEntries = item.entityType === 'store_name' || item.entityType === 'store_slug'
-              ? entries.filter(([key]) => key !== 'storeId') : entries.slice(0, 3);
-            return (
-            <div
-              key={item.id}
-              className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-2xs space-y-2 text-xs"
-            >
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  {getEntityIcon(item.entityType)}
-                  <span className="font-bold text-sm text-slate-900 truncate">{item.title}</span>
-                </div>
-                {getEntityBadge(item.entityType)}
-              </div>
-
-              <div className="bg-slate-50 p-2 rounded-xl text-xs text-slate-500 flex flex-wrap gap-x-2 gap-y-1 justify-between">
-                <span className="min-w-0 [overflow-wrap:anywhere]">شناسه: <strong className="font-mono text-slate-700">{item.id}</strong> • متقاضی: {item.requestedBy}</span>
-                <span className="font-mono">{item.createdAt}</span>
-              </div>
-
-              {item.entityType === 'proposed_product' && <p className="rounded-lg bg-purple-50 px-2 py-1.5 text-xs leading-7 text-purple-800">بازبینی فیلدبه‌فیلد این کالا در پنجرهٔ بازبینی انجام می‌شود؛ تأیید نهایی فقط پس از تأیید همهٔ فیلدها ممکن است.</p>}
-              {previewEntries.length > 0 && item.entityType !== 'proposed_product' && <dl className="space-y-1 rounded-xl bg-slate-50 p-2 text-xs leading-7">
-                {previewEntries.map(([k, v]) => <div key={k} className="flex justify-between gap-2"><dt className="shrink-0 text-slate-600">{detailLabel(k)}:</dt><dd className="min-w-0 font-bold text-slate-800 [overflow-wrap:anywhere]">{typeof v === 'object' && v !== null ? 'چند مقدار — جزئیات را باز کنید' : formatDetailValue(v)}</dd></div>)}
-                {entries.length > previewEntries.length && <p className="text-xs text-slate-600">و {toPersianDigits(entries.length - previewEntries.length)} مورد دیگر…</p>}
-              </dl>}
-
-              <div className="flex items-center gap-2 pt-1">
-                {item.entityType === 'proposed_product' ? (
-                  <button
-                    type="button"
-                    onClick={() => setInspectingItem(item)}
-                    className="flex-1 min-h-11 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1 shadow-2xs"
-                  >
-                    <Check className="w-4 h-4"  strokeWidth={1.5}/>
-                    <span>بازبینی فیلدها</span>
-                  </button>
-                ) : !canDecide(item.entityType) ? (
-                  item.entityType === 'payout'
-                    ? <a className="flex-1 text-indigo-700 underline" href={adminSectionHref('finance-payouts')}>بررسی در بخش تسویه شبا</a>
-                    : <span className="flex-1">این درخواست از این صندوق قابل بررسی نیست.</span>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={!!deciding} onClick={() => review(item, 'approved')}
-                      className="flex-1 min-h-11 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1 shadow-2xs"
-                    >
-                      <Check className="w-4 h-4"  strokeWidth={1.5}/>
-                      <span>تأیید و اعمال</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!!deciding} onClick={() => review(item, 'rejected')}
-                      className="flex-1 min-h-11 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl border border-rose-200 flex items-center justify-center gap-1"
-                    >
-                      <X className="w-4 h-4"  strokeWidth={1.5}/>
-                      <span>رد درخواست</span>
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setInspectingItem(item)}
-                  aria-label={`مشاهده جزئیات ${item.title}`}
-                  className="min-h-11 min-w-11 p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl"
-                  title="مشاهده جزئیات داده"
-                >
-                  <Eye className="w-4 h-4"  strokeWidth={1.5}/>
+        <div className="flex min-w-0 flex-col gap-2 xl:flex-row xl:items-center">
+          <div className="flex shrink-0 items-center gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="نوع درخواست">
+            {(['all', 'stores'] as const).map(type => {
+              const active = type === 'stores' ? storeFilter : !storeFilter;
+              const count = countLabel(type);
+              return (
+                <button type="button" key={type} aria-pressed={active} onClick={() => selectFilter(type)}
+                  className={`inline-flex min-h-10 grow items-center justify-center gap-1.5 rounded-lg px-1.5 text-xs font-bold sm:px-3 ${active ? 'bg-brand-deep text-white' : 'text-slate-700 hover:bg-white'}`}>
+                  {approvalFilters[type]}
+                  {count !== '' && <span className={`min-w-5 rounded-md px-1 text-center tabular-nums leading-5 ${active ? 'bg-white/15' : 'bg-white'}`}>{count}</span>}
                 </button>
-              </div>
-            </div>
-            );
-          })
-        )}
-      </div>
-
-      {inspectingItem?.entityType === "proposed_product" && <ProductFieldReview id={inspectingItem.id} onClose={()=>setInspectingItem(null)} onUpdated={fetchApprovals}/> }
-      {inspectingItem && inspectingItem.entityType !== "proposed_product" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-900/60 backdrop-blur-xs">
-          <div role="dialog" aria-modal="true" aria-label={`جزئیات ${inspectingItem.title}`} className="bg-white rounded-2xl max-w-lg w-full max-h-[92vh] flex flex-col p-4 shadow-2xl space-y-3 text-sm">
-            <div className="flex items-center justify-between border-b pb-2">
-              <h4 className="min-w-0 font-bold text-slate-900 [overflow-wrap:anywhere]">{inspectingItem.title}</h4>
-              <button type="button" onClick={() => setInspectingItem(null)} aria-label="بستن جزئیات" className="min-h-9 min-w-9 p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"><X className="w-4 h-4 text-slate-400"  strokeWidth={1.5}/></button>
-            </div>
-            <div className="space-y-1.5 overflow-auto">
-              {Object.entries(inspectingItem.requestedData).map(([k, v]) => (
-                <div key={k} className="p-2 bg-slate-50 rounded-xl flex justify-between gap-2">
-                  <span className="shrink-0 text-slate-600">{detailLabel(k)}:</span>
-                  <span className="min-w-0 font-bold text-slate-800 text-xs leading-7 text-left [overflow-wrap:anywhere]">
-                    {typeof v === 'object' && v !== null ? <pre className="whitespace-pre-wrap break-words max-h-64 overflow-auto" dir="auto">{formatDetailValue(v)}</pre> : formatDetailValue(v)}
-                  </span>
-                </div>
-              ))}
-            </div>
-            {canDecide(inspectingItem.entityType) && <div className="flex gap-2 pt-2 border-t">
-              <button
-                type="button"
-                disabled={!!deciding} onClick={() => review(inspectingItem, 'approved')}
-                className="flex-1 min-h-11 py-2.5 bg-emerald-600 text-white font-bold rounded-xl text-sm"
-              >
-                تأیید درخواست
-              </button>
-              <button
-                type="button"
-                disabled={!!deciding} onClick={() => review(inspectingItem, 'rejected')}
-                className="min-h-11 px-4 py-2.5 bg-rose-50 text-rose-700 font-bold rounded-xl text-sm"
-              >
-                رد
-              </button>
-            </div>}
+              );
+            })}
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-2 min-[390px]:flex-row">
+            <label className="relative flex min-w-0 flex-1 items-center">
+              <Search aria-hidden="true" className="pointer-events-none absolute start-3 size-4 text-slate-500" />
+              <input type="search" placeholder="نام فروشگاه، نشانی یا شناسه" value={searchQuery}
+                onChange={event => setSearchQuery(event.target.value)} aria-label="جستجوی درخواست‌ها"
+                className="min-h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white pe-2 ps-9 text-[13px] text-slate-900 placeholder:text-slate-500 focus-visible:outline-brand" />
+            </label>
+            <select aria-label="فیلتر نوع درخواست" className="min-h-11 max-w-full rounded-xl border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-800 min-[390px]:w-36 sm:w-44"
+              value={selectedType} onChange={e => selectFilter(e.target.value as ApprovalFilter)}>
+              {(Object.keys(approvalFilters) as ApprovalFilter[]).map(type => {
+                const count = countLabel(type);
+                return <option key={type} value={type}>{type === 'all' ? 'همهٔ انواع' : approvalFilters[type]}{count !== '' ? ` (${count})` : ''}</option>;
+              })}
+            </select>
           </div>
         </div>
+      </div>
+      {loadError && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm leading-7 text-rose-800">
+        <p>دریافت درخواست‌ها ناموفق بود. {loadError}</p>
+        <button type="button" onClick={fetchApprovals} className="min-h-11 rounded-lg bg-rose-700 px-4 text-xs font-bold text-white">تلاش مجدد</button>
+      </div>}
+      {filtered.length === 0 && loading ? <p role="status">در حال دریافت درخواست‌ها…</p> : filtered.length === 0 && loadError ? null : filtered.length === 0 ? (
+        <div className="panel-surface p-6 text-center text-sm text-slate-600" role="status">
+          <Inbox className="mx-auto mb-3 size-7 text-brand-deep" aria-hidden="true" />
+          {searchQuery.trim() ? 'درخواستی با این جست‌وجو پیدا نشد.' : 'درخواستی در این صف وجود ندارد.'}
+          {(searchQuery.trim() || selectedType !== 'all') && <button type="button" className="mx-auto block min-h-11 font-bold text-brand-deep" onClick={() => {
+            setSearchQuery('');
+            selectFilter('all');
+          }}>نمایش همهٔ درخواست‌ها</button>}
+        </div>
+      ) : (
+        <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+          {filtered.map(item => {
+            const sameField = related.get(item.entityType + '/' + item.targetId) ?? 0;
+            const Icon = requestIcons[item.entityType] ?? Inbox;
+            const store = isStoreRequest(item.entityType);
+            const label = typeLabels[item.entityType] ?? item.entityType;
+            const storeName = store && item.requestedData.storeName;
+            const outdated = hasChanged(item);
+            return (
+              <article key={item.id} aria-label={item.title} className="panel-surface flex min-w-0 flex-col gap-3 p-3.5 sm:p-4">
+                <header className="flex items-center gap-2.5">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-deep">
+                    <Icon aria-hidden="true" className="size-5" strokeWidth={1.75} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-sm font-extrabold leading-6 text-slate-900 [overflow-wrap:anywhere]">{typeof storeName === 'string' && storeName ? storeName : item.title}</h3>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 text-slate-600">
+                      <span>{label}</span>
+                      <span className="inline-flex items-center gap-1 tabular-nums"><Clock className="size-3" aria-hidden="true" />{item.createdAt}</span>
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => openDetails(item)} aria-label={`مشاهده جزئیات ${item.title}`}
+                    className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg text-xs font-bold text-brand-deep hover:bg-brand-soft">
+                    <Eye className="size-4" aria-hidden="true"/><span className="hidden sm:inline">جزئیات</span>
+                  </button>
+                </header>
+                {store ? <StoreComparison item={item} /> : item.entityType === 'proposed_product' ? (
+                  <p className="text-sm leading-7 text-slate-600">برای تأیید نهایی، ابتدا فیلدهای کالا را بازبینی کنید.</p>
+                ) : (
+                  <dl className="space-y-1 rounded-xl bg-slate-50 p-3 text-xs leading-6">
+                    {Object.entries(item.requestedData).slice(0, 3).map(([key, value]) => <div key={key} className="flex flex-wrap justify-between gap-x-3">
+                      <dt className="text-slate-600">{detailLabel(key)}</dt>
+                      <dd className="min-w-0 font-bold text-slate-800 [overflow-wrap:anywhere]">{typeof value === 'object' && value !== null ? 'مشاهده در جزئیات' : formatDetailValue(value)}</dd>
+                    </div>)}
+                  </dl>
+                )}
+                {(sameField > 1 || outdated) && <div className="flex items-start gap-2 rounded-lg bg-amber-50 px-2.5 py-2 text-xs leading-6 text-amber-900">
+                  <AlertTriangle aria-hidden="true" className="mt-1 size-4 shrink-0" />
+                  <p>{outdated ? 'مقدار فعلی پس از ثبت این درخواست تغییر کرده است.' : `${toPersianDigits(sameField)} درخواست برای همین تغییر باز است. زمان ثبت را بررسی کنید.`}</p>
+                </div>}
+                <div className="mt-auto flex items-center gap-2">
+                  {item.entityType === 'proposed_product' ? (
+                    <button type="button" onClick={() => openDetails(item)} className={approveClass}>بازبینی فیلدها</button>
+                  ) : !canDecide(item.entityType) ? (
+                    item.entityType === 'payout'
+                      ? <a className="min-h-11 flex-1 py-2 text-sm font-bold text-brand-deep underline" href={adminSectionHref('finance-payouts')}>بررسی در بخش تسویه شبا</a>
+                      : <span className="text-sm text-slate-600">این درخواست از این صندوق قابل بررسی نیست.</span>
+                  ) : <>
+                    <button type="button" disabled={!!deciding || outdated} onClick={() => review(item, 'approved')} className={approveClass}>
+                      <Check className="size-4" aria-hidden="true" /> {deciding === item.id ? 'در حال ثبت…' : 'تأیید و اعمال'}
+                    </button>
+                    <button type="button" disabled={!!deciding} onClick={() => openDetails(item, true)} className={rejectClass}>
+                      <X className="size-4" aria-hidden="true" /> رد درخواست
+                    </button>
+                  </>}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+      {inspectingItem?.entityType === 'proposed_product' && <ProductFieldReview id={inspectingItem.id} onClose={closeDetails} onUpdated={fetchApprovals} />}
+      {inspectingItem && inspectingItem.entityType !== 'proposed_product' && (
+        <SupplierDialog titleId="approval-details-title" onDismiss={deciding ? undefined : closeDetails}>
+          <SupplierDialogHeading id="approval-details-title" title={rejecting ? 'رد درخواست' : 'جزئیات درخواست'} onClose={closeDetails} busy={!!deciding} />
+          <p className="mb-3 text-sm font-bold leading-6 text-slate-900 [overflow-wrap:anywhere]">{inspectingItem.title}</p>
+          {isStoreRequest(inspectingItem.entityType) && <StoreComparison item={inspectingItem} />}
+          <dl className="my-3 divide-y divide-slate-100 text-xs leading-6">
+            {[
+              ['شناسهٔ درخواست', inspectingItem.id], ['متقاضی', inspectingItem.requestedBy], ['زمان ثبت', inspectingItem.createdAt],
+              ...Object.entries(inspectingItem.requestedData)
+                .filter(([key]) => !isStoreRequest(inspectingItem.entityType) || !['value','currentValue'].includes(key))
+                .map(([key, value]) => [detailLabel(key), formatDetailValue(value)]),
+            ].map(([name, value], index) => (
+              <div key={index} className="flex flex-wrap justify-between gap-x-4 py-1.5">
+                <dt className="text-slate-600">{name}</dt>
+                <dd dir="auto" className="min-w-0 whitespace-pre-wrap font-bold text-slate-900 [overflow-wrap:anywhere]">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {rejecting && <label className="mb-4 block text-sm font-bold text-slate-800">دلیل رد برای متقاضی (اختیاری)
+            <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3}
+              className="mt-2 block w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal leading-7" />
+          </label>}
+          {canDecide(inspectingItem.entityType) && <div className="flex items-center gap-2">
+            {rejecting ? <>
+              <button type="button" disabled={!!deciding} className={rejectClass} onClick={() => review(inspectingItem, 'rejected')}>ثبت رد درخواست</button>
+              <button type="button" disabled={!!deciding} className="min-h-11 flex-1 rounded-xl text-sm font-bold text-slate-700 hover:bg-slate-100" onClick={closeDetails}>انصراف</button>
+            </> : <>
+              <button type="button" disabled={!!deciding || hasChanged(inspectingItem)} className={approveClass} onClick={() => review(inspectingItem, 'approved')}>تأیید درخواست</button>
+              <button type="button" disabled={!!deciding} className={rejectClass} onClick={() => setRejecting(true)}>رد درخواست</button>
+            </>}
+          </div>}
+        </SupplierDialog>
       )}
     </div>
   );

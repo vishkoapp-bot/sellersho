@@ -304,7 +304,7 @@ func handleT01AdminOverviewSub(w http.ResponseWriter, r *http.Request, db *sql.D
 		addAlert("shipmentsAwaitingReceive", "محموله‌های در انتظار دریافت", t01Count(ctx, db, `SELECT COUNT(*) FROM inbound_shipments WHERE status = 'in_transit'`), 0, false, "medium", "warehouses", nil)
 		addAlert("returnsAwaitingQC", "مرجوعی‌های در انتظار بررسی", t01Count(ctx, db, `SELECT COUNT(*) FROM customer_returns WHERE status = 'requested'`), 0, false, "medium", "support-returns", nil)
 		addAlert("pendingStores", "فروشگاه‌های در انتظار تأیید", t01Count(ctx, db, `SELECT COUNT(*) FROM stores WHERE status = 'pending'`), 0, false, "medium", "stores-list", nil)
-		addAlert("pendingStoreChanges", "تغییر نام و نشانی فروشگاه‌ها", t01Count(ctx, db, `SELECT COUNT(*) FROM pending_approvals WHERE entity_type IN ('store_name','store_slug') AND status='pending'`), 0, false, "medium", "approvals", nil)
+		addAlert("pendingStoreChanges", "تغییر نام، نشانی و دامنهٔ فروشگاه‌ها", t01Count(ctx, db, `SELECT COUNT(*) FROM pending_approvals WHERE entity_type IN ('store_name','store_slug','custom_domain') AND status='pending'`), 0, false, "medium", "approvals", nil)
 		addAlert("pendingProposals", "کالاهای پیشنهادی در انتظار بررسی", t01Count(ctx, db, `SELECT COUNT(*) FROM pending_approvals WHERE entity_type = 'proposed_product' AND status = 'pending'`), 0, false, "low", "catalog", nil)
 		addAlert("stuckPayments", "پرداخت‌های ناموفق یا معلق", t01Count(ctx, db, `SELECT COUNT(*) FROM orders WHERE payment_status = 'pending' AND created_at < NOW() - INTERVAL '24 hours'`), 0, false, "high", "finance-pending-payments", nil)
 		lockedCount := t01Count(ctx, db, `SELECT COUNT(*) FROM orders WHERE status = 'delivered_confirmed' AND COALESCE(profit_released, false) = false`)

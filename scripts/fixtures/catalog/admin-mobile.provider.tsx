@@ -162,6 +162,26 @@ window.fetch = async (input, options) => {
   if (pathname === '/api/v1/warehouse/inventory/reconciliation-report') {
     return Response.json({ readOnly: true, rows: [], total: 0, limit: 50, nextCursor: '', hasMore: false, view: 'summary' });
   }
+  if (params.has('mixed-inbox') && pathname === '/api/v1/admin/overview/alerts') {
+    if (params.has('failed-alerts')) return failure('خطای شمارش');
+    return Response.json({ data: [{ id: 'pendingStoreChanges', tab: 'approvals', severity: 'medium',
+      title: 'بررسی تغییر نام و نشانی', count: storefrontApprovalPending ? 4 : 3 }] });
+  }
+  if (params.has('mixed-inbox') && pathname === '/api/v1/admin/approvals') {
+    const row = { status: 'pending', targetId: 'fixture-store', requestedBy: 'فروشنده نمونه',
+      storeName: 'فروشگاه کوهستان', createdAt: '2026-11-22T00:00:00Z' };
+    return Response.json([
+      { ...row, id: 'product-only', entityType: 'proposed_product', title: 'پیشنهاد کالای جداگانه' },
+      ...(storefrontApprovalPending ? [{ ...row, id: approvalId, entityType: 'store_name', currentValue: row.storeName,
+        title: 'تغییر نام اول', requestedData: { value: 'عنوان جدید' } }] : []),
+      { ...row, id: 'other-name', entityType: 'store_name', currentValue: row.storeName, createdAt: '2026-11-21T10:45:00Z',
+        title: 'تغییر نام دوم', requestedData: { value: 'نام دوم' } },
+      { ...row, id: 'address', entityType: 'store_slug', currentValue: 'old-shop',
+        title: 'تغییر نشانی نمونه', requestedData: { value: params.has('long-address') ? 'mountain-shop-' + 'a'.repeat(48) : 'mountain-shop' } },
+      { ...row, id: 'domain', entityType: 'custom_domain', title: 'دامنهٔ نمونه',
+        requestedData: { value: 'shop.example.invalid' } },
+    ]);
+  }
   if (pathname === '/api/v1/admin/approvals') {
     return Response.json(storefrontApprovalPending ? [{
       id: approvalId, entityType: 'store_name', targetId: 'fixture-store',
@@ -170,7 +190,11 @@ window.fetch = async (input, options) => {
     }] : []);
   }
   if (pathname === `/api/v1/admin/approvals/${approvalId}/review` && options?.method === 'POST') {
-    const { status } = JSON.parse(String(options.body));
+    const { status, rejectionReason } = JSON.parse(String(options.body));
+    if (params.has('test-rejection') && status === 'rejected' && rejectionReason === 'نام تکراری است') {
+      storefrontApprovalPending = false;
+      return Response.json({ success: true, id: approvalId, status });
+    }
     if (status !== 'approved') return Response.json({ error: 'تأیید درخواست ثبت نشد.' }, { status: 400 });
     if (params.has('wrong-receipt') && attempt === 1) return Response.json({ success: true, id: 'other', status });
     storefrontApprovalPending = false;

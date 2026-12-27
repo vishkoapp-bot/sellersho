@@ -27,7 +27,7 @@ function StoreManagement({ includeCentral }: { includeCentral?: boolean }) {
         ))}
       </div>
       <AdminStoreDirectory dropshippersOnly={!includeCentral} enabled={section === 'stores'} />
-      {section === 'inbox' && <AdminApprovalInbox />}
+      {section === 'inbox' && <AdminApprovalInbox defaultFilter="stores" />}
     </div>
   );
 }

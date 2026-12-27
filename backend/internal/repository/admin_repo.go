@@ -18,6 +18,8 @@ type PendingApproval struct {
 	TargetID        string                 `json:"targetId" db:"target_id"`
 	Title           string                 `json:"title" db:"title"`
 	RequestedData   map[string]interface{} `json:"requestedData"`
+	StoreName       string                 `json:"storeName,omitempty"`
+	CurrentValue    string                 `json:"currentValue,omitempty"`
 	RequestedBy     string                 `json:"requestedBy" db:"requested_by"`
 	Status          string                 `json:"status" db:"status"` // 'pending' | 'approved' | 'rejected'
 	RejectionReason *string                `json:"rejectionReason" db:"rejection_reason"`
@@ -52,18 +54,24 @@ func NewAdminRepository(db *sql.DB) *AdminRepository {
 // GetPendingApprovals returns items from the approval inbox
 func (r *AdminRepository) GetPendingApprovals(ctx context.Context, status string) ([]PendingApproval, error) {
 	query := `
-		SELECT id, entity_type, target_id, title, requested_data, requested_by,
-		       status, rejection_reason, created_at, reviewed_at
-		FROM pending_approvals
+		SELECT a.id, a.entity_type, a.target_id, a.title, a.requested_data, a.requested_by,
+		       a.status, a.rejection_reason, a.created_at, a.reviewed_at,
+		       COALESCE(s.name, ''), COALESCE(CASE a.entity_type
+		         WHEN 'store_name' THEN s.name WHEN 'store_slug' THEN s.slug END, '')
+		FROM pending_approvals a
+		LEFT JOIN stores s ON a.status = 'pending'
+		  AND a.entity_type IN ('store_name','store_slug','custom_domain')
+		  AND s.id = a.target_id AND s.owner_user_id::text = a.requested_by
+		  AND s.owner_type = 'dropshipper'
 	`
 	var rows *sql.Rows
 	var err error
 
 	if status != "" && status != "all" {
-		query += " WHERE status = $1 ORDER BY created_at DESC"
+		query += " WHERE a.status = $1 ORDER BY a.created_at DESC, a.id DESC"
 		rows, err = r.db.QueryContext(ctx, query, status)
 	} else {
-		query += " ORDER BY created_at DESC"
+		query += " ORDER BY a.created_at DESC, a.id DESC"
 		rows, err = r.db.QueryContext(ctx, query)
 	}
 
@@ -78,7 +86,7 @@ func (r *AdminRepository) GetPendingApprovals(ctx context.Context, status string
 		var rawData []byte
 		if err := rows.Scan(
 			&item.ID, &item.EntityType, &item.TargetID, &item.Title, &rawData, &item.RequestedBy,
-			&item.Status, &item.RejectionReason, &item.CreatedAt, &item.ReviewedAt,
+			&item.Status, &item.RejectionReason, &item.CreatedAt, &item.ReviewedAt, &item.StoreName, &item.CurrentValue,
 		); err != nil {
 			return nil, err
 		}

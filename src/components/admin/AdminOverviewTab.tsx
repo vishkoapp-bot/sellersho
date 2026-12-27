@@ -3,12 +3,12 @@ import { useStore } from '../../context/StoreContext';
 import { AdminFullReportModal } from './AdminFullReportModal';
 import { apiRequest, isMockMode } from '../../services/apiClient';
 import { ShieldCheck, DollarSign, Store, Building2, Activity, FileSpreadsheet, AlertTriangle, CheckCircle2, ChevronLeft, PackageCheck, Truck } from 'lucide-react';
-import { adminSectionHref } from './AdminNavigation';
+import { adminSectionHref, approvalHref, type ApprovalFilter } from './AdminNavigation';
 import { RouteLoading } from '../common/RouteLoading';
 import { AdminRegistrationStats } from './AdminRegistrationStats';
 
 interface Props {
-  onNavigateTab: (tab: string) => void;
+  onNavigateTab: (tab: string, filter?: ApprovalFilter) => void;
 }
 
 // Live endpoint shapes, proven from /opt/drup/dist/assets/index-MERGED.js
@@ -203,13 +203,35 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
       .then((res) => { if (!cancelled) setFunnel(res.data); })
       .catch(() => markError('funnel'));
     loadLeaders();
-    apiRequest<{ data: OverviewAlert[] }>('/admin/overview/alerts', { method: 'GET', auth: true })
-      .then((res) => { if (!cancelled) setAlerts(res.data || []); })
-      .catch(() => markError('alerts'));
+    const controller = new AbortController();
+    let refreshing = false;
+    const refreshAlerts = async () => {
+      if (document.hidden || refreshing) return;
+      refreshing = true;
+      try {
+        const res = await apiRequest<{ data: OverviewAlert[] }>('/admin/overview/alerts', {
+          method: 'GET', auth: true, cache: 'no-store', signal: controller.signal,
+        });
+        if (!cancelled) {
+          if (!Array.isArray(res.data)) throw new Error();
+          setAlerts(res.data);
+          setErrors(prev => ({ ...prev, alerts: false }));
+        }
+      } catch { markError('alerts'); }
+      finally { refreshing = false; }
+    };
+    void refreshAlerts();
+    window.addEventListener('focus', refreshAlerts);
+    const timer = window.setInterval(refreshAlerts, 60000);
     apiRequest<{ jobs: ServerJob[] }>('/admin/jobs', { method: 'GET', auth: true })
       .then((res) => { if (!cancelled) setJobs(res.jobs || []); })
       .catch(() => markError('jobs'));
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshAlerts);
+    };
   }, []);
 
   const ErrorBadge: React.FC<{ errorKey: string }> = ({ errorKey }) =>
@@ -255,6 +277,7 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
   };
   const jobsHaveError = jobs !== null && jobs.length > 0 && jobs.some((j) => j.lastRunError);
 
+  const pendingChanges = !errors.alerts && alerts?.find(alert => alert.id === 'pendingStoreChanges');
   const sortedAlerts = (alerts || []).slice().sort(
     (a, b) => (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9),
   );
@@ -275,7 +298,7 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
       case 'pendingStores':
         return `${fa} فروشگاه در انتظار تأیید شما`;
       case 'pendingStoreChanges':
-        return `${fa} درخواست تغییر نام یا نشانی در انتظار تأیید شما`;
+        return `${fa} درخواست تغییر نام، نشانی یا دامنه در انتظار تأیید شما`;
       case 'pendingProposals':
         return `${fa} کالای پیشنهادی در صف بررسی`;
       case 'stuckPayments':
@@ -311,6 +334,28 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
 
   return (
     <div className="space-y-4 pb-6">
+      <a href={approvalHref('stores')} onClick={event => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        onNavigateTab('approvals', 'stores');
+      }} className="panel-surface flex min-h-16 items-center gap-3 p-3 text-start hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand sm:px-5">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-deep">
+          <Store className="size-5" strokeWidth={1.75} aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-extrabold leading-6 text-slate-900">
+            بررسی تغییرات فروشگاه‌ها
+            {pendingChanges && <span className="rounded-full bg-amber-50 px-2 text-xs font-bold leading-6 text-amber-900">
+              {toPersianDigits(pendingChanges.count)} در انتظار تأیید
+            </span>}
+          </span>
+          <span className="block text-[13px] leading-6 text-[var(--ui-muted)]">نام، نشانی و دامنهٔ درخواستی دراپ‌شیپرها</span>
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-2 text-sm font-bold text-brand-deep sm:min-h-11 sm:rounded-xl sm:bg-brand-deep sm:px-4 sm:text-white">
+          <span className="hidden sm:inline">بررسی درخواست‌ها</span>
+          <ChevronLeft className="size-5" aria-hidden="true" />
+        </span>
+      </a>
       <nav aria-label="مسیرهای اصلی مدیریت" className="panel-surface grid overflow-hidden divide-y divide-[var(--ui-line)] md:grid-cols-3 md:divide-y-0 md:divide-x md:divide-x-reverse">
         {everydayTasks.map(({ section, label, hint, Icon }) => (
           <a key={section} href={adminSectionHref(section)} onClick={event => {
@@ -355,7 +400,7 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
               const style = SEVERITY_STYLES[alert.severity] || SEVERITY_STYLES.low;
               return (
                 <li key={alert.id}>
-                  <button type="button" onClick={() => onNavigateTab(alert.tab)} className="flex min-h-14 w-full items-center gap-3 px-2 py-2 text-start hover:bg-brand-bg">
+                  <button type="button" onClick={() => onNavigateTab(alert.tab, alert.id === 'pendingStoreChanges' ? 'stores' : 'all')} className="flex min-h-14 w-full items-center gap-3 px-2 py-2 text-start hover:bg-brand-bg">
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-bold text-slate-900">{alert.title}</span>
                       <span className="block text-[13px] leading-6 text-[var(--ui-muted)]">{alertSubtitle(alert)}</span>

@@ -5,6 +5,7 @@ import {
   Store, Truck, Users, Warehouse,
 } from 'lucide-react';
 import type { AdminRole } from '../../context/storeContextTypes';
+import type { ApprovalEntityType } from '../../types';
 import type { PanelNavigationGroup } from '../common/PanelNavigation';
 import { pathForView } from '../../utils/routing';
 
@@ -28,6 +29,10 @@ const groups = [
   { id: 'home', label: 'پیشخوان', icon: LayoutDashboard, items: [
     { id: 'overview', label: 'پیشخوان مدیریت', icon: LayoutDashboard, roles: administrators },
   ] },
+  { id: 'inbox', label: 'صندوق تأییدها', icon: ClipboardCheck, items: [
+    { id: 'approvals', label: 'درخواست‌های تأیید', icon: ClipboardCheck, roles: administrators,
+      keywords: 'تغییرات فروشگاه فروشگاه‌ها و محتوای سایت ویرایش نام ویترین آدرس نشانی نامک دامنه دراپ شیپر فروشنده پذیرش رد تایید' },
+  ] },
   { id: 'commerce', label: 'کالا، تأمین و سفارش', icon: Package, items: [
     { id: 'catalog', label: 'بررسی کالاها', icon: Package, roles: administrators },
     { id: 'suppliers', label: 'تأمین‌کنندگان', icon: Building2, roles: administrators },
@@ -37,7 +42,6 @@ const groups = [
   ] },
   { id: 'storefronts', label: 'فروشگاه‌ها و محتوای سایت', icon: Store, items: [
     { id: 'stores', label: 'مدیریت ویترین‌ها', icon: Store, roles: administrators },
-    { id: 'approvals', label: 'درخواست‌های تأیید', icon: ClipboardCheck, roles: administrators },
     { id: 'homepage', label: 'صفحه اصلی', icon: Home, roles: administrators },
     { id: 'banners', label: 'بنرها', icon: Image, roles: administrators },
     { id: 'site-content', label: 'محتوای سایت و صفحات', icon: FileText, roles: administrators },
@@ -117,6 +121,22 @@ export function findAdminSection(value: string | null) {
 export function adminSectionHref(section: AdminSection) {
   const base = pathForView('admin_panel');
   return section === 'overview' ? base : `${base}?section=${section}`;
+}
+
+export const approvalFilters = {
+  all: 'همه', stores: 'تغییرات فروشگاه', store_name: 'نام فروشگاه', store_slug: 'نشانی فروشگاه',
+  custom_domain: 'دامنه', proposed_product: 'کالای جدید', product_addon: 'محصول مکمل',
+  warranty_property: 'ضمانت', payout: 'تسویه',
+} satisfies Record<ApprovalEntityType | 'all' | 'stores', string>;
+export type ApprovalFilter = keyof typeof approvalFilters;
+
+export function approvalHref(filter: ApprovalFilter) {
+  return adminSectionHref('approvals') + (filter === 'all' ? '' : '&filter=' + filter);
+}
+
+export function requestedApprovalFilter(): ApprovalFilter {
+  const filter = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('filter');
+  return filter && Object.prototype.hasOwnProperty.call(approvalFilters, filter) ? filter as ApprovalFilter : 'all';
 }
 
 export function requestedAdminSection() {

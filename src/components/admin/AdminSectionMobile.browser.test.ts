@@ -270,9 +270,112 @@ test('connected storefronts show real records and the approval inbox without loc
     assert.doesNotMatch(await page.$eval('#admin-main', main => main.textContent ?? ''), /تعلیق فروشگاه|پلن: طلایی|شناسنامه ویترین|NaN/);
     await clickText(page, 'صندوق تأییدها');
     await waitText(page, 'درخواست تغییر نام ویترین نمونه');
+    assert.match(await page.$eval('#admin-main [aria-label="نوع درخواست"] [aria-pressed=true]', node => node.textContent ?? ''), /تغییرات فروشگاه/);
     assert.equal(await hasOverflow(page), false);
     await clickText(page, 'تأیید و اعمال');
     await waitText(page, 'درخواستی در این صف وجود ندارد.');
+  }));
+
+const storeChanges = '#admin-main a[href="/admin?section=approvals&filter=stores"]';
+const filters = '#admin-main [aria-label="نوع درخواست"]';
+
+for (const [role, width] of [['super', 320], ['admin', 1366]] as const) {
+  test(`store changes shortcut and visible approval menu for ${role} at ${width}px`, { timeout: 60000 }, () =>
+    visit(`/admin?admin=${role}&mixed-inbox`, width, async page => {
+      await page.waitForSelector(storeChanges, { visible: true });
+      await page.waitForFunction(selector => /[۴4] در انتظار تأیید/.test(document.querySelector(selector)?.textContent ?? ''), {}, storeChanges);
+      assert.ok(await page.$eval(storeChanges, node => node.getBoundingClientRect().bottom <= innerHeight));
+      assert.equal(await hasOverflow(page), false);
+      if (width === 320) await page.click(menuButton);
+      const menu = width === 320 ? 'dialog[open]' : 'aside';
+      const entry = menu + ' a[data-section="approvals"]';
+      await page.waitForSelector(entry, { visible: true });
+      assert.equal(await page.$eval(entry, node => node.closest('details')), null);
+      if (width === 320) await page.keyboard.press('Escape');
+      await page.click(storeChanges);
+      await waitText(page, 'عنوان جدید');
+      await waitText(page, 'برای همین تغییر باز است');
+      await waitText(page, 'فروشگاه کوهستان');
+      await waitText(page, 'old-shop');
+      await waitText(page, 'shop.example.invalid');
+      const mainText = () => page.$eval('#admin-main', node => node.textContent ?? '');
+      assert.doesNotMatch(await mainText(), /پیشنهاد کالای جداگانه/);
+      assert.match(await page.$eval(filters + ' [aria-pressed=true]', el => el.textContent ?? ''), /تغییرات فروشگاه/);
+      assert.equal(await hasOverflow(page), false);
+      await fillInput(page, 'input[aria-label="جستجوی درخواست‌ها"]', 'old-shop');
+      assert.doesNotMatch(await mainText(), /عنوان جدید/);
+      await waitText(page, 'mountain-shop');
+      await fillInput(page, 'input[aria-label="جستجوی درخواست‌ها"]', '');
+      await page.click(filters + ' button:first-child');
+      await waitText(page, 'پیشنهاد کالای جداگانه');
+      assert.equal(new URL(page.url()).searchParams.has('filter'), false);
+      await page.click(filters + ' button:nth-child(2)');
+      assert.equal(new URL(page.url()).searchParams.get('filter'), 'stores');
+      await clickText(page, 'تأیید و اعمال');
+      await page.waitForFunction(() => !document.querySelector('#admin-main')?.textContent?.includes('عنوان جدید'));
+      assert.doesNotMatch(await mainText(), /برای همین تغییر باز است/);
+      await page.goBack();
+      await page.waitForFunction(selector => /[۳3] در انتظار تأیید/.test(document.querySelector(selector)?.textContent ?? ''), {}, storeChanges);
+      await page.goForward();
+      await waitText(page, 'نام دوم');
+      assert.doesNotMatch(await mainText(), /پیشنهاد کالای جداگانه/);
+    }));
+}
+
+test('store changes can be opened even if overview counts fail', () =>
+  visit('/admin?admin=super&mixed-inbox&failed-alerts', 390, async page => {
+    await waitText(page, 'هشدارهای مدیریت دریافت نشدند');
+    await page.click(storeChanges);
+    await waitText(page, 'عنوان جدید');
+  }));
+
+test('finance account cannot open store changes by a direct link', () =>
+  visit('/admin?admin=finance&mixed-inbox&section=approvals&filter=stores', 390, async page => {
+    await waitText(page, 'این بخش برای حساب شما در دسترس نیست');
+    assert.equal(await page.$('a[data-section="approvals"], ' + storeChanges + ', ' + filters), null);
+    assert.doesNotMatch(await page.$eval('#admin-main', node => node.textContent ?? ''), /فروشگاه کوهستان/);
+  }));
+
+test('admin menu search and alert open the store changes even without individual notices', () =>
+  visit('/admin?admin=super&mixed-inbox', 390, async page => {
+    await page.locator(menuButton).click();
+    const menu = 'dialog[open][aria-labelledby="admin-menu-title"]';
+    await fillInput(page, menu + ' input', 'تغییر نام فروشگاه');
+    await page.waitForSelector(menu + ' a[data-section="approvals"]', { visible: true });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(menu, { hidden: true });
+    await page.click('header button[aria-label^="اعلان‌ها"]');
+    const alert = 'dialog[open] section[aria-label="هشدارهای نیازمند رسیدگی"] button';
+    await page.waitForSelector(alert, { visible: true });
+    await page.click(alert);
+    await waitText(page, 'عنوان جدید');
+    assert.match(page.url(), /section=approvals&filter=stores/);
+    assert.doesNotMatch(await page.$eval('#admin-main', n => n.textContent ?? ''), /پیشنهاد کالای جداگانه/);
+  }));
+
+test('store review details, filter, rejection reason and cancellation on a phone', () =>
+  visit('/admin?admin=super&section=approvals&filter=stores&mixed-inbox&test-rejection&long-address', 320, async page => {
+    await waitText(page, 'عنوان جدید');
+    const type = 'select[aria-label="فیلتر نوع درخواست"]';
+    await page.select(type, 'store_slug');
+    await waitText(page, 'mountain-shop');
+    assert.equal(await hasOverflow(page), false);
+    assert.doesNotMatch(await page.$eval('#admin-main', n => n.textContent ?? ''), /عنوان جدید/);
+    await page.select(type, 'store_name');
+    await page.click('button[aria-label="مشاهده جزئیات تغییر نام اول"]');
+    await waitText(page, 'شناسهٔ درخواست');
+    assert.ok(await page.$eval('dialog[open]', d => d.scrollWidth <= d.clientWidth + 1));
+    await page.keyboard.press('Escape');
+    await clickText(page, 'رد درخواست');
+    await clickText(page, 'انصراف');
+    await waitText(page, 'عنوان جدید');
+    await clickText(page, 'رد درخواست');
+    await fillInput(page, 'dialog[open] textarea', 'نام تکراری است');
+    await clickText(page, 'ثبت رد درخواست');
+    await page.waitForFunction(() => !document.querySelector('#admin-main')?.textContent?.includes('عنوان جدید'));
+    await waitText(page, 'نام دوم');
+    assert.equal(await hasOverflow(page), false);
   }));
 
 test('super admin opens a store change directly and retries a mismatched receipt', { timeout: 60000 }, () =>

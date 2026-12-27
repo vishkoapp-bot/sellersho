@@ -14,6 +14,79 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestPersistenceLegacyStoreChangesHaveCurrentContextAndCount(t *testing.T) {
+	db := adminDecisionsDB(t)
+	ctx := context.Background()
+	storeID := "legacy-" + uuid.NewString()[:8]
+	var owner string
+	if err := db.QueryRow(`INSERT INTO users(mobile,full_name,role,is_active)
+		VALUES ($1,'Legacy fixture','customer',true) RETURNING id`, fmt.Sprintf("0900%07d", uuid.New().ID()%1e7)).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO stores(id,name,slug,owner_name,owner_user_id)
+		VALUES ($1,'نام فعلی',$1,'Owner',$2)`, storeID, owner); err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		t.Helper()
+		w := httptest.NewRecorder()
+		handleT01AdminOverviewSub(w, httptest.NewRequest("GET", "/api/v1/admin/overview/alerts", nil), db, "alerts")
+		var result struct {
+			Data []struct {
+				ID, Tab string
+				Count   int
+			}
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+			t.Fatal("overview alerts", w.Code)
+		}
+		for _, row := range result.Data {
+			if row.ID == "pendingStoreChanges" && row.Tab == "approvals" {
+				return row.Count
+			}
+		}
+		return 0
+	}
+	before := count()
+	defer db.Exec(`DELETE FROM pending_approvals WHERE target_id=$1`, storeID)
+	for i, kind := range []string{"store_name", "store_name", "store_slug", "custom_domain", "warranty_property"} {
+		_, err := db.Exec(`INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by,status)
+			VALUES ($1,$2,$3,'Legacy request','{"value":"new-value"}',$4,'pending')`,
+			fmt.Sprintf("%s-%d", storeID, i), kind, storeID, owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if delta := count() - before; delta != 4 {
+		t.Fatalf("store changes count increased by %d", delta)
+	}
+	inbox, err := repository.NewAdminRepository(db).GetPendingApprovals(ctx, "pending")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, item := range inbox {
+		if item.TargetID != storeID {
+			continue
+		}
+		seen++
+		if item.RequestedData["previousValue"] != nil || item.RequestedData["value"] != "new-value" {
+			t.Fatal("legacy request data changed")
+		}
+		wantName := "نام فعلی"
+		if item.EntityType == "warranty_property" {
+			wantName = ""
+		}
+		wantCurrent := map[string]string{"store_name": "نام فعلی", "store_slug": storeID}[item.EntityType]
+		if item.StoreName != wantName || item.CurrentValue != wantCurrent {
+			t.Errorf("wrong store context for %s", item.EntityType)
+		}
+	}
+	if seen != 5 {
+		t.Fatalf("found %d legacy requests", seen)
+	}
+}
+
 func TestPersistenceStoreRequestInboxAndDecisions(t *testing.T) {
 	db := adminDecisionsDB(t)
 	ctx := context.Background()

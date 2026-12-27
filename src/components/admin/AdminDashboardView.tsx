@@ -52,6 +52,7 @@ import { pushPanelLocation } from '../../utils/panelHistory';
 import { ErrorBoundary } from '../ErrorBoundary';
 import {
   adminDefaultSection, adminNavigationFor, adminSectionAllowed, adminSectionHref, findAdminSection, requestedAdminSection,
+  approvalHref, requestedApprovalFilter, type ApprovalFilter,
 } from './AdminNavigation';
 
 const AdminUsersTab = lazy(() => import('./AdminUsersTab').then(module => ({ default: module.AdminUsersTab })));
@@ -68,6 +69,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
   const { currentUser } = useAuth();
   const { warning } = useToast();
   const [requested, setRequested] = useState(requestedAdminSection);
+  const [approvalFilter, setApprovalFilter] = useState(requestedApprovalFilter);
   const mainRef = useRef<HTMLElement>(null);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -81,7 +83,10 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
   const previousTab = useRef(activeTab);
 
   useEffect(() => {
-    const restore = () => setRequested(requestedAdminSection());
+    const restore = () => {
+      setRequested(requestedAdminSection());
+      setApprovalFilter(requestedApprovalFilter());
+    };
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, []);
@@ -133,23 +138,27 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
 
   const groups = adminNavigationFor(roles, staffScoped);
   const title = findAdminSection(activeTab)?.label ?? 'پیشخوان مدیریت';
-  function navigate(value: string) {
+  function navigate(value: string, filter: ApprovalFilter = 'all') {
     const item = findAdminSection(value);
     if (!item || !adminSectionAllowed(item, roles, staffScoped)) {
       warning('این بخش برای حساب شما در دسترس نیست.');
       return;
     }
-    const href = adminSectionHref(item.id);
+    const href = item.id === 'approvals' ? approvalHref(filter) : adminSectionHref(item.id);
     if (href !== window.location.pathname + window.location.search + window.location.hash) {
       pushPanelLocation('admin', href, { activeView: 'admin_panel' });
     }
+    setApprovalFilter(filter);
     setRequested(item.id === 'overview' ? null : item.id);
   }
 
   const tabs = {
     'overview': () => <AdminOverviewTab onNavigateTab={navigate} />,
     'stores': () => <AdminStoresTab includeCentral={roles.includes('super_admin')} />,
-    'approvals': () => <AdminApprovalInbox />,
+    'approvals': () => <AdminApprovalInbox filter={approvalFilter} onFilterChange={filter => {
+      window.history.replaceState(window.history.state, '', approvalHref(filter));
+      setApprovalFilter(filter);
+    }} />,
     'suppliers': () => <AdminSuppliersTab />,
     'catalog': () => <AdminCatalogTab />,
     'orders': () => <AdminOrdersTab />,
@@ -214,7 +223,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
           <section aria-label="هشدارهای نیازمند رسیدگی" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
             <h4 className="text-sm font-bold text-amber-900">هشدارهای نیازمند رسیدگی</h4>
             {linkedAlerts.map(alert => (
-              <button key={alert.id} type="button" onClick={() => { setNotificationsOpen(false); navigate(alert.tab); }}
+              <button key={alert.id} type="button" onClick={() => { setNotificationsOpen(false); navigate(alert.tab, alert.id === 'pendingStoreChanges' ? 'stores' : 'all'); }}
                 className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white px-3 py-2 text-start text-sm font-bold text-slate-800 hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-brand">
                 <span>{alert.title}</span>
                 <span className="shrink-0 text-amber-900">{toPersianDigits(alert.count)}</span>

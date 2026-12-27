@@ -138,6 +138,7 @@ type ProductResponse struct {
 // first 20 keys against live. P1(a)/P2(c) append priceMin, priceMax and
 // storeDefaultVariantId at the end (same semantics as the list shape).
 type ProductDetailResponse struct {
+	Brand         string                `json:"brand,omitempty"`
 	ProductType   string                `json:"productType"`
 	SchemaVersion int                   `json:"schemaVersion"`
 	ProductSchema *domain.ProductSchema `json:"productSchema,omitempty"`
@@ -499,6 +500,14 @@ func buildProductResponse(p domain.Product, res pricing.ReferenceResolution, var
 		}
 	}
 	if defaultIndex >= 0 {
+		// Imported products use the selected SKU sale on cards and detail.
+		if strings.HasPrefix(p.ID, "jm-") {
+			vp := variantPrices[vresp[defaultIndex].ID]
+			if vp.SalePrice != nil && vp.Price == *vp.SalePrice {
+				res.FinalPrice = vp.Price
+				res.OriginalPrice = vp.OriginalPrice
+			}
+		}
 		for i := range vresp {
 			vresp[i].IsDefault = i == defaultIndex
 		}
@@ -1184,14 +1193,28 @@ func assembleProductDetail(ctx context.Context, catalogRepo *repository.CatalogR
 	base := buildProductResponse(p, res, variants, priceVariantsForResponse(p, variants, storeVal, settings, locks, overrides, displayCampaigns), storeDefaultID)
 	base.CampaignName = pdpCampaignName
 	storeCount, _ := catalogRepo.GetProductStoreCount(ctx, p.ID)
-	// FIX 12: live's detail DTO has exactly 20 keys — no images/specs
-	// keys at all (live detail for the bracelet carries only `image`).
-	// Omitting them makes the spn route render exactly like the prod
-	// route (single image, empty specs), which is live's prod-page
-	// rendering. The DB values are untouched; this is the response
-	// shape only.
 	var images []string
 	var specs map[string]interface{}
+	var brand string
+	if strings.HasPrefix(p.ID, "jm-") {
+		var err error
+		images, err = catalogRepo.GetProductImages(ctx, p.ID)
+		if err != nil {
+			return ProductDetailResponse{}, err
+		}
+		specs, brand = p.Specs, p.Brand
+		originals, err := catalogRepo.JoyMarketOriginals(ctx, p.ID)
+		if err != nil {
+			return ProductDetailResponse{}, err
+		}
+		for id, original := range originals {
+			if vp, ok := base.VariantPrices[id]; ok && original >= vp.Price && vp.SalePrice != nil {
+				vp.OriginalPrice = original
+				vp.DiscountPercent = deriveDiscountPercent(original, vp.Price)
+				base.VariantPrices[id] = vp
+			}
+		}
+	}
 	// FIX 14: supplier fields only for an existing non-central store
 	// view (see handleProductDetail). The supplier name lookup is
 	// best-effort: an unknown supplier yields "" exactly as live
@@ -1255,6 +1278,7 @@ func assembleProductDetail(ctx context.Context, catalogRepo *repository.CatalogR
 		PriceMin:              base.PriceMin,
 		PriceMax:              base.PriceMax,
 		StoreDefaultVariantID: base.StoreDefaultVariantID,
+		Brand:                 brand,
 		Specs:                 specs,
 		Images:                images,
 		Addons:                pdpAddons,

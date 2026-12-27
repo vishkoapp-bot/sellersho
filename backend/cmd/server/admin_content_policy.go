@@ -43,6 +43,9 @@ func validHomepageSetting(key string, raw any) bool {
 			seen[id] = true
 		}
 		return true
+	case "includeUnavailable":
+		_, ok := raw.(bool)
+		return ok
 	case "categorySlug":
 		return templateSlug.MatchString(text)
 	case "limit", "offset", "index":

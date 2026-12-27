@@ -1513,3 +1513,25 @@ func (r *CatalogRepository) LoadCatalogPageRowsTx(ctx context.Context, tx *sql.T
 	}
 	return products, variants, defaults, nil
 }
+
+// JoyMarketOriginals reads each option's pre-markdown price in whole toman.
+func (r *CatalogRepository) JoyMarketOriginals(ctx context.Context, productID string) (map[string]int64, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT v.id, (s.source_payload #>> '{prices,regular_price}')::bigint
+ FROM product_variants v JOIN product_variant_external_sources s ON s.variant_id=v.id
+ WHERE v.product_id=$1 AND s.source='joymarket' AND s.source_payload #>> '{prices,currency_code}'='IRT'
+ AND s.source_payload #>> '{prices,currency_minor_unit}'='0'`, productID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var id string
+		var amount int64
+		if err := rows.Scan(&id, &amount); err != nil {
+			return nil, err
+		}
+		out[id] = amount
+	}
+	return out, rows.Err()
+}

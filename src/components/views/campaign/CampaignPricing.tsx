@@ -179,6 +179,7 @@ function Showcase({example}:{example:Example}) {
   return <section className="partner-wrap campaign-band partner-products" ref={root} id="catalog" tabIndex={-1}
     data-observe="product_showcase_viewed" aria-labelledby="catalog-heading">
     <h2 id="catalog-heading">چه کالاهایی می‌تونی بفروشی؟</h2>
+    <a className="partner-link" href="/?category=all">مشاهده همه کالاهای فروشگاه</a>
     {failed ? <div className="campaign-message" role="status">
       فهرست محصولات دریافت نشد. <button id="retry-products" className="partner-link" onClick={()=>retry(n=>n+1)}>تلاش دوباره</button>
     </div> : products?.length === 0 ? <p className="campaign-message">فعلاً محصولی برای نمایش عمومی موجود نیست. فهرست به‌روز کالاها رو در پنل فروشنده ببین.</p> :

@@ -104,7 +104,7 @@ export const mapBackendProduct = (product: ProductDto): Product => ({
   description: product.description,
   warehouse: product.warehouse,
   preparationDays: 1,
-  supplierWarranty: product.supplierWarranty || 'ضمانت اصالت کالا',
+  supplierWarranty: product.supplierWarranty || (product.id.startsWith('jm-') ? 'ضمانت فروشنده ثبت نشده' : 'ضمانت اصالت کالا'),
   featured: false,
   specialDeal: false,
   nicheIds: product.nicheIds,
@@ -193,7 +193,7 @@ export interface CatalogFilter {
 
 export const DEFAULT_CATALOG_FILTER: CatalogFilter = {
   sort: 'featured',
-  inStockOnly: true,
+  inStockOnly: false,
   onlyOriginal: false,
   minPrice: null,
   maxPrice: null,

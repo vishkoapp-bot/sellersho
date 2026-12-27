@@ -68,6 +68,8 @@ function SectionEdit({ section, busy, categories, onSave, onCancel, onDraft }: S
     if (values.get('surface') === 'tinted') nextConfig.surface = 'tinted';
     else delete nextConfig.surface;
     if (isProductSection(type)) {
+      if (values.has('includeUnavailable')) nextConfig.includeUnavailable = true;
+      else delete nextConfig.includeUnavailable;
       const layout = values.get('productLayout');
       if (layout) nextConfig.productLayout = layout;
       else delete nextConfig.productLayout;
@@ -123,6 +125,10 @@ function SectionEdit({ section, busy, categories, onSave, onCancel, onDraft }: S
             <option value="">هم‌رنگ صفحه</option><option value="tinted">زمینهٔ سبز ملایم</option>
           </select>
         </label>
+        {isProductSection(type) && <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+          <input type="checkbox" name="includeUnavailable" defaultChecked={config.includeUnavailable === true} />
+          نمایش کالاهای ناموجود
+        </label>}
         {isProductSection(type) && <label className="grid gap-1 text-sm font-semibold text-slate-700">چیدمان کالاها
           <select name="productLayout" defaultValue={typeof config.productLayout === 'string' ? config.productLayout : ''} className={field}>
             <option value="">پیش‌فرض بخش</option><option value="grid">شبکه‌ای</option><option value="carousel">ردیف افقی</option>

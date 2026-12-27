@@ -138,7 +138,9 @@ function ModerationRow({ item, admin, busy, act }: {
   );
 }
 
-function ModerationPanel({ role, storeId }: ReviewScope) {
+type ModerationProps = ReviewScope & { onPending?: (count: { storeId: string; label: string }) => void };
+
+function ModerationPanel({ role, storeId, onPending }: ModerationProps) {
   const admin = role === 'admin';
   const [filter, setFilter] = useState<ReviewFilter>(admin ? 'all' : 'pending');
   const [offset, setOffset] = useState(0);
@@ -171,12 +173,16 @@ function ModerationPanel({ role, storeId }: ReviewScope) {
       if (controller.signal.aborted) return;
       if (!Array.isArray(result.reviews)) throw new Error('فهرست نظرها دریافت نشد.');
       if (offset > 0 && result.reviews.length === 0) { setOffset(previous => Math.max(0, previous - pageSize)); return; }
+      if (storeId && filter === 'pending') {
+        const total = offset + result.reviews.length;
+        onPending?.({ storeId, label: total ? total.toLocaleString('fa-IR') + (result.hasMore ? '+' : '') : '' });
+      }
       setQueue(result);
     }).catch(cause => {
       if (!controller.signal.aborted) setLoadError(cause instanceof Error ? cause.message : 'دریافت نظرها انجام نشد.');
     });
     return () => controller.abort();
-  }, [role, storeId, filter, offset, revision]);
+  }, [role, storeId, filter, offset, revision, onPending]);
 
   async function submit({ item, action }: Selection, reason: string) {
     if (submitting.current) return;
@@ -219,7 +225,7 @@ function ModerationPanel({ role, storeId }: ReviewScope) {
           <button key={status} type="button" disabled={busy} aria-pressed={status === filter} onClick={() => changePage(0, status)}
             className={'min-h-11 rounded-full border px-3.5 text-xs font-bold focus-visible:outline-2 focus-visible:outline-brand ' +
               (filter === status ? 'border-brand-deep bg-brand-deep text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50')}>
-            {filterLabels[status]}
+            {filterLabels[status]}{!admin && filter === status && queue && <span className="ms-1 tabular-nums">{(offset + queue.reviews.length).toLocaleString("fa-IR")}{queue.hasMore && "+"}</span>}
           </button>
         ))}
       </div>
@@ -266,6 +272,6 @@ function ModerationPanel({ role, storeId }: ReviewScope) {
   );
 }
 
-export function ReviewModeration(scope: ReviewScope) {
+export function ReviewModeration(scope: ModerationProps) {
   return <ModerationPanel key={scope.role + '/' + (scope.storeId ?? '')} {...scope} />;
 }

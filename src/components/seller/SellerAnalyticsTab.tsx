@@ -111,7 +111,7 @@ const PeriodComparison: React.FC<{
   );
 };
 
-const SalesChart: React.FC<{
+export const SalesChart: React.FC<{
   daily: Array<{ date: string; revenue: number; orders: number }>;
   formatPrice: (v: number) => string;
   toPersianDigits: (v: string | number) => string;
@@ -133,7 +133,7 @@ const SalesChart: React.FC<{
           const y = 10 + height - barHeight;
           return (
             <g key={d.date}>
-              <rect x={x} y={y} width={barWidth} height={Math.max(barHeight, d.revenue > 0 ? 2 : 0)} rx={barWidth / 2} className={d.revenue > 0 ? 'fill-brand-soft stroke-brand-border' : 'fill-slate-100'}>
+              <rect x={x} y={y} width={barWidth} height={Math.max(barHeight, d.revenue > 0 ? 2 : 0)} rx={barWidth / 2} className={d.revenue > 0 ? 'fill-brand stroke-brand-deep' : 'fill-slate-100'}>
                 <title>{`${formatChartDate(d.date)} — ${formatPrice(d.revenue)} تومان • ${toPersianDigits(d.orders)} سفارش`}</title>
               </rect>
               {j % 6 === 0 && (
@@ -152,7 +152,7 @@ const SalesChart: React.FC<{
   );
 };
 
-export const SellerAnalyticsTab: React.FC = () => {
+export const SellerAnalyticsTab: React.FC<{ onCatalog?: () => void }> = ({ onCatalog }) => {
   const { currentStore, formatPrice, toPersianDigits } = useStore();
   const [result, setResult] = useState<{ storeId: string; data: LiveSellerAnalytics | null }>();
   const sequence = useRef(0);
@@ -214,7 +214,7 @@ export const SellerAnalyticsTab: React.FC = () => {
   const productRows = data?.productRows ?? [];
   const topProducts = data?.topProducts ?? [];
   const daily = data?.daily ?? [];
-  const hasData = ((data?.orderCount ?? 0) > 0) || statusRows.length > 0 || productRows.length > 0;
+  const hasData = (data?.views ?? 0) > 0 || ((data?.orderCount ?? 0) > 0) || statusRows.length > 0 || productRows.length > 0;
 
   if (data && !hasData) {
     return (
@@ -232,6 +232,7 @@ export const SellerAnalyticsTab: React.FC = () => {
   return (
     <div className="space-y-4 pb-6 sm:space-y-5">
       {heading}
+      {!data.orderCount && !!data.views && <div className={panelClass}>فروشگاهت {toPersianDigits(data.views)} بازدید داشته و هنوز خریدی ثبت نشده است. موجودی و قیمت کالاها را بررسی کن. {onCatalog && <button type="button" className="min-h-11 px-3 font-bold text-brand-deep underline" onClick={onCatalog}>بررسی کالاها</button>}</div>}
       <dl className="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
         {cards.map((card) => (
           <div key={card.label} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">

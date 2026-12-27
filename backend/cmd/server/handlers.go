@@ -1742,6 +1742,15 @@ func handleStoreOverrides(w http.ResponseWriter, r *http.Request, ctx context.Co
 		return
 	}
 
+	// Explicit zero must fail on older servers instead of silently clearing.
+	explicitZero := req.Type == "product_zero" || req.Type == "niche_zero"
+	if explicitZero {
+		if req.Value != 0 || req.Mode != "percent" || req.TargetID == "" {
+			http.Error(w, "Invalid zero margin", http.StatusBadRequest)
+			return
+		}
+		req.Type = strings.TrimSuffix(req.Type, "_zero")
+	}
 	// Percent-only: product/niche sets must carry mode "percent" (empty
 	// means percent). Deletes (value <= 0) ignore mode. This covers the
 	// admin direct-setter path; the seller path is double-covered by
@@ -1774,7 +1783,7 @@ func handleStoreOverrides(w http.ResponseWriter, r *http.Request, ctx context.Co
 			}
 			return nil
 		}
-		return storeRepo.SaveOwnedPricing(ctx, claims.UserID, slug, kind, target, mode, value)
+		return storeRepo.SaveOwnedPricing(ctx, claims.UserID, slug, kind, target, mode, value, explicitZero)
 	}
 	writePricingErr := func(err error) {
 		if errors.Is(err, repository.ErrStoreForbidden) {

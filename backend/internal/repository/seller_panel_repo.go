@@ -380,7 +380,7 @@ func (r *StoreRepository) SaveStoreSettings(ctx context.Context, ownerID, slug s
 	return nil
 }
 
-func (r *StoreRepository) SaveOwnedPricing(ctx context.Context, ownerID, slug, kind, target, mode string, value float64) error {
+func (r *StoreRepository) SaveOwnedPricing(ctx context.Context, ownerID, slug, kind, target, mode string, value float64, explicitZero bool) error {
 	store, err := r.OwnedStore(ctx, ownerID, slug)
 	if err != nil {
 		return err
@@ -388,11 +388,11 @@ func (r *StoreRepository) SaveOwnedPricing(ctx context.Context, ownerID, slug, k
 	if store.IsMarginLockedByAdmin {
 		return ErrStoreForbidden
 	}
-	// A non-positive value deletes the override (the StoreContext
-	// convention: local delete + server save with value <= 0). Deletion
-	// stays lock-gated above. Store margin has no delete: non-positive
-	// store margins keep falling through to the range check below.
-	if value <= 0 {
+	// Preserve legacy zero-to-clear requests.
+	if value < 0 {
+		return ErrStoreInput
+	}
+	if value == 0 && !explicitZero {
 		switch kind {
 		case "product":
 			_, err := r.db.ExecContext(ctx, `DELETE FROM store_product_overrides WHERE store_id = $1 AND product_id = $2`, store.ID, target)

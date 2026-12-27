@@ -46,7 +46,7 @@ function SearchDetails({ title, terms, empty }: { title: string; terms: InsightT
   );
 }
 
-export function SellerSearchInsightTab() {
+export function SellerSearchInsightTab({ onShare }: { onShare?: () => void }) {
   const { currentStore, updateStoreActiveProducts } = useStore();
   const [data, setData] = useState<LiveSearchInsight>();
   const [error, setError] = useState('');
@@ -94,6 +94,7 @@ export function SellerSearchInsightTab() {
     <div className="space-y-4 pb-6">
       <SupplierSectionHeading title="جست‌وجوی مشتریان" description="ببین مشتری‌ها چه کالاهایی می‌خواهند و موارد مرتبط را به فروشگاه اضافه کن." icon={<Search />} help="عبارت‌هایی که مشتری‌ها در فروشگاهت جست‌وجو کرده‌اند اینجاست؛ اگر کالای مرتبطی نداری، از «افزودن محصول» اضافه‌اش کن." />
       <SupplierResourceState loading={!data && !error} error={error} retry={() => setAttempt(value => value + 1)} />
+      {data && !hasData && onShare && <button type="button" onClick={onShare} className="min-h-11 rounded-xl bg-brand px-4 text-sm font-bold text-white">معرفی فروشگاه به مشتری‌ها</button>}
       {data && (hasData ? <>
         <section aria-labelledby="seller-unmet-searches" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
           <h3 id="seller-unmet-searches" className="text-base font-extrabold text-slate-900">جست‌وجوهای بی‌نتیجه در فروشگاه</h3>

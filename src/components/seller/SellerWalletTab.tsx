@@ -104,7 +104,7 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
   }, [slug, storeId]));
   const breakdown = useWalletRead(readLive, useCallback(async signal => {
     const result = await storeApi.getWalletBreakdown(slug, { signal });
-    if (result?.storeId !== storeId) throw new Error('Invalid wallet breakdown');
+    if (result?.storeId !== storeId || !Number.isSafeInteger(result.pendingProfit)) throw new Error('Invalid wallet breakdown');
     return result;
   }, [slug, storeId]));
   const payoutHistory = useWalletRead(readLive, useCallback(async signal => {
@@ -150,8 +150,8 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
   const referralCommissionEarned = serverBalance?.referralCommissionEarned ?? 0;
 
   // Orders awaiting customer delivery confirmation or pending review
-  const pendingOrders = storeOrders.filter(order => !order.profitReleased && order.status !== 'cancelled' &&
-    (order.paymentStatus === 'paid' || order.paymentStatus == null));
+  const pendingOrders = storeOrders.filter(order => !order.profitReleased && !['cancelled', 'returned', 'refunded'].includes(order.status) &&
+    (order.paymentStatus === 'paid' || (mockMode && order.paymentStatus == null)));
   const pendingBalance = walletBreakdown?.pendingProfit ?? pendingOrders.reduce((sum, order) => sum + (order.dropshipperProfit || 0), 0);
 
   const pendingPayouts = mockMode

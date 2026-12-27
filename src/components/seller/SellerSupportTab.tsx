@@ -20,6 +20,7 @@ export function SellerSupportTab({ role = 'seller', storeId }: { role?: SupportR
     try {
       const page = await supportApi.list(role, next, controller.signal);
       if (controller.signal.aborted) return;
+      if (!Array.isArray(page?.tickets) || page.tickets.some(ticket => !ticket?.id)) throw new Error('پیام‌ها دریافت نشد. دوباره تلاش کن.');
       setTickets(current => next ? [...current, ...page.tickets] : page.tickets);
       setCursor(page.hasMore ? page.nextCursor : '');
     } catch (err: unknown) {

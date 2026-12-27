@@ -77,7 +77,7 @@ export function SellerStoreShare({ href, onRecorded }: { href: string; onRecorde
   const url = new URL(href, window.location.origin).href;
   // Two distinct actions: «کپی لینک» only copies, «اشتراک‌گذاری» opens
   // the share sheet (falling back to a copy, labelled as such, where
-  // the browser has no share sheet). Both record the roadmap tick.
+  // the browser has no share sheet). Only a completed share records the roadmap tick.
   const record = async (doneMessage: string) => {
     const recorded = currentStore?.slug ? await recordStoreLinkShared(currentStore.slug) : false;
     if (recorded) {
@@ -96,7 +96,7 @@ export function SellerStoreShare({ href, onRecorded }: { href: string; onRecorde
       setMessage('کپی لینک انجام نشد؛ نشانی را دستی بردار یا از بخش «لینک و کد QR» کپی کن.');
       return;
     }
-    await record('نشانی فروشگاه کپی شد؛ برای مشتری بفرستش.');
+    setMessage('نشانی فروشگاه کپی شد؛ برای مشتری بفرستش.');
   };
   const share = async () => {
     if (!navigator.share) {
@@ -106,7 +106,7 @@ export function SellerStoreShare({ href, onRecorded }: { href: string; onRecorde
         setMessage('اشتراک‌گذاری مستقیم در این مرورگر نیست و کپی هم انجام نشد؛ نشانی را دستی بردار.');
         return;
       }
-      await record('اشتراک‌گذاری مستقیم در این مرورگر نیست؛ نشانی فروشگاه کپی شد تا خودت بفرستی.');
+      setMessage('اشتراک‌گذاری مستقیم در این مرورگر نیست؛ نشانی فروشگاه کپی شد تا خودت بفرستی.');
       return;
     }
     try {

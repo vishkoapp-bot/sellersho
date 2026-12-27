@@ -16,7 +16,9 @@ func TestStoreLinkShareIsPerStoreAndDurable(t *testing.T) {
 		CREATE TABLE store_link_shares (
 			store_id varchar(50) PRIMARY KEY REFERENCES stores(id) ON DELETE CASCADE,
 			shared_at timestamptz NOT NULL DEFAULT now());
-		CREATE TABLE orders (id varchar(50) PRIMARY KEY, store_id varchar(50));`); err != nil {
+		CREATE TABLE store_addresses (slug text, store_id text);
+		CREATE TABLE store_view_daily (store_slug text, views int);
+		CREATE TABLE orders (id varchar(50) PRIMARY KEY, store_id varchar(50), payment_status text, status text);`); err != nil {
 		t.Fatal(err)
 	}
 	owner := uuid.NewString()
@@ -48,11 +50,11 @@ func TestStoreLinkShareIsPerStoreAndDurable(t *testing.T) {
 	if err != nil || signals.LinkShared {
 		t.Fatalf("sibling store must stay unticked: %+v, err %v", signals, err)
 	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO orders (id, store_id) VALUES ('order-1','store-b')`); err != nil {
+	if _, err := db.ExecContext(ctx, `INSERT INTO store_addresses VALUES ('old-b','store-b'); INSERT INTO store_view_daily VALUES ('old-b',1); INSERT INTO orders VALUES ('order-1','store-b','paid','delivered')`); err != nil {
 		t.Fatal(err)
 	}
 	signals, err = repo.StoreSetupSignals(ctx, owner, "shop-b")
-	if err != nil || !signals.HasOrders {
+	if err != nil || !signals.HasOrders || !signals.Visited || !signals.Paid {
 		t.Fatalf("ever-had-order signal = %+v, err %v", signals, err)
 	}
 	if err := repo.RecordStoreLinkShare(ctx, uuid.NewString(), "shop-a"); !errors.Is(err, ErrStoreNotOwned) {

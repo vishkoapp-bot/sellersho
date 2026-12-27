@@ -201,7 +201,8 @@ export const SellerAdsWidgetTab: React.FC = () => {
       <SupplierSectionHeading title="تبلیغات فروشگاه" description="پیشنهاد ویژه برای فروشگاه بساز، بنر کالا دریافت کن و کلیک‌ها را ببین." icon={<Megaphone />} help="پیشنهاد ویژه برای فروشگاه خودت می‌سازی و کلیک‌ها را می‌بینی. تبلیغ فقط داخل فروشگاه تو نمایش داده می‌شود." />
 
       {/* 3. Section 4.3: Three Distinct Widgets */}
-      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+      <nav aria-label="بخش‌های تبلیغات" className="flex flex-wrap gap-2">{[["seller-deal", "پیشنهاد ویژه"], ["seller-banners", "بنر آماده"], ["seller-campaigns", "برنامه‌ها و آمار"]].map(([id, label]) => <button type="button" key={id} className="min-h-11 rounded-xl bg-brand-soft px-3 text-sm font-bold text-brand-deep" onClick={() => { const el = document.getElementById(id); if (el instanceof HTMLDetailsElement) el.open = true; el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: "start" }); }}>{label}</button>)}</nav>
+      <section id="seller-deal" tabIndex={-1} className="scroll-mt-24 space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <h3 className="flex items-center gap-1 text-base font-extrabold text-slate-900">
           شگفت‌انگیز اختصاصی فروشگاه من
           <HelpExplainer title="پیشنهاد ویژهٔ فروشگاه" text="زمان پیشنهاد از لحظهٔ ذخیره شروع می‌شود و ذخیرهٔ دوباره زمان را از نو آغاز می‌کند. برای هر کالای انتخاب‌شده می‌توانی درصدی از سود خودت را به‌عنوان تخفیف بگذاری؛ تخفیف فقط در بازهٔ همین پیشنهاد اعمال می‌شود و از سود همان کالا بیشتر نمی‌شود. فقط کالاهای فعال فروشگاهت در این بخش قرار می‌گیرند." />
@@ -229,11 +230,11 @@ export const SellerAdsWidgetTab: React.FC = () => {
         {currentStore.sellerDealsWidgetConfig && <div className="rounded-xl bg-emerald-50 p-3 text-xs leading-6 text-emerald-900"><strong>تنظیمات ذخیره‌شده: {currentStore.sellerDealsWidgetConfig.title}</strong><p>{toPersianDigits(currentStore.sellerDealsWidgetConfig.productIds.length)} کالا · پایان: {Number.isNaN(Date.parse(currentStore.sellerDealsWidgetConfig.endsAt)) ? 'ذخیره مجدد زمان لازم است' : new Date(currentStore.sellerDealsWidgetConfig.endsAt).toLocaleString('fa-IR')}</p></div>}
         <button type="button" disabled={saving || loadingProducts || incompleteProducts} onClick={handleSaveSellerDeals} className="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">{saving ? 'در حال ذخیره…' : 'ذخیره پیشنهاد ویژه'}</button>
       </section>
-      <SellerAdLibrary />
-      <section className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+      <SellerAdLibrary activeBannerCampaignId={campaigns.find(c => c.type === "banner" && c.status === "active")?.id} />
+      <section id="seller-campaigns" tabIndex={-1} className="scroll-mt-24 space-y-2 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
         <div className="flex items-center justify-between"><h3 className="text-xs font-bold text-slate-800">برنامه‌های تبلیغاتی تو</h3><span className="text-[10px] text-slate-400">{campaignLoading ? 'در حال دریافت...' : `${toPersianDigits(campaigns.length)} برنامه`}</span></div>
         {campaignError && <p className="text-xs text-rose-600">{campaignError}</p>}
-        {!campaignLoading && campaigns.length === 0 && <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500 leading-6">هنوز برنامه تبلیغاتی نساخته‌ای. برنامه (کمپین) یعنی یک تبلیغ زمان‌دار؛ مثلاً بنری که مدتی نشان داده می‌شود. از کادر پایین اسمش را بنویس و «ساختن» را بزن.</p>}
+        {!campaignLoading && !campaignError && campaigns.length === 0 && <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500 leading-6">هنوز برنامه تبلیغاتی نساخته‌ای. برنامه (کمپین) یعنی یک تبلیغ زمان‌دار؛ مثلاً بنری که مدتی نشان داده می‌شود. از کادر پایین اسمش را بنویس و «ساختن» را بزن.</p>}
         {campaigns.map((campaign) => {
           const kind = { banner: 'بنر', link: 'لینک', widget: 'پیشنهاد ویژه' }[campaign.type];
           const expired = campaign.type === 'widget' && widgetEndsAt <= Date.now();
@@ -249,7 +250,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
             }}>{nextStatus === 'paused' ? 'متوقف کن' : 'دوباره فعال کن'}</button>}
           </div>;
         })}
-        <div className="grid gap-2 border-t border-slate-100 pt-2 sm:grid-cols-[1fr_auto_auto]"><label><input aria-label="نام برنامه تبلیغاتی" value={newCampaignName} onChange={(event) => setNewCampaignName(event.target.value)} placeholder="اسم برنامه، مثلاً: بنر اینستاگرام" className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs" /><ContentCounter value={newCampaignName} limit={limits.bannerTitle} /></label><select value={newCampaignType} onChange={(event) => setNewCampaignType(event.target.value as 'banner'|'link')} className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs"><option value="banner">بنر</option><option value="link">لینک</option></select><button type="button" disabled={creatingCampaign} onClick={createCampaign} className="rounded-xl bg-brand-deep px-3 py-2 text-xs font-bold text-white disabled:opacity-50">ساختن</button></div>
+        <div className="grid gap-2 border-t border-slate-100 pt-2 sm:grid-cols-[1fr_auto_auto]"><label><input aria-label="نام برنامه تبلیغاتی" value={newCampaignName} onChange={(event) => setNewCampaignName(event.target.value)} placeholder="اسم برنامه، مثلاً: بنر اینستاگرام" className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs" /><ContentCounter value={newCampaignName} limit={limits.bannerTitle} /></label><select aria-label="نوع برنامه تبلیغاتی" value={newCampaignType} onChange={(event) => setNewCampaignType(event.target.value as 'banner'|'link')} className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs"><option value="banner">بنر</option><option value="link">لینک</option></select><button type="button" disabled={creatingCampaign} onClick={createCampaign} className="rounded-xl bg-brand-deep px-3 py-2 text-xs font-bold text-white disabled:opacity-50">ساختن</button></div>
       </section>
       <div className="space-y-3">
         {/* Widget A: شگفت‌انگیز سراسری (Central Amazing Deals) */}
@@ -264,7 +265,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
             </div>
             <input
               type="checkbox"
-              checked={isCentralDealsActive}
+              aria-label="پیشنهادهای ویژه همه فروشگاه‌ها" checked={isCentralDealsActive}
               onChange={() => toggleWidget('dealsSlider')}
               className="w-4 h-4 accent-brand-deep cursor-pointer"
             />

@@ -61,7 +61,7 @@ storeApi.getWalletBreakdown = async slug => {
 };
 storeApi.getOwnedStores = async () => [];
 storeApi.getStoreBySlug = async () => undefined;
-storeApi.getStoreOrders = async () => [{ storeId: 'a', status: 'processing', dropshipperProfit: 900 }] as Awaited<ReturnType<typeof storeApi.getStoreOrders>>;
+storeApi.getStoreOrders = async () => [{ storeId: 'a', status: 'processing', paymentStatus: 'paid', dropshipperProfit: 900 }] as Awaited<ReturnType<typeof storeApi.getStoreOrders>>;
 
 import { plans } from '../membership';
 let active = params.has('expiredGold') ? plans[3] : plans[0];

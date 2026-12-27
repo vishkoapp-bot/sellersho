@@ -180,19 +180,19 @@ export const SellerReferralTab: React.FC = () => {
 
       <div className="grid grid-cols-3 gap-2 text-center text-xs">
         <div className="bg-white p-2.5 rounded-xl border border-slate-200">
-          <span className="text-[10px] text-slate-400 block">هدیه آماده برداشت</span>
+          <span className="text-xs text-slate-400 block">هدیه آماده برداشت</span>
           <span className="font-extrabold text-emerald-600 font-mono text-[12px]">{totalReleasedBonus === null ? 'نامشخص' : `+${formatPrice(totalReleasedBonus)} ت`}</span>
-          <span className="text-[9px] text-emerald-600 block mt-0.5">{totalReleasedBonus === null ? 'از سامانه نیامده است' : totalReleasedBonus > 0 ? 'می‌توانی برداشتش کنی' : 'هنوز هدیه‌ای آماده نیست'}</span>
+          <span className="text-xs text-emerald-600 block mt-0.5">{totalReleasedBonus === null ? 'از سامانه نیامده است' : totalReleasedBonus > 0 ? 'می‌توانی برداشتش کنی' : 'هنوز هدیه‌ای آماده نیست'}</span>
         </div>
         <div className="bg-white p-2.5 rounded-xl border border-slate-200">
-          <span className="text-[10px] text-slate-400 block">هدیه در انتظار</span>
+          <span className="text-xs text-slate-400 block">هدیه در انتظار</span>
           <span className="font-extrabold text-amber-600 font-mono text-[12px]">{totalLockedBonus === null ? 'نامشخص' : `${formatPrice(totalLockedBonus)} ت`}</span>
-          <span className="text-[9px] text-amber-600 block mt-0.5">{totalLockedBonus === null ? 'از سامانه نیامده است' : totalLockedBonus > 0 ? 'هنوز آزاد نشده است' : 'هنوز هدیه‌ای در انتظار نیست'}</span>
+          <span className="text-xs text-amber-600 block mt-0.5">{totalLockedBonus === null ? 'از سامانه نیامده است' : totalLockedBonus > 0 ? 'هنوز آزاد نشده است' : 'هنوز هدیه‌ای در انتظار نیست'}</span>
         </div>
         <div className="bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
-          <span className="text-[10px] text-emerald-700 block font-bold">پاداش از فروش همکارها</span>
+          <span className="text-xs text-emerald-700 block font-bold">پاداش از فروش همکارها</span>
           <span className="font-extrabold text-emerald-800 font-mono text-[12px]">{totalEarnedCommission === null ? 'نامشخص' : `+${formatPrice(totalEarnedCommission)} ت`}</span>
-          <span className="text-[9px] text-emerald-600 block mt-0.5">پاداش معرفی از فروش همکارها</span>
+          <span className="text-xs text-emerald-600 block mt-0.5">پاداش معرفی از فروش همکارها</span>
         </div>
       </div>
 
@@ -200,9 +200,9 @@ export const SellerReferralTab: React.FC = () => {
         <div className="flex items-center justify-between border-b border-slate-100 pb-2">
           <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
             <Users className="w-4 h-4 text-brand-deep"  strokeWidth={1.5}/>
-            <span>فروشگاه‌هایی که با دعوت تو ساخته شده‌اند ({toPersianDigits(displayStores.length)} فروشگاه)</span>
+            <span>فروشگاه‌هایی که با دعوت تو ساخته شده‌اند {referralsState === 'ready' && <>({toPersianDigits(displayStores.length)} فروشگاه)</>}</span>
           </h3>
-          <span className="text-[10px] text-slate-400 font-medium">وضعیت پاداش هر فروشگاه از سامانه می‌آید</span>
+          <span className="text-xs text-slate-400 font-medium">وضعیت پاداش هر فروشگاه از سامانه می‌آید</span>
         </div>
         <div className="space-y-2">
           {referralsState === 'loading' && (
@@ -228,29 +228,29 @@ export const SellerReferralTab: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-slate-800">{st.name}</span>
                     {st.isActivated ? (
-                      <span className="inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full border border-emerald-200">
+                      <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full border border-emerald-200">
                         <CheckCircle2 className="w-3 h-3 text-emerald-600"  strokeWidth={1.5}/>
                         <span>شروع به فروش کرده</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 bg-amber-100 text-amber-800 rounded-full border border-amber-200">
+                      <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 bg-amber-100 text-amber-800 rounded-full border border-amber-200">
                         <Lock className="w-3 h-3 text-amber-600"  strokeWidth={1.5}/>
                         <span>هنوز فروشی نداشته</span>
                       </span>
                     )}
                   </div>
-                  <span className="text-[10px] text-slate-500 block">
+                  <span className="text-xs text-slate-500 block">
                     مدیر: {st.ownerName} • فروش کل: {formatPrice(st.totalSales)} ت
                   </span>
                 </div>
                 <div className="text-left shrink-0 space-y-0.5">
-                  <span className="text-[10px] text-slate-400 block">هدیه این فروشگاه:</span>
+                  <span className="text-xs text-slate-400 block">هدیه این فروشگاه:</span>
                   {st.bonusStatus === 'none' ? (
-                    <span className="inline-block text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-xl text-[10px]">
+                    <span className="inline-block text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-xl text-xs">
                       برای این فروشگاه پاداشی ثبت نشده است
                     </span>
                   ) : st.bonusStatus !== 'released' && st.bonusStatus !== 'locked' ? (
-                    <span className="inline-block text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-xl text-[10px]">
+                    <span className="inline-block text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-xl text-xs">
                       وضعیت پاداش نامشخص است
                     </span>
                   ) : isReleased ? (
@@ -263,7 +263,7 @@ export const SellerReferralTab: React.FC = () => {
                     </span>
                   )}
                   {st.earnedCommission ? (
-                    <span className="text-[9px] text-emerald-600 block">
+                    <span className="text-xs text-emerald-600 block">
                       +{formatPrice(st.earnedCommission)} ت پاداش از فروش‌هایش
                     </span>
                   ) : null}

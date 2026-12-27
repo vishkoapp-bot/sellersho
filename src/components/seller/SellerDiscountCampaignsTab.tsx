@@ -1,3 +1,4 @@
+import { SellerCalendar } from './SellerCalendar';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { storeApi, DiscountCampaign } from '../../services/storeApi';
@@ -398,14 +399,14 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Campaign Name */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
+            <label htmlFor="seller-campaign-name" className="block text-[11px] font-bold text-slate-700 mb-1.5">
               نام جشنواره / کمپین <span className="text-rose-500">*</span>
             </label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="مثلاً: جشنواره شگفت‌انگیز پاییزه، فروش ویژه آخر هفته..."
+              id="seller-campaign-name" aria-label="نام جشنواره" placeholder="مثلاً: جشنواره شگفت‌انگیز پاییزه، فروش ویژه آخر هفته..."
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-800 focus:bg-white focus:border-brand-deep focus:outline-none transition"
             />
           </div>
@@ -413,34 +414,36 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
           {/* Time Window */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
+              <label htmlFor="seller-campaign-start" className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
                 <span>تاریخ و ساعت شروع</span>
               </label>
               <input
                 type="datetime-local" lang="fa-IR"
-                value={range.startsAt}
+                id="seller-campaign-start" aria-label="تاریخ و ساعت شروع" value={range.startsAt}
                 onChange={(e) => setRange((prev) => ({ ...prev, startsAt: e.target.value }))}
                 className="min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:bg-white focus:outline-none"
               />
-              {range.startsAt && <p className="mt-1 text-[11px] text-slate-600">شروع: {new Date(range.startsAt).toLocaleString('fa-IR')}</p>}
+              <SellerCalendar label="شروع" value={range.startsAt} onChange={value => setRange(prev => ({ ...prev, startsAt: value }))} />
+            {range.startsAt && <p className="mt-1 text-[11px] text-slate-600">شروع: {new Date(range.startsAt).toLocaleString('fa-IR')}</p>}
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
+              <label htmlFor="seller-campaign-end" className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
                 <span>تاریخ و ساعت پایان</span>
               </label>
               <input
                 type="datetime-local" lang="fa-IR"
-                value={range.endsAt}
+                id="seller-campaign-end" aria-label="تاریخ و ساعت پایان" value={range.endsAt}
                 onChange={(e) => setRange((prev) => ({ ...prev, endsAt: e.target.value }))}
                 className="min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:bg-white focus:outline-none"
               />
-              {range.endsAt && <p className="mt-1 text-[11px] text-slate-600">پایان: {new Date(range.endsAt).toLocaleString('fa-IR')}</p>}
+              <SellerCalendar label="پایان" value={range.endsAt} onChange={value => setRange(prev => ({ ...prev, endsAt: value }))} />
+            {range.endsAt && <p className="mt-1 text-[11px] text-slate-600">پایان: {new Date(range.endsAt).toLocaleString('fa-IR')}</p>}
             </div>
           </div>
 
-          {/* Scope Selection */}
+          <p className="text-xs text-slate-600">زمان دستگاه ({Intl.DateTimeFormat().resolvedOptions().timeZone}) · معادل شمسی زیر هر تاریخ آمده است.</p>
           <div>
             <label className="block text-[11px] font-bold text-slate-700 mb-2">نوع تخفیف و هدف‌گذاری</label>
             <div className="grid grid-cols-3 gap-2">
@@ -484,13 +487,13 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
           {/* Whole Store Scope Inputs */}
           {campaignTargetMode === 'store' && (
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-              <label className="block text-[11px] font-bold text-slate-700">درصد تخفیف کل محصولات فروشگاه (%)</label>
+              <label htmlFor="seller-campaign-all" className="block text-[11px] font-bold text-slate-700">درصد تخفیف کل محصولات فروشگاه (%)</label>
               <div className="flex items-center gap-2 max-w-xs">
                 <input
                   type="number"
                   min="1"
                   max="90"
-                  value={storeDiscountValue}
+                  id="seller-campaign-all" aria-label="درصد تخفیف فروشگاه" value={storeDiscountValue}
                   onChange={(e) => setStoreDiscountValue(e.target.value)}
                   className="w-24 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-center font-bold"
                 />
@@ -505,9 +508,9 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">انتخاب موضوع</label>
+                  <label htmlFor="seller-campaign-topic" className="block text-[11px] font-bold text-slate-700 mb-1">انتخاب موضوع</label>
                   <select
-                    value={selectedNicheId}
+                    id="seller-campaign-topic" aria-label="موضوع تخفیف" value={selectedNicheId}
                     onChange={(e) => setSelectedNicheId(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
                   >
@@ -518,13 +521,13 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">درصد تخفیف این موضوع (%)</label>
+                  <label htmlFor="seller-campaign-topic-percent" className="block text-[11px] font-bold text-slate-700 mb-1">درصد تخفیف این موضوع (%)</label>
                   <div className="flex items-center gap-2">
                     <input
                       type="number"
                       min="1"
                       max="90"
-                      value={nicheDiscountValue}
+                      id="seller-campaign-topic-percent" aria-label="درصد تخفیف موضوع" value={nicheDiscountValue}
                       onChange={(e) => setNicheDiscountValue(e.target.value)}
                       className="w-24 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-center font-bold"
                     />
@@ -591,7 +594,7 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
                         <div className="flex items-center gap-3 min-w-0">
                           <input
                             type="checkbox"
-                            checked={isSelected}
+                            aria-label={"انتخاب " + product.title} checked={isSelected}
                             onChange={() => toggleProductSelection(product)}
                             className="h-4 w-4 rounded border-slate-300 text-brand-deep focus:ring-brand cursor-pointer"
                           />
@@ -626,7 +629,7 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
                                   type="number"
                                   min="1"
                                   max="90"
-                                  value={config.discountPercent}
+                                  aria-label={"تخفیف " + product.title} value={config.discountPercent}
                                   onChange={(e) => setProductBaseDiscount(product.id, Number(e.target.value))}
                                   className="w-12 text-center text-xs font-extrabold text-brand-deep bg-white rounded border border-slate-200 py-0.5"
                                 />
@@ -657,7 +660,7 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
                                 type="number"
                                 min="1"
                                 max="90"
-                                defaultValue={10}
+                                aria-label={"تخفیف تمام مدل‌های " + product.title} defaultValue={10}
                                 id={`quick-${product.id}`}
                                 className="w-12 text-center text-xs font-bold bg-white rounded border border-slate-300 py-0.5"
                               />
@@ -691,7 +694,7 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
                                       type="number"
                                       min="1"
                                       max="90"
-                                      value={val}
+                                      aria-label={"تخفیف مدل " + v.id} value={val}
                                       onChange={(e) => setVariantDiscount(product.id, v.id, Number(e.target.value))}
                                       className="w-12 text-center text-xs font-extrabold text-brand-deep bg-slate-50 border border-slate-200 rounded py-1"
                                     />

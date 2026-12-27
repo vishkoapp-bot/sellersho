@@ -13,6 +13,7 @@ import { ErrorBoundary } from '../ErrorBoundary';
 import { PanelWorkspace } from '../common/PanelWorkspace';
 import { hasPreviousPanelLocation, pushPanelLocation } from '../../utils/panelHistory';
 import { RoleNotificationDrawer } from '../common/RoleNotificationDrawer';
+import { reviewApi } from '../../services/reviewApi';
 import { ReviewModeration } from '../reviews/ReviewModeration';
 import { SellerAdsWidgetTab } from './SellerAdsWidgetTab';
 import { SellerAnalyticsTab } from './SellerAnalyticsTab';
@@ -101,7 +102,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
   }, [sellerSession?.token]);
 
   useEffect(() => {
-    if (isMockMode() || !currentStore.slug) return;
+    if (isMockMode() || !currentStore.slug || sellerDashboardTab === 'overview' || sellerDashboardTab === 'goals') return;
     const controller = new AbortController();
     const slug = currentStore.slug;
     getSellerWorkCounts(slug, controller.signal)
@@ -123,6 +124,24 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
 
   const activeTab = isSellerDashboardTab(sellerDashboardTab) ? sellerDashboardTab : 'overview';
   const params = new URLSearchParams(sectionSearch);
+  const reviewing = activeTab === 'reviews';
+  const [pendingReviews, setPendingReviews] = useState<{ storeId: string; label: string }>();
+  useEffect(() => {
+    const storeId = currentStore.id;
+    if (reviewing || isMockMode() || !storeId) return;
+    const controller = new AbortController();
+    reviewApi.queue({ role: 'seller', storeId }, 'pending', 0, 20, controller.signal).then(result => {
+      if (!controller.signal.aborted && Array.isArray(result.reviews)) {
+        setPendingReviews({ storeId, label: result.reviews.length ? result.reviews.length.toLocaleString('fa-IR') + (result.hasMore ? '+' : '') : '' });
+      }
+    }).catch(() => { if (!controller.signal.aborted) setPendingReviews(undefined); });
+    return () => controller.abort();
+  }, [currentStore.id, reviewing]);
+  const reviewLabel = pendingReviews?.storeId === currentStore.id ? pendingReviews.label : '';
+  const navigation = !reviewLabel ? sellerNavigation : sellerNavigation.map(group => ({
+    ...group, items: group.items.map(item => item.id === 'reviews'
+      ? { ...item, label: item.label + ' (' + reviewLabel + ' در انتظار)' } : item),
+  }));
   const workFilter = readSellerWork(activeTab, params.get('work'));
   const addFlow = activeTab === 'catalog' && !workFilter && params.get('flow') === 'add';
   const activeTitle = addFlow ? 'افزودن محصول' : sectionTitle(activeTab, workFilter);
@@ -226,7 +245,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
       guardBypassRef.current = false;
     }
   };
-  const doNavigate = (tab: string, work?: SellerWorkFilter, options?: { replace?: boolean; keepPosition?: boolean; store?: Store; flow?: 'add' }) => {
+  const doNavigate = (tab: string, work?: SellerWorkFilter, options?: { orderNumber?: string; replace?: boolean; keepPosition?: boolean; store?: Store; flow?: 'add' }) => {
     if (!isSellerDashboardTab(tab)) return;
     if (tab === activeTab && work === workFilter && !unavailableShop && !options?.store
       && Boolean(options?.flow) === addFlow) return;
@@ -235,6 +254,11 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
       ? `${baseHref}${baseHref.includes('?') ? '&' : '?'}flow=${options.flow}` : baseHref;
     if (href === window.location.pathname + window.location.search + window.location.hash) return;
     const state = { ...window.history.state, activeView: 'seller_dashboard', sellerTab: tab };
+    if (tab === 'orders' && options?.orderNumber) {
+      state.sellerOrderQuery = { shop: currentStore.id, term: options.orderNumber.toLowerCase() };
+    } else if (tab === 'orders' && work === 'follow-up' && activeTab !== 'orders') {
+      delete state.sellerOrderQuery;
+    }
     if (options?.replace) window.history.replaceState(state, '', href);
     else pushPanelLocation('seller', href, state);
     setSellerDashboardTab(tab);
@@ -366,7 +390,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
   return (
     <>
       <PanelWorkspace id="seller" label="فروشنده" name={unavailableShop ? 'پنل دراپ‌شیپر' : currentStore.name || 'پنل دراپ‌شیپر'}
-        title={activeTitle} current={activeTab} home="overview" groups={unavailableShop ? [] : sellerNavigation} href={sectionHref} onNavigate={navigate}
+        title={activeTitle} current={activeTab} home="overview" groups={unavailableShop ? [] : navigation} href={sectionHref} onNavigate={navigate}
         onBackToSite={() => guardLeave(onBackToCustomerSite)} onLogout={logout} leaveGuard={guardLeave} onOpenNotifications={() => setNotificationsOpen(true)}
         unreadCount={unreadCount} formatCount={toPersianDigits} mainRef={mainRef} sidebarActions={shopLink}
         headerActions={storePicker} mobileContext={storePicker} backDescription={backDescription}
@@ -397,7 +421,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
         </section> : !switchingShop && <ErrorBoundary key={`${currentStore.id}:${activeTab}`} title={activeTitle} onReset={() => navigate('overview')}>
           {account.profile && activeTab !== 'subscription' && <ProfileExpiry profile={account.profile} onRenew={() => navigate('subscription')} />}
           {activeTab === 'overview' && <>
-            <SellerOverviewTab onNavigateTab={navigate} sectionHref={sectionHref} storefrontHref={storefrontHref} />
+            <SellerOverviewTab key={currentStore.id} onWork={setOrderFollowUp} onNavigateTab={navigate} sectionHref={sectionHref} storefrontHref={storefrontHref} />
             <details ref={storeManagement} className="group mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-1 sm:px-5">
               <summary className="flex min-h-11 scroll-mt-24 cursor-pointer list-none items-center gap-2 rounded-xl text-sm font-bold text-slate-900 focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
                 <StoreIcon aria-hidden="true" className="size-4 shrink-0 text-brand-deep" />
@@ -414,7 +438,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
               </div>
             </details>
           </>}
-          {activeTab === 'goals' && <SellerGoalsTab onNavigateTab={navigate} sectionHref={sectionHref} />}
+          {activeTab === 'goals' && <SellerGoalsTab key={currentStore.id} onWork={setOrderFollowUp} onNavigateTab={navigate} sectionHref={sectionHref} />}
           {activeTab === 'store-setup' && <SellerStoreSetupTab onSubscription={() => navigate('subscription')} />}
           {addFlow && <SellerAddProductFlow key={currentStore.id} storefrontHref={storefrontHref}
             onDirtyChange={dirty => { flowDirtyRef.current = dirty; setFlowDirty(dirty); }}
@@ -424,23 +448,23 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
             onExitAttention={() => navigate('catalog', undefined, { replace: true })}
             onShowAttention={() => navigate('catalog', 'attention')}
             onOpenPricing={() => navigate('pricing')} onAddFlow={() => navigate('catalog', undefined, { flow: 'add' })} storefrontHref={storefrontHref} />}
-          {activeTab === 'pricing' && <SellerPricingTab onOpenCatalog={() => navigate('catalog')} />}
-          {activeTab === 'orders' && <SellerOrdersTab followUpOnly={workFilter === 'follow-up'}
+          {activeTab === 'pricing' && <SellerPricingTab key={currentStore.id} onOpenCatalog={() => navigate('catalog')} />}
+          {activeTab === 'orders' && <SellerOrdersTab key={currentStore.id} followUpOnly={workFilter === 'follow-up'}
             onFollowUpChange={enabled => navigate('orders', enabled ? 'follow-up' : undefined, { replace: true, keepPosition: true })}
             onNavigateTab={navigate} storefrontHref={storefrontHref} />}
-          {activeTab === 'returns' && <SellerReturnsTab />}
-          {activeTab === 'reviews' && <ReviewModeration role="seller" storeId={currentStore.id} />}
+          {activeTab === 'returns' && <SellerReturnsTab key={currentStore.id} onOrder={orderNumber => doNavigate('orders', undefined, { orderNumber })} onWallet={() => navigate('wallet')} />}
+          {activeTab === 'reviews' && <ReviewModeration role="seller" storeId={currentStore.id} onPending={setPendingReviews} />}
           {activeTab === 'links' && <SellerLinksTab />}
           {activeTab === 'wallet' && <SellerWalletTab onSubscription={() => navigate('subscription')} />}
           {activeTab === 'referral' && <SellerReferralTab />}
           {activeTab === 'subscription' && <SellerSubscriptionTab onManageStores={showStores} />}
-          {activeTab === 'ads' && <SellerAdsWidgetTab />}
+          {activeTab === 'ads' && <SellerAdsWidgetTab key={currentStore.id} />}
           {activeTab === 'support' && <SellerSupportTab storeId={currentStore.id} />}
           {activeTab === 'template' && <SellerTemplateTab key={currentStore.id} />}
-          {activeTab === 'analytics' && <SellerAnalyticsTab />}
-          {activeTab === 'search-insight' && <SellerSearchInsightTab />}
+          {activeTab === 'analytics' && <SellerAnalyticsTab onCatalog={() => navigate("catalog")} />}
+          {activeTab === 'search-insight' && <SellerSearchInsightTab onShare={() => navigate("links")} />}
           {activeTab === 'discount-campaigns' && <SellerDiscountCampaignsTab key={currentStore.id} onOpenCatalog={() => navigate('catalog')} />}
-          {activeTab === 'discount-codes' && <SellerDiscountTab />}
+          {activeTab === 'discount-codes' && <SellerDiscountTab key={currentStore.id} />}
         </ErrorBoundary>}
       </PanelWorkspace>
       {pendingLeave && (

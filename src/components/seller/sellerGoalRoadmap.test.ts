@@ -2,6 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sellerGoals, sellerRoadmap, suggestedNextStep, type SellerGoalSignals } from './sellerGoalRoadmap';
 
+test('an established shop with an empty showcase keeps urgent orders first', () => {
+  const signals = { hasStore: true, hasOrders: true, selectedCount: 0, publishedCount: 0, orderFollowUp: 2 };
+  assert.equal(sellerRoadmap(signals).complete, true);
+  assert.equal(suggestedNextStep(signals), 'orders-follow-up');
+  assert.deepEqual(sellerGoals(signals).filter(g => g.state === 'next').map(g => g.id), ['orders']);
+});
+
 const base: SellerGoalSignals = { hasStore: true, selectedCount: 0 };
 
 test('newcomer with only a store: step 1 done, adding a product is next', () => {

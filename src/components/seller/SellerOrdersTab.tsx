@@ -106,8 +106,14 @@ const orderStatusLabel = (status: string, paymentStatus?: string) => status === 
 
 export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab, storefrontHref, followUpOnly = false, onFollowUpChange }) => {
   const { orders, currentStore, formatPrice, toPersianDigits } = useStore();
-  const [searchTerm, setSearchTerm] = useState('');
-  const [search, setSearch] = useState('');
+  const saved = window.history.state?.sellerOrderQuery;
+  const initialQuery = saved?.shop === currentStore.id && typeof saved?.term === 'string' ? saved.term : '';
+  const [searchTerm, setSearchTerm] = useState(initialQuery);
+  const [search, setSearch] = useState(initialQuery);
+  const applySearch = (term: string) => {
+    window.history.replaceState({ ...window.history.state, sellerOrderQuery: { shop: currentStore.id, term } }, '');
+    setSearch(term);
+  };
   const [selectedOrder, setSelectedOrder] = useState<ReturnType<typeof normalizeOrder> | null>(null);
   const lastOrder = useRef<typeof selectedOrder>(null);
   const closingDetails = useRef(false);
@@ -153,7 +159,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
   }, [currentStore?.slug, currentStore?.id, currentStore?.ownerType, mockOrders, followUpOnly, search]);
   const { items, loading, pending, error, retry, loadMore } = useCursorList(fetchPage, 'دریافت سفارش‌های فروشگاه انجام نشد.');
   const filteredOrders = items.map(normalizeOrder);
-  const clearSearch = () => { setSearch(''); setSearchTerm(''); };
+  const clearSearch = () => { applySearch(''); setSearchTerm(''); };
 
   const getStatusBadge = (status: string, paymentStatus?: string, disputeReason?: string) => {
     const label = orderStatusLabel(status, paymentStatus);
@@ -216,7 +222,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
       <div className="panel-surface space-y-3 p-3 sm:p-4">
         <form role="search" className="flex items-center gap-2" onSubmit={event => {
           event.preventDefault();
-          setSearch(toLatinDigits(normalizeGeoName(searchTerm)).toLowerCase());
+          applySearch(toLatinDigits(normalizeGeoName(searchTerm)).toLowerCase());
         }}>
           <div className="relative min-w-0 flex-1">
             <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 size-4 text-[var(--ui-muted)]" strokeWidth={1.75} />
@@ -273,6 +279,10 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
                 </div>
               </div>
 
+              {order.paymentStatus === "paid" && ["delivery_disputed", "delivered_unconfirmed"].includes(order.status) && <p className="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
+                {order.status === "delivery_disputed" ? "تحویل مورد اختلاف است. جزئیات را بررسی کن و شماره سفارش را برای پشتیبانی بفرست." : "در انتظار تأیید مشتری است. وضعیت تحویل را از جزئیات سفارش بررسی کن."}
+                {order.createdAt && Number.isFinite(Date.parse(order.createdAt)) && <> · {toPersianDigits(Math.max(0, Math.floor((Date.now() - Date.parse(order.createdAt)) / 86400000)))} روز از ثبت سفارش</>}
+              </p>}
               <dl className="grid grid-cols-2 gap-3 rounded-xl border border-brand-border bg-brand-bg p-3 text-sm">
                 <div className="min-w-0">
                   <dt className="text-xs text-slate-600">مبلغ سفارش</dt>

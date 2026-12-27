@@ -772,7 +772,7 @@ export const SellerTemplateTab: React.FC = () => {
                 <input
                   id="seller-template-accent"
                   type="color"
-                  value={/^#[0-9a-fA-F]{6}$/.test(effectiveAccent) ? effectiveAccent : '#5d44f8'}
+                  value={/^#[0-9a-fA-F]{6}$/.test(effectiveAccent) ? effectiveAccent : '#164638'}
                   onChange={(e) => handleAccentChange(e.target.value)}
                   className="h-8 w-12 rounded-xl border border-slate-200 bg-white p-1"
                 />
@@ -800,20 +800,27 @@ export const SellerTemplateTab: React.FC = () => {
               {sections.length === 0 && (
                 <p className="rounded-xl border border-dashed p-5 text-xs leading-6 text-slate-500">بخشی برای این قالب تعریف نشده است.</p>
               )}
+              <label className="grid gap-1 px-2 py-3 text-sm font-bold">رفتن به بخش
+                <select className="w-full rounded-xl border border-brand-border bg-white px-3" value="" onChange={event => {
+                  const target = document.getElementById("seller-template-section-" + event.target.value);
+                  target?.focus({ preventScroll: true });
+                  target?.scrollIntoView({ block: "start" });
+                }}><option value="" disabled>انتخاب بخش فروشگاه</option>{sections.map(sec => <option key={sectionKey(sec)} value={canonicalSectionKey(sectionKey(sec))}>{sec.label}</option>)}</select>
+              </label>
               {sections.map((sec, idx) => {
                 const key = canonicalSectionKey(sectionKey(sec));
                 const expanded = !!expandedKeys[key];
                 const enabled = sec.enabled !== false;
                 return (
-                  <div id={'seller-template-section-' + key} key={`${key}-${idx}`} className={`overflow-hidden rounded-2xl border ${enabled ? 'border-slate-200' : 'border-slate-200 bg-slate-50/60'}`}>
+                  <div tabIndex={-1} style={{ scrollMarginTop: 96 }} id={'seller-template-section-' + key} key={`${key}-${idx}`} className={`overflow-hidden rounded-2xl border ${enabled ? 'border-slate-200' : 'border-slate-200 bg-slate-50/60'}`}>
                     <div className="flex items-center gap-2 p-3">
                       {sec.orderable !== false && <div className="flex flex-col gap-0.5">
                         <button
                           type="button"
                           onClick={() => moveSection(idx, -1)}
                           disabled={idx === 0 || sections[idx - 1].orderable === false}
-                          aria-label="انتقال به بالا"
-                          className="rounded-md p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-30"
+                          aria-label={`انتقال به بالا، ${sec.label}`}
+                          className="grid size-11 place-items-center rounded-xl text-slate-600 hover:bg-brand-soft disabled:opacity-30"
                         >
                           <ArrowUp className="h-3.5 w-3.5" strokeWidth={1.5} />
                         </button>
@@ -821,8 +828,8 @@ export const SellerTemplateTab: React.FC = () => {
                           type="button"
                           onClick={() => moveSection(idx, 1)}
                           disabled={idx === sections.length - 1 || sections[idx + 1].orderable === false}
-                          aria-label="انتقال به پایین"
-                          className="rounded-md p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-30"
+                          aria-label={`انتقال به پایین، ${sec.label}`}
+                          className="grid size-11 place-items-center rounded-xl text-slate-600 hover:bg-brand-soft disabled:opacity-30"
                         >
                           <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.5} />
                         </button>
@@ -880,7 +887,7 @@ export const SellerTemplateTab: React.FC = () => {
       )}
 
       {!loading && draft && (
-        <div className="sticky bottom-24 z-30 flex flex-wrap items-center gap-2 rounded-2xl border border-brand-border bg-white p-3 shadow-sm lg:bottom-3">
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-brand-border bg-white p-3 shadow-sm lg:bottom-3">
           {invalidText ? (
             <div role="alert" className="flex flex-wrap items-center gap-x-2 text-xs font-bold text-rose-700">
               <span>قبل از انتشار، متن این بخش را اصلاح کن.</span>

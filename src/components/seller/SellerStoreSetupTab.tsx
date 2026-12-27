@@ -163,7 +163,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
         info(`آدرس جدید «/${newSlug}» برای تأیید مدیر فرستاده شد؛ تا تأیید شود، آدرس فعلی می‌ماند.`);
       }
       setSaved(true);
-      success('ذخیره شد ✓');
+      success([Object.keys(settings).length > 0 && 'تغییرات محتوای فروشگاه اعمال شد.', (nameChanged || slugChanged) && 'تغییر نام یا نشانی در انتظار تأیید مدیر است.'].filter(Boolean).join(' ') || 'ذخیره شد ✓');
       setTimeout(() => setSaved(false), 2500);
     } catch (err) {
       error(failure || storeSettingsSaveErrorMessage(err));

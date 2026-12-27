@@ -136,7 +136,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
 
   // Requirement 1: Negative profit rejection (percent-only floor from
   // platform settings; the server enforces the same range on save).
-  const minAllowed = Math.max(0, platformSettings.minProfitMargin ?? 5);
+  const minAllowed = Math.max(0, platformSettings.minProfitMargin ?? 3);
   // ISO-C margin model: global ceiling from platform settings (a
   // per-product ceiling, when set by the platform, is enforced
   // server-side and surfaced by the save error path).
@@ -165,6 +165,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
   };
 
   // Priority 2.1: Use Canonical resolvePricing from pricingEngine
+  const currentPrice = showPlainPricing ? resolvePricing(pricingProduct, currentStore, platformSettings).finalPrice : undefined;
   const simulatedPricing = showPlainPricing ? resolvePricing(pricingProduct, {
     ...currentStore,
     productPriceOverrides: { ...(currentStore.productPriceOverrides || {}), [product.id]: previewValid ? fallbackPct : maxAllowed },
@@ -189,10 +190,10 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
         return;
       }
       // No percent for this product: an existing custom percent is
-      // removed (saving 0 deletes the override); either way the maximum
+      // removed (saving null deletes the override); either way the maximum
       // allowed margin applies automatically from now on.
       if (existingOverride !== undefined) {
-        const res = await updateStoreProductPriceOverrideWithMode(product.id, 0);
+        const res = await updateStoreProductPriceOverrideWithMode(product.id, null);
         if (!res.ok) {
           error(saveErrorText(res.status));
           return;
@@ -225,11 +226,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
       error(saveErrorText(res.status));
       return;
     }
-    if (numVal <= 0) {
-      success(`سود سفارشی کالای «${product.title}» حذف شد؛ از این پس حداکثر سود مجاز پلتفرم به‌صورت خودکار اعمال می‌شود.`);
-    } else {
-      success(`سود ${toPersianDigits(numVal)}٪ برای کالای «${product.title}» ذخیره شد؛ قیمت نهایی پس از اعلام مبنای فروش در فروشگاه اعمال می‌شود.`);
-    }
+    success(`سود ${toPersianDigits(numVal)}٪ برای کالای «${product.title}» ذخیره شد؛ قیمت نهایی پس از اعلام مبنای فروش در فروشگاه اعمال می‌شود.`);
     onClose();
   };
 
@@ -241,11 +238,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
       error(saveErrorText((!resNiche.ok ? resNiche.status : resProduct.status)));
       return;
     }
-    success(
-      numVal <= 0
-        ? `نرخ سود موضوع «${productNiche.title}» حذف شد؛ از این پس سود جداگانه هر کالا — یا حداکثر سود مجاز پلتفرم به‌صورت خودکار — اعمال می‌شود.`
-        : `نرخ سود موضوع «${productNiche.title}» ذخیره شد؛ روی کالاهایی که سود جداگانه دارند اثری ندارد.`
-    );
+    success(`نرخ سود موضوع «${productNiche.title}» ذخیره شد؛ روی کالاهایی که سود جداگانه دارند اثری ندارد.`);
     setShowNicheConfirmModal(false);
     onClose();
   };
@@ -284,8 +277,8 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
       const raw = variantInputs[v.id];
       if (raw === undefined || raw === '') continue;
       const n = Number(raw);
-      if (!Number.isFinite(n) || (n !== 0 && (n < minAllowed || n > effectiveCeiling))) {
-        error(`درصد سود مدل «${v.variantName || v.name}» باید در بازه ${rangeText} باشد (صفر برای حذف سود سفارشی).`);
+      if (!Number.isFinite(n) || (n < minAllowed || n > effectiveCeiling)) {
+        error(`درصد سود مدل «${v.variantName || v.name}» باید در بازه ${rangeText} باشد (برای حذف سود سفارشی فیلد را خالی بگذار).`);
         return;
       }
     }
@@ -298,7 +291,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
       const saved = variantSaved[v.id];
       if ((raw ?? '') === (saved ?? '')) continue;
       try {
-        if (raw === undefined || raw === '' || Number(raw) === 0) {
+        if (raw === undefined || raw === '') {
           if (saved !== undefined) {
             await storeApi.deleteSellerVariantOverride(currentStore.id, product.id, v.id);
             delete nextSaved[v.id];
@@ -366,7 +359,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
     const resolved = effectiveMargins?.get(variant.id);
     const draft = variantInputs[variant.id];
     const typed = Number(draft);
-    const draftMargin = Number.isFinite(typed) && typed > 0 ? Math.min(typed, effectiveCeiling) : effectiveCeiling;
+    const draftMargin = draft !== '' && Number.isFinite(typed) && typed >= 0 ? Math.min(typed, effectiveCeiling) : effectiveCeiling;
     const margin = resolved && (resolved.locked || draft === undefined) ? resolved.marginPct : draftMargin;
     const baseCost = resolved?.referenceCost;
     if (baseCost == null) return { ...sellerVariantPreview(pricingProduct, variant, platformPct, margin), margin };
@@ -601,7 +594,11 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
           ) : (
           <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-emerald-900">قیمت فروش به مشتری</span>
+              <span className="font-bold text-emerald-900">قیمت فروش به مشتری
+                {currentPrice != null && currentPrice !== finalPriceP && <small className="block text-xs font-normal text-slate-700">
+                  قبل از تغییر {formatPrice(currentPrice)} تومان
+                </small>}
+              </span>
               <span className="text-base font-extrabold tabular-nums text-emerald-900">{formatPrice(finalPriceP)} تومان</span>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200 pt-2 text-xs leading-5 text-emerald-900">

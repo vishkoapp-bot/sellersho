@@ -1,10 +1,9 @@
 import { buildProductUrl } from '../../utils/routing';
 import { filterStoreProducts } from '../../utils/storeAssortment';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ChevronDown, Copy, Images, Search, Check } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
-import { storeApi } from '../../services/storeApi';
 import { buildAdBannerLink } from '../../utils/attributionTokens';
 import { topicSelectionNeedsCategories } from '../../data/sellerTopics';
 import { useSellerTopics } from './useSellerTopics';
@@ -25,7 +24,7 @@ const escapeHtml = (value: string) => value.replace(/[&<>\"']/g, (char) => ({ '&
 // Open the advertised product directly, even when it is on a later catalog page.
 // plus &productId=<id>, plus &campaignId=<id> when an ACTIVE banner
 // campaign exists (fetched on mount). Copy below is live's, verbatim.
-export const SellerAdLibrary: React.FC = () => {
+export const SellerAdLibrary: React.FC<{ activeBannerCampaignId?: string }> = ({ activeBannerCampaignId }) => {
   const { currentStore, products, niches, formatPrice, toPersianDigits } = useStore();
   const { success, error } = useToast();
   const { topics } = useSellerTopics(niches, topicSelectionNeedsCategories(currentStore.selectedNicheIds, niches));
@@ -41,14 +40,6 @@ export const SellerAdLibrary: React.FC = () => {
   const [productFilter, setProductFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [copiedId, setCopiedId] = useState('');
-  const [activeBannerCampaignId, setActiveBannerCampaignId] = useState<string | null>(null);
-  useEffect(() => {
-    if (!currentStore.slug) return;
-    storeApi.getSellerCampaigns(currentStore.slug).then((list) => {
-      const active = (list || []).find((c) => c.type === 'banner' && c.status === 'active');
-      setActiveBannerCampaignId(active ? active.id : null);
-    }).catch(() => setActiveBannerCampaignId(null));
-  }, [currentStore.slug]);
   const eligibleProducts = filterStoreProducts(currentStore, products).filter((product) => product.stock > 0);
   const mine = (product: (typeof products)[number]) => topics.productIds(product).some(id => ownNiches.includes(id));
   const sortedProducts = [...eligibleProducts].sort((a, b) => Number(mine(b)) - Number(mine(a)) || a.title.localeCompare(b.title, 'fa'));
@@ -70,11 +61,11 @@ export const SellerAdLibrary: React.FC = () => {
     // B7: the embed price is the card price (default variant) — label
     // the variant it came from, escaped like every other embed value.
     const priced = cardPriceVariantOf(product);
-    const code = `<a href="${escapeHtml(target)}" target="_blank" rel="noopener noreferrer" dir="rtl" aria-label="${escapeHtml(product.title)}" style="display:flex;flex-direction:${size.id === 'leaderboard' ? 'row' : 'column'};align-items:center;justify-content:center;gap:12px;width:${size.width}px;max-width:100%;height:${size.height}px;box-sizing:border-box;padding:12px;background:#f5f3fe;border:1px solid #d9d2fb;border-radius:16px;text-decoration:none;color:#0f172a;font-family:Tahoma,sans-serif;overflow:hidden"><img src="${escapeHtml(image.href)}" alt="${escapeHtml(product.title)}" style="width:${size.id === 'leaderboard' ? '64px' : '60%'};height:${size.id === 'leaderboard' ? '64px' : '55%'};object-fit:contain"/><span style="font-weight:bold;font-size:14px">${escapeHtml(product.title)}</span>${priced.variant?.label ? `<span style="color:#475569;font-size:12px">${escapeHtml(priced.variant.label)}</span>` : ''}<span style="color:#4a33d8;font-size:13px">${escapeHtml(formatPrice(priced.triple.price))} تومان</span><span style="background:#5d44f8;color:white;padding:8px 12px;border-radius:8px;font-size:12px">مشاهده کالا</span></a>`;
+    const code = `<a href="${escapeHtml(target)}" target="_blank" rel="noopener noreferrer" dir="rtl" aria-label="${escapeHtml(product.title)}" style="display:flex;flex-direction:${size.id === 'leaderboard' ? 'row' : 'column'};align-items:center;justify-content:center;gap:12px;width:${size.width}px;max-width:100%;height:${size.height}px;box-sizing:border-box;padding:12px;background:#f5f6f1;border:1px solid #dce3d9;border-radius:16px;text-decoration:none;color:#0f172a;font-family:Tahoma,sans-serif;overflow:hidden"><img src="${escapeHtml(image.href)}" alt="${escapeHtml(product.title)}" style="width:${size.id === 'leaderboard' ? '64px' : '60%'};height:${size.id === 'leaderboard' ? '64px' : '55%'};object-fit:contain"/><span style="font-weight:bold;font-size:14px">${escapeHtml(product.title)}</span>${priced.variant?.label ? `<span style="color:#475569;font-size:12px">${escapeHtml(priced.variant.label)}</span>` : ''}<span style="color:#0e392c;font-size:13px">${escapeHtml(formatPrice(priced.triple.price))} تومان</span><span style="background:#164638;color:white;padding:8px 12px;border-radius:8px;font-size:12px">مشاهده کالا</span></a>`;
     try { await navigator.clipboard.writeText(code); setCopiedId(id); success('کد بنر همین کالا و اندازه کپی شد.'); } catch { error('کپی کد بنر انجام نشد؛ دسترسی مرورگر به حافظه موقت (کلیپ‌بورد) را بررسی کنید.'); }
   };
 
-  return <details className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+  return <details id="seller-banners" tabIndex={-1} className="scroll-mt-24 group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
     <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl text-base font-extrabold text-slate-900 focus-visible:ring-2 focus-visible:ring-brand">
       <Images aria-hidden="true" className="size-5 shrink-0 text-brand-deep" strokeWidth={1.75} />
       بنرهای آماده برای کالاها

@@ -20,7 +20,7 @@ function readValue<T>(reading: Read<T> | undefined, slug: string | undefined) {
  * store's numbers instead of showing them under the new store. A failed
  * read stays `undefined`/`null` (unknown), never zero.
  */
-export function useSellerGoalSignals() {
+export function useSellerGoalSignals(onWork?: (work?: { slug: string; count: number }) => void) {
   const { currentStore, platformSettings } = useStore();
   const slug = currentStore?.slug;
   const storeId = currentStore?.id;
@@ -40,13 +40,17 @@ export function useSellerGoalSignals() {
     if (mockMode || !slug || !storeId) return;
     const controller = new AbortController();
     setWork(undefined);
+    onWork?.(undefined);
     void getSellerWorkCounts(slug, controller.signal).then(result => {
-      if (!controller.signal.aborted) setWork({ store: storeId, orders: result.orderFollowUp });
+      if (controller.signal.aborted) return;
+      if (!Number.isSafeInteger(result.orderFollowUp) || result.orderFollowUp < 0) throw new Error("Invalid order count");
+      setWork({ store: storeId, orders: result.orderFollowUp });
+      onWork?.({ slug, count: result.orderFollowUp });
     }).catch(() => {
       if (!controller.signal.aborted) setWork({ store: storeId, failed: true });
     });
     return () => controller.abort();
-  }, [slug, storeId, mockMode, attempt]);
+  }, [slug, storeId, mockMode, attempt, onWork]);
 
   useEffect(() => {
     if (!slug) return;
@@ -64,10 +68,16 @@ export function useSellerGoalSignals() {
     const day = (d: Date) => d.toISOString().slice(0, 10);
     read(storeApi.getSellerReport(slug, day(start), day(end), { signal }), setReport);
     if (!mockMode) read(getStoreSetupSignals(slug, signal), setSetup);
-    read(storeApi.getOwnedBalance(slug, { signal }).then(result => result.availableAmount), setBalance);
-    read(storeApi.getWalletBreakdown(slug, { signal }).then(result => result.pendingProfit), setPending);
+    read(storeApi.getOwnedBalance(slug, { signal }).then(result => {
+      if (result?.storeId !== storeId || !Number.isSafeInteger(result.availableAmount)) throw new Error("Invalid store amount");
+      return result.availableAmount;
+    }), setBalance);
+    read(storeApi.getWalletBreakdown(slug, { signal }).then(result => {
+      if (result?.storeId !== storeId || !Number.isSafeInteger(result.pendingProfit)) throw new Error("Invalid store amount");
+      return result.pendingProfit;
+    }), setPending);
     return () => controller.abort();
-  }, [slug, attempt, mockMode]);
+  }, [slug, storeId, attempt, mockMode]);
 
   const activeWork = work && storeId && work.store === storeId ? work : undefined;
   const currentReport = readValue(report, slug);
@@ -90,6 +100,7 @@ export function useSellerGoalSignals() {
 
   return {
     signals,
+    setup: readValue(setup, slug),
     roadmap: sellerRoadmap(signals),
     counts,
     work: activeWork,

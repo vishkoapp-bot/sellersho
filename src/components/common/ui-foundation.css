@@ -175,30 +175,24 @@
   background: var(--ui-paper);
 }
 
-/* Goal-based dropshipper dashboard: one card language across every seller
-   section (card 16px, control 12px), scoped to the seller panel so
-   supplier/admin surfaces keep their own geometry and palette. Colors are
-   the store's existing brand tokens from src/index.css (brand #5d44f8,
-   brand-deep #4a33d8, brand-soft #ede9fe, brand-bg #f5f3fe,
-   brand-border #d9d2fb) plus the storefront ink/muted slate — the seller
-   panel must render in the approved violet, not the green panel tokens.
-   Solid violet is reserved for primary CTAs (the switch on state is the
-   standard exception); progress bars, step circles, chips, filters,
-   badges, charts and the panel mark use the soft derivatives
-   (brand-soft / brand-bg / brand-border with brand-deep text or border). */
 .panel-workspace[data-panel-workspace="seller"] {
+  --color-blue-50: var(--ui-tint);
+  --color-blue-100: var(--ui-line);
+  --color-blue-500: var(--ui-accent);
+  --color-blue-600: var(--ui-accent);
+  --color-blue-700: var(--ui-accent-hover);
+  --color-blue-800: var(--ui-accent-dark);
   --ui-control-radius: 12px;
   --ui-surface-radius: 16px;
-  --ui-accent: #5d44f8;
-  --ui-accent-hover: #4a33d8;
-  --ui-accent-dark: #4a33d8;
-  --ui-ink: #1e293b;
-  --ui-muted: #475569;
-  --ui-line: #d9d2fb;
-  --ui-canvas: #f5f3fe;
-  --ui-tint: #ede9fe;
-  --ui-focus: #4a33d8;
-  --panel-canvas: #f5f3fe;
+}
+.panel-workspace[data-panel-workspace="seller"] .panel-main :is(input:not([type=checkbox],[type=radio],[type=file],[type=range]),select,button[aria-label^="توضیح:"]) { min-height: 44px; }
+.panel-workspace[data-panel-workspace="seller"] button[aria-label^="توضیح:"] { min-width: 44px; }
+.panel-workspace[data-panel-workspace="seller"] .panel-main :is(input,select,textarea):focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.seller-next { border-inline-start: 4px solid var(--ui-accent); }
+@media (min-width: 768px) {
+  .seller-next { display:grid; grid-template-columns: minmax(0,1fr) auto; align-items:center; justify-items:start; column-gap:16px; }
+  .seller-next > :is(a,button) { grid-column:2; grid-row:1/4; width:auto; margin:0; }
+  .seller-next > :is(p,h3) { grid-column:1; }
 }
 .panel-workspace[data-panel-workspace="seller"] .panel-surface {
   border-radius: 1rem;

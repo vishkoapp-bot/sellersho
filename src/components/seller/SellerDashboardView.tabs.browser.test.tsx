@@ -71,9 +71,12 @@ test('mobile seller menu supports keyboard navigation, direct links and store sw
     await page.keyboard.press('Escape');
     await page.waitForSelector('dialog[open][aria-labelledby="seller-notifications-title"]', { hidden: true });
     assert.equal(await page.evaluate(selector => document.activeElement?.matches(selector), bell), true);
+    await page.evaluate(() => history.replaceState({ ...history.state,
+      sellerOrderQuery: { shop: new URL(location.href).searchParams.get('shop'), term: 'stale-search' } }, ''));
     await page.click('main a[href*="work=follow-up"]');
     await page.waitForSelector('aside a[aria-current="page"][data-section="orders"]');
     assert.equal(new URL(page.url()).searchParams.get('work'), 'follow-up');
+    assert.equal(await page.$eval('input[name="orderSearch"]', input => input.value), '');
     await page.waitForFunction(() => document.querySelector('main [aria-label="وضعیت سفارش"] button[aria-pressed="true"]')?.textContent?.includes('نیازمند پیگیری'));
     await page.goBack();
     await page.waitForSelector('aside a[aria-current="page"][data-section="overview"]');
@@ -183,6 +186,27 @@ test('all seller sections open from the same grouped navigation on mobile and de
         await selectSection(page, section, width < 1024);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${section} overflows at ${width}px`);
       }
+    }
+  }));
+
+test('a shop with visits but no sales has a useful report and a catalog action', () =>
+  visit('/?panel=seller&tab=analytics&seller&views-only', 390, async page => {
+    await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('۱۴۵ بازدید'));
+    await clickText(page, 'بررسی کالاها', 'main button');
+    await page.waitForSelector('aside a[aria-current=page][data-section=catalog]');
+  }));
+
+test('pricing opens the correct product editor on mobile and desktop', () =>
+  visit('/?panel=seller&tab=pricing&seller&drp33=unset', 390, async page => {
+    for (const width of [390, 1440]) {
+      await page.setViewport({ width, height: 844 });
+      await page.waitForSelector('main input[type=search]');
+      await fillInput(page, 'main input[type=search]', 'تنوع‌دار');
+      await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('کالای تنوع‌دار DRP-33'));
+      await page.click('main section button:has(strong)');
+      await page.waitForSelector('input[aria-label="درصد سود مدل تنوع نمونه"]', { visible: true });
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('input[aria-label="درصد سود مدل تنوع نمونه"]', { hidden: true });
     }
   }));
 

@@ -650,6 +650,10 @@ window.fetch = async (input, init) => {
     Object.assign(fixture, { publishedAppearance: payload });
     return Response.json({ success: true, published: true, storeId: seller.id, templateId: payload.templateId });
   }
+  if (routeParams.has('views-only') && url.includes('/seller/analytics')) return Response.json({ views: 145, orderCount: 0, totalRevenue: 0, avgOrderValue: 0, sellerProfit: 0 });
+  if (hasSeller && !campaignSignup && url.endsWith('/work-queue')) return Response.json({ orderFollowUp: routeParams.has('multi-store') ? 2 : 0 });
+  if (hasSeller && url.includes('/seller/tickets?')) return Response.json({ tickets: [], hasMore: false });
+  if (hasSeller && url.endsWith('/campaigns')) return Response.json([]);
   if (url.includes('/setup-signals')) {
     // Established fixture seller: link already shared and orders exist.
     return Response.json({ linkShared: true, hasOrders: true });

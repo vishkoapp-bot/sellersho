@@ -303,16 +303,18 @@ export const SellerLinksTab: React.FC = () => {
   }, [campaignTag, isBannerAd, selectedCampaignId, slug, storeUrl, customDomain]);
   const copiedLink = copiedUrl === mainStoreLink;
 
+  const [confirmed, setConfirmed] = useState<string>();
+  const confirmShare = async () => {
+    if (slug && await recordStoreLinkShared(slug)) {
+      setConfirmed(slug);
+      success("اشتراک لینک ثبت شد.");
+    } else error(trackingDisabled() ? "تنظیم حریم خصوصی مرورگر مانع ثبت شد." : "اشتراک ثبت نشد. دوباره تلاش کن.");
+  };
   const copyToClipboard = async () => {
     try {
       await navigator.clipboard.writeText(mainStoreLink);
       setCopiedUrl(mainStoreLink);
-      const recorded = slug ? await recordStoreLinkShared(slug) : false;
-      success(recorded
-        ? 'لینک فروشگاهت کپی شد؛ هر جا خواستی بفرستش.'
-        : trackingDisabled()
-          ? 'لینک فروشگاهت کپی شد؛ به‌خاطر تنظیم حریم خصوصی مرورگرت، اشتراک در نقشهٔ راه ثبت نشد.'
-          : 'لینک فروشگاهت کپی شد؛ ثبت اشتراک در نقشهٔ راه انجام نشد.');
+      success('لینک فروشگاهت کپی شد؛ هر جا خواستی بفرستش.');
       setTimeout(() => setCopiedUrl(url => url === mainStoreLink ? '' : url), 2000);
     } catch {
       error('کپی لینک انجام نشد. می‌توانی آن را از کادر لینک برداری.');
@@ -354,20 +356,14 @@ export const SellerLinksTab: React.FC = () => {
     document.body.appendChild(link);
     link.click();
     link.remove();
-    void (async () => {
-      const recorded = slug ? await recordStoreLinkShared(slug) : false;
-      success(recorded
-        ? `تصویر QR فروشگاه «${currentStore.name}» دانلود شد.`
-        : trackingDisabled()
-          ? `تصویر QR فروشگاه «${currentStore.name}» دانلود شد؛ به‌خاطر تنظیم حریم خصوصی مرورگرت، اشتراک در نقشهٔ راه ثبت نشد.`
-          : `تصویر QR فروشگاه «${currentStore.name}» دانلود شد؛ ثبت اشتراک در نقشهٔ راه انجام نشد.`);
-    })();
+    success('تصویر کد QR دانلود شد.');
   };
 
   return (
     <div className="space-y-4 pb-6">
       <SupplierSectionHeading title="لینک و کد QR" description="لینک فروشگاه را برای مشتری بفرست یا کد QR را برای چاپ دانلود کن." icon={<Link2 />} help="لینک فروشگاهت را برای مشتری بفرست یا کد QR را چاپ کن. مشتری فقط فروشگاه تو را می‌بیند و فروشگاه‌های دیگر به او نشان داده نمی‌شود." />
 
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-soft p-3 text-sm">کپی لینک و دانلود کد به‌تنهایی ارسال محسوب نمی‌شود.<button type="button" disabled={confirmed === slug} className="min-h-11 rounded-xl bg-brand-deep px-3 font-bold text-white" onClick={confirmShare}>{confirmed === slug ? "ارسال ثبت شد" : "لینک را برای مشتری فرستادم"}</button></div>
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,0.65fr)]">
         <section className="min-w-0 space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <h3 className="text-base font-extrabold text-slate-900">لینک فروشگاهت</h3>

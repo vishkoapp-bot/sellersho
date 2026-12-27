@@ -12,6 +12,8 @@ import (
 // established seller never falls back to the setup roadmap).
 type StoreSetupSignals struct {
 	LinkShared bool `json:"linkShared"`
+	Visited    bool `json:"visited"`
+	Paid       bool `json:"paid"`
 	HasOrders  bool `json:"hasOrders"`
 }
 
@@ -47,7 +49,9 @@ func (r *StoreRepository) StoreSetupSignals(ctx context.Context, ownerUserID, sl
 	var signals StoreSetupSignals
 	err = r.db.QueryRowContext(ctx, `
 		SELECT EXISTS (SELECT 1 FROM store_link_shares WHERE store_id=$1),
-		       EXISTS (SELECT 1 FROM orders WHERE store_id=$1)`, id).
-		Scan(&signals.LinkShared, &signals.HasOrders)
+		       EXISTS (SELECT 1 FROM orders WHERE store_id=$1),
+		       EXISTS (SELECT 1 FROM store_view_daily d JOIN store_addresses a ON a.slug=d.store_slug WHERE a.store_id=$1 AND d.views>0),
+		       EXISTS (SELECT 1 FROM orders WHERE store_id=$1 AND payment_status='paid' AND status NOT IN ('cancelled','returned','refunded'))`, id).
+		Scan(&signals.LinkShared, &signals.HasOrders, &signals.Visited, &signals.Paid)
 	return signals, err
 }

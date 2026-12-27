@@ -9,7 +9,7 @@ import { apiRequest, isMockMode } from './apiClient';
  * the share was recorded.
  */
 export type ShareOutcome = {
-  /** The link actually left the page (share sheet or clipboard). */
+  /** The native share action succeeded. Copying does not confirm delivery. */
   shared: boolean;
   /** The per-store tick was recorded on the server. */
   recorded: boolean;
@@ -61,6 +61,7 @@ export async function shareStoreLink(slug: string | undefined, url: string): Pro
       return { shared: false, recorded: false, message: 'نشانی را از بخش «لینک و کد QR» دستی کپی کن.' };
     }
   }
+  if (copied) return { shared: false, recorded: false, message: 'لینک کپی شد. پس از ارسال، اشتراک را تأیید کن.' };
   const recorded = slug ? await recordStoreLinkShared(slug) : false;
   if (!recorded) {
     return {
@@ -72,11 +73,11 @@ export async function shareStoreLink(slug: string | undefined, url: string): Pro
   }
   return {
     shared, recorded,
-    message: copied ? 'نشانی فروشگاه کپی شد؛ برای مشتری بفرستش.' : 'لینک فروشگاه به اشتراک گذاشته شد.',
+    message: 'لینک فروشگاه به اشتراک گذاشته شد.',
   };
 }
 
-export type StoreSetupSignals = { linkShared: boolean; hasOrders: boolean };
+export type StoreSetupSignals = { linkShared: boolean; hasOrders: boolean; visited?: boolean; paid?: boolean };
 
 export async function getStoreSetupSignals(slug: string, signal?: AbortSignal): Promise<StoreSetupSignals> {
   const data = await apiRequest<Partial<StoreSetupSignals>>(
@@ -84,5 +85,5 @@ export async function getStoreSetupSignals(slug: string, signal?: AbortSignal): 
   if (typeof data?.linkShared !== 'boolean' || typeof data?.hasOrders !== 'boolean') {
     throw new Error('دریافت وضعیت راه‌اندازی فروشگاه انجام نشد.');
   }
-  return { linkShared: data.linkShared, hasOrders: data.hasOrders };
+  return { linkShared: data.linkShared, hasOrders: data.hasOrders, visited: data.visited, paid: data.paid };
 }

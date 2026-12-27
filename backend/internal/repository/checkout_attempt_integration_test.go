@@ -21,6 +21,10 @@ func checkoutOrderFixture(t *testing.T) (*OrderRepository, opsFixture, domain.Or
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A new checkout cannot reuse the original order line identities.
+	for i := range order.Items {
+		order.Items[i].ID = ""
+	}
 	order.ID = "checkout-" + uuid.NewString()[:12]
 	order.OrderNumber = order.ID
 	order.TrackingCode = order.ID

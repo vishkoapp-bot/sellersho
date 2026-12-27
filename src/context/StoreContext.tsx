@@ -109,7 +109,7 @@ export interface StoreState {
   updateStoreActiveProducts: (productIds: string[], requireAvailableIds?: string[]) => Promise<{ ok: boolean; status?: number }>;
   toggleCategoryActiveProducts: (categorySlug: string, enable: boolean) => void;
   updateStoreProductPriceOverride: (productId: string, profitD: number) => void;
-  updateStoreProductPriceOverrideWithMode: (productId: string, profitD: number) => Promise<{ ok: boolean; status?: number }>;
+  updateStoreProductPriceOverrideWithMode: (productId: string, profitD: number | null) => Promise<{ ok: boolean; status?: number }>;
   updateStoreCategoryPriceOverride: (categorySlug: string, marginPercent: number) => void;
   updateStoreNichePriceOverride: (nicheId: string, margin: number) => Promise<{ ok: boolean; status?: number }>;
   updateStoreBuilderConfig: (config: StoreBuilderConfig, publishImmediately?: boolean) => void;
@@ -864,11 +864,11 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
   };
 
 
-  const updateStoreProductPriceOverrideWithMode = (productId: string, profitD: number): Promise<{ ok: boolean; status?: number }> => {
+  const updateStoreProductPriceOverrideWithMode = (productId: string, profitD: number | null): Promise<{ ok: boolean; status?: number }> => {
     if (!currentStore) return Promise.resolve({ ok: false });
     const overrides = { ...(currentStore.productPriceOverrides || {}) };
     const modes = { ...(currentStore.productPriceOverrideModes || {}) };
-    if (profitD <= 0) {
+    if (profitD === null) {
       delete overrides[productId];
       delete modes[productId];
     } else {
@@ -884,9 +884,9 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     });
     if (!isMockMode() && currentStore.slug) {
       return storeApi.updateStorePricing(currentStore.slug, {
-        type: 'product',
+        type: profitD === 0 ? 'product_zero' : 'product',
         targetId: productId,
-        value: profitD,
+        value: profitD ?? 0,
         mode: 'percent',
       }).then(() => ({ ok: true })).catch((err: any) => { console.warn('Failed to persist product price override:', err); patchStore(currentStore.id, { productPriceOverrides: prevProductOverrides, productPriceOverrideModes: prevProductOverrideModes }); return { ok: false, status: typeof err?.status === 'number' ? err.status : undefined }; });
     }
@@ -906,7 +906,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     if (!currentStore) return Promise.resolve({ ok: false });
     const nicheOverrides = { ...(currentStore.nichePriceOverrides || {}) };
     const nicheModes = { ...(currentStore.nichePriceOverrideModes || {}) };
-    if (margin <= 0) {
+    if (margin < 0) {
       delete nicheOverrides[nicheId];
       delete nicheModes[nicheId];
     } else {
@@ -922,7 +922,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     });
     if (!isMockMode() && currentStore.slug) {
       return storeApi.updateStorePricing(currentStore.slug, {
-        type: 'niche',
+        type: margin === 0 ? 'niche_zero' : 'niche',
         targetId: nicheId,
         value: margin,
         mode: 'percent',

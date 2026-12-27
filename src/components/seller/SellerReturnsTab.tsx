@@ -97,7 +97,7 @@ const normalizeReturn = (raw: any): any => ({
   profitReducedAmount: raw.profit_reduced_amount ?? raw.profitReducedAmount ?? 0,
 });
 
-export const SellerReturnsTab: React.FC = () => {
+export const SellerReturnsTab: React.FC<{ onWallet?: () => void; onOrder?: (order: string) => void }> = ({ onWallet, onOrder }) => {
   const { currentStore, formatPrice, toPersianDigits } = useStore();
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
@@ -106,7 +106,8 @@ export const SellerReturnsTab: React.FC = () => {
     return getSellerReturnPage(currentStore.slug, { search, cursor, signal });
   }, [currentStore?.slug, search]);
   const { items, loading, pending, error, refresh, retry, loadMore } = useCursorList(fetchPage, 'دریافت مرجوعی‌های فروشگاه انجام نشد.');
-  const returns = items.map(normalizeReturn);
+  const [statusFilter, setStatusFilter] = useState("");
+  const returns = items.map(normalizeReturn).filter(row => !statusFilter || row.status === statusFilter);
 
   return (
     <div className="space-y-4 pb-6 sm:space-y-5">
@@ -131,13 +132,14 @@ export const SellerReturnsTab: React.FC = () => {
             <RefreshCw aria-hidden="true" className="size-4" strokeWidth={1.5} />
           </button>
         </div>
+        <label className="flex flex-wrap items-center gap-2 text-sm">وضعیت در نتایج دریافت‌شده<select className="min-h-11 rounded-xl border border-brand-border bg-white px-3" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="">همه</option>{Object.entries(STATUS_MAP).map(([value, info]) => <option key={value} value={value}>{info.label}</option>)}</select></label>
         {search && <button type="button" className={actionClass} onClick={() => { setQuery(''); setSearch(''); }}>پاک کردن جستجو</button>}
       </div>
 
       <SupplierResourceState loading={loading} error={error} retry={retry} />
 
       {!loading && !error && returns.length === 0 && (
-        search ? <SupplierEmptyState icon={<RotateCcw />} title="با این جستجو مرجوعی‌ای پیدا نشد." />
+        statusFilter ? <p role="status">در نتایج دریافت‌شده موردی با این وضعیت نیست.</p> : search ? <SupplierEmptyState icon={<RotateCcw />} title="با این جستجو مرجوعی‌ای پیدا نشد." />
           : <SupplierEmptyState icon={<RotateCcw />} title="هنوز مرجوعی‌ای برای فروشگاهت ثبت نشده است." description="وقتی مشتری کالایی را مرجوع کند، وضعیتش اینجا نمایش داده می‌شود." />
       )}
 
@@ -161,6 +163,8 @@ export const SellerReturnsTab: React.FC = () => {
             </div>
 
             {r.trackingNumber && <p className="text-xs text-slate-600">شماره مرسولهٔ برگشتی <bdi dir="ltr" className="break-all font-mono font-bold text-brand-deep">{r.trackingNumber}</bdi></p>}
+            {onOrder && r.orderNumber && <button className={actionClass} type="button" onClick={() => onOrder(String(r.orderNumber))}>دیدن سفارش مرتبط</button>}
+            {onWallet && <button className={actionClass} type="button" onClick={onWallet}>بررسی گردش حساب</button>}
             {r.profitLocked ? (
               <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-800">با باز بودن این مرجوعی، سود سفارش در انتظار آزادسازی است.</p>
             ) : r.profitReducedAmount > 0 ? (

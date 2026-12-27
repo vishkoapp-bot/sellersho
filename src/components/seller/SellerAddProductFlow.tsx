@@ -212,6 +212,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
   const removedCount = savedIds.filter(id => !draftIds.includes(id)).length;
   // A typed-but-not-blurred margin is part of the draft too: leaving
   // must ask, and saving must include it.
+  const outsideRange = marginText !== undefined && marginText.trim() !== "" && (Number(marginText) < minMargin || Number(marginText) > maxMargin);
   const typedMarginValue = marginText !== undefined && marginText.trim() !== ''
     && Number.isFinite(Number(marginText))
     ? Math.min(Math.max(Number(marginText), minMargin), maxMargin) : undefined;
@@ -261,6 +262,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
   };
 
   const save = async () => {
+    if (outsideRange) { setSaveError("درصد سود را در بازهٔ مجاز وارد کن."); return; }
     if (saving) return;
     setSaving(true);
     setSaveError('');
@@ -281,7 +283,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
       variantOverrides: [],
       productOverrides: Object.fromEntries(leavingIds.flatMap(id => {
         const value = currentStore?.productPriceOverrides?.[id];
-        return value !== undefined && value > 0 ? [[id, value] as const] : [];
+        return value !== undefined && value >= 0 ? [[id, value] as const] : [];
       })),
       hadVariable: leavingIds.some(id => {
         const product = products.find(item => item.id === id);
@@ -611,10 +613,11 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
               سود تو (درصد)
               <span className="inline-flex items-center gap-1">
                 <input type="number" inputMode="decimal" min={minMargin} max={maxMargin} step={1}
-                  value={marginText ?? margin.percent} aria-label={`درصد سود ${item.title}`}
+                  aria-invalid={outsideRange} value={marginText ?? margin.percent} aria-label={`درصد سود ${item.title}`}
                   onChange={event => setMarginText(event.target.value)}
                   onBlur={() => {
                     const value = Number(marginText);
+                    if (outsideRange) return;
                     setMarginText(undefined);
                     if (marginText === undefined || marginText.trim() === '' || !Number.isFinite(value)) return;
                     setMarginDraft({ ...marginDraft, [item.id]: Math.min(Math.max(value, minMargin), maxMargin) });
@@ -623,6 +626,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
                 ٪
               </span>
             </label>
+            {outsideRange && <p role="alert" className="text-sm text-rose-800">درصد خارج از بازه است. مقدار را اصلاح کن.</p>}
             <input type="range" min={minMargin} max={maxMargin} step={1} value={effectivePercent}
               aria-label={`تنظیم درصد سود ${item.title}`}
               onChange={event => { setMarginText(undefined); setMarginDraft({ ...marginDraft, [item.id]: Number(event.target.value) }); }}

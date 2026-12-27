@@ -265,6 +265,7 @@ export const SellerCatalogTab: React.FC<{
   const [nicheSearch, setNicheSearch] = useState(previousBrowsing?.topicQuery ?? '');
   const [categoryFilterId, setCategoryFilterId] = useState(previousBrowsing?.category);
   const nicheProductsHeading = useRef<HTMLHeadingElement>(null);
+  const [quickFind, setQuickFind] = useState('');
   const [extraSearch, setExtraSearch] = useState('');
   const [extraShown, setExtraShown] = useState(10);
   const [showExtraSection, setShowExtraSection] = useState(false);
@@ -360,6 +361,12 @@ export const SellerCatalogTab: React.FC<{
   const scopedLoading = !!storeSlug && scopedProducts === null && !scopedError;
 
   const savedProductIds = currentStore.activeProductIds ?? [];
+  const query = quickFind.trim().toLocaleLowerCase();
+  const quickMatches = useMemo(() => {
+    if (!query) return [];
+    const saved = new Set(savedProductIds);
+    return displayProducts.filter(item => saved.has(item.id) && item.title.toLocaleLowerCase().includes(query));
+  }, [displayProducts, query, savedProductIds]);
   const rawSavedNicheIds = profile?.nicheIds ?? currentStore.selectedNicheIds ?? [];
   // Never discard a persisted choice while one source is unavailable.
   const savedNicheIds = topicLoading || topicError ? rawSavedNicheIds : topics.resolve(rawSavedNicheIds);
@@ -907,6 +914,34 @@ export const SellerCatalogTab: React.FC<{
         action={storeSlug && !isMockMode() ? undefined : <span className="rounded-full border border-brand-border bg-brand-soft px-3 py-1 text-xs font-bold text-brand-deep">
           {toPersianDigits(savedProductIds.length)} کالا در فهرست فروشگاه
         </span>} />
+      {storeSlug && onAddFlow && (
+        <section aria-labelledby="seller-add-flow" className="panel-surface space-y-3 p-3 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h3 id="seller-add-flow" className="text-sm font-extrabold text-slate-900">افزودن کالای جدید</h3>
+              <p className="mt-1 text-sm leading-6 text-slate-600">موضوع، کالا و سودت را در سه قدم تنظیم کن؛ سود روی کارت هر کالا دیده می‌شود.</p>
+            </div>
+            <button type="button" onClick={onAddFlow}
+              className="inline-flex min-h-11 items-center rounded-xl bg-brand px-4 text-sm font-extrabold text-white hover:bg-brand-deep focus-visible:outline-2 focus-visible:outline-brand">
+              افزودن محصول
+            </button>
+          </div>
+          {!!savedProductIds.length && !scopedError && !scopedLoading && <div>
+            <input type="search" aria-label="جست‌وجوی سریع در کالاهای فروشگاه" placeholder="جست‌وجوی کالا برای تنظیم سود"
+              className="w-full rounded-xl border border-brand-border px-3 text-base"
+              value={quickFind} onChange={event => setQuickFind(event.target.value)} />
+            {query && <div className="mt-1 max-h-64 overflow-y-auto text-sm">
+              <p role="status">{toPersianDigits(quickMatches.length)} کالا در فهرست ذخیره‌شده</p>
+              {quickMatches.map(item => <button key={item.id} type="button" aria-haspopup="dialog"
+                className="flex min-h-11 w-full items-center justify-between gap-2 border-b border-brand-border text-start hover:bg-brand-soft"
+                onClick={() => setPricingProduct(item)}>
+                <span className="break-words">{item.title}</span><span className="shrink-0 font-bold text-brand-deep">تنظیم سود</span>
+              </button>)}
+            </div>}
+          </div>}
+          {campaignNotice}
+        </section>
+      )}
       {storeSlug && !isMockMode() && <SellerCatalogStatus selected={savedProductIds.length} counts={counts}
         onAttention={onShowAttention} onRetry={() => setWalkRetry(value => value + 1)} />}
       {profile && <div className="flex flex-wrap items-center justify-between gap-2 text-sm leading-6 text-slate-700">
@@ -921,21 +956,6 @@ export const SellerCatalogTab: React.FC<{
           : storefrontHref && <a className={secondaryAction} href={storefrontHref} target="_blank" rel="noopener noreferrer"
             aria-label="دیدن فروشگاه در زبانهٔ جدید">دیدن فروشگاه</a>}
       </div>}
-      {storeSlug && onAddFlow && (
-        <section aria-labelledby="seller-add-flow" className="panel-surface space-y-3 p-3 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0">
-              <h3 id="seller-add-flow" className="text-sm font-extrabold text-slate-900">افزودن کالای جدید</h3>
-              <p className="mt-1 text-sm leading-6 text-slate-600">موضوع، کالا و سودت را در سه قدم تنظیم کن؛ سود روی کارت هر کالا دیده می‌شود.</p>
-            </div>
-            <button type="button" onClick={onAddFlow}
-              className="inline-flex min-h-11 items-center rounded-xl bg-brand px-4 text-sm font-extrabold text-white hover:bg-brand-deep focus-visible:outline-2 focus-visible:outline-brand">
-              افزودن محصول
-            </button>
-          </div>
-          {campaignNotice}
-        </section>
-      )}
       {storeSlug && !onAddFlow && campaignNotice}
       {storeForWork && <SellerVariantWorkspace key={storeId} store={storeForWork} onChanged={refreshVariantRows} />}
 

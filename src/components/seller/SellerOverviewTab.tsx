@@ -1,19 +1,20 @@
 import { useState, type ReactNode } from 'react';
 import {
-  Check, ChevronLeft, Lock, Package, Percent, ShoppingBag, Store, TriangleAlert,
+  Check, ChevronLeft, Lock, Package, Percent, TriangleAlert,
 } from 'lucide-react';
+import { SellerActivity } from './SellerActivity';
 import { useStore } from '../../context/StoreContext';
 import { isMockMode } from '../../services/apiClient';
-import { shareStoreLink } from '../../services/storeLinkShare';
+import { recordStoreLinkShared, shareStoreLink } from '../../services/storeLinkShare';
 import { SellerCatalogStatus, SellerStoreShare } from './SellerCatalogStatus';
 import type { SellerDashboardTab } from '../../utils/routing';
-import { PanelWorkQueue } from '../common/PanelWorkQueue';
 import { HelpExplainer } from '../common/HelpExplainer';
 import type { SellerWorkFilter } from './SellerNavigation';
 import { useSellerGoalSignals } from './useSellerGoalSignals';
 import { suggestedNextStep, type RoadmapStepId } from './sellerGoalRoadmap';
 
 interface Props {
+  onWork?: (work?: { slug: string; count: number }) => void;
   onNavigateTab: (tab: string, work?: SellerWorkFilter, options?: { flow?: 'add' }) => void;
   sectionHref: (tab: SellerDashboardTab, work?: SellerWorkFilter) => string;
   storefrontHref?: string;
@@ -49,13 +50,13 @@ function Amount({ value, formatPrice }: { value?: number | null; formatPrice: (v
 const stepCopy: Record<RoadmapStepId, { title: string; detail: string; cta: string }> = {
   store: { title: 'ساخت فروشگاه', detail: 'نام و آدرس فروشگاهت ثبت شد.', cta: 'ساخت فروشگاه' },
   product: { title: 'افزودن اولین محصول', detail: 'از کالاهای آمادهٔ سلرشو انتخاب کن؛ خرید و انبار با ماست.', cta: 'افزودن اولین محصول' },
-  margin: { title: 'تنظیم سود تو', detail: 'سود هر کالا داخل همان فلو افزودن تنظیم می‌شود؛ روی کارت کالا می‌بینی‌اش.', cta: 'بررسی کالاها و سود' },
+  margin: { title: 'تنظیم سود تو', detail: 'سود هر کالا داخل مراحل افزودن کالا تنظیم می‌شود؛ روی کارت کالا می‌بینی‌اش.', cta: 'بررسی کالاها و سود' },
   share: { title: 'اشتراک‌گذاری لینک فروشگاه', detail: 'لینکت را بفرست و اولین سفارش را بگیر.', cta: 'اشتراک‌گذاری لینک فروشگاه' },
 };
 
-export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }: Props) {
+export function SellerOverviewTab({ onWork, onNavigateTab, sectionHref, storefrontHref }: Props) {
   const { currentStore, formatPrice, toPersianDigits } = useStore();
-  const goal = useSellerGoalSignals();
+  const goal = useSellerGoalSignals(onWork);
   const { signals, roadmap, counts } = goal;
   const [shareMessage, setShareMessage] = useState('');
   const mockMode = isMockMode();
@@ -68,6 +69,10 @@ export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }
     setShareMessage(outcome.message);
   };
 
+  const confirmSent = shareMessage.includes("کپی شد") && <button type="button" className={ghostCta} onClick={async () => {
+    if (currentStore.slug && await recordStoreLinkShared(currentStore.slug)) { goal.markShared(); setShareMessage("اشتراک لینک ثبت شد."); }
+    else setShareMessage("لینک کپی شد، اما تأیید ارسال ثبت نشد. تنظیمات حریم خصوصی و اتصال را بررسی کن.");
+  }}>لینک را برای مشتری فرستادم</button>;
   const stepAction = (step: RoadmapStepId) => {
     if (step === 'store') onNavigateTab('store-setup');
     else if (step === 'product') onNavigateTab('catalog', undefined, { flow: 'add' });
@@ -75,21 +80,10 @@ export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }
     else void shareStore();
   };
 
-  const workQueue = !mockMode && (
-    <PanelWorkQueue compactEmpty
-      loading={goal.workLoading}
-      error={goal.work?.failed ? 'دریافت بخشی از شمارنده‌ها انجام نشد.' : undefined}
-      retry={goal.retry}
-      items={[
-        { icon: ShoppingBag, label: 'سفارش‌های نیازمند پیگیری', count: goal.work?.orders, urgent: true, href: sectionHref('orders', 'follow-up'), open: () => onNavigateTab('orders', 'follow-up') },
-      ]}
-    />
-  );
-
-  const signalsBanner = goal.signalsFailed && (
+  const signalsBanner = (goal.signalsFailed || goal.work?.failed) && (
     <div role="alert" className="flex flex-wrap items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
       <p className="min-w-0 flex-1 font-bold leading-7">
-        دریافت وضعیت راه‌اندازی فروشگاه انجام نشد؛ بعضی قدم‌ها ممکن است دقیق نباشند.
+        بعضی آمار فروشگاه دریافت نشد. برای بررسی سفارش‌ها و کالاها دوباره تلاش کن.
       </p>
       <button type="button" onClick={goal.retry}
         className="min-h-11 rounded-xl border border-rose-200 bg-white px-3 font-bold focus-visible:outline-2 focus-visible:outline-brand">
@@ -113,7 +107,7 @@ export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }
   // already has products must not fall back to the setup view on that
   // failure alone — it keeps the active home, with the error banner.
   const setupUnknownWithProducts = goal.setupFailed && signals.selectedCount > 0;
-  if (!roadmap.complete && !setupUnknownWithProducts) {
+  if (!roadmap.complete && !setupUnknownWithProducts && !signals.orderFollowUp) {
     const next = roadmap.nextStep ?? 'product';
     return (
       <div className="mx-auto w-full max-w-3xl space-y-4">
@@ -192,7 +186,7 @@ export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }
             {toPersianDigits(signals.attentionCount ?? 0)} کالا نیازمند رسیدگی است؛ اول آن‌ها را ببین
           </button>
         )}
-        <p aria-live="polite" className="text-sm font-bold text-brand-deep empty:hidden">{shareMessage}</p>
+        <p aria-live="polite" className="text-sm font-bold text-brand-deep empty:hidden">{shareMessage}</p>{confirmSent}
         <SellerShortcut tab="goals" onNavigateTab={onNavigateTab} sectionHref={sectionHref} className={ghostCta}>
           دیدن همهٔ هدف‌ها
         </SellerShortcut>
@@ -206,8 +200,8 @@ export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }
   const orderCount = goal.report?.orders;
   const units = goal.report?.units;
   const suggestionCard = (
-    <section className={cardClass} aria-labelledby="seller-next-step-title">
-      <p className="inline-flex rounded-full bg-brand-soft px-3 py-1 text-xs font-extrabold text-brand-deep">قدم بعدی پیشنهادی</p>
+    <section className={cardClass + " seller-next"} aria-label="کارهای امروز">
+      <p className="inline-flex rounded-full bg-brand-soft px-3 py-1 text-xs font-extrabold text-brand-deep">اولویت امروز</p>
       {suggestion === 'orders-follow-up' && <>
         <h3 id="seller-next-step-title" className="mt-2 text-lg font-black leading-8 text-slate-900">
           {toPersianDigits(signals.orderFollowUp ?? 0)} سفارش نیاز به پیگیری دارد
@@ -251,24 +245,27 @@ export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }
           افزودن محصول
         </button>
       </>}
-      <p aria-live="polite" className="mt-2 text-sm font-bold text-brand-deep empty:hidden">{shareMessage}</p>
+      <p aria-live="polite" className="mt-2 text-sm font-bold text-brand-deep empty:hidden">{shareMessage}</p>{confirmSent}
     </section>
   );
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-4">
+    <div className="mx-auto w-full max-w-6xl space-y-4">
       {signalsBanner}
       {contractBanner}
-      <section aria-labelledby="seller-active-home-title">
+      <section aria-labelledby="seller-active-home-title" className="flex flex-wrap items-center justify-between gap-3">
+        <div>
         <h2 id="seller-active-home-title" className="text-xl font-black leading-9 text-slate-900">
           سلام{currentStore?.name ? <>، <bdi>{currentStore.name}</bdi></> : ''}
         </h2>
-        <p className="mt-1 text-sm leading-7 text-slate-600">فروشگاهت فعال است.</p>
+        <p className="mt-1 text-sm leading-7 text-slate-600">خلاصهٔ عملکرد فروشگاه</p>
+        </div>
+        {storefrontHref && <div className="min-w-0 max-w-full"><SellerStoreShare href={storefrontHref} onRecorded={goal.markShared} /></div>}
       </section>
 
-      {workQueue}
+      {suggestionCard}
 
-      <section className="grid grid-cols-2 gap-3" aria-label="خلاصهٔ فروش و درآمد">
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-3" aria-label="خلاصهٔ فروش و درآمد">
         <div className={cardClass}>
           <dl>
             <div className="min-w-0">
@@ -281,7 +278,7 @@ export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }
           </dl>
         </div>
         <div className={cardClass}>
-          <dl className="space-y-2">
+          <dl>
             <div className="min-w-0">
               <dt className="text-xs font-bold text-slate-600">موجودی قابل برداشت</dt>
               <dd><Amount value={goal.availableBalance} formatPrice={formatPrice} /></dd>
@@ -292,6 +289,10 @@ export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }
                 </dd>
               )}
             </div>
+          </dl>
+        </div>
+        <div className={cardClass + " col-span-2 lg:col-span-1"}>
+          <dl>
             <div className="min-w-0">
               <dt className="text-xs font-bold text-slate-600">سود در راه</dt>
               <dd><Amount value={goal.pendingProfit} formatPrice={formatPrice} /></dd>
@@ -307,9 +308,9 @@ export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }
         </button>
       )}
 
-      {suggestionCard}
 
-      <section className="space-y-3" aria-label="محصول‌ها و سود">
+      {!mockMode && storefrontHref && <SellerActivity key={currentStore.id} navigate={onNavigateTab} />}
+      <section className="grid gap-3 md:grid-cols-2" aria-label="محصول‌ها و سود">
         <SellerShortcut tab="catalog" onNavigateTab={onNavigateTab} sectionHref={sectionHref}
           className={`${cardClass} flex items-center gap-3 hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand`}>
           <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-deep">
@@ -336,21 +337,14 @@ export function SellerOverviewTab({ onNavigateTab, sectionHref, storefrontHref }
           </span>
           <ChevronLeft aria-hidden="true" className="size-5 shrink-0 text-slate-500" />
         </SellerShortcut>
-        <SellerShortcut tab="goals" onNavigateTab={onNavigateTab} sectionHref={sectionHref} className={ghostCta}>
+        <SellerShortcut tab="goals" onNavigateTab={onNavigateTab} sectionHref={sectionHref} className={ghostCta + " md:col-span-2"}>
           دیدن همهٔ هدف‌ها
         </SellerShortcut>
       </section>
 
       {!mockMode && <SellerCatalogStatus selected={signals.selectedCount} counts={counts}
         onAttention={() => onNavigateTab('catalog', 'attention')} onRetry={goal.retry} />}
-      {storefrontHref && (
-        <section className={cardClass} aria-label="لینک فروشگاه">
-          <h3 className="mb-2 flex items-center gap-2 text-base font-extrabold text-slate-900">
-            <Store aria-hidden="true" className="size-5 text-brand-deep" /> لینک فروشگاه تو
-          </h3>
-          <SellerStoreShare href={storefrontHref} onRecorded={goal.markShared} />
-        </section>
-      )}
+
 
     </div>
   );

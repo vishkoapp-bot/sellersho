@@ -1,3 +1,4 @@
+import { SellerCalendar } from './SellerCalendar';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
@@ -22,6 +23,7 @@ export const SellerDiscountTab: React.FC = () => {
   const [codeEndsAt, setCodeEndsAt] = useState('');
   const [codeMaxUses, setCodeMaxUses] = useState('');
   const [codeMaxUsesPerUser, setCodeMaxUsesPerUser] = useState('1');
+  const [toggling, setToggling] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<{ id: string; maxUses: string; maxUsesPerUser: string }>();
   const [savingLimits, setSavingLimits] = useState(false);
@@ -40,12 +42,15 @@ export const SellerDiscountTab: React.FC = () => {
 
   const submitCode = async () => {
     if (creating) return;
+    const start = codeStartsAt ? new Date(codeStartsAt) : new Date();
+    const end = codeEndsAt ? new Date(codeEndsAt) : new Date(start.getTime() + 30 * 86400000);
+    if (!(end > start)) { error("پایان تخفیف باید بعد از شروع باشد."); return; }
     setCreating(true);
     try {
       await storeApi.createDiscountCode(currentStore.slug, {
         code, mode: 'percent', value: Number(codeValue),
-        startsAt: codeStartsAt ? new Date(codeStartsAt).toISOString() : new Date().toISOString(),
-        endsAt: codeEndsAt ? new Date(codeEndsAt).toISOString() : new Date(Date.now() + 30 * 86400000).toISOString(),
+        startsAt: start.toISOString(),
+        endsAt: end.toISOString(),
         maxUses: codeMaxUses ? Number(codeMaxUses) : undefined,
         maxUsesPerUser: Number(codeMaxUsesPerUser),
       });
@@ -107,6 +112,7 @@ export const SellerDiscountTab: React.FC = () => {
               <span>تاریخ و ساعت شروع</span>
             </label>
             <input id="discount-code-starts-at" type="datetime-local" lang="fa-IR" className="min-h-11 w-full min-w-0 border rounded-xl p-2 text-xs" value={codeStartsAt} onChange={(e) => setCodeStartsAt(e.target.value)} />
+            <SellerCalendar label="شروع" value={codeStartsAt} onChange={setCodeStartsAt} />
             {codeStartsAt && <p className="mt-1 text-[11px] text-slate-600">شروع: {new Date(codeStartsAt).toLocaleString('fa-IR')}</p>}
           </div>
           <div>
@@ -115,10 +121,12 @@ export const SellerDiscountTab: React.FC = () => {
               <span>تاریخ و ساعت پایان</span>
             </label>
             <input id="discount-code-ends-at" type="datetime-local" lang="fa-IR" className="min-h-11 w-full min-w-0 border rounded-xl p-2 text-xs" value={codeEndsAt} onChange={(e) => setCodeEndsAt(e.target.value)} />
+            <SellerCalendar label="پایان" value={codeEndsAt} onChange={setCodeEndsAt} />
             {codeEndsAt && <p className="mt-1 text-[11px] text-slate-600">پایان: {new Date(codeEndsAt).toLocaleString('fa-IR')}</p>}
           </div>
         </div>
         <p className="text-xs leading-5 text-slate-600">با تاریخ‌های خالی، کد از همین لحظه تا ۳۰ روز فعال است.</p>
+        <p aria-live="polite" className="text-sm leading-7 text-brand-deep">زمان دستگاه ({Intl.DateTimeFormat().resolvedOptions().timeZone}) · {codeStartsAt ? new Date(codeStartsAt).toLocaleString("fa-IR") : "اکنون"} تا {codeEndsAt ? new Date(codeEndsAt).toLocaleString("fa-IR") : "۳۰ روز پس از شروع"}{Number(codeValue) > 0 && Number(codeValue) <= 100 && <> · برای خرید ۱۰۰٬۰۰۰ تومانی، مبلغ پس از تخفیف {Math.round(100000 - Number(codeValue) * 1000).toLocaleString("fa-IR")} تومان</>}</p>
         <button type="submit" disabled={creating} className="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">{creating ? 'در حال ساخت…' : 'ساخت کد تخفیف'}</button>
       </form>
       <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5" aria-labelledby="seller-discount-codes">
@@ -141,7 +149,12 @@ export const SellerDiscountTab: React.FC = () => {
               <span className="flex flex-wrap items-center gap-2">
                 {c.mode === 'percent' && <>
                   <button type="button" className="min-h-11 rounded-xl bg-brand-soft px-2 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand" onClick={() => setEditing({ id: c.id, maxUses: String(c.maxUses ?? ''), maxUsesPerUser: String(c.maxUsesPerUser) })}>ویرایش سقف استفاده</button>
-                  <button type="button" className="min-h-11 rounded-xl bg-brand-soft px-2 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand" onClick={() => storeApi.setDiscountCodeActive(currentStore.slug, c.id, !c.isActive).then(load).catch((e: any) => error(e?.message || 'خطا'))}>{c.isActive ? 'غیرفعال کن' : 'فعال کن'}</button>
+                  <button type="button" className="min-h-11 rounded-xl bg-brand-soft px-2 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand" disabled={!!toggling || codesLoading} onClick={async () => {
+                    setToggling(c.id);
+                    try { await storeApi.setDiscountCodeActive(currentStore.slug, c.id, !c.isActive); load(); }
+                    catch { error('تغییر وضعیت انجام نشد. دوباره تلاش کن.'); }
+                    finally { setToggling(undefined); }
+                  }}>{c.isActive ? 'غیرفعال کن' : 'فعال کن'}</button>
                 </>}
                 {canDeleteDiscountCode(c) && (
                   <button type="button" className="min-h-11 rounded-xl px-2 text-xs font-bold text-rose-700 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-600" onClick={() => {

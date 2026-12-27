@@ -25,7 +25,7 @@ export interface RegisterStorePayload {
 }
 
 export interface StorePricingPayload {
-  type?: 'product' | 'niche' | 'store_margin';
+  type?: 'product' | 'niche' | 'store_margin' | 'product_zero' | 'niche_zero';
   targetId?: string;
   value?: number;
   mode?: 'percent';
@@ -268,7 +268,11 @@ export function buildProductCandidatesQuery({ storeSlug, q, cursor, limit, ids, 
 
 export const storeApi = {
   saveAdWidget: (slug: string, config: NonNullable<Store['sellerDealsWidgetConfig']>) => apiRequest<NonNullable<Store['sellerDealsWidgetConfig']>>(`/stores/${encodeURIComponent(slug)}/ad-widget`, { method: 'PUT', auth: true, body: JSON.stringify(config) }),
-  getSellerCampaigns: async (slug: string): Promise<SellerCampaign[]> => apiRequest<SellerCampaign[]>(`/stores/${encodeURIComponent(slug)}/campaigns`, { auth: true }),
+  getSellerCampaigns: async (slug: string): Promise<SellerCampaign[]> => {
+    const rows = await apiRequest<SellerCampaign[]>(`/stores/${encodeURIComponent(slug)}/campaigns`, { auth: true });
+    if (!Array.isArray(rows) || rows.some(row => !row?.id)) throw new Error("فهرست تبلیغات معتبر نیست.");
+    return rows;
+  },
   /**
    * Keep campaign creation on the common authenticated client.  Besides
    * attaching the current token, this gives the seller panel the same

@@ -55,7 +55,7 @@ export interface Roadmap {
 export function sellerRoadmap(signals: SellerGoalSignals): Roadmap {
   const done: Record<RoadmapStepId, boolean> = {
     store: signals.hasStore,
-    product: signals.selectedCount > 0,
+    product: signals.selectedCount > 0 || signals.hasOrders === true,
     // An existing order also proves a product was published and buyable,
     // so a failed counts read cannot push a selling store back to setup.
     margin: (signals.publishedCount ?? 0) > 0 || signals.hasOrders === true,
@@ -113,9 +113,8 @@ export interface SellerGoal {
  */
 export function sellerGoals(signals: SellerGoalSignals): SellerGoal[] {
   const roadmap = sellerRoadmap(signals);
-  const nextGoal: GoalId | undefined = roadmap.nextStep === 'product' ? 'products'
-    : roadmap.nextStep
-    ?? ((signals.orderFollowUp ?? 0) > 0 ? 'orders' : undefined);
+  const nextGoal: GoalId | undefined = (signals.orderFollowUp ?? 0) > 0 ? 'orders'
+    : roadmap.nextStep === 'product' ? 'products' : roadmap.nextStep;
   const state = (id: GoalId, done: boolean, ready: boolean): GoalState =>
     done ? 'done' : id === nextGoal ? 'next' : ready ? 'ready' : 'open';
   return [

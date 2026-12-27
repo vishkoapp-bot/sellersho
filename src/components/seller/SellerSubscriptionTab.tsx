@@ -152,10 +152,14 @@ function SellerSubscriptionContent({ onManageStores }: { onManageStores: () => v
         <button type="button" className={secondaryStyle} onClick={onManageStores}>مدیریت فروشگاه‌ها</button>
       </div>
       <ProfileExpiry profile={profile} />
+      {currentStore.activeProductIds && <p className="text-sm leading-7 text-slate-700">
+        سهم «<bdi>{currentStore.name}</bdi>» از ظرفیت مصرف‌شدهٔ حساب {number(currentStore.activeProductIds.length)} کالا از {number(profile.productCount)} کالاست.
+      </p>}
       <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-brand-border pt-4 text-sm lg:grid-cols-4">
         {limits.map(({label, used, max}) => <div key={label}>
           <dt className="text-slate-600">{label}</dt>
           <dd className="mt-1 font-bold">{max === null ? `${number(used)} · نامحدود` : `${number(used)} از ${number(max)}`}</dd>
+          {max !== null && <dd className="mt-1 text-xs text-brand-deep">{number(Math.max(0, max - used))} ظرفیت آزاد</dd>}
           {max !== null && max > 0 && <div aria-hidden className="mt-2 h-1 overflow-hidden rounded-full bg-slate-100">
             {/* Full-but-normal capacity (e.g. 1 of 1 store) is not a
                 warning: red only when usage is over the limit, and the

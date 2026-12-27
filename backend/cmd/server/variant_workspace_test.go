@@ -177,8 +177,11 @@ func TestVariantWorkspaceSellerVisibilityCanonicalPriceAndScope(t *testing.T) {
 	if !found {
 		t.Fatal("missing hidden SKU from management view")
 	}
-	wantAttention := 0
+	wantAttention, wantReady := 0, 0
 	for _, row := range page.WorkItems {
+		if row.Ready {
+			wantReady++
+		}
 		if row.NeedsAttention {
 			wantAttention++
 		}
@@ -186,7 +189,7 @@ func TestVariantWorkspaceSellerVisibilityCanonicalPriceAndScope(t *testing.T) {
 	countRec := request(owner, http.MethodGet, "/api/v1/seller/variant-effective-margins?workspace=count&storeId="+store, "", list)
 	var countPage map[string]int
 	if err := json.Unmarshal(countRec.Body.Bytes(), &countPage); countRec.Code != http.StatusOK || err != nil ||
-		len(countPage) != 1 || countPage["attentionCount"] != wantAttention {
+		len(countPage) != 2 || countPage["readyCount"] != wantReady || countPage["attentionCount"] != wantAttention {
 		t.Fatalf("attention count differs from workspace rows: HTTP=%d body=%s err=%v", countRec.Code, countRec.Body, err)
 	}
 	write := func(w http.ResponseWriter, r *http.Request) {
@@ -218,4 +221,49 @@ func TestVariantWorkspaceSellerVisibilityCanonicalPriceAndScope(t *testing.T) {
 	if rec := request(owner, http.MethodPut, marginPath, makePayload("15", "null", capacityFixtureUUID("cap-sku-8")), write); rec.Code != http.StatusConflict {
 		t.Fatalf("unrelated SKU accepted HTTP=%d body=%s", rec.Code, rec.Body)
 	}
+}
+
+func TestSellerExplicitZeroAndLegacyClear(t *testing.T) {
+	rp := variantEffectiveMarginFixture(t)
+	const store, product = "cap-store-2", "cap-product-1"
+	owner := capacityFixtureUUID("cap-seller-2")
+	var floor float64
+	if err := rp.db.QueryRow("SELECT min_profit_margin FROM platform_settings WHERE id=1").Scan(&floor); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		execEffectiveMarginsSQL(t, rp, "UPDATE platform_settings SET min_profit_margin=$1 WHERE id=1", floor)
+		execEffectiveMarginsSQL(t, rp, "DELETE FROM store_product_overrides WHERE store_id=$1 AND product_id=$2", store, product)
+	})
+	save := func(kind string, value int, want int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"type":%q,"targetId":%q,"mode":"percent","value":%d}`, kind, product, value)
+		req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body))
+		ctx := context.WithValue(req.Context(), userClaimsKey, &auth.UserClaims{UserID: owner, Role: "seller"})
+		rec := httptest.NewRecorder()
+		handleStoreOverrides(rec, req, ctx, store, rp.storeRepo)
+		if rec.Code != want {
+			t.Fatalf("pricing %s %d: got %d, want %d", kind, value, rec.Code, want)
+		}
+	}
+	execEffectiveMarginsSQL(t, rp, "UPDATE platform_settings SET min_profit_margin=0 WHERE id=1")
+	save("product", 10, http.StatusOK)
+	save("product_zero", 0, http.StatusOK)
+	read := func(want bool) {
+		t.Helper()
+		got, err := rp.storeRepo.GetStoreBySlug(context.Background(), store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if value, ok := got.ProductPriceOverrides[product]; ok != want || value != 0 {
+			t.Fatalf("product margin value=%v present=%v, want zero present=%v", value, ok, want)
+		}
+	}
+	read(true)
+	execEffectiveMarginsSQL(t, rp, "UPDATE platform_settings SET min_profit_margin=5 WHERE id=1")
+	save("product_zero", 0, http.StatusBadRequest)
+	save("product", -1, http.StatusBadRequest)
+	read(true)
+	save("product", 0, http.StatusOK)
+	read(false)
 }

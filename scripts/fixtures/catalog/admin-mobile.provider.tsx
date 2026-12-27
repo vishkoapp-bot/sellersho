@@ -14,6 +14,7 @@ let warehouseReturnAddress = {
 };
 let finishTransfer: (() => void) | undefined;
 let storefrontApprovalPending = true;
+const approvalId = 'req-e2f12b33-3954-4561-b23a-bbeb33832d00';
 let adminBanners = params.has('seed-banners') ? [{
   id: 'fixture-banner', title: 'بنر نمونه برای ویرایش', subtitle: '', position: 'hero', sortOrder: 0, isActive: true,
   imageUrl: '/storefront/campaigns/selersho-editorial-digital-v1.webp', linkUrl: '/catalog',
@@ -163,16 +164,17 @@ window.fetch = async (input, options) => {
   }
   if (pathname === '/api/v1/admin/approvals') {
     return Response.json(storefrontApprovalPending ? [{
-      id: 'store-name-approval', entityType: 'store_name', targetId: 'fixture-store',
+      id: approvalId, entityType: 'store_name', targetId: 'fixture-store',
       title: 'درخواست تغییر نام ویترین نمونه', requestedBy: 'فروشنده نمونه',
-      requestedData: { newName: 'ویترین نمونه' }, status: 'pending', createdAt: '2026-11-22T00:00:00Z',
+      requestedData: { previousValue: 'نام پیشین', value: 'ویترین تازه' }, status: 'pending', createdAt: '2026-11-22T00:00:00Z',
     }] : []);
   }
-  if (pathname === '/api/v1/admin/approvals/store-name-approval/review' && options?.method === 'POST') {
+  if (pathname === `/api/v1/admin/approvals/${approvalId}/review` && options?.method === 'POST') {
     const { status } = JSON.parse(String(options.body));
     if (status !== 'approved') return Response.json({ error: 'تأیید درخواست ثبت نشد.' }, { status: 400 });
+    if (params.has('wrong-receipt') && attempt === 1) return Response.json({ success: true, id: 'other', status });
     storefrontApprovalPending = false;
-    return Response.json({ success: true, id: 'store-name-approval', status });
+    return Response.json({ success: true, id: approvalId, status });
   }
   if (pathname === '/api/v1/admin/operations') {
     return Response.json({ jobs: [], overdueQC: [], supplierSLA: [], jobHealth: [] });

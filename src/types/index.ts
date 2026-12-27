@@ -201,6 +201,8 @@ export interface StoreSlugChangeRequest {
 }
 
 export type ApprovalEntityType = 
+  | 'product_addon'
+  | 'warranty_property'
   | 'store_name' 
   | 'store_slug' 
   | 'custom_domain' 

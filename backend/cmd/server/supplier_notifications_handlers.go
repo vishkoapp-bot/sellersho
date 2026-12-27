@@ -85,7 +85,7 @@ func sellerNotificationFilter() (string, []any) {
 		OR (kind = $11 AND EXISTS (SELECT 1 FROM support_tickets
 			WHERE support_tickets.id = (notification_outbox.payload->>'ticket_id')
 			AND requester_role = 'seller' AND requester_user_id = $1::uuid))
-		OR (kind = $12 AND payload->>'entity_type' IN ('store_name','store_slug','custom_domain')
+		OR (kind = ANY($12) AND payload->>'entity_type' IN ('store_name','store_slug','custom_domain')
 			AND EXISTS (SELECT 1 FROM pending_approvals pa
 				WHERE pa.id = (notification_outbox.payload->>'approval_id')
 				AND pa.target_id IN (SELECT id FROM stores WHERE owner_user_id = $1::uuid)))
@@ -106,7 +106,7 @@ func sellerNotificationFilter() (string, []any) {
 		repository.NotifKindFinanceAdjustment,
 		pq.Array([]string{repository.NotifKindPayoutReviewed, repository.NotifKindPayoutTransfer}),
 		repository.NotifKindTicketReply,
-		repository.NotifKindApprovalRejected,
+		pq.Array([]string{repository.NotifKindApprovalRejected, repository.NotifKindStoreChangeApproved}),
 	}
 }
 

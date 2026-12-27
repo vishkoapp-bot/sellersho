@@ -6007,6 +6007,7 @@ type SupplierAddon struct {
 	PriceValue      float64           `json:"priceValue"`
 	CapToman        int64             `json:"capToman"`
 	ApprovalStatus  string            `json:"approvalStatus"`
+	ProposalStatus  string            `json:"proposalStatus,omitempty"`
 	RejectionReason *string           `json:"rejectionReason,omitempty"`
 	IsActive        bool              `json:"isActive"`
 	SortOrder       int               `json:"sortOrder"`
@@ -6023,8 +6024,15 @@ type AddonAttachment struct {
 func (r *SupplierRepository) ListSupplierAddons(ctx context.Context, supplierID string) ([]SupplierAddon, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, title, COALESCE(description, ''), kind, price_mode, price_value,
-		       cap_toman, approval_status, rejection_reason, is_active, sort_order, linked_product_id, created_at
-		FROM product_addons WHERE owner_type = 'supplier' AND owner_supplier_id = $1
+		       cap_toman, approval_status, COALESCE(review.reason, rejection_reason), is_active,
+		       sort_order, linked_product_id, created_at, COALESCE(review.status,'')
+		FROM product_addons a
+		LEFT JOIN LATERAL (
+			SELECT p.status, p.rejection_reason AS reason FROM pending_approvals p
+			WHERE p.entity_type='product_addon' AND p.target_id=a.id AND p.requested_by=$1
+			ORDER BY (p.status='pending') DESC, p.created_at DESC, p.id DESC LIMIT 1
+		) review ON a.approval_status='approved'
+		WHERE owner_type = 'supplier' AND owner_supplier_id = $1
 		ORDER BY sort_order ASC, created_at DESC
 	`, supplierID)
 	if err != nil {
@@ -6035,7 +6043,7 @@ func (r *SupplierRepository) ListSupplierAddons(ctx context.Context, supplierID 
 	for rows.Next() {
 		var a SupplierAddon
 		if err := rows.Scan(&a.ID, &a.Title, &a.Description, &a.Kind, &a.PriceMode, &a.PriceValue,
-			&a.CapToman, &a.ApprovalStatus, &a.RejectionReason, &a.IsActive, &a.SortOrder, &a.LinkedProductID, &a.CreatedAt); err != nil {
+			&a.CapToman, &a.ApprovalStatus, &a.RejectionReason, &a.IsActive, &a.SortOrder, &a.LinkedProductID, &a.CreatedAt, &a.ProposalStatus); err != nil {
 			return nil, err
 		}
 		a.Attachments = []AddonAttachment{}
@@ -6089,19 +6097,26 @@ func (r *SupplierRepository) CreateSupplierAddon(ctx context.Context, supplierID
 	if err := validateAddonMoney(a); err != nil {
 		return nil, err
 	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
 	a.ID = "addon-" + uuid.NewString()[:12]
-	_, err := r.db.ExecContext(ctx, `
+	_, err = tx.ExecContext(ctx, `
 		INSERT INTO product_addons (id, owner_type, owner_supplier_id, title, description, kind, price_mode, price_value, cap_toman, approval_status, is_active, sort_order, linked_product_id)
 		VALUES ($1, 'supplier', $2, $3, $4, $5, $6, $7, $8, 'pending', FALSE, $9, $10)
 	`, a.ID, supplierID, a.Title, a.Description, a.Kind, a.PriceMode, a.PriceValue, a.CapToman, a.SortOrder, a.LinkedProductID)
 	if err != nil {
 		return nil, err
 	}
-	created, err := r.GetSupplierAddon(ctx, supplierID, a.ID)
-	if err != nil {
+	if err := queueAddonReview(ctx, tx, supplierID, a); err != nil {
 		return nil, err
 	}
-	return created, nil
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return r.GetSupplierAddon(ctx, supplierID, a.ID)
 }
 
 func (r *SupplierRepository) GetSupplierAddon(ctx context.Context, supplierID, addonID string) (*SupplierAddon, error) {
@@ -6121,9 +6136,15 @@ func (r *SupplierRepository) UpdateSupplierAddonInPlace(ctx context.Context, sup
 	if err := validateAddonMoney(a); err != nil {
 		return err
 	}
-	res, err := r.db.ExecContext(ctx, `
-		UPDATE product_addons SET title = $1, description = $2, kind = $3, price_mode = $4, price_value = $5, cap_toman = $6, sort_order = $7, linked_product_id = $8, updated_at = NOW()
-		WHERE id = $9 AND owner_type = 'supplier' AND owner_supplier_id = $10
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `
+		UPDATE product_addons SET title = $1, description = $2, kind = $3, price_mode = $4, price_value = $5, cap_toman = $6, sort_order = $7, linked_product_id = $8, updated_at = NOW(),
+			approval_status='pending', rejection_reason=NULL, is_active=FALSE
+		WHERE id = $9 AND owner_type = 'supplier' AND owner_supplier_id = $10 AND approval_status<>'approved'
 	`, a.Title, a.Description, a.Kind, a.PriceMode, a.PriceValue, a.CapToman, a.SortOrder, a.LinkedProductID, a.ID, supplierID)
 	if err != nil {
 		return err
@@ -6135,32 +6156,36 @@ func (r *SupplierRepository) UpdateSupplierAddonInPlace(ctx context.Context, sup
 	if n == 0 {
 		return sql.ErrNoRows
 	}
-	return nil
+	if err := queueAddonReview(ctx, tx, supplierID, a); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (r *SupplierRepository) StageSupplierAddonUpdate(ctx context.Context, supplierID string, a *SupplierAddon) error {
 	if err := validateAddonMoney(a); err != nil {
 		return err
 	}
-	data, err := json.Marshal(map[string]interface{}{
-		"title": a.Title, "description": a.Description, "kind": a.Kind, "priceMode": a.PriceMode,
-		"priceValue": a.PriceValue, "capToman": a.CapToman, "sortOrder": a.SortOrder, "linkedProductId": a.LinkedProductID,
-	})
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	propID := "prop-addon-" + uuid.NewString()[:12]
-	_, err = r.db.ExecContext(ctx, `
-		INSERT INTO pending_approvals (id, entity_type, target_id, title, requested_data, requested_by, status)
-		VALUES ($1, 'product_addon', $2, $3, $4, $5, 'pending')
-	`, propID, a.ID, a.Title, data, supplierID)
-	return err
+	defer tx.Rollback()
+	var id string
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM product_addons WHERE id=$1 AND owner_type='supplier'
+		AND owner_supplier_id=$2 AND approval_status='approved' FOR UPDATE`, a.ID, supplierID).Scan(&id); err != nil {
+		return err
+	}
+	if err := queueAddonReview(ctx, tx, supplierID, a); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (r *SupplierRepository) SetSupplierAddonActive(ctx context.Context, supplierID, addonID string, active bool) error {
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE product_addons SET is_active = $1, updated_at = NOW()
-		WHERE id = $2 AND owner_type = 'supplier' AND owner_supplier_id = $3
+		WHERE id = $2 AND owner_type = 'supplier' AND owner_supplier_id = $3 AND (NOT $1 OR approval_status='approved')
 	`, active, addonID, supplierID)
 	if err != nil {
 		return err
@@ -6182,7 +6207,7 @@ func (r *SupplierRepository) SetSupplierAddonAttachments(ctx context.Context, su
 	}
 	defer tx.Rollback()
 	var owner string
-	err = tx.QueryRowContext(ctx, `SELECT owner_supplier_id FROM product_addons WHERE id = $1 AND owner_type = 'supplier'`, addonID).Scan(&owner)
+	err = tx.QueryRowContext(ctx, `SELECT owner_supplier_id FROM product_addons WHERE id = $1 AND owner_type = 'supplier' FOR UPDATE`, addonID).Scan(&owner)
 	if err != nil {
 		return err
 	}

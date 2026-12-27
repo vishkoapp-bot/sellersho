@@ -16,6 +16,21 @@ function stubFetch(status: number, contentType: string, body: string) {
   }));
 }
 
+test('mutation responses reject explicit failure and HTML while preserving a queued price review', async () => {
+  for (const [type, body] of [['application/json', '{"success":false}'], ['text/html', '<html>Dashboard</html>']]) {
+    const fake = stubFetch(200, type, body);
+    try {
+      for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
+        await assert.rejects(apiRequest('/test', { method }), (err: unknown) => err instanceof ApiError && err.status === 0);
+      }
+    } finally { fake.mock.restore(); }
+  }
+  const pending = { status: 'pending_review', success: false, requestId: 'price-1' };
+  const fake = stubFetch(202, 'application/json', JSON.stringify(pending));
+  try { assert.deepEqual(await apiRequest('/test', { method: 'PATCH' }), pending); }
+  finally { fake.mock.restore(); }
+});
+
 test('PR-3 raw-JSON 403 becomes Persian, never the JSON literal', async (t) => {
   const body = '{"error":"Resource does not belong to your supplier"}';
   const fake = stubFetch(403, 'text/plain', body);

@@ -172,7 +172,10 @@ fi
 # Row counts per table, before the scrub (exact counts, captured
 # into a snapshot table — pg_stat_user_tables can lag).
 "$PSQL" "$DB_URL" -v ON_ERROR_STOP=1 -c "
-CREATE TABLE public.fin014_scrub_counts_before (tbl text PRIMARY KEY, rows bigint NOT NULL);
+CREATE TABLE public.fin014_scrub_counts_before (
+  tbl text PRIMARY KEY, rows bigint NOT NULL,
+  catalog_before jsonb, catalog_writers int[] NOT NULL DEFAULT '{}'
+);
 " >/dev/null
 "$PSQL" "$DB_URL" -v ON_ERROR_STOP=1 -c "
 DO \$\$
@@ -184,10 +187,30 @@ BEGIN
   LOOP
     q := format('SELECT count(*) FROM %I', r.table_name);
     EXECUTE q INTO n;
-    INSERT INTO public.fin014_scrub_counts_before VALUES ('public.' || r.table_name, n);
+    INSERT INTO public.fin014_scrub_counts_before(tbl, rows) VALUES ('public.' || r.table_name, n);
   END LOOP;
+  IF to_regclass('public.public_catalog_generations') IS NOT NULL THEN
+    UPDATE public.fin014_scrub_counts_before
+    SET catalog_before = (SELECT coalesce(jsonb_object_agg(writer,generation),'{}'::jsonb)
+                          FROM public.public_catalog_generations)
+    WHERE tbl='public.public_catalog_generations';
+  END IF;
 END \$\$;
 " >/dev/null
+
+# Each psql session is a different writer. Even a zero-row UPDATE on a
+# catalog source fires its statement trigger. Track the exact expected
+# counter bump in the same transaction, without disabling invalidation.
+scrub_update() {
+  "$PSQL" "$DB_URL" -v ON_ERROR_STOP=1 -c "
+    $2;
+    UPDATE public.fin014_scrub_counts_before
+       SET catalog_writers=array_append(catalog_writers,pg_backend_pid())
+     WHERE tbl='public.public_catalog_generations' AND EXISTS (
+       SELECT 1 FROM pg_trigger WHERE tgrelid='public.$1'::regclass
+         AND tgname='invalidate_public_catalog' AND tgenabled IN ('O','A')
+     );" >/dev/null
+}
 
 echo "fin014-snapshot-scrub: scrubbing ..."
 # The scrub rewrites PII columns only — but the deferred FIN-007
@@ -223,7 +246,7 @@ echo "$TRANSFORMS" | while IFS='|' read -r tbl col repl; do
     echo "  SKIP (column missing): $tbl.$col"
     continue
   fi
-  "$PSQL" "$DB_URL" -v ON_ERROR_STOP=1 -c "UPDATE $tbl SET $col = $repl WHERE $(scope_where "$tbl")" >/dev/null
+  scrub_update "$tbl" "UPDATE $tbl SET $col = $repl WHERE $(scope_where "$tbl")"
   echo "  scrubbed: $tbl.$col"
 done
 # Credential sweep: NULL the KNOWN platform-credential columns
@@ -247,7 +270,7 @@ echo "$CRED_COLUMNS" | while IFS='|' read -r tbl col; do
     echo "  SKIP (column missing): $tbl.$col"
     continue
   fi
-  "$PSQL" "$DB_URL" -v ON_ERROR_STOP=1 -c "UPDATE $tbl SET $col = NULL WHERE $(scope_where "$tbl") AND $col IS NOT NULL" >/dev/null
+  scrub_update "$tbl" "UPDATE $tbl SET $col = NULL WHERE $(scope_where "$tbl") AND $col IS NOT NULL"
   echo "  nulled credential column: $tbl.$col"
 done
 reported=$("$PSQL" "$DB_URL" -tA -c "
@@ -302,12 +325,25 @@ after = dict((row.split("|")[0], int(row.split("|")[1]))
              for row in psql_out(
                  "SELECT schemaname || '.' || relname, n_live_tup FROM pg_stat_user_tables "
                  "WHERE schemaname='public' AND relname <> 'fin014_scrub_counts_before'"))
-mismatch = {t: (before.get(t), after.get(t)) for t in set(before) | set(after)
-            if before.get(t) != after.get(t)}
+expected = before.copy()
+catalog = 'public.public_catalog_generations'
+if catalog in before:
+    snapshot = psql_out("SELECT catalog_before, array_to_json(catalog_writers) "
+                        "FROM public.fin014_scrub_counts_before WHERE tbl='public.public_catalog_generations'")
+    counters, writers = map(json.loads, snapshot[0].split('|'))
+    for writer in writers:
+        counters[str(writer)] = counters.get(str(writer), 0) + 1
+    observed = dict((pid, int(n)) for pid, n in (line.split('|') for line in
+                    psql_out("SELECT writer,generation FROM public.public_catalog_generations")))
+    if observed != counters:
+        sys.exit("fin014-snapshot-scrub: FAIL: unexpected catalog invalidation counters")
+    expected[catalog] = len(counters)
+mismatch = {t: (expected.get(t), after.get(t)) for t in set(expected) | set(after)
+            if expected.get(t) != after.get(t)}
 if mismatch:
     print(f"fin014-snapshot-scrub: FAIL: row counts changed: {mismatch}", file=sys.stderr)
     sys.exit(1)
-print(f"fin014-snapshot-scrub: row counts unchanged across {len(after)} tables")
+print(f"fin014-snapshot-scrub: verified row counts and catalog invalidations across {len(after)} tables")
 
 # PII pattern scan over every character column of every user-data
 # table, in a single UNION ALL query (one psql call, not one per
@@ -362,7 +398,7 @@ if manifest:
             "tableCount": len(after),
             "rowCounts": after,
             "transforms": "named column transforms + credential sweep (see script)",
-            "verification": "row counts unchanged; no PII patterns (mobile/email/IBAN) in any character column of a user-data table (views, schema_migrations, site_content excluded by design — see script)",
+            "verification": "row counts unchanged except verified catalog invalidation counters; no PII patterns (mobile/email/IBAN) in any character column of a user-data table (views, schema_migrations, site_content excluded by design — see script)",
         }, f, indent=2)
         f.write("\n")
     print(f"fin014-snapshot-scrub: PASS: manifest written to {manifest}")

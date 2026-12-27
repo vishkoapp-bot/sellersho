@@ -1,5 +1,8 @@
 import { storePublicUrlPrefix } from '../../utils/routing';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { supportApi } from '../../services/supportApi';
+import { sellerSectionHref } from './SellerNavigation';
+import { newUuid } from '../../services/uuid';
 import { WorkspaceAlternatives } from '../common/WorkspaceAlternatives';
 import { useStore } from '../../context/StoreContext';
 import { SellerSignIn } from '../auth/PartnerSignIn';
@@ -33,6 +36,7 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
 }) => {
   const {
     sellerSession,
+    currentStore,
     setSellerSession,
     logoutSeller,
     stores,
@@ -60,7 +64,19 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
 
   // Suspended Appeal State
   const [appealText, setAppealText] = useState('');
-  const [appealSent, setAppealSent] = useState(false);
+  const [appealTicket, setAppealTicket] = useState('');
+  const [appealSaving, setAppealSaving] = useState(false);
+  const appealKey = useRef<string | null>(null);
+  const requestedShop = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('shop');
+  const selectedShop = !isMockMode() && sellerSession?.status === 'active'
+    ? stores.find(store => store.id === requestedShop && store.ownerType === 'dropshipper') ?? currentStore
+    : undefined;
+  const linkedStoreId = selectedShop?.id ?? sellerSession?.storeId;
+  useEffect(() => {
+    setAppealTicket('');
+    setAppealText('');
+    appealKey.current = null;
+  }, [linkedStoreId, sellerSession?.token]);
 
   useEffect(() => {
     if (step !== 'otp' || countdown <= 0) {
@@ -448,8 +464,8 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
   // ============================================================================
   // CASE 2: SUSPENDED STORE GUARD -> INTERCEPT BEFORE DASHBOARD
   // ============================================================================
-  const linkedStoreId = sellerSession.storeId;
   const isSuspended =
+    selectedShop?.status === 'suspended' ||
     sellerSession.status === 'suspended' ||
     (linkedStoreId && storeStatuses[linkedStoreId] === 'suspended');
 
@@ -480,8 +496,10 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
             </h2>
             <WorkspaceAlternatives current="seller" />
             <p className="text-xs text-slate-600 leading-relaxed">
-              <strong>{sellerSession.fullName}</strong>، فروشگاهت به علت زیر در وضعیت تعلیق است:
+              <strong>{sellerSession.fullName}</strong>، فروشگاه «{selectedShop?.name || 'شما'}» در وضعیت تعلیق است.
             </p>
+            {selectedShop && stores.filter(store => store.ownerType === 'dropshipper' && store.id !== linkedStoreId)
+              .map(store => <a key={store.id} className="block py-2 text-sm text-brand-deep underline" href={sellerSectionHref('overview', undefined, store.id)}>مشاهدهٔ فروشگاه «{store.name}»</a>)}
             <div className="p-3 rounded-2xl bg-rose-50/70 border border-rose-200/80 text-xs text-rose-800 font-medium leading-relaxed">
               {sellerSession.suspensionReason ||
                 'تعلیق موقت توسط واحد نظارت و بازرسی پلتفرم سلرشو.'}
@@ -495,30 +513,46 @@ export const SellerAuthGuard: React.FC<SellerAuthGuardProps> = ({
             <h3 className="text-xs font-bold text-slate-800">
               ثبت درخواست بررسی مجدد و رفع تعلیق
             </h3>
-            {appealSent ? (
-              <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs flex items-center gap-2 font-bold">
+            {appealTicket ? (
+              <div role="status" className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
                 <CheckCircle2 className="w-4 h-4 shrink-0"  strokeWidth={1.5}/>
-                <span>درخواست رفع تعلیقت در صف بررسی مدیریت ثبت شد.</span>
+                <span>درخواست رفع تعلیق در پشتیبانی ثبت شد. شماره پیگیری <bdi>{appealTicket}</bdi></span>
               </div>
             ) : (
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
-                  setAppealSent(true);
-                  success('درخواست رفع تعلیق برای مدیر ارشد پلتفرم ارسال گردید.');
+                  if (!appealText.trim() || appealSaving) return;
+                  setAppealSaving(true);
+                  try {
+                    const key = appealKey.current ??= newUuid();
+                    const result = isMockMode() ? { id: 'آزمایشی' } : await supportApi.create('seller', {
+                      kind: 'general', storeId: linkedStoreId || undefined,
+                      subject: 'درخواست بررسی مجدد و رفع تعلیق فروشگاه', message: appealText.trim(),
+                    }, key);
+                    if (typeof result?.id !== 'string' || !result.id.trim()) throw new Error();
+                    if (appealKey.current === key) setAppealTicket(result.id);
+                  } catch {
+                    error('ثبت درخواست رفع تعلیق تأیید نشد. دوباره تلاش کن.');
+                  } finally {
+                    setAppealSaving(false);
+                  }
                 }}
                 className="space-y-2.5"
               >
                 <textarea
                   rows={3}
                   value={appealText}
-                  onChange={(e) => setAppealText(e.target.value)}
+                  disabled={appealSaving}
+                  maxLength={10000}
+                  onChange={(e) => { appealKey.current = null; setAppealText(e.target.value); }}
                   placeholder="توضیحات خود را جهت تعهد به ضوابط قیمت‌گذاری و رفع مسدودی وارد نمایید..."
                   className="w-full text-xs p-3 rounded-2xl bg-slate-50 border border-slate-200 focus:outline-hidden"
                   required
                 />
                 <button
                   type="submit"
+                  disabled={appealSaving || !appealText.trim()}
                   className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5"
                 >
                   <Send className="w-3.5 h-3.5"  strokeWidth={1.5}/>

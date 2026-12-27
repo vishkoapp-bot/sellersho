@@ -57,6 +57,62 @@ function buildCatalog() {
   });
 }
 
+test('originality waits for an exact PATCH acknowledgement, survives reload and can be restored', async () => {
+  const bundle = await buildCatalog();
+  const product = { id: 'p-123', title: 'کالای آزمون اصالت', isOriginal: true };
+  const writes: unknown[] = [];
+  const server = createServer(async (req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/api/v1/admin/products/active-catalog') return res.end(JSON.stringify([product]));
+    if (req.url === '/api/v1/admin/products/proposals') return res.end('[]');
+    if (req.url === '/api/v1/admin/products/p-123/originality' && req.method === 'PATCH') {
+      let body = '';
+      for await (const part of req) body += part;
+      const input = JSON.parse(body);
+      writes.push(input);
+      if (writes.length === 1) { res.statusCode = 503; return res.end('{}'); }
+      if (writes.length === 2) return res.end(JSON.stringify({ success: true, ...product }));
+      product.isOriginal = input.isOriginal;
+      return res.end(JSON.stringify({ success: true, ...product }));
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end('<div id="root"></div><script>' + bundle.outputFiles[0].text + '</script>');
+  });
+  const browser = await puppeteer.launch({ args: ['--no-sandbox'], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : process.platform === 'win32' ? { channel: 'chrome' as const } : {}) });
+  try {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address(); assert.ok(address && typeof address === 'object');
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${address.port}`);
+    const toggle = 'article button::-p-text(تغییر اصالت)';
+    const confirm = 'dialog button::-p-text(تأیید تغییر)';
+    await page.waitForSelector(toggle);
+    await page.click(toggle);
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await page.click(confirm);
+      await waitFor(() => writes.length === attempt);
+      await page.waitForSelector('dialog [role=alert]');
+      assert.doesNotMatch(await page.$eval('article', el => el.textContent ?? ''), /غیر اصل/);
+    }
+    await page.click(confirm);
+    await page.waitForSelector('dialog', { hidden: true });
+    await page.reload();
+    await page.waitForSelector(toggle);
+    assert.match(await page.$eval('article', el => el.textContent ?? ''), /غیر اصل/);
+    await page.click(toggle);
+    await page.click(confirm);
+    await page.waitForSelector('dialog', { hidden: true });
+    await page.reload();
+    await page.waitForSelector(toggle);
+    assert.doesNotMatch(await page.$eval('article', el => el.textContent ?? ''), /غیر اصل/);
+    assert.deepEqual(writes, [false, false, false, true].map(isOriginal => ({ isOriginal })));
+  } finally {
+    await browser.close();
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test('D2 dedupe, stale-while-revalidate, focus debounce and timeout error', { timeout: 120000 }, async () => {
   const bundle = await buildCatalog();
   let mode: 'hold' | 'rows' | 'empty' | 'error500' | 'slow' = 'hold';

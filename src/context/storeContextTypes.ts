@@ -271,7 +271,7 @@ export interface StoreContextType {
   toggleCategoryActiveProducts: (categorySlug: string, enable: boolean) => void;
   updateStoreProductPriceOverride: (productId: string, profitD: number) => void;
   updateStoreCategoryPriceOverride: (categorySlug: string, marginPercent: number) => void;
-  updateStoreBuilderConfig: (config: StoreBuilderConfig, publishImmediately?: boolean) => void;
+  updateStoreBuilderConfig: (config: StoreBuilderConfig, publishImmediately?: boolean) => Promise<void>;
   revertStoreBuilderConfig: () => void;
   updateStoreCustomDomain: (domain: string) => void;
   updateStorePlan: (planId: 'trial' | 'standard' | 'pro' | 'vip') => void;
@@ -304,7 +304,7 @@ export interface StoreContextType {
   preMadeWidgets: PreMadeWidget[];
   createPreMadeWidget: (widget: Omit<PreMadeWidget, 'id' | 'createdAt'>) => void;
   updateSellerDealsWidgetConfig: (config: Store['sellerDealsWidgetConfig']) => void;
-  updateCentralDealsFilter: (filter: 'my_niches' | 'manual' | 'all', productIds?: string[]) => void;
+  updateCentralDealsFilter: (filter: 'my_niches' | 'manual' | 'all', productIds?: string[]) => Promise<void>;
 
   // Sheba Name Verification
 

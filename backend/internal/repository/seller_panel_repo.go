@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/drup/platform/internal/contentpolicy"
 	"github.com/drup/platform/internal/customdomain"
@@ -711,19 +710,8 @@ func (r *StoreRepository) RequestStoreChange(ctx context.Context, userID, slug, 
 		_, err = r.RequestDomain(ctx, userID, slug, d)
 		return err
 	}
-	if strings.TrimSpace(value) == "" || utf8.RuneCountInString(value) > 150 {
-		return ErrStoreInput
-	}
-	value, err = normalizeStoreChangeValue(kind, value)
-	if err != nil {
-		return err
-	}
-	raw, _ := json.Marshal(map[string]string{"value": value, "storeId": store.ID})
-	_, err = r.db.ExecContext(ctx, `INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by,status) VALUES($1,$2,$3,$4,$5,$6,'pending')`, "req-"+uuid.NewString(), kind, store.ID, fmt.Sprintf("%s: %s", kind, value), raw, userID)
-	if err != nil {
-		return err
-	}
-	return nil
+	_, err = r.RequestStoreIdentityChange(ctx, userID, store.ID, kind, value)
+	return err
 }
 
 var validStoreChangeSlug = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)

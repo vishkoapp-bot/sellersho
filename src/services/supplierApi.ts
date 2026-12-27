@@ -526,10 +526,25 @@ export const supplierApi = {
   getOrderAddons: async (orderId: string) => { const r = await apiRequest<any>(`/supplier/orders/${encodeURIComponent(orderId)}/addons`, { method: "GET", auth: true }); return { addons: r.addons || [], total: r.total || 0 }; },
   // FIX 50 — live addons widget (Ql) clients.
   getAddons: async (): Promise<SupplierAddonDto[]> => { const r = await apiRequest<any>('/supplier/addons', { method: 'GET', auth: true }); return r.addons || []; },
-  createAddon: (payload: Record<string, unknown>) => apiRequest<SupplierAddonDto>('/supplier/addons', { method: 'POST', auth: true, body: JSON.stringify(payload) }),
-  updateAddon: (id: string, payload: Record<string, unknown>) => apiRequest<{ staged: boolean }>(`/supplier/addons/${encodeURIComponent(id)}`, { method: 'PUT', auth: true, body: JSON.stringify(payload) }),
-  setAddonActive: (id: string, isActive: boolean) => apiRequest(`/supplier/addons/${encodeURIComponent(id)}/active`, { method: 'PATCH', auth: true, body: JSON.stringify({ isActive }) }),
-  setAddonAttachments: (id: string, productIds: string[]) => apiRequest(`/supplier/addons/${encodeURIComponent(id)}/attachments`, { method: 'PUT', auth: true, body: JSON.stringify({ attachments: productIds.map((productId) => ({ scopeType: 'product', productId })) }) }),
+  createAddon: async (payload: Record<string, unknown>) => {
+    const addon = await apiRequest<SupplierAddonDto>('/supplier/addons', { method: 'POST', auth: true, body: JSON.stringify(payload) });
+    if (!addon?.id || addon.approvalStatus !== 'pending') throw new Error('ثبت محصول مکمل تأیید نشد.');
+    return addon;
+  },
+  updateAddon: async (id: string, payload: Record<string, unknown>) => {
+    const result = await apiRequest<{ id: string; staged: boolean }>(`/supplier/addons/${encodeURIComponent(id)}`, { method: 'PUT', auth: true, body: JSON.stringify(payload) });
+    if (result?.id !== id || typeof result.staged !== 'boolean') throw new Error('ثبت ویرایش محصول مکمل تأیید نشد.');
+    return result;
+  },
+  setAddonActive: async (id: string, isActive: boolean) => {
+    const result = await apiRequest<{ ok: boolean; id: string; isActive: boolean }>(`/supplier/addons/${encodeURIComponent(id)}/active`, { method: 'PATCH', auth: true, body: JSON.stringify({ isActive }) });
+    if (!result?.ok || result.id !== id || result.isActive !== isActive) throw new Error('تغییر وضعیت محصول مکمل تأیید نشد.');
+  },
+  setAddonAttachments: async (id: string, productIds: string[]) => {
+    const attachments = productIds.map(productId => ({ scopeType: 'product', productId }));
+    const result = await apiRequest<{ ok: boolean; id: string }>(`/supplier/addons/${encodeURIComponent(id)}/attachments`, { method: 'PUT', auth: true, body: JSON.stringify({ attachments }) });
+    if (!result?.ok || result.id !== id) throw new Error('ذخیرهٔ اتصال به کالاها تأیید نشد.');
+  },
   getShipmentProgress: (id: string) => apiRequest<SupplierShipmentProgress>(`/supplier/shipments/${encodeURIComponent(id)}/status`, { auth: true }),
   reconcileTapinShipment: (id: string) => apiRequest<SupplierShipmentProgress>(`/supplier/shipments/${encodeURIComponent(id)}/reconcile-tapin`, { method: 'POST', auth: true }),
   submitShipping: (orderId: string, payload: { carrier?: string; trackingNumber?: string; shippingDate?: string; viaTapin?: boolean; tapinService?: 'post' | 'tipax'; tapinBoxId?: string }) => apiRequest<{ success: boolean; status?: string; carrier?: string; trackingNumber?: string; tapin?: { service: string; boxId: string; trackingNumber: string } }>(`/supplier/orders/${encodeURIComponent(orderId)}/shipping`, { method: 'POST', auth: true, body: JSON.stringify(payload) }),

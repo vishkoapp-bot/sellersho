@@ -119,7 +119,8 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
     setNicheSaving(true);
     try {
       const returned = await storeApi.saveStoreSettings(storeSlug, { selectedNicheIds: next });
-      const selected = returned.selectedNicheIds ?? next;
+      const selected = returned?.selectedNicheIds;
+      if (returned?.id !== currentStore.id || !Array.isArray(selected) || (next.length && !selected.length)) throw new Error('Missing topic confirmation');
       setPendingNicheIds(selected);
       patchStore(currentStore.id, { selectedNicheIds: selected });
       account.refresh();

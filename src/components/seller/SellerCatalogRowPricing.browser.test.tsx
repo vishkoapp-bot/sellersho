@@ -216,7 +216,7 @@ test('the pricing tab saves a product preset once and leaves the calculator inde
         if (String(input).endsWith('/stores/batch-eight-store/pricing') && init?.method === 'PUT') {
           (window as any).priceWrites.push(JSON.parse(String(init.body)));
           await new Promise(resolve => setTimeout(resolve, 300));
-          return Response.json({ success: true });
+          return Response.json({ success: true, storeId: 'fixture-store' });
         }
         return original(input, init);
       };
@@ -235,6 +235,26 @@ test('the pricing tab saves a product preset once and leaves the calculator inde
       { type: 'product', targetId: 'batch8-product-1', value: 20, action: 'set', mode: 'percent' },
     ]);
     assert.match(await rowText(page, plainTitle), /۱۲۰٬۰۰۰/);
+  }));
+
+test('a receipt for another store cannot change the displayed price or close the editor', () =>
+  visit('/?panel=seller&tab=pricing&seller&drp33=override', 390, async page => {
+    const action = `button[aria-label="تنظیم سود ${plainTitle}"]`;
+    await page.waitForSelector(action, { visible: true });
+    const before = await rowText(page, plainTitle);
+    await page.evaluate(() => {
+      const original = window.fetch;
+      window.fetch = async (input, init) => String(input).endsWith('/stores/batch-eight-store/pricing') && init?.method === 'PUT'
+        ? Response.json({ success: true, storeId: 'another-store' })
+        : original(input, init);
+    });
+    await page.click(action);
+    await page.waitForSelector('dialog button[aria-label="انتخاب سود ۲۰ درصد"]');
+    await page.click('dialog button[aria-label="انتخاب سود ۲۰ درصد"]');
+    await page.click('dialog button[type=submit]');
+    await page.waitForFunction(() => document.body.textContent?.includes('ذخیره انجام نشد'));
+    assert.ok(await page.$('dialog[open]'));
+    assert.equal(await rowText(page, plainTitle), before);
   }));
 
 test('an invalid variant percentage names the limit and cannot save an unintended price', () =>
@@ -273,7 +293,7 @@ test('zero profit is saved as a product override and auto restores five percent'
       window.fetch = async (input, init) => {
         if (String(input).endsWith('/stores/batch-eight-store/pricing') && init?.method === 'PUT') {
           (window as any).priceWrites.push(JSON.parse(String(init.body)));
-          return Response.json({ success: true });
+          return Response.json({ success: true, storeId: 'fixture-store' });
         }
         return original(input, init);
       };

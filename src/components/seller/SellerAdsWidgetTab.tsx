@@ -31,7 +31,6 @@ export const SellerAdsWidgetTab: React.FC = () => {
     platformSettings,
     updateStoreBuilderConfig,
     updateSellerDealsWidgetConfig,
-    updateCentralDealsFilter,
     formatPrice,
     toPersianDigits,
   } = useStore();
@@ -130,8 +129,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
     setDealDiscounts((prev) => ({ ...prev, [product.id]: value }));
   };
 
-  // Section 4.4: Central Deals 3-way filter
-  const centralFilter = currentStore.centralDealsFilter || 'my_niches';
+  const [savingWidget, setSavingWidget] = useState(false);
 
   // Section 4.3.c: Best Sellers derived dynamically from real platform orders
   const bestSellerProductIds = Array.from(
@@ -139,15 +137,21 @@ export const SellerAdsWidgetTab: React.FC = () => {
   );
   const bestSellersCount = bestSellerProductIds.length;
 
-  const toggleWidget = (key: 'dealsSlider' | 'storeDealsWidget') => {
-    updateStoreBuilderConfig({
-      selectedTheme: currentStore.builderConfig?.selectedTheme || 'general',
-      accentColor: currentStore.builderConfig?.accentColor || '',
-      widgets: {
-        ...widgets,
-        [key]: !widgets[key],
-      },
-    }, true);
+  const toggleWidget = async (key: 'dealsSlider' | 'storeDealsWidget') => {
+    if (savingWidget) return;
+    setSavingWidget(true);
+    try {
+      await updateStoreBuilderConfig({
+        ...currentStore.builderConfig,
+        selectedTheme: currentStore.builderConfig?.selectedTheme || 'general',
+        accentColor: currentStore.builderConfig?.accentColor || '',
+        widgets: { ...widgets, [key]: !widgets[key] },
+      }, true);
+    } catch {
+      error('ذخیرهٔ وضعیت نمایش پیشنهادها تأیید نشد. دوباره تلاش کن.');
+    } finally {
+      setSavingWidget(false);
+    }
   };
 
   const handleSaveSellerDeals = async () => {
@@ -174,6 +178,11 @@ export const SellerAdsWidgetTab: React.FC = () => {
     setSaving(true);
     try {
       const saved = isMockMode() ? config : await storeApi.saveAdWidget(currentStore.slug, config);
+      if (saved?.title !== config.title || saved.countdownHours !== config.countdownHours
+        || !Array.isArray(saved.productIds) || saved.productIds.length !== config.productIds.length
+        || config.productIds.some((id, index) => id !== saved.productIds[index] || saved.discounts?.[id] !== discounts[id])) {
+        throw new Error('ذخیرهٔ تنظیمات پیشنهاد ویژه تأیید نشد.');
+      }
       updateSellerDealsWidgetConfig(saved);
       if (!isMockMode()) void storeApi.getSellerCampaigns(currentStore.slug).then(setCampaigns).catch(() => setCampaignError('گرفتن برنامه‌های تبلیغاتی انجام نشد.'));
       success('تنظیمات بخش پیشنهاد ویژه شگفت‌انگیز اختصاصی فروشگاه ذخیره شد.');
@@ -208,7 +217,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
           <HelpExplainer title="پیشنهاد ویژهٔ فروشگاه" text="زمان پیشنهاد از لحظهٔ ذخیره شروع می‌شود و ذخیرهٔ دوباره زمان را از نو آغاز می‌کند. برای هر کالای انتخاب‌شده می‌توانی درصدی از سود خودت را به‌عنوان تخفیف بگذاری؛ تخفیف فقط در بازهٔ همین پیشنهاد اعمال می‌شود و از سود همان کالا بیشتر نمی‌شود. فقط کالاهای فعال فروشگاهت در این بخش قرار می‌گیرند." />
         </h3>
         <p className="text-sm leading-6 text-slate-600">پیشنهاد ذخیره‌شده در قالب‌های مدرن، الکترونیک و دیجی‌استایل نمایش داده می‌شود.</p>
-        <label className="flex items-center gap-2 text-xs font-bold"><input aria-label="نمایش شگفت‌انگیز اختصاصی در پیش‌نمایش پنل" type="checkbox" className="size-4 accent-brand-deep" checked={isSellerDealsActive} onChange={() => toggleWidget('storeDealsWidget')} />نمایش در پیش‌نمایش همین بخش</label>
+        <label className="flex items-center gap-2 text-xs font-bold"><input aria-label="نمایش شگفت‌انگیز اختصاصی در پیش‌نمایش پنل" type="checkbox" className="size-4 accent-brand-deep" checked={isSellerDealsActive} disabled={savingWidget} onChange={() => void toggleWidget('storeDealsWidget')} />نمایش در پیش‌نمایش همین بخش</label>
         <p className="text-xs leading-6 text-slate-500">تصویر، نام و قیمت کالاها را ببینید و انتخاب کنید. فقط کالاهای فعال کاتالوگ فروشگاه در این بخش پیشنهاد ویژه قرار می‌گیرند.</p>
         <label className="block text-xs">عنوان بخش پیشنهاد ویژه<input aria-label="عنوان بخش پیشنهاد ویژه" value={dealTitle} onChange={(event) => setDealTitle(event.target.value)} className="mt-1 w-full rounded-xl border bg-slate-50 p-2" /><ContentCounter value={dealTitle} limit={limits.bannerTitle} /></label>
         <label className="block text-xs">مدت پیشنهاد (ساعت)<input aria-label="مدت پیشنهاد (ساعت)" type="number" min="1" max="168" value={customDealsHours} onChange={(event) => setCustomDealsHours(event.target.value)} className="mt-1 w-full rounded-xl border bg-slate-50 p-2" /></label>
@@ -266,7 +275,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
             <input
               type="checkbox"
               aria-label="پیشنهادهای ویژه همه فروشگاه‌ها" checked={isCentralDealsActive}
-              onChange={() => toggleWidget('dealsSlider')}
+              disabled={savingWidget} onChange={() => void toggleWidget('dealsSlider')}
               className="w-4 h-4 accent-brand-deep cursor-pointer"
             />
           </div>

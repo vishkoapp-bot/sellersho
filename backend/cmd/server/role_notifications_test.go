@@ -430,6 +430,7 @@ var sellerNotificationsIncludedByKind = []string{
 }
 
 var sellerNotificationsExcludedKinds = []string{
+	"store_change_requested",
 	"order_status", "payment_failed", "carrier_failed", "supplier_order_accepted",
 	"refund_issued", "return_approved", "return_rejected", "return_decision", "return_cod_refused",
 	"wallet_withdrawal", "proposal_rejected", "proposal_approved", "supplier_approved", "supplier_rejected",
@@ -477,6 +478,8 @@ func sellerSharedNotificationCases(owned, otherOwned, foreign, sellerTicket, cus
 		{"approval_rejected", "", approval(ownedApproval, "custom_domain"), true},
 		{"approval_rejected", "", approval(ownedApproval, "warranty_property"), false},
 		{"approval_rejected", "", approval(foreignApproval, "store_name"), false},
+		{"store_change_approved", "", approval(ownedApproval, "store_name"), true},
+		{"store_change_approved", "", approval(foreignApproval, "store_slug"), false},
 	}
 }
 

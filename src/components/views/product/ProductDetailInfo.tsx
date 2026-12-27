@@ -136,7 +136,9 @@ export const ProductDetailAssurances: React.FC<{ product: Product; fashion?: boo
         </li>}
         <li className="flex items-center gap-1.5">
           <ShieldCheck className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.5} />
-          {product.supplierWarranty || 'ضمانت اصالت و سلامت'}
+          {product.isOriginal === false && (!product.supplierWarranty || product.supplierWarranty.includes('اصالت'))
+            ? 'اصالت این کالا تضمین نشده است'
+            : product.supplierWarranty || 'ضمانت اصالت و سلامت'}
         </li>
         <li className="flex items-center gap-1.5">
           <RotateCcw className="size-4 shrink-0" aria-hidden="true" strokeWidth={1.5} />
@@ -187,6 +189,9 @@ export const ProductDetailInfo: React.FC<{ product: Product; fashion?: boolean; 
         </nav>
       )}
       <div className={`flex flex-wrap items-center gap-3 text-[11px] lg:text-sm ${fashion ? 'text-[#737373]' : 'text-slate-500'}`}>
+        {product.isOriginal === false && <span className="rounded-lg bg-amber-100 px-2 py-1 font-bold text-amber-900">
+          {product.id.startsWith('jm-') ? 'اصالت تأیید نشده' : 'کالای غیر اصل'}
+        </span>}
         {!central && <span>دسته: {categoryTitle}</span>}
         {product.brand ? <button type="button" onClick={() => openCatalogBrand(product.brand!)} className={fashion ? 'hover:underline hover:text-[#1c1c1a] font-bold cursor-pointer' : 'hover:underline hover:text-brand-deep font-bold cursor-pointer'}>برند: {product.brand}</button> : null}
       </div>

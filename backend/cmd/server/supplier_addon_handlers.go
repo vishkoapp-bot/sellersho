@@ -138,7 +138,7 @@ func (h *SupplierHandlers) HandleUpdateSupplierAddon(w http.ResponseWriter, r *h
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{"staged": true})
+		json.NewEncoder(w).Encode(map[string]interface{}{"id": addonID, "staged": true})
 		return
 	}
 	if err := h.supplierRepo.UpdateSupplierAddonInPlace(r.Context(), supplierID, a); err != nil {
@@ -150,7 +150,7 @@ func (h *SupplierHandlers) HandleUpdateSupplierAddon(w http.ResponseWriter, r *h
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{"staged": false})
+	json.NewEncoder(w).Encode(map[string]interface{}{"id": addonID, "staged": false})
 }
 
 func (h *SupplierHandlers) HandleSetSupplierAddonActive(w http.ResponseWriter, r *http.Request, addonID string) {
@@ -159,13 +159,13 @@ func (h *SupplierHandlers) HandleSetSupplierAddonActive(w http.ResponseWriter, r
 		return
 	}
 	var body struct {
-		IsActive bool `json:"isActive"`
+		IsActive *bool `json:"isActive"`
 	}
-	if err := decodeMoneyJSON(r.Body, &body); err != nil {
+	if err := decodeMoneyJSON(r.Body, &body); err != nil || body.IsActive == nil {
 		http.Error(w, `{"error":"Invalid request body"}`, http.StatusBadRequest)
 		return
 	}
-	if err := h.supplierRepo.SetSupplierAddonActive(r.Context(), supplierID, addonID, body.IsActive); err != nil {
+	if err := h.supplierRepo.SetSupplierAddonActive(r.Context(), supplierID, addonID, *body.IsActive); err != nil {
 		if err == sql.ErrNoRows {
 			http.Error(w, `{"error":"Addon not found"}`, http.StatusNotFound)
 			return
@@ -174,7 +174,7 @@ func (h *SupplierHandlers) HandleSetSupplierAddonActive(w http.ResponseWriter, r
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{"ok": true})
+	json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "id": addonID, "isActive": *body.IsActive})
 }
 
 func (h *SupplierHandlers) HandleSetSupplierAddonAttachments(w http.ResponseWriter, r *http.Request, addonID string) {
@@ -188,15 +188,17 @@ func (h *SupplierHandlers) HandleSetSupplierAddonAttachments(w http.ResponseWrit
 			ProductID string `json:"productId"`
 		} `json:"attachments"`
 	}
-	if err := decodeMoneyJSON(r.Body, &body); err != nil {
+	if err := decodeMoneyJSON(r.Body, &body); err != nil || body.Attachments == nil {
 		http.Error(w, `{"error":"Invalid request body"}`, http.StatusBadRequest)
 		return
 	}
 	productIDs := []string{}
 	for _, att := range body.Attachments {
-		if att.ScopeType == "product" && att.ProductID != "" {
-			productIDs = append(productIDs, att.ProductID)
+		if att.ScopeType != "product" || strings.TrimSpace(att.ProductID) == "" {
+			http.Error(w, `{"error":"Invalid attachment"}`, http.StatusBadRequest)
+			return
 		}
+		productIDs = append(productIDs, att.ProductID)
 	}
 	if err := h.supplierRepo.SetSupplierAddonAttachments(r.Context(), supplierID, addonID, productIDs); err != nil {
 		if err == sql.ErrNoRows {
@@ -207,5 +209,5 @@ func (h *SupplierHandlers) HandleSetSupplierAddonAttachments(w http.ResponseWrit
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{"ok": true})
+	json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "id": addonID})
 }

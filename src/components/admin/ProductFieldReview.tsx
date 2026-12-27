@@ -390,10 +390,13 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                 }
             }
             if (publish) {
-                const publication = await apiRequest<{ productId?: string }>('/admin/approvals/' + encodeURIComponent(id) + '/review', {
+                const publication = await apiRequest<{ success: boolean; id: string; status: string; productId: string }>('/admin/approvals/' + encodeURIComponent(id) + '/review', {
                     method: 'POST', auth: true,
                     body: JSON.stringify({ status: 'approved', supplierWarehouseId: selectedPublicationWarehouse?.id }),
                 });
+                if (publication?.success !== true || publication.id !== id || publication.status !== 'approved' || !publication.productId) {
+                    throw new Error('انتشار کالا تأیید نشد. صف بازبینی را دوباره بررسی کنید.');
+                }
                 onUpdated('approved', publication.productId);
                 onClose('approved');
                 success('کالا تأیید و منتشر شد.');

@@ -48,6 +48,14 @@ test('a legacy product defaults to the cheapest real model and ignores links to 
     await page.waitForSelector('.central-pdp-actions button:not(:disabled)');
   });
 });
+test('a non-original product is identified on the detail page without an authenticity promise', async () => {
+  await visit('/product/batch8-product-3', 390, async page => {
+    await page.waitForSelector('.central-pdp-title');
+    const content = await page.$eval('main', main => main.textContent ?? '');
+    assert.match(content, /کالای غیر اصل/);
+    assert.doesNotMatch(content, /ضمانت اصالت/);
+  });
+});
 test('central PDP shows an accessible mobile purchase shortcut with a live subtotal and no duplicate controls', async () => {
   await visit('/product/batch8-product-0', 390, async page => {
     await page.waitForSelector('.central-pdp-mobile-buy button', { visible: true });

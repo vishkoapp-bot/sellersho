@@ -18,6 +18,8 @@ export interface ShippingQuoteDestination {
   city: string;
   address: string;
   postalCode?: string;
+  fullName?: string;
+  mobile?: string;
 }
 
 export interface ShippingQuoteLeg {
@@ -30,6 +32,7 @@ export interface ShippingQuoteLeg {
   boxLabel: string;
   source?: string;
   estimated?: boolean;
+  parcels?: { service: 'tipax' | 'post'; boxId: string; lengthCm: number; widthCm: number; heightCm: number; weightGrams: number; packagingGrams: number; count: number; fare: number }[];
 }
 
 export interface ShippingQuoteAllocation {
@@ -314,7 +317,10 @@ export class QuoteSession {
         this.mismatchRefetchPending = false;
         const code = e?.body?.error || (typeof e?.status === 'number' && e.status === 0 ? 'quote_timeout_or_network' : '');
         this.errorCode = code;
-        if (code === 'shipping_address_required') {
+        if (e?.body?.tapinError === true && typeof code === 'string' && code) {
+          this.status = 'error';
+          this.message = code;
+        } else if (code === 'shipping_address_required') {
           this.status = 'warning';
           this.message = INCOMPLETE_ADDRESS_MESSAGE;
         } else if (code === 'shipping_unavailable') {

@@ -18,6 +18,7 @@ interface SupplierLeg {
 }
 
 interface TrackedOrder {
+  shippingParcels?: { service: string; boxId: string; lengthCm: number; widthCm: number; heightCm: number; weightGrams: number; packagingGrams: number; count: number; fare: number; trackingNumber?: string }[];
   id: string;
   orderNumber: string;
   storeName: string;
@@ -156,6 +157,15 @@ function OrderTrackingDetails({ order, close, supplier }: { order: TrackedOrder;
           {order.trackingNumber && <p>کد رهگیری مرسوله <TrackingNumber code={order.trackingNumber} /></p>}
           {!order.trackingNumber && !order.supplierShipments.some(leg => leg.trackingNumber) && <p>هنوز کد رهگیری مرسوله ثبت نشده است.</p>}
         </div>
+        {!!order.shippingParcels?.length && <section className="space-y-2 rounded-xl border border-slate-200 p-3">
+          <h4 className="font-bold">هزینهٔ ارسال از تاپین</h4>
+          {order.shippingParcels.map((p, i) => <div key={i} className="border-t border-slate-100 pt-2 leading-6">
+            <div className="flex flex-wrap justify-between gap-x-2 font-bold"><span>بسته {toPersianDigits(i + 1)} · {p.service === 'post' ? 'پست' : 'تیپاکس'}</span><span>{formatPrice(p.fare)} تومان</span></div>
+            <p>{toPersianDigits(p.count)} عدد · وزن کالا {toPersianDigits(p.weightGrams)} گرم · وزن بسته‌بندی در استعلام {toPersianDigits(p.packagingGrams)} گرم</p>
+            <p>جعبه {toPersianDigits(p.boxId)} · <bdi dir="ltr">{toPersianDigits([p.lengthCm,p.widthCm,p.heightCm].join(' × '))}</bdi> سانتی‌متر</p>
+            {p.trackingNumber && <TrackingNumber code={p.trackingNumber} />}
+          </div>)}
+        </section>}
         {order.supplierShipments.length > 0 && (
           <section aria-label="مرسوله‌های تأمین‌کننده" className="space-y-2">
             <h4 className="font-extrabold text-slate-900">مرسوله‌های تأمین‌کننده</h4>

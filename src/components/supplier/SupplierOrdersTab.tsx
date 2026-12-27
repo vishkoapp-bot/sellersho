@@ -33,6 +33,7 @@ import { readTapinCheck, type TapinCheck } from './supplierTapinConnection';
 import { RouteLoading } from '../common/RouteLoading';
 
 interface SupplierOrder {
+  quotedParcels?: SupplierOrderDto['quotedParcels'];
   items?: SupplierOrderItemDto[];
   originWarehouses?: SupplierOrderDto['originWarehouses'];
   id: string;
@@ -304,19 +305,20 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   }, [selectedOrder?.orderId, tapinService, tapinSettings]);
 
   const openShipping = (ord: SupplierOrder) => {
-    setShipMode('manual');
+    const quoted = ord.quotedParcels?.[0];
+    setShipMode(quoted ? 'tapin' : 'manual');
     setTrackingNumber(ord.trackingNumber || '');
     setShippingIssue(ord.tapin === 'unresolved' ? { blocked: true, message: tapinReconciliationMessage } : null);
     setTapinSettings('loading');
     setTapinCheck(null);
     setCheckingTapin(false);
-    setTapinService('tipax');
+    setTapinService(quoted?.service ?? 'tipax');
     setTapinBoxes([]);
     setPostTapinBoxes([]);
     setPostTapinDefaultBoxId('');
     setPostTapinBoxesError('');
     setPostTapinBoxesLoading(false);
-    setTapinBoxId('');
+    setTapinBoxId(quoted?.boxId ?? '');
     setTapinTracking('');
     setSelectedOrder(ord);
   };
@@ -827,6 +829,17 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                   </span>
                 </p>
                 {isReadyOrder(ord.status) && ord.dispatchDueAt && <p className={`text-xs font-bold ${Date.parse(ord.dispatchDueAt) < Date.now() ? 'text-rose-800' : 'text-slate-700'}`}>{ord.dispatchEstimate ? 'موعد برآوردی ارسال' : 'مهلت ارسال'} · <time dateTime={ord.dispatchDueAt}>{new Date(ord.dispatchDueAt).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' })}</time></p>}
+                {ord.quotedParcels?.map((parcel, index) => (
+                  <div key={index} className="rounded-xl bg-slate-50 p-3 text-xs leading-6 text-slate-800">
+                    <strong>بسته {toPersianDigits(index + 1)} · {parcel.service === 'post' ? 'پست' : 'تیپاکس'} تاپین</strong>
+                    <p>جعبه {toPersianDigits(parcel.boxId)} · <bdi dir="ltr">{toPersianDigits([parcel.lengthCm,parcel.widthCm,parcel.heightCm].join(' × '))}</bdi> سانتی‌متر · {toPersianDigits(parcel.weightGrams)} گرم کالا</p>
+                    {parcel.items?.map((item, i) => {
+                      const line = ord.items?.find(row => row.productId === item.product && (row.variantId || '') === item.variant);
+                      return <p key={i}>{line?.productTitle || item.product} {line?.variantName} × {toPersianDigits(item.quantity)}</p>;
+                    })}
+                    {parcel.trackingNumber && <p>رهگیری <bdi>{parcel.trackingNumber}</bdi></p>}
+                  </div>
+                ))}
                 <div className="grid gap-2 rounded-lg bg-brand-bg p-3 text-sm text-slate-700 sm:grid-cols-2">
                   <div className="flex items-center gap-1.5">
                     <User className="w-3.5 h-3.5 text-slate-400"  strokeWidth={1.5}/>
@@ -1078,7 +1091,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                     <select
                       id="supplier-shipping-tapin-service"
                       value={tapinService}
-                      disabled={submittingShipping || !!tapinTracking}
+                      disabled={!!selectedOrder.quotedParcels?.length || submittingShipping || !!tapinTracking}
                       onChange={(e) => {
                         setTapinService(e.target.value as 'post' | 'tipax');
                         setTapinBoxId('');
@@ -1101,7 +1114,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                     <select
                       id="supplier-shipping-tapin-box"
                       value={tapinBoxId}
-                      disabled={submittingShipping || !!tapinTracking || (tapinService === 'post' && postTapinBoxesLoading)}
+                      disabled={!!selectedOrder.quotedParcels?.length || submittingShipping || !!tapinTracking || (tapinService === 'post' && postTapinBoxesLoading)}
                       onChange={(e) => setTapinBoxId(e.target.value)}
                       className={shippingFieldClass}
                     >
@@ -1114,7 +1127,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                     </select>
                     {tapinService === 'post' && postTapinBoxesLoading && <p role="status" className="mt-1 text-xs leading-6 text-slate-600">در حال دریافت فهرست رسمی جعبه‌های پست از تاپین…</p>}
                     {tapinService === 'post' && postTapinBoxesError && <p role="alert" className="mt-1 text-xs leading-6 text-rose-700">{postTapinBoxesError} تا دریافت فهرست رسمی، ثبت مرسوله ممکن نیست.</p>}
-                    {!postTapinBoxesError && <p className="mt-1 text-xs leading-6 text-slate-600">اگر ابعاد بسته ثبت شده باشد، سلرشو جعبه را با همان ابعاد انتخاب می‌کند. برای بستهٔ بدون ابعاد، جعبهٔ پیش‌فرض انتخاب می‌شود.</p>}
+                    {!!selectedOrder.quotedParcels?.length && <p className="mt-1.5 text-xs leading-6 text-slate-600">{toPersianDigits(selectedOrder.quotedParcels.length)} بسته با سرویس و ابعاد استعلام‌شده هنگام خرید ثبت می‌شود.</p>}
                   </div>
 
                   <div className="flex items-start gap-1.5 rounded-xl border border-brand-border bg-brand-soft p-2.5 text-xs text-brand-deep">

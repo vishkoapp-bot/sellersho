@@ -526,6 +526,7 @@ func handleGetSupplierOrders(
 		Items            []repository.SupplierFulfillmentLine `json:"items"`
 
 		OriginWarehouses []domain.SupplierOrderOriginWarehouse `json:"originWarehouses"`
+		QuotedParcels json.RawMessage `json:"quotedParcels,omitempty"`
 	}
 
 	ordersView := make([]OrderItemView, 0)
@@ -583,6 +584,7 @@ func handleGetSupplierOrders(
 			Carrier:          carrierStr,
 			TrackingNumber:   trackingStr,
 			Tapin:            s.TapinRegistrationState,
+			QuotedParcels: s.QuotedParcels,
 			ShippedAt:        shippedAtStr,
 			CreatedAt:        s.CreatedAt.Format("2006/01/02 15:04"),
 			DispatchDueAt:    s.DispatchDueAt,

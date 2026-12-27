@@ -348,6 +348,7 @@ type OrderRefundSummary struct {
 }
 
 type Order struct {
+	ShippingPlans []ShippingPlan `json:"-"`
 	CouponID                   string              `json:"-"`
 	CouponRevision             int64               `json:"-"`
 	CouponDiscountAmount       *int64              `json:"couponDiscountAmount,omitempty" db:"coupon_discount_amount"`
@@ -447,6 +448,7 @@ type SupplierShipment struct {
 
 	OriginWarehouses       []SupplierOrderOriginWarehouse `json:"originWarehouses,omitempty"`
 	TapinRegistrationState string                         `json:"-"`
+	QuotedParcels json.RawMessage `json:"-"`
 }
 
 type SupplierOrderOriginWarehouse struct {

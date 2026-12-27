@@ -59,6 +59,11 @@ func TestFIN007HTTPCheckoutAdmissionRace(t *testing.T) {
 		t.Fatal(err)
 	}
 	customer := md5.Sum([]byte("cap-customer-1"))
+	newTapinMock(t)
+	if _,err=db.Exec(`UPDATE suppliers SET tapin_shop_id=id,tapin_token='jwt fixture-post-token' WHERE id='cap-supplier-2';
+	UPDATE supplier_warehouses SET tapin_province_id=1,tapin_city_id=1 WHERE id='cap-swh-2';
+	UPDATE products SET weight_grams=500,length_mm=100,width_mm=100,height_mm=100 WHERE id='cap-product-1';
+	INSERT INTO tapin_geo_snapshots(kind,payload) VALUES('tree','[{"code":1,"title":"Tehran","cities":[{"code":1,"title":"Tehran"}]}]') ON CONFLICT(kind) DO UPDATE SET payload=excluded.payload`);err!=nil{t.Fatal(err)}
 	uid, _ := uuid.FromBytes(customer[:])
 	sku := md5.Sum([]byte("cap-sku-1"))
 	vid, _ := uuid.FromBytes(sku[:])

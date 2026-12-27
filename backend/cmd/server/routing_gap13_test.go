@@ -294,6 +294,15 @@ func gap13Setup(t *testing.T) *gap13Repos {
 		t.Fatal(err)
 	}
 	prepareShippingInventoryFixture(t, db)
+	newTapinMock(t)
+	t.Setenv("TAPIN_PLATFORM_SHOP_ID","platform")
+	t.Setenv("TAPIN_PLATFORM_TOKEN","jwt fixture-post-token")
+	if _,err:=db.Exec(`UPDATE products SET length_mm=100,width_mm=100,height_mm=100,weight_grams=500;
+	UPDATE suppliers SET tapin_shop_id=id,tapin_token='jwt fixture-post-token';
+	DELETE FROM order_tapin_parcels;
+	DELETE FROM tapin_geo_snapshots WHERE kind='tree';
+	INSERT INTO tapin_geo_snapshots(kind,payload) VALUES('tree','[{"code":1,"title":"تهران","cities":[{"code":1,"title":"تهران"}]},{"code":26,"title":"قم","cities":[{"code":170,"title":"قم"}]}]');
+	INSERT INTO tapin_boxes(id,title,length_cm,width_cm,height_cm,sort) VALUES('4','test',30,20,20,0) ON CONFLICT(id) DO NOTHING`);err!=nil{t.Fatal(err)}
 	for _, row := range [][2]string{{"swh-direct-only", "sup-direct-only"}, {"swh-both", "sup-both"}} {
 		if _, err := db.Exec(`INSERT INTO supplier_warehouses(id,supplier_id,name,province_name,city_name) VALUES($1,$2,'انبار تأمین‌کننده','تهران','تهران') ON CONFLICT(id) DO NOTHING`, row[0], row[1]); err != nil {
 			t.Fatal(err)

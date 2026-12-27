@@ -394,6 +394,15 @@ type SupplierOriginWarehouse struct {
 }
 
 // GetSupplierWarehouseGeo resolves one recorded pickup location.
+func (r *TapinRepository) WarehouseCity(ctx context.Context,id string)(int,error){
+	var city int
+	var provinceName,cityName string
+	err:=r.db.QueryRowContext(ctx,`SELECT COALESCE((to_jsonb(w)->>'tapin_city_id')::int,0),COALESCE(province_name,''),COALESCE(city_name,'') FROM warehouses w WHERE w.id=$1 AND is_active`,id).Scan(&city,&provinceName,&cityName)
+	if err!=nil||city>0{return city,err}
+	_,city,_,err=r.ResolveDestinationGeo(ctx,provinceName,cityName)
+	return city,err
+}
+
 func (r *TapinRepository) GetSupplierWarehouseGeo(ctx context.Context, warehouseID string) (*SupplierOriginWarehouse, error) {
 	return r.readSupplierWarehouseGeo(ctx, `WHERE id=$1`, warehouseID)
 }

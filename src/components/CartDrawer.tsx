@@ -252,6 +252,8 @@ export const CartDrawer: React.FC = () => {
       city: customerInfo.city,
       address: customerInfo.address,
       postalCode: customerInfo.postalCode,
+      fullName: customerInfo.fullName,
+      mobile: customerInfo.phone,
     },
   };
   const quoteSignature = buildQuoteSignature(quoteInput);
@@ -336,7 +338,15 @@ export const CartDrawer: React.FC = () => {
                   </span>
                   <span className="whitespace-nowrap font-medium text-slate-600">{`${formatPrice(leg.fare)} تومان`}</span>
                 </div>
-                <p className="text-[12px] text-slate-500">{toPersianDigits(leg.weightGrams)} گرم، {leg.boxLabel}</p>
+                {leg.parcels?.length ? leg.parcels.map((p, index) => (
+                  <div key={index} className="rounded-xl bg-slate-50 px-3 py-2 text-xs leading-6 text-slate-700">
+                    <div className="flex flex-wrap justify-between gap-x-2 font-bold">
+                      <span>{p.service === 'post' ? 'پست' : 'تیپاکس'} از طریق تاپین · بسته {toPersianDigits(index + 1)}</span>
+                      {leg.parcels!.length > 1 && <span>{formatPrice(p.fare)} تومان</span>}
+                    </div>
+                    {toPersianDigits(p.count)} عدد · {toPersianDigits(p.weightGrams + p.packagingGrams)} گرم · <bdi dir="ltr">{toPersianDigits([p.lengthCm,p.widthCm,p.heightCm].join(' × '))}</bdi> سانتی‌متر
+                  </div>
+                )) : <p className="text-[12px] text-slate-500">{toPersianDigits(leg.weightGrams)} گرم، {leg.boxLabel}</p>}
                 <ul className="mt-1.5 space-y-1">
                   {legItems.map((legItem, legItemIndex) => (
                     <li key={`${leg.legIndex}-${legItem.name}-${legItemIndex}`} className="flex items-center justify-between gap-2 text-[12px] text-slate-500">

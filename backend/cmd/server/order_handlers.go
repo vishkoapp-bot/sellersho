@@ -878,6 +878,7 @@ func handleCreateOrder(
 	// mismatch is shipping_quote_changed, exactly like live.
 	var shippingCost int64 = 0
 	var shippingQuoteID string
+	var shippingPlans []domain.ShippingPlan
 	if strings.TrimSpace(req.ShippingQuoteID) != "" {
 		rates, rerr := loadShippingRates(ctx, db)
 		if rerr != nil {
@@ -886,6 +887,7 @@ func handleCreateOrder(
 		}
 		sortQuoteLines(quoteLines)
 		quoteDest := shippingQuoteDestination{
+			FullName: req.CustomerInfo.FullName, Mobile: req.CustomerInfo.Phone,
 			Province: req.CustomerInfo.Province, City: req.CustomerInfo.City,
 			Address: req.CustomerInfo.Address, PostalCode: req.CustomerInfo.PostalCode,
 		}
@@ -911,6 +913,7 @@ func handleCreateOrder(
 			return
 		}
 		shippingCost = quote.TotalShipping
+		shippingPlans = quote.Plans
 		shippingQuoteID = quote.QuoteID
 		if err := pricing.AccumulateMoney(&payableAmount, shippingCost, 1); err != nil {
 			http.Error(w, `{"error":"Order amount exceeds supported bounds"}`, http.StatusBadRequest)
@@ -934,6 +937,7 @@ func handleCreateOrder(
 		return
 	}
 	order := domain.Order{
+		ShippingPlans: shippingPlans,
 		ID:                         orderID,
 		CustomerUserID:             &claims.UserID,
 		OrderNumber:                orderNumber,

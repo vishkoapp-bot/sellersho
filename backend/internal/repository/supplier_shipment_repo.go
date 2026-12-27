@@ -89,7 +89,7 @@ func (r *SupplierShipmentRepository) GetPendingShipmentsPage(ctx context.Context
 			s.id, s.order_id, s.supplier_id, s.shipping_address, s.customer_phone, s.customer_name,
 			s.carrier, s.tracking_number, s.shipped_at, s.delivered_at, s.status, s.supplier_notes,
 			s.created_at, s.updated_at,
-			COALESCE(o.order_number, ''), NULL::timestamptz, false, '[]'::jsonb, ''
+			COALESCE(o.order_number, ''), NULL::timestamptz, false, '[]'::jsonb, '', '[]'::jsonb
 		FROM supplier_shipments s
 		LEFT JOIN orders o ON s.order_id = o.id
 		WHERE ($1 = '' OR $1 = 'all' OR s.supplier_id = $1 OR s.supplier_id IN (SELECT id FROM suppliers WHERE owner_user_id::text = $1))
@@ -151,7 +151,7 @@ func (r *SupplierShipmentRepository) scanShipments(ctx context.Context, query st
 			&s.ID, &s.OrderID, &s.SupplierID, &addressJSON, &s.CustomerPhone, &s.CustomerName,
 			&s.Carrier, &s.TrackingNumber, &s.ShippedAt, &s.DeliveredAt, &s.Status, &s.SupplierNotes,
 			&s.CreatedAt, &s.UpdatedAt,
-			&s.OrderNumber, &s.DispatchDueAt, &s.DispatchEstimate, &originsJSON, &s.TapinRegistrationState,
+			&s.OrderNumber, &s.DispatchDueAt, &s.DispatchEstimate, &originsJSON, &s.TapinRegistrationState, &s.QuotedParcels,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan supplier shipment: %w", err)
@@ -293,7 +293,11 @@ func (r *SupplierShipmentRepository) shipmentsPage(ctx context.Context, supplier
 			s.id, s.order_id, s.supplier_id, s.shipping_address, s.customer_phone, s.customer_name,
 			s.carrier, s.tracking_number, s.shipped_at, s.delivered_at, %s, s.supplier_notes,
 			s.created_at, s.updated_at,
-			COALESCE(o.order_number, ''), %s, %s, %s
+			COALESCE(o.order_number, ''), %s, %s, %s,
+			COALESCE((SELECT jsonb_agg((p.plan->'parcel') || jsonb_build_object('trackingNumber',p.tracking_number,'items',(
+				SELECT jsonb_agg(item - 'value') FROM jsonb_array_elements(p.plan->'items') item
+			)) ORDER BY p.position) FROM order_tapin_parcels p
+				WHERE p.order_id=s.order_id AND p.supplier_id=s.supplier_id),'[]'::jsonb)
 		FROM supplier_shipments s
 		LEFT JOIN orders o ON s.order_id = o.id
 		%s

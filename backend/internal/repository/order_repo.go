@@ -172,6 +172,11 @@ func (r *OrderRepository) insertOrderWithShipmentsTx(ctx context.Context, tx *sq
 		return fmt.Errorf("failed to insert order: %w", err)
 	}
 
+	for i,plan:=range order.ShippingPlans{
+		raw,e:=json.Marshal(plan)
+		if e!=nil{return e}
+		if _,e=tx.ExecContext(ctx,`INSERT INTO order_tapin_parcels(order_id,position,supplier_id,plan) VALUES($1,$2,$3,$4)`,order.ID,i,plan.Supplier,raw);e!=nil{return fmt.Errorf("persist shipping quote: %w",e)}
+	}
 	if err := reserveOrderCouponTx(ctx, tx, order); err != nil {
 		return err
 	}

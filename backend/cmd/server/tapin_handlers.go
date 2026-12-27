@@ -156,7 +156,15 @@ func handleSupplierTapinLabel(
 			t01WriteJSON(w, http.StatusConflict, map[string]string{"error": "شناسه سفارش پست تاپین برای این مرسوله ذخیره نشده است؛ برای دریافت برچسب با پشتیبانی تماس بگیرید."})
 			return
 		}
-		status, contentType, body, err := client.PostOrderLabels(ctx, creds.Token, creds.ShopID, []string{state.ProviderOrderID})
+		ids, err := tapinRepo.PostLabelIDs(ctx, shipmentID, supplierID)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if len(ids) == 0 {
+			ids = []string{state.ProviderOrderID}
+		}
+		status, contentType, body, err := client.PostOrderLabels(ctx, creds.Token, creds.ShopID, ids)
 		if err != nil || status < http.StatusOK || status >= http.StatusMultipleChoices {
 			if !writeDependencyOverload(w, err) {
 				t01WriteJSON(w, http.StatusBadGateway, map[string]string{"error": "دریافت فایل برچسب پست از تاپین انجام نشد."})
@@ -340,11 +348,34 @@ func submitShippingViaTapin(
 	if !ok {
 		return tapinOutcome(http.StatusBadRequest, map[string]interface{}{"error": tapinMsgDestUnmapped})
 	}
+	plans, err := tapinRepo.QuotedParcels(ctx, orderID, supplierID)
+	if err != nil {
+		return tapinOutcome(500, map[string]interface{}{"error": "خواندن جزئیات بسته ناموفق بود."})
+	}
+	if len(plans) > 0 {
+		quoted := plans[0].Parcel
+		if service != quoted.Service || (requestedBoxID != "" && requestedBoxID != quoted.BoxID) {
+			return tapinOutcome(409, map[string]interface{}{"error": "سرویس و جعبه باید با استعلام سفارش یکسان باشند."})
+		}
+		requestedBoxID = quoted.BoxID
+		for _, plan := range plans {
+			if plan.ShopFingerprint != quoteFingerprint(creds.ShopID) || plan.Parcel.Service != service {
+				return tapinOutcome(409, map[string]interface{}{"error": "حساب تاپین با زمان ثبت سفارش تطابق ندارد."})
+			}
+		}
+		if service == "tipax" {
+			if len(plans) != 1 {
+				return tapinRegistrationUnresolved(409)
+			}
+			lines = quotedLines(plans[0], lines)
+			if len(lines)==0{return tapinOutcome(409,map[string]interface{}{"error":"اقلام بسته با سفارش تطابق ندارند."})}
+		}
+	}
 	if service == "post" {
 		return submitShippingViaPost(ctx, supplierID, orderID, requestedBoxID, actorUserID, prepareOnly,
 			creds, order.OrderNumber, order.CustomerFullName, order.CustomerPhone,
 			order.CustomerAddress, order.CustomerPostalCode, state, lines,
-			destProvinceID, destCityID, shipmentRepo, orderRepo, tapinRepo)
+			destProvinceID, destCityID, shipmentRepo, orderRepo, tapinRepo, plans)
 	}
 	// A single provider parcel has one persisted pickup identity. Unknown or
 	// multi-pickup historical purchases require explicit fulfillment recovery.
@@ -422,6 +453,12 @@ func submitShippingViaTapin(
 		ShopID: creds.ShopID, Reference: order.OrderNumber + "-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16],
 		BoxID: boxID, PrepareOnly: prepareOnly, Service: service,
 	}
+	length, width, height := 5, 5, 5
+	if len(plans) > 0 {
+		p := plans[0].Parcel
+		length, width, height = p.Length, p.Width, p.Height
+		packageWeight = p.Packaging
+	}
 	firstName, lastName := splitReceiverName(order.CustomerFullName)
 	req := tapin.TipaxRegisterRequest{
 		ShopID:             creds.ShopID,
@@ -446,9 +483,7 @@ func submitShippingViaTapin(
 		RegisterType:       2, // ready-to-send: auto price inquiry + final (guide p.20)
 		ManualID:           attempt.Reference,
 		PackageWeight:      packageWeight,
-		Length:             5, // Tipax simplification (guide p.20)
-		Width:              5,
-		Height:             5,
+		Length:             length, Width: width, Height: height,
 	}
 	// Stamp the unknown-outcome guard BEFORE the call (migration
 	// 202610250012 semantics).
@@ -486,6 +521,11 @@ func submitShippingViaTapin(
 		// Unknown outcome: the guard stays stamped; a retry answers
 		// 409 (above) instead of double-registering.
 		return tapinRegistrationUnresolved(http.StatusBadGateway)
+	}
+	if len(plans) > 0 {
+		if err := tapinRepo.RecordParcel(ctx, orderID, supplierID, plans[0].Position, res.UUID, res.ContractCode); err != nil {
+			return tapinRegistrationUnresolved(409)
+		}
 	}
 	carrier := "tapin-tipax"
 	registration := repository.TapinRegistration{Service: service, BoxID: boxID, Status: res.Status, Attempt: &attempt}
@@ -537,30 +577,9 @@ func submitShippingViaPost(
 	shipmentRepo *repository.SupplierShipmentRepository,
 	orderRepo *repository.OrderRepository,
 	tapinRepo *repository.TapinRepository,
+	plans []repository.QuotedParcel,
 ) tapinSubmitOutcome {
 	_ = orderRepo // kept in the signature for parity with the Tipax path
-	goods := make([]shippingQuoteLine, len(lines))
-	for i, line := range lines {
-		goods[i] = shippingQuoteLine{Quantity: line.Quantity, WeightG: line.WeightGrams, UnitPriceToman: line.FinalUnitPrice}
-	}
-	products, goodsWeight, _, goodsErr := checkedTapinGoods(goods)
-	if goodsErr != nil || goodsWeight < 50 || goodsWeight > 30000 {
-		return tapinOutcome(http.StatusUnprocessableEntity, map[string]interface{}{
-			"code":  "tapin_invalid_goods",
-			"error": "وزن، تعداد یا مبلغ یکی از اقلام برای ثبت مرسوله معتبر نیست. وزن مرسولهٔ پست باید بین ۵۰ گرم تا ۳۰ کیلوگرم باشد.",
-		})
-	}
-	postProducts := make([]tapin.PostProduct, len(lines))
-	for i, line := range lines {
-		products[i].Title = strings.TrimSpace(line.Title + " " + line.VariantName + " " + line.VariantSPNC)
-		postProducts[i] = tapin.PostProduct{
-			Count:    products[i].Count,
-			Discount: products[i].DiscountPerCount,
-			Price:    products[i].AmountPerCount,
-			Title:    products[i].Title,
-			Weight:   products[i].WeightPerCount,
-		}
-	}
 
 	// Post's box id is the provider's pk, not the local Tipax catalogue id.
 	// Fetch the provider catalogue for every registration and fail closed if a
@@ -594,62 +613,110 @@ func submitShippingViaPost(
 		ShopID: creds.ShopID, Reference: orderNumber + "-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16],
 		BoxID: strconv.Itoa(boxID), PrepareOnly: prepareOnly, Service: "post",
 	}
-	firstName, lastName := splitReceiverName(fullName)
-	req := tapin.PostRegisterRequest{
-		RegisterType:   2, // ready-to-send; local prepare mode controls the next state
-		ShopID:         creds.ShopID,
-		Address:        address,
-		CityCode:       destCityID,
-		ProvinceCode:   destProvinceID,
-		EmployeeCode:   -1,
-		FirstName:      firstName,
-		LastName:       lastName,
-		Mobile:         phone,
-		PostalCode:     postalCode,
-		PayType:        1, // online / already paid by the customer
-		OrderType:      1, // first class
-		BoxID:          boxID,
-		PacketType:     2, // package
-		PrePaidPrice:   0,
-		PackagingPrice: 0,
-		PackageWeight:  int(goodsWeight),
-		ManualID:       attempt.Reference,
-		HasInsurance:   true,
-		ContentType:    1, // normal goods
-		Products:       postProducts,
+	if len(plans) == 0 {
+		if _, ok := postGoods(lines, 0); !ok {
+			return tapinOutcome(422, map[string]interface{}{"error": "وزن یا مبلغ سفارش برای پست معتبر نیست."})
+		}
+	}
+	for _, plan := range plans {
+		valid := false
+		for _, b := range providerBoxes {
+			if strconv.Itoa(b.ID) == plan.Parcel.BoxID && b.LengthCm == plan.Parcel.Length && b.WidthCm == plan.Parcel.Width && b.HeightCm == plan.Parcel.Height {
+				valid = true
+			}
+		}
+		_, ok := postGoods(quotedLines(plan, lines), plan.Parcel.Packaging)
+		if !valid || !ok {
+			return tapinOutcome(409, map[string]interface{}{"error": "مشخصات بسته با استعلام همخوانی ندارد."})
+		}
 	}
 	if err := tapinRepo.MarkTapinRegisterAttempted(ctx, state.ID, attempt); err != nil {
-		if errors.Is(err, repository.ErrTapinAttemptConflict) {
+		return tapinRegistrationUnresolved(409)
+	}
+	firstName, lastName := splitReceiverName(fullName)
+	var res *tapin.PostRegisterResult
+	for i := 0; i < max(1, len(plans)); i++ {
+		parcelLines := lines
+		parcelBox := boxID
+		packaging := 0
+		reference := attempt.Reference
+		if len(plans) > 0 {
+			parcelLines = quotedLines(plans[i], lines)
+			packaging = plans[i].Parcel.Packaging
+			parcelBox, _ = strconv.Atoi(plans[i].Parcel.BoxID)
+			if i > 0 {
+				reference += fmt.Sprintf("-%d", i+1)
+			}
+		}
+		postProducts, ok := postGoods(parcelLines, packaging)
+		if !ok {
+			return tapinRegistrationUnresolved(409)
+		}
+		req := tapin.PostRegisterRequest{
+			RegisterType:   2, // ready-to-send; local prepare mode controls the next state
+			ShopID:         creds.ShopID,
+			Address:        address,
+			CityCode:       destCityID,
+			ProvinceCode:   destProvinceID,
+			EmployeeCode:   -1,
+			FirstName:      firstName,
+			LastName:       lastName,
+			Mobile:         phone,
+			PostalCode:     postalCode,
+			PayType:        1, // online / already paid by the customer
+			OrderType:      1, // first class
+			BoxID:          parcelBox,
+			PacketType:     2, // package
+			PrePaidPrice:   0,
+			PackagingPrice: 0,
+			PackageWeight:  packaging,
+			ManualID:       reference,
+			HasInsurance:   true,
+			ContentType:    1, // normal goods
+			Products:       postProducts,
+		}
+		single, callErr := newTapinClient().PostRegisterOrder(ctx, creds.Token, req)
+		if callErr == nil {
+			if len(plans) > 0 {
+				if e := tapinRepo.RecordParcel(ctx, orderID, supplierID, plans[i].Position, single.ID, single.Barcode); e != nil {
+					return tapinRegistrationUnresolved(409)
+				}
+			}
+			if i == 0 {
+				res = single
+			}
+			continue
+		}
+		// Never clear a claim after even one successful external registration.
+		if i > 0 {
 			return tapinRegistrationUnresolved(http.StatusConflict)
 		}
-		return tapinOutcome(http.StatusInternalServerError, map[string]interface{}{"error": "Internal server error"})
-	}
-	res, callErr := newTapinClient().PostRegisterOrder(ctx, creds.Token, req)
-	if callErr != nil {
-		if errors.Is(callErr, dependencybudget.ErrOverloaded) {
-			if err := tapinRepo.ClearTapinRegisterAttempted(ctx, state.ID); err != nil {
-				return tapinRegistrationUnresolved(http.StatusServiceUnavailable)
+		if callErr != nil {
+			if errors.Is(callErr, dependencybudget.ErrOverloaded) {
+				if err := tapinRepo.ClearTapinRegisterAttempted(ctx, state.ID); err != nil {
+					return tapinRegistrationUnresolved(http.StatusServiceUnavailable)
+				}
+				return tapinOutcome(http.StatusServiceUnavailable, map[string]interface{}{
+					"error": "سرویس ثبت مرسولهٔ پست تاپین موقتاً شلوغ است؛ کمی بعد دوباره تلاش کنید.", "retryable": true,
+				})
 			}
-			return tapinOutcome(http.StatusServiceUnavailable, map[string]interface{}{
-				"error": "سرویس ثبت مرسولهٔ پست تاپین موقتاً شلوغ است؛ کمی بعد دوباره تلاش کنید.", "retryable": true,
-			})
-		}
-		var ue *tapin.UpstreamError
-		if errors.As(callErr, &ue) {
-			// An acknowledged Post envelope is a definite business rejection,
-			// so the local guard can safely be cleared for a corrected retry.
-			if err := tapinRepo.ClearTapinRegisterAttempted(ctx, state.ID); err != nil {
-				return tapinRegistrationUnresolved(http.StatusBadGateway)
+			var ue *tapin.UpstreamError
+			if errors.As(callErr, &ue) {
+				// An acknowledged Post envelope is a definite business rejection,
+				// so the local guard can safely be cleared for a corrected retry.
+				if err := tapinRepo.ClearTapinRegisterAttempted(ctx, state.ID); err != nil {
+					return tapinRegistrationUnresolved(http.StatusBadGateway)
+				}
+				return tapinOutcome(http.StatusBadGateway, map[string]interface{}{
+					"error": tapinProviderMessage(ue.Status), "tapinError": true, "providerCode": ue.Status,
+				})
 			}
-			return tapinOutcome(http.StatusBadGateway, map[string]interface{}{
-				"error": tapinProviderMessage(ue.Status), "tapinError": true, "providerCode": ue.Status,
-			})
+			// A transport/undecodable response has an unknown outcome. Keep the
+			// guard stamped and require reconciliation rather than double-registering.
+			return tapinRegistrationUnresolved(http.StatusBadGateway)
 		}
-		// A transport/undecodable response has an unknown outcome. Keep the
-		// guard stamped and require reconciliation rather than double-registering.
-		return tapinRegistrationUnresolved(http.StatusBadGateway)
-	}
 
+	}
 	registration := repository.TapinRegistration{
 		Service: "post", BoxID: strconv.Itoa(boxID), Status: res.Status, Attempt: &attempt,
 		ProviderOrderID: res.ID,

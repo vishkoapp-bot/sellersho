@@ -12,6 +12,7 @@ import (
 )
 
 type AdminTrackedOrder struct {
+	ShippingParcels json.RawMessage `json:"shippingParcels,omitempty"`
 	ID                string                     `json:"id"`
 	OrderNumber       string                     `json:"orderNumber"`
 	StoreName         string                     `json:"storeName"`
@@ -144,6 +145,8 @@ func (r *OrderRepository) ListAdminSupplierOrderTracking(ctx context.Context, op
 	query := `SELECT recent.id, recent.order_number, recent.store_name, recent.customer_province, recent.customer_city,
 			recent.status, COALESCE(recent.fulfillment_method, 'warehouse'), recent.tracking_code, COALESCE(recent.tracking_number, ''),
 			COALESCE(recent.carrier, ''), recent.created_at, recent.packed_at, recent.shipped_at, recent.confirmed_at,
+			COALESCE((SELECT jsonb_agg((s.plan->'parcel') || jsonb_build_object('trackingNumber',s.tracking_number) ORDER BY s.position)
+			  FROM order_tapin_parcels s WHERE s.order_id=recent.id`+shipmentScope+`),'[]'::jsonb),
 			COALESCE((SELECT jsonb_agg(jsonb_build_object(
 				'id', s.id, 'status', COALESCE(s.status, ''), 'carrier', COALESCE(s.carrier, ''),
 				'trackingNumber', COALESCE(s.tracking_number, ''), 'shippedAt', s.shipped_at, 'deliveredAt', s.delivered_at,
@@ -166,7 +169,7 @@ func (r *OrderRepository) ListAdminSupplierOrderTracking(ctx context.Context, op
 		var shipments, items []byte
 		if err := rows.Scan(&order.ID, &order.OrderNumber, &order.StoreName, &order.Province, &order.City, &order.Status,
 			&order.FulfillmentMethod, &order.TrackingCode, &order.TrackingNumber, &order.Carrier,
-			&order.CreatedAt, &order.PackedAt, &order.ShippedAt, &order.ConfirmedAt, &shipments, &order.PaymentStatus, &items); err != nil {
+			&order.CreatedAt, &order.PackedAt, &order.ShippedAt, &order.ConfirmedAt, &order.ShippingParcels, &shipments, &order.PaymentStatus, &items); err != nil {
 			return page, err
 		}
 		if err := json.Unmarshal(shipments, &order.SupplierShipments); err != nil {

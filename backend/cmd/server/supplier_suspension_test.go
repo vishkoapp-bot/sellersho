@@ -660,6 +660,11 @@ func TestSupplierSuspensionPublicDetail404(t *testing.T) {
 func TestSupplierSuspensionOrderGate(t *testing.T) {
 	db := suspensionTestSetup(t)
 	prepareShippingInventoryFixture(t, db)
+	newTapinMock(t)
+	t.Setenv("TAPIN_PLATFORM_SHOP_ID","platform")
+	t.Setenv("TAPIN_PLATFORM_TOKEN","jwt fixture-post-token")
+	if _,err:=db.Exec(`UPDATE products SET weight_grams=500,length_mm=100,width_mm=100,height_mm=100 WHERE id IN ('prod-a1','prod-b1');
+	INSERT INTO tapin_geo_snapshots(kind,payload) VALUES('tree','[{"code":26,"title":"قم","cities":[{"code":170,"title":"قم"}]}]') ON CONFLICT(kind) DO UPDATE SET payload=excluded.payload`);err!=nil{t.Fatal(err)}
 	if _, err := db.Exec(`INSERT INTO warehouses(id,name,tapin_province_id,tapin_city_id,province_name,city_name,is_active) VALUES('wh-suspension','Suspension fixture warehouse',1,1,'تهران','تهران',TRUE)`); err != nil {
 		t.Fatal(err)
 	}

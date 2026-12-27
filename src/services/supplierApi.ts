@@ -116,6 +116,7 @@ export interface SupplierCampaignStatsDto {
 }
 
 export interface SupplierOrderDto {
+  quotedParcels?: { service: 'post' | 'tipax'; boxId: string; lengthCm: number; widthCm: number; heightCm: number; weightGrams: number; count: number; trackingNumber?: string; items?: { product: string; variant: string; quantity: number }[] }[];
   items?: SupplierOrderItemDto[];
   originWarehouses?: { id: string; name: string }[];
   id: string;

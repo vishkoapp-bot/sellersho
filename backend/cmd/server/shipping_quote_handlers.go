@@ -47,6 +47,7 @@ import (
 	"strings"
 
 	"github.com/drup/platform/internal/domain"
+	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/pricing"
 	"github.com/drup/platform/internal/repository"
 	"github.com/drup/platform/internal/routing"
@@ -106,6 +107,8 @@ type shippingQuoteLeg struct {
 	BoxLabel    string `json:"boxLabel"`
 	Source      string `json:"source"`
 	Estimated   bool   `json:"estimated"`
+	Parcels []domain.ShippingParcel `json:"parcels,omitempty"`
+	PlanDigest string `json:"planDigest,omitempty"`
 }
 
 // shippingQuoteAllocation links one cart line to its leg.
@@ -120,6 +123,7 @@ type shippingQuoteAllocation struct {
 // allocations and the total in Tomans.
 type shippingQuote struct {
 	PricingError  error                     `json:"-"`
+	Plans []domain.ShippingPlan `json:"-"`
 	QuoteID       string                    `json:"quoteId"`
 	Legs          []shippingQuoteLeg        `json:"legs"`
 	TotalShipping int64                     `json:"totalShipping"`
@@ -348,6 +352,8 @@ type shippingQuoteDestination struct {
 	City       string `json:"city"`
 	Address    string `json:"address"`
 	PostalCode string `json:"postalCode"`
+	FullName string `json:"fullName,omitempty"`
+	Mobile string `json:"mobile,omitempty"`
 }
 
 func quoteDestinationKey(d shippingQuoteDestination) string {
@@ -509,6 +515,10 @@ func handleShippingQuote(w http.ResponseWriter, r *http.Request, ctx context.Con
 		strings.TrimSpace(req.Destination.City) == "" || strings.TrimSpace(req.Destination.Address) == "" {
 		http.Error(w, `{"error":"shipping_address_required"}`, http.StatusBadRequest)
 		return
+	}
+	if claims,ok:=ctx.Value(userClaimsKey).(*auth.UserClaims);ok && claims!=nil {
+		req.Destination.Mobile=claims.Mobile
+		if strings.TrimSpace(req.Destination.FullName)==""{req.Destination.FullName=claims.FullName}
 	}
 	rates, err := loadShippingRates(ctx, db)
 	if err != nil {

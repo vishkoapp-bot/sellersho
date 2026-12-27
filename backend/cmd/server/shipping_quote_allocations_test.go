@@ -164,8 +164,7 @@ func TestCheckout02StaleQuoteRejectedNoOrderCreated(t *testing.T) {
 	checkout02CleanupLots(t, rp)
 	newTapinMock(t)
 
-	// Quote for the warehouse product p-central x1 (formula leg, no
-	// Tapin call: unconnected supplier).
+	// Both carts can be quoted but the allocations differ.
 	rec := tapinQuoteRequest(t, rp, `{"productId":"p-central","quantity":1}`, tapinQuoteDestQom)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("quote status = %d, body %s", rec.Code, rec.Body.String())
@@ -184,7 +183,7 @@ func TestCheckout02StaleQuoteRejectedNoOrderCreated(t *testing.T) {
 	}
 
 	// Stale leg: the same quoteId submitted for DIFFERENT lines is rejected, no order created.
-	bad := tapinCreateOrder(t, rp, checkout02OrderBody(`{"productId":"p-plain","quantity":1}`, q.QuoteID))
+	bad := tapinCreateOrder(t, rp, checkout02OrderBody(`{"productId":"p-tapin","quantity":1}`, q.QuoteID))
 	if bad.Code != http.StatusBadRequest || !strings.Contains(bad.Body.String(), "shipping_quote_changed") {
 		t.Fatalf("stale quote: status %d body %s, want 400 shipping_quote_changed", bad.Code, bad.Body.String())
 	}
@@ -207,6 +206,7 @@ func TestCheckout02SameLegsDifferentAllocationsHTTP(t *testing.T) {
 		t.Fatalf("seed p-central2: %v", err)
 	}
 	seedShippingInventoryFixtureLot(t, rp.db, "p-central2", "sup-plain", "wh-central", "", 10)
+	if _,err:=rp.db.Exec(`UPDATE products SET length_mm=100,width_mm=100,height_mm=100 WHERE id='p-central2'`);err!=nil{t.Fatal(err)}
 
 	qa := tapinQuoteRequest(t, rp, `{"productId":"p-central","quantity":1}`, tapinQuoteDestQom)
 	if qa.Code != http.StatusOK {

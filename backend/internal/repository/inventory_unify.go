@@ -66,6 +66,7 @@ const (
 	NotifKindProposalApproved      = "proposal_approved"
 	NotifKindApprovalRejected      = "approval_rejected"
 	NotifKindStoreChangeRequested  = "store_change_requested"
+	NotifKindApprovalRequested     = "approval_requested"
 	NotifKindStoreChangeApproved   = "store_change_approved"
 	NotifKindDeliveryConfirmed     = "delivery_confirmed"
 	NotifKindProfitReleased        = "profit_released"
@@ -110,6 +111,7 @@ var AllNotifKinds = []string{
 	NotifKindProposalApproved,
 	NotifKindApprovalRejected,
 	NotifKindStoreChangeRequested,
+	NotifKindApprovalRequested,
 	NotifKindStoreChangeApproved,
 	NotifKindDeliveryConfirmed,
 	NotifKindProfitReleased,

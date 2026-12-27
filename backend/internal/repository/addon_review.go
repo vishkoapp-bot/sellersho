@@ -48,9 +48,13 @@ func queueAddonReview(ctx context.Context, tx *sql.Tx, supplierID string, a *Sup
 	if err != nil {
 		return err
 	}
+	requestID := "prop-addon-" + uuid.NewString()
 	_, err = tx.ExecContext(ctx, `INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by,status)
-  VALUES($1,'product_addon',$2,$3,$4,$5,'pending')`, "prop-addon-"+uuid.NewString(), a.ID, a.Title, raw, supplierID)
-	return err
+  VALUES($1,'product_addon',$2,$3,$4,$5,'pending')`, requestID, a.ID, a.Title, raw, supplierID)
+	if err != nil {
+		return err
+	}
+	return notifyApprovalReviewersTx(ctx, tx, requestID)
 }
 
 func reviewSupplierAddon(ctx context.Context, tx *sql.Tx, addonID, supplierID, status, reason string, raw []byte) error {

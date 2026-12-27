@@ -233,6 +233,7 @@ func run(signalCtx context.Context) (result error) {
 	if err = runAutoMigrations(startupCtx, db.DB); err != nil {
 		return err
 	}
+	process.Closers = append(process.Closers, approvalUpdates.listen(cfg.DatabaseURL))
 	redisClient, err := repository.NewRedisClientContext(startupCtx, cfg.RedisURL)
 	if err != nil {
 		return err

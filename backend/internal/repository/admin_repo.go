@@ -107,8 +107,19 @@ func (r *AdminRepository) CreatePendingApproval(ctx context.Context, item Pendin
 		INSERT INTO pending_approvals (id, entity_type, target_id, title, requested_data, requested_by, status, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, 'pending', NOW())
 	`
-	_, err = r.db.ExecContext(ctx, query, item.ID, item.EntityType, item.TargetID, item.Title, rawData, item.RequestedBy)
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, query, item.ID, item.EntityType, item.TargetID, item.Title, rawData, item.RequestedBy)
+	if err != nil {
+		return err
+	}
+	if err = notifyApprovalReviewersTx(ctx, tx, item.ID); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
 		return err
 	}
 	// EDGE-01 step 4: a new pending custom_domain row becomes the
@@ -195,6 +206,12 @@ func (r *AdminRepository) ReviewPendingApproval(ctx context.Context, id, status,
 	if _, err := tx.ExecContext(ctx, query, status, reason, now, id); err != nil {
 		return err
 	}
+	storeDecision := entity == "store_name" || entity == "store_slug" || entity == "custom_domain"
+	if storeDecision && currentStatus != status {
+		if err = notifyStoreDecisionTx(ctx, tx, id, entity, targetID, requester, title, status, reason); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -203,11 +220,8 @@ func (r *AdminRepository) ReviewPendingApproval(ctx context.Context, id, status,
 	if domain != "" {
 		customdomain.DefaultAllowCache.Invalidate(domain)
 	}
-	if status == "rejected" && currentStatus != "rejected" {
+	if !storeDecision && status == "rejected" && currentStatus != "rejected" {
 		notifyApprovalRejected(ctx, r.db, id, entity, title, requester, reason)
-	} else if status == "approved" && (entity == "store_name" || entity == "store_slug") {
-		notifyBestEffort(ctx, r.db, requester, NotifKindStoreChangeApproved, "تغییر فروشگاه تأیید شد", title,
-			map[string]any{"approval_id": id, "store_id": targetID, "entity_type": entity}, "store_change_approved")
 	}
 	return nil
 }

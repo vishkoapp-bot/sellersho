@@ -153,7 +153,7 @@ func listNotificationsWithFilter(ctx context.Context, db *sql.DB, userID, kindFi
 	}
 	rows, err := db.QueryContext(ctx,
 		`SELECT id, kind, title, body, payload, status, created_at, sent_at FROM notification_outbox
-		WHERE recipient_user_id = $1::uuid`+filter+` ORDER BY created_at DESC LIMIT 100`, args...)
+		WHERE recipient_user_id = $1::uuid`+filter+` ORDER BY created_at DESC, id DESC LIMIT 100`, args...)
 	if err != nil {
 		return nil, 0, true, err
 	}

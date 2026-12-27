@@ -47,6 +47,9 @@ func handleRoleNotifications(w http.ResponseWriter, r *http.Request, db *sql.DB)
 		http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
 		return
 	}
+	if r.URL.Path == "/api/v1/admin/notifications" {
+		waitForApproval(w, r, db, userID, false)
+	}
 	items, unreadCount, exists, err := listNotificationsForUser(notificationContext(r), db, userID)
 	if err != nil {
 		writeInternalError(w, err)
@@ -98,6 +101,7 @@ func handleSellerNotifications(w http.ResponseWriter, r *http.Request, db *sql.D
 		http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
 		return
 	}
+	waitForApproval(w, r, db, userID, true)
 	items, unreadCount, exists, err := listSellerNotifications(notificationContext(r), db, userID)
 	if err != nil {
 		writeInternalError(w, err)

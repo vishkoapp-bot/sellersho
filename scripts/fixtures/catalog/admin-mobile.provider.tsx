@@ -14,6 +14,8 @@ let warehouseReturnAddress = {
 };
 let finishTransfer: (() => void) | undefined;
 let storefrontApprovalPending = true;
+let noticeReady = false;
+let noticeRead = false;
 const approvalId = 'req-e2f12b33-3954-4561-b23a-bbeb33832d00';
 let adminBanners = params.has('seed-banners') ? [{
   id: 'fixture-banner', title: 'بنر نمونه برای ویرایش', subtitle: '', position: 'hero', sortOrder: 0, isActive: true,
@@ -29,6 +31,18 @@ window.fetch = async (input, options) => {
   const attempt = (attempts.get(pathname) ?? 0) + 1;
   attempts.set(pathname, attempt);
   const failure = (error: string) => Response.json({ error }, { status: 503 });
+  if (params.has('live-notice') && pathname === '/api/v1/admin/notifications') {
+    if (searchParams.has('after')) noticeReady = true;
+    return Response.json({ unreadCount: noticeReady && !noticeRead ? 1 : 0, notifications: !noticeReady ? [] : [{
+      id: 'notice-1', kind: 'store_change_requested', title: 'درخواست جدید تغییر نشانی',
+      body: 'مشاهده درخواست فروشگاه', status: noticeRead ? 'read' : 'pending',
+      payload: { approval_id: 'address' }, createdAt: '2026-11-22T12:00:00Z',
+    }] });
+  }
+  if (params.has('live-notice') && pathname === '/api/v1/admin/notifications/read') {
+    noticeRead = JSON.parse(String(options?.body)).ids?.[0] === 'notice-1';
+    return Response.json({ success: true, updated: Number(noticeRead) });
+  }
   if (pathname === '/api/v1/admin/user-directory' && options?.method === 'POST') {
     const { search, role, status } = JSON.parse(String(options.body));
     const createdAt = '2026-11-22T00:00:00Z';

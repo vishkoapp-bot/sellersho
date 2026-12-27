@@ -42,6 +42,9 @@ func productModelV2Fixture(t *testing.T) *sql.DB {
 	// Publication now creates serialized units. Install the real unit schema in
 	// this isolated fixture so its constraints are exercised with the SKU writes.
 	if _, err = tx.Exec(`CREATE TABLE orders(id VARCHAR(50) PRIMARY KEY);
+		CREATE TABLE users (LIKE public.users INCLUDING ALL);
+		CREATE TABLE user_capabilities (LIKE public.user_capabilities INCLUDING ALL);
+		CREATE TABLE notification_outbox (LIKE public.notification_outbox INCLUDING ALL);
 		CREATE TABLE order_items(id UUID PRIMARY KEY);
 		ALTER TABLE inventory_balances DROP COLUMN unit_tracked`); err != nil {
 		t.Fatal(err)
@@ -340,6 +343,11 @@ func TestProductModelV2IsolatedRequestedAxisAndDraftOwnership(t *testing.T) {
 
 func TestProductModelV2IsolatedStablePriceCorrectionKeepsOtherApprovals(t *testing.T) {
 	db := productModelV2Fixture(t)
+	if _, err := db.Exec(`WITH reviewer AS (
+		INSERT INTO users(mobile,full_name,role,is_active) VALUES('09000000001','Reviewer','customer',true) RETURNING id)
+		INSERT INTO user_capabilities(user_id,capability,source_type) SELECT id,'admin','test' FROM reviewer`); err != nil {
+		t.Fatal(err)
+	}
 	repo := NewSupplierRepository(db)
 	ctx := context.Background()
 	d := v2Fixture(t, 2, 1)
@@ -378,6 +386,10 @@ func TestProductModelV2IsolatedStablePriceCorrectionKeepsOtherApprovals(t *testi
 	}
 	if err = repo.ResubmitGranularReview(ctx, "supplier-test", id, map[string]interface{}{priceKey: float64(150)}); err != nil {
 		t.Fatal(err)
+	}
+	var notices int
+	if err = db.QueryRow(`SELECT count(*) FROM notification_outbox WHERE kind=$1 AND payload->>'approval_id'=$2`, NotifKindApprovalRequested, id).Scan(&notices); err != nil || notices != 2 {
+		t.Fatalf("expected one notice per submission, got %d: %v", notices, err)
 	}
 	var decision, hash string
 	if err = db.QueryRow(`SELECT decision,COALESCE(value_hash,'') FROM proposal_field_reviews WHERE proposal_id=$1 AND field_key=$2`, id, stockKey).Scan(&decision, &hash); err != nil {

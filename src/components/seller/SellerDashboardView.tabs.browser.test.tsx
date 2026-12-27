@@ -162,6 +162,16 @@ test('an unavailable shop link shows recovery instead of the wrong shop workspac
     assert.equal(new URL(page.url()).searchParams.get('shop'), 'fixture-store');
   }));
 
+test('live store result shows the reason and opens seller notifications', () =>
+  visit('/seller?tab=store-setup&seller&multi-store&membership&live-store-result', 390, async page => {
+    const banner = 'aside[role="status"] button';
+    await page.waitForSelector(banner, { visible: true, timeout: 12000 });
+    assert.match(await page.$eval(banner, el => el.textContent ?? ''), /نشانی تکراری/);
+    await page.click(banner);
+    await page.waitForFunction(() => document.body.innerText.includes('اعلان‌های فروشگاه') &&
+      document.body.innerText.includes('نشانی تکراری') && !document.querySelector('aside[role="status"]'));
+  }));
+
 test('switching shops and returning to settings restores only that shop’s unfinished edits', () =>
   visit('/seller?tab=store-setup&seller&multi-store&membership', 390, async page => {
     const tagline = '#seller-store-tagline';

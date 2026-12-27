@@ -71,12 +71,14 @@ function StoreComparison({ item }: { item: PendingApprovalItem }) {
 }
 
 interface InboxProps {
+  requestId?: string | null;
+  refreshKey?: string;
   filter?: ApprovalFilter;
   defaultFilter?: ApprovalFilter;
   onFilterChange?: (filter: ApprovalFilter) => void;
 }
 
-export const AdminApprovalInbox: React.FC<InboxProps> = ({ filter, defaultFilter = 'all', onFilterChange }) => {
+export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey, filter, defaultFilter = 'all', onFilterChange }) => {
   const { unifiedPendingApprovals, approveUnifiedItem, rejectUnifiedItem, toPersianDigits } = useStore();
   const { success, warning, error } = useToast();
   const [localFilter, setLocalFilter] = useState<ApprovalFilter>(defaultFilter);
@@ -120,7 +122,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ filter, defaultFilter
       window.removeEventListener('focus', refresh);
       window.clearInterval(timer);
     };
-  }, []);
+  }, [refreshKey]);
 
   const combinedApprovals: PendingApprovalItem[] = [
     ...serverApprovals.map((a): PendingApprovalItem => ({
@@ -148,6 +150,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ filter, defaultFilter
     related.set(key, (related.get(key) ?? 0) + 1);
   }
   const filtered = pending.filter((item) => {
+    if (requestId) return item.id === requestId;
     if (!matchesFilter(item.entityType, selectedType)) return false;
     if (searchQuery) {
       const q = searchQuery.trim().toLowerCase();
@@ -213,7 +216,10 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ filter, defaultFilter
             </button>
           )}
         </div>
-        <div className="flex min-w-0 flex-col gap-2 xl:flex-row xl:items-center">
+        {requestId ? <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span>درخواست انتخاب‌شده از اعلان</span>
+          <button type="button" onClick={() => selectFilter('all')} className="min-h-11 rounded-xl bg-brand-soft px-3 font-bold text-brand-deep">مشاهدهٔ کل صندوق</button>
+        </div> : <div className="flex min-w-0 flex-col gap-2 xl:flex-row xl:items-center">
           <div className="flex shrink-0 items-center gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="نوع درخواست">
             {(['all', 'stores'] as const).map(type => {
               const active = type === 'stores' ? storeFilter : !storeFilter;
@@ -242,7 +248,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ filter, defaultFilter
               })}
             </select>
           </div>
-        </div>
+        </div>}
       </div>
       {loadError && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm leading-7 text-rose-800">
         <p>دریافت درخواست‌ها ناموفق بود. {loadError}</p>
@@ -251,7 +257,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ filter, defaultFilter
       {filtered.length === 0 && loading ? <p role="status">در حال دریافت درخواست‌ها…</p> : filtered.length === 0 && loadError ? null : filtered.length === 0 ? (
         <div className="panel-surface p-6 text-center text-sm text-slate-600" role="status">
           <Inbox className="mx-auto mb-3 size-7 text-brand-deep" aria-hidden="true" />
-          {searchQuery.trim() ? 'درخواستی با این جست‌وجو پیدا نشد.' : 'درخواستی در این صف وجود ندارد.'}
+          {requestId ? 'این درخواست دیگر در صف بررسی نیست.' : searchQuery.trim() ? 'درخواستی با این جست‌وجو پیدا نشد.' : 'درخواستی در این صف وجود ندارد.'}
           {(searchQuery.trim() || selectedType !== 'all') && <button type="button" className="mx-auto block min-h-11 font-bold text-brand-deep" onClick={() => {
             setSearchQuery('');
             selectFilter('all');

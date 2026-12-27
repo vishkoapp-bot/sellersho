@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 
-	"github.com/drup/platform/internal/accesspolicy"
 	"github.com/google/uuid"
 )
 
@@ -108,39 +106,9 @@ func (r *StoreRepository) RequestStoreIdentityChange(ctx context.Context, ownerI
 	if err != nil {
 		return change, err
 	}
-	if err = tx.Commit(); err != nil {
+
+	if err = notifyApprovalReviewersTx(ctx, tx, change.ID); err != nil {
 		return change, err
 	}
-	notifyManyBestEffort(ctx, r.db, r.storeChangeReviewers(ctx), NotifKindStoreChangeRequested, title,
-		"درخواست جدید در صندوق تأییدها منتظر بررسی است.",
-		map[string]any{"approval_id": change.ID, "store_id": storeID, "entity_type": kind}, "store_change_requested")
-	return change, nil
-}
-
-// Match the approval route's active capabilities, including the extra
-// super-admin identity check. A user's legacy role alone cannot review.
-func (r *StoreRepository) storeChangeReviewers(ctx context.Context) []string {
-	rows, err := r.db.QueryContext(ctx, `SELECT u.id, u.mobile, c.capability
-		FROM user_capabilities c JOIN users u ON u.id::text=c.user_id::text
-		WHERE u.is_active AND c.status='active' AND c.capability IN ('admin','super_admin')`)
-	if err != nil {
-		log.Print("store_change_reviewer_lookup_failed")
-		return nil
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id, mobile, capability string
-		if err := rows.Scan(&id, &mobile, &capability); err != nil {
-			log.Print("store_change_reviewer_read_failed")
-			continue
-		}
-		if capability == "admin" || accesspolicy.IsSuperAdminMobile(mobile) {
-			ids = append(ids, id)
-		}
-	}
-	if rows.Err() != nil {
-		log.Print("store_change_reviewer_list_incomplete")
-	}
-	return ids
+	return change, tx.Commit()
 }

@@ -1,3 +1,5 @@
+import { approvalTarget, LiveApprovalNotice, useLiveApprovals } from '../common/LiveApprovalNotice';
+import type { OutboxNotification } from '../../services/notificationsApi';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useAuth } from '../../context/AuthContext';
@@ -69,6 +71,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
   const { currentUser } = useAuth();
   const { warning } = useToast();
   const [requested, setRequested] = useState(requestedAdminSection);
+  const [target, setTarget] = useState(() => new URLSearchParams(window.location.search).get('request'));
   const [approvalFilter, setApprovalFilter] = useState(requestedApprovalFilter);
   const mainRef = useRef<HTMLElement>(null);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -86,6 +89,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
     const restore = () => {
       setRequested(requestedAdminSection());
       setApprovalFilter(requestedApprovalFilter());
+      setTarget(new URLSearchParams(window.location.search).get('request'));
     };
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
@@ -99,28 +103,8 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
     previousTab.current = activeTab;
   }, [activeTab]);
 
-  useEffect(() => {
-    if (!adminSession?.token || notificationsOpen) return;
-    let cancelled = false;
-    let loading = false;
-    const refresh = async () => {
-      if (loading || document.hidden) return;
-      loading = true;
-      try {
-        const result = await adminNotificationsApi.getNotifications();
-        if (!cancelled) setUnreadCount(result.unreadCount);
-      } catch { /* The notification drawer offers a retry. */ }
-      finally { loading = false; }
-    };
-    void refresh();
-    const interval = window.setInterval(refresh, 30000);
-    window.addEventListener('focus', refresh);
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-      window.removeEventListener('focus', refresh);
-    };
-  }, [adminSession?.token, notificationsOpen]);
+  const live = useLiveApprovals(adminNotificationsApi, adminSession?.token, true, setUnreadCount);
+  const canReview = roles.includes('admin') || roles.includes('super_admin');
 
   useEffect(() => {
     if (!notificationsOpen || !adminSession?.token || (role !== 'admin' && role !== 'super_admin')) return;
@@ -138,24 +122,35 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
 
   const groups = adminNavigationFor(roles, staffScoped);
   const title = findAdminSection(activeTab)?.label ?? 'پیشخوان مدیریت';
-  function navigate(value: string, filter: ApprovalFilter = 'all') {
+  function navigate(value: string, filter: ApprovalFilter = 'all', requestId: string | null = null) {
     const item = findAdminSection(value);
     if (!item || !adminSectionAllowed(item, roles, staffScoped)) {
       warning('این بخش برای حساب شما در دسترس نیست.');
       return;
     }
-    const href = item.id === 'approvals' ? approvalHref(filter) : adminSectionHref(item.id);
+    const href = item.id === 'approvals' ? approvalHref(filter) + (requestId ? '&request=' + encodeURIComponent(requestId) : '') : adminSectionHref(item.id);
     if (href !== window.location.pathname + window.location.search + window.location.hash) {
       pushPanelLocation('admin', href, { activeView: 'admin_panel' });
     }
+    setTarget(requestId);
     setApprovalFilter(filter);
     setRequested(item.id === 'overview' ? null : item.id);
+  }
+
+  function openApproval(item: OutboxNotification) {
+    const id = approvalTarget(item);
+    if (!canReview || !id) return;
+    live.dismiss();
+    setNotificationsOpen(false);
+    navigate('approvals', 'all', id);
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   const tabs = {
     'overview': () => <AdminOverviewTab onNavigateTab={navigate} />,
     'stores': () => <AdminStoresTab includeCentral={roles.includes('super_admin')} />,
-    'approvals': () => <AdminApprovalInbox filter={approvalFilter} onFilterChange={filter => {
+    'approvals': () => <AdminApprovalInbox key={target ?? 'list'} requestId={target} refreshKey={live.refreshKey} filter={approvalFilter} onFilterChange={filter => {
+      setTarget(null);
       window.history.replaceState(window.history.state, '', approvalHref(filter));
       setApprovalFilter(filter);
     }} />,
@@ -204,7 +199,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
       <PanelWorkspace id="admin" label="مدیریت" name={adminSession.fullName || 'پنل مدیریت'}
         title={title} current={activeTab} home={adminDefaultSection[role]} groups={groups} href={adminSectionHref} onNavigate={navigate}
         onBackToSite={onBackToCustomerSite} onLogout={logoutAdmin}
-        onOpenNotifications={() => setNotificationsOpen(true)} unreadCount={unreadCount}
+        onOpenNotifications={() => { live.dismiss(); setNotificationsOpen(true); }} unreadCount={unreadCount}
         formatCount={toPersianDigits} mainRef={mainRef}>
         {requested && !permittedItem && (
           <div role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
@@ -215,7 +210,13 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
           <div className="select-text">{tabs[activeTab]()}</div>
         </ErrorBoundary>
       </PanelWorkspace>
-      <RoleNotificationDrawer
+      {canReview && live.notice && !notificationsOpen && <LiveApprovalNotice item={live.notice} dismiss={live.dismiss} open={() => {
+        const item = live.notice!;
+        if (item.status !== 'read') void adminNotificationsApi.markNotificationsRead([item.id]).then(() => setUnreadCount(count => Math.max(0, count - 1))).catch(() => undefined);
+        openApproval(item);
+      }} />}
+      <RoleNotificationDrawer refreshKey={live.refreshKey}
+        actionFor={item => canReview && approvalTarget(item) ? () => openApproval(item) : undefined}
         isOpen={notificationsOpen} onClose={() => setNotificationsOpen(false)} title="اعلان‌های مدیریت"
         emptyTitle="اعلان جدیدی نیست." emptyHint="درخواست‌ها و رویدادهای مربوط به حساب شما اینجا نمایش داده می‌شوند."
         accent="brand" api={adminNotificationsApi} onUnreadCountChange={setUnreadCount} panelDialogId="admin-notifications-title"

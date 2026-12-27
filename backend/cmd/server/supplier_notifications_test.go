@@ -425,8 +425,9 @@ func TestSupplierNotificationsSupplierKindFilter(t *testing.T) {
 	}
 	absent := []seed{
 		{"store_change_requested", "Store change requested", "درخواست تغییر نام فروشگاه"},
+		{"approval_requested", "Approval requested", "درخواست بررسی"},
 		{"store_change_approved", "Store change approved", "تغییر نام فروشگاه تأیید شد"},
-		{"order_status", "Order packed", "سفارش ORD-FILTER بسته‌بندی شد و آماده ارسال است."},                                                                                                                                      // warehouse_repo.go:1367
+		{"order_status", "Order packed", "سفارش ORD-FILTER بسته‌بندی شد و آماده ارسال است."}, // warehouse_repo.go:1367
 		{"payment_failed", "Payment failed", "پرداخت سفارش ORD-FILTER توسط درگاه تایید نشد و مبلغی از حساب شما کسر نشده است. می‌توانید دوباره برای پرداخت اقدام کنید."},                                                           // notifications.go:380
 		{"carrier_failed", "Carrier failed", "شرکت حمل‌ونقل ارسال سفارش ORD-FILTER را ناموفق اعلام کرد؛ پرونده آن برای بررسی به پشتیبانی ارجاع شد. نتیجه بررسی به شما اطلاع داده می‌شود."},                                        // notifications.go:485
 		{"supplier_order_accepted", "Supplier order accepted", "سفارش ORD-FILTER پذیرفته شد و در حال آماده‌سازی است."},                                                                                                            // notifications.go:502

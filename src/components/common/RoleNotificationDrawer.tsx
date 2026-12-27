@@ -11,9 +11,7 @@ import { motion } from 'motion/react';
 // (best-effort, never blocks), retryable load error, empty state.
 // The only per-role differences are the copy, the accent and the api
 // object passed in; there is no per-role drawer fork to drift.
-// v1 scope: read-only rows. Any row kind renders without an action
-// button — a kind that later needs a deep link gets its own CTA then,
-// it does not get one guessed here.
+// The calling panel decides which items have a permitted action.
 
 export const countUnreadOutboxNotifications = (items: OutboxNotification[]): number =>
   items.filter((n) => n.status !== 'read').length;
@@ -95,6 +93,8 @@ interface Props {
   api: RoleNotificationsApi;
   onUnreadCountChange?: (count: number) => void;
   panelDialogId?: string;
+  refreshKey?: string;
+  actionFor?: (item: OutboxNotification) => (() => void) | undefined;
   // Optional section rendered above the outbox list (the admin
   // drawer uses it for the overview alert counts, which stay one
   // tap away from the bell). Rendered only when provided.
@@ -117,6 +117,8 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
   api,
   onUnreadCountChange,
   panelDialogId,
+  refreshKey,
+  actionFor,
   extraContent,
   initialNotifications,
   initialTab,
@@ -152,10 +154,7 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-    // Fetch on every open so a notice that landed while the panel
-    // was open shows up (no polling in v1, same as the supplier drawer).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, refreshKey]);
 
   if (!isOpen) return null;
 
@@ -281,10 +280,15 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
           ) : (
             visibleNotifications.map((item) => {
               const isUnread = item.status !== 'read';
+              const open = actionFor?.(item);
+              const activate = () => {
+                handleMarkOneRead(item);
+                open?.();
+              };
               return (
                 <div
                   key={item.id}
-                  onClick={() => handleMarkOneRead(item)}
+                  onClick={activate}
                   className={`p-3 rounded-2xl border transition-all text-xs space-y-1 ${
                     isUnread
                       ? `${accentClasses.unreadRing} text-slate-900 ring-1 cursor-pointer`
@@ -301,6 +305,8 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
                   <p className="text-[11px] leading-relaxed text-slate-600 pr-5">
                     {item.body}
                   </p>
+                  {open && <button type="button" onClick={event => { event.stopPropagation(); activate(); }}
+                    className="min-h-11 rounded-lg bg-brand-deep px-4 text-xs font-bold text-white">بررسی همین درخواست</button>}
                   {isUnread && (
                     <div className="pt-1 pr-5">
                       <button

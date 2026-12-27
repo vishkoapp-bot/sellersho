@@ -277,6 +277,29 @@ test('connected storefronts show real records and the approval inbox without loc
   }));
 
 const storeChanges = '#admin-main a[href="/admin?section=approvals&filter=stores"]';
+test('live approval banner and previously read drawer notice target only the exact request', () =>
+  visit('/admin?admin=super&mixed-inbox&live-notice', 360, async page => {
+    await waitText(page, 'درخواست جدید تغییر نشانی');
+    await page.click('aside[role=status] button');
+    await waitText(page, 'mountain-shop');
+    assert.equal(new URL(page.url()).searchParams.get('request'), 'address');
+    assert.equal(await page.$$eval('#admin-main article', rows => rows.length), 1);
+    await clickText(page, 'مشاهدهٔ کل صندوق');
+    await waitText(page, 'عنوان جدید');
+    await page.click('header button[aria-label^="اعلان‌ها"]');
+    await waitText(page, 'بررسی همین درخواست');
+    await clickText(page, 'بررسی همین درخواست');
+    await waitText(page, 'درخواست انتخاب‌شده از اعلان');
+    await waitText(page, 'mountain-shop');
+    assert.equal(await page.$$eval('#admin-main article', rows => rows.length), 1);
+    assert.equal(await hasOverflow(page), false);
+  }));
+
+test('an old approval URL never falls back to another request', () =>
+  visit('/admin?admin=super&mixed-inbox&section=approvals&request=finished', 320, async page => {
+    await waitText(page, 'این درخواست دیگر در صف بررسی نیست.');
+    assert.equal(await page.$('#admin-main article'), null);
+  }));
 const filters = '#admin-main [aria-label="نوع درخواست"]';
 
 for (const [role, width] of [['super', 320], ['admin', 1366]] as const) {

@@ -51,13 +51,15 @@ export const normalizeNotificationsResponse = (data: any): NotificationsResponse
 };
 
 export interface RoleNotificationsApi {
-  getNotifications: () => Promise<NotificationsResponse>;
+  getNotifications: (options?: { after?: string; signal?: AbortSignal }) => Promise<NotificationsResponse>;
   markNotificationsRead: (ids?: string[]) => Promise<{ success?: boolean; updated?: number; unreadCount?: number }>;
 }
 
 const makeRoleNotificationsApi = (basePath: string): RoleNotificationsApi => ({
-  getNotifications: async (): Promise<NotificationsResponse> => {
-    const data = await apiRequest<any>(basePath, { method: 'GET', auth: true });
+  getNotifications: async (options): Promise<NotificationsResponse> => {
+    const query = options?.after ? '?after=' + encodeURIComponent(options.after) : '';
+    const data = await apiRequest<unknown>(basePath + query, { method: 'GET', auth: true,
+      signal: options?.signal, cache: 'no-store', timeout: 20000 });
     return normalizeNotificationsResponse(data);
   },
   markNotificationsRead: (ids?: string[]) =>

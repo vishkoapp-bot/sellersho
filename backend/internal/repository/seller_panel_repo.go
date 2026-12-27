@@ -693,19 +693,34 @@ func (r *StoreRepository) RequestStoreChange(ctx context.Context, userID, slug, 
 		}
 		// A re-review of an already active domain consumes no new slot. New
 		// registrations must always go through account quota and DNS checks.
-		res, err := r.db.ExecContext(ctx, `INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by,status)
+		requestID := "req-" + uuid.NewString()
+		tx, err := r.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		res, err := tx.ExecContext(ctx, `INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by,status)
    SELECT $1,'custom_domain',d.store_id,$2,jsonb_build_object('value',d.domain,'storeId',d.store_id),$3::varchar,'pending'
    FROM store_domains d JOIN stores s ON d.store_id=s.id
    WHERE d.domain=$4 AND d.store_id=$5 AND d.status='active' AND d.verified_at IS NOT NULL AND s.owner_user_id::text=$3::varchar`,
-			"req-"+uuid.NewString(), "بازبینی دامنه "+d, userID, d, store.ID)
+			requestID, "بازبینی دامنه "+d, userID, d, store.ID)
 		if err != nil {
 			return err
 		}
 		if n, err := res.RowsAffected(); err != nil {
 			return err
 		} else if n > 0 {
+			if err = notifyApprovalReviewersTx(ctx, tx, requestID); err != nil {
+				return err
+			}
+			if err = tx.Commit(); err != nil {
+				return err
+			}
 			customdomain.DefaultAllowCache.Invalidate(d)
 			return nil
+		}
+		if err = tx.Rollback(); err != nil {
+			return err
 		}
 		_, err = r.RequestDomain(ctx, userID, slug, d)
 		return err

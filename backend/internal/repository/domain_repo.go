@@ -127,7 +127,11 @@ func (r *StoreRepository) RequestDomain(ctx context.Context, userID, slug, raw s
 		return nil, ErrStoreInput
 	}
 	data, _ := json.Marshal(map[string]string{"value": domain, "storeId": id})
-	if _, e = tx.ExecContext(ctx, `INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by,status) VALUES($1,'custom_domain',$2,$3,$4,$5,'pending')`, "req-"+uuid.NewString(), id, "اتصال دامنه: "+domain, string(data), userID); e != nil {
+	requestID := "req-" + uuid.NewString()
+	if _, e = tx.ExecContext(ctx, `INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by,status) VALUES($1,'custom_domain',$2,$3,$4,$5,'pending')`, requestID, id, "اتصال دامنه: "+domain, string(data), userID); e != nil {
+		return nil, e
+	}
+	if e = notifyApprovalReviewersTx(ctx, tx, requestID); e != nil {
 		return nil, e
 	}
 	if e = tx.Commit(); e != nil {

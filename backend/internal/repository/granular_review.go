@@ -417,6 +417,11 @@ func (r *SupplierRepository) ResubmitGranularReview(ctx context.Context, supplie
 	if _, e = tx.ExecContext(ctx, `UPDATE pending_approvals SET requested_data=$1::jsonb,title=$2,status=$4,rejection_reason=NULL WHERE id=$3`, string(merged), data["title"], id, nextStatus); e != nil {
 		return e
 	}
+	if nextStatus == "pending" {
+		if e = notifyApprovalReviewersTx(ctx, tx, id); e != nil {
+			return e
+		}
+	}
 	return tx.Commit()
 }
 func validateCorrectionValues(data map[string]interface{}) error {

@@ -40,7 +40,7 @@ function readSettingsDraft(key: string) {
   }
 }
 
-export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({ onSubscription }) => {
+export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refreshKey?: string }> = ({ onSubscription, refreshKey }) => {
   const {
     currentStore,
     sellerSession,
@@ -126,7 +126,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void }> = ({
       window.removeEventListener('focus', onFocus);
       window.clearInterval(interval);
     };
-  }, [live, currentStore.id, currentStore.slug, currentStore.name, saving, refresh]);
+  }, [live, currentStore.id, currentStore.slug, currentStore.name, saving, refresh, refreshKey]);
 
   const nameChanged = !pendingName && name.trim() !== currentStore.name;
   const slugChanged = !pendingSlug && slug.trim().toLowerCase() !== currentStore.slug;

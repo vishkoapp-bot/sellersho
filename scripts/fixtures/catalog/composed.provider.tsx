@@ -643,9 +643,18 @@ const viewEvents: Array<{ kind: string; storeSlug: string; productId?: string; t
 Object.assign(window, { fixtureViewEvents: viewEvents });
 let fixtureCodes: DiscountCode[] = [];
 let offerReads = 0;
+let storeResultReady = false;
 window.fetch = async (input, init) => {
   const url = String(input);
   if (!url.includes('/api/')) return nativeFetch(input, init);
+  if (routeParams.has('live-store-result') && new URL(url, location.href).pathname === '/api/v1/seller/notifications') {
+    if (new URL(url, location.href).searchParams.has('after')) storeResultReady = true;
+    return Response.json({ unreadCount: Number(storeResultReady), notifications: storeResultReady ? [{
+      id: 'store-result', kind: 'approval_rejected', title: 'درخواست فروشگاه رد شد',
+      body: 'دلیل رد: نشانی تکراری', status: 'pending', createdAt: '2026-11-22T12:00:00Z',
+      payload: { approval_id: 'address', entity_type: 'store_slug' },
+    }] : [] });
+  }
   const response = membership?.(url, init);
   if (response) return response;
   if (url.startsWith('/api/v1/seller/reviews?')) return Response.json({ reviews: [], hasMore: false });

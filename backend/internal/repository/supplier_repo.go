@@ -1353,6 +1353,9 @@ func (r *SupplierRepository) ProposeProduct(ctx context.Context, supplierID stri
 	if err = SyncProductDraftSKUsTx(ctx, tx, proposalID, data); err != nil {
 		return "", err
 	}
+	if err = notifyApprovalReviewersTx(ctx, tx, proposalID); err != nil {
+		return "", err
+	}
 	if err = tx.Commit(); err != nil {
 		return "", err
 	}
@@ -2627,6 +2630,9 @@ func (r *SupplierRepository) RequestWarrantyProperty(ctx context.Context, suppli
 	}
 	data, _ := json.Marshal(map[string]interface{}{"supplier_id": supplierID, "product_id": productID, "proposed_name": name, "description": description, "image_urls": images, "warranty_request_id": id})
 	if _, err = tx.ExecContext(ctx, `INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by,status) VALUES($1,'warranty_property',$2,$3,$4,$5,'pending')`, id, id, name, data, supplierID); err != nil {
+		return "", err
+	}
+	if err = notifyApprovalReviewersTx(ctx, tx, id); err != nil {
 		return "", err
 	}
 	return id, tx.Commit()
@@ -6624,6 +6630,9 @@ func (r *SupplierRepository) ResubmitCatalogReview(ctx context.Context, supplier
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO proposal_review_history (proposal_id, action) VALUES ($1, 'resubmitted')`, proposalID); err != nil {
+		return err
+	}
+	if err = notifyApprovalReviewersTx(ctx, tx, proposalID); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -431,6 +431,7 @@ var sellerNotificationsIncludedByKind = []string{
 
 var sellerNotificationsExcludedKinds = []string{
 	"store_change_requested",
+	"approval_requested",
 	"order_status", "payment_failed", "carrier_failed", "supplier_order_accepted",
 	"refund_issued", "return_approved", "return_rejected", "return_decision", "return_cod_refused",
 	"wallet_withdrawal", "proposal_rejected", "proposal_approved", "supplier_approved", "supplier_rejected",

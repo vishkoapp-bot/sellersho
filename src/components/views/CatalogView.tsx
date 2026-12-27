@@ -137,7 +137,7 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   }, [products, selectedCategory, hierarchy.descendants, catalogLoading, catalogError, catalogPriceRangeError]);
 
   const priceSelected = minPrice !== null || maxPrice !== null;
-  const filterCount = Number(!inStockOnly) + Number(onlyOriginal) + Number(priceSelected) +
+  const filterCount = Number(inStockOnly) + Number(onlyOriginal) + Number(priceSelected) +
     brands.length + Object.values(attributes).reduce((sum, values) => sum + values.length, 0);
   const hasSelection = filterCount > 0 || sort !== 'featured' || selectedCategory !== 'all' || Boolean(searchQuery);
   const availableBrands = facetSchema?.category === selectedCategory && observed?.category === selectedCategory
@@ -392,9 +392,9 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
         <section aria-label="نتایج کاتالوگ" aria-busy={catalogLoading || catalogLoadingMore}
           className="min-w-0 scroll-mt-28 lg:col-start-2 lg:row-start-2">
-          {(!inStockOnly || onlyOriginal || priceSelected || brands.length > 0 || Object.keys(attributes).length > 0) && (
+          {(inStockOnly || onlyOriginal || priceSelected || brands.length > 0 || Object.keys(attributes).length > 0) && (
             <ul aria-label="فیلترهای فعال" className="mb-3 flex flex-wrap gap-2 text-xs">
-              {!inStockOnly && <FilterChip label="با کالاهای ناموجود" onRemove={() => setCatalogFilter({ inStockOnly: true })} />}
+              {inStockOnly && <FilterChip label="فقط کالاهای موجود" onRemove={() => setCatalogFilter({ inStockOnly: false })} />}
               {onlyOriginal && <FilterChip label="کالاهای اصل" onRemove={() => setCatalogFilter({ onlyOriginal: false })} />}
               {priceSelected && <FilterChip label={[minPrice != null ? `از ${formatPrice(minPrice)}` : '', maxPrice != null ? `تا ${formatPrice(maxPrice)}` : '', 'تومان'].filter(Boolean).join(' ')}
                 onRemove={() => setCatalogFilter({ minPrice: null, maxPrice: null })} />}
@@ -423,7 +423,6 @@ export const CatalogView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               <p className="mt-1 text-sm leading-7 text-[var(--shop-muted,#506357)]">{searchQuery ? 'عبارت دیگری جستجو کنید یا همهٔ کالاها را ببینید.' : filterCount ? 'فیلترها را تغییر دهید تا کالاهای بیشتری ببینید.' : 'برای پیدا کردن کالا، دستهٔ دیگری را انتخاب کنید.'}</p>
               <button type="button" onClick={() => {
                 resetFilters();
-                if (inStockOnly) setCatalogFilter({ inStockOnly: false });
               }} className={`${primary} mt-4`}>مشاهده همه محصولات <ArrowLeft size={16} aria-hidden /></button>
             </div>
           ) : visible.length > 0 && (

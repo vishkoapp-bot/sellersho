@@ -71,7 +71,8 @@ function HomepageProducts({ section, primaryGrid }: { section: HomepageSection; 
   const [attempt, setAttempt] = useState(0);
   const [failedPhotos, setFailedPhotos] = useState<Set<string>>(new Set());
   const photoKey = (product: Product) => JSON.stringify([product.id, product.image, product.images]);
-  const scoped = (!!slug || !!selection?.length || catalogFilter?.inStockOnly === false) && !isMockMode();
+  const includeUnavailable = config.includeUnavailable === true;
+  const scoped = (includeUnavailable || !!slug || !!selection?.length || catalogFilter?.inStockOnly === false) && !isMockMode();
 
   useEffect(() => {
     if (!scoped) return;
@@ -79,18 +80,18 @@ function HomepageProducts({ section, primaryGrid }: { section: HomepageSection; 
     setCategoryProducts(null);
     setError(false);
     const ids: string[] | undefined = idsKey === undefined ? undefined : JSON.parse(idsKey);
-    void catalogApi.getProductsPage({ category: slug, ids, inStockOnly: true, limit: ids?.length ?? limit }, { signal: controller.signal }).then(page => {
+    void catalogApi.getProductsPage({ category: slug, ids, inStockOnly: !includeUnavailable, sort: includeUnavailable ? 'newest' : undefined, limit: ids?.length ?? limit }, { signal: controller.signal }).then(page => {
       if (!controller.signal.aborted) setCategoryProducts(orderHomepageItems(page.items, ids).map(mapBackendProduct));
     }).catch(() => {
       if (!controller.signal.aborted) setError(true);
     });
     return () => controller.abort();
-  }, [scoped, slug, idsKey, limit, attempt]);
+  }, [scoped, slug, idsKey, limit, attempt, includeUnavailable]);
 
   const items = scoped ? categoryProducts ?? [] : selection ? orderHomepageItems(products, selection) : slug ? products.filter(product => product.category === slug) : products;
 
   const curated = items.filter(product => product.title.trim() && (product.image?.trim() || product.images?.some(src => src.trim()))
-    && productCanBePurchased(product) && !failedPhotos.has(photoKey(product)));
+    && (includeUnavailable || (productCanBePurchased(product) && !failedPhotos.has(photoKey(product)))));
   const loading = scoped ? categoryProducts === null && !error : Boolean(catalogLoading);
   const failed = scoped ? error : Boolean(catalogError);
   const rejectPhoto = (product: Product) => setFailedPhotos(previous => new Set([...previous, photoKey(product)]));

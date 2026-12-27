@@ -52,7 +52,7 @@ export const ProductInfoRight: React.FC<ProductInfoRightProps> = ({ product }) =
         {product.isOriginal === false && (
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 border border-amber-300 text-amber-900 rounded-xl text-xs font-bold mb-1.5">
             <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0"  strokeWidth={1.5}/>
-            <span>کالای غیر اصل (High Copy)</span>
+            <span>{product.id.startsWith('jm-') ? 'اصالت تأیید نشده' : 'کالای غیر اصل (High Copy)'}</span>
           </div>
         )}
 

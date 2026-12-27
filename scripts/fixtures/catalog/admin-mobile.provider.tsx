@@ -8,6 +8,7 @@ const longReference = 'FIXTURE-REFERENCE-' + '7'.repeat(90);
 const pendingTransfers: Array<{ id: string; reference: string }> = [];
 const storageRuns: number[] = [];
 const smsWrites: unknown[] = [];
+let centralShop = '';
 let warehouseReturnAddress = {
   id: 'fixture-central-warehouse', name: 'انبار مرکزی نمونه', cityName: 'قم',
   returnAddress: '', returnPostalCode: '',
@@ -110,6 +111,14 @@ window.fetch = async (input, options) => {
       attemptCount: 1, maxAttempts: 3, eventStatus: 'pending',
       lastError: 'https://gateway.example/' + longReference, createdAt: '2026-11-01',
     }] });
+  }
+  if (pathname === '/api/v1/admin/settings/tapin-platform') {
+    if (!options?.body) return Response.json({ shopId: centralShop, configured: !!centralShop, managed: false });
+    const { shopId, token } = JSON.parse(String(options.body));
+    if (shopId && token !== 'mock-value') return failure('اتصال ناموفق بود');
+    const saved = options.method === 'PUT';
+    if (saved) centralShop = shopId;
+    return Response.json({ shopId: shopId || centralShop, saved, boxes: 2, tipax: false });
   }
   if (pathname === '/api/v1/admin/warehouses') {
     if (options?.method === 'PATCH') {

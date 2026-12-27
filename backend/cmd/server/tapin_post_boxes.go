@@ -31,7 +31,7 @@ func handleAdminTapinPostBoxes(w http.ResponseWriter, r *http.Request, repo *rep
 	}
 	if shopID == "" || token == "" {
 		t01WriteJSON(w, http.StatusServiceUnavailable, map[string]string{
-			"error": "برای مشاهده فهرست پست تاپین، شناسه فروشگاه و توکن تاپین پلتفرم باید روی سرور تنظیم شوند.",
+			"error": "برای مشاهده فهرست پست تاپین، ابتدا سوپرادمین باید اتصال تاپین انبار مرکزی را تنظیم کند.",
 			"code":  "tapin_platform_not_configured",
 		})
 		return

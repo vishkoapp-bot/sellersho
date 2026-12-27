@@ -15,6 +15,7 @@ import { AdminApprovalInbox } from './AdminApprovalInbox';
 import { AdminSuppliersTab } from './AdminSuppliersTab';
 import { AdminCatalogTab } from './AdminCatalogTab';
 import { AdminCommissionTab } from './AdminCommissionTab';
+import { PlatformTapinSettings } from './PlatformTapinSettings';
 import { AdminWarehousesTab } from './AdminWarehousesTab';
 import { AdminPartnerCampaignTab } from './AdminPartnerCampaignTab';
 import { AdminCampaignsPlansTab } from './AdminCampaignsPlansTab';
@@ -158,7 +159,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
     'catalog': () => <AdminCatalogTab />,
     'orders': () => <AdminOrdersTab />,
     'commission': () => <AdminCommissionTab />,
-    'warehouses': () => <AdminWarehousesTab />,
+    'warehouses': () => <>{roles.includes('super_admin') && <PlatformTapinSettings />}<AdminWarehousesTab /></>,
     'historical-reconciliation': () => <HistoricalReconciliationReviewTab enableSpncx={adminSession.role === 'super_admin'} />,
     'partner-campaign': () => <AdminPartnerCampaignTab />,
     'campaigns': () => <AdminCampaignsPlansTab />,

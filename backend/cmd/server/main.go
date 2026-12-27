@@ -2386,7 +2386,9 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/admin/settings/warehouse-tariffs", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminSettingsWarehouseTariffs(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/admin/settings/packaging-tariffs", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminSettingsPackagingTariffs(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/admin/settings/tapin-tariff", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminSettingsTapinTariff(w, r, db.DB) }))
-	mux.HandleFunc("/api/v1/admin/settings/tapin-platform", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminSettingsTapinPlatform(w, r, db.DB) }))
+	mux.HandleFunc("/api/v1/admin/settings/tapin-platform", RequireCapabilities(jwtService, "super_admin")(func(w http.ResponseWriter, r *http.Request) {
+		handlePlatformTapin(w, r, tapinRepo, newTapinClient(), cfg.TapinPlatformShopID, cfg.TapinPlatformToken)
+	}))
 	mux.HandleFunc("/api/v1/admin/settings/tapin-boxes", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleT01AdminSettingsTapinBoxes(w, r, db.DB) }))
 	mux.HandleFunc("/api/v1/admin/settings/tapin-boxes/post-preview", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		handleAdminTapinPostBoxes(w, r, tapinRepo, newTapinClient(), cfg.TapinPlatformShopID, cfg.TapinPlatformToken)

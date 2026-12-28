@@ -1,6 +1,6 @@
 import { storePublicUrlPrefix } from '../../utils/routing';
 import React, { useEffect, useRef, useState } from 'react';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { inputDigits, PanelAction, PanelIssue, PanelTitle } from '../common/MerchantUI';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { validateStoreSlug } from '../../utils/validators';
@@ -82,6 +82,8 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
 
   const live = !isMockMode();
   const [changes, setChanges] = useState<StoreIdentityChange[]>([]);
+  const [hasRead, setHasRead] = useState(!live);
+  const [failureMessage, setFailureMessage] = useState('');
   const [readError, setReadError] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const reading = useRef<AbortController | null>(null);
@@ -103,6 +105,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
         const state = await storeApi.getStoreChanges(slug, request.signal);
         if (request.signal.aborted) return;
         if (state?.id !== id || !state.name || !state.slug || !Array.isArray(state.changes)) throw new Error();
+        setHasRead(true);
         setChanges(state.changes);
         setReadError(false);
         if (state.name !== name || state.slug !== slug) {
@@ -171,6 +174,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
       }
     }
 
+    setFailureMessage('');
     setSaving(true);
     setSaved(false);
     const { id, slug: storeSlug } = currentStore;
@@ -217,10 +221,12 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
         info(`آدرس جدید «/${newSlug}» برای تأیید مدیر فرستاده شد؛ تا تأیید شود، آدرس فعلی می‌ماند.`);
       }
       setSaved(true);
-      success([Object.keys(settings).length > 0 && 'تغییرات محتوای فروشگاه اعمال شد.', (nameChanged || slugChanged) && 'تغییر نام یا نشانی در انتظار تأیید مدیر است.'].filter(Boolean).join(' ') || 'ذخیره شد ✓');
+      success([Object.keys(settings).length > 0 && 'تغییرات محتوای فروشگاه اعمال شد.', (nameChanged || slugChanged) && 'تغییر نام یا نشانی در انتظار تأیید مدیر است.'].filter(Boolean).join(' ') || 'ذخیره شد');
       setTimeout(() => setSaved(false), 2500);
     } catch (err) {
-      error((err as { status?: number })?.status === 409 ? 'درخواست قبلی هنوز در انتظار بررسی مدیر است.' : failure || storeSettingsSaveErrorMessage(err));
+      const message = (err as { status?: number })?.status === 409 ? 'درخواست قبلی هنوز در انتظار بررسی مدیر است.' : failure || storeSettingsSaveErrorMessage(err);
+      setFailureMessage(message);
+      error(message);
     } finally {
       setSaving(false);
     }
@@ -256,23 +262,25 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
   };
 
   return (
-    <div className="space-y-4">
-      <SupplierSectionHeading title="مشخصات فروشگاه" description="نام، آدرس و شعار فروشگاه را تنظیم کن. متن «درباره فروشگاه» از نام فروشگاه و دسته‌های کالا به‌صورت خودکار ساخته می‌شود." icon={<Store />} help="پس از تأیید نشانی جدید، لینک‌های قبلی هم مشتری را به همین فروشگاه می‌رسانند." />
-      <form onSubmit={handleSave} className="panel-surface space-y-4 p-4 sm:p-5">
-        <h3 className="text-base font-extrabold text-slate-900">اطلاعات فروشگاه</h3>
-        {readError && <p role="alert" className="text-sm text-rose-800">وضعیت درخواست‌ها دریافت نشد. <button type="button" className="underline" onClick={() => setRefresh(n => n + 1)}>تلاش دوباره</button></p>}
+    <div className="merchant-stack seller-settings">
+      <PanelTitle title="مشخصات فروشگاه"
+        help="نام و نشانی فروشگاه را مدیر بررسی می‌کند. تا زمان تأیید، اطلاعات کنونی در فروشگاه می‌ماند. نشانی‌های قبلی همچنان به همین فروشگاه می‌رسند. شعار و عنوان محصولات مکمل پس از ذخیره اعمال می‌شوند. در متن، پیوند، کد یا اطلاعات تماس وارد نکن."
+        status={readError ? undefined : !hasRead ? <span className="merchant-placeholder" role="status" aria-label="دریافت وضعیت درخواست‌ها" />
+          : pendingName || pendingSlug ? 'تغییر مشخصات در انتظار تأیید مدیر است.'
+          : hasDraft ? 'پیش‌نویس ذخیره نشده است.' : saved ? 'تغییرات ذخیره شد.' : undefined} />
+      <form onSubmit={handleSave} className="merchant-sheet space-y-4">
+        {readError && <PanelIssue retry={() => setRefresh(n => n + 1)}>وضعیت درخواست‌ها دریافت نشد.</PanelIssue>}
         {changes.filter(change => change.status === 'rejected').map(change => (
           <p key={change.id} className="text-xs leading-6 text-rose-800">درخواست تغییر {change.kind === 'store_name' ? 'نام' : 'نشانی'} به «{change.value}» رد شد. {change.rejectionReason}</p>
         ))}
-        <p className="text-xs leading-6 text-slate-600">فقط متن ساده وارد کن. پیوند، اطلاعات تماس و کد در فروشگاه مجاز نیست.</p>
 
-        <div className="grid gap-4 xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <div>
             <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
               <label htmlFor="seller-store-name" className="text-sm font-bold text-slate-700">نام فروشگاهت</label>
               {pendingName && (
-                <span className="text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-amber-600" strokeWidth={1.5} />
+                <span className="text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 px-2 py-1 rounded-lg flex items-center gap-1">
+                  <Clock className="w-4 h-4 text-amber-600" strokeWidth={1.5} />
                   <span>در انتظار تأیید مدیر: «{pendingName}»</span>
                 </span>
               )}
@@ -285,7 +293,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
               value={name}
               disabled={saving || !!pendingName}
               onChange={(e) => setName(e.target.value)}
-              className="w-full text-[13px] p-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand outline-hidden"
+              className="w-full min-h-11 rounded-lg border border-brand-border bg-white text-base"
               required
             />
             <span id="seller-store-name-hint" className={invalidName ? "mt-1 block text-xs leading-5 text-rose-700" : "mt-1 block text-xs leading-5 text-slate-600"}>
@@ -298,13 +306,13 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
             <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
               <label htmlFor="seller-store-slug" className="text-sm font-bold text-slate-700">آدرس فروشگاهت (فقط انگلیسی)</label>
               {pendingSlug && (
-                <span className="text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-amber-600" strokeWidth={1.5} />
+                <span className="text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 px-2 py-1 rounded-lg flex items-center gap-1">
+                  <Clock className="w-4 h-4 text-amber-600" strokeWidth={1.5} />
                   <span>در انتظار تأیید مدیر: «/{pendingSlug}»</span>
                 </span>
               )}
             </div>
-            <div className="flex items-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 ps-2.5 focus-within:border-brand" dir="ltr">
+            <div className="flex min-w-0 items-center rounded-lg border border-slate-200 bg-slate-50 ps-3 focus-within:border-brand" dir="ltr">
               <span className="font-mono text-xs text-slate-600">{storePublicUrlPrefix()}</span>
               <input
                 id="seller-store-slug"
@@ -312,8 +320,8 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
                 type="text"
                 value={slug}
                 disabled={saving || !!pendingSlug}
-                onChange={(e) => setSlug(e.target.value)}
-                className="min-w-0 flex-1 bg-transparent py-3 pe-3 font-mono text-sm focus:outline-hidden"
+                onChange={(e) => setSlug(inputDigits(e.target.value))}
+                className="min-w-0 flex-1 bg-transparent py-3 pe-3 font-mono text-sm focus-visible:outline-2 focus-visible:outline-brand"
                 dir="ltr"
                 required
               />
@@ -334,7 +342,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
               disabled={saving}
               onChange={(e) => setTagline(e.target.value)}
               placeholder="مثال: مرجع تخصصی لوازم جانبی و دیجیتال"
-              className="w-full text-[13px] p-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand outline-hidden"
+              className="w-full min-h-11 rounded-lg border border-brand-border bg-white text-base"
             />
             <span id="seller-store-tagline-hint" className={`mt-1 block text-xs leading-5 ${invalidTagline ? 'text-rose-700' : 'text-slate-600'}`}>
               {invalidTagline ? 'متن شعار را بررسی کن.' : 'یک جملهٔ کوتاه برای معرفی فروشگاه.'}
@@ -343,8 +351,8 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
           </div>
         </div>
 
-        <details className="group rounded-xl border border-slate-200 px-3">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl text-sm font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand">
+        <details className="group border-t border-slate-200 pt-2">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg text-sm font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand">
             عنوان بخش «محصولات مکمل»
             <ChevronDown aria-hidden="true" className="size-4 text-brand-deep group-open:rotate-180" />
           </summary>
@@ -359,7 +367,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
               aria-invalid={invalidAddon}
               onChange={(e) => setAddonSectionTitle(e.target.value)}
               placeholder="محصولات مکمل"
-              className="w-full text-[13px] p-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-brand outline-hidden"
+              className="w-full min-h-11 rounded-lg border border-brand-border bg-white text-base"
             />
             <span id="seller-store-addon-title-hint" className={`block text-xs leading-5 ${invalidAddon ? 'text-rose-700' : 'text-slate-600'}`}>
               {invalidAddon ? 'عنوان را بررسی کن.' : 'اگر عنوان را خالی بگذاری، «محصولات مکمل» در صفحهٔ کالا نمایش داده می‌شود.'}
@@ -369,10 +377,14 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
         </details>
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <button type="submit" disabled={saving || !hasDraft} className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold focus-visible:ring-2 focus-visible:ring-brand sm:w-auto ${saved && !hasDraft ? 'border border-brand-border bg-brand-soft text-brand-deep' : 'bg-brand-deep text-white hover:bg-brand-deep/90 disabled:opacity-50'}`}>
-            {saved && !hasDraft ? <Check aria-hidden="true" className="size-4" /> : <Save aria-hidden="true" className="size-4" />}
-            {saving ? 'در حال ذخیره…' : saved && !hasDraft ? 'ذخیره شد' : 'ذخیره تغییرات'}
-          </button>
+          {failureMessage && hasDraft && <p role="alert" className="basis-full">{failureMessage}</p>}
+          <PanelAction type="submit" pending={saving} secondary={!hasDraft}
+            title={!hasDraft && (pendingName || pendingSlug) ? 'نام یا نشانی پس از تأیید مدیر تغییر می‌کند.' : undefined}
+            reason={!hasDraft && !pendingName && !pendingSlug && !saved ? 'برای ذخیره، یکی از فیلدها را تغییر بده.' : undefined}
+            disabled={!hasDraft}>
+            {hasDraft ? <Save aria-hidden="true" size={16} /> : pendingName || pendingSlug ? <Clock size={16} /> : <Check aria-hidden="true" size={16} />}
+            {hasDraft ? 'ذخیره تغییرات' : pendingName || pendingSlug ? 'در انتظار تأیید مدیر' : saved ? 'ذخیره شد' : 'بدون تغییر'}
+          </PanelAction>
           {hasDraft && <button type="button" disabled={saving} className="min-h-11 px-2 text-sm font-bold text-slate-700 hover:text-brand-deep"
             onClick={() => {
               setName(currentStore.name);
@@ -380,6 +392,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
               setTagline(currentStore.tagline ?? '');
               setAddonSectionTitle(currentStore.addonSectionTitle ?? '');
               setSaved(false);
+              setFailureMessage('');
             }}>کنار گذاشتن تغییرات</button>}
         </div>
       </form>
@@ -389,109 +402,109 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
           if (currentStore.customDomain !== domain) patchStore(currentStore.id, { customDomain: domain });
         }} />}
 
-      <div hidden={!isMockMode()} className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+      <div hidden={!isMockMode()} className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
         <button
           type="button"
           onClick={() => setDomainOpen((v) => !v)}
           aria-expanded={domainOpen}
-          className="w-full p-3.5 flex items-center justify-between gap-2 text-right min-h-[52px]"
+          className="w-full p-4 flex items-center justify-between gap-2 text-start min-h-13"
         >
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-2">
             <Globe className="w-4 h-4 text-brand-deep" strokeWidth={1.5} />
             <span>
               <span className="text-xs font-bold text-slate-800 block">دامنه شخصی (پیشرفته)</span>
-              <span className="text-[11px] text-slate-400 block mt-0.5">اگر دامنه‌ای به اسم خودت داری، این‌جا به فروشگاهت وصلش کن؛ نداری، این بخش لازم نیست.</span>
+              <span className="text-xs text-slate-400 block mt-1">اگر دامنه‌ای به اسم خودت داری، این‌جا به فروشگاهت وصلش کن؛ نداری، این بخش لازم نیست.</span>
             </span>
           </span>
-          <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${domainOpen ? 'rotate-180' : ''}`} strokeWidth={1.5} />
+          <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 ${domainOpen ? 'rotate-180' : ''}`} strokeWidth={1.5} />
         </button>
         {domainOpen && (
-          <div className="px-3.5 pb-3.5 space-y-3">
+          <div className="px-4 pb-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-800">دامنه‌های من</span>
               <button
                 type="button"
                 onClick={() => setShowDomainModal(true)}
-                className="flex items-center gap-1 bg-brand-soft hover:bg-brand-border text-brand-deep font-bold text-[11px] px-3 py-2.5 min-h-[44px] rounded-xl transition-colors"
+                className="flex items-center gap-1 bg-brand-soft hover:bg-brand-border text-brand-deep font-bold text-xs px-3 py-3 min-h-11 rounded-lg"
               >
-                <Plus className="w-3.5 h-3.5" strokeWidth={1.5} />
+                <Plus className="w-4 h-4" strokeWidth={1.5} />
                 <span>وصل کردن دامنه جدید</span>
               </button>
             </div>
 
-            <p className="text-[11px] text-slate-500 leading-relaxed">
+            <p className="text-xs text-slate-500 leading-relaxed">
               برای وصل‌کردن دامنه خودت، اول دو «نیم‌سرور» (NS) زیر را در سایتی که دامنه را از آن خریده‌ای (مثلاً ایرنیک) وارد کن و بعد این‌جا درخواست بده؛ مدیر پلتفرم بررسی می‌کند و دامنه‌ات فعال می‌شود.
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 bg-brand-soft/50 rounded-xl border border-brand-border">
-              <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-slate-200/70 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 bg-brand-soft/50 rounded-lg border border-brand-border">
+              <div className="flex items-center justify-between p-2 bg-white rounded-lg border border-slate-200/70 text-xs">
                 <div>
-                  <span className="text-[9px] text-slate-400 block">نیم‌سرور اول:</span>
+                  <span className="text-xs text-slate-400 block">نیم‌سرور اول:</span>
                   <span className="font-mono font-bold text-brand-deep" dir="ltr">ns1.drup.ir</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleCopyNs('ns1.drup.ir', 'ns1')}
-                  className="p-1 text-slate-400 hover:text-brand-deep rounded-md"
+                  className="p-1 text-slate-400 hover:text-brand-deep rounded-lg"
                   title="کپی نیم‌سرور اول"
                 >
-                  {copiedNs === 'ns1' ? <Check className="w-3.5 h-3.5 text-brand-deep" strokeWidth={1.5} /> : <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />}
+                  {copiedNs === 'ns1' ? <Check className="w-4 h-4 text-brand-deep" strokeWidth={1.5} /> : <Copy className="w-4 h-4" strokeWidth={1.5} />}
                 </button>
               </div>
 
-              <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-slate-200/70 text-xs">
+              <div className="flex items-center justify-between p-2 bg-white rounded-lg border border-slate-200/70 text-xs">
                 <div>
-                  <span className="text-[9px] text-slate-400 block">نیم‌سرور دوم:</span>
+                  <span className="text-xs text-slate-400 block">نیم‌سرور دوم:</span>
                   <span className="font-mono font-bold text-brand-deep" dir="ltr">ns2.drup.ir</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleCopyNs('ns2.drup.ir', 'ns2')}
-                  className="p-1 text-slate-400 hover:text-brand-deep rounded-md"
+                  className="p-1 text-slate-400 hover:text-brand-deep rounded-lg"
                   title="کپی نیم‌سرور دوم"
                 >
-                  {copiedNs === 'ns2' ? <Check className="w-3.5 h-3.5 text-brand-deep" strokeWidth={1.5} /> : <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />}
+                  {copiedNs === 'ns2' ? <Check className="w-4 h-4 text-brand-deep" strokeWidth={1.5} /> : <Copy className="w-4 h-4" strokeWidth={1.5} />}
                 </button>
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-[10px] text-slate-500 bg-slate-50 p-2 rounded-xl border border-slate-100">
+            <div className="flex items-center justify-between text-xs text-slate-500 bg-slate-50 p-2 rounded-lg border border-slate-100">
               <span>{showPaidSellerPlans ? `ظرفیت دامنهٔ اختصاصی طرح ${activePlan.name}` : 'ظرفیت دامنهٔ اختصاصی حساب'}</span>
               <span className="font-bold text-slate-800">
                 {toPersianDigits(storeDomains.length)} از {toPersianDigits(allowedCustomDomains)} دامنه
               </span>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {storeDomains.length === 0 ? (
-                <div className="p-3 bg-slate-50 rounded-xl text-center text-slate-400 text-xs border border-slate-100">
+                <div className="p-3 bg-slate-50 rounded-lg text-center text-slate-400 text-xs border border-slate-100">
                   هنوز دامنه‌ای وصل نکرده‌ای.
                 </div>
               ) : (
                 storeDomains.map((dom) => (
                   <div
                     key={dom.id}
-                    className="p-2.5 bg-slate-50 rounded-xl border border-slate-200/80 flex items-center justify-between text-xs"
+                    className="p-3 bg-slate-50 rounded-lg border border-slate-200/80 flex items-center justify-between text-xs"
                   >
                     <div>
                       <span className="font-mono font-bold text-slate-800" dir="ltr">{dom.requestedDomain}</span>
-                      <span className="text-[10px] text-slate-400 block mt-0.5">
+                      <span className="text-xs text-slate-400 block mt-1">
                         نیم‌سرور: ns1.drup.ir / ns2.drup.ir • ثبت: {dom.requestDate}
                       </span>
                     </div>
                     {dom.status === 'approved' ? (
-                      <span className="text-[9px] font-bold bg-brand-soft text-brand-deep px-2 py-0.5 rounded-full flex items-center gap-1 border border-brand-border">
-                        <CheckCircle2 className="w-3 h-3 text-brand-deep" strokeWidth={1.5} />
+                      <span className="text-xs font-bold bg-brand-soft text-brand-deep px-2 py-1 rounded-lg flex items-center gap-1 border border-brand-border">
+                        <CheckCircle2 className="w-4 h-4 text-brand-deep" strokeWidth={1.5} />
                         <span>تأیید شده (فعال)</span>
                       </span>
                     ) : dom.status === 'rejected' ? (
-                      <span className="text-[9px] font-bold bg-rose-50 text-rose-700 px-2 py-0.5 rounded-full flex items-center gap-1 border border-rose-200">
-                        <XCircle className="w-3 h-3 text-rose-600" strokeWidth={1.5} />
+                      <span className="text-xs font-bold bg-rose-50 text-rose-700 px-2 py-1 rounded-lg flex items-center gap-1 border border-rose-200">
+                        <XCircle className="w-4 h-4 text-rose-600" strokeWidth={1.5} />
                         <span>رد شده توسط مدیر</span>
                       </span>
                     ) : (
-                      <span className="text-[9px] font-bold bg-amber-50 text-amber-700 px-2 py-0.5 rounded-full flex items-center gap-1 border border-amber-200">
-                        <Clock className="w-3 h-3 text-amber-600" strokeWidth={1.5} />
+                      <span className="text-xs font-bold bg-amber-50 text-amber-700 px-2 py-1 rounded-lg flex items-center gap-1 border border-amber-200">
+                        <Clock className="w-4 h-4 text-amber-600" strokeWidth={1.5} />
                         <span>در انتظار بررسی مدیر پلتفرم</span>
                       </span>
                     )}
@@ -505,12 +518,12 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
 
       {showDomainModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-900/60 backdrop-blur-xs select-none">
-          <form onSubmit={handleDomainConnect} role="dialog" aria-modal="true" aria-labelledby="seller-domains-modal-title" className="bg-white rounded-2xl max-w-sm w-full p-4 shadow-2xl border border-slate-100 space-y-3">
+          <form onSubmit={handleDomainConnect} role="dialog" aria-modal="true" aria-labelledby="seller-domains-modal-title" className="bg-white rounded-2xl max-w-sm w-full p-4 border border-slate-100 space-y-3">
             <div className="flex items-center gap-2 text-brand-deep">
               <Server className="w-4 h-4" strokeWidth={1.5} />
               <h4 id="seller-domains-modal-title" className="text-xs font-bold text-slate-900">وصل کردن دامنه شخصی</h4>
             </div>
-            <p className="text-[10px] text-slate-500 leading-relaxed">
+            <p className="text-xs text-slate-500 leading-relaxed">
               ابتدا نیم‌سرورهای <strong className="font-mono text-brand-deep">ns1.drup.ir</strong> و <strong className="font-mono text-brand-deep">ns2.drup.ir</strong> را روی دامنه خود تنظیم کنید؛ سپس نام دامنه را وارد نمایید تا درخواست اتصال برای بررسی و تأیید به مدیر پلتفرم ارسال شود.
             </p>
             <input
@@ -520,13 +533,13 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
               value={newDomain}
               onChange={(e) => setNewDomain(e.target.value)}
               disabled={isSubmittingDomain}
-              className="w-full text-xs p-2.5 rounded-xl bg-slate-50 border border-slate-200 font-mono focus:outline-hidden"
+              className="w-full text-xs p-3 rounded-lg bg-slate-50 border border-slate-200 font-mono focus-visible:outline-2 focus-visible:outline-brand"
               dir="ltr"
               autoFocus
             />
 
             {storeDomains.length >= allowedCustomDomains && (
-              <div className="p-2 bg-rose-50 text-rose-700 rounded-xl text-[10px]">
+              <div className="p-2 bg-rose-50 text-rose-700 rounded-lg text-xs">
                 ظرفیت دامنه‌های حساب ({toPersianDigits(allowedCustomDomains)} دامنه) تکمیل شده است.{showPaidSellerPlans && ' برای افزایش ظرفیت، طرح را ارتقا دهید.'}
               </div>
             )}
@@ -535,11 +548,11 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
               <button
                 type="submit"
                 disabled={isSubmittingDomain || storeDomains.length >= allowedCustomDomains}
-                className="flex-1 py-2 bg-brand-deep hover:bg-brand-deep text-white font-bold text-xs rounded-xl disabled:opacity-50 flex items-center justify-center gap-1.5"
+                className="flex-1 py-2 bg-brand-deep hover:bg-brand-deep text-white font-bold text-xs rounded-lg disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 {isSubmittingDomain ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
+                    <Loader2 className="w-4 h-4" strokeWidth={1.5} />
                     <span>در حال ارسال درخواست…</span>
                   </>
                 ) : (
@@ -550,7 +563,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
                 type="button"
                 onClick={() => setShowDomainModal(false)}
                 disabled={isSubmittingDomain}
-                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl"
+                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-lg"
               >
                 انصراف
               </button>

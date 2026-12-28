@@ -1,3 +1,5 @@
+import { PanelAction, PanelIssue, PanelLoading, faText, inputDecimal } from './common/MerchantUI';
+import { HelpExplainer } from './common/HelpExplainer';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Download, FileUp, Filter, Layers, Pencil, Search } from 'lucide-react';
 import { tokenStore } from '../services/apiClient';
@@ -31,9 +33,9 @@ export interface WorkspaceRow extends VariantBaseline {
 
 type SaveVariant = Parameters<typeof runVariantEdits>[2];
 type FormFields = Parameters<typeof parseVariantEdit>[0];
-const buttonClass = 'min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
-const supplierActionClass = 'min-h-11 rounded-xl bg-brand-deep px-3 text-xs font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50';
-const controlClass = 'min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 focus:border-blue-500 focus:outline-none';
+const buttonClass = 'min-h-11 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
+const supplierActionClass = buttonClass;
+const controlClass = 'min-h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 focus:border-brand-border focus-visible:outline-2 focus-visible:outline-brand';
 const labels: Record<VariantField, string> = { stock: 'موجودی', cost: 'قیمت عمده', visible: 'نمایش', margin: 'درصد سود', weight: 'وزن', dimensions: 'ابعاد' };
 const outcomeTone = { saved: 'text-emerald-700', pending: 'text-amber-800', error: 'text-rose-700', conflict: 'text-rose-700' };
 
@@ -61,6 +63,27 @@ function formatEditValue(field: VariantField, value: WorkspaceRow[VariantField])
   if (field === 'stock') return count(Number(value));
   if (field === 'cost') return money(Number(value));
   return percent(Number(value));
+}
+
+function ModelOverride({ label, fallback, value = '', onChange }: {
+  label: string; fallback: string; value?: string; onChange: (value: string) => void;
+}) {
+  const previous = useRef('');
+  const inherited = value === 'inherit';
+  return <div className="min-w-0">
+    <label className="text-sm font-medium">{label}
+      <input inputMode="decimal" dir="ltr" className={controlClass + ' mt-1'} readOnly={inherited}
+        placeholder={inherited ? fallback : 'بدون تغییر'} value={inherited ? '' : faText(value).replace('.', '٫')}
+        onChange={event => onChange(inputDecimal(event.target.value))} />
+    </label>
+    <label className="flex items-center gap-2 text-sm">
+      <input type="checkbox" checked={inherited} onChange={event => {
+        if (event.target.checked) previous.current = value;
+        onChange(event.target.checked ? 'inherit' : previous.current);
+      }} />
+      <span>استفاده از {fallback}</span>
+    </label>
+  </div>;
 }
 
 export function VariantWorkspace({
@@ -239,31 +262,31 @@ export function VariantWorkspace({
   };
 
   return (
-    <section dir="rtl" className="rounded-2xl border border-slate-200 bg-white shadow-2xs">
+    <section dir="rtl" className="merchant-fold merchant-models">
       {retired.length > 0 && renderRetired?.(retired, acknowledgeRetired)}
-      <div className="flex flex-wrap items-center gap-2 p-3.5 sm:p-4">
+      <div className="merchant-links">
         <button type="button" aria-controls={panelId} aria-expanded={open} disabled={saving}
           onClick={() => setOpen(value => !value)}
-          className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-xl text-right font-extrabold text-slate-900 focus-visible:ring-2 focus-visible:ring-brand">
-          <span className="rounded-xl bg-blue-50 p-2 text-blue-700"><Layers size={19} aria-hidden /></span>
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg text-start font-bold text-slate-900 focus-visible:ring-2 focus-visible:ring-brand">
+          <span className="rounded-lg bg-brand-soft p-2 text-brand-deep"><Layers size={20} aria-hidden /></span>
           <span className="text-sm sm:text-base">{title}</span>
-          <ChevronDown size={17} aria-hidden className={'mr-auto shrink-0 text-slate-500 transition-transform ' + (open ? 'rotate-180' : '')} />
+          <ChevronDown size={16} aria-hidden className={'ms-auto shrink-0 text-slate-500  ' + (open ? 'rotate-180' : '')} />
         </button>
         {onBack && <button type="button" className={buttonClass} onClick={onBack} disabled={saving}>بازگشت به کاتالوگ</button>}
       </div>
       {open && (
-        <div id={panelId} className="space-y-3 border-t border-slate-100 p-3.5 sm:p-4">
+        <div id={panelId} className="space-y-3 border-t border-slate-100 py-4">
           <div className="grid gap-2 sm:grid-cols-[1fr_11rem_auto]">
             <label className="relative block">
               <span className="sr-only">جست‌وجوی مدل</span>
-              <Search className="pointer-events-none absolute right-3 top-3 text-slate-500" size={17} aria-hidden />
+              <Search className="pointer-events-none absolute start-3 top-3 text-slate-500" size={16} aria-hidden />
               <input type="search" value={query} onChange={event => { setQuery(event.target.value); setRowLimit(50); }}
-                placeholder="جست‌وجو با نام کالا، مدل یا کد SPNC" className={controlClass + ' pr-9'} />
+                placeholder="جست‌وجو با نام کالا، مدل یا کد SPNC" className={controlClass + ' ps-9'} />
             </label>
             <label className="relative block">
               <span className="sr-only">وضعیت مدل</span>
-              <Filter className="pointer-events-none absolute right-3 top-3.5 text-slate-500" size={15} aria-hidden />
-              <select value={filter} onChange={event => { setFilter(event.target.value); setRowLimit(50); }} className={controlClass + ' pr-9'}>
+              <Filter className="pointer-events-none absolute start-3 top-4 text-slate-500" size={16} aria-hidden />
+              <select value={filter} onChange={event => { setFilter(event.target.value); setRowLimit(50); }} className={controlClass + ' ps-9'}>
                 <option value="all">همه وضعیت‌ها</option>
                 <option value="attention">نیازمند توجه</option>
                 {role === 'supplier' ? <>
@@ -277,32 +300,40 @@ export function VariantWorkspace({
             <button type="button" className={buttonClass} onClick={() => setRevision(value => value + 1)} disabled={loading || saving}>تازه‌سازی</button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {(role !== 'supplier' || selectedRows.length > 0) && (
+            {selectedRows.length > 0 && (
               <button type="button" className={role === 'supplier' ? supplierActionClass : buttonClass} disabled={loading || !!loadError || saving || !selectedRows.length}
                 onClick={() => showEdit(selectedRows)}>ویرایش {count(selectedRows.length)} مدل</button>
             )}
-            <button type="button" className={buttonClass + ' inline-flex items-center gap-1.5'} disabled={loading || !!loadError || saving}
+            <button type="button" className={buttonClass + ' inline-flex items-center gap-2'} disabled={loading || !!loadError || saving}
               aria-expanded={showImport} aria-controls={importId} onClick={() => {
                 if (role === 'supplier') setShowImport(value => !value);
                 else { showEdit([]); setShowImport(true); }
-              }}><FileUp size={15} aria-hidden /> ورود از Excel یا CSV</button>
-            {role === 'seller' && <button type="button" className={buttonClass + ' inline-flex items-center gap-1.5'} onClick={downloadTemplate} disabled={saving}>
-              <Download size={15} aria-hidden /> فایل الگو
+              }}><FileUp size={16} aria-hidden /> ورود از Excel یا CSV</button>
+            {role === 'seller' && <button type="button" className={buttonClass + ' inline-flex items-center gap-2'} onClick={downloadTemplate} disabled={saving}>
+              <Download size={16} aria-hidden /> فایل الگو
             </button>}
           </div>
-          {loadError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{loadError}</p>}
-          {loading && <p role="status" className="text-sm text-slate-600">در حال بارگیری مدل‌ها…</p>}
-          {!loading && !loadError && !filtered.length && <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">مدلی با این وضعیت یا عبارت پیدا نشد.</p>}
+          {loadError && <PanelIssue retry={() => setRevision(value => value + 1)}>{loadError}</PanelIssue>}
+          {loading && <PanelLoading label="در حال بارگیری مدل‌ها…" rows={3} />}
+          {!loading && !loadError && !filtered.length && <div className="merchant-empty">
+            <h4>مدلی با این وضعیت یا عبارت پیدا نشد.</h4>
+            <p>{query || filter !== 'all' ? 'جست‌وجو یا وضعیت دیگری را امتحان کن.' : 'مدل‌های قابل مدیریت اینجا نمایش داده می‌شوند.'}</p>
+            <button className={buttonClass} type="button" onClick={() => {
+              if (query || filter !== 'all') { setQuery(''); setFilter(attentionOnly ? 'attention' : 'all'); }
+              setRevision(value => value + 1);
+            }}>{query || (!attentionOnly && filter !== 'all') ? 'پاک کردن فیلترها' : 'بررسی دوباره'}</button>
+          </div>}
           {showImport && (
-            <div id={importId} className="space-y-2 rounded-xl border border-blue-100 bg-blue-50/60 p-3">
-              {role === 'supplier' && <button type="button" className={buttonClass + ' inline-flex items-center gap-1.5'} onClick={downloadTemplate} disabled={saving}>
-                <Download size={15} aria-hidden /> فایل الگو
+            <div id={importId} className="space-y-2 rounded-lg border border-brand-border bg-brand-soft/60 p-3">
+              {role === 'supplier' && <button type="button" className={buttonClass + ' inline-flex items-center gap-2'} onClick={downloadTemplate} disabled={saving}>
+                <Download size={16} aria-hidden /> فایل الگو
               </button>}
-              <p className="text-xs leading-6 text-slate-700">
-                فایل الگو را با Excel باز کنید و با فرمت XLSX یا CSV UTF-8 ذخیره کنید. در فایل Excel فقط برگه اول خوانده می‌شود. سلول خالی بدون تغییر می‌ماند.
-                {' '}{role === 'supplier' ? 'تغییر موجودی به علت نیاز دارد. برای ارث‌بری قیمت کالا، inherit وارد کنید.'
-                  : 'برای نمایش visible، برای پنهان‌کردن hidden و برای سود پیش‌فرض inherit وارد کنید.'}
-              </p>
+              <div className="merchant-line">
+                <h3>ورود تغییرات</h3>
+                <HelpExplainer title="فایل تغییرات" text={'الگو را با Excel باز و به‌صورت XLSX یا CSV با کدگذاری UTF-8 ذخیره کن. فقط برگهٔ اول خوانده می‌شود. سلول خالی تغییری نمی‌کند. ' +
+                  (role === 'supplier' ? 'برای تغییر موجودی علت بنویس. برای ارث‌بری قیمت کالا inherit وارد کن.' :
+                    'برای نمایش visible، برای پنهان‌کردن hidden و برای سود پیش‌فرض inherit وارد کن.')} />
+              </div>
               <label className="block text-sm font-bold text-slate-800">
                 انتخاب فایل تغییرات
                 <input type="file" accept=".xlsx,.csv,.tsv,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="mt-2 block min-h-11 w-full max-w-sm text-xs"
@@ -318,7 +349,7 @@ export function VariantWorkspace({
             </div>
           )}
           {target.length > 0 && (
-            <form id={formId} ref={editor} tabIndex={-1} className="space-y-2 rounded-xl border border-blue-100 bg-blue-50/60 p-3" onSubmit={event => {
+            <form id={formId} ref={editor} tabIndex={-1} className="space-y-2 border-t border-brand-border py-3" onSubmit={event => {
               event.preventDefault();
               try {
                 const edit = parseVariantEdit(form);
@@ -335,23 +366,23 @@ export function VariantWorkspace({
               <fieldset disabled={saving} className="grid gap-2 sm:grid-cols-2">
                 {canStock && <>
                   <label className="text-xs font-bold text-slate-800">موجودی قابل فروش جدید
-                    <input inputMode="numeric" className={controlClass + ' mt-1'} value={form.stock ?? ''} onChange={event => { setForm({ ...form, stock: event.target.value }); setPreview([]); }} />
+                    <input inputMode="numeric" className={controlClass + ' mt-1'} value={form.stock ?? ''} onChange={event => { setForm({ ...form, stock: inputDecimal(event.target.value) }); setPreview([]); }} />
                   </label>
                   <label className="text-xs font-bold text-slate-800">علت اصلاح موجودی
                     <input className={controlClass + ' mt-1'} maxLength={500} value={form.reason ?? ''} onChange={event => { setForm({ ...form, reason: event.target.value }); setPreview([]); }} />
                   </label>
                 </>}
                 {canCost && <label className="text-xs font-bold text-slate-800">قیمت عمده (تومان)
-                  <input className={controlClass + ' mt-1'} placeholder="مبلغ یا inherit" value={form.base_cost ?? ''} onChange={event => { setForm({ ...form, base_cost: event.target.value }); setPreview([]); }} />
+                  <input className={controlClass + ' mt-1'} placeholder="مبلغ یا inherit" value={form.base_cost ?? ''} onChange={event => { setForm({ ...form, base_cost: inputDecimal(event.target.value) }); setPreview([]); }} />
                 </label>}
-                {canCost && <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 sm:col-span-2">
+                {canCost && <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-3 sm:col-span-2">
                   <p className="text-xs font-bold text-slate-800">وزن و ابعاد مدل</p>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {([['weight', 'وزن (گرم)'], ['length', 'طول (سانتی‌متر)'], ['width', 'عرض (سانتی‌متر)'], ['height', 'ارتفاع (سانتی‌متر)']] as const).map(([field, label]) => (
                       <label key={field} className="min-w-0 text-xs font-bold text-slate-800">{label}
                         <input inputMode="numeric" className={controlClass + ' mt-1'} value={form[field] === 'inherit' ? '' : form[field] ?? ''}
                           placeholder={form[field] === 'inherit' ? 'ارث از کالا' : 'بدون تغییر'}
-                          onChange={event => { setForm({ ...form, [field]: event.target.value }); setPreview([]); }} />
+                          onChange={event => { setForm({ ...form, [field]: inputDecimal(event.target.value) }); setPreview([]); }} />
                       </label>
                     ))}
                   </div>
@@ -370,23 +401,22 @@ export function VariantWorkspace({
                     <option value="">بدون تغییر</option><option value="visible">نمایش</option><option value="hidden">پنهان</option>
                   </select>
                 </label>}
-                {canMargin && <label className="text-xs font-bold text-slate-800">درصد سود
-                  <input className={controlClass + ' mt-1'} placeholder="درصد یا inherit" value={form.margin_pct ?? ''} onChange={event => { setForm({ ...form, margin_pct: event.target.value }); setPreview([]); }} />
-                </label>}
+                {canMargin && <ModelOverride key={target.join(',')} label="درصد سود" fallback="سود پیش‌فرض"
+                  value={form.margin_pct} onChange={margin_pct => { setForm({ ...form, margin_pct }); setPreview([]); }} />}
               </fieldset>
-              <button type="submit" className={buttonClass} disabled={saving || loading || !!loadError}>پیش‌نمایش تغییرات</button>
+              <PanelAction type="submit" secondary={preview.length > 0}
+                disabled={saving || loading || !!loadError}>پیش‌نمایش تغییرات</PanelAction>
             </form>
           )}
-          {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
+          {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
           {preview.length > 0 && (
-            <div className="space-y-2 rounded-xl border border-blue-100 bg-slate-50 p-3">
+            <div className="space-y-2 border-t border-brand-border py-3">
               {batch === recovered?.id && validRows > 0 && <p className="text-xs text-slate-700">ویرایش ناتمام بازیابی شد. می‌توانید ثبت سطرهای باقی‌مانده را ادامه دهید.</p>}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-slate-900">پیش‌نمایش تغییرات · {count(preview.length)} سطر</h3>
-                <button type="button" className="min-h-11 rounded-xl bg-blue-700 px-4 text-xs font-bold text-white hover:bg-blue-800 disabled:opacity-50"
-                  disabled={!validRows || saving || loading || !!loadError} onClick={() => void apply()}>
-                  {saving ? 'در حال ثبت…' : (preview.some(row => row.outcomes) ? 'تلاش دوباره برای ' : 'ثبت ') + count(validRows) + ' سطر'}
-                </button>
+                <PanelAction pending={saving} disabled={!validRows || loading || !!loadError} onClick={() => void apply()}>
+                  {(preview.some(row => row.outcomes) ? 'تلاش دوباره برای ' : 'ثبت ') + count(validRows) + ' سطر'}
+                </PanelAction>
               </div>
               <ul aria-live="polite" className="max-h-80 divide-y divide-slate-200 overflow-auto rounded-lg bg-white px-3">
                 {preview.map(row => {
@@ -407,16 +437,16 @@ export function VariantWorkspace({
             </div>
           )}
           {!loadError && displayed.length > 0 && (
-            <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
+            <ul className="divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200">
               {displayed.map(row => (
                 <li key={row.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-2 py-3 sm:grid-cols-[auto_minmax(0,1.25fr)_minmax(0,2fr)_auto] sm:items-center sm:px-3">
                   <label className="grid min-h-11 min-w-11 place-items-center">
                     <input type="checkbox" aria-label={'انتخاب ' + row.title + ' ' + row.name}
-                      className="size-4 accent-blue-700 disabled:opacity-30" disabled={!editable(row, role) || saving || (!selected.includes(row.id) && selected.length >= VARIANT_BATCH_LIMIT)}
+                      className="size-4 accent-brand disabled:opacity-30" disabled={!editable(row, role) || saving || (!selected.includes(row.id) && selected.length >= VARIANT_BATCH_LIMIT)}
                       checked={selected.includes(row.id)} onChange={event => setSelected(ids => event.target.checked ? [...ids, row.id] : ids.filter(id => id !== row.id))} />
                   </label>
                   <div className="min-w-0 self-center">
-                    <p className="break-words text-sm font-extrabold text-slate-900">{row.title}</p>
+                    <p className="break-words text-sm font-bold text-slate-900">{row.title}</p>
                     <p className="break-words text-xs text-slate-600">{row.name} {row.spnc && <bdi className="text-slate-500">· {row.spnc}</bdi>}</p>
                   </div>
                   <dl className="col-span-3 row-start-2 grid grid-cols-2 gap-2 rounded-lg bg-slate-50 px-2 py-2 text-xs sm:col-span-1 sm:row-auto sm:grid-cols-4 sm:bg-transparent sm:p-0">
@@ -442,7 +472,7 @@ export function VariantWorkspace({
                   <button type="button" className={buttonClass + ' col-start-3 row-start-1 inline-flex items-center gap-1 self-center sm:col-start-auto sm:row-start-auto'}
                     aria-label={'ویرایش ' + row.title + ' ' + row.name} aria-controls={target.includes(row.id) ? formId : undefined}
                     onClick={() => showEdit([row.id])}
-                    disabled={saving || loading || !editable(row, role)}><Pencil size={14} aria-hidden /> ویرایش</button>
+                    disabled={saving || loading || !editable(row, role)}><Pencil size={16} aria-hidden /> ویرایش</button>
                   {renderOrigin && !saving && row.canEditCost && !row.summary && <div className="col-span-full">
                     {renderOrigin(row, () => { setRevision(value => value + 1); onChanged?.(); })}
                   </div>}

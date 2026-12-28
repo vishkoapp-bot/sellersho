@@ -1,7 +1,8 @@
+import { useMerchantDigits } from './useMerchantDigits';
 import { useEffect, useState, type ReactNode, type Ref } from 'react';
 import { ArrowRight, ArrowUpLeft, Bell, Building2, LogOut, Menu, ShieldCheck, Store, Warehouse } from 'lucide-react';
 import { useStoreManager } from '../../context/StoreContext';
-import { useVerifiedCapabilities, WorkspaceMenu } from './WorkspaceMenu';
+import { useVerifiedCapabilities, WorkspaceMenu, workspaceLinks } from './WorkspaceMenu';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { PanelNavigation, type PanelNavigationGroup } from './PanelNavigation';
 import { hasPreviousPanelLocation, returnToPanelHome } from '../../utils/panelHistory';
@@ -21,7 +22,7 @@ export function PanelWorkspace<Section extends string>({
   id, label, name, title, current, home, groups, href, onNavigate, onBackToSite, onLogout,
   onOpenNotifications, unreadCount, formatCount, mainRef, headerActions, sidebarActions,
   mobileActions, mobileContext, backDescription, modal, logoutLabel = 'خروج از حساب', children,
-  bottomNav, menuHeading, leaveGuard,
+  bottomNav, menuHeading, leaveGuard, mobileGroups, merchant, sectionActions,
 }: {
   id: 'seller' | 'supplier' | 'warehouse' | 'admin';
   label: string;
@@ -30,6 +31,9 @@ export function PanelWorkspace<Section extends string>({
   current?: Section;
   home?: Section;
   groups: readonly PanelNavigationGroup<Section>[];
+  mobileGroups?: readonly PanelNavigationGroup<Section>[];
+  merchant?: boolean;
+  sectionActions?: ReactNode;
   href: (section: Section) => string;
   onNavigate: (section: Section) => void;
   onBackToSite: () => void;
@@ -68,10 +72,13 @@ export function PanelWorkspace<Section extends string>({
     if (leaveGuard) leaveGuard(action, options);
     else action();
   };
+  useMerchantDigits(merchant);
   const capabilities = useVerifiedCapabilities();
   const { setActiveView } = useStoreManager();
   const [menuOpen, setMenuOpen] = useState(false);
   const [goingBack, setGoingBack] = useState(false);
+  const roleInMenu = merchant && groups.length > 0 && workspaceLinks(capabilities ?? []).length === 1;
+  const workspaceMenu = <WorkspaceMenu capabilities={capabilities} current={id} onNavigate={view => guard(() => setActiveView(view))} />;
   const previousInPanel = hasPreviousPanelLocation(id);
   const showBack = previousInPanel || (current && home && current !== home);
   const menuTitle = `${id}-menu-title`;
@@ -111,7 +118,7 @@ export function PanelWorkspace<Section extends string>({
   }
 
   return (
-    <div data-panel-workspace={id} dir="rtl" className="panel-workspace flex min-h-screen flex-1 flex-col">
+    <div data-panel-workspace={id} data-merchant={merchant || undefined} dir="rtl" className="panel-workspace flex min-h-screen flex-1 flex-col">
       <a href={`#${mainId}`} className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-2 focus:z-40 focus:rounded-lg focus:bg-white focus:p-3 focus:text-brand-deep focus:outline-2 focus:outline-brand">رفتن به محتوای پنل</a>
       <header className="panel-header sticky top-0 z-30">
         <div className="panel-header-inner mx-auto flex w-full max-w-[1480px] items-center justify-between gap-3 px-4 sm:px-6">
@@ -119,33 +126,33 @@ export function PanelWorkspace<Section extends string>({
             {groups.length > 0 && !bottomNav && (
               <button type="button" onClick={() => setMenuOpen(true)} aria-label="باز کردن منوی پنل" aria-haspopup="dialog" aria-expanded={menuOpen}
                 className="panel-nav-control inline-flex shrink-0 items-center gap-2 border border-brand-border bg-brand-soft px-3 text-xs font-bold text-brand-deep hover:bg-brand-border lg:hidden">
-                <Menu aria-hidden="true" className="size-4" strokeWidth={1.75} /> <span className="panel-menu-word">منو</span>
+                <Menu aria-hidden="true" className="size-4" strokeWidth={merchant ? 1.5 : 1.75} /> <span className="panel-menu-word">منو</span>
               </button>
             )}
             {showBack ? <button type="button" disabled={goingBack} onClick={goBack} aria-label="بازگشت در پنل"
               title={backDescription} aria-description={backDescription}
               className="panel-nav-control inline-flex min-w-11 shrink-0 items-center justify-center gap-1.5 text-sm font-bold text-brand-deep hover:bg-brand-soft sm:px-2.5">
-              <ArrowRight aria-hidden="true" className="size-5" strokeWidth={1.75} /><span className="hidden sm:inline">بازگشت</span>
-            </button> : <span aria-hidden="true" className="panel-mark hidden lg:grid"><Mark className="size-5" strokeWidth={1.75} /></span>}
+              <ArrowRight aria-hidden="true" className="size-5" strokeWidth={merchant ? 1.5 : 1.75} /><span className="hidden sm:inline">بازگشت</span>
+            </button> : <span aria-hidden="true" className="panel-mark hidden lg:grid"><Mark className="size-5" strokeWidth={merchant ? 1.5 : 1.75} /></span>}
             <div className="min-w-0 py-2">
               <p className="panel-identity truncate" title={name}><bdi>{name}</bdi></p>
               <h1 id={pageTitle} className="panel-page-title">{title}</h1>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            <WorkspaceMenu capabilities={capabilities} current={id} onNavigate={view => guard(() => setActiveView(view))} />
+            {!roleInMenu && workspaceMenu}
             {headerActions && <div className="hidden items-center gap-2 lg:flex">{headerActions}</div>}
             <button type="button" onClick={onOpenNotifications}
               aria-label={unreadCount ? `اعلان‌ها، ${formatCount(unreadCount)} خوانده‌نشده` : 'اعلان‌ها'} aria-haspopup="dialog"
               className="panel-nav-control relative grid size-11 place-items-center text-slate-700 hover:bg-brand-soft">
-              <Bell aria-hidden="true" className="size-5" strokeWidth={1.75} />
+              <Bell aria-hidden="true" className="size-5" strokeWidth={merchant ? 1.5 : 1.75} />
               {unreadCount > 0 && (
-                <span aria-hidden="true" className="absolute end-0 top-0 grid min-h-5 min-w-5 place-items-center rounded-full border border-brand-border bg-brand-soft px-1 text-[10px] font-bold tabular-nums text-brand-deep ring-2 ring-white">{formatCount(unreadCount)}</span>
+                <span aria-hidden="true" className="absolute end-0 top-0 grid min-h-5 min-w-5 place-items-center rounded-full border border-brand-border bg-brand-soft px-1 text-xs font-bold tabular-nums text-brand-deep ring-2 ring-white">{formatCount(unreadCount)}</span>
               )}
             </button>
             <button type="button" onClick={() => guard(onLogout)} aria-label={logoutLabel}
               className={`panel-nav-control ${groups.length > 0 ? 'hidden lg:flex' : 'flex'} items-center gap-2 px-3 text-sm font-bold text-slate-700 hover:bg-rose-50 hover:text-rose-800`}>
-              <LogOut aria-hidden="true" className="size-4" strokeWidth={1.75} /> خروج
+              <LogOut aria-hidden="true" className="size-4" strokeWidth={merchant ? 1.5 : 1.75} /> خروج
             </button>
           </div>
         </div>
@@ -174,8 +181,9 @@ export function PanelWorkspace<Section extends string>({
             <SupplierDialogHeading id={menuTitle} title={menuHeading ?? 'بخش‌های پنل'} detail={label} onClose={() => setMenuOpen(false)} />
           </div>
           <div className="panel-navigation-body">
+            {roleInMenu && workspaceMenu}
             {mobileActions && <div className="mb-3 border-b border-brand-border pb-3">{mobileActions}</div>}
-            <PanelNavigation groups={groups} current={current} href={href} label={`منوی موبایل ${label}`} onNavigate={section => {
+            <PanelNavigation groups={mobileGroups ?? groups} expandGroups={merchant} current={current} href={href} label={`منوی موبایل ${label}`} onNavigate={section => {
               setMenuOpen(false);
               guard(() => onNavigate(section));
             }} />
@@ -192,10 +200,11 @@ export function PanelWorkspace<Section extends string>({
       <div className={`mx-auto flex w-full max-w-[1480px] flex-1 flex-col gap-4 px-3.5 pt-4 sm:px-6 lg:flex-row lg:gap-6 lg:pt-6 ${bottomNav ? 'pb-28 lg:pb-8' : 'pb-8'}`}>
         {groups.length > 0 && (
           <aside className="panel-sidebar panel-surface hidden w-[245px] shrink-0 self-start overflow-y-auto overscroll-contain p-2.5 lg:sticky lg:block xl:w-[258px]">
-            <p className="panel-sidebar-title">پنل {label}</p>
+            <p className="panel-sidebar-title">{merchant && <span className="merchant-logo">سلرشو</span>}پنل {label}</p>
             <PanelNavigation groups={groups} current={current} href={href} label={`منوی پنل ${label}`} onNavigate={section => guard(() => onNavigate(section))} />
             <div className="mt-3 space-y-1 border-t border-slate-200 pt-2">
               {sidebarActions}
+              {roleInMenu && workspaceMenu}
               <button type="button" onClick={() => guard(onBackToSite)} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand">
                 سایت اصلی <ArrowUpLeft aria-hidden="true" className="size-4" />
               </button>
@@ -203,6 +212,7 @@ export function PanelWorkspace<Section extends string>({
           </aside>
         )}
         <main ref={mainRef} id={mainId} aria-labelledby={pageTitle} tabIndex={-1} className="panel-main min-w-0 flex-1">
+          {sectionActions}
           {children}
         </main>
       </div>

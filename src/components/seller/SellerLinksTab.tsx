@@ -4,10 +4,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { buildAdBannerLink, buildStoreReferralLink } from '../../utils/attributionTokens';
-import { Link2, QrCode, Copy, Check, Share2 } from 'lucide-react';
+import { QrCode, Copy, Check, Download } from 'lucide-react';
 import { SellerCampaign, storeApi } from '../../services/storeApi';
 import { isMockMode } from '../../services/apiClient';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { PanelAction, PanelIssue, PanelTitle } from '../common/MerchantUI';
+import { merchantMedia } from '../common/merchantMedia';
 import { recordStoreLinkShared, trackingDisabled } from '../../services/storeLinkShare';
 
 // ---------------------------------------------------------------------------
@@ -266,6 +267,13 @@ export const SellerLinksTab: React.FC = () => {
   const { currentStore } = useStore();
   const { success, error } = useToast();
   const { slug } = currentStore;
+  const [attempt, setAttempt] = useState(0);
+  const [loadingCampaigns, setLoadingCampaigns] = useState(!isMockMode());
+  const [readIssue, setReadIssue] = useState(false);
+  const [qrIssue, setQrIssue] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const retry = () => { setReadIssue(false); setAttempt(value => value + 1); };
   const [copiedUrl, setCopiedUrl] = useState('');
   const [verified, setVerified] = useState<{ storeId: string; domain?: string }>();
   useEffect(() => {
@@ -275,10 +283,10 @@ export const SellerLinksTab: React.FC = () => {
     void fetchSellerDomains(controller.signal).then(rows => {
       if (!controller.signal.aborted) setVerified({ storeId, domain: activeStoreDomains(rows, storeId)[0] });
     }).catch(() => {
-      if (!controller.signal.aborted) setVerified({ storeId });
+      if (!controller.signal.aborted) { setVerified({ storeId }); setReadIssue(true); }
     });
     return () => controller.abort();
-  }, [currentStore.id]);
+  }, [currentStore.id, attempt]);
   const customDomain = verified?.storeId === currentStore.id && verified ? verified.domain : currentStore.customDomain;
   const [campaignTag, setCampaignTag] = useState('instagram-bio');
   const [campaigns, setCampaigns] = useState<SellerCampaign[]>([]);
@@ -286,12 +294,14 @@ export const SellerLinksTab: React.FC = () => {
   useEffect(() => {
     if (isMockMode()) return;
     let cancelled = false;
+    setLoadingCampaigns(true);
     setCampaigns([]);
     void storeApi.getSellerCampaigns(slug)
       .then(rows => { if (!cancelled && Array.isArray(rows)) setCampaigns(rows); })
-      .catch(() => {});
+      .catch(() => { if (!cancelled) setReadIssue(true); })
+      .finally(() => { if (!cancelled) setLoadingCampaigns(false); });
     return () => { cancelled = true; };
-  }, [slug]);
+  }, [slug, attempt]);
 
   const isBannerAd = campaignTag === 'website-banner';
   const selectedCampaignId = campaigns.find(campaign => campaign?.type === (isBannerAd ? 'banner' : 'link') && campaign.status === 'active')?.id;
@@ -311,6 +321,7 @@ export const SellerLinksTab: React.FC = () => {
     } else error(trackingDisabled() ? "تنظیم حریم خصوصی مرورگر مانع ثبت شد." : "اشتراک ثبت نشد. دوباره تلاش کن.");
   };
   const copyToClipboard = async () => {
+    setCopying(true);
     try {
       await navigator.clipboard.writeText(mainStoreLink);
       setCopiedUrl(mainStoreLink);
@@ -318,7 +329,7 @@ export const SellerLinksTab: React.FC = () => {
       setTimeout(() => setCopiedUrl(url => url === mainStoreLink ? '' : url), 2000);
     } catch {
       error('کپی لینک انجام نشد. می‌توانی آن را از کادر لینک برداری.');
-    }
+    } finally { setCopying(false); }
   };
 
   // Live encodes the PLAIN store URL in the QR (not the campaign link).
@@ -334,18 +345,19 @@ export const SellerLinksTab: React.FC = () => {
       canvas.width = (size + border * 2) * modulePx;
       canvas.height = canvas.width;
       const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.fillStyle = '#ffffff';
+      if (!ctx) throw new Error('Canvas unavailable');
+      setQrIssue(false);
+      ctx.fillStyle = merchantMedia.qrPaper;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = '#000000';
+      ctx.fillStyle = merchantMedia.qrInk;
       for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
         if (matrix[r][c]) ctx.fillRect((c + border) * modulePx, (r + border) * modulePx, modulePx, modulePx);
       }
     } catch {
-      error('رندر QR انجام نشد؛ لطفاً دوباره تلاش کنید.');
+      setQrIssue(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentStore.slug, storeUrl]);
+  }, [currentStore.slug, storeUrl, attempt]);
 
   const handleDownloadQr = () => {
     const canvas = qrCanvasRef.current;
@@ -359,72 +371,46 @@ export const SellerLinksTab: React.FC = () => {
     success('تصویر کد QR دانلود شد.');
   };
 
-  return (
-    <div className="space-y-4 pb-6">
-      <SupplierSectionHeading title="لینک و کد QR" description="لینک فروشگاه را برای مشتری بفرست یا کد QR را برای چاپ دانلود کن." icon={<Link2 />} help="لینک فروشگاهت را برای مشتری بفرست یا کد QR را چاپ کن. مشتری فقط فروشگاه تو را می‌بیند و فروشگاه‌های دیگر به او نشان داده نمی‌شود." />
-
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-soft p-3 text-sm">کپی لینک و دانلود کد به‌تنهایی ارسال محسوب نمی‌شود.<button type="button" disabled={confirmed === slug} className="min-h-11 rounded-xl bg-brand-deep px-3 font-bold text-white" onClick={confirmShare}>{confirmed === slug ? "ارسال ثبت شد" : "لینک را برای مشتری فرستادم"}</button></div>
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,0.65fr)]">
-        <section className="min-w-0 space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-          <h3 className="text-base font-extrabold text-slate-900">لینک فروشگاهت</h3>
-
-          <div>
-            <label htmlFor="seller-link-channel" className="mb-1 block text-sm font-bold text-slate-700">این لینک را کجا می‌گذاری؟</label>
-            <select
-              id="seller-link-channel"
-              value={campaignTag}
-              onChange={(e) => setCampaignTag(e.target.value)}
-              className="min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm focus-visible:ring-2 focus-visible:ring-brand"
-            >
-              <option value="instagram-bio">اینستاگرام (در بیو پیج)</option>
-              <option value="telegram-channel">کانال تلگرام</option>
-              <option value="whatsapp-direct">واتساپ و پیام‌رسان‌ها</option>
-              <option value="website-banner">بنر در سایت خودم</option>
-            </select>
-          </div>
-
-          <div className="flex items-center gap-2 p-2 bg-slate-50 rounded-xl border border-slate-200" dir="ltr">
-            <input
-              type="text"
-              aria-label="لینک اشتراک‌گذاری فروشگاه"
-              readOnly
-              value={mainStoreLink}
-              className="min-w-0 flex-1 rounded-xl bg-transparent px-1 py-2 font-mono text-xs text-slate-700 focus-visible:ring-2 focus-visible:ring-brand"
-            />
-            <button
-              type="button"
-              onClick={copyToClipboard}
-              className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl bg-brand-deep px-3 text-xs font-bold text-white focus-visible:ring-2 focus-visible:ring-brand"
-            >
-              {copiedLink ? <Check className="w-4 h-4" strokeWidth={1.5} /> : <Copy className="w-4 h-4" strokeWidth={1.5} />}
-              <span>{copiedLink ? 'کپی شد' : 'کپی'}</span>
-            </button>
-          </div>
-          {!selectedCampaignId && isBannerAd && <p className="text-[10px] text-amber-700">برای اینکه کلیک‌های بنرت شمرده شود، اول در بخش «تبلیغات» یک برنامه تبلیغاتی از نوع بنر بساز.</p>}
-        </section>
-
-        {/* 2. QR Code */}
-        <section className="min-w-0 space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-sm sm:p-5">
-          <div className="flex items-center justify-center gap-2 text-brand-deep">
-            <QrCode aria-hidden="true" className="size-4" strokeWidth={1.5} />
-            <h3 className="text-base font-extrabold text-slate-900">کد QR فروشگاهت</h3>
-          </div>
-          <p className="text-sm leading-6 text-slate-600">مشتری با اسکن این کد وارد فروشگاه می‌شود.</p>
-          <bdi dir="ltr" data-qr-target className="block break-all text-center text-xs text-slate-600">{storeUrl}</bdi>
-
-          <div className="w-40 h-40 mx-auto bg-white border border-slate-200 rounded-2xl flex items-center justify-center p-2 shadow-inner">
-            <canvas ref={qrCanvasRef} style={{ width: 144, height: 144 }} aria-label={`QR فروشگاه ${currentStore.name}`} />
-          </div>
-          <button
-            type="button"
-            onClick={handleDownloadQr}
-            className="mx-auto flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-brand-border px-3 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand"
-          >
-            <Share2 className="w-4 h-4" strokeWidth={1.5} />
-            <span>دانلود کد QR برای چاپ</span>
-          </button>
-        </section>
-      </div>
+  const waiting = loadingCampaigns || (!isMockMode() && verified?.storeId !== currentStore.id);
+  return <div className="merchant-stack">
+    <PanelTitle title="معرفی فروشگاه" help="لینک بر اساس کانال انتخابی ساخته می‌شود. کد QR نشانی مستقیم فروشگاه را دارد. کپی لینک یا دریافت تصویر، ارسال به مشتری را ثبت نمی‌کند." />
+    {readIssue && <PanelIssue retry={retry}>اطلاعات دامنه یا کمپین کامل دریافت نشد. نشانی را پیش از ارسال بررسی کن.</PanelIssue>}
+    <div className="seller-links">
+      <section className="merchant-sheet merchant-stack">
+        <h3>لینک فروشگاهت</h3>
+        <label className="grid gap-2" htmlFor="seller-link-channel">این لینک را کجا می‌گذاری؟
+          <select id="seller-link-channel" value={campaignTag} className="border bg-white" onChange={e => setCampaignTag(e.target.value)}>
+            <option value="instagram-bio">اینستاگرام (بیو)</option>
+            <option value="telegram-channel">کانال تلگرام</option>
+            <option value="whatsapp-direct">واتساپ و پیام‌رسان‌ها</option>
+            <option value="website-banner">بنر در سایت خودم</option>
+          </select>
+        </label>
+        <input dir="ltr" type="text" className="w-full select-all border bg-white" aria-label="لینک اشتراک‌گذاری فروشگاه"
+          onFocus={event => event.currentTarget.select()} readOnly value={mainStoreLink} />
+        <PanelAction pending={copying || waiting} onClick={copyToClipboard}>
+          {copiedLink ? <Check size={20} /> : <Copy size={20} />}<span>{copiedLink ? 'کپی شد' : 'کپی'}</span>
+        </PanelAction>
+        {!selectedCampaignId && isBannerAd && !waiting && <p className="merchant-meta">برای شمارش کلیک‌ها در «تبلیغات» برنامهٔ بنر بساز.</p>}
+        <div className="border-t border-brand-border pt-3">
+          <p className="merchant-meta">کپی لینک و دانلود کد به‌تنهایی ارسال محسوب نمی‌شود.</p>
+          <button type="button" disabled={confirmed === slug || confirming} aria-busy={confirming}
+            className="merchant-link" onClick={() => {
+              setConfirming(true);
+              void confirmShare().finally(() => setConfirming(false));
+            }}>{confirmed === slug ? 'ارسال ثبت شد' : 'لینک را برای مشتری فرستادم'}</button>
+        </div>
+      </section>
+      <section className="merchant-sheet merchant-stack">
+        <h3 className="merchant-line"><QrCode size={20} aria-hidden="true" /> کد QR فروشگاهت</h3>
+        <span className="merchant-meta">نشانی مستقیم فروشگاه</span>
+        <bdi dir="ltr" data-qr-target className="select-all break-all text-start text-sm">{storeUrl}</bdi>
+        <canvas ref={qrCanvasRef} hidden={qrIssue} aria-label={`QR فروشگاه ${currentStore.name}`} />
+        {qrIssue ? <PanelIssue retry={retry}>ساخت کد QR انجام نشد.</PanelIssue> :
+          <PanelAction secondary pending={waiting} onClick={handleDownloadQr}>
+            <Download size={16} aria-hidden="true" />دانلود کد QR برای چاپ
+          </PanelAction>}
+      </section>
     </div>
-  );
+  </div>;
 };

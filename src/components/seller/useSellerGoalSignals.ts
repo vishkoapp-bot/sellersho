@@ -29,7 +29,7 @@ export function useSellerGoalSignals(onWork?: (work?: { slug: string; count: num
   const counts = useSellerCatalogStatus(storeId, slug, attempt);
   const [work, setWork] = useState<{ store: string; orders?: number; failed?: boolean }>();
   const [report, setReport] = useState<Read<SellerReportResponse>>();
-  const [balance, setBalance] = useState<Read<number>>();
+  const [balance, setBalance] = useState<Read<{ available: number; balance: number | null }>>();
   const [pending, setPending] = useState<Read<number>>();
   const [setup, setSetup] = useState<Read<StoreSetupSignals>>();
   // In-session share tick, keyed by store slug: sharing store A must
@@ -70,7 +70,7 @@ export function useSellerGoalSignals(onWork?: (work?: { slug: string; count: num
     if (!mockMode) read(getStoreSetupSignals(slug, signal), setSetup);
     read(storeApi.getOwnedBalance(slug, { signal }).then(result => {
       if (result?.storeId !== storeId || !Number.isSafeInteger(result.availableAmount)) throw new Error("Invalid store amount");
-      return result.availableAmount;
+      return { available: result.availableAmount, balance: Number.isSafeInteger(result.balance) ? result.balance : null };
     }), setBalance);
     read(storeApi.getWalletBreakdown(slug, { signal }).then(result => {
       if (result?.storeId !== storeId || !Number.isSafeInteger(result.pendingProfit)) throw new Error("Invalid store amount");
@@ -81,6 +81,7 @@ export function useSellerGoalSignals(onWork?: (work?: { slug: string; count: num
 
   const activeWork = work && storeId && work.store === storeId ? work : undefined;
   const currentReport = readValue(report, slug);
+  const wallet = readValue(balance, slug);
   const contract = {
     text: platformSettings?.contracts?.sellerContractText ?? '',
     version: platformSettings?.contracts?.sellerContractVersion ?? 0,
@@ -106,7 +107,8 @@ export function useSellerGoalSignals(onWork?: (work?: { slug: string; count: num
     work: activeWork,
     workLoading: Boolean(!mockMode && slug && storeId && !activeWork),
     report: currentReport,
-    availableBalance: readValue(balance, slug),
+    availableBalance: wallet == null ? wallet : wallet.available,
+    accountBalance: wallet == null ? wallet : wallet.balance,
     pendingProfit: readValue(pending, slug),
     retry: () => setAttempt(value => value + 1),
     setupFailed: readValue(setup, slug) === null,

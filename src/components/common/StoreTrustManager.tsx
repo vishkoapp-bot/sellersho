@@ -3,6 +3,7 @@ import { BadgeCheck, ExternalLink } from 'lucide-react';
 import { normalizeDigits } from '../../utils/validators';
 import { storeTrustRequest, trustSealLinks, trustStatusText, type StoreTrust } from '../../services/storeTrust';
 import { ApiError } from '../../services/apiClient';
+import { PanelAction, PanelLoading, PanelTitle } from './MerchantUI';
 
 const button = 'inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand-border bg-white px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg disabled:opacity-50';
 const field = 'mt-1 min-h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-normal';
@@ -72,9 +73,15 @@ export function StoreTrustManager({ role, storeId, domains = [] }: Props) {
       setError(e instanceof ApiError && e.status > 0 && e.status < 500 ? e.message : 'نتیجهٔ ذخیره مشخص نیست. وضعیت را به‌روز کنید.');
     } finally { inFlight.current = false; setBusy(false); }
   }
-  return <section className="min-w-0 space-y-3 rounded-xl border border-brand-border bg-white p-3 text-sm leading-6" aria-label="نشان‌های اعتماد">
+  return <section className={admin ? 'min-w-0 space-y-3 rounded-xl border border-brand-border bg-white p-3 text-sm leading-6' : 'merchant-stack'} aria-label="نشان‌های اعتماد">
+    {admin ? <>
     <h3 className="flex items-center gap-2 font-bold"><BadgeCheck size={18} aria-hidden /> نشان‌های اعتماد فروشگاه</h3>
     {!trust && !error && <div role="status" aria-label="بررسی نشان‌ها" className="h-10 rounded-lg bg-brand-bg motion-safe:animate-pulse" />}
+    </> : <>
+      <PanelTitle title="نشان‌های اعتماد فروشگاه"
+          help="سلرشو بعد از بررسی فروشگاه نشان خود را فعال می‌کند. اینماد جداست و پس از تأیید مدیر فقط روی دامنهٔ تأییدشده نمایش داده می‌شود. در فرم اینماد فقط مقدار شناسه و کد را وارد کن، نه پیوند یا کد HTML." />
+      {!trust && !error && <PanelLoading label="بررسی نشان‌ها" rows={2} />}
+    </>}
     {trust && <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p>نشان تأیید سلرشو · <strong>{trust.platformVerified ? 'فعال' : 'غیرفعال'}</strong></p>
@@ -82,7 +89,7 @@ export function StoreTrustManager({ role, storeId, domains = [] }: Props) {
           {trust.platformVerified ? 'برداشتن نشان' : 'اعطای نشان سلرشو'}
         </button>}
       </div>
-      {!admin && <p className="text-slate-600">سلرشو بعد از بررسی فروشگاه، نشان تأیید خود را فعال می‌کند. این نشان با اینماد متفاوت است.</p>}
+
       <p className="border-t border-brand-border pt-3">اینماد · <strong>{trustStatusText[trust.status]}</strong></p>
       {trust.domain && <bdi className="block break-all font-bold" dir="ltr">{trust.domain}</bdi>}
       {admin ? verification && <>
@@ -96,10 +103,8 @@ export function StoreTrustManager({ role, storeId, domains = [] }: Props) {
           {trust.status !== 'rejected' && <button type="button" className={button} disabled={busy} onClick={() => setAlter('reject')}>{trust.status === 'approved' ? 'لغو تأیید اینماد' : 'رد اینماد'}</button>}
         </div>
       </> : <>
-        <p className="text-slate-600">{domains.length ? 'اینماد فقط پس از تطبیق مدیر و روی همان دامنهٔ تأییدشده نمایش داده می‌شود.' : 'برای ثبت اینماد، ابتدا دامنهٔ اختصاصی فروشگاه را فعال کن.'}</p>
-        {domains.length > 0 && <form className="space-y-3" onSubmit={event => {event.preventDefault(); void send('submit');}}>
-          <p>فقط دو مقدار <bdi dir="ltr">id</bdi> و <bdi dir="ltr">Code</bdi> اینماد خودت را وارد کن. نمونهٔ قالب ورود</p>
-          <code dir="ltr" className="block select-all break-all rounded-lg bg-brand-bg p-2">id=123456 &amp; Code=Ab12Cd34</code>
+        {!domains.length && <p className="merchant-meta">برای ثبت اینماد، ابتدا دامنهٔ اختصاصی فروشگاه را فعال کن.</p>}
+        {domains.length > 0 && <form className="merchant-stack" onSubmit={event => {event.preventDefault(); void send('submit');}}>
           <label className="block font-bold">دامنه
             <select dir="ltr" className={field} value={chosenDomain} onChange={event => setDomain(event.target.value)}>{domains.map(d => <option key={d}>{d}</option>)}</select>
           </label>
@@ -108,11 +113,13 @@ export function StoreTrustManager({ role, storeId, domains = [] }: Props) {
               <input dir="ltr" name="enamadId" inputMode="numeric" autoComplete="off" className={field} maxLength={12} value={enamadId} onChange={e => setId(normalizeDigits(e.target.value.trim()))} required />
             </label>
             <label className="min-w-0 font-bold">کد اینماد (Code)
-              <input dir="ltr" name="sealCode" autoComplete="off" spellCheck={false} className={field} maxLength={128} value={code} onChange={e => setCode(e.target.value.trim())} required />
+              <input dir="ltr" name="sealCode" autoComplete="off" spellCheck={false} className={field} maxLength={128} value={code} onChange={e => setCode(normalizeDigits(e.target.value.trim()))} required />
             </label>
           </div>
           {trust.status === 'approved' && <p>با ارسال اطلاعات جدید، نمایش نماد قبلی تا بررسی دوباره متوقف می‌شود.</p>}
-          <button type="submit" className={button} disabled={busy || (trust.status !== 'rejected' && chosenDomain === trust.domain && enamadId === trust.enamadId && code === trust.code)}>ارسال اینماد برای بررسی</button>
+          <PanelAction type="submit" pending={busy && !alter} secondary
+            reason={trust.status !== 'rejected' && chosenDomain === trust.domain && enamadId === trust.enamadId && code === trust.code
+              ? 'این اطلاعات قبلاً برای بررسی ارسال شده است.' : undefined}>ارسال اینماد برای بررسی</PanelAction>
         </form>}
         {trust.status !== 'none' && <button type="button" className={button} disabled={busy} onClick={() => setAlter('remove')}>حذف اینماد</button>}
       </>}

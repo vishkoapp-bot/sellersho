@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { PanelIssue, PanelLoading } from '../common/MerchantUI';
 import { Headphones } from 'lucide-react';
 import { supportApi, type SupportReference, type SupportReferenceInput, type SupportRole } from '../../services/supportApi';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
@@ -23,8 +24,8 @@ export function ContextSupportButton({ role, kind, referenceId, referenceType, r
   if (!referenceId) return null;
   return (
     <>
-      <button type="button" onClick={event => { event.stopPropagation(); setOpen(true); }} className={className ?? 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-brand-border px-2.5 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand'}>
-        <Headphones aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
+      <button type="button" onClick={event => { event.stopPropagation(); setOpen(true); }} className={className ?? 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-brand-border px-3 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand'}>
+        <Headphones aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.5} />
         {actionLabels[kind]}
       </button>
       {open && <ContextSupportDialog key={JSON.stringify([role, kind, referenceId, referenceType, referenceCode, storeId])}
@@ -58,19 +59,15 @@ function ContextSupportDialog({ role, kind, referenceId, referenceType, referenc
       <SupplierDialogHeading id={titleId} title={actionLabels[kind]} onClose={onClose} busy={busy} />
       {label ? (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-border bg-brand-soft p-3 text-sm text-brand-deep">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-border bg-brand-soft p-3 text-sm text-brand-deep">
             <span className="font-bold">{supportCategoryLabels[kind]}</span>
             <bdi dir="auto" className="break-all font-mono text-xs">{label}</bdi>
           </div>
           <SupportTicketForm role={role} context={{ kind, referenceId, referenceType, referenceCode, storeId }}
             initialSubject={`پیگیری ${supportCategoryLabels[kind]} - ${label}`.slice(0, 200)} onBusyChange={setBusy} />
         </div>
-      ) : error ? (
-        <div className="space-y-2.5">
-          <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</p>
-          <button type="button" className="min-h-11 rounded-xl border border-slate-200 px-3 text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand" onClick={() => setAttempt(current => current + 1)}>تلاش دوباره</button>
-        </div>
-      ) : <p role="status" className="py-3 text-sm text-slate-600">در حال دریافت اطلاعات…</p>}
+      ) : error ? <PanelIssue retry={() => setAttempt(current => current + 1)}>{error}</PanelIssue>
+        : <PanelLoading label="در حال دریافت اطلاعات…" rows={2} />}
     </SupplierDialog>
   );
 }

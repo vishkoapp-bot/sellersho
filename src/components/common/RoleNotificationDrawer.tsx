@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { MerchantInbox } from './MerchantInbox';
 import { SupplierDialog } from '../supplier/SupplierDialog';
 import type { NotificationsResponse, OutboxNotification, RoleNotificationsApi } from '../../services/notificationsApi';
 import { Bell, Check, CheckCheck, Package, Truck, Wallet, X } from 'lucide-react';
@@ -93,6 +94,7 @@ interface Props {
   api: RoleNotificationsApi;
   onUnreadCountChange?: (count: number) => void;
   panelDialogId?: string;
+  merchant?: boolean;
   refreshKey?: string;
   actionFor?: (item: OutboxNotification) => (() => void) | undefined;
   // Optional section rendered above the outbox list (the admin
@@ -117,6 +119,7 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
   api,
   onUnreadCountChange,
   panelDialogId,
+  merchant,
   refreshKey,
   actionFor,
   extraContent,
@@ -126,6 +129,8 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
   const [notifications, setNotifications] = useState<OutboxNotification[]>(initialNotifications ?? []);
   const [loading, setLoading] = useState(!initialNotifications);
   const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [markError, setMarkError] = useState('');
   const [tab, setTab] = useState<NotificationTab>(initialTab ?? 'all');
 
   useEffect(() => {
@@ -138,6 +143,7 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
     }
     let cancelled = false;
     setLoading(true);
+    setMarkError('');
     setLoadError('');
     api.getNotifications()
       .then((res: NotificationsResponse) => {
@@ -154,7 +160,7 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [isOpen, refreshKey]);
+  }, [isOpen, refreshKey, attempt]);
 
   if (!isOpen) return null;
 
@@ -165,6 +171,7 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
 
   const handleMarkAllRead = async () => {
     if (unreadCount === 0) return;
+    if (merchant) setMarkError('');
     try {
       // The read UPDATE is idempotent (updated may be 0 on a second
       // call from another tab/device) — treat any 2xx as success.
@@ -172,7 +179,7 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
       setNotifications((prev) => prev.map((n) => ({ ...n, status: 'read' })));
       onUnreadCountChange?.(0);
     } catch {
-      // Leave the list untouched; the user can retry from the drawer.
+      if (merchant) setMarkError('وضعیت خواندن اعلان‌ها ذخیره نشد.');
     }
   };
 
@@ -184,6 +191,15 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
     setNotifications(next);
     onUnreadCountChange?.(countUnreadOutboxNotifications(next));
   };
+
+  if (merchant && panelDialogId) return <MerchantInbox id={panelDialogId} title={title} close={onClose} loading={loading}
+    error={loadError} retry={() => setAttempt(value => value + 1)} emptyTitle={emptyTitle} emptyHint={emptyHint}
+    category={tab} select={setTab} counts={tabCounts} visible={visibleNotifications} markOnClick
+    markOne={handleMarkOneRead} markAll={handleMarkAllRead} markError={markError}
+    icon={item => kindIcon(item.kind)} formatDate={formatOutboxDate} actionFor={item => {
+      const open = actionFor?.(item);
+      return open ? { label: 'بررسی همین درخواست', open } : undefined;
+    }} />;
 
   const content = (
     <>

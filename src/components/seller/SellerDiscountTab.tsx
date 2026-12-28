@@ -4,18 +4,20 @@ import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { storeApi, DiscountCode } from '../../services/storeApi';
 import { isMockMode } from '../../services/apiClient';
-import { Calendar, Tag } from 'lucide-react';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { Calendar } from 'lucide-react';
+import { fa, inputDigits, PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle } from '../common/MerchantUI';
 
 export const canDeleteDiscountCode = (code: DiscountCode): boolean => (code.usedCount ?? 0) === 0;
-
+// Keep the usage fraction copyable in spreadsheets just like the code itself.
+// The panel’s Vazirmatn numeral feature renders the digits in Persian.
+const copyableCount = (n: number) => inputDigits(fa(n));
 const maxUseCount = 2_147_483_647;
 
 export const SellerDiscountTab: React.FC = () => {
   const { currentStore, formatPrice } = useStore();
   const { success, error } = useToast();
   const [codes, setCodes] = useState<DiscountCode[]>([]);
-  const [codesLoading, setCodesLoading] = useState(false);
+  const [codesLoading, setCodesLoading] = useState(true);
   const [codesError, setCodesError] = useState(false);
   const [code, setCode] = useState('');
   const [codeValue, setCodeValue] = useState('');
@@ -27,9 +29,9 @@ export const SellerDiscountTab: React.FC = () => {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<{ id: string; maxUses: string; maxUsesPerUser: string }>();
   const [savingLimits, setSavingLimits] = useState(false);
-
+  const [deleting, setDeleting] = useState<string>();
   const load = useCallback(() => {
-    if (isMockMode() || !currentStore.slug) return;
+    if (isMockMode() || !currentStore.slug) { setCodesLoading(false); setCodesError(true); return; }
     setCodesLoading(true);
     setCodesError(false);
     void storeApi.getDiscountCodes(currentStore.slug)
@@ -83,86 +85,88 @@ export const SellerDiscountTab: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4">
-      <SupplierSectionHeading title="کدهای تخفیف" description="کدی بساز که مشتری در پرداخت وارد کند. مبلغ تخفیف از حاشیه سودت کم می‌شود." icon={<Tag />} help="کدی می‌سازی که مشتری هنگام پرداخت وارد می‌کند. مبلغ تخفیف از سود خودت کم می‌شود." />
-      <form onSubmit={event => { event.preventDefault(); void submitCode(); }} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <h3 className="text-base font-extrabold text-slate-900">کد تخفیف</h3>
+    <div className="merchant-stack">
+      <PanelTitle title="تخفیف در پرداخت" help="کد را برای مشتری بفرست تا هنگام پرداخت وارد کند. مبلغ تخفیف از سود تو کم می‌شود. اگر تاریخ شروع و پایان را خالی بگذاری، کد از همین لحظه تا ۳۰ روز فعال می‌شود."
+        status={codesLoading || codesError ? undefined : codes.length ? `${fa(codes.length)} کد ثبت‌شده` : 'هنوز کدی نداری. یک کد و درصد تخفیف انتخاب کن.'}
+        action={codes.length > 0 && <button className="merchant-link" type="button" onClick={() => document.getElementById('seller-discount-codes')?.focus()}>رفتن به کدها</button>} />
+      <form onSubmit={event => { event.preventDefault(); void submitCode(); }} className="seller-code-form rounded-2xl border bg-white p-4">
+        <h3>کد تخفیف</h3>
+        <div className="merchant-fields">
         <div>
-          <label htmlFor="seller-new-discount-code" className="mb-1.5 block text-xs font-bold text-slate-700">کد قابل استفاده در پرداخت</label>
-          <input id="seller-new-discount-code" className="min-h-11 w-full rounded-xl border border-slate-200 p-2 text-sm focus-visible:ring-2 focus-visible:ring-brand" dir="ltr" autoComplete="off" placeholder="مثلاً WELCOME" value={code} required onChange={(e) => setCode(e.target.value)} />
+          <label htmlFor="seller-new-discount-code" className="merchant-line">کد قابل استفاده در پرداخت</label>
+          <input id="seller-new-discount-code" className="w-full min-w-0 rounded-lg border p-2 text-base" dir="ltr" autoComplete="off" placeholder="مثلاً WELCOME" value={code} required onChange={(e) => setCode(inputDigits(e.target.value))} />
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+
           <div>
-            <label htmlFor="discount-code-value" className="mb-1.5 block text-[11px] font-bold text-slate-700">درصد تخفیف</label>
-            <input id="discount-code-value" type="number" placeholder="مثلاً ۱۰" min="0.01" max="100" step="0.01" required className="w-full min-w-0 border rounded-xl p-2 text-xs" value={codeValue} onChange={(e) => setCodeValue(e.target.value)} />
+            <label htmlFor="discount-code-value" className="merchant-line">درصد تخفیف</label>
+            <input id="discount-code-value" type="number" inputMode="decimal" placeholder="مثلاً ۱۰" min="0.01" max="100" step="0.01" required className="w-full min-w-0 rounded-lg border p-2 text-base" value={codeValue} onChange={(e) => setCodeValue(e.target.value)} />
           </div>
           <div>
-            <label htmlFor="discount-code-max-uses" className="mb-1.5 block text-[11px] font-bold text-slate-700">حداکثر دفعات استفاده در کل</label>
-            <input id="discount-code-max-uses" type="number" min="1" max={maxUseCount} className="w-full min-w-0 border rounded-xl p-2 text-xs" placeholder="بدون محدودیت" value={codeMaxUses} onChange={(e) => setCodeMaxUses(e.target.value)} />
+            <label htmlFor="discount-code-max-uses" className="merchant-line">حداکثر دفعات استفاده در کل</label>
+            <input id="discount-code-max-uses" type="number" inputMode="numeric" min="1" max={maxUseCount} className="w-full min-w-0 rounded-lg border p-2 text-base" placeholder="بدون محدودیت" value={codeMaxUses} onChange={(e) => setCodeMaxUses(e.target.value)} />
           </div>
           <div>
-            <label htmlFor="discount-code-max-uses-per-user" className="mb-1.5 block text-[11px] font-bold text-slate-700">حداکثر دفعات استفاده هر کاربر</label>
-            <input id="discount-code-max-uses-per-user" type="number" min="1" max={maxUseCount} required className="w-full min-w-0 border rounded-xl p-2 text-xs" value={codeMaxUsesPerUser} onChange={(e) => setCodeMaxUsesPerUser(e.target.value)} />
+            <label htmlFor="discount-code-max-uses-per-user" className="merchant-line">حداکثر دفعات استفاده هر کاربر</label>
+            <input id="discount-code-max-uses-per-user" type="number" inputMode="numeric" min="1" max={maxUseCount} required className="w-full min-w-0 rounded-lg border p-2 text-base" value={codeMaxUsesPerUser} onChange={(e) => setCodeMaxUsesPerUser(e.target.value)} />
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className="seller-dates">
           <div>
-            <label htmlFor="discount-code-starts-at" className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+            <label htmlFor="discount-code-starts-at" className="merchant-line">
+              <Calendar className="w-4 h-4 text-slate-400" />
               <span>تاریخ و ساعت شروع</span>
             </label>
-            <input id="discount-code-starts-at" type="datetime-local" lang="fa-IR" className="min-h-11 w-full min-w-0 border rounded-xl p-2 text-xs" value={codeStartsAt} onChange={(e) => setCodeStartsAt(e.target.value)} />
+            <input id="discount-code-starts-at" type="datetime-local" lang="fa-IR" className="w-full min-w-0 rounded-lg border p-2 text-base" value={codeStartsAt} onChange={(e) => setCodeStartsAt(e.target.value)} />
             <SellerCalendar label="شروع" value={codeStartsAt} onChange={setCodeStartsAt} />
-            {codeStartsAt && <p className="mt-1 text-[11px] text-slate-600">شروع: {new Date(codeStartsAt).toLocaleString('fa-IR')}</p>}
           </div>
           <div>
-            <label htmlFor="discount-code-ends-at" className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+            <label htmlFor="discount-code-ends-at" className="merchant-line">
+              <Calendar className="w-4 h-4 text-slate-400" />
               <span>تاریخ و ساعت پایان</span>
             </label>
-            <input id="discount-code-ends-at" type="datetime-local" lang="fa-IR" className="min-h-11 w-full min-w-0 border rounded-xl p-2 text-xs" value={codeEndsAt} onChange={(e) => setCodeEndsAt(e.target.value)} />
+            <input id="discount-code-ends-at" type="datetime-local" lang="fa-IR" className="w-full min-w-0 rounded-lg border p-2 text-base" value={codeEndsAt} onChange={(e) => setCodeEndsAt(e.target.value)} />
             <SellerCalendar label="پایان" value={codeEndsAt} onChange={setCodeEndsAt} />
-            {codeEndsAt && <p className="mt-1 text-[11px] text-slate-600">پایان: {new Date(codeEndsAt).toLocaleString('fa-IR')}</p>}
           </div>
         </div>
-        <p className="text-xs leading-5 text-slate-600">با تاریخ‌های خالی، کد از همین لحظه تا ۳۰ روز فعال است.</p>
-        <p aria-live="polite" className="text-sm leading-7 text-brand-deep">زمان دستگاه ({Intl.DateTimeFormat().resolvedOptions().timeZone}) · {codeStartsAt ? new Date(codeStartsAt).toLocaleString("fa-IR") : "اکنون"} تا {codeEndsAt ? new Date(codeEndsAt).toLocaleString("fa-IR") : "۳۰ روز پس از شروع"}{Number(codeValue) > 0 && Number(codeValue) <= 100 && <> · برای خرید ۱۰۰٬۰۰۰ تومانی، مبلغ پس از تخفیف {Math.round(100000 - Number(codeValue) * 1000).toLocaleString("fa-IR")} تومان</>}</p>
-        <button type="submit" disabled={creating} className="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">{creating ? 'در حال ساخت…' : 'ساخت کد تخفیف'}</button>
+        <p aria-live="polite" className="merchant-meta">از {codeStartsAt ? new Date(codeStartsAt).toLocaleString('fa-IR') : 'اکنون'} تا {codeEndsAt ? new Date(codeEndsAt).toLocaleString('fa-IR') : '۳۰ روز پس از شروع'} · زمان دستگاه ({Intl.DateTimeFormat().resolvedOptions().timeZone})</p>
+        <PanelAction type="submit" pending={creating} secondary={!!editing}>ساخت کد تخفیف</PanelAction>
       </form>
-      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5" aria-labelledby="seller-discount-codes">
-        <h3 id="seller-discount-codes" className="text-base font-extrabold text-slate-900">کدهای ثبت‌شده</h3>
-        {codesLoading && <p role="status" className="text-sm text-slate-600">در حال دریافت کدهای تخفیف…</p>}
-        {codesError && (
-          <div className="flex flex-wrap items-center gap-2">
-            <p role="alert" className="text-sm text-rose-700">دریافت کدهای تخفیف انجام نشد.</p>
-            <button type="button" onClick={load} className="min-h-11 rounded-xl bg-brand-soft px-3 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">تلاش دوباره</button>
-          </div>
-        )}
-        {!codesLoading && !codesError && codes.length === 0 && <p className="text-sm leading-6 text-slate-600">هنوز کد تخفیفی ثبت نکرده‌ای.</p>}
-        <div className="space-y-2">
+      <section className="merchant-stack" aria-labelledby="seller-discount-codes">
+        <h3 id="seller-discount-codes" tabIndex={-1}>کدهای ثبت‌شده</h3>
+        {codesLoading && <PanelLoading label="در حال دریافت کدهای تخفیف…" rows={2} />}
+        {codesError && <PanelIssue retry={load}>دریافت کدهای تخفیف انجام نشد.</PanelIssue>}
+        {!codesLoading && !codesError && codes.length === 0 &&
+          <PanelEmpty title="هنوز کد تخفیفی ثبت نکرده‌ای." detail="بعد از ساخت کد، دفعات استفاده را اینجا می‌بینی."
+            action={<button type="button" className="merchant-link" onClick={() => document.getElementById('seller-new-discount-code')?.focus()}>نوشتن اولین کد</button>} />}
+        <div className="merchant-records">
           {codes.map((c) => (
-            <div key={c.id} className="rounded-xl bg-slate-50 p-3 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="min-w-0 break-words"><strong><bdi>{c.code}</bdi></strong> · {c.mode === 'percent'
-                ? `${c.value}٪ · استفاده‌شده ${c.usedCount}${c.maxUses ? `/${c.maxUses}` : ''} · هر کاربر ${c.maxUsesPerUser} بار · ${c.isActive ? 'فعال' : 'غیرفعال'}`
-                : `${formatPrice(c.value)} تومان · مبلغ ثابت قدیمی · غیرفعال برای خرید`}</span>
-              <span className="flex flex-wrap items-center gap-2">
+            <div key={c.id} className="merchant-record">
+              <div className="merchant-links">
+                <div>
+                  <h4><bdi dir="ltr">{c.code}</bdi> · {c.mode === 'percent' ? `${fa(c.value)}٪` : `${formatPrice(c.value)} تومان`}</h4>
+                  <p className="merchant-meta">{c.mode === 'percent' ? <>
+                    {c.isActive ? 'فعال' : 'غیرفعال'} · استفاده‌شده <bdi dir="ltr">{copyableCount(c.usedCount)}{c.maxUses ? '/' + copyableCount(c.maxUses) : ''}</bdi> · هر کاربر {copyableCount(c.maxUsesPerUser)} بار
+                  </> : 'مبلغ ثابت قدیمی · غیرفعال برای خرید'}</p>
+                </div>
+              <span className="merchant-line flex-wrap">
                 {c.mode === 'percent' && <>
-                  <button type="button" className="min-h-11 rounded-xl bg-brand-soft px-2 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand" onClick={() => setEditing({ id: c.id, maxUses: String(c.maxUses ?? ''), maxUsesPerUser: String(c.maxUsesPerUser) })}>ویرایش سقف استفاده</button>
-                  <button type="button" className="min-h-11 rounded-xl bg-brand-soft px-2 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand" disabled={!!toggling || codesLoading} onClick={async () => {
+                  <button type="button" className="min-h-11 rounded-lg bg-brand-soft px-2 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand" onClick={() => setEditing({ id: c.id, maxUses: String(c.maxUses ?? ''), maxUsesPerUser: String(c.maxUsesPerUser) })}>ویرایش سقف استفاده</button>
+                  <PanelAction secondary pending={toggling === c.id} disabled={!!toggling || codesLoading} onClick={async () => {
                     setToggling(c.id);
                     try { await storeApi.setDiscountCodeActive(currentStore.slug, c.id, !c.isActive); load(); }
                     catch { error('تغییر وضعیت انجام نشد. دوباره تلاش کن.'); }
                     finally { setToggling(undefined); }
-                  }}>{c.isActive ? 'غیرفعال کن' : 'فعال کن'}</button>
+                  }}>{c.isActive ? 'غیرفعال کن' : 'فعال کن'}</PanelAction>
                 </>}
                 {canDeleteDiscountCode(c) && (
-                  <button type="button" className="min-h-11 rounded-xl px-2 text-xs font-bold text-rose-700 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-600" onClick={() => {
+                  <PanelAction secondary pending={deleting === c.id} disabled={!!deleting} onClick={() => {
                     if (!window.confirm(`کد ${c.code} حذف شود؟ این عمل قابل بازگشت نیست.`)) return;
+                    setDeleting(c.id);
                     storeApi.deleteDiscountCode(currentStore.slug, c.id)
                       .then(() => { success('کد تخفیف حذف شد.'); load(); })
-                      .catch((e: any) => error(e?.message || 'حذف کد تخفیف انجام نشد.'));
-                  }}>حذف</button>
+                      .catch((e: any) => error(e?.message || 'حذف کد تخفیف انجام نشد.'))
+                      .finally(() => setDeleting(undefined));
+                  }}>حذف</PanelAction>
                 )}
               </span>
               </div>
@@ -170,15 +174,15 @@ export const SellerDiscountTab: React.FC = () => {
                 <form onSubmit={event => { event.preventDefault(); void submitLimits(); }} className="mt-2 grid gap-2 border-t border-slate-200 pt-3 sm:grid-cols-2">
                   <label className="space-y-1 text-xs font-bold text-slate-700">
                     <span>سقف کل استفاده</span>
-                    <input aria-label="سقف کل استفاده" type="number" min="1" max={maxUseCount} placeholder="بدون محدودیت" className="block w-full rounded-xl border bg-white p-2" value={editing.maxUses} onChange={event => setEditing({ ...editing, maxUses: event.target.value })} />
+                    <input aria-label="سقف کل استفاده" type="number" inputMode="numeric" min="1" max={maxUseCount} placeholder="بدون محدودیت" className="w-full min-w-0 rounded-lg border p-2 text-base" value={editing.maxUses} onChange={event => setEditing({ ...editing, maxUses: event.target.value })} />
                   </label>
                   <label className="space-y-1 text-xs font-bold text-slate-700">
                     <span>سقف استفاده هر کاربر</span>
-                    <input aria-label="سقف استفاده هر کاربر" type="number" min="1" max={maxUseCount} required className="block w-full rounded-xl border bg-white p-2" value={editing.maxUsesPerUser} onChange={event => setEditing({ ...editing, maxUsesPerUser: event.target.value })} />
+                    <input aria-label="سقف استفاده هر کاربر" type="number" inputMode="numeric" min="1" max={maxUseCount} required className="w-full min-w-0 rounded-lg border p-2 text-base" value={editing.maxUsesPerUser} onChange={event => setEditing({ ...editing, maxUsesPerUser: event.target.value })} />
                   </label>
                   <div className="flex flex-wrap gap-2 sm:col-span-2">
-                    <button type="submit" disabled={savingLimits} className="min-h-11 rounded-xl bg-brand-deep px-3 text-xs font-bold text-white disabled:opacity-50">ذخیره سقف استفاده</button>
-                    <button type="button" disabled={savingLimits} onClick={() => setEditing(undefined)} className="min-h-11 rounded-xl px-3 text-xs font-bold text-slate-600">لغو</button>
+                    <PanelAction type="submit" pending={savingLimits}>ذخیره سقف استفاده</PanelAction>
+                    <button type="button" disabled={savingLimits} onClick={() => setEditing(undefined)} className="min-h-11 rounded-lg px-3 text-xs font-bold text-slate-600">لغو</button>
                   </div>
                 </form>
               )}

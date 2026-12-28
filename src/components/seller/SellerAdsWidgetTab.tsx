@@ -10,23 +10,18 @@ import type { Product } from '../../types';
 import { isMockMode } from '../../services/apiClient';
 import { useContentLimits, isContentTextValid } from '../../services/contentPolicy';
 import { ContentCounter } from '../common/ContentCounter';
-import { HelpExplainer } from '../common/HelpExplainer';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle, inputDigits } from '../common/MerchantUI';
 import { matchesPromotionProduct, useSellerPromotionProducts } from './useSellerPromotionProducts';
-import {
-  Megaphone,
-  MousePointerClick,
-  Check,
-  Clock,
-  Flame,
-  TrendingUp,
-  ChevronDown,
-} from 'lucide-react';
+import { Search } from 'lucide-react';
 
-export const SellerAdsWidgetTab: React.FC = () => {
+const panels = [['seller-deal', 'پیشنهاد ویژه'], ['seller-banners', 'بنر آماده'], ['seller-campaigns', 'برنامه‌ها و آمار']] as const;
+
+export const SellerAdsWidgetTab: React.FC<{ onOpenCatalog?: () => void }> = ({ onOpenCatalog }) => {
+  const [panel, setPanel] = useState<typeof panels[number][0]>('seller-deal');
+  const [request, setRequest] = useState(0);
+  const [changing, setChanging] = useState<string>();
   const {
     products,
-    orders,
     currentStore,
     platformSettings,
     updateStoreBuilderConfig,
@@ -41,25 +36,36 @@ export const SellerAdsWidgetTab: React.FC = () => {
   const [saving, setSaving] = useState(false);
 
   const [showStatsModal, setShowStatsModal] = useState(false);
-  const [analytics, setAnalytics] = useState({ impressions: 0, clicks: 0, ctr: 0 });
-  const [hasAnalytics, setHasAnalytics] = useState(false);
+  const [analytics, setAnalytics] = useState<Awaited<ReturnType<typeof storeApi.getSellerCampaignAnalytics>>>();
   const [campaigns, setCampaigns] = useState<SellerCampaign[]>([]);
   const [campaignError, setCampaignError] = useState('');
-  const [campaignLoading, setCampaignLoading] = useState(false);
+  const [campaignLoading, setCampaignLoading] = useState(true);
   const [newCampaignName, setNewCampaignName] = useState('');
   const [newCampaignType, setNewCampaignType] = useState<'banner'|'link'>('banner');
   const [creatingCampaign, setCreatingCampaign] = useState(false);
   useEffect(() => {
-    if (isMockMode() || !currentStore.slug) return;
+    let cancelled = false;
+    setCampaignError('');
+    setAnalytics(undefined);
+    if (isMockMode() || !currentStore.slug) {
+      setCampaignLoading(false);
+      setCampaignError('گزارش برنامه‌های تبلیغاتی در دسترس نیست.');
+      return;
+    }
     setCampaignLoading(true);
-    storeApi.getSellerCampaigns(currentStore.slug).then(async (loaded) => {
+    void storeApi.getSellerCampaigns(currentStore.slug).then(async loaded => {
+      if (cancelled) return;
       setCampaigns(loaded);
-      const widget = loaded.find((campaign) => campaign.type === 'widget');
+      const widget = loaded.find(campaign => campaign.type === 'widget');
       if (!widget) return;
       const result = await storeApi.getSellerCampaignAnalytics(currentStore.slug, widget.id);
-      setAnalytics(result); setHasAnalytics(true);
-    }).catch(() => { setHasAnalytics(false); setCampaignError('گرفتن برنامه‌های تبلیغاتی انجام نشد.'); }).finally(() => setCampaignLoading(false));
-  }, [currentStore.slug]);
+      if (![result.impressions, result.clicks, result.ctr].every(Number.isFinite)) throw new Error();
+      if (!cancelled) setAnalytics(result);
+    }).catch(() => {
+      if (!cancelled) setCampaignError('دریافت برنامه‌ها و آمار تبلیغات انجام نشد.');
+    }).finally(() => { if (!cancelled) setCampaignLoading(false); });
+    return () => { cancelled = true; };
+  }, [currentStore.slug, request]);
 
   const widgets = currentStore.builderConfig?.widgets || {
     heroBanner: true,
@@ -73,13 +79,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
   const isCentralDealsActive = widgets.dealsSlider;
   const isSellerDealsActive = widgets.storeDealsWidget;
 
-  // Section 4.1 & 4.5: Ad Revenue model and weighted average
-  const sellerClickRate = platformSettings.adRevenue?.sellerClickShare || 3000;
-  const validClicksCount = analytics.clicks;
-  const totalAdRevenue = 0;
-  const averageClickShare = sellerClickRate;
 
-  // Section 4.3.b: Seller Deals Config
   const sellerDealsConfig = currentStore.sellerDealsWidgetConfig || {
     title: 'پیشنهاد شگفت‌انگیز ویژه فروشگاه ما',
     productIds: [],
@@ -131,11 +131,6 @@ export const SellerAdsWidgetTab: React.FC = () => {
 
   const [savingWidget, setSavingWidget] = useState(false);
 
-  // Section 4.3.c: Best Sellers derived dynamically from real platform orders
-  const bestSellerProductIds = Array.from(
-    new Set(orders.flatMap((o) => o.items.map((i) => i.product.id)))
-  );
-  const bestSellersCount = bestSellerProductIds.length;
 
   const toggleWidget = async (key: 'dealsSlider' | 'storeDealsWidget') => {
     if (savingWidget) return;
@@ -184,7 +179,7 @@ export const SellerAdsWidgetTab: React.FC = () => {
         throw new Error('ذخیرهٔ تنظیمات پیشنهاد ویژه تأیید نشد.');
       }
       updateSellerDealsWidgetConfig(saved);
-      if (!isMockMode()) void storeApi.getSellerCampaigns(currentStore.slug).then(setCampaigns).catch(() => setCampaignError('گرفتن برنامه‌های تبلیغاتی انجام نشد.'));
+      if (!isMockMode()) setRequest(value => value + 1);
       success('تنظیمات بخش پیشنهاد ویژه شگفت‌انگیز اختصاصی فروشگاه ذخیره شد.');
     } catch (err: unknown) { error((err as any)?.status === 400 ? 'برخی از کالاهای انتخاب‌شده در کاتالوگ فروشگاه نیستند؛ اول از تب «انتخاب کالا» آن‌ها را به فروشگاه اضافه کنید.' : err instanceof Error ? err.message : 'ذخیره بخش پیشنهاد ویژه انجام نشد.'); }
     finally { setSaving(false); }
@@ -205,123 +200,147 @@ export const SellerAdsWidgetTab: React.FC = () => {
     } catch (cause: any) { error(cause.message || 'ساختن برنامه انجام نشد. دوباره تلاش کن.'); } finally { setCreatingCampaign(false); }
   };
 
+  const savedDeal = currentStore.sellerDealsWidgetConfig;
+  const filtered = productSearch.trim() || selectedOnly;
   return (
-    <div className="space-y-4 pb-6">
-      <SupplierSectionHeading title="تبلیغات فروشگاه" description="پیشنهاد ویژه برای فروشگاه بساز، بنر کالا دریافت کن و کلیک‌ها را ببین." icon={<Megaphone />} help="پیشنهاد ویژه برای فروشگاه خودت می‌سازی و کلیک‌ها را می‌بینی. تبلیغ فقط داخل فروشگاه تو نمایش داده می‌شود." />
-
-      {/* 3. Section 4.3: Three Distinct Widgets */}
-      <nav aria-label="بخش‌های تبلیغات" className="flex flex-wrap gap-2">{[["seller-deal", "پیشنهاد ویژه"], ["seller-banners", "بنر آماده"], ["seller-campaigns", "برنامه‌ها و آمار"]].map(([id, label]) => <button type="button" key={id} className="min-h-11 rounded-xl bg-brand-soft px-3 text-sm font-bold text-brand-deep" onClick={() => { const el = document.getElementById(id); if (el instanceof HTMLDetailsElement) el.open = true; el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: "start" }); }}>{label}</button>)}</nav>
-      <section id="seller-deal" tabIndex={-1} className="scroll-mt-24 space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <h3 className="flex items-center gap-1 text-base font-extrabold text-slate-900">
-          شگفت‌انگیز اختصاصی فروشگاه من
-          <HelpExplainer title="پیشنهاد ویژهٔ فروشگاه" text="زمان پیشنهاد از لحظهٔ ذخیره شروع می‌شود و ذخیرهٔ دوباره زمان را از نو آغاز می‌کند. برای هر کالای انتخاب‌شده می‌توانی درصدی از سود خودت را به‌عنوان تخفیف بگذاری؛ تخفیف فقط در بازهٔ همین پیشنهاد اعمال می‌شود و از سود همان کالا بیشتر نمی‌شود. فقط کالاهای فعال فروشگاهت در این بخش قرار می‌گیرند." />
-        </h3>
-        <p className="text-sm leading-6 text-slate-600">پیشنهاد ذخیره‌شده در قالب‌های مدرن، الکترونیک و دیجی‌استایل نمایش داده می‌شود.</p>
-        <label className="flex items-center gap-2 text-xs font-bold"><input aria-label="نمایش شگفت‌انگیز اختصاصی در پیش‌نمایش پنل" type="checkbox" className="size-4 accent-brand-deep" checked={isSellerDealsActive} disabled={savingWidget} onChange={() => void toggleWidget('storeDealsWidget')} />نمایش در پیش‌نمایش همین بخش</label>
-        <p className="text-xs leading-6 text-slate-500">تصویر، نام و قیمت کالاها را ببینید و انتخاب کنید. فقط کالاهای فعال کاتالوگ فروشگاه در این بخش پیشنهاد ویژه قرار می‌گیرند.</p>
-        <label className="block text-xs">عنوان بخش پیشنهاد ویژه<input aria-label="عنوان بخش پیشنهاد ویژه" value={dealTitle} onChange={(event) => setDealTitle(event.target.value)} className="mt-1 w-full rounded-xl border bg-slate-50 p-2" /><ContentCounter value={dealTitle} limit={limits.bannerTitle} /></label>
-        <label className="block text-xs">مدت پیشنهاد (ساعت)<input aria-label="مدت پیشنهاد (ساعت)" type="number" min="1" max="168" value={customDealsHours} onChange={(event) => setCustomDealsHours(event.target.value)} className="mt-1 w-full rounded-xl border bg-slate-50 p-2" /></label>
-        <input aria-label="جست‌وجوی کالاهای بخش پیشنهاد ویژه" placeholder="جستجوی نام کالا…" value={productSearch} onChange={(event) => setProductSearch(event.target.value)} className="w-full rounded-xl border bg-slate-50 p-2 text-xs" />
-        <label className="flex gap-2 text-xs"><input type="checkbox" className="size-4 accent-brand-deep" checked={selectedOnly} onChange={(event) => setSelectedOnly(event.target.checked)} />فقط انتخاب‌شده‌ها · {toPersianDigits(eligibleSelectedIds.length)} کالا</label>
-        {loadingProducts && <p role="status" className="text-xs text-slate-500">در حال دریافت کالاهای فروشگاه…</p>}
-        {incompleteProducts && <div className="flex flex-wrap items-center gap-2 text-xs text-amber-700"><p role="alert">فهرست کامل کالاها دریافت نشد.</p><button type="button" onClick={reloadProducts} className="rounded-xl bg-amber-100 px-2 py-1">تلاش دوباره</button></div>}
-        <div className="grid max-h-96 grid-cols-2 gap-2 overflow-y-auto">{visibleProducts.map((product) => { const isSelected = selectedDealsProducts.includes(product.id); const cap = dealMarginCap(product); return <div key={product.id} className={`space-y-2 rounded-xl border p-2 ${isSelected ? 'border-brand bg-brand-soft' : 'border-slate-200'}`}>
-          <img loading="lazy" src={product.image} alt={product.title} className="h-24 w-full object-contain" />
-          <span className="block text-[11px] font-bold">{product.title}</span><span className="block text-[10px] text-emerald-700">{formatPrice(product.price)} تومان</span>
-          <label className="flex cursor-pointer items-center gap-2 text-xs"><input aria-label={`انتخاب ${product.title}`} type="checkbox" className="size-4 accent-brand-deep" checked={isSelected} onChange={(event) => setSelectedDealsProducts((ids) => event.target.checked ? [...ids, product.id] : ids.filter((id) => id !== product.id))} />انتخاب کالا</label>
-          {isSelected && <span className="block space-y-1 rounded-xl border border-brand-border bg-white/80 p-1.5">
-            <span className="flex items-center justify-between gap-1 text-[10px] text-slate-500"><span>درصد تخفیف (٪)</span><span>از سود تو: حداکثر {toPersianDigits(cap)}٪</span></span>
-            <input aria-label={`درصد تخفیف ${product.title}`} type="number" min={0} max={cap} step={1} disabled={cap <= 0 || storeMarginLocked} value={dealDiscounts[product.id] ?? 0} onChange={(event) => setDealDiscount(product, Number(event.target.value))} className="w-full rounded-xl border bg-white p-1.5 text-center text-xs disabled:opacity-50" />
-            {storeMarginLocked && <span className="block text-[10px] leading-5 text-amber-700">قیمت این کالا قفل ادمین است و تخفیف کمپین روی آن اعمال نمی‌شود</span>}
-          </span>}
-        </div>; })}</div>
-        {!loadingProducts && !incompleteProducts && visibleProducts.length === 0 && <p className="p-4 text-xs text-slate-500">{productSearch.trim() || selectedOnly ? 'کالایی با این فیلتر پیدا نشد.' : 'برای افزودن کالا به فروشگاه از تب انتخاب کالا استفاده کنید.'}</p>}
-        {currentStore.sellerDealsWidgetConfig && <div className="rounded-xl bg-emerald-50 p-3 text-xs leading-6 text-emerald-900"><strong>تنظیمات ذخیره‌شده: {currentStore.sellerDealsWidgetConfig.title}</strong><p>{toPersianDigits(currentStore.sellerDealsWidgetConfig.productIds.length)} کالا · پایان: {Number.isNaN(Date.parse(currentStore.sellerDealsWidgetConfig.endsAt)) ? 'ذخیره مجدد زمان لازم است' : new Date(currentStore.sellerDealsWidgetConfig.endsAt).toLocaleString('fa-IR')}</p></div>}
-        <button type="button" disabled={saving || loadingProducts || incompleteProducts} onClick={handleSaveSellerDeals} className="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">{saving ? 'در حال ذخیره…' : 'ذخیره پیشنهاد ویژه'}</button>
-      </section>
-      <SellerAdLibrary activeBannerCampaignId={campaigns.find(c => c.type === "banner" && c.status === "active")?.id} />
-      <section id="seller-campaigns" tabIndex={-1} className="scroll-mt-24 space-y-2 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs">
-        <div className="flex items-center justify-between"><h3 className="text-xs font-bold text-slate-800">برنامه‌های تبلیغاتی تو</h3><span className="text-[10px] text-slate-400">{campaignLoading ? 'در حال دریافت...' : `${toPersianDigits(campaigns.length)} برنامه`}</span></div>
-        {campaignError && <p className="text-xs text-rose-600">{campaignError}</p>}
-        {!campaignLoading && !campaignError && campaigns.length === 0 && <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500 leading-6">هنوز برنامه تبلیغاتی نساخته‌ای. برنامه (کمپین) یعنی یک تبلیغ زمان‌دار؛ مثلاً بنری که مدتی نشان داده می‌شود. از کادر پایین اسمش را بنویس و «ساختن» را بزن.</p>}
-        {campaigns.map((campaign) => {
-          const kind = { banner: 'بنر', link: 'لینک', widget: 'پیشنهاد ویژه' }[campaign.type];
-          const expired = campaign.type === 'widget' && widgetEndsAt <= Date.now();
-          const status = expired ? 'پایان‌یافته' : { active: 'فعال', paused: 'متوقف', archived: 'بایگانی‌شده', draft: 'پیش‌نویس' }[campaign.status];
-          const canChangeStatus = campaign.type !== 'widget' && (campaign.status === 'active' || campaign.status === 'paused');
-          const nextStatus = campaign.status === 'active' ? 'paused' : 'active';
-          return <div key={campaign.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-xs">
-            <div><strong>{campaign.name}</strong><span className="mr-2 text-[10px] text-slate-500">{kind} · {status}</span></div>
-            {canChangeStatus && <button type="button" className={`rounded-xl px-2 py-1 text-[10px] ${nextStatus === 'paused' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`} onClick={() => {
-              void storeApi.setSellerCampaignStatus(currentStore.slug, campaign.id, nextStatus)
-                .then(() => setCampaigns(items => items.map(item => item.id === campaign.id ? { ...item, status: nextStatus } : item)))
-                .catch(cause => error(cause instanceof Error ? cause.message : 'تغییر وضعیت برنامه انجام نشد.'));
-            }}>{nextStatus === 'paused' ? 'متوقف کن' : 'دوباره فعال کن'}</button>}
-          </div>;
-        })}
-        <div className="grid gap-2 border-t border-slate-100 pt-2 sm:grid-cols-[1fr_auto_auto]"><label><input aria-label="نام برنامه تبلیغاتی" value={newCampaignName} onChange={(event) => setNewCampaignName(event.target.value)} placeholder="اسم برنامه، مثلاً: بنر اینستاگرام" className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs" /><ContentCounter value={newCampaignName} limit={limits.bannerTitle} /></label><select aria-label="نوع برنامه تبلیغاتی" value={newCampaignType} onChange={(event) => setNewCampaignType(event.target.value as 'banner'|'link')} className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs"><option value="banner">بنر</option><option value="link">لینک</option></select><button type="button" disabled={creatingCampaign} onClick={createCampaign} className="rounded-xl bg-brand-deep px-3 py-2 text-xs font-bold text-white disabled:opacity-50">ساختن</button></div>
-      </section>
-      <div className="space-y-3">
-        {/* Widget A: شگفت‌انگیز سراسری (Central Amazing Deals) */}
-        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-2xs space-y-2.5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-            <div className="flex items-center gap-2">
-              <Flame className="w-4 h-4 text-rose-500"  strokeWidth={1.5}/>
-              <div>
-                <span className="text-xs font-bold text-slate-800 block">پیشنهادهای ویژه همه فروشگاه‌ها</span>
-                <span className="text-[10px] text-slate-400">تخفیف‌هایی که پلتفرم برای همه فروشگاه‌ها گذاشته است</span>
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              aria-label="پیشنهادهای ویژه همه فروشگاه‌ها" checked={isCentralDealsActive}
-              disabled={savingWidget} onChange={() => void toggleWidget('dealsSlider')}
-              className="w-4 h-4 accent-brand-deep cursor-pointer"
-            />
+    <div className="merchant-stack">
+      <nav aria-label="بخش‌های تبلیغات" className="merchant-tabs">
+        {panels.map(([id, label]) => <button key={id} type="button" aria-pressed={panel === id}
+          aria-controls={id} onClick={() => setPanel(id)}>{label}</button>)}
+      </nav>
+      <div hidden={panel !== 'seller-deal'} id="seller-deal">
+        <section className="merchant-stack">
+          <PanelTitle title="پیشنهاد ویژهٔ فروشگاه"
+            status={savedDeal ? <>{toPersianDigits(savedDeal.productIds.length)} کالا · {Number.isNaN(widgetEndsAt)
+              ? 'زمان پایان مشخص نیست' : widgetEndsAt <= Date.now() ? 'پایان‌یافته' : 'تا ' + new Date(widgetEndsAt).toLocaleString('fa-IR')}</> : 'هنوز پیشنهادی ذخیره نشده است.'}
+            help="پیشنهاد در قالب‌های مدرن، الکترونیک و دیجی‌استایل نمایش داده می‌شود. زمان از لحظهٔ ذخیره شروع می‌شود و با ذخیرهٔ دوباره از نو آغاز می‌شود. برای هر کالای فعال فروشگاهت، می‌توانی بخشی از سود همان کالا را در این بازه تخفیف بدهی." />
+          {savedDeal && <p className="merchant-meta">تنظیمات ذخیره‌شده: <strong>{savedDeal.title}</strong></p>}
+          <div className="merchant-links">
+            <label className="merchant-search">
+              <Search size={20} aria-hidden="true" />
+              <input type="search" aria-label="جست‌وجوی کالاهای بخش پیشنهاد ویژه" placeholder="جست‌وجوی نام کالا"
+                value={productSearch} onChange={event => setProductSearch(inputDigits(event.target.value))} />
+            </label>
+            <label className="merchant-line">
+              <input type="checkbox" checked={selectedOnly} onChange={event => setSelectedOnly(event.target.checked)} />
+              فقط انتخاب‌شده‌ها · {toPersianDigits(eligibleSelectedIds.length)} کالا
+            </label>
           </div>
-
+          {loadingProducts && <PanelLoading label="در حال دریافت کالاهای فروشگاه…" media rows={2} />}
+          {incompleteProducts && <PanelIssue retry={reloadProducts}>فهرست کامل کالاها دریافت نشد.</PanelIssue>}
+          {visibleProducts.length > 0 && <div className="seller-targets">
+            {visibleProducts.map(product => {
+              const isSelected = selectedDealsProducts.includes(product.id);
+              const cap = dealMarginCap(product);
+              return <div key={product.id} className="merchant-links" data-selected={isSelected || undefined}>
+                <label className="seller-choose">
+                  <input aria-label={`انتخاب ${product.title}`} type="checkbox" checked={isSelected}
+                    onChange={event => setSelectedDealsProducts(ids => event.target.checked ? [...ids, product.id] : ids.filter(id => id !== product.id))} />
+                  {product.image && <img loading="lazy" src={product.image} alt="" onError={event => { event.currentTarget.hidden = true; }} />}
+                  <span><strong>{product.title}</strong><span className="merchant-meta block">{formatPrice(product.price)} تومان</span></span>
+                </label>
+                {isSelected && <label className="merchant-line flex-wrap">
+                  <span>درصد تخفیف</span>
+                  <input className="w-24 border bg-white" aria-label={`درصد تخفیف ${product.title}`} type="number" inputMode="numeric"
+                    min={0} max={cap} step={1} disabled={cap <= 0 || storeMarginLocked} value={dealDiscounts[product.id] ?? 0}
+                    onChange={event => setDealDiscount(product, Number(event.target.value))} />
+                  <span className="merchant-meta">{storeMarginLocked ? 'قیمت این کالا قفل ادمین است و تخفیف کمپین روی آن اعمال نمی‌شود'
+                    : cap <= 0 ? 'این کالا ظرفیت تخفیف ندارد.' : `از سود تو تا ${toPersianDigits(cap)}٪`}</span>
+                </label>}
+              </div>;
+            })}
+          </div>}
+          {!loadingProducts && !incompleteProducts && !visibleProducts.length && <PanelEmpty
+            title={filtered ? 'کالایی با این فیلتر پیدا نشد.' : 'کالایی برای پیشنهاد نداری'}
+            detail={filtered ? 'برای دیدن همهٔ کالاها فیلترها را پاک کن.' : 'اول یک کالا به فروشگاهت اضافه کن.'}
+            action={filtered ? <button type="button" className="merchant-link" onClick={() => { setProductSearch(''); setSelectedOnly(false); }}>پاک کردن فیلترها</button>
+              : onOpenCatalog && <PanelAction onClick={onOpenCatalog}>انتخاب کالا</PanelAction>} />}
+          <div className="merchant-fields">
+            <label>عنوان بخش پیشنهاد ویژه
+              <input aria-label="عنوان بخش پیشنهاد ویژه" value={dealTitle} onChange={event => setDealTitle(event.target.value)} />
+              <ContentCounter value={dealTitle} limit={limits.bannerTitle} />
+            </label>
+            <label>مدت پیشنهاد (ساعت)
+              <input aria-label="مدت پیشنهاد (ساعت)" type="number" inputMode="numeric" min="1" max="168"
+                value={customDealsHours} onChange={event => setCustomDealsHours(event.target.value)} />
+            </label>
+          </div>
+          <label className="merchant-line">
+            <input aria-label="نمایش شگفت‌انگیز اختصاصی در پیش‌نمایش پنل" type="checkbox" checked={isSellerDealsActive}
+              disabled={savingWidget} onChange={() => void toggleWidget('storeDealsWidget')} />
+            نمایش در پیش‌نمایش همین بخش
+          </label>
+          {(loadingProducts || incompleteProducts || selectableProducts.length > 0) && <div>
+            <PanelAction pending={saving} disabled={loadingProducts || incompleteProducts} onClick={handleSaveSellerDeals}
+              reason={!loadingProducts && !incompleteProducts && !eligibleSelectedIds.length ? 'برای ذخیره، حداقل یک کالا انتخاب کن.' : undefined}>
+              ذخیره پیشنهاد ویژه
+            </PanelAction>
+          </div>}
+          <div className="merchant-links border-t pt-4">
+            <h3>پیشنهادهای سراسری</h3>
+            <label className="merchant-line">
+              <input type="checkbox" aria-label="پیشنهادهای ویژه همه فروشگاه‌ها" checked={isCentralDealsActive}
+                disabled={savingWidget} onChange={() => void toggleWidget('dealsSlider')} />نمایش در فروشگاه
+            </label>
+          </div>
+          {savingWidget && <span role="status">در حال ذخیرهٔ وضعیت نمایش…</span>}
           {isCentralDealsActive && <SellerCentralDeals key={currentStore.id} />}
-        </div>
-
-        {/* Widget C: پرفروش‌ترین‌ها (Best Sellers) */}
-        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-2xs flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-emerald-600"  strokeWidth={1.5}/>
-            <div>
-              <span className="text-xs font-bold text-slate-800 block">پرفروش‌ترین کالاهای همه فروشگاه‌ها</span>
-              <span className="text-[10px] text-slate-400 block mt-0.5">
-                خودکار از روی {toPersianDigits(bestSellersCount)} کالایی ساخته می‌شود که در همه فروشگاه‌ها بیشتر از همه سفارش گرفته‌اند
-              </span>
-            </div>
-          </div>
-          <span className="text-[9px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-full border border-emerald-200">
-            خودکار
-          </span>
-        </div>
+          <div className="merchant-links"><h3>پرفروش‌ترین‌ها</h3><span className="merchant-tag">خودکار</span></div>
+        </section>
       </div>
-
-      <details className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl text-base font-extrabold text-slate-900 focus-visible:ring-2 focus-visible:ring-brand">
-          <MousePointerClick aria-hidden="true" className="size-5 shrink-0 text-brand-deep" />
-          عملکرد تبلیغات
-          <ChevronDown aria-hidden="true" className="ms-auto size-5 shrink-0 text-brand-deep group-open:rotate-180" />
-        </summary>
-        <div className="mt-3 space-y-3 border-t border-slate-100 pt-3">
-          <p className="text-sm leading-6 text-slate-600">{hasAnalytics ? 'آمار براساس کلیک‌های واقعی روی تبلیغ‌هاست.' : 'هنوز کسی روی تبلیغ‌هایت کلیک نکرده است.'}</p>
-          <dl className="grid gap-2 sm:grid-cols-3">
-            <div className="rounded-xl bg-slate-50 p-3"><dt className="text-xs text-slate-600">تعداد کلیک‌ها</dt><dd className="mt-1 text-sm font-extrabold text-slate-900">{toPersianDigits(validClicksCount)}</dd></div>
-            <div className="rounded-xl bg-slate-50 p-3"><dt className="text-xs text-slate-600">هزینه هر کلیک</dt><dd className="mt-1 text-sm font-extrabold text-slate-900">هنوز تعیین نشده</dd></div>
-            <div className="rounded-xl bg-slate-50 p-3"><dt className="text-xs text-slate-600">درآمد از تبلیغات</dt><dd className="mt-1 text-sm font-extrabold text-slate-900">هنوز گزارشی نیست</dd></div>
-          </dl>
-          <button type="button" onClick={() => setShowStatsModal(true)} className="min-h-11 rounded-xl border border-brand-border px-3 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">دیدن گزارش کامل کلیک‌ها</button>
-        </div>
-      </details>
-
-      <AdCampaignStatsModal
-        isOpen={showStatsModal}
-        campaign={{ name: 'گزارش تبلیغات فروشگاه', views: toPersianDigits(analytics.impressions), clicks: toPersianDigits(validClicksCount), ctr: analytics.ctr }}
-        onClose={() => setShowStatsModal(false)}
-      />
+      <div id="seller-banners" hidden={panel !== 'seller-banners'}>
+        <SellerAdLibrary activeBannerCampaignId={campaigns.find(c => c.type === 'banner' && c.status === 'active')?.id} onOpenCatalog={onOpenCatalog} />
+      </div>
+      <div id="seller-campaigns" hidden={panel !== 'seller-campaigns'}>
+        <section className="merchant-stack">
+          <PanelTitle title="برنامه‌های تبلیغاتی تو"
+            help="نام برنامه را برای گزارش خودت انتخاب کن. برنامه برای کالاهایی ساخته می‌شود که در بخش پیشنهاد ویژه انتخاب کرده‌ای."
+            status={!campaignLoading && !campaignError ? campaigns.length ? `${toPersianDigits(campaigns.length)} برنامه` : 'هنوز برنامه‌ای نساخته‌ای. نام و نوع اولین تبلیغ را انتخاب کن.' : undefined} />
+          {campaignLoading ? <PanelLoading label="دریافت برنامه‌های تبلیغاتی" />
+            : campaignError ? <PanelIssue retry={() => setRequest(value => value + 1)}>{campaignError}</PanelIssue>
+            : <div>
+              <div className="merchant-fields">
+                <label>نام برنامه
+                  <input aria-label="نام برنامه تبلیغاتی" value={newCampaignName} onChange={event => setNewCampaignName(event.target.value)} />
+                  <ContentCounter value={newCampaignName} limit={limits.bannerTitle} />
+                </label>
+                <label>نوع برنامه
+                  <select aria-label="نوع برنامه تبلیغاتی" value={newCampaignType} onChange={event => setNewCampaignType(event.target.value as 'banner'|'link')}>
+                    <option value="banner">بنر</option><option value="link">لینک</option>
+                  </select>
+                </label>
+              </div>
+              <PanelAction pending={creatingCampaign} onClick={createCampaign}
+                reason={!newCampaignName.trim() ? 'نام برنامه را بنویس.' : undefined}>ساخت برنامه</PanelAction>
+            </div>}
+          {campaigns.map(campaign => {
+            const kind = { banner: 'بنر', link: 'لینک', widget: 'پیشنهاد ویژه' }[campaign.type];
+            const expired = campaign.type === 'widget' && widgetEndsAt <= Date.now();
+            const status = expired ? 'پایان‌یافته' : { active: 'فعال', paused: 'متوقف', archived: 'بایگانی‌شده', draft: 'پیش‌نویس' }[campaign.status];
+            const canChangeStatus = campaign.type !== 'widget' && (campaign.status === 'active' || campaign.status === 'paused');
+            const nextStatus = campaign.status === 'active' ? 'paused' : 'active';
+            return <div key={campaign.id} className="merchant-links border-t py-2">
+              <div><strong>{campaign.name}</strong><p className="merchant-meta">{kind} · {status}</p></div>
+              {canChangeStatus && <PanelAction secondary pending={changing === campaign.id} disabled={!!changing} onClick={() => {
+                setChanging(campaign.id);
+                void storeApi.setSellerCampaignStatus(currentStore.slug, campaign.id, nextStatus)
+                  .then(() => setCampaigns(items => items.map(item => item.id === campaign.id ? { ...item, status: nextStatus } : item)))
+                  .catch(cause => error(cause instanceof Error ? cause.message : 'تغییر وضعیت برنامه انجام نشد.'))
+                  .finally(() => setChanging(undefined));
+              }}>{nextStatus === 'paused' ? 'متوقف کن' : 'دوباره فعال کن'}</PanelAction>}
+            </div>;
+          })}
+          {!campaignLoading && !campaignError && <>
+            <h3>عملکرد پیشنهاد ویژه</h3>
+            {analytics ? <div className="merchant-links">
+              <strong>{toPersianDigits(analytics.clicks)} کلیک</strong>
+              <PanelAction secondary onClick={() => setShowStatsModal(true)}>دیدن گزارش کامل کلیک‌ها</PanelAction>
+            </div> : <PanelEmpty title="هنوز گزارشی در دسترس نیست" detail="برای ثبت آمار، یک پیشنهاد ویژه در فروشگاهت فعال کن."
+              action={<button type="button" className="merchant-link" onClick={() => setPanel('seller-deal')}>پیشنهاد ویژه</button>} />}
+          </>}
+        </section>
+      </div>
+      <AdCampaignStatsModal isOpen={showStatsModal} campaign={analytics} onClose={() => setShowStatsModal(false)} />
     </div>
   );
 };

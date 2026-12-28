@@ -43,8 +43,8 @@ export const TemplateFieldContext = createContext<{
   destinations: DestinationGroup[];
 } | null>(null);
 
-export const inputCls = 'min-h-11 w-full min-w-0 max-w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-brand aria-invalid:border-rose-500';
-export const labelCls = 'mb-1.5 block text-xs font-bold leading-5 text-slate-700';
+export const inputCls = 'min-h-11 w-full min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-brand focus-visible:outline-2 focus-visible:outline-brand focus-visible:ring-2 focus-visible:ring-brand aria-invalid:border-rose-500';
+export const labelCls = 'mb-2 block text-xs font-bold leading-5 text-slate-700';
 
 type FieldProps = { label: string; value: string; onChange: (value: string) => void };
 
@@ -126,20 +126,20 @@ export function ImageField({ label, value, onChange, logo }: FieldProps & { logo
   };
   return <div className="space-y-2" aria-busy={uploading}>
     <span className={labelCls}>{label}</span>
-    {image && <img key={image} src={image} alt={'پیش‌نمایش ' + label} className={logo ? 'size-20 rounded-xl border border-slate-200 bg-white object-contain' : 'max-h-40 w-full rounded-xl border border-slate-200 bg-white object-contain'} />}
+    {image && <img key={image} src={image} alt={'پیش‌نمایش ' + label} className={logo ? 'size-20 rounded-lg border border-slate-200 bg-white object-contain' : 'max-h-40 w-full rounded-lg border border-slate-200 bg-white object-contain'} />}
     <div className="flex flex-wrap items-center gap-2">
-      <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-brand-border bg-white px-3 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-within:ring-2 focus-within:ring-brand">
-        <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" aria-label={label} onChange={handleUpload} />
-        {uploading ? <LoaderCircle className="size-4 motion-safe:animate-spin" /> : <ImagePlus className="size-4" />}
+      <label className="inline-flex min-h-12 relative cursor-pointer items-center gap-2 rounded-lg border border-brand-border bg-white px-3 text-xs font-bold text-brand-deep hover:bg-brand-soft has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand">
+        <input type="file" accept="image/jpeg,image/png,image/webp" className="absolute inset-0 size-full cursor-pointer opacity-0" aria-label={label} disabled={uploading} onChange={handleUpload} />
+        {uploading ? <LoaderCircle className="size-4" /> : <ImagePlus className="size-4" />}
         {uploading ? 'در حال بارگذاری…' : image ? 'تغییر تصویر' : 'بارگذاری تصویر'}
       </label>
       {image && <button type="button" aria-label={'حذف ' + label}
         onClick={() => { setError(''); onChange(''); }}
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-xs font-bold text-rose-700 hover:bg-rose-50">
+        disabled={uploading} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
         <Trash2 className="size-4" /> حذف تصویر
       </button>}
     </div>
-    <p className="text-[11px] leading-5 text-slate-600">JPG، PNG یا WebP تا ۵ مگابایت. تصویر به‌صورت WebP ذخیره می‌شود.</p>
+    <p className="text-xs leading-5 text-slate-600">JPG، PNG یا WebP تا ۵ مگابایت. تصویر به‌صورت WebP ذخیره می‌شود.</p>
     {error && <p role="alert" className="text-xs leading-6 text-rose-700">{error}</p>}
   </div>;
 }

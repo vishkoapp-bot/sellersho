@@ -6,7 +6,7 @@ import { StorefrontSearch } from '../storefront/StorefrontSearch';
 import { StorefrontAnnouncement } from '../storefront/StorefrontAnnouncement';
 import { StorefrontLinks } from '../storefront/StorefrontLinks';
 import { storeDisplayName, storeLogo } from '../storefront/templates/templateContent';
-import { PREVIEW_NOTE } from './TemplateEditorFields';
+import { HelpExplainer } from '../common/HelpExplainer';
 import { StorefrontTemplate } from '../storefront/templates/TemplateRegistry';
 import { orderedEnabledSections, resolveTemplateConfig } from '../storefront/templates/templateTypes';
 import type { StorefrontTemplateProps } from '../storefront/templates/templateTypes';
@@ -96,28 +96,26 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
   return (
     <div className="min-w-0 space-y-3 rounded-2xl border border-slate-200 bg-white p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-bold text-slate-900">پیش‌نمایش زنده</h3>
-        <div className="flex rounded-xl bg-slate-100 p-1" role="group" aria-label="نوع دستگاه پیش‌نمایش">
+        <div className="merchant-line"><h3>پیش‌نمایش زنده</h3>
+          <HelpExplainer title="پیش‌نمایش زنده" text="این نما تغییرات منتشرنشدهٔ تو را نشان می‌دهد. برای بررسی چیدمان در اندازه‌های متفاوت، موبایل یا دسکتاپ را انتخاب کن." />
+        </div>
+        <div className="merchant-tabs seller-preview-controls" role="group" aria-label="نوع دستگاه پیش‌نمایش">
           <button
             type="button"
             onClick={() => setDevice('mobile')}
             aria-pressed={device === 'mobile'}
-            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold ${
-              device === 'mobile' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
-            }`}
+            className="merchant-line"
           >
-            <Smartphone className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <Smartphone className="h-4 w-4" strokeWidth={1.5} />
             موبایل
           </button>
           <button
             type="button"
             onClick={() => setDevice('desktop')}
             aria-pressed={device === 'desktop'}
-            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold ${
-              device === 'desktop' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
-            }`}
+            className="merchant-line"
           >
-            <Monitor className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <Monitor className="h-4 w-4" strokeWidth={1.5} />
             دسکتاپ
           </button>
         </div>
@@ -125,25 +123,21 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
 
       <div ref={stageWrapRef} className="min-w-0">
         <div
-          className={mobile
-            ? 'mx-auto w-full max-w-[410px] overflow-hidden rounded-[2rem] border-[10px] border-slate-900 bg-slate-900 shadow-xl'
-            : 'relative mx-auto w-full max-w-[1282px] overflow-hidden rounded-xl border border-slate-200 bg-slate-50'}
+          className={mobile ? 'seller-frame' : 'seller-frame seller-desktop'}
           style={mobile ? undefined : { height: DESKTOP_STAGE_HEIGHT * desktopScale + 2 }}
         >
-          {mobile && <div className="mx-auto mb-2 h-1.5 w-14 rounded-full bg-slate-600" aria-hidden="true" />}
+          {mobile && <div className="mx-auto mb-2 h-1 w-14 rounded-lg bg-slate-600" aria-hidden="true" />}
           <iframe
-            title="پیش‌نمایش فروشگاه فروشگاه"
+            title="پیش‌نمایش فروشگاه"
             srcDoc={PREVIEW_DOCUMENT}
             sandbox="allow-same-origin allow-forms"
             onLoad={event => setFrameDocument(event.currentTarget.contentDocument)}
-            className={mobile
-              ? 'block h-[clamp(280px,100dvh-320px,720px)] w-full rounded-[1.35rem] bg-white'
-              : 'absolute left-0 top-0 block max-w-none bg-white'}
+            className={mobile ? 'seller-mobile-frame' : 'seller-wide-frame'}
             style={mobile ? undefined : {
               width: DESKTOP_STAGE_WIDTH,
               height: DESKTOP_STAGE_HEIGHT,
               transform: `scale(${desktopScale})`,
-              transformOrigin: 'top left',
+              transformOrigin: '0 0',
             }}
           />
         </div>
@@ -202,9 +196,7 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
         frameDocument.body,
       )}
 
-      <p className="text-center text-xs leading-6 text-slate-600">
-        {PREVIEW_NOTE}
-      </p>
+
     </div>
   );
 };

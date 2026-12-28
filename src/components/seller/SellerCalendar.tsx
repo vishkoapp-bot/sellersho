@@ -24,16 +24,16 @@ export function SellerCalendar({ value, label, onChange }: {
   const days = start ? Array.from({ length: 31 }, (_, n) => shift(start, n))
     .filter((day, index) => Number(persian.format(day)) === index + 1) : [];
   return (
-    <details className="mt-1" onToggle={event => setStart(event.currentTarget.open
+    <details className="seller-calendar" onToggle={event => setStart(event.currentTarget.open
       ? monthStart(value ? new Date(value) : new Date()) : undefined)}>
       <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-brand-deep">تقویم شمسی {label}</summary>
-      {start && <div className="rounded-xl border border-brand-border bg-white p-1">
-        <div className="flex items-center justify-between text-sm">
+      {start && <div className="py-2">
+        <div className="merchant-links">
           <button type="button" className="min-h-11 px-2" onClick={() => setStart(monthStart(shift(start, -1)))}>ماه قبل</button>
           <strong aria-live="polite">{monthTitle.format(start)}</strong>
           <button type="button" className="min-h-11 px-2" onClick={() => setStart(monthStart(shift(start, 31)))}>ماه بعد</button>
         </div>
-        <div className="grid grid-cols-7 text-center text-sm">
+        <div className="seller-days">
           {['ش','ی','د','س','چ','پ','ج'].map(day => <span key={day} className="text-slate-600">{day}</span>)}
           {days.map((day, i) => <button type="button" key={dayKey(day)}
             style={i === 0 ? { gridColumnStart: (start.getDay() + 1) % 7 + 1 } : undefined}
@@ -44,7 +44,7 @@ export function SellerCalendar({ value, label, onChange }: {
               onChange(dayKey(day) + 'T' + time);
               const details = event.currentTarget.closest('details');
               if (details) { details.open = false; details.querySelector('summary')?.focus(); }
-            }}>{(i + 1).toLocaleString('fa-IR')}</button>)}
+            }}><span>{(i + 1).toLocaleString('fa-IR')}</span><span>{fullDate.format(day)}</span></button>)}
         </div>
       </div>}
     </details>

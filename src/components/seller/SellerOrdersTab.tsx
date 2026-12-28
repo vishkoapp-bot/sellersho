@@ -4,8 +4,7 @@ import { getSellerOrderPage } from '../../services/panelWorkApi';
 import { isMockMode } from '../../services/apiClient';
 import { OrderDetailModal } from '../common/OrderDetailModal';
 import { ContextSupportButton } from '../support/ContextSupportButton';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
-import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
+import { fa, PanelTitle, PanelLoading, PanelIssue, PanelAction, PanelEmpty } from '../common/MerchantUI';
 import { normalizeGeoName, toLatinDigits } from '../ProvinceCityPicker';
 import { useCursorList } from '../common/useCursorList';
 import { sellerOrderEarnings, sellerOrderPaymentLabel } from '../../utils/orderPresentation';
@@ -17,8 +16,7 @@ const ORDER_FILTERS = [
   { followUp: true, label: 'نیازمند پیگیری' },
 ] as const;
 
-const primaryActionClass = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-brand-deep px-3 py-2 text-sm font-bold text-white hover:bg-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2';
-const secondaryActionClass = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-brand-border px-3 py-2 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand';
+const secondaryActionClass = 'merchant-link';
 
 // Live shared date helper shape (fa-IR, year + long month + day; '—' when
 // missing/invalid), as used for Et(createdAt) in the live row header.
@@ -40,7 +38,7 @@ export const normalizeOrder = (raw: any): any => {
     trackingCode: String(raw.trackingCode ?? raw.tracking_code ?? ''),
     trackingNumber: String(raw.trackingNumber ?? raw.tracking_number ?? ''),
     createdAt: raw.createdAt ?? raw.created_at ?? '',
-    payableAmount: raw.payableAmount ?? raw.payable_amount ?? raw.totalAmount ?? raw.total_amount ?? 0,
+    payableAmount: raw.payableAmount ?? raw.payable_amount ?? raw.totalAmount ?? raw.total_amount,
     dropshipperProfit: raw.dropshipperProfit ?? raw.dropshipper_profit,
     profitReleased: raw.profitReleased ?? raw.profit_released,
     paymentStatus: raw.paymentStatus ?? raw.payment_status ?? null,
@@ -67,14 +65,11 @@ const PaymentStatusBadge: React.FC<{ order: Pick<Order, 'status' | 'paymentStatu
   const paid = order.paymentStatus === 'paid' || order.paymentStatus === 'refunded';
   const failed = order.paymentStatus === 'failed';
   const waiting = order.status !== 'cancelled' && order.paymentStatus === 'pending';
-  const tone = paid ? 'text-brand-deep bg-brand-soft border-brand-border'
-    : failed ? 'text-rose-800 bg-rose-50 border-rose-200'
-    : waiting ? 'text-amber-800 bg-amber-50 border-amber-200'
-    : 'text-slate-600 bg-slate-100 border-slate-200';
+  const tone = failed || waiting ? ' merchant-warning' : '';
   const Icon = paid ? CheckCircle2 : failed ? XCircle : Clock;
   return (
-    <span className={'flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ' + tone}>
-      <Icon aria-hidden="true" className="size-3" />
+    <span className={'merchant-tag' + tone}>
+      <Icon aria-hidden="true" className="size-4" />
       <span>{label}</span>
     </span>
   );
@@ -82,6 +77,7 @@ const PaymentStatusBadge: React.FC<{ order: Pick<Order, 'status' | 'paymentStatu
 
 interface SellerOrdersTabProps {
   onNavigateTab?: (tab: string) => void;
+  onAddProduct?: () => void;
   storefrontHref?: string;
   followUpOnly?: boolean;
   onFollowUpChange?: (enabled: boolean) => void;
@@ -104,7 +100,7 @@ const orderStatusLabel = (status: string, paymentStatus?: string) => status === 
   ? (paymentStatus === 'paid' ? 'در صف آماده‌سازی' : 'سفارش ثبت شده')
   : (orderStatusLabels[status] ?? 'وضعیت سفارش در دست بررسی');
 
-export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab, storefrontHref, followUpOnly = false, onFollowUpChange }) => {
+export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab, onAddProduct, storefrontHref, followUpOnly = false, onFollowUpChange }) => {
   const { orders, currentStore, formatPrice, toPersianDigits } = useStore();
   const saved = window.history.state?.sellerOrderQuery;
   const initialQuery = saved?.shop === currentStore.id && typeof saved?.term === 'string' ? saved.term : '';
@@ -161,132 +157,85 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
   const filteredOrders = items.map(normalizeOrder);
   const clearSearch = () => { applySearch(''); setSearchTerm(''); };
 
+  const needsProduct = currentStore.activeProductIds?.length === 0 && onAddProduct;
   const getStatusBadge = (status: string, paymentStatus?: string, disputeReason?: string) => {
-    const label = orderStatusLabel(status, paymentStatus);
-    switch (status) {
-      case 'cancelled':
-        return (
-          <span className="text-[10px] font-bold text-slate-500 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full flex items-center gap-1">
-            <XCircle className="w-3 h-3" />
-            <span>{label}</span>
-          </span>
-        );
-      case 'delivered_confirmed':
-      case 'delivered':
-        return (
-          <span className="text-[10px] font-bold text-brand-deep bg-brand-soft border border-brand-border px-2 py-0.5 rounded-full flex items-center gap-1">
-            <CheckCircle2 className="w-3 h-3 text-brand-deep" strokeWidth={1.5} />
-            <span>{label}</span>
-          </span>
-        );
-      case 'delivered_unconfirmed':
-        return (
-          <span className="text-[10px] font-bold text-brand-deep bg-brand-soft border border-brand-border px-2 py-0.5 rounded-full flex items-center gap-1">
-            <Clock className="w-3 h-3 text-brand-deep" />
-            <span>{label}</span>
-          </span>
-        );
-      case 'delivery_disputed':
-        return (
-          <span className="inline-flex flex-col gap-0.5">
-            <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full flex items-center gap-1">
-              <AlertCircle className="w-3 h-3" />
-              <span>{label}</span>
-            </span>
-            {disputeReason ? (
-              <span className="text-[10px] font-normal text-rose-700 leading-relaxed">دلیل ثبت‌شده: {disputeReason}</span>
-            ) : null}
-          </span>
-        );
-      case 'shipped':
-        return (
-          <span className="text-[10px] font-bold text-brand-deep bg-brand-soft border border-brand-border px-2 py-0.5 rounded-full flex items-center gap-1">
-            <Truck className="w-3 h-3" />
-            <span>{label}</span>
-          </span>
-        );
-      default:
-        return (
-          <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-1">
-            <Clock className="w-3 h-3" />
-            <span>{label}</span>
-          </span>
-        );
-    }
+    const problem = status === 'delivery_disputed';
+    const Icon = status === 'cancelled' ? XCircle : status === 'shipped' ? Truck
+      : status === 'delivered' || status === 'delivered_confirmed' ? CheckCircle2 : problem ? AlertCircle : Clock;
+    return <>
+      <span className={problem ? 'merchant-tag merchant-warning' : 'merchant-tag'}>
+        <Icon aria-hidden="true" size={16} />{orderStatusLabel(status, paymentStatus)}
+      </span>
+      {problem && disputeReason && <span className="merchant-meta">دلیل ثبت‌شده · {disputeReason}</span>}
+    </>;
   };
 
   return (
-    <div className="space-y-4 pb-6 sm:space-y-5">
-      <SupplierSectionHeading title="سفارش‌های من" description="وضعیت ارسال، پرداخت و سود سفارش‌های فروشگاهت را پیگیری کن. ارسال کالا با پلتفرم است." icon={<Truck />} help="سفارش‌های فروشگاهت اینجاست. «نیازمند پیگیری» یعنی اختلاف تحویل یا منتظر تأیید مشتری؛ اول آن‌ها را ببین. خرید، انبار و ارسال کالا با پلتفرم است و سود هر سفارش بعد از پایان مهلت مرجوعی آزاد می‌شود." />
-
-      <div className="panel-surface space-y-3 p-3 sm:p-4">
-        <form role="search" className="flex items-center gap-2" onSubmit={event => {
-          event.preventDefault();
-          applySearch(toLatinDigits(normalizeGeoName(searchTerm)).toLowerCase());
-        }}>
-          <div className="relative min-w-0 flex-1">
-            <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 size-4 text-[var(--ui-muted)]" strokeWidth={1.75} />
-            <input type="search" name="orderSearch" aria-label="جستجوی سفارش‌ها" autoComplete="off" enterKeyHint="search" placeholder="شماره سفارش، شهر یا کد رهگیری"
-              value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
-              className="min-h-11 w-full rounded-xl border border-brand-border bg-brand-bg ps-9 pe-3 text-base focus:bg-white sm:text-sm" />
-          </div>
-          <button type="submit" className={secondaryActionClass}>جستجو</button>
-        </form>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div role="group" aria-label="وضعیت سفارش" className="flex flex-wrap gap-2">
-            {ORDER_FILTERS.map(({ followUp, label }) => (
-              <button key={label} type="button" aria-pressed={followUpOnly === followUp} onClick={() => onFollowUpChange?.(followUp)}
-                className={`min-h-11 rounded-xl border px-3 text-sm font-bold transition-colors ${followUpOnly === followUp ? 'border-brand-deep bg-brand-soft text-brand-deep' : 'border-brand-border text-brand-deep hover:bg-brand-soft'}`}>
-                {label}
-              </button>
-            ))}
-          </div>
-          {search && <button type="button" onClick={clearSearch} className={secondaryActionClass}>پاک کردن جستجو</button>}
-        </div>
+    <div className="merchant-stack seller-orders">
+      <PanelTitle title={followUpOnly ? 'پیگیری تحویل' : 'سفارش‌های فروشگاه'}
+        status={!loading && !error && filteredOrders.length > 0 ? `${fa(filteredOrders.length)} سفارش دریافت شد` : undefined}
+        help="سفارش‌های دارای اختلاف تحویل یا در انتظار تأیید خریدار در بخش نیازمند پیگیری قرار دارند. آماده‌سازی و ارسال با پلتفرم است. سود هر سفارش پس از پایان مهلت مرجوعی آزاد می‌شود." />
+      <div role="group" aria-label="وضعیت سفارش" className="merchant-tabs">
+        {ORDER_FILTERS.map(({ followUp, label }) => (
+          <button key={label} type="button" aria-pressed={followUpOnly === followUp}
+            onClick={() => onFollowUpChange?.(followUp)}>{label}</button>
+        ))}
       </div>
-
-      <SupplierResourceState loading={loading} error={error} retry={retry} />
+      <form role="search" className="merchant-line flex-wrap" onSubmit={event => {
+        event.preventDefault();
+        applySearch(toLatinDigits(normalizeGeoName(searchTerm)).toLowerCase());
+      }}>
+        <label className="merchant-search">
+          <Search aria-hidden="true" size={20} />
+          <input type="search" name="orderSearch" aria-label="جستجوی سفارش‌ها" autoComplete="off"
+            enterKeyHint="search" placeholder="شماره سفارش، شهر یا کد رهگیری"
+            value={searchTerm} onChange={event => setSearchTerm(event.target.value)} />
+        </label>
+        <button type="submit" className={secondaryActionClass}>جستجو</button>
+        {search && (filteredOrders.length > 0 || loading || error) &&
+          <button type="button" className="merchant-link" onClick={clearSearch}>پاک کردن جستجو</button>}
+      </form>
+      {loading && <PanelLoading label="دریافت سفارش‌های فروشگاه" rows={4} />}
+      {error && <PanelIssue retry={retry}>{error}</PanelIssue>}
       {!loading && !error && filteredOrders.length === 0 && (
-        search ? <SupplierEmptyState icon={<Package />} title="با این جستجو سفارشی پیدا نشد." />
-          : followUpOnly ? <SupplierEmptyState icon={<Package />} title="سفارشی در صف پیگیری نیست."
-            action={<button type="button" onClick={() => onFollowUpChange?.(false)} className={secondaryActionClass}>دیدن همه سفارش‌ها</button>} />
-            : <SupplierEmptyState icon={<Package />} title="هنوز سفارشی نداری" description="برای اولین فروش، لینک فروشگاهت را با مشتری‌ها به اشتراک بگذار."
-              action={(onNavigateTab || storefrontHref) && (
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  {onNavigateTab && <button type="button" onClick={() => onNavigateTab('links')} className={primaryActionClass}>گرفتن لینک فروشگاه</button>}
-                  {storefrontHref && <a href={storefrontHref} target="_blank" rel="noopener noreferrer" className={secondaryActionClass}
-                    aria-label="مشاهدهٔ فروشگاه من در زبانهٔ جدید">مشاهدهٔ فروشگاه من</a>}
-                </div>
-              )} />
+        search ? <PanelEmpty title="با این جستجو سفارشی پیدا نشد." detail="شماره یا شهر دیگری را امتحان کن."
+          action={<PanelAction secondary onClick={clearSearch}>پاک کردن جستجو</PanelAction>} />
+          : followUpOnly ? <PanelEmpty title="سفارشی در صف پیگیری نیست." detail="وضعیت تحویل بقیهٔ سفارش‌ها را در فهرست کامل ببین."
+            action={<PanelAction onClick={() => onFollowUpChange?.(false)}>دیدن همه سفارش‌ها</PanelAction>} />
+            : <PanelEmpty title="هنوز سفارشی نداری" icon={<Package size={24} aria-hidden="true" />}
+              detail={needsProduct ? 'برای شروع، کالای قابل فروش به ویترینت اضافه کن.' : 'لینک فروشگاهت را با مشتری‌ها به اشتراک بگذار.'}
+              action={needsProduct ? <PanelAction arrow onClick={onAddProduct}>افزودن اولین محصول</PanelAction>
+                : onNavigateTab ? <PanelAction arrow onClick={() => onNavigateTab('links')}>گرفتن لینک فروشگاه</PanelAction>
+                  : storefrontHref ? <a href={storefrontHref} target="_blank" rel="noopener noreferrer" className="merchant-link"
+                    aria-label="مشاهدهٔ فروشگاه من در زبانهٔ جدید">مشاهدهٔ فروشگاه من</a>
+                    : <PanelAction secondary onClick={retry}>بررسی دوباره</PanelAction>} />
       )}
       {filteredOrders.length > 0 && (
-        <div className="space-y-2.5">
+        <div className="merchant-records">
           {filteredOrders.map((order) => {
             const earnings = sellerOrderEarnings(order);
             return (
-            <article
-              key={order.id}
-              className="panel-surface space-y-3 p-4 sm:p-5"
+            <article key={order.id} className="merchant-record"
             >
               <div className="flex flex-wrap items-start justify-between gap-2 border-b border-brand-border pb-3">
                 <div className="min-w-0">
-                  <h3 className="text-sm font-extrabold text-brand-deep">سفارش <bdi dir="ltr" className="break-all font-mono">{order.orderNumber}</bdi></h3>
+                  <h3 className="text-base font-bold">سفارش <bdi dir="ltr" className="break-all tabular-nums">{order.orderNumber}</bdi></h3>
                   <time dateTime={order.createdAt || undefined} className="mt-1 block text-xs text-slate-600">{formatOrderDate(order.createdAt)}</time>
                 </div>
-                <div className="flex flex-wrap items-start gap-1.5">
+                <div className="flex flex-wrap items-start gap-2">
                   {getStatusBadge(order.status, order.paymentStatus, order.disputeReason)}
                   <PaymentStatusBadge order={order} />
                 </div>
               </div>
 
-              {order.paymentStatus === "paid" && ["delivery_disputed", "delivered_unconfirmed"].includes(order.status) && <p className="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
+              {order.paymentStatus === "paid" && ["delivery_disputed", "delivered_unconfirmed"].includes(order.status) && <p className="rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-900">
                 {order.status === "delivery_disputed" ? "تحویل مورد اختلاف است. جزئیات را بررسی کن و شماره سفارش را برای پشتیبانی بفرست." : "در انتظار تأیید مشتری است. وضعیت تحویل را از جزئیات سفارش بررسی کن."}
                 {order.createdAt && Number.isFinite(Date.parse(order.createdAt)) && <> · {toPersianDigits(Math.max(0, Math.floor((Date.now() - Date.parse(order.createdAt)) / 86400000)))} روز از ثبت سفارش</>}
               </p>}
-              <dl className="grid grid-cols-2 gap-3 rounded-xl border border-brand-border bg-brand-bg p-3 text-sm">
+              <dl className="merchant-strip">
                 <div className="min-w-0">
                   <dt className="text-xs text-slate-600">مبلغ سفارش</dt>
-                  <dd className="break-words font-bold tabular-nums text-slate-800">{formatPrice(order.payableAmount)} تومان</dd>
+                  <dd className="break-words font-bold tabular-nums text-slate-800">{order.payableAmount == null ? 'نامشخص' : formatPrice(order.payableAmount) + ' تومان'}</dd>
                 </div>
                 <div className="min-w-0">
                   <dt className="text-xs text-slate-600">{earnings.label}</dt>
@@ -299,15 +248,15 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
               {(order.customerInfo.province || order.customerInfo.city || order.trackingNumber || order.trackingCode) && (
                 <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600">
                   {(order.customerInfo.province || order.customerInfo.city) && <div className="flex flex-wrap gap-1"><dt>مقصد</dt><dd className="font-bold text-slate-800">{[order.customerInfo.province, order.customerInfo.city].filter(Boolean).join('، ')}</dd></div>}
-                  {order.trackingNumber && <div className="flex min-w-0 flex-wrap gap-1"><dt>شماره مرسوله</dt><dd><bdi dir="ltr" className="break-all font-mono font-bold text-brand-deep">{order.trackingNumber}</bdi></dd></div>}
-                  {order.trackingCode && order.trackingCode !== order.trackingNumber && <div className="flex min-w-0 flex-wrap gap-1"><dt>کد پیگیری سفارش</dt><dd><bdi dir="ltr" className="break-all font-mono font-bold text-brand-deep">{order.trackingCode}</bdi></dd></div>}
+                  {order.trackingNumber && <div className="flex min-w-0 flex-wrap gap-1"><dt>شماره مرسوله</dt><dd><bdi dir="ltr" className="break-all tabular-nums font-bold text-brand-deep">{order.trackingNumber}</bdi></dd></div>}
+                  {order.trackingCode && order.trackingCode !== order.trackingNumber && <div className="flex min-w-0 flex-wrap gap-1"><dt>کد پیگیری سفارش</dt><dd><bdi dir="ltr" className="break-all tabular-nums font-bold text-brand-deep">{order.trackingCode}</bdi></dd></div>}
                 </dl>
               )}
 
               {order.items.length > 0 && (
                 <ul className="divide-y divide-slate-100 text-xs text-slate-600">
                   {order.items.map((item: any, idx: number) => (
-                    <li key={idx} className="flex items-start justify-between gap-3 py-1.5">
+                    <li key={idx} className="flex items-start justify-between gap-3 py-2">
                       <span className="min-w-0 break-words">
                         {item.product?.title || 'کالای سفارشی'}
                         {item.variantName ? <span> — {item.variantName}</span> : null}
@@ -319,13 +268,13 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
               )}
 
               <div className="flex flex-wrap items-start gap-x-3 gap-y-1 border-t border-slate-100 pt-3">
-                <button type="button" onClick={() => showDetails(order)} className={primaryActionClass}>
+                <button type="button" onClick={() => showDetails(order)} className="merchant-link">
                   <Eye aria-hidden="true" className="size-4" strokeWidth={1.5} />
                   دیدن جزئیات
                 </button>
                 {!isMockMode() && (
                   <details className="min-w-0">
-                    <summary className="min-h-11 cursor-pointer rounded-xl px-2 py-2.5 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">پشتیبانی</summary>
+                    <summary className="min-h-11 cursor-pointer rounded-lg px-2 py-3 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">پشتیبانی</summary>
                     <div className="mt-1 flex flex-wrap gap-2">
                       <ContextSupportButton role="seller" kind="order" referenceId={order.id} storeId={currentStore.id} />
                       {order.trackingCode && order.paymentStatus === 'paid' && <ContextSupportButton role="seller" kind="shipment" referenceType="order_fulfillment" referenceId={order.id} storeId={currentStore.id} />}
@@ -339,7 +288,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
         </div>
       )}
 
-      {loadMore && <button type="button" onClick={loadMore} disabled={pending} className={`${secondaryActionClass} disabled:opacity-60`}>{pending ? 'در حال دریافت سفارش‌های قدیمی‌تر…' : 'بارگذاری سفارش‌های قدیمی‌تر'}</button>}
+      {loadMore && !error && <PanelAction secondary pending={pending} onClick={loadMore}>بارگذاری سفارش‌های قدیمی‌تر</PanelAction>}
 
       <OrderDetailModal
         isOpen={!!selectedOrder}

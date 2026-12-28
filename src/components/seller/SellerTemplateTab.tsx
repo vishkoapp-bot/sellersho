@@ -28,7 +28,8 @@ import type {
   TemplateSection,
 } from '../storefront/templates/templateTypes';
 import { TemplatePreviewEmulator } from './TemplatePreviewEmulator';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { PanelTitle, PanelLoading, PanelAction, PanelEmpty } from '../common/MerchantUI';
+import { merchantMedia } from '../common/merchantMedia';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, LayoutTemplate, Plus, Trash2 } from 'lucide-react';
 
 // «ظاهر فروشگاه» — professional template editor. The seller edits a DRAFT
@@ -117,12 +118,9 @@ export const Switch: React.FC<{
     aria-checked={checked}
     aria-label={ariaLabel}
     onClick={() => onChange(!checked)}
-    dir="ltr"
-    className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl"
+    className="seller-visible"
   >
-    <span className={checked ? 'relative h-6 w-11 rounded-full bg-brand' : 'relative h-6 w-11 rounded-full bg-slate-400'}>
-      <span className={'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow motion-safe:transition-all ' + (checked ? 'left-[22px]' : 'left-0.5')} />
-    </span>
+    {checked ? 'روشن' : 'خاموش'}
   </button>
 );
 
@@ -139,21 +137,21 @@ function ListEditor<T>(props: {
   return (
     <div className="space-y-2">
       {items.length === 0 && (
-        <p className="rounded-xl border border-dashed border-slate-200 bg-white p-3 text-[11px] leading-5 text-slate-500">
+        <p className="rounded-lg border border-dashed border-slate-200 bg-white p-3 text-xs leading-5 text-slate-500">
           {emptyText}
         </p>
       )}
       {items.map((item, i) => (
-        <div key={i} className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
+        <div key={i} className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500">{itemName} {new Intl.NumberFormat('fa-IR').format(i + 1)}</span>
+            <span className="text-xs font-bold text-slate-500">{itemName} {new Intl.NumberFormat('fa-IR').format(i + 1)}</span>
             <button
               type="button"
               aria-label={'حذف ' + itemName + ' ' + new Intl.NumberFormat('fa-IR').format(i + 1)}
               onClick={() => onChange(items.filter((_, j) => j !== i), i)}
-              className="flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50"
+              className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-rose-600 hover:bg-rose-50"
             >
-              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+              <Trash2 className="h-4 w-4" strokeWidth={1.5} />
               حذف
             </button>
           </div>
@@ -166,9 +164,9 @@ function ListEditor<T>(props: {
         type="button"
         disabled={items.length >= MAX_TEMPLATE_ITEMS}
         onClick={() => onChange([...items, newItem()], items.length)}
-        className="flex w-full items-center min-h-11 justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-white py-2 text-xs font-bold text-brand-deep hover:bg-brand-soft disabled:opacity-50"
+        className="flex w-full items-center min-h-11 justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-white py-2 text-xs font-bold text-brand-deep hover:bg-brand-soft disabled:opacity-50"
       >
-        <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
+        <Plus className="h-4 w-4" strokeWidth={1.5} />
         {items.length >= MAX_TEMPLATE_ITEMS ? 'حداکثر ۱۲ مورد' : addLabel}
       </button>
     </div>
@@ -590,7 +588,7 @@ export const SellerTemplateTab: React.FC = () => {
           <>
             <TextField label="تیتر دسته‌بندی‌ها" value={str(custom.categoriesTitle)} onChange={(v) => setCustom({ categoriesTitle: v })} />
             <NumberField label="تعداد دسته‌های برجسته" value={custom.categoriesCount} min={1} max={selectedId === 'tpl-fashion-1' && key === 'categoryRail' ? 3 : 12} onChange={(v) => setCustom({ categoriesCount: v })} />
-            {groups.length > 0 && <details className="rounded-xl border border-slate-200 bg-white p-3">
+            {groups.length > 0 && <details className="rounded-lg border border-slate-200 bg-white p-3">
               <summary className="min-h-8 cursor-pointer text-sm font-bold">عنوان و تصویر هر دسته</summary>
               {groups.map(group => {
                 const entry = overrides.find(item => item.slug === group.slug);
@@ -615,7 +613,7 @@ export const SellerTemplateTab: React.FC = () => {
         );
       case 'timedDeals':
         return (
-          <p className="rounded-xl bg-white border border-slate-200 p-3 text-[11px] leading-6 text-slate-500">
+          <p className="rounded-lg bg-white border border-slate-200 p-3 text-xs leading-6 text-slate-500">
             این بخش از پیشنهادهای زمان‌دار فعال فروشگاه تغذیه می‌شود و محتوای جدا ندارد.
           </p>
         );
@@ -685,7 +683,7 @@ export const SellerTemplateTab: React.FC = () => {
         </>;
       case 'campaign':
         return (
-          <p className="rounded-xl bg-white border border-slate-200 p-3 text-[11px] leading-6 text-slate-500">
+          <p className="rounded-lg bg-white border border-slate-200 p-3 text-xs leading-6 text-slate-500">
             از کمپین فعال فروشگاه (بخش تبلیغات) تغذیه می‌شود.
           </p>
         );
@@ -702,30 +700,31 @@ export const SellerTemplateTab: React.FC = () => {
   const blueprint = blueprintFor(selectedId);
 
   return (
-    <div className="space-y-4 pb-24 lg:pb-0">
-      <SupplierSectionHeading title="ظاهر فروشگاه" description="رنگ و بخش‌های فروشگاه را ویرایش کن، پیش‌نمایش را ببین و تغییرات را منتشر کن." icon={<LayoutTemplate />} help="رنگ و بخش‌های فروشگاه فروشگاه خودت را ویرایش می‌کنی؛ هر فروشگاه سایت جداگانهٔ خودش را دارد. پیش‌نمایش را ببین و وقتی راضی بودی منتشر کن." />
-      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+    <div className="merchant-stack seller-appearance">
+      <PanelTitle title="ویرایش ظاهر" help="قالب، رنگ و محتوای هر فروشگاه جداست. تغییرات را پیش از انتشار در پیش‌نمایش ببین. تا وقتی ذخیره و انتشار را نزنی، مشتری همان نسخهٔ قبلی را می‌بیند." />
+      <div className="space-y-3">
         {!loading && draft && <div>
-          <h3 className="text-base font-extrabold text-slate-900">قالب منتشرشده: {currentName}</h3>
+          <h3 className="text-base font-bold text-slate-900">قالب منتشرشده: {currentName}</h3>
           {selectedId !== shownTemplateId && <p className="mt-1 text-sm font-bold text-brand-deep">در پیش‌نمایش: {previewName}</p>}
-          {blueprint && <p className="mt-1 text-sm leading-6 text-slate-600">{blueprint.tagline}</p>}
+          {dirty && <span className="merchant-tag">پیش‌نویس منتشر نشده است</span>}
         </div>}
-        {loading && <p role="status" className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">در حال بارگذاری تنظیمات ظاهر فروشگاه…</p>}
-        {error && !draft && <p role="alert" className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">{error}</p>}
+        {loading && <PanelLoading label="در حال بارگذاری تنظیمات ظاهر فروشگاه…" rows={4} media />}
+        {error && !draft && <p role="alert" className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">{error}</p>}
         {error && !loading && !draft && (
-          <button type="button" onClick={() => setLoadAttempt(attempt => attempt + 1)} className="rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white">تلاش مجدد</button>
+          <button type="button" onClick={() => setLoadAttempt(attempt => attempt + 1)} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white">تلاش مجدد</button>
         )}
-        {notice && <p role="status" className="rounded-xl bg-brand-soft border border-brand-border p-3 text-xs text-brand-deep">{notice}</p>}
+        {notice && <p role="status" className="rounded-lg bg-brand-soft border border-brand-border p-3 text-xs text-brand-deep">{notice}</p>}
         {!loading && !error && templates.length === 0 && (
-          <p className="rounded-xl border border-dashed p-5 text-xs leading-6 text-slate-500">قالبی برای نمایش وجود ندارد.</p>
+          <PanelEmpty title="قالبی برای نمایش وجود ندارد." detail="قالب‌های در دسترس این فروشگاه اینجا نمایش داده می‌شوند."
+            action={<PanelAction secondary onClick={() => setLoadAttempt(attempt => attempt + 1)}>بررسی دوباره</PanelAction>} />
         )}
         {!loading && draft && templates.length > 0 && (
-          <details className="group rounded-xl border border-slate-200 px-3">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">
+          <details className="group rounded-lg border border-slate-200 px-3">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">
               دیدن قالب‌ها و تغییر قالب
               <ChevronDown aria-hidden="true" className="size-4 shrink-0 group-open:rotate-180" />
             </summary>
-            <p className="mb-3 text-sm leading-6 text-slate-600">قالب را انتخاب و پیش‌نمایش کن. هر قالب رنگ، محتوا و چیدمان خودش را دارد و بعد از انتشار در فروشگاه نمایش داده می‌شود.</p>
+
             <div className="grid grid-cols-2 gap-2 pb-3 md:grid-cols-3 xl:grid-cols-5">
               {templates.map((meta) => {
                 const id = meta.id;
@@ -743,13 +742,13 @@ export const SellerTemplateTab: React.FC = () => {
                     <span className="flex flex-wrap items-center justify-between gap-1">
                       <span className="block text-xs font-bold text-slate-900">{meta.name || id}</span>
                       {shownTemplateId === id ? (
-                        <span className="rounded-full border border-brand-border bg-brand-soft px-2 py-0.5 text-[10px] font-bold text-brand-deep">قالب فعلی</span>
+                        <span className="rounded-lg border border-brand-border bg-brand-soft px-2 py-1 text-xs font-bold text-brand-deep">قالب فعلی</span>
                       ) : null}
                     </span>
-                    {tagline ? <span className="mt-1 block text-[11px] leading-5 text-slate-500">{tagline}</span> : null}
-                    {/^\/templates\/(?:modern|fashion|tech|electronic|digikala)-thumb\.svg$/.test(meta.thumbnailUrl) ? <img src={meta.thumbnailUrl} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} className="mt-2 h-16 w-full rounded-xl object-cover bg-slate-100" /> : null}
+                    {tagline ? <span className="mt-1 block text-xs leading-5 text-slate-500">{tagline}</span> : null}
+                    {/^\/templates\/(?:modern|fashion|tech|electronic|digikala)-thumb\.svg$/.test(meta.thumbnailUrl) ? <img src={meta.thumbnailUrl} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} className="mt-2 h-16 w-full rounded-lg object-contain bg-slate-100" /> : null}
                     {preset ? (
-                      <span className="mt-2 inline-block h-4 w-4 rounded-full border border-slate-200" style={{ backgroundColor: preset }} />
+                      <span className="mt-2 inline-block h-4 w-4 rounded-lg border border-slate-200" style={{ backgroundColor: preset }} />
                     ) : null}
                   </button>
                 );
@@ -760,10 +759,10 @@ export const SellerTemplateTab: React.FC = () => {
       </div>
 
       {!loading && draft && (
-        <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
+        <div className="seller-editor">
           <TemplateFieldContext.Provider value={{ limits, slug, setUploading, destinations }}>
           <fieldset disabled={busy} className="min-w-0 space-y-3">
-            <div className="space-y-1 rounded-2xl border border-slate-200 bg-white p-4">
+            <div className="merchant-sheet space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor="seller-template-accent" className="flex items-center gap-1 text-sm font-bold text-slate-700">
                   رنگ فروشگاه
@@ -772,36 +771,34 @@ export const SellerTemplateTab: React.FC = () => {
                 <input
                   id="seller-template-accent"
                   type="color"
-                  value={/^#[0-9a-fA-F]{6}$/.test(effectiveAccent) ? effectiveAccent : '#164638'}
+                  value={/^#[0-9a-fA-F]{6}$/.test(effectiveAccent) ? effectiveAccent : merchantMedia.storeAccent}
                   onChange={(e) => handleAccentChange(e.target.value)}
-                  className="h-8 w-12 rounded-xl border border-slate-200 bg-white p-1"
+                  className="h-8 w-12 rounded-lg border border-slate-200 bg-white p-1"
                 />
-                <button type="button" onClick={handleResetAccent} className="ms-auto min-h-11 rounded-xl px-2 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">بازگشت به رنگ پیش‌فرض</button>
+                <button type="button" onClick={handleResetAccent} className="ms-auto min-h-11 rounded-lg px-2 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">بازگشت به رنگ پیش‌فرض</button>
               </div>
-              <p className="text-[11px] leading-5 text-slate-500">
+              <p className="text-xs leading-5 text-slate-500">
                 {accent ? 'رنگ انتخابی تو روی فروشگاهت اعمال می‌شود.' : 'رنگ فعلی، رنگ اصلی قالب است.'}
               </p>
               <div className="mt-3 border-t border-slate-100 pt-3">
                 <ImageField logo label="لوگوی فروشگاه" value={storeLogo(currentStore, custom)} onChange={logo => setCustom({ logo })} />
               </div>
-              <p className="text-xs leading-6 text-slate-600">{PREVIEW_NOTE}</p>
+
             </div>
 
             <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
               <div>
-                <h3 className="flex items-center gap-1 text-base font-extrabold text-slate-900">
+                <h3 className="flex items-center gap-1 text-base font-bold text-slate-900">
                   بخش‌های فروشگاه
                   <HelpExplainer title="بخش‌های فروشگاه" text="هر بخش را باز کن تا محتوایش را ویرایش کنی. از پیکان‌ها برای جابه‌جایی و از کلید کنار نام برای نمایش بخش استفاده کن. فقط متن ساده وارد کن؛ پیوند، اطلاعات تماس و کد در متن مجاز نیست. مقصد هر بخش را از فهرست همین فروشگاه انتخاب کن." />
                 </h3>
-                <p className="mt-1 text-sm leading-6 text-slate-600">
-                  هر بخش را باز کن تا محتوایش را ویرایش کنی.
-                </p>
+
               </div>
               {sections.length === 0 && (
-                <p className="rounded-xl border border-dashed p-5 text-xs leading-6 text-slate-500">بخشی برای این قالب تعریف نشده است.</p>
+                <p className="rounded-lg border border-dashed p-5 text-xs leading-6 text-slate-500">بخشی برای این قالب تعریف نشده است.</p>
               )}
               <label className="grid gap-1 px-2 py-3 text-sm font-bold">رفتن به بخش
-                <select className="w-full rounded-xl border border-brand-border bg-white px-3" value="" onChange={event => {
+                <select className="w-full rounded-lg border border-brand-border bg-white px-3" value="" onChange={event => {
                   const target = document.getElementById("seller-template-section-" + event.target.value);
                   target?.focus({ preventScroll: true });
                   target?.scrollIntoView({ block: "start" });
@@ -812,34 +809,35 @@ export const SellerTemplateTab: React.FC = () => {
                 const expanded = !!expandedKeys[key];
                 const enabled = sec.enabled !== false;
                 return (
-                  <div tabIndex={-1} style={{ scrollMarginTop: 96 }} id={'seller-template-section-' + key} key={`${key}-${idx}`} className={`overflow-hidden rounded-2xl border ${enabled ? 'border-slate-200' : 'border-slate-200 bg-slate-50/60'}`}>
-                    <div className="flex items-center gap-2 p-3">
-                      {sec.orderable !== false && <div className="flex flex-col gap-0.5">
+                  <div tabIndex={-1} id={'seller-template-section-' + key} key={`${key}-${idx}`} className="seller-block">
+                    <div className="seller-block-controls">
+                      {sec.orderable !== false && <div className="merchant-line">
                         <button
                           type="button"
                           onClick={() => moveSection(idx, -1)}
+                          title={idx === 0 ? 'اولین بخش است' : sections[idx - 1].orderable === false ? 'بخش قبلی جای ثابتی دارد' : 'انتقال به بالا'}
                           disabled={idx === 0 || sections[idx - 1].orderable === false}
                           aria-label={`انتقال به بالا، ${sec.label}`}
-                          className="grid size-11 place-items-center rounded-xl text-slate-600 hover:bg-brand-soft disabled:opacity-30"
+                          className="grid size-11 place-items-center rounded-lg text-slate-600 hover:bg-brand-soft disabled:opacity-30"
                         >
-                          <ArrowUp className="h-3.5 w-3.5" strokeWidth={1.5} />
+                          <ArrowUp className="h-4 w-4" strokeWidth={1.5} />
                         </button>
                         <button
                           type="button"
                           onClick={() => moveSection(idx, 1)}
+                          title={idx === sections.length - 1 ? 'آخرین بخش است' : sections[idx + 1].orderable === false ? 'بخش بعدی جای ثابتی دارد' : 'انتقال به پایین'}
                           disabled={idx === sections.length - 1 || sections[idx + 1].orderable === false}
                           aria-label={`انتقال به پایین، ${sec.label}`}
-                          className="grid size-11 place-items-center rounded-xl text-slate-600 hover:bg-brand-soft disabled:opacity-30"
+                          className="grid size-11 place-items-center rounded-lg text-slate-600 hover:bg-brand-soft disabled:opacity-30"
                         >
-                          <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.5} />
+                          <ArrowDown className="h-4 w-4" strokeWidth={1.5} />
                         </button>
                       </div>}
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-[11px] font-black text-slate-500">
-                        {toPersianDigits(idx + 1)}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className={'text-xs font-bold leading-6 ' + (enabled ? 'text-slate-800' : 'text-slate-500')}>{sec.label}</p>
-                        {sec.orderable === false && <p className="mt-1 text-[11px] text-slate-500">جای ثابت در فروشگاه</p>}
+                      <div className="seller-block-name">
+                        <span className="merchant-meta">{toPersianDigits(idx + 1)}</span>
+                        <strong>{sec.label}</strong>
+                        {SECTION_HELP[key] && <HelpExplainer title={sec.label} text={SECTION_HELP[key]} />}
+                        {sec.orderable === false && <span className="merchant-meta">جای ثابت در فروشگاه</span>}
                       </div>
                       <Switch checked={enabled} onChange={() => toggleSection(idx)} ariaLabel={`نمایش بخش ${sec.label}`} />
                       <button
@@ -850,16 +848,17 @@ export const SellerTemplateTab: React.FC = () => {
                         }}
                         aria-expanded={expanded}
                         aria-label={expanded ? `بستن ویرایش ${sec.label}` : `ویرایش ${sec.label}`}
-                        className="grid size-11 shrink-0 scroll-my-32 place-items-center rounded-xl text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand"
+                        className="grid size-11 shrink-0 scroll-my-32 place-items-center rounded-lg text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand"
                       >
                         {expanded ? <ChevronUp className="h-4 w-4" strokeWidth={1.5} /> : <ChevronDown className="h-4 w-4" strokeWidth={1.5} />}
                       </button>
                     </div>
-                    <p className="px-3 pb-3 text-xs leading-6 text-slate-600">{SECTION_HELP[key]}</p>
+
                     {expanded && (
                       <div className="space-y-3 border-t border-slate-100 bg-slate-50/70 p-3">
-                        <p className="rounded-xl bg-brand-soft px-3 py-2 text-xs leading-6 text-brand-deep">{PREVIEW_NOTE}</p>
-                        {!enabled && <p className="text-xs leading-6 text-amber-800">برای دیدن این بخش، نمایش آن را روشن کن.</p>}
+
+                        {!enabled ? <p className="merchant-meta">برای دیدن این بخش، نمایش آن را روشن کن.</p>
+                          : key === activeSection && <p className="merchant-meta" role="status">{PREVIEW_NOTE}</p>}
                         {renderSectionFields(key)}
                       </div>
                     )}
@@ -887,43 +886,41 @@ export const SellerTemplateTab: React.FC = () => {
       )}
 
       {!loading && draft && (
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-brand-border bg-white p-3 shadow-sm lg:bottom-3">
-          {invalidText ? (
-            <div role="alert" className="flex flex-wrap items-center gap-x-2 text-xs font-bold text-rose-700">
-              <span>قبل از انتشار، متن این بخش را اصلاح کن.</span>
-              <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => revealInvalid(invalidText)}>اصلاح «{invalidText.label}»</button>
-            </div>
-          ) : error ? <span role="alert" className="text-xs font-bold text-rose-700">{error}</span> : uploading ? <span role="status" className="text-xs font-bold text-brand-deep">در حال بارگذاری تصویر…</span> : dirty ? (
-            <span role="status" className="flex items-center gap-1.5 text-xs font-bold text-amber-800">
-              <span className="h-2 w-2 rounded-full bg-amber-500" />
-              {draftPersistence === 'local'
-                ? 'پیش‌نویس منتشر نشده است و در این دستگاه ذخیره شد.'
-                : 'پیش‌نویس در این دستگاه ذخیره نشد. برای حفظ تغییرات در فروشگاه، منتشر کن.'}
-            </span>
-          ) : (
-            <span className="text-[11px] font-bold text-brand-deep">همه تغییرات منتشر شده است</span>
-          )}
+        <div className="merchant-savebar seller-publish">
+          <div id="seller-appearance-status" className="min-w-0">
+            {publishing ? <span role="status" className="merchant-meta">در حال انتشار تغییرات…</span> : invalidText ? (
+              <div role="alert" className="flex flex-wrap items-center gap-x-2 text-xs font-bold text-rose-700">
+                <span>قبل از انتشار، متن این بخش را اصلاح کن.</span>
+                <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => revealInvalid(invalidText)}>اصلاح «{invalidText.label}»</button>
+              </div>
+            ) : error ? <span role="alert" className="text-xs font-bold text-rose-700">{error}</span> : uploading ? <span role="status" className="text-xs font-bold text-brand-deep">در حال بارگذاری تصویر…</span> : dirty ? (
+              <span role="status" className="flex items-center gap-2 text-xs font-bold text-amber-800">
+                <span className="h-2 w-2 rounded-lg bg-amber-500" />
+                {draftPersistence === 'local'
+                  ? 'پیش‌نویس منتشر نشده است و در این دستگاه ذخیره شد.'
+                  : 'پیش‌نویس در این دستگاه ذخیره نشد. برای حفظ تغییرات در فروشگاه، منتشر کن.'}
+              </span>
+            ) : (
+              <span className="text-xs font-bold text-brand-deep">تغییری برای انتشار نداری</span>
+            )}
+          </div>
           <div className="ms-auto flex max-w-full flex-wrap gap-1 sm:gap-2">
             <button type="button" aria-controls="seller-appearance-preview" onClick={togglePreview}
-              className="inline-flex min-h-11 items-center rounded-xl px-1.5 text-xs font-bold text-brand-deep hover:bg-brand-soft sm:px-3 xl:hidden">
+              className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-bold text-brand-deep hover:bg-brand-soft sm:px-3 xl:hidden">
               {previewVisible ? 'بازگشت به ویرایش' : 'دیدن پیش‌نمایش'}
             </button>
             <button
               type="button"
               onClick={handleRevert}
+              aria-describedby="seller-appearance-status"
               disabled={!dirty || busy}
-              className="min-h-11 rounded-xl bg-slate-100 px-2 text-xs font-bold text-slate-700 hover:bg-slate-200 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40 sm:px-4"
+              className="min-h-11 rounded-lg bg-slate-100 px-2 text-xs font-bold text-slate-700 hover:bg-slate-200 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40 sm:px-4"
             >
               بازگردانی
             </button>
-            <button
-              type="button"
-              onClick={handlePublish}
-              disabled={!dirty || busy || !!invalidText}
-              className="min-h-11 rounded-xl bg-brand-deep px-2 text-xs font-bold text-white hover:bg-brand-deep/90 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50 sm:px-4"
-            >
-              {publishing ? 'در حال انتشار…' : 'ذخیره و انتشار'}
-            </button>
+            <PanelAction aria-describedby="seller-appearance-status" pending={publishing} onClick={handlePublish} disabled={!dirty || busy || !!invalidText}>
+              ذخیره و انتشار
+            </PanelAction>
           </div>
         </div>
       )}

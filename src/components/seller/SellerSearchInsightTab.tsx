@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Plus, Search } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { apiRequest } from '../../services/apiClient';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
-import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
+import { PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle } from '../common/MerchantUI';
 
 interface InsightTerm {
   term: string;
@@ -28,8 +27,8 @@ function SearchCounts({ term }: { term: InsightTerm }) {
 
 function SearchDetails({ title, terms, empty }: { title: string; terms: InsightTerm[]; empty: string }) {
   return (
-    <details className="group rounded-2xl border border-slate-200 bg-white px-4 py-1">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl text-sm font-bold text-slate-900 focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
+    <details className="merchant-fold group">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg text-sm font-bold text-slate-900 focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
         {title}<ChevronDown aria-hidden="true" className="size-4 shrink-0 text-slate-500 group-open:rotate-180" />
       </summary>
       {terms.length ? (
@@ -90,18 +89,19 @@ export function SellerSearchInsightTab({ onShare }: { onShare?: () => void }) {
   const unmetInStore = data?.unmetInStore ?? [];
   const unmetCatalog = data?.unmetCatalog ?? [];
   const hasData = topSearches.length > 0 || unmetInStore.length > 0 || unmetCatalog.length > 0;
+  const retry = () => setAttempt(value => value + 1);
   return (
-    <div className="space-y-4 pb-6">
-      <SupplierSectionHeading title="جست‌وجوی مشتریان" description="ببین مشتری‌ها چه کالاهایی می‌خواهند و موارد مرتبط را به فروشگاه اضافه کن." icon={<Search />} help="عبارت‌هایی که مشتری‌ها در فروشگاهت جست‌وجو کرده‌اند اینجاست؛ اگر کالای مرتبطی نداری، از «افزودن محصول» اضافه‌اش کن." />
-      <SupplierResourceState loading={!data && !error} error={error} retry={() => setAttempt(value => value + 1)} />
-      {data && !hasData && onShare && <button type="button" onClick={onShare} className="min-h-11 rounded-xl bg-brand px-4 text-sm font-bold text-white">معرفی فروشگاه به مشتری‌ها</button>}
+    <div className="merchant-stack">
+      <PanelTitle title="تقاضای مشتری‌ها"
+        help="عبارت‌هایی که مشتری‌ها در همین فروشگاه جست‌وجو کرده‌اند اینجا ثبت می‌شوند. کالاهای پیشنهادی از کاتالوگ مشترک هستند و با زدن افزودن، مستقیم در ویترین همین فروشگاه ثبت می‌شوند." />
+      {error ? <PanelIssue retry={retry}>{error}</PanelIssue> : !data && <PanelLoading label="دریافت گزارش جست‌وجو" rows={3} />}
       {data && (hasData ? <>
         <section aria-labelledby="seller-unmet-searches" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
-          <h3 id="seller-unmet-searches" className="text-base font-extrabold text-slate-900">جست‌وجوهای بی‌نتیجه در فروشگاه</h3>
+          <h3 id="seller-unmet-searches" className="text-base font-bold text-slate-900">جست‌وجوهای بی‌نتیجه در فروشگاه</h3>
           {unmetInStore.length ? (
             <ul className="space-y-2">
               {unmetInStore.map(term => (
-                <li key={term.term} className="rounded-xl border border-slate-200 p-3">
+                <li key={term.term} className="border-t border-brand-border py-3">
                   <div className="flex flex-wrap items-center justify-between gap-x-3">
                     <bdi className="min-w-0 break-words text-sm font-bold text-slate-900">{term.term}</bdi>
                     <SearchCounts term={term} />
@@ -110,16 +110,15 @@ export function SellerSearchInsightTab({ onShare }: { onShare?: () => void }) {
                     <ul className="mt-2 grid gap-2 xl:grid-cols-2">
                       {term.catalogMatches.map(match => {
                         const inStore = showcaseIds.includes(match.productId);
-                        return <li key={match.productId} className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-2">
-                          {match.imageUrl ? <img src={match.imageUrl} alt="" width={40} height={40} loading="lazy" className="size-10 shrink-0 rounded-xl bg-white object-contain" />
+                        return <li key={match.productId} className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2">
+                          {match.imageUrl ? <img src={match.imageUrl} alt="" width={40} height={40} loading="lazy" className="size-10 shrink-0 rounded-lg bg-white object-contain" />
                             : <Search aria-hidden="true" className="size-5 shrink-0 text-slate-500" />}
                           <span className="min-w-0 flex-1 break-words text-sm font-bold text-slate-800">{match.title}</span>
                           {inStore ? <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800"><Check aria-hidden="true" className="size-4" /> در فروشگاه</span>
-                            : <button type="button" aria-label={`افزودن ${match.title} به فروشگاه`}
-                              disabled={!!adding} onClick={() => void addToShowcase(match.productId)}
-                              className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-brand-deep px-3 text-xs font-bold text-white hover:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-60">
-                              <Plus aria-hidden="true" className="size-4" /> {adding === match.productId ? 'در حال افزودن…' : 'افزودن به فروشگاه'}
-                            </button>}
+                            : <PanelAction secondary aria-label={`افزودن ${match.title} به فروشگاه`}
+                              pending={adding === match.productId} disabled={!!adding} onClick={() => void addToShowcase(match.productId)}>
+                              <Plus aria-hidden="true" size={16} /> افزودن به فروشگاه
+                            </PanelAction>}
                           {addFailed === match.productId && <p role="alert" className="basis-full text-xs leading-5 text-rose-800">افزودن کالا انجام نشد. دوباره تلاش کن.</p>}
                         </li>;
                       })}
@@ -132,7 +131,9 @@ export function SellerSearchInsightTab({ onShare }: { onShare?: () => void }) {
         </section>
         <SearchDetails title="عبارت‌های پرتکرار" terms={topSearches} empty="هنوز عبارت پرتکراری ثبت نشده است." />
         <SearchDetails title="عبارت‌های بدون کالای مرتبط در کاتالوگ فعلی" terms={unmetCatalog} empty="موردی ثبت نشده است." />
-      </> : <SupplierEmptyState icon={<Search />} title="هنوز داده‌ای برای نمایش نیست." description="با اولین جست‌وجوهای مشتریان، گزارش این صفحه به‌روز می‌شود." />)}
+      </> : <PanelEmpty title="هنوز داده‌ای برای نمایش نیست." detail="با اولین جست‌وجوهای مشتریان، گزارش این صفحه به‌روز می‌شود."
+        icon={<Search size={24} aria-hidden="true" />} action={<PanelAction arrow onClick={onShare ?? retry}>
+          {onShare ? 'معرفی فروشگاه به مشتری‌ها' : 'تلاش دوباره'}</PanelAction>} />)}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { CheckCircle2, Send } from 'lucide-react';
 import { supportApi, type SupportCategory, type SupportReferenceInput, type SupportRole, type SupportStatus } from '../../services/supportApi';
 import { newUuid } from '../../services/uuid';
+import { PanelAction } from '../common/MerchantUI';
 
 export const supportCategoryLabels: Record<SupportCategory, string> = {
   general: 'عمومی',
@@ -73,9 +74,9 @@ export function SupportTicketForm({ role, context, initialSubject = '', onCreate
           </div>
         </div>
         {context.kind === 'general' && (
-          <button type="button" className={supportPrimaryButtonClass} onClick={() => { requestKey.current = null; setCreatedId(''); setSubject(''); setMessage(''); }}>
+          <PanelAction onClick={() => { requestKey.current = null; setCreatedId(''); setSubject(''); setMessage(''); }}>
             پیام تازه به پشتیبانی
-          </button>
+          </PanelAction>
         )}
       </div>
     );
@@ -86,18 +87,19 @@ export function SupportTicketForm({ role, context, initialSubject = '', onCreate
       <div>
         <label htmlFor={`${id}-subject`} className="mb-1 block text-xs font-bold text-slate-700">موضوع پیام</label>
         <input id={`${id}-subject`} value={subject} maxLength={200} disabled={busy} onChange={event => setSubject(event.target.value)}
-          className={supportInputClass} placeholder="مثلاً پیگیری وضعیت سفارش" required />
+          className="w-full rounded-lg border bg-white px-3 py-2 text-base" placeholder="مثلاً پیگیری وضعیت سفارش" required />
       </div>
       <div>
         <label htmlFor={`${id}-message`} className="mb-1 block text-xs font-bold text-slate-700">شرح درخواست</label>
         <textarea id={`${id}-message`} value={message} maxLength={10000} disabled={busy} onChange={event => setMessage(event.target.value)}
-          className={supportInputClass} rows={4} placeholder="بگو چه اتفاقی افتاده و چه کمکی لازم داری…" required />
+          className="w-full rounded-lg border bg-white px-3 py-2 text-base" rows={4} placeholder="بگو چه اتفاقی افتاده و چه کمکی لازم داری…" required />
       </div>
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
-      <button type="submit" disabled={busy || !subject.trim() || !message.trim()} className={supportPrimaryButtonClass}>
-        <Send aria-hidden="true" className="size-4" strokeWidth={1.75} />
-        {busy ? 'در حال فرستادن…' : 'فرستادن پیام'}
-      </button>
+      <PanelAction type="submit" pending={busy}
+        reason={!busy && (!subject.trim() || !message.trim()) ? 'برای ارسال، موضوع پیام و شرح درخواست را کامل کن.' : undefined}>
+        <Send aria-hidden="true" size={16} strokeWidth={1.5} />
+        فرستادن پیام
+      </PanelAction>
     </form>
   );
 }

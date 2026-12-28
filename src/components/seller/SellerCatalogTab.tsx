@@ -1,6 +1,6 @@
 import { markedUpPrice } from '../../utils/money';
 import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Product } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
@@ -17,13 +17,13 @@ import { useSellerProfile } from '../../context/SellerProfileContext';
 import { ApiError, isMockMode } from '../../services/apiClient';
 import { catalogApi, type ProductDto } from '../../services/catalogApi';
 import { mapBackendProduct, useProducts } from '../../context/ProductContext';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { PanelTitle, PanelAction, PanelLoading, PanelIssue } from '../common/MerchantUI';
 import { SupplierEmptyState } from '../supplier/SupplierResourceState';
-import { Search, SlidersHorizontal, Layers, ChevronDown, Package, X } from 'lucide-react';
+import { Check, Plus, Search, SlidersHorizontal, Package, X } from 'lucide-react';
 
-const searchBox = 'flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 focus-within:border-brand focus-within:ring-1 focus-within:ring-brand';
-const searchInput = 'min-h-11 min-w-0 flex-1 bg-transparent text-base text-slate-800 placeholder:text-slate-500 focus:outline-hidden';
-const secondaryAction = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-brand-bg focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60';
+const searchBox = 'merchant-search';
+const searchInput = 'text-base';
+const secondaryAction = 'merchant-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium';
 const inactiveBadge = 'غیرفعال — تا فعال نشود در فروشگاه نمایش داده نمی‌شود';
 const candidateValidationBatchSize = 50;
 
@@ -269,7 +269,19 @@ export const SellerCatalogTab: React.FC<{
   const catalogNav = useRef<HTMLDivElement>(null);
   const topicSettings = useRef<HTMLDivElement>(null);
   const savedHeading = useRef<HTMLHeadingElement>(null);
+  const recentPricingButton = useRef<HTMLButtonElement>(null);
   const [lastPriced, setLastPriced] = useState<{ storeId: string; productId: string }>();
+  useLayoutEffect(() => {
+    const button = recentPricingButton.current;
+    if (!button || !lastPriced) return;
+    const { top, bottom } = button.getBoundingClientRect();
+    const dock = document.querySelector('.merchant-dock')?.getBoundingClientRect();
+    const edge = dock?.height ? dock.top : window.innerHeight;
+    const heading = document.querySelector('.panel-header')?.getBoundingClientRect();
+    if (bottom >= edge || top <= (heading?.bottom ?? 0)) {
+      button.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }
+  }, [lastPriced]);
   const [pricingProduct, setPricingProduct] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -379,6 +391,17 @@ export const SellerCatalogTab: React.FC<{
   const draftKey = !pricingOnly && sellerSession?.storeId && currentStore.id ? `sellersho:showcase-draft:${JSON.stringify([sellerSession.storeId, currentStore.id])}` : undefined;
   const [showcaseDraft, setShowcaseDraft] = useState(() => readShowcaseDraft(draftKey));
   const pendingProductIds = applyShowcaseDraft(savedProductIds, showcaseDraft);
+  const lastPickerButton = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    const button = lastPickerButton.current;
+    lastPickerButton.current = null;
+    if (!button?.isConnected) return;
+    const bar = button.closest('.seller-catalog')?.querySelector('.merchant-savebar');
+    if (bar && button.getBoundingClientRect().bottom >= bar.getBoundingClientRect().top) {
+      button.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }
+  }, [showcaseDraft]);
+
   const [pendingNicheIds, setPendingNicheIds] = useState<string[]>(savedNicheIds);
 
   const selectedTopics = topics.resolve(pendingNicheIds);
@@ -846,21 +869,22 @@ export const SellerCatalogTab: React.FC<{
         key={product.id}
         data-last-priced={isRecent || undefined}
         aria-current={isRecent ? 'true' : undefined}
-        className={`flex flex-wrap items-center gap-3 rounded-2xl border p-3 transition-colors sm:p-4 ${isRecent ? 'border-brand-deep ring-1 ring-brand-deep' : isPending ? 'border-brand-border' : 'border-slate-200'} ${isRemoved ? 'bg-amber-50/50' : isRecent ? 'bg-emerald-50' : 'bg-white hover:border-brand-border'}`}
+        className="seller-stock-line"
+        data-removed={isRemoved || undefined}
       >
         <div className="flex min-w-0 grow basis-full items-start gap-3 sm:basis-64">
           <img
             src={product.image}
             alt=""
             loading="lazy"
-            className="product-media-surface size-12 shrink-0 rounded-xl border border-slate-100 object-contain p-1 sm:size-14"
+            className="seller-product-image"
           />
           <div className="min-w-0">
-            {isRecent && <span className="mb-1 flex items-center gap-1.5 text-xs font-bold text-brand-deep">
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-700" />
+            {isRecent && <span className="mb-1 flex items-center gap-2 text-xs font-bold text-brand-deep">
+              <Check aria-hidden="true" size={16} />
               آخرین کالای بررسی‌شده
             </span>}
-            <h4 className="mb-1 break-words text-sm font-extrabold leading-6 text-[var(--ui-ink)]">
+            <h4 className="mb-1 break-words text-base font-medium">
               {product.title}
             </h4>
             {product.isActive === false && (
@@ -877,7 +901,7 @@ export const SellerCatalogTab: React.FC<{
                 <div className="flex gap-1 text-emerald-800"><dt>سود تو</dt><dd className="font-bold">{formatPrice(displayProfit)} تومان ({displayPctText})</dd></div>
               </dl>
             )}
-            {!costMissing && isVariantProduct && <p className="mt-0.5 text-xs leading-5 text-slate-600">پیش از تخفیف{unverified ? ' · تأیید نشده' : ''}</p>}
+            {!costMissing && isVariantProduct && <p className="mt-1 text-xs leading-5 text-slate-600">پیش از تخفیف{unverified ? ' · تأیید نشده' : ''}</p>}
             {(() => {
               // P2(a)/P2(c) summary only (no controls here): the scoped
               // list omits hidden variants, the central list carries all
@@ -902,7 +926,7 @@ export const SellerCatalogTab: React.FC<{
               );
             })()}
             {(isNew || isRemoved) && (
-              <span className="mt-1 inline-block rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-800">
+              <span className="mt-1 inline-block rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-bold text-amber-800">
                 {isNew ? 'در انتظار افزودن' : 'در انتظار حذف'}
               </span>
             )}
@@ -912,6 +936,7 @@ export const SellerCatalogTab: React.FC<{
         <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 sm:w-auto sm:justify-start sm:border-0 sm:pt-0">
           <button
             type="button"
+            ref={isRecent ? recentPricingButton : undefined}
             onClick={() => setPricingProduct(product)}
             className={secondaryAction + ' scroll-mt-24'}
             title="تنظیم سود این کالا"
@@ -928,23 +953,12 @@ export const SellerCatalogTab: React.FC<{
             aria-checked={isPending}
             aria-label={`انتخاب ${product.title} برای فروشگاه`}
             onClick={() => toggleProductSelect(product.id)}
-            className="flex min-h-11 items-center gap-2 rounded-xl px-2 text-xs font-bold transition-colors hover:bg-brand-bg focus-visible:ring-2 focus-visible:ring-brand"
+            className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-xs font-bold hover:bg-brand-bg focus-visible:ring-2 focus-visible:ring-brand"
           >
             <span className={isPending ? 'text-brand-deep' : 'text-slate-600'}>
               {isPending ? 'در فهرست' : 'خارج از فهرست'}
             </span>
-            <span
-              dir="ltr"
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full px-0.5 transition-colors ${
-                isPending ? 'bg-brand-deep' : 'bg-slate-400'
-              }`}
-            >
-              <span
-                className={`inline-block h-5 w-5 rounded-full bg-white shadow motion-safe:transition-transform ${
-                  isPending ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </span>
+            <span aria-hidden="true" className="seller-check">{isPending && <Check size={16} />}</span>
           </button>}
         </div>
       </div>
@@ -955,43 +969,34 @@ export const SellerCatalogTab: React.FC<{
   const storeForWork = storeSlug ? { id: storeId, slug: storeSlug, name: currentStore.name } : undefined;
   if (storeForWork && attentionOnly) {
     return <div className="space-y-4">
-      <SupplierSectionHeading title="تنوع‌های نیازمند رسیدگی" description="وضعیت فروش و نمایش هر تنوع را بررسی کن." icon={<Layers />} />
+      <PanelTitle title="تنوع‌های نیازمند رسیدگی" help="قیمت، موجودی و وضعیت نمایش هر مدل را بررسی کن تا دلیل عرضه‌نشدنش را پیدا کنی." />
       <SellerVariantWorkspace key={storeId + '-attention'} store={storeForWork} attentionOnly
         onBack={onExitAttention} onChanged={refreshVariantRows} />
     </div>;
   }
 
   return (
-    <div className={`space-y-4 ${hasChanges ? 'pb-36 [&_button]:scroll-mb-36 [&_input]:scroll-mb-36' : 'pb-6'}`}>
+    <div className="merchant-stack seller-catalog">
       {!pricingOnly && <>
-      {storeSlug && onAddFlow && <section aria-labelledby="seller-add-flow" className="panel-surface flex flex-wrap items-center justify-between gap-3 p-4">
-        <div>
-          <h3 id="seller-add-flow" className="font-bold text-slate-900">افزودن کالای جدید</h3>
-          <p className="mt-1 text-sm leading-6 text-slate-600">موضوع، کالا و سود را در سه قدم انتخاب کن.</p>
-        </div>
-        <button type="button" disabled={saving || hasChanges} onClick={onAddFlow}
-          className="min-h-11 rounded-xl bg-brand px-4 text-sm font-bold text-white hover:bg-brand-deep disabled:opacity-50">افزودن محصول</button>
-        {hasChanges && <p className="basis-full text-sm text-slate-700">قبل از شروع، تغییرات ویترین را ذخیره یا لغو کن.</p>}
-      </section>}
-      {storeSlug && !isMockMode() && (
-        <details className="group rounded-xl border border-slate-200 bg-white">
-          <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm text-slate-700">
-            <span className="font-bold text-brand-deep">وضعیت فروش</span>
-            {counts?.published !== undefined && <span>{toPersianDigits(counts.published)} قابل خرید</span>}
-            {!!counts?.attention && <span className="text-amber-900">{toPersianDigits(counts.attention)} نیازمند رسیدگی</span>}
-            {counts?.failed && <span>دریافت ناقص</span>}
-            <ChevronDown aria-hidden="true" size={16} className="ms-auto group-open:rotate-180" />
-          </summary>
-          <SellerCatalogStatus selected={savedProductIds.length} counts={counts}
-            onAttention={onShowAttention} onRetry={() => setWalkRetry(value => value + 1)} />
-        </details>
-      )}
+      {storeSlug && onAddFlow && <PanelTitle title="ویترین فروشگاه"
+        help="کالا فقط به همین فروشگاه اضافه می‌شود. آمادهٔ فروش یعنی کالای دارای قیمت معتبر و دست‌کم یک مدل موجود. قابل خرید یعنی مشتری آن را می‌بیند و می‌تواند بخرد. نیچ همان موضوع تخصصی فروشگاه است. انتخاب موضوع‌ها برای همهٔ فروشگاه‌های حسابت مشترک است."
+        action={<PanelAction onClick={onAddFlow} secondary={hasChanges || !!pickerOpened}
+          disabled={saving} reason={hasChanges ? 'ابتدا تغییرات ویترین را ذخیره یا لغو کن.' : undefined}>
+          <Plus aria-hidden="true" size={20} />افزودن محصول
+        </PanelAction>} />}
+      {storeSlug && !isMockMode() &&
+        <SellerCatalogStatus selected={savedProductIds.length} counts={counts}
+          onAttention={onShowAttention} onRetry={refreshVariantRows} />}
+      {!profile && account.error && <PanelIssue retry={() => account.refresh()}>ظرفیت حساب دریافت نشد.</PanelIssue>}
       {profile && <div className="flex flex-wrap items-center justify-between gap-2 text-sm leading-6 text-slate-700">
         <span>ظرفیت کالاهای حساب <strong>{toPersianDigits(usedProducts)} از {profile.productLimit ? toPersianDigits(profile.productLimit) : 'نامحدود'}</strong></span>
+        {productsAtLimit && <p className="merchant-meta" role="status" id="seller-product-limit">
+          ظرفیت کالاهای حسابت تکمیل شده است. برای افزودن، ابتدا یک کالا را از ویترین بردار.
+        </p>}
         {(productsAtLimit || nichesAtLimit || profile.expired) && onSubscription &&
           <button type="button" className={secondaryAction} onClick={onSubscription}>{showPaidSellerPlans ? 'بررسی ظرفیت اشتراک' : 'بررسی ظرفیت حساب'}</button>}
       </div>}
-      {firstSave && !hasChanges && savedProductIds.length > 0 && <div ref={firstSaveNotice} role="status" tabIndex={-1} className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-border bg-brand-soft p-3 text-sm text-brand-deep">
+      {firstSave && !hasChanges && savedProductIds.length > 0 && <div ref={firstSaveNotice} role="status" tabIndex={-1} className="flex flex-wrap items-center gap-2 rounded-lg border border-brand-border bg-brand-soft p-3 text-sm text-brand-deep">
         <p className="min-w-0 grow font-bold leading-7">کالای موجود ذخیره شد. قیمت و نمایش آن را در ویترین بررسی کن.</p>
         <button type="button" className={secondaryAction} onClick={onOpenPricing}>تنظیم سود</button>
         {storefrontHref && (counts?.published ?? 0) > 0 ? <SellerStoreShare href={storefrontHref} />
@@ -1000,25 +1005,24 @@ export const SellerCatalogTab: React.FC<{
       </div>}
       {storeSlug && (
         <div ref={catalogNav} role="group" aria-label="فهرست کالاها" tabIndex={-1}
-          className="grid scroll-mt-20 grid-cols-3 gap-1 rounded-2xl border border-slate-200 bg-white p-1">
+          className="merchant-tabs">
           {[
             { label: 'کالاهای ویترین من', text: 'ویترین من', active: !pickerOpened, choose: showSaved },
             { label: 'همهٔ کالاها', text: 'همهٔ کالاها', active: pickerOpened && !pickerTopic, choose: () => browse('') },
-            { label: 'کالاهای نیچ من', text: 'نیچ من', active: !!pickerTopic, choose: () => browse('*') },
+            { label: 'کالاهای نیچ من', text: 'موضوع‌های من', active: !!pickerTopic, choose: () => browse('*') },
           ].map(({ label, text, active, choose }) => (
             <button type="button" key={label} aria-label={label} aria-pressed={active} onClick={choose}
-              className={`min-h-12 rounded-xl px-1 text-[13px] font-bold focus-visible:ring-2 focus-visible:ring-brand sm:text-sm ${active
-                ? 'bg-brand-deep text-white' : 'text-slate-700 hover:bg-brand-bg'}`}>
+              className="merchant-tab">
               {text}{choose === showSaved && <span className="ms-1 tabular-nums">({toPersianDigits(savedProductIds.length)})</span>}
             </button>
           ))}
         </div>
       )}
       {storeSlug && (
-        <section aria-labelledby="seller-add-platform-product" hidden={!pickerOpened} className="panel-surface space-y-3 p-3 sm:p-5">
+        <section aria-labelledby="seller-add-platform-product" hidden={!pickerOpened} className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 id="seller-add-platform-product" className="text-sm font-extrabold text-slate-900">
-              {pickerTopic ? 'افزودن از نیچ‌های من' : 'افزودن کالا از پلتفرم'}
+            <h3 id="seller-add-platform-product" className="text-sm font-bold text-slate-900">
+              {pickerTopic ? 'افزودن از موضوع‌های من' : 'فهرست کاتالوگ'}
             </h3>
             {pickerTopic && <button type="button" className="min-h-11 text-sm font-bold text-brand-deep underline"
               onClick={() => goTo(topicSettings.current)}>مدیریت نیچ‌ها</button>}
@@ -1038,16 +1042,16 @@ export const SellerCatalogTab: React.FC<{
             : selectedTopics.length === 1
               ? <p className="text-sm leading-6 text-slate-600">{topics.byId.get(selectedTopics[0])?.title}</p>
               : <select aria-label="فیلتر بر اساس نیچ" value={specificTopic?.id ?? '*'}
-                  className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-2 text-sm"
+                  className="min-h-11 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm"
                   onChange={event => browse(event.currentTarget.value)}>
                   <option value="*">همهٔ نیچ‌های من</option>
                   {selectedTopics.map(id => <option key={id} value={id}>{topics.byId.get(id)?.title}</option>)}
                 </select>
           )}
           <label className={searchBox}>
-            <Search aria-hidden="true" className="size-4 shrink-0 text-slate-600" strokeWidth={1.75} />
+            <Search aria-hidden="true" className="size-4 shrink-0 text-slate-600" strokeWidth={1.5} />
             <input type="search" aria-label={pickerTopic ? 'جستجو در کالاهای نیچ من' : pickerInStockOnly ? 'جستجوی کالاهای موجود پلتفرم' : 'جستجوی همه کالاهای پلتفرم'}
-              placeholder={pickerTopic ? 'جستجو در این نیچ‌ها…' : pickerInStockOnly ? 'جستجو در کالاهای موجود…' : 'جستجو در همه کالاهای پلتفرم…'}
+              placeholder={pickerTopic ? 'جست‌وجو در موضوع‌ها' : pickerInStockOnly ? 'جست‌وجو در موجودها' : 'جست‌وجو در همهٔ کالاها'}
               value={pickerQuery} onChange={event => { setPickerQuery(event.target.value); setShown(10); }} className={searchInput} />
           </label>
           <div id="seller-picker-list" hidden={!pickerOpened}>
@@ -1069,13 +1073,13 @@ export const SellerCatalogTab: React.FC<{
                     'کالایی که انتخاب کرده بودی فعلاً برای این فروشگاه قابل عرضه نیست. می‌تونی کالای دیگری انتخاب کنی.'}
                 </p>
               )}
-              <div className="grid gap-x-5 overflow-y-auto overscroll-contain lg:grid-cols-2" style={{ maxHeight: 'min(54dvh, 30rem)' }}>
+              <div className="seller-results">
               {pickerRows.map(product => {
                 const picked = pendingProductIds.includes(product.id);
                 return (
-                  <div key={product.id} data-campaign-choice={highlighted?.id === product.id ? product.id : undefined} className="flex items-center justify-between gap-2 border-b border-[var(--ui-line)] py-2.5 text-sm">
+                  <div key={product.id} data-campaign-choice={highlighted?.id === product.id ? product.id : undefined} className="flex items-center justify-between gap-2 border-b border-[var(--ui-line)] py-3 text-sm">
                     <span className="relative grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-50 text-slate-400">
-                      <Package aria-hidden="true" size={19}/>
+                      <Package aria-hidden="true" size={20}/>
                       {product.imageUrl && <img alt="" src={product.imageUrl} loading="lazy" decoding="async" width="48" height="48"
                         onError={event => { event.currentTarget.hidden = true; }}
                         className="product-media-surface absolute inset-0 size-full object-contain"/>}
@@ -1095,15 +1099,19 @@ export const SellerCatalogTab: React.FC<{
                         {product.pricing && <dl className="mt-1 flex flex-wrap gap-x-3 text-xs leading-6 text-slate-600">
                           <div><dt className="inline">قیمت پایه </dt><dd className="inline font-bold">{formatPrice(product.pricing.referenceCost)} تومان</dd></div>
                           <div><dt className="inline">فروش پیشنهادی </dt><dd className="inline font-bold">{formatPrice(product.pricing.suggestedPrice)} تومان</dd></div>
-                          <div><dt className="inline">سود نمونه </dt><dd className="inline font-bold">{formatPrice(product.pricing.estimatedMargin)} تومان</dd></div>
+                          <div><dt className="inline">سود پیشنهادی </dt><dd className="inline font-bold">{formatPrice(product.pricing.estimatedMargin)} تومان</dd></div>
                         </dl>}
                         {picked && <p className="mt-1 text-xs font-bold text-amber-800">انتخاب شد · منتظر ذخیره</p>}
                     </div>
                     <button
                       type="button"
                       aria-label={picked ? `برداشتن ${product.title} از پیش‌نویس` : `افزودن ${product.title} به فروشگاه`}
-                      onClick={() => togglePickerProduct(product, picked)}
-                      disabled={productsBusy}
+                      onClick={event => {
+                        lastPickerButton.current = event.currentTarget;
+                        togglePickerProduct(product, picked);
+                      }}
+                      aria-describedby={productsAtLimit && !picked ? 'seller-product-limit' : undefined}
+                      disabled={productsBusy || (productsAtLimit && !picked)}
                       className={secondaryAction + (picked ? ' text-amber-900' : ' text-brand-deep')}
                     >
                       {picked ? 'برداشتن' : !product.isActive || product.inStock === false ? 'افزودن برای مدیریت' : 'افزودن به فروشگاه من'}
@@ -1112,7 +1120,7 @@ export const SellerCatalogTab: React.FC<{
                 );
               })}
               </div>
-              {pickerLoading && <p role="status" className="text-sm text-slate-600">در حال جستجو…</p>}
+              {pickerLoading && <PanelLoading label="در حال جستجو…" rows={2} media />}
               {pickerError && (
                 <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-rose-800">
                   {pickerError}
@@ -1155,7 +1163,7 @@ export const SellerCatalogTab: React.FC<{
       </>}
       {scopedError && (
         <div role="alert" className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
-          <p className="font-extrabold">{scopedError === 'inactive' ? 'فهرست کالاهای فروشگاه کامل بارگذاری نشد.' : 'دریافت قیمت‌های تأمین‌کننده ناموفق بود'}</p>
+          <p className="font-bold">{scopedError === 'inactive' ? 'فهرست کالاهای فروشگاه کامل بارگذاری نشد.' : 'دریافت قیمت‌های تأمین‌کننده ناموفق بود'}</p>
           <p>{scopedError === 'inactive'
             ? 'دسترسی به کالاهای غیرفعال برقرار نشد. اگر نشستت منقضی شده است، دوباره وارد شو.'
             : scopedProducts
@@ -1171,18 +1179,18 @@ export const SellerCatalogTab: React.FC<{
           <button type="button" onClick={handleUndo} disabled={productsBusy || nicheSaving} className={secondaryAction}>
             بازگردانی
           </button>
-          <button type="button" aria-label="بستن پیام حذف کالا" onClick={() => setUndoableRemoval(null)} className="grid size-11 place-items-center rounded-xl hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">
-            <X aria-hidden="true" size={18} />
+          <button type="button" aria-label="بستن پیام حذف کالا" onClick={() => setUndoableRemoval(null)} className="grid size-11 place-items-center rounded-lg hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">
+            <X aria-hidden="true" size={20} />
           </button>
         </div>
       )}
 
       {scopedLoading ? (
-        <p role="status" className="rounded-xl border border-brand-border bg-white p-4 text-sm text-slate-700">در حال دریافت قیمت‌های تأمین‌کننده…</p>
+        <PanelLoading label="در حال دریافت قیمت‌های تأمین‌کننده…" rows={4} media />
       ) : !noTopic && (!scopedError || scopedProducts) && (!pickerOpened || savedMatches > 0) && (
         <section aria-labelledby="seller-saved-products" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 ref={savedHeading} id="seller-saved-products" tabIndex={-1} className="scroll-mt-20 text-base font-extrabold text-slate-900">
+            <h3 ref={savedHeading} id="seller-saved-products" tabIndex={-1} className="scroll-mt-20 text-base font-bold text-slate-900">
               {pricingOnly ? 'تنظیم سود کالاها' : pickerOpened ? 'قبلاً به ویترین اضافه شده' : 'کالاهای ویترین من'}
               <span className="ms-2 text-sm font-bold text-slate-600">{toPersianDigits(savedMatches)} کالا</span>
             </h3>
@@ -1191,8 +1199,8 @@ export const SellerCatalogTab: React.FC<{
           </div>
           {!pickerOpened && displayProducts.length > 0 && (
             <label className={searchBox}>
-              <Search aria-hidden="true" className="size-4 shrink-0 text-slate-600" strokeWidth={1.75} />
-              <input type="search" aria-label="جستجو در ویترین من" placeholder="جستجو در همهٔ کالاهای ویترین…"
+              <Search aria-hidden="true" className="size-4 shrink-0 text-slate-600" strokeWidth={1.5} />
+              <input type="search" aria-label="جستجو در ویترین من" placeholder="جست‌وجو در ویترین"
                 value={savedQuery} onChange={event => { setSavedQuery(event.target.value); setShown(10); }} className={searchInput} />
             </label>
           )}
@@ -1204,7 +1212,7 @@ export const SellerCatalogTab: React.FC<{
               <button type="button" className={secondaryAction} onClick={() => setWalkRetry(n => n + 1)}>دریافت دوبارهٔ ویترین</button>
             </p>
           ) : (
-            <SupplierEmptyState icon={<Package />} title="ویترینت هنوز خالی است" description={pricingOnly ? 'برای تنظیم سود، اول یک کالا به ویترین اضافه کن.' : 'کالا را انتخاب کن و «تأیید و ذخیره» را بزن.'}
+            <SupplierEmptyState icon={<Package />} title="ویترینت هنوز خالی است" description={pricingOnly ? 'برای تنظیم سود، اول یک کالا به ویترین اضافه کن.' : 'با افزودن اولین محصول، قیمت و سودش را اینجا ببین.'}
               action={!pricingOnly && <button type="button" onClick={() => browse('')} className={secondaryAction}>انتخاب کالا</button>} />
           ))}
           <section aria-label="کالاهای نیچ‌های من در ویترین" id="seller-niche-products" className="space-y-3 empty:hidden">
@@ -1233,38 +1241,17 @@ export const SellerCatalogTab: React.FC<{
       </div>
       {storeForWork && <SellerVariantWorkspace key={storeId} store={storeForWork} onChanged={refreshVariantRows} />}
 
-      {/* Live's fixed bottom confirm bar, only while the draft differs. */}
       {hasChanges && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-30 px-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
-          <div className="pointer-events-auto mx-auto max-w-[504px] space-y-2 rounded-2xl border border-amber-200 bg-white p-3 shadow-lg">
-            <div role="status" className="flex flex-wrap items-center gap-x-1.5 text-amber-900">
-              <span className="text-sm font-extrabold">
-                {productDiffCount > 0 ? `${toPersianDigits(productDiffCount)} تغییر در انتظار ذخیره` : 'تغییر در انتظار ذخیره'}
-              </span>
-            </div>
-            {draftKey && <p className="text-xs leading-5 text-slate-600">با «تأیید و ذخیره» تغییرات در ویترین ثبت می‌شود.</p>}
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleConfirm}
-                disabled={productsBusy || nicheSaving}
-                className="flex min-h-12 flex-1 items-center justify-center rounded-xl bg-brand px-3 text-sm font-extrabold text-white transition-colors hover:bg-brand-deep focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-60"
-              >
-                {saving ? 'در حال ذخیره…' : 'تأیید و ذخیره'}
-              </button>
-              <button
-                type="button"
-                onClick={handleCancel}
-                disabled={productsBusy}
-                className={secondaryAction + ' min-h-12'}
-              >
-                انصراف
-              </button>
-            </div>
+        <div className="merchant-savebar">
+          <div role="status" className="merchant-meta">
+            {productDiffCount > 0 ? `${toPersianDigits(productDiffCount)} تغییر در انتظار ذخیره` : 'تغییر در انتظار ذخیره'}
+          </div>
+          <div className="merchant-line">
+            <PanelAction onClick={handleConfirm} pending={saving} disabled={productsBusy || nicheSaving}>تأیید و ذخیره</PanelAction>
+            <button type="button" onClick={handleCancel} disabled={productsBusy} className={secondaryAction}>انصراف</button>
           </div>
         </div>
       )}
-
       </>}
       <SellerProductPricingModal
         isOpen={!!pricingProduct}

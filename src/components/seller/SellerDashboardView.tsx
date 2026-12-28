@@ -1,3 +1,4 @@
+import { RelatedSections } from '../common/MerchantUI';
 import { LiveApprovalNotice, useLiveApprovals } from '../common/LiveApprovalNotice';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ExternalLink, Plus, Store as StoreIcon } from 'lucide-react';
@@ -28,7 +29,7 @@ import { getSellerWorkCounts } from '../../services/panelWorkApi';
 import { SellerDiscountCampaignsTab } from './SellerDiscountCampaignsTab';
 import { SellerDiscountTab } from './SellerDiscountTab';
 import { SellerLinksTab } from './SellerLinksTab';
-import { readSellerWork, sellerNavigation, sellerSectionHref, type SellerWorkFilter } from './SellerNavigation';
+import { readSellerWork, sellerMobileGroups, sellerNavigation, sellerSectionHref, type SellerWorkFilter } from './SellerNavigation';
 import { SellerOrdersTab } from './SellerOrdersTab';
 import { useSellerOnboardingDraft } from '../../context/SellerOnboardingContext';
 import { SellerStep3 } from '../SellerStep3';
@@ -65,7 +66,7 @@ function StorePicker({ current, stores, onSelect }: {
       <select value={current.id} onChange={event => {
         const selected = stores.find(store => store.id === event.target.value);
         if (selected) onSelect(selected);
-      }} className="min-h-11 min-w-0 max-w-full flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-brand lg:max-w-52">
+      }} className="min-h-11 min-w-0 max-w-full flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-brand lg:max-w-52">
         {!stores.some(store => store.id === current.id) && <option value={current.id}>{current.name}</option>}
         {stores.map(store => <option value={store.id} key={store.id}>{store.name}</option>)}
       </select>
@@ -141,6 +142,14 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
   }));
   const workFilter = readSellerWork(activeTab, params.get('work'));
   const addFlow = activeTab === 'catalog' && !workFilter && params.get('flow') === 'add';
+  const nearby: Array<Array<[SellerDashboardTab, string]>> = [
+    [['orders', 'سفارش‌ها'], ['returns', 'مرجوعی‌ها'], ['reviews', 'نظرها']],
+    [['catalog', 'انتخاب کالا'], ['pricing', 'تنظیم سود']],
+    [['analytics', 'تحلیل فروش'], ['search-insight', 'جست‌وجوی مشتریان']],
+    [['discount-campaigns', 'کمپین'], ['discount-codes', 'کد تخفیف'], ['ads', 'تبلیغات']],
+    [['store-setup', 'مشخصات'], ['template', 'ظاهر'], ['links', 'معرفی فروشگاه']],
+  ];
+  const related = nearby.find(items => items.some(([tab]) => tab === activeTab));
   const activeTitle = addFlow ? 'افزودن محصول' : sectionTitle(activeTab, workFilter);
   const requestedShopId = params.get('shop');
   const ownedStores = stores.filter(store => store.ownerType === 'dropshipper' &&
@@ -378,7 +387,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
   const shopLink = storefrontHref && (
     <a href={storefrontHref} target="_blank" rel="noopener noreferrer"
       aria-label="مشاهدهٔ فروشگاه عمومی در زبانهٔ جدید"
-      className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">
+      className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">
       فروشگاه عمومی <ExternalLink aria-hidden="true" className="size-4" />
     </a>
   );
@@ -387,12 +396,14 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
 
   return (
     <>
-      <PanelWorkspace id="seller" label="فروشنده" name={unavailableShop ? 'پنل دراپ‌شیپر' : currentStore.name || 'پنل دراپ‌شیپر'}
+      <PanelWorkspace merchant id="seller" mobileGroups={sellerMobileGroups(navigation)} label="فروشنده" name={unavailableShop ? 'پنل دراپ‌شیپر' : currentStore.name || 'پنل دراپ‌شیپر'}
         title={activeTitle} current={activeTab} home="overview" groups={unavailableShop ? [] : navigation} href={sectionHref} onNavigate={navigate}
         onBackToSite={() => guardLeave(onBackToCustomerSite)} onLogout={logout} leaveGuard={guardLeave} onOpenNotifications={() => { live.dismiss(); setNotificationsOpen(true); }}
         unreadCount={unreadCount} formatCount={toPersianDigits} mainRef={mainRef} sidebarActions={shopLink}
         headerActions={storePicker} mobileContext={storePicker} backDescription={backDescription}
-        menuHeading="بیشتر"
+        menuHeading="فروشگاه و بخش‌های پنل"
+        sectionActions={!unavailableShop && !switchingShop && !addFlow && !workFilter && related &&
+          <RelatedSections sections={related} current={activeTab} href={sectionHref} navigate={navigate} />}
         bottomNav={unavailableShop ? undefined : openMore => (
           <SellerMobileNav current={activeTab} href={tab => sectionHref(tab)}
             onNavigate={tab => navigate(tab)} onOpenMore={openMore}
@@ -401,7 +412,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
         mobileActions={<div className="space-y-1">
           {shopLink}
           <button type="button" onClick={openManagement}
-            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">
+            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">
             {canCreateStore ? 'ساخت فروشگاه جدید' : 'دیدن ظرفیت حساب'}
             {canCreateStore && <Plus aria-hidden="true" className="size-4" />}
           </button>
@@ -410,10 +421,10 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
           : showStoreForm ? <SellerCreateStoreDialog maxStores={maxStores} contract={contract} onRetry={refreshContract} onCreate={createStore} onClose={() => setShowStoreForm(false)} />
           : null}>
         {unavailableShop ? <section className="panel-surface space-y-3 p-4 sm:p-5" aria-labelledby="seller-shop-unavailable">
-          <h2 id="seller-shop-unavailable" className="text-base font-extrabold text-slate-900">این فروشگاه در دسترس نیست</h2>
+          <h2 id="seller-shop-unavailable" className="text-base font-bold text-slate-900">این فروشگاه در دسترس نیست</h2>
           <p className="text-sm leading-7 text-slate-700">پیوند ممکن است قدیمی باشد یا فروشگاه به حساب دیگری تعلق داشته باشد.</p>
           <button type="button" onClick={() => navigate('overview', undefined, { replace: true })}
-            className="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white focus-visible:outline-2 focus-visible:outline-brand">
+            className="min-h-11 rounded-lg bg-brand-deep px-4 text-sm font-bold text-white focus-visible:outline-2 focus-visible:outline-brand">
             خانه فروشگاه «{currentStore.name}»
           </button>
         </section> : !switchingShop && <ErrorBoundary key={`${currentStore.id}:${activeTab}`} title={activeTitle} onReset={() => navigate('overview')}>
@@ -421,7 +432,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
           {activeTab === 'overview' && <>
             <SellerOverviewTab key={currentStore.id} onWork={setOrderFollowUp} onNavigateTab={navigate} sectionHref={sectionHref} storefrontHref={storefrontHref} />
             <details ref={storeManagement} className="group mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-1 sm:px-5">
-              <summary className="flex min-h-11 scroll-mt-24 cursor-pointer list-none items-center gap-2 rounded-xl text-sm font-bold text-slate-900 focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
+              <summary className="flex min-h-11 scroll-mt-24 cursor-pointer list-none items-center gap-2 rounded-lg text-sm font-bold text-slate-900 focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
                 <StoreIcon aria-hidden="true" className="size-4 shrink-0 text-brand-deep" />
                 <span className="flex-1">فروشگاه‌های من</span>
                 <span className="text-xs font-normal text-slate-600">{toPersianDigits(ownedStores.length)} از {toPersianDigits(maxStores)}</span>
@@ -429,7 +440,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
               </summary>
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 py-3">
                 <StorePicker current={currentStore} stores={ownedStores} onSelect={selectShop} />
-                <button type="button" onClick={openManagement} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-soft px-3 text-sm font-bold text-brand-deep hover:bg-brand-border focus-visible:outline-2 focus-visible:outline-brand">
+                <button type="button" onClick={openManagement} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand-soft px-3 text-sm font-bold text-brand-deep hover:bg-brand-border focus-visible:outline-2 focus-visible:outline-brand">
                   {canCreateStore && <Plus aria-hidden="true" className="size-4" />}
                   {canCreateStore ? 'ساخت فروشگاه جدید' : 'دیدن ظرفیت حساب'}
                 </button>
@@ -438,7 +449,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
           </>}
           {activeTab === 'goals' && <SellerGoalsTab key={currentStore.id} onWork={setOrderFollowUp} onNavigateTab={navigate} sectionHref={sectionHref} />}
           {activeTab === 'store-setup' && <SellerStoreSetupTab key={currentStore.id} refreshKey={live.refreshKey} onSubscription={() => navigate('subscription')} />}
-          {activeTab === 'catalog' && !workFilter && onboarding?.newStoreId === currentStore.id && !currentStore.activeProductIds?.length &&
+          {activeTab === 'catalog' && !addFlow && !workFilter && onboarding?.newStoreId === currentStore.id && !currentStore.activeProductIds?.length &&
             <SellerStep3 createdStore={currentStore} onDismiss={() => onboarding?.setNewStoreId(null)} />}
           {addFlow && <SellerAddProductFlow key={currentStore.id} storefrontHref={storefrontHref}
             onDirtyChange={dirty => { flowDirtyRef.current = dirty; setFlowDirty(dirty); }}
@@ -449,7 +460,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
             onShowAttention={() => navigate('catalog', 'attention')}
             onOpenPricing={() => navigate('pricing')} onAddFlow={() => navigate('catalog', undefined, { flow: 'add' })} storefrontHref={storefrontHref} />}
           {activeTab === 'pricing' && <SellerPricingTab key={currentStore.id} onOpenCatalog={() => navigate('catalog')} />}
-          {activeTab === 'orders' && <SellerOrdersTab key={currentStore.id} followUpOnly={workFilter === 'follow-up'}
+          {activeTab === 'orders' && <SellerOrdersTab key={currentStore.id} onAddProduct={() => navigate('catalog', undefined, { flow: 'add' })} followUpOnly={workFilter === 'follow-up'}
             onFollowUpChange={enabled => navigate('orders', enabled ? 'follow-up' : undefined, { replace: true, keepPosition: true })}
             onNavigateTab={navigate} storefrontHref={storefrontHref} />}
           {activeTab === 'returns' && <SellerReturnsTab key={currentStore.id} onOrder={orderNumber => doNavigate('orders', undefined, { orderNumber })} onWallet={() => navigate('wallet')} />}
@@ -458,7 +469,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
           {activeTab === 'wallet' && <SellerWalletTab onSubscription={() => navigate('subscription')} />}
           {activeTab === 'referral' && <SellerReferralTab />}
           {activeTab === 'subscription' && <SellerSubscriptionTab onManageStores={showStores} />}
-          {activeTab === 'ads' && <SellerAdsWidgetTab key={currentStore.id} />}
+          {activeTab === 'ads' && <SellerAdsWidgetTab key={currentStore.id} onOpenCatalog={() => navigate('catalog')} />}
           {activeTab === 'support' && <SellerSupportTab storeId={currentStore.id} />}
           {activeTab === 'template' && <SellerTemplateTab key={currentStore.id} />}
           {activeTab === 'analytics' && <SellerAnalyticsTab onCatalog={() => navigate("catalog")} />}
@@ -468,18 +479,18 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
         </ErrorBoundary>}
       </PanelWorkspace>
       {pendingLeave && (
-        <SupplierDialog titleId="seller-flow-leave-title" onDismiss={() => setPendingLeave(null)}>
-          <div className="space-y-3 p-4 text-sm leading-7">
-            <SupplierDialogHeading id="seller-flow-leave-title" title="تغییرات ذخیره نشده‌اند"
+        <SupplierDialog titleId="seller-flow-leave-title" descriptionId="seller-flow-leave-note" onDismiss={() => setPendingLeave(null)}>
+          <div className="seller-leave">
+            <SupplierDialogHeading id="seller-flow-leave-title" title="خروج بدون ذخیره؟"
               onClose={() => setPendingLeave(null)} />
-            <p>در فلو افزودن محصول تغییرهایی داده‌ای که هنوز ذخیره نشده‌اند. اگر بروی، دور انداخته می‌شوند.</p>
+            <p id="seller-flow-leave-note">با خروج، انتخاب کالاها و تغییرات سود از دست می‌رود.</p>
             <div className="flex flex-wrap gap-2">
               <button type="button" autoFocus onClick={() => setPendingLeave(null)}
-                className="inline-flex min-h-11 items-center rounded-xl bg-brand px-4 font-bold text-white hover:bg-brand-deep focus-visible:outline-2 focus-visible:outline-brand">
-                می‌مانم و ذخیره می‌کنم
+                className="inline-flex min-h-11 items-center rounded-lg bg-brand px-4 font-bold text-white hover:bg-brand-deep focus-visible:outline-2 focus-visible:outline-brand">
+                بازگشت به ویرایش
               </button>
               <button type="button" onClick={confirmLeave}
-                className="inline-flex min-h-11 items-center rounded-xl border border-rose-200 bg-white px-4 font-bold text-rose-800 focus-visible:outline-2 focus-visible:outline-brand">
+                className="inline-flex min-h-11 items-center rounded-lg border border-brand-border bg-white px-4 font-bold text-rose-800 focus-visible:outline-2 focus-visible:outline-brand">
                 دور بینداز و برو
               </button>
             </div>
@@ -488,7 +499,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
       )}
       {live.notice && !notificationsOpen && <LiveApprovalNotice item={live.notice} dismiss={live.dismiss}
         open={() => { live.dismiss(); setNotificationsOpen(true); }} />}
-      <RoleNotificationDrawer refreshKey={live.refreshKey} isOpen={notificationsOpen} onClose={() => setNotificationsOpen(false)} title="اعلان‌های فروشگاه"
+      <RoleNotificationDrawer merchant refreshKey={live.refreshKey} isOpen={notificationsOpen} onClose={() => setNotificationsOpen(false)} title="اعلان‌های فروشگاه"
         emptyTitle="اعلان جدیدی نیست." emptyHint="سفارش تازه، تسویه و تغییرهای مالی فروشگاه اینجا نمایش داده می‌شوند."
         accent="brand" api={sellerNotificationsApi} onUnreadCountChange={setUnreadCount} panelDialogId="seller-notifications-title" />
     </>

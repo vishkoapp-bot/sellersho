@@ -1,3 +1,4 @@
+import { PanelAction, PanelEmpty, PanelLoading, PanelTitle } from '../common/MerchantUI';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Ban, Check, ChevronLeft, ChevronRight, EyeOff, Flag, MessageSquareText, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react';
 import { ApiError } from '../../services/apiClient';
@@ -35,7 +36,8 @@ const actionDetails: Record<Action, { title: string; detail: string; submit: str
 const button = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50';
 const positiveButton = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 text-xs font-bold text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-emerald-800 disabled:opacity-50';
 
-function DecisionDialog({ selection, onClose, onConfirm, busy, error }: {
+function DecisionDialog({ selection, onClose, onConfirm, busy, error, admin }: {
+  admin: boolean;
   selection: Selection; busy: boolean; error: string; onClose: () => void; onConfirm: (reason: string) => void;
 }) {
   const titleId = useId();
@@ -66,9 +68,12 @@ function DecisionDialog({ selection, onClose, onConfirm, busy, error }: {
         </label>
         {(validation || error) && <p role="alert" className="leading-7 text-rose-800">{validation || error}</p>}
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={busy} className={'min-h-11 rounded-xl px-4 font-bold text-white disabled:opacity-50 ' + (destructive ? 'bg-rose-700' : 'bg-slate-900')}>
+          {admin ? <button type="submit" disabled={busy} className={'min-h-11 rounded-xl px-4 font-bold text-white disabled:opacity-50 ' + (destructive ? 'bg-rose-700' : 'bg-slate-900')}>
             {busy ? 'در حال ثبت…' : submit}
-          </button>
+          </button> : <PanelAction type="submit" pending={busy}
+            reason={required && Array.from(reason.trim()).length < 4 ? 'دلیل را در ۴ تا ۴۰۰ نویسه بنویس.' : undefined}>
+            {submit}
+          </PanelAction>}
           <button type="button" className={button} disabled={busy} onClick={onClose}>انصراف</button>
         </div>
       </form>
@@ -212,15 +217,20 @@ function ModerationPanel({ role, storeId, onPending }: ModerationProps) {
 
   return (
     <section dir="rtl" aria-label="نظرات مشتریان" className="min-w-0 space-y-4 text-start">
-      <SupplierSectionHeading title="نظرات مشتریان" icon={<MessageSquareText />}
+      {!admin ? <PanelTitle title="بررسی نظرها"
+        help="فقط خریدارانی که تحویل سفارش را تأیید کرده‌اند می‌توانند نظر بدهند. نظر تأییدشده در همین فروشگاه و صفحهٔ همان کالا منتشر می‌شود. برای رد نظر، دلیل را بنویس."
+        action={<button type="button" className="merchant-link" disabled={busy}
+          aria-busy={!queue && !loadError} onClick={() => { setNotice(''); reload(); }}>
+          <RefreshCw size={16} aria-hidden="true" />به‌روزرسانی</button>} />
+        : <SupplierSectionHeading title="نظرات مشتریان" icon={<MessageSquareText />}
         description={admin ? 'نظرهای فروشگاه‌ها را مرور کنید و به گزارش‌های مشتریان رسیدگی کنید.'
           : 'نظر خریداران فروشگاهت را بررسی و منتشر کن.'}
         help={admin ? 'تأیید فروشنده برای انتشار نظر کافی است؛ گزارش‌های مشتریان را هم از همین صف رسیدگی می‌کنید.'
           : 'فقط خریدارانی که تحویل سفارش را تأیید کرده‌اند می‌توانند نظر بدهند. با تأیید تو، نظر در فروشگاه و صفحهٔ همان کالا منتشر می‌شود. نظر نامناسب را می‌توانی رد یا پنهان کنی.'}
         action={<button type="button" className={button} disabled={busy} onClick={() => { setNotice(''); reload(); }}>
           <RefreshCw className="size-4" aria-hidden="true" /> به‌روزرسانی
-        </button>} />
-      <div role="group" aria-label="فیلتر نظرات" className="flex flex-wrap gap-2">
+        </button>} />}
+      <div role="group" aria-label="فیلتر نظرات" className={admin ? 'flex flex-wrap gap-2' : 'merchant-tabs'}>
         {(admin ? adminFilters : sellerFilters).map(status => (
           <button key={status} type="button" disabled={busy} aria-pressed={status === filter} onClick={() => changePage(0, status)}
             className={'min-h-11 rounded-full border px-3.5 text-xs font-bold focus-visible:outline-2 focus-visible:outline-brand ' +
@@ -237,7 +247,15 @@ function ModerationPanel({ role, storeId, onPending }: ModerationProps) {
           <button type="button" className={button} onClick={reload}>تلاش مجدد</button>
         </div>
       ) : !queue ? (
-        <p role="status" className="py-6 text-sm text-slate-700">در حال دریافت نظرات…</p>
+        admin ? <p role="status" className="py-6 text-sm text-slate-700">در حال دریافت نظرات…</p>
+          : <PanelLoading label="در حال دریافت نظرات…" rows={3} />
+      ) : !admin && !queue.reviews.length ? (
+        <PanelEmpty icon={<MessageSquareText size={24} aria-hidden="true" />}
+          title={filter === 'pending' ? 'نظری در انتظار بررسی نیست.' : 'نظری ثبت نشده است.'}
+          detail="پس از تأیید تحویل، مشتری می‌تواند برای کالای خریداری‌شده نظر بنویسد."
+          action={<PanelAction secondary onClick={() => filter === 'all' ? reload() : changePage(0, 'all')}>
+            {filter === 'all' ? 'بررسی دوباره' : 'همهٔ نظرها'}
+          </PanelAction>} />
       ) : queue.reviews.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white px-4 py-10 text-center text-sm text-slate-700">
           <MessageSquareText aria-hidden="true" className="mx-auto mb-3 size-7 text-slate-400" />
@@ -265,7 +283,7 @@ function ModerationPanel({ role, storeId, onPending }: ModerationProps) {
           </nav>}
         </>
       )}
-      {selection && <DecisionDialog selection={selection} busy={busy} error={actionError}
+      {selection && <DecisionDialog admin={admin} selection={selection} busy={busy} error={actionError}
         onClose={() => { setSelection(undefined); setActionError(''); }}
         onConfirm={reason => void submit(selection, reason)} />}
     </section>

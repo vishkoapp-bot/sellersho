@@ -8,16 +8,15 @@ import { isValidIranianSheba } from '../../utils/validators';
 import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
 import { AccountStatement } from '../common/AccountStatement';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
-import { SupplierResourceState } from '../supplier/SupplierResourceState';
+import { fa, inputDigits, Metric, PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle } from '../common/MerchantUI';
 import { HelpExplainer } from '../common/HelpExplainer';
-import { Wallet, ArrowDownToLine, CheckCircle2, Eye, ShieldCheck, Crown, Info } from 'lucide-react';
+import { ArrowDownToLine, CheckCircle2, Eye, ShieldCheck, Crown, Info } from 'lucide-react';
 
-const panelClass = 'min-w-0 space-y-3 rounded-2xl border border-[var(--ui-line)] bg-white p-4 shadow-sm sm:p-5';
-const summaryClass = 'min-h-11 cursor-pointer rounded-xl py-2.5 text-sm font-bold focus-visible:ring-2';
-const fieldClass = 'min-h-11 w-full rounded-xl border border-[var(--ui-line)] bg-[var(--ui-canvas)] px-3 text-sm focus:bg-white focus-visible:ring-2 focus-visible:ring-brand';
-const retryClass = 'mt-2 min-h-11 rounded-xl bg-white px-3 text-sm font-bold text-rose-800 focus-visible:ring-2 focus-visible:ring-brand';
-const walletStatusClass = 'flex min-h-11 w-full flex-wrap items-center justify-between gap-x-3 rounded-xl px-2 text-start hover:bg-white focus-visible:ring-2 focus-visible:ring-brand';
+const panelClass = 'merchant-sheet space-y-3';
+const summaryClass = 'min-h-11 cursor-pointer py-2 text-base font-bold';
+const fieldClass = 'min-h-11 w-full rounded-lg border border-brand-border bg-white px-3 text-base';
+const retryClass = 'merchant-link';
+const walletStatusClass = 'merchant-links seller-ledger';
 
 type WalletRead<T> = { status: 'loading' | 'failed' } | { status: 'ready'; data: T };
 
@@ -246,37 +245,43 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
   const displayedPayouts = breakdownType === 'transferred' ? transferredPayouts : pendingPayouts;
 
   return (
-    <div className="space-y-4 pb-6 sm:space-y-5">
-      <SupplierSectionHeading title="کیف پول" description="موجودی آمادهٔ برداشت، وضعیت واریزها و گردش حساب فروشگاهت را ببین." icon={<Wallet />} help="موجودی قابل برداشت سود آزادشدهٔ توست. سود در راه بعد از پایان مهلت مرجوعی هر سفارش آزاد می‌شود. درخواست برداشت را از همین بخش ثبت می‌کنی." />
-
-      <div className="grid items-start gap-4 xl:grid-cols-2">
-        <section className="min-w-0 rounded-2xl border border-brand-border bg-brand-bg p-5 text-slate-900 shadow-sm sm:p-6">
-          <h3 className="flex items-center text-sm font-bold text-brand-deep">
-            {balanceLoaded && availableBalance < 0 ? 'موجودی کیف پولت منفی است' : 'پولی که همین حالا می‌توانی برداشت کنی'}
+    <div className="merchant-stack seller-wallet">
+      <PanelTitle title="درآمد این فروشگاه"
+        help="ماندهٔ حساب، مبلغ ثبت‌شده در کیف پول است. قابل برداشت مبلغی است که اکنون می‌توانی درخواست کنی. سود هر سفارش پس از پایان مهلت مرجوعی آزاد می‌شود. برای بررسی ریز مبالغ روی عنوان آن‌ها بزن." />
+      <div className="seller-wallet-main">
+        <section className="merchant-sheet seller-funds">
+          <div className="merchant-line">
+            <h3>{balanceLoaded && availableBalance < 0 ? 'موجودی کیف پولت منفی است' : 'پولی که همین حالا می‌توانی برداشت کنی'}</h3>
             {balanceLoaded && availableBalance < 0 && (
-              <HelpExplainer title="موجودی منفی یعنی چه؟" text="موجودی منفی یعنی هزینهٔ مرجوعی یا کارمزد از سود آزادشده‌ات بیشتر شده و به پلتفرم بدهکار هستی. تا وقتی موجودی مثبت نشود درخواست برداشت ثبت نمی‌شود؛ سود فروش‌های بعدی اول همین بدهی را کم می‌کند." />
+              <HelpExplainer title="موجودی منفی یعنی چه؟" text="هزینهٔ مرجوعی یا کارمزد از سود آزادشده‌ات بیشتر شده است. سود فروش‌های بعدی ابتدا این بدهی را کم می‌کند." />
             )}
-          </h3>
-          {balanceLoaded ? (
-            <strong className="mt-2 block break-words text-3xl font-black tabular-nums sm:text-4xl"><bdi dir="ltr">{formatPrice(availableBalance)}</bdi> <span className="text-base font-bold text-slate-600">تومان</span></strong>
-          ) : <p className="mt-2 text-sm text-slate-600">{balanceLoadFailed ? 'دریافت موجودی انجام نشد.' : 'در حال دریافت موجودی…'}</p>}
-          <p className="mt-2 text-xs leading-6 text-slate-600">سود پس از بررسی وضعیت سفارش و پایان مهلت مرجوعی همان سفارش آزاد می‌شود.</p>
-          {balanceLoaded && availableBalance < 0 && <p role="status" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm leading-7 text-amber-800">
-            فعلاً برداشت ممکن نیست؛ سود فروش‌های بعدی اول همین بدهی را کم می‌کند.
-          </p>}
-
-          <div className="mt-3 divide-y divide-brand-border border-t border-brand-border text-sm">
+          </div>
+          {balanceLoaded ? <strong className="seller-withdrawable"><bdi dir="ltr">{fa(availableBalance)}</bdi> <span>تومان</span></strong>
+            : balanceLoadFailed ? <PanelIssue retry={balance.reload} label="دریافت دوبارهٔ موجودی">دریافت موجودی انجام نشد.</PanelIssue>
+              : <span className="merchant-placeholder" role="status" aria-label="در حال دریافت موجودی…" />}
+          {balanceLoaded && availableBalance < 0 && <p role="status" className="merchant-meta">فعلاً برداشت ممکن نیست.</p>}
+          {!mockMode && !balanceLoadFailed && <dl className="seller-account">
+            <Metric label="ماندهٔ حساب" value={balanceLoaded ? serverBalance?.balance ?? null : undefined} />
+          </dl>}
+          {balanceLoaded && !mockMode && !Number.isSafeInteger(serverBalance?.balance) &&
+            <button type="button" className="merchant-link" onClick={balance.reload}>دریافت دوبارهٔ مانده</button>}
+          <div>
             <button type="button" aria-haspopup="dialog" onClick={() => setBreakdownType('pending')} className={walletStatusClass}>
-              <span className="flex items-center gap-2 text-slate-600"><Eye aria-hidden="true" className="size-4 shrink-0" />در انتظار آزادسازی{!walletBreakdown && ' (برآورد محلی)'}</span>
-              {(walletBreakdown || mockMode || serverOrders.status === 'ready') && <strong className="tabular-nums">{formatPrice(pendingBalance)} تومان</strong>}
+              <span className="flex items-center gap-2 text-slate-600"><Eye aria-hidden="true" className="size-4 shrink-0" />در انتظار آزادسازی{!walletBreakdown && (mockMode || serverOrders.status === 'ready') && ' (برآورد محلی)'}</span>
+              {(walletBreakdown || mockMode || serverOrders.status === 'ready') ?
+                <strong>{formatPrice(pendingBalance)} تومان</strong>
+                : serverOrders.status === 'loading' ? <span className="merchant-placeholder" /> : <span>نامشخص</span>}
+              <small>پس از پایان مهلت مرجوعی همان سفارش</small>
             </button>
             <button type="button" aria-haspopup="dialog" onClick={() => setBreakdownType('reserved')} className={walletStatusClass}>
               <span className="flex items-center gap-2 text-slate-600"><Eye aria-hidden="true" className="size-4 shrink-0" />درخواست‌شده برای واریز</span>
-              {reservedBalance !== null && <strong className="tabular-nums">{formatPrice(reservedBalance)} تومان</strong>}
+              {reservedBalance !== null ? <strong className="tabular-nums">{formatPrice(reservedBalance)} تومان</strong>
+                : balance.status === 'loading' ? <span className="merchant-placeholder" /> : <span>نامشخص</span>}
             </button>
             {!mockMode && <button type="button" aria-haspopup="dialog" onClick={() => setBreakdownType('transferred')} className={walletStatusClass}>
               <span className="flex items-center gap-2 text-slate-600"><Eye aria-hidden="true" className="size-4 shrink-0" />واریزشده‌های اخیر</span>
-              {payoutHistory.status === 'ready' && <strong className="tabular-nums">{formatPrice(transferredPayouts.reduce((sum, payout) => sum + payout.amount, 0))} تومان</strong>}
+              {payoutHistory.status === 'ready' ? <strong className="tabular-nums">{formatPrice(transferredPayouts.reduce((sum, payout) => sum + payout.amount, 0))} تومان</strong>
+                : payoutHistory.status === 'loading' ? <span className="merchant-placeholder" /> : <span>نامشخص</span>}
             </button>}
           </div>
 
@@ -298,20 +303,18 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
         </section>
 
         <section className={panelClass}>
-          <h3 className="flex items-center gap-2 text-base font-extrabold text-[var(--ui-ink)]"><ArrowDownToLine aria-hidden="true" className="size-4 text-brand-deep" strokeWidth={1.5} /> برداشت پول به حساب بانکی‌ات</h3>
-          {breakdownFailed && <div role="status" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
+          <h3 className="merchant-line"><ArrowDownToLine aria-hidden="true" size={20} /> برداشت پول به حساب بانکی‌ات</h3>
+          {breakdownFailed && <div role="status" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">
             <p>دریافت تنظیمات برداشت انجام نشد.</p>
             <button type="button" onClick={breakdown.reload} className={retryClass}>دریافت دوبارهٔ تنظیمات</button>
           </div>}
           {(!balanceLoaded || !breakdownLoaded) && !balanceLoadFailed && !breakdownFailed && (
-            <p role="status" className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">در حال دریافت موجودی…</p>
+            <PanelLoading label="در حال دریافت موجودی…" rows={2} />
           )}
-          {balanceLoadFailed && <div role="status" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
-            <p>برای بررسی امکان برداشت، موجودی کیف پول لازم است.</p>
-            <button type="button" onClick={balance.reload} className={retryClass}>دریافت دوبارهٔ موجودی</button>
-          </div>}
+          {balanceLoadFailed && !breakdownFailed &&
+            <p className="merchant-meta">برای بررسی امکان برداشت، دریافت موجودی را دوباره امتحان کن.</p>}
           {balanceLoaded && breakdownLoaded && availableBalance < minimum && !withdrawalUnconfirmed && (
-            <p className="rounded-xl bg-slate-50 p-3 text-sm leading-7 text-slate-700">
+            <p className="rounded-lg bg-slate-50 p-3 text-sm leading-7 text-slate-700">
               {availableBalance < 0
                 ? <>موجودی کیف پولت منفی است (<bdi dir="ltr">{formatPrice(availableBalance)}</bdi> تومان) و برداشت فعلاً ممکن نیست.</>
                 : <>موجودی قابل برداشتت <bdi dir="ltr">{formatPrice(availableBalance)}</bdi> تومان است. {minimumKnown
@@ -320,7 +323,7 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
             </p>
           )}
 
-          {submitted && <p role="status" className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">
+          {submitted && <p role="status" className="flex items-center gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
             <CheckCircle2 aria-hidden="true" className="size-4" strokeWidth={1.5} /> درخواست برداشت ثبت شد و در انتظار بررسی است.
           </p>}
 
@@ -333,18 +336,18 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
                   type="text"
                   name="shaba"
                   value={shabaNumber}
-                  onChange={(e) => { setShabaNumber(e.target.value); setWithdrawalError(''); }}
+                  onChange={(e) => { setShabaNumber(inputDigits(e.target.value)); setWithdrawalError(''); }}
                   placeholder="IRxxxxxxxxxxxxxxxxxxxxxxxx"
                   aria-describedby={shabaId + '-help'}
-                  className={fieldClass + ' font-mono tracking-wider'}
+                  className={fieldClass}
                   dir="ltr"
                   readOnly={submitting !== null || withdrawalUnconfirmed}
                   required
                 />
-                <p id={shabaId + '-help'} className="text-xs leading-6 text-slate-600"><bdi dir="ltr">IR</bdi> و ۲۴ رقم شبا را وارد کن. اعتبارسنجی شبا، ساختار و رقم کنترلی شماره را بررسی می‌کند.</p>
+                <p id={shabaId + '-help'} className="text-xs leading-6 text-slate-600"><bdi dir="ltr">IR</bdi> و ۲۴ رقم شبا را وارد کن.</p>
                 <div className="flex flex-wrap items-start justify-between gap-x-3 text-xs leading-6 text-slate-600">
                   {currentStore.ownerName ? <span>به نام مالک فروشگاه ({currentStore.ownerName})</span> : <span>نام مالک فروشگاه ثبت نشده است</span>}
-                  <span className="flex items-center gap-1 font-bold text-emerald-700"><ShieldCheck aria-hidden="true" className="size-3.5" strokeWidth={1.5} /> درستی شبا را بررسی می‌کنیم</span>
+                  <span className="flex items-center gap-1 font-bold text-emerald-700"><ShieldCheck aria-hidden="true" className="size-4" strokeWidth={1.5} /> درستی شبا را بررسی می‌کنیم</span>
                 </div>
               </div>
 
@@ -370,7 +373,7 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
                     : 'حداقل مبلغ برداشت زودهنگام: ' + formatPrice(minimum) + ' تومان (' + (earlyWithdrawalFeePct != null ? 'کارمزد ' + toPersianDigits(earlyWithdrawalFeePct) + '٪' : 'کارمزد طبق تنظیمات مدیر') + ')'}
                 </p>
                 {!withdrawalUnconfirmed && (
-                  <button type="button" disabled={submitting !== null} onClick={() => { setWithdrawAmount(String(availableBalance)); setWithdrawalError(''); }} className="min-h-11 rounded-xl bg-brand-soft px-3 text-sm font-bold text-brand-deep hover:bg-brand-border focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
+                  <button type="button" disabled={submitting !== null} onClick={() => { setWithdrawAmount(String(availableBalance)); setWithdrawalError(''); }} className="min-h-11 rounded-lg bg-brand-soft px-3 text-sm font-bold text-brand-deep hover:bg-brand-border focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
                     برداشت همه موجودی ({formatPrice(availableBalance)} تومان)
                   </button>
                 )}
@@ -382,15 +385,15 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
                 )}
               </div>
 
-              {withdrawalError && <div role="alert" className="rounded-xl bg-rose-50 p-3 text-sm leading-6 text-rose-800">
+              {withdrawalError && <div role="alert" className="rounded-lg bg-rose-50 p-3 text-sm leading-6 text-rose-800">
                 <p>{withdrawalError}</p>
                 {withdrawalUnconfirmed && <p>سوابق برداشت را بررسی کن یا همین مبلغ و شبا را برای دریافت نتیجه دوباره بفرست.</p>}
               </div>}
-              <button type={withdrawalUnconfirmed ? 'button' : 'submit'} disabled={submitting !== null}
+              <PanelAction type={withdrawalUnconfirmed ? 'button' : 'submit'} pending={submitting === 'withdrawal'}
                 onClick={withdrawalUnconfirmed ? () => void submitLiveWithdrawal(draftAmount) : undefined}
-                className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white hover:bg-[var(--ui-accent-dark)] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50">
-                {submitting === 'withdrawal' ? 'در حال ثبت درخواست…' : withdrawalUnconfirmed ? 'پیگیری همین درخواست' : 'ثبت درخواست برداشت'}
-              </button>
+                className="w-full">
+                {withdrawalUnconfirmed ? 'پیگیری همین درخواست' : 'ثبت درخواست برداشت'}
+              </PanelAction>
             </form>
           )}
         </section>
@@ -401,15 +404,18 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
           <SupplierDialogHeading id={breakdownTitleId} title={breakdownTitle} onClose={closeBreakdown} />
           {breakdownType === 'pending' ? (
             !mockMode && serverOrders.status !== 'ready' ? (
-              <SupplierResourceState loading={serverOrders.status === 'loading'} error="دریافت وضعیت سفارش‌ها انجام نشد." retry={serverOrders.reload} />
+              serverOrders.status === 'loading' ? <PanelLoading label="در حال دریافت وضعیت سفارش‌ها" /> :
+                <PanelIssue retry={serverOrders.reload}>دریافت وضعیت سفارش‌ها انجام نشد.</PanelIssue>
             ) : pendingOrders.length === 0 ? (
-              <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">در فهرست سفارش‌های اخیر، موردی در انتظار آزاد شدن سود دیده نشد.</p>
+              <PanelEmpty title="در سفارش‌های اخیر، سودی در انتظار آزادسازی پیدا نشد"
+                detail="سفارش‌های پرداخت‌شدهٔ اخیر تا پیش از آزاد شدن سودشان اینجا می‌آیند."
+                action={<PanelAction onClick={closeBreakdown}>بازگشت به کیف پول</PanelAction>} />
             ) : (
               <ul className="space-y-2">
                 {pendingOrders.map(order => {
                   const release = releaseText(order as typeof order & { returnWindowDaysLeft?: unknown });
                   return (
-                    <li key={order.id} className="space-y-1 rounded-xl bg-[var(--ui-tint)] p-3">
+                    <li key={order.id} className="space-y-1 rounded-lg bg-[var(--ui-tint)] p-3">
                       <div className="flex flex-wrap justify-between gap-x-3 text-sm font-bold text-slate-800">
                         <span>سفارش <bdi dir="ltr" className="break-all">{order.orderNumber}</bdi></span>
                         <span className="text-emerald-700">{formatPrice(order.dropshipperProfit || 0)} تومان</span>
@@ -424,15 +430,18 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
               </ul>
             )
           ) : !mockMode && payoutHistory.status !== 'ready' ? (
-            <SupplierResourceState loading={payoutHistory.status === 'loading'} error="دریافت وضعیت واریزها انجام نشد." retry={payoutHistory.reload} />
+            payoutHistory.status === 'loading' ? <PanelLoading label="در حال دریافت وضعیت واریزها" /> :
+              <PanelIssue retry={payoutHistory.reload}>دریافت وضعیت واریزها انجام نشد.</PanelIssue>
           ) : displayedPayouts.length === 0 ? (
-            <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">در فهرست واریزهای اخیر، موردی با این وضعیت دیده نشد.</p>
+            <PanelEmpty title="در فهرست واریزهای اخیر، موردی با این وضعیت دیده نشد."
+              detail={breakdownType === 'reserved' ? 'درخواست‌های برداشت تا زمان واریز یا رد شدن اینجا می‌آیند.' : 'پس از تأیید واریز به حساب بانکی، مبلغ و تاریخ درخواست را اینجا می‌بینی.'}
+              action={<PanelAction onClick={closeBreakdown}>بازگشت به کیف پول</PanelAction>} />
           ) : (
             <ul className="space-y-2">
               {displayedPayouts.map(payout => {
                 const date = payout.requestDate || settlementDate(payout.createdAt);
                 return (
-                  <li key={payout.id} className="space-y-1 rounded-xl bg-[var(--ui-tint)] p-3">
+                  <li key={payout.id} className="space-y-1 rounded-lg bg-[var(--ui-tint)] p-3">
                     <div className="flex flex-wrap justify-between gap-x-3 text-sm font-bold text-slate-800">
                       <span>درخواست واریز</span>
                       <span className="text-brand-deep">{formatPrice(payout.amount)} تومان</span>
@@ -451,9 +460,13 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
 
       {!mockMode && (
         <section className={panelClass} aria-labelledby="seller-early-withdrawals">
-          <h3 id="seller-early-withdrawals" className="text-base font-extrabold text-[var(--ui-ink)]">برداشت‌های زودهنگام</h3>
-          {earlyHistory.status === 'ready' && earlyWithdrawals.length === 0 && <p className="text-sm text-slate-600">هنوز برداشت زودهنگامی ثبت نشده است.</p>}
-          {earlyHistory.status !== 'ready' && <SupplierResourceState loading={earlyHistory.status === 'loading'} error="دریافت سوابق برداشت زودهنگام انجام نشد." retry={earlyHistory.reload} />}
+          <h3 id="seller-early-withdrawals" className="text-base">برداشت‌های زودهنگام</h3>
+          {earlyHistory.status === 'ready' && earlyWithdrawals.length === 0 && <>
+            <p className="merchant-meta" role="status">هنوز برداشت زودهنگامی ثبت نشده است. پس از ثبت درخواست، نتیجه را اینجا می‌بینی.</p>
+            <button type="button" className="merchant-link" onClick={earlyHistory.reload}>بررسی دوبارهٔ سوابق</button>
+          </>}
+          {earlyHistory.status === 'loading' && <PanelLoading label="دریافت سوابق برداشت" rows={2} />}
+          {earlyHistory.status === 'failed' && <PanelIssue retry={earlyHistory.reload}>دریافت سوابق برداشت زودهنگام انجام نشد.</PanelIssue>}
           {earlyWithdrawals.length > 0 && <ul className="divide-y divide-slate-100">
             {earlyWithdrawals.map(withdrawal => {
               const payout = payoutHistory.data?.find(item => item.id === withdrawal.payoutRequestId);
@@ -464,7 +477,7 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
                 <li key={withdrawal.id} className="space-y-1 py-3 text-sm first:pt-0 last:pb-0">
                   <div className="flex flex-wrap items-center justify-between gap-x-3">
                     <span className="text-slate-600">{formatPrice(withdrawal.grossAmount)} تومان (کارمزد {formatPrice(withdrawal.feeAmount)}، خالص {formatPrice(withdrawal.netAmount)})</span>
-                    <span className="rounded-xl bg-brand-soft px-2 py-1 text-xs font-bold text-brand-deep">{status}</span>
+                    <span className="rounded-lg bg-brand-soft px-2 py-1 text-xs font-bold text-brand-deep">{status}</span>
                   </div>
                   {date && <time dateTime={withdrawal.createdAt} className="text-xs text-slate-600">{date}</time>}
                   {withdrawal.status === 'rejected' && withdrawal.rejectionReason && <p className="text-xs text-rose-800">{withdrawal.rejectionReason}</p>}
@@ -483,20 +496,20 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
         <details className={panelClass}>
           <summary className={summaryClass + ' text-[var(--ui-ink)] focus-visible:ring-brand'}>تفکیک موجودی کیف پول</summary>
           <dl className="grid grid-cols-2 gap-2 text-sm">
-            <div className="rounded-xl bg-slate-50 p-3"><dt className="text-slate-600">سود سفارش‌های در راه</dt><dd className="font-bold text-slate-800">{formatPrice(walletBreakdown.pendingProfit)} تومان</dd></div>
-            <div className="rounded-xl bg-slate-50 p-3"><dt className="text-slate-600">سود آزادشده</dt><dd className="font-bold text-slate-800">{formatPrice(walletBreakdown.releasedProfit)} تومان</dd></div>
-            <div className="rounded-xl bg-slate-50 p-3"><dt className="text-slate-600">برداشت‌های زودهنگام در انتظار</dt><dd className="font-bold text-slate-800">{formatPrice(walletBreakdown.pendingEarlyGross)} تومان</dd></div>
+            <div className="rounded-lg bg-slate-50 p-3"><dt className="text-slate-600">سود سفارش‌های در راه</dt><dd className="font-bold text-slate-800">{formatPrice(walletBreakdown.pendingProfit)} تومان</dd></div>
+            <div className="rounded-lg bg-slate-50 p-3"><dt className="text-slate-600">سود آزادشده</dt><dd className="font-bold text-slate-800">{formatPrice(walletBreakdown.releasedProfit)} تومان</dd></div>
+            <div className="rounded-lg bg-slate-50 p-3"><dt className="text-slate-600">برداشت‌های زودهنگام در انتظار</dt><dd className="font-bold text-slate-800">{formatPrice(walletBreakdown.pendingEarlyGross)} تومان</dd></div>
             {walletBreakdown.settlementSettings?.settlementDay != null && (
-              <div className="rounded-xl bg-slate-50 p-3"><dt className="text-slate-600">روز تسویه ماهانه</dt><dd className="font-bold text-slate-800">{toPersianDigits(walletBreakdown.settlementSettings.settlementDay)}م هر ماه</dd></div>
+              <div className="rounded-lg bg-slate-50 p-3"><dt className="text-slate-600">روز تسویه ماهانه</dt><dd className="font-bold text-slate-800">{toPersianDigits(walletBreakdown.settlementSettings.settlementDay)}م هر ماه</dd></div>
             )}
           </dl>
         </details>
       )}
 
       {showPaidSellerPlans && onSubscription && <section className={panelClass}>
-        <h3 className="flex items-center gap-2 font-bold text-brand-deep"><Crown size={18} aria-hidden="true" />اشتراک حساب</h3>
+        <h3 className="flex items-center gap-2 font-bold text-brand-deep"><Crown size={20} aria-hidden="true" />اشتراک حساب</h3>
         <p className="text-sm leading-7 text-slate-600">طرح، مدت و مبلغ تمدید را پیش از برداشت از کیف پول همین فروشگاه بررسی کن.</p>
-        <button type="button" className="min-h-11 rounded-xl border border-brand-border px-3 text-sm font-bold text-brand-deep hover:bg-brand-soft" disabled={submitting !== null || withdrawalUnconfirmed} onClick={onSubscription}>مدیریت اشتراک</button>
+        <button type="button" className="min-h-11 rounded-lg border border-brand-border px-3 text-sm font-bold text-brand-deep hover:bg-brand-soft" disabled={submitting !== null || withdrawalUnconfirmed} onClick={onSubscription}>مدیریت اشتراک</button>
       </section>}
     </div>
   );

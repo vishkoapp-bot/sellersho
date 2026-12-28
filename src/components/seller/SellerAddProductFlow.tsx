@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, Package, Search, Share2, X } from 'lucide-react';
+import { Check, Package, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { useSellerProfile } from '../../context/SellerProfileContext';
 import { mapBackendProduct, useProducts } from '../../context/ProductContext';
 import { isMockMode } from '../../services/apiClient';
 import { storeApi, type SellerProductCandidate, type SellerVariantEffectiveMargin } from '../../services/storeApi';
-import { shareStoreLink } from '../../services/storeLinkShare';
+import { fa, faText, inputDecimal, inputDigits, PanelAction, PanelIssue, PanelLoading } from '../common/MerchantUI';
 import { markedUpPrice } from '../../utils/money';
 import { catalogApi } from '../../services/catalogApi';
 import { automaticSellerMargin, resolvePricing } from '../../utils/pricingEngine';
@@ -19,8 +19,7 @@ import { useSellerTopics } from './useSellerTopics';
 import type { Product } from '../../types';
 
 /**
- * Three-step add-product flow: store topic -> pick products (margin shown
- * and editable on the card itself) -> done.
+ * Select products and edit margin in place. Topic selection is optional.
  *
  * Toggles and margin edits live in a draft; one final CTA saves everything
  * (margins first, then the product list) because the product-list PUT is a
@@ -42,7 +41,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
   const {
     products, niches, currentStore, patchStore, updateStoreActiveProducts,
     updateStoreSelectedNiches, updateStoreProductPriceOverrideWithMode,
-    platformSettings, formatPrice, toPersianDigits,
+    platformSettings, toPersianDigits,
   } = useStore();
   const { success, error } = useToast();
   const { fetchNiches, nichesStatus } = useProducts();
@@ -51,8 +50,9 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
   const topicError = nichesStatus === 'error' || directory.failed;
   const topicLoading = nichesStatus === 'loading' || directory.loading;
 
-  const [step, setStep] = useState<1 | 2 | 3>(1);
-  const topicStepDecided = useRef(false);
+  const [saved, setSaved] = useState(false);
+  const [topicOpen, setTopicOpen] = useState(false);
+  const currentList = useRef<HTMLHeadingElement>(null);
   const storeSlug = currentStore?.ownerType === 'dropshipper' ? currentStore.slug : undefined;
   const savedIds = useMemo(() => currentStore?.activeProductIds ?? [], [currentStore?.activeProductIds]);
   const [draftIds, setDraftIds] = useState<string[]>(savedIds);
@@ -63,7 +63,6 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
   const [removedIds, setRemovedIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const [shareMessage, setShareMessage] = useState('');
   const [pricingProduct, setPricingProduct] = useState<Product | null>(null);
   const [pricingHasVariants, setPricingHasVariants] = useState(false);
   const [pricingLoadingId, setPricingLoadingId] = useState<string>();
@@ -77,7 +76,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
     unknown: boolean;
   } | null>(null);
 
-  // --- step 1: topics (account-level, saved on tap like the catalog tab) ---
+  // --- topics (account-level, saved on tap like the catalog tab) ---
   const rawSavedNicheIds = profile?.nicheIds ?? currentStore?.selectedNicheIds ?? [];
   const savedNicheIds = topicLoading || topicError ? rawSavedNicheIds : topics.resolve(rawSavedNicheIds);
   const [pendingNicheIds, setPendingNicheIds] = useState<string[]>(savedNicheIds);
@@ -88,15 +87,6 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
     setPendingNicheIds(savedNicheIds);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedNichesKey]);
-
-  useEffect(() => {
-    // Topics already chosen on the account: don't make the seller redo
-    // step 1 on every visit — land directly on product picking.
-    if (topicStepDecided.current || !profile || topicLoading) return;
-    topicStepDecided.current = true;
-    if (savedNicheIds.length > 0) setStep(2);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile, topicLoading]);
 
   const toggleNiche = async (nicheId: string) => {
     if (nicheSavingRef.current || topicLoading || topicError || !topics.byId.has(nicheId) || !storeSlug) return;
@@ -134,7 +124,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
     }
   };
 
-  // --- step 2: candidates + current showcase, one mixed list ---
+  // --- candidates + current showcase, one mixed list ---
   const [query, setQuery] = useState('');
   const [candidates, setCandidates] = useState<SellerProductCandidate[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -168,7 +158,11 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
   };
 
   useEffect(() => {
-    if (step !== 2 || !storeSlug) return;
+    if (saved || !storeSlug) return;
+    setLoading(true);
+    setLoadError('');
+    setHasMore(false);
+    setCursor(null);
     setCandidates([]);
     const timer = window.setTimeout(() => { void loadPage(query); }, query ? 300 : 0);
     return () => {
@@ -176,7 +170,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
       requestRef.current += 1;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, storeSlug, query]);
+  }, [saved, storeSlug, query]);
 
   const [variantMargins, setVariantMargins] = useState<Map<string, SellerVariantEffectiveMargin[]>>();
   const [variantMarginsStatus, setVariantMarginsStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
@@ -207,13 +201,13 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
     () => savedIds.flatMap(id => products.find(product => product.id === id) ?? []),
     [savedIds, products],
   );
-  const visibleSaved = savedProducts.filter(product => !query || product.title.includes(query));
+  const visibleSaved = savedProducts.filter(product => !query || inputDigits(product.title).includes(query));
   const missingSavedIds = query ? [] : savedIds.filter(id => !products.some(product => product.id === id));
   const addedCount = draftIds.filter(id => !savedIds.includes(id)).length;
   const removedCount = savedIds.filter(id => !draftIds.includes(id)).length;
   // A typed-but-not-blurred margin is part of the draft too: leaving
   // must ask, and saving must include it.
-  const outsideRange = marginText !== undefined && marginText.trim() !== "" && (Number(marginText) < minMargin || Number(marginText) > maxMargin);
+  const outsideRange = marginText !== undefined && marginText.trim() !== "" && (!Number.isFinite(Number(marginText)) || Number(marginText) < minMargin || Number(marginText) > maxMargin);
   const typedMarginValue = marginText !== undefined && marginText.trim() !== ''
     && Number.isFinite(Number(marginText))
     ? Math.min(Math.max(Number(marginText), minMargin), maxMargin) : undefined;
@@ -222,22 +216,22 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
       ?? currentStore?.productPriceOverrides?.[editingMargin]
       ?? candidates.find(candidate => candidate.id === editingMargin)?.pricing?.marginPercentMin
       ?? automaticSellerMargin(maxMargin));
-  const marginChangeCount = Object.keys(marginDraft).length + (typedMarginDirty ? 1 : 0);
+  const marginChangeCount = Object.keys(marginDraft).length + (typedMarginDirty && editingMargin && marginDraft[editingMargin] === undefined ? 1 : 0);
   const hasChanges = addedCount > 0 || removedCount > 0 || marginChangeCount > 0;
   useEffect(() => {
-    onDirtyChange?.(hasChanges && step !== 3);
+    onDirtyChange?.(hasChanges && !saved);
     return () => onDirtyChange?.(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasChanges, step]);
+  }, [hasChanges, saved]);
   useEffect(() => {
-    if (!hasChanges || step === 3) return;
+    if (!hasChanges || saved) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [hasChanges, step]);
+  }, [hasChanges, saved]);
   // Account capacity: productLimit 0 means unlimited — but only once
   // the profile has actually loaded. Before that the capacity is
   // unknown, never assumed unlimited.
@@ -323,11 +317,12 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
           ? draftIds.filter(id => !savedIds.includes(id)) : undefined);
         if (!result.ok) {
           setMarginDraft({});
-          setSaveError(result.status === 409
+          const marginNotice = savedMarginIds.length > 0 ? 'سودها ذخیره شدند، اما ' : '';
+          setSaveError(marginNotice + (result.status === 409
             ? capacityKnown && productLimit > 0
-              ? `سودها ذخیره شدند، اما فهرست کالاها ذخیره نشد: ظرفیت حساب ${toPersianDigits(accountProductCount)} از ${toPersianDigits(productLimit)} کالاست. انتخاب‌ها در پیش‌نویس مانده‌اند؛ از بخش ظرفیت حساب بررسی کن.`
-              : 'سودها ذخیره شدند، اما فهرست کالاها ذخیره نشد: ظرفیت کالای حسابت تکمیل شده است. انتخاب‌ها در پیش‌نویس مانده‌اند؛ از بخش ظرفیت حساب بررسی کن.'
-            : 'سودها ذخیره شدند، اما فهرست کالاها ذخیره نشد. انتخاب‌ها در پیش‌نویس مانده‌اند؛ دوباره تلاش کن.');
+              ? `فهرست کالاها ذخیره نشد: ظرفیت حساب ${toPersianDigits(accountProductCount)} از ${toPersianDigits(productLimit)} کالاست. انتخاب‌ها در پیش‌نویس مانده‌اند؛ از بخش ظرفیت حساب بررسی کن.`
+              : 'فهرست کالاها ذخیره نشد: ظرفیت کالای حسابت تکمیل شده است. انتخاب‌ها در پیش‌نویس مانده‌اند؛ از بخش ظرفیت حساب بررسی کن.'
+            : 'فهرست کالاها ذخیره نشد. انتخاب‌ها در پیش‌نویس مانده‌اند؛ دوباره تلاش کن.'));
           return;
         }
       }
@@ -336,7 +331,8 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
       setMarginDraft({});
       account.refresh();
       success('کالاها و سودشان در فروشگاه ذخیره شدند.');
-      setStep(3);
+      setEditingMargin(undefined);
+      setSaved(true);
     } finally {
       setSaving(false);
     }
@@ -412,13 +408,6 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
     }
   };
 
-  const shareStore = async () => {
-    if (!storefrontHref) return;
-    const url = new URL(storefrontHref, window.location.origin).href;
-    const outcome = await shareStoreLink(storeSlug, url);
-    setShareMessage(outcome.message);
-  };
-
   const marginOf = (id: string, pricing?: SellerProductCandidate['pricing']) => {
     if (marginDraft[id] !== undefined) return { percent: marginDraft[id], source: 'draft' as const };
     const override = currentStore?.productPriceOverrides?.[id];
@@ -458,7 +447,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
         ? { percent: resolvedSaved.marginPercent, source: resolvedSaved.activeTier === 'default' ? 'automatic' as const : 'saved' as const }
         : marginOf(item.id, item.pricing);
     const editing = editingMargin === item.id;
-    const effectivePercent = editing && typedMarginValue !== undefined ? typedMarginValue : margin.percent;
+    const effectivePercent = editing && !outsideRange && typedMarginValue !== undefined ? typedMarginValue : margin.percent;
     // Real prices only. A variable card's sale price is the API's
     // suggestedPrice (cheapest buyable variant's real final price) or
     // the cheapest real variant final price — never a price fabricated
@@ -475,11 +464,11 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
       if (finalPrice !== undefined && !Number.isFinite(finalPrice)) finalPrice = undefined;
     } else if (item.pricing) {
       base = item.pricing.referenceCost > 0 ? item.pricing.referenceCost : undefined;
-      finalPrice = margin.source === 'draft' || editing
+      finalPrice = margin.source === 'draft' || (editing && typedMarginDirty)
         ? base !== undefined ? markedUpPrice(base, Math.min(Math.max(effectivePercent, 0), 1000)) : undefined
         : item.pricing.suggestedPrice > 0 ? item.pricing.suggestedPrice
         : base !== undefined ? markedUpPrice(base, Math.min(Math.max(effectivePercent, 0), 1000)) : undefined;
-      profit = margin.source === 'draft' || editing
+      profit = margin.source === 'draft' || (editing && typedMarginDirty)
         ? finalPrice !== undefined && base !== undefined ? finalPrice - base : undefined
         : item.pricing.estimatedMargin;
     } else if (resolvedSaved && resolvedSaved.baseCost > 0) {
@@ -508,292 +497,179 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
             automatic: variantRows.every(row => row.tier === 'default'),
           }
         : undefined;
+    const status = item.saved
+      ? selected ? 'در فروشگاهت می‌ماند' : 'از فروشگاهت حذف می‌شود'
+      : selected ? 'انتخاب شده — هنوز ذخیره نشده' : '';
     return (
-      <li key={item.id} className="rounded-2xl border border-slate-200 bg-white p-3.5">
-        <div className="flex items-start gap-3">
-          <FallbackImage srcs={[item.imageUrl]} alt=""
-            className="size-14 shrink-0 rounded-xl bg-brand-soft object-cover"
-            fallback={<span className="grid size-14 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-deep"><Package aria-hidden="true" className="size-6" /></span>} />
-          <div className="min-w-0 flex-1">
-            <p className="text-base font-extrabold leading-7 text-slate-900">{item.title}</p>
-            {item.saved && selected && <p className="text-xs font-bold text-brand-deep">الان در فروشگاهت هست</p>}
-            {item.saved && !selected && <p className="text-xs font-bold text-amber-800">حذف می‌شود — با دکمهٔ پایین ذخیره می‌شود</p>}
-            {!item.saved && selected && <p className="text-xs font-bold text-brand-deep">انتخاب شده — با دکمهٔ پایین ذخیره می‌شود</p>}
-            {(base !== undefined || finalPrice !== undefined) && (
-              <p className="text-sm leading-6 text-slate-600">
-                {base !== undefined && <>قیمت پایه: {formatPrice(base)} تومان</>}
-                {base !== undefined && finalPrice !== undefined && ' · '}
-                {finalPrice !== undefined && <>قیمت فروش{isVariable ? ' از' : ''}: {formatPrice(finalPrice)} تومان</>}
-              </p>
-            )}
-            {item.missing ? (
-              <p className="mt-1 text-sm leading-6 text-slate-600">
-                اطلاعات و سود این کالا دریافت نشد؛ فقط می‌توانی آن را در فهرست نگه داری یا حذف کنی.
-              </p>
-            ) : isVariable ? (
-              variantProfit ? (
-                <p className="mt-1 text-sm leading-6 text-slate-600">
-                  <span className="font-extrabold text-brand-deep">
-                    سود مدل‌ها
-                    {variantProfit.pctMin === variantProfit.pctMax && variantProfit.profitMin === variantProfit.profitMax
-                      ? <>: {toPersianDigits(variantProfit.pctMin)}٪ ({formatPrice(variantProfit.profitMin)} تومان)</>
-                      : <>: {toPersianDigits(variantProfit.pctMin)}٪ تا {toPersianDigits(variantProfit.pctMax)}٪
-                          {' '}({formatPrice(variantProfit.profitMin)} تا {formatPrice(variantProfit.profitMax)} تومان)</>}
-                    {variantProfit.automatic && <span className="font-bold text-slate-600"> (خودکار)</span>}
-                  </span>
-                </p>
-              ) : item.saved && variantMarginsStatus === 'loading' ? (
-                <p role="status" className="mt-1 text-sm leading-6 text-slate-600">در حال دریافت سود مدل‌ها…</p>
-              ) : item.saved && variantMarginsStatus === 'failed' ? (
-                <p className="mt-1 text-sm leading-6 text-slate-600">
-                  سود مدل‌ها دریافت نشد.
-                  <button type="button" onClick={() => setVariantMarginsRetry(value => value + 1)}
-                    className="ms-1 min-h-11 rounded-xl px-2 font-bold text-brand-deep underline focus-visible:outline-2 focus-visible:outline-brand">
-                    تلاش دوباره
-                  </button>
-                </p>
-              ) : (
-                <p className="mt-1 text-sm leading-6 text-slate-600">
-                  قیمت و سود مدل‌ها الان در دسترس نیست؛ سود هر مدل جداگانه از «تنظیم سود مدل‌ها» تنظیم می‌شود.
-                </p>
-              )
-            ) : pricingUnknown ? (
-              <p className="mt-1 text-sm leading-6 text-slate-600">
-                قیمت و سود این کالا الان دریافت نشد؛ بعد از انتخاب، سودش را از بخش «انتخاب کالا» تنظیم کن.
-              </p>
-            ) : (
-              <button type="button" aria-expanded={editing}
-                onClick={() => { setMarginText(undefined); setEditingMargin(editing ? undefined : item.id); }}
-                className="mt-1 inline-flex min-h-11 flex-wrap items-center gap-x-2 rounded-xl px-2 text-start focus-visible:outline-2 focus-visible:outline-brand">
-                <span className="text-sm font-extrabold text-brand-deep">
-                  سود تو {toPersianDigits(effectivePercent)}٪
-                  {margin.source === 'automatic' && <span className="font-bold text-slate-600"> (خودکار)</span>}
-                </span>
-                {profit !== undefined
-                  ? <span className="text-sm text-slate-600">{formatPrice(profit)} تومان</span>
-                  : <span className="text-sm text-slate-600">مبلغ سود تومان دریافت نشد</span>}
-                <span className="text-xs font-bold text-brand-deep underline">تغییر سود</span>
-              </button>
-            )}
+      <li key={item.id} className="seller-choice" data-selected={selected || undefined}>
+        <div className="seller-choice-heading">
+          <FallbackImage srcs={[item.imageUrl]} alt="" className="seller-thumb"
+            fallback={<span className="seller-thumb"><Package aria-hidden="true" size={24} /></span>} />
+          <div>
+            <h4>{faText(item.title)}</h4>
+            {status && <span className="merchant-meta" role="status">{status}</span>}
           </div>
         </div>
-        <div className="mt-2 flex items-center justify-between gap-3 border-t border-slate-100 pt-2">
-          <span className="text-sm font-bold text-slate-700">{
-            item.saved
-              ? selected ? 'در فروشگاهت می‌ماند' : 'از فروشگاهت حذف می‌شود'
-              : selected ? 'انتخاب شده — هنوز ذخیره نشده' : 'به فروشگاهت اضافه شود؟'
-          }</span>
-          <button type="button" role="switch" aria-checked={selected}
-            aria-label={`انتخاب ${item.title} برای فروشگاه`}
-            onClick={() => toggleDraft(item.id)}
-            className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-2 text-xs font-bold hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">
-            <span className={selected ? 'text-brand-deep' : 'text-slate-600'}>{selected ? 'در فهرست' : 'خارج از فهرست'}</span>
-            <span dir="ltr" className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full px-0.5 transition-colors ${selected ? 'bg-brand-deep' : 'bg-slate-400'}`}>
-              <span className={`inline-block h-5 w-5 rounded-full bg-white shadow motion-safe:transition-transform ${selected ? 'translate-x-5' : 'translate-x-0'}`} />
-            </span>
-          </button>
-        </div>
-        {isVariable && (
-          <div className="mt-2">
-            <button type="button" disabled={pricingLoadingId === item.id}
-              onClick={() => void openPricing(item, contextProduct)}
-              className="inline-flex min-h-11 items-center rounded-xl border border-brand-border px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60">
-              {pricingLoadingId === item.id ? 'در حال دریافت مدل‌ها…' : 'تنظیم سود مدل‌ها'}
+        {(base !== undefined || finalPrice !== undefined) &&
+          <dl className="seller-quote" aria-label="قیمت‌ها به تومان">
+            {base !== undefined && <div><dt>قیمت پایه</dt><dd>{fa(base)} <small>تومان</small></dd></div>}
+            {finalPrice !== undefined && <div><dt>قیمت فروش{isVariable ? ' از' : ''}</dt><dd>{fa(finalPrice)} <small>تومان</small></dd></div>}
+          </dl>}
+        {item.missing ? <p className="merchant-meta">مشخصات کالا در دسترس نیست. فقط می‌توانی آن را نگه داری یا حذف کنی.</p>
+          : isVariable ? (
+            <>
+              {variantProfit ? <p className="merchant-meta">
+                سود مدل‌ها{' '}
+                {variantProfit.pctMin === variantProfit.pctMax && variantProfit.profitMin === variantProfit.profitMax
+                  ? <>{fa(variantProfit.pctMin)}٪ ({fa(variantProfit.profitMin)} تومان)</>
+                  : <>{fa(variantProfit.pctMin)}٪ تا {fa(variantProfit.pctMax)}٪
+                      {' '}({fa(variantProfit.profitMin)} تا {fa(variantProfit.profitMax)} تومان)</>}
+                {variantProfit.automatic && ' (خودکار)'}
+              </p> : item.saved && variantMarginsStatus === 'loading'
+                ? <span role="status" aria-label="در حال دریافت سود مدل‌ها" className="merchant-placeholder" />
+                : item.saved && variantMarginsStatus === 'failed'
+                  ? <PanelIssue retry={() => setVariantMarginsRetry(value => value + 1)}>سود مدل‌ها دریافت نشد.</PanelIssue>
+                  : <p className="merchant-meta">برای دیدن قیمت و سود، مدل را انتخاب کن.</p>}
+              <div className="merchant-line flex-wrap">
+                <PanelAction secondary pending={pricingLoadingId === item.id} onClick={() => void openPricing(item, contextProduct)}>
+                  تنظیم سود مدل‌ها
+                </PanelAction>
+                <span className="merchant-meta">ذخیرهٔ جداگانه در پنجرهٔ مدل‌ها</span>
+              </div>
+              {pricingError?.id === item.id &&
+                <PanelIssue retry={() => void openPricing(item, contextProduct)}>{pricingError.message}</PanelIssue>}
+            </>
+          ) : pricingUnknown ? (
+            <p className="merchant-meta">قیمت و سود در دسترس نیست.</p>
+          ) : (
+            <button type="button" aria-expanded={editing} className="seller-profit"
+              onClick={() => { setMarginText(undefined); setEditingMargin(editing ? undefined : item.id); }}>
+              <span>سود تو {fa(effectivePercent)}٪
+                {margin.source === 'automatic' && !(editing && typedMarginDirty) && ' (خودکار)'}</span>
+              <strong>{profit !== undefined ? `${fa(profit)} تومان` : 'مبلغ نامشخص'}</strong>
+              <span>{editing ? 'بستن' : 'تغییر سود'}</span>
             </button>
-            {pricingError?.id === item.id && (
-              <p role="alert" className="mt-1 text-xs font-bold leading-5 text-rose-800">
-                {pricingError.message} دوباره روی دکمه بزن تا تلاش دوباره شود.
-              </p>
-            )}
-            <p className="mt-1 text-xs leading-5 text-slate-600">سود مدل‌ها داخل آن پنجره همان لحظه ذخیره می‌شود؛ جدا از پیش‌نویس این صفحه است.</p>
-          </div>
-        )}
-        {editing && !isVariable && (
-          <div className="mt-3 rounded-xl bg-brand-bg p-3">
-            <label className="flex items-center justify-between gap-3 text-sm font-bold text-slate-900">
+          )}
+        {editing && !isVariable && !pricingUnknown && (
+          <div className="seller-adjust">
+            <label className="merchant-links">
               سود تو (درصد)
-              <span className="inline-flex items-center gap-1">
-                <input type="number" inputMode="decimal" min={minMargin} max={maxMargin} step={1}
-                  aria-invalid={outsideRange} value={marginText ?? margin.percent} aria-label={`درصد سود ${item.title}`}
-                  onChange={event => setMarginText(event.target.value)}
+              <span dir="ltr">
+                <input type="text" inputMode="decimal"
+                  aria-invalid={outsideRange} value={marginText === undefined ? fa(margin.percent) : faText(marginText).replace('.', '٫')}
+                  aria-label={`درصد سود ${item.title}`}
+                  onChange={event => setMarginText(inputDecimal(event.target.value))}
                   onBlur={() => {
                     const value = Number(marginText);
                     if (outsideRange) return;
                     setMarginText(undefined);
                     if (marginText === undefined || marginText.trim() === '' || !Number.isFinite(value)) return;
                     setMarginDraft({ ...marginDraft, [item.id]: Math.min(Math.max(value, minMargin), maxMargin) });
-                  }}
-                  className="min-h-11 w-20 rounded-xl border border-slate-300 bg-white px-2 text-center text-base tabular-nums focus-visible:outline-2 focus-visible:outline-brand" />
-                ٪
+                  }} /> ٪
               </span>
             </label>
-            {outsideRange && <p role="alert" className="text-sm text-rose-800">درصد خارج از بازه است. مقدار را اصلاح کن.</p>}
+            {outsideRange && <p role="alert" className="merchant-meta">درصد معتبر بین {fa(minMargin)} و {fa(maxMargin)} وارد کن.</p>}
             <input type="range" min={minMargin} max={maxMargin} step={1} value={effectivePercent}
               aria-label={`تنظیم درصد سود ${item.title}`}
-              onChange={event => { setMarginText(undefined); setMarginDraft({ ...marginDraft, [item.id]: Number(event.target.value) }); }}
-              className="mt-2 w-full accent-brand-deep" />
-            <p className="mt-1 text-xs leading-6 text-slate-600">
-              بین {toPersianDigits(minMargin)}٪ تا {toPersianDigits(maxMargin)}٪.
-              {finalPrice !== undefined && profit !== undefined
-                && <> با این سود، قیمت فروش {formatPrice(finalPrice)} تومان و سود تو {formatPrice(profit)} تومان می‌شود.</>}
-              {' '}تغییر با دکمهٔ پایین صفحه ذخیره می‌شود؛ ذخیرهٔ جداگانه لازم نیست.
-              {!selected && ' این کالا هنوز انتخاب نشده؛ تغییر سود به‌تنهایی آن را به فروشگاهت اضافه نمی‌کند.'}
+              onChange={event => { setMarginText(undefined); setMarginDraft({ ...marginDraft, [item.id]: Number(event.target.value) }); }} />
+            <p className="merchant-meta">از {fa(minMargin)}٪ تا {fa(maxMargin)}٪
+              {!selected && ' · تغییر سود به‌تنهایی کالا را به فروشگاه اضافه نمی‌کند.'}
             </p>
           </div>
         )}
+        <button type="button" role="switch" aria-checked={selected}
+          aria-label={`انتخاب ${item.title} برای فروشگاه`}
+          className="seller-toggle"
+          onClick={() => {
+            toggleDraft(item.id);
+            if (!selected && !item.saved && !isVariable && !pricingUnknown && !(productLimit > 0 && accountProductCount >= productLimit)) {
+              setEditingMargin(item.id);
+              setMarginText(undefined);
+            } else if (selected && !item.saved && editing) {
+              setEditingMargin(undefined);
+              setMarginText(undefined);
+            }
+          }}>
+          {selected ? <Check size={20} aria-hidden="true" /> : <Plus size={20} aria-hidden="true" />}
+          {selected ? item.saved ? 'در فروشگاه · حذف' : 'انتخاب شد · لغو انتخاب' : item.saved ? 'نگه‌داشتن در فروشگاه' : 'انتخاب کالا'}
+        </button>
         {pendingRemoval === item.id && (
-          <div role="alert" className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-            <p className="min-w-0 flex-1 font-bold leading-7">«{item.title}» از فروشگاهت حذف شود؟ تنظیم سود مدل‌هایش هم حذف می‌شود.</p>
-            <button type="button" className="min-h-11 rounded-xl border border-amber-200 bg-white px-3 font-bold focus-visible:outline-2 focus-visible:outline-brand"
-              onClick={() => { setDraftIds(draftIds.filter(id => id !== item.id)); setPendingRemoval(undefined); }}>
+          <div role="alert" className="merchant-links">
+            <p>«{faText(item.title)}» و تنظیم سود مدل‌هایش از فروشگاهت حذف شود؟</p>
+            <PanelAction secondary onClick={() => { setDraftIds(draftIds.filter(id => id !== item.id)); setPendingRemoval(undefined); }}>
               بله، حذف شود
-            </button>
-            <button type="button" className="min-h-11 rounded-xl px-3 font-bold focus-visible:outline-2 focus-visible:outline-brand"
-              onClick={() => setPendingRemoval(undefined)}>
-              انصراف
-            </button>
+            </PanelAction>
+            <button type="button" className="merchant-link" onClick={() => setPendingRemoval(undefined)}>انصراف</button>
           </div>
         )}
       </li>
     );
   };
 
-  const stepLabels = ['موضوع فروشگاه', 'انتخاب کالا', 'تمام'] as const;
-
+  const savedCount = currentStore?.activeProductIds?.length ?? draftIds.length;
+  const ready = visibleSaved.length + missingSavedIds.length;
+  const missingPrices = candidates.filter(item => !item.pricing).length;
+  const canShare = savedCount > 0 && !!storefrontHref;
+  const blocked = outsideRange ? 'درصد سود را اصلاح کن.' : !hasChanges ? 'یک کالا انتخاب کن یا سودش را تغییر بده.' : undefined;
   return (
-    <div className={`mx-auto w-full max-w-3xl space-y-4 ${step === 2 ? 'pb-32 lg:pb-24' : ''}`}>
-      <section aria-labelledby="seller-add-flow-title">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 id="seller-add-flow-title" className="flex items-center gap-1 text-xl font-black leading-9 text-slate-900">
-              افزودن محصول
-              <HelpExplainer title="افزودن محصول" text="سه قدم دارد: موضوع فروشگاه، انتخاب کالا و تمام. سود هر کالا روی کارت خودش دیده و همان‌جا عوض می‌شود. انتخاب‌ها و سودها پیش‌نویس‌اند و همه با یک دکمه در پایان قدم دوم ذخیره می‌شوند؛ اگر ذخیره نشد، پیش‌نویس سالم می‌ماند." />
-            </h2>
-            <p className="mt-1 text-sm leading-7 text-slate-600">
-              قدم {toPersianDigits(step)} از {toPersianDigits(3)} — {stepLabels[step - 1]}
-              {step === 2 && ' و سود تو'}
-            </p>
-          </div>
-          <button type="button" onClick={onExit} aria-label="بستن افزودن محصول"
-            className="grid size-11 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">
-            <X aria-hidden="true" className="size-5" />
+    <div className="merchant-stack seller-pick">
+      <section aria-labelledby="seller-add-flow-title" className="merchant-links">
+        <div className="merchant-line" role="group" aria-label="قدم‌های افزودن محصول">
+          <h2 id="seller-add-flow-title" aria-current="step">{saved ? 'نتیجهٔ ذخیره' : 'انتخاب کالا و سود'}</h2>
+          <HelpExplainer title="انتخاب کالا و سود" text="کالا را انتخاب کن و اگر خواستی سودش را تغییر بده. انتخاب‌ها و سود کالاهای تک‌مدلی با دکمهٔ ذخیره ثبت می‌شوند. سود مدل‌های مختلف را جداگانه در پنجرهٔ مدل‌ها ذخیره کن. اگر ذخیره ناموفق بود، پیش‌نویست در همین صفحه می‌ماند." />
+        </div>
+        <button type="button" className="merchant-icon" onClick={onExit} aria-label="بستن افزودن محصول">
+          <X aria-hidden="true" size={20} />
+        </button>
+      </section>
+      {!saved && <>
+        <div className="seller-filters">
+          <label className="merchant-search">
+            <Search aria-hidden="true" size={20} />
+            <input type="search" value={query} onChange={event => setQuery(inputDigits(event.target.value))}
+              placeholder="جست‌وجوی کالا" aria-label="جست‌وجو در کالاهای آمادهٔ فروش" />
+          </label>
+          <button className="merchant-link" type="button" aria-expanded={topicOpen} onClick={() => setTopicOpen(!topicOpen)}>
+            <SlidersHorizontal size={16} aria-hidden="true" />
+            موضوع‌ها{pendingNicheIds.length > 0 ? ` (${fa(pendingNicheIds.length)})` : ''}
           </button>
         </div>
-        <ol className="mt-3 flex items-center gap-2" aria-label="قدم‌های افزودن محصول">
-          {stepLabels.map((label, index) => (
-            <li key={label} className="flex min-w-0 flex-1 items-center gap-2">
-              <span className={`flex items-center gap-1 text-xs font-extrabold ${step === index + 1 ? 'text-brand-deep' : step > index + 1 ? 'text-brand-deep' : 'text-slate-500'}`}>
-                {step > index + 1 && <Check aria-hidden="true" className="size-3.5" />}
-                {label}
-              </span>
-              {index < stepLabels.length - 1 && (
-                <span aria-hidden="true" className={`h-1.5 min-w-4 flex-1 rounded-full ${step > index + 1 ? 'bg-brand-border' : 'bg-brand-soft'}`} />
-              )}
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      {step === 1 && <>
-        <p className="rounded-2xl border border-brand-border bg-brand-bg p-4 text-sm leading-7 text-slate-700">
-          موضوع‌هایی را انتخاب کن که فروشگاهت دربارهٔ آن‌هاست؛ در قدم بعدی، از میان کالاهایی که در هر صفحه دریافت می‌شود،
-          کالاهای موضوع‌های انتخاب‌شده بالاتر نشان داده می‌شوند. این انتخاب برای همهٔ فروشگاه‌هایت است و همان لحظه ذخیره می‌شود.
-        </p>
-        <SellerTopicPicker topics={topics} selected={pendingNicheIds} limit={profile?.nicheLimit}
-          disabled={nicheSaving} saving={nicheSaving} loading={topicLoading} failed={topicError}
-          retry={() => { if (nichesStatus === 'error') void fetchNiches(); if (directory.failed) directory.retry(); }}
-          onToggle={id => void toggleNiche(id)}
-          onBrowseCovered={() => setStep(2)} />
-        <button type="button" onClick={() => setStep(2)}
-          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-3 text-base font-extrabold text-white hover:bg-brand-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
-          قدم بعدی: انتخاب کالا
-          <ChevronLeft aria-hidden="true" className="size-5" />
-        </button>
-        {pendingNicheIds.length === 0 && (
-          <button type="button" onClick={() => setStep(2)}
-            className="min-h-11 w-full rounded-xl px-4 text-sm font-bold text-brand-deep underline focus-visible:outline-2 focus-visible:outline-brand">
-            بدون انتخاب موضوع ادامه می‌دهم
-          </button>
-        )}
-      </>}
-
-      {step === 2 && <>
-        <label className="flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 focus-within:ring-2 focus-within:ring-brand">
-          <Search aria-hidden="true" className="size-5 shrink-0 text-slate-500" />
-          <input type="search" value={query} onChange={event => setQuery(event.target.value)}
-            placeholder="جست‌وجو در کالاهای آمادهٔ فروش…" aria-label="جست‌وجو در کالاهای آمادهٔ فروش"
-            className="min-h-11 min-w-0 flex-1 bg-transparent text-base text-slate-900 outline-none placeholder:text-slate-500" />
-        </label>
-        <p className="text-sm leading-7 text-slate-600">
-          دکمهٔ هر کالا را روشن کن تا به فروشگاهت اضافه شود. درصد سود را همان‌جا با زدن روی «سود تو» عوض می‌کنی؛
-          همهٔ انتخاب‌ها و سودها با یک دکمه ذخیره می‌شوند.
-        </p>
-        {!capacityKnown && !isMockMode() ? (
-          <p role={account.error ? 'alert' : 'status'}
-            className="rounded-2xl border border-brand-border bg-brand-bg p-3 text-sm font-bold leading-7 text-slate-700">
-            {account.error
-              ? 'ظرفیت کالای حساب دریافت نشد؛ وضعیت آن نامشخص است و هنگام ذخیره بررسی می‌شود.'
-              : 'در حال دریافت ظرفیت کالای حساب…'}
-            {account.error && (
-              <button type="button" onClick={() => account.refresh()}
-                className="ms-2 min-h-11 rounded-xl px-2 font-extrabold text-brand-deep underline focus-visible:outline-2 focus-visible:outline-brand">
-                تلاش دوباره
-              </button>
-            )}
-          </p>
-        ) : capacityKnown && (
-          <p className={`rounded-2xl border p-3 text-sm font-bold leading-7 ${overCapacity
-            ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-brand-border bg-brand-bg text-slate-700'}`}
-            role={overCapacity ? 'alert' : undefined}>
-            {productLimit > 0
-              ? <>ظرفیت کالای حساب: {toPersianDigits(accountProductCount)} از {toPersianDigits(productLimit)} کالا</>
-              : 'ظرفیت کالای حساب: نامحدود'}
-            {overCapacity && <> — از سقف گذشته‌ای؛ {toPersianDigits(accountProductCount - productLimit)} کالا را بردار یا ظرفیت را بیشتر کن.</>}
-            {onCapacity && productLimit > 0 && (
-              <button type="button" onClick={onCapacity}
-                className="ms-2 min-h-11 rounded-xl px-2 font-extrabold text-brand-deep underline focus-visible:outline-2 focus-visible:outline-brand">
-                دیدن ظرفیت حساب
-              </button>
-            )}
-          </p>
-        )}
-        {loadError && (
-          <div role="alert" className="flex flex-wrap items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
-            <p className="min-w-0 flex-1 font-bold">{loadError}</p>
-            <button type="button" onClick={() => void loadPage(query)}
-              className="min-h-11 rounded-xl border border-rose-200 bg-white px-3 font-bold focus-visible:outline-2 focus-visible:outline-brand">
-              تلاش دوباره
-            </button>
-          </div>
-        )}
-        {(visibleSaved.length > 0 || missingSavedIds.length > 0) && (
-          <section aria-label="کالاهای فعلی فروشگاه">
-            <h3 className="mb-2 text-base font-extrabold text-slate-900">کالاهای فعلی فروشگاهت</h3>
-            <ul className="space-y-3">
-              {visibleSaved.map(product => renderCard({
-                id: product.id, title: product.title, imageUrl: product.image, saved: true,
-              }))}
-              {missingSavedIds.map(id => renderCard({
-                id, title: 'کالای فروشگاهت', saved: true, missing: true,
-              }))}
-            </ul>
-          </section>
-        )}
+        {topicOpen && <SellerTopicPicker topics={topics} selected={pendingNicheIds} limit={profile?.nicheLimit}
+            disabled={nicheSaving} saving={nicheSaving} loading={topicLoading} failed={topicError}
+            retry={() => { if (nichesStatus === 'error') void fetchNiches(); if (directory.failed) directory.retry(); }}
+            onToggle={id => void toggleNiche(id)} onBrowseCovered={() => setTopicOpen(false)} />}
+        {!capacityKnown && !isMockMode() ? account.error ?
+          <PanelIssue retry={() => account.refresh()}>ظرفیت حساب دریافت نشد. هنگام ذخیره بررسی می‌شود.</PanelIssue>
+          : <span role="status" aria-label="در حال دریافت ظرفیت کالای حساب" className="merchant-placeholder" />
+          : capacityKnown && <div className="merchant-links merchant-meta" role={overCapacity ? 'alert' : undefined}>
+            <span>{productLimit > 0 ? `ظرفیت کالای حساب · ${fa(accountProductCount)} از ${fa(productLimit)} کالا` : 'ظرفیت کالای حساب نامحدود است'}
+              {overCapacity && <> · {fa(accountProductCount - productLimit)} کالا را بردار یا ظرفیت را بیشتر کن.</>}
+            </span>
+            {onCapacity && productLimit > 0 && <button type="button" onClick={onCapacity} className="merchant-link">دیدن ظرفیت حساب</button>}
+          </div>}
         <section aria-label="کالاهای آمادهٔ فروش">
-          <h3 className="mb-2 text-base font-extrabold text-slate-900">کالاهای آمادهٔ فروش</h3>
-          {pendingNicheIds.length > 0 && candidates.length > 0 && (
-            <p className="mb-2 text-sm leading-6 text-slate-600">
-              از میان کالاهای همین صفحهٔ دریافتی، کالاهای موضوع‌های انتخاب‌شده‌ات بالاتر نشان داده می‌شوند؛
-              با «دیدن کالاهای بیشتر» صفحهٔ بعدی دریافت و همان‌جا مرتب می‌شود.
-            </p>
-          )}
+          <div className="merchant-links">
+            <h3>کالاهای آمادهٔ فروش</h3>
+            {ready > 0 && <button className="merchant-link" type="button" onClick={() => currentList.current?.focus()}>
+              کالاهای فعلی ({fa(ready)})
+            </button>}
+          </div>
+          {!loading && !loadError && missingPrices > 0 &&
+            <PanelIssue retry={() => void loadPage(query)}>
+              قیمت {fa(missingPrices)} کالا دریافت نشد.
+            </PanelIssue>}
           {loading && candidates.length === 0
-            ? <p role="status" className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">در حال دریافت کالاها…</p>
+            ? <PanelLoading label="در حال دریافت کالاها" rows={4} media />
             : candidates.length === 0 && !loadError
-              ? <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm leading-7 text-slate-600">
-                  {query ? 'کالایی با این جست‌وجو پیدا نشد.' : 'فعلاً کالای آمادهٔ فروشی برای افزودن نیست.'}
-                </p>
-              : <ul className="space-y-3">
+              ? <div className="merchant-empty">
+                  <Package size={24} aria-hidden="true" />
+                  <h4>{query ? 'کالایی با این جست‌وجو پیدا نشد.' : 'فعلاً کالای آمادهٔ فروشی برای افزودن نیست.'}</h4>
+                  <p>{query ? 'نام کوتاه‌تری بنویس یا همهٔ کالاها را ببین.' : 'کالای موجودی که قبلاً انتخاب نکرده‌ای اینجا می‌آید.'}</p>
+                  <PanelAction secondary onClick={() => query ? setQuery('') : void loadPage(query)}>
+                    {query ? 'پاک کردن جست‌وجو' : 'بررسی دوباره'}
+                  </PanelAction>
+                </div>
+              : <ul className="seller-choices">
                   {[...candidates].sort((a, b) => {
                     const rank = (candidate: SellerProductCandidate) => {
                       const product = products.find(item => item.id === candidate.id);
@@ -805,85 +681,54 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
                     pricing: candidate.pricing, saved: false,
                   }))}
                 </ul>}
-          {hasMore && cursor && (
-            <button type="button" disabled={loading} onClick={() => void loadPage(query, cursor)}
-              className="mt-3 min-h-11 w-full rounded-xl border border-brand-border bg-white px-4 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60">
-              {loading ? 'در حال دریافت…' : 'دیدن کالاهای بیشتر'}
-            </button>
-          )}
+          {loadError && <PanelIssue retry={() => void loadPage(query, candidates.length ? cursor ?? undefined : undefined)}>{loadError}</PanelIssue>}
+          {hasMore && cursor && !loadError && <PanelAction secondary pending={loading} onClick={() => void loadPage(query, cursor)}>
+            دیدن کالاهای بیشتر
+          </PanelAction>}
         </section>
-        {saveError && (
-          <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-bold leading-7 text-rose-800">{saveError}</p>
-        )}
-        <div className="sticky bottom-24 z-10 rounded-2xl bg-white/95 p-1 shadow-xl lg:bottom-4">
-          <button type="button" disabled={!hasChanges || saving} onClick={() => void save()}
-            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-3.5 text-base font-extrabold text-white shadow-xl hover:bg-brand-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-60">
-            {saving ? 'در حال ذخیره…'
-              : addedCount > 0 && removedCount > 0 ? `ذخیرهٔ تغییرها (${toPersianDigits(addedCount)} افزودن، ${toPersianDigits(removedCount)} حذف)`
-              : addedCount > 0 ? `افزودن ${toPersianDigits(addedCount)} کالا به فروشگاهم`
-              : removedCount > 0 ? `حذف ${toPersianDigits(removedCount)} کالا از فروشگاهم`
+        {ready > 0 && <section aria-label="کالاهای فعلی فروشگاه">
+          <h3 ref={currentList} tabIndex={-1}>کالاهای فعلی فروشگاهت</h3>
+          <ul className="seller-choices">
+            {visibleSaved.map(product => renderCard({
+              id: product.id, title: product.title, imageUrl: product.image, saved: true,
+            }))}
+            {missingSavedIds.map(id => renderCard({
+              id, title: 'کالای فروشگاهت', saved: true, missing: true,
+            }))}
+          </ul>
+        </section>}
+        <div className="merchant-savebar">
+          {saveError && <p role="alert" className="merchant-meta">{saveError}</p>}
+          {outsideRange && <button className="merchant-link" type="button" onClick={() => setMarginText(undefined)}>
+            بازگشت به درصد قبلی
+          </button>}
+          {!outsideRange && marginChangeCount > 0 && (addedCount > 0 || removedCount > 0) &&
+            <p className="merchant-meta">تغییر سود {fa(marginChangeCount)} کالا هم ذخیره می‌شود.</p>}
+          <PanelAction pending={saving} reason={blocked} onClick={() => void save()}>
+            {addedCount > 0 && removedCount > 0 ? `ذخیرهٔ تغییرها (${fa(addedCount)} افزودن، ${fa(removedCount)} حذف)`
+              : addedCount > 0 ? `افزودن ${fa(addedCount)} کالا به فروشگاهم`
+              : removedCount > 0 ? `حذف ${fa(removedCount)} کالا از فروشگاهم`
               : marginChangeCount > 0 ? 'ذخیرهٔ سودها'
               : 'تغییری نداده‌ای'}
-          </button>
-          {hasChanges && !saving && (
-            <p className="mt-1 text-center text-xs font-bold text-slate-600">
-              {addedCount > 0 && <>{toPersianDigits(addedCount)} کالا افزوده می‌شود </>}
-              {removedCount > 0 && <>{toPersianDigits(removedCount)} کالا حذف می‌شود </>}
-              {marginChangeCount > 0 && <>سود {toPersianDigits(marginChangeCount)} کالا عوض می‌شود</>}
-            </p>
-          )}
+          </PanelAction>
         </div>
-        <button type="button" onClick={() => setStep(1)}
-          className="min-h-11 w-full rounded-xl px-4 text-sm font-bold text-brand-deep underline focus-visible:outline-2 focus-visible:outline-brand">
-          برگشت به موضوع فروشگاه
-        </button>
       </>}
-
-      {step === 3 && <>
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 text-center" aria-label="تمام شد">
-          <span className="mx-auto grid size-14 place-items-center rounded-full border border-brand-border bg-brand-soft text-brand-deep">
-            <Check aria-hidden="true" className="size-7" />
-          </span>
-          <h3 className="mt-3 text-lg font-black text-slate-900">تمام شد؛ تغییرها ذخیره شدند</h3>
-          <p className="mt-1 text-sm leading-7 text-slate-600">
-            {(currentStore?.activeProductIds?.length ?? draftIds.length) === 0
-              ? 'الان کالایی در فهرست فروشگاهت نیست. برای شروع فروش، اول یک کالا اضافه کن.'
-              : <>الان {toPersianDigits(currentStore?.activeProductIds?.length ?? draftIds.length)} کالا در فهرست فروشگاهت است.
-                  لینک را به اشتراک بگذار تا مشتری بیاید.</>}
-          </p>
-          {removedIds.length > 0 && (
-            <button type="button" disabled={undoing} onClick={() => void undoRemoval()}
-              className="mt-3 min-h-11 rounded-xl border border-brand-border px-4 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60">
-              {undoing ? 'در حال بازگردانی…' : `بازگرداندن ${toPersianDigits(removedIds.length)} کالای حذف‌شده`}
-            </button>
-          )}
-          {undoMessage && (
-            <p aria-live="polite" className="mt-3 text-sm font-bold leading-7 text-brand-deep">{undoMessage}</p>
-          )}
-        </section>
-        {storefrontHref && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-4" aria-label="لینک فروشگاه">
-            <SellerStoreShare href={storefrontHref} />
-          </section>
-        )}
-        {(currentStore?.activeProductIds?.length ?? draftIds.length) > 0 && (
-          <button type="button" onClick={() => void shareStore()}
-            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 py-3 text-base font-extrabold text-white hover:bg-brand-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
-            <Share2 aria-hidden="true" className="size-5" />
-            اشتراک‌گذاری لینک فروشگاه
-          </button>
-        )}
-        <p aria-live="polite" className="text-sm font-bold text-brand-deep empty:hidden">{shareMessage}</p>
-        <button type="button" onClick={onDone}
-          className="flex min-h-11 w-full items-center justify-center rounded-xl border border-brand-border bg-white px-4 py-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">
-          برگشت به خانه
-        </button>
-        <button type="button" onClick={() => setStep(2)}
-          className="min-h-11 w-full rounded-xl px-4 text-sm font-bold text-brand-deep underline focus-visible:outline-2 focus-visible:outline-brand">
-          افزودن کالای بیشتر
-        </button>
-      </>}
-
+      {saved && <section className="merchant-stack merchant-sheet" aria-label="تمام شد">
+        <div>
+          <div className="merchant-line"><Check aria-hidden="true" size={24} /><h3 role="status">تمام شد؛ تغییرها ذخیره شدند</h3></div>
+          <p className="merchant-meta">{savedCount === 0 ? 'هنوز کالایی در فروشگاهت نیست. برای شروع، یک کالا انتخاب کن.'
+            : `اکنون ${fa(savedCount)} کالا در فهرست فروشگاهت است.`}</p>
+        </div>
+        {removedIds.length > 0 && <PanelAction secondary pending={undoing} onClick={() => void undoRemoval()}>
+          بازگرداندن {fa(removedIds.length)} کالای حذف‌شده
+        </PanelAction>}
+        {undoMessage && <p aria-live="polite">{undoMessage}</p>}
+        {canShare && <SellerStoreShare href={storefrontHref} primary />}
+        <div className="merchant-links">
+          <PanelAction secondary={!!canShare} onClick={() => setSaved(false)}>افزودن کالای بیشتر</PanelAction>
+          <button type="button" className="merchant-link" onClick={onDone}>برگشت به خانه</button>
+        </div>
+      </section>}
       <SellerProductPricingModal isOpen={!!pricingProduct} product={pricingProduct}
         onClose={() => setPricingProduct(null)}
         effectiveMargins={pricingProduct

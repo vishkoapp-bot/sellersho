@@ -2,23 +2,9 @@ import { SellerCalendar } from './SellerCalendar';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { storeApi, DiscountCampaign } from '../../services/storeApi';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
-import {
-  Percent,
-  Plus,
-  RotateCcw,
-  Trash2,
-  Tag,
-  Calendar,
-  Layers,
-  ChevronDown,
-  ChevronUp,
-  Search,
-  CheckCircle2,
-  AlertCircle,
-  ToggleLeft,
-  ToggleRight,
-} from 'lucide-react';
+import { PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle, inputDigits } from '../common/MerchantUI';
+import { HelpExplainer } from '../common/HelpExplainer';
+import { Calendar, ChevronDown, ChevronUp, Percent, Plus, Search, Trash2 } from 'lucide-react';
 import { Product, ProductVariant } from '../../types';
 import { cardPriceRangeOf, cardPriceVariantOf } from '../../utils/cardPrice';
 import { activeProductVariants, isHiddenSyntheticVariant, productCanBePurchased, variantPurchasable } from '../../utils/productPurchase';
@@ -37,10 +23,10 @@ const defaultRange = () => ({
 
 const campaignStatus = (c: DiscountCampaign) => {
   const now = Date.now();
-  if (!c.isActive) return { label: 'غیرفعال', tone: 'bg-slate-100 text-slate-500' };
-  if (new Date(c.startsAt).getTime() > now) return { label: 'شروع‌نشده', tone: 'bg-amber-50 text-amber-600' };
-  if (new Date(c.endsAt).getTime() <= now) return { label: 'پایان‌یافته', tone: 'bg-slate-100 text-slate-500' };
-  return { label: 'در حال اجرا', tone: 'bg-emerald-50 text-emerald-600' };
+  if (!c.isActive) return { label: 'غیرفعال' };
+  if (new Date(c.startsAt).getTime() > now) return { label: 'شروع‌نشده' };
+  if (new Date(c.endsAt).getTime() <= now) return { label: 'پایان‌یافته' };
+  return { label: 'در حال اجرا' };
 };
 
 interface ProductDiscountConfig {
@@ -76,6 +62,11 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
   const [loadFailed, setLoadFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const inFlight = useRef(false);
+  const [updating, setUpdating] = useState<{ id: string; action: 'toggle' | 'delete' }>();
+  const [marginStatus, setMarginStatus] = useState<'loading' | 'ready' | 'failed'>('ready');
+  const [marginAttempt, setMarginAttempt] = useState(0);
+  const editor = useRef<HTMLDetailsElement>(null);
+  const feedback = useRef<HTMLDivElement>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
 
@@ -104,13 +95,20 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
   const hasModels = eligibleProducts.some(product => sellableModels(product).length > 0);
   useEffect(() => {
     setModelPrices([]);
+    setMarginStatus('ready');
     if (!formOpen || !hasModels || !storeId) return;
     const controller = new AbortController();
+    setMarginStatus('loading');
     void storeApi.getSellerVariantEffectiveMargins(storeId, controller.signal).then(result => {
-      if (!controller.signal.aborted) setModelPrices(result);
-    }).catch(() => undefined);
+      if (!controller.signal.aborted) { setModelPrices(result); setMarginStatus('ready'); }
+    }).catch(() => { if (!controller.signal.aborted) setMarginStatus('failed'); });
     return () => controller.abort();
-  }, [storeId, formOpen, hasModels]);
+  }, [storeId, formOpen, hasModels, marginAttempt]);
+
+  useEffect(() => {
+    if (formSuccess && editor.current) editor.current.open = false;
+    if (formSuccess || formError) feedback.current?.focus();
+  }, [formError, formSuccess]);
 
   const scopeProducts = eligibleProducts.filter(product => campaignTargetMode === 'store' ||
     (campaignTargetMode === 'niche' ? product.nicheIds?.includes(selectedNicheId) : selectedProductIds.includes(product.id)));
@@ -286,6 +284,7 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
 
   const handleToggle = async (c: DiscountCampaign) => {
     setFormError(null);
+    setFormSuccess(null);
     try {
       const updated = await storeApi.updateDiscountCampaign(slug, c.id, {
         name: c.name,
@@ -305,6 +304,7 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
 
   const handleDelete = async (c: DiscountCampaign) => {
     setFormError(null);
+    setFormSuccess(null);
     try {
       await storeApi.deleteDiscountCampaign(slug, c.id);
       setCampaigns((prev) => prev.filter((item) => item.id !== c.id));
@@ -330,189 +330,115 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
     return 'کل فروشگاه';
   };
 
-  const heading = <SupplierSectionHeading title="کمپین‌های تخفیف" description="برای کالاها یا مدل‌های انتخابی تخفیف زمان‌دار بساز و وضعیت کمپین را پیگیری کن." icon={<Tag />} help="برای کالاهای انتخابی تخفیف زمان‌دار می‌سازی. مبلغ تخفیف از سود خودت کم می‌شود و از سقف سودت بیشتر نمی‌شود؛ مشتری فقط قیمت نهایی را می‌بیند." />;
+  const heading = <PanelTitle title="تخفیف زمان‌دار"
+    help="نام کمپین و تخفیف آن در فروشگاه نمایش داده می‌شوند. مبلغ تخفیف از سود خودت کم می‌شود و از سقف سودت بیشتر نمی‌شود. مشتری فقط قیمت نهایی را می‌بیند."
+    status={!loading && !loadFailed && campaigns.length > 0 ? `${toPersianDigits(campaigns.filter(c => campaignStatus(c).label === 'در حال اجرا').length)} کمپین در حال اجرا` : undefined} />;
 
-  if (loading) {
-    return (
-      <div className="space-y-4">
-        {heading}
-        <p role="status" className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">در حال بارگذاری کمپین‌ها…</p>
-      </div>
-    );
-  }
-
-  if (loadFailed) {
-    return (
-      <div className="space-y-4">
-        {heading}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 text-center" role="alert">
-          <p className="text-xs font-bold text-slate-700 mb-1">بارگذاری کمپین‌ها انجام نشد</p>
-          <p className="text-[11px] text-slate-400 mb-4">اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.</p>
-          <button
-            type="button"
-            onClick={reload}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-brand-deep px-4 py-2 text-xs font-bold text-white shadow"
-          >
-            <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.5} />
-            تلاش دوباره
-          </button>
-        </div>
-      </div>
-    );
-  }
-
+  if (loading) return <div className="merchant-stack">{heading}<PanelLoading label="در حال بارگذاری کمپین‌ها…" /></div>;
+  if (loadFailed) return <div className="merchant-stack">{heading}
+    <PanelIssue retry={reload}>بارگذاری کمپین‌ها انجام نشد</PanelIssue>
+  </div>;
   return (
-    <div className="space-y-4 pb-8">
+    <div className="merchant-stack">
       {heading}
-
-      {formError && (
-        <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
-          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-          <p className="leading-5">{formError}</p>
-        </div>
-      )}
-
-      {formSuccess && (
-        <div role="status" className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-          <p className="leading-5">{formSuccess}</p>
-        </div>
-      )}
-
-      {loadingProducts ? <p role="status" className="panel-surface p-4 text-sm text-slate-600">در حال بررسی کالاهای قابل خرید فروشگاه…</p> :
-        incompleteProducts ? <div role="alert" className="panel-surface flex flex-wrap items-center gap-3 p-4 text-sm text-amber-900">
-          دریافت فهرست کامل کالاهای قابل خرید انجام نشد.
-          <button type="button" className="min-h-11 font-bold underline" onClick={reloadProducts}>تلاش دوباره</button>
-        </div> : !eligibleProducts.length ? <section className="panel-surface space-y-3 p-4 sm:p-5">
-          <h3 className="font-bold text-[var(--ui-ink)]">برای ساخت اولین کمپین تخفیف، یک محصول قابل فروش به فروشگاهت اضافه کن</h3>
-          {onOpenCatalog && <button type="button" className="inline-flex min-h-11 items-center rounded-xl bg-brand-deep px-4 text-sm font-bold text-white"
-            onClick={onOpenCatalog}>انتخاب کالا</button>}
-        </section> : <details className="group rounded-2xl border border-[var(--ui-line)] bg-white p-4 shadow-sm sm:p-5"
-        onToggle={event => setFormOpen(event.currentTarget.open)}>
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl text-base font-extrabold text-[var(--ui-ink)] focus-visible:ring-2 focus-visible:ring-brand">
-          <Plus aria-hidden="true" className="size-5 shrink-0 text-brand-deep" />
+      {(formError || formSuccess) && <div ref={feedback} tabIndex={-1} className={formError ? 'merchant-issue' : 'merchant-tag'}
+        role={formError ? 'alert' : 'status'}>{formError || formSuccess}</div>}
+      {loadingProducts ? <PanelLoading label="در حال بررسی کالاهای قابل خرید فروشگاه…" media rows={2} /> :
+        incompleteProducts ? <PanelIssue retry={reloadProducts}>دریافت فهرست کامل کالاهای قابل خرید انجام نشد.</PanelIssue>
+        : !eligibleProducts.length ? <PanelEmpty title="کالای قابل فروش نداری"
+          detail="برای ساخت اولین کمپین تخفیف، یک محصول قابل فروش به فروشگاهت اضافه کن"
+          action={onOpenCatalog && <PanelAction onClick={onOpenCatalog}>انتخاب کالا</PanelAction>} />
+        : <details ref={editor} className="merchant-compose seller-campaign"
+          onToggle={event => setFormOpen(event.currentTarget.open)}>
+        <summary className="merchant-line">
+          <Plus aria-hidden="true" size={20} />
           ساخت کمپین تخفیف
-          <ChevronDown aria-hidden="true" className="ms-auto size-5 shrink-0 text-brand-deep group-open:rotate-180" />
+          <ChevronDown aria-hidden="true" className="ms-auto" size={20} />
         </summary>
-        <p className="mb-3 mt-2 border-t border-slate-100 pt-3 text-sm leading-6 text-slate-600">نام کمپین و تخفیف آن در فروشگاه و صفحه کالا نمایش داده می‌شود.</p>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="merchant-stack">
           {/* Campaign Name */}
           <div>
-            <label htmlFor="seller-campaign-name" className="block text-[11px] font-bold text-slate-700 mb-1.5">
-              نام جشنواره / کمپین <span className="text-rose-500">*</span>
+            <label htmlFor="seller-campaign-name" className="block text-sm font-medium text-slate-700 mb-2">
+              نام کمپین <span className="text-rose-500">*</span>
             </label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              id="seller-campaign-name" aria-label="نام جشنواره" placeholder="مثلاً: جشنواره شگفت‌انگیز پاییزه، فروش ویژه آخر هفته..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-800 focus:bg-white focus:border-brand-deep focus:outline-none transition"
+              id="seller-campaign-name" aria-label="نام جشنواره" placeholder="نامی که مشتری می‌بیند"
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-xs text-slate-800 focus:bg-white focus:border-brand-deep focus-visible:outline-2 focus-visible:outline-brand"
             />
           </div>
 
           {/* Time Window */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="seller-dates">
             <div>
-              <label htmlFor="seller-campaign-start" className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+              <label htmlFor="seller-campaign-start" className="block text-sm font-medium text-slate-700 mb-2 flex items-center gap-1">
+                <Calendar className="w-4 h-4 text-slate-400" />
                 <span>تاریخ و ساعت شروع</span>
               </label>
               <input
                 type="datetime-local" lang="fa-IR"
                 id="seller-campaign-start" aria-label="تاریخ و ساعت شروع" value={range.startsAt}
                 onChange={(e) => setRange((prev) => ({ ...prev, startsAt: e.target.value }))}
-                className="min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:bg-white focus:outline-none"
+                className="min-h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:bg-white focus-visible:outline-2 focus-visible:outline-brand"
               />
               <SellerCalendar label="شروع" value={range.startsAt} onChange={value => setRange(prev => ({ ...prev, startsAt: value }))} />
-            {range.startsAt && <p className="mt-1 text-[11px] text-slate-600">شروع: {new Date(range.startsAt).toLocaleString('fa-IR')}</p>}
+            {range.startsAt && <p className="mt-1 text-xs text-slate-600">شروع: {new Date(range.startsAt).toLocaleString('fa-IR')}</p>}
             </div>
             <div>
-              <label htmlFor="seller-campaign-end" className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+              <label htmlFor="seller-campaign-end" className="block text-sm font-medium text-slate-700 mb-2 flex items-center gap-1">
+                <Calendar className="w-4 h-4 text-slate-400" />
                 <span>تاریخ و ساعت پایان</span>
               </label>
               <input
                 type="datetime-local" lang="fa-IR"
                 id="seller-campaign-end" aria-label="تاریخ و ساعت پایان" value={range.endsAt}
                 onChange={(e) => setRange((prev) => ({ ...prev, endsAt: e.target.value }))}
-                className="min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:bg-white focus:outline-none"
+                className="min-h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:bg-white focus-visible:outline-2 focus-visible:outline-brand"
               />
               <SellerCalendar label="پایان" value={range.endsAt} onChange={value => setRange(prev => ({ ...prev, endsAt: value }))} />
-            {range.endsAt && <p className="mt-1 text-[11px] text-slate-600">پایان: {new Date(range.endsAt).toLocaleString('fa-IR')}</p>}
+            {range.endsAt && <p className="mt-1 text-xs text-slate-600">پایان: {new Date(range.endsAt).toLocaleString('fa-IR')}</p>}
             </div>
           </div>
 
-          <p className="text-xs text-slate-600">زمان دستگاه ({Intl.DateTimeFormat().resolvedOptions().timeZone}) · معادل شمسی زیر هر تاریخ آمده است.</p>
           <div>
-            <label className="block text-[11px] font-bold text-slate-700 mb-2">نوع تخفیف و هدف‌گذاری</label>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setCampaignTargetMode('custom_products')}
-                className={`py-2 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-                  campaignTargetMode === 'custom_products'
-                    ? 'border-brand bg-brand-soft text-brand-deep shadow-2xs'
-                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>انتخاب محصولات و مدل‌ها</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCampaignTargetMode('niche')}
-                className={`py-2 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-                  campaignTargetMode === 'niche'
-                    ? 'border-brand bg-brand-soft text-brand-deep shadow-2xs'
-                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <span>یک دسته‌بندی (موضوع)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCampaignTargetMode('store')}
-                className={`py-2 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-                  campaignTargetMode === 'store'
-                    ? 'border-brand bg-brand-soft text-brand-deep shadow-2xs'
-                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <span>تخفیف عمومی کل فروشگاه</span>
-              </button>
+            <h3>تخفیف برای کدام کالاهاست؟</h3>
+            <div role="group" aria-label="نوع تخفیف و هدف‌گذاری" className="merchant-tabs">
+              {([['custom_products', 'کالا و مدل'], ['niche', 'یک موضوع'], ['store', 'کل فروشگاه']] as const).map(([key, title]) =>
+                <button type="button" key={key} aria-pressed={campaignTargetMode === key} onClick={() => setCampaignTargetMode(key)}>{title}</button>)}
             </div>
           </div>
 
           {/* Whole Store Scope Inputs */}
           {campaignTargetMode === 'store' && (
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-              <label htmlFor="seller-campaign-all" className="block text-[11px] font-bold text-slate-700">درصد تخفیف کل محصولات فروشگاه (%)</label>
+            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
+              <label htmlFor="seller-campaign-all" className="block text-sm font-medium text-slate-700">درصد تخفیف کل محصولات فروشگاه</label>
               <div className="flex items-center gap-2 max-w-xs">
                 <input
-                  type="number"
+                  type="number" inputMode="numeric"
                   min="1"
                   max="90"
                   id="seller-campaign-all" aria-label="درصد تخفیف فروشگاه" value={storeDiscountValue}
                   onChange={(e) => setStoreDiscountValue(e.target.value)}
-                  className="w-24 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-center font-bold"
+                  className="w-24 rounded-lg border border-slate-200 bg-white px-3 py-2 text-base text-center font-bold"
                 />
                 <Percent className="w-4 h-4 text-slate-400" />
-                <span className="text-[11px] text-slate-500">از حاشیه سود شما کسر می‌شود.</span>
+                <span className="text-xs text-slate-500">از حاشیه سود شما کسر می‌شود.</span>
               </div>
             </div>
           )}
 
           {/* Niche Scope Inputs */}
           {campaignTargetMode === 'niche' && (
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="seller-campaign-topic" className="block text-[11px] font-bold text-slate-700 mb-1">انتخاب موضوع</label>
+                  <label htmlFor="seller-campaign-topic" className="block text-sm font-medium text-slate-700 mb-1">انتخاب موضوع</label>
                   <select
                     id="seller-campaign-topic" aria-label="موضوع تخفیف" value={selectedNicheId}
                     onChange={(e) => setSelectedNicheId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
                   >
                     <option value="">انتخاب دسته‌بندی...</option>
                     {niches.map((n) => (
@@ -521,15 +447,15 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="seller-campaign-topic-percent" className="block text-[11px] font-bold text-slate-700 mb-1">درصد تخفیف این موضوع (%)</label>
+                  <label htmlFor="seller-campaign-topic-percent" className="block text-sm font-medium text-slate-700 mb-1">درصد تخفیف این موضوع</label>
                   <div className="flex items-center gap-2">
                     <input
-                      type="number"
+                      type="number" inputMode="numeric"
                       min="1"
                       max="90"
                       id="seller-campaign-topic-percent" aria-label="درصد تخفیف موضوع" value={nicheDiscountValue}
                       onChange={(e) => setNicheDiscountValue(e.target.value)}
-                      className="w-24 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-center font-bold"
+                      className="w-24 rounded-lg border border-slate-200 bg-white px-3 py-2 text-base text-center font-bold"
                     />
                     <Percent className="w-4 h-4 text-slate-400" />
                   </div>
@@ -540,31 +466,21 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
 
           {/* CUSTOM PRODUCTS & VARIANTS SELECTION */}
           {campaignTargetMode === 'custom_products' && (
-            <div className="space-y-3 border border-slate-200 rounded-2xl p-3 bg-slate-50/50">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/80 pb-2.5">
-                <div>
-                  <h4 className="text-xs font-black text-slate-800">انتخاب کالاها و مدل‌ها</h4>
-                  <p className="text-[10px] text-slate-500">
-                    کالاهایی که تیک می‌خورند وارد جشنواره می‌شوند. برای کالاهای دارای مدل، می‌توانید روی هر رنگ/سایز تخفیف جدا بگذارید.
-                  </p>
+            <div className="merchant-stack">
+              <div className="merchant-links">
+                <div className="merchant-line">
+                  <h4>انتخاب کالاها و مدل‌ها</h4>
+                  <HelpExplainer title="انتخاب کالاها و مدل‌ها" text="فقط کالاهای انتخابی وارد کمپین می‌شوند. برای رنگ یا اندازهٔ خاص، تنظیم تخفیف مدل‌ها را باز کن." />
                 </div>
-                <div className="relative min-w-[200px]">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5" />
-                  <input
-                    type="text"
-                    aria-label="جستجوی کالای کمپین"
-                    value={productSearch}
-                    onChange={(e) => setProductSearch(e.target.value)}
-                    placeholder="جستجوی کالا..."
-                    className="w-full rounded-xl border border-slate-200 bg-white pr-8 pl-3 py-1.5 text-[11px] focus:outline-none focus:border-brand-deep"
-                  />
-                </div>
+                <label className="merchant-search">
+                  <Search size={20} aria-hidden="true" />
+                  <input type="search" aria-label="جستجوی کالای کمپین" value={productSearch}
+                    onChange={event => setProductSearch(inputDigits(event.target.value))} placeholder="جست‌وجوی کالا" />
+                </label>
               </div>
-
-              {!filteredProducts.length && <p className="text-xs text-slate-600">کالای قابل خریدی با این جست‌وجو پیدا نشد.</p>}
-
-              {/* Product List */}
-              <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+              {!filteredProducts.length && <PanelEmpty title="کالای قابل خریدی با این جست‌وجو پیدا نشد."
+                detail="نام کوتاه‌تری از کالا را وارد کن." action={<button type="button" className="merchant-link" onClick={() => setProductSearch('')}>پاک کردن جست‌وجو</button>} />}
+              <div className="seller-targets">
                 {filteredProducts.map((product) => {
                   const isSelected = selectedProductIds.includes(product.id);
                   const variants = sellableModels(product);
@@ -581,68 +497,44 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
                   };
 
                   return (
-                    <div
-                      key={product.id}
-                      className={`rounded-xl border transition ${
-                        isSelected
-                          ? 'border-brand bg-white shadow-2xs'
-                          : 'border-slate-200/80 bg-white opacity-85 hover:opacity-100'
-                      }`}
-                    >
-                      {/* Product Header Row */}
-                      <div className="p-3 flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <input
-                            type="checkbox"
-                            aria-label={"انتخاب " + product.title} checked={isSelected}
-                            onChange={() => toggleProductSelection(product)}
-                            className="h-4 w-4 rounded border-slate-300 text-brand-deep focus:ring-brand cursor-pointer"
-                          />
-                          <img
-                            src={product.image}
-                            alt={product.title}
-                            className="w-10 h-10 object-cover rounded-xl border border-slate-100 shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <h5 className="text-xs font-bold text-slate-900 truncate">{product.title}</h5>
-                            <div className="flex items-center gap-2 mt-0.5 text-[10px] text-slate-500">
-                              <span>قیمت: {priced.variant?.label ? `${priced.variant.label} · ` : ''}{formatPrice(priced.triple.price)} تومان</span>
-                              {priceRange.hasRange && (
-                                <span className="text-slate-400">بازه قیمت: {formatPrice(priceRange.min)} تا {formatPrice(priceRange.max)} تومان</span>
-                              )}
-                              {hasVariants && (
-                                <span className="bg-brand-soft text-brand-deep px-1.5 py-0.2 rounded font-semibold">
-                                  {toPersianDigits(variants.length)} مدل
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
+                    <div key={product.id} data-selected={isSelected || undefined}>
+                      <div className="merchant-links">
+                        <label className="seller-choose">
+                          <input type="checkbox" aria-label={'انتخاب ' + product.title} checked={isSelected}
+                            onChange={() => toggleProductSelection(product)} />
+                          {product.image && <img src={product.image} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} />}
+                          <span>
+                            <strong>{product.title}</strong>
+                            <span className="merchant-meta block">قیمت: {priced.variant?.label ? `${priced.variant.label} · ` : ''}{formatPrice(priced.triple.price)} تومان</span>
+                            {priceRange.hasRange && <span className="merchant-meta block">بازه قیمت: {formatPrice(priceRange.min)} تا {formatPrice(priceRange.max)} تومان</span>}
+                            {hasVariants && <span className="merchant-meta">{toPersianDigits(variants.length)} مدل</span>}
+                          </span>
+                        </label>
 
                         {/* Controls if selected */}
                         {isSelected && (
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="merchant-line flex-wrap">
                             {!hasVariants ? (
-                              <div className="flex items-center gap-1.5 bg-slate-50 px-2 py-1 rounded-xl border border-slate-200">
-                                <span className="text-[10px] text-slate-600 font-bold">تخفیف:</span>
+                              <div className="merchant-line">
+                                <span className="text-xs text-slate-600 font-bold">تخفیف:</span>
                                 <input
-                                  type="number"
+                                  type="number" inputMode="numeric"
                                   min="1"
                                   max="90"
                                   aria-label={"تخفیف " + product.title} value={config.discountPercent}
                                   onChange={(e) => setProductBaseDiscount(product.id, Number(e.target.value))}
-                                  className="w-12 text-center text-xs font-extrabold text-brand-deep bg-white rounded border border-slate-200 py-0.5"
+                                  className="w-24 text-center text-xs font-bold text-brand-deep bg-white rounded border border-slate-200 py-1"
                                 />
-                                <span className="text-[10px] text-slate-400">٪</span>
+                                <span className="text-xs text-slate-400">٪</span>
                               </div>
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => toggleExpand(product.id)}
-                                className="inline-flex items-center gap-1 text-[11px] text-brand-deep hover:text-brand-deep font-bold px-2 py-1 rounded-xl bg-brand-soft/80 border border-brand-border"
+                                className="merchant-link" aria-expanded={isExpanded}
                               >
                                 <span>تنظیم تخفیف مدل‌ها</span>
-                                {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                                {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                               </button>
                             )}
                           </div>
@@ -651,18 +543,18 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
 
                       {/* Variants Accordion */}
                       {isSelected && hasVariants && isExpanded && (
-                        <div className="border-t border-slate-100 bg-slate-50/70 p-3 rounded-b-xl space-y-2">
-                          <div className="flex items-center justify-between pb-2 border-b border-slate-200/60 text-[10px] text-slate-600">
-                            <span className="font-bold">مدل‌های کالا (رنگ، سایز یا ویژگی)</span>
-                            <div className="flex items-center gap-1.5">
-                              <span>اعمال سریع درصد یکسان:</span>
+                        <div className="merchant-stack py-3">
+                          <div className="merchant-links">
+                            <h5>مدل‌های کالا</h5>
+                            <div className="merchant-line flex-wrap">
+                              <span>درصد همهٔ مدل‌ها</span>
                               <input
-                                type="number"
+                                type="number" inputMode="numeric"
                                 min="1"
                                 max="90"
                                 aria-label={"تخفیف تمام مدل‌های " + product.title} defaultValue={10}
                                 id={`quick-${product.id}`}
-                                className="w-12 text-center text-xs font-bold bg-white rounded border border-slate-300 py-0.5"
+                                className="w-24 text-center text-xs font-bold bg-white rounded border border-slate-300 py-1"
                               />
                               <button
                                 type="button"
@@ -670,7 +562,7 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
                                   const input = document.getElementById(`quick-${product.id}`) as HTMLInputElement;
                                   if (input) applyUniformDiscountToVariants(product, Number(input.value));
                                 }}
-                                className="px-2 py-0.5 bg-brand text-white rounded text-[10px] font-bold hover:bg-brand"
+                                className="merchant-button merchant-secondary"
                               >
                                 اعمال
                               </button>
@@ -683,22 +575,22 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
                               return (
                                 <div
                                   key={v.id}
-                                  className="flex items-center justify-between p-2 rounded-xl bg-white border border-slate-200 text-xs"
+                                  className="merchant-links border-t py-2"
                                 >
-                                  <div className="min-w-0 pr-1">
-                                    <span className="font-bold text-slate-800 block truncate">{v.name}</span>
-                                    <span className="text-[10px] text-slate-400">موجودی: {toPersianDigits(v.stock ?? 0)}</span>
+                                  <div className="min-w-0">
+                                    <strong className="block">{v.name}</strong>
+                                    <span className="merchant-meta">موجودی: {v.stock == null ? 'نامشخص' : toPersianDigits(v.stock)}</span>
                                   </div>
                                   <div className="flex items-center gap-1 shrink-0">
                                     <input
-                                      type="number"
+                                      type="number" inputMode="numeric"
                                       min="1"
                                       max="90"
-                                      aria-label={"تخفیف مدل " + v.id} value={val}
+                                      aria-label={"تخفیف مدل " + v.name} value={val}
                                       onChange={(e) => setVariantDiscount(product.id, v.id, Number(e.target.value))}
-                                      className="w-12 text-center text-xs font-extrabold text-brand-deep bg-slate-50 border border-slate-200 rounded py-1"
+                                      className="w-24 text-center text-xs font-bold text-brand-deep bg-slate-50 border border-slate-200 rounded py-1"
                                     />
-                                    <span className="text-[10px] text-slate-500 font-bold">٪</span>
+                                    <span className="text-xs text-slate-500 font-bold">٪</span>
                                   </div>
                                 </div>
                               );
@@ -713,98 +605,60 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
             </div>
           )}
 
-          {campaignItems.length > 0 && <section aria-label="پیش‌نمایش اثر تخفیف" className="space-y-2 rounded-xl border border-brand-border bg-brand-soft p-3 text-sm text-[var(--ui-ink)]">
-            <p className="font-bold">{toPersianDigits(new Set(campaignItems.map(item => item.product.id)).size)} کالا · {toPersianDigits(campaignItems.length)} مورد شامل مدل‌ها</p>
-            <p>درصد تخفیف از قیمت فروش کم می‌شود و حداکثر به اندازهٔ حاشیهٔ سود فروشنده است.</p>
-            {sample?.preview && <p>نمونهٔ {sample.product.title}{sample.model ? `، ${sample.model.name}` : ''} با {toPersianDigits(sample.percent)}٪ تخفیف تنظیم‌شده
-              <span className="block">کاهش قیمت {formatPrice(sample.preview.difference)} تومان · سود هر فروش از {formatPrice(sample.preview.before)} به {formatPrice(sample.preview.after)} تومان</span>
-              <span className="block text-xs text-slate-600">محاسبه با تعرفهٔ فعلی و پیش از اعمال تخفیف‌های دیگر.</span>
-            </p>}
-            <p className="text-xs leading-6">شروع و پایان کمپین مطابق زمان‌بندی بالا خواهد بود.</p>
+          {marginStatus === 'loading' && <PanelLoading label="بررسی قیمت مدل‌ها" rows={1} />}
+          {marginStatus === 'failed' && <PanelIssue retry={() => setMarginAttempt(attempt => attempt + 1)}>پیش‌نمایش سود مدل‌ها دریافت نشد.</PanelIssue>}
+          {campaignItems.length > 0 && <section aria-label="پیش‌نمایش اثر تخفیف" className="merchant-strip">
+            <strong>{toPersianDigits(new Set(campaignItems.map(item => item.product.id)).size)} کالا · {toPersianDigits(campaignItems.length)} مورد شامل مدل‌ها</strong>
+            {sample?.preview && <div>
+              <div className="merchant-line">
+                <span>نمونهٔ {sample.product.title}{sample.model ? `، ${sample.model.name}` : ''} با {toPersianDigits(sample.percent)}٪ تخفیف تنظیم‌شده</span>
+                <HelpExplainer title="پیش‌نمایش اثر تخفیف" text="تخفیف از قیمت فروش کم می‌شود و حداکثر به اندازهٔ حاشیهٔ سود فروشنده است. این محاسبه با تعرفهٔ فعلی و پیش از اعمال تخفیف‌های دیگر است." />
+              </div>
+              <p>کاهش قیمت {formatPrice(sample.preview.difference)} تومان · سود هر فروش از {formatPrice(sample.preview.before)} به {formatPrice(sample.preview.after)} تومان</p>
+            </div>}
           </section>}
-
-          <button
-            type="submit"
-            disabled={submitting || !campaignItems.length}
-            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white hover:bg-brand-deep/90 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50 sm:w-auto"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{submitting ? 'در حال ثبت جشنواره...' : 'ایجاد و فعال‌سازی جشنواره'}</span>
-          </button>
+          <PanelAction type="submit" pending={submitting} reason={campaignItems.length ? undefined
+            : campaignTargetMode === 'custom_products' ? 'یک کالای قابل خرید را با درصد تخفیف معتبر انتخاب کن.'
+            : campaignTargetMode === 'niche' && !selectedNicheId ? 'موضوع تخفیف را انتخاب کن.'
+            : 'محدودهٔ انتخابی باید کالای قابل خرید و درصد تخفیف معتبر داشته باشد.'}>
+            {formError && appliedTargets.length ? 'ثبت موارد باقی‌مانده' : 'ایجاد و فعال‌سازی جشنواره'}
+          </PanelAction>
         </form>
       </details>}
-
-      {/* Existing Active Campaigns List */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2">
-            <Percent className="w-4 h-4 text-emerald-600" />
-            <h3 className="text-base font-extrabold text-slate-900">کمپین‌های ثبت‌شده</h3>
-          </div>
-          <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
-            {toPersianDigits(campaigns.length)} مورد
-          </span>
+      <section className="merchant-stack" aria-label="کمپین‌های ثبت‌شده">
+        <div className="merchant-links">
+          <h3>کمپین‌های ثبت‌شده</h3>
+          <span className="merchant-meta">{toPersianDigits(campaigns.length)} مورد</span>
         </div>
-
-        {campaigns.length === 0 ? (
-          <div className="p-8 text-center text-slate-400 text-xs">
-            هنوز جشنواره یا تخفیفی برای این فروشگاه تعریف نشده است.
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {campaigns.map((c) => {
-              const status = campaignStatus(c);
-              return (
-                <div
-                  key={c.id}
-                  className="p-3 rounded-xl border border-slate-100 bg-slate-50/50 hover:bg-white hover:border-slate-200 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-extrabold text-slate-900">{c.name}</span>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${status.tone}`}>
-                        {status.label}
-                      </span>
-                      <span className="text-[10px] bg-brand-soft text-brand-deep px-2 py-0.5 rounded-md font-bold">
-                        {toPersianDigits(c.value)}٪ تخفیف
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 flex items-center gap-2">
-                      <span>هدف: {targetTitle(c)}</span>
-                      <span>•</span>
-                      <span>تا {new Date(c.endsAt).toLocaleDateString('fa-IR')}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                    <button
-                      type="button"
-                      onClick={() => handleToggle(c)}
-                      disabled={!c.isActive && (loadingProducts || incompleteProducts || !eligibleProducts.length)}
-                      className="min-h-11 min-w-11 rounded-xl text-slate-500 hover:bg-slate-200 transition disabled:opacity-40"
-                      title={c.isActive ? 'غیرفعال‌سازی' : 'فعال‌سازی'}
-                      aria-label={c.isActive ? 'غیرفعال‌سازی کمپین' : 'فعال‌سازی کمپین'}
-                    >
-                      {c.isActive ? (
-                        <ToggleRight className="w-5 h-5 text-emerald-600" />
-                      ) : (
-                        <ToggleLeft className="w-5 h-5 text-slate-400" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(c)}
-                      className="p-1.5 rounded-xl text-rose-500 hover:bg-rose-50 transition"
-                      title="حذف کمپین"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+        {!campaigns.length && <p role="status" className="merchant-meta">هنوز جشنواره یا تخفیفی برای این فروشگاه تعریف نشده است. بعد از ساخت، زمان اجرا را اینجا می‌بینی.</p>}
+        {campaigns.map(c => {
+          const status = campaignStatus(c);
+          const changing = updating?.id === c.id;
+          return <article key={c.id} className="merchant-record">
+            <div className="merchant-links">
+              <h4>{c.name}</h4>
+              <span className="merchant-tag">{status.label}</span>
+            </div>
+            <p>{targetTitle(c)} · {toPersianDigits(c.value)}٪ تخفیف</p>
+            <p className="merchant-meta">{new Date(c.startsAt).toLocaleString('fa-IR')} تا {new Date(c.endsAt).toLocaleString('fa-IR')}</p>
+            <div className="merchant-line flex-wrap">
+              <PanelAction secondary onClick={async () => {
+                setUpdating({id: c.id, action: 'toggle'});
+                try { await handleToggle(c); } finally { setUpdating(undefined); }
+              }} pending={changing && updating.action === 'toggle'} disabled={!!updating}
+                reason={!c.isActive && (loadingProducts || incompleteProducts || !eligibleProducts.length)
+                  ? 'برای فعال‌سازی، ابتدا فهرست کالاهای قابل فروش را بررسی کن.' : undefined}
+                aria-label={c.isActive ? 'غیرفعال‌سازی کمپین' : 'فعال‌سازی کمپین'}>
+                {c.isActive ? 'غیرفعال‌سازی' : 'فعال‌سازی'}
+              </PanelAction>
+              <PanelAction secondary aria-label="حذف کمپین" pending={changing && updating.action === 'delete'} disabled={!!updating} onClick={async () => {
+                if (!window.confirm(`کمپین «${c.name}» حذف شود؟`)) return;
+                setUpdating({id: c.id, action: 'delete'});
+                try { await handleDelete(c); } finally { setUpdating(undefined); }
+              }}><Trash2 size={16} aria-hidden="true" />حذف کمپین</PanelAction>
+            </div>
+          </article>;
+        })}
       </section>
     </div>
   );

@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
-import { Gauge } from 'lucide-react';
+import { PanelAction, PanelIssue, PanelLoading, PanelTitle } from '../common/MerchantUI';
+import { HelpExplainer } from '../common/HelpExplainer';
 import { useSellerProfile } from '../../context/SellerProfileContext';
 import { getSellerPlans, priceFor, type SellerPlan, type PlanQuote, type SellerProfile } from '../../services/sellerMembership';
 import { isMockMode, type ApiError } from '../../services/apiClient';
@@ -36,8 +36,7 @@ export function sellerStoreLimit(stores: readonly Pick<SellerStore, 'activePlanI
 }
 
 type Purchase = { plan: SellerPlan; quote: PlanQuote };
-const actionStyle = 'min-h-11 rounded-xl bg-brand-deep px-4 py-2 text-sm font-bold text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-deep disabled:opacity-50';
-const secondaryStyle = 'min-h-11 rounded-xl border border-brand-border bg-white px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg disabled:opacity-60';
+const secondaryStyle = 'merchant-button merchant-secondary';
 const number = (n: number) => n.toLocaleString('fa-IR');
 export function planCapacity(plan: Pick<SellerPlan, 'maxStores' | 'nicheLimit' | 'productLimit' | 'allowedCustomDomains'>) {
   return [
@@ -55,7 +54,7 @@ export function ProfileExpiry({ profile, onRenew }: { profile: SellerProfile; on
   if (onRenew && !expiring && !profile.expired) return null;
   const validity = showPaidSellerPlans ? 'اعتبار طرح ' + profile.planName : 'اعتبار دسترسی حساب';
   const dateLabel = date.toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'long' });
-  return <div className={`mt-2 flex flex-wrap items-center justify-between gap-2 text-sm leading-6 ${expiring || profile.expired ? 'rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950' : 'text-slate-600'}`}>
+  return <div className={`mt-2 flex flex-wrap items-center justify-between gap-2 text-sm leading-6 ${expiring || profile.expired ? 'rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950' : 'text-slate-600'}`}>
     <span>{profile.expired ? `${validity} تمام شده است. اطلاعات شما حفظ شده است.${showPaidSellerPlans ? ' برای افزودن موارد جدید، اشتراک را تمدید کنید.' : ''}`
       : `${showPaidSellerPlans && profile.trialActive ? 'فرصت رایگان' : validity} تا ${dateLabel} است.`}</span>
     {onRenew && <button className={secondaryStyle} type="button" onClick={onRenew}>{showPaidSellerPlans ? 'بررسی و تمدید' : 'دیدن وضعیت حساب'}</button>}
@@ -119,70 +118,58 @@ function SellerSubscriptionContent({ onManageStores }: { onManageStores: () => v
     }
   };
 
-  if (error || (showPaidSellerPlans && plans?.length === 0) || isMockMode()) {
-    return <section className="space-y-3 rounded-xl border border-brand-border bg-white p-4 text-sm">
-      <p role="alert">{isMockMode() ? 'اطلاعات اشتراک در حالت نمایشی در دسترس نیست.' : showPaidSellerPlans ? 'دریافت طرح‌ها یا اطلاعات حساب انجام نشد.' : 'دریافت اطلاعات حساب انجام نشد.'}</p>
-      {!isMockMode() && <button className={secondaryStyle} onClick={reloadAll}>تلاش دوباره</button>}
-    </section>;
+  if (isMockMode()) return <p className="merchant-sheet" role="alert">اطلاعات اشتراک در حالت نمایشی در دسترس نیست.</p>;
+  if (error || (showPaidSellerPlans && plans?.length === 0)) {
+    return <PanelIssue retry={reloadAll}>{showPaidSellerPlans
+      ? 'دریافت طرح‌ها یا اطلاعات حساب انجام نشد.' : 'دریافت اطلاعات حساب انجام نشد.'}</PanelIssue>;
   }
   if (!profile || (showPaidSellerPlans && (!plans || completedRevision > profile.revision))) {
-    return <div role="status" className="space-y-3" aria-label="دریافت وضعیت اشتراک">
-      {[1, 2, 3].map(key => <div key={key} className="h-24 rounded-xl bg-slate-100 motion-safe:animate-pulse" />)}
-    </div>;
+    return <PanelLoading label="دریافت وضعیت اشتراک" rows={4} />;
   }
   const limits = [
     { label: 'محصولات', used: profile.productCount, max: profile.productLimit || null },
     { label: 'فروشگاه‌ها', used: profile.storeCount, max: profile.maxStores },
     { label: 'موضوع‌ها', used: profile.nicheIds.length, max: profile.nicheLimit || null },
-    { label: 'دامنه‌های اختصاصی', used: profile.domainCount, max: profile.allowedCustomDomains || null },
+    { label: 'دامنه‌های اختصاصی', used: profile.domainCount, max: profile.allowedCustomDomains },
   ];
   const trial = profile.planId === 'base' && !profile.trialUsed;
   const heading = showPaidSellerPlans ? `${profile.expired ? 'اشتراک پایان‌یافته' : 'اشتراک فعلی'}: ${profile.planName}`
     : profile.planId === 'base' ? 'طرح پایهٔ رایگان' : 'ظرفیت حساب';
-  return <div className="space-y-4 pb-6">
-    <SupplierSectionHeading title={showPaidSellerPlans ? 'اشتراک حساب' : 'ظرفیت حساب'} icon={<Gauge />}
-      description="ظرفیت کالاها، فروشگاه‌ها و موضوع‌های حسابت را ببین."
-      help="ظرفیت‌ها بین همهٔ فروشگاه‌های حسابت مشترک‌اند و هر کالا در هر فروشگاه یک‌بار شمرده می‌شود. موضوع هم سطح حساب است و برای همهٔ فروشگاه‌هایت اعمال می‌شود." />
-    <section className="rounded-2xl border border-brand-border bg-white p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-base font-extrabold">{heading}</h3>
-          <p className="mt-1 break-words text-sm text-slate-600">فروشگاه فعال: <bdi>{currentStore.name}</bdi></p>
-        </div>
-        <button type="button" className={secondaryStyle} onClick={onManageStores}>مدیریت فروشگاه‌ها</button>
-      </div>
+  return <div className="merchant-stack">
+    <PanelTitle title={heading}
+      help="ظرفیت‌ها بین همهٔ فروشگاه‌های حسابت مشترک‌اند. هر کالا در هر فروشگاه یک‌بار شمرده می‌شود. موضوع‌ها برای همهٔ فروشگاه‌هایت اعمال می‌شوند. دامنه‌های در انتظار تأیید هم بخشی از ظرفیت را می‌گیرند."
+      status={<>فروشگاه فعال: <bdi>{currentStore.name}</bdi></>}
+      action={<PanelAction secondary={!!uncertain} onClick={onManageStores}>مدیریت فروشگاه‌ها</PanelAction>} />
+    <section aria-label="ظرفیت حساب">
       <ProfileExpiry profile={profile} />
-      {currentStore.activeProductIds && <p className="text-sm leading-7 text-slate-700">
-        سهم «<bdi>{currentStore.name}</bdi>» از ظرفیت مصرف‌شدهٔ حساب {number(currentStore.activeProductIds.length)} کالا از {number(profile.productCount)} کالاست.
-      </p>}
-      <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-brand-border pt-4 text-sm lg:grid-cols-4">
+      <dl className="seller-capacity">
         {limits.map(({label, used, max}) => <div key={label}>
-          <dt className="text-slate-600">{label}</dt>
-          <dd className="mt-1 font-bold">{max === null ? `${number(used)} · نامحدود` : `${number(used)} از ${number(max)}`}</dd>
-          {max !== null && <dd className="mt-1 text-xs text-brand-deep">{number(Math.max(0, max - used))} ظرفیت آزاد</dd>}
-          {max !== null && max > 0 && <div aria-hidden className="mt-2 h-1 overflow-hidden rounded-full bg-slate-100">
-            {/* Full-but-normal capacity (e.g. 1 of 1 store) is not a
-                warning: red only when usage is over the limit, and the
-                fill uses the soft brand derivative, not solid violet. */}
-            <div style={{ width: Math.min(100, 100 * used / max) + '%' }} className={`h-full ${used > max ? 'bg-rose-600' : 'bg-brand-border'}`} />
-          </div>}
+          <dt>{label}</dt>
+          <dd><strong>{max === null ? `${number(used)} · نامحدود` : `${number(used)} از ${number(max)}`}</strong></dd>
+          {max !== null && <dd className="merchant-meta">{max === 0 ? 'در این طرح فعال نیست'
+            : used > max ? `${number(used - max)} بیش از ظرفیت` : `${number(max - used)} ظرفیت آزاد`}</dd>}
+          {max !== null && max > 0 && <dd aria-hidden="true">
+            <div className="seller-used" style={{ inlineSize: `${Math.min(100, 100 * used / max)}%` }} />
+          </dd>}
         </div>)}
       </dl>
-      <p className="mt-3 text-xs leading-6 text-slate-600">ظرفیت‌ها بین همهٔ فروشگاه‌های حساب مشترک‌اند. هر کالا در هر فروشگاه یک‌بار شمرده می‌شود. دامنه‌های در انتظار تأیید هم بخشی از ظرفیت را می‌گیرند.</p>
+      {currentStore.activeProductIds && <p className="merchant-meta">
+        سهم «<bdi>{currentStore.name}</bdi>» از ظرفیت مصرف‌شدهٔ حساب {number(currentStore.activeProductIds.length)} کالا از {number(profile.productCount)} کالاست.
+      </p>}
     </section>
-    {showPaidSellerPlans && message && <div role="alert" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-950">
+    {showPaidSellerPlans && message && <div role="alert" className="merchant-issue">
       <p>{message}</p>
-      {uncertain && <button disabled={busy} className={secondaryStyle} onClick={() => void submit(uncertain)}>پیگیری درخواست {uncertain.plan.name}</button>}
+      {uncertain && <PanelAction pending={busy} onClick={() => void submit(uncertain)}>پیگیری درخواست {uncertain.plan.name}</PanelAction>}
     </div>}
-    {showPaidSellerPlans && plans && <section className="overflow-hidden rounded-2xl border border-brand-border bg-white" aria-labelledby="seller-subscription-plans">
-      <div className="space-y-1 px-4 py-3">
-        <h3 className="font-bold" id="seller-subscription-plans">{trial ? 'ماه اول یکی از طرح‌های پولی، رایگان' : 'تمدید یا ارتقای اشتراک'}</h3>
-        <p className="text-sm leading-6 text-slate-600">{trial ? 'این فرصت برای هر حساب فقط یک‌بار است. ' : ''}تمدید خودکار نیست. پس از ارتقا امکان بازگشت به طرح پایین‌تر وجود ندارد.</p>
+    {showPaidSellerPlans && plans && <section aria-labelledby="seller-subscription-plans">
+      <div className="merchant-line">
+        <h3 id="seller-subscription-plans">{trial ? 'ماه اول یکی از طرح‌های پولی، رایگان' : 'تمدید یا ارتقای اشتراک'}</h3>
+        <HelpExplainer title="شرایط اشتراک" text={(trial ? 'این فرصت برای هر حساب فقط یک‌بار است. ' : '') + 'تمدید خودکار نیست. پس از ارتقا امکان بازگشت به طرح پایین‌تر وجود ندارد.'} />
       </div>
       {plans.filter(plan => plan.id !== 'base').map(plan => {
         const lower = plan.sortOrder < profile.rank;
         const renew = plan.id === profile.planId;
-        return <article key={plan.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-brand-border p-4">
+        return <article key={plan.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-brand-border py-4">
           <div className="min-w-0 flex-auto">
             <h4 className="font-bold">{plan.name}{renew && !profile.expired && <span className="ms-2 text-xs text-brand-deep">طرح فعلی</span>}</h4>
             <p className="mt-1 text-sm leading-6 text-slate-600">{planCapacity(plan)}</p>
@@ -193,7 +180,7 @@ function SellerSubscriptionContent({ onManageStores }: { onManageStores: () => v
               <p className="text-xs text-slate-600">{plan.billingPeriod === 'year' ? 'فقط سالانه' : 'ماهانه'}{trial && ' بعد از ماه اول'}</p>
             </div>
             {lower ? <span className="text-xs text-slate-500">طرح پایین‌تر</span> :
-              <button type="button" className={actionStyle} data-plan={plan.id} disabled={busy || !!uncertain}
+              <button type="button" className={secondaryStyle} data-plan={plan.id} disabled={busy || !!uncertain}
                 onClick={() => setChosen({ plan, quote: priceFor(profile, plan) })}>
                 {trial ? 'شروع رایگان' : renew ? 'تمدید' : 'ارتقا به'} {plan.name}
               </button>}
@@ -207,13 +194,13 @@ function SellerSubscriptionContent({ onManageStores }: { onManageStores: () => v
         <p>{planCapacity(chosen.plan)}</p>
         <p>{chosen.quote.amount === 0 ? 'ماه اول رایگان است. پس از آن تمدید اختیاری است.' : 'مدت اشتراک به اعتبار باقی‌مانده اضافه می‌شود.'}</p>
         <p>{chosen.plan.billingPeriod === 'year' ? 'پرداخت یک‌جای سالانه' : chosen.plan.durationLabel} · {number(chosen.quote.listedPrice)} تومان</p>
-        <p className="rounded-xl bg-brand-bg p-3 font-bold">{chosen.quote.amount === 0 ? 'اکنون مبلغی از کیف پول کم نمی‌شود.' :
+        <p className="rounded-lg bg-brand-bg p-3 font-bold">{chosen.quote.amount === 0 ? 'اکنون مبلغی از کیف پول کم نمی‌شود.' :
           <>برداشت از کیف پول «<bdi>{currentStore.name}</bdi>»<br/>{number(chosen.quote.amount)} تومان</>}</p>
         {chosen.plan.id !== profile.planId && <p>این تغییر برای همهٔ فروشگاه‌ها اعمال می‌شود و امکان برگشت به طرح پایین‌تر وجود ندارد.</p>}
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={actionStyle} disabled={busy} data-confirm-plan onClick={() => void submit(chosen)}>
-            {busy ? 'در حال بررسی…' : chosen.quote.amount ? 'تأیید و پرداخت' : 'فعال‌سازی ماه رایگان'}
-          </button>
+          <PanelAction pending={busy} data-confirm-plan onClick={() => void submit(chosen)}>
+            {chosen.quote.amount ? 'تأیید و پرداخت' : 'فعال‌سازی ماه رایگان'}
+          </PanelAction>
           <button type="button" disabled={busy} className={secondaryStyle} onClick={() => setChosen(undefined)}>انصراف</button>
         </div>
       </div>

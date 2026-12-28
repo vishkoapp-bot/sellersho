@@ -1,3 +1,4 @@
+import { PanelAction, inputDigits } from '../common/MerchantUI';
 import { WorkspaceAlternatives } from '../common/WorkspaceAlternatives';
 import { useRef, useState, type FormEvent } from 'react';
 import { validateStoreSlug } from '../../utils/validators';
@@ -8,8 +9,7 @@ import { isUsableContract } from '../../services/contractApi';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 
 const digits = new Intl.NumberFormat('fa-IR', { useGrouping: false });
-const fieldClass = 'mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-brand aria-invalid:border-rose-700';
-const primaryClass = 'min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white hover:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-60';
+const fieldClass = 'mt-1 min-h-11 w-full rounded-lg border bg-white px-3 text-base text-slate-900 focus-visible:outline-2 focus-visible:outline-brand aria-invalid:border-rose-700';
 
 interface Contract {
   text: string;
@@ -27,19 +27,19 @@ function ContractApproval({ contract, checked, disabled, onChange, onRetry }: {
   const [error, setError] = useState('');
   const textAvailable = isUsableContract(contract);
   return (
-    <fieldset className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3" disabled={disabled}>
+    <fieldset className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3" disabled={disabled}>
       <legend className="px-1 text-sm font-bold text-slate-900">قرارداد همکاری{textAvailable ? `، نسخهٔ ${digits.format(contract.version)}` : ''}</legend>
       {textAvailable ? (
-        <details className="rounded-xl border border-slate-200 bg-white px-3 text-sm leading-7 text-slate-800">
+        <details className="merchant-fold">
           <summary className="min-h-11 cursor-pointer py-2 font-bold">متن قرارداد همکاری</summary>
           <ContractReader title="قرارداد همکاری فروشنده" contract={contract} />
           <p className="whitespace-pre-wrap break-words pb-3">{contract.text}</p>
         </details>
       ) : (
-        <div className="rounded-xl bg-amber-50 p-2 text-sm leading-6 text-amber-950">
+        <div className="rounded-lg bg-amber-50 p-2 text-sm leading-6 text-amber-950">
           <p role="status">{loading ? 'در حال دریافت متن قرارداد…' : 'متن قرارداد در دسترس نیست.'}</p>
           {error && <p role="alert">{error}</p>}
-          <button type="button" disabled={loading} className="min-h-11 rounded-xl px-2 font-bold underline focus-visible:outline-2 focus-visible:outline-brand"
+          <button type="button" disabled={loading} className="min-h-11 rounded-lg px-2 font-bold underline focus-visible:outline-2 focus-visible:outline-brand"
             onClick={async () => {
               setLoading(true);
               setError('');
@@ -49,7 +49,7 @@ function ContractApproval({ contract, checked, disabled, onChange, onRetry }: {
             }}>دریافت دوبارهٔ متن</button>
         </div>
       )}
-      <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-2 text-sm font-bold text-slate-800 focus-within:outline-2 focus-within:outline-brand">
+      <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm font-bold text-slate-800 focus-within:outline-2 focus-within:outline-brand">
         <input type="checkbox" checked={checked} disabled={!textAvailable} onChange={event => onChange(event.target.checked)} className="size-4 shrink-0 accent-brand-deep" />
         متن قرارداد را خواندم و قبول دارم.
       </label>
@@ -112,20 +112,20 @@ export function SellerCreateStoreDialog({ maxStores, contract, onRetry, onCreate
             placeholder="مثلاً فروشگاه مد رها" className={fieldClass} />
         </label>
         <label className="block text-sm font-bold text-slate-800">آدرس انگلیسی فروشگاه
-          <input name="slug" required dir="ltr" value={slug} disabled={busy} onChange={event => { setSlug(event.target.value); setInvalid(null); }}
+          <input name="slug" required dir="ltr" value={slug} disabled={busy} onChange={event => { setSlug(inputDigits(event.target.value)); setInvalid(null); }}
             autoCapitalize="off" autoComplete="off" spellCheck={false} aria-invalid={invalid?.field === 'slug' || Boolean(addressIssue)}
             aria-describedby={invalid?.field === 'slug' ? 'seller-store-slug-hint seller-store-create-error' : 'seller-store-slug-hint'}
             placeholder="raha-shop" className={fieldClass} />
           <span id="seller-store-slug-hint" className="mt-1 block text-xs font-normal leading-6 text-slate-600">
-            {slugValid ? <bdi dir="ltr" className="block break-all text-left">{storePublicUrlPrefix()}{slug.trim().toLowerCase()}</bdi>
+            {slugValid ? <bdi dir="ltr" className="block break-all text-end">{storePublicUrlPrefix()}{slug.trim().toLowerCase()}</bdi>
               : 'از حرف و عدد انگلیسی و خط تیره استفاده کن.'}
             <span role="status" className={addressIssue ? 'text-rose-800' : undefined}>{addressIssue ?? storeAddressNotice(availability)}</span>
           </span>
         </label>
-        {invalid && <p id="seller-store-create-error" role="alert" className="rounded-xl bg-rose-50 p-2 text-sm text-rose-800">{invalid.message}</p>}
-        <p className="text-sm leading-7 text-slate-600">نام و نشانی این فرم برای فروشگاه جدید است. سقف تعداد فروشگاه‌ها برای کل حساب محاسبه می‌شود.</p>
+        {invalid && <p id="seller-store-create-error" role="alert" className="rounded-lg bg-rose-50 p-2 text-sm text-rose-800">{invalid.message}</p>}
         <ContractApproval contract={contract} checked={checked} onChange={value => setAccepted(value ? contract : null)} disabled={busy} onRetry={onRetry} />
-        <button type="submit" className={`${primaryClass} w-full`} disabled={busy || !checked}>{busy ? 'در حال ساخت…' : 'ساخت فروشگاه'}</button>
+        <PanelAction type="submit" className="w-full" pending={busy}
+          reason={!checked ? 'برای ساخت فروشگاه، قرارداد را بخوان و تأیید کن.' : undefined}>ساخت فروشگاه</PanelAction>
       </form>
     </SupplierDialog>
   );
@@ -156,14 +156,15 @@ export function SellerRenewContractDialog({ contract, onRetry, onAccept, onExit 
 
   return (
     <SupplierDialog titleId="seller-renew-contract-title" descriptionId="seller-renew-contract-description">
-      <h2 id="seller-renew-contract-title" className="text-lg font-extrabold text-slate-900">قرارداد همکاری به‌روز شده است</h2>
+      <h2 id="seller-renew-contract-title" className="text-lg font-bold text-slate-900">قرارداد همکاری به‌روز شده است</h2>
       <p id="seller-renew-contract-description" className="mt-1 text-sm leading-7 text-slate-700">برای ادامهٔ کار فروشگاه، متن نسخهٔ جدید را بخوان و تأیید کن.</p>
       <form onSubmit={submit} className="mt-3 space-y-3">
         <ContractApproval contract={contract} checked={checked} onChange={value => setAccepted(value ? contract : null)} disabled={busy} onRetry={onRetry} />
-        {error && <p role="alert" className="rounded-xl bg-rose-50 p-2 text-sm text-rose-800">{error}</p>}
+        {error && <p role="alert" className="rounded-lg bg-rose-50 p-2 text-sm text-rose-800">{error}</p>}
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={!checked || busy} className={`${primaryClass} flex-1`}>{busy ? 'در حال ثبت…' : 'تأیید نسخهٔ جدید'}</button>
-          <button type="button" disabled={busy} onClick={onExit} className="min-h-11 rounded-xl px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand">خروج از حساب</button>
+          <PanelAction type="submit" className="flex-1" pending={busy} disabled={!checked}
+            aria-describedby="seller-renew-contract-description">تأیید نسخهٔ جدید</PanelAction>
+          <button type="button" disabled={busy} onClick={onExit} className="min-h-11 rounded-lg px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand">خروج از حساب</button>
         </div>
       </form>
       {!busy && <WorkspaceAlternatives current="seller" />}

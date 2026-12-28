@@ -15,8 +15,9 @@ export interface PanelNavigationGroup<Section extends string> extends PanelNavig
 const normalize = (value: string) => value.toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک')
   .replace(/[أإآ]/g, 'ا').replace(/[\s\u200c\u064b-\u065f]/g, '');
 
-export function PanelNavigation<Section extends string>({ groups, current, href, onNavigate, label }: {
+export function PanelNavigation<Section extends string>({ groups, current, href, onNavigate, label, expandGroups }: {
   groups: readonly PanelNavigationGroup<Section>[];
+  expandGroups?: boolean;
   current?: Section;
   href: (section: Section) => string;
   onNavigate: (section: Section) => void;
@@ -72,7 +73,7 @@ export function PanelNavigation<Section extends string>({ groups, current, href,
           const isCurrent = items.some(item => item.id === current);
           return (
             <li key={id}>
-              <details key={String(isCurrent)} open={isCurrent} className="group rounded-xl">
+              <details key={String(isCurrent)} open={expandGroups || isCurrent} className="group rounded-xl">
                 <summary className={`panel-nav-control flex cursor-pointer list-none items-center gap-2 px-3 py-1.5 text-sm font-semibold hover:bg-brand-bg [&::-webkit-details-marker]:hidden ${isCurrent ? 'text-brand-deep' : 'text-slate-800'}`}>
                   <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
                   <span className="min-w-0 flex-1">{label}</span>

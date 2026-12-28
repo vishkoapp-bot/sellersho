@@ -1,3 +1,5 @@
+import { PanelIssue, PanelLoading } from '../common/MerchantUI';
+import { HelpExplainer } from '../common/HelpExplainer';
 import { markedUpPrice, parsePercent } from '../../utils/money';
 import React, { useState, useEffect } from 'react';
 import { Product } from '../../types';
@@ -13,8 +15,8 @@ import { automaticSellerMargin, roundTo100, resolveBaseCostR, resolvePlatformPct
 import { Layers, AlertTriangle } from 'lucide-react';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 
-const secondaryAction = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold text-slate-700 hover:bg-brand-bg focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50';
-const primaryAction = 'inline-flex min-h-11 items-center justify-center rounded-xl bg-brand px-3 py-2 text-center font-extrabold text-white hover:bg-brand-deep focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50';
+const secondaryAction = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-2 font-bold text-slate-700 hover:bg-brand-bg focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50';
+const primaryAction = 'inline-flex min-h-11 items-center justify-center rounded-lg bg-brand px-3 py-2 text-center font-bold text-white hover:bg-brand-deep focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50';
 
 interface Props {
   product: Product | null;
@@ -43,7 +45,7 @@ function MarginChoices({ value, min, max, label, choose }: {
         <button key={pct} type="button" onClick={() => choose(pct)}
           aria-label={pct ? `انتخاب سود ${format(Number(pct))} درصد` : 'سود خودکار'}
           aria-pressed={pct === value}
-          className="min-h-11 min-w-10 grow rounded-xl border border-slate-200 px-1.5 text-xs font-bold text-slate-700 aria-pressed:border-brand-deep aria-pressed:bg-brand-deep aria-pressed:text-white focus-visible:ring-2 focus-visible:ring-brand">
+          className="min-h-11 min-w-10 grow rounded-lg border border-slate-200 px-2 text-xs font-bold text-slate-700 aria-pressed:border-brand-deep aria-pressed:bg-brand-deep aria-pressed:text-white focus-visible:ring-2 focus-visible:ring-brand">
           {pct ? format(Number(pct)) + '٪' : 'خودکار ' + format(automatic) + '٪'}
         </button>
       ))}
@@ -53,7 +55,7 @@ function MarginChoices({ value, min, max, label, choose }: {
         step={Number.isInteger(max) && Number.isInteger(percent) ? 1 : 0.01}
         disabled={max <= min} aria-label={label} aria-valuetext={percentLabel}
         onChange={event => choose(event.currentTarget.value)}
-        className="block h-11 w-full cursor-pointer rounded-xl accent-brand-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-deep" />
+        className="block h-11 w-full cursor-pointer rounded-lg accent-brand-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-deep" />
       <div aria-hidden="true" className="-mt-1 flex justify-between text-xs tabular-nums text-slate-600">
         <span>{format(min)}٪</span>
         <span className="font-bold text-brand-deep">{value === '' ? 'خودکار ' + percentLabel : percent === 0 ? 'بدون سود' : 'سود ' + percentLabel}</span>
@@ -93,6 +95,14 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
   // spec), so nothing here invents one.
   const isCentralStore = !currentStore || currentStore.ownerType !== 'dropshipper';
   const [centralPricingProduct, setCentralPricingProduct] = useState<Product | null>(null);
+  const [failedRead, setFailedRead] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => {
+    setFailedRead(false);
+    setScopedFetchDone(false);
+    setCentralFetchDone(false);
+    setAttempt(value => value + 1);
+  };
   const [scopedFetchDone, setScopedFetchDone] = useState(false);
   const [centralFetchDone, setCentralFetchDone] = useState(false);
   const [visibilityInputs, setVisibilityInputs] = useState<Record<string, boolean>>({});
@@ -108,19 +118,19 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
     let cancelled = false;
     catalogApi.getProductById(product.id, currentStore.slug)
       .then((dto) => { if (!cancelled) setScopedPricingProduct(mapBackendProduct(dto)); })
-      .catch(() => {})
+      .catch(() => { if (!cancelled) setFailedRead(true); })
       .finally(() => { if (!cancelled) setScopedFetchDone(true); });
     return () => { cancelled = true; };
-  }, [product.id, currentStore?.slug]);
+  }, [product.id, currentStore?.slug, attempt]);
   useEffect(() => {
     if (isMockMode() || isCentralStore) { setCentralPricingProduct(null); setCentralFetchDone(true); return; }
     let cancelled = false;
     catalogApi.getProductById(product.id)
       .then((dto) => { if (!cancelled) setCentralPricingProduct(mapBackendProduct(dto)); })
-      .catch(() => { /* full list falls back to the passed product */ })
+      .catch(() => { if (!cancelled) setFailedRead(true); })
       .finally(() => { if (!cancelled) setCentralFetchDone(true); });
     return () => { cancelled = true; };
-  }, [product.id]);
+  }, [product.id, attempt]);
   // Snapshot the settings once both DTOs have landed (the modal is
   // keyed per product, so this runs once per open).
   useEffect(() => {
@@ -311,9 +321,9 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
         setVariantSaved(next);
         setVariantInputs(draft => ({ ...next, ...draft }));
       })
-      .catch(() => {});
+      .catch(() => { if (!cancelled) setFailedRead(true); });
     return () => { cancelled = true; };
-  }, [isVariantProduct, currentStore.id, product.id]);
+  }, [isVariantProduct, currentStore.id, product.id, attempt]);
 
   const invalidVariant = (id: string) => {
     const raw = variantInputs[id];
@@ -438,24 +448,26 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
         <SupplierDialogHeading id="seller-profit-title" title="تنظیم سود کالا" detail={product.title} onClose={onClose} busy={variantSaving || plainSaving} />
 
         {isLocked && (
-          <div role="status" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
+          <div role="status" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
             مدیر پلتفرم قیمت‌گذاری این فروشگاه را قفل کرده است. تغییر سود فعلاً ممکن نیست.
           </div>
         )}
 
-        <form onSubmit={handleInitialSubmit} className="space-y-4 text-sm">
+        {failedRead && <PanelIssue retry={retry}>اطلاعات قیمت یا نمایش کامل دریافت نشد. پیش از تغییر، دوباره بررسی کن.</PanelIssue>}
+        {!showPlainPricing && !variantCount && !centralFetchDone && <PanelLoading label="دریافت قیمت کالا" rows={3} />}
+        <form onSubmit={handleInitialSubmit} className="seller-pricing space-y-4">
           {/* Section 3.1: Single unified base price (R) */}
-          {showPlainPricing && <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/80 flex items-center justify-between gap-3">
+          {showPlainPricing && <div className="bg-slate-50 p-3 rounded-lg border border-slate-200/80 flex items-center justify-between gap-3">
             <span className="font-bold text-slate-700">قیمت خرید</span>
-            <span className="font-extrabold tabular-nums text-slate-900">{baseUnknown ? 'اعلام نشده' : `${formatPrice(baseCostR)} تومان`}</span>
+            <span className="font-bold tabular-nums text-slate-900">{baseUnknown ? 'اعلام نشده' : `${formatPrice(baseCostR)} تومان`}</span>
           </div>}
 
           {variantCount > 0 && (
             <div className="space-y-3">
-              <h4 className="text-sm font-extrabold text-[var(--ui-ink)]">سود و وضعیت نمایش تنوع‌ها</h4>
-              <p className="text-sm leading-6 text-slate-600">
-                سود هر تنوع را {rangeText} انتخاب کن. سود خودکار {toPersianDigits(automatic)}٪ است.
-              </p>
+              <div className="merchant-line">
+                <h4>سود و وضعیت نمایش تنوع‌ها</h4>
+                <HelpExplainer title="سود هر تنوع" text={`سود هر تنوع را ${rangeText} انتخاب کن. سود خودکار ${toPersianDigits(automatic)}٪ است. فقط تنوعی که در فروشگاه نمایش داده می‌شود می‌تواند پیش‌فرض باشد.`} />
+              </div>
               {pricingVariants.map((v) => {
                 const typed = variantInputs[v.id] ?? '';
                 const preview = previewVariant(v);
@@ -465,9 +477,9 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                 const isVisible = visibilityInputs[v.id] ?? true;
                 const isStoreDefault = defaultInput === v.id;
                 return (
-                  <div key={v.id} className={`space-y-2 rounded-2xl border border-slate-200 p-3 ${isVisible ? 'bg-white' : 'bg-slate-50'}`}>
-                    <div className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 break-words font-extrabold text-[var(--ui-ink)]">{v.variantName || v.name}</span>
+                  <div key={v.id} className="seller-option-row">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="min-w-0 flex-1 break-words font-bold text-[var(--ui-ink)]">{v.variantName || v.name}</span>
                       <input
                         type="number"
                         inputMode="decimal"
@@ -475,22 +487,23 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                         max={effectiveCeiling}
                         step="any"
                         disabled={lockedMargin || variantSaving}
+                        aria-describedby={lockedMargin ? `seller-locked-profit-${v.id}` : undefined}
                         value={lockedMargin ? String(preview.margin) : typed}
                         onChange={(e) => setVariantInputs((prev) => ({ ...prev, [v.id]: e.target.value }))}
                         placeholder={toPersianDigits(automatic)}
                         aria-invalid={invalidVariant(v.id)}
-                        className="min-h-11 w-20 shrink-0 rounded-xl border border-slate-200 bg-white px-2 text-center font-bold tabular-nums text-slate-800 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+                        className="min-h-11 w-20 shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-center font-bold tabular-nums text-slate-800 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
                         aria-label={`درصد سود تنوع ${v.variantName || v.name}`}
                       />
                       <span aria-hidden="true" className="shrink-0 text-xs font-bold text-slate-600">٪</span>
                     </div>
                     {lockedMargin
-                      ? <p className="text-xs leading-6 text-slate-600">درصد سود این تنوع را مدیر تعیین کرده است.</p>
+                      ? <p id={`seller-locked-profit-${v.id}`} className="text-xs leading-6 text-slate-600">درصد سود این تنوع را مدیر تعیین کرده است.</p>
                       : !variantSaving && <MarginChoices value={typed} min={minAllowed} max={effectiveCeiling}
                           label={`تنظیم درصد سود تنوع ${v.variantName || v.name}`}
                           choose={value => setVariantInputs(previous => ({ ...previous, [v.id]: value }))} />}
                     {!isCentralStore && !isMockMode() && (variantSettingsReady ? (
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-1.5 text-xs text-slate-700">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-2 text-xs text-slate-700">
                           <button
                             type="button"
                             role="switch"
@@ -498,14 +511,14 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                             aria-label={`نمایش تنوع ${v.variantName || v.name} در فروشگاه`}
                             disabled={variantSaving}
                             onClick={() => setVisibilityInputs((prev) => ({ ...prev, [v.id]: !(prev[v.id] ?? true) }))}
-                            className="flex min-h-11 items-center gap-2 rounded-xl px-2 font-bold hover:bg-brand-bg focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+                            className="flex min-h-11 items-center gap-2 rounded-lg px-2 font-bold hover:bg-brand-bg focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
                           >
-                            <span dir="ltr" aria-hidden="true" className={`inline-flex h-6 w-11 shrink-0 items-center rounded-full px-0.5 ${isVisible ? 'bg-brand-deep' : 'bg-slate-400'}`}>
-                              <span className={`size-5 rounded-full bg-white shadow motion-safe:transition-transform ${isVisible ? 'translate-x-5' : ''}`} />
+                            <span dir="ltr" aria-hidden="true" className={`inline-flex h-6 w-11 shrink-0 items-center rounded-lg px-1 ${isVisible ? 'bg-brand-deep' : 'bg-slate-400'}`}>
+                              <span className={`size-5 rounded-lg bg-white   ${isVisible ? 'translate-x-5' : ''}`} />
                             </span>
                             در فروشگاه من
                           </button>
-                        <label className="flex min-h-11 items-center gap-2 rounded-xl px-2">
+                        <label className="flex min-h-11 items-center gap-2 rounded-lg px-2">
                           <input
                             type="radio"
                             name="store-default-variant"
@@ -519,7 +532,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                         </label>
                       </div>
                     ) : (
-                      <p className="border-t border-slate-100 pt-1.5 text-xs text-slate-600">در حال بارگذاری تنظیمات تنوع…</p>
+                      <p className="border-t border-slate-100 pt-2 text-xs text-slate-600">در حال بارگذاری تنظیمات تنوع…</p>
                     ))}
                     {invalidVariant(v.id) ? (
                       <p role="alert" className="text-xs leading-6 text-rose-800">سود را {rangeText} با حداکثر دو رقم اعشار وارد کن.</p>
@@ -538,7 +551,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                 );
               })}
               {allVariantsHidden && (
-                <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
+                <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
                   همه‌ی تنوع‌های این کالا در فروشگاهت خاموش شدند؛ کالا در فروشگاهت نمایش داده نمی‌شود.
                 </p>
               )}
@@ -550,9 +563,9 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
 
           {/* Section 3.2: Percent-only profit input (single-variant / plain products only) */}
           {showPlainPricing && (
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <label htmlFor="seller-product-margin" className="block font-bold text-slate-800">درصد سود این کالا</label>
-            <div className={`flex min-h-11 items-center gap-2 rounded-xl border px-3 focus-within:ring-2 focus-within:ring-brand ${
+            <div className={`flex min-h-11 items-center gap-2 rounded-lg border px-3 focus-within:ring-2 focus-within:ring-brand ${
               previewValid ? 'border-slate-200 bg-slate-50' : 'border-rose-300 bg-rose-50'}`}>
               <input
                 id="seller-product-margin"
@@ -567,7 +580,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                 value={profitVal}
                 onChange={(e) => { setProfitVal(e.target.value); if (!Number(e.target.value)) setApplyToNiche(false); }}
                 placeholder={toPersianDigits(automatic)}
-                className="min-h-11 min-w-0 flex-1 bg-transparent font-bold tabular-nums text-slate-800 focus:outline-hidden"
+                className="min-h-11 min-w-0 flex-1 bg-transparent font-bold tabular-nums text-slate-800 focus-visible:outline-2 focus-visible:outline-brand"
               />
               <span aria-hidden="true" className="shrink-0 font-bold text-slate-600">٪</span>
             </div>
@@ -580,7 +593,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
             {/* Requirement 1: Real-time validation warning */}
             {!isProfitValid && profitVal !== '' && (
               <p id="seller-product-margin-error" className="flex items-start gap-2 text-sm leading-6 text-rose-800">
-                <AlertTriangle aria-hidden="true" className="mt-1 size-4 shrink-0" strokeWidth={1.75} />
+                <AlertTriangle aria-hidden="true" className="mt-1 size-4 shrink-0" strokeWidth={1.5} />
                 درصد سود باید {rangeText} باشد.
               </p>
             )}
@@ -589,13 +602,13 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
           )}
 
           {hasInvalidVariant ? null : variantCount > 0 && variantSummary ? (
-            <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+            <div className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
               {variantSettingsReady && (
                 <p className="text-xs leading-6 text-emerald-900">تنوع‌های فعال در فروشگاهت: {toPersianDigits(visibleVariantCount)} از {toPersianDigits(variantCount)}{defaultSaved ? ` · پیش‌فرض: ${pricingVariants.find((v) => v.id === defaultSaved)?.variantName || pricingVariants.find((v) => v.id === defaultSaved)?.name || ''}` : ''}</p>
               )}
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <span className="font-bold text-emerald-900">{variantSummary.hasCosts ? 'قیمت فروش تنوع‌ها' : 'قیمت فعلی تنوع‌ها در فروشگاه'}</span>
-                <span className="text-base font-extrabold tabular-nums text-emerald-900">
+                <span className="text-base font-bold tabular-nums text-emerald-900">
                   {variantSummary.minFinal === variantSummary.maxFinal
                     ? `${formatPrice(variantSummary.minFinal)} تومان`
                     : `از ${formatPrice(variantSummary.minFinal)} تومان`}
@@ -609,22 +622,22 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
           ) : isVariantProduct ? (
             <p className="text-sm text-slate-600">قیمت تنوع‌ها هنوز اعلام نشده است.</p>
           ) : !showPlainPricing || !previewValid ? null : baseUnknown ? (
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold text-slate-700">{profitVal === '' ? 'سود خودکار' : 'سود انتخابی تو'}</span>
-                <span className="text-base font-extrabold tabular-nums text-slate-800">{toPersianDigits(fallbackPct)}٪</span>
+                <span className="text-base font-bold tabular-nums text-slate-800">{toPersianDigits(fallbackPct)}٪</span>
               </div>
               <p className="text-sm leading-6 text-slate-600">قیمت فروش بعد از اعلام قیمت خرید محاسبه می‌شود.</p>
             </div>
           ) : (
-          <div aria-live="polite" className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+          <div aria-live="polite" className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-emerald-900">قیمت فروش به مشتری
                 {currentPrice != null && currentPrice !== finalPriceP && <small className="block text-xs font-normal text-slate-700">
                   قبل از تغییر {formatPrice(currentPrice)} تومان
                 </small>}
               </span>
-              <span className="text-base font-extrabold tabular-nums text-emerald-900">{formatPrice(finalPriceP)} تومان</span>
+              <span className="text-base font-bold tabular-nums text-emerald-900">{formatPrice(finalPriceP)} تومان</span>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200 pt-2 text-xs leading-5 text-emerald-900">
               <span>سود پیش از تخفیف <strong className="tabular-nums">{formatPrice(netProfitToman)} تومان</strong></span>
@@ -637,9 +650,9 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
             <p className="text-xs leading-6 text-slate-600">تغییر سود فقط برای همین کالا در نیچ «{linkedNiche.title}» است.</p>
           )}
           {showPlainPricing && productNiche && (<>
-          <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-brand-border bg-brand-bg p-3 focus-within:ring-2 focus-within:ring-brand">
+          <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg border border-brand-border bg-brand-bg p-3 focus-within:ring-2 focus-within:ring-brand">
             <span className="flex min-w-0 items-start gap-2">
-              <Layers aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand-deep" strokeWidth={1.75} />
+              <Layers aria-hidden="true" className="mt-1 size-4 shrink-0 text-brand-deep" strokeWidth={1.5} />
               <span>
                 <span className="block font-bold text-slate-800">
                   اعمال روی کالاهای سادهٔ نیچ «{productNiche.title}»
@@ -682,11 +695,11 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                   نرخ سود <strong className="text-brand-deep">{toPersianDigits(numVal)}٪</strong> روی کالاهای سادهٔ موضوع <strong className="text-slate-900">«{productNiche.title}»</strong> اعمال می‌شود.
                 </p>
 
-                <div className="space-y-2 rounded-xl border border-brand-border bg-brand-bg p-3">
+                <div className="space-y-2 rounded-lg border border-brand-border bg-brand-bg p-3">
                   <p className="font-bold text-[var(--ui-ink)]">کالاهای این موضوع ({toPersianDigits(nicheProducts.length)} کالا)</p>
                   <ul className="max-h-36 divide-y divide-brand-border overflow-y-auto">
                     {nicheProducts.map((p) => (
-                      <li key={p.id} className="flex flex-wrap justify-between gap-x-2 py-1.5 text-xs leading-5">
+                      <li key={p.id} className="flex flex-wrap justify-between gap-x-2 py-2 text-xs leading-5">
                         <span className="min-w-0 break-words">{p.title}</span>
                         <span className="tabular-nums text-slate-600">قیمت خرید {formatPrice(resolveBaseCostR(p, platformSettings))} تومان</span>
                       </li>
@@ -694,7 +707,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                   </ul>
                 </div>
 
-                <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
+                <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
                   این نرخ فقط برای کالاهای ساده‌ای اعمال می‌شود که سود جداگانه ندارند.
                 </p>
               </div>

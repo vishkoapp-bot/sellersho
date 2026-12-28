@@ -262,6 +262,52 @@ test('a first proposal survives a niche retry and draft reload, then returns for
   await page.waitForFunction(() => new URLSearchParams(location.search).get('view') === 'proposals');
 });
 
+test('supplier attaches a photo while requesting warranty without leaving product details', { timeout: 35000 }, async t => {
+  const requests: unknown[] = [];
+  const image = '/static/uploads/products/warranty.webp';
+  const description = 'توضیحات کامل کالا جهت بررسی درخواست گارانتی';
+  const { page, base, clickButton } = await openSupplierFixture(t, (path, method, body) => {
+    if (path === '/niches') return { body: [niche] };
+    if (path === '/categories/handbag/product-attributes') return { body: { attributes: [], brands: [] } };
+    if (path === '/supplier/warranties' && method === 'POST') {
+      requests.push(body);
+      return { status: 201, body: { success: true, id: 'requested', status: 'pending' } };
+    }
+  });
+  await page.setViewport({ width: 390, height: 844 });
+  await page.setRequestInterception(true);
+  page.on('request', request => {
+    if (request.url().endsWith('/upload/product-image')) {
+      void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, imageUrl: image }) });
+    } else void request.continue();
+  });
+  await page.evaluateOnNewDocument((leaf, niche, description) => {
+    const key = 'sellersho:supplier-propose-draft:v1:' + JSON.stringify(['fixture', 'fixture-user']);
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+      version: 1, step: 2, title: leaf.title, description, noBrand: true, selectedNicheIds: [niche.id],
+      category: { ...leaf, isLeaf: true, path: [leaf], pathDisplay: leaf.title },
+    }));
+  }, leaf, niche, description);
+  await page.goto(base + '?section=products&view=propose');
+  await clickButton('درخواست گارانتی جدید');
+  await page.type('dialog input:not([type=file])', 'گارانتی آزمایشی');
+  assert.ok(await page.$('dialog .merchant-primary:disabled'));
+  await page.$eval('dialog input[type=file]', element => {
+    const data = new DataTransfer();
+    data.items.add(new File(['test'], 'test.png', { type: 'image/png' }));
+    (element as HTMLInputElement).files = data.files;
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await clickButton('ارسال برای بررسی مدیر', 'dialog');
+  await page.waitForSelector('dialog[open]', { hidden: true });
+  assert.deepEqual(requests, [{ name: 'گارانتی آزمایشی', description, images: [image] }]);
+  await page.waitForFunction(() => document.querySelector('.proposal-title')?.textContent?.includes('پیش‌نویس ذخیره شد'));
+  await page.reload();
+  await page.waitForSelector('select[id$="-warranty"]');
+  assert.equal(await page.$eval('select[id$="-warranty"]', el => (el as HTMLSelectElement).value), 'گارانتی آزمایشی');
+  assert.match(await page.$eval('.proposal-editor', el => el.textContent || ''), /درخواست گارانتی برای بررسی مدیر ارسال شد/);
+});
+
 test('a zero-stock proposal does not need an origin warehouse', { timeout: 35000 }, async t => {
   let submitted: Record<string, unknown> | undefined;
   const { page, base, clickButton } = await openSupplierFixture(t, (path, method, body) => {

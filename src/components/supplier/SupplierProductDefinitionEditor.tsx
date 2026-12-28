@@ -248,6 +248,7 @@ interface Props {
     onNoBrand: (value: boolean) => void;
     schemaEditable?: boolean;
     hideBrand?: boolean;
+    compactSimple?: boolean;
     skuStructureEditable?: boolean;
     attributeListEditable?: boolean;
     canEditAttribute?: (id: string) => boolean;
@@ -270,7 +271,7 @@ export function toggleSchemaAttribute(schema: ProductSchema, definition: Catalog
     }
     return { version: 2, type: productType, attributes: schema.attributes.filter(a => a.id !== definition.id) };
 }
-export function SupplierProductDefinitionEditor({ categorySlug, productType, schema, onSchema, rows, onRows, brand, noBrand, onBrand, onNoBrand, schemaEditable = true, hideBrand = false, skuStructureEditable = true, attributeListEditable = true, canEditAttribute = () => true, canEditSKUValue = () => true, canEditSKUSelection, sessionToken }: Props) {
+export function SupplierProductDefinitionEditor({ categorySlug, productType, schema, onSchema, rows, onRows, brand, noBrand, onBrand, onNoBrand, schemaEditable = true, hideBrand = false, compactSimple = false, skuStructureEditable = true, attributeListEditable = true, canEditAttribute = () => true, canEditSKUValue = () => true, canEditSKUSelection, sessionToken }: Props) {
     const [catalog, setCatalog] = useState<CatalogProductAttribute[]>([]);
     const [brands, setBrands] = useState<{
         id: number;
@@ -375,27 +376,8 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
     patchRow(row.id, { selection, name });
   }
 
-  return <section className="supply-form supply-rule supply-definition" aria-label="تعریف یکپارچه محصول">
-    <div className="merchant-line">
-      <h4>ویژگی‌های محصول و تنوع‌ها</h4>
-      <HelpExplainer title="ویژگی‌های محصول و تنوع‌ها"
-        text="ویژگی ثابت برای کل کالا یکسان است. برای چند مدل، ویژگی‌های متغیر مثل رنگ را انتخاب کنید و مقدارهایشان را مشخص کنید. هر ترکیب، قیمت و موجودی مستقل دارد." />
-    </div>
-    {!categorySlug ? <p>ابتدا دسته و زیردستهٔ نهایی را انتخاب کنید.</p> : <>
-      {loading && <PanelLoading rows={2} label="در حال دریافت ویژگی‌های همین دسته…" />}
-      {loadError && <PanelIssue retry={() => setRetry(n => n + 1)}>{loadError}</PanelIssue>}
-      {failure && <p role="alert">{failure}</p>}
-      {!hideBrand && <>
-        <label className="supply-field">برند
-          <select aria-label="برند محصول" disabled={loading || noBrand}
-            title={loading ? 'در حال دریافت برندها…' : noBrand ? 'کالا بدون برند است.' : undefined}
-            value={brand} onChange={event => onBrand(event.target.value)}>
-            <option value="">انتخاب برند همین دسته</option>
-            {brands.map(b => <option key={b.id} value={b.titleFa}>{b.titleFa}{b.titleEn && b.titleEn !== b.titleFa ? ` (${b.titleEn})` : ''}</option>)}
-          </select>
-        </label>
-        <label className="merchant-line"><input type="checkbox" checked={noBrand} onChange={e => onNoBrand(e.target.checked)} />بدون برند</label>
-      </>}
+  const simpleProposal = compactSimple && productType === 'simple';
+  const attributes = <>
       {definitions.length > 0 ? <fieldset disabled={!!unavailable} title={unavailable} aria-label="انتخاب ویژگی‌های محصول" className="supply-options">
         <legend>{productType === 'variable' ? 'ویژگی‌های متغیر را یکجا تیک بزنید' : 'ویژگی‌های محصول را تیک بزنید'}</legend>
         {definitions.map(a => {
@@ -477,7 +459,31 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
         </label>}
         <PanelAction secondary onClick={addRequest}>افزودن درخواست به محصول</PanelAction>
       </div>}
-      <div className="supply-form supply-rule">
+  </>;
+
+  return <section className="supply-form supply-rule supply-definition" aria-label="تعریف یکپارچه محصول">
+    <div className="merchant-line">
+      <h4>{simpleProposal ? 'قیمت و موجودی' : 'ویژگی‌های محصول و تنوع‌ها'}</h4>
+      {!simpleProposal && <HelpExplainer title="ویژگی‌های محصول و تنوع‌ها"
+        text="ویژگی ثابت برای کل کالا یکسان است. برای چند مدل، ویژگی‌های متغیر مثل رنگ را انتخاب کنید و مقدارهایشان را مشخص کنید. هر ترکیب، قیمت و موجودی مستقل دارد." />}
+    </div>
+    {!categorySlug ? <p>ابتدا دسته و زیردستهٔ نهایی را انتخاب کنید.</p> : <>
+      {loading && <PanelLoading rows={2} label="در حال دریافت ویژگی‌های همین دسته…" />}
+      {loadError && <PanelIssue retry={() => setRetry(n => n + 1)}>{loadError}</PanelIssue>}
+      {failure && <p role="alert">{failure}</p>}
+      {!hideBrand && <>
+        <label className="supply-field">برند
+          <select aria-label="برند محصول" disabled={loading || noBrand}
+            title={loading ? 'در حال دریافت برندها…' : noBrand ? 'کالا بدون برند است.' : undefined}
+            value={brand} onChange={event => onBrand(event.target.value)}>
+            <option value="">انتخاب برند همین دسته</option>
+            {brands.map(b => <option key={b.id} value={b.titleFa}>{b.titleFa}{b.titleEn && b.titleEn !== b.titleFa ? ` (${b.titleEn})` : ''}</option>)}
+          </select>
+        </label>
+        <label className="merchant-line"><input type="checkbox" checked={noBrand} onChange={e => onNoBrand(e.target.checked)} />بدون برند</label>
+      </>}
+      {!simpleProposal && attributes}
+      {(productType === 'variable' || !matrixCurrent || !rows.length || !skuStructureEditable) && <div className="supply-form supply-rule">
         {productType === 'variable' && <>
           <div className="merchant-line">
             <strong>{fa(axes.length)} محور · {fa(count)} ترکیب</strong>
@@ -497,7 +503,7 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
             onClick={generate}>ساخت / به‌روزرسانی ترکیب‌ها</button>
           {buildReason && <p className="merchant-meta">{buildReason}</p>}
         </>}
-      </div>
+      </div>}
       {rows.length > 0 && <>
         {manualMode && <div className="merchant-links">
           <button type="button" onClick={() => onRows(rows.map(v => ({ ...v, selected: true })))}>انتخاب همه</button>
@@ -505,26 +511,27 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
           <span>{fa(rows.filter(r => r.selected !== false).length)} از {fa(rows.length)} ترکیب انتخاب شده است</span>
         </div>}
         {productType === 'variable' && <BulkSKUDetails rows={rows} onRows={onRows} canEdit={canEditSKUValue} />}
-        <div className="supply-rows">
+        <div className={simpleProposal ? 'supply-form' : 'supply-rows'}>
           {rows.slice(page * 20, page * 20 + 20).map(row => {
             const creating = row.selected !== false;
             const reason = !skuStructureEditable ? lockedField : undefined;
             const defaultReason = reason || (!creating || !row.active ? 'ابتدا این ترکیب را انتخاب و فعال کنید.' : undefined);
             const fieldReason = (field: SKUDetailField) => !creating ? 'ابتدا این ترکیب را انتخاب کنید.' :
               !canEditSKUValue(row.id, field) ? lockedField : undefined;
-            return <article key={row.id} data-sku-id={row.id} className="supply-form">
-              <strong>{row.name}</strong>
-              <div className="supply-options">
+            const availability = <div className="supply-options">
                 <label className="merchant-line"><input type="checkbox" disabled={!!reason} title={reason}
-                  checked={creating} aria-label={'ایجاد ترکیب ' + row.name} onChange={e => patchRow(row.id, { selected: e.target.checked })} />ایجاد شود</label>
+                  checked={creating} aria-label={'ایجاد ترکیب ' + row.name} onChange={e => patchRow(row.id, { selected: e.target.checked })} />{simpleProposal ? 'ثبت مدل اصلی' : 'ایجاد شود'}</label>
                 {productType === 'variable' && <label className="merchant-line">
                   <input type="radio" name={defaultGroupId} disabled={!!defaultReason} title={defaultReason}
                     checked={row.isDefault === true && creating && row.active} aria-label={'تنوع پیش‌فرض ' + row.name}
                     onChange={() => onRows(rows.map(v => ({ ...v, isDefault: v.id === row.id })))} />پیش‌فرض
                 </label>}
                 <label className="merchant-line"><input type="checkbox" disabled={!!reason} title={reason} checked={row.active}
-                  onChange={e => patchRow(row.id, { active: e.target.checked })} />این ترکیب موجود است</label>
-              </div>
+                  onChange={e => patchRow(row.id, { active: e.target.checked })} />{simpleProposal ? 'فعال برای فروش' : 'این ترکیب موجود است'}</label>
+              </div>;
+            return <article key={row.id} data-sku-id={row.id} className="supply-form">
+              {!simpleProposal && <strong>{row.name}</strong>}
+              {!simpleProposal && availability}
               {canEditSKUSelection && axes.length > 0 && <div className="supply-pair">
                 {axes.map(axis => <label key={axis.id} className="supply-field">{axis.name}
                   <select aria-label={'انتخاب ' + axis.name + ' برای ' + row.name} disabled={!canEditSKUSelection(row.id, axis.id)}
@@ -540,11 +547,15 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
                   <input aria-label={'قیمت ' + row.name} disabled={!!fieldReason('supplier_base_cost')} title={fieldReason('supplier_base_cost')}
                     inputMode="numeric" value={formatSep(row.cost)} onChange={e => patchRow(row.id, { cost: parseSep(e.target.value) })} />
                 </label>
-                <label className="supply-field">موجودی این ترکیب
+                <label className="supply-field">{simpleProposal ? 'موجودی اولیه' : 'موجودی این ترکیب'}
                   <input aria-label={'موجودی ' + row.name} disabled={!!fieldReason('stock')} title={fieldReason('stock')}
                     inputMode="numeric" value={formatSep(row.stock)} onChange={e => patchRow(row.id, { stock: parseSep(e.target.value) })} />
                 </label>
               </div> : <p className="merchant-meta">این ترکیب تا فعال شدن دوباره، فروخته نمی‌شود.</p>}
+              {simpleProposal && <details className="supply-detail" open={!creating || !row.active}>
+                <summary>وضعیت فروش · {!creating ? 'ثبت نمی‌شود' : row.active ? 'فعال' : 'غیرفعال'}</summary>
+                {availability}
+              </details>}
               {!creating && <p className="merchant-meta">این ترکیب در پیشنهاد فرستاده نمی‌شود.</p>}
               {row.active && creating && <VariantDetailsEditor row={row} sessionToken={sessionToken} canEdit={field => canEditSKUValue(row.id, field)}
                 onError={setFailure} onChange={patch => patchRow(row.id, patch)} />}
@@ -557,6 +568,10 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
           <button type="button" disabled={page + 1 >= pages} title={page + 1 >= pages ? 'صفحهٔ آخر است.' : undefined} onClick={() => setPage(p => p + 1)}>بعدی</button>
         </nav>}
       </>}
+      {simpleProposal && <details className="supply-detail" open={schema.attributes.length > 0 || requesting}>
+        <summary>ویژگی‌های بیشتر ({schema.attributes.length ? fa(schema.attributes.length) : 'اختیاری'})</summary>
+        <div className="supply-form">{attributes}</div>
+      </details>}
     </>}
   </section>;
 }

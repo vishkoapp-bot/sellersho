@@ -5,7 +5,7 @@ import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { supplierApi, isSupplierProductActive, proposalStatusCounts, SupplierProductDto, SupplierProposalStatus } from '../../services/supplierApi';
 import { useSupplierResource } from './useSupplierResource';
-import { Package, Plus, Edit3, Save, Star, Layers, Image as ImageIcon } from 'lucide-react';
+import { ArrowRight, Package, Plus, Edit3, Save, Star, Layers, Image as ImageIcon } from 'lucide-react';
 import { SupplierGalleryModal } from './SupplierGalleryModal';
 import { SupplierVariantsModal, unitCountDiscrepancy } from './SupplierVariantsModal';
 import { RetiredPrintedCodesPanel, retiredPrintedCodesOf, stockAdjustmentErrorMessage, type StockAdjustResponse } from './SupplierInventoryTab';
@@ -125,7 +125,7 @@ export const SupplierProductsTab: React.FC<{
   const wasProposalOpen = useRef(showAddForm);
   useEffect(() => {
     if (showAddForm) {
-      proposalFormRef.current?.focus({ preventScroll: true });
+      proposalFormRef.current?.querySelector('h2')?.focus({ preventScroll: true });
       proposalFormRef.current?.scrollIntoView({ block: 'start' });
     } else if (wasProposalOpen.current) {
       proposalToggleRef.current?.focus();
@@ -270,21 +270,22 @@ export const SupplierProductsTab: React.FC<{
     || (subTab === 'active_products' && !!(offerOnly || query) && !visibleProducts.length);
   const openButton = <button ref={proposalToggleRef} type="button" aria-expanded={showAddForm} aria-controls="supplier-proposal-form"
     className={'merchant-button supply-propose ' + (secondary ? 'merchant-secondary' : 'merchant-primary')}
-    onClick={() => setShowAddForm(open => !open)}>
-    <span>{!showAddForm && <Plus size={16} aria-hidden />}{showAddForm ? 'بازگشت به کالاها' : 'پیشنهاد کالای جدید'}</span>
+    aria-label={showAddForm ? "بازگشت به کالاها" : undefined} onClick={() => setShowAddForm(open => !open)}>
+    <span>{showAddForm ? <><ArrowRight size={16} aria-hidden /><span>بازگشت به کالاها</span></> : <><Plus size={16} aria-hidden />پیشنهاد کالای جدید</>}</span>
   </button>;
   const stockCount = !productsResource.loading && !productsResource.error && supplierProducts.length > 0;
   return (
     <div className="merchant-stack supply-products">
-      <SupplierSectionHeading title={showAddForm ? 'پیشنهاد کالای جدید' : 'مدیریت کالاها'}
-        description={showAddForm ? 'پس از بازبینی می‌توانی پیشنهاد را برای کارشناس بفرستی.' : 'در کالاهای من، قیمت و موجودی را به‌روز کن. نظر مدیر را در پیشنهادها و نتیجهٔ بررسی انحصار را در درخواست‌ها ببین.'}
-        status={!showAddForm && subTab === 'active_products' && stockCount && (
+      {!showAddForm && <SupplierSectionHeading title="مدیریت کالاها"
+        description={'در کالاهای من، قیمت و موجودی را به‌روز کن. نظر مدیر را در پیشنهادها و نتیجهٔ بررسی انحصار را در درخواست‌ها ببین.'}
+        status={subTab === 'active_products' && stockCount && (
           <>{fa(activeSupplierProducts.length)} کالای فعال{inactiveSupplierProductsCount > 0 && ' · ' + fa(inactiveSupplierProductsCount) + ' غیرفعال'}</>)}
-        action={(showAddForm || (!emptyList && !emptyProposals && subTab !== 'addons' && subTab !== 'my_challenges')) && openButton} />
+        action={!emptyList && !emptyProposals && subTab !== 'addons' && subTab !== 'my_challenges' && openButton} />}
       <section id="supplier-proposal-form" ref={proposalFormRef} tabIndex={-1} aria-label="فرم پیشنهاد کالای جدید" hidden={!showAddForm}>
         {showAddForm && warrantyOptions.error && <PanelIssue retry={warrantyOptions.reload}>فهرست گارانتی دریافت نشد.</PanelIssue>}
       {showAddForm && (
         <SupplierProposeForm
+            returnAction={openButton}
             warranties={warranties}
             onOpenWarehouses={onOpenWarehouses}
             supplierId={supplierSession?.supplierId}

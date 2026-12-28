@@ -1,10 +1,11 @@
+import { MerchantDateTime } from '../common/MerchantDateTime';
 import { SellerCalendar } from './SellerCalendar';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { storeApi, DiscountCampaign } from '../../services/storeApi';
 import { MerchantImage, PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle, inputDigits } from '../common/MerchantUI';
 import { HelpExplainer } from '../common/HelpExplainer';
-import { Calendar, ChevronDown, ChevronUp, Percent, Plus, Search, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Percent, Plus, Search, Trash2 } from 'lucide-react';
 import { Product, ProductVariant } from '../../types';
 import { cardPriceRangeOf, cardPriceVariantOf } from '../../utils/cardPrice';
 import { activeProductVariants, isHiddenSyntheticVariant, productCanBePurchased, variantPurchasable } from '../../utils/productPurchase';
@@ -373,30 +374,12 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
           {/* Time Window */}
           <div className="seller-dates">
             <div>
-              <label htmlFor="seller-campaign-start" className="block text-sm font-medium text-slate-700 mb-2 flex items-center gap-1">
-                <Calendar className="w-4 h-4 text-slate-400" />
-                <span>تاریخ و ساعت شروع</span>
-              </label>
-              <input
-                type="datetime-local" lang="fa-IR"
-                id="seller-campaign-start" aria-label="تاریخ و ساعت شروع" value={range.startsAt}
-                onChange={(e) => setRange((prev) => ({ ...prev, startsAt: e.target.value }))}
-                className="min-h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:bg-white focus-visible:outline-2 focus-visible:outline-brand"
-              />
+              <MerchantDateTime id="seller-campaign-start" label="تاریخ و ساعت شروع" value={range.startsAt} onChange={value => setRange(prev => ({ ...prev, startsAt: value }))} />
               <SellerCalendar label="شروع" value={range.startsAt} onChange={value => setRange(prev => ({ ...prev, startsAt: value }))} />
             {range.startsAt && <p className="mt-1 text-xs text-slate-600">شروع: {new Date(range.startsAt).toLocaleString('fa-IR')}</p>}
             </div>
             <div>
-              <label htmlFor="seller-campaign-end" className="block text-sm font-medium text-slate-700 mb-2 flex items-center gap-1">
-                <Calendar className="w-4 h-4 text-slate-400" />
-                <span>تاریخ و ساعت پایان</span>
-              </label>
-              <input
-                type="datetime-local" lang="fa-IR"
-                id="seller-campaign-end" aria-label="تاریخ و ساعت پایان" value={range.endsAt}
-                onChange={(e) => setRange((prev) => ({ ...prev, endsAt: e.target.value }))}
-                className="min-h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:bg-white focus-visible:outline-2 focus-visible:outline-brand"
-              />
+              <MerchantDateTime id="seller-campaign-end" label="تاریخ و ساعت پایان" value={range.endsAt} onChange={value => setRange(prev => ({ ...prev, endsAt: value }))} />
               <SellerCalendar label="پایان" value={range.endsAt} onChange={value => setRange(prev => ({ ...prev, endsAt: value }))} />
             {range.endsAt && <p className="mt-1 text-xs text-slate-600">پایان: {new Date(range.endsAt).toLocaleString('fa-IR')}</p>}
             </div>

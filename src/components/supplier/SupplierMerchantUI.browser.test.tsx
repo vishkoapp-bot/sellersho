@@ -95,6 +95,44 @@ test('stock correction stays reachable, the help dialog stays local, and a clear
     assert.ok(await page.$eval(edit, el => el === document.activeElement));
   }));
 
+test('a supplier can select the exact SKU even when the product schema contains null attributes', () =>
+  visit(start, 390, async page => {
+    const inventory = '.merchant-nearby a[href*="section=inventory"]';
+    await page.waitForSelector(inventory, { visible: true });
+    await page.evaluate(() => {
+      const previous = window.fetch.bind(window);
+      window.fetch = async (input, options) => {
+        const path = new URL(String(input), location.href).pathname;
+        if (path.endsWith('/supplier/products')) return Response.json([{
+          id: 'tracked', title: 'کالای دو‌تنوعی', isActive: true, stock: 8,
+          schemaVersion: 2, productType: 'variable', productSchema: { attributes: null },
+        }]);
+        if (path.endsWith('/products/tracked/variants')) return Response.json([
+          { id: 'a', variant_name: 'مدل الف', spnc: 'SKU-A', stock: 5, is_active: true },
+          { id: 'b', variant_name: 'مدل ب', spnc: 'SKU-B', stock: 3, is_active: true },
+        ]);
+        if (path.endsWith('/supplier/returns')) return Response.json([]);
+        if (path.endsWith('/supplier/inventory')) return Response.json({ inventory: [] });
+        if (path.endsWith('/inventory/storage-aging')) return Response.json({ items: [], warning_count: 0 });
+        return previous(input, options);
+      };
+    });
+    await page.tap(inventory);
+    const edit = '#inventory-tracked button.merchant-secondary';
+    await page.waitForSelector(edit, { visible: true });
+    await page.tap(edit);
+    const select = 'dialog[open] select[aria-label="تنوع برای اصلاح موجودی"]';
+    await page.waitForSelector(select + ' option[value="b"]', { timeout: 6000 });
+    assert.deepEqual(await page.$$eval(select + ' option:checked ~ option', rows => rows.map(row => row.textContent)),
+      ['مدل الف · SKU-A', 'مدل ب · SKU-B']);
+    const field = 'dialog[open] input[inputmode="numeric"]';
+    for (const [id, quantity] of [['b', '۳'], ['a', '۵']]) {
+      await page.select(select, id);
+      await page.waitForFunction((query, value) => document.querySelector<HTMLInputElement>(query)?.value === value, {}, field, quantity);
+    }
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  }));
+
 test('wholesale editing groups the price, blocks misplaced separators and sends the exact integer once', () =>
   visit('/supplier?supplier&current-supplier-contract&section=inventory', 390, async page => {
     const products = '.merchant-nearby a[href*="section=products"]';

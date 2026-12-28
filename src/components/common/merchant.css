@@ -743,6 +743,62 @@ body:has([data-merchant]) [role=dialog] {
   & .font-mono { font-family: inherit; }
   &::backdrop { background: color-mix(in srgb, var(--m-ink) 50%, transparent); }
 }
+.merchant-date {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--m-u) var(--m-xs);
+  min-inline-size: 0;
+  & label { font-weight: 500; }
+  & button {
+    display: grid;
+    place-items: center;
+    inline-size: var(--m-target);
+    block-size: var(--m-target);
+    color: var(--m-muted);
+    border-radius: var(--m-control);
+  }
+  & input { grid-column: 1 / -1; }
+}
+.merchant-date-readout { display: none; }
+/* At high zoom the browser can clip a valid year and the entire time.
+   Wrap native segments where supported and supply a readout otherwise. */
+@media (width < 22rem) {
+  .merchant-date input[type="datetime-local"] { padding-inline: 0; }
+  .merchant-date input::-webkit-calendar-picker-indicator { margin: 0; }
+  .merchant-date input::-webkit-datetime-edit { padding: 0; }
+  .merchant-date input::-webkit-datetime-edit-fields-wrapper {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-inline-size: calc(7 * var(--m-md));
+    margin-inline: auto;
+  }
+  @supports not selector(input::-webkit-datetime-edit-fields-wrapper) {
+    .merchant-date-readout {
+      grid-column: 1 / -1;
+      display: block;
+      text-align: center;
+    }
+  }
+}
+.merchant-date-entry {
+  margin: auto;
+  max-block-size: calc(100dvh - 2 * var(--m-sm));
+  inline-size: min(24rem, 100% - 2 * var(--m-sm));
+  border: var(--m-stroke);
+  border-radius: var(--m-radius);
+  padding: var(--m-md);
+  overflow: auto;
+}
+.merchant-date input, .merchant-date-entry input {
+  display: block;
+  inline-size: 100%;
+  border: var(--m-line-size) solid var(--m-edge);
+  background: var(--m-white);
+  color: var(--m-ink);
+  padding-block: var(--m-xs);
+}
 .merchant-invoice {
   max-block-size: calc(100dvh - 2 * var(--m-sm));
   inline-size: min(30rem, 100% - 2 * var(--m-sm));

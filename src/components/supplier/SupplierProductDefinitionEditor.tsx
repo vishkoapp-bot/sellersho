@@ -1,3 +1,4 @@
+import { MerchantDateTime } from '../common/MerchantDateTime';
 import React, { useEffect, useId, useState } from 'react';
 import { catalogApi } from '../../services/catalogApi';
 import { supplierApi } from '../../services/supplierApi';
@@ -219,8 +220,10 @@ export function VariantDetailsEditor({ row, onChange, sessionToken, canEdit, onE
           </div>
           <div className="supply-pair">
             <label className="supply-field">قیمت حراج (تومان)<input aria-label={'قیمت حراج تنوع ' + row.name} disabled={!canEdit('sale_price')} title={!canEdit('sale_price') ? lockedField : undefined} inputMode="numeric" placeholder="بدون حراج" className={inputCls} value={formatSep(row.salePrice)} onChange={(e) => onChange({ salePrice: parseSep(e.target.value) })} /></label>
-            <label className="supply-field">شروع حراج<input aria-label={'شروع حراج تنوع ' + row.name} disabled={!canEdit('sale_price')} title={!canEdit('sale_price') ? lockedField : undefined} type="datetime-local" className={inputCls} value={row.saleFrom} onChange={(e) => onChange({ saleFrom: e.target.value })} /></label>
-            <label className="supply-field">پایان حراج<input aria-label={'پایان حراج تنوع ' + row.name} disabled={!canEdit('sale_price')} title={!canEdit('sale_price') ? lockedField : undefined} type="datetime-local" className={inputCls} value={row.saleTo} onChange={(e) => onChange({ saleTo: e.target.value })} /></label>
+            <MerchantDateTime label="شروع حراج" name={'شروع حراج تنوع ' + row.name} disabled={!canEdit('sale_price')}
+              title={!canEdit('sale_price') ? lockedField : undefined} value={row.saleFrom} onChange={value => onChange({ saleFrom: value })} />
+            <MerchantDateTime label="پایان حراج" name={'پایان حراج تنوع ' + row.name} disabled={!canEdit('sale_price')}
+              title={!canEdit('sale_price') ? lockedField : undefined} value={row.saleTo} onChange={value => onChange({ saleTo: value })} />
           </div>
 
         </div>

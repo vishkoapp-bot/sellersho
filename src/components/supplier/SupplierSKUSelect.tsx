@@ -35,6 +35,11 @@ interface Props {
   available?: (id: string) => number;
 }
 export function SupplierSKUSelect({ product, rows, selectedId, onSelect, label, loading, error, retry, disabled, available }: Props) {
+  // Older products can have a schema without axes. Keep the actual SKU name and code usable.
+  const attributes = product.productSchema?.attributes;
+  const labelSource = Array.isArray(attributes) && attributes.every(attribute =>
+    attribute && (attribute.role !== 'axis' || (Array.isArray(attribute.values) && attribute.values.every(Boolean)))
+  ) ? product : undefined;
   return <div className="w-full space-y-2">
     <label className="block text-xs font-bold text-slate-700">{label}
       <select aria-label={label} required value={selectedId} disabled={disabled || loading || !!error}
@@ -42,7 +47,7 @@ export function SupplierSKUSelect({ product, rows, selectedId, onSelect, label, 
         onChange={event => onSelect(event.target.value)} className="supply-input">
         <option value="">تنوع دقیق کالا را انتخاب کنید</option>
         {rows.map(row => <option key={row.id} value={row.id} disabled={available ? available(row.id) <= 0 : false}>
-          {skuReviewLabel(product, row)}{row.spnc ? ` · ${row.spnc}` : ''}{row.is_active === false ? ' (غیرفعال)' : ''}{available ? ` — ${available(row.id).toLocaleString('fa-IR')} عدد آماده برگشت` : ''}
+          {skuReviewLabel(labelSource, row)}{row.spnc ? ` · ${row.spnc}` : ''}{row.is_active === false ? ' (غیرفعال)' : ''}{available ? ` — ${available(row.id).toLocaleString('fa-IR')} عدد آماده برگشت` : ''}
         </option>)}
       </select>
     </label>

@@ -1,10 +1,10 @@
+import { MerchantDateTime } from '../common/MerchantDateTime';
 import { SellerCalendar } from './SellerCalendar';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { storeApi, DiscountCode } from '../../services/storeApi';
 import { isMockMode } from '../../services/apiClient';
-import { Calendar } from 'lucide-react';
 import { fa, inputDigits, PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle } from '../common/MerchantUI';
 
 export const canDeleteDiscountCode = (code: DiscountCode): boolean => (code.usedCount ?? 0) === 0;
@@ -112,19 +112,11 @@ export const SellerDiscountTab: React.FC = () => {
         </div>
         <div className="seller-dates">
           <div>
-            <label htmlFor="discount-code-starts-at" className="merchant-line">
-              <Calendar className="w-4 h-4 text-slate-400" />
-              <span>تاریخ و ساعت شروع</span>
-            </label>
-            <input id="discount-code-starts-at" type="datetime-local" lang="fa-IR" className="w-full min-w-0 rounded-lg border p-2 text-base" value={codeStartsAt} onChange={(e) => setCodeStartsAt(e.target.value)} />
+            <MerchantDateTime id="discount-code-starts-at" label="تاریخ و ساعت شروع" value={codeStartsAt} onChange={setCodeStartsAt} />
             <SellerCalendar label="شروع" value={codeStartsAt} onChange={setCodeStartsAt} />
           </div>
           <div>
-            <label htmlFor="discount-code-ends-at" className="merchant-line">
-              <Calendar className="w-4 h-4 text-slate-400" />
-              <span>تاریخ و ساعت پایان</span>
-            </label>
-            <input id="discount-code-ends-at" type="datetime-local" lang="fa-IR" className="w-full min-w-0 rounded-lg border p-2 text-base" value={codeEndsAt} onChange={(e) => setCodeEndsAt(e.target.value)} />
+            <MerchantDateTime id="discount-code-ends-at" label="تاریخ و ساعت پایان" value={codeEndsAt} onChange={setCodeEndsAt} />
             <SellerCalendar label="پایان" value={codeEndsAt} onChange={setCodeEndsAt} />
           </div>
         </div>

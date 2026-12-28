@@ -49,6 +49,73 @@ test('discount date inputs do not overlap and stay inside the card at 390px', as
   });
 });
 
+test('manual dates accept all digit sets and preserve native picker values without a silent submit', () =>
+  visitDiscountForm(async page => {
+    const field = 'input#discount-code-starts-at';
+    const manual = 'button[aria-label="ورود دستی تاریخ و ساعت شروع"]';
+    const entry = 'dialog.merchant-date-entry[open]';
+    const date = entry + ' input[aria-label="تاریخ میلادی"]';
+    const clock = entry + ' input[aria-label="ساعت و دقیقه"]';
+    const apply = entry + ' button[type=submit]';
+    const value = () => page.$eval(field, el => (el as HTMLInputElement).value);
+    const edit = async (input: string, raw: string) => {
+      await page.$eval(input, el => (el as HTMLInputElement).select());
+      await page.keyboard.type(raw);
+    };
+    await page.waitForSelector(field, { visible: true });
+    await page.$eval(manual, el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    assert.ok(await page.$eval(manual, el => {
+      const { width, height } = el.getBoundingClientRect();
+      return width >= 44 && height >= 44;
+    }), 'the keyboard action needs a full touch target');
+    await page.click(manual);
+    await page.waitForSelector(date, { visible: true });
+    await edit(date, '۲۰٢۶۰۲۲۹');
+    await edit(clock, '۲۳۵۹');
+    assert.ok(await page.$eval(apply, el => (el as HTMLButtonElement).disabled));
+    assert.equal(await value(), '');
+    await edit(date, '2028/02/29');
+    await edit(clock, '۲٤:۰۱');
+    assert.ok(await page.$eval(apply, el => (el as HTMLButtonElement).disabled));
+    await edit(clock, '۱٤3۰');
+    await page.click(apply);
+    await page.waitForSelector(entry, { hidden: true });
+    assert.equal(await value(), '2028-02-29T14:30');
+    assert.ok(await page.$eval(manual, el => el === document.activeElement));
+    await page.focus(field);
+    const client = await page.createCDPSession();
+    try {
+      await client.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '۲', text: '۲', code: 'Digit2' });
+      await client.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '۲', code: 'Digit2' });
+    } finally {
+      await client.detach();
+    }
+    await page.waitForSelector(date, { visible: true });
+    assert.equal(await page.$eval(date, el => (el as HTMLInputElement).value), '۲');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(entry, { hidden: true });
+    assert.equal(await value(), '2028-02-29T14:30');
+    await page.$eval(field, el => {
+      const data = new DataTransfer();
+      data.setData('text/plain', '٢٠٢٩-۰۳-21T۱۷:۰۵');
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await page.waitForSelector(apply, { visible: true });
+    await page.click(apply);
+    await page.waitForSelector(entry, { hidden: true });
+    assert.equal(await value(), '2029-03-21T17:05');
+    assert.equal(await page.$eval('input#discount-code-ends-at', el => el.value), '');
+    const fullHeight = await page.$eval(field, el => el.getBoundingClientRect().height);
+    await page.setViewport({ width: 195, height: 422, deviceScaleFactor: 2 });
+    await page.evaluate(() => document.fonts.ready);
+    assert.ok(await page.$eval(field, (el, normal) => {
+      const readout = el.parentElement?.querySelector<HTMLElement>('.merchant-date-readout');
+      return document.documentElement.scrollWidth === window.innerWidth &&
+        (el.getBoundingClientRect().height > normal || !!readout?.offsetHeight);
+    }, fullHeight), 'the year and time must remain readable at double zoom');
+    assert.equal(await value(), '2029-03-21T17:05');
+  }));
+
 test('percentage and both usage limits are labelled and full-width at 390px', async () => {
   await visitDiscountForm(async page => {
     const labels = ['درصد تخفیف', 'حداکثر دفعات استفاده در کل', 'حداکثر دفعات استفاده هر کاربر'];

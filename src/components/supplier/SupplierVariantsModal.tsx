@@ -1,3 +1,4 @@
+import { MerchantDateTime } from '../common/MerchantDateTime';
 import { FallbackImage } from '../common/FallbackImage';
 import { SupplierUnitPrint } from './SupplierUnitPrint';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -512,8 +513,8 @@ const VariantPublishedDetails: React.FC<{
           <GroupedInput value={faText(sale)} onValueChange={setSale} placeholder="بدون حراج" />
         </label>
         <div className="supply-pair">
-          <label className="supply-field">شروع حراج<input value={saleFrom} onChange={e => setSaleFrom(e.target.value)} type="datetime-local" /></label>
-          <label className="supply-field">پایان حراج<input value={saleTo} onChange={e => setSaleTo(e.target.value)} type="datetime-local" /></label>
+          <MerchantDateTime label="شروع حراج" value={saleFrom} onChange={setSaleFrom} />
+          <MerchantDateTime label="پایان حراج" value={saleTo} onChange={setSaleTo} />
         </div>
         <PanelAction secondary onClick={saveSale} pending={saleSaving}>{!sale && variant.sale_price != null ? 'حذف حراج' : 'ذخیرهٔ حراج'}</PanelAction>
       </div>

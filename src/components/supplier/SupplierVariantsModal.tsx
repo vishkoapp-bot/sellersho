@@ -3,13 +3,16 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { supplierApi, SupplierPriceIncreaseDto } from '../../services/supplierApi';
-import { formatPrice, toPersianDigits } from '../../utils/formatters';
+import { fa, faText, inputAmount, PanelAction, PanelIssue, PanelLoading } from '../common/MerchantUI';
+import { HelpExplainer } from '../common/HelpExplainer';
+import { SupplierDialog } from './SupplierDialog';
+import { SupplierEmptyState, SupplierResourceState, SupplyDialogTitle } from './SupplierPanel';
 import { extractSpncxErrorCode } from '../../services/spncxAdminApi';
 import type { UnitLabelListResponse } from '../../services/unitsApi';
 import { renderGenericCode128Svg } from '../../vendor/code128';
 import { LABEL_SPECS, normalizeLabelBrand } from '../../utils/labelSpecs';
 import { encodeQrMatrix } from '../seller/SellerLinksTab';
-import { X, Plus, Trash2, Printer, Loader2, Tag } from 'lucide-react';
+import { Plus, Trash2, Printer } from 'lucide-react';
 
 // Live variants modal (Fl) + cart-limits editor (Ul) + label print
 // preview (Ol). Variant labels are distinct from serialized unit labels:
@@ -41,19 +44,19 @@ function VariantPrintLabel({ spn, productTitle, label, brandName, brandLogo }: {
     <article data-label-kind="variant" data-variant-spnc={label.spnc}
       className="variant-print-label box-border border border-slate-200 bg-white p-0 text-center"
       style={{ width: `${LABEL_SPECS.unit.widthMm}mm`, height: `${LABEL_SPECS.unit.heightMm}mm` }}>
-      <div className="variant-print-label__header flex items-start gap-1.5 text-right">
+      <div className="variant-print-label__header flex items-start gap-2 text-start">
         <VariantQrCode value={qrPayload} />
         <div className="min-w-0 flex-1">
-          {(brand.logoUrl || brand.name) && <div className="flex items-center gap-0.5 text-[7px] leading-3 text-slate-500">
-            {brand.logoUrl && <img src={brand.logoUrl} alt="" className="size-2.5 object-contain" />}
+          {(brand.logoUrl || brand.name) && <div className="flex items-center gap-1 text-xs leading-3 text-slate-500">
+            {brand.logoUrl && <img src={brand.logoUrl} alt="" className="size-3 object-contain" />}
             {brand.name && <span className="truncate">{brand.name}</span>}
           </div>}
-          <p className="text-[7px] font-bold leading-3 text-slate-500">کد محصول: <bdi dir="ltr">{spn}</bdi></p>
-          <h3 className="line-clamp-2 break-words text-[8px] font-extrabold leading-[10px] text-slate-900">{productTitle}</h3>
-          {label.variant_name && <p className="truncate text-[7px] font-bold leading-3 text-slate-600">{label.variant_name}</p>}
+          <p className="text-xs font-bold leading-3 text-slate-500">کد محصول: <bdi dir="ltr">{spn}</bdi></p>
+          <h3 className="line-clamp-2 break-words text-xs font-bold leading-none text-slate-900">{productTitle}</h3>
+          {label.variant_name && <p className="truncate text-xs font-bold leading-3 text-slate-600">{label.variant_name}</p>}
         </div>
       </div>
-      <p className="variant-print-label__code font-mono text-[9px] font-black tracking-[0.1em] text-slate-900" dir="ltr">{label.spnc}</p>
+      <p className="variant-print-label__code text-xs font-bold text-slate-900" dir="ltr">{label.spnc}</p>
       {barcode && <div className="variant-label-barcode" dir="ltr" role="img" aria-label={`بارکد ${label.spnc}`} dangerouslySetInnerHTML={{ __html: barcode }} />}
     </article>
   );
@@ -109,7 +112,7 @@ export async function fetchVariantUnitCounts(
 }
 
 export function unitCountDiscrepancy(unitCount: number, stock: number): string {
-  return `مغایرت: ${toPersianDigits(unitCount)} واحد در برابر ${toPersianDigits(stock)} عدد`;
+  return `مغایرت: ${fa(unitCount)} واحد در برابر ${fa(stock)} عدد`;
 }
 
 export function VariantUnitCountLine({ stock, unitCount, errorCode }: {
@@ -117,11 +120,11 @@ export function VariantUnitCountLine({ stock, unitCount, errorCode }: {
 }) {
   const mismatch = unitCount !== undefined && unitCount !== stock;
   return (
-    <div className={`text-[11px] ${mismatch ? 'rounded-lg bg-amber-50 p-1.5 text-amber-800' : 'text-slate-500'}`}>
-      <p>{`موجودی: ${toPersianDigits(stock)} عدد • ${unitCount === undefined ? '—' : toPersianDigits(unitCount)} واحد سریال‌دار`}</p>
+    <div className={mismatch ? 'supply-amber merchant-meta font-medium' : 'merchant-meta'}>
+      <p>{`موجودی: ${fa(stock)} عدد • ${unitCount === undefined ? '—' : fa(unitCount)} واحد سریال‌دار`}</p>
       {mismatch && <p className="font-bold">{unitCountDiscrepancy(unitCount, stock)}</p>}
       {errorCode !== undefined && (
-        <p className="text-[10px] text-rose-700">
+        <p role="alert">
           دریافت تعداد واحدها انجام نشد.{errorCode && <> <code dir="ltr">{errorCode}</code></>}
         </p>
       )}
@@ -152,7 +155,7 @@ const VariantCartLimits: React.FC<{
   }, [variant.min_cart_qty, variant.max_cart_qty]);
 
   const parseNum = (s: string): number | null => {
-    const d = s.replace(/[۰-۹]/g, (ch) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(ch))).replace(/[^0-9]/g, '');
+    const d = inputAmount(s);
     if (!/^\d+$/.test(d)) return null;
     return parseInt(d, 10);
   };
@@ -189,29 +192,21 @@ const VariantCartLimits: React.FC<{
 
   const stock = variant.stock ?? 0;
   const minParsed = parseNum(minQty.trim());
-  const inputCls = 'w-full rounded-xl border border-slate-200 p-2 text-xs bg-white focus:border-brand-deep outline-none text-center';
-  return (
-    <div className="border-t border-slate-100 pt-2 space-y-1.5">
-      <div className="flex items-end gap-2">
-        <label className="flex-1">
-          <span className="block text-[10px] font-bold text-slate-500 mb-1">حداقل خرید</span>
-          <input value={minQty} onChange={(e) => setMinQty(e.target.value)} inputMode="numeric" dir="ltr" className={inputCls} aria-label="حداقل تعداد خرید" />
+  return <details className="supply-detail">
+    <summary>تعداد مجاز در سبد خرید</summary>
+    <div className="supply-form">
+      <div className="supply-pair">
+        <label className="supply-field">حداقل خرید
+          <input value={minQty} onChange={e => setMinQty(inputAmount(e.target.value))} inputMode="numeric" dir="ltr" aria-label="حداقل تعداد خرید" />
         </label>
-        <label className="flex-1">
-          <span className="block text-[10px] font-bold text-slate-500 mb-1">حداکثر خرید</span>
-          <input value={maxQty} onChange={(e) => setMaxQty(e.target.value)} inputMode="numeric" dir="ltr" placeholder="—" className={inputCls} aria-label="حداکثر تعداد خرید" />
+        <label className="supply-field">حداکثر خرید
+          <input value={maxQty} onChange={e => setMaxQty(inputAmount(e.target.value))} inputMode="numeric" dir="ltr" placeholder="تا سقف موجودی" aria-label="حداکثر تعداد خرید" />
         </label>
-        <button type="button" onClick={save} disabled={saving} className="px-3.5 py-2 rounded-xl bg-brand-deep text-white text-[11px] font-bold hover:bg-brand transition-colors disabled:opacity-50 flex items-center gap-1 shrink-0">
-          {saving && <Loader2 className="w-3.5 h-3.5 animate-spin"  strokeWidth={1.5}/>}
-          <span>{saving ? 'در حال ذخیره…' : 'ذخیره'}</span>
-        </button>
       </div>
-      {minParsed !== null && minParsed > stock && (
-        <p className="text-[10px] text-amber-600 leading-relaxed" role="alert">حداقل خرید از موجودی فعلی بیشتر است؛ تا وقتی موجودی کمتر از حداقل باشد، این واریانت قابل خرید نیست.</p>
-      )}
-      <p className="text-[10px] text-slate-400 leading-relaxed">تعداد مجاز از این تنوع در هر سبد خرید یک مشتری؛ حداکثر خالی = بدون محدودیت (فقط تا سقف موجودی).</p>
+      {minParsed !== null && minParsed > stock && <p role="alert">موجودی فعلی از حداقل خرید کمتر است. خرید این مدل ممکن نیست.</p>}
+      <PanelAction secondary onClick={save} pending={saving}>ذخیرهٔ محدودیت خرید</PanelAction>
     </div>
-  );
+  </details>;
 };
 
 const VariantCostEditor: React.FC<{
@@ -232,7 +227,7 @@ const VariantCostEditor: React.FC<{
   }, [variant.supplier_base_cost]);
 
   const parseNum = (s: string): number | null => {
-    const d = s.replace(/[۰-۹]/g, (ch) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(ch))).replace(/[^0-9]/g, '');
+    const d = inputAmount(s);
     if (!/^\d+$/.test(d)) return null;
     return parseInt(d, 10);
   };
@@ -280,36 +275,23 @@ const VariantCostEditor: React.FC<{
     }
   };
 
-  const inputCls = 'w-full rounded-xl border border-slate-200 p-2 text-xs bg-white focus:border-brand-deep outline-none text-center';
-  return (
-    <div className="border-t border-slate-100 pt-2 space-y-1.5">
-      <div className="flex items-end gap-2">
-        <label className="flex-1">
-          <span className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 mb-1">
-            قیمت عمده این تنوع (تومان)
-            {pendingReview && (
-              <span className="text-[9px] bg-amber-50 text-amber-700 font-bold px-1.5 py-0.2 rounded-full border border-amber-200">
-                در حال بررسی
-              </span>
-            )}
-          </span>
-          <input value={cost} onChange={(e) => setCost(e.target.value)} inputMode="numeric" dir="ltr" placeholder={productBaseCost != null ? String(productBaseCost) : '—'} className={inputCls} aria-label="قیمت عمده تنوع" />
-        </label>
-        <button type="button" onClick={save} disabled={saving} className="px-3.5 py-2 rounded-xl bg-brand-deep text-white text-[11px] font-bold hover:bg-brand transition-colors disabled:opacity-50 flex items-center gap-1 shrink-0">
-          {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />}
-          <span>{saving ? 'در حال ذخیره…' : 'ذخیره'}</span>
-        </button>
+  return <details className="supply-detail">
+    <summary>قیمت عمده {pendingReview && <span className="supply-tag">در حال بررسی</span>}</summary>
+    <div className="supply-form">
+      <p className="merchant-meta">{effective !== null ?
+        <>قیمت فعلی <strong>{fa(effective)} تومان</strong>{ownCost === null && ' (از کالا)'}</> : 'هنوز قیمتی ثبت نشده است.'}</p>
+      <label className="supply-field">قیمت این مدل (تومان)
+        <input value={cost} onChange={e => setCost(inputAmount(e.target.value))} inputMode="numeric" dir="ltr"
+          placeholder={productBaseCost != null ? fa(productBaseCost) : '—'} aria-label="قیمت عمده تنوع" />
+      </label>
+      <div className="merchant-line">
+        <PanelAction secondary onClick={save} pending={saving} disabled={clearing} title={clearing ? 'در حال حذف قیمت…' : undefined}>ذخیرهٔ قیمت</PanelAction>
+        {ownCost !== null && <PanelAction secondary onClick={clear} pending={clearing} disabled={saving} title={saving ? 'در حال ثبت قیمت…' : undefined}>
+          بازگشت به قیمت کالا
+        </PanelAction>}
       </div>
-      <p className="text-[10px] text-slate-400 leading-relaxed">
-        {effective !== null ? <>قیمت مؤثر این تنوع: <strong className="text-slate-600">{formatPrice(effective)} تومان</strong>{ownCost === null ? ' (از قیمت عمده کالا ارث می‌برد)' : ''}</> : 'برای این تنوع قیمت عمده‌ای ثبت نشده است.'}
-      </p>
-      {ownCost !== null && (
-        <button type="button" onClick={clear} disabled={clearing} className="text-[10px] font-bold text-rose-600 hover:underline disabled:opacity-50">
-          {clearing ? 'در حال حذف…' : 'حذف قیمت اختصاصی و ارث‌بری از کالا'}
-        </button>
-      )}
     </div>
-  );
+  </details>;
 };
 
 const LabelPrintPreview: React.FC<{
@@ -318,46 +300,40 @@ const LabelPrintPreview: React.FC<{
   spn: string;
   productTitle: string;
   labels: any[];
+  labelsError: boolean;
+  retry: () => void;
   onClose: () => void;
   initialMode?: 'unit' | 'variant';
-}> = ({ productId, variants, spn, productTitle, labels, onClose, initialMode }) => {
-  const { toPersianDigits, supplierSession } = useStore();
+}> = ({ productId, variants, spn, productTitle, labels, labelsError, retry, onClose, initialMode }) => {
+  const { supplierSession } = useStore();
   const [mode, setMode] = useState<'loading' | 'variant' | 'unit'>(initialMode ?? 'loading');
   const applyAvailability = useCallback((available: boolean) => {
     setMode(previous => previous === 'loading' ? (available ? 'unit' : 'variant') : previous);
   }, []);
-  return (
-    <div className="fixed inset-0 z-[80] bg-slate-100 overflow-y-auto" dir="rtl">
-      <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-        <div>
-          <h2 className="text-sm font-extrabold text-slate-900">پیش‌نمایش چاپ برچسب</h2>
-          {mode === 'variant' && <p className="text-[11px] text-slate-500 mt-0.5">{toPersianDigits(labels.length)} برچسب • هر برچسب روی یک برچسب جداگانه چاپ می‌شود</p>}
-        </div>
-        <div className="flex items-center gap-2">
-          {mode === 'variant' && <button type="button" onClick={() => window.print()} className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-deep text-white text-xs font-bold hover:bg-brand transition-colors">
-            <Printer className="w-4 h-4"  strokeWidth={1.5}/><span>چاپ</span>
-          </button>}
-          <button type="button" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#f7f4fc] text-[#382660] hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand" aria-label="بستن">
-            <X className="w-4 h-4"  strokeWidth={1.5}/>
-          </button>
-        </div>
-      </div>
-      <div className="flex gap-3 border-b bg-white p-3 text-sm">
+  return <SupplierDialog wide titleId="supply-print-title" onDismiss={onClose}>
+    <SupplyDialogTitle id="supply-print-title" title="پیش‌نمایش چاپ برچسب" detail={productTitle} onClose={onClose}
+      help="برچسب تنوع برای شناسایی مدل کالا است. هر برچسب واحد یک شمارهٔ سریال جداگانه دارد." />
+    <div className="supply-form">
+      <div className="merchant-tabs">
         <button type="button" aria-pressed={mode === 'variant'} onClick={() => setMode('variant')}>برچسب تنوع</button>
         <button type="button" aria-pressed={mode === 'unit'} onClick={() => setMode('unit')}>برچسب واحد</button>
       </div>
-      {mode !== 'variant' && <SupplierUnitPrint productId={productId} variants={variants} onInitialAvailability={applyAvailability} />}
-      {mode === 'variant' && <div className="variant-label-print-sheet p-4 flex flex-col items-center gap-4">
-        {labels.length === 0 && (
-          <div className="bg-white rounded-2xl p-8 text-center text-xs text-slate-500">برچسبی برای چاپ وجود ندارد.</div>
-        )}
-        {labels.map((label: { spnc: string; variant_name?: string; qr_payload?: string }) => (
-          <VariantPrintLabel key={label.spnc} spn={spn} productTitle={productTitle} label={label}
-            brandName={supplierSession?.companyName} brandLogo={supplierSession?.logoUrl} />
-        ))}
-      </div>}
+      {mode !== 'variant' ? <SupplierUnitPrint productId={productId} variants={variants} onInitialAvailability={applyAvailability} /> :
+        labelsError ? <PanelIssue retry={retry}>برچسب‌های مدل‌ها دریافت نشدند.</PanelIssue> : labels.length === 0 ? <SupplierEmptyState title="برچسبی برای چاپ وجود ندارد." description="ابتدا مدل کالا را ثبت کنید."
+          action={<PanelAction onClick={onClose}>بازگشت به مدل‌ها</PanelAction>} /> : <>
+          <div className="supply-between">
+            <strong>{fa(labels.length)} برچسب</strong>
+            <PanelAction onClick={() => window.print()}><Printer aria-hidden size={20} />چاپ</PanelAction>
+          </div>
+          <div className="variant-label-print-sheet supply-labels">
+            {labels.map((label: { spnc: string; variant_name?: string; qr_payload?: string }) => (
+              <VariantPrintLabel key={label.spnc} spn={spn} productTitle={productTitle} label={label}
+                brandName={supplierSession?.companyName} brandLogo={supplierSession?.logoUrl} />
+            ))}
+          </div>
+        </>}
     </div>
-  );
+  </SupplierDialog>;
 };
 
 // P0/P1(c)/P2(b) per-variant details for a PUBLISHED variant. Physicals
@@ -385,22 +361,25 @@ const VariantPublishedDetails: React.FC<{
   const [saleTo, setSaleTo] = useState(variant.sale_to ? variant.sale_to.slice(0, 16) : '');
   const [saleSaving, setSaleSaving] = useState(false);
 
-  const loadImages = async () => {
-    if (images !== null || imagesLoading) return;
+  const [imagesError, setImagesError] = useState('');
+  const [deleting, setDeleting] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
+  const loadImages = async (refresh = false) => {
+    if ((!refresh && images !== null) || imagesLoading) return;
+    setImagesError('');
     setImagesLoading(true);
     try {
       const data = await supplierApi.getVariantImages(productId, variant.id);
       setImages(data.map((it: any) => typeof it === 'string' ? { id: it, url: it } : { id: String(it.id ?? it.imageUrl ?? it.image_url ?? ''), url: it.imageUrl ?? it.image_url ?? '' }).filter((r) => r.url));
     } catch {
-      // Pre-P0 backend (or a variant without images yet): start empty.
-      setImages((variant.images ?? []).map((url) => ({ id: url, url })));
+      setImagesError('تصویرهای این مدل دریافت نشدند.');
     } finally {
       setImagesLoading(false);
     }
   };
 
   const parseNum = (s: string): number | null => {
-    const d = s.replace(/[۰-۹]/g, (ch) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(ch))).replace(/[^0-9]/g, '');
+    const d = inputAmount(s);
     if (!/^\d+$/.test(d)) return null;
     return parseInt(d, 10);
   };
@@ -464,9 +443,9 @@ const VariantPublishedDetails: React.FC<{
     setUploading(true);
     try {
       await supplierApi.uploadVariantImages(productId, variant.id, files);
-      success(`${files.length} تصویر تنوع بارگذاری شد.`);
+      success(`${fa(files.length)} تصویر تنوع بارگذاری شد.`);
       setImages(null);
-      await loadImages();
+      await loadImages(true);
     } catch (e: any) {
       error(e?.message || 'آپلود تصویر تنوع انجام نشد.');
     } finally {
@@ -474,60 +453,92 @@ const VariantPublishedDetails: React.FC<{
     }
   };
 
-  const inputCls = 'w-full rounded-xl border border-slate-200 p-2 text-xs bg-white focus:border-brand-deep outline-none';
-  return (
-    <details className="border-t border-slate-100 pt-2 space-y-3" onToggle={(e) => { if ((e.target as HTMLDetailsElement).open) void loadImages(); }}>
-      <summary className="text-xs font-bold cursor-pointer text-slate-700">تصویر، وزن و حراج این تنوع</summary>
-      <div className="space-y-2">
-        <span className="block text-[10px] font-bold text-slate-500">تصویر تنوع (حداکثر ۴ تصویر؛ اولی شاخص است)</span>
-        {imagesLoading ? (
-          <p className="text-[10px] text-slate-400">در حال دریافت تصاویر…</p>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            {(images ?? []).map((img, i) => (
-              <span key={img.id} className="relative inline-block w-12 h-12 rounded-lg overflow-hidden border border-slate-200 bg-white">
-                <img src={img.url} alt={`تصویر تنوع ${i + 1}`} className="w-full h-full object-cover" />
-                {i === 0 && <span className="absolute bottom-0 inset-x-0 bg-amber-400 text-amber-950 text-[8px] font-bold text-center">شاخص</span>}
-                <button type="button" onClick={async () => { try { await supplierApi.deleteVariantImage(productId, variant.id, img.id); setImages((prev) => (prev ?? []).filter((r) => r.id !== img.id)); } catch (e: any) { error(e?.message || 'حذف تصویر انجام نشد.'); } }} className="absolute top-0 left-0 bg-rose-500 text-white text-[9px] px-1 rounded-bl" aria-label="حذف تصویر تنوع">✕</button>
-              </span>
-            ))}
-            <label className={`rounded-lg border-2 border-dashed border-slate-300 bg-white px-2 py-2 text-[11px] font-bold text-brand-deep ${uploading ? 'opacity-50' : 'cursor-pointer'}`}>
-              {uploading ? 'در حال آپلود…' : '+ افزودن تصویر'}
-              <input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={uploading} onChange={(e) => { const files = e.target.files ? Array.from(e.target.files) : []; if (files.length) void upload(files); e.target.value = ''; }} className="hidden" />
-            </label>
-          </div>
-        )}
-        {(images?.length ?? 0) === 0 && !imagesLoading && <p className="text-[10px] text-slate-400">تصویری برای این تنوع ثبت نشده است؛ تصویر کالا نمایش داده می‌شود.</p>}
-      </div>
-      <div className="space-y-1.5">
-        <span className="block text-[10px] font-bold text-slate-500">وزن و ابعاد (خالی = ارث از کالا)</span>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <label className="text-[10px]">وزن (گرم)<input value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="numeric" placeholder="ارث از کالا" className={inputCls} /></label>
-          <label className="text-[10px]">طول (سانتی‌متر)<input value={lenCm} onChange={(e) => setLenCm(e.target.value)} inputMode="numeric" placeholder="ارث از کالا" className={inputCls} /></label>
-          <label className="text-[10px]">عرض (سانتی‌متر)<input value={widCm} onChange={(e) => setWidCm(e.target.value)} inputMode="numeric" placeholder="ارث از کالا" className={inputCls} /></label>
-          <label className="text-[10px]">ارتفاع (سانتی‌متر)<input value={heiCm} onChange={(e) => setHeiCm(e.target.value)} inputMode="numeric" placeholder="ارث از کالا" className={inputCls} /></label>
+  async function removeImage(id: string) {
+    setDeleting(id);
+    try {
+      await supplierApi.deleteVariantImage(productId, variant.id, id);
+      setImages(prev => (prev ?? []).filter(r => r.id !== id));
+    } catch (e: any) {
+      error(e?.message || 'حذف تصویر انجام نشد.');
+    } finally { setDeleting(''); }
+  }
+
+  return <>
+    <details className="supply-detail" onToggle={event => { if (event.currentTarget.open) void loadImages(); }}>
+      <summary>تصویرهای مدل</summary>
+      <SupplierResourceState loading={imagesLoading} rows={1} media label="دریافت تصویرهای مدل…" error={imagesError} retry={() => void loadImages(true)} />
+      {images && !imagesLoading && !imagesError && <div className="supply-form">
+        {!images.length && <p>تصویر جداگانه‌ای ثبت نشده است. تصویر کالا نمایش داده می‌شود.</p>}
+        {images.map((img, i) => <div key={img.id} className="supply-between">
+          <img src={img.url} alt={`تصویر مدل ${fa(i + 1)}`} className="supply-photo" />
+          <span>{i === 0 ? 'تصویر شاخص' : `تصویر ${fa(i + 1)}`}</span>
+          <PanelAction secondary onClick={() => void removeImage(img.id)} pending={deleting === img.id}
+            disabled={!!deleting || uploading} title={deleting || uploading ? 'در حال تغییر تصویرها…' : undefined}
+            aria-label={`حذف تصویر ${fa(i + 1)}`}><Trash2 aria-hidden size={16} />حذف</PanelAction>
+        </div>)}
+        <input hidden ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={event => {
+          const files = Array.from(event.target.files ?? []);
+          if (files.length) void upload(files);
+          event.target.value = '';
+        }} />
+        <PanelAction secondary onClick={() => fileInput.current?.click()} pending={uploading}
+          reason={deleting ? 'در حال حذف تصویر…' : images.length >= 4 ? 'برای افزودن تصویر تازه، یکی از چهار تصویر را حذف کنید.' : undefined}>
+          افزودن تصویر
+        </PanelAction>
+      </div>}
+    </details>
+    <details className="supply-detail">
+      <summary>وزن و ابعاد</summary>
+      <div className="supply-form">
+        <div className="merchant-line">
+          <strong>مشخصات بسته‌بندی</strong>
+          <HelpExplainer title="مشخصات بسته‌بندی" text="اگر وزن یا هر سه بُعد را خالی بگذارید، از مشخصات کالا استفاده می‌شود. کلاس حمل‌ونقل و مالیات فقط هنگام پیشنهاد مدل قابل تغییرند." />
         </div>
-        <button type="button" onClick={savePhysical} disabled={physicalSaving} className="px-3.5 py-2 rounded-xl bg-brand-deep text-white text-[11px] font-bold hover:bg-brand transition-colors disabled:opacity-50">{physicalSaving ? 'در حال ذخیره…' : 'ذخیره وزن و ابعاد'}</button>
-      </div>
-      <div className="space-y-1.5">
-        <span className="block text-[10px] font-bold text-slate-500">حراج (قیمت نهایی مشتری؛ خالی = بدون حراج)</span>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <label className="text-[10px]">قیمت حراج (تومان)<input value={sale} onChange={(e) => setSale(e.target.value)} inputMode="numeric" placeholder="بدون حراج" className={inputCls} /></label>
-          <label className="text-[10px]">شروع حراج<input value={saleFrom} onChange={(e) => setSaleFrom(e.target.value)} type="datetime-local" className={inputCls} /></label>
-          <label className="text-[10px]">پایان حراج<input value={saleTo} onChange={(e) => setSaleTo(e.target.value)} type="datetime-local" className={inputCls} /></label>
+        <div className="supply-pair">
+          <label className="supply-field">وزن (گرم)<input value={weight} onChange={e => setWeight(inputAmount(e.target.value))} inputMode="numeric" dir="ltr" placeholder="از کالا" /></label>
+          <label className="supply-field">طول (سانتی‌متر)<input value={lenCm} onChange={e => setLenCm(inputAmount(e.target.value))} inputMode="numeric" dir="ltr" placeholder="از کالا" /></label>
+          <label className="supply-field">عرض (سانتی‌متر)<input value={widCm} onChange={e => setWidCm(inputAmount(e.target.value))} inputMode="numeric" dir="ltr" placeholder="از کالا" /></label>
+          <label className="supply-field">ارتفاع (سانتی‌متر)<input value={heiCm} onChange={e => setHeiCm(inputAmount(e.target.value))} inputMode="numeric" dir="ltr" placeholder="از کالا" /></label>
         </div>
-        <button type="button" onClick={saveSale} disabled={saleSaving} className="px-3.5 py-2 rounded-xl bg-brand-deep text-white text-[11px] font-bold hover:bg-brand transition-colors disabled:opacity-50">{saleSaving ? 'در حال ذخیره…' : 'ذخیره حراج'}</button>
-      </div>
-      <div className="space-y-1">
-        <span className="block text-[10px] font-bold text-slate-500">کلاس حمل‌ونقل / مالیاتی</span>
-        <p className="text-[10px] text-slate-400 leading-relaxed">
-          {variant.shipping_class ? `حمل‌ونقل: ${variant.shipping_class}` : 'حمل‌ونقل: پیش‌فرض (ارث از کالا)'} • {variant.tax_class ? `مالیاتی: ${variant.tax_class}` : 'مالیاتی: پیش‌فرض (ارث از کالا)'}
-          <br />کلاس تنوع منتشرشده فعلاً فقط هنگام پیشنهاد قابل تغییر است.
-        </p>
+        <p className="merchant-meta">حمل‌ونقل {variant.shipping_class || 'پیش‌فرض'} · مالیات {variant.tax_class || 'پیش‌فرض'}</p>
+        <PanelAction secondary onClick={savePhysical} pending={physicalSaving}>ذخیرهٔ وزن و ابعاد</PanelAction>
       </div>
     </details>
-  );
+    <details className="supply-detail">
+      <summary>حراج</summary>
+      <div className="supply-form">
+        <label className="supply-field">قیمت نهایی مشتری (تومان)
+          <input value={sale} onChange={e => setSale(inputAmount(e.target.value))} inputMode="numeric" dir="ltr" placeholder="بدون حراج" />
+        </label>
+        <div className="supply-pair">
+          <label className="supply-field">شروع حراج<input value={saleFrom} onChange={e => setSaleFrom(e.target.value)} type="datetime-local" /></label>
+          <label className="supply-field">پایان حراج<input value={saleTo} onChange={e => setSaleTo(e.target.value)} type="datetime-local" /></label>
+        </div>
+        <PanelAction secondary onClick={saveSale} pending={saleSaving}>{!sale && variant.sale_price != null ? 'حذف حراج' : 'ذخیرهٔ حراج'}</PanelAction>
+      </div>
+    </details>
+  </>;
 };
+
+function ModelAttributes({ attrs, change }: { attrs: CustomAttr[]; change: (attrs: CustomAttr[]) => void }) {
+  function update(index: number, patch: Partial<CustomAttr>) {
+    change(attrs.map((row, i) => i === index ? { ...row, ...patch } : row));
+  }
+  return <>
+    {attrs.map((attr, index) => <div key={index} className="supply-between">
+      <div className="supply-pair">
+        <label className="supply-field">ویژگی<input value={attr.key} onChange={e => update(index, { key: e.target.value })} /></label>
+        <label className="supply-field">مقدار<input value={attr.value} onChange={e => update(index, { value: e.target.value })} /></label>
+      </div>
+      <button type="button" aria-label={`حذف ویژگی ${fa(index + 1)}`} onClick={() => change(attrs.filter((_, i) => i !== index))}>
+        <Trash2 aria-hidden size={20} />
+      </button>
+    </div>)}
+    <div className="merchant-links">
+      <button type="button" onClick={() => change([...attrs, { key: '', value: '' }])}>افزودن ویژگی دلخواه</button>
+    </div>
+  </>;
+}
 
 export const SupplierVariantsModal: React.FC<{
   productId: string;
@@ -537,7 +548,6 @@ export const SupplierVariantsModal: React.FC<{
   onChanged?: () => void;
   onUnitCountsLoaded?: (productId: string, counts: Record<string, number>) => void;
 }> = ({ productId, productTitle, productBaseCost, onClose, onChanged, onUnitCountsLoaded }) => {
-  const { toPersianDigits } = useStore();
   const { success, error } = useToast();
   const [variants, setVariants] = useState<VariantRow[]>([]);
   const [unitCounts, setUnitCounts] = useState<VariantUnitCounts>({ counts: {}, errors: {} });
@@ -555,8 +565,14 @@ export const SupplierVariantsModal: React.FC<{
   const [bulkSaving, setBulkSaving] = useState(false);
   const [printSelection, setPrintSelection] = useState<VariantRow | 'all' | null>(null);
   const [priceIncreases, setPriceIncreases] = useState<SupplierPriceIncreaseDto[]>([]);
+  const [loadError, setLoadError] = useState('');
+  const [labelsError, setLabelsError] = useState(false);
+  const [reviewsError, setReviewsError] = useState(false);
+  const [reviewsLoading, setReviewsLoading] = useState(true);
   const reloadPriceIncreases = useCallback(() => {
-    supplierApi.getPriceIncreases().then(setPriceIncreases).catch(() => undefined);
+    setReviewsError(false);
+    setReviewsLoading(true);
+    supplierApi.getPriceIncreases().then(setPriceIncreases).catch(() => setReviewsError(true)).finally(() => setReviewsLoading(false));
   }, []);
   useEffect(() => { reloadPriceIncreases(); }, [reloadPriceIncreases]);
   const pendingVariantIds = new Set(
@@ -568,6 +584,7 @@ export const SupplierVariantsModal: React.FC<{
   const load = useCallback(async () => {
     const version = ++loadVersion.current;
     setLoading(true);
+    setLoadError('');
     setUnitCounts({ counts: {}, errors: {} });
     try {
       const [vs, lb] = await Promise.all([
@@ -581,16 +598,15 @@ export const SupplierVariantsModal: React.FC<{
         setUnitCounts(result);
         if (Object.keys(result.errors).length === 0) onUnitCountsLoaded?.(productId, result.counts);
       });
-      if (lb) {
-        setSpn(lb.spn || '');
-        setLabels(lb.labels || []);
-      }
+      setLabelsError(!lb);
+      setSpn(lb?.spn || '');
+      setLabels(lb?.labels || []);
     } catch {
-      if (version === loadVersion.current) error('خطا در دریافت تنوع‌های محصول.');
+      if (version === loadVersion.current) setLoadError('مدل‌های این کالا دریافت نشدند.');
     } finally {
       if (version === loadVersion.current) setLoading(false);
     }
-  }, [productId, error, onUnitCountsLoaded]);
+  }, [productId, onUnitCountsLoaded]);
 
   useEffect(() => {
     void load();
@@ -644,7 +660,7 @@ export const SupplierVariantsModal: React.FC<{
       return;
     }
     if (rows.length > MAX_BULK) {
-      error(`در هر درخواست حداکثر ${toPersianDigits(MAX_BULK)} تنوع می‌توانید ثبت کنید.`);
+      error(`در هر درخواست حداکثر ${fa(MAX_BULK)} تنوع می‌توانید ثبت کنید.`);
       return;
     }
     const seen = new Set<string>();
@@ -671,7 +687,7 @@ export const SupplierVariantsModal: React.FC<{
         }
         return { variant_name: r.name.trim(), attributes: attrs };
       }));
-      success(`${toPersianDigits(res.count || rows.length)} تنوع ثبت شد؛ کد SPNC همه با هم صادر شد.`);
+      success(`${fa(res.count || rows.length)} تنوع ثبت شد؛ کد SPNC همه با هم صادر شد.`);
       setBulkRows([emptyBulkRow(), emptyBulkRow()]);
       setFormOpen(false);
       onChanged?.();
@@ -683,149 +699,101 @@ export const SupplierVariantsModal: React.FC<{
     }
   };
 
-  const inputCls = 'rounded-xl border border-slate-200 p-2.5 text-xs bg-white focus:border-brand-deep outline-none';
+  const saving = singleSaving || bulkSaving;
+  const updateVariant = (updated: VariantRow) => setVariants(prev => prev.map(row => row.id === updated.id ? updated : row));
+  function updateBulk(index: number, patch: Partial<ReturnType<typeof emptyBulkRow>>) {
+    setBulkRows(prev => prev.map((row, i) => i === index ? { ...row, ...patch } : row));
+  }
+  const add = <PanelAction onClick={() => setFormOpen(true)}><Plus aria-hidden size={20} />مدل تازه</PanelAction>;
 
   return (
     <>
-      <div className="fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" dir="rtl">
-        <div className="w-full max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-[26px] border border-[#e6e2f0] bg-white shadow-2xl sm:max-w-xl sm:rounded-[26px]">
-          <div className="sticky top-0 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between z-10">
-            <div className="flex items-center gap-2">
-              <Tag className="w-4.5 h-4.5 text-brand-deep"  strokeWidth={1.5}/>
-              <div>
-                <h2 className="text-base font-extrabold text-[#261b41]">مدل‌های این کالا</h2>
-                <p className="text-[11px] text-slate-500 truncate max-w-[240px]">{productTitle}</p>
+      <SupplierDialog wide titleId="supply-model-title" onDismiss={saving ? undefined : onClose}>
+        <SupplyDialogTitle id="supply-model-title" title={formOpen ? 'مدل تازه' : 'مدل‌های این کالا'}
+          detail={productTitle} onClose={onClose} busy={saving}
+          help="برای رنگ یا اندازهٔ متفاوت یک مدل بسازید. در ثبت گروهی، مدیر همهٔ مدل‌ها را با هم بررسی می‌کند. پس از تأیید، موجودی هر مدل با ارسال محموله به انبار ثبت می‌شود." />
+        <div className="supply-form">
+          {formOpen ? <>
+            <div className="merchant-tabs">
+              <button type="button" aria-pressed={mode === 'single'} disabled={saving} title={saving ? 'در حال ثبت…' : undefined} onClick={() => setMode('single')}>ثبت تکی</button>
+              <button type="button" aria-pressed={mode === 'bulk'} disabled={saving} title={saving ? 'در حال ثبت…' : undefined} onClick={() => setMode('bulk')}>ثبت گروهی</button>
+            </div>
+            {mode === 'single' ? <form onSubmit={submitSingle} className="supply-form">
+              <label className="supply-field">نام مدل<input value={singleName} onChange={e => setSingleName(e.target.value)} required /></label>
+              <div className="supply-pair">
+                {ATTR_KEYS.map(k => <label key={k} className="supply-field">{k}
+                  <input value={singleAttrs[k] || ''} onChange={e => setSingleAttrs(prev => ({ ...prev, [k]: e.target.value }))} />
+                </label>)}
               </div>
-            </div>
-            <button type="button" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#f7f4fc] text-[#382660] hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand" aria-label="بستن">
-              <X className="w-4 h-4"  strokeWidth={1.5}/>
-            </button>
-          </div>
-          <div className="mx-4 mt-3 rounded-[20px] bg-[#382660] p-4 text-white">
-            <span className="text-[10px] font-bold opacity-80 block">کد کالا (SPN)</span>
-            {loading ? (
-              <span className="text-xs opacity-70">در حال دریافت…</span>
-            ) : (
-              <span className="font-mono text-2xl font-black tracking-widest" dir="ltr">{spn || '—'}</span>
-            )}
-            <span className="text-[10px] opacity-70 block mt-1">{toPersianDigits(variants.length)} تنوع ثبت‌شده</span>
-          </div>
-          <div className="p-4 space-y-3">
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setFormOpen((v) => !v)} className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-brand-deep text-white text-xs font-bold hover:bg-brand transition-colors">
-                <Plus className="w-4 h-4"  strokeWidth={1.5}/><span>مدل تازه</span>
-              </button>
-              <button type="button" onClick={() => setPrintSelection('all')} disabled={loading} className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-brand-soft text-brand-deep text-xs font-bold hover:bg-brand-border/40 transition-colors disabled:opacity-50">
-                <Printer className="w-4 h-4"  strokeWidth={1.5}/><span>چاپ برچسب</span>
-              </button>
-            </div>
-            {formOpen && mode === 'single' && (
-              <form onSubmit={submitSingle} className="rounded-2xl border border-brand-border bg-brand-bg p-3 space-y-2.5">
-                <div className="flex bg-white p-1 rounded-xl border border-slate-200 text-[11px] font-bold gap-1">
-                  <button type="button" onClick={() => setMode('single')} className="flex-1 py-1.5 rounded-lg transition-all bg-brand-deep text-white shadow-2xs">ثبت تکی</button>
-                  <button type="button" onClick={() => setMode('bulk')} className="flex-1 py-1.5 rounded-lg transition-all text-slate-600">ثبت گروهی چند تنوع</button>
-                </div>
-                <input value={singleName} onChange={(e) => setSingleName(e.target.value)} placeholder="نام تنوع (مثلاً: آبی / سایز ۴۲)" className={`w-full ${inputCls}`} />
-                <div className="grid grid-cols-2 gap-2">
-                  {ATTR_KEYS.map((k) => (
-                    <input key={k} value={singleAttrs[k] || ''} onChange={(e) => setSingleAttrs((prev) => ({ ...prev, [k]: e.target.value }))} placeholder={k} className={inputCls} />
-                  ))}
-                </div>
-                {singleCustom.map((c, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
-                    <input value={c.key} onChange={(e) => setSingleCustom((prev) => prev.map((row, j) => (j === idx ? { ...row, key: e.target.value } : row)))} placeholder="ویژگی (مثلاً جنس)" className={`flex-1 ${inputCls}`} />
-                    <input value={c.value} onChange={(e) => setSingleCustom((prev) => prev.map((row, j) => (j === idx ? { ...row, value: e.target.value } : row)))} placeholder="مقدار" className={`flex-1 ${inputCls}`} />
-                    <button type="button" onClick={() => setSingleCustom((prev) => prev.filter((_, j) => j !== idx))} className="p-2 rounded-lg bg-rose-50 text-rose-600" aria-label="حذف ویژگی">
-                      <Trash2 className="w-3.5 h-3.5"  strokeWidth={1.5}/>
-                    </button>
+              <ModelAttributes attrs={singleCustom} change={setSingleCustom} />
+              <PanelAction type="submit" pending={singleSaving} reason={!singleName.trim() ? 'نام مدل را وارد کنید.' : undefined}>ثبت تنوع</PanelAction>
+            </form> : <form onSubmit={submitBulk} className="supply-form">
+              <ol className="supply-rows">
+                {bulkRows.map((row, idx) => <li key={idx} className="supply-form">
+                  <div className="supply-between">
+                    <strong>مدل {fa(idx + 1)}</strong>
+                    {bulkRows.length > 1 && <button type="button" onClick={() => setBulkRows(prev => prev.filter((_, j) => j !== idx))}
+                      aria-label={`حذف ردیف ${fa(idx + 1)}`}><Trash2 aria-hidden size={20} /></button>}
                   </div>
-                ))}
-                <button type="button" onClick={() => setSingleCustom((prev) => [...prev, { key: '', value: '' }])} className="text-[11px] font-bold text-brand-deep hover:underline">+ افزودن ویژگی دلخواه</button>
-                <button type="submit" disabled={singleSaving} className="w-full py-2.5 rounded-xl bg-brand-deep text-white text-xs font-bold hover:bg-brand transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5">
-                  {singleSaving && <Loader2 className="w-4 h-4 animate-spin"  strokeWidth={1.5}/>}
-                  <span>{singleSaving ? 'در حال ثبت…' : 'ثبت تنوع'}</span>
-                </button>
-              </form>
-            )}
-            {formOpen && mode === 'bulk' && (
-              <form onSubmit={submitBulk} className="rounded-2xl border border-brand-border bg-brand-bg p-3 space-y-2.5">
-                <div className="flex bg-white p-1 rounded-xl border border-slate-200 text-[11px] font-bold gap-1">
-                  <button type="button" onClick={() => setMode('single')} className="flex-1 py-1.5 rounded-lg transition-all text-slate-600">ثبت تکی</button>
-                  <button type="button" onClick={() => setMode('bulk')} className="flex-1 py-1.5 rounded-lg transition-all bg-brand-deep text-white shadow-2xs">ثبت گروهی چند تنوع</button>
-                </div>
-                <p className="text-[10px] text-slate-500 leading-relaxed">همه‌ی تنوع‌های این فهرست با یک درخواست برای بازبینی مدیر ارسال می‌شوند و با هم تأیید یا رد می‌شوند. موجودی هر تنوع پس از تأیید، از مسیر «ارسال محموله به انبار» ثبت می‌شود.</p>
-                {bulkRows.map((row, idx) => (
-                  <div key={idx} className="rounded-xl border border-slate-200 bg-white p-2.5 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-black text-slate-400 shrink-0">{toPersianDigits(idx + 1)}</span>
-                      <input value={row.name} onChange={(e) => setBulkRows((prev) => prev.map((r, j) => (j === idx ? { ...r, name: e.target.value } : r)))} placeholder="نام تنوع (مثلاً: آبی / سایز ۴۲)" className={`flex-1 ${inputCls}`} />
-                      {bulkRows.length > 1 && (
-                        <button type="button" onClick={() => setBulkRows((prev) => prev.filter((_, j) => j !== idx))} className="p-2 rounded-lg bg-rose-50 text-rose-600 shrink-0" aria-label="حذف ردیف">
-                          <Trash2 className="w-3.5 h-3.5"  strokeWidth={1.5}/>
-                        </button>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input value={row.color} onChange={(e) => setBulkRows((prev) => prev.map((r, j) => (j === idx ? { ...r, color: e.target.value } : r)))} placeholder="رنگ" className={inputCls} />
-                      <input value={row.size} onChange={(e) => setBulkRows((prev) => prev.map((r, j) => (j === idx ? { ...r, size: e.target.value } : r)))} placeholder="سایز" className={inputCls} />
-                    </div>
-                    {row.custom.map((c, cIdx) => (
-                      <div key={cIdx} className="flex items-center gap-2">
-                        <input value={c.key} onChange={(e) => setBulkRows((prev) => prev.map((r, j) => (j === idx ? { ...r, custom: r.custom.map((cc, k) => (k === cIdx ? { ...cc, key: e.target.value } : cc)) } : r)))} placeholder="ویژگی (مثلاً جنس)" className={`flex-1 ${inputCls}`} />
-                        <input value={c.value} onChange={(e) => setBulkRows((prev) => prev.map((r, j) => (j === idx ? { ...r, custom: r.custom.map((cc, k) => (k === cIdx ? { ...cc, value: e.target.value } : cc)) } : r)))} placeholder="مقدار" className={`flex-1 ${inputCls}`} />
-                        <button type="button" onClick={() => setBulkRows((prev) => prev.map((r, j) => (j === idx ? { ...r, custom: r.custom.filter((_, k) => k !== cIdx) } : r)))} className="p-2 rounded-lg bg-rose-50 text-rose-600" aria-label="حذف ویژگی">
-                          <Trash2 className="w-3.5 h-3.5"  strokeWidth={1.5}/>
-                        </button>
-                      </div>
-                    ))}
-                    <button type="button" onClick={() => setBulkRows((prev) => prev.map((r, j) => (j === idx ? { ...r, custom: [...r.custom, { key: '', value: '' }] } : r)))} className="text-[11px] font-bold text-brand-deep hover:underline">+ افزودن ویژگی دلخواه</button>
+                  <label className="supply-field">نام مدل<input value={row.name} onChange={e => updateBulk(idx, { name: e.target.value })} /></label>
+                  <div className="supply-pair">
+                    <label className="supply-field">رنگ<input value={row.color} onChange={e => updateBulk(idx, { color: e.target.value })} /></label>
+                    <label className="supply-field">سایز<input value={row.size} onChange={e => updateBulk(idx, { size: e.target.value })} /></label>
                   </div>
-                ))}
-                <button type="button" disabled={bulkRows.length >= MAX_BULK} onClick={() => setBulkRows((prev) => [...prev, emptyBulkRow()])} className="w-full py-2 rounded-xl border border-dashed border-brand-border text-brand-deep text-[11px] font-bold disabled:opacity-40">
-                  + افزودن ردیف تنوع ({toPersianDigits(bulkRows.length)} از {toPersianDigits(MAX_BULK)})
-                </button>
-                <button type="submit" disabled={bulkSaving} className="w-full py-2.5 rounded-xl bg-brand-deep text-white text-xs font-bold hover:bg-brand transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5">
-                  {bulkSaving && <Loader2 className="w-4 h-4 animate-spin"  strokeWidth={1.5}/>}
-                  <span>{bulkSaving ? 'در حال ارسال…' : 'ارسال گروهی برای بازبینی'}</span>
-                </button>
-              </form>
-            )}
-            {loading ? (
-              <div className="text-center text-xs text-slate-500 py-8">در حال دریافت تنوع‌ها…</div>
-            ) : variants.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">هنوز مدلی برای این کالا نساخته‌ای. با «مدل تازه» اولین مدل را بساز.</div>
-            ) : (
-              <div className="space-y-2">
-                {variants.map((v) => (
-                  <div key={v.id} className="rounded-2xl border border-slate-200 bg-white p-3 space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-slate-900">{v.variant_name}</span>
-                      {v.is_default && <span className="text-[10px] font-bold bg-brand-soft text-brand-deep px-2 py-0.5 rounded-full">پیش‌فرض</span>}
+                  <ModelAttributes attrs={row.custom} change={custom => updateBulk(idx, { custom })} />
+                </li>)}
+              </ol>
+              <PanelAction secondary reason={bulkRows.length >= MAX_BULK ? 'فهرست به حداکثر تعداد مدل رسیده است.' : undefined}
+                onClick={() => setBulkRows(prev => [...prev, emptyBulkRow()])}>
+                افزودن ردیف تنوع ({fa(bulkRows.length)} از {fa(MAX_BULK)})
+              </PanelAction>
+              <PanelAction type="submit" pending={bulkSaving} reason={bulkRows.some(row => row.name.trim()) ? undefined : 'نام یک مدل را وارد کنید.'}>
+                ارسال گروهی برای بازبینی
+              </PanelAction>
+            </form>}
+            <PanelAction secondary onClick={() => setFormOpen(false)} disabled={saving} title={saving ? 'در حال ثبت…' : undefined}>بازگشت به مدل‌ها</PanelAction>
+          </> : <>
+            <SupplierResourceState loading={loading} label="دریافت مدل‌ها…" error={loadError} retry={() => void load()} />
+            {!loading && !loadError && <>
+              <div className="supply-between">
+                <strong>{fa(variants.length)} مدل ثبت‌شده</strong>
+                {spn && <span className="merchant-meta">کد کالا <bdi dir="ltr">{spn}</bdi></span>}
+              </div>
+              <div className="merchant-line">
+                {variants.length > 0 && add}
+                <PanelAction secondary onClick={() => setPrintSelection('all')}>
+                  <Printer aria-hidden size={20} />چاپ برچسب
+                </PanelAction>
+              </div>
+              {labelsError && <PanelIssue retry={() => void load()}>برچسب‌های مدل‌ها دریافت نشدند.</PanelIssue>}
+              {reviewsLoading ? <PanelLoading rows={1} label="دریافت وضعیت قیمت‌ها…" /> :
+                reviewsError && <PanelIssue retry={reloadPriceIncreases}>وضعیت درخواست‌های قیمت دریافت نشد.</PanelIssue>}
+              {!variants.length ? <SupplierEmptyState title="هنوز مدلی ثبت نشده است." description="برای هر رنگ یا اندازه، یک مدل بسازید." action={add} /> :
+                <div className="supply-rows">
+                  {variants.map(v => <article key={v.id} className="supply-model">
+                    <div className="supply-between">
+                      <strong>{faText(v.variant_name)}</strong>
+                      {v.is_default && <span className="supply-tag">پیش‌فرض</span>}
+                      <bdi dir="ltr" className="merchant-meta">{v.spnc}</bdi>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-sm font-black text-brand-deep tracking-wider" dir="ltr">{v.spnc}</span>
-                      <button type="button" onClick={() => setPrintSelection(v)} className="text-[11px] font-bold text-brand-deep underline">مشاهده واحدها</button>
-                    </div>
+                    {v.attributes && <div className="merchant-meta">{Object.entries(v.attributes).map(([k, val]) => `${k} ${faText(val)}`).join(' · ')}</div>}
                     <VariantUnitCountLine stock={v.stock ?? 0} unitCount={unitCounts.counts[v.id]} errorCode={unitCounts.errors[v.id]} />
-                    {v.attributes && Object.keys(v.attributes).length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {Object.entries(v.attributes).map(([k, val]) => (
-                          <span key={k} className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">{k}: {val}</span>
-                        ))}
-                      </div>
-                    )}
-                    <VariantCartLimits productId={productId} variant={v} onSaved={(updated) => setVariants((prev) => prev.map((row) => (row.id === updated.id ? updated : row)))} />
-                    <VariantCostEditor productId={productId} variant={v} productBaseCost={productBaseCost} pendingReview={pendingVariantIds.has(v.id)} onReviewQueued={reloadPriceIncreases} onSaved={(updated) => setVariants((prev) => prev.map((row) => (row.id === updated.id ? updated : row)))} />
-                    <VariantPublishedDetails productId={productId} variant={v} onSaved={(updated) => setVariants((prev) => prev.map((row) => (row.id === updated.id ? updated : row)))} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+                    <div className="merchant-links">
+                      <button type="button" onClick={() => setPrintSelection(v)}>مشاهده واحدها</button>
+                      {unitCounts.errors[v.id] !== undefined && <button type="button" onClick={() => void load()}>تلاش دوباره</button>}
+                    </div>
+                    <VariantCostEditor productId={productId} variant={v} productBaseCost={productBaseCost} pendingReview={pendingVariantIds.has(v.id)}
+                      onReviewQueued={reloadPriceIncreases} onSaved={updateVariant} />
+                    <VariantCartLimits productId={productId} variant={v} onSaved={updateVariant} />
+                    <VariantPublishedDetails productId={productId} variant={v} onSaved={updateVariant} />
+                  </article>)}
+                </div>}
+            </>}
+          </>}
         </div>
-      </div>
+      </SupplierDialog>
       {printSelection && (
-        <LabelPrintPreview productId={productId} variants={printSelection === 'all' ? variants : [printSelection]}
+        <LabelPrintPreview productId={productId} labelsError={labelsError} retry={() => { setPrintSelection(null); void load(); }} variants={printSelection === 'all' ? variants : [printSelection]}
           initialMode={printSelection === 'all' ? undefined : 'unit'} spn={spn} productTitle={productTitle}
           labels={printSelection === 'all' ? labels : labels.filter(label => label.spnc === printSelection.spnc)}
           onClose={() => setPrintSelection(null)} />

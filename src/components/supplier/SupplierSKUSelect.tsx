@@ -1,3 +1,4 @@
+import { PanelLoading } from '../common/MerchantUI';
 import React, { useEffect, useState } from 'react';
 import { supplierApi } from '../../services/supplierApi';
 import type { SupplierProductDto, SupplierProductVariantDto } from '../../services/supplierApi';
@@ -35,17 +36,18 @@ interface Props {
 }
 export function SupplierSKUSelect({ product, rows, selectedId, onSelect, label, loading, error, retry, disabled, available }: Props) {
   return <div className="w-full space-y-2">
-    <label className="block text-[11px] font-bold text-slate-700">{label}
+    <label className="block text-xs font-bold text-slate-700">{label}
       <select aria-label={label} required value={selectedId} disabled={disabled || loading || !!error}
-        onChange={event => onSelect(event.target.value)} className="mt-1 w-full rounded-lg border p-2 min-h-[40px] text-xs bg-white">
+        title={loading ? 'در حال دریافت تنوع‌ها' : error || (disabled ? 'در حال ثبت تغییرات' : undefined)}
+        onChange={event => onSelect(event.target.value)} className="supply-input">
         <option value="">تنوع دقیق کالا را انتخاب کنید</option>
         {rows.map(row => <option key={row.id} value={row.id} disabled={available ? available(row.id) <= 0 : false}>
           {skuReviewLabel(product, row)}{row.spnc ? ` · ${row.spnc}` : ''}{row.is_active === false ? ' (غیرفعال)' : ''}{available ? ` — ${available(row.id).toLocaleString('fa-IR')} عدد آماده برگشت` : ''}
         </option>)}
       </select>
     </label>
-    {loading && <p role="status" className="text-xs text-slate-500">در حال دریافت تنوع‌ها…</p>}
+    {loading && <PanelLoading rows={1} label="در حال دریافت تنوع‌ها…" />}
     {error && <p role="alert" className="text-xs text-rose-700">{error} <button type="button" onClick={retry} className="underline">تلاش دوباره</button></p>}
-    {!loading && !error && rows.length === 0 && <p className="text-xs text-amber-800">تنوع قابل انتخابی دریافت نشد.</p>}
+    {!loading && !error && rows.length === 0 && <p className="text-xs text-amber-800">تنوع قابل انتخابی دریافت نشد. {retry && <button type="button" onClick={retry}>بررسی دوباره</button>}</p>}
   </div>;
 }

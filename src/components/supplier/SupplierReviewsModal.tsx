@@ -1,10 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useStore } from '../../context/StoreContext';
-import { useToast } from '../../context/ToastContext';
+import { PanelAction, fa } from '../common/MerchantUI';
 import { supplierApi } from '../../services/supplierApi';
-import { Star, CheckCircle2 } from 'lucide-react';
-import { SupplierDialog, SupplierDialogHeading } from './SupplierDialog';
-import { SupplierEmptyState, SupplierResourceState } from './SupplierResourceState';
+import { SupplierDialog } from './SupplierDialog';
+import { SupplyDialogTitle, SupplierEmptyState, SupplierResourceState } from './SupplierPanel';
 
 // Live reviews modal (jl shell + rv list): buyer reviews for one product.
 // Page size is live's ZC=10; load-more appends by offset.
@@ -19,17 +17,6 @@ interface ReviewItem {
   createdAt: string;
 }
 
-const Stars: React.FC<{ rating: number; className?: string }> = ({ rating, className }) => {
-  const full = Math.round(rating);
-  return (
-    <span className="flex items-center gap-px" aria-label={`امتیاز ${rating}`}>
-      {[1, 2, 3, 4, 5].map((i) => (
-        <Star key={i} className={`${className || 'w-3.5 h-3.5'} ${i <= full ? 'text-amber-400 fill-amber-400' : 'text-slate-300'}`} strokeWidth={1.5} />
-      ))}
-    </span>
-  );
-};
-
 export const SupplierReviewsModal: React.FC<{
   productId: string;
   productTitle: string;
@@ -37,8 +24,6 @@ export const SupplierReviewsModal: React.FC<{
   reviewsCount: number;
   onClose: () => void;
 }> = ({ productId, productTitle, rating, reviewsCount, onClose }) => {
-  const { toPersianDigits } = useStore();
-  const { error } = useToast();
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [total, setTotal] = useState(0);
   const [avgRating, setAvgRating] = useState(rating);
@@ -72,44 +57,33 @@ export const SupplierReviewsModal: React.FC<{
 
   return (
     <SupplierDialog titleId="supplier-reviews-title" onDismiss={onClose}>
-      <SupplierDialogHeading id="supplier-reviews-title" title="نظرات خریداران" detail={productTitle} onClose={onClose} />
+      <SupplyDialogTitle id="supplier-reviews-title" title="نظرات خریداران" detail={productTitle} onClose={onClose} />
       <SupplierResourceState loading={loading} error={failed ? 'دریافت نظرات انجام نشد.' : ''} retry={() => { setLoading(true); load(0); }} />
       {!loading && !failed && (count === 0 || total === 0 ? (
-            <SupplierEmptyState icon={<Star />} title="هنوز نظری برای این کالا ثبت نشده است." />
-          ) : (
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 flex-wrap">
-                <Stars rating={avgRating} />
-                <span className="text-[11px] font-bold text-slate-700">میانگین {toPersianDigits(avgRating)} از {toPersianDigits(5)}</span>
-                <span className="text-[11px] text-slate-400">•</span>
-                <span className="text-[11px] text-slate-500">{toPersianDigits(count)} نظر</span>
+        <SupplierEmptyState title="هنوز نظری برای این کالا ثبت نشده است." description="پس از ثبت نظر خریدار، متن و امتیاز او را اینجا می‌بینی."
+          action={<PanelAction onClick={onClose}>بازگشت به کالاها</PanelAction>} />
+      ) : (
+        <div className="merchant-stack">
+          <div className="supply-between">
+            {Number.isFinite(avgRating) && <strong>میانگین {fa(avgRating)} از ۵</strong>}
+            {Number.isFinite(count) && <span>{fa(count)} نظر</span>}
+          </div>
+          <div className="supply-rows">
+            {items.map(rv => <article key={rv.id} className="supply-form">
+              <div className="supply-between">
+                <strong>{rv.displayName || 'خریدار'}</strong>
+                {Number.isFinite(rv.rating) && <span className="supply-tag">{fa(rv.rating)} از ۵</span>}
               </div>
-              <div className="space-y-2.5">
-                {items.map((rv) => (
-                  <article key={rv.id} className="bg-slate-50 rounded-xl p-2.5 space-y-1.5 border border-slate-100">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] font-bold text-slate-800">{rv.displayName}</span>
-                        <span className="flex items-center gap-0.5 text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-px rounded-full">
-                          <CheckCircle2 className="w-3 h-3" strokeWidth={1.5} />
-                          خریدار تأییدشده
-                        </span>
-                      </div>
-                      <span className="text-[10px] text-slate-400">{new Date(rv.createdAt).toLocaleDateString('fa-IR')}</span>
-                    </div>
-                    <Stars rating={rv.rating} className="w-3 h-3" />
-                    {rv.title ? <h4 className="text-[11px] font-extrabold text-slate-800">{rv.title}</h4> : null}
-                    <p className="whitespace-pre-line break-words text-sm leading-6 text-slate-700">{rv.body}</p>
-                  </article>
-                ))}
-              </div>
-              {items.length < total && (
-                <button type="button" disabled={loadingMore} onClick={() => { setLoadingMore(true); load(items.length); }} className="min-h-11 w-full rounded-xl border border-slate-200 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
-                  {loadingMore ? 'در حال بارگذاری…' : 'نمایش نظرات بیشتر'}
-                </button>
-              )}
-            </div>
-          ))}
+              {rv.createdAt && <time className="merchant-meta" dateTime={rv.createdAt}>{new Date(rv.createdAt).toLocaleDateString('fa-IR')}</time>}
+              {rv.title && <h4>{rv.title}</h4>}
+              <p>{rv.body}</p>
+            </article>)}
+          </div>
+          {items.length < total && <PanelAction pending={loadingMore} onClick={() => { setLoadingMore(true); load(items.length); }}>
+            نمایش نظرات بیشتر
+          </PanelAction>}
+        </div>
+      ))}
     </SupplierDialog>
   );
 };

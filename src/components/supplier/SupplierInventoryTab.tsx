@@ -1,15 +1,16 @@
-import { SupplierSectionHeading } from './SupplierSectionHeading';
+import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading, SupplyDialogTitle } from './SupplierPanel';
+import { fa, faText, inputDigits, PanelAction, PanelLoading } from '../common/MerchantUI';
 import { SupplierDialog } from './SupplierDialog';
 import { ContextSupportButton } from '../support/ContextSupportButton';
-import { Boxes, Search } from 'lucide-react';
+
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useToast } from '../../context/ToastContext';
 import { supplierApi, SupplierProductDto, SupplierReturnRequestDto, SupplierInventoryLocationDto, SupplierProductVariantDto, type SupplierStockShareDto } from '../../services/supplierApi';
 import { useSupplierResource } from './useSupplierResource';
-import { SupplierEmptyState, SupplierResourceState } from './SupplierResourceState';
+
 import { SupplierSKUSelect, useSupplierVariants } from './SupplierSKUSelect';
 import { supplierInventoryLabel, supplierReturnAttemptScope, supplierReturnQuantity } from '../../utils/supplierSkuInventory';
-import { formatPrice, toPersianDigits } from '../../utils/formatters';
+
 import { API_ERROR_MESSAGE_FA, ApiError } from '../../services/apiClient';
 import { extractSpncxErrorCode } from '../../services/spncxAdminApi';
 import { unitsApi, type ListUnitsParams, type ListUnitsResponse } from '../../services/unitsApi';
@@ -125,7 +126,7 @@ export const filterInventoryItems = (
   locations: SupplierInventoryLocationDto[],
   variantLabelsByProduct: Record<string, string[]> = {},
 ): SupplierProductDto[] => {
-  const q = query.trim().toLowerCase();
+  const q = inputDigits(query.trim()).toLowerCase();
   return items.filter(item => {
     if (status !== 'all' && stockStatus(sellableOf(locations, item.id)) !== status) return false;
     if (!q) return true;
@@ -135,7 +136,7 @@ export const filterInventoryItems = (
       ...locations.filter(location => location.productId === item.id)
         .flatMap(location => [location.variantName || '', location.variantSpnc || '']),
     ];
-    return haystacks.some(text => (text || '').toLowerCase().includes(q));
+    return haystacks.some(text => inputDigits(text || '').toLowerCase().includes(q));
   });
 };
 
@@ -148,22 +149,8 @@ export const countByStockStatus = (
   return counts;
 };
 
-export const formatNumber = (digits: string): string => {
-  if (digits === '') return '';
-  const grouped = digits.replace(/\B(?=(\d{3})+(?!\d))/g, '٬');
-  return toPersianDigits(grouped);
-};
-
-export const parseDigits = (value: string): string => {
-  const persian = '۰۱۲۳۴۵۶۷۸۹';
-  let out = '';
-  for (const ch of value) {
-    const pi = persian.indexOf(ch);
-    if (pi >= 0) out += String(pi);
-    else if (ch >= '0' && ch <= '9') out += ch;
-  }
-  return out;
-};
+export const formatNumber = (digits: string): string => faText(inputDigits(digits).replace(/\B(?=(\d{3})+(?!\d))/g, '٬'));
+export const parseDigits = (value: string): string => inputDigits(value).replace(/[^0-9]/g, '');
 
 // The stock the edit form opens pre-filled with for a variant — the
 // variant row's own stock, not the location-derived sellable figure (the
@@ -279,29 +266,28 @@ export function LotUnitsDrillDown({
   if (allocation === 'unallocated') return <span>بدون واحد سریال‌دار</span>;
   if (!balanceId) return <span>—</span>;
   return (
-    <div className="mt-1 space-y-1">
-      <button type="button" onClick={onToggle} aria-expanded={!!expanded} aria-controls={listId} className="font-bold text-brand-deep underline">
-        کدهای واحد{page && ` · ${toPersianDigits(page.units.length)}${page.next_cursor !== null ? '+' : ''} واحد`}
+    <div className="supply-form">
+      <button type="button" onClick={onToggle} aria-expanded={!!expanded} aria-controls={listId} className="underline">
+        کدهای واحد{page && ` · ${fa(page.units.length)}${page.next_cursor !== null ? '+' : ''} واحد`}
       </button>
       <div id={listId} hidden={!expanded}>
         {expanded && (
           <>
-            {error && <p role="alert" className="text-rose-700">{error}</p>}
-            {page && page.units.length === 0 && <p>کدی برای این موجودی پیدا نشد.</p>}
-            {page && page.units.length > 0 && <ul className="space-y-1">
+            {error && <p role="alert">{error}</p>}
+            {page && page.units.length === 0 && !loading && !error && <SupplierEmptyState title="کدی برای این موجودی پیدا نشد."
+              description="برای موجودی سریال‌دار، فهرست کدها را دوباره دریافت کنید." action={<PanelAction secondary onClick={onLoadMore}>به‌روزرسانی</PanelAction>} />}
+            {page && page.units.length > 0 && <ul className="supply-rows">
               {page.units.map(unit => (
-                <li key={unit.code} className="flex flex-wrap items-center gap-x-2">
-                  <span dir="ltr" className="font-mono break-all">{unit.code}</span>
+                <li key={unit.code} className="supply-between">
+                  <span dir="ltr" className="font-mono supply-code">{unit.code}</span>
                   <span>{UNIT_STATUS_LABELS[unit.status] || unit.status}</span>
-                  <span>{unit.print_count > 0 ? `${toPersianDigits(unit.print_count)} بار چاپ شده` : 'هنوز چاپ نشده'}</span>
+                  <span>{unit.print_count > 0 ? `${fa(unit.print_count)} بار چاپ شده` : 'هنوز چاپ نشده'}</span>
                 </li>
               ))}
             </ul>}
-            {loading && <p role="status">در حال دریافت واحدها…</p>}
-            {(page?.next_cursor != null || (!page && error)) && (
-              <button type="button" onClick={onLoadMore} disabled={loading} className="font-bold text-brand-deep underline">
-                {error ? 'تلاش دوباره' : 'نمایش بیشتر'}
-              </button>
+            {loading && <PanelLoading rows={2} label="در حال دریافت واحدها…" />}
+            {(page?.next_cursor != null || error) && (
+              <PanelAction secondary onClick={onLoadMore} pending={loading}>{error ? 'تلاش دوباره' : 'نمایش بیشتر'}</PanelAction>
             )}
           </>
         )}
@@ -350,6 +336,7 @@ export interface SupplierInventoryEditState {
 
 export interface SupplierInventoryViewProps {
   warehouseTools?: React.ReactNode;
+  onPropose?: () => void;
   items: SupplierProductDto[];
   totalCount: number;
   locations: SupplierInventoryLocationDto[];
@@ -407,88 +394,80 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
     return groups;
   }, {});
 
+  const filtered = !!query.trim() || statusFilter !== 'all';
+  const reset = () => { onQueryChange(''); onStatusFilterChange('all'); };
+  const stockReason = editing?.product.schemaVersion === 2 && (!editing.variantId || editVariants.loading || !!editVariants.error)
+    ? 'تنوع دقیق کالا را انتخاب کنید.' : editing && !editing.stock.trim() ? 'موجودی کل را وارد کنید.' :
+    editing && !editing.reason.trim() ? 'علت اصلاح موجودی را وارد کنید.' : undefined;
+  const returnReasonText = returning && validateReturnRequest({
+    requiresSKU: returning.schemaVersion === 2, variantId: returnVariantId, variantIds: returnVariants.rows.map(row => row.id),
+    quantity: Number(returnQuantity), max: returnableOf(returning.id, returnVariantId || undefined, returning.schemaVersion === 2), reason: returnReason,
+  });
   return (
-    <div className="space-y-4 pb-6 sm:space-y-5">
-      <SupplierSectionHeading title="موجودی کالاها" description="موجودی آمادهٔ فروش را ببین و به‌روزرسانی کن." icon={<Boxes />} />
-      <div role="search" aria-label="جستجو و فیلتر موجودی" className="space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-3 shadow-sm sm:p-4">
-        <label htmlFor="supplier-inventory-search" className="block text-sm font-bold text-[#261b41]">جستجوی موجودی</label>
-        <div className="relative">
-          <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 size-4 text-slate-500" />
-          <input
-          id="supplier-inventory-search"
-          type="search"
-          aria-label="جستجوی موجودی"
-          value={query}
-          onChange={event => onQueryChange(event.target.value)}
-          placeholder="اسم، کد کالا یا تنوع را بنویس"
-          className="min-h-11 w-full rounded-xl border border-[#e6e2f0] bg-[#f8f6fc] ps-9 pe-3 text-sm focus:bg-white focus-visible:ring-2 focus-visible:ring-brand"
-          />
-        </div>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="فیلتر وضعیت موجودی">
+    <div className="merchant-stack supply-inventory">
+      <SupplierSectionHeading title="موجودی آمادهٔ فروش"
+        help="موجودی قابل فروش، جمع واحدهای آزاد در انبارهاست. برای اصلاح عدد یک مدل، موجودی تنوع‌ها را باز کنید. برای بررسی واحدهای رزروشده، جزئیات وضعیت انبار را ببینید."
+        status={loading ? 'در حال دریافت…' : !error && `نمایش ${fa(items.length)} از ${fa(totalCount)} کالا`} />
+      <div role="search" aria-label="جستجو و فیلتر موجودی" className="supply-form">
+        <input id="supplier-inventory-search" className="supply-input" type="search" aria-label="جستجوی موجودی" value={query}
+          onChange={event => onQueryChange(inputDigits(event.target.value))} placeholder="جستجوی نام، کد کالا یا تنوع" />
+        <div className="merchant-tabs" role="group" aria-label="فیلتر وضعیت موجودی">
           {(['all', 'in', 'low', 'out'] as InventoryStatusFilter[]).map(filter => (
-            <button
-              key={filter}
-              type="button"
-              aria-pressed={statusFilter === filter}
-              onClick={() => onStatusFilterChange(filter)}
-              className={`min-h-11 rounded-xl border px-3 text-xs font-bold focus-visible:ring-2 focus-visible:ring-brand ${statusFilter === filter ? 'border-[#382660] bg-[#382660] text-white' : 'border-[#e6e2f0] bg-[#f8f6fc] text-[#382660] hover:bg-brand-soft'}`}
-            >
-              {filter === 'all' ? 'همه' : STOCK_STATUS_LABEL[filter]} ({loading ? '—' : toPersianDigits(statusCounts[filter])})
+            <button key={filter} type="button" aria-pressed={statusFilter === filter} onClick={() => onStatusFilterChange(filter)}>
+              {filter === 'all' ? 'همه' : STOCK_STATUS_LABEL[filter]} ({loading || error ? '—' : fa(statusCounts[filter])})
             </button>
           ))}
         </div>
-        {loading ? (
-          <p className="text-xs text-slate-600">در حال دریافت…</p>
-        ) : (
-          <p role="status" className="text-xs text-slate-600">نمایش {toPersianDigits(items.length)} از {toPersianDigits(totalCount)} کالا</p>
-        )}
       </div>
-      <SupplierResourceState loading={loading} error={error} retry={retry} />
-      {warehouseTools}
+      <SupplierResourceState loading={loading} error={error} retry={retry} media />
+      <div className="supply-inventory-tools">
       {!loading && !error && shareData && (
-        <details className="rounded-2xl border border-brand-border bg-white px-4 text-sm leading-6">
-          <summary className="min-h-11 cursor-pointer rounded-lg py-3 font-bold text-[#261b41] focus-visible:ring-2 focus-visible:ring-brand">
-            سهم انبار مرکزی <span className="ms-1 font-medium text-slate-600">{shareData.centralStockShare !== null ? `${toPersianDigits(Math.round(shareData.centralStockShare * 100))}٪` : '· بدون موجودی با محل مشخص'}</span>
-          </summary>
-          <div className="space-y-1 pb-3 text-xs leading-6 text-slate-600">
-            <p>{toPersianDigits(shareData.centralUnits)} واحد آمادهٔ فروش در انبار مرکزی · {toPersianDigits(shareData.supplierUnits)} واحد در انبارهای شما</p>
-            {shareData.unassignedUnits > 0 && <p>{toPersianDigits(shareData.unassignedUnits)} واحد محل ثبت‌شده ندارد و در این درصد محاسبه نشده است.</p>}
+        <details className="supply-detail">
+          <summary>سهم انبار مرکزی <span>{shareData.centralStockShare !== null ? `${fa(Math.round(shareData.centralStockShare * 100))}٪` : '· بدون موجودی با محل مشخص'}</span></summary>
+          <div className="supply-form">
+            <p>{fa(shareData.centralUnits)} واحد آمادهٔ فروش در انبار مرکزی · {fa(shareData.supplierUnits)} واحد در انبارهای شما</p>
+            {shareData.unassignedUnits > 0 && <p>{fa(shareData.unassignedUnits)} واحد محل ثبت‌شده ندارد و در این درصد محاسبه نشده است.</p>}
             <p>موجودی انبار مرکزی می‌تواند برای ارسال سریع استفاده شود.</p>
           </div>
         </details>
       )}
-      {returns.length > 0 && (
-        <details className="rounded-2xl border border-brand-border bg-white px-4">
-          <summary className="min-h-11 cursor-pointer rounded-lg py-3 text-sm font-bold text-[#261b41] focus-visible:ring-2 focus-visible:ring-brand">درخواست‌های برگشت <span className="ms-1 font-medium text-slate-600">({toPersianDigits(returns.length)})</span></summary>
-          <div className="space-y-2 pb-3">
+      {!loading && !error && returns.length > 0 && (
+        <details className="supply-detail">
+          <summary>درخواست‌های برگشت <span>({fa(returns.length)})</span></summary>
+          <div className="supply-rows">
           {returns.map(item => {
             const product = productsById[item.productId];
             const title = item.productTitle || product?.title || 'کالا';
             return (
-              <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-50 pb-2 last:border-0 last:pb-0">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold text-slate-700">{title}</p>
-                  <p className="text-[10px] text-slate-500">
-                    {item.variantId && <span>{supplierInventoryLabel(item)} · </span>}{toPersianDigits(item.requestedQuantity)} عدد · {RETURN_STATUS_LABELS[item.status] || item.status}
+              <article key={item.id} className="supply-between">
+                <div>
+                  <strong>{title}</strong>
+                  <p className="merchant-meta">
+                    {item.variantId && <span>{supplierInventoryLabel(item)} · </span>}{fa(item.requestedQuantity)} عدد · {RETURN_STATUS_LABELS[item.status] || item.status}
                     {formatReturnDate(item.createdAt) && <span> · {formatReturnDate(item.createdAt)}</span>}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {product && <a href={`#inventory-${item.productId}`} className="shrink-0 rounded-lg bg-brand-soft px-2.5 py-1.5 text-[11px] font-bold text-brand-deep">مشاهده کالا</a>}
+                <div className="merchant-links">
+                  {product && <a href={`#inventory-${item.productId}`}>مشاهده کالا</a>}
                   <ContextSupportButton role="supplier" kind="return" referenceType="stock_return" referenceId={item.id} />
                 </div>
-              </div>
+              </article>
             );
           })}
           </div>
         </details>
       )}
+        {warehouseTools}
+      </div>
       {items.length === 0 && !loading && !error && (
-        <SupplierEmptyState icon={<Boxes />} title={query.trim() ? 'کالایی با این اسم پیدا نشد' : statusFilter !== 'all' ? 'کالایی با این وضعیت نیست' : 'هنوز کالای تأییدشده‌ای نداری'}
-          description={!query.trim() && statusFilter === 'all' ? 'وقتی مدیر کالایت را تأیید کند، موجودی‌اش اینجا نمایش داده می‌شود.' : undefined}
-          action={(query || statusFilter !== 'all') && <button type="button" onClick={() => { onQueryChange(''); onStatusFilterChange('all'); }} className="min-h-11 rounded-xl bg-brand-soft px-4 text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">پاک کردن فیلترها</button>} />
+        <SupplierEmptyState title={query.trim() ? 'کالایی با این اسم پیدا نشد' : statusFilter !== 'all' ? 'کالایی با این وضعیت نیست' : 'هنوز کالای تأییدشده‌ای نداری'}
+          description={filtered ? 'فیلترها را پاک کنید تا همهٔ کالاها را ببینید.' : 'پس از تأیید کالا، موجودی آن اینجا نمایش داده می‌شود.'}
+          action={filtered ? <PanelAction onClick={reset}>پاک کردن فیلترها</PanelAction> :
+            props.onPropose ? <PanelAction onClick={props.onPropose}>پیشنهاد کالای جدید</PanelAction> :
+              <PanelAction onClick={retry}>بررسی دوبارهٔ موجودی</PanelAction>} />
       )}
-      {!loading && !error && items.map(item => {
+      {!loading && !error && items.length > 0 && <div className="supply-rows">
+        {items.map(item => {
         const itemLocations = grouped[item.id] || [];
         const sums = itemLocations.reduce<Record<string, number>>((result, location) => {
           result[location.status] = (result[location.status] || 0) + location.quantity;
@@ -499,49 +478,39 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
         const unreconciled = itemLocations.filter(location => !location.reconciled).reduce((sum, location) => sum + location.quantity, 0);
         const variants = item.schemaVersion === 2 ? variantSellableRows(locations, item.id) : [];
         return (
-          <article key={item.id} id={`inventory-${item.id}`} aria-labelledby={`inventory-title-${item.id}`} className="scroll-mt-24 space-y-3 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-            <div className="flex gap-3">
-              {item.imageUrl ? (
-                <img src={item.imageUrl} alt="" width={48} height={48} loading="lazy" className="product-media-surface size-12 shrink-0 rounded-xl border border-[#e6e2f0] object-cover" />
-              ) : (
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border bg-slate-50 text-[10px] text-slate-400">بدون عکس</div>
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-start gap-2">
-                  <h3 id={`inventory-title-${item.id}`} className="min-w-0 break-words text-base font-extrabold leading-6 text-[#261b41]">{item.title}</h3>
-                  <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${STOCK_STATUS_PILL[status]}`}>{STOCK_STATUS_LABEL[status]}</span>
-                </div>
-                <p className="break-all text-xs text-slate-600">کد کالا: {item.id}{item.categorySlug ? ` · ${item.categorySlug}` : ''}</p>
-                {item.originalPrice > 0 && <p className="text-[10px] text-slate-500">قیمت: {formatPrice(item.originalPrice)} تومان</p>}
+          <article key={item.id} id={`inventory-${item.id}`} aria-labelledby={`inventory-title-${item.id}`} className="supply-stock">
+            <div className="supply-stock-header">
+              <div className="supply-photo">
+                {item.imageUrl ? <img src={item.imageUrl} alt="" loading="lazy" /> : <span>بدون عکس</span>}
               </div>
-              <div className="shrink-0 rounded-xl bg-[#f4effa] px-2.5 py-2 text-center">
-                <p className={`text-xl font-extrabold tabular-nums leading-6 ${status === 'out' ? 'text-rose-600' : status === 'low' ? 'text-amber-600' : 'text-slate-900'}`}>{toPersianDigits(sellable)}</p>
-                <p className="text-xs text-slate-600">آماده فروش</p>
+              <div>
+                <h3 id={`inventory-title-${item.id}`}>{item.title}</h3>
+                <p className="merchant-meta">کد کالا: {item.id}{item.categorySlug ? ` · ${item.categorySlug}` : ''}</p>
+                {item.originalPrice > 0 && <p className="merchant-meta">قیمت: {fa(item.originalPrice)} تومان</p>}
+              </div>
+              <div className="supply-stock-count">
+                <strong>{fa(sellable)}</strong>
+                <span>آماده فروش</span>
+                <span className={`supply-tag ${STOCK_STATUS_PILL[status]}`}>{STOCK_STATUS_LABEL[status]}</span>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-              <button type="button" disabled={saving} onClick={() => onOpenEdit(item)}
-                className="min-h-11 rounded-xl bg-brand-deep px-3 text-xs font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
-                عوض‌کردن موجودی
-              </button>
-              <button type="button" onClick={() => onOpenReturn(item)}
-                className="min-h-11 rounded-xl border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-brand">
-                برگرداندن کالا
-              </button>
+            <div className="merchant-line">
+              <PanelAction secondary disabled={saving} title={saving ? 'در حال ثبت موجودی…' : undefined}
+                onClick={() => onOpenEdit(item)}>عوض‌کردن موجودی</PanelAction>
+              <button type="button" onClick={() => onOpenReturn(item)}>برگرداندن کالا</button>
             </div>
             {item.schemaVersion === 2 && variants.length > 0 && (
-              <details open={query.trim() ? true : undefined} className="rounded-xl bg-slate-50 px-3">
-                <summary className="min-h-11 cursor-pointer rounded-lg py-3 text-sm font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand">موجودی تنوع‌ها ({toPersianDigits(variants.length)})</summary>
-                <ul className="mb-3 divide-y divide-slate-100 rounded-xl border border-slate-100 bg-white">
+              <details open={query.trim() ? true : undefined} className="supply-detail">
+                <summary>موجودی تنوع‌ها ({fa(variants.length)})</summary>
+                <ul className="supply-rows">
                 {variants.map(row => (
-                  <li key={row.variantId} className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 text-xs">
-                    <span className="min-w-0 flex-1 font-bold text-slate-700">{row.label}</span>
-                    <span className="text-slate-500">آماده فروش: <b className="text-slate-800">{toPersianDigits(row.sellable)}</b></span>
+                  <li key={row.variantId} className="supply-between">
+                    <span>{row.label}</span>
+                    <span>آماده فروش: <b>{fa(row.sellable)}</b></span>
                     <button
                       type="button"
                       aria-label={`تغییر موجودی ${row.label}`}
                       onClick={() => onOpenEdit(item, row.variantId)}
-                      className="min-h-11 shrink-0 rounded-xl bg-brand-soft px-3 text-xs font-bold text-brand-deep hover:bg-brand-border focus-visible:ring-2 focus-visible:ring-brand"
                     >
                       تغییر
                     </button>
@@ -550,25 +519,23 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
                 </ul>
               </details>
             )}
-            {item.schemaVersion === 2 && variants.length === 0 && (
-              <p className="text-xs leading-6 text-slate-600">برای انتخاب تنوع، «عوض‌کردن موجودی» را بزن.</p>
-            )}
-            <details className="rounded-xl bg-slate-50 px-3">
-              <summary className="min-h-11 cursor-pointer rounded-lg py-3 text-sm font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand">جزئیات وضعیت انبار</summary>
-              <div className="grid grid-cols-2 gap-2 pb-3 text-xs text-slate-600 sm:grid-cols-3">
-                <span className="font-bold text-emerald-700">آماده فروش: <b>{toPersianDigits(sums.sellable || 0)}</b></span>
-                <span>کنار گذاشته برای سفارش: <b>{toPersianDigits(sums.sales_reserved || 0)}</b></span>
-                <span>درخواست برگشت: <b>{toPersianDigits(sums.return_requested || 0)}</b></span>
-                <span>در حال بررسی کیفیت: <b>{toPersianDigits(sums.quarantine || 0)}</b></span>
-                <span>در راه انبار: <b>{toPersianDigits(sums.in_transit || 0)}</b></span>
-                <span>هنوز شمرده نشده: <b>{toPersianDigits(unreconciled)}</b></span>
+
+            <details className="supply-detail">
+              <summary>جزئیات وضعیت انبار</summary>
+              <div className="supply-values">
+                <span className="font-bold text-emerald-700">آماده فروش: <b>{fa(sums.sellable || 0)}</b></span>
+                <span>کنار گذاشته برای سفارش: <b>{fa(sums.sales_reserved || 0)}</b></span>
+                <span>درخواست برگشت: <b>{fa(sums.return_requested || 0)}</b></span>
+                <span>در حال بررسی کیفیت: <b>{fa(sums.quarantine || 0)}</b></span>
+                <span>در راه انبار: <b>{fa(sums.in_transit || 0)}</b></span>
+                <span>هنوز شمرده نشده: <b>{fa(unreconciled)}</b></span>
               </div>
               {itemLocations.map(location => (
-                <div key={location.balanceId || JSON.stringify([location.ownerType, location.locationType, location.locationKey, location.status, location.variantId])} className="pb-2 text-xs text-slate-600">
+                <div key={location.balanceId || JSON.stringify([location.ownerType, location.locationType, location.locationKey, location.status, location.variantId])} className="supply-rule">
                   <p>
                     {supplierInventoryLabel(location)} · {location.warehouseName || (location.locationType === 'in_transit' ? 'در مسیر' : 'انبار مشخص نیست')}
                     {location.binCode && <> · جایگاه <bdi>{location.binCode}</bdi></>}
-                    {' · '}{STATUS_LABELS[location.status] || 'وضعیت ثبت‌شده'} · {toPersianDigits(location.quantity)} عدد
+                    {' · '}{STATUS_LABELS[location.status] || 'وضعیت ثبت‌شده'} · {fa(location.quantity)} عدد
                     {!location.reconciled && ' · در انتظار تطبیق'}
                   </p>
                   {location.allocation !== 'unallocated' && location.balanceId
@@ -579,56 +546,38 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
             </details>
           </article>
         );
-      })}
+        })}
+      </div>}
       {editing && (
         <SupplierDialog titleId="supplier-stock-dialog-title" onDismiss={saving ? undefined : onCancelEdit}>
-          <form onSubmit={onSaveEdit} className="space-y-3">
-            <h3 id="supplier-stock-dialog-title" className="text-base font-extrabold">تغییر موجودی {editing.product.title}</h3>
+          <SupplyDialogTitle id="supplier-stock-dialog-title" title={`تغییر موجودی ${editing.product.title}`} busy={saving} onClose={onCancelEdit}
+            help="مجموع موجودی قابل فروش این مدل در همهٔ انبارها را وارد کنید. برای ثبت اصلاح موجودی، علت تغییر را هم بنویسید." />
+          <form onSubmit={onSaveEdit} className="supply-form">
             {editing.product.schemaVersion === 2 && <SupplierSKUSelect product={editing.product} rows={editVariants.rows} selectedId={editing.variantId}
               label="تنوع برای اصلاح موجودی" loading={editVariants.loading} error={editVariants.error} retry={editVariants.reload} disabled={saving}
               onSelect={id => onEditVariantChange(id)} /> }
-            <label className="block text-[11px] font-bold text-slate-600">
-              موجودی کل قابل فروش (عدد)
-              <input
-                type="text"
-                inputMode="numeric"
-                min="0"
-                value={formatNumber(editing.stock)}
-                onChange={event => onEditStockChange(parseDigits(event.target.value))}
-                className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-normal focus-visible:ring-2 focus-visible:ring-brand"
-              />
+            <label className="supply-field">موجودی کل قابل فروش (عدد)
+              <input inputMode="numeric" dir="ltr" value={formatNumber(editing.stock)}
+                onChange={event => onEditStockChange(parseDigits(event.target.value))} />
             </label>
-            <p className="text-[11px] text-slate-500">این تعداد شامل موجودی قابل فروش در انبارهای دیگر هم هست.</p>
-            <label className="block text-xs font-bold text-slate-700">علت اصلاح موجودی<input aria-label="علت اصلاح موجودی" value={editing.reason} onChange={event => onEditReasonChange(event.target.value)} maxLength={500} className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal focus-visible:ring-2 focus-visible:ring-brand" /></label>
-            <div className="flex gap-2">
-              <button
-                disabled={saving || (editing.product.schemaVersion === 2 && (!editing.variantId || editVariants.loading || !!editVariants.error))}
-                className="flex-1 rounded-lg bg-brand-deep px-3 py-2 min-h-[44px] text-xs font-bold text-white disabled:opacity-40"
-              >
-                {saving ? 'ذخیره…' : 'ذخیره موجودی'}
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={onCancelEdit}
-                className="flex-1 rounded-lg bg-white border px-3 py-2 min-h-[44px] text-xs"
-              >
-                انصراف
-              </button>
-            </div>
+            <label className="supply-field">علت اصلاح موجودی
+              <input aria-label="علت اصلاح موجودی" value={editing.reason} onChange={event => onEditReasonChange(event.target.value)} maxLength={500} />
+            </label>
+            <PanelAction type="submit" pending={saving} reason={stockReason}>ذخیره موجودی</PanelAction>
+            <PanelAction secondary disabled={saving} title={saving ? 'در حال ثبت…' : undefined} onClick={onCancelEdit}>انصراف</PanelAction>
           </form>
         </SupplierDialog>
       )}
       {returning && (
         <SupplierDialog titleId="supplier-return-dialog-title" onDismiss={returnSaving ? undefined : onCancelReturn}>
-          <form onSubmit={onSubmitReturn} className="space-y-3">
-            <h3 id="supplier-return-dialog-title" className="text-base font-extrabold">برگرداندن {returning.title}</h3>
+          <SupplyDialogTitle id="supplier-return-dialog-title" title={`برگرداندن ${returning.title}`} onClose={onCancelReturn} busy={returnSaving} />
+          <form onSubmit={onSubmitReturn} className="supply-form">
             {returning.schemaVersion === 2 && variantSellableRows(locations, returning.id).length > 0 && (
-              <ul className="divide-y divide-slate-50 rounded-xl border border-slate-100 text-[11px]">
+              <ul className="supply-rows">
                 {variantSellableRows(locations, returning.id).map(row => (
-                  <li key={row.variantId} className="flex items-center justify-between gap-2 px-2 py-1.5">
-                    <span className="font-bold text-slate-700">{row.label}</span>
-                    <span className="text-slate-500">آماده برگشت: <b className="text-slate-800">{toPersianDigits(returnableOf(returning.id, row.variantId, true))}</b></span>
+                  <li key={row.variantId} className="supply-between">
+                    <span>{row.label}</span>
+                    <span>آماده برگشت: <b>{fa(returnableOf(returning.id, row.variantId, true))}</b></span>
                   </li>
                 ))}
               </ul>
@@ -636,45 +585,24 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
             {returning.schemaVersion === 2 && <SupplierSKUSelect product={returning} rows={returnVariants.rows} selectedId={returnVariantId}
               label="تنوع کالای برگشتی" loading={returnVariants.loading} error={returnVariants.error} retry={returnVariants.reload} disabled={returnSaving}
               available={id => returnableOf(returning.id, id, true)} onSelect={id => onReturnVariantChange(id)} />}
-            <p className="text-xs text-slate-500">آماده برگشت: {toPersianDigits(returnableOf(returning.id, returnVariantId || undefined, returning.schemaVersion === 2))} عدد</p>
-            <label className="block text-[11px] font-bold text-slate-600">
-              چند عدد برمی‌گردد؟
-              <input
-                aria-label="تعداد برگشتی"
-                type="text"
-                inputMode="numeric"
-                min="1"
-                max={returnableOf(returning.id, returnVariantId || undefined, returning.schemaVersion === 2)}
-                value={formatNumber(returnQuantity)}
-                onChange={event => onReturnQuantityChange(parseDigits(event.target.value))}
-                className="mt-1 w-full rounded-lg border p-2 min-h-[40px] text-xs font-normal"
-              />
+            <p className="merchant-meta">آماده برگشت: {fa(returnableOf(returning.id, returnVariantId || undefined, returning.schemaVersion === 2))} عدد</p>
+            <label className="supply-field">چند عدد برمی‌گردد؟
+              <input aria-label="تعداد برگشتی" dir="ltr" inputMode="numeric" value={formatNumber(returnQuantity)}
+                onChange={event => onReturnQuantityChange(parseDigits(event.target.value))} />
             </label>
-            <label className="block text-[11px] font-bold text-slate-600">
-              چطور برمی‌گردد؟
-              <select
-                value={returnMethod}
-                onChange={event => onReturnMethodChange(event.target.value as 'supplier_collect' | 'postal')}
-                className="mt-1 w-full rounded-lg border p-2 min-h-[40px] text-xs font-normal"
-              >
+            <label className="supply-field">چطور برمی‌گردد؟
+              <select value={returnMethod} onChange={event => onReturnMethodChange(event.target.value as 'supplier_collect' | 'postal')}>
                 <option value="supplier_collect">خودم می‌آیم تحویل می‌گیرم</option>
                 <option value="postal">با پست برمی‌گردد</option>
               </select>
             </label>
-            <label className="block text-[11px] font-bold text-slate-600">
-              چرا برمی‌گردد؟
-              <textarea
-                aria-label="علت برگرداندن"
-                value={returnReason}
-                onChange={event => onReturnReasonChange(event.target.value)}
-                className="mt-1 w-full rounded-lg border p-2 text-xs font-normal"
-                placeholder="علت برگرداندن را کوتاه بنویس"
-              />
+            <label className="supply-field">چرا برمی‌گردد؟
+              <textarea aria-label="علت برگرداندن" value={returnReason} onChange={event => onReturnReasonChange(event.target.value)} />
             </label>
-            <div className="flex gap-2">
-              <button disabled={returnSaving || (returning.schemaVersion === 2 && (!returnVariantId || returnVariants.loading || !!returnVariants.error))} className="flex-1 rounded-lg bg-amber-600 p-2 min-h-[44px] text-xs font-bold text-white disabled:opacity-40">{returnSaving ? 'در حال ثبت…' : 'ثبت برگرداندن'}</button>
-              <button type="button" disabled={returnSaving} onClick={onCancelReturn} className="flex-1 rounded-lg border p-2 min-h-[44px] text-xs">انصراف</button>
-            </div>
+            <PanelAction type="submit" pending={returnSaving}
+              reason={returning.schemaVersion === 2 && (returnVariants.loading || !!returnVariants.error) ?
+                'ابتدا فهرست تنوع‌ها را دریافت کنید.' : returnReasonText ?? undefined}>ثبت برگرداندن</PanelAction>
+            <PanelAction secondary disabled={returnSaving} title={returnSaving ? 'در حال ثبت…' : undefined} onClick={onCancelReturn}>انصراف</PanelAction>
           </form>
         </SupplierDialog>
       )}
@@ -684,7 +612,7 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
 
 // --- Container: data + state, unchanged API surface -------------------------
 
-export const SupplierInventoryTab: React.FC = () => {
+export const SupplierInventoryTab: React.FC<{ onPropose?: () => void }> = ({ onPropose }) => {
   const { supplierSession } = useStore();
   const { success, error } = useToast();
   const resource = useSupplierResource(supplierApi.getProducts);
@@ -740,16 +668,18 @@ export const SupplierInventoryTab: React.FC = () => {
     void loadLocations();
   }, [loadLocations]);
 
+  const editedByHand = useRef(false);
   // Variant pre-fill: opening "تغییر" on a variant row pre-selects the
   // variant, but its stock only arrives with the variant rows — fill the
   // input as soon as the rows land, unless the user already typed.
   useEffect(() => {
-    if (!editing || editing.schemaVersion !== 2 || !stockVariantId || stock !== '') return;
+    if (editedByHand.current || !editing || editing.schemaVersion !== 2 || !stockVariantId || stock !== '') return;
     const prefill = variantPrefillStock(stockVariants.rows, stockVariantId);
     if (prefill !== '') setStock(prefill);
   }, [editing, stockVariantId, stock, stockVariants.rows]);
 
   const openEdit = (item: SupplierProductDto, variantId?: string) => {
+    editedByHand.current = false;
     setEditing(item);
     setStockReason('');
     setStockVariantId(variantId || '');
@@ -847,9 +777,9 @@ const newUuid = (): string => {
   const productsById = Object.fromEntries(allProducts.map(item => [item.id, item]));
 
   return (
-    <div className="space-y-3">
+    <div className="merchant-stack">
       {retiredPrintedCodes.length > 0 && <RetiredPrintedCodesPanel codes={retiredPrintedCodes} onAcknowledge={() => setRetiredPrintedCodes([])} />}
-      <SupplierInventoryView
+      <SupplierInventoryView onPropose={onPropose}
       warehouseTools={<>
         <SupplierVariantWorkspace session={supplierSession} onChanged={retryAll} />
         <SupplierStorageAging />
@@ -871,8 +801,8 @@ const newUuid = (): string => {
       editing={editing ? { product: editing, variantId: stockVariantId, stock, reason: stockReason } : null}
       editVariants={stockVariants}
       saving={saving}
-      onEditVariantChange={id => { setStockVariantId(id); setStock(variantPrefillStock(stockVariants.rows, id)); }}
-      onEditStockChange={setStock}
+      onEditVariantChange={id => { editedByHand.current = false; setStockVariantId(id); setStock(variantPrefillStock(stockVariants.rows, id)); }}
+      onEditStockChange={value => { editedByHand.current = true; setStock(value); }}
       onEditReasonChange={setStockReason}
       onSaveEdit={save}
       onCancelEdit={() => setEditing(null)}

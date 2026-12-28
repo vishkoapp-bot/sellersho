@@ -48,3 +48,66 @@ export function getSupplierNavigation(permissions: readonly string[]) {
     ),
   })).filter(group => group.items.length);
 }
+
+type SupplierGroups = ReturnType<typeof getSupplierNavigation>;
+type Access = {
+  groups: SupplierGroups;
+  current?: SupplierSection;
+  href: (tab: SupplierSection) => string;
+  navigate: (tab: SupplierSection) => void;
+};
+
+export function supplierMobileGroups(groups: SupplierGroups) {
+  const home = groups.find(group => group.id === 'home');
+  const growth = groups.find(group => group.id === 'growth');
+  if (!home || !growth) return groups;
+  return groups.filter(group => group !== growth).map(group => group === home
+    ? { ...home, label: 'پیشخوان و رشد فروش', items: [...home.items, ...growth.items] }
+    : group);
+}
+
+const destinations: readonly [SupplierSection, string, SupplierSection[]][] = [
+  ['overview', 'خانه', ['overview', 'analytics', 'demand-insight']],
+  ['products', 'کالاها', ['products', 'inventory']],
+  ['orders', 'سفارش‌ها', ['orders', 'customer-returns', 'shipping-methods']],
+  ['inbound', 'محموله', ['inbound', 'discrepancies', 'my-warehouses']],
+  ['settlement', 'تسویه', ['settlement']],
+  ['ads', 'تبلیغات', ['ads']],
+  ['support', 'پشتیبانی', ['support']],
+];
+
+export function SupplierDock({ groups, current, navigate, href }: Access) {
+  const allowed = groups.flatMap(group => group.items);
+  const links = destinations.flatMap(([id, label, family]) => {
+    const item = allowed.find(link => link.id === id)
+      ?? (id === 'products' && allowed.find(link => link.id === 'inventory'));
+    return item ? [{ ...item, family, label: item.id === 'inventory' ? 'موجودی' : label }] : [];
+  }).slice(0, 5);
+  if (links.length < 2) return null;
+  return <nav aria-label="دسترسی سریع پنل" className="merchant-dock supply-dock lg:hidden">
+    {links.map(({ id, label, icon: Icon, family }) =>
+      <a key={id} href={href(id)} aria-current={current === id ? 'page' : undefined}
+        data-active={current && family.includes(current) || undefined}
+        onClick={event => {
+          if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+          event.preventDefault();
+          navigate(id);
+        }}>
+        <Icon size={20} strokeWidth={1.5} aria-hidden />{label}
+      </a>)}
+  </nav>;
+}
+
+const related: readonly (readonly (readonly [SupplierSection, string])[])[] = [
+  [['products', 'کالاها'], ['inventory', 'موجودی']],
+  [['orders', 'سفارش‌ها'], ['customer-returns', 'مرجوعی‌ها'], ['shipping-methods', 'روش ارسال']],
+  [['inbound', 'محموله'], ['my-warehouses', 'انبارها'], ['discrepancies', 'مغایرت‌ها']],
+  [['analytics', 'فروش'], ['demand-insight', 'تقاضا'], ['ads', 'تبلیغات']],
+  [['profile', 'مشخصات'], ['team', 'همکاران'], ['contract', 'قرارداد']],
+];
+
+export function supplierRelatedSections(groups: SupplierGroups, current?: SupplierSection) {
+  const allowed = groups.flatMap(group => group.items);
+  return related.find(list => list.some(([id]) => id === current))
+    ?.filter(([id]) => allowed.some(item => item.id === id)) ?? [];
+}

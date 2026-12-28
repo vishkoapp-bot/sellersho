@@ -12,6 +12,7 @@ import { useSellerGoalSignals } from './useSellerGoalSignals';
 import { suggestedNextStep, type RoadmapStepId } from './sellerGoalRoadmap';
 
 interface Props {
+  secondaryAction?: boolean;
   onWork?: (work?: { slug: string; count: number }) => void;
   onNavigateTab: (tab: string, work?: SellerWorkFilter, options?: { flow?: 'add' }) => void;
   sectionHref: (tab: SellerDashboardTab, work?: SellerWorkFilter) => string;
@@ -42,7 +43,7 @@ const steps: Record<RoadmapStepId, [string, string]> = {
   share: ['معرفی فروشگاه', 'اشتراک‌گذاری لینک فروشگاه'],
 };
 
-export function SellerOverviewTab({ onWork, onNavigateTab, sectionHref, storefrontHref }: Props) {
+export function SellerOverviewTab({ onWork, onNavigateTab, sectionHref, storefrontHref, secondaryAction }: Props) {
   const { currentStore } = useStore();
   const goal = useSellerGoalSignals(onWork);
   const { signals, roadmap, report } = goal;
@@ -82,26 +83,28 @@ export function SellerOverviewTab({ onWork, onNavigateTab, sectionHref, storefro
   const next = roadmap.nextStep;
   const suggestion = suggestedNextStep(signals);
   const add = () => stepAction('product');
-  const shareButton = <PanelAction arrow pending={sharing} onClick={shareStore}
+  const actionClass = secondaryAction ? 'merchant-button merchant-secondary' : 'merchant-button merchant-primary';
+  const shareButton = <PanelAction secondary={secondaryAction} arrow pending={sharing} onClick={shareStore}
     reason={!storefrontHref ? 'نشانی فروشگاه در دسترس نیست.' : undefined}>
     {copied ? 'لینک را برای مشتری فرستادم' : steps.share[1]}
   </PanelAction>;
   const amounts = [goal.availableBalance, goal.pendingProfit, goal.accountBalance];
-  const retry = <PanelIssue retry={goal.retry}>وضعیت فروشگاه کامل دریافت نشد.</PanelIssue>;
+  const missingStatus = failed && !hasWork && !signals.attentionCount;
+  const retry = <PanelIssue retry={goal.retry} primary={missingStatus && !secondaryAction}>وضعیت فروشگاه کامل دریافت نشد.</PanelIssue>;
   const work = hasWork
     ? { title: `${fa(signals.orderFollowUp!)} سفارش نیاز به پیگیری دارد`, action:
-      <SellerShortcut {...shortcuts} tab="orders" work="follow-up" className="merchant-button merchant-primary">
+      <SellerShortcut {...shortcuts} tab="orders" work="follow-up" className={actionClass}>
         <span>پیگیری سفارش‌ها <ArrowLeft size={20} aria-hidden="true" /></span>
       </SellerShortcut> }
     : suggestion === 'catalog-attention'
       ? { title: `${fa(signals.attentionCount!)} کالا نیاز به رسیدگی دارد`, action:
-        <SellerShortcut {...shortcuts} tab="catalog" work="attention" className="merchant-button merchant-primary">
+        <SellerShortcut {...shortcuts} tab="catalog" work="attention" className={actionClass}>
           <span>بررسی کالاها <ArrowLeft size={20} aria-hidden="true" /></span>
         </SellerShortcut> }
       : suggestion === 'share-link'
         ? { title: 'فروشگاهت آمادهٔ معرفی است', action: shareButton }
         : { title: suggestion === 'add-product' ? 'هنوز کالای قابل خرید نداری' : 'ویترینت را به‌روز کن',
-          action: <PanelAction arrow onClick={add}>افزودن محصول</PanelAction> };
+          action: <PanelAction secondary={secondaryAction} arrow onClick={add}>افزودن محصول</PanelAction> };
 
   return <div className="merchant-stack seller-home">
     {signals.contractPending && <SellerShortcut {...shortcuts} tab="store-setup" className="merchant-row">
@@ -109,7 +112,7 @@ export function SellerOverviewTab({ onWork, onNavigateTab, sectionHref, storefro
     </SellerShortcut>}
     <div className="seller-home-lead">
       {loading ? <section className="merchant-sheet"><PanelLoading label="دریافت وضعیت فروشگاه" rows={4} /></section>
-        : failed && !hasWork && !signals.attentionCount ? <section className="merchant-sheet">
+        : missingStatus ? <section className="merchant-sheet">
           <PanelTitle title="وضعیت فروشگاه" />{retry}
         </section> : setup && next ? (
           <section className="merchant-sheet seller-start" aria-label="پیشرفت راه‌اندازی">
@@ -129,7 +132,7 @@ export function SellerOverviewTab({ onWork, onNavigateTab, sectionHref, storefro
               </li>)}
             </ol>
             {next === 'margin' && <p className="merchant-meta">هنوز هیچ کالایی قابل خرید نیست.</p>}
-            {next === 'share' ? shareButton : <PanelAction arrow aria-describedby="seller-current-step" onClick={() => stepAction(next)}>{steps[next][1]}</PanelAction>}
+            {next === 'share' ? shareButton : <PanelAction secondary={secondaryAction} arrow aria-describedby="seller-current-step" onClick={() => stepAction(next)}>{steps[next][1]}</PanelAction>}
           </section>
         ) : (
           <section className="merchant-sheet seller-work" aria-label="کارهای امروز">

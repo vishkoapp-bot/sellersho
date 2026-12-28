@@ -1,16 +1,11 @@
-import { Check, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
+import { PanelAction, faText } from '../common/MerchantUI';
 import React, { useRef, useState } from 'react';
 import { supplierSettlementApi, type SupplierSettlementAccount } from '../../services/supplierSettlementApi';
 import { isValidIranianSheba } from '../../utils/validators';
 
 export const latinDigits = (value: string) =>
   value.replace(/[۰-۹٠-٩]/g, digit => String('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'.indexOf(digit) % 10));
-
-const cardColors = [
-  'from-[#251a43] to-[#49356f]',
-  'from-[#172c3c] to-[#29556a]',
-  'from-[#25352b] to-[#41634e]',
-];
 
 interface SettlementAccountsProps {
   accounts: SupplierSettlementAccount[];
@@ -19,61 +14,55 @@ interface SettlementAccountsProps {
   onAdded: (id: string) => void;
   disabled: boolean;
   selectionError?: string;
+  adding: boolean;
+  setAdding: (open: boolean) => void;
 }
 
-export function SupplierSettlementAccounts({ accounts, selectedId, onSelect, onAdded, disabled, selectionError }: SettlementAccountsProps) {
-  const [adding, setAdding] = useState(false);
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-3">
-        <h4 id="supplier-settlement-accounts-heading" className="text-sm font-bold text-slate-700">حساب بانکی مقصد</h4>
-        {!adding && (
-          <button type="button" disabled={disabled} onClick={() => setAdding(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
-            <Plus aria-hidden="true" size={16} /> افزودن حساب بانکی
-          </button>
-        )}
-      </div>
-      {accounts.length > 0 && (
-        <fieldset aria-labelledby="supplier-settlement-accounts-heading" aria-describedby={selectionError ? 'supplier-settlement-account-error' : undefined} disabled={disabled} className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
-          {accounts.map(account => (
-            <label key={account.id} className="relative block min-w-0 cursor-pointer">
-              <input
-                type="radio" form="supplier-settlement-withdrawal" name="settlement-account" value={account.id}
-                checked={selectedId === account.id} onChange={() => onSelect(account.id)} className="peer sr-only"
-                aria-label={`${account.bank_name}، ${account.account_holder}، چهار رقم آخر کارت ${account.card_last4}، چهار رقم آخر شبا ${account.shaba_last4}`}
-              />
-              <span className={`relative flex min-h-36 flex-col justify-between gap-3 overflow-hidden rounded-[18px] border border-white/15 bg-linear-to-br p-4 text-white shadow-sm peer-checked:ring-2 peer-checked:ring-brand peer-checked:ring-offset-2 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-brand peer-disabled:opacity-70 ${cardColors[Number(account.card_last4.slice(-1)) % cardColors.length]}`}>
-                <span aria-hidden="true" className="pointer-events-none absolute -bottom-24 -left-10 size-52 rounded-full border border-white/10 ring-[14px] ring-white/10" />
-                <span className="relative flex items-start justify-between gap-3">
-                  <span className="min-w-0 break-words text-sm font-bold leading-5">{account.bank_name}</span>
-                  <span aria-hidden="true" className="flex shrink-0 items-center gap-2">
-                    {selectedId === account.id && <span className="grid size-5 place-items-center rounded-full bg-white text-brand-deep"><Check size={13} /></span>}
-                    <span className="relative block h-5 w-7 rounded-[5px] border border-[#e8d6aa] bg-linear-to-br from-[#f0dfad] to-[#a7854b] before:absolute before:inset-x-0 before:top-1/2 before:border-t before:border-[#81683d] after:absolute after:inset-y-0 after:left-1/2 after:border-l after:border-[#81683d]" />
-                  </span>
-                </span>
-                <bdi dir="ltr" className="relative block text-left font-mono text-sm font-semibold tracking-[0.12em] sm:text-base">•••• •••• •••• {account.card_last4}</bdi>
-                <span className="relative flex flex-wrap items-baseline justify-between gap-2 text-xs">
-                  <span className="min-w-0 break-words font-bold">{account.account_holder}</span>
-                  <span className="shrink-0 text-white/90">شبا <bdi dir="ltr" className="font-mono">IR••••{account.shaba_last4}</bdi></span>
-                </span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-      )}
-      {selectionError && <p id="supplier-settlement-account-error" role="alert" className="text-xs text-rose-700">{selectionError}</p>}
-      {!accounts.length && !adding && <p className="rounded-xl bg-[#f8f6fc] p-3 text-sm leading-6 text-slate-700">برای ثبت برداشت، ابتدا حساب بانکی مقصد را اضافه کن.</p>}
-      {adding && <SettlementAccountForm onAdded={id => { setAdding(false); onAdded(id); }} onCancel={() => setAdding(false)} disabled={disabled} />}
+export function SupplierSettlementAccounts({
+  accounts, selectedId, onSelect, onAdded, disabled, selectionError, adding, setAdding,
+}: SettlementAccountsProps) {
+  return <div className="merchant-stack">
+    <div className="merchant-links">
+      <h3 id="supplier-settlement-accounts-heading">{adding ? 'حساب بانکی جدید' : 'حساب بانکی مقصد'}</h3>
+      {!adding && accounts.length > 0 && <button type="button" disabled={disabled}
+        onClick={() => setAdding(true)} className="merchant-link">
+        <Plus aria-hidden size={16} />افزودن حساب بانکی
+      </button>}
     </div>
-  );
+    {adding
+      ? <SettlementAccountForm onAdded={id => { setAdding(false); onAdded(id); }} onCancel={() => setAdding(false)} disabled={disabled} />
+      : accounts.length ? <>
+        <fieldset aria-labelledby="supplier-settlement-accounts-heading" className="supply-accounts"
+          aria-describedby={selectionError ? 'supplier-settlement-account-error' : undefined} disabled={disabled}>
+          {accounts.map(account => <label key={account.id}>
+            <input type="radio" form="supplier-settlement-withdrawal" name="settlement-account" value={account.id}
+              checked={selectedId === account.id} onChange={() => onSelect(account.id)}
+              aria-label={`${account.bank_name}، ${account.account_holder}، چهار رقم آخر کارت ${faText(account.card_last4)}، چهار رقم آخر شبا ${faText(account.shaba_last4)}`} />
+            <span>
+              <strong>{account.bank_name}</strong>
+              <bdi dir="ltr">•••• •••• •••• {faText(account.card_last4)}</bdi>
+              <span className="merchant-links">{account.account_holder}
+                <span>شبا <bdi dir="ltr">IR••••{faText(account.shaba_last4)}</bdi></span>
+              </span>
+            </span>
+          </label>)}
+        </fieldset>
+        {selectionError && <p id="supplier-settlement-account-error" role="alert">{selectionError}</p>}
+      </> : <>
+        <p className="merchant-meta" role="status">هنوز حسابی ثبت نکرده‌ای. برای برداشت، حساب بانکی مقصد را اضافه کن.</p>
+        <PanelAction disabled={disabled} onClick={() => setAdding(true)}>
+          <Plus aria-hidden size={16} />افزودن حساب بانکی
+        </PanelAction>
+      </>}
+  </div>;
 }
 
-const inputClass = 'mt-1 min-h-11 w-full rounded-xl border border-[#e6e2f0] bg-white px-3 text-sm font-normal focus-visible:ring-2 focus-visible:ring-brand aria-invalid:border-rose-500';
+const inputClass = 'mt-1 w-full rounded-lg border bg-white px-3 font-normal';
 
 type BankField = 'holder' | 'card' | 'shaba';
 const fields: { name: BankField; label: string; placeholder: string }[] = [
-  { name: 'holder', label: 'نام و نام خانوادگی صاحب حساب', placeholder: 'مثلاً علی رضایی' },
-  { name: 'card', label: 'شماره کارت', placeholder: '0000 0000 0000 0000' },
+  { name: 'holder', label: 'نام و نام خانوادگی صاحب حساب', placeholder: 'مطابق اطلاعات بانک' },
+  { name: 'card', label: 'شماره کارت', placeholder: '۱۶ رقم' },
   { name: 'shaba', label: 'شماره شبا', placeholder: 'IR…' },
 ];
 
@@ -120,22 +109,21 @@ function SettlementAccountForm({ onAdded, onCancel, disabled }: { onAdded: (id: 
   };
 
   return (
-    <form onSubmit={submit} noValidate autoComplete="off" className="rounded-xl border border-[#e6e2f0] bg-[#f8f6fc] p-3 sm:p-4">
+    <form onSubmit={submit} noValidate autoComplete="off" className="supply-account-form">
       <fieldset disabled={disabled || saving} className="min-w-0 space-y-3">
         {fields.map(({ name, label, placeholder }) => (
           <label key={name} className="block text-sm font-bold text-slate-700">{label}
-            <input required name={name} value={data[name]} placeholder={placeholder} dir={name === 'holder' ? 'auto' : 'ltr'}
+            <input autoFocus={name === 'holder'} required name={name} value={name === 'holder' ? data[name] : faText(data[name])} placeholder={placeholder} dir={name === 'holder' ? 'auto' : 'ltr'}
               maxLength={name === 'holder' ? 100 : 40} inputMode={name === 'card' ? 'numeric' : undefined} className={inputClass}
               aria-invalid={invalid?.name === name} aria-describedby={invalid?.name === name ? `supplier-settlement-${name}-error` : undefined}
               onChange={event => { setData({ ...data, [name]: event.target.value }); if (invalid?.name === name) setInvalid(null); setServerError(''); }} />
             {invalid?.name === name && <span id={`supplier-settlement-${name}-error`} role="alert" className="mt-1 block text-xs text-rose-700">{invalid.message}</span>}
           </label>
         ))}
-        <p className="text-xs leading-6 text-slate-600">اعتبار شماره شبا با رقم کنترلی بررسی می‌شود. نام صاحب حساب را مطابق اطلاعات بانک وارد کن.</p>
         {serverError && <p role="alert" className="text-sm text-rose-700">{serverError}</p>}
         <div className="flex flex-wrap gap-2">
-          <button type="submit" className="min-h-11 rounded-lg bg-brand-deep px-3 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50">{saving ? 'در حال ذخیره…' : 'ذخیره حساب بانکی'}</button>
-          <button type="button" onClick={onCancel} className="min-h-11 rounded-lg px-3 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">انصراف</button>
+          <PanelAction type="submit" pending={saving}>ذخیره حساب بانکی</PanelAction>
+          <PanelAction secondary onClick={onCancel}>انصراف</PanelAction>
         </div>
       </fieldset>
     </form>

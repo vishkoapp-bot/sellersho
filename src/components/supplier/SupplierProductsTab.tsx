@@ -1,11 +1,11 @@
-import { SupplierSectionHeading } from './SupplierSectionHeading';
+import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading } from './SupplierPanel';
+import { fa, inputAmount, inputDigits, PanelAction, PanelIssue } from '../common/MerchantUI';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
-import { supplierApi, isSupplierProductActive, proposalStatusCounts, SupplierProductDto, SupplierPriceIncreaseDto, SupplierProposalStatus, WarrantyPropertyDto } from '../../services/supplierApi';
+import { supplierApi, isSupplierProductActive, proposalStatusCounts, SupplierProductDto, SupplierProposalStatus } from '../../services/supplierApi';
 import { useSupplierResource } from './useSupplierResource';
-import { SupplierEmptyState, SupplierResourceState } from './SupplierResourceState';
-import { Package, Plus, CheckCircle2, Clock, ShieldCheck, Edit3, XCircle, AlertCircle, Save, Upload, Trash2, Star, Layers, Image as ImageIcon } from 'lucide-react';
+import { Package, Plus, Edit3, Save, Star, Layers, Image as ImageIcon } from 'lucide-react';
 import { SupplierGalleryModal } from './SupplierGalleryModal';
 import { SupplierVariantsModal, unitCountDiscrepancy } from './SupplierVariantsModal';
 import { RetiredPrintedCodesPanel, retiredPrintedCodesOf, stockAdjustmentErrorMessage, type StockAdjustResponse } from './SupplierInventoryTab';
@@ -86,7 +86,7 @@ export function productUnitChipState(unitCount: number | null, stock: number): '
 export function ProductUnitChip({ unitCount, stock }: { unitCount: number | null; stock: number }) {
   const state = productUnitChipState(unitCount, stock);
   return (
-    <span className={`rounded-lg px-1.5 py-0.5 ${state === 'mismatch' ? 'bg-amber-50 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>
+    <span className={`rounded-lg px-2 py-1 ${state === 'mismatch' ? 'bg-amber-50 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>
       {unitCount === null ? '—' : `${toPersianDigits(unitCount)} واحد سریال‌دار از ${toPersianDigits(stock)} عدد موجودی`}
       {unitCount !== null && state === 'mismatch' && <strong className="block">{unitCountDiscrepancy(unitCount, stock)}</strong>}
     </span>
@@ -132,10 +132,11 @@ export const SupplierProductsTab: React.FC<{
     }
     wasProposalOpen.current = showAddForm;
   }, [showAddForm]);
-  const [subTab, setSubTab] = useState<'active_products' | 'proposed_offers' | 'my_challenges'>(showProposals ? 'proposed_offers' : 'active_products');
+  const [subTab, setSubTab] = useState<'active_products' | 'proposed_offers' | 'my_challenges' | 'addons'>(showProposals ? 'proposed_offers' : 'active_products');
   const loadChallenges = useCallback(() => subTab === 'my_challenges' ? supplierApi.getMyExclusivityChallenges() : Promise.resolve(null), [subTab]);
   const challenges = useSupplierResource(loadChallenges);
-  const [myWarehouses, setMyWarehouses] = useState<any[]>([]);
+  const warehouses = useSupplierResource(supplierApi.getMyWarehouses);
+  const myWarehouses = warehouses.data ?? [];
   const [originEditingProduct, setOriginEditingProduct] = useState<SupplierProductDto | null>(null);
   const [galleryProduct, setGalleryProduct] = useState<SupplierProductDto | null>(null);
   const [variantsProduct, setVariantsProduct] = useState<SupplierProductDto | null>(null);
@@ -156,7 +157,7 @@ export const SupplierProductsTab: React.FC<{
   const [feedbackProposalId, setFeedbackProposalId] = useState<string | null>(null);
   // Reject-notification deep-link (DESIGN.md §4.3-4.4): the drawer hands
   // this tab a proposal id; the tab switches to proposed_offers, scrolls
-  // the card into view with a temporary rose ring, and auto-opens the
+  // the card into view with a temporary highlight, and auto-opens the
   // existing SupplierFeedbackModal (the resubmit flow) for it. No second
   // edit path is built; the focus is consumed once so re-renders never
   // re-open the modal.
@@ -164,17 +165,15 @@ export const SupplierProductsTab: React.FC<{
   const handledFocusRef = useRef<string | null>(null);
   const scrollToProposal = (id: string) => {
     setHighlightedProposalId(id);
-    document.getElementById(`proposal-card-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    document.getElementById(`proposal-card-${id}`)?.scrollIntoView({ behavior: 'instant', block: 'center' });
     window.setTimeout(() => setHighlightedProposalId((cur) => (cur === id ? null : cur)), 5000);
   };
   const [originWarehouseId, setOriginWarehouseId] = useState('');
   const [bulkWarehouseId, setBulkWarehouseId] = useState('');
   const [bulkSaving, setBulkSaving] = useState(false);
   const [bulkResult, setBulkResult] = useState<string | null>(null);
-  useEffect(() => {
-    supplierApi.getMyWarehouses().then(setMyWarehouses).catch(() => {});
-  }, []);
-  const [warranties, setWarranties] = useState<WarrantyPropertyDto[]>([]);
+  const warrantyOptions = useSupplierResource(supplierApi.getWarranties);
+  const warranties = warrantyOptions.data ?? [];
 
   const [editingProduct, setEditingProduct] = useState<SupplierProductDto | null>(null);
   const [editedCostC, setEditedCostC] = useState('');
@@ -198,10 +197,10 @@ export const SupplierProductsTab: React.FC<{
     });
     return () => window.cancelAnimationFrame(frame);
   }, [focusProductId, productAvailable, productsResource.loading, subTab, showAddForm]);
-  const query = normalizePersianText(productQuery.trim().toLowerCase());
+  const query = normalizePersianText(inputDigits(productQuery.trim().toLowerCase()));
   const visibleProducts = supplierProducts.filter(product =>
     (!offerOnly || product.offerReady === true) && (!query || [product.title, product.brand, product.slug]
-      .some(value => value && normalizePersianText(value.toLowerCase()).includes(query))));
+      .some(value => value && normalizePersianText(inputDigits(value.toLowerCase())).includes(query))));
   // E1: the header counts ACTIVE products only (same predicate as Overview).
   const activeSupplierProducts = supplierProducts.filter(isSupplierProductActive);
   const inactiveSupplierProductsCount = supplierProducts.length - activeSupplierProducts.length;
@@ -231,13 +230,9 @@ export const SupplierProductsTab: React.FC<{
     onFocusConsumed?.();
   }, [focusProposalId, proposalsResource.loading, supplierProposedOffers, onFocusConsumed]);
   const canManageStock = supplierSession?.permissions?.some(permission => permission === 'supplier.manage' || permission === 'inventory.manage');
-  React.useEffect(() => { supplierApi.getWarranties().then(setWarranties).catch(() => undefined); }, []);
-
-  // Gap 11 — governed price increases: products with a pending review row
-  // get a «در حال بررسی» chip; the list also refreshes after a 202 save.
-  const [priceIncreases, setPriceIncreases] = useState<SupplierPriceIncreaseDto[]>([]);
-  const reloadPriceIncreases = () => { supplierApi.getPriceIncreases().then(setPriceIncreases).catch(() => undefined); };
-  useEffect(() => { reloadPriceIncreases(); }, []);
+  const priceReviews = useSupplierResource(supplierApi.getPriceIncreases);
+  const priceIncreases = priceReviews.data ?? [];
+  const reloadPriceIncreases = priceReviews.reload;
   const pendingPriceProductIds = new Set(priceIncreases.filter((row) => row.status === 'pending').map((row) => row.productId));
 
 
@@ -266,14 +261,28 @@ export const SupplierProductsTab: React.FC<{
     finally { setSaving(false); }
   };
 
+  const showingDialog = !!(galleryProduct || variantsProduct || reviewsProduct || feedbackProposalId || retiredPrintedCodes.length);
+  const editing = originEditingProduct || editingProduct || editingStockProduct || editingSupplyProduct;
+  const emptyList = subTab === 'active_products' && !productsResource.loading && !productsResource.error && !supplierProducts.length;
+  const emptyProposals = subTab === 'proposed_offers' && !proposalsResource.loading && !proposalsResource.error && !supplierProposedOffers.length;
+  const needsCorrection = subTab === 'proposed_offers' && visibleProposals.find(proposal => proposal.status === 'rejected');
+  const secondary = showAddForm || showingDialog || !!needsCorrection || !!(editing && subTab === 'active_products')
+    || (subTab === 'active_products' && !!(offerOnly || query) && !visibleProducts.length);
+  const openButton = <button ref={proposalToggleRef} type="button" aria-expanded={showAddForm} aria-controls="supplier-proposal-form"
+    className={'merchant-button supply-propose ' + (secondary ? 'merchant-secondary' : 'merchant-primary')}
+    onClick={() => setShowAddForm(open => !open)}>
+    <span>{!showAddForm && <Plus size={16} aria-hidden />}{showAddForm ? 'بازگشت به کالاها' : 'پیشنهاد کالای جدید'}</span>
+  </button>;
+  const stockCount = !productsResource.loading && !productsResource.error && supplierProducts.length > 0;
   return (
-    <div className="space-y-4 pb-6 sm:space-y-5">
-      <SupplierSectionHeading title={showAddForm ? 'پیشنهاد کالای جدید' : 'کالاها و تنوع‌ها'} description={showAddForm ? 'پس از بازبینی می‌توانی پیشنهاد را برای کارشناس بفرستی.' : 'کالاهای تأییدشده و نتیجه بررسی پیشنهادهایت را ببین.'} icon={<Package />}
-        action={<button ref={proposalToggleRef} type="button" aria-expanded={showAddForm} aria-controls="supplier-proposal-form" onClick={() => setShowAddForm(open => !open)}
-          className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-bold focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 ${showAddForm ? 'border border-brand-border bg-white text-brand-deep hover:bg-brand-soft' : 'bg-brand-deep text-white hover:bg-[#382660]'}`}>
-          {!showAddForm && <Plus aria-hidden="true" className="size-4" />} {showAddForm ? 'بازگشت به کالاها' : 'پیشنهاد کالای جدید'}
-        </button>} />
-      <section id="supplier-proposal-form" ref={proposalFormRef} tabIndex={-1} aria-label="فرم پیشنهاد کالای جدید" hidden={!showAddForm} className="scroll-mt-20">
+    <div className="merchant-stack supply-products">
+      <SupplierSectionHeading title={showAddForm ? 'پیشنهاد کالای جدید' : 'مدیریت کالاها'}
+        description={showAddForm ? 'پس از بازبینی می‌توانی پیشنهاد را برای کارشناس بفرستی.' : 'در کالاهای من، قیمت و موجودی را به‌روز کن. نظر مدیر را در پیشنهادها و نتیجهٔ بررسی انحصار را در درخواست‌ها ببین.'}
+        status={!showAddForm && subTab === 'active_products' && stockCount && (
+          <>{fa(activeSupplierProducts.length)} کالای فعال{inactiveSupplierProductsCount > 0 && ' · ' + fa(inactiveSupplierProductsCount) + ' غیرفعال'}</>)}
+        action={(showAddForm || (!emptyList && !emptyProposals && subTab !== 'addons' && subTab !== 'my_challenges')) && openButton} />
+      <section id="supplier-proposal-form" ref={proposalFormRef} tabIndex={-1} aria-label="فرم پیشنهاد کالای جدید" hidden={!showAddForm}>
+        {showAddForm && warrantyOptions.error && <PanelIssue retry={warrantyOptions.reload}>فهرست گارانتی دریافت نشد.</PanelIssue>}
       {showAddForm && (
         <SupplierProposeForm
             warranties={warranties}
@@ -289,33 +298,35 @@ export const SupplierProductsTab: React.FC<{
         />
       )}
       </section>
-      <div hidden={showAddForm} className="space-y-4 sm:space-y-5">
-      <div role="group" aria-label="بخش‌های کالاها" className="flex flex-wrap gap-1.5 rounded-2xl border border-brand-border bg-white p-1.5 shadow-sm">
-        {([
-          { id: 'active_products', label: `کالاهای تأییدشده (${toPersianDigits(activeSupplierProducts.length)})`, note: inactiveSupplierProductsCount > 0 ? `${toPersianDigits(inactiveSupplierProductsCount)} غیرفعال` : '' },
-          { id: 'proposed_offers', label: `پیشنهادهای کالا (${toPersianDigits(proposalCounts.total)})`, note: proposalCounts.pending > 0 ? `${toPersianDigits(proposalCounts.pending)} در انتظار بررسی` : '' },
-          { id: 'my_challenges', label: 'درخواست‌های من', note: '' },
-        ] as const).map(({ id, label, note }) => (
-          <button key={id} type="button" aria-pressed={subTab === id} onClick={() => setSubTab(id)}
-            className={`min-h-11 flex-1 rounded-xl px-3 py-2 text-sm font-bold focus-visible:ring-2 focus-visible:ring-brand ${subTab === id ? 'bg-brand-soft text-brand-deep' : 'text-slate-700 hover:bg-slate-50'}`}>
-            {label}{note && <span className="ms-1.5 text-xs font-medium">· {note}</span>}
-          </button>
-        ))}
-      </div>
+      <div hidden={showAddForm} className="supply-catalog">
+        <div role="group" aria-label="بخش‌های کالاها" className="merchant-tabs supply-product-tabs">
+          {([
+            ['active_products', 'کالاهای من'], ['proposed_offers', 'پیشنهادها'],
+            ['my_challenges', 'درخواست‌ها'], ['addons', 'مکمل‌ها'],
+          ] as const).map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={subTab === id} onClick={() => setSubTab(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
       {subTab === 'active_products' && (
-        <div className="space-y-3">
-          <SupplierResourceState loading={productsResource.loading} error={productsResource.error} retry={productsResource.reload} />
+        <div className="merchant-stack">
+          <SupplierResourceState loading={productsResource.loading} error={productsResource.error} retry={productsResource.reload}
+            media rows={4} label="دریافت کالاهای تأییدشده" />
+          {!productsResource.error && warehouses.error && <PanelIssue retry={warehouses.reload}>فهرست انبارهای مبدأ دریافت نشد.</PanelIssue>}
+          {!productsResource.error && priceReviews.error && <PanelIssue retry={priceReviews.reload}>وضعیت درخواست‌های تغییر قیمت دریافت نشد.</PanelIssue>}
           {focusProductId && !productsResource.loading && !productsResource.error && !productAvailable && (
-            <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">این کالا در فهرست کالاهای حساب شما پیدا نشد.</p>
+            <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">این کالا در فهرست کالاهای حساب شما پیدا نشد.</p>
           )}
           {supplierProducts.length > 0 && (
-            <div role="search" aria-label="جستجوی کالاهای تأییدشده" className="rounded-2xl border border-[#e6e2f0] bg-white p-4">
-              <label className="block text-sm font-bold text-[#261b41]">جستجوی کالاها
-                <input type="search" value={productQuery} onChange={event => setProductQuery(event.target.value)} placeholder="نام یا برند کالا" className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm font-normal focus-visible:ring-2 focus-visible:ring-brand sm:max-w-md" />
+            <div role="search" aria-label="جستجوی کالاهای تأییدشده" className="supply-filters">
+              <label className="supply-field"><span className="sr-only">جستجوی کالاها</span>
+                <input type="search" value={productQuery} onChange={event => setProductQuery(inputDigits(event.target.value))} placeholder="نام یا برند کالا" />
               </label>
-              {supplierProducts.some(product => product.offerReady !== undefined) && <label className="mt-1 inline-flex min-h-11 items-center gap-2 text-sm text-slate-700">
-                <input type="checkbox" checked={offerOnly} onChange={event => setOfferOnly(event.target.checked)} className="size-4 accent-brand-deep" /> فقط کالاهای قابل عرضه
+              {supplierProducts.some(product => product.offerReady !== undefined) && <label className="merchant-line merchant-meta">
+                <input type="checkbox" checked={offerOnly} onChange={event => setOfferOnly(event.target.checked)} /> فقط کالاهای قابل عرضه
               </label>}
+              {(query || offerOnly) && visibleProducts.length > 0 && <span role="status" className="merchant-meta">{fa(visibleProducts.length)} نتیجه</span>}
             </div>
           )}
           <SupplierVariantWorkspace session={supplierSession} onChanged={() => {
@@ -323,17 +334,15 @@ export const SupplierProductsTab: React.FC<{
             reloadPriceIncreases();
           }} />
           {(nullOriginDirectCount > 0 || bulkResult) && myWarehouses.some(w => w.isActive) && (
-            <details open={bulkResult ? true : undefined} className="space-y-2 rounded-2xl border border-[#e6e2f0] bg-white px-4 shadow-sm">
+            <details open={bulkResult ? true : undefined} className="supply-detail">
               <summary className="min-h-11 cursor-pointer rounded-lg py-3 text-sm font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand">{nullOriginDirectCount > 0 ? `تعیین مبدأ برای ${toPersianDigits(nullOriginDirectCount)} کالا` : 'نتیجه تعیین مبدأ کالاها'}</summary>
-              <p className="text-[10px] leading-5 text-slate-500">{nullOriginDirectCount > 0 ? `${toPersianDigits(nullOriginDirectCount)} کالا مبدأ ندارند و ویرایش موجودی‌شان بسته است؛ یک انبار را انتخاب کن تا برای همه‌شان مبدأ بگیرد.` : 'همه کالاهای ارسال مستقیم مبدأ دارند.'}</p>
+              <p className="merchant-meta">{nullOriginDirectCount > 0 ? 'مبدأ را برای همهٔ این کالاها مشخص کن تا بتوانی موجودی را تغییر بدهی.' : 'همهٔ کالاهای ارسال مستقیم مبدأ دارند.'}</p>
               <div className="flex flex-wrap items-center gap-2 pb-3">
-                <select aria-label="انبار مبدأ کالاها" value={bulkWarehouseId} onChange={(e) => setBulkWarehouseId(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-xl border border-[#e6e2f0] bg-[#f8f6fc] px-3 text-xs focus-visible:ring-2 focus-visible:ring-brand">
+                <select aria-label="انبار مبدأ کالاها" value={bulkWarehouseId} onChange={(e) => setBulkWarehouseId(e.target.value)} className="supply-input">
                   <option value="">انتخاب انبار…</option>
                   {myWarehouses.filter((w: any) => w.isActive).map((w: any) => (<option key={w.id} value={w.id}>{w.name} — {w.cityName}</option>))}
                 </select>
-                <button
-                  type="button"
-                  disabled={bulkSaving || nullOriginDirectCount === 0 || !bulkWarehouseId}
+                <PanelAction secondary pending={bulkSaving} reason={!nullOriginDirectCount ? 'هیچ کالایی بدون مبدأ نیست.' : !bulkWarehouseId ? 'انبار مبدأ را انتخاب کن.' : undefined}
                   onClick={async () => {
                     if (bulkSaving || !bulkWarehouseId) return;
                     setBulkSaving(true);
@@ -345,19 +354,19 @@ export const SupplierProductsTab: React.FC<{
                       await productsResource.reload();
                     } catch (cause: unknown) { error(cause instanceof Error ? cause.message : 'تعیین مبدأ انجام نشد.'); } finally { setBulkSaving(false); }
                   }}
-                  className="min-h-11 rounded-xl bg-brand-deep px-3 text-xs font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
-                >
-                  تعیین مبدأ برای کالاهای بدون مبدأ
-                </button>
+                >تعیین مبدأ برای کالاهای بدون مبدأ</PanelAction>
               </div>
               {bulkResult && <p role="status" className="pb-3 text-xs text-emerald-700">{bulkResult}</p>}
             </details>
           )}
-          {!productsResource.loading && !productsResource.error && !showAddForm && supplierProducts.length === 0 && <SupplierEmptyState icon={<Package />} title="هنوز کالای تأییدشده‌ای نداری." description="کالا را پیشنهاد بده و نتیجهٔ بررسی را در بخش «پیشنهادهای کالا» پیگیری کن." />}
-          {(query || offerOnly) && supplierProducts.length > 0 && visibleProducts.length === 0 && (
-            <SupplierEmptyState icon={<Package />} title={offerOnly ? 'کالای قابل عرضه‌ای با این فیلتر پیدا نشد.' : 'کالایی با این نام یا برند پیدا نشد.'}
-              action={<button type="button" onClick={() => { setProductQuery(''); setOfferOnly(false); }} className="min-h-11 rounded-xl bg-brand-soft px-4 text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">{offerOnly ? 'دیدن همهٔ کالاها' : 'پاک کردن جستجو'}</button>} />
+          {emptyList && !showAddForm && <SupplierEmptyState title="هنوز کالای تأییدشده‌ای نداری."
+            description="کالا را پیشنهاد بده و نتیجهٔ بررسی را در «پیشنهادها» ببین." action={openButton} />}
+          {(query || offerOnly) && supplierProducts.length > 0 && !visibleProducts.length && (
+            <SupplierEmptyState title={offerOnly ? 'کالای قابل عرضه‌ای با این فیلتر پیدا نشد.' : 'کالایی با این نام یا برند پیدا نشد.'}
+              description="برای دیدن همهٔ کالاها، جستجو و فیلتر را پاک کن."
+              action={<PanelAction onClick={() => { setProductQuery(''); setOfferOnly(false); }}>{offerOnly ? 'دیدن همهٔ کالاها' : 'پاک کردن جستجو'}</PanelAction>} />
           )}
+          {visibleProducts.length > 0 && <div className="supply-rows">
           {visibleProducts.map((product) => {
             const effectiveCost = product.supplierBaseCost;
             const effectiveStock = product.stock;
@@ -372,117 +381,85 @@ export const SupplierProductsTab: React.FC<{
                 ref={product.id === focusProductId ? focusedProductRef : undefined}
                 tabIndex={product.id === focusProductId ? -1 : undefined}
                 aria-labelledby={`supplier-product-title-${product.id}`}
-                className={`space-y-3 rounded-[22px] border border-[#e6e2f0] p-4 shadow-sm ${productActive ? 'bg-white' : 'bg-[#f8f6fc]'} ${product.id === focusProductId ? 'ring-2 ring-brand' : ''}`}
+                className="supply-product"
               >
-                <div className="flex items-center gap-2.5">
-                  {product.imageUrl ? (
-                    <img
-                      src={product.imageUrl}
-                      alt="" width={48} height={48} loading="lazy"
-                      className="product-media-surface w-12 h-12 rounded-xl object-contain border border-slate-100 p-1 shrink-0"
-                    />
-                  ) : (
-                    <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center shrink-0" aria-label={product.title}>
-                      <Package className="w-5 h-5 text-slate-300" strokeWidth={1.5} />
-                    </div>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-start justify-between gap-1.5">
-                      <h3 id={`supplier-product-title-${product.id}`} className="min-w-0 break-words text-base font-extrabold text-[#261b41]">
-                        {product.title}
-                      </h3>
-                      <span className="flex max-w-full flex-wrap items-center gap-1">
-                        {pendingPriceProductIds.has(product.id) && (
-                          <span className="text-[9px] bg-amber-50 text-amber-700 font-bold px-1.5 py-0.2 rounded-full border border-amber-200">
-                            در حال بررسی
-                          </span>
-                        )}
-                        <span className={productActive ? "text-[9px] bg-emerald-50 text-emerald-700 font-bold px-1.5 py-0.2 rounded-full border border-emerald-200" : "text-[9px] bg-slate-100 text-slate-500 font-bold px-1.5 py-0.2 rounded-full border border-slate-200"}>
-                          {supplierProductStatusLabel(product)}
-                        </span>
-                        {productActive && product.offerReady !== undefined && (
-                          <span className={`rounded-full border px-1.5 py-0.5 text-xs font-bold ${product.offerReady ? 'border-brand-border bg-brand-soft text-brand-deep' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
-                            {product.offerReady ? 'قابل عرضه' : 'در انتظار آمادگی عرضه'}
-                          </span>
-                        )}
-                      </span>
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs leading-5 text-slate-600">
-                      <span>قیمت عمده تو: <strong className="text-slate-800">{formatPrice(effectiveCost)} تومان</strong></span>
-                      <span>•</span>
-                      <span>موجودی فعلی: <strong className="text-brand-deep">{toPersianDigits(effectiveStock)} عدد</strong></span>
-                      <ProductUnitChip unitCount={sumProductUnitCount(unitCountsByProduct[product.id])} stock={effectiveStock} />
-                      {product.brand ? (<><span>•</span><span>برند: <strong className="text-slate-800">{product.brand}</strong></span></>) : null}
-                      {product.fulfillmentMethod ? (<><span>•</span><span>{product.fulfillmentMethod === 'supplier_direct' ? 'ارسال مستقیم از تو' : 'ارسال از انبار مرکزی'}</span></>) : null}
-                      {product.fulfillmentMethod === 'supplier_direct' ? (<><span>•</span><span>مبدأ: {originDisplay}</span></>) : null}
+                <div className="supply-product-main">
+                  <div className="supply-photo">
+                    {product.imageUrl ? <img src={product.imageUrl} alt="" loading="lazy" /> : <Package size={24} aria-label="بدون تصویر" />}
+                  </div>
+                  <div className="supply-product-info">
+                    <h3 id={`supplier-product-title-${product.id}`}>{product.title}</h3>
+                    <div className="merchant-line merchant-meta">
+                      <span className="supply-tag">{supplierProductStatusLabel(product)}</span>
+                      {pendingPriceProductIds.has(product.id) && <span>قیمت در حال بررسی</span>}
+                      {productActive && product.offerReady !== undefined && <span>{product.offerReady ? 'قابل عرضه' : 'در انتظار آمادگی عرضه'}</span>}
                     </div>
                   </div>
+                  <div className="supply-product-values">
+                    <span>قیمت عمده تو: <strong>{Number.isSafeInteger(effectiveCost) ? fa(effectiveCost) + ' تومان' : 'نامشخص'}</strong></span>
+                    <span>موجودی فعلی: <strong>{Number.isFinite(effectiveStock) ? toPersianDigits(effectiveStock) + ' عدد' : 'نامشخص'}</strong></span>
+                    {unitCountsByProduct[product.id] && <ProductUnitChip unitCount={sumProductUnitCount(unitCountsByProduct[product.id])} stock={effectiveStock} />}
+                  </div>
                 </div>
-
-              
+                <div className="merchant-line merchant-meta">
+                  {product.brand && <span>{product.brand}</span>}
+                  {product.fulfillmentMethod && <span>{product.fulfillmentMethod === 'supplier_direct' ? 'ارسال مستقیم' : 'ارسال از انبار مرکزی'}</span>}
+                  {product.fulfillmentMethod === 'supplier_direct' && <span>مبدأ: {originDisplay}</span>}
+                </div>
               {product.fulfillmentMethod === 'supplier_direct' && (originEditingProduct?.id === product.id ? (
-                <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2">
-                  <select autoFocus aria-label="انبار مبدأ این کالا" value={originWarehouseId} onChange={(e) => setOriginWarehouseId(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-xl border border-[#e6e2f0] bg-[#f8f6fc] px-3 text-xs focus-visible:ring-2 focus-visible:ring-brand">
+                <div className="supply-form supply-rule">
+                  <label className="supply-field">انبار مبدأ این کالا
+                    <select autoFocus aria-label="انبار مبدأ این کالا" value={originWarehouseId} onChange={event => setOriginWarehouseId(event.target.value)}>
                     <option value="">— بدون مبدأ (برای ویرایش موجودی اول انبار انتخاب کن) —</option>
                     {myWarehouses.filter((w: any) => w.isActive).map((w: any) => (<option key={w.id} value={w.id}>{w.name} — {w.cityName}</option>))}
                   </select>
-                  <button type="button" disabled={saving} onClick={async () => { if (saving) return; setSaving(true); try { await supplierApi.updateProductOrigin(product.id, originWarehouseId); success('مبدأ کالا تغییر کرد.'); setOriginEditingProduct(null); setStockOriginBlockedId(null); await productsResource.reload(); } catch (cause: unknown) { error(cause instanceof Error ? cause.message : 'تغییر مبدأ انجام نشد.'); } finally { setSaving(false); } }} className="px-2.5 py-1.5 bg-brand-deep text-white font-bold text-[10px] rounded-lg">ذخیره مبدأ</button>
-                  <button type="button" onClick={() => setOriginEditingProduct(null)} className="px-2 py-1.5 bg-slate-100 text-slate-600 font-bold text-[10px] rounded-lg">انصراف</button>
+                  </label>
+                  <div className="merchant-line">
+                    <PanelAction pending={saving} secondary={showingDialog} onClick={async () => { if (saving) return; setSaving(true); try { await supplierApi.updateProductOrigin(product.id, originWarehouseId); success('مبدأ کالا تغییر کرد.'); setOriginEditingProduct(null); setStockOriginBlockedId(null); await productsResource.reload(); } catch (cause: unknown) { error(cause instanceof Error ? cause.message : 'تغییر مبدأ انجام نشد.'); } finally { setSaving(false); } }}>ذخیره مبدأ</PanelAction>
+                    <PanelAction secondary onClick={() => setOriginEditingProduct(null)}>انصراف</PanelAction>
+                  </div>
                 </div>
               ) : null)}
               {editingProduct?.id === product.id && (
-                <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2">
-                  <input
-                    autoFocus aria-label="قیمت عمده جدید (تومان)" type="text" inputMode="numeric"
-                    value={editedCostC}
-                    onChange={(e) => setEditedCostC(e.target.value)}
-                    placeholder="قیمت عمده جدید (تومان)"
-                    className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-sm font-bold focus-visible:ring-2 focus-visible:ring-brand"
-                  />
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => handleSaveWholesaleCost(product.id)}
-                    className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] rounded-lg flex items-center gap-1"
-                  >
-                    <Save className="w-3 h-3"  strokeWidth={1.5}/>
-                    <span>ذخیره قیمت</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingProduct(null)}
-                    className="px-2 py-1.5 bg-slate-100 text-slate-600 font-bold text-[10px] rounded-lg"
-                  >
-                    انصراف
-                  </button>
-                  <p className="w-full text-xs text-slate-600">قیمت عمده مبلغی است که برای فروش هر واحد دریافت می‌کنی.</p>
+                <div className="supply-form supply-rule">
+                  <label className="supply-field">قیمت عمده جدید (تومان)
+                    <input autoFocus aria-label="قیمت عمده جدید (تومان)" type="text" inputMode="numeric" dir="ltr"
+                      value={editedCostC} onChange={event => setEditedCostC(inputAmount(event.target.value))} />
+                  </label>
+                  <div className="merchant-line">
+                    <PanelAction pending={saving} secondary={showingDialog || !!originEditingProduct} onClick={() => handleSaveWholesaleCost(product.id)}>
+                      <Save size={16} aria-hidden />ذخیره قیمت
+                    </PanelAction>
+                    <PanelAction secondary onClick={() => setEditingProduct(null)}>انصراف</PanelAction>
+                  </div>
+                  <p className="merchant-meta">افزایش قیمت ممکن است نیاز به تأیید مدیر داشته باشد.</p>
                 </div>
               )}
-
-              {/* بخش ویرایش موجودی */}
               {canManageStock && (editingStockProduct?.id === product.id ? (
-                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                <div className="supply-form supply-rule">
                   {product.schemaVersion === 2 && <SupplierSKUSelect product={product} rows={stockVariants.rows} selectedId={stockVariantId}
                     label="تنوع برای اصلاح موجودی" loading={stockVariants.loading} error={stockVariants.error} retry={stockVariants.reload} disabled={saving}
                     onSelect={id => { setStockVariantId(id); const variant = stockVariants.rows.find(row => row.id === id); setEditedStock(variant ? String(variant.stock) : ''); }} />}
                   {(supplierStockNeedsOrigin(product) || stockOriginBlockedId === product.id) && (
-                    <div className="w-full rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] leading-5 text-amber-800">
+                    <div className="supply-between">
                       <p>برای ویرایش موجودی، اول مبدأ ارسال این کالا را مشخص کن.</p>
-                      <button type="button" onClick={() => { setOriginEditingProduct(product); setOriginWarehouseId(product.originSupplierWarehouseId || ''); }} className="mt-1 font-bold text-brand-deep hover:underline">تعیین مبدأ ارسال</button>
+                      <PanelAction secondary={!!originEditingProduct || !!editingProduct || showingDialog}
+                        onClick={() => { setOriginEditingProduct(product); setOriginWarehouseId(product.originSupplierWarehouseId || ''); }}>تعیین مبدأ ارسال</PanelAction>
                     </div>
                   )}
-                  <input
-                    autoFocus aria-label="موجودی کل قابل فروش" type="text" inputMode="numeric"
-                    value={editedStock}
-                    onChange={(e) => setEditedStock(e.target.value)}
-                    placeholder="موجودی کل قابل فروش"
-                    className="flex-1 text-xs p-1.5 rounded-lg bg-slate-50 border border-slate-200 font-bold font-mono"
-                  />
-                  <input aria-label="علت اصلاح موجودی" value={stockReason} onChange={event => setStockReason(event.target.value)} maxLength={500} placeholder="علت اصلاح موجودی" className="flex-1 text-xs p-1.5 rounded-lg bg-slate-50 border border-slate-200" />
-                  <p className="w-full text-[10px] text-slate-500">این تعداد شامل موجودی قابل فروش در انبارهای دیگر هم هست.</p>
-                  <button
-                    type="button"
-                    disabled={saving}
+                  <div className="supply-pair">
+                    <label className="supply-field">موجودی کل قابل فروش
+                      <input autoFocus aria-label="موجودی کل قابل فروش" type="text" inputMode="numeric" dir="ltr"
+                        value={editedStock} onChange={event => setEditedStock(inputAmount(event.target.value))} />
+                    </label>
+                    <label className="supply-field">علت اصلاح موجودی
+                      <input aria-label="علت اصلاح موجودی" value={stockReason} onChange={event => setStockReason(event.target.value)} maxLength={500} />
+                    </label>
+                  </div>
+                  <p className="merchant-meta">موجودی قابل فروش همهٔ انبارها را وارد کن.</p>
+                  <div className="merchant-line">
+                  <PanelAction pending={saving}
+                    secondary={showingDialog || !!originEditingProduct || !!editingProduct || supplierStockNeedsOrigin(product) || stockOriginBlockedId === product.id}
                     onClick={async () => {
                       const newStock = Number(editedStock.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))));
                       if (product.schemaVersion === 2 && (!stockVariantId || !stockVariants.rows.some(row => row.id === stockVariantId))) { error('تنوع دقیق کالا را انتخاب کنید.'); return; }
@@ -517,78 +494,64 @@ export const SupplierProductsTab: React.FC<{
                       }
                       finally { setSaving(false); }
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-xs font-bold hover:bg-green-700"
-                  >
-                    ✓ ثبت موجودی
-                  </button>
-                  <button
-                    type="button"
+                  >ثبت موجودی</PanelAction>
+                  <PanelAction secondary
                     onClick={() => {
                       setEditingStockProduct(null);
                       setStockOriginBlockedId(null);
                       setEditedStock('');
                       setStockReason('');
                     }}
-                    className="px-2 py-1.5 rounded-lg bg-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-300"
-                  >
-                    انصراف
-                  </button>
+                  >انصراف</PanelAction>
+                  </div>
                 </div>
               ) : null)}
-
-              <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-                {canManageStock && editingStockProduct?.id !== product.id && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingStockProduct(product);
-                      setStockOriginBlockedId(null);
-                      setStockReason('');
-                      setStockVariantId('');
-                      setEditedStock(product.schemaVersion === 2 ? '' : effectiveStock.toString());
-                    }}
-                    className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-deep px-3 text-xs font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand"
-                  >
-                    <Package className="w-3 h-3"  strokeWidth={1.5}/>
-                    <span>ویرایش موجودی</span>
-                  </button>
-                )}
-                <button type="button" onClick={() => { invalidateUnitCounts(product.id); setVariantsProduct(product); }}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand-border px-3 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">
-                  <Layers aria-hidden="true" className="size-4" /> مدل‌های کالا
+              {editing?.id !== product.id && <div className="supply-product-actions">
+                {canManageStock && <button type="button" onClick={() => {
+                  setEditingStockProduct(product);
+                  setStockOriginBlockedId(null);
+                  setStockReason('');
+                  setStockVariantId('');
+                  setEditedStock(product.schemaVersion === 2 ? '' : String(effectiveStock ?? ''));
+                }}>ویرایش موجودی</button>}
+                <button type="button" aria-label={'عوض‌کردن قیمت عمده ' + product.title}
+                  onClick={() => { setEditingProduct(product); setEditedCostC(String(effectiveCost ?? '')); }}>
+                  <Edit3 aria-hidden size={16} />ویرایش قیمت
                 </button>
-              </div>
-
-              <details className="rounded-xl bg-slate-50 px-3">
-                <summary className="min-h-11 cursor-pointer rounded-lg py-3 text-sm font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand">گزینه‌های کالا</summary>
-                <div className="flex flex-wrap gap-2 pb-3">
-                  {onPrepareShipment && (
-                    <button type="button" onClick={() => onPrepareShipment(product.id)} className="min-h-11 rounded-lg bg-white px-3 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">افزودن به محموله</button>
-                  )}
-                  <button type="button" onClick={() => setGalleryProduct(product)} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand"><ImageIcon aria-hidden="true" className="size-4" /> گالری تصاویر</button>
-                  <button type="button" onClick={() => { setEditingProduct(product); setEditedCostC(effectiveCost.toString()); }} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand"><Edit3 aria-hidden="true" className="size-4" /> عوض‌کردن قیمت عمده</button>
+                <button type="button" onClick={() => { invalidateUnitCounts(product.id); setVariantsProduct(product); }}>
+                  <Layers aria-hidden size={16} />مدل‌های کالا
+                </button>
+              </div>}
+              <details className="supply-detail">
+                <summary>گزینه‌های کالا</summary>
+                <div className="supply-product-actions">
+                  {onPrepareShipment && <button type="button" onClick={() => onPrepareShipment(product.id)}>افزودن به محموله</button>}
+                  <button type="button" onClick={() => setGalleryProduct(product)}><ImageIcon aria-hidden size={16} />گالری تصاویر</button>
                   {product.fulfillmentMethod === 'supplier_direct' && (
-                    <button type="button" onClick={() => { setOriginEditingProduct(product); setOriginWarehouseId(product.originSupplierWarehouseId || ''); }} className="min-h-11 rounded-lg bg-white px-3 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">تغییر مبدأ ارسال</button>
+                    <button type="button" onClick={() => { setOriginEditingProduct(product); setOriginWarehouseId(product.originSupplierWarehouseId || ''); }}>تغییر مبدأ ارسال</button>
                   )}
                   {(product.reviewsCount ?? 0) > 0 && (
-                    <button type="button" onClick={() => setReviewsProduct(product)} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand"><Star aria-hidden="true" className="size-4" /> مشاهده نظرات</button>
+                    <button type="button" onClick={() => setReviewsProduct(product)}><Star aria-hidden size={16} />مشاهده نظرات</button>
                   )}
                 </div>
-                {product.supplierWarranty && <p className="pb-2 text-xs text-slate-600">گارانتی {product.supplierWarranty}</p>}
-                {(product.reviewsCount ?? 0) > 0 && <p className="pb-2 text-xs text-slate-600">امتیاز {toPersianDigits(product.rating ?? 0)} از ۵ بر اساس {toPersianDigits(product.reviewsCount ?? 0)} نظر خریداران</p>}
+                {product.supplierWarranty && <p className="merchant-meta">گارانتی {product.supplierWarranty}</p>}
+                {(product.reviewsCount ?? 0) > 0 && <p className="merchant-meta">
+                  {product.rating != null && <>امتیاز {fa(product.rating)} از ۵ · </>}{fa(product.reviewsCount!)} نظر
+                </p>}
               {editingSupplyProduct?.id === product.id ? (
-                <div className="pt-2 border-t border-slate-100 space-y-2">
-                  <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                <div className="supply-form">
+                  <div className="merchant-line">
                     {([['3hour_local', '۳ ساعته'], ['1day', '۱ روزه'], ['3day', '۳ روزه']] as const).map(([value, label]) => (
-                      <label key={value} className={`cursor-pointer rounded-lg border p-2 text-center ${editedSupplyOption === value ? 'border-brand bg-brand-soft text-brand-deep' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
+                      <label key={value} className="merchant-line">
                         <input type="radio" name={`supply-${product.id}`} value={value} checked={editedSupplyOption === value} onChange={() => setEditedSupplyOption(value)} className="sr-only" />
                         {label}
                       </label>
                     ))}
                   </div>
-                  <div className="flex gap-2">
-                    <button type="button" disabled={saving} onClick={async () => { if (saving) return; setSaving(true); try { await supplierApi.updateSupplyOption(product.id, editedSupplyOption); success('سرعت آماده‌سازی ذخیره شد.'); setEditingSupplyProduct(null); await productsResource.reload(); } catch (e: any) { error(e.message || 'ذخیره انجام نشد.'); } finally { setSaving(false); } }} className="flex-1 rounded-lg bg-brand-deep text-white text-[10px] font-bold py-1.5">ذخیره</button>
-                    <button type="button" onClick={() => setEditingSupplyProduct(null)} className="rounded-lg bg-slate-100 text-slate-600 text-[10px] font-bold px-3">انصراف</button>
+                  <div className="merchant-line">
+                    <PanelAction pending={saving} secondary={showingDialog || !!originEditingProduct || !!editingProduct || !!editingStockProduct}
+                      onClick={async () => { if (saving) return; setSaving(true); try { await supplierApi.updateSupplyOption(product.id, editedSupplyOption); success('سرعت آماده‌سازی ذخیره شد.'); setEditingSupplyProduct(null); await productsResource.reload(); } catch (e: any) { error(e.message || 'ذخیره انجام نشد.'); } finally { setSaving(false); } }}>ذخیره</PanelAction>
+                    <PanelAction secondary onClick={() => setEditingSupplyProduct(null)}>انصراف</PanelAction>
                   </div>
                 </div>
               ) : (
@@ -601,129 +564,96 @@ export const SupplierProductsTab: React.FC<{
             </article>
             );
           })}
+          </div>}
         </div>
       )}
 
-      {/* Sub-Tab 2: Proposed Product Offers Sent to Admin */}
       {subTab === 'proposed_offers' && (
-        <div className="space-y-2.5">
+        <div className="merchant-stack">
           <SupplierResourceState loading={proposalsResource.loading} error={proposalsResource.error} retry={proposalsResource.reload} />
-          {supplierProposedOffers.length > 0 && <label className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-slate-800">
+          {!!proposalCounts.total && <dl className="merchant-strip">
+            <div><dt>کل پیشنهادها</dt><dd>{fa(proposalCounts.total)}</dd></div>
+            <div><dt>در انتظار بررسی</dt><dd>{fa(proposalCounts.pending)}</dd></div>
+            <div><dt>نیازمند اصلاح</dt><dd>{fa(rejectedProposals.length)}</dd></div>
+          </dl>}
+          {supplierProposedOffers.length > 0 && <label className="supply-field">
             وضعیت پیشنهادها
-            <select value={proposalFilter} onChange={event => setProposalFilter(event.target.value as SupplierProposalStatus | 'all')}
-              className="min-h-11 max-w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-normal focus-visible:ring-2 focus-visible:ring-brand">
+            <select value={proposalFilter} onChange={event => setProposalFilter(event.target.value as SupplierProposalStatus | 'all')}>
               <option value="all">همهٔ پیشنهادها</option><option value="pending">در انتظار بررسی</option>
               <option value="rejected">نیازمند اصلاح</option><option value="approved">تأییدشده</option>
             </select>
           </label>}
-          {rejectedProposals.length > 0 && (proposalFilter === 'all' || proposalFilter === 'rejected') && (
-            <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3 flex items-center justify-between gap-2 text-xs">
-              <p className="text-rose-800 font-bold leading-5">{toPersianDigits(rejectedProposals.length)} پیشنهاد رد شده — علت را بخوانید، ویرایش کنید و دوباره بفرستید.</p>
-              <button type="button" onClick={() => scrollToProposal(String(rejectedProposals[0].id))} className="min-h-11 rounded-xl bg-rose-700 px-3 text-xs font-bold text-white hover:bg-rose-800">مشاهده اولین ردشده</button>
-            </div>
-          )}
           {!proposalsResource.loading && !proposalsResource.error && (supplierProposedOffers.length === 0 ? (
-            !showAddForm && <SupplierEmptyState icon={<Package />} title="هنوز پیشنهادی نفرستاده‌ای." description="با «پیشنهاد کالای جدید» شروع کن. وضعیت پیشنهادها و نتیجهٔ بررسی اینجا نمایش داده می‌شود." />
-          ) : visibleProposals.length === 0 ? (
-            <SupplierEmptyState icon={<Package />} title="پیشنهادی با این وضعیت پیدا نشد." description="وضعیت دیگری را انتخاب کن یا همهٔ پیشنهادها را ببین." />
+            !showAddForm && <SupplierEmptyState title="هنوز پیشنهادی نفرستاده‌ای." description="برای بررسی مدیر، اطلاعات کالایت را بفرست." action={openButton} />
+          ) : !visibleProposals.length ? (
+            <SupplierEmptyState title="پیشنهادی با این وضعیت پیدا نشد." description="وضعیت دیگری را انتخاب کن یا همهٔ پیشنهادها را ببین."
+              action={<PanelAction secondary onClick={() => setProposalFilter('all')}>دیدن همهٔ پیشنهادها</PanelAction>} />
           ) : (
-            visibleProposals.map((prop) => (
-              <div key={prop.id} id={`proposal-card-${prop.id}`} className={`bg-white rounded-2xl p-3 border border-slate-200/90 shadow-2xs space-y-2 text-xs transition-shadow ${highlightedProposalId === String(prop.id) ? 'ring-2 ring-rose-400 border-rose-300' : ''}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
-                  <div className="min-w-0">
-                    <span className="break-words font-bold text-slate-900">{prop.title}</span>
-                    <span className="mt-0.5 block break-all font-mono text-xs text-slate-600">
-                      {prop.id} • بارکد: {prop.barcode}
-                    </span>
+            <div className="supply-rows">
+              {visibleProposals.map(prop => (
+                <article key={prop.id} id={`proposal-card-${prop.id}`} className="supply-order"
+                  data-highlight={highlightedProposalId === String(prop.id) || undefined}>
+                  <div className="supply-between">
+                    <h3>{prop.title}</h3>
+                    <span className="supply-tag">{prop.status === 'approved' ? 'تأییدشده' : prop.status === 'rejected' ? 'نیازمند اصلاح'
+                      : prop.status === 'pending' ? 'در انتظار بررسی' : 'وضعیت نامشخص'}</span>
                   </div>
-                  {prop.status === 'approved' ? (
-                    <span className="text-[10px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3 text-emerald-600"  strokeWidth={1.5}/>
-                      <span>تأییدشده</span>
-                    </span>
-                  ) : prop.status === 'rejected' ? (
-                    <span className="text-[10px] bg-rose-50 text-rose-700 font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
-                      <XCircle className="w-3 h-3 text-rose-600"  strokeWidth={1.5}/>
-                      <span>نیازمند اصلاح</span>
-                    </span>
-                  ) : (
-                    <span className="text-[10px] bg-amber-50 text-amber-700 font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
-                      <Clock className="w-3 h-3 text-amber-600"  strokeWidth={1.5}/>
-                      <span>{prop.status === 'pending' ? 'در انتظار بررسی' : 'وضعیت نامشخص'}</span>
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-600">
-                    <span>قیمت عمده‌ای که گفتی: <strong>{formatPrice(prop.supplierBaseCost || 0)} تومان</strong></span>
-                    <span>تاریخ: {new Date(prop.created_at).toLocaleDateString('fa-IR')}</span>
-                </div>
-
-                {prop.rejection_reason && prop.status === 'rejected' && (
-                  <div className="p-2 bg-rose-50 text-rose-800 rounded-xl text-[10px] flex items-center gap-1">
-                    <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0"  strokeWidth={1.5}/>
-                    <span>علت عدم تأیید: {prop.rejection_reason}</span>
+                  <div className="merchant-line merchant-meta">
+                    <span>شناسه <bdi dir="ltr">{prop.id}</bdi></span>
+                    {prop.barcode && <span>بارکد <bdi dir="ltr">{prop.barcode}</bdi></span>}
+                    {prop.created_at && <time dateTime={prop.created_at}>{new Date(prop.created_at).toLocaleDateString('fa-IR')}</time>}
                   </div>
-                )}
-                {prop.rejection_reason && prop.status === 'approved' && (
-                  <p className="rounded-xl bg-slate-50 p-2 text-slate-700">یادداشت مدیر: {prop.rejection_reason}</p>
-                )}
-                {prop.status === 'approved' && prop.product_id && onOpenProduct && (
-                  <button type="button" onClick={() => onOpenProduct(prop.product_id!)} className="min-h-11 rounded-xl border border-brand-border bg-brand-soft px-4 text-sm font-bold text-brand-deep hover:bg-brand-border focus-visible:ring-2 focus-visible:ring-brand">
-                    مشاهدهٔ کالای تأییدشده
-                  </button>
-                )}
-                {(prop.status === 'rejected' || prop.status === 'pending') && (
-                  <button type="button" onClick={() => setFeedbackProposalId(String(prop.id))} className="min-h-11 rounded-xl border border-brand-border bg-brand-soft px-4 text-sm font-bold text-brand-deep hover:bg-brand-border focus-visible:ring-2 focus-visible:ring-brand">
-                    {prop.status === 'rejected' ? 'بازخورد و ارسال مجدد' : 'دیدن نظر مدیر درباره هر بخش'}
-                  </button>
-                )}
-              </div>
-            ))
+                  {prop.supplierBaseCost != null && <span>قیمت عمده <strong>{fa(prop.supplierBaseCost)} تومان</strong></span>}
+                  {prop.rejection_reason && prop.status === 'rejected' && <p>علت عدم تأیید · {prop.rejection_reason}</p>}
+                  {prop.rejection_reason && prop.status === 'approved' && <p>یادداشت مدیر · {prop.rejection_reason}</p>}
+                  <div>
+                    {prop.status === 'approved' && prop.product_id && onOpenProduct && (
+                      <PanelAction secondary onClick={() => onOpenProduct(prop.product_id!)}>مشاهدهٔ کالای تأییدشده</PanelAction>
+                    )}
+                    {(prop.status === 'rejected' || prop.status === 'pending') && (
+                      <PanelAction secondary={needsCorrection !== prop || showingDialog} onClick={() => setFeedbackProposalId(String(prop.id))}>
+                        {prop.status === 'rejected' ? 'بازخورد و ارسال مجدد' : 'دیدن نظر مدیر درباره هر بخش'}
+                      </PanelAction>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
           ))}
         </div>
       )}
-
-      {/* Sub-Tab 3: My Exclusivity Challenges */}
       {subTab === 'my_challenges' && (
-        <div className="space-y-2.5">
+        <div className="merchant-stack">
+          <SupplierSectionHeading title="بررسی انحصار" description="اگر هنگام پیشنهاد کالا درخواست بررسی انحصار بدهی، نتیجه را اینجا می‌بینی." />
           <SupplierResourceState loading={challenges.loading || (!challenges.data && !challenges.error)} error={challenges.error} retry={challenges.reload} />
           {!challenges.loading && !challenges.error && challenges.data && (challenges.data.length === 0 ? (
-            <SupplierEmptyState icon={<ShieldCheck />} title="هنوز درخواست بررسی انحصار ثبت نکرده‌ای." description="اگر هنگام پیشنهاد کالا، گزینهٔ ثبت درخواست بررسی انحصار نمایش داده شد، نتیجهٔ درخواستت را اینجا ببین." />
+            <SupplierEmptyState title="هنوز درخواست بررسی انحصار ثبت نکرده‌ای." description="این درخواست را در صورت نیاز هنگام پیشنهاد کالا ثبت کن." action={openButton} />
           ) : (
             challenges.data.map((ch: any) => {
               const variantNames: string[] = Array.isArray(ch.variantNames) ? ch.variantNames : (typeof ch.variantNames === 'string' && ch.variantNames ? (() => { try { const parsed = JSON.parse(ch.variantNames); return Array.isArray(parsed) ? parsed : []; } catch { return []; } })() : []);
               return (
-                <div key={ch.id} className="bg-white rounded-2xl p-3 border border-slate-200/90 shadow-2xs space-y-2 text-xs">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                    <span className="font-bold text-slate-900">{ch.productTitle}</span>
-                    {ch.status === 'approved' ? (
-                      <span className="text-[10px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-full flex items-center gap-1"><CheckCircle2 className="w-3 h-3" strokeWidth={1.5} /><span>تأیید شده</span></span>
-                    ) : ch.status === 'rejected' ? (
-                      <span className="text-[10px] bg-rose-50 text-rose-700 font-bold px-2 py-0.5 rounded-full flex items-center gap-1"><XCircle className="w-3 h-3" strokeWidth={1.5} /><span>رد شده</span></span>
-                    ) : (
-                      <span className="text-[10px] bg-amber-50 text-amber-700 font-bold px-2 py-0.5 rounded-full flex items-center gap-1"><Clock className="w-3 h-3" strokeWidth={1.5} /><span>در انتظار بررسی</span></span>
-                    )}
+                <div key={ch.id} className="supply-form supply-rule">
+                  <div className="supply-between">
+                    <strong>{ch.productTitle}</strong>
+                    <span className="supply-tag">{ch.status === 'approved' ? 'تأییدشده' : ch.status === 'rejected' ? 'ردشده' : 'در انتظار بررسی'}</span>
                   </div>
-                  <div className="space-y-1 text-[11px] text-slate-600">
-                    <p>{ch.branch === 'same_variant' ? (<>شاخه: همین تنوع{ch.variantName ? (<> — «{ch.variantName}»</>) : null}</>) : (<>شاخه: تنوع‌های جدید{variantNames.length > 0 ? (<> — {variantNames.join('، ')}</>) : null}</>)}</p>
-                    <p>قیمت پیشنهادی تو: <strong className="text-slate-800">{formatPrice(ch.proposedPrice)} تومان</strong></p>
-                    <p>تاریخ ثبت: {new Date(ch.createdAt).toLocaleDateString('fa-IR')}</p>
-                    {ch.status === 'approved' && <p className="text-emerald-700 leading-5">کارشناس درخواستت را تأیید کرده است؛ حالا می‌توانی همین کالا را از بخش «پیشنهاد کالای جدید» ثبت کنی. این تأیید فقط برای همین ترکیب کالا (و در شاخهٔ همین تنوع، برای همان تنوع) معتبر است.</p>}
+                  <p>{ch.branch === 'same_variant' ? ch.variantName || 'همین تنوع' : variantNames.join('، ') || 'تنوع‌های جدید'}</p>
+                  <div className="supply-between merchant-meta">
+                    {ch.proposedPrice != null && <span>قیمت پیشنهادی تو <strong>{fa(ch.proposedPrice)} تومان</strong></span>}
+                    {ch.createdAt && <time dateTime={ch.createdAt}>{new Date(ch.createdAt).toLocaleDateString('fa-IR')}</time>}
                   </div>
-                  {ch.status === 'rejected' && ch.rejectionReason && (
-                    <div className="p-2 bg-rose-50 text-rose-800 rounded-xl text-[10px] flex items-center gap-1">
-                      <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0"  strokeWidth={1.5}/>
-                      <span>دلیل رد: {ch.rejectionReason}</span>
-                    </div>
-                  )}
+                  {ch.status === 'approved' && <p>می‌توانی همین کالا را با ترکیب تأییدشده پیشنهاد بدهی.</p>}
+                  {ch.status === 'rejected' && ch.rejectionReason && <p>دلیل رد · {ch.rejectionReason}</p>}
                 </div>
               );
             })
           ))}
+          {!!challenges.data?.length && <div>{openButton}</div>}
         </div>
       )}
-      <SupplierAddonsWidget ownProducts={supplierProducts.map(item => ({ id: item.id, title: item.title }))} />
+      <div hidden={subTab !== 'addons'}>
+        <SupplierAddonsWidget ownProducts={supplierProducts.map(item => ({ id: item.id, title: item.title }))} />
+      </div>
       </div>
 
       {galleryProduct && (

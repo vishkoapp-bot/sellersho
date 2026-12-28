@@ -7,6 +7,9 @@ import type { PrintUnitsRequest, UnitLabelListResponse, UnitLabelRow } from '../
 import { UNIT_STATUS_LABELS, type UnitStatus } from '../../utils/unitStatus';
 import { UnitLabelSheet } from '../common/UnitLabelSheet';
 import { PRINT_MARK_WARNING, SERIAL_UNAVAILABLE, useUnitPrint } from '../common/useUnitPrint';
+import { fa, faText, PanelAction, PanelLoading } from '../common/MerchantUI';
+import { HelpExplainer } from '../common/HelpExplainer';
+import { SupplierEmptyState } from './SupplierPanel';
 
 const PRINTABLE_STATUSES = ['in_stock', 'defined', 'reserved', 'quarantined'] as const;
 const PAGE_LIMIT = 100;
@@ -27,6 +30,7 @@ export function SupplierUnitPrint({ productId, variants, onInitialAvailability }
   const [selected, setSelected] = useState<UnitLabelRow[]>([]);
   const [confirmed, setConfirmed] = useState(false);
   const [count, setCount] = useState('');
+  const [printingNext, setPrintingNext] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [message, setMessage] = useState('');
@@ -105,6 +109,7 @@ export function SupplierUnitPrint({ productId, variants, onInitialAvailability }
       if (selectAll) choose(page.units);
     } catch (cause) {
       showError(cause);
+      setLoadFailed(true);
     } finally { setLoading(false); }
   }
 
@@ -115,12 +120,13 @@ export function SupplierUnitPrint({ productId, variants, onInitialAvailability }
   const nextAllowed = filters.variant_id && filters.unprinted_only && Number.isInteger(nextCount) && nextCount > 0 && nextCount <= MAX_PRINT;
 
   async function print(selection: Omit<PrintUnitsRequest, 'idempotency_key'>) {
+    setPrintingNext(!!selection.count);
     const units = await job.print(JSON.stringify(selection), idempotency_key => supplierApi.printUnitLabels(productId, { ...selection, idempotency_key }));
     if (!units) return;
     setSelected([]);
     setConfirmed(false);
     setRefresh(value => value + 1);
-    if (units.length) success(selection.count ? `${units.length} برچسب بعدی چاپ شد` : `چاپ ${units.length} برچسب ثبت شد.`);
+    if (units.length) success(selection.count ? `${fa(units.length)} برچسب بعدی چاپ شد` : `چاپ ${fa(units.length)} برچسب ثبت شد.`);
     else setMessage('واحدی برای چاپ وجود ندارد.');
   }
 
@@ -129,32 +135,42 @@ export function SupplierUnitPrint({ productId, variants, onInitialAvailability }
   const shown = job.units ?? selected.map(row => ({ ...row, barcode_value: row.code }));
   const printCounts = Object.fromEntries(selected.map(row => [row.code, row.print_count]));
 
-  if (message === SERIAL_UNAVAILABLE || job.failure?.message === SERIAL_UNAVAILABLE) return <p role="status" className="p-4">{SERIAL_UNAVAILABLE}</p>;
+  const retry = () => { job.clear(); setRefresh(value => value + 1); };
+  if (message === SERIAL_UNAVAILABLE || job.failure?.message === SERIAL_UNAVAILABLE) {
+    return <SupplierEmptyState title={SERIAL_UNAVAILABLE} description="وضعیت واحدها را دوباره بررسی کنید."
+      action={<PanelAction secondary onClick={retry}>تلاش مجدد</PanelAction>} />;
+  }
 
-  return <div className="space-y-3 p-4">
-    <fieldset disabled={loading || job.busy} className="space-y-3 disabled:opacity-70">
-      <div className="grid grid-cols-2 gap-2 text-sm">
-        <label>تنوع<select className="block w-full rounded-lg border p-2" value={filters.variant_id} onChange={event => changeFilters({ variant_id: event.target.value })}>
+  const nextReason = !filters.variant_id ? 'ابتدا یک تنوع را انتخاب کنید.' :
+    !filters.unprinted_only ? 'فقط برای واحدهای چاپ‌نشده در دسترس است.' :
+      !nextAllowed ? 'تعداد باید بین ۱ تا ۵۰۰ باشد.' : undefined;
+  const unavailable = loading ? 'در حال دریافت واحدها…' : job.busy ? 'در حال ثبت چاپ…' : undefined;
+  return <div className="supply-form">
+    <fieldset className="supply-form" disabled={!!unavailable} title={unavailable} aria-busy={!!unavailable || undefined}>
+      <div className="supply-pair">
+        <label className="supply-field">تنوع<select value={filters.variant_id} onChange={event => changeFilters({ variant_id: event.target.value })}>
           <option value="">همه تنوع‌ها</option>
           {variants.map(variant => <option key={variant.id} value={variant.id}>{variant.variant_name}</option>)}
         </select></label>
-        <label>وضعیت<select className="block w-full rounded-lg border p-2" value={filters.status} onChange={event => changeFilters({ status: event.target.value as Filters['status'] })}>
+        <label className="supply-field">وضعیت<select value={filters.status} onChange={event => changeFilters({ status: event.target.value as Filters['status'] })}>
           {PRINTABLE_STATUSES.map(status => <option key={status} value={status}>{UNIT_STATUS_LABELS[status]}</option>)}
         </select></label>
       </div>
-      <label className="block"><input type="checkbox" checked={filters.unprinted_only} onChange={event => changeFilters({ unprinted_only: event.target.checked })} /> فقط چاپ‌نشده</label>
+      <label className="merchant-line"><input type="checkbox" checked={filters.unprinted_only} onChange={event => changeFilters({ unprinted_only: event.target.checked })} /> فقط چاپ‌نشده</label>
       {result && <>
-        <p>{result.total_for_filter} واحد</p>
-        {result.units.length === 0 && (filters.unprinted_only && hasUnfiltered ? <p>
-          همه واحدها چاپ شده‌اند. <button type="button" className="underline" onClick={() => changeFilters({ unprinted_only: false })}>نمایش واحدهای چاپ‌شده</button>
-        </p> : <p>بدون واحد</p>)}
+        <strong>{fa(result.total_for_filter)} واحد</strong>
+        {result.units.length === 0 && (filters.unprinted_only && hasUnfiltered ?
+          <SupplierEmptyState title="همهٔ واحدها چاپ شده‌اند." description="برای چاپ مجدد، واحدها را ببینید."
+            action={<PanelAction secondary onClick={() => changeFilters({ unprinted_only: false })}>نمایش واحدهای چاپ‌شده</PanelAction>} /> :
+          <SupplierEmptyState title="بدون واحد" description="برای این وضعیت واحدی پیدا نشد. تنوع یا وضعیت دیگری را بررسی کنید."
+            action={<PanelAction secondary onClick={() => changeFilters({ ...defaults, unprinted_only: false })}>نمایش همهٔ واحدهای موجود</PanelAction>} />)}
         {result.units.length > 0 && <>
-          <div className="flex flex-wrap gap-3">
-            <button type="button" className="underline" onClick={() => choose(result.units.slice(-PAGE_LIMIT))}>انتخاب همه (صفحه)</button>
-            <button type="button" className="underline" onClick={() => void more(true)}>انتخاب همه ({result.total_for_filter})</button>
+          <div className="merchant-links">
+            <button type="button" onClick={() => choose(result.units.slice(-PAGE_LIMIT))}>انتخاب همه (صفحه)</button>
+            <button type="button" aria-label={`انتخاب همه (${fa(result.total_for_filter)})`} onClick={() => void more(true)}>انتخاب همه ({result.total_for_filter})</button>
           </div>
-          <ul className="space-y-1">
-            {result.units.map(row => <li key={row.code}><label className="flex flex-wrap gap-2">
+          <ul className="supply-rows">
+            {result.units.map(row => <li key={row.code}><label className="merchant-line">
               <input type="checkbox" checked={selected.some(unit => unit.code === row.code)} onChange={event => {
                 if (event.target.checked && selected.length === MAX_PRINT) {
                   setMessage('برای هر درخواست حداکثر ۵۰۰ واحد انتخاب کنید.');
@@ -165,26 +181,34 @@ export function SupplierUnitPrint({ productId, variants, onInitialAvailability }
                 else codes.delete(row.code);
                 choose(result.units.filter(unit => codes.has(unit.code)));
               }} />
-              <code dir="ltr">{row.code}</code> {row.variant_name} · {UNIT_STATUS_LABELS[row.status as UnitStatus]}
-              {row.print_count > 0 && <span>تعداد ثبت چاپ {row.print_count}{row.printed_at && <> · اولین ثبت چاپ <bdi>{row.printed_at}</bdi></>}</span>}
+              <code dir="ltr">{row.code}</code> {faText(row.variant_name)} · {UNIT_STATUS_LABELS[row.status as UnitStatus]}
+              {row.print_count > 0 && <span>تعداد ثبت چاپ {fa(row.print_count)}{row.printed_at && <> · اولین ثبت چاپ <bdi>{faText(row.printed_at)}</bdi></>}</span>}
             </label></li>)}
           </ul>
           {result.next_cursor && <button type="button" className="underline" onClick={() => void more(false)}>واحدهای بیشتر</button>}
         </>}
       </>}
-      <label className="block">تعداد برچسب‌های بعدی <input type="number" disabled={!filters.variant_id} min={1} max={MAX_PRINT} value={count || nextCount || ''} onChange={event => { job.clear(); setCount(event.target.value); }} className="w-20 rounded-lg border p-1" /></label>
-      <button type="button" className="rounded-lg border p-2 disabled:opacity-50" disabled={!nextAllowed} onClick={() => void print({ variant_id: filters.variant_id, count: nextCount, unprinted_only: true })}>چاپ {nextCount || ''} برچسب بعدی</button>
-      <p>{selected.length} انتخاب‌شده · {printed} دارای ثبت چاپ</p>
-      <p>{PRINT_MARK_WARNING}</p>
-      {reprint && <label className="block"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> می‌دانم این‌ها چاپ مجدد هستند</label>}
-      <button data-unit-print type="button" className="rounded-lg bg-brand-deep p-2 text-white disabled:opacity-50" disabled={!codesToPrint.length || (reprint && !confirmed)} onClick={() => void print({ unit_codes: codesToPrint, ...(reprint ? { reprint: true } : {}) })}>
+      <div className="merchant-line">
+        <strong>{fa(selected.length)} انتخاب‌شده · {fa(printed)} دارای ثبت چاپ</strong>
+        <HelpExplainer title="ثبت چاپ" text={PRINT_MARK_WARNING} />
+      </div>
+      {reprint && <label className="merchant-line"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> می‌دانم این‌ها چاپ مجدد هستند</label>}
+      <PanelAction data-unit-print pending={job.busy && !printingNext} reason={!codesToPrint.length ? 'واحدهای مورد نظر را انتخاب کنید.' :
+        reprint && !confirmed ? 'برای ادامه، چاپ مجدد را تأیید کنید.' : undefined}
+        onClick={() => void print({ unit_codes: codesToPrint, ...(reprint ? { reprint: true } : {}) })}>
         {reprint ? 'چاپ مجدد همان کدها' : 'چاپ'}
-      </button>
+      </PanelAction>
+      <label className="supply-field supply-rule">تعداد برچسب‌های بعدی
+        <input type="number" dir="ltr" inputMode="numeric" disabled={!filters.variant_id} title={!filters.variant_id ? nextReason : undefined}
+          min={1} max={MAX_PRINT} value={count || nextCount || ''} onChange={event => { job.clear(); setCount(event.target.value); }} />
+      </label>
+      <PanelAction secondary reason={nextReason} pending={job.busy && printingNext} aria-label={`چاپ ${fa(nextCount || 0)} برچسب بعدی`}
+        onClick={() => void print({ variant_id: filters.variant_id, count: nextCount, unprinted_only: true })}>چاپ {nextCount || ''} برچسب بعدی</PanelAction>
     </fieldset>
-    {loading && <p role="status">در حال دریافت واحدها…</p>}
-    {message && <p role="status">{message}</p>}
-    {loadFailed && !loading && message !== SERIAL_UNAVAILABLE && <button type="button" onClick={() => setRefresh(value => value + 1)}>تلاش مجدد</button>}
-    {job.failure && <p role="alert" className="text-rose-700">{job.failure.message}</p>}
+    {loading && <PanelLoading rows={2} label="در حال دریافت واحدها…" />}
+    {message && <p role={loadFailed ? 'alert' : 'status'}>{message}</p>}
+    {loadFailed && !loading && <PanelAction secondary onClick={retry}>تلاش مجدد</PanelAction>}
+    {job.failure && <p role="alert">{job.failure.message}</p>}
     {shown.length > 0 && <UnitLabelSheet preview printable={job.units !== null} units={shown} printCountByCode={printCounts}
       brandName={supplierSession?.companyName} brandLogo={supplierSession?.logoUrl} />}
   </div>;

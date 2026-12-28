@@ -1,10 +1,10 @@
-import { SupplierSectionHeading } from './SupplierSectionHeading';
+import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading } from './SupplierPanel';
 import React, { useState, useRef } from 'react';
 import { supplierApi, type SupplierProfileFull } from '../../services/supplierApi';
 import { useToast } from '../../context/ToastContext';
-import { useStore } from '../../context/StoreContext';
-import { User, Upload, Trash2, ImageIcon, Warehouse } from 'lucide-react';
-import { SupplierResourceState } from './SupplierResourceState';
+import { fa, PanelAction } from '../common/MerchantUI';
+import { HelpExplainer } from '../common/HelpExplainer';
+import { Upload, Trash2 } from 'lucide-react';
 import { useSupplierResource } from './useSupplierResource';
 
 // Live supplier profile tab (Tn): registered name (read-only), logo upload
@@ -28,40 +28,44 @@ export const SupplierProfileTab: React.FC<{ onOpenWarehouses?: () => void }> = (
       setSelecting('');
     }
   };
+  const management = onOpenWarehouses && <PanelAction secondary onClick={onOpenWarehouses}>مدیریت انبارها</PanelAction>;
   return (
-    <div className="space-y-4 pb-6">
-      <SupplierSectionHeading title="پروفایل تأمین‌کننده" description="اطلاعات و لوگوی کسب‌وکارت را مدیریت کن." icon={<User />} />
+    <div className="merchant-stack">
+      <SupplierSectionHeading title="پروفایل تأمین‌کننده" description="توضیحات و لوگوی کسب‌وکار را مدیریت کنید. در صورت وجود چند انبار، مبدأ پیش‌فرض را مشخص کنید." />
       <SupplierResourceState loading={profile.loading} error={profile.error} retry={profile.reload} />
-      {!profile.loading && !profile.error && profile.data && <SupplierProfileForm profile={profile.data}
-        showFallbackCity={!warehouses.loading && !warehouses.error && !warehouses.data?.some(warehouse => warehouse.isActive)} />}
-      <section className={sectionClass} aria-labelledby="supplier-profile-warehouses">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 id="supplier-profile-warehouses" className="flex items-center gap-2 text-base font-extrabold text-brand-deep"><Warehouse size={19} aria-hidden="true" /> انبارهای کسب‌وکار</h3>
-          {onOpenWarehouses && <button type="button" onClick={onOpenWarehouses} className="min-h-11 rounded-xl border border-brand-border px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg">مدیریت انبارها</button>}
+      {!profile.loading && !profile.error && (profile.data ? <SupplierProfileForm profile={profile.data}
+        showFallbackCity={!warehouses.loading && !warehouses.error && !warehouses.data?.some(warehouse => warehouse.isActive)} /> :
+        <SupplierEmptyState title="اطلاعات کسب‌وکار در دسترس نیست." description="برای ویرایش پروفایل، اطلاعات را دوباره دریافت کنید."
+          action={<PanelAction onClick={profile.reload}>دریافت اطلاعات</PanelAction>} />)}
+      <section className="supply-form supply-rule" aria-labelledby="supplier-profile-warehouses">
+        <div className="supply-between">
+          <h3 id="supplier-profile-warehouses">انبارهای کسب‌وکار</h3>
+          {!warehouses.loading && !warehouses.error && !!warehouses.data?.length && management}
         </div>
         <SupplierResourceState loading={warehouses.loading} error={warehouses.error} retry={warehouses.reload} />
         {!warehouses.loading && !warehouses.error && (warehouses.data?.length ? (
-          <ul className="grid gap-2 sm:grid-cols-2">{warehouses.data.map(warehouse => (
-            <li key={warehouse.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3">
-              <div className="min-w-0"><p className="break-words text-sm font-bold">{warehouse.name}</p>
-                <p className="mt-1 text-xs text-slate-600">{[warehouse.cityName, warehouse.provinceName !== warehouse.cityName && warehouse.provinceName].filter(Boolean).join('، ')}</p></div>
-              {warehouse.isDefault ? <span className="rounded-lg bg-brand-soft px-2 py-1 text-xs font-bold text-brand-deep">پیش‌فرض</span>
-                : warehouse.isActive ? <button type="button" disabled={!!selecting} onClick={() => void selectDefault(warehouse.id)} aria-label={'انتخاب ' + warehouse.name + ' به‌عنوان انبار پیش‌فرض'}
-                  className="min-h-11 rounded-xl border border-brand-border px-3 text-xs font-bold text-brand-deep hover:bg-brand-bg disabled:opacity-50">{selecting === warehouse.id ? 'در حال ذخیره…' : 'انتخاب به‌عنوان پیش‌فرض'}</button>
-                : <span className="text-xs text-slate-600">غیرفعال</span>}
+          <ul className="supply-rows">{warehouses.data.map(warehouse => (
+            <li key={warehouse.id} className="supply-between">
+              <div>
+                <strong>{warehouse.name}</strong>
+                <p className="merchant-meta">{[warehouse.cityName, warehouse.provinceName !== warehouse.cityName && warehouse.provinceName].filter(Boolean).join('، ')}</p>
+              </div>
+              {warehouse.isDefault ? <span className="supply-tag">پیش‌فرض</span> : warehouse.isActive ?
+                <PanelAction secondary disabled={!!selecting} pending={selecting === warehouse.id} title={selecting ? 'در حال تغییر انبار پیش‌فرض…' : undefined}
+                  onClick={() => void selectDefault(warehouse.id)} aria-label={'انتخاب ' + warehouse.name + ' به‌عنوان انبار پیش‌فرض'}>
+                  انتخاب به‌عنوان پیش‌فرض
+                </PanelAction> : <span className="supply-tag">غیرفعال</span>}
             </li>
           ))}</ul>
-        ) : <p className="text-sm text-slate-600">هنوز انباری ثبت نشده است.</p>)}
+        ) : <SupplierEmptyState title="هنوز انباری ثبت نشده است." description="با ثبت انبار، مبدأ کالاها را مشخص کنید."
+          action={management || <PanelAction secondary onClick={warehouses.reload}>بررسی دوبارهٔ انبارها</PanelAction>} />)}
       </section>
     </div>
   );
 };
 
-const fieldClass = 'mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-brand';
-const sectionClass = 'min-w-0 space-y-4 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5';
-
 function SupplierProfileForm({ profile, showFallbackCity }: { profile: SupplierProfileFull; showFallbackCity: boolean }) {
-  const { toPersianDigits } = useStore();
+  const [logoError, setLogoError] = useState('');
   const { success, error } = useToast();
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -90,6 +94,7 @@ function SupplierProfileForm({ profile, showFallbackCity }: { profile: SupplierP
       error('حجم لوگو نباید بیشتر از ۲ مگابایت باشد.');
       return;
     }
+    setLogoError('');
     setUploading(true);
     try {
       const uploaded = await supplierApi.uploadLogoImage(file);
@@ -99,7 +104,7 @@ function SupplierProfileForm({ profile, showFallbackCity }: { profile: SupplierP
       setLogoBroken(false);
       success('لوگو ذخیره شد.');
     } catch (cause: unknown) {
-      error(cause instanceof Error ? cause.message : 'آپلود لوگو انجام نشد.');
+      setLogoError(cause instanceof Error ? cause.message : 'بارگذاری لوگو انجام نشد.');
     } finally {
       setUploading(false);
     }
@@ -107,13 +112,14 @@ function SupplierProfileForm({ profile, showFallbackCity }: { profile: SupplierP
 
   const deleteLogo = async () => {
     if (busy) return;
+    setLogoError('');
     setDeleting(true);
     try {
       await supplierApi.updateSupplierProfile({ logo_url: '' });
       setLogo('');
       success('لوگو حذف شد.');
     } catch (cause: unknown) {
-      error(cause instanceof Error ? cause.message : 'حذف لوگو انجام نشد.');
+      setLogoError(cause instanceof Error ? cause.message : 'حذف لوگو انجام نشد.');
     } finally {
       setDeleting(false);
     }
@@ -152,56 +158,57 @@ function SupplierProfileForm({ profile, showFallbackCity }: { profile: SupplierP
     }
   };
 
+  const pendingText = uploading ? 'در حال بارگذاری لوگو…' : deleting ? 'در حال حذف لوگو…' : saving ? 'در حال ذخیرهٔ پروفایل…' : undefined;
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-      <form aria-labelledby="supplier-profile-business" onSubmit={event => { event.preventDefault(); void save(); }} className={sectionClass}>
-        <h3 id="supplier-profile-business" className="text-base font-extrabold text-[#261b41]">اطلاعات کسب‌وکار</h3>
-        <div className="rounded-xl bg-slate-50 p-3">
-          <p className="text-xs font-bold text-slate-600">نام ثبت‌شده</p>
-          <p className="mt-1 break-words text-sm text-slate-700">{profile.name || profile.company_name || '—'}</p>
+    <div className="merchant-stack">
+      <form aria-labelledby="supplier-profile-business" onSubmit={event => { event.preventDefault(); void save(); }} className="supply-form">
+        <h3 id="supplier-profile-business">اطلاعات کسب‌وکار</h3>
+        <div className="supply-between">
+          <p className="merchant-meta">نام ثبت‌شده</p>
+          <strong>{profile.name || profile.company_name || '—'}</strong>
         </div>
-        <div>
-          <label htmlFor="supplier-profile-description" className="block text-sm font-bold">توضیحات تأمین‌کننده</label>
-          <textarea id="supplier-profile-description" aria-describedby="supplier-profile-description-count" disabled={saving} value={description} onChange={(event) => setDescription(event.target.value)} rows={4} maxLength={2000} placeholder="توضیح کوتاه درباره کسب‌وکارت" className={fieldClass} />
-          <p id="supplier-profile-description-count" className="mt-1 text-xs text-slate-600">{toPersianDigits(description.length)} از ۲۰۰۰ نویسه</p>
-        </div>
+        <label className="supply-field" htmlFor="supplier-profile-description">توضیحات تأمین‌کننده
+          <textarea id="supplier-profile-description" aria-describedby="supplier-profile-description-count" disabled={saving} title={pendingText}
+            value={description} onChange={event => setDescription(event.target.value)} rows={4} maxLength={2000} placeholder="توضیح کوتاهی دربارهٔ کسب‌وکار" />
+        </label>
+        <p id="supplier-profile-description-count" className="merchant-meta">{fa(description.length)} از {fa(2000)} نویسه</p>
         {showFallbackCity && <div>
-          <label htmlFor="supplier-profile-city" className="block text-sm font-bold">شهر مبدأ در نبود انبار فعال</label>
-          <input ref={cityRef} id="supplier-profile-city" aria-required={!!savedCity} aria-invalid={!!cityError} aria-describedby={cityError ? 'supplier-profile-city-error supplier-profile-city-help' : 'supplier-profile-city-help'} disabled={saving} type="text" value={city} onChange={(event) => { setCity(event.target.value); setCityError(''); }} maxLength={50} placeholder="مثلاً تهران" className={fieldClass} />
-          {cityError && <p id="supplier-profile-city-error" role="alert" className="mt-1 text-sm text-rose-700">{cityError}</p>}
-          <p id="supplier-profile-city-help" className="mt-1 text-xs leading-6 text-slate-600">این شهر، مبدأ پیش‌فرض کالاهایی است که انبار مشخص ندارند.</p>
-          {!cityConfirmed && savedCity && city.trim() === savedCity && <p className="mt-1 text-xs leading-6 text-amber-800">این شهر در انتظار تأیید است.</p>}
+          <div className="merchant-line">
+            <label htmlFor="supplier-profile-city">شهر مبدأ در نبود انبار فعال</label>
+            <HelpExplainer title="شهر مبدأ" text="این شهر، مبدأ پیش‌فرض کالاهایی است که انبار مشخص ندارند." />
+          </div>
+          <input ref={cityRef} id="supplier-profile-city" aria-required={!!savedCity} aria-invalid={!!cityError}
+            aria-describedby={cityError ? 'supplier-profile-city-error' : undefined} disabled={saving} title={pendingText}
+            type="text" value={city} onChange={event => { setCity(event.target.value); setCityError(''); }} maxLength={50} className="supply-input" />
+          {cityError && <p id="supplier-profile-city-error" role="alert">{cityError}</p>}
+          {!cityConfirmed && savedCity && city.trim() === savedCity && <p className="merchant-meta">این شهر در انتظار تأیید است.</p>}
         </div>}
-        {saveError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
-        <button type="submit" disabled={busy} className="min-h-11 w-full rounded-xl bg-brand-deep px-4 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-60 sm:w-auto">
-          {saving ? 'در حال ذخیره…' : 'ذخیره پروفایل'}
-        </button>
-      </form>
-      <section aria-labelledby="supplier-profile-logo-heading" className={sectionClass}>
-        <h3 id="supplier-profile-logo-heading" className="text-base font-extrabold text-[#261b41]">لوگوی تأمین‌کننده</h3>
-        <div className="flex flex-wrap items-start gap-3">
-          <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
-            {logo && !logoBroken ? (
-              <img src={logo} alt="لوگوی تأمین‌کننده" className="size-full object-contain" onError={() => setLogoBroken(true)} />
-            ) : (
-              <ImageIcon aria-hidden="true" className="size-6 text-slate-500" strokeWidth={1.5} />
-            )}
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            <button type="button" disabled={busy} aria-describedby="supplier-profile-logo-help" onClick={() => fileRef.current?.click()} className="flex min-h-11 items-center gap-1.5 rounded-xl border border-[#dfd8ef] px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60">
-              <Upload aria-hidden="true" className="size-4" strokeWidth={1.5} />
-              {uploading ? 'در حال بارگذاری…' : logo ? 'تعویض لوگو' : 'بارگذاری لوگو'}
-            </button>
-            {logo && (
-              <button type="button" disabled={busy} onClick={() => void deleteLogo()} className="flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-bold text-rose-700 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-700 disabled:opacity-60">
-                <Trash2 aria-hidden="true" className="size-4" strokeWidth={1.5} />
-                {deleting ? 'در حال حذف…' : 'حذف لوگو'}
-              </button>
-            )}
-            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={event => void onFile(event.target.files)} />
-          </div>
+        {saveError && <p role="alert">{saveError}</p>}
+        <div className="merchant-line">
+          <PanelAction type="submit" pending={saving} disabled={busy} title={pendingText}>{saveError ? 'تلاش دوباره' : 'ذخیره پروفایل'}</PanelAction>
         </div>
-        <p id="supplier-profile-logo-help" className="text-xs leading-6 text-slate-600">لوگو پس از بارگذاری ذخیره می‌شود. قالب‌های <bdi dir="ltr">JPG، PNG، WEBP</bdi> تا ۲ مگابایت پذیرفته می‌شوند.</p>
+      </form>
+      <section aria-labelledby="supplier-profile-logo-heading" className="supply-form supply-rule">
+        <div className="merchant-line">
+          <h3 id="supplier-profile-logo-heading">لوگوی تأمین‌کننده</h3>
+          <HelpExplainer title="لوگوی تأمین‌کننده" text="لوگو پس از بارگذاری ذخیره می‌شود. فایل JPG، PNG یا WEBP تا ۲ مگابایت انتخاب کنید." />
+        </div>
+        <div className="merchant-line">
+          {logo && !logoBroken ? <div className="supply-photo supply-logo">
+            <img src={logo} alt="لوگوی تأمین‌کننده" onError={() => setLogoBroken(true)} />
+          </div> : logo && logoBroken ? <>
+            <span role="alert">لوگو نمایش داده نشد.</span>
+            <PanelAction secondary onClick={() => setLogoBroken(false)}>تلاش دوباره</PanelAction>
+          </> : <p className="merchant-meta">لوگو ندارید. یک تصویر برای معرفی کسب‌وکار انتخاب کنید.</p>}
+          <PanelAction secondary pending={uploading} disabled={busy} title={pendingText} onClick={() => fileRef.current?.click()}>
+            <Upload aria-hidden size={16} />{logo ? 'تعویض لوگو' : 'بارگذاری لوگو'}
+          </PanelAction>
+          {logo && <PanelAction secondary pending={deleting} disabled={busy} title={pendingText} onClick={() => void deleteLogo()}>
+            <Trash2 aria-hidden size={16} />حذف لوگو
+          </PanelAction>}
+          <input hidden ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={event => void onFile(event.target.files)} />
+        </div>
+        {logoError && <p role="alert">{logoError}</p>}
       </section>
     </div>
   );

@@ -51,19 +51,23 @@ export function PanelAction({ children, pending, reason, secondary, arrow, class
   </>;
 }
 
-export function PanelIssue({ children, retry, label = 'تلاش دوباره' }: {
-  children: ReactNode; retry: () => void; label?: string;
+export function PanelIssue({ children, retry, label = 'تلاش دوباره', primary = false }: {
+  children: ReactNode; retry: () => void; label?: string; primary?: boolean;
 }) {
+  const action = <><RotateCcw size={16} aria-hidden="true" />{label}</>;
   return <div role="alert" className="merchant-issue">
     <AlertCircle aria-hidden="true" size={20} />
     <span>{children}</span>
-    <button type="button" onClick={retry}><RotateCcw size={16} aria-hidden="true" />{label}</button>
+    {primary ? <PanelAction onClick={retry}>{action}</PanelAction>
+      : <button type="button" onClick={retry}>{action}</button>}
   </div>;
 }
 
-export function PanelLoading({ label, rows = 3, media = false }: { label: string; rows?: number; media?: boolean }) {
+export function PanelLoading({ label, rows = 3, media = false, showLabel = false }: {
+  label: string; rows?: number; media?: boolean; showLabel?: boolean;
+}) {
   return <div className="merchant-loading" role="status" aria-busy="true">
-    <span className="sr-only">{label}</span>
+    <span className={showLabel ? undefined : "sr-only"}>{label}</span>
     {Array.from({ length: rows }, (_, index) => <div aria-hidden="true" key={index}>
       {media && <span className="merchant-placeholder merchant-loading-media" />}
       <span className="merchant-placeholder" /><span className="merchant-placeholder" />

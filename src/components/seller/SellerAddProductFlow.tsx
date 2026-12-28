@@ -608,6 +608,8 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
 
   const savedCount = currentStore?.activeProductIds?.length ?? draftIds.length;
   const ready = visibleSaved.length + missingSavedIds.length;
+  // A new search can hide selected rows without clearing the draft.
+  const showSaveBar = candidates.length > 0 || ready > 0 || hasChanges || saving || !!saveError || outsideRange;
   const missingPrices = candidates.filter(item => !item.pricing).length;
   const canShare = savedCount > 0 && !!storefrontHref;
   const blocked = outsideRange ? 'درصد سود را اصلاح کن.' : !hasChanges ? 'یک کالا انتخاب کن یا سودش را تغییر بده.' : undefined;
@@ -665,7 +667,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
                   <Package size={24} aria-hidden="true" />
                   <h4>{query ? 'کالایی با این جست‌وجو پیدا نشد.' : 'فعلاً کالای آمادهٔ فروشی برای افزودن نیست.'}</h4>
                   <p>{query ? 'نام کوتاه‌تری بنویس یا همهٔ کالاها را ببین.' : 'کالای موجودی که قبلاً انتخاب نکرده‌ای اینجا می‌آید.'}</p>
-                  <PanelAction secondary onClick={() => query ? setQuery('') : void loadPage(query)}>
+                  <PanelAction secondary={showSaveBar} onClick={() => query ? setQuery('') : void loadPage(query)}>
                     {query ? 'پاک کردن جست‌وجو' : 'بررسی دوباره'}
                   </PanelAction>
                 </div>
@@ -681,7 +683,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
                     pricing: candidate.pricing, saved: false,
                   }))}
                 </ul>}
-          {loadError && <PanelIssue retry={() => void loadPage(query, candidates.length ? cursor ?? undefined : undefined)}>{loadError}</PanelIssue>}
+          {loadError && <PanelIssue primary={!showSaveBar} retry={() => void loadPage(query, candidates.length ? cursor ?? undefined : undefined)}>{loadError}</PanelIssue>}
           {hasMore && cursor && !loadError && <PanelAction secondary pending={loading} onClick={() => void loadPage(query, cursor)}>
             دیدن کالاهای بیشتر
           </PanelAction>}
@@ -697,7 +699,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
             }))}
           </ul>
         </section>}
-        <div className="merchant-savebar">
+        {showSaveBar && <div className="merchant-savebar">
           {saveError && <p role="alert" className="merchant-meta">{saveError}</p>}
           {outsideRange && <button className="merchant-link" type="button" onClick={() => setMarginText(undefined)}>
             بازگشت به درصد قبلی
@@ -711,7 +713,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
               : marginChangeCount > 0 ? 'ذخیرهٔ سودها'
               : 'تغییری نداده‌ای'}
           </PanelAction>
-        </div>
+        </div>}
       </>}
       {saved && <section className="merchant-stack merchant-sheet" aria-label="تمام شد">
         <div>

@@ -2,8 +2,10 @@ import React, { useCallback, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Image as ImageIcon, Plus, Star, Trash2 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { supplierApi } from '../../services/supplierApi';
-import { SupplierDialog, SupplierDialogHeading } from './SupplierDialog';
-import { SupplierResourceState } from './SupplierResourceState';
+import { SupplierDialog } from './SupplierDialog';
+import { SupplyDialogTitle, SupplierResourceState } from './SupplierPanel';
+import { PanelAction, fa } from '../common/MerchantUI';
+import { FallbackImage } from '../common/FallbackImage';
 import { useSupplierResource } from './useSupplierResource';
 
 const MAX_IMAGES = 8;
@@ -84,62 +86,62 @@ export const SupplierGalleryModal: React.FC<{
       'تصویر حذف شد.', 'درخواست حذف تصویر برای بازبینی ارسال شد.', 'تصویر حذف نشد.');
   };
 
+  const busyReason = busy ? 'در حال ذخیرهٔ تغییر گالری…' : undefined;
   return (
     <SupplierDialog titleId="supplier-gallery-title" wide onDismiss={busy ? undefined : onClose}>
-      <SupplierDialogHeading id="supplier-gallery-title" title="گالری تصاویر" detail={productTitle} onClose={onClose} busy={busy} />
+      <SupplyDialogTitle id="supplier-gallery-title" help="تصویر اول در فهرست کالاها نمایش داده می‌شود. از فلش‌ها برای جابه‌جایی تصاویر استفاده کن. فرمت‌های JPG، PNG و WEBP تا ۵ مگابایت پذیرفته می‌شوند." title="گالری تصاویر" detail={productTitle} onClose={onClose} busy={busy} />
       <div className="space-y-4">
         <SupplierResourceState loading={gallery.loading && !gallery.data} error={gallery.error} retry={gallery.reload} />
-        {busy && <p role="status" className="rounded-xl bg-brand-bg p-3 text-sm text-brand-deep">در حال ذخیرهٔ تغییر گالری…</p>}
-        {notice && <p role={notice.error ? 'alert' : 'status'} className={`rounded-xl p-3 text-sm ${notice.error ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'}`}>{notice.text}</p>}
+        {busy && <p role="status" className="rounded-lg bg-brand-bg p-3 text-sm text-brand-deep">در حال ذخیرهٔ تغییر گالری…</p>}
+        {notice && <p role={notice.error ? 'alert' : 'status'} className={`rounded-lg p-3 text-sm ${notice.error ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'}`}>{notice.text}</p>}
         {!gallery.error && gallery.data && (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-slate-700">{toPersianDigits(images.length)} از {toPersianDigits(MAX_IMAGES)} تصویر</p>
-              {images.length < MAX_IMAGES && (
-                <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
-                  <Plus aria-hidden="true" className="size-4" /> افزودن تصویر
-                </button>
-              )}
+            <div className="supply-between">
+              <p className="merchant-meta">{fa(images.length)} از {fa(MAX_IMAGES)} تصویر</p>
+              {images.length < MAX_IMAGES && <PanelAction pending={busy} secondary={!!confirmImageId} onClick={() => fileRef.current?.click()}>
+                <Plus aria-hidden size={16} />افزودن تصویر
+              </PanelAction>}
             </div>
-            {images.length === 0 ? (
-              <p role="status" className="rounded-xl bg-brand-bg p-4 text-sm text-slate-700">هنوز تصویری ثبت نشده است.</p>
-            ) : (
-              <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="تصاویر گالری">
-                {images.map((image, index) => {
-                  const number = toPersianDigits(index + 1);
-                  return (
-                    <li key={image.id} className="min-w-0 overflow-hidden rounded-2xl border border-[#e6e2f0] bg-[#f8f6fc]">
-                      <div className="product-media-surface relative aspect-square">
-                        {image.imageUrl
-                          ? <img src={image.imageUrl} alt={`تصویر ${number} از ${productTitle}`} className="size-full object-cover" loading="lazy" />
-                          : <ImageIcon aria-hidden="true" className="absolute inset-0 m-auto size-6 text-slate-400" />}
-                        {index === 0 && <span className="absolute start-2 top-2 rounded-lg bg-white px-2 py-1 text-xs font-bold text-brand-deep shadow-sm">تصویر شاخص</span>}
-                      </div>
-                      <div role="group" aria-label={`عملیات تصویر ${number}`} className={`grid gap-1.5 p-2 ${images.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                        {images.length > 1 && <>
-                          <button type="button" disabled={busy || index === 0} onClick={() => moveImage(index, -1)} aria-label={`انتقال تصویر ${number} به قبل`} title="انتقال به قبل" className={imageAction}><ChevronRight aria-hidden="true" className="size-4" /></button>
-                          <button type="button" disabled={busy || index === images.length - 1} onClick={() => moveImage(index, 1)} aria-label={`انتقال تصویر ${number} به بعد`} title="انتقال به بعد" className={imageAction}><ChevronLeft aria-hidden="true" className="size-4" /></button>
-                        </>}
-                        {index > 0 && <button type="button" disabled={busy} onClick={() => selectCover(image.id)} aria-label={`انتخاب تصویر ${number} به‌عنوان شاخص`} title="انتخاب به‌عنوان شاخص" className={imageAction}><Star aria-hidden="true" className="size-4" /></button>}
-                        <button type="button" disabled={busy} onClick={() => setConfirmImageId(image.id)} aria-label={`حذف تصویر ${number}`} title="حذف تصویر" className={`flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-rose-50 text-xs font-bold text-rose-700 hover:bg-rose-100 focus-visible:ring-2 focus-visible:ring-rose-700 disabled:opacity-40 ${index === 0 && images.length > 1 ? 'col-span-2' : ''}`}><Trash2 aria-hidden="true" className="size-4" />{index === 0 && 'حذف تصویر'}</button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            <p className="text-xs leading-6 text-slate-600">تصویر اول در فهرست کالاها نمایش داده می‌شود. {images.length > 1 && 'برای تغییر ترتیب از فلش‌ها استفاده کن. '}فرمت‌های JPG، PNG و WEBP تا ۵ مگابایت پذیرفته می‌شوند.</p>
+            {images.length === 0 ? <div>
+              <p role="status">هنوز تصویری ثبت نشده است.</p>
+              <p className="merchant-meta">اولین تصویری که اضافه کنی، تصویر شاخص می‌شود.</p>
+            </div> : <ul className="supply-rows" aria-label="تصاویر گالری">
+              {images.map((image, index) => {
+                const number = toPersianDigits(index + 1);
+                return <li key={image.id} className="supply-gallery-row">
+                  <div className="supply-photo">
+                    <FallbackImage srcs={[image.imageUrl]} alt={`تصویر ${number} از ${productTitle}`} loading="lazy"
+                      fallback={<ImageIcon size={20} aria-label="تصویر در دسترس نیست" />} />
+                  </div>
+                  <div className="supply-form">
+                    <strong>{index === 0 ? 'تصویر شاخص' : 'تصویر ' + number}</strong>
+                    <div className="merchant-line" role="group" aria-label={`عملیات تصویر ${number}`}>
+                      {images.length > 1 && <>
+                        <button type="button" disabled={busy || index === 0} onClick={() => moveImage(index, -1)} aria-label={`انتقال تصویر ${number} به قبل`}
+                          title={busyReason || (index === 0 ? 'اولین تصویر است.' : 'انتقال به قبل')} className={imageAction}><ChevronRight size={20} aria-hidden /></button>
+                        <button type="button" disabled={busy || index === images.length - 1} onClick={() => moveImage(index, 1)} aria-label={`انتقال تصویر ${number} به بعد`}
+                          title={busyReason || (index === images.length - 1 ? 'آخرین تصویر است.' : 'انتقال به بعد')} className={imageAction}><ChevronLeft size={20} aria-hidden /></button>
+                      </>}
+                      {index > 0 && <button type="button" disabled={busy} onClick={() => selectCover(image.id)} aria-label={`انتخاب تصویر ${number} به‌عنوان شاخص`}
+                        title={busyReason || 'انتخاب به‌عنوان شاخص'} className={imageAction}><Star size={20} aria-hidden /></button>}
+                      <button type="button" disabled={busy} onClick={() => setConfirmImageId(image.id)} aria-label={`حذف تصویر ${number}`}
+                        title={busyReason || 'حذف تصویر'} className={imageAction}><Trash2 size={20} aria-hidden /></button>
+                    </div>
+                  </div>
+                </li>;
+              })}
+            </ul>}
           </>
         )}
         <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={event => handleFiles(event.target.files)} />
       </div>
       {confirmImageId && (
         <SupplierDialog titleId="supplier-delete-image-title" onDismiss={() => setConfirmImageId(null)}>
-          <h3 id="supplier-delete-image-title" className="text-base font-extrabold">تصویر حذف شود؟</h3>
+          <h3 id="supplier-delete-image-title" className="text-base font-bold">تصویر حذف شود؟</h3>
           <p className="mt-2 text-sm leading-7 text-slate-700">این تصویر از گالری «{productTitle}» برداشته می‌شود.</p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" onClick={() => setConfirmImageId(null)} className="min-h-11 rounded-xl border border-slate-300 px-4 text-sm font-bold focus-visible:ring-2 focus-visible:ring-brand">انصراف</button>
-            <button type="button" onClick={() => removeImage(confirmImageId)} className="min-h-11 rounded-xl bg-rose-700 px-4 text-sm font-bold text-white hover:bg-rose-800 focus-visible:ring-2 focus-visible:ring-rose-700">تأیید حذف تصویر</button>
+            <button type="button" onClick={() => setConfirmImageId(null)} className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm font-bold focus-visible:ring-2 focus-visible:ring-brand">انصراف</button>
+            <PanelAction onClick={() => removeImage(confirmImageId)}>تأیید حذف تصویر</PanelAction>
           </div>
         </SupplierDialog>
       )}

@@ -1,11 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { BarChart3, Boxes, Check, ChevronDown, ChevronLeft, CircleAlert, Clock, PackagePlus, ShoppingBag, Truck, Wallet } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, ChevronLeft } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { supplierApi, isSupplierProductActive, proposalStatusCounts } from '../../services/supplierApi';
 import { getSupplierWorkCounts } from '../../services/panelWorkApi';
-import { PanelWorkQueue } from '../common/PanelWorkQueue';
+import { Metric, PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle, fa } from '../common/MerchantUI';
 import { useSupplierResource } from './useSupplierResource';
-import { SupplierResourceState } from './SupplierResourceState';
 import { hasProposalDraft } from './supplierProposalDraft';
 
 type Destination = 'ready' | 'overdue' | 'open' | 'awaiting-response' | 'prepare' | 'propose' | 'proposals'
@@ -16,10 +15,10 @@ type OverviewNavigation = {
 };
 type Products = ReturnType<typeof useSupplierResource<Awaited<ReturnType<typeof supplierApi.getProducts>>>>;
 type Proposals = ReturnType<typeof useSupplierResource<Awaited<ReturnType<typeof supplierApi.getProposals>>>>;
-const summaryClass = 'flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg font-bold text-slate-800 focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden';
-const linkClass = 'inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand';
+type Step = { title: string; tab: string; destination?: Destination; action: string; done: boolean };
+const noShipments = async (): Promise<Awaited<ReturnType<typeof supplierApi.getShipments>>> => [];
 
-function OverviewLink({ tab, destination, children, className = linkClass, onNavigateTab, sectionHref }: OverviewNavigation & {
+function OverviewLink({ tab, destination, children, className = 'merchant-link', onNavigateTab, sectionHref }: OverviewNavigation & {
   tab: string;
   destination?: Destination;
   children: ReactNode;
@@ -34,236 +33,218 @@ function OverviewLink({ tab, destination, children, className = linkClass, onNav
   );
 }
 
-function GettingStarted({ products, proposals, ...navigation }: OverviewNavigation & { products: Products; proposals: Proposals }) {
-  const { toPersianDigits, supplierSession } = useStore();
+function Setup({ products, proposals, compact, ...navigation }: OverviewNavigation & {
+  products: Products; proposals: Proposals; compact: boolean;
+}) {
+  const { supplierSession } = useStore();
   const draft = hasProposalDraft(supplierSession?.supplierId, supplierSession?.token);
   const methods = useSupplierResource(supplierApi.getShippingMethods);
-  const warehouseEnabled = methods.data?.some(method => method.method === 'warehouse' && method.status === 'enabled') ?? false;
-  const hasActiveProduct = products.data?.some(isSupplierProductActive) ?? false;
-  const needsShipmentCheck = warehouseEnabled && hasActiveProduct;
-  const shipments = useSupplierResource(needsShipmentCheck ? supplierApi.getShipments : noShipments);
-  const resources = needsShipmentCheck ? [products, proposals, methods, shipments] : [products, proposals, methods];
-  const loading = resources.some(resource => resource.loading);
-  const error = resources.find(resource => resource.error)?.error ?? '';
-  if (loading || error) {
-    return <SupplierResourceState loading={loading} error={error} retry={() => {
-      resources.filter(resource => resource.error).forEach(resource => { void resource.reload(); });
-    }} />;
-  }
-
-  const hasProposal = (proposals.data?.length ?? 0) > 0;
-  const rejected = proposals.data?.find(proposal => proposal.status === 'rejected');
-  const awaitingProposal = proposals.data?.some(proposal => proposal.status === 'pending');
-  const approved = proposals.data?.some(proposal => proposal.status === 'approved');
-  const shippingReady = methods.data?.some(method => method.status === 'enabled') ?? false;
-  const awaitingShipping = !shippingReady && methods.data?.some(method => method.status === 'requested');
-  const hasSentShipment = shipments.data?.some(shipment => !['draft', 'created', 'cancelled'].includes(shipment.status)) ?? false;
-  const steps: { title: string; detail: string; tab: string; destination?: Destination; action: string }[] = [];
-  if (draft) {
-    steps.push({ title: 'پیشنهاد نیمه‌کاره‌ات را کامل کن', detail: 'پیش‌نویس روی همین دستگاه ذخیره شده است. از همان مرحله ادامه بده.',
-      tab: 'products', destination: 'propose', action: 'ادامهٔ پیش‌نویس' });
-  }
-  if (!hasActiveProduct) {
-    if (rejected) {
-      steps.push({ title: 'پیشنهاد نیازمند اصلاح را پیگیری کن',
-        detail: rejected.rejection_reason?.trim() || 'بازخورد مدیر را بخوان، اطلاعات را ویرایش کن و دوباره برای بررسی بفرست.',
-        tab: 'products', destination: 'needs-correction', action: 'دیدن بازخورد' });
-    } else if (hasProposal) {
-      steps.push({ title: awaitingProposal ? 'در انتظار بررسی کالا' : 'نتیجهٔ بررسی کالا را ببین',
-        detail: 'در فهرست پیشنهادها می‌توانی نتیجه و کار بعدی را ببینی.', tab: 'products',
-        destination: awaitingProposal ? 'pending-review' : approved ? 'approved' : 'proposals', action: 'پیگیری پیشنهاد کالا' });
-    } else if (!draft) {
-      steps.push({ title: 'اولین کالایت را پیشنهاد بده', detail: 'عکس، مدل، قیمت عمده و ابعاد را آماده کن. برای ثبت موجودی اولیه، یک انبار مبدأ فعال لازم است.',
-        tab: 'products', destination: 'propose', action: 'پیشنهاد کالا' });
-    }
-  }
-  if (!shippingReady) {
-    steps.push({ title: awaitingShipping ? 'در انتظار تأیید روش ارسال' : 'روش ارسال را فعال کن',
-      detail: awaitingShipping ? 'وضعیت درخواستت را می‌توانی در روش‌های ارسال ببینی.' : 'ارسال مستقیم یا تحویل به انبار مرکزی را انتخاب کن.',
-      tab: 'shipping-methods', action: awaitingShipping ? 'دیدن وضعیت درخواست' : 'انتخاب روش ارسال' });
-  }
-  if (hasActiveProduct && warehouseEnabled && !hasSentShipment) {
-    steps.push({ title: 'اولین بار را به انبار بفرست', detail: 'اقلام محموله را انتخاب کن و برای کارتن برچسب بگیر.',
-      tab: 'inbound', destination: 'prepare', action: 'آماده‌سازی محموله' });
-  }
-  const activeProducts = (products.data ?? []).filter(isSupplierProductActive);
-  if (activeProducts.some(product => product.fulfillmentMethod === 'supplier_direct' && !product.originSupplierWarehouseId)) {
-    steps.push({ title: 'انبار مبدأ ارسال مستقیم را مشخص کن', detail: 'یک انبار فعال ثبت کن و در فهرست کالاها آن را به محصولات ارسال مستقیم وصل کن.',
-      tab: 'my-warehouses', action: 'مدیریت انبارها' });
-  } else if (activeProducts.length > 0 && activeProducts.every(product => product.offerReady === false)) {
-    steps.push({ title: 'کالای تأییدشده را برای عرضه آماده کن', detail: 'موجودی قابل فروش و قیمت مدل‌ها را در کالاهای تأییدشده بررسی کن.',
-      tab: 'products', action: 'بررسی کالاها' });
-  }
-  const [next, ...remaining] = steps;
-  if (!next) {
-    return <p className="business-overview-complete"><Check aria-hidden="true" className="size-4 shrink-0" /> راه‌اندازی حساب کامل است</p>;
-  }
-  return (
-    <section aria-labelledby="supplier-next-title" className="business-overview-next">
-      <p className="business-overview-kicker">قدم بعدی راه‌اندازی</p>
-      <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h2 id="supplier-next-title">{next.title}</h2>
-          <p className="business-overview-next-copy break-words">{next.detail}</p>
-        </div>
-        <OverviewLink {...navigation} {...next} className="business-overview-next-action">
-          {next.action}<ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
-        </OverviewLink>
-      </div>
-      {remaining.length > 0 && (
-        <details className="group business-overview-next-more">
-          <summary className={summaryClass}><ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" /> {toPersianDigits(remaining.length)} کار دیگر برای راه‌اندازی</summary>
-          <ul className="divide-y divide-brand-border">
-            {remaining.map(step => (
-              <li key={step.title} className="flex flex-wrap items-center justify-between gap-2 py-1">
-                <span className="text-sm">{step.title}</span>
-                <OverviewLink {...navigation} {...step}>{step.action}</OverviewLink>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </section>
-  );
+  const active = (products.data ?? []).filter(isSupplierProductActive);
+  const warehouse = methods.data?.some(row => row.method === 'warehouse' && row.status === 'enabled');
+  const checkShipments = warehouse && active.length > 0;
+  const shipments = useSupplierResource(checkShipments ? supplierApi.getShipments : noShipments);
+  const resources = checkShipments ? [products, proposals, methods, shipments] : [products, proposals, methods];
+  const error = resources.find(item => item.error);
+  if (error) return <PanelIssue retry={() => resources.forEach(item => { if (item.error) void item.reload(); })}>
+    وضعیت راه‌اندازی دریافت نشد.
+  </PanelIssue>;
+  if (resources.some(item => item.loading)) return <PanelLoading label="دریافت وضعیت راه‌اندازی" rows={compact ? 1 : 4} />;
+  const submitted = proposals.data?.length;
+  const needsFix = proposals.data?.some(item => item.status === 'rejected');
+  const pending = proposals.data?.some(item => item.status === 'pending');
+  const approved = proposals.data?.some(item => item.status === 'approved');
+  const shippingReady = methods.data?.some(row => row.status === 'enabled') ?? false;
+  const waiting = !shippingReady && methods.data?.some(row => row.status === 'requested');
+  const sent = shipments.data?.some(row => !['draft', 'created', 'cancelled'].includes(row.status));
+  const missingOrigin = active.some(item => item.fulfillmentMethod === 'supplier_direct' && !item.originSupplierWarehouseId);
+  const needsOffer = active.length > 0 && active.every(item => item.offerReady === false);
+  const hasProduct = active.length > 0;
+  const steps: Step[] = [
+    draft ? { title: 'پیشنهاد نیمه‌کاره‌ات را کامل کن', tab: 'products', destination: 'propose',
+      action: 'ادامهٔ پیش‌نویس', done: false }
+      : hasProduct ? { title: 'تأیید کالا', tab: 'products', action: 'کالاهای من', done: true }
+      : needsFix ? { title: 'اصلاح پیشنهاد کالا', tab: 'products', destination: 'needs-correction',
+        action: 'دیدن بازخورد', done: false }
+      : submitted ? { title: pending ? 'در انتظار بررسی کالا' : 'نتیجهٔ بررسی کالا', tab: 'products',
+        destination: pending ? 'pending-review' : approved ? 'approved' : 'proposals',
+        action: 'پیگیری پیشنهاد کالا', done: false }
+      : { title: 'اولین کالایت را پیشنهاد بده', tab: 'products', destination: 'propose',
+        action: 'پیشنهاد کالا', done: false },
+    { title: waiting ? 'در انتظار تأیید روش ارسال' : 'انتخاب روش ارسال', tab: 'shipping-methods',
+      action: waiting ? 'دیدن وضعیت درخواست' : 'انتخاب روش ارسال', done: shippingReady },
+  ];
+  if (missingOrigin) steps.push({ title: 'انتخاب انبار مبدأ', tab: 'my-warehouses', action: 'مدیریت انبارها', done: false });
+  if (warehouse) steps.push({ title: 'ارسال اولین محموله به انبار', tab: 'inbound',
+    destination: 'prepare', action: 'آماده‌سازی محموله', done: !!sent });
+  if (!warehouse || needsOffer) steps.push({ title: 'بررسی قیمت و موجودی',
+    tab: 'products', action: 'بررسی کالاها', done: hasProduct && !needsOffer && !missingOrigin });
+  const next = steps.find(step => !step.done);
+  if (!next) return <div className={compact ? 'supply-next' : 'merchant-stack'}>
+    <strong className="merchant-line"><Check size={16} />راه‌اندازی حساب کامل است</strong>
+    <OverviewLink {...navigation} tab="products" className={compact ? 'merchant-link' : 'merchant-button merchant-primary'}>
+      <span className="merchant-line">کالاهای من <ChevronLeft size={16} /></span>
+    </OverviewLink>
+  </div>;
+  const action = <OverviewLink {...navigation} tab={next.tab} destination={next.destination}
+    className={compact ? 'merchant-link' : 'merchant-button merchant-primary business-overview-next-action'}>
+    <span className="merchant-line">{next.action}<ArrowLeft size={20} aria-hidden /></span>
+  </OverviewLink>;
+  if (compact) return <div className="supply-next"><strong>{next.title}</strong>{action}</div>;
+  return <>
+    <PanelTitle title="شروع همکاری" status={fa(steps.filter(step => step.done).length) + ' از ' + fa(steps.length) + ' انجام شد'}
+      help="برای پیشنهاد کالا، عکس، مشخصات، قیمت عمده و ابعاد را آماده کن. نتیجه را در پیشنهادهای کالا می‌بینی. برای ثبت موجودی اولیه به انبار مبدأ فعال نیاز داری. با توجه به روش ارسال، انبار مبدأ را مشخص کن یا محموله را به انبار مرکزی بفرست." />
+    <ol className="supply-steps">
+      {steps.map((step, index) => <li key={step.title} aria-current={step === next ? 'step' : undefined}>
+        <span aria-hidden>{step.done ? <Check size={16} /> : fa(index + 1)}</span>
+        {step === next
+          ? <span>{step.title}<span className="merchant-kicker">قدم بعدی</span></span>
+          : <OverviewLink {...navigation} tab={step.tab} destination={step.destination} className="supply-step">
+            {step.title}<span>{step.done ? 'انجام شد' : <ChevronLeft size={16} aria-hidden />}</span>
+          </OverviewLink>}
+      </li>)}
+    </ol>
+    {action}
+  </>;
 }
 
-const noShipments = async (): Promise<Awaited<ReturnType<typeof supplierApi.getShipments>>> => [];
-
-function OfferProgress({ products, proposals, ...navigation }: OverviewNavigation & { products: Products; proposals: Proposals }) {
-  const { toPersianDigits } = useStore();
-  const counts = proposalStatusCounts(proposals.data ?? []);
-  const hasOfferData = products.data?.every(product => typeof product.offerReady === 'boolean');
-  const steps = [
-    { destination: 'pending-review', label: 'در انتظار بررسی', count: proposals.data ? counts.pending : undefined },
-    { destination: 'needs-correction', label: 'نیازمند اصلاح', count: proposals.data ? counts.rejected : undefined },
-    { destination: 'approved', label: 'پیشنهاد تأییدشده', count: proposals.data ? counts.approved : undefined },
-    { destination: 'offer-ready', label: 'کالای قابل عرضه', count: hasOfferData ? products.data?.filter(product => product.offerReady).length : undefined },
-  ] as const;
-  return (
-    <section aria-labelledby="supplier-offer-progress">
-      <h2 id="supplier-offer-progress" className="text-base font-extrabold text-slate-900">وضعیت بررسی و عرضهٔ کالا</h2>
-      <ul className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {steps.map(({ destination, label, count }) => (
-          <li key={destination} className="min-w-0">
-            <OverviewLink {...navigation} tab="products" destination={destination} className={`${linkClass} min-h-18 w-full flex-col items-start justify-between rounded-xl border border-brand-border bg-white py-2 xl:flex-row xl:items-center`}>
-              <span className="min-w-0 break-words">{label}</span>
-              {count !== undefined && <strong className={`min-w-7 rounded-md px-1 text-center tabular-nums ${destination === 'needs-correction' && count > 0 ? 'bg-amber-100 text-amber-900' : 'bg-brand-soft'}`}>{toPersianDigits(count)}</strong>}
-            </OverviewLink>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
+function SupplyBalance({ balance, ...navigation }: OverviewNavigation & {
+  balance: ReturnType<typeof useSupplierResource<Awaited<ReturnType<typeof supplierApi.getSettlementBalance>>>>;
+}) {
+  const amount = balance.data;
+  return <section className="merchant-sheet supply-balance">
+    <PanelTitle title="حساب من" help="موجودی قابل برداشت پس از کسر درخواست‌های در حال بررسی و سایر هزینه‌های حساب نشان داده می‌شود. درآمد قطعی مبلغ پایهٔ سفارش‌های پرداخت‌شده و تحویل‌شده است."
+      action={<OverviewLink {...navigation} tab="settlement">تسویه‌حساب <ChevronLeft size={16} /></OverviewLink>} />
+    {balance.loading ? <PanelLoading label="دریافت موجودی حساب" rows={3} />
+      : balance.error || !Number.isSafeInteger(amount?.available)
+        ? <PanelIssue retry={balance.reload}>موجودی حساب دریافت نشد.</PanelIssue>
+        : <dl>
+          <Metric label="موجودی قابل برداشت" value={amount?.available} prominent />
+          {Number.isSafeInteger(amount?.reserved) && <Metric label="در انتظار بررسی" value={amount?.reserved} />}
+          {Number.isSafeInteger(amount?.earned) && <Metric label="درآمد قطعی" value={amount?.earned} />}
+        </dl>}
+  </section>;
 }
 
-function OverviewNumbers({ products, ...navigation }: OverviewNavigation & { products: Products }) {
-  const { formatPrice, toPersianDigits } = useStore();
+function SalesAndStock({ products, ...navigation }: OverviewNavigation & { products: Products }) {
   const report = useSupplierResource(supplierApi.getSalesReport);
-  const balance = useSupplierResource(supplierApi.getSettlementBalance);
   const activeProducts = (products.data ?? []).filter(isSupplierProductActive);
-  const stock = activeProducts.flatMap(product => {
-    const units = product.stock;
-    return units != null && Number.isFinite(units) ? [{ product, units }] : [];
-  }).sort((a, b) => a.units - b.units).slice(0, 5);
-  const stockScale = stock.at(-1)?.units ?? 0;
-  return (
-    <div className="space-y-4 border-t border-slate-100 pt-3">
-      <SupplierResourceState loading={products.loading || report.loading || balance.loading} error={products.error || report.error || balance.error} retry={() => {
-        if (products.error) void products.reload();
-        if (report.error) void report.reload();
-        if (balance.error) void balance.reload();
-      }} />
-      <div className="business-overview-supplier-data">
-        <dl className="business-overview-metrics grid grid-cols-2 content-start gap-x-3 gap-y-4 text-sm">
-          {[
-            ['کالاهای فعال', products.data ? toPersianDigits(activeProducts.length) : undefined],
-            ['سفارش‌های پرداخت‌شده', report.data ? toPersianDigits(report.data.orders_count) : undefined],
-            ['واحدهای فروخته‌شده', report.data ? toPersianDigits(report.data.items_sold) : undefined],
-            ['فروش پرداخت‌شده (مبلغ پایه)', report.data ? `${formatPrice(report.data.total_revenue)} تومان` : undefined],
-            ['موجودی قابل برداشت', balance.data ? `${formatPrice(balance.data.available)} تومان` : undefined],
-          ].filter(([, value]) => value !== undefined).map(([label, value]) => (
-            <div key={label} className="min-w-0 py-1">
-              <dt className="text-xs leading-5 text-slate-600">{label}</dt>
-              <dd className="break-words font-extrabold tabular-nums text-slate-900">{value}</dd>
-            </div>
-          ))}
-        </dl>
-        {stock.length > 0 && (
-          <section aria-labelledby="supplier-lowest-stock">
-            <h3 id="supplier-lowest-stock" className="font-bold text-slate-800">کالاها با کمترین موجودی ثبت‌شده</h3>
-            {stockScale > 0 && <p className="mt-1 text-xs text-slate-600">مقیاس نمودار تا {toPersianDigits(stockScale)} عدد، بیشترین موجودی در این فهرست</p>}
-            <ul className="mt-2 divide-y divide-slate-200">
-              {stock.map(({ product, units }) => (
-                <li key={product.id} className="business-overview-stock-row py-2 text-sm">
-                  <span className="min-w-0 break-words text-slate-800">{product.title}</span>
-                  <bdi className={`shrink-0 tabular-nums ${units > 0 ? 'text-slate-700' : 'font-bold text-rose-800'}`}>{toPersianDigits(units)} عدد</bdi>
-                  {stockScale > 0 && <span className="business-overview-stock-bar" aria-hidden="true"><span style={{ inlineSize: `${(Math.max(0, units) / stockScale) * 100}%` }} /></span>}
-                </li>
-              ))}
-            </ul>
-            <OverviewLink {...navigation} tab="inventory">دیدن موجودی همهٔ کالاها <ChevronLeft aria-hidden="true" className="size-4" /></OverviewLink>
-          </section>
-        )}
-      </div>
-    </div>
-  );
+  const stock = activeProducts.flatMap(product =>
+    product.stock != null && Number.isFinite(product.stock) ? [{ product, units: product.stock }] : []
+  ).sort((a, b) => a.units - b.units).slice(0, 5);
+  const sales = report.data;
+  return <div className="merchant-stack">
+    {report.loading ? <PanelLoading rows={2} label="دریافت گزارش فروش" />
+      : report.error || !sales || ![sales.orders_count, sales.items_sold, sales.total_revenue].every(Number.isFinite)
+        ? <PanelIssue retry={report.reload}>گزارش فروش دریافت نشد.</PanelIssue>
+        : <dl className="merchant-strip">
+          <div><dt>سفارش‌های پرداخت‌شده</dt><dd>{fa(sales.orders_count)}</dd></div>
+          <div><dt>واحدهای فروخته‌شده</dt><dd>{fa(sales.items_sold)}</dd></div>
+          <div><dt>فروش پایه (تومان)</dt><dd>{fa(sales.total_revenue)}</dd></div>
+        </dl>}
+    {products.loading ? <PanelLoading label="دریافت موجودی کالاها" rows={3} />
+      : products.error ? <PanelIssue retry={products.reload}>موجودی کالاها دریافت نشد.</PanelIssue>
+      : stock.length ? <section>
+        <PanelTitle title="کمترین موجودی" status={fa(activeProducts.length) + ' کالای فعال'}
+          help="تا پنج کالا با کمترین موجودی ثبت‌شده در این فهرست دیده می‌شوند." />
+        <ul>{stock.map(({ product, units }) => <li className="merchant-links border-b py-2 text-sm" key={product.id}>
+          <span className="min-w-0 flex-1">{product.title}</span><strong>{fa(units)} عدد</strong>
+        </li>)}</ul>
+        <OverviewLink {...navigation} tab="inventory">دیدن موجودی همهٔ کالاها <ChevronLeft size={16} /></OverviewLink>
+      </section> : <PanelEmpty title="موجودی ثبت‌شده‌ای نداری" detail="موجودی کالاهای فعال را در انبار بررسی کن."
+        action={<OverviewLink {...navigation} tab="inventory">بررسی موجودی</OverviewLink>} />}
+  </div>;
 }
 
 export function SupplierOverviewTab(navigation: OverviewNavigation) {
+  const { toPersianDigits } = useStore();
+  const offerCount = new Intl.NumberFormat('fa-IR', { numberingSystem: toPersianDigits(0) === '۰' ? 'arabext' : 'latn' });
   const products = useSupplierResource(supplierApi.getProducts);
   const proposals = useSupplierResource(supplierApi.getProposals);
   const counts = useSupplierResource(getSupplierWorkCounts);
+  const balance = useSupplierResource(supplierApi.getSettlementBalance);
   const [showNumbers, setShowNumbers] = useState(false);
-  const workItems = [
-    { icon: Clock, label: 'سفارش‌های دیرکرده', count: counts.data?.overdue, urgent: true, tab: 'orders', destination: 'overdue' },
-    { icon: ShoppingBag, label: 'سفارش‌های باز', count: counts.data?.ready, tab: 'orders', destination: 'ready' },
-    { icon: Truck, label: 'محموله‌های باز', count: counts.data?.openCartons, tab: 'inbound', destination: 'open' },
-    { icon: CircleAlert, label: 'مغایرت‌های نیازمند پاسخ', count: counts.data?.discrepancies, tab: 'discrepancies', destination: 'awaiting-response' },
+  const work = [
+    { label: 'سفارش‌های دیرکرده', count: counts.data?.overdue, tab: 'orders', destination: 'overdue' },
+    { label: 'مغایرت‌های نیازمند پاسخ', count: counts.data?.discrepancies, tab: 'discrepancies', destination: 'awaiting-response' },
+    { label: 'سفارش‌های باز', count: counts.data?.ready, tab: 'orders', destination: 'ready' },
+    { label: 'محموله‌های باز', count: counts.data?.openCartons, tab: 'inbound', destination: 'open' },
   ] as const;
-  const setupFirst = workItems.every(item => item.count === 0);
-  const setup = <GettingStarted key="setup" {...navigation} products={products} proposals={proposals} />;
-  return (
-    <div className="business-overview">
-      <div className="business-overview-lead">
-        {setupFirst && setup}
-        <PanelWorkQueue compactEmpty items={workItems.map(({ tab, destination, ...item }) => ({
-          ...item, href: navigation.sectionHref(tab, destination), open: () => navigation.onNavigateTab(tab, destination),
-        }))} loading={counts.loading} error={counts.error} retry={counts.reload} />
-        {!setupFirst && setup}
-      </div>
-
-      <OfferProgress {...navigation} products={products} proposals={proposals} />
-
-      <section aria-labelledby="supplier-quick-actions" className="business-overview-actions">
-        <h2 id="supplier-quick-actions" className="text-base font-extrabold text-slate-900">کارهای پرکاربرد</h2>
-        <ul className="mt-2 grid gap-1 sm:grid-cols-2 xl:grid-cols-4">
-          {[
-            { tab: 'inbound', title: 'ثبت کالا و ارسال به انبار', icon: PackagePlus },
-            { tab: 'products', title: 'پیگیری پیشنهادها', icon: Clock, destination: 'proposals' as const },
-            { tab: 'inventory', title: 'بررسی موجودی کالاها', icon: Boxes },
-            { tab: 'settlement', title: 'تسویه‌حساب', icon: Wallet },
-          ].map(({ tab, title, icon: Icon, destination }) => (
-            <li key={tab} className="min-w-0">
-              <OverviewLink {...navigation} tab={tab} destination={destination} className={`${linkClass} w-full justify-between`}>
-                <Icon aria-hidden="true" className="size-4 shrink-0" />
-                <span className="min-w-0 flex-1">{title}</span>
-                <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
-              </OverviewLink>
-            </li>
-          ))}
-        </ul>
+  const priority = work.find(row => row.count != null && row.count > 0);
+  const known = !counts.loading && !counts.error && work.every(row => Number.isSafeInteger(row.count));
+  const proposalCounts = proposalStatusCounts(proposals.data ?? []);
+  const hasOffers = products.data?.every(row => typeof row.offerReady === 'boolean');
+  const offerLinks = [
+    ['pending-review', 'در انتظار بررسی', proposalCounts.pending],
+    ['needs-correction', 'نیازمند اصلاح', proposalCounts.rejected],
+    ['approved', 'پیشنهاد تأییدشده', proposalCounts.approved],
+    ['offer-ready', 'کالای قابل عرضه', hasOffers ? products.data?.filter(row => row.offerReady).length : undefined],
+  ] as const;
+  const queue = <ul className="supply-counts">
+    {[...work].sort((a, b) => Number(b === priority) - Number(a === priority)).map(row => <li key={row.label}>
+      <OverviewLink {...navigation} tab={row.tab} destination={row.destination}
+        className={priority === row ? 'merchant-button merchant-primary' : 'supply-queue-link'}>
+        <span>{row.label}</span><bdi>{row.count != null ? fa(row.count) : '—'}</bdi>
+        {priority === row ? <ArrowLeft size={20} aria-hidden /> : <ChevronLeft size={16} aria-hidden />}
+      </OverviewLink>
+    </li>)}
+  </ul>;
+  const unavailable = products.error && proposals.error && counts.error;
+  return <div className="merchant-stack supply-home">
+    <div className="supply-lead">
+      <section aria-label="کارهای امروز" className="merchant-sheet supply-priority">
+        {unavailable ? <>
+          <PanelTitle title="پیشخوان در دسترس نیست" />
+          <p role="alert" className="merchant-meta">وضعیت کالاها و سفارش‌ها دریافت نشد.</p>
+          <PanelAction onClick={() => {
+            void products.reload();
+            void proposals.reload();
+            void counts.reload();
+            if (balance.error) void balance.reload();
+          }}>تلاش دوباره</PanelAction>
+        </> : counts.loading ? <PanelLoading label="دریافت کارهای امروز" rows={4} />
+          : !known ? <PanelIssue retry={counts.reload}>کارهای امروز دریافت نشد.</PanelIssue>
+          : priority && <>
+            <PanelTitle title="کارهای امروز"
+              help="سفارش‌های دیرکرده ممکن است در شمار سفارش‌های باز هم باشند. هر ردیف، همان فهرست را با فیلتر درست باز می‌کند." />
+            {queue}
+          </>}
+        {!unavailable && !counts.loading && <Setup {...navigation} products={products} proposals={proposals} compact={known && !!priority} />}
       </section>
-
-      <details className="business-overview-report panel-surface group px-4 py-1 sm:px-5" onToggle={event => {
-        if (event.currentTarget.open) setShowNumbers(true);
-      }}>
-        <summary className={summaryClass}>
-          <BarChart3 aria-hidden="true" className="size-5 shrink-0 text-brand-deep" />
-          <span className="flex-1">خلاصهٔ فروش و موجودی</span>
-          <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-slate-500 group-open:rotate-180" />
-        </summary>
-        {showNumbers && <OverviewNumbers {...navigation} products={products} />}
-      </details>
+      <SupplyBalance balance={balance} {...navigation} />
     </div>
-  );
+    {known && !priority && <details className="supply-fold">
+      <summary>کارهای امروز <span className="merchant-meta">مورد بازی نداری</span><ChevronDown size={16} /></summary>
+      {queue}
+    </details>}
+    {!unavailable && <section aria-labelledby="supplier-offer-progress">
+      <div className="merchant-title">
+        <h2 id="supplier-offer-progress">بررسی و عرضهٔ کالا</h2>
+        <OverviewLink {...navigation} tab="products" destination="proposals">پیگیری پیشنهادها <ChevronLeft size={16} /></OverviewLink>
+      </div>
+      {products.loading || proposals.loading ? <PanelLoading label="دریافت وضعیت کالاها" rows={2} />
+        : products.error || proposals.error ? <PanelIssue retry={() => {
+          if (products.error) void products.reload();
+          if (proposals.error) void proposals.reload();
+        }}>وضعیت پیشنهادها کامل دریافت نشد.</PanelIssue>
+        : !products.data?.length && !proposals.data?.length
+          ? <p className="merchant-meta">پیشنهادی ثبت نشده است. نتیجهٔ بررسی هر کالا اینجا نمایش داده می‌شود.</p>
+          : <ul className="supply-counts">
+            {offerLinks.map(([destination, label, value]) => <li key={destination}>
+              <OverviewLink {...navigation} tab="products" destination={destination} className="supply-queue-link">
+                {label}<bdi>{value != null ? offerCount.format(value) : '—'}</bdi><ChevronLeft size={16} aria-hidden />
+              </OverviewLink>
+            </li>)}
+          </ul>}
+    </section>}
+    <details className="supply-fold" onToggle={event => {
+      if (event.currentTarget.open) setShowNumbers(true);
+    }}>
+      <summary>خلاصهٔ فروش و موجودی <ChevronDown aria-hidden size={16} /></summary>
+      {showNumbers && <SalesAndStock {...navigation} products={products} />}
+    </details>
+    <nav className="merchant-links" aria-label="کارهای پرکاربرد">
+      <OverviewLink {...navigation} tab="inbound">ثبت کالا و ارسال به انبار <ChevronLeft size={16} /></OverviewLink>
+      <OverviewLink {...navigation} tab="inventory">بررسی موجودی کالاها <ChevronLeft size={16} /></OverviewLink>
+    </nav>
+  </div>;
 }

@@ -6,6 +6,7 @@
 @import "./components/views/product/centralPdp.css";
 @import "./components/common/merchant.css";
 @import "./components/seller/seller.css";
+@import "./components/supplier/supplier.css";
 
 @keyframes toast-enter {
   from { opacity: 0; transform: translateY(16px) scale(.95); }
@@ -258,6 +259,30 @@ body:has([data-panel-workspace]) [data-toast-stack] {
   .spncx-label__code { height: 3mm; line-height: 3mm !important; overflow: hidden; }
   .spncx-label__references { height: 3mm; line-height: 3mm !important; overflow: hidden; }
   .spncx-pack-unit-code { display: none !important; }
+
+  /* The supplier preview uses a native dialog. Its UA border and constrained
+     viewport would shift the last printed label onto a blank page. */
+  dialog:has(:is(.spncx-print-sheet > .spncx-label, .variant-label-print-sheet > [data-label-kind="variant"])) {
+    border: 0 !important;
+    inline-size: auto !important;
+    max-inline-size: none !important;
+  }
+  dialog:has(:is(.spncx-print-sheet, .variant-label-print-sheet))::backdrop { display: none !important; }
+  body:has(.variant-label-print-sheet > [data-label-kind="variant"]) *:not(:has(.variant-label-print-sheet > [data-label-kind="variant"])):not(.variant-label-print-sheet, .variant-label-print-sheet *) {
+    display: none !important;
+  }
+  body:has(.variant-label-print-sheet > [data-label-kind="variant"]),
+  body *:has(.variant-label-print-sheet > [data-label-kind="variant"]) {
+    display: block !important;
+    position: static !important;
+    overflow: visible !important;
+    block-size: auto !important;
+    min-block-size: 0 !important;
+    max-block-size: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    transform: none !important;
+  }
 
   @page variant-label { size: 51mm 34mm; margin: 0; }
   body:has(.variant-label-print-sheet > [data-label-kind="variant"]) * { visibility: hidden; }

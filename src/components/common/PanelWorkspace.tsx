@@ -123,7 +123,7 @@ export function PanelWorkspace<Section extends string>({
       <header className="panel-header sticky top-0 z-30">
         <div className="panel-header-inner mx-auto flex w-full max-w-[1480px] items-center justify-between gap-3 px-4 sm:px-6">
           <div className="panel-heading-group flex min-w-0 items-center gap-2 sm:gap-3">
-            {groups.length > 0 && !bottomNav && (
+            {groups.length > 0 && (!bottomNav || id === 'supplier') && (
               <button type="button" onClick={() => setMenuOpen(true)} aria-label="باز کردن منوی پنل" aria-haspopup="dialog" aria-expanded={menuOpen}
                 className="panel-nav-control inline-flex shrink-0 items-center gap-2 border border-brand-border bg-brand-soft px-3 text-xs font-bold text-brand-deep hover:bg-brand-border lg:hidden">
                 <Menu aria-hidden="true" className="size-4" strokeWidth={merchant ? 1.5 : 1.75} /> <span className="panel-menu-word">منو</span>
@@ -183,7 +183,7 @@ export function PanelWorkspace<Section extends string>({
           <div className="panel-navigation-body">
             {roleInMenu && workspaceMenu}
             {mobileActions && <div className="mb-3 border-b border-brand-border pb-3">{mobileActions}</div>}
-            <PanelNavigation groups={mobileGroups ?? groups} expandGroups={merchant} current={current} href={href} label={`منوی موبایل ${label}`} onNavigate={section => {
+            <PanelNavigation groups={mobileGroups ?? groups} expandGroups={merchant && id === 'seller'} current={current} href={href} label={`منوی موبایل ${label}`} onNavigate={section => {
               setMenuOpen(false);
               guard(() => onNavigate(section));
             }} />

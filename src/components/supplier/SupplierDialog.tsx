@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 
-export function SupplierDialog({ titleId, descriptionId, onDismiss, wide, surface, placement, header, children }: {
+export function SupplierDialog({ titleId, role, descriptionId, onDismiss, wide, surface, placement, header, children }: {
   titleId: string;
+  role?: "dialog";
   descriptionId?: string;
   onDismiss?: () => void;
   wide?: boolean;
@@ -23,7 +24,7 @@ export function SupplierDialog({ titleId, descriptionId, onDismiss, wide, surfac
   }, []);
 
   return (
-    <dialog ref={ref} aria-labelledby={titleId} aria-describedby={descriptionId} dir="rtl"
+    <dialog ref={ref} role={role} aria-labelledby={titleId} aria-describedby={descriptionId} dir="rtl"
       onCancel={event => { event.preventDefault(); event.stopPropagation(); onDismiss?.(); }}
       className={`panel-dialog-theme overscroll-contain text-slate-900 ${placement === 'navigation'
         ? 'panel-navigation-dialog overflow-y-auto bg-white'

@@ -23,7 +23,8 @@ import { SupplierDialog } from './SupplierDialog';
 import { WorkspaceAlternatives } from '../common/WorkspaceAlternatives';
 import { PanelWorkspace } from '../common/PanelWorkspace';
 import { pushPanelLocation } from '../../utils/panelHistory';
-import { getSupplierNavigation } from './SupplierNavigation';
+import { getSupplierNavigation, SupplierDock, supplierMobileGroups, supplierRelatedSections } from './SupplierNavigation';
+import { PanelAction, RelatedSections, fa } from '../common/MerchantUI';
 
 interface Props {
   onBackToCustomerSite: () => void;
@@ -69,7 +70,7 @@ export const SupplierDashboardView: React.FC<Props> = ({ onBackToCustomerSite })
 };
 
 const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
-  const { supplierSession, setSupplierSession, logoutSupplier, platformSettings, updateContracts, toPersianDigits } = useStore();
+  const { supplierSession, setSupplierSession, logoutSupplier, platformSettings, updateContracts } = useStore();
   const { info, success, error } = useToast();
   const [location, setLocation] = useState(readSupplierLocation);
   const mainRef = useRef<HTMLElement>(null);
@@ -82,6 +83,7 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
     if (focusContent) {
       window.requestAnimationFrame(() => {
         mainRef.current?.focus({ preventScroll: true });
+        mainRef.current?.parentElement?.scrollTo({ top: 0, behavior: 'instant' });
         window.scrollTo({ top: 0, behavior: 'instant' });
       });
     }
@@ -90,7 +92,10 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
     const syncLocation = () => {
       const currentLocation = readSupplierLocation();
       setLocation(currentLocation);
-      if (!currentLocation.productId) window.requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
+      if (!currentLocation.productId) window.requestAnimationFrame(() => {
+        mainRef.current?.parentElement?.scrollTo({ top: 0, behavior: 'instant' });
+        mainRef.current?.focus({ preventScroll: true });
+      });
     };
     window.addEventListener('popstate', syncLocation);
     return () => window.removeEventListener('popstate', syncLocation);
@@ -143,7 +148,7 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
     try {
       const { signedContractVersion: acceptedVersion } = await supplierApi.acceptContract(latestContractVersion);
       setSupplierSession(current => current?.token === supplierSession.token ? { ...current, signedContractVersion: acceptedVersion } : current);
-      success(`نسخهٔ ${toPersianDigits(acceptedVersion)} قرارداد تأیید و ثبت شد.`);
+      success(`نسخهٔ ${fa(acceptedVersion)} قرارداد تأیید و ثبت شد.`);
     } catch (cause: unknown) {
       if (cause instanceof ApiError && cause.body?.code === 'contract_unavailable') {
         setReviewedContract(null);
@@ -214,15 +219,22 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
 
   return (
     <>
-      <PanelWorkspace id="supplier" label="تأمین‌کننده" name={supplierSession?.companyName || 'پنل تأمین‌کننده'}
+      <PanelWorkspace id="supplier" merchant
+        mobileGroups={supplierMobileGroups(navigation)}
+        menuHeading="بخش‌های تأمین‌کننده"
+        bottomNav={() => <SupplierDock groups={navigation} current={visibleTab}
+          href={supplierSectionHref} navigate={navigateTab} />}
+        sectionActions={visibleTab && <RelatedSections current={visibleTab}
+          sections={supplierRelatedSections(navigation, visibleTab)} href={supplierSectionHref} navigate={navigateTab} />}
+        label="تأمین‌کننده" name={supplierSession?.companyName || 'پنل تأمین‌کننده'}
         title={activeTabLabel} current={visibleTab} home={panelHome} groups={navigation} href={supplierSectionHref} onNavigate={navigateTab}
-        onBackToSite={onBackToCustomerSite} onLogout={logout} unreadCount={unreadNotifCount} formatCount={toPersianDigits}
+        onBackToSite={onBackToCustomerSite} onLogout={logout} unreadCount={unreadNotifCount} formatCount={fa}
         onOpenNotifications={() => { latestUnreadRequest.current++; setIsNotifOpen(true); }} mainRef={mainRef}
         modal={showContractModal ? (
           <SupplierDialog titleId="supplier-contract-title" descriptionId="supplier-contract-description">
-          <h2 id="supplier-contract-title" className="text-lg font-extrabold text-slate-900">قرارداد همکاری به‌روز شده است</h2>
+          <h2 id="supplier-contract-title" className="text-lg font-bold text-slate-900">قرارداد همکاری به‌روز شده است</h2>
           <p id="supplier-contract-description" className="mt-2 text-sm leading-7 text-slate-700">
-            برای ادامهٔ کار، نسخهٔ {toPersianDigits(latestContractVersion)} قرارداد را بخوان و تأیید کن.
+            برای ادامهٔ کار، نسخهٔ {fa(latestContractVersion)} قرارداد را بخوان و تأیید کن.
           </p>
           {contractAvailable ? (
             <div role="region" aria-label="متن قرارداد" tabIndex={0} className="my-4 max-h-56 overflow-y-auto overscroll-contain whitespace-pre-line rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm leading-7 text-slate-800 focus-visible:outline-2 focus-visible:outline-brand">
@@ -234,19 +246,18 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
             </button>
           )}
           <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-800 focus-within:outline-2 focus-within:outline-brand">
-            <input type="checkbox" checked={contractChecked} disabled={contractSaving || !contractAvailable} onChange={event => setReviewedContract(event.target.checked ? { version: latestContractVersion, text: contractText } : null)} className="size-4 shrink-0 accent-brand-deep" />
+            <input type="checkbox" aria-describedby="supplier-contract-description" checked={contractChecked} disabled={contractSaving || !contractAvailable} onChange={event => setReviewedContract(event.target.checked ? { version: latestContractVersion, text: contractText } : null)} className="size-4 shrink-0 accent-brand-deep" />
             متن تازهٔ قرارداد را خواندم و قبول دارم.
           </label>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <button type="button" disabled={!contractChecked || contractSaving} onClick={() => void acceptContract()} className="min-h-11 flex-1 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white hover:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50">
-              {contractSaving ? 'در حال ثبت…' : 'قبول دارم، ادامه بده'}
-            </button>
+            <PanelAction pending={contractSaving} disabled={!contractChecked} aria-describedby="supplier-contract-description"
+              onClick={() => void acceptContract()}>قبول دارم، ادامه بده</PanelAction>
             <button type="button" disabled={contractSaving} onClick={logout} className="min-h-11 rounded-xl px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50">خروج از حساب</button>
           </div>
           {!contractSaving && <WorkspaceAlternatives current="supplier" />}
         </SupplierDialog>
         ) : null}>
-          <div className="min-w-0">
+          <div className="supply-content min-w-0">
             {!currentTab && (
               <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-7 text-amber-950">
                 دسترسی‌های حساب دریافت نشد. برای تازه‌کردن دسترسی، دوباره وارد حساب شو.
@@ -272,7 +283,7 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
               focusProductId={location.productId}
               onOpenProduct={openApprovedProduct}
             />}
-            {visibleTab === 'inventory' && <SupplierInventoryTab />}
+            {visibleTab === 'inventory' && <SupplierInventoryTab onPropose={canManageProducts ? () => navigateTab('products', 'propose') : undefined} />}
             {(visibleTab === 'inbound' || (warehouseFromCarton && retainCarton)) && <div hidden={visibleTab !== 'inbound'}><SupplierInboundFlowTab
               key={supplierSession?.supplierId}
               initialProductId={workflowProductId}

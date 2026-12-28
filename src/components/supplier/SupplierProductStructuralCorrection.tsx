@@ -3,6 +3,7 @@ import type { ProductSchema } from '../../types/productSchema';
 import type { DraftProductSKU } from '../../services/productModel';
 import { buildStructuralCorrection, correctionPermissions, proposalDraftRows } from '../../utils/productReview';
 import { SupplierProductDefinitionEditor } from './SupplierProductDefinitionEditor';
+import { HelpExplainer } from '../common/HelpExplainer';
 
 interface Props {
   proposal: any;
@@ -29,10 +30,12 @@ export function SupplierProductStructuralCorrection({ proposal, fields, busy = f
       onPatch({}, message);
     }
   };
-  return <fieldset disabled={busy} className="space-y-3 min-w-0" aria-label="اصلاح ساختار و ترکیب‌های محصول">
-    <p className="text-xs text-slate-600 leading-7">فقط گروه‌ها و مقدارهای ردشده قابل تغییرند. قیمت و موجودی تأییدشدهٔ ترکیب‌های قبلی حفظ می‌شود. برای هر ترکیب جدید، قیمت و موجودی را وارد کنید.</p>
-    {permissions.attributeListEditable && <label className="text-xs font-bold block">نوع محصول
-      <select aria-label="اصلاح نوع محصول" value={schema.type} className="border rounded-xl p-2 mx-2"
+  return <fieldset disabled={busy} title={busy ? 'در حال ثبت اصلاحات…' : undefined} className="supply-form" aria-label="اصلاح ساختار و ترکیب‌های محصول">
+    <legend className="merchant-line">اصلاح ساختار و مدل‌ها
+      <HelpExplainer title="اصلاح ساختار و مدل‌ها" text="فقط موارد ردشده قابل تغییرند. قیمت و موجودی تأییدشدهٔ مدل‌های قبلی حفظ می‌شود. برای مدل‌های جدید، قیمت و موجودی را وارد کنید." />
+    </legend>
+    {permissions.attributeListEditable && <label className="supply-field">نوع محصول
+      <select aria-label="اصلاح نوع محصول" value={schema.type}
         onChange={event => {
           const type = event.target.value as 'simple' | 'variable';
           commit({ ...schema, type }, rows);
@@ -45,7 +48,7 @@ export function SupplierProductStructuralCorrection({ proposal, fields, busy = f
       hideBrand schemaEditable={permissions.schemaEditable}
       attributeListEditable={permissions.attributeListEditable} canEditAttribute={permissions.attributeEditable}
       skuStructureEditable={permissions.variantsEditable} canEditSKUValue={permissions.canEditSKUValue} canEditSKUSelection={permissions.canEditSKUSelection} />
-    {!permissions.variantsEditable && <p className="text-xs text-slate-500 leading-7">ساختار ترکیب‌ها تأیید شده یا در انتظار بازبینی است؛ افزودن، حذف و بازسازی ترکیب‌ها فقط پس از رد همان گروه ممکن است.</p>}
-    {failure && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 leading-7">{failure}</p>}
+    {!permissions.variantsEditable && <p className="merchant-meta">ساختار ترکیب‌ها در این مرحله قفل است.</p>}
+    {failure && <p role="alert">{failure}</p>}
   </fieldset>;
 }

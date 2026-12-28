@@ -17,6 +17,7 @@ interface InboxProps<T extends Notice> {
   emptyTitle: string;
   emptyHint: string;
   counts: Record<Category, number>;
+  categoryNames?: Record<Category, string>;
   category: Category;
   select: (category: Category) => void;
   visible: T[];
@@ -31,7 +32,7 @@ interface InboxProps<T extends Notice> {
 
 export function MerchantInbox<T extends Notice>({
   id, title, close, loading, error, retry, emptyTitle, emptyHint, counts, category, select,
-  visible, markOne, markAll, markError, formatDate, icon, markOnClick, actionFor,
+  visible, markOne, markAll, markError, categoryNames, formatDate, icon, markOnClick, actionFor,
 }: InboxProps<T>) {
   const [busy, setBusy] = useState(false);
   const mark = async () => {
@@ -59,6 +60,7 @@ export function MerchantInbox<T extends Notice>({
         : <>
           <div className="merchant-tabs" role="group" aria-label="دسته‌بندی اعلان‌ها">
             {categories.map(([key, label]) => <button key={key} type="button" aria-pressed={category === key}
+              aria-label={categoryNames ? `${categoryNames[key]} ${fa(counts[key])}` : undefined}
               onClick={() => select(key)}>{label} {fa(counts[key])}</button>)}
           </div>
           {markError && <PanelIssue retry={mark}>{markError}</PanelIssue>}

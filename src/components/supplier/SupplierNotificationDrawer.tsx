@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { supplierApi, SupplierNotification } from '../../services/supplierApi';
-import { Bell, Check, CheckCheck, CheckCircle2, XCircle } from 'lucide-react';
-import { SupplierDialog, SupplierDialogHeading } from './SupplierDialog';
-import { SupplierEmptyState, SupplierResourceState } from './SupplierResourceState';
+import { Bell, CheckCircle2, XCircle } from 'lucide-react';
+import { MerchantInbox } from '../common/MerchantInbox';
 
 // Supplier rejection-notification drawer (DESIGN.md §4.3).
 // Deliberately NOT a reuse of src/components/common/NotificationDrawer:
@@ -83,8 +82,6 @@ export const selectProposalFromNotification = (
   return proposalId;
 };
 
-const toPersianDigits = (n: number): string => String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
-
 const formatNotifDate = (iso: string): string => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
@@ -117,10 +114,13 @@ export const SupplierNotificationDrawer: React.FC<Props> = ({
   const [notifications, setNotifications] = useState<SupplierNotification[]>(initialNotifications ?? []);
   const [loading, setLoading] = useState(!initialNotifications);
   const [loadError, setLoadError] = useState('');
+  const [markError, setMarkError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [tab, setTab] = useState<NotificationTab>(initialTab ?? 'all');
 
   useEffect(() => {
     if (!isOpen) return;
+    setMarkError('');
     if (initialNotifications) {
       setNotifications(initialNotifications);
       setLoading(false);
@@ -148,7 +148,7 @@ export const SupplierNotificationDrawer: React.FC<Props> = ({
     // Fetch on every open so a rejection that landed while the panel
     // was open shows up (no polling in v1, DESIGN.md §5.4).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, attempt]);
 
   if (!isOpen) return null;
 
@@ -158,6 +158,7 @@ export const SupplierNotificationDrawer: React.FC<Props> = ({
 
   const handleMarkAllRead = async () => {
     if (unreadCount === 0) return;
+    setMarkError('');
     try {
       const res = await supplierApi.markNotificationsRead();
       // The read UPDATE is idempotent (updated may be 0 on a second
@@ -166,7 +167,7 @@ export const SupplierNotificationDrawer: React.FC<Props> = ({
       setNotifications((prev) => prev.map((n) => ({ ...n, status: 'read' })));
       onUnreadCountChange?.(0);
     } catch {
-      // Leave the list untouched; the supplier can retry from the drawer.
+      setMarkError('وضعیت خواندن اعلان‌ها ثبت نشد.');
     }
   };
 
@@ -195,109 +196,25 @@ export const SupplierNotificationDrawer: React.FC<Props> = ({
     );
   };
 
-  return (
-    <SupplierDialog titleId="supplier-notifications-title" onDismiss={onClose}>
-        <SupplierDialogHeading id="supplier-notifications-title" title="اعلان‌های تأمین‌کننده" onClose={onClose}
-          detail={loading || loadError ? undefined : unreadCount > 0 ? `${toPersianDigits(unreadCount)} اعلان جدید خوانده‌نشده` : 'تمام اعلان‌ها خوانده شده است'} />
-        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-brand-bg p-2" role="group" aria-label="دسته‌بندی اعلان‌ها">
-          {(['all', 'unread', 'read'] as NotificationTab[]).map((t) => {
-            const active = tab === t;
-            return (
-              <button
-                key={t}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setTab(t)}
-                className={`min-h-11 rounded-xl px-2.5 text-xs font-bold focus-visible:ring-2 focus-visible:ring-brand ${
-                  active ? 'bg-brand-deep text-white' : 'text-slate-700 hover:bg-brand-soft'
-                }`}
-              >
-                {`${NOTIFICATION_TAB_LABELS[t]} ${toPersianDigits(tabCounts[t])}`}
-              </button>
-            );
-          })}
-        </div>
-        <div className="space-y-2.5">
-          {!loading && !loadError && unreadCount > 0 && <button type="button" onClick={() => void handleMarkAllRead()} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">
-            <CheckCheck aria-hidden="true" className="size-4" /> خواندن همه
-          </button>}
-          <SupplierResourceState loading={loading} error={loadError} retry={() => {
-            setLoading(true);
-            setLoadError('');
-            supplierApi.getNotifications()
-              .then((res) => { setNotifications(res.notifications); onUnreadCountChange?.(res.unreadCount); })
-              .catch(() => setLoadError('دریافت اعلان‌ها انجام نشد.'))
-              .finally(() => setLoading(false));
-          }} />
-          {!loading && !loadError && (notifications.length === 0 ? (
-            <SupplierEmptyState icon={<Bell />} title="اعلان جدیدی نیست." description="خبرهای مربوط به پیشنهاد کالا، سفارش و ارسال اینجا نمایش داده می‌شوند." />
-          ) : visibleNotifications.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center space-y-1.5">
-              <p className="text-xs font-bold text-slate-600">
-                {tab === 'unread' ? 'اعلان خوانده‌نشده‌ای نیست.' : 'اعلان خوانده‌شده‌ای نیست.'}
-              </p>
-            </div>
-          ) : (
-            visibleNotifications.map((item) => {
-              const proposalId = rejectionProposalId(item);
-              const publishedProductId = item.kind === 'proposal_approved' ? item.payload?.product_id : undefined;
-              const Icon = item.kind === 'proposal_approved' ? CheckCircle2 : item.kind === 'proposal_rejected' ? XCircle : Bell;
-              const isUnread = item.status !== 'read';
-              return (
-                <div
-                  key={item.id}
-                  className={`space-y-1 rounded-lg border p-3 text-sm ${
-                    isUnread
-                      ? 'border-brand-border bg-brand-soft text-slate-900'
-                      : 'bg-white border-slate-200/80 text-slate-600'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1.5 font-bold">
-                      <Icon aria-hidden="true" className="w-4 h-4 shrink-0" strokeWidth={1.5} />
-                      <span className="min-w-0 break-words">{item.title}</span>
-                      {isUnread && <span className="sr-only">اعلان خوانده‌نشده</span>}
-                    </div>
-                    <time dateTime={item.createdAt} className="shrink-0 font-mono text-xs text-slate-600">{formatNotifDate(item.createdAt)}</time>
-                  </div>
-                  <p className="break-words ps-5 text-xs leading-6 text-slate-600">
-                    {item.body}
-                  </p>
-                  {isUnread && (
-                    <div className="ps-5 pt-1">
-                      <button
-                        type="button"
-                        aria-label={`خوانده شد: ${item.title}`}
-                        onClick={() => handleMarkOneRead(item)}
-                        className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-brand"
-                      >
-                        <Check className="w-3.5 h-3.5" strokeWidth={2} />
-                        <span>خوانده شد</span>
-                      </button>
-                    </div>
-                  )}
-                  {(proposalId || (publishedProductId && onSelectProduct)) && (
-                    <div className="ps-5 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (proposalId) handleSelect(item);
-                          else if (publishedProductId) {
-                            handleMarkOneRead(item);
-                            onSelectProduct?.(publishedProductId);
-                          }
-                        }}
-                        className="flex min-h-11 w-full items-center justify-center rounded-lg bg-brand-deep px-3 text-xs font-bold text-white hover:bg-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
-                      >
-                        <span>{proposalId ? 'مشاهدهٔ نتیجهٔ بازبینی' : 'مشاهدهٔ کالای تأییدشده'}</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          ))}
-        </div>
-    </SupplierDialog>
-  );
+  return <MerchantInbox<SupplierNotification>
+    id="supplier-notifications-title" title="اعلان‌های تأمین‌کننده"
+    close={onClose} loading={loading} error={loadError} retry={() => setAttempt(value => value + 1)}
+    emptyTitle="اعلان جدیدی نیست." emptyHint="خبرهای مربوط به پیشنهاد کالا، سفارش و ارسال اینجا نمایش داده می‌شوند."
+    counts={tabCounts} categoryNames={NOTIFICATION_TAB_LABELS} category={tab} select={setTab}
+    visible={visibleNotifications} markOne={handleMarkOneRead} markAll={handleMarkAllRead}
+    markError={markError} formatDate={formatNotifDate}
+    icon={item => {
+      const Icon = item.kind === 'proposal_approved' ? CheckCircle2 : item.kind === 'proposal_rejected' ? XCircle : Bell;
+      return <Icon size={20} aria-hidden />;
+    }}
+    actionFor={item => {
+      if (rejectionProposalId(item)) return { label: 'مشاهدهٔ نتیجهٔ بازبینی', open: () => handleSelect(item) };
+      const productId = item.kind === 'proposal_approved' && item.payload?.product_id;
+      if (productId && onSelectProduct) return {
+        label: 'مشاهدهٔ کالای تأییدشده',
+        open: () => { handleMarkOneRead(item); onSelectProduct(productId); },
+      };
+      return undefined;
+    }}
+  />;
 };

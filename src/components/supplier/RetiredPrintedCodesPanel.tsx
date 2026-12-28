@@ -1,8 +1,10 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { PanelAction } from '../common/MerchantUI';
 
 export function RetiredPrintedCodesPanel({ codes, onAcknowledge }: { codes: string[]; onAcknowledge: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const [copying, setCopying] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
   useEffect(() => {
     const panel = dialog.current;
@@ -39,14 +41,15 @@ export function RetiredPrintedCodesPanel({ codes, onAcknowledge }: { codes: stri
 
   return (
     <dialog ref={dialog} onCancel={event => event.preventDefault()} aria-labelledby={titleId} dir="rtl"
-      className="m-auto w-[calc(100%-2rem)] max-w-lg space-y-3 rounded-2xl bg-white p-4 text-slate-900 backdrop:bg-slate-950/60">
-      <h3 id={titleId} className="text-sm font-bold text-amber-800">این برچسب‌های چاپ‌شده دیگر معتبر نیستند — آن‌ها را از قفسه/کارتن جدا و معدوم کنید:</h3>
-      <ul className="max-h-64 space-y-1 overflow-auto rounded-lg bg-amber-50 p-3">
-        {codes.map((code, index) => <li key={index} dir="ltr" className="font-mono break-all text-xs">{code}</li>)}
+      className="panel-dialog-theme merchant-invoice supply-form supply-code-alert">
+      <h3 id={titleId}>این برچسب‌های چاپ‌شده دیگر معتبر نیستند</h3>
+      <p>برچسب‌ها را از قفسه یا کارتن جدا و معدوم کنید.</p>
+      <ul className="supply-rows">
+        {codes.map((code, index) => <li key={index} dir="ltr" className="font-mono supply-code">{code}</li>)}
       </ul>
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <button type="button" onClick={copyAll} className="rounded-lg border px-3 py-2 font-bold">کپی همه کدها</button>
-        <button type="button" onClick={onAcknowledge} className="rounded-lg bg-brand-deep px-3 py-2 font-bold text-white">متوجه شدم</button>
+      <div className="merchant-line">
+        <PanelAction secondary onClick={() => { setCopying(true); void copyAll().finally(() => setCopying(false)); }} pending={copying}>کپی همه کدها</PanelAction>
+        <PanelAction onClick={onAcknowledge}>متوجه شدم</PanelAction>
         <span role="status">{copyStatus}</span>
       </div>
     </dialog>

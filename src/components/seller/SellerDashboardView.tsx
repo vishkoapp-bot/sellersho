@@ -1,4 +1,4 @@
-import { RelatedSections } from '../common/MerchantUI';
+import { PanelAction, RelatedSections } from '../common/MerchantUI';
 import { LiveApprovalNotice, useLiveApprovals } from '../common/LiveApprovalNotice';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ExternalLink, Plus, Store as StoreIcon } from 'lucide-react';
@@ -95,6 +95,9 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
   const [showStoreForm, setShowStoreForm] = useState(false);
   const [sectionSearch, setSectionSearch] = useState(readSectionSearch);
   const mainRef = useRef<HTMLElement>(null);
+  const [manageFirst, setManageFirst] = useState(false);
+  const [managementOpen, setManagementOpen] = useState(false);
+  const managingStores = manageFirst && managementOpen;
   const storeManagement = useRef<HTMLDetailsElement>(null);
 
   const live = useLiveApprovals(sellerNotificationsApi, isMockMode() ? undefined : sellerSession?.token, false, setUnreadCount);
@@ -121,6 +124,9 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
   }, [sectionSearch]);
 
   const activeTab = isSellerDashboardTab(sellerDashboardTab) ? sellerDashboardTab : 'overview';
+  useEffect(() => {
+    if (activeTab !== 'overview') setManageFirst(false);
+  }, [activeTab]);
   const params = new URLSearchParams(sectionSearch);
   const reviewing = activeTab === 'reviews';
   const [pendingReviews, setPendingReviews] = useState<{ storeId: string; label: string }>();
@@ -376,12 +382,15 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
     else navigate('subscription');
   });
   const showStores = () => {
+    // Async home metrics must not push the requested controls below the viewport.
+    setManageFirst(true);
     navigate('overview');
     window.requestAnimationFrame(() => {
       const details = storeManagement.current;
       if (!details) return;
       details.open = true;
-      details.querySelector<HTMLElement>('summary')?.focus();
+      details.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
+      details.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     });
   };
   const shopLink = storefrontHref && (
@@ -390,6 +399,24 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
       className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand">
       فروشگاه عمومی <ExternalLink aria-hidden="true" className="size-4" />
     </a>
+  );
+  const storeList = (
+    <details ref={storeManagement} className="group seller-store-list" data-priority={manageFirst || undefined}
+      onToggle={event => setManagementOpen(event.currentTarget.open)}>
+      <summary className="flex min-h-11 scroll-mt-24 cursor-pointer list-none items-center gap-2 rounded-lg text-sm font-bold text-slate-900 focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
+        <StoreIcon aria-hidden="true" className="size-4 shrink-0 text-brand-deep" />
+        <span className="flex-1">فروشگاه‌های من</span>
+        <span className="text-xs font-normal text-slate-600">{toPersianDigits(ownedStores.length)} از {toPersianDigits(maxStores)}</span>
+        <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-slate-500 group-open:rotate-180" />
+      </summary>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 py-3">
+        <StorePicker current={currentStore} stores={ownedStores} onSelect={selectShop} />
+        <PanelAction secondary={!managingStores} onClick={openManagement}>
+          {canCreateStore && <Plus aria-hidden="true" className="size-4" />}
+          {canCreateStore ? 'ساخت فروشگاه جدید' : 'دیدن ظرفیت حساب'}
+        </PanelAction>
+      </div>
+    </details>
   );
   const storePicker = ownedStores.length > 1
     ? <StorePicker current={currentStore} stores={ownedStores} onSelect={selectShop} /> : undefined;
@@ -430,22 +457,9 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
         </section> : !switchingShop && <ErrorBoundary key={`${currentStore.id}:${activeTab}`} title={activeTitle} onReset={() => navigate('overview')}>
           {account.profile && activeTab !== 'subscription' && <ProfileExpiry profile={account.profile} onRenew={() => navigate('subscription')} />}
           {activeTab === 'overview' && <>
-            <SellerOverviewTab key={currentStore.id} onWork={setOrderFollowUp} onNavigateTab={navigate} sectionHref={sectionHref} storefrontHref={storefrontHref} />
-            <details ref={storeManagement} className="group mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-1 sm:px-5">
-              <summary className="flex min-h-11 scroll-mt-24 cursor-pointer list-none items-center gap-2 rounded-lg text-sm font-bold text-slate-900 focus-visible:outline-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
-                <StoreIcon aria-hidden="true" className="size-4 shrink-0 text-brand-deep" />
-                <span className="flex-1">فروشگاه‌های من</span>
-                <span className="text-xs font-normal text-slate-600">{toPersianDigits(ownedStores.length)} از {toPersianDigits(maxStores)}</span>
-                <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-slate-500 group-open:rotate-180" />
-              </summary>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 py-3">
-                <StorePicker current={currentStore} stores={ownedStores} onSelect={selectShop} />
-                <button type="button" onClick={openManagement} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand-soft px-3 text-sm font-bold text-brand-deep hover:bg-brand-border focus-visible:outline-2 focus-visible:outline-brand">
-                  {canCreateStore && <Plus aria-hidden="true" className="size-4" />}
-                  {canCreateStore ? 'ساخت فروشگاه جدید' : 'دیدن ظرفیت حساب'}
-                </button>
-              </div>
-            </details>
+            {manageFirst && storeList}
+            <SellerOverviewTab key={currentStore.id} secondaryAction={managingStores} onWork={setOrderFollowUp} onNavigateTab={navigate} sectionHref={sectionHref} storefrontHref={storefrontHref} />
+            {!manageFirst && storeList}
           </>}
           {activeTab === 'goals' && <SellerGoalsTab key={currentStore.id} onWork={setOrderFollowUp} onNavigateTab={navigate} sectionHref={sectionHref} />}
           {activeTab === 'store-setup' && <SellerStoreSetupTab key={currentStore.id} refreshKey={live.refreshKey} onSubscription={() => navigate('subscription')} />}

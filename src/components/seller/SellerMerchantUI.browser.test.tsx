@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { batch8Browser } from '../../../scripts/fixtures/catalog/batch8-browser';
+import { batch8Browser, clickText, fillInput } from '../../../scripts/fixtures/catalog/batch8-browser';
 
 const visit = batch8Browser({ inlineVazirmatn: true, motion: 'reduce' });
 
@@ -95,4 +95,54 @@ test('model profit can return to its default and recover the typed value before 
     assert.equal(await page.$('.merchant-models ul[aria-live]'), null);
     await page.click('.merchant-models form button[type=submit]');
     assert.match(await page.$eval('.merchant-models ul[aria-live]', el => el.textContent || ''), /پیش‌فرض/);
+  }));
+
+for (const width of [390, 1440]) {
+  test(`store management stays visible as the dashboard fills in at ${width}`, () =>
+    visit('/?panel=seller&seller&tab=subscription&membership&drp3132=picker', width, async page => {
+      await clickText(page, 'مدیریت فروشگاه‌ها', 'main button');
+      await page.waitForFunction(() => document.activeElement?.tagName === 'SUMMARY'
+        && document.activeElement.textContent?.includes('فروشگاه‌های من'));
+      await page.waitForSelector('main .merchant-leading bdi, main .merchant-issue');
+      const reached = await page.evaluate(() => {
+        const list = document.activeElement?.closest('details');
+        const create = Array.from(list?.querySelectorAll('button') ?? []).find(button => button.innerText.trim() === 'ساخت فروشگاه جدید');
+        if (!list?.open || !create) return false;
+        const rect = create.getBoundingClientRect();
+        const bar = document.querySelector('.merchant-dock');
+        const limit = bar?.getClientRects().length ? bar.getBoundingClientRect().top : innerHeight;
+        return rect.y >= 0 && rect.bottom <= limit
+          && create.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      });
+      assert.equal(reached, true);
+      await page.waitForSelector('main details[open] .merchant-primary');
+      assert.deepEqual(await page.$$eval('main .merchant-primary', buttons => buttons.map(el => (el as HTMLElement).innerText.trim())), ['ساخت فروشگاه جدید']);
+      await clickText(page, 'ساخت فروشگاه جدید', 'main details[open] button');
+      await page.waitForSelector('dialog[open][aria-labelledby="seller-create-store-title"]', { visible: true });
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('dialog[open]', { hidden: true });
+      await page.click('main .seller-store-list summary');
+      await page.waitForSelector('main .seller-home .merchant-primary', { visible: true });
+      assert.equal(await page.$$eval('main .merchant-primary', buttons => buttons.length), 1);
+    }));
+}
+
+test('an empty product search has one recovery action and keeps an existing selection available to save', () =>
+  visit('/?panel=seller&seller&tab=catalog&flow=add&drp3132=picker&no-niches', 390, async page => {
+    const search = 'main input[type="search"]';
+    const empty = () => page.waitForFunction(() => document.querySelector('main')?.innerText.includes('کالایی با این جست‌وجو پیدا نشد.'));
+    const choice = 'main button[role="switch"]';
+    const save = 'main .merchant-savebar .merchant-primary';
+    await page.waitForSelector(choice, { visible: true });
+    await fillInput(page, search, 'عبارت بدون هیچ نتیجه');
+    await empty();
+    assert.equal(await page.$(save), null);
+    await clickText(page, 'پاک کردن جست‌وجو', 'main button.merchant-primary');
+    await page.waitForSelector(choice, { visible: true });
+    await page.click(choice);
+    await page.waitForSelector(save + ':enabled');
+    await fillInput(page, search, 'عبارت بدون هیچ نتیجه');
+    await empty();
+    assert.deepEqual(await page.$$eval('main .merchant-primary', buttons => buttons.map(el => el.textContent)), ['افزودن ۱ کالا به فروشگاهم']);
+    assert.ok(await page.$(save + ':enabled'));
   }));

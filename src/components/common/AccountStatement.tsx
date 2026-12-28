@@ -1,4 +1,5 @@
 import { PanelAction, PanelEmpty, PanelIssue, PanelLoading } from './MerchantUI';
+import { HelpExplainer } from './HelpExplainer';
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, ReceiptText } from 'lucide-react';
 import { getPanelStatement, type StatementPage, type StatementRow } from '../../services/panelStatementApi';
@@ -122,13 +123,19 @@ export function AccountStatement(props: Props) {
     }
   }
 
+  const reportReason = busy || page?.month !== month || error
+    ? error ? 'ابتدا گزارش این ماه را دوباره دریافت کن.' : 'در حال دریافت گزارش این ماه…'
+    : undefined;
+
   return (
     <details id="account-statement" onToggle={event => setOpen(event.currentTarget.open)} className="merchant-fold">
       <summary className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg font-bold text-slate-900 focus-visible:ring-2 focus-visible:ring-brand"><ReceiptText aria-hidden="true" className="size-5 text-brand-deep" /> گردش حساب و صورت‌حساب دوره‌ای</summary>
       {open && <div className="space-y-4 pt-2">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <label className="grid gap-1 text-sm font-bold text-slate-700">ماه گزارش (میلادی)<select className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm" value={month} onChange={event => setMonth(event.target.value)}>{months.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-          <PanelAction secondary pending={exporting} disabled={page?.month !== month || busy || !!error} onClick={() => void exportPeriod()}>
+          <div className="merchant-line"><label className="grid gap-1 text-sm font-bold text-slate-700">ماه گزارش (میلادی)<select className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm" value={month} onChange={event => setMonth(event.target.value)}>{months.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+            {role === 'supplier' && <HelpExplainer title="گردش حساب" text="این گزارش مبالغ مؤثر بر مانده را با وضعیت فعلی سفارش‌ها و برداشت‌ها نشان می‌دهد. مبلغ برداشت از زمان ثبت درخواست در گزارش می‌آید." />}
+          </div>
+          <PanelAction secondary pending={exporting} reason={reportReason} onClick={() => void exportPeriod()}>
             <Download aria-hidden="true" size={16} />دریافت CSV دوره
           </PanelAction>
         </div>
@@ -142,7 +149,6 @@ export function AccountStatement(props: Props) {
             ] as const).filter(([, value]) => value !== undefined).map(([label, value]) => <div key={label}><dt className="text-xs text-slate-600">{label}</dt><dd className="break-words pt-1 text-sm font-bold tabular-nums text-slate-900">{value == null ? 'نامشخص' : money.format(value) + ' تومان'}</dd></div>)}
           </dl>
           {page.openingUnverified && <p className="text-xs leading-6 text-amber-900">ماندهٔ ابتدای دوره از گردش‌های قبلی محاسبه شده و هنوز تأیید تطبیق مالی ندارد.</p>}
-          {role === 'supplier' && <p className="text-xs leading-6 text-slate-600">این گزارش مبالغ مؤثر بر مانده را با وضعیت فعلی سفارش‌ها و برداشت‌ها نشان می‌دهد. مبلغ برداشت از زمان ثبت درخواست در گزارش می‌آید.</p>}
           {Boolean(page.undatedCount) && <p className="text-xs leading-6 text-amber-900">{money.format(page.undatedCount ?? 0)} ردیف قدیمی بدون تاریخ قطعی، در ماندهٔ کل حساب دیده می‌شوند.</p>}
           {page.totalEntries === 0 ? <PanelEmpty title="در این دوره تراکنشی ثبت نشده است."
             detail="برای مشاهدهٔ گردش ماه دیگر، ماه گزارش را تغییر بده."
@@ -154,7 +160,7 @@ export function AccountStatement(props: Props) {
               {props.role === 'seller' ? <ContextSupportButton role="seller" kind="financial" referenceType="statement" referenceCode={row.kind} referenceId={row.id} storeId={props.storeId} /> : <ContextSupportButton role="supplier" kind="financial" referenceType={row.kind} referenceId={row.id} />}
             </li>)}
           </ul>
-          {page.nextCursor && <button type="button" disabled={busy || !!error} onClick={() => void load(page.nextCursor)} className="min-h-11 rounded-lg bg-brand-soft px-4 text-sm font-bold text-brand-deep disabled:opacity-60">نمایش ردیف‌های بیشتر</button>}
+          {page.nextCursor && <button type="button" disabled={busy || !!error} title={reportReason} onClick={() => void load(page.nextCursor)} className="min-h-11 rounded-lg bg-brand-soft px-4 text-sm font-bold text-brand-deep disabled:opacity-60">نمایش ردیف‌های بیشتر</button>}
         </>}
       </div>}
     </details>

@@ -7,26 +7,25 @@ import { suggestCategories, decideAutoApply, tokenize } from '../../services/cat
 import type { SuggestedCategory, SuggestResult } from '../../services/categorySuggest';
 import { ApiError } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
-import { useStore } from '../../context/StoreContext';
+import { fa, faText, inputDigits, PanelAction, PanelIssue, PanelLoading } from '../common/MerchantUI';
+import { HelpExplainer } from '../common/HelpExplainer';
 import { SupplierCategoryPicker, CategorySelection } from './SupplierCategoryPicker';
 import { SupplierProductDefinitionEditor } from './SupplierProductDefinitionEditor';
 import { SupplierDialog } from './SupplierDialog';
-import { SupplierResourceState } from './SupplierResourceState';
+import { SupplierResourceState, SupplyDialogTitle } from './SupplierPanel';
 import { useSupplierResource } from './useSupplierResource';
 import type { ProductSchema } from '../../types/productSchema';
 import { buildProductMatrix, serializeProductDraft, DraftProductSKU, selectionKey, ensureCanonicalUuid } from '../../services/productModel';
-import { Plus, Trash2, Loader2, ImagePlus, ExternalLink, AlertTriangle } from 'lucide-react';
+import { Trash2, ImagePlus, ExternalLink } from 'lucide-react';
 
 // Live propose form (Jl form block): supplier's new-product proposal.
 // Field order, labels, hints, validations and payload mirror live's Jl.
 const formatSep = (raw: string): string => {
-  const digits = raw.replace(/[۰-۹]/g, (ch) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(ch))).replace(/[^0-9]/g, '');
-  if (digits === '') return '';
-  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '٬').replace(/\d/g, (ch) => '۰۱۲۳۴۵۶۷۸۹'[parseInt(ch, 10)]);
+  const digits = inputDigits(raw).replace(/[^0-9]/g, '');
+  return digits ? faText(digits.replace(/\B(?=(\d{3})+(?!\d))/g, '٬')) : '';
 };
 
-const toLatinDigits = (raw: string): string =>
-  raw.replace(/[۰-۹٠-٩]/g, (ch) => String(ch.charCodeAt(0) - (ch >= '۰' ? 0x06f0 : 0x0660)));
+const toLatinDigits = inputDigits;
 
 const hasInvalidNumericChars = (raw: string): boolean =>
   !/^[\d\s,٬]*$/u.test(toLatinDigits(raw.trim()).replace(/\p{L}+$/u, ''));
@@ -255,7 +254,8 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = props => {
 const defaultWarranty = '۱۸ ماه گارانتی شرکتی';
 
 function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitted, onChallengeSubmitted, draftKey }: ProposeFormProps & { draftKey?: string }) {
-  const { toPersianDigits } = useStore();
+  const photoPicker = useRef<HTMLInputElement>(null);
+  const [requestPending, setRequestPending] = useState(false);
   const { success, error } = useToast();
 
   const [restoredDraft] = useState(() => readDraftFromStorage(draftKey));
@@ -353,6 +353,7 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
   const firstImage = images[0];
   const imageUploadGeneration = useRef(0);
   const [uploading, setUploading] = useState(false);
+  const [photoError, setPhotoError] = useState('');
   const [saving, setSaving] = useState(false);
   const [challenge, setChallenge] = useState<{ publicProductId: string; message: string } | null>(null);
   const [challengeProposal, setChallengeProposal] = useState<Record<string, unknown> | null>(null);
@@ -365,14 +366,21 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
   // Step-1 brand options: same endpoint the editor uses for its brand list.
   const [step1Brands, setStep1Brands] = useState<{ id: number; titleFa: string; titleEn: string }[]>([]);
   const [brandsLoading, setBrandsLoading] = useState(false);
+  const [brandsError, setBrandsError] = useState(false);
+  const [brandRetry, setBrandRetry] = useState(0);
 
   useEffect(() => {
+    setBrandsError(false);
     if (!category?.isLeaf || !category.slug) { setStep1Brands([]); setBrandsLoading(false); return; }
     let active = true;
     setBrandsLoading(true);
-    catalogApi.getProductAttributes(category.slug).then((data) => { if (active) setStep1Brands(data.brands); }).catch(() => { if (active) setStep1Brands([]); }).finally(() => { if (active) setBrandsLoading(false); });
+    catalogApi.getProductAttributes(category.slug).then(data => {
+      if (active) setStep1Brands(data.brands);
+    }).catch(() => {
+      if (active) { setBrandsError(true); setStep1Brands([]); }
+    }).finally(() => { if (active) setBrandsLoading(false); });
     return () => { active = false; };
-  }, [category?.slug, category?.isLeaf]);
+  }, [category?.slug, category?.isLeaf, brandRetry]);
 
   const discardStoredDraft = useCallback(() => {
     pendingDraft.current = null;
@@ -467,8 +475,7 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
       return next;
     });
   };
-  const fieldError = (field: string) => fieldErrors[field] ? <p id={fieldId(`error-${field}`)} role="alert" className="mt-1 text-xs text-rose-700">{fieldErrors[field]}</p> : null;
-  const invalidClass = (field: string) => fieldErrors[field] ? ' border-rose-400' : '';
+  const fieldError = (field: string) => fieldErrors[field] ? <p id={fieldId(`error-${field}`)} role="alert" data-prominent={field === Object.keys(fieldErrors)[0] || undefined}>{fieldErrors[field]}</p> : null;
   const invalidProps = (field: string) => fieldErrors[field]
     ? { 'aria-invalid': true as const, 'aria-describedby': fieldId(`error-${field}`) }
     : { 'aria-invalid': false as const };
@@ -658,6 +665,7 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
       }
     }
     const generation = imageUploadGeneration.current;
+    setPhotoError('');
     setUploading(true);
     try {
       const uploaded: string[] = [];
@@ -666,10 +674,12 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
       }
       if (generation !== imageUploadGeneration.current) return;
       setImages(current => [...current, ...uploaded]);
-      success(`${toPersianDigits(uploaded.length)} تصویر با موفقیت بارگذاری شد.`);
+      success(`${fa(uploaded.length)} تصویر با موفقیت بارگذاری شد.`);
     } catch (cause: unknown) {
       const name = (cause as { name?: string })?.name;
-      error(name === 'AbortError' ? 'آپلود بیش از حد طول کشید. لطفاً دوباره تلاش کنید.' : cause instanceof Error ? cause.message : 'خطا در برقراری ارتباط با سرور آپلود.');
+      if (generation === imageUploadGeneration.current) {
+        setPhotoError(name === 'AbortError' ? 'زمان بارگذاری پایان یافت.' : cause instanceof Error ? cause.message : 'ارتباط با سرور برقرار نشد.');
+      }
     } finally {
       setUploading(false);
     }
@@ -841,6 +851,7 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
       error('نام گارانتی، توضیح کامل (حداقل ۳۰ کاراکتر) و تصویر محصول الزامی است.');
       return;
     }
+    setRequestPending(true);
     try {
       await supplierApi.requestWarranty({ name: warrantyRequestName.trim(), description: description.trim(), images: [firstImage] });
       success('درخواست گارانتی برای بررسی مدیر ثبت شد.');
@@ -849,7 +860,7 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
       setWarrantyRequestName('');
     } catch (cause: unknown) {
       error(cause instanceof Error ? cause.message : 'ثبت درخواست گارانتی انجام نشد.');
-    }
+    } finally { setRequestPending(false); }
   };
 
   // Suggestion UI actions (step 1): tapping a chip is a hand pick — it
@@ -880,9 +891,12 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
   };
   const autoHintVisible = autoAppliedSlug !== null && category?.slug === autoAppliedSlug;
 
-  const inputClass = 'w-full min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-brand';
-  const labelClass = 'mb-1.5 block text-sm font-semibold text-slate-700';
-  const focusClass = 'focus-visible:ring-2 focus-visible:ring-brand';
+  const inputClass = 'supply-input';
+  const labelClass = 'supply-label';
+  const brandReason = brandsLoading ? 'در حال دریافت برندها…' : noBrand ? 'کالا بدون برند است.' :
+    !category?.isLeaf ? 'ابتدا دسته‌بندی را کامل کنید.' : undefined;
+  const warrantyReason = !firstImage ? 'در مرحلهٔ تصویر و بازبینی، یک تصویر اضافه کنید و به این مرحله برگردید.' :
+    description.trim().length < 30 ? 'توضیحات کالا را به ۳۰ نویسه برسانید.' : !warrantyRequestName.trim() ? 'نام گارانتی را وارد کنید.' : undefined;
 
   // ---- Step 4 review summary (read-only) ----
   const nicheTitle = allNiches.find((n) => n.id === selectedNicheIds[0])?.title ?? selectedNicheIds[0] ?? '—';
@@ -892,45 +906,38 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
   const descChars = Array.from(description.trim());
   const descPreview = descChars.slice(0, 120).join('') + (descChars.length > 120 ? '…' : '');
   const reviewRow = (label: string, value: React.ReactNode, editStep: WizardStep) => (
-    <div className="flex items-start justify-between gap-2 text-xs">
-      <span className="text-slate-500 shrink-0">{label}</span>
-      <span className="text-slate-800 flex-1 text-left break-words">{value}</span>
-      {editStep !== step && <button type="button" aria-label={`ویرایش ${label}`} onClick={() => changeStep(editStep)} className={`min-h-9 shrink-0 rounded-lg px-2 font-bold text-brand-deep ${focusClass}`}>ویرایش</button>}
+    <div className="supply-review-row">
+      <span className="merchant-meta">{label}</span>
+      <span>{value}</span>
+      {editStep !== step && <button type="button" aria-label={`ویرایش ${label}`} onClick={() => changeStep(editStep)}>ویرایش</button>}
     </div>
   );
 
   return (
     <>
       {confirmDiscard && <SupplierDialog titleId={fieldId('discard-title')} descriptionId={fieldId('discard-description')} onDismiss={() => setConfirmDiscard(false)}>
-        <h3 id={fieldId('discard-title')} className="text-base font-extrabold text-slate-900">پیش‌نویس پاک شود؟</h3>
-        <p id={fieldId('discard-description')} className="mt-2 text-sm leading-7 text-slate-700">اطلاعات و تصاویر این پیش‌نویس از فرم حذف می‌شود.</p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" autoFocus onClick={() => setConfirmDiscard(false)} className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-brand">ادامهٔ ویرایش</button>
-          <button type="button" onClick={clearDraft} className="min-h-11 rounded-xl bg-rose-700 px-3 text-sm font-bold text-white hover:bg-rose-800 focus-visible:ring-2 focus-visible:ring-rose-700">پاک کردن پیش‌نویس</button>
+        <h3 id={fieldId('discard-title')}>پیش‌نویس پاک شود؟</h3>
+        <p id={fieldId('discard-description')}>اطلاعات و تصاویر این پیش‌نویس از فرم حذف می‌شود.</p>
+        <div className="merchant-line">
+          <PanelAction autoFocus onClick={() => setConfirmDiscard(false)}>ادامهٔ ویرایش</PanelAction>
+          <PanelAction secondary onClick={clearDraft}>پاک کردن پیش‌نویس</PanelAction>
         </div>
       </SupplierDialog>}
       {challenge && (
-        <div className="bg-white rounded-2xl p-3.5 border shadow-sm space-y-3" style={{ borderColor: '#5d44f8' }}>
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" style={{ color: '#5d44f8' }} strokeWidth={1.5} />
-            <div className="space-y-1">
-              <h4 className="text-xs font-bold text-slate-800">این کالا قبلاً توسط تأمین‌کننده دیگری ثبت شده است</h4>
-              <p className="text-[11px] leading-5 text-slate-500">{challenge.message}</p>
-              <p className="text-[11px] leading-5 text-slate-500">اگر فکر می‌کنی می‌توانی همین کالا را عرضه کنی، درخواست چالش ثبت کن تا کارشناس بررسی کند. ثبت درخواست به‌معنای تأیید نیست؛ نتیجهٔ بررسی در بخش «درخواست‌های من» همین صفحه نمایش داده می‌شود.</p>
-              {challenge.publicProductId && (
-                <a href={`/product/${encodeURIComponent(challenge.publicProductId)}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-bold hover:underline" style={{ color: '#5d44f8' }}>
-                  <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} />
-                  <span>مشاهده صفحه عمومی این کالا</span>
-                </a>
-              )}
+        <SupplierDialog titleId={fieldId('challenge-title')} onDismiss={challengeSaving ? undefined : () => setChallenge(null)}>
+          <SupplyDialogTitle id={fieldId('challenge-title')} title="این کالا قبلاً ثبت شده است" onClose={() => setChallenge(null)} busy={challengeSaving}
+            help="می‌توانید برای همین کالا قیمت کمتر یا یک تنوع تازه پیشنهاد کنید. نتیجهٔ بررسی کارشناس را در درخواست‌های بررسی انحصار ببینید." />
+          <div className="supply-form">
+            <p>{challenge.message}</p>
+            {challenge.publicProductId && <a href={`/product/${encodeURIComponent(challenge.publicProductId)}`} target="_blank" rel="noreferrer" className="merchant-line">
+              <ExternalLink size={16} aria-hidden />مشاهدهٔ صفحهٔ عمومی این کالا
+            </a>}
+            <div role="group" aria-label="نوع درخواست بررسی کالا" className="merchant-tabs">
+              <button type="button" aria-pressed={challengeBranch === 'same_variant'} onClick={() => setChallengeBranch('same_variant')}>همین تنوع با قیمت کمتر</button>
+              <button type="button" aria-pressed={challengeBranch === 'new_variants'} onClick={() => setChallengeBranch('new_variants')}>تنوع تازه برای همین کالا</button>
             </div>
-          </div>
-          <div role="group" aria-label="نوع درخواست بررسی کالا" className="grid gap-2 sm:grid-cols-2">
-            <button type="button" aria-pressed={challengeBranch === 'same_variant'} onClick={() => setChallengeBranch('same_variant')} className={`min-h-11 rounded-xl border px-3 text-sm font-bold ${focusClass} ${challengeBranch === 'same_variant' ? 'border-brand-deep bg-brand-deep text-white' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>همین تنوع با قیمت کمتر</button>
-            <button type="button" aria-pressed={challengeBranch === 'new_variants'} onClick={() => setChallengeBranch('new_variants')} className={`min-h-11 rounded-xl border px-3 text-sm font-bold ${focusClass} ${challengeBranch === 'new_variants' ? 'border-brand-deep bg-brand-deep text-white' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>تنوع تازه برای همین کالا</button>
-          </div>
           {challengeBranch === 'same_variant' ? (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="supply-pair">
               <div>
                 <label htmlFor={fieldId('challenge-name')} className={labelClass}>نام تنوع موجود</label>
                 <input id={fieldId('challenge-name')} type="text" value={challengeVariantName} onChange={(e) => setChallengeVariantName(e.target.value)} placeholder="مثال: نارنجی" className={inputClass} />
@@ -947,51 +954,46 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
             </div>
           )}
           <div>
-            <label htmlFor={fieldId('challenge-price')} className={labelClass}>قیمت پیشنهادی تو (تومان)</label>
+            <label htmlFor={fieldId('challenge-price')} className={labelClass}>قیمت پیشنهادی (تومان)</label>
             <input id={fieldId('challenge-price')} type="text" inputMode="numeric" value={formatSep(challengePrice)} onChange={(e) => setChallengePrice(parseSep(e.target.value))} placeholder="قیمت عمده پیشنهادی" className={inputClass} />
           </div>
-          <div className="flex gap-2">
-            <button type="button" disabled={challengeSaving} onClick={submitChallenge} className="flex-1 min-h-[44px] rounded-xl text-white text-xs font-bold disabled:opacity-50" style={{ backgroundColor: '#5d44f8' }}>{challengeSaving ? 'در حال ثبت…' : 'ثبت درخواست چالش برای بررسی کارشناس'}</button>
-            <button type="button" onClick={() => setChallenge(null)} className="min-h-[44px] px-3 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold">انصراف</button>
+            <PanelAction pending={challengeSaving} onClick={submitChallenge}>ارسال برای بررسی کارشناس</PanelAction>
           </div>
-        </div>
+        </SupplierDialog>
       )}
-    <div className="space-y-5 rounded-2xl border border-brand-border bg-white p-4 shadow-sm sm:p-5">
-      <div className="space-y-4 border-b border-slate-100 pb-4">
-        <ol aria-label="مراحل پیشنهاد کالا" className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-          {STEP_LABELS.map((label, index) => {
-            const position = (index + 1) as WizardStep;
-            const current = position === step;
-            const itemClass = 'flex min-h-11 w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-start text-xs leading-5';
-            const content = <><span aria-hidden="true" className="font-extrabold tabular-nums">{toPersianDigits(position)}</span><span>{label}</span></>;
-            return <li key={label} aria-current={current ? 'step' : undefined} className="min-w-0">
-              {position < step ? (
-                <button type="button" aria-label={`بازگشت به مرحلهٔ ${label}`} onClick={() => changeStep(position)} className={`${itemClass} font-bold text-brand-deep hover:bg-brand-soft ${focusClass}`}>{content}</button>
-              ) : <span className={`${itemClass} ${current ? 'bg-brand-soft font-extrabold text-brand-deep' : 'bg-slate-50 text-slate-600'}`}>{content}</span>}
-            </li>;
-          })}
-        </ol>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="text-xs font-medium text-slate-500">مرحلهٔ {toPersianDigits(step)} از ۴</p>
-            <h3 ref={stepHeading} tabIndex={-1} className={`w-fit scroll-mt-24 rounded-sm text-lg font-extrabold text-slate-900 ${focusClass}`}>{STEP_LABELS[step - 1]}</h3>
-          </div>
-          <button type="button" aria-haspopup="dialog" onClick={() => setConfirmDiscard(true)} className="min-h-11 rounded-lg px-2 text-xs font-bold text-rose-700 hover:bg-rose-50 focus-visible:ring-2 focus-visible:ring-rose-700">پاک کردن پیش‌نویس</button>
+    <div className="supply-proposal supply-form">
+      <ol aria-label="مراحل پیشنهاد کالا" className="supply-progress">
+        {STEP_LABELS.map((label, index) => {
+          const position = (index + 1) as WizardStep;
+          const content = <><b>{fa(position)}</b><span>{label}</span></>;
+          return <li key={label} aria-current={position === step ? 'step' : undefined}>
+            {position < step ? (
+              <button type="button" aria-label={`بازگشت به مرحلهٔ ${label}`} onClick={() => changeStep(position)}>{content}</button>
+            ) : <span aria-label={label}>{content}</span>}
+          </li>;
+        })}
+      </ol>
+      <div className="supply-between">
+        <div>
+          <p className="merchant-meta">مرحلهٔ {fa(step)} از {fa(STEP_LABELS.length)}</p>
+          <h3 ref={stepHeading} tabIndex={-1}>{STEP_LABELS[step - 1]}</h3>
         </div>
+        <button type="button" aria-haspopup="dialog" className="merchant-meta" onClick={() => setConfirmDiscard(true)}>پاک کردن پیش‌نویس</button>
       </div>
 
+
       {step === 1 && (
-        <div className="space-y-3">
+        <div className="supply-form">
           <div>
             <label htmlFor={fieldId('title')} className={labelClass}>نام کالا</label>
-            <input id={fieldId('title')} ref={refFor('title')} type="text" placeholder="مثال: ساعت هوشمند اولترا ۴…" value={title} onChange={(e) => { const nextTitle = e.target.value; setTitle(nextTitle); clearFieldError('title'); if (dismissedAutoRef.current && dismissedAutoRef.current.title !== nextTitle) dismissedAutoRef.current = null; }} className={inputClass + invalidClass('title')} {...invalidProps('title')} />
+            <input id={fieldId('title')} ref={refFor('title')} type="text" placeholder="مثال: ساعت هوشمند اولترا ۴…" value={title} onChange={(e) => { const nextTitle = e.target.value; setTitle(nextTitle); clearFieldError('title'); if (dismissedAutoRef.current && dismissedAutoRef.current.title !== nextTitle) dismissedAutoRef.current = null; }} className={inputClass} {...invalidProps('title')} />
             {fieldError('title')}
             {suggestions?.verdict === 'chips' && suggestions.top.length > 0 && (
-              <div className="mt-1.5">
-                <p className="text-[10px] text-slate-600 mb-1">دستهٔ پیشنهادی:</p>
-                <div className="flex flex-wrap gap-1.5">
+              <div>
+                <p className="merchant-meta">دستهٔ پیشنهادی:</p>
+                <div className="merchant-line">
                   {suggestions.top.map((suggestion) => (
-                    <button key={suggestion.slug} type="button" onClick={() => applySuggestionChip(suggestion)} className="px-2 py-1 rounded-lg text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 hover:bg-violet-100">
+                    <button key={suggestion.slug} type="button" onClick={() => applySuggestionChip(suggestion)} className="merchant-button merchant-secondary">
                       {suggestion.pathDisplay}
                     </button>
                   ))}
@@ -999,46 +1001,55 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
               </div>
             )}
           </div>
-          <div className="space-y-4 border-t border-slate-100 pt-4">
+          <div className="supply-form">
             <div>
               <p id={fieldId('category-label')} className={labelClass}>دسته‌بندی کالا</p>
-              <div ref={refFor('category')} tabIndex={-1} role="group" aria-labelledby={fieldId('category-label')} {...invalidProps('category')} className={focusClass}>
+              <div ref={refFor('category')} tabIndex={-1} role="group" aria-labelledby={fieldId('category-label')} {...invalidProps('category')} className="supply-form">
                 <SupplierCategoryPicker value={category} reloadSignal={categoryReloadSignal} onCategoriesLoaded={setPickerCategories} onSelect={(cat) => { categoryRef.current = cat; autoSlugRef.current = null; setAutoAppliedSlug(null); setCategory(cat); setBrand(''); clearFieldError('category'); clearFieldError('brand'); }} />
               </div>
               {autoHintVisible && category && (
-                <p className="text-[11px] leading-5 text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-2.5 py-1.5 mt-1.5 flex items-center justify-between gap-2">
-                  <span>دستهٔ پیشنهادی بر اساس نام کالا: {category.pathDisplay} — اگر درست نیست، عوضش کن.</span>
-                  <button type="button" onClick={clearAutoSuggestion} className="shrink-0 font-bold underline">حذف</button>
+                <p className="merchant-line">
+                  <span>دسته بر اساس نام کالا پیشنهاد شد.</span>
+                  <button type="button" onClick={clearAutoSuggestion} className="underline">حذف</button>
                 </p>
               )}
               {fieldError('category')}
             </div>
             <div>
-              <label htmlFor={fieldId('brand')} className={labelClass}>برند محصول</label>
-              <select id={fieldId('brand')} ref={refFor('brand')} aria-label="برند محصول" disabled={brandsLoading || noBrand || !category?.isLeaf} value={brand} onChange={(e) => { setBrand(e.target.value); setNoBrand(false); clearFieldError('brand'); }} className={inputClass + invalidClass('brand')} {...invalidProps('brand')}>
+              <div className="supply-between">
+                <label htmlFor={fieldId('brand')} className={labelClass}>برند محصول</label>
+                <label className="merchant-line"><input type="checkbox" checked={noBrand} onChange={(e) => { setNoBrand(e.target.checked); clearFieldError('brand'); }} />بدون برند</label>
+              </div>
+              {brandsError && <PanelIssue retry={() => setBrandRetry(n => n + 1)}>فهرست برندها دریافت نشد.</PanelIssue>}
+              {brandsLoading ? <PanelLoading rows={1} label="دریافت برندها…" /> : <select id={fieldId('brand')} ref={refFor('brand')}
+                aria-label="برند محصول" disabled={!!brandReason} title={brandReason} value={brand}
+                onChange={e => { setBrand(e.target.value); setNoBrand(false); clearFieldError('brand'); }} className={inputClass} {...invalidProps('brand')}>
                 <option value="">انتخاب برند همین دسته</option>
                 {step1Brands.map((b) => <option key={b.id} value={b.titleFa}>{b.titleFa}{b.titleEn && b.titleEn !== b.titleFa ? ` (${b.titleEn})` : ''}</option>)}
-              </select>
+              </select>}
+              {!brandsLoading && !brandsError && category?.isLeaf && !step1Brands.length && !noBrand &&
+                <p className="merchant-meta">برندی برای این دسته ثبت نشده است.</p>}
               {fieldError('brand')}
-              <label className="mt-1.5 flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={noBrand} onChange={(e) => { setNoBrand(e.target.checked); clearFieldError('brand'); }} />بدون برند</label>
             </div>
             <fieldset>
-              <legend className={labelClass}>موضوع کالا (نیچ)</legend>
-              <p className="mb-2 text-xs leading-5 text-slate-600">یک موضوع انتخاب کن تا فروشگاه‌ها بتوانند کالا را پیدا کنند.</p>
-              {nichesResource.loading ? <p role="status" className="text-xs text-slate-600">در حال دریافت موضوع‌های کالا…</p>
-                : allNiches.length === 0 && <div role="alert" className="space-y-2 rounded-xl bg-rose-50 p-3 text-xs text-rose-800">
+              <legend className="merchant-line">
+                موضوع کالا
+                <HelpExplainer title="موضوع کالا" text="موضوع به فروشگاه‌ها کمک می‌کند کالا را پیدا کنند. اگر موضوع ویژهٔ این دسته موجود نباشد، فهرست کامل را می‌بینید." />
+              </legend>
+              {nichesResource.loading ? <PanelLoading rows={1} label="در حال دریافت موضوع‌های کالا…" />
+                : allNiches.length === 0 && <div role="alert" className="supply-between">
                   <p>{nichesResource.error ? 'دریافت موضوع‌های کالا انجام نشد.' : 'هنوز موضوعی برای ثبت کالا در دسترس نیست.'}</p>
-                  <button type="button" onClick={() => { clearFieldError('niche'); void nichesResource.reload(); }} className="min-h-11 rounded-lg bg-white px-3 font-bold focus-visible:ring-2 focus-visible:ring-brand">دریافت دوبارهٔ موضوع‌ها</button>
+                  <PanelAction secondary onClick={() => { clearFieldError('niche'); void nichesResource.reload(); }}>دریافت دوبارهٔ موضوع‌ها</PanelAction>
                 </div>}
               {showNoMappingNote && (
-                <p className="text-[10px] leading-5 bg-slate-50 border border-slate-200 text-slate-500 rounded-xl px-2.5 py-2 mb-1.5">برای این دسته نیچ تخصصی ثبت نشده است؛ همهٔ موضوع‌ها نمایش داده می‌شوند — یکی را انتخاب کن.</p>
+                <p className="merchant-meta">همهٔ موضوع‌ها نمایش داده می‌شوند.</p>
               )}
-              <div ref={refFor('niche')} tabIndex={-1} {...invalidProps('niche')} className={`flex flex-wrap gap-1.5 ${focusClass}`}>
+              <div ref={refFor('niche')} tabIndex={-1} {...invalidProps('niche')} className="supply-options">
                 {visibleNiches.map((niche) => {
                   const isSelected = selectedNicheIds.includes(niche.id);
                   return (
-                    <label key={niche.id} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 text-xs font-bold focus-within:ring-2 focus-within:ring-brand ${isSelected ? 'bg-brand-deep text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
-                      <input type="radio" name={fieldId('niche')} value={niche.id} checked={isSelected} className="sr-only" onChange={() => { toggleNiche(niche.id); clearFieldError('niche'); }} />
+                    <label key={niche.id} className="merchant-line">
+                      <input type="radio" name={fieldId('niche')} value={niche.id} checked={isSelected} onChange={() => { toggleNiche(niche.id); clearFieldError('niche'); }} />
                       {niche.title}
                     </label>
                   );
@@ -1047,53 +1058,55 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
               {fieldError('niche')}
             </fieldset>
           </div>
-          <div className="pt-2 border-t border-slate-100">
+          <div className="supply-rule">
             <label htmlFor={fieldId('description')} className={labelClass}>توضیحات کامل محصول</label>
-            <textarea id={fieldId('description')} ref={refFor('description')} value={description} onChange={(e) => { setDescription(e.target.value); clearFieldError('description'); }} placeholder="ویژگی‌ها، کاربردها و مزایای کالا" rows={3} className={inputClass + invalidClass('description')} aria-describedby={fieldId('description-help')} {...invalidProps('description')} />
+            <textarea id={fieldId('description')} ref={refFor('description')} value={description} onChange={(e) => { setDescription(e.target.value); clearFieldError('description'); }} placeholder="ویژگی‌ها، کاربردها و مزایای کالا" rows={3} className={inputClass} aria-describedby={fieldId('description-help')} {...invalidProps('description')} />
             {fieldError('description')}
-            <p id={fieldId('description-help')} className="mt-1 text-xs text-slate-600">{toPersianDigits(Array.from(description.trim()).length)} نویسه وارد شده. حداقل ۳۰ نویسه لازم است.</p>
+            <p id={fieldId('description-help')} className="merchant-meta">{fa(Array.from(description.trim()).length)} نویسه · حداقل ۳۰</p>
           </div>
         </div>
       )}
 
       {step === 2 && (
-        <div className="space-y-3">
-          <fieldset className="rounded-xl border p-3 space-y-2">
-            <legend className="text-xs font-bold">نوع محصول</legend>
-            <label className="inline-flex items-center gap-2 ml-4 text-xs"><input type="radio" name="productType" checked={productType === 'simple'} onChange={() => setProductType('simple')} />محصول تکی — یک قیمت و موجودی</label>
-            <label className="inline-flex items-center gap-2 text-xs"><input type="radio" name="productType" checked={productType === 'variable'} onChange={() => setProductType('variable')} />محصول متغیر — قیمت و موجودی برای هر تنوع</label>
+        <div className="supply-form">
+          <fieldset className="supply-options">
+            <legend>نوع محصول</legend>
+            <label className="merchant-line"><input type="radio" name="productType" checked={productType === 'simple'} onChange={() => setProductType('simple')} />تکی، با یک قیمت و موجودی</label>
+            <label className="merchant-line"><input type="radio" name="productType" checked={productType === 'variable'} onChange={() => setProductType('variable')} />چند مدل با قیمت و موجودی جداگانه</label>
           </fieldset>
-          <fieldset className="space-y-2 border-t border-slate-100 pt-3">
-            <legend className="pe-2 text-sm font-extrabold text-slate-800">وزن و ابعاد مشترک کالا</legend>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <fieldset className="supply-form supply-rule">
+            <legend className="merchant-line">وزن و ابعاد مشترک کالا
+              <HelpExplainer title="وزن و ابعاد مشترک" text="برای هر مدلی که وزن یا اندازهٔ متفاوتی دارد، مقدار مخصوص آن را در بخش مدل‌ها وارد کنید." />
+            </legend>
+            <div className="supply-pair">
               <div>
                 <label htmlFor={fieldId('weight')} className={labelClass}>وزن (گرم)</label>
-                <input id={fieldId('weight')} ref={refFor('weightDims')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(weightGrams)} onChange={(e) => { setWeightGrams(e.target.value); clearFieldError('weightDims'); }} placeholder="۱٬۲۰۰" className={inputClass + invalidClass('weightDims')} {...invalidProps('weightDims')} />
+                <input id={fieldId('weight')} ref={refFor('weightDims')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(weightGrams)} onChange={(e) => { setWeightGrams(e.target.value); clearFieldError('weightDims'); }} className={inputClass} {...invalidProps('weightDims')} />
               </div>
               <div>
                 <label htmlFor={fieldId('length')} className={labelClass}>طول (سانتی‌متر)</label>
-                <input id={fieldId('length')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(lengthCm)} onChange={(e) => { setLengthCm(e.target.value); clearFieldError('weightDims'); }} placeholder="۴۰" className={inputClass + invalidClass('weightDims')} {...invalidProps('weightDims')} />
+                <input id={fieldId('length')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(lengthCm)} onChange={(e) => { setLengthCm(e.target.value); clearFieldError('weightDims'); }} className={inputClass} {...invalidProps('weightDims')} />
               </div>
               <div>
                 <label htmlFor={fieldId('width')} className={labelClass}>عرض (سانتی‌متر)</label>
-                <input id={fieldId('width')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(widthCm)} onChange={(e) => { setWidthCm(e.target.value); clearFieldError('weightDims'); }} placeholder="۳۰" className={inputClass + invalidClass('weightDims')} {...invalidProps('weightDims')} />
+                <input id={fieldId('width')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(widthCm)} onChange={(e) => { setWidthCm(e.target.value); clearFieldError('weightDims'); }} className={inputClass} {...invalidProps('weightDims')} />
               </div>
               <div>
                 <label htmlFor={fieldId('height')} className={labelClass}>ارتفاع (سانتی‌متر)</label>
-                <input id={fieldId('height')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(heightCm)} onChange={(e) => { setHeightCm(e.target.value); clearFieldError('weightDims'); }} placeholder="۲۰" className={inputClass + invalidClass('weightDims')} {...invalidProps('weightDims')} />
+                <input id={fieldId('height')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(heightCm)} onChange={(e) => { setHeightCm(e.target.value); clearFieldError('weightDims'); }} className={inputClass} {...invalidProps('weightDims')} />
               </div>
             </div>
             {fieldError('weightDims')}
-            <p className="text-xs leading-6 text-slate-600">این مقادیر برای همهٔ تنوع‌ها استفاده می‌شوند. اگر تنوعی اندازه یا وزن متفاوتی دارد، فقط همان مورد را در جدول تنوع‌ها وارد کنید.</p>
+
           </fieldset>
-          {step2Error && <p ref={step2AlertRef} role="alert" className="text-[11px] leading-5 text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-2">{step2Error}</p>}
+          {step2Error && <p ref={step2AlertRef} role="alert">{step2Error}</p>}
           <SupplierProductDefinitionEditor categorySlug={category?.isLeaf===false?null:category?.slug??null} productType={productType} schema={productSchema} onSchema={(s) => { setProductSchema(s); setStep2Error(null); }} rows={variants} onRows={(r) => { setVariants(r); setStep2Error(null); }} brand={brand} noBrand={noBrand} onBrand={value=>{setBrand(value);setNoBrand(false)}} onNoBrand={setNoBrand} sessionToken={sessionToken} hideBrand />
         </div>
       )}
 
       {step === 3 && (
-        <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="supply-form">
+          <div className="merchant-fields">
             <div>
               <label htmlFor={fieldId('warranty')} className={labelClass}>شرایط گارانتی</label>
               <select id={fieldId('warranty')} value={warranty} onChange={(e) => { if (e.target.value !== '__request__') setWarranty(e.target.value); else setRequestingWarranty(true); }} className={inputClass}>
@@ -1104,7 +1117,7 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
             </div>
             <div>
               <label htmlFor={fieldId('prep-days')} className={labelClass}>آماده‌سازی (روز)</label>
-              <input id={fieldId('prep-days')} type="text" inputMode="numeric" value={formatSep(prepDays)} onChange={(e) => setPrepDays(parseSep(e.target.value))} placeholder="۱" className={inputClass} />
+              <input id={fieldId('prep-days')} type="text" inputMode="numeric" value={formatSep(prepDays)} onChange={(e) => setPrepDays(parseSep(e.target.value))} className={inputClass} />
             </div>
             <div>
               <label htmlFor={fieldId('fulfillment')} className={labelClass}>روش ارسال</label>
@@ -1114,7 +1127,7 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
               </select>
             </div>
           </div>
-          <div className={`space-y-1.5 ${focusClass}`} ref={refFor('origin')} tabIndex={-1}>
+          <div className="supply-form" ref={refFor('origin')} tabIndex={-1}>
             {(warehouses.length > 0 || warehouseId) && (
               <>
                 <label htmlFor={fieldId('origin')} className={labelClass}>انبار مبدأ موجودی</label>
@@ -1125,122 +1138,87 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
                   <option key={w.id} value={w.id}>{w.name} — {w.cityName}{w.isDefault ? ' (پیش‌فرض)' : ''}</option>
                   ))}
                 </select>
-                <p className="text-xs leading-5 text-slate-600">انبار مبدأ، محل نگهداری موجودی اولیهٔ کالا است.</p>
+
               </>
             )}
             <SupplierResourceState loading={warehousesResource.loading} error={warehousesResource.error} retry={() => { clearFieldError('origin'); void warehousesResource.reload(); }} />
             {!warehousesResource.loading && !warehousesResource.error && warehouses.length === 0 && initialStock > 0 && (
-              <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-6 text-amber-950">
+              <div className="supply-form">
                 {!fieldErrors.origin && <p>برای ثبت موجودی اولیه، یک انبار مبدأ فعال لازم است.</p>}
                 {onOpenWarehouses
-                  ? <button type="button" onClick={onOpenWarehouses} className={`min-h-11 rounded-lg bg-white px-3 font-bold ${focusClass}`}>رفتن به انبارهای من</button>
+                  ? <button type="button" onClick={onOpenWarehouses} className="merchant-button merchant-secondary">رفتن به انبارهای من</button>
                   : <p>از مدیر حساب بخواه انبار مبدأ را ثبت کند.</p>}
               </div>
             )}
             {fieldError('origin')}
           </div>
-          <details open={Boolean(packLengthCm || packWidthCm || packHeightCm)} className="rounded-xl border border-slate-200 px-3">
-            <summary className={`min-h-11 cursor-pointer rounded-lg py-3 text-sm font-bold text-slate-700 ${focusClass}`}>ابعاد بسته‌بندی (اختیاری)</summary>
-            <div className="grid gap-2 pb-2 sm:grid-cols-3">
+          <details open={Boolean(packLengthCm || packWidthCm || packHeightCm)} className="supply-detail">
+            <summary>ابعاد بسته‌بندی (اختیاری)</summary>
+            <div className="merchant-fields">
               <div>
                 <label htmlFor={fieldId('pack-length')} className={labelClass}>طول بسته (سانتی‌متر)</label>
-                <input id={fieldId('pack-length')} ref={refFor('packaging')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(packLengthCm)} onChange={(e) => { setPackLengthCm(e.target.value); clearFieldError('packaging'); }} placeholder="۴۵" className={inputClass + invalidClass('packaging')} {...invalidProps('packaging')} />
+                <input id={fieldId('pack-length')} ref={refFor('packaging')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(packLengthCm)} onChange={(e) => { setPackLengthCm(e.target.value); clearFieldError('packaging'); }} className={inputClass} {...invalidProps('packaging')} />
               </div>
               <div>
                 <label htmlFor={fieldId('pack-width')} className={labelClass}>عرض بسته (سانتی‌متر)</label>
-                <input id={fieldId('pack-width')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(packWidthCm)} onChange={(e) => { setPackWidthCm(e.target.value); clearFieldError('packaging'); }} placeholder="۳۵" className={inputClass + invalidClass('packaging')} {...invalidProps('packaging')} />
+                <input id={fieldId('pack-width')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(packWidthCm)} onChange={(e) => { setPackWidthCm(e.target.value); clearFieldError('packaging'); }} className={inputClass} {...invalidProps('packaging')} />
               </div>
               <div>
                 <label htmlFor={fieldId('pack-height')} className={labelClass}>ارتفاع بسته (سانتی‌متر)</label>
-                <input id={fieldId('pack-height')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(packHeightCm)} onChange={(e) => { setPackHeightCm(e.target.value); clearFieldError('packaging'); }} placeholder="۲۵" className={inputClass + invalidClass('packaging')} {...invalidProps('packaging')} />
+                <input id={fieldId('pack-height')} type="text" inputMode="numeric" value={formatPositiveIntegerInput(packHeightCm)} onChange={(e) => { setPackHeightCm(e.target.value); clearFieldError('packaging'); }} className={inputClass} {...invalidProps('packaging')} />
               </div>
             </div>
             {fieldError('packaging')}
-            <p className="pb-3 text-xs leading-6 text-slate-600">اگر بسته‌بندی ثابتی داری، اندازه‌اش را برای محاسبه هزینه پست وارد کن.</p>
+
           </details>
         </div>
       )}
 
       {step === 4 && (
-        <div className="space-y-4">
-          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <input type="checkbox" id={fieldId('original')} checked={isOriginal} onChange={(e) => setIsOriginal(e.target.checked)} className="size-4 rounded accent-brand-deep" />
-            <label htmlFor={fieldId('original')} className="flex-1 cursor-pointer text-sm font-bold text-slate-700">
-              این محصول اصل و اورجینال است
-              <span className="block text-slate-500 font-normal mt-0.5">(در غیر این صورت برچسب &quot;غیر اصل&quot; روی کارت محصول نمایش داده می‌شود)</span>
-            </label>
-          </div>
-          <div className="space-y-2 border-t border-slate-100 pt-4">
-            <h4 className="text-sm font-extrabold text-slate-800">تصاویر محصول</h4>
-            {uploading && (
-              <div role="status" className="flex items-center justify-center gap-2 rounded-xl border border-brand-border bg-brand-soft p-3">
-                <div aria-hidden="true" className="h-4 w-4 rounded-full border-2 border-brand-deep border-t-transparent motion-safe:animate-spin" />
-                <span className="text-xs font-bold text-brand-deep">در حال آپلود تصویر در سرور…</span>
+        <div className="supply-form">
+          <label className="merchant-line">
+            <input type="checkbox" id={fieldId('original')} checked={isOriginal} onChange={e => setIsOriginal(e.target.checked)} />
+            این محصول اصل و اورجینال است
+          </label>
+          <div className="supply-form supply-rule">
+            <div className="supply-between">
+              <div className="merchant-line">
+                <h4>تصاویر محصول</h4>
+                <HelpExplainer title="تصاویر محصول" text="تا ۸ تصویر JPG، PNG یا WEBP با حجم هرکدام حداکثر ۲ مگابایت انتخاب کنید. اولین تصویر در فروشگاه نمایش داده می‌شود. برای تغییر آن روی «شاخص شود» بزنید." />
               </div>
-            )}
-            {images.length > 0 ? (
-              <div className="space-y-2">
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {images.map((src, i) => (
-                    <div key={i} className="relative aspect-square rounded-xl overflow-hidden border border-slate-200 bg-white group">
-                      {src ? (
-                        <img src={src} alt={`تصویر ${i + 1}`} className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-slate-50">
-                          <ImagePlus className="w-6 h-6 text-slate-300"  strokeWidth={1.5}/>
-                        </div>
-                      )}
-                      {i === 0 && (
-                        <span className="absolute top-1 right-1 bg-amber-400 text-amber-950 text-[8px] font-bold px-1.5 py-0.5 rounded-full">شاخص</span>
-                      )}
-                      {i > 0 && (
-                        <button type="button" onClick={() => setImages(current => {
-                          const selected = current[i];
-                          return selected ? [selected, ...current.filter((_, index) => index !== i)] : current;
-                        })} aria-label={`انتخاب تصویر ${toPersianDigits(i + 1)} به‌عنوان شاخص`}
-                          className="absolute inset-x-1 bottom-1 min-h-8 rounded-lg bg-white/95 px-1 text-[10px] font-bold text-brand-deep shadow-sm focus-visible:ring-2 focus-visible:ring-brand">
-                          شاخص شود
-                        </button>
-                      )}
-                      <button type="button" onClick={() => removeImage(i)} className="absolute top-1 left-1 p-2 min-h-[32px] min-w-[32px] rounded-lg bg-rose-500 text-white" title="حذف" aria-label={`حذف تصویر ${toPersianDigits(i + 1)}`}>
-                        <Trash2 className="w-4 h-4"  strokeWidth={1.5}/>
-                      </button>
-                    </div>
-                  ))}
-                  {images.length < 8 && (
-                    <label htmlFor="product-image-input" className={`flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-brand-border bg-brand-soft/40 text-brand-deep transition-colors hover:border-brand-deep focus-within:ring-2 focus-within:ring-brand ${uploading ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}>
-                      <ImagePlus className="w-5 h-5"  strokeWidth={1.5}/>
-                      <span className="text-xs font-bold">افزودن</span>
-                      <input id="product-image-input" aria-label="افزودن تصاویر محصول" type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={uploading} onChange={onFiles} className="sr-only" />
-                    </label>
-                  )}
-                </div>
-                <p className="text-[10px] text-slate-400">{toPersianDigits(images.length)} تصویر بارگذاری شد • برای تغییر تصویر شاخص، روی «شاخص شود» بزنید.</p>
-                {images.length === 1 && (
-                  <p className="text-[10px] leading-5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-2.5 py-2">گالری این کالا فعلاً تک‌تصویری است؛ چند زاویه و نمای نزدیک اضافه کنید تا خریدار بهتر ببیند.</p>
+              <span className="merchant-meta">{fa(images.length)} از ۸</span>
+            </div>
+            {images.length > 0 ? <div className="supply-rows">
+              {images.map((src, i) => <article key={src || i} className="supply-between group">
+                {src && <img src={src} alt={`تصویر ${fa(i + 1)}`} className="supply-photo size-20 object-contain" />}
+                {i === 0 ? <span className="supply-tag">شاخص</span> : (
+                  <button type="button" className="min-h-11" onClick={() => setImages(current => {
+                    const selected = current[i];
+                    return selected ? [selected, ...current.filter((_, index) => index !== i)] : current;
+                  })} aria-label={`انتخاب تصویر ${fa(i + 1)} به‌عنوان شاخص`}>شاخص شود</button>
                 )}
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <label htmlFor="product-image-input" className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 p-4 text-center transition-colors hover:border-brand focus-within:ring-2 focus-within:ring-brand ${uploading ? 'opacity-50 pointer-events-none cursor-not-allowed' : 'cursor-pointer'}`}>
-                  <div className="flex items-center gap-2 text-brand-deep font-bold text-xs mb-1">
-                    <ImagePlus className="w-4 h-4"  strokeWidth={1.5}/>
-                    <span>انتخاب تصاویر محصول از دستگاه</span>
-                  </div>
-                  <span className="text-xs text-slate-600">تا ۸ تصویر JPG، PNG یا WEBP، هرکدام حداکثر ۲ مگابایت</span>
-                  <input id="product-image-input" aria-label="انتخاب تصاویر محصول از دستگاه" type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={uploading} onChange={onFiles} className="sr-only" />
-                </label>
-              </div>
-            )}
+                <button type="button" className="grid min-h-11 min-w-11 place-items-center" onClick={() => removeImage(i)} title="حذف" aria-label={`حذف تصویر ${fa(i + 1)}`}>
+                  <Trash2 aria-hidden size={20} />
+                </button>
+              </article>)}
+            </div> : <p className="merchant-meta">هنوز تصویری ندارید. اولین تصویر، تصویر شاخص می‌شود.</p>}
+            {photoError && <p role="alert">{photoError}</p>}
+            {images.length < 8 && <>
+              <input hidden ref={photoPicker} id="product-image-input" aria-label="افزودن تصاویر محصول" type="file"
+                accept="image/jpeg,image/png,image/webp" multiple disabled={uploading} onChange={onFiles} />
+              <PanelAction secondary onClick={() => photoPicker.current?.click()} pending={uploading}>
+                <ImagePlus aria-hidden size={20} />{photoError ? 'تلاش دوباره' : images.length ? 'افزودن تصویر' : 'انتخاب تصاویر محصول از دستگاه'}
+              </PanelAction>
+            </>}
           </div>
-          <div className="divide-y divide-slate-100 border-t border-slate-100 pt-4 [&>div]:min-h-10 [&>div]:items-center">
-            <h4 className="pb-2 text-sm font-extrabold text-slate-800">بازبینی پیشنهاد</h4>
+          <div className="supply-form supply-rule">
+            <h4>بازبینی پیشنهاد</h4>
             {reviewRow('نام کالا', title.trim() || '—', 1)}
             {reviewRow('دسته‌بندی', category?.pathDisplay ?? '—', 1)}
             {reviewRow('برند', noBrand ? 'بدون برند' : brand.trim() || '—', 1)}
             {reviewRow('توضیحات', descPreview || '—', 1)}
             {reviewRow('موضوع (نیچ)', nicheTitle, 1)}
-            {reviewRow('تنوع‌ها', `${toPersianDigits(reviewVariantCount)} تنوع • ${toPersianDigits(initialStock)} موجودی • ${reviewMinCost !== null ? `${toPersianDigits(reviewMinCost)} تومان` : '—'}`, 2)}
+            {reviewRow('تنوع‌ها', `${fa(reviewVariantCount)} تنوع • ${fa(initialStock)} موجودی • ${reviewMinCost !== null ? `${fa(reviewMinCost)} تومان` : '—'}`, 2)}
             {reviewRow('گارانتی', warranty, 3)}
             {reviewRow('آماده‌سازی', `${formatSep(prepDays) || '۱'} روز`, 3)}
             {reviewRow('روش ارسال', fulfillment === 'supplier_direct' ? 'ارسال مستقیم از تأمین‌کننده' : 'ارسال از انبار مرکزی', 3)}
@@ -1249,37 +1227,36 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
             {reviewRow('بسته‌بندی', packLengthCm && packWidthCm && packHeightCm ? `${formatSep(packLengthCm)}×${formatSep(packWidthCm)}×${formatSep(packHeightCm)} سانتی‌متر` : '—', 3)}
             {reviewRow('اصل بودن', isOriginal ? 'اصل و اورجینال' : 'غیر اصل', 4)}
             {reviewRow('تصاویر', images.length > 0 ? (
-              <span className="inline-flex items-center gap-2">
-                <img src={images[0]} alt="تصویر شاخص" className="w-8 h-8 rounded-lg object-cover border border-slate-200" />
-                <span>{toPersianDigits(images.length)} تصویر</span>
+              <span className="merchant-line">
+                <img src={images[0]} alt="تصویر شاخص" className="supply-photo size-20 object-contain" />
+                <span>{fa(images.length)} تصویر</span>
               </span>
             ) : '—', 4)}
           </div>
         </div>
       )}
 
-      <div className="sticky bottom-0 z-10 -mx-4 -mb-4 border-t border-slate-200 bg-white px-4 pt-3 sm:-mx-5 sm:-mb-5 sm:px-5" style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}>
-        <div className="flex gap-2">
-          {step > 1 && (
-            <button type="button" onClick={goBack} className={`min-h-11 rounded-xl bg-slate-100 px-4 text-sm font-bold text-slate-700 ${focusClass}`}>بازگشت</button>
-          )}
-          {step < 4 ? (
-            <button type="button" onClick={goNext} disabled={saving || uploading} className={`min-h-11 flex-1 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white disabled:opacity-50 ${focusClass}`}>ادامه</button>
-          ) : (
-            <button type="button" onClick={submit} disabled={saving || uploading} className={`min-h-11 flex-1 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white disabled:opacity-50 ${focusClass}`}>{saving ? 'در حال ارسال…' : 'فرستادن برای بررسی مدیر'}</button>
-          )}
-        </div>
+      <div className="supply-between supply-rule">
+        {step > 1 && <PanelAction secondary onClick={goBack} disabled={saving} title={saving ? 'در حال ثبت…' : undefined}>بازگشت</PanelAction>}
+        {step < 4 ? (
+          <PanelAction onClick={goNext} pending={saving || uploading} arrow>ادامه</PanelAction>
+        ) : (
+          <PanelAction onClick={submit} pending={saving}
+            reason={uploading ? 'در حال بارگذاری تصاویر…' : undefined}>
+            فرستادن برای بررسی مدیر
+          </PanelAction>
+        )}
       </div>
       {requestingWarranty && (
-        <SupplierDialog titleId={fieldId('warranty-dialog-title')} onDismiss={() => setRequestingWarranty(false)}>
-          <div className="space-y-3">
-            <h3 id={fieldId('warranty-dialog-title')} className="text-base font-bold">گارانتی من در لیست نیست</h3>
-            <input aria-label="نام گارانتی جدید" value={warrantyRequestName} onChange={(e) => setWarrantyRequestName(e.target.value)} placeholder="نام گارانتی پیشنهادی" className="w-full rounded-xl border p-2 text-xs" />
-            <p className="text-[11px] text-slate-500">توضیحات کامل محصول از فرم پیشنهاد استفاده می‌شود و حداقل ۳۰ کاراکتر لازم است. تصویر محصول نیز باید بارگذاری شده باشد.</p>
-            <div className="flex gap-2">
-              <button type="button" onClick={submitWarrantyRequest} className="flex-1 rounded-xl bg-brand-deep p-2 text-xs font-bold text-white">ارسال برای بررسی مدیر</button>
-              <button type="button" onClick={() => setRequestingWarranty(false)} className="rounded-xl bg-slate-100 p-2 text-xs">انصراف</button>
-            </div>
+        <SupplierDialog titleId={fieldId('warranty-dialog-title')} onDismiss={requestPending ? undefined : () => setRequestingWarranty(false)}>
+          <SupplyDialogTitle id={fieldId('warranty-dialog-title')} title="گارانتی من در لیست نیست" onClose={() => setRequestingWarranty(false)} busy={requestPending}
+            help="توضیحات و تصویر کالا همراه نام گارانتی برای بررسی مدیر ارسال می‌شوند." />
+          <div className="supply-form">
+            <label className="supply-field">نام گارانتی جدید
+              <input value={warrantyRequestName} onChange={e => setWarrantyRequestName(e.target.value)} />
+            </label>
+            <PanelAction pending={requestPending} reason={warrantyReason} onClick={submitWarrantyRequest}>ارسال برای بررسی مدیر</PanelAction>
+            <PanelAction secondary onClick={() => setRequestingWarranty(false)} disabled={requestPending} title={requestPending ? 'در حال ارسال…' : undefined}>انصراف</PanelAction>
           </div>
         </SupplierDialog>
       )}

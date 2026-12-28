@@ -1,36 +1,19 @@
-import { SupplierSectionHeading } from './SupplierSectionHeading';
+import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading } from './SupplierPanel';
+import { PanelAction, PanelIssue, PanelLoading, fa, faText, inputDigits } from '../common/MerchantUI';
+import { HelpExplainer } from '../common/HelpExplainer';
 import { SupplierDialog } from './SupplierDialog';
 import { OrderSalesInvoiceButton } from '../common/OrderSalesInvoice';
 import { ContextSupportButton } from '../support/ContextSupportButton';
-import { SupplierEmptyState, SupplierResourceState } from './SupplierResourceState';
+
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useStore } from '../../context/StoreContext';
+
 import { useToast } from '../../context/ToastContext';
-import {
-  Package,
-  Search,
-  Truck,
-  CheckCircle2,
-  Clock,
-  Send,
-  X,
-  XCircle,
-  Info,
-  Hash,
-  User,
-  Calendar,
-  AlertCircle,
-  ChevronDown,
-  MapPin,
-  Warehouse,
-  Printer
-} from 'lucide-react';
+import { Package, Truck, CheckCircle2, Clock, Send, X, XCircle, Info, ChevronDown, Printer } from 'lucide-react';
 import { supplierApi, TapinBoxDto } from '../../services/supplierApi';
 import { ApiError, tokenStore } from '../../services/apiClient';
 import type { SupplierWarehouseOption, SupplierWarehouseOrderDto, SupplierOrderItemDto, SupplierOrderDto, SupplierShipmentProgress } from '../../services/supplierApi';
 import { SupplierOrderItemIdentity, SupplierOrderLines } from './SupplierOrderItemIdentity';
 import { readTapinCheck, type TapinCheck } from './supplierTapinConnection';
-import { RouteLoading } from '../common/RouteLoading';
 
 interface SupplierOrder {
   items?: SupplierOrderItemDto[];
@@ -111,7 +94,7 @@ async function readShipmentStatus(order: SupplierOrder): Promise<SupplierShipmen
   }
 }
 
-const shippingFieldClass = 'min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-brand';
+const shippingFieldClass = 'supply-input';
 const tapinReconciliationMessage = 'نتیجهٔ ثبت مرسوله در تاپین مشخص نیست. وضعیت مرسوله را در پنل تاپین بررسی کن و برای ادامه با پشتیبانی هماهنگ کن.';
 const labelExtensions = new Map([['application/pdf', 'pdf'], ['text/html', 'html'], ['image/png', 'png'], ['image/jpeg', 'jpg']]);
 
@@ -146,28 +129,18 @@ export function directOrderChip(status: string) {
   return { text: 'وضعیت نامشخص', cls: 'bg-slate-50 text-slate-600 border-slate-200', Icon: Info };
 }
 
-// FIX 38: rebuilt to the live bundle SupplierDashboardView-MERGED.js (bn component).
-// Divergences fixed vs the previous candidate tab: missing help box, wrong
-// header/subtitle, indigo/blue badge and button colors (live uses brand
-// colors), filter labels («آماده‌سازی»/«تحویل داده شده» → live's «منتظر
-// ارسال»/«به دست مشتری رسیده») and button sizing, English tracking labels
-// («Carrier:»/«Tracking:» → live's Persian labels), single wrong empty state
-// (live has separate all-empty and filtered-empty states), missing
-// access-hint error branch, missing per-order addons expand section, and
-// wrong modal labels/validation/error strings (see below).
-// NOTE: live's Tapin ship section inside the shipping modal is built
-// below (gaps 1-3): when Tapin is connected the modal gains a
-// «ثبت ارسال با تاپین» mode (service + box selects, tracking issued
-// by Tapin, label printing where the provider contract is available).
-// NOTE: live's badge/expand glyphs are minified away; Truck (badge),
-// Package (expand icon) and ChevronDown (expand chevron) are lucide
-// approximations. Live's createdAt formatter (Ka) is not reimplemented:
-// the backend already returns a Persian-formatted date string, which the
-// browser observed as 2026/10/28 on staging.
+function orderDate(value?: string) {
+  if (!value) return '';
+  const date = new Date(value);
+  return /^\d{4}-\d{2}-\d{2}T/u.test(value) && !Number.isNaN(date.valueOf())
+    ? date.toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'medium' }) : faText(value);
+}
+
 export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'overdue' }> = ({ initialFilter = 'all' }) => {
-  const {
-    toPersianDigits
-  } = useStore();
+  const [showFilters, setShowFilters] = useState(false);
+  const [settingsAttempt, setSettingsAttempt] = useState(0);
+  const [catalogueAttempt, setCatalogueAttempt] = useState(0);
+  const [tipaxBoxesError, setTipaxBoxesError] = useState(false);
   const { success, error } = useToast();
 
   const [backendOrders, setBackendOrders] = useState<SupplierOrder[]>([]);
@@ -224,6 +197,8 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [addonsByOrder, setAddonsByOrder] = useState<Record<string, { addons: SupplierOrderAddon[]; total: number }>>({});
   const [loadingAddonId, setLoadingAddonId] = useState<string | null>(null);
+  const [addonFailure, setAddonFailure] = useState<string | null>(null);
+  const addonRequest = useRef(0);
 
   // Shipping Modal State
   const [selectedOrder, setSelectedOrder] = useState<SupplierOrder | null>(null);
@@ -251,6 +226,11 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   const [labelIssue, setLabelIssue] = useState<{ shipmentId: string; message: string } | null>(null);
   const downloadingLabel = useRef(false);
 
+  const retrySettings = () => {
+    setTapinSettings('loading');
+    setSettingsAttempt(attempt => attempt + 1);
+  };
+
   // Settings indicate that credentials were saved. A supplier explicitly
   // checks current Tipax access before choosing Tapin for this shipment.
   useEffect(() => {
@@ -259,20 +239,21 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     supplierApi.getTapinSettings()
       .then((res) => { if (current) setTapinSettings(res?.tapinConnected ? 'saved' : 'missing'); })
       .catch(() => { if (current) setTapinSettings('error'); });
+    setTipaxBoxesError(false);
     supplierApi.getTapinBoxes()
       .then((res) => {
         if (!current) return;
         setTapinBoxes(res.boxes || []);
         setTapinDefaultBoxId(res.defaultBoxId || '4');
       })
-      .catch(() => { if (current) setTapinBoxes([]); });
+      .catch(() => { if (current) { setTapinBoxes([]); setTipaxBoxesError(true); } });
     return () => {
       current = false;
       tapinCheckRequest.current?.abort();
       tapinCheckRequest.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedOrder?.orderId]);
+  }, [selectedOrder?.orderId, settingsAttempt]);
 
   // Post box IDs/dimensions belong to Tapin's provider catalogue and must not
   // reuse the local Tipax catalogue. Load them only when the supplier chooses
@@ -301,7 +282,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
       })
       .finally(() => { if (current) setPostTapinBoxesLoading(false); });
     return () => { current = false; };
-  }, [selectedOrder?.orderId, tapinService, tapinSettings]);
+  }, [selectedOrder?.orderId, tapinService, tapinSettings, catalogueAttempt]);
 
   const openShipping = (ord: SupplierOrder) => {
     setShipMode('manual');
@@ -507,22 +488,23 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     return directOrderChip(status);
   };
 
-  const toggleAddons = async (ord: SupplierOrder) => {
-    if (expandedOrderId === ord.id) {
+  const toggleAddons = async (ord: SupplierOrder, retry = false) => {
+    const attempt = ++addonRequest.current;
+    setAddonFailure(null);
+    if (!retry && expandedOrderId === ord.id) {
       setExpandedOrderId(null);
       return;
     }
     setExpandedOrderId(ord.id);
-    if (!addonsByOrder[ord.id]) {
-      setLoadingAddonId(ord.id);
-      try {
-        const res = await supplierApi.getOrderAddons(ord.orderId);
-        setAddonsByOrder((prev) => ({ ...prev, [ord.id]: res }));
-      } catch {
-        setAddonsByOrder((prev) => ({ ...prev, [ord.id]: { addons: [], total: 0 } }));
-      } finally {
-        setLoadingAddonId(null);
-      }
+    if (addonsByOrder[ord.id]) return;
+    setLoadingAddonId(ord.id);
+    try {
+      const result = await supplierApi.getOrderAddons(ord.orderId);
+      if (attempt === addonRequest.current) setAddonsByOrder(prev => ({ ...prev, [ord.id]: result }));
+    } catch {
+      if (attempt === addonRequest.current) setAddonFailure(ord.id);
+    } finally {
+      if (attempt === addonRequest.current) setLoadingAddonId(null);
     }
   };
 
@@ -629,37 +611,27 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     }
   };
 
+  const firstAction = backendOrders.find(order => isReadyOrder(order.status) && (order.status !== 'ready' || order.trackingNumber));
+  const orderStatus = ordersView === 'warehouse'
+    ? warehouseLoaded && !warehouseLoading && !warehouseError ? fa(warehouseTotal) + ' سفارش انبار مرکزی' : undefined
+    : !loading && !loadError && backendOrders.length ? fa(backendOrders.length) + ' سفارش در این فهرست' : undefined;
+  const waitingForShipping = acceptingId ? 'در حال ثبت تغییر سفارش…' : undefined;
+  const shippingBlocked = shipMode !== 'tapin' ? undefined
+    : !isTapinCheckReady(tapinCheck) ? 'برای ثبت مرسوله، اتصال سرویس را بررسی کن.'
+      : !postBoxCatalogueReady ? 'ابتدا فهرست جعبه‌های پست باید دریافت شود.' : undefined;
   return (
-    <div className="space-y-4 pb-6 sm:space-y-5">
-      <SupplierSectionHeading title="سفارش‌های من" description="سفارش‌های ارسال مستقیم و انبار مرکزی را پیگیری کن." icon={<Truck />} />
-      <div role="group" aria-label="مسیر ارسال سفارش" className="panel-surface grid grid-cols-2 gap-1 p-1">
-        {([
-          { id: 'direct', label: 'ارسال توسط من', Icon: Truck },
-          { id: 'warehouse', label: 'ارسال از انبار مرکزی', Icon: Warehouse },
-        ] as const).map(({ id, label, Icon }) => (
-          <button key={id} type="button" aria-pressed={ordersView === id} onClick={() => setOrdersView(id)}
-            className={`flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-lg px-2 text-[13px] font-bold transition-colors ${ordersView === id ? 'bg-brand-deep text-white' : 'text-brand-deep hover:bg-brand-soft'}`}>
-            <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
-            <span>{label}</span>
-          </button>
-        ))}
+    <div className="merchant-stack supply-dispatch">
+      <SupplierSectionHeading title="پیگیری سفارش‌ها" action={orderStatus && <span className="merchant-meta">{orderStatus}</span>}
+        help="در ارسال مستقیم، موجودی سفارش را تأیید کن. پس از بسته‌بندی، کد رهگیری و سپس تحویل واقعی بسته را ثبت کن. سفارش‌های انبار مرکزی با انبار است و مبلغ‌ها براساس قیمت پایهٔ کالاهایت نمایش داده می‌شود." />
+      <div role="group" aria-label="مسیر ارسال سفارش" className="merchant-tabs">
+        <button type="button" aria-pressed={ordersView === 'direct'} onClick={() => setOrdersView('direct')}>ارسال توسط من</button>
+        <button type="button" aria-pressed={ordersView === 'warehouse'} onClick={() => setOrdersView('warehouse')}>ارسال از انبار مرکزی</button>
       </div>
-
       {ordersView === 'warehouse' ? (
         <>
-          <div className="flex flex-wrap items-start justify-between gap-2 px-1">
-            <div>
-              <h3 className="text-base font-bold text-[var(--ui-ink)]">سفارش‌های انبار مرکزی</h3>
-              <p className="mt-1 text-sm leading-6 text-slate-600">انبار مرکزی این سفارش‌ها را می‌فرستد. مبلغ‌ها بر اساس قیمت پایهٔ کالاهای توست.</p>
-            </div>
-            {warehouseLoaded && !warehouseLoading && !warehouseError && <div className="rounded-lg bg-brand-soft px-2.5 py-1 text-xs font-bold text-brand-deep">
-              <span>{toPersianDigits(warehouseTotal)} سفارش</span>
-            </div>}
-          </div>
-
-          <label className="block rounded-xl border border-slate-200 bg-white p-3 text-sm font-bold">
+          <label className="supply-field">
             وضعیت سفارش‌های انبار مرکزی
-            <select className="mt-1 min-h-11 w-full rounded-lg border border-slate-200 px-2" value={warehouseWork} onChange={event => {
+            <select value={warehouseWork} onChange={event => {
               const work = event.target.value;
               setWarehouseWork(work);
               void fetchWarehouseOrders(1, work);
@@ -667,355 +639,257 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
               {ORDER_FILTERS.filter(filter => ['all', 'incoming', 'packing', 'dispatch', 'shipped'].includes(filter.id)).map(filter => <option key={filter.id} value={filter.id}>{filter.label}</option>)}
             </select>
           </label>
-          <SupplierResourceState loading={warehouseLoading} error={warehouseError} retry={() => fetchWarehouseOrders()} />
-          {warehouseLoaded && !warehouseLoading && !warehouseError && warehouseTotal === 0 ? (
-            <SupplierEmptyState icon={<Warehouse />} title={warehouseWork === 'all' ? 'هنوز سفارشی از انبار مرکزی ثبت نشده است.' : 'سفارشی در این وضعیت وجود ندارد.'} description="سفارش‌های پرداخت‌شدهٔ کالاهای موجود در انبار مرکزی اینجا نمایش داده می‌شوند." />
+          <SupplierResourceState loading={warehouseLoading} label="دریافت سفارش‌های انبار مرکزی" media error={warehouseError} retry={() => fetchWarehouseOrders()} />
+          {warehouseLoaded && !warehouseLoading && !warehouseError && (warehouseTotal === 0 ? (
+            <SupplierEmptyState title={warehouseWork === 'all' ? 'هنوز سفارشی از انبار مرکزی ثبت نشده است.' : 'سفارشی در این وضعیت وجود ندارد.'}
+              description="سفارش‌های پرداخت‌شدهٔ کالاهای انبار مرکزی اینجا نمایش داده می‌شوند."
+              action={<PanelAction onClick={() => { setWarehouseWork('all'); void fetchWarehouseOrders(1, 'all'); }}>
+                {warehouseWork === 'all' ? 'بررسی دوباره' : 'همهٔ سفارش‌های انبار مرکزی'}
+              </PanelAction>} />
           ) : (
-            <div className="space-y-2.5">
-              {warehouseOrders.map((ord) => {
-                const chip = warehouseStatusChip(ord.status);
-                return (
-                  <article key={ord.orderId} className="panel-surface space-y-3 p-4 sm:p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border pb-3">
-                      <div className="flex items-center gap-2">
-                        <h4 className="text-sm font-extrabold text-brand-deep">سفارش <bdi dir="ltr" className="font-mono">{ord.orderNumber}</bdi></h4>
-                        <span className="flex items-center gap-1 text-xs text-slate-600">
-                          <Calendar aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
-                          <span>{ord.createdAt}</span>
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className={`text-[10px] font-bold px-2 py-1 rounded-full border ${chip.cls}`}>{chip.text}</span>
-                      </div>
+            <div className="supply-rows">
+              {warehouseOrders.map(ord => (
+                <article key={ord.orderId} className="supply-order">
+                  <div className="supply-between">
+                    <h3>سفارش <bdi dir="ltr">{ord.orderNumber}</bdi></h3>
+                    <span className="supply-tag">{warehouseStatusChip(ord.status).text}</span>
+                  </div>
+                  <div className="merchant-meta">{orderDate(ord.createdAt)} {[ord.province, ord.city].filter(Boolean).join('، ')}</div>
+                  {ord.items.map((item, index) => (
+                    <div className="supply-between" key={item.orderItemId || `${item.productId}:${item.variantId || ''}:${index}`}>
+                      <SupplierOrderItemIdentity item={item} showQuantity={false} />
+                      <span>{fa(item.wholesaleCost)} × {fa(item.quantity)} = {fa(item.lineTotal)} تومان</span>
                     </div>
-
-                    <div className="space-y-1.5">
-                      {ord.items.map((item, index) => (
-                        <div key={item.orderItemId || `${item.productId}:${item.variantId || ''}:${index}`} className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 bg-slate-50 p-2 rounded-lg">
-                          <SupplierOrderItemIdentity item={item} showQuantity={false} />
-                          <span className="font-bold text-slate-700 shrink-0 mr-2">{toPersianDigits(item.wholesaleCost.toLocaleString())} × {toPersianDigits(item.quantity)} = {toPersianDigits(item.lineTotal.toLocaleString())} تومان</span>
-                        </div>
-                      ))}
-                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-800 px-1">
-                        <span>جمع کالاهای تو در این سفارش</span>
-                        <span>{toPersianDigits(ord.itemsTotal.toLocaleString())} تومان</span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                      <MapPin className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.5} />
-                      <span>مقصد: {ord.province}، {ord.city}</span>
-                    </div>
-                    {ord.trackingNumber && <p className="text-sm text-brand-deep">کد رهگیری <bdi dir="ltr" className="font-bold">{ord.trackingNumber}</bdi></p>}
-                    <ContextSupportButton role="supplier" kind="order" referenceId={ord.orderId} />
-                  </article>
-                );
-              })}
+                  ))}
+                  <div className="supply-between">
+                    <strong>جمع کالاهای تو</strong>
+                    <strong>{fa(ord.itemsTotal)} تومان</strong>
+                  </div>
+                  {ord.trackingNumber && <p>کد رهگیری <bdi dir="ltr">{ord.trackingNumber}</bdi></p>}
+                  <ContextSupportButton role="supplier" kind="order" referenceId={ord.orderId} />
+                </article>
+              ))}
             </div>
-          )}
+          ))}
           {warehouseLoaded && (warehousePage > 1 || warehouseTotal > warehousePageSize) && (
-            <nav aria-label="صفحه‌های سفارش انبار مرکزی" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-2 text-sm">
-              <button type="button" disabled={warehouseLoading || warehousePage <= 1} onClick={() => void fetchWarehouseOrders(warehousePage - 1)} className="min-h-11 rounded-lg px-3 font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">صفحه قبل</button>
-              <span role="status" className="text-slate-600">صفحه {toPersianDigits(warehousePage)}</span>
-              <button type="button" disabled={warehouseLoading || warehousePage * warehousePageSize >= warehouseTotal} onClick={() => void fetchWarehouseOrders(warehousePage + 1)} className="min-h-11 rounded-lg px-3 font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">صفحه بعد</button>
+            <nav aria-label="صفحه‌های سفارش انبار مرکزی" className="supply-between">
+              <button type="button" title={warehouseLoading ? 'در حال دریافت سفارش‌ها' : warehousePage === 1 ? 'اولین صفحه' : undefined}
+                disabled={warehouseLoading || warehousePage <= 1} onClick={() => void fetchWarehouseOrders(warehousePage - 1)}>صفحه قبل</button>
+              <span role="status">صفحهٔ {fa(warehousePage)}</span>
+              <button type="button" title={warehouseLoading ? 'در حال دریافت سفارش‌ها' : warehousePage * warehousePageSize >= warehouseTotal ? 'آخرین صفحه' : undefined}
+                disabled={warehouseLoading || warehousePage * warehousePageSize >= warehouseTotal} onClick={() => void fetchWarehouseOrders(warehousePage + 1)}>صفحه بعد</button>
             </nav>
           )}
         </>
       ) : (
         <>
-      <div className="panel-surface space-y-3 p-3 sm:p-4">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <label htmlFor="supplier-orders-origin" className="block text-sm font-bold text-slate-800">انبار مبدأ سفارش</label>
-            <select id="supplier-orders-origin" value={originWarehouseId} onChange={(event) => setOriginWarehouseId(event.target.value)}
-              className="min-h-11 w-full rounded-lg border border-brand-border bg-brand-bg px-3 text-base focus:bg-white sm:text-sm">
-              <option value="">همهٔ انبارها</option>
-              {originWarehouses.map(warehouse => (
-                <option key={warehouse.id} value={warehouse.id}>{warehouse.name}{warehouse.isActive ? '' : ' (غیرفعال)'}</option>
-              ))}
-              <option value="unassigned">مبدأ ثبت‌نشده</option>
-            </select>
-            {originWarehouseState === 'loading' && <p role="status" className="text-xs text-slate-600">در حال دریافت فهرست انبارها…</p>}
-            {originWarehouseState === 'error' && <button type="button" className="min-h-11 text-sm font-bold text-brand-deep underline" onClick={() => {
-              setOriginWarehouseState('loading');
-              setOriginWarehouseRetry(attempt => attempt + 1);
-            }}>دریافت دوبارهٔ فهرست انبارها</button>}
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="supplier-orders-search" className="block text-sm font-bold text-slate-800">جستجوی سفارش‌ها</label>
-            <div className="relative">
-              <Search aria-hidden="true" className="w-4 h-4 text-slate-500 absolute start-3 top-3.5" strokeWidth={1.5} />
-              <input
-                id="supplier-orders-search"
-                type="search"
-                aria-label="جستجوی سفارش‌ها"
-                maxLength={100}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="شماره سفارش، کد رهگیری یا نام خریدار"
-                className="min-h-11 w-full rounded-lg border border-brand-border bg-brand-bg ps-9 pe-3 text-base focus:bg-white sm:text-sm"
-              />
+          <div className="supply-filters">
+            <label className="supply-field">
+              <span className="sr-only">جستجوی سفارش‌ها</span>
+              <input id="supplier-orders-search" type="search" aria-label="جستجوی سفارش‌ها" maxLength={100}
+                value={searchQuery} onChange={e => setSearchQuery(inputDigits(e.target.value))}
+                placeholder="جستجوی شماره، رهگیری یا نام خریدار" />
+            </label>
+            <div className="supply-field">
+              <label htmlFor="supplier-orders-origin">انبار مبدأ سفارش</label>
+              <select id="supplier-orders-origin" value={originWarehouseId} onChange={event => setOriginWarehouseId(event.target.value)}>
+                <option value="">همهٔ انبارها</option>
+                {originWarehouses.map(warehouse => (
+                  <option key={warehouse.id} value={warehouse.id}>{warehouse.name}{warehouse.isActive ? '' : ' (غیرفعال)'}</option>
+                ))}
+                <option value="unassigned">مبدأ ثبت‌نشده</option>
+              </select>
+            </div>
+            <div role="group" aria-label="وضعیت سفارش" className="supply-field">
+              <span>وضعیت سفارش</span>
+              <button type="button" aria-pressed="true" aria-expanded={showFilters}
+                onClick={() => setShowFilters(open => !open)} className="supply-select">
+                {ORDER_FILTERS.find(filter => filter.id === filterStatus)?.label} <ChevronDown size={16} aria-hidden />
+              </button>
             </div>
           </div>
-        </div>
-
-        <div role="group" aria-label="وضعیت سفارش" className="flex items-center gap-1.5 flex-wrap text-xs font-bold">
-          {ORDER_FILTERS.map(({ id, label }) => (
-            <button key={id} type="button" aria-pressed={filterStatus === id} onClick={() => setFilterStatus(id)}
-              className={`min-h-11 rounded-xl px-3 transition-colors focus-visible:ring-2 focus-visible:ring-brand ${filterStatus === id ? 'bg-brand-deep text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
-              {label}
-            </button>
-          ))}
-        </div>
-        {filterStatus === 'overdue' && <p className="text-sm leading-6 text-slate-600">موعد ارسال بعضی سفارش‌های قدیمی بر اساس زمان آماده‌سازی کالا برآورد شده است.</p>}
-      </div>
-
-      {loading && <div className="panel-surface px-4 py-1"><RouteLoading label="در حال دریافت سفارش‌ها…" compact /></div>}
-      {!loading && !loadError && backendOrders.length > 0 && <p role="status" className="px-1 text-sm text-slate-600">{toPersianDigits(backendOrders.length)} سفارش نمایش داده شده است.</p>}
-      {loadError && (
-        <div role="alert" className="space-y-2 rounded-2xl bg-rose-50 p-4 text-xs text-rose-800">
-          <p>{loadError}</p>
-          {(loadError.includes('دسترسی') || loadError.includes('Forbidden')) ? (
-            <p>دسترسی شما به این بخش برقرار نیست. اگر حسابت به‌تازگی فعال شده، یک بار خارج و دوباره وارد شو؛ اگر مشکل ادامه داشت، با پشتیبانی تماس بگیر.</p>
+          {showFilters && <div className="merchant-tabs supply-options" role="group" aria-label="انتخاب وضعیت">
+            {ORDER_FILTERS.map(({ id, label }) => <button key={id} type="button" aria-pressed={filterStatus === id}
+              onClick={() => { setFilterStatus(id); setShowFilters(false); }}>{label}</button>)}
+          </div>}
+          {originWarehouseState === 'loading' && <PanelLoading rows={1} label="دریافت فهرست انبارها" />}
+          {originWarehouseState === 'error' && <PanelIssue retry={() => {
+            setOriginWarehouseState('loading');
+            setOriginWarehouseRetry(attempt => attempt + 1);
+          }}>فهرست انبارها دریافت نشد.</PanelIssue>}
+          {filterStatus === 'overdue' && <p className="merchant-meta">موعد ارسال بعضی سفارش‌های قدیمی بر اساس زمان آماده‌سازی کالا برآورد شده است.</p>}
+          <SupplierResourceState loading={loading} label="در حال دریافت سفارش‌ها…" media error={loadError}
+            retry={() => void fetchSupplierOrders()} />
+          {!loading && !loadError && backendOrders.length === 0 ? (
+            filterStatus === 'all' && !search && !originWarehouseId ? (
+              <SupplierEmptyState title="هنوز سفارش ارسال مستقیم نداری." description="سفارش‌های ارسالی از انبار خودت اینجا می‌آیند."
+                action={<PanelAction onClick={() => void fetchSupplierOrders()}>بررسی دوباره</PanelAction>} />
+            ) : (
+              <SupplierEmptyState title={search ? 'سفارشی با این جستجو پیدا نشد.' : originWarehouseId ? 'سفارشی برای مبدأ انتخاب‌شده با این فیلتر پیدا نشد.' : 'سفارشی در این وضعیت نیست.'}
+                description="برای دیدن همهٔ سفارش‌ها، انتخاب‌ها و جستجو را پاک کن."
+                action={<PanelAction onClick={() => { setSearchQuery(''); setFilterStatus('all'); setOriginWarehouseId(''); }}>پاک کردن فیلترها و دیدن همه سفارش‌ها</PanelAction>} />
+            )
           ) : (
-            <button type="button" onClick={() => void fetchSupplierOrders()} className="min-h-11 rounded-lg bg-white px-3 py-2 font-bold focus-visible:ring-2 focus-visible:ring-rose-700">تلاش دوباره</button>
-          )}
-        </div>
-      )}
-      {!loading && !loadError && backendOrders.length === 0 ? (
-        filterStatus === 'all' && !search && !originWarehouseId ? (
-          <SupplierEmptyState icon={<Package />} title="هنوز سفارش ارسال مستقیم نداری." description="سفارش‌های ارسال مستقیم و فرم ثبت کد رهگیری آن‌ها اینجا نمایش داده می‌شوند." />
-        ) : (
-          <SupplierEmptyState icon={<Package />} title={search ? 'سفارشی با این جستجو پیدا نشد.' : originWarehouseId ? 'سفارشی برای مبدأ انتخاب‌شده با این فیلتر پیدا نشد.' : 'سفارشی در این وضعیت نیست.'}
-            action={<button type="button" onClick={() => { setSearchQuery(''); setFilterStatus('all'); setOriginWarehouseId(''); }} className="min-h-11 rounded-xl bg-brand-soft px-4 text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">پاک کردن فیلترها و دیدن همه سفارش‌ها</button>} />
-        )
-      ) : (
-        <div className="space-y-2.5">
-          {backendOrders.map((ord) => {
-            const { text: chipText, cls: chipClasses, Icon: ChipIcon } = directOrderChip(ord.status);
-
-            return (
-              <article
-                key={ord.id}
-                className="panel-surface space-y-3 p-4 sm:p-5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border pb-3">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-extrabold text-brand-deep">سفارش <bdi dir="ltr" className="font-mono">{ord.orderNumber}</bdi></h3>
-                    <span className="flex items-center gap-1 text-xs text-slate-600">
-                      <Calendar aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
-                      <span>{ord.createdAt}</span>
-                    </span>
+            <div className="supply-rows">
+              {backendOrders.map(ord => {
+                const { text: chipText, Icon: ChipIcon } = directOrderChip(ord.status);
+                const secondary = firstAction !== ord || !!selectedOrder || !!confirmOrderAction;
+                return <article key={ord.id} className="supply-order">
+                  <div className="supply-between">
+                    <h3>سفارش <bdi dir="ltr">{ord.orderNumber}</bdi></h3>
+                    <span className="supply-tag"><ChipIcon size={16} aria-hidden />{chipText}</span>
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={`text-[10px] font-bold px-2 py-1 rounded-full border flex items-center gap-1 ${chipClasses}`}>
-                      <ChipIcon className="w-3 h-3" strokeWidth={1.5}/>
-                      <span>{chipText}</span>
-                    </span>
+                  <div className="supply-between merchant-meta">
+                    <span>{[ord.customerName, orderDate(ord.createdAt)].filter(Boolean).join(' · ')}</span>
+                    {Number.isFinite(ord.itemCount) && <span>{fa(ord.itemCount)} عدد</span>}
+                  </div>
+                  {isReadyOrder(ord.status) && ord.dispatchDueAt && <p className="supply-due">
+                    {ord.dispatchEstimate ? 'موعد برآوردی ارسال' : 'مهلت ارسال'} · <time dateTime={ord.dispatchDueAt}>{new Date(ord.dispatchDueAt).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' })}</time>
+                  </p>}
+                  <SupplierOrderLines items={ord.items} />
+                  <p className="merchant-meta">{(ord.originWarehouses?.length ?? 0) > 1 ? 'انبارهای مبدأ' : 'انبار مبدأ'}{' '}
+                    <strong>{ord.originWarehouses?.map(warehouse => warehouse.name).join('، ') || 'ثبت‌نشده'}</strong>
+                  </p>
+                  {ord.trackingNumber && <div className="supply-between">
+                    <span>{ord.carrier ? ord.carrier + ' · ' : ''}کد رهگیری <bdi dir="ltr">{ord.trackingNumber}</bdi></span>
+                    {ord.carrier === 'tapin-tipax' && <PanelAction secondary pending={labelShipmentId === ord.id}
+                      reason={labelShipmentId && labelShipmentId !== ord.id ? 'در حال دریافت برچسب سفارش دیگر…' : undefined}
+                      onClick={() => void downloadTapinLabel(ord.id, ord.trackingNumber || '')}>دانلود برچسب تاپین</PanelAction>}
+                  </div>}
+                  {labelIssue?.shipmentId === ord.id && selectedOrder?.id !== ord.id && <p role="alert">{labelIssue.message}</p>}
+                  {isReadyOrder(ord.status) && <div className="supply-between">
+                    <div className="merchant-line">
+                      {(ord.status === 'pending' || ord.status === 'stock_issue') && <>
+                        <PanelAction secondary={secondary} pending={acceptingId === ord.id}
+                          disabled={!!acceptingId} title={waitingForShipping} onClick={() => void handleAcceptOrder(ord)}>
+                          <CheckCircle2 size={16} aria-hidden />تأیید موجودی
+                        </PanelAction>
+                        {ord.status === 'pending' && <button type="button" disabled={!!acceptingId} title={waitingForShipping}
+                          onClick={() => setConfirmOrderAction({ order: ord, action: 'shortage' })}>گزارش مغایرت موجودی</button>}
+                      </>}
+                      {ord.status === 'ready' && ord.trackingNumber && <PanelAction secondary={secondary}
+                        disabled={!!acceptingId} title={waitingForShipping} onClick={() => setConfirmOrderAction({ order: ord, action: 'handover' })}>ثبت تحویل به مامور حمل</PanelAction>}
+                      {ord.status === 'processing' && <PanelAction secondary={secondary} disabled={acceptingId === ord.id} title={waitingForShipping}
+                        onClick={() => openShipping(ord)}><Send size={16} aria-hidden />
+                        {ord.tapin === 'unresolved' ? 'پیگیری ثبت در تاپین' : 'ثبت کد رهگیری'}
+                      </PanelAction>}
+                    </div>
+                    {ord.status === 'ready' && !ord.trackingNumber && <span role="status">کد رهگیری این مرسوله هنوز ثبت نشده است.</span>}
+                    {ord.tapin === 'unresolved' && <span role="status">نتیجهٔ ثبت در تاپین هنوز مشخص نیست.</span>}
+                  </div>}
+                  {acceptIssue?.orderId === ord.id && <p role="alert">{acceptIssue.message}</p>}
+                  {ord.shippingAddress?.address && <details className="supply-detail">
+                    <summary>مشخصات گیرنده و نشانی ارسال</summary>
+                    <p>{[ord.shippingAddress.province, ord.shippingAddress.city, ord.shippingAddress.address].filter(Boolean).join('، ')}</p>
+                    <div className="merchant-line">
+                      {ord.shippingAddress.postalCode && <span>کد پستی <bdi dir="ltr">{ord.shippingAddress.postalCode}</bdi></span>}
+                      {ord.customerPhone && <span>تلفن <bdi dir="ltr">{ord.customerPhone}</bdi></span>}
+                    </div>
+                  </details>}
+                  <div className="merchant-line supply-tools">
                     {ord.status !== 'awaiting_payment' && ord.status !== 'cancelled' && <OrderSalesInvoiceButton order={ord} label="فاکتور" items={(ord.items ?? []).map(item => ({
                       orderItemId: item.orderItemId, productTitle: item.productTitle, variantName: item.variantName,
                       variantSpnc: item.variantSpnc, quantity: item.quantity, unitPrice: item.saleUnitPrice,
                     }))} />}
+                    <button type="button" onClick={() => void toggleAddons(ord)} aria-expanded={expandedOrderId === ord.id} className="merchant-line">
+                      محصولات مکمل <ChevronDown size={16} aria-hidden />
+                    </button>
+                    <details className="supply-detail">
+                      <summary>پشتیبانی</summary>
+                      <div className="merchant-line">
+                        <ContextSupportButton role="supplier" kind="order" referenceId={ord.orderId} />
+                        <ContextSupportButton role="supplier" kind="shipment" referenceType="direct_shipment" referenceId={ord.id} />
+                      </div>
+                    </details>
                   </div>
-                </div>
-
-                <p className="flex items-start gap-1.5 text-sm text-slate-700">
-                  <Warehouse aria-hidden="true" className="mt-0.5 size-4 shrink-0" strokeWidth={1.5} />
-                  <span>{(ord.originWarehouses?.length ?? 0) > 1 ? 'انبارهای مبدأ' : 'انبار مبدأ'}{' '}
-                    <strong>{ord.originWarehouses?.map(warehouse => warehouse.name).join('، ') || 'ثبت‌نشده'}</strong>
-                  </span>
-                </p>
-                {isReadyOrder(ord.status) && ord.dispatchDueAt && <p className={`text-xs font-bold ${Date.parse(ord.dispatchDueAt) < Date.now() ? 'text-rose-800' : 'text-slate-700'}`}>{ord.dispatchEstimate ? 'موعد برآوردی ارسال' : 'مهلت ارسال'} · <time dateTime={ord.dispatchDueAt}>{new Date(ord.dispatchDueAt).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' })}</time></p>}
-                <div className="grid gap-2 rounded-lg bg-brand-bg p-3 text-sm text-slate-700 sm:grid-cols-2">
-                  <div className="flex items-center gap-1.5">
-                    <User className="w-3.5 h-3.5 text-slate-400"  strokeWidth={1.5}/>
-                    <span>مشتری: <strong>{ord.customerName}</strong></span>
-                  </div>
-                  {Number.isFinite(ord.itemCount) && (
-                    <div className="flex items-center gap-1.5">
-                      <Package aria-hidden="true" className="size-3.5 shrink-0 text-slate-500" strokeWidth={1.5} />
-                      <span>تعداد محصولات: <strong>{toPersianDigits(ord.itemCount)}</strong></span>
-                    </div>
-                  )}
-                </div>
-
-                <SupplierOrderLines items={ord.items} />
-                {ord.shippingAddress?.address && <details className="rounded-xl border border-slate-200 px-3 text-sm text-slate-700">
-                  <summary className="flex min-h-11 cursor-pointer items-center font-bold">مشخصات گیرنده و نشانی ارسال</summary>
-                  <p className="pb-2 leading-7">{[ord.shippingAddress.province, ord.shippingAddress.city, ord.shippingAddress.address].filter(Boolean).join('، ')}</p>
-                  <div className="flex flex-wrap gap-3 pb-3 text-xs">
-                    {ord.shippingAddress.postalCode && <span>کد پستی <bdi dir="ltr">{ord.shippingAddress.postalCode}</bdi></span>}
-                    {ord.customerPhone && <span>تلفن <bdi dir="ltr">{ord.customerPhone}</bdi></span>}
-                  </div>
-                </details>}
-
-                {ord.trackingNumber && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-soft px-3 py-2 text-xs text-brand-deep">
-                    <span>شرکت حمل: {ord.carrier || 'پست پیشتاز'}</span>
-                    <span>کد رهگیری: <bdi dir="ltr" className="break-all font-bold">{ord.trackingNumber}</bdi></span>
-                    {ord.carrier === 'tapin-tipax' && (
-                      <button type="button" disabled={!!labelShipmentId} onClick={() => void downloadTapinLabel(ord.id, ord.trackingNumber || '')}
-                        className="min-h-11 rounded-lg border border-brand-border bg-white px-3 font-bold disabled:opacity-50">
-                        {labelShipmentId === ord.id ? 'در حال دریافت…' : 'دانلود برچسب تاپین'}
-                      </button>
-                    )}
-                  </div>
-                )}
-                {labelIssue?.shipmentId === ord.id && selectedOrder?.id !== ord.id && <p role="alert" className="text-sm text-rose-800">{labelIssue.message}</p>}
-
-                {isReadyOrder(ord.status) && (
-                  <div className="space-y-2">
-                    <p className="text-sm leading-6 text-slate-600">{ord.status === 'ready' ? 'پس از تحویل واقعی بسته به مامور حمل، تحویل را ثبت کن.' : ord.status === 'processing' ? (ord.tapin === 'unresolved' ? 'نتیجهٔ ثبت در تاپین هنوز مشخص نیست.' : 'پس از بسته‌بندی، کد رهگیری شرکت حمل را ثبت کن.') : 'پیش از بسته‌بندی تعداد واقعی همهٔ اقلام را بررسی کن.'}</p>
-                    <div className="flex flex-wrap gap-2">
-                      {(ord.status === 'pending' || ord.status === 'stock_issue') && <>
-                        <button type="button" disabled={!!acceptingId} onClick={() => void handleAcceptOrder(ord)}
-                          className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-brand-border px-3 py-2 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50 sm:flex-none">
-                          <CheckCircle2 aria-hidden="true" className="size-4" strokeWidth={1.5} />
-                          {acceptingId === ord.id ? 'در حال ثبت…' : 'تأیید موجودی'}
-                        </button>
-                        {ord.status === 'pending' && <button type="button" disabled={!!acceptingId} onClick={() => setConfirmOrderAction({ order: ord, action: 'shortage' })} className="min-h-11 rounded-xl border border-rose-200 px-3 text-sm font-bold text-rose-800">گزارش مغایرت موجودی</button>}
-                      </>}
-                      {ord.status === 'ready' && ord.trackingNumber && <button type="button" disabled={!!acceptingId} onClick={() => setConfirmOrderAction({ order: ord, action: 'handover' })} className="min-h-11 rounded-xl bg-brand-deep px-3 text-sm font-bold text-white">ثبت تحویل به مامور حمل</button>}
-                      {ord.status === 'processing' && <button type="button" disabled={acceptingId === ord.id} onClick={() => openShipping(ord)} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-brand-deep px-3 py-2 text-sm font-bold text-white hover:bg-brand disabled:opacity-50 sm:flex-none">
-                        <Send aria-hidden="true" className="size-4" strokeWidth={1.5} />
-                        {ord.tapin === 'unresolved' ? 'پیگیری ثبت در تاپین' : 'ثبت کد رهگیری'}
-                      </button>}
-                    </div>
-                  </div>
-                )}
-                {acceptIssue?.orderId === ord.id && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{acceptIssue.message}</p>}
-
-                <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-slate-100 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => void toggleAddons(ord)}
-                    aria-expanded={expandedOrderId === ord.id}
-                    className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand"
-                  >
-                    <span>محصولات مکمل</span>
-                    <ChevronDown aria-hidden="true" className={`w-3.5 h-3.5 ${expandedOrderId === ord.id ? 'rotate-180' : ''}`} strokeWidth={1.5} />
-                  </button>
-                  <details className="rounded-lg">
-                    <summary className="min-h-11 cursor-pointer rounded-lg px-2 py-2.5 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">پشتیبانی</summary>
-                    <div className="flex flex-wrap gap-2 py-2">
-                      <ContextSupportButton role="supplier" kind="order" referenceId={ord.orderId} />
-                      <ContextSupportButton role="supplier" kind="shipment" referenceType="direct_shipment" referenceId={ord.id} />
-                    </div>
-                  </details>
                   {expandedOrderId === ord.id && (
-                    <div className="mt-2 w-full space-y-1.5">
-                      {loadingAddonId === ord.id ? (
-                        <p role="status" className="text-sm text-slate-600">در حال دریافت…</p>
-                      ) : !addonsByOrder[ord.id] || addonsByOrder[ord.id].addons.length === 0 ? (
-                        <p role="status" className="text-sm text-slate-600">این سفارش محصول مکمل ندارد.</p>
-                      ) : (
-                        <>
+                    loadingAddonId === ord.id ? <PanelLoading rows={1} label="دریافت محصولات مکمل" />
+                      : addonFailure === ord.id ? <PanelIssue retry={() => void toggleAddons(ord, true)}>محصولات مکمل دریافت نشد.</PanelIssue>
+                        : !addonsByOrder[ord.id]?.addons.length ? <div className="supply-between">
+                          <p role="status">برای این سفارش محصول مکمل انتخاب نشده است.</p>
+                          <button type="button" onClick={() => setExpandedOrderId(null)}>بازگشت به سفارش</button>
+                        </div> : <>
                           {addonsByOrder[ord.id].addons.map((addon, addonIdx) => (
-                            <div key={addonIdx} className="flex items-center justify-between text-[11px] text-slate-600 bg-slate-50 p-2 rounded-lg">
-                              <span className="truncate">{addon.title}<span className="text-slate-400"> — روی «{addon.productTitle}»</span></span>
-                              <span className="font-bold text-slate-700 shrink-0 mr-2">{toPersianDigits(addon.feePerUnit.toLocaleString())} × {toPersianDigits(addon.quantity)} = {toPersianDigits(addon.total.toLocaleString())} تومان</span>
+                            <div key={addonIdx} className="supply-between">
+                              <span>{addon.title} · {addon.productTitle}</span>
+                              <span>{fa(addon.feePerUnit)} × {fa(addon.quantity)} = {fa(addon.total)} تومان</span>
                             </div>
                           ))}
-                          <div className="flex items-center justify-between text-[11px] font-bold text-slate-800 px-1">
-                            <span>جمع محصولات مکمل تو</span>
-                            <span>{toPersianDigits(addonsByOrder[ord.id].total.toLocaleString())} تومان</span>
+                          <div className="supply-between">
+                            <strong>جمع محصولات مکمل تو</strong>
+                            <strong>{fa(addonsByOrder[ord.id].total)} تومان</strong>
                           </div>
                         </>
-                      )}
-                    </div>
                   )}
-                </div>
-
-              </article>
-            );
-          })}
-        </div>
-      )}
-          {!loading && !loadError && ordersHasMore && (
-            <div className="pt-2 text-center">
-              <button type="button" onClick={() => void fetchSupplierOrders(ordersNextCursor)} disabled={loading} className="min-h-11 rounded-xl bg-brand-deep px-4 py-2 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">نمایش سفارش‌های بیشتر</button>
+                </article>;
+              })}
             </div>
           )}
-
+          {!loadError && ordersHasMore && <div>
+            <PanelAction secondary pending={loading} onClick={() => void fetchSupplierOrders(ordersNextCursor)}>نمایش سفارش‌های بیشتر</PanelAction>
+          </div>}
         </>
       )}
-
-      {/* Shipping Modal / Drawer */}
       {confirmOrderAction && (
         <SupplierDialog titleId="supplier-confirm-order-action" onDismiss={acceptingId ? undefined : () => setConfirmOrderAction(null)}>
-          <div className="space-y-4 p-5">
+          <div className="merchant-stack">
             <h3 id="supplier-confirm-order-action" className="font-bold">{confirmOrderAction.action === 'shortage' ? 'ثبت مغایرت موجودی' : 'تأیید تحویل مرسوله'}</h3>
             <p className="text-sm leading-7">{confirmOrderAction.action === 'shortage' ? 'مغایرت این سفارش برای بررسی پلتفرم ثبت می‌شود. پس از اصلاح، موجودی را تأیید کن.' : 'تأیید می‌کنی که مرسوله را به مامور شرکت حمل تحویل داده‌ای؟'}</p>
             {acceptIssue?.orderId === confirmOrderAction.order.id && <p role="alert" className="text-sm text-rose-800">{acceptIssue.message}</p>}
             <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={!!acceptingId} onClick={() => void handleAcceptOrder(confirmOrderAction.order, confirmOrderAction.action)} className="min-h-11 rounded-xl bg-brand-deep px-4 font-bold text-white">تأیید و ثبت</button>
-              <button type="button" disabled={!!acceptingId} onClick={() => setConfirmOrderAction(null)} className="min-h-11 rounded-xl border px-4">انصراف</button>
+              <PanelAction pending={!!acceptingId} onClick={() => void handleAcceptOrder(confirmOrderAction.order, confirmOrderAction.action)}>تأیید و ثبت</PanelAction>
+              <PanelAction secondary disabled={!!acceptingId} title={waitingForShipping} onClick={() => setConfirmOrderAction(null)}>انصراف</PanelAction>
             </div>
           </div>
         </SupplierDialog>
       )}
       {selectedOrder && (
         <SupplierDialog titleId="supplier-shipping-dialog-title" onDismiss={submittingShipping ? undefined : () => setSelectedOrder(null)}>
-          <div className="space-y-3.5 text-xs">
-            <div className="flex items-center justify-between border-b pb-2">
-              <div className="flex items-center gap-1.5 text-brand-deep font-bold">
-                <Truck className="w-4 h-4"  strokeWidth={1.5}/>
-                <h3 id="supplier-shipping-dialog-title" className="text-sm font-extrabold">{shippingIssue?.blocked || tapinTracking ? 'وضعیت ارسال سفارش' : 'ثبت کد رهگیری سفارش'} <bdi dir="ltr">{selectedOrder.orderNumber}</bdi></h3>
+          <div className="merchant-stack">
+            <div className="supply-between">
+              <div className="merchant-line">
+                <h3 id="supplier-shipping-dialog-title" className="text-sm font-bold">{shippingIssue?.blocked || tapinTracking ? 'وضعیت ارسال سفارش' : 'ثبت کد رهگیری سفارش'} <bdi dir="ltr">{selectedOrder.orderNumber}</bdi></h3>
+                <HelpExplainer title="ثبت ارسال سفارش" text="کد رهگیری را از شرکت حمل بگیر یا با اتصال تأییدشدهٔ تاپین ثبت کن. برای بسته با ابعاد ثبت‌شده، جعبه متناسب با ابعاد انتخاب می‌شود. در غیر این صورت جعبهٔ پیش‌فرض به کار می‌رود. تحویل واقعی بسته به مأمور حمل را جداگانه ثبت کن." />
               </div>
               <button
                 type="button"
-                disabled={submittingShipping}
+                disabled={submittingShipping} title={submittingShipping ? 'در حال ثبت ارسال…' : undefined}
                 aria-label="بستن فرم ثبت ارسال"
                 onClick={() => setSelectedOrder(null)}
-                className="grid size-11 shrink-0 place-items-center rounded-xl text-slate-600 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60"
+                className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60"
               >
                 <X className="w-4 h-4"  strokeWidth={1.5}/>
               </button>
             </div>
 
-            <SupplierOrderLines items={selectedOrder.items} />
+            <details className="supply-detail">
+              <summary>کالاهای سفارش</summary>
+              <SupplierOrderLines items={selectedOrder.items} />
+            </details>
 
             {shippingIssue && (
-              <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm leading-6 text-rose-800">
+              <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm leading-6 text-rose-800">
                 <div role="alert">
                   <p>{shippingIssue.message}</p>
                   {shippingIssue.tracking && <p>کد رهگیری تاپین <bdi dir="ltr" className="font-bold">{shippingIssue.tracking}</bdi></p>}
                 </div>
                 {shippingIssue.blocked && <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={submittingShipping} onClick={() => void checkShippingStatus(selectedOrder)}
-                    className="min-h-11 rounded-lg border border-rose-200 bg-white px-3 font-bold disabled:opacity-50">
-                    {submittingShipping ? 'در حال بررسی…' : 'بررسی وضعیت مرسوله'}
-                  </button>
+                  <PanelAction pending={submittingShipping} onClick={() => void checkShippingStatus(selectedOrder)}>بررسی وضعیت مرسوله</PanelAction>
                   <ContextSupportButton role="supplier" kind="shipment" referenceType="direct_shipment" referenceId={selectedOrder.id} />
                 </div>}
               </div>
             )}
-            <form onSubmit={handleConfirmShipping} className="space-y-3">
+            <form onSubmit={handleConfirmShipping} className="supply-form">
               {!shippingIssue?.blocked && !tapinTracking && tapinSettings === 'saved' && (
-                <div role="group" aria-label="شیوهٔ ثبت ارسال" className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={submittingShipping || !!tapinTracking}
-                    aria-pressed={shipMode === 'manual'}
-                    onClick={() => { setShipMode('manual'); setShippingIssue(null); }}
-                    className={`min-h-11 flex-1 rounded-xl border px-2 py-2 text-sm font-bold focus-visible:ring-2 focus-visible:ring-brand ${shipMode === 'manual' ? 'border-brand-deep bg-brand-deep text-white' : 'border-slate-200 bg-white text-slate-700'}`}
-                  >
-                    ثبت دستی
-                  </button>
-                  <button
-                    type="button"
-                    disabled={submittingShipping || !!tapinTracking}
-                    aria-pressed={shipMode === 'tapin'}
-                    onClick={() => { setShipMode('tapin'); setShippingIssue(null); }}
-                    className={`min-h-11 flex-1 rounded-xl border px-2 py-2 text-sm font-bold focus-visible:ring-2 focus-visible:ring-brand ${shipMode === 'tapin' ? 'border-brand-deep bg-brand-deep text-white' : 'border-slate-200 bg-white text-slate-700'}`}
-                  >
-                    ثبت ارسال با تاپین
-                  </button>
+                <div role="group" aria-label="شیوهٔ ثبت ارسال" className="merchant-tabs">
+                  <button type="button" disabled={submittingShipping} title={submittingShipping ? 'در حال ثبت ارسال…' : undefined} aria-pressed={shipMode === 'manual'}
+                    onClick={() => { setShipMode('manual'); setShippingIssue(null); }}>ثبت دستی</button>
+                  <button type="button" disabled={submittingShipping} title={submittingShipping ? 'در حال ثبت ارسال…' : undefined} aria-pressed={shipMode === 'tapin'}
+                    onClick={() => { setShipMode('tapin'); setShippingIssue(null); }}>ثبت ارسال با تاپین</button>
                 </div>
               )}
               {!shippingIssue?.blocked && !tapinTracking && tapinSettings === 'saved' && !isTapinCheckReady(tapinCheck) && (
-                <div className="space-y-2 rounded-xl border border-slate-200 px-3 py-2">
+                <div className="supply-form">
                   {shipMode === 'tapin' && (
                     <div>
                       <label htmlFor="supplier-shipping-tapin-service-pending" className="mb-1 block text-sm font-bold text-slate-700">
@@ -1024,7 +898,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                       <select
                         id="supplier-shipping-tapin-service-pending"
                         value={tapinService}
-                        disabled={checkingTapin || submittingShipping}
+                        disabled={checkingTapin || submittingShipping} title={checkingTapin || submittingShipping ? 'در حال بررسی سرویس…' : undefined}
                         onChange={(e) => {
                           setTapinService(e.target.value as 'post' | 'tipax');
                           setTapinCheck(null);
@@ -1036,14 +910,11 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                       </select>
                     </div>
                   )}
-                  {tapinCheck ? (
-                    <p role="alert" className="text-sm leading-6 text-rose-700">{tapinCheck.message} می‌توانی کد رهگیری را دستی ثبت کنی.</p>
-                  ) : (
-                    <p className="text-xs leading-6 text-slate-600">برای ثبت مرسوله با تاپین، سرویس را انتخاب و دسترسی همان سرویس را بررسی کن.</p>
-                  )}
-                  <button type="button" disabled={checkingTapin || submittingShipping} onClick={() => void checkTapin()} className="min-h-11 rounded-xl border border-slate-300 px-3 font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
-                    {checkingTapin ? 'در حال بررسی اتصال تاپین…' : tapinCheck ? 'بررسی دوباره اتصال تاپین' : 'بررسی اتصال تاپین'}
-                  </button>
+                  {tapinCheck && <p role="alert">{tapinCheck.message} می‌توانی کد رهگیری را دستی ثبت کنی.</p>}
+                  <PanelAction secondary={shipMode !== 'tapin'} pending={checkingTapin}
+                    disabled={submittingShipping} title={submittingShipping ? 'در حال ثبت ارسال…' : undefined} onClick={() => void checkTapin()}>
+                    {tapinCheck ? 'بررسی دوباره اتصال تاپین' : 'بررسی اتصال تاپین'}
+                  </PanelAction>
                 </div>
               )}
               {!shippingIssue?.blocked && !tapinTracking && tapinSettings === 'missing' && (
@@ -1051,17 +922,16 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                   برای ثبت خودکار مرسوله، شناسهٔ فروشگاه و توکن تاپین را در «روش‌های ارسال» ذخیره کن.
                 </p>
               )}
-              {!shippingIssue?.blocked && !tapinTracking && tapinSettings === 'error' && <p role="status" className="text-xs leading-6 text-slate-600">تنظیمات تاپین دریافت نشد. می‌توانی کد رهگیری را دستی ثبت کنی.</p>}
+              {!shippingIssue?.blocked && !tapinTracking && tapinSettings === 'loading' && <PanelLoading rows={1} label="دریافت وضعیت تاپین" />}
+              {!shippingIssue?.blocked && !tapinTracking && tapinSettings === 'error' && <PanelIssue retry={retrySettings}>تنظیمات تاپین دریافت نشد. ثبت دستی در دسترس است.</PanelIssue>}
 
               {tapinTracking && (
-                <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-sm text-emerald-800">
+                <div className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
                   <p role="status">کد رهگیری تاپین: <bdi dir="ltr" className="break-all font-bold">{tapinTracking}</bdi></p>
                   {tapinService === 'tipax' ? (
-                    <button type="button" onClick={() => void downloadTapinLabel(selectedOrder.id, tapinTracking)} disabled={!!labelShipmentId}
-                      className="flex min-h-11 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white focus-visible:ring-2 focus-visible:ring-emerald-800 disabled:opacity-50">
-                      <Printer aria-hidden="true" className="size-4" strokeWidth={1.5} />
-                      {labelShipmentId === selectedOrder.id ? 'در حال دریافت…' : 'دانلود برچسب'}
-                    </button>
+                    <PanelAction pending={!!labelShipmentId} onClick={() => void downloadTapinLabel(selectedOrder.id, tapinTracking)}>
+                      <Printer aria-hidden size={16} />دانلود برچسب
+                    </PanelAction>
                   ) : (
                     <p className="text-xs leading-6 text-emerald-900">کد رهگیری پست ثبت شد. دریافت برچسب پست تاپین هنوز در قرارداد سرویس ارائه نشده است.</p>
                   )}
@@ -1078,7 +948,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                     <select
                       id="supplier-shipping-tapin-service"
                       value={tapinService}
-                      disabled={submittingShipping || !!tapinTracking}
+                      disabled={submittingShipping} title={submittingShipping ? 'در حال ثبت ارسال…' : undefined}
                       onChange={(e) => {
                         setTapinService(e.target.value as 'post' | 'tipax');
                         setTapinBoxId('');
@@ -1089,9 +959,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                       <option value="post">پست</option>
                       <option value="tipax">تیپاکس</option>
                     </select>
-                    <p className="mt-1 text-xs leading-6 text-slate-600">
-                      {tapinService === 'post' ? 'دسترسی سرویس پست و فهرست جعبه‌های آن از تاپین بررسی می‌شود.' : 'تیپاکس باید برای فروشگاهت در تاپین فعال باشد.'}
-                    </p>
+
                   </div>
 
                   <div>
@@ -1101,26 +969,26 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                     <select
                       id="supplier-shipping-tapin-box"
                       value={tapinBoxId}
-                      disabled={submittingShipping || !!tapinTracking || (tapinService === 'post' && postTapinBoxesLoading)}
+                      disabled={submittingShipping || (tapinService === 'post' && postTapinBoxesLoading)}
+                      title={submittingShipping ? 'در حال ثبت ارسال…' : postTapinBoxesLoading ? 'دریافت جعبه‌ها…' : undefined}
                       onChange={(e) => setTapinBoxId(e.target.value)}
                       className={shippingFieldClass}
                     >
                       <option value="">انتخاب خودکار جعبه</option>
                       {visibleTapinBoxes.map((b) => (
                         <option key={b.id} value={b.id}>
-                          {b.title} ({toPersianDigits(b.lengthCm)}×{toPersianDigits(b.widthCm)}×{toPersianDigits(b.heightCm)} سانتی‌متر){b.id === visibleTapinDefaultBoxId ? ' — پیش‌فرض' : ''}
+                          {b.title} ({fa(b.lengthCm)}×{fa(b.widthCm)}×{fa(b.heightCm)} سانتی‌متر){b.id === visibleTapinDefaultBoxId ? ' — پیش‌فرض' : ''}
                         </option>
                       ))}
                     </select>
-                    {tapinService === 'post' && postTapinBoxesLoading && <p role="status" className="mt-1 text-xs leading-6 text-slate-600">در حال دریافت فهرست رسمی جعبه‌های پست از تاپین…</p>}
-                    {tapinService === 'post' && postTapinBoxesError && <p role="alert" className="mt-1 text-xs leading-6 text-rose-700">{postTapinBoxesError} تا دریافت فهرست رسمی، ثبت مرسوله ممکن نیست.</p>}
-                    {!postTapinBoxesError && <p className="mt-1 text-xs leading-6 text-slate-600">اگر ابعاد بسته ثبت شده باشد، سلرشو جعبه را با همان ابعاد انتخاب می‌کند. برای بستهٔ بدون ابعاد، جعبهٔ پیش‌فرض انتخاب می‌شود.</p>}
+                    {tapinService === 'post' && postTapinBoxesLoading && <PanelLoading rows={1} label="دریافت جعبه‌های پست از تاپین" />}
+                    {tapinService === 'post' && !postTapinBoxesLoading && !postBoxCatalogueReady &&
+                      <PanelIssue retry={() => setCatalogueAttempt(attempt => attempt + 1)}>
+                        {postTapinBoxesError || 'فهرست جعبه‌های پست خالی است.'}
+                      </PanelIssue>}
+                    {tapinService === 'tipax' && tipaxBoxesError && <PanelIssue retry={retrySettings}>جعبه‌های تیپاکس دریافت نشد.</PanelIssue>}
                   </div>
-
-                  <div className="flex items-start gap-1.5 rounded-xl border border-brand-border bg-brand-soft p-2.5 text-xs text-brand-deep">
-                    <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" strokeWidth={1.5} />
-                    <span>با ثبت، مرسوله مستقیم در تاپین ثبت می‌شود و کد رهگیری به‌صورت خودکار روی سفارش می‌نشیند.</span>
-                  </div>
+                  <p className="merchant-meta">با تأیید، مرسوله در تاپین ثبت می‌شود.</p>
                 </div>
               )}
 
@@ -1133,7 +1001,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                 <select
                   id="supplier-shipping-carrier"
                   value={carrier}
-                  disabled={submittingShipping}
+                  disabled={submittingShipping} title={submittingShipping ? 'در حال ثبت ارسال…' : undefined}
                   onChange={(e) => setCarrier(e.target.value)}
                   className={shippingFieldClass}
                 >
@@ -1148,61 +1016,24 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                 <label htmlFor="supplier-shipping-tracking" className="mb-1 block text-sm font-bold text-slate-700">
                   کد رهگیری مرسوله
                 </label>
-                <div className="relative">
-                  <Hash aria-hidden="true" className="absolute end-3 top-3.5 size-4 text-slate-500" strokeWidth={1.5} />
-                  <input
-                    id="supplier-shipping-tracking"
-                    type="text"
-                    value={trackingNumber}
-                    disabled={submittingShipping}
-                    onChange={(e) => setTrackingNumber(e.target.value)}
-                    placeholder="مثال: 9876543210123"
-                    className={`${shippingFieldClass} ps-9 font-mono`}
-                    dir="ltr"
-                    required
-                  />
-                </div>
+                <input id="supplier-shipping-tracking" type="text" value={trackingNumber} required dir="ltr" disabled={submittingShipping} title={submittingShipping ? 'در حال ثبت ارسال…' : undefined}
+                  className={shippingFieldClass} onChange={event => setTrackingNumber(inputDigits(event.target.value))}
+                  placeholder="کد دریافتی از شرکت حمل" />
               </div>
 
-              <div className="p-2.5 bg-brand-soft border border-brand-border rounded-xl text-[10px] text-brand-deep flex items-start gap-1.5">
-                <AlertCircle className="w-4 h-4 text-brand-deep shrink-0 mt-0.5"  strokeWidth={1.5}/>
-                <span>
-                  با ثبت کد رهگیری، سفارش «آمادهٔ ارسال» می‌شود. پس از تحویل بسته به مأمور حمل، تحویل را جداگانه ثبت کن.
-                </span>
-              </div>
+              <p className="merchant-meta">پس از تحویل بسته به مأمور حمل، تحویل را جداگانه ثبت کن.</p>
               </>
               )}
 
-              {shippingIssue?.blocked || tapinTracking ? (
-                <div className="flex gap-2 pt-2 border-t">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedOrder(null)}
-                    className="min-h-11 flex-1 rounded-xl bg-brand-deep py-2.5 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand"
-                  >
-                    بستن
-                  </button>
-                </div>
-              ) : (
-              <div className="flex gap-2 pt-2 border-t">
-                <button
-                  type="submit"
-                  disabled={submittingShipping || (shipMode === 'tapin' && !isTapinCheckReady(tapinCheck)) || (shipMode === 'tapin' && !postBoxCatalogueReady)}
-                  className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand-deep py-2.5 text-sm font-bold text-white focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
-                >
-                  <Send className="w-3.5 h-3.5"  strokeWidth={1.5}/>
-                  <span>{submittingShipping ? 'در حال ثبت…' : shipMode === 'tapin' ? 'ثبت مرسوله در تاپین' : 'ثبت و ارسال اطلاعات'}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={submittingShipping}
-                  onClick={() => setSelectedOrder(null)}
-                  className="min-h-11 rounded-xl bg-slate-100 px-3 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-200 focus-visible:ring-2 focus-visible:ring-brand"
-                >
-                  انصراف
-                </button>
+              <div className="merchant-line">
+                {shippingIssue?.blocked || tapinTracking ? <PanelAction secondary={!!shippingIssue?.blocked || tapinService === 'tipax'}
+                  onClick={() => setSelectedOrder(null)}>بستن</PanelAction> : <>
+                  <PanelAction type="submit" pending={submittingShipping} reason={shippingBlocked} secondary={!!shippingBlocked}>
+                    <Send size={16} aria-hidden />{shipMode === 'tapin' ? 'ثبت مرسوله در تاپین' : 'ثبت و ارسال اطلاعات'}
+                  </PanelAction>
+                  <PanelAction secondary disabled={submittingShipping} title={submittingShipping ? 'در حال ثبت ارسال…' : undefined} onClick={() => setSelectedOrder(null)}>انصراف</PanelAction>
+                </>}
               </div>
-              )}
             </form>
           </div>
         </SupplierDialog>

@@ -6,8 +6,9 @@ import { loadSupplierVariantWorkspace, saveSupplierVariantWork } from '../../ser
 import { supplierVariantBatchRecovery } from '../../services/supplierVariantBatch';
 import { VariantWorkspace, type WorkspaceRow } from '../VariantWorkspace';
 import { RetiredPrintedCodesPanel } from './RetiredPrintedCodesPanel';
-import { SupplierDialog, SupplierDialogHeading } from './SupplierDialog';
-import { SupplierResourceState } from './SupplierResourceState';
+import { SupplierDialog } from './SupplierDialog';
+import { SupplyDialogTitle, SupplierResourceState } from './SupplierPanel';
+import { PanelAction } from '../common/MerchantUI';
 import { useSupplierResource } from './useSupplierResource';
 
 function OriginWarehouseDialog({ row, onClose, onSaved }: {
@@ -38,21 +39,23 @@ function OriginWarehouseDialog({ row, onClose, onSaved }: {
     }
   };
   return <SupplierDialog titleId={id} onDismiss={saving ? undefined : onClose}>
-    <SupplierDialogHeading id={id} title="انبار مبدأ کالا" detail={row.title} onClose={onClose} busy={saving} />
+    <SupplyDialogTitle id={id} title="انبار مبدأ کالا" detail={row.title} onClose={onClose} busy={saving} />
     <SupplierResourceState loading={warehouses.loading} error={warehouses.error} retry={warehouses.reload} />
     {!warehouses.loading && !warehouses.error && (options.length > 0 ? <>
       <label className="block text-sm font-bold">انبار مبدأ
-        <select value={selected} onChange={event => setChoice(event.target.value)} disabled={saving}
-          className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm focus-visible:ring-2 focus-visible:ring-brand">
+        <select value={selected} onChange={event => setChoice(event.target.value)} disabled={saving} title={saving ? 'در حال ثبت مبدأ…' : undefined}
+          className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus-visible:ring-2 focus-visible:ring-brand">
           <option value="">انتخاب انبار</option>
           {options.map(item => <option value={item.id} key={item.id}>{item.name} · {item.cityName}{item.isDefault ? ' (پیش‌فرض)' : ''}</option>)}
         </select>
       </label>
       <p className="my-3 text-xs leading-6 text-slate-600">انبار مبدأ برای همهٔ تنوع‌های این کالا ذخیره می‌شود.</p>
       {error && <p role="alert" className="mb-2 text-sm text-rose-700">{error}</p>}
-      <button type="button" disabled={!selected || saving || selected === row.originWarehouseId} onClick={() => void save()}
-        className="min-h-11 rounded-xl bg-brand-deep px-4 text-sm font-bold text-white disabled:opacity-50">{saving ? 'در حال ذخیره…' : 'ذخیرهٔ انبار مبدأ'}</button>
-    </> : <p className="text-sm leading-7 text-slate-700">انبار فعالی وجود ندارد. ابتدا یک انبار از بخش «انبارهای من» ثبت کنید.</p>)}
+      <PanelAction pending={saving} onClick={() => void save()}
+        reason={!selected ? 'انبار مبدأ را انتخاب کن.' : selected === row.originWarehouseId ? 'این انبار، مبدأ فعلی کالا است.' : undefined}>
+        ذخیرهٔ انبار مبدأ
+      </PanelAction>
+    </> : <p className="text-sm leading-7 text-slate-700">انبار فعالی وجود ندارد. ابتدا یک انبار از بخش «انبارهای من» ثبت کن. <button type="button" onClick={warehouses.reload}>بررسی دوباره</button></p>)}
   </SupplierDialog>;
 }
 
@@ -79,7 +82,7 @@ export function SupplierVariantWorkspace({
     load={load} save={saveSupplierVariantWork} recovery={recovery} onChanged={onChanged}
     renderOrigin={(row, refresh) => <button type="button" onClick={() => setOrigin({ row, refresh })}
       aria-label={(row.originWarehouseId && !row.stockOriginRequired ? 'تغییر' : 'تعیین') + ' انبار مبدأ ' + row.title + ' · ' + row.name}
-      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-brand-border px-3 text-xs font-bold text-brand-deep hover:bg-brand-bg">
+      className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-brand-border px-3 text-xs font-bold text-brand-deep hover:bg-brand-bg">
       <Warehouse size={16} aria-hidden="true" /> {row.originWarehouseId && !row.stockOriginRequired ? 'تغییر انبار مبدأ' : 'تعیین انبار مبدأ'}
     </button>}
     renderRetired={(codes, acknowledge) => <RetiredPrintedCodesPanel codes={codes} onAcknowledge={acknowledge} />} />

@@ -178,7 +178,7 @@ export function HelpExplainer({ text, title, placement = 'auto', size, variant =
             </> : title && <h3 className="text-xs font-bold text-slate-800 mb-1">{title}</h3>}
             {body}
           </div>
-        </>, document.body,
+        </>, triggerRef.current?.closest('[data-merchant] dialog[open]') ?? document.body,
       )}
     </>
   );

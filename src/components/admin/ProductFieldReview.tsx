@@ -5,6 +5,9 @@ import { useToast } from '../../context/ToastContext';
 import type { ProposedProduct } from '../../types';
 import { formatPrice, toPersianDigits } from '../../utils/formatters';
 import { pointerValue, schemaReviewCaption, selectionReviewChoices, skuReviewLabel, cartLimitCorrectionValue } from '../../utils/productReview';
+import { fa, inputAmount, inputDigits, PanelAction } from '../common/MerchantUI';
+import { SupplierDialog } from '../supplier/SupplierDialog';
+import { SupplyDialogTitle } from '../supplier/SupplierPanel';
 import { SupplierProductStructuralCorrection } from '../supplier/SupplierProductStructuralCorrection';
 import { reviewImageSource, SupplierReviewImages, SupplierReviewImageEditor } from '../supplier/SupplierReviewImages';
 export { pointerValue } from '../../utils/productReview';
@@ -654,13 +657,60 @@ export function SupplierGranularFeedback({ proposal, fields: initial, onClose, o
     const isManaged = (key: string) => key === '/productSchema' || /^\/productSchema\/attributes\/[^/]+$/.test(key) || key === '/variants' || /^\/variants\/[^/]+\/(stock|supplier_base_cost|selection\/[^/]+)$/.test(key);
     const managedStructural = proposal.schemaVersion === 2 && proposal.productSchema && rejected.some(field => isManaged(field.field_key));
     const changed={...Object.fromEntries(Object.entries(edits).filter(([key,value])=>JSON.stringify(value)!==JSON.stringify(pointerValue(proposal,key)))),...structuralEdits};
-    const renderField=(f:ReviewField)=>(<article data-field-key={f.field_key} key={f.field_key} className={`rounded-2xl border p-4 space-y-3 ${f.decision === 'rejected' ? 'border-amber-200 bg-white shadow-sm' : 'border-slate-200 bg-slate-50'}`}><h4 className="text-xs font-bold">{fieldCaption(f, refs)}</h4><div className="rounded-xl bg-slate-50 p-3"><p className="text-[11px] font-bold text-slate-500 mb-1">مقدار فعلی</p><FieldValue field={f} refs={refs}/></div><p className="text-xs">{f.decision === 'approved' ? 'تأیید شده' : f.decision === 'rejected' ? 'نیاز به اصلاح' : 'در انتظار بازبینی'}</p>{f.decision === 'rejected' && <><div className="rounded-xl border border-amber-200 bg-amber-50 p-3"><p className="text-xs font-bold text-amber-900 mb-1">نظر بازبین</p><p className="text-sm leading-7 text-amber-950">{f.reason}</p></div><p className="text-xs font-bold">مقدار اصلاح‌شده</p>{managedStructural && isManaged(f.field_key) ? <p className="text-xs text-violet-800 leading-7">این مورد را در فرم یکپارچهٔ ویژگی‌ها و ترکیب‌ها در پایین اصلاح کنید.</p> : fieldChoices(f, refs).length || /^\/variants\/[^/]+\/selection\/[^/]+$/.test(f.field_key) ? <select aria-label={fieldCaption(f, refs)} disabled={busy} className="w-full border rounded-lg p-2 text-sm" value={String(edits[f.field_key] ?? f.value ?? '')} onChange={e => { const selected = fieldChoices(f, refs).find(v => String(v.value) === e.target.value); if (selected)
-        setEdits(p => ({ ...p, [f.field_key]: selected.value })); }}><option value={String(f.value ?? '')}>{shown(displayReference(f, refs) ?? f.value)}</option>{fieldChoices(f, refs).filter(v => String(v.value) !== String(f.value ?? '')).map(v => <option key={String(v.value)} value={String(v.value)}>{v.label}</option>)}</select> : isImageReviewField(f.field_key) || isImageCollectionReviewField(f.field_key) ?
-      <SupplierReviewImageEditor value={edits[f.field_key] ?? f.value} disabled={busy}
-        single={isImageReviewField(f.field_key)} onChange={images => setEdits(previous => ({ ...previous, [f.field_key]: isImageReviewField(f.field_key) ? images[0] : images }))} /> : typeof f.value === 'boolean' ? <select aria-label={fieldCaption(f, refs)} value={String(edits[f.field_key] ?? f.value)} onChange={e => setEdits(p => ({ ...p, [f.field_key]: e.target.value === 'true' }))}><option value="true">بله</option><option value="false">خیر</option></select> : <textarea aria-label={fieldCaption(f, refs)} disabled={busy} rows={f.field_key === '/description' ? 6 : 2} className="w-full border border-slate-300 rounded-xl p-3 text-sm leading-7 focus:border-violet-500 outline-none" value={texts[f.field_key] ?? (typeof f.value === 'object' ? '' : String(f.value ?? ''))} onChange={e => { const text = e.target.value; setTexts(p => ({ ...p, [f.field_key]: text })); let value: any = text; if (/^\/variants\/[^/]+\/(min_cart_qty|max_cart_qty)$/.test(f.field_key)) value = cartLimitCorrectionValue(f.field_key, text); else if (typeof f.value === 'number' || /^\/(packagingLengthMm|packagingWidthMm|packagingHeightMm)$/.test(f.field_key))
-        value = text === '' ? '' : Number(text.replace(/[۰-۹]/g, c => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))));
-    else if (f.value && typeof f.value === 'object')
-        value = Array.isArray(f.value) ? text.split('\n').filter(Boolean) : Object.fromEntries(text.split('\n').map(l => { const i = l.indexOf(':'); return i < 0 ? [l, ''] : [l.slice(0, i).trim(), l.slice(i + 1).trim()]; })); setEdits(p => ({ ...p, [f.field_key]: value })); }} placeholder={f.field_key.endsWith('/max_cart_qty') ? 'خالی بگذارید تا محدودیت تعداد برداشته شود' : 'مقدار اصلاح‌شده'}/>}</>}</article>);
+    const titleId = useId();
+    const renderField = (f: ReviewField) => {
+        const name = fieldCaption(f, refs);
+        const reason = busy ? 'در حال ارسال اصلاحات…' : undefined;
+        return <article data-field-key={f.field_key} key={f.field_key} className="supply-form supply-rule">
+          <div className="supply-between">
+            <h4>{name}</h4>
+            <span className="supply-tag">{f.decision === 'approved' ? 'تأییدشده' : f.decision === 'rejected' ? 'نیاز به اصلاح' : 'در انتظار بازبینی'}</span>
+          </div>
+          <div className="merchant-meta"><p>مقدار فعلی</p><FieldValue field={f} refs={refs} /></div>
+          {f.decision === 'rejected' && <>
+            {f.reason && <p><strong>نظر بازبین</strong> · {f.reason}</p>}
+            <p className="merchant-meta">مقدار اصلاح‌شده</p>
+            {managedStructural && isManaged(f.field_key) ? <p className="merchant-meta">این مورد را در فرم ویژگی‌ها و ترکیب‌ها اصلاح کن.</p>
+              : fieldChoices(f, refs).length || /^\/variants\/[^/]+\/selection\/[^/]+$/.test(f.field_key) ? (
+                <select aria-label={name} disabled={busy} title={reason} className="supply-input"
+                  value={String(edits[f.field_key] ?? f.value ?? '')} onChange={event => {
+                    const selected = fieldChoices(f, refs).find(v => String(v.value) === event.target.value);
+                    if (selected) setEdits(p => ({ ...p, [f.field_key]: selected.value }));
+                  }}>
+                  <option value={String(f.value ?? '')}>{shown(displayReference(f, refs) ?? f.value)}</option>
+                  {fieldChoices(f, refs).filter(v => String(v.value) !== String(f.value ?? '')).map(v => (
+                    <option key={String(v.value)} value={String(v.value)}>{v.label}</option>
+                  ))}
+                </select>
+              ) : isImageReviewField(f.field_key) || isImageCollectionReviewField(f.field_key) ? (
+                <SupplierReviewImageEditor value={edits[f.field_key] ?? f.value} disabled={busy} single={isImageReviewField(f.field_key)}
+                  onChange={images => setEdits(previous => ({ ...previous, [f.field_key]: isImageReviewField(f.field_key) ? images[0] : images }))} />
+              ) : typeof f.value === 'boolean' ? (
+                <select aria-label={name} className="supply-input" value={String(edits[f.field_key] ?? f.value)}
+                  onChange={event => setEdits(p => ({ ...p, [f.field_key]: event.target.value === 'true' }))}>
+                  <option value="true">بله</option><option value="false">خیر</option>
+                </select>
+              ) : (
+                <textarea aria-label={name} disabled={busy} title={reason} rows={f.field_key === '/description' ? 6 : 2}
+                  className="supply-input py-2" value={texts[f.field_key] ?? (typeof f.value === 'object' ? '' : String(f.value ?? ''))}
+                  onChange={event => {
+                    const text = event.target.value;
+                    setTexts(p => ({ ...p, [f.field_key]: text }));
+                    let value: any = text;
+                    if (/^\/variants\/[^/]+\/(min_cart_qty|max_cart_qty)$/.test(f.field_key)) value = cartLimitCorrectionValue(f.field_key, inputDigits(text));
+                    else if (typeof f.value === 'number' || /^\/(packagingLengthMm|packagingWidthMm|packagingHeightMm)$/.test(f.field_key))
+                      value = text === '' ? '' : Number(inputAmount(text));
+                    else if (f.value && typeof f.value === 'object')
+                      value = Array.isArray(f.value) ? text.split('\n').filter(Boolean) : Object.fromEntries(text.split('\n').map(line => {
+                        const i = line.indexOf(':');
+                        return i < 0 ? [line, ''] : [line.slice(0, i).trim(), line.slice(i + 1).trim()];
+                      }));
+                    setEdits(p => ({ ...p, [f.field_key]: value }));
+                  }} placeholder={f.field_key.endsWith('/max_cart_qty') ? 'خالی بگذارید تا محدودیت تعداد برداشته شود' : 'مقدار اصلاح‌شده'} />
+              )}
+          </>}
+        </article>;
+    };
     const submit = async () => { if (structuralError || !Object.keys(changed).length)
         return; setBusy(true); try {
         await apiRequest(`/supplier/catalog/review/${encodeURIComponent(proposal.id)}/resubmit`, { method: 'POST', auth: true, body: JSON.stringify({ data: changed }) });
@@ -674,15 +724,22 @@ export function SupplierGranularFeedback({ proposal, fields: initial, onClose, o
     finally {
         setBusy(false);
     } };
-    return <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-3" dir="rtl">
-      <section role="dialog" aria-label="اصلاح موارد ردشده" className="bg-white rounded-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
-        <header className="border-b border-slate-200 p-4 sm:p-5 space-y-2"><div className="flex items-start justify-between gap-3"><div><h3 className="font-bold text-lg text-slate-900">اصلاح کالا برای بازبینی مجدد</h3><p className="text-sm text-slate-500 mt-1">{proposal.title}</p></div><button type="button" onClick={onClose} disabled={busy} className="text-xs border rounded-lg px-3 py-2">بستن</button></div></header>
-        <div className="overflow-auto p-4 sm:p-5 space-y-4 bg-slate-50/60">
-          <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-7"><strong>{rejected.length} مورد نیاز به اصلاح دارد.</strong><p>نظر بازبین را بخوانید، مقدار همان مورد را اصلاح کنید و دوباره بفرستید. نیازی به ثبت مجدد کل محصول نیست.</p></div>
+    return <SupplierDialog wide role="dialog" titleId={titleId} onDismiss={busy ? undefined : onClose}>
+      <SupplyDialogTitle id={titleId} title="نتیجهٔ بازبینی کالا" detail={proposal.title} onClose={onClose} busy={busy}
+        help="فقط موارد ردشده را اصلاح کن. بقیهٔ اطلاعات کالا به همان شکل می‌ماند." />
+      <div className="merchant-stack">
+          <p role="status">{rejected.length ? fa(rejected.length) + ' مورد نیاز به اصلاح دارد.' : 'موردی برای اصلاح نداری.'}</p>
           {rejected.map(renderField)}
           {managedStructural && <SupplierProductStructuralCorrection key={proposal.id} proposal={proposal} fields={fields} busy={busy} onPatch={(patch, message) => { setStructuralEdits(patch); setStructuralError(message); }} />}
-          {other.length>0&&<details className="rounded-xl border border-slate-200 bg-white p-3"><summary className="cursor-pointer text-xs font-bold leading-7">سایر اطلاعات کالا ({other.filter(f=>f.decision==='approved').length} تأییدشده، {other.filter(f=>f.decision==='pending').length} در انتظار بررسی)</summary><div className="mt-3 space-y-3">{other.map(renderField)}</div></details>}
-        </div>
-        <footer className="p-4 border-t bg-white flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-slate-500">{Object.keys(changed).length} از {rejected.length} اصلاح آمادهٔ ارسال</p><button type="button" disabled={busy||!!structuralError||!Object.keys(changed).length} onClick={()=>void submit()} className="bg-violet-700 text-white px-4 py-3 rounded-xl text-sm font-bold disabled:opacity-40">{busy?'در حال ارسال…':'ارسال اصلاحات برای بازبینی'}</button></footer>
-      </section></div>;
+          {other.length > 0 && <details className="supply-detail">
+            <summary>سایر اطلاعات کالا ({fa(other.filter(f => f.decision === 'approved').length)} تأییدشده، {fa(other.filter(f => f.decision === 'pending').length)} در انتظار بررسی)</summary>
+            {other.map(renderField)}
+          </details>}
+          {rejected.length > 0 && <div className="supply-form">
+            <p className="merchant-meta">{fa(Object.keys(changed).length)} از {fa(rejected.length)} اصلاح آمادهٔ ارسال</p>
+            <PanelAction pending={busy} reason={structuralError || (!Object.keys(changed).length ? 'ابتدا یکی از موارد ردشده را اصلاح کن.' : undefined)}
+              onClick={() => void submit()}>ارسال اصلاحات برای بازبینی</PanelAction>
+          </div>}
+      </div>
+    </SupplierDialog>;
 }

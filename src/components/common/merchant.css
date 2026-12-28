@@ -93,7 +93,7 @@
   accent-color: var(--m-forest);
 
   & *, & { letter-spacing: 0; }
-  & :is(h1, h2, h3, h4, strong) { font-weight: 700; }
+  & :is(h1, h2, h3, h4, strong, b) { font-weight: 700; }
   & :is(h1, h2, h3, h4) { color: var(--m-ink); line-height: 1.6; }
   & :where(input, textarea, select) {
     font: inherit;
@@ -337,7 +337,7 @@ body:has([data-merchant] .merchant-savebar) [data-toast-stack] {
   padding: var(--m-xs) var(--m-sm);
   font-size: var(--m-small);
   & > span { flex: 1 1 12rem; }
-  & button { color: var(--m-ink); font-weight: 700; }
+  & button:not(.merchant-button) { color: var(--m-ink); font-weight: 700; }
 }
 .merchant-button {
   display: inline-grid;
@@ -685,6 +685,15 @@ body:has([data-merchant] .merchant-savebar) [data-toast-stack] {
 }
 @media print {
   [data-merchant] .merchant-dock { display: none; }
+}
+[data-merchant][data-panel-workspace] .panel-navigation-dialog[open] {
+  box-shadow: none;
+}
+@media (width < 64rem) {
+  [data-merchant][data-panel-workspace="seller"] .panel-navigation-dialog[open] {
+    border-start-start-radius: var(--m-radius);
+    border-start-end-radius: var(--m-radius);
+  }
 }
 body:has([data-merchant]) .panel-dialog-theme,
 body:has([data-merchant]) dialog[open],

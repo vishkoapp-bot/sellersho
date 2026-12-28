@@ -1,3 +1,4 @@
+import { ProposalSelect } from './ProposalSelect';
 import React, { useEffect, useState } from 'react';
 import { fa, PanelAction, PanelLoading } from '../common/MerchantUI';
 import { SupplierEmptyState } from './SupplierPanel';
@@ -78,10 +79,10 @@ export const SupplierCategoryPicker: React.FC<{ value: CategorySelection | null;
       {levels.map((options, depth) => {
         const label = depth === 0 ? 'دستهٔ اصلی' : `زیردستهٔ ${fa(depth)}`;
         return <label key={depth} className="supply-field">{label}
-          <select aria-label={label} value={selectedPath[depth]?.id ?? ''} onChange={e => pick(depth, e.target.value)}>
+          <ProposalSelect aria-label={label} value={selectedPath[depth]?.id ?? ''} onPick={next => pick(depth, next)}>
             <option value="">انتخاب کنید</option>
             {options.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
-          </select>
+          </ProposalSelect>
         </label>;
       })}
     </div>

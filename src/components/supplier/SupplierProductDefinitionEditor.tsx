@@ -1,3 +1,4 @@
+import { ProposalSelect } from './ProposalSelect';
 import { MerchantDateTime } from '../common/MerchantDateTime';
 import React, { useEffect, useId, useState } from 'react';
 import { catalogApi } from '../../services/catalogApi';
@@ -94,15 +95,15 @@ function BulkSKUDetails({ rows, onRows, canEdit }: {
   const inputClass = 'supply-input';
   return <div className="supply-form">
     <label className="supply-field">ویرایش گروهی تنوع‌ها
-      <select aria-label="فیلد ویرایش گروهی" value={field} onChange={event => {
-        setChoice(event.target.value as Field | '');
+      <ProposalSelect aria-label="فیلد ویرایش گروهی" value={field} onPick={next => {
+        setChoice(next as Field | '');
         setValues({});
         setInherit(false);
         setApplied(0);
       }} className={inputClass}>
         <option value="">انتخاب فیلد</option>
         {fields.map(key => <option key={key} value={key}>{BULK_FIELDS[key].label}</option>)}
-      </select>
+      </ProposalSelect>
     </label>
     {field && config && <>
       {'inherits' in config && <label className="merchant-line">
@@ -111,9 +112,9 @@ function BulkSKUDetails({ rows, onRows, canEdit }: {
       </label>}
       {!inherited && <div className="merchant-fields">{inputs.map(([key, label]) => (
         <label key={key} className="supply-field">{label}
-          {options ? <select value={values[key] ?? ''} className={inputClass} onChange={event => { setValues({ [key]: event.target.value }); setApplied(0); }}>
+          {options ? <ProposalSelect aria-label={label} value={values[key] ?? ''} className={inputClass} onPick={next => { setValues({ [key]: next }); setApplied(0); }}>
             {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-          </select> : <input inputMode="numeric" className={inputClass} value={formatSep(values[key] ?? '')}
+          </ProposalSelect> : <input inputMode="numeric" className={inputClass} value={formatSep(values[key] ?? '')}
             onChange={event => { setValues({ ...values, [key]: parseSep(event.target.value) }); setApplied(0); }} />}
         </label>
       ))}</div>}
@@ -228,8 +229,8 @@ export function VariantDetailsEditor({ row, onChange, sessionToken, canEdit, onE
 
         </div>
         <div className="supply-pair">
-          <label className="supply-field">کلاس حمل‌ونقل<select aria-label={'کلاس حمل‌ونقل تنوع ' + row.name} disabled={!canEdit('shipping_class')} title={!canEdit('shipping_class') ? lockedField : undefined} value={row.shippingClass} onChange={(e) => onChange({ shippingClass: e.target.value })} className={inputCls}>{SHIPPING_CLASS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
-          <label className="supply-field">کلاس مالیاتی<select aria-label={'کلاس مالیاتی تنوع ' + row.name} disabled={!canEdit('tax_class')} title={!canEdit('tax_class') ? lockedField : undefined} value={row.taxClass} onChange={(e) => onChange({ taxClass: e.target.value })} className={inputCls}>{TAX_CLASS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
+          <label className="supply-field">کلاس حمل‌ونقل<ProposalSelect aria-label={'کلاس حمل‌ونقل تنوع ' + row.name} disabled={!canEdit('shipping_class')} title={!canEdit('shipping_class') ? lockedField : undefined} value={row.shippingClass} onPick={next => onChange({ shippingClass: next })} className={inputCls}>{SHIPPING_CLASS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</ProposalSelect></label>
+          <label className="supply-field">کلاس مالیاتی<ProposalSelect aria-label={'کلاس مالیاتی تنوع ' + row.name} disabled={!canEdit('tax_class')} title={!canEdit('tax_class') ? lockedField : undefined} value={row.taxClass} onPick={next => onChange({ taxClass: next })} className={inputCls}>{TAX_CLASS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</ProposalSelect></label>
         </div>
       </div>
     </details>
@@ -414,10 +415,10 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
               onClick={() => update(schema.attributes.filter(v => v.id !== a.id))}>حذف ویژگی</button>
           </div>
           {a.role === 'fixed' ? <label className="supply-field">مقدار {a.name}
-            <select aria-label={'مقدار ' + a.name} value={a.values[0]?.id ?? ''} onChange={e => setValues(a.id, e.target.value)}>
+            <ProposalSelect aria-label={'مقدار ' + a.name} value={a.values[0]?.id ?? ''} onPick={next => setValues(a.id, next)}>
               <option value="">انتخاب یک مقدار</option>
               {all.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}
-            </select>
+            </ProposalSelect>
           </label> : <div className="supply-options">
             {all.map(v => <label key={v.id} className="merchant-line">
               <input type="checkbox" checked={a.values.some(x => x.id === v.id)} onChange={() => setValues(a.id, v.id)} />{v.label}
@@ -452,10 +453,10 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
           <textarea value={requestValues} onChange={e => setRequestValues(e.target.value)} placeholder="هر مقدار در یک خط" />
         </label>
         {productType === 'variable' && <label className="supply-field">نقش ویژگی پیشنهادی
-          <select value={requestRole} onChange={e => setRequestRole(e.target.value as 'fixed' | 'axis')}>
+          <ProposalSelect aria-label="نقش ویژگی پیشنهادی" value={requestRole} onPick={next => setRequestRole(next as 'fixed' | 'axis')}>
             <option value="axis">محور تنوع</option>
             <option value="fixed">ویژگی ثابت</option>
-          </select>
+          </ProposalSelect>
         </label>}
         <PanelAction secondary onClick={addRequest}>افزودن درخواست به محصول</PanelAction>
       </div>}
@@ -473,12 +474,12 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
       {failure && <p role="alert">{failure}</p>}
       {!hideBrand && <>
         <label className="supply-field">برند
-          <select aria-label="برند محصول" disabled={loading || noBrand}
+          <ProposalSelect aria-label="برند محصول" disabled={loading || noBrand}
             title={loading ? 'در حال دریافت برندها…' : noBrand ? 'کالا بدون برند است.' : undefined}
-            value={brand} onChange={event => onBrand(event.target.value)}>
+            value={brand} onPick={next => onBrand(next)}>
             <option value="">انتخاب برند همین دسته</option>
             {brands.map(b => <option key={b.id} value={b.titleFa}>{b.titleFa}{b.titleEn && b.titleEn !== b.titleFa ? ` (${b.titleEn})` : ''}</option>)}
-          </select>
+          </ProposalSelect>
         </label>
         <label className="merchant-line"><input type="checkbox" checked={noBrand} onChange={e => onNoBrand(e.target.checked)} />بدون برند</label>
       </>}
@@ -534,12 +535,12 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
               {!simpleProposal && availability}
               {canEditSKUSelection && axes.length > 0 && <div className="supply-pair">
                 {axes.map(axis => <label key={axis.id} className="supply-field">{axis.name}
-                  <select aria-label={'انتخاب ' + axis.name + ' برای ' + row.name} disabled={!canEditSKUSelection(row.id, axis.id)}
+                  <ProposalSelect aria-label={'انتخاب ' + axis.name + ' برای ' + row.name} disabled={!canEditSKUSelection(row.id, axis.id)}
                     title={!canEditSKUSelection(row.id, axis.id) ? lockedField : undefined} value={row.selection[axis.id] ?? ''}
-                    onChange={e => updateSelection(row, axis.id, e.target.value)}>
+                    onPick={next => updateSelection(row, axis.id, next)}>
                     <option value="">انتخاب مقدار</option>
                     {axis.values.map(value => <option key={value.id} value={value.id}>{value.label}</option>)}
-                  </select>
+                  </ProposalSelect>
                 </label>)}
               </div>}
               {row.active ? <div className="supply-pair">

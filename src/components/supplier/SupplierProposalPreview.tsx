@@ -23,14 +23,18 @@ export function SupplierProposalPreview({ title, category, price, images, upload
   const current = selected && images.includes(selected) ? selected : images[0];
   const open = review || expanded || uploading || !!error;
   const name = faText(title.trim()) || 'نام کالا';
-  const uploadLabel = error ? 'تلاش دوباره' : 'افزودن تصویر';
+  const uploadLabel = error ? 'تلاش دوباره' : images.length ? 'افزودن تصویر' : 'افزودن تصویر کالا (الزامی)';
   return (
     <aside className="proposal-preview" aria-label="پیش‌نمایش کالا">
-      {!review && <button type="button" className="proposal-toggle" aria-controls={gallery} aria-expanded={open}
+      {!review && !images.length && !open ? (
+        <button type="button" className="proposal-toggle" onClick={onUpload}>
+          <ImagePlus size={20} aria-hidden />{uploadLabel}
+        </button>
+      ) : !review && <button type="button" className="proposal-toggle" aria-controls={gallery} aria-expanded={open}
         onClick={() => setExpanded(!expanded)} disabled={uploading || !!error}
         title={uploading ? 'در حال بارگذاری…' : error || undefined}>
         {images.length ? <MerchantImage src={images[0]} alt="" /> : <Images size={20} aria-hidden />}
-        <span>{images.length ? name : 'افزودن تصویر و پیش‌نمایش'}</span>
+        <span>{images.length ? name : 'تصویر کالا (الزامی)'}</span>
         {price && <b>{price}</b>}
         <ChevronDown size={16} aria-hidden />
       </button>}

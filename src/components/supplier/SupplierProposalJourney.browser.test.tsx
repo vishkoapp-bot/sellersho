@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test, { type TestContext } from 'node:test';
 import { build } from 'esbuild';
-import puppeteer from 'puppeteer';
+import puppeteer, { type Page } from 'puppeteer';
 
 type Route = { status?: number; body: unknown };
 const productTitle = 'کیف آبی نمونه';
+const cover = '/static/uploads/products/handbag.webp';
 const leaf = { id: 'handbag', title: 'کیف', slug: 'handbag' };
 const niche = { id: 'handbag-originals', slug: 'handbag-originals', title: 'کیف روزمره', categorySlug: leaf.slug };
 const proposal = { id: 'proposal-new', title: productTitle, supplierBaseCost: 10000, created_at: '2026-11-25T10:00:00Z' };
@@ -14,6 +15,24 @@ const approval = {
   body: 'کالا در کاتالوگ منتشر شد', status: 'pending', createdAt: proposal.created_at,
   payload: { proposal_id: proposal.id, product_id: 'new-product' },
 };
+
+async function mockProductUploads(page: Page, ...urls: string[]) {
+  await page.setRequestInterception(true);
+  page.on('request', request => {
+    if (!request.url().endsWith('/upload/product-image')) { void request.continue(); return; }
+    void request.respond({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ success: true, imageUrl: urls.shift() }) });
+  });
+}
+
+function attachCover(page: Page) {
+  return page.$eval('#product-image-input', input => {
+    const files = new DataTransfer();
+    files.items.add(new File(['fixture'], 'cover.png', { type: 'image/png' }));
+    (input as HTMLInputElement).files = files.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
 
 async function openSupplierFixture(t: TestContext, route: (path: string, method: string, body: unknown) => Route | undefined) {
   const bundle = await build({
@@ -161,7 +180,7 @@ test('a first proposal survives a niche retry and draft reload, then returns for
       return ++nicheLoads === 1 ? { status: 503, body: { error: 'موضوع‌ها در دسترس نیستند' } } : { body: [niche] };
     }
     if (path === '/categories') return { body: [leaf] };
-    if (path === '/categories/handbag/product-attributes') return { body: { attributes: [], brands: [] } };
+    if (path === '/categories/handbag/product-attributes') return { body: { attributes: [], brands: [{ id: 'one', titleFa: 'کیف ۱۲' }] } };
     if (path === '/supplier/products/origin-warehouses') return { body: ownedWarehouse ? [
       { id: 'existing-origin', name: 'انبار اصلی', cityName: 'اصفهان', isDefault: true },
       { id: 'chosen-origin', name: 'انبار محل نگهداری', cityName: 'شیراز' },
@@ -194,15 +213,38 @@ test('a first proposal survives a niche retry and draft reload, then returns for
     await page.keyboard.sendCharacter(value);
   };
   await typeText('input[id$="-title"]', productTitle);
-  await page.waitForSelector('select[aria-label="دستهٔ اصلی"]');
-  await page.select('select[aria-label="دستهٔ اصلی"]', leaf.id);
+  await page.locator('button[aria-label^="دستهٔ اصلی،"]').click();
+  await page.waitForSelector('dialog input[role=combobox]');
+  await page.type('dialog input[role=combobox]', 'ناموجود');
+  await page.waitForSelector('dialog [role=status]::-p-text(نتیجه‌ای پیدا نشد)');
+  await clickButton('پاک کردن جست‌وجو', 'dialog');
+  await page.keyboard.sendCharacter('كيف');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('button[aria-label^="دستهٔ اصلی، کیف"]');
+  await page.locator('button[id$="-brand"]:enabled').click();
+  await page.waitForSelector('dialog input[role=combobox]');
+  await page.keyboard.sendCharacter('كيف ١2');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('button[id$="-brand"][value="کیف ۱۲"]');
   await page.click('label::-p-text(بدون برند)');
   await typeText('textarea[id$="-description"]', 'این توضیح کامل و معتبر برای ثبت یک کالا در کاتالوگ است.');
+  assert.ok(await page.$('.proposal-actions .merchant-primary:disabled'));
+  await mockProductUploads(page, '/invalid.webp', cover);
+  await attachCover(page);
+  await page.waitForSelector('.proposal-preview [role=alert]');
+  assert.ok(await page.$('.proposal-actions .merchant-primary:disabled'));
+  await attachCover(page);
   await clickButton('ادامه');
   assert.ok(await page.$('input[id$="-title"]'), 'step one must wait for a valid niche');
   await clickButton('دریافت دوبارهٔ موضوع‌ها');
   await page.waitForSelector('input[value="handbag-originals"]:checked');
   await clickButton('ادامه');
+  await page.locator('button[id$="-warranty"]').click();
+  await page.waitForSelector('dialog input[role=combobox]');
+  await page.keyboard.sendCharacter('18');
+  await page.waitForSelector('dialog [role=option]::-p-text(۱۸ ماه)');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog[open]', { hidden: true });
   await typeText('input[aria-label="قیمت مدل اصلی"]', '۱۰۰۰۰');
   await page.waitForFunction(() => Object.keys(localStorage).some(key => {
     if (!key.startsWith('sellersho:supplier-propose-draft:')) return false;
@@ -215,7 +257,7 @@ test('a first proposal survives a niche retry and draft reload, then returns for
     await typeText(`input[id$="-${field}"]`, value);
   }
   await clickButton('ادامه');
-  await page.waitForSelector('select[id$="-fulfillment"]');
+  await page.waitForSelector('button[id$="-fulfillment"]');
   await clickButton('ادامه');
   await page.waitForFunction(() => document.querySelector('main')?.textContent?.includes('برای ثبت موجودی اولیه، یک انبار مبدأ فعال لازم است.'));
   assert.equal(writes.length, 0);
@@ -223,15 +265,20 @@ test('a first proposal survives a niche retry and draft reload, then returns for
   await page.waitForFunction(() => new URLSearchParams(location.search).get('section') === 'my-warehouses');
   ownedWarehouse = true;
   await page.goBack();
-  await page.waitForSelector('select[id$="-origin"] option[value="chosen-origin"]');
-  assert.equal(await page.$eval('select[id$="-origin"]', input => (input as HTMLSelectElement).value), 'existing-origin');
-  assert.equal(await page.$eval('select[id$="-fulfillment"]', input => (input as HTMLSelectElement).value), 'warehouse');
-  await page.select('select[id$="-origin"]', 'chosen-origin');
+  await page.waitForSelector('button[id$="-origin"][value="existing-origin"]');
+  assert.equal(await page.$eval('button[id$="-origin"]', input => (input as HTMLButtonElement).value), 'existing-origin');
+  assert.equal(await page.$eval('button[id$="-fulfillment"]', input => (input as HTMLButtonElement).value), 'warehouse');
+  await page.click('button[id$="-origin"]');
+  await page.type('dialog input[role=combobox]', 'شيراز');
+  await page.click('dialog [role=option]');
+  await page.waitForSelector('button[id$="-origin"][value="chosen-origin"]');
   await clickButton('ادامه');
   await clickButton('فرستادن برای بررسی مدیر');
   await page.waitForSelector('#proposal-card-proposal-new');
   assert.equal(writes.length, 1);
   const request = writes[0];
+  assert.equal(request.imageUrl, cover);
+  assert.deepEqual(request.imageUrls, [cover]);
   assert.deepEqual(request.nicheIds, ['handbag-originals']);
   assert.equal(request.supplierBaseCost, 10000);
   assert.equal(request.stock, 4);
@@ -289,6 +336,7 @@ test('supplier attaches a photo while requesting warranty without leaving produc
     }));
   }, leaf, niche, description);
   await page.goto(base + '?section=products&view=propose');
+  await page.waitForSelector('.proposal-actions .merchant-primary:disabled');
   await clickButton('درخواست گارانتی جدید');
   await page.type('dialog input:not([type=file])', 'گارانتی آزمایشی');
   assert.ok(await page.$('dialog .merchant-primary:disabled'));
@@ -301,10 +349,11 @@ test('supplier attaches a photo while requesting warranty without leaving produc
   await clickButton('ارسال برای بررسی مدیر', 'dialog');
   await page.waitForSelector('dialog[open]', { hidden: true });
   assert.deepEqual(requests, [{ name: 'گارانتی آزمایشی', description, images: [image] }]);
+  assert.ok(await page.$('.proposal-actions .merchant-primary:enabled'));
   await page.waitForFunction(() => document.querySelector('.proposal-title')?.textContent?.includes('پیش‌نویس ذخیره شد'));
   await page.reload();
-  await page.waitForSelector('select[id$="-warranty"]');
-  assert.equal(await page.$eval('select[id$="-warranty"]', el => (el as HTMLSelectElement).value), 'گارانتی آزمایشی');
+  await page.waitForSelector('button[id$="-warranty"]');
+  assert.equal(await page.$eval('button[id$="-warranty"]', el => (el as HTMLButtonElement).value), 'گارانتی آزمایشی');
   assert.match(await page.$eval('.proposal-editor', el => el.textContent || ''), /درخواست گارانتی برای بررسی مدیر ارسال شد/);
 });
 
@@ -315,29 +364,102 @@ test('a zero-stock proposal does not need an origin warehouse', { timeout: 35000
     if (path === '/supplier/products/origin-warehouses') return { body: [] };
     if (path === '/supplier/products/propose' && method === 'POST') {
       submitted = body as Record<string, unknown>;
-      return { status: 201, body: { proposal_id: proposal.id, status: 'pending' } };
+      return { status: 500, body: {} };
     }
-    if (path === '/supplier/products/proposals') return { body: submitted ? [{ ...proposal, status: 'pending' }] : [] };
+    if (path === '/supplier/products/proposals') return { body: submitted ? [{
+      ...proposal, ...submitted, status: 'pending', entity_type: 'proposed_product',
+      variants: (submitted.variants as object[]).map(row => ({ ...row, variant_name: 'پیش‌فرض' })),
+    }] : [] };
   });
-  await page.evaluateOnNewDocument((leaf, niche, title) => {
+  await page.evaluateOnNewDocument((leaf, niche, title, cover) => {
     const key = 'sellersho:supplier-propose-draft:v1:' + JSON.stringify(['fixture', 'fixture-user']);
     if (localStorage.getItem(key)) return;
     localStorage.setItem(key, JSON.stringify({
-      version: 1, step: 3, title, noBrand: true,
+      version: 1, step: 3, title, noBrand: true, images: [cover],
       category: { isLeaf: true, slug: leaf.slug, title: leaf.title, path: [leaf], pathDisplay: leaf.title },
       selectedNicheIds: [niche.id], description: 'این توضیح کامل و معتبر برای ثبت یک کالا در کاتالوگ است.',
       productType: 'simple', productSchema: { version: 2, type: 'simple', attributes: [] },
       variants: [{ id: 'fc3aeeb3-17a2-4c62-9ca4-01d40d9480d2', selection: {}, name: 'مدل اصلی', cost: '10000', stock: '0', active: true }],
       weightGrams: '450', lengthCm: '25', widthCm: '15', heightCm: '10',
     }));
-  }, leaf, niche, productTitle);
+  }, leaf, niche, productTitle, cover);
   await page.goto(`${base}?section=products&view=propose`);
-  await page.waitForSelector('select[id$="-fulfillment"]');
+  await page.waitForSelector('button[id$="-fulfillment"]');
   await clickButton('ادامه');
+  await page.waitForSelector('.proposal-actions .merchant-primary:enabled');
+  await page.click('button[aria-label="حذف تصویر ۱"]');
+  assert.ok(await page.$('.proposal-actions .merchant-primary:disabled'));
+  await page.click('.proposal-actions .merchant-primary');
+  assert.equal(Boolean(submitted), false);
+  await page.waitForFunction(() => Object.keys(localStorage).some(key => {
+    if (!key.startsWith('sellersho:supplier-propose-draft:')) return false;
+    const draft = JSON.parse(localStorage.getItem(key) || '{}');
+    return draft.step === 4 && draft.images?.length === 0;
+  }));
+  await page.reload();
+  await page.waitForSelector('.proposal-actions .merchant-primary:disabled');
+  assert.equal(Boolean(submitted), false);
+  await mockProductUploads(page, cover);
+  await attachCover(page);
   await clickButton('فرستادن برای بررسی مدیر');
   await page.waitForSelector('#proposal-card-proposal-new');
   assert.equal(submitted?.stock, 0);
   assert.equal(submitted?.supplierWarehouseId, '');
+});
+
+test('multi-model submission keeps the draft on rejection and verifies an uncertain receipt by SKU', { timeout: 35000 }, async t => {
+  let submittedMany: Record<string, unknown> | undefined;
+  let attempts = 0;
+  const { page, base, clickButton } = await openSupplierFixture(t, (path, method, body) => {
+    if (path === '/niches') return { body: [niche] };
+    if (path === '/supplier/products/origin-warehouses') return { body: [{ id: 'chosen-origin', name: 'انبار محل نگهداری', cityName: 'شیراز' }] };
+    if (path === '/supplier/products/propose' && method === 'POST') {
+      attempts++;
+      submittedMany = body as Record<string, unknown>;
+      if (attempts === 1) return { status: 400, body: { error: 'قیمت کالا معتبر نیست.' } };
+      if (attempts === 2) return { status: 200, body: { status: 'pending' } };
+      if (attempts === 4) return { status: 400, body: { error: 'SKU UUID is already used by another product or proposal' } };
+      return { status: 503, body: {} };
+    }
+    if (path === '/supplier/products/proposals') return { body: submittedMany ? [{
+      ...proposal, ...submittedMany, status: 'pending', entity_type: 'proposed_product',
+      ...(attempts < 4 ? { variants: [] } : {}),
+    }] : [] };
+  });
+  await page.evaluateOnNewDocument((leaf, niche, title, cover) => {
+    const key = 'sellersho:supplier-propose-draft:v1:' + JSON.stringify(['fixture', 'fixture-user']);
+    if (localStorage.getItem(key)) return;
+    const axis = 'requested:' + crypto.randomUUID();
+    const values = ['کوچک', 'بزرگ'].map(label => ({ id: 'requestedv:' + crypto.randomUUID(), label }));
+    localStorage.setItem(key, JSON.stringify({
+      version: 1, step: 4, warehouseId: 'chosen-origin', title, noBrand: true, images: [cover],
+      category: { isLeaf: true, slug: leaf.slug, title: leaf.title, path: [leaf], pathDisplay: leaf.title },
+      selectedNicheIds: [niche.id], description: 'این توضیح کامل و معتبر برای ثبت یک کالا در کاتالوگ است.',
+      productType: 'variable', productSchema: { version: 2, type: 'variable', attributes: [
+        { id: axis, name: 'اندازه', source: 'requested', role: 'axis', values },
+      ] },
+      variants: values.map(({ id, label }, i) => ({ id: crypto.randomUUID(), selection: { [axis]: id },
+        name: 'اندازه: ' + label, cost: '12000', stock: String(i * 3), active: true, selected: true })),
+      weightGrams: '450', lengthCm: '25', widthCm: '15', heightCm: '10',
+    }));
+  }, leaf, niche, productTitle, cover);
+  await page.goto(`${base}?section=products&view=propose`);
+  const submit = () => clickButton('فرستادن برای بررسی مدیر');
+  await submit();
+  await page.waitForSelector('.proposal-actions [role=alert]');
+  assert.equal(attempts, 1);
+  assert.equal(submittedMany?.stock, 3);
+  assert.equal((submittedMany?.variants as unknown[]).length, 2);
+  await page.reload();
+  await submit();
+  await page.waitForFunction(() => document.querySelector('.proposal-actions [role=alert]')?.textContent?.includes('پیشنهادها'));
+  assert.equal(attempts, 2);
+  await submit();
+  await page.waitForFunction(() => document.querySelector('.proposal-actions [role=alert]')?.textContent?.includes('پیشنهادها'));
+  assert.equal(attempts, 3);
+  await submit();
+  await page.waitForSelector('#proposal-card-proposal-new');
+  assert.equal(attempts, 4);
 });
 
 test('a rejected legacy price can be corrected using Persian digits and grouping', { timeout: 35000 }, async t => {

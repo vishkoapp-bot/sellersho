@@ -1,3 +1,4 @@
+import { ProposalSelect, ProposalSearch } from './ProposalSelect';
 import { isUploadPath } from '../../services/contentPolicy';
 import { DRAFT_VERSION, proposeDraftKey } from './supplierProposalDraft';
 import React, { useState, useEffect, useId, useRef, useCallback } from 'react';
@@ -178,6 +179,12 @@ function readDraftFromStorage(key?: string): ProposeDraftV1 | null {
   }
 }
 
+// Go validates the byte length of the trimmed title, not JS string length.
+function titleError(title: string) {
+  if (!title.trim()) return 'لطفاً نام کالا را وارد کنید.';
+  if (new TextEncoder().encode(title.trim()).length > 500) return 'نام کالا بیش از حد طولانی است. آن را کوتاه‌تر کنید.';
+}
+
 // Step 1 gate — a re-partition of submit()'s checks, in the same order.
 // Pure function (exported for tests); the component only renders its errors.
 export function validateProposeStep1(input: {
@@ -190,7 +197,8 @@ export function validateProposeStep1(input: {
   nichesReady: boolean;
 }): ProposeStepError[] {
   const errors: ProposeStepError[] = [];
-  if (!input.title.trim()) errors.push({ field: 'title', message: 'لطفاً نام کالا را وارد کنید.' });
+  const issue = titleError(input.title);
+  if (issue) errors.push({ field: 'title', message: issue });
   if (input.brand.trim().length > 100) errors.push({ field: 'brand', message: 'نام برند نمی‌تواند بیشتر از ۱۰۰ نویسه باشد.' });
   if (!input.category || input.category.isLeaf === false) errors.push({ field: 'category', message: 'دسته‌بندی کالا را انتخاب کنید.' });
   if (!input.noBrand && !input.brand.trim()) errors.push({ field: 'brand', message: 'برند کالا را وارد کنید یا گزینه «بدون برند» را انتخاب کنید.' });
@@ -257,6 +265,41 @@ export const SupplierProposeForm: React.FC<ProposeFormProps> = props => {
 };
 
 const defaultWarranty = '۱۸ ماه گارانتی شرکتی';
+
+// The server enriches SKU rows (e.g. combination keys). Verify every submitted
+// field, including stable SKU identities, without requiring identical key order.
+function matchesSubmission(expected: unknown, saved: unknown): boolean {
+  if (Array.isArray(expected)) return Array.isArray(saved) && expected.length === saved.length &&
+    expected.every((value, i) => matchesSubmission(value, saved[i]));
+  if (expected && typeof expected === 'object') return !!saved && typeof saved === 'object' &&
+    Object.entries(expected).every(([key, value]) => value === undefined ||
+      matchesSubmission(value, (saved as Record<string, unknown>)[key]));
+  return expected === saved;
+}
+
+async function sendForReview(payload: Record<string, unknown>) {
+  let reserved = false;
+  try {
+    const receipt = await supplierApi.proposeProduct(payload);
+    const id = receipt?.id || (receipt as { proposal_id?: string } | null)?.proposal_id;
+    if (typeof id === 'string' && id.trim() && receipt?.status === 'pending') return;
+  } catch (cause) {
+    if (!(cause instanceof ApiError)) throw cause;
+    reserved = cause.status === 400 && (cause.body as { error?: string } | null)?.error ===
+      'SKU UUID is already used by another product or proposal';
+    if (!reserved && cause.status > 0 && cause.status < 500 && cause.status !== 408) throw cause;
+  }
+  // A dropped response can follow a committed transaction. Never replay a POST automatically.
+  const proposals = await supplierApi.getProposals().catch(() => null);
+  // The repository assigns this label to the only SKU of a simple product.
+  const expected = payload.productType === 'simple' && Array.isArray(payload.variants) && payload.variants.length === 1
+    ? { ...payload, variants: [{ ...payload.variants[0], variant_name: 'پیش‌فرض' }] }
+    : payload;
+  if (Array.isArray(proposals) && proposals.some(row => row.id && row.entity_type === 'proposed_product' &&
+    row.status === 'pending' && (matchesSubmission(payload, row) || (expected !== payload && matchesSubmission(expected, row))))) return;
+  if (reserved) throw new Error('این مدل قبلاً ثبت شده است. درخواست قبلی را در «پیشنهادها» بررسی کنید.');
+  throw new Error('ثبت درخواست تأیید نشد. پیش از ارسال دوباره، بخش «پیشنهادها» را بررسی کنید.');
+}
 
 function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehouses, onSubmitted, onChallengeSubmitted, draftKey }: ProposeFormProps & { draftKey?: string }) {
   const warrantyPicker = useRef<HTMLInputElement>(null);
@@ -361,8 +404,11 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   const firstImage = images[0];
   const imageUploadGeneration = useRef(0);
   const [uploading, setUploading] = useState(false);
+  const imageReason = uploading ? 'در حال بارگذاری تصویر…' :
+    !firstImage ? 'برای ادامه، حداقل یک تصویر از کالا اضافه کنید.' : undefined;
   const [photoError, setPhotoError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [challenge, setChallenge] = useState<{ publicProductId: string; message: string } | null>(null);
   const [challengeProposal, setChallengeProposal] = useState<Record<string, unknown> | null>(null);
   const [challengeBranch, setChallengeBranch] = useState<'same_variant' | 'new_variants'>('same_variant');
@@ -475,6 +521,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   }, [step]);
   const changeStep = (next: WizardStep) => {
     if (next === step) return;
+    setSubmitError('');
     focusStepHeading.current = true;
     setFieldErrors({});
     setStep2Error(null);
@@ -592,6 +639,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     return false;
   };
   const goNext = () => {
+    if (imageReason) return;
     if (step === 1) {
       const errs = validateProposeStep1({ title, brand, noBrand, category, description, selectedNicheIds, nichesReady: visibleNiches.length > 0 });
       if (errs.length > 0) { applyFieldErrors(errs); return; }
@@ -689,7 +737,9 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     try {
       const uploaded: string[] = [];
       for (const file of files) {
-        uploaded.push((await supplierApi.uploadVariantImage(file, sessionToken)).imageUrl);
+        const { imageUrl } = await supplierApi.uploadVariantImage(file, sessionToken);
+        if (!isUploadPath(imageUrl, 'products')) throw new Error('نشانی تصویر بارگذاری‌شده معتبر نیست.');
+        uploaded.push(imageUrl);
       }
       if (generation !== imageUploadGeneration.current) return;
       setImages(current => [...current, ...uploaded]);
@@ -716,12 +766,14 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   };
 
   const submit = async () => {
-    if (saving || uploading) return;
-    if (!title.trim()) { error('لطفاً نام کالا را وارد کنید.'); return; }
-    if (brand.trim().length > 100) { error('نام برند نمی‌تواند بیشتر از ۱۰۰ نویسه باشد.'); return; }
-    if (!category || category.isLeaf === false) { error('دسته‌بندی کالا را انتخاب کنید.'); return; }
-    if (Array.from(description.trim()).length < 30) { error('توضیحات محصول باید حداقل ۳۰ نویسه باشد.'); return; }
-    if (!noBrand && !brand.trim()) { error('برند کالا را وارد کنید یا گزینه «بدون برند» را انتخاب کنید.'); return; }
+    if (saving || imageReason) return;
+    setSubmitError('');
+    const errors = validateProposeStep1({ title, brand, noBrand, category, description, selectedNicheIds, nichesReady: visibleNiches.length > 0 });
+    if (errors.length || !category) {
+      changeStep(1);
+      applyFieldErrors(errors);
+      return;
+    }
     let productDraft:ReturnType<typeof serializeProductDraft>;
     try{productDraft=serializeProductDraft(productSchema,variants)}catch(cause){error(cause instanceof Error?cause.message:'ساختار محصول را کامل کنید.');return;}
     const costNum=productDraft.supplierBaseCost;
@@ -759,7 +811,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
       nicheIds: selectedNicheIds,
       barcode: '',
       warranty,
-      imageUrl: images[0] || '',
+      imageUrl: firstImage,
       imageUrls: images,
       description: description.trim(),
       specs: specsObject,
@@ -779,7 +831,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     };
     setSaving(true);
     try {
-      await supplierApi.proposeProduct(payload);
+      await sendForReview(payload);
       setChallenge(null);
       setChallengeProposal(null);
       success(`کالای «${title}» برای بررسی مدیر فرستاده شد.`);
@@ -828,7 +880,11 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
         setChallenge({ publicProductId: body.publicProductId || '', message: body.message || '' });
         setChallengeProposal(payload);
       } else {
-        error(cause instanceof Error ? cause.message : 'ثبت پیشنهاد انجام نشد.');
+        const message = cause instanceof ApiError && cause.status === 400 && cause.message === 'خطایی رخ داد؛ دوباره تلاش کنید.'
+          ? 'اطلاعات کالا پذیرفته نشد. دسته‌بندی، ویژگی‌ها و قیمت مدل‌ها را بررسی کنید.'
+          : cause instanceof Error ? cause.message : 'ثبت پیشنهاد انجام نشد.';
+        setSubmitError(message);
+        savePendingDraft();
       }
     } finally {
       setSaving(false);
@@ -989,7 +1045,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           </div>
         </SupplierDialog>
       )}
-    <div className="supply-proposal supply-form">
+    <div className="supply-proposal supply-form" inert={saving} aria-busy={saving}>
       <header className="supply-between proposal-title">
         <div className="merchant-line">
           <h2 tabIndex={-1}>افزودن کالا</h2>
@@ -1016,6 +1072,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
       </ol>
       <input hidden ref={photoPicker} id="product-image-input" aria-label="افزودن تصاویر محصول" type="file"
         accept="image/jpeg,image/png,image/webp" multiple disabled={uploading} onChange={onFiles} />
+      <ProposalSearch.Provider value={true}>
       <div className="proposal-workspace">
         <SupplierProposalPreview title={title} category={category?.pathDisplay} price={previewPrice} images={images}
           review={step === 4} uploading={uploading} error={photoError} onUpload={() => photoPicker.current?.click()}
@@ -1067,12 +1124,12 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
                 <label className="merchant-line"><input type="checkbox" checked={noBrand} onChange={(e) => { setNoBrand(e.target.checked); clearFieldError('brand'); }} />بدون برند</label>
               </div>
               {brandsError && <PanelIssue retry={() => setBrandRetry(n => n + 1)}>فهرست برندها دریافت نشد.</PanelIssue>}
-              {brandsLoading ? <PanelLoading rows={1} label="دریافت برندها…" /> : <select id={fieldId('brand')} ref={refFor('brand')}
+              {brandsLoading ? <PanelLoading rows={1} label="دریافت برندها…" /> : <ProposalSelect id={fieldId('brand')} ref={refFor('brand')}
                 aria-label="برند محصول" disabled={!!brandReason} title={brandReason} value={brand}
-                onChange={e => { setBrand(e.target.value); setNoBrand(false); clearFieldError('brand'); }} className={inputClass} {...invalidProps('brand')}>
+                onPick={next => { setBrand(next); setNoBrand(false); clearFieldError('brand'); }} className={inputClass} {...invalidProps('brand')}>
                 <option value="">انتخاب برند همین دسته</option>
                 {step1Brands.map((b) => <option key={b.id} value={b.titleFa}>{b.titleFa}{b.titleEn && b.titleEn !== b.titleFa ? ` (${b.titleEn})` : ''}</option>)}
-              </select>}
+              </ProposalSelect>}
               {!brandsLoading && !brandsError && category?.isLeaf && !step1Brands.length && !noBrand &&
                 <p className="merchant-meta">برندی برای این دسته ثبت نشده است.</p>}
               {fieldError('brand')}
@@ -1120,10 +1177,10 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
                 <Plus size={16} aria-hidden />درخواست گارانتی جدید
               </button>
             </div>
-            <select id={fieldId('warranty')} value={warranty} onChange={e => setWarranty(e.target.value)} className={inputClass}>
+            <ProposalSelect aria-label="شرایط گارانتی" id={fieldId('warranty')} value={warranty} onPick={next => setWarranty(next)} className={inputClass}>
               {[...new Set([defaultWarranty, ...warranties.map(w => w.name), requestedWarranty, warranty].filter(Boolean))].map(name =>
                 <option key={name} value={name}>{faText(name)}</option>)}
-            </select>
+            </ProposalSelect>
             {warrantySent && <p role="status" className="merchant-meta">درخواست گارانتی برای بررسی مدیر ارسال شد.</p>}
           </div>
           <fieldset className="supply-options proposal-kind">
@@ -1170,23 +1227,23 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
             </div>
             <div>
               <label htmlFor={fieldId('fulfillment')} className={labelClass}>روش ارسال</label>
-              <select id={fieldId('fulfillment')} value={fulfillment} onChange={(e) => setFulfillment(e.target.value)} className={inputClass}>
+              <ProposalSelect aria-label="روش ارسال" id={fieldId('fulfillment')} value={fulfillment} onPick={next => setFulfillment(next)} className={inputClass}>
                 <option value="warehouse">ارسال از انبار مرکزی</option>
                 <option value="supplier_direct">ارسال مستقیم از من</option>
-              </select>
+              </ProposalSelect>
             </div>
           </div>
           <div className="supply-form" ref={refFor('origin')} tabIndex={-1}>
             {(warehouses.length > 0 || warehouseId) && (
               <>
                 <label htmlFor={fieldId('origin')} className={labelClass}>انبار مبدأ موجودی</label>
-                <select id={fieldId('origin')} value={selectedWarehouse?.id ?? warehouseId} onChange={(e) => { setWarehouseId(e.target.value); clearFieldError('origin'); }} className={inputClass} {...invalidProps('origin')}>
+                <ProposalSelect aria-label="انبار مبدأ موجودی" id={fieldId('origin')} value={selectedWarehouse?.id ?? warehouseId} onPick={next => { setWarehouseId(next); clearFieldError('origin'); }} className={inputClass} {...invalidProps('origin')}>
                   <option value="">{initialStock > 0 ? 'تعیین مبدأ هنگام انتشار' : 'بدون تعیین مبدأ'}</option>
                   {warehouseId && !selectedWarehouse && <option value={warehouseId}>انبار انتخاب‌شده در دسترس نیست</option>}
                   {warehouses.map(w => (
                   <option key={w.id} value={w.id}>{w.name} — {w.cityName}{w.isDefault ? ' (پیش‌فرض)' : ''}</option>
                   ))}
-                </select>
+                </ProposalSelect>
 
               </>
             )}
@@ -1249,20 +1306,22 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
         </div>
       )}
       <div className="proposal-actions">
+        {submitError && <p role="alert">{submitError}</p>}
         {step > 1 && <PanelAction secondary onClick={goBack} disabled={saving} title={saving ? 'در حال ثبت…' : undefined}>بازگشت</PanelAction>}
         {step < 4 ? (
           <>
-            <span className="merchant-meta" id={fieldId('next')}>مرحلهٔ بعد، {step === 1 ? 'مشخصات و قیمت' : STEP_LABELS[step]}</span>
-            <PanelAction onClick={goNext} pending={saving || uploading} aria-describedby={fieldId('next')} arrow>ادامه</PanelAction>
+            {!imageReason && <span className="merchant-meta" id={fieldId('next')}>مرحلهٔ بعد، {step === 1 ? 'مشخصات و قیمت' : STEP_LABELS[step]}</span>}
+            <PanelAction onClick={goNext} pending={saving} reason={imageReason} aria-describedby={fieldId('next')} arrow>ادامه</PanelAction>
           </>
         ) : (
-          <PanelAction onClick={submit} pending={saving} reason={uploading ? 'در حال بارگذاری تصاویر…' : undefined}>
+          <PanelAction onClick={submit} pending={saving} reason={imageReason}>
             فرستادن برای بررسی مدیر
           </PanelAction>
         )}
       </div>
         </section>
       </div>
+      </ProposalSearch.Provider>
       <div className="merchant-meta proposal-draft">
         {draftStatus !== 'empty' && <button type="button" aria-haspopup="dialog" onClick={() => setConfirmDiscard(true)}>پاک کردن پیش‌نویس</button>}
       </div>

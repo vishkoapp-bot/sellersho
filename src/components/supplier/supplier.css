@@ -563,6 +563,32 @@
   & input[inputmode=numeric] { direction: ltr; text-align: end; }
   & [aria-invalid=true] { border-color: var(--m-clay); }
 }
+.supply-input.proposal-select {
+  display: flex;
+  align-items: center;
+  text-align: start;
+  gap: var(--m-xs);
+  & span { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  & svg { flex: none; color: var(--m-muted); }
+}
+.proposal-picker {
+  & button { min-block-size: var(--m-target); min-inline-size: var(--m-target); }
+  & .supply-between button { display: grid; place-items: center; }
+  & [role=listbox] { max-block-size: 42dvh; overflow-y: auto; overscroll-behavior: contain; }
+  & [role=option] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--m-xs);
+    inline-size: 100%;
+    padding: var(--m-xs) var(--m-sm);
+    border-radius: var(--m-control);
+    text-align: start;
+    overflow-wrap: anywhere;
+    &[aria-selected=true] { font-weight: 700; }
+    &[data-current=true], &:hover { background: var(--m-sage); }
+  }
+}
 .proposal-title {
   & h2 { font-size: var(--m-h1); }
   & > .supply-propose { background: transparent; border: 0; padding-inline: var(--m-xs); font-size: var(--m-small); font-weight: 500; }
@@ -662,6 +688,7 @@
   & button, & div > span { display: grid; place-items: center; align-content: center; font-size: var(--m-caption); }
 }
 .proposal-actions {
+  & > [role=alert] { flex-basis: 100%; color: var(--m-clay); }
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -672,6 +699,7 @@
   & .merchant-primary { min-inline-size: calc(3 * var(--m-target)); margin-inline-start: auto; }
   & > span { margin-inline-start: auto; }
   & span + .merchant-primary { margin-inline-start: 0; }
+  & > p { flex-basis: 100%; text-align: center; }
   @media (width >= 48rem) {
     & .merchant-button { min-inline-size: calc(3 * var(--m-target)); }
   }
@@ -698,7 +726,7 @@
   [data-merchant] .supply-content .proposal-editor :is(input, textarea, select, summary, button) { scroll-margin-block-end: calc(2 * var(--m-target)); }
 }
 @media (width < 48rem) {
-  .proposal-toggle[aria-expanded=false] + .proposal-gallery { display: none; }
+  .proposal-toggle:not([aria-expanded=true]) + .proposal-gallery { display: none; }
   .proposal-preview:not(:has(.proposal-toggle)) {
     & .proposal-gallery { grid-template-columns: var(--m-target) minmax(0, 1fr); gap: var(--m-xs); padding: var(--m-sm); }
     & .proposal-cover { block-size: var(--m-target); }

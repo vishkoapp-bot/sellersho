@@ -27,6 +27,8 @@ const validStep1 = {
 
 test('step 1: valid input passes; each gate fires with the submit message, in order', () => {
   assert.deepEqual(validateProposeStep1(validStep1), []);
+  assert.deepEqual(validateProposeStep1({ ...validStep1, title: 'ک'.repeat(250) }), []);
+  assert.equal(validateProposeStep1({ ...validStep1, title: 'ک'.repeat(251) })[0].field, 'title');
   assert.deepEqual(validateProposeStep1({ ...validStep1, title: '  ' }).map((e) => e.field), ['title']);
   assert.equal(validateProposeStep1({ ...validStep1, title: '' })[0].message, 'لطفاً نام کالا را وارد کنید.');
   assert.equal(validateProposeStep1({ ...validStep1, brand: 'x'.repeat(101) })[0].message, 'نام برند نمی‌تواند بیشتر از ۱۰۰ نویسه باشد.');

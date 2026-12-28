@@ -1,9 +1,10 @@
+import { SupplierProductEdit } from './SupplierProductEdit';
 import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading } from './SupplierPanel';
 import { GroupedInput, MerchantImage, fa, faText, inputDigits, PanelAction, PanelIssue } from '../common/MerchantUI';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
-import { supplierApi, isSupplierProductActive, proposalStatusCounts, SupplierProductDto, SupplierProposalStatus } from '../../services/supplierApi';
+import { isAmendment, pendingAmendmentMessage, supplierApi, isSupplierProductActive, proposalStatusCounts, SupplierProductDto, SupplierProposalDto, SupplierProposalStatus } from '../../services/supplierApi';
 import { useSupplierResource } from './useSupplierResource';
 import { ArrowRight, Package, Plus, Edit3, Save, Star, Layers, Image as ImageIcon } from 'lucide-react';
 import { SupplierGalleryModal } from './SupplierGalleryModal';
@@ -138,6 +139,12 @@ export const SupplierProductsTab: React.FC<{
   const warehouses = useSupplierResource(supplierApi.getMyWarehouses);
   const myWarehouses = warehouses.data ?? [];
   const [originEditingProduct, setOriginEditingProduct] = useState<SupplierProductDto | null>(null);
+  const [edit, setEdit] = useState<{ product: SupplierProductDto; availability: boolean; correction?: SupplierProposalDto } | null>(null);
+  const queued = () => {
+    success(pendingAmendmentMessage);
+    setEdit(null);
+    void proposalsResource.reload();
+  };
   const [galleryProduct, setGalleryProduct] = useState<SupplierProductDto | null>(null);
   const [variantsProduct, setVariantsProduct] = useState<SupplierProductDto | null>(null);
   const [unitCountsByProduct, setUnitCountsByProduct] = useState<Record<string, Record<string, number>>>({});
@@ -225,7 +232,11 @@ export const SupplierProductsTab: React.FC<{
     if (outcome.targetId !== null) {
       const targetId = outcome.targetId;
       // Let the proposed_offers list render before scrolling/opening.
-      window.setTimeout(() => { scrollToProposal(targetId); setFeedbackProposalId(targetId); }, 50);
+      const amendment = supplierProposedOffers.some(row => String(row.id) === targetId && row.entity_type === 'product_amendment');
+      window.setTimeout(() => {
+        scrollToProposal(targetId);
+        if (!amendment) setFeedbackProposalId(targetId);
+      }, 50);
     }
     onFocusConsumed?.();
   }, [focusProposalId, proposalsResource.loading, supplierProposedOffers, onFocusConsumed]);
@@ -247,6 +258,7 @@ export const SupplierProductsTab: React.FC<{
     setSaving(true);
     try {
       const res = await supplierApi.updatePricing(productId, cost);
+      if (isAmendment(res)) { queued(); setEditingProduct(null); setEditedCostC(''); return; }
       if (res && res.status === 'pending_review') {
         // Gap 11 — the increase was queued for management review (HTTP 202).
         warning(res.message || 'درخواست افزایش قیمت برای بررسی مدیریت ثبت شد.');
@@ -261,7 +273,7 @@ export const SupplierProductsTab: React.FC<{
     finally { setSaving(false); }
   };
 
-  const showingDialog = !!(galleryProduct || variantsProduct || reviewsProduct || feedbackProposalId || retiredPrintedCodes.length);
+  const showingDialog = !!(edit || galleryProduct || variantsProduct || reviewsProduct || feedbackProposalId || retiredPrintedCodes.length);
   const editing = originEditingProduct || editingProduct || editingStockProduct || editingSupplyProduct;
   const emptyList = subTab === 'active_products' && !productsResource.loading && !productsResource.error && !supplierProducts.length;
   const emptyProposals = subTab === 'proposed_offers' && !proposalsResource.loading && !proposalsResource.error && !supplierProposedOffers.length;
@@ -350,6 +362,7 @@ export const SupplierProductsTab: React.FC<{
                     setBulkResult(null);
                     try {
                       const res = await supplierApi.bulkAssignProductOrigin(bulkWarehouseId);
+                      if (isAmendment(res)) { queued(); setBulkResult(pendingAmendmentMessage); return; }
                       setBulkResult(res.assigned > 0 ? `${toPersianDigits(res.assigned)} کالا مبدأ گرفت.` : 'کالای جدیدی مبدأ نگرفت؛ همه مبدأ دارند.');
                       success('مبدأ کالاها تعیین شد.');
                       await productsResource.reload();
@@ -416,7 +429,7 @@ export const SupplierProductsTab: React.FC<{
                   </select>
                   </label>
                   <div className="merchant-line">
-                    <PanelAction pending={saving} secondary={showingDialog} onClick={async () => { if (saving) return; setSaving(true); try { await supplierApi.updateProductOrigin(product.id, originWarehouseId); success('مبدأ کالا تغییر کرد.'); setOriginEditingProduct(null); setStockOriginBlockedId(null); await productsResource.reload(); } catch (cause: unknown) { error(cause instanceof Error ? cause.message : 'تغییر مبدأ انجام نشد.'); } finally { setSaving(false); } }}>ذخیره مبدأ</PanelAction>
+                    <PanelAction pending={saving} secondary={showingDialog} onClick={async () => { if (saving) return; setSaving(true); try { if (isAmendment(await supplierApi.updateProductOrigin(product.id, originWarehouseId))) { queued(); setOriginEditingProduct(null); return; } success('مبدأ کالا تغییر کرد.'); setOriginEditingProduct(null); setStockOriginBlockedId(null); await productsResource.reload(); } catch (cause: unknown) { error(cause instanceof Error ? cause.message : 'تغییر مبدأ انجام نشد.'); } finally { setSaving(false); } }}>ذخیره مبدأ</PanelAction>
                     <PanelAction secondary onClick={() => setOriginEditingProduct(null)}>انصراف</PanelAction>
                   </div>
                 </div>
@@ -473,6 +486,9 @@ export const SupplierProductsTab: React.FC<{
                       setSaving(true);
                       try {
                         const response = await supplierApi.updateStock(product.id, newStock, stockReason.trim(), product.schemaVersion === 2 ? stockVariantId : undefined) as unknown as StockAdjustResponse;
+                        if (isAmendment(response)) {
+                          queued(); setEditingStockProduct(null); setStockReason(''); setEditedStock(''); return;
+                        }
                         if (response.delta !== 0) invalidateUnitCounts(product.id);
                         if (response.delta < 0) {
                           const codes = retiredPrintedCodesOf(response);
@@ -505,7 +521,10 @@ export const SupplierProductsTab: React.FC<{
                   </div>
                 </div>
               ) : null)}
+               {supplierProposedOffers.filter(p => p.entity_type === 'product_amendment' && p.productId === product.id && p.status === 'pending').map(p =>
+                <p className="merchant-meta" key={p.id}>{p.title.split(' • ')[0]} در انتظار تأیید سوپرادمین</p>)}
               {editing?.id !== product.id && <div className="supply-product-actions">
+                <button type="button" onClick={() => setEdit({ product, availability: false })}><Edit3 aria-hidden size={16} />ویرایش اطلاعات</button>
                 {canManageStock && <button type="button" onClick={() => {
                   setEditingStockProduct(product);
                   setStockOriginBlockedId(null);
@@ -524,6 +543,7 @@ export const SupplierProductsTab: React.FC<{
               <details className="supply-detail">
                 <summary>گزینه‌های کالا</summary>
                 <div className="supply-product-actions">
+                  <button type="button" onClick={() => setEdit({ product, availability: true })}>{product.isActive === false ? 'فعال‌سازی فروش' : 'توقف فروش'}</button>
                   {onPrepareShipment && <button type="button" onClick={() => onPrepareShipment(product.id)}>افزودن به محموله</button>}
                   <button type="button" onClick={() => setGalleryProduct(product)}><ImageIcon aria-hidden size={16} />گالری تصاویر</button>
                   {product.fulfillmentMethod === 'supplier_direct' && (
@@ -553,7 +573,7 @@ export const SupplierProductsTab: React.FC<{
                   </fieldset>
                   <div className="merchant-line">
                     <PanelAction pending={saving} secondary={showingDialog || !!originEditingProduct || !!editingProduct || !!editingStockProduct}
-                      onClick={async () => { if (saving) return; setSaving(true); try { await supplierApi.updateSupplyOption(product.id, editedSupplyOption); success('سرعت آماده‌سازی ذخیره شد.'); setEditingSupplyProduct(null); await productsResource.reload(); } catch (e: any) { error(e.message || 'ذخیره انجام نشد.'); } finally { setSaving(false); } }}>ذخیره</PanelAction>
+                      onClick={async () => { if (saving) return; setSaving(true); try { if (isAmendment(await supplierApi.updateSupplyOption(product.id, editedSupplyOption))) { queued(); setEditingSupplyProduct(null); return; } success('سرعت آماده‌سازی ذخیره شد.'); setEditingSupplyProduct(null); await productsResource.reload(); } catch (e: any) { error(e.message || 'ذخیره انجام نشد.'); } finally { setSaving(false); } }}>ذخیره</PanelAction>
                     <PanelAction secondary onClick={() => setEditingSupplyProduct(null)}>انصراف</PanelAction>
                   </div>
                 </div>
@@ -613,7 +633,13 @@ export const SupplierProductsTab: React.FC<{
                     {prop.status === 'approved' && prop.product_id && onOpenProduct && (
                       <PanelAction secondary onClick={() => onOpenProduct(prop.product_id!)}>مشاهدهٔ کالای تأییدشده</PanelAction>
                     )}
-                    {(prop.status === 'rejected' || prop.status === 'pending') && (
+                    {prop.entity_type === 'product_amendment' && prop.operation === 'details' && prop.status === 'rejected' &&
+                      supplierProducts.filter(product => product.id === prop.productId).map(product =>
+                        <PanelAction key={product.id} secondary={needsCorrection !== prop || showingDialog}
+                          onClick={() => setEdit({ product, availability: false, correction: prop })}>اصلاح و ارسال مجدد</PanelAction>)}
+                    {prop.entity_type === 'product_amendment' && prop.productId && prop.operation !== 'origin/bulk' && onOpenProduct &&
+                      <PanelAction secondary onClick={() => onOpenProduct(prop.productId!)}>باز کردن کالا</PanelAction>}
+                    {prop.entity_type !== 'product_amendment' && (prop.status === 'rejected' || prop.status === 'pending') && (
                       <PanelAction secondary={needsCorrection !== prop || showingDialog} onClick={() => setFeedbackProposalId(String(prop.id))}>
                         {prop.status === 'rejected' ? 'بازخورد و ارسال مجدد' : 'دیدن نظر مدیر درباره هر بخش'}
                       </PanelAction>
@@ -659,12 +685,13 @@ export const SupplierProductsTab: React.FC<{
       </div>
       </div>
 
+      {edit && <SupplierProductEdit {...edit} onClose={() => setEdit(null)} onQueued={queued} />}
       {galleryProduct && (
-        <SupplierGalleryModal productId={galleryProduct.id} productTitle={galleryProduct.title} onClose={() => setGalleryProduct(null)} onChanged={() => productsResource.reload()} />
+        <SupplierGalleryModal productId={galleryProduct.id} productTitle={galleryProduct.title} onClose={() => { setGalleryProduct(null); void proposalsResource.reload(); }} onChanged={() => productsResource.reload()} />
       )}
       {variantsProduct && (
         <SupplierVariantsModal key={variantsProduct.id} productId={variantsProduct.id} productTitle={variantsProduct.title} productBaseCost={variantsProduct.supplierBaseCost}
-          onClose={() => setVariantsProduct(null)} onUnitCountsLoaded={storeUnitCounts}
+          onClose={() => { setVariantsProduct(null); void proposalsResource.reload(); }} onUnitCountsLoaded={storeUnitCounts}
           onChanged={() => { invalidateUnitCounts(variantsProduct.id); void productsResource.reload(); }} />
       )}
       {retiredPrintedCodes.length > 0 && <RetiredPrintedCodesPanel codes={retiredPrintedCodes} onAcknowledge={() => setRetiredPrintedCodes([])} />}

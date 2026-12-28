@@ -487,6 +487,7 @@ func TestGenericInboxReviewRoutesProposalsThroughPipeline(t *testing.T) {
 	review := func(id, body string) (int, string) {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/approvals/"+id+"/review", strings.NewReader(body))
 		rec := httptest.NewRecorder()
+		req = req.WithContext(context.WithValue(req.Context(), userClaimsKey, &auth.UserClaims{Role: "super_admin"}))
 		handleReviewApproval(rec, req, f.ctx, id, f.adminRepo, f.supplierRepo)
 		return rec.Code, rec.Body.String()
 	}

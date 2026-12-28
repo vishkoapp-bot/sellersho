@@ -950,11 +950,11 @@ func (r *PricingRepository) ApplyGovernedPriceIncrease(ctx context.Context, supp
 	if serr != nil || settings == nil {
 		settings = pricing.DefaultPlatformPricingSettings()
 	}
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginProductWrite(ctx, r.db)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 
 	var oldCost int64
 	var implicitAgreement bool
@@ -979,7 +979,7 @@ func (r *PricingRepository) ApplyGovernedPriceIncrease(ctx context.Context, supp
 		}); err != nil {
 			return nil, err
 		}
-		if err := tx.Commit(); err != nil {
+		if err := commitProductWrite(ctx, tx); err != nil {
 			return nil, err
 		}
 		return &GovernedIncreaseResult{Applied: true, OldReference: oldCost}, nil
@@ -1034,7 +1034,7 @@ func (r *PricingRepository) ApplyGovernedPriceIncrease(ctx context.Context, supp
 		if err != nil {
 			return nil, err
 		}
-		if err := tx.Commit(); err != nil {
+		if err := commitProductWrite(ctx, tx); err != nil {
 			return nil, err
 		}
 		return &GovernedIncreaseResult{
@@ -1059,7 +1059,7 @@ func (r *PricingRepository) ApplyGovernedPriceIncrease(ctx context.Context, supp
 	}); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitProductWrite(ctx, tx); err != nil {
 		return nil, err
 	}
 	return &GovernedIncreaseResult{
@@ -1175,11 +1175,11 @@ func (r *PricingRepository) applyGovernedVariantIncrease(ctx context.Context, su
 	if serr != nil || settings == nil {
 		settings = pricing.DefaultPlatformPricingSettings()
 	}
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginProductWrite(ctx, r.db)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 
 	var receiptID, payloadHash string
 	if len(precondition) > 0 && precondition[0].Key != "" {
@@ -1245,7 +1245,7 @@ func (r *PricingRepository) applyGovernedVariantIncrease(ctx context.Context, su
 				return nil, err
 			}
 		}
-		if err := tx.Commit(); err != nil {
+		if err := commitProductWrite(ctx, tx); err != nil {
 			return nil, err
 		}
 		return &result, nil
@@ -1433,11 +1433,11 @@ func insertPricingAuditTx(ctx context.Context, tx *sql.Tx, operator, action stri
 // write an audit_logs row (operator "admin:<userID>", category
 // 'finance' — see insertPricingAuditTx).
 func (r *PricingRepository) ReviewPriceIncrease(ctx context.Context, requestID string, approve bool, adminUserID string) (*SupplierPriceIncrease, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginProductWrite(ctx, r.db)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 
 	var row SupplierPriceIncrease
 	var supplierID string
@@ -1537,7 +1537,7 @@ func (r *PricingRepository) ReviewPriceIncrease(ctx context.Context, requestID s
 	if err := insertPricingAuditTx(ctx, tx, "admin:"+adminUserID, action, auditDetails); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitProductWrite(ctx, tx); err != nil {
 		return nil, err
 	}
 	now := time.Now()

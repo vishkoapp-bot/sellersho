@@ -36,11 +36,11 @@ func (r *SupplierRepository) createProductVariantsV2(ctx context.Context, suppli
 			return 0, fmt.Errorf("product default is fixed at publication and cannot be changed by adding variants")
 		}
 	}
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginProductWrite(ctx, r.db)
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 	var schemaRaw []byte
 	var kind, category string
 	var version int
@@ -106,7 +106,7 @@ func (r *SupplierRepository) createProductVariantsV2(ctx context.Context, suppli
 	if err = syncProductCanonicalFacetsV2Tx(ctx, tx, productID); err != nil {
 		return 0, err
 	}
-	if err = tx.Commit(); err != nil {
+	if err = commitProductWrite(ctx, tx); err != nil {
 		return 0, err
 	}
 	return len(incoming), nil

@@ -628,7 +628,7 @@ func run(signalCtx context.Context) (result error) {
 		subPath := strings.TrimPrefix(r.URL.Path, "/api/v1/categories/")
 		handleCategoryFacets(w, r, catalogRepo, subPath)
 	})
-	mux.HandleFunc("/api/v1/admin/product-field-reviews/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) { handleProductFieldReview(w, r, supplierRepo) }))
+	mux.HandleFunc("/api/v1/admin/product-field-reviews/", RequireCapabilities(jwtService, "super_admin")(func(w http.ResponseWriter, r *http.Request) { handleProductFieldReview(w, r, supplierRepo) }))
 	mux.HandleFunc("/api/v1/admin/catalog/review/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/catalog/review/")
 		handleCatalogReviewDossier(w, r, catalogRepo, id)
@@ -1295,7 +1295,7 @@ func run(signalCtx context.Context) (result error) {
 		if !t01MethodOnly(w, r, http.MethodPost) {
 			return
 		}
-		handleReviewApproval(w, r, r.Context(), id, adminRepo, supplierRepo)
+		handleReviewApproval(w, r, r.Context(), id, adminRepo, supplierRepo, supplierHandlers)
 	}))
 
 	mux.HandleFunc("/api/v1/admin/approvals", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
@@ -1390,7 +1390,7 @@ func run(signalCtx context.Context) (result error) {
 		supplierHandlers.HandleAdminPriceIncreases(w, r)
 	}))
 
-	mux.HandleFunc("/api/v1/admin/price-increases/{id}/review", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/admin/price-increases/{id}/review", RequireCapabilities(jwtService, "super_admin")(func(w http.ResponseWriter, r *http.Request) {
 		supplierHandlers.HandleAdminReviewPriceIncrease(w, r, r.PathValue("id"))
 	}))
 
@@ -1457,7 +1457,7 @@ func run(signalCtx context.Context) (result error) {
 	}))
 
 	// 12. Supplier Lifecycle Endpoints & Admin Product Approvals
-	mux.HandleFunc("/api/v1/admin/products/approve/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/admin/products/approve/", RequireCapabilities(jwtService, "super_admin")(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeMethodNotAllowed(w)
 			return
@@ -1679,175 +1679,9 @@ func run(signalCtx context.Context) (result error) {
 	// G4 (Batch 4b): bulk origin assign. Exact pattern, more specific than
 	// the "/api/v1/supplier/products/" subtree below, so the mux routes it
 	// here and never into the suffix dispatcher (which would 404 "origin/bulk").
-	mux.HandleFunc("/api/v1/supplier/products/origin/bulk", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
-		supplierHandlers.HandleBulkAssignProductOrigin(w, r)
-	}))
-	mux.HandleFunc("/api/v1/supplier/products/", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
-		sub := strings.TrimPrefix(r.URL.Path, "/api/v1/supplier/products/")
-		if strings.HasSuffix(sub, "/supply-option") && r.Method == http.MethodPut {
-			supplierHandlers.HandleUpdateSupplyOption(w, r)
-			return
-		}
-		if strings.HasSuffix(sub, "/stock") && r.Method == http.MethodPut {
-			supplierHandlers.HandleUpdateStock(w, r)
-			return
-		}
-		// Gap 10: variant pricing must be matched BEFORE the product
-		// pricing suffix below — {id}/variants/{vid}/pricing also ends in
-		// "/pricing" and HandleUpdatePricing would otherwise swallow it,
-		// treating the variant id as a product id.
-		if strings.HasSuffix(sub, "/pricing") && r.Method == http.MethodPut {
-			rest := strings.TrimSuffix(sub, "/pricing")
-			parts := strings.Split(strings.Trim(rest, "/"), "/")
-			if len(parts) == 3 && parts[1] == "variants" {
-				supplierHandlers.HandleUpdateVariantPricing(w, r, parts[0], parts[2])
-				return
-			}
-		}
-		if strings.HasSuffix(sub, "/pricing") && r.Method == http.MethodPut {
-			supplierHandlers.HandleUpdatePricing(w, r)
-			return
-		}
-		if strings.HasSuffix(sub, "/variants") && r.Method == http.MethodGet {
-			productID := strings.TrimSuffix(sub, "/variants")
-			productID = strings.Trim(productID, "/")
-			supplierHandlers.HandleGetProductVariants(w, r, productID)
-			return
-		}
-		if strings.HasSuffix(sub, "/variants") && r.Method == http.MethodPost {
-			productID := strings.TrimSuffix(sub, "/variants")
-			productID = strings.Trim(productID, "/")
-			supplierHandlers.HandleCreateProductVariant(w, r, productID)
-			return
-		}
-		if strings.HasSuffix(sub, "/variants/bulk") && r.Method == http.MethodPost {
-			productID := strings.TrimSuffix(sub, "/variants/bulk")
-			productID = strings.Trim(productID, "/")
-			supplierHandlers.HandleCreateProductVariantsBulk(w, r, productID)
-			return
-		}
-		// P0 variant images/physical: variant routes must be matched
-		// BEFORE the product "/images" branch below — a variant-images
-		// path also ends in "/images" and HandleGetProductImages would
-		// otherwise swallow it, treating "{id}/variants/{vid}" as a
-		// product id (same class of bug as the "/pricing" ordering
-		// comment above).
-		if strings.HasSuffix(sub, "/images/reorder") && r.Method == http.MethodPut {
-			rest := strings.TrimSuffix(sub, "/images/reorder")
-			parts := strings.Split(strings.Trim(rest, "/"), "/")
-			if len(parts) == 3 && parts[1] == "variants" {
-				supplierHandlers.HandleReorderVariantImages(w, r, parts[0], parts[2])
-				return
-			}
-		}
-		if strings.HasSuffix(sub, "/images") && (r.Method == http.MethodGet || r.Method == http.MethodPost) {
-			rest := strings.TrimSuffix(sub, "/images")
-			parts := strings.Split(strings.Trim(rest, "/"), "/")
-			if len(parts) == 3 && parts[1] == "variants" {
-				if r.Method == http.MethodGet {
-					supplierHandlers.HandleGetVariantImages(w, r, parts[0], parts[2])
-				} else {
-					supplierHandlers.HandleUploadVariantImages(w, r, parts[0], parts[2], cfg.UploadDir)
-				}
-				return
-			}
-		}
-		if strings.Contains(sub, "/images/") && r.Method == http.MethodDelete {
-			parts := strings.Split(strings.Trim(sub, "/"), "/")
-			if len(parts) == 5 && parts[1] == "variants" && parts[3] == "images" {
-				supplierHandlers.HandleDeleteVariantImage(w, r, parts[0], parts[2], parts[4])
-				return
-			}
-		}
-		if strings.HasSuffix(sub, "/physical") && r.Method == http.MethodPut {
-			rest := strings.TrimSuffix(sub, "/physical")
-			parts := strings.Split(strings.Trim(rest, "/"), "/")
-			if len(parts) == 3 && parts[1] == "variants" {
-				supplierHandlers.HandleUpdateVariantPhysical(w, r, parts[0], parts[2])
-				return
-			}
-		}
-		// P1(c) variant sale: "{id}/variants/{vid}/sale" ends in
-		// "/sale", which no product-level route uses, so no ordering
-		// trap — but it is still matched on the full 3-part shape.
-		if strings.HasSuffix(sub, "/sale") && r.Method == http.MethodPut {
-			rest := strings.TrimSuffix(sub, "/sale")
-			parts := strings.Split(strings.Trim(rest, "/"), "/")
-			if len(parts) == 3 && parts[1] == "variants" {
-				supplierHandlers.HandleUpdateVariantSale(w, r, parts[0], parts[2])
-				return
-			}
-		}
-		if strings.HasSuffix(sub, "/cart-limits") && r.Method == http.MethodPut {
-			rest := strings.TrimSuffix(sub, "/cart-limits")
-			parts := strings.Split(strings.Trim(rest, "/"), "/")
-			if len(parts) == 3 && parts[1] == "variants" {
-				supplierHandlers.HandleUpdateVariantCartLimits(w, r, parts[0], parts[2])
-				return
-			}
-		}
-		productID, labelAction := supplierUnitLabelRoute(sub)
-		switch labelAction {
-		case "units":
-			if t01MethodOnly(w, r, http.MethodGet) {
-				supplierHandlers.HandleGetProductUnitLabels(w, r, productID)
-			}
-			return
-		case "print":
-			if t01MethodOnly(w, r, http.MethodPost) {
-				supplierHandlers.HandlePrintProductUnitLabels(w, r, productID)
-			}
-			return
-		}
-		if strings.HasSuffix(sub, "/labels") && r.Method == http.MethodGet {
-			productID := strings.TrimSuffix(sub, "/labels")
-			productID = strings.Trim(productID, "/")
-			supplierHandlers.HandleGetProductLabels(w, r, productID)
-			return
-		}
-		if strings.HasSuffix(sub, "/images/reorder") && r.Method == http.MethodPut {
-			productID := strings.TrimSuffix(sub, "/images/reorder")
-			productID = strings.Trim(productID, "/")
-			supplierHandlers.HandleReorderProductImages(w, r, productID)
-			return
-		}
-		if strings.HasSuffix(sub, "/images") && (r.Method == http.MethodGet || r.Method == http.MethodPost) {
-			productID := strings.TrimSuffix(sub, "/images")
-			productID = strings.Trim(productID, "/")
-			if r.Method == http.MethodGet {
-				supplierHandlers.HandleGetProductImages(w, r, productID)
-			} else {
-				supplierHandlers.HandleUploadProductImages(w, r, productID, cfg.UploadDir)
-			}
-			return
-		}
-		if strings.HasSuffix(sub, "/cover") && r.Method == http.MethodPut {
-			rest := strings.TrimSuffix(sub, "/cover")
-			parts := strings.Split(strings.Trim(rest, "/"), "/")
-			if len(parts) == 3 && parts[1] == "images" {
-				supplierHandlers.HandleSetProductCoverImage(w, r, parts[0], parts[2])
-				return
-			}
-		}
-		if strings.Contains(sub, "/images/") && r.Method == http.MethodDelete {
-			parts := strings.Split(strings.Trim(sub, "/"), "/")
-			if len(parts) == 3 && parts[1] == "images" {
-				supplierHandlers.HandleDeleteProductImage(w, r, parts[0], parts[2])
-				return
-			}
-		}
-		if strings.HasSuffix(sub, "/origin") && r.Method == http.MethodPut {
-			productID := strings.TrimSuffix(sub, "/origin")
-			productID = strings.Trim(productID, "/")
-			supplierHandlers.HandleUpdateProductOrigin(w, r, productID)
-			return
-		}
-		if sub == "" {
-			supplierHandlers.HandleGetProducts(w, r)
-			return
-		}
-		http.NotFound(w, r)
-	}))
+	productsEndpoint := RequireSupplierAccess(jwtService, supplierRepo)(supplierHandlers.productEndpoint(cfg.UploadDir))
+	mux.HandleFunc("/api/v1/supplier/products/origin/bulk", productsEndpoint)
+	mux.HandleFunc("/api/v1/supplier/products/", productsEndpoint)
 
 	mux.HandleFunc("/api/v1/supplier/inbounds/create", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -2744,4 +2578,171 @@ func run(signalCtx context.Context) (result error) {
 			bale.run(baleCtx, db.DB)
 		}()
 	})
+}
+
+func (supplierHandlers *SupplierHandlers) dispatchProduct(w http.ResponseWriter, r *http.Request, uploadDir string) {
+	sub := strings.TrimPrefix(r.URL.Path, "/api/v1/supplier/products/")
+	if strings.HasSuffix(sub, "/supply-option") && r.Method == http.MethodPut {
+		supplierHandlers.HandleUpdateSupplyOption(w, r)
+		return
+	}
+	if strings.HasSuffix(sub, "/stock") && r.Method == http.MethodPut {
+		supplierHandlers.HandleUpdateStock(w, r)
+		return
+	}
+	// Gap 10: variant pricing must be matched BEFORE the product
+	// pricing suffix below — {id}/variants/{vid}/pricing also ends in
+	// "/pricing" and HandleUpdatePricing would otherwise swallow it,
+	// treating the variant id as a product id.
+	if strings.HasSuffix(sub, "/pricing") && r.Method == http.MethodPut {
+		rest := strings.TrimSuffix(sub, "/pricing")
+		parts := strings.Split(strings.Trim(rest, "/"), "/")
+		if len(parts) == 3 && parts[1] == "variants" {
+			supplierHandlers.HandleUpdateVariantPricing(w, r, parts[0], parts[2])
+			return
+		}
+	}
+	if strings.HasSuffix(sub, "/pricing") && r.Method == http.MethodPut {
+		supplierHandlers.HandleUpdatePricing(w, r)
+		return
+	}
+	if strings.HasSuffix(sub, "/variants") && r.Method == http.MethodGet {
+		productID := strings.TrimSuffix(sub, "/variants")
+		productID = strings.Trim(productID, "/")
+		supplierHandlers.HandleGetProductVariants(w, r, productID)
+		return
+	}
+	if strings.HasSuffix(sub, "/variants") && r.Method == http.MethodPost {
+		productID := strings.TrimSuffix(sub, "/variants")
+		productID = strings.Trim(productID, "/")
+		supplierHandlers.HandleCreateProductVariant(w, r, productID)
+		return
+	}
+	if strings.HasSuffix(sub, "/variants/bulk") && r.Method == http.MethodPost {
+		productID := strings.TrimSuffix(sub, "/variants/bulk")
+		productID = strings.Trim(productID, "/")
+		supplierHandlers.HandleCreateProductVariantsBulk(w, r, productID)
+		return
+	}
+	// P0 variant images/physical: variant routes must be matched
+	// BEFORE the product "/images" branch below — a variant-images
+	// path also ends in "/images" and HandleGetProductImages would
+	// otherwise swallow it, treating "{id}/variants/{vid}" as a
+	// product id (same class of bug as the "/pricing" ordering
+	// comment above).
+	if strings.HasSuffix(sub, "/images/reorder") && r.Method == http.MethodPut {
+		rest := strings.TrimSuffix(sub, "/images/reorder")
+		parts := strings.Split(strings.Trim(rest, "/"), "/")
+		if len(parts) == 3 && parts[1] == "variants" {
+			supplierHandlers.HandleReorderVariantImages(w, r, parts[0], parts[2])
+			return
+		}
+	}
+	if strings.HasSuffix(sub, "/images") && (r.Method == http.MethodGet || r.Method == http.MethodPost) {
+		rest := strings.TrimSuffix(sub, "/images")
+		parts := strings.Split(strings.Trim(rest, "/"), "/")
+		if len(parts) == 3 && parts[1] == "variants" {
+			if r.Method == http.MethodGet {
+				supplierHandlers.HandleGetVariantImages(w, r, parts[0], parts[2])
+			} else {
+				supplierHandlers.HandleUploadVariantImages(w, r, parts[0], parts[2], uploadDir)
+			}
+			return
+		}
+	}
+	if strings.Contains(sub, "/images/") && r.Method == http.MethodDelete {
+		parts := strings.Split(strings.Trim(sub, "/"), "/")
+		if len(parts) == 5 && parts[1] == "variants" && parts[3] == "images" {
+			supplierHandlers.HandleDeleteVariantImage(w, r, parts[0], parts[2], parts[4])
+			return
+		}
+	}
+	if strings.HasSuffix(sub, "/physical") && r.Method == http.MethodPut {
+		rest := strings.TrimSuffix(sub, "/physical")
+		parts := strings.Split(strings.Trim(rest, "/"), "/")
+		if len(parts) == 3 && parts[1] == "variants" {
+			supplierHandlers.HandleUpdateVariantPhysical(w, r, parts[0], parts[2])
+			return
+		}
+	}
+	// P1(c) variant sale: "{id}/variants/{vid}/sale" ends in
+	// "/sale", which no product-level route uses, so no ordering
+	// trap — but it is still matched on the full 3-part shape.
+	if strings.HasSuffix(sub, "/sale") && r.Method == http.MethodPut {
+		rest := strings.TrimSuffix(sub, "/sale")
+		parts := strings.Split(strings.Trim(rest, "/"), "/")
+		if len(parts) == 3 && parts[1] == "variants" {
+			supplierHandlers.HandleUpdateVariantSale(w, r, parts[0], parts[2])
+			return
+		}
+	}
+	if strings.HasSuffix(sub, "/cart-limits") && r.Method == http.MethodPut {
+		rest := strings.TrimSuffix(sub, "/cart-limits")
+		parts := strings.Split(strings.Trim(rest, "/"), "/")
+		if len(parts) == 3 && parts[1] == "variants" {
+			supplierHandlers.HandleUpdateVariantCartLimits(w, r, parts[0], parts[2])
+			return
+		}
+	}
+	productID, labelAction := supplierUnitLabelRoute(sub)
+	switch labelAction {
+	case "units":
+		if t01MethodOnly(w, r, http.MethodGet) {
+			supplierHandlers.HandleGetProductUnitLabels(w, r, productID)
+		}
+		return
+	case "print":
+		if t01MethodOnly(w, r, http.MethodPost) {
+			supplierHandlers.HandlePrintProductUnitLabels(w, r, productID)
+		}
+		return
+	}
+	if strings.HasSuffix(sub, "/labels") && r.Method == http.MethodGet {
+		productID := strings.TrimSuffix(sub, "/labels")
+		productID = strings.Trim(productID, "/")
+		supplierHandlers.HandleGetProductLabels(w, r, productID)
+		return
+	}
+	if strings.HasSuffix(sub, "/images/reorder") && r.Method == http.MethodPut {
+		productID := strings.TrimSuffix(sub, "/images/reorder")
+		productID = strings.Trim(productID, "/")
+		supplierHandlers.HandleReorderProductImages(w, r, productID)
+		return
+	}
+	if strings.HasSuffix(sub, "/images") && (r.Method == http.MethodGet || r.Method == http.MethodPost) {
+		productID := strings.TrimSuffix(sub, "/images")
+		productID = strings.Trim(productID, "/")
+		if r.Method == http.MethodGet {
+			supplierHandlers.HandleGetProductImages(w, r, productID)
+		} else {
+			supplierHandlers.HandleUploadProductImages(w, r, productID, uploadDir)
+		}
+		return
+	}
+	if strings.HasSuffix(sub, "/cover") && r.Method == http.MethodPut {
+		rest := strings.TrimSuffix(sub, "/cover")
+		parts := strings.Split(strings.Trim(rest, "/"), "/")
+		if len(parts) == 3 && parts[1] == "images" {
+			supplierHandlers.HandleSetProductCoverImage(w, r, parts[0], parts[2])
+			return
+		}
+	}
+	if strings.Contains(sub, "/images/") && r.Method == http.MethodDelete {
+		parts := strings.Split(strings.Trim(sub, "/"), "/")
+		if len(parts) == 3 && parts[1] == "images" {
+			supplierHandlers.HandleDeleteProductImage(w, r, parts[0], parts[2])
+			return
+		}
+	}
+	if strings.HasSuffix(sub, "/origin") && r.Method == http.MethodPut {
+		productID := strings.TrimSuffix(sub, "/origin")
+		productID = strings.Trim(productID, "/")
+		supplierHandlers.HandleUpdateProductOrigin(w, r, productID)
+		return
+	}
+	if sub == "" {
+		supplierHandlers.HandleGetProducts(w, r)
+		return
+	}
+	http.NotFound(w, r)
 }

@@ -76,6 +76,10 @@ func (h *SupplierHandlers) uploadSupplierGallery(w http.ResponseWriter, r *http.
 	// response. The gallery repository reports known pre-commit rejections
 	// separately so the request can remove those unreferenced files.
 	keepFiles = true
+	if stage, ok := ctx.Value(stageGalleryKey{}).(func([]string)); ok {
+		stage(urls)
+		return
+	}
 	var list []repository.SupplierProductImage
 	var err error
 	if variantID == "" {

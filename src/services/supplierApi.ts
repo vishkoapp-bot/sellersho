@@ -168,6 +168,10 @@ export interface SupplierWarehouseOrderDto {
 }
 
 export interface SupplierProposalDto {
+  changes?: Record<string, unknown>;
+  previous?: unknown;
+  productId?: string;
+  operation?: string;
   id: string;
   product_id?: string;
   entity_type?: string;
@@ -338,7 +342,29 @@ export interface SupplierNotificationsResponse {
   notifications: SupplierNotification[];
   unreadCount: number;
 }
+export interface SupplierDetails {
+  title: string; brand: string; barcode: string; description: string; warranty: string;
+  isOriginal: boolean; categorySlug: string; nicheIds: string[]; fulfillmentMethod: string;
+  specs: Record<string, string>; weightGrams: number; heightMm: number; lengthMm: number; widthMm: number;
+  packagingLengthMm: number; packagingWidthMm: number; packagingHeightMm: number; preparationDays: number;
+}
+
+export const pendingAmendmentMessage = 'درخواست ویرایش برای سوپرادمین ارسال شد. تغییر پس از تأیید منتشر می‌شود.';
+export function isAmendment(value: unknown): value is { amendmentId: string; status: 'pending' } {
+  return !!value && typeof value === 'object' && 'amendmentId' in value && typeof value.amendmentId === 'string'
+    && !!value.amendmentId && 'status' in value && value.status === 'pending';
+}
+
 export const supplierApi = {
+  requestModelEdit: (product: string, model: string, fields: { name: string; active: boolean; isDefault: boolean; shippingClass: string; taxClass: string }) =>
+    apiRequest(`/supplier/products/${encodeURIComponent(product)}/variants/${encodeURIComponent(model)}/model`, {
+      auth: true, method: 'PUT', body: JSON.stringify(fields),
+    }),
+  getProductDetails: (id: string) => apiRequest<SupplierDetails>(`/supplier/products/${encodeURIComponent(id)}/details`, { auth: true }),
+  requestEdit: (id: string, change: SupplierDetails | { isActive: boolean }) =>
+    apiRequest(`/supplier/products/${encodeURIComponent(id)}/${'isActive' in change ? 'availability' : 'details'}`, {
+      method: 'PUT', auth: true, body: JSON.stringify(change),
+    }),
   getProducts: () => apiRequest<SupplierProductDto[]>('/supplier/products', { method: 'GET', auth: true }),
   getProposals: () => apiRequest<SupplierProposalDto[]>('/supplier/products/proposals', { method: 'GET', auth: true }),
   // Reject-notification (DESIGN.md 4.1-4.2): supplier-scoped outbox

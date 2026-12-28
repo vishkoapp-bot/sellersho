@@ -489,3 +489,49 @@ test('a rejected legacy price can be corrected using Persian digits and grouping
   assert.deepEqual(correction, { data: { supplierBaseCost: 12345 } });
   await clickButton('دیدن نظر مدیر درباره هر بخش');
 });
+
+test('published product edits and sale suspension await approval and leave the current card unchanged', { timeout: 35000 }, async t => {
+  const writes: unknown[] = [];
+  const { page, base, clickButton } = await openSupplierFixture(t, (path, method, body) => {
+    if (path === '/supplier/products') return { body: [{ id: 'published', title: productTitle, stock: 3, supplierBaseCost: 10000, isActive: true, offerReady: true }] };
+    if (path === '/categories') return { body: [leaf] };
+    if (path === '/niches') return { body: [niche] };
+    if (path === '/supplier/products/proposals' && writes.length >= 2) return { body: [{
+      id: 'change-1', entity_type: 'product_amendment', productId: 'published', title: productTitle,
+      operation: 'details', status: 'rejected', previous: { title: productTitle, brand: 'قدیمی' },
+      changes: { title: productTitle + ' چرمی', brand: 'دیگر' }, rejection_reason: 'نام را اصلاح کنید.',
+    }] };
+    if (path === '/supplier/products/published/details' && method === 'GET') return { body: {
+      title: productTitle, categorySlug: leaf.slug, nicheIds: [niche.id], brand: '', barcode: '', warranty: '',
+      description: 'توضیحات کامل کالا برای بررسی مشخصات محصول و ثبت ویرایش', specs: {}, isOriginal: true,
+      weightGrams: 400, lengthMm: 500, widthMm: 100, heightMm: 200, preparationDays: 1, fulfillmentMethod: 'warehouse',
+    } };
+    if (method === 'PUT' && path.startsWith('/supplier/products/published/')) {
+      writes.push(body);
+      return { status: 202, body: { status: 'pending', amendmentId: 'change-' + writes.length } };
+    }
+  });
+  await page.goto(base + '?section=products&product=published');
+  await clickButton('ویرایش اطلاعات');
+  await page.waitForSelector('dialog fieldset input');
+  await page.focus('dialog fieldset input');
+  await page.keyboard.press('End');
+  await page.keyboard.sendCharacter(' چرمی');
+  await clickButton('ارسال برای تأیید سوپرادمین', 'dialog');
+  await page.waitForSelector('dialog', { hidden: true });
+  assert.equal((writes[0] as { title: string }).title, productTitle + ' چرمی');
+  assert.equal(await page.$eval('.supply-product h3', el => el.textContent?.trim()), productTitle);
+  await page.click('.supply-product summary');
+  await clickButton('توقف فروش');
+  await clickButton('ارسال برای تأیید سوپرادمین', 'dialog');
+  await page.waitForSelector('dialog', { hidden: true });
+  assert.deepEqual(writes[1], { isActive: false });
+  assert.match(await page.$eval('.supply-product', el => el.textContent ?? ''), /توقف فروش/);
+  await page.goto(base + '?section=products&view=proposals');
+  await clickButton('اصلاح و ارسال مجدد');
+  await page.waitForSelector('dialog fieldset input');
+  assert.deepEqual(await page.$$eval('dialog fieldset input', nodes => nodes.slice(0, 2).map(n => (n as HTMLInputElement).value)), [productTitle + ' چرمی', '']);
+  await clickButton('ارسال برای تأیید سوپرادمین', 'dialog');
+  await page.waitForSelector('dialog', { hidden: true });
+  assert.equal(writes.length, 3);
+});

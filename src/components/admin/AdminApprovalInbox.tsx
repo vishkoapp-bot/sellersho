@@ -10,12 +10,18 @@ import { AlertTriangle, ArrowLeft, Check, Clock, DollarSign, Eye, Globe, Inbox, 
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 
 const detailLabels: Record<string, string> = {
+  active: 'فعال', isDefault: 'مدل پیش‌فرض', name: 'نام مدل', taxClass: 'کلاس مالیاتی', shippingClass: 'کلاس حمل‌ونقل',
+  new_supplier_base_cost: 'قیمت عمده (تومان)', new_stock: 'موجودی درخواستی', expected_stock: 'موجودی مبنا',
+  reason: 'دلیل تغییر', variantId: 'شناسهٔ مدل', isActive: 'فروش فعال', orderedIds: 'ترتیب تصاویر',
+  supplierWarehouseId: 'مبدأ ارسال', warehouseId: 'شناسهٔ انبار', supply_option: 'زمان آماده‌سازی',
+  action: 'درخواست', productId: 'شناسهٔ کالا', productIds: 'کالاها', operation: 'مسیر تغییر',
+  previous: 'پیش از تغییر', changes: 'مقادیر پیشنهادی', supplyOption: 'زمان آماده‌سازی', models: 'مدل‌ها',
   value: 'مقدار درخواستی', previousValue: 'هنگام ثبت درخواست', currentValue: 'مقدار فعلی', storeName: 'فروشگاه', storeId: 'شناسه فروشگاه',
   kind: 'نوع', priceMode: 'نوع قیمت', priceValue: 'مبلغ یا درصد', capToman: 'سقف (تومان)', linkedProductId: 'شناسه کالای مرتبط', sortOrder: 'ترتیب',
 };
 const detailLabel = (key: string) => detailLabels[key] ?? reviewLabel('/' + key);
 const canDecide = (type: ApprovalEntityType) => isMockMode()
-  || ['store_name', 'store_slug', 'custom_domain', 'product_addon', 'warranty_property'].includes(type);
+  || ['store_name', 'store_slug', 'custom_domain', 'product_amendment', 'product_addon', 'warranty_property'].includes(type);
 
 const formatDetailValue = (v: unknown): string => {
   if (v === null || v === undefined) return 'ثبت نشده';
@@ -25,6 +31,36 @@ const formatDetailValue = (v: unknown): string => {
   if (typeof v === 'object') return JSON.stringify(v, null, 2);
   return String(v);
 };
+
+function AmendmentValues({ value }: { value: unknown }) {
+  if (value && typeof value === 'object') {
+    return <dl className="grid min-w-0 gap-2">
+      {Object.entries(value).map(([key, field]) => <div key={key} className="min-w-0 break-words">
+        <dt className="text-sm text-slate-600">{detailLabel(key)}</dt>
+        <dd className="font-bold"><AmendmentValues value={field} /></dd>
+      </div>)}
+    </dl>;
+  }
+  if (typeof value === 'string' && /^\/static\/uploads\/products\/[\w.-]+\.webp$/.test(value)) {
+    return <img className="size-24 object-contain" src={value} alt="تصویر کالا" />;
+  }
+  return <bdi className="break-all tabular-nums">{formatDetailValue(value) || '—'}</bdi>;
+}
+
+function AmendmentComparison({ item }: { item: PendingApprovalItem }) {
+  const { previous, changes, operation } = item.requestedData;
+  const variant = typeof operation === 'string' && operation.startsWith('variants/') ? operation.split('/')[1] : '';
+  return <section className="grid gap-3">
+    <p>شناسهٔ کالا <bdi>{item.targetId}</bdi></p>
+    {variant && variant !== 'bulk' && <p>شناسهٔ مدل <bdi>{variant}</bdi></p>}
+    {typeof operation === 'string' && operation.includes('images/') && !operation.endsWith('reorder') &&
+      <p>شناسهٔ تصویر <bdi>{operation.split('images/')[1].split('/')[0]}</bdi></p>}
+    <div className="grid gap-4 sm:grid-cols-2">
+      <div className="min-w-0"><h4 className="font-bold">پیش از تغییر</h4><AmendmentValues value={previous} /></div>
+      <div className="min-w-0"><h4 className="font-bold">درخواست تأمین‌کننده</h4><AmendmentValues value={changes} /></div>
+    </div>
+  </section>;
+}
 
 const isStoreRequest = (type: ApprovalEntityType) => ['store_name', 'store_slug', 'custom_domain'].includes(type);
 const matchesFilter = (type: ApprovalEntityType, filter: ApprovalFilter) =>
@@ -38,10 +74,10 @@ const rejectClass = 'inline-flex min-h-11 min-w-0 flex-1 items-center justify-ce
 
 const typeLabels: Record<ApprovalEntityType, string> = {
   store_name: 'تغییر نام فروشگاه', store_slug: 'تغییر نشانی فروشگاه', custom_domain: 'اتصال دامنه',
-  proposed_product: 'پیشنهاد کالا', product_addon: 'محصول مکمل', warranty_property: 'ضمانت', payout: 'تسویه',
+  product_amendment: 'ویرایش کالا', proposed_product: 'پیشنهاد کالا', product_addon: 'محصول مکمل', warranty_property: 'ضمانت', payout: 'تسویه',
 };
 const requestIcons = {
-  store_name: Store, store_slug: Link2, custom_domain: Globe, proposed_product: Package,
+  store_name: Store, store_slug: Link2, custom_domain: Globe, product_amendment: Package, proposed_product: Package,
   product_addon: Package, warranty_property: ShieldCheck, payout: DollarSign,
 };
 
@@ -290,7 +326,8 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
                     <Eye className="size-4" aria-hidden="true"/><span className="hidden sm:inline">جزئیات</span>
                   </button>
                 </header>
-                {store ? <StoreComparison item={item} /> : item.entityType === 'proposed_product' ? (
+                {item.entityType === 'product_amendment' ? <p>تغییر پیشنهادی هنوز منتشر نشده است.</p> :
+                  store ? <StoreComparison item={item} /> : item.entityType === 'proposed_product' ? (
                   <p className="text-sm leading-7 text-slate-600">برای تأیید نهایی، ابتدا فیلدهای کالا را بازبینی کنید.</p>
                 ) : (
                   <dl className="space-y-1 rounded-xl bg-slate-50 p-3 text-xs leading-6">
@@ -305,7 +342,9 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
                   <p>{outdated ? 'مقدار فعلی پس از ثبت این درخواست تغییر کرده است.' : `${toPersianDigits(sameField)} درخواست برای همین تغییر باز است. زمان ثبت را بررسی کنید.`}</p>
                 </div>}
                 <div className="mt-auto flex items-center gap-2">
-                  {item.entityType === 'proposed_product' ? (
+                  {item.entityType === 'product_amendment' ? (
+                    <button type="button" onClick={() => openDetails(item)} className={approveClass}>مقایسه و بررسی تغییر</button>
+                  ) : item.entityType === 'proposed_product' ? (
                     <button type="button" onClick={() => openDetails(item)} className={approveClass}>بازبینی فیلدها</button>
                   ) : !canDecide(item.entityType) ? (
                     item.entityType === 'payout'
@@ -327,10 +366,11 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
       )}
       {inspectingItem?.entityType === 'proposed_product' && <ProductFieldReview id={inspectingItem.id} onClose={closeDetails} onUpdated={fetchApprovals} />}
       {inspectingItem && inspectingItem.entityType !== 'proposed_product' && (
-        <SupplierDialog titleId="approval-details-title" onDismiss={deciding ? undefined : closeDetails}>
+        <SupplierDialog wide={inspectingItem.entityType === 'product_amendment'} titleId="approval-details-title"  onDismiss={deciding ? undefined : closeDetails}>
           <SupplierDialogHeading id="approval-details-title" title={rejecting ? 'رد درخواست' : 'جزئیات درخواست'} onClose={closeDetails} busy={!!deciding} />
           <p className="mb-3 text-sm font-bold leading-6 text-slate-900 [overflow-wrap:anywhere]">{inspectingItem.title}</p>
           {isStoreRequest(inspectingItem.entityType) && <StoreComparison item={inspectingItem} />}
+          {inspectingItem.entityType === 'product_amendment' ? <AmendmentComparison item={inspectingItem} /> :
           <dl className="my-3 divide-y divide-slate-100 text-xs leading-6">
             {[
               ['شناسهٔ درخواست', inspectingItem.id], ['متقاضی', inspectingItem.requestedBy], ['زمان ثبت', inspectingItem.createdAt],
@@ -343,7 +383,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
                 <dd dir="auto" className="min-w-0 whitespace-pre-wrap font-bold text-slate-900 [overflow-wrap:anywhere]">{value}</dd>
               </div>
             ))}
-          </dl>
+          </dl>}
           {rejecting && <label className="mb-4 block text-sm font-bold text-slate-800">دلیل رد برای متقاضی (اختیاری)
             <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3}
               className="mt-2 block w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal leading-7" />

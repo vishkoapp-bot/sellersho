@@ -125,7 +125,7 @@ export function adminSectionHref(section: AdminSection) {
 
 export const approvalFilters = {
   all: 'همه', stores: 'تغییرات فروشگاه', store_name: 'نام فروشگاه', store_slug: 'نشانی فروشگاه',
-  custom_domain: 'دامنه', proposed_product: 'کالای جدید', product_addon: 'محصول مکمل',
+  custom_domain: 'دامنه', product_amendment: 'ویرایش کالا', proposed_product: 'کالای جدید', product_addon: 'محصول مکمل',
   warranty_property: 'ضمانت', payout: 'تسویه',
 } satisfies Record<ApprovalEntityType | 'all' | 'stores', string>;
 export type ApprovalFilter = keyof typeof approvalFilters;

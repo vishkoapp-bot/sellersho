@@ -29,6 +29,15 @@ func handleGetApprovals(w http.ResponseWriter, r *http.Request, ctx context.Cont
 		return
 	}
 
+	if !canPublishProduct(r) {
+		visible := list[:0]
+		for _, a := range list {
+			if a.EntityType != "proposed_product" && a.EntityType != repository.ProductAmendmentKind {
+				visible = append(visible, a)
+			}
+		}
+		list = visible
+	}
 	if list == nil {
 		list = []repository.PendingApproval{}
 	}
@@ -48,6 +57,10 @@ func handleCreateApproval(w http.ResponseWriter, r *http.Request, ctx context.Co
 		return
 	}
 
+	if req.EntityType == repository.ProductAmendmentKind || req.EntityType == "proposed_product" {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
 	if req.ID == "" {
 		req.ID = fmt.Sprintf("APP-%d", time.Now().UnixMilli()%100000)
 	}
@@ -61,7 +74,7 @@ func handleCreateApproval(w http.ResponseWriter, r *http.Request, ctx context.Co
 	json.NewEncoder(w).Encode(req)
 }
 
-func handleReviewApproval(w http.ResponseWriter, r *http.Request, ctx context.Context, id string, adminRepo *repository.AdminRepository, supplierRepo *repository.SupplierRepository) {
+func handleReviewApproval(w http.ResponseWriter, r *http.Request, ctx context.Context, id string, adminRepo *repository.AdminRepository, supplierRepo *repository.SupplierRepository, handlers ...*SupplierHandlers) {
 	w.Header().Set("Content-Type", "application/json")
 	if adminRepo == nil {
 		http.Error(w, `{"error":"Database not initialized"}`, http.StatusInternalServerError)
@@ -92,6 +105,25 @@ func handleReviewApproval(w http.ResponseWriter, r *http.Request, ctx context.Co
 			return
 		}
 		writeInternalError(w, err)
+		return
+	}
+	if entityType == repository.ProductAmendmentKind || entityType == "proposed_product" {
+		if !canPublishProduct(r) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+	}
+	if entityType == repository.ProductAmendmentKind {
+		if len(handlers) == 0 || handlers[0] == nil {
+			http.Error(w, "Service unavailable", 503)
+			return
+		}
+		err = supplierRepo.ReviewAmendment(ctx, id, req.Status, req.RejectionReason, callerUserID(r), handlers[0].applyProductChange(callerUserID(r)))
+		if err != nil {
+			writeAmendmentError(w, err)
+			return
+		}
+		t01WriteJSON(w, 200, map[string]any{"success": true, "id": id, "status": req.Status})
 		return
 	}
 	if entityType == "proposed_product" {

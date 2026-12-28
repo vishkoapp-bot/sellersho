@@ -3,14 +3,14 @@
  "generated_by": "scripts/release/build_classification.py (MIG-02 step 1). Regenerate: python3 scripts/release/build_classification.py, then python3 scripts/release/generate_classification_md.py.",
  "repo_commit": "92f9cca",
  "counts": {
-  "EXPAND": 124,
+  "EXPAND": 125,
   "BACKFILL": 55,
   "CONTRACT": 63,
   "DESTRUCTIVE": 1,
-  "total": 243
+  "total": 244
  },
  "verdicts": {
-  "compatible": 219,
+  "compatible": 220,
   "tightening": 20,
   "breaking": 4
  },
@@ -6936,6 +6936,33 @@
    "verdict": "compatible",
    "old_binary_write": "Previous releases never read or write store_link_shares.",
    "notes": "Per-store link-share tick for the goal dashboard roadmap. No backfill: the campaign attribution flag is per user with no store_id, so it cannot prove which store was shared; ticking all of a seller's stores would break store independence.",
+   "moves_floor": false
+  },
+  {
+   "name": "202612290001_product_amendments.up.sql",
+   "class": "EXPAND",
+   "sha256": "f8a750a3cb9d33be90ea033cb4df3055310286d9cd34ab85577eca77157823c1",
+   "has_down_sql": true,
+   "tables": [
+    "pending_approvals"
+   ],
+   "operations": [
+    "ALTER TABLE: widen approval entity check"
+   ],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM pg_constraint WHERE conrelid='pending_approvals'::regclass AND conname='pending_approvals_entity_type_check' AND pg_get_constraintdef(oid) LIKE '%product_amendment%'",
+     "expected": 1
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Existing approval types remain valid. Drain old supplier writers before accepting changes.",
+   "notes": "Allow product amendments alongside new products. Retain the widened constraint when reverting application code.",
    "moves_floor": false
   }
  ]

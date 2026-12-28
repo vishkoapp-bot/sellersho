@@ -190,6 +190,14 @@ window.fetch = async (input, options) => {
     return Response.json({ data: [{ id: 'pendingStoreChanges', tab: 'approvals', severity: 'medium',
       title: 'بررسی تغییر نام و نشانی', count: storefrontApprovalPending ? 4 : 3 }] });
   }
+  if (params.has('supplier-edit') && pathname === '/api/v1/admin/approvals') {
+    return Response.json(storefrontApprovalPending ? [{
+      id: approvalId, entityType: 'product_amendment', targetId: 'product-one', title: 'ویرایش مشخصات کالا',
+      requestedBy: 'supplier-one', status: 'pending', createdAt: '2026-11-22T00:00:00Z',
+      requestedData: { action: 'مشخصات کالا', operation: 'details', previous: { title: 'نام قبلی کالا' },
+        changes: { title: 'نام پیشنهادی کالا', isOriginal: true } },
+    }] : []);
+  }
   if (params.has('mixed-inbox') && pathname === '/api/v1/admin/approvals') {
     const row = { status: 'pending', targetId: 'fixture-store', requestedBy: 'فروشنده نمونه',
       storeName: 'فروشگاه کوهستان', createdAt: '2026-11-22T00:00:00Z' };

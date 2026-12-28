@@ -57,11 +57,11 @@ func (r *SupplierRepository) AdjustProductStock(ctx context.Context, supplier, p
 	reason = strings.TrimSpace(reason)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginProductWrite(ctx, r.db)
 	if err != nil {
 		return result, err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 	locks := []TransactionRowLock{{Table: "suppliers", ID: supplier}, {Table: "products", ID: product}}
 	if variant != "" {
 		locks = append(locks, TransactionRowLock{Table: "product_variants", ID: variant})
@@ -174,7 +174,7 @@ func (r *SupplierRepository) AdjustProductStock(ctx context.Context, supplier, p
 			return result, err
 		}
 	}
-	if err = tx.Commit(); err != nil {
+	if err = commitProductWrite(ctx, tx); err != nil {
 		return StockAdjustmentResult{}, err
 	}
 	return result, nil

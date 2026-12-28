@@ -210,7 +210,7 @@ export const SupplierNotificationDrawer: React.FC<Props> = ({
     actionFor={item => {
       if (rejectionProposalId(item)) return { label: 'مشاهدهٔ نتیجهٔ بازبینی', open: () => handleSelect(item) };
       const productId = item.kind === 'proposal_approved' && item.payload?.product_id;
-      if (productId && onSelectProduct) return {
+      if (productId && productId !== 'origin/bulk' && onSelectProduct) return {
         label: 'مشاهدهٔ کالای تأییدشده',
         open: () => { handleMarkOneRead(item); onSelectProduct(productId); },
       };

@@ -928,3 +928,9 @@
 @media (width >= 40rem) {
   .supply-team-member { grid-template-columns: minmax(0, 1fr) minmax(0, 14rem) auto; }
 }
+
+.supplier-edit-measures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: var(--m-sm);
+}

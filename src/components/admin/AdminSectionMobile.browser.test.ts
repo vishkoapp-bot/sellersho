@@ -472,3 +472,16 @@ test('SMS settings cannot overwrite server configuration until an acknowledged r
     }]);
     assert.equal(await hasOverflow(page), false);
   }));
+
+test('super admin compares the published product with its amendment before approving it', { timeout: 60000 }, () =>
+  visit('/admin?admin=super&supplier-edit&section=approvals', 390, async page => {
+    await waitText(page, 'مقایسه و بررسی تغییر');
+    await clickText(page, 'مقایسه و بررسی تغییر');
+    await waitText(page, 'نام قبلی کالا');
+    await waitText(page, 'نام پیشنهادی کالا');
+    assert.equal(await page.$eval('dialog[open]', d => d.scrollWidth > d.clientWidth), false);
+    await clickText(page, 'تأیید درخواست');
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    await page.waitForFunction(() => !document.querySelector('#admin-main article'));
+    assert.equal(await hasOverflow(page), false);
+  }));

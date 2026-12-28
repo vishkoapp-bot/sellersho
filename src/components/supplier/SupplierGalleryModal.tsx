@@ -124,8 +124,8 @@ export const SupplierGalleryModal: React.FC<{
                       </>}
                       {index > 0 && <button type="button" disabled={busy} onClick={() => selectCover(image.id)} aria-label={`انتخاب تصویر ${number} به‌عنوان شاخص`}
                         title={busyReason || 'انتخاب به‌عنوان شاخص'} className={imageAction}><Star size={20} aria-hidden /></button>}
-                      <button type="button" disabled={busy} onClick={() => setConfirmImageId(image.id)} aria-label={`حذف تصویر ${number}`}
-                        title={busyReason || 'حذف تصویر'} className={imageAction}><Trash2 size={20} aria-hidden /></button>
+                      <button type="button" disabled={busy || images.length === 1} onClick={() => setConfirmImageId(image.id)} aria-label={`حذف تصویر ${number}`}
+                        title={busyReason || (images.length === 1 ? 'ابتدا تصویر دیگری اضافه کنید.' : 'حذف تصویر')} className={imageAction}><Trash2 size={20} aria-hidden /></button>
                     </div>
                   </div>
                 </li>;

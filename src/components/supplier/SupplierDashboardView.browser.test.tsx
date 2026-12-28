@@ -74,7 +74,8 @@ test('supplier sections, navigation history and daily workflows work on mobile a
   const campaignMethods: string[] = [];
   let directStatus = 'requested';
   let shipmentStatus = 'draft';
-  let deletedPhotos = 0;
+  let deleteRequests = 0;
+  let approvedPhotoRemoval = false;
   const contractVersions: number[] = [];
   let revisionWithdrawn = false;
   const shipmentUpdates: unknown[] = [];
@@ -182,8 +183,8 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       { id: 'b', title: 'کفش سفید', stock: 2, supplierBaseCost: 80 },
     ]));
     else if (path === '/api/v1/products/a/reviews') response.end('{"items":[{"id":"review1","displayName":"خریدار نمونه","rating":5,"body":"نظر نمونه درباره کالا","createdAt":"2026-11-24T00:00:00Z"}],"rating":5,"reviewsCount":1,"total":1}');
-    else if (/^\/api\/v1\/supplier\/products\/[ab]\/images$/.test(path)) response.end(JSON.stringify(deletedPhotos ? [] : [{ id: 'image1', imageUrl: '' }]));
-    else if (/^\/api\/v1\/supplier\/products\/[ab]\/images\/image1$/.test(path) && request.method === 'DELETE') { deletedPhotos++; response.end('{}'); }
+    else if (/^\/api\/v1\/supplier\/products\/[ab]\/images$/.test(path)) response.end(JSON.stringify(approvedPhotoRemoval ? [{ id: 'image2', imageUrl: '' }] : [{ id: 'image1', imageUrl: '' }, { id: 'image2', imageUrl: '' }]));
+    else if (/^\/api\/v1\/supplier\/products\/[ab]\/images\/image1$/.test(path) && request.method === 'DELETE') { deleteRequests++; response.statusCode = 202; response.end('{"pendingReview":true,"amendmentId":"edit-photo"}'); }
     else if (path === '/api/v1/supplier/shipments' && request.method === 'POST') {
       let body = '';
       for await (const chunk of request) body += chunk;
@@ -467,11 +468,18 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await page.waitForFunction(() => [...document.querySelectorAll('dialog h3')].some(heading => heading.textContent === 'تصویر حذف شود؟'));
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => document.querySelectorAll('dialog[open]').length === 1);
-      assert.equal(deletedPhotos, 0);
+      assert.equal(deleteRequests, 0);
       await deletePhoto.tap();
       await click('تأیید حذف تصویر');
-      await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent?.includes('هنوز تصویری ثبت نشده است.'));
-      assert.equal(deletedPhotos, 1);
+      await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent?.includes('درخواست حذف تصویر برای بازبینی ارسال شد.'));
+      assert.equal(deleteRequests, 1);
+      assert.equal(await page.$$eval('dialog[open] button[aria-label^="حذف تصویر "]', nodes => nodes.length), 2);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('dialog[open]', { hidden: true });
+      approvedPhotoRemoval = true;
+      await click('گالری تصاویر');
+      await page.waitForSelector('dialog[open] button[aria-label="حذف تصویر 1"]:disabled', { visible: true });
+      assert.equal(deleteRequests, 1);
       await page.keyboard.press('Escape');
       await page.waitForSelector('dialog[open]', { hidden: true });
       await click('مشاهده نظرات');

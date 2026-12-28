@@ -310,7 +310,7 @@ func (r *SupplierRepository) decodeStoredTapinToken(stored string) (string, erro
 func (r *SupplierRepository) OwnsSupplierResource(ctx context.Context, supplierID, path string) bool {
 	// This exact collection route has no product identifier. Its handler
 	// reads only the supplier scope already established by the middleware.
-	if path == "/api/v1/supplier/products/implicit-agreements" || path == "/api/v1/supplier/products/variant-workspace" || path == "/api/v1/supplier/products/origin-warehouses" {
+	if path == "/api/v1/supplier/products/origin/bulk" || path == "/api/v1/supplier/products/implicit-agreements" || path == "/api/v1/supplier/products/variant-workspace" || path == "/api/v1/supplier/products/origin-warehouses" {
 		return true
 	}
 	if strings.HasPrefix(path, "/api/v1/supplier/orders/") {
@@ -1387,7 +1387,7 @@ func (r *SupplierRepository) GetSupplierProposals(ctx context.Context, supplierI
 		FROM pending_approvals p
 		LEFT JOIN suppliers s ON s.id = p.requested_by
 	` + publishedProposalProductJoin + `
-		WHERE p.entity_type IN ('proposed_product', 'product_gallery_update', 'product_variant_create')
+		WHERE p.entity_type IN ('proposed_product', 'product_amendment', 'product_gallery_update', 'product_variant_create')
 		  AND p.requested_by = $1
 		ORDER BY p.created_at DESC
 	`
@@ -1413,6 +1413,11 @@ func (r *SupplierRepository) GetSupplierProposals(ctx context.Context, supplierI
 		_ = json.Unmarshal(rawData, &parsedData)
 		if parsedData == nil {
 			parsedData = make(map[string]interface{})
+		}
+		if entityType == ProductAmendmentKind {
+			delete(parsedData, "key")
+			delete(parsedData, "actor")
+			delete(parsedData, "reviewer")
 		}
 		parsedData["proposal_id"] = id
 		parsedData["id"] = id
@@ -2654,11 +2659,11 @@ func (r *SupplierRepository) UpdateProductPricing(ctx context.Context, supplierI
 	if newBaseCost <= 0 {
 		return fmt.Errorf("supplier base cost must be positive")
 	}
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginProductWrite(ctx, r.db)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 	query := `UPDATE products SET supplier_base_cost = $1, updated_at = NOW() WHERE id = $2 AND supplier_id = $3`
 	res, err := tx.ExecContext(ctx, query, newBaseCost, productID, supplierID)
 	if err != nil {
@@ -2674,7 +2679,7 @@ func (r *SupplierRepository) UpdateProductPricing(ctx context.Context, supplierI
 	}); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return commitProductWrite(ctx, tx)
 }
 
 // GetSupplierProductBaseCost loads the product's current wholesale cost
@@ -3433,7 +3438,7 @@ type SupplierProductVariant struct {
 }
 
 func (r *SupplierRepository) ListProductVariants(ctx context.Context, supplierID, productID string) ([]SupplierProductVariant, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := productDB(ctx, r.db).QueryContext(ctx, `
 		SELECT pv.id, pv.variant_name, pv.spnc, pv.stock, pv.attributes, pv.is_default, pv.min_cart_qty, pv.max_cart_qty, pv.supplier_base_cost,
 		       COALESCE(to_jsonb(pv)->'selection','{}'::jsonb),COALESCE(to_jsonb(pv)->>'inventory_mode','legacy'),COALESCE((to_jsonb(pv)->>'is_active')::boolean,TRUE),COALESCE(to_jsonb(pv)->>'combination_key',''),
 		       pv.weight_grams, pv.length_mm, pv.width_mm, pv.height_mm,
@@ -3558,7 +3563,7 @@ const supplierProductGalleryQuery = `SELECT id, image_url, sort_order FROM produ
 const supplierVariantGalleryQuery = `SELECT id, image_url, sort_order FROM product_variant_images WHERE variant_id = $1 ORDER BY sort_order ASC, created_at ASC, id ASC`
 
 func (r *SupplierRepository) beginOwnedGalleryTx(ctx context.Context, supplierID, productID, variantID string) (*sql.Tx, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginProductWrite(ctx, r.db)
 	if err != nil {
 		return nil, err
 	}
@@ -3566,12 +3571,12 @@ func (r *SupplierRepository) beginOwnedGalleryTx(ctx context.Context, supplierID
 	// the product-before-variant lock order used by SKU inventory writes.
 	var locked string
 	if err := tx.QueryRowContext(ctx, `SELECT id FROM products WHERE id = $1 AND supplier_id = $2 FOR NO KEY UPDATE`, productID, supplierID).Scan(&locked); err != nil {
-		tx.Rollback()
+		rollbackProductWrite(ctx, tx)
 		return nil, err
 	}
 	if variantID != "" {
 		if err := tx.QueryRowContext(ctx, `SELECT id FROM product_variants WHERE id = $1 AND product_id = $2 FOR NO KEY UPDATE`, variantID, productID).Scan(&locked); err != nil {
-			tx.Rollback()
+			rollbackProductWrite(ctx, tx)
 			return nil, err
 		}
 	}
@@ -3628,7 +3633,7 @@ func (r *SupplierRepository) AddProductImages(ctx context.Context, supplierID, p
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 	images, err := readSupplierGalleryImages(tx.QueryContext(ctx, supplierProductGalleryQuery, productID))
 	if err != nil {
 		return nil, err
@@ -3651,7 +3656,7 @@ func (r *SupplierRepository) AddProductImages(ctx context.Context, supplierID, p
 			return nil, err
 		}
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitProductWrite(ctx, tx); err != nil {
 		return nil, err
 	}
 	return images, nil
@@ -3704,7 +3709,7 @@ func (r *SupplierRepository) DeleteProductImage(ctx context.Context, supplierID,
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 	ids, err := supplierGalleryOrderedIDsTx(ctx, tx, supplierProductGalleryQuery, productID)
 	if err != nil {
 		return err
@@ -3727,7 +3732,7 @@ func (r *SupplierRepository) DeleteProductImage(ctx context.Context, supplierID,
 	if err := r.resequenceGalleryTx(ctx, tx, productID, rest); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return commitProductWrite(ctx, tx)
 }
 
 func (r *SupplierRepository) SetProductCoverImage(ctx context.Context, supplierID, productID, imageID string) error {
@@ -3735,7 +3740,7 @@ func (r *SupplierRepository) SetProductCoverImage(ctx context.Context, supplierI
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 	ids, err := supplierGalleryOrderedIDsTx(ctx, tx, supplierProductGalleryQuery, productID)
 	if err != nil {
 		return err
@@ -3755,7 +3760,7 @@ func (r *SupplierRepository) SetProductCoverImage(ctx context.Context, supplierI
 	if err := r.resequenceGalleryTx(ctx, tx, productID, append([]string{imageID}, rest...)); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return commitProductWrite(ctx, tx)
 }
 
 func (r *SupplierRepository) ReorderProductImages(ctx context.Context, supplierID, productID string, orderedIDs []string) error {
@@ -3763,7 +3768,7 @@ func (r *SupplierRepository) ReorderProductImages(ctx context.Context, supplierI
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 	ids, err := supplierGalleryOrderedIDsTx(ctx, tx, supplierProductGalleryQuery, productID)
 	if err != nil {
 		return err
@@ -3781,12 +3786,12 @@ func (r *SupplierRepository) ReorderProductImages(ctx context.Context, supplierI
 		}
 	}
 	if len(ids) == 0 {
-		return tx.Commit()
+		return commitProductWrite(ctx, tx)
 	}
 	if err := r.resequenceGalleryTx(ctx, tx, productID, orderedIDs); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return commitProductWrite(ctx, tx)
 }
 
 // P0 variant images (2026-11-13): mirrors the product gallery CRUD
@@ -3852,7 +3857,7 @@ func (r *SupplierRepository) AddVariantImages(ctx context.Context, supplierID, p
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 	images, err := readSupplierGalleryImages(tx.QueryContext(ctx, supplierVariantGalleryQuery, variantID))
 	if err != nil {
 		return nil, err
@@ -3872,7 +3877,7 @@ func (r *SupplierRepository) AddVariantImages(ctx context.Context, supplierID, p
 			return nil, err
 		}
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitProductWrite(ctx, tx); err != nil {
 		return nil, err
 	}
 	return images, nil
@@ -3892,7 +3897,7 @@ func (r *SupplierRepository) DeleteVariantImage(ctx context.Context, supplierID,
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 	ids, err := supplierGalleryOrderedIDsTx(ctx, tx, supplierVariantGalleryQuery, variantID)
 	if err != nil {
 		return err
@@ -3915,7 +3920,7 @@ func (r *SupplierRepository) DeleteVariantImage(ctx context.Context, supplierID,
 	if err := r.resequenceVariantGalleryTx(ctx, tx, variantID, rest); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return commitProductWrite(ctx, tx)
 }
 
 func (r *SupplierRepository) ReorderVariantImages(ctx context.Context, supplierID, productID, variantID string, orderedIDs []string) error {
@@ -3923,7 +3928,7 @@ func (r *SupplierRepository) ReorderVariantImages(ctx context.Context, supplierI
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 	ids, err := supplierGalleryOrderedIDsTx(ctx, tx, supplierVariantGalleryQuery, variantID)
 	if err != nil {
 		return err
@@ -3943,7 +3948,7 @@ func (r *SupplierRepository) ReorderVariantImages(ctx context.Context, supplierI
 	if err := r.resequenceVariantGalleryTx(ctx, tx, variantID, orderedIDs); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return commitProductWrite(ctx, tx)
 }
 
 var ErrInvalidVariantPhysicalPatch = errors.New("invalid variant physical data")
@@ -3964,11 +3969,11 @@ func (r *SupplierRepository) PatchVariantPhysical(ctx context.Context, supplierI
 	var out SupplierProductVariant
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginProductWrite(ctx, r.db)
 	if err != nil {
 		return out, err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 	if err = LockTransactionRowsTx(ctx, tx, &TransactionLockSet{}, TransactionRowLock{Table: "suppliers", ID: supplierID}, TransactionRowLock{Table: "products", ID: productID}, TransactionRowLock{Table: "product_variants", ID: variantID}); err != nil {
 		return out, err
 	}
@@ -4001,7 +4006,7 @@ func (r *SupplierRepository) PatchVariantPhysical(ctx context.Context, supplierI
 			return out, err
 		}
 	}
-	if err = tx.Commit(); err != nil {
+	if err = commitProductWrite(ctx, tx); err != nil {
 		return out, err
 	}
 	return r.GetSupplierVariant(ctx, supplierID, productID, variantID)
@@ -4032,7 +4037,7 @@ func (r *SupplierRepository) UpdateVariantSale(ctx context.Context, supplierID, 
 			toArg = sql.NullTime{Time: *to, Valid: true}
 		}
 	}
-	if _, err := r.db.ExecContext(ctx, `UPDATE product_variants
+	if _, err := productDB(ctx, r.db).ExecContext(ctx, `UPDATE product_variants
 		SET sale_price = $1, sale_from = $2, sale_to = $3
 		WHERE id = $4 AND product_id = $5`,
 		priceArg, fromArg, toArg, variantID, productID); err != nil {
@@ -4100,11 +4105,11 @@ func (r *SupplierRepository) CreateProductVariant(ctx context.Context, supplierI
 	if err != nil {
 		return out, err
 	}
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginProductWrite(ctx, r.db)
 	if err != nil {
 		return out, err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 	var version int
 	var productType string
 	if err = tx.QueryRowContext(ctx, `SELECT COALESCE((to_jsonb(p)->>'schema_version')::int,0), COALESCE(product_type,'legacy') FROM products p WHERE id=$1 AND supplier_id=$2 FOR UPDATE`, productID, supplierID).Scan(&version, &productType); err != nil {
@@ -4124,7 +4129,7 @@ func (r *SupplierRepository) CreateProductVariant(ctx context.Context, supplierI
 	if err := tx.QueryRowContext(ctx, `INSERT INTO product_variants (product_id, spnc, variant_name, attributes, is_default, stock) VALUES ($1, $2, $3, $4::jsonb, FALSE, 0) RETURNING id`, productID, spnc, name, string(attrJSON)).Scan(&id); err != nil {
 		return out, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitProductWrite(ctx, tx); err != nil {
 		return out, err
 	}
 	out = SupplierProductVariant{ID: id, VariantName: name, SPNC: spnc, Stock: 0, Attributes: attributes, IsDefault: false, InventoryMode: "legacy", IsActive: true, Selection: map[string]string{}}
@@ -4137,7 +4142,7 @@ func (r *SupplierRepository) CreateProductVariant(ctx context.Context, supplierI
 func (r *SupplierRepository) CreateProductVariantsBulk(ctx context.Context, supplierID, productID string, variants []SupplierProductVariant) (int, error) {
 	var version int
 	var productType string
-	if err := r.db.QueryRowContext(ctx, `SELECT COALESCE((to_jsonb(p)->>'schema_version')::int,0), COALESCE(product_type,'legacy') FROM products p WHERE id=$1 AND supplier_id=$2`, productID, supplierID).Scan(&version, &productType); err != nil {
+	if err := productDB(ctx, r.db).QueryRowContext(ctx, `SELECT COALESCE((to_jsonb(p)->>'schema_version')::int,0), COALESCE(product_type,'legacy') FROM products p WHERE id=$1 AND supplier_id=$2`, productID, supplierID).Scan(&version, &productType); err != nil {
 		return 0, err
 	}
 	if version == 2 {
@@ -4166,11 +4171,11 @@ func (r *SupplierRepository) CreateProductVariantsBulk(ctx context.Context, supp
 		}
 		seen[v.VariantName] = true
 	}
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginProductWrite(ctx, r.db)
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 	rows, err := tx.QueryContext(ctx, `SELECT variant_name FROM product_variants WHERE product_id = $1`, productID)
 	if err != nil {
 		return 0, err
@@ -4200,7 +4205,7 @@ func (r *SupplierRepository) CreateProductVariantsBulk(ctx context.Context, supp
 			return 0, err
 		}
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitProductWrite(ctx, tx); err != nil {
 		return 0, err
 	}
 	return len(variants), nil
@@ -4223,7 +4228,7 @@ func (r *SupplierRepository) UpdateVariantCartLimits(ctx context.Context, suppli
 	if maxQty != nil {
 		maxQ = sql.NullInt64{Int64: int64(*maxQty), Valid: true}
 	}
-	err = r.db.QueryRowContext(ctx, `UPDATE product_variants SET min_cart_qty = $1, max_cart_qty = $2 WHERE id = $3 AND product_id = $4 RETURNING id, variant_name, spnc, stock, attributes, is_default, min_cart_qty, max_cart_qty`, minQ, maxQ, variantID, productID).Scan(&out.ID, &out.VariantName, &out.SPNC, &out.Stock, new([]byte), &out.IsDefault, &minQ, &maxQ)
+	err = productDB(ctx, r.db).QueryRowContext(ctx, `UPDATE product_variants SET min_cart_qty = $1, max_cart_qty = $2 WHERE id = $3 AND product_id = $4 RETURNING id, variant_name, spnc, stock, attributes, is_default, min_cart_qty, max_cart_qty`, minQ, maxQ, variantID, productID).Scan(&out.ID, &out.VariantName, &out.SPNC, &out.Stock, new([]byte), &out.IsDefault, &minQ, &maxQ)
 	if err != nil {
 		return out, err
 	}
@@ -4231,7 +4236,7 @@ func (r *SupplierRepository) UpdateVariantCartLimits(ctx context.Context, suppli
 	// discards attributes; limits are re-derived here for clarity).
 	var attrs []byte
 	var mn, mx sql.NullInt64
-	if err := r.db.QueryRowContext(ctx, `SELECT attributes, min_cart_qty, max_cart_qty FROM product_variants WHERE id = $1`, variantID).Scan(&attrs, &mn, &mx); err == nil {
+	if err := productDB(ctx, r.db).QueryRowContext(ctx, `SELECT attributes, min_cart_qty, max_cart_qty FROM product_variants WHERE id = $1`, variantID).Scan(&attrs, &mn, &mx); err == nil {
 		out.Attributes = map[string]string{}
 		if len(attrs) > 0 {
 			_ = json.Unmarshal(attrs, &out.Attributes)
@@ -4358,11 +4363,11 @@ func (r *SupplierRepository) UpdateVariantPricing(ctx context.Context, supplierI
 	} else if !clear {
 		return out, fmt.Errorf("supplier base cost must be positive")
 	}
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginProductWrite(ctx, r.db)
 	if err != nil {
 		return out, err
 	}
-	defer tx.Rollback()
+	defer rollbackProductWrite(ctx, tx)
 	var attrs []byte
 	var minQ, maxQ, cost sql.NullInt64
 	err = tx.QueryRowContext(ctx, `UPDATE product_variants SET supplier_base_cost = $1 WHERE id = $2 AND product_id = $3 RETURNING id, variant_name, spnc, stock, attributes, is_default, min_cart_qty, max_cart_qty, supplier_base_cost`, costArg, variantID, productID).Scan(&out.ID, &out.VariantName, &out.SPNC, &out.Stock, &attrs, &out.IsDefault, &minQ, &maxQ, &cost)
@@ -4396,7 +4401,7 @@ func (r *SupplierRepository) UpdateVariantPricing(ctx context.Context, supplierI
 	if err := insertSupplierAuditTx(ctx, tx, supplierID, "supplier_variant_pricing_update", details); err != nil {
 		return out, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitProductWrite(ctx, tx); err != nil {
 		return out, err
 	}
 	return r.GetSupplierVariant(ctx, supplierID, productID, variantID)
@@ -4473,7 +4478,7 @@ func (r *SupplierRepository) UpdateProductSupplyOption(ctx context.Context, supp
 	if !allowed[supplyOption] {
 		return fmt.Errorf("invalid supply_option: %s", supplyOption)
 	}
-	result, err := r.db.ExecContext(ctx, `UPDATE products SET supply_option = $1, updated_at = NOW() WHERE id = $2 AND supplier_id = $3`, supplyOption, productID, supplierID)
+	result, err := productDB(ctx, r.db).ExecContext(ctx, `UPDATE products SET supply_option = $1, updated_at = NOW() WHERE id = $2 AND supplier_id = $3`, supplyOption, productID, supplierID)
 	if err != nil {
 		return err
 	}
@@ -5250,7 +5255,7 @@ func (r *SupplierRepository) UpdateProductOrigin(ctx context.Context, supplierID
 	if warehouseID != "" {
 		originID = warehouseID
 	}
-	res, err := r.db.ExecContext(ctx, `
+	res, err := productDB(ctx, r.db).ExecContext(ctx, `
 		UPDATE products SET origin_supplier_warehouse_id = $1
 		WHERE id = $2 AND supplier_id = $3 AND ($1::text IS NULL OR EXISTS (SELECT 1 FROM supplier_warehouses sw WHERE sw.id=$1 AND sw.supplier_id=$3 AND sw.is_active))`,
 		originID, productID, supplierID)
@@ -5276,7 +5281,7 @@ func (r *SupplierRepository) UpdateProductOrigin(ctx context.Context, supplierID
 // and zero rows are touched. One UPDATE; idempotent — a re-run assigns 0.
 func (r *SupplierRepository) BulkAssignProductOrigin(ctx context.Context, supplierID, warehouseID string, productIDs []string) (int64, error) {
 	var ok bool
-	if err := r.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM supplier_warehouses sw WHERE sw.id = $1 AND sw.supplier_id = $2 AND sw.is_active)`, warehouseID, supplierID).Scan(&ok); err != nil {
+	if err := productDB(ctx, r.db).QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM supplier_warehouses sw WHERE sw.id = $1 AND sw.supplier_id = $2 AND sw.is_active)`, warehouseID, supplierID).Scan(&ok); err != nil {
 		return 0, err
 	}
 	if !ok {
@@ -5285,14 +5290,14 @@ func (r *SupplierRepository) BulkAssignProductOrigin(ctx context.Context, suppli
 	var res sql.Result
 	var err error
 	if productIDs != nil {
-		res, err = r.db.ExecContext(ctx, `
+		res, err = productDB(ctx, r.db).ExecContext(ctx, `
 			UPDATE products SET origin_supplier_warehouse_id = $1
 			WHERE supplier_id = $2 AND origin_supplier_warehouse_id IS NULL
 			  AND fulfillment_method = 'supplier_direct'
 			  AND id = ANY($3)`,
 			warehouseID, supplierID, pq.Array(productIDs))
 	} else {
-		res, err = r.db.ExecContext(ctx, `
+		res, err = productDB(ctx, r.db).ExecContext(ctx, `
 			UPDATE products SET origin_supplier_warehouse_id = $1
 			WHERE supplier_id = $2 AND origin_supplier_warehouse_id IS NULL
 			  AND fulfillment_method = 'supplier_direct'`,
@@ -7264,7 +7269,7 @@ func (r *SupplierRepository) GetSupplierDetailCounts(ctx context.Context, suppli
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT status, COUNT(*)
 		FROM pending_approvals
-		WHERE entity_type IN ('proposed_product', 'product_gallery_update', 'product_variant_create')
+		WHERE entity_type IN ('proposed_product', 'product_amendment', 'product_gallery_update', 'product_variant_create')
 		  AND requested_by = $1
 		GROUP BY status
 	`, supplierID)

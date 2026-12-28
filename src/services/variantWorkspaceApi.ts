@@ -1,3 +1,4 @@
+import { isAmendment, pendingAmendmentMessage } from './supplierApi';
 import { API_ERROR_MESSAGE_FA, ApiError, apiRequest } from './apiClient';
 import { VariantEditConflict, type VariantEditPreview, type VariantField } from '../utils/variantWorkspace';
 
@@ -127,6 +128,7 @@ export async function saveSupplierVariantWork(
         method: 'PUT', auth: true, signal, headers: { 'Idempotency-Key': attempt },
         body: JSON.stringify({ variantId: source.id, expected_stock: row.current?.stock, new_stock: row.edit.stock, reason: row.edit.reason }),
       });
+      if (isAmendment(result)) return { state: 'pending' as const, message: pendingAmendmentMessage };
       if (result?.product_id !== source.productId || result.variant_id !== source.id || result.stock !== row.edit.stock ||
         !Array.isArray(result.retired_printed_codes) || result.retired_printed_codes.some(code => typeof code !== 'string')) {
         throw new Error('رسید ثبت موجودی کامل نیست. همین تغییر را دوباره بررسی کنید.');
@@ -142,6 +144,7 @@ export async function saveSupplierVariantWork(
       const result = await apiRequest<{ id?: string }>(variant + '/physical', {
         method: 'PUT', auth: true, signal, body: JSON.stringify(body),
       });
+      if (isAmendment(result)) return { state: 'pending' as const, message: pendingAmendmentMessage };
       if (result?.id !== source.id) throw new Error('رسید تغییر وزن یا ابعاد کامل نیست.');
       return { message: field === 'weight' ? 'وزن ثبت شد.' : 'ابعاد ثبت شد.' };
     }
@@ -154,6 +157,7 @@ export async function saveSupplierVariantWork(
         expected: { cost: row.current?.cost ?? null, productCost: row.current?.productCost },
       }),
     });
+    if (isAmendment(result)) return { state: 'pending' as const, message: pendingAmendmentMessage };
     if (result?.status === 'pending_review' && typeof result.requestId === 'string' && result.requestId) {
       return { state: 'pending' as const, message: 'افزایش قیمت برای بررسی ثبت شد.' };
     }

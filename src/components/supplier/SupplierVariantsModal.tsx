@@ -1,10 +1,12 @@
+import { ProposalSearch, ProposalSelect } from './ProposalSelect';
+import { SHIPPING_CLASS_OPTIONS, TAX_CLASS_OPTIONS } from './SupplierProductDefinitionEditor';
 import { MerchantDateTime } from '../common/MerchantDateTime';
 import { FallbackImage } from '../common/FallbackImage';
 import { SupplierUnitPrint } from './SupplierUnitPrint';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
-import { supplierApi, SupplierPriceIncreaseDto } from '../../services/supplierApi';
+import { isAmendment, pendingAmendmentMessage, supplierApi, SupplierPriceIncreaseDto } from '../../services/supplierApi';
 import { GroupedInput, MerchantImage, fa, faText, inputAmount, PanelAction, PanelIssue, PanelLoading } from '../common/MerchantUI';
 import { HelpExplainer } from '../common/HelpExplainer';
 import { SupplierDialog } from './SupplierDialog';
@@ -70,6 +72,7 @@ interface VariantRow {
   spnc: string;
   stock: number;
   attributes?: Record<string, string>;
+  is_active?: boolean;
   is_default?: boolean;
   min_cart_qty?: number | null;
   max_cart_qty?: number | null;
@@ -87,6 +90,52 @@ interface VariantRow {
   sale_to?: string | null;
   shipping_class?: string | null;
   tax_class?: string | null;
+}
+
+function ModelEditor({ productId, model }: { productId: string; model: VariantRow }) {
+  const [name, setName] = useState(model.variant_name);
+  const [active, setActive] = useState(model.is_active !== false);
+  const [isDefault, setDefault] = useState(!!model.is_default);
+  const [shippingClass, setShipping] = useState(model.shipping_class ?? '');
+  const [taxClass, setTax] = useState(model.tax_class ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  const save = async () => {
+    if (busy) return;
+    setBusy(true); setError('');
+    try {
+      const receipt = await supplierApi.requestModelEdit(productId, model.id, { name, active, isDefault, shippingClass, taxClass });
+      if (!isAmendment(receipt)) throw new Error('رسید درخواست دریافت نشد.');
+      setPending(true);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'درخواست ارسال نشد.'); }
+    finally { setBusy(false); }
+  };
+  return <details className="supply-detail">
+    <summary>ویرایش مشخصات مدل</summary>
+    {pending ? <p role="status">{pendingAmendmentMessage}</p> : <ProposalSearch.Provider value>
+      <fieldset className="supply-form" disabled={busy}>
+        <label className="supply-field">نام مدل<input className="supply-input" value={name} onChange={e => setName(e.target.value)} /></label>
+        <label className="merchant-line"><input type="checkbox" checked={active} disabled={isDefault}
+          title={isDefault ? 'ابتدا مدل پیش‌فرض دیگری انتخاب کنید.' : undefined} onChange={e => setActive(e.target.checked)} />فعال</label>
+        <label className="merchant-line"><input type="checkbox" checked={isDefault} disabled={!!model.is_default || !active}
+          title={model.is_default ? 'این مدل پیش‌فرض است.' : !active ? 'ابتدا مدل را فعال کنید.' : undefined}
+          onChange={e => setDefault(e.target.checked)} />مدل پیش‌فرض</label>
+        <label className="supply-field">کلاس حمل‌ونقل
+          <ProposalSelect aria-label="کلاس حمل‌ونقل" value={shippingClass} onPick={setShipping}>
+            {SHIPPING_CLASS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </ProposalSelect>
+        </label>
+        <label className="supply-field">کلاس مالیاتی
+          <ProposalSelect aria-label="کلاس مالیاتی" value={taxClass} onPick={setTax}>
+            {TAX_CLASS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </ProposalSelect>
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <PanelAction secondary pending={busy} reason={!name.trim() ? 'نام مدل لازم است.' : undefined} onClick={save}>ارسال برای تأیید سوپرادمین</PanelAction>
+      </fieldset>
+    </ProposalSearch.Provider>}
+  </details>;
 }
 
 interface VariantUnitCounts {
@@ -183,6 +232,7 @@ const VariantCartLimits: React.FC<{
     setSaving(true);
     try {
       const updated: any = await supplierApi.updateVariantCartLimits(productId, variant.id, min, max);
+      if (isAmendment(updated)) { success(pendingAmendmentMessage); return; }
       success('محدودیت خرید این تنوع ذخیره شد.');
       onSaved({ ...variant, min_cart_qty: updated.min_cart_qty, max_cart_qty: updated.max_cart_qty });
     } catch (e: any) {
@@ -246,6 +296,7 @@ const VariantCostEditor: React.FC<{
     setSaving(true);
     try {
       const res = await supplierApi.updateVariantPricing(productId, variant.id, { supplierBaseCost: n });
+      if (isAmendment(res)) { success(pendingAmendmentMessage); return; }
       if (res && res.status === 'pending_review') {
         // Governed increase queued for management review (HTTP 202):
         // the stored cost has NOT changed, so warn with the server's
@@ -268,6 +319,7 @@ const VariantCostEditor: React.FC<{
     setClearing(true);
     try {
       const updated = await supplierApi.updateVariantPricing(productId, variant.id, { clear: true });
+      if (isAmendment(updated)) { success(pendingAmendmentMessage); return; }
       success('قیمت اختصاصی حذف شد؛ این تنوع از قیمت عمده کالا ارث می‌برد.');
       onSaved({ ...variant, supplier_base_cost: updated.supplier_base_cost ?? null });
     } catch (e: any) {
@@ -402,7 +454,8 @@ const VariantPublishedDetails: React.FC<{
     }
     setPhysicalSaving(true);
     try {
-      await supplierApi.updateVariantPhysical(productId, variant.id, { weightGrams: w, lengthMm: mms[0], widthMm: mms[1], heightMm: mms[2] });
+      const receipt = await supplierApi.updateVariantPhysical(productId, variant.id, { weightGrams: w, lengthMm: mms[0], widthMm: mms[1], heightMm: mms[2] });
+      if (isAmendment(receipt)) { success(pendingAmendmentMessage); return; }
       success('وزن و ابعاد این تنوع ذخیره شد.');
       onSaved({ ...variant, weight_grams: w, length_mm: mms[0], width_mm: mms[1], height_mm: mms[2] });
     } catch (e: any) {
@@ -422,11 +475,12 @@ const VariantPublishedDetails: React.FC<{
     if (Number.isFinite(from) && Number.isFinite(to) && !(from < to)) { error('تاریخ پایان حراج باید بعد از تاریخ شروع باشد.'); return; }
     setSaleSaving(true);
     try {
-      await supplierApi.updateVariantSale(productId, variant.id, {
+      const receipt = await supplierApi.updateVariantSale(productId, variant.id, {
         salePrice: s,
         saleFrom: saleFrom ? new Date(saleFrom).toISOString() : null,
         saleTo: saleTo ? new Date(saleTo).toISOString() : null,
       });
+      if (isAmendment(receipt)) { success(pendingAmendmentMessage); return; }
       success(s === null ? 'حراج این تنوع حذف شد.' : 'حراج این تنوع ذخیره شد.');
       onSaved({ ...variant, sale_price: s, sale_from: saleFrom ? new Date(saleFrom).toISOString() : null, sale_to: saleTo ? new Date(saleTo).toISOString() : null });
     } catch (e: any) {
@@ -444,7 +498,8 @@ const VariantPublishedDetails: React.FC<{
     if ((images?.length ?? 0) + files.length > 4) { error('حداکثر ۴ تصویر برای هر تنوع مجاز است.'); return; }
     setUploading(true);
     try {
-      await supplierApi.uploadVariantImages(productId, variant.id, files);
+      const receipt = await supplierApi.uploadVariantImages(productId, variant.id, files);
+      if (isAmendment(receipt)) { success(pendingAmendmentMessage); return; }
       success(`${fa(files.length)} تصویر تنوع بارگذاری شد.`);
       setImages(null);
       await loadImages(true);
@@ -458,7 +513,8 @@ const VariantPublishedDetails: React.FC<{
   async function removeImage(id: string) {
     setDeleting(id);
     try {
-      await supplierApi.deleteVariantImage(productId, variant.id, id);
+      const receipt = await supplierApi.deleteVariantImage(productId, variant.id, id);
+      if (isAmendment(receipt)) { success(pendingAmendmentMessage); return; }
       setImages(prev => (prev ?? []).filter(r => r.id !== id));
     } catch (e: any) {
       error(e?.message || 'حذف تصویر انجام نشد.');
@@ -689,6 +745,7 @@ export const SupplierVariantsModal: React.FC<{
         }
         return { variant_name: r.name.trim(), attributes: attrs };
       }));
+      if (isAmendment(res)) { success(pendingAmendmentMessage); return; }
       success(`${fa(res.count || rows.length)} تنوع ثبت شد؛ کد SPNC همه با هم صادر شد.`);
       setBulkRows([emptyBulkRow(), emptyBulkRow()]);
       setFormOpen(false);
@@ -784,6 +841,7 @@ export const SupplierVariantsModal: React.FC<{
                       <button type="button" onClick={() => setPrintSelection(v)}>مشاهده واحدها</button>
                       {unitCounts.errors[v.id] !== undefined && <button type="button" onClick={() => void load()}>تلاش دوباره</button>}
                     </div>
+                    <ModelEditor productId={productId} model={v} />
                     <VariantCostEditor productId={productId} variant={v} productBaseCost={productBaseCost} pendingReview={pendingVariantIds.has(v.id)}
                       onReviewQueued={reloadPriceIncreases} onSaved={updateVariant} />
                     <VariantCartLimits productId={productId} variant={v} onSaved={updateVariant} />

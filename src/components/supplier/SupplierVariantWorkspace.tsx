@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { Warehouse } from 'lucide-react';
 import type { SupplierSession } from '../../types';
-import { supplierApi } from '../../services/supplierApi';
+import { isAmendment, pendingAmendmentMessage, supplierApi } from '../../services/supplierApi';
 import { loadSupplierVariantWorkspace, saveSupplierVariantWork } from '../../services/variantWorkspaceApi';
 import { supplierVariantBatchRecovery } from '../../services/supplierVariantBatch';
 import { VariantWorkspace, type WorkspaceRow } from '../VariantWorkspace';
@@ -18,6 +18,7 @@ function OriginWarehouseDialog({ row, onClose, onSaved }: {
 }) {
   const id = useId();
   const warehouses = useSupplierResource(supplierApi.getOriginWarehouseOptions);
+  const [pending, setPending] = useState(false);
   const [choice, setChoice] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -29,7 +30,7 @@ function OriginWarehouseDialog({ row, onClose, onSaved }: {
     setSaving(true);
     setError('');
     try {
-      await supplierApi.updateProductOrigin(row.productId, selected);
+      if (isAmendment(await supplierApi.updateProductOrigin(row.productId, selected))) { setPending(true); return; }
       onSaved();
       onClose();
     } catch (cause) {
@@ -38,6 +39,10 @@ function OriginWarehouseDialog({ row, onClose, onSaved }: {
       setSaving(false);
     }
   };
+  if (pending) return <SupplierDialog titleId={id} onDismiss={onClose}>
+    <p id={id} role="status">{pendingAmendmentMessage}</p>
+    <button type="button" onClick={onClose}>بستن</button>
+  </SupplierDialog>;
   return <SupplierDialog titleId={id} onDismiss={saving ? undefined : onClose}>
     <SupplyDialogTitle id={id} title="انبار مبدأ کالا" detail={row.title} onClose={onClose} busy={saving} />
     <SupplierResourceState loading={warehouses.loading} error={warehouses.error} retry={warehouses.reload} />

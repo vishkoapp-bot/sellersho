@@ -207,6 +207,7 @@ export type ApprovalEntityType =
   | 'store_name' 
   | 'store_slug' 
   | 'custom_domain' 
+  | 'product_amendment'
   | 'proposed_product' 
   | 'payout';
 

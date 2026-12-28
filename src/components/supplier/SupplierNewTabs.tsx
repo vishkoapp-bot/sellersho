@@ -1,5 +1,5 @@
 import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading } from './SupplierPanel';
-import { PanelAction, PanelEmpty, PanelIssue, PanelLoading, fa, faText, inputDigits } from '../common/MerchantUI';
+import { GroupedInput, PanelAction, PanelEmpty, PanelIssue, PanelLoading, fa, faText, inputDigits } from '../common/MerchantUI';
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { supplierApi, type TapinProbeService } from '../../services/supplierApi';
@@ -310,7 +310,7 @@ export const SupplierCustomerReturnsTab: React.FC = () => {
                 {canRequest && openFormId === item.returnItemId ? (
                   <form onSubmit={event => submitBack(event, item, maxForForm)} className="supply-form">
                     <label className="supply-field">تعداد (حداکثر {fa(maxForForm)})
-                      <input autoFocus required disabled={submitting} title={busyReason} inputMode="numeric" dir="ltr" value={formQty} onChange={event => setFormQty(inputDigits(event.target.value))} />
+                      <GroupedInput autoFocus required disabled={submitting} title={busyReason} value={formQty} onValueChange={setFormQty} />
                     </label>
                     <label className="supply-field">دلیل بازپس‌گیری
                       <input required disabled={submitting} title={busyReason} value={formReason} onChange={event => setFormReason(event.target.value)} placeholder="مثلاً بررسی کیفیت کالا" />

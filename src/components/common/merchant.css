@@ -149,7 +149,36 @@
     min-block-size: var(--m-target);
     min-inline-size: var(--m-target);
   }
+  /* The selected fill can already match the hover colour, including open summaries. */
+  & :is(button, a[href], summary):hover:not(:disabled, :focus-visible) {
+    outline: var(--m-line-size) solid currentColor;
+    outline-offset: calc(-1 * var(--m-line-size));
+  }
+  & input:is([type=checkbox], [type=radio], [type=range], [type=color]):hover:not(:disabled, :focus-visible) {
+    outline: var(--m-line-size) solid var(--m-muted);
+    outline-offset: var(--m-ring);
+  }
   & :is(button, a, summary):active:not(:disabled) { opacity: .76; }
+  & :is(input, select, textarea):active:enabled:not([type=file]) {
+    background-color: var(--m-sage);
+    border-color: var(--m-ink);
+  }
+  & input:is([type=checkbox], [type=radio], [type=range], [type=color]):active:enabled {
+    outline: var(--m-ring) solid var(--m-forest);
+    outline-offset: var(--m-ring);
+  }
+  /* A transparent file input gets its visible states on the label. */
+  & label:has(> input[type=file]:is(.sr-only, .opacity-0)) {
+    inline-size: min(100%, calc(4 * var(--m-target)));
+    justify-content: center;
+    &:has(> input:enabled):hover, &:has(> input:enabled:hover) { background-color: var(--m-sage); }
+    &:has(> input:active:enabled), &:active:has(> input:enabled) { opacity: .76; }
+    &:has(> input:focus-visible) {
+      outline: var(--m-ring) solid var(--m-forest);
+      outline-offset: var(--m-ring);
+      box-shadow: none;
+    }
+  }
   & :is(input, select, textarea):hover:not(:disabled) { border-color: var(--m-muted); }
   & button[aria-label^="توضیح:"] {
     display: inline-grid;
@@ -570,6 +599,13 @@ body:has([data-merchant] .merchant-savebar) [data-toast-stack] {
   gap: var(--m-xs);
   & h4 { font-size: var(--m-h2); }
   & p { color: var(--m-muted); max-inline-size: var(--m-prose); }
+}
+.merchant-photo-missing {
+  display: grid;
+  place-items: center;
+  background: var(--m-sage);
+  color: var(--m-muted);
+  border-radius: var(--m-control);
 }
 .merchant-icon {
   display: inline-grid;

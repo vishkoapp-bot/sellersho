@@ -544,7 +544,7 @@
   [data-merchant] .spncx-print-sheet--preview .spncx-label p { display: block; overflow: visible; }
   body:has([data-merchant]) dialog[open] .variant-print-label h3 { font-size: var(--m-small); line-height: 1.6; display: block; }
 }
-.supply-model img.supply-photo, .supply-proposal img.supply-photo {
+.supply-model :is(img, .merchant-photo-missing).supply-photo, .supply-proposal :is(img, .merchant-photo-missing).supply-photo {
   inline-size: min(100%, 5rem);
   object-fit: contain;
 }
@@ -619,7 +619,7 @@
 
 
 .supply-definition {
-  & img.supply-photo { inline-size: min(100%, 5rem); object-fit: contain; }
+  & :is(img, .merchant-photo-missing).supply-photo { inline-size: min(100%, 5rem); object-fit: contain; }
   & fieldset[disabled] { color: var(--m-muted); }
   & .supply-detail > summary { font-size: var(--m-body); }
   & .supply-form > .supply-rule { margin-block-start: var(--m-xs); }
@@ -628,6 +628,7 @@
 
 [data-merchant] .supply-proposal {
   & [aria-invalid=true] { border-color: var(--m-muted); }
+  & [aria-invalid=true]:enabled:hover { border-color: var(--m-ink); }
   & [role=alert]:not([data-prominent]) { color: var(--m-ink); font-weight: 500; }
 }
 .supply-code-alert {

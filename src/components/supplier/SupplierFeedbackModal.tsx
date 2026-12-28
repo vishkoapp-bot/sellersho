@@ -147,7 +147,7 @@ export const SupplierFeedbackModal: React.FC<{
       case 'specs':
         return <textarea aria-label={label} rows={4} className={base} value={value} onChange={(e) => set(e.target.value)} dir="auto" placeholder="هر ویژگی در یک خط، نام و مقدار را با «:» جدا کنید." />;
       case 'images':
-        return <SupplierReviewImageEditor value={value} disabled={submitting} onChange={images => set(images.join('\n'))} />;
+        return <SupplierReviewImageEditor merchant value={value} disabled={submitting} onChange={images => set(images.join('\n'))} />;
       case 'variants':
         return <textarea aria-label={label} rows={4} className={base} value={value} onChange={(e) => set(e.target.value)} dir="rtl" placeholder="هر تنوع در یک خط — قالب: نام تنوع | موجودی | قیمت عمده (تومان، اختیاری) | رنگ: مقدار، سایز: مقدار" />;
       case 'category':
@@ -262,7 +262,7 @@ export const SupplierFeedbackModal: React.FC<{
         {FIELDS.filter(field => fieldByKey[field.key]?.decision === 'rejected').map(field => (
           <section key={field.key} className="supply-form supply-rule">
             <h4>{field.label}</h4>
-            {field.key === 'images' ? <SupplierReviewImages value={proposalValue(proposal, field.key)} />
+            {field.key === 'images' ? <SupplierReviewImages merchant value={proposalValue(proposal, field.key)} />
               : <p className="merchant-meta">مقدار فعلی · {proposalValue(proposal, field.key, true) || 'ثبت نشده'}</p>}
             {fieldByKey[field.key]?.reason && <p>نظر مدیر · {fieldByKey[field.key].reason}</p>}
             {status === 'rejected' && <div className="supply-form"><strong>مقدار اصلاح‌شده</strong>{editorFor(field.key)}</div>}
@@ -276,7 +276,7 @@ export const SupplierFeedbackModal: React.FC<{
                 <strong>{field.label}</strong>
                 <span className="supply-tag">{fieldByKey[field.key]?.decision === 'approved' ? 'تأیید شد' : 'در انتظار بررسی'}</span>
               </div>
-              {field.key === 'images' ? <SupplierReviewImages value={proposalValue(proposal, field.key)} />
+              {field.key === 'images' ? <SupplierReviewImages merchant value={proposalValue(proposal, field.key)} />
                 : <p className="whitespace-pre-line">{proposalValue(proposal, field.key, true) || 'ثبت نشده'}</p>}
             </div>
           ))}

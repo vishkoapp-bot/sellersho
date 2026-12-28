@@ -324,7 +324,7 @@ export function VariantWorkspace({
             }}>{query || (!attentionOnly && filter !== 'all') ? 'پاک کردن فیلترها' : 'بررسی دوباره'}</button>
           </div>}
           {showImport && (
-            <div id={importId} className="space-y-2 rounded-lg border border-brand-border bg-brand-soft/60 p-3">
+            <div id={importId} className="grid gap-2">
               {role === 'supplier' && <button type="button" className={buttonClass + ' inline-flex items-center gap-2'} onClick={downloadTemplate} disabled={saving}>
                 <Download size={16} aria-hidden /> فایل الگو
               </button>}
@@ -334,9 +334,10 @@ export function VariantWorkspace({
                   (role === 'supplier' ? 'برای تغییر موجودی علت بنویس. برای ارث‌بری قیمت کالا inherit وارد کن.' :
                     'برای نمایش visible، برای پنهان‌کردن hidden و برای سود پیش‌فرض inherit وارد کن.')} />
               </div>
-              <label className="block text-sm font-bold text-slate-800">
-                انتخاب فایل تغییرات
-                <input type="file" accept=".xlsx,.csv,.tsv,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="mt-2 block min-h-11 w-full max-w-sm text-xs"
+              <label className="relative inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-brand-border bg-white px-3 text-sm font-bold text-brand-deep"
+                aria-busy={saving || loading || undefined}>
+                <FileUp aria-hidden size={16} /> انتخاب فایل تغییرات
+                <input type="file" aria-label="انتخاب فایل تغییرات" accept=".xlsx,.csv,.tsv,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="absolute inset-0 size-full cursor-pointer opacity-0"
                   disabled={saving || loading || !!loadError} onChange={event => {
                     const file = event.currentTarget.files?.[0];
                     event.currentTarget.value = '';

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Plus, Search } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { apiRequest } from '../../services/apiClient';
-import { PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle } from '../common/MerchantUI';
+import { MerchantImage, PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle } from '../common/MerchantUI';
 
 interface InsightTerm {
   term: string;
@@ -111,7 +111,7 @@ export function SellerSearchInsightTab({ onShare }: { onShare?: () => void }) {
                       {term.catalogMatches.map(match => {
                         const inStore = showcaseIds.includes(match.productId);
                         return <li key={match.productId} className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2">
-                          {match.imageUrl ? <img src={match.imageUrl} alt="" width={40} height={40} loading="lazy" className="size-10 shrink-0 rounded-lg bg-white object-contain" />
+                          {match.imageUrl ? <MerchantImage src={match.imageUrl} alt="" width={40} height={40} loading="lazy" className="size-10 shrink-0 rounded-lg bg-white object-contain" />
                             : <Search aria-hidden="true" className="size-5 shrink-0 text-slate-500" />}
                           <span className="min-w-0 flex-1 break-words text-sm font-bold text-slate-800">{match.title}</span>
                           {inStore ? <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800"><Check aria-hidden="true" className="size-4" /> در فروشگاه</span>

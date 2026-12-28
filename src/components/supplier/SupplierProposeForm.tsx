@@ -7,7 +7,7 @@ import { suggestCategories, decideAutoApply, tokenize } from '../../services/cat
 import type { SuggestedCategory, SuggestResult } from '../../services/categorySuggest';
 import { ApiError } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
-import { fa, faText, inputDigits, PanelAction, PanelIssue, PanelLoading } from '../common/MerchantUI';
+import { MerchantImage, fa, faText, inputDigits, PanelAction, PanelIssue, PanelLoading } from '../common/MerchantUI';
 import { HelpExplainer } from '../common/HelpExplainer';
 import { SupplierCategoryPicker, CategorySelection } from './SupplierCategoryPicker';
 import { SupplierProductDefinitionEditor } from './SupplierProductDefinitionEditor';
@@ -1190,7 +1190,7 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
             </div>
             {images.length > 0 ? <div className="supply-rows">
               {images.map((src, i) => <article key={src || i} className="supply-between group">
-                {src && <img src={src} alt={`تصویر ${fa(i + 1)}`} className="supply-photo size-20 object-contain" />}
+                {src && <MerchantImage src={src} alt={`تصویر ${fa(i + 1)}`} className="supply-photo size-20 object-contain" />}
                 {i === 0 ? <span className="supply-tag">شاخص</span> : (
                   <button type="button" className="min-h-11" onClick={() => setImages(current => {
                     const selected = current[i];
@@ -1228,7 +1228,7 @@ function ProposalWizard({ warranties, sessionToken, onOpenWarehouses, onSubmitte
             {reviewRow('اصل بودن', isOriginal ? 'اصل و اورجینال' : 'غیر اصل', 4)}
             {reviewRow('تصاویر', images.length > 0 ? (
               <span className="merchant-line">
-                <img src={images[0]} alt="تصویر شاخص" className="supply-photo size-20 object-contain" />
+                <MerchantImage src={images[0]} alt="تصویر شاخص" className="supply-photo size-20 object-contain" />
                 <span>{fa(images.length)} تصویر</span>
               </span>
             ) : '—', 4)}

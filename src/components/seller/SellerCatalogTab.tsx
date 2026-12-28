@@ -1,3 +1,4 @@
+import { FallbackImage } from '../common/FallbackImage';
 import { markedUpPrice } from '../../utils/money';
 import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -17,7 +18,7 @@ import { useSellerProfile } from '../../context/SellerProfileContext';
 import { ApiError, isMockMode } from '../../services/apiClient';
 import { catalogApi, type ProductDto } from '../../services/catalogApi';
 import { mapBackendProduct, useProducts } from '../../context/ProductContext';
-import { PanelTitle, PanelAction, PanelLoading, PanelIssue } from '../common/MerchantUI';
+import { MerchantImage, PanelTitle, PanelAction, PanelLoading, PanelIssue } from '../common/MerchantUI';
 import { SupplierEmptyState } from '../supplier/SupplierResourceState';
 import { Check, Plus, Search, SlidersHorizontal, Package, X } from 'lucide-react';
 
@@ -873,7 +874,7 @@ export const SellerCatalogTab: React.FC<{
         data-removed={isRemoved || undefined}
       >
         <div className="flex min-w-0 grow basis-full items-start gap-3 sm:basis-64">
-          <img
+          <MerchantImage
             src={product.image}
             alt=""
             loading="lazy"
@@ -1080,8 +1081,8 @@ export const SellerCatalogTab: React.FC<{
                   <div key={product.id} data-campaign-choice={highlighted?.id === product.id ? product.id : undefined} className="flex items-center justify-between gap-2 border-b border-[var(--ui-line)] py-3 text-sm">
                     <span className="relative grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-50 text-slate-400">
                       <Package aria-hidden="true" size={20}/>
-                      {product.imageUrl && <img alt="" src={product.imageUrl} loading="lazy" decoding="async" width="48" height="48"
-                        onError={event => { event.currentTarget.hidden = true; }}
+                      {product.imageUrl && <FallbackImage alt="" srcs={[product.imageUrl]} loading="lazy" decoding="async" width="48" height="48"
+                        fallback={null}
                         className="product-media-surface absolute inset-0 size-full object-contain"/>}
                     </span>
                     <div className="min-w-0 flex-1">

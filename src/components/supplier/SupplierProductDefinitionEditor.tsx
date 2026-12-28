@@ -5,7 +5,7 @@ import type { CatalogProductAttribute, ProductAttribute, ProductSchema } from '.
 import { MAX_PRODUCT_COMBINATIONS, MAX_MATRIX_ROWS } from '../../types/productSchema';
 import { buildProductMatrix, DraftProductSKU, newUuid, selectionKey } from '../../services/productModel';
 import { Trash2 } from 'lucide-react';
-import { fa, faText, inputDigits, PanelAction, PanelIssue, PanelLoading } from '../common/MerchantUI';
+import { MerchantImage, fa, faText, inputDigits, PanelAction, PanelIssue, PanelLoading } from '../common/MerchantUI';
 import { HelpExplainer } from '../common/HelpExplainer';
 
 const lockedField = 'فقط موارد ردشده در بازبینی قابل ویرایش‌اند.';
@@ -179,13 +179,13 @@ export function VariantDetailsEditor({ row, onChange, sessionToken, canEdit, onE
         </div>
         {!row.imageUrl && !row.images.length && <p className="merchant-meta">تصویر جداگانه‌ای انتخاب نشده است.</p>}
         {row.imageUrl && <div className="supply-between">
-          <img className="supply-photo" src={row.imageUrl} alt="تصویر اصلی تنوع" />
+          <MerchantImage className="supply-photo" src={row.imageUrl} alt="تصویر اصلی تنوع" />
           <span className="supply-tag">شاخص</span>
           <button type="button" disabled={!!imageTitle} title={imageTitle} onClick={() => onChange({ imageUrl: row.images[0] ?? '', images: row.images.slice(1) })}
             aria-label="حذف تصویر اصلی تنوع"><Trash2 aria-hidden size={20} /></button>
         </div>}
         {row.images.map((src, i) => <div key={i} className="supply-between">
-          <img className="supply-photo" src={src} alt={`تصویر گالری ${fa(i + 1)} تنوع`} />
+          <MerchantImage className="supply-photo" src={src} alt={`تصویر گالری ${fa(i + 1)} تنوع`} />
           <button type="button" disabled={!!imageTitle} title={imageTitle} onClick={() => onChange({
             imageUrl: src, images: [row.imageUrl, ...row.images.filter((_, j) => j !== i)].filter(Boolean)
           })}>شاخص شود</button>

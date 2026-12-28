@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
-import { fa, inputDigits, PanelAction } from '../common/MerchantUI';
+import { MerchantImage, fa, inputDigits, PanelAction } from '../common/MerchantUI';
 import { HelpExplainer } from '../common/HelpExplainer';
 import { supplierApi } from '../../services/supplierApi';
 import { normalizePersianText } from '../../utils/routing';
@@ -98,7 +98,7 @@ export function SupplierDemandInsightTab({ onPropose }: { onPropose?: () => void
                     <SearchMetrics searches={item.searches} zeroResultSearches={item.zeroResultSearches} />
                     {!!item.matchedProducts?.length && <ul aria-label="کالاهای مرتبط" className="supply-form">
                       {item.matchedProducts.map(product => <li key={product.productId} className="supply-related-product">
-                        {product.imageUrl && <span className="supply-photo"><img src={product.imageUrl} loading="lazy" alt="" /></span>}
+                        {product.imageUrl && <span className="supply-photo"><MerchantImage src={product.imageUrl} loading="lazy" alt="" /></span>}
                         <bdi>{product.title}</bdi>
                       </li>)}
                     </ul>}

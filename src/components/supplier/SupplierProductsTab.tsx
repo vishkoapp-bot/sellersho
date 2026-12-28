@@ -1,5 +1,5 @@
 import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading } from './SupplierPanel';
-import { fa, inputAmount, inputDigits, PanelAction, PanelIssue } from '../common/MerchantUI';
+import { GroupedInput, MerchantImage, fa, faText, inputDigits, PanelAction, PanelIssue } from '../common/MerchantUI';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
@@ -385,7 +385,7 @@ export const SupplierProductsTab: React.FC<{
               >
                 <div className="supply-product-main">
                   <div className="supply-photo">
-                    {product.imageUrl ? <img src={product.imageUrl} alt="" loading="lazy" /> : <Package size={24} aria-label="بدون تصویر" />}
+                    {product.imageUrl ? <MerchantImage src={product.imageUrl} alt="" loading="lazy" /> : <Package size={24} aria-label="بدون تصویر" />}
                   </div>
                   <div className="supply-product-info">
                     <h3 id={`supplier-product-title-${product.id}`}>{product.title}</h3>
@@ -423,8 +423,7 @@ export const SupplierProductsTab: React.FC<{
               {editingProduct?.id === product.id && (
                 <div className="supply-form supply-rule">
                   <label className="supply-field">قیمت عمده جدید (تومان)
-                    <input autoFocus aria-label="قیمت عمده جدید (تومان)" type="text" inputMode="numeric" dir="ltr"
-                      value={editedCostC} onChange={event => setEditedCostC(inputAmount(event.target.value))} />
+                    <GroupedInput autoFocus aria-label="قیمت عمده جدید (تومان)" value={faText(editedCostC)} onValueChange={setEditedCostC} />
                   </label>
                   <div className="merchant-line">
                     <PanelAction pending={saving} secondary={showingDialog || !!originEditingProduct} onClick={() => handleSaveWholesaleCost(product.id)}>
@@ -449,8 +448,7 @@ export const SupplierProductsTab: React.FC<{
                   )}
                   <div className="supply-pair">
                     <label className="supply-field">موجودی کل قابل فروش
-                      <input autoFocus aria-label="موجودی کل قابل فروش" type="text" inputMode="numeric" dir="ltr"
-                        value={editedStock} onChange={event => setEditedStock(inputAmount(event.target.value))} />
+                      <GroupedInput autoFocus aria-label="موجودی کل قابل فروش" value={editedStock} onValueChange={setEditedStock} />
                     </label>
                     <label className="supply-field">علت اصلاح موجودی
                       <input aria-label="علت اصلاح موجودی" value={stockReason} onChange={event => setStockReason(event.target.value)} maxLength={500} />
@@ -540,14 +538,18 @@ export const SupplierProductsTab: React.FC<{
                 </p>}
               {editingSupplyProduct?.id === product.id ? (
                 <div className="supply-form">
-                  <div className="merchant-line">
-                    {([['3hour_local', '۳ ساعته'], ['1day', '۱ روزه'], ['3day', '۳ روزه']] as const).map(([value, label]) => (
-                      <label key={value} className="merchant-line">
-                        <input type="radio" name={`supply-${product.id}`} value={value} checked={editedSupplyOption === value} onChange={() => setEditedSupplyOption(value)} className="sr-only" />
-                        {label}
-                      </label>
-                    ))}
-                  </div>
+                  <fieldset className="supply-field" disabled={saving}>
+                    <legend className="supply-label">زمان آماده‌سازی سفارش</legend>
+                    <div className="supply-options">
+                      {([['3hour_local', '۳ ساعته'], ['1day', '۱ روزه'], ['3day', '۳ روزه']] as const).map(([value, label]) => (
+                        <label key={value} className="merchant-line">
+                          <input type="radio" name={`supply-${product.id}`} value={value}
+                            checked={editedSupplyOption === value} onChange={() => setEditedSupplyOption(value)} />
+                          {label}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
                   <div className="merchant-line">
                     <PanelAction pending={saving} secondary={showingDialog || !!originEditingProduct || !!editingProduct || !!editingStockProduct}
                       onClick={async () => { if (saving) return; setSaving(true); try { await supplierApi.updateSupplyOption(product.id, editedSupplyOption); success('سرعت آماده‌سازی ذخیره شد.'); setEditingSupplyProduct(null); await productsResource.reload(); } catch (e: any) { error(e.message || 'ذخیره انجام نشد.'); } finally { setSaving(false); } }}>ذخیره</PanelAction>

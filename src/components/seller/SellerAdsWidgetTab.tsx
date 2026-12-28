@@ -10,7 +10,7 @@ import type { Product } from '../../types';
 import { isMockMode } from '../../services/apiClient';
 import { useContentLimits, isContentTextValid } from '../../services/contentPolicy';
 import { ContentCounter } from '../common/ContentCounter';
-import { PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle, inputDigits } from '../common/MerchantUI';
+import { MerchantImage, PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle, inputDigits } from '../common/MerchantUI';
 import { matchesPromotionProduct, useSellerPromotionProducts } from './useSellerPromotionProducts';
 import { Search } from 'lucide-react';
 
@@ -236,7 +236,7 @@ export const SellerAdsWidgetTab: React.FC<{ onOpenCatalog?: () => void }> = ({ o
                 <label className="seller-choose">
                   <input aria-label={`انتخاب ${product.title}`} type="checkbox" checked={isSelected}
                     onChange={event => setSelectedDealsProducts(ids => event.target.checked ? [...ids, product.id] : ids.filter(id => id !== product.id))} />
-                  {product.image && <img loading="lazy" src={product.image} alt="" onError={event => { event.currentTarget.hidden = true; }} />}
+                  {product.image && <MerchantImage loading="lazy" src={product.image} alt="" />}
                   <span><strong>{product.title}</strong><span className="merchant-meta block">{formatPrice(product.price)} تومان</span></span>
                 </label>
                 {isSelected && <label className="merchant-line flex-wrap">

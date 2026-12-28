@@ -1,3 +1,4 @@
+import { FallbackImage } from '../common/FallbackImage';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Monitor, Smartphone } from 'lucide-react';
@@ -176,7 +177,7 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
             <header className="fashion-header" data-storefront-theme={templateId} style={{ '--tpl-accent': accentColor } as React.CSSProperties}>
               <div className="flex min-h-14 items-center justify-between gap-3 px-4">
                 <span className="fashion-wordmark min-w-0">
-                  {logo && <img src={logo} alt="" width={36} height={36} />}
+                  {logo && <FallbackImage srcs={[logo]} fallback={null} alt="" width={36} height={36} />}
                   <span className="truncate text-sm font-bold">{storeDisplayName(store)}</span>
                 </span>
                 {hasCatalogue && <div className="fashion-header-actions shrink-0"><StorefrontSearch /></div>}

@@ -4,6 +4,35 @@ import { batch8Browser, clickText, fillInput } from '../../../scripts/fixtures/c
 
 const visit = batch8Browser({ inlineVazirmatn: true, motion: 'reduce' });
 
+for (const width of [390, 1440]) {
+  test(`a live review result fits the seller header and keeps the current task accessible at ${width}`, () =>
+    visit('/seller?tab=store-setup&seller&multi-store&membership&live-store-result', width, async page => {
+      const notice = '[data-merchant] header aside[role=status]';
+      await page.waitForSelector(notice, { visible: true });
+      const status = await page.$eval(notice, node => {
+        const box = node.getBoundingClientRect();
+        const main = document.querySelector('main')!.getBoundingClientRect();
+        return {
+          fits: document.documentElement.scrollWidth <= innerWidth && box.bottom <= main.top,
+          controls: [...node.querySelectorAll('button')].map(button => {
+            const rect = button.getBoundingClientRect();
+            return rect.height >= 44 && rect.width >= 44 &&
+              button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+          }),
+          reason: node.textContent,
+          shadow: getComputedStyle(node).boxShadow,
+        };
+      });
+      assert.ok(status.fits);
+      assert.deepEqual(status.controls, [true, true]);
+      assert.match(status.reason ?? '', /نشانی تکراری/);
+      assert.equal(status.shadow, 'none');
+      await page.click(notice + ' button[aria-label="بستن اعلان"]');
+      await page.waitForSelector(notice, { hidden: true });
+      assert.ok(await page.$('#seller-store-tagline'));
+    }));
+}
+
 test('seller number inputs accept Persian, Arabic, Latin and grouped paste at phone width', () =>
   visit('/?panel=seller&tab=discount-codes&seller&promotion-codes', 390, async page => {
     const amount = '#discount-code-value';
@@ -26,6 +55,35 @@ test('seller number inputs accept Persian, Arabic, Latin and grouped paste at ph
     assert.equal(await read(count), '1234');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.ok(await page.$eval(amount, el => parseFloat(getComputedStyle(el).fontSize) >= 16));
+  }));
+
+test('a grouped base price keeps the caret on the edited digit without rounding malformed input', () =>
+  visit('/?panel=seller&tab=pricing&seller&drp3132=picker', 390, async page => {
+    const trigger = '#seller-price-calculator';
+    const field = trigger + ' + .merchant-fields input[inputmode=numeric]';
+    await page.waitForSelector(trigger, { visible: true });
+    await page.click(trigger);
+    await page.waitForSelector(field, { visible: true });
+    const read = () => page.$eval(field, el => {
+      const input = el as HTMLInputElement;
+      return [input.value, input.selectionStart];
+    });
+    await page.type(field, '۱2٣۴۵٦۷');
+    assert.deepEqual(await read(), ['۱٬۲۳۴٬۵۶۷', 9]);
+    await page.$eval(field, el => (el as HTMLInputElement).setSelectionRange(4, 4));
+    await page.keyboard.type('۹');
+    assert.deepEqual(await read(), ['۱۲٬۳۹۴٬۵۶۷', 5]);
+    await page.keyboard.press('Backspace');
+    assert.deepEqual(await read(), ['۱٬۲۳۴٬۵۶۷', 4]);
+    await page.$eval(field, el => (el as HTMLInputElement).setSelectionRange(2, 2));
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    assert.deepEqual(await read(), ['۲۳۴٬۵۶۷', 0]);
+    await fillInput(page, field, '۱٬۲۳');
+    assert.equal((await read())[0], '۱٬۲۳');
+    assert.ok(await page.$(trigger + ' ~ [role=status]'));
+    await fillInput(page, field, '۹۰۰۷۱۹۹۲۵۴۷۴۰۹۹۳');
+    assert.equal((await read())[0], '۹۰۰۷۱۹۹۲۵۴۷۴۰۹۹۳');
   }));
 
 test('a seller can browse products immediately and open topic selection only when needed', () =>
@@ -145,4 +203,34 @@ test('an empty product search has one recovery action and keeps an existing sele
     await empty();
     assert.deepEqual(await page.$$eval('main .merchant-primary', buttons => buttons.map(el => el.textContent)), ['افزودن ۱ کالا به فروشگاهم']);
     assert.ok(await page.$(save + ':enabled'));
+  }));
+
+test('the current destination reacts to hover and press without moving or hiding its keyboard focus', () =>
+  visit('/?panel=seller&seller&tab=catalog&flow=add&drp3132=picker&no-niches', 390, async page => {
+    const target = '.merchant-dock a[data-active]';
+    await page.waitForSelector(target, { visible: true });
+    const read = () => page.$eval(target, el => {
+      const css = getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      return {
+        hover: [css.backgroundColor, css.color, css.outline],
+        opacity: Number(css.opacity),
+        bounds: [rect.x, rect.y, rect.width, rect.height],
+        focus: el.matches(':focus-visible') && parseFloat(css.outlineWidth) === 2,
+      };
+    });
+    const initial = await read();
+    await page.hover(target);
+    const hover = await read();
+    assert.notDeepEqual(hover.hover, initial.hover);
+    await page.mouse.down();
+    const pressed = await read();
+    assert.ok(pressed.opacity < hover.opacity);
+    assert.deepEqual(initial.bounds, hover.bounds);
+    assert.deepEqual(initial.bounds, pressed.bounds);
+    await page.mouse.move(1, 1);
+    await page.mouse.up();
+    await page.keyboard.press('Tab');
+    await page.focus(target);
+    assert.ok((await read()).focus);
   }));

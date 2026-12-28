@@ -1,9 +1,10 @@
+import { FallbackImage } from '../common/FallbackImage';
 import { SupplierUnitPrint } from './SupplierUnitPrint';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { supplierApi, SupplierPriceIncreaseDto } from '../../services/supplierApi';
-import { fa, faText, inputAmount, PanelAction, PanelIssue, PanelLoading } from '../common/MerchantUI';
+import { GroupedInput, MerchantImage, fa, faText, inputAmount, PanelAction, PanelIssue, PanelLoading } from '../common/MerchantUI';
 import { HelpExplainer } from '../common/HelpExplainer';
 import { SupplierDialog } from './SupplierDialog';
 import { SupplierEmptyState, SupplierResourceState, SupplyDialogTitle } from './SupplierPanel';
@@ -48,7 +49,7 @@ function VariantPrintLabel({ spn, productTitle, label, brandName, brandLogo }: {
         <VariantQrCode value={qrPayload} />
         <div className="min-w-0 flex-1">
           {(brand.logoUrl || brand.name) && <div className="flex items-center gap-1 text-xs leading-3 text-slate-500">
-            {brand.logoUrl && <img src={brand.logoUrl} alt="" className="size-3 object-contain" />}
+            {brand.logoUrl && <FallbackImage srcs={[brand.logoUrl]} fallback={null} alt="" className="size-3 object-contain" />}
             {brand.name && <span className="truncate">{brand.name}</span>}
           </div>}
           <p className="text-xs font-bold leading-3 text-slate-500">کد محصول: <bdi dir="ltr">{spn}</bdi></p>
@@ -197,10 +198,10 @@ const VariantCartLimits: React.FC<{
     <div className="supply-form">
       <div className="supply-pair">
         <label className="supply-field">حداقل خرید
-          <input value={minQty} onChange={e => setMinQty(inputAmount(e.target.value))} inputMode="numeric" dir="ltr" aria-label="حداقل تعداد خرید" />
+          <GroupedInput value={minQty} onValueChange={setMinQty} aria-label="حداقل تعداد خرید" />
         </label>
         <label className="supply-field">حداکثر خرید
-          <input value={maxQty} onChange={e => setMaxQty(inputAmount(e.target.value))} inputMode="numeric" dir="ltr" placeholder="تا سقف موجودی" aria-label="حداکثر تعداد خرید" />
+          <GroupedInput value={maxQty} onValueChange={setMaxQty} placeholder="تا سقف موجودی" aria-label="حداکثر تعداد خرید" />
         </label>
       </div>
       {minParsed !== null && minParsed > stock && <p role="alert">موجودی فعلی از حداقل خرید کمتر است. خرید این مدل ممکن نیست.</p>}
@@ -281,7 +282,7 @@ const VariantCostEditor: React.FC<{
       <p className="merchant-meta">{effective !== null ?
         <>قیمت فعلی <strong>{fa(effective)} تومان</strong>{ownCost === null && ' (از کالا)'}</> : 'هنوز قیمتی ثبت نشده است.'}</p>
       <label className="supply-field">قیمت این مدل (تومان)
-        <input value={cost} onChange={e => setCost(inputAmount(e.target.value))} inputMode="numeric" dir="ltr"
+        <GroupedInput value={faText(cost)} onValueChange={setCost}
           placeholder={productBaseCost != null ? fa(productBaseCost) : '—'} aria-label="قیمت عمده تنوع" />
       </label>
       <div className="merchant-line">
@@ -470,7 +471,7 @@ const VariantPublishedDetails: React.FC<{
       {images && !imagesLoading && !imagesError && <div className="supply-form">
         {!images.length && <p>تصویر جداگانه‌ای ثبت نشده است. تصویر کالا نمایش داده می‌شود.</p>}
         {images.map((img, i) => <div key={img.id} className="supply-between">
-          <img src={img.url} alt={`تصویر مدل ${fa(i + 1)}`} className="supply-photo" />
+          <MerchantImage src={img.url} alt={`تصویر مدل ${fa(i + 1)}`} className="supply-photo" />
           <span>{i === 0 ? 'تصویر شاخص' : `تصویر ${fa(i + 1)}`}</span>
           <PanelAction secondary onClick={() => void removeImage(img.id)} pending={deleting === img.id}
             disabled={!!deleting || uploading} title={deleting || uploading ? 'در حال تغییر تصویرها…' : undefined}
@@ -495,10 +496,10 @@ const VariantPublishedDetails: React.FC<{
           <HelpExplainer title="مشخصات بسته‌بندی" text="اگر وزن یا هر سه بُعد را خالی بگذارید، از مشخصات کالا استفاده می‌شود. کلاس حمل‌ونقل و مالیات فقط هنگام پیشنهاد مدل قابل تغییرند." />
         </div>
         <div className="supply-pair">
-          <label className="supply-field">وزن (گرم)<input value={weight} onChange={e => setWeight(inputAmount(e.target.value))} inputMode="numeric" dir="ltr" placeholder="از کالا" /></label>
-          <label className="supply-field">طول (سانتی‌متر)<input value={lenCm} onChange={e => setLenCm(inputAmount(e.target.value))} inputMode="numeric" dir="ltr" placeholder="از کالا" /></label>
-          <label className="supply-field">عرض (سانتی‌متر)<input value={widCm} onChange={e => setWidCm(inputAmount(e.target.value))} inputMode="numeric" dir="ltr" placeholder="از کالا" /></label>
-          <label className="supply-field">ارتفاع (سانتی‌متر)<input value={heiCm} onChange={e => setHeiCm(inputAmount(e.target.value))} inputMode="numeric" dir="ltr" placeholder="از کالا" /></label>
+          <label className="supply-field">وزن (گرم)<GroupedInput value={weight} onValueChange={setWeight} placeholder="از کالا" /></label>
+          <label className="supply-field">طول (سانتی‌متر)<GroupedInput value={lenCm} onValueChange={setLenCm} placeholder="از کالا" /></label>
+          <label className="supply-field">عرض (سانتی‌متر)<GroupedInput value={widCm} onValueChange={setWidCm} placeholder="از کالا" /></label>
+          <label className="supply-field">ارتفاع (سانتی‌متر)<GroupedInput value={heiCm} onValueChange={setHeiCm} placeholder="از کالا" /></label>
         </div>
         <p className="merchant-meta">حمل‌ونقل {variant.shipping_class || 'پیش‌فرض'} · مالیات {variant.tax_class || 'پیش‌فرض'}</p>
         <PanelAction secondary onClick={savePhysical} pending={physicalSaving}>ذخیرهٔ وزن و ابعاد</PanelAction>
@@ -508,7 +509,7 @@ const VariantPublishedDetails: React.FC<{
       <summary>حراج</summary>
       <div className="supply-form">
         <label className="supply-field">قیمت نهایی مشتری (تومان)
-          <input value={sale} onChange={e => setSale(inputAmount(e.target.value))} inputMode="numeric" dir="ltr" placeholder="بدون حراج" />
+          <GroupedInput value={faText(sale)} onValueChange={setSale} placeholder="بدون حراج" />
         </label>
         <div className="supply-pair">
           <label className="supply-field">شروع حراج<input value={saleFrom} onChange={e => setSaleFrom(e.target.value)} type="datetime-local" /></label>

@@ -1,5 +1,6 @@
-import { type ButtonHTMLAttributes, type ReactNode, useId } from 'react';
-import { AlertCircle, ArrowLeft, RotateCcw } from 'lucide-react';
+import { type ButtonHTMLAttributes, type ImgHTMLAttributes, type InputHTMLAttributes, type ReactNode, useId } from 'react';
+import { AlertCircle, ArrowLeft, ImageOff, RotateCcw } from 'lucide-react';
+import { FallbackImage } from './FallbackImage';
 import { HelpExplainer } from './HelpExplainer';
 
 const number = new Intl.NumberFormat('fa-IR');
@@ -11,11 +12,61 @@ const digitFormatter = new Intl.NumberFormat('fa-IR', { useGrouping: false });
 export const faText = (text: string) => inputDigits(text).replace(/\d/g, digit => digitFormatter.format(Number(digit)));
 export const inputDecimal = (value: string) => inputDigits(value).replace(/٫/g, '.');
 
+type MerchantImageProps = Pick<ImgHTMLAttributes<HTMLImageElement>, 'className' | 'loading' | 'decoding' | 'width' | 'height'> & {
+  src?: string | null;
+  alt: string;
+};
+
+export function MerchantImage({ src, alt, className, ...props }: MerchantImageProps) {
+  const label = src?.trim() ? (alt || 'تصویر') + ' در دسترس نیست' : 'بدون تصویر';
+  return <FallbackImage {...props} srcs={[src]} alt={alt} className={className} fallback={
+    <span className={`merchant-photo-missing ${className ?? ''}`} role="img" aria-label={label} title={label}>
+      <ImageOff size={20} strokeWidth={1.5} aria-hidden />
+    </span>
+  } />;
+}
+
 // A misplaced separator must not silently change an entered amount.
 export function inputAmount(value: string) {
   const normalized = inputDecimal(value);
   return /^[+-]?\d{1,3}([٬,])\d{3}(?:\1\d{3})*(?:\.\d+)?$/u.test(normalized)
     ? normalized.replace(/[٬,]/gu, '') : normalized;
+}
+
+type GroupedInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type' | 'defaultValue'> & {
+  value: string;
+  onValueChange: (draft: string) => void;
+};
+
+// Keep the unformatted draft in the form. Never round an invalid amount or
+// remove a separator the user supplied in an incomplete or malformed paste.
+export function GroupedInput({ value, onValueChange, ...props }: GroupedInputProps) {
+  const digits = inputDigits(value);
+  const grouped = /^[1-9]\d{3,}$/u.test(digits) && Number.isSafeInteger(Number(digits));
+  const display = grouped ? fa(Number(digits)) : value;
+  return <input {...props} type="text" inputMode="numeric" dir="ltr" value={display}
+    onChange={event => {
+      const field = event.currentTarget;
+      const { data, inputType } = event.nativeEvent as InputEvent;
+      const editingGroup = grouped && !/[٬,]/u.test(data ?? '') &&
+        (inputType?.startsWith('delete') || inputType === 'insertText' || !!data);
+      const source = editingGroup ? field.value.replace(/٬/gu, '') : field.value;
+      const draft = inputAmount(source);
+      const tail = field.value.slice(field.selectionStart ?? field.value.length).replace(/[٬,]/gu, '').length;
+      onValueChange(draft);
+      if (!/^\d+$/u.test(draft)) return;
+      // A new separator shifts the caret. Keep the count of trailing digits
+      // stable even when the user edits the middle of a price on mobile.
+      queueMicrotask(() => {
+        if (document.activeElement !== field || inputAmount(field.value) !== draft) return;
+        let point = field.value.length;
+        for (let n = 0; point > 0 && n < tail;) {
+          if (field.value[--point] !== '٬') n++;
+        }
+        if (inputType === 'deleteContentBackward' && draft === digits && field.value[point - 1] === '٬') point--;
+        field.setSelectionRange(point, point);
+      });
+    }} />;
 }
 
 export function PanelTitle({ title, help, status, action }: {

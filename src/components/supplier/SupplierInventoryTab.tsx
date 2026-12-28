@@ -1,5 +1,5 @@
 import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading, SupplyDialogTitle } from './SupplierPanel';
-import { fa, faText, inputDigits, PanelAction, PanelLoading } from '../common/MerchantUI';
+import { MerchantImage, fa, faText, inputDigits, PanelAction, PanelLoading } from '../common/MerchantUI';
 import { SupplierDialog } from './SupplierDialog';
 import { ContextSupportButton } from '../support/ContextSupportButton';
 
@@ -481,7 +481,7 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
           <article key={item.id} id={`inventory-${item.id}`} aria-labelledby={`inventory-title-${item.id}`} className="supply-stock">
             <div className="supply-stock-header">
               <div className="supply-photo">
-                {item.imageUrl ? <img src={item.imageUrl} alt="" loading="lazy" /> : <span>بدون عکس</span>}
+                {item.imageUrl ? <MerchantImage src={item.imageUrl} alt="" loading="lazy" /> : <span>بدون عکس</span>}
               </div>
               <div>
                 <h3 id={`inventory-title-${item.id}`}>{item.title}</h3>

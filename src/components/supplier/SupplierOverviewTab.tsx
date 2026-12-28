@@ -70,7 +70,7 @@ function Setup({ products, proposals, compact, ...navigation }: OverviewNavigati
         action: 'پیگیری پیشنهاد کالا', done: false }
       : { title: 'اولین کالایت را پیشنهاد بده', tab: 'products', destination: 'propose',
         action: 'پیشنهاد کالا', done: false },
-    { title: waiting ? 'در انتظار تأیید روش ارسال' : 'انتخاب روش ارسال', tab: 'shipping-methods',
+    { title: waiting ? 'در انتظار تأیید روش ارسال' : shippingReady ? 'روش ارسال فعال است' : 'روش ارسال فعال نیست', tab: 'shipping-methods',
       action: waiting ? 'دیدن وضعیت درخواست' : 'انتخاب روش ارسال', done: shippingReady },
   ];
   if (missingOrigin) steps.push({ title: 'انتخاب انبار مبدأ', tab: 'my-warehouses', action: 'مدیریت انبارها', done: false });

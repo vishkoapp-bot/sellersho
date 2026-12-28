@@ -2,7 +2,7 @@ import { buildProductUrl } from '../../utils/routing';
 import { filterStoreProducts } from '../../utils/storeAssortment';
 import React, { useMemo, useState } from 'react';
 import { Copy, Check } from 'lucide-react';
-import { fa, PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle, inputDigits } from '../common/MerchantUI';
+import { MerchantImage, fa, PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle, inputDigits } from '../common/MerchantUI';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { buildAdBannerLink } from '../../utils/attributionTokens';
@@ -110,7 +110,7 @@ export const SellerAdLibrary: React.FC<LibraryProps> = ({ activeBannerCampaignId
                   {mine(product) && <span className="merchant-tag">مناسب موضوعت</span>}
                 </div>
                 <div className="seller-banner-media" style={{ aspectRatio: `${size.width}/${size.height}` }}>
-                  {product.image && <img loading="lazy" src={product.image} alt={product.title} onError={event => { event.currentTarget.hidden = true; }} />}
+                  {product.image && <MerchantImage loading="lazy" src={product.image} alt={product.title} />}
                 </div>
                 <div>
                   <h3>{product.title}</h3>

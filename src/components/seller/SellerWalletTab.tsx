@@ -352,7 +352,11 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
               </div>
 
               <div className="space-y-1">
-                <label htmlFor={amountId} className="block text-sm font-bold text-slate-700">مبلغ برداشت (تومان)</label>
+                <div className="merchant-line">
+                  <label htmlFor={amountId} className="text-sm font-bold">مبلغ برداشت (تومان)</label>
+                  {Number.isSafeInteger(draftAmount) && draftAmount >= 1000 &&
+                    <bdi dir="ltr" className="font-bold tabular-nums" aria-hidden="true">{fa(draftAmount)}</bdi>}
+                </div>
                 <input
                   id={amountId}
                   type="number"

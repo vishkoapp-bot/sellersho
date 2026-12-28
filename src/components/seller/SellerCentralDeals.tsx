@@ -5,7 +5,7 @@ import { useToast } from '../../context/ToastContext';
 import { getCentralDealCandidates, getCentralDeals } from '../../utils/centralDeals';
 import { topicSelectionNeedsCategories } from '../../data/sellerTopics';
 import { useSellerTopics } from './useSellerTopics';
-import { PanelEmpty, PanelIssue, PanelLoading, inputDigits } from '../common/MerchantUI';
+import { MerchantImage, PanelEmpty, PanelIssue, PanelLoading, inputDigits } from '../common/MerchantUI';
 import { HelpExplainer } from '../common/HelpExplainer';
 
 const filterModes = [
@@ -103,7 +103,7 @@ export function SellerCentralDeals() {
             const Card = mode === 'manual' ? 'label' : 'div';
             return <li key={product.id} className="min-w-0">
             <Card className={`block h-full space-y-2 rounded-2xl border p-3 sm:p-3 ${mode === 'manual' ? 'cursor-pointer focus-within:ring-2 focus-within:ring-brand' : ''} ${mode === 'manual' && ids.includes(product.id) ? 'border-brand-border bg-brand-bg' : 'border-slate-200 bg-white'}`}>
-              {product.image && <img src={product.image} alt="" loading="lazy" className="h-24 w-full object-contain" onError={event => { event.currentTarget.hidden = true; }} />}
+              {product.image && <MerchantImage src={product.image} alt="" loading="lazy" className="h-24 w-full object-contain" />}
               <span className="block break-words text-sm font-bold leading-6 text-slate-900">{product.title}</span>
               <span className="block text-sm font-bold tabular-nums text-slate-800">{formatPrice(product.price)} تومان</span>
               {mode === 'manual' && staleIds.has(product.id) && <span className="block rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-xs leading-5 text-amber-900">این کالا دیگر شرایط پیشنهاد ویژه را ندارد و در این بخش نمایش داده نمی‌شود.</span>}

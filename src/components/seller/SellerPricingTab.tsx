@@ -2,7 +2,7 @@ import { markedUpPrice } from '../../utils/money';
 import { automaticSellerMargin } from '../../utils/pricingEngine';
 import React, { useId, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
-import { faText, inputDecimal, inputAmount, Metric, PanelTitle } from '../common/MerchantUI';
+import { faText, inputDecimal, GroupedInput, Metric, PanelTitle } from '../common/MerchantUI';
 import { Calculator, ChevronDown } from 'lucide-react';
 import { SellerCatalogTab } from './SellerCatalogTab';
 import { sellerSectionHref } from './SellerNavigation';
@@ -45,8 +45,7 @@ export const SellerPricingTab: React.FC<{ onOpenCatalog?: () => void }> = ({ onO
         </summary>
         <div className="merchant-fields">
           <label htmlFor={baseCostId}>قیمت پایه (تومان)
-            <input id={baseCostId} type="text" inputMode="numeric" dir="ltr" value={faText(baseCost)}
-              onChange={event => setBaseCost(inputAmount(event.target.value))} />
+            <GroupedInput id={baseCostId} value={faText(baseCost)} onValueChange={setBaseCost} />
           </label>
           <label htmlFor={profitId}>درصد سود
             <input id={profitId} type="text" inputMode="decimal" dir="ltr" value={faText(profitInput).replace('.', '٫')}

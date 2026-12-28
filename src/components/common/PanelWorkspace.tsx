@@ -20,7 +20,7 @@ const compactTitle: Record<string, string> = {
 
 export function PanelWorkspace<Section extends string>({
   id, label, name, title, current, home, groups, href, onNavigate, onBackToSite, onLogout,
-  onOpenNotifications, unreadCount, formatCount, mainRef, headerActions, sidebarActions,
+  onOpenNotifications, unreadCount, formatCount, mainRef, headerActions, headerNotice, sidebarActions,
   mobileActions, mobileContext, backDescription, modal, logoutLabel = 'خروج از حساب', children,
   bottomNav, menuHeading, leaveGuard, mobileGroups, merchant, sectionActions,
 }: {
@@ -43,6 +43,7 @@ export function PanelWorkspace<Section extends string>({
   formatCount: (count: number) => string;
   mainRef: Ref<HTMLElement>;
   headerActions?: ReactNode;
+  headerNotice?: ReactNode;
   sidebarActions?: ReactNode;
   mobileActions?: ReactNode;
   mobileContext?: ReactNode;
@@ -156,6 +157,7 @@ export function PanelWorkspace<Section extends string>({
             </button>
           </div>
         </div>
+        {headerNotice}
       </header>
 
       {mobileContext && <div className="border-b border-brand-border bg-white px-4 py-2 sm:px-6 lg:hidden">{mobileContext}</div>}

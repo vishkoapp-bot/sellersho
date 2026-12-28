@@ -1,3 +1,4 @@
+import { MerchantImage } from '../common/MerchantUI';
 import { createContext, useContext, useId, useState } from 'react';
 import { ImagePlus, LoaderCircle, Trash2 } from 'lucide-react';
 import { isContentTextValid, uploadStoreImage, type ContentLimits } from '../../services/contentPolicy';
@@ -126,7 +127,7 @@ export function ImageField({ label, value, onChange, logo }: FieldProps & { logo
   };
   return <div className="space-y-2" aria-busy={uploading}>
     <span className={labelCls}>{label}</span>
-    {image && <img key={image} src={image} alt={'پیش‌نمایش ' + label} className={logo ? 'size-20 rounded-lg border border-slate-200 bg-white object-contain' : 'max-h-40 w-full rounded-lg border border-slate-200 bg-white object-contain'} />}
+    {image && <MerchantImage key={image} src={image} alt={'پیش‌نمایش ' + label} className={logo ? 'size-20 rounded-lg border border-slate-200 bg-white object-contain' : 'max-h-40 w-full rounded-lg border border-slate-200 bg-white object-contain'} />}
     <div className="flex flex-wrap items-center gap-2">
       <label className="inline-flex min-h-12 relative cursor-pointer items-center gap-2 rounded-lg border border-brand-border bg-white px-3 text-xs font-bold text-brand-deep hover:bg-brand-soft has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand">
         <input type="file" accept="image/jpeg,image/png,image/webp" className="absolute inset-0 size-full cursor-pointer opacity-0" aria-label={label} disabled={uploading} onChange={handleUpload} />

@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { Metric, PanelAction, PanelIssue, PanelTitle, fa, faText } from '../common/MerchantUI';
+import { GroupedInput, Metric, PanelAction, PanelIssue, PanelTitle, fa, faText } from '../common/MerchantUI';
 import React, { useRef, useState } from 'react';
 import { ApiError } from '../../services/apiClient';
 import { supplierApi } from '../../services/supplierApi';
@@ -139,8 +139,8 @@ export const SupplierSettlementTab: React.FC = () => {
         {!adding && savedAccounts.length > 0 && !accounts.error && validBalance && (
           <form id="supplier-settlement-withdrawal" onSubmit={submit} noValidate className="merchant-stack">
             <label>مبلغ برداشت (تومان)
-              <input required disabled={saving} aria-busy={saving || undefined} type="text" inputMode="numeric" dir="ltr" name="amount" value={faText(amount)}
-                onChange={event => { setAmount(event.target.value); setAmountError(''); }} aria-invalid={!!amountError}
+              <GroupedInput required disabled={saving} aria-busy={saving || undefined} name="amount" value={faText(amount)}
+                onValueChange={draft => { setAmount(draft); setAmountError(''); }} aria-invalid={!!amountError}
                 aria-describedby={amountError ? 'supplier-payout-amount-error' : undefined} placeholder="مبلغ برداشت"
                 className="mt-1 w-full rounded-lg border bg-white" />
               {amountError && <span id="supplier-payout-amount-error" role="alert" className="block text-sm">{amountError}</span>}

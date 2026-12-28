@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { fa, MerchantImage } from '../common/MerchantUI';
 import { supplierApi } from '../../services/supplierApi';
 import { useToast } from '../../context/ToastContext';
 
@@ -14,19 +15,21 @@ export function reviewImageSources(value: unknown): string[] {
   return entries.flatMap(entry => reviewImageSource(entry) ?? []);
 }
 
-export function SupplierReviewImages({ value }: { value: unknown }) {
+export function SupplierReviewImages({ value, merchant = false }: { value: unknown; merchant?: boolean }) {
+  const Photo = merchant ? MerchantImage : 'img';
   const images = reviewImageSources(value);
   if (!images.length) return <p className="text-sm text-slate-600">تصویری ثبت نشده است.</p>;
   return <ul className="flex flex-wrap gap-2" aria-label="تصاویر کالا">{images.map((src, index) => (
     <li key={src + index} className="min-w-0">
       <a href={src} target="_blank" rel="noreferrer" className="block size-24 overflow-hidden rounded-xl border border-slate-200 bg-white focus-visible:ring-2 focus-visible:ring-brand">
-        <img src={src} alt={'تصویر ' + (index + 1) + ' کالا'} loading="lazy" className="size-full object-contain" />
+        <Photo src={src} alt={'تصویر ' + (merchant ? fa(index + 1) : index + 1) + ' کالا'} loading="lazy" className="size-full object-contain" />
       </a>
     </li>
   ))}</ul>;
 }
 
-export function SupplierReviewImageEditor({ value, onChange, single = false, disabled = false }: {
+export function SupplierReviewImageEditor({ value, onChange, single = false, disabled = false, merchant = false }: {
+  merchant?: boolean;
   value: unknown;
   onChange: (images: string[]) => void;
   single?: boolean;
@@ -57,10 +60,11 @@ export function SupplierReviewImageEditor({ value, onChange, single = false, dis
     }
   };
   const locked = disabled || busy;
+  const Photo = merchant ? MerchantImage : 'img';
   return <div className="mt-2 space-y-2">
     <div className="flex flex-wrap gap-2">
       {images.map((src, index) => <div key={src + index} className="w-24 rounded-xl border border-slate-200 p-1">
-        <img src={src} alt={'پیش‌نمایش تصویر ' + (index + 1)} className="aspect-square w-full rounded-lg object-contain" />
+        <Photo src={src} alt={'پیش‌نمایش تصویر ' + (merchant ? fa(index + 1) : index + 1)} className="aspect-square w-full rounded-lg object-contain" />
         {!single && <div className="grid text-[11px] font-bold">
           {index === 0 ? <span className="py-2 text-center">تصویر شاخص</span>
             : <button type="button" disabled={locked} className="min-h-11 text-brand-deep" onClick={() => onChange([src, ...images.filter((_, i) => i !== index)])}>شاخص شود</button>}

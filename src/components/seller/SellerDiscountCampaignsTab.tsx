@@ -2,7 +2,7 @@ import { SellerCalendar } from './SellerCalendar';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { storeApi, DiscountCampaign } from '../../services/storeApi';
-import { PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle, inputDigits } from '../common/MerchantUI';
+import { MerchantImage, PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle, inputDigits } from '../common/MerchantUI';
 import { HelpExplainer } from '../common/HelpExplainer';
 import { Calendar, ChevronDown, ChevronUp, Percent, Plus, Search, Trash2 } from 'lucide-react';
 import { Product, ProductVariant } from '../../types';
@@ -502,7 +502,7 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
                         <label className="seller-choose">
                           <input type="checkbox" aria-label={'انتخاب ' + product.title} checked={isSelected}
                             onChange={() => toggleProductSelection(product)} />
-                          {product.image && <img src={product.image} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} />}
+                          {product.image && <MerchantImage src={product.image} alt="" loading="lazy" />}
                           <span>
                             <strong>{product.title}</strong>
                             <span className="merchant-meta block">قیمت: {priced.variant?.label ? `${priced.variant.label} · ` : ''}{formatPrice(priced.triple.price)} تومان</span>

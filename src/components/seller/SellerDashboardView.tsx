@@ -1,7 +1,7 @@
-import { PanelAction, RelatedSections } from '../common/MerchantUI';
-import { LiveApprovalNotice, useLiveApprovals } from '../common/LiveApprovalNotice';
+import { faText, PanelAction, RelatedSections } from '../common/MerchantUI';
+import { useLiveApprovals } from '../common/LiveApprovalNotice';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, ExternalLink, Plus, Store as StoreIcon } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ExternalLink, Plus, Store as StoreIcon, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { ApiError, isMockMode } from '../../services/apiClient';
@@ -101,6 +101,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
   const storeManagement = useRef<HTMLDetailsElement>(null);
 
   const live = useLiveApprovals(sellerNotificationsApi, isMockMode() ? undefined : sellerSession?.token, false, setUnreadCount);
+  const openNotifications = () => { live.dismiss(); setNotificationsOpen(true); };
 
   useEffect(() => {
     if (isMockMode() || !currentStore.slug || sellerDashboardTab === 'overview' || sellerDashboardTab === 'goals') return;
@@ -425,8 +426,24 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
     <>
       <PanelWorkspace merchant id="seller" mobileGroups={sellerMobileGroups(navigation)} label="فروشنده" name={unavailableShop ? 'پنل دراپ‌شیپر' : currentStore.name || 'پنل دراپ‌شیپر'}
         title={activeTitle} current={activeTab} home="overview" groups={unavailableShop ? [] : navigation} href={sectionHref} onNavigate={navigate}
-        onBackToSite={() => guardLeave(onBackToCustomerSite)} onLogout={logout} leaveGuard={guardLeave} onOpenNotifications={() => { live.dismiss(); setNotificationsOpen(true); }}
+        onBackToSite={() => guardLeave(onBackToCustomerSite)} onLogout={logout} leaveGuard={guardLeave} onOpenNotifications={openNotifications}
         unreadCount={unreadCount} formatCount={toPersianDigits} mainRef={mainRef} sidebarActions={shopLink}
+        headerNotice={live.notice && !notificationsOpen && (
+          <aside className="seller-result" role="status" aria-live="polite">
+            <div>
+              <button type="button" className="seller-result-link" onClick={openNotifications}>
+                <span>
+                  <strong>{faText(live.notice.title)}</strong>
+                  {live.notice.body && live.notice.body.length <= 96 && <span>{faText(live.notice.body)}</span>}
+                </span>
+                <span className="merchant-line">دیدن اعلان <ChevronLeft size={16} aria-hidden /></span>
+              </button>
+              <button type="button" className="merchant-icon" aria-label="بستن اعلان" onClick={live.dismiss}>
+                <X size={20} aria-hidden />
+              </button>
+            </div>
+          </aside>
+        )}
         headerActions={storePicker} mobileContext={storePicker} backDescription={backDescription}
         menuHeading="فروشگاه و بخش‌های پنل"
         sectionActions={!unavailableShop && !switchingShop && !addFlow && !workFilter && related &&
@@ -511,8 +528,6 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
           </div>
         </SupplierDialog>
       )}
-      {live.notice && !notificationsOpen && <LiveApprovalNotice item={live.notice} dismiss={live.dismiss}
-        open={() => { live.dismiss(); setNotificationsOpen(true); }} />}
       <RoleNotificationDrawer merchant refreshKey={live.refreshKey} isOpen={notificationsOpen} onClose={() => setNotificationsOpen(false)} title="اعلان‌های فروشگاه"
         emptyTitle="اعلان جدیدی نیست." emptyHint="سفارش تازه، تسویه و تغییرهای مالی فروشگاه اینجا نمایش داده می‌شوند."
         accent="brand" api={sellerNotificationsApi} onUnreadCountChange={setUnreadCount} panelDialogId="seller-notifications-title" />

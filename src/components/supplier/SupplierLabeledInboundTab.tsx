@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { useSupplierResource } from './useSupplierResource';
 import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading } from './SupplierPanel';
-import { fa, inputDigits, PanelAction } from '../common/MerchantUI';
+import { fa, GroupedInput, inputDigits, PanelAction } from '../common/MerchantUI';
 import { HelpExplainer } from '../common/HelpExplainer';
 import { SupplierDialog } from './SupplierDialog';
 import { supplierApi, type SupplierProductVariantDto } from '../../services/supplierApi';
@@ -433,8 +433,8 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
                         موجودی قابل رزرو {displayStock(available)}{exceedsAvailable ? ' · کمتر از تعداد واردشده' : ''}
                       </span>}
                     </div>
-                    <input type="text" inputMode="numeric" dir="ltr" value={l.expectedQty} className="supply-input"
-                      onChange={e => setLines(prev => prev.map(x => x.variant.id === l.variant.id ? { ...x, expectedQty: inputDigits(e.target.value) } : x))}
+                    <GroupedInput value={l.expectedQty} className="supply-input"
+                      onValueChange={expectedQty => setLines(prev => prev.map(x => x.variant.id === l.variant.id ? { ...x, expectedQty } : x))}
                       placeholder="تعداد" aria-label={`تعداد ${l.variant.variant_name}`} />
                     <button type="button" onClick={() => removeVariant(l.variant.id)} aria-label={`حذف ${l.variant.variant_name} از محموله`}>
                       <X aria-hidden size={20} />

@@ -7,6 +7,7 @@ param(
     [switch]$RequirePrimaryHTTPS,
     [switch]$BuildOnServer,
     [string]$StoreLinkExpansionCommit = '',
+    [string]$ProductAmendmentCommit = '',
     [switch]$AllowServiceRestart
 )
 $ErrorActionPreference = 'Stop'
@@ -45,6 +46,28 @@ if ($StoreLinkExpansionCommit) {
 }
 if ((Run-Git -GitArgs @('status','--porcelain','--untracked-files=no'))) { throw 'Commit tracked changes before deployment.' }
 if ((Run-Git -GitArgs @('rev-parse',"refs/remotes/origin/$branch")).Trim() -ne $commit) { throw 'Push the current commit before deployment.' }
+# The release tools are a separate commit. Build and identify only the
+# approved application archive, never the tools revision.
+$toolsCommit = $commit
+$runnerRoot = '$release'
+$prepareRunner = ''
+if ($ProductAmendmentCommit) {
+    if ($ProductAmendmentCommit -cne '3aa797c4f72304199784309740b4b0f3dc16b14a' -or
+        $branch -cne 'main' -or $StoreLinkExpansionCommit -or !$BuildOnServer -or $AllowServiceRestart -or
+        $EnableSSL -or $MoveXray443 -or $RequirePrimaryHTTPS -or $SshHost -cne 'sellersho-newserver' -or
+        $PrimaryHost -cne 'sellersho.com' -or (Run-Git -GitArgs @('rev-parse','HEAD^')) -cne $ProductAmendmentCommit) {
+        throw 'Product amendment expansion requires the approved application and its release tools on main.'
+    }
+    $commit = $ProductAmendmentCommit
+    $releaseMode = "SELLERSHO_AMENDMENT_PLAN='$commit' "
+    $runnerRoot = '$runner'
+    $prepareRunner = @"
+set -o pipefail
+runner=`$(mktemp -d /opt/drup/.amendment-tools.XXXXXXXX)
+trap 'rm -rf -- "`$runner"' EXIT
+git -C '$Target' archive '$toolsCommit' scripts | tar -xf - -C "`$runner"
+"@
+}
 # SEC-01 (supervisor F-03, gate G-15): fail fast on a reintroduced
 # secret literal before any build or upload. Only the non-Docker
 # checks run here; the 2 Docker-dependent checks are Docker-host-only
@@ -75,7 +98,8 @@ if ($BuildOnServer) {
     Remote @"
 set -eu
 GIT_TERMINAL_PROMPT=0 git -C '$Target' fetch origin '$branch'
-test "`$(git -C '$Target' rev-parse FETCH_HEAD)" = '$commit'
+test "`$(git -C '$Target' rev-parse FETCH_HEAD)" = '$toolsCommit'
+$prepareRunner
 release='$Target/releases/$commit'
 if [ -e "`$release" ]; then
   # A client connection can disappear after the remote build has completed
@@ -114,7 +138,7 @@ else
   test -f "`$release/release.json"
 fi
 python3 "`$release/scripts/release/check_runtime.py" "`$release" "$commit"
-${primaryHostEnv}${releaseMode}python3 "`$release/scripts/deploy_remote.py" '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg'
+${primaryHostEnv}${releaseMode}python3 "$runnerRoot/scripts/deploy_remote.py" '$Target' '$commit' '$sslArg' '$xrayArg' '$primaryHTTPSArg'
 "@
     Write-Host "Deployed commit $commit (built on server)"
     return

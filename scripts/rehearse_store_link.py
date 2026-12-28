@@ -15,7 +15,13 @@ import time
 import zipfile
 
 import deploy_rolling as rolling
-import deploy_store_link as plan
+if '--amendments' in sys.argv:
+    import deploy_amendments as plan
+    sys.argv.remove('--amendments')
+else:
+    import deploy_store_link as plan
+
+amendments = plan.__name__ == 'deploy_amendments'
 from release.make_manifest import compute_last_compatible
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,9 +66,12 @@ class PrivateBridge(rolling.RollingBridge):
 
 
 def exercise(d, binaries):
+    global FINGERPRINT
+    if amendments:
+        FINGERPRINT = FINGERPRINT.replace(",'store_link_shares'", "")
     key = 'roll' + secrets.token_hex(7)
     git = lambda *args: run('git', '-C', str(ROOT), *args)
-    head = git('rev-parse', 'HEAD')
+    head = plan.PANEL if amendments else git('rev-parse', 'HEAD')
     release = d / 'release'
     live = d / 'old/backend/migrations'
     for revision, target in [(plan.BASE, d / 'old'), (head, release)]:
@@ -248,10 +257,11 @@ def exercise(d, binaries):
         def expand(pending):
             plan.expand(run, cid('backend'), release, live, history(), history, aliases, pending, scalar, 0)
 
+        locked = 'pending_approvals' if amendments else 'stores'
         lock = sp.Popen(['docker', 'exec', pg, 'psql', '-U', 'drup_admin', '-d', 'drup_db', '-c',
-                         'BEGIN; LOCK TABLE stores IN ROW EXCLUSIVE MODE; SELECT pg_sleep(7); COMMIT'],
+                         f'BEGIN; LOCK TABLE {locked} IN ROW EXCLUSIVE MODE; SELECT pg_sleep(7); COMMIT'],
                         stdout=sp.DEVNULL, stderr=sp.DEVNULL)
-        eventually(lambda: scalar("SELECT count(*) FROM pg_locks WHERE relation='stores'::regclass "
+        eventually(lambda: scalar(f"SELECT count(*) FROM pg_locks WHERE relation='{locked}'::regclass "
                                   "AND mode='RowExclusiveLock' AND granted") == '1', 5)
         try:
             expand([plan.NAME])
@@ -260,7 +270,7 @@ def exercise(d, binaries):
         else:
             raise AssertionError('migration was not blocked by writer')
         assert initial == history() and not (live / plan.NAME).exists()
-        assert scalar("SELECT to_regclass('public.store_link_shares') IS NULL") == 't'
+        assert scalar(plan.BEFORE if amendments else "SELECT to_regclass('public.store_link_shares') IS NULL") == 't'
         bridge.verify(plan.BASE)
         assert lock.wait(timeout=12) == 0
         print('Contended DDL aborted safely', flush=True)
@@ -308,7 +318,12 @@ def exercise(d, binaries):
         print('Rejected wrong revision and offline candidate', flush=True)
         handoff(2, lambda: bridge.restore(head), 'spare-orders', head)
         # Seeded disposable stores only. A code rollback must keep new writes.
-        share = scalar("""INSERT INTO store_link_shares(store_id)
+        if amendments:
+            share = scalar("""INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by)
+                VALUES('test-edit','product_amendment','test','test','{}','test') RETURNING id""")
+            before['pending_approvals'] = fingerprint()['pending_approvals']
+        else:
+            share = scalar("""INSERT INTO store_link_shares(store_id)
                           SELECT id FROM stores ORDER BY id LIMIT 1 RETURNING store_id""")
         assert share
         handoff(3, bridge.switch, 'orders', plan.BASE)
@@ -323,7 +338,8 @@ def exercise(d, binaries):
         assert run('docker', 'exec', cid('backend'), 'cat', '/app/static/marker') == 'kept'
         assert history() == {**initial, plan.NAME: plan.SHA}
         assert scalar(plan.SCHEMA) == '1'
-        assert scalar('SELECT store_id FROM store_link_shares') == share
+        assert scalar("SELECT id FROM pending_approvals WHERE id='test-edit' AND status='pending'"
+                      if amendments else 'SELECT store_id FROM store_link_shares') == share
         expand([])
         stop.set()
         watchdog.join()

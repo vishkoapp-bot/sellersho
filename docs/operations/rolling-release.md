@@ -19,3 +19,36 @@ Run `python scripts/rehearse_store_link.py <binary-directory>` with REHEARSAL_SH
 Share the tested SHA, results and gaps. Only after separate release approval for that exact SHA, use `./deploy.ps1 -BuildOnServer -PrimaryHost sellersho.com -StoreLinkExpansionCommit <approved-full-SHA>` on the verified branch. Never combine with maintenance or edge setup. If the base, candidate or plan changes, review and rehearse again. The runner checks the existing edge, config files, identities, history, rollback floor, resources, verified backup exit status and spare readiness. It sets a 100 ms transaction lock wait, 3 s statement limit and 15 s runner deadline. These are ceilings for individual operations, not a guarantee of zero latency. An active writer can block the expansion. Investigate and retry only after the cause clears.
 
 On failure retain accepted writes and the additive table. Never run down SQL or restore a dump over a live database. An interrupted commit can precede publication of the SQL file. Compare the ledger checksum, relation definition, pinned release file and persistent directory before restarting either backend. For a missing committed file, use the verified Mode A filing procedure in rollback-runbook.md. If routing, drain or compatibility is uncertain, retain both application pairs for inspection. Confirm the serving version, readiness and public panel assets with read-only probes after an approved release.
+
+
+## Supplier amendment constraint expansion
+
+The application pair is pinned to `a968b1cfa1768351c217c31a576ce7222f470d6a` and
+`3aa797c4f72304199784309740b4b0f3dc16b14a`. The direct child on main contains
+only release tooling, tests and this runbook. The server verifies that revision
+against the fetched branch, extracts its scripts into a temporary private
+directory, and builds both applications and the manifest from the pinned parent.
+The application release ID stays at the parent.
+
+Build the two Linux binaries and migration runner as in the previous rehearsal,
+using the pinned commits above. Run
+`python scripts/rehearse_store_link.py --amendments <binary-directory>`.
+The harness checks the existing constraint, a contended alteration, the expanded
+constraint, retry, traffic transfer, candidate failure and recovery with a
+pending edit. The only SQL addition is `202612290001_product_amendments.up.sql`.
+It adds one permitted entity type and leaves existing rows intact. The migration
+requires a brief exclusive lock on pending_approvals. Keep the 100 ms lock and
+3 s statement limits. A conflict must stop the release before traffic switches.
+
+Share the rehearsal results and gaps, then obtain explicit approval for this
+rollout. From the tested tools commit run
+`./deploy.ps1 -BuildOnServer -PrimaryHost sellersho.com -ProductAmendmentCommit 3aa797c4f72304199784309740b4b0f3dc16b14a`.
+Check release identity, readiness, HTTPS pages, fingerprinted assets, migration
+history, persistent SQL and constraint with read-only probes. The old application
+still processes requests under the previous rules until its traffic drains.
+Previously loaded browser tabs may require refresh to display pending states.
+
+For recovery retain the expanded constraint and every accepted write. Follow
+the bridge and Mode A checks above. Never run down SQL on production. If the
+previous code must serve after edits were submitted, defer reviews of those
+edits until the new handler is available again. The old code cannot apply them.

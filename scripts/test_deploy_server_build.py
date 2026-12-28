@@ -122,6 +122,14 @@ function global:docker { throw 'Local Docker forbidden' }
             if result.returncode:
                 raise AssertionError(result.stdout + result.stderr)
             cls.expansion = json.loads((owned / 'captured.json').read_text(encoding='utf-8-sig'))['bodies'][1]
+            from deploy_amendments import PANEL
+            amended = expanded.replace('codex/server-build-fixture', 'main').replace(
+                '-StoreLinkExpansionCommit ' + COMMIT, '-ProductAmendmentCommit ' + PANEL).replace(
+                'switch -Exact ($op) {', "switch -Exact ($op) {\n        'rev-parse HEAD^' { '" + PANEL + "' }")
+            runner.write_text(amended, encoding='utf-8')
+            subprocess.run([shell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                            '-File', str(runner)], capture_output=True, check=True, timeout=30)
+            cls.amended = json.loads((owned / 'captured.json').read_text(encoding='utf-8-sig'))['bodies'][1]
         cls.preflight, cls.release = cls.capture['bodies']
         # The build commands live inside the shell's `else` branch and are
         # indented in the emitted script.  Strip presentation whitespace
@@ -165,6 +173,17 @@ function global:docker { throw 'Local Docker forbidden' }
                            self.release.index('python3 "$release/scripts/release/make_manifest.py"'))
         self.assertLess(self.release.rindex('test -f "$release/release.json"'),
                         self.release.index('python3 "$release/scripts/deploy_remote.py"'))
+
+    def test_amendment_tooling_does_not_replace_the_application(self):
+        from deploy_amendments import PANEL
+        self.assertIn(f"archive '{COMMIT}' scripts", self.amended)
+        self.assertIn(f"archive '{PANEL}' | tar", self.amended)
+        self.assertIn(f"SELLERSHO_AMENDMENT_PLAN='{PANEL}' python3", self.amended)
+        self.assertIn('"$runner/scripts/deploy_remote.py"', self.amended)
+        self.assertNotIn('SELLERSHO_ROLLING=', self.amended)
+        self.assertNotIn('SELLERSHO_STORE_LINK_PLAN=', self.amended)
+        self.assertNotIn('SELLERSHO_AMENDMENT_PLAN=', self.release)
+        subprocess.run([str(BASH), '-n'], input=self.amended, text=True, check=True, timeout=10)
 
     def test_special_plan_is_explicit_and_separate(self):
         self.assertIn(f"SELLERSHO_STORE_LINK_PLAN='{COMMIT}' python3", self.expansion)

@@ -567,6 +567,10 @@ except ValueError as error:
 pending = [release / 'backend/migrations' / name for name in pending_names]
 print('Pending migrations:', pending_names, 'reviewed legacy aliases:', len(accepted_aliases), flush=True)
 plan = os.environ.get('SELLERSHO_STORE_LINK_PLAN', '')
+amendment_plan = os.environ.get('SELLERSHO_AMENDMENT_PLAN', '')
+if plan and amendment_plan:
+    raise SystemExit('Conflicting expansion plans')
+plan = plan or amendment_plan
 ordinary_rolling = os.environ.get('SELLERSHO_ROLLING') == '1'
 if plan and (ordinary_rolling or sys.argv[3] != '0'):
     raise SystemExit('Conflicting deployment modes')
@@ -583,7 +587,10 @@ if rolling:
     guarded = set(run('git', '-C', str(root), 'diff', '--name-only', active_revision, commit,
                       '--', *guarded_paths, capture=True).splitlines())
     if plan:
-        import deploy_store_link as link_plan
+        if amendment_plan:
+            import deploy_amendments as link_plan
+        else:
+            import deploy_store_link as link_plan
         link_plan.check_release(root, plan, active_revision, commit, guarded, pending_names,
                                 manifest['contract']['routesHash'], last_compatible)
         # Never overwrite an uncommitted host configuration during the expansion.
@@ -622,7 +629,7 @@ if rolling:
     bridge = RollingBridge(run, inspect, root, previous_edge[0], active_revision, primary_host)
     if plan:
         if primary_host != 'sellersho.com' or runtime_env.get('DOMAIN_EDGE_HOST') != primary_host:
-            raise SystemExit('Store-link release requires the existing primary site')
+            raise SystemExit('Expansion requires the existing primary site')
         primary_host_overridden = False
         bridge.contract = link_plan.CONTRACT
     bridge.verify(active_revision)
@@ -814,7 +821,7 @@ finally:
     env_backup.unlink(missing_ok=True)
     env_backup.parent.rmdir()
 if plan and backup_proc.returncode != 0:
-    raise SystemExit('Store-link plan requires a successful verified backup and offsite signal')
+    raise SystemExit('Expansion requires a successful verified backup and offsite signal')
 if backup_proc.returncode == 3:
     print('WARNING: entry-point backup files verified good but the success signal / off-site copy failed (exit 3; marker left in the backup dir; continuing the deploy)', flush=True)
 elif backup_proc.returncode != 0:

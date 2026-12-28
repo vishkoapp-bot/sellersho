@@ -61,7 +61,9 @@ def digest(path):
     return hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
 
 
-def check_history(files, live, history, aliases, pending, scalar):
+def check_history(files, live, history, aliases, pending, scalar, *,
+                  NAME=NAME, SHA=SHA, SCHEMA=SCHEMA,
+                  precondition="SELECT to_regclass('public.store_link_shares') IS NULL"):
     require(pending in ([NAME], []), 'unexpected pending SQL')
     canonical = {p.name: digest(p) for p in files.glob('*.up.sql')}
     require(canonical.get(NAME) == SHA, 'unreviewed SQL')
@@ -72,13 +74,14 @@ def check_history(files, live, history, aliases, pending, scalar):
     require(actual == {n: h for n, h in canonical.items() if n not in pending},
             'persistent migrations differ from history')
     if pending:
-        require(scalar("SELECT to_regclass('public.store_link_shares') IS NULL") == 't',
-                'unrecorded relation')
+        require(scalar(precondition) == 't',
+                'unrecorded relation or unexpected schema')
     else:
         require(scalar(SCHEMA) == '1', 'schema mismatch')
 
 
-def expand(run, backend, release, live, before, read, aliases, pending, scalar, backup_status):
+def expand(run, backend, release, live, before, read, aliases, pending, scalar, backup_status, *,
+           NAME=NAME, SHA=SHA, check_history=check_history):
     """Use the canonical runner and its advisory lock. Never adopt or undo."""
     require(backup_status == 0, 'backup or offsite signal incomplete')
     files = release / 'backend/migrations'

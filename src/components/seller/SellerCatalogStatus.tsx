@@ -52,7 +52,7 @@ export function SellerCatalogStatus({ selected, counts, onAttention, onRetry }: 
   ];
   return (
     <section aria-label="وضعیت کالاهای این فروشگاه">
-      <dl className="merchant-strip">
+      <dl className="merchant-strip shop-catalog-counts">
         {rows.map(({ label, amount }) => <div key={label}>
           <dt>{label}</dt>
           <dd>{amount !== undefined ? fa(amount) : counts?.failed ? 'نامشخص' :

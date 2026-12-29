@@ -13,7 +13,8 @@ test('seller searches older orders by Persian digits and sees the postal number 
     await waitText(page, 'ORDER-100');
     assert.doesNotMatch(await page.$eval('main', element => element.innerText), /ORDER-101/);
     await waitText(page, '1234567890');
-    await clickText(page, 'دیدن جزئیات');
+    assert.equal(await page.$eval('.shop-order-list .shop-columns', el => getComputedStyle(el).display), 'none');
+    await page.click('.shop-order-heading h3 button');
     await waitText(page, 'جزئیات کامل سفارش');
     await page.goBack();
     await page.waitForFunction(() => !document.body.innerText.includes('جزئیات کامل سفارش'));

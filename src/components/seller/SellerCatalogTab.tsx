@@ -873,7 +873,7 @@ export const SellerCatalogTab: React.FC<{
         className="seller-stock-line"
         data-removed={isRemoved || undefined}
       >
-        <div className="flex min-w-0 grow basis-full items-start gap-3 sm:basis-64">
+        <div className="shop-item-overview">
           <MerchantImage
             src={product.image}
             alt=""
@@ -892,7 +892,7 @@ export const SellerCatalogTab: React.FC<{
               <p className="mb-1 text-xs leading-5 text-amber-800">{inactiveBadge}</p>
             )}
             {costMissing ? (
-              <div className="text-xs leading-5 text-slate-600">
+              <div className="shop-no-cost text-xs leading-5 text-slate-600">
                 <span>قیمت تأمین‌کننده در دسترس نیست</span>
               </div>
             ) : (
@@ -934,7 +934,7 @@ export const SellerCatalogTab: React.FC<{
           </div>
         </div>
 
-        <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 sm:w-auto sm:justify-start sm:border-0 sm:pt-0">
+        <div className="shop-item-actions">
           <button
             type="button"
             ref={isRecent ? recentPricingButton : undefined}
@@ -1216,6 +1216,10 @@ export const SellerCatalogTab: React.FC<{
             <SupplierEmptyState icon={<Package />} title="ویترینت هنوز خالی است" description={pricingOnly ? 'برای تنظیم سود، اول یک کالا به ویترین اضافه کن.' : 'با افزودن اولین محصول، قیمت و سودش را اینجا ببین.'}
               action={!pricingOnly && <button type="button" onClick={() => browse('')} className={secondaryAction}>انتخاب کالا</button>} />
           ))}
+          {savedMatches > 0 && <div className="shop-columns shop-catalog-head" aria-hidden="true">
+            <span>کالا و تنوع‌ها</span><span>خرید</span><span>فروش</span><span>سود تو</span>
+            <span>{pricingOnly ? 'تنظیم سود' : 'مدیریت ویترین'}</span>
+          </div>}
           <section aria-label="کالاهای نیچ‌های من در ویترین" id="seller-niche-products" className="space-y-3 empty:hidden">
             {inside.length > 0 && outside.length > 0 && <p className="text-xs font-bold text-slate-600">از نیچ‌های من</p>}
             {inside.slice(0, shown).map(renderRow)}

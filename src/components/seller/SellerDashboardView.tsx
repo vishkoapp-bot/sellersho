@@ -472,6 +472,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
             خانه فروشگاه «{currentStore.name}»
           </button>
         </section> : !switchingShop && <ErrorBoundary key={`${currentStore.id}:${activeTab}`} title={activeTitle} onReset={() => navigate('overview')}>
+          <div data-shop-section={activeTab} className="shop-section">
           {account.profile && activeTab !== 'subscription' && <ProfileExpiry profile={account.profile} onRenew={() => navigate('subscription')} />}
           {activeTab === 'overview' && <>
             {manageFirst && storeList}
@@ -507,6 +508,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
           {activeTab === 'search-insight' && <SellerSearchInsightTab onShare={() => navigate("links")} />}
           {activeTab === 'discount-campaigns' && <SellerDiscountCampaignsTab key={currentStore.id} onOpenCatalog={() => navigate('catalog')} />}
           {activeTab === 'discount-codes' && <SellerDiscountTab key={currentStore.id} />}
+          </div>
         </ErrorBoundary>}
       </PanelWorkspace>
       {pendingLeave && (

@@ -211,15 +211,20 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
                     : <PanelAction secondary onClick={retry}>بررسی دوباره</PanelAction>} />
       )}
       {filteredOrders.length > 0 && (
-        <div className="merchant-records">
+        <div className="merchant-records shop-order-list">
+          <div className="shop-columns" aria-hidden="true">
+            <span>سفارش و تاریخ</span><span>وضعیت و پرداخت</span><span>مبلغ و سود</span><span>عملیات</span>
+          </div>
           {filteredOrders.map((order) => {
             const earnings = sellerOrderEarnings(order);
             return (
             <article key={order.id} className="merchant-record"
             >
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-brand-border pb-3">
+              <div className="shop-order-heading">
                 <div className="min-w-0">
-                  <h3 className="text-base font-bold">سفارش <bdi dir="ltr" className="break-all tabular-nums">{order.orderNumber}</bdi></h3>
+                  <h3><button type="button" className="merchant-link" onClick={() => showDetails(order)}>
+                    سفارش <bdi dir="ltr" className="break-all tabular-nums">{order.orderNumber}</bdi>
+                  </button></h3>
                   <time dateTime={order.createdAt || undefined} className="mt-1 block text-xs text-slate-600">{formatOrderDate(order.createdAt)}</time>
                 </div>
                 <div className="flex flex-wrap items-start gap-2">
@@ -246,7 +251,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
               </dl>
 
               {(order.customerInfo.province || order.customerInfo.city || order.trackingNumber || order.trackingCode) && (
-                <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600">
+                <dl className="shop-order-route">
                   {(order.customerInfo.province || order.customerInfo.city) && <div className="flex flex-wrap gap-1"><dt>مقصد</dt><dd className="font-bold text-slate-800">{[order.customerInfo.province, order.customerInfo.city].filter(Boolean).join('، ')}</dd></div>}
                   {order.trackingNumber && <div className="flex min-w-0 flex-wrap gap-1"><dt>شماره مرسوله</dt><dd><bdi dir="ltr" className="break-all tabular-nums font-bold text-brand-deep">{order.trackingNumber}</bdi></dd></div>}
                   {order.trackingCode && order.trackingCode !== order.trackingNumber && <div className="flex min-w-0 flex-wrap gap-1"><dt>کد پیگیری سفارش</dt><dd><bdi dir="ltr" className="break-all tabular-nums font-bold text-brand-deep">{order.trackingCode}</bdi></dd></div>}
@@ -267,7 +272,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
                 </ul>
               )}
 
-              <div className="flex flex-wrap items-start gap-x-3 gap-y-1 border-t border-slate-100 pt-3">
+              <div className="shop-order-actions">
                 <button type="button" onClick={() => showDetails(order)} className="merchant-link">
                   <Eye aria-hidden="true" className="size-4" strokeWidth={1.5} />
                   دیدن جزئیات

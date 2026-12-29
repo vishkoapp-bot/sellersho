@@ -170,6 +170,20 @@ test('seller can find a nested category, keep the old niche, and reload a shared
     assert.deepEqual((await calls(page)).productsPuts, []);
   }));
 
+test('showcase aligns prices and missing-cost notices on desktop and restores row labels on mobile', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=topics&three-saved', 1440, async page => {
+    await waitForCatalog(page);
+    await page.waitForSelector('.shop-no-cost');
+    const start = (selector: string) => page.$eval(selector, el => el.getBoundingClientRect().x + el.getBoundingClientRect().width);
+    const price = await start('.shop-catalog-head span:nth-child(2)');
+    assert.ok(Math.abs(price - await start('.shop-item-overview dl > div')) < 2);
+    assert.ok(Math.abs(price - await start('.shop-no-cost')) < 2);
+    await page.setViewport({ width: 390, height: 844 });
+    assert.equal(await page.$eval('.shop-catalog-head', el => getComputedStyle(el).display), 'none');
+    assert.equal(await page.$eval('.shop-item-overview dt', el => getComputedStyle(el).clipPath), 'none');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }));
+
 test('three saved items outside the niche stay visible while the platform and niche lists find new items', () =>
   visit('/?panel=seller&tab=catalog&seller&drp3132=topics&three-saved', 390, async page => {
     await waitForCatalog(page);

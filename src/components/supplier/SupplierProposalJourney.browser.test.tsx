@@ -334,6 +334,7 @@ test('a zero-stock proposal does not need an origin warehouse', { timeout: 35000
   await clickButton('فرستادن برای بررسی مدیر');
   await page.waitForSelector('#proposal-card-proposal-new');
   assert.equal(submitted?.stock, 0);
+  assert.equal(Object.hasOwn(submitted ?? {}, 'barcode'), false);
   assert.equal(submitted?.supplierWarehouseId, '');
 });
 
@@ -434,7 +435,7 @@ test('published product edits and sale suspension await approval and leave the c
       changes: { title: productTitle + ' چرمی', brand: 'دیگر' }, rejection_reason: 'نام را اصلاح کنید.',
     }] };
     if (path === '/supplier/products/published/details' && method === 'GET') return { body: {
-      title: productTitle, categorySlug: leaf.slug, nicheIds: [niche.id], brand: '', barcode: '', warranty: '',
+      title: productTitle, categorySlug: leaf.slug, nicheIds: [niche.id], brand: '', barcode: '000712', warranty: '',
       description: 'توضیحات کامل کالا برای بررسی مشخصات محصول و ثبت ویرایش', specs: {}, isOriginal: true,
       packagingLengthMm: 0, packagingWidthMm: 0, packagingHeightMm: 0, weightGrams: 400, lengthMm: 503, widthMm: 100, heightMm: 200, preparationDays: 1, fulfillmentMethod: 'warehouse',
     } };
@@ -456,10 +457,12 @@ test('published product edits and sale suspension await approval and leave the c
   await clickButton('ارسال برای تأیید سوپرادمین', '.supply-proposal');
   await page.waitForSelector('.supply-proposal', { hidden: true });
   assert.equal((writes[0] as { title: string }).title, productTitle + ' چرمی');
+  assert.equal((writes[0] as { barcode: string }).barcode, '000712');
   assert.equal(await page.$eval('.supply-product h3', el => el.textContent?.trim()), productTitle);
   await clickButton('ویرایش کالا');
   await page.waitForSelector(titleInput);
   await page.click('.supply-progress li:nth-child(2) button');
+  assert.doesNotMatch(await page.$eval('.proposal-editor', el => el.textContent ?? ''), /بارکد|000712/);
   await page.click('.proposal-editor input[type=checkbox]');
   await page.click('.supply-progress li:last-child button');
   await clickButton('ارسال برای تأیید سوپرادمین', '.supply-proposal');
@@ -634,7 +637,7 @@ test('gallery and model additions and removals submit as one pending revision', 
     if (path === '/categories') return { body: [leaf] };
     if (path === '/niches') return { body: [niche] };
     if (path === '/supplier/products/published/details' && method === 'GET') return { body: {
-      title: productTitle, categorySlug: leaf.slug, nicheIds: [niche.id], brand: '', barcode: '', warranty: '',
+      title: productTitle, categorySlug: leaf.slug, nicheIds: [niche.id], brand: '', barcode: '000712', warranty: '',
       description: 'توضیحات کامل کالا برای بررسی مشخصات محصول و ثبت ویرایش', specs: {}, isOriginal: true,
       packagingLengthMm: 0, packagingWidthMm: 0, packagingHeightMm: 0, weightGrams: 400, lengthMm: 503, widthMm: 100, heightMm: 200, preparationDays: 1, fulfillmentMethod: 'warehouse',
     } };

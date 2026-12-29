@@ -687,7 +687,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     return false;
   };
   const revised: SupplierDetails | undefined = published && {
-    ...published.current, title, barcode, description, brand: noBrand ? '' : brand, warranty, isOriginal,
+    ...published.current, title, ...(admin ? { barcode } : {}), description, brand: noBrand ? '' : brand, warranty, isOriginal,
     categorySlug: category?.slug ?? published.current.categorySlug, nicheIds: selectedNicheIds,
     fulfillmentMethod: fulfillment, preparationDays: Number(prepDays),
     specs: Object.fromEntries(specs.map(([k, v]) => [k.trim(), v])),
@@ -948,7 +948,6 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
       supplierBaseCost: costNum,
       categorySlug: category.slug,
       nicheIds: selectedNicheIds,
-      barcode: '',
       warranty,
       imageUrl: firstImage,
       imageUrls: images,
@@ -1346,13 +1345,13 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           </div>
           </ProductSection>
           {published && prices ? <>
-            <ProductSection compact={compactEdit} title="بارکد و ویژگی‌ها" invalid={!!step2Error && invalidSpecs}
-              summary={[barcode && faText(barcode), specs.length ? fa(specs.length) + ' ویژگی' : ''].filter(Boolean).join(' · ') || 'افزودن'}>
-            <label className="supply-field">بارکد
+            <ProductSection compact={compactEdit} title="ویژگی‌های کالا" invalid={!!step2Error && invalidSpecs}
+              summary={specs.length ? fa(specs.length) + ' ویژگی' : 'افزودن'}>
+            {admin && <label className="supply-field">بارکد
               <input dir="ltr" className={inputClass} value={barcode} onChange={e => setBarcode(inputDigits(e.target.value))} />
-            </label>
+            </label>}
             <fieldset className="supply-form supply-rule">
-              <legend>ویژگی‌های کالا</legend>
+              <legend className={compactEdit ? 'sr-only' : undefined}>ویژگی‌های کالا</legend>
               {specs.map((pair, index) => <div className="supply-between" key={index}>
                 <div className="supply-pair">
                   {pair.map((value, col) => <label key={col} className="supply-field">

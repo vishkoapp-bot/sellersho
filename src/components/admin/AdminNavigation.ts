@@ -107,9 +107,36 @@ export function adminSectionAllowed(item: RoleItem<AdminSection>, roles: readonl
   return !(item.globalWarehouse && staffScoped) && item.roles.some(role => roles.includes(role));
 }
 
+// Preserve the same section identifiers and role checks in both menus.
+const superGroups = [
+  { id: 'home', label: 'پیشخوان و تأییدها', icon: LayoutDashboard, sections: ['overview', 'approvals'] },
+  { id: 'supply', label: 'کالا و تأمین', icon: Package, sections: ['catalog', 'suppliers', 'warehouses', 'historical-reconciliation', 'storage-fee-settings', 'spncx-backfill'] },
+  { id: 'shipping', label: 'سفارش و ارسال', icon: Truck, sections: ['orders', 'support-returns', 'support-disputes', 'shipping-settings'] },
+  { id: 'stores', label: 'فروشگاه و محتوا', icon: Store, sections: ['stores', 'homepage', 'banners', 'site-content', 'reviews'] },
+  { id: 'finance', label: 'مالی', icon: Receipt, sections: ['finance-overview', 'finance-pending-payments', 'finance-reconciliation', 'finance-callback-retries', 'finance-payouts', 'finance-adjustments', 'commission', 'settlement-settings'] },
+  { id: 'growth', label: 'پشتیبانی و بازاریابی', icon: Headphones, sections: ['support-tickets', 'partner-campaign', 'campaigns', 'ad-network', 'referral-network', 'sms'] },
+  { id: 'system', label: 'کاربران و سیستم', icon: ShieldCheck, sections: ['users', 'staff', 'operations', 'jobs-queue', 'audit-logs'] },
+] as const satisfies readonly { id: string; label: string; icon: typeof Package; sections: readonly AdminSection[] }[];
+
+const superLabels: Partial<Record<AdminSection, string>> = {
+  overview: 'پیشخوان', approvals: 'درخواست‌های تأیید', catalog: 'کالاها', orders: 'سفارش‌ها',
+  stores: 'فروشگاه‌ها', 'support-disputes': 'اختلاف‌ها و داوری', 'shipping-settings': 'روش‌های ارسال',
+  'finance-payouts': 'تسویه‌ها', 'finance-pending-payments': 'بررسی پرداخت‌ها',
+  'finance-callback-retries': 'پیگیری پرداخت‌های ناموفق', operations: 'پایش عملیات',
+  users: 'کاربران', 'site-content': 'صفحه‌ها و محتوا', 'spncx-backfill': 'شماره سریال کالا',
+};
+const superNavigation: readonly RoleGroup<AdminSection>[] = superGroups.map(({ sections, ...group }) => ({
+  ...group,
+  items: sections.map(id => {
+    const item = allSections.find(section => section.id === id)!;
+    return { ...item, label: superLabels[id] ?? item.label, keywords: [item.label, item.keywords].filter(Boolean).join(' ') };
+  }),
+}));
+
 export function adminNavigationFor(roles: AdminRole | readonly AdminRole[], staffScoped = false): PanelNavigationGroup<AdminSection>[] {
   const allowed = typeof roles === 'string' ? [roles] : roles;
-  return navigation.map(group => ({ ...group, items: group.items.filter(item => adminSectionAllowed(item, allowed, staffScoped)) }))
+  const menu = allowed.includes('super_admin') ? superNavigation : navigation;
+  return menu.map(group => ({ ...group, items: group.items.filter(item => adminSectionAllowed(item, allowed, staffScoped)) }))
     .filter(group => group.items.length > 0);
 }
 

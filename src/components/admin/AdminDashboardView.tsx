@@ -1,3 +1,4 @@
+import { AdminDock, AdminSectionLinks, SupervisorSection } from './AdminWorkspace';
 import { approvalTarget, LiveApprovalNotice, useLiveApprovals } from '../common/LiveApprovalNotice';
 import type { OutboxNotification } from '../../services/notificationsApi';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
@@ -122,7 +123,9 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
   }
 
   const groups = adminNavigationFor(roles, staffScoped);
-  const title = findAdminSection(activeTab)?.label ?? 'پیشخوان مدیریت';
+  const supervisor = role === 'super_admin';
+  const group = groups.find(group => group.items.some(item => item.id === activeTab));
+  const title = group?.items.find(item => item.id === activeTab)?.label ?? 'پیشخوان مدیریت';
   function navigate(value: string, filter: ApprovalFilter = 'all', requestId: string | null = null) {
     const item = findAdminSection(value);
     if (!item || !adminSectionAllowed(item, roles, staffScoped)) {
@@ -148,7 +151,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
   }
 
   const tabs = {
-    'overview': () => <AdminOverviewTab onNavigateTab={navigate} />,
+    'overview': () => <AdminOverviewTab onNavigateTab={navigate} supervisor={supervisor} />,
     'stores': () => <AdminStoresTab includeCentral={roles.includes('super_admin')} />,
     'approvals': () => <AdminApprovalInbox key={target ?? 'list'} requestId={target} refreshKey={live.refreshKey} filter={approvalFilter} onFilterChange={filter => {
       setTarget(null);
@@ -198,6 +201,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
   return (
     <div className={role === 'super_admin' ? 'contents central-portal super-admin-theme' : 'contents'}>
       <PanelWorkspace id="admin" label="مدیریت" name={adminSession.fullName || 'پنل مدیریت'}
+        bottomNav={supervisor ? open => <AdminDock groups={groups} current={activeTab} navigate={navigate} open={open} /> : undefined}
         title={title} current={activeTab} home={adminDefaultSection[role]} groups={groups} href={adminSectionHref} onNavigate={navigate}
         onBackToSite={onBackToCustomerSite} onLogout={logoutAdmin}
         onOpenNotifications={() => { live.dismiss(); setNotificationsOpen(true); }} unreadCount={unreadCount}
@@ -208,7 +212,13 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
           </div>
         )}
         <ErrorBoundary key={activeTab} title={title} onReset={() => navigate(adminDefaultSection[role])}>
-          <div className="select-text">{tabs[activeTab]()}</div>
+          <div className="select-text" data-admin-section={supervisor ? activeTab : undefined}>
+            {supervisor && group && activeTab !== 'overview' &&
+              <AdminSectionLinks group={group} current={activeTab} navigate={navigate} />}
+            <SupervisorSection.Provider value={supervisor ? activeTab : undefined}>
+              <div className="admin-content">{tabs[activeTab]()}</div>
+            </SupervisorSection.Provider>
+          </div>
         </ErrorBoundary>
       </PanelWorkspace>
       {canReview && live.notice && !notificationsOpen && <LiveApprovalNotice item={live.notice} dismiss={live.dismiss} open={() => {

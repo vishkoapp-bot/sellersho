@@ -79,7 +79,7 @@ func waitForApproval(w http.ResponseWriter, r *http.Request, db *sql.DB, user st
 	defer unsubscribe()
 	// Subscribe before checking the cursor so changes between HTTP requests
 	// cannot be lost. Release the query connection before waiting.
-	filter, args := "", []any{}
+	filter, args := inboxPanelFilter("admin")
 	if seller {
 		filter, args = sellerNotificationFilter()
 	}

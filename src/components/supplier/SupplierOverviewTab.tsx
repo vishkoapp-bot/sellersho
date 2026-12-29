@@ -92,7 +92,7 @@ function Setup({ products, proposals, compact, ...navigation }: OverviewNavigati
   if (compact) return <div className="supply-next"><strong>{next.title}</strong>{action}</div>;
   return <>
     <PanelTitle title="شروع همکاری" status={fa(steps.filter(step => step.done).length) + ' از ' + fa(steps.length) + ' انجام شد'}
-      help="برای پیشنهاد کالا، عکس، مشخصات، قیمت عمده و ابعاد را آماده کن. نتیجه را در پیشنهادهای کالا می‌بینی. برای ثبت موجودی اولیه به انبار مبدأ فعال نیاز داری. با توجه به روش ارسال، انبار مبدأ را مشخص کن یا محموله را به انبار مرکزی بفرست." />
+      help="برای پیشنهاد کالا، عکس، مشخصات، قیمت عمده و ابعاد را آماده کن. درخواست‌های باز در بخش «در انتظار بررسی» و نتیجهٔ تأیید در «کالاهای من» نمایش داده می‌شود. برای ثبت موجودی اولیه به انبار مبدأ فعال نیاز داری. با توجه به روش ارسال، انبار مبدأ را مشخص کن یا محموله را به انبار مرکزی بفرست." />
     <ol className="supply-steps">
       {steps.map((step, index) => <li key={step.title} aria-current={step === next ? 'step' : undefined}>
         <span aria-hidden>{step.done ? <Check size={16} /> : fa(index + 1)}</span>
@@ -176,7 +176,7 @@ export function SupplierOverviewTab(navigation: OverviewNavigation) {
   const offerLinks = [
     ['pending-review', 'در انتظار بررسی', proposalCounts.pending],
     ['needs-correction', 'نیازمند اصلاح', proposalCounts.rejected],
-    ['approved', 'پیشنهاد تأییدشده', proposalCounts.approved],
+    ['approved', 'کالاهای من', products.data?.length],
     ['offer-ready', 'کالای قابل عرضه', hasOffers ? products.data?.filter(row => row.offerReady).length : undefined],
   ] as const;
   const queue = <ul className="supply-counts">
@@ -219,13 +219,13 @@ export function SupplierOverviewTab(navigation: OverviewNavigation) {
     {!unavailable && <section aria-labelledby="supplier-offer-progress">
       <div className="merchant-title">
         <h2 id="supplier-offer-progress">بررسی و عرضهٔ کالا</h2>
-        <OverviewLink {...navigation} tab="products" destination="proposals">پیگیری پیشنهادها <ChevronLeft size={16} /></OverviewLink>
+        <OverviewLink {...navigation} tab="products" destination="proposals">پیگیری درخواست‌های باز <ChevronLeft size={16} /></OverviewLink>
       </div>
       {products.loading || proposals.loading ? <PanelLoading label="دریافت وضعیت کالاها" rows={2} />
         : products.error || proposals.error ? <PanelIssue retry={() => {
           if (products.error) void products.reload();
           if (proposals.error) void proposals.reload();
-        }}>وضعیت پیشنهادها کامل دریافت نشد.</PanelIssue>
+        }}>وضعیت درخواست‌ها کامل دریافت نشد.</PanelIssue>
         : !products.data?.length && !proposals.data?.length
           ? <p className="merchant-meta">پیشنهادی ثبت نشده است. نتیجهٔ بررسی هر کالا اینجا نمایش داده می‌شود.</p>
           : <ul className="supply-counts">

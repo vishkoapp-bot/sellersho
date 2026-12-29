@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CODE128_PATTERNS, encodeCode128B, renderCartonCode128Svg, renderCode128Svg, renderGenericCode128Svg } from './code128';
+import { CODE128_PATTERNS, encodeCode128, encodeCode128B, renderCartonCode128Svg, renderCode128Svg, renderGenericCode128Svg } from './code128';
+
+test('all linear labels declare Code 128 and encode identical references identically', () => {
+  for (const svg of [renderCode128Svg('D0F91A60-X0001'), renderGenericCode128Svg('SPNC-T19A'),
+    renderGenericCode128Svg('TRK-POST-57'), renderCartonCode128Svg('BOX27ABC'), renderCartonCode128Svg('001234567890')]) {
+    assert.match(svg ?? '', /data-barcode-format="CODE128"/);
+  }
+  assert.equal(renderCartonCode128Svg('001234567890'), renderGenericCode128Svg('001234567890', { heightPx: 30 }));
+});
+
+test('numeric labels preserve leading zeroes and odd suffixes with the Code 128 C checksum', () => {
+  assert.deepEqual(encodeCode128('001234567890'), [105, 0, 12, 34, 56, 78, 90, 46, 106]);
+  assert.deepEqual(encodeCode128('00123'), [105, 0, 12, 100, 19, 93, 106]);
+  assert.deepEqual(encodeCode128('BOX27ABC'), encodeCode128B('BOX27ABC'));
+  assert.throws(() => encodeCode128('ABC\n'), RangeError);
+  assert.throws(() => encodeCode128('a'.repeat(81)), RangeError);
+});
 
 test('carton labels have a separate validated barcode format', () => {
   assert.match(renderCartonCode128Svg('BOX27ABC') ?? '', /viewBox="0 0 \d+ 30"/);

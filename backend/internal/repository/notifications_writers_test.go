@@ -547,6 +547,12 @@ func TestNotifyOrderPlacedAndPaymentConfirmed(t *testing.T) {
 		t.Fatal(err)
 	}
 	notifyPaymentConfirmed(ctx, db, "ord-1")
+	for owner, panel := range map[string]string{storeOwnerID: "seller", supplierOwnerID: "supplier"} {
+		var n int
+		if err := db.QueryRow(`SELECT count(*) FROM notification_outbox WHERE recipient_user_id=$1 AND payload->>'panel'=$2 AND kind IN ('order_placed','payment_confirmed')`, owner, panel).Scan(&n); err != nil || n != 2 {
+			t.Fatalf("missing panel %s: %d %v", panel, n, err)
+		}
+	}
 	kinds := outboxKinds(t, db)
 	if len(kinds["order_placed"]) != 2 || len(kinds["payment_confirmed"]) != 2 {
 		t.Fatalf("outbox kinds = %v, want 2 order_placed + 2 payment_confirmed", kinds)

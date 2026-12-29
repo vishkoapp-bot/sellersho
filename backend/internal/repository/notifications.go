@@ -349,9 +349,9 @@ func notifyOrderPlaced(ctx context.Context, db *sql.DB, orderID string) {
 	case o.PaymentStatus == "pending":
 		body += " در انتظار پرداخت است. پس از تأیید پرداخت، آماده‌سازی را شروع کنید."
 	}
-	notifyManyBestEffort(ctx, db, o.SupplierOwnerIDs, NotifKindOrderPlaced, title, body, o.payload("order_placed"), "order_placed_supplier")
+	notifyManyBestEffort(ctx, db, o.SupplierOwnerIDs, NotifKindOrderPlaced, title, body, panelPayload(o.payload("order_placed"), "supplier"), "order_placed_supplier")
 	if o.StoreOwnerID != "" && !o.storeOwnerAlreadyNotified() {
-		notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindOrderPlaced, title, body, o.payload("order_placed"), "order_placed_store")
+		notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindOrderPlaced, title, body, panelPayload(o.payload("order_placed"), "seller"), "order_placed_store")
 	}
 }
 
@@ -365,9 +365,9 @@ func notifyPaymentConfirmed(ctx context.Context, db *sql.DB, orderID string) {
 	}
 	title := fmt.Sprintf("پرداخت سفارش %s تایید شد", o.OrderNumber)
 	body := fmt.Sprintf("پرداخت سفارش %s تایید شد و آماده‌سازی آن آزاد شد. مبلغ قابل پرداخت: %s.", o.OrderNumber, formatToman(o.PayableAmount))
-	notifyManyBestEffort(ctx, db, o.SupplierOwnerIDs, NotifKindPaymentConfirmed, title, body, o.payload("payment_confirmed"), "payment_confirmed_supplier")
+	notifyManyBestEffort(ctx, db, o.SupplierOwnerIDs, NotifKindPaymentConfirmed, title, body, panelPayload(o.payload("payment_confirmed"), "supplier"), "payment_confirmed_supplier")
 	if o.StoreOwnerID != "" && !o.storeOwnerAlreadyNotified() {
-		notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindPaymentConfirmed, title, body, o.payload("payment_confirmed"), "payment_confirmed_store")
+		notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindPaymentConfirmed, title, body, panelPayload(o.payload("payment_confirmed"), "seller"), "payment_confirmed_store")
 	}
 }
 
@@ -402,9 +402,9 @@ func notifyOrderCancelled(ctx context.Context, db *sql.DB, orderID string) {
 		return
 	}
 	title := fmt.Sprintf("سفارش %s لغو شد", o.OrderNumber)
-	notifyManyBestEffort(ctx, db, o.SupplierOwnerIDs, NotifKindOrderCancelled, title, fmt.Sprintf("سفارش %s لغو شد؛ آماده‌سازی آن را متوقف کنید.", o.OrderNumber), o.payload("order_cancelled"), "order_cancelled_supplier")
+	notifyManyBestEffort(ctx, db, o.SupplierOwnerIDs, NotifKindOrderCancelled, title, fmt.Sprintf("سفارش %s لغو شد؛ آماده‌سازی آن را متوقف کنید.", o.OrderNumber), panelPayload(o.payload("order_cancelled"), "supplier"), "order_cancelled_supplier")
 	if o.StoreOwnerID != "" && !o.storeOwnerAlreadyNotified() {
-		notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindOrderCancelled, title, fmt.Sprintf("سفارش %s لغو شد.", o.OrderNumber), o.payload("order_cancelled"), "order_cancelled_store")
+		notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindOrderCancelled, title, fmt.Sprintf("سفارش %s لغو شد.", o.OrderNumber), panelPayload(o.payload("order_cancelled"), "seller"), "order_cancelled_store")
 	}
 }
 
@@ -444,11 +444,11 @@ func NotifyDeliveryConfirmed(ctx context.Context, db *sql.DB, orderID string, au
 	}
 	title := fmt.Sprintf("تحویل سفارش %s %s", o.OrderNumber, how)
 	if o.CustomerID != "" {
-		notifyBestEffort(ctx, db, o.CustomerID, NotifKindDeliveryConfirmed, title, fmt.Sprintf("تحویل سفارش %s %s. اگر مشکلی در کالا هست، تا پایان مهلت مرجوعی از بخش مرجوعی اقدام کنید.", o.OrderNumber, how), o.payload(event), "delivery_confirmed_customer")
+		notifyBestEffort(ctx, db, o.CustomerID, NotifKindDeliveryConfirmed, title, fmt.Sprintf("تحویل سفارش %s %s. اگر مشکلی در کالا هست، تا پایان مهلت مرجوعی از بخش مرجوعی اقدام کنید.", o.OrderNumber, how), panelPayload(o.payload(event), "customer"), "delivery_confirmed_customer")
 	}
-	notifyManyBestEffort(ctx, db, o.SupplierOwnerIDs, NotifKindDeliveryConfirmed, title, fmt.Sprintf("تحویل سفارش %s %s. سود فروشنده پس از پایان مهلت مرجوعی آزاد می‌شود.", o.OrderNumber, how), o.payload(event), "delivery_confirmed_supplier")
+	notifyManyBestEffort(ctx, db, o.SupplierOwnerIDs, NotifKindDeliveryConfirmed, title, fmt.Sprintf("تحویل سفارش %s %s. سود فروشنده پس از پایان مهلت مرجوعی آزاد می‌شود.", o.OrderNumber, how), panelPayload(o.payload(event), "supplier"), "delivery_confirmed_supplier")
 	if o.StoreOwnerID != "" && !o.storeOwnerAlreadyNotified() {
-		notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindDeliveryConfirmed, title, fmt.Sprintf("تحویل سفارش %s %s. سود شما پس از پایان مهلت مرجوعی آزاد می‌شود.", o.OrderNumber, how), o.payload(event), "delivery_confirmed_store")
+		notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindDeliveryConfirmed, title, fmt.Sprintf("تحویل سفارش %s %s. سود شما پس از پایان مهلت مرجوعی آزاد می‌شود.", o.OrderNumber, how), panelPayload(o.payload(event), "seller"), "delivery_confirmed_store")
 	}
 }
 
@@ -463,7 +463,7 @@ func notifyProfitReleased(ctx context.Context, db *sql.DB, orderID string, profi
 	title := fmt.Sprintf("سود سفارش %s آزاد شد", o.OrderNumber)
 	body := fmt.Sprintf("مهلت مرجوعی سفارش %s پایان یافت و سود آن (%s) آزاد شد و به موجودی قابل برداشت شما اضافه شد.", o.OrderNumber, formatToman(profit))
 	if o.StoreOwnerID != "" {
-		notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindProfitReleased, title, body, o.payload("profit_released"), "profit_released_store")
+		notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindProfitReleased, title, body, panelPayload(o.payload("profit_released"), "seller"), "profit_released_store")
 	}
 	// Dedupe (fix 8): the store row above already told the store owner
 	// (with the amount); drop them from the supplier list so one person
@@ -474,7 +474,7 @@ func notifyProfitReleased(ctx context.Context, db *sql.DB, orderID string, profi
 			suppliers = append(suppliers, s)
 		}
 	}
-	notifyManyBestEffort(ctx, db, suppliers, NotifKindProfitReleased, title, fmt.Sprintf("مهلت مرجوعی سفارش %s پایان یافت و سود فروشنده آن آزاد شد.", o.OrderNumber), o.payload("profit_released"), "profit_released_supplier")
+	notifyManyBestEffort(ctx, db, suppliers, NotifKindProfitReleased, title, fmt.Sprintf("مهلت مرجوعی سفارش %s پایان یافت و سود فروشنده آن آزاد شد.", o.OrderNumber), panelPayload(o.payload("profit_released"), "supplier"), "profit_released_supplier")
 }
 
 // notifyCarrierFailed (P1-5): carrier reported failure (order flips to
@@ -552,10 +552,10 @@ func notifyLowStock(ctx context.Context, db *sql.DB, orderID string) {
 		supOwner := ""
 		if supplierID != "" {
 			supOwner = supplierOwnerID(ctx, db, supplierID)
-			notifyBestEffort(ctx, db, supOwner, NotifKindLowStock, t, b, payload, "low_stock_supplier")
+			notifyBestEffort(ctx, db, supOwner, NotifKindLowStock, t, b, panelPayload(payload, "supplier"), "low_stock_supplier")
 		}
 		if o.StoreOwnerID != "" && o.StoreOwnerID != supOwner {
-			notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindLowStock, t, b, payload, "low_stock_store")
+			notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindLowStock, t, b, panelPayload(payload, "seller"), "low_stock_store")
 		}
 	}
 	rows.Close()
@@ -585,10 +585,10 @@ func notifyLowStock(ctx context.Context, db *sql.DB, orderID string) {
 		supOwner := ""
 		if supplierID != "" {
 			supOwner = supplierOwnerID(ctx, db, supplierID)
-			notifyBestEffort(ctx, db, supOwner, NotifKindLowStock, t, b, payload, "low_stock_variant_supplier")
+			notifyBestEffort(ctx, db, supOwner, NotifKindLowStock, t, b, panelPayload(payload, "supplier"), "low_stock_variant_supplier")
 		}
 		if o.StoreOwnerID != "" && o.StoreOwnerID != supOwner {
-			notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindLowStock, t, b, payload, "low_stock_variant_store")
+			notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindLowStock, t, b, panelPayload(payload, "seller"), "low_stock_variant_store")
 		}
 	}
 }
@@ -631,7 +631,7 @@ func notifyDisputeResolved(ctx context.Context, db *sql.DB, disputeID, orderID, 
 		} else if claimAmount > 0 {
 			body = fmt.Sprintf("پرونده اختلاف سفارش %s %s و درخواست بازپرداخت مبلغ %s ثبت شد. طرف مسئول: %s.", o.OrderNumber, verdict, formatToman(claimAmount), party)
 		}
-		notifyBestEffort(ctx, db, o.CustomerID, NotifKindDisputeResolved, fmt.Sprintf("نتیجه اختلاف سفارش %s", o.OrderNumber), body, payload, "dispute_resolved_customer")
+		notifyBestEffort(ctx, db, o.CustomerID, NotifKindDisputeResolved, fmt.Sprintf("نتیجه اختلاف سفارش %s", o.OrderNumber), body, panelPayload(payload, "customer"), "dispute_resolved_customer")
 	}
 	// Debited/liable party: supplier -> order suppliers; seller -> store owner.
 	switch strings.TrimSpace(party) {
@@ -639,7 +639,7 @@ func notifyDisputeResolved(ctx context.Context, db *sql.DB, disputeID, orderID, 
 		notifyManyBestEffort(ctx, db, o.SupplierOwnerIDs, NotifKindDisputeResolved,
 			fmt.Sprintf("در پرونده اختلاف سفارش %s مسئول شناخته شدید", o.OrderNumber),
 			fmt.Sprintf("در پرونده اختلاف سفارش %s مسئولیت با تأمین‌کننده اعلام شد (مبلغ ادعا: %s). جزئیات را در پنل تأمین‌کننده ببینید.", o.OrderNumber, formatToman(claimAmount)),
-			payload, "dispute_resolved_supplier")
+			panelPayload(payload, "supplier"), "dispute_resolved_supplier")
 	case "seller", "دراپ‌شیپر", "فروشنده", "سلر":
 		// No dedupe guard here (fix 8): no supplier row is sent in this
 		// branch, so the store-owner row is the seller's only notice.
@@ -647,7 +647,7 @@ func notifyDisputeResolved(ctx context.Context, db *sql.DB, disputeID, orderID, 
 			notifyBestEffort(ctx, db, o.StoreOwnerID, NotifKindDisputeResolved,
 				fmt.Sprintf("در پرونده اختلاف سفارش %s مسئول شناخته شدید", o.OrderNumber),
 				fmt.Sprintf("در پرونده اختلاف سفارش %s مسئولیت با فروشنده اعلام شد (مبلغ ادعا: %s).", o.OrderNumber, formatToman(claimAmount)),
-				payload, "dispute_resolved_seller")
+				panelPayload(payload, "seller"), "dispute_resolved_seller")
 		}
 	default:
 		log.Printf("notify_skipped tag=dispute_resolved_liable dispute_id=%s party=%s reason=no_user_recipient_for_party", disputeID, party)
@@ -703,7 +703,7 @@ func NotifyFinanceAdjustment(ctx context.Context, db *sql.DB, targetKind, target
 	notifyBestEffort(ctx, db, recipient, NotifKindFinanceAdjustment,
 		fmt.Sprintf("سند تعدیل مالی %s", docID),
 		fmt.Sprintf("سند تعدیل مالی %s برای شما صادر شد: %s به مبلغ %s. علت: %s", docID, dirFa, formatToman(amount), reason),
-		payload, "finance_adjustment")
+		panelPayload(payload, targetKind), "finance_adjustment")
 }
 
 // notifyPayoutReviewed (P0-10): payout reviewed (approved/rejected +
@@ -908,8 +908,8 @@ func NotifyTicketReply(ctx context.Context, db *sql.DB, ticketID, authorUserID s
 		return
 	}
 	var requester sql.NullString
-	var subject string
-	if err := db.QueryRowContext(ctx, `SELECT requester_user_id, COALESCE(subject, '') FROM support_tickets WHERE id = $1`, ticketID).Scan(&requester, &subject); err != nil {
+	var subject, requesterPanel string
+	if err := db.QueryRowContext(ctx, `SELECT requester_user_id, COALESCE(subject, ''), requester_role FROM support_tickets WHERE id = $1`, ticketID).Scan(&requester, &subject, &requesterPanel); err != nil {
 		log.Printf("notify_skipped tag=ticket_reply ticket_id=%s reason=ticket_lookup_error error=%v", ticketID, err)
 		return
 	}
@@ -928,7 +928,7 @@ func NotifyTicketReply(ctx context.Context, db *sql.DB, ticketID, authorUserID s
 		notifyManyBestEffort(ctx, db, admins, NotifKindTicketReply,
 			fmt.Sprintf("پاسخ جدید در تیکت «%s»", truncateRunes(subject, 60)),
 			fmt.Sprintf("مشتری در تیکت «%s» پاسخ جدید ثبت کرد: %s", subject, snippet),
-			payload, "ticket_reply_admin")
+			panelPayload(payload, "admin"), "ticket_reply_admin")
 		return
 	}
 	if !requester.Valid || requester.String == "" {
@@ -938,22 +938,17 @@ func NotifyTicketReply(ctx context.Context, db *sql.DB, ticketID, authorUserID s
 	notifyBestEffort(ctx, db, requester.String, NotifKindTicketReply,
 		fmt.Sprintf("پاسخ پشتیبانی در تیکت «%s»", truncateRunes(subject, 60)),
 		fmt.Sprintf("پشتیبانی در تیکت «%s» پاسخ داد: %s", subject, snippet),
-		payload, "ticket_reply_customer")
+		panelPayload(payload, requesterPanel), "ticket_reply_customer")
 }
 
 // notifyReturnRequested (P1-4): customer return filed — warehouse staff
 // + admins (they work the QC queue).
 func notifyReturnRequested(ctx context.Context, db *sql.DB, returnID, orderNumber, reason string) {
-	payload := map[string]interface{}{"return_id": returnID, "order_number": orderNumber, "event": "return_requested", "reason": reason}
-	recipients := append(WarehouseUserIDs(ctx, db), AdminUserIDs(ctx, db)...)
-	if len(recipients) == 0 {
-		log.Printf("notify_skipped tag=return_requested return_id=%s reason=no_recipients", returnID)
-		return
-	}
-	notifyManyBestEffort(ctx, db, recipients, NotifKindReturnRequested,
-		fmt.Sprintf("درخواست مرجوعی جدید برای سفارش %s", orderNumber),
-		fmt.Sprintf("مشتری برای سفارش %s درخواست مرجوعی ثبت کرد. علت: %s", orderNumber, reason),
-		payload, "return_requested")
+	payload := map[string]any{"return_id": returnID, "order_number": orderNumber, "event": "return_requested", "reason": reason}
+	title := fmt.Sprintf("درخواست مرجوعی جدید برای سفارش %s", orderNumber)
+	body := fmt.Sprintf("مشتری برای سفارش %s درخواست مرجوعی ثبت کرد. علت: %s", orderNumber, reason)
+	notifyManyBestEffort(ctx, db, WarehouseUserIDs(ctx, db), NotifKindReturnRequested, title, body, panelPayload(payload, "warehouse"), "return_requested")
+	notifyManyBestEffort(ctx, db, AdminUserIDs(ctx, db), NotifKindReturnRequested, title, body, panelPayload(payload, "admin"), "return_requested")
 }
 
 // notifyReturnDecision (P0-11): return approved/rejected — customer,
@@ -992,7 +987,7 @@ func notifyReturnShipped(ctx context.Context, db *sql.DB, returnID, orderNumber,
 				notifyBestEffort(ctx, db, recipient, NotifKindReturnShipped,
 					fmt.Sprintf("مرجوعی سفارش %s ارسال شد", orderNumber),
 					fmt.Sprintf("مشتری مرجوعی سفارش %s را ارسال کرد. کد رهگیری: %s", orderNumber, tracking),
-					payload, "return_shipped_supplier")
+					panelPayload(payload, "supplier"), "return_shipped_supplier")
 				return
 			}
 		}
@@ -1006,7 +1001,7 @@ func notifyReturnShipped(ctx context.Context, db *sql.DB, returnID, orderNumber,
 	notifyManyBestEffort(ctx, db, recipients, NotifKindReturnShipped,
 		fmt.Sprintf("مرجوعی سفارش %s ارسال شد", orderNumber),
 		fmt.Sprintf("مشتری مرجوعی سفارش %s را ارسال کرد. کد رهگیری: %s", orderNumber, tracking),
-		payload, "return_shipped_warehouse")
+		panelPayload(payload, "warehouse"), "return_shipped_warehouse")
 }
 
 // notifyReturnQCCharged (P0-12): return QC received — charged suppliers
@@ -1142,4 +1137,14 @@ func notifyStorageFeeCharged(ctx context.Context, db *sql.DB, supplierID string,
 		"هزینه انبارداری از شما کسر شد",
 		fmt.Sprintf("هزینه انبارداری %d جایگاه کالای شما به مبلغ %s محاسبه و از موجودی شما کسر شد. جزئیات را در بخش مالی پنل تأمین‌کننده ببینید.", positions, formatToman(total)),
 		payload, "storage_fee_charged")
+}
+
+// A shared event can have several recipients. Never mutate another panel's copy.
+func panelPayload(payload map[string]any, panel string) map[string]any {
+	copy := make(map[string]any, len(payload)+1)
+	for key, value := range payload {
+		copy[key] = value
+	}
+	copy["panel"] = panel
+	return copy
 }

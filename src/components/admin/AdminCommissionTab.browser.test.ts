@@ -23,7 +23,7 @@ test('a superadmin can review both suggested agreements without publishing or ov
         });
       };
     }, { seller, supplier });
-    await page.click('header button[aria-label="باز کردن منوی پنل"]');
+    await page.click('button[aria-label="باز کردن منوی پنل"]');
     const section = 'dialog[open] a[data-section="commission"]';
     await page.waitForSelector(section);
     assert.match(await page.$eval(section, link => link.textContent ?? ''), /قراردادها/);
@@ -102,7 +102,7 @@ test('connected commission keeps the recorded report and price reviews and hides
         return originalFetch(input, options);
       };
     });
-    await page.click('header button[aria-label="باز کردن منوی پنل"]');
+    await page.click('button[aria-label="باز کردن منوی پنل"]');
     const section = 'dialog[open] a[data-section="commission"]';
     await page.waitForSelector(section);
     await page.$eval(section, link => link.closest('details')?.querySelector('summary')?.click());
@@ -142,7 +142,7 @@ test('mobile admin publishes only after confirming the reviewed contract draft',
         return Response.json({ version: terms.sellerContractVersion, text: terms.sellerContractText, available: true });
       };
     });
-    await page.click('header button[aria-label="باز کردن منوی پنل"]');
+    await page.click('button[aria-label="باز کردن منوی پنل"]');
     const section = 'dialog[open] a[data-section="commission"]';
     await page.waitForSelector(section);
     await page.$eval(section, link => link.closest('details')?.querySelector('summary')?.click());

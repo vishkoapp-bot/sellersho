@@ -4,10 +4,26 @@ import type { Page } from 'puppeteer';
 import { batch8Browser, waitText } from '../../../scripts/fixtures/catalog/batch8-browser';
 
 const visit = batch8Browser();
-const menuButton = 'header button[aria-label="باز کردن منوی پنل"]';
+const menuButton = 'button[aria-label="باز کردن منوی پنل"]';
 const menu = 'dialog[open][aria-labelledby="admin-menu-title"]';
 const title = (page: Page) => page.$eval('#admin-page-title', item => item.textContent);
 const mobileOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+
+test('super admin shortcuts preserve the section, history and sibling links', () =>
+  visit('/admin?admin=super', 390, async page => {
+    await page.waitForSelector('.admin-dock');
+    assert.equal((await page.$$('.admin-dock > *')).length, 5);
+    await page.click('.admin-dock a[href*=orders]');
+    await page.waitForSelector('[data-admin-section="orders"]');
+    assert.equal(await title(page), 'سفارش‌ها');
+    await page.click('.admin-related summary');
+    await page.click('.admin-related details a[href*=shipping-settings]');
+    await page.waitForSelector('[data-admin-section="shipping-settings"]');
+    assert.ok(await page.$('.admin-dock button[data-current]'));
+    await page.goBack();
+    await page.waitForSelector('.admin-dock a[aria-current="page"][href*=orders]');
+    assert.equal(await mobileOverflow(page), false);
+  }));
 
 test('a long mobile menu scrolls without moving the close button or the account actions', () =>
   visit('/admin?admin=super', 320, async page => {
@@ -102,7 +118,7 @@ test('anonymous direct admin order links keep the sign-in guard', { timeout: 120
 test('the retired subscribers link opens the default dashboard without a menu item or request', { timeout: 120000 }, () =>
   visit('/admin?admin=super&section=newsletter', 390, async page => {
     await page.waitForSelector('#admin-main', { visible: true });
-    assert.equal(await title(page), 'پیشخوان مدیریت');
+    assert.equal(await title(page), 'پیشخوان');
     await page.click(menuButton);
     await page.waitForSelector(menu);
     assert.equal(await page.$('a[data-section="newsletter"]'), null);
@@ -147,7 +163,7 @@ test('admin navigation resets scroll and opens the existing management lists', {
 test('the old store list opens the unified directory and the dropshipper dossier works on mobile', { timeout: 120000 }, () =>
   visit('/admin?admin=super&section=stores-list', 360, async page => {
     await waitText(page, 'فروشگاه مرکزی');
-    assert.equal(await title(page), 'مدیریت ویترین‌ها');
+    assert.equal(await title(page), 'فروشگاه‌ها');
     assert.equal(await page.$('aside [data-section="stores-list"]'), null);
     const opener = 'button[aria-label="مشاهده پرونده ویترین نمونه"]';
     await page.click(opener);

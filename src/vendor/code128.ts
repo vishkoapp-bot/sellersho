@@ -22,8 +22,25 @@ export function encodeCode128B(value: string): number[] {
     if (ascii < 32 || ascii > 127) throw new RangeError('Code 128-B requires ASCII 32–127.');
     return ascii - 32;
   });
-  const weightedSum = data.reduce((sum, word, index) => sum + word * (index + 1), startB);
-  return [startB, ...data, weightedSum % 103, 106];
+  return completeSymbol(startB, data);
+}
+
+function completeSymbol(start: number, data: number[]) {
+  const weightedSum = data.reduce((sum, word, index) => sum + word * (index + 1), start);
+  return [start, ...data, weightedSum % 103, 106];
+}
+
+/** Code 128 C packs pairs of digits, leaving wider bars at thermal-label widths.
+ * Never parse the whole identifier as a number: even leading zeroes are significant.
+ * A final unpaired digit is emitted in B, as are mixed references.
+ */
+export function encodeCode128(value: string): number[] {
+  if (!value || value.length > 80 || /[^\x20-\x7e]/.test(value)) throw new RangeError('Invalid barcode value.');
+  if (!/^[0-9]{4,}$/.test(value)) return encodeCode128B(value);
+  const pairs: number[] = [];
+  for (let i = 0; i + 1 < value.length; i += 2) pairs.push(Number(value.slice(i, i + 2)));
+  if (value.length % 2) pairs.push(100, value.charCodeAt(value.length - 1) - 32);
+  return completeSymbol(105, pairs);
 }
 
 export function renderCode128Svg(
@@ -34,12 +51,11 @@ export function renderCode128Svg(
   return renderBarcode(value, settings);
 }
 
-/** Code 128-B for shipment/provider references (not SPNCX unit codes). */
+/** Code 128 for variant, shipment and provider references (not SPNCX unit codes). */
 export function renderGenericCode128Svg(
   value: string,
   settings?: { moduleWidthPx?: number; heightPx?: number },
 ): string {
-  if (!value || value.length > 80 || /[^\x20-\x7e]/.test(value)) throw new RangeError('Invalid barcode value.');
   return renderBarcode(value, settings);
 }
 
@@ -54,7 +70,7 @@ function renderBarcode(value: string, { moduleWidthPx = 2, heightPx = 48 } = {})
     throw new RangeError('Invalid barcode dimensions.');
   }
 
-  const words = encodeCode128B(value);
+  const words = encodeCode128(value);
   const quietZone = 10;
   let offset = quietZone;
   const bars: string[] = [];
@@ -69,5 +85,5 @@ function renderBarcode(value: string, { moduleWidthPx = 2, heightPx = 48 } = {})
   }
   const width = (offset + quietZone) * moduleWidthPx;
   if (!Number.isSafeInteger(width)) throw new RangeError('Invalid barcode width.');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${heightPx}" width="${width}" height="${heightPx}" style="width: 100%; height: auto" fill="#000" aria-hidden="true"><rect width="100%" height="100%" fill="#fff"/>${bars.join('')}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" data-barcode-format="CODE128" shape-rendering="crispEdges" viewBox="0 0 ${width} ${heightPx}" width="${width}" height="${heightPx}" style="width: 100%; height: auto" fill="#000" aria-hidden="true"><rect width="100%" height="100%" fill="#fff"/>${bars.join('')}</svg>`;
 }

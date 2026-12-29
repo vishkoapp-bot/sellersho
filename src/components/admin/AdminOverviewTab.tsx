@@ -8,6 +8,7 @@ import { RouteLoading } from '../common/RouteLoading';
 import { AdminRegistrationStats } from './AdminRegistrationStats';
 
 interface Props {
+  supervisor?: boolean;
   onNavigateTab: (tab: string, filter?: ApprovalFilter) => void;
 }
 
@@ -157,7 +158,7 @@ const ErrorCard: React.FC<{ title: string; description: string; onRetry: () => v
   </div>
 );
 
-export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
+export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab, supervisor }) => {
   const { orders, stores, storeStatuses, products, formatPrice, toPersianDigits } = useStore();
   const [showFullReport, setShowFullReport] = useState(false);
   const [summary, setSummary] = useState<OverviewSummary | null>(null);
@@ -166,6 +167,7 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
   const [leaders, setLeaders] = useState<LeadersData | null>(null);
   const [alerts, setAlerts] = useState<OverviewAlert[] | null>(null);
   const [jobs, setJobs] = useState<ServerJob[] | null>(null);
+  const retryAlerts = React.useRef<() => void>(() => {});
   const [errors, setErrors] = useState<Record<string, boolean>>({});
 
   // D5: per-endpoint retry loaders (trends / leaders only). A retry clears
@@ -219,6 +221,12 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
         }
       } catch { markError('alerts'); }
       finally { refreshing = false; }
+    };
+    retryAlerts.current = () => {
+      if (refreshing) return;
+      setAlerts(null);
+      setErrors(prev => ({ ...prev, alerts: false }));
+      void refreshAlerts();
     };
     void refreshAlerts();
     window.addEventListener('focus', refreshAlerts);
@@ -332,107 +340,7 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
     </div>
   );
 
-  return (
-    <div className="space-y-4 pb-6">
-      <a href={approvalHref('stores')} onClick={event => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        onNavigateTab('approvals', 'stores');
-      }} className="panel-surface flex min-h-16 items-center gap-3 p-3 text-start hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand sm:px-5">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-deep">
-          <Store className="size-5" strokeWidth={1.75} aria-hidden="true" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-extrabold leading-6 text-slate-900">
-            بررسی تغییرات فروشگاه‌ها
-            {pendingChanges && <span className="rounded-full bg-amber-50 px-2 text-xs font-bold leading-6 text-amber-900">
-              {toPersianDigits(pendingChanges.count)} در انتظار تأیید
-            </span>}
-          </span>
-          <span className="block text-[13px] leading-6 text-[var(--ui-muted)]">نام، نشانی و دامنهٔ درخواستی دراپ‌شیپرها</span>
-        </span>
-        <span className="inline-flex shrink-0 items-center gap-2 text-sm font-bold text-brand-deep sm:min-h-11 sm:rounded-xl sm:bg-brand-deep sm:px-4 sm:text-white">
-          <span className="hidden sm:inline">بررسی درخواست‌ها</span>
-          <ChevronLeft className="size-5" aria-hidden="true" />
-        </span>
-      </a>
-      <nav aria-label="مسیرهای اصلی مدیریت" className="panel-surface grid overflow-hidden divide-y divide-[var(--ui-line)] md:grid-cols-3 md:divide-y-0 md:divide-x md:divide-x-reverse">
-        {everydayTasks.map(({ section, label, hint, Icon }) => (
-          <a key={section} href={adminSectionHref(section)} onClick={event => {
-            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            onNavigateTab(section);
-          }} className="flex min-h-16 min-w-0 items-center gap-3 p-3 text-start hover:bg-brand-bg focus-visible:outline-offset-[-3px]">
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-deep"><Icon className="size-[18px]" strokeWidth={1.75} aria-hidden="true" /></span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-extrabold leading-6 text-slate-900">{label}</span>
-              <span className="block text-[13px] leading-5 text-[var(--ui-muted)]">{hint}</span>
-            </span>
-            <ChevronLeft className="size-4 shrink-0 text-brand-deep" aria-hidden="true" />
-          </a>
-        ))}
-      </nav>
-      <AdminRegistrationStats onNavigateTab={tab => onNavigateTab(tab)} />
-      {/* Waiting tasks */}
-      <section className="panel-surface p-4 sm:p-5" aria-labelledby="admin-overview-alerts">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h2 id="admin-overview-alerts" className="flex items-center gap-2 text-base font-bold text-slate-900">
-            <AlertTriangle aria-hidden="true" className="size-4 shrink-0 text-brand-deep" strokeWidth={1.75} />
-            <span>کارهای نیازمند رسیدگی</span>
-            <ErrorBadge errorKey="alerts" />
-          </h2>
-          {sortedAlerts.length > 0 && (
-            <span className="shrink-0 text-[13px] font-semibold tabular-nums text-[var(--ui-muted)]">{toPersianDigits(sortedAlerts.length)} هشدار</span>
-          )}
-        </div>
-        {errors.alerts ? (
-          <p role="alert" className="py-2 text-sm text-rose-800">هشدارهای مدیریت دریافت نشدند.</p>
-        ) : alerts === null ? (
-          <RouteLoading label="در حال دریافت هشدارها…" compact />
-        ) : sortedAlerts.length === 0 ? (
-          <div className="flex items-center gap-2 py-2 text-brand-deep">
-            <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.5} />
-            <p className="text-sm leading-6">کار فوری برای رسیدگی وجود ندارد.</p>
-          </div>
-        ) : (
-          <ul className="divide-y divide-[var(--ui-line)] border-t border-[var(--ui-line)]">
-            {sortedAlerts.map((alert) => {
-              const style = SEVERITY_STYLES[alert.severity] || SEVERITY_STYLES.low;
-              return (
-                <li key={alert.id}>
-                  <button type="button" onClick={() => onNavigateTab(alert.tab, alert.id === 'pendingStoreChanges' ? 'stores' : 'all')} className="flex min-h-14 w-full items-center gap-3 px-2 py-2 text-start hover:bg-brand-bg">
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-bold text-slate-900">{alert.title}</span>
-                      <span className="block text-[13px] leading-6 text-[var(--ui-muted)]">{alertSubtitle(alert)}</span>
-                    </span>
-                    <bdi className={`rounded-lg px-2 py-1 text-sm font-bold tabular-nums ${style}`}>{toPersianDigits(alert.count)}</bdi>
-                    <ChevronLeft aria-hidden="true" className="size-4 shrink-0 text-[var(--ui-muted)]" />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      <section aria-label="خلاصهٔ عملکرد" className="panel-surface p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-            <ShieldCheck aria-hidden="true" className="size-5 text-brand-deep" /> نمای کلی سلرشو
-          </h2>
-          {hasAnyError && <span title={`خطا در دریافت: ${failedKeys.join('، ')}`} className="rounded-lg bg-amber-50 px-2 py-1 text-xs font-bold text-amber-900">خطا در دریافت برخی داده‌ها</span>}
-        </div>
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 rounded-xl bg-slate-50 px-3 py-2 text-sm leading-6">
-          <dl className="flex flex-wrap gap-x-2 text-slate-700">
-            <dt>عملیات خودکار سرور</dt>
-            <dd className={`font-bold ${jobsHaveError ? 'text-rose-800' : 'text-slate-900'}`}>{jobsStatus()} <ErrorBadge errorKey="jobs" /></dd>
-          </dl>
-          {jobs !== null && jobs.length > 0 && (
-            <button type="button" onClick={() => onNavigateTab('jobs-queue')} className="inline-flex min-h-11 items-center text-xs font-bold text-brand-deep underline underline-offset-4">دیدن جزئیات</button>
-          )}
-        </div>
-      </section>
-
+  const figures = (
       <dl aria-label="آمار فروش و سفارش‌ها" className="admin-overview-figures panel-surface">
         {([
           {
@@ -454,22 +362,70 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
           },
         ]).map(({ label, definition, value, unit, context, comparison }, index) => (
           <div key={label}>
-            <dt title={definition} className="text-[13px] font-semibold leading-6 text-[var(--ui-muted)]">
+            <dt title={definition} className="text-sm font-semibold leading-6 text-[var(--ui-muted)]">
               {label} {index === 0 && <ErrorBadge errorKey="summary" />}
             </dt>
             <dd className="mt-1 flex flex-wrap items-baseline gap-x-1 text-[var(--ui-ink)] tabular-nums">
               <bdi dir="ltr" className="text-xl font-bold wrap-anywhere sm:text-2xl">{value ?? '—'}</bdi>
-              {value !== null && <span className="text-[13px] text-[var(--ui-muted)]">{unit}</span>}
+              {value !== null && <span className="text-sm text-[var(--ui-muted)]">{unit}</span>}
             </dd>
-            <dd className="mt-2 text-[13px] leading-5 text-[var(--ui-muted)]">
+            {(!supervisor || comparison !== null) && <dd className="mt-2 text-sm leading-5 text-[var(--ui-muted)]">
               <span className="block">{context}</span>
               <bdi className="font-semibold tabular-nums">{comparison ?? '—'}</bdi>
               {comparison !== null && <span className="ms-1">{unit}</span>}
-            </dd>
+            </dd>}
           </div>
         ))}
       </dl>
-
+  );
+  const otherAlerts = supervisor ? sortedAlerts.filter(alert => alert.id !== 'pendingStoreChanges') : sortedAlerts;
+  const inbox = (
+      <section className="panel-surface p-4 sm:p-5" aria-labelledby="admin-overview-alerts">
+        <div className={supervisor ? "sr-only" : "mb-2 flex items-center justify-between gap-2"}>
+          <h2 id="admin-overview-alerts" className="flex items-center gap-2 text-base font-bold text-slate-900">
+            <AlertTriangle aria-hidden="true" className="size-4 shrink-0 text-brand-deep" strokeWidth={1.5} />
+            <span>کارهای نیازمند رسیدگی</span>
+            <ErrorBadge errorKey="alerts" />
+          </h2>
+          {sortedAlerts.length > 0 && (
+            <span className="shrink-0 text-sm font-semibold tabular-nums text-[var(--ui-muted)]">{toPersianDigits(sortedAlerts.length)} هشدار</span>
+          )}
+        </div>
+        {errors.alerts ? (
+          <p role="alert" className="py-2 text-sm text-rose-800">هشدارهای مدیریت دریافت نشدند.{' '}
+            <button type="button" className="underline" onClick={() => retryAlerts.current()}>تلاش دوباره</button>
+          </p>
+        ) : alerts === null ? (
+          <RouteLoading label="در حال دریافت هشدارها…" compact />
+        ) : otherAlerts.length === 0 ? (
+          supervisor && pendingChanges ? null :
+          <div className="flex items-center gap-2 py-2 text-brand-deep">
+            <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.5} />
+            <p className="text-sm leading-6">کار فوری برای رسیدگی وجود ندارد.</p>
+          </div>
+        ) : (
+          <ul className="divide-y divide-[var(--ui-line)] border-t border-[var(--ui-line)]">
+            {otherAlerts.map((alert) => {
+              const style = SEVERITY_STYLES[alert.severity] || SEVERITY_STYLES.low;
+              return (
+                <li key={alert.id}>
+                  <button type="button" onClick={() => onNavigateTab(alert.tab, alert.id === 'pendingStoreChanges' ? 'stores' : 'all')} className="flex min-h-14 w-full items-center gap-3 px-2 py-2 text-start hover:bg-brand-bg">
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-bold text-slate-900">{alert.title}</span>
+                      <span className="block text-sm leading-6 text-[var(--ui-muted)]">{alertSubtitle(alert)}</span>
+                    </span>
+                    <bdi className={`rounded-lg px-2 py-1 text-sm font-bold tabular-nums ${style}`}>{toPersianDigits(alert.count)}</bdi>
+                    <ChevronLeft aria-hidden="true" className="size-4 shrink-0 text-[var(--ui-muted)]" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+  );
+  const reports = (
+    <>
       {/* 30-day trend charts */}
       <div className="panel-surface space-y-3 p-4 sm:p-5">
         <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
@@ -512,11 +468,11 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
             <div className="space-y-1.5">
               {funnelStages.map((stage) => (
                 <div key={stage.label} className="grid grid-cols-[minmax(96px,1fr)_minmax(24px,2fr)_auto] items-center gap-3">
-                  <span className="text-[13px] text-[var(--ui-muted)]">{stage.label}</span>
+                  <span className="text-sm text-[var(--ui-muted)]">{stage.label}</span>
                   <div className="h-2 overflow-hidden rounded-sm bg-brand-soft" aria-hidden="true">
                     <div className="h-full bg-brand" style={{ inlineSize: `${(stage.value / funnelMax) * 100}%` }} />
                   </div>
-                  <bdi className="min-w-[4ch] text-end text-[13px] font-bold tabular-nums">{toPersianDigits(stage.value)}</bdi>
+                  <bdi className="min-w-[4ch] text-end text-sm font-bold tabular-nums">{toPersianDigits(stage.value)}</bdi>
                 </div>
               ))}
             </div>
@@ -617,7 +573,98 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
           </div>
         </button>
       </div>
+    </>
+  );
+  return (
+    <div className={supervisor ? 'admin-home' : 'space-y-4 pb-6'}>
+      {supervisor ? <>
+        {figures}
+        <div className="admin-queue">
+          <div className="admin-queue-heading">
+            <h2>نیازمند رسیدگی</h2>
+            <a href={adminSectionHref('approvals')} onClick={event => {
+              if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              onNavigateTab('approvals');
+            }}>بررسی درخواست‌ها <ChevronLeft size={16} strokeWidth={1.5} aria-hidden /></a>
+          </div>
+          <a className="admin-store-changes" href={approvalHref('stores')} onClick={event => {
+            if (event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            event.preventDefault();
+            onNavigateTab('approvals', 'stores');
+          }}>
+            تغییرات فروشگاه‌ها
+            {pendingChanges && <b>{toPersianDigits(pendingChanges.count)} در انتظار تأیید</b>}
+            <ChevronLeft size={16} strokeWidth={1.5} aria-hidden />
+          </a>
+          {inbox}
+        </div>
+        <AdminRegistrationStats onNavigateTab={tab => onNavigateTab(tab)} />
+      </> : <>
+      <a href={approvalHref('stores')} onClick={event => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        onNavigateTab('approvals', 'stores');
+      }} className="panel-surface flex min-h-16 items-center gap-3 p-3 text-start hover:bg-brand-bg focus-visible:outline-2 focus-visible:outline-brand sm:px-5">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-deep">
+          <Store className="size-5" strokeWidth={1.5} aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-extrabold leading-6 text-slate-900">
+            بررسی تغییرات فروشگاه‌ها
+            {pendingChanges && <span className="rounded-full bg-amber-50 px-2 text-xs font-bold leading-6 text-amber-900">
+              {toPersianDigits(pendingChanges.count)} در انتظار تأیید
+            </span>}
+          </span>
+          <span className="block text-sm leading-6 text-[var(--ui-muted)]">نام، نشانی و دامنهٔ درخواستی دراپ‌شیپرها</span>
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-2 text-sm font-bold text-brand-deep sm:min-h-11 sm:rounded-xl sm:bg-brand-deep sm:px-4 sm:text-white">
+          <span className="hidden sm:inline">بررسی درخواست‌ها</span>
+          <ChevronLeft className="size-5" aria-hidden="true" />
+        </span>
+      </a>
+      <nav aria-label="مسیرهای اصلی مدیریت" className="panel-surface grid overflow-hidden divide-y divide-[var(--ui-line)] md:grid-cols-3 md:divide-y-0 md:divide-x md:divide-x-reverse">
+        {everydayTasks.map(({ section, label, hint, Icon }) => (
+          <a key={section} href={adminSectionHref(section)} onClick={event => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            onNavigateTab(section);
+          }} className="flex min-h-16 min-w-0 items-center gap-3 p-3 text-start hover:bg-brand-bg focus-visible:-outline-offset-2">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-deep"><Icon className="size-5" strokeWidth={1.5} aria-hidden="true" /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-extrabold leading-6 text-slate-900">{label}</span>
+              <span className="block text-sm leading-5 text-[var(--ui-muted)]">{hint}</span>
+            </span>
+            <ChevronLeft className="size-4 shrink-0 text-brand-deep" aria-hidden="true" />
+          </a>
+        ))}
+      </nav>
+      <AdminRegistrationStats onNavigateTab={tab => onNavigateTab(tab)} />
+        {inbox}
+      </>}
+      <section aria-label="خلاصهٔ عملکرد" className="panel-surface p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
+            <ShieldCheck aria-hidden="true" className="size-5 text-brand-deep" /> نمای کلی سلرشو
+          </h2>
+          {hasAnyError && <span title={`خطا در دریافت: ${failedKeys.join('، ')}`} className="rounded-lg bg-amber-50 px-2 py-1 text-xs font-bold text-amber-900">خطا در دریافت برخی داده‌ها</span>}
+        </div>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 rounded-xl bg-slate-50 px-3 py-2 text-sm leading-6">
+          <dl className="flex flex-wrap gap-x-2 text-slate-700">
+            <dt>عملیات خودکار سرور</dt>
+            <dd className={`font-bold ${jobsHaveError ? 'text-rose-800' : 'text-slate-900'}`}>{jobsStatus()} <ErrorBadge errorKey="jobs" /></dd>
+          </dl>
+          {jobs !== null && jobs.length > 0 && (
+            <button type="button" onClick={() => onNavigateTab('jobs-queue')} className="inline-flex min-h-11 items-center text-xs font-bold text-brand-deep underline underline-offset-4">دیدن جزئیات</button>
+          )}
+        </div>
+      </section>
 
+      {!supervisor && figures}
+      {supervisor ? <details className="admin-reports">
+        <summary>گزارش فروش، سفارش‌ها و برترین‌ها</summary>
+        {reports}
+      </details> : reports}
       {/* Full report (live trailing button + modal; label corrected to live's) */}
       <button
         onClick={() => setShowFullReport(true)}

@@ -1,3 +1,4 @@
+import { HelpExplainer } from '../common/HelpExplainer';
 import React, { useEffect, useState } from 'react';
 import { ApiError, apiRequest } from '../../services/apiClient';
 
@@ -69,14 +70,15 @@ export function PlatformTapinSettings() {
 
   return <section aria-labelledby="central-tapin" className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 id="central-tapin" className="font-bold text-slate-900">اتصال تاپین انبار مرکزی</h2>
+      <div className="flex items-center gap-2">
+        <h2 id="central-tapin" className="font-bold text-slate-900">اتصال تاپین انبار مرکزی</h2>
+        <HelpExplainer title="اتصال تاپین" text="تست اتصال، دسترسی پست و تیپاکس را بدون ثبت سفارش بررسی می‌کند. هنگام تنظیم اتصال، توکن را کامل از پنل تاپین کپی کنید. پس از ذخیره نمایش داده نمی‌شود." />
+      </div>
       {current && <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700">
         {current.managed ? 'مدیریت از سرور' : current.configured ? 'ذخیره‌شده' : 'تنظیم نشده'}
       </span>}
     </div>
     {current && <>
-      <p className="my-3 text-sm leading-7 text-slate-600">تست اتصال، دسترسی پست و تیپاکس را بدون ثبت سفارش بررسی می‌کند.
-        {!current.managed && ' توکن را کامل از پنل تاپین کپی کنید. پس از ذخیره نمایش داده نمی‌شود.'}</p>
       <fieldset disabled={!!busy} className="grid min-w-0 gap-3 text-sm sm:grid-cols-2">
         <label>شناسه فروشگاه تاپین
           <input dir="ltr" className="mt-1 block min-h-11 w-full rounded-lg border px-3" readOnly={current.managed}

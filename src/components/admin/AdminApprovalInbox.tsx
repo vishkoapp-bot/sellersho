@@ -272,7 +272,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
           }}>نمایش همهٔ درخواست‌ها</button>}
         </div>
       ) : (
-        <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+        <div className="admin-requests grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
           {filtered.map(item => {
             const sameField = related.get(item.entityType + '/' + item.targetId) ?? 0;
             const Icon = requestIcons[item.entityType] ?? Inbox;

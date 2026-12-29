@@ -35,6 +35,10 @@ function attachCover(page: Page) {
 test('opening an approval notification locates the published product by ID even when titles match', { timeout: 35000 }, async t => {
   let markedRead: unknown;
   const { page, base, clickButton } = await openSupplierFixture(t, (path, method, body) => {
+    if (path === '/supplier/exclusivity-challenges') return { body: [
+      { id: 'pending', productTitle: 'درخواست باز انحصار', status: 'pending' },
+      { id: 'resolved', productTitle: 'نتیجهٔ قبلی', status: 'rejected' },
+    ] };
     if (path === '/supplier/notifications') return { body: { notifications: [approval], unreadCount: 1 } };
     if (path === '/supplier/notifications/read' && method === 'POST') {
       markedRead = body;
@@ -47,6 +51,7 @@ test('opening an approval notification locates the published product by ID even 
     if (path === '/supplier/products/proposals') return { body: [
       { ...proposal, status: 'approved', entity_type: 'proposed_product', product_id: 'new-product', rejection_reason: 'یادداشت تأیید مدیر' },
       { ...proposal, id: 'mutation', status: 'approved', entity_type: 'product_gallery_update' },
+      { ...proposal, id: 'pending-edit', entity_type: 'product_amendment', productId: 'old-product', status: 'pending' },
       { ...proposal, id: 'needs-edit', status: 'rejected', rejection_reason: 'اندازه‌ها را کامل کنید.' },
     ] };
   });
@@ -79,15 +84,21 @@ test('opening an approval notification locates the published product by ID even 
   await page.reload();
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-labelledby') === 'supplier-product-title-new-product');
   await page.goto(`${base}?section=products&view=proposals`);
-  const approvalCard = await page.waitForSelector('#proposal-card-proposal-new');
-  assert.ok(approvalCard);
-  assert.doesNotMatch(await approvalCard.evaluate(card => card.textContent || ''), /عدم تأیید/);
-  assert.match(await approvalCard.evaluate(card => card.textContent || ''), /یادداشت مدیر/);
-  const mutationCard = await page.waitForSelector('#proposal-card-mutation');
-  assert.ok(mutationCard);
-  assert.doesNotMatch(await mutationCard.evaluate(card => card.textContent || ''), /در حال فروش/);
-  await clickButton('مشاهدهٔ کالای تأییدشده', '#proposal-card-proposal-new');
-  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-labelledby') === 'supplier-product-title-new-product');
+  await page.waitForSelector('#proposal-card-pending-edit');
+  const queue = await page.$$eval('[id^="proposal-card-"]', cards => cards.map(c => c.id));
+  assert.deepEqual(queue, ['proposal-card-pending-edit']);
+  assert.deepEqual(await page.$$eval('.supply-product-tabs button', buttons => buttons.map(b => b.textContent)),
+    ['کالاهای من', 'در انتظار بررسی', 'مکمل‌ها']);
+  await page.waitForFunction(() => document.body.innerText.includes('درخواست باز انحصار'));
+  assert.doesNotMatch(await page.$eval('.supply-catalog', el => el.textContent ?? ''), /یادداشت مدیر|اندازه‌ها را کامل کنید|نتیجهٔ قبلی/);
+  await clickButton('کالاهای من', '.supply-product-tabs');
+  await page.waitForSelector('#supplier-product-title-new-product');
+  const approved = await page.$eval('article[aria-labelledby="supplier-product-title-new-product"]', n => n.textContent || '');
+  assert.match(approved, /یادداشت مدیر.*یادداشت تأیید مدیر/);
+  assert.doesNotMatch(approved, /عدم تأیید/);
+  assert.equal(await page.$('#proposal-card-mutation'), null);
+  await page.click('.supply-catalog details.supply-fold summary');
+  await page.waitForFunction(() => document.body.innerText.includes('نتیجهٔ قبلی'));
   await page.goto(`${base}?section=products&product=missing-product`);
   await page.waitForFunction(() => [...document.querySelectorAll('main [role="status"]')].some(item => item.textContent?.includes('در فهرست کالاهای حساب شما پیدا نشد')));
   assert.equal(await page.$('article[tabindex="-1"]'), null);
@@ -383,10 +394,10 @@ test('multi-model submission keeps the draft on rejection and verifies an uncert
   assert.equal((submittedMany?.variants as unknown[]).length, 2);
   await page.reload();
   await submit();
-  await page.waitForFunction(() => document.querySelector('.proposal-actions [role=alert]')?.textContent?.includes('پیشنهادها'));
+  await page.waitForFunction(() => document.querySelector('.proposal-actions [role=alert]')?.textContent?.includes('در انتظار بررسی'));
   assert.equal(attempts, 2);
   await submit();
-  await page.waitForFunction(() => document.querySelector('.proposal-actions [role=alert]')?.textContent?.includes('پیشنهادها'));
+  await page.waitForFunction(() => document.querySelector('.proposal-actions [role=alert]')?.textContent?.includes('در انتظار بررسی'));
   assert.equal(attempts, 3);
   await submit();
   await page.waitForSelector('#proposal-card-proposal-new');
@@ -406,7 +417,7 @@ test('a rejected legacy price can be corrected using Persian digits and grouping
       return { body: { success: true } };
     }
   });
-  await page.goto(`${base}?section=products&view=proposals`);
+  await page.goto(`${base}?section=products&view=needs-correction`);
   await clickButton('بازخورد و ارسال مجدد');
   const price = await page.waitForSelector('dialog[open] input[inputmode="numeric"]');
   assert.ok(price);
@@ -469,7 +480,7 @@ test('published product edits and sale suspension await approval and leave the c
   await page.waitForSelector('.supply-proposal', { hidden: true });
   assert.deepEqual(writes[1], { edits: [{ operation: 'availability', changes: { isActive: false } }] });
   assert.match(await page.$eval('.supply-product', el => el.textContent ?? ''), /تأییدشده/);
-  await page.goto(base + '?section=products&view=proposals');
+  await page.goto(base + '?section=products&view=needs-correction');
   await clickButton('اصلاح و ارسال مجدد');
   await page.waitForSelector(titleInput);
   assert.equal(await page.$eval(titleInput, n => (n as HTMLInputElement).value), productTitle + ' چرمی');
@@ -566,7 +577,7 @@ for (const sku of [false, true]) test('one revision for price, inventory and mod
     assert.equal(edits[3].changes.name, 'کیف آبی روشن');
   }
   assert.match(await page.$eval('.supply-product', el => el.textContent ?? ''), /۱۰٬۰۰۰/);
-  await page.goto(base + '?section=products&view=proposals');
+  await page.goto(base + '?section=products&view=needs-correction');
   await clickButton('اصلاح و ارسال مجدد');
   await page.waitForSelector('.supply-progress li:nth-child(2) button');
   await page.click('.supply-progress li:nth-child(2) button');

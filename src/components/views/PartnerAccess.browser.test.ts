@@ -229,10 +229,12 @@ test('only super admin can edit days, bad inputs and stale updates cannot overwr
     const late = await page.openFixture(admin + '&launch=late', 360);
     await fillInput(late, input, '۵');
     await late.waitForSelector(submit + ':disabled');
+    await late.$eval('#admin-main form input[type="checkbox"]', node => node.scrollIntoView({ block: 'center' }));
     await late.tap('#admin-main form input[type="checkbox"]');
     await late.waitForSelector(submit + ':enabled');
     await fillInput(late, input, '۴');
     await late.waitForSelector(submit + ':disabled');
+    await late.$eval('#admin-main form input[type="checkbox"]', node => node.scrollIntoView({ block: 'center' }));
     await late.tap('#admin-main form input[type="checkbox"]');
     await late.tap(submit);
     await waitText(late, 'کمپین پایان یافته است');

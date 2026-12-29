@@ -209,6 +209,37 @@ func TestSellerProductCandidates(t *testing.T) {
 	reject(url.Values{"topic": {strings.Repeat("x", 51)}})
 	reject(url.Values{"topic": make([]string, 101)})
 
+	matches, err := repository.NewCatalogRepository(db).PublicCatalogSearchMatches(context.Background(), []string{prefix}, store.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := matches[prefix]
+	if len(results) != 4 {
+		t.Fatalf("expected 4 search suggestions, got %d", len(results))
+	}
+	seenEmpty := false
+	for _, m := range results {
+		if m.InStock == nil || (seenEmpty && *m.InStock) {
+			t.Fatalf("search suggestions are missing availability or out of order: %s", m.ProductID)
+		}
+		if !*m.InStock {
+			seenEmpty = true
+		}
+	}
+	if !seenEmpty || !*results[0].InStock {
+		t.Fatal("expected mixed search availability")
+	}
+	ranked := url.Values{"q": {prefix}, "availableFirst": {"1"}, "inStockOnly": {"false"}, "limit": {"1"}}
+	for i, id := range []string{ready, variant, active, inactive, low} {
+		part := get(ranked, id)
+		if part.HasMore != (i < 4) || (part.NextCursor != "") != part.HasMore {
+			t.Fatal("incorrect stock bucket cursor")
+		}
+		ranked.Set("cursor", part.NextCursor)
+	}
+	ranked.Set("cursor", first.NextCursor)
+	reject(ranked)
+	get(url.Values{"q": {prefix}, "availableFirst": {"1"}, "inStockOnly": {"false"}, "topic": {"category:" + child, niche}}, ready, inactive)
 	available := url.Values{"q": {prefix}, "inStockOnly": {"true"}, "limit": {"1"}}
 	one := get(available, ready)
 	if !one.HasMore || one.NextCursor == "" {

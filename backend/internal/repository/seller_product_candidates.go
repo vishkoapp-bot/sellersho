@@ -45,7 +45,8 @@ type SellerProductCandidateFilter struct {
 	Limit         int
 	// nil keeps the original response and the ID validation path lightweight.
 	// false includes availability for every item, true also filters before LIMIT.
-	InStockOnly *bool
+	InStockOnly                      *bool
+	AvailableFirst, AfterUnavailable bool
 }
 
 const sellerCandidateInStock = `p.is_active AND ` + catalogSellableStockPredicate
@@ -66,17 +67,18 @@ func (r *StoreRepository) ListSellerProductCandidates(ctx context.Context, store
 	stockColumn, scopeJoin, stockCondition := "NULL::boolean", "", ""
 	if filter.InStockOnly != nil {
 		scopeJoin = " JOIN stores scope_store ON scope_store.id=$1"
-		stockColumn = sellerCandidateInStock
+		stockColumn = "COALESCE((" + sellerCandidateInStock + "), false)"
 		if *filter.InStockOnly {
 			stockColumn = "TRUE"
 			stockCondition = " AND " + sellerCandidateInStock
 		}
 	}
-	query := `SELECT p.id, p.title, COALESCE(p.image_url, ''), p.is_active, ` + stockColumn + `
+	query := `SELECT p.id, p.title, COALESCE(p.image_url, ''), p.is_active, ` + stockColumn + ` AS available
 		FROM products p` + scopeJoin + `
 		WHERE p.id <> '' AND p.supplier_base_cost > 0 AND ` + notSuspendedSupplierClause + `
 		AND NOT EXISTS (SELECT 1 FROM store_products sp WHERE sp.store_id = $1 AND sp.product_id = p.id)` + stockCondition
-	if after := filter.After; after != "" {
+	ranked := filter.AvailableFirst && filter.InStockOnly != nil && !*filter.InStockOnly
+	if after := filter.After; after != "" && !ranked {
 		query += ` AND p.id > ` + arg(after)
 	}
 	if search := filter.Search; search != "" {
@@ -101,7 +103,18 @@ func (r *StoreRepository) ListSellerProductCandidates(ctx context.Context, store
 			SELECT slug FROM categories JOIN selected_categories USING(id)
 		) OR p.id IN (SELECT product_id FROM product_niches WHERE niche_id=ANY(` + selected + `)))`
 	}
-	rows, err := r.db.QueryContext(ctx, query+` ORDER BY p.id LIMIT $2`, args...)
+	if ranked {
+		// Keep the stock bucket in the cursor so an unavailable item with an
+		// earlier id is still visited after the last sellable item.
+		query = "SELECT * FROM (" + query + ") AS candidates"
+		if filter.After != "" {
+			query += " WHERE (NOT available, id) > (" + arg(filter.AfterUnavailable) + "::boolean, " + arg(filter.After) + ")"
+		}
+		query += " ORDER BY available DESC, id"
+	} else {
+		query += " ORDER BY p.id"
+	}
+	rows, err := r.db.QueryContext(ctx, query+` LIMIT $2`, args...)
 	if err != nil {
 		return nil, false, err
 	}

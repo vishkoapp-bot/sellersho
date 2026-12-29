@@ -267,7 +267,6 @@ export const AdminCatalogTab: React.FC<{ canEdit?: boolean }> = ({ canEdit = fal
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 id="admin-catalog-queue" ref={queueHeading} tabIndex={-1} className="text-base font-extrabold leading-7 text-slate-900 focus-visible:outline-brand">صف بازبینی کالا</h2>
-            <p className="text-sm leading-6 text-slate-600">مشخصات، تصاویر، بارکد و گارانتی کالا را پیش از انتشار بررسی کنید.</p>
           </div>
           <button type="button" onClick={() => void refreshProposals()} disabled={loading} className={secondaryButton}>
             <RefreshCw aria-hidden="true" className="size-4 shrink-0" /> به‌روزرسانی صف بازبینی
@@ -418,7 +417,7 @@ export const AdminCatalogTab: React.FC<{ canEdit?: boolean }> = ({ canEdit = fal
                   </div>
                 </div>
                 <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-                  {canEdit && <button type="button" className={secondaryButton} onClick={() => setEditing(product.id)}>ویرایش کالا</button>}
+                  {canEdit && <button type="button" className={secondaryButton + " admin-edit-link"} onClick={() => setEditing(product.id)}>ویرایش کالا</button>}
                   {!inactive && <button type="button" onClick={() => setActiveView('product_detail', { productId: product.id })}
                     aria-label={'مشاهده ' + product.title + ' در کاتالوگ'} className={secondaryButton}>
                     <Eye aria-hidden="true" className="size-4 shrink-0" /> مشاهده

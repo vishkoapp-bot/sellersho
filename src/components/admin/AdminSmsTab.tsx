@@ -98,7 +98,7 @@ export function AdminSmsTab() {
         <h2 className="text-base font-extrabold text-slate-900">اتصال پیامک و سابقهٔ ارسال</h2>
         <button type="button" disabled={busy || loading} onClick={() => void reload()}
           className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-brand-deep disabled:opacity-50">
-          <RefreshCw aria-hidden="true" className="size-4" /> به‌روزرسانی
+          <RefreshCw aria-hidden="true" className="size-4" /><span className="sr-only sm:not-sr-only">به‌روزرسانی</span>
         </button>
       </div>
       {notice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800 [overflow-wrap:anywhere]">{notice}</p>}

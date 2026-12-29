@@ -1,3 +1,4 @@
+import { HelpExplainer } from '../common/HelpExplainer';
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
@@ -34,15 +35,24 @@ export const AdminCommissionTab: React.FC = () => {
   const [commission, setCommission] = useState<CommissionDto | null>(null);
   const [commissionError, setCommissionError] = useState(false);
 
+  const [attempt, retry] = useState(0);
   useEffect(() => {
+    let current = true;
+    setCommission(null);
     setCommissionError(false);
     financeApi.getCommission(commissionDays)
-      .then((res) => setCommission(res && res.success ? res : null))
-      .catch(() => setCommissionError(true));
-  }, [commissionDays]);
+      .then(res => {
+        if (!current) return;
+        if (res?.success) setCommission(res);
+        else setCommissionError(true);
+      })
+      .catch(() => { if (current) setCommissionError(true); });
+    return () => { current = false; };
+  }, [commissionDays, attempt]);
 
   // Gap 11: price-increase review queue (GET /admin/price-increases).
   const [priceIncreases, setPriceIncreases] = useState<AdminPriceIncreaseDto[]>([]);
+  const [loadingPrices, setLoadingPrices] = useState(true);
   const [priceIncreasesError, setPriceIncreasesError] = useState(false);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [grantProductId, setGrantProductId] = useState('');
@@ -50,12 +60,16 @@ export const AdminCommissionTab: React.FC = () => {
   const [grantTicketId, setGrantTicketId] = useState('');
 
   const loadPriceIncreases = async () => {
+    setLoadingPrices(true);
     try {
       const list = await adminApi.getPriceIncreases('pending');
-      setPriceIncreases(Array.isArray(list) ? list : []);
+      if (!Array.isArray(list)) throw new Error();
+      setPriceIncreases(list);
       setPriceIncreasesError(false);
     } catch {
       setPriceIncreasesError(true);
+    } finally {
+      setLoadingPrices(false);
     }
   };
   useEffect(() => { void loadPriceIncreases(); }, []);
@@ -172,7 +186,8 @@ export const AdminCommissionTab: React.FC = () => {
           </div>
         </div>
         {commissionError ? (
-          <p className="p-3.5 text-[11px] text-rose-600">خطا در بارگذاری سهم ثبت‌شده.</p>
+          <div role="alert" className="p-4 text-sm">خطا در بارگذاری سهم ثبت‌شده.{' '}
+            <button type="button" className="min-h-11 underline" onClick={() => retry(n => n + 1)}>تلاش دوباره</button></div>
         ) : commission ? commission.total === 0 ? (
           <div className="p-3.5 text-[11px] text-slate-500 leading-relaxed">
             <span className="font-bold text-slate-600 block mb-1">—</span>
@@ -180,7 +195,7 @@ export const AdminCommissionTab: React.FC = () => {
           </div>
         ) : (
           <div className="px-3.5 pb-3.5 space-y-2.5">
-            <div className="bg-gradient-to-l from-slate-900 via-teal-950 to-slate-900 rounded-xl p-3 text-white">
+            <div className="bg-brand-deep rounded-xl p-3 text-white">
               <span className="text-[11px] font-bold opacity-90">جمع سهم ثبت‌شده روی سفارش‌های پرداخت‌شده</span>
               <div className="text-xl font-extrabold mt-1">{formatPrice(commission.total)} <span className="text-[10px] font-normal opacity-80">تومان</span></div>
               <div className="flex gap-3 mt-1.5 text-[10px] opacity-90">
@@ -306,17 +321,16 @@ export const AdminCommissionTab: React.FC = () => {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-amber-600">
             <TrendingUp className="w-4 h-4"  strokeWidth={1.5}/>
-            <h3 className="text-xs font-bold text-slate-800">صف بررسی افزایش قیمت تأمین‌کنندگان</h3>
+            <h3 className="text-sm font-bold text-slate-800">بررسی افزایش قیمت</h3>
+            <HelpExplainer title="افزایش قیمت تأمین‌کننده" text="افزایش قیمت بیش از سقف مجاز، در دورهٔ قفل قیمت یا برای کالای دارای توافق ثبات قیمت، نیازمند بررسی است. تأیید درخواست قیمت مرجع را تغییر می‌دهد." />
           </div>
-          <span className="text-[10px] bg-amber-50 text-amber-700 font-bold px-2 py-0.5 rounded-full border border-amber-200">
+          {!priceIncreasesError && !loadingPrices && <span className="text-sm">
             {toPersianDigits(priceIncreases.length)} در انتظار بررسی
-          </span>
+          </span>}
         </div>
-        <p className="text-[10px] text-slate-500 leading-relaxed">
-          افزایش قیمت عمده بالاتر از سقف مجاز، در بازه قفل‌شده، برای کالای تحت توافق ثبات قیمت یا بالاتر از سقف استثنا، پیش از اعمال به این صف می‌آید. تأیید درخواست، قیمت مرجع کالا را به‌روزرسانی می‌کند.
-        </p>
-        {priceIncreasesError ? (
-          <p className="text-[11px] text-rose-600">خطا در بارگذاری صف بررسی افزایش قیمت.</p>
+        {loadingPrices ? <p role="status">در حال دریافت درخواست‌ها…</p> : priceIncreasesError ? (
+          <div role="alert" className="text-sm">خطا در بارگذاری صف بررسی افزایش قیمت.{' '}
+            <button type="button" className="min-h-11 underline" onClick={() => void loadPriceIncreases()}>تلاش دوباره</button></div>
         ) : priceIncreases.length === 0 ? (
           <p className="text-[11px] text-slate-400">درخواستی در انتظار بررسی نیست.</p>
         ) : (
@@ -340,18 +354,24 @@ export const AdminCommissionTab: React.FC = () => {
             ))}
           </div>
         )}
-        <div className="border-t border-slate-100 pt-2.5 space-y-2">
-          <p className="text-[10px] font-bold text-slate-700">ثبت یا لغو استثنای افزایش قیمت برای یک کالا</p>
-          <div className="grid grid-cols-3 gap-2">
-            <input type="text" value={grantProductId} onChange={(e) => setGrantProductId(e.target.value)} placeholder="شناسه کالا" className="text-[11px] p-2 rounded-xl bg-slate-50 border border-slate-200 font-mono focus:outline-hidden" />
-            <input type="number" value={grantCapPct} onChange={(e) => setGrantCapPct(e.target.value)} placeholder="سقف استثنا (٪)" className="text-[11px] p-2 rounded-xl bg-slate-50 border border-slate-200 font-bold focus:outline-hidden" />
-            <input type="text" value={grantTicketId} onChange={(e) => setGrantTicketId(e.target.value)} placeholder="شناسه تیکت (اختیاری)" className="text-[11px] p-2 rounded-xl bg-slate-50 border border-slate-200 font-mono focus:outline-hidden" />
+        <details className="space-y-3 border-t border-slate-200">
+          <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold">ثبت یا لغو استثنای افزایش قیمت</summary>
+          <div className="grid gap-3 text-sm sm:grid-cols-3">
+            <label>شناسه کالا
+              <input type="text" value={grantProductId} onChange={(e) => setGrantProductId(e.target.value)} className="block min-h-11 w-full rounded-lg border p-2 text-base" />
+            </label>
+            <label>سقف استثنا (٪)
+              <input type="number" value={grantCapPct} onChange={(e) => setGrantCapPct(e.target.value)} className="block min-h-11 w-full rounded-lg border p-2 text-base" />
+            </label>
+            <label>شناسه تیکت (اختیاری)
+              <input type="text" value={grantTicketId} onChange={(e) => setGrantTicketId(e.target.value)} className="block min-h-11 w-full rounded-lg border p-2 text-base" />
+            </label>
           </div>
-          <div className="flex gap-2">
-            <button type="button" onClick={handleGrantPriceException} className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10px] rounded-lg">ثبت استثنا</button>
-            <button type="button" onClick={handleRevokePriceException} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 font-bold text-[10px] rounded-lg">لغو استثنا</button>
+          <div className="flex flex-wrap gap-2 text-sm font-bold">
+            <button type="button" onClick={handleGrantPriceException} className="min-h-11 rounded-lg border px-3 hover:bg-brand-soft">ثبت استثنا</button>
+            <button type="button" onClick={handleRevokePriceException} className="min-h-11 rounded-lg px-3 text-rose-800 hover:bg-rose-50">لغو استثنا</button>
           </div>
-        </div>
+        </details>
       </div>
       {mock ? <>
       {/* Requirement 12: Supplier Promotion Campaigns */}

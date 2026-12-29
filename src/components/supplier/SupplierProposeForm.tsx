@@ -325,8 +325,8 @@ async function sendForReview(payload: Record<string, unknown>) {
     : payload;
   if (Array.isArray(proposals) && proposals.some(row => row.id && row.entity_type === 'proposed_product' &&
     row.status === 'pending' && (matchesSubmission(payload, row) || (expected !== payload && matchesSubmission(expected, row))))) return;
-  if (reserved) throw new Error('این مدل قبلاً ثبت شده است. درخواست قبلی را در «پیشنهادها» بررسی کنید.');
-  throw new Error('ثبت درخواست تأیید نشد. پیش از ارسال دوباره، بخش «پیشنهادها» را بررسی کنید.');
+  if (reserved) throw new Error('این مدل قبلاً ثبت شده است. درخواست قبلی را در بخش «در انتظار بررسی» بررسی کنید.');
+  throw new Error('ثبت درخواست تأیید نشد. پیش از ارسال دوباره، بخش «در انتظار بررسی» را بررسی کنید.');
 }
 
 function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehouses, onSubmitted, onChallengeSubmitted, draftKey, published, onQueued }: ProposeFormProps & { draftKey?: string; published?: PublishedProduct }) {
@@ -900,7 +900,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
         const receipt = detailsChanged && edits.length === 1
           ? await supplierApi.requestEdit(published.target.product.id, revised)
           : await supplierApi.requestRevision(published.target.product.id, edits);
-        if (!isAmendment(receipt)) throw new Error('رسید درخواست دریافت نشد. پیشنهادها را بررسی کنید.');
+        if (!isAmendment(receipt)) throw new Error('رسید درخواست دریافت نشد. بخش «در انتظار بررسی» را ببینید.');
         onQueued?.();
       } catch (cause) {
         setSubmitError(cause instanceof Error ? cause.message : 'درخواست ویرایش ارسال نشد.');
@@ -1149,7 +1149,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
       {challenge && (
         <SupplierDialog titleId={fieldId('challenge-title')} onDismiss={challengeSaving ? undefined : () => setChallenge(null)}>
           <SupplyDialogTitle id={fieldId('challenge-title')} title="این کالا قبلاً ثبت شده است" onClose={() => setChallenge(null)} busy={challengeSaving}
-            help="می‌توانید برای همین کالا قیمت کمتر یا یک تنوع تازه پیشنهاد کنید. نتیجهٔ بررسی کارشناس را در درخواست‌های بررسی انحصار ببینید." />
+            help="می‌توانید برای همین کالا قیمت کمتر یا یک تنوع تازه پیشنهاد کنید. درخواست باز در بخش «در انتظار بررسی» و نتیجه در «کالاهای من» نمایش داده می‌شود." />
           <div className="supply-form">
             <p>{challenge.message}</p>
             {challenge.publicProductId && <a href={`/product/${encodeURIComponent(challenge.publicProductId)}`} target="_blank" rel="noreferrer" className="merchant-line">

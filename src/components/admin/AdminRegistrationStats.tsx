@@ -1,3 +1,4 @@
+import { SupervisorSection } from './AdminWorkspace';
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Building2, Store, Users } from 'lucide-react';
 import { apiRequest } from '../../services/apiClient';
@@ -108,6 +109,9 @@ export function RegistrationStatsTable({ stats, onNavigateTab }: { stats: Regist
 }
 
 export function AdminRegistrationStats({ onNavigateTab }: { onNavigateTab?: (tab: AdminSection) => void } = {}) {
+  const screen = React.useContext(SupervisorSection);
+  const [attempt, retry] = useState(0);
+  const [failed, setFailed] = useState(false);
   const [stats, setStats] = useState<RegistrationStatsResponse | null>(null);
 
   useEffect(() => {
@@ -116,9 +120,31 @@ export function AdminRegistrationStats({ onNavigateTab }: { onNavigateTab?: (tab
       .then(result => { if (active) setStats(normalizeRegistrationStats(result)); })
       // The card is intentionally quiet for non-super-admin sessions or a
       // temporarily unavailable insight endpoint; the directory remains usable.
-      .catch(() => { if (active) setStats(null); });
+      .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, []);
+  }, [attempt]);
+
+  if (screen) {
+    if (failed) return <div role="alert" className="admin-stats">آمار ثبت‌نام دریافت نشد.{' '}
+      <button type="button" onClick={() => { setFailed(false); retry(n => n + 1); }}>تلاش دوباره</button></div>;
+    if (!stats) return <div role="status" className="admin-stats">در حال دریافت آمار ثبت‌نام…</div>;
+    const names = { users: 'کاربران', stores: 'فروشگاه‌ها', suppliers: 'تأمین‌کنندگان' };
+    const table = <table aria-label="آمار ثبت‌نام">
+      <thead><tr><th scope="col">گروه</th><th scope="col">امروز</th><th scope="col">دیروز</th><th scope="col">کل</th></tr></thead>
+      <tbody>{rows.map(({ key, target }) => <tr key={key}>
+        <th scope="row"><a href={adminSectionHref(target)} onClick={event => {
+          if (!onNavigateTab || event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          event.preventDefault();
+          onNavigateTab(target);
+        }}>{names[key]}<ArrowLeft size={16} strokeWidth={1.5} aria-hidden /></a></th>
+        {(['today', 'yesterday', 'total'] as const).map(period =>
+          <td key={period}><Count value={stats[key][period]} /></td>)}
+      </tr>)}</tbody>
+    </table>;
+    return screen === 'overview'
+      ? <section className="admin-stats"><h2>آمار ثبت‌نام</h2>{table}</section>
+      : <details className="admin-stats"><summary>آمار ثبت‌نام</summary>{table}</details>;
+  }
 
   return stats ? <RegistrationStatsTable stats={stats} onNavigateTab={onNavigateTab} /> : null;
 }

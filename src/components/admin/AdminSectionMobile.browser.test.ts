@@ -6,7 +6,16 @@ import { adminNavigationFor } from './AdminNavigation';
 
 const visit = batch8Browser({ entryPoint: 'scripts/fixtures/catalog/admin-mobile.provider.tsx', inlineVazirmatn: true });
 const sections = adminNavigationFor('super_admin').flatMap(group => group.items);
-const menuButton = 'header button[aria-label="باز کردن منوی پنل"]';
+test('super admin groups preserve the full menu and warehouse restrictions', () => {
+  assert.equal(adminNavigationFor('super_admin').length, 7);
+  assert.equal(sections.length, 36);
+  assert.equal(new Set(sections.map(item => item.id)).size, 36);
+  const scoped = adminNavigationFor('super_admin', true).flatMap(group => group.items.map(item => item.id));
+  assert.deepEqual(sections.filter(item => !scoped.includes(item.id)).map(item => item.id).sort(),
+    ['historical-reconciliation', 'operations', 'warehouses']);
+});
+
+const menuButton = 'button[aria-label="باز کردن منوی پنل"]';
 const fixtureReference = 'FIXTURE-REFERENCE-' + '7'.repeat(90);
 
 const hasOverflow = (page: Page) => page.evaluate(() => {
@@ -50,6 +59,13 @@ test('failed callback history can be reloaded and long gateway references wrap o
     await waitText(page, fixtureReference);
     assert.equal(await hasOverflow(page), false);
     assert.equal(await page.$('#admin-main [role="alert"]'), null);
+    const search = '.admin-list-search input';
+    await fillInput(page, search, '۷٧7');
+    assert.ok(await page.$eval('#admin-main', el => el.textContent?.includes('FIXTURE-REFERENCE')));
+    await fillInput(page, search, 'missing-record');
+    await waitText(page, 'نتیجه‌ای پیدا نشد.');
+    await page.click('.admin-list-search button');
+    await waitText(page, fixtureReference);
   }));
 
 test('super-admin can page, find a registration by business name and open its profile on mobile', { timeout: 60000 }, () =>
@@ -329,7 +345,7 @@ for (const [role, width] of [['super', 320], ['admin', 1366]] as const) {
       const menu = width === 320 ? 'dialog[open]' : 'aside';
       const entry = menu + ' a[data-section="approvals"]';
       await page.waitForSelector(entry, { visible: true });
-      assert.equal(await page.$eval(entry, node => node.closest('details')), null);
+      assert.equal(await page.$eval(entry, node => node.closest('details')?.open ?? null), role === 'super' ? true : null);
       if (width === 320) await page.keyboard.press('Escape');
       await page.click(storeChanges);
       await waitText(page, 'عنوان جدید');
@@ -432,7 +448,7 @@ test('super admin opens a store change directly and retries a mismatched receipt
 test('unpaid order details and manual-payment action fit on the same phone-width card', { timeout: 60000 }, () =>
   visit('/admin?admin=super&section=finance-pending-payments', 320, async page => {
     await waitText(page, fixtureReference);
-    const summary = await page.waitForSelector('#admin-main summary', { visible: true });
+    const summary = await page.waitForSelector('#admin-main [aria-labelledby=unpaid-order-heading] summary', { visible: true });
     assert.ok(summary);
     const geometry = await summary.evaluate(element => {
       const rect = element.getBoundingClientRect();

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore, useStoreManager } from '../../context/StoreContext';
-import { storeApi } from '../../services/storeApi';
 import { customerNotificationsApi, type OutboxNotification } from '../../services/notificationsApi';
 import { isMockMode } from '../../services/apiClient';
 import { tokenStore } from '../../services/apiClient';
@@ -141,7 +140,7 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
   onClose,
   storefrontTheme,
 }) => {
-  const { currentStore, formatPrice } = useStore();
+  const { currentStore } = useStore();
   const { setUnreadNotificationCount } = useStoreManager();
   const [notifications, setNotifications] = useState<NotificationItem[]>(initialNotifications);
   const [outboxError, setOutboxError] = useState('');
@@ -167,55 +166,15 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
     };
   }, [isOpen]);
 
-  // Fetch persistent released bonus notifications for current seller store.
-  // ISO-D Worker 3: bonus items are scoped to the CURRENT store only. The
-  // previous append-only merge kept the previous store's bonus items (and
-  // their unread count) after a store switch, leaking one store's
-  // notifications into another store's drawer/header bell. The bonus slice
-  // below is therefore replaced (not merged) on every fetch, and cleared
-  // when the current store is not a dropshipper store or the fetch fails.
-  useEffect(() => {
-    if (!isMockMode() && tokenStore.getToken() && currentStore?.ownerType === 'dropshipper' && currentStore.slug) {
-      const readBonusIds = loadReadBonusIds(currentStore.slug);
-      storeApi.getReferralNotifications(currentStore.slug)
-        .then((notifs) => {
-          if (Array.isArray(notifs)) {
-            const bonusNotifItems: NotificationItem[] = notifs.map((n) => ({
-              id: `notif-bonus-${n.id}`,
-              role: 'dropshipper',
-              title: 'پاداش معرفی آزاد شد',
-              message: n.message || (n.amount
-                ? `هدیه ${formatPrice(n.amount)} تومانی برای فروشگاه «${n.referredStoreName}» قابل برداشت شد.`
-                : `پاداش معرفی برای فروشگاه «${n.referredStoreName}» قابل برداشت شد.`),
-              time: n.releasedAt ? new Date(n.releasedAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) : 'به‌تازگی',
-              read: readBonusIds.has(`notif-bonus-${n.id}`),
-              type: 'finance',
-            }));
-
-            setNotifications((prev) => [...bonusNotifItems, ...prev.filter((p) => !p.id.startsWith('notif-bonus-'))]);
-          }
-        })
-        .catch(() => { setNotifications((prev) => prev.filter((p) => !p.id.startsWith('notif-bonus-'))); });
-    } else {
-      setNotifications((prev) => prev.filter((p) => !p.id.startsWith('notif-bonus-')));
-    }
-  }, [currentStore?.ownerType, currentStore?.slug]);
-
-  // P0-1: fetch the customer outbox on every open — packed/shipped
-  // rows (and every future customer row) were orphaned because this
-  // drawer never called GET /api/v1/notifications. The outbox slice
-  // is replaced (not merged) on every fetch, mirroring the bonus
-  // slice above; bonus items are left untouched. A 401/403 (e.g. a
-  // seller viewing a storefront without the customer capability)
-  // silently leaves bonuses only; other failures show a retryable
-  // error instead of stale rows.
+  // Referral notices belong to SellerReferralTab, even for an owner browsing the storefront.
   useEffect(() => {
     if (!isOpen) return;
+    setNotifications([]);
     setMarkReadError('');
     if (isMockMode() || !tokenStore.getToken()) {
       setOutboxLoading(false);
       setOutboxError('');
-      setNotifications((prev) => prev.filter((p) => p.id.startsWith('notif-bonus-')));
+      setNotifications([]);
       return;
     }
     let cancelled = false;
@@ -225,21 +184,21 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
       .then((res) => {
         if (cancelled) return;
         const outboxItems = res.notifications.map(mapOutboxNotificationToItem);
-        setNotifications((prev) => [...outboxItems, ...prev.filter((p) => p.id.startsWith('notif-bonus-'))]);
+        setNotifications(outboxItems);
       })
       .catch((e: any) => {
         if (cancelled) return;
         if (e?.status === 401 || e?.status === 403) {
-          setNotifications((prev) => prev.filter((p) => p.id.startsWith('notif-bonus-')));
+          setNotifications([]);
           return;
         }
         setOutboxError('دریافت اعلان‌ها انجام نشد.');
-        setNotifications((prev) => prev.filter((p) => p.id.startsWith('notif-bonus-')));
+        setNotifications([]);
       })
       .finally(() => { if (!cancelled) setOutboxLoading(false); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, retry]);
+  }, [isOpen, retry, currentStore?.slug]);
 
   // Header bell dot (live parity): live's drawer syncs its unread
   // count to the header's counter on every list change (live
@@ -256,15 +215,9 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
   const tabCounts = countNotificationsByTab(notifications);
   const visibleNotifications = filterNotificationsByTab(notifications, tab);
 
-  // Mark-all-read is server-side for outbox rows (POST
-  // /api/v1/notifications/read, empty body = mark-all) and persisted
-  // locally for bonus rows (P1-14 read-set). On a server failure the
-  // list is left untouched so the user can retry — the old local-only
-  // flip is gone: it used to report read rows the server still
-  // counted as unread.
   const handleMarkAllRead = async () => {
     setMarkReadError('');
-    const unreadOutbox = notifications.filter((n) => !n.read && !n.id.startsWith('notif-bonus-'));
+    const unreadOutbox = notifications.filter((n) => !n.read);
     if (unreadOutbox.length > 0) {
       try {
         await customerNotificationsApi.markNotificationsRead();
@@ -273,12 +226,6 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
         setMarkReadError(message);
         return;
       }
-    }
-    const slug = currentStore?.slug;
-    if (slug) {
-      const next = loadReadBonusIds(slug);
-      notifications.filter((n) => n.id.startsWith('notif-bonus-')).forEach((n) => next.add(n.id));
-      storeReadBonusIds(slug, next);
     }
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
   };

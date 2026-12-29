@@ -568,7 +568,7 @@ func handleT01SellerSearchInsight(w http.ResponseWriter, r *http.Request, db *sq
 		terms[i] = term.term
 	}
 	catalogCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	catalogMatches, err := repository.NewCatalogRepository(db).PublicCatalogSearchMatches(catalogCtx, terms)
+	catalogMatches, err := repository.NewCatalogRepository(db).PublicCatalogSearchMatches(catalogCtx, terms, storeFilter)
 	cancel()
 	if err != nil {
 		writeInternalError(w, err)

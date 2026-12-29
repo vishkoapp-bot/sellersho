@@ -309,7 +309,7 @@ if (drp3132 !== null) {
   if (drp3132 === 'undo') seller.activeProductIds.push('drp32-headphone');
 
   const candidates: SellerProductCandidate[] = [
-    { id: 'drp32-headphone', title: 'هدفون بی‌سیم تست', imageUrl: fixtureImages[0], isActive: false },
+    { id: 'drp32-headphone', title: 'هدفون بی‌سیم تست', imageUrl: fixtureImages[0], isActive: drp3132 === 'two-ready' },
     { id: 'drp32-speaker', title: 'اسپیکر بلوتوثی تست', imageUrl: fixtureImages[0], isActive: true },
     { id: 'drp32-watch', title: 'ساعت مچی تست', imageUrl: fixtureImages[0], isActive: true },
   ];
@@ -382,8 +382,9 @@ if (drp3132 !== null) {
         candidateDtos.find(dto => dto.id === product.id)
         ?.nicheIds?.some(id => params.topicIds?.includes(id)))
       .map(product => params.inStockOnly === undefined ? product
-        : { ...product, inStock: product.isActive && product.id !== 'drp32-watch' })
+        : { ...product, inStock: product.isActive && (product.id !== 'drp32-watch' || drp3132 === 'topics') })
       .filter(product => !params.inStockOnly || product.inStock);
+    if (params.availableFirst) available.sort((a, b) => Number(b.inStock) - Number(a.inStock));
     if (params.ids) {
       if (params.ids.length > 100) throw new ApiError(400, '{"error":"Invalid input"}', null);
       const eligible = available.filter(({ id }) => params.ids?.includes(id) && !drpFixture.staleCandidateIds.includes(id));
@@ -565,6 +566,24 @@ catalogApi.getNiches = async () => {
 catalogApi.getStoreCategorySlugs = async () => [...new Set(products.slice(0, 16).map(product => product.category))];
 catalogApi.getPriceBounds = async () => ({ minPrice: 100000, maxPrice: 600000, count: 41 });
 catalogApi.getProductById = async () => products[0];
+if (routeParams.has('inspect-product')) {
+  const calls: { id: string; store?: string }[] = [];
+  Object.assign(fixture, { detailCalls: calls });
+  catalogApi.getProductById = async (id, store) => {
+    calls.push({ id, store });
+    if (routeParams.has('fail-first') && calls.length === 1) throw new Error('offline');
+    const product = drpAssortment?.find(item => item.id === id);
+    if (!product) throw new Error('missing fixture product');
+    return { ...product, image: fixtureImages[0], images: fixtureImages.slice(0, 3), brand: 'آوا',
+      description: 'مدل آزمایشی با دو رنگ و امکان تعویض تا 7 روز', specs: { جنس: 'پارچه', توان: '20 وات' },
+      supplierWarranty: '12 ماه ضمانت', weightGrams: 320, lengthMm: 250, widthMm: 90, heightMm: 80,
+      platformFeeF: 638598, variants: ['سبز', 'مشکی'].map((name, i) => ({
+        id: 'm'+i, name, variantName: name, spnc: 'model-'+i, attributes: {}, stock: i ? 0 : 7,
+        weightGrams: i ? 410 : 350, imageUrl: fixtureImages[i+1], minCartQty: 1, maxCartQty: null, isDefault: !i,
+      })),
+    };
+  };
+}
 catalogApi.getProductsPage = async (filter = {}, options = {}) => {
   fixture.catalogReads++;
   if (filter.storeSlug) {

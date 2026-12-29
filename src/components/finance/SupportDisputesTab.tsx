@@ -1,3 +1,4 @@
+import { HelpExplainer } from '../common/HelpExplainer';
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
@@ -91,56 +92,35 @@ export const SupportDisputesTab: React.FC = () => {
   return (
     <div className="space-y-3.5 pb-6 select-none">
       <div className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-2xs space-y-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-rose-600">
-            <ShieldAlert className="w-4 h-4"  strokeWidth={1.5}/>
-            <h3 className="text-xs font-bold text-slate-800">مرکز یکپارچه داوری اختلافات و دعاوی (عدم تحویل / مرجوعی)</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldAlert size={20} strokeWidth={1.5} aria-hidden />
+            <h3 className="font-bold">پرونده‌های اختلاف</h3>
+            <HelpExplainer title="داوری اختلاف‌ها" text="حکم داوری، وضعیت استرداد و شرایط آزادسازی درآمد را از پرونده بررسی کنید. ثبت درخواست استرداد به معنای پرداخت وجه نیست." />
           </div>
-          <span className="text-[10px] bg-rose-50 text-rose-700 font-bold px-2 py-0.5 rounded-full border border-rose-200">
+          {!loading && !loadError && <span className="text-sm">
             {toPersianDigits(openDisputesCount)} پرونده در انتظار رسیدگی · {toPersianDigits(resolvedDisputesCount)} پرونده مختومه
-          </span>
+          </span>}
         </div>
-        <p className="text-[10px] text-slate-500 leading-relaxed">
-          حکم داوری، وضعیت درخواست استرداد و شرایط آزادسازی درآمد در این بخش نمایش داده می‌شود. ثبت درخواست استرداد به معنای پرداخت وجه نیست.
-        </p>
-
-        {/* Filter sub-tabs */}
-        <div className="flex bg-slate-100 p-1 rounded-xl text-[11px] font-bold gap-1 pt-1">
-          <button
-            type="button"
-            onClick={() => setFilterType('all')}
-            className={`flex-1 py-1 rounded-lg transition-all ${filterType === 'all' ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600'}`}
-          >
-            همه پرونده‌ها ({toPersianDigits(activeDisputesList.length)})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterType('delivery_undelivered')}
-            className={`flex-1 py-1 rounded-lg transition-all ${filterType === 'delivery_undelivered' ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600'}`}
-          >
-            عدم تحویل ({toPersianDigits(activeDisputesList.filter((d) => d.type === 'delivery_undelivered').length)})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterType('return_7day')}
-            className={`flex-1 py-1 rounded-lg transition-all ${filterType === 'return_7day' ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600'}`}
-          >
-            مرجوعی ۷ روزه ({toPersianDigits(activeDisputesList.filter((d) => d.type === 'return_7day').length)})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterType('resolved')}
-            className={`flex-1 py-1 rounded-lg transition-all ${filterType === 'resolved' ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600'}`}
-          >
-            مختومه ({toPersianDigits(resolvedDisputesCount)})
-          </button>
-        </div>
+        {!loading && !loadError && <div role="group" aria-label="نوع پرونده" className="flex flex-wrap gap-2">
+          {([
+            ['all', 'همه پرونده‌ها', activeDisputesList.length],
+            ['delivery_undelivered', 'عدم تحویل', activeDisputesList.filter(d => d.type === 'delivery_undelivered').length],
+            ['return_7day', 'مرجوعی ۷ روزه', activeDisputesList.filter(d => d.type === 'return_7day').length],
+            ['resolved', 'مختومه', resolvedDisputesCount],
+          ] as const).map(([id, label, count]) => (
+            <button type="button" key={id} aria-pressed={filterType === id} onClick={() => setFilterType(id)}
+              className="min-h-11 rounded-lg px-2 text-sm aria-pressed:bg-brand-soft aria-pressed:font-bold">
+              {label} ({toPersianDigits(count)})
+            </button>
+          ))}
+        </div>}
       </div>
 
-      {loadError && <div role="alert">دریافت پرونده‌ها انجام نشد. <button type="button" onClick={fetchDisputes}>تلاش مجدد</button></div>}
+      {loadError && <div role="alert" className="panel-surface flex flex-wrap items-center justify-between gap-2 p-4">دریافت پرونده‌ها انجام نشد. <button className="min-h-11 rounded-lg border px-3" type="button" onClick={fetchDisputes}>تلاش مجدد</button></div>}
       {loading && <div role="status">در حال دریافت پرونده‌ها…</div>}
       <div className="space-y-3">
-        {filteredDisputes.length === 0 ? (
+        {loading || loadError ? null : filteredDisputes.length === 0 ? (
           <div className="p-8 bg-white rounded-2xl border border-slate-100 text-center text-slate-400 text-xs">
             پرونده اختلافی در این دسته‌بندی وجود ندارد.
           </div>

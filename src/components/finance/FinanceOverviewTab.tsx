@@ -1,3 +1,4 @@
+import { HelpExplainer } from '../common/HelpExplainer';
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { FinanceLedgerDetailModal } from './FinanceLedgerDetailModal';
@@ -171,7 +172,7 @@ export const TreasuryCashCard: React.FC<TreasuryCashCardProps> = ({ cash, cashLo
   } else {
     body = (
       <>
-        <div className={`mx-4 mb-2.5 mt-2.5 rounded-xl p-3 text-white ${cash.overObligated ? 'bg-gradient-to-l from-rose-700 via-rose-800 to-rose-900' : 'bg-gradient-to-l from-slate-900 via-teal-950 to-slate-900'}`}>
+        <div className={`mx-4 mb-2.5 mt-2.5 rounded-xl p-3 text-white ${cash.overObligated ? 'bg-rose-800' : 'bg-brand-deep'}`}>
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold opacity-90 flex items-center">مبلغ قابل خرج‌کرد امن</span>
             {cash.overObligated && (
@@ -195,6 +196,7 @@ export const TreasuryCashCard: React.FC<TreasuryCashCardProps> = ({ cash, cashLo
         <div className="flex items-center gap-1.5 text-teal-700">
           <DollarSign className="w-4 h-4" strokeWidth={1.5} />
           <h3 className="text-xs font-bold text-slate-800">موقعیت نقدینگی خزانه</h3>
+          <HelpExplainer title="نقدینگی خزانه" text="مبلغ قابل خرج‌کرد امن، بدهی‌ها و تعهدات را در کنار موجودی تأییدشدهٔ خزانه در نظر می‌گیرد." />
         </div>
         <div className="flex bg-slate-100 p-0.5 rounded-lg text-[10px] font-bold gap-0.5">
           {[7, 30].map((d) => (
@@ -209,7 +211,6 @@ export const TreasuryCashCard: React.FC<TreasuryCashCardProps> = ({ cash, cashLo
           ))}
         </div>
       </div>
-      <p className="px-4 text-[10px] text-slate-400 leading-relaxed">یعنی همین حالا چقدر پول واقعاً دست پلتفرم است و چقدر از آن را بدهکار دیگرانیم. عدد مهم این کارت، «مبلغ قابل خرج‌کرد امن» است، نه ورودی کل.</p>
       {body}
     </div>
   );
@@ -378,15 +379,8 @@ export const FinanceOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
 
   return (
     <div className="space-y-3 pb-6">
-      {/* Live help explainer */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-3.5 space-y-1">
-        <h3 className="text-xs font-bold text-slate-800">تراز دفتر کل یعنی چه؟</h3>
-        <p className="text-[11px] text-slate-600 leading-relaxed">اینجا تصویر کلی پول پلتفرم را می‌بینی: چقدر پول وارد شده، چقدر به فروشنده‌ها و تأمین‌کننده‌ها بدهکاریم و چقدر از پول را می‌توانیم با خیال راحت خرج کنیم. حواست بیشتر به «مبلغ قابل خرج‌کرد امن» باشد.</p>
-        <p className="text-[10px] text-slate-500 leading-relaxed">در حسابداری دوبل، جمع بدهکارها و بستانکارها باید دقیقاً برابر باشد. اختلاف نمایش‌داده‌شده فقط بر اساس اسناد همین صفحه محاسبه می‌شود.</p>
-      </div>
-
       {/* 1. Header Card */}
-      <div className="bg-gradient-to-l from-slate-900 via-teal-950 to-slate-900 rounded-2xl p-3.5 text-white shadow-xs">
+      <div className="bg-brand-deep rounded-xl p-4 text-white">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="w-9 h-9 rounded-xl bg-teal-500/20 border border-teal-400/30 flex items-center justify-center text-teal-400">
@@ -395,6 +389,7 @@ export const FinanceOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
             <div>
               <h2 className="text-xs font-bold flex items-center gap-1.5">
                 <span>دفتر مالی کل و تطبیق اسناد</span>
+                <HelpExplainer title="تراز دفتر کل" text="مانده‌ها شامل ورودی پول و بدهی به فروشنده‌ها و تأمین‌کننده‌هاست. برای بررسی تراز، جمع بدهکار و بستانکار باید برابر باشد. اختلاف فقط با اسناد همین صفحه محاسبه می‌شود." />
                 {balanced && (
                   <span className="text-[9px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-1.5 py-0.2 rounded-full font-bold">
                     تراز این صفحه متوازن است

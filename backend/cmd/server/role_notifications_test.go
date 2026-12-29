@@ -62,9 +62,9 @@ func TestSellerNotificationsReadPath(t *testing.T) {
 	f := supplierNotificationsSetup(t)
 	seller := f.seedRoleUser(t, "09120000111", "seller")
 	otherSeller := f.seedRoleUser(t, "09120000112", "seller")
-	pending := f.seedOutbox(t, seller, "order_placed", "سفارش جدید برای فروشگاه شما ثبت شد", "pending")
-	f.seedOutbox(t, seller, "profit_released", "تسویه ماهانه انجام شد", "read")
-	f.seedOutbox(t, otherSeller, "order_placed", "سفارش فروشگاه دیگر", "pending")
+	pending := f.seedOutboxFull(t, seller, "order_placed", "سفارش جدید برای فروشگاه شما ثبت شد", `{"panel":"seller"}`, "pending")
+	f.seedOutboxFull(t, seller, "profit_released", "تسویه ماهانه انجام شد", `{"panel":"seller"}`, "read")
+	f.seedOutboxFull(t, otherSeller, "order_placed", "سفارش فروشگاه دیگر", `{"panel":"seller"}`, "pending")
 
 	tokSeller := f.token(t, seller, "09120000111", "seller")
 	tokOther := f.token(t, otherSeller, "09120000112", "seller")
@@ -301,11 +301,12 @@ func TestWarehouseNotificationsReadPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := repository.WithWarehouseStaffID(context.WithValue(context.Background(), warehouseInboxKey{}, true), staff)
-	items, unread, exists, err := listNotificationsForUser(ctx, db, staff)
+	filter, args := inboxPanelFilter("warehouse")
+	items, unread, exists, err := listNotificationsWithFilter(ctx, db, staff, filter, args...)
 	if err != nil || !exists || unread != 0 || len(items) != 0 {
 		t.Fatalf("inactive staff warehouse inbox: got %v, unread %d, exists %v, error %v", items, unread, exists, err)
 	}
-	if updated, err := markNotificationsReadForUser(ctx, db, staff, []string{local}); err != nil || updated != 0 {
+	if updated, err := markNotificationsReadWithFilter(ctx, db, staff, []string{local}, filter, args...); err != nil || updated != 0 {
 		t.Fatalf("inactive staff mark-by-ID: updated %d, error %v", updated, err)
 	}
 }
@@ -455,7 +456,7 @@ func sellerSharedNotificationCases(owned, otherOwned, foreign, sellerTicket, cus
 	const supplierDelivery = "سود فروشنده پس از پایان مهلت مرجوعی آزاد می‌شود"
 	return []sellerNotificationCase{
 		{"delivery_confirmed", sellerDelivery, store(owned), true},
-		{"delivery_confirmed", supplierDelivery, store(otherOwned), true},
+		{"delivery_confirmed", supplierDelivery, store(otherOwned), false},
 		{"delivery_confirmed", supplierDelivery, store(foreign), false},
 		{"delivery_confirmed", "تحویل سفارش شما تایید شد", store(owned), false},
 		{"dispute_resolved", "مسئولیت با فروشنده اعلام شد", store(owned), true},
@@ -537,10 +538,11 @@ func TestSellerNotificationsKindMatrix(t *testing.T) {
 		return id
 	}
 	owned, otherOwned, foreignStore := makeStore(seller), makeStore(seller), makeStore(foreign)
+	customerTicketID := makeTicket("customer", seller)
 	cases := sellerSharedNotificationCases(owned, otherOwned, foreignStore, makeTicket("seller", seller),
-		makeTicket("customer", seller), makeTicket("seller", foreign), makeApproval(owned), makeApproval(foreignStore))
+		customerTicketID, makeTicket("seller", foreign), makeApproval(owned), makeApproval(foreignStore))
 	for _, kind := range sellerNotificationsIncludedByKind {
-		cases = append(cases, sellerNotificationCase{kind, "", "{}", true})
+		cases = append(cases, sellerNotificationCase{kind, "", fmt.Sprintf(`{"store_id":%q}`, owned), true})
 	}
 	for _, kind := range sellerNotificationsExcludedKinds {
 		payload := "{}"
@@ -555,7 +557,18 @@ func TestSellerNotificationsKindMatrix(t *testing.T) {
 		if row.included {
 			sellerIDs[id] = true
 		}
-		customerIDs[id] = true
+		switch row.kind {
+		case "order_status", "payment_failed", "refund_issued", "return_approved", "return_rejected", "return_cod_refused", "carrier_failed", "supplier_order_accepted":
+			customerIDs[id] = true
+		case "ticket_reply":
+			if strings.Contains(row.payload, customerTicketID) {
+				customerIDs[id] = true
+			}
+		default:
+			if row.body == "تحویل سفارش شما تایید شد" || row.body == "نتیجه بررسی اختلاف سفارش شما" || row.body == "مهلت پرداخت سفارش به پایان رسید" {
+				customerIDs[id] = true
+			}
+		}
 	}
 
 	token, err := f.jwtService.GenerateTokenWithCapabilities(seller, mobile, "Test", "seller", []string{"seller", "customer", "supplier"}, time.Hour)
@@ -574,7 +587,7 @@ func TestSellerNotificationsMarkReadIsolation(t *testing.T) {
 	sellerToken := f.token(t, seller, mobile, "seller")
 	customerToken := f.token(t, seller, mobile, "customer")
 	buyerID := f.seedOutbox(t, seller, "order_status", "Buyer row", "pending")
-	sellerID := f.seedOutbox(t, seller, "order_placed", "Seller row", "pending")
+	sellerID := f.seedOutboxFull(t, seller, "order_placed", "Seller row", `{"panel":"seller"}`, "pending")
 
 	sellerRead := func(w http.ResponseWriter, r *http.Request) { handleSellerNotificationsRead(w, r, f.db) }
 	assertUpdated := func(code int, body string, want int) {
@@ -595,20 +608,20 @@ func TestSellerNotificationsMarkReadIsolation(t *testing.T) {
 
 	code, body = f.callCustomer(t, customerToken)
 	env := decodeNotificationInbox(t, code, body)
-	assertNotificationIDs(t, env, 1, map[string]bool{buyerID: true, sellerID: true})
+	assertNotificationIDs(t, env, 1, map[string]bool{buyerID: true})
 	for _, row := range env.Notifications {
 		if row.ID == buyerID && row.Status != "pending" {
 			t.Fatalf("buyer row status = %q, want pending", row.Status)
 		}
 	}
 
-	// The existing customer mark-all is recipient-wide, including seller rows.
-	f.seedOutbox(t, seller, "profit_released", "Another seller row", "pending")
+	// Customer mark-all must leave later seller notifications unread.
+	f.seedOutboxFull(t, seller, "profit_released", "Another seller row", `{"panel":"seller"}`, "pending")
 	code, body = f.callRole(t, http.MethodPost, "/api/v1/notifications/read", customerToken, "", []string{"customer"},
 		func(w http.ResponseWriter, r *http.Request) { handleT01NotificationsRead(w, r, f.db) })
-	assertUpdated(code, body, 2)
-	if env := f.sellerInbox(t, sellerToken); env.UnreadCount != 0 {
-		t.Fatalf("seller unread count after customer mark-all = %d, want 0", env.UnreadCount)
+	assertUpdated(code, body, 1)
+	if env := f.sellerInbox(t, sellerToken); env.UnreadCount != 1 {
+		t.Fatalf("seller unread count after customer mark-all = %d, want 1", env.UnreadCount)
 	}
 }
 
@@ -634,4 +647,43 @@ func TestSellerNotificationsLegacyInboxIsEmpty(t *testing.T) {
 		f.seedOutboxFull(t, seller, row.kind, row.body, row.payload, "read")
 	}
 	assertNotificationIDs(t, f.sellerInbox(t, f.token(t, seller, mobile, "seller")), 0, nil)
+}
+
+func TestPanelInboxIsolation(t *testing.T) {
+	f := supplierNotificationsSetup(t)
+	ctx := context.Background()
+	ids := map[string]string{}
+	for panel, kind := range map[string]string{"seller": "low_stock", "supplier": "low_stock", "customer": "delivery_confirmed", "warehouse": "return_requested", "admin": "return_requested"} {
+		ids[panel] = f.seedOutboxFull(t, f.ownerA, kind, "shared", fmt.Sprintf(`{"panel":%q}`, panel), "pending")
+	}
+	ambiguous := f.seedOutboxFull(t, f.ownerA, "low_stock", "no ownership", `{}`, "pending")
+	for panel, id := range ids {
+		filter, args := inboxPanelFilter(panel)
+		switch panel {
+		case "seller":
+			filter, args = sellerNotificationFilter()
+		case "supplier":
+			filter, args = supplierNotificationFilter("sup-ntf-a")
+		}
+		rows, n, _, err := listNotificationsWithFilter(ctx, f.db, f.ownerA, filter, args...)
+		if err != nil || n != 1 || len(rows) != 1 || rows[0]["id"] != id {
+			t.Fatalf("%s list %d count %d: %v", panel, len(rows), n, err)
+		}
+		others := []string{ambiguous}
+		for p, other := range ids {
+			if p != panel {
+				others = append(others, other)
+			}
+		}
+		if n, err := markNotificationsReadWithFilter(ctx, f.db, f.ownerA, others, filter, args...); err != nil || n != 0 {
+			t.Fatalf("%s cross-panel read %d %v", panel, n, err)
+		}
+		if n, err := markNotificationsReadWithFilter(ctx, f.db, f.ownerA, nil, filter, args...); err != nil || n != 1 {
+			t.Fatalf("%s mark all %d %v", panel, n, err)
+		}
+	}
+	var status string
+	if err := f.db.QueryRow("SELECT status FROM notification_outbox WHERE id=$1", ambiguous).Scan(&status); err != nil || status != "pending" {
+		t.Fatalf("history changed: %q %v", status, err)
+	}
 }

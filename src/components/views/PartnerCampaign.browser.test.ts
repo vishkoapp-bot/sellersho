@@ -204,8 +204,8 @@ test('mobile seller opens a shop and saves the selected item using ' + (guided ?
     assert.match(await page.$eval('#seller-picker-list button', button => button.getAttribute('aria-label')!), /اسپیکر/);
     const stockFilter = '#seller-picker-list input[type="checkbox"]';
     const outOfStock = '[aria-label="افزودن به ویترین، ساعت مچی تست"]';
-    assert.equal(await page.$eval(stockFilter, input => (input as HTMLInputElement).checked), true);
-    assert.equal(await page.$(outOfStock), null);
+    assert.equal(await page.$eval(stockFilter, input => (input as HTMLInputElement).checked), false);
+    await page.waitForSelector(outOfStock + ':disabled', { visible: true });
     await checkLayout(page, 'seller-picker');
     // Bring the target above the fixed seller navigation before tapping.
     const tapCatalog = async (selector: string) => {
@@ -214,12 +214,11 @@ test('mobile seller opens a shop and saves the selected item using ' + (guided ?
     };
     if (guided) {
       await clickText(page, 'افزودن محصول', 'main button');
-      await page.waitForSelector('input[aria-label="جست‌وجو در کالاهای آمادهٔ فروش"]', { visible: true });
+      await page.waitForSelector('input[aria-label="جست‌وجو در کالاهای کاتالوگ"]', { visible: true });
       const speakerSwitch = 'button[role="switch"][aria-label="انتخاب اسپیکر بلوتوثی تست برای فروشگاه"]';
       await page.waitForSelector(speakerSwitch, { visible: true });
       assert.equal(await page.$eval(speakerSwitch, button => button.getAttribute('aria-checked')), 'false');
-      assert.equal(await page.$('button[role="switch"][aria-label="انتخاب ساعت مچی تست برای فروشگاه"]'), null,
-        'the out-of-stock candidate is not offered by the guided add path');
+      await page.waitForSelector('button[role="switch"][aria-label="انتخاب ساعت مچی تست برای فروشگاه"]:disabled', { visible: true });
       await checkLayout(page, 'seller-add-flow');
       await page.$eval(speakerSwitch, button => (button as HTMLButtonElement).click());
       await page.waitForFunction(selector =>
@@ -227,10 +226,9 @@ test('mobile seller opens a shop and saves the selected item using ' + (guided ?
       await clickText(page, 'افزودن ۱ کالا به فروشگاهم');
       await waitText(page, 'تمام شد؛ تغییرها ذخیره شدند');
     } else {
-      await tapCatalog(stockFilter);
       await page.waitForSelector(outOfStock, { visible: true });
-      assert.ok(await page.$eval(outOfStock, el => el.parentElement?.innerText.includes('ناموجود')));
-      assert.equal(await page.$eval(add, el => el.parentElement?.innerText.includes('ناموجود')), false);
+      assert.ok(await page.$eval(outOfStock, el => el.parentElement?.innerText.includes('به‌زودی')));
+      assert.equal(await page.$eval(add, el => el.parentElement?.innerText.includes('به‌زودی')), false);
       await page.$eval('#seller-picker-list', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await checkLayout(page, 'seller-unfiltered');
       await fillInput(page, 'input[aria-label="جستجوی همه کالاهای پلتفرم"]', 'ساعت');

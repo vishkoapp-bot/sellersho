@@ -38,6 +38,13 @@ import (
 // Team-member scoping mirrors the supplier endpoint by design: the
 // recipient is always the caller's JWT user id, never a shared queue.
 
+func staffInbox(r *http.Request) (string, []any) {
+	if r.Context().Value(warehouseInboxKey{}) == true {
+		return inboxPanelFilter("warehouse")
+	}
+	return inboxPanelFilter("admin")
+}
+
 func handleRoleNotifications(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	if !t01MethodOnly(w, r, http.MethodGet) || t01DBNil(w, db) {
 		return
@@ -50,7 +57,8 @@ func handleRoleNotifications(w http.ResponseWriter, r *http.Request, db *sql.DB)
 	if r.URL.Path == "/api/v1/admin/notifications" {
 		waitForApproval(w, r, db, userID, false)
 	}
-	items, unreadCount, exists, err := listNotificationsForUser(notificationContext(r), db, userID)
+	filter, args := staffInbox(r)
+	items, unreadCount, exists, err := listNotificationsWithFilter(notificationContext(r), db, userID, filter, args...)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -82,7 +90,8 @@ func handleRoleNotificationsRead(w http.ResponseWriter, r *http.Request, db *sql
 	if req.ID != "" {
 		ids = append(ids, req.ID)
 	}
-	updated, err := markNotificationsReadForUser(notificationContext(r), db, userID, ids)
+	filter, args := staffInbox(r)
+	updated, err := markNotificationsReadWithFilter(notificationContext(r), db, userID, ids, filter, args...)
 	if err != nil {
 		writeInternalError(w, err)
 		return

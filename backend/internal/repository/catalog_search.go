@@ -16,11 +16,12 @@ type CatalogSearchMatch struct {
 	ProductID string `json:"productId"`
 	Title     string `json:"title"`
 	ImageURL  string `json:"imageUrl,omitempty"`
+	InStock   *bool  `json:"inStock,omitempty"`
 }
 
 // PublicCatalogSearchMatches returns current public candidates using the same
 // title, brand, and category matching as the storefront search.
-func (r *CatalogRepository) PublicCatalogSearchMatches(ctx context.Context, terms []string) (map[string][]CatalogSearchMatch, error) {
+func (r *CatalogRepository) PublicCatalogSearchMatches(ctx context.Context, terms []string, storeID string) (map[string][]CatalogSearchMatch, error) {
 	matches := make(map[string][]CatalogSearchMatch, len(terms))
 	if len(terms) == 0 {
 		return matches, nil
@@ -33,15 +34,21 @@ func (r *CatalogRepository) PublicCatalogSearchMatches(ctx context.Context, term
 	setSearchJITOff(ctx, tx)
 	args := []any{}
 	arg := func(value any) string { args = append(args, value); return fmt.Sprintf("$%d", len(args)) }
+	// An aggregate report has no single store whose variant visibility can be applied.
+	base, stock := publicCatalogSearchBase, "NULL::boolean"
+	if storeID != "" {
+		base = " FROM products p JOIN stores scope_store ON scope_store.id=" + arg(storeID) + " WHERE p.is_active AND " + notSuspendedSupplierClause + " AND "
+		stock = "COALESCE((p.supplier_base_cost > 0 AND " + catalogSellableStockPredicate + "),false)"
+	}
 	arms := make([]string, 0, len(terms))
 	for _, term := range terms {
 		key := arg(term)
 		predicate, rank := buildSearchCondition(term, arg, true)
-		arms = append(arms, `(SELECT `+key+`::text AS term, p.id, p.title, COALESCE(p.image_url, '') AS image_url, `+rank+` AS rank
-			`+publicCatalogSearchBase+predicate+` ORDER BY rank, p.title, p.id LIMIT 4)`)
+		arms = append(arms, `(SELECT `+key+`::text AS term, p.id, p.title, COALESCE(p.image_url, '') AS image_url, `+rank+` AS rank, `+stock+` AS available
+			`+base+predicate+` ORDER BY available DESC, rank, p.title, p.id LIMIT 4)`)
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT term, id, title, image_url FROM (`+strings.Join(arms, " UNION ALL ")+`) AS candidates
-		ORDER BY term, rank, title, id`, args...)
+	rows, err := tx.QueryContext(ctx, `SELECT term, id, title, image_url, available FROM (`+strings.Join(arms, " UNION ALL ")+`) AS candidates
+		ORDER BY term, available DESC, rank, title, id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +56,7 @@ func (r *CatalogRepository) PublicCatalogSearchMatches(ctx context.Context, term
 	for rows.Next() {
 		var term string
 		var match CatalogSearchMatch
-		if err := rows.Scan(&term, &match.ProductID, &match.Title, &match.ImageURL); err != nil {
+		if err := rows.Scan(&term, &match.ProductID, &match.Title, &match.ImageURL, &match.InStock); err != nil {
 			return nil, err
 		}
 		matches[term] = append(matches[term], match)

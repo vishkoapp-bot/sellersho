@@ -392,7 +392,7 @@
   font-size: var(--m-caption);
   padding-inline: var(--m-u);
   @media (width >= 40rem) { flex: 0 1 auto; padding-inline: var(--m-md); font-size: var(--m-small); }
-  @media (width < 22rem) { flex-basis: 40%; }
+  @media (width < 22rem) { flex: 1 1 0; min-inline-size: 0; white-space: normal; }
 }
 .supply-products {
   & > .merchant-title > .supply-propose {

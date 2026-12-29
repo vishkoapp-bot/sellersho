@@ -3,7 +3,7 @@ import { MerchantImage, fa, inputDigits, PanelAction, PanelIssue } from '../comm
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
-import { isAmendment, pendingAmendmentMessage, supplierApi, isSupplierProductActive, proposalStatusCounts, SupplierProductDto, SupplierProposalDto, SupplierProposalStatus } from '../../services/supplierApi';
+import { isAmendment, pendingAmendmentMessage, supplierApi, isSupplierProductActive, SupplierProductDto, SupplierProposalDto, SupplierProposalStatus } from '../../services/supplierApi';
 import { useSupplierResource } from './useSupplierResource';
 import { ArrowRight, Package, Plus, Edit3, Star, Printer } from 'lucide-react';
 import { SupplierVariantsModal, unitCountDiscrepancy } from './SupplierVariantsModal';
@@ -112,7 +112,7 @@ export const SupplierProductsTab: React.FC<{
   const [showAddForm, setShowAddForm] = useState(!!openProposal);
   const [productQuery, setProductQuery] = useState('');
   const [offerOnly, setOfferOnly] = useState(!!initialOfferFilter);
-  const [proposalFilter, setProposalFilter] = useState<SupplierProposalStatus | 'all'>(initialProposalFilter ?? 'all');
+
   const focusedProductRef = useRef<HTMLElement>(null);
   const proposalFormRef = useRef<HTMLElement>(null);
   const proposalToggleRef = useRef<HTMLButtonElement>(null);
@@ -126,9 +126,12 @@ export const SupplierProductsTab: React.FC<{
     }
     wasProposalOpen.current = showAddForm;
   }, [showAddForm]);
-  const [subTab, setSubTab] = useState<'active_products' | 'proposed_offers' | 'my_challenges' | 'addons'>(showProposals ? 'proposed_offers' : 'active_products');
-  const loadChallenges = useCallback(() => subTab === 'my_challenges' ? supplierApi.getMyExclusivityChallenges() : Promise.resolve(null), [subTab]);
-  const challenges = useSupplierResource(loadChallenges);
+  type ProductsView = 'active_products' | 'proposed_offers' | 'corrections' | 'addons';
+  const [subTab, setSubTab] = useState<ProductsView>(
+    initialProposalFilter === 'rejected' ? 'corrections'
+      : showProposals && initialProposalFilter !== 'approved' ? 'proposed_offers' : 'active_products'
+  );
+  const challenges = useSupplierResource(supplierApi.getMyExclusivityChallenges);
   const warehouses = useSupplierResource(supplierApi.getMyWarehouses);
   const myWarehouses = warehouses.data ?? [];
   const [edit, setEdit] = useState<{ product: SupplierProductDto; correction?: SupplierProposalDto } | null>(null);
@@ -141,7 +144,10 @@ export const SupplierProductsTab: React.FC<{
     setEdit(null);
     setShowAddForm(false);
     if (returnToInventory && edit) returnToInventory();
-    else void proposalsResource.reload();
+    else {
+      if (subTab === 'corrections') setSubTab('proposed_offers');
+      void proposalsResource.reload();
+    }
   };
   const [variantsProduct, setVariantsProduct] = useState<SupplierProductDto | null>(null);
   const [unitCountsByProduct, setUnitCountsByProduct] = useState<Record<string, Record<string, number>>>({});
@@ -206,25 +212,36 @@ export const SupplierProductsTab: React.FC<{
   const nullOriginDirectCount = supplierProducts.filter(supplierStockNeedsOrigin).length;
   const supplierProposedOffers = proposalsResource.error ? [] : proposalsResource.data || [];
   const rejectedProposals = supplierProposedOffers.filter((prop) => prop.status === 'rejected');
-  // G6: the tab label counts PENDING proposals only — the list is an
-  // all-status history (approved/rejected rows carry their own badges
-  // and resubmit actions), so labelling its length as "awaiting
-  // review" overstated the queue (46 vs the 3 actually pending).
-  const proposalCounts = proposalStatusCounts(supplierProposedOffers);
-  const visibleProposals = proposalFilter === 'all' ? supplierProposedOffers : supplierProposedOffers.filter(proposal => proposal.status === proposalFilter);
+  const correcting = subTab === 'corrections';
+  const visibleProposals = correcting ? rejectedProposals : supplierProposedOffers.filter(row => row.status === 'pending');
+  const decisions = (challenges.data ?? []).filter(row => row.status === 'approved' || row.status === 'rejected');
+  const pendingChallenges = (challenges.data ?? []).filter(row => row.status === 'pending');
+  const approvedNotes = new Map<string, string>();
+  for (const row of supplierProposedOffers) {
+    const productId = row.product_id || row.productId;
+    if (productId && row.status === 'approved' && row.rejection_reason && !approvedNotes.has(productId)) {
+      approvedNotes.set(productId, row.rejection_reason);
+    }
+  }
   useEffect(() => {
     const outcome = resolveProposalFocus(focusProposalId, supplierProposedOffers, handledFocusRef.current, proposalsResource.loading);
     if (outcome.kind === 'reset') { handledFocusRef.current = null; return; }
     if (outcome.kind === 'skip') return;
     handledFocusRef.current = outcome.focusId;
     setShowAddForm(false);
-    setSubTab('proposed_offers');
-    setProposalFilter('all');
+    const target = supplierProposedOffers.find(row => String(row.id) === outcome.targetId);
+    setSubTab(target?.status === 'rejected' ? 'corrections' : target?.status === 'approved' ? 'active_products' : 'proposed_offers');
     if (outcome.targetId !== null) {
       const targetId = outcome.targetId;
       // Let the proposed_offers list render before scrolling/opening.
-      const amendment = supplierProposedOffers.some(row => String(row.id) === targetId && row.entity_type === 'product_amendment');
+      const amendment = target?.entity_type === 'product_amendment';
       window.setTimeout(() => {
+        if (target?.status === 'approved') {
+          const productId = target.product_id || target.productId;
+          if (productId && onOpenProduct) onOpenProduct(productId);
+          else if (!amendment) setFeedbackProposalId(targetId);
+          return;
+        }
         scrollToProposal(targetId);
         if (!amendment) setFeedbackProposalId(targetId);
       }, 50);
@@ -238,8 +255,8 @@ export const SupplierProductsTab: React.FC<{
 
   const showingDialog = !!(edit || variantsProduct || reviewsProduct || feedbackProposalId);
   const emptyList = subTab === 'active_products' && !productsResource.loading && !productsResource.error && !supplierProducts.length;
-  const emptyProposals = subTab === 'proposed_offers' && !proposalsResource.loading && !proposalsResource.error && !supplierProposedOffers.length;
-  const needsCorrection = subTab === 'proposed_offers' && visibleProposals.find(proposal => proposal.status === 'rejected');
+  const emptyProposals = subTab === 'proposed_offers' && !proposalsResource.loading && !proposalsResource.error && !visibleProposals.length && !pendingChallenges.length && !challenges.loading && !challenges.error;
+  const needsCorrection = correcting && visibleProposals[0];
   const secondary = showAddForm || showingDialog || !!needsCorrection
     || (subTab === 'active_products' && !!(offerOnly || query) && !visibleProducts.length);
   const openButton = <button ref={proposalToggleRef} type="button" aria-expanded={showAddForm} aria-controls="supplier-proposal-form"
@@ -247,14 +264,32 @@ export const SupplierProductsTab: React.FC<{
     aria-label={showAddForm ? "بازگشت به کالاها" : undefined} onClick={() => { setEdit(null); setShowAddForm(open => !open); }}>
     <span>{showAddForm ? <><ArrowRight size={16} aria-hidden /><span>بازگشت به کالاها</span></> : <><Plus size={16} aria-hidden />پیشنهاد کالای جدید</>}</span>
   </button>;
+  const challengeRows = (rows: NonNullable<typeof challenges.data>) => rows.map((ch) => {
+    const variantNames: string[] = Array.isArray(ch.variantNames) ? ch.variantNames : (typeof ch.variantNames === 'string' && ch.variantNames ? (() => { try { const parsed = JSON.parse(ch.variantNames); return Array.isArray(parsed) ? parsed : []; } catch { return []; } })() : []);
+    return (
+      <div key={ch.id} className="supply-form supply-rule">
+        <div className="supply-between">
+          <strong>{ch.productTitle}</strong>
+          <span className="supply-tag">{ch.status === 'approved' ? 'تأییدشده' : ch.status === 'rejected' ? 'ردشده' : 'در انتظار بررسی'}</span>
+        </div>
+        <p>{ch.branch === 'same_variant' ? ch.variantName || 'همین تنوع' : variantNames.join('، ') || 'تنوع‌های جدید'}</p>
+        <div className="supply-between merchant-meta">
+          {ch.proposedPrice != null && <span>قیمت پیشنهادی تو <strong>{fa(ch.proposedPrice)} تومان</strong></span>}
+          {ch.createdAt && <time dateTime={ch.createdAt}>{new Date(ch.createdAt).toLocaleDateString('fa-IR')}</time>}
+        </div>
+        {ch.status === 'approved' && <p>می‌توانی همین کالا را با ترکیب تأییدشده پیشنهاد بدهی.</p>}
+        {ch.status === 'rejected' && ch.rejectionReason && <p>دلیل رد · {ch.rejectionReason}</p>}
+      </div>
+    );
+  });
   const stockCount = !productsResource.loading && !productsResource.error && supplierProducts.length > 0;
   return (
     <div className="merchant-stack supply-products">
       {!showAddForm && <SupplierSectionHeading title="مدیریت کالاها"
-        description={'برای تغییر مشخصات، تصاویر، قیمت یا موجودی، «ویرایش کالا» را باز کن. نتیجهٔ ثبت و ویرایش را در «پیشنهادها» و درخواست‌های انحصاری را در «انحصار» ببین.'}
+        description={'برای تغییر مشخصات، تصاویر، قیمت یا موجودی، «ویرایش کالا» را باز کن. درخواست‌های باز را در بخش «در انتظار بررسی» ببین. درخواست‌های ردشده از «کالاهای من» قابل اصلاح‌اند.'}
         status={subTab === 'active_products' && stockCount && (
           <>{fa(activeSupplierProducts.length)} کالای فعال{inactiveSupplierProductsCount > 0 && ' · ' + fa(inactiveSupplierProductsCount) + ' غیرفعال'}</>)}
-        action={!emptyList && !emptyProposals && subTab !== 'addons' && subTab !== 'my_challenges' && openButton} />}
+        action={!emptyList && !emptyProposals && subTab !== 'addons' && !correcting && openButton} />}
       <section id="supplier-proposal-form" ref={proposalFormRef} tabIndex={-1} aria-label={edit ? 'فرم ویرایش کالا' : 'فرم پیشنهاد کالای جدید'} hidden={!showAddForm}>
         {showAddForm && warrantyOptions.error && <PanelIssue retry={warrantyOptions.reload}>فهرست گارانتی دریافت نشد.</PanelIssue>}
       {showAddForm && (
@@ -274,23 +309,29 @@ export const SupplierProductsTab: React.FC<{
               setSubTab('proposed_offers');
               void proposalsResource.reload();
             })}
-            onChallengeSubmitted={() => { setShowAddForm(false); if (subTab === 'my_challenges') void challenges.reload(); else setSubTab('my_challenges'); }}
+            onChallengeSubmitted={() => { setShowAddForm(false); setSubTab('proposed_offers'); void challenges.reload(); }}
         />
       )}
       </section>
       <div hidden={showAddForm} className="supply-catalog">
         <div role="group" aria-label="بخش‌های کالاها" className="merchant-tabs supply-product-tabs">
           {([
-            ['active_products', 'کالاهای من'], ['proposed_offers', 'پیشنهادها'],
-            ['my_challenges', 'انحصار'], ['addons', 'مکمل‌ها'],
+            ['active_products', 'کالاهای من'], ['proposed_offers', 'در انتظار بررسی'], ['addons', 'مکمل‌ها'],
           ] as const).map(([id, label]) => (
-            <button key={id} type="button" aria-pressed={subTab === id} onClick={() => setSubTab(id)}>
+            <button key={id} type="button" aria-pressed={subTab === id || (correcting && id === 'active_products')} onClick={() => setSubTab(id)}>
               {label}
             </button>
           ))}
         </div>
       {subTab === 'active_products' && (
         <div className="merchant-stack">
+          {!!rejectedProposals.length && <PanelAction secondary onClick={() => setSubTab('corrections')}>
+            نیازمند اصلاح ({fa(rejectedProposals.length)})
+          </PanelAction>}
+          {!!decisions.length && <details className="supply-fold">
+            <summary>نتیجهٔ درخواست‌های انحصار ({fa(decisions.length)})</summary>
+            {challengeRows(decisions)}
+          </details>}
           <SupplierResourceState loading={productsResource.loading} error={productsResource.error} retry={productsResource.reload}
             media rows={4} label="دریافت کالاهای تأییدشده" />
           {!productsResource.error && warehouses.error && <PanelIssue retry={warehouses.reload}>فهرست انبارهای مبدأ دریافت نشد.</PanelIssue>}
@@ -337,7 +378,7 @@ export const SupplierProductsTab: React.FC<{
             </details>
           )}
           {emptyList && !showAddForm && <SupplierEmptyState title="هنوز کالای تأییدشده‌ای نداری."
-            description="کالا را پیشنهاد بده و نتیجهٔ بررسی را در «پیشنهادها» ببین." action={openButton} />}
+            description="پس از تأیید مدیر، کالا اینجا نمایش داده می‌شود." action={openButton} />}
           {(query || offerOnly) && supplierProducts.length > 0 && !visibleProducts.length && (
             <SupplierEmptyState title={offerOnly ? 'کالای قابل عرضه‌ای با این فیلتر پیدا نشد.' : 'کالایی با این نام یا برند پیدا نشد.'}
               description="برای دیدن همهٔ کالاها، جستجو و فیلتر را پاک کن."
@@ -369,6 +410,7 @@ export const SupplierProductsTab: React.FC<{
                   </div>
                   <div className="supply-product-info">
                     <h3 id={`supplier-product-title-${product.id}`}>{product.title}</h3>
+                    {approvedNotes.has(product.id) && <p className="merchant-meta">یادداشت مدیر · {approvedNotes.get(product.id)}</p>}
                     <div className="merchant-line merchant-meta">
                       <span className="supply-tag">{supplierProductStatusLabel(product)}</span>
                       {pendingPriceProductIds.has(product.id) && <span>قیمت در حال بررسی</span>}
@@ -415,35 +457,28 @@ export const SupplierProductsTab: React.FC<{
         </div>
       )}
 
-      {subTab === 'proposed_offers' && (
+      {(subTab === 'proposed_offers' || correcting) && (
         <div className="merchant-stack">
+          {correcting && <div className="supply-between">
+            <h3>نیازمند اصلاح</h3>
+            <PanelAction secondary onClick={() => setSubTab('active_products')}>بازگشت به کالاهای من</PanelAction>
+          </div>}
           <SupplierResourceState loading={proposalsResource.loading} error={proposalsResource.error} retry={proposalsResource.reload} />
-          {!!proposalCounts.total && <dl className="merchant-strip">
-            <div><dt>کل پیشنهادها</dt><dd>{fa(proposalCounts.total)}</dd></div>
-            <div><dt>در انتظار بررسی</dt><dd>{fa(proposalCounts.pending)}</dd></div>
-            <div><dt>نیازمند اصلاح</dt><dd>{fa(rejectedProposals.length)}</dd></div>
-          </dl>}
-          {supplierProposedOffers.length > 0 && <label className="supply-field">
-            وضعیت پیشنهادها
-            <select value={proposalFilter} onChange={event => setProposalFilter(event.target.value as SupplierProposalStatus | 'all')}>
-              <option value="all">همهٔ پیشنهادها</option><option value="pending">در انتظار بررسی</option>
-              <option value="rejected">نیازمند اصلاح</option><option value="approved">تأییدشده</option>
-            </select>
-          </label>}
-          {!proposalsResource.loading && !proposalsResource.error && (supplierProposedOffers.length === 0 ? (
-            !showAddForm && <SupplierEmptyState title="هنوز پیشنهادی نفرستاده‌ای." description="برای بررسی مدیر، اطلاعات کالایت را بفرست." action={openButton} />
-          ) : !visibleProposals.length ? (
-            <SupplierEmptyState title="پیشنهادی با این وضعیت پیدا نشد." description="وضعیت دیگری را انتخاب کن یا همهٔ پیشنهادها را ببین."
-              action={<PanelAction secondary onClick={() => setProposalFilter('all')}>دیدن همهٔ پیشنهادها</PanelAction>} />
-          ) : (
+          {!correcting && challenges.error && <PanelIssue retry={challenges.reload}>درخواست‌های انحصار دریافت نشد.</PanelIssue>}
+          {!correcting && challenges.loading && <SupplierResourceState loading error="" retry={challenges.reload} />}
+          {!correcting && !challenges.loading && !challenges.error && challengeRows(pendingChallenges)}
+          {emptyProposals && !showAddForm && <SupplierEmptyState title="درخواستی در انتظار بررسی نیست."
+            description="کالاهای تأییدشده در «کالاهای من» هستند." action={openButton} />}
+          {correcting && !proposalsResource.loading && !proposalsResource.error && !visibleProposals.length &&
+            <p role="status">درخواستی برای اصلاح نداری.</p>}
+          {!proposalsResource.loading && !proposalsResource.error && visibleProposals.length > 0 && (
             <div className="supply-rows">
               {visibleProposals.map(prop => (
                 <article key={prop.id} id={`proposal-card-${prop.id}`} className="supply-order"
                   data-highlight={highlightedProposalId === String(prop.id) || undefined}>
                   <div className="supply-between">
                     <h3>{prop.title}</h3>
-                    <span className="supply-tag">{prop.status === 'approved' ? 'تأییدشده' : prop.status === 'rejected' ? 'نیازمند اصلاح'
-                      : prop.status === 'pending' ? 'در انتظار بررسی' : 'وضعیت نامشخص'}</span>
+                    <span className="supply-tag">{correcting ? 'نیازمند اصلاح' : 'در انتظار بررسی'}</span>
                   </div>
                   <div className="merchant-line merchant-meta">
                     <span>شناسه <bdi dir="ltr">{prop.id}</bdi></span>
@@ -452,11 +487,7 @@ export const SupplierProductsTab: React.FC<{
                   </div>
                   {prop.supplierBaseCost != null && <span>قیمت عمده <strong>{fa(prop.supplierBaseCost)} تومان</strong></span>}
                   {prop.rejection_reason && prop.status === 'rejected' && <p>علت عدم تأیید · {prop.rejection_reason}</p>}
-                  {prop.rejection_reason && prop.status === 'approved' && <p>یادداشت مدیر · {prop.rejection_reason}</p>}
                   <div>
-                    {prop.status === 'approved' && prop.product_id && onOpenProduct && (
-                      <PanelAction secondary onClick={() => onOpenProduct(prop.product_id!)}>مشاهدهٔ کالای تأییدشده</PanelAction>
-                    )}
                     {prop.entity_type === 'product_amendment' && (prop.operation === 'details' || prop.operation === 'revision') && prop.status === 'rejected' &&
                       supplierProducts.filter(product => product.id === prop.productId).map(product =>
                         <PanelAction key={product.id} secondary={needsCorrection !== prop || showingDialog}
@@ -472,36 +503,7 @@ export const SupplierProductsTab: React.FC<{
                 </article>
               ))}
             </div>
-          ))}
-        </div>
-      )}
-      {subTab === 'my_challenges' && (
-        <div className="merchant-stack">
-          <SupplierSectionHeading title="بررسی انحصار" description="اگر هنگام پیشنهاد کالا درخواست بررسی انحصار بدهی، نتیجه را اینجا می‌بینی." />
-          <SupplierResourceState loading={challenges.loading || (!challenges.data && !challenges.error)} error={challenges.error} retry={challenges.reload} />
-          {!challenges.loading && !challenges.error && challenges.data && (challenges.data.length === 0 ? (
-            <SupplierEmptyState title="هنوز درخواست بررسی انحصار ثبت نکرده‌ای." description="این درخواست را در صورت نیاز هنگام پیشنهاد کالا ثبت کن." action={openButton} />
-          ) : (
-            challenges.data.map((ch: any) => {
-              const variantNames: string[] = Array.isArray(ch.variantNames) ? ch.variantNames : (typeof ch.variantNames === 'string' && ch.variantNames ? (() => { try { const parsed = JSON.parse(ch.variantNames); return Array.isArray(parsed) ? parsed : []; } catch { return []; } })() : []);
-              return (
-                <div key={ch.id} className="supply-form supply-rule">
-                  <div className="supply-between">
-                    <strong>{ch.productTitle}</strong>
-                    <span className="supply-tag">{ch.status === 'approved' ? 'تأییدشده' : ch.status === 'rejected' ? 'ردشده' : 'در انتظار بررسی'}</span>
-                  </div>
-                  <p>{ch.branch === 'same_variant' ? ch.variantName || 'همین تنوع' : variantNames.join('، ') || 'تنوع‌های جدید'}</p>
-                  <div className="supply-between merchant-meta">
-                    {ch.proposedPrice != null && <span>قیمت پیشنهادی تو <strong>{fa(ch.proposedPrice)} تومان</strong></span>}
-                    {ch.createdAt && <time dateTime={ch.createdAt}>{new Date(ch.createdAt).toLocaleDateString('fa-IR')}</time>}
-                  </div>
-                  {ch.status === 'approved' && <p>می‌توانی همین کالا را با ترکیب تأییدشده پیشنهاد بدهی.</p>}
-                  {ch.status === 'rejected' && ch.rejectionReason && <p>دلیل رد · {ch.rejectionReason}</p>}
-                </div>
-              );
-            })
-          ))}
-          {!!challenges.data?.length && <div>{openButton}</div>}
+          )}
         </div>
       )}
       <div hidden={subTab !== 'addons'}>
@@ -517,7 +519,7 @@ export const SupplierProductsTab: React.FC<{
         <SupplierReviewsModal productId={reviewsProduct.id} productTitle={reviewsProduct.title} rating={reviewsProduct.rating ?? 0} reviewsCount={reviewsProduct.reviewsCount ?? 0} onClose={() => setReviewsProduct(null)} />
       )}
       {feedbackProposalId && (
-        <SupplierFeedbackModal proposalId={feedbackProposalId} onClose={() => setFeedbackProposalId(null)} onResubmitted={() => proposalsResource.reload()} />
+        <SupplierFeedbackModal proposalId={feedbackProposalId} onClose={() => setFeedbackProposalId(null)} onResubmitted={() => { setSubTab('proposed_offers'); return proposalsResource.reload(); }} />
       )}
     </div>
   );

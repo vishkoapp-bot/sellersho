@@ -1,3 +1,4 @@
+import { useSellerProductDetails } from './SellerProductDetails';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Package, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
@@ -5,6 +6,7 @@ import { useToast } from '../../context/ToastContext';
 import { useSellerProfile } from '../../context/SellerProfileContext';
 import { mapBackendProduct, useProducts } from '../../context/ProductContext';
 import { isMockMode } from '../../services/apiClient';
+import { availableFirst, comingSoon, unavailable } from './candidateAvailability';
 import { storeApi, type SellerProductCandidate, type SellerVariantEffectiveMargin } from '../../services/storeApi';
 import { fa, faText, inputDecimal, inputDigits, PanelAction, PanelIssue, PanelLoading } from '../common/MerchantUI';
 import { markedUpPrice } from '../../utils/money';
@@ -45,6 +47,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
   } = useStore();
   const { success, error } = useToast();
   const { fetchNiches, nichesStatus } = useProducts();
+  const preview = useSellerProductDetails();
   const directory = useSellerTopics(niches, true);
   const { topics } = directory;
   const topicError = nichesStatus === 'error' || directory.failed;
@@ -140,7 +143,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
     setLoadError('');
     try {
       const response = await storeApi.getSellerProductCandidates({
-        storeSlug, q: search, inStockOnly: true, includePricing: true,
+        storeSlug, q: search, inStockOnly: false, availableFirst: true, includePricing: true,
         ...(after ? { cursor: after } : {}),
       });
       if (request !== requestRef.current) return;
@@ -422,7 +425,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
 
   const renderCard = (item: {
     id: string; title: string; imageUrl?: string;
-    pricing?: SellerProductCandidate['pricing']; saved: boolean; missing?: boolean;
+    pricing?: SellerProductCandidate['pricing']; saved: boolean; missing?: boolean; unavailable?: boolean;
   }) => {
     const selected = draftIds.includes(item.id);
     const contextProduct = products.find(product => product.id === item.id);
@@ -501,12 +504,12 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
       ? selected ? 'در فروشگاهت می‌ماند' : 'از فروشگاهت حذف می‌شود'
       : selected ? 'انتخاب شده — هنوز ذخیره نشده' : '';
     return (
-      <li key={item.id} className="seller-choice" data-selected={selected || undefined}>
+      <li key={item.id} className="seller-choice" data-unavailable={item.unavailable || undefined} data-selected={selected || undefined}>
         <div className="seller-choice-heading">
           <FallbackImage srcs={[item.imageUrl]} alt="" className="seller-thumb"
             fallback={<span className="seller-thumb"><Package aria-hidden="true" size={24} /></span>} />
           <div>
-            <h4>{faText(item.title)}</h4>
+            <h4>{item.missing ? faText(item.title) : preview.link({ id: item.id, title: item.title, saved: item.saved, unavailable: item.unavailable, base, sale: finalPrice, models: variantRows })}</h4>
             {status && <span className="merchant-meta" role="status">{status}</span>}
           </div>
         </div>
@@ -515,7 +518,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
             {base !== undefined && <div><dt>قیمت پایه</dt><dd>{fa(base)} <small>تومان</small></dd></div>}
             {finalPrice !== undefined && <div><dt>قیمت فروش{isVariable ? ' از' : ''}</dt><dd>{fa(finalPrice)} <small>تومان</small></dd></div>}
           </dl>}
-        {item.missing ? <p className="merchant-meta">مشخصات کالا در دسترس نیست. فقط می‌توانی آن را نگه داری یا حذف کنی.</p>
+        {item.unavailable ? <p className="merchant-meta">فعلاً قابل افزودن نیست.</p> : item.missing ? <p className="merchant-meta">مشخصات کالا در دسترس نیست. فقط می‌توانی آن را نگه داری یا حذف کنی.</p>
           : isVariable ? (
             <>
               {variantProfit ? <p className="merchant-meta">
@@ -579,7 +582,8 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
         )}
         <button type="button" role="switch" aria-checked={selected}
           aria-label={`انتخاب ${item.title} برای فروشگاه`}
-          className="seller-toggle"
+          aria-description={item.unavailable && !selected ? comingSoon : undefined}
+          className="seller-toggle" disabled={item.unavailable && !selected}
           onClick={() => {
             toggleDraft(item.id);
             if (!selected && !item.saved && !isVariable && !pricingUnknown && !(productLimit > 0 && accountProductCount >= productLimit)) {
@@ -590,8 +594,8 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
               setMarginText(undefined);
             }
           }}>
-          {selected ? <Check size={20} aria-hidden="true" /> : <Plus size={20} aria-hidden="true" />}
-          {selected ? item.saved ? 'در فروشگاه · حذف' : 'انتخاب شد · لغو انتخاب' : item.saved ? 'نگه‌داشتن در فروشگاه' : 'انتخاب کالا'}
+          {item.unavailable && !selected ? null : selected ? <Check size={20} aria-hidden="true" /> : <Plus size={20} aria-hidden="true" />}
+          {selected ? item.saved ? 'در فروشگاه · حذف' : 'انتخاب شد · لغو انتخاب' : item.saved ? 'نگه‌داشتن در فروشگاه' : item.unavailable ? comingSoon : 'انتخاب کالا'}
         </button>
         {pendingRemoval === item.id && (
           <div role="alert" className="merchant-links">
@@ -610,7 +614,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
   const ready = visibleSaved.length + missingSavedIds.length;
   // A new search can hide selected rows without clearing the draft.
   const showSaveBar = candidates.length > 0 || ready > 0 || hasChanges || saving || !!saveError || outsideRange;
-  const missingPrices = candidates.filter(item => !item.pricing).length;
+  const missingPrices = candidates.filter(item => !unavailable(item) && !item.pricing).length;
   const canShare = savedCount > 0 && !!storefrontHref;
   const blocked = outsideRange ? 'درصد سود را اصلاح کن.' : !hasChanges ? 'یک کالا انتخاب کن یا سودش را تغییر بده.' : undefined;
   return (
@@ -629,7 +633,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
           <label className="merchant-search">
             <Search aria-hidden="true" size={20} />
             <input type="search" value={query} onChange={event => setQuery(inputDigits(event.target.value))}
-              placeholder="جست‌وجوی کالا" aria-label="جست‌وجو در کالاهای آمادهٔ فروش" />
+              placeholder="جست‌وجوی کالا" aria-label="جست‌وجو در کالاهای کاتالوگ" />
           </label>
           <button className="merchant-link" type="button" aria-expanded={topicOpen} onClick={() => setTopicOpen(!topicOpen)}>
             <SlidersHorizontal size={16} aria-hidden="true" />
@@ -649,9 +653,9 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
             </span>
             {onCapacity && productLimit > 0 && <button type="button" onClick={onCapacity} className="merchant-link">دیدن ظرفیت حساب</button>}
           </div>}
-        <section aria-label="کالاهای آمادهٔ فروش">
+        <section aria-label="کالاهای کاتالوگ">
           <div className="merchant-links">
-            <h3>کالاهای آمادهٔ فروش</h3>
+            <h3>کالاهای کاتالوگ</h3>
             {ready > 0 && <button className="merchant-link" type="button" onClick={() => currentList.current?.focus()}>
               کالاهای فعلی ({fa(ready)})
             </button>}
@@ -677,10 +681,10 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
                       const product = products.find(item => item.id === candidate.id);
                       return product && topics.productIds(product).some(id => pendingNicheIds.includes(id)) ? 0 : 1;
                     };
-                    return rank(a) - rank(b);
+                    return availableFirst(a, b) || rank(a) - rank(b);
                   }).map(candidate => renderCard({
                     id: candidate.id, title: candidate.title, imageUrl: candidate.imageUrl,
-                    pricing: candidate.pricing, saved: false,
+                    pricing: candidate.pricing, saved: false, unavailable: unavailable(candidate),
                   }))}
                 </ul>}
           {loadError && <PanelIssue primary={!showSaveBar} retry={() => void loadPage(query, candidates.length ? cursor ?? undefined : undefined)}>{loadError}</PanelIssue>}
@@ -731,6 +735,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
           <button type="button" className="merchant-link" onClick={onDone}>برگشت به خانه</button>
         </div>
       </section>}
+      {preview.dialog}
       <SellerProductPricingModal isOpen={!!pricingProduct} product={pricingProduct}
         onClose={() => setPricingProduct(null)}
         effectiveMargins={pricingProduct

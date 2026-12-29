@@ -5,12 +5,12 @@ import { OFFICIAL_NICHES } from '../../data/niches';
 
 const visit = batch8Browser();
 type Page = Parameters<Parameters<typeof visit>[2]>[0];
-type Scenario = 'picker' | 'undo' | 'paging' | 'bulk' | 'live-taxonomy' | 'stale-saved-niche';
+type Scenario = 'two-ready' | 'picker' | 'undo' | 'paging' | 'bulk' | 'live-taxonomy' | 'stale-saved-niche';
 type FixtureWindow = typeof window & {
   batch8Fixture: {
     settingsPuts: Array<{ slug: string; config: { selectedNicheIds: string[] } }>;
     productsPuts: Array<{ slug: string; productIds: string[] }>;
-    candidateCalls: Array<{ storeSlug: string; q?: string; cursor?: string; ids?: string[]; inStockOnly?: boolean }>;
+    candidateCalls: Array<{ storeSlug: string; q?: string; cursor?: string; ids?: string[]; inStockOnly?: boolean; availableFirst?: boolean }>;
     settingsInFlight: number;
     settingsMaxInFlight: number;
     failNextSettingsPut: boolean;
@@ -467,7 +467,7 @@ test('a seller can search for and add a platform product while their assortment 
     assert.deepEqual((await calls(page)).productsPuts, [{ slug, productIds: [...showcaseIds, 'drp32-speaker'] }]);
   }));
 
-test('DRP-32 inactive candidate is labelled and can rejoin the showcase', () =>
+test('DRP-32 inactive candidate is labelled and cannot join the showcase', () =>
   withCatalog('picker', async page => {
     await stockOnly(page);
     await searchPicker(page, 'هدفون');
@@ -475,18 +475,8 @@ test('DRP-32 inactive candidate is labelled and can rejoin the showcase', () =>
     assert.equal(await page.$(pickerButton(headphone)), null);
     await clickText(page, 'نمایش همهٔ کالاها');
     assert.ok((await pickerRowText(page, headphone)).includes(inactiveBadge));
-    assert.equal(await page.$eval(pickerButton(headphone), button => button.textContent?.trim()), 'افزودن به ویترین');
-    await addPickerRow(page, headphone);
-    await page.waitForSelector(pickerButton(headphone), { hidden: true });
+    assert.equal(await page.$eval(pickerButton(headphone), el => el.matches(':disabled')), true);
     assert.deepEqual((await calls(page)).productsPuts, []);
-    await confirmDraft(page);
-    await searchShowcase(page, headphone);
-    await waitShowcaseRow(page, headphone);
-    assert.ok(await page.evaluate((title, badge) => [...document.querySelectorAll('h4')].find(heading => heading.textContent === title)
-      ?.parentElement?.textContent?.includes(badge), headphone, inactiveBadge));
-    const { productsPuts, candidateCalls } = await calls(page);
-    assert.deepEqual(productsPuts, [{ slug, productIds: [...showcaseIds, 'drp32-headphone'] }]);
-    assert.deepEqual(candidateCalls.filter(call => call.ids), [{ storeSlug: slug, ids: ['drp32-headphone'] }]);
   }));
 
 test('picking a sole result keeps it identifiable and lets the seller remove it from the draft', () =>
@@ -547,12 +537,10 @@ test('DRP-32 active candidate can rejoin the showcase without an inactive badge'
   }));
 
 test('the public storefront search finds the saved active item and excludes the saved inactive item', () =>
-  visit('/?panel=seller&tab=catalog&seller&drp3132=picker&template=modern', 1280, async page => {
+  visit('/?panel=seller&tab=catalog&seller&drp3132=undo&template=modern', 1280, async page => {
     await openPlatform(page);
     await searchPicker(page, speaker);
     await addPickerRow(page, speaker);
-    await searchPicker(page, headphone);
-    await addPickerRow(page, headphone);
     await confirmDraft(page);
     await waitText(page, 'کالاها در فهرست فروشگاه ذخیره شدند.');
     assert.equal(await page.$eval('aside a[target="_blank"]', node => (node as HTMLAnchorElement).pathname), `/store/${slug}`);
@@ -573,7 +561,7 @@ test('the public storefront search finds the saved active item and excludes the 
     await search(headphone);
     await waitText(page, 'کالایی با این مشخصات یافت نشد.');
     assert.deepEqual(await page.$$eval(products, nodes => nodes.length), 0);
-    assert.deepEqual((await calls(page)).productsPuts, [{ slug, productIds: [...showcaseIds, 'drp32-speaker', 'drp32-headphone'] }]);
+    assert.deepEqual((await calls(page)).productsPuts, [{ slug, productIds: [...showcaseIds, 'drp32-headphone', 'drp32-speaker'] }]);
   }));
 
 test('DRP-32 picker excludes zero-cost products', () =>
@@ -655,7 +643,7 @@ test('DRP-32 undo preserves a concurrent addition', () =>
   }));
 
 test('DRP-32 drops a stale candidate and confirms the eligible addition in the same tap', () =>
-  withCatalog('picker', async page => {
+  withCatalog('two-ready', async page => {
     await openPlatform(page);
     await searchPicker(page, 'هدفون');
     await addPickerRow(page, headphone);
@@ -743,18 +731,19 @@ test('a late niche save updates its own store without changing the active one', 
   }));
 
 test('search insight only reports adding a product after its store save succeeds', () =>
-  withCatalog('picker', async page => {
+  withCatalog('two-ready', async page => {
     await page.evaluate(title => {
       (window as FixtureWindow).batch8Fixture.failNextProductsPut = true;
       const originalFetch = window.fetch;
       window.fetch = (input, init) => String(input).includes('/seller/search-insight')
         ? Promise.resolve(Response.json({ topSearches: [], unmetCatalog: [], unmetInStore: [{
-          term: 'هدفون', searches: 3, zeroResultSearches: 3, catalogMatches: [{ productId: 'drp32-headphone', title }],
+          term: 'هدفون', searches: 3, zeroResultSearches: 3, catalogMatches: [{ productId: 'drp32-headphone', title, inStock: true }, { productId: 'drp32-watch', title: 'ساعت تست', inStock: false }],
         }] })) : originalFetch(input, init);
     }, headphone);
     await page.$eval('aside a[data-section="search-insight"]', link => (link as HTMLElement).click());
     const add = `button[aria-label="افزودن به ویترین، ${headphone}"]`;
     await page.waitForSelector(add, { visible: true });
+    await page.waitForSelector('button[aria-label="افزودن به ویترین، ساعت تست"]:disabled');
     await page.click(add);
     await page.waitForFunction(() => document.querySelector('main [role="alert"]')?.textContent?.includes('افزودن کالا انجام نشد'), { timeout: 4000 });
     await page.click(add);
@@ -776,7 +765,7 @@ test('viewing a saved title and browsing the chosen niche never changes product 
     await waitForNoConfirm(page);
   }));
 
-const flowInput = 'input[aria-label="جست‌وجو در کالاهای آمادهٔ فروش"]';
+const flowInput = 'input[aria-label="جست‌وجو در کالاهای کاتالوگ"]';
 const flowEmpty = 'کالایی با این جست‌وجو پیدا نشد.';
 
 const openAddFlow = async (page: Page) => {
@@ -827,12 +816,10 @@ test('the catalog offers one guided add button and the flow does not offer inact
     await openAddFlow(page);
     await searchFlow(page, 'هدفون');
     await waitCandidateQuery(page, 'هدفون');
-    await waitText(page, flowEmpty);
-    assert.equal(await page.$(flowSwitch(headphone)), null);
+    await page.waitForSelector(flowSwitch(headphone) + ':disabled');
     const { productsPuts, candidateCalls } = await calls(page);
     assert.deepEqual(productsPuts, []);
-    assert.ok(candidateCalls.length > 0 && candidateCalls.every(call => call.inStockOnly === true),
-      'the guided add path asks the server for ready-to-sell candidates only');
+    assert.ok(candidateCalls.length > 0 && candidateCalls.every(call => !call.inStockOnly && call.availableFirst));
   }));
 
 test('picking a sole flow result keeps it identifiable and lets the seller remove it from the draft', () =>
@@ -962,16 +949,19 @@ test('the flow shows a showcase product once, as already saved, not as a candida
     assert.equal(await switches[0].evaluate(button => button.getAttribute('aria-checked')), 'true');
   }));
 
-test('the flow offers in-stock candidates only, without a show-all escape', () =>
+test('stocked products come first across pages, sold-out items are dimmed and disabled', () =>
   withCatalog('paging', async page => {
     await openAddFlow(page);
-    await page.waitForSelector(flowSwitch(speaker), { visible: true });
-    assert.equal(await page.$(flowSwitch(watch)), null, 'out-of-stock candidate is not offered');
-    assert.equal(await page.$(flowSwitch(headphone)), null, 'inactive candidate is not offered');
-    assert.equal(await page.evaluate(() => [...document.querySelectorAll('button')]
-      .some(button => button.innerText.trim() === 'دیدن کالاهای بیشتر')), false);
-    assert.deepEqual((await calls(page)).candidateCalls.map(({ q, cursor, inStockOnly }) => [q, cursor ?? null, inStockOnly]),
-      [['', null, true]]);
+    await page.waitForSelector(flowSwitch(speaker) + ':enabled');
+    await page.waitForSelector(flowSwitch(headphone) + ':disabled');
+    await clickText(page, 'دیدن کالاهای بیشتر');
+    await page.waitForSelector(flowSwitch(watch) + ':disabled');
+    assert.deepEqual(await page.$$eval('.seller-choices:first-of-type .seller-choice', rows =>
+      rows.slice(0, 3).map(row => row.getAttribute('data-unavailable'))), [null, 'true', 'true']);
+    assert.equal(await page.$eval(flowSwitch(watch), el => el.textContent?.trim()), 'به‌زودی');
+    const photo = '.seller-choice[data-unavailable] .seller-thumb';
+    assert.match(await page.$eval(photo, el => getComputedStyle(el).filter), /brightness/);
+    assert.deepEqual((await calls(page)).productsPuts, []);
   }));
 
 test('a failed flow save keeps the selection draft and a retry saves it', () =>

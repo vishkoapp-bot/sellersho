@@ -251,7 +251,7 @@ export const SupplierFeedbackModal: React.FC<{
   return (
     <SupplierDialog titleId={titleId} onDismiss={submitting ? undefined : onClose} wide>
       <SupplyDialogTitle id={titleId} title="نتیجه بررسی مدیر" detail={proposal?.title} onClose={onClose} busy={submitting}
-        help="نظر مدیر را بخوان و فقط مقدارهای نیازمند اصلاح را تغییر بده. بعد از ارسال، وضعیت را در پیشنهادها ببین." />
+        help="نظر مدیر را بخوان و فقط مقدارهای نیازمند اصلاح را تغییر بده. بعد از ارسال، وضعیت را در بخش «در انتظار بررسی» ببین." />
       <div className="merchant-stack">
         {status === 'rejected' && <p role="status">
           {rejected.length ? fa(rejected.length) + ' مورد نیاز به اصلاح دارد.' : 'این پیشنهاد تأیید نشد.'}

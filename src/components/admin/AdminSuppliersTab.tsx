@@ -190,7 +190,7 @@ export interface AdminSupplierCardViewProps {
 
 export function AdminSupplierCardView({ supplier, toPersianDigits, onOpenDetail }: AdminSupplierCardViewProps) {
   return (
-    <article className={surfaceClass + ' flex min-w-0 flex-col justify-between gap-4 p-4'}>
+    <article className={surfaceClass + ' admin-partner flex min-w-0 flex-col justify-between gap-4 p-4'}>
       <div className="flex min-w-0 items-start gap-3">
         <div className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-brand-soft text-brand-deep">
           {supplier.logoUrl ? <img src={supplier.logoUrl} alt="" className="size-full object-contain" /> : <Building2 aria-hidden="true" className="size-5" />}

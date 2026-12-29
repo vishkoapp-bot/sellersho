@@ -1,3 +1,5 @@
+import { HelpExplainer } from '../common/HelpExplainer';
+import { useAdminListSearch } from './useAdminListSearch';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
@@ -137,24 +139,18 @@ export const AdminJobsQueueTab: React.FC = () => {
   const formatDuration = (ms: number): string =>
     ms >= 1000 ? `${toPersianDigits((ms / 1000).toFixed(1))} ثانیه` : `${toPersianDigits(ms)} میلی‌ثانیه`;
 
+  const { results, search } = useAdminListSearch(jobs, 'نام کار یا وضعیت اجرا',
+    job => [JOB_TITLES[job.id]?.title || job.id, job.lastRunError ? 'خطا' : job.running ? 'در حال اجرا' : 'فعال'].join(' '));
   const confirmTitle = confirmJob ? (JOB_TITLES[confirmJob.id]?.title || confirmJob.id) : '';
 
   return (
     <div className="space-y-4 pb-6" dir="rtl">
       <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs space-y-2">
-        <p className="text-xs text-slate-500 leading-6">
-          اینجا کارهایی را می‌بینی که سرور خودش سر وقت انجام می‌دهد؛ مثلاً آزاد کردن سود سفارش‌ها بعد از تمام شدن مهلت مرجوعی. لازم نیست هر روز اینجا بیایی — فقط اگر برچسب «خطا» دیدی، موضوع را پیگیری کن.
-        </p>
-        <p className="text-[11px] text-slate-500 leading-6">
-          «فعال» یعنی آخرین اجرا سالم تمام شده. «خطا در آخرین اجرا» یعنی دفعه آخر کار کامل انجام نشده و سرور در نوبت بعدی دوباره تلاش می‌کند. «اجرای فوری» یعنی همین حالا، بیرون از نوبت همیشگی، یک بار اجرا شود.
-        </p>
-      </div>
-
-      <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-brand-deep">
             <Cpu className="w-4 h-4" strokeWidth={1.5} />
-            <h3 className="text-xs font-bold text-slate-800">کارهای خودکار سرور (زمان‌بند پس‌زمینه)</h3>
+            <h3 className="text-xs font-bold text-slate-800">وضعیت اجرای کارها</h3>
+            <HelpExplainer title="کارهای زمان‌بندی‌شده" text="سرور این کارها را در زمان مشخص انجام می‌دهد. خطا یعنی آخرین اجرا کامل نشده و سرور دوباره تلاش می‌کند. اجرای فوری، یک بار کار را خارج از نوبت انجام می‌دهد." />
           </div>
           <button
             type="button"
@@ -166,7 +162,7 @@ export const AdminJobsQueueTab: React.FC = () => {
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.5} />
           </button>
         </div>
-        <p className="text-xs text-slate-500 leading-6">وضعیت «آخرین اجرا» مستقیم از خود سرور خوانده می‌شود؛ عدد ساختگی این‌جا نمایش داده نمی‌شود.</p>
+        {search}
       </div>
 
       {loading ? (
@@ -194,7 +190,7 @@ export const AdminJobsQueueTab: React.FC = () => {
         </div>
       ) : (
         <div className="space-y-3">
-          {jobs.map((job) => {
+          {results.map((job) => {
             const meta = JOB_TITLES[job.id] || { title: job.id, desc: '' };
             const busy = runningJobId === job.id || !!job.running;
             const lastMs = job.lastRunDurationMs ?? 0;

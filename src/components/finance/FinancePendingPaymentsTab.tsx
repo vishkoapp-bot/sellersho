@@ -1,3 +1,4 @@
+import { useAdminListSearch } from '../admin/useAdminListSearch';
 import React, { useEffect, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
@@ -12,6 +13,8 @@ const PendingPaymentsList: React.FC = () => {
   const { adminSession, formatPrice } = useStore();
   const canConfirm = adminSession?.role === 'admin' || adminSession?.role === 'super_admin';
   const [orders, setOrders] = useState<PendingPaymentOrder[]>([]);
+  const { results, search } = useAdminListSearch(orders, 'شماره سفارش یا نام مشتری',
+    item => [item.orderNumber || item.id, item.customerName].join(' '));
   const [request, setRequest] = useState<{ cursor?: string }>({});
   const [nextCursor, setNextCursor] = useState<string>();
   const [loading, setLoading] = useState(true);
@@ -54,7 +57,8 @@ const PendingPaymentsList: React.FC = () => {
         </div>
       )}
       {!loading && !error && orders.length === 0 && <p className="text-sm text-slate-600">سفارش پرداخت‌نشده‌ای نیست.</p>}
-      {orders.length > 0 && (
+      {search}
+      {results.length > 0 && (
           <table role="table" aria-labelledby="unpaid-order-heading" className="block w-full text-start text-sm md:table md:table-fixed">
             <thead role="rowgroup" className="sr-only md:not-sr-only md:table-header-group">
               <tr role="row" className="border-b border-slate-200 text-slate-600">
@@ -66,7 +70,7 @@ const PendingPaymentsList: React.FC = () => {
               </tr>
             </thead>
             <tbody role="rowgroup" className="block space-y-2 md:table-row-group md:space-y-0">
-              {orders.map(order => (
+              {results.map(order => (
                 <tr role="row" key={order.id} className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 p-3 align-top md:table-row md:rounded-none md:border-0 md:border-b md:p-0">
                   <td role="cell" className={`col-span-2 ${paymentCellClass}`}><span aria-hidden="true" className={mobileLabelClass}>شماره سفارش</span><bdi>{order.orderNumber || order.id}</bdi></td>
                   <td role="cell" className={`col-span-2 ${paymentCellClass}`}><span aria-hidden="true" className={mobileLabelClass}>نام مشتری</span>{order.customerName || '—'}</td>

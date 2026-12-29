@@ -1,3 +1,4 @@
+import { HelpExplainer } from '../common/HelpExplainer';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
@@ -150,11 +151,9 @@ export const FinanceAdjustmentsTab: React.FC = () => {
       <form onSubmit={handleSubmit} className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-2xs space-y-3">
         <div className="flex items-center gap-1.5 text-blue-600">
           <FileEdit className="w-4 h-4"  strokeWidth={1.5}/>
-          <h3 className="text-xs font-bold text-slate-800">صدور سند تعدیل و اصلاح حساب (سند معکوس)</h3>
+          <h3 className="text-sm font-bold text-slate-800">اصلاح حساب با سند معکوس</h3>
+          <HelpExplainer title="ثبت سند تعدیل" text="برای اصلاح حساب، سند معکوس با دلیل مکتوب و شناسهٔ کارشناس ثبت می‌شود. ثبت سند دائمی است." />
         </div>
-        <p className="text-[10px] text-slate-500 leading-relaxed">
-          طبق بخش ۸ پروپوزال، تغییر مستقیم مانده‌ها ممنوع است و هرگونه اصلاح مالی با صدور سند حسابداری معکوس، دلیل مکتوب و شناسه کارشناس مسئول ثبت دائمی می‌گردد.
-        </p>
 
         {listsError && (
           <div className="rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-[11px] text-rose-700">

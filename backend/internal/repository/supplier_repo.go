@@ -910,7 +910,7 @@ func (r *SupplierRepository) notifyProposalRejected(ctx context.Context, proposa
 	title := fmt.Sprintf("پیشنهاد «%s» رد شد", truncateRunes(productTitle, 60))
 	var body string
 	if strings.TrimSpace(reason) == "" {
-		body = fmt.Sprintf("پیشنهاد کالای «%s» تأیید نشد. دلیلی ثبت نشده است. جزئیات بازبینی را در بخش «پیشنهادها» ببینید.", productTitle)
+		body = fmt.Sprintf("پیشنهاد کالای «%s» تأیید نشد. دلیلی ثبت نشده است. جزئیات بازبینی را در «کالاهای من» و سپس «نیازمند اصلاح» ببینید.", productTitle)
 	} else {
 		body = fmt.Sprintf("پیشنهاد کالای «%s» تأیید نشد. دلیل بازبین: %s", productTitle, reason)
 	}

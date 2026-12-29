@@ -329,7 +329,7 @@ test('seller renewal reloads the newly published text and requires fresh consent
 
 test('direct entry into the add flow: confirmed discard really leaves the flow', () =>
   visit('/?panel=seller&tab=catalog&flow=add&seller&drp3132=picker', 390, async page => {
-    const flowInput = 'input[aria-label="جست‌وجو در کالاهای آمادهٔ فروش"]';
+    const flowInput = 'input[aria-label="جست‌وجو در کالاهای کاتالوگ"]';
     await page.waitForSelector(flowInput, { visible: true, timeout: 10000 });
     await fillInput(page, flowInput, 'اسپیکر بلوتوثی تست');
     const flowSwitch = 'button[role="switch"][aria-label="انتخاب اسپیکر بلوتوثی تست برای فروشگاه"]';

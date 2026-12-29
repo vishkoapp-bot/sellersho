@@ -1,3 +1,4 @@
+import { useSellerProductDetails } from './SellerProductDetails';
 import { FallbackImage } from '../common/FallbackImage';
 import { markedUpPrice } from '../../utils/money';
 import { showPaidSellerPlans } from '../../utils/sellerPlanVisibility';
@@ -13,6 +14,7 @@ import { useSellerTopics } from './useSellerTopics';
 export { normalizeSelectedNicheIds } from '../../data/sellerTopics';
 import { automaticSellerMargin, resolvePricing, resolvePlatformPct } from '../../utils/pricingEngine';
 import { chosenProduct, chosenProductHint, forgetProduct } from '../../services/partnerProductChoice';
+import { availableFirst, comingSoon, unavailable } from './candidateAvailability';
 import { storeApi, type SellerProductCandidate, type SellerVariantEffectiveMargin } from '../../services/storeApi';
 import { useSellerProfile } from '../../context/SellerProfileContext';
 import { ApiError, isMockMode } from '../../services/apiClient';
@@ -256,6 +258,7 @@ export const SellerCatalogTab: React.FC<{
   } = useStore();
   const { success, error, warning } = useToast();
   const { fetchNiches, nichesStatus } = useProducts();
+  const preview = useSellerProductDetails();
   const directory = useSellerTopics(niches, !attentionOnly && !pricingOnly);
   const { topics } = directory;
   const topicError = nichesStatus === 'error' || directory.failed;
@@ -306,7 +309,7 @@ export const SellerCatalogTab: React.FC<{
     firstSaveNotice.current.scrollIntoView({ block: 'center', behavior: 'instant' });
   }, [firstSave]);
   const [pickerQuery, setPickerQuery] = useState(lastSearch?.query ?? '');
-  const [pickerInStockOnly, setPickerInStockOnly] = useState(lastSearch?.inStock ?? true);
+  const [pickerInStockOnly, setPickerInStockOnly] = useState(lastSearch?.inStock ?? false);
   useEffect(() => {
     if (pricingOnly || attentionOnly) return;
     try {
@@ -441,7 +444,7 @@ export const SellerCatalogTab: React.FC<{
     setPickerError(null);
     try {
       const response = await storeApi.getSellerProductCandidates({
-        storeSlug: slug, q: query, inStockOnly: pickerInStockOnly, includePricing: true,
+        storeSlug: slug, q: query, inStockOnly: pickerInStockOnly, availableFirst: true, includePricing: true,
         ...(browseTopics.length ? { topicIds: browseTopics } : {}), ...(cursor ? { cursor } : {}),
       });
       if (request !== pickerRequestRef.current) return;
@@ -590,9 +593,10 @@ export const SellerCatalogTab: React.FC<{
   const checkedChoice = checkingChoice && choiceCheck?.slug === storeSlug ? choiceCheck : undefined;
   const highlighted = checkedChoice?.product;
   const unlisted = pickerResults.filter(product => !savedProductIds.includes(product.id));
-  const pickerRows = highlighted ? [highlighted, ...unlisted.filter(p => p.id !== highlighted.id)] : unlisted;
-  const togglePickerProduct = ({ id, title, inStock }: SellerProductCandidate, picked: boolean) => {
-    if (productsBusy) return;
+  const pickerRows = (highlighted ? [highlighted, ...unlisted.filter(p => p.id !== highlighted.id)] : unlisted).sort(availableFirst);
+  const togglePickerProduct = (product: SellerProductCandidate, picked: boolean) => {
+    if (productsBusy || (!picked && unavailable(product))) return;
+    const { id, title, inStock } = product;
     toggleProductSelect(id, !picked, inStock === true ? id : undefined);
     setPickerTitleById((previous) => ({ ...previous, [id]: title }));
   };
@@ -886,7 +890,7 @@ export const SellerCatalogTab: React.FC<{
               آخرین کالای بررسی‌شده
             </span>}
             <h4 className="mb-1 break-words text-base font-medium">
-              {product.title}
+              {preview.link({ id: product.id, title: product.title, saved: isSaved, models: effective && Array.from(effective.values()), base: costMissing ? undefined : baseCostR, sale: costMissing ? undefined : displayFinal })}
             </h4>
             {product.isActive === false && (
               <p className="mb-1 text-xs leading-5 text-amber-800">{inactiveBadge}</p>
@@ -1078,7 +1082,7 @@ export const SellerCatalogTab: React.FC<{
               {pickerRows.map(product => {
                 const picked = pendingProductIds.includes(product.id);
                 return (
-                  <div key={product.id} data-campaign-choice={highlighted?.id === product.id ? product.id : undefined} className="flex items-center justify-between gap-2 border-b border-[var(--ui-line)] py-3 text-sm">
+                  <div key={product.id} data-unavailable={unavailable(product) || undefined} data-campaign-choice={highlighted?.id === product.id ? product.id : undefined} className="seller-inspect-row flex items-center justify-between gap-2 border-b border-[var(--ui-line)] py-3 text-sm">
                     <span className="relative grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-50 text-slate-400">
                       <Package aria-hidden="true" size={20}/>
                       {product.imageUrl && <FallbackImage alt="" srcs={[product.imageUrl]} loading="lazy" decoding="async" width="48" height="48"
@@ -1086,7 +1090,7 @@ export const SellerCatalogTab: React.FC<{
                         className="product-media-surface absolute inset-0 size-full object-contain"/>}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="break-words font-bold text-slate-800">{product.title}</p>
+                      <p className="break-words font-bold text-slate-800">{preview.link({ id: product.id, title: product.title, unavailable: unavailable(product), base: product.pricing?.referenceCost, sale: product.pricing?.suggestedPrice })}</p>
                       {highlighted?.id === product.id && <div className="mt-1 text-xs leading-5 text-brand-deep">
                         <p>انتخابت در صفحهٔ همکاری</p>
                         {campaignHint?.samplePercent !== undefined && (
@@ -1094,7 +1098,7 @@ export const SellerCatalogTab: React.FC<{
                         )}
                       </div>}
                       {(!product.isActive || product.inStock === false) && (
-                        <p className="mt-1 text-xs leading-5 text-amber-800">{product.isActive ? 'ناموجود · فعلاً قابل خرید نیست' : inactiveBadge}</p>
+                        <p className="mt-1 text-xs leading-5 text-amber-800">{product.isActive ? 'فعلاً قابل خرید نیست' : inactiveBadge}</p>
                       )}
                       {product.isActive && product.inStock === true && <p className="mt-1 text-xs font-bold text-brand-deep">موجود</p>}
                         {product.pricing && <dl className="mt-1 flex flex-wrap gap-x-3 text-xs leading-6 text-slate-600">
@@ -1106,16 +1110,17 @@ export const SellerCatalogTab: React.FC<{
                     </div>
                     <button
                       type="button"
+                      aria-description={!picked && unavailable(product) ? comingSoon : undefined}
                       aria-label={picked ? `لغو انتخاب ${product.title}` : `افزودن به ویترین، ${product.title}`}
                       onClick={event => {
                         lastPickerButton.current = event.currentTarget;
                         togglePickerProduct(product, picked);
                       }}
                       aria-describedby={productsAtLimit && !picked ? 'seller-product-limit' : undefined}
-                      disabled={productsBusy || (productsAtLimit && !picked)}
+                      disabled={productsBusy || (!picked && (productsAtLimit || unavailable(product)))}
                       className={secondaryAction + (picked ? ' text-amber-900' : ' text-brand-deep')}
                     >
-                      {picked ? 'لغو انتخاب' : 'افزودن به ویترین'}
+                      {picked ? 'لغو انتخاب' : unavailable(product) ? comingSoon : 'افزودن به ویترین'}
                     </button>
                   </div>
                 );
@@ -1142,7 +1147,7 @@ export const SellerCatalogTab: React.FC<{
                     : pickerTopic ? pickerQuery ? 'کالای جدیدی در این موضوع با این نام پیدا نشد.' : 'در این موضوع کالای دیگری برای افزودن نیست.'
                     : pickerQuery ? 'کالای جدیدی با این نام پیدا نشد.' : 'فعلاً کالای دیگری برای افزودن در دسترس نیست.'}</p>
                   {pickerInStockOnly && !pickerHasMore && <button type="button" className={secondaryAction}
-                    onClick={() => setPickerInStockOnly(false)}>{pickerTopic ? 'نمایش ناموجودها' : 'نمایش همهٔ کالاها'}</button>}
+                    onClick={() => setPickerInStockOnly(false)}>{pickerTopic ? 'نمایش همهٔ کالاهای این موضوع' : 'نمایش همهٔ کالاها'}</button>}
                 </div>
               )}
               {pickerHasMore && (
@@ -1258,6 +1263,7 @@ export const SellerCatalogTab: React.FC<{
         </div>
       )}
       </>}
+      {preview.dialog}
       <SellerProductPricingModal
         isOpen={!!pricingProduct}
         product={pricingProduct}

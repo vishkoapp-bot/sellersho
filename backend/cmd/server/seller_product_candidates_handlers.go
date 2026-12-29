@@ -46,10 +46,21 @@ func handleSellerProductCandidates(w http.ResponseWriter, r *http.Request, repo 
 		}
 		limit = min(limit, 100)
 	}
+	ranked := query.Get("availableFirst") == "1" && query.Get("inStockOnly") == "false"
+	var afterUnavailable bool
 	var after string
 	if cursor := query.Get("cursor"); cursor != "" {
 		decoded, err := base64.RawURLEncoding.DecodeString(cursor)
 		after = string(decoded)
+		if ranked {
+			var bucket string
+			bucket, after, _ = strings.Cut(after, "\x00")
+			if bucket != "0" && bucket != "1" {
+				sellerError(w, repository.ErrStoreInput)
+				return
+			}
+			afterUnavailable = bucket == "1"
+		}
 		if err != nil || !validSellerCandidateID(after) {
 			sellerError(w, repository.ErrStoreInput)
 			return
@@ -91,7 +102,7 @@ func handleSellerProductCandidates(w http.ResponseWriter, r *http.Request, repo 
 	}
 	products, hasMore, err := repo.ListSellerProductCandidates(ctx, store.ID, repository.SellerProductCandidateFilter{
 		Search: strings.TrimSpace(query.Get("q")), After: after, IDs: ids, Limit: limit,
-		InStockOnly: inStockOnly, Topics: topics,
+		InStockOnly: inStockOnly, Topics: topics, AvailableFirst: ranked, AfterUnavailable: afterUnavailable,
 	})
 	if err != nil {
 		sellerError(w, err)
@@ -105,7 +116,16 @@ func handleSellerProductCandidates(w http.ResponseWriter, r *http.Request, repo 
 	}
 	nextCursor := ""
 	if hasMore {
-		nextCursor = base64.RawURLEncoding.EncodeToString([]byte(products[len(products)-1].ID))
+		last := products[len(products)-1]
+		key := last.ID
+		if ranked {
+			bucket := "0"
+			if last.InStock == nil || !*last.InStock {
+				bucket = "1"
+			}
+			key = bucket + "\x00" + key
+		}
+		nextCursor = base64.RawURLEncoding.EncodeToString([]byte(key))
 	}
 	t01WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true, "products": products, "nextCursor": nextCursor, "hasMore": hasMore,

@@ -214,8 +214,8 @@ test('supplier review shows the same grouped price and stock in the summary and 
       };
     });
     await page.tap(products);
-    await page.waitForSelector('button::-p-text(پیشنهادها)', { visible: true });
-    await page.click('button::-p-text(پیشنهادها)');
+    await page.waitForSelector('button::-p-text(نیازمند اصلاح)', { visible: true });
+    await page.click('button::-p-text(نیازمند اصلاح)');
     const review = '#proposal-card-check button';
     await page.waitForSelector(review, { visible: true });
     await page.click(review);

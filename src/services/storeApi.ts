@@ -159,6 +159,7 @@ export interface SearchInsightTerm {
 }
 
 export interface SearchInsightCatalogMatch {
+  inStock?: boolean;
   productId: string;
   title: string;
   imageUrl?: string;
@@ -249,6 +250,7 @@ export interface SellerProductCandidatesResponse {
 interface SellerProductCandidatesParams {
   storeSlug: string;
   inStockOnly?: boolean;
+  availableFirst?: boolean;
   includePricing?: boolean;
   q?: string;
   cursor?: string;
@@ -257,7 +259,7 @@ interface SellerProductCandidatesParams {
   topicIds?: string[];
 }
 
-export function buildProductCandidatesQuery({ storeSlug, q, cursor, limit, ids, topicIds, inStockOnly, includePricing }: SellerProductCandidatesParams): string {
+export function buildProductCandidatesQuery({ storeSlug, q, cursor, limit, ids, topicIds, inStockOnly, availableFirst, includePricing }: SellerProductCandidatesParams): string {
   const query = new URLSearchParams({ storeSlug });
   if (q !== undefined) query.set('q', q);
   if (cursor !== undefined) query.set('cursor', cursor);
@@ -265,6 +267,7 @@ export function buildProductCandidatesQuery({ storeSlug, q, cursor, limit, ids, 
   if (ids?.length) query.set('ids', ids.join(','));
   topicIds?.forEach(id => query.append('topic', id));
   if (inStockOnly !== undefined) query.set('inStockOnly', String(inStockOnly));
+  if (availableFirst && inStockOnly === false) query.set('availableFirst', '1');
   if (includePricing) query.set('includePricing', '1');
   return query.toString();
 }

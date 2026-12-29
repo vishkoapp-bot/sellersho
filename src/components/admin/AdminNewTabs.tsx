@@ -1,3 +1,4 @@
+import { useAdminListSearch } from './useAdminListSearch';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   adminApi,
@@ -120,7 +121,7 @@ export const AdminStoresListView: React.FC<{ stores: StoreDirectoryRow[]; onProf
     {stores.length > 0 && <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
       {stores.map(store => {
         const status = storeStatuses[store.status ?? ''];
-        return <li key={store.id} className="grid min-w-0 gap-2 px-3 py-3 text-sm leading-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center sm:gap-4 sm:px-4">
+        return <li key={store.id} className="admin-store-row grid min-w-0 gap-2 px-3 py-3 text-sm leading-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center sm:gap-4 sm:px-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h4 className="font-bold text-slate-900 [overflow-wrap:anywhere]">{store.name}</h4>
@@ -237,9 +238,12 @@ export const AdminCallbackRetriesListView: React.FC<{ retries: CallbackRetryDto[
 export const AdminCallbackRetriesTab: React.FC = () => {
   const { items, ...state } = useAdminList<CallbackRetryDto>(
     adminApi.getAdminCallbackRetries, 'خطا در دریافت پرداخت‌های ناموفق');
+  const { results, search } = useAdminListSearch(items, 'شماره سفارش یا شناسهٔ پرداخت',
+    item => item.orderNumber || item.pspReference || '');
   return (
     <AdminListShell title="پرداخت‌های ناموفق" icon={<RefreshCw className={iconCls} strokeWidth={1.5} />} {...state}>
-      <AdminCallbackRetriesListView retries={items} />
+      {search}
+      {(!items.length || results.length > 0) && <AdminCallbackRetriesListView retries={results} />}
     </AdminListShell>
   );
 };
@@ -286,9 +290,12 @@ export const AdminStaffListView: React.FC<{ staff: AdminStaffDto[] }> = ({ staff
 export const AdminStaffTab: React.FC = () => {
   const { items, ...state } = useAdminList<AdminStaffDto>(
     adminApi.getAdminStaff, 'خطا در دریافت کارکنان');
+  const { results, search } = useAdminListSearch(items, 'نام، شماره همراه یا نقش',
+    item => [item.fullName, item.mobile, item.role].join(' '));
   return (
     <AdminListShell title="کارکنان انبار" icon={<Users className={iconCls} strokeWidth={1.5} />} {...state}>
-      <AdminStaffListView staff={items} />
+      {search}
+      {(!items.length || results.length > 0) && <AdminStaffListView staff={results} />}
     </AdminListShell>
   );
 };

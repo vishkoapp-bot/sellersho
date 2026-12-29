@@ -374,7 +374,7 @@ func TestSupplierNotificationsReadPath(t *testing.T) {
 
 func TestCustomerNotificationsEnvelopeUnchanged(t *testing.T) {
 	f := supplierNotificationsSetup(t)
-	f.seedOutbox(t, f.customerC, "order_status", "سفارش شما ارسال شد", "pending")
+	f.seedOutboxFull(t, f.customerC, "order_status", "سفارش شما ارسال شد", `{"event":"order_status"}`, "pending")
 	f.seedOutbox(t, f.customerC, "proposal_rejected", "پیشنهاد «کالا» رد شد", "read")
 
 	code, body := f.callCustomer(t, f.token(t, f.customerC, "09120000103", "customer"))
@@ -385,12 +385,12 @@ func TestCustomerNotificationsEnvelopeUnchanged(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &env); err != nil {
 		t.Fatalf("decode customer envelope: %v (body %s)", err, body)
 	}
-	if !env.Success || len(env.Notifications) != 2 || env.UnreadCount != 1 {
-		t.Fatalf("customer envelope = %+v, want success + 2 rows + unreadCount 1", env)
+	if !env.Success || len(env.Notifications) != 1 || env.UnreadCount != 1 {
+		t.Fatalf("customer envelope = %+v, want success + 1 row + unreadCount 1", env)
 	}
-	// Newest first; payload survives the extraction as raw JSON.
-	if env.Notifications[0].Payload["event"] != "proposal_rejected" {
-		t.Fatalf("first row payload = %v, want proposal_rejected event", env.Notifications[0].Payload)
+	// Supplier rows stay private. The buyer's payload remains raw JSON.
+	if env.Notifications[0].Payload["event"] != "order_status" {
+		t.Fatalf("first row payload = %v, want order_status event", env.Notifications[0].Payload)
 	}
 	// A supplier token must not open the customer route.
 	code, _ = f.callCustomer(t, f.token(t, f.ownerA, "09120000101", "supplier"))
@@ -496,7 +496,16 @@ func TestSupplierNotificationsSupplierKindFilter(t *testing.T) {
 	for _, group := range [][]seed{keep, dual, absent, otherCopies} {
 		for _, row := range group {
 			payload := map[string]interface{}{}
-			if row.kind == repository.NotifKindTicketReply {
+			switch row.kind {
+			case "approval_rejected":
+				payload["entity_type"] = "product_amendment"
+			case "payout_reviewed", "payout_transfer_confirmed", "low_stock", "payment_confirmed", "order_placed":
+				payload["supplier_id"] = "sup-ntf-a"
+			case "return_shipped":
+				payload["panel"] = "supplier"
+			case "finance_adjustment":
+				payload["target_kind"] = "supplier"
+			case repository.NotifKindTicketReply:
 				payload["ticket_id"] = legacyTicketID
 			}
 			f.seedOutboxWithBody(t, f.ownerA, row.kind, row.title, row.body, payload)

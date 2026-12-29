@@ -10,6 +10,7 @@ import { AlertTriangle, ArrowLeft, Check, Clock, DollarSign, Eye, Globe, Inbox, 
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 
 const detailLabels: Record<string, string> = {
+  expectedStock: 'موجودی مبنا', price: 'قیمت عمده (تومان)', clear: 'بازگشت به قیمت کالا',
   active: 'فعال', isDefault: 'مدل پیش‌فرض', name: 'نام مدل', taxClass: 'کلاس مالیاتی', shippingClass: 'کلاس حمل‌ونقل',
   new_supplier_base_cost: 'قیمت عمده (تومان)', new_stock: 'موجودی درخواستی', expected_stock: 'موجودی مبنا',
   reason: 'دلیل تغییر', variantId: 'شناسهٔ مدل', isActive: 'فروش فعال', orderedIds: 'ترتیب تصاویر',
@@ -49,6 +50,27 @@ function AmendmentValues({ value }: { value: unknown }) {
 
 function AmendmentComparison({ item }: { item: PendingApprovalItem }) {
   const { previous, changes, operation } = item.requestedData;
+  if (operation === 'revision' && changes && typeof changes === 'object' && 'edits' in changes && Array.isArray(changes.edits)
+      && previous && typeof previous === 'object' && 'edits' in previous && Array.isArray(previous.edits)) {
+    const before = previous.edits;
+    const names: Record<string, string> = { details: 'مشخصات کالا', stock: 'موجودی', pricing: 'قیمت عمده',
+      origin: 'مبدأ ارسال', 'supply-option': 'مهلت تأمین', model: 'مشخصات مدل' };
+    return <section className="grid gap-4">
+      <p>همهٔ تغییرات این درخواست با هم تأیید یا رد می‌شوند.</p>
+      {changes.edits.map((line, i) => {
+        const parts = line.operation.split('/');
+        const old = before[i]?.changes;
+        const label = old?.name || (parts.length === 3 ? parts[1] : '');
+        return <section key={i} className="min-w-0 break-words">
+          <h4 className="font-bold">{names[parts.at(-1)]} {label && '· ' + label}</h4>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="min-w-0"><h5>پیش از تغییر</h5><AmendmentValues value={old} /></div>
+            <div className="min-w-0"><h5>درخواست تأمین‌کننده</h5><AmendmentValues value={line.changes} /></div>
+          </div>
+        </section>;
+      })}
+    </section>;
+  }
   const variant = typeof operation === 'string' && operation.startsWith('variants/') ? operation.split('/')[1] : '';
   return <section className="grid gap-3">
     <p>شناسهٔ کالا <bdi>{item.targetId}</bdi></p>

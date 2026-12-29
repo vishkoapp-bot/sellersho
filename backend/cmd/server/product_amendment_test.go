@@ -166,6 +166,50 @@ func TestSupplierAmendments(t *testing.T) {
 	check("title='Audit product'", true)
 	review(id, "super_admin", "approved", 200)
 	check("title='ویرایش کالا' AND packaging_length_mm=20 AND stock=21 AND supplier_base_cost=2400", true)
+	batch := `{"edits":[{"operation":"pricing","changes":{"new_supplier_base_cost":2200}},{"operation":"stock","changes":{"new_stock":17,"expectedStock":21,"reason":"counted"}}]}`
+	if _, err := db.Exec(`INSERT INTO supplier_members(supplier_id,user_id,role_key,permissions) VALUES($1,$2,'products','["products.manage"]')`, f.supplier, other.user); err != nil {
+		t.Fatal(err)
+	}
+	owner := f.user
+	f.user = other.user
+	if w = call(f.supplier, "PUT", "revision", batch); w.Code != 403 {
+		t.Fatalf("stock without inventory.manage: %d", w.Code)
+	}
+	f.user = owner
+	for _, invalid := range []string{
+		strings.Replace(batch, "pricing", "revision", 1), strings.Replace(batch, "pricing", "images", 1),
+		strings.Replace(batch, "17", "-1", 1), strings.Replace(batch, "pricing", "variants/invalid/pricing", 1),
+		strings.Replace(batch, `"new_stock"`, `"variantId":"invalid","new_stock"`, 1),
+		strings.Replace(batch, "stock\",", "pricing\",", 1),
+	} {
+		if w = call(f.supplier, "PUT", "revision", invalid); w.Code < 400 || w.Code >= 500 {
+			t.Fatal("invalid revision", w.Code)
+		}
+	}
+	id = queue("revision", batch)
+	notice(reviewer, id, "approval_id")
+	check("stock=21 AND supplier_base_cost=2400", true)
+	review(id, "admin", "approved", 403)
+	review(id, "super_admin", "rejected", 200)
+	check("stock=21 AND supplier_base_cost=2400", true)
+	id = queue("revision", batch)
+	if _, err := db.Exec("UPDATE products SET stock=20 WHERE id=$1", f.product); err != nil {
+		t.Fatal(err)
+	}
+	review(id, "super_admin", "approved", 409)
+	check("stock=20 AND supplier_base_cost=2400", true)
+	review(id, "super_admin", "rejected", 200)
+	id = queue("revision", strings.Replace(batch, "21", "20", 1))
+	check("stock=20 AND supplier_base_cost=2400", true)
+	review(id, "super_admin", "approved", 200)
+	check("stock=17 AND supplier_base_cost=2200", true)
+	notice(f.user, id, "proposal_id")
+	d.Title = "ویرایش هم‌زمان"
+	data, _ = json.Marshal(d)
+	id = queue("revision", `{"edits":[{"operation":"details","changes":`+string(data)+`},{"operation":"pricing","changes":{"new_supplier_base_cost":2600}},{"operation":"stock","changes":{"new_stock":16,"expectedStock":17,"reason":"counted"}}]}`)
+	check("title='ویرایش کالا' AND stock=17 AND supplier_base_cost=2200", true)
+	review(id, "super_admin", "approved", 200)
+	check("title='ویرایش هم‌زمان' AND stock=16 AND supplier_base_cost=2600", true)
 	id = queue("supply-option", `{"supply_option":"3day"}`)
 	check("coalesce(supply_option,'1day')='3day'", false)
 	review(id, "super_admin", "approved", 200)
@@ -237,6 +281,22 @@ func TestSupplierAmendments(t *testing.T) {
 	check("origin_supplier_warehouse_id IS NULL", true)
 	review(added.ID, "super_admin", "approved", 200)
 	check("origin_supplier_warehouse_id IS NULL", false)
+	// Tracked model changes share the approval transaction with their stock and price.
+	f.product += "-tracked"
+	sku := uuid.NewString()
+	if _, err := db.Exec("INSERT INTO products(id,title,slug,supplier_id,original_price,supplier_base_cost,platform_margin,stock,origin_supplier_warehouse_id,schema_version,product_type,attribute_schema) VALUES($1,'Tracked',$1,$2,2000,1000,0,0,$3,2,'variable','{}')", f.product, f.supplier, f.warehouse); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO product_variants(id,product_id,variant_name,spnc,inventory_mode) VALUES($1,$2,'Blue',$3,'tracked')", sku, f.product, "SKU-"+strings.ToUpper(sku[:8])); err != nil {
+		t.Fatal(err)
+	}
+	modelEdit := `{"edits":[{"operation":"stock","changes":{"variantId":"` + sku + `","new_stock":4,"reason":"counted","expectedStock":0}},{"operation":"variants/` + sku + `/pricing","changes":{"supplierBaseCost":880}},{"operation":"variants/` + sku + `/model","changes":{"name":"Blue revised","active":true}}]}`
+	id = queue("revision", modelEdit)
+	check("stock=0 AND EXISTS(SELECT FROM product_variants WHERE product_id=$1 AND variant_name='Blue' AND supplier_base_cost IS NULL)", true)
+	review(id, "super_admin", "approved", 200)
+	check("stock=4 AND EXISTS(SELECT FROM product_variants WHERE product_id=$1 AND stock=4 AND variant_name='Blue revised' AND supplier_base_cost=880)", true)
+	review(id, "super_admin", "approved", 409)
+	notice(f.user, id, "proposal_id")
 	rows, err := repo.GetSupplierProposals(context.Background(), f.supplier)
 	if err != nil || len(rows) < 6 {
 		t.Fatalf("history %d %v", len(rows), err)

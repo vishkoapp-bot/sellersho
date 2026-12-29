@@ -65,6 +65,59 @@ type ProductAmendment struct {
 }
 type ApplyAmendment func(context.Context, string, ProductAmendment) error
 
+// A revision has no independent identity, HTTP method or product per line.
+// Only the same supplier's fixed, reviewable write paths are permitted.
+func revisionModelID(id string) bool {
+	parsed, err := uuid.Parse(id)
+	return err == nil && parsed.String() == id
+}
+
+type revisionLine struct {
+	Operation string          `json:"operation"`
+	Changes   json.RawMessage `json:"changes"`
+}
+
+func (a ProductAmendment) RevisionParts() ([]ProductAmendment, error) {
+	var body struct {
+		Edits []revisionLine `json:"edits"`
+	}
+	if json.Unmarshal(a.Changes, &body) != nil || len(body.Edits) == 0 || len(body.Edits) > 300 {
+		return nil, ErrInvalidProductDetails
+	}
+	seen := make(map[string]bool)
+	parts := make([]ProductAmendment, 0, len(body.Edits))
+	for _, line := range body.Edits {
+		key := line.Operation
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(line.Changes, &fields) != nil || len(fields) == 0 {
+			return nil, ErrInvalidProductDetails
+		}
+		switch line.Operation {
+		case "details", "pricing", "origin", "supply-option":
+		case "stock":
+			var stock struct {
+				Variant  string `json:"variantId"`
+				Expected *int   `json:"expectedStock"`
+			}
+			if json.Unmarshal(line.Changes, &stock) != nil || stock.Expected == nil || (stock.Variant != "" && !revisionModelID(stock.Variant)) {
+				return nil, ErrInvalidProductDetails
+			}
+			key += ":" + stock.Variant
+		default:
+			path := strings.Split(line.Operation, "/")
+			if len(path) != 3 || path[0] != "variants" || !revisionModelID(path[1]) || (path[2] != "model" && path[2] != "pricing") {
+				return nil, ErrInvalidProductDetails
+			}
+		}
+		if seen[key] {
+			return nil, ErrInvalidProductDetails
+		}
+		seen[key] = true
+		parts = append(parts, ProductAmendment{Product: a.Product, Actor: a.Actor, Method: "PUT", Operation: line.Operation, Changes: line.Changes})
+	}
+	return parts, nil
+}
+
 // Match only the affected fields. A sale invalidates an absolute inventory edit,
 // but must not prevent a description change.
 func amendmentBaseline(ctx context.Context, tx *sql.Tx, supplier string, a *ProductAmendment) (string, error) {
@@ -105,6 +158,50 @@ func amendmentBaseline(ctx context.Context, tx *sql.Tx, supplier string, a *Prod
 	var raw []byte
 	var err error
 	switch {
+	case a.Operation == "revision":
+		parts, err := a.RevisionParts()
+		if err != nil {
+			return "", err
+		}
+		previous := make([]revisionLine, 0, len(parts))
+		var skuStock bool
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce(schema_version,1)=2 FROM products WHERE id=$1", a.Product).Scan(&skuStock); err != nil {
+			return "", err
+		}
+		for _, part := range parts {
+			if _, err := amendmentBaseline(ctx, tx, supplier, &part); err != nil {
+				return "", err
+			}
+			if part.Operation == "stock" {
+				var requested struct {
+					Expected int    `json:"expectedStock"`
+					Variant  string `json:"variantId"`
+				}
+				var current struct {
+					Stock int `json:"stock"`
+				}
+				if json.Unmarshal(part.Changes, &requested) != nil || json.Unmarshal(part.Previous, &current) != nil || requested.Expected != current.Stock {
+					return "", ErrAmendmentStale
+				}
+				if skuStock != (requested.Variant != "") {
+					return "", ErrInvalidProductDetails
+				}
+				if skuStock {
+					var tracked bool
+					if err := tx.QueryRowContext(ctx, "SELECT inventory_mode='tracked' FROM product_variants WHERE product_id=$1 AND id=$2", a.Product, requested.Variant).Scan(&tracked); err != nil {
+						return "", err
+					}
+					if !tracked {
+						return "", ErrInvalidProductDetails
+					}
+				}
+			}
+			previous = append(previous, revisionLine{Operation: part.Operation, Changes: part.Previous})
+		}
+		raw, err = json.Marshal(map[string]any{"edits": previous})
+		if err != nil {
+			return "", err
+		}
 	case a.Operation == "details":
 		raw, err = readAmendmentDetails(ctx, tx, supplier, a.Product)
 	case a.Operation == "stock":

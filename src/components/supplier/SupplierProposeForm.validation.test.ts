@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateProposeStep1, validateProposeStep3, isProposeMatrixStale, pickNicheForCategory, parsePosInt, normalizeRestoredDraftNumerics } from './SupplierProposeForm';
+import { dimensionInMm, validateProposeStep1, validateProposeStep3, isProposeMatrixStale, pickNicheForCategory, parsePosInt, normalizeRestoredDraftNumerics } from './SupplierProposeForm';
 import type { NicheDto } from '../../services/catalogApi';
 import { buildProductMatrix } from '../../services/productModel';
 import type { ProductSchema } from '../../types/productSchema';
@@ -147,4 +147,11 @@ test('niche pick: leather bag picks leather, men shirt picks men-essentials, no 
   assert.equal(pickNicheForCategory(['کالای دیجیتال', 'هدفون'], fashionNiches), null);
   assert.equal(pickNicheForCategory([], fashionNiches), null);
   assert.equal(pickNicheForCategory(['مد و پوشاک'], []), null);
+});
+
+test('edit dimensions preserve millimetre precision in centimetres with all three digit sets', () => {
+  for (const value of ['۵۰٫۳', '٥٠.٣', '50.3']) assert.equal(dimensionInMm(value), 503);
+  assert.equal(dimensionInMm('۰٫۱'), 1);
+  assert.equal(dimensionInMm('۷'), 70);
+  for (const value of ['', '۱۰٫', '۱٫۲۳', '-1', '۰', '214748364.8']) assert.equal(dimensionInMm(value), undefined);
 });

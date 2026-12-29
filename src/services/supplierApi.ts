@@ -360,6 +360,8 @@ export const supplierApi = {
     apiRequest(`/supplier/products/${encodeURIComponent(product)}/variants/${encodeURIComponent(model)}/model`, {
       auth: true, method: 'PUT', body: JSON.stringify(fields),
     }),
+  requestRevision: (id: string, edits: { operation: string; changes: Record<string, unknown> }[]) =>
+    apiRequest(`/supplier/products/${encodeURIComponent(id)}/revision`, { method: 'PUT', auth: true, body: JSON.stringify({ edits }) }),
   getProductDetails: (id: string) => apiRequest<SupplierDetails>(`/supplier/products/${encodeURIComponent(id)}/details`, { auth: true }),
   requestEdit: (id: string, change: SupplierDetails | { isActive: boolean }) =>
     apiRequest(`/supplier/products/${encodeURIComponent(id)}/${'isActive' in change ? 'availability' : 'details'}`, {

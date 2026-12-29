@@ -194,7 +194,10 @@ window.fetch = async (input, options) => {
     return Response.json(storefrontApprovalPending ? [{
       id: approvalId, entityType: 'product_amendment', targetId: 'product-one', title: 'ویرایش مشخصات کالا',
       requestedBy: 'supplier-one', status: 'pending', createdAt: '2026-11-22T00:00:00Z',
-      requestedData: { action: 'مشخصات کالا', operation: 'details', previous: { title: 'نام قبلی کالا' },
+      requestedData: params.has('revision') ? { operation: 'revision',
+        previous: { edits: [{ operation: 'stock', changes: { name: 'کیف آبی', stock: 2 } }, { operation: 'pricing', changes: 11000 }] },
+        changes: { edits: [{ operation: 'stock', changes: { new_stock: 0, reason: 'شمارش' } }, { operation: 'pricing', changes: { new_supplier_base_cost: 12000 } }] },
+      } : { action: 'مشخصات کالا', operation: 'details', previous: { title: 'نام قبلی کالا' },
         changes: { title: 'نام پیشنهادی کالا', isOriginal: true } },
     }] : []);
   }

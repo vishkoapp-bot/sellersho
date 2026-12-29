@@ -1,4 +1,4 @@
-import { SupplierProductEdit } from './SupplierProductEdit';
+import { SupplierAvailabilityDialog } from './SupplierAvailabilityDialog';
 import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading } from './SupplierPanel';
 import { GroupedInput, MerchantImage, fa, faText, inputDigits, PanelAction, PanelIssue } from '../common/MerchantUI';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -140,9 +140,15 @@ export const SupplierProductsTab: React.FC<{
   const myWarehouses = warehouses.data ?? [];
   const [originEditingProduct, setOriginEditingProduct] = useState<SupplierProductDto | null>(null);
   const [edit, setEdit] = useState<{ product: SupplierProductDto; availability: boolean; correction?: SupplierProposalDto } | null>(null);
+  const editingPublished = edit && !edit.availability ? edit : null;
+  const openEdit = (product: SupplierProductDto, correction?: SupplierProposalDto) => {
+    setEdit({ product, availability: false, correction });
+    setShowAddForm(true);
+  };
   const queued = () => {
     success(pendingAmendmentMessage);
     setEdit(null);
+    setShowAddForm(false);
     void proposalsResource.reload();
   };
   const [galleryProduct, setGalleryProduct] = useState<SupplierProductDto | null>(null);
@@ -282,7 +288,7 @@ export const SupplierProductsTab: React.FC<{
     || (subTab === 'active_products' && !!(offerOnly || query) && !visibleProducts.length);
   const openButton = <button ref={proposalToggleRef} type="button" aria-expanded={showAddForm} aria-controls="supplier-proposal-form"
     className={'merchant-button supply-propose ' + (secondary ? 'merchant-secondary' : 'merchant-primary')}
-    aria-label={showAddForm ? "بازگشت به کالاها" : undefined} onClick={() => setShowAddForm(open => !open)}>
+    aria-label={showAddForm ? "بازگشت به کالاها" : undefined} onClick={() => { setEdit(null); setShowAddForm(open => !open); }}>
     <span>{showAddForm ? <><ArrowRight size={16} aria-hidden /><span>بازگشت به کالاها</span></> : <><Plus size={16} aria-hidden />پیشنهاد کالای جدید</>}</span>
   </button>;
   const stockCount = !productsResource.loading && !productsResource.error && supplierProducts.length > 0;
@@ -293,11 +299,17 @@ export const SupplierProductsTab: React.FC<{
         status={subTab === 'active_products' && stockCount && (
           <>{fa(activeSupplierProducts.length)} کالای فعال{inactiveSupplierProductsCount > 0 && ' · ' + fa(inactiveSupplierProductsCount) + ' غیرفعال'}</>)}
         action={!emptyList && !emptyProposals && subTab !== 'addons' && subTab !== 'my_challenges' && openButton} />}
-      <section id="supplier-proposal-form" ref={proposalFormRef} tabIndex={-1} aria-label="فرم پیشنهاد کالای جدید" hidden={!showAddForm}>
+      <section id="supplier-proposal-form" ref={proposalFormRef} tabIndex={-1} aria-label={editingPublished ? 'فرم ویرایش کالا' : 'فرم پیشنهاد کالای جدید'} hidden={!showAddForm}>
         {showAddForm && warrantyOptions.error && <PanelIssue retry={warrantyOptions.reload}>فهرست گارانتی دریافت نشد.</PanelIssue>}
       {showAddForm && (
         <SupplierProposeForm
             returnAction={openButton}
+            edit={editingPublished ? {
+              product: editingPublished.product, canManageStock: !!canManageStock, correction: editingPublished.correction,
+              onGallery: () => setGalleryProduct(editingPublished.product),
+              onModels: () => setVariantsProduct(editingPublished.product),
+            } : undefined}
+            onQueued={queued}
             warranties={warranties}
             onOpenWarehouses={onOpenWarehouses}
             supplierId={supplierSession?.supplierId}
@@ -524,7 +536,7 @@ export const SupplierProductsTab: React.FC<{
                {supplierProposedOffers.filter(p => p.entity_type === 'product_amendment' && p.productId === product.id && p.status === 'pending').map(p =>
                 <p className="merchant-meta" key={p.id}>{p.title.split(' • ')[0]} در انتظار تأیید سوپرادمین</p>)}
               {editing?.id !== product.id && <div className="supply-product-actions">
-                <button type="button" onClick={() => setEdit({ product, availability: false })}><Edit3 aria-hidden size={16} />ویرایش اطلاعات</button>
+                <button type="button" onClick={() => openEdit(product)}><Edit3 aria-hidden size={16} />ویرایش اطلاعات</button>
                 {canManageStock && <button type="button" onClick={() => {
                   setEditingStockProduct(product);
                   setStockOriginBlockedId(null);
@@ -633,10 +645,10 @@ export const SupplierProductsTab: React.FC<{
                     {prop.status === 'approved' && prop.product_id && onOpenProduct && (
                       <PanelAction secondary onClick={() => onOpenProduct(prop.product_id!)}>مشاهدهٔ کالای تأییدشده</PanelAction>
                     )}
-                    {prop.entity_type === 'product_amendment' && prop.operation === 'details' && prop.status === 'rejected' &&
+                    {prop.entity_type === 'product_amendment' && (prop.operation === 'details' || prop.operation === 'revision') && prop.status === 'rejected' &&
                       supplierProducts.filter(product => product.id === prop.productId).map(product =>
                         <PanelAction key={product.id} secondary={needsCorrection !== prop || showingDialog}
-                          onClick={() => setEdit({ product, availability: false, correction: prop })}>اصلاح و ارسال مجدد</PanelAction>)}
+                          onClick={() => openEdit(product, prop)}>اصلاح و ارسال مجدد</PanelAction>)}
                     {prop.entity_type === 'product_amendment' && prop.productId && prop.operation !== 'origin/bulk' && onOpenProduct &&
                       <PanelAction secondary onClick={() => onOpenProduct(prop.productId!)}>باز کردن کالا</PanelAction>}
                     {prop.entity_type !== 'product_amendment' && (prop.status === 'rejected' || prop.status === 'pending') && (
@@ -685,7 +697,7 @@ export const SupplierProductsTab: React.FC<{
       </div>
       </div>
 
-      {edit && <SupplierProductEdit {...edit} onClose={() => setEdit(null)} onQueued={queued} />}
+      {edit?.availability && <SupplierAvailabilityDialog product={edit.product} onClose={() => setEdit(null)} onQueued={queued} />}
       {galleryProduct && (
         <SupplierGalleryModal productId={galleryProduct.id} productTitle={galleryProduct.title} onClose={() => { setGalleryProduct(null); void proposalsResource.reload(); }} onChanged={() => productsResource.reload()} />
       )}

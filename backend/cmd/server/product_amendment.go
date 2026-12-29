@@ -17,6 +17,8 @@ import (
 
 type stageGalleryKey struct{}
 
+var errRevisionInventoryAccess = errors.New("برای اصلاح موجودی، دسترسی مدیریت انبار لازم است.")
+
 const productPrefix = "/api/v1/supplier/products/"
 
 func canPublishProduct(r *http.Request) bool {
@@ -64,7 +66,7 @@ func productAction(method, op string) string {
 	if method != "PUT" {
 		return ""
 	}
-	return map[string]string{"details": "اطلاعات کالا", "availability": "وضعیت فروش", "pricing": "قیمت کالا", "stock": "موجودی", "supply-option": "زمان آماده‌سازی", "origin": "مبدأ ارسال"}[op]
+	return map[string]string{"revision": "ویرایش یکپارچهٔ کالا", "details": "اطلاعات کالا", "availability": "وضعیت فروش", "pricing": "قیمت کالا", "stock": "موجودی", "supply-option": "زمان آماده‌سازی", "origin": "مبدأ ارسال"}[op]
 }
 
 func (h *SupplierHandlers) productEndpoint(uploadDir string) http.HandlerFunc {
@@ -147,81 +149,113 @@ func (h *SupplierHandlers) applyProductChange(admin string) repository.ApplyAmen
 		if productAction(a.Method, a.Operation) == "" {
 			return repository.ErrInvalidProductDetails
 		}
-		if strings.HasSuffix(a.Operation, "/model") {
-			var d repository.ModelDetails
-			if json.Unmarshal(a.Changes, &d) != nil {
-				return repository.ErrInvalidProductDetails
+		if a.Operation == "revision" {
+			parts, err := a.RevisionParts()
+			if err != nil {
+				return err
 			}
-			return h.supplierRepo.ApplyModelDetails(ctx, supplier, a.Product, strings.Split(a.Operation, "/")[1], d)
+			// The parent route checks products.manage. Stock also requires
+			// inventory.manage at submission and again at approval.
+			for _, part := range parts {
+				if part.Operation == "stock" {
+					req := (&http.Request{URL: &url.URL{Path: productPrefix + a.Product + "/stock"}}).WithContext(context.WithValue(ctx, userClaimsKey, &auth.UserClaims{UserID: a.Actor, Role: "supplier"}))
+					if id, ok := supplierAccess(req, h.supplierRepo, "inventory.manage"); !ok || id != supplier {
+						if admin == "" {
+							return errRevisionInventoryAccess
+						}
+						return repository.ErrAmendmentStale
+					}
+					break
+				}
+			}
+			for _, part := range parts {
+				if err := h.applySingleChange(ctx, supplier, part, admin); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
-		switch a.Operation {
-		case "availability":
-			var body struct {
-				Active *bool `json:"isActive"`
-			}
-			if json.Unmarshal(a.Changes, &body) != nil || body.Active == nil {
-				return repository.ErrInvalidProductDetails
-			}
-			return h.supplierRepo.ApplyProductAvailability(ctx, supplier, a.Product, *body.Active)
-		case "details":
-			var d repository.SupplierDetails
-			if json.Unmarshal(a.Changes, &d) != nil {
-				return repository.ErrInvalidProductDetails
-			}
-			return h.supplierRepo.ApplyProductDetails(ctx, supplier, a.Product, d)
-		}
-		if a.Method == "POST" && strings.HasSuffix(a.Operation, "images") {
-			var d struct {
-				URLs []string `json:"imageUrls"`
-			}
-			if json.Unmarshal(a.Changes, &d) != nil || len(d.URLs) == 0 {
-				return repository.ErrInvalidProductDetails
-			}
-			var err error
-			if a.Operation == "images" {
-				_, err = h.supplierRepo.AddProductImages(ctx, supplier, a.Product, d.URLs)
-			} else {
-				_, err = h.supplierRepo.AddVariantImages(ctx, supplier, a.Product, strings.Split(a.Operation, "/")[1], d.URLs)
-			}
-			return err
-		}
-		ctx = context.WithValue(ctx, supplierIDKey, supplier)
-		ctx = context.WithValue(ctx, userClaimsKey, &auth.UserClaims{UserID: a.Actor, Role: "supplier"})
-		path := productPrefix + a.Product + "/" + a.Operation
-		if a.Operation == "origin/bulk" {
-			path = productPrefix + a.Operation
-		}
-		req := (&http.Request{Method: a.Method, URL: &url.URL{Path: path}, Body: io.NopCloser(bytes.NewReader(a.Changes)), Header: make(http.Header)}).WithContext(ctx)
-		req.Header.Set("Content-Type", "application/json")
-		if a.Key != "" {
-			req.Header.Set("Idempotency-Key", a.Key)
-		}
-		result := &productResponse{status: 200, header: make(http.Header)}
-		if a.Operation == "origin/bulk" {
-			h.HandleBulkAssignProductOrigin(result, req)
-		} else {
-			h.dispatchProduct(result, req, "")
-		}
-		if result.status < 200 || result.status >= 300 {
-			return result
-		}
-		if result.status == 202 && admin != "" {
-			var pending struct {
-				Request string `json:"requestId"`
-			}
-			if !strings.HasSuffix(a.Operation, "pricing") || json.Unmarshal(result.Bytes(), &pending) != nil || pending.Request == "" {
-				return repository.ErrApprovalTargetChanged
-			}
-			_, err := h.pricingRepo.ReviewPriceIncrease(ctx, pending.Request, true, admin)
-			return err
-		}
-		return nil
+		return h.applySingleChange(ctx, supplier, a, admin)
 	}
+}
+
+func (h *SupplierHandlers) applySingleChange(ctx context.Context, supplier string, a repository.ProductAmendment, admin string) error {
+	if strings.HasSuffix(a.Operation, "/model") {
+		var d repository.ModelDetails
+		if json.Unmarshal(a.Changes, &d) != nil {
+			return repository.ErrInvalidProductDetails
+		}
+		return h.supplierRepo.ApplyModelDetails(ctx, supplier, a.Product, strings.Split(a.Operation, "/")[1], d)
+	}
+	switch a.Operation {
+	case "availability":
+		var body struct {
+			Active *bool `json:"isActive"`
+		}
+		if json.Unmarshal(a.Changes, &body) != nil || body.Active == nil {
+			return repository.ErrInvalidProductDetails
+		}
+		return h.supplierRepo.ApplyProductAvailability(ctx, supplier, a.Product, *body.Active)
+	case "details":
+		var d repository.SupplierDetails
+		if json.Unmarshal(a.Changes, &d) != nil {
+			return repository.ErrInvalidProductDetails
+		}
+		return h.supplierRepo.ApplyProductDetails(ctx, supplier, a.Product, d)
+	}
+	if a.Method == "POST" && strings.HasSuffix(a.Operation, "images") {
+		var d struct {
+			URLs []string `json:"imageUrls"`
+		}
+		if json.Unmarshal(a.Changes, &d) != nil || len(d.URLs) == 0 {
+			return repository.ErrInvalidProductDetails
+		}
+		var err error
+		if a.Operation == "images" {
+			_, err = h.supplierRepo.AddProductImages(ctx, supplier, a.Product, d.URLs)
+		} else {
+			_, err = h.supplierRepo.AddVariantImages(ctx, supplier, a.Product, strings.Split(a.Operation, "/")[1], d.URLs)
+		}
+		return err
+	}
+	ctx = context.WithValue(ctx, supplierIDKey, supplier)
+	ctx = context.WithValue(ctx, userClaimsKey, &auth.UserClaims{UserID: a.Actor, Role: "supplier"})
+	path := productPrefix + a.Product + "/" + a.Operation
+	if a.Operation == "origin/bulk" {
+		path = productPrefix + a.Operation
+	}
+	req := (&http.Request{Method: a.Method, URL: &url.URL{Path: path}, Body: io.NopCloser(bytes.NewReader(a.Changes)), Header: make(http.Header)}).WithContext(ctx)
+	req.Header.Set("Content-Type", "application/json")
+	if a.Key != "" {
+		req.Header.Set("Idempotency-Key", a.Key)
+	}
+	result := &productResponse{status: 200, header: make(http.Header)}
+	if a.Operation == "origin/bulk" {
+		h.HandleBulkAssignProductOrigin(result, req)
+	} else {
+		h.dispatchProduct(result, req, "")
+	}
+	if result.status < 200 || result.status >= 300 {
+		return result
+	}
+	if result.status == 202 && admin != "" {
+		var pending struct {
+			Request string `json:"requestId"`
+		}
+		if !strings.HasSuffix(a.Operation, "pricing") || json.Unmarshal(result.Bytes(), &pending) != nil || pending.Request == "" {
+			return repository.ErrApprovalTargetChanged
+		}
+		_, err := h.pricingRepo.ReviewPriceIncrease(ctx, pending.Request, true, admin)
+		return err
+	}
+	return nil
 }
 
 func writeAmendmentError(w http.ResponseWriter, err error) {
 	var response *productResponse
 	switch {
+	case errors.Is(err, errRevisionInventoryAccess):
+		t01WriteJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 	case errors.As(err, &response):
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(response.status)

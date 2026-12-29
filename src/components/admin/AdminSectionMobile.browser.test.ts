@@ -485,3 +485,16 @@ test('super admin compares the published product with its amendment before appro
     await page.waitForFunction(() => !document.querySelector('#admin-main article'));
     assert.equal(await hasOverflow(page), false);
   }));
+
+test('super admin sees grouped SKU stock and price in one review', { timeout: 60000 }, () =>
+  visit('/admin?admin=super&supplier-edit&revision&section=approvals', 390, async page => {
+    await waitText(page, 'مقایسه و بررسی تغییر');
+    await clickText(page, 'مقایسه و بررسی تغییر');
+    await waitText(page, 'کیف آبی');
+    await waitText(page, 'شمارش');
+    await waitText(page, '۱۲٬۰۰۰');
+    assert.equal(await page.$eval('dialog[open]', d => d.scrollWidth > d.clientWidth), false);
+    await clickText(page, 'تأیید درخواست');
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    await page.waitForFunction(() => !document.querySelector('#admin-main article'));
+  }));

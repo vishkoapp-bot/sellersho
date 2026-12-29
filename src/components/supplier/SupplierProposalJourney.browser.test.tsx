@@ -494,6 +494,8 @@ test('published product edits and sale suspension await approval and leave the c
   const writes: unknown[] = [];
   const { page, base, clickButton } = await openSupplierFixture(t, (path, method, body) => {
     if (path === '/supplier/products') return { body: [{ id: 'published', title: productTitle, stock: 3, supplierBaseCost: 10000, isActive: true, offerReady: true }] };
+    if (path === '/supplier/products/published/images') return { body: [{ id: 'primary', imageUrl: cover }] };
+    if (path === '/categories/handbag/product-attributes') return { body: { attributes: [], brands: [] } };
     if (path === '/categories') return { body: [leaf] };
     if (path === '/niches') return { body: [niche] };
     if (path === '/supplier/products/proposals' && writes.length >= 2) return { body: [{
@@ -504,7 +506,7 @@ test('published product edits and sale suspension await approval and leave the c
     if (path === '/supplier/products/published/details' && method === 'GET') return { body: {
       title: productTitle, categorySlug: leaf.slug, nicheIds: [niche.id], brand: '', barcode: '', warranty: '',
       description: 'توضیحات کامل کالا برای بررسی مشخصات محصول و ثبت ویرایش', specs: {}, isOriginal: true,
-      weightGrams: 400, lengthMm: 500, widthMm: 100, heightMm: 200, preparationDays: 1, fulfillmentMethod: 'warehouse',
+      packagingLengthMm: 0, packagingWidthMm: 0, packagingHeightMm: 0, weightGrams: 400, lengthMm: 503, widthMm: 100, heightMm: 200, preparationDays: 1, fulfillmentMethod: 'warehouse',
     } };
     if (method === 'PUT' && path.startsWith('/supplier/products/published/')) {
       writes.push(body);
@@ -513,12 +515,16 @@ test('published product edits and sale suspension await approval and leave the c
   });
   await page.goto(base + '?section=products&product=published');
   await clickButton('ویرایش اطلاعات');
-  await page.waitForSelector('dialog fieldset input');
-  await page.focus('dialog fieldset input');
+  const titleInput = '.supply-proposal input[id$="-title"]';
+  await page.waitForSelector(titleInput);
+  assert.equal(await page.$('dialog[open]'), null);
+  assert.equal(await page.$eval(titleInput, n => (n as HTMLInputElement).value), productTitle);
+  await page.focus(titleInput);
   await page.keyboard.press('End');
   await page.keyboard.sendCharacter(' چرمی');
-  await clickButton('ارسال برای تأیید سوپرادمین', 'dialog');
-  await page.waitForSelector('dialog', { hidden: true });
+  await page.click('.supply-progress li:last-child button');
+  await clickButton('ارسال برای تأیید سوپرادمین', '.supply-proposal');
+  await page.waitForSelector('.supply-proposal', { hidden: true });
   assert.equal((writes[0] as { title: string }).title, productTitle + ' چرمی');
   assert.equal(await page.$eval('.supply-product h3', el => el.textContent?.trim()), productTitle);
   await page.click('.supply-product summary');
@@ -529,9 +535,148 @@ test('published product edits and sale suspension await approval and leave the c
   assert.match(await page.$eval('.supply-product', el => el.textContent ?? ''), /توقف فروش/);
   await page.goto(base + '?section=products&view=proposals');
   await clickButton('اصلاح و ارسال مجدد');
-  await page.waitForSelector('dialog fieldset input');
-  assert.deepEqual(await page.$$eval('dialog fieldset input', nodes => nodes.slice(0, 2).map(n => (n as HTMLInputElement).value)), [productTitle + ' چرمی', '']);
-  await clickButton('ارسال برای تأیید سوپرادمین', 'dialog');
-  await page.waitForSelector('dialog', { hidden: true });
+  await page.waitForSelector(titleInput);
+  assert.equal(await page.$eval(titleInput, n => (n as HTMLInputElement).value), productTitle + ' چرمی');
+  await page.click('.supply-progress li:last-child button');
+  await clickButton('ارسال برای تأیید سوپرادمین', '.supply-proposal');
+  await page.waitForSelector('.supply-proposal', { hidden: true });
   assert.equal(writes.length, 3);
+  assert.equal((writes[2] as {brand:string}).brand, '');
+  assert.equal((writes[2] as {lengthMm:number}).lengthMm, 503);
+});
+
+for (const sku of [false, true]) test('one revision for price, inventory and model edits — ' + (sku ? 'SKU' : 'legacy'), { timeout: 45000 }, async t => {
+  const writes: { edits: {operation: string; changes: any}[] }[] = [];
+  const { page, base, clickButton } = await openSupplierFixture(t, (path, method, body) => {
+    if (path === '/supplier/products') return { body: [{ id: 'p1', title: productTitle, stock: 3, supplierBaseCost: 10000,
+      schemaVersion: sku ? 2 : 1, isActive: true, offerReady: true }] };
+    if (path === '/categories/handbag/product-attributes') return { body: { attributes: [], brands: [] } };
+    if (path === '/categories') return { body: [leaf] };
+    if (path === '/niches') return { body: [niche] };
+    if (path === '/supplier/products/proposals' && writes.length === 2) return { body: [{
+      id: 'edit-1', entity_type: 'product_amendment', productId: 'p1', title: productTitle, status: 'rejected',
+      operation: 'revision', changes: writes[1], previous: { edits: [
+        { changes: 10000 }, { changes: { stock: sku ? 2 : 3 } }, { changes: { price: 15000 } }, { changes: { name: 'کیف آبی', active: true } },
+      ] }, rejection_reason: 'قیمت را بازبینی کنید.',
+    }] };
+    if (path === '/supplier/products/p1/images') return { body: [{ id: 'primary', imageUrl: cover }] };
+    if (path === '/supplier/products/p1/variants') return { body: { variants: sku ? [
+      { id: 'first', variant_name: 'کیف آبی', stock: 2, spnc: 'SKU1', inventory_mode: 'tracked', supplier_base_cost: 15000, is_default: true },
+      { id: 'second', variant_name: 'کیف سبز', stock: 1, spnc: 'SKU2', inventory_mode: 'legacy' },
+    ] : [] } };
+    if (path === '/supplier/products/p1/details') return { body: {
+      title: productTitle, categorySlug: leaf.slug, nicheIds: [niche.id], brand: 'برند اولیه', barcode: '0007', warranty: 'گارانتی پیشین',
+      description: 'توضیحات کامل کالا برای بررسی مشخصات محصول و ثبت ویرایش', specs: { جنس: 'چرم' }, isOriginal: false,
+      weightGrams: 400, lengthMm: 503, widthMm: 100, heightMm: 200, preparationDays: 1, fulfillmentMethod: 'warehouse',
+      packagingLengthMm: 0, packagingWidthMm: 0, packagingHeightMm: 0,
+    } };
+    if (method === 'PUT' && path === '/supplier/products/p1/revision') {
+      writes.push(body as typeof writes[number]);
+      return writes.length === 1 ? { status: 409, body: { error: 'نیاز به بررسی مجدد' } }
+        : { status: 202, body: { status: 'pending', amendmentId: 'edit-1' } };
+    }
+  });
+  await page.setViewport({ width: sku ? 390 : 1440, height: 900 });
+  await page.goto(base + '?section=products');
+  await clickButton('ویرایش اطلاعات');
+  await page.waitForSelector('.supply-proposal input[id$="-title"]');
+  await page.click('.supply-progress li:nth-child(2) button');
+  const fill = async (name: string, text: string) => {
+    const input = await page.waitForFunction((name) => [...document.querySelectorAll('.proposal-editor label')].find(l => l.textContent?.includes(name))?.querySelector('input'), {}, name);
+    const control = input.asElement();
+    assert.ok(control);
+    await control.evaluate(el => {
+      if (!(el instanceof HTMLInputElement)) throw new Error('Expected an editable input');
+      el.focus();
+      el.select();
+    });
+    await page.keyboard.sendCharacter(text);
+  };
+  await fill('قیمت عمدهٔ کالا', '۱۲٬۰۰۰');
+  if (sku) {
+    await page.waitForFunction(() => document.querySelector('.proposal-editor')?.textContent?.includes('به‌صورت مستقل قابل تغییر نیست'));
+    await fill('نام مدل', 'کیف آبی روشن');
+    await fill('قیمت مدل', '١٣٠٠٠');
+  }
+  await fill(sku ? 'موجودی مدل' : 'موجودی کالا', '۰');
+  await clickButton('ادامه');
+  await page.waitForFunction(() => document.querySelector('.proposal-editor [role=alert]')?.textContent?.includes('علت اصلاح'));
+  assert.equal(writes.length, 0);
+  await fill('علت اصلاح موجودی', 'شمارش');
+  await clickButton('ادامه');
+  await clickButton('ادامه');
+  await clickButton('ارسال برای تأیید سوپرادمین');
+  await page.waitForSelector('.proposal-actions [role=alert]');
+  await clickButton('ارسال برای تأیید سوپرادمین');
+  await page.waitForSelector('.supply-proposal', { hidden: true });
+  assert.equal(writes.length, 2);
+  assert.deepEqual(writes[0], writes[1]);
+  const { edits } = writes[1];
+  assert.deepEqual(edits.map(e => e.operation), sku ? ['pricing', 'stock', 'variants/first/pricing', 'variants/first/model'] : ['pricing', 'stock']);
+  assert.equal(edits[0].changes.new_supplier_base_cost, 12000);
+  assert.deepEqual(edits[1].changes, { new_stock: 0, reason: 'شمارش', expectedStock: sku ? 2 : 3, ...(sku ? { variantId: 'first' } : {}) });
+  if (sku) {
+    assert.equal(edits[2].changes.supplierBaseCost, 13000);
+    assert.equal(edits[3].changes.name, 'کیف آبی روشن');
+  }
+  assert.match(await page.$eval('.supply-product', el => el.textContent ?? ''), /۱۰٬۰۰۰/);
+  await page.goto(base + '?section=products&view=proposals');
+  await clickButton('اصلاح و ارسال مجدد');
+  await page.waitForSelector('.supply-progress li:nth-child(2) button');
+  await page.click('.supply-progress li:nth-child(2) button');
+  await page.waitForSelector('.proposal-editor input[inputmode="numeric"]');
+  const restored = await page.$$eval('.proposal-editor input', nodes => nodes.map(el => el.value));
+  assert.ok(restored.includes('۱۲٬۰۰۰') && restored.includes('۰') && restored.includes('شمارش'));
+  if (sku) assert.ok(restored.includes('کیف آبی روشن') && restored.includes('۱۳٬۰۰۰'));
+});
+
+test('editing retries a missing response, protects the proposal draft and searches a large model list', { timeout: 45000 }, async t => {
+  let reads = 0;
+  let mutations = 0;
+  const { page, base, clickButton } = await openSupplierFixture(t, (path, method) => {
+    if (method !== 'GET' && path.startsWith('/supplier/products')) mutations++;
+    if (path === '/supplier/products') return { body: [{ id: 'many', title: productTitle, stock: 0, schemaVersion: 2, supplierBaseCost: 21000, isActive: true, offerReady: true }] };
+    if (path === '/categories') return { body: [leaf] };
+    if (path === '/categories/handbag/product-attributes') return { body: { attributes: [], brands: [] } };
+    if (path === '/niches') return { body: [niche] };
+    if (path === '/supplier/products/many/details') {
+      if (++reads === 1) return { status: 503, body: { error: 'خواندن کالا ناموفق بود' } };
+      return { body: {
+        title: productTitle, categorySlug: leaf.slug, nicheIds: [niche.id], brand: '', barcode: '', warranty: '',
+        description: 'توضیحات کامل کالا برای بررسی مشخصات محصول و ثبت ویرایش', specs: {}, isOriginal: false,
+        weightGrams: 400, lengthMm: 503, widthMm: 100, heightMm: 200, preparationDays: 1, fulfillmentMethod: 'warehouse',
+        packagingLengthMm: 0, packagingWidthMm: 0, packagingHeightMm: 0,
+      } };
+    }
+    if (path === '/supplier/products/many/images') return { body: [{ imageUrl: cover }] };
+    if (path === '/supplier/products/many/variants') return { body: Array.from({ length: 47 }, (_, i) => ({
+      id: 'v' + i, spnc: 'SKU' + (i + 1), variant_name: productTitle.repeat(4) + ' ' + (i + 1), stock: 0,
+    })) };
+  });
+  await page.setViewport({ width: 390, height: 844 });
+  await page.goto(base + '?section=products');
+  await clickButton('پیشنهاد کالای جدید');
+  const titleInput = '.supply-proposal input[id$="-title"]';
+  await page.waitForSelector(titleInput);
+  await page.focus(titleInput);
+  await page.keyboard.sendCharacter('پیش‌نویس کالای دیگر');
+  await clickButton('بازگشت به کالاها');
+  await clickButton('ویرایش اطلاعات');
+  await clickButton('تلاش دوباره', '#supplier-proposal-form');
+  await page.waitForSelector(titleInput);
+  assert.equal(await page.$eval(titleInput, el => (el as HTMLInputElement).value), productTitle);
+  await page.click('.supply-progress li:nth-child(2) button');
+  const search = 'input[aria-label="جست‌وجوی مدل"]';
+  await page.waitForSelector(search);
+  await page.focus(search);
+  await page.keyboard.sendCharacter('SKU۴۷');
+  await page.waitForFunction(() => document.querySelectorAll('.proposal-editor fieldset fieldset').length === 1);
+  assert.match(await page.$eval('.proposal-editor fieldset fieldset', el => el.textContent ?? ''), /SKU47/);
+  await page.click('.supply-progress li:nth-child(4) button');
+  await page.waitForFunction(() => document.querySelector('.proposal-actions')?.textContent?.includes('هنوز تغییری'));
+  await clickButton('بازگشت به کالاها');
+  await clickButton('پیشنهاد کالای جدید');
+  await page.waitForSelector(titleInput);
+  assert.equal(await page.$eval(titleInput, el => (el as HTMLInputElement).value), 'پیش‌نویس کالای دیگر');
+  assert.equal(mutations, 0);
 });

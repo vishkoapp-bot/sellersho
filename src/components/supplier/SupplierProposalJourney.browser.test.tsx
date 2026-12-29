@@ -680,3 +680,65 @@ test('editing retries a missing response, protects the proposal draft and search
   assert.equal(await page.$eval(titleInput, el => (el as HTMLInputElement).value), 'پیش‌نویس کالای دیگر');
   assert.equal(mutations, 0);
 });
+
+test('gallery and model additions and removals submit as one pending revision', { timeout: 35000 }, async t => {
+  const writes: unknown[] = [];
+  const { page, base, clickButton } = await openSupplierFixture(t, (path, method, body) => {
+    if (path === '/supplier/products') return { body: [{ id: 'published', title: productTitle, stock: 3, supplierBaseCost: 10000, isActive: true, offerReady: true }] };
+    if (path === '/supplier/products/published/variants') return { body: [{ id: 'old', variant_name: 'قدیمی', stock: 0, spnc: 'old' }] };
+    if (path === '/supplier/products/published/images') return { body: [{ id: 'primary', imageUrl: cover }, { id: 'second', imageUrl: '/static/uploads/products/second.webp' }] };
+    if (path === '/categories/handbag/product-attributes') return { body: { attributes: [], brands: [] } };
+    if (path === '/categories') return { body: [leaf] };
+    if (path === '/niches') return { body: [niche] };
+    if (path === '/supplier/products/published/details' && method === 'GET') return { body: {
+      title: productTitle, categorySlug: leaf.slug, nicheIds: [niche.id], brand: '', barcode: '', warranty: '',
+      description: 'توضیحات کامل کالا برای بررسی مشخصات محصول و ثبت ویرایش', specs: {}, isOriginal: true,
+      packagingLengthMm: 0, packagingWidthMm: 0, packagingHeightMm: 0, weightGrams: 400, lengthMm: 503, widthMm: 100, heightMm: 200, preparationDays: 1, fulfillmentMethod: 'warehouse',
+    } };
+    if (method !== 'GET' && path.startsWith('/supplier/products/')) {
+      assert.equal(path, '/supplier/products/published/revision');
+      writes.push(body);
+      return { status: 202, body: { status: 'pending', amendmentId: 'change-' + writes.length } };
+    }
+  });
+  await page.setViewport({ width: 390, height: 844 });
+  const image = '/static/uploads/products/41e73197-6294-4458-a934-59babccd33fa.webp';
+  await page.setRequestInterception(true);
+  page.on('request', request => {
+    if (request.url().endsWith('/upload/product-image')) {
+      void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, imageUrl: image }) });
+    } else void request.continue();
+  });
+  await page.goto(base + '?section=products&product=published');
+  await clickButton('ویرایش اطلاعات');
+  const titleInput = '.supply-proposal input[id$="-title"]';
+  await page.waitForSelector(titleInput);
+  await page.click('.supply-progress li:last-child button');
+  await page.click('button[aria-label="حذف تصویر ۱"]');
+  await page.click('.supply-progress li:nth-child(2) button');
+  await clickButton('حذف تنوع');
+  await clickButton('لغو حذف');
+  await clickButton('حذف تنوع');
+  await clickButton('افزودن تنوع');
+  await page.focus('.proposal-editor fieldset fieldset input[maxlength="100"]');
+  await page.keyboard.sendCharacter('مدل جایگزین');
+  await page.click('.proposal-editor fieldset fieldset details summary');
+  await page.$eval('.proposal-editor fieldset fieldset input[type=file]', element => {
+    const data = new DataTransfer();
+    data.items.add(new File(['test'], 'test.png', { type: 'image/png' }));
+    (element as HTMLInputElement).files = data.files;
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.waitForFunction(() => document.querySelector('.proposal-editor fieldset fieldset details')?.textContent?.includes('حذف عکس'));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await page.click('.supply-progress li:last-child button');
+  assert.equal(writes.length, 0);
+  await clickButton('ارسال برای تأیید سوپرادمین', '.supply-proposal');
+  await page.waitForSelector('.supply-proposal', { hidden: true });
+  assert.equal(writes.length, 1);
+  const { edits } = writes[0] as { edits: { operation: string; changes: Record<string, unknown> }[] };
+  assert.deepEqual(edits.map(e => e.operation.split('/').at(-1)), ['gallery', 'remove', 'add']);
+  assert.deepEqual(edits[0].changes.images, ['/static/uploads/products/second.webp']);
+  assert.deepEqual(edits[2].changes.images, [image]);
+  assert.equal(edits[2].changes.name, 'مدل جایگزین');
+});

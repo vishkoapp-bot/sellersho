@@ -5,8 +5,7 @@ export interface EditTarget {
   product: SupplierProductDto;
   correction?: SupplierProposalDto;
   canManageStock: boolean;
-  onGallery: () => void;
-  onModels: () => void;
+
 }
 
 export type RevisionLine = { operation: string; changes: Record<string, unknown> };
@@ -21,6 +20,11 @@ export async function loadPublishedProduct(target: EditTarget) {
   const details = { ...current };
   const proposed = { ...product };
   const proposedModels = models.map(model => ({ ...model }));
+  const removed = new Set<string>();
+  const added: typeof proposedModels = [];
+  const originalImages: string[] = photos.map(p => p.imageUrl).filter(Boolean);
+  if (!originalImages.length && product.imageUrl) originalImages.push(product.imageUrl);
+  let images = originalImages;
   let reason = '';
   // Match each rejected change to the published value it originally replaced.
   // Keep newer values, even if another request changed the same model.
@@ -31,7 +35,9 @@ export async function loadPublishedProduct(target: EditTarget) {
       : [{ operation: 'details', changes: correction.changes }];
     edits.forEach(({ operation, changes }, index) => {
       const original = correction.operation === 'details' ? previous : before[index]?.changes;
-      if (operation === 'details' && original) {
+      if (operation === 'gallery' && JSON.stringify(original?.images) === JSON.stringify(originalImages)) {
+        images = changes.images as string[];
+      } else if (operation === 'details' && original) {
         for (const [key, value] of Object.entries(current)) {
           if (Object.hasOwn(changes, key) && JSON.stringify(original[key]) === JSON.stringify(value)) {
             Object.assign(details, { [key]: changes[key] });
@@ -49,10 +55,17 @@ export async function loadPublishedProduct(target: EditTarget) {
         proposed.originSupplierWarehouseId = String(changes.supplierWarehouseId);
       } else if (operation === 'supply-option' && original === product.supplyOption) {
         proposed.supplyOption = changes.supply_option as SupplierProductDto['supplyOption'];
-      } else if (operation.startsWith('variants/') && original) {
+      } else if (operation.startsWith('variants/')) {
         const [, id, field] = operation.split('/');
         const row = proposedModels.find(m => m.id === id);
-        if (!row) return;
+        if (field === 'add' && !row) {
+          added.push({ id, spnc: '', variant_name: String(changes.name), stock: Number(changes.stock),
+            supplier_base_cost: changes.supplierBaseCost as number | null, selection: changes.selection as Record<string,string>,
+            images: changes.images as string[] });
+        }
+        if (!row || !original) return;
+        if (field === 'remove' && !row.is_default && !row.stock && original.name === row.variant_name) removed.add(id);
+        if (field === 'gallery' && JSON.stringify(original.images) === JSON.stringify(row.images ?? [])) row.images = changes.images as string[];
         if (field === 'pricing' && original.price === (row.supplier_base_cost ?? null)) {
           row.supplier_base_cost = changes.clear ? null : Number(changes.supplierBaseCost);
         }
@@ -73,8 +86,7 @@ export async function loadPublishedProduct(target: EditTarget) {
   const leaf = path.at(-1);
   const category = leaf ? { ...leaf, path, pathDisplay: path.map(item => item.title).join(' / '),
     isLeaf: !categories.some(c => c.parentId === leaf.id) } : null;
-  const images: string[] = photos.map(p => p.imageUrl).filter(Boolean);
-  if (!images.length && product.imageUrl) images.push(product.imageUrl);
+
   // The proposal form shows centimetres. A single decimal preserves every stored millimetre.
   const cm = (value: number) => value ? String(value / 10) : '';
   const draft = {
@@ -86,13 +98,14 @@ export async function loadPublishedProduct(target: EditTarget) {
     heightCm: cm(details.heightMm), packLengthCm: cm(details.packagingLengthMm),
     packWidthCm: cm(details.packagingWidthMm), packHeightCm: cm(details.packagingHeightMm), images,
   };
-  return { target, current, details, draft, models, proposed, proposedModels, reason };
+  return { removed, added, originalImages, target, current, details, draft, models, proposed, proposedModels, reason };
 }
 
-export function priceStockDraft({ proposed: product, proposedModels: models, reason }: PublishedProduct) {
+export function priceStockDraft({ removed, added, proposed: product, proposedModels: models, reason }: PublishedProduct) {
   return {
     price: String(product.supplierBaseCost ?? ''), stock: String(product.stock ?? ''), reason,
-    models: models.map(model => ({
+    models: [...models, ...added].map(model => ({
+      removed: removed.has(model.id), images: model.images ?? [], selection: model.selection ?? {},
       id: model.id, name: model.variant_name, price: String(model.supplier_base_cost ?? ''),
       stock: String(model.stock ?? ''), active: model.is_active !== false,
     })),
@@ -102,9 +115,10 @@ export function priceStockDraft({ proposed: product, proposedModels: models, rea
 export type PriceStockDraft = ReturnType<typeof priceStockDraft>;
 
 export function revisionLines(source: PublishedProduct, details: SupplierDetails, prices: PriceStockDraft,
-                              origin: string, supplyOption: string): RevisionLine[] {
+                              origin: string, supplyOption: string, images: string[]): RevisionLine[] {
   const { target: { product }, current } = source;
   const edits: RevisionLine[] = [];
+  if (JSON.stringify(images) !== JSON.stringify(source.originalImages)) edits.push({ operation: 'gallery', changes: { images } });
   if (Object.entries(details).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(current[k as keyof SupplierDetails]))) {
     edits.push({ operation: 'details', changes: { ...details } });
   }
@@ -126,6 +140,18 @@ export function revisionLines(source: PublishedProduct, details: SupplierDetails
   prices.models.forEach((model, i) => {
     const original = source.models[i];
     const prefix = 'variants/' + model.id + '/';
+    if (!original) {
+      edits.push({ operation: prefix + 'add', changes: { name: model.name.trim(), stock: Number(model.stock),
+        supplierBaseCost: model.price ? Number(model.price) : null, selection: model.selection, images: model.images } });
+      return;
+    }
+    if (model.removed) {
+      edits.push({ operation: prefix + 'remove', changes: { remove: true } });
+      return;
+    }
+    if (JSON.stringify(model.images) !== JSON.stringify(original.images ?? [])) {
+      edits.push({ operation: prefix + 'gallery', changes: { images: model.images } });
+    }
     if (source.target.canManageStock && product.schemaVersion === 2 && original.inventory_mode !== 'legacy') {
       stockLine(model.stock, original.stock, model.id);
     }
@@ -147,13 +173,20 @@ export function priceStockIssue(source: PublishedProduct, prices: PriceStockDraf
   const valid = (s: string) => /^\d+$/.test(s) && Number.isSafeInteger(Number(s));
   const badStock = (s: string) => !valid(s) || Number(s) > 2147483647;
   if (!valid(prices.price) || !Number(prices.price)) return 'قیمت عمده باید بیشتر از صفر باشد.';
-  if (prices.models.some(row => !row.name.trim())) return 'نام هر مدل را وارد کنید.';
-  if (prices.models.some(row => row.price && (!valid(row.price) || !Number(row.price)))) return 'قیمت مدل را اصلاح کنید یا برای استفاده از قیمت کالا خالی بگذارید.';
-  if (sku ? prices.models.some(row => badStock(row.stock)) : badStock(prices.stock)) return 'موجودی را با عدد صحیح از صفر تا ۲٬۱۴۷٬۴۸۳٬۶۴۷ وارد کنید.';
+  const axes = source.target.product.productSchema?.attributes?.filter(a => a.role === 'axis') ?? [];
+  const live = prices.models.filter(row => !row.removed);
+  for (const row of prices.models.slice(source.models.length)) {
+    if (axes.some(axis => !row.selection[axis.id])) return 'ویژگی‌های مدل جدید را انتخاب کنید.';
+    if (live.some(other => other !== row && (other.name.trim() === row.name.trim() ||
+      (sku && axes.length && axes.every(axis => other.selection[axis.id] === row.selection[axis.id]))))) return 'نام یا ترکیب مدل تکراری است.';
+  }
+  if (live.some(row => !row.name.trim())) return 'نام هر مدل را وارد کنید.';
+  if (live.some(row => row.price && (!valid(row.price) || !Number(row.price)))) return 'قیمت مدل را اصلاح کنید یا برای استفاده از قیمت کالا خالی بگذارید.';
+  if (sku ? live.some(row => badStock(row.stock)) : badStock(prices.stock)) return 'موجودی را با عدد صحیح از صفر تا ۲٬۱۴۷٬۴۸۳٬۶۴۷ وارد کنید.';
   if (stockChanged(source, prices) && !prices.reason.trim()) return 'علت اصلاح موجودی را وارد کنید.';
 }
 
 export function stockChanged({ target: { product }, models }: PublishedProduct, prices: PriceStockDraft) {
-  return product.schemaVersion === 2 ? prices.models.some((row, i) => row.stock !== String(models[i].stock))
+  return product.schemaVersion === 2 ? prices.models.some((row, i) => !row.removed && !!models[i] && row.stock !== String(models[i].stock))
     : prices.stock !== String(product.stock);
 }

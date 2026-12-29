@@ -281,6 +281,30 @@ func TestSupplierAmendments(t *testing.T) {
 	check("origin_supplier_warehouse_id IS NULL", true)
 	review(added.ID, "super_admin", "approved", 200)
 	check("origin_supplier_warehouse_id IS NULL", false)
+	photo := "/static/uploads/products/" + uuid.NewString() + ".webp"
+	revision := `{"edits":[{"operation":"gallery","changes":{"images":["` + photo + `","/static/uploads/products/first.webp"]}},{"operation":"variants/` + model + `/remove","changes":{"remove":true}},{"operation":"variants/` + uuid.NewString() + `/add","changes":{"name":"Replacement","images":["` + photo + `"],"supplierBaseCost":1700}},{"operation":"pricing","changes":{"new_supplier_base_cost":2500}}]}`
+	for _, invalid := range []string{strings.Replace(revision, photo, "https://example.com/test", 1), strings.Replace(revision, `["`+photo+`","/static/uploads/products/first.webp"]`, "[]", 1)} {
+		if w = call(f.supplier, "PUT", "revision", invalid); w.Code != 400 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	id = queue("revision", revision)
+	if _, err := db.Exec("UPDATE product_images SET image_url='/static/uploads/products/superseded.webp' WHERE product_id=$1", f.product); err != nil {
+		t.Fatal(err)
+	}
+	review(id, "super_admin", "approved", 409)
+	review(id, "super_admin", "rejected", 200)
+	if _, err := db.Exec("UPDATE product_images SET image_url='/static/uploads/products/first.webp' WHERE product_id=$1", f.product); err != nil {
+		t.Fatal(err)
+	}
+	oldState := "image_url='/static/uploads/products/first.webp' AND supplier_base_cost=2600 AND EXISTS(SELECT FROM product_variants WHERE id='" + model + "')"
+	id = queue("revision", revision)
+	check(oldState, true)
+	review(id, "super_admin", "rejected", 200)
+	check(oldState, true)
+	id = queue("revision", revision)
+	review(id, "super_admin", "approved", 200)
+	check("image_url='"+photo+"' AND supplier_base_cost=2500 AND NOT EXISTS(SELECT FROM product_variants WHERE id='"+model+"') AND EXISTS(SELECT FROM product_variants v JOIN product_variant_images i ON i.variant_id=v.id WHERE v.product_id=$1 AND v.variant_name='Replacement' AND v.supplier_base_cost=1700 AND i.image_url='"+photo+"')", true)
 	// Tracked model changes share the approval transaction with their stock and price.
 	f.product += "-tracked"
 	sku := uuid.NewString()
@@ -297,6 +321,30 @@ func TestSupplierAmendments(t *testing.T) {
 	check("stock=4 AND EXISTS(SELECT FROM product_variants WHERE product_id=$1 AND stock=4 AND variant_name='Blue revised' AND supplier_base_cost=880)", true)
 	review(id, "super_admin", "approved", 409)
 	notice(f.user, id, "proposal_id")
+	category := "revision-" + sku[:8]
+	if _, err := db.Exec("INSERT INTO categories(id,title,slug,icon_name) VALUES($1,'Colors',$1,'')", category); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO dk_category_colors(category_id,dk_color_id,title) VALUES($1,1,'First'),($1,2,'Second')", category); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE products SET category_slug=$2,attribute_schema='{"version":2,"type":"variable","attributes":[{"id":"color","name":"رنگ","role":"axis","source":"color","values":[{"id":"color:1","label":"First"},{"id":"color:2","label":"Second"}]}]}' WHERE id=$1`, f.product, category); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE product_variants SET selection='{"color":"color:1"}',is_default=true WHERE id=$1`, sku); err != nil {
+		t.Fatal(err)
+	}
+	next := uuid.NewString()
+	incoming := `{"edits":[{"operation":"variants/` + next + `/add","changes":{"selection":{"color":"color:2"},"name":"Second","stock":3,"supplierBaseCost":990,"images":["` + photo + `"]}},{"operation":"variants/` + sku + `/gallery","changes":{"images":["` + photo + `"]}}]}`
+	id = queue("revision", strings.Replace(incoming, `"supplierBaseCost":990`, `"supplierBaseCost":null`, 1))
+	review(id, "super_admin", "rejected", 200)
+	id = queue("revision", incoming)
+	check("stock=4 AND NOT EXISTS(SELECT FROM product_variants WHERE id='"+next+"')", true)
+	review(id, "super_admin", "approved", 200)
+	check("stock=7 AND EXISTS(SELECT FROM product_variants WHERE id='"+next+"' AND stock=3 AND supplier_base_cost=990) AND (SELECT count(*) FROM product_variant_images WHERE variant_id IN ('"+next+"','"+sku+"'))=2", true)
+	if w = call(f.supplier, "PUT", "revision", `{"edits":[{"operation":"variants/`+next+`/remove","changes":{"remove":true}}]}`); w.Code != 400 {
+		t.Fatal(w.Code, w.Body.String())
+	}
 	rows, err := repo.GetSupplierProposals(context.Background(), f.supplier)
 	if err != nil || len(rows) < 6 {
 		t.Fatalf("history %d %v", len(rows), err)

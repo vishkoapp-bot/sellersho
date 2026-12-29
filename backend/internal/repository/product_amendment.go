@@ -93,7 +93,7 @@ func (a ProductAmendment) RevisionParts() ([]ProductAmendment, error) {
 			return nil, ErrInvalidProductDetails
 		}
 		switch line.Operation {
-		case "details", "pricing", "origin", "supply-option":
+		case "details", "pricing", "origin", "supply-option", "gallery":
 		case "stock":
 			var stock struct {
 				Variant  string `json:"variantId"`
@@ -105,7 +105,7 @@ func (a ProductAmendment) RevisionParts() ([]ProductAmendment, error) {
 			key += ":" + stock.Variant
 		default:
 			path := strings.Split(line.Operation, "/")
-			if len(path) != 3 || path[0] != "variants" || !revisionModelID(path[1]) || (path[2] != "model" && path[2] != "pricing") {
+			if len(path) != 3 || path[0] != "variants" || !revisionModelID(path[1]) || (path[2] != "model" && path[2] != "pricing" && path[2] != "remove" && path[2] != "add" && path[2] != "gallery") {
 				return nil, ErrInvalidProductDetails
 			}
 		}
@@ -201,6 +201,16 @@ func amendmentBaseline(ctx context.Context, tx *sql.Tx, supplier string, a *Prod
 		raw, err = json.Marshal(map[string]any{"edits": previous})
 		if err != nil {
 			return "", err
+		}
+	case variant != "" && op[2] == "remove":
+		err = tx.QueryRowContext(ctx, `SELECT jsonb_build_object('name',variant_name,'stock',stock,'active',is_active,'price',supplier_base_cost,'isDefault',is_default,'images',coalesce((SELECT jsonb_agg(image_url ORDER BY sort_order,created_at,id) FROM product_variant_images WHERE variant_id=v.id),'[]'::jsonb)) FROM product_variants v WHERE product_id=$1 AND id=$2 FOR UPDATE`, a.Product, variant).Scan(&raw)
+	case variant != "" && op[2] == "add":
+		raw = []byte("null")
+	case a.Operation == "gallery" || variant != "" && op[2] == "gallery":
+		if variant == "" {
+			err = tx.QueryRowContext(ctx, `SELECT jsonb_build_object('images',coalesce((SELECT jsonb_agg(image_url ORDER BY sort_order,created_at,id) FROM product_images WHERE product_id=p.id),CASE WHEN coalesce(image_url,'')='' THEN '[]'::jsonb ELSE jsonb_build_array(image_url) END)) FROM products p WHERE id=$1`, a.Product).Scan(&raw)
+		} else {
+			err = tx.QueryRowContext(ctx, `SELECT jsonb_build_object('name',variant_name,'images',coalesce((SELECT jsonb_agg(image_url ORDER BY sort_order,created_at,id) FROM product_variant_images WHERE variant_id=v.id),'[]'::jsonb)) FROM product_variants v WHERE product_id=$1 AND id=$2 FOR UPDATE`, a.Product, variant).Scan(&raw)
 		}
 	case a.Operation == "details":
 		raw, err = readAmendmentDetails(ctx, tx, supplier, a.Product)

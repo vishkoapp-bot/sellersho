@@ -157,7 +157,7 @@ func (h *SupplierHandlers) applyProductChange(admin string) repository.ApplyAmen
 			// The parent route checks products.manage. Stock also requires
 			// inventory.manage at submission and again at approval.
 			for _, part := range parts {
-				if part.Operation == "stock" {
+				if part.Operation == "stock" || part.RequiresInventory() {
 					req := (&http.Request{URL: &url.URL{Path: productPrefix + a.Product + "/stock"}}).WithContext(context.WithValue(ctx, userClaimsKey, &auth.UserClaims{UserID: a.Actor, Role: "supplier"}))
 					if id, ok := supplierAccess(req, h.supplierRepo, "inventory.manage"); !ok || id != supplier {
 						if admin == "" {
@@ -180,6 +180,9 @@ func (h *SupplierHandlers) applyProductChange(admin string) repository.ApplyAmen
 }
 
 func (h *SupplierHandlers) applySingleChange(ctx context.Context, supplier string, a repository.ProductAmendment, admin string) error {
+	if a.Operation == "gallery" || strings.HasSuffix(a.Operation, "/gallery") || strings.HasSuffix(a.Operation, "/remove") || strings.HasSuffix(a.Operation, "/add") {
+		return h.supplierRepo.ApplyRevisionMedia(ctx, supplier, a)
+	}
 	if strings.HasSuffix(a.Operation, "/model") {
 		var d repository.ModelDetails
 		if json.Unmarshal(a.Changes, &d) != nil {
@@ -262,7 +265,7 @@ func writeAmendmentError(w http.ResponseWriter, err error) {
 		w.Write(response.Bytes())
 	case errors.Is(err, sql.ErrNoRows):
 		t01WriteJSON(w, 404, map[string]string{"error": "کالا یا درخواست پیدا نشد."})
-	case errors.Is(err, repository.ErrInvalidProductDetails), errors.Is(err, repository.ErrLastProductImage):
+	case errors.Is(err, repository.ErrModelRemoval), errors.Is(err, repository.ErrModelAddition), errors.Is(err, repository.ErrRevisionGallery), errors.Is(err, repository.ErrInvalidProductDetails), errors.Is(err, repository.ErrLastProductImage):
 		t01WriteJSON(w, 400, map[string]string{"error": err.Error()})
 	case errors.Is(err, repository.ErrAmendmentStale):
 		t01WriteJSON(w, 409, map[string]string{"error": err.Error()})

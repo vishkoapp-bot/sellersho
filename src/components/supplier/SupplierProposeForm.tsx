@@ -407,7 +407,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     return Array.isArray(rows) && rows.length > 0 ? rows.map(normalizeDraftRow) : buildProductMatrix({version:2,type:'simple',attributes:[]},[]);
   });
   const initialStock = published && prices ? (published.target.product.schemaVersion === 2
-    ? prices.models.reduce((sum, row) => sum + (row.active ? Number(row.stock || 0) : 0), 0)
+    ? prices.models.reduce((sum, row) => sum + (row.active && !row.removed ? Number(row.stock || 0) : 0), 0)
     : Number(prices.stock)) : variants.reduce((total, row) => row.active && row.selected !== false ? total + (Number(row.stock) || 0) : total, 0);
   const warehouses = warehousesResource.error ? [] : warehousesResource.data ?? [];
   const defaultWarehouse = warehouses.find(warehouse => warehouse.isDefault) ?? (warehouses.length === 1 ? warehouses[0] : undefined);
@@ -688,7 +688,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     lengthMm: dimensionInMm(lengthCm) ?? 0, widthMm: dimensionInMm(widthCm) ?? 0, heightMm: dimensionInMm(heightCm) ?? 0,
     packagingLengthMm: dimensionInMm(packLengthCm) ?? 0, packagingWidthMm: dimensionInMm(packWidthCm) ?? 0, packagingHeightMm: dimensionInMm(packHeightCm) ?? 0,
   };
-  const edits = published && prices && revised ? revisionLines(published, revised, prices, warehouseId, supplyOption) : [];
+  const edits = published && prices && revised ? revisionLines(published, revised, prices, warehouseId, supplyOption, images) : [];
   const changedModels = new Set(edits.map(line => line.operation === 'stock'
     ? line.changes.variantId : line.operation.split('/')[1]));
   const detailsChanged = edits.some(line => line.operation === 'details');
@@ -788,8 +788,14 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     setSuggestions(null);
   };
 
-  const uploadImages = async (files: File[]) => {
-    if (images.length + files.length > 8) {
+  const uploadImages = async (files: File[], modelId?: string) => {
+    if (uploading || !files.length) return;
+    const model = prices?.models.find(row => row.id === modelId);
+    if (modelId && (!model || model.images.length + files.length > 4)) {
+      error('برای هر مدل حداکثر ۴ تصویر مجاز است.');
+      return;
+    }
+    if (!modelId && images.length + files.length > 8) {
       error('حداکثر ۸ تصویر برای هر محصول مجاز است.');
       return;
     }
@@ -814,7 +820,10 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
         uploaded.push(imageUrl);
       }
       if (generation !== imageUploadGeneration.current) return;
-      setImages(current => [...current, ...uploaded]);
+      if (modelId) {
+        setPrices(current => current && ({ ...current, models: current.models.map(row => row.id === modelId
+          ? { ...row, images: [...row.images, ...uploaded] } : row) }));
+      } else setImages(current => [...current, ...uploaded]);
       success(`${fa(uploaded.length)} تصویر با موفقیت بارگذاری شد.`);
     } catch (cause: unknown) {
       const name = (cause as { name?: string })?.name;
@@ -1082,8 +1091,8 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
 
   // Shared by the live preview and the final review.
   const nicheTitle = allNiches.find((n) => n.id === selectedNicheIds[0])?.title ?? selectedNicheIds[0] ?? '—';
-  const reviewVariantCount = prices ? prices.models.length : variants.filter((v) => v.selected !== false).length;
-  const reviewActiveCosts = prices ? (prices.models.length ? prices.models.filter(row => row.active)
+  const reviewVariantCount = prices ? prices.models.filter(row => !row.removed).length : variants.filter((v) => v.selected !== false).length;
+  const reviewActiveCosts = prices ? (prices.models.length ? prices.models.filter(row => row.active && !row.removed)
     .map(row => Number(row.price || prices.price)) : [Number(prices.price)]).filter(n => Number.isSafeInteger(n) && n > 0) : variants.filter((v) => v.active && v.selected !== false).map((v) => Number(v.cost)).filter((n) => Number.isSafeInteger(n) && n > 0);
   const reviewMinCost = reviewActiveCosts.length > 0 ? Math.min(...reviewActiveCosts) : null;
   const warrantySent = !!requestedWarranty && requestedWarranty === warranty && !warranties.some(item => item.name === warranty);
@@ -1183,8 +1192,8 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
       <ProposalSearch.Provider value={true}>
       <div className="proposal-workspace">
         <SupplierProposalPreview title={title} category={category?.pathDisplay} price={previewPrice} images={images}
-          review={step === 4} uploading={uploading} error={photoError} manageGallery={published?.target.onGallery}
-          onUpload={published?.target.onGallery ?? (() => photoPicker.current?.click())}
+          review={step === 4} uploading={uploading} error={photoError}
+          onUpload={() => photoPicker.current?.click()}
           onRemove={removeImage} onCover={index => setImages(current => [current[index], ...current.filter((_, i) => index !== i)])} />
         <section className="proposal-editor supply-form" aria-labelledby={fieldId('step')}>
           <div className="supply-between">
@@ -1296,7 +1305,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           </div>
           {published && prices ? <>
             {step2Error && <p tabIndex={-1} ref={step2AlertRef} role="alert">{step2Error}</p>}
-            <SupplierRevisionFields source={published} prices={prices} onChange={next => { setStep2Error(null); setPrices(next); }} />
+            <SupplierRevisionFields uploading={uploading} upload={uploadImages} source={published} prices={prices} onChange={next => { setStep2Error(null); setPrices(next); }} />
             <label className="supply-field">بارکد
               <input dir="ltr" className={inputClass} value={barcode} onChange={e => setBarcode(inputDigits(e.target.value))} />
             </label>
@@ -1437,7 +1446,9 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
             {reviewRow('موضوع', nicheTitle, 1)}
             {prices && reviewRow('قیمت عمدهٔ کالا', fa(Number(prices.price)) + ' تومان', 2)}
             {published && prices && prices.models.filter(row => changedModels.has(row.id)).map(row => <React.Fragment key={row.id}>
-              {reviewRow(row.name, [row.active ? 'فعال' : 'غیرفعال', row.price ? fa(Number(row.price)) + ' تومان' : 'قیمت کالا',
+              {reviewRow(row.name, row.removed ? 'حذف مدل' : [
+                !published.models.some(item => item.id === row.id) ? 'مدل جدید' : '',
+                fa(row.images.length) + ' تصویر', row.active ? 'فعال' : 'غیرفعال', row.price ? fa(Number(row.price)) + ' تومان' : 'قیمت کالا',
                 published.target.product.schemaVersion === 2 ? fa(Number(row.stock)) + ' عدد' : ''].filter(Boolean).join(' · '), 2)}
             </React.Fragment>)}
             {published && prices && edits.some(line => line.operation === 'stock') && reviewRow('علت اصلاح موجودی', prices.reason, 2)}

@@ -306,8 +306,7 @@ export const SupplierProductsTab: React.FC<{
             returnAction={openButton}
             edit={editingPublished ? {
               product: editingPublished.product, canManageStock: !!canManageStock, correction: editingPublished.correction,
-              onGallery: () => setGalleryProduct(editingPublished.product),
-              onModels: () => setVariantsProduct(editingPublished.product),
+
             } : undefined}
             onQueued={queued}
             warranties={warranties}

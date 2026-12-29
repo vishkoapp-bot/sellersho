@@ -51,6 +51,7 @@ function readSupplierLocation() {
 function supplierSectionHref(section: string, destination?: SectionDestination, productId?: string) {
   const inBrowser = typeof window !== 'undefined';
   const params = new URLSearchParams(inBrowser ? window.location.search : '');
+  for (const key of ['shipment', 'warehouseOrder', 'orderPage', 'orderRef', 'orderWork']) params.delete(key);
   if (section === 'overview') params.delete('section');
   else params.set('section', section);
   if (destination) params.set('view', destination);

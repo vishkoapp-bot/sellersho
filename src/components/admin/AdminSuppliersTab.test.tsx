@@ -86,7 +86,7 @@ const detailHtml = (d: SupplierDetail = detail()) =>
       onReject={noopSupplier}
       onSuspend={noopSupplier}
       onReactivate={noopId}
-      onToggleDirectShip={noopId}
+      onToggleDirectShip={noopId} onShippingDecision={noop}
     />,
   );
 
@@ -187,7 +187,7 @@ it('detail modal: loading and error states', () => {
       onReject={noopSupplier}
       onSuspend={noopSupplier}
       onReactivate={noopId}
-      onToggleDirectShip={noopId}
+      onToggleDirectShip={noopId} onShippingDecision={noop}
     />,
   );
   assert.ok(loading.includes('در حال دریافت جزئیات'), 'loading state renders');
@@ -207,7 +207,7 @@ it('detail modal: loading and error states', () => {
       onReject={noopSupplier}
       onSuspend={noopSupplier}
       onReactivate={noopId}
-      onToggleDirectShip={noopId}
+      onToggleDirectShip={noopId} onShippingDecision={noop}
     />,
   );
   assert.ok(failed.includes('تلاش دوباره'), 'error state offers a retry');
@@ -224,4 +224,14 @@ it('auditHistoryReason: extracts reason, tolerates bad JSON', () => {
   assert.equal(auditHistoryReason('{"reason":"تخلف","supplier_id":"sup-a"}'), 'تخلف');
   assert.equal(auditHistoryReason('{"supplier_id":"sup-a"}'), null);
   assert.equal(auditHistoryReason('not json'), null);
+});
+
+it('exposes a decision for both pending delivery methods', () => {
+  assert.match(cardHtml(row({ pendingShippingMethods: ['warehouse'] })), /بررسی ارسال از انبار مرکزی/);
+  const html = detailHtml({ ...detail(), shippingMethods: ['warehouse', 'direct'].map(method =>
+    ({ supplierId: 'sup-a', method, status: 'requested' })) });
+  for (const label of ['ارسال مستقیم', 'ارسال از انبار مرکزی']) {
+    assert.ok(html.includes('تأیید ' + label));
+    assert.ok(html.includes('رد درخواست ' + label));
+  }
 });

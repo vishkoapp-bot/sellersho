@@ -1,3 +1,5 @@
+import { pushPanelLocation } from '../../utils/panelHistory';
+import { ArrowRight, ChevronLeft } from 'lucide-react';
 import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading } from './SupplierPanel';
 import { PanelAction, PanelIssue, PanelLoading, fa, faText, inputDigits } from '../common/MerchantUI';
 import { HelpExplainer } from '../common/HelpExplainer';
@@ -136,7 +138,59 @@ function orderDate(value?: string) {
     ? date.toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'medium' }) : faText(value);
 }
 
+const warehouseStatusChip = (status: string): { text: string; cls: string } => {
+  if (status === 'delivered' || status === 'delivered_confirmed') return { text: 'به دست مشتری رسیده', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+  if (status === 'shipped') return { text: 'ارسال شده از انبار', cls: 'bg-brand-soft text-brand-deep border-brand-border' };
+  if (status === 'cancelled') return { text: 'لغو شده', cls: 'bg-rose-50 text-rose-700 border-rose-200' };
+  if (status === 'stock_issue') return { text: 'مغایرت موجودی در انبار', cls: 'bg-rose-50 text-rose-800 border-rose-200' };
+  if (status === 'processing' || status === 'picking') return { text: 'تأیید موجودی · مرحلهٔ جمع‌آوری', cls: 'bg-brand-soft text-brand-deep border-brand-border' };
+  if (status === 'picked' || status === 'packed') return { text: 'در حال بسته‌بندی', cls: 'bg-brand-soft text-brand-deep border-brand-border' };
+  return directOrderChip(status);
+};
+
+function orderLocation() {
+  const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+  const warehouse = params.get('warehouseOrder');
+  const page = Number(params.get('orderPage'));
+  return { id: warehouse || params.get('shipment'), warehouse: !!warehouse, page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+    number: params.get('orderRef') || '', work: params.get('orderWork') || 'all' };
+}
+
+function DispatchDeadline({ order }: { order: SupplierOrder }) {
+  if (!isReadyOrder(order.status) || !order.dispatchDueAt || !Number.isFinite(Date.parse(order.dispatchDueAt))) return null;
+  return <span className="supply-due">
+    {matchesOrderFilter(order, 'overdue') && <strong>گذشته از موعد · </strong>}
+    {order.dispatchEstimate ? 'موعد برآوردی ارسال' : 'مهلت ارسال'} · <time dateTime={order.dispatchDueAt}>
+      {new Date(order.dispatchDueAt).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' })}
+    </time>
+  </span>;
+}
+
+function OrderRow({ order, open }: { order: SupplierOrder | SupplierWarehouseOrderDto; open: () => void }) {
+  const direct = 'id' in order;
+  const status = direct ? directOrderChip(order.status).text : warehouseStatusChip(order.status).text;
+  const party = direct ? order.customerName : [order.province, order.city].filter(Boolean).join('، ');
+  const origin = direct ? order.originWarehouses?.map(w => w.name).join('، ') : '';
+  const items = order.items ?? [];
+  return <article className="order-row">
+    <h3><button type="button" data-order-key={direct ? order.id : order.orderId} onClick={open}>
+      سفارش <bdi dir="ltr">{order.orderNumber}</bdi>
+      <ChevronLeft size={20} strokeWidth={1.5} aria-hidden />
+    </button></h3>
+    <span className="supply-tag">{status}</span>
+    <p className="merchant-meta">{[party, orderDate(order.createdAt), origin].filter(Boolean).join(' · ')}</p>
+    {items.length > 0 && <p className="order-line-title">{items[0].productTitle}
+      {items.length > 1 && <span> و {fa(items.length - 1)} قلم دیگر</span>}</p>}
+    {direct ? <DispatchDeadline order={order} /> : <strong>{fa(order.itemsTotal)} تومان</strong>}
+  </article>;
+}
+
 export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'overdue' }> = ({ initialFilter = 'all' }) => {
+  const [entry] = useState(orderLocation);
+  const [, renderLocation] = useState(0);
+  const location = orderLocation();
+  const lastOpened = useRef('');
+  const [snapshot, setSnapshot] = useState<SupplierOrder | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [settingsAttempt, setSettingsAttempt] = useState(0);
   const [catalogueAttempt, setCatalogueAttempt] = useState(0);
@@ -148,7 +202,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   const [ordersHasMore, setOrdersHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [filterStatus, setFilterStatus] = useState<OrderFilter>(initialFilter);
+  const [filterStatus, setFilterStatus] = useState<OrderFilter>(entry.id ? 'all' : initialFilter);
   const orderRequest = useRef(0);
   const activeFilter = useRef(filterStatus);
   activeFilter.current = filterStatus;
@@ -162,18 +216,18 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
 
   // Gap 14: view toggle — direct shipments to fulfil vs warehouse-routed
   // orders (read-only visibility), plus the accept-step in-flight marker.
-  const [ordersView, setOrdersView] = useState<'direct' | 'warehouse'>('direct');
+  const [ordersView, setOrdersView] = useState<'direct' | 'warehouse'>(entry.warehouse ? 'warehouse' : 'direct');
   const [warehouseOrders, setWarehouseOrders] = useState<SupplierWarehouseOrderDto[]>([]);
-  const [warehousePage, setWarehousePage] = useState(1);
+  const [warehousePage, setWarehousePage] = useState(entry.page);
   const [warehouseTotal, setWarehouseTotal] = useState(0);
   const [warehouseLoading, setWarehouseLoading] = useState(false);
   const [warehouseError, setWarehouseError] = useState('');
   const [warehouseLoaded, setWarehouseLoaded] = useState(false);
-  const [warehouseWork, setWarehouseWork] = useState('all');
+  const [warehouseWork, setWarehouseWork] = useState(entry.warehouse ? entry.work : 'all');
   const warehouseRequest = useRef(0);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [acceptIssue, setAcceptIssue] = useState<{ orderId: string; message: string } | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(entry.id && !entry.warehouse ? entry.number : '');
   const search = searchQuery.trim();
   const [originWarehouseId, setOriginWarehouseId] = useState('');
   const [originWarehouses, setOriginWarehouses] = useState<SupplierWarehouseOption[]>([]);
@@ -403,6 +457,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     // Keep an older list response from overwriting an acknowledged change.
     const merged = { ...pageUpdates.current.get(id), ...update };
     pageUpdates.current.set(id, merged);
+    setSnapshot(current => current?.id === id ? { ...current, ...merged } : current);
     const filter = activeFilter.current;
     setBackendOrders(prev => prev.flatMap(order => {
       if (order.id !== id) return [order];
@@ -476,16 +531,6 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
       operationInFlight.current = false;
       setAcceptingId(null);
     }
-  };
-
-  const warehouseStatusChip = (status: string): { text: string; cls: string } => {
-    if (status === 'delivered' || status === 'delivered_confirmed') return { text: 'به دست مشتری رسیده', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
-    if (status === 'shipped') return { text: 'ارسال شده از انبار', cls: 'bg-brand-soft text-brand-deep border-brand-border' };
-    if (status === 'cancelled') return { text: 'لغو شده', cls: 'bg-rose-50 text-rose-700 border-rose-200' };
-    if (status === 'stock_issue') return { text: 'مغایرت موجودی در انبار', cls: 'bg-rose-50 text-rose-800 border-rose-200' };
-    if (status === 'processing' || status === 'picking') return { text: 'تأیید موجودی · مرحلهٔ جمع‌آوری', cls: 'bg-brand-soft text-brand-deep border-brand-border' };
-    if (status === 'picked' || status === 'packed') return { text: 'در حال بسته‌بندی', cls: 'bg-brand-soft text-brand-deep border-brand-border' };
-    return directOrderChip(status);
   };
 
   const toggleAddons = async (ord: SupplierOrder, retry = false) => {
@@ -617,7 +662,55 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     setOriginWarehouseId('');
     setShowFilters(false);
   };
-  const firstAction = backendOrders.find(order => isReadyOrder(order.status) && (order.status !== 'ready' || order.trackingNumber));
+  const openOrder = (order: SupplierOrder | SupplierWarehouseOrderDto) => {
+    const url = new URL(window.location.href);
+    if ('id' in order) {
+      url.searchParams.set('shipment', order.id);
+      url.searchParams.set('orderRef', order.orderNumber || order.orderId);
+      setSnapshot(order);
+    } else {
+      url.searchParams.set('warehouseOrder', order.orderId);
+      url.searchParams.set('orderPage', String(warehousePage));
+      url.searchParams.set('orderWork', warehouseWork);
+    }
+    pushPanelLocation('supplier', url.pathname + url.search, { ...window.history.state, supplierOrderList: true });
+    renderLocation(n => n + 1);
+  };
+  const closeOrder = () => {
+    if (window.history.state?.supplierOrderList) { window.history.back(); return; }
+    const url = new URL(window.location.href);
+    for (const name of ['shipment', 'orderRef', 'warehouseOrder', 'orderPage', 'orderWork']) url.searchParams.delete(name);
+    window.history.replaceState(window.history.state, '', url);
+    renderLocation(n => n + 1);
+  };
+  useEffect(() => {
+    const sync = () => {
+      const next = orderLocation();
+      if (next.id) setOrdersView(next.warehouse ? 'warehouse' : 'direct');
+      if (!operationInFlight.current) {
+        setConfirmOrderAction(null);
+        setSelectedOrder(null);
+      }
+      renderLocation(n => n + 1);
+    };
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
+  useEffect(() => {
+    const prior = lastOpened.current;
+    lastOpened.current = location.id ?? '';
+    if (!location.id && !prior) return;
+    const frame = window.requestAnimationFrame(() => {
+      const el = location.id ? document.querySelector<HTMLElement>('.order-back')
+        : Array.from(document.querySelectorAll<HTMLElement>('[data-order-key]')).find(button => button.dataset.orderKey === prior);
+      el?.focus({ preventScroll: true });
+      el?.scrollIntoView({ block: location.id ? 'start' : 'nearest' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [location.id]);
+  const directDetail = !location.warehouse && location.id ? backendOrders.find(order => order.id === location.id)
+    ?? (snapshot?.id === location.id ? snapshot : null) : null;
+  const warehouseDetail = location.warehouse ? warehouseOrders.find(order => order.orderId === location.id) : null;
   const orderStatus = ordersView === 'warehouse'
     ? warehouseLoaded && !warehouseLoading && !warehouseError ? fa(warehouseTotal) + ' سفارش انبار مرکزی' : undefined
     : !loading && !loadError && backendOrders.length ? fa(backendOrders.length) + ' سفارش در این فهرست' : undefined;
@@ -625,8 +718,139 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   const shippingBlocked = shipMode !== 'tapin' ? undefined
     : !isTapinCheckReady(tapinCheck) ? 'برای ثبت مرسوله، اتصال سرویس را بررسی کن.'
       : !postBoxCatalogueReady ? 'ابتدا فهرست جعبه‌های پست باید دریافت شود.' : undefined;
+  const renderWarehouse = (ord: SupplierWarehouseOrderDto) => (
+    <article key={ord.orderId} className="supply-order">
+      <div className="supply-between order-heading">
+        <h3>سفارش <bdi dir="ltr">{ord.orderNumber}</bdi></h3>
+        <span className="supply-tag">{warehouseStatusChip(ord.status).text}</span>
+      </div>
+      <div className="merchant-meta">{['ارسال از انبار مرکزی', orderDate(ord.createdAt), [ord.province, ord.city].filter(Boolean).join('، ')].filter(Boolean).join(' · ')}</div>
+      <h4>اقلام سفارش</h4>
+      {!ord.items?.length && <p>قلمی برای این سفارش ثبت نشده است.</p>}
+      {ord.items?.map((item, index) => (
+        <div className="supply-between" key={item.orderItemId || `${item.productId}:${item.variantId || ''}:${index}`}>
+          <SupplierOrderItemIdentity item={item} showQuantity={false} />
+          <span>{fa(item.wholesaleCost)} × {fa(item.quantity)} = {fa(item.lineTotal)} تومان</span>
+        </div>
+      ))}
+      <div className="supply-between">
+        <strong>جمع کالاهای شما</strong>
+        <strong>{fa(ord.itemsTotal)} تومان</strong>
+      </div>
+      {ord.trackingNumber && <p>کد رهگیری <bdi dir="ltr">{ord.trackingNumber}</bdi></p>}
+      <ContextSupportButton role="supplier" kind="order" referenceId={ord.orderId} />
+    </article>
+  );
+  const renderDirect = (ord: SupplierOrder) => {
+    const { text: chipText, Icon: ChipIcon } = directOrderChip(ord.status);
+    const secondary = !!selectedOrder || !!confirmOrderAction;
+    return <article key={ord.id} className="supply-order">
+      <div className="supply-between order-heading">
+        <h3>سفارش <bdi dir="ltr">{ord.orderNumber}</bdi></h3>
+        <span className="supply-tag"><ChipIcon size={16} strokeWidth={1.5} aria-hidden />{chipText}</span>
+      </div>
+      <div className="supply-between merchant-meta">
+        <span>{['ارسال توسط من', orderDate(ord.createdAt)].filter(Boolean).join(' · ')}</span>
+        {Number.isFinite(ord.itemCount) && <span>{fa(ord.itemCount)} عدد</span>}
+      </div>
+      <DispatchDeadline order={ord} />
+      <p className="merchant-meta">{(ord.originWarehouses?.length ?? 0) > 1 ? 'انبارهای مبدأ' : 'انبار مبدأ'}{' '}
+        <strong>{ord.originWarehouses?.map(warehouse => warehouse.name).join('، ') || 'ثبت‌نشده'}</strong>
+      </p>
+      {ord.trackingNumber && <div className="supply-between">
+        <span>{ord.carrier ? ord.carrier + ' · ' : ''}کد رهگیری <bdi dir="ltr">{ord.trackingNumber}</bdi></span>
+        {ord.carrier === 'tapin-tipax' && <PanelAction secondary pending={labelShipmentId === ord.id}
+          reason={labelShipmentId && labelShipmentId !== ord.id ? 'در حال دریافت برچسب سفارش دیگر…' : undefined}
+          onClick={() => void downloadTapinLabel(ord.id, ord.trackingNumber || '')}>دانلود برچسب تاپین</PanelAction>}
+      </div>}
+      {labelIssue?.shipmentId === ord.id && selectedOrder?.id !== ord.id && <p role="alert">{labelIssue.message}</p>}
+      {isReadyOrder(ord.status) && <div className="supply-between order-actions">
+        <div className="merchant-line">
+          {(ord.status === 'pending' || ord.status === 'stock_issue') && <>
+            <PanelAction secondary={secondary} pending={acceptingId === ord.id}
+              disabled={!!acceptingId} title={waitingForShipping} onClick={() => void handleAcceptOrder(ord)}>
+              <CheckCircle2 size={16} strokeWidth={1.5} aria-hidden />تأیید موجودی
+            </PanelAction>
+            {ord.status === 'pending' && <button type="button" disabled={!!acceptingId} title={waitingForShipping}
+              onClick={() => setConfirmOrderAction({ order: ord, action: 'shortage' })}>گزارش مغایرت موجودی</button>}
+          </>}
+          {ord.status === 'ready' && ord.trackingNumber && <PanelAction secondary={secondary}
+            disabled={!!acceptingId} title={waitingForShipping} onClick={() => setConfirmOrderAction({ order: ord, action: 'handover' })}>ثبت تحویل به مامور حمل</PanelAction>}
+          {ord.status === 'processing' && <PanelAction secondary={secondary} disabled={acceptingId === ord.id} title={waitingForShipping}
+            onClick={() => openShipping(ord)}><Send size={16} strokeWidth={1.5} aria-hidden />
+            {ord.tapin === 'unresolved' ? 'پیگیری ثبت در تاپین' : 'ثبت کد رهگیری'}
+          </PanelAction>}
+        </div>
+        {ord.status === 'ready' && !ord.trackingNumber && <span role="status">کد رهگیری این مرسوله هنوز ثبت نشده است.</span>}
+        {ord.tapin === 'unresolved' && <span role="status">نتیجهٔ ثبت در تاپین هنوز مشخص نیست.</span>}
+      </div>}
+      {acceptIssue?.orderId === ord.id && <p role="alert">{acceptIssue.message}</p>}
+      <div className="order-sections">
+        <section>
+          <h4>اقلام سفارش</h4>
+          <SupplierOrderLines items={ord.items} />
+          {!!ord.items?.length && ord.items.every(item => Number.isFinite(item.lineTotal)) &&
+            <div className="supply-between supply-rule"><strong>جمع کالاهای شما</strong><strong>{fa(ord.items.reduce((sum, item) => sum + item.lineTotal!, 0))} تومان</strong></div>}
+        </section>
+        <section>
+          <h4>گیرنده و نشانی ارسال</h4>
+          <p>{ord.customerName || 'نام گیرنده ثبت نشده است'}</p>
+          {ord.customerPhone && <p>تلفن <bdi dir="ltr">{ord.customerPhone}</bdi></p>}
+          <p>{[ord.shippingAddress?.province, ord.shippingAddress?.city, ord.shippingAddress?.address].filter(Boolean).join('، ') || 'نشانی در دسترس نیست'}</p>
+          {ord.shippingAddress?.postalCode && <p>کد پستی <bdi dir="ltr">{ord.shippingAddress.postalCode}</bdi></p>}
+        </section>
+      </div>
+      <div className="merchant-line supply-tools">
+        {ord.status !== 'awaiting_payment' && ord.status !== 'cancelled' && <OrderSalesInvoiceButton order={ord} label="فاکتور" items={(ord.items ?? []).map(item => ({
+          orderItemId: item.orderItemId, productTitle: item.productTitle, variantName: item.variantName,
+          variantSpnc: item.variantSpnc, quantity: item.quantity, unitPrice: item.saleUnitPrice,
+        }))} />}
+        <button type="button" onClick={() => void toggleAddons(ord)} aria-expanded={expandedOrderId === ord.id} className="merchant-line">
+          محصولات مکمل <ChevronDown size={16} strokeWidth={1.5} aria-hidden />
+        </button>
+        <details className="supply-detail">
+          <summary>پشتیبانی</summary>
+          <div className="merchant-line">
+            <ContextSupportButton role="supplier" kind="order" referenceId={ord.orderId} />
+            <ContextSupportButton role="supplier" kind="shipment" referenceType="direct_shipment" referenceId={ord.id} />
+          </div>
+        </details>
+      </div>
+      {expandedOrderId === ord.id && (
+        loadingAddonId === ord.id ? <PanelLoading rows={1} label="دریافت محصولات مکمل" />
+          : addonFailure === ord.id ? <PanelIssue retry={() => void toggleAddons(ord, true)}>محصولات مکمل دریافت نشد.</PanelIssue>
+            : !addonsByOrder[ord.id]?.addons.length ? <div className="supply-between">
+              <p role="status">برای این سفارش محصول مکمل انتخاب نشده است.</p>
+              <button type="button" onClick={() => setExpandedOrderId(null)}>بازگشت به سفارش</button>
+            </div> : <>
+              {addonsByOrder[ord.id].addons.map((addon, addonIdx) => (
+                <div key={addonIdx} className="supply-between">
+                  <span>{addon.title} · {addon.productTitle}</span>
+                  <span>{fa(addon.feePerUnit)} × {fa(addon.quantity)} = {fa(addon.total)} تومان</span>
+                </div>
+              ))}
+              <div className="supply-between">
+                <strong>جمع محصولات مکمل تو</strong>
+                <strong>{fa(addonsByOrder[ord.id].total)} تومان</strong>
+              </div>
+            </>
+      )}
+    </article>;
+  };
+  const detailLoading = location.warehouse ? warehouseLoading || (!warehouseLoaded && !warehouseError) : loading;
+  const detailError = location.warehouse ? warehouseError : loadError;
   return (
     <div className="merchant-stack supply-dispatch">
+      {location.id ? <div className="order-detail supply-form">
+        <button type="button" className="merchant-line order-back" onClick={closeOrder}>
+          <ArrowRight size={20} strokeWidth={1.5} aria-hidden />بازگشت به سفارش‌ها
+        </button>
+        {directDetail ? renderDirect(directDetail) : warehouseDetail ? renderWarehouse(warehouseDetail)
+          : detailLoading || detailError ? <SupplierResourceState loading={detailLoading} error={detailError}
+              retry={() => location.warehouse ? void fetchWarehouseOrders() : void fetchSupplierOrders()} />
+          : <SupplierEmptyState title="سفارش در این فهرست پیدا نشد." description="برای پیدا کردن سفارش، شمارهٔ آن را در فهرست جست‌وجو کن."
+              action={<PanelAction onClick={closeOrder}>نمایش فهرست</PanelAction>} />}
+      </div> : <>
       <SupplierSectionHeading title="پیگیری سفارش‌ها" action={orderStatus && <span className="merchant-meta">{orderStatus}</span>}
         help="در ارسال مستقیم، موجودی سفارش را تأیید کن. پس از بسته‌بندی، کد رهگیری و سپس تحویل واقعی بسته را ثبت کن. سفارش‌های انبار مرکزی با انبار است و مبلغ‌ها براساس قیمت پایهٔ کالاهایت نمایش داده می‌شود." />
       <div role="group" aria-label="مسیر ارسال سفارش" className="merchant-tabs">
@@ -653,28 +877,8 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                 {warehouseWork === 'all' ? 'بررسی دوباره' : 'همهٔ سفارش‌های انبار مرکزی'}
               </PanelAction>} />
           ) : (
-            <div className="supply-rows">
-              {warehouseOrders.map(ord => (
-                <article key={ord.orderId} className="supply-order">
-                  <div className="supply-between order-heading">
-                    <h3>سفارش <bdi dir="ltr">{ord.orderNumber}</bdi></h3>
-                    <span className="supply-tag">{warehouseStatusChip(ord.status).text}</span>
-                  </div>
-                  <div className="merchant-meta">{orderDate(ord.createdAt)} {[ord.province, ord.city].filter(Boolean).join('، ')}</div>
-                  {ord.items.map((item, index) => (
-                    <div className="supply-between" key={item.orderItemId || `${item.productId}:${item.variantId || ''}:${index}`}>
-                      <SupplierOrderItemIdentity item={item} showQuantity={false} />
-                      <span>{fa(item.wholesaleCost)} × {fa(item.quantity)} = {fa(item.lineTotal)} تومان</span>
-                    </div>
-                  ))}
-                  <div className="supply-between">
-                    <strong>جمع کالاهای تو</strong>
-                    <strong>{fa(ord.itemsTotal)} تومان</strong>
-                  </div>
-                  {ord.trackingNumber && <p>کد رهگیری <bdi dir="ltr">{ord.trackingNumber}</bdi></p>}
-                  <ContextSupportButton role="supplier" kind="order" referenceId={ord.orderId} />
-                </article>
-              ))}
+            <div className="supply-rows orders-register">
+              {warehouseOrders.map(ord => <OrderRow key={ord.orderId} order={ord} open={() => openOrder(ord)} />)}
             </div>
           ))}
           {warehouseLoaded && (warehousePage > 1 || warehouseTotal > warehousePageSize) && (
@@ -738,100 +942,8 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                 action={<PanelAction onClick={resetFilters}>پاک کردن فیلترها و دیدن همه سفارش‌ها</PanelAction>} />
             )
           ) : (
-            <div className="supply-rows">
-              {backendOrders.map(ord => {
-                const { text: chipText, Icon: ChipIcon } = directOrderChip(ord.status);
-                const secondary = firstAction !== ord || !!selectedOrder || !!confirmOrderAction;
-                return <article key={ord.id} className="supply-order">
-                  <div className="supply-between order-heading">
-                    <h3>سفارش <bdi dir="ltr">{ord.orderNumber}</bdi></h3>
-                    <span className="supply-tag"><ChipIcon size={16} strokeWidth={1.5} aria-hidden />{chipText}</span>
-                  </div>
-                  <div className="supply-between merchant-meta">
-                    <span>{[ord.customerName, orderDate(ord.createdAt)].filter(Boolean).join(' · ')}</span>
-                    {Number.isFinite(ord.itemCount) && <span>{fa(ord.itemCount)} عدد</span>}
-                  </div>
-                  {isReadyOrder(ord.status) && ord.dispatchDueAt && Number.isFinite(Date.parse(ord.dispatchDueAt)) && <p className="supply-due">
-                    {matchesOrderFilter(ord, 'overdue') && <strong>گذشته از موعد · </strong>}
-                    {ord.dispatchEstimate ? 'موعد برآوردی ارسال' : 'مهلت ارسال'} · <time dateTime={ord.dispatchDueAt}>{new Date(ord.dispatchDueAt).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' })}</time>
-                  </p>}
-                  <SupplierOrderLines items={ord.items} />
-                  <p className="merchant-meta">{(ord.originWarehouses?.length ?? 0) > 1 ? 'انبارهای مبدأ' : 'انبار مبدأ'}{' '}
-                    <strong>{ord.originWarehouses?.map(warehouse => warehouse.name).join('، ') || 'ثبت‌نشده'}</strong>
-                  </p>
-                  {ord.trackingNumber && <div className="supply-between">
-                    <span>{ord.carrier ? ord.carrier + ' · ' : ''}کد رهگیری <bdi dir="ltr">{ord.trackingNumber}</bdi></span>
-                    {ord.carrier === 'tapin-tipax' && <PanelAction secondary pending={labelShipmentId === ord.id}
-                      reason={labelShipmentId && labelShipmentId !== ord.id ? 'در حال دریافت برچسب سفارش دیگر…' : undefined}
-                      onClick={() => void downloadTapinLabel(ord.id, ord.trackingNumber || '')}>دانلود برچسب تاپین</PanelAction>}
-                  </div>}
-                  {labelIssue?.shipmentId === ord.id && selectedOrder?.id !== ord.id && <p role="alert">{labelIssue.message}</p>}
-                  {isReadyOrder(ord.status) && <div className="supply-between order-actions">
-                    <div className="merchant-line">
-                      {(ord.status === 'pending' || ord.status === 'stock_issue') && <>
-                        <PanelAction secondary={secondary} pending={acceptingId === ord.id}
-                          disabled={!!acceptingId} title={waitingForShipping} onClick={() => void handleAcceptOrder(ord)}>
-                          <CheckCircle2 size={16} strokeWidth={1.5} aria-hidden />تأیید موجودی
-                        </PanelAction>
-                        {ord.status === 'pending' && <button type="button" disabled={!!acceptingId} title={waitingForShipping}
-                          onClick={() => setConfirmOrderAction({ order: ord, action: 'shortage' })}>گزارش مغایرت موجودی</button>}
-                      </>}
-                      {ord.status === 'ready' && ord.trackingNumber && <PanelAction secondary={secondary}
-                        disabled={!!acceptingId} title={waitingForShipping} onClick={() => setConfirmOrderAction({ order: ord, action: 'handover' })}>ثبت تحویل به مامور حمل</PanelAction>}
-                      {ord.status === 'processing' && <PanelAction secondary={secondary} disabled={acceptingId === ord.id} title={waitingForShipping}
-                        onClick={() => openShipping(ord)}><Send size={16} strokeWidth={1.5} aria-hidden />
-                        {ord.tapin === 'unresolved' ? 'پیگیری ثبت در تاپین' : 'ثبت کد رهگیری'}
-                      </PanelAction>}
-                    </div>
-                    {ord.status === 'ready' && !ord.trackingNumber && <span role="status">کد رهگیری این مرسوله هنوز ثبت نشده است.</span>}
-                    {ord.tapin === 'unresolved' && <span role="status">نتیجهٔ ثبت در تاپین هنوز مشخص نیست.</span>}
-                  </div>}
-                  {acceptIssue?.orderId === ord.id && <p role="alert">{acceptIssue.message}</p>}
-                  {ord.shippingAddress?.address && <details className="supply-detail">
-                    <summary>مشخصات گیرنده و نشانی ارسال</summary>
-                    <p>{[ord.shippingAddress.province, ord.shippingAddress.city, ord.shippingAddress.address].filter(Boolean).join('، ')}</p>
-                    <div className="merchant-line">
-                      {ord.shippingAddress.postalCode && <span>کد پستی <bdi dir="ltr">{ord.shippingAddress.postalCode}</bdi></span>}
-                      {ord.customerPhone && <span>تلفن <bdi dir="ltr">{ord.customerPhone}</bdi></span>}
-                    </div>
-                  </details>}
-                  <div className="merchant-line supply-tools">
-                    {ord.status !== 'awaiting_payment' && ord.status !== 'cancelled' && <OrderSalesInvoiceButton order={ord} label="فاکتور" items={(ord.items ?? []).map(item => ({
-                      orderItemId: item.orderItemId, productTitle: item.productTitle, variantName: item.variantName,
-                      variantSpnc: item.variantSpnc, quantity: item.quantity, unitPrice: item.saleUnitPrice,
-                    }))} />}
-                    <button type="button" onClick={() => void toggleAddons(ord)} aria-expanded={expandedOrderId === ord.id} className="merchant-line">
-                      محصولات مکمل <ChevronDown size={16} strokeWidth={1.5} aria-hidden />
-                    </button>
-                    <details className="supply-detail">
-                      <summary>پشتیبانی</summary>
-                      <div className="merchant-line">
-                        <ContextSupportButton role="supplier" kind="order" referenceId={ord.orderId} />
-                        <ContextSupportButton role="supplier" kind="shipment" referenceType="direct_shipment" referenceId={ord.id} />
-                      </div>
-                    </details>
-                  </div>
-                  {expandedOrderId === ord.id && (
-                    loadingAddonId === ord.id ? <PanelLoading rows={1} label="دریافت محصولات مکمل" />
-                      : addonFailure === ord.id ? <PanelIssue retry={() => void toggleAddons(ord, true)}>محصولات مکمل دریافت نشد.</PanelIssue>
-                        : !addonsByOrder[ord.id]?.addons.length ? <div className="supply-between">
-                          <p role="status">برای این سفارش محصول مکمل انتخاب نشده است.</p>
-                          <button type="button" onClick={() => setExpandedOrderId(null)}>بازگشت به سفارش</button>
-                        </div> : <>
-                          {addonsByOrder[ord.id].addons.map((addon, addonIdx) => (
-                            <div key={addonIdx} className="supply-between">
-                              <span>{addon.title} · {addon.productTitle}</span>
-                              <span>{fa(addon.feePerUnit)} × {fa(addon.quantity)} = {fa(addon.total)} تومان</span>
-                            </div>
-                          ))}
-                          <div className="supply-between">
-                            <strong>جمع محصولات مکمل تو</strong>
-                            <strong>{fa(addonsByOrder[ord.id].total)} تومان</strong>
-                          </div>
-                        </>
-                  )}
-                </article>;
-              })}
+            <div className="supply-rows orders-register">
+              {backendOrders.map(ord => <OrderRow key={ord.id} order={ord} open={() => openOrder(ord)} />)}
             </div>
           )}
           {!loadError && ordersHasMore && <div>
@@ -839,6 +951,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
           </div>}
         </>
       )}
+      </>}
       {confirmOrderAction && (
         <SupplierDialog titleId="supplier-confirm-order-action" onDismiss={acceptingId ? undefined : () => setConfirmOrderAction(null)}>
           <div className="merchant-stack">

@@ -611,7 +611,11 @@ export const supplierApi = {
   completeReturnBack: (backId: string) => apiRequest(`/supplier/customer-returns/back-requests/${encodeURIComponent(backId)}/complete`, { method: 'POST', auth: true, headers: { 'Idempotency-Key': `complete-back-${backId}` }, body: JSON.stringify({}) }),
   getShippingMethods: async (): Promise<any[]> => {
     const data = await apiRequest<any>('/supplier/shipping-methods', { method: 'GET', auth: true });
-    return Array.isArray(data) ? data : (data?.methods ?? data?.data ?? []);
+    const methods = Array.isArray(data) ? data : data?.methods ?? data?.data;
+    if (!Array.isArray(methods) || methods.some(row => !['direct', 'warehouse'].includes(row?.method)
+      || !['disabled', 'requested', 'enabled'].includes(row?.status))
+      || new Set(methods.map(row => row.method)).size !== methods.length) throw new Error('وضعیت روش ارسال معتبر نیست.');
+    return methods;
   },
   requestShippingMethod: (method: string) => apiRequest("/supplier/shipping-methods/request", { method: "POST", auth: true, body: JSON.stringify({ method }) }),
   getOriginWarehouseOptions: () => apiRequest<Pick<SupplierWarehouseOption, 'id' | 'name' | 'cityName' | 'isDefault'>[]>('/supplier/products/origin-warehouses', { auth: true }),

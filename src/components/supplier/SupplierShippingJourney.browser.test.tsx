@@ -16,7 +16,7 @@ async function withSupplierTab(tab: string, handleApi: (request: IncomingMessage
       import { createRoot } from 'react-dom/client';
       import { ToastProvider } from './src/context/ToastContext';
       import { SupplierOrdersTab } from './src/components/supplier/SupplierOrdersTab';
-      import { SupplierCustomerReturnsTab, SupplierTapinCard } from './src/components/supplier/SupplierNewTabs';
+      import { SupplierCustomerReturnsTab, SupplierTapinCard, SupplierShippingMethodsTab } from './src/components/supplier/SupplierNewTabs';
       createRoot(document.getElementById('root')).render(<ToastProvider><${tab} /></ToastProvider>);
     ` },
   });
@@ -59,6 +59,45 @@ function disconnectDuringResponse(response: ServerResponse) {
   // Start the acknowledgement, then lose the body after the server commits.
   response.write('{"success":', () => response.destroy());
 }
+
+async function inspectOrder(page: Page, selector = '[data-order-key]') {
+  const button = await page.waitForSelector(selector, { visible: true });
+  assert.ok(button);
+  await button.click();
+  await page.waitForSelector('.order-detail article');
+}
+
+test('a new supplier can request either method and see persisted decisions after reload', async () => {
+  const methods: {method: string; status: string}[] = [];
+  await withSupplierTab('SupplierShippingMethodsTab', async (request, response) => {
+    if (request.url?.endsWith('shipping-methods/request')) {
+      let body = '';
+      for await (const chunk of request) body += chunk;
+      methods.push({method: JSON.parse(body).method, status: 'requested'});
+      if (methods.length === 1) return disconnectDuringResponse(response);
+      response.end(JSON.stringify({success: true}));
+    } else if (request.url?.endsWith('shipping-methods')) response.end(JSON.stringify(methods));
+    else response.end('{}');
+  }, async page => {
+    await page.setViewport({width:390, height:844});
+    const submit = '.shipping-methods li button';
+    await page.waitForSelector(submit);
+    assert.equal((await page.$$(submit)).length, 2);
+    await page.click(submit);
+    await page.waitForFunction(() => document.body.innerText.includes('در انتظار تأیید'));
+    assert.equal(methods[0].method, 'direct');
+    methods[0].status = 'enabled';
+    await page.reload();
+    await page.waitForSelector(submit);
+    await page.click(submit);
+    await page.waitForFunction(() => document.body.innerText.includes('در انتظار تأیید'));
+    assert.deepEqual(methods.map(row => row.method), ['direct', 'warehouse']);
+    methods[1].status = 'enabled';
+    await click(page, 'به‌روزرسانی');
+    await page.waitForFunction(() => document.body.innerText.includes('طبق روش انتخابی هر کالا'));
+    assert.equal((await page.$$(submit)).length, 0);
+  });
+});
 
 test('direct dispatch verifies saved Tapin credentials and keeps manual shipping available after provider rejection', { timeout: 55000 }, async () => {
   let status = 'pending';
@@ -108,6 +147,7 @@ test('direct dispatch verifies saved Tapin credentials and keeps manual shipping
     } else response.end('{}');
   }, async page => {
     await page.setViewport({ width: 360, height: 780, isMobile: true, hasTouch: true });
+    await inspectOrder(page);
     await click(page, 'گزارش مغایرت موجودی');
     await click(page, 'تأیید و ثبت');
     await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('مغایرت موجودی'));
@@ -176,6 +216,7 @@ test('mobile supplier registers a Post shipment with the provider box catalogue'
     } else response.end('{}');
   }, async page => {
     await page.setViewport({ width: 360, height: 780, isMobile: true, hasTouch: true });
+    await inspectOrder(page);
     await click(page, 'ثبت کد رهگیری');
     await click(page, 'ثبت ارسال با تاپین');
     await page.waitForSelector('#supplier-shipping-tapin-service-pending', { visible: true });
@@ -208,6 +249,7 @@ test('mobile supplier sales invoices show the saved sale price for direct shipme
   }, async page => {
     await page.setViewport({ width: 360, height: 780, isMobile: true });
     await page.evaluate(() => { window.print = () => {}; });
+    await inspectOrder(page);
     await click(page, 'فاکتور');
     let dialog = await page.$eval('dialog[open]', el => el.textContent ?? '');
     assert.match(dialog, /QA-DIRECT-42[\s\S]*شومیز[\s\S]*VAR-BLACK[\s\S]*۲۴۸٬۰۰۰/);
@@ -217,8 +259,11 @@ test('mobile supplier sales invoices show the saved sale price for direct shipme
     assert.match(printed, /فاکتور فروش[\s\S]*QA-DIRECT-42/);
     await page.evaluate(() => dispatchEvent(new Event('afterprint')));
     await page.keyboard.press('Escape');
+    await click(page, 'بازگشت به سفارش‌ها');
     await click(page, 'ارسال از انبار مرکزی');
     await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('QA-WH-42'));
+    await inspectOrder(page);
+    assert.match(await page.$eval('.order-detail', el => el.textContent ?? ''), /QA-WH-42/);
     assert.equal(await page.$('article button[aria-label^="مشاهدهٔ فاکتور"]'), null);
   });
 });
@@ -253,6 +298,7 @@ test('a later-page supplier shipment keeps its place after lost tracking and han
   }, async page => {
     await page.setViewport({ width: 360, height: 780, isMobile: true, hasTouch: true });
     await click(page, 'نمایش سفارش‌های بیشتر');
+    await inspectOrder(page, '[data-order-key="late-shipment"]');
     await click(page, 'ثبت کد رهگیری');
     await page.type('dialog #supplier-shipping-tracking', '882201234567');
     await click(page, 'ثبت و ارسال اطلاعات');
@@ -262,7 +308,10 @@ test('a later-page supplier shipment keeps its place after lost tracking and han
     await click(page, 'تأیید و ثبت');
     await page.waitForSelector('dialog[open]', { hidden: true });
     await page.waitForFunction(() => [...document.querySelectorAll('article')].some(card => /ORD-LATER[\s\S]*ارسال شده/.test(card.textContent ?? '')));
-    assert.match(await page.$eval('body', body => body.textContent ?? ''), /ORD-FIRST/);
+    assert.doesNotMatch(await page.$eval('.order-detail', el => el.textContent ?? ''), /ORD-FIRST/);
+    await click(page, 'بازگشت به سفارش‌ها');
+    await page.waitForSelector('[data-order-key="initial-shipment"]');
+    assert.match(await page.$eval('.orders-register', el => el.textContent ?? ''), /ORD-FIRST[\s\S]*ORD-LATER[\s\S]*ارسال شده/);
     assert.deepEqual({ submissions, handovers, reads }, { submissions: 1, handovers: 1, reads: ['ready', 'in_transit'] });
   });
 });
@@ -301,6 +350,7 @@ test('an uncertain Tapin registration can be checked without sending another par
     } else response.end('{}');
   }, async page => {
     await page.setViewport({ width: 360, height: 780, isMobile: true, hasTouch: true });
+    await inspectOrder(page);
     await click(page, 'ثبت کد رهگیری');
     await click(page, 'بررسی اتصال تاپین');
     await click(page, 'ثبت ارسال با تاپین');

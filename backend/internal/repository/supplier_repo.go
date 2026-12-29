@@ -4919,7 +4919,7 @@ type SupplierShippingMethod struct {
 const supplierShippingMethodsWhere = `
 	FROM supplier_shipping_methods ssm
 	JOIN suppliers s ON s.owner_user_id::text = ssm.owner_user_id
-	WHERE s.id = $1 OR ssm.owner_user_id = $1
+	WHERE s.id = $1
 `
 
 func scanSupplierShippingMethods(rows *sql.Rows) ([]SupplierShippingMethod, error) {
@@ -5003,6 +5003,8 @@ func (r *SupplierRepository) ListAllSupplierShippingMethods(ctx context.Context)
 	return scanSupplierShippingMethods(rows)
 }
 
+var ErrShippingMethodConflict = errors.New("shipping method status conflict")
+
 // RequestSupplierShippingMethod moves a method disabled -> requested, per
 // the migration 202610170012 policy: suppliers may only REQUEST a method;
 // only an admin may enable or disable it. A missing row is created as
@@ -5013,9 +5015,12 @@ func (r *SupplierRepository) RequestSupplierShippingMethod(ctx context.Context, 
 	}
 	res, err := r.db.ExecContext(ctx, `
 		INSERT INTO supplier_shipping_methods (owner_user_id, method, status, requested_at)
-		SELECT s.owner_user_id, $2, 'requested', NOW() FROM suppliers s WHERE s.id = $1
+		SELECT s.owner_user_id::text, $2, 'requested', NOW() FROM suppliers s WHERE s.id = $1 AND s.owner_user_id IS NOT NULL
 		ON CONFLICT (owner_user_id, method) DO UPDATE
-		  SET status = 'requested', requested_at = NOW()
+		  SET status = 'requested', requested_at = NOW(), decided_at = NULL,
+		      -- Retain a manual block for SLA automation, but don't let
+		      -- a previous automatic decision cancel a fresh request.
+		      decided_by = NULLIF(supplier_shipping_methods.decided_by, 'system:sla')
 		  WHERE supplier_shipping_methods.status = 'disabled'
 	`, supplierID, method)
 	if err != nil {
@@ -5026,7 +5031,7 @@ func (r *SupplierRepository) RequestSupplierShippingMethod(ctx context.Context, 
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("supplier not found or method already requested/enabled")
+		return ErrShippingMethodConflict
 	}
 	return nil
 }
@@ -5044,7 +5049,7 @@ func (r *SupplierRepository) DecideSupplierShippingMethod(ctx context.Context, s
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE supplier_shipping_methods ssm SET status = $3, decided_at = NOW(), decided_by = $4
 		FROM suppliers s
-		WHERE s.owner_user_id::text = ssm.owner_user_id AND s.id = $1 AND ssm.method = $2
+		WHERE s.owner_user_id::text = ssm.owner_user_id AND s.id = $1 AND ssm.method = $2 AND ssm.status <> $3
 	`, supplierID, method, status, decidedBy)
 	if err != nil {
 		return err
@@ -5054,7 +5059,7 @@ func (r *SupplierRepository) DecideSupplierShippingMethod(ctx context.Context, s
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("supplier shipping method not found")
+		return ErrShippingMethodConflict
 	}
 	return nil
 }

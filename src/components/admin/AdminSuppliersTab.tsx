@@ -35,6 +35,7 @@ export interface AdminSupplierRow {
   approvedAt?: string | null;
   createdAt?: string | null;
   supportsDirectShipping?: boolean;
+  pendingShippingMethods?: string[];
   owner?: SupplierDetailOwner | null;
 }
 
@@ -199,6 +200,9 @@ export function AdminSupplierCardView({ supplier, toPersianDigits, onOpenDetail 
           {supplier.warehouseCity && <p className="break-words text-sm text-slate-600">{supplier.warehouseCity}</p>}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <SupplierStatus status={supplier.approvalStatus} />
+            {supplier.pendingShippingMethods?.map(method => <span key={method} className="rounded-lg bg-brand-soft px-2 py-1 text-sm text-brand-deep">
+              بررسی ارسال {method === 'direct' ? 'مستقیم' : 'از انبار مرکزی'}
+            </span>)}
             {supplier.badge && <span className="break-words rounded-lg bg-brand-bg px-2 py-1 text-xs font-bold text-brand-deep">{supplier.badge}</span>}
           </div>
         </div>
@@ -382,15 +386,21 @@ export interface AdminSupplierDetailViewProps {
   onSuspend: (supplier: AdminSupplierRow) => void;
   onReactivate: (id: string) => void;
   onToggleDirectShip: (id: string) => void;
+  onShippingDecision?: (id: string, method: string, status: 'enabled' | 'disabled') => void;
 }
 
 export function AdminSupplierDetailView({
   supplier, detail, detailLoading, detailError, hasDirectShip, busyId, actionError, actionMessage,
-  toPersianDigits, onClose, onRetryDetail, onContract, onApprove, onReject, onSuspend, onReactivate, onToggleDirectShip,
+  toPersianDigits, onClose, onRetryDetail, onContract, onApprove, onReject, onSuspend, onReactivate, onToggleDirectShip, onShippingDecision,
 }: AdminSupplierDetailViewProps) {
   const id = useId();
   const [catalogStatus, setCatalogStatus] = useState<CatalogStatus | null>(null);
   const [ordersScope, setOrdersScope] = useState<Omit<SupplierOrdersScope, 'id'> | null>(null);
+  const shippingSection = useRef<HTMLDetailsElement>(null);
+  const shippingPending = detail?.shippingMethods.some(method => method.status === 'requested');
+  useEffect(() => {
+    if (shippingPending && shippingSection.current) shippingSection.current.open = true;
+  }, [shippingPending, supplier.id]);
   const ordersSection = useRef<HTMLDetailsElement>(null);
   const orderActions = useRef<HTMLDivElement>(null);
   const orderOpener = useRef<HTMLButtonElement>(null);
@@ -543,13 +553,26 @@ export function AdminSupplierDetailView({
                 ) : <p>{detail.gaps.includes('members') ? 'فهرست اعضا در دسترس نیست.' : 'عضو دیگری ثبت نشده است.'}</p>}
               </DetailSection>
 
-              <DetailSection title="تاپین و ارسال">
+              <DetailSection title={shippingPending ? 'تاپین و ارسال · درخواست در انتظار بررسی' : 'تاپین و ارسال'} ref={shippingSection}>
                 <Facts entries={[
                   ['فروشگاه تاپین', <bdi dir="ltr">{detail.tapin.shopId || '—'}</bdi>],
                   ['اتصال تاپین', detail.gaps.includes('tapin') ? 'نامشخص' : detail.tapin.connected ? 'متصل' : 'متصل نیست'],
-                  ['ارسال مستقیم', hasDirectShip ? 'فعال (با مجوز)' : 'غیرفعال (ارسال انبار)'],
-                  ...detail.shippingMethods.map(m => ['روش ' + m.method, m.status === 'enabled' ? 'فعال' : 'غیرفعال'] as const),
                 ]} />
+                {detail.shippingMethods.map(({ method, status }) => {
+                  const title = method === 'direct' ? 'ارسال مستقیم' : 'ارسال از انبار مرکزی';
+                  return <div key={method} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <strong>{title} · {status === 'requested' ? 'در انتظار بررسی' : status === 'enabled' ? 'فعال' : 'غیرفعال'}</strong>
+                    {onShippingDecision && <div className="flex flex-wrap gap-2">
+                      {status === 'requested' && <button type="button"
+                        className={detail.shippingMethods.find(row => row.status === 'requested')?.method === method ? primaryButton : secondaryButton}
+                        disabled={busy} title={busy ? 'در حال ثبت تصمیم…' : undefined}
+                        onClick={() => onShippingDecision(supplier.id, method, 'enabled')}>تأیید {title}</button>}
+                      {(status === 'requested' || (method === 'warehouse' && status === 'enabled')) &&
+                        <button type="button" className={secondaryButton} disabled={busy}
+                          onClick={() => onShippingDecision(supplier.id, method, 'disabled')}>{status === 'requested' ? 'رد درخواست' : 'لغو مجوز'} {title}</button>}
+                    </div>}
+                  </div>;
+                })}
                 {detail.shippingMethods.length === 0 && <p>{detail.gaps.includes('shippingMethods') ? 'فهرست روش‌های ارسال در دسترس نیست.' : 'روش ارسالی ثبت نشده است.'}</p>}
               </DetailSection>
 
@@ -620,9 +643,9 @@ export function AdminSupplierDetailView({
                 <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => onContract(supplier)} className={secondaryButton}>
                   <FileText aria-hidden="true" className="size-4" /> خلاصه قرارداد
                 </button>
-                <button type="button" disabled={busy} onClick={() => onToggleDirectShip(supplier.id)} className={secondaryButton}>
+                {detail?.shippingMethods.some(row => row.method === 'direct' && row.status !== 'requested') && <button type="button" disabled={busy} onClick={() => onToggleDirectShip(supplier.id)} className={secondaryButton}>
                   {hasDirectShip ? 'لغو مجوز ارسال مستقیم' : 'فعال‌کردن ارسال مستقیم'}
-                </button>
+                </button>}
               </div>
             </section>
           </>
@@ -840,6 +863,10 @@ export function AdminSuppliersTab() {
   }) => {
     if (busyId) return;
     const { supplierId, patch } = action;
+    const updateRow = (row: AdminSupplierRow) => ({
+      ...row, ...patch,
+      pendingShippingMethods: row.pendingShippingMethods?.filter(method => method !== action.body.method),
+    });
     setBusyId(supplierId);
     setActionError(null);
     setActionMessage(null);
@@ -856,15 +883,15 @@ export function AdminSuppliersTab() {
       setList(current => ({
         ...current,
         items: current.items
-          .map(supplier => supplier.id === supplierId ? { ...supplier, ...patch } : supplier)
+          .map(supplier => supplier.id === supplierId ? updateRow(supplier) : supplier)
           .filter(supplier => matchesStatus(supplier, current.filter)),
       }));
-      setDetailSupplier(current => current?.id === supplierId ? { ...current, ...patch } : current);
+      setDetailSupplier(current => current?.id === supplierId ? updateRow(current) : current);
       setDetail(current => current?.supplier.id === supplierId ? {
         ...current,
-        supplier: { ...current.supplier, ...patch },
-        shippingMethods: current.shippingMethods.map(method => method.method === 'direct' && patch.supportsDirectShipping !== undefined
-          ? { ...method, status: patch.supportsDirectShipping ? 'enabled' : 'disabled' }
+        supplier: updateRow(current.supplier),
+        shippingMethods: current.shippingMethods.map(method => method.method === action.body.method
+          ? { ...method, status: action.body.status }
           : method),
       } : current);
       setReasonAction(null);
@@ -900,13 +927,13 @@ export function AdminSuppliersTab() {
   const selectedSupplier = detail?.supplier ?? detailSupplier;
   const directMethod = detail?.shippingMethods.find(method => method.method === 'direct');
   const hasDirectShip = directMethod ? directMethod.status === 'enabled' : detailSupplier?.supportsDirectShipping ?? false;
-  const toggleDirectShip = (supplierId: string) => runAction({
+  const decideShipping = (supplierId: string, method: string, status: 'enabled' | 'disabled') => runAction({
     supplierId,
     endpoint: '/admin/suppliers/shipping-methods',
-    body: { supplierId, method: 'direct', status: hasDirectShip ? 'disabled' : 'enabled' },
-    patch: { supportsDirectShipping: !hasDirectShip },
-    success: 'وضعیت مجوز ارسال مستقیم به‌روزرسانی شد.',
-    error: 'به‌روزرسانی مجوز ارسال مستقیم ناموفق بود.',
+    body: { supplierId, method, status },
+    patch: method === 'direct' ? { supportsDirectShipping: status === 'enabled' } : {},
+    success: 'وضعیت مجوز ارسال به‌روزرسانی شد.',
+    error: 'به‌روزرسانی مجوز ارسال ناموفق بود.',
   });
 
   const searchTerm = normalizeSearch(search);
@@ -987,7 +1014,8 @@ export function AdminSuppliersTab() {
           onContract={() => setContractOpen(true)} onApprove={id => void review(id, 'approve')}
           onReject={() => { setActionError(null); setReasonAction('reject'); }}
           onSuspend={() => { setActionError(null); setReasonAction('suspend'); }}
-          onReactivate={id => void review(id, 'reactivate')} onToggleDirectShip={id => void toggleDirectShip(id)}
+          onReactivate={id => void review(id, 'reactivate')} onToggleDirectShip={id => void decideShipping(id, 'direct', hasDirectShip ? 'disabled' : 'enabled')}
+          onShippingDecision={decideShipping}
         />
       )}
 

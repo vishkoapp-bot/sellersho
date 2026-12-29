@@ -493,7 +493,7 @@ export const SupplierMyWarehousesTab: React.FC = () => {
 
 const SHIPPING_METHOD_META: Record<string, { title: string; description: string }> = {
   direct: { title: 'ارسال مستقیم', description: 'بسته‌بندی و ارسال با خودت است.' },
-  warehouse: { title: 'ارسال به انبار مرکزی', description: 'انبار مرکزی سفارش‌ها را بسته‌بندی و ارسال می‌کند.' },
+  warehouse: { title: 'ارسال از انبار مرکزی', description: 'بسته‌بندی و ارسال با انبار مرکزی است.' },
 };
 const SHIPPING_METHOD_ORDER = ['direct', 'warehouse'];
 const SHIPPING_STATUS_META: Record<string, string> = {
@@ -628,7 +628,7 @@ export const SupplierTapinCard: React.FC<{ primary?: boolean }> = ({ primary = t
   return (
     <section className="supply-form supply-rule">
       <SupplierSectionHeading title="اتصال تاپین"
-        description="برای محاسبهٔ هزینهٔ ارسال مستقیم و ثبت مرسوله، شناسه و توکن فروشگاه را وارد کن. در پنل تاپین به «یکپارچه‌سازی» و سپس «مدیریت توکن» برو. دسترسی پست و فعال‌بودن تیپاکس را جداگانه بررسی کن."
+        help="برای محاسبهٔ هزینهٔ ارسال مستقیم و ثبت مرسوله، شناسه و توکن فروشگاه را وارد کن. در پنل تاپین به «یکپارچه‌سازی» و سپس «مدیریت توکن» برو. دسترسی پست و فعال‌بودن تیپاکس را جداگانه بررسی کن."
         action={!loading && !loadError && <span className="supply-tag">{status}</span>} />
       {loading && <><p role="status" className="sr-only">در حال بارگذاری…</p><PanelLoading label="دریافت تنظیمات اتصال" rows={2} /></>}
       {!loading && loadError && <PanelIssue retry={load}>{loadError}</PanelIssue>}
@@ -689,63 +689,81 @@ export const SupplierTapinCard: React.FC<{ primary?: boolean }> = ({ primary = t
 
 export const SupplierShippingMethodsTab: React.FC = () => {
   const { supplierSession } = useStore();
-  const { success, error } = useToast();
-  const [methods, setMethods] = useState<any[]>([]);
+  const [methods, setMethods] = useState<{method: string; status: string}[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [pendingMethod, setPendingMethod] = useState<string | null>(null);
-  const load = () => {
+  const [loadError, setLoadError] = useState('');
+  const [pendingMethod, setPendingMethod] = useState('');
+  const [message, setMessage] = useState('');
+  const attempt = useRef(0);
+  const lock = useRef(false);
+  const load = async (requested?: string) => {
+    const id = ++attempt.current;
     setLoading(true);
-    setLoadError(null);
-    supplierApi.getShippingMethods()
-      .then((list) => { setMethods(list); })
-      .catch((err: any) => { setLoadError(err?.message || "خطا در دریافت داده"); })
-      .finally(() => { setLoading(false); });
-  };
-  useEffect(() => { load(); }, []);
-  const request = async (method: string) => {
-    if (pendingMethod) return;
-    setPendingMethod(method);
+    setLoadError('');
+    setMessage('');
     try {
-      await supplierApi.requestShippingMethod(method);
-      load();
-      const title = SHIPPING_METHOD_META[method]?.title || method;
-      success(`درخواست فعال‌کردن «${title}» ثبت شد و در انتظار تأیید مدیر است.`);
-    } catch (err: any) {
-      error(err?.message || "ثبت درخواست انجام نشد. دوباره تلاش کن.");
+      const rows = await supplierApi.getShippingMethods();
+      if (id !== attempt.current) return;
+      setMethods(rows);
+      if (requested && !rows.some(row => row.method === requested && ['requested', 'enabled'].includes(row.status))) {
+        setMessage('درخواست در فهرست ثبت نشده است. وضعیت روش ارسال را بررسی و دوباره تلاش کن.');
+      }
+    } catch {
+      if (id === attempt.current) setLoadError(requested ? 'ثبت درخواست قابل تأیید نیست. وضعیت را دوباره دریافت کن.' : 'وضعیت روش‌ها دریافت نشد.');
     } finally {
-      setPendingMethod(null);
+      if (id === attempt.current) setLoading(false);
     }
   };
-  const actions = SHIPPING_METHOD_ORDER.filter(method => methods.some(row => row.method === method && row.status === 'disabled'));
-  const ready = SHIPPING_METHOD_ORDER.filter(method => methods.some(row => row.method === method && row.status === 'enabled'));
+  useEffect(() => { void load(); return () => { attempt.current++; }; }, []);
+  const request = async (method: string) => {
+    if (lock.current) return;
+    lock.current = true;
+    setPendingMethod(method);
+    setMessage('');
+    try {
+      // Read back the persisted state even if the response was lost after commit.
+      await supplierApi.requestShippingMethod(method).catch(() => undefined);
+      await load(method);
+    } finally {
+      lock.current = false;
+      setPendingMethod('');
+    }
+  };
+  const statusOf = (method: string) => methods.find(row => row.method === method)?.status ?? 'disabled';
+  const actions = SHIPPING_METHOD_ORDER.filter(method => statusOf(method) === 'disabled');
+  const direct = statusOf('direct') === 'enabled';
+  const warehouse = statusOf('warehouse') === 'enabled';
+  const route = direct && warehouse ? 'طبق روش انتخابی هر کالا' : direct ? 'ارسال مستقیم از انبار شما'
+    : warehouse ? 'ارسال از انبار مرکزی' : 'مسیر پیش‌فرض انبار مرکزی است';
   return (
-    <div className="merchant-stack">
-      <SupplierSectionHeading title="وضعیت ارسال" description="می‌توانی هر دو روش را داشته باشی. برای فعال‌سازی هر روش، درخواست بده تا مدیر بررسی کند."
-        status={!loading && !loadError && methods.length > 0 && (ready.length ? fa(ready.length) + ' روش فعال' : 'فعلاً روش فعالی نداری')} />
-      <SupplierResourceState loading={loading} error={loadError ?? ''} retry={load} rows={2} />
-      {!loading && !loadError && (!methods.length
-        ? <SupplierEmptyState title="روش ارسالی دریافت نشد." description="پس از دریافت فهرست، روش موردنظر را برای فعال‌سازی انتخاب کن."
-          action={<PanelAction secondary onClick={load}>بررسی دوباره</PanelAction>} />
-        : <ul className="supply-rows">
-          {SHIPPING_METHOD_ORDER.map(method => {
-            const row = methods.find(m => m.method === method);
-            if (!row) return null;
-            const meta = SHIPPING_METHOD_META[method];
-            return <li key={method} className="supply-between">
-              <div>
-                <h3>{meta.title}</h3>
-                <p className="merchant-meta">{meta.description}</p>
-              </div>
-              <div className="merchant-line">
-                <span className="supply-tag">{SHIPPING_STATUS_META[row.status] || 'وضعیت نامشخص'}</span>
-                {row.status === 'disabled' && <PanelAction secondary={actions[0] !== method}
+    <div className="merchant-stack shipping-methods">
+      <section className="supply-form">
+        <SupplierSectionHeading title="مسیر سفارش‌های جدید"
+          help="اگر فقط ارسال مستقیم فعال باشد، همهٔ سفارش‌ها را خودت می‌فرستی. با فعال شدن هر دو روش، تنظیم هر کالا تعیین‌کننده است. تا پیش از فعال شدن ارسال مستقیم، مسیر پیش‌فرض انبار مرکزی است. تغییر روش روی سفارش‌های قبلی اثری ندارد." />
+        <SupplierResourceState loading={loading} error={loadError} retry={() => void load()} rows={2} />
+        {!loading && !loadError && <>
+          <div className="supply-between method-route">
+            <strong>{route}</strong>
+            <button type="button" disabled={!!pendingMethod} title={pendingMethod ? 'در حال ثبت درخواست' : undefined} onClick={() => void load()}>به‌روزرسانی</button>
+          </div>
+          {message && <p role="alert">{message}</p>}
+          <ul className="supply-rows">
+            {SHIPPING_METHOD_ORDER.map(method => {
+              const meta = SHIPPING_METHOD_META[method];
+              const status = statusOf(method);
+              return <li key={method} className="supply-between">
+                <div>
+                  <div className="merchant-line"><h3>{meta.title}</h3><span className="supply-tag" role="status">{SHIPPING_STATUS_META[status] || 'وضعیت نامشخص'}</span></div>
+                  <p className="merchant-meta">{meta.description}</p>
+                </div>
+                {status === 'disabled' && <PanelAction secondary={actions[0] !== method}
                   pending={pendingMethod === method} disabled={!!pendingMethod} title={pendingMethod ? 'ثبت درخواست فعال‌سازی…' : undefined}
                   aria-label={'درخواست فعال‌سازی ' + meta.title} onClick={() => void request(method)}>درخواست فعال‌سازی</PanelAction>}
-              </div>
-            </li>;
-          })}
-        </ul>)}
+              </li>;
+            })}
+          </ul>
+        </>}
+      </section>
       {supplierSession?.permissions?.includes('supplier.manage') && <SupplierTapinCard primary={!actions.length} />}
       <SupplierSLACard />
     </div>

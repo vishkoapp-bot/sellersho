@@ -357,28 +357,22 @@ func handleCreateOrder(
 	// Gap 13: the supplier shipping-method toggles behind the single
 	// routing resolver are loaded lazily, once per distinct supplier,
 	// through the batched repo method (memoised here so a cart with
-	// many lines from one supplier costs one query). A missing
-	// supplierRepo or a load error yields an empty map, which the
-	// resolver treats as "no methods enabled" — the warehouse
-	// fail-safe, never a guessed direct route.
+	// many lines from one supplier costs one query).
+	// Missing rows are a valid warehouse default. A failed lookup is not.
 	routingMethodsMemo := map[string]map[string]string{}
-	methodsFor := func(supplierID string) map[string]string {
-		if supplierID == "" {
-			return nil
+	methodsFor := func(supplierID string) (map[string]string, error) {
+		if supplierID == "" || supplierRepo == nil {
+			return nil, nil
 		}
 		if m, ok := routingMethodsMemo[supplierID]; ok {
-			return m
+			return m, nil
 		}
-		m := map[string]string{}
-		if supplierRepo != nil {
-			if batch, merr := supplierRepo.ListShippingMethodsBySupplierIDs(ctx, []string{supplierID}); merr == nil {
-				if mm, ok := batch[supplierID]; ok {
-					m = mm
-				}
-			}
+		batch, err := supplierRepo.ListShippingMethodsBySupplierIDs(ctx, []string{supplierID})
+		if err != nil {
+			return nil, err
 		}
-		routingMethodsMemo[supplierID] = m
-		return m
+		routingMethodsMemo[supplierID] = batch[supplierID]
+		return batch[supplierID], nil
 	}
 	directSupplierIDs := make(map[string]struct{})
 	hasWarehouseItems := false
@@ -499,7 +493,12 @@ func handleCreateOrder(
 		// the platform rule). Creation used to read the flag alone,
 		// so a direct-only supplier's warehouse-flagged lines got no
 		// shipment here yet routed direct in the queue.
-		itemRouting := routing.ResolveItemRouting(p.FulfillmentMethod, methodsFor(p.SupplierID))
+		methods, methodErr := methodsFor(p.SupplierID)
+		if methodErr != nil {
+			http.Error(w, `{"error":"shipping_unavailable"}`, http.StatusServiceUnavailable)
+			return
+		}
+		itemRouting := routing.ResolveItemRouting(p.FulfillmentMethod, methods)
 		if itemRouting == "supplier_direct" {
 			// ISO-PURCHASE: a direct-fulfillment product with no supplier
 			// must fail, never be attributed to a hardcoded supplier:

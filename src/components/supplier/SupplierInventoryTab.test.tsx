@@ -186,10 +186,10 @@ it('renders a ناموجود pill with a red zero and a موجود pill with the
 
 it('renders the status filter chips with counts and the showing X of Y line', () => {
   const html = renderView();
-  assert.match(html, /همه \(۴\)/);
-  assert.match(html, /موجود \(۱\)/);
-  assert.match(html, /کم \(۲\)/);
-  assert.match(html, /ناموجود \(۱\)/);
+  assert.match(html, /همه<\/span><strong>۴<\/strong>/);
+  assert.match(html, /موجود<\/span><strong>۱<\/strong>/);
+  assert.match(html, /کم<\/span><strong>۲<\/strong>/);
+  assert.match(html, /ناموجود<\/span><strong>۱<\/strong>/);
   assert.match(html, /نمایش ۴ از ۴ کالا/);
   assert.match(html, /aria-pressed="true"/);
 });
@@ -345,11 +345,11 @@ it('countByStockStatus of empty input is all zeros — and the view must not ren
   const html = renderView({ loading: true });
   // Skeleton chips keep the exact same button shape (no page jump), with
   // '—' instead of a count.
-  assert.match(html, /همه \(—\)/);
-  assert.match(html, /موجود \(—\)/);
-  assert.match(html, /کم \(—\)/);
-  assert.match(html, /ناموجود \(—\)/);
-  assert.doesNotMatch(html, /همه \(۴\)/);
+  assert.match(html, /همه<\/span><strong>—<\/strong>/);
+  assert.match(html, /موجود<\/span><strong>—<\/strong>/);
+  assert.match(html, /کم<\/span><strong>—<\/strong>/);
+  assert.match(html, /ناموجود<\/span><strong>—<\/strong>/);
+  assert.doesNotMatch(html, /همه<\/span><strong>۴<\/strong>/);
   assert.doesNotMatch(html, /\(۰\)/);
   // No «showing X of Y» line while loading — «در حال دریافت…» instead.
   assert.doesNotMatch(html, /نمایش .* کالا/);

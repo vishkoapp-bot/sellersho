@@ -360,6 +360,8 @@ func quoteDestinationKey(d shippingQuoteDestination) string {
 // resolveQuoteLines turns request lines into catalog-resolved lines.
 // Unknown products are an invalid quote, not a zero-weight guess.
 //
+var errShippingMethodsUnavailable = fmt.Errorf("shipping methods unavailable")
+
 // Gap 13: every line's Fulfillment is the RESOLVED routing from
 // routing.ResolveItemRouting — the same resolver (and the same
 // batched toggle load) order creation uses — so a quote groups its
@@ -381,9 +383,7 @@ func resolveQuoteLines(ctx context.Context, catalogRepo interface {
 		products = append(products, p)
 	}
 	// One batched toggle load for every distinct supplier in the
-	// cart. A missing repo or a load error leaves the map empty,
-	// which the resolver reads as "no methods enabled" (warehouse
-	// fail-safe) — identical to order creation's methodsFor.
+	// cart. A failed lookup must not silently reroute a direct shipment.
 	methodsBySupplier := map[string]map[string]string{}
 	if supplierRepo != nil {
 		seen := map[string]bool{}
@@ -395,9 +395,11 @@ func resolveQuoteLines(ctx context.Context, catalogRepo interface {
 			}
 		}
 		if len(supplierIDs) > 0 {
-			if batch, merr := supplierRepo.ListShippingMethodsBySupplierIDs(ctx, supplierIDs); merr == nil {
-				methodsBySupplier = batch
+			batch, merr := supplierRepo.ListShippingMethodsBySupplierIDs(ctx, supplierIDs)
+			if merr != nil {
+				return nil, errShippingMethodsUnavailable
 			}
+			methodsBySupplier = batch
 		}
 	}
 	lines := make([]shippingQuoteLine, 0, len(items))
@@ -516,6 +518,10 @@ func handleShippingQuote(w http.ResponseWriter, r *http.Request, ctx context.Con
 		return
 	}
 	lines, err := resolveQuoteLines(ctx, catalogRepo, supplierRepo, req.Items)
+	if err == errShippingMethodsUnavailable {
+		http.Error(w, `{"error":"shipping_unavailable"}`, http.StatusServiceUnavailable)
+		return
+	}
 	if err != nil {
 		http.Error(w, `{"error":"invalid shipping quote"}`, http.StatusBadRequest)
 		return

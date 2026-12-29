@@ -405,59 +405,66 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
   return (
     <div className="merchant-stack supply-inventory">
       <SupplierSectionHeading title="موجودی آمادهٔ فروش"
-        help="موجودی قابل فروش، جمع واحدهای آزاد در انبارهاست. برای اصلاح موجودی، دکمهٔ ویرایش همان کالا را بزنید. برای بررسی واحدهای رزروشده، جزئیات وضعیت انبار را ببینید."
+        help="موجودی قابل فروش، جمع واحدهای آزاد در انبارهاست. موجودی ۱ تا ۵ واحد کم محسوب می‌شود. برای اصلاح موجودی، دکمهٔ ویرایش همان کالا را بزنید. برای بررسی واحدهای رزروشده، جزئیات وضعیت انبار را ببینید."
         status={loading ? 'در حال دریافت…' : !error && `نمایش ${fa(items.length)} از ${fa(totalCount)} کالا`} />
       <div role="search" aria-label="جستجو و فیلتر موجودی" className="supply-form">
-        <input id="supplier-inventory-search" className="supply-input" type="search" aria-label="جستجوی موجودی" value={query}
-          onChange={event => onQueryChange(inputDigits(event.target.value))} placeholder="جستجوی نام، کد کالا یا تنوع" />
-        <div className="merchant-tabs" role="group" aria-label="فیلتر وضعیت موجودی">
+        <div className="stock-search">
+          <input id="supplier-inventory-search" className="supply-input" type="search" aria-label="جستجوی موجودی" value={query}
+            onChange={event => onQueryChange(inputDigits(event.target.value))} placeholder="جستجوی نام، کد کالا یا تنوع" />
+          {filtered && <button type="button" onClick={reset}>پاک کردن</button>}
+        </div>
+        <div className="stock-filters" role="group" aria-label="فیلتر وضعیت موجودی">
           {(['all', 'in', 'low', 'out'] as InventoryStatusFilter[]).map(filter => (
             <button key={filter} type="button" aria-pressed={statusFilter === filter} onClick={() => onStatusFilterChange(filter)}>
-              {filter === 'all' ? 'همه' : STOCK_STATUS_LABEL[filter]} ({loading || error ? '—' : fa(statusCounts[filter])})
+              <span>{filter === 'all' ? 'همه' : STOCK_STATUS_LABEL[filter]}</span>
+              <strong>{loading || error ? '—' : fa(statusCounts[filter])}</strong>
             </button>
           ))}
         </div>
       </div>
       <SupplierResourceState loading={loading} error={error} retry={retry} media />
-      <div className="supply-inventory-tools">
-      {!loading && !error && shareData && (
-        <details className="supply-detail">
-          <summary>سهم انبار مرکزی <span>{shareData.centralStockShare !== null ? `${fa(Math.round(shareData.centralStockShare * 100))}٪` : '· بدون موجودی با محل مشخص'}</span></summary>
-          <div className="supply-form">
-            <p>{fa(shareData.centralUnits)} واحد آمادهٔ فروش در انبار مرکزی · {fa(shareData.supplierUnits)} واحد در انبارهای شما</p>
-            {shareData.unassignedUnits > 0 && <p>{fa(shareData.unassignedUnits)} واحد محل ثبت‌شده ندارد و در این درصد محاسبه نشده است.</p>}
-            <p>موجودی انبار مرکزی می‌تواند برای ارسال سریع استفاده شود.</p>
-          </div>
-        </details>
-      )}
-      {!loading && !error && returns.length > 0 && (
-        <details className="supply-detail">
-          <summary>درخواست‌های برگشت <span>({fa(returns.length)})</span></summary>
-          <div className="supply-rows">
-          {returns.map(item => {
-            const product = productsById[item.productId];
-            const title = item.productTitle || product?.title || 'کالا';
-            return (
-              <article key={item.id} className="supply-between">
-                <div>
-                  <strong>{title}</strong>
-                  <p className="merchant-meta">
-                    {item.variantId && <span>{supplierInventoryLabel(item)} · </span>}{fa(item.requestedQuantity)} عدد · {RETURN_STATUS_LABELS[item.status] || item.status}
-                    {formatReturnDate(item.createdAt) && <span> · {formatReturnDate(item.createdAt)}</span>}
-                  </p>
-                </div>
-                <div className="merchant-links">
-                  {product && <a href={`#inventory-${item.productId}`}>مشاهده کالا</a>}
-                  <ContextSupportButton role="supplier" kind="return" referenceType="stock_return" referenceId={item.id} />
-                </div>
-              </article>
-            );
-          })}
-          </div>
-        </details>
-      )}
-        {warehouseTools}
-      </div>
+      <details className="supply-detail stock-reports">
+        <summary>گزارش انبار و درخواست‌های برگشت{returns.length > 0 && ' · ' + fa(returns.length)}</summary>
+        <div className="supply-inventory-tools">
+        {!loading && !error && shareData && (
+          <details className="supply-detail">
+            <summary>سهم انبار مرکزی <span>{shareData.centralStockShare !== null ? `${fa(Math.round(shareData.centralStockShare * 100))}٪` : '· بدون موجودی با محل مشخص'}</span></summary>
+            <div className="supply-form">
+              <p>{fa(shareData.centralUnits)} واحد آمادهٔ فروش در انبار مرکزی · {fa(shareData.supplierUnits)} واحد در انبارهای شما</p>
+              {shareData.unassignedUnits > 0 && <p>{fa(shareData.unassignedUnits)} واحد محل ثبت‌شده ندارد و در این درصد محاسبه نشده است.</p>}
+              <p>موجودی انبار مرکزی می‌تواند برای ارسال سریع استفاده شود.</p>
+            </div>
+          </details>
+        )}
+        {!loading && !error && returns.length > 0 && (
+          <details className="supply-detail">
+            <summary>درخواست‌های برگشت <span>({fa(returns.length)})</span></summary>
+            <div className="supply-rows">
+            {returns.map(item => {
+              const product = productsById[item.productId];
+              const title = item.productTitle || product?.title || 'کالا';
+              return (
+                <article key={item.id} className="supply-between">
+                  <div>
+                    <strong>{title}</strong>
+                    <p className="merchant-meta">
+                      {item.variantId && <span>{supplierInventoryLabel(item)} · </span>}{fa(item.requestedQuantity)} عدد · {RETURN_STATUS_LABELS[item.status] || item.status}
+                      {formatReturnDate(item.createdAt) && <span> · {formatReturnDate(item.createdAt)}</span>}
+                    </p>
+                  </div>
+                  <div className="merchant-links">
+                    {product && <a href={`#inventory-${item.productId}`}>مشاهده کالا</a>}
+                    <ContextSupportButton role="supplier" kind="return" referenceType="stock_return" referenceId={item.id} />
+                  </div>
+                </article>
+              );
+            })}
+            </div>
+          </details>
+        )}
+          {warehouseTools}
+        </div>
+      </details>
       {items.length === 0 && !loading && !error && (
         <SupplierEmptyState title={query.trim() ? 'کالایی با این اسم پیدا نشد' : statusFilter !== 'all' ? 'کالایی با این وضعیت نیست' : 'هنوز کالای تأییدشده‌ای نداری'}
           description={filtered ? 'فیلترها را پاک کنید تا همهٔ کالاها را ببینید.' : 'پس از تأیید کالا، موجودی آن اینجا نمایش داده می‌شود.'}
@@ -472,10 +479,10 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
           result[location.status] = (result[location.status] || 0) + location.quantity;
           return result;
         }, {});
-        const sellable = sums.sellable || 0;
+        const sellable = sellableOf(itemLocations, item.id);
         const status = stockStatus(sellable);
         const unreconciled = itemLocations.filter(location => !location.reconciled).reduce((sum, location) => sum + location.quantity, 0);
-        const variants = item.schemaVersion === 2 ? variantSellableRows(locations, item.id) : [];
+        const variants = item.schemaVersion === 2 ? variantSellableRows(itemLocations, item.id) : [];
         return (
           <article key={item.id} id={`inventory-${item.id}`} aria-labelledby={`inventory-title-${item.id}`} className="supply-stock">
             <div className="supply-stock-header">
@@ -484,16 +491,18 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
               </div>
               <div>
                 <h3 id={`inventory-title-${item.id}`}>{item.title}</h3>
-                <p className="merchant-meta">کد کالا: {item.id}{item.categorySlug ? ` · ${item.categorySlug}` : ''}</p>
-                {item.originalPrice > 0 && <p className="merchant-meta">قیمت: {fa(item.originalPrice)} تومان</p>}
+                <p className="merchant-meta">{variants.length > 0 && fa(variants.length) + ' تنوع · '}آمادهٔ فروش</p>
               </div>
               <div className="supply-stock-count">
                 <strong>{fa(sellable)}</strong>
-                <span>آماده فروش</span>
                 <span className={`supply-tag ${STOCK_STATUS_PILL[status]}`}>{STOCK_STATUS_LABEL[status]}</span>
               </div>
             </div>
-            <div className="merchant-line">
+            <div className="stock-strip">
+              <span>رزرو سفارش <b>{fa(sums.sales_reserved || 0)}</b></span>
+              <span>در راه انبار <b>{fa(sums.in_transit || 0)}</b></span>
+            </div>
+            <div className="merchant-line stock-actions">
               <PanelAction secondary disabled={saving} title={saving ? 'در حال ثبت موجودی…' : undefined}
                 onClick={() => onProduct ? onProduct(item.id) : onOpenEdit(item)}>{onProduct ? 'ویرایش در صفحهٔ کالا' : 'عوض‌کردن موجودی'}</PanelAction>
               <button type="button" onClick={() => onOpenReturn(item)}>برگرداندن کالا</button>
@@ -521,8 +530,10 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
 
             <details className="supply-detail">
               <summary>جزئیات وضعیت انبار</summary>
-              <div className="supply-values">
-                <span className="font-bold text-emerald-700">آماده فروش: <b>{fa(sums.sellable || 0)}</b></span>
+                <p className="merchant-meta">کد کالا: {item.id}{item.categorySlug ? ` · ${item.categorySlug}` : ''}</p>
+                {item.originalPrice > 0 && <p className="merchant-meta">قیمت: {fa(item.originalPrice)} تومان</p>}
+              <div className="stock-breakdown">
+                <span className="font-bold text-emerald-700">آماده فروش: <b>{fa(sellable)}</b></span>
                 <span>کنار گذاشته برای سفارش: <b>{fa(sums.sales_reserved || 0)}</b></span>
                 <span>درخواست برگشت: <b>{fa(sums.return_requested || 0)}</b></span>
                 <span>در حال بررسی کیفیت: <b>{fa(sums.quarantine || 0)}</b></span>

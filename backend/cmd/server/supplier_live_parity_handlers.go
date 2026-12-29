@@ -439,7 +439,27 @@ func (h *SupplierHandlers) HandleGetSupplierShippingMethods(w http.ResponseWrite
 		writeInternalError(w, err)
 		return
 	}
-	json.NewEncoder(w).Encode(methods)
+	available := []repository.SupplierShippingMethod{}
+	for _, name := range []string{"direct", "warehouse"} {
+		entry := repository.SupplierShippingMethod{SupplierID: supplierID, Method: name, Status: "disabled"}
+		for _, row := range methods {
+			if row.Method == name {
+				entry = row
+				break
+			}
+		}
+		entry.DecidedBy = nil
+		available = append(available, entry)
+	}
+	json.NewEncoder(w).Encode(available)
+}
+
+func shippingMethodFailure(w http.ResponseWriter, err error) {
+	if errors.Is(err, repository.ErrShippingMethodConflict) {
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"error": "وضعیت روش ارسال تغییر کرده است. فهرست را به‌روز کنید."})
+		return
+	}
+	writeInternalError(w, err)
 }
 
 // POST /api/v1/supplier/shipping-methods/request (D11).
@@ -462,8 +482,13 @@ func (h *SupplierHandlers) HandleRequestSupplierShippingMethod(w http.ResponseWr
 		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
 		return
 	}
+	req.Method = strings.TrimSpace(req.Method)
+	if req.Method != "direct" && req.Method != "warehouse" {
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "روش یا وضعیت ارسال معتبر نیست."})
+		return
+	}
 	if err := h.supplierRepo.RequestSupplierShippingMethod(r.Context(), supplierID, strings.TrimSpace(req.Method)); err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusConflict)
+		shippingMethodFailure(w, err)
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -1943,6 +1968,7 @@ func (h *SupplierHandlers) handleAdminSuppliersDetail(w http.ResponseWriter, r *
 	// stored record, so the handler overrides their stored value).
 	// A failed load leaves the stored value in place.
 	derivedBySupplier := map[string]bool{}
+	pendingMethods := map[string][]string{}
 	{
 		ids := make([]string, 0, len(list))
 		for _, sup := range list {
@@ -1951,6 +1977,11 @@ func (h *SupplierHandlers) handleAdminSuppliersDetail(w http.ResponseWriter, r *
 		if batch, merr := h.supplierRepo.ListShippingMethodsBySupplierIDs(r.Context(), ids); merr == nil {
 			for id, methods := range batch {
 				derivedBySupplier[id] = methods["direct"] == "enabled"
+				for _, method := range []string{"direct", "warehouse"} {
+					if methods[method] == "requested" {
+						pendingMethods[id] = append(pendingMethods[id], method)
+					}
+				}
 			}
 			for _, sup := range list {
 				if _, ok := batch[sup.ID]; !ok {
@@ -1969,6 +2000,9 @@ func (h *SupplierHandlers) handleAdminSuppliersDetail(w http.ResponseWriter, r *
 		}
 		if derived, ok := derivedBySupplier[s.ID]; ok {
 			row["supportsDirectShipping"] = derived
+			if len(pendingMethods[s.ID]) > 0 {
+				row["pendingShippingMethods"] = pendingMethods[s.ID]
+			}
 		}
 		rows = append(rows, row)
 	}
@@ -2340,8 +2374,13 @@ func (h *SupplierHandlers) HandleAdminSuppliersShippingMethods(w http.ResponseWr
 			http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
 			return
 		}
+		req.Method = strings.TrimSpace(req.Method)
+		if req.Method != "direct" && req.Method != "warehouse" || (strings.TrimSpace(req.Status) != "enabled" && strings.TrimSpace(req.Status) != "disabled") || strings.TrimSpace(req.SupplierID) == "" {
+			t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "روش یا وضعیت ارسال معتبر نیست."})
+			return
+		}
 		if err := h.supplierRepo.DecideSupplierShippingMethod(r.Context(), strings.TrimSpace(req.SupplierID), strings.TrimSpace(req.Method), strings.TrimSpace(req.Status), supplierLiveParityClaimsUserID(r)); err != nil {
-			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusConflict)
+			shippingMethodFailure(w, err)
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]interface{}{

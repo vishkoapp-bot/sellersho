@@ -208,7 +208,7 @@ func gap13Setup(t *testing.T) *gap13Repos {
 			total_products integer DEFAULT 0,
 			warehouse_city_confirmed boolean NOT NULL DEFAULT false,
 			warehouse_city_source character varying(20))`,
-		`CREATE TABLE supplier_shipping_methods (owner_user_id TEXT NOT NULL, method TEXT NOT NULL, status TEXT  DEFAULT 'disabled'::text NOT NULL, requested_at TIMESTAMPTZ, decided_at TIMESTAMPTZ, decided_by TEXT,
+		`CREATE TABLE supplier_shipping_methods (owner_user_id TEXT NOT NULL, method TEXT NOT NULL, PRIMARY KEY(owner_user_id, method), status TEXT  DEFAULT 'disabled'::text NOT NULL, requested_at TIMESTAMPTZ, decided_at TIMESTAMPTZ, decided_by TEXT,
 			-- TEST-02 round 4: full demanded set (shared-DB pollution repair)
 			created_at timestamp with time zone NOT NULL DEFAULT now())`,
 		`CREATE TABLE warehouses (id TEXT PRIMARY KEY, name TEXT UNIQUE, province_name TEXT, city_name TEXT, priority INT NOT NULL DEFAULT 100, is_active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -525,5 +525,70 @@ func TestGap13QuoteOrderParity(t *testing.T) {
 	}
 	if seen["supplier"] == seen["warehouse"] {
 		t.Fatalf("origin leg indexes collide: %v", seen)
+	}
+}
+
+func TestGap13ShippingMethodLifecycle(t *testing.T) {
+	rp := gap13Setup(t)
+	h := &SupplierHandlers{supplierRepo: rp.supplierRepo}
+	call := func(handler http.HandlerFunc, body string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := proposeRequest(t, "sup-direct-only", body)
+		if body == "" {
+			req.Method = "GET"
+		}
+		rec := httptest.NewRecorder()
+		handler(rec, req)
+		if rec.Code != want {
+			t.Fatalf("status %d, expected %d: %s", rec.Code, want, rec.Body.String())
+		}
+		return rec
+	}
+	rec := httptest.NewRecorder()
+	h.HandleGetSupplierShippingMethods(rec, proposeRequest(t, "sup-none", ""))
+	var methods []repository.SupplierShippingMethod
+	if err := json.Unmarshal(rec.Body.Bytes(), &methods); err != nil || len(methods) != 2 || methods[0].Status != "disabled" || methods[1].Status != "disabled" {
+		t.Fatalf("new supplier: %s", rec.Body.String())
+	}
+	request := h.HandleRequestSupplierShippingMethod
+	decide := h.HandleAdminSuppliersShippingMethods
+	const ask = `{"method":"warehouse"}`
+	const deny = `{"supplierId":"sup-direct-only","method":"warehouse","status":"disabled"}`
+	const approve = `{"supplierId":"sup-direct-only","method":"warehouse","status":"enabled"}`
+	call(request, `{"method":"unknown"}`, 400)
+	call(request, ask, 200)
+	call(request, ask, 409)
+	call(decide, deny, 200)
+	call(request, ask, 200)
+	pending := call(h.HandleGetSupplierShippingMethods, "", 200)
+	if err := json.Unmarshal(pending.Body.Bytes(), &methods); err != nil || len(methods) != 2 || methods[1].Status != "requested" || methods[1].DecidedAt != nil {
+		t.Fatalf("pending: %s", pending.Body.String())
+	}
+	const line = `{"productId":"p-wh-directonly","quantity":1}`
+	old := gap13QuoteID(t, rp, line)
+	seedShippingInventoryFixtureLot(t, rp.db, "p-wh-directonly", "sup-direct-only", "wh-central", "", 10)
+	call(decide, approve, 200)
+	call(request, ask, 409)
+	if result := gap13CreateOrder(t, rp, gap13OrderBody(line, old)); result.Code != http.StatusBadRequest || !strings.Contains(result.Body.String(), "shipping_quote_changed") {
+		t.Fatalf("stale routing: %d %s", result.Code, result.Body.String())
+	}
+	fresh := gap13QuoteID(t, rp, line)
+	id := gap13OrderID(t, gap13CreateOrder(t, rp, gap13OrderBody(line, fresh)))
+	call(decide, deny, 200)
+	gap13AssertOrderRouting(t, rp, id, "warehouse", "warehouse", "")
+}
+
+func TestGap13MethodsReadFailure(t *testing.T) {
+	rp := gap13Setup(t)
+	const line = `{"productId":"p-wh-directonly","quantity":1}`
+	quote := gap13QuoteID(t, rp, line)
+	if _, err := rp.db.Exec("ALTER TABLE supplier_shipping_methods RENAME COLUMN method TO unavailable"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveQuoteLines(context.Background(), rp.catalogRepo, rp.supplierRepo, []shippingQuoteItemReq{{ProductID: "p-wh-directonly", Quantity: 1}}); err != errShippingMethodsUnavailable {
+		t.Fatalf("unexpected quote result %v", err)
+	}
+	if rec := gap13CreateOrder(t, rp, gap13OrderBody(line, quote)); rec.Code != 503 {
+		t.Fatalf("order %d %s", rec.Code, rec.Body.String())
 	}
 }

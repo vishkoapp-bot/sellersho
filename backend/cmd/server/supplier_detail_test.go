@@ -473,3 +473,33 @@ func TestAdminSupplierDetailDispatchDoesNotSwallowActions(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminSupplierDetailPendingShippingMethod(t *testing.T) {
+	db, h := detailTestSetup(t)
+	if _, err := db.Exec(`INSERT INTO supplier_shipping_methods(owner_user_id, method, status) VALUES ('user-owner-1','warehouse','requested')`); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/suppliers/records", nil).WithContext(detailTestCtx())
+	rec := httptest.NewRecorder()
+	h.HandleAdminSuppliersRecords(rec, req)
+	var result struct {
+		Suppliers []struct {
+			ID      string   `json:"id"`
+			Pending []string `json:"pendingShippingMethods"`
+		} `json:"suppliers"`
+	}
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil {
+		t.Fatalf("list status %d", rec.Code)
+	}
+	found := false
+	for _, row := range result.Suppliers {
+		if row.ID == "sup-a" {
+			found = len(row.Pending) == 1 && row.Pending[0] == "warehouse"
+		} else if len(row.Pending) != 0 {
+			t.Fatal("request attributed to another supplier")
+		}
+	}
+	if !found {
+		t.Fatal("pending method missing from supplier list")
+	}
+}

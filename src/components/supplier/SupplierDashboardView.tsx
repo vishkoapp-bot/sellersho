@@ -31,19 +31,20 @@ interface Props {
 }
 
 type SectionDestination = 'ready' | 'overdue' | 'open' | 'awaiting-response' | 'propose' | 'proposals'
-  | 'pending-review' | 'needs-correction' | 'approved' | 'offer-ready' | 'carton-source' | ShipmentStage;
+  | 'pending-review' | 'needs-correction' | 'approved' | 'offer-ready' | 'carton-source' | 'edit' | ShipmentStage;
 
 function readSupplierLocation() {
   const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
-  const section = params.get('section') || 'overview';
   const view = params.get('view');
+  const requested = params.get('section');
+  const section = requested === 'inbound' && view === 'products' ? 'products' : requested || 'overview';
   const destination = (section === 'orders' && (view === 'ready' || view === 'overdue'))
-    || (section === 'products' && (view === 'propose' || view === 'proposals' || view === 'pending-review'
+    || (section === 'products' && (view === 'edit' || view === 'propose' || view === 'proposals' || view === 'pending-review'
       || view === 'needs-correction' || view === 'approved' || view === 'offer-ready'))
-    || (section === 'inbound' && (view === 'products' || view === 'prepare' || view === 'track' || view === 'open'))
+    || (section === 'inbound' && (view === 'prepare' || view === 'track' || view === 'open'))
     || (section === 'my-warehouses' && view === 'carton-source')
     || (section === 'discrepancies' && view === 'awaiting-response') ? view : undefined;
-  const productId = section === 'products' && !destination ? params.get('product')?.trim() || undefined : undefined;
+  const productId = section === 'products' && (!destination || destination === 'edit') ? params.get('product')?.trim() || undefined : undefined;
   return { section, destination, productId };
 }
 
@@ -187,8 +188,7 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
   useEffect(() => {
     if (visibleTab !== 'inbound' && !warehouseFromCarton) setRetainCarton(false);
   }, [visibleTab, warehouseFromCarton]);
-  const shipmentStage = tabDestination === 'products' || tabDestination === 'prepare' || tabDestination === 'track'
-    ? tabDestination : canManageProducts ? 'products' : 'prepare';
+  const shipmentStage = tabDestination === 'track' ? 'track' : 'prepare';
   const consumeWorkflowProduct = useCallback(() => setWorkflowProductId(''), []);
   const handleShipmentStage = useCallback((stage: ShipmentStage) => navigateTab('inbound', stage, false), [navigateTab]);
   const logout = () => {
@@ -270,7 +270,8 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
             {visibleTab === 'overview' && <SupplierOverviewTab onNavigateTab={navigateTab} sectionHref={supplierSectionHref} />}
             {visibleTab === 'orders' && <SupplierOrdersTab key={tabDestination ?? 'all'} initialFilter={tabDestination === 'ready' || tabDestination === 'overdue' ? tabDestination : 'all'} />}
             {visibleTab === 'products' && <SupplierProductsTab
-              key={location.productId ? `product:${location.productId}` : tabDestination ?? 'catalog'}
+              returnToInventory={tabDestination === 'edit' && canManageShipments ? () => navigateTab('inventory') : undefined}
+              key={location.productId ? `product:${location.productId}:${tabDestination ?? ''}` : tabDestination ?? 'catalog'}
               openProposal={tabDestination === 'propose'}
               showProposals={tabDestination === 'proposals' || !!proposalFilter}
               initialProposalFilter={proposalFilter}
@@ -283,7 +284,7 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
               focusProductId={location.productId}
               onOpenProduct={openApprovedProduct}
             />}
-            {visibleTab === 'inventory' && <SupplierInventoryTab onPropose={canManageProducts ? () => navigateTab('products', 'propose') : undefined} />}
+            {visibleTab === 'inventory' && <SupplierInventoryTab onProduct={canManageProducts ? id => navigateTab('products', 'edit', false, id) : undefined} onPropose={canManageProducts ? () => navigateTab('products', 'propose') : undefined} />}
             {(visibleTab === 'inbound' || (warehouseFromCarton && retainCarton)) && <div hidden={visibleTab !== 'inbound'}><SupplierInboundFlowTab
               key={supplierSession?.supplierId}
               initialProductId={workflowProductId}
@@ -293,14 +294,10 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
               onStageChange={handleShipmentStage}
               onProductConsumed={consumeWorkflowProduct}
               onOpenWarehouses={() => {
-                if (shipmentStage === 'products') {
-                  navigateTab('my-warehouses');
-                  return;
-                }
                 setRetainCarton(true);
                 navigateTab('my-warehouses', 'carton-source');
               }}
-              canManageProducts={canManageProducts}
+              onProducts={canManageProducts ? () => navigateTab('products') : undefined}
               canManageShipments={canManageShipments}
             /></div>}
             {visibleTab === 'discrepancies' && <SupplierDiscrepanciesTab key={tabDestination ?? 'all'} initialAwaitingOnly={tabDestination === 'awaiting-response'} />}

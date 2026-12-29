@@ -315,10 +315,12 @@ func TestSupplierAmendments(t *testing.T) {
 		t.Fatal(err)
 	}
 	modelEdit := `{"edits":[{"operation":"stock","changes":{"variantId":"` + sku + `","new_stock":4,"reason":"counted","expectedStock":0}},{"operation":"variants/` + sku + `/pricing","changes":{"supplierBaseCost":880}},{"operation":"variants/` + sku + `/model","changes":{"name":"Blue revised","active":true}}]}`
+	modelEdit = strings.Replace(modelEdit, `{"edits":[`, `{"edits":[{"operation":"variants/`+sku+`/physical","changes":{"weightGrams":320}},{"operation":"variants/`+sku+`/cart-limits","changes":{"min_cart_qty":2,"max_cart_qty":6}},{"operation":"availability","changes":{"isActive":false}},`, 1)
 	id = queue("revision", modelEdit)
+	check("is_active AND EXISTS(SELECT FROM product_variants WHERE product_id=$1 AND weight_grams IS DISTINCT FROM 320)", true)
 	check("stock=0 AND EXISTS(SELECT FROM product_variants WHERE product_id=$1 AND variant_name='Blue' AND supplier_base_cost IS NULL)", true)
 	review(id, "super_admin", "approved", 200)
-	check("stock=4 AND EXISTS(SELECT FROM product_variants WHERE product_id=$1 AND stock=4 AND variant_name='Blue revised' AND supplier_base_cost=880)", true)
+	check("NOT is_active AND stock=4 AND EXISTS(SELECT FROM product_variants WHERE product_id=$1 AND weight_grams=320 AND max_cart_qty=6 AND stock=4 AND variant_name='Blue revised' AND supplier_base_cost=880)", true)
 	review(id, "super_admin", "approved", 409)
 	notice(f.user, id, "proposal_id")
 	category := "revision-" + sku[:8]

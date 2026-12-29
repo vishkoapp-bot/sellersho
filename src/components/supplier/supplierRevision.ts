@@ -5,6 +5,7 @@ export interface EditTarget {
   product: SupplierProductDto;
   correction?: SupplierProposalDto;
   canManageStock: boolean;
+  startAtStock?: boolean;
   admin?: {
     details: SupplierDetails;
     models: SupplierProductVariantDto[];
@@ -56,6 +57,8 @@ export async function loadPublishedProduct(target: EditTarget) {
           row.stock = changes.new_stock;
           reason = String(changes.reason ?? '');
         }
+      } else if (operation === 'availability' && original === product.isActive) {
+        proposed.isActive = !!changes.isActive;
       } else if (operation === 'pricing' && original === product.supplierBaseCost) {
         proposed.supplierBaseCost = Number(changes.new_supplier_base_cost);
       } else if (operation === 'origin' && (original ?? '') === (product.originSupplierWarehouseId ?? '')) {
@@ -79,6 +82,31 @@ export async function loadPublishedProduct(target: EditTarget) {
         if (field === 'model') {
           if (original.name === row.variant_name) row.variant_name = String(changes.name);
           if (original.active === row.is_active && !row.is_default) row.is_active = !!changes.active;
+          if (original.shippingClass === (row.shipping_class ?? null)) row.shipping_class = String(changes.shippingClass ?? '');
+          if (original.taxClass === (row.tax_class ?? null)) row.tax_class = String(changes.taxClass ?? '');
+          if (changes.isDefault && !original.isDefault && !row.is_default && row.is_active !== false) {
+            for (const item of proposedModels) item.is_default = item === row;
+          }
+        }
+        if (field === 'physical') {
+          for (const [input, stored, key] of [
+            ['weightGrams', 'weight_grams', 'weight'], ['lengthMm', 'length_mm', 'length'],
+            ['widthMm', 'width_mm', 'width'], ['heightMm', 'height_mm', 'height'],
+          ] as const) {
+            if (Object.hasOwn(changes, input) && original[key] === (row[stored] ?? null)) {
+              row[stored] = changes[input] as number | null;
+            }
+          }
+        }
+        if (field === 'cart-limits' && original.min === (row.min_cart_qty ?? null) && original.max === (row.max_cart_qty ?? null)) {
+          row.min_cart_qty = changes.min_cart_qty as number;
+          row.max_cart_qty = changes.max_cart_qty as number | null;
+        }
+        if (field === 'sale' && original.sale === (row.sale_price ?? null)
+            && original.from === (row.sale_from ?? null) && original.to === (row.sale_to ?? null)) {
+          row.sale_price = changes.salePrice as number | null;
+          row.sale_from = (changes.saleFrom ?? null) as string | null;
+          row.sale_to = (changes.saleTo ?? null) as string | null;
         }
       }
     });
@@ -122,7 +150,7 @@ export function priceStockDraft({ removed, added, proposed: product, proposedMod
   return {
     price: String(product.supplierBaseCost ?? ''), stock: String(product.stock ?? ''), reason,
     models: [...models, ...added].map(model => ({
-      options: modelOptions(model), removed: removed.has(model.id), images: model.images ?? [], selection: model.selection ?? {},
+      isDefault: !!model.is_default, options: modelOptions(model), removed: removed.has(model.id), images: model.images ?? [], selection: model.selection ?? {},
       id: model.id, name: model.variant_name, price: String(model.supplier_base_cost ?? ''),
       stock: String(model.stock ?? ''), active: model.is_active !== false,
     })),
@@ -177,29 +205,31 @@ export function revisionLines(source: PublishedProduct, details: SupplierDetails
     }
     const prior = modelOptions(original);
     const options = model.options;
-    if (source.target.admin) {
-      const dimensions: Record<string, number | null> = {};
-      for (const key of ['weightGrams', 'lengthMm', 'widthMm', 'heightMm'] as const) {
-        if (prior[key] !== options[key]) dimensions[key] = options[key] ? Number(options[key]) : null;
-      }
-      if (Object.keys(dimensions).length) edits.push({ operation: prefix + 'physical', changes: dimensions });
-      if (prior.min !== options.min || prior.max !== options.max) {
-        edits.push({ operation: prefix + 'cart-limits', changes: {
-          min_cart_qty: Number(options.min), max_cart_qty: options.max ? Number(options.max) : null,
-        } });
-      }
-      if (prior.salePrice !== options.salePrice || prior.saleFrom !== options.saleFrom || prior.saleTo !== options.saleTo) {
-        edits.push({ operation: prefix + 'sale', changes: options.salePrice ? {
-          salePrice: Number(options.salePrice), saleFrom: options.saleFrom || null, saleTo: options.saleTo || null,
-        } : { salePrice: null } });
-      }
+    const dimensions: Record<string, number | null> = {};
+    for (const key of ['weightGrams', 'lengthMm', 'widthMm', 'heightMm'] as const) {
+      if (prior[key] !== options[key]) dimensions[key] = options[key] ? Number(options[key]) : null;
     }
-    if (model.name !== original.variant_name || model.active !== (original.is_active !== false)
-        || options.taxClass !== prior.taxClass || options.shippingClass !== prior.shippingClass) {
-      edits.push({ operation: prefix + 'model', changes: {
-        name: model.name.trim(), active: model.active, isDefault: !!original.is_default,
-        shippingClass: options.shippingClass, taxClass: options.taxClass,
+    if (Object.keys(dimensions).length) edits.push({ operation: prefix + 'physical', changes: dimensions });
+    if (prior.min !== options.min || prior.max !== options.max) {
+      edits.push({ operation: prefix + 'cart-limits', changes: {
+        min_cart_qty: Number(options.min), max_cart_qty: options.max ? Number(options.max) : null,
       } });
+    }
+    if (prior.salePrice !== options.salePrice || prior.saleFrom !== options.saleFrom || prior.saleTo !== options.saleTo) {
+      edits.push({ operation: prefix + 'sale', changes: options.salePrice ? {
+        salePrice: Number(options.salePrice), saleFrom: options.saleFrom || null, saleTo: options.saleTo || null,
+      } : { salePrice: null } });
+    }
+    const promote = model.isDefault && !original.is_default;
+    if (promote || model.name !== original.variant_name || model.active !== (original.is_active !== false)
+        || options.taxClass !== prior.taxClass || options.shippingClass !== prior.shippingClass) {
+      // The server demotes the prior default when its replacement is applied.
+      const line = { operation: prefix + 'model', changes: {
+        name: model.name.trim(), active: model.active, isDefault: model.isDefault,
+        shippingClass: options.shippingClass, taxClass: options.taxClass,
+      } };
+      if (promote) edits.unshift(line);
+      else edits.push(line);
     }
   });
   return edits;
@@ -217,12 +247,10 @@ export function priceStockIssue(source: PublishedProduct, prices: PriceStockDraf
     if (live.some(other => other !== row && (other.name.trim() === row.name.trim() ||
       (sku && axes.length && axes.every(axis => other.selection[axis.id] === row.selection[axis.id]))))) return 'نام یا ترکیب مدل تکراری است.';
   }
-  if (source.target.admin) {
-    for (const { options: o } of live) {
-      if (!valid(o.min) || Number(o.min) < 1 || (o.max && (!valid(o.max) || Number(o.max) < Number(o.min)))) return 'حداقل و حداکثر خرید مدل را بررسی کنید.';
-      if ([o.weightGrams, o.lengthMm, o.widthMm, o.heightMm, o.salePrice].some(n => n && (!valid(n) || Number(n) < 1))) return 'مقدارهای مدل باید عدد مثبت باشند.';
-      if (o.salePrice && o.saleFrom && o.saleTo && Date.parse(o.saleTo) <= Date.parse(o.saleFrom)) return 'پایان تخفیف باید پس از شروع آن باشد.';
-    }
+  for (const { options: o } of live) {
+    if (!valid(o.min) || Number(o.min) < 1 || (o.max && (!valid(o.max) || Number(o.max) < Number(o.min)))) return 'حداقل و حداکثر خرید مدل را بررسی کنید.';
+    if ([o.weightGrams, o.lengthMm, o.widthMm, o.heightMm, o.salePrice].some(n => n && (!valid(n) || Number(n) < 1))) return 'مقدارهای مدل باید عدد مثبت باشند.';
+    if (o.salePrice && o.saleFrom && o.saleTo && Date.parse(o.saleTo) <= Date.parse(o.saleFrom)) return 'پایان تخفیف باید پس از شروع آن باشد.';
   }
   if (live.some(row => !row.name.trim())) return 'نام هر مدل را وارد کنید.';
   if (live.some(row => row.price && (!valid(row.price) || !Number(row.price)))) return 'قیمت مدل را اصلاح کنید یا برای استفاده از قیمت کالا خالی بگذارید.';

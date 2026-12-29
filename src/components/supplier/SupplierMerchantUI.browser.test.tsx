@@ -9,6 +9,7 @@ test('a new supplier sees one next step and all three balance figures on a phone
   visit(start, 390, async page => {
     const home = '.supply-dock a:first-child';
     await page.waitForSelector(home, { visible: true });
+    await mockEditor(page);
     await page.evaluate(() => {
       const previous = window.fetch.bind(window);
       window.fetch = async (input, options) => {
@@ -37,10 +38,49 @@ test('a new supplier sees one next step and all three balance figures on a phone
     assert.equal(new URL(page.url()).searchParams.get('view'), 'propose');
   }));
 
-test('stock correction stays reachable, the help dialog stays local, and a cleared quantity stays empty', () =>
+
+async function mockEditor(page: import('puppeteer').Page) {
+  page.setDefaultTimeout(6500);
+  await page.evaluate(() => {
+    const previous = window.fetch.bind(window);
+    window.fetch = async (input, options) => {
+      const path = new URL(String(input), location.href).pathname;
+      if (['/warranties','/origin-warehouses','/proposals','/price-increases','/warehouses'].some(end => path.endsWith(end))) return Response.json([]);
+      if (path.endsWith('/details')) return Response.json({
+        title: 'کالای نمونه', brand: '', barcode: '', warranty: '', description: '', categorySlug: '', nicheIds: [], specs: {},
+        isOriginal: true, weightGrams: 400, lengthMm: 100, widthMm: 100, heightMm: 100, packagingLengthMm: 0,
+        packagingWidthMm: 0, packagingHeightMm: 0, preparationDays: 1, fulfillmentMethod: 'warehouse',
+      });
+      if (path.endsWith('/images')) return Response.json([{ imageUrl: '/static/uploads/products/cover.webp' }]);
+      if (path.endsWith('/variants')) return Response.json([]);
+      if (path.endsWith('/revision')) {
+        document.body.dataset.writes = String(Number(document.body.dataset.writes ?? 0) + 1);
+        document.body.dataset.receipt = String(options?.body);
+        return Response.json({ status: 'pending', amendmentId: 'pending1' }, { status: 202 });
+      }
+      return previous(input, options);
+    };
+  });
+}
+
+async function openStep(page: import('puppeteer').Page, n: number) {
+  const edit = 'article button::-p-text(ویرایش کالا)';
+  await page.waitForSelector(edit, { visible: true });
+  await page.click(edit);
+  const step = '.supply-progress li:nth-child(' + n + ') button';
+  await page.waitForSelector(step);
+  await page.click(step);
+}
+
+async function send(page: import('puppeteer').Page) {
+  await page.click('.supply-progress li:last-child button');
+  await page.click('.proposal-actions .merchant-primary');
+}
+test('stock correction opens the product editor, and a cleared quantity stays empty', () =>
   visit(start, 390, async page => {
-    const inventory = '.merchant-nearby a[href*="section=inventory"]';
+    const inventory = '.supply-dock a[href*="section=inventory"]';
     await page.waitForSelector(inventory, { visible: true });
+    await mockEditor(page);
     await page.evaluate(() => {
       const previous = window.fetch.bind(window);
       window.fetch = async (input, options) => {
@@ -74,31 +114,24 @@ test('stock correction stays reachable, the help dialog stays local, and a clear
       return box.height >= 44 && box.bottom <= bar.top && el.contains(center);
     }));
     await page.tap(edit);
-    const help = 'dialog[open] button[aria-haspopup="dialog"]';
-    await page.waitForSelector(help, { visible: true });
-    await page.tap(help);
-    await page.waitForSelector('dialog[open] [role="dialog"]', { visible: true });
-    await page.keyboard.press('Escape');
-    await page.waitForSelector('dialog[open] [role="dialog"]', { hidden: true });
-    await page.waitForSelector('dialog[open] option[value="v1"]');
-    await page.select('dialog[open] select', 'v1');
-    const field = 'dialog[open] input[inputmode="numeric"]';
-    await page.waitForFunction(selector => document.querySelector<HTMLInputElement>(selector)?.value === '۱۲', {}, field);
-    await fillInput(page, field, '');
-    await page.focus('dialog[open] input[aria-label="علت اصلاح موجودی"]');
-    assert.equal(await page.$eval(field, el => (el as HTMLInputElement).value), '');
-    assert.ok(await page.$('dialog[open] button[type="submit"]:disabled[aria-describedby]'));
-    await page.type(field, '۱٢3۴');
-    assert.equal(await page.$eval(field, el => (el as HTMLInputElement).value), '۱٬۲۳۴');
-    await page.keyboard.press('Escape');
-    await page.waitForSelector('dialog[open]', { hidden: true });
-    assert.ok(await page.$eval(edit, el => el === document.activeElement));
-  }));
 
+    await page.waitForFunction(() => [...document.querySelectorAll<HTMLInputElement>('.proposal-editor input')].some(el => el.value === '۱۲'));
+    const stock = await page.evaluateHandle(() => [...document.querySelectorAll<HTMLInputElement>('.proposal-editor input')].find(el => el.value === '۱۲')!);
+    await stock.evaluate(el => { el.focus(); el.select(); });
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Tab');
+    assert.equal(await stock.evaluate(el => el.value), '');
+    await stock.focus();
+    await page.keyboard.sendCharacter('۱٢3۴');
+    assert.equal(await stock.evaluate(el => el.value), '۱٬۲۳۴');
+    assert.equal(await page.$('dialog[open]'), null);
+    assert.match(page.url(), /view=edit/);
+  }));
 test('a supplier can select the exact SKU even when the product schema contains null attributes', () =>
   visit(start, 390, async page => {
-    const inventory = '.merchant-nearby a[href*="section=inventory"]';
+    const inventory = '.supply-dock a[href*="section=inventory"]';
     await page.waitForSelector(inventory, { visible: true });
+    await mockEditor(page);
     await page.evaluate(() => {
       const previous = window.fetch.bind(window);
       window.fetch = async (input, options) => {
@@ -118,69 +151,56 @@ test('a supplier can select the exact SKU even when the product schema contains 
       };
     });
     await page.tap(inventory);
-    const edit = '#inventory-tracked button.merchant-secondary';
-    await page.waitForSelector(edit, { visible: true });
-    await page.tap(edit);
-    const select = 'dialog[open] select[aria-label="تنوع برای اصلاح موجودی"]';
-    await page.waitForSelector(select + ' option[value="b"]', { timeout: 6000 });
-    assert.deepEqual(await page.$$eval(select + ' option:checked ~ option', rows => rows.map(row => row.textContent)),
-      ['مدل الف · SKU-A', 'مدل ب · SKU-B']);
-    const field = 'dialog[open] input[inputmode="numeric"]';
-    for (const [id, quantity] of [['b', '۳'], ['a', '۵']]) {
-      await page.select(select, id);
-      await page.waitForFunction((query, value) => document.querySelector<HTMLInputElement>(query)?.value === value, {}, field, quantity);
-    }
+    await page.waitForSelector('#inventory-tracked button.merchant-secondary');
+    await page.tap('#inventory-tracked button.merchant-secondary');
+    await page.waitForSelector('.proposal-editor fieldset fieldset');
+    assert.deepEqual(await page.$$eval('.proposal-editor fieldset fieldset', rows =>
+      rows.map(row => [row.querySelector('bdi')?.textContent, [...row.querySelectorAll('input')].find(el => el.closest('label')?.textContent?.includes('موجودی مدل'))?.value])),
+      [['SKU-A', '۵'], ['SKU-B', '۳']]);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   }));
 
 test('wholesale editing groups the price, blocks misplaced separators and sends the exact integer once', () =>
   visit('/supplier?supplier&current-supplier-contract&section=inventory', 390, async page => {
-    const products = '.merchant-nearby a[href*="section=products"]';
+    const products = '.supply-dock a[href*="section=products"]';
     await page.waitForSelector(products, { visible: true });
+    await mockEditor(page);
     await page.evaluate(() => {
       const previous = window.fetch.bind(window);
       const product = { id: 'grouped', title: 'نمونهٔ ویرایش مبلغ', supplierBaseCost: 9191700, stock: 3, isActive: true };
       window.fetch = async (input, options) => {
         const path = new URL(String(input), location.href).pathname;
         if (path.endsWith('/supplier/products')) return Response.json([product]);
-        if (path.endsWith('/supplier/products/grouped/pricing')) {
-          const body = JSON.parse(String(options?.body));
-          document.body.dataset.writes = String(Number(document.body.dataset.writes ?? 0) + 1);
-          document.body.dataset.receipt = JSON.stringify(body);
-          product.supplierBaseCost = body.new_supplier_base_cost;
-          return Response.json({ success: true });
-        }
         return previous(input, options);
       };
     });
     await page.tap(products);
-    const edit = 'article button::-p-text(ویرایش قیمت)';
-    const confirm = 'article button::-p-text(ذخیره قیمت)';
-    const field = 'input[aria-label="قیمت عمده جدید (تومان)"]';
+
+    await openStep(page, 2);
+    const field = '.proposal-editor fieldset input[inputmode="numeric"]';
     const read = () => page.$eval(field, el => (el as HTMLInputElement).value);
-    await page.waitForSelector(edit, { visible: true });
-    await page.click(edit);
     await page.waitForSelector(field, { visible: true });
     assert.equal(await read(), '۹٬۱۹۱٬۷۰۰');
     await fillInput(page, field, '۱۲٬۳۴');
-    await page.click(confirm);
+    await send(page);
     assert.equal(await page.evaluate(() => document.body.dataset.writes), undefined);
     assert.equal(await read(), '۱۲٬۳۴');
     await fillInput(page, field, '');
     await page.type(field, '۳4٥۰۰۰۰');
     assert.equal(await read(), '۳٬۴۵۰٬۰۰۰');
-    await page.click(confirm);
+    await send(page);
     await page.waitForSelector(field, { hidden: true });
     const receipt = await page.evaluate(() => [document.body.dataset.writes, document.body.dataset.receipt]);
     assert.equal(receipt[0], '1');
-    assert.deepEqual(JSON.parse(receipt[1]!), { new_supplier_base_cost: 3450000 });
-    await page.waitForFunction(() => document.querySelector('main article')?.textContent?.includes('۳٬۴۵۰٬۰۰۰'));
+
+    assert.deepEqual(JSON.parse(receipt[1]!), { edits: [{ operation: 'pricing', changes: { new_supplier_base_cost: 3450000 } }] });
   }));
 
 test('supplier review shows the same grouped price and stock in the summary and editable controls', () =>
   visit('/supplier?supplier&current-supplier-contract&section=inventory', 390, async page => {
-    const products = '.merchant-nearby a[href*="section=products"]';
+    const products = '.supply-dock a[href*="section=products"]';
     await page.waitForSelector(products, { visible: true });
+    await mockEditor(page);
     await page.evaluate(() => {
       const previous = window.fetch.bind(window);
       const proposal = { id: 'check', title: 'کالای نمونه', status: 'rejected', price_c: 9191700, initial_stock: '١٢٣٤' };
@@ -207,58 +227,42 @@ test('supplier review shows the same grouped price and stock in the summary and 
     assert.ok(text.includes('مقدار فعلی · ۱٬۲۳۴'));
   }));
 
-test('preparation time shows the current choice, supports keyboard and touch, and persists one selection', () =>
+test('preparation time shows the current choice, supports keyboard and touch, and queues one selection', () =>
   visit('/supplier?supplier&current-supplier-contract&section=inventory', 390, async page => {
-    const products = '.merchant-nearby a[href*="section=products"]';
+    const products = '.supply-dock a[href*="section=products"]';
     await page.waitForSelector(products, { visible: true });
+    await mockEditor(page);
     await page.evaluate(() => {
       const previous = window.fetch.bind(window);
       const product = { id: 'timed', title: 'آزمون آماده‌سازی', supplierBaseCost: 9191700, stock: 3, isActive: true, supplyOption: '1day' };
       window.fetch = async (input, options) => {
         const path = new URL(String(input), location.href).pathname;
         if (path.endsWith('/supplier/products')) return Response.json([product]);
-        if (path.endsWith('/supplier/products/timed/supply-option')) {
-          const body = JSON.parse(String(options?.body));
-          document.body.dataset.writes = String(Number(document.body.dataset.writes ?? 0) + 1);
-          document.body.dataset.time = body.supply_option;
-          product.supplyOption = body.supply_option;
-          return Response.json({ success: true, supply_option: product.supplyOption });
-        }
         return previous(input, options);
       };
     });
     await page.tap(products);
-    const open = 'article .supply-detail > summary';
-    const edit = 'article button::-p-text(ویرایش آماده‌سازی)';
-    const radio = 'input[name="supply-timed"]';
-    const selected = () => page.$eval(radio + ':checked', input => (input as HTMLInputElement).value);
-    const show = async () => {
-      await page.waitForSelector(open, { visible: true });
-      if (!await page.$('article details.supply-detail[open]')) await page.tap(open);
-      await page.waitForSelector(edit, { visible: true });
-      await page.tap(edit);
-      await page.waitForSelector(radio, { visible: true });
-    };
-    await show();
-    assert.equal(await selected(), '1day');
-    assert.equal(await page.$eval(radio, input => input.closest('fieldset')?.querySelector('legend')?.textContent), 'زمان آماده‌سازی سفارش');
-    assert.deepEqual(await page.$$eval(radio, inputs => inputs.map(input => {
-      const label = input.closest('label')!;
-      return input.getBoundingClientRect().width > 1 && getComputedStyle(input).opacity === '1' &&
-        label.getBoundingClientRect().height >= 44 && label.getBoundingClientRect().width >= 44;
-    })), [true, true, true]);
-    await page.focus(radio + ':checked');
+
+    await openStep(page, 3);
+    const field = 'button[aria-label^="مهلت تأمین"]';
+    await page.waitForSelector(field);
+    assert.equal(await page.$eval(field, el => (el as HTMLButtonElement).value), '1day');
+    await page.$eval(field, el => el.scrollIntoView({ block: 'center' }));
+    await page.tap(field);
+    await page.waitForSelector('dialog[open] [role="option"]');
     await page.keyboard.press('ArrowUp');
-    assert.equal(await selected(), '3hour_local');
-    assert.ok(await page.$eval(radio + ':checked', input =>
-      input.matches(':focus-visible') && parseFloat(getComputedStyle(input).outlineWidth) >= 2));
-    await page.tap(radio + '[value="3day"]');
-    assert.equal(await selected(), '3day');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.$eval(field, el => (el as HTMLButtonElement).value), '3hour_local');
+    await page.$eval(field, el => el.scrollIntoView({ block: 'center' }));
+    await page.tap(field);
+    await page.waitForSelector('dialog[open] [role="option"]');
+    await page.tap('dialog[open] [role="option"]:last-child');
+    assert.equal(await page.$eval(field, el => (el as HTMLButtonElement).value), '3day');
     assert.equal(await page.evaluate(() => document.body.dataset.writes), undefined);
-    await page.tap('article .supply-form .merchant-primary');
-    await page.waitForSelector(radio, { hidden: true });
-    await show();
-    assert.equal(await selected(), '3day');
-    assert.deepEqual(await page.evaluate(() => [document.body.dataset.writes, document.body.dataset.time]), ['1', '3day']);
+    await send(page);
+    await page.waitForSelector(field, { hidden: true });
+    const receipt = await page.evaluate(() => [document.body.dataset.writes, document.body.dataset.receipt]);
+    assert.equal(receipt[0], '1');
+    assert.deepEqual(JSON.parse(receipt[1]!), { edits: [{ operation: 'supply-option', changes: { supply_option: '3day' } }] });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }));

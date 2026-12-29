@@ -1,116 +1,77 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { build } from 'esbuild';
-import puppeteer from 'puppeteer';
+import { openSupplierFixture } from './supplierBrowserFixture';
 
-test('stock form requires reason and exact SKU, retains a conflict draft, accepts zero and refreshes actual total', { timeout: 120000 }, async () => {
-  const bundle = await build({ write: false, bundle: true, platform: 'browser', format: 'iife', jsx: 'automatic', plugins: [{ name: 'supplier-session', setup(build) {
-    build.onResolve({ filter: /context\/StoreContext$/ }, args => ['SupplierProductsTab.tsx', 'SupplierAddonsWidget.tsx', 'useSupplierResource.ts'].some(name => args.importer.endsWith(name)) ? { path: 'supplier-session', namespace: 'test' } : undefined);
-    build.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ contents: 'export const useStore=()=>({supplierSession:{supplierId:"sup",token:"fixture",permissions:["supplier.manage"]},formatPrice:v=>String(v),toPersianDigits:v=>String(v)});', loader: 'js' }));
-  } }], define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' }, stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {ToastProvider} from './src/context/ToastContext';import {SupplierProductsTab} from './src/components/supplier/SupplierProductsTab';createRoot(document.getElementById('root')).render(<ToastProvider><SupplierProductsTab/></ToastProvider>);` } });
-  const payloads: any[] = []; let stock = 13;
-  const server = createServer(async (request, response) => {
-    response.setHeader('Content-Type', 'application/json');
-    if (request.url === '/api/v1/supplier/products') response.end(JSON.stringify([{ id: 'counted', title: 'Counted product', schemaVersion: 2, supplierBaseCost: 1000, stock, productType: 'variable' }]));
-    else if (request.url === '/api/v1/supplier/products/counted/variants') response.end(JSON.stringify([{ id: 'sku-a', variant_name: 'Red', spnc: 'RED', stock: 10 }, { id: 'sku-b', variant_name: 'Blue', spnc: 'BLUE', stock: 3 }]));
-    else if (request.url === '/api/v1/supplier/profile') response.end('{}');
-    else if (request.method === 'PUT' && request.url === '/api/v1/supplier/products/counted/stock') {
-      let raw = ''; for await (const chunk of request) raw += chunk;
-      payloads.push(JSON.parse(raw));
-      if (payloads.length === 1) { response.statusCode = 409; response.end('{"error":"count changed; correct the draft"}'); }
-      else { stock = 3; response.end('{"success":true,"stock":0,"productStock":3}'); }
-    } else if (request.url?.startsWith('/api/')) response.end('[]');
-    else { response.setHeader('Content-Type', 'text/html; charset=utf-8'); response.end('<html><body><div id="root"></div><script>' + bundle.outputFiles[0].text + '</script></body></html>'); }
+for (const direct of [false, true]) test('stock, origin and SKU changes use one product revision: ' + (direct ? 'direct' : 'warehouse'), async t => {
+  const writes: unknown[] = [];
+  const fulfillmentMethod = direct ? 'supplier_direct' : 'warehouse';
+  const { page, base, clickButton } = await openSupplierFixture(t, (path, method, body) => {
+    if (path === '/supplier/products') return { body: [{
+      id: 'p1', title: 'کیف', schemaVersion: 2, isActive: true, supplierBaseCost: 1000, stock: 13, fulfillmentMethod,
+    }] };
+    if (path === '/supplier/products/origin-warehouses') return { body: [{ id: 'north', name: 'شمال', cityName: 'ساری' }] };
+    if (path === '/supplier/products/p1/details') return { body: {
+      title: 'کیف', categorySlug: 'bag', nicheIds: [], brand: '', barcode: '', warranty: '', description: '', specs: {},
+      isOriginal: true, weightGrams: 400, lengthMm: 500, widthMm: 100, heightMm: 200, preparationDays: 1, fulfillmentMethod,
+      packagingLengthMm: 0, packagingWidthMm: 0, packagingHeightMm: 0,
+    } };
+    if (path === '/supplier/products/p1/images') return { body: [{ imageUrl: '/static/uploads/products/bag.webp' }] };
+    if (path === '/supplier/products/p1/variants') return { body: [
+      { id: 'sku-a', variant_name: 'قرمز', spnc: 'RED', stock: 10, is_default: true },
+      { id: 'sku-b', variant_name: 'آبی', spnc: 'BLUE', stock: 3 },
+    ] };
+    if (method === 'PUT') {
+      writes.push({ path, body });
+      return writes.length === 1 ? { status: 409, body: { error: 'نیاز به بررسی مجدد' } }
+        : { status: 202, body: { status: 'pending', amendmentId: 'pending1' } };
+    }
   });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address(); assert.ok(address && typeof address === 'object');
-  const browser = await puppeteer.launch({ headless: true, pipe: true, args: ['--no-sandbox', '--disable-setuid-sandbox', `--explicitly-allowed-ports=${address.port}`], ...(process.platform === 'win32' ? { channel: 'chrome' as const } : {}) }).catch(async e => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); throw e; });
-  try {
-    const page = await browser.newPage(); const errors: string[] = []; page.on('pageerror', error => errors.push(error instanceof Error ? error.stack || error.message : String(error))); await page.goto(`http://127.0.0.1:${address.port}/__inv07`);
-    const clickText = async (text: string) => { const buttons = await page.$$('button'); for (const button of buttons) if ((await button.evaluate(el => el.textContent))?.includes(text)) { await button.click(); return; } throw new Error('button missing: ' + text); };
-    try { await page.waitForFunction(() => document.body.innerText.includes('ویرایش موجودی'), { timeout: 5000 }); } catch { throw new Error(JSON.stringify({ errors, body: await page.$eval('body', element => element.innerText) })); }
-    await clickText('ویرایش موجودی');
-    await page.waitForFunction(() => document.querySelectorAll('select[aria-label="تنوع برای اصلاح موجودی"] option').length === 3);
-    const fill = async (label: string, text: string) => { await page.$eval(`input[aria-label="${label}"]`, (element, value) => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(element, value); element.dispatchEvent(new Event('input', { bubbles: true }));
-    }, text); };
-    await fill('موجودی کل قابل فروش', '8'); await fill('علت اصلاح موجودی', 'counted SKU');
-    await clickText('ثبت موجودی'); assert.equal(payloads.length, 0, 'unselected SKU submitted');
-    await page.select('select[aria-label="تنوع برای اصلاح موجودی"]', 'sku-a');
-    await fill('علت اصلاح موجودی', '   '); await clickText('ثبت موجودی'); assert.equal(payloads.length, 0, 'blank reason submitted');
-    await fill('علت اصلاح موجودی', '  counted SKU  ');
-    for (const invalid of ['-1', '1.5', '2147483648']) { await fill('موجودی کل قابل فروش', invalid); await clickText('ثبت موجودی'); assert.equal(payloads.length, 0, 'invalid stock submitted: ' + invalid); }
-    await fill('موجودی کل قابل فروش', '8');
-    await Promise.all([page.waitForResponse(response => response.url().endsWith('/stock') && response.request().method() === 'PUT'), clickText('ثبت موجودی')]);
-    await page.waitForFunction(() => document.body.innerText.includes('count changed; correct the draft'));
-    assert.equal(await page.$eval('input[aria-label="موجودی کل قابل فروش"]', el => (el as HTMLInputElement).value), '8');
-    assert.equal(await page.$eval('input[aria-label="علت اصلاح موجودی"]', el => (el as HTMLInputElement).value), '  counted SKU  ');
-    assert.equal(await page.$eval('select[aria-label="تنوع برای اصلاح موجودی"]', el => (el as HTMLSelectElement).value), 'sku-a');
-    await fill('موجودی کل قابل فروش', '۰');
-    await Promise.all([page.waitForResponse(response => response.url().endsWith('/stock') && response.request().method() === 'PUT'), clickText('ثبت موجودی')]);
-    await page.waitForFunction(() => document.body.innerText.includes('موجودی فعلی: 3 عدد'));
-    assert.deepEqual(payloads, [{ new_stock: 8, reason: 'counted SKU', variantId: 'sku-a' }, { new_stock: 0, reason: 'counted SKU', variantId: 'sku-a' }]);
-  } finally { await browser.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
-});
-
-test('G4: NULL-origin supplier_direct product shows inline origin guidance before submit, origin save unblocks the stock edit', { timeout: 120000 }, async () => {
-  const bundle = await build({ write: false, bundle: true, platform: 'browser', format: 'iife', jsx: 'automatic', plugins: [{ name: 'supplier-session', setup(build) {
-    build.onResolve({ filter: /context\/StoreContext$/ }, args => ['SupplierProductsTab.tsx', 'SupplierAddonsWidget.tsx', 'useSupplierResource.ts'].some(name => args.importer.endsWith(name)) ? { path: 'supplier-session', namespace: 'test' } : undefined);
-    build.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ contents: 'export const useStore=()=>({supplierSession:{supplierId:"sup",token:"fixture",permissions:["supplier.manage"]},formatPrice:v=>String(v),toPersianDigits:v=>String(v)});', loader: 'js' }));
-  } }], define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' }, stdin: { loader: 'tsx', resolveDir: process.cwd(), contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {ToastProvider} from './src/context/ToastContext';import {SupplierProductsTab} from './src/components/supplier/SupplierProductsTab';createRoot(document.getElementById('root')).render(<ToastProvider><SupplierProductsTab/></ToastProvider>);` } });
-  let originSet = false;
-  const stockPayloads: any[] = []; const originPayloads: any[] = []; let stock = 5;
-  const server = createServer(async (request, response) => {
-    response.setHeader('Content-Type', 'application/json');
-    if (request.url === '/api/v1/supplier/products') response.end(JSON.stringify([{ id: 'no-origin', title: 'No origin product', schemaVersion: 1, supplierBaseCost: 1000, stock, fulfillmentMethod: 'supplier_direct', ...(originSet ? { originSupplierWarehouseId: 'wh-1' } : {}) }]));
-    else if (request.url === '/api/v1/supplier/warehouses') response.end(JSON.stringify([{ id: 'wh-1', name: 'انبار اصفهان', cityName: 'اصفهان', isActive: true }]));
-    else if (request.url === '/api/v1/supplier/profile') response.end('{}');
-    else if (request.method === 'PUT' && request.url === '/api/v1/supplier/products/no-origin/origin') {
-      let raw = ''; for await (const chunk of request) raw += chunk;
-      originPayloads.push(JSON.parse(raw)); originSet = true; response.end('{"success":true}');
-    } else if (request.method === 'PUT' && request.url === '/api/v1/supplier/products/no-origin/stock') {
-      let raw = ''; for await (const chunk of request) raw += chunk;
-      stockPayloads.push(JSON.parse(raw)); stock = 8; response.end('{"success":true,"stock":8,"productStock":8}');
-    } else if (request.url?.startsWith('/api/')) response.end('[]');
-    else { response.setHeader('Content-Type', 'text/html; charset=utf-8'); response.end('<html><body><div id="root"></div><script>' + bundle.outputFiles[0].text + '</script></body></html>'); }
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address(); assert.ok(address && typeof address === 'object');
-  const browser = await puppeteer.launch({ headless: true, pipe: true, args: ['--no-sandbox', '--disable-setuid-sandbox', `--explicitly-allowed-ports=${address.port}`], ...(process.platform === 'win32' ? { channel: 'chrome' as const } : {}) }).catch(async e => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); throw e; });
-  try {
-    const page = await browser.newPage(); const errors: string[] = []; page.on('pageerror', error => errors.push(error instanceof Error ? error.stack || error.message : String(error))); await page.goto(`http://127.0.0.1:${address.port}/__inv07`);
-    const clickText = async (text: string) => { const buttons = await page.$$('button'); for (const button of buttons) if ((await button.evaluate(el => el.textContent))?.includes(text)) { await button.click(); return; } throw new Error('button missing: ' + text); };
-    try { await page.waitForFunction(() => document.body.innerText.includes('ویرایش موجودی'), { timeout: 5000 }); } catch { throw new Error(JSON.stringify({ errors, body: await page.$eval('body', element => element.innerText) })); }
-    // Honest row display: NULL origin is «مبدأ مشخص نشده», never the profile city.
-    assert.ok((await page.$eval('body', el => el.innerText)).includes('مبدأ مشخص نشده'), 'row must show مبدأ مشخص نشده for a NULL origin');
-    await clickText('ویرایش موجودی');
-    // Inline guidance appears BEFORE any submit — and no futile stock request fires.
-    await page.waitForFunction(() => document.body.innerText.includes('برای ویرایش موجودی، اول مبدأ ارسال این کالا را مشخص کن'), { timeout: 5000 });
-    assert.equal(stockPayloads.length, 0, 'stock submitted before an origin was set');
-    assert.equal(originPayloads.length, 0, 'origin request fired before the user picked one');
-    // The origin editor opens for the same product; its empty option is honest.
-    await clickText('تعیین مبدأ ارسال');
-    await page.waitForFunction(() => document.body.innerText.includes('بدون مبدأ (برای ویرایش موجودی اول انبار انتخاب کن)'), { timeout: 5000 });
-    await page.evaluate(() => {
-      const selects = Array.from(document.querySelectorAll('select'));
-      const sel = selects.find(s => s.textContent?.includes('بدون مبدأ'));
-      if (!sel) throw new Error('origin select missing');
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(sel, 'wh-1');
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    await Promise.all([page.waitForResponse(response => response.url().endsWith('/origin') && response.request().method() === 'PUT'), clickText('ذخیره مبدأ')]);
-    assert.deepEqual(originPayloads, [{ supplierWarehouseId: 'wh-1' }]);
-    // After the origin save the products reload: guidance gone, origin shown.
-    await page.waitForFunction(() => !document.body.innerText.includes('برای ویرایش موجودی، اول مبدأ ارسال این کالا را مشخص کن'), { timeout: 5000 });
-    assert.ok((await page.$eval('body', el => el.innerText)).includes('انبار اصفهان — اصفهان'), 'row must show the chosen warehouse after save');
-    // The same stock edit now succeeds.
-    const fill = async (label: string, text: string) => { await page.$eval(`input[aria-label="${label}"]`, (element, value) => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(element, value); element.dispatchEvent(new Event('input', { bubbles: true }));
-    }, text); };
-    await fill('موجودی کل قابل فروش', '8'); await fill('علت اصلاح موجودی', 'origin set');
-    await Promise.all([page.waitForResponse(response => response.url().endsWith('/stock') && response.request().method() === 'PUT'), clickText('ثبت موجودی')]);
-    await page.waitForFunction(() => document.body.innerText.includes('موجودی فعلی: 8 عدد'));
-    assert.deepEqual(stockPayloads, [{ new_stock: 8, reason: 'origin set' }]);
-  } finally { await browser.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
+  await page.goto(base + '?section=inbound&view=products');
+  await page.waitForSelector('.supply-product');
+  assert.equal(await page.$('.supply-stages'), null);
+  if (direct) assert.match(await page.$eval('.supply-product', n => n.textContent || ''), /مبدأ مشخص نشده/);
+  await clickButton('ویرایش کالا');
+  const priceStep = '.supply-progress li:nth-child(2) button';
+  await page.waitForSelector(priceStep);
+  await page.click(priceStep);
+  const fill = async (name: string, value: string) => {
+    const input = await page.waitForFunction(name => [...document.querySelectorAll('.proposal-editor label')]
+      .find(el => el.textContent?.includes(name))?.querySelector('input'), {}, name);
+    const control = input.asElement();
+    assert.ok(control);
+    await control.evaluate(el => { if (el instanceof HTMLInputElement) { el.focus(); el.select(); } });
+    await page.keyboard.sendCharacter(value);
+  };
+  await fill('موجودی مدل', '2147483648');
+  await clickButton('ادامه');
+  await page.waitForSelector('.proposal-editor [role=alert]');
+  await fill('موجودی مدل', '۰');
+  await clickButton('ادامه');
+  await page.waitForFunction(() => document.querySelector('.proposal-editor [role=alert]')?.textContent?.includes('علت'));
+  await fill('علت اصلاح', 'شمارش');
+  const submit = async () => {
+    await page.click('.supply-progress li:last-child button');
+    await clickButton('ارسال برای تأیید سوپرادمین');
+  };
+  if (direct) {
+    await submit();
+    const origin = 'button[aria-label^="انبار مبدأ موجودی"]';
+    await page.waitForSelector(origin);
+    assert.equal(writes.length, 0);
+    await page.click(origin);
+    await page.click('dialog [role=option]:last-child');
+  }
+  await submit();
+  await page.waitForSelector('.proposal-actions [role=alert]');
+  await page.click(priceStep);
+  assert.equal(await page.$eval('.proposal-editor fieldset fieldset', el =>
+    [...el.querySelectorAll('label')].find(l => l.textContent?.includes('موجودی مدل'))?.querySelector('input')?.value), '۰');
+  await submit();
+  await page.waitForSelector('.supply-proposal', { hidden: true });
+  const expected = { path: '/supplier/products/p1/revision', body: { edits: [
+    ...(direct ? [{ operation: 'origin', changes: { supplierWarehouseId: 'north' } }] : []),
+    { operation: 'stock', changes: { variantId: 'sku-a', new_stock: 0, expectedStock: 10, reason: 'شمارش' } },
+  ] } };
+  assert.deepEqual(writes, [expected, expected]);
+  assert.match(await page.$eval('.supply-product', el => el.textContent || ''), /۱۳ عدد/);
 });

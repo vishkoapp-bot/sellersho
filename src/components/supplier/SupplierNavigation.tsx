@@ -13,10 +13,12 @@ const groups = [
     { id: 'customer-returns', keywords: 'بازگشت کالا عودت', label: 'مرجوعی‌های مشتریان', icon: RotateCcw, permissions: ['orders.manage'] },
     { id: 'shipping-methods', keywords: 'پست حمل و نقل تاپین ارسال مستقیم', label: 'روش‌های ارسال', icon: Truck, permissions: ['orders.manage'] },
   ] },
-  { id: 'stock', label: 'کالا و انبار', icon: Package, items: [
-    { id: 'inbound', keywords: 'محموله کارتن چاپ لیبل برچسب بسته بندی ارسال کالا', label: 'ثبت کالا و ارسال به انبار', icon: PackagePlus, permissions: ['inventory.manage', 'products.manage'] },
-    { id: 'products', keywords: 'محصول پیشنهاد کالا افزودن محصول پیشنهاد محصول بارکد واریانت بازبینی قیمت عمده', label: 'کالاها و تنوع‌ها', icon: Package, permissions: ['products.manage'] },
+  { id: 'catalog', label: 'کالاها', icon: Package, items: [
+    { id: 'products', keywords: 'ثبت کالا محصول پیشنهاد کالا افزودن محصول پیشنهاد محصول بارکد واریانت بازبینی قیمت عمده', label: 'کالاها و تنوع‌ها', icon: Package, permissions: ['products.manage'] },
+  ] },
+  { id: 'stock', label: 'انبار و محموله', icon: Warehouse, items: [
     { id: 'inventory', keywords: 'تعداد انبار موجودی محصول', label: 'موجودی کالاها', icon: Boxes, permissions: ['inventory.manage'] },
+    { id: 'inbound', keywords: 'محموله کارتن چاپ لیبل برچسب بسته بندی ارسال کالا', label: 'ارسال به انبار', icon: PackagePlus, permissions: ['inventory.manage'] },
     { id: 'my-warehouses', keywords: 'انبار مبدا آدرس نشانی انبار', label: 'انبارهای من', icon: Warehouse, permissions: ['inventory.manage'] },
     { id: 'discrepancies', label: 'مغایرت‌های تحویل انبار', icon: AlertTriangle, permissions: ['inventory.manage'] },
   ] },
@@ -58,19 +60,23 @@ type Access = {
 };
 
 export function supplierMobileGroups(groups: SupplierGroups) {
+  // Only merge families when both are available to this team member.
   const home = groups.find(group => group.id === 'home');
   const growth = groups.find(group => group.id === 'growth');
-  if (!home || !growth) return groups;
-  return groups.filter(group => group !== growth).map(group => group === home
-    ? { ...home, label: 'پیشخوان و رشد فروش', items: [...home.items, ...growth.items] }
-    : group);
+  const account = groups.find(group => group.id === 'account');
+  const money = groups.find(group => group.id === 'money');
+  return groups.filter(group => !(home && group === growth) && !(account && group === money)).map(group => {
+    if (group === home && growth) return { ...home, label: 'پیشخوان و رشد فروش', items: [...home.items, ...growth.items] };
+    if (group === account && money) return { ...account, label: 'مالی، حساب و پشتیبانی', items: [...money.items, ...account.items] };
+    return group;
+  });
 }
 
 const destinations: readonly [SupplierSection, string, SupplierSection[]][] = [
   ['overview', 'خانه', ['overview', 'analytics', 'demand-insight']],
-  ['products', 'کالاها', ['products', 'inventory']],
+  ['products', 'کالاها', ['products']],
   ['orders', 'سفارش‌ها', ['orders', 'customer-returns', 'shipping-methods']],
-  ['inbound', 'محموله', ['inbound', 'discrepancies', 'my-warehouses']],
+  ['inventory', 'انبار', ['inventory', 'inbound', 'discrepancies', 'my-warehouses']],
   ['settlement', 'تسویه', ['settlement']],
   ['ads', 'تبلیغات', ['ads']],
   ['support', 'پشتیبانی', ['support']],
@@ -79,9 +85,8 @@ const destinations: readonly [SupplierSection, string, SupplierSection[]][] = [
 export function SupplierDock({ groups, current, navigate, href }: Access) {
   const allowed = groups.flatMap(group => group.items);
   const links = destinations.flatMap(([id, label, family]) => {
-    const item = allowed.find(link => link.id === id)
-      ?? (id === 'products' && allowed.find(link => link.id === 'inventory'));
-    return item ? [{ ...item, family, label: item.id === 'inventory' ? 'موجودی' : label }] : [];
+    const item = allowed.find(link => link.id === id);
+    return item ? [{ ...item, family, label }] : [];
   }).slice(0, 5);
   if (links.length < 2) return null;
   return <nav aria-label="دسترسی سریع پنل" className="merchant-dock supply-dock lg:hidden">
@@ -99,9 +104,8 @@ export function SupplierDock({ groups, current, navigate, href }: Access) {
 }
 
 const related: readonly (readonly (readonly [SupplierSection, string])[])[] = [
-  [['products', 'کالاها'], ['inventory', 'موجودی']],
   [['orders', 'سفارش‌ها'], ['customer-returns', 'مرجوعی‌ها'], ['shipping-methods', 'روش ارسال']],
-  [['inbound', 'محموله'], ['my-warehouses', 'انبارها'], ['discrepancies', 'مغایرت‌ها']],
+  [['inventory', 'موجودی'], ['inbound', 'محموله'], ['my-warehouses', 'انبارها'], ['discrepancies', 'مغایرت‌ها']],
   [['analytics', 'فروش'], ['demand-insight', 'تقاضا'], ['ads', 'تبلیغات']],
   [['profile', 'مشخصات'], ['team', 'همکاران'], ['contract', 'قرارداد']],
 ];

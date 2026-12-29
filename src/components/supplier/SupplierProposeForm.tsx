@@ -338,8 +338,8 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   const [restoredDraft] = useState<Partial<ProposeDraftV1> | null>(() => published?.draft ?? readDraftFromStorage(draftKey));
   const admin = published?.target.admin;
   const central = !!admin && !published?.target.product.supplierId;
-  const [active, setActive] = useState(published?.target.product.isActive !== false);
-  const activeChanged = !!admin && !central && active !== (published?.target.product.isActive !== false);
+  const [active, setActive] = useState(published?.proposed.isActive !== false);
+  const activeChanged = !!published && !central && active !== (published?.target.product.isActive !== false);
   const [prices, setPrices] = useState(() => published && priceStockDraft(published));
   const [barcode, setBarcode] = useState(published?.details.barcode ?? '');
   const [specs, setSpecs] = useState<string[][]>(() => Object.entries(published?.details.specs ?? {}));
@@ -348,6 +348,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     ? faText(inputDigits(raw).replace('.', '٫')) : formatPositiveIntegerInput(raw);
   const dimensionInput = published ? 'decimal' : 'numeric';
   const [step, setStep] = useState<WizardStep>(() => {
+    if (published?.target.startAtStock && published.draft.images.length) return 2;
     const s = restoredDraft?.step;
     return s === 1 || s === 2 || s === 3 || s === 4 ? s : 1;
   });
@@ -694,6 +695,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     packagingLengthMm: dimensionInMm(packLengthCm) ?? 0, packagingWidthMm: dimensionInMm(packWidthCm) ?? 0, packagingHeightMm: dimensionInMm(packHeightCm) ?? 0,
   };
   const edits = published && prices && revised ? revisionLines(published, revised, prices, warehouseId, supplyOption, images) : [];
+  if (!admin && activeChanged) edits.push({ operation: 'availability', changes: { isActive: active } });
   const changedModels = new Set(edits.map(line => line.operation === 'stock'
     ? line.changes.variantId : line.operation.split('/')[1]));
   const detailsChanged = edits.some(line => line.operation === 'details');
@@ -858,6 +860,12 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
       const issue = editIssue();
       if (issue) { changeStep(2); setStep2Error(issue); return; }
       if (!edits.length && !activeChanged) { setSubmitError('هنوز تغییری ثبت نکرده‌اید.'); return; }
+      if (fulfillment === 'supplier_direct' && edits.some(line => line.operation === 'stock' ||
+          (line.operation.endsWith('/add') && Number(line.changes.stock) > 0)) && !selectedWarehouse) {
+        changeStep(3);
+        applyFieldErrors([{ field: 'origin', message: warehouseIssue || 'برای اصلاح موجودی، انبار مبدأ را انتخاب کنید.' }]);
+        return;
+      }
       if (detailsChanged) {
         const first = validateProposeStep1({ title, brand, noBrand, category, description, selectedNicheIds, nichesReady: false });
         if (first.length) { changeStep(1); applyFieldErrors(first); return; }
@@ -1298,6 +1306,11 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
 
       {step === 2 && (
         <div className="supply-form">
+          {published && prices && <>
+            {step2Error && <p tabIndex={-1} ref={step2AlertRef} role="alert">{step2Error}</p>}
+            {!central && <label className="merchant-line"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />فروش فعال است</label>}
+            {!central && <SupplierRevisionFields uploading={uploading} upload={uploadImages} source={published} prices={prices} onChange={next => { setStep2Error(null); setPrices(next); }} />}
+          </>}
           <div>
             <div className="supply-between">
               <label htmlFor={fieldId('warranty')} className="merchant-line"><ShieldCheck size={20} aria-hidden />شرایط گارانتی</label>
@@ -1313,9 +1326,6 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
             {warrantySent && <p role="status" className="merchant-meta">درخواست گارانتی برای بررسی مدیر ارسال شد.</p>}
           </div>
           {published && prices ? <>
-            {step2Error && <p tabIndex={-1} ref={step2AlertRef} role="alert">{step2Error}</p>}
-            {admin && !central && <label className="merchant-line"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />فروش فعال است</label>}
-            {!central && <SupplierRevisionFields uploading={uploading} upload={uploadImages} source={published} prices={prices} onChange={next => { setStep2Error(null); setPrices(next); }} />}
             <label className="supply-field">بارکد
               <input dir="ltr" className={inputClass} value={barcode} onChange={e => setBarcode(inputDigits(e.target.value))} />
             </label>
@@ -1409,7 +1419,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
               </>
             )}
             <SupplierResourceState loading={warehousesResource.loading} error={warehousesResource.error} retry={() => { clearFieldError('origin'); void warehousesResource.reload(); }} />
-            {!warehousesResource.loading && !warehousesResource.error && warehouses.length === 0 && initialStock > 0 && (
+            {!warehousesResource.loading && !warehousesResource.error && warehouses.length === 0 && (initialStock > 0 || !!fieldErrors.origin) && (
               <div className="supply-form">
                 {!fieldErrors.origin && <p>برای ثبت موجودی اولیه، یک انبار مبدأ فعال لازم است.</p>}
                 {onOpenWarehouses
@@ -1459,12 +1469,13 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
             {published && prices && prices.models.filter(row => changedModels.has(row.id)).map(row => <React.Fragment key={row.id}>
               {reviewRow(row.name, row.removed ? 'حذف مدل' : [
                 !published.models.some(item => item.id === row.id) ? 'مدل جدید' : '',
-                fa(row.images.length) + ' تصویر', row.active ? 'فعال' : 'غیرفعال', row.price ? fa(Number(row.price)) + ' تومان' : 'قیمت کالا',
+                row.isDefault ? 'پیش‌فرض' : '', fa(row.images.length) + ' تصویر', row.active ? 'فعال' : 'غیرفعال', row.price ? fa(Number(row.price)) + ' تومان' : 'قیمت کالا',
                 published.target.product.schemaVersion === 2 ? fa(Number(row.stock)) + ' عدد' : ''].filter(Boolean).join(' · '), 2)}
             </React.Fragment>)}
             {published && prices && edits.some(line => line.operation === 'stock') && reviewRow('علت اصلاح موجودی', prices.reason, 2)}
             {!central && reviewRow('تنوع‌ها', `${fa(reviewVariantCount)} تنوع • ${fa(initialStock)} موجودی • ${reviewMinCost !== null ? `${fa(reviewMinCost)} تومان` : '—'}`, 2)}
             {reviewRow('گارانتی', faText(warranty) + (warrantySent ? ' · درخواست ارسال شد' : ''), 2)}
+            {published && !central && supplyOption && reviewRow('مهلت تأمین', supplyOption === '3day' ? '۳ روز' : supplyOption === '3hour_local' ? '۳ ساعت (محلی)' : '۱ روز', 3)}
             {!central && reviewRow('آماده‌سازی', `${formatSep(prepDays) || '۱'} روز`, 3)}
             {!central && reviewRow('روش ارسال', fulfillment === 'supplier_direct' ? 'ارسال مستقیم از تأمین‌کننده' : 'ارسال از انبار مرکزی', 3)}
             {!central && (!published || fulfillment === 'supplier_direct') && (initialStock > 0 || selectedWarehouse) && reviewRow('انبار مبدأ موجودی', selectedWarehouse?.name ?? 'تعیین هنگام انتشار', 3)}

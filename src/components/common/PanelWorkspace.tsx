@@ -15,7 +15,7 @@ const shortcuts = {
 };
 const compactTitle: Record<string, string> = {
   overview: 'پیشخوان', catalog: 'کالاها', orders: 'سفارش‌ها', wallet: 'کیف پول',
-  products: 'کالاها', inventory: 'موجودی', inbound: 'ثبت کالا', settlement: 'تسویه', support: 'پشتیبانی',
+  products: 'کالاها', inventory: 'موجودی', inbound: 'محموله', settlement: 'تسویه', support: 'پشتیبانی',
 };
 
 export function PanelWorkspace<Section extends string>({

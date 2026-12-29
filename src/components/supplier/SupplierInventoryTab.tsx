@@ -5,7 +5,7 @@ import { ContextSupportButton } from '../support/ContextSupportButton';
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useToast } from '../../context/ToastContext';
-import { supplierApi, SupplierProductDto, SupplierReturnRequestDto, SupplierInventoryLocationDto, SupplierProductVariantDto, type SupplierStockShareDto } from '../../services/supplierApi';
+import { isAmendment, pendingAmendmentMessage, supplierApi, SupplierProductDto, SupplierReturnRequestDto, SupplierInventoryLocationDto, SupplierProductVariantDto, type SupplierStockShareDto } from '../../services/supplierApi';
 import { useSupplierResource } from './useSupplierResource';
 
 import { SupplierSKUSelect, useSupplierVariants } from './SupplierSKUSelect';
@@ -15,10 +15,8 @@ import { API_ERROR_MESSAGE_FA, ApiError } from '../../services/apiClient';
 import { extractSpncxErrorCode } from '../../services/spncxAdminApi';
 import { unitsApi, type ListUnitsParams, type ListUnitsResponse } from '../../services/unitsApi';
 import { UNIT_STATUS_LABELS } from '../../utils/unitStatus';
-import { SupplierVariantWorkspace } from './SupplierVariantWorkspace';
 import { SupplierStorageAging } from './SupplierStorageAging';
 import { RetiredPrintedCodesPanel } from './RetiredPrintedCodesPanel';
-import { useStore } from '../../context/StoreContext';
 
 export { RetiredPrintedCodesPanel } from './RetiredPrintedCodesPanel';
 
@@ -359,6 +357,7 @@ export interface SupplierInventoryViewProps {
   onEditReasonChange: (reason: string) => void;
   onSaveEdit: (event: React.FormEvent) => void;
   onCancelEdit: () => void;
+  onProduct?: (id: string) => void;
   onOpenEdit: (product: SupplierProductDto, variantId?: string) => void;
   onOpenReturn: (product: SupplierProductDto) => void;
   returning: SupplierProductDto | null;
@@ -384,7 +383,7 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
     items, totalCount, locations, returns, productsById, shareData,
     loading, error, retry, query, onQueryChange, statusFilter, onStatusFilterChange,
     statusCounts, editing, editVariants, saving, onEditVariantChange, onEditStockChange, onEditReasonChange,
-    onSaveEdit, onCancelEdit, onOpenEdit, onOpenReturn, returning, returnVariants,
+    onSaveEdit, onCancelEdit, onOpenEdit, onProduct, onOpenReturn, returning, returnVariants,
     returnQuantity, returnVariantId, returnMethod, returnReason, returnSaving,
     onReturnVariantChange, onReturnQuantityChange, onReturnMethodChange, onReturnReasonChange,
     onSubmitReturn, onCancelReturn, returnableOf, warehouseTools,
@@ -406,7 +405,7 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
   return (
     <div className="merchant-stack supply-inventory">
       <SupplierSectionHeading title="موجودی آمادهٔ فروش"
-        help="موجودی قابل فروش، جمع واحدهای آزاد در انبارهاست. برای اصلاح عدد یک مدل، موجودی تنوع‌ها را باز کنید. برای بررسی واحدهای رزروشده، جزئیات وضعیت انبار را ببینید."
+        help="موجودی قابل فروش، جمع واحدهای آزاد در انبارهاست. برای اصلاح موجودی، دکمهٔ ویرایش همان کالا را بزنید. برای بررسی واحدهای رزروشده، جزئیات وضعیت انبار را ببینید."
         status={loading ? 'در حال دریافت…' : !error && `نمایش ${fa(items.length)} از ${fa(totalCount)} کالا`} />
       <div role="search" aria-label="جستجو و فیلتر موجودی" className="supply-form">
         <input id="supplier-inventory-search" className="supply-input" type="search" aria-label="جستجوی موجودی" value={query}
@@ -496,7 +495,7 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
             </div>
             <div className="merchant-line">
               <PanelAction secondary disabled={saving} title={saving ? 'در حال ثبت موجودی…' : undefined}
-                onClick={() => onOpenEdit(item)}>عوض‌کردن موجودی</PanelAction>
+                onClick={() => onProduct ? onProduct(item.id) : onOpenEdit(item)}>{onProduct ? 'ویرایش در صفحهٔ کالا' : 'عوض‌کردن موجودی'}</PanelAction>
               <button type="button" onClick={() => onOpenReturn(item)}>برگرداندن کالا</button>
             </div>
             {item.schemaVersion === 2 && variants.length > 0 && (
@@ -507,13 +506,13 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
                   <li key={row.variantId} className="supply-between">
                     <span>{row.label}</span>
                     <span>آماده فروش: <b>{fa(row.sellable)}</b></span>
-                    <button
+                    {!onProduct && <button
                       type="button"
                       aria-label={`تغییر موجودی ${row.label}`}
                       onClick={() => onOpenEdit(item, row.variantId)}
                     >
                       تغییر
-                    </button>
+                    </button>}
                   </li>
                 ))}
                 </ul>
@@ -612,8 +611,7 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
 
 // --- Container: data + state, unchanged API surface -------------------------
 
-export const SupplierInventoryTab: React.FC<{ onPropose?: () => void }> = ({ onPropose }) => {
-  const { supplierSession } = useStore();
+export const SupplierInventoryTab: React.FC<{ onPropose?: () => void; onProduct?: (id: string) => void }> = ({ onPropose, onProduct }) => {
   const { success, error } = useToast();
   const resource = useSupplierResource(supplierApi.getProducts);
   const [query, setQuery] = useState('');
@@ -699,7 +697,7 @@ export const SupplierInventoryTab: React.FC<{ onPropose?: () => void }> = ({ onP
         if (codes.length > 0) setRetiredPrintedCodes(codes);
       }
       setEditing(null);
-      success('موجودی ذخیره شد.');
+      success(isAmendment(response) ? pendingAmendmentMessage : 'موجودی ذخیره شد.');
       await Promise.all([resource.reload(), loadLocations()]);
     } catch (cause: unknown) {
       error(stockAdjustmentErrorMessage(cause, 'ذخیره انجام نشد.'));
@@ -779,11 +777,8 @@ const newUuid = (): string => {
   return (
     <div className="merchant-stack">
       {retiredPrintedCodes.length > 0 && <RetiredPrintedCodesPanel codes={retiredPrintedCodes} onAcknowledge={() => setRetiredPrintedCodes([])} />}
-      <SupplierInventoryView onPropose={onPropose}
-      warehouseTools={<>
-        <SupplierVariantWorkspace session={supplierSession} onChanged={retryAll} />
-        <SupplierStorageAging />
-      </>}
+      <SupplierInventoryView onProduct={onProduct} onPropose={onPropose}
+      warehouseTools={<SupplierStorageAging />}
       items={items}
       totalCount={allProducts.length}
       locations={locations}

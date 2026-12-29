@@ -23,7 +23,7 @@ test('supplier can resume a multi-product carton draft and print only that carto
         const [inbound, setInbound] = useState(true);
         return <>
           <section hidden={!inbound}>
-            <SupplierInboundFlowTab initialProductId="product" onProductConsumed={()=>{}} canManageProducts={true} canManageShipments={true}
+            <SupplierInboundFlowTab initialProductId="product" onProductConsumed={()=>{}} canManageShipments={true}
               active={inbound} onOpenWarehouses={()=>setInbound(false)} />
           </section>
           {!inbound && <button onClick={async ()=>{await fetch('/fixture/register-warehouse', {method:'POST'}); setInbound(true);}}>ثبت انبار و بازگشت</button>}
@@ -144,12 +144,9 @@ test('supplier can resume a multi-product carton draft and print only that carto
       await page.select('#carton-product', 'other');
       await click('Other model');
       await page.type('input[aria-label="تعداد Other model"]', '3');
-      await click('ثبت کالا');
-      const productOptions = await page.waitForFunction(() => [...document.querySelectorAll('article')].find(article => article.offsetWidth && article.textContent?.includes('Test product'))?.querySelector('summary'));
-      const productOptionsElement = productOptions.asElement();
-      assert.ok(productOptionsElement);
-      await (await productOptionsElement.toElement('summary')).click();
-      await click('افزودن به محموله');
+      assert.deepEqual(await page.$$eval('.supply-stages button', nodes => nodes.map(n => n.textContent)), ['آماده‌سازی محموله', 'ارسال و برچسب‌ها']);
+      assert.equal(await page.$('.supply-products'), null);
+      await page.select('#carton-product', 'product');
       await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('#carton-product')?.value === 'product');
       await click('ارسال و برچسب‌ها');
       await click('آماده‌سازی محموله');

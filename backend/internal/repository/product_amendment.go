@@ -95,6 +95,11 @@ func (a ProductAmendment) RevisionParts() ([]ProductAmendment, error) {
 		}
 		switch line.Operation {
 		case "details", "pricing", "origin", "supply-option", "gallery":
+		case "availability":
+			// Direct admin saves carry availability separately from edits.
+			if a.directAdmin {
+				return nil, ErrInvalidProductDetails
+			}
 		case "stock":
 			var stock struct {
 				Variant  string `json:"variantId"`
@@ -110,11 +115,8 @@ func (a ProductAmendment) RevisionParts() ([]ProductAmendment, error) {
 				return nil, ErrInvalidProductDetails
 			}
 			switch path[2] {
-			case "model", "pricing", "remove", "add", "gallery":
-			case "physical", "cart-limits", "sale":
-				if !a.directAdmin {
-					return nil, ErrInvalidProductDetails
-				}
+			case "model", "pricing", "remove", "add", "gallery", "physical", "cart-limits", "sale":
+
 			default:
 				return nil, ErrInvalidProductDetails
 			}

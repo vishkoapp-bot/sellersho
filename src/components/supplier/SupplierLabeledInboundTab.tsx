@@ -391,7 +391,7 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
             </label>
             {!products.error && !products.loading && !products.data?.length && <SupplierEmptyState title="کالایی برای ارسال ندارید."
               description="برای ارسال به انبار، ابتدا یک کالای تأییدشده لازم است."
-              action={onProducts ? <PanelAction secondary onClick={onProducts}>رفتن به ثبت کالا</PanelAction> :
+              action={onProducts ? <PanelAction secondary onClick={onProducts}>رفتن به کالاها و تنوع‌ها</PanelAction> :
                 <PanelAction secondary onClick={products.reload}>دریافت دوبارهٔ کالاها</PanelAction>} />}
             {sourceKind === 'transfer' && sourceId && (sourceInventory.error ? (
               <SupplierResourceState loading={false} error={sourceInventory.error} retry={sourceInventory.reload} />

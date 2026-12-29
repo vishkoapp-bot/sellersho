@@ -182,8 +182,11 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       { id: 'a', title: 'کیف دستی', brand: 'آبی', stock: 5, supplierBaseCost: 50, reviewsCount: 1, rating: 5 },
       { id: 'b', title: 'کفش سفید', stock: 2, supplierBaseCost: 80 },
     ]));
+    else if (path === '/api/v1/supplier/products/a/details') response.end(JSON.stringify({
+      title: 'کیف دستی', brand: 'آبی', specs: {}, categorySlug: 'bag', nicheIds: [], description: '', warranty: '', fulfillmentMethod: 'warehouse', preparationDays: 1,
+    }));
     else if (path === '/api/v1/products/a/reviews') response.end('{"items":[{"id":"review1","displayName":"خریدار نمونه","rating":5,"body":"نظر نمونه درباره کالا","createdAt":"2026-11-24T00:00:00Z"}],"rating":5,"reviewsCount":1,"total":1}');
-    else if (/^\/api\/v1\/supplier\/products\/[ab]\/images$/.test(path)) response.end(JSON.stringify(approvedPhotoRemoval ? [{ id: 'image2', imageUrl: '' }] : [{ id: 'image1', imageUrl: '' }, { id: 'image2', imageUrl: '' }]));
+    else if (/^\/api\/v1\/supplier\/products\/[ab]\/images$/.test(path)) response.end(JSON.stringify(approvedPhotoRemoval ? [{ id: 'image2', imageUrl: '/static/uploads/products/p.webp' }] : [{ id: 'image1', imageUrl: '/static/uploads/products/p.webp' }, { id: 'image2', imageUrl: '/static/uploads/products/p.webp' }]));
     else if (/^\/api\/v1\/supplier\/products\/[ab]\/images\/image1$/.test(path) && request.method === 'DELETE') { deleteRequests++; response.statusCode = 202; response.end('{"pendingReview":true,"amendmentId":"edit-photo"}'); }
     else if (path === '/api/v1/supplier/shipments' && request.method === 'POST') {
       let body = '';
@@ -325,7 +328,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await page.keyboard.press('Enter');
       await page.waitForSelector(mobileMenu, { visible: true });
       const labels = await page.$$eval(`${mobileMenu} summary`, groups => groups.map(group => group.textContent?.trim()));
-      assert.ok(labels.includes('کالا و انبار') && labels.includes('سفارش و مرجوعی'));
+      assert.ok(labels.includes('انبار و محموله') && labels.includes('سفارش و مرجوعی'));
       assert.ok(await page.$(`${mobileMenu} a[aria-current="page"][data-section="overview"]`));
       await page.keyboard.press('Escape');
       await page.waitForSelector(mobileMenu, { hidden: true });
@@ -409,7 +412,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await click('محموله‌های باز');
       await page.waitForFunction(() => document.querySelector('main [aria-current="step"]')?.textContent?.includes('ارسال و برچسب‌ها'));
       assert.equal(new URL(page.url()).searchParams.get('view'), 'open');
-      await page.locator('nav[aria-label="مراحل ثبت کالا و ارسال"] button::-p-text(آماده‌سازی محموله)').click();
+      await page.locator('nav[aria-label="مراحل ارسال به انبار"] button::-p-text(آماده‌سازی محموله)').click();
       await page.waitForFunction(() => new URLSearchParams(location.search).get('view') === 'prepare');
       await page.goBack();
       await page.waitForFunction(() => document.querySelector('main [aria-current="step"]')?.textContent?.includes('ارسال و برچسب‌ها'));
@@ -459,29 +462,14 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('کفش سفید'));
       await page.type('input[placeholder="نام یا برند کالا"]', 'كيف');
       await page.waitForFunction(() => { const content = document.querySelector('main')?.innerText ?? ''; return content.includes('کیف دستی') && !content.includes('کفش سفید'); });
-      await click('گزینه‌های کالا');
-      await click('گالری تصاویر');
-      const deletePhoto = await page.waitForSelector('dialog[open] button[aria-label="حذف تصویر 1"]', { visible: true, timeout: 3500 });
-      assert.ok(deletePhoto);
-      assert.ok(await deletePhoto.evaluate(button => button.getBoundingClientRect().height >= 44 && !button.closest('[class*="opacity-0"]')));
-      await deletePhoto.tap();
-      await page.waitForFunction(() => [...document.querySelectorAll('dialog h3')].some(heading => heading.textContent === 'تصویر حذف شود؟'));
-      await page.keyboard.press('Escape');
-      await page.waitForFunction(() => document.querySelectorAll('dialog[open]').length === 1);
+      assert.equal(await page.$$eval('.supply-product button', list => list.filter(b => b.textContent?.includes('ویرایش')).length), 1);
+      assert.doesNotMatch(await page.$eval('.supply-product', node => node.textContent || ''), /ویرایش قیمت|ویرایش موجودی|گالری تصاویر|مدل‌های کالا/);
+      await click('ویرایش کالا');
+      await page.waitForSelector('.supply-proposal input[id$="-title"]');
+      assert.equal(await page.$eval('.supply-proposal input[id$="-title"]', el => (el as HTMLInputElement).value), 'کیف دستی');
+      await page.click('button[aria-label="بازگشت به کالاها"]');
       assert.equal(deleteRequests, 0);
-      await deletePhoto.tap();
-      await click('تأیید حذف تصویر');
-      await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent?.includes('درخواست حذف تصویر برای بازبینی ارسال شد.'));
-      assert.equal(deleteRequests, 1);
-      assert.equal(await page.$$eval('dialog[open] button[aria-label^="حذف تصویر "]', nodes => nodes.length), 2);
-      await page.keyboard.press('Escape');
-      await page.waitForSelector('dialog[open]', { hidden: true });
-      approvedPhotoRemoval = true;
-      await click('گالری تصاویر');
-      await page.waitForSelector('dialog[open] button[aria-label="حذف تصویر 1"]:disabled', { visible: true });
-      assert.equal(deleteRequests, 1);
-      await page.keyboard.press('Escape');
-      await page.waitForSelector('dialog[open]', { hidden: true });
+      await click('عملیات و جزئیات');
       await click('مشاهده نظرات');
       await page.waitForSelector('dialog[open] #supplier-reviews-title', { visible: true });
       await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent?.includes('نظر نمونه درباره کالا'));
@@ -628,20 +616,13 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await click('کدهای واحد');
       await page.waitForFunction(() => document.querySelector('#inventory-a')?.textContent?.includes('BAG-BLUE-X0001'));
       assert.deepEqual(lotReads, ['lot-a']);
-      await click('عوض‌کردن موجودی');
-      await page.waitForSelector('dialog[open] form', { visible: true, timeout: 3000 });
-      await page.keyboard.press('Escape');
-      await page.waitForSelector('dialog[open]', { hidden: true });
-      assert.ok(await page.evaluate(() => document.activeElement?.textContent?.includes('عوض‌کردن موجودی')));
-      await click('عوض‌کردن موجودی');
-      await page.waitForSelector('dialog[open] form', { visible: true });
-      await page.type('dialog[open] input[aria-label="علت اصلاح موجودی"]', 'شمارش مجدد');
-      await click('ذخیره موجودی');
-      await page.waitForFunction(() => document.querySelector('main [role="alert"]')?.textContent?.includes('به‌روزرسانی موجودی انبار انجام نشد'), { timeout: 4000 });
-      await click('تلاش دوباره');
-      await page.waitForFunction(() => ![...document.querySelectorAll('main [role="alert"]')].some(alert => alert.textContent?.includes('به‌روزرسانی موجودی انبار انجام نشد')));
+      await click('ویرایش در صفحهٔ کالا');
+      await page.waitForSelector('.proposal-editor fieldset');
+      assert.equal(new URL(page.url()).searchParams.get('product'), 'a');
+      assert.match(await page.$eval('.supply-progress [aria-current]', el => el.textContent ?? ''), /قیمت و موجودی/);
+      assert.equal(stockRevised, false);
+      await page.goBack();
       await page.waitForSelector('main article[id^="inventory-"]', { visible: true });
-      await page.waitForFunction(() => [...document.querySelectorAll('main summary')].some(element => element.textContent?.includes('سهم انبار مرکزی') && element.textContent.includes('۵۰٪')));
       assert.equal(stockShareRequests, 0);
 
       const sections = await page.$$eval('aside a[data-section]', links => links.map(link => ({ id: (link as HTMLElement).dataset.section!, label: link.textContent?.trim() })));

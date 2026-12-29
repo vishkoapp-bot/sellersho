@@ -1,23 +1,18 @@
-import { SupplierAvailabilityDialog } from './SupplierAvailabilityDialog';
 import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading } from './SupplierPanel';
-import { GroupedInput, MerchantImage, fa, faText, inputDigits, PanelAction, PanelIssue } from '../common/MerchantUI';
+import { MerchantImage, fa, inputDigits, PanelAction, PanelIssue } from '../common/MerchantUI';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { isAmendment, pendingAmendmentMessage, supplierApi, isSupplierProductActive, proposalStatusCounts, SupplierProductDto, SupplierProposalDto, SupplierProposalStatus } from '../../services/supplierApi';
 import { useSupplierResource } from './useSupplierResource';
-import { ArrowRight, Package, Plus, Edit3, Save, Star, Layers, Image as ImageIcon } from 'lucide-react';
-import { SupplierGalleryModal } from './SupplierGalleryModal';
+import { ArrowRight, Package, Plus, Edit3, Star, Printer } from 'lucide-react';
 import { SupplierVariantsModal, unitCountDiscrepancy } from './SupplierVariantsModal';
-import { RetiredPrintedCodesPanel, retiredPrintedCodesOf, stockAdjustmentErrorMessage, type StockAdjustResponse } from './SupplierInventoryTab';
 import { toPersianDigits } from '../../utils/formatters';
 import { normalizePersianText } from '../../utils/routing';
 import { SupplierReviewsModal } from './SupplierReviewsModal';
 import { SupplierFeedbackModal } from './SupplierFeedbackModal';
 import { SupplierAddonsWidget } from './SupplierAddonsWidget';
 import { SupplierProposeForm } from './SupplierProposeForm';
-import { SupplierSKUSelect, useSupplierVariants } from './SupplierSKUSelect';
-import { SupplierVariantWorkspace } from './SupplierVariantWorkspace';
 
 // Reject-notification deep-link decision (DESIGN.md §4.3-4.4), extracted
 // as a pure function so the guard / consume-once semantics are
@@ -105,17 +100,15 @@ export const SupplierProductsTab: React.FC<{
   onProposalSubmitted?: () => void;
   onOpenWarehouses?: () => void;
   focusProductId?: string;
+  returnToInventory?: () => void;
   onOpenProduct?: (productId: string) => void;
-}> = ({ focusProposalId, onFocusConsumed, onPrepareShipment, openProposal, showProposals, initialProposalFilter, initialOfferFilter, onProposalSubmitted, onOpenWarehouses, focusProductId, onOpenProduct }) => {
+}> = ({ focusProposalId, onFocusConsumed, onPrepareShipment, openProposal, showProposals, initialProposalFilter, initialOfferFilter, onProposalSubmitted, onOpenWarehouses, focusProductId, returnToInventory, onOpenProduct }) => {
   const {
     supplierSession,
-    formatPrice,
-    toPersianDigits,
   } = useStore();
-  const { success, error, warning } = useToast();
+  const { success, error } = useToast();
   const productsResource = useSupplierResource(supplierApi.getProducts);
   const proposalsResource = useSupplierResource(supplierApi.getProposals);
-  const [saving, setSaving] = useState(false);
   const [showAddForm, setShowAddForm] = useState(!!openProposal);
   const [productQuery, setProductQuery] = useState('');
   const [offerOnly, setOfferOnly] = useState(!!initialOfferFilter);
@@ -138,23 +131,20 @@ export const SupplierProductsTab: React.FC<{
   const challenges = useSupplierResource(loadChallenges);
   const warehouses = useSupplierResource(supplierApi.getMyWarehouses);
   const myWarehouses = warehouses.data ?? [];
-  const [originEditingProduct, setOriginEditingProduct] = useState<SupplierProductDto | null>(null);
-  const [edit, setEdit] = useState<{ product: SupplierProductDto; availability: boolean; correction?: SupplierProposalDto } | null>(null);
-  const editingPublished = edit && !edit.availability ? edit : null;
+  const [edit, setEdit] = useState<{ product: SupplierProductDto; correction?: SupplierProposalDto } | null>(null);
   const openEdit = (product: SupplierProductDto, correction?: SupplierProposalDto) => {
-    setEdit({ product, availability: false, correction });
+    setEdit({ product, correction });
     setShowAddForm(true);
   };
   const queued = () => {
     success(pendingAmendmentMessage);
     setEdit(null);
     setShowAddForm(false);
-    void proposalsResource.reload();
+    if (returnToInventory && edit) returnToInventory();
+    else void proposalsResource.reload();
   };
-  const [galleryProduct, setGalleryProduct] = useState<SupplierProductDto | null>(null);
   const [variantsProduct, setVariantsProduct] = useState<SupplierProductDto | null>(null);
   const [unitCountsByProduct, setUnitCountsByProduct] = useState<Record<string, Record<string, number>>>({});
-  const [retiredPrintedCodes, setRetiredPrintedCodes] = useState<string[]>([]);
   const storeUnitCounts = useCallback((productId: string, counts: Record<string, number>) => {
     setUnitCountsByProduct(previous => ({ ...previous, [productId]: counts }));
   }, []);
@@ -181,35 +171,30 @@ export const SupplierProductsTab: React.FC<{
     document.getElementById(`proposal-card-${id}`)?.scrollIntoView({ behavior: 'instant', block: 'center' });
     window.setTimeout(() => setHighlightedProposalId((cur) => (cur === id ? null : cur)), 5000);
   };
-  const [originWarehouseId, setOriginWarehouseId] = useState('');
   const [bulkWarehouseId, setBulkWarehouseId] = useState('');
   const [bulkSaving, setBulkSaving] = useState(false);
   const [bulkResult, setBulkResult] = useState<string | null>(null);
   const warrantyOptions = useSupplierResource(supplierApi.getWarranties);
   const warranties = warrantyOptions.data ?? [];
 
-  const [editingProduct, setEditingProduct] = useState<SupplierProductDto | null>(null);
-  const [editedCostC, setEditedCostC] = useState('');
-
-  // state های جدید برای ویرایش موجودی و همگام‌سازی لحظه‌ای
-  const [editingStockProduct, setEditingStockProduct] = useState<SupplierProductDto | null>(null);
-  const [stockOriginBlockedId, setStockOriginBlockedId] = useState<string | null>(null);
-  const [editedStock, setEditedStock] = useState('');
-  const [stockReason, setStockReason] = useState('');
-  const [stockVariantId, setStockVariantId] = useState('');
-  const stockVariants = useSupplierVariants(editingStockProduct);
-  const [editingSupplyProduct, setEditingSupplyProduct] = useState<SupplierProductDto | null>(null);
-  const [editedSupplyOption, setEditedSupplyOption] = useState<'3hour_local' | '1day' | '3day'>('1day');
   const supplierProducts = productsResource.error ? [] : productsResource.data || [];
+  const editFromInventory = !!returnToInventory;
+  const openedProduct = useRef<string | null>(null);
   const productAvailable = !!focusProductId && supplierProducts.some(product => product.id === focusProductId);
   useEffect(() => {
     if (!productAvailable || productsResource.loading || subTab !== 'active_products' || showAddForm) return;
+    const selected = supplierProducts.find(item => item.id === focusProductId);
+    if (editFromInventory && selected && openedProduct.current !== selected.id) {
+      openedProduct.current = selected.id;
+      openEdit(selected);
+      return;
+    }
     const frame = window.requestAnimationFrame(() => {
       focusedProductRef.current?.focus({ preventScroll: true });
       focusedProductRef.current?.scrollIntoView({ block: 'center' });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [focusProductId, productAvailable, productsResource.loading, subTab, showAddForm]);
+  }, [editFromInventory, focusProductId, productAvailable, productsResource.loading, subTab, showAddForm]);
   const query = normalizePersianText(inputDigits(productQuery.trim().toLowerCase()));
   const visibleProducts = supplierProducts.filter(product =>
     (!offerOnly || product.offerReady === true) && (!query || [product.title, product.brand, product.slug]
@@ -249,42 +234,13 @@ export const SupplierProductsTab: React.FC<{
   const canManageStock = supplierSession?.permissions?.some(permission => permission === 'supplier.manage' || permission === 'inventory.manage');
   const priceReviews = useSupplierResource(supplierApi.getPriceIncreases);
   const priceIncreases = priceReviews.data ?? [];
-  const reloadPriceIncreases = priceReviews.reload;
   const pendingPriceProductIds = new Set(priceIncreases.filter((row) => row.status === 'pending').map((row) => row.productId));
 
-
-  const handleSaveWholesaleCost = async (productId: string) => {
-    if (saving) return;
-    const cost = Number(editedCostC);
-    if (!Number.isSafeInteger(cost) || cost <= 0) {
-      error('قیمت عمده را درست وارد کن.');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const res = await supplierApi.updatePricing(productId, cost);
-      if (isAmendment(res)) { queued(); setEditingProduct(null); setEditedCostC(''); return; }
-      if (res && res.status === 'pending_review') {
-        // Gap 11 — the increase was queued for management review (HTTP 202).
-        warning(res.message || 'درخواست افزایش قیمت برای بررسی مدیریت ثبت شد.');
-        setEditingProduct(null); setEditedCostC('');
-        reloadPriceIncreases();
-        await productsResource.reload();
-      } else {
-        success(`قیمت عمده کالا به ${formatPrice(cost)} تومان تغییر کرد.`); setEditingProduct(null); setEditedCostC(''); await productsResource.reload();
-      }
-    }
-    catch (cause: unknown) { error(cause instanceof Error ? cause.message : 'ذخیره قیمت انجام نشد.'); }
-    finally { setSaving(false); }
-  };
-
-  const showingDialog = !!(edit || galleryProduct || variantsProduct || reviewsProduct || feedbackProposalId || retiredPrintedCodes.length);
-  const editing = originEditingProduct || editingProduct || editingStockProduct || editingSupplyProduct;
+  const showingDialog = !!(edit || variantsProduct || reviewsProduct || feedbackProposalId);
   const emptyList = subTab === 'active_products' && !productsResource.loading && !productsResource.error && !supplierProducts.length;
   const emptyProposals = subTab === 'proposed_offers' && !proposalsResource.loading && !proposalsResource.error && !supplierProposedOffers.length;
   const needsCorrection = subTab === 'proposed_offers' && visibleProposals.find(proposal => proposal.status === 'rejected');
-  const secondary = showAddForm || showingDialog || !!needsCorrection || !!(editing && subTab === 'active_products')
+  const secondary = showAddForm || showingDialog || !!needsCorrection
     || (subTab === 'active_products' && !!(offerOnly || query) && !visibleProducts.length);
   const openButton = <button ref={proposalToggleRef} type="button" aria-expanded={showAddForm} aria-controls="supplier-proposal-form"
     className={'merchant-button supply-propose ' + (secondary ? 'merchant-secondary' : 'merchant-primary')}
@@ -295,18 +251,18 @@ export const SupplierProductsTab: React.FC<{
   return (
     <div className="merchant-stack supply-products">
       {!showAddForm && <SupplierSectionHeading title="مدیریت کالاها"
-        description={'در کالاهای من، قیمت و موجودی را به‌روز کن. نظر مدیر را در پیشنهادها و نتیجهٔ بررسی انحصار را در درخواست‌ها ببین.'}
+        description={'برای تغییر مشخصات، تصاویر، قیمت یا موجودی، «ویرایش کالا» را باز کن. نتیجهٔ ثبت و ویرایش را در «پیشنهادها» و درخواست‌های انحصاری را در «انحصار» ببین.'}
         status={subTab === 'active_products' && stockCount && (
           <>{fa(activeSupplierProducts.length)} کالای فعال{inactiveSupplierProductsCount > 0 && ' · ' + fa(inactiveSupplierProductsCount) + ' غیرفعال'}</>)}
         action={!emptyList && !emptyProposals && subTab !== 'addons' && subTab !== 'my_challenges' && openButton} />}
-      <section id="supplier-proposal-form" ref={proposalFormRef} tabIndex={-1} aria-label={editingPublished ? 'فرم ویرایش کالا' : 'فرم پیشنهاد کالای جدید'} hidden={!showAddForm}>
+      <section id="supplier-proposal-form" ref={proposalFormRef} tabIndex={-1} aria-label={edit ? 'فرم ویرایش کالا' : 'فرم پیشنهاد کالای جدید'} hidden={!showAddForm}>
         {showAddForm && warrantyOptions.error && <PanelIssue retry={warrantyOptions.reload}>فهرست گارانتی دریافت نشد.</PanelIssue>}
       {showAddForm && (
         <SupplierProposeForm
-            returnAction={openButton}
-            edit={editingPublished ? {
-              product: editingPublished.product, canManageStock: !!canManageStock, correction: editingPublished.correction,
-
+            returnAction={returnToInventory && edit ? <PanelAction secondary onClick={returnToInventory}>بازگشت به موجودی</PanelAction> : openButton}
+            edit={edit ? {
+              product: edit.product, canManageStock: !!canManageStock, correction: edit.correction,
+              startAtStock: editFromInventory && edit.product.id === focusProductId && !edit.correction,
             } : undefined}
             onQueued={queued}
             warranties={warranties}
@@ -326,7 +282,7 @@ export const SupplierProductsTab: React.FC<{
         <div role="group" aria-label="بخش‌های کالاها" className="merchant-tabs supply-product-tabs">
           {([
             ['active_products', 'کالاهای من'], ['proposed_offers', 'پیشنهادها'],
-            ['my_challenges', 'درخواست‌ها'], ['addons', 'مکمل‌ها'],
+            ['my_challenges', 'انحصار'], ['addons', 'مکمل‌ها'],
           ] as const).map(([id, label]) => (
             <button key={id} type="button" aria-pressed={subTab === id} onClick={() => setSubTab(id)}>
               {label}
@@ -353,11 +309,7 @@ export const SupplierProductsTab: React.FC<{
               {(query || offerOnly) && visibleProducts.length > 0 && <span role="status" className="merchant-meta">{fa(visibleProducts.length)} نتیجه</span>}
             </div>
           )}
-          <SupplierVariantWorkspace session={supplierSession} onChanged={() => {
-            void productsResource.reload();
-            reloadPriceIncreases();
-          }} />
-          {(nullOriginDirectCount > 0 || bulkResult) && myWarehouses.some(w => w.isActive) && (
+          {(nullOriginDirectCount > 1 || bulkResult) && myWarehouses.some(w => w.isActive) && (
             <details open={bulkResult ? true : undefined} className="supply-detail">
               <summary className="min-h-11 cursor-pointer rounded-lg py-3 text-sm font-bold text-slate-700 focus-visible:ring-2 focus-visible:ring-brand">{nullOriginDirectCount > 0 ? `تعیین مبدأ برای ${toPersianDigits(nullOriginDirectCount)} کالا` : 'نتیجه تعیین مبدأ کالاها'}</summary>
               <p className="merchant-meta">{nullOriginDirectCount > 0 ? 'مبدأ را برای همهٔ این کالاها مشخص کن تا بتوانی موجودی را تغییر بدهی.' : 'همهٔ کالاهای ارسال مستقیم مبدأ دارند.'}</p>
@@ -422,7 +374,7 @@ export const SupplierProductsTab: React.FC<{
                   </div>
                   <div className="supply-product-values">
                     <span>قیمت عمده تو: <strong>{Number.isSafeInteger(effectiveCost) ? fa(effectiveCost) + ' تومان' : 'نامشخص'}</strong></span>
-                    <span>موجودی فعلی: <strong>{Number.isFinite(effectiveStock) ? toPersianDigits(effectiveStock) + ' عدد' : 'نامشخص'}</strong></span>
+                    <span>موجودی فعلی: <strong>{Number.isFinite(effectiveStock) ? fa(effectiveStock) + ' عدد' : 'نامشخص'}</strong></span>
                     {unitCountsByProduct[product.id] && <ProductUnitChip unitCount={sumProductUnitCount(unitCountsByProduct[product.id])} stock={effectiveStock} />}
                   </div>
                 </div>
@@ -431,170 +383,28 @@ export const SupplierProductsTab: React.FC<{
                   {product.fulfillmentMethod && <span>{product.fulfillmentMethod === 'supplier_direct' ? 'ارسال مستقیم' : 'ارسال از انبار مرکزی'}</span>}
                   {product.fulfillmentMethod === 'supplier_direct' && <span>مبدأ: {originDisplay}</span>}
                 </div>
-              {product.fulfillmentMethod === 'supplier_direct' && (originEditingProduct?.id === product.id ? (
-                <div className="supply-form supply-rule">
-                  <label className="supply-field">انبار مبدأ این کالا
-                    <select autoFocus aria-label="انبار مبدأ این کالا" value={originWarehouseId} onChange={event => setOriginWarehouseId(event.target.value)}>
-                    <option value="">— بدون مبدأ (برای ویرایش موجودی اول انبار انتخاب کن) —</option>
-                    {myWarehouses.filter((w: any) => w.isActive).map((w: any) => (<option key={w.id} value={w.id}>{w.name} — {w.cityName}</option>))}
-                  </select>
-                  </label>
-                  <div className="merchant-line">
-                    <PanelAction pending={saving} secondary={showingDialog} onClick={async () => { if (saving) return; setSaving(true); try { if (isAmendment(await supplierApi.updateProductOrigin(product.id, originWarehouseId))) { queued(); setOriginEditingProduct(null); return; } success('مبدأ کالا تغییر کرد.'); setOriginEditingProduct(null); setStockOriginBlockedId(null); await productsResource.reload(); } catch (cause: unknown) { error(cause instanceof Error ? cause.message : 'تغییر مبدأ انجام نشد.'); } finally { setSaving(false); } }}>ذخیره مبدأ</PanelAction>
-                    <PanelAction secondary onClick={() => setOriginEditingProduct(null)}>انصراف</PanelAction>
-                  </div>
-                </div>
-              ) : null)}
-              {editingProduct?.id === product.id && (
-                <div className="supply-form supply-rule">
-                  <label className="supply-field">قیمت عمده جدید (تومان)
-                    <GroupedInput autoFocus aria-label="قیمت عمده جدید (تومان)" value={faText(editedCostC)} onValueChange={setEditedCostC} />
-                  </label>
-                  <div className="merchant-line">
-                    <PanelAction pending={saving} secondary={showingDialog || !!originEditingProduct} onClick={() => handleSaveWholesaleCost(product.id)}>
-                      <Save size={16} aria-hidden />ذخیره قیمت
-                    </PanelAction>
-                    <PanelAction secondary onClick={() => setEditingProduct(null)}>انصراف</PanelAction>
-                  </div>
-                  <p className="merchant-meta">افزایش قیمت ممکن است نیاز به تأیید مدیر داشته باشد.</p>
-                </div>
-              )}
-              {canManageStock && (editingStockProduct?.id === product.id ? (
-                <div className="supply-form supply-rule">
-                  {product.schemaVersion === 2 && <SupplierSKUSelect product={product} rows={stockVariants.rows} selectedId={stockVariantId}
-                    label="تنوع برای اصلاح موجودی" loading={stockVariants.loading} error={stockVariants.error} retry={stockVariants.reload} disabled={saving}
-                    onSelect={id => { setStockVariantId(id); const variant = stockVariants.rows.find(row => row.id === id); setEditedStock(variant ? String(variant.stock) : ''); }} />}
-                  {(supplierStockNeedsOrigin(product) || stockOriginBlockedId === product.id) && (
-                    <div className="supply-between">
-                      <p>برای ویرایش موجودی، اول مبدأ ارسال این کالا را مشخص کن.</p>
-                      <PanelAction secondary={!!originEditingProduct || !!editingProduct || showingDialog}
-                        onClick={() => { setOriginEditingProduct(product); setOriginWarehouseId(product.originSupplierWarehouseId || ''); }}>تعیین مبدأ ارسال</PanelAction>
+                {supplierProposedOffers.filter(p => p.entity_type === 'product_amendment' && p.productId === product.id && p.status === 'pending').map(p =>
+                  <p className="merchant-meta" key={p.id}>{p.title.split(' • ')[0]} در انتظار تأیید سوپرادمین</p>)}
+                <div className="supply-between">
+                  <PanelAction secondary onClick={() => openEdit(product)}>
+                    <Edit3 aria-hidden size={16} strokeWidth={1.5} />ویرایش کالا
+                  </PanelAction>
+                  <details className="supply-detail">
+                    <summary>عملیات و جزئیات</summary>
+                    <div className="supply-product-actions">
+                      <button type="button" onClick={() => { invalidateUnitCounts(product.id); setVariantsProduct(product); }}>
+                        <Printer aria-hidden size={16} strokeWidth={1.5} />واحدها و برچسب‌ها
+                      </button>
+                      {onPrepareShipment && <button type="button" onClick={() => onPrepareShipment(product.id)}>افزودن به محموله</button>}
+                      {(product.reviewsCount ?? 0) > 0 && <button type="button" onClick={() => setReviewsProduct(product)}>
+                        <Star aria-hidden size={16} strokeWidth={1.5} />مشاهده نظرات ({fa(product.reviewsCount!)})
+                      </button>}
                     </div>
-                  )}
-                  <div className="supply-pair">
-                    <label className="supply-field">موجودی کل قابل فروش
-                      <GroupedInput autoFocus aria-label="موجودی کل قابل فروش" value={editedStock} onValueChange={setEditedStock} />
-                    </label>
-                    <label className="supply-field">علت اصلاح موجودی
-                      <input aria-label="علت اصلاح موجودی" value={stockReason} onChange={event => setStockReason(event.target.value)} maxLength={500} />
-                    </label>
-                  </div>
-                  <p className="merchant-meta">موجودی قابل فروش همهٔ انبارها را وارد کن.</p>
-                  <div className="merchant-line">
-                  <PanelAction pending={saving}
-                    secondary={showingDialog || !!originEditingProduct || !!editingProduct || supplierStockNeedsOrigin(product) || stockOriginBlockedId === product.id}
-                    onClick={async () => {
-                      const newStock = Number(editedStock.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))));
-                      if (product.schemaVersion === 2 && (!stockVariantId || !stockVariants.rows.some(row => row.id === stockVariantId))) { error('تنوع دقیق کالا را انتخاب کنید.'); return; }
-                      if (editedStock.trim() === '' || !Number.isSafeInteger(newStock) || newStock < 0 || newStock > 2147483647) {
-                        error('موجودی باید عدد صحیح از صفر تا ۲۱۴۷۴۸۳۶۴۷ باشد.');
-                        return;
-                      }
-                      if (!stockReason.trim()) { error('علت اصلاح موجودی را وارد کنید.'); return; }
-
-                      if (supplierStockNeedsOrigin(product)) { setStockOriginBlockedId(product.id); return; }
-                      if (saving || retiredPrintedCodes.length > 0) return;
-                      setSaving(true);
-                      try {
-                        const response = await supplierApi.updateStock(product.id, newStock, stockReason.trim(), product.schemaVersion === 2 ? stockVariantId : undefined) as unknown as StockAdjustResponse;
-                        if (isAmendment(response)) {
-                          queued(); setEditingStockProduct(null); setStockReason(''); setEditedStock(''); return;
-                        }
-                        if (response.delta !== 0) invalidateUnitCounts(product.id);
-                        if (response.delta < 0) {
-                          const codes = retiredPrintedCodesOf(response);
-                          if (codes.length > 0) setRetiredPrintedCodes(codes);
-                        }
-                        success('موجودی ذخیره شد.');
-                        setEditingStockProduct(null);
-                        setStockOriginBlockedId(null);
-                        setEditedStock('');
-                        setStockReason('');
-                        await productsResource.reload();
-                      } catch (cause: unknown) {
-                        if (isStockOriginRequiredError(cause)) {
-                          setStockOriginBlockedId(product.id);
-                        } else {
-                          error(stockAdjustmentErrorMessage(cause, 'ذخیره موجودی انجام نشد.'));
-                        }
-                      }
-                      finally { setSaving(false); }
-                    }}
-                  >ثبت موجودی</PanelAction>
-                  <PanelAction secondary
-                    onClick={() => {
-                      setEditingStockProduct(null);
-                      setStockOriginBlockedId(null);
-                      setEditedStock('');
-                      setStockReason('');
-                    }}
-                  >انصراف</PanelAction>
-                  </div>
+                    {product.supplierWarranty && <p className="merchant-meta">گارانتی {product.supplierWarranty}</p>}
+                    {product.rating != null && !!product.reviewsCount && <p className="merchant-meta">امتیاز {fa(product.rating)} از ۵</p>}
+                    <p className="merchant-meta">آماده‌سازی سفارش · {effectiveSupplyOption === '3hour_local' ? '۳ ساعته' : effectiveSupplyOption === '3day' ? '۳ روزه' : '۱ روزه'}</p>
+                  </details>
                 </div>
-              ) : null)}
-               {supplierProposedOffers.filter(p => p.entity_type === 'product_amendment' && p.productId === product.id && p.status === 'pending').map(p =>
-                <p className="merchant-meta" key={p.id}>{p.title.split(' • ')[0]} در انتظار تأیید سوپرادمین</p>)}
-              {editing?.id !== product.id && <div className="supply-product-actions">
-                <button type="button" onClick={() => openEdit(product)}><Edit3 aria-hidden size={16} />ویرایش اطلاعات</button>
-                {canManageStock && <button type="button" onClick={() => {
-                  setEditingStockProduct(product);
-                  setStockOriginBlockedId(null);
-                  setStockReason('');
-                  setStockVariantId('');
-                  setEditedStock(product.schemaVersion === 2 ? '' : String(effectiveStock ?? ''));
-                }}>ویرایش موجودی</button>}
-                <button type="button" aria-label={'عوض‌کردن قیمت عمده ' + product.title}
-                  onClick={() => { setEditingProduct(product); setEditedCostC(String(effectiveCost ?? '')); }}>
-                  <Edit3 aria-hidden size={16} />ویرایش قیمت
-                </button>
-                <button type="button" onClick={() => { invalidateUnitCounts(product.id); setVariantsProduct(product); }}>
-                  <Layers aria-hidden size={16} />مدل‌های کالا
-                </button>
-              </div>}
-              <details className="supply-detail">
-                <summary>گزینه‌های کالا</summary>
-                <div className="supply-product-actions">
-                  <button type="button" onClick={() => setEdit({ product, availability: true })}>{product.isActive === false ? 'فعال‌سازی فروش' : 'توقف فروش'}</button>
-                  {onPrepareShipment && <button type="button" onClick={() => onPrepareShipment(product.id)}>افزودن به محموله</button>}
-                  <button type="button" onClick={() => setGalleryProduct(product)}><ImageIcon aria-hidden size={16} />گالری تصاویر</button>
-                  {product.fulfillmentMethod === 'supplier_direct' && (
-                    <button type="button" onClick={() => { setOriginEditingProduct(product); setOriginWarehouseId(product.originSupplierWarehouseId || ''); }}>تغییر مبدأ ارسال</button>
-                  )}
-                  {(product.reviewsCount ?? 0) > 0 && (
-                    <button type="button" onClick={() => setReviewsProduct(product)}><Star aria-hidden size={16} />مشاهده نظرات</button>
-                  )}
-                </div>
-                {product.supplierWarranty && <p className="merchant-meta">گارانتی {product.supplierWarranty}</p>}
-                {(product.reviewsCount ?? 0) > 0 && <p className="merchant-meta">
-                  {product.rating != null && <>امتیاز {fa(product.rating)} از ۵ · </>}{fa(product.reviewsCount!)} نظر
-                </p>}
-              {editingSupplyProduct?.id === product.id ? (
-                <div className="supply-form">
-                  <fieldset className="supply-field" disabled={saving}>
-                    <legend className="supply-label">زمان آماده‌سازی سفارش</legend>
-                    <div className="supply-options">
-                      {([['3hour_local', '۳ ساعته'], ['1day', '۱ روزه'], ['3day', '۳ روزه']] as const).map(([value, label]) => (
-                        <label key={value} className="merchant-line">
-                          <input type="radio" name={`supply-${product.id}`} value={value}
-                            checked={editedSupplyOption === value} onChange={() => setEditedSupplyOption(value)} />
-                          {label}
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                  <div className="merchant-line">
-                    <PanelAction pending={saving} secondary={showingDialog || !!originEditingProduct || !!editingProduct || !!editingStockProduct}
-                      onClick={async () => { if (saving) return; setSaving(true); try { if (isAmendment(await supplierApi.updateSupplyOption(product.id, editedSupplyOption))) { queued(); setEditingSupplyProduct(null); return; } success('سرعت آماده‌سازی ذخیره شد.'); setEditingSupplyProduct(null); await productsResource.reload(); } catch (e: any) { error(e.message || 'ذخیره انجام نشد.'); } finally { setSaving(false); } }}>ذخیره</PanelAction>
-                    <PanelAction secondary onClick={() => setEditingSupplyProduct(null)}>انصراف</PanelAction>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 py-2">
-                  <span className="text-xs text-slate-600">آماده‌سازی سفارش: <strong className="text-brand-deep">{effectiveSupplyOption === '3hour_local' ? '۳ ساعته' : effectiveSupplyOption === '3day' ? '۳ روزه' : '۱ روزه'}</strong></span>
-                  <button type="button" onClick={() => { setEditingSupplyProduct(product); setEditedSupplyOption(effectiveSupplyOption as '3hour_local' | '1day' | '3day'); }} className="min-h-11 rounded-lg bg-white px-3 text-xs font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">ویرایش آماده‌سازی</button>
-                </div>
-              )}
-              </details>
             </article>
             );
           })}
@@ -696,16 +506,10 @@ export const SupplierProductsTab: React.FC<{
       </div>
       </div>
 
-      {edit?.availability && <SupplierAvailabilityDialog product={edit.product} onClose={() => setEdit(null)} onQueued={queued} />}
-      {galleryProduct && (
-        <SupplierGalleryModal productId={galleryProduct.id} productTitle={galleryProduct.title} onClose={() => { setGalleryProduct(null); void proposalsResource.reload(); }} onChanged={() => productsResource.reload()} />
-      )}
       {variantsProduct && (
-        <SupplierVariantsModal key={variantsProduct.id} productId={variantsProduct.id} productTitle={variantsProduct.title} productBaseCost={variantsProduct.supplierBaseCost}
-          onClose={() => { setVariantsProduct(null); void proposalsResource.reload(); }} onUnitCountsLoaded={storeUnitCounts}
-          onChanged={() => { invalidateUnitCounts(variantsProduct.id); void productsResource.reload(); }} />
+        <SupplierVariantsModal key={variantsProduct.id} productId={variantsProduct.id} productTitle={variantsProduct.title}
+          onClose={() => { setVariantsProduct(null); }} onUnitCountsLoaded={storeUnitCounts} />
       )}
-      {retiredPrintedCodes.length > 0 && <RetiredPrintedCodesPanel codes={retiredPrintedCodes} onAcknowledge={() => setRetiredPrintedCodes([])} />}
       {reviewsProduct && (
         <SupplierReviewsModal productId={reviewsProduct.id} productTitle={reviewsProduct.title} rating={reviewsProduct.rating ?? 0} reviewsCount={reviewsProduct.reviewsCount ?? 0} onClose={() => setReviewsProduct(null)} />
       )}

@@ -44,7 +44,7 @@ export function SupplierRevisionFields({ source, prices, uploading, upload, onCh
             setQuery('');
             setPage(Math.floor(prices.models.length / pageSize));
             onChange({ ...prices, models: [...prices.models, {
-              id: crypto.randomUUID(), name: '', options: modelOptions({ id: '', stock: 0, variant_name: '', spnc: '' }), selection: {}, price: '', stock: '0', active: true, images: [], removed: false,
+              id: crypto.randomUUID(), isDefault: false, name: '', options: modelOptions({ id: '', stock: 0, variant_name: '', spnc: '' }), selection: {}, price: '', stock: '0', active: true, images: [], removed: false,
             }] });
           }}>افزودن تنوع</PanelAction>
       </div>
@@ -61,12 +61,18 @@ export function SupplierRevisionFields({ source, prices, uploading, upload, onCh
           <PanelAction secondary onClick={() => patch({ removed: false })}>لغو حذف</PanelAction>
         </div>;
         return <fieldset key={row.id} className="supply-form supply-rule">
-          <legend>{model ? faText(model.variant_name) : 'تنوع جدید'} {model?.is_default && '· پیش‌فرض'}</legend>
+          <legend>{model ? faText(model.variant_name) : 'تنوع جدید'} {row.isDefault && '· پیش‌فرض'}</legend>
           {model ? <div className="supply-between">
             <bdi dir="ltr" className="merchant-meta">{model.spnc}</bdi>
-            <label className="merchant-line"><input type="checkbox" checked={row.active} disabled={model.is_default}
-              title={model.is_default ? 'ابتدا یک مدل دیگر را پیش‌فرض کنید.' : undefined}
+            <label className="merchant-line"><input type="checkbox" checked={row.active} disabled={row.isDefault}
+              title={row.isDefault ? 'ابتدا یک مدل دیگر را پیش‌فرض کنید.' : undefined}
               onChange={e => patch({ active: e.target.checked })} />فعال</label>
+            <label className="merchant-line">
+              <input type="radio" name="default-model" checked={row.isDefault} disabled={!row.active}
+                title={!row.active ? 'ابتدا مدل را فعال کنید.' : undefined}
+                onChange={() => onChange({ ...prices, models: prices.models.map(item => ({ ...item, isDefault: item.id === row.id })) })} />
+              مدل پیش‌فرض
+            </label>
           </div> : axes.map(axis => <div key={axis.id} className="supply-field">
             {axis.name}
             <ProposalSelect aria-label={axis.name} value={row.selection[axis.id] ?? ''}
@@ -88,7 +94,7 @@ export function SupplierRevisionFields({ source, prices, uploading, upload, onCh
               <GroupedInput {...stockAccess} className="supply-input" value={faText(row.stock)} onValueChange={stock => patch({ stock })} />
             </label>}
           </div>
-          {model && source.target.admin && <ModelOptions options={row.options} change={options => patch({ options })} />}
+          {model && <ModelOptions options={row.options} change={options => patch({ options })} />}
           <details>
             <summary className="min-h-11 cursor-pointer">تصاویر مدل · {fa(row.images.length)}</summary>
             {row.images.map((url, i) => <div className="supply-between" key={url}>
@@ -102,7 +108,7 @@ export function SupplierRevisionFields({ source, prices, uploading, upload, onCh
                 onChange={e => { upload(Array.from(e.target.files ?? []), row.id); e.target.value = ''; }} />
             </label>}
           </details>
-          <PanelAction secondary reason={model?.is_default ? 'مدل پیش‌فرض قابل حذف نیست.' : model?.stock ? 'برای حذف، ابتدا موجودی مدل را تعیین تکلیف کنید.' : undefined}
+          <PanelAction secondary reason={row.isDefault || model?.is_default ? 'مدل پیش‌فرض قابل حذف نیست.' : model?.stock ? 'برای حذف، ابتدا موجودی مدل را تعیین تکلیف کنید.' : undefined}
             onClick={() => model ? patch({ removed: true }) : discard()}>{model ? 'حذف تنوع' : 'حذف تنوع جدید'}</PanelAction>
         </fieldset>;
       })}

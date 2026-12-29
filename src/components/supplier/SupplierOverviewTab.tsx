@@ -243,7 +243,7 @@ export function SupplierOverviewTab(navigation: OverviewNavigation) {
       {showNumbers && <SalesAndStock {...navigation} products={products} />}
     </details>
     <nav className="merchant-links" aria-label="کارهای پرکاربرد">
-      <OverviewLink {...navigation} tab="inbound">ثبت کالا و ارسال به انبار <ChevronLeft size={16} /></OverviewLink>
+      <OverviewLink {...navigation} tab="inbound">ارسال به انبار <ChevronLeft size={16} /></OverviewLink>
       <OverviewLink {...navigation} tab="inventory">بررسی موجودی کالاها <ChevronLeft size={16} /></OverviewLink>
     </nav>
   </div>;

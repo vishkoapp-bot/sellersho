@@ -146,6 +146,14 @@ function global:docker { throw 'Local Docker forbidden' }
             subprocess.run([shell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
                             '-File', str(runner)], capture_output=True, check=True, timeout=30)
             cls.pickup = json.loads((owned / 'captured.json').read_text(encoding='utf-8-sig'))['bodies'][1]
+            from deploy_catalog_topics import PANEL
+            catalog = expanded.replace('codex/server-build-fixture', 'main').replace(
+                '-StoreLinkExpansionCommit ' + COMMIT, '-CatalogTopicsCommit ' + PANEL).replace(
+                'switch -Exact ($op) {', "switch -Exact ($op) {\n        'rev-parse HEAD^' { '" + PANEL + "' }")
+            runner.write_text(catalog, encoding='utf-8')
+            subprocess.run([shell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                            '-File', str(runner)], capture_output=True, check=True, timeout=30)
+            cls.catalog = json.loads((owned / 'captured.json').read_text(encoding='utf-8-sig'))['bodies'][1]
         cls.preflight, cls.release = cls.capture['bodies']
         # The build commands live inside the shell's `else` branch and are
         # indented in the emitted script.  Strip presentation whitespace
@@ -222,6 +230,17 @@ function global:docker { throw 'Local Docker forbidden' }
         self.assertNotIn('SELLERSHO_STORE_LINK_PLAN=', self.pickup)
         self.assertNotIn('SELLERSHO_PICKUP_PARCELS_PLAN=', self.release)
         subprocess.run([str(BASH), '-n'], input=self.pickup, text=True, check=True, timeout=10)
+
+    def test_catalog_topics_tooling_does_not_replace_the_application(self):
+        from deploy_catalog_topics import PANEL
+        self.assertIn(f"archive '{COMMIT}' scripts", self.catalog)
+        self.assertIn(f"archive '{PANEL}' | tar", self.catalog)
+        self.assertIn(f"SELLERSHO_CATALOG_TOPICS_PLAN='{PANEL}' python3", self.catalog)
+        self.assertIn('"$runner/scripts/deploy_remote.py"', self.catalog)
+        self.assertNotIn('SELLERSHO_ROLLING=', self.catalog)
+        self.assertNotIn('SELLERSHO_STORE_LINK_PLAN=', self.catalog)
+        self.assertNotIn('SELLERSHO_CATALOG_TOPICS_PLAN=', self.release)
+        subprocess.run([str(BASH), '-n'], input=self.catalog, text=True, check=True, timeout=10)
 
     def test_special_plan_is_explicit_and_separate(self):
         self.assertIn(f"SELLERSHO_STORE_LINK_PLAN='{COMMIT}' python3", self.expansion)

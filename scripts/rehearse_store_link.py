@@ -17,7 +17,11 @@ import zipfile
 import deploy_rolling as rolling
 warehouse = '--warehouse-tapin' in sys.argv
 pickups = '--pickup-parcels' in sys.argv
-if pickups:
+catalog = '--catalog-topics' in sys.argv
+if catalog:
+    import deploy_catalog_topics as plan
+    sys.argv.remove('--catalog-topics')
+elif pickups:
     import deploy_pickup_parcels as plan
     sys.argv.remove('--pickup-parcels')
 elif warehouse:
@@ -75,8 +79,11 @@ class PrivateBridge(rolling.RollingBridge):
 
 def exercise(d, binaries):
     global FINGERPRINT
-    if amendments or warehouse or pickups:
+    if amendments or warehouse or pickups or catalog:
         FINGERPRINT = FINGERPRINT.replace(",'store_link_shares'", "")
+    if catalog:
+        FINGERPRINT = FINGERPRINT.replace("'schema_migrations'",
+            "'schema_migrations','catalog_topic_history','niche_category_roots','supplier_brand_requests','niches','product_niches'")
     if pickups:
         FINGERPRINT = FINGERPRINT.replace("row_to_json(t)::text",
             "(CASE WHEN %L = ''supplier_shipments'' THEN to_jsonb(t) - ''supplier_warehouse_id'' - ''shipping_fare'' - ''split_from_shipment_id'' ELSE to_jsonb(t) END)::text"
@@ -88,7 +95,7 @@ def exercise(d, binaries):
         ).replace("r.tablename,r.tablename);", "r.tablename,r.tablename,r.tablename,r.tablename);")
     key = 'roll' + secrets.token_hex(7)
     git = lambda *args: run('git', '-C', str(ROOT), *args)
-    head = plan.PANEL if amendments or warehouse or pickups else git('rev-parse', 'HEAD')
+    head = plan.PANEL if amendments or warehouse or pickups or catalog else git('rev-parse', 'HEAD')
     release = d / 'release'
     live = d / 'old/backend/migrations'
     for revision, target in [(plan.BASE, d / 'old'), (head, release)]:
@@ -138,6 +145,8 @@ def exercise(d, binaries):
             conf = conf.replace('    listen 80;', '    listen 80;\n    keepalive_timeout 2s;')
         hooks = '\n'.join('    location = /api/' + route + ' { proxy_pass http://' + fake + ':8080; }'
                           for route in ('signup', 'checkout', 'payment/callback', 'counts'))
+        if catalog and ui == 'spare-ui':
+            conf = plan.guard(conf)
         path = d / (ui + '.conf')
         path.write_text(conf.replace('    location /api/ {', hooks + '\n    location /api/ {'), encoding='utf8')
         services[ui] = dict(image=NGINX, volumes=[path.as_posix() + ':/etc/nginx/conf.d/default.conf:ro'])
@@ -227,7 +236,9 @@ def exercise(d, binaries):
         bridge = PrivateBridge(run, inspect, d, edge, plan.BASE, 'example.test')
         bridge.network = key + '_default'
         bridge.contract = plan.CONTRACT
-        bridge.forward_only = pickups
+        bridge.forward_only = pickups or catalog
+        if catalog:
+            bridge.release_contracts = {plan.BASE: plan.BASE_CONTRACT, head: plan.CONTRACT}
         bridge.frontend, bridge.backend = 'spare-ui', 'spare'
         bridge.original = json.loads(run('docker', 'exec', '-i', edge, 'caddy', 'adapt',
                                          '--adapter', 'caddyfile', '--config', '-',
@@ -243,6 +254,10 @@ def exercise(d, binaries):
         if warehouse:
             assert scalar("""INSERT INTO supplier_warehouses(id,supplier_id,name,province_name,city_name)
                 SELECT 'wh-rehearse',id,'fixture','test','test' FROM suppliers ORDER BY id LIMIT 1 RETURNING id""") == 'wh-rehearse'
+        if catalog:
+            scalar("""INSERT INTO categories(id,title,slug,is_active,icon_name) VALUES ('cat-rehearsal','test','test-topic',true,'test');
+                INSERT INTO products(id,title,slug,category_slug,original_price,supplier_base_cost,platform_margin,image_url)
+                VALUES('synth-topic','test','synth-topic','test-topic',100,100,0,'')""")
         initial = history()
         def fingerprint(database='drup_db', snapshot=''):
             prefix = (f"BEGIN ISOLATION LEVEL REPEATABLE READ; SET TRANSACTION SNAPSHOT '{snapshot}';"
@@ -272,13 +287,28 @@ def exercise(d, binaries):
         assert plan.digest(files / plan.NAME) == plan.SHA
         scalar((files / plan.NAME).read_text(encoding='utf8'), 'restored')
         assert scalar(plan.SCHEMA, 'restored') == '1'
-        assert not compare(fingerprint('restored'))
+        # Statement triggers invalidate the public catalog on niche writes.
+        if catalog:
+            assert compare(fingerprint('restored')) == ['public_catalog_generations']
+        else:
+            assert not compare(fingerprint('restored'))
         print('Restored backup verified', len(before), 'existing tables', flush=True)
 
         def expand(pending):
             plan.expand(run, cid('backend'), release, live, history(), history, aliases, pending, scalar, 0)
 
-        locked = 'supplier_shipments' if pickups else 'supplier_warehouses' if warehouse else ('pending_approvals' if amendments else 'stores')
+        def check_guard(paused):
+            result = run('docker', 'exec', edge, 'sh', '-c',
+                "wget -S -O- --post-data='{}' http://127.0.0.1/api/v1/supplier/products/propose 2>&1 || true")
+            assert ('503' in result) == paused
+            assert 'HTTP/' in result
+
+        if catalog:
+            assert scalar(plan.COVERAGE, 'restored') == 't'
+            check_guard(False)
+            handoff(1, bridge.switch, 'orders', plan.BASE)
+            check_guard(True)
+        locked = 'supplier_shipments' if pickups else 'supplier_warehouses' if warehouse else ('pending_approvals' if amendments or catalog else 'stores')
         lock = sp.Popen(['docker', 'exec', pg, 'psql', '-U', 'drup_admin', '-d', 'drup_db', '-c',
                          f'BEGIN; LOCK TABLE {locked} IN ROW EXCLUSIVE MODE; SELECT pg_sleep(7); COMMIT'],
                         stdout=sp.DEVNULL, stderr=sp.DEVNULL)
@@ -291,7 +321,7 @@ def exercise(d, binaries):
         else:
             raise AssertionError('migration was not blocked by writer')
         assert initial == history() and not (live / plan.NAME).exists()
-        assert scalar(plan.BEFORE if amendments or warehouse or pickups else "SELECT to_regclass('public.store_link_shares') IS NULL") == 't'
+        assert scalar(plan.BEFORE if amendments or warehouse or pickups or catalog else "SELECT to_regclass('public.store_link_shares') IS NULL") == 't'
         bridge.verify(plan.BASE)
         assert lock.wait(timeout=12) == 0
         print('Contended DDL aborted safely', flush=True)
@@ -301,6 +331,9 @@ def exercise(d, binaries):
         def check_data():
             current = fingerprint()
             changed = compare(current)
+            if catalog:
+                assert 'public_catalog_generations' in changed
+                changed.remove('public_catalog_generations')
             assert set(changed) <= {'background_job_state', 'observability_alert_state',
                                     'operations_job_runs', 'background_job_outcomes',
                                     'supplier_sla_metrics', 'job_runs'}, changed
@@ -308,7 +341,11 @@ def exercise(d, binaries):
                 assert int(current[name].split('|')[0]) >= int(before[name].split('|')[0])
         check_data()
         print('Expansion and no-op retry verified', flush=True)
-        handoff(1, bridge.switch, 'orders', plan.BASE)
+        if catalog:
+            assert scalar(plan.COVERAGE) == 't'
+            check_guard(True)
+        else:
+            handoff(1, bridge.switch, 'orders', plan.BASE)
         recreate('new')
         try:
             bridge.restore(plan.BASE)
@@ -338,9 +375,15 @@ def exercise(d, binaries):
         eventually(lambda: get('frontend')['status'] == 'ok')
         print('Rejected wrong revision and offline candidate', flush=True)
         handoff(2, lambda: bridge.restore(head), 'spare-orders', head)
-        # The pickup floor permits only a cold recovery with the new binary.
-        if pickups:
-            assert bridge.exposed and scalar(plan.UNASSIGNED) == 't'
+        # A forward-only floor requires the new binary on both pairs for recovery.
+        if pickups or catalog:
+            assert bridge.exposed
+            if catalog:
+                check_guard(False)
+                (d / 'spare-ui.conf').write_text(healthy.replace('http://backend:', 'http://spare:').replace(
+                    'http://orders:', 'http://spare-orders:'), encoding='utf8')
+            else:
+                assert scalar(plan.UNASSIGNED) == 't'
             services['spare'] = backend('new')
             for service in ('spare', 'spare-ui'):
                 compose('up', '-d', '--pull', 'never', '--force-recreate', service)
@@ -360,9 +403,9 @@ def exercise(d, binaries):
             share = scalar("""INSERT INTO store_link_shares(store_id)
                           SELECT id FROM stores ORDER BY id LIMIT 1 RETURNING store_id""")
         assert share
-        recovery = head if pickups else plan.BASE
+        recovery = head if pickups or catalog else plan.BASE
         handoff(3, bridge.switch, 'orders', recovery)
-        recreate('new' if pickups else 'old')
+        recreate('new' if pickups or catalog else 'old')
         handoff(4, lambda: bridge.restore(recovery), 'spare-orders', recovery)
         post('payment/callback', 4)
         post('payment/callback', 4)
@@ -373,7 +416,11 @@ def exercise(d, binaries):
         assert run('docker', 'exec', cid('backend'), 'cat', '/app/static/marker') == 'kept'
         assert history() == {**initial, plan.NAME: plan.SHA}
         assert scalar(plan.SCHEMA) == '1'
-        if pickups:
+        if catalog:
+            check_guard(False)
+            assert scalar(plan.COVERAGE) == 't'
+            assert scalar("SELECT count(*) FROM product_niches WHERE product_id='synth-topic'") == '1'
+        elif pickups:
             assert scalar(plan.UNASSIGNED) == 't'
         elif warehouse:
             assert scalar("""SELECT id FROM supplier_warehouses WHERE tapin_shop_id='fixture-shop'

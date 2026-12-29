@@ -118,3 +118,35 @@ the verified migration file and its ledger entry. Recover forward using the
 candidate or a later compatible binary. Verify primary HTTPS, identity, old
 and new assets, ledger checksum, columns, unique index and shipment totals
 read-only. Never run down SQL or restore a snapshot over accepted traffic.
+
+## Catalog and supplier brands
+
+The one-time transition from `8615f87` to `c7bcf74` uses the direct child
+on main for tools only. Rehearse with
+`python scripts/rehearse_store_link.py --catalog-topics <binary-directory>`
+using old-app, new-app and migrate-linux built from these exact releases.
+Exercise the proxy with stock idle timers. Check the restored database,
+the contended lock and retry, link coverage, failed candidate, handoff and
+forward recovery. Report results and obtain separate production approval.
+
+After approval, use
+`./deploy.ps1 -BuildOnServer -PrimaryHost sellersho.com -CatalogTopicsCommit c7bcf7475e10fd2ef04561f40aff8fe1755afe0f`.
+The original HTTPS edge routes to a spare running the old release. While
+it serves, supplier registration, activation, profile and catalog writes
+and admin product, approval, category and niche writes return HTTP 503 with
+Retry-After 120. Clients should retain input and retry after the transition.
+No request is replayed. Keep imports paused during the handoff. Check the
+old and new API signatures against their own revisions. Check the verified
+backup, persistent files, history and empty pricing overrides before DDL.
+Drain before migrating. Use a 100 ms migration lock timeout, 3 s statement
+timeout and 15 s total runner limit. Verify the trigger, reservation index,
+approval constraint, archived assignments and exact product topic sets.
+
+With an unchanged ledger and a confirmed abort, resume the original upstream.
+After migration or any uncertain result, preserve the current route and both
+pairs. Inspect the active Caddy routes, readiness, ledger checksum, migration
+file and upstream identities before forward repair. Never expose the previous
+unguarded writers or overwrite accepted traffic with a backup. Bring up the
+reviewed candidate or a compatible successor privately, verify the release,
+then hand off and drain the spare. Check identity, readiness, assets and
+catalog counts read-only.

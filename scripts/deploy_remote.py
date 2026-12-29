@@ -570,9 +570,10 @@ plan = os.environ.get('SELLERSHO_STORE_LINK_PLAN', '')
 amendment_plan = os.environ.get('SELLERSHO_AMENDMENT_PLAN', '')
 warehouse_plan = os.environ.get('SELLERSHO_WAREHOUSE_TAPIN_PLAN', '')
 pickup_plan = os.environ.get('SELLERSHO_PICKUP_PARCELS_PLAN', '')
-if sum(map(bool, (plan, amendment_plan, warehouse_plan, pickup_plan))) > 1:
+catalog_plan = os.environ.get('SELLERSHO_CATALOG_TOPICS_PLAN', '')
+if sum(map(bool, (plan, amendment_plan, warehouse_plan, pickup_plan, catalog_plan))) > 1:
     raise SystemExit('Conflicting expansion plans')
-plan = plan or amendment_plan or warehouse_plan or pickup_plan
+plan = plan or amendment_plan or warehouse_plan or pickup_plan or catalog_plan
 ordinary_rolling = os.environ.get('SELLERSHO_ROLLING') == '1'
 if plan and (ordinary_rolling or sys.argv[3] != '0'):
     raise SystemExit('Conflicting deployment modes')
@@ -589,7 +590,9 @@ if rolling:
     guarded = set(run('git', '-C', str(root), 'diff', '--name-only', active_revision, commit,
                       '--', *guarded_paths, capture=True).splitlines())
     if plan:
-        if pickup_plan:
+        if catalog_plan:
+            import deploy_catalog_topics as link_plan
+        elif pickup_plan:
             import deploy_pickup_parcels as link_plan
         elif warehouse_plan:
             import deploy_warehouse_tapin as link_plan
@@ -638,7 +641,10 @@ if rolling:
             raise SystemExit('Expansion requires the existing primary site')
         primary_host_overridden = False
         bridge.contract = link_plan.CONTRACT
-        bridge.forward_only = bool(pickup_plan)
+        bridge.forward_only = bool(pickup_plan or catalog_plan)
+        if catalog_plan:
+            bridge.release_contracts = {link_plan.BASE: link_plan.BASE_CONTRACT, commit: link_plan.CONTRACT}
+            bridge.configure_spare = link_plan.guard
     bridge.verify(active_revision)
 # Let Compose read the optional Post credentials from the restricted .env
 # when the running container carries only empty defaults.
@@ -1469,9 +1475,16 @@ try:
             raise RuntimeError('Insufficient PostgreSQL capacity for the bridge')
         bridge.prepare()
         bridge.verify(active_revision)
+        if catalog_plan:
+            link_plan.check_history(release / 'backend/migrations', root / 'backend/migrations',
+                                    applied_before, aliases, pending_names, lambda sql: psql_scalar(PSQL, sql))
+            bridge.switch()
+            print('Existing catalog writers drained. Guarded spare is serving.', flush=True)
         link_plan.expand(run, 'drup_backend', release, root / 'backend/migrations',
                          applied_before, query_applied, aliases, pending_names,
                          lambda sql: psql_scalar(PSQL, sql), backup_proc.returncode)
+        if catalog_plan and psql_scalar(PSQL, link_plan.COVERAGE) != 't':
+            raise RuntimeError('Catalog coverage differs from verified branches')
         check_manifest_recorded(manifest, query_applied(), release / 'backend/migrations')
     elif rolling:
         check_manifest_recorded(manifest, applied_before, release / 'backend/migrations')
@@ -1517,7 +1530,8 @@ try:
         if not plan:
             bridge.prepare()
         bridge.verify(active_revision)
-        bridge.switch()
+        if not catalog_plan:
+            bridge.switch()
         print('Temporary release serving traffic', flush=True)
     changed = True
     # OBS-01 (C-02): ship the collector compose file with the release so
@@ -1668,6 +1682,10 @@ try:
     append_record(root, rollback_point)
     print('DEPLOYED', commit, 'BACKUP', backup, flush=True)
 except Exception as deploy_error:
+    if catalog_plan and (bridge.exposed or (bridge.on_bridge and query_applied() != applied_before)):
+        # DDL may commit before delivery of the runner response. Keep the protected
+        # spare and the candidate. Never put old writers back on the new schema.
+        raise RuntimeError('Catalog transition requires forward repair. Preserve both pairs and inspect routing.') from deploy_error
     if pickup_plan and bridge.exposed:
         raise RuntimeError('Candidate may have accepted parcels. Keep routing and repair forward.') from deploy_error
     if rolling and bridge.unsafe:

@@ -10,6 +10,7 @@ param(
     [string]$ProductAmendmentCommit = '',
     [string]$WarehouseTapinCommit = '',
     [string]$PickupParcelsCommit = '',
+    [string]$CatalogTopicsCommit = '',
     [switch]$AllowServiceRestart
 )
 $ErrorActionPreference = 'Stop'
@@ -100,6 +101,23 @@ if ($PickupParcelsCommit) {
     $prepareRunner = @"
 set -o pipefail
 runner=`$(mktemp -d /opt/drup/.pickup-parcels-tools.XXXXXXXX)
+trap 'rm -rf -- "`$runner"' EXIT
+git -C '$Target' archive '$toolsCommit' scripts | tar -xf - -C "`$runner"
+"@
+}
+if ($CatalogTopicsCommit) {
+    if ($PickupParcelsCommit -or $WarehouseTapinCommit -or $ProductAmendmentCommit -or $CatalogTopicsCommit -cne 'c7bcf7475e10fd2ef04561f40aff8fe1755afe0f' -or
+        $branch -cne 'main' -or $StoreLinkExpansionCommit -or !$BuildOnServer -or $AllowServiceRestart -or
+        $EnableSSL -or $MoveXray443 -or $RequirePrimaryHTTPS -or $SshHost -cne 'sellersho-newserver' -or
+        $PrimaryHost -cne 'sellersho.com' -or (Run-Git -GitArgs @('rev-parse','HEAD^')) -cne $CatalogTopicsCommit) {
+        throw 'Catalog topics release requires the approved application and its release tools on main.'
+    }
+    $commit = $CatalogTopicsCommit
+    $releaseMode = "SELLERSHO_CATALOG_TOPICS_PLAN='$commit' "
+    $runnerRoot = '$runner'
+    $prepareRunner = @"
+set -o pipefail
+runner=`$(mktemp -d /opt/drup/.catalog-topics-tools.XXXXXXXX)
 trap 'rm -rf -- "`$runner"' EXIT
 git -C '$Target' archive '$toolsCommit' scripts | tar -xf - -C "`$runner"
 "@

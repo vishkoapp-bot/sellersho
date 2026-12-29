@@ -90,6 +90,8 @@ class RollingBridge:
         self.on_bridge = False
         self.unsafe = False
         self.contract = None
+        self.release_contracts = {}
+        self.configure_spare = None
         self.forward_only = False
         self.exposed = False
 
@@ -120,8 +122,9 @@ class RollingBridge:
             return json.loads(self.probe(frontend, 80, path, edge=not frontend))
 
         version = read("/api/version")
-        if version.get("commit") != expected or (self.contract and
-                any(version.get(k) != self.contract for k in ("routesHash", "contractVersion"))):
+        contract = self.release_contracts.get(expected, self.contract)
+        if version.get("commit") != expected or (contract and
+                any(version.get(k) != contract for k in ("routesHash", "contractVersion"))):
             raise RuntimeError("Upstream release identity mismatch")
         ready = read("/api/ready")
         if any(ready.get(k) != v for k, v in (("status", "ok"), ("postgres", "up"), ("redis", "up"))):
@@ -206,6 +209,8 @@ class RollingBridge:
         original_nginx = (self.root / "nginx.conf").read_text(encoding="utf-8")
         if "proxy_pass http://backend:8080" not in original_nginx:
             raise RuntimeError("Unexpected nginx upstream")
+        if self.configure_spare:
+            original_nginx = self.configure_spare(original_nginx)
         nginx.write_text(original_nginx.replace("http://backend:8080", "http://" + self.backend + ":8080"), encoding="utf-8")
         self.start_container(self.frontend, frontend, {
             "/usr/share/nginx/html": None, "/etc/nginx/conf.d/default.conf": nginx, "/var/log/nginx": None,

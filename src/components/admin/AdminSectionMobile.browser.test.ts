@@ -498,3 +498,50 @@ test('super admin sees grouped SKU stock and price in one review', { timeout: 60
     await page.waitForSelector('dialog[open]', { hidden: true });
     await page.waitForFunction(() => !document.querySelector('#admin-main article'));
   }));
+
+test('amendment comparison pairs old and proposed photos and filters unchanged fields', { timeout: 60000 }, () =>
+  visit('/admin?admin=super&supplier-edit&photos&section=approvals', 390, async page => {
+    await clickText(page, 'مقایسه و بررسی تغییر');
+    await waitText(page, 'حذف تنوع · مدل سبز');
+    await waitText(page, 'افزودن تنوع · مدل مشکی');
+    assert.equal(await page.$eval('dialog[open]', d => d.textContent?.includes('مشترک')), false);
+    assert.equal(await page.$$eval('dialog[open] img', nodes => nodes.length), 4);
+    for (const width of [320, 390, 1440]) {
+      await page.setViewport({ width, height: 900 });
+      assert.equal(await page.$eval('dialog[open]', d => d.scrollWidth > d.clientWidth), false);
+    }
+    await clickText(page, 'رد درخواست');
+    await page.waitForSelector('dialog textarea');
+  }));
+
+for (const central of [true, false]) test('super admin edits published catalog item ' + (central ? 'central' : 'supplier'), { timeout: 60000 }, () =>
+  visit('/admin?admin=super&section=catalog&edit-catalog' + (central ? '&central' : ''), 390, async page => {
+    await clickText(page, 'ویرایش کالا');
+    const field = '.supply-proposal input[id$="-title"]';
+    await page.waitForSelector(field);
+    assert.equal(await hasOverflow(page), false);
+    await page.focus(field);
+    await page.keyboard.press('End');
+    await page.keyboard.sendCharacter(' جدید');
+    await page.click('.supply-progress li:nth-child(2) button');
+    await page.waitForSelector('.proposal-editor fieldset');
+    assert.equal(await page.$eval('.proposal-editor', el => el.textContent?.includes('قیمت عمدهٔ کالا')), !central);
+    if (!central) {
+      await clickText(page, 'بسته‌بندی، محدودیت خرید و تخفیف', 'summary');
+      const weight = '.proposal-editor details[open] input';
+      await page.focus(weight);
+      await page.keyboard.down('Control');
+      await page.keyboard.press('a');
+      await page.keyboard.up('Control');
+      await page.keyboard.sendCharacter('۴۵۰');
+    }
+    assert.equal(await hasOverflow(page), false);
+    await page.click('.supply-progress li:last-child button');
+    await clickText(page, 'ذخیره و انتشار تغییرات');
+    await page.waitForSelector('.supply-proposal', { hidden: true });
+    const writes = await page.evaluate(() => (window as any).adminMobileFixture.productWrites);
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].version, 'snapshot1');
+    if (!central) assert.deepEqual(writes[0].edits[1].changes, { weightGrams: 450 });
+    assert.equal(writes[0].edits[0].changes.title, 'کیف چرمی دستی جدید');
+  }));

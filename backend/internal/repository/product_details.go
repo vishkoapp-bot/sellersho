@@ -33,7 +33,7 @@ type SupplierDetails struct {
 	Specs       map[string]string `json:"specs"`
 }
 
-func readAmendmentDetails(ctx context.Context, q productQueries, supplier, id string) (json.RawMessage, error) {
+func readAmendmentDetails(ctx context.Context, q productQueries, supplier any, id string) (json.RawMessage, error) {
 	var raw []byte
 	err := q.QueryRowContext(ctx, `SELECT jsonb_build_object('title',title,'brand',coalesce(brand,''),'barcode',coalesce(barcode,''),'categorySlug',category_slug,
  'nicheIds',COALESCE((SELECT jsonb_agg(niche_id ORDER BY niche_id) FROM product_niches WHERE product_id=p.id),'[]'),
@@ -41,7 +41,7 @@ func readAmendmentDetails(ctx context.Context, q productQueries, supplier, id st
  'weightGrams',coalesce(weight_grams,0),'lengthMm',coalesce(length_mm,0),'widthMm',coalesce(width_mm,0),'heightMm',coalesce(height_mm,0),
  'packagingLengthMm',coalesce(packaging_length_mm,0),'packagingWidthMm',coalesce(packaging_width_mm,0),'packagingHeightMm',coalesce(packaging_height_mm,0),
  'preparationDays',preparation_days,'fulfillmentMethod',fulfillment_method,'specs',coalesce(specs,'{}'))
- FROM products p WHERE id=$1 AND supplier_id=$2`, id, supplier).Scan(&raw)
+ FROM products p WHERE id=$1 AND supplier_id IS NOT DISTINCT FROM $2::varchar`, id, supplier).Scan(&raw)
 	return raw, err
 }
 
@@ -95,7 +95,7 @@ func (r *SupplierRepository) ApplyProductDetails(ctx context.Context, supplier, 
 	specs, _ := json.Marshal(d.Specs)
 	_, err := tx.ExecContext(ctx, `UPDATE products SET title=$3,brand=$4,barcode=NULLIF($5,''),category_slug=$6,supplier_warranty=$7,description=$8,is_original=$9,
  weight_grams=$10,length_mm=$11,width_mm=$12,height_mm=$13,packaging_length_mm=NULLIF($14,0),packaging_width_mm=NULLIF($15,0),packaging_height_mm=NULLIF($16,0),
- preparation_days=$17,fulfillment_method=$18,specs=$19,updated_at=now() WHERE id=$1 AND supplier_id=$2`, id, supplier, d.Title, d.Brand, d.Barcode, d.Category, d.Warranty, d.Description, d.Original, d.Weight, d.Length, d.Width, d.Height, d.PackLength, d.PackWidth, d.PackHeight, d.Preparation, d.Fulfillment, string(specs))
+ preparation_days=$17,fulfillment_method=$18,specs=$19,updated_at=now() WHERE id=$1 AND supplier_id IS NOT DISTINCT FROM NULLIF($2,'')`, id, supplier, d.Title, d.Brand, d.Barcode, d.Category, d.Warranty, d.Description, d.Original, d.Weight, d.Length, d.Width, d.Height, d.PackLength, d.PackWidth, d.PackHeight, d.Preparation, d.Fulfillment, string(specs))
 	if err != nil {
 		return err
 	}

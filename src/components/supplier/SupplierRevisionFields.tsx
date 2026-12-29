@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { ProposalSelect } from './ProposalSelect';
 import { MerchantImage, fa, faText, GroupedInput, PanelAction } from '../common/MerchantUI';
 import { HelpExplainer } from '../common/HelpExplainer';
-import { stockChanged, type PriceStockDraft, type PublishedProduct } from './supplierRevision';
+import { SHIPPING_CLASS_OPTIONS, TAX_CLASS_OPTIONS } from './SupplierProductDefinitionEditor';
+import { modelOptions, stockChanged, type PriceStockDraft, type PublishedProduct } from './supplierRevision';
 
 export function SupplierRevisionFields({ source, prices, uploading, upload, onChange }: {
   uploading: boolean;
@@ -43,7 +44,7 @@ export function SupplierRevisionFields({ source, prices, uploading, upload, onCh
             setQuery('');
             setPage(Math.floor(prices.models.length / pageSize));
             onChange({ ...prices, models: [...prices.models, {
-              id: crypto.randomUUID(), name: '', selection: {}, price: '', stock: '0', active: true, images: [], removed: false,
+              id: crypto.randomUUID(), name: '', options: modelOptions({ id: '', stock: 0, variant_name: '', spnc: '' }), selection: {}, price: '', stock: '0', active: true, images: [], removed: false,
             }] });
           }}>افزودن تنوع</PanelAction>
       </div>
@@ -87,6 +88,7 @@ export function SupplierRevisionFields({ source, prices, uploading, upload, onCh
               <GroupedInput {...stockAccess} className="supply-input" value={faText(row.stock)} onValueChange={stock => patch({ stock })} />
             </label>}
           </div>
+          {model && source.target.admin && <ModelOptions options={row.options} change={options => patch({ options })} />}
           <details>
             <summary className="min-h-11 cursor-pointer">تصاویر مدل · {fa(row.images.length)}</summary>
             {row.images.map((url, i) => <div className="supply-between" key={url}>
@@ -113,4 +115,45 @@ export function SupplierRevisionFields({ source, prices, uploading, upload, onCh
         <input className="supply-input" maxLength={500} value={prices.reason} onChange={e => onChange({ ...prices, reason: e.target.value })} />
       </label>}
   </fieldset>;
+}
+
+type Options = ReturnType<typeof modelOptions>;
+
+function localTime(iso: string) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '' : new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function ModelOptions({ options, change }: { options: Options; change: (next: Options) => void }) {
+  const number = (key: keyof Options, label: string) => <label className="supply-field">{label}
+    <GroupedInput className="supply-input" value={faText(options[key])} onValueChange={next => change({ ...options, [key]: next })} />
+  </label>;
+  return <details>
+    <summary className="min-h-11 cursor-pointer">بسته‌بندی، محدودیت خرید و تخفیف</summary>
+    <div className="supply-pair">
+      {number('weightGrams', 'وزن (گرم)')}
+      {number('lengthMm', 'طول (میلی‌متر)')}
+      {number('widthMm', 'عرض (میلی‌متر)')}
+      {number('heightMm', 'ارتفاع (میلی‌متر)')}
+      {number('min', 'حداقل خرید')}
+      {number('max', 'حداکثر خرید')}
+      {(['shippingClass', 'taxClass'] as const).map(key => {
+        const shipping = key === 'shippingClass';
+        const label = shipping ? 'کلاس حمل‌ونقل' : 'کلاس مالیاتی';
+        return <div className="supply-field" key={key}>{label}
+          <ProposalSelect aria-label={label} value={options[key]} onPick={next => change({ ...options, [key]: next })}>
+            {(shipping ? SHIPPING_CLASS_OPTIONS : TAX_CLASS_OPTIONS).map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </ProposalSelect>
+        </div>;
+      })}
+      {number('salePrice', 'قیمت تخفیف‌دار (تومان)')}
+      {options.salePrice && (['saleFrom', 'saleTo'] as const).map(key => <label className="supply-field" key={key}>
+        {key === 'saleFrom' ? 'شروع تخفیف' : 'پایان تخفیف'}
+        <input type="datetime-local" className="supply-input" value={localTime(options[key])} onChange={e => {
+          change({ ...options, [key]: e.target.value ? new Date(e.target.value).toISOString() : '' });
+        }} />
+      </label>)}
+    </div>
+  </details>;
 }

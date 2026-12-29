@@ -156,7 +156,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
       setApprovalFilter(filter);
     }} />,
     'suppliers': () => <AdminSuppliersTab />,
-    'catalog': () => <AdminCatalogTab />,
+    'catalog': () => <AdminCatalogTab canEdit={roles.includes('super_admin')} />,
     'orders': () => <AdminOrdersTab />,
     'commission': () => <AdminCommissionTab />,
     'warehouses': () => <>{roles.includes('super_admin') && <PlatformTapinSettings />}<AdminWarehousesTab /></>,

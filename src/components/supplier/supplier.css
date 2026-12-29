@@ -738,6 +738,7 @@
   }
   @media (height >= 36rem) and (width >= 22rem) {
     .proposal-actions { inset-block-end: calc(-1 * var(--m-lg)); padding-block-end: var(--m-md); }
+    .admin-product-editor .proposal-actions { inset-block-end: 0; }
   }
   .proposal-title {
     & h2 { font-size: var(--m-h2); }

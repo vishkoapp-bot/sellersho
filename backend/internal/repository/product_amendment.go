@@ -54,14 +54,15 @@ var ErrAmendmentStale = errors.New("اطلاعات کالا تغییر کرده 
 var ErrInvalidProductDetails = errors.New("اطلاعات کالا، دسته‌بندی، موضوع و ابعاد را بررسی کنید.")
 
 type ProductAmendment struct {
-	Action    string          `json:"action"`
-	Product   string          `json:"productId"`
-	Method    string          `json:"method"`
-	Operation string          `json:"operation"`
-	Changes   json.RawMessage `json:"changes"`
-	Previous  json.RawMessage `json:"previous"`
-	Actor     string          `json:"actor"`
-	Key       string          `json:"key,omitempty"`
+	directAdmin bool
+	Action      string          `json:"action"`
+	Product     string          `json:"productId"`
+	Method      string          `json:"method"`
+	Operation   string          `json:"operation"`
+	Changes     json.RawMessage `json:"changes"`
+	Previous    json.RawMessage `json:"previous"`
+	Actor       string          `json:"actor"`
+	Key         string          `json:"key,omitempty"`
 }
 type ApplyAmendment func(context.Context, string, ProductAmendment) error
 
@@ -105,7 +106,16 @@ func (a ProductAmendment) RevisionParts() ([]ProductAmendment, error) {
 			key += ":" + stock.Variant
 		default:
 			path := strings.Split(line.Operation, "/")
-			if len(path) != 3 || path[0] != "variants" || !revisionModelID(path[1]) || (path[2] != "model" && path[2] != "pricing" && path[2] != "remove" && path[2] != "add" && path[2] != "gallery") {
+			if len(path) != 3 || path[0] != "variants" || !revisionModelID(path[1]) {
+				return nil, ErrInvalidProductDetails
+			}
+			switch path[2] {
+			case "model", "pricing", "remove", "add", "gallery":
+			case "physical", "cart-limits", "sale":
+				if !a.directAdmin {
+					return nil, ErrInvalidProductDetails
+				}
+			default:
 				return nil, ErrInvalidProductDetails
 			}
 		}

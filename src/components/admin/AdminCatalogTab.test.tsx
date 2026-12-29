@@ -139,7 +139,7 @@ test('D2 dedupe, stale-while-revalidate, focus debounce and timeout error', { ti
       respond(res, mode);
       return;
     }
-    res.setHeader('Content-Type', 'text/html');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.end('<div id="root"></div><script>' + bundle.outputFiles[0].text + '</script>');
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/drup/platform/internal/auth"
 	"net/http/httptest"
 	"net/url"
 	"slices"
@@ -231,6 +232,14 @@ func TestAdminActiveCatalogReturnsSupplierNamesForPublishedProducts(t *testing.T
 	for _, row := range readCatalog() {
 		if row.ID == fixture.product {
 			t.Fatal("inactive product is visible in the active catalog")
+		}
+	}
+	req := httptest.NewRequest("GET", "/api/v1/admin/products/active-catalog?inactive=1", nil)
+	for _, role := range []string{"admin", "super_admin"} {
+		w := httptest.NewRecorder()
+		wr69AdminProducts(w, req.WithContext(context.WithValue(req.Context(), userClaimsKey, &auth.UserClaims{UserID: fixture.user, Role: role})), db)
+		if w.Code != 200 || strings.Contains(w.Body.String(), `"id":"`+fixture.product+`"`) != (role == "super_admin") {
+			t.Fatalf("inactive product scope for %s: %d", role, w.Code)
 		}
 	}
 }

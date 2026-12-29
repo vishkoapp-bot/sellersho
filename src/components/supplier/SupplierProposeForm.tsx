@@ -336,6 +336,10 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   const { success, error } = useToast();
 
   const [restoredDraft] = useState<Partial<ProposeDraftV1> | null>(() => published?.draft ?? readDraftFromStorage(draftKey));
+  const admin = published?.target.admin;
+  const central = !!admin && !published?.target.product.supplierId;
+  const [active, setActive] = useState(published?.target.product.isActive !== false);
+  const activeChanged = !!admin && !central && active !== (published?.target.product.isActive !== false);
   const [prices, setPrices] = useState(() => published && priceStockDraft(published));
   const [barcode, setBarcode] = useState(published?.details.barcode ?? '');
   const [specs, setSpecs] = useState<string[][]>(() => Object.entries(published?.details.specs ?? {}));
@@ -388,6 +392,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   const nichesResource = useSupplierResource(catalogApi.getNiches);
   const allNiches = nichesResource.error ? [] : nichesResource.data ?? [];
   const [selectedNicheIds, setSelectedNicheIds] = useState<string[]>(() => {
+    if (published) return published.details.nicheIds;
     const ids = restoredDraft?.selectedNicheIds;
     return Array.isArray(ids) && ids.length === 1 && typeof ids[0] === 'string' ? ids : [];
   });
@@ -396,7 +401,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   const [prepDays, setPrepDays] = useState(restoredDraft?.prepDays ?? '1');
   const [fulfillment, setFulfillment] = useState(restoredDraft?.fulfillment ?? 'warehouse');
   const [warehouseId, setWarehouseId] = useState(restoredDraft?.warehouseId ?? '');
-  const warehousesResource = useSupplierResource(supplierApi.getOriginWarehouseOptions);
+  const warehousesResource = useSupplierResource(admin?.warehouses ?? supplierApi.getOriginWarehouseOptions);
   const [productType, setProductType] = useState<'simple' | 'variable'>(restoredDraft?.productType === 'variable' ? 'variable' : 'simple');
   const [productSchema,setProductSchema]=useState<ProductSchema>(() => {
     const s = restoredDraft?.productSchema;
@@ -697,7 +702,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     if (specs.some(([key, value]) => !key.trim() || !String(value).trim()) || new Set(specs.map(([k]) => k.trim())).size !== specs.length) {
       return 'نام و مقدار هر ویژگی را کامل کنید. نام‌ها نباید تکراری باشند.';
     }
-    return priceStockIssue(published, prices);
+    return central ? undefined : priceStockIssue(published, prices);
   };
   const goNext = () => {
     if (imageReason) return;
@@ -815,7 +820,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     try {
       const uploaded: string[] = [];
       for (const file of files) {
-        const { imageUrl } = await supplierApi.uploadVariantImage(file, sessionToken);
+        const { imageUrl } = await supplierApi.uploadVariantImage(file, sessionToken, admin ? published?.target.product.id : undefined);
         if (!isUploadPath(imageUrl, 'products')) throw new Error('نشانی تصویر بارگذاری‌شده معتبر نیست.');
         uploaded.push(imageUrl);
       }
@@ -852,7 +857,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     if (published && revised) {
       const issue = editIssue();
       if (issue) { changeStep(2); setStep2Error(issue); return; }
-      if (!edits.length) { setSubmitError('هنوز تغییری ثبت نکرده‌اید.'); return; }
+      if (!edits.length && !activeChanged) { setSubmitError('هنوز تغییری ثبت نکرده‌اید.'); return; }
       if (detailsChanged) {
         const first = validateProposeStep1({ title, brand, noBrand, category, description, selectedNicheIds, nichesReady: false });
         if (first.length) { changeStep(1); applyFieldErrors(first); return; }
@@ -869,6 +874,10 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
       }
       setSaving(true);
       try {
+        if (admin) {
+          await admin.publish(edits, activeChanged ? active : undefined);
+          return;
+        }
         const receipt = detailsChanged && edits.length === 1
           ? await supplierApi.requestEdit(published.target.product.id, revised)
           : await supplierApi.requestRevision(published.target.product.id, edits);
@@ -1096,7 +1105,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     .map(row => Number(row.price || prices.price)) : [Number(prices.price)]).filter(n => Number.isSafeInteger(n) && n > 0) : variants.filter((v) => v.active && v.selected !== false).map((v) => Number(v.cost)).filter((n) => Number.isSafeInteger(n) && n > 0);
   const reviewMinCost = reviewActiveCosts.length > 0 ? Math.min(...reviewActiveCosts) : null;
   const warrantySent = !!requestedWarranty && requestedWarranty === warranty && !warranties.some(item => item.name === warranty);
-  const previewPrice = reviewMinCost === null ? '' :
+  const previewPrice = central || reviewMinCost === null ? '' :
     (reviewActiveCosts.some(cost => cost !== reviewMinCost) ? 'از ' : '') + fa(reviewMinCost) + ' تومان';
   const StepIcon = STEP_ICONS[step - 1];
   const descChars = Array.from(description.trim());
@@ -1161,7 +1170,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
       <header className="supply-between proposal-title">
         <div className="merchant-line">
           <h2 tabIndex={-1}>{published ? 'ویرایش کالا' : 'افزودن کالا'}</h2>
-        {published ? <p role="status" className="merchant-meta">تغییرات پس از تأیید سوپرادمین منتشر می‌شوند.</p> : !draftKey ? <p>ذخیرهٔ پیش‌نویس در دسترس نیست.</p> : draftStatus === 'error' ?
+        {published ? <p role="status" className="merchant-meta">{admin ? 'ذخیرهٔ نهایی، تغییرات را مستقیم منتشر می‌کند.' : 'تغییرات پس از تأیید سوپرادمین منتشر می‌شوند.'}</p> : !draftKey ? <p>ذخیرهٔ پیش‌نویس در دسترس نیست.</p> : draftStatus === 'error' ?
           <PanelIssue retry={savePendingDraft}>پیش‌نویس در این مرورگر ذخیره نشد.</PanelIssue> :
           <p className="merchant-line merchant-meta" title="ذخیرهٔ محلی در همین مرورگر" role="status">
             {draftStatus === 'saved' && <CheckCheck size={16} aria-hidden />}
@@ -1177,13 +1186,13 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           return <li key={label} aria-current={position === step ? 'step' : undefined}>
             {published && position !== step && firstImage ? (
               <button type="button" onClick={() => changeStep(position)}>
-                <b>{fa(position)}</b>{position === 2 ? 'قیمت و موجودی' : label}
+                <b>{fa(position)}</b>{position === 2 ? central ? 'مشخصات' : 'قیمت و موجودی' : label}
               </button>
             ) : position < step ? (
               <button type="button" aria-label={`بازگشت به مرحلهٔ ${STEP_LABELS[index]}`} onClick={() => changeStep(position)}>
                 <b><Check size={16} aria-hidden /></b>{label}
               </button>
-            ) : <span><b>{fa(position)}</b>{published && position === 2 ? 'قیمت و موجودی' : label}</span>}
+            ) : <span><b>{fa(position)}</b>{published && position === 2 ? central ? 'مشخصات' : 'قیمت و موجودی' : label}</span>}
           </li>;
         })}
       </ol>
@@ -1199,7 +1208,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           <div className="supply-between">
             <div className="merchant-line">
               <StepIcon size={20} aria-hidden />
-              <h3 id={fieldId('step')} ref={stepHeading} tabIndex={-1}>{published && step === 2 ? 'مشخصات، قیمت و موجودی' : STEP_LABELS[step - 1]}</h3>
+              <h3 id={fieldId('step')} ref={stepHeading} tabIndex={-1}>{published && step === 2 ? central ? 'مشخصات' : 'مشخصات، قیمت و موجودی' : STEP_LABELS[step - 1]}</h3>
             </div>
             <span className="merchant-meta">مرحلهٔ {fa(step)} از {fa(STEP_LABELS.length)}</span>
           </div>
@@ -1292,9 +1301,9 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           <div>
             <div className="supply-between">
               <label htmlFor={fieldId('warranty')} className="merchant-line"><ShieldCheck size={20} aria-hidden />شرایط گارانتی</label>
-              <button type="button" className="merchant-line" aria-haspopup="dialog" onClick={() => setRequestingWarranty(true)}>
+              {!admin && <button type="button" className="merchant-line" aria-haspopup="dialog" onClick={() => setRequestingWarranty(true)}>
                 <Plus size={16} aria-hidden />درخواست گارانتی جدید
-              </button>
+              </button>}
             </div>
             <ProposalSelect aria-label="شرایط گارانتی" id={fieldId('warranty')} value={warranty} onPick={next => setWarranty(next)} className={inputClass}>
               {published && <option value="">بدون گارانتی</option>}
@@ -1305,7 +1314,8 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           </div>
           {published && prices ? <>
             {step2Error && <p tabIndex={-1} ref={step2AlertRef} role="alert">{step2Error}</p>}
-            <SupplierRevisionFields uploading={uploading} upload={uploadImages} source={published} prices={prices} onChange={next => { setStep2Error(null); setPrices(next); }} />
+            {admin && !central && <label className="merchant-line"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />فروش فعال است</label>}
+            {!central && <SupplierRevisionFields uploading={uploading} upload={uploadImages} source={published} prices={prices} onChange={next => { setStep2Error(null); setPrices(next); }} />}
             <label className="supply-field">بارکد
               <input dir="ltr" className={inputClass} value={barcode} onChange={e => setBarcode(inputDigits(e.target.value))} />
             </label>
@@ -1362,7 +1372,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
 
       {step === 3 && (
         <div className="supply-form">
-          <div className="supply-pair supply-rule">
+          {!central && <div className="supply-pair supply-rule">
             <div>
               <label htmlFor={fieldId('prep-days')} className={labelClass}>آماده‌سازی (روز)</label>
               <input id={fieldId('prep-days')} type="text" inputMode="numeric" value={formatSep(prepDays)} onChange={(e) => setPrepDays(parseSep(e.target.value))} className={inputClass} />
@@ -1371,11 +1381,11 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
               <label htmlFor={fieldId('fulfillment')} className={labelClass}>روش ارسال</label>
               <ProposalSelect aria-label="روش ارسال" id={fieldId('fulfillment')} value={fulfillment} onPick={next => setFulfillment(next)} className={inputClass}>
                 <option value="warehouse">ارسال از انبار مرکزی</option>
-                <option value="supplier_direct">ارسال مستقیم از من</option>
+                <option value="supplier_direct">{admin ? 'ارسال مستقیم از تأمین‌کننده' : 'ارسال مستقیم از من'}</option>
               </ProposalSelect>
             </div>
-          </div>
-          {published && <label className="supply-field">مهلت تأمین
+          </div>}
+          {published && !central && <label className="supply-field">مهلت تأمین
             <ProposalSelect aria-label="مهلت تأمین" value={supplyOption} onPick={setSupplyOption}>
               {!supplyOption && <option value="">تعیین نشده</option>}
               <option value="3hour_local">۳ ساعت (محلی)</option>
@@ -1383,7 +1393,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
               <option value="3day">۳ روز</option>
             </ProposalSelect>
           </label>}
-          {(!published || fulfillment === 'supplier_direct') && <div className="supply-form" ref={refFor('origin')} tabIndex={-1}>
+          {!central && (!published || fulfillment === 'supplier_direct') && <div className="supply-form" ref={refFor('origin')} tabIndex={-1}>
             {(warehouses.length > 0 || warehouseId) && (
               <>
                 <label htmlFor={fieldId('origin')} className={labelClass}>انبار مبدأ موجودی</label>
@@ -1438,13 +1448,14 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
             این محصول اصل و اورجینال است
           </label>
           <div className="supply-form supply-rule">
-            <h4>اطلاعات ارسالی برای مدیر</h4>
+            <h4>{admin ? 'بازبینی پیش از انتشار' : 'اطلاعات ارسالی برای مدیر'}</h4>
             {reviewRow('نام کالا', title.trim() || '—', 1)}
             {reviewRow('دسته‌بندی', category?.pathDisplay ?? '—', 1)}
             {reviewRow('برند', noBrand ? 'بدون برند' : brand.trim() || '—', 1)}
             {reviewRow('توضیحات', descPreview || '—', 1)}
             {reviewRow('موضوع', nicheTitle, 1)}
-            {prices && reviewRow('قیمت عمدهٔ کالا', fa(Number(prices.price)) + ' تومان', 2)}
+            {activeChanged && reviewRow('وضعیت فروش', active ? 'فعال' : 'غیرفعال', 2)}
+            {!central && prices && reviewRow('قیمت عمدهٔ کالا', fa(Number(prices.price)) + ' تومان', 2)}
             {published && prices && prices.models.filter(row => changedModels.has(row.id)).map(row => <React.Fragment key={row.id}>
               {reviewRow(row.name, row.removed ? 'حذف مدل' : [
                 !published.models.some(item => item.id === row.id) ? 'مدل جدید' : '',
@@ -1452,11 +1463,11 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
                 published.target.product.schemaVersion === 2 ? fa(Number(row.stock)) + ' عدد' : ''].filter(Boolean).join(' · '), 2)}
             </React.Fragment>)}
             {published && prices && edits.some(line => line.operation === 'stock') && reviewRow('علت اصلاح موجودی', prices.reason, 2)}
-            {reviewRow('تنوع‌ها', `${fa(reviewVariantCount)} تنوع • ${fa(initialStock)} موجودی • ${reviewMinCost !== null ? `${fa(reviewMinCost)} تومان` : '—'}`, 2)}
+            {!central && reviewRow('تنوع‌ها', `${fa(reviewVariantCount)} تنوع • ${fa(initialStock)} موجودی • ${reviewMinCost !== null ? `${fa(reviewMinCost)} تومان` : '—'}`, 2)}
             {reviewRow('گارانتی', faText(warranty) + (warrantySent ? ' · درخواست ارسال شد' : ''), 2)}
-            {reviewRow('آماده‌سازی', `${formatSep(prepDays) || '۱'} روز`, 3)}
-            {reviewRow('روش ارسال', fulfillment === 'supplier_direct' ? 'ارسال مستقیم از تأمین‌کننده' : 'ارسال از انبار مرکزی', 3)}
-            {(!published || fulfillment === 'supplier_direct') && (initialStock > 0 || selectedWarehouse) && reviewRow('انبار مبدأ موجودی', selectedWarehouse?.name ?? 'تعیین هنگام انتشار', 3)}
+            {!central && reviewRow('آماده‌سازی', `${formatSep(prepDays) || '۱'} روز`, 3)}
+            {!central && reviewRow('روش ارسال', fulfillment === 'supplier_direct' ? 'ارسال مستقیم از تأمین‌کننده' : 'ارسال از انبار مرکزی', 3)}
+            {!central && (!published || fulfillment === 'supplier_direct') && (initialStock > 0 || selectedWarehouse) && reviewRow('انبار مبدأ موجودی', selectedWarehouse?.name ?? 'تعیین هنگام انتشار', 3)}
             {reviewRow('وزن و ابعاد', weightGrams ? `${formatSep(weightGrams)} گرم • ${dimensionValue(lengthCm)}×${dimensionValue(widthCm)}×${dimensionValue(heightCm)} سانتی‌متر` : '—', 2)}
             {reviewRow('بسته‌بندی', packLengthCm && packWidthCm && packHeightCm ? `${dimensionValue(packLengthCm)}×${dimensionValue(packWidthCm)}×${dimensionValue(packHeightCm)} سانتی‌متر` : '—', 3)}
             {reviewRow('اصل بودن', isOriginal ? 'اصل و اورجینال' : 'غیر اصل', 4)}
@@ -1469,12 +1480,12 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
         {step > 1 && <PanelAction secondary onClick={goBack} disabled={saving} title={saving ? 'در حال ثبت…' : undefined}>بازگشت</PanelAction>}
         {step < 4 ? (
           <>
-            {!imageReason && <span className="merchant-meta" id={fieldId('next')}>مرحلهٔ بعد، {step === 1 ? 'مشخصات و قیمت' : STEP_LABELS[step]}</span>}
+            {!imageReason && <span className="merchant-meta" id={fieldId('next')}>مرحلهٔ بعد، {step === 1 ? central ? 'مشخصات' : 'مشخصات و قیمت' : STEP_LABELS[step]}</span>}
             <PanelAction onClick={goNext} pending={saving} reason={imageReason} aria-describedby={fieldId('next')} arrow>ادامه</PanelAction>
           </>
         ) : (
-          <PanelAction onClick={submit} pending={saving} reason={imageReason || (published && !edits.length ? 'هنوز تغییری ثبت نکرده‌اید.' : undefined)}>
-            {published ? 'ارسال برای تأیید سوپرادمین' : 'فرستادن برای بررسی مدیر'}
+          <PanelAction onClick={submit} pending={saving} reason={imageReason || (published && !edits.length && !activeChanged ? 'هنوز تغییری ثبت نکرده‌اید.' : undefined)}>
+            {admin ? 'ذخیره و انتشار تغییرات' : published ? 'ارسال برای تأیید سوپرادمین' : 'فرستادن برای بررسی مدیر'}
           </PanelAction>
         )}
       </div>

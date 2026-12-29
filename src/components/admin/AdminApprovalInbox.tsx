@@ -1,3 +1,4 @@
+import { AmendmentComparison } from './AmendmentComparison';
 import { ProductFieldReview, reviewLabel } from './ProductFieldReview';
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
@@ -32,57 +33,6 @@ const formatDetailValue = (v: unknown): string => {
   if (typeof v === 'object') return JSON.stringify(v, null, 2);
   return String(v);
 };
-
-function AmendmentValues({ value }: { value: unknown }) {
-  if (value && typeof value === 'object') {
-    return <dl className="grid min-w-0 gap-2">
-      {Object.entries(value).map(([key, field]) => <div key={key} className="min-w-0 break-words">
-        <dt className="text-sm text-slate-600">{detailLabel(key)}</dt>
-        <dd className="font-bold"><AmendmentValues value={field} /></dd>
-      </div>)}
-    </dl>;
-  }
-  if (typeof value === 'string' && /^\/static\/uploads\/products\/[\w.-]+\.webp$/.test(value)) {
-    return <img className="size-24 object-contain" src={value} alt="تصویر کالا" />;
-  }
-  return <bdi className="break-all tabular-nums">{formatDetailValue(value) || '—'}</bdi>;
-}
-
-function AmendmentComparison({ item }: { item: PendingApprovalItem }) {
-  const { previous, changes, operation } = item.requestedData;
-  if (operation === 'revision' && changes && typeof changes === 'object' && 'edits' in changes && Array.isArray(changes.edits)
-      && previous && typeof previous === 'object' && 'edits' in previous && Array.isArray(previous.edits)) {
-    const before = previous.edits;
-    const names: Record<string, string> = { gallery: 'تصاویر', remove: 'حذف تنوع', add: 'افزودن تنوع', details: 'مشخصات کالا', stock: 'موجودی', pricing: 'قیمت عمده',
-      origin: 'مبدأ ارسال', 'supply-option': 'مهلت تأمین', model: 'مشخصات مدل' };
-    return <section className="grid gap-4">
-      <p>همهٔ تغییرات این درخواست با هم تأیید یا رد می‌شوند.</p>
-      {changes.edits.map((line, i) => {
-        const parts = line.operation.split('/');
-        const old = before[i]?.changes;
-        const label = old?.name || line.changes?.name || (parts.length === 3 ? parts[1] : '');
-        return <section key={i} className="min-w-0 break-words">
-          <h4 className="font-bold">{names[parts.at(-1)]} {label && '· ' + label}</h4>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="min-w-0"><h5>پیش از تغییر</h5><AmendmentValues value={old} /></div>
-            <div className="min-w-0"><h5>درخواست تأمین‌کننده</h5><AmendmentValues value={line.changes} /></div>
-          </div>
-        </section>;
-      })}
-    </section>;
-  }
-  const variant = typeof operation === 'string' && operation.startsWith('variants/') ? operation.split('/')[1] : '';
-  return <section className="grid gap-3">
-    <p>شناسهٔ کالا <bdi>{item.targetId}</bdi></p>
-    {variant && variant !== 'bulk' && <p>شناسهٔ مدل <bdi>{variant}</bdi></p>}
-    {typeof operation === 'string' && operation.includes('images/') && !operation.endsWith('reorder') &&
-      <p>شناسهٔ تصویر <bdi>{operation.split('images/')[1].split('/')[0]}</bdi></p>}
-    <div className="grid gap-4 sm:grid-cols-2">
-      <div className="min-w-0"><h4 className="font-bold">پیش از تغییر</h4><AmendmentValues value={previous} /></div>
-      <div className="min-w-0"><h4 className="font-bold">درخواست تأمین‌کننده</h4><AmendmentValues value={changes} /></div>
-    </div>
-  </section>;
-}
 
 const isStoreRequest = (type: ApprovalEntityType) => ['store_name', 'store_slug', 'custom_domain'].includes(type);
 const matchesFilter = (type: ApprovalEntityType, filter: ApprovalFilter) =>
@@ -389,10 +339,10 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
       {inspectingItem?.entityType === 'proposed_product' && <ProductFieldReview id={inspectingItem.id} onClose={closeDetails} onUpdated={fetchApprovals} />}
       {inspectingItem && inspectingItem.entityType !== 'proposed_product' && (
         <SupplierDialog wide={inspectingItem.entityType === 'product_amendment'} titleId="approval-details-title"  onDismiss={deciding ? undefined : closeDetails}>
-          <SupplierDialogHeading id="approval-details-title" title={rejecting ? 'رد درخواست' : 'جزئیات درخواست'} onClose={closeDetails} busy={!!deciding} />
+          <SupplierDialogHeading id="approval-details-title" title={rejecting ? 'رد درخواست' : inspectingItem.entityType === 'product_amendment' ? 'بررسی ویرایش کالا' : 'جزئیات درخواست'} onClose={closeDetails} busy={!!deciding} />
           <p className="mb-3 text-sm font-bold leading-6 text-slate-900 [overflow-wrap:anywhere]">{inspectingItem.title}</p>
           {isStoreRequest(inspectingItem.entityType) && <StoreComparison item={inspectingItem} />}
-          {inspectingItem.entityType === 'product_amendment' ? <AmendmentComparison item={inspectingItem} /> :
+          {inspectingItem.entityType === 'product_amendment' ? <AmendmentComparison item={inspectingItem} label={detailLabel} /> :
           <dl className="my-3 divide-y divide-slate-100 text-xs leading-6">
             {[
               ['شناسهٔ درخواست', inspectingItem.id], ['متقاضی', inspectingItem.requestedBy], ['زمان ثبت', inspectingItem.createdAt],
@@ -406,6 +356,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
               </div>
             ))}
           </dl>}
+          <div className={inspectingItem.entityType === 'product_amendment' ? 'sticky -bottom-4 -mb-4 z-10 border-t border-brand-border bg-white pb-4 pt-3 sm:-bottom-5 sm:-mb-5 sm:pb-5' : undefined}>
           {rejecting && <label className="mb-4 block text-sm font-bold text-slate-800">دلیل رد برای متقاضی (اختیاری)
             <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3}
               className="mt-2 block w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal leading-7" />
@@ -413,12 +364,13 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
           {canDecide(inspectingItem.entityType) && <div className="flex items-center gap-2">
             {rejecting ? <>
               <button type="button" disabled={!!deciding} className={rejectClass} onClick={() => review(inspectingItem, 'rejected')}>ثبت رد درخواست</button>
-              <button type="button" disabled={!!deciding} className="min-h-11 flex-1 rounded-xl text-sm font-bold text-slate-700 hover:bg-slate-100" onClick={closeDetails}>انصراف</button>
+              <button type="button" disabled={!!deciding} className="min-h-11 flex-1 rounded-xl text-sm font-bold text-slate-700 hover:bg-slate-100" onClick={() => inspectingItem.entityType === 'product_amendment' ? setRejecting(false) : closeDetails()}>انصراف</button>
             </> : <>
               <button type="button" disabled={!!deciding || hasChanged(inspectingItem)} className={approveClass} onClick={() => review(inspectingItem, 'approved')}>تأیید درخواست</button>
               <button type="button" disabled={!!deciding} className={rejectClass} onClick={() => setRejecting(true)}>رد درخواست</button>
             </>}
           </div>}
+          </div>
         </SupplierDialog>
       )}
     </div>

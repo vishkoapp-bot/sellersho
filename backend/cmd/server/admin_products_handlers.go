@@ -87,14 +87,15 @@ func wr69AdminProducts(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 // This list is served only by the admin-guarded products subtree.
 func adminActiveCatalog(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 	w.Header().Set("Cache-Control", "private, no-store")
+	active := !(r.URL.Query().Get("inactive") == "1" && canPublishProduct(r))
 	rows, err := db.QueryContext(r.Context(), `
-		SELECT p.id, p.title, COALESCE(p.category_slug, ''), COALESCE(p.image_url, ''),
+  SELECT p.id, p.title, COALESCE(p.category_slug, ''), COALESCE(p.image_url, ''),
 		       p.is_original, COALESCE(p.supplier_id, ''), COALESCE(btrim(s.name), '')
 		FROM products p
 		LEFT JOIN suppliers s ON s.id = p.supplier_id
-		WHERE p.is_active = TRUE AND s.approval_status IS DISTINCT FROM 'suspended'
+		WHERE p.is_active = $1 AND s.approval_status IS DISTINCT FROM 'suspended'
 		ORDER BY p.is_featured DESC NULLS LAST, p.created_at DESC, p.id DESC
-	`)
+	`, active)
 	if err != nil {
 		writeInternalError(w, err)
 		return

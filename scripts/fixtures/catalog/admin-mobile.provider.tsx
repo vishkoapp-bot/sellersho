@@ -1,12 +1,18 @@
 import './composed.provider';
+import { catalogApi } from '../../../src/services/catalogApi';
 
 const params = new URLSearchParams(location.search);
+if (params.has('edit-catalog')) {
+  catalogApi.getCategories = async () => [{ id: 'bags', slug: 'bags', title: 'کیف' }];
+  catalogApi.getNiches = async () => [{ id: 'travel', slug: 'travel', title: 'سفر', categorySlug: 'bags' }];
+}
 const failFirst = params.has('fail-first');
 const fetchFixture = window.fetch.bind(window);
 const attempts = new Map<string, number>();
 const longReference = 'FIXTURE-REFERENCE-' + '7'.repeat(90);
 const pendingTransfers: Array<{ id: string; reference: string }> = [];
 const storageRuns: number[] = [];
+const productWrites: unknown[] = [];
 const smsWrites: unknown[] = [];
 let centralShop = '';
 let warehouseReturnAddress = {
@@ -23,7 +29,7 @@ let adminBanners = params.has('seed-banners') ? [{
   imageUrl: '/storefront/campaigns/selersho-editorial-digital-v1.webp', linkUrl: '/catalog',
 }] : [];
 Object.assign(window, { adminMobileFixture: {
-  pendingTransfers, storageRuns, smsWrites, finishTransfer: () => finishTransfer?.(),
+  pendingTransfers, storageRuns, smsWrites, productWrites, finishTransfer: () => finishTransfer?.(),
   get warehouseReturnAddress() { return warehouseReturnAddress; },
 } });
 
@@ -190,11 +196,47 @@ window.fetch = async (input, options) => {
     return Response.json({ data: [{ id: 'pendingStoreChanges', tab: 'approvals', severity: 'medium',
       title: 'بررسی تغییر نام و نشانی', count: storefrontApprovalPending ? 4 : 3 }] });
   }
+  if (params.has('edit-catalog')) {
+    const product = { id: 'catalog-id', title: 'کیف چرمی دستی', supplierId: params.has('central') ? '' : 'owner',
+      isActive: true, supplierBaseCost: 12000, stock: 3, schemaVersion: 1, supplyOption: '1day' };
+    if (pathname === '/api/v1/admin/products/proposals') return Response.json([]);
+    if (pathname === '/api/v1/admin/products/active-catalog') return Response.json([product]);
+    if (pathname.endsWith('/product-attributes')) return Response.json({ brands: [], attributes: [] });
+    if (pathname === '/api/v1/admin/product-editor/catalog-id') {
+      if (options?.method === 'PUT') {
+        productWrites.push(JSON.parse(String(options.body)));
+        return Response.json({ saved: true, id: 'catalog-id' });
+      }
+      return Response.json({ warehouses: [], warranties: [], snapshot: { product, version: 'snapshot1', models: params.has('central') ? [] : [
+          { id: '261cadac-0f73-4cf7-b391-c03ccdaf849f', variant_name: 'سبز', spnc: 'SKU1', stock: 0,
+            supplier_base_cost: 14800, weight_grams: 320, is_active: true, min_cart_qty: 1 },
+        ],
+        photos: [{ imageUrl: '/static/uploads/stores/fixture-upload.webp' }],
+        details: { title: product.title, brand: '', warranty: '', barcode: '', categorySlug: 'bags', nicheIds: ['travel'],
+          description: 'یک کیف چرمی دستی مناسب برای سفر و استفادهٔ روزمره', isOriginal: true, preparationDays: 2,
+          weightGrams: 450, lengthMm: 320, widthMm: 240, heightMm: 55, packagingWidthMm: 0, packagingLengthMm: 0,
+          packagingHeightMm: 0, fulfillmentMethod: 'warehouse', specs: {} },
+      } });
+    }
+  }
   if (params.has('supplier-edit') && pathname === '/api/v1/admin/approvals') {
     return Response.json(storefrontApprovalPending ? [{
       id: approvalId, entityType: 'product_amendment', targetId: 'product-one', title: 'ویرایش مشخصات کالا',
       requestedBy: 'supplier-one', status: 'pending', createdAt: '2026-11-22T00:00:00Z',
-      requestedData: params.has('revision') ? { operation: 'revision',
+      requestedData: params.has('photos') ? { operation: 'revision',
+        previous: { edits: [
+          { changes: { title: 'قبل', brand: 'مشترک', specs: { جنس: 'کتان' } } },
+          { changes: { images: ['http://batch8.test/templates/fashion/hero.webp'] } },
+          { changes: { name: 'مدل سبز', images: ['http://batch8.test/templates/fashion/categories.webp'], stock: 0 } },
+          { changes: null },
+        ] },
+        changes: { edits: [
+          { operation: 'details', changes: { title: 'بعد', brand: 'مشترک', specs: { جنس: 'چرم' } } },
+          { operation: 'gallery', changes: { images: ['http://batch8.test/templates/fashion/knitwear.webp'] } },
+          { operation: 'variants/green/remove', changes: { remove: true } },
+          { operation: 'variants/black/add', changes: { name: 'مدل مشکی', stock: 4, images: ['http://batch8.test/templates/fashion/knitwear.webp'] } },
+        ] },
+      } : params.has('revision') ? { operation: 'revision',
         previous: { edits: [{ operation: 'stock', changes: { name: 'کیف آبی', stock: 2 } }, { operation: 'pricing', changes: 11000 }] },
         changes: { edits: [{ operation: 'stock', changes: { new_stock: 0, reason: 'شمارش' } }, { operation: 'pricing', changes: { new_supplier_base_cost: 12000 } }] },
       } : { action: 'مشخصات کالا', operation: 'details', previous: { title: 'نام قبلی کالا' },

@@ -413,10 +413,10 @@ export const supplierApi = {
   },
   // P0: single variant-image upload (POST /upload/product-image, the
   // same endpoint the propose form uses). Returns the stored URL.
-  uploadVariantImage: async (file: File, sessionToken?: string): Promise<{ imageUrl: string }> => {
+  uploadVariantImage: async (file: File, sessionToken?: string, adminProductId?: string): Promise<{ imageUrl: string }> => {
     const form = new FormData();
     form.append('image', file);
-    const data = await apiRequest<{ success?: boolean; imageUrl?: string; error?: string }>('/upload/product-image', {
+    const data = await apiRequest<{ success?: boolean; imageUrl?: string; error?: string }>(adminProductId ? '/admin/product-editor/' + encodeURIComponent(adminProductId) + '/image' : '/upload/product-image', {
       method: 'POST',
       auth: true,
       authToken: sessionToken,

@@ -30,7 +30,10 @@ const normalizeCatalogSearch = (value: string) => normalizePersianText(value.nor
 const catalogSourceLabel = (product: ActiveCatalogProduct) =>
   product.supplierName?.trim() || (product.supplierId?.trim() ? 'تأمین‌کننده ثبت‌شده' : CENTRAL_CATALOG_SOURCE);
 
-export const AdminCatalogTab: React.FC = () => {
+const AdminProductEditor = React.lazy(() => import('./AdminProductEditor'));
+
+export const AdminCatalogTab: React.FC<{ canEdit?: boolean }> = ({ canEdit = false }) => {
+  const [editing, setEditing] = useState('');
   const {
     products,
     proposedProducts: localProposals,
@@ -100,6 +103,7 @@ export const AdminCatalogTab: React.FC = () => {
   const [savingOriginality, setSavingOriginality] = useState(false);
   const [originalityError, setOriginalityError] = useState('');
   const [publishedIds, setPublishedIds] = useState<Set<string>>(() => new Set());
+  const [inactive, setInactive] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogLimit, setCatalogLimit] = useState(10);
   const [catalogQualityOnly, setCatalogQualityOnly] = useState(false);
@@ -141,7 +145,7 @@ export const AdminCatalogTab: React.FC = () => {
     const controller = new AbortController();
     setActiveCatalogLoading(true);
     setActiveCatalogError(false);
-    apiRequest<ActiveCatalogProduct[]>('/admin/products/active-catalog', { auth: true, signal: controller.signal })
+    apiRequest<ActiveCatalogProduct[]>('/admin/products/active-catalog' + (inactive && canEdit ? '?inactive=1' : ''), { auth: true, signal: controller.signal })
       .then(items => {
         if (controller.signal.aborted) return;
         if (!Array.isArray(items)) throw new Error('Invalid active catalog response');
@@ -150,7 +154,7 @@ export const AdminCatalogTab: React.FC = () => {
       .catch(() => { if (!controller.signal.aborted) setActiveCatalogError(true); })
       .finally(() => { if (!controller.signal.aborted) setActiveCatalogLoading(false); });
     return () => controller.abort();
-  }, [authToken, catalogRevision]);
+  }, [authToken, catalogRevision, inactive, canEdit]);
   const queueHeading = useRef<HTMLHeadingElement>(null);
   const catalogHeading = useRef<HTMLHeadingElement>(null);
   // Pause the 30 s auto-refresh while a review modal / confirm dialog is open,
@@ -208,6 +212,7 @@ export const AdminCatalogTab: React.FC = () => {
   };
   const flaggedCatalogCount = catalogProducts.filter(product => catalogQuality(product).length > 0).length;
   const findInActiveCatalog = (productId: string) => {
+    setInactive(false);
     setCatalogSearch(productId);
     setCatalogQualityOnly(false);
     setCatalogLimit(10);
@@ -246,6 +251,15 @@ export const AdminCatalogTab: React.FC = () => {
     : catalogProducts;
   const filteredCatalog = catalogQualityOnly ? matchedCatalog.filter(product => catalogQuality(product).length > 0) : matchedCatalog;
   const visibleCatalog = filteredCatalog.slice(0, catalogLimit);
+
+  if (editing && canEdit) return <React.Suspense fallback={<p role="status">در حال آماده‌سازی فرم…</p>}>
+    <AdminProductEditor key={editing} id={editing} cancel={() => setEditing('')} saved={() => {
+      setEditing('');
+      setCatalogRevision(n => n + 1);
+      void fetchProducts();
+      success('تغییرات کالا منتشر شد.');
+    }} />
+  </React.Suspense>;
 
   return (
     <div className="space-y-4">
@@ -338,6 +352,8 @@ export const AdminCatalogTab: React.FC = () => {
                     className={item.status === 'pending' ? primaryButton : secondaryButton}>
                     {reviewLabel} <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />
                   </button>
+                  {canEdit && item.status === 'approved' && publishedProductId &&
+                    <button type="button" className={secondaryButton} onClick={() => setEditing(publishedProductId)}>ویرایش کالای تأییدشده</button>}
                   {item.status === 'approved' && (publishedProductId
                     ? <button type="button" onClick={() => findInActiveCatalog(publishedProductId)} className={secondaryButton}>یافتن در کاتالوگ فعال</button>
                     : <p className="text-xs text-slate-600">شناسه کالای منتشرشده در دسترس نیست.</p>)}
@@ -350,13 +366,18 @@ export const AdminCatalogTab: React.FC = () => {
 
       <section aria-labelledby="admin-active-catalog" className="panel-surface space-y-3 p-3 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 ref={catalogHeading} id="admin-active-catalog" tabIndex={-1} className="scroll-mt-24 text-base font-extrabold text-slate-900">کاتالوگ فعال</h2>
+          <h2 ref={catalogHeading} id="admin-active-catalog" tabIndex={-1} className="scroll-mt-24 text-base font-extrabold text-slate-900">{inactive ? 'کالاهای غیرفعال' : 'کاتالوگ فعال'}</h2>
           <span className="text-xs text-slate-600">نمایش {toPersianDigits(visibleCatalog.length)} از {toPersianDigits(filteredCatalog.length)} کالا</span>
         </div>
+        {canEdit && <label className="flex min-h-11 items-center gap-2 font-bold">
+          <input type="checkbox" checked={inactive} onChange={event => {
+            setInactive(event.target.checked); setCatalogLimit(10); setActiveCatalog([]);
+          }} />نمایش کالاهای غیرفعال
+        </label>}
         <p className="text-sm leading-6 text-slate-600">وضعیت اصالت کالا در همهٔ ویترین‌ها نمایش داده می‌شود.</p>
         <div className="relative">
           <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 size-4 text-slate-500" />
-          <input type="search" aria-label="جستجوی کاتالوگ فعال" placeholder="نام کالا، دسته، تأمین‌کننده یا فروشگاه مرکزی" value={catalogSearch}
+          <input type="search" aria-label={inactive ? 'جست‌وجوی کالاهای غیرفعال' : 'جستجوی کاتالوگ فعال'} placeholder="نام کالا، دسته، تأمین‌کننده یا فروشگاه مرکزی" value={catalogSearch}
             onChange={event => { setCatalogSearch(event.target.value); setCatalogLimit(10); }} className={filterControl + ' ps-9'} />
         </div>
         <label className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-slate-800">
@@ -367,7 +388,7 @@ export const AdminCatalogTab: React.FC = () => {
         {catalogQualityOnly && <p className="text-sm leading-6 text-slate-600">عنوان و تصویر را با مشخصات و دارایی تأییدشدهٔ همان کالا تطبیق دهید. تصویر مشترک می‌تواند برای برخی کالاها درست باشد.</p>}
 
         <div className="space-y-2">
-          {activeCatalogLoading && <p role="status" className="text-sm text-slate-600">در حال دریافت کاتالوگ فعال…</p>}
+          {activeCatalogLoading && <p role="status" className="text-sm text-slate-600">{inactive ? 'در حال دریافت کالاهای غیرفعال…' : 'در حال دریافت کاتالوگ فعال…'}</p>}
           {activeCatalogError && <div role="alert" className="flex items-center gap-2 text-sm text-rose-800">
             دریافت کاتالوگ کامل نشد.
             <button type="button" className={secondaryButton} onClick={() => setCatalogRevision(revision => revision + 1)}>تلاش دوباره</button>
@@ -397,10 +418,11 @@ export const AdminCatalogTab: React.FC = () => {
                   </div>
                 </div>
                 <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-                  <button type="button" onClick={() => setActiveView('product_detail', { productId: product.id })}
+                  {canEdit && <button type="button" className={secondaryButton} onClick={() => setEditing(product.id)}>ویرایش کالا</button>}
+                  {!inactive && <button type="button" onClick={() => setActiveView('product_detail', { productId: product.id })}
                     aria-label={'مشاهده ' + product.title + ' در کاتالوگ'} className={secondaryButton}>
                     <Eye aria-hidden="true" className="size-4 shrink-0" /> مشاهده
-                  </button>
+                  </button>}
                   <button type="button" disabled={activeCatalogLoading || activeCatalogError} onClick={() => { setOriginalityError(''); setPendingOriginality(product); }} className={secondaryButton}>تغییر اصالت</button>
                 </div>
               </article>

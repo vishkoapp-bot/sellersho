@@ -94,11 +94,29 @@ func waitForApproval(w http.ResponseWriter, r *http.Request, db *sql.DB, user st
 	if latest != after {
 		return
 	}
-	timer := time.NewTimer(10 * time.Second)
+	// Leave time for the inbox queries and JSON response. The request
+	// deadline also includes authentication and the cursor query above.
+	wait := approvalWaitBudget(r.Context())
+	if wait <= 0 {
+		return
+	}
+	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
 	case <-changed:
 	case <-timer.C:
 	case <-r.Context().Done():
 	}
+}
+
+func approvalWaitBudget(ctx context.Context) time.Duration {
+	const maxWait = 6 * time.Second
+	const responseReserve = 2 * time.Second
+	if ctx.Err() != nil {
+		return 0
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		return max(0, min(maxWait, time.Until(deadline)-responseReserve))
+	}
+	return maxWait
 }

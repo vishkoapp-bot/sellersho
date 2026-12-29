@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/drup/platform/internal/accesspolicy"
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/repository"
+	"github.com/drup/platform/internal/requestbudget"
 	"github.com/google/uuid"
 )
 
@@ -151,5 +153,66 @@ connected:
 		} else {
 			check(sellerWait, change.ID, "approval_rejected", "تکراری")
 		}
+	}
+}
+
+// Exercise the same deadline writer used in production. A quiet inbox is a
+// normal response even if the cursor has not advanced during the wait.
+func TestApprovalWatchIdleRequestBudget(t *testing.T) {
+	db := adminDecisionsDB(t)
+	for _, role := range []string{"seller", "admin"} {
+		t.Run(role, func(t *testing.T) {
+			t.Parallel()
+			user := uuid.NewString()
+			handler := handleSellerNotifications
+			if role == "admin" {
+				handler = handleAdminNotifications
+			}
+			cfg := requestbudget.DefaultConfig()
+			serve := requestbudget.New(cfg)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler(w, r, db) }))
+			r := httptest.NewRequest(http.MethodGet, "/api/v1/"+role+"/notifications?after=empty", nil)
+			r = r.WithContext(context.WithValue(r.Context(), userClaimsKey, &auth.UserClaims{UserID: user, Role: role}))
+			w := httptest.NewRecorder()
+			start := time.Now()
+			serve.ServeHTTP(w, r)
+			elapsed := time.Since(start)
+			if w.Code != http.StatusOK || elapsed >= cfg.API || elapsed < time.Second {
+				t.Fatalf("idle inbox returned HTTP %d in %v", w.Code, elapsed)
+			}
+			var result struct {
+				Success       bool
+				Notifications []json.RawMessage
+				UnreadCount   int
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || !result.Success || result.Notifications == nil || len(result.Notifications) != 0 || result.UnreadCount != 0 {
+				t.Fatal("expected a successful empty inbox")
+			}
+			approvalUpdates.mu.Lock()
+			_, subscribed := approvalUpdates.clients[user]
+			approvalUpdates.mu.Unlock()
+			if subscribed {
+				t.Fatal("idle request left a subscription behind")
+			}
+		})
+	}
+}
+
+func TestApprovalWaitBudget(t *testing.T) {
+	if got := approvalWaitBudget(context.Background()); got != 6*time.Second {
+		t.Fatalf("unbounded wait %v", got)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	if got := approvalWaitBudget(ctx); got <= 0 || got > 2*time.Second {
+		t.Fatalf("shortened deadline: %v", got)
+	}
+	short, stop := context.WithTimeout(context.Background(), time.Second)
+	defer stop()
+	if approvalWaitBudget(short) != 0 {
+		t.Fatal("insufficient time for inbox read")
+	}
+	cancel()
+	if approvalWaitBudget(ctx) != 0 {
+		t.Fatal("canceled request should not wait")
 	}
 }

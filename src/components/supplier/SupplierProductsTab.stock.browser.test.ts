@@ -46,9 +46,8 @@ for (const direct of [false, true]) test('stock, origin and SKU changes use one 
   await clickButton('ادامه');
   await page.waitForSelector('.proposal-editor [role=alert]');
   await fill('موجودی مدل', '۰');
-  await clickButton('ادامه');
-  await page.waitForFunction(() => document.querySelector('.proposal-editor [role=alert]')?.textContent?.includes('علت'));
-  await fill('علت اصلاح', 'شمارش');
+  assert.doesNotMatch(await page.$eval('.proposal-editor', el => el.textContent ?? ''), /علت اصلاح موجودی/);
+  assert.equal(writes.length, 0);
   const submit = async () => {
     await page.click('.supply-progress li:last-child button');
     await clickButton('ارسال برای تأیید سوپرادمین');
@@ -70,7 +69,7 @@ for (const direct of [false, true]) test('stock, origin and SKU changes use one 
   await page.waitForSelector('.supply-proposal', { hidden: true });
   const expected = { path: '/supplier/products/p1/revision', body: { edits: [
     ...(direct ? [{ operation: 'origin', changes: { supplierWarehouseId: 'north' } }] : []),
-    { operation: 'stock', changes: { variantId: 'sku-a', new_stock: 0, expectedStock: 10, reason: 'شمارش' } },
+    { operation: 'stock', changes: { variantId: 'sku-a', new_stock: 0, expectedStock: 10, reason: 'ویرایش دستی موجودی توسط تأمین‌کننده' } },
   ] } };
   assert.deepEqual(writes, [expected, expected]);
   assert.match(await page.$eval('.supply-product', el => el.textContent || ''), /۱۳ عدد/);

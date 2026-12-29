@@ -198,9 +198,10 @@ export function seedFinanceState<T>(mockMode: boolean, fixtures: readonly T[]): 
 }
 
 export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const { currentUser, authToken } = useAuth();
-  const pricingCapabilities = currentUser?.capabilities ?? (currentUser ? [currentUser.role] : []);
-  const canReadSellerPricing = pricingCapabilities.some((capability) => ['seller', 'admin', 'super_admin'].includes(capability));
+  const { currentUser, authToken, isSessionReady } = useAuth();
+  // A restored profile can contain stale grants. The seller endpoint requires
+  // an explicit seller capability, even for administrators.
+  const canReadSellerPricing = isSessionReady && currentUser?.capabilities?.includes('seller');
   const [balance, setBalance] = useState<number>(0);
   const [payoutRequests, setPayoutRequests] = useState<PayoutRequest[]>(() => seedFinanceState(isMockMode(), INITIAL_PAYOUT_REQUESTS));
   const [adjustmentRecords, setAdjustmentRecords] = useState<AdjustmentRecord[]>(() => seedFinanceState(isMockMode(), INITIAL_ADJUSTMENTS));
@@ -236,14 +237,10 @@ export const FinanceProvider: React.FC<{ children: ReactNode }> = ({ children })
     });
     return () => { active = false; };
   }, []);
-  // Seller pricing rules come from the server (GET /seller/pricing-settings);
-  // Fetch only after an authorized session is ready. Supplier-only users
-  // and guests must not send requests to a seller-restricted endpoint. Without
-  // this, the seller modal/tab would simulate against stale mock settings.
   useEffect(() => {
     if (isMockMode() || !authToken || !canReadSellerPricing) return;
     const controller = new AbortController();
-    apiRequest<{ platformPct?: number; centralProfitPct?: number; minProfitMargin?: number; maxProfitMargin?: number; defaultMargin?: number }>('/seller/pricing-settings', { method: 'GET', auth: true, signal: controller.signal })
+    apiRequest<{ platformPct?: number; centralProfitPct?: number; minProfitMargin?: number; maxProfitMargin?: number; defaultMargin?: number }>('/seller/pricing-settings', { method: 'GET', auth: true, authToken, signal: controller.signal })
       .then((s) => setPlatformSettings((prev) => ({
         ...prev,
         ...(typeof s.platformPct === 'number' ? { platformPct: s.platformPct } : {}),

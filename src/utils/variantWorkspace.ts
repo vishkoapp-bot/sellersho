@@ -180,7 +180,7 @@ function parseVariantRows(records: CellRow[], role: VariantWorkspaceRole): Varia
 }
 
 export function writeVariantCSV(role: VariantWorkspaceRole, ids: string[]): string {
-  const columns = headers[role];
+  const columns = headers[role].filter(column => column !== 'reason');
   const lines = ids.map(id => {
     if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(id)) throw new Error('شناسه مدل معتبر نیست.');
     return id + ','.repeat(columns.length - 1);
@@ -204,7 +204,7 @@ export function previewVariantEdits(inputs: VariantEditInput[], rows: VariantBas
         if ((edit.stock !== undefined && current.canEditStock === false) || (edit.cost !== undefined && current.canEditCost === false)
           || ((edit.weight !== undefined || edit.dimensions !== undefined) && !current.canEditCost)) {
           error = 'مجوز یا شرایط ویرایش این مدل فراهم نیست.';
-        } else if (edit.stock !== undefined && (!edit.reason || edit.reason.length > 500)) error = 'علت اصلاح موجودی را در حداکثر ۵۰۰ نویسه وارد کنید.';
+        } else if (edit.stock !== undefined && (edit.reason?.length ?? 0) > 500) error = 'علت اصلاح موجودی را در حداکثر ۵۰۰ نویسه وارد کنید.';
       } else if (current.canEditSeller === false) error = 'این مدل در فروشگاه قابل ویرایش نیست.';
       else if (edit.margin !== undefined) {
         if (current.marginLocked) error = 'درصد سود این مدل قفل است.';

@@ -1490,7 +1490,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
                 row.isDefault ? 'پیش‌فرض' : '', fa(row.images.length) + ' تصویر', row.active ? 'فعال' : 'غیرفعال', row.price ? fa(Number(row.price)) + ' تومان' : 'قیمت کالا',
                 published.target.product.schemaVersion === 2 ? fa(Number(row.stock)) + ' عدد' : ''].filter(Boolean).join(' · '), 2)}
             </React.Fragment>)}
-            {published && prices && edits.some(line => line.operation === 'stock') && reviewRow('علت اصلاح موجودی', prices.reason, 2)}
+            {admin && prices && edits.some(line => line.operation === 'stock') && reviewRow('علت اصلاح موجودی', prices.reason, 2)}
             {!central && reviewRow('تنوع‌ها', `${fa(reviewVariantCount)} تنوع • ${fa(initialStock)} موجودی • ${reviewMinCost !== null ? `${fa(reviewMinCost)} تومان` : '—'}`, 2)}
             {reviewRow('گارانتی', faText(warranty) + (warrantySent ? ' · درخواست ارسال شد' : ''), 2)}
             {published && !central && supplyOption && reviewRow('مهلت تأمین', supplyOption === '3day' ? '۳ روز' : supplyOption === '3hour_local' ? '۳ ساعت (محلی)' : '۱ روز', 3)}

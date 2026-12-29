@@ -25,6 +25,8 @@ const cases = [
   { role: 'supplier', capabilities: ['customer', 'seller', 'supplier'], panels: ['seller', 'supplier'] },
   { role: 'super_admin', capabilities: ['support_specialist', 'logistics_specialist'], panels: ['warehouse', 'admin'] },
   { role: 'admin', capabilities: [], panels: [] },
+  { role: 'seller', capabilities: [], panels: [] },
+  { role: 'super_admin', capabilities: ['super_admin', 'seller'], panels: ['seller', 'admin'] },
 ] as const;
 
 test('a supplier opens a seller storefront with the same account and no SMS', () =>
@@ -84,6 +86,10 @@ for (const account of cases) {
         }
         assert.equal(new URL(page.url()).pathname, panel.path);
       }
+      const seller = (account.capabilities as readonly string[]).includes('seller');
+      assert.deepEqual(await page.evaluate(() => (window as any).batch8Fixture.sellerPricingStatuses),
+        seller ? [200] : [], 'only verified sellers should request seller pricing once across panel switches');
+      if (seller) assert.equal(await page.evaluate(() => (window as any).batch8Fixture.sellerPricingCeiling()), 27);
       if (!(account.capabilities as readonly string[]).includes('customer')) {
         await openWorkspace(page, 'customer_profile');
         if (account.panels.length) {
@@ -100,6 +106,20 @@ for (const account of cases) {
       }
     }));
 }
+
+test('cached seller access cannot trigger a pricing request while restoring a superadmin session', () =>
+  visit(scenario('/admin?holdInitialProfile', 'super_admin', ['super_admin']), 390, async page => {
+    await page.waitForFunction(() => (window as any).batch8Fixture?.initialProfilePending());
+    await page.evaluate(() => localStorage.setItem('drup_current_user', JSON.stringify({
+      id: 'previous-user', role: 'seller', capabilities: ['seller'],
+    })));
+    await page.reloadFixture();
+    await page.waitForFunction(() => (window as any).batch8Fixture?.initialProfilePending());
+    assert.deepEqual(await page.evaluate(() => (window as any).batch8Fixture.sellerPricingStatuses), []);
+    await page.evaluate(() => (window as any).batch8Fixture.finishInitialProfile());
+    await page.waitForSelector('[data-panel-workspace="admin"]', { visible: true });
+    assert.deepEqual(await page.evaluate(() => (window as any).batch8Fixture.sellerPricingStatuses), []);
+  }));
 
 test('stored base role does not widen a specialist workspace and combined grants expose both permitted sections', () =>
   visit(scenario('/admin?section=orders', 'super_admin', ['finance_specialist', 'support_specialist', 'logistics_specialist']), 390, async page => {

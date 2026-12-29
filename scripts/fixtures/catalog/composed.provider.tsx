@@ -1112,9 +1112,16 @@ if (hasWarehouse) {
 if (hasAdmin || matrixCaps || routeParams.has('current-supplier-contract')) {
   const originalFetch = window.fetch.bind(window);
   const adminReads: string[] = [];
-  Object.assign(fixture, { adminReads });
+  const sellerPricingStatuses: number[] = [];
+  Object.assign(fixture, { adminReads, sellerPricingStatuses });
   window.fetch = async (input, options) => {
     const { pathname, searchParams: query } = new URL(String(input), window.location.href);
+    if (matrixCaps && pathname === '/api/v1/seller/pricing-settings') {
+      const authorized = new Headers(options?.headers).has('Authorization');
+      const status = !authorized ? 401 : capabilities.includes('seller') || registeredSeller ? 200 : 403;
+      sellerPricingStatuses.push(status);
+      return Response.json(status === 200 ? { maxProfitMargin: 27 } : { error: 'Access denied' }, { status });
+    }
     if (matrixCaps && ['/api/v1/supplier/products', '/api/v1/supplier/products/proposals'].includes(pathname)) return Response.json([]);
     if (campaignSignup && pathname === '/api/v1/supplier/work-queue') {
       return Response.json({ ready: 0, overdue: 0, openCartons: 0, discrepancies: 0 });
@@ -1202,6 +1209,7 @@ function FixtureControls() {
   const [showDetails, setShowDetails] = React.useState(false);
   const [helpText, showHelp] = React.useState('');
   Object.assign(fixture, {
+    sellerPricingCeiling: () => store.platformSettings.maxProfitMargin,
     toast: toast.showToast,
     showHelp,
     openWorkspace: (view: ActiveView, storeSlug?: string) => store.setActiveView(view, storeSlug ? { storeSlug } : undefined),

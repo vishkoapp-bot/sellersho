@@ -373,6 +373,10 @@ export function isAmendment(value: unknown): value is { amendmentId: string; sta
     && !!value.amendmentId && 'status' in value && value.status === 'pending';
 }
 
+// The inventory ledger requires a description for every adjustment, including
+// supplier edits that are applied later by an approving administrator.
+export const supplierStockAuditNote = 'ویرایش دستی موجودی توسط تأمین‌کننده';
+
 export const supplierApi = {
   brandOptions: () => apiRequest<import('./catalogApi').FacetBrand[]>('/supplier/brands', { auth: true, cache: 'no-store' }),
   requestBrand: (body: FormData) => apiRequest<{ id: string; status: string }>('/supplier/brands', { method: 'POST', auth: true, body }),

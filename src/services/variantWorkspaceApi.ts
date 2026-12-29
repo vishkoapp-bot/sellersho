@@ -1,4 +1,4 @@
-import { isAmendment, pendingAmendmentMessage } from './supplierApi';
+import { isAmendment, pendingAmendmentMessage, supplierStockAuditNote } from './supplierApi';
 import { API_ERROR_MESSAGE_FA, ApiError, apiRequest } from './apiClient';
 import { VariantEditConflict, type VariantEditPreview, type VariantField } from '../utils/variantWorkspace';
 
@@ -126,7 +126,7 @@ export async function saveSupplierVariantWork(
       if (row.current?.stock === undefined || row.edit.stock === undefined) throw new VariantEditConflict('موجودی اولیه یا مقدار جدید مشخص نیست. پیش‌نمایش را دوباره تهیه کنید.');
       const result = await apiRequest<{ product_id?: string; variant_id?: string; stock?: number; retired_printed_codes?: string[] }>(product + '/stock', {
         method: 'PUT', auth: true, signal, headers: { 'Idempotency-Key': attempt },
-        body: JSON.stringify({ variantId: source.id, expected_stock: row.current?.stock, new_stock: row.edit.stock, reason: row.edit.reason }),
+        body: JSON.stringify({ variantId: source.id, expected_stock: row.current?.stock, new_stock: row.edit.stock, reason: row.edit.reason?.trim() || supplierStockAuditNote }),
       });
       if (isAmendment(result)) return { state: 'pending' as const, message: pendingAmendmentMessage };
       if (result?.product_id !== source.productId || result.variant_id !== source.id || result.stock !== row.edit.stock ||

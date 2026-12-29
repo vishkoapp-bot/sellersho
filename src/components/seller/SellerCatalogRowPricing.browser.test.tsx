@@ -34,6 +34,18 @@ async function openModal(page: Page) {
   await page.waitForSelector(selector, { visible: true });
 }
 
+test('the product default radio names the variant and stays selectable on mobile', () =>
+  withCatalog('unset', async page => {
+    await page.setViewport({ width: 390, height: 844 });
+    await openModal(page);
+    const radio = 'input[name="store-default-variant"][aria-label="مقدار پیش‌فرض کالا: تنوع نمونه"]';
+    await page.waitForSelector(radio, { visible: true });
+    assert.equal(await page.$eval(radio, el => el.closest('label')?.textContent?.trim()), 'مقدار پیش‌فرض کالا');
+    await page.locator(radio).click();
+    assert.ok(await page.$eval(radio, el => (el as HTMLInputElement).checked));
+    assert.ok(await page.$eval('dialog', el => el.scrollWidth <= el.clientWidth));
+  }));
+
 test('Escape closes the price dialog and returns focus to the product action', () =>
   withCatalog('unset', async page => {
     await page.evaluate(title => {

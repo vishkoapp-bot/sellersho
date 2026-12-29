@@ -331,7 +331,7 @@ export function VariantWorkspace({
               <div className="merchant-line">
                 <h3>ورود تغییرات</h3>
                 <HelpExplainer title="فایل تغییرات" text={'الگو را با Excel باز و به‌صورت XLSX یا CSV با کدگذاری UTF-8 ذخیره کن. فقط برگهٔ اول خوانده می‌شود. سلول خالی تغییری نمی‌کند. ' +
-                  (role === 'supplier' ? 'برای تغییر موجودی علت بنویس. برای ارث‌بری قیمت کالا inherit وارد کن.' :
+                  (role === 'supplier' ? 'برای ارث‌بری قیمت کالا inherit وارد کن.' :
                     'برای نمایش visible، برای پنهان‌کردن hidden و برای سود پیش‌فرض inherit وارد کن.')} />
               </div>
               <label className="relative inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-brand-border bg-white px-3 text-sm font-bold text-brand-deep"
@@ -365,14 +365,9 @@ export function VariantWorkspace({
                 <button type="button" className={buttonClass} disabled={saving} onClick={() => showEdit([])}>بستن</button>
               </div>
               <fieldset disabled={saving} className="grid gap-2 sm:grid-cols-2">
-                {canStock && <>
-                  <label className="text-xs font-bold text-slate-800">موجودی قابل فروش جدید
-                    <input inputMode="numeric" className={controlClass + ' mt-1'} value={form.stock ?? ''} onChange={event => { setForm({ ...form, stock: inputDecimal(event.target.value) }); setPreview([]); }} />
-                  </label>
-                  <label className="text-xs font-bold text-slate-800">علت اصلاح موجودی
-                    <input className={controlClass + ' mt-1'} maxLength={500} value={form.reason ?? ''} onChange={event => { setForm({ ...form, reason: event.target.value }); setPreview([]); }} />
-                  </label>
-                </>}
+                {canStock && <label className="text-xs font-bold text-slate-800">موجودی قابل فروش جدید
+                  <input inputMode="numeric" className={controlClass + ' mt-1'} value={form.stock ?? ''} onChange={event => { setForm({ ...form, stock: inputDecimal(event.target.value) }); setPreview([]); }} />
+                </label>}
                 {canCost && <label className="text-xs font-bold text-slate-800">قیمت پیشنهادی شما (تومان)
                   <input className={controlClass + ' mt-1'} placeholder="مبلغ یا inherit" value={form.base_cost ?? ''} onChange={event => { setForm({ ...form, base_cost: inputDecimal(event.target.value) }); setPreview([]); }} />
                 </label>}

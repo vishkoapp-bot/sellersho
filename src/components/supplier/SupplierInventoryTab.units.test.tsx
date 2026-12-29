@@ -37,7 +37,7 @@ test('inventory location rows expose a drill-down only for an allocated balance 
     query="" onQueryChange={noop} statusFilter="all" onStatusFilterChange={noop}
     statusCounts={{ all: 1, in: 1, low: 0, out: 0 }}
     editing={null} editVariants={variants} saving={false}
-    onEditVariantChange={noop} onEditStockChange={noop} onEditReasonChange={noop}
+    onEditVariantChange={noop} onEditStockChange={noop}
     onSaveEdit={noop} onCancelEdit={noop} onOpenEdit={noop} onOpenReturn={noop}
     returning={null} returnVariants={variants} returnQuantity="" returnVariantId=""
     returnMethod="supplier_collect" returnReason="" returnSaving={false}
@@ -85,19 +85,19 @@ test('saveStockEdit returns the flat adjust response', async () => {
   const product = { id: 'p1', schemaVersion: 1 } as SupplierProductDto;
   const response = { product_id: 'p1', variant_id: null, previous_stock: 3, stock: 2, delta: -1, retired_codes: ['UNIT-01'], retired_printed_codes: ['UNIT-01'], coverage_gap: null };
   const api = { updateStock: async (...args: unknown[]) => {
-    assert.deepEqual(args, ['p1', 2, 'recount', undefined]);
+    assert.deepEqual(args, ['p1', 2, 'ویرایش دستی موجودی توسط تأمین‌کننده', undefined]);
     return response;
   } };
-  assert.deepEqual(await saveStockEdit(api as never, product, '2', '', [], ' recount '), response);
+  assert.deepEqual(await saveStockEdit(api as never, product, '2', '', []), response);
 });
 
-test('stock validation rejects invalid totals, SKUs and reasons before the API call', async () => {
+test('stock validation rejects invalid totals and SKUs before the API call', async () => {
   const product = { id: 'p1', schemaVersion: 2 } as SupplierProductDto;
   const api = { updateStock: async () => assert.fail('invalid edit reached the API') };
-  await assert.rejects(saveStockEdit(api as never, product, '2147483648', '', [], 'recount'), /موجودی را با عدد وارد کن/);
-  await assert.rejects(saveStockEdit(api as never, product, '2', 'missing', [], 'recount'), /تنوع دقیق کالا را انتخاب کنید/);
+  await assert.rejects(saveStockEdit(api as never, product, '2147483648', '', []), /موجودی را با عدد وارد کن/);
+  await assert.rejects(saveStockEdit(api as never, product, '2', 'missing', []), /تنوع دقیق کالا را انتخاب کنید/);
   const variant = { id: 'v1', variant_name: 'آبی', spnc: 'V1', stock: 3 };
-  await assert.rejects(saveStockEdit(api as never, product, '2', 'v1', [variant], ' '), /علت اصلاح موجودی/);
+  await assert.rejects(saveStockEdit(api as never, product, '2', '', [variant]), /تنوع دقیق کالا را انتخاب کنید/);
 });
 
 test('the stock conflict message includes the verbatim held-stock code and a Persian gloss', () => {

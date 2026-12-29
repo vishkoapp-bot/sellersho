@@ -33,6 +33,7 @@ test('mobile supplier recovers an interrupted batch, printed labels and the orig
   let stock = 5;
   let cost: number | null = null;
   let originWarehouseId: string | undefined;
+  const stockBodies: unknown[] = [];
   const stockKeys: Array<string | string[] | undefined> = [];
   const costRequests: { key: string | string[] | undefined; payload: unknown }[] = [];
   let costInFlight: () => void;
@@ -54,6 +55,9 @@ test('mobile supplier recovers an interrupted batch, printed labels and the orig
       originWarehouseId = JSON.parse(raw).supplierWarehouseId;
       response.end('{}');
     } else if (request.method === 'PUT' && request.url === '/api/v1/supplier/products/product-a/stock') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      stockBodies.push(JSON.parse(raw));
       stockKeys.push(request.headers['idempotency-key']);
       stock = 4;
       response.end(JSON.stringify({ product_id: 'product-a', variant_id: 'sku-a', stock, retired_printed_codes: ['RETIRED-PRINTED-CODE'] }));
@@ -112,7 +116,7 @@ test('mobile supplier recovers an interrupted batch, printed labels and the orig
     await waitText('فایل الگو');
     await page.$eval('input[type="file"]', input => {
       const files = new DataTransfer();
-      files.items.add(new File(['variant_id;stock;base_cost;reason\r\nsku-a;4;900;counted'], 'count.csv'));
+      files.items.add(new File(['variant_id;stock;base_cost\r\nsku-a;4;900'], 'count.csv'));
       (input as HTMLInputElement).files = files.files;
       input.dispatchEvent(new Event('change', { bubbles: true }));
     });
@@ -125,6 +129,7 @@ test('mobile supplier recovers an interrupted batch, printed labels and the orig
     assert.equal(costStarted, true, await page.$eval('body', element => element.innerText));
     assert.equal(stockKeys.length, 1);
     assert.ok(stockKeys[0]);
+    assert.deepEqual(stockBodies, [{ variantId: 'sku-a', expected_stock: 5, new_stock: 4, reason: 'ویرایش دستی موجودی توسط تأمین‌کننده' }]);
     step = 'restore the stock receipt and unfinished edit after reload';
     await page.reload();
     await waitText('ویرایش ناتمام بازیابی شد.');

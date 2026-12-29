@@ -48,7 +48,7 @@ export function SupplierRevisionFields({ source, prices, uploading, upload, onCh
           <GroupedInput {...stockAccess} className="supply-input" value={faText(prices.stock)} onValueChange={stock => onChange({ ...prices, stock })} />
         </label> : <p>موجودی مدل‌های فعال · {Number.isSafeInteger(total) && prices.models.length ? fa(total) : '—'}</p>}
       </div>
-      {stockChanged(source, prices) && <label className="supply-field">علت اصلاح موجودی
+      {source.target.admin && stockChanged(source, prices) && <label className="supply-field">علت اصلاح موجودی
         <input className="supply-input" maxLength={500} value={prices.reason} onChange={e => onChange({ ...prices, reason: e.target.value })} />
       </label>}
       {!source.target.canManageStock && <p className="merchant-meta">{stockAccess.title}</p>}

@@ -602,10 +602,8 @@ for (const sku of [false, true]) test('one revision for price, inventory and mod
     await fill('قیمت مدل', '١٣٠٠٠');
   }
   await fill(sku ? 'موجودی مدل' : 'موجودی کالا', '۰');
-  await clickButton('ادامه');
-  await page.waitForFunction(() => document.querySelector('.proposal-editor [role=alert]')?.textContent?.includes('علت اصلاح'));
+  assert.doesNotMatch(await page.$eval('.proposal-editor', el => el.textContent ?? ''), /علت اصلاح موجودی/);
   assert.equal(writes.length, 0);
-  await fill('علت اصلاح موجودی', 'شمارش');
   await clickButton('ادامه');
   const prep = 'input[id$="-prep-days"]';
   await page.waitForSelector(prep);
@@ -617,6 +615,7 @@ for (const sku of [false, true]) test('one revision for price, inventory and mod
   await page.focus(prep);
   await page.keyboard.sendCharacter('۱');
   await clickButton('ادامه');
+  assert.doesNotMatch(await page.$eval('.proposal-editor', el => el.textContent ?? ''), /علت اصلاح موجودی/);
   await clickButton('ارسال برای تأیید سوپرادمین');
   await page.waitForSelector('.proposal-actions [role=alert]');
   await clickButton('ارسال برای تأیید سوپرادمین');
@@ -626,7 +625,7 @@ for (const sku of [false, true]) test('one revision for price, inventory and mod
   const { edits } = writes[1];
   assert.deepEqual(edits.map(e => e.operation), sku ? ['pricing', 'stock', 'variants/first/pricing', 'variants/first/model'] : ['pricing', 'stock']);
   assert.equal(edits[0].changes.new_supplier_base_cost, 12000);
-  assert.deepEqual(edits[1].changes, { new_stock: 0, reason: 'شمارش', expectedStock: sku ? 2 : 3, ...(sku ? { variantId: 'first' } : {}) });
+  assert.deepEqual(edits[1].changes, { new_stock: 0, reason: 'ویرایش دستی موجودی توسط تأمین‌کننده', expectedStock: sku ? 2 : 3, ...(sku ? { variantId: 'first' } : {}) });
   if (sku) {
     assert.equal(edits[2].changes.supplierBaseCost, 13000);
     assert.equal(edits[3].changes.name, 'کیف آبی روشن');
@@ -638,7 +637,9 @@ for (const sku of [false, true]) test('one revision for price, inventory and mod
   await page.click('.supply-progress li:nth-child(2) button');
   await page.waitForSelector('.proposal-editor input[inputmode="numeric"]');
   const restored = await page.$$eval('.proposal-editor input', nodes => nodes.map(el => el.value));
-  assert.ok(restored.includes('۱۲٬۰۰۰') && restored.includes('۰') && restored.includes('شمارش'));
+  assert.ok(restored.includes('۱۲٬۰۰۰') && restored.includes('۰'));
+  assert.doesNotMatch(await page.$eval('.proposal-editor', el => el.textContent ?? ''), /علت اصلاح موجودی/);
+  assert.ok(!restored.includes('ویرایش دستی موجودی توسط تأمین‌کننده'));
   if (sku) assert.ok(restored.includes('کیف آبی روشن') && restored.includes('۱۳٬۰۰۰'));
 });
 

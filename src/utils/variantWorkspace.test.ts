@@ -24,6 +24,20 @@ const supplierRows = [
   { id: 'sku-2', stock: 4, cost: null },
 ];
 
+test('supplier stock needs no reason in manual, CSV or workbook edits and still checks edit access', () => {
+  assert.equal(writeVariantCSV('supplier', ['sku-1']), '\uFEFFvariant_id,stock,base_cost\r\nsku-1,,\r\n');
+  for (const input of [
+    [{ id: 'sku-1', line: 1, edit: parseVariantEdit({ stock: '۰' }) }],
+    parseVariantCSV('variant_id,stock\nsku-1,۰', 'supplier'),
+    parseVariantWorkbookRows([['variant_id', 'stock'], ['sku-1', 0]], 'supplier'),
+  ]) {
+    const [row] = previewVariantEdits(input, supplierRows, 'supplier');
+    assert.equal(row.error, undefined);
+    assert.equal(row.edit.stock, 0);
+    assert.ok(previewVariantEdits(input, [{ id: 'sku-1', canEditStock: false }], 'supplier')[0].error);
+  }
+});
+
 test('reads Excel CSV with BOM, quotes, localized numbers and precise row failures', () => {
   const edits = parseVariantCSV('\uFEFFvariant_id,stock,base_cost,reason\r\nsku-1,۸,۱٬۵۰۰,"recount, shelf 2"\r\nsku-2,3,,\r\nforeign,2,,count\r\nsku-2,,2000,', 'supplier');
   const result = previewVariantEdits(edits, supplierRows, 'supplier');

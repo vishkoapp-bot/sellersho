@@ -926,7 +926,7 @@ export const SellerCatalogTab: React.FC<{
                 <p className="pt-1 text-xs leading-5 text-slate-600">
                   {hiddenCount > 0 ? `${toPersianDigits(hiddenCount)} تنوع از ${toPersianDigits(centralVariants.length)} تنوع در فروشگاهت خاموش است` : ''}
                   {hiddenCount > 0 && defaultDiffers ? ' · ' : ''}
-                  {defaultDiffers ? `پیش‌فرض فروشگاه: ${storeDefault.variantName || storeDefault.name}` : ''}
+                  {defaultDiffers ? `مقدار پیش‌فرض کالا: ${storeDefault.variantName || storeDefault.name}` : ''}
                 </p>
               );
             })()}

@@ -6,7 +6,7 @@ import { ContextSupportButton } from '../support/ContextSupportButton';
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useToast } from '../../context/ToastContext';
-import { isAmendment, pendingAmendmentMessage, supplierApi, SupplierProductDto, SupplierReturnRequestDto, SupplierInventoryLocationDto, SupplierProductVariantDto, type SupplierStockShareDto } from '../../services/supplierApi';
+import { isAmendment, pendingAmendmentMessage, supplierStockAuditNote, supplierApi, SupplierProductDto, SupplierReturnRequestDto, SupplierInventoryLocationDto, SupplierProductVariantDto, type SupplierStockShareDto } from '../../services/supplierApi';
 import { useSupplierResource } from './useSupplierResource';
 
 import { SupplierSKUSelect, useSupplierVariants } from './SupplierSKUSelect';
@@ -162,17 +162,12 @@ export function stockAdjustmentErrorMessage(cause: unknown, fallback: string): s
   return cause instanceof Error ? cause.message : fallback;
 }
 
-// The stock-save contract, extracted so tests can pin the exact
-// updateStock payload: absolute total, counted reason and exact SKU when needed.
-// The
-// component wraps this with the saving flag, toast, and reloads.
 export async function saveStockEdit(
   api: Pick<typeof supplierApi, 'updateStock'>,
   product: SupplierProductDto,
   stock: string,
   stockVariantId: string,
   variantRows: SupplierProductVariantDto[],
-  reason = '',
 ): Promise<StockAdjustResponse> {
   const value = Number(stock);
   if (stock.trim() === '' || !Number.isSafeInteger(value) || value < 0 || value > 2147483647) {
@@ -181,8 +176,7 @@ export async function saveStockEdit(
   if (product.schemaVersion === 2 && (!stockVariantId || !variantRows.some(row => row.id === stockVariantId))) {
     throw new Error('تنوع دقیق کالا را انتخاب کنید.');
   }
-  if (!reason.trim()) throw new Error('علت اصلاح موجودی را وارد کنید.');
-  return await api.updateStock(product.id, value, reason.trim(), product.schemaVersion === 2 ? stockVariantId : undefined) as unknown as StockAdjustResponse;
+  return await api.updateStock(product.id, value, supplierStockAuditNote, product.schemaVersion === 2 ? stockVariantId : undefined) as unknown as StockAdjustResponse;
 }
 
 export interface ReturnValidationInput {
@@ -296,7 +290,6 @@ export interface SupplierInventoryEditState {
   product: SupplierProductDto;
   variantId: string;
   stock: string;
-  reason: string;
 }
 
 export interface SupplierInventoryViewProps {
@@ -321,7 +314,6 @@ export interface SupplierInventoryViewProps {
   saving: boolean;
   onEditVariantChange: (variantId: string) => void;
   onEditStockChange: (stock: string) => void;
-  onEditReasonChange: (reason: string) => void;
   onSaveEdit: (event: React.FormEvent) => void;
   onCancelEdit: () => void;
   onProduct?: (id: string) => void;
@@ -349,7 +341,7 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
   const {
     items, totalCount, locations, returns, productsById, shareData,
     loading, error, retry, query, onQueryChange, statusFilter, onStatusFilterChange,
-    statusCounts, editing, editVariants, saving, onEditVariantChange, onEditStockChange, onEditReasonChange,
+    statusCounts, editing, editVariants, saving, onEditVariantChange, onEditStockChange,
     onSaveEdit, onCancelEdit, onOpenEdit, onProduct, onOpenReturn, returning, returnVariants,
     returnQuantity, returnVariantId, returnMethod, returnReason, returnSaving,
     onReturnVariantChange, onReturnQuantityChange, onReturnMethodChange, onReturnReasonChange,
@@ -365,9 +357,8 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
 
   const filtered = !!query.trim() || statusFilter !== 'all';
   const reset = () => { setExpanded(null); onQueryChange(''); onStatusFilterChange('all'); };
-  const stockReason = editing?.product.schemaVersion === 2 && (!editing.variantId || editVariants.loading || !!editVariants.error)
-    ? 'تنوع دقیق کالا را انتخاب کنید.' : editing && !editing.stock.trim() ? 'موجودی کل را وارد کنید.' :
-    editing && !editing.reason.trim() ? 'علت اصلاح موجودی را وارد کنید.' : undefined;
+  const stockDisabledReason = editing?.product.schemaVersion === 2 && (!editing.variantId || editVariants.loading || !!editVariants.error)
+    ? 'تنوع دقیق کالا را انتخاب کنید.' : editing && !editing.stock.trim() ? 'موجودی کل را وارد کنید.' : undefined;
   const returnReasonText = returning && validateReturnRequest({
     requiresSKU: returning.schemaVersion === 2, variantId: returnVariantId, variantIds: returnVariants.rows.map(row => row.id),
     quantity: Number(returnQuantity), max: returnableOf(returning.id, returnVariantId || undefined, returning.schemaVersion === 2), reason: returnReason,
@@ -551,7 +542,7 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
       {editing && (
         <SupplierDialog titleId="supplier-stock-dialog-title" onDismiss={saving ? undefined : onCancelEdit}>
           <SupplyDialogTitle id="supplier-stock-dialog-title" title={`تغییر موجودی ${editing.product.title}`} busy={saving} onClose={onCancelEdit}
-            help="مجموع موجودی قابل فروش این مدل در همهٔ انبارها را وارد کنید. برای ثبت اصلاح موجودی، علت تغییر را هم بنویسید." />
+            help="مجموع موجودی قابل فروش این مدل در همهٔ انبارها را وارد کنید." />
           <form onSubmit={onSaveEdit} className="supply-form">
             {editing.product.schemaVersion === 2 && <SupplierSKUSelect product={editing.product} rows={editVariants.rows} selectedId={editing.variantId}
               label="تنوع برای اصلاح موجودی" loading={editVariants.loading} error={editVariants.error} retry={editVariants.reload} disabled={saving}
@@ -560,10 +551,7 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
               <input inputMode="numeric" dir="ltr" value={formatNumber(editing.stock)}
                 onChange={event => onEditStockChange(parseDigits(event.target.value))} />
             </label>
-            <label className="supply-field">علت اصلاح موجودی
-              <input aria-label="علت اصلاح موجودی" value={editing.reason} onChange={event => onEditReasonChange(event.target.value)} maxLength={500} />
-            </label>
-            <PanelAction type="submit" pending={saving} reason={stockReason}>ذخیره موجودی</PanelAction>
+            <PanelAction type="submit" pending={saving} reason={stockDisabledReason}>ذخیره موجودی</PanelAction>
             <PanelAction secondary disabled={saving} title={saving ? 'در حال ثبت…' : undefined} onClick={onCancelEdit}>انصراف</PanelAction>
           </form>
         </SupplierDialog>
@@ -619,7 +607,6 @@ export const SupplierInventoryTab: React.FC<{ onPropose?: () => void; onProduct?
   const [statusFilter, setStatusFilter] = useState<InventoryStatusFilter>('all');
   const [editing, setEditing] = useState<SupplierProductDto | null>(null);
   const [stock, setStock] = useState('');
-  const [stockReason, setStockReason] = useState('');
   const [stockVariantId, setStockVariantId] = useState('');
   const [saving, setSaving] = useState(false);
   const [retiredPrintedCodes, setRetiredPrintedCodes] = useState<string[]>([]);
@@ -680,7 +667,6 @@ export const SupplierInventoryTab: React.FC<{ onPropose?: () => void; onProduct?
   const openEdit = (item: SupplierProductDto, variantId?: string) => {
     editedByHand.current = false;
     setEditing(item);
-    setStockReason('');
     setStockVariantId(variantId || '');
     // v2 stock comes from the variant row (pre-filled by the effect above
     // once rows load, or by the picker below); v1 pre-fills immediately.
@@ -692,7 +678,7 @@ export const SupplierInventoryTab: React.FC<{ onPropose?: () => void; onProduct?
     if (!editing || saving || retiredPrintedCodes.length > 0) return;
     setSaving(true);
     try {
-      const response = await saveStockEdit(supplierApi, editing, stock, stockVariantId, stockVariants.rows, stockReason);
+      const response = await saveStockEdit(supplierApi, editing, stock, stockVariantId, stockVariants.rows);
       if (response.delta < 0) {
         const codes = retiredPrintedCodesOf(response);
         if (codes.length > 0) setRetiredPrintedCodes(codes);
@@ -794,12 +780,11 @@ const newUuid = (): string => {
       statusFilter={statusFilter}
       onStatusFilterChange={setStatusFilter}
       statusCounts={statusCounts}
-      editing={editing ? { product: editing, variantId: stockVariantId, stock, reason: stockReason } : null}
+      editing={editing ? { product: editing, variantId: stockVariantId, stock } : null}
       editVariants={stockVariants}
       saving={saving}
       onEditVariantChange={id => { editedByHand.current = false; setStockVariantId(id); setStock(variantPrefillStock(stockVariants.rows, id)); }}
       onEditStockChange={value => { editedByHand.current = true; setStock(value); }}
-      onEditReasonChange={setStockReason}
       onSaveEdit={save}
       onCancelEdit={() => setEditing(null)}
       onOpenEdit={openEdit}

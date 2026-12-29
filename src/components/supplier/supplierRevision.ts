@@ -1,5 +1,5 @@
 import { catalogApi } from '../../services/catalogApi';
-import { supplierApi, type SupplierProductVariantDto, type SupplierDetails, type SupplierProductDto, type SupplierProposalDto } from '../../services/supplierApi';
+import { supplierApi, supplierStockAuditNote, type SupplierProductVariantDto, type SupplierDetails, type SupplierProductDto, type SupplierProposalDto } from '../../services/supplierApi';
 
 export interface EditTarget {
   product: SupplierProductDto;
@@ -178,7 +178,7 @@ export function revisionLines(source: PublishedProduct, details: SupplierDetails
   }
   const stockLine = (value: string, initial: number, variantId?: string) => {
     if (value !== String(initial)) edits.push({ operation: 'stock', changes: {
-      new_stock: Number(value), expectedStock: initial, reason: prices.reason.trim(), ...(variantId ? { variantId } : {}),
+      new_stock: Number(value), expectedStock: initial, reason: source.target.admin ? prices.reason.trim() : supplierStockAuditNote, ...(variantId ? { variantId } : {}),
     } });
   };
   if (source.target.canManageStock && product.schemaVersion !== 2) stockLine(prices.stock, product.stock);
@@ -255,7 +255,7 @@ export function priceStockIssue(source: PublishedProduct, prices: PriceStockDraf
   if (live.some(row => !row.name.trim())) return 'نام هر مدل را وارد کنید.';
   if (live.some(row => row.price && (!valid(row.price) || !Number(row.price)))) return 'قیمت مدل را اصلاح کنید یا برای استفاده از قیمت کالا خالی بگذارید.';
   if (sku ? live.some(row => badStock(row.stock)) : badStock(prices.stock)) return 'موجودی را با عدد صحیح از صفر تا ۲٬۱۴۷٬۴۸۳٬۶۴۷ وارد کنید.';
-  if (stockChanged(source, prices) && !prices.reason.trim()) return 'علت اصلاح موجودی را وارد کنید.';
+  if (source.target.admin && stockChanged(source, prices) && !prices.reason.trim()) return 'علت اصلاح موجودی را وارد کنید.';
 }
 
 export function stockChanged({ target: { product }, models }: PublishedProduct, prices: PriceStockDraft) {

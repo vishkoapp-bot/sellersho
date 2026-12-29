@@ -402,7 +402,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
           setDefaultSaved(defaultToSave);
         } catch (err: any) {
           setDefaultInput(defaultSaved);
-          if (!firstError) firstError = err?.message || 'ذخیره پیش‌فرض فروشگاه انجام نشد.';
+          if (!firstError) firstError = err?.message || 'ذخیره مقدار پیش‌فرض کالا انجام نشد.';
         }
       }
     }
@@ -525,10 +525,10 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
                             checked={isStoreDefault}
                             disabled={variantSaving || !isVisible}
                             onChange={() => setDefaultInput(v.id)}
-                            aria-label={`پیش‌فرض فروشگاه: ${v.variantName || v.name}`}
+                            aria-label={`مقدار پیش‌فرض کالا: ${v.variantName || v.name}`}
                             className="size-4 shrink-0 accent-brand-deep focus-visible:ring-2 focus-visible:ring-brand"
                           />
-                          <span className="font-bold">پیش‌فرض فروشگاه</span>
+                          <span className="font-bold">مقدار پیش‌فرض کالا</span>
                         </label>
                       </div>
                     ) : (

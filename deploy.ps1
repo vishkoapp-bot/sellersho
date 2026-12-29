@@ -8,6 +8,7 @@ param(
     [switch]$BuildOnServer,
     [string]$StoreLinkExpansionCommit = '',
     [string]$ProductAmendmentCommit = '',
+    [string]$WarehouseTapinCommit = '',
     [switch]$AllowServiceRestart
 )
 $ErrorActionPreference = 'Stop'
@@ -64,6 +65,23 @@ if ($ProductAmendmentCommit) {
     $prepareRunner = @"
 set -o pipefail
 runner=`$(mktemp -d /opt/drup/.amendment-tools.XXXXXXXX)
+trap 'rm -rf -- "`$runner"' EXIT
+git -C '$Target' archive '$toolsCommit' scripts | tar -xf - -C "`$runner"
+"@
+}
+if ($WarehouseTapinCommit) {
+    if ($ProductAmendmentCommit -or $WarehouseTapinCommit -cne 'c673beddf94a1e92371c65a5cfcdc653d73ad46b' -or
+        $branch -cne 'main' -or $StoreLinkExpansionCommit -or !$BuildOnServer -or $AllowServiceRestart -or
+        $EnableSSL -or $MoveXray443 -or $RequirePrimaryHTTPS -or $SshHost -cne 'sellersho-newserver' -or
+        $PrimaryHost -cne 'sellersho.com' -or (Run-Git -GitArgs @('rev-parse','HEAD^')) -cne $WarehouseTapinCommit) {
+        throw 'Warehouse Tapin expansion requires the approved application and its release tools on main.'
+    }
+    $commit = $WarehouseTapinCommit
+    $releaseMode = "SELLERSHO_WAREHOUSE_TAPIN_PLAN='$commit' "
+    $runnerRoot = '$runner'
+    $prepareRunner = @"
+set -o pipefail
+runner=`$(mktemp -d /opt/drup/.warehouse-tapin-tools.XXXXXXXX)
 trap 'rm -rf -- "`$runner"' EXIT
 git -C '$Target' archive '$toolsCommit' scripts | tar -xf - -C "`$runner"
 "@

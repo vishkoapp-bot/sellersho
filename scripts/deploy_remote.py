@@ -568,9 +568,10 @@ pending = [release / 'backend/migrations' / name for name in pending_names]
 print('Pending migrations:', pending_names, 'reviewed legacy aliases:', len(accepted_aliases), flush=True)
 plan = os.environ.get('SELLERSHO_STORE_LINK_PLAN', '')
 amendment_plan = os.environ.get('SELLERSHO_AMENDMENT_PLAN', '')
-if plan and amendment_plan:
+warehouse_plan = os.environ.get('SELLERSHO_WAREHOUSE_TAPIN_PLAN', '')
+if sum(map(bool, (plan, amendment_plan, warehouse_plan))) > 1:
     raise SystemExit('Conflicting expansion plans')
-plan = plan or amendment_plan
+plan = plan or amendment_plan or warehouse_plan
 ordinary_rolling = os.environ.get('SELLERSHO_ROLLING') == '1'
 if plan and (ordinary_rolling or sys.argv[3] != '0'):
     raise SystemExit('Conflicting deployment modes')
@@ -587,7 +588,9 @@ if rolling:
     guarded = set(run('git', '-C', str(root), 'diff', '--name-only', active_revision, commit,
                       '--', *guarded_paths, capture=True).splitlines())
     if plan:
-        if amendment_plan:
+        if warehouse_plan:
+            import deploy_warehouse_tapin as link_plan
+        elif amendment_plan:
             import deploy_amendments as link_plan
         else:
             import deploy_store_link as link_plan

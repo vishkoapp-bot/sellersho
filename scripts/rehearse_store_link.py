@@ -15,7 +15,11 @@ import time
 import zipfile
 
 import deploy_rolling as rolling
-if '--amendments' in sys.argv:
+warehouse = '--warehouse-tapin' in sys.argv
+if warehouse:
+    import deploy_warehouse_tapin as plan
+    sys.argv.remove('--warehouse-tapin')
+elif '--amendments' in sys.argv:
     import deploy_amendments as plan
     sys.argv.remove('--amendments')
 else:
@@ -67,11 +71,16 @@ class PrivateBridge(rolling.RollingBridge):
 
 def exercise(d, binaries):
     global FINGERPRINT
-    if amendments:
+    if amendments or warehouse:
         FINGERPRINT = FINGERPRINT.replace(",'store_link_shares'", "")
+    if warehouse:
+        # Compare every original field even though the row type grows.
+        FINGERPRINT = FINGERPRINT.replace("row_to_json(t)::text",
+            "(CASE WHEN %L = ''supplier_warehouses'' THEN to_jsonb(t) - ''tapin_shop_id'' - ''tapin_token_encrypted'' ELSE to_jsonb(t) END)::text"
+        ).replace("r.tablename,r.tablename);", "r.tablename,r.tablename,r.tablename,r.tablename);")
     key = 'roll' + secrets.token_hex(7)
     git = lambda *args: run('git', '-C', str(ROOT), *args)
-    head = plan.PANEL if amendments else git('rev-parse', 'HEAD')
+    head = plan.PANEL if amendments or warehouse else git('rev-parse', 'HEAD')
     release = d / 'release'
     live = d / 'old/backend/migrations'
     for revision, target in [(plan.BASE, d / 'old'), (head, release)]:
@@ -222,6 +231,9 @@ def exercise(d, binaries):
         run('docker', 'exec', cid('backend'), 'sh', '-c', 'echo kept > /app/static/marker')
         watchdog.start()
         post('checkout', 0)
+        if warehouse:
+            assert scalar("""INSERT INTO supplier_warehouses(id,supplier_id,name,province_name,city_name)
+                SELECT 'wh-rehearse',id,'fixture','test','test' FROM suppliers ORDER BY id LIMIT 1 RETURNING id""") == 'wh-rehearse'
         initial = history()
         def fingerprint(database='drup_db', snapshot=''):
             prefix = (f"BEGIN ISOLATION LEVEL REPEATABLE READ; SET TRANSACTION SNAPSHOT '{snapshot}';"
@@ -257,7 +269,7 @@ def exercise(d, binaries):
         def expand(pending):
             plan.expand(run, cid('backend'), release, live, history(), history, aliases, pending, scalar, 0)
 
-        locked = 'pending_approvals' if amendments else 'stores'
+        locked = 'supplier_warehouses' if warehouse else ('pending_approvals' if amendments else 'stores')
         lock = sp.Popen(['docker', 'exec', pg, 'psql', '-U', 'drup_admin', '-d', 'drup_db', '-c',
                          f'BEGIN; LOCK TABLE {locked} IN ROW EXCLUSIVE MODE; SELECT pg_sleep(7); COMMIT'],
                         stdout=sp.DEVNULL, stderr=sp.DEVNULL)
@@ -270,7 +282,7 @@ def exercise(d, binaries):
         else:
             raise AssertionError('migration was not blocked by writer')
         assert initial == history() and not (live / plan.NAME).exists()
-        assert scalar(plan.BEFORE if amendments else "SELECT to_regclass('public.store_link_shares') IS NULL") == 't'
+        assert scalar(plan.BEFORE if amendments or warehouse else "SELECT to_regclass('public.store_link_shares') IS NULL") == 't'
         bridge.verify(plan.BASE)
         assert lock.wait(timeout=12) == 0
         print('Contended DDL aborted safely', flush=True)
@@ -318,7 +330,11 @@ def exercise(d, binaries):
         print('Rejected wrong revision and offline candidate', flush=True)
         handoff(2, lambda: bridge.restore(head), 'spare-orders', head)
         # Seeded disposable stores only. A code rollback must keep new writes.
-        if amendments:
+        if warehouse:
+            assert scalar("SELECT count(*) FROM supplier_warehouses WHERE tapin_shop_id IS NOT NULL OR tapin_token_encrypted IS NOT NULL") == '0'
+            share = scalar("""UPDATE supplier_warehouses SET tapin_shop_id='fixture-shop',
+                tapin_token_encrypted='synthetic-marker' WHERE id='wh-rehearse' RETURNING id""")
+        elif amendments:
             share = scalar("""INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by)
                 VALUES('test-edit','product_amendment','test','test','{}','test') RETURNING id""")
             before['pending_approvals'] = fingerprint()['pending_approvals']
@@ -338,8 +354,12 @@ def exercise(d, binaries):
         assert run('docker', 'exec', cid('backend'), 'cat', '/app/static/marker') == 'kept'
         assert history() == {**initial, plan.NAME: plan.SHA}
         assert scalar(plan.SCHEMA) == '1'
-        assert scalar("SELECT id FROM pending_approvals WHERE id='test-edit' AND status='pending'"
-                      if amendments else 'SELECT store_id FROM store_link_shares') == share
+        if warehouse:
+            assert scalar("""SELECT id FROM supplier_warehouses WHERE tapin_shop_id='fixture-shop'
+                          AND tapin_token_encrypted='synthetic-marker'""") == share
+        else:
+            assert scalar("SELECT id FROM pending_approvals WHERE id='test-edit' AND status='pending'"
+                          if amendments else 'SELECT store_id FROM store_link_shares') == share
         expand([])
         stop.set()
         watchdog.join()

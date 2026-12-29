@@ -52,3 +52,33 @@ For recovery retain the expanded constraint and every accepted write. Follow
 the bridge and Mode A checks above. Never run down SQL on production. If the
 previous code must serve after edits were submitted, defer reviews of those
 edits until the new handler is available again. The old code cannot apply them.
+
+## One-time warehouse Tapin expansion
+
+This plan applies only from `553b13f7c741c978bd8ef51820e5f46c93585530` to
+`c673beddf94a1e92371c65a5cfcdc653d73ad46b`. Use the tested tools-only
+direct child on main. Both application builds and the release manifest use
+the pinned parent. The ordinary rolling guard continues to reject migrations.
+
+Build the three Linux binaries as above and run
+`python scripts/rehearse_store_link.py --warehouse-tapin <binary-directory>`
+with normal keepalive. Verify the restored snapshot, lock contention, retry,
+readiness and revision rejection, concurrent writes and cold recovery. Confirm
+the synthetic warehouse retains its new values across recovery. Report the
+tested revisions, results, coverage gaps and direct-shipping impact for
+separate approval before running
+`./deploy.ps1 -BuildOnServer -PrimaryHost sellersho.com -WarehouseTapinCommit c673beddf94a1e92371c65a5cfcdc653d73ad46b`.
+
+Only `202612300001_supplier_warehouse_tapin.up.sql` may run after backup.
+It adds nullable text columns `tapin_shop_id` and `tapin_token_encrypted`
+without defaults or backfill. A conflicting lock aborts the expansion with
+the existing 100 ms lock limit and 3 s statement limit. Direct quotes and new
+direct registrations require verified credentials at the actual warehouse.
+Before cutover count affected warehouses, products and unregistered shipments
+with read-only queries. Never copy shared credentials or print token values.
+
+After cutover verify HTTPS, release ID, readiness, old and new assets,
+migration history, persistent SQL checksum and both column definitions.
+For recovery follow the bridge and Mode A procedure above. Keep the expanded
+schema and accepted writes. Never run the down migration. Earlier code uses
+the former supplier account rules until the new code serves traffic again.

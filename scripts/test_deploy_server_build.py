@@ -130,6 +130,14 @@ function global:docker { throw 'Local Docker forbidden' }
             subprocess.run([shell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
                             '-File', str(runner)], capture_output=True, check=True, timeout=30)
             cls.amended = json.loads((owned / 'captured.json').read_text(encoding='utf-8-sig'))['bodies'][1]
+            from deploy_warehouse_tapin import PANEL
+            warehouse = expanded.replace('codex/server-build-fixture', 'main').replace(
+                '-StoreLinkExpansionCommit ' + COMMIT, '-WarehouseTapinCommit ' + PANEL).replace(
+                'switch -Exact ($op) {', "switch -Exact ($op) {\n        'rev-parse HEAD^' { '" + PANEL + "' }")
+            runner.write_text(warehouse, encoding='utf-8')
+            subprocess.run([shell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                            '-File', str(runner)], capture_output=True, check=True, timeout=30)
+            cls.warehouse = json.loads((owned / 'captured.json').read_text(encoding='utf-8-sig'))['bodies'][1]
         cls.preflight, cls.release = cls.capture['bodies']
         # The build commands live inside the shell's `else` branch and are
         # indented in the emitted script.  Strip presentation whitespace
@@ -184,6 +192,17 @@ function global:docker { throw 'Local Docker forbidden' }
         self.assertNotIn('SELLERSHO_STORE_LINK_PLAN=', self.amended)
         self.assertNotIn('SELLERSHO_AMENDMENT_PLAN=', self.release)
         subprocess.run([str(BASH), '-n'], input=self.amended, text=True, check=True, timeout=10)
+
+    def test_warehouse_tapin_tooling_does_not_replace_the_application(self):
+        from deploy_warehouse_tapin import PANEL
+        self.assertIn(f"archive '{COMMIT}' scripts", self.warehouse)
+        self.assertIn(f"archive '{PANEL}' | tar", self.warehouse)
+        self.assertIn(f"SELLERSHO_WAREHOUSE_TAPIN_PLAN='{PANEL}' python3", self.warehouse)
+        self.assertIn('"$runner/scripts/deploy_remote.py"', self.warehouse)
+        self.assertNotIn('SELLERSHO_ROLLING=', self.warehouse)
+        self.assertNotIn('SELLERSHO_STORE_LINK_PLAN=', self.warehouse)
+        self.assertNotIn('SELLERSHO_WAREHOUSE_TAPIN_PLAN=', self.release)
+        subprocess.run([str(BASH), '-n'], input=self.warehouse, text=True, check=True, timeout=10)
 
     def test_special_plan_is_explicit_and_separate(self):
         self.assertIn(f"SELLERSHO_STORE_LINK_PLAN='{COMMIT}' python3", self.expansion)

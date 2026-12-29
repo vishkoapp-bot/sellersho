@@ -88,7 +88,7 @@ git -C '$Target' archive '$toolsCommit' scripts | tar -xf - -C "`$runner"
 "@
 }
 if ($PickupParcelsCommit) {
-    if ($WarehouseTapinCommit -or $ProductAmendmentCommit -or $PickupParcelsCommit -cne '182455a562aa1d3f3eb719cdc5b4068721bc8b27' -or
+    if ($WarehouseTapinCommit -or $ProductAmendmentCommit -or $PickupParcelsCommit -cne 'cde038e2f5deb0f24b24c0c7e1c3c4b58708cb66' -or
         $branch -cne 'main' -or $StoreLinkExpansionCommit -or !$BuildOnServer -or $AllowServiceRestart -or
         $EnableSSL -or $MoveXray443 -or $RequirePrimaryHTTPS -or $SshHost -cne 'sellersho-newserver' -or
         $PrimaryHost -cne 'sellersho.com' -or (Run-Git -GitArgs @('rev-parse','HEAD^')) -cne $PickupParcelsCommit) {

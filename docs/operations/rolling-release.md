@@ -86,8 +86,11 @@ the former supplier account rules until the new code serves traffic again.
 ## One-time pickup parcel release
 
 The reviewed application on main advances from c673beddf94a1e92371c65a5cfcdc653d73ad46b
-to 182455a562aa1d3f3eb719cdc5b4068721bc8b27. The deployment tools are its direct
-child. Use a clean checkout of that tools revision. Build the three private Linux
+to cde038e2f5deb0f24b24c0c7e1c3c4b58708cb66. The deployment tools are its direct
+child. The combined release uses the same backend as the pickup revision below.
+The migration was introduced at 182455a562aa1d3f3eb719cdc5b4068721bc8b27,
+which remains the compatibility floor. Recover with the combined revision after
+traffic transfer. Use a clean checkout of the tools revision. Build the three private Linux
 binaries per the store link rehearsal and run
 `python scripts/rehearse_store_link.py --pickup-parcels <binary-directory>`.
 Use normal idle timers. Run the isolated Caddy and delivery tests. Report results,
@@ -102,7 +105,7 @@ A verified backup, history checks, 100 ms lock and 3 s statement limits apply.
 Stop on contention or any assignment. Reassess the plan if existing rows need splitting.
 
 After approval only, run
-`./deploy.ps1 -BuildOnServer -PrimaryHost sellersho.com -PickupParcelsCommit 182455a562aa1d3f3eb719cdc5b4068721bc8b27`.
+`./deploy.ps1 -BuildOnServer -PrimaryHost sellersho.com -PickupParcelsCommit cde038e2f5deb0f24b24c0c7e1c3c4b58708cb66`.
 Keep direct warehouse credentials separate. Requests without a complete account
 or dimensions fail closed. Old open browser sessions may need to refresh to
 select individual parcels.

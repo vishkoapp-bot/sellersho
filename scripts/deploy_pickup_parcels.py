@@ -5,7 +5,8 @@ import subprocess
 import deploy_store_link as shared
 
 BASE = 'c673beddf94a1e92371c65a5cfcdc653d73ad46b'
-PANEL = '182455a562aa1d3f3eb719cdc5b4068721bc8b27'
+PANEL = 'cde038e2f5deb0f24b24c0c7e1c3c4b58708cb66'
+FLOOR = '182455a562aa1d3f3eb719cdc5b4068721bc8b27'
 TREE = '6cdb3c76bec9d1de759f06b5520b8b6cebce6630'
 CONTRACT = '79390da2636adfe3e44a0341c63b3242b76860fa4217de292c66c56c2560a793'
 NAME = '202612300002_supplier_pickup_parcels.up.sql'
@@ -40,9 +41,12 @@ def expand(run, backend, release, live, before, read, aliases, pending, scalar, 
 
 def check_release(repo, requested, active, commit, guarded, pending, contract, floor):
     if (requested != PANEL or commit != PANEL or active != BASE or contract != CONTRACT
-            or floor != PANEL or guarded != DELTA or pending not in ([NAME], [])):
+            or floor != FLOOR or guarded != DELTA or pending not in ([NAME], [])):
         raise RuntimeError('Unexpected pickup parcel release pair, contract or migration set')
     git = ['git', '-C', str(repo)]
     if subprocess.check_output(git + ['rev-parse', PANEL + ':backend/migrations'], text=True).strip() != TREE:
         raise RuntimeError('Unreviewed migration tree')
-    subprocess.run(git + ['merge-base', '--is-ancestor', BASE, PANEL], check=True)
+    subprocess.run(git + ['merge-base', '--is-ancestor', BASE, FLOOR], check=True)
+    subprocess.run(git + ['merge-base', '--is-ancestor', FLOOR, PANEL], check=True)
+    # The combined revision extends the rehearsed pickup backend with seller UI only.
+    subprocess.run(git + ['diff', '--quiet', FLOOR, PANEL, '--', 'backend'], check=True)

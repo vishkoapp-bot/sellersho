@@ -90,6 +90,8 @@ class RollingBridge:
         self.on_bridge = False
         self.unsafe = False
         self.contract = None
+        self.forward_only = False
+        self.exposed = False
 
     def reload(self, config):
         # Pipe via stdin. Never print the live configuration or its values.
@@ -232,6 +234,15 @@ class RollingBridge:
 
     def restore(self, expected):
         self.verify(expected, "frontend")
+        if self.forward_only:
+            # A lost reload response may follow a committed multi-parcel order.
+            # Leave both pairs intact for inspection on any later failure.
+            self.exposed = True
+            self.reload(self.original)
+            self.verify(expected)
+            self.drain(self.frontend, self.backend)
+            self.on_bridge = False
+            return
         try:
             self.reload(self.original)
             self.verify(expected)

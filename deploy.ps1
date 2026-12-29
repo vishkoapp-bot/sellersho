@@ -9,6 +9,7 @@ param(
     [string]$StoreLinkExpansionCommit = '',
     [string]$ProductAmendmentCommit = '',
     [string]$WarehouseTapinCommit = '',
+    [string]$PickupParcelsCommit = '',
     [switch]$AllowServiceRestart
 )
 $ErrorActionPreference = 'Stop'
@@ -82,6 +83,23 @@ if ($WarehouseTapinCommit) {
     $prepareRunner = @"
 set -o pipefail
 runner=`$(mktemp -d /opt/drup/.warehouse-tapin-tools.XXXXXXXX)
+trap 'rm -rf -- "`$runner"' EXIT
+git -C '$Target' archive '$toolsCommit' scripts | tar -xf - -C "`$runner"
+"@
+}
+if ($PickupParcelsCommit) {
+    if ($WarehouseTapinCommit -or $ProductAmendmentCommit -or $PickupParcelsCommit -cne '182455a562aa1d3f3eb719cdc5b4068721bc8b27' -or
+        $branch -cne 'main' -or $StoreLinkExpansionCommit -or !$BuildOnServer -or $AllowServiceRestart -or
+        $EnableSSL -or $MoveXray443 -or $RequirePrimaryHTTPS -or $SshHost -cne 'sellersho-newserver' -or
+        $PrimaryHost -cne 'sellersho.com' -or (Run-Git -GitArgs @('rev-parse','HEAD^')) -cne $PickupParcelsCommit) {
+        throw 'Pickup parcel release requires the approved application and its release tools on main.'
+    }
+    $commit = $PickupParcelsCommit
+    $releaseMode = "SELLERSHO_PICKUP_PARCELS_PLAN='$commit' "
+    $runnerRoot = '$runner'
+    $prepareRunner = @"
+set -o pipefail
+runner=`$(mktemp -d /opt/drup/.pickup-parcels-tools.XXXXXXXX)
 trap 'rm -rf -- "`$runner"' EXIT
 git -C '$Target' archive '$toolsCommit' scripts | tar -xf - -C "`$runner"
 "@

@@ -569,9 +569,10 @@ print('Pending migrations:', pending_names, 'reviewed legacy aliases:', len(acce
 plan = os.environ.get('SELLERSHO_STORE_LINK_PLAN', '')
 amendment_plan = os.environ.get('SELLERSHO_AMENDMENT_PLAN', '')
 warehouse_plan = os.environ.get('SELLERSHO_WAREHOUSE_TAPIN_PLAN', '')
-if sum(map(bool, (plan, amendment_plan, warehouse_plan))) > 1:
+pickup_plan = os.environ.get('SELLERSHO_PICKUP_PARCELS_PLAN', '')
+if sum(map(bool, (plan, amendment_plan, warehouse_plan, pickup_plan))) > 1:
     raise SystemExit('Conflicting expansion plans')
-plan = plan or amendment_plan or warehouse_plan
+plan = plan or amendment_plan or warehouse_plan or pickup_plan
 ordinary_rolling = os.environ.get('SELLERSHO_ROLLING') == '1'
 if plan and (ordinary_rolling or sys.argv[3] != '0'):
     raise SystemExit('Conflicting deployment modes')
@@ -588,7 +589,9 @@ if rolling:
     guarded = set(run('git', '-C', str(root), 'diff', '--name-only', active_revision, commit,
                       '--', *guarded_paths, capture=True).splitlines())
     if plan:
-        if warehouse_plan:
+        if pickup_plan:
+            import deploy_pickup_parcels as link_plan
+        elif warehouse_plan:
             import deploy_warehouse_tapin as link_plan
         elif amendment_plan:
             import deploy_amendments as link_plan
@@ -635,6 +638,7 @@ if rolling:
             raise SystemExit('Expansion requires the existing primary site')
         primary_host_overridden = False
         bridge.contract = link_plan.CONTRACT
+        bridge.forward_only = bool(pickup_plan)
     bridge.verify(active_revision)
 # Let Compose read the optional Post credentials from the restricted .env
 # when the running container carries only empty defaults.
@@ -1664,6 +1668,8 @@ try:
     append_record(root, rollback_point)
     print('DEPLOYED', commit, 'BACKUP', backup, flush=True)
 except Exception as deploy_error:
+    if pickup_plan and bridge.exposed:
+        raise RuntimeError('Candidate may have accepted parcels. Keep routing and repair forward.') from deploy_error
     if rolling and bridge.unsafe:
         raise RuntimeError('Unconfirmed edge recovery. Preserve both pairs for inspection') from deploy_error
     if rolling and not changed:

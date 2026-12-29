@@ -16,7 +16,11 @@ import zipfile
 
 import deploy_rolling as rolling
 warehouse = '--warehouse-tapin' in sys.argv
-if warehouse:
+pickups = '--pickup-parcels' in sys.argv
+if pickups:
+    import deploy_pickup_parcels as plan
+    sys.argv.remove('--pickup-parcels')
+elif warehouse:
     import deploy_warehouse_tapin as plan
     sys.argv.remove('--warehouse-tapin')
 elif '--amendments' in sys.argv:
@@ -71,8 +75,12 @@ class PrivateBridge(rolling.RollingBridge):
 
 def exercise(d, binaries):
     global FINGERPRINT
-    if amendments or warehouse:
+    if amendments or warehouse or pickups:
         FINGERPRINT = FINGERPRINT.replace(",'store_link_shares'", "")
+    if pickups:
+        FINGERPRINT = FINGERPRINT.replace("row_to_json(t)::text",
+            "(CASE WHEN %L = ''supplier_shipments'' THEN to_jsonb(t) - ''supplier_warehouse_id'' - ''shipping_fare'' - ''split_from_shipment_id'' ELSE to_jsonb(t) END)::text"
+        ).replace("r.tablename,r.tablename);", "r.tablename,r.tablename,r.tablename,r.tablename);")
     if warehouse:
         # Compare every original field even though the row type grows.
         FINGERPRINT = FINGERPRINT.replace("row_to_json(t)::text",
@@ -80,7 +88,7 @@ def exercise(d, binaries):
         ).replace("r.tablename,r.tablename);", "r.tablename,r.tablename,r.tablename,r.tablename);")
     key = 'roll' + secrets.token_hex(7)
     git = lambda *args: run('git', '-C', str(ROOT), *args)
-    head = plan.PANEL if amendments or warehouse else git('rev-parse', 'HEAD')
+    head = plan.PANEL if amendments or warehouse or pickups else git('rev-parse', 'HEAD')
     release = d / 'release'
     live = d / 'old/backend/migrations'
     for revision, target in [(plan.BASE, d / 'old'), (head, release)]:
@@ -219,6 +227,7 @@ def exercise(d, binaries):
         bridge = PrivateBridge(run, inspect, d, edge, plan.BASE, 'example.test')
         bridge.network = key + '_default'
         bridge.contract = plan.CONTRACT
+        bridge.forward_only = pickups
         bridge.frontend, bridge.backend = 'spare-ui', 'spare'
         bridge.original = json.loads(run('docker', 'exec', '-i', edge, 'caddy', 'adapt',
                                          '--adapter', 'caddyfile', '--config', '-',
@@ -269,7 +278,7 @@ def exercise(d, binaries):
         def expand(pending):
             plan.expand(run, cid('backend'), release, live, history(), history, aliases, pending, scalar, 0)
 
-        locked = 'supplier_warehouses' if warehouse else ('pending_approvals' if amendments else 'stores')
+        locked = 'supplier_shipments' if pickups else 'supplier_warehouses' if warehouse else ('pending_approvals' if amendments else 'stores')
         lock = sp.Popen(['docker', 'exec', pg, 'psql', '-U', 'drup_admin', '-d', 'drup_db', '-c',
                          f'BEGIN; LOCK TABLE {locked} IN ROW EXCLUSIVE MODE; SELECT pg_sleep(7); COMMIT'],
                         stdout=sp.DEVNULL, stderr=sp.DEVNULL)
@@ -282,7 +291,7 @@ def exercise(d, binaries):
         else:
             raise AssertionError('migration was not blocked by writer')
         assert initial == history() and not (live / plan.NAME).exists()
-        assert scalar(plan.BEFORE if amendments or warehouse else "SELECT to_regclass('public.store_link_shares') IS NULL") == 't'
+        assert scalar(plan.BEFORE if amendments or warehouse or pickups else "SELECT to_regclass('public.store_link_shares') IS NULL") == 't'
         bridge.verify(plan.BASE)
         assert lock.wait(timeout=12) == 0
         print('Contended DDL aborted safely', flush=True)
@@ -329,8 +338,17 @@ def exercise(d, binaries):
         eventually(lambda: get('frontend')['status'] == 'ok')
         print('Rejected wrong revision and offline candidate', flush=True)
         handoff(2, lambda: bridge.restore(head), 'spare-orders', head)
-        # Seeded disposable stores only. A code rollback must keep new writes.
-        if warehouse:
+        # The pickup floor permits only a cold recovery with the new binary.
+        if pickups:
+            assert bridge.exposed and scalar(plan.UNASSIGNED) == 't'
+            services['spare'] = backend('new')
+            for service in ('spare', 'spare-ui'):
+                compose('up', '-d', '--pull', 'never', '--force-recreate', service)
+                eventually(lambda: get('spare:8080' if service=='spare' else service)['status']=='ok')
+            bridge.revision = head
+            bridge.wait_ready()
+            share = head
+        elif warehouse:
             assert scalar("SELECT count(*) FROM supplier_warehouses WHERE tapin_shop_id IS NOT NULL OR tapin_token_encrypted IS NOT NULL") == '0'
             share = scalar("""UPDATE supplier_warehouses SET tapin_shop_id='fixture-shop',
                 tapin_token_encrypted='synthetic-marker' WHERE id='wh-rehearse' RETURNING id""")
@@ -342,9 +360,10 @@ def exercise(d, binaries):
             share = scalar("""INSERT INTO store_link_shares(store_id)
                           SELECT id FROM stores ORDER BY id LIMIT 1 RETURNING store_id""")
         assert share
-        handoff(3, bridge.switch, 'orders', plan.BASE)
-        recreate('old')
-        handoff(4, lambda: bridge.restore(plan.BASE), 'spare-orders', plan.BASE)
+        recovery = head if pickups else plan.BASE
+        handoff(3, bridge.switch, 'orders', recovery)
+        recreate('new' if pickups else 'old')
+        handoff(4, lambda: bridge.restore(recovery), 'spare-orders', recovery)
         post('payment/callback', 4)
         post('payment/callback', 4)
         assert get('127.0.0.1', '/api/counts')['counts'] == '4:5:5:5:5'
@@ -354,7 +373,9 @@ def exercise(d, binaries):
         assert run('docker', 'exec', cid('backend'), 'cat', '/app/static/marker') == 'kept'
         assert history() == {**initial, plan.NAME: plan.SHA}
         assert scalar(plan.SCHEMA) == '1'
-        if warehouse:
+        if pickups:
+            assert scalar(plan.UNASSIGNED) == 't'
+        elif warehouse:
             assert scalar("""SELECT id FROM supplier_warehouses WHERE tapin_shop_id='fixture-shop'
                           AND tapin_token_encrypted='synthetic-marker'""") == share
         else:
@@ -366,7 +387,7 @@ def exercise(d, binaries):
         print('Continuity samples', len(readings), 'failures', readings.count('unavailable'), flush=True)
         assert set(readings) == {head, plan.BASE}
         check_data()
-        print('Cold rollback OK, session and upload retained, 4 signups, 5 orders, 5 payments and charges', flush=True)
+        print('Cold recovery OK, session and upload retained, 4 signups, 5 orders, 5 payments and charges', flush=True)
     finally:
         stop.set()
         if watchdog.is_alive():

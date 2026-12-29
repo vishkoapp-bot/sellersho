@@ -138,6 +138,14 @@ function global:docker { throw 'Local Docker forbidden' }
             subprocess.run([shell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
                             '-File', str(runner)], capture_output=True, check=True, timeout=30)
             cls.warehouse = json.loads((owned / 'captured.json').read_text(encoding='utf-8-sig'))['bodies'][1]
+            from deploy_pickup_parcels import PANEL
+            pickup = expanded.replace('codex/server-build-fixture', 'main').replace(
+                '-StoreLinkExpansionCommit ' + COMMIT, '-PickupParcelsCommit ' + PANEL).replace(
+                'switch -Exact ($op) {', "switch -Exact ($op) {\n        'rev-parse HEAD^' { '" + PANEL + "' }")
+            runner.write_text(pickup, encoding='utf-8')
+            subprocess.run([shell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                            '-File', str(runner)], capture_output=True, check=True, timeout=30)
+            cls.pickup = json.loads((owned / 'captured.json').read_text(encoding='utf-8-sig'))['bodies'][1]
         cls.preflight, cls.release = cls.capture['bodies']
         # The build commands live inside the shell's `else` branch and are
         # indented in the emitted script.  Strip presentation whitespace
@@ -203,6 +211,17 @@ function global:docker { throw 'Local Docker forbidden' }
         self.assertNotIn('SELLERSHO_STORE_LINK_PLAN=', self.warehouse)
         self.assertNotIn('SELLERSHO_WAREHOUSE_TAPIN_PLAN=', self.release)
         subprocess.run([str(BASH), '-n'], input=self.warehouse, text=True, check=True, timeout=10)
+
+    def test_pickup_parcels_tooling_does_not_replace_the_application(self):
+        from deploy_pickup_parcels import PANEL
+        self.assertIn(f"archive '{COMMIT}' scripts", self.pickup)
+        self.assertIn(f"archive '{PANEL}' | tar", self.pickup)
+        self.assertIn(f"SELLERSHO_PICKUP_PARCELS_PLAN='{PANEL}' python3", self.pickup)
+        self.assertIn('"$runner/scripts/deploy_remote.py"', self.pickup)
+        self.assertNotIn('SELLERSHO_ROLLING=', self.pickup)
+        self.assertNotIn('SELLERSHO_STORE_LINK_PLAN=', self.pickup)
+        self.assertNotIn('SELLERSHO_PICKUP_PARCELS_PLAN=', self.release)
+        subprocess.run([str(BASH), '-n'], input=self.pickup, text=True, check=True, timeout=10)
 
     def test_special_plan_is_explicit_and_separate(self):
         self.assertIn(f"SELLERSHO_STORE_LINK_PLAN='{COMMIT}' python3", self.expansion)

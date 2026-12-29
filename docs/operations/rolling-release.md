@@ -82,3 +82,36 @@ migration history, persistent SQL checksum and both column definitions.
 For recovery follow the bridge and Mode A procedure above. Keep the expanded
 schema and accepted writes. Never run the down migration. Earlier code uses
 the former supplier account rules until the new code serves traffic again.
+
+## One-time pickup parcel release
+
+The reviewed application on main advances from c673beddf94a1e92371c65a5cfcdc653d73ad46b
+to 182455a562aa1d3f3eb719cdc5b4068721bc8b27. The deployment tools are its direct
+child. Use a clean checkout of that tools revision. Build the three private Linux
+binaries per the store link rehearsal and run
+`python scripts/rehearse_store_link.py --pickup-parcels <binary-directory>`.
+Use normal idle timers. Run the isolated Caddy and delivery tests. Report results,
+gaps, SHA and operational impact for explicit approval.
+
+The active revision rejects new multiple pickups for a supplier. Confirm the
+existing base, no open multi-pickup supplier order and no other writer creating
+such orders. The pinned runner checks this condition before applying
+202612300002_supplier_pickup_parcels.up.sql and verifies zero assignments before
+traffic transfer. Only this no-backfill case is approved for rehearsal.
+A verified backup, history checks, 100 ms lock and 3 s statement limits apply.
+Stop on contention or any assignment. Reassess the plan if existing rows need splitting.
+
+After approval only, run
+`./deploy.ps1 -BuildOnServer -PrimaryHost sellersho.com -PickupParcelsCommit 182455a562aa1d3f3eb719cdc5b4068721bc8b27`.
+Keep direct warehouse credentials separate. Requests without a complete account
+or dimensions fail closed. Old open browser sessions may need to refresh to
+select individual parcels.
+
+Before public handoff an unready candidate leaves the existing upstream serving.
+Once public reload begins, never automatically route back to old writers.
+Preserve both pairs on ambiguous edge state. Inspect Caddy routing and probe
+the revision and readiness of each upstream before repair. Keep accepted writes,
+the verified migration file and its ledger entry. Recover forward using the
+candidate or a later compatible binary. Verify primary HTTPS, identity, old
+and new assets, ledger checksum, columns, unique index and shipment totals
+read-only. Never run down SQL or restore a snapshot over accepted traffic.

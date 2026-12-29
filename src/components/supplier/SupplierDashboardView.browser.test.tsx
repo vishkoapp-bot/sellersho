@@ -65,6 +65,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
   const lotReads: string[] = [];
   const payoutAttempts: { key: string | string[] | undefined; body: { amount: number; account_id: string } }[] = [];
   const accounts: { id: string; account_holder: string; bank_name: string; card_last4: string; shaba_last4: string }[] = [];
+  const warehouseWrites: Record<string,string>[] = [];
   const accountWrites: unknown[] = [];
   let available = 100000;
   let statementChangesDuringExport = false;
@@ -146,8 +147,18 @@ test('supplier sections, navigation history and daily workflows work on mobile a
     }
     else if (path === '/api/v1/supplier/profile' && failNextProfileRead) { failNextProfileRead = false; response.statusCode = 503; response.end('{"error":"خطای دریافت پروفایل"}'); }
     else if (path === '/api/v1/supplier/profile') response.end('{"name":"تأمین‌کننده نمونه","warehouse_city":"تهران"}');
+    else if (path === '/api/v1/geo/provinces') response.end(JSON.stringify({ available: true, provinces: [{ code: 1, name: 'گیلان' }] }));
+    else if (path === '/api/v1/geo/cities') response.end(JSON.stringify({ available: true, cities: [{ code: 2, name: 'رشت' }] }));
+    else if (path === '/api/v1/supplier/warehouses/north' && request.method === 'PUT') {
+      let body = '';
+      for await (const chunk of request) body += chunk;
+      warehouseWrites.push(JSON.parse(body));
+      response.end(JSON.stringify({ id: 'north', tapinConnected: true, tapinShopId: 'test-shop' }));
+    }
     else if (path === '/api/v1/supplier/warehouses') response.end(JSON.stringify(showProfileWarehouses || showOrderWarehouses ? [
-      { id: 'north', name: 'انبار شمال', cityName: 'رشت', provinceName: 'گیلان', isActive: true, isDefault: defaultWarehouse === 'north' },
+      { id: 'north', name: 'انبار شمال', cityName: 'رشت', provinceName: 'گیلان', isActive: true,
+        ...(warehouseWrites.length ? { address: 'رشت، خیابان نمونه', postalCode: '1234567890', phone: '01312345678', tapinShopId: 'test-shop', tapinConnected: true } : {}),
+        isDefault: defaultWarehouse === 'north' },
       { id: 'west', name: 'انبار غرب', cityName: 'کرج', provinceName: 'البرز', isActive: true, isDefault: defaultWarehouse === 'west' },
       ...(showOrderWarehouses ? [{ id: 'south', name: 'انبار جنوب', cityName: 'بندرعباس', provinceName: 'هرمزگان', isActive: true, isDefault: false }] : []),
     ] : []));
@@ -617,10 +628,48 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await page.waitForFunction(() => [...document.querySelectorAll('main li')].some(row => row.textContent?.includes('انبار غرب') && row.textContent?.includes('پیش‌فرض') && !row.querySelector('button')));
       assert.equal(defaultWarehouse, 'west');
 
+      checkpoint = 'warehouse credentials and required contact fields';
+      await openSection('my-warehouses');
+      const editNorth = 'main button[aria-label="ویرایش انبار انبار شمال"]';
+      await page.locator(editNorth).click();
+      const warehouseForm = 'main form:has(#supplier-warehouse-city)';
+      await page.waitForSelector(warehouseForm + ' select#supplier-warehouse-city:enabled');
+      assert.equal(await page.$$eval(warehouseForm + ' :required', fields => fields.length), 8);
+      assert.equal(await page.$eval(warehouseForm, form => (form as HTMLFormElement).checkValidity()), false);
+      const warehouseInputs = warehouseForm + ' fieldset input';
+      const fields = await page.$$(warehouseInputs);
+      assert.equal(fields.length, 6);
+      for (const [index, value] of ['رشت، خیابان نمونه', '۱۲۳۴۵٦٧٨٩۰', '۰۱۳۱۲۳۴۵۶۷۸', 'test-shop', 'fixture-secret'].entries()) {
+        await fields[index + 1].focus();
+        await page.keyboard.sendCharacter(value);
+      }
+      assert.equal(await page.$eval(warehouseForm, form => (form as HTMLFormElement).checkValidity()), true);
+      await page.locator(warehouseForm + ' button[type=submit]').click();
+      await page.waitForSelector(editNorth, { visible: true });
+      assert.equal(warehouseWrites.length, 1);
+      assert.equal(warehouseWrites[0].phone, '01312345678');
+      assert.equal(warehouseWrites[0].postalCode, '1234567890');
+      assert.equal(warehouseWrites[0].tapinShopId, 'test-shop');
+      assert.ok(warehouseWrites[0].tapinToken === 'fixture-secret');
+      await page.locator(editNorth).click();
+      await page.waitForSelector(warehouseForm + ' input[type=password]:optional');
+      assert.equal(await page.$eval(warehouseForm + ' input[type=password]', input => (input as HTMLInputElement).value), '');
+      await (await page.$$(warehouseInputs))[4].type('2');
+      await page.waitForSelector(warehouseForm + ' input[type=password]:required');
+
       checkpoint = 'testing the inventory dialog';
       await openSection('inventory');
       await page.waitForFunction(() => [...document.querySelectorAll('main summary')].some(element => element.textContent?.includes('سهم انبار مرکزی') && element.textContent.includes('۶۰٪')), { timeout: 5000 });
-      await click('جزئیات وضعیت انبار');
+      const rows = 'main .stock-data[aria-expanded]';
+      assert.equal(await page.$$eval(rows, elements => elements.length), 2);
+      assert.ok(await page.$$eval(rows, elements => elements.every(row =>
+        row.getBoundingClientRect().height <= 96 && row.getAttribute('aria-expanded') === 'false')));
+      await page.click('#inventory-b .stock-data');
+      await page.waitForSelector('#stock-details-b', { visible: true });
+      await page.click('#inventory-a .stock-data');
+      await page.waitForSelector('#stock-details-a', { visible: true });
+      await page.waitForSelector('#stock-details-b', { hidden: true });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       const bagInventory = '#inventory-a';
       assert.match(await page.$eval(bagInventory, card => card.innerHTML), /مرکز قم/);
       assert.match(await page.$eval(bagInventory, card => card.innerHTML), /انبار شمال/);
@@ -629,7 +678,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await click('کدهای واحد');
       await page.waitForFunction(() => document.querySelector('#inventory-a')?.textContent?.includes('BAG-BLUE-X0001'));
       assert.deepEqual(lotReads, ['lot-a']);
-      await click('ویرایش در صفحهٔ کالا');
+      await page.click('#inventory-a .stock-edit');
       await page.waitForSelector('.proposal-editor fieldset');
       assert.equal(new URL(page.url()).searchParams.get('product'), 'a');
       assert.match(await page.$eval('.supply-progress [aria-current]', el => el.textContent ?? ''), /قیمت و موجودی/);

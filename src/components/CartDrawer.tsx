@@ -252,6 +252,8 @@ export const CartDrawer: React.FC = () => {
       city: customerInfo.city,
       address: customerInfo.address,
       postalCode: customerInfo.postalCode,
+      fullName: customerInfo.fullName,
+      mobile: customerInfo.phone,
     },
   };
   const quoteSignature = buildQuoteSignature(quoteInput);

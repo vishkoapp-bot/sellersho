@@ -863,8 +863,7 @@ func handleCreateOrder(
 	paymentMethod := "cash"
 
 	// P1-3: an order without a shipping quote must not be created with
-	// shippingCost 0. A quote (Tapin-priced, or the weight_formula
-	// fallback when Tapin 30129 applies) is required for every order,
+	// shippingCost 0. A quote is required for every order,
 	// including direct buy. Gate on quoteId presence only, never on amount.
 	if strings.TrimSpace(req.ShippingQuoteID) == "" {
 		http.Error(w, `{"error":"shipping_quote_required"}`, http.StatusBadRequest)
@@ -885,6 +884,7 @@ func handleCreateOrder(
 		}
 		sortQuoteLines(quoteLines)
 		quoteDest := shippingQuoteDestination{
+			FullName: req.CustomerInfo.FullName, Mobile: req.CustomerInfo.Phone,
 			Province: req.CustomerInfo.Province, City: req.CustomerInfo.City,
 			Address: req.CustomerInfo.Address, PostalCode: req.CustomerInfo.PostalCode,
 		}

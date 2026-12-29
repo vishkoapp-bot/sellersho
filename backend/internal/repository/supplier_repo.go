@@ -5107,17 +5107,22 @@ func (r *SupplierRepository) UpdateTapinCredentials(ctx context.Context, supplie
 
 // SupplierWarehouse mirrors supplier_warehouses (migration 202610280001).
 type SupplierWarehouse struct {
-	ID           string    `json:"id"`
-	SupplierID   string    `json:"supplierId"`
-	Name         string    `json:"name"`
-	ProvinceName string    `json:"provinceName"`
-	CityName     string    `json:"cityName"`
-	Address      string    `json:"address,omitempty"`
-	PostalCode   string    `json:"postalCode,omitempty"`
-	Phone        string    `json:"phone,omitempty"`
-	IsDefault    bool      `json:"isDefault"`
-	IsActive     bool      `json:"isActive"`
-	CreatedAt    time.Time `json:"createdAt"`
+	TapinShopID    string    `json:"tapinShopId,omitempty"`
+	TapinConnected bool      `json:"tapinConnected"`
+	TapinToken     string    `json:"-"`
+	ProvinceID     int       `json:"-"`
+	CityID         int       `json:"-"`
+	ID             string    `json:"id"`
+	SupplierID     string    `json:"supplierId"`
+	Name           string    `json:"name"`
+	ProvinceName   string    `json:"provinceName"`
+	CityName       string    `json:"cityName"`
+	Address        string    `json:"address,omitempty"`
+	PostalCode     string    `json:"postalCode,omitempty"`
+	Phone          string    `json:"phone,omitempty"`
+	IsDefault      bool      `json:"isDefault"`
+	IsActive       bool      `json:"isActive"`
+	CreatedAt      time.Time `json:"createdAt"`
 }
 
 // ListSupplierWarehouses returns the supplier's own warehouses
@@ -5126,7 +5131,7 @@ func (r *SupplierRepository) ListSupplierWarehouses(ctx context.Context, supplie
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, supplier_id, name, province_name, city_name,
 		       COALESCE(address, ''), COALESCE(postal_code, ''), COALESCE(phone, ''),
-		       is_active, created_at,
+		       is_active, created_at, COALESCE(tapin_shop_id,''), COALESCE(tapin_shop_id,'') <> '' AND COALESCE(tapin_token_encrypted,'') <> '',
 		       id = COALESCE((SELECT id FROM supplier_warehouses WHERE supplier_id=$1 AND is_active
 		                      ORDER BY is_default DESC, created_at, id LIMIT 1), '')
 		FROM supplier_warehouses WHERE supplier_id = $1 ORDER BY created_at DESC, id
@@ -5139,7 +5144,7 @@ func (r *SupplierRepository) ListSupplierWarehouses(ctx context.Context, supplie
 	for rows.Next() {
 		var w SupplierWarehouse
 		if err := rows.Scan(&w.ID, &w.SupplierID, &w.Name, &w.ProvinceName, &w.CityName,
-			&w.Address, &w.PostalCode, &w.Phone, &w.IsActive, &w.CreatedAt, &w.IsDefault); err != nil {
+			&w.Address, &w.PostalCode, &w.Phone, &w.IsActive, &w.CreatedAt, &w.TapinShopID, &w.TapinConnected, &w.IsDefault); err != nil {
 			return nil, err
 		}
 		out = append(out, w)
@@ -5151,64 +5156,73 @@ func (r *SupplierRepository) ListSupplierWarehouses(ctx context.Context, supplie
 // the UNIQUE(supplier_id, name) constraint of migration 202610280001 fires.
 var ErrWarehouseNameTaken = errors.New("warehouse name already taken")
 
-// CreateSupplierWarehouse inserts a supplier-owned warehouse (Fix 37, live
-// parity: POST /supplier/warehouses). The id is server-minted 'swh-' + UUID
-// per migration 202610280001; new warehouses start active (DB default TRUE).
+var ErrWarehouseCredentials = errors.New("warehouse requires Tapin credentials")
+
+// The token is write-only. A blank value can retain an existing secret only
+// for the same supplier, warehouse, shop and pickup city.
+func (r *SupplierRepository) warehouseSecret(w SupplierWarehouse) (string, error) {
+	if w.TapinShopID == "" || w.ProvinceID <= 0 || w.CityID <= 0 {
+		return "", ErrWarehouseCredentials
+	}
+	if w.TapinToken == "" {
+		return "", nil
+	}
+	return r.tokenCipher.EncryptToken(w.TapinToken)
+}
+
 func (r *SupplierRepository) CreateSupplierWarehouse(ctx context.Context, supplierID string, w SupplierWarehouse) (*SupplierWarehouse, error) {
+	secret, err := r.warehouseSecret(w)
+	if err != nil {
+		return nil, err
+	}
+	if secret == "" {
+		return nil, ErrWarehouseCredentials
+	}
 	w.ID = "swh-" + uuid.NewString()
 	w.SupplierID = supplierID
 	w.IsActive = true
-	err := r.db.QueryRowContext(ctx, `
-		INSERT INTO supplier_warehouses (id, supplier_id, name, province_name, city_name, address, postal_code, phone, is_active)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		RETURNING created_at`,
-		w.ID, supplierID, w.Name, w.ProvinceName, w.CityName, w.Address, w.PostalCode, w.Phone, true,
-	).Scan(&w.CreatedAt)
+	w.TapinToken = ""
+	err = r.db.QueryRowContext(ctx, `INSERT INTO supplier_warehouses
+ (id,supplier_id,name,province_name,city_name,address,postal_code,phone,is_active,tapin_shop_id,tapin_token_encrypted,tapin_province_id,tapin_city_id)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,TRUE,$9,$10,$11,$12) RETURNING created_at`,
+		w.ID, supplierID, w.Name, w.ProvinceName, w.CityName, w.Address, w.PostalCode, w.Phone, w.TapinShopID, secret, w.ProvinceID, w.CityID).Scan(&w.CreatedAt)
 	if err != nil {
-		if pgErr, ok := err.(*pq.Error); ok && pgErr.Code == "23505" {
-			return nil, ErrWarehouseNameTaken
-		}
-		return nil, err
+		return nil, warehouseWriteError(err)
 	}
+	w.TapinConnected = true
 	return &w, nil
 }
 
-// UpdateSupplierWarehouse updates a supplier-owned warehouse (Fix 37, live
-// parity: PUT /supplier/warehouses/{id}). Ownership is enforced by the
-// supplier_id predicate; activation stays admin-controlled (live's form
-// never edits isActive). Returns sql.ErrNoRows when the id is not the
-// supplier's own.
+func warehouseWriteError(err error) error {
+	if pgErr, ok := err.(*pq.Error); ok && pgErr.Code == "23505" {
+		return ErrWarehouseNameTaken
+	}
+	return err
+}
+
 func (r *SupplierRepository) UpdateSupplierWarehouse(ctx context.Context, supplierID, id string, w SupplierWarehouse) (*SupplierWarehouse, error) {
-	res, err := r.db.ExecContext(ctx, `
-		UPDATE supplier_warehouses
-		SET name = $1, province_name = $2, city_name = $3, address = $4, postal_code = $5, phone = $6, updated_at = NOW()
-		WHERE id = $7 AND supplier_id = $8`,
-		w.Name, w.ProvinceName, w.CityName, w.Address, w.PostalCode, w.Phone, id, supplierID)
-	if err != nil {
-		if pgErr, ok := err.(*pq.Error); ok && pgErr.Code == "23505" {
-			return nil, ErrWarehouseNameTaken
-		}
-		return nil, err
-	}
-	n, err := res.RowsAffected()
+	secret, err := r.warehouseSecret(w)
 	if err != nil {
 		return nil, err
 	}
-	if n == 0 {
-		return nil, sql.ErrNoRows
+	w.ID = id
+	w.SupplierID = supplierID
+	w.TapinToken = ""
+	err = r.db.QueryRowContext(ctx, `UPDATE supplier_warehouses
+ SET name=$1,province_name=$2,city_name=$3,address=$4,postal_code=$5,phone=$6,
+ tapin_shop_id=$9,tapin_token_encrypted=COALESCE(NULLIF($10,''),tapin_token_encrypted),
+ tapin_province_id=$11,tapin_city_id=$12,updated_at=NOW()
+ WHERE id=$7 AND supplier_id=$8 AND ($10<>'' OR (tapin_shop_id=$9 AND COALESCE(tapin_token_encrypted,'')<>''
+ AND tapin_province_id=$11 AND tapin_city_id=$12))
+ RETURNING is_active,is_default,created_at`, w.Name, w.ProvinceName, w.CityName, w.Address, w.PostalCode, w.Phone, id, supplierID, w.TapinShopID, secret, w.ProvinceID, w.CityID).Scan(&w.IsActive, &w.IsDefault, &w.CreatedAt)
+	if err == sql.ErrNoRows && secret == "" {
+		return nil, ErrWarehouseCredentials
 	}
-	var out SupplierWarehouse
-	err = r.db.QueryRowContext(ctx, `
-		SELECT id, supplier_id, name, province_name, city_name,
-		       COALESCE(address, ''), COALESCE(postal_code, ''), COALESCE(phone, ''),
-		       is_active, created_at
-		FROM supplier_warehouses WHERE id = $1 AND supplier_id = $2`, id, supplierID,
-	).Scan(&out.ID, &out.SupplierID, &out.Name, &out.ProvinceName, &out.CityName,
-		&out.Address, &out.PostalCode, &out.Phone, &out.IsActive, &out.CreatedAt)
 	if err != nil {
-		return nil, err
+		return nil, warehouseWriteError(err)
 	}
-	return &out, nil
+	w.TapinConnected = true
+	return &w, nil
 }
 
 // SupplierOrderAddon mirrors one row of live's GET /supplier/orders/{id}/addons.

@@ -117,6 +117,25 @@ func (h *SupplierHandlers) acceptSupplierContract(w http.ResponseWriter, r *http
 	t01WriteJSON(w, http.StatusOK, response)
 }
 
+func (h *SupplierHandlers) shippingCredentials(r *http.Request, supplierID string) (repository.SupplierTapinCredentials, error) {
+	if h.tapinRepo == nil {
+		return repository.SupplierTapinCredentials{}, errors.New("tapin unavailable")
+	}
+	if !r.URL.Query().Has("orderId") {
+		return h.tapinRepo.GetSupplierCredentials(r.Context(), supplierID)
+	}
+	lines, err := h.tapinRepo.ListSupplierOrderLines(r.Context(), r.URL.Query().Get("orderId"), supplierID)
+	if err != nil {
+		return repository.SupplierTapinCredentials{}, err
+	}
+	origin, err := repository.SingleSupplierPickupOrigin(lines)
+	if err != nil {
+		return repository.SupplierTapinCredentials{}, nil
+	}
+	creds, _, err := h.tapinRepo.WarehouseTapin(r.Context(), supplierID, origin, true)
+	return creds, err
+}
+
 // GET /api/v1/supplier/tapin/settings (D11).
 // Returns the shop id and whether both credentials are saved. Current
 // access is checked by POST /api/v1/supplier/tapin/test.
@@ -124,6 +143,15 @@ func (h *SupplierHandlers) HandleGetTapinSettings(w http.ResponseWriter, r *http
 	w.Header().Set("Content-Type", "application/json")
 	supplierID, ok := supplierLiveParitySupplierID(w, r, h)
 	if !ok {
+		return
+	}
+	if r.URL.Query().Has("orderId") {
+		creds, err := h.shippingCredentials(r, supplierID)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		t01WriteJSON(w, 200, map[string]any{"supplierId": supplierID, "tapinConnected": creds.Connected(), "tapinShopId": creds.ShopID})
 		return
 	}
 	sup, err := h.supplierRepo.GetSupplierByID(r.Context(), supplierID)
@@ -264,7 +292,7 @@ func (h *SupplierHandlers) HandleTapinPostBoxes(w http.ResponseWriter, r *http.R
 		supplierLiveParityStub(w, r, "U07/U63", "Tapin repository not wired; Post box catalogue unavailable.")
 		return
 	}
-	creds, err := h.tapinRepo.GetSupplierCredentials(r.Context(), supplierID)
+	creds, err := h.shippingCredentials(r, supplierID)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -342,20 +370,12 @@ func (h *SupplierHandlers) HandleTapinTest(w http.ResponseWriter, r *http.Reques
 		})
 		return
 	}
-	sup, err := h.supplierRepo.GetSupplierByID(r.Context(), supplierID)
+	creds, err := h.shippingCredentials(r, supplierID)
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	if sup == nil {
-		http.Error(w, `{"error":"Supplier profile not found"}`, http.StatusNotFound)
-		return
-	}
-	token := strings.TrimSpace(sup.TapinToken)
-	shopID := ""
-	if sup.TapinShopID != nil {
-		shopID = strings.TrimSpace(*sup.TapinShopID)
-	}
+	token, shopID := creds.Token, creds.ShopID
 	if token == "" || shopID == "" {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]interface{}{
@@ -551,95 +571,116 @@ func (h *SupplierHandlers) HandleGetSupplierWarehouses(w http.ResponseWriter, r 
 	json.NewEncoder(w).Encode(list)
 }
 
-// POST /api/v1/supplier/warehouses (Fix 37, live parity: createMyWarehouse).
-// Live validates client-side with the same two messages; the server mirrors
-// them so a direct API call cannot store an invalid warehouse. Duplicate
-// names map to a readable 400 (live's exact duplicate message is unproven).
 func (h *SupplierHandlers) HandleCreateSupplierWarehouse(w http.ResponseWriter, r *http.Request) {
-	supplierID, ok := supplierLiveParitySupplierID(w, r, h)
-	if !ok {
-		return
-	}
-	var req repository.SupplierWarehouse
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
-		return
-	}
-	validateWarehouseInput(&req)
-	if req.Name == "" || req.ProvinceName == "" || req.CityName == "" {
-		http.Error(w, `{"error":"نام، استان و شهر انبار الزامی است."}`, http.StatusBadRequest)
-		return
-	}
-	if req.PostalCode != "" && !isValidPostalCode(req.PostalCode) {
-		http.Error(w, `{"error":"کد پستی باید دقیقاً ۱۰ رقم باشد."}`, http.StatusBadRequest)
-		return
-	}
-	created, err := h.supplierRepo.CreateSupplierWarehouse(r.Context(), supplierID, req)
-	if err != nil {
-		if err == repository.ErrWarehouseNameTaken {
-			http.Error(w, `{"error":"انباری با این نام قبلاً ثبت شده است."}`, http.StatusBadRequest)
-			return
-		}
-		writeInternalError(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(created)
+	h.saveWarehouse(w, r, "", true)
 }
 
-// PUT /api/v1/supplier/warehouses/{id} (Fix 37, live parity: updateMyWarehouse).
 func (h *SupplierHandlers) HandleUpdateSupplierWarehouse(w http.ResponseWriter, r *http.Request, id string) {
+	h.saveWarehouse(w, r, id, false)
+}
+
+func (h *SupplierHandlers) saveWarehouse(w http.ResponseWriter, r *http.Request, id string, create bool) {
 	supplierID, ok := supplierLiveParitySupplierID(w, r, h)
 	if !ok {
 		return
 	}
-	var req repository.SupplierWarehouse
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
+	fail := func(code int, msg string) { t01WriteJSON(w, code, map[string]string{"error": msg}) }
+	var input struct {
+		Name     string `json:"name"`
+		Province string `json:"provinceName"`
+		City     string `json:"cityName"`
+		Address  string `json:"address"`
+		Postal   string `json:"postalCode"`
+		Phone    string `json:"phone"`
+		Shop     string `json:"tapinShopId"`
+		Token    string `json:"tapinToken"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF {
+		fail(400, "اطلاعات انبار معتبر نیست.")
 		return
 	}
-	validateWarehouseInput(&req)
-	if req.Name == "" || req.ProvinceName == "" || req.CityName == "" {
-		http.Error(w, `{"error":"نام، استان و شهر انبار الزامی است."}`, http.StatusBadRequest)
+	req := repository.SupplierWarehouse{Name: strings.TrimSpace(input.Name), ProvinceName: strings.TrimSpace(input.Province),
+		CityName: strings.TrimSpace(input.City), Address: strings.TrimSpace(input.Address), PostalCode: normalizePersianDigits(strings.TrimSpace(input.Postal)),
+		Phone: normalizePersianDigits(strings.TrimSpace(input.Phone)), TapinShopID: strings.TrimSpace(input.Shop), TapinToken: strings.TrimSpace(input.Token)}
+	if req.Name == "" || req.ProvinceName == "" || req.CityName == "" || req.Address == "" {
+		fail(400, "نام، استان، شهر و نشانی انبار الزامی است.")
 		return
 	}
-	if req.PostalCode != "" && !isValidPostalCode(req.PostalCode) {
-		http.Error(w, `{"error":"کد پستی باید دقیقاً ۱۰ رقم باشد."}`, http.StatusBadRequest)
+	if !isValidPostalCode(req.PostalCode) {
+		fail(400, "کد پستی باید دقیقاً ۱۰ رقم باشد.")
 		return
 	}
-	updated, err := h.supplierRepo.UpdateSupplierWarehouse(r.Context(), supplierID, id, req)
+	if len(req.Phone) != 11 || req.Phone[0] != '0' || !asciiDigits(req.Phone[1:]) {
+		fail(400, "تلفن را با صفر و کد شهر یا پیش‌شمارهٔ همراه وارد کنید.")
+		return
+	}
+	if req.TapinShopID == "" || len(req.TapinShopID) > 128 || strings.ContainsAny(req.TapinShopID, " \t\r\n") || strings.ContainsAny(req.TapinToken, "\r\n") || (create && req.TapinToken == "") {
+		fail(400, "شناسهٔ فروشگاه و توکن تاپین این انبار را وارد کنید.")
+		return
+	}
+	if h.tapinRepo == nil {
+		fail(503, "اتصال تاپین در دسترس نیست.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	pid, cid, matched, err := h.tapinRepo.ResolveDestinationGeo(ctx, req.ProvinceName, req.CityName)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			http.Error(w, `{"error":"Supplier warehouse not found"}`, http.StatusNotFound)
-			return
-		}
-		if err == repository.ErrWarehouseNameTaken {
-			http.Error(w, `{"error":"انباری با این نام قبلاً ثبت شده است."}`, http.StatusBadRequest)
-			return
-		}
 		writeInternalError(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(updated)
-}
-
-// validateWarehouseInput trims the supplier-warehouse form fields in place.
-func validateWarehouseInput(req *repository.SupplierWarehouse) {
-	req.Name = strings.TrimSpace(req.Name)
-	req.ProvinceName = strings.TrimSpace(req.ProvinceName)
-	req.CityName = strings.TrimSpace(req.CityName)
-	req.Address = strings.TrimSpace(req.Address)
-	req.PostalCode = strings.TrimSpace(req.PostalCode)
-	req.Phone = strings.TrimSpace(req.Phone)
-}
-
-// isValidPostalCode mirrors live's client rule: exactly 10 ASCII digits.
-func isValidPostalCode(code string) bool {
-	if len(code) != 10 {
-		return false
+	if !matched || pid <= 0 || cid <= 0 {
+		fail(400, "استان و شهر انبار در فهرست تاپین پیدا نشد.")
+		return
 	}
+	req.ProvinceID, req.CityID = pid, cid
+	if req.TapinToken != "" {
+		client := newTapinClient()
+		err = client.Options(ctx, req.TapinToken, req.TapinShopID)
+		if tapin.IsServiceNotActivated(err) {
+			_, err = client.PostPackingBoxes(ctx, req.TapinToken, req.TapinShopID)
+		}
+		if err != nil {
+			if writeDependencyOverload(w, err) {
+				return
+			}
+			var upstream *tapin.UpstreamError
+			if errors.As(err, &upstream) {
+				fail(400, "تاپین دسترسی این فروشگاه را تأیید نکرد. شناسه و توکن انبار را بررسی کنید.")
+				return
+			}
+			fail(502, "بررسی اتصال تاپین انجام نشد. دوباره تلاش کنید.")
+			return
+		}
+	}
+	var out *repository.SupplierWarehouse
+	status := http.StatusOK
+	if create {
+		out, err = h.supplierRepo.CreateSupplierWarehouse(ctx, supplierID, req)
+		status = http.StatusCreated
+	} else {
+		out, err = h.supplierRepo.UpdateSupplierWarehouse(ctx, supplierID, id, req)
+	}
+	switch err {
+	case nil:
+		t01WriteJSON(w, status, out)
+	case sql.ErrNoRows:
+		fail(404, "انبار پیدا نشد.")
+	case repository.ErrWarehouseCredentials:
+		fail(400, "برای این مبدأ، توکن تاپین را دوباره وارد کنید.")
+	case repository.ErrWarehouseNameTaken:
+		fail(400, "انباری با این نام قبلاً ثبت شده است.")
+	default:
+		writeInternalError(w, err)
+	}
+}
+
+func isValidPostalCode(code string) bool {
+	return len(code) == 10 && asciiDigits(code)
+}
+
+func asciiDigits(code string) bool {
 	for i := 0; i < len(code); i++ {
 		if code[i] < '0' || code[i] > '9' {
 			return false

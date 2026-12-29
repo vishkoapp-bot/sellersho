@@ -237,7 +237,22 @@ export interface SupplierStorageFeeCharge {
   estimated?: boolean;
 }
 
+export interface SupplierWarehouseInput {
+  name: string;
+  provinceName: string;
+  cityName: string;
+  address: string;
+  postalCode: string;
+  phone: string;
+  tapinShopId: string;
+  tapinToken: string;
+}
+
+const tapinOrderQuery = (id?: string) => id === undefined ? '' : `?orderId=${encodeURIComponent(id)}`;
+
 export interface SupplierWarehouseOption {
+  tapinShopId?: string;
+  tapinConnected?: boolean;
   id: string;
   name: string;
   cityName: string;
@@ -578,15 +593,15 @@ export const supplierApi = {
   submitShipping: (orderId: string, payload: { carrier?: string; trackingNumber?: string; shippingDate?: string; viaTapin?: boolean; tapinService?: 'post' | 'tipax'; tapinBoxId?: string }) => apiRequest<{ success: boolean; status?: string; carrier?: string; trackingNumber?: string; tapin?: { service: string; boxId: string; trackingNumber: string } }>(`/supplier/orders/${encodeURIComponent(orderId)}/shipping`, { method: 'POST', auth: true, body: JSON.stringify(payload) }),
   // Tapin connection (gaps 1-3). The token is write-only: it is sent
   // to the backend on save and NEVER returned by any endpoint.
-  getTapinSettings: () => apiRequest<{ supplierId: string; tapinShopId: string | null; tapinConnected: boolean }>('/supplier/tapin/settings', { method: 'GET', auth: true }),
+  getTapinSettings: (orderId?: string) => apiRequest<{ supplierId: string; tapinShopId: string | null; tapinConnected: boolean }>('/supplier/tapin/settings' + tapinOrderQuery(orderId), { method: 'GET', auth: true }),
   updateTapinSettings: (payload: { shopId: string; token?: string }) => apiRequest<{ supplierId: string; tapinShopId: string | null; tapinConnected: boolean }>('/supplier/tapin/settings', { method: 'PUT', auth: true, body: JSON.stringify(payload) }),
   deleteTapinSettings: () => apiRequest<{ supplierId: string; tapinShopId: null; tapinConnected: boolean }>('/supplier/tapin/settings', { method: 'DELETE', auth: true }),
   // E6: optional signal lets the Tapin card cancel/time out the manual test; apiRequest still applies its own 15 s bound.
-  testTapinConnection: (signal?: AbortSignal, service?: TapinProbeService) => apiRequest<TapinConnectionDto>('/supplier/tapin/test', {
+  testTapinConnection: (signal?: AbortSignal, service?: TapinProbeService, orderId?: string) => apiRequest<TapinConnectionDto>('/supplier/tapin/test' + tapinOrderQuery(orderId), {
     method: 'POST', auth: true, body: JSON.stringify(service ? { service } : {}), signal,
   }),
   getTapinBoxes: () => apiRequest<{ success: boolean; boxes: TapinBoxDto[]; defaultBoxId: string }>('/supplier/tapin/boxes', { method: 'GET', auth: true }),
-  getTapinPostBoxes: () => apiRequest<{ success: boolean; boxes: TapinBoxDto[]; defaultBoxId: string }>('/supplier/tapin/post-boxes', { method: 'GET', auth: true }),
+  getTapinPostBoxes: (orderId?: string) => apiRequest<{ success: boolean; boxes: TapinBoxDto[]; defaultBoxId: string }>('/supplier/tapin/post-boxes' + tapinOrderQuery(orderId), { method: 'GET', auth: true }),
   getTapinLabel: (shipmentId: string) => apiRequest<Blob>(`/supplier/shipments/${encodeURIComponent(shipmentId)}/tapin-label`, { auth: true, responseType: 'blob' }),
   acceptOrder: (orderId: string) => apiRequest<{ success: boolean; status: string }>(`/supplier/orders/${encodeURIComponent(orderId)}/accept`, { method: 'POST', auth: true, body: JSON.stringify({}) }),
   getWarehouseOrders: (page = 1, pageSize = 20, work = 'all') => apiRequest<{ success: boolean; orders: SupplierWarehouseOrderDto[]; total: number; page: number; pageSize: number }>(`/supplier/warehouse-orders?page=${page}&pageSize=${pageSize}${work === 'all' ? '' : '&work=' + encodeURIComponent(work)}`, { method: 'GET', auth: true }),
@@ -634,8 +649,8 @@ export const supplierApi = {
   getMyExclusivityChallenges: async (): Promise<any[]> => { const data = await apiRequest<any>('/supplier/exclusivity-challenges', { method: 'GET', auth: true }); return Array.isArray(data) ? data : (data?.challenges ?? []); },
   // FIX 52 — live challenge-create (Jl challenge box).
   createExclusivityChallenge: (payload: Record<string, unknown>) => apiRequest<{ id: string; status: string }>('/supplier/exclusivity-challenges', { method: 'POST', auth: true, body: JSON.stringify(payload) }),
-  createMyWarehouse: (input: { name: string; provinceName: string; cityName: string; address?: string; postalCode?: string; phone?: string }) => apiRequest("/supplier/warehouses", { method: "POST", auth: true, body: JSON.stringify(input) }),
-  updateMyWarehouse: (id: string, input: { name: string; provinceName: string; cityName: string; address?: string; postalCode?: string; phone?: string }) => apiRequest(`/supplier/warehouses/${encodeURIComponent(id)}`, { method: "PUT", auth: true, body: JSON.stringify(input) }),
+  createMyWarehouse: (input: SupplierWarehouseInput) => apiRequest<SupplierWarehouseOption>("/supplier/warehouses", { method: "POST", auth: true, body: JSON.stringify(input) }),
+  updateMyWarehouse: (id: string, input: SupplierWarehouseInput) => apiRequest<SupplierWarehouseOption>(`/supplier/warehouses/${encodeURIComponent(id)}`, { method: "PUT", auth: true, body: JSON.stringify(input) }),
   getAnalytics: async (): Promise<any> => apiRequest<any>('/supplier/analytics', { method: 'GET', auth: true }),
   getSearchInsight: async (days: number = 30): Promise<SupplierSearchInsight> => apiRequest<SupplierSearchInsight>(`/supplier/search-insight?days=${days}`, { method: 'GET', auth: true }),
 };

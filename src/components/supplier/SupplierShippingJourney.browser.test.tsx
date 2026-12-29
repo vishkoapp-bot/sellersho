@@ -197,6 +197,9 @@ test('mobile supplier registers a Post shipment with the provider box catalogue'
   await withSupplierTab('SupplierOrdersTab', async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     const path = url.pathname.replace('/api/v1/supplier', '');
+    if (['/tapin/settings', '/tapin/post-boxes', '/tapin/test'].includes(path)) {
+      assert.equal(url.searchParams.get('orderId'), shipment.orderId);
+    }
     if (path === '/orders') response.end(JSON.stringify({ orders: [shipment] }));
     else if (path === '/tapin/settings') response.end(JSON.stringify({ supplierId: 'supplier', tapinShopId: 'post-shop', tapinConnected: true }));
     else if (path === '/tapin/boxes') response.end(JSON.stringify({ success: true, boxes: [{ id: '4', title: 'جعبه محلی', lengthCm: 30, widthCm: 20, heightCm: 20 }], defaultBoxId: '4' }));

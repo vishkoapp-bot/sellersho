@@ -64,6 +64,9 @@ func newTapinMock(t *testing.T) *tapinMock {
 		var parsed map[string]any
 		_ = json.Unmarshal(body, &parsed)
 		m.mu.Lock()
+		if parsed != nil && parsed["shop_id"] == "branch-two" && r.Header.Get("Authorization") != "Bearer fixture-second" {
+			t.Error("wrong origin credential")
+		}
 		m.requests[r.URL.Path] = append(m.requests[r.URL.Path], parsed)
 		mode := m.modes[r.URL.Path]
 		m.mu.Unlock()
@@ -110,6 +113,8 @@ func newTapinMock(t *testing.T) *tapinMock {
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			fmt.Fprint(w, `<!doctype html><html><body>Fixture Post label</body></html>`)
+		case r.URL.Path == postInquiry:
+			fmt.Fprint(w, `{"returns":{"status":200},"entries":{"total_price":870628,"total_weight":2500}}`)
 		case strings.HasSuffix(r.URL.Path, "/check-price/"):
 			fmt.Fprint(w, tapinBodyCheckPriceOK)
 		case strings.HasSuffix(r.URL.Path, "/register/"):
@@ -464,6 +469,24 @@ func tapinTestSetup(t *testing.T) *tapinRepos {
 	seedShippingInventoryFixtureLot(t, db, "p-heavy", "sup-tapin", "", "swh-tapin", 10)
 	seedShippingInventoryFixtureLot(t, db, "p-plain", "sup-plain", "", "swh-plain", 10)
 	seedShippingInventoryFixtureLot(t, db, "p-central", "sup-plain", "wh-central", "", 10)
+	cipher, err := tapin.NewTokenCipher("warehouse-integration-fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encrypted, err := cipher.EncryptToken("jwt fixture-post-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	migration, err := os.ReadFile("../../migrations/202612300001_supplier_warehouse_tapin.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(string(migration)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`UPDATE supplier_warehouses SET tapin_shop_id='9b2f6d10-3f6d-4c1a-9c8a-2b7d11111111', tapin_token_encrypted=$1 WHERE id='swh-tapin'`, encrypted); err != nil {
+		t.Fatal(err)
+	}
 	return &tapinRepos{
 		db:           db,
 		orderRepo:    repository.NewOrderRepository(db),
@@ -471,8 +494,8 @@ func tapinTestSetup(t *testing.T) *tapinRepos {
 		storeRepo:    repository.NewStoreRepository(db),
 		shipmentRepo: repository.NewSupplierShipmentRepository(db),
 		pricingRepo:  repository.NewPricingRepository(db),
-		supplierRepo: repository.NewSupplierRepository(db),
-		tapinRepo:    repository.NewTapinRepository(db),
+		supplierRepo: repository.NewSupplierRepository(db).WithTapinCipher(cipher),
+		tapinRepo:    repository.NewTapinRepository(db).WithTokenCipher(cipher),
 	}
 }
 
@@ -647,9 +670,8 @@ func TestTapinQuoteImplicitDefaultVariantMatchesExplicit(t *testing.T) {
 func TestTapinQuoteIntraCityAndSubKgPadding(t *testing.T) {
 	rp := tapinTestSetup(t)
 	mock := newTapinMock(t)
-	// The sole SKU is selected even without variantId. Make it unweighed
-	// as well as its parent so this exercises the genuine 500 g fallback.
-	if _, err := rp.db.Exec(`UPDATE product_variants SET weight_grams = NULL WHERE product_id = 'p-tapin'`); err != nil {
+	// A measured light SKU receives padding only in the parcel weight.
+	if _, err := rp.db.Exec(`UPDATE product_variants SET weight_grams = 500 WHERE product_id = 'p-tapin'`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -694,104 +716,36 @@ func TestTapinQuoteEnvelopeFailureFailsClosed(t *testing.T) {
 	}
 }
 
-// F4 (critic fix): 30129 — credentials valid, Tipax service not yet
-// activated for the shop — is the ONE envelope outcome that does NOT
-// fail the quote closed: Tapin cannot price the leg at all while the
-// activation ticket is pending, so the leg keeps its formula fare
-// and the supplier's checkout survives. The resulting quote is the
-// pure-formula quote (same id/total), and order creation accepts it
-// (the order-time reprice applies the identical fallback).
-func TestTapinQuoteServiceNotActivatedFallsBackToFormula(t *testing.T) {
+const postInquiry = "/api/v2/public/order/post/check-price/"
+
+func TestTapinQuoteInactiveTipaxUsesSameWarehousePost(t *testing.T) {
 	rp := tapinTestSetup(t)
 	mock := newTapinMock(t)
 	mock.setMode("/check-price/", "30129")
-	ctx := context.Background()
-
 	rec := tapinQuoteRequest(t, rp, `{"productId":"p-tapin","quantity":1}`, tapinQuoteDestQom)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("quote status = %d, want 200 (%s)", rec.Code, rec.Body.String())
-	}
 	var q tapinQuoteResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &q); err != nil {
-		t.Fatalf("decode quote: %v", err)
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &q) != nil || len(q.Legs) != 1 || q.Legs[0].Source != "tapin" || q.Total != 87063 {
+		t.Fatalf("unexpected post quote %d %s", rec.Code, rec.Body.String())
 	}
-	if len(q.Legs) != 1 || q.Legs[0].Source != "weight_formula" {
-		t.Fatalf("legs = %+v, want the single leg on the formula source", q.Legs)
+	calls := mock.calls(postInquiry)
+	if len(calls) != 1 || calls[0]["box_id"] != float64(4) || calls[0]["shop_id"] != "9b2f6d10-3f6d-4c1a-9c8a-2b7d11111111" {
+		t.Fatal("incorrect Post warehouse or box")
 	}
-	// The inquiry WAS attempted (the fallback is a verdict, not a skip).
-	if calls := mock.calls("/check-price/"); len(calls) != 1 {
-		t.Fatalf("check-price calls = %d, want 1", len(calls))
-	}
-	lines, err := resolveQuoteLines(ctx, rp.catalogRepo, rp.supplierRepo, []shippingQuoteItemReq{{ProductID: "p-tapin", Quantity: 1}})
-	if err != nil {
-		t.Fatalf("resolve lines: %v", err)
-	}
-	lines, err = resolveQuoteOrigins(ctx, rp.db, lines)
-	if err != nil {
-		t.Fatal("resolve exact formula origins", err)
-	}
-	// Independently use the sole SKU's fixture measurements. The
-	// unavailable service changes the tariff source, not the chosen SKU.
-	for i := range lines {
-		lines[i].WeightG, lines[i].LengthMM, lines[i].WidthMM, lines[i].HeightMM = 2500, 150, 150, 100
-	}
-	rates, err := loadShippingRates(ctx, rp.db)
-	if err != nil {
-		t.Fatalf("load rates: %v", err)
-	}
-	want := computeShippingQuote(lines, rates, quoteDestinationKey(shippingQuoteDestination{Province: "قم", City: "قم", Address: "خیابان تست", PostalCode: "3711111111"}))
-	if q.QuoteID != want.QuoteID || q.Total != want.TotalShipping || q.Legs[0].Fare != want.Legs[0].Fare {
-		t.Fatalf("quote = (%s, %d, leg %d), want pure-formula (%s, %d, leg %d)", q.QuoteID, q.Total, q.Legs[0].Fare, want.QuoteID, want.TotalShipping, want.Legs[0].Fare)
+	body := `{"storeId":"central","paymentMethod":"cash","customerInfo":{"fullName":"مشتری تست","phone":"09120000000","province":"قم","city":"قم","address":"خیابان تست","postalCode":"3711111111"},"items":[{"productId":"p-tapin","quantity":1}],"shippingQuoteId":"` + q.QuoteID + `"}`
+	orderID := gap13OrderID(t, tapinCreateOrder(t, rp, body))
+	var shipping int64
+	if err := rp.db.QueryRow(`SELECT shipping_cost FROM orders WHERE id=$1`, orderID).Scan(&shipping); err != nil || shipping != q.Total || len(mock.calls(postInquiry)) != 2 {
+		t.Fatal("order did not recheck the postal fare with the pickup account", err)
 	}
 
-	// Parity: an order placed with this quote is accepted — the
-	// order-time reprice hits the same 30129 and falls back the
-	// same way, so no shipping_quote_changed.
-	body := `{"storeId":"central","paymentMethod":"cash","customerInfo":{"fullName":"مشتری تست","phone":"09120000000","province":"قم","city":"قم","address":"خیابان تست","postalCode":"3711111111"},"items":[{"productId":"p-tapin","quantity":1}],"shippingQuoteId":"` + q.QuoteID + `"}`
-	orec := tapinCreateOrder(t, rp, body)
-	orderID := gap13OrderID(t, orec)
-	var shipping int64
-	if err := rp.db.QueryRow(`SELECT shipping_cost FROM orders WHERE id = $1`, orderID).Scan(&shipping); err != nil {
-		t.Fatalf("read order shipping: %v", err)
-	}
-	if shipping != q.Total {
-		t.Fatalf("order shipping_cost = %d, want quoted total %d", shipping, q.Total)
-	}
 }
 
-// An unconnected supplier's leg keeps the pure formula quote — same
-// quote id as computeShippingQuote alone, and no upstream call at all.
-func TestTapinQuoteUnconnectedLegKeepsFormula(t *testing.T) {
+func TestTapinQuoteUnconnectedWarehouseFailsClosed(t *testing.T) {
 	rp := tapinTestSetup(t)
 	mock := newTapinMock(t)
-	ctx := context.Background()
-
 	rec := tapinQuoteRequest(t, rp, `{"productId":"p-plain","quantity":1}`, tapinQuoteDestQom)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("quote status = %d, body %s", rec.Code, rec.Body.String())
-	}
-	var q tapinQuoteResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &q); err != nil {
-		t.Fatalf("decode quote: %v", err)
-	}
-	lines, err := resolveQuoteLines(ctx, rp.catalogRepo, rp.supplierRepo, []shippingQuoteItemReq{{ProductID: "p-plain", Quantity: 1}})
-	if err != nil {
-		t.Fatalf("resolve lines: %v", err)
-	}
-	lines, err = resolveQuoteOrigins(ctx, rp.db, lines)
-	if err != nil {
-		t.Fatal("resolve exact formula origins", err)
-	}
-	rates, err := loadShippingRates(ctx, rp.db)
-	if err != nil {
-		t.Fatalf("load rates: %v", err)
-	}
-	want := computeShippingQuote(lines, rates, quoteDestinationKey(shippingQuoteDestination{Province: "قم", City: "قم", Address: "خیابان تست", PostalCode: "3711111111"}))
-	if q.QuoteID != want.QuoteID || q.Total != want.TotalShipping {
-		t.Fatalf("quote = (%s, %d), want pure-formula (%s, %d)", q.QuoteID, q.Total, want.QuoteID, want.TotalShipping)
-	}
-	if calls := mock.calls("/check-price/"); len(calls) != 0 {
-		t.Fatalf("unconnected leg must not call Tapin, got %d calls", len(calls))
+	if rec.Code != 400 || len(mock.calls("/check-price/")) != 0 || strings.Contains(rec.Body.String(), "weight_formula") {
+		t.Fatal("unconfigured warehouse must not receive a fare")
 	}
 }
 
@@ -1240,14 +1194,14 @@ func TestTapinRecoveryUsesOriginalShopAndReferenceWithoutSendingAnotherParcel(t 
 	if err := rp.db.QueryRow(`SELECT tapin_shop_id FROM suppliers WHERE id='sup-tapin'`).Scan(&originalShop); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rp.db.Exec(`UPDATE suppliers SET tapin_shop_id='other-shop' WHERE id='sup-tapin'`); err != nil {
+	if _, err := rp.db.Exec(`UPDATE supplier_warehouses SET tapin_shop_id='other-shop' WHERE id='swh-tapin'`); err != nil {
 		t.Fatal(err)
 	}
 	recover(ctx, http.StatusConflict)
 	if calls := mock.calls("/get-status/bulk/"); len(calls) != 1 {
 		t.Fatalf("changing credentials caused a lookup in a different shop: %d calls", len(calls))
 	}
-	if _, err := rp.db.Exec(`UPDATE suppliers SET tapin_shop_id=$1 WHERE id='sup-tapin'`, originalShop); err != nil {
+	if _, err := rp.db.Exec(`UPDATE supplier_warehouses SET tapin_shop_id=$1 WHERE id='swh-tapin'`, originalShop); err != nil {
 		t.Fatal(err)
 	}
 	mock.setMode("/get-status/bulk/", "ready")
@@ -1274,14 +1228,14 @@ func TestTapinRecoveryUsesOriginalShopAndReferenceWithoutSendingAnotherParcel(t 
 		return w
 	}
 	label(gap14Ctx("other-shop", "customer"), http.StatusNotFound)
-	if _, err := rp.db.Exec(`UPDATE suppliers SET tapin_shop_id='other-shop' WHERE id='sup-tapin'`); err != nil {
+	if _, err := rp.db.Exec(`UPDATE supplier_warehouses SET tapin_shop_id='other-shop' WHERE id='swh-tapin'`); err != nil {
 		t.Fatal(err)
 	}
 	label(ctx, http.StatusConflict)
 	if len(mock.calls("/filter/")) != 0 {
 		t.Fatal("label lookup left the original provider store")
 	}
-	if _, err := rp.db.Exec(`UPDATE suppliers SET tapin_shop_id=$1 WHERE id='sup-tapin'`, originalShop); err != nil {
+	if _, err := rp.db.Exec(`UPDATE supplier_warehouses SET tapin_shop_id=$1 WHERE id='swh-tapin'`, originalShop); err != nil {
 		t.Fatal(err)
 	}
 	mock.setMode("/filter/", "other-parcel")
@@ -1331,7 +1285,7 @@ func TestTapinRegistrationPostUsesPostContractAndPersistsTracking(t *testing.T) 
 		t.Fatalf("post registration calls = %d, want 1", len(calls))
 	}
 	post := mock.calls("/api/v2/public/order/post/register/")[0]
-	if post["register_type"] != float64(2) || post["box_id"] != float64(4) || post["packet_type"] != float64(2) || post["manual_id"] == "" {
+	if post["package_weight"] != float64(0) || post["register_type"] != float64(2) || post["box_id"] != float64(4) || post["packet_type"] != float64(2) || post["manual_id"] == "" {
 		t.Fatalf("unexpected Post payload = %#v", post)
 	}
 }
@@ -1339,17 +1293,11 @@ func TestTapinRegistrationPostUsesPostContractAndPersistsTracking(t *testing.T) 
 func TestTapinRegistrationRequiresConnection(t *testing.T) {
 	rp := tapinTestSetup(t)
 	newTapinMock(t)
-	// ord-t7 belongs to the unconnected supplier.
-	if _, err := rp.db.Exec(`INSERT INTO orders (id, customer_user_id, order_number, store_id, store_name, payment_status, customer_full_name, customer_phone, customer_province, customer_city, customer_address, customer_postal_code, status, fulfillment_method) VALUES ('ord-t7', '11111111-1111-1111-1111-111111111111', 'ORD-ord-t7', 'store-central', 'مرکزی', 'paid', 'علی رضایی', '09120000000', 'قم', 'قم', 'x', '3711111111', 'processing', 'supplier_direct')`); err != nil {
-		t.Fatalf("seed: %v", err)
+	tapinSeedOrder(t, rp, "ord-t7", "p-tapin", 1, 1000000)
+	if _, err := rp.db.Exec(`UPDATE supplier_warehouses SET tapin_token_encrypted=NULL WHERE id='swh-tapin'`); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := rp.db.Exec(`INSERT INTO order_items (id, order_id, product_id, quantity, final_unit_price) VALUES ('oi-ord-t7', 'ord-t7', 'p-plain', 1, 1000000)`); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	if _, err := rp.db.Exec(`INSERT INTO supplier_shipments (id, order_id, supplier_id, status) VALUES ('ship-ord-t7', 'ord-t7', 'sup-plain', 'processing')`); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	out := submitShippingViaTapin(context.Background(), "sup-plain", "ord-t7", "tipax", "", "actor-1", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo)
+	out := submitShippingViaTapin(context.Background(), "sup-tapin", "ord-t7", "tipax", "", "actor-1", rp.shipmentRepo, rp.orderRepo, rp.tapinRepo)
 	if out.Status != http.StatusBadRequest {
 		t.Fatalf("outcome status = %d, want 400 not-configured (%v)", out.Status, out.Body)
 	}
@@ -1422,6 +1370,7 @@ func TestTapinPostConnectionChecksOnlySavedCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	rp.supplierRepo.WithTapinCipher(cipher)
+	rp.tapinRepo.WithTokenCipher(cipher)
 	shop, token := "fixture-post-shop", "jwt fixture-post-token"
 	if err := rp.supplierRepo.UpdateTapinCredentials(ctx, "sup-tapin", &shop, &token); err != nil {
 		t.Fatal(err)
@@ -1468,6 +1417,7 @@ func TestTapinPostConnectionChecksOnlySavedCredentials(t *testing.T) {
 
 func TestTapinSettingsUseBothCredentialsAndStoreTogether(t *testing.T) {
 	rp := tapinTestSetup(t)
+	rp.supplierRepo.WithTapinCipher(nil)
 	h, ctx := tapinTestHandler(t, rp)
 	handle := func(method, body string, handler http.HandlerFunc) (int, map[string]any) {
 		t.Helper()
@@ -1500,6 +1450,7 @@ func TestTapinSettingsUseBothCredentialsAndStoreTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	rp.supplierRepo.WithTapinCipher(cipher)
+	rp.tapinRepo.WithTokenCipher(cipher)
 	code, settings = handle(http.MethodPut, `{"shopId":"new-shop","token":"test-token"}`, h.HandleUpdateTapinSettings)
 	if code != 200 || settings["tapinShopId"] != "new-shop" || settings["tapinConnected"] != true {
 		t.Fatalf("save both: status=%d settings=%v", code, settings)

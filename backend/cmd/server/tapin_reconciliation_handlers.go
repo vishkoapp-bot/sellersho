@@ -63,7 +63,7 @@ func handleSupplierTapinReconciliation(w http.ResponseWriter, r *http.Request, s
 		})
 		return
 	}
-	creds, err := tapinRepo.GetSupplierCredentials(ctx, supplierID)
+	creds, err := tapinRepo.RegistrationCredentials(ctx, supplierID, attempt.WarehouseID)
 	if err != nil {
 		writeInternalError(w, err)
 		return

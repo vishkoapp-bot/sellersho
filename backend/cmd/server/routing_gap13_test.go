@@ -32,6 +32,7 @@ import (
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/repository"
+	"github.com/drup/platform/internal/tapin"
 	_ "github.com/lib/pq"
 )
 
@@ -294,10 +295,28 @@ func gap13Setup(t *testing.T) *gap13Repos {
 		t.Fatal(err)
 	}
 	prepareShippingInventoryFixture(t, db)
+	newTapinMock(t)
+	cipher, err := tapin.NewTokenCipher("gap13-warehouse-fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := cipher.EncryptToken("jwt fixture-post-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE products SET length_mm=100,width_mm=100,height_mm=100,weight_grams=500;
+ DELETE FROM tapin_geo_snapshots WHERE kind='tree';
+ INSERT INTO tapin_geo_snapshots(kind,payload) VALUES('tree','[{"code":1,"title":"تهران","cities":[{"code":1,"title":"تهران"}]},{"code":26,"title":"قم","cities":[{"code":170,"title":"قم"}]}]');
+ INSERT INTO tapin_boxes(id,title,length_cm,width_cm,height_cm,sort) VALUES('4','test',30,20,20,0) ON CONFLICT(id) DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
 	for _, row := range [][2]string{{"swh-direct-only", "sup-direct-only"}, {"swh-both", "sup-both"}} {
 		if _, err := db.Exec(`INSERT INTO supplier_warehouses(id,supplier_id,name,province_name,city_name) VALUES($1,$2,'انبار تأمین‌کننده','تهران','تهران') ON CONFLICT(id) DO NOTHING`, row[0], row[1]); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err = db.Exec(`UPDATE supplier_warehouses SET tapin_shop_id=id,tapin_token_encrypted=$1,tapin_province_id=1,tapin_city_id=1 WHERE id IN ('swh-direct-only','swh-both')`, secret); err != nil {
+		t.Fatal(err)
 	}
 	seedShippingInventoryFixtureLot(t, db, "p-wh-directonly", "sup-direct-only", "", "swh-direct-only", 10)
 	seedShippingInventoryFixtureLot(t, db, "p-direct-both", "sup-both", "", "swh-both", 10)
@@ -310,7 +329,7 @@ func gap13Setup(t *testing.T) *gap13Repos {
 		storeRepo:    repository.NewStoreRepository(db),
 		shipmentRepo: repository.NewSupplierShipmentRepository(db),
 		pricingRepo:  repository.NewPricingRepository(db),
-		supplierRepo: repository.NewSupplierRepository(db),
+		supplierRepo: repository.NewSupplierRepository(db).WithTapinCipher(cipher),
 	}
 }
 

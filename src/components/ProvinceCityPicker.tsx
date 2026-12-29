@@ -56,6 +56,7 @@ export const geoApi = {
 };
 
 interface ProvinceCityPickerProps {
+  required?: boolean;
   province: string;
   city: string;
   onProvinceChange: (value: string, fromList: boolean) => void;
@@ -81,6 +82,7 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
   labelClassName,
   onProvinceNodeChange,
   onCityNodeChange,
+  required,
 }) => {
   const [provinces, setProvinces] = useState<GeoItem[] | null>(null);
   const [cityList, setCityList] = useState<{ province: GeoItem; cities: GeoItem[] } | null>(null);
@@ -151,7 +153,7 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
   const provinceControl =
     !hasProvinces || (province !== '' && !matchedProvince) ? (
       <input
-        id={provinceId}
+        id={provinceId} required={required}
         type="text"
         aria-label="استان"
         placeholder="استان"
@@ -162,7 +164,7 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
       />
     ) : (
       <select
-        id={provinceId}
+        id={provinceId} required={required}
         aria-label="استان"
         value={matchedProvince ? JSON.stringify(matchedProvince.code) : ''}
         onChange={handleProvinceSelect}
@@ -184,7 +186,7 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
       if (cities === null) {
         cityControl = (
           <select
-            id={cityId}
+            id={cityId} required={required}
             aria-label="شهر"
             value=""
             disabled
@@ -198,7 +200,7 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
       } else if (!cities.length || (city !== '' && !matchedCity)) {
         cityControl = (
           <input
-            id={cityId}
+            id={cityId} required={required}
             type="text"
             aria-label="شهر"
             placeholder="شهر *"
@@ -211,7 +213,7 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
       } else {
         cityControl = (
           <select
-            id={cityId}
+            id={cityId} required={required}
             aria-label="شهر"
             value={matchedCity ? JSON.stringify(matchedCity.code) : ''}
             onChange={handleCitySelect}
@@ -230,7 +232,7 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
     } else if (province === '') {
       cityControl = (
         <select
-          id={cityId}
+          id={cityId} required={required}
           aria-label="شهر"
           value=""
           disabled
@@ -244,7 +246,7 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
     } else {
       cityControl = (
         <input
-          id={cityId}
+          id={cityId} required={required}
           type="text"
           aria-label="شهر"
           placeholder="شهر *"
@@ -258,7 +260,7 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
   } else {
     cityControl = (
       <input
-        id={cityId}
+        id={cityId} required={required}
         type="text"
         aria-label="شهر"
         placeholder="شهر *"

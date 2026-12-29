@@ -168,19 +168,15 @@ it('status filter slices by the sellable-derived status', () => {
   assert.deepEqual(countByStockStatus(all, baseLocations), { all: 4, in: 1, low: 2, out: 1 });
 });
 
-it('renders a ناموجود pill with a red zero and a موجود pill with the sellable total', () => {
+it('renders a compact row with stock, status and a separate edit control for each product', () => {
   const html = renderView();
-  assert.match(html, /ناموجود/);
-  assert.match(html, /bg-rose-50 text-rose-700/);
-  assert.match(html, /موجود/);
-  assert.match(html, /bg-emerald-50 text-emerald-700/);
-  assert.match(html, /کم/);
-  // Hero figures in large Persian digits.
-  assert.match(html, />۱۲</);
-  assert.match(html, />۰</);
-  // Card context the old flat card lacked: thumbnail, SKU, price.
+  assert.equal(html.match(/merchant-secondary stock-edit/g)?.length, 4);
+  assert.equal(html.match(/aria-expanded="false" aria-controls="stock-details-/g)?.length, 4);
+  assert.match(html, /۱۲<\/strong><span data-stock="in">موجود/);
+  assert.match(html, /۰<\/strong><span data-stock="out">ناموجود/);
+  assert.match(html, /data-stock="low">کم/);
   assert.match(html, /src="https:\/\/example\.com\/t\.jpg"/);
-  assert.match(html, /کد کالا: p1/);
+  assert.match(html, /کد کالا: <bdi>p1/);
   assert.match(html, /قیمت: ۲۵۰٬۰۰۰ تومان/);
 });
 
@@ -196,10 +192,10 @@ it('renders the status filter chips with counts and the showing X of Y line', ()
 
 it('puts per-variant stock rows in a disclosure with exact-SKU editing', () => {
   const html = renderView();
-  assert.match(html, /<details[^>]*><summary[^>]*>موجودی تنوع‌ها \(۲\)<\/summary>/);
+  assert.match(html, /<h3>موجودی تنوع‌ها \(۲\)<\/h3>/);
   assert.match(html, /آبی \/ بزرگ · SPNC-A/);
   assert.match(html, /قرمز \/ کوچک · SPNC-B/);
-  assert.match(html, /آماده فروش: <b[^>]*>۴<\/b>/);
+  assert.match(html, /قابل‌فروش <b[^>]*>۴<\/b>/);
   assert.match(html, /aria-label="تغییر موجودی آبی \/ بزرگ · SPNC-A"/);
   assert.doesNotMatch(html, /ذخیره موجودی/);
   assert.doesNotMatch(html, /موجودی جدید/);
@@ -207,11 +203,11 @@ it('puts per-variant stock rows in a disclosure with exact-SKU editing', () => {
 
 it('renders the six-bucket breakdown collapsed, with sellable emphasised', () => {
   const html = renderView();
-  assert.match(html, /جزئیات وضعیت انبار/);
-  assert.match(html, /کنار گذاشته برای سفارش/);
+  assert.match(html, /class="stock-details" hidden=""/);
+  assert.match(html, /رزرو سفارش/);
   assert.match(html, /در حال بررسی کیفیت/);
   assert.match(html, /هنوز شمرده نشده/);
-  assert.match(html, /text-emerald-700">آماده فروش/);
+  assert.match(html, /آمادهٔ فروش <b>۱۲/);
 });
 
 it('edit form opens pre-filled with the selected variant stock', () => {

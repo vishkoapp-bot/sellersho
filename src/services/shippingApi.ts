@@ -14,6 +14,8 @@ export interface ShippingQuoteItem {
 }
 
 export interface ShippingQuoteDestination {
+  fullName?: string;
+  mobile?: string;
   province: string;
   city: string;
   address: string;

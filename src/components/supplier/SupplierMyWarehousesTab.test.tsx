@@ -142,7 +142,7 @@ const filledForm: WarehouseForm = {
   cityName: 'کرج',
   address: '',
   postalCode: '',
-  phone: '',
+  phone: '', tapinShopId: '', tapinToken: '',
 };
 
 it('a province picked from the list clears a stale city; free text keeps it', () => {
@@ -175,13 +175,13 @@ it('edit mode copies the saved Persian province/city names into the form', () =>
       cityName: 'کرج',
       address: 'جاده مخصوص',
       postalCode: '1234567890',
-      phone: '09120000000',
+      phone: '09120000000', tapinShopId: '', tapinToken: '',
     },
   );
   // Missing optional fields default to "" so the form stays controlled.
   assert.deepEqual(
     warehouseFormFromItem({ name: 'انبار قم', provinceName: 'قم', cityName: 'قم' }),
-    { name: 'انبار قم', provinceName: 'قم', cityName: 'قم', address: '', postalCode: '', phone: '' },
+    { name: 'انبار قم', provinceName: 'قم', cityName: 'قم', address: '', postalCode: '', phone: '', tapinShopId: '', tapinToken: '' },
   );
 });
 

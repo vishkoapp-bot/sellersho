@@ -166,7 +166,7 @@ var sharedHTTP = func() *http.Client {
 
 func safeReadPath(path string) bool {
 	switch path {
-	case "/api/v4/tipax/public/user/order/options/", "/api/v4/tipax/public/user/order/check-price/", "/api/v4/tipax/public/user/order/filter/", tipaxStatusByReferencePath, postPackingBoxesPath:
+	case "/api/v4/tipax/public/user/order/options/", "/api/v4/tipax/public/user/order/check-price/", "/api/v4/tipax/public/user/order/filter/", tipaxStatusByReferencePath, postPackingBoxesPath, postQuotePath:
 		return true
 	}
 	return false
@@ -215,7 +215,7 @@ func (c *Client) Call(ctx context.Context, token, path string, payload interface
 	}
 	safe := safeReadPath(path)
 	authorization := authorizationHeader(token)
-	if path == postPackingBoxesPath || path == postRegisterPath {
+	if path == postPackingBoxesPath || path == postRegisterPath || path == postQuotePath {
 		// The Post API takes the Authorization value as issued by its panel.
 		authorization = strings.TrimSpace(token)
 	}
@@ -257,7 +257,7 @@ func (c *Client) Call(ctx context.Context, token, path string, payload interface
 	}
 	status := int(*env.Returns.Status)
 	success := IsSuccessStatus(status)
-	if path == postPackingBoxesPath || path == postRegisterPath {
+	if path == postPackingBoxesPath || path == postRegisterPath || path == postQuotePath {
 		success = status == http.StatusOK
 	}
 	if !success {

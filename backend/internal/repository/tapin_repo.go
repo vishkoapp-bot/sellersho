@@ -191,9 +191,10 @@ func (r *TapinRepository) PickBoxForParcel(ctx context.Context, lengthCm, widthC
 // Connected means BOTH fields are non-empty — the quote and
 // registration paths treat a half-connection as not connected.
 type SupplierTapinCredentials struct {
-	SupplierID string
-	ShopID     string
-	Token      string
+	SupplierID  string
+	ShopID      string
+	Token       string `json:"-"`
+	WarehouseID string
 }
 
 func (c SupplierTapinCredentials) Connected() bool {
@@ -587,22 +588,23 @@ func (r *TapinRepository) GetShipmentTapinState(ctx context.Context, supplierID,
 }
 
 type ShipmentTapinLabelInfo struct {
-	Service, Carrier, TrackingNumber, ShopID, ProviderOrderID string
-	Registered, OrderCancelled                                bool
+	Service, Carrier, TrackingNumber, ShopID, ProviderOrderID, WarehouseID string
+	Registered, OrderCancelled                                             bool
 }
 
 func (r *TapinRepository) GetShipmentTapinLabelInfo(ctx context.Context, supplierID, shipmentID string) (ShipmentTapinLabelInfo, error) {
 	var info ShipmentTapinLabelInfo
 	err := r.db.QueryRowContext(ctx, `SELECT COALESCE(s.tapin_service,''), COALESCE(s.carrier,''), COALESCE(s.tracking_number,''),
-		COALESCE(s.tapin_register_attempt->>'shopId',''), COALESCE(s.tapin_register_attempt->>'providerOrderId',''), s.tapin_registered_at IS NOT NULL,
+		COALESCE(s.tapin_register_attempt->>'shopId',''), COALESCE(s.tapin_register_attempt->>'providerOrderId',''), COALESCE(s.tapin_register_attempt->>'warehouseId',''), s.tapin_registered_at IS NOT NULL,
 		COALESCE(s.status='cancelled',FALSE) OR COALESCE(o.status='cancelled',FALSE)
 		FROM supplier_shipments s JOIN orders o ON o.id=s.order_id
 		WHERE s.id=$1 AND s.supplier_id=$2`, shipmentID, supplierID).Scan(
-		&info.Service, &info.Carrier, &info.TrackingNumber, &info.ShopID, &info.ProviderOrderID, &info.Registered, &info.OrderCancelled)
+		&info.Service, &info.Carrier, &info.TrackingNumber, &info.ShopID, &info.ProviderOrderID, &info.WarehouseID, &info.Registered, &info.OrderCancelled)
 	return info, err
 }
 
 type TapinRegisterAttempt struct {
+	WarehouseID     string `json:"warehouseId,omitempty"`
 	ShopID          string `json:"shopId"`
 	Reference       string `json:"reference"`
 	BoxID           string `json:"boxId"`

@@ -186,6 +186,7 @@ func execEffectiveMarginsSQL(t *testing.T, rp *gap13Repos, query string, args ..
 
 func TestSellerVariantEffectiveMarginsMatchDropshipperCharge(t *testing.T) {
 	rp := variantEffectiveMarginFixture(t)
+	rp.supplierRepo.WithTapinCipher(capacityWarehouseTapin(t, rp.db))
 	const store, product = "cap-store-2", "cap-product-1"
 	const wholesale, platformFee = 1_500_000, 150_000
 	const reference = wholesale + platformFee

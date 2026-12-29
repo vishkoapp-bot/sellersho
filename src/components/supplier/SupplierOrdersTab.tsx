@@ -290,7 +290,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   useEffect(() => {
     if (!selectedOrder) return;
     let current = true;
-    supplierApi.getTapinSettings()
+    supplierApi.getTapinSettings(selectedOrder.orderId)
       .then((res) => { if (current) setTapinSettings(res?.tapinConnected ? 'saved' : 'missing'); })
       .catch(() => { if (current) setTapinSettings('error'); });
     setTipaxBoxesError(false);
@@ -317,7 +317,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     let current = true;
     setPostTapinBoxesLoading(true);
     setPostTapinBoxesError('');
-    supplierApi.getTapinPostBoxes()
+    supplierApi.getTapinPostBoxes(selectedOrder.orderId)
       .then((res) => {
         if (!current) return;
         const boxes = res.boxes || [];
@@ -357,13 +357,13 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   };
 
   const checkTapin = async () => {
-    if (tapinCheckRequest.current || tapinSettings !== 'saved') return;
+    if (!selectedOrder || tapinCheckRequest.current || tapinSettings !== 'saved') return;
     const request = new AbortController();
     tapinCheckRequest.current = request;
     setCheckingTapin(true);
     setTapinCheck(null);
     try {
-      const result = await supplierApi.testTapinConnection(request.signal, tapinService);
+      const result = await supplierApi.testTapinConnection(request.signal, tapinService, selectedOrder.orderId);
       if (!request.signal.aborted) setTapinCheck(readTapinCheck(result, tapinService));
     } catch (cause) {
       if (!request.signal.aborted) setTapinCheck({ kind: 'error', message: cause instanceof Error ? cause.message : 'بررسی اتصال تاپین انجام نشد.' });
@@ -1041,7 +1041,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
               )}
               {!shippingIssue?.blocked && !tapinTracking && tapinSettings === 'missing' && (
                 <p className="text-xs leading-6 text-slate-600">
-                  برای ثبت خودکار مرسوله، شناسهٔ فروشگاه و توکن تاپین را در «روش‌های ارسال» ذخیره کن.
+                  برای ثبت خودکار مرسوله، اتصال تاپین انبار مبدأ را در «انبارهای من» تکمیل کنید.
                 </p>
               )}
               {!shippingIssue?.blocked && !tapinTracking && tapinSettings === 'loading' && <PanelLoading rows={1} label="دریافت وضعیت تاپین" />}

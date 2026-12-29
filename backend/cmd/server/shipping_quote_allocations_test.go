@@ -184,7 +184,7 @@ func TestCheckout02StaleQuoteRejectedNoOrderCreated(t *testing.T) {
 	}
 
 	// Stale leg: the same quoteId submitted for DIFFERENT lines is rejected, no order created.
-	bad := tapinCreateOrder(t, rp, checkout02OrderBody(`{"productId":"p-plain","quantity":1}`, q.QuoteID))
+	bad := tapinCreateOrder(t, rp, checkout02OrderBody(`{"productId":"p-tapin","quantity":1}`, q.QuoteID))
 	if bad.Code != http.StatusBadRequest || !strings.Contains(bad.Body.String(), "shipping_quote_changed") {
 		t.Fatalf("stale quote: status %d body %s, want 400 shipping_quote_changed", bad.Code, bad.Body.String())
 	}

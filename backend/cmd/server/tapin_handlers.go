@@ -137,7 +137,7 @@ func handleSupplierTapinLabel(
 		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "سرویس حمل ثبت‌شده برای این مرسوله پشتیبانی نمی‌شود."})
 		return
 	}
-	creds, err := tapinRepo.GetSupplierCredentials(ctx, supplierID)
+	creds, err := tapinRepo.RegistrationCredentials(ctx, supplierID, state.WarehouseID)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -287,15 +287,6 @@ func submitShippingViaTapin(
 			"error": "سرویس تاپین نامعتبر است.",
 		})
 	}
-	creds, err := tapinRepo.GetSupplierCredentials(ctx, supplierID)
-	if err != nil {
-		return tapinOutcome(http.StatusInternalServerError, map[string]interface{}{"error": "Internal server error"})
-	}
-	if !creds.Connected() {
-		return tapinOutcome(http.StatusBadRequest, map[string]interface{}{
-			"error": "اتصال تاپین تنظیم نشده است. ابتدا شناسه فروشگاه و توکن تاپین را ذخیره کنید.",
-		})
-	}
 	order, err := orderRepo.GetOrderByID(ctx, orderID)
 	if err != nil || order == nil {
 		return tapinOutcome(http.StatusNotFound, map[string]interface{}{"error": "Order not found"})
@@ -333,6 +324,19 @@ func submitShippingViaTapin(
 			"error": "برای این سفارش کالایی از شما یافت نشد.",
 		})
 	}
+	// A single provider parcel has one persisted pickup identity. Unknown or
+	// multi-pickup historical purchases require explicit fulfillment recovery.
+	originID, originErr := repository.SingleSupplierPickupOrigin(lines)
+	if originErr != nil {
+		return tapinOutcome(http.StatusConflict, map[string]interface{}{"error": "fulfillment_origin_reconciliation_required"})
+	}
+	creds, origin, err := tapinRepo.WarehouseTapin(ctx, supplierID, originID, true)
+	if err != nil {
+		return tapinOutcome(500, map[string]interface{}{"error": "Internal server error"})
+	}
+	if !creds.Connected() {
+		return tapinOutcome(400, map[string]interface{}{"error": "اتصال تاپین انبار مبدأ تنظیم نشده است."})
+	}
 	destProvinceID, destCityID, ok, err := tapinRepo.ResolveDestinationGeo(ctx, order.CustomerProvince, order.CustomerCity)
 	if err != nil {
 		return tapinOutcome(http.StatusInternalServerError, map[string]interface{}{"error": "Internal server error"})
@@ -346,17 +350,7 @@ func submitShippingViaTapin(
 			order.CustomerAddress, order.CustomerPostalCode, state, lines,
 			destProvinceID, destCityID, shipmentRepo, orderRepo, tapinRepo)
 	}
-	// A single provider parcel has one persisted pickup identity. Unknown or
-	// multi-pickup historical purchases require explicit fulfillment recovery.
-	originID, originErr := repository.SingleSupplierPickupOrigin(lines)
-	if originErr != nil {
-		return tapinOutcome(http.StatusConflict, map[string]interface{}{"error": "fulfillment_origin_reconciliation_required"})
-	}
-	origin, originErr := tapinRepo.GetSupplierWarehouseGeo(ctx, originID)
-	if originErr != nil {
-		return tapinOutcome(http.StatusInternalServerError, map[string]interface{}{"error": "Internal server error"})
-	}
-	if origin == nil || origin.TapinCityID <= 0 || origin.TapinProvinceID <= 0 {
+	if origin.TapinCityID <= 0 || origin.TapinProvinceID <= 0 {
 		return tapinOutcome(http.StatusBadRequest, map[string]interface{}{"error": tapinMsgOriginUnmapped})
 	}
 	serviceType := 2 // inter-city
@@ -419,7 +413,7 @@ func submitShippingViaTapin(
 		boxID = pick.ID
 	}
 	attempt := repository.TapinRegisterAttempt{
-		ShopID: creds.ShopID, Reference: order.OrderNumber + "-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16],
+		WarehouseID: creds.WarehouseID, ShopID: creds.ShopID, Reference: order.OrderNumber + "-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16],
 		BoxID: boxID, PrepareOnly: prepareOnly, Service: service,
 	}
 	firstName, lastName := splitReceiverName(order.CustomerFullName)
@@ -591,7 +585,7 @@ func submitShippingViaPost(
 	}
 
 	attempt := repository.TapinRegisterAttempt{
-		ShopID: creds.ShopID, Reference: orderNumber + "-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16],
+		WarehouseID: creds.WarehouseID, ShopID: creds.ShopID, Reference: orderNumber + "-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16],
 		BoxID: strconv.Itoa(boxID), PrepareOnly: prepareOnly, Service: "post",
 	}
 	firstName, lastName := splitReceiverName(fullName)
@@ -612,7 +606,7 @@ func submitShippingViaPost(
 		PacketType:     2, // package
 		PrePaidPrice:   0,
 		PackagingPrice: 0,
-		PackageWeight:  int(goodsWeight),
+		PackageWeight:  0, // The product lines already carry every unit’s weight, as in PostCheckPrice.
 		ManualID:       attempt.Reference,
 		HasInsurance:   true,
 		ContentType:    1, // normal goods

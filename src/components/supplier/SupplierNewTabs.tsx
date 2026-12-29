@@ -2,7 +2,7 @@ import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading } fro
 import { GroupedInput, PanelAction, PanelEmpty, PanelIssue, PanelLoading, fa, faText, inputDigits } from '../common/MerchantUI';
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
-import { supplierApi, type TapinProbeService } from '../../services/supplierApi';
+import { supplierApi, type SupplierWarehouseOption, type TapinProbeService } from '../../services/supplierApi';
 import { tokenStore } from '../../services/apiClient';
 import { isUsableContract } from '../../services/contractApi';
 import { newUuid } from '../../services/uuid';
@@ -353,22 +353,22 @@ export const SupplierCustomerReturnsTab: React.FC = () => {
 };
 
 
-const WAREHOUSE_EMPTY_FORM = { name: "", provinceName: "", cityName: "", address: "", postalCode: "", phone: "" };
+const WAREHOUSE_EMPTY_FORM = { name: "", provinceName: "", cityName: "", address: "", postalCode: "", phone: "", tapinShopId: "", tapinToken: "" };
 export type WarehouseForm = typeof WAREHOUSE_EMPTY_FORM;
 // Pure helpers for the ProvinceCityPicker wiring, so the rules are
 // unit-testable in the tsx --test + renderToStaticMarkup harness (no DOM):
 // a province picked from the dataset list clears a stale city, a free-text
 // province keeps it; edit mode copies the saved Persian name strings into
 // the form and the picker resolves them by name (matchedProvince/matchedCity).
-export const warehouseFormFromItem = (w: any): WarehouseForm => ({ name: w.name, provinceName: w.provinceName, cityName: w.cityName, address: w.address || "", postalCode: w.postalCode || "", phone: w.phone || "" });
+export const warehouseFormFromItem = (w: any): WarehouseForm => ({ name: w.name, provinceName: w.provinceName, cityName: w.cityName, address: w.address || "", postalCode: w.postalCode || "", phone: w.phone || "", tapinShopId: w.tapinShopId || "", tapinToken: "" });
 export const applyWarehouseProvinceChange = (form: WarehouseForm, value: string, fromList: boolean): WarehouseForm => fromList ? { ...form, provinceName: value, cityName: "" } : { ...form, provinceName: value };
 export const SupplierMyWarehousesTab: React.FC = () => {
   const { success, error } = useToast();
-  const [items, setItems] = useState<any[]>([]);
+  const [items, setItems] = useState<SupplierWarehouseOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<any | null>(null);
+  const [editing, setEditing] = useState<SupplierWarehouseOption | null>(null);
   const [form, setForm] = useState(WAREHOUSE_EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const load = async () => {
@@ -391,31 +391,30 @@ export const SupplierMyWarehousesTab: React.FC = () => {
     setForm(WAREHOUSE_EMPTY_FORM);
     setFormOpen(true);
   };
-  const openEdit = (w: any) => {
+  const openEdit = (w: SupplierWarehouseOption) => {
     setEditing(w);
     setForm(warehouseFormFromItem(w));
     setFormOpen(true);
   };
+  const keepToken = editing?.tapinConnected && editing.tapinShopId === form.tapinShopId.trim()
+    && form.cityName === editing.cityName && form.provinceName === editing.provinceName;
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
-    if (!form.name.trim() || !form.provinceName.trim() || !form.cityName.trim()) {
-      error("نام، استان و شهر انبار الزامی است.");
+    if (![form.name, form.provinceName, form.cityName, form.address, form.tapinShopId].every(value => value.trim())) {
+      error("نام، استان، شهر، نشانی و شناسهٔ فروشگاه تاپین را وارد کنید.");
       return;
     }
-    if (form.postalCode.trim() !== "" && !/^[0-9]{10}$/.test(form.postalCode.trim())) {
-      error("کد پستی باید دقیقاً ۱۰ رقم باشد.");
-      return;
-    }
+    if (!/^[0-9]{10}$/.test(form.postalCode)) { error("کد پستی باید دقیقاً ۱۰ رقم باشد."); return; }
+    if (!/^0[0-9]{10}$/.test(form.phone)) { error("تلفن را با صفر و پیش‌شماره وارد کنید."); return; }
+    if (!keepToken && !form.tapinToken.trim()) { error("توکن تاپین این انبار را وارد کنید."); return; }
     setSaving(true);
     try {
-      if (editing) {
-        await supplierApi.updateMyWarehouse(editing.id, form);
-        success("انبار ویرایش شد.");
-      } else {
-        await supplierApi.createMyWarehouse(form);
-        success("انبار ثبت شد؛ از این به بعد می‌توانی آن را مبدأ کالاهای مستقیم قرار بدهی.");
+      const saved = editing ? await supplierApi.updateMyWarehouse(editing.id, form) : await supplierApi.createMyWarehouse(form);
+      if (!saved?.tapinConnected || !saved.id || (editing && saved.id !== editing.id)) {
+        throw new Error("ثبت اتصال تاپین این انبار تأیید نشد. اطلاعات را بررسی کنید.");
       }
+      success(editing ? "انبار ویرایش شد." : "انبار ثبت شد.");
       setFormOpen(false);
       setEditing(null);
       setForm(WAREHOUSE_EMPTY_FORM);
@@ -428,19 +427,20 @@ export const SupplierMyWarehousesTab: React.FC = () => {
   };
   return (
     <div className="merchant-stack">
-      <SupplierSectionHeading title="انبارهای من" description="انبار کالاهای مستقیم را ثبت یا ویرایش کن. انبار غیرفعال برای مبدأ جدید قابل انتخاب نیست."
+      <SupplierSectionHeading title="انبارهای من" description="برای هر انبار، فروشگاه تاپین همان مبدأ را معرفی کنید. هزینهٔ ارسال با حساب همان انبار محاسبه می‌شود. با تغییر شهر یا شناسهٔ فروشگاه، توکن را دوباره وارد کنید."
         status={!loading && !loadError && items.length > 0 && fa(items.length) + ' انبار ثبت‌شده'}
         action={!formOpen && (loading || (items.length > 0 && !loadError)) && <PanelAction pending={loading} onClick={openCreate}><Plus aria-hidden size={16} />ثبت انبار جدید</PanelAction>} />
       <SupplierResourceState loading={loading} error={loadError} retry={load} />
       {items.length === 0 && !loading && !loadError && !formOpen && <SupplierEmptyState title="هنوز انباری ثبت نکرده‌ای."
-        description="برای تعیین مبدأ ارسال مستقیم، نام و شهر انبار را ثبت کن."
+        description="برای ارسال مستقیم، نشانی انبار و اتصال تاپین آن را ثبت کنید."
         action={<PanelAction onClick={openCreate}><Plus aria-hidden size={16} />ثبت انبار جدید</PanelAction>} />}
       {formOpen && (
         <form onSubmit={submit} className="merchant-sheet supply-form">
           <h3>{editing ? "ویرایش انبار" : "ثبت انبار جدید"}</h3>
-          <label className="block text-sm font-bold text-slate-700">نام انبار<input autoFocus required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مثلاً کارخانه کرج" className={serviceFieldClass} /></label>
+          <fieldset disabled={saving} className="supply-form">
+          <label className="supply-field">نام انبار<input autoFocus required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مثلاً کارخانه کرج" className={serviceFieldClass} /></label>
           <div className="supply-pair">
-            <ProvinceCityPicker labelClassName="supply-field"
+            <ProvinceCityPicker required labelClassName="supply-field"
               province={form.provinceName}
               city={form.cityName}
               onProvinceChange={(value, fromList) => setForm((f) => applyWarehouseProvinceChange(f, value, fromList))}
@@ -450,20 +450,40 @@ export const SupplierMyWarehousesTab: React.FC = () => {
               cityId="supplier-warehouse-city"
             />
           </div>
-          <details key={editing?.id || 'new'} open={Boolean(editing?.address || editing?.postalCode || editing?.phone)} className="supply-detail">
-            <summary className={detailSummaryClass}>نشانی و تماس (اختیاری)</summary>
-            <div className="space-y-3 pb-3">
-              <label className="block text-sm font-bold text-slate-700">نشانی<input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className={serviceFieldClass} /></label>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <label className="block text-sm font-bold text-slate-700">کد پستی (۱۰ رقم)<input value={form.postalCode} onChange={(e) => setForm({ ...form, postalCode: toLatinDigits(e.target.value) })} inputMode="numeric" dir="ltr" className={serviceFieldClass} /></label>
-                <label className="block text-sm font-bold text-slate-700">تلفن<input value={form.phone} onChange={(e) => setForm({ ...form, phone: toLatinDigits(e.target.value) })} type="tel" dir="ltr" className={serviceFieldClass} /></label>
-              </div>
+          <label className="supply-field">نشانی کامل
+            <input required value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} />
+          </label>
+          <div className="supply-pair">
+            <label className="supply-field">کد پستی (۱۰ رقم)
+              <input required value={faText(form.postalCode)} onChange={e => setForm({ ...form, postalCode: inputDigits(e.target.value) })}
+                inputMode="numeric" dir="ltr" maxLength={10} />
+            </label>
+            <label className="supply-field">تلفن با پیش‌شماره (۱۱ رقم)
+              <input required value={faText(form.phone)} onChange={e => setForm({ ...form, phone: inputDigits(e.target.value) })}
+                type="tel" dir="ltr" maxLength={11} />
+            </label>
+          </div>
+          <div className="supply-rule">
+            <SupplierSectionHeading title="تاپین این انبار"
+              help="در پنل تاپین از بخش یکپارچه‌سازی و مدیریت توکن، شناسه و توکن فروشگاه همین نشانی را بردارید. هنگام ذخیره، دسترسی بررسی می‌شود."
+              action={<a className="merchant-link" target="_blank" rel="noopener noreferrer" href="https://docs.tapin.ir/GetToken/">راهنمای دریافت توکن</a>} />
+            <div className="supply-pair">
+              <label className="supply-field">شناسهٔ فروشگاه تاپین
+                <input required dir="ltr" autoComplete="off" value={form.tapinShopId}
+                  onChange={e => setForm({ ...form, tapinShopId: inputDigits(e.target.value) })} />
+              </label>
+              <label className="supply-field">توکن تاپین
+                <input required={!keepToken} dir="ltr" type="password" autoComplete="new-password" value={form.tapinToken}
+                  onChange={e => setForm({ ...form, tapinToken: e.target.value })} />
+                {keepToken && <span className="merchant-meta">برای حفظ توکن ثبت‌شده، این فیلد را خالی بگذارید.</span>}
+              </label>
             </div>
-          </details>
+          </div>
+          </fieldset>
           <div className="merchant-line">
-            <PanelAction type="submit" pending={saving}>ذخیره انبار</PanelAction>
+            <PanelAction type="submit" pending={saving}>بررسی و ذخیرهٔ انبار</PanelAction>
             <PanelAction secondary disabled={saving} title={saving ? 'در حال ذخیرهٔ انبار…' : undefined}
-              onClick={() => { setFormOpen(false); setEditing(null); }}>انصراف</PanelAction>
+              onClick={() => { setFormOpen(false); setEditing(null); setForm(WAREHOUSE_EMPTY_FORM); }}>انصراف</PanelAction>
           </div>
         </form>
       )}
@@ -480,7 +500,9 @@ export const SupplierMyWarehousesTab: React.FC = () => {
               {w.postalCode && <span>کد پستی <bdi dir="ltr">{faText(w.postalCode)}</bdi></span>}
               {w.phone && <span>تلفن <bdi dir="ltr">{faText(w.phone)}</bdi></span>}
             </div>
-            {!w.isActive && <p className="merchant-meta">مبدأ فعلی کالاهای این انبار، شهر ثبت‌شده در پروفایلت است.</p>}
+            <p className="merchant-meta">{w.tapinConnected
+              ? <>تاپین ثبت شده · <bdi>{w.tapinShopId}</bdi></>
+              : <strong>برای ارسال مستقیم، اتصال تاپین را تکمیل کنید.</strong>}</p>
           </div>
           <PanelAction secondary onClick={() => openEdit(w)} aria-label={'ویرایش انبار ' + w.name}>
             <Pencil aria-hidden size={16} />ویرایش
@@ -627,8 +649,8 @@ export const SupplierTapinCard: React.FC<{ primary?: boolean }> = ({ primary = t
           : 'تنظیم‌شده، نیاز به تست';
   return (
     <section className="supply-form supply-rule">
-      <SupplierSectionHeading title="اتصال تاپین"
-        help="برای محاسبهٔ هزینهٔ ارسال مستقیم و ثبت مرسوله، شناسه و توکن فروشگاه را وارد کن. در پنل تاپین به «یکپارچه‌سازی» و سپس «مدیریت توکن» برو. دسترسی پست و فعال‌بودن تیپاکس را جداگانه بررسی کن."
+      <SupplierSectionHeading title="اتصال تاپین برای مرسوله‌های قدیمی"
+        help="این حساب برای پیگیری مرسوله‌های قبلی است. برای محاسبهٔ هزینه و ثبت مرسولهٔ جدید، به «انبارهای من» بروید و تاپین همان انبار را تنظیم کنید."
         action={!loading && !loadError && <span className="supply-tag">{status}</span>} />
       {loading && <><p role="status" className="sr-only">در حال بارگذاری…</p><PanelLoading label="دریافت تنظیمات اتصال" rows={2} /></>}
       {!loading && loadError && <PanelIssue retry={load}>{loadError}</PanelIssue>}

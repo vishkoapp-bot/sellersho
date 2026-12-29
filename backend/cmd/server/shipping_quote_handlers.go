@@ -348,6 +348,8 @@ type shippingQuoteDestination struct {
 	City       string `json:"city"`
 	Address    string `json:"address"`
 	PostalCode string `json:"postalCode"`
+	FullName   string `json:"fullName,omitempty"`
+	Mobile     string `json:"mobile,omitempty"`
 }
 
 func quoteDestinationKey(d shippingQuoteDestination) string {

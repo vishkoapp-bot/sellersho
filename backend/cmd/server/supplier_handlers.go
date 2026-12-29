@@ -321,11 +321,6 @@ func (h *SupplierHandlers) HandleProposeProduct(w http.ResponseWriter, r *http.R
 		slug = prodID
 	}
 	catSlug, _ := payload["categorySlug"].(string)
-	// FIX 51 — live's category picker (Rl) can select any category in the
-	// tree, not just five top-level slugs; accept any non-empty slug.
-	if strings.TrimSpace(catSlug) == "" {
-		catSlug = "digital"
-	}
 	if supplierID == "" {
 		http.Error(w, `{"error":"Supplier required"}`, http.StatusForbidden)
 		return
@@ -345,11 +340,6 @@ func (h *SupplierHandlers) HandleProposeProduct(w http.ResponseWriter, r *http.R
 		stock = v
 	}
 	fulfillmentMethod, _ := payload["fulfillmentMethod"].(string)
-	if fulfillmentMethod == "" {
-		// FIX 51 — live's form defaults to central-warehouse fulfillment.
-		fulfillmentMethod = "warehouse"
-	}
-	payload["fulfillmentMethod"] = fulfillmentMethod
 	if strings.TrimSpace(title) == "" || len(title) > 500 || cost <= 0 || stock < 0 {
 		http.Error(w, `{"error":"Title, positive cost and nonnegative stock required"}`, http.StatusBadRequest)
 		return
@@ -382,10 +372,41 @@ func (h *SupplierHandlers) HandleProposeProduct(w http.ResponseWriter, r *http.R
 	if imageUrl == "" {
 		imageUrl, _ = payload["image"].(string)
 	}
-	if imageUrl != "" {
-		payload["imageUrl"] = imageUrl
-		payload["image_url"] = imageUrl
+	if imageUrl == "" {
+		for _, key := range []string{"imageUrls", "image_urls", "images"} {
+			if images, ok := payload[key].([]any); ok && len(images) > 0 {
+				imageUrl, _ = images[0].(string)
+				break
+			}
+		}
 	}
+	description, _ := payload["description"].(string)
+	brand, _ := payload["brand"].(string)
+	noBrand, _ := payload["noBrand"].(bool)
+	days, _ := payload["preparationDays"].(float64)
+	switch {
+	case fulfillmentMethod != "warehouse" && fulfillmentMethod != "supplier_direct":
+		t01WriteJSON(w, 400, map[string]string{"error": "روش ارسال را انتخاب کنید."})
+		return
+	case strings.TrimSpace(catSlug) == "":
+		t01WriteJSON(w, 400, map[string]string{"error": "دسته‌بندی کالا را انتخاب کنید."})
+		return
+	case imageUrl == "":
+		t01WriteJSON(w, 400, map[string]string{"error": "حداقل یک تصویر برای کالا لازم است."})
+		return
+	case strings.TrimSpace(brand) == "" && !noBrand:
+		t01WriteJSON(w, 400, map[string]string{"error": "برند کالا را مشخص کنید یا بدون برند را انتخاب کنید."})
+		return
+	case utf8.RuneCountInString(strings.TrimSpace(description)) < 30:
+		t01WriteJSON(w, 400, map[string]string{"error": "توضیحات محصول باید حداقل ۳۰ نویسه باشد."})
+		return
+	case days < 1 || days > 365 || days != float64(int(days)):
+		t01WriteJSON(w, 400, map[string]string{"error": "زمان آماده‌سازی باید بین ۱ و ۳۶۵ روز باشد."})
+		return
+	}
+	payload["imageUrl"] = imageUrl
+	payload["image_url"] = imageUrl
+	prepDays := int(days)
 
 	payload["product_id"] = prodID
 	proposalID, err := h.supplierRepo.ProposeProduct(r.Context(), supplierID, payload)
@@ -395,8 +416,6 @@ func (h *SupplierHandlers) HandleProposeProduct(w http.ResponseWriter, r *http.R
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
-
-	description, _ := payload["description"].(string)
 
 	var specsMap map[string]interface{}
 	if rawSpecs, ok := payload["specs"].(map[string]interface{}); ok {
@@ -411,14 +430,6 @@ func (h *SupplierHandlers) HandleProposeProduct(w http.ResponseWriter, r *http.R
 	}
 	if warehouseName == "" {
 		warehouseName = "انبار مرکزی تهران"
-	}
-
-	prepDays := 1
-	switch v := payload["preparationDays"].(type) {
-	case float64:
-		prepDays = int(v)
-	case int:
-		prepDays = v
 	}
 
 	isOriginal := true

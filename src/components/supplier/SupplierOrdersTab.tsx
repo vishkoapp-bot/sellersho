@@ -611,6 +611,12 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     }
   };
 
+  const resetFilters = () => {
+    setSearchQuery('');
+    setFilterStatus('all');
+    setOriginWarehouseId('');
+    setShowFilters(false);
+  };
   const firstAction = backendOrders.find(order => isReadyOrder(order.status) && (order.status !== 'ready' || order.trackingNumber));
   const orderStatus = ordersView === 'warehouse'
     ? warehouseLoaded && !warehouseLoading && !warehouseError ? fa(warehouseTotal) + ' سفارش انبار مرکزی' : undefined
@@ -650,7 +656,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
             <div className="supply-rows">
               {warehouseOrders.map(ord => (
                 <article key={ord.orderId} className="supply-order">
-                  <div className="supply-between">
+                  <div className="supply-between order-heading">
                     <h3>سفارش <bdi dir="ltr">{ord.orderNumber}</bdi></h3>
                     <span className="supply-tag">{warehouseStatusChip(ord.status).text}</span>
                   </div>
@@ -683,7 +689,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
         </>
       ) : (
         <>
-          <div className="supply-filters">
+          <div className="supply-filters order-filters">
             <label className="supply-field">
               <span className="sr-only">جستجوی سفارش‌ها</span>
               <input id="supplier-orders-search" type="search" aria-label="جستجوی سفارش‌ها" maxLength={100}
@@ -704,10 +710,12 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
               <span>وضعیت سفارش</span>
               <button type="button" aria-pressed="true" aria-expanded={showFilters}
                 onClick={() => setShowFilters(open => !open)} className="supply-select">
-                {ORDER_FILTERS.find(filter => filter.id === filterStatus)?.label} <ChevronDown size={16} aria-hidden />
+                {ORDER_FILTERS.find(filter => filter.id === filterStatus)?.label} <ChevronDown size={16} strokeWidth={1.5} aria-hidden />
               </button>
             </div>
           </div>
+          {backendOrders.length > 0 && (searchQuery || originWarehouseId || filterStatus !== 'all') &&
+            <button type="button" className="order-reset" onClick={resetFilters}>پاک کردن فیلترها</button>}
           {showFilters && <div className="merchant-tabs supply-options" role="group" aria-label="انتخاب وضعیت">
             {ORDER_FILTERS.map(({ id, label }) => <button key={id} type="button" aria-pressed={filterStatus === id}
               onClick={() => { setFilterStatus(id); setShowFilters(false); }}>{label}</button>)}
@@ -727,7 +735,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
             ) : (
               <SupplierEmptyState title={search ? 'سفارشی با این جستجو پیدا نشد.' : originWarehouseId ? 'سفارشی برای مبدأ انتخاب‌شده با این فیلتر پیدا نشد.' : 'سفارشی در این وضعیت نیست.'}
                 description="برای دیدن همهٔ سفارش‌ها، انتخاب‌ها و جستجو را پاک کن."
-                action={<PanelAction onClick={() => { setSearchQuery(''); setFilterStatus('all'); setOriginWarehouseId(''); }}>پاک کردن فیلترها و دیدن همه سفارش‌ها</PanelAction>} />
+                action={<PanelAction onClick={resetFilters}>پاک کردن فیلترها و دیدن همه سفارش‌ها</PanelAction>} />
             )
           ) : (
             <div className="supply-rows">
@@ -735,15 +743,16 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                 const { text: chipText, Icon: ChipIcon } = directOrderChip(ord.status);
                 const secondary = firstAction !== ord || !!selectedOrder || !!confirmOrderAction;
                 return <article key={ord.id} className="supply-order">
-                  <div className="supply-between">
+                  <div className="supply-between order-heading">
                     <h3>سفارش <bdi dir="ltr">{ord.orderNumber}</bdi></h3>
-                    <span className="supply-tag"><ChipIcon size={16} aria-hidden />{chipText}</span>
+                    <span className="supply-tag"><ChipIcon size={16} strokeWidth={1.5} aria-hidden />{chipText}</span>
                   </div>
                   <div className="supply-between merchant-meta">
                     <span>{[ord.customerName, orderDate(ord.createdAt)].filter(Boolean).join(' · ')}</span>
                     {Number.isFinite(ord.itemCount) && <span>{fa(ord.itemCount)} عدد</span>}
                   </div>
-                  {isReadyOrder(ord.status) && ord.dispatchDueAt && <p className="supply-due">
+                  {isReadyOrder(ord.status) && ord.dispatchDueAt && Number.isFinite(Date.parse(ord.dispatchDueAt)) && <p className="supply-due">
+                    {matchesOrderFilter(ord, 'overdue') && <strong>گذشته از موعد · </strong>}
                     {ord.dispatchEstimate ? 'موعد برآوردی ارسال' : 'مهلت ارسال'} · <time dateTime={ord.dispatchDueAt}>{new Date(ord.dispatchDueAt).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' })}</time>
                   </p>}
                   <SupplierOrderLines items={ord.items} />
@@ -757,12 +766,12 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                       onClick={() => void downloadTapinLabel(ord.id, ord.trackingNumber || '')}>دانلود برچسب تاپین</PanelAction>}
                   </div>}
                   {labelIssue?.shipmentId === ord.id && selectedOrder?.id !== ord.id && <p role="alert">{labelIssue.message}</p>}
-                  {isReadyOrder(ord.status) && <div className="supply-between">
+                  {isReadyOrder(ord.status) && <div className="supply-between order-actions">
                     <div className="merchant-line">
                       {(ord.status === 'pending' || ord.status === 'stock_issue') && <>
                         <PanelAction secondary={secondary} pending={acceptingId === ord.id}
                           disabled={!!acceptingId} title={waitingForShipping} onClick={() => void handleAcceptOrder(ord)}>
-                          <CheckCircle2 size={16} aria-hidden />تأیید موجودی
+                          <CheckCircle2 size={16} strokeWidth={1.5} aria-hidden />تأیید موجودی
                         </PanelAction>
                         {ord.status === 'pending' && <button type="button" disabled={!!acceptingId} title={waitingForShipping}
                           onClick={() => setConfirmOrderAction({ order: ord, action: 'shortage' })}>گزارش مغایرت موجودی</button>}
@@ -770,7 +779,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                       {ord.status === 'ready' && ord.trackingNumber && <PanelAction secondary={secondary}
                         disabled={!!acceptingId} title={waitingForShipping} onClick={() => setConfirmOrderAction({ order: ord, action: 'handover' })}>ثبت تحویل به مامور حمل</PanelAction>}
                       {ord.status === 'processing' && <PanelAction secondary={secondary} disabled={acceptingId === ord.id} title={waitingForShipping}
-                        onClick={() => openShipping(ord)}><Send size={16} aria-hidden />
+                        onClick={() => openShipping(ord)}><Send size={16} strokeWidth={1.5} aria-hidden />
                         {ord.tapin === 'unresolved' ? 'پیگیری ثبت در تاپین' : 'ثبت کد رهگیری'}
                       </PanelAction>}
                     </div>
@@ -792,7 +801,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                       variantSpnc: item.variantSpnc, quantity: item.quantity, unitPrice: item.saleUnitPrice,
                     }))} />}
                     <button type="button" onClick={() => void toggleAddons(ord)} aria-expanded={expandedOrderId === ord.id} className="merchant-line">
-                      محصولات مکمل <ChevronDown size={16} aria-hidden />
+                      محصولات مکمل <ChevronDown size={16} strokeWidth={1.5} aria-hidden />
                     </button>
                     <details className="supply-detail">
                       <summary>پشتیبانی</summary>
@@ -1029,7 +1038,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                 {shippingIssue?.blocked || tapinTracking ? <PanelAction secondary={!!shippingIssue?.blocked || tapinService === 'tipax'}
                   onClick={() => setSelectedOrder(null)}>بستن</PanelAction> : <>
                   <PanelAction type="submit" pending={submittingShipping} reason={shippingBlocked} secondary={!!shippingBlocked}>
-                    <Send size={16} aria-hidden />{shipMode === 'tapin' ? 'ثبت مرسوله در تاپین' : 'ثبت و ارسال اطلاعات'}
+                    <Send size={16} strokeWidth={1.5} aria-hidden />{shipMode === 'tapin' ? 'ثبت مرسوله در تاپین' : 'ثبت و ارسال اطلاعات'}
                   </PanelAction>
                   <PanelAction secondary disabled={submittingShipping} title={submittingShipping ? 'در حال ثبت ارسال…' : undefined} onClick={() => setSelectedOrder(null)}>انصراف</PanelAction>
                 </>}

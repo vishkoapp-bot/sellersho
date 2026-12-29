@@ -78,8 +78,8 @@ func (r *SupplierRepository) ApplyProductDetails(ctx context.Context, supplier, 
 	if d.Specs == nil {
 		d.Specs = map[string]string{}
 	}
-	for k := range d.Specs {
-		if strings.TrimSpace(k) == "" {
+	for k, value := range d.Specs {
+		if strings.TrimSpace(k) == "" || strings.TrimSpace(value) == "" {
 			return ErrInvalidProductDetails
 		}
 	}

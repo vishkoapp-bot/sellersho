@@ -15,6 +15,12 @@ test('each supplier section belongs to one family on both desktop and mobile', (
     assert.equal(ids.includes('products'), permissions.some(p => ['products.manage', 'supplier.manage'].includes(p)));
     assert.equal(ids.includes('inbound'), permissions.some(p => ['inventory.manage', 'supplier.manage'].includes(p)));
     assert.deepEqual(supplierRelatedSections(groups, 'products'), []);
+    const shipping = permissions.some(p => ['orders.manage', 'supplier.manage'].includes(p));
+    for (const menu of [groups, mobile]) {
+      const entry = menu.find(group => group.items.some(item => item.id === 'shipping-methods'));
+      assert.equal(entry?.items.length, shipping ? 1 : undefined);
+    }
+    assert.deepEqual(supplierRelatedSections(groups, 'shipping-methods'), []);
     if (ids.includes('inventory')) {
       assert.deepEqual(supplierRelatedSections(groups, 'inventory').map(([id]) => id),
         ['inventory', 'inbound', 'my-warehouses', 'discrepancies']);

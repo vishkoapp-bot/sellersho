@@ -5,13 +5,18 @@ import {
 } from 'lucide-react';
 
 const groups = [
-  { id: 'home', label: 'پیشخوان', icon: LayoutDashboard, items: [
+  { id: 'home', label: 'پیشخوان و رشد فروش', icon: LayoutDashboard, items: [
     { id: 'overview', keywords: 'خانه داشبورد شروع', label: 'پیشخوان', icon: LayoutDashboard, permissions: ['supplier.manage'] },
+    { id: 'analytics', label: 'تحلیل فروش', icon: BarChart3, permissions: ['supplier.manage'] },
+    { id: 'demand-insight', label: 'تقاضای بازار', icon: TrendingUp, permissions: ['supplier.manage'] },
+    { id: 'ads', label: 'تبلیغات', icon: Megaphone, permissions: ['marketing.manage'] },
   ] },
   { id: 'sales', label: 'سفارش و مرجوعی', icon: ShoppingBag, items: [
     { id: 'orders', keywords: 'فاکتور رهگیری سفارشات', label: 'سفارش‌های من', icon: ShoppingBag, permissions: ['orders.manage'] },
     { id: 'customer-returns', keywords: 'بازگشت کالا عودت', label: 'مرجوعی‌های مشتریان', icon: RotateCcw, permissions: ['orders.manage'] },
-    { id: 'shipping-methods', keywords: 'پست حمل و نقل تاپین ارسال مستقیم', label: 'روش‌های ارسال', icon: Truck, permissions: ['orders.manage'] },
+  ] },
+  { id: 'shipping', label: 'روش ارسال', icon: Truck, items: [
+    { id: 'shipping-methods', keywords: 'پست حمل و نقل تاپین ارسال مستقیم', label: 'روش ارسال', icon: Truck, permissions: ['orders.manage'] },
   ] },
   { id: 'catalog', label: 'کالاها', icon: Package, items: [
     { id: 'products', keywords: 'ثبت کالا محصول پیشنهاد کالا افزودن محصول پیشنهاد محصول بارکد واریانت بازبینی قیمت عمده', label: 'کالاها و تنوع‌ها', icon: Package, permissions: ['products.manage'] },
@@ -24,11 +29,6 @@ const groups = [
   ] },
   { id: 'money', label: 'مالی', icon: Receipt, items: [
     { id: 'settlement', keywords: 'کیف پول شبا برداشت درآمد حساب بانکی', label: 'تسویه‌حساب', icon: Receipt, permissions: ['finance.manage'] },
-  ] },
-  { id: 'growth', label: 'رشد فروش', icon: TrendingUp, items: [
-    { id: 'analytics', label: 'تحلیل فروش', icon: BarChart3, permissions: ['supplier.manage'] },
-    { id: 'demand-insight', label: 'تقاضای بازار', icon: TrendingUp, permissions: ['supplier.manage'] },
-    { id: 'ads', label: 'تبلیغات', icon: Megaphone, permissions: ['marketing.manage'] },
   ] },
   { id: 'account', label: 'حساب و پشتیبانی', icon: User, items: [
     { id: 'support', keywords: 'تیکت راهنما', label: 'پشتیبانی', icon: CircleHelp, permissions: [] },
@@ -61,12 +61,12 @@ type Access = {
 
 export function supplierMobileGroups(groups: SupplierGroups) {
   // Only merge families when both are available to this team member.
-  const home = groups.find(group => group.id === 'home');
-  const growth = groups.find(group => group.id === 'growth');
+  const catalog = groups.find(group => group.id === 'catalog');
+  const stock = groups.find(group => group.id === 'stock');
   const account = groups.find(group => group.id === 'account');
   const money = groups.find(group => group.id === 'money');
-  return groups.filter(group => !(home && group === growth) && !(account && group === money)).map(group => {
-    if (group === home && growth) return { ...home, label: 'پیشخوان و رشد فروش', items: [...home.items, ...growth.items] };
+  return groups.filter(group => !(catalog && group === stock) && !(account && group === money)).map(group => {
+    if (group === catalog && stock) return { ...catalog, label: 'کالاها و انبار', items: [...catalog.items, ...stock.items] };
     if (group === account && money) return { ...account, label: 'مالی، حساب و پشتیبانی', items: [...money.items, ...account.items] };
     return group;
   });
@@ -75,7 +75,8 @@ export function supplierMobileGroups(groups: SupplierGroups) {
 const destinations: readonly [SupplierSection, string, SupplierSection[]][] = [
   ['overview', 'خانه', ['overview', 'analytics', 'demand-insight']],
   ['products', 'کالاها', ['products']],
-  ['orders', 'سفارش‌ها', ['orders', 'customer-returns', 'shipping-methods']],
+  ['orders', 'سفارش‌ها', ['orders', 'customer-returns']],
+  ['shipping-methods', 'روش ارسال', ['shipping-methods']],
   ['inventory', 'انبار', ['inventory', 'inbound', 'discrepancies', 'my-warehouses']],
   ['settlement', 'تسویه', ['settlement']],
   ['ads', 'تبلیغات', ['ads']],
@@ -104,7 +105,7 @@ export function SupplierDock({ groups, current, navigate, href }: Access) {
 }
 
 const related: readonly (readonly (readonly [SupplierSection, string])[])[] = [
-  [['orders', 'سفارش‌ها'], ['customer-returns', 'مرجوعی‌ها'], ['shipping-methods', 'روش ارسال']],
+  [['orders', 'سفارش‌ها'], ['customer-returns', 'مرجوعی‌ها']],
   [['inventory', 'موجودی'], ['inbound', 'محموله'], ['my-warehouses', 'انبارها'], ['discrepancies', 'مغایرت‌ها']],
   [['analytics', 'فروش'], ['demand-insight', 'تقاضا'], ['ads', 'تبلیغات']],
   [['profile', 'مشخصات'], ['team', 'همکاران'], ['contract', 'قرارداد']],

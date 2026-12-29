@@ -1,4 +1,4 @@
-import { SupplierRevisionFields } from './SupplierRevisionFields';
+import { ProductSection, SupplierRevisionFields } from './SupplierRevisionFields';
 import { loadPublishedProduct, priceStockDraft, priceStockIssue, revisionLines, type EditTarget, type PublishedProduct } from './supplierRevision';
 import { ProposalSelect, ProposalSearch } from './ProposalSelect';
 import { isUploadPath } from '../../services/contentPolicy';
@@ -339,6 +339,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   const admin = published?.target.admin;
   const central = !!admin && !published?.target.product.supplierId;
   const [active, setActive] = useState(published?.proposed.isActive !== false);
+  const compactEdit = !!published && !admin;
   const activeChanged = !!published && !central && active !== (published?.target.product.isActive !== false);
   const [prices, setPrices] = useState(() => published && priceStockDraft(published));
   const [barcode, setBarcode] = useState(published?.details.barcode ?? '');
@@ -699,15 +700,24 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   const changedModels = new Set(edits.map(line => line.operation === 'stock'
     ? line.changes.variantId : line.operation.split('/')[1]));
   const detailsChanged = edits.some(line => line.operation === 'details');
+  const invalidSpecs = specs.some(([key, value]) => !key.trim() || !String(value).trim()) ||
+    new Set(specs.map(([k]) => k.trim())).size !== specs.length;
+  const requirePreparation = () => {
+    if (central || (parsePosInt(prepDays) ?? 0) >= 1 && Number(prepDays) <= 365) return true;
+    changeStep(3);
+    applyFieldErrors([{ field: 'preparation', message: 'زمان آماده‌سازی را بین ۱ تا ۳۶۵ روز وارد کنید.' }]);
+    return false;
+  };
   const editIssue = () => {
     if (!published || !prices) return;
-    if (specs.some(([key, value]) => !key.trim() || !String(value).trim()) || new Set(specs.map(([k]) => k.trim())).size !== specs.length) {
+    if (invalidSpecs) {
       return 'نام و مقدار هر ویژگی را کامل کنید. نام‌ها نباید تکراری باشند.';
     }
     return central ? undefined : priceStockIssue(published, prices);
   };
   const goNext = () => {
     if (imageReason) return;
+    if (step === 3 && !requirePreparation()) return;
     if (published && !detailsChanged && step !== 2) {
       if (step === 1) changeStep(2);
       if (step === 3) changeStep(4);
@@ -856,6 +866,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   const submit = async () => {
     if (saving || imageReason) return;
     setSubmitError('');
+    if (!requirePreparation()) return;
     if (published && revised) {
       const issue = editIssue();
       if (issue) { changeStep(2); setStep2Error(issue); return; }
@@ -954,7 +965,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
       packagingLengthMm: packLen !== undefined ? packLen * 10 : undefined,
       packagingWidthMm: packWid !== undefined ? packWid * 10 : undefined,
       packagingHeightMm: packHei !== undefined ? packHei * 10 : undefined,
-      preparationDays: Number(prepDays) || 1,
+      preparationDays: Number(prepDays),
       isOriginal,
     };
     setSaving(true);
@@ -1193,7 +1204,14 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           const position = (index + 1) as WizardStep;
           return <li key={label} aria-current={position === step ? 'step' : undefined}>
             {published && position !== step && firstImage ? (
-              <button type="button" onClick={() => changeStep(position)}>
+              <button type="button" onClick={() => {
+                if (position === 4 && step === 2) {
+                  const issue = editIssue();
+                  if (issue) { blockStep2(issue); return; }
+                }
+                if (position === 4 && step === 3 && !requirePreparation()) return;
+                changeStep(position);
+              }}>
                 <b>{fa(position)}</b>{position === 2 ? central ? 'مشخصات' : 'قیمت و موجودی' : label}
               </button>
             ) : position < step ? (
@@ -1216,7 +1234,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           <div className="supply-between">
             <div className="merchant-line">
               <StepIcon size={20} aria-hidden />
-              <h3 id={fieldId('step')} ref={stepHeading} tabIndex={-1}>{published && step === 2 ? central ? 'مشخصات' : 'مشخصات، قیمت و موجودی' : STEP_LABELS[step - 1]}</h3>
+              <h3 id={fieldId('step')} ref={stepHeading} tabIndex={-1}>{published && step === 2 ? central ? 'مشخصات' : compactEdit ? 'قیمت و موجودی' : 'مشخصات، قیمت و موجودی' : STEP_LABELS[step - 1]}</h3>
             </div>
             <span className="merchant-meta">مرحلهٔ {fa(step)} از {fa(STEP_LABELS.length)}</span>
           </div>
@@ -1305,12 +1323,13 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
       )}
 
       {step === 2 && (
-        <div className="supply-form">
+        <div className={compactEdit ? 'supply-form revision-main' : 'supply-form'}>
           {published && prices && <>
             {step2Error && <p tabIndex={-1} ref={step2AlertRef} role="alert">{step2Error}</p>}
             {!central && <label className="merchant-line"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />فروش فعال است</label>}
             {!central && <SupplierRevisionFields uploading={uploading} upload={uploadImages} source={published} prices={prices} onChange={next => { setStep2Error(null); setPrices(next); }} />}
           </>}
+          <ProductSection compact={compactEdit} title="گارانتی" summary={faText(warranty || 'بدون گارانتی')}>
           <div>
             <div className="supply-between">
               <label htmlFor={fieldId('warranty')} className="merchant-line"><ShieldCheck size={20} aria-hidden />شرایط گارانتی</label>
@@ -1325,7 +1344,10 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
             </ProposalSelect>
             {warrantySent && <p role="status" className="merchant-meta">درخواست گارانتی برای بررسی مدیر ارسال شد.</p>}
           </div>
+          </ProductSection>
           {published && prices ? <>
+            <ProductSection compact={compactEdit} title="بارکد و ویژگی‌ها" invalid={!!step2Error && invalidSpecs}
+              summary={[barcode && faText(barcode), specs.length ? fa(specs.length) + ' ویژگی' : ''].filter(Boolean).join(' · ') || 'افزودن'}>
             <label className="supply-field">بارکد
               <input dir="ltr" className={inputClass} value={barcode} onChange={e => setBarcode(inputDigits(e.target.value))} />
             </label>
@@ -1343,6 +1365,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
               </div>)}
               <PanelAction secondary onClick={() => setSpecs([...specs, ['', '']])}>افزودن ویژگی</PanelAction>
             </fieldset>
+            </ProductSection>
           </> : <>
           <fieldset className="supply-options proposal-kind">
             <legend className="merchant-line">نوع محصول<HelpExplainer title="نوع محصول" text="برای کالاهایی که بر اساس رنگ، اندازه یا ویژگی دیگری قیمت یا موجودی جدا دارند، چندمدلی را انتخاب کنید. تغییر نوع کالا، مدل‌های قبلی را پاک می‌کند." /></legend>
@@ -1352,6 +1375,10 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           {step2Error && <p ref={step2AlertRef} role="alert">{step2Error}</p>}
           <SupplierProductDefinitionEditor categorySlug={category?.isLeaf===false?null:category?.slug??null} productType={productType} schema={productSchema} onSchema={(s) => { setProductSchema(s); setStep2Error(null); }} rows={variants} onRows={(r) => { setVariants(r); setStep2Error(null); }} brand={brand} noBrand={noBrand} onBrand={value=>{setBrand(value);setNoBrand(false)}} onNoBrand={setNoBrand} sessionToken={sessionToken} hideBrand compactSimple />
           </>}
+          <ProductSection compact={compactEdit} title="وزن و ابعاد" invalid={!!fieldErrors.weightDims}
+            summary={parsePosInt(weightGrams) && [lengthCm, widthCm, heightCm].every(dimensionInMm)
+              ? formatPositiveIntegerInput(weightGrams) + ' گرم · ' + [lengthCm, widthCm, heightCm].map(dimensionValue).join(' × ') + ' سانتی‌متر'
+              : 'نیاز به تکمیل'}>
           <fieldset className="supply-form supply-rule">
             <legend className="merchant-line">وزن و ابعاد مشترک کالا
               <HelpExplainer title="وزن و ابعاد مشترک" text="برای هر مدلی که وزن یا اندازهٔ متفاوتی دارد، مقدار مخصوص آن را در بخش مدل‌ها وارد کنید." />
@@ -1377,6 +1404,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
             {fieldError('weightDims')}
 
           </fieldset>
+          </ProductSection>
         </div>
       )}
 
@@ -1385,7 +1413,9 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           {!central && <div className="supply-pair supply-rule">
             <div>
               <label htmlFor={fieldId('prep-days')} className={labelClass}>آماده‌سازی (روز)</label>
-              <input id={fieldId('prep-days')} type="text" inputMode="numeric" value={formatSep(prepDays)} onChange={(e) => setPrepDays(parseSep(e.target.value))} className={inputClass} />
+              <input id={fieldId('prep-days')} type="text" inputMode="numeric" value={formatSep(prepDays)} ref={refFor('preparation')} {...invalidProps('preparation')}
+                onChange={(e) => { setPrepDays(parseSep(e.target.value)); clearFieldError('preparation'); }} className={inputClass} />
+              {fieldError('preparation')}
             </div>
             <div>
               <label htmlFor={fieldId('fulfillment')} className={labelClass}>روش ارسال</label>
@@ -1476,7 +1506,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
             {!central && reviewRow('تنوع‌ها', `${fa(reviewVariantCount)} تنوع • ${fa(initialStock)} موجودی • ${reviewMinCost !== null ? `${fa(reviewMinCost)} تومان` : '—'}`, 2)}
             {reviewRow('گارانتی', faText(warranty) + (warrantySent ? ' · درخواست ارسال شد' : ''), 2)}
             {published && !central && supplyOption && reviewRow('مهلت تأمین', supplyOption === '3day' ? '۳ روز' : supplyOption === '3hour_local' ? '۳ ساعت (محلی)' : '۱ روز', 3)}
-            {!central && reviewRow('آماده‌سازی', `${formatSep(prepDays) || '۱'} روز`, 3)}
+            {!central && reviewRow('آماده‌سازی', `${formatSep(prepDays)} روز`, 3)}
             {!central && reviewRow('روش ارسال', fulfillment === 'supplier_direct' ? 'ارسال مستقیم از تأمین‌کننده' : 'ارسال از انبار مرکزی', 3)}
             {!central && (!published || fulfillment === 'supplier_direct') && (initialStock > 0 || selectedWarehouse) && reviewRow('انبار مبدأ موجودی', selectedWarehouse?.name ?? 'تعیین هنگام انتشار', 3)}
             {reviewRow('وزن و ابعاد', weightGrams ? `${formatSep(weightGrams)} گرم • ${dimensionValue(lengthCm)}×${dimensionValue(widthCm)}×${dimensionValue(heightCm)} سانتی‌متر` : '—', 2)}

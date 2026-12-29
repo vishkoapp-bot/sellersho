@@ -528,6 +528,7 @@ for (const sku of [false, true]) test('one revision for price, inventory and mod
   await fill('قیمت عمدهٔ کالا', '۱۲٬۰۰۰');
   if (sku) {
     await page.waitForFunction(() => document.querySelector('.proposal-editor')?.textContent?.includes('به‌صورت مستقل قابل تغییر نیست'));
+    await page.click('.proposal-editor fieldset fieldset .revision-section > summary');
     await fill('نام مدل', 'کیف آبی روشن');
     await fill('قیمت مدل', '١٣٠٠٠');
   }
@@ -537,6 +538,15 @@ for (const sku of [false, true]) test('one revision for price, inventory and mod
   assert.equal(writes.length, 0);
   await fill('علت اصلاح موجودی', 'شمارش');
   await clickButton('ادامه');
+  const prep = 'input[id$="-prep-days"]';
+  await page.waitForSelector(prep);
+  await page.$eval(prep, input => (input as HTMLInputElement).select());
+  await page.keyboard.press('Backspace');
+  await clickButton('ادامه');
+  await page.waitForSelector(prep + '[aria-invalid=true]');
+  assert.equal(writes.length, 0);
+  await page.focus(prep);
+  await page.keyboard.sendCharacter('۱');
   await clickButton('ادامه');
   await clickButton('ارسال برای تأیید سوپرادمین');
   await page.waitForSelector('.proposal-actions [role=alert]');
@@ -649,8 +659,10 @@ test('gallery and model additions and removals submit as one pending revision', 
   await page.click('.supply-progress li:last-child button');
   await page.click('button[aria-label="حذف تصویر ۱"]');
   await page.click('.supply-progress li:nth-child(2) button');
+  await page.click('.proposal-editor fieldset fieldset .revision-section > summary');
   await clickButton('حذف تنوع');
   await clickButton('لغو حذف');
+  await page.click('.proposal-editor fieldset fieldset .revision-section > summary');
   await clickButton('حذف تنوع');
   await clickButton('افزودن تنوع');
   await page.focus('.proposal-editor fieldset fieldset input[maxlength="100"]');

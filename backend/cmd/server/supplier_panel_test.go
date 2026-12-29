@@ -311,11 +311,42 @@ func TestSupplierProposalNotPublishedBeforeApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload := map[string]interface{}{
-		"title": "Pending product", "categorySlug": "digital", "supplierBaseCost": 1000, "stock": 10,
+		"description": "A complete description for the pending product.", "noBrand": true, "preparationDays": 1,
+		"imageUrl": "/static/uploads/products/" + uuid.NewString() + ".webp",
+		"title":    "Pending product", "categorySlug": "digital", "supplierBaseCost": 1000, "stock": 10,
 		"schemaVersion": 2, "productType": "simple", "nicheIds": []string{niche},
 		"productSchema":       map[string]interface{}{"version": 2, "type": "simple", "attributes": []interface{}{}},
 		"variants":            []interface{}{map[string]interface{}{"id": uuid.NewString(), "selection": map[string]interface{}{}, "stock": 10, "supplier_base_cost": 1000, "is_active": true}},
 		"supplierWarehouseId": source, "weightGrams": 500, "lengthMm": 100, "widthMm": 100, "heightMm": 100, "fulfillmentMethod": "supplier_direct",
+	}
+	for _, key := range []string{"title", "categorySlug", "noBrand", "description", "preparationDays", "imageUrl", "weightGrams", "nicheIds", "fulfillmentMethod"} {
+		value := payload[key]
+		delete(payload, key)
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rejected := httptest.NewRecorder()
+		h.HandleProposeProduct(rejected, proposeRequest(t, supplier.ID, string(raw)))
+		if rejected.Code != 400 {
+			t.Fatalf("missing %s: status %d", key, rejected.Code)
+		}
+		payload[key] = value
+	}
+	variant := payload["variants"].([]interface{})[0].(map[string]interface{})
+	for _, key := range []string{"stock", "supplier_base_cost"} {
+		value := variant[key]
+		delete(variant, key)
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rejected := httptest.NewRecorder()
+		h.HandleProposeProduct(rejected, proposeRequest(t, supplier.ID, string(raw)))
+		if rejected.Code != 400 {
+			t.Fatalf("missing SKU %s: status %d", key, rejected.Code)
+		}
+		variant[key] = value
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

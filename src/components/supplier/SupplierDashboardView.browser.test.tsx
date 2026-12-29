@@ -328,7 +328,9 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await page.keyboard.press('Enter');
       await page.waitForSelector(mobileMenu, { visible: true });
       const labels = await page.$$eval(`${mobileMenu} summary`, groups => groups.map(group => group.textContent?.trim()));
-      assert.ok(labels.includes('انبار و محموله') && labels.includes('سفارش و مرجوعی'));
+      assert.ok(labels.includes('کالاها و انبار') && labels.includes('سفارش و مرجوعی'));
+      assert.equal(await page.$eval(`${mobileMenu} a[data-section="shipping-methods"]`, link => link.closest('details') === null && link.offsetWidth > 0), true);
+      assert.ok(await page.$('.supply-dock a[href*="shipping-methods"]'));
       assert.ok(await page.$(`${mobileMenu} a[aria-current="page"][data-section="overview"]`));
       await page.keyboard.press('Escape');
       await page.waitForSelector(mobileMenu, { hidden: true });
@@ -366,6 +368,8 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await page.goForward();
       await page.waitForSelector('aside a[data-section="orders"][aria-current="page"]');
       await page.waitForFunction(() => document.activeElement?.id === 'supplier-main');
+      await page.waitForSelector('.supply-order .supply-due strong');
+      assert.ok(await page.$eval('aside a[data-section="shipping-methods"]', link => link.closest('details') === null));
       await click('ثبت کد رهگیری');
       await page.waitForSelector('dialog[open] #supplier-shipping-tracking', { visible: true });
       await page.keyboard.press('Escape');

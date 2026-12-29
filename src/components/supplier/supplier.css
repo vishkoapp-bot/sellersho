@@ -929,3 +929,59 @@
 @media (width >= 40rem) {
   .supply-team-member { grid-template-columns: minmax(0, 1fr) minmax(0, 14rem) auto; }
 }
+
+.revision-main {
+  gap: var(--m-xs);
+  & .revision-prices {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: end;
+    gap: var(--m-xs);
+    & > * { min-inline-size: 0; }
+    & > :only-child { grid-column: 1 / -1; }
+  }
+  & fieldset { min-inline-size: 0; gap: var(--m-sm); }
+  & fieldset fieldset { gap: var(--m-xs); }
+}
+.revision-section {
+  border-block-start: var(--m-stroke);
+  & > summary {
+    display: flex;
+    align-items: center;
+    gap: var(--m-xs);
+    min-block-size: var(--m-target);
+    cursor: pointer;
+    font-weight: 500;
+    list-style: none;
+    &:hover { background: var(--m-warm); }
+    &::after { content: '+'; }
+    & small { margin-inline-start: auto; color: var(--m-muted); font-size: var(--m-small); overflow-wrap: anywhere; }
+  }
+  &[open] > summary::after { content: '−'; }
+  & > .supply-form { padding-block: var(--m-sm); }
+}
+.supply-dispatch {
+  & .order-reset { justify-self: start; min-block-size: var(--m-target); text-decoration: underline; }
+  & .order-heading { font-size: var(--m-body); font-weight: 700; }
+  & .supply-due strong { color: var(--m-clay); }
+  & .order-actions { padding-block: var(--m-xs); }
+  & .order-actions > .merchant-line { flex-wrap: wrap; }
+  & .supply-tools { border-block-start: var(--m-stroke); gap: var(--m-sm); flex-wrap: wrap; }
+  & .supply-order { padding-block: var(--m-md); }
+}
+@media (22rem <= width < 48rem) {
+  .supply-dispatch .order-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    & > :first-child { grid-column: 1 / -1; }
+    & .supply-select { padding-inline: var(--m-xs); font-size: var(--m-small); }
+  }
+}
+@media (width >= 64rem) {
+  .supply-dispatch .supply-order:has(.order-actions) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    & > * { grid-column: 1; }
+    & > :is(.order-heading, .supply-tools, .supply-tools ~ *, [role=alert]) { grid-column: 1 / -1; }
+    & .order-actions { grid-column: 2; grid-row: 2 / span 2; align-self: start; justify-content: end; }
+  }
+}

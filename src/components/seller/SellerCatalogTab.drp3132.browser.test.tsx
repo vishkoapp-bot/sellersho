@@ -41,7 +41,7 @@ const stockCheckbox = '#seller-picker-list input[type="checkbox"]';
 const showcaseInput = 'input[aria-label="جستجو در ویترین من"]';
 const platformTab = 'button[aria-label="همهٔ کالاها"]';
 const savedTab = 'button[aria-label="کالاهای ویترین من"]';
-const addButtons = 'button[aria-label^="افزودن "][aria-label$=" به فروشگاه"]';
+const addButtons = 'button[aria-label^="افزودن به ویترین، "]';
 
 const waitForCatalog = async (page: Page) => {
   await waitText(page, smartwatch);
@@ -79,7 +79,7 @@ async function stockOnly(page: Page) {
   await openPlatform(page);
   if (!await page.$eval(stockCheckbox, input => (input as HTMLInputElement).checked)) await page.click(stockCheckbox);
 }
-const pickerButton = (title: string) => `button[aria-label="افزودن ${title} به فروشگاه"]`;
+const pickerButton = (title: string) => `button[aria-label="افزودن به ویترین، ${title}"]`;
 const pickerRowText = async (page: Page, title: string) => {
   const selector = pickerButton(title);
   await page.waitForSelector(selector, { visible: true });
@@ -141,7 +141,7 @@ async function reloadFixture(page: Page) {
   await waitForCatalog(page);
 }
 
-const topicQuery = 'input[aria-label="جست‌وجوی نیچ و دسته‌بندی"]';
+const topicQuery = 'input[aria-label="جست‌وجوی موضوع و دسته‌بندی"]';
 const topicButton = (title: string) => `button[aria-label="انتخاب موضوع ${title}"]`;
 const topicStock = async (page: Page) => page.$$eval('#seller-niche-products h4',
   rows => rows.map(row => row.textContent?.trim()));
@@ -195,7 +195,7 @@ test('three saved items outside the niche stay visible while the platform and ni
     assert.equal((await page.$$(addButtons)).length, 3);
     await searchPicker(page, speaker);
     await page.waitForFunction(selector => document.querySelectorAll(selector).length === 1, {}, addButtons);
-    await page.click('button[aria-label="کالاهای نیچ من"]');
+    await page.click('button[aria-label="موضوع‌های من"]');
     await page.waitForSelector(pickerButton(watch), { visible: true });
     assert.equal((await page.$$(addButtons)).length, 1);
     await addPickerRow(page, watch);
@@ -214,10 +214,10 @@ test('multiple account topics filter new products as well as saved descendants w
     await page.click('button[aria-label="زیردسته‌های حیوانات خانگی"]');
     await page.click(topicButton('لوازم گربه'));
     await waitForSettings(page, 1);
-    await page.click('button[aria-label="کالاهای نیچ من"]');
+    await page.click('button[aria-label="موضوع‌های من"]');
     await page.waitForSelector(pickerButton(watch), { visible: true });
     await page.waitForSelector(pickerButton(speaker), { visible: true });
-    const selection = 'select[aria-label="فیلتر بر اساس نیچ"]';
+    const selection = 'select[aria-label="فیلتر بر اساس موضوع"]';
     await page.select(selection, 'category:cats');
     await page.waitForSelector(pickerButton(speaker), { visible: true });
     assert.equal(await page.$(pickerButton(watch)), null);
@@ -294,7 +294,7 @@ test('an account at its limit can browse all branches but cannot save an extra t
     await waitForCatalog(page);
     await fillInput(page, topicQuery, 'غذای گربه');
     await page.click(topicButton('غذای گربه'));
-    await waitText(page, 'ظرفیت نیچ‌های حسابت تکمیل شده');
+    await waitText(page, 'ظرفیت موضوع‌ها تکمیل شده');
     assert.equal(await page.$eval(topicButton('غذای گربه'), node => node.getAttribute('aria-pressed')), 'false');
     assert.deepEqual((await calls(page)).settingsPuts, []);
   }));
@@ -315,11 +315,11 @@ test('a seller at full capacity can open a wearable subcategory and browse its p
     assert.deepEqual(await topicStock(page), ['ساعت فروشگاه نمونه']);
     assert.match(await page.$eval('#seller-niche-heading', node => node.textContent ?? ''), /۱ از ۱/);
     assert.deepEqual((await calls(page)).settingsPuts, []);
-    await clickText(page, 'نمایش همهٔ کالاهای نیچ‌ها');
+    await clickText(page, 'دیدن همهٔ موضوع‌ها');
     assert.deepEqual(await topicStock(page), ['ساعت فروشگاه نمونه', 'مچ‌بند فروشگاه نمونه']);
     await fillInput(page, topicQuery, 'نمایشگر');
     await page.click(topicButton('نمایشگر'));
-    await waitText(page, 'ظرفیت نیچ‌های حسابت تکمیل شده');
+    await waitText(page, 'ظرفیت موضوع‌ها تکمیل شده');
     assert.deepEqual((await calls(page)).settingsPuts, []);
   }));
 
@@ -333,7 +333,7 @@ test('a topic chosen from categories and an explicit niche both keep live pricin
     await page.click('button[aria-label="تنظیم سود غذای خشک گربه"]');
     await page.waitForSelector(modal, { visible: true, timeout: 5000 });
     const text = await page.$eval(modal, dialog => dialog.textContent ?? '');
-    assert.ok(!text.includes(smartwatch) && !text.includes('اعمال روی کالاهای سادهٔ نیچ'));
+    assert.ok(!text.includes(smartwatch) && !text.includes('اعمال روی کالاهای سادهٔ موضوع'));
     await page.keyboard.press('Escape');
     await page.waitForSelector(modal, { hidden: true });
     await page.click('button[aria-label="تنظیم سود ظرف آب گربه"]');
@@ -341,7 +341,7 @@ test('a topic chosen from categories and an explicit niche both keep live pricin
     const linkedText = await page.$eval(modal, dialog => dialog.textContent ?? '');
     assert.ok(linkedText.includes(audio));
     assert.match(linkedText, /فقط برای همین کالا/);
-    assert.doesNotMatch(linkedText, /اعمال روی کالاهای سادهٔ نیچ/);
+    assert.doesNotMatch(linkedText, /اعمال روی کالاهای سادهٔ موضوع/);
     assert.equal(await page.$(modal + ' input[type="checkbox"]'), null);
   }));
 
@@ -395,7 +395,7 @@ test('DRP-31 rolls back the chip on a settings PUT failure', () =>
   withCatalog('picker', async page => {
     await page.evaluate(() => { (window as FixtureWindow).batch8Fixture.failNextSettingsPut = true; });
     await clickNiche(page, audio);
-    await waitText(page, 'ذخیره نیچ انجام نشد؛ دوباره تلاش کن');
+    await waitText(page, 'موضوع ذخیره نشد. دوباره تلاش کن');
     await waitForSettings(page, 1);
     assert.equal(await chipSelected(page, audio), false);
     const { settingsPuts, productsPuts } = await calls(page);
@@ -475,6 +475,7 @@ test('DRP-32 inactive candidate is labelled and can rejoin the showcase', () =>
     assert.equal(await page.$(pickerButton(headphone)), null);
     await clickText(page, 'نمایش همهٔ کالاها');
     assert.ok((await pickerRowText(page, headphone)).includes(inactiveBadge));
+    assert.equal(await page.$eval(pickerButton(headphone), button => button.textContent?.trim()), 'افزودن به ویترین');
     await addPickerRow(page, headphone);
     await page.waitForSelector(pickerButton(headphone), { hidden: true });
     assert.deepEqual((await calls(page)).productsPuts, []);
@@ -492,7 +493,7 @@ test('picking a sole result keeps it identifiable and lets the seller remove it 
   withCatalog('picker', async page => {
     await searchPicker(page, speaker);
     await addPickerRow(page, speaker);
-    const remove = `button[aria-label="برداشتن ${speaker} از پیش‌نویس"]`;
+    const remove = `button[aria-label="لغو انتخاب ${speaker}"]`;
     const picked = await page.waitForSelector(remove, { visible: true, timeout: 5000 });
     assert.ok(picked);
     assert.equal(await page.evaluate(text => document.body.innerText.includes(text), pickerEmpty), false);
@@ -507,7 +508,7 @@ test('full account quota prevents additions across stores and keeps current sele
     await waitForCatalog(page);
     await waitText(page, 'بررسی ظرفیت حساب');
     await clickNiche(page, audio);
-    await waitText(page, 'ظرفیت نیچ‌های حسابت تکمیل شده');
+    await waitText(page, 'ظرفیت موضوع‌ها تکمیل شده');
     assert.equal(await chipSelected(page, audio), false);
     await searchPicker(page, speaker);
     await page.waitForSelector(addButtons);
@@ -752,7 +753,7 @@ test('search insight only reports adding a product after its store save succeeds
         }] })) : originalFetch(input, init);
     }, headphone);
     await page.$eval('aside a[data-section="search-insight"]', link => (link as HTMLElement).click());
-    const add = `button[aria-label="افزودن ${headphone} به فروشگاه"]`;
+    const add = `button[aria-label="افزودن به ویترین، ${headphone}"]`;
     await page.waitForSelector(add, { visible: true });
     await page.click(add);
     await page.waitForFunction(() => document.querySelector('main [role="alert"]')?.textContent?.includes('افزودن کالا انجام نشد'), { timeout: 4000 });
@@ -767,8 +768,8 @@ test('viewing a saved title and browsing the chosen niche never changes product 
     await waitForCatalog(page);
     await page.click('#seller-extra-catalog h4');
     assert.equal(await page.$('#seller-extra-catalog [role="switch"][aria-checked="false"]'), null);
-    await clickText(page, 'مدیریت نیچ‌ها');
-    await clickText(page, 'دیدن کالاهای این نیچ');
+    await clickText(page, 'انتخاب موضوع‌ها');
+    await clickText(page, 'دیدن کالاهای این موضوع');
     await page.waitForSelector(pickerButton(watch), { visible: true });
     assert.equal((await calls(page)).settingsPuts.length, 0);
     assert.equal((await calls(page)).productsPuts.length, 0);
@@ -850,7 +851,7 @@ test('full account quota prevents flow additions across stores and keeps current
     await waitForCatalog(page);
     await waitText(page, 'بررسی ظرفیت حساب');
     await clickNiche(page, audio);
-    await waitText(page, 'ظرفیت نیچ‌های حسابت تکمیل شده');
+    await waitText(page, 'ظرفیت موضوع‌ها تکمیل شده');
     assert.equal(await chipSelected(page, audio), false);
     await openAddFlow(page);
     await searchFlow(page, speaker);

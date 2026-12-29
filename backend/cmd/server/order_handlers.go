@@ -1124,11 +1124,17 @@ func handleTrackOrder(w http.ResponseWriter, r *http.Request, legacyCode string,
 		http.Error(w, `{"error":"Order not found"}`, http.StatusNotFound)
 		return
 	}
-	var result any
-	if lookup.Mine {
-		result, err = orders.GetCustomerOrderByReceipt(ctx, customerID, storeID, code)
-	} else {
-		result, err = orders.GetPublicOrderTracking(ctx, storeID, code)
+	findReceipt := func(candidate string) (any, error) {
+		if lookup.Mine {
+			return orders.GetCustomerOrderByReceipt(ctx, customerID, storeID, candidate)
+		}
+		return orders.GetPublicOrderTracking(ctx, storeID, candidate)
+	}
+	// Exact receipts, including native carrier codes and order numbers, win.
+	// The seller panel also shares platform tracking codes without TRK-.
+	result, err := findReceipt(code)
+	if errors.Is(err, sql.ErrNoRows) && !strings.HasPrefix(strings.ToUpper(code), "TRK-") && utf8.RuneCountInString(code) <= 46 {
+		result, err = findReceipt("TRK-" + code)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, `{"error":"Order not found"}`, http.StatusNotFound)
@@ -1652,7 +1658,7 @@ func handleOrderShipping(w http.ResponseWriter, r *http.Request, ctx context.Con
 		return
 	}
 	allowed := claims.HasCapability("admin")
-	supplierScoped := false
+	supplierScoped, sellerScoped := false, false
 	if !allowed && claims.HasCapability("customer") && order.CustomerUserID != nil && *order.CustomerUserID == claims.UserID {
 		allowed = true
 	}
@@ -1668,9 +1674,8 @@ func handleOrderShipping(w http.ResponseWriter, r *http.Request, ctx context.Con
 			}
 			if ok {
 				allowed = true
-				if capability == "supplier" {
-					supplierScoped = true
-				}
+				supplierScoped = capability == "supplier"
+				sellerScoped = capability == "seller"
 				break
 			}
 		}
@@ -1694,6 +1699,10 @@ func handleOrderShipping(w http.ResponseWriter, r *http.Request, ctx context.Con
 		"boxSize":            order.BoxSize,
 		"weightGrams":        order.WeightGrams,
 		"returnWindowEndsAt": order.ReturnWindowEndsAt,
+	}
+	// A shipping label can contain the recipient's name and address.
+	if sellerScoped {
+		delete(response, "shippingLabel")
 	}
 	// Merge (f): the order-level warehouse label is not leg-scoped.
 	// Supplier-only callers must not see it (same fail-closed rule

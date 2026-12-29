@@ -251,7 +251,7 @@ export const SellerAdsWidgetTab: React.FC<{ onOpenCatalog?: () => void }> = ({ o
             })}
           </div>}
           {!loadingProducts && !incompleteProducts && !visibleProducts.length && <PanelEmpty
-            title={filtered ? 'کالایی با این فیلتر پیدا نشد.' : 'کالایی برای پیشنهاد نداری'}
+            title={filtered ? 'کالایی با این فیلتر پیدا نشد.' : 'هنوز کالایی برای پیشنهاد ویژه نداری'}
             detail={filtered ? 'برای دیدن همهٔ کالاها فیلترها را پاک کن.' : 'اول یک کالا به فروشگاهت اضافه کن.'}
             action={filtered ? <button type="button" className="merchant-link" onClick={() => { setProductSearch(''); setSelectedOnly(false); }}>پاک کردن فیلترها</button>
               : onOpenCatalog && <PanelAction onClick={onOpenCatalog}>انتخاب کالا</PanelAction>} />}

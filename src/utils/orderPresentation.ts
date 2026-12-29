@@ -35,6 +35,10 @@ export function sellerOrderPaymentLabel({ status, paymentStatus }: SellerOrderPa
   return Object.hasOwn(statuses, paymentStatus) ? statuses[paymentStatus] : 'وضعیت پرداخت در دست بررسی';
 }
 
+export function sellerTrackingCode(code?: string | null): string {
+  return (code ?? '').trim().replace(/^trk-(?=.)/i, '');
+}
+
 export function sellerOrderEarnings(
   order: SellerOrderPayment & Pick<Order, 'profitReleased' | 'dropshipperProfit'>,
 ): { label: string; amount?: number; released?: boolean } {

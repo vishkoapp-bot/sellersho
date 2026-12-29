@@ -230,15 +230,25 @@ function ModerationPanel({ role, storeId, onPending }: ModerationProps) {
         action={<button type="button" className={button} disabled={busy} onClick={() => { setNotice(''); reload(); }}>
           <RefreshCw className="size-4" aria-hidden="true" /> به‌روزرسانی
         </button>} />}
-      <div role="group" aria-label="فیلتر نظرات" className={admin ? 'flex flex-wrap gap-2' : 'merchant-tabs'}>
-        {(admin ? adminFilters : sellerFilters).map(status => (
+      {!admin ? <div className="merchant-line flex-wrap">
+        <label className="merchant-line flex-wrap">
+          وضعیت نظر
+          <select value={filter} disabled={busy} onChange={event => changePage(0, event.target.value as ReviewFilter)}>
+            {sellerFilters.map(status => <option key={status} value={status}>{filterLabels[status]}</option>)}
+          </select>
+        </label>
+        {queue && <span className="merchant-meta tabular-nums">
+          {queue.reviews.length.toLocaleString('fa-IR')} نظر در این صفحه
+        </span>}
+      </div> : <div role="group" aria-label="فیلتر نظرات" className="flex flex-wrap gap-2">
+        {adminFilters.map(status => (
           <button key={status} type="button" disabled={busy} aria-pressed={status === filter} onClick={() => changePage(0, status)}
             className={'min-h-11 rounded-full border px-3.5 text-xs font-bold focus-visible:outline-2 focus-visible:outline-brand ' +
               (filter === status ? 'border-brand-deep bg-brand-deep text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50')}>
-            {filterLabels[status]}{!admin && filter === status && queue && <span className="ms-1 tabular-nums">{(offset + queue.reviews.length).toLocaleString("fa-IR")}{queue.hasMore && "+"}</span>}
+            {filterLabels[status]}
           </button>
         ))}
-      </div>
+      </div>}
       {notice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm leading-7 text-emerald-900">{notice}</p>}
       {actionError && !selection && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm leading-7 text-rose-800">{actionError}</p>}
       {loadError ? (

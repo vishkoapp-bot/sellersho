@@ -521,7 +521,7 @@ export const SellerCatalogTab: React.FC<{
       next = topics.resolve([...currentSelection, nicheId]);
       if (!next.includes(nicheId)) return;
       if (profile?.expired) return error(showPaidSellerPlans ? 'برای انتخاب موضوع جدید، اشتراک را تمدید کن.' : 'اعتبار دسترسی حساب تمام شده است. وضعیت را در بخش ظرفیت حساب ببین.');
-      if (profile?.nicheLimit && next.length > profile.nicheLimit) return error(showPaidSellerPlans ? 'ظرفیت نیچ‌های حسابت تکمیل شده. انتخاب قبلی را بردار یا اشتراک را ارتقا بده.' : 'ظرفیت نیچ‌های حسابت تکمیل شده. برای افزودن نیچ جدید، یکی از انتخاب‌های قبلی را بردار.');
+      if (profile?.nicheLimit && next.length > profile.nicheLimit) return error(showPaidSellerPlans ? 'ظرفیت موضوع‌ها تکمیل شده. انتخاب قبلی را بردار یا اشتراک را ارتقا بده.' : 'ظرفیت موضوع‌ها تکمیل شده. برای افزودن موضوع جدید، یکی از انتخاب‌های قبلی را بردار.');
     }
     if (!currentStore) return;
     const serverAcked = savedNicheIds;
@@ -547,7 +547,7 @@ export const SellerCatalogTab: React.FC<{
         error(cause.message);
         return;
       }
-      error('ذخیره نیچ انجام نشد؛ دوباره تلاش کن');
+      error('موضوع ذخیره نشد. دوباره تلاش کن');
     } finally {
       nicheSavingRef.current = false;
       setNicheSaving(false);
@@ -980,7 +980,7 @@ export const SellerCatalogTab: React.FC<{
     <div className="merchant-stack seller-catalog">
       {!pricingOnly && <>
       {storeSlug && onAddFlow && <PanelTitle title="ویترین فروشگاه"
-        help="کالا فقط به همین فروشگاه اضافه می‌شود. آمادهٔ فروش یعنی کالای دارای قیمت معتبر و دست‌کم یک مدل موجود. قابل خرید یعنی مشتری آن را می‌بیند و می‌تواند بخرد. نیچ همان موضوع تخصصی فروشگاه است. انتخاب موضوع‌ها برای همهٔ فروشگاه‌های حسابت مشترک است."
+        help="کالا فقط به همین فروشگاه اضافه می‌شود. آمادهٔ فروش یعنی کالای دارای قیمت معتبر و دست‌کم یک مدل موجود. قابل خرید یعنی مشتری آن را می‌بیند و می‌تواند بخرد. انتخاب موضوع‌ها برای همهٔ فروشگاه‌های حسابت مشترک است."
         action={<PanelAction onClick={onAddFlow} secondary={hasChanges || !!pickerOpened}
           disabled={saving} reason={hasChanges ? 'ابتدا تغییرات ویترین را ذخیره یا لغو کن.' : undefined}>
           <Plus aria-hidden="true" size={20} />افزودن محصول
@@ -1010,7 +1010,7 @@ export const SellerCatalogTab: React.FC<{
           {[
             { label: 'کالاهای ویترین من', text: 'ویترین من', active: !pickerOpened, choose: showSaved },
             { label: 'همهٔ کالاها', text: 'همهٔ کالاها', active: pickerOpened && !pickerTopic, choose: () => browse('') },
-            { label: 'کالاهای نیچ من', text: 'موضوع‌های من', active: !!pickerTopic, choose: () => browse('*') },
+            { label: 'موضوع‌های من', text: 'موضوع‌های من', active: !!pickerTopic, choose: () => browse('*') },
           ].map(({ label, text, active, choose }) => (
             <button type="button" key={label} aria-label={label} aria-pressed={active} onClick={choose}
               className="merchant-tab">
@@ -1023,35 +1023,35 @@ export const SellerCatalogTab: React.FC<{
         <section aria-labelledby="seller-add-platform-product" hidden={!pickerOpened} className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 id="seller-add-platform-product" className="text-sm font-bold text-slate-900">
-              {pickerTopic ? 'افزودن از موضوع‌های من' : 'فهرست کاتالوگ'}
+              {pickerTopic ? 'کالاهای مرتبط' : 'کاتالوگ کالاها'}
             </h3>
             {pickerTopic && <button type="button" className="min-h-11 text-sm font-bold text-brand-deep underline"
-              onClick={() => goTo(topicSettings.current)}>مدیریت نیچ‌ها</button>}
+              onClick={() => goTo(topicSettings.current)}>انتخاب موضوع‌ها</button>}
           </div>
           {noTopic ? (
             <p role="status" className="text-sm leading-7 text-slate-700">
-              {topicLoading ? 'در حال دریافت نیچ‌ها…' : topicError
-                ? <>نیچ‌ها دریافت نشدند. <button type="button" className={secondaryAction} onClick={retryTopics}>تلاش مجدد</button></>
-                : 'از بخش «مدیریت نیچ‌ها» موضوع فروشگاهت را انتخاب کن.'}
+              {topicLoading ? 'در حال دریافت موضوع‌ها…' : topicError
+                ? <>موضوع‌ها دریافت نشدند. <button type="button" className={secondaryAction} onClick={retryTopics}>تلاش مجدد</button></>
+                : 'برای دیدن کالاهای مرتبط، یک موضوع انتخاب کن.'}
             </p>
           ) : <>
           {pickerTopic && (specificTopic && !selectedTopics.includes(specificTopic.id)
             ? <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span role="status">دستهٔ {specificTopic.title}</span>
-                <button type="button" className={secondaryAction} onClick={() => browse('*')}>نمایش همهٔ کالاهای نیچ‌ها</button>
+                <button type="button" className={secondaryAction} onClick={() => browse('*')}>دیدن همهٔ موضوع‌ها</button>
               </div>
             : selectedTopics.length === 1
               ? <p className="text-sm leading-6 text-slate-600">{topics.byId.get(selectedTopics[0])?.title}</p>
-              : <select aria-label="فیلتر بر اساس نیچ" value={specificTopic?.id ?? '*'}
+              : <select aria-label="فیلتر بر اساس موضوع" value={specificTopic?.id ?? '*'}
                   className="min-h-11 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm"
                   onChange={event => browse(event.currentTarget.value)}>
-                  <option value="*">همهٔ نیچ‌های من</option>
+                  <option value="*">همهٔ موضوع‌های من</option>
                   {selectedTopics.map(id => <option key={id} value={id}>{topics.byId.get(id)?.title}</option>)}
                 </select>
           )}
           <label className={searchBox}>
             <Search aria-hidden="true" className="size-4 shrink-0 text-slate-600" strokeWidth={1.5} />
-            <input type="search" aria-label={pickerTopic ? 'جستجو در کالاهای نیچ من' : pickerInStockOnly ? 'جستجوی کالاهای موجود پلتفرم' : 'جستجوی همه کالاهای پلتفرم'}
+            <input type="search" aria-label={pickerTopic ? 'جست‌وجو در موضوع‌های من' : pickerInStockOnly ? 'جستجوی کالاهای موجود پلتفرم' : 'جستجوی همه کالاهای پلتفرم'}
               placeholder={pickerTopic ? 'جست‌وجو در موضوع‌ها' : pickerInStockOnly ? 'جست‌وجو در موجودها' : 'جست‌وجو در همهٔ کالاها'}
               value={pickerQuery} onChange={event => { setPickerQuery(event.target.value); setShown(10); }} className={searchInput} />
           </label>
@@ -1094,9 +1094,9 @@ export const SellerCatalogTab: React.FC<{
                         )}
                       </div>}
                       {(!product.isActive || product.inStock === false) && (
-                        <p className="mt-1 text-xs leading-5 text-amber-800">{product.isActive ? 'ناموجود' : inactiveBadge}</p>
+                        <p className="mt-1 text-xs leading-5 text-amber-800">{product.isActive ? 'ناموجود · فعلاً قابل خرید نیست' : inactiveBadge}</p>
                       )}
-                      {product.inStock === true && <p className="mt-1 text-xs font-bold text-brand-deep">موجود</p>}
+                      {product.isActive && product.inStock === true && <p className="mt-1 text-xs font-bold text-brand-deep">موجود</p>}
                         {product.pricing && <dl className="mt-1 flex flex-wrap gap-x-3 text-xs leading-6 text-slate-600">
                           <div><dt className="inline">قیمت پایه </dt><dd className="inline font-bold">{formatPrice(product.pricing.referenceCost)} تومان</dd></div>
                           <div><dt className="inline">فروش پیشنهادی </dt><dd className="inline font-bold">{formatPrice(product.pricing.suggestedPrice)} تومان</dd></div>
@@ -1106,7 +1106,7 @@ export const SellerCatalogTab: React.FC<{
                     </div>
                     <button
                       type="button"
-                      aria-label={picked ? `برداشتن ${product.title} از پیش‌نویس` : `افزودن ${product.title} به فروشگاه`}
+                      aria-label={picked ? `لغو انتخاب ${product.title}` : `افزودن به ویترین، ${product.title}`}
                       onClick={event => {
                         lastPickerButton.current = event.currentTarget;
                         togglePickerProduct(product, picked);
@@ -1115,7 +1115,7 @@ export const SellerCatalogTab: React.FC<{
                       disabled={productsBusy || (productsAtLimit && !picked)}
                       className={secondaryAction + (picked ? ' text-amber-900' : ' text-brand-deep')}
                     >
-                      {picked ? 'برداشتن' : !product.isActive || product.inStock === false ? 'افزودن برای مدیریت' : 'افزودن به فروشگاه من'}
+                      {picked ? 'لغو انتخاب' : 'افزودن به ویترین'}
                     </button>
                   </div>
                 );
@@ -1139,7 +1139,7 @@ export const SellerCatalogTab: React.FC<{
                   <p role="status">{pickerHasMore ? 'کالاهای این صفحه در ویترین تو هستند. صفحهٔ بعد را ببین.'
                     : !scopedLoading && savedMatches > 0 && pickerQuery ? 'نتیجهٔ جستجو در ویترین توست.'
                     : pickerInStockOnly ? pickerQuery ? 'برای این جست‌وجو کالای موجودی پیدا نشد.' : 'فعلاً کالای موجود دیگری برای افزودن نیست.'
-                    : pickerTopic ? pickerQuery ? 'کالای جدیدی در این نیچ با این نام پیدا نشد.' : 'در این نیچ کالای دیگری برای افزودن نیست.'
+                    : pickerTopic ? pickerQuery ? 'کالای جدیدی در این موضوع با این نام پیدا نشد.' : 'در این موضوع کالای دیگری برای افزودن نیست.'
                     : pickerQuery ? 'کالای جدیدی با این نام پیدا نشد.' : 'فعلاً کالای دیگری برای افزودن در دسترس نیست.'}</p>
                   {pickerInStockOnly && !pickerHasMore && <button type="button" className={secondaryAction}
                     onClick={() => setPickerInStockOnly(false)}>{pickerTopic ? 'نمایش ناموجودها' : 'نمایش همهٔ کالاها'}</button>}
@@ -1196,7 +1196,7 @@ export const SellerCatalogTab: React.FC<{
               <span className="ms-2 text-sm font-bold text-slate-600">{toPersianDigits(savedMatches)} کالا</span>
             </h3>
             {!pricingOnly && !pickerOpened && <button type="button" className="min-h-11 text-sm font-bold text-brand-deep underline"
-              onClick={() => goTo(topicSettings.current)}>مدیریت نیچ‌ها</button>}
+              onClick={() => goTo(topicSettings.current)}>انتخاب موضوع‌ها</button>}
           </div>
           {!pickerOpened && displayProducts.length > 0 && (
             <label className={searchBox}>
@@ -1220,8 +1220,8 @@ export const SellerCatalogTab: React.FC<{
             <span>کالا و تنوع‌ها</span><span>خرید</span><span>فروش</span><span>سود تو</span>
             <span>{pricingOnly ? 'تنظیم سود' : 'مدیریت ویترین'}</span>
           </div>}
-          <section aria-label="کالاهای نیچ‌های من در ویترین" id="seller-niche-products" className="space-y-3 empty:hidden">
-            {inside.length > 0 && outside.length > 0 && <p className="text-xs font-bold text-slate-600">از نیچ‌های من</p>}
+          <section aria-label="کالاهای مرتبط در ویترین" id="seller-niche-products" className="space-y-3 empty:hidden">
+            {inside.length > 0 && outside.length > 0 && <p className="text-xs font-bold text-slate-600">کالاهای مرتبط</p>}
             {inside.slice(0, shown).map(renderRow)}
           </section>
           {shown > inside.length && outside.length > 0 && (

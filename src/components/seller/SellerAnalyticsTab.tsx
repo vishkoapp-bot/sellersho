@@ -223,7 +223,7 @@ export const SellerAnalyticsTab: React.FC<{ onCatalog?: () => void }> = ({ onCat
       <div className="merchant-stack seller-report">
         {heading}
         <PanelEmpty icon={<BarChart3 size={24} />} title="هنوز فروشی ثبت نشده است."
-          detail="بعد از اولین سفارش پرداخت‌شده، روند فروش و کالاهای پرفروش را اینجا می‌بینی."
+          detail="با اولین پرداخت، گزارش فروش اینجا نمایش داده می‌شود."
           action={<PanelAction onClick={onCatalog ?? (() => setAttempt(value => value + 1))}>{onCatalog ? 'بررسی کالاها' : 'بررسی دوباره'}</PanelAction>} />
       </div>
     );

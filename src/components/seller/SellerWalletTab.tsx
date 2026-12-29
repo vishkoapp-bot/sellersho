@@ -251,7 +251,7 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
       <div className="seller-wallet-main">
         <section className="merchant-sheet seller-funds">
           <div className="merchant-line">
-            <h3>{balanceLoaded && availableBalance < 0 ? 'موجودی کیف پولت منفی است' : 'پولی که همین حالا می‌توانی برداشت کنی'}</h3>
+            <h3>{balanceLoaded && availableBalance < 0 ? 'موجودی کیف پولت منفی است' : 'موجودی قابل برداشت'}</h3>
             {balanceLoaded && availableBalance < 0 && (
               <HelpExplainer title="موجودی منفی یعنی چه؟" text="هزینهٔ مرجوعی یا کارمزد از سود آزادشده‌ات بیشتر شده است. سود فروش‌های بعدی ابتدا این بدهی را کم می‌کند." />
             )}

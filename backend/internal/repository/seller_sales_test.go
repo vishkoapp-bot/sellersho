@@ -14,18 +14,20 @@ func TestSellerOrdersSearchUsesStoreAndWorkBeforePaging(t *testing.T) {
 	wanted, _ := opsOrder(t, db, a, true)
 	other, _ := opsOrder(t, db, b, true)
 	unpaid, _ := opsOrder(t, db, a, false)
-	opsExec(t, db, `UPDATE orders SET customer_city='کرج', tracking_number='1002', status='delivered_unconfirmed' WHERE id IN ($1,$2,$3)`, wanted, other, unpaid)
+	opsExec(t, db, `UPDATE orders SET customer_city='کرج', tracking_code='TRK-' || id || '-B704', tracking_number='1002', status='delivered_unconfirmed' WHERE id IN ($1,$2,$3)`, wanted, other, unpaid)
 
 	repo := NewOrderRepository(db)
-	for _, search := range []string{"۱۰۰۲", "كرج"} {
+	for _, search := range []string{"۱۰۰۲", "B704", "trk-"} {
 		page, err := repo.GetSellerOrdersPage(ctx, a.store, ListPageOptions{Limit: 1}, "follow-up", search)
 		if err != nil || len(page.Items) != 1 || page.Items[0].ID != wanted || page.HasMore {
 			t.Fatalf("search %q returned %+v, %v", search, page, err)
 		}
 	}
-	page, err := repo.GetSellerOrdersPage(ctx, a.store, ListPageOptions{Limit: 1}, "", "%")
-	if err != nil || len(page.Items) > 0 {
-		t.Fatalf("literal percent returned %+v, %v", page, err)
+	for _, search := range []string{"%", "کرج", "كرج"} {
+		page, err := repo.GetSellerOrdersPage(ctx, a.store, ListPageOptions{Limit: 1}, "", search)
+		if err != nil || len(page.Items) > 0 {
+			t.Fatalf("unexpected match for %q: %v", search, err)
+		}
 	}
 }
 

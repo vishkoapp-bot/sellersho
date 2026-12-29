@@ -7,7 +7,6 @@ import (
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/domain"
-	"github.com/drup/platform/internal/privacy"
 	"github.com/drup/platform/internal/repository"
 )
 
@@ -222,23 +221,9 @@ func handleStoresBlock(jwtService *auth.JWTService, storeRepo *repository.StoreR
 				writeInternalError(w, err)
 				return
 			}
-			orders := page.Items
-			for i := range orders {
-				masked := privacy.MaskCustomerForRole(privacy.CustomerInfo{
-					FullName:   orders[i].CustomerFullName,
-					Phone:      orders[i].CustomerPhone,
-					Province:   orders[i].CustomerProvince,
-					City:       orders[i].CustomerCity,
-					Address:    orders[i].CustomerAddress,
-					PostalCode: orders[i].CustomerPostalCode,
-				}, "seller")
-				orders[i].CustomerFullName = masked.FullName
-				orders[i].CustomerPhone = masked.Phone
-				orders[i].CustomerAddress = masked.Address
-				orders[i].CustomerPostalCode = masked.PostalCode
-			}
-			if orders == nil {
-				orders = []domain.Order{}
+			orders := make([]map[string]any, 0, len(page.Items))
+			for _, order := range page.Items {
+				orders = append(orders, sellerOrderSummary(order))
 			}
 			json.NewEncoder(w).Encode(map[string]interface{}{"orders": orders, "nextCursor": page.NextCursor, "hasMore": page.HasMore, "limit": page.Limit})
 			return
@@ -303,4 +288,27 @@ func handleStoreAddressAvailability(w http.ResponseWriter, r *http.Request, stor
 		return
 	}
 	t01WriteJSON(w, http.StatusOK, map[string]bool{"available": id == ""})
+}
+
+// Keep an explicit allowlist. The full order and its lines include buyer data,
+// shipping labels, payment references and internal pricing.
+func sellerOrderSummary(o domain.Order) map[string]any {
+	items := make([]map[string]any, 0, len(o.Items))
+	for _, item := range o.Items {
+		items = append(items, map[string]any{
+			"id": item.ID, "productId": item.ProductID, "productTitle": item.ProductTitle,
+			"variantId": item.VariantID, "variantName": item.VariantName, "quantity": item.Quantity,
+			"finalUnitPrice": item.FinalUnitPrice, "discountAmount": item.DiscountAmount,
+		})
+	}
+	return map[string]any{
+		"id": o.ID, "orderNumber": o.OrderNumber, "status": o.Status, "items": items,
+		"storeId": o.StoreID, "storeName": o.StoreName, "createdAt": o.CreatedAt,
+		"paymentStatus": o.PaymentStatus, "payableAmount": o.PayableAmount,
+		"totalAmount": o.TotalAmount, "discountAmount": o.DiscountAmount, "shippingCost": o.ShippingCost,
+		"dropshipperProfit": o.DropshipperProfit, "profitReleased": o.ProfitReleased,
+		"profitReleasedAt": o.ProfitReleasedAt, "returnWindowEndsAt": o.ReturnWindowEndsAt,
+		"trackingCode": o.TrackingCode, "trackingNumber": o.TrackingNumber,
+		"carrier": o.Carrier, "fulfillmentMethod": o.FulfillmentMethod, "shippedAt": o.ShippedAt,
+	}
 }

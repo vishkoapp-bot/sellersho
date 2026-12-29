@@ -92,7 +92,7 @@ export function SellerSearchInsightTab({ onShare }: { onShare?: () => void }) {
   const retry = () => setAttempt(value => value + 1);
   return (
     <div className="merchant-stack">
-      <PanelTitle title="تقاضای مشتری‌ها"
+      <PanelTitle title="مشتری‌ها چه می‌خواهند؟"
         help="عبارت‌هایی که مشتری‌ها در همین فروشگاه جست‌وجو کرده‌اند اینجا ثبت می‌شوند. کالاهای پیشنهادی از کاتالوگ مشترک هستند و با زدن افزودن، مستقیم در ویترین همین فروشگاه ثبت می‌شوند." />
       {error ? <PanelIssue retry={retry}>{error}</PanelIssue> : !data && <PanelLoading label="دریافت گزارش جست‌وجو" rows={3} />}
       {data && (hasData ? <>
@@ -115,9 +115,9 @@ export function SellerSearchInsightTab({ onShare }: { onShare?: () => void }) {
                             : <Search aria-hidden="true" className="size-5 shrink-0 text-slate-500" />}
                           <span className="min-w-0 flex-1 break-words text-sm font-bold text-slate-800">{match.title}</span>
                           {inStore ? <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800"><Check aria-hidden="true" className="size-4" /> در فروشگاه</span>
-                            : <PanelAction secondary aria-label={`افزودن ${match.title} به فروشگاه`}
+                            : <PanelAction secondary aria-label={`افزودن به ویترین، ${match.title}`}
                               pending={adding === match.productId} disabled={!!adding} onClick={() => void addToShowcase(match.productId)}>
-                              <Plus aria-hidden="true" size={16} /> افزودن به فروشگاه
+                              <Plus aria-hidden="true" size={16} /> افزودن به ویترین
                             </PanelAction>}
                           {addFailed === match.productId && <p role="alert" className="basis-full text-xs leading-5 text-rose-800">افزودن کالا انجام نشد. دوباره تلاش کن.</p>}
                         </li>;
@@ -130,7 +130,7 @@ export function SellerSearchInsightTab({ onShare }: { onShare?: () => void }) {
           ) : <p className="text-sm text-slate-600">جست‌وجوی بی‌نتیجه‌ای برای فروشگاه ثبت نشده است.</p>}
         </section>
         <SearchDetails title="عبارت‌های پرتکرار" terms={topSearches} empty="هنوز عبارت پرتکراری ثبت نشده است." />
-        <SearchDetails title="عبارت‌های بدون کالای مرتبط در کاتالوگ فعلی" terms={unmetCatalog} empty="موردی ثبت نشده است." />
+        <SearchDetails title="جست‌وجوهای بدون کالا در کاتالوگ" terms={unmetCatalog} empty="موردی ثبت نشده است." />
       </> : <PanelEmpty title="هنوز داده‌ای برای نمایش نیست." detail="با اولین جست‌وجوهای مشتریان، گزارش این صفحه به‌روز می‌شود."
         icon={<Search size={24} aria-hidden="true" />} action={<PanelAction arrow onClick={onShare ?? retry}>
           {onShare ? 'معرفی فروشگاه به مشتری‌ها' : 'تلاش دوباره'}</PanelAction>} />)}

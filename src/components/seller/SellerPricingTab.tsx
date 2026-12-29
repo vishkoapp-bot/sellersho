@@ -31,7 +31,7 @@ export const SellerPricingTab: React.FC<{ onOpenCatalog?: () => void }> = ({ onO
   return (
     <div className="merchant-stack">
       <PanelTitle title="سود کالاها" status={`سود خودکار ${toPersianDigits(automaticSellerMargin(maxProfit))}٪ است.`}
-        help="دکمهٔ تنظیم سود هر کالا، قیمت پایه و سود فعلی را نشان می‌دهد. ماشین‌حساب برای بررسی قیمت پیش از تصمیم‌گیری است و تغییری در فروشگاه ثبت نمی‌کند."
+        help="برای دیدن قیمت پایه و تغییر سود، «تنظیم سود» را کنار کالا بزن. ماشین‌حساب فقط برای پیش‌نمایش است."
         action={<a className="merchant-link" href={sellerSectionHref('catalog')} onClick={event => {
           if (!onOpenCatalog || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();

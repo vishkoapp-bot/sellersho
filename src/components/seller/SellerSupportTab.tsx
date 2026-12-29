@@ -45,7 +45,7 @@ export function SellerSupportTab({ role = 'seller', storeId }: { role?: SupportR
     <div dir="rtl" className="merchant-stack">
       <PanelTitle title="گفت‌وگو با پشتیبانی"
         help="پاسخ‌ها را در همین بخش می‌بینی. برای پیگیری سفارش، شمارهٔ سفارش را در پیام بنویس یا از جزئیات همان سفارش پیام بفرست."
-        status={!loading && !error && !tickets.length ? 'هنوز پیامی برای پشتیبانی نفرستاده‌ای. برای شروع، موضوع و شرح درخواست را بنویس.' : undefined} />
+        status={!loading && !error && !tickets.length ? 'برای اولین پیام، موضوع و درخواستت را بنویس.' : undefined} />
       <details className="merchant-compose">
         <summary className="merchant-line"><Headphones aria-hidden="true" size={20} />
           پیام تازه به پشتیبانی

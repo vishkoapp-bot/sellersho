@@ -233,14 +233,14 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
     setFormSuccess(null);
 
     if (!name.trim()) {
-      setFormError('لطفاً عنوان جشنواره یا نام کمپین را وارد کنید.');
+      setFormError('نام کمپین را وارد کن.');
       return;
     }
 
     const startsAt = new Date(range.startsAt);
     const endsAt = new Date(range.endsAt);
     if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime()) || endsAt <= startsAt) {
-      setFormError('بازهٔ زمانی جشنواره معتبر نیست؛ زمان پایان باید بعد از شروع باشد.');
+      setFormError('زمان پایان باید بعد از شروع باشد.');
       return;
     }
 
@@ -366,7 +366,7 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              id="seller-campaign-name" aria-label="نام جشنواره" placeholder="نامی که مشتری می‌بیند"
+              id="seller-campaign-name" aria-label="نام کمپین" placeholder="نامی که مشتری می‌بیند"
               className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-xs text-slate-800 focus:bg-white focus:border-brand-deep focus-visible:outline-2 focus-visible:outline-brand"
             />
           </div>
@@ -604,7 +604,7 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
             : campaignTargetMode === 'custom_products' ? 'یک کالای قابل خرید را با درصد تخفیف معتبر انتخاب کن.'
             : campaignTargetMode === 'niche' && !selectedNicheId ? 'موضوع تخفیف را انتخاب کن.'
             : 'محدودهٔ انتخابی باید کالای قابل خرید و درصد تخفیف معتبر داشته باشد.'}>
-            {formError && appliedTargets.length ? 'ثبت موارد باقی‌مانده' : 'ایجاد و فعال‌سازی جشنواره'}
+            {formError && appliedTargets.length ? 'ثبت موارد باقی‌مانده' : 'فعال‌سازی کمپین'}
           </PanelAction>
         </form>
       </details>}
@@ -613,7 +613,7 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
           <h3>کمپین‌های ثبت‌شده</h3>
           <span className="merchant-meta">{toPersianDigits(campaigns.length)} مورد</span>
         </div>
-        {!campaigns.length && <p role="status" className="merchant-meta">هنوز جشنواره یا تخفیفی برای این فروشگاه تعریف نشده است. بعد از ساخت، زمان اجرا را اینجا می‌بینی.</p>}
+        {!campaigns.length && <p role="status" className="merchant-meta">هنوز کمپینی نداری. زمان اجرا پس از ساخت نمایش داده می‌شود.</p>}
         {campaigns.map(c => {
           const status = campaignStatus(c);
           const changing = updating?.id === c.id;

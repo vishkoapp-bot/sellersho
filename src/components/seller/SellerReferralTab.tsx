@@ -140,7 +140,7 @@ export const SellerReferralTab: React.FC = () => {
     <div className="merchant-stack">
       <PanelTitle title="معرفی همکار"
         help="لینک دعوت را برای همکارت بفرست. اگر برای فروشگاه او پاداشی ثبت شود، مبلغ و وضعیت آن را در همین بخش می‌بینی."
-        status={referralsState === 'ready' ? displayStores.length > 0 ? `${toPersianDigits(displayStores.length)} فروشگاه با دعوت تو ساخته شده است.` : 'هنوز کسی با دعوت تو فروشگاه نساخته است' : undefined} />
+        status={referralsState === 'ready' ? displayStores.length > 0 ? `${toPersianDigits(displayStores.length)} فروشگاه با دعوت تو ساخته شده است.` : 'هنوز فروشگاهی با دعوت تو ساخته نشده است' : undefined} />
       {referralsState === 'loading' ? <PanelLoading label="در حال دریافت وضعیت دعوت‌ها و پاداش‌ها…" rows={2} />
         : referralsState === 'failed' ? <PanelIssue retry={retry}>دریافت وضعیت دعوت‌ها و پاداش‌ها انجام نشد. وضعیت پاداش فعلاً نامشخص است.</PanelIssue>
         : <dl className="merchant-strip">

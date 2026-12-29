@@ -52,7 +52,7 @@ export function SellerActivity({ navigate }: { navigate: (tab: string) => void }
               <strong>{row.payableAmount == null ? 'نامشخص' : formatPrice(row.payableAmount) + ' تومان'}</strong>
             </li>)}</ul>
             : orders === null ? <PanelIssue retry={retry}>سفارش‌ها دریافت نشدند.</PanelIssue>
-              : orders ? <p className="merchant-meta">هنوز سفارشی ثبت نشده است. در بخش سفارش‌ها می‌توانی وضعیت ارسال را پیگیری کنی.</p>
+              : orders ? <p className="merchant-meta">هنوز سفارشی ثبت نشده است.</p>
                 : <PanelLoading label="دریافت سفارش‌ها" rows={3} />}
         </section>
       </div>

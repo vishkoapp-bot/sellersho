@@ -98,7 +98,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
       next = topics.resolve([...currentSelection, nicheId]);
       if (!next.includes(nicheId)) return;
       if (profile?.nicheLimit && next.length > profile.nicheLimit) {
-        error('ظرفیت موضوع‌های حسابت تکمیل شده. برای افزودن موضوع جدید، یکی از انتخاب‌های قبلی را بردار.');
+        error('ظرفیت موضوع‌ها تکمیل شده. برای افزودن موضوع جدید، یکی از انتخاب‌های قبلی را بردار.');
         return;
       }
     }

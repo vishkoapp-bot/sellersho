@@ -1,3 +1,4 @@
+import { sellerTrackingCode } from '../../utils/orderPresentation';
 import React, { useState, useCallback } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { getSellerReturnPage } from '../../services/panelWorkApi';
@@ -113,7 +114,7 @@ export const SellerReturnsTab: React.FC<{ onWallet?: () => void; onOrder?: (orde
   return (
     <div className="merchant-stack seller-returns">
       <PanelTitle title="مرجوعی‌های مشتریان"
-        status={!loading && !error && returns.length > 0 ? `${fa(returns.length)} مرجوعی در نتایج دریافت‌شده` : undefined}
+        status={!loading && !error && returns.length > 0 ? `${fa(returns.length)} مرجوعی در این فهرست` : undefined}
         help="کالا به انبار مرکزی برمی‌گردد. پلتفرم بررسی کالا و بازپرداخت را انجام می‌دهد. در هر ردیف می‌توانی وضعیت بررسی، هزینهٔ برگشت و اثر مرجوعی بر سودت را ببینی."
         action={<button type="button" onClick={refresh} disabled={pending} aria-busy={pending}
           aria-label="تازه‌سازی مرجوعی‌ها" className="merchant-icon"><RefreshCw aria-hidden="true" size={20} /></button>} />
@@ -129,7 +130,7 @@ export const SellerReturnsTab: React.FC<{ onWallet?: () => void; onOrder?: (orde
         <button type="submit" className="merchant-link">جستجو</button>
       </form>
       <div className="merchant-links">
-        <label className="merchant-line flex-wrap merchant-meta">وضعیت در نتایج دریافت‌شده
+        <label className="merchant-line flex-wrap merchant-meta">وضعیت در این فهرست
           <select className="border bg-white" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
             <option value="">همه</option>
             {Object.entries(STATUS_MAP).map(([value, info]) => <option key={value} value={value}>{info.label}</option>)}
@@ -140,7 +141,7 @@ export const SellerReturnsTab: React.FC<{ onWallet?: () => void; onOrder?: (orde
       {loading && <PanelLoading label="دریافت مرجوعی‌ها" rows={4} />}
       {error && <PanelIssue retry={retry}>{error}</PanelIssue>}
       {!loading && !error && returns.length === 0 && (
-        <PanelEmpty title={statusFilter ? 'در نتایج دریافت‌شده موردی با این وضعیت نیست.' : search ?
+        <PanelEmpty title={statusFilter ? 'در این فهرست مرجوعی با این وضعیت نیست.' : search ?
           'با این جستجو مرجوعی‌ای پیدا نشد.' : 'هنوز مرجوعی‌ای برای فروشگاهت ثبت نشده است.'}
           detail={filtered ? 'فیلتر را بردار یا شمارهٔ دیگری را امتحان کن.' : 'وقتی مشتری کالایی را مرجوع کند، وضعیت و اثرش روی سود اینجا نمایش داده می‌شود.'}
           action={<PanelAction secondary onClick={filtered ? clear : refresh}>
@@ -166,7 +167,7 @@ export const SellerReturnsTab: React.FC<{ onWallet?: () => void; onOrder?: (orde
               </span>
             </div>
 
-            {r.trackingNumber && <p className="text-xs text-slate-600">شماره مرسولهٔ برگشتی <bdi dir="ltr" className="break-all tabular-nums font-bold text-brand-deep">{r.trackingNumber}</bdi></p>}
+            {r.trackingNumber && <p className="text-xs text-slate-600">شماره مرسولهٔ برگشتی <bdi dir="ltr" className="break-all tabular-nums font-bold text-brand-deep">{sellerTrackingCode(r.trackingNumber)}</bdi></p>}
             {onOrder && r.orderNumber && <button className={actionClass} type="button" onClick={() => onOrder(String(r.orderNumber))}>دیدن سفارش مرتبط</button>}
             {onWallet && <button className={actionClass} type="button" onClick={onWallet}>بررسی گردش حساب</button>}
             {r.profitLocked ? (

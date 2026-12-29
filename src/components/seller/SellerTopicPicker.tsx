@@ -59,16 +59,15 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
       </h3>
       <button type="button" onClick={() => setHelp(!help)} aria-expanded={help} aria-controls="seller-niche-help"
         className={'flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg text-sm font-bold text-brand-deep hover:underline ' + focus}>
-        <CircleHelp size={16} aria-hidden="true" /><span className="sr-only">«نیچ» یعنی چه؟</span>
+        <CircleHelp size={16} aria-hidden="true" /><span className="sr-only">موضوع فروشگاه چه کاربردی دارد؟</span>
       </button>
     </div>
-    <p className="text-sm leading-6 text-slate-600">تغییر موضوع بلافاصله برای تمام فروشگاه‌هایت ذخیره می‌شود.</p>
+    <p className="text-sm leading-6 text-slate-600">موضوع‌ها برای همهٔ فروشگاه‌هایت ذخیره می‌شوند.</p>
     {!!limit && selected.length > limit && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm leading-7 text-amber-950">
       تعداد موضوع‌های ذخیره‌شدهٔ قبلی از ظرفیت فعلی حساب بیشتر است. برای افزودن موضوع تازه، انتخاب‌هایت را در همین بخش مدیریت کن.
     </p>}
     <p id="seller-niche-help" hidden={!help} className="rounded-lg bg-brand-bg p-3 text-sm leading-6 text-slate-700">
-      نیچ یعنی موضوع فروشگاه. تغییر آن فهرست کالاهای ویترین را عوض نمی‌کند. مثلاً با انتخاب «لوازم گربه»، غذای گربه و ظرف آب هم در نتایج می‌آیند. هر دسته با زیردسته‌هایش یک جایگاه می‌گیرد.
-      برای افزودن کالا، فهرست نیچ را باز کن و کالاهای دلخواهت را انتخاب و ذخیره کن.
+      انتخاب موضوع فقط پیشنهادهای کالا را تغییر می‌دهد. برای تغییر ویترین، کالاها را انتخاب و ذخیره کن.
     </p>
 
     {failed ? <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
@@ -78,12 +77,12 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
       <div className="flex flex-col gap-2 md:flex-row">
         <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 focus-within:ring-2 focus-within:ring-brand">
           <Search size={20} aria-hidden="true" className="shrink-0 text-slate-500"/>
-          <input ref={input} type="search" aria-label="جست‌وجوی نیچ و دسته‌بندی" value={query} onChange={event => filter(event.target.value)}
-            placeholder="جست‌وجوی نیچ و دسته‌بندی" className="min-h-11 min-w-0 flex-1 border-0 bg-transparent text-base"/>
+          <input ref={input} type="search" aria-label="جست‌وجوی موضوع و دسته‌بندی" value={query} onChange={event => filter(event.target.value)}
+            placeholder="جست‌وجوی موضوع و دسته‌بندی" className="min-h-11 min-w-0 flex-1 border-0 bg-transparent text-base"/>
         </label>
         <div role="group" aria-label="نمایش موضوع‌ها" className="grid grid-cols-2 gap-1 rounded-lg bg-brand-bg p-1">
           <button type="button" aria-pressed={!inTree} onClick={() => { filter(''); setBrowse(false); }}
-            className={button + ' text-slate-700 aria-pressed:bg-white aria-pressed:text-brand-deep '}>نیچ‌های تخصصی</button>
+            className={button + ' text-slate-700 aria-pressed:bg-white aria-pressed:text-brand-deep '}>موضوع‌های تخصصی</button>
           <button type="button" aria-pressed={browse && !searching} onClick={() => open('')}
             className={button + ' text-slate-700 aria-pressed:bg-white aria-pressed:text-brand-deep '}>دسته‌بندی‌ها</button>
         </div>
@@ -107,13 +106,13 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
         </div>
         <button type="button" className={button + ' inline-flex items-center gap-1 bg-brand-deep text-white disabled:opacity-60'}
           disabled={disabled} onClick={() => onBrowseCovered(chosen.length === 1 ? chosen[0].id : '*')}>
-          {saving ? 'در حال ذخیره…' : chosen.length === 1 ? 'دیدن کالاهای این نیچ' : 'دیدن کالاهای نیچ‌های من'}
+          {saving ? 'در حال ذخیره…' : chosen.length === 1 ? 'دیدن کالاهای این موضوع' : 'دیدن کالاهای مرتبط'}
           <ChevronLeft size={16} aria-hidden="true" />
         </button>
       </div>}
       <span className="sr-only" role="status">{saving ? 'در حال ذخیرهٔ موضوع‌ها' : digits.format(selected.length) + ' موضوع انتخاب شده'}</span>
       <div hidden={inTree}>
-        <div className="grid gap-1 sm:grid-cols-2 xl:grid-cols-3" role="group" aria-label="نیچ‌های تخصصی">
+        <div className="grid gap-1 sm:grid-cols-2 xl:grid-cols-3" role="group" aria-label="موضوع‌های تخصصی">
           {topics.curated.map(row => {
             const active = selectedIds.has(row.id);
             return <button key={row.id} type="button" aria-pressed={active} disabled={disabled} onClick={() => onToggle(row.id)}
@@ -154,7 +153,7 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
                   {(active || covering) && <Check size={16}/>}</span>
                 <span className="min-w-0"><span className="block font-bold">{row.title}</span>
                   {covering && <span className="block text-xs leading-5 text-slate-600">زیرمجموعهٔ {covering.title}</span>}
-                  {searching && <span className="block text-xs leading-5 text-slate-600">{path(row.ancestors) || (row.id.startsWith('category:') ? 'دستهٔ اصلی' : 'نیچ تخصصی')}</span>}
+                  {searching && <span className="block text-xs leading-5 text-slate-600">{path(row.ancestors) || (row.id.startsWith('category:') ? 'دستهٔ اصلی' : 'موضوع تخصصی')}</span>}
                 </span>
               </button>
               {!!childCount && <button type="button" aria-label={'زیردسته‌های ' + row.title} onClick={() => open(row.id)}

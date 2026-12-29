@@ -389,7 +389,7 @@ func (r *OrderRepository) GetSellerOrdersPage(ctx context.Context, storeID strin
 		args = append(args, cursorAt, cursorID)
 	}
 	if search = strings.TrimSpace(search); search != "" {
-		query += " AND " + sellerSearchPredicate(len(args)+1, "order_number", "tracking_code", "tracking_number", "customer_city")
+		query += " AND " + sellerSearchPredicate(len(args)+1, "order_number", "tracking_code", "tracking_number")
 		args = append(args, search)
 	}
 	query += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args)+1)

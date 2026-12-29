@@ -325,7 +325,7 @@ export const SellerLinksTab: React.FC = () => {
     try {
       await navigator.clipboard.writeText(mainStoreLink);
       setCopiedUrl(mainStoreLink);
-      success('لینک فروشگاهت کپی شد؛ هر جا خواستی بفرستش.');
+      success('لینک فروشگاه کپی شد.');
       setTimeout(() => setCopiedUrl(url => url === mainStoreLink ? '' : url), 2000);
     } catch {
       error('کپی لینک انجام نشد. می‌توانی آن را از کادر لینک برداری.');
@@ -374,7 +374,7 @@ export const SellerLinksTab: React.FC = () => {
   const waiting = loadingCampaigns || (!isMockMode() && verified?.storeId !== currentStore.id);
   return <div className="merchant-stack">
     <PanelTitle title="معرفی فروشگاه" help="لینک بر اساس کانال انتخابی ساخته می‌شود. کد QR نشانی مستقیم فروشگاه را دارد. کپی لینک یا دریافت تصویر، ارسال به مشتری را ثبت نمی‌کند." />
-    {readIssue && <PanelIssue retry={retry}>اطلاعات دامنه یا کمپین کامل دریافت نشد. نشانی را پیش از ارسال بررسی کن.</PanelIssue>}
+    {readIssue && <PanelIssue retry={retry}>اطلاعات لینک ناقص است. پیش از ارسال، نشانی را بررسی کن.</PanelIssue>}
     <div className="seller-links">
       <section className="merchant-sheet merchant-stack">
         <h3>لینک فروشگاهت</h3>

@@ -138,7 +138,7 @@ function SellerSubscriptionContent({ onManageStores }: { onManageStores: () => v
   return <div className="merchant-stack">
     <PanelTitle title={heading}
       help="ظرفیت‌ها بین همهٔ فروشگاه‌های حسابت مشترک‌اند. هر کالا در هر فروشگاه یک‌بار شمرده می‌شود. موضوع‌ها برای همهٔ فروشگاه‌هایت اعمال می‌شوند. دامنه‌های در انتظار تأیید هم بخشی از ظرفیت را می‌گیرند."
-      status={<>فروشگاه فعال: <bdi>{currentStore.name}</bdi></>}
+      status={<>فروشگاه فعال: <bdi>{currentStore.name}</bdi>{currentStore.activeProductIds && ` · ${number(currentStore.activeProductIds.length)} کالا`}</>}
       action={<PanelAction secondary={!!uncertain} onClick={onManageStores}>مدیریت فروشگاه‌ها</PanelAction>} />
     <section aria-label="ظرفیت حساب">
       <ProfileExpiry profile={profile} />
@@ -153,9 +153,6 @@ function SellerSubscriptionContent({ onManageStores }: { onManageStores: () => v
           </dd>}
         </div>)}
       </dl>
-      {currentStore.activeProductIds && <p className="merchant-meta">
-        سهم «<bdi>{currentStore.name}</bdi>» از ظرفیت مصرف‌شدهٔ حساب {number(currentStore.activeProductIds.length)} کالا از {number(profile.productCount)} کالاست.
-      </p>}
     </section>
     {showPaidSellerPlans && message && <div role="alert" className="merchant-issue">
       <p>{message}</p>

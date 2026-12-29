@@ -16,6 +16,8 @@ for (const { item, title, name } of [
     await page.waitForFunction(expected =>
       Array.from(document.querySelectorAll('#fixture-order span.truncate'))
         .some(span => span.textContent === expected), {}, title);
+    assert.ok(await page.$('#fixture-order [data-order-invoice]'));
+    assert.match(await page.$eval('#fixture-order', el => el.textContent ?? ''), /چاپ فاکتور/);
     assert.deepEqual(errors, []);
   }));
 }
@@ -29,7 +31,8 @@ test('seller order preview shows live titles and uses the fallback for a deleted
       document.body.innerText.includes('کالای سفارشی'));
     await clickText(page, 'دیدن جزئیات');
     await page.waitForFunction(() => document.body.innerText.includes('جزئیات کامل سفارش'));
-    assert.match(await page.$eval('body', body => body.innerText), /حفظ حریم خصوصی/);
+    assert.doesNotMatch(await page.$eval('main', el => el.innerText), /حفظ حریم خصوصی|مقصد|گیرنده|تماس|نام خریدار|چاپ فاکتور/);
+    assert.equal(await page.$('dialog[data-merchant-order] [data-order-invoice]'), null);
     assert.deepEqual(errors, []);
   }));
 

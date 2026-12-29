@@ -197,13 +197,13 @@ test('mobile seller opens a shop and saves the selected item using ' + (guided ?
     await page.click('[aria-label="کپی نشانی فروشگاه"]');
     await waitText(page, 'نشانی فروشگاه کپی شد');
     assert.equal(new URL(await page.evaluate(() => (window as any).copiedAddress)).pathname, '/store/batch-eight-store');
-    const add = '[aria-label="افزودن اسپیکر بلوتوثی تست به فروشگاه"]';
+    const add = '[aria-label="افزودن به ویترین، اسپیکر بلوتوثی تست"]';
     await page.waitForSelector(add, { visible: true });
     await page.waitForSelector('[data-campaign-choice="drp32-speaker"]',{visible:true});
-    assert.equal(await page.$('[aria-label="برداشتن اسپیکر بلوتوثی تست از پیش‌نویس"]'),null);
+    assert.equal(await page.$('[aria-label="لغو انتخاب اسپیکر بلوتوثی تست"]'),null);
     assert.match(await page.$eval('#seller-picker-list button', button => button.getAttribute('aria-label')!), /اسپیکر/);
     const stockFilter = '#seller-picker-list input[type="checkbox"]';
-    const outOfStock = '[aria-label="افزودن ساعت مچی تست به فروشگاه"]';
+    const outOfStock = '[aria-label="افزودن به ویترین، ساعت مچی تست"]';
     assert.equal(await page.$eval(stockFilter, input => (input as HTMLInputElement).checked), true);
     assert.equal(await page.$(outOfStock), null);
     await checkLayout(page, 'seller-picker');

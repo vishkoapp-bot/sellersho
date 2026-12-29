@@ -5,13 +5,13 @@ import { followStoreLink } from '../utils/followStoreLink';
 import { pathForView } from '../utils/routing';
 import { activeStoreSlugOf, useStore } from '../context/StoreContext';
 import { useOrders } from '../context/OrderContext';
-import { maskName, type ViewerRole } from '../utils/privacyMasker';
+import type { ViewerRole } from '../utils/privacyMasker';
 import { ApiError } from '../services/apiClient';
 import { orderApi, type OrderShippingInfo, type PublicOrderStatus } from '../services/orderApi';
 import { normalizePersianText } from '../utils/routing';
 import { ReturnWindowBadge } from './ReturnWindowBadge';
 import { TrackingTimeline } from './TrackingTimeline';
-import { customerOrderStage } from '../utils/orderPresentation';
+import { customerOrderStage, sellerTrackingCode } from '../utils/orderPresentation';
 
 interface OrderTrackingModalProps {
   viewerRole?: ViewerRole;
@@ -65,7 +65,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
     : null;
   const currentOrderId = current?.id;
   const shippingInfo = shipment && shipment.orderId === currentOrderId ? shipment.info : null;
-  const isMaskedForViewer = effectiveRole === 'seller' || effectiveRole === 'public';
+  const displayCode = (code?: string | null) => isSeller ? sellerTrackingCode(code) : code;
 
   useEffect(() => {
     if (!isTrackingModalOpen) return;
@@ -140,9 +140,8 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
       if (!request.signal.aborted) setLookup({ scope: lookupScope, kind: error instanceof ApiError && error.status === 404 ? 'not-found' : 'error' });
     }
   };
-  const recipient = current
-    ? [isMaskedForViewer ? maskName(current.customerInfo.fullName) : current.customerInfo.fullName,
-       isMaskedForViewer ? '' : current.customerInfo.province, current.customerInfo.city].filter(Boolean).join('، ')
+  const recipient = canReadOwnOrders && current
+    ? [current.customerInfo.fullName, current.customerInfo.province, current.customerInfo.city].filter(Boolean).join('، ')
     : '';
   const canReportDelivery = effectiveRole === 'customer' && (current?.status === 'shipped' || current?.status === 'delivered_unconfirmed');
 
@@ -172,14 +171,14 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
             <label htmlFor={inputId}>{canReadOwnOrders ? 'کد رهگیری یا شمارهٔ سفارش' : 'کد رهگیری'}</label>
             <div className="tracking-search-row">
               <input id={inputId} name="tracking-code" type="text" dir="ltr" autoComplete="off" spellCheck={false}
-                enterKeyHint="search" placeholder="TRK-123456" value={inputCode} maxLength={50}
+                enterKeyHint="search" placeholder="کد کامل یا کوتاه" value={inputCode} maxLength={50}
                 aria-describedby={helpId} aria-invalid={activeLookup?.kind === 'not-found' || undefined}
                 onChange={event => { setInputCode(event.target.value); lookupRequest.current?.abort(); setLookup(undefined); }} />
               <button type="submit" className="tracking-submit" disabled={!inputCode.trim() || activeLookup?.kind === 'loading'}>
-                <Search size={17} aria-hidden="true" /> رهگیری
+                <Search size={16} strokeWidth={1.5} aria-hidden="true" /> رهگیری
               </button>
             </div>
-            <p id={helpId}>کد درج‌شده در رسید سفارش این فروشگاه را وارد کنید.</p>
+            <p id={helpId}>کد روی رسید این فروشگاه را با یا بدون پیشوند <bdi dir="ltr">TRK-</bdi> وارد کنید.</p>
           </form>}
 
           {activeLookup?.kind === 'not-found' || activeLookup?.kind === 'error' ? (
@@ -203,9 +202,9 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
             <>
               <section className="tracking-card" aria-label="خلاصه سفارش">
                 <dl className="tracking-facts">
-                  <Fact label={isSeller ? 'کد پیگیری سفارش' : 'کد رهگیری'}><bdi>{current.trackingCode || 'هنوز صادر نشده'}</bdi></Fact>
+                  <Fact label={isSeller ? 'کد پیگیری سفارش' : 'کد رهگیری'}><bdi dir="ltr">{displayCode(current.trackingCode) || 'هنوز صادر نشده'}</bdi></Fact>
                   <Fact label="فروشگاه">{current.storeName}</Fact>
-                  <Fact label="گیرنده">{recipient}</Fact>
+                  {canReadOwnOrders && <Fact label="گیرنده">{recipient}</Fact>}
                   <Fact label="مبلغ سفارش">{formatPrice(current.payableAmount)} تومان</Fact>
                 </dl>
               </section>
@@ -221,7 +220,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
                         <Fact label="وضعیت">{parcelStatus[parcel.status] ?? 'در حال بررسی'}</Fact>
                         {parcel.fare != null && <Fact label="هزینهٔ ارسال">{formatPrice(parcel.fare)} تومان</Fact>}
                         {parcel.carrier && <Fact label="شرکت حمل">{parcel.carrier === 'tapin-post' ? 'پست' : parcel.carrier === 'tapin-tipax' ? 'تیپاکس' : parcel.carrier}</Fact>}
-                        {parcel.trackingNumber && <Fact label="کد رهگیری"><bdi dir="ltr">{parcel.trackingNumber}</bdi></Fact>}
+                        {parcel.trackingNumber && <Fact label="کد رهگیری"><bdi dir="ltr">{displayCode(parcel.trackingNumber)}</bdi></Fact>}
                       </dl>
                     </section>
                   ))}
@@ -233,7 +232,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
                       ))}
                       {(!shippingInfo.shipments?.length || shippingInfo.fulfillmentMethod === 'mixed') && <>
                         {(shippingInfo.carrier || shippingInfo.shipment?.carrier) && <Fact label="شرکت حمل">{shippingInfo.carrier || shippingInfo.shipment?.carrier}</Fact>}
-                        {(shippingInfo.trackingNumber || shippingInfo.shipment?.trackingNumber) && <Fact label="شماره مرسوله"><bdi>{shippingInfo.trackingNumber || shippingInfo.shipment?.trackingNumber}</bdi></Fact>}
+                        {(shippingInfo.trackingNumber || shippingInfo.shipment?.trackingNumber) && <Fact label="شماره مرسوله"><bdi dir="ltr">{displayCode(shippingInfo.trackingNumber || shippingInfo.shipment?.trackingNumber)}</bdi></Fact>}
                       </>}
                       {shippingInfo.boxSize && <Fact label="اندازه بسته">{shippingInfo.boxSize}</Fact>}
                       {shippingInfo.weightGrams != null && <Fact label="وزن">{toPersianDigits(shippingInfo.weightGrams)} گرم</Fact>}

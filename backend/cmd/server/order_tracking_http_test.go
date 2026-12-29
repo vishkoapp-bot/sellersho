@@ -18,7 +18,7 @@ func TestOrderTrackingReceiptScope(t *testing.T) {
 	db, buyer, orderID, _ := fin003HTTPPaidOrder(t)
 	orders := repository.NewOrderRepository(db)
 	stores := repository.NewStoreRepository(db)
-	trackingCode := "TRK-" + uuid.NewString()[:8]
+	trackingCode := "TRK-001-" + uuid.NewString()[:8]
 	if _, err := db.Exec("UPDATE orders SET tracking_code = $1 WHERE id = $2", trackingCode, orderID); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,21 @@ func TestOrderTrackingReceiptScope(t *testing.T) {
 	if wrongShop := post(orderID, otherSlug, true, buyer); wrongShop.Code != http.StatusNotFound {
 		t.Fatalf("private tracking across stores returned %d", wrongShop.Code)
 	}
-	for _, code := range []string{orderID, trackingCode} {
+	short := strings.TrimPrefix(trackingCode, "TRK-")
+	persian := strings.Replace(short, "001-", "۰۰۱-", 1)
+	for _, code := range []string{short, persian, strings.ToLower(short)} {
+		found := post(code, slug, false, "")
+		if found.Code != http.StatusOK || found.Body.String() != public.Body.String() {
+			t.Fatal("short public lookup must return only the same tracking summary")
+		}
+		if post(code, otherSlug, false, "").Code != http.StatusNotFound ||
+			post(code, otherSlug, true, buyer).Code != http.StatusNotFound ||
+			post(code, slug, true, uuid.NewString()).Code != http.StatusNotFound ||
+			post(code, slug, true, "").Code != http.StatusUnauthorized {
+			t.Fatal("short tracking lost its store or buyer scope")
+		}
+	}
+	for _, code := range []string{orderID, trackingCode, short, persian} {
 		owner := post(code, slug, true, buyer)
 		var order struct{ ID string }
 		if owner.Code != http.StatusOK || json.Unmarshal(owner.Body.Bytes(), &order) != nil || order.ID != orderID {

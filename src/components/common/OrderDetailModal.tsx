@@ -2,11 +2,10 @@ import React, { useId, useLayoutEffect, useRef } from 'react';
 import { CartItem, Order } from '../../types';
 import type { BackendOrderItemDto } from '../../services/orderApi';
 import { computeOrderBreakdown } from '../../utils/cartPricing';
-import { sellerOrderEarnings, sellerOrderPaymentLabel } from '../../utils/orderPresentation';
+import { sellerTrackingCode, sellerOrderEarnings, sellerOrderPaymentLabel } from '../../utils/orderPresentation';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
-import { maskName, maskPhone, maskAddress } from '../../utils/privacyMasker';
-import { X, Package, Truck, Copy, Printer, User, ShieldCheck } from 'lucide-react';
+import { X, Package, Truck, Copy, Printer, User } from 'lucide-react';
 
 interface Props {
   order: Order | null;
@@ -42,6 +41,8 @@ export const OrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose, hide
   const breakdown = computeOrderBreakdown(order);
   const earnings = hideSensitiveCustomerInfo ? sellerOrderEarnings(order) : undefined;
   const paymentLabel = sellerOrderPaymentLabel(order);
+  const code = trackingNumber || order.trackingCode;
+  const visibleCode = hideSensitiveCustomerInfo ? sellerTrackingCode(code) : code;
 
   return (
     <dialog ref={dialogRef} dir="rtl" aria-labelledby={titleId}
@@ -49,7 +50,7 @@ export const OrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose, hide
       data-merchant-order={hideSensitiveCustomerInfo || undefined}
       className="merchant-invoice m-auto overflow-y-auto overscroll-contain"
     >
-      <style>{`@media print {
+      {!hideSensitiveCustomerInfo && <style>{`@media print {
         body:has([data-order-invoice]) *:not(:has([data-order-invoice])):not([data-order-invoice], [data-order-invoice] *) { display: none !important; }
         body:has([data-order-invoice]), body *:has([data-order-invoice]), [data-order-invoice] {
           display: block !important; position: static !important; transform: none !important;
@@ -58,8 +59,8 @@ export const OrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose, hide
           box-shadow: none !important; background: white !important;
         }
         dialog:has([data-order-invoice])::backdrop { display: none !important; }
-      }`}</style>
-      <div data-order-invoice className="space-y-3 p-4">
+      }`}</style>}
+      <div data-order-invoice={hideSensitiveCustomerInfo ? undefined : true} className="space-y-3 p-4">
         <div className="flex items-center justify-between border-b border-slate-100 pb-2">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-brand-soft text-brand-deep flex items-center justify-center">
@@ -87,48 +88,27 @@ export const OrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose, hide
             </div>
           </div>
 
-          <div className="space-y-1">
-            <h4 className="font-bold text-slate-800 flex items-center gap-1">
-              <User className="size-4 text-brand-deep" strokeWidth={1.5}/>
-              <span>مشخصات تحویل‌گیرنده</span>
-            </h4>
-            <div className="flex flex-wrap justify-between">
-              <span>مقصد:</span>
-              <strong className="text-slate-800">{order.customerInfo.province}، {order.customerInfo.city}</strong>
+          {!hideSensitiveCustomerInfo && (
+            <div className="space-y-1">
+              <h4 className="font-bold text-slate-800 flex items-center gap-1">
+                <User className="size-4 text-brand-deep" strokeWidth={1.5}/>
+                <span>مشخصات تحویل‌گیرنده</span>
+              </h4>
+              <div className="flex flex-wrap justify-between">
+                <span>مقصد:</span>
+                <strong className="text-slate-800">{order.customerInfo.province}، {order.customerInfo.city}</strong>
+              </div>
+              <div className="flex flex-wrap justify-between">
+                <span>نام خریدار:</span>
+                <strong className="text-slate-800">{order.customerInfo.fullName}</strong>
+              </div>
+              <div className="flex flex-wrap justify-between">
+                <span>شماره تماس:</span>
+                <span className="tabular-nums" dir="ltr">{toPersianDigits(order.customerInfo.phone)}</span>
+              </div>
+              <p className="text-slate-700 pt-1 border-t border-slate-100 leading-relaxed">{order.customerInfo.address}</p>
             </div>
-            {!hideSensitiveCustomerInfo ? (
-              <>
-                <div className="flex flex-wrap justify-between">
-                  <span>نام خریدار:</span>
-                  <strong className="text-slate-800">{order.customerInfo.fullName}</strong>
-                </div>
-                <div className="flex flex-wrap justify-between">
-                  <span>شماره تماس:</span>
-                  <span className="tabular-nums" dir="ltr">{toPersianDigits(order.customerInfo.phone)}</span>
-                </div>
-                <p className="text-slate-700 pt-1 border-t border-slate-100 leading-relaxed">{order.customerInfo.address}</p>
-              </>
-            ) : (
-              <>
-                <div className="flex justify-between items-center">
-                  <span>نام خریدار:</span>
-                  <div className="flex items-center gap-2">
-                    <strong className="text-slate-800">{maskName(order.customerInfo.fullName)}</strong>
-                    <span className="merchant-tag">
-                      حفظ حریم خصوصی
-                    </span>
-                  </div>
-                </div>
-                <div className="flex flex-wrap justify-between">
-                  <span>شماره تماس:</span>
-                  <span className="tabular-nums text-slate-500" dir="ltr">{maskPhone(order.customerInfo.phone)}</span>
-                </div>
-                <p className="text-slate-500 merchant-meta pt-1 border-t border-slate-100 leading-relaxed">
-                  {maskAddress(order.customerInfo.address, order.customerInfo.city, order.customerInfo.province)}
-                </p>
-              </>
-            )}
-          </div>
+          )}
 
           <div className="space-y-1">
             <h4>اقلام سفارش</h4>
@@ -156,19 +136,19 @@ export const OrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose, hide
                 <div className="flex flex-wrap justify-between"><span>هزینه ارسال:</span><strong>{hideSensitiveCustomerInfo && order.shippingCost == null ? 'نامشخص' : `${formatPrice(order.shippingCost || 0)} تومان`}</strong></div>
               </>
             )}
-            <div className="flex flex-wrap justify-between"><span>مبلغ فاکتور:</span><strong>{hideSensitiveCustomerInfo && order.payableAmount == null ? 'نامشخص' : formatPrice(order.payableAmount) + ' تومان'}</strong></div>
+            <div className="flex flex-wrap justify-between"><span>{hideSensitiveCustomerInfo ? 'مبلغ سفارش' : 'مبلغ فاکتور:'}</span><strong>{hideSensitiveCustomerInfo && order.payableAmount == null ? 'نامشخص' : formatPrice(order.payableAmount) + ' تومان'}</strong></div>
             {paymentLabel && <div className="flex justify-between gap-2"><span>وضعیت پرداخت</span><strong>{paymentLabel}</strong></div>}
             {earnings && <div className={'flex justify-between gap-2 font-bold ' + (earnings.released ? 'text-brand-deep' : 'text-slate-800')}>
               <span>{earnings.label}</span>
               <span>{earnings.amount == null ? '—' : formatPrice(earnings.amount) + ' تومان'}</span>
             </div>}
-            {(trackingNumber || order.trackingCode) && <div className="flex flex-wrap items-center justify-between gap-x-3 text-brand-deep pt-1">
+            {visibleCode && <div className="flex flex-wrap items-center justify-between gap-x-3 text-brand-deep pt-1">
               <span>{trackingNumber ? 'شماره مرسوله' : 'کد پیگیری سفارش'}</span>
               <div className="flex min-w-0 items-center gap-1 font-bold">
-                <bdi dir="ltr" className="break-all tabular-nums">{trackingNumber || order.trackingCode}</bdi>
+                <bdi dir="ltr" className="break-all tabular-nums">{visibleCode}</bdi>
                 <button type="button" aria-label="کپی کد پیگیری" onClick={async () => {
                   try {
-                    await navigator.clipboard.writeText(trackingNumber || order.trackingCode);
+                    await navigator.clipboard.writeText(visibleCode);
                     success('کد کپی شد');
                   } catch {
                     info('کپی انجام نشد. کد را از روی سفارش انتخاب و کپی کنید.');
@@ -187,11 +167,11 @@ export const OrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose, hide
             className="merchant-button merchant-primary">
             <span><Truck size={16} aria-hidden="true" />رهگیری</span>
           </button>
-          <button type="button"
+          {!hideSensitiveCustomerInfo && <button type="button"
             onClick={() => window.print()}
             className="merchant-button merchant-secondary">
             <span><Printer size={16} aria-hidden="true" />چاپ فاکتور</span>
-          </button>
+          </button>}
         </div>
       </div>
     </dialog>

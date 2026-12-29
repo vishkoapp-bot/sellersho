@@ -7,7 +7,7 @@ import { ContextSupportButton } from '../support/ContextSupportButton';
 import { fa, PanelTitle, PanelLoading, PanelIssue, PanelAction, PanelEmpty } from '../common/MerchantUI';
 import { normalizeGeoName, toLatinDigits } from '../ProvinceCityPicker';
 import { useCursorList } from '../common/useCursorList';
-import { sellerOrderEarnings, sellerOrderPaymentLabel } from '../../utils/orderPresentation';
+import { sellerTrackingCode, sellerOrderEarnings, sellerOrderPaymentLabel } from '../../utils/orderPresentation';
 import type { Order } from '../../types';
 import { Package, Truck, CheckCircle2, Clock, Search, Eye, AlertCircle, XCircle } from 'lucide-react';
 
@@ -31,7 +31,6 @@ const formatOrderDate = (value: string): string => {
 // already serves camelCase); accept snake_case defensively so a raw
 // backend row still renders, without changing any field semantics.
 export const normalizeOrder = (raw: any): any => {
-  const ci = raw.customerInfo || {};
   return {
     ...raw,
     orderNumber: String(raw.orderNumber ?? raw.order_number ?? ''),
@@ -42,12 +41,6 @@ export const normalizeOrder = (raw: any): any => {
     dropshipperProfit: raw.dropshipperProfit ?? raw.dropshipper_profit,
     profitReleased: raw.profitReleased ?? raw.profit_released,
     paymentStatus: raw.paymentStatus ?? raw.payment_status ?? null,
-    disputeReason: raw.disputeReason ?? raw.dispute_reason,
-    customerInfo: {
-      ...ci,
-      province: ci.province ?? raw.customerProvince ?? raw.customer_province ?? '',
-      city: ci.city ?? raw.customerCity ?? raw.customer_city ?? '',
-    },
     items: (raw.items || []).map((it: any) => {
       const title = it.product?.title || it.productTitle || it.product_title;
       return {
@@ -146,7 +139,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
         .filter(order => order.storeId === currentStore.id || currentStore.ownerType === 'central')
         .map(normalizeOrder)
         .filter(order => (!followUpOnly || (order.paymentStatus === 'paid' && ['delivery_disputed', 'delivered_unconfirmed'].includes(order.status))) &&
-          [order.orderNumber, order.trackingCode, order.trackingNumber, order.customerInfo.city].some(value =>
+          [order.orderNumber, order.trackingCode, order.trackingNumber].some(value =>
             toLatinDigits(normalizeGeoName(String(value))).toLowerCase().includes(search))),
       nextCursor: '',
     };
@@ -158,7 +151,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
   const clearSearch = () => { applySearch(''); setSearchTerm(''); };
 
   const needsProduct = currentStore.activeProductIds?.length === 0 && onAddProduct;
-  const getStatusBadge = (status: string, paymentStatus?: string, disputeReason?: string) => {
+  const getStatusBadge = (status: string, paymentStatus?: string) => {
     const problem = status === 'delivery_disputed';
     const Icon = status === 'cancelled' ? XCircle : status === 'shipped' ? Truck
       : status === 'delivered' || status === 'delivered_confirmed' ? CheckCircle2 : problem ? AlertCircle : Clock;
@@ -166,7 +159,6 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
       <span className={problem ? 'merchant-tag merchant-warning' : 'merchant-tag'}>
         <Icon aria-hidden="true" size={16} />{orderStatusLabel(status, paymentStatus)}
       </span>
-      {problem && disputeReason && <span className="merchant-meta">دلیل ثبت‌شده · {disputeReason}</span>}
     </>;
   };
 
@@ -188,7 +180,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
         <label className="merchant-search">
           <Search aria-hidden="true" size={20} />
           <input type="search" name="orderSearch" aria-label="جستجوی سفارش‌ها" autoComplete="off"
-            enterKeyHint="search" placeholder="شماره سفارش، شهر یا کد رهگیری"
+            enterKeyHint="search" placeholder="شمارهٔ سفارش یا کد رهگیری"
             value={searchTerm} onChange={event => setSearchTerm(event.target.value)} />
         </label>
         <button type="submit" className={secondaryActionClass}>جستجو</button>
@@ -198,7 +190,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
       {loading && <PanelLoading label="دریافت سفارش‌های فروشگاه" rows={4} />}
       {error && <PanelIssue retry={retry}>{error}</PanelIssue>}
       {!loading && !error && filteredOrders.length === 0 && (
-        search ? <PanelEmpty title="با این جستجو سفارشی پیدا نشد." detail="شماره یا شهر دیگری را امتحان کن."
+        search ? <PanelEmpty title="با این جستجو سفارشی پیدا نشد." detail="شمارهٔ سفارش یا کد رهگیری را بررسی کن."
           action={<PanelAction secondary onClick={clearSearch}>پاک کردن جستجو</PanelAction>} />
           : followUpOnly ? <PanelEmpty title="سفارشی در صف پیگیری نیست." detail="وضعیت تحویل بقیهٔ سفارش‌ها را در فهرست کامل ببین."
             action={<PanelAction onClick={() => onFollowUpChange?.(false)}>دیدن همه سفارش‌ها</PanelAction>} />
@@ -217,6 +209,8 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
           </div>
           {filteredOrders.map((order) => {
             const earnings = sellerOrderEarnings(order);
+            const parcelNumber = sellerTrackingCode(order.trackingNumber);
+            const trackingCode = sellerTrackingCode(order.trackingCode);
             return (
             <article key={order.id} className="merchant-record"
             >
@@ -228,7 +222,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
                   <time dateTime={order.createdAt || undefined} className="mt-1 block text-xs text-slate-600">{formatOrderDate(order.createdAt)}</time>
                 </div>
                 <div className="flex flex-wrap items-start gap-2">
-                  {getStatusBadge(order.status, order.paymentStatus, order.disputeReason)}
+                  {getStatusBadge(order.status, order.paymentStatus)}
                   <PaymentStatusBadge order={order} />
                 </div>
               </div>
@@ -250,11 +244,10 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
                 </div>
               </dl>
 
-              {(order.customerInfo.province || order.customerInfo.city || order.trackingNumber || order.trackingCode) && (
+              {(parcelNumber || trackingCode) && (
                 <dl className="shop-order-route">
-                  {(order.customerInfo.province || order.customerInfo.city) && <div className="flex flex-wrap gap-1"><dt>مقصد</dt><dd className="font-bold text-slate-800">{[order.customerInfo.province, order.customerInfo.city].filter(Boolean).join('، ')}</dd></div>}
-                  {order.trackingNumber && <div className="flex min-w-0 flex-wrap gap-1"><dt>شماره مرسوله</dt><dd><bdi dir="ltr" className="break-all tabular-nums font-bold text-brand-deep">{order.trackingNumber}</bdi></dd></div>}
-                  {order.trackingCode && order.trackingCode !== order.trackingNumber && <div className="flex min-w-0 flex-wrap gap-1"><dt>کد پیگیری سفارش</dt><dd><bdi dir="ltr" className="break-all tabular-nums font-bold text-brand-deep">{order.trackingCode}</bdi></dd></div>}
+                  {parcelNumber && <div className="flex min-w-0 flex-wrap gap-1"><dt>شماره مرسوله</dt><dd><bdi dir="ltr" className="break-all tabular-nums font-bold text-brand-deep">{parcelNumber}</bdi></dd></div>}
+                  {trackingCode && trackingCode !== parcelNumber && <div className="flex min-w-0 flex-wrap gap-1"><dt>کد پیگیری سفارش</dt><dd><bdi dir="ltr" className="break-all tabular-nums font-bold text-brand-deep">{trackingCode}</bdi></dd></div>}
                 </dl>
               )}
 

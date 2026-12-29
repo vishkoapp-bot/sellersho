@@ -11,7 +11,7 @@ const unavailable = 'برداشت زودهنگام فعلاً ممکن نیست.
 test('wallet retains the authoritative withdrawable figure and labels the release rule', () => withPage('', async page => {
   await page.waitForFunction(() => document.body.textContent?.includes('تفکیک موجودی کیف پول'));
   const text = await page.evaluate(() => document.body.textContent);
-  assert.match(text ?? '', /پولی که همین حالا می‌توانی برداشت کنی۵۲٬۸۰۰/);
+  assert.match(text ?? '', /موجودی قابل برداشت۵۲٬۸۰۰/);
   assert.match(text ?? '', /پایان مهلت مرجوعی همان سفارش/);
   assert.match(text ?? '', /در انتظار آزادسازی۱۲٬۰۰۰ تومان/);
   assert.match(text ?? '', /درخواست‌شده برای واریز/);
@@ -120,7 +120,7 @@ test('wallet shows the form above the configured 50,000 floor', () => withPage('
 
 test('wallet waits for the breakdown before showing withdrawal availability', () => withPage('&deferBreakdown&balance=52800', async page => {
   await page.waitForFunction(() =>
-    (window as any).sellerMoney.breakdownPending() && document.body.textContent?.includes('پولی که همین حالا می‌توانی برداشت کنی۵۲٬۸۰۰'));
+    (window as any).sellerMoney.breakdownPending() && document.body.textContent?.includes('موجودی قابل برداشت۵۲٬۸۰۰'));
   const text = await page.$eval('body', el => el.textContent ?? '');
   assert.ok(text.includes('در حال دریافت موجودی…'));
   assert.ok(!text.includes(unavailable));
@@ -222,7 +222,7 @@ test('wallet reports a confirmed transfer on its linked early withdrawal', () =>
 test('wallet labels a negative balance as debt, never as withdrawable money', () => withPage('&balance=-5000', async page => {
   await page.waitForFunction(() => document.body.textContent?.includes('موجودی کیف پولت منفی است'));
   const text = await page.$eval('body', el => el.textContent ?? '');
-  assert.doesNotMatch(text, /پولی که همین حالا می‌توانی برداشت کنی/);
+  assert.doesNotMatch(text, /موجودی قابل برداشت/);
   assert.doesNotMatch(text, /موجودی قابل برداشتت/);
   assert.match(text, /فعلاً برداشت ممکن نیست/);
   assert.ok(await page.$('button[aria-label="توضیح: موجودی منفی یعنی چه؟"]'), 'long negative-balance explanation sits behind the ? icon');

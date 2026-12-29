@@ -56,9 +56,9 @@ export function SellerGoalsTab({ onWork, onNavigateTab, sectionHref }: Props) {
       onNavigateTab(tab, work, flow ? { flow } : undefined);
     };
   return <div className="merchant-stack">
-    <section aria-label="هدف‌های تو" className="merchant-sheet">
-      <PanelTitle title="هدف‌های تو" help="قدم بعدی از روی وضعیت همین فروشگاه پیشنهاد می‌شود. قیمت و سود را می‌توانی هنگام انتخاب کالا تغییر بدهی. تخفیف فروشگاه از سود خودت کم می‌شود." />
-      {failed && <PanelIssue retry={goal.retry}>وضعیت همهٔ هدف‌ها دریافت نشد.</PanelIssue>}
+    <section aria-label="پیشرفت فروشگاه" className="merchant-sheet">
+      <PanelTitle title="پیشرفت فروشگاه" help="قدم بعدی از روی وضعیت همین فروشگاه پیشنهاد می‌شود. قیمت و سود را می‌توانی هنگام انتخاب کالا تغییر بدهی. تخفیف فروشگاه از سود خودت کم می‌شود." />
+      {failed && <PanelIssue retry={goal.retry}>بعضی هدف‌ها بارگذاری نشدند.</PanelIssue>}
       {goal.workLoading && !failed ? <PanelLoading label="بررسی هدف‌ها" rows={7} /> :
         <ul className="merchant-directory">
           {sellerGoals(signals).map(({ id, state }) => {

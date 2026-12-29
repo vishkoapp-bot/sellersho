@@ -116,7 +116,7 @@ test('seller reviews belong to the selected store and rejection requires an expl
     const sent = await writes(page);
     assert.deepEqual(sent.map((entry: any) => [entry.storeId, entry.body.status]), [['fixture-store', 'published'], ['fixture-store', 'rejected']]);
     assert.match(sent[1].body.reason, /نامرتبط/);
-    await clickText(page, 'همه', panel + ' button');
+    await page.select(panel + ' select', 'all');
     await waitText(page, 'بهار رستمی');
     await page.setViewport({ width: 1440, height: 900 });
     await page.select('header select', 'fixture-second-store');

@@ -242,7 +242,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
   const savePlain = async () => {
     if (profitVal === '') {
       if (applyToNiche) {
-        error('برای اعمال گروهی روی نیچ، ابتدا درصد سود را وارد کن.');
+        error('برای اعمال گروهی روی موضوع، ابتدا درصد سود را وارد کن.');
         return;
       }
       // Only a blank draft resets a saved margin. Zero is a valid override.
@@ -296,7 +296,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
       error('سود گروه ذخیره شد، اما ذخیرهٔ سود اختصاصی این محصول تأیید نشد.');
       return;
     }
-    success(`نرخ سود نیچ «${productNiche.title}» ذخیره شد.`);
+    success(`نرخ سود موضوع «${productNiche.title}» ذخیره شد.`);
     setShowNicheConfirmModal(false);
     onClose();
   };
@@ -647,7 +647,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
 
           )}
           {showPlainPricing && linkedNiche && !productNiche && (
-            <p className="text-xs leading-6 text-slate-600">تغییر سود فقط برای همین کالا در نیچ «{linkedNiche.title}» است.</p>
+            <p className="text-xs leading-6 text-slate-600">تغییر سود فقط برای همین کالا در موضوع «{linkedNiche.title}» است.</p>
           )}
           {showPlainPricing && productNiche && (<>
           <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg border border-brand-border bg-brand-bg p-3 focus-within:ring-2 focus-within:ring-brand">
@@ -655,7 +655,7 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
               <Layers aria-hidden="true" className="mt-1 size-4 shrink-0 text-brand-deep" strokeWidth={1.5} />
               <span>
                 <span className="block font-bold text-slate-800">
-                  اعمال روی کالاهای سادهٔ نیچ «{productNiche.title}»
+                  اعمال روی کالاهای سادهٔ موضوع «{productNiche.title}»
                 </span>
                 <span className="block text-xs leading-6 text-slate-600">
                   {toPersianDigits(nicheProducts.length)} کالا · با تأیید جداگانه

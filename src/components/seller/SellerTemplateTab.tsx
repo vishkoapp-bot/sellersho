@@ -589,7 +589,7 @@ export const SellerTemplateTab: React.FC = () => {
             <TextField label="تیتر دسته‌بندی‌ها" value={str(custom.categoriesTitle)} onChange={(v) => setCustom({ categoriesTitle: v })} />
             <NumberField label="تعداد دسته‌های برجسته" value={custom.categoriesCount} min={1} max={selectedId === 'tpl-fashion-1' && key === 'categoryRail' ? 3 : 12} onChange={(v) => setCustom({ categoriesCount: v })} />
             {groups.length > 0 && <details className="rounded-lg border border-slate-200 bg-white p-3">
-              <summary className="min-h-8 cursor-pointer text-sm font-bold">عنوان و تصویر هر دسته</summary>
+              <summary className="min-h-11 cursor-pointer text-sm font-bold">عنوان و تصویر هر دسته</summary>
               {groups.map(group => {
                 const entry = overrides.find(item => item.slug === group.slug);
                 return <fieldset key={group.slug} disabled={!entry && overrides.length >= MAX_TEMPLATE_ITEMS} className="min-w-0 space-y-2 border-t border-slate-100 py-3 disabled:opacity-60">
@@ -721,7 +721,7 @@ export const SellerTemplateTab: React.FC = () => {
         {!loading && draft && templates.length > 0 && (
           <details className="group rounded-lg border border-slate-200 px-3">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">
-              دیدن قالب‌ها و تغییر قالب
+              انتخاب قالب
               <ChevronDown aria-hidden="true" className="size-4 shrink-0 group-open:rotate-180" />
             </summary>
 

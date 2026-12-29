@@ -266,7 +266,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
       <PanelTitle title="مشخصات فروشگاه"
         help="نام و نشانی فروشگاه را مدیر بررسی می‌کند. تا زمان تأیید، اطلاعات کنونی در فروشگاه می‌ماند. نشانی‌های قبلی همچنان به همین فروشگاه می‌رسند. شعار و عنوان محصولات مکمل پس از ذخیره اعمال می‌شوند. در متن، پیوند، کد یا اطلاعات تماس وارد نکن."
         status={readError ? undefined : !hasRead ? <span className="merchant-placeholder" role="status" aria-label="دریافت وضعیت درخواست‌ها" />
-          : pendingName || pendingSlug ? 'تغییر مشخصات در انتظار تأیید مدیر است.'
+          : pendingName || pendingSlug ? 'در انتظار تأیید مدیر'
           : hasDraft ? 'پیش‌نویس ذخیره نشده است.' : saved ? 'تغییرات ذخیره شد.' : undefined} />
       <form onSubmit={handleSave} className="merchant-sheet space-y-4">
         {readError && <PanelIssue retry={() => setRefresh(n => n + 1)}>وضعیت درخواست‌ها دریافت نشد.</PanelIssue>}

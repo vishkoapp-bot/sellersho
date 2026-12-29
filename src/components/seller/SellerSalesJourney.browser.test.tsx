@@ -23,15 +23,30 @@ test('seller searches older orders by Persian digits and sees the postal number 
     await page.goForward();
     await waitText(page, 'جزئیات کامل سفارش');
     assert.doesNotMatch(await page.$eval('main', element => element.innerText), /پردازش انبار/);
-    await page.emulateMediaType('print');
-    assert.equal(await page.$eval('main article', element => getComputedStyle(element).display), 'none');
-    assert.equal(await page.$eval('[data-order-invoice]', element => getComputedStyle(element).display), 'block');
-    await page.emulateMediaType('screen');
+    assert.doesNotMatch(await page.$eval('dialog[open]', el => el.innerText), /گیرنده|تماس|مقصد|تهران|چاپ|TRK-/i);
+    assert.equal(await page.$('[data-order-invoice]'), null);
     await clickText(page, 'رهگیری');
     await waitText(page, 'پست نمونه');
     await waitText(page, 'در مسیر تحویل');
+    assert.doesNotMatch(await page.$eval('dialog[open]', el => el.innerText), /تهران|TRK-/i);
+    assert.equal(await page.$$eval('dialog[open] dt', fields => fields.some(el => el.textContent === 'گیرنده')), false);
     assert.equal(await page.$('dialog .tracking-search'), null);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 360));
+  }));
+
+test('seller copies the displayed short tracking code without losing the raw order reference', () =>
+  visit('/?panel=seller&tab=orders&seller', 390, async page => {
+    await waitText(page, 'ORDER-101');
+    assert.equal(await page.$eval('.shop-order-route bdi', el => el.textContent), '101');
+    assert.doesNotMatch(await page.$eval('main', el => el.innerText), /مقصد|تهران|TRK-/i);
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { async writeText(value: string) { document.body.dataset.copied = value; } },
+    }));
+    await page.click('.shop-order-heading h3 button');
+    await page.waitForSelector('dialog[open] [aria-label="کپی کد پیگیری"]');
+    await page.click('dialog[open] [aria-label="کپی کد پیگیری"]');
+    assert.equal(await page.evaluate(() => document.body.dataset.copied), '101');
+    assert.doesNotMatch(await page.$eval('dialog[open]', el => el.innerText), /TRK-|چاپ|گیرنده|تهران/i);
   }));
 
 test('seller can retry loading older orders without losing current results', () =>

@@ -89,7 +89,7 @@ func (r *SupplierShipmentRepository) GetPendingShipmentsPage(ctx context.Context
 			s.id, s.order_id, s.supplier_id, s.shipping_address, s.customer_phone, s.customer_name,
 			s.carrier, s.tracking_number, s.shipped_at, s.delivered_at, s.status, s.supplier_notes,
 			s.created_at, s.updated_at,
-			COALESCE(o.order_number, ''), NULL::timestamptz, false, '[]'::jsonb, ''
+			COALESCE(o.order_number, ''), NULL::timestamptz, false, '[]'::jsonb, '', s.shipping_fare
 		FROM supplier_shipments s
 		LEFT JOIN orders o ON s.order_id = o.id
 		WHERE ($1 = '' OR $1 = 'all' OR s.supplier_id = $1 OR s.supplier_id IN (SELECT id FROM suppliers WHERE owner_user_id::text = $1))
@@ -151,7 +151,7 @@ func (r *SupplierShipmentRepository) scanShipments(ctx context.Context, query st
 			&s.ID, &s.OrderID, &s.SupplierID, &addressJSON, &s.CustomerPhone, &s.CustomerName,
 			&s.Carrier, &s.TrackingNumber, &s.ShippedAt, &s.DeliveredAt, &s.Status, &s.SupplierNotes,
 			&s.CreatedAt, &s.UpdatedAt,
-			&s.OrderNumber, &s.DispatchDueAt, &s.DispatchEstimate, &originsJSON, &s.TapinRegistrationState,
+			&s.OrderNumber, &s.DispatchDueAt, &s.DispatchEstimate, &originsJSON, &s.TapinRegistrationState, &s.ShippingFare,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan supplier shipment: %w", err)
@@ -183,12 +183,13 @@ func (r *SupplierShipmentRepository) GetSupplierOrderWorkPage(ctx context.Contex
 const SupplierOrderUnassignedWarehouse = "unassigned"
 
 // Match the recorded direct fulfillment allocations for the current shipment.
-// Orders may name multiple warehouses but retain one shipment per supplier.
+// A null pickup is an unsplit legacy shipment.
 const supplierShipmentOriginWarehousesSQL = `
 	FROM order_item_origins origin
 	JOIN supplier_warehouses w ON w.id = origin.supplier_warehouse_id AND w.supplier_id = s.supplier_id
 	WHERE origin.order_id = s.order_id AND origin.supplier_id = s.supplier_id
-	  AND origin.origin_type = 'supplier' AND origin.quantity > 0`
+	  AND origin.origin_type = 'supplier' AND origin.quantity > 0
+      AND (s.supplier_warehouse_id IS NULL OR origin.supplier_warehouse_id=s.supplier_warehouse_id)`
 
 const supplierShipmentStatusSQL = `CASE WHEN s.status IN ('pending','processing','ready','stock_issue') THEN
 	CASE WHEN o.status='cancelled' THEN 'cancelled'
@@ -293,7 +294,7 @@ func (r *SupplierShipmentRepository) shipmentsPage(ctx context.Context, supplier
 			s.id, s.order_id, s.supplier_id, s.shipping_address, s.customer_phone, s.customer_name,
 			s.carrier, s.tracking_number, s.shipped_at, s.delivered_at, %s, s.supplier_notes,
 			s.created_at, s.updated_at,
-			COALESCE(o.order_number, ''), %s, %s, %s
+			COALESCE(o.order_number, ''), %s, %s, %s, s.shipping_fare
 		FROM supplier_shipments s
 		LEFT JOIN orders o ON s.order_id = o.id
 		%s
@@ -465,15 +466,8 @@ func (r *SupplierShipmentRepository) GetShipmentByOrderIDForUser(ctx context.Con
 			COALESCE(o.order_number, '')
 		FROM supplier_shipments s
 		LEFT JOIN orders o ON s.order_id = o.id
-		WHERE s.order_id = $1 AND (
-			s.supplier_id IN (SELECT id FROM suppliers WHERE owner_user_id::text = $2)
-			OR EXISTS (
-				SELECT 1 FROM supplier_members sm
-				WHERE sm.supplier_id = s.supplier_id AND sm.user_id = $2::uuid
-				AND sm.is_active AND (sm.permissions ? 'orders.manage' OR sm.permissions ? 'supplier.manage')
-			)
-		)
-		ORDER BY s.created_at DESC
+		WHERE s.order_id = $1 ` + supplierTrackingScope + `
+        ORDER BY s.created_at DESC
 		LIMIT 1
 	`
 	return r.scanShipment(ctx, query, orderID, userID)
@@ -753,4 +747,50 @@ func (r *SupplierShipmentRepository) GetSupplierWarehouseOrders(ctx context.Cont
 		return nil, 0, err
 	}
 	return orders, total, nil
+}
+
+// The order endpoints already check access. For supplier viewers also
+// restrict every parcel to an owned or explicitly managed supplier.
+const supplierTrackingScope = `AND EXISTS (
+	SELECT 1 FROM suppliers owned
+	JOIN users owner ON owner.id=owned.owner_user_id AND owner.is_active
+	WHERE owned.id=s.supplier_id AND owned.approval_status <> 'suspended'
+	AND (owned.owner_user_id=$2::uuid OR EXISTS (
+		SELECT 1 FROM supplier_members sm
+		WHERE sm.supplier_id = s.supplier_id AND sm.user_id = $2::uuid
+		AND sm.is_active AND (sm.permissions ? 'orders.manage' OR sm.permissions ? 'supplier.manage')
+	))
+)`
+
+type ParcelTracking struct {
+	Carrier        *string    `json:"carrier,omitempty"`
+	TrackingNumber *string    `json:"trackingNumber,omitempty"`
+	Fare           *int64     `json:"fare,omitempty"`
+	Status         string     `json:"status"`
+	ShippedAt      *time.Time `json:"shippedAt,omitempty"`
+	DeliveredAt    *time.Time `json:"deliveredAt,omitempty"`
+}
+
+func (r *SupplierShipmentRepository) OrderParcels(ctx context.Context, orderID, userID string, supplierScoped bool) ([]ParcelTracking, error) {
+	query := `SELECT s.carrier,s.tracking_number,s.shipping_fare,s.status,s.shipped_at,s.delivered_at
+    FROM supplier_shipments s WHERE s.order_id=$1 `
+	args := []any{orderID}
+	if supplierScoped {
+		query += supplierTrackingScope
+		args = append(args, userID)
+	}
+	rows, err := r.db.QueryContext(ctx, query+" ORDER BY s.supplier_warehouse_id NULLS LAST,s.created_at,s.id", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	parcels := []ParcelTracking{}
+	for rows.Next() {
+		var p ParcelTracking
+		if err := rows.Scan(&p.Carrier, &p.TrackingNumber, &p.Fare, &p.Status, &p.ShippedAt, &p.DeliveredAt); err != nil {
+			return nil, err
+		}
+		parcels = append(parcels, p)
+	}
+	return parcels, rows.Err()
 }

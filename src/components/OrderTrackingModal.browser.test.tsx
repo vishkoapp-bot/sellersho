@@ -60,3 +60,31 @@ test('opening tracking loads account orders and can find an older order in the c
     await waitText(page, 'خریدار آزمایشی');
   });
 });
+
+test('private mixed tracking keeps each pickup fare and code together', async () => {
+  for (const width of [390, 1440]) {
+    await visit('/?access-fixture-role=customer&access-fixture-caps=customer&tracking-orders', width, async page => {
+      await page.waitForFunction(() => (window as any).batch8Fixture?.state().isSessionReady);
+      await page.evaluate(() => {
+        const fetchOrder = window.fetch.bind(window);
+        window.fetch = async (input, options) => String(input).endsWith('/orders/central-tracking/shipping')
+          ? Response.json({
+            fulfillmentMethod: 'mixed', centralFares: [81000], trackingNumber: 'CENTRAL-301',
+            shipments: [
+              { status: 'shipped', fare: 61864, carrier: 'tapin-post', trackingNumber: 'POST-101' },
+              { status: 'processing', fare: 72111 },
+            ],
+          })
+          : fetchOrder(input, options);
+      });
+      await page.locator(width === 390 ? '.central-track-mobile' : '.central-track').click();
+      await waitText(page, 'POST-101');
+      const sections = await page.$$eval('dialog.tracking-dialog section.tracking-card', cards =>
+        cards.map(card => card.textContent ?? ''));
+      assert.ok(sections.some(text => text.includes('۶۱٬۸۶۴') && text.includes('POST-101') && !text.includes('CENTRAL-301')));
+      assert.ok(sections.some(text => text.includes('۷۲٬۱۱۱') && text.includes('در حال آماده‌سازی') && !text.includes('POST-101')));
+      assert.ok(sections.some(text => text.includes('۸۱٬۰۰۰') && text.includes('CENTRAL-301')));
+      assert.ok(await page.$eval('dialog.tracking-dialog', dialog => dialog.scrollWidth <= dialog.clientWidth));
+    });
+  }
+});

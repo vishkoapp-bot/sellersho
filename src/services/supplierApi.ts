@@ -117,6 +117,7 @@ export interface SupplierCampaignStatsDto {
 
 export interface SupplierOrderDto {
   items?: SupplierOrderItemDto[];
+  shippingFare?: number;
   originWarehouses?: { id: string; name: string }[];
   id: string;
   orderId: string;
@@ -248,7 +249,8 @@ export interface SupplierWarehouseInput {
   tapinToken: string;
 }
 
-const tapinOrderQuery = (id?: string) => id === undefined ? '' : `?orderId=${encodeURIComponent(id)}`;
+const tapinOrderQuery = (id?: string, shipmentId?: string) => id === undefined ? '' :
+  `?orderId=${encodeURIComponent(id)}${shipmentId ? '&shipmentId=' + encodeURIComponent(shipmentId) : ''}`;
 
 export interface SupplierWarehouseOption {
   tapinShopId?: string;
@@ -566,7 +568,7 @@ export const supplierApi = {
   },
   reportOrderShortage: (id: string) => apiRequest<{ success: boolean; status: string }>(`/supplier/orders/${encodeURIComponent(id)}/shortage`, { method: 'POST', auth: true }),
   confirmOrderHandover: (id: string) => apiRequest<{ success: boolean; status: string }>(`/supplier/orders/${encodeURIComponent(id)}/handover`, { method: 'POST', auth: true }),
-  getOrderAddons: async (orderId: string) => { const r = await apiRequest<any>(`/supplier/orders/${encodeURIComponent(orderId)}/addons`, { method: "GET", auth: true }); return { addons: r.addons || [], total: r.total || 0 }; },
+  getOrderAddons: async (orderId: string, shipmentId: string) => { const r = await apiRequest<any>(`/supplier/orders/${encodeURIComponent(orderId)}/addons?shipmentId=${encodeURIComponent(shipmentId)}`, { method: "GET", auth: true }); return { addons: r.addons || [], total: r.total || 0 }; },
   // FIX 50 — live addons widget (Ql) clients.
   getAddons: async (): Promise<SupplierAddonDto[]> => { const r = await apiRequest<any>('/supplier/addons', { method: 'GET', auth: true }); return r.addons || []; },
   createAddon: async (payload: Record<string, unknown>) => {
@@ -590,18 +592,18 @@ export const supplierApi = {
   },
   getShipmentProgress: (id: string) => apiRequest<SupplierShipmentProgress>(`/supplier/shipments/${encodeURIComponent(id)}/status`, { auth: true }),
   reconcileTapinShipment: (id: string) => apiRequest<SupplierShipmentProgress>(`/supplier/shipments/${encodeURIComponent(id)}/reconcile-tapin`, { method: 'POST', auth: true }),
-  submitShipping: (orderId: string, payload: { carrier?: string; trackingNumber?: string; shippingDate?: string; viaTapin?: boolean; tapinService?: 'post' | 'tipax'; tapinBoxId?: string }) => apiRequest<{ success: boolean; status?: string; carrier?: string; trackingNumber?: string; tapin?: { service: string; boxId: string; trackingNumber: string } }>(`/supplier/orders/${encodeURIComponent(orderId)}/shipping`, { method: 'POST', auth: true, body: JSON.stringify(payload) }),
+  submitShipping: (orderId: string, payload: { shipmentId?: string; carrier?: string; trackingNumber?: string; shippingDate?: string; viaTapin?: boolean; tapinService?: 'post' | 'tipax'; tapinBoxId?: string }) => apiRequest<{ success: boolean; status?: string; carrier?: string; trackingNumber?: string; tapin?: { service: string; boxId: string; trackingNumber: string } }>(`/supplier/orders/${encodeURIComponent(orderId)}/shipping`, { method: 'POST', auth: true, body: JSON.stringify(payload) }),
   // Tapin connection (gaps 1-3). The token is write-only: it is sent
   // to the backend on save and NEVER returned by any endpoint.
-  getTapinSettings: (orderId?: string) => apiRequest<{ supplierId: string; tapinShopId: string | null; tapinConnected: boolean }>('/supplier/tapin/settings' + tapinOrderQuery(orderId), { method: 'GET', auth: true }),
+  getTapinSettings: (orderId?: string, shipmentId?: string) => apiRequest<{ supplierId: string; tapinShopId: string | null; tapinConnected: boolean }>('/supplier/tapin/settings' + tapinOrderQuery(orderId, shipmentId), { method: 'GET', auth: true }),
   updateTapinSettings: (payload: { shopId: string; token?: string }) => apiRequest<{ supplierId: string; tapinShopId: string | null; tapinConnected: boolean }>('/supplier/tapin/settings', { method: 'PUT', auth: true, body: JSON.stringify(payload) }),
   deleteTapinSettings: () => apiRequest<{ supplierId: string; tapinShopId: null; tapinConnected: boolean }>('/supplier/tapin/settings', { method: 'DELETE', auth: true }),
   // E6: optional signal lets the Tapin card cancel/time out the manual test; apiRequest still applies its own 15 s bound.
-  testTapinConnection: (signal?: AbortSignal, service?: TapinProbeService, orderId?: string) => apiRequest<TapinConnectionDto>('/supplier/tapin/test' + tapinOrderQuery(orderId), {
+  testTapinConnection: (signal?: AbortSignal, service?: TapinProbeService, orderId?: string, shipmentId?: string) => apiRequest<TapinConnectionDto>('/supplier/tapin/test' + tapinOrderQuery(orderId, shipmentId), {
     method: 'POST', auth: true, body: JSON.stringify(service ? { service } : {}), signal,
   }),
   getTapinBoxes: () => apiRequest<{ success: boolean; boxes: TapinBoxDto[]; defaultBoxId: string }>('/supplier/tapin/boxes', { method: 'GET', auth: true }),
-  getTapinPostBoxes: (orderId?: string) => apiRequest<{ success: boolean; boxes: TapinBoxDto[]; defaultBoxId: string }>('/supplier/tapin/post-boxes' + tapinOrderQuery(orderId), { method: 'GET', auth: true }),
+  getTapinPostBoxes: (orderId?: string, shipmentId?: string) => apiRequest<{ success: boolean; boxes: TapinBoxDto[]; defaultBoxId: string }>('/supplier/tapin/post-boxes' + tapinOrderQuery(orderId, shipmentId), { method: 'GET', auth: true }),
   getTapinLabel: (shipmentId: string) => apiRequest<Blob>(`/supplier/shipments/${encodeURIComponent(shipmentId)}/tapin-label`, { auth: true, responseType: 'blob' }),
   acceptOrder: (orderId: string) => apiRequest<{ success: boolean; status: string }>(`/supplier/orders/${encodeURIComponent(orderId)}/accept`, { method: 'POST', auth: true, body: JSON.stringify({}) }),
   getWarehouseOrders: (page = 1, pageSize = 20, work = 'all') => apiRequest<{ success: boolean; orders: SupplierWarehouseOrderDto[]; total: number; page: number; pageSize: number }>(`/supplier/warehouse-orders?page=${page}&pageSize=${pageSize}${work === 'all' ? '' : '&work=' + encodeURIComponent(work)}`, { method: 'GET', auth: true }),

@@ -64,6 +64,9 @@ func newTapinMock(t *testing.T) *tapinMock {
 		var parsed map[string]any
 		_ = json.Unmarshal(body, &parsed)
 		m.mu.Lock()
+		if parsed != nil && parsed["shop_id"] == "central-fixture" && r.Header.Get("Authorization") != "Bearer fixture-central" {
+			t.Error("wrong central credential")
+		}
 		if parsed != nil && parsed["shop_id"] == "branch-two" && r.Header.Get("Authorization") != "Bearer fixture-second" {
 			t.Error("wrong origin credential")
 		}
@@ -116,8 +119,20 @@ func newTapinMock(t *testing.T) *tapinMock {
 		case r.URL.Path == postInquiry:
 			fmt.Fprint(w, `{"returns":{"status":200},"entries":{"total_price":870628,"total_weight":2500}}`)
 		case strings.HasSuffix(r.URL.Path, "/check-price/"):
+			if parsed["shop_id"] == "central-fixture" {
+				fmt.Fprint(w, strings.ReplaceAll(tapinBodyCheckPriceOK, "618636", "810000"))
+				return
+			}
+			if parsed["shop_id"] == "branch-two" {
+				fmt.Fprint(w, strings.ReplaceAll(tapinBodyCheckPriceOK, "618636", "721110"))
+				return
+			}
 			fmt.Fprint(w, tapinBodyCheckPriceOK)
 		case strings.HasSuffix(r.URL.Path, "/register/"):
+			if parsed["shop_id"] == "branch-two" {
+				fmt.Fprint(w, strings.ReplaceAll(tapinBodyRegisterOK, "ba219299518ir", "ba219299519ir"))
+				return
+			}
 			fmt.Fprint(w, tapinBodyRegisterOK)
 		case strings.HasSuffix(r.URL.Path, "/options/"):
 			fmt.Fprint(w, tapinBodyOptionsOK)
@@ -425,7 +440,7 @@ func tapinTestSetup(t *testing.T) *tapinRepos {
 		`CREATE TABLE order_item_origins (id TEXT PRIMARY KEY, order_id TEXT, order_item_id TEXT, leg_index INT, origin_type TEXT, supplier_id TEXT, warehouse_id TEXT, supplier_warehouse_id TEXT, origin_label TEXT, quantity INT,
 			-- TEST-02 round 4: full demanded set (shared-DB pollution repair)
 			created_at timestamp with time zone NOT NULL DEFAULT now())`,
-		`CREATE TABLE supplier_shipments (id TEXT PRIMARY KEY, order_id TEXT, supplier_id TEXT, shipping_address JSONB, customer_phone TEXT, customer_name TEXT, status TEXT DEFAULT 'pending'::character varying , tracking_number TEXT, carrier TEXT, supplier_notes TEXT, shipped_at TIMESTAMPTZ, delivered_at TIMESTAMPTZ, packaging_length_mm INT, packaging_width_mm INT, packaging_height_mm INT, tapin_service TEXT, tapin_box_id TEXT, tapin_registered_at TIMESTAMPTZ, tapin_last_status TEXT, tapin_register_attempted_at TIMESTAMPTZ, tapin_register_attempt JSONB, created_at TIMESTAMPTZ DEFAULT now() , updated_at TIMESTAMPTZ DEFAULT now() ,
+		`CREATE TABLE supplier_shipments (supplier_warehouse_id text,shipping_fare bigint,id TEXT PRIMARY KEY, order_id TEXT, supplier_id TEXT, shipping_address JSONB, customer_phone TEXT, customer_name TEXT, status TEXT DEFAULT 'pending'::character varying , tracking_number TEXT, carrier TEXT, supplier_notes TEXT, shipped_at TIMESTAMPTZ, delivered_at TIMESTAMPTZ, packaging_length_mm INT, packaging_width_mm INT, packaging_height_mm INT, tapin_service TEXT, tapin_box_id TEXT, tapin_registered_at TIMESTAMPTZ, tapin_last_status TEXT, tapin_register_attempted_at TIMESTAMPTZ, tapin_register_attempt JSONB, created_at TIMESTAMPTZ DEFAULT now() , updated_at TIMESTAMPTZ DEFAULT now() ,
 			-- TEST-02 round 4: full demanded set (shared-DB pollution repair)
 			send_price bigint)`,
 		`CREATE TABLE supplier_shipment_audit_logs (id TEXT PRIMARY KEY, shipment_id TEXT, actor_user_id TEXT, action TEXT, payload JSONB, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), timestamp TIMESTAMPTZ DEFAULT now() )`,
@@ -539,9 +554,10 @@ type tapinQuoteResponse struct {
 
 // A connected supplier's leg is priced from the Tapin inquiry (exact
 // passthrough of total_send_price 618636 Rial = 61864 Toman), and a
-// warehouse leg in the same cart keeps the formula fare.
+// central leg uses the platform account independently.
 func TestTapinQuoteConnectedLegPricedFromInquiryMixedCart(t *testing.T) {
 	rp := tapinTestSetup(t)
+	configureCentralPickup(t, rp.db, rp.supplierRepo.TapinCipher())
 	mock := newTapinMock(t)
 
 	rec := tapinQuoteRequest(t, rp, `{"productId":"p-tapin","quantity":2},{"productId":"p-central","quantity":1}`, tapinQuoteDestQom)
@@ -557,7 +573,10 @@ func TestTapinQuoteConnectedLegPricedFromInquiryMixedCart(t *testing.T) {
 	}
 	var tapinFare, whFare int64 = -1, -1
 	for _, leg := range q.Legs {
-		if leg.Source == "tapin" {
+		if leg.Source != "tapin" {
+			t.Fatal("local price used")
+		}
+		if leg.OriginID == "supplier-warehouse:swh-tapin" {
 			tapinFare = leg.Fare
 		} else {
 			whFare = leg.Fare
@@ -569,19 +588,19 @@ func TestTapinQuoteConnectedLegPricedFromInquiryMixedCart(t *testing.T) {
 	if tapinFare != 61864 {
 		t.Fatalf("tapin leg fare = %d, want 61864 (618636 Rial passthrough)", tapinFare)
 	}
-	if whFare != 12000 {
-		t.Fatalf("warehouse leg fare = %d, want formula fare 12000", whFare)
+	if whFare != 81000 {
+		t.Fatalf("warehouse leg fare = %d, want platform Tapin fare 81000", whFare)
 	}
-	if q.Total != 61864+12000 {
-		t.Fatalf("total = %d, want %d", q.Total, 61864+12000)
+	if q.Total != 61864+81000 {
+		t.Fatalf("total = %d, want %d", q.Total, 61864+81000)
 	}
 	// The inquiry payload follows the captured contract: the supplier's
 	// own shop id, destination ids from the geo snapshot, inter-city
 	// service (Tehran -> Qom), declared value in Rial, the 2500 g sole
 	// legacy SKU when variantId is omitted, and no sub-1kg padding.
 	calls := mock.calls("/check-price/")
-	if len(calls) != 1 {
-		t.Fatalf("check-price calls = %d, want 1", len(calls))
+	if len(calls) != 2 || calls[1]["shop_id"] != "central-fixture" {
+		t.Fatalf("missing distinct central inquiry, got %d calls", len(calls))
 	}
 	c := calls[0]
 	if c["shop_id"] != "9b2f6d10-3f6d-4c1a-9c8a-2b7d11111111" {
@@ -753,6 +772,7 @@ func TestTapinQuoteUnconnectedWarehouseFailsClosed(t *testing.T) {
 // no shipping_quote_changed, and the charged shipping equals the quote.
 func TestTapinOrderCreationAcceptsTapinPricedQuote(t *testing.T) {
 	rp := tapinTestSetup(t)
+	configureCentralPickup(t, rp.db, rp.supplierRepo.TapinCipher())
 	newTapinMock(t)
 
 	rec := tapinQuoteRequest(t, rp, `{"productId":"p-tapin","quantity":2},{"productId":"p-central","quantity":1}`, tapinQuoteDestQom)
@@ -775,6 +795,17 @@ func TestTapinOrderCreationAcceptsTapinPricedQuote(t *testing.T) {
 		t.Fatalf("order shipping_cost = %d, want quoted total %d", shipping, q.Total)
 	}
 
+	var legsOK bool
+	if err := rp.db.QueryRow(`SELECT COUNT(*)=2 AND SUM(fare)=$2 AND bool_and(source='tapin' AND NOT estimated)
+       AND COUNT(*) FILTER(WHERE warehouse_id='wh-central' AND supplier_id IS NULL AND fare=81000)=1
+       AND COUNT(*) FILTER(WHERE supplier_warehouse_id='swh-tapin' AND supplier_id='sup-tapin' AND fare=61864)=1
+       FROM order_shipping_legs WHERE order_id=$1`, orderID, q.Total).Scan(&legsOK); err != nil || !legsOK {
+		t.Fatal("mixed fare snapshot", err)
+	}
+	fares, err := rp.orderRepo.CentralShippingFares(context.Background(), orderID)
+	if err != nil || len(fares) != 1 || fares[0] != 81000 {
+		t.Fatal("central fare breakdown", err)
+	}
 	// Control: a bogus quote id is still rejected.
 	bad := tapinCreateOrder(t, rp, strings.Replace(body, q.QuoteID, "deadbeefdeadbeef", 1))
 	if bad.Code != http.StatusBadRequest || !strings.Contains(bad.Body.String(), "shipping_quote_changed") {

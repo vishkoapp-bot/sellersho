@@ -254,7 +254,7 @@ func gap13Setup(t *testing.T) *gap13Repos {
 		`CREATE TABLE order_item_origins (id TEXT PRIMARY KEY, order_id TEXT, order_item_id TEXT, leg_index INT, origin_type TEXT, supplier_id TEXT, warehouse_id TEXT, supplier_warehouse_id TEXT, origin_label TEXT, quantity INT,
 			-- TEST-02 round 4: full demanded set (shared-DB pollution repair)
 			created_at timestamp with time zone NOT NULL DEFAULT now())`,
-		`CREATE TABLE supplier_shipments (id TEXT PRIMARY KEY, order_id TEXT, supplier_id TEXT, shipping_address JSONB, customer_phone TEXT, customer_name TEXT, status TEXT DEFAULT 'pending'::character varying , created_at TIMESTAMPTZ DEFAULT now() , updated_at TIMESTAMPTZ DEFAULT now() ,
+		`CREATE TABLE supplier_shipments (supplier_warehouse_id text,shipping_fare bigint,id TEXT PRIMARY KEY, order_id TEXT, supplier_id TEXT, shipping_address JSONB, customer_phone TEXT, customer_name TEXT, status TEXT DEFAULT 'pending'::character varying , created_at TIMESTAMPTZ DEFAULT now() , updated_at TIMESTAMPTZ DEFAULT now() ,
 			-- TEST-02: shape-compatible columns (shared-DB pollution repair)
 			tracking_number VARCHAR(255),
 			-- TEST-02 round 4: full demanded set (shared-DB pollution repair)
@@ -318,6 +318,7 @@ func gap13Setup(t *testing.T) *gap13Repos {
 	if _, err = db.Exec(`UPDATE supplier_warehouses SET tapin_shop_id=id,tapin_token_encrypted=$1,tapin_province_id=1,tapin_city_id=1 WHERE id IN ('swh-direct-only','swh-both')`, secret); err != nil {
 		t.Fatal(err)
 	}
+	configureCentralPickup(t, db, cipher)
 	seedShippingInventoryFixtureLot(t, db, "p-wh-directonly", "sup-direct-only", "", "swh-direct-only", 10)
 	seedShippingInventoryFixtureLot(t, db, "p-direct-both", "sup-both", "", "swh-both", 10)
 	seedShippingInventoryFixtureLot(t, db, "p-direct-none", "sup-none", "wh-central", "", 10)

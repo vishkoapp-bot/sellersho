@@ -417,7 +417,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
           && cards[0].textContent?.includes('انبار غرب');
       });
       assert.equal(await page.$eval(orderOrigin, control => (control as HTMLSelectElement).value), 'west');
-      await page.click('.order-row .merchant-meta');
+      await page.click('.order-row .parcel-source');
       await page.waitForSelector('.order-detail article');
       assert.equal(await page.$('.order-row'), null);
       await page.goBack();

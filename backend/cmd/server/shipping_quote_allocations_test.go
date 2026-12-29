@@ -162,10 +162,10 @@ func checkout02OrderBody(items, quoteID string) string {
 func TestCheckout02StaleQuoteRejectedNoOrderCreated(t *testing.T) {
 	rp := tapinTestSetup(t)
 	checkout02CleanupLots(t, rp)
+	configureCentralPickup(t, rp.db, rp.supplierRepo.TapinCipher())
 	newTapinMock(t)
 
-	// Quote for the warehouse product p-central x1 (formula leg, no
-	// Tapin call: unconnected supplier).
+	// The platform account prices warehouse stock even for an unconnected supplier.
 	rec := tapinQuoteRequest(t, rp, `{"productId":"p-central","quantity":1}`, tapinQuoteDestQom)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("quote status = %d, body %s", rec.Code, rec.Body.String())
@@ -201,10 +201,14 @@ func TestCheckout02StaleQuoteRejectedNoOrderCreated(t *testing.T) {
 func TestCheckout02SameLegsDifferentAllocationsHTTP(t *testing.T) {
 	rp := tapinTestSetup(t)
 	checkout02CleanupLots(t, rp)
+	configureCentralPickup(t, rp.db, rp.supplierRepo.TapinCipher())
 	newTapinMock(t)
 
 	if _, err := rp.db.Exec(`INSERT INTO products (id,title,slug,category_slug,supplier_id,original_price,supplier_base_cost,platform_margin,is_original,stock,image_url,description,warehouse_name,preparation_days,supplier_warranty,is_featured,is_special_deal,fulfillment_method,supply_option,is_active,brand,spn_number,weight_grams) VALUES ('p-central2','کالای انباری ۲','central-good-2','digital','sup-plain',500000,400000,0,TRUE,10,'img','desc','انبار مرکزی تهران',1,'گارانتی',FALSE,FALSE,'warehouse','1day',TRUE,'برند',50000105,1000)`); err != nil {
 		t.Fatalf("seed p-central2: %v", err)
+	}
+	if _, err := rp.db.Exec("UPDATE products SET length_mm=100,width_mm=100,height_mm=100 WHERE id='p-central2'"); err != nil {
+		t.Fatal(err)
 	}
 	seedShippingInventoryFixtureLot(t, rp.db, "p-central2", "sup-plain", "wh-central", "", 10)
 

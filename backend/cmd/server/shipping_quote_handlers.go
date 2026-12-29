@@ -361,7 +361,6 @@ func quoteDestinationKey(d shippingQuoteDestination) string {
 
 // resolveQuoteLines turns request lines into catalog-resolved lines.
 // Unknown products are an invalid quote, not a zero-weight guess.
-//
 var errShippingMethodsUnavailable = fmt.Errorf("shipping methods unavailable")
 
 // Gap 13: every line's Fulfillment is the RESOLVED routing from
@@ -540,11 +539,8 @@ func handleShippingQuote(w http.ResponseWriter, r *http.Request, ctx context.Con
 		http.Error(w, `{"error":"shipping_amount_out_of_range"}`, http.StatusBadRequest)
 		return
 	}
-	// Tapin-connected supplier legs are priced by Tapin's live price
-	// inquiry, not the formula (owner directive, gaps 1-3). The step
-	// fails closed: an inquiry error fails the whole quote with the
-	// upstream message — a connected leg is never silently repriced
-	// by the formula.
+	// Every pickup needs a live Tapin fare. Never return the intermediate
+	// formula amounts if a supplier or central inquiry fails.
 	if err := priceTapinQuoteLegs(ctx, tapinRepositoryFor(db, supplierRepo), &quote, lines, *req.Destination); err != nil {
 		if writeDependencyOverload(w, err) {
 			return
@@ -627,18 +623,9 @@ func resolveQuoteOrigins(ctx context.Context, db *sql.DB, lines []shippingQuoteL
 		}
 		plans[key] = plan
 	}
-	// The supplier shipment model/provider registration currently has one
-	// parcel per supplier. Reject unsupported multiple pickup origins before
-	// payment, rather than pricing several pickups then choosing one later.
-	pickupBySupplier := map[string][]repository.SupplierOrderLine{}
 	for _, line := range result {
-		if line.Fulfillment == "supplier_direct" {
-			pickupBySupplier[line.SupplierID] = append(pickupBySupplier[line.SupplierID], repository.SupplierOrderLine{OriginWarehouseID: line.SupplierWarehouseID, Quantity: line.Quantity})
-		}
-	}
-	for _, lines := range pickupBySupplier {
-		if _, err := repository.SingleSupplierPickupOrigin(lines); err != nil {
-			return nil, err
+		if line.Fulfillment == "supplier_direct" && (line.SupplierID == "" || line.SupplierWarehouseID == "" || line.Quantity <= 0) {
+			return nil, fmt.Errorf("incomplete supplier pickup allocation")
 		}
 	}
 	return result, nil

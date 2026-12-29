@@ -1,6 +1,6 @@
 package main
 
-// Supplier-direct quotes and order-time repricing use the exact inventory
+// Central and supplier-direct quotes and order-time repricing use the exact inventory
 // origin. Only a definitive Tipax activation refusal or parcel size limit
 // can select Tapin Post. Neither branch permits a local tariff fallback.
 import (
@@ -10,7 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -190,7 +192,7 @@ func priceTapinQuoteLegs(ctx context.Context, tapinRepo *repository.TapinReposit
 		return quote.PricingError
 	}
 	if tapinRepo == nil || quote == nil {
-		return nil
+		return &tapinQuoteError{Message: tapinMsgUnreachable}
 	}
 	// Group lines by leg origin key, exactly as computeShippingQuote
 	// grouped them into quote.Legs.
@@ -208,16 +210,30 @@ func priceTapinQuoteLegs(ctx context.Context, tapinRepo *repository.TapinReposit
 	for i := range quote.Legs {
 		leg := &quote.Legs[i]
 		legLines := linesByLeg[leg.OriginID]
-		if len(legLines) == 0 || legLines[0].Fulfillment != "supplier_direct" {
-			continue
+		if len(legLines) == 0 {
+			return &tapinQuoteError{Message: tapinMsgOriginUnmapped}
 		}
 		source := legLines[0]
+		var creds repository.SupplierTapinCredentials
+		var origin repository.SupplierOriginWarehouse
+		var err error
+		direct := source.Fulfillment == "supplier_direct"
 		for _, line := range legLines {
-			if line.SupplierID != source.SupplierID || line.SupplierWarehouseID != source.SupplierWarehouseID {
+			if (line.Fulfillment == "supplier_direct") != direct || line.WarehouseID != source.WarehouseID ||
+				line.SupplierWarehouseID != source.SupplierWarehouseID || (direct && line.SupplierID != source.SupplierID) {
 				return &tapinQuoteError{Message: tapinMsgOriginUnmapped}
 			}
 		}
-		creds, origin, err := repo.WarehouseTapin(ctx, source.SupplierID, source.SupplierWarehouseID, true)
+		if direct {
+			creds, origin, err = repo.WarehouseTapin(ctx, source.SupplierID, source.SupplierWarehouseID, true)
+		} else {
+			if source.WarehouseID == "" {
+				return &tapinQuoteError{Message: tapinMsgOriginUnmapped}
+			}
+			// Same precedence as the platform settings: a managed pair is
+			// authoritative. Never mix a partial override with a stored token.
+			creds, origin, err = repo.CentralPickup(ctx, source.WarehouseID, strings.TrimSpace(os.Getenv("TAPIN_PLATFORM_SHOP_ID")), strings.TrimSpace(os.Getenv("TAPIN_PLATFORM_TOKEN")))
+		}
 		if err != nil {
 			return &tapinQuoteError{Message: tapinMsgUnreachable}
 		}

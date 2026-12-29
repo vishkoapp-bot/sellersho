@@ -18,6 +18,7 @@ import { SupplierOrderItemIdentity, SupplierOrderLines } from './SupplierOrderIt
 import { readTapinCheck, type TapinCheck } from './supplierTapinConnection';
 
 interface SupplierOrder {
+  shippingFare?: number;
   items?: SupplierOrderItemDto[];
   originWarehouses?: SupplierOrderDto['originWarehouses'];
   id: string;
@@ -177,8 +178,11 @@ function OrderRow({ order, open }: { order: SupplierOrder | SupplierWarehouseOrd
       سفارش <bdi dir="ltr">{order.orderNumber}</bdi>
       <ChevronLeft size={20} strokeWidth={1.5} aria-hidden />
     </button></h3>
-    <span className="supply-tag">{status}</span>
-    <p className="merchant-meta">{[party, orderDate(order.createdAt), origin].filter(Boolean).join(' · ')}</p>
+    <span className="supply-tag" data-stage={order.status}>{status}</span>
+    <p className="merchant-meta">{[party, orderDate(order.createdAt)].filter(Boolean).join(' · ')}</p>
+    {direct && <div className="parcel-source"><Truck size={16} strokeWidth={1.5} aria-hidden />{origin || 'مبدأ ثبت‌نشده'}
+      {order.shippingFare != null && <span>{fa(order.shippingFare)} تومان</span>}
+    </div>}
     {items.length > 0 && <p className="order-line-title">{items[0].productTitle}
       {items.length > 1 && <span> و {fa(items.length - 1)} قلم دیگر</span>}</p>}
     {direct ? <DispatchDeadline order={order} /> : <strong>{fa(order.itemsTotal)} تومان</strong>}
@@ -290,7 +294,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   useEffect(() => {
     if (!selectedOrder) return;
     let current = true;
-    supplierApi.getTapinSettings(selectedOrder.orderId)
+    supplierApi.getTapinSettings(selectedOrder.orderId, selectedOrder.id)
       .then((res) => { if (current) setTapinSettings(res?.tapinConnected ? 'saved' : 'missing'); })
       .catch(() => { if (current) setTapinSettings('error'); });
     setTipaxBoxesError(false);
@@ -307,7 +311,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
       tapinCheckRequest.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedOrder?.orderId, settingsAttempt]);
+  }, [selectedOrder?.orderId, selectedOrder?.id, settingsAttempt]);
 
   // Post box IDs/dimensions belong to Tapin's provider catalogue and must not
   // reuse the local Tipax catalogue. Load them only when the supplier chooses
@@ -317,7 +321,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     let current = true;
     setPostTapinBoxesLoading(true);
     setPostTapinBoxesError('');
-    supplierApi.getTapinPostBoxes(selectedOrder.orderId)
+    supplierApi.getTapinPostBoxes(selectedOrder.orderId, selectedOrder.id)
       .then((res) => {
         if (!current) return;
         const boxes = res.boxes || [];
@@ -336,7 +340,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
       })
       .finally(() => { if (current) setPostTapinBoxesLoading(false); });
     return () => { current = false; };
-  }, [selectedOrder?.orderId, tapinService, tapinSettings, catalogueAttempt]);
+  }, [selectedOrder?.orderId, selectedOrder?.id, tapinService, tapinSettings, catalogueAttempt]);
 
   const openShipping = (ord: SupplierOrder) => {
     setShipMode('manual');
@@ -363,7 +367,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     setCheckingTapin(true);
     setTapinCheck(null);
     try {
-      const result = await supplierApi.testTapinConnection(request.signal, tapinService, selectedOrder.orderId);
+      const result = await supplierApi.testTapinConnection(request.signal, tapinService, selectedOrder.orderId, selectedOrder.id);
       if (!request.signal.aborted) setTapinCheck(readTapinCheck(result, tapinService));
     } catch (cause) {
       if (!request.signal.aborted) setTapinCheck({ kind: 'error', message: cause instanceof Error ? cause.message : 'بررسی اتصال تاپین انجام نشد.' });
@@ -544,7 +548,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     if (addonsByOrder[ord.id]) return;
     setLoadingAddonId(ord.id);
     try {
-      const result = await supplierApi.getOrderAddons(ord.orderId);
+      const result = await supplierApi.getOrderAddons(ord.orderId, ord.id);
       if (attempt === addonRequest.current) setAddonsByOrder(prev => ({ ...prev, [ord.id]: result }));
     } catch {
       if (attempt === addonRequest.current) setAddonFailure(ord.id);
@@ -618,8 +622,8 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
     const expectedCarrier = viaTapin ? `tapin-${tapinService}` : carrier;
     try {
       const result = await supplierApi.submitShipping(order.orderId, viaTapin ? {
-        viaTapin: true, tapinService, tapinBoxId: tapinBoxId || undefined,
-      } : { carrier, trackingNumber: enteredTracking });
+        shipmentId: order.id, viaTapin: true, tapinService, tapinBoxId: tapinBoxId || undefined,
+      } : { shipmentId: order.id, carrier, trackingNumber: enteredTracking });
       if (!isCurrent()) return;
       const tracking = result?.trackingNumber;
       if (!result?.success || !result.status || !hasTrackingStage(result.status) || result.carrier !== expectedCarrier
@@ -713,7 +717,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   const warehouseDetail = location.warehouse ? warehouseOrders.find(order => order.orderId === location.id) : null;
   const orderStatus = ordersView === 'warehouse'
     ? warehouseLoaded && !warehouseLoading && !warehouseError ? fa(warehouseTotal) + ' سفارش انبار مرکزی' : undefined
-    : !loading && !loadError && backendOrders.length ? fa(backendOrders.length) + ' سفارش در این فهرست' : undefined;
+    : !loading && !loadError && backendOrders.length ? fa(backendOrders.length) + ' مرسوله در این فهرست' : undefined;
   const waitingForShipping = acceptingId ? 'در حال ثبت تغییر سفارش…' : undefined;
   const shippingBlocked = shipMode !== 'tapin' ? undefined
     : !isTapinCheckReady(tapinCheck) ? 'برای ثبت مرسوله، اتصال سرویس را بررسی کن.'
@@ -757,6 +761,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
       <p className="merchant-meta">{(ord.originWarehouses?.length ?? 0) > 1 ? 'انبارهای مبدأ' : 'انبار مبدأ'}{' '}
         <strong>{ord.originWarehouses?.map(warehouse => warehouse.name).join('، ') || 'ثبت‌نشده'}</strong>
       </p>
+      {ord.shippingFare != null && <div className="supply-between"><span>هزینهٔ ارسال این مرسوله</span><strong>{fa(ord.shippingFare)} تومان</strong></div>}
       {ord.trackingNumber && <div className="supply-between">
         <span>{ord.carrier ? ord.carrier + ' · ' : ''}کد رهگیری <bdi dir="ltr">{ord.trackingNumber}</bdi></span>
         {ord.carrier === 'tapin-tipax' && <PanelAction secondary pending={labelShipmentId === ord.id}
@@ -942,7 +947,8 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
                 action={<PanelAction onClick={resetFilters}>پاک کردن فیلترها و دیدن همه سفارش‌ها</PanelAction>} />
             )
           ) : (
-            <div className="supply-rows orders-register">
+            <div className="supply-rows orders-register direct-register">
+              <div className="register-head" aria-hidden="true"><span>سفارش و خریدار</span><span>انبار و کرایه</span><span>وضعیت</span><span>مهلت ارسال</span></div>
               {backendOrders.map(ord => <OrderRow key={ord.id} order={ord} open={() => openOrder(ord)} />)}
             </div>
           )}

@@ -875,6 +875,7 @@ func handleCreateOrder(
 	// it is recomputed from the same cart + destination, and a
 	// mismatch is shipping_quote_changed, exactly like live.
 	var shippingCost int64 = 0
+	var shipmentLegs []domain.ShippingLeg
 	var shippingQuoteID string
 	if strings.TrimSpace(req.ShippingQuoteID) != "" {
 		rates, rerr := loadShippingRates(ctx, db)
@@ -904,6 +905,20 @@ func handleCreateOrder(
 			}
 			http.Error(w, tapinQuoteErrorBody(terr), http.StatusBadRequest)
 			return
+		}
+		byPickup := make(map[string]shippingQuoteLine)
+		for _, line := range quoteLines {
+			key, _ := legOrigin(line)
+			byPickup[key] = line
+		}
+		for _, leg := range quote.Legs {
+			source := byPickup[leg.OriginID]
+			pickup := domain.ShippingLeg{Index: leg.LegIndex, Label: leg.OriginLabel, Fare: leg.Fare, WeightGrams: leg.WeightGrams, WarehouseID: source.WarehouseID}
+			if source.Fulfillment == "supplier_direct" {
+				pickup.SupplierID = source.SupplierID
+				pickup.SupplierWarehouseID = source.SupplierWarehouseID
+			}
+			shipmentLegs = append(shipmentLegs, pickup)
 		}
 		if quote.QuoteID != req.ShippingQuoteID {
 			http.Error(w, `{"error":"shipping_quote_changed"}`, http.StatusBadRequest)
@@ -953,6 +968,7 @@ func handleCreateOrder(
 		TrackingCode:               trackingCode,
 		ShippingCost:               shippingCost,
 		ShippingQuoteID:            shippingQuoteID,
+		ShippingLegs:               shipmentLegs,
 		DropshipperProfit:          dropshipperProfit,
 		SellerDiscountAmount:       sellerDiscountTotal,
 		DiscountCode:               discountCodeForOrder,
@@ -979,13 +995,23 @@ func handleCreateOrder(
 		order.CouponDiscountAmount = &couponDiscountTotal
 	}
 
-	shipments := make([]domain.SupplierShipment, 0, len(directSupplierIDs))
-	if len(directSupplierIDs) > 0 && shipmentRepo != nil {
-		for directShipSupplierID := range directSupplierIDs {
+	var shipments []domain.SupplierShipment
+	if len(directSupplierIDs) > 0 {
+		if shipmentRepo == nil {
+			http.Error(w, `{"error":"shipment_service_unavailable"}`, http.StatusServiceUnavailable)
+			return
+		}
+		for _, leg := range shipmentLegs {
+			if leg.SupplierID == "" {
+				continue
+			}
+			fare := leg.Fare
 			shipments = append(shipments, domain.SupplierShipment{
-				ID:         fmt.Sprintf("ship-%s-%s", uuid.NewString(), directShipSupplierID),
-				OrderID:    order.ID,
-				SupplierID: directShipSupplierID,
+				ID:                "ship-" + uuid.NewString(),
+				OrderID:           order.ID,
+				SupplierID:        leg.SupplierID,
+				PickupWarehouseID: leg.SupplierWarehouseID,
+				ShippingFare:      &fare,
 				ShippingAddress: domain.ShippingAddress{
 					Province:   req.CustomerInfo.Province,
 					City:       req.CustomerInfo.City,
@@ -1675,6 +1701,11 @@ func handleOrderShipping(w http.ResponseWriter, r *http.Request, ctx context.Con
 	// their own leg resolves.
 	if supplierScoped {
 		response["shippingLabel"] = ""
+		// An untracked supplier pickup must not inherit another parcel's
+		// tracking information from the aggregate order.
+		response["carrier"] = ""
+		response["trackingNumber"] = ""
+		response["trackingCode"] = ""
 	}
 	if supplierScoped && shipmentRepo != nil {
 		// Supplier-only callers see only their own leg's carrier/tracking:
@@ -1699,12 +1730,6 @@ func handleOrderShipping(w http.ResponseWriter, r *http.Request, ctx context.Con
 				"deliveredAt":    own.DeliveredAt,
 				"status":         own.Status,
 			}
-		} else {
-			// Fail closed: no own leg, so no other leg's carrier,
-			// tracking number, or order-level tracking code.
-			response["carrier"] = ""
-			response["trackingNumber"] = ""
-			response["trackingCode"] = ""
 		}
 	} else if order.FulfillmentMethod == "supplier_direct" && shipmentRepo != nil {
 		shipment, err := shipmentRepo.GetShipmentByOrderID(ctx, order.ID)
@@ -1716,6 +1741,24 @@ func handleOrderShipping(w http.ResponseWriter, r *http.Request, ctx context.Con
 				"deliveredAt":    shipment.DeliveredAt,
 				"status":         shipment.Status,
 			}
+		}
+	}
+	if shipmentRepo != nil && (order.FulfillmentMethod == "supplier_direct" || order.FulfillmentMethod == "mixed") {
+		parcels, err := shipmentRepo.OrderParcels(ctx, order.ID, claims.UserID, supplierScoped)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		response["shipments"] = parcels
+	}
+	if !supplierScoped && (order.FulfillmentMethod == "mixed" || order.FulfillmentMethod == "warehouse") {
+		fares, err := orderRepo.CentralShippingFares(ctx, order.ID)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		if len(fares) > 0 {
+			response["centralFares"] = fares
 		}
 	}
 	json.NewEncoder(w).Encode(response)

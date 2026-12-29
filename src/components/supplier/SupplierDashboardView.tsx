@@ -258,7 +258,7 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
           {!contractSaving && <WorkspaceAlternatives current="supplier" />}
         </SupplierDialog>
         ) : null}>
-          <div className="supply-content min-w-0">
+          <div className="supply-content min-w-0" data-supplier-page={visibleTab}>
             {!currentTab && (
               <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-7 text-amber-950">
                 دسترسی‌های حساب دریافت نشد. برای تازه‌کردن دسترسی، دوباره وارد حساب شو.
@@ -316,7 +316,7 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
               }} className="mb-3 inline-flex min-h-11 items-center rounded-xl border border-brand-border bg-white px-4 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">بازگشت به آماده‌سازی محموله</a>}
               <SupplierMyWarehousesTab />
             </>}
-            {visibleTab === 'shipping-methods' && <SupplierShippingMethodsTab />}
+            {visibleTab === 'shipping-methods' && <SupplierShippingMethodsTab onWarehouses={allowedTabs.some(t => t.id === 'my-warehouses') ? () => navigateTab('my-warehouses') : undefined} />}
             {visibleTab === 'profile' && <SupplierProfileTab onOpenWarehouses={() => navigateTab('my-warehouses')} />}
             {visibleTab === 'contract' && <SupplierContractTab />}
             {visibleTab === 'support' && <SellerSupportTab role="supplier" />}

@@ -143,6 +143,8 @@ export interface BackendOrderDto {
 }
 
 export interface OrderShippingInfo {
+  centralFares?: number[];
+  shipments?: { carrier?: string; trackingNumber?: string; fare?: number; status: string }[];
   success: boolean;
   orderId: string;
   orderNumber: string;

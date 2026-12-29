@@ -18,6 +18,12 @@ interface OrderTrackingModalProps {
   central?: boolean;
 }
 
+const parcelStatus: Record<string, string> = {
+  pending: 'در انتظار آماده‌سازی', processing: 'در حال آماده‌سازی', ready: 'آمادهٔ ارسال',
+  stock_issue: 'در حال بررسی موجودی', shipped: 'ارسال‌شده', in_transit: 'در مسیر',
+  delivered: 'تحویل‌شده', delivered_confirmed: 'تحویل تأیید شده', cancelled: 'لغوشده', failed: 'ارسال ناموفق',
+};
+
 type ReceiptLookup =
   | { scope: string; kind: 'loading' | 'not-found' | 'error' | 'private' }
   | { scope: string; kind: 'public'; result: PublicOrderStatus };
@@ -207,18 +213,36 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ viewerRo
               <TrackingTimeline status={isSeller ? shippingInfo?.status || current.status : customerOrderStage(current)} />
 
               {shippingInfo && (
-                <section className="tracking-card" aria-label="مشخصات ارسال">
-                  <h3>مشخصات ارسال</h3>
-                  <dl className="tracking-facts">
-                    {(shippingInfo.carrier || shippingInfo.shipment?.carrier) && <Fact label="شرکت حمل">{shippingInfo.carrier || shippingInfo.shipment?.carrier}</Fact>}
-                    {(shippingInfo.trackingNumber || shippingInfo.shipment?.trackingNumber) && <Fact label="شماره مرسوله"><bdi>{shippingInfo.trackingNumber || shippingInfo.shipment?.trackingNumber}</bdi></Fact>}
-                    {shippingInfo.boxSize && <Fact label="اندازه بسته">{shippingInfo.boxSize}</Fact>}
-                    {shippingInfo.weightGrams != null && <Fact label="وزن">{toPersianDigits(shippingInfo.weightGrams)} گرم</Fact>}
-                    {shippingInfo.packedAt && <Fact label="زمان بسته‌بندی">{shippingInfo.packedAt}</Fact>}
-                    {shippingInfo.shippedAt && <Fact label="زمان ارسال">{shippingInfo.shippedAt}</Fact>}
-                    <Fact label="مهلت مرجوعی"><ReturnWindowBadge returnWindowEndsAt={shippingInfo.returnWindowEndsAt} /></Fact>
-                  </dl>
-                </section>
+                <>
+                  {shippingInfo.shipments?.map((parcel, i) => (
+                    <section className="tracking-card" key={i} aria-label={`مرسولهٔ ${toPersianDigits(i + 1)}`}>
+                      <h3>مرسولهٔ {toPersianDigits(i + 1)}</h3>
+                      <dl className="tracking-facts">
+                        <Fact label="وضعیت">{parcelStatus[parcel.status] ?? 'در حال بررسی'}</Fact>
+                        {parcel.fare != null && <Fact label="هزینهٔ ارسال">{formatPrice(parcel.fare)} تومان</Fact>}
+                        {parcel.carrier && <Fact label="شرکت حمل">{parcel.carrier === 'tapin-post' ? 'پست' : parcel.carrier === 'tapin-tipax' ? 'تیپاکس' : parcel.carrier}</Fact>}
+                        {parcel.trackingNumber && <Fact label="کد رهگیری"><bdi dir="ltr">{parcel.trackingNumber}</bdi></Fact>}
+                      </dl>
+                    </section>
+                  ))}
+                  <section className="tracking-card" aria-label="مشخصات ارسال">
+                    <h3>{shippingInfo.centralFares?.length ? 'ارسال از انبار مرکزی' : 'مشخصات ارسال'}</h3>
+                    <dl className="tracking-facts">
+                      {shippingInfo.centralFares?.map((fare, index, fees) => (
+                        <Fact key={index} label={fees.length === 1 ? 'هزینهٔ ارسال' : `هزینهٔ مرسولهٔ ${toPersianDigits(index + 1)}`}>{formatPrice(fare)} تومان</Fact>
+                      ))}
+                      {(!shippingInfo.shipments?.length || shippingInfo.fulfillmentMethod === 'mixed') && <>
+                        {(shippingInfo.carrier || shippingInfo.shipment?.carrier) && <Fact label="شرکت حمل">{shippingInfo.carrier || shippingInfo.shipment?.carrier}</Fact>}
+                        {(shippingInfo.trackingNumber || shippingInfo.shipment?.trackingNumber) && <Fact label="شماره مرسوله"><bdi>{shippingInfo.trackingNumber || shippingInfo.shipment?.trackingNumber}</bdi></Fact>}
+                      </>}
+                      {shippingInfo.boxSize && <Fact label="اندازه بسته">{shippingInfo.boxSize}</Fact>}
+                      {shippingInfo.weightGrams != null && <Fact label="وزن">{toPersianDigits(shippingInfo.weightGrams)} گرم</Fact>}
+                      {shippingInfo.packedAt && <Fact label="زمان بسته‌بندی">{shippingInfo.packedAt}</Fact>}
+                      {shippingInfo.shippedAt && <Fact label="زمان ارسال">{shippingInfo.shippedAt}</Fact>}
+                      <Fact label="مهلت مرجوعی"><ReturnWindowBadge returnWindowEndsAt={shippingInfo.returnWindowEndsAt} /></Fact>
+                    </dl>
+                  </section>
+                </>
               )}
               {isSeller && !shippingInfo && (shippingError ? (
                 <div className="tracking-notice tracking-notice--error" role="alert">

@@ -124,7 +124,12 @@ func (h *SupplierHandlers) shippingCredentials(r *http.Request, supplierID strin
 	if !r.URL.Query().Has("orderId") {
 		return h.tapinRepo.GetSupplierCredentials(r.Context(), supplierID)
 	}
-	lines, err := h.tapinRepo.ListSupplierOrderLines(r.Context(), r.URL.Query().Get("orderId"), supplierID)
+	orderID := r.URL.Query().Get("orderId")
+	parcel, err := h.tapinRepo.GetShipmentTapinState(r.Context(), supplierID, orderID, r.URL.Query().Get("shipmentId"))
+	if err != nil || parcel == nil {
+		return repository.SupplierTapinCredentials{}, err
+	}
+	lines, err := h.tapinRepo.ListSupplierOrderLines(r.Context(), orderID, supplierID, parcel.PickupWarehouseID)
 	if err != nil {
 		return repository.SupplierTapinCredentials{}, err
 	}
@@ -696,7 +701,7 @@ func (h *SupplierHandlers) HandleGetSupplierOrderAddons(w http.ResponseWriter, r
 	if !ok {
 		return
 	}
-	addons, err := h.supplierRepo.GetSupplierOrderAddons(r.Context(), supplierID, orderID)
+	addons, err := h.supplierRepo.GetSupplierOrderAddons(r.Context(), supplierID, orderID, r.URL.Query().Get("shipmentId"))
 	if err != nil {
 		writeInternalError(w, err)
 		return

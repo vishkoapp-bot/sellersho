@@ -312,7 +312,7 @@ CREATE TABLE ledger_entries (
 	date timestamp with time zone NOT NULL DEFAULT now(),
 	operator character varying(100),
 	related_order_or_dispute character varying(50));
-CREATE TABLE supplier_shipments (
+CREATE TABLE supplier_shipments (supplier_warehouse_id text,shipping_fare bigint,
 	id TEXT PRIMARY KEY,
 	order_id TEXT NOT NULL,
 	supplier_id VARCHAR(50),

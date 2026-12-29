@@ -334,7 +334,7 @@ func TestInventoryOriginTapinRegistrationReadsPersistedSplits(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	lines, err := NewTapinRepository(skuScopedDB(t, schema)).ListSupplierOrderLines(context.Background(), "tapin-split", "s")
+	lines, err := NewTapinRepository(skuScopedDB(t, schema)).ListSupplierOrderLines(context.Background(), "tapin-split", "s", "")
 	if err != nil || len(lines) != 2 || lines[0].OriginWarehouseID != "sw1" || lines[1].OriginWarehouseID != "sw2" || lines[0].Quantity != 1 || lines[1].Quantity != 1 {
 		t.Fatalf("registration changed persisted split: %+v %v", lines, err)
 	}

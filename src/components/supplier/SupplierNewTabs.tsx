@@ -415,7 +415,7 @@ export const SupplierMyWarehousesTab: React.FC = () => {
         throw new Error("ثبت اتصال تاپین این انبار تأیید نشد. اطلاعات را بررسی کنید.");
       }
       success(editing ? "انبار ویرایش شد." : "انبار ثبت شد.");
-      setFormOpen(false);
+      resetLookup(); setFormOpen(false);
       setEditing(null);
       setForm(WAREHOUSE_EMPTY_FORM);
       await load();
@@ -425,6 +425,12 @@ export const SupplierMyWarehousesTab: React.FC = () => {
       setSaving(false);
     }
   };
+  const [lookup, setLookup] = useState('');
+  const [missingOnly, setMissingOnly] = useState(false);
+  const normalized = (text: string) => toLatinDigits(text).replace(/ي/g, 'ی').replace(/ك/g, 'ک').trim().toLowerCase();
+  const matching = items.filter(w => (!missingOnly || !w.tapinConnected) &&
+    normalized([w.name, w.provinceName, w.cityName, w.address, w.postalCode].join(' ')).includes(normalized(lookup)));
+  const resetLookup = () => { setLookup(''); setMissingOnly(false); };
   return (
     <div className="merchant-stack">
       <SupplierSectionHeading title="انبارهای من" description="برای هر انبار، فروشگاه تاپین همان مبدأ را معرفی کنید. هزینهٔ ارسال با حساب همان انبار محاسبه می‌شود. با تغییر شهر یا شناسهٔ فروشگاه، توکن را دوباره وارد کنید."
@@ -483,32 +489,41 @@ export const SupplierMyWarehousesTab: React.FC = () => {
           <div className="merchant-line">
             <PanelAction type="submit" pending={saving}>بررسی و ذخیرهٔ انبار</PanelAction>
             <PanelAction secondary disabled={saving} title={saving ? 'در حال ذخیرهٔ انبار…' : undefined}
-              onClick={() => { setFormOpen(false); setEditing(null); setForm(WAREHOUSE_EMPTY_FORM); }}>انصراف</PanelAction>
+              onClick={() => { resetLookup(); setFormOpen(false); setEditing(null); setForm(WAREHOUSE_EMPTY_FORM); }}>انصراف</PanelAction>
           </div>
         </form>
       )}
-      {!loading && !loadError && !formOpen && items.length > 0 && <ul className="supply-rows">
-        {items.map((w, index) => <li key={w.id || index} className="supply-between">
-          <div className="min-w-0">
-            <div className="merchant-line">
-              <h3>{w.name}</h3>
-              <span className="supply-tag">{w.isActive ? 'فعال' : 'غیرفعال (مدیر)'}</span>
-              {w.isDefault && <span className="merchant-meta">پیش‌فرض</span>}
-            </div>
-            <p>{[w.provinceName, w.cityName, w.address].filter(Boolean).join('، ')}</p>
-            <div className="merchant-line merchant-meta">
-              {w.postalCode && <span>کد پستی <bdi dir="ltr">{faText(w.postalCode)}</bdi></span>}
-              {w.phone && <span>تلفن <bdi dir="ltr">{faText(w.phone)}</bdi></span>}
-            </div>
-            <p className="merchant-meta">{w.tapinConnected
-              ? <>تاپین ثبت شده · <bdi>{w.tapinShopId}</bdi></>
-              : <strong>برای ارسال مستقیم، اتصال تاپین را تکمیل کنید.</strong>}</p>
-          </div>
-          <PanelAction secondary onClick={() => openEdit(w)} aria-label={'ویرایش انبار ' + w.name}>
-            <Pencil aria-hidden size={16} />ویرایش
-          </PanelAction>
-        </li>)}
-      </ul>}
+      {!loading && !loadError && !formOpen && items.length > 0 && <>
+        <div className="pickup-tools">
+          <input type="search" className="supply-input" aria-label="جست‌وجوی انبار" placeholder="نام انبار، شهر یا کد پستی"
+            value={lookup} onChange={e => setLookup(e.target.value)} />
+          <label><input type="checkbox" checked={missingOnly} onChange={e => setMissingOnly(e.target.checked)} />
+            بدون اتصال تاپین ({fa(items.filter(w => !w.tapinConnected).length)})</label>
+        </div>
+        {!matching.length ? <SupplierEmptyState title="انباری با این مشخصات پیدا نشد." description="نام یا شهر دیگری را جست‌وجو کنید."
+          action={<PanelAction secondary onClick={resetLookup}>پاک کردن فیلترها</PanelAction>} /> :
+        <div className="pickup-register">
+          <div className="register-head" aria-hidden="true"><span>انبار</span><span>نشانی و تماس</span><span>تاپین</span><span>عملیات</span></div>
+          <ul className="supply-rows">
+            {matching.map(w => <li key={w.id}>
+              <div><h3>{w.name}</h3><span className="merchant-meta">{w.isActive ? 'فعال' : 'غیرفعال (مدیر)'}{w.isDefault && ' · پیش‌فرض'}</span></div>
+              <div>
+                <p>{[w.provinceName, w.cityName, w.address].filter(Boolean).join('، ')}</p>
+                <div className="merchant-line merchant-meta">
+                  {w.postalCode && <span>کد پستی <bdi dir="ltr">{faText(w.postalCode)}</bdi></span>}
+                  {w.phone && <span>تلفن <bdi dir="ltr">{faText(w.phone)}</bdi></span>}
+                </div>
+              </div>
+              <div><span className="supply-tag" data-stage={w.tapinConnected ? 'connected' : 'missing'}>
+                {w.tapinConnected ? 'تاپین ثبت شده' : 'تاپین ثبت نشده'}</span>
+                {w.tapinConnected && <p className="merchant-meta"><bdi>{w.tapinShopId}</bdi></p>}</div>
+              <PanelAction secondary onClick={() => openEdit(w)} aria-label={'ویرایش انبار ' + w.name}>
+                <Pencil aria-hidden size={16} strokeWidth={1.5} />{w.tapinConnected ? 'ویرایش' : 'تکمیل اطلاعات'}
+              </PanelAction>
+            </li>)}
+          </ul>
+        </div>}
+      </>}
     </div>
   );
 };
@@ -709,7 +724,7 @@ export const SupplierTapinCard: React.FC<{ primary?: boolean }> = ({ primary = t
   );
 };
 
-export const SupplierShippingMethodsTab: React.FC = () => {
+export const SupplierShippingMethodsTab: React.FC<{ onWarehouses?: () => void }> = ({ onWarehouses }) => {
   const { supplierSession } = useStore();
   const [methods, setMethods] = useState<{method: string; status: string}[]>([]);
   const [loading, setLoading] = useState(true);
@@ -786,7 +801,14 @@ export const SupplierShippingMethodsTab: React.FC = () => {
           </ul>
         </>}
       </section>
-      {supplierSession?.permissions?.includes('supplier.manage') && <SupplierTapinCard primary={!actions.length} />}
+      {onWarehouses && <div className="supply-between pickup-link">
+        <h3>اتصال تاپین برای ارسال مستقیم</h3>
+        <PanelAction secondary={actions.length > 0} onClick={onWarehouses}>تنظیم تاپین هر انبار</PanelAction>
+      </div>}
+      {supplierSession?.permissions?.includes('supplier.manage') && <details className="supply-fold">
+        <summary>حساب قدیمی تاپین</summary>
+        <SupplierTapinCard primary={!onWarehouses && !actions.length} />
+      </details>}
       <SupplierSLACard />
     </div>
   );

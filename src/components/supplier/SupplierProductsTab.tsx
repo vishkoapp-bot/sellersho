@@ -343,7 +343,10 @@ export const SupplierProductsTab: React.FC<{
               description="برای دیدن همهٔ کالاها، جستجو و فیلتر را پاک کن."
               action={<PanelAction onClick={() => { setProductQuery(''); setOfferOnly(false); }}>{offerOnly ? 'دیدن همهٔ کالاها' : 'پاک کردن جستجو'}</PanelAction>} />
           )}
-          {visibleProducts.length > 0 && <div className="supply-rows">
+          {visibleProducts.length > 0 && <div className="supply-rows product-register">
+          <div className="register-head" aria-hidden="true">
+            <span>کالا و وضعیت</span><span>قیمت عمده</span><span>موجودی</span><span>عملیات</span>
+          </div>
           {visibleProducts.map((product) => {
             const effectiveCost = product.supplierBaseCost;
             const effectiveStock = product.stock;
@@ -373,19 +376,19 @@ export const SupplierProductsTab: React.FC<{
                     </div>
                   </div>
                   <div className="supply-product-values">
-                    <span>قیمت عمده تو: <strong>{Number.isSafeInteger(effectiveCost) ? fa(effectiveCost) + ' تومان' : 'نامشخص'}</strong></span>
-                    <span>موجودی فعلی: <strong>{Number.isFinite(effectiveStock) ? fa(effectiveStock) + ' عدد' : 'نامشخص'}</strong></span>
+                    <span><span className="cell-label">قیمت عمده تو: </span><strong>{Number.isSafeInteger(effectiveCost) ? fa(effectiveCost) + ' تومان' : 'نامشخص'}</strong></span>
+                    <span><span className="cell-label">موجودی فعلی: </span><strong>{Number.isFinite(effectiveStock) ? fa(effectiveStock) + ' عدد' : 'نامشخص'}</strong></span>
                     {unitCountsByProduct[product.id] && <ProductUnitChip unitCount={sumProductUnitCount(unitCountsByProduct[product.id])} stock={effectiveStock} />}
                   </div>
                 </div>
-                <div className="merchant-line merchant-meta">
+                <div className="merchant-line merchant-meta product-route">
                   {product.brand && <span>{product.brand}</span>}
                   {product.fulfillmentMethod && <span>{product.fulfillmentMethod === 'supplier_direct' ? 'ارسال مستقیم' : 'ارسال از انبار مرکزی'}</span>}
                   {product.fulfillmentMethod === 'supplier_direct' && <span>مبدأ: {originDisplay}</span>}
                 </div>
                 {supplierProposedOffers.filter(p => p.entity_type === 'product_amendment' && p.productId === product.id && p.status === 'pending').map(p =>
                   <p className="merchant-meta" key={p.id}>{p.title.split(' • ')[0]} در انتظار تأیید سوپرادمین</p>)}
-                <div className="supply-between">
+                <div className="supply-between product-tools">
                   <PanelAction secondary onClick={() => openEdit(product)}>
                     <Edit3 aria-hidden size={16} strokeWidth={1.5} />ویرایش کالا
                   </PanelAction>

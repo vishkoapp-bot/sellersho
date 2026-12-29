@@ -261,6 +261,15 @@ func (r *OrderRepository) insertOrderWithShipmentsTx(ctx context.Context, tx *sq
 		}
 	}
 
+	for _, leg := range order.ShippingLegs {
+		_, err := tx.ExecContext(ctx, `INSERT INTO order_shipping_legs
+            (order_id, leg_index, origin_label, supplier_id, warehouse_id, supplier_warehouse_id, fare, source, estimated, weight_grams)
+            VALUES ($1,$2,$3,NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),$7,'tapin',false,$8)`,
+			order.ID, leg.Index, leg.Label, leg.SupplierID, leg.WarehouseID, leg.SupplierWarehouseID, leg.Fare, leg.WeightGrams)
+		if err != nil {
+			return fmt.Errorf("persist shipping leg: %w", err)
+		}
+	}
 	for _, shipment := range shipments {
 		addressJSON, err := json.Marshal(shipment.ShippingAddress)
 		if err != nil {
@@ -272,15 +281,36 @@ func (r *OrderRepository) insertOrderWithShipmentsTx(ctx context.Context, tx *sq
 		}
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO supplier_shipments (
-				id, order_id, supplier_id, shipping_address, customer_phone, customer_name, status, created_at, updated_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
-		`, shipment.ID, shipment.OrderID, shipment.SupplierID, addressJSON, shipment.CustomerPhone, shipment.CustomerName, status)
+				id, order_id, supplier_id, shipping_address, customer_phone, customer_name, status, created_at, updated_at, supplier_warehouse_id, shipping_fare
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW(), NULLIF($8,''), $9)
+		`, shipment.ID, shipment.OrderID, shipment.SupplierID, addressJSON, shipment.CustomerPhone, shipment.CustomerName, status, shipment.PickupWarehouseID, shipment.ShippingFare)
 		if err != nil {
 			return fmt.Errorf("failed to insert supplier shipment: %w", err)
 		}
 	}
 
 	return nil
+}
+
+// CentralShippingFares returns the verified checkout amounts without exposing
+// internal pickup identities. Legacy orders have no per-site breakdown.
+func (r *OrderRepository) CentralShippingFares(ctx context.Context, orderID string) ([]int64, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT fare FROM order_shipping_legs
+		WHERE order_id=$1 AND warehouse_id IS NOT NULL AND supplier_id IS NULL
+		AND supplier_warehouse_id IS NULL AND source='tapin' AND NOT estimated ORDER BY leg_index`, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var fares []int64
+	for rows.Next() {
+		var fare int64
+		if err := rows.Scan(&fare); err != nil {
+			return nil, err
+		}
+		fares = append(fares, fare)
+	}
+	return fares, rows.Err()
 }
 
 // GetOrderByID retrieves an order with its items by ID

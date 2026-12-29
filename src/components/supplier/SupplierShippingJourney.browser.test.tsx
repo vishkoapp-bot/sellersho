@@ -184,7 +184,7 @@ test('direct dispatch verifies saved Tapin credentials and keeps manual shipping
     await click(page, 'تأیید و ثبت');
     await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('ارسال شده'));
     assert.equal(handovers, 1);
-    assert.deepEqual(submitted, [{ viaTapin: true, tapinService: 'tipax' }, { carrier: 'پست پیشتاز', trackingNumber: '882201234567' }]);
+    assert.deepEqual(submitted, [{ shipmentId: 'shipment', viaTapin: true, tapinService: 'tipax' }, { shipmentId: 'shipment', carrier: 'پست پیشتاز', trackingNumber: '882201234567' }]);
   });
 });
 
@@ -199,8 +199,12 @@ test('mobile supplier registers a Post shipment with the provider box catalogue'
     const path = url.pathname.replace('/api/v1/supplier', '');
     if (['/tapin/settings', '/tapin/post-boxes', '/tapin/test'].includes(path)) {
       assert.equal(url.searchParams.get('orderId'), shipment.orderId);
+      assert.equal(url.searchParams.get('shipmentId'), shipment.id);
     }
-    if (path === '/orders') response.end(JSON.stringify({ orders: [shipment] }));
+    if (path === '/orders') response.end(JSON.stringify({ orders: [
+      { ...shipment, id: 'sibling', shippingFare: 61864, originWarehouses: [{ id: 'north', name: 'انبار شمال' }] },
+      { ...shipment, shippingFare: 72111, originWarehouses: [{ id: 'west', name: 'انبار غرب' }] },
+    ] }));
     else if (path === '/tapin/settings') response.end(JSON.stringify({ supplierId: 'supplier', tapinShopId: 'post-shop', tapinConnected: true }));
     else if (path === '/tapin/boxes') response.end(JSON.stringify({ success: true, boxes: [{ id: '4', title: 'جعبه محلی', lengthCm: 30, widthCm: 20, heightCm: 20 }], defaultBoxId: '4' }));
     else if (path === '/tapin/post-boxes') {
@@ -219,7 +223,14 @@ test('mobile supplier registers a Post shipment with the provider box catalogue'
     } else response.end('{}');
   }, async page => {
     await page.setViewport({ width: 360, height: 780, isMobile: true, hasTouch: true });
-    await inspectOrder(page);
+    await page.waitForSelector('[data-order-key="post-shipment"]');
+    assert.equal(await page.$$eval('.order-row', rows => rows.length), 2);
+    await inspectOrder(page, '[data-order-key="post-shipment"]');
+    const detail = await page.$eval('.order-detail article', article => article.innerText);
+    assert.match(detail, /انبار غرب/);
+    assert.match(detail, /۷۲٬۱۱۱/);
+    assert.doesNotMatch(detail, /انبار شمال|۶۱٬۸۶۴/);
+
     await click(page, 'ثبت کد رهگیری');
     await click(page, 'ثبت ارسال با تاپین');
     await page.waitForSelector('#supplier-shipping-tapin-service-pending', { visible: true });
@@ -234,7 +245,7 @@ test('mobile supplier registers a Post shipment with the provider box catalogue'
     await page.waitForFunction(() => document.querySelector('article')?.textContent?.includes('POST-21242000512705555221'));
     assert.deepEqual(checks, ['post']);
     assert.equal(boxReads, 1);
-    assert.deepEqual(submitted, { viaTapin: true, tapinService: 'post', tapinBoxId: '14' });
+    assert.deepEqual(submitted, { shipmentId: shipment.id, viaTapin: true, tapinService: 'post', tapinBoxId: '14' });
     assert.match(await page.$eval('article', el => el.textContent ?? ''), /آماده به ارسال/);
   });
 });

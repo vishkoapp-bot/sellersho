@@ -3,24 +3,25 @@
  "generated_by": "scripts/release/build_classification.py (MIG-02 step 1). Regenerate: python3 scripts/release/build_classification.py, then python3 scripts/release/generate_classification_md.py.",
  "repo_commit": "92f9cca",
  "counts": {
-  "EXPAND": 126,
+  "EXPAND": 127,
   "BACKFILL": 55,
   "CONTRACT": 63,
   "DESTRUCTIVE": 1,
-  "total": 245
+  "total": 246
  },
  "verdicts": {
   "compatible": 221,
   "tightening": 20,
-  "breaking": 4
+  "breaking": 5
  },
  "breaking_files": [
   "202610170009_drop_legacy_variant_resync.up.sql",
   "202610250005_rename_ssm_supplier_id.up.sql",
   "202611030001_remove_pricing_tiers.up.sql",
-  "202611110003_sku_inventory.up.sql"
+  "202611110003_sku_inventory.up.sql",
+  "202612300002_supplier_pickup_parcels.up.sql"
  ],
- "floor_note": "The rollback floor is the newest commit introducing a 'breaking' migration: ff57367 (2026-11-11, 202611110003_sku_inventory). The other two breaking files (202610170009, 202610250005) resolve to the Nov 4 snapshot commit 2df713b, which is older. The DESTRUCTIVE file does not move the floor (0 rows, 0 code references). The 202611140006 'sold' narrowing is 'tightening', not 'breaking' \u2014 see its notes and the FLOOR-REVIEW FLAG; a reviewer finding a live 'sold'-balances writer moves the floor.",
+ "floor_note": "The newest rollback floor is the commit introducing 202612300002_supplier_pickup_parcels. Legacy writers cannot distinguish separate parcels for the same order and supplier.",
  "runtime_note": "runtime_ms_disposable: per-file wall time of the 210-file run on a disposable empty PostgreSQL 16 database, 2026-11-20 (26.3s total; slowest single file 202611200002_perf02_bounding_indexes 562ms). Empty-schema numbers are a floor, not a prod estimate.",
  "timeout_note": "timeout_lock_seconds / timeout_statement_seconds are null for all 210 files: no file needs more than the D-5 defaults (lock 30s / statement 10min) on the measured evidence. A migration author declares a larger budget here; make_manifest.py copies non-null budgets into the release manifest and deploy_remote.py passes them to `migrate`.",
  "entries": [
@@ -6991,6 +6992,36 @@
    "old_binary_write": "Old writers omit the nullable fields. Drain warehouse editors before activating the new form.",
    "notes": "No automatic credential backfill. Configure each pickup location before quoting direct shipments. Keep columns on application rollback.",
    "moves_floor": false
+  },
+  {
+   "name": "202612300002_supplier_pickup_parcels.up.sql",
+   "class": "EXPAND",
+   "sha256": "46eba65b0c837b57f8672fd4bb2495f143f805bf8ef0341a00131d763a3af5be",
+   "has_down_sql": true,
+   "tables": [
+    "supplier_shipments",
+    "supplier_shipment_audit_logs"
+   ],
+   "operations": [
+    "ALTER TABLE: add parcel pickup, fare and lineage",
+    "Unique index on assigned pickups",
+    "Split untouched open multi-pickup shipments"
+   ],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='supplier_shipments' AND column_name IN ('supplier_warehouse_id','shipping_fare','split_from_shipment_id')",
+     "expected": 3
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "breaking",
+   "old_binary_write": "Legacy order-only dispatch cannot safely select among sibling parcels.",
+   "notes": "Drain old writers before splitting. Forward recovery only once parcels are assigned.",
+   "moves_floor": true
   }
  ]
 }

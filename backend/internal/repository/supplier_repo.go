@@ -5240,14 +5240,24 @@ type SupplierOrderAddon struct {
 // owner_supplier_id_snapshot=supplierID) are returned; the product title
 // comes from the parent order item. The per-row total is fee_per_unit x
 // quantity, matching live's row rendering.
-func (r *SupplierRepository) GetSupplierOrderAddons(ctx context.Context, supplierID, orderID string) ([]SupplierOrderAddon, error) {
+func (r *SupplierRepository) GetSupplierOrderAddons(ctx context.Context, supplierID, orderID, shipmentID string) ([]SupplierOrderAddon, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT oia.title_snapshot, p.title, oia.fee_per_unit, oia.quantity
+		SELECT oia.title_snapshot, p.title, oia.fee_per_unit,
+               CASE WHEN s.supplier_warehouse_id IS NULL THEN oia.quantity ELSE (
+                   SELECT sum(x.quantity) FROM order_item_origins x
+                   WHERE x.order_item_id=oi.id AND x.origin_type='supplier' AND x.supplier_id=$2
+                     AND x.supplier_warehouse_id=s.supplier_warehouse_id
+               ) END AS units
 		FROM order_item_addons oia
 		JOIN order_items oi ON oi.id = oia.order_item_id
 		JOIN products p ON p.id = oi.product_id
-		WHERE oi.order_id = $1 AND oia.owner_type_snapshot = 'supplier' AND oia.owner_supplier_id_snapshot = $2
-		ORDER BY oia.created_at`, orderID, supplierID)
+		LEFT JOIN supplier_shipments s ON s.order_id=oi.order_id AND s.supplier_id=$2 AND s.id=$3
+        WHERE oi.order_id = $1 AND oia.owner_type_snapshot = 'supplier' AND oia.owner_supplier_id_snapshot = $2
+        AND ($3='' OR s.id IS NOT NULL)
+        AND (s.supplier_warehouse_id IS NULL OR EXISTS (
+            SELECT 1 FROM order_item_origins x WHERE x.order_item_id=oi.id AND x.origin_type='supplier'
+            AND x.supplier_id=$2 AND x.supplier_warehouse_id=s.supplier_warehouse_id))
+		ORDER BY oia.created_at`, orderID, supplierID, shipmentID)
 	if err != nil {
 		return nil, err
 	}

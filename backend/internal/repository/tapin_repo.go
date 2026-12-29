@@ -536,6 +536,7 @@ func (r *TapinRepository) ResolveDestinationGeo(ctx context.Context, provinceNam
 // shipment row, used by the registration idempotency guard and the
 // label lookup.
 type ShipmentTapinState struct {
+	PickupWarehouseID      string
 	ID                     string
 	Status                 string
 	Carrier                string
@@ -558,7 +559,7 @@ func scanTapinState(row interface {
 	var carrier, tracking, service, box sql.NullString
 	var attempted sql.NullTime
 	var pl, pw, ph sql.NullInt64
-	err := row.Scan(&s.ID, &s.Status, &carrier, &tracking, &service, &box, &attempted, &pl, &pw, &ph)
+	err := row.Scan(&s.ID, &s.Status, &carrier, &tracking, &service, &box, &attempted, &pl, &pw, &ph, &s.PickupWarehouseID)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -576,14 +577,18 @@ func scanTapinState(row interface {
 	return &s, nil
 }
 
-// GetShipmentTapinState loads the caller's shipment for an order
-// (latest row, mirroring SubmitShipping's selection).
-func (r *TapinRepository) GetShipmentTapinState(ctx context.Context, supplierID, orderID string) (*ShipmentTapinState, error) {
+// An order-only request is safe solely when it identifies a single parcel.
+func (r *TapinRepository) GetShipmentTapinState(ctx context.Context, supplierID, orderID string, selected ...string) (*ShipmentTapinState, error) {
+	var id string
+	if len(selected) > 0 {
+		id = selected[0]
+	}
 	row := r.db.QueryRowContext(ctx, `
-		SELECT `+tapinStateColumns+`
-		FROM supplier_shipments
-		WHERE order_id = $1 AND supplier_id = $2
-		ORDER BY created_at DESC LIMIT 1`, orderID, supplierID)
+        SELECT `+tapinStateColumns+`, COALESCE(supplier_warehouse_id,'')
+        FROM supplier_shipments s WHERE order_id=$1 AND supplier_id=$2
+          AND (id=$3 OR ($3='' AND NOT EXISTS (
+             SELECT 1 FROM supplier_shipments sibling WHERE sibling.order_id=$1
+             AND sibling.supplier_id=$2 AND sibling.id<>s.id)))`, orderID, supplierID, id)
 	return scanTapinState(row)
 }
 
@@ -711,7 +716,7 @@ type SupplierOrderLine struct {
 
 // ListSupplierOrderLines returns the order lines belonging to the
 // supplier (products are supplier-owned), in stable order.
-func (r *TapinRepository) ListSupplierOrderLines(ctx context.Context, orderID, supplierID string) ([]SupplierOrderLine, error) {
+func (r *TapinRepository) ListSupplierOrderLines(ctx context.Context, orderID, supplierID, pickup string) ([]SupplierOrderLine, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT oi.product_id, COALESCE(p.title, ''), x.quantity, oi.final_unit_price,
 		       COALESCE(v.weight_grams, p.weight_grams, 0), COALESCE(x.supplier_warehouse_id, ''),
@@ -720,8 +725,8 @@ func (r *TapinRepository) ListSupplierOrderLines(ctx context.Context, orderID, s
 		JOIN products p ON p.id = oi.product_id
 		LEFT JOIN product_variants v ON v.id = oi.variant_id AND v.product_id = oi.product_id
 		JOIN order_item_origins x ON x.order_item_id=oi.id AND x.origin_type='supplier' AND x.supplier_id=$2
-		WHERE oi.order_id = $1
-		ORDER BY oi.id,x.leg_index ASC`, orderID, supplierID)
+		WHERE oi.order_id = $1 AND ($3='' OR x.supplier_warehouse_id=$3)
+        ORDER BY oi.id,x.leg_index ASC`, orderID, supplierID, pickup)
 	if err != nil {
 		return nil, fmt.Errorf("list supplier order lines: %w", err)
 	}

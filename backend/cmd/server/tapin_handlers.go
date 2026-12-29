@@ -281,7 +281,12 @@ func submitShippingViaTapin(
 	tapinRepo *repository.TapinRepository,
 	prepare ...bool,
 ) tapinSubmitOutcome {
-	prepareOnly := len(prepare) > 0 && prepare[0]
+	return submitPickupViaTapin(ctx, supplierID, orderID, "", service, requestedBoxID, actorUserID, shipmentRepo, orderRepo, tapinRepo, len(prepare) > 0 && prepare[0])
+}
+
+func submitPickupViaTapin(ctx context.Context, supplierID, orderID, shipmentID, service, requestedBoxID, actorUserID string,
+	shipmentRepo *repository.SupplierShipmentRepository, orderRepo *repository.OrderRepository,
+	tapinRepo *repository.TapinRepository, prepareOnly bool) tapinSubmitOutcome {
 	if service != "tipax" && service != "post" {
 		return tapinOutcome(http.StatusBadRequest, map[string]interface{}{
 			"error": "سرویس تاپین نامعتبر است.",
@@ -291,7 +296,7 @@ func submitShippingViaTapin(
 	if err != nil || order == nil {
 		return tapinOutcome(http.StatusNotFound, map[string]interface{}{"error": "Order not found"})
 	}
-	state, err := tapinRepo.GetShipmentTapinState(ctx, supplierID, orderID)
+	state, err := tapinRepo.GetShipmentTapinState(ctx, supplierID, orderID, shipmentID)
 	if err != nil {
 		return tapinOutcome(http.StatusInternalServerError, map[string]interface{}{"error": "Internal server error"})
 	}
@@ -315,7 +320,7 @@ func submitShippingViaTapin(
 			"error": "Shipment is not ready for shipping",
 		})
 	}
-	lines, err := tapinRepo.ListSupplierOrderLines(ctx, orderID, supplierID)
+	lines, err := tapinRepo.ListSupplierOrderLines(ctx, orderID, supplierID, state.PickupWarehouseID)
 	if err != nil {
 		return tapinOutcome(http.StatusInternalServerError, map[string]interface{}{"error": "Internal server error"})
 	}

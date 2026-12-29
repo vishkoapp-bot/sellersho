@@ -339,6 +339,14 @@ func handleGetOrderTracking(
 		}
 	}
 
+	if shipmentRepo != nil && (order.FulfillmentMethod == "supplier_direct" || order.FulfillmentMethod == "mixed") {
+		parcels, err := shipmentRepo.OrderParcels(ctx, order.ID, claims.UserID, supplierScoped)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		response["shipments"] = parcels
+	}
 	json.NewEncoder(w).Encode(response)
 }
 
@@ -496,11 +504,11 @@ func handleGetSupplierOrders(
 	shipments := page.Items
 	// Fetch direct fulfillment lines once for the whole page. Use their
 	// quantities for the card totals so warehouse units are excluded.
-	var orderIDs []string
+	var shipmentIDs []string
 	for _, s := range shipments {
-		orderIDs = append(orderIDs, s.OrderID)
+		shipmentIDs = append(shipmentIDs, s.ID)
 	}
-	fulfillmentLines, err := shipmentRepo.ListSupplierFulfillmentLinesForOrders(ctx, supplierID, orderIDs)
+	fulfillmentLines, err := shipmentRepo.ListSupplierFulfillmentLinesForShipments(ctx, supplierID, shipmentIDs)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -525,6 +533,7 @@ func handleGetSupplierOrders(
 		ItemCount        int                                  `json:"itemCount"`
 		Items            []repository.SupplierFulfillmentLine `json:"items"`
 
+		ShippingFare     *int64                                `json:"shippingFare,omitempty"`
 		OriginWarehouses []domain.SupplierOrderOriginWarehouse `json:"originWarehouses"`
 	}
 
@@ -563,7 +572,7 @@ func handleGetSupplierOrders(
 		if s.TrackingNumber != nil {
 			trackingStr = *s.TrackingNumber
 		}
-		lines := fulfillmentLines[s.OrderID]
+		lines := fulfillmentLines[s.ID]
 		if lines == nil {
 			lines = []repository.SupplierFulfillmentLine{}
 		}
@@ -588,6 +597,7 @@ func handleGetSupplierOrders(
 			DispatchDueAt:    s.DispatchDueAt,
 			DispatchEstimate: s.DispatchEstimate,
 			OriginWarehouses: s.OriginWarehouses,
+			ShippingFare:     s.ShippingFare,
 			ItemCount:        itemCount,
 			Items:            lines,
 		})
@@ -654,6 +664,7 @@ func handleSupplierSubmitShipping(
 		// Ship-with-Tapin (gaps 1-3): when ViaTapin is true the
 		// carrier/tracking pair is produced by Tapin registration
 		// (submitShippingViaTapin) and the manual fields are ignored.
+		ShipmentID   string `json:"shipmentId,omitempty"`
 		ViaTapin     bool   `json:"viaTapin,omitempty"`
 		TapinService string `json:"tapinService,omitempty"`
 		TapinBoxID   string `json:"tapinBoxId,omitempty"`
@@ -689,7 +700,7 @@ func handleSupplierSubmitShipping(
 			})
 			return
 		}
-		outcome := submitShippingViaTapin(ctx, supplierID, orderID, service, req.TapinBoxID, claims.UserID, shipmentRepo, orderRepo, tapinRepo, true)
+		outcome := submitPickupViaTapin(ctx, supplierID, orderID, req.ShipmentID, service, req.TapinBoxID, claims.UserID, shipmentRepo, orderRepo, tapinRepo, true)
 		if outcome.Status == http.StatusServiceUnavailable && outcome.Body["retryable"] == true {
 			w.Header().Set("Retry-After", "1")
 		}
@@ -704,7 +715,16 @@ func handleSupplierSubmitShipping(
 		http.Error(w, `{"error":"نام شرکت ارسال و کد رهگیری معتبر را وارد کن."}`, http.StatusBadRequest)
 		return
 	}
-	if err := shipmentRepo.PrepareShipping(ctx, supplierID, orderID, req.Carrier, req.TrackingNumber, claims.UserID, nil); err != nil {
+	parcelID := orderID
+	if req.ShipmentID != "" {
+		parcel, err := shipmentRepo.GetShipmentProgress(ctx, supplierID, req.ShipmentID)
+		if err != nil || parcel.OrderID != orderID {
+			http.Error(w, `{"error":"shipment_not_found"}`, http.StatusNotFound)
+			return
+		}
+		parcelID = req.ShipmentID
+	}
+	if err := shipmentRepo.PrepareShipping(ctx, supplierID, parcelID, req.Carrier, req.TrackingNumber, claims.UserID, nil); err != nil {
 		if errors.Is(err, repository.ErrShipmentTapinRegistrationPending) {
 			t01WriteJSON(w, http.StatusConflict, tapinRegistrationUnresolved(http.StatusConflict).Body)
 			return

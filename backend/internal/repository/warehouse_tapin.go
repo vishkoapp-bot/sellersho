@@ -40,3 +40,17 @@ func (r *TapinRepository) RegistrationCredentials(ctx context.Context, supplierI
 	creds, _, err := r.WarehouseTapin(ctx, supplierID, id, false)
 	return creds, err
 }
+
+// CentralPickup uses the allocated active platform site, never a supplier default.
+func (r *TapinRepository) CentralPickup(ctx context.Context, id, shop, token string) (SupplierTapinCredentials, SupplierOriginWarehouse, error) {
+	var w SupplierOriginWarehouse
+	creds := SupplierTapinCredentials{WarehouseID: id, ShopID: shop, Token: token}
+	err := r.db.QueryRowContext(ctx, `SELECT id,name,COALESCE(tapin_province_id,0),COALESCE(tapin_city_id,0) FROM warehouses WHERE id=$1 AND is_active`, id).Scan(&w.ID, &w.Name, &w.TapinProvinceID, &w.TapinCityID)
+	if err != nil {
+		return SupplierTapinCredentials{}, w, err
+	}
+	if shop == "" && token == "" {
+		creds.ShopID, creds.Token, err = r.GetPlatformPostCatalogueCredentials(ctx)
+	}
+	return creds, w, err
+}

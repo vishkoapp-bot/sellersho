@@ -22,32 +22,29 @@ type SupplierFulfillmentLine struct {
 	SaleUnitPrice *int64 `json:"saleUnitPrice,omitempty"`
 }
 
-// ListSupplierFulfillmentLinesForOrders returns the caller's shipping lines
-// for a set of orders in ONE query, keyed by order id. Same row semantics
-// as ListSupplierFulfillmentLines. PERF-02 Step 5: the supplier orders tab
-// used to call ListSupplierFulfillmentLines once per shipment (N+1).
-func (r *SupplierShipmentRepository) ListSupplierFulfillmentLinesForOrders(ctx context.Context, supplierID string, orderIDs []string) (map[string][]SupplierFulfillmentLine, error) {
+// Load one page in a single query, keyed by parcel even when a SKU spans pickups.
+func (r *SupplierShipmentRepository) ListSupplierFulfillmentLinesForShipments(ctx context.Context, supplierID string, shipmentIDs []string) (map[string][]SupplierFulfillmentLine, error) {
 	out := map[string][]SupplierFulfillmentLine{}
-	if len(orderIDs) == 0 {
+	if len(shipmentIDs) == 0 {
 		return out, nil
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT oi.order_id, oi.id::text,oi.product_id,COALESCE(NULLIF(to_jsonb(oi)->>'product_title_snapshot',''),p.title),COALESCE(oi.variant_id::text,''),COALESCE(oi.variant_name,''),COALESCE(oi.variant_spnc,''),COALESCE((SELECT SUM(x.quantity) FROM order_item_origins x WHERE x.order_item_id=oi.id AND x.origin_type='supplier' AND x.supplier_id=$2),oi.quantity), COALESCE(p.image_url,''),oi.wholesale_cost,oi.final_unit_price
-	 FROM order_items oi JOIN products p ON p.id=oi.product_id
-	 WHERE oi.order_id = ANY($1::text[]) AND p.supplier_id=$2
-	 AND (EXISTS(SELECT 1 FROM order_item_origins x WHERE x.order_item_id=oi.id AND x.origin_type='supplier' AND x.supplier_id=$2) OR (NOT EXISTS(SELECT 1 FROM order_item_origins x WHERE x.order_item_id=oi.id) AND p.fulfillment_method='supplier_direct'))
-	 ORDER BY oi.order_id, oi.id`, pq.Array(orderIDs), supplierID)
+	rows, err := r.db.QueryContext(ctx, `SELECT s.id, oi.id::text,oi.product_id,COALESCE(NULLIF(to_jsonb(oi)->>'product_title_snapshot',''),p.title),COALESCE(oi.variant_id::text,''),COALESCE(oi.variant_name,''),COALESCE(oi.variant_spnc,''),COALESCE((SELECT SUM(x.quantity) FROM order_item_origins x WHERE x.order_item_id=oi.id AND x.origin_type='supplier' AND x.supplier_id=$2 AND (s.supplier_warehouse_id IS NULL OR x.supplier_warehouse_id=s.supplier_warehouse_id)),oi.quantity), COALESCE(p.image_url,''),oi.wholesale_cost,oi.final_unit_price
+	 FROM supplier_shipments s JOIN order_items oi ON oi.order_id=s.order_id JOIN products p ON p.id=oi.product_id
+	 WHERE s.id = ANY($1::text[]) AND s.supplier_id=$2 AND p.supplier_id=$2
+	 AND (EXISTS(SELECT 1 FROM order_item_origins x WHERE x.order_item_id=oi.id AND x.origin_type='supplier' AND x.supplier_id=$2 AND (s.supplier_warehouse_id IS NULL OR x.supplier_warehouse_id=s.supplier_warehouse_id)) OR (s.supplier_warehouse_id IS NULL AND NOT EXISTS(SELECT 1 FROM order_item_origins x WHERE x.order_item_id=oi.id) AND p.fulfillment_method='supplier_direct'))
+	 ORDER BY s.id, oi.id`, pq.Array(shipmentIDs), supplierID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var orderID string
+		var shipmentID string
 		var l SupplierFulfillmentLine
-		if err := rows.Scan(&orderID, &l.OrderItemID, &l.ProductID, &l.ProductTitle, &l.VariantID, &l.VariantName, &l.VariantSPNC, &l.Quantity, &l.ImageURL, &l.WholesaleCost, &l.SaleUnitPrice); err != nil {
+		if err := rows.Scan(&shipmentID, &l.OrderItemID, &l.ProductID, &l.ProductTitle, &l.VariantID, &l.VariantName, &l.VariantSPNC, &l.Quantity, &l.ImageURL, &l.WholesaleCost, &l.SaleUnitPrice); err != nil {
 			return nil, err
 		}
 		l.LineTotal = l.WholesaleCost * int64(l.Quantity)
-		out[orderID] = append(out[orderID], l)
+		out[shipmentID] = append(out[shipmentID], l)
 	}
 	return out, rows.Err()
 }

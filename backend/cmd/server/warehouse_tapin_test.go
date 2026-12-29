@@ -196,5 +196,19 @@ func capacityWarehouseTapin(t *testing.T, db *sql.DB) *tapin.TokenCipher {
  INSERT INTO tapin_boxes(id,title,length_cm,width_cm,height_cm,sort) VALUES('4','test',30,20,20,0) ON CONFLICT(id) DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}
+	configureCentralPickup(t, db, cipher)
 	return cipher
+}
+
+func configureCentralPickup(t *testing.T, db *sql.DB, cipher *tapin.TokenCipher) {
+	t.Helper()
+	t.Setenv("TAPIN_PLATFORM_SHOP_ID", "")
+	t.Setenv("TAPIN_PLATFORM_TOKEN", "")
+	if err := repository.NewTapinRepository(db).WithTokenCipher(cipher).SavePlatformTapin(context.Background(), "central-fixture", "jwt fixture-central"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE warehouses SET tapin_province_id=1,tapin_city_id=1;
+       UPDATE products SET length_mm=100,width_mm=100,height_mm=100 WHERE id='p-central'`); err != nil {
+		t.Fatal(err)
+	}
 }

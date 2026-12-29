@@ -116,7 +116,7 @@ export function SupplierOrderItemIdentity({ item, showQuantity = true }: { item:
         {item.lineTotal != null && item.lineTotal > 0 && <> · جمع {orderAmount.format(item.lineTotal)} تومان</>}
       </p>}
       {item.orderItemId && <details onToggle={event => { if (event.currentTarget.open) setShowUnits(true); }}>
-        <summary className="min-h-11 cursor-pointer">کدهای واحد کالا</summary>
+        <summary className="min-h-11 cursor-pointer">کدهای این کالا در کل سفارش</summary>
         {showUnits && <CapturedOrderItemUnits key={item.orderItemId} orderItemId={item.orderItemId} />}
       </details>}
     </div>

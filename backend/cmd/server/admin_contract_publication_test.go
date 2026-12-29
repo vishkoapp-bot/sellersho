@@ -74,7 +74,7 @@ func TestAdminContractPublicationFeedsSupplierSignup(t *testing.T) {
 	handlers := NewSupplierHandlers(repository.NewSupplierRepository(db), nil, false)
 	signup := func(version int) *httptest.ResponseRecorder {
 		t.Helper()
-		body := fmt.Sprintf(`{"company_name":"Contract publication fixture","phone":%q,"accepted_contract_version":%d}`, mobile, version)
+		body := fmt.Sprintf(`{"contact_person":"مالک نمونه","email":"owner@example.test","warehouse_city":"قم","company_name":"Contract publication fixture","phone":%q,"accepted_contract_version":%d}`, mobile, version)
 		rec := httptest.NewRecorder()
 		handlers.HandleRegister(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/supplier/register", strings.NewReader(body)))
 		return rec

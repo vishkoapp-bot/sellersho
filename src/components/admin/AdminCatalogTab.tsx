@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
+import { approvalHref } from './AdminNavigation';
 import { ProductFieldReview } from './ProductFieldReview';
 import { ApiError, apiRequest, isMockMode } from '../../services/apiClient';
-import { adminApi } from '../../services/adminApi';
+import { adminApi, type PendingApprovalDto } from '../../services/adminApi';
 import { mapAdminProposal, AdminProposal } from '../../services/adminProposal';
 import { useAuth } from '../../context/AuthContext';
 import { useProducts } from '../../context/ProductContext';
@@ -58,6 +59,7 @@ export const AdminCatalogTab: React.FC<{ canEdit?: boolean }> = ({ canEdit = fal
   // a saved decision replaces older reads so they cannot restore stale status. A generation id
   // keeps a superseded request from clearing the new request's loading.
   const inFlightRef = useRef<{ kind: 'background' | 'foreground'; controller: AbortController; id: number } | null>(null);
+  const [amendments, setAmendments] = useState<PendingApprovalDto[] | null>([]);
   const requestSeqRef = useRef(0);
   const lastFetchAtRef = useRef(0);
   const [hasLoaded,setHasLoaded] = useState(false);
@@ -77,6 +79,15 @@ export const AdminCatalogTab: React.FC<{ canEdit?: boolean }> = ({ canEdit = fal
     lastFetchAtRef.current = Date.now();
     const startedAt = performance.now();
     setLoading(true);setLoadError('');
+    if (canEdit) {
+      void adminApi.getApprovals('pending').then(items => {
+        if (!controller.signal.aborted && requestSeqRef.current === id) {
+          setAmendments(items.filter(item => item.entityType === 'product_amendment'));
+        }
+      }).catch(() => {
+        if (!controller.signal.aborted && requestSeqRef.current === id) setAmendments(null);
+      });
+    }
     try {
       const rows = await apiRequest<Record<string,any>[]>('/admin/products/proposals',{method:'GET',auth:true,signal: controller.signal});
       if (inFlightRef.current?.id !== id) return;
@@ -188,7 +199,7 @@ export const AdminCatalogTab: React.FC<{ canEdit?: boolean }> = ({ canEdit = fal
     if (supplierFilter !== 'all' && p.supplierId !== supplierFilter) return false;
     if (!searchTerm) return true;
     const variantIds = (p.variants ?? []).map(v => String(v.id ?? v.sku ?? '')).join(' ');
-    return [p.title, p.barcode, p.supplierName, p.supplierId, p.category, variantIds]
+    return [p.id, p.title, p.barcode, p.supplierName, p.supplierId, p.category, variantIds]
       .some(value => value && normalizeCatalogSearch(value).includes(searchTerm));
   });
 
@@ -267,18 +278,32 @@ export const AdminCatalogTab: React.FC<{ canEdit?: boolean }> = ({ canEdit = fal
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 id="admin-catalog-queue" ref={queueHeading} tabIndex={-1} className="text-base font-extrabold leading-7 text-slate-900 focus-visible:outline-brand">صف بازبینی کالا</h2>
+            {canEdit && <a className={secondaryButton} href={approvalHref('product_amendment')}>درخواست‌های ویرایش کالا</a>}
           </div>
           <button type="button" onClick={() => void refreshProposals()} disabled={loading} className={secondaryButton}>
             <RefreshCw aria-hidden="true" className="size-4 shrink-0" /> به‌روزرسانی صف بازبینی
           </button>
         </div>
 
+        {canEdit && amendments === null && <p role="alert">دریافت درخواست‌های ویرایش ناموفق بود. صف را به‌روزرسانی کنید.</p>}
+        {canEdit && !!amendments?.length && <section aria-label="ویرایش‌های در انتظار بررسی">
+          <h3 className="font-bold">ویرایش‌های در انتظار بررسی ({toPersianDigits(amendments.length)})</h3>
+          <ul className="divide-y divide-brand-border">
+            {amendments.map(item => <li key={item.id}>
+              <a className="flex min-h-11 items-center justify-between gap-2 break-words hover:underline"
+                href={approvalHref('product_amendment') + '&request=' + encodeURIComponent(item.id)}>
+                <span>{item.title}</span><span className="shrink-0 font-bold">مشاهدهٔ تغییرات</span>
+              </a>
+            </li>)}
+          </ul>
+        </section>}
+
         <div className="grid min-w-0 grid-cols-2 gap-2.5 rounded-lg bg-brand-bg p-2 sm:p-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
           <label className="col-span-2 min-w-0 space-y-1 text-xs font-bold text-slate-700 lg:col-span-1">
             <span>جستجو</span>
             <span className="relative block">
               <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 size-4 text-slate-500" />
-              <input type="search" aria-label="جستجوی صف بازبینی" placeholder="نام کالا، بارکد یا تأمین‌کننده" value={searchQuery}
+              <input type="search" aria-label="جستجوی صف بازبینی" placeholder="نام کالا، شمارهٔ درخواست، بارکد یا تأمین‌کننده" value={searchQuery}
                 onChange={event => setSearchQuery(event.target.value)} className={filterControl + ' ps-9'} />
             </span>
           </label>
@@ -398,14 +423,16 @@ export const AdminCatalogTab: React.FC<{ canEdit?: boolean }> = ({ canEdit = fal
             const fresh = isFreshlyApprovedProduct(product);
             const image = product.image?.trim();
             return (
-              <article key={product.id} className={'flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-3 ' + (fresh ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-200 bg-slate-50/70')}>
+              <article key={product.id} onClick={canEdit ? event => {
+                if (!(event.target as Element).closest('button,a,input')) setEditing(product.id);
+              } : undefined} className={(canEdit ? 'cursor-pointer hover:bg-brand-soft ' : '') + 'flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-3 ' + (fresh ? 'border-emerald-200 bg-emerald-50/50' : 'border-slate-200 bg-slate-50/70')}>
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   {image && !failedCatalogImages.has(image) ? <img src={image} alt="" loading="lazy"
                     onError={() => setFailedCatalogImages(images => images.has(image) ? images : new Set(images).add(image))}
                     className="product-media-surface size-10 shrink-0 rounded-lg border border-slate-200 object-contain" />
                     : <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-brand-border bg-brand-bg text-brand-deep"><Package aria-hidden="true" className="size-4" /></span>}
                   <div className="min-w-0">
-                    <h3 className="text-sm font-bold leading-6 [overflow-wrap:anywhere]">{product.title?.trim() || 'کالای بدون عنوان'}</h3>
+                    <h3 className="text-sm font-bold leading-6 [overflow-wrap:anywhere]">{canEdit ? <button type="button" className="min-h-11 text-start hover:underline" onClick={() => setEditing(product.id)}>{product.title?.trim() || 'کالای بدون عنوان'}</button> : product.title?.trim() || 'کالای بدون عنوان'}</h3>
                     <p className="text-xs leading-5 text-slate-600 [overflow-wrap:anywhere]">{catalogSourceLabel(product)}</p>
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       <span className={'rounded-full px-2 py-0.5 text-xs font-bold ' + (original ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-100 text-amber-900')}>

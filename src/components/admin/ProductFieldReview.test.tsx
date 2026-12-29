@@ -41,7 +41,7 @@ it('shows complete readable schema options even when the reviewed root snapshot 
 it('renders SKU structure and selection leaves with human option labels', () => {
   const html = renderToStaticMarkup(<><FieldValue field={field('/variants', [{ id: 'sku-a', selection: { size: 's' }, is_active: true }])} refs={{ proposal }} /><FieldValue field={field('/variants/sku-a/selection/size', 's')} refs={{ proposal }} /></>);
   assert.match(html, /سایز: کوچک/);
-  assert.match(html, /قیمت عمده/);
+  assert.match(html, /قیمت پیشنهادی/);
   assert.match(html, /موجودی/);
   assert.doesNotMatch(html, /sku-a|\[object Object\]/);
 });

@@ -297,7 +297,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         supplierId: profile.id,
         companyName: profile.company_name,
         logoUrl: profile.logo_url ?? undefined,
-        managerName: currentUser.fullName,
+        managerName: profile.ownerContact?.fullName || currentUser.fullName,
+        needsOwnerContact: !!profile.ownerContact && (!profile.ownerContact.fullName?.trim() || !profile.ownerContact.email?.trim() || !profile.warehouse_city?.trim()),
         warehouseCity: profile.warehouse_city,
         // Live parity (index-MERGED.js AuthContext effect + SupplierDashboardView-MERGED.js login):
         // only an explicit false means unconfirmed; null/undefined/true count as confirmed.

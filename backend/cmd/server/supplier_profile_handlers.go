@@ -65,7 +65,7 @@ func (h *SupplierHandlers) HandleUpdateSupplierProfile(w http.ResponseWriter, r 
 			return
 		}
 		city := strings.TrimSpace(*v)
-		if city == "" {
+		if !supplierHasText(city) {
 			http.Error(w, `{"error":"Warehouse city required"}`, http.StatusBadRequest)
 			return
 		}
@@ -87,7 +87,20 @@ func (h *SupplierHandlers) HandleUpdateSupplierProfile(w http.ResponseWriter, r 
 		}
 		logoURL = v
 	}
-	updated, err := h.supplierRepo.UpdateSupplierProfile(r.Context(), supID, description, warehouseCity, logoURL)
+	var contact []repository.SupplierOwnerContact
+	if body["contact_person"] != nil || body["email"] != nil {
+		var name, email string
+		if json.Unmarshal(body["contact_person"], &name) != nil || json.Unmarshal(body["email"], &email) != nil || !supplierContactValid(strings.TrimSpace(name), strings.TrimSpace(email)) {
+			t01WriteJSON(w, 400, map[string]string{"error": "نام مالک و ایمیل معتبر الزامی است."})
+			return
+		}
+		contact = append(contact, repository.SupplierOwnerContact{UserID: userID, FullName: strings.TrimSpace(name), Email: strings.TrimSpace(email)})
+	}
+	updated, err := h.supplierRepo.UpdateSupplierProfile(r.Context(), supID, description, warehouseCity, logoURL, contact...)
+	if err == repository.ErrSupplierAccessRestricted {
+		http.Error(w, "Forbidden", 403)
+		return
+	}
 	if err != nil {
 		writeInternalError(w, err)
 		return

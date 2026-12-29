@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+import { FallbackImage } from './FallbackImage';
 import type { PrintLabelPayload } from '../../services/unitsApi';
 import { renderCode128Svg, UNIT_CODE_PATTERN } from '../../vendor/code128';
 import { LABEL_SPECS, normalizeLabelBrand } from '../../utils/labelSpecs';
@@ -18,22 +20,44 @@ export function Code128Barcode({ value, height }: { value: string; height?: numb
 }
 
 /** The QR repeats the individual unit code, exactly like its Code 128 barcode. */
-function UnitQrCode({ value }: { value: string }) {
+function LabelQrCode({ value, variant }: { value: string; variant: boolean }) {
   const matrix = encodeQrMatrix(value);
   const size = matrix.length;
   const path = matrix.flatMap((row, y) => row.map((dark, x) => (dark ? `M${x},${y}h1v1h-1z` : ''))).join('');
   return (
     <svg
-      className="spncx-label__qr shrink-0 bg-white p-px"
-      data-unit-qr={value}
-      viewBox={`0 0 ${size} ${size}`}
+      className={variant ? "variant-print-label__qr" : "spncx-label__qr"}
+      data-unit-qr={variant ? undefined : value} data-variant-qr={variant ? value : undefined}
+      viewBox={`-4 -4 ${size + 8} ${size + 8}`}
       role="img"
-      aria-label={`کد QR واحد ${value}`}
+      aria-label={`کد QR ${variant ? 'تنوع' : 'واحد'} ${value}`}
     >
-      <title>{`کد QR واحد ${value}`}</title>
+      <title>{`کد QR ${variant ? 'تنوع' : 'واحد'} ${value}`}</title>
       <path d={path} fill="black" />
     </svg>
   );
+}
+
+export function StockLabelContent({ title, name, brand, code, variant = false, barcode, children }: {
+  title: string; name?: string; brand: ReturnType<typeof normalizeLabelBrand>;
+  code: string; variant?: boolean; barcode: ReactNode; children: ReactNode;
+}) {
+  return <div dir="rtl" className="thermal-stock">
+    <div className="thermal-heading">
+      <div className="min-w-0">
+        <strong className="line-clamp-2 break-words">{title}</strong>
+        {name && name !== 'پیش‌فرض' && <p className="truncate">{name}</p>}
+      </div>
+      <LabelQrCode value={code} variant={variant} />
+    </div>
+    {barcode}
+    <code className="thermal-code" dir="ltr">{code}</code>
+    <div className="thermal-meta">
+      {brand.logoUrl && <FallbackImage srcs={[brand.logoUrl]} fallback={null} alt="" />}
+      {brand.name && <span className="truncate">{brand.name}</span>}
+      {children}
+    </div>
+  </div>;
 }
 
 interface UnitLabelSheetProps {
@@ -63,28 +87,12 @@ export function UnitLabelSheet({ units, printCountByCode, preview = false, print
             style={{ width: `${LABEL_SIZE_MM.widthMm}mm`, height: `${LABEL_SIZE_MM.heightMm}mm` }}
           >
             {valid ? (
-              <>
-                <div className="spncx-label__header flex items-start gap-1.5 text-right">
-                  <UnitQrCode value={unit.code} />
-                  <div className="min-w-0 flex-1">
-                    {(brand.logoUrl || brand.name) && <div className="flex items-center gap-0.5 text-[7px] leading-3 text-slate-500">
-                      {brand.logoUrl && <img src={brand.logoUrl} alt="" className="size-2.5 object-contain" />}
-                      {brand.name && <span className="truncate">{brand.name}</span>}
-                    </div>}
-                    <p className="line-clamp-2 break-words text-[8px] font-bold leading-[10px]">{unit.title}</p>
-                    {variantName && variantName !== 'پیش‌فرض' && (
-                      <p className="truncate text-[7px] leading-3 text-slate-600">{variantName}</p>
-                    )}
-                  </div>
-                </div>
-                <Code128Barcode value={unit.barcode_value} height={24} />
-                <code className="spncx-label__code block font-mono text-[9px] font-bold" dir="ltr">{unit.code}</code>
-                <p className="spncx-label__references flex justify-center gap-2 font-mono text-[7px]" dir="ltr">
-                  <span>SPN {unit.spn}</span>
-                  <span>SPNC {unit.spnc}</span>
-                </p>
-                {printCount > 0 && <p className="text-[7px] leading-3 text-slate-500">چاپ مجدد — {printCount} بار</p>}
-              </>
+              <StockLabelContent brand={brand} name={variantName} title={unit.title} code={unit.code}
+                barcode={<Code128Barcode value={unit.barcode_value} height={34} />}>
+                <bdi dir="ltr">SPN {unit.spn}</bdi>
+                <bdi dir="ltr">SPNC {unit.spnc}</bdi>
+                {printCount > 0 && <span>چاپ مجدد · {printCount.toLocaleString('fa-IR')}</span>}
+              </StockLabelContent>
             ) : (
               <p role="alert" className="text-sm font-bold text-red-700">قالب کد واحد درست نیست</p>
             )}

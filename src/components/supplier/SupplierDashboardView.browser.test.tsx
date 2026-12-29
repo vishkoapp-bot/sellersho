@@ -651,10 +651,15 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       assert.equal(warehouseWrites[0].postalCode, '1234567890');
       assert.equal(warehouseWrites[0].tapinShopId, 'test-shop');
       assert.ok(warehouseWrites[0].tapinToken === 'fixture-secret');
+      // Acknowledge the warehouse confirmation before continuing with controls behind it.
+      await page.waitForSelector('[data-toast-stack] .toast-message', { hidden: true });
       await page.locator(editNorth).click();
       await page.waitForSelector(warehouseForm + ' input[type=password]:optional');
       assert.equal(await page.$eval(warehouseForm + ' input[type=password]', input => (input as HTMLInputElement).value), '');
-      await (await page.$$(warehouseInputs))[4].type('2');
+      const shopInput = (await page.$$(warehouseInputs))[4];
+      await shopInput.focus();
+      await page.keyboard.sendCharacter('2');
+      assert.notEqual(await shopInput.evaluate(el => (el as HTMLInputElement).value), 'test-shop');
       await page.waitForSelector(warehouseForm + ' input[type=password]:required');
 
       checkpoint = 'testing the inventory dialog';
@@ -678,6 +683,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await click('کدهای واحد');
       await page.waitForFunction(() => document.querySelector('#inventory-a')?.textContent?.includes('BAG-BLUE-X0001'));
       assert.deepEqual(lotReads, ['lot-a']);
+      await page.waitForSelector('[data-toast-stack] .toast-message', { hidden: true });
       await page.click('#inventory-a .stock-edit');
       await page.waitForSelector('.proposal-editor fieldset');
       assert.equal(new URL(page.url()).searchParams.get('product'), 'a');

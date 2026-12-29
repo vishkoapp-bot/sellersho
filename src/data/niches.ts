@@ -75,38 +75,7 @@ export const OFFICIAL_NICHES: Niche[] = [
   },
 ];
 
-// Legacy flat catalog aliases. Unrecognized or unrelated categories have
-// no inferred niche. Topic selections use the active tree separately.
-export const CATEGORY_TO_OFFICIAL_NICHES_MAP: Record<string, string[]> = {
-  digital: ['niche-smartwatch', 'niche-powerbank', 'niche-audio'],
-  electronics: ['niche-powerbank', 'niche-audio'],
-  gadgets: ['niche-smartwatch'],
-  fashion: ['niche-leather'],
-  apparel: ['niche-leather'],
-  gold: ['niche-gold'],
-  'gold-silver': ['niche-gold'],
-  jewelry: ['niche-gold'],
-  appliances: ['niche-appliances'],
-  home: ['niche-appliances'],
-  beauty: ['niche-beauty'],
-  cosmetics: ['niche-beauty'],
-  culture: ['niche-culture'],
-  books: ['niche-culture'],
-  car: ['niche-car'],
-};
-
-export const getProductNicheIds = (product: { nicheIds?: string[]; category?: string }): string[] => {
-  // 1. Explicit nicheIds take highest precedence
-  if (product.nicheIds && Array.isArray(product.nicheIds) && product.nicheIds.length > 0) {
-    return product.nicheIds;
-  }
-
-  // 2. Formal taxonomy mapping based on category slug
-  const cat = (product.category || '').toLowerCase().trim();
-  if (cat && Object.hasOwn(CATEGORY_TO_OFFICIAL_NICHES_MAP, cat)) {
-    return CATEGORY_TO_OFFICIAL_NICHES_MAP[cat];
-  }
-
-  return [];
-};
-
+// Category ancestry is resolved against the live tree. Never turn a
+// generic product category into every specialist topic in that category.
+export const getProductNicheIds = (product: { nicheIds?: string[]; category?: string }): string[] =>
+  Array.isArray(product.nicheIds) ? product.nicheIds : [];

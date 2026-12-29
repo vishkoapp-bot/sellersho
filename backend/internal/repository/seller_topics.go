@@ -13,15 +13,15 @@ const categoryTopicPrefix = "category:"
 
 // Account topic coverage uses the verified branches of a curated niche. The
 // niche's catalogue category (digital for wearables) can be much broader.
-const nicheTopicRoots = `(VALUES ('niche-smartwatch', 'cat-dk-6890'))`
+const nicheTopicRoots = `niche_category_roots`
 
 // Start at active roots only. A hidden parent hides the whole branch. A node
 // has just one parent, so disconnected cycles cannot be reached from a root.
 // Both the picker and the transaction that accepts its IDs use the same rule.
 const activeTopicTree = `WITH RECURSIVE topic_tree AS (
- SELECT id, parent_id FROM categories WHERE is_active AND parent_id IS NULL
+ SELECT id, parent_id FROM categories c WHERE is_active AND parent_id IS NULL AND COALESCE(to_jsonb(c)->>'title','') NOT LIKE '%اقساط%'
  UNION ALL
- SELECT c.id, c.parent_id FROM categories c JOIN topic_tree t ON c.parent_id=t.id WHERE c.is_active
+ SELECT c.id, c.parent_id FROM categories c JOIN topic_tree t ON c.parent_id=t.id WHERE c.is_active AND COALESCE(to_jsonb(c)->>'title','') NOT LIKE '%اقساط%'
 ) `
 
 type TopicCategory struct {

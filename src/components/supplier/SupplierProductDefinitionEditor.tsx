@@ -52,7 +52,7 @@ export function applyDraftBulkValues(
 }
 
 const BULK_FIELDS = {
-  supplier_base_cost: { label: 'قیمت عمده (تومان)', inputs: { cost: 'قیمت عمده (تومان)' } },
+  supplier_base_cost: { label: 'قیمت پیشنهادی شما (تومان)', inputs: { cost: 'قیمت پیشنهادی شما (تومان)' } },
   stock: { label: 'موجودی', inputs: { stock: 'تعداد موجودی' } },
   weight_grams: { label: 'وزن (گرم)', inputs: { weightGrams: 'وزن (گرم)' }, inherits: true, max: 100000 },
   dimensions: { label: 'ابعاد (سانتی‌متر)', inputs: { lengthCm: 'طول', widthCm: 'عرض', heightCm: 'ارتفاع' }, inherits: true, max: 300 },
@@ -514,14 +514,14 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
         {productType === 'variable' && <BulkSKUDetails rows={rows} onRows={onRows} canEdit={canEditSKUValue} />}
         <div className={simpleProposal ? 'supply-form' : 'supply-rows'}>
           {rows.slice(page * 20, page * 20 + 20).map(row => {
-            const creating = row.selected !== false;
+            const creating = simpleProposal || row.selected !== false;
             const reason = !skuStructureEditable ? lockedField : undefined;
             const defaultReason = reason || (!creating || !row.active ? 'ابتدا این ترکیب را انتخاب و فعال کنید.' : undefined);
             const fieldReason = (field: SKUDetailField) => !creating ? 'ابتدا این ترکیب را انتخاب کنید.' :
               !canEditSKUValue(row.id, field) ? lockedField : undefined;
             const availability = <div className="supply-options">
                 <label className="merchant-line"><input type="checkbox" disabled={!!reason} title={reason}
-                  checked={creating} aria-label={'ایجاد ترکیب ' + row.name} onChange={e => patchRow(row.id, { selected: e.target.checked })} />{simpleProposal ? 'ثبت مدل اصلی' : 'ایجاد شود'}</label>
+                  checked={creating} aria-label={'ایجاد ترکیب ' + row.name} onChange={e => patchRow(row.id, { selected: e.target.checked })} />ایجاد شود</label>
                 {productType === 'variable' && <label className="merchant-line">
                   <input type="radio" name={defaultGroupId} disabled={!!defaultReason} title={defaultReason}
                     checked={row.isDefault === true && creating && row.active} aria-label={'تنوع پیش‌فرض ' + row.name}
@@ -544,21 +544,17 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
                 </label>)}
               </div>}
               {row.active ? <div className="supply-pair">
-                <label className="supply-field">قیمت عمده (تومان)
-                  <input aria-label={'قیمت ' + row.name} disabled={!!fieldReason('supplier_base_cost')} title={fieldReason('supplier_base_cost')}
+                <label className="supply-field">قیمت پیشنهادی شما (تومان)
+                  <input aria-label={simpleProposal ? 'قیمت پیشنهادی شما' : 'قیمت ' + row.name} disabled={!!fieldReason('supplier_base_cost')} title={fieldReason('supplier_base_cost')}
                     inputMode="numeric" value={formatSep(row.cost)} onChange={e => patchRow(row.id, { cost: parseSep(e.target.value) })} />
                 </label>
                 <label className="supply-field">{simpleProposal ? 'موجودی اولیه' : 'موجودی این ترکیب'}
-                  <input aria-label={'موجودی ' + row.name} disabled={!!fieldReason('stock')} title={fieldReason('stock')}
+                  <input aria-label={simpleProposal ? 'موجودی اولیه' : 'موجودی ' + row.name} disabled={!!fieldReason('stock')} title={fieldReason('stock')}
                     inputMode="numeric" value={formatSep(row.stock)} onChange={e => patchRow(row.id, { stock: parseSep(e.target.value) })} />
                 </label>
               </div> : <p className="merchant-meta">این ترکیب تا فعال شدن دوباره، فروخته نمی‌شود.</p>}
-              {simpleProposal && <details className="supply-detail" open={!creating || !row.active}>
-                <summary>وضعیت فروش · {!creating ? 'ثبت نمی‌شود' : row.active ? 'فعال' : 'غیرفعال'}</summary>
-                {availability}
-              </details>}
               {!creating && <p className="merchant-meta">این ترکیب در پیشنهاد فرستاده نمی‌شود.</p>}
-              {row.active && creating && <VariantDetailsEditor row={row} sessionToken={sessionToken} canEdit={field => canEditSKUValue(row.id, field)}
+              {!simpleProposal && row.active && creating && <VariantDetailsEditor row={row} sessionToken={sessionToken} canEdit={field => canEditSKUValue(row.id, field)}
                 onError={setFailure} onChange={patch => patchRow(row.id, patch)} />}
             </article>;
           })}

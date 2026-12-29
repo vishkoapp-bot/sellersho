@@ -130,7 +130,7 @@ export const authApi = {
   updateProfileName: (fullName: string): Promise<UserClaims> =>
     apiRequest<UserClaims>('/auth/me', { method: 'PATCH', auth: true, body: JSON.stringify({ fullName }) }),
 
-  getSupplierProfile: async (): Promise<{ id: string; company_name: string; warehouse_city: string; permissions: string[]; signedContractVersion?: number | null; warehouse_city_confirmed?: boolean; logo_url?: string | null }> => {
-    return apiRequest<{ id: string; company_name: string; warehouse_city: string; permissions: string[]; signedContractVersion?: number | null; warehouse_city_confirmed?: boolean; logo_url?: string | null }>('/supplier/profile', { method: 'GET', auth: true });
+  getSupplierProfile: async (): Promise<{ id: string; company_name: string; warehouse_city: string; ownerContact?: { fullName: string; email: string } | null; permissions: string[]; signedContractVersion?: number | null; warehouse_city_confirmed?: boolean; logo_url?: string | null }> => {
+    return apiRequest<{ id: string; company_name: string; warehouse_city: string; ownerContact?: { fullName: string; email: string } | null; permissions: string[]; signedContractVersion?: number | null; warehouse_city_confirmed?: boolean; logo_url?: string | null }>('/supplier/profile', { method: 'GET', auth: true });
   },
 };

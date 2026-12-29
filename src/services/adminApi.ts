@@ -207,6 +207,7 @@ export const adminApi = {
       auth: true, method: 'PATCH', body: JSON.stringify({ id, returnAddress, returnPostalCode }),
     }),
 
+  brandDocument: (id: string) => apiRequest<Blob>(`/admin/approvals/${encodeURIComponent(id)}/brand-document`, { auth: true, responseType: 'blob' }),
   getApprovals: async (status?: string): Promise<PendingApprovalDto[]> => {
     const qs = status ? `?status=${encodeURIComponent(status)}` : '';
     return apiRequest<PendingApprovalDto[]>(`/admin/approvals${qs}`, {

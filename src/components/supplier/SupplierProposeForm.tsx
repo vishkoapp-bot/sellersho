@@ -1,12 +1,14 @@
+import { SupplierBrandPage } from './SupplierBrandPage';
 import { ProductSection, SupplierRevisionFields } from './SupplierRevisionFields';
 import { loadPublishedProduct, priceStockDraft, priceStockIssue, revisionLines, type EditTarget, type PublishedProduct } from './supplierRevision';
-import { ProposalSelect, ProposalSearch } from './ProposalSelect';
+import { ProductEditorWorkspace } from './ProductEditorWorkspace';
+import { ProposalSelect } from './ProposalSelect';
 import { isUploadPath } from '../../services/contentPolicy';
 import { DRAFT_VERSION, proposeDraftKey } from './supplierProposalDraft';
 import React, { useState, useEffect, useId, useRef, useCallback } from 'react';
 import { isAmendment, supplierApi, type SupplierDetails } from '../../services/supplierApi';
 import { catalogApi, CategoryDto, NicheDto } from '../../services/catalogApi';
-import { suggestCategories, decideAutoApply, tokenize } from '../../services/categorySuggest';
+import { suggestCategories, decideAutoApply } from '../../services/categorySuggest';
 import type { SuggestedCategory, SuggestResult } from '../../services/categorySuggest';
 import { ApiError } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
@@ -45,37 +47,14 @@ export const parsePosInt = (raw: string): number | undefined => {
   return Number.isSafeInteger(n) && n > 0 ? n : undefined;
 };
 
-// Niche picking is data-driven, not hardcoded: each niche carries its own
-// categorySlug in the DB (e.g. fashion → women-style, men-essentials,
-// leather). Score the visible niches by token overlap between the niche
-// title and the category path titles — leaf title counts double — so
-// «تیشرت زنانه» (path … / لباس زنانه / تی شرت زنانه) picks «استایل زنانه»
-// instead of the old hardcoded «کیف و اکسسوری چرم طبیعی». Returns null
-// when nothing matches; the caller falls back to the first visible niche.
-export function pickNicheForCategory(pathTitles: string[], niches: NicheDto[]): NicheDto | null {
-  if (niches.length === 0) return null;
-  const leafTokens = new Set(tokenize(pathTitles[pathTitles.length - 1] ?? ''));
-  const ancestorTokens = new Set(pathTitles.slice(0, -1).flatMap((t) => tokenize(t)));
-  let best: NicheDto | null = null;
-  let bestScore = 0;
-  for (const niche of niches) {
-    const titleTokens = new Set(tokenize(niche.title));
-    let score = 0;
-    titleTokens.forEach((tok) => {
-      if (leafTokens.has(tok)) score += 2;
-      else if (ancestorTokens.has(tok)) score += 1;
-    });
-    if (score > bestScore) { bestScore = score; best = niche; }
+export function categoryTopics(category: CategorySelection | null, niches: NicheDto[]) {
+  if (!category) return [];
+  for (const node of [...category.path].reverse()) {
+    const matches = niches.filter(n => n.topicRootCategoryIds?.includes(node.id));
+    if (matches.length) return matches;
   }
-  return bestScore > 0 ? best : null;
+  return niches.filter(n => !n.topicRootCategoryIds?.length && n.categorySlug === category.slug);
 }
-
-const DEFAULT_CATEGORY: CategorySelection = {
-  slug: 'digital',
-  title: 'کالای دیجیتال',
-  path: [{ id: 'cat-digital', title: 'کالای دیجیتال', slug: 'digital' }],
-  pathDisplay: 'کالای دیجیتال',
-};
 
 // ---- Wizard: draft autosave + per-step validation (SPEC launch-readiness/ux-wizard) ----
 
@@ -107,6 +86,7 @@ interface ProposeDraftV1 {
   prepDays: string;
   fulfillment: string;
   warehouseId: string;
+  typeChosen?: boolean;
   productType: 'simple' | 'variable';
   productSchema: ProductSchema;
   variants: DraftProductSKU[];
@@ -310,7 +290,7 @@ async function sendForReview(payload: Record<string, unknown>) {
   try {
     const receipt = await supplierApi.proposeProduct(payload);
     const id = receipt?.id || (receipt as { proposal_id?: string } | null)?.proposal_id;
-    if (typeof id === 'string' && id.trim() && receipt?.status === 'pending') return;
+    if (typeof id === 'string' && id.trim() && receipt?.status === 'pending') return id;
   } catch (cause) {
     if (!(cause instanceof ApiError)) throw cause;
     reserved = cause.status === 400 && (cause.body as { error?: string } | null)?.error ===
@@ -404,6 +384,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   const [fulfillment, setFulfillment] = useState(restoredDraft?.fulfillment ?? 'warehouse');
   const [warehouseId, setWarehouseId] = useState(restoredDraft?.warehouseId ?? '');
   const warehousesResource = useSupplierResource(admin?.warehouses ?? supplierApi.getOriginWarehouseOptions);
+  const [typeChosen, setTypeChosen] = useState(() => !!published || (restoredDraft?.typeChosen ?? !!restoredDraft?.productType));
   const [productType, setProductType] = useState<'simple' | 'variable'>(restoredDraft?.productType === 'variable' ? 'variable' : 'simple');
   const [productSchema,setProductSchema]=useState<ProductSchema>(() => {
     const s = restoredDraft?.productSchema;
@@ -411,7 +392,8 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   });
   const [variants,setVariants]=useState<DraftProductSKU[]>(() => {
     const rows = restoredDraft?.variants;
-    return Array.isArray(rows) && rows.length > 0 ? rows.map(normalizeDraftRow) : buildProductMatrix({version:2,type:'simple',attributes:[]},[]);
+    return Array.isArray(rows) && rows.length > 0 ? rows.map(row => normalizeDraftRow(productType === 'simple'
+      ? { ...row, active: true, selected: true } : row)) : buildProductMatrix({version:2,type:'simple',attributes:[]},[]);
   });
   const initialStock = published && prices ? (published.target.product.schemaVersion === 2
     ? prices.models.reduce((sum, row) => sum + (row.active && !row.removed ? Number(row.stock || 0) : 0), 0)
@@ -473,9 +455,12 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     if (!category?.isLeaf || !category.slug) { setStep1Brands([]); setBrandsLoading(false); return; }
     let active = true;
     setBrandsLoading(true);
-    catalogApi.getProductAttributes(category.slug).then(data => {
+    Promise.all([catalogApi.getProductAttributes(category.slug), admin ? [] : supplierApi.brandOptions().catch(() => {
+      if (active) setBrandsError(true);
+      return [];
+    })]).then(([data, custom]) => {
       if (!Array.isArray(data.brands)) throw new Error('فهرست برندها دریافت نشد.');
-      if (active) setStep1Brands(data.brands);
+      if (active) setStep1Brands([...data.brands, ...(Array.isArray(custom) ? custom : [])]);
     }).catch(() => {
       if (active) { setBrandsError(true); setStep1Brands([]); }
     }).finally(() => { if (active) setBrandsLoading(false); });
@@ -507,10 +492,10 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
       return;
     }
     setDraftStatus('saving');
-    pendingDraft.current = { version: DRAFT_VERSION, savedAt: new Date().toISOString(), step, title, brand, noBrand, warranty, requestedWarranty, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images };
+    pendingDraft.current = { version: DRAFT_VERSION, savedAt: new Date().toISOString(), step, title, brand, noBrand, warranty, requestedWarranty, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, typeChosen, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images };
     const timer = window.setTimeout(savePendingDraft, 500);
     return () => clearTimeout(timer);
-  }, [step, title, brand, noBrand, warranty, requestedWarranty, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images, discardStoredDraft, savePendingDraft]);
+  }, [step, title, brand, noBrand, warranty, requestedWarranty, cost, category, selectedNicheIds, description, stock, prepDays, fulfillment, warehouseId, typeChosen, productType, productSchema, variants, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm, isOriginal, images, discardStoredDraft, savePendingDraft]);
 
   useEffect(() => {
     window.addEventListener('pagehide', savePendingDraft);
@@ -520,42 +505,24 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     };
   }, [savePendingDraft]);
 
-  // Niche filter is data-driven: each niche carries its own categorySlug
-  // in the DB. Show only the niches of the top category; when none match,
-  // show all, with the note below.
-  const topSlug = category?.path[0]?.slug ?? category?.slug ?? '';
-  const pathTitles = category?.path.map((p) => p.title) ?? [];
-  const nichesForTop = topSlug ? allNiches.filter((n) => n.categorySlug === topSlug) : [];
-  const visibleNiches = nichesForTop.length > 0 ? nichesForTop : allNiches;
-
-  const hasValidNiche = !nichesResource.loading && selectedNicheIds.length === 1 && visibleNiches.some(n => n.id === selectedNicheIds[0]);
-
-  // A hand-picked niche is never auto-overridden; a restored draft counts
-  // as hand-picked. When the category changes and the pick was auto (or is
-  // no longer visible), re-pick the best-scoring visible niche.
-  const [nicheManual, setNicheManual] = useState(() => {
-    const ids = restoredDraft?.selectedNicheIds;
-    return Array.isArray(ids) && ids.length > 0;
-  });
-
+  const visibleNiches = categoryTopics(category, allNiches);
+  const hasValidNiche = !nichesResource.loading && selectedNicheIds.length > 0 &&
+    selectedNicheIds.every(id => visibleNiches.some(n => n.id === id));
+  const onlyTopic = visibleNiches.length === 1 ? visibleNiches[0].id : '';
   useEffect(() => {
-    if (published && category?.slug === published.current.categorySlug && selectedNicheIds.length) return;
-    if (visibleNiches.length === 0 || !topSlug) return;
-    const current = selectedNicheIds[0];
-    if (nicheManual && current && visibleNiches.some((n) => n.id === current)) return;
-    const best = pickNicheForCategory(pathTitles, visibleNiches);
-    const next = best?.id ?? visibleNiches[0].id;
-    if (next !== current) {
-      setSelectedNicheIds([next]);
-      setNicheManual(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topSlug, allNiches.length]);
+    if (nichesResource.loading || nichesResource.error || hasValidNiche) return;
+    if (onlyTopic || selectedNicheIds.length) setSelectedNicheIds(onlyTopic ? [onlyTopic] : []);
+  }, [category?.slug, hasValidNiche, onlyTopic, selectedNicheIds.length, nichesResource.loading, nichesResource.error]);
 
-  const toggleNiche = (id: string) => {
-    setNicheManual(true);
-    setSelectedNicheIds([id]);
-  };
+  const [brandPage, setBrandPage] = useState(() => !admin && typeof location !== 'undefined' && location.hash === '#request-brand');
+  useEffect(() => {
+    const sync = () => {
+      setBrandPage(!admin && location.hash === '#request-brand');
+      setBrandRetry(n => n + 1);
+    };
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, [admin]);
 
   const formId = useId();
   const fieldId = (field: string) => `${formId}-${field}`;
@@ -675,7 +642,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     if (step > 1) changeStep((step - 1) as WizardStep);
   };
   const requireNiche = () => {
-    if (hasValidNiche || (published && category?.slug === published.current.categorySlug && selectedNicheIds.length > 0)) return true;
+    if (hasValidNiche) return true;
     changeStep(1);
     applyFieldErrors([{ field: 'niche', message: 'برای ادامه، یک موضوع از فهرست موضوع‌های کالا انتخاب کن.' }]);
     return false;
@@ -731,6 +698,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
       return;
     }
     if (step === 2) {
+      if (!typeChosen) { blockStep2('ابتدا نوع کالا را انتخاب کنید.'); return; }
       const measurements = validateProposeStep3({ editing: !!published, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm }).filter(item => item.field === 'weightDims');
       if (measurements.length && (!published || detailsChanged)) { applyFieldErrors(measurements); return; }
       if (published) {
@@ -784,6 +752,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     setPrepDays('1');
     setFulfillment('warehouse');
     setWarehouseId('');
+    setTypeChosen(false);
     setProductType('simple');
     setProductSchema({version:2,type:'simple',attributes:[]});
     setVariants(buildProductMatrix({version:2,type:'simple',attributes:[]},[]));
@@ -796,8 +765,8 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     setPackHeightCm('');
     setIsOriginal(true);
     setImages([]);
-    setSelectedNicheIds(visibleNiches.length > 0 ? [visibleNiches[0].id] : []);
-    setNicheManual(false);
+    setSelectedNicheIds([]);
+
     categoryRef.current = null;
     autoSlugRef.current = null;
     dismissedAutoRef.current = null;
@@ -969,10 +938,10 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     };
     setSaving(true);
     try {
-      await sendForReview(payload);
+      const receiptId = await sendForReview(payload);
       setChallenge(null);
       setChallengeProposal(null);
-      success(`کالای «${title}» برای بررسی مدیر فرستاده شد.`);
+      success(`کالای «${title}» برای بررسی مدیر فرستاده شد.` + (receiptId ? ` شمارهٔ درخواست ${receiptId}` : ''));
       setTitle('');
       setBrand('');
       setNoBrand(false);
@@ -1002,9 +971,11 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
       setPackHeightCm('');
       setIsOriginal(true);
       setImages([]);
-      setSelectedNicheIds(visibleNiches.length > 0 ? [visibleNiches[0].id] : []);
-      setNicheManual(false);
+      setSelectedNicheIds([]);
+
       discardStoredDraft();
+      setTypeChosen(false);
+      setProductType('simple');
       setStep(1);
       setFieldErrors({});
       setStep2Error(null);
@@ -1128,6 +1099,11 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   const StepIcon = STEP_ICONS[step - 1];
   const descChars = Array.from(description.trim());
   const descPreview = descChars.slice(0, 120).join('') + (descChars.length > 120 ? '…' : '');
+  if (brandPage) return <SupplierBrandPage back={() => {
+    history.replaceState(history.state, '', location.pathname + location.search);
+    setBrandPage(false);
+    setBrandRetry(n => n + 1);
+  }} />;
   const reviewRow = (label: string, value: React.ReactNode, editStep: WizardStep) => (
     <div className="supply-review-row">
       <span className="merchant-meta">{label}</span>
@@ -1178,7 +1154,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           )}
           <div>
             <label htmlFor={fieldId('challenge-price')} className={labelClass}>قیمت پیشنهادی (تومان)</label>
-            <input id={fieldId('challenge-price')} type="text" inputMode="numeric" value={formatSep(challengePrice)} onChange={(e) => setChallengePrice(parseSep(e.target.value))} placeholder="قیمت عمده پیشنهادی" className={inputClass} />
+            <input id={fieldId('challenge-price')} type="text" inputMode="numeric" value={formatSep(challengePrice)} onChange={(e) => setChallengePrice(parseSep(e.target.value))} placeholder="قیمت پیشنهادی شما" className={inputClass} />
           </div>
             <PanelAction pending={challengeSaving} onClick={submitChallenge}>ارسال برای بررسی کارشناس</PanelAction>
           </div>
@@ -1223,13 +1199,12 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
       </ol>
       <input hidden ref={photoPicker} id="product-image-input" aria-label="افزودن تصاویر محصول" type="file"
         accept="image/jpeg,image/png,image/webp" multiple disabled={uploading} onChange={onFiles} />
-      <ProposalSearch.Provider value={true}>
-      <div className="proposal-workspace">
+      <ProductEditorWorkspace heading={fieldId('step')} preview={
         <SupplierProposalPreview title={title} category={category?.pathDisplay} price={previewPrice} images={images}
           review={step === 4} uploading={uploading} error={photoError}
           onUpload={() => photoPicker.current?.click()}
           onRemove={removeImage} onCover={index => setImages(current => [current[index], ...current.filter((_, i) => index !== i)])} />
-        <section className="proposal-editor supply-form" aria-labelledby={fieldId('step')}>
+      }>
           <div className="supply-between">
             <div className="merchant-line">
               <StepIcon size={20} aria-hidden />
@@ -1286,14 +1261,15 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
               {!brandsLoading && !brandsError && category?.isLeaf && !step1Brands.length && !noBrand &&
                 <p className="merchant-meta">برندی برای این دسته ثبت نشده است.</p>}
               {fieldError('brand')}
+              {!admin && <a className="merchant-line underline" href="#request-brand" onClick={() => savePendingDraft()}>درخواست برند جدید</a>}
             </div>
             <fieldset className="proposal-topic">
               <legend className="merchant-line">
                 موضوع کالا
-                <HelpExplainer title="موضوع کالا" text="موضوع به فروشگاه‌ها کمک می‌کند کالا را پیدا کنند. اگر موضوع ویژهٔ این دسته موجود نباشد، فهرست کامل را می‌بینید." />
+                <HelpExplainer title="موضوع کالا" text="موضوع از نزدیک‌ترین شاخهٔ دسته‌بندی کالا مشخص می‌شود." />
               </legend>
               {nichesResource.loading ? <PanelLoading rows={1} label="در حال دریافت موضوع‌های کالا…" />
-                : allNiches.length === 0 && <div role="alert" className="supply-between">
+                : (allNiches.length === 0 || (category?.isLeaf && !visibleNiches.length)) && <div role="alert" className="supply-between">
                   <p>{nichesResource.error ? 'دریافت موضوع‌های کالا انجام نشد.' : 'هنوز موضوعی برای ثبت کالا در دسترس نیست.'}</p>
                   <PanelAction secondary onClick={() => { clearFieldError('niche'); void nichesResource.reload(); }}>دریافت دوبارهٔ موضوع‌ها</PanelAction>
                 </div>}
@@ -1303,7 +1279,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
                   const isSelected = selectedNicheIds.includes(niche.id);
                   return (
                     <label key={niche.id} className="merchant-line">
-                      <input type="radio" name={fieldId('niche')} value={niche.id} checked={isSelected} onChange={() => { toggleNiche(niche.id); clearFieldError('niche'); }} />
+                      <input type="radio" name={fieldId('niche')} value={niche.id} checked={isSelected} onChange={() => { setSelectedNicheIds([niche.id]); clearFieldError('niche'); }} />
                       {niche.title}
                     </label>
                   );
@@ -1323,6 +1299,13 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
 
       {step === 2 && (
         <div className={compactEdit ? 'supply-form revision-main' : 'supply-form'}>
+          {!published && (
+          <fieldset className="supply-options proposal-kind">
+            <legend className="merchant-line">کالا تکی است یا متغیر؟<HelpExplainer title="نوع محصول" text="برای کالاهایی که بر اساس رنگ، اندازه یا ویژگی دیگری قیمت یا موجودی جدا دارند، چندمدلی را انتخاب کنید. تغییر نوع کالا، مدل‌های قبلی را پاک می‌کند." /></legend>
+            <label className="merchant-line"><input type="radio" name="productType" checked={typeChosen && productType === 'simple'} onChange={() => { setProductType('simple'); setTypeChosen(true); setStep2Error(null); }} />تکی · یک قیمت و موجودی</label>
+            <label className="merchant-line"><input type="radio" name="productType" checked={typeChosen && productType === 'variable'} onChange={() => { setProductType('variable'); setTypeChosen(true); setStep2Error(null); }} />متغیر · چند رنگ، اندازه یا مدل</label>
+          </fieldset>
+          )}
           {published && prices && <>
             {step2Error && <p tabIndex={-1} ref={step2AlertRef} role="alert">{step2Error}</p>}
             {!central && <label className="merchant-line"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />فروش فعال است</label>}
@@ -1366,15 +1349,10 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
             </fieldset>
             </ProductSection>
           </> : <>
-          <fieldset className="supply-options proposal-kind">
-            <legend className="merchant-line">نوع محصول<HelpExplainer title="نوع محصول" text="برای کالاهایی که بر اساس رنگ، اندازه یا ویژگی دیگری قیمت یا موجودی جدا دارند، چندمدلی را انتخاب کنید. تغییر نوع کالا، مدل‌های قبلی را پاک می‌کند." /></legend>
-            <label className="merchant-line"><input type="radio" name="productType" checked={productType === 'simple'} onChange={() => setProductType('simple')} />کالای ساده</label>
-            <label className="merchant-line"><input type="radio" name="productType" checked={productType === 'variable'} onChange={() => setProductType('variable')} />کالای چندمدلی</label>
-          </fieldset>
           {step2Error && <p ref={step2AlertRef} role="alert">{step2Error}</p>}
-          <SupplierProductDefinitionEditor categorySlug={category?.isLeaf===false?null:category?.slug??null} productType={productType} schema={productSchema} onSchema={(s) => { setProductSchema(s); setStep2Error(null); }} rows={variants} onRows={(r) => { setVariants(r); setStep2Error(null); }} brand={brand} noBrand={noBrand} onBrand={value=>{setBrand(value);setNoBrand(false)}} onNoBrand={setNoBrand} sessionToken={sessionToken} hideBrand compactSimple />
+          {typeChosen && <SupplierProductDefinitionEditor categorySlug={category?.isLeaf===false?null:category?.slug??null} productType={productType} schema={productSchema} onSchema={(s) => { setProductSchema(s); setStep2Error(null); }} rows={variants} onRows={(r) => { setVariants(r); setStep2Error(null); }} brand={brand} noBrand={noBrand} onBrand={value=>{setBrand(value);setNoBrand(false)}} onNoBrand={setNoBrand} sessionToken={sessionToken} hideBrand compactSimple />}
           </>}
-          <ProductSection compact={compactEdit} title="وزن و ابعاد" invalid={!!fieldErrors.weightDims}
+          {typeChosen && <ProductSection compact={compactEdit} title="وزن و ابعاد" invalid={!!fieldErrors.weightDims}
             summary={parsePosInt(weightGrams) && [lengthCm, widthCm, heightCm].every(dimensionInMm)
               ? formatPositiveIntegerInput(weightGrams) + ' گرم · ' + [lengthCm, widthCm, heightCm].map(dimensionValue).join(' × ') + ' سانتی‌متر'
               : 'نیاز به تکمیل'}>
@@ -1403,7 +1381,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
             {fieldError('weightDims')}
 
           </fieldset>
-          </ProductSection>
+          </ProductSection>}
         </div>
       )}
 
@@ -1494,7 +1472,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
             {reviewRow('توضیحات', descPreview || '—', 1)}
             {reviewRow('موضوع', nicheTitle, 1)}
             {activeChanged && reviewRow('وضعیت فروش', active ? 'فعال' : 'غیرفعال', 2)}
-            {!central && prices && reviewRow('قیمت عمدهٔ کالا', fa(Number(prices.price)) + ' تومان', 2)}
+            {!central && prices && reviewRow('قیمت پیشنهادی شما', fa(Number(prices.price)) + ' تومان', 2)}
             {published && prices && prices.models.filter(row => changedModels.has(row.id)).map(row => <React.Fragment key={row.id}>
               {reviewRow(row.name, row.removed ? 'حذف مدل' : [
                 !published.models.some(item => item.id === row.id) ? 'مدل جدید' : '',
@@ -1529,9 +1507,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           </PanelAction>
         )}
       </div>
-        </section>
-      </div>
-      </ProposalSearch.Provider>
+      </ProductEditorWorkspace>
       <div className="merchant-meta proposal-draft">
         {draftStatus !== 'empty' && <button type="button" aria-haspopup="dialog" onClick={() => setConfirmDiscard(true)}>پاک کردن پیش‌نویس</button>}
       </div>

@@ -170,14 +170,16 @@ func (r *AdminRepository) ReviewPendingApproval(ctx context.Context, id, status,
 	switch entity {
 	case "proposed_product":
 		return ErrApprovalTargetChanged
-	case "warranty_property", "store_name", "store_slug", "product_addon":
+	case BrandRequestKind, "warranty_property", "store_name", "store_slug", "product_addon":
 		if currentStatus != "pending" {
 			return ErrApprovalNotPending
 		}
 		if status == "approved" {
 			reason = ""
 		}
-		if entity == "warranty_property" {
+		if entity == BrandRequestKind {
+			err = reviewBrand(ctx, tx, id, requester, status, reason)
+		} else if entity == "warranty_property" {
 			err = reviewWarrantyProperty(ctx, tx, id, targetID, requester, status, reason, raw, now)
 		} else if entity == "product_addon" {
 			err = reviewSupplierAddon(ctx, tx, targetID, requester, status, reason, raw)
@@ -220,7 +222,7 @@ func (r *AdminRepository) ReviewPendingApproval(ctx context.Context, id, status,
 	if domain != "" {
 		customdomain.DefaultAllowCache.Invalidate(domain)
 	}
-	if !storeDecision && status == "rejected" && currentStatus != "rejected" {
+	if entity != BrandRequestKind && !storeDecision && status == "rejected" && currentStatus != "rejected" {
 		notifyApprovalRejected(ctx, r.db, id, entity, title, requester, reason)
 	}
 	return nil

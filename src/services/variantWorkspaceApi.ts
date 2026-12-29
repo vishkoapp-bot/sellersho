@@ -161,7 +161,7 @@ export async function saveSupplierVariantWork(
     if (result?.status === 'pending_review' && typeof result.requestId === 'string' && result.requestId) {
       return { state: 'pending' as const, message: 'افزایش قیمت برای بررسی ثبت شد.' };
     }
-    if (result?.applied === true && result.id === source.id) return { message: 'قیمت عمده ثبت شد.' };
+    if (result?.applied === true && result.id === source.id) return { message: 'قیمت پیشنهادی شما ثبت شد.' };
     throw new Error('رسید ثبت قیمت کامل نیست. همین تغییر را دوباره بررسی کنید.');
   } catch (cause) {
     return localizedVariantWriteError(cause);

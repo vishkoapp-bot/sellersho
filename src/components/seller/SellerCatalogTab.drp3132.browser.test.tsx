@@ -221,7 +221,8 @@ test('multiple account topics filter new products as well as saved descendants w
     await page.select(selection, 'category:cats');
     await page.waitForSelector(pickerButton(speaker), { visible: true });
     assert.equal(await page.$(pickerButton(watch)), null);
-    assert.deepEqual(await topicStock(page), ['غذای خشک گربه', 'ظرف آب گربه']);
+    assert.equal(await page.$('#seller-saved-products'), null);
+    await waitText(page, '۲ کالا در ویترین تو');
     await page.select(selection, 'niche-smartwatch');
     await page.waitForSelector(pickerButton(watch), { visible: true });
     assert.equal(await page.$(pickerButton(speaker)), null);
@@ -312,11 +313,13 @@ test('a seller at full capacity can open a wearable subcategory and browse its p
     assert.equal(await page.$eval(inherited, node => node.getAttribute('aria-description')), `زیرمجموعهٔ ${smartwatch}`);
     await page.click(inherited);
     await waitText(page, 'دستهٔ ساعت هوشمند');
-    assert.deepEqual(await topicStock(page), ['ساعت فروشگاه نمونه']);
+    assert.equal(await page.$('#seller-saved-products'), null);
+    await waitText(page, '۱ کالا در ویترین تو');
     assert.match(await page.$eval('#seller-niche-heading', node => node.textContent ?? ''), /۱ از ۱/);
     assert.deepEqual((await calls(page)).settingsPuts, []);
     await clickText(page, 'دیدن همهٔ موضوع‌ها');
-    assert.deepEqual(await topicStock(page), ['ساعت فروشگاه نمونه', 'مچ‌بند فروشگاه نمونه']);
+    assert.equal(await page.$('#seller-saved-products'), null);
+    await waitText(page, '۲ کالا در ویترین تو');
     await fillInput(page, topicQuery, 'نمایشگر');
     await page.click(topicButton('نمایشگر'));
     await waitText(page, 'ظرفیت موضوع‌ها تکمیل شده');
@@ -577,9 +580,11 @@ test('DRP-32 picker excludes products already in the showcase', () =>
     await waitShowcaseRow(page, showcaseProduct);
     await searchPicker(page, showcaseProduct);
     await waitText(page, 'نتیجهٔ جستجو در ویترین توست.');
-    await waitShowcaseRow(page, showcaseProduct);
+    assert.equal(await page.$('#seller-saved-products'), null);
     assert.equal(await page.$(pickerButton(showcaseProduct)), null);
     assert.equal((await calls(page)).candidateCalls.at(-1)?.q, showcaseProduct);
+    await clickText(page, '۱ کالا در ویترین تو');
+    await waitShowcaseRow(page, showcaseProduct);
   }));
 
 test('DRP-32 picker appends the next candidate page', () =>

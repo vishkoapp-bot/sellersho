@@ -7,7 +7,7 @@
 > this file. `validate_release.py` fails a release when any `*.up.sql`
 > file is missing from the classification.
 
-Repo commit classified: `92f9cca`. Counts: EXPAND 124 / BACKFILL 55 / CONTRACT 63 / DESTRUCTIVE 1 (total 243). Verdicts: compatible 219 / tightening 20 / breaking 4.
+Repo commit classified: `92f9cca`. Counts: EXPAND 127 / BACKFILL 56 / CONTRACT 63 / DESTRUCTIVE 1 (total 247). Verdicts: compatible 221 / tightening 20 / breaking 6.
 
 ## Verdict vocabulary
 
@@ -23,9 +23,9 @@ Repo commit classified: `92f9cca`. Counts: EXPAND 124 / BACKFILL 55 / CONTRACT 6
 
 ## Rollback floor
 
-The rollback floor is the newest commit introducing a 'breaking' migration: ff57367 (2026-11-11, 202611110003_sku_inventory). The other two breaking files (202610170009, 202610250005) resolve to the Nov 4 snapshot commit 2df713b, which is older. The DESTRUCTIVE file does not move the floor (0 rows, 0 code references). The 202611140006 'sold' narrowing is 'tightening', not 'breaking' — see its notes and the FLOOR-REVIEW FLAG; a reviewer finding a live 'sold'-balances writer moves the floor.
+New rollback floor: 202612310001_catalog_topics_brands.up.sql. Legacy writers assign all sibling niches and bypass brand visibility checks.
 
-Breaking files: `202610170009_drop_legacy_variant_resync.up.sql`, `202610250005_rename_ssm_supplier_id.up.sql`, `202611030001_remove_pricing_tiers.up.sql`, `202611110003_sku_inventory.up.sql`.
+Breaking files: `202610170009_drop_legacy_variant_resync.up.sql`, `202610250005_rename_ssm_supplier_id.up.sql`, `202611030001_remove_pricing_tiers.up.sql`, `202611110003_sku_inventory.up.sql`, `202612300002_supplier_pickup_parcels.up.sql`, `202612310001_catalog_topics_brands.up.sql`.
 
 ## Runtimes and timeouts
 
@@ -916,6 +916,12 @@ Distinct niche selections from the existing shops are preserved. No wallet mutat
 
 - `SELECT count(*) FROM subscription_plans WHERE id IN ('base','bronze','silver','gold','platinum') AND billing_period IN ('free','month','year')` → eq 5
 
+### `202612310001_catalog_topics_brands.up.sql` — unmeasured, tables: categories, niches, product_niches, products, catalog_topic_history, niche_category_roots, pending_approvals, supplier_brand_requests
+
+Requires an approved forward rollout with legacy product writers drained. Retain the assignment history.
+
+- `SELECT count(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name IN ('supplier_brand_requests','catalog_topic_history','niche_category_roots','catalog_topic_matches')` → eq 4
+
 ## Destructive file (1)
 
 ### `202611030001_remove_pricing_tiers.up.sql` — breaking
@@ -1053,3 +1059,6 @@ JSON for tables, operations and runtimes.
 - `202612220002_partner_campaign_milestones.up.sql`
 - `202612220003_campaign_contact_sms.up.sql`
 - `202612260001_store_link_shares.up.sql`
+- `202612290001_product_amendments.up.sql`
+- `202612300001_supplier_warehouse_tapin.up.sql`
+- `202612300002_supplier_pickup_parcels.up.sql`

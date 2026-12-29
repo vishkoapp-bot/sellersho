@@ -18,7 +18,7 @@ const FIELDS = [
   { key: 'description', label: 'توضیحات' },
   { key: 'specs', label: 'مشخصات فنی' },
   { key: 'brand', label: 'برند' },
-  { key: 'price_c', label: 'قیمت عمده (تومان)' },
+  { key: 'price_c', label: 'قیمت پیشنهادی شما (تومان)' },
   { key: 'stock', label: 'موجودی اولیه' },
   { key: 'variants', label: 'تنوع‌ها' },
   { key: 'category', label: 'دسته‌بندی' },
@@ -149,7 +149,7 @@ export const SupplierFeedbackModal: React.FC<{
       case 'images':
         return <SupplierReviewImageEditor merchant value={value} disabled={submitting} onChange={images => set(images.join('\n'))} />;
       case 'variants':
-        return <textarea aria-label={label} rows={4} className={base} value={value} onChange={(e) => set(e.target.value)} dir="rtl" placeholder="هر تنوع در یک خط — قالب: نام تنوع | موجودی | قیمت عمده (تومان، اختیاری) | رنگ: مقدار، سایز: مقدار" />;
+        return <textarea aria-label={label} rows={4} className={base} value={value} onChange={(e) => set(e.target.value)} dir="rtl" placeholder="هر تنوع در یک خط — قالب: نام تنوع | موجودی | قیمت پیشنهادی شما (تومان، اختیاری) | رنگ: مقدار، سایز: مقدار" />;
       case 'category':
         return <input aria-label={label} className={base} value={value} onChange={(e) => set(e.target.value)} placeholder="شناسه دسته‌بندی" />;
       default:

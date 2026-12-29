@@ -26,6 +26,20 @@ func panelSourceFixture(t *testing.T, db *sql.DB, supplier string) string {
 	return id
 }
 
+func TestSupplierRegistrationRejectsIncompleteIdentity(t *testing.T) {
+	h := NewSupplierHandlers(nil, nil, false)
+	for key, bad := range map[string]string{"contact_person": " ‌‍ـ ", "email": "invalid", "company_name": "  ", "warehouse_city": "‌"} {
+		form := map[string]any{"phone": "09123456789", "company_name": "فروشگاه", "contact_person": "نام مالک", "email": "user@example.test", "warehouse_city": "قم", "accepted_contract_version": 2}
+		form[key] = bad
+		raw, _ := json.Marshal(form)
+		w := httptest.NewRecorder()
+		h.HandleRegister(w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(raw))))
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s: got %d", key, w.Code)
+		}
+	}
+}
+
 func TestSupplierRegistrationDoesNotIssueSession(t *testing.T) {
 	db := setupTestPostgresDB(t)
 	defer db.Close()
@@ -38,7 +52,7 @@ func TestSupplierRegistrationDoesNotIssueSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/supplier/register",
-		strings.NewReader(fmt.Sprintf(`{"company_name":"OTP signup fixture","phone":%q,"accepted_contract_version":%d}`, mobile, contractVersion)))
+		strings.NewReader(fmt.Sprintf(`{"contact_person":"مالک نمونه","email":"owner@example.test","warehouse_city":"قم","company_name":"OTP signup fixture","phone":%q,"accepted_contract_version":%d}`, mobile, contractVersion)))
 	rec := httptest.NewRecorder()
 	handlers.HandleRegister(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -52,11 +66,38 @@ func TestSupplierRegistrationDoesNotIssueSession(t *testing.T) {
 	if id, ok := result["supplierId"].(string); !ok || id == "" || result["success"] != true || len(result) != 2 {
 		t.Fatalf("signup should return only confirmation and supplier ID: %v", result)
 	}
+	repo := repository.NewSupplierRepository(db)
+	supplierID := result["supplierId"].(string)
+	contact, err := repo.GetSupplierOwnerContact(context.Background(), supplierID)
+	if err != nil || contact == nil || contact.FullName != "مالک نمونه" || contact.Email != "owner@example.test" || contact.Mobile != mobile {
+		t.Fatalf("persisted owner contact mismatch: %v", err)
+	}
+	update := func(actor, body string) int {
+		r := httptest.NewRequest("PUT", "/api/v1/supplier/profile", strings.NewReader(body))
+		ctx := context.WithValue(r.Context(), userClaimsKey, &auth.UserClaims{UserID: actor})
+		w := httptest.NewRecorder()
+		handlers.HandleUpdateSupplierProfile(w, r.WithContext(context.WithValue(ctx, supplierIDKey, supplierID)))
+		return w.Code
+	}
+	valid := `{"contact_person":"مالک جدید","email":"other@example.test"}`
+	if status := update(uuid.NewString(), valid); status != 403 {
+		t.Fatalf("non-owner edit %d", status)
+	}
+	if status := update(contact.UserID, `{"contact_person":"  ","email":"user@example.test"}`); status != 400 {
+		t.Fatalf("blank name %d", status)
+	}
+	if status := update(contact.UserID, valid); status != 200 {
+		t.Fatalf("edit status %d", status)
+	}
+	contact, err = repo.GetSupplierOwnerContact(context.Background(), supplierID)
+	if err != nil || contact == nil || contact.FullName != "مالک جدید" || contact.Email != "other@example.test" {
+		t.Fatalf("owner update not saved: %v", err)
+	}
 	if len(rec.Result().Cookies()) != 0 {
 		t.Fatal("signup should not set a session cookie")
 	}
 	retry := httptest.NewRequest(http.MethodPost, "/api/v1/auth/supplier/register",
-		strings.NewReader(fmt.Sprintf(`{"company_name":"OTP signup fixture","phone":%q,"accepted_contract_version":%d}`, mobile, contractVersion)))
+		strings.NewReader(fmt.Sprintf(`{"contact_person":"مالک نمونه","email":"owner@example.test","warehouse_city":"قم","company_name":"OTP signup fixture","phone":%q,"accepted_contract_version":%d}`, mobile, contractVersion)))
 	retryResponse := httptest.NewRecorder()
 	handlers.HandleRegister(retryResponse, retry)
 	if retryResponse.Code != http.StatusConflict || !strings.Contains(retryResponse.Body.String(), "قبلاً ثبت شده است") {
@@ -319,6 +360,45 @@ func TestSupplierProposalNotPublishedBeforeApproval(t *testing.T) {
 		"variants":            []interface{}{map[string]interface{}{"id": uuid.NewString(), "selection": map[string]interface{}{}, "stock": 10, "supplier_base_cost": 1000, "is_active": true}},
 		"supplierWarehouseId": source, "weightGrams": 500, "lengthMm": 100, "widthMm": 100, "heightMm": 100, "fulfillmentMethod": "supplier_direct",
 	}
+	// A forged selection must fail even when the supplier bypasses both pickers.
+	assertDenied := func(reason error) {
+		t.Helper()
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		denied := httptest.NewRecorder()
+		h.HandleProposeProduct(denied, proposeRequest(t, supplier.ID, string(raw)))
+		if denied.Code != 400 || !strings.Contains(denied.Body.String(), reason.Error()) {
+			t.Fatalf("forged selection: %d %s", denied.Code, denied.Body.String())
+		}
+	}
+	unrelated := "unrelated-" + suffix
+	if _, err := db.Exec("INSERT INTO categories(id,title,slug,icon_name,is_active) VALUES($1,'Other category',$1,'test',true)", unrelated); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO niches(id,title,slug,category_slug) VALUES($1,'Unrelated',$1,$1)", unrelated); err != nil {
+		t.Fatal(err)
+	}
+	payload["nicheIds"] = []string{unrelated}
+	assertDenied(repository.ErrTopicMismatch)
+	payload["nicheIds"] = []string{niche}
+	_, other, err := repo.RegisterSupplier(ctx, "Private Brand", "Owner", "other-"+suffix, "TestProposalPassword!", fmt.Sprintf("09%09d", time.Now().UnixNano()%1e9), "", "Tehran")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "private-" + suffix
+	bid, err := repo.RequestBrand(ctx, other.ID, repository.BrandRequest{Name: name, Origin: "iran", Relation: "owner", DocumentType: "application/pdf", Document: []byte("%PDF-1.7")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = repository.NewAdminRepository(db).ReviewPendingApproval(ctx, bid, "approved", ""); err != nil {
+		t.Fatal(err)
+	}
+	payload["brand"], payload["noBrand"] = name, false
+	assertDenied(repository.ErrBrandDenied)
+	delete(payload, "brand")
+	payload["noBrand"] = true
 	for _, key := range []string{"title", "categorySlug", "noBrand", "description", "preparationDays", "imageUrl", "weightGrams", "nicheIds", "fulfillmentMethod"} {
 		value := payload[key]
 		delete(payload, key)
@@ -388,8 +468,26 @@ func TestSupplierProposalNotPublishedBeforeApproval(t *testing.T) {
 	for key, value := range repository.ReviewLeaves(reviewData) {
 		decisions = append(decisions, repository.FieldDecision{Key: key, Decision: "approved", ValueHash: repository.ReviewValueHash(value)})
 	}
-	if err := repo.SaveFieldReview(ctx, response.ProposalID, "test-admin", decisions); err != nil {
+	admin := repository.NewAdminRepository(db)
+	queue, err := admin.GetPendingApprovals(ctx, "pending")
+	if err != nil {
 		t.Fatal(err)
+	}
+	found := false
+	for _, row := range queue {
+		if row.ID == response.ProposalID && row.EntityType == "proposed_product" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("supplier receipt is missing in admin inbox")
+	}
+	correction := map[string]any{"/title": "Updated by reviewer"}
+	if err := repo.SaveFieldReview(ctx, response.ProposalID, "test-admin", decisions, correction); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SaveFieldReview(ctx, response.ProposalID, "test-admin", []repository.FieldDecision{{Key: "/title", Decision: "approved", ValueHash: repository.ReviewValueHash("Pending product")}}, correction); err == nil {
+		t.Fatal("stale edit accepted")
 	}
 	productID, err := repo.ApproveProposal(ctx, response.ProposalID, "")
 	if err != nil {
@@ -399,7 +497,7 @@ func TestSupplierProposalNotPublishedBeforeApproval(t *testing.T) {
 		t.Fatalf("approval did not publish: %d %v", count, err)
 	}
 	var fulfillment string
-	if err := db.QueryRow(`SELECT fulfillment_method FROM products WHERE id=$1`, productID).Scan(&fulfillment); err != nil {
+	if err := db.QueryRow(`SELECT fulfillment_method FROM products WHERE id=$1 AND title='Updated by reviewer'`, productID).Scan(&fulfillment); err != nil {
 		t.Fatal(err)
 	}
 	if fulfillment != "supplier_direct" {

@@ -104,6 +104,50 @@ test('opening an approval notification locates the published product by ID even 
   assert.equal(await page.$('article[tabindex="-1"]'), null);
 });
 
+test('requesting a brand opens a separate page, sends proof privately and preserves product input', { timeout: 35000 }, async t => {
+  const { page, base, clickButton } = await openSupplierFixture(t, path => {
+    if (path === '/niches') return { body: [niche] };
+    if (path === '/categories') return { body: [leaf] };
+  });
+  await page.setViewport({ width: 390, height: 844 });
+  await page.setRequestInterception(true);
+  let count = 0;
+  page.on('request', request => {
+    if (request.url().endsWith('/supplier/brands') && request.method() === 'POST') {
+      count++;
+      assert.match(request.headers()['content-type'], /^multipart\/form-data/);
+      void request.respond({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: 'test-brand', status: 'pending' }) });
+    } else void request.continue();
+  });
+  await page.goto(base + '?section=products&view=propose');
+  await page.locator('input[id$="-title"]').fill(productTitle);
+  await page.locator('a[href="#request-brand"]').click();
+  await page.waitForSelector('input[name="origin"]');
+  assert.equal(await page.$('input[id$="-title"]'), null);
+  await page.click('[value="foreign"]');
+  await page.click('[value="public"]');
+  assert.ok(await page.$('input[name="website"]:required'));
+  assert.ok(await page.$('textarea[name="description"]:required'));
+  assert.equal(await page.$('input[type="file"]'), null);
+  await page.click('[value="iran"]');
+  await page.click('[value="agent"]');
+  await page.type('input[name="name"]', 'Example');
+  await page.click('[value="false"]');
+  await clickButton('ارسال برای بررسی');
+  assert.equal(count, 0);
+  await page.$eval('input[type="file"]', input => {
+    const files = new DataTransfer();
+    files.items.add(new File(['%PDF-1.6'], 'proof.pdf', { type: 'application/pdf' }));
+    (input as HTMLInputElement).files = files.files;
+  });
+  await clickButton('ارسال برای بررسی');
+  await page.waitForFunction(() => document.body.innerText.includes('test-brand'));
+  assert.equal(count, 1);
+  await clickButton('بازگشت به کالا');
+  await page.waitForSelector('input[id$="-title"]');
+  assert.equal(await page.$eval('input[id$="-title"]', input => (input as HTMLInputElement).value), productTitle);
+});
+
 test('a first proposal survives a niche retry and draft reload, then returns for targeted correction', { timeout: 35000 }, async t => {
   let nicheLoads = 0;
   let reviewLoads = 0;
@@ -186,14 +230,17 @@ test('a first proposal survives a niche retry and draft reload, then returns for
   await page.waitForSelector('dialog [role=option]::-p-text(۱۸ ماه)');
   await page.keyboard.press('Escape');
   await page.waitForSelector('dialog[open]', { hidden: true });
-  await typeText('input[aria-label="قیمت مدل اصلی"]', '۱۰۰۰۰');
+  assert.equal(await page.$('input[aria-label="قیمت پیشنهادی شما"]'), null);
+  await page.click('input[name="productType"]');
+  assert.equal(await page.$('input[aria-label^="ایجاد ترکیب"]'), null);
+  await typeText('input[aria-label="قیمت پیشنهادی شما"]', '۱۰۰۰۰');
   await page.waitForFunction(() => Object.keys(localStorage).some(key => {
     if (!key.startsWith('sellersho:supplier-propose-draft:')) return false;
     return JSON.parse(localStorage.getItem(key) || '{}').variants?.[0]?.cost === '10000';
   }));
   await page.reload();
-  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="قیمت مدل اصلی"]')?.value === '۱۰٬۰۰۰');
-  await typeText('input[aria-label="موجودی مدل اصلی"]', '۴');
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[aria-label="قیمت پیشنهادی شما"]')?.value === '۱۰٬۰۰۰');
+  await typeText('input[aria-label="موجودی اولیه"]', '۴');
   for (const [field, value] of [['weight', '۴۵۰'], ['length', '۲۵'], ['width', '۱۵'], ['height', '۱۰']]) {
     await typeText(`input[id$="-${field}"]`, value);
   }
@@ -410,7 +457,7 @@ test('a rejected legacy price can be corrected using Persian digits and grouping
     const record = { ...proposal, status: correction ? 'pending' : 'rejected' };
     if (path === '/supplier/products/proposals') return { body: [record] };
     if (path === `/supplier/catalog/review/${proposal.id}`) return { body: {
-      proposal: record, fields: [{ field_key: 'price_c', decision: 'rejected', reason: 'قیمت عمده را اصلاح کنید.' }], history: [],
+      proposal: record, fields: [{ field_key: 'price_c', decision: 'rejected', reason: 'قیمت پیشنهادی شما را اصلاح کنید.' }], history: [],
     } };
     if (path === `/supplier/catalog/review/${proposal.id}/resubmit` && method === 'POST') {
       correction = body;
@@ -539,7 +586,7 @@ for (const sku of [false, true]) test('one revision for price, inventory and mod
     });
     await page.keyboard.sendCharacter(text);
   };
-  await fill('قیمت عمدهٔ کالا', '۱۲٬۰۰۰');
+  await fill('قیمت پیشنهادی شما', '۱۲٬۰۰۰');
   if (sku) {
     await page.waitForFunction(() => document.querySelector('.proposal-editor')?.textContent?.includes('به‌صورت مستقل قابل تغییر نیست'));
     await page.click('.proposal-editor fieldset fieldset .revision-section > summary');

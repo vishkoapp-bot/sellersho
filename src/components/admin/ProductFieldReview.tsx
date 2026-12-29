@@ -1,5 +1,8 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Info, RotateCcw, X } from 'lucide-react';
+import { SupplierProposalPreview } from '../supplier/SupplierProposalPreview';
+import { ProductEditorWorkspace } from '../supplier/ProductEditorWorkspace';
+import { ProposalSelect } from '../supplier/ProposalSelect';
+import { Check, ChevronLeft, ChevronRight, Info, RotateCcw, X } from 'lucide-react';
 import { ApiError, apiRequest } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
 import type { ProposedProduct } from '../../types';
@@ -11,7 +14,7 @@ import { SupplyDialogTitle } from '../supplier/SupplierPanel';
 import { SupplierProductStructuralCorrection } from '../supplier/SupplierProductStructuralCorrection';
 import { reviewImageSource, SupplierReviewImages, SupplierReviewImageEditor } from '../supplier/SupplierReviewImages';
 export { pointerValue } from '../../utils/productReview';
-const labels: Record<string, string> = { title: 'نام کالا', brand: 'برند', noBrand: 'بدون برند', description: 'توضیحات', specs: 'مشخصات فنی', categorySlug: 'دسته‌بندی', categoryAttributes: 'ویژگی‌های دسته', nicheIds: 'موضوع کالا', barcode: 'بارکد', warranty: 'گارانتی', imageUrl: 'تصویر اصلی', imageUrls: 'تصاویر', stock: 'موجودی', supplierBaseCost: 'قیمت عمده (تومان)', supplier_base_cost: 'قیمت عمده (تومان)', variants: 'تنوع', variant_name: 'نام تنوع', attributes: 'ویژگی', productType: 'نوع محصول', fulfillmentMethod: 'روش ارسال', supplierWarehouseId: 'انبار تأمین‌کننده', weightGrams: 'وزن (گرم)', lengthMm: 'طول (میلی‌متر)', widthMm: 'عرض (میلی‌متر)', heightMm: 'ارتفاع (میلی‌متر)', packagingLengthMm: 'طول بسته', packagingWidthMm: 'عرض بسته', packagingHeightMm: 'ارتفاع بسته', preparationDays: 'آماده‌سازی (روز)', isOriginal: 'اصالت کالا', requestedAttributes: 'ویژگی پیشنهادی', colorId: 'رنگ', brandId: 'برند' };
+const labels: Record<string, string> = { title: 'نام کالا', brand: 'برند', noBrand: 'بدون برند', description: 'توضیحات', specs: 'مشخصات فنی', categorySlug: 'دسته‌بندی', categoryAttributes: 'ویژگی‌های دسته', nicheIds: 'موضوع کالا', barcode: 'بارکد', warranty: 'گارانتی', imageUrl: 'تصویر اصلی', imageUrls: 'تصاویر', stock: 'موجودی', supplierBaseCost: 'قیمت پیشنهادی (تومان)', supplier_base_cost: 'قیمت پیشنهادی (تومان)', variants: 'تنوع', variant_name: 'نام تنوع', attributes: 'ویژگی', productType: 'نوع محصول', fulfillmentMethod: 'روش ارسال', supplierWarehouseId: 'انبار تأمین‌کننده', weightGrams: 'وزن (گرم)', lengthMm: 'طول (میلی‌متر)', widthMm: 'عرض (میلی‌متر)', heightMm: 'ارتفاع (میلی‌متر)', packagingLengthMm: 'طول بسته', packagingWidthMm: 'عرض بسته', packagingHeightMm: 'ارتفاع بسته', preparationDays: 'آماده‌سازی (روز)', isOriginal: 'اصالت کالا', requestedAttributes: 'ویژگی پیشنهادی', colorId: 'رنگ', brandId: 'برند' };
 Object.assign(labels, { category: labels.categorySlug, supplier_base_cost: labels.supplierBaseCost, supplier_warranty: labels.warranty, preparation_days: labels.preparationDays, images: labels.imageUrls, image: labels.imageUrl, image_url: labels.imageUrl, is_original: labels.isOriginal, niche_ids: labels.nicheIds, length_mm: labels.lengthMm, width_mm: labels.widthMm, height_mm: labels.heightMm, weight_grams: labels.weightGrams, warehouse: 'انبار', suggested_platform_margin: 'حاشیه پیشنهادی پلتفرم', color: 'رنگ', size: 'سایز' });
 export const reviewLabel = (key: string) => key.split('/').slice(1).map(k => { k = k.replace(/~1/g, '/').replace(/~0/g, '~'); return /^\d+$/.test(k) ? String(Number(k) + 1) : (Object.prototype.hasOwnProperty.call(labels, k) ? labels[k] : k); }).join(' / ');
 export type ReviewField = {
@@ -71,19 +74,20 @@ function FieldDecisionControl({ field, caption, disabled, readOnly, advanceOnApp
         <div role="group" aria-label={'نتیجه ' + caption} className="flex flex-wrap items-center gap-2">
             <button ref={approveButton} type="button" disabled={disabled} aria-label={'تأیید ' + caption}
                 aria-pressed={field.decision === 'approved'} onClick={() => onDecision(field.field_key, 'approved')}
-                className={field.decision === 'approved' ? reviewButton + ' bg-brand-soft text-brand-deep' : reviewPrimary}>
+                className={field.decision === 'approved' ? reviewPrimary : reviewButton}>
+                <Check size={16} aria-hidden />
                 {field.decision === 'approved' ? 'تأیید شد' : advanceOnApprove ? 'تأیید و بعدی' : 'تأیید'}
             </button>
             <button type="button" disabled={disabled} aria-label={'رد و درخواست اصلاح ' + caption}
                 aria-pressed={field.decision === 'rejected'} onClick={() => onDecision(field.field_key, 'rejected')}
                 className={reviewButton + (field.decision === 'rejected' ? ' bg-rose-50 text-rose-800' : '')}>
-                {field.decision === 'rejected' ? 'نیاز به اصلاح' : 'درخواست اصلاح'}
+                <X size={16} aria-hidden />{field.decision === 'rejected' ? 'نیاز به اصلاح' : 'رد'}
             </button>
             {(field.decision === 'approved' || field.decision === 'rejected') && <button type="button" disabled={disabled}
                 aria-label={`بازگرداندن ${caption} به در انتظار بررسی`} title="بازگشت به در انتظار بررسی"
                 className={reviewButton + ' min-w-11'}
                 onClick={() => { onDecision(field.field_key, 'pending'); approveButton.current?.focus(); }}>
-                <RotateCcw size={15} aria-hidden="true" />
+                <RotateCcw size={16} aria-hidden="true" />
             </button>}
         </div>
         {field.decision === 'rejected' && <div className="space-y-1">
@@ -139,11 +143,23 @@ function fieldChoices(field: ReviewField, refs: any): {
     if (key === '/categoryAttributes/brandId')
         return (refs.facets?.brands || []).map((v: any) => ({ label: v.titleFa, value: v.id }));
     if (key === '/brand')
-        return (refs.facets?.brands || []).map((v: any) => ({ label: v.titleFa, value: v.titleFa }));
+        return [...(refs.facets?.brands ?? []), ...(refs.proposal?.brandOptions ?? [])].map(v => ({ label: v.titleFa, value: v.titleFa }));
     if (key === '/categorySlug')
         return (refs.categories || []).map((v: any) => ({ label: v.title, value: v.slug }));
-    if (key.startsWith('/nicheIds/'))
-        return (refs.niches || []).map((v: any) => ({ label: v.title, value: v.id }));
+    if (key.startsWith('/nicheIds/')) {
+        const slug = refs.proposal?.categorySlug;
+        const seen = new Set<string>();
+        let node = refs.categories?.find((item: any) => item.slug === slug);
+        const niches = refs.niches ?? [];
+        while (node && !seen.has(node.id)) {
+            seen.add(node.id);
+            const matches = niches.filter((item: any) => item.topicRootCategoryIds?.includes(node.id));
+            if (matches.length) return matches.map((v: any) => ({ label: v.title, value: v.id }));
+            node = refs.categories?.find((item: any) => item.id === node.parentId);
+        }
+        return niches.filter((item: any) => !item.topicRootCategoryIds?.length && item.categorySlug === slug)
+            .map((v: any) => ({ label: v.title, value: v.id }));
+    }
     if (/^\/variants\/\d+\/attributes\//.test(key)) {
         const name = key.split('/').pop()?.replace(/~1/g, '/').replace(/~0/g, '~');
         if (name === 'رنگ' || name === 'color')
@@ -262,7 +278,7 @@ export function FieldValue({ field, refs = {} }: { field: ReviewField; refs?: an
       return <ul className="space-y-2">{variants.map((variant: any, index: number) => <li key={variant.id ?? index} className="rounded-xl border bg-white p-3 text-xs leading-7">
         <p className="font-bold">{skuReviewLabel(refs.proposal, variant)}</p><p>{variant.is_active === false || variant.isActive === false ? 'کنار گذاشته‌شده از فروش' : 'ترکیب فعال'}</p>
         {variant.stock != null && <p>موجودی: {Number(variant.stock).toLocaleString('fa-IR')}</p>}
-        {(variant.supplier_base_cost ?? variant.supplierBaseCost) != null && <p>قیمت عمده: {Number(variant.supplier_base_cost ?? variant.supplierBaseCost).toLocaleString('fa-IR')} تومان</p>}
+        {(variant.supplier_base_cost ?? variant.supplierBaseCost) != null && <p>قیمت پیشنهادی: {Number(variant.supplier_base_cost ?? variant.supplierBaseCost).toLocaleString('fa-IR')} تومان</p>}
       </li>)}</ul>;
     }
     if (isImageCollectionReviewField(field.field_key)) return <SupplierReviewImages value={value} />;
@@ -280,9 +296,48 @@ type PublicationWarehouse = { id: string; name: string; cityName: string };
 type FieldReviewResponse = {
     proposal: any;
     fields: ReviewField[];
+    brandOptions?: { id: number; titleFa: string }[];
     publicationWarehouseRequired?: boolean;
     publicationWarehouses?: PublicationWarehouse[];
 };
+
+function ReviewerInput({ field, refs, id, update, disabled }: {
+    field: ReviewField; refs: any; id: string; update: (value: unknown) => void; disabled: boolean;
+}) {
+    const key = field.field_key;
+    const caption = fieldCaption(field, refs);
+    const value = field.value;
+    if (isImageReviewField(key) || isImageCollectionReviewField(key)) {
+        return <SupplierReviewImageEditor adminId={id} disabled={disabled} single={isImageReviewField(key)}
+            value={value} onChange={images => update(isImageReviewField(key) ? images[0] : images)} />;
+    }
+    const options = fieldChoices(field, refs);
+    if (typeof value === 'boolean') return <label className="merchant-line">
+        <input type="checkbox" checked={value} disabled={disabled} onChange={event => update(event.target.checked)} />
+        {value ? 'بله' : 'خیر'}
+    </label>;
+    if (options.length) return <ProposalSelect aria-label={caption} value={String(value)} disabled={disabled} className="supply-input"
+        onPick={next => update(options.find(item => String(item.value) === next)?.value)}>
+        {!options.some(item => item.value === value) && <option value={String(value)}>{shown(value)}</option>}
+        {options.map(item => <option key={String(item.value)} value={String(item.value)}>{item.label}</option>)}
+    </ProposalSelect>;
+    if (key === '/description') return <textarea className="supply-input" aria-label={caption} rows={5}
+        disabled={disabled} value={value} onChange={event => update(event.target.value)} />;
+    if (key === '/fulfillmentMethod') return <ProposalSelect aria-label={caption} className="supply-input"
+        value={value} disabled={disabled} onPick={update}>
+        <option value="warehouse">انبار مرکزی</option><option value="supplier_direct">ارسال مستقیم</option>
+    </ProposalSelect>;
+    if (typeof value === 'number' || value == null && /Mm$|_qty$/.test(key))
+        return <input className="supply-input tabular-nums" aria-label={caption} inputMode="numeric" disabled={disabled}
+            value={value == null ? '' : fa(value)} onChange={event => {
+                const text = inputDigits(event.target.value).replace(/[٬,]/g, '');
+                if (!text) update(null);
+                else if (/^\d+$/.test(text) && Number.isSafeInteger(Number(text))) update(Number(text));
+            }} />;
+    if (typeof value === 'string' && !['/productType', '/supplierWarehouseId', '/categorySlug', '/brand'].includes(key) && !key.startsWith('/nicheIds/') && !key.includes('/selection/'))
+        return <input className="supply-input" aria-label={caption} disabled={disabled} value={value} onChange={event => update(event.target.value)} />;
+    return <FieldValue field={field} refs={refs} />;
+}
 
 export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRejectProduct }: {
     id: string;
@@ -304,11 +359,13 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     const [baseline, setBaseline] = useState<ReviewField[]>([]);
     const [publicationWarehouses, setPublicationWarehouses] = useState<PublicationWarehouse[] | null>(null);
     const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
+    const [structure, setStructure] = useState<{ patch: Record<string, unknown>; error: string } | null>(null);
     const [showApproved, setShowApproved] = useState(false);
     const [showSummary, setShowSummary] = useState(false);
     const [selectedField, setSelectedField] = useState<string>();
     const [proposal, setProposal] = useState<FieldReviewResponse['proposal']>(null);
-    const refs = useReviewReferences(proposal);
+    const [edits, setEdits] = useState<Record<string, unknown>>({});
+    const refs = useReviewReferences(proposal && { ...proposal, categorySlug: edits['/categorySlug'] ?? proposal.categorySlug });
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
     const [actionError, setActionError] = useState('');
@@ -335,7 +392,9 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     const applyReviewResponse = (data: FieldReviewResponse) => {
         setFields(data.fields);
         setBaseline(data.fields);
-        setProposal(data.proposal);
+        setEdits({});
+        setProposal({ ...data.proposal, brandOptions: data.brandOptions ?? [] });
+        setStructure(null);
         const warehouses = data.publicationWarehouseRequired ? data.publicationWarehouses ?? [] : null;
         setPublicationWarehouses(warehouses);
         setSelectedWarehouseId(selected => warehouses?.some(warehouse => warehouse.id === selected) ? selected : '');
@@ -361,7 +420,7 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     const savedFields = new Map(baseline.map(field => [field.field_key, field]));
     const dirty = fields.filter(field => {
         const old = savedFields.get(field.field_key);
-        return !old || field.decision !== old.decision || (field.reason || '') !== (old.reason || '');
+        return Object.hasOwn(edits, field.field_key) || !old || field.decision !== old.decision || (field.reason || '') !== (old.reason || '');
     });
     const approvedCount = fields.filter(field => field.decision === 'approved').length;
     const rejectedCount = fields.filter(field => field.decision === 'rejected').length;
@@ -378,7 +437,7 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
         try {
             let status = proposal?.status;
             if (dirty.length) {
-                const data = await apiRequest<FieldReviewResponse>(endpoint, { method: 'PUT', auth: true, body: JSON.stringify({ fields: dirty }) });
+                const data = await apiRequest<FieldReviewResponse>(endpoint, { method: 'PUT', auth: true, body: JSON.stringify({ fields: dirty, edits: Object.keys(edits).length ? edits : undefined }) });
                 applyReviewResponse(data);
                 status = data.proposal.status;
                 if (publish && !allFieldsApproved(data.fields)) {
@@ -434,7 +493,10 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     };
     const dismiss = () => {
         if (action) return;
-        if (rejecting) {
+        if (structure) {
+            setStructure(null);
+            setActionError('');
+        } else if (rejecting) {
             setRejecting(false);
             setActionError('');
         } else onClose();
@@ -451,9 +513,22 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     const fieldIndex = Math.max(0, reviewOrder.findIndex(field => field.field_key === selectedField));
     const activeField = reviewOrder[fieldIndex];
     const activeGroup = activeField ? groups.find(group => group.id === fieldSection(activeField.field_key).id) : undefined;
-    const fieldStatus = activeField ? decisionMeta[activeField.decision] ?? decisionMeta.pending : undefined;
+    const previewImages = Array.from(new Set(fields.filter(f => isImageReviewField(f.field_key))
+        .map(f => reviewImageSource(f.value)).filter((url): url is string => !!url)));
+    const correct = (key: string, value: unknown) => {
+        const patch: Record<string, unknown> = { [key]: value };
+        if (key === '/noBrand' && value && savedFields.has('/brand')) patch['/brand'] = '';
+        if (key === '/brand' && value && savedFields.has('/noBrand')) patch['/noBrand'] = false;
+        if (key === '/imageUrl' && savedFields.has('/imageUrls/0')) patch['/imageUrls/0'] = value;
+        if (key === '/imageUrls/0' && savedFields.has('/imageUrl')) patch['/imageUrl'] = value;
+        setEdits(previous => ({ ...previous, ...patch }));
+        setFields(items => items.map(item => Object.hasOwn(patch, item.field_key)
+            ? { ...item, value: patch[item.field_key], decision: 'pending', reason: '' } : item));
+        setActionError('');
+        setNotice('');
+    };
     const nextField = reviewOrder[fieldIndex + 1];
-    const images = activeGroup?.id === 'images' ? activeGroup.fields : [];
+
     const canToggleApproved = !readOnly && baseline.some(field => field.decision === 'approved');
     const submittedAt = proposal?.submittedAt || proposal?.createdAt || proposal?.created_at;
     const contextRows = [
@@ -467,13 +542,16 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     const goToField = (fieldKey: string, focus = false) => {
         setSelectedField(fieldKey);
         if (reviewBody.current) reviewBody.current.scrollTop = 0;
-        if (focus) requestAnimationFrame(() => fieldHeading.current?.focus({ preventScroll: true }));
+        requestAnimationFrame(() => {
+            fieldHeading.current?.scrollIntoView({ block: 'nearest' });
+            if (focus) fieldHeading.current?.focus({ preventScroll: true });
+        });
     };
     const setFieldDecision = (fieldKey: string, decision: string) => {
         setNotice('');
         setActionError('');
         setFields(items => items.map(field => field.field_key === fieldKey ? { ...field, decision, reason: decision === 'rejected' ? field.reason : '' } : field));
-        if (decision === 'approved' && activeField?.decision !== 'approved' && nextField) goToField(nextField.field_key, true);
+
     };
     const approvePendingFields = () => {
         setNotice('');
@@ -492,7 +570,7 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
 
     return <dialog ref={dialogRef} aria-labelledby={titleId} dir="rtl"
         onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }}
-        className="panel-dialog-theme m-auto h-dvh max-h-dvh w-full max-w-none overflow-hidden bg-white p-0 text-slate-900 backdrop:bg-slate-950/55 open:flex open:flex-col sm:h-[min(42rem,calc(100dvh-2rem))] sm:w-[calc(100%_-_2rem)] sm:max-w-3xl sm:rounded-xl sm:border sm:border-slate-200 sm:shadow-xl">
+        data-merchant="supplier" className="panel-dialog-theme admin-product-editor m-auto h-dvh max-h-dvh w-full max-w-none overflow-hidden bg-white p-0 text-slate-900 backdrop:bg-slate-950/55 open:flex open:flex-col sm:h-[min(42rem,calc(100dvh-2rem))] sm:w-[calc(100%_-_2rem)] sm:max-w-6xl sm:rounded-xl sm:border sm:border-brand-border">
         <header className="shrink-0 border-b border-slate-200 px-3 py-1.5 sm:px-4">
             <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -504,14 +582,42 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                 {!rejecting && contextRows.length > 0 && <button type="button" aria-expanded={showSummary} aria-controls={summaryId}
                     onClick={() => { setShowSummary(previous => !previous); if (reviewBody.current) reviewBody.current.scrollTop = 0; }}
                     className="ms-auto inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-bold text-brand-deep hover:bg-brand-soft">
-                    <Info size={15} aria-hidden="true" /> خلاصهٔ پیشنهاد
+                    <Info size={16} aria-hidden="true" /> خلاصهٔ پیشنهاد
                 </button>}
                 <button type="button" disabled={!!action} onClick={dismiss} className={reviewButton + ' shrink-0'}
-                    aria-label={rejecting ? 'بازگشت به بازبینی' : 'بستن پنجره بازبینی'}>{rejecting ? 'بازگشت' : <X size={18} aria-hidden="true" />}</button>
+                    aria-label={rejecting ? 'بازگشت به بازبینی' : 'بستن پنجره بازبینی'}>{rejecting ? 'بازگشت' : <X size={20} aria-hidden="true" />}</button>
             </div>
         </header>
 
-        {rejecting ? <>
+        {structure ? <>
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                <SupplierProductStructuralCorrection reviewer proposal={proposal} fields={[]} busy={!!action}
+                    onPatch={(patch, error) => setStructure({ patch, error })} />
+            </div>
+            <footer className="shrink-0 space-y-2 border-t border-brand-border p-3">
+                {errorMessage}
+                <div className="flex items-center gap-2">
+                    <button type="button" className={reviewPrimary}
+                        disabled={!!action || !!structure.error || !Object.keys(structure.patch).length}
+                        onClick={async () => {
+                            const changed = baseline.filter(field => Object.hasOwn(structure.patch, field.field_key))
+                                .map(field => ({ ...field, decision: 'pending', reason: '' }));
+                            setAction('save');
+                            setActionError('');
+                            try {
+                                const data = await apiRequest<FieldReviewResponse>(endpoint, { method: 'PUT', auth: true,
+                                    body: JSON.stringify({ fields: changed, edits: structure.patch }) });
+                                applyReviewResponse(data);
+                                onUpdated(data.proposal.status);
+                                setNotice('ساختار ذخیره شد. موارد تغییرکرده را بررسی کنید.');
+                            } catch (error) {
+                                setActionError(error instanceof Error ? error.message : 'ذخیرهٔ ساختار انجام نشد.');
+                            } finally { setAction(undefined); }
+                        }}>{action ? 'در حال ذخیره…' : 'ذخیره و بازبینی تغییرات'}</button>
+                    <button type="button" className={reviewButton} disabled={!!action} onClick={dismiss}>انصراف</button>
+                </div>
+            </footer>
+        </> : rejecting ? <>
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3 sm:p-4">
                 <p className="text-sm leading-7 text-slate-700">دلیل رد در اعلان و فهرست پیشنهادهای تأمین‌کننده نمایش داده می‌شود.</p>
                 <label className="block text-sm font-bold">دلیل رد کالا
@@ -569,10 +675,10 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                 {!loading && !loadError && activeField && <>
                     <nav aria-label="جابه‌جایی بین فیلدهای بازبینی" className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <button type="button" aria-label="مورد قبلی" disabled={fieldIndex === 0 || !!action} className={reviewButton}
-                            onClick={() => goToField(reviewOrder[fieldIndex - 1].field_key)}><ChevronRight size={17} aria-hidden="true" /></button>
+                            onClick={() => goToField(reviewOrder[fieldIndex - 1].field_key)}><ChevronRight size={16} aria-hidden="true" /></button>
                         <span className="shrink-0 text-xs tabular-nums text-slate-700">{toPersianDigits(fieldIndex + 1)} از {toPersianDigits(reviewOrder.length)}</span>
                         <button type="button" aria-label="مورد بعدی" disabled={!nextField || !!action} className={reviewButton}
-                            onClick={() => nextField && goToField(nextField.field_key)}><ChevronLeft size={17} aria-hidden="true" /></button>
+                            onClick={() => nextField && goToField(nextField.field_key)}><ChevronLeft size={16} aria-hidden="true" /></button>
                         <select aria-label="رفتن به فیلد" value="" disabled={!!action} onChange={event => goToField(event.target.value)}
                             className="min-h-11 min-w-24 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-base text-slate-900 sm:text-sm">
                             <option value="" disabled>رفتن به فیلد</option>
@@ -583,20 +689,41 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                             </optgroup>)}
                         </select>
                     </nav>
-                    <article key={activeField.field_key} data-field-key={activeField.field_key} className="min-w-0 space-y-3 rounded-lg border border-brand-border bg-white p-3 sm:p-4">
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <h3 ref={fieldHeading} tabIndex={-1} className="text-base font-extrabold [overflow-wrap:anywhere]">
-                                <span className="me-2 text-xs font-medium text-slate-600">{activeGroup?.title}</span>{fieldCaption(activeField, refs)}
-                            </h3>
-                            {fieldStatus && (!images.length || !imageFieldUrl(activeField, refs)) && <span className="text-xs font-medium text-slate-600">{fieldStatus.label}</span>}
-                        </div>
-                        {images.length > 0 && imageFieldUrl(activeField, refs) ? <ImageGallery fields={images} refs={refs} title={title || ''} disabled={!!action} readOnly={readOnly}
-                            selectedFieldKey={activeField.field_key} onSelectField={goToField} advanceOnApprove={!!nextField} onDecision={setFieldDecision} onReason={setFieldReason} /> : <>
-                            <FieldValue field={activeField} refs={refs} />
-                            <FieldDecisionControl field={activeField} caption={fieldCaption(activeField, refs)} disabled={!!action} readOnly={readOnly}
-                                advanceOnApprove={!!nextField} onDecision={setFieldDecision} onReason={setFieldReason} />
-                        </>}
-                    </article>
+                    <ProductEditorWorkspace heading={titleId} preview={previewImages.length ? (
+                        <SupplierProposalPreview previewOnly title={String(edits['/title'] ?? title ?? '')}
+                            price={proposal?.supplierBaseCost ? formatPrice(Number(edits['/supplierBaseCost'] ?? proposal.supplierBaseCost)) + ' تومان' : ''}
+                            images={previewImages} uploading={false} error="" review={false}
+                            onRemove={() => {}} onUpload={() => {}} onCover={() => {}} />
+                    ) : undefined}>
+                        <ol className="supply-progress" aria-label="بخش‌های ویرایش و بازبینی">
+                            {groups.map((group, index) => <li key={group.id} aria-current={activeGroup?.id === group.id ? 'step' : undefined}>
+                                <button type="button" onClick={() => goToField(group.fields[0].field_key)}><b>{fa(index + 1)}</b>{group.title}</button>
+                            </li>)}
+                        </ol>
+                        {!readOnly && activeGroup?.id === 'variants' && proposal?.productSchema?.version === 2 &&
+                            <div>
+                                <button type="button" className={reviewButton} disabled={!!action || !!dirty.length}
+                                    onClick={() => setStructure({ patch: {}, error: '' })}>ویرایش ویژگی‌ها و ترکیب‌ها</button>
+                                {!!dirty.length && <small className="merchant-meta">ابتدا تصمیم‌ها را ذخیره کنید.</small>}
+                            </div>}
+                        {activeGroup?.fields.map(field => {
+                            const key = field.field_key;
+                            const caption = fieldCaption(field, refs);
+                            return <article key={key} data-field-key={key} className="grid min-w-0 items-start gap-2 border-b border-brand-border pb-3 lg:grid-cols-5">
+                                <div className="min-w-0 space-y-2 lg:col-span-3">
+                                    <h3 ref={key === activeField.field_key ? fieldHeading : undefined} tabIndex={-1}
+                                        className="supply-label break-words">{caption}</h3>
+                                    {readOnly ? <FieldValue field={field} refs={refs} /> :
+                                        <ReviewerInput field={field} refs={refs} id={id} disabled={!!action} update={value => correct(key, value)} />}
+                                    {Object.hasOwn(edits, key) && <small className="merchant-meta">اصلاح شده · نیاز به ذخیره</small>}
+                                </div>
+                                <div className="min-w-0 lg:col-span-2">
+                                    <FieldDecisionControl field={field} caption={caption} disabled={!!action} readOnly={readOnly}
+                                        onDecision={setFieldDecision} onReason={setFieldReason} />
+                                </div>
+                            </article>;
+                        })}
+                    </ProductEditorWorkspace>
                 </>}
                 {!loading && !loadError && canToggleApproved && <button type="button" aria-pressed={showApproved} disabled={!!action}
                     onClick={() => setShowApproved(previous => !previous)} className="min-h-11 rounded-md px-2 text-xs font-bold text-brand-deep hover:bg-brand-soft">

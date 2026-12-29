@@ -239,7 +239,7 @@ export function priceStockIssue(source: PublishedProduct, prices: PriceStockDraf
   const sku = source.target.product.schemaVersion === 2;
   const valid = (s: string) => /^\d+$/.test(s) && Number.isSafeInteger(Number(s));
   const badStock = (s: string) => !valid(s) || Number(s) > 2147483647;
-  if (!valid(prices.price) || !Number(prices.price)) return 'قیمت عمده باید بیشتر از صفر باشد.';
+  if (!valid(prices.price) || !Number(prices.price)) return 'قیمت پیشنهادی شما باید بیشتر از صفر باشد.';
   const axes = source.target.product.productSchema?.attributes?.filter(a => a.role === 'axis') ?? [];
   const live = prices.models.filter(row => !row.removed);
   for (const row of prices.models.slice(source.models.length)) {

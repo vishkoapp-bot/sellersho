@@ -541,7 +541,7 @@ for (const central of [true, false]) test('super admin edits published catalog i
     await page.keyboard.sendCharacter(' جدید');
     await page.click('.supply-progress li:nth-child(2) button');
     await page.waitForSelector('.proposal-editor fieldset');
-    assert.equal(await page.$eval('.proposal-editor', el => el.textContent?.includes('قیمت عمدهٔ کالا')), !central);
+    assert.equal(await page.$eval('.proposal-editor', el => el.textContent?.includes('قیمت پیشنهادی شما')), !central);
     if (!central) {
       await clickText(page, 'بسته‌بندی، محدودیت خرید و تخفیف', 'summary');
       const weight = '.proposal-editor details[open] input';

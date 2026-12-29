@@ -11,12 +11,13 @@ interface Props {
   uploading: boolean;
   error: string;
   review: boolean;
+  previewOnly?: boolean;
   onUpload: () => void;
   onCover: (index: number) => void;
   onRemove: (index: number) => void;
 }
 
-export function SupplierProposalPreview({ title, category, price, images, uploading, error, review, onUpload, onCover, onRemove }: Props) {
+export function SupplierProposalPreview({ title, category, price, images, uploading, error, review, previewOnly, onUpload, onCover, onRemove }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<string>();
   const gallery = useId();
@@ -56,7 +57,7 @@ export function SupplierProposalPreview({ title, category, price, images, upload
         <div className="proposal-caption">
           {category && <p className="merchant-meta">{faText(category)}</p>}
           <strong>{name}</strong>
-          <p>{price || 'قیمت عمده هنوز وارد نشده است'}</p>
+          <p>{price || 'قیمت پیشنهادی شما هنوز وارد نشده است'}</p>
         </div>
         {images.length > 0 && <>
           <div className="proposal-thumbnails">
@@ -67,16 +68,16 @@ export function SupplierProposalPreview({ title, category, price, images, upload
                   onClick={() => setSelected(src)} aria-label={`نمایش تصویر ${number}`}>
                   <MerchantImage src={src} alt={`تصویر ${number}`} />
                 </button>
-                <>{index === 0 ? <span title="تصویر شاخص"><Check size={16} aria-hidden />شاخص</span> :
+                {!previewOnly && <>{index === 0 ? <span title="تصویر شاخص"><Check size={16} aria-hidden />شاخص</span> :
                   <button type="button" className="min-h-11 min-w-11" aria-label={`انتخاب تصویر ${number} به‌عنوان شاخص`} title="شاخص شود"
                     onClick={() => { setSelected(undefined); onCover(index); }}><Star size={16} aria-hidden /></button>}
                 <button type="button" className="min-h-11 min-w-11" onClick={() => onRemove(index)} title="حذف" aria-label={`حذف تصویر ${number}`}>
                   <Trash2 size={16} aria-hidden />
-                </button></>
+                </button></>}
               </div>;
             })}
           </div>
-          {images.length < 8 && <PanelAction secondary onClick={onUpload} pending={uploading}>
+          {!previewOnly && images.length < 8 && <PanelAction secondary onClick={onUpload} pending={uploading}>
             <ImagePlus aria-hidden size={20} />{uploadLabel}
           </PanelAction>}
         </>}

@@ -259,6 +259,14 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
         </SupplierDialog>
         ) : null}>
           <div className="supply-content min-w-0" data-supplier-page={visibleTab}>
+            {visibleTab === 'overview' && manager && supplierSession?.needsOwnerContact && (
+              <div role="status" className="supply-between mb-4 rounded-lg bg-brand-soft p-3">
+                <strong>مشخصات مالک یا شهر انبار کامل نیست.</strong>
+                <button type="button" className="min-h-11 font-bold underline" onClick={() => navigateTab('profile')}>
+                  تکمیل پروفایل
+                </button>
+              </div>
+            )}
             {!currentTab && (
               <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-7 text-amber-950">
                 دسترسی‌های حساب دریافت نشد. برای تازه‌کردن دسترسی، دوباره وارد حساب شو.
@@ -317,7 +325,9 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
               <SupplierMyWarehousesTab />
             </>}
             {visibleTab === 'shipping-methods' && <SupplierShippingMethodsTab onWarehouses={allowedTabs.some(t => t.id === 'my-warehouses') ? () => navigateTab('my-warehouses') : undefined} />}
-            {visibleTab === 'profile' && <SupplierProfileTab onOpenWarehouses={() => navigateTab('my-warehouses')} />}
+            {visibleTab === 'profile' && <SupplierProfileTab onOpenWarehouses={() => navigateTab('my-warehouses')}
+              onOwnerSaved={managerName => setSupplierSession(current => current && current.supplierId === supplierSession?.supplierId
+                ? { ...current, managerName, needsOwnerContact: false } : current)} />}
             {visibleTab === 'contract' && <SupplierContractTab />}
             {visibleTab === 'support' && <SellerSupportTab role="supplier" />}
           </div>

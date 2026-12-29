@@ -83,7 +83,7 @@ export function SupplierVariantWorkspace({
 }) {
   const recovery = useMemo(() => supplierVariantBatchRecovery(session), [session]);
   const [origin, setOrigin] = useState<{ row: WorkspaceRow; refresh: () => void }>();
-  return <><VariantWorkspace key={recovery?.scope} role="supplier" title="موجودی و قیمت عمده تنوع‌ها"
+  return <><VariantWorkspace key={recovery?.scope} role="supplier" title="موجودی و قیمت پیشنهادی شما تنوع‌ها"
     load={load} save={saveSupplierVariantWork} recovery={recovery} onChanged={onChanged}
     renderOrigin={(row, refresh) => <button type="button" onClick={() => setOrigin({ row, refresh })}
       aria-label={(row.originWarehouseId && !row.stockOriginRequired ? 'تغییر' : 'تعیین') + ' انبار مبدأ ' + row.title + ' · ' + row.name}

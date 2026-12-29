@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/mail"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/drup/platform/internal/auth"
@@ -66,6 +68,18 @@ func (h *SupplierHandlers) HandleActivate(w http.ResponseWriter, r *http.Request
 	h.register(w, r, claims.UserID)
 }
 
+func supplierHasText(s string) bool {
+	for _, c := range s {
+		if unicode.IsLetter(c) && c != 'ـ' || unicode.IsDigit(c) {
+			return true
+		}
+	}
+	return false
+}
+func supplierContactValid(name, email string) bool {
+	addr, err := mail.ParseAddress(email)
+	return supplierHasText(name) && utf8.RuneCountInString(name) <= 100 && len(email) <= 254 && err == nil && addr.Address == email && strings.Contains(strings.SplitN(email, "@", 2)[1], ".")
+}
 func (h *SupplierHandlers) register(w http.ResponseWriter, r *http.Request, userID string) {
 	w.Header().Set("Content-Type", "application/json")
 	var req struct {
@@ -92,6 +106,13 @@ func (h *SupplierHandlers) register(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 
+	req.ContactPerson = strings.TrimSpace(req.ContactPerson)
+	req.Email = strings.TrimSpace(req.Email)
+	req.WarehouseCity = strings.TrimSpace(req.WarehouseCity)
+	if !supplierContactValid(req.ContactPerson, req.Email) || !supplierHasText(req.WarehouseCity) || utf8.RuneCountInString(req.WarehouseCity) > 50 || !supplierHasText(req.CompanyName) {
+		t01WriteJSON(w, 400, map[string]string{"error": "نام کسب‌وکار، نام مالک، ایمیل معتبر و شهر انبار الزامی است."})
+		return
+	}
 	if req.AcceptedContractVersion == nil || *req.AcceptedContractVersion < 1 {
 		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "نسخهٔ قرارداد را مشخص کنید."})
 		return
@@ -99,7 +120,7 @@ func (h *SupplierHandlers) register(w http.ResponseWriter, r *http.Request, user
 	var supplier *domain.Supplier
 	var err error
 	if userID != "" {
-		_, supplier, err = h.supplierRepo.ActivateSupplier(r.Context(), userID, strings.TrimSpace(req.CompanyName), req.ContactPerson, uuid.NewString(), req.WarehouseCity, *req.AcceptedContractVersion)
+		_, supplier, err = h.supplierRepo.ActivateSupplier(r.Context(), userID, strings.TrimSpace(req.CompanyName), req.ContactPerson, uuid.NewString(), req.WarehouseCity, *req.AcceptedContractVersion, req.Email)
 	} else {
 		_, supplier, err = h.supplierRepo.RegisterSupplierWithContract(
 			r.Context(), strings.TrimSpace(req.CompanyName), req.ContactPerson, uuid.NewString(), req.Phone, req.Email, req.WarehouseCity, *req.AcceptedContractVersion,
@@ -203,7 +224,17 @@ func (h *SupplierHandlers) HandleGetProfile(w http.ResponseWriter, r *http.Reque
 		writeInternalError(w, accessErr)
 		return
 	}
+	var owner *repository.SupplierOwnerContact
+	if sup.OwnerUserID != nil && *sup.OwnerUserID == userID && userID != "" {
+		owner, err = h.supplierRepo.GetSupplierOwnerContact(r.Context(), sup.ID)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
 	json.NewEncoder(w).Encode(map[string]interface{}{
+		"ownerContact":             owner,
 		"permissions":              permissions,
 		"id":                       sup.ID,
 		"name":                     sup.Name,
@@ -484,6 +515,7 @@ func (h *SupplierHandlers) HandleProposeProduct(w http.ResponseWriter, r *http.R
 
 // 5. GET /api/v1/supplier/products/proposals
 func (h *SupplierHandlers) HandleGetProposals(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Type", "application/json")
 	supplierID := getSupplierIDFromContext(r, h.supplierRepo)
 

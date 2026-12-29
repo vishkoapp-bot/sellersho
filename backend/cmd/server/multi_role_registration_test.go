@@ -70,12 +70,12 @@ func TestMultiRoleRegistrationKeepsOneAccount(t *testing.T) {
 					body = fmt.Sprintf(`{"storeName":"Test store","slug":"store-%s","acceptedContractVersion":2}`, id[:8])
 				case "supplier":
 					handler = suppliers.HandleActivate
-					body = `{"company_name":"Test supplier","phone":"09199999999","accepted_contract_version":2}`
+					body = `{"contact_person":"مالک نمونه","email":"owner@example.test","warehouse_city":"قم","company_name":"Test supplier","phone":"09199999999","accepted_contract_version":2}`
 					denied := invoke(AuthMiddleware(jwt, handler), body, "")
 					if denied.Code != http.StatusUnauthorized {
 						t.Fatalf("anonymous activation: %d", denied.Code)
 					}
-					public := invoke(suppliers.HandleRegister, fmt.Sprintf(`{"company_name":"Guest","phone":%q,"accepted_contract_version":2}`, mobile), "")
+					public := invoke(suppliers.HandleRegister, fmt.Sprintf(`{"contact_person":"مالک نمونه","email":"owner@example.test","warehouse_city":"قم","company_name":"Guest","phone":%q,"accepted_contract_version":2}`, mobile), "")
 					if public.Code != http.StatusConflict {
 						t.Fatalf("guest with existing mobile: %d %s", public.Code, public.Body)
 					}
@@ -119,7 +119,7 @@ func TestMultiRoleRegistrationKeepsOneAccount(t *testing.T) {
 			if err := caps.Revoke(ctx, id, "supplier"); err != nil {
 				t.Fatal(err)
 			}
-			body := `{"company_name":"Duplicate supplier","accepted_contract_version":2}`
+			body := `{"contact_person":"مالک نمونه","email":"owner@example.test","warehouse_city":"قم","company_name":"Duplicate supplier","accepted_contract_version":2}`
 			if rec := invoke(AuthMiddleware(jwt, suppliers.HandleActivate), body, token); rec.Code != http.StatusForbidden {
 				t.Fatalf("revoked supplier could reapply: %d %s", rec.Code, rec.Body)
 			}

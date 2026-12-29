@@ -101,7 +101,7 @@ func (r *StoreRepository) ListSellerProductCandidates(ctx context.Context, store
 			SELECT c.id FROM topic_tree c JOIN selected_categories s ON c.parent_id=s.id
 		) ` + query + ` AND (p.category_slug IN (
 			SELECT slug FROM categories JOIN selected_categories USING(id)
-		) OR p.id IN (SELECT product_id FROM product_niches WHERE niche_id=ANY(` + selected + `)))`
+		) OR p.id IN (SELECT product_id FROM product_niches pn WHERE NOT EXISTS (SELECT 1 FROM niche_category_roots r WHERE r.niche_id=pn.niche_id) AND niche_id=ANY(` + selected + `)))`
 	}
 	if ranked {
 		// Keep the stock bucket in the cursor so an unavailable item with an

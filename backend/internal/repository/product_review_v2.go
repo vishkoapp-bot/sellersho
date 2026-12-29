@@ -73,6 +73,18 @@ func reviewV2Leaves(data map[string]interface{}) map[string]interface{} {
 					out[base+"/"+k] = value
 				}
 			}
+			// Include actual model-specific media and optional details, without
+			// asking reviewers to accept a list of unset overrides.
+			for _, k := range []string{"images", "weight_grams", "length_mm", "width_mm", "height_mm", "sale_price", "sale_from", "sale_to", "shipping_class", "tax_class", "is_default"} {
+				value := v[k]
+				if value == nil || value == "" {
+					continue
+				}
+				if images, ok := value.([]any); ok && len(images) == 0 {
+					continue
+				}
+				out[base+"/"+k] = value
+			}
 			selection, _ := v["selection"].(map[string]interface{})
 			for key, value := range selection {
 				out[base+"/selection/"+pointerEscape(key)] = value

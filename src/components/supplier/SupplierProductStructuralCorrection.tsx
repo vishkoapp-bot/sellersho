@@ -9,19 +9,22 @@ interface Props {
   proposal: any;
   fields: { field_key: string; decision: string }[];
   busy?: boolean;
+  reviewer?: boolean;
   onPatch: (patch: Record<string, any>, error: string) => void;
 }
 
-export function SupplierProductStructuralCorrection({ proposal, fields, busy = false, onPatch }: Props) {
+export function SupplierProductStructuralCorrection({ proposal, fields, reviewer = false, busy = false, onPatch }: Props) {
   const [schema, setSchema] = useState<ProductSchema>(() => structuredClone(proposal.productSchema));
   const [rows, setRows] = useState<DraftProductSKU[]>(() => proposalDraftRows(proposal));
   const [failure, setFailure] = useState('');
-  const permissions = correctionPermissions(proposal, fields);
+  // In review mode only the two structural groups can be replaced here.
+  // Existing quantities and prices have their own inline decision controls.
+  const permissions = correctionPermissions(proposal, fields, reviewer);
   const commit = (nextSchema: ProductSchema, nextRows: DraftProductSKU[]) => {
     setSchema(nextSchema);
     setRows(nextRows);
     try {
-      const patch = buildStructuralCorrection(proposal, fields, nextSchema, nextRows);
+      const patch = buildStructuralCorrection(proposal, fields, nextSchema, nextRows, reviewer);
       setFailure('');
       onPatch(patch, '');
     } catch (error) {
@@ -32,7 +35,7 @@ export function SupplierProductStructuralCorrection({ proposal, fields, busy = f
   };
   return <fieldset disabled={busy} title={busy ? 'در حال ثبت اصلاحات…' : undefined} className="supply-form" aria-label="اصلاح ساختار و ترکیب‌های محصول">
     <legend className="merchant-line">اصلاح ساختار و مدل‌ها
-      <HelpExplainer title="اصلاح ساختار و مدل‌ها" text="فقط موارد ردشده قابل تغییرند. قیمت و موجودی تأییدشدهٔ مدل‌های قبلی حفظ می‌شود. برای مدل‌های جدید، قیمت و موجودی را وارد کنید." />
+      <HelpExplainer title="اصلاح ساختار و مدل‌ها" text={reviewer ? "پس از ذخیره، موارد تغییرکرده را دوباره بررسی کنید." : "فقط موارد ردشده قابل تغییرند. قیمت و موجودی تأییدشدهٔ مدل‌های قبلی حفظ می‌شود. برای مدل‌های جدید، قیمت و موجودی را وارد کنید."} />
     </legend>
     {permissions.attributeListEditable && <label className="supply-field">نوع محصول
       <select aria-label="اصلاح نوع محصول" value={schema.type}

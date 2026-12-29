@@ -475,14 +475,14 @@ export function AdminSupplierDetailView({
                 {supplier.description && <p className="break-words border-b border-slate-100 pb-2 leading-6">{supplier.description}</p>}
                 <Facts entries={[
                   ['شناسهٔ تأمین‌کننده', <bdi dir="ltr">{supplier.id}</bdi>],
-                  ['شهر انبار', supplier.warehouseCity || '—'],
+                  ['شهر انبار', supplier.warehouseCity?.trim() || 'ثبت نشده'],
                   ['امتیاز تأمین‌کننده', toPersianDigits(supplier.rating)],
                   ['تاریخ ثبت', <bdi>{datePart(supplier.createdAt, toPersianDigits)}</bdi>],
                   ...(owner ? [
-                    ['نام مالک', owner.fullName],
+                    ['نام مالک', owner.fullName?.trim() || 'ثبت نشده'],
                     ['حساب مالک', owner.isActive ? 'فعال' : 'غیرفعال'],
                     ['موبایل', <bdi dir="ltr">{owner.mobile || '—'}</bdi>],
-                    ['ایمیل', <bdi dir="ltr">{owner.email || '—'}</bdi>],
+                    ['ایمیل', <bdi dir="ltr">{owner.email?.trim() || 'ثبت نشده'}</bdi>],
                   ] as const : []),
                 ]} />
                 {!owner && <p className="text-slate-600">{detail.gaps.includes('owner') ? 'اطلاعات مالک در دسترس نیست.' : 'مالکی برای این رکورد ثبت نشده است (رکورد مرکزی پلتفرم).'}</p>}

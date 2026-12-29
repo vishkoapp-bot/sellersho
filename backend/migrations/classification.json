@@ -4,24 +4,25 @@
  "repo_commit": "92f9cca",
  "counts": {
   "EXPAND": 127,
-  "BACKFILL": 55,
+  "BACKFILL": 56,
   "CONTRACT": 63,
   "DESTRUCTIVE": 1,
-  "total": 246
+  "total": 247
  },
  "verdicts": {
   "compatible": 221,
   "tightening": 20,
-  "breaking": 5
+  "breaking": 6
  },
  "breaking_files": [
   "202610170009_drop_legacy_variant_resync.up.sql",
   "202610250005_rename_ssm_supplier_id.up.sql",
   "202611030001_remove_pricing_tiers.up.sql",
   "202611110003_sku_inventory.up.sql",
-  "202612300002_supplier_pickup_parcels.up.sql"
+  "202612300002_supplier_pickup_parcels.up.sql",
+  "202612310001_catalog_topics_brands.up.sql"
  ],
- "floor_note": "The newest rollback floor is the commit introducing 202612300002_supplier_pickup_parcels. Legacy writers cannot distinguish separate parcels for the same order and supplier.",
+ "floor_note": "New rollback floor: 202612310001_catalog_topics_brands.up.sql. Legacy writers assign all sibling niches and bypass brand visibility checks.",
  "runtime_note": "runtime_ms_disposable: per-file wall time of the 210-file run on a disposable empty PostgreSQL 16 database, 2026-11-20 (26.3s total; slowest single file 202611200002_perf02_bounding_indexes 562ms). Empty-schema numbers are a floor, not a prod estimate.",
  "timeout_note": "timeout_lock_seconds / timeout_statement_seconds are null for all 210 files: no file needs more than the D-5 defaults (lock 30s / statement 10min) on the measured evidence. A migration author declares a larger budget here; make_manifest.py copies non-null budgets into the release manifest and deploy_remote.py passes them to `migrate`.",
  "entries": [
@@ -7021,6 +7022,41 @@
    "verdict": "breaking",
    "old_binary_write": "Legacy order-only dispatch cannot safely select among sibling parcels.",
    "notes": "Drain old writers before splitting. Forward recovery only once parcels are assigned.",
+   "moves_floor": true
+  },
+  {
+   "name": "202612310001_catalog_topics_brands.up.sql",
+   "class": "BACKFILL",
+   "sha256": "19360fdeaeb790c0cc86b1d37b906e31600bef7bd7dfb88fd18888176428c1d6",
+   "has_down_sql": false,
+   "tables": [
+    "categories",
+    "niches",
+    "product_niches",
+    "products",
+    "catalog_topic_history",
+    "niche_category_roots",
+    "pending_approvals",
+    "supplier_brand_requests"
+   ],
+   "operations": [
+    "Archive original assignments; create managed catalog topics and rebuild verified product links",
+    "Add supplier brand requests and extend approval types"
+   ],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name IN ('supplier_brand_requests','catalog_topic_history','niche_category_roots','catalog_topic_matches')",
+     "expected": 4
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "breaking",
+   "old_binary_write": "Old supplier writers cannot enforce private brands or validated topics.",
+   "notes": "Requires an approved forward rollout with legacy product writers drained. Retain the assignment history.",
    "moves_floor": true
   }
  ]

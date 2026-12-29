@@ -386,7 +386,7 @@ export const SupplierProductsTab: React.FC<{
           )}
           {visibleProducts.length > 0 && <div className="supply-rows product-register">
           <div className="register-head" aria-hidden="true">
-            <span>کالا و وضعیت</span><span>قیمت عمده</span><span>موجودی</span><span>عملیات</span>
+            <span>کالا و وضعیت</span><span>قیمت پیشنهادی شما</span><span>موجودی</span><span>عملیات</span>
           </div>
           {visibleProducts.map((product) => {
             const effectiveCost = product.supplierBaseCost;
@@ -418,7 +418,7 @@ export const SupplierProductsTab: React.FC<{
                     </div>
                   </div>
                   <div className="supply-product-values">
-                    <span><span className="cell-label">قیمت عمده تو: </span><strong>{Number.isSafeInteger(effectiveCost) ? fa(effectiveCost) + ' تومان' : 'نامشخص'}</strong></span>
+                    <span><span className="cell-label">قیمت پیشنهادی شما: </span><strong>{Number.isSafeInteger(effectiveCost) ? fa(effectiveCost) + ' تومان' : 'نامشخص'}</strong></span>
                     <span><span className="cell-label">موجودی فعلی: </span><strong>{Number.isFinite(effectiveStock) ? fa(effectiveStock) + ' عدد' : 'نامشخص'}</strong></span>
                     {unitCountsByProduct[product.id] && <ProductUnitChip unitCount={sumProductUnitCount(unitCountsByProduct[product.id])} stock={effectiveStock} />}
                   </div>
@@ -485,7 +485,7 @@ export const SupplierProductsTab: React.FC<{
                     {prop.barcode && <span>بارکد <bdi dir="ltr">{prop.barcode}</bdi></span>}
                     {prop.created_at && <time dateTime={prop.created_at}>{new Date(prop.created_at).toLocaleDateString('fa-IR')}</time>}
                   </div>
-                  {prop.supplierBaseCost != null && <span>قیمت عمده <strong>{fa(prop.supplierBaseCost)} تومان</strong></span>}
+                  {prop.supplierBaseCost != null && <span>قیمت پیشنهادی شما <strong>{fa(prop.supplierBaseCost)} تومان</strong></span>}
                   {prop.rejection_reason && prop.status === 'rejected' && <p>علت عدم تأیید · {prop.rejection_reason}</p>}
                   <div>
                     {prop.entity_type === 'product_amendment' && (prop.operation === 'details' || prop.operation === 'revision') && prop.status === 'rejected' &&

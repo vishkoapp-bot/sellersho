@@ -246,7 +246,11 @@ func (r *SupplierRepository) GetAdminFieldReview(ctx context.Context, id string)
 		}
 		fields = append(fields, map[string]interface{}{"field_key": k, "value": leaves[k], "value_hash": ReviewValueHash(leaves[k]), "decision": decision, "reason": reason})
 	}
-	result := map[string]interface{}{"proposal": p, "fields": fields, "history": h}
+	brands, err := r.BrandOptions(ctx, supplier)
+	if err != nil {
+		return nil, err
+	}
+	result := map[string]interface{}{"proposal": p, "fields": fields, "history": h, "brandOptions": brands}
 	if p["status"] == "pending" && publicationWarehouseNeedsLookup(p) {
 		if productID, _ := p["product_id"].(string); productID != "" {
 			var published bool
@@ -268,7 +272,7 @@ func (r *SupplierRepository) GetAdminFieldReview(ctx context.Context, id string)
 	}
 	return result, nil
 }
-func (r *SupplierRepository) SaveFieldReview(ctx context.Context, id, actor string, decisions []FieldDecision) error {
+func (r *SupplierRepository) SaveFieldReview(ctx context.Context, id, actor string, decisions []FieldDecision, corrections ...map[string]any) error {
 	tx, e := r.db.BeginTx(ctx, nil)
 	if e != nil {
 		return e
@@ -289,6 +293,16 @@ func (r *SupplierRepository) SaveFieldReview(ctx context.Context, id, actor stri
 	leaves := ReviewLeaves(data)
 	if len(decisions) == 0 {
 		return fmt.Errorf("no decisions")
+	}
+	// An admin may correct a reviewed value, but never silently overwrite
+	// a supplier resubmission or transfer an approval to a different value.
+	if len(corrections) > 0 && len(corrections[0]) > 0 {
+		updated, err := applyReviewerEdits(ctx, tx, id, supplier, actor, data, leaves, decisions, corrections[0])
+		if err != nil {
+			return err
+		}
+		leaves = updated
+		title, _ = data["title"].(string)
 	}
 	previous, err := reviewRows(ctx, tx, id)
 	if err != nil {
@@ -413,8 +427,23 @@ func (r *SupplierRepository) ResubmitGranularReview(ctx context.Context, supplie
 			return e
 		}
 	}
+	if nextStatus != "pending" {
+		return ErrOutstandingCorrections
+	}
+	if ids := proposalTopics(data); len(ids) > 0 {
+		slug, _ := data["categorySlug"].(string)
+		if e = validateTopics(ctx, tx, slug, ids); e != nil {
+			return e
+		}
+	}
+	if brand, _ := data["brand"].(string); brand != "" {
+		slug, _ := data["categorySlug"].(string)
+		if e = validateBrand(ctx, tx, supplier, slug, brand, ""); e != nil {
+			return e
+		}
+	}
 	merged, _ := json.Marshal(data)
-	if _, e = tx.ExecContext(ctx, `UPDATE pending_approvals SET requested_data=$1::jsonb,title=$2,status=$4,rejection_reason=NULL WHERE id=$3`, string(merged), data["title"], id, nextStatus); e != nil {
+	if _, e = tx.ExecContext(ctx, `UPDATE pending_approvals SET requested_data=$1::jsonb,title=$2,status=$4,rejection_reason=NULL,reviewed_at=NULL WHERE id=$3`, string(merged), data["title"], id, nextStatus); e != nil {
 		return e
 	}
 	if nextStatus == "pending" {
@@ -450,4 +479,85 @@ func validateCorrectionValues(data map[string]interface{}) error {
 		}
 	}
 	return nil
+}
+
+func applyReviewerEdits(ctx context.Context, tx *sql.Tx, id, supplier, actor string, data, before map[string]any, decisions []FieldDecision, edits map[string]any) (map[string]any, error) {
+	allowed := map[string]bool{}
+	for _, d := range decisions {
+		old, ok := before[d.Key]
+		if !ok || ReviewValueHash(old) != d.ValueHash {
+			return nil, fmt.Errorf("مقدار فیلد تغییر کرده است. بازبینی را دوباره باز کنید.")
+		}
+		if _, changed := edits[d.Key]; changed {
+			allowed[d.Key] = true
+		}
+	}
+	if len(allowed) != len(edits) {
+		return nil, fmt.Errorf("تصمیم ویرایش ناقص است.")
+	}
+	if err := ApplyReviewCorrections(data, edits, allowed); err != nil {
+		return nil, err
+	}
+	if err := syncReviewAliasCorrections(data, edits); err != nil {
+		return nil, err
+	}
+	if err := validateCorrectionValues(data); err != nil {
+		return nil, err
+	}
+	if v, ok := edits["/description"].(string); ok && len([]rune(strings.TrimSpace(v))) < 30 {
+		return nil, fmt.Errorf("توضیحات باید حداقل ۳۰ نویسه باشد.")
+	}
+	if v, ok := edits["/title"].(string); ok && (len(v) > 500 || len([]rune(v)) > 200) {
+		return nil, fmt.Errorf("نام کالا بیش از حد طولانی است.")
+	}
+	if _, changed := edits["/imageUrl"]; changed && data["imageUrl"] == "" {
+		return nil, fmt.Errorf("تصویر اصلی الزامی است.")
+	}
+	if err := ValidateProductProposalTx(ctx, tx, data, id); err != nil {
+		return nil, err
+	}
+	slug, _ := data["categorySlug"].(string)
+	if ids := proposalTopics(data); len(ids) > 0 {
+		if err := validateTopics(ctx, tx, slug, ids); err != nil {
+			return nil, err
+		}
+	}
+	brand, _ := data["brand"].(string)
+	_, brandChanged := edits["/brand"]
+	_, noBrandChanged := edits["/noBrand"]
+	if (brandChanged || noBrandChanged) && (strings.TrimSpace(brand) == "") != (data["noBrand"] == true) {
+		return nil, ErrBrandDenied
+	}
+	if err := validateBrand(ctx, tx, supplier, slug, brand, ""); err != nil {
+		return nil, err
+	}
+	if err := SyncProductDraftSKUsTx(ctx, tx, id, data); err != nil {
+		return nil, err
+	}
+	after := ReviewLeaves(data)
+	for i, d := range decisions {
+		value, ok := after[d.Key]
+		if !ok {
+			return nil, fmt.Errorf("ساختار کالا تغییر کرده است.")
+		}
+		if allowed[d.Key] {
+			decisions[i].ValueHash = ReviewValueHash(value)
+			if _, err := tx.ExecContext(ctx, `INSERT INTO proposal_review_history(proposal_id,action,field_key,actor_id,actor_role) VALUES($1,'edited',$2,$3,'admin')`, id, d.Key, actor); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for k, v := range before {
+		if !allowed[k] && ReviewValueHash(after[k]) != ReviewValueHash(v) {
+			if _, err := tx.ExecContext(ctx, `UPDATE proposal_field_reviews SET decision='pending',reason=NULL,value_hash=NULL WHERE proposal_id=$1 AND field_key=$2`, id, k); err != nil {
+				return nil, err
+			}
+		}
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE pending_approvals SET title=$2,requested_data=$3 WHERE id=$1`, id, data["title"], raw)
+	return after, err
 }

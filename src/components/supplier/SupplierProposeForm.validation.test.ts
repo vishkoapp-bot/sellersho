@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dimensionInMm, validateProposeStep1, validateProposeStep3, isProposeMatrixStale, pickNicheForCategory, parsePosInt, normalizeRestoredDraftNumerics } from './SupplierProposeForm';
+import { dimensionInMm, validateProposeStep1, validateProposeStep3, isProposeMatrixStale, categoryTopics, parsePosInt, normalizeRestoredDraftNumerics } from './SupplierProposeForm';
 import type { NicheDto } from '../../services/catalogApi';
 import { buildProductMatrix } from '../../services/productModel';
 import type { ProductSchema } from '../../types/productSchema';
@@ -130,23 +130,17 @@ test('matrix staleness: unchanged rows are current; a schema change without rebu
   assert.equal(isProposeMatrixStale(simple, buildProductMatrix(simple, [], () => `id-${++i}`)), false);
 });
 
-const fashionNiches: NicheDto[] = [
-  { id: 'niche-women-style', title: 'استایل زنانه', slug: 'women-style', categorySlug: 'fashion' },
-  { id: 'niche-men-essentials', title: 'ضروری‌های مردانه', slug: 'men-essentials', categorySlug: 'fashion' },
-  { id: 'niche-leather', title: 'کیف و اکسسوری چرم طبیعی', slug: 'leather', categorySlug: 'fashion' },
-  { id: 'niche-smartwatch', title: 'ساعت هوشمند و گجت‌های پوشیدنی', slug: 'smartwatch', categorySlug: 'digital' },
-];
-
-test('niche pick: women tee-shirt picks women-style, not the old hardcoded leather', () => {
-  assert.equal(pickNicheForCategory(['مد و پوشاک', 'لباس زنانه', 'تی شرت زنانه'], fashionNiches)?.id, 'niche-women-style');
-});
-
-test('niche pick: leather bag picks leather, men shirt picks men-essentials, no match returns null', () => {
-  assert.equal(pickNicheForCategory(['مد و پوشاک', 'کیف و کفش', 'کیف چرم زنانه'], fashionNiches)?.id, 'niche-leather');
-  assert.equal(pickNicheForCategory(['مد و پوشاک', 'لباس مردانه', 'پیراهن مردانه'], fashionNiches)?.id, 'niche-men-essentials');
-  assert.equal(pickNicheForCategory(['کالای دیجیتال', 'هدفون'], fashionNiches), null);
-  assert.equal(pickNicheForCategory([], fashionNiches), null);
-  assert.equal(pickNicheForCategory(['مد و پوشاک'], []), null);
+test('topics use only the closest mapped ancestor and never guess from similar names', () => {
+  const parent = { id: 'fashion', title: 'مد و پوشاک', slug: 'fashion' };
+  const leaf = { id: 'tee', title: 'تی‌شرت', slug: 'tee' };
+  const category = { ...leaf, path: [parent, leaf], pathDisplay: leaf.title, isLeaf: true };
+  const items: NicheDto[] = ['bags', 'fashion', 'tee'].map(id => ({
+    id, title: leaf.title, slug: id, categorySlug: parent.slug, topicRootCategoryIds: [id],
+  }));
+  assert.deepEqual(categoryTopics(category, items), [items[2]]);
+  assert.deepEqual(categoryTopics(category, items.slice(0, 2)), [items[1]]);
+  assert.deepEqual(categoryTopics(category, items.slice(0, 1)), []);
+  assert.deepEqual(categoryTopics(null, items), []);
 });
 
 test('edit dimensions preserve millimetre precision in centimetres with all three digit sets', () => {

@@ -28,7 +28,8 @@ export function SupplierReviewImages({ value, merchant = false }: { value: unkno
   ))}</ul>;
 }
 
-export function SupplierReviewImageEditor({ value, onChange, single = false, disabled = false, merchant = false }: {
+export function SupplierReviewImageEditor({ value, onChange, single = false, disabled = false, merchant = false, adminId }: {
+  adminId?: string;
   merchant?: boolean;
   value: unknown;
   onChange: (images: string[]) => void;
@@ -50,7 +51,7 @@ export function SupplierReviewImageEditor({ value, onChange, single = false, dis
     setBusy(true);
     try {
       const uploaded: string[] = [];
-      for (const file of files) uploaded.push((await supplierApi.uploadVariantImage(file)).imageUrl);
+      for (const file of files) uploaded.push((await supplierApi.uploadVariantImage(file, undefined, adminId)).imageUrl);
       onChange(single ? uploaded.slice(0, 1) : [...images, ...uploaded]);
     } catch (cause) {
       error(cause instanceof Error ? cause.message : 'بارگذاری تصویر انجام نشد.');

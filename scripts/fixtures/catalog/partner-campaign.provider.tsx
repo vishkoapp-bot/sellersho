@@ -41,8 +41,8 @@ window.fetch = async (input, options) => {
       inStock:true,imageUrl:'/static/uploads/products/lamp.webp',
     }))});
     return Response.json({products: scenario === 'no-products' ? [] : [
-      {id:'drp32-speaker', title:'اسپیکر بلوتوثی',categorySlug:'digital',categoryTitle:'دیجیتال',inStock:true,imageUrl:'/static/uploads/products/speaker.webp'},
-      {id:'lamp',title:'چراغ مطالعه',categorySlug:'home',categoryTitle:'خانه',inStock:true,imageUrl:'/static/uploads/products/lamp.webp'},
+      {id:'drp32-speaker', nicheIds:['niche-audio'],nicheTitles:['صوتی'], title:'اسپیکر بلوتوثی',categorySlug:'digital',categoryTitle:'دیجیتال',inStock:true,imageUrl:'/static/uploads/products/speaker.webp'},
+      {id:'lamp',nicheIds:['niche-appliances'],nicheTitles:['لوازم خانه'],title:'چراغ مطالعه',categorySlug:'home',categoryTitle:'خانه',inStock:true,imageUrl:'/static/uploads/products/lamp.webp'},
     ]});
   }
   if (pathname.startsWith('/api/v1/admin/partner-campaign/')) {

@@ -23,7 +23,7 @@ const detailLabels: Record<string, string> = {
 };
 const detailLabel = (key: string) => detailLabels[key] ?? reviewLabel('/' + key);
 const canDecide = (type: ApprovalEntityType) => isMockMode()
-  || ['store_name', 'store_slug', 'custom_domain', 'product_amendment', 'product_addon', 'warranty_property'].includes(type);
+  || ['store_name', 'store_slug', 'custom_domain', 'product_amendment', 'product_addon', 'brand_request', 'warranty_property'].includes(type);
 
 const formatDetailValue = (v: unknown): string => {
   if (v === null || v === undefined) return 'ثبت نشده';
@@ -44,13 +44,43 @@ const hasChanged = ({ entityType, requestedData: { currentValue, previousValue }
 const approveClass = 'inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 rounded-xl bg-brand-deep px-1 text-[13px] font-bold text-white hover:opacity-90 disabled:opacity-50';
 const rejectClass = 'inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 rounded-xl border border-rose-200 bg-white px-1 text-[13px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50';
 
+function BrandReview({ item }: { item: PendingApprovalItem }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const data = item.requestedData;
+  const download = async () => {
+    setBusy(true);
+    setError(false);
+    try {
+      const file = await adminApi.brandDocument(item.id);
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(file);
+      link.download = 'brand-document.' + (file.type === 'application/pdf' ? 'pdf' : file.type === 'image/png' ? 'png' : 'jpg');
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } catch { setError(true); }
+    finally { setBusy(false); }
+  };
+  return <section className="supply-form">
+    <p>{data.origin === 'iran' ? 'ایرانی' : 'خارجی'} · {data.relation === 'agent' ? 'نمایندگی' : data.relation === 'owner' ? 'مالک' : 'برند عمومی'}</p>
+    <p>متقاضی · <bdi>{item.requestedBy}</bdi></p>
+    <strong>{data.shared ? 'قابل استفاده برای همهٔ تأمین‌کنندگان' : 'اختصاصی برای همین تأمین‌کننده'}</strong>
+    {Boolean(data.website) && <bdi className="break-all">{String(data.website)}</bdi>}
+    <p className="whitespace-pre-wrap break-words">{String(data.description || '')}</p>
+    {Boolean(data.documentType) && <button className="merchant-button merchant-secondary" type="button" disabled={busy} onClick={download}>
+      {busy ? 'در حال دریافت…' : error ? 'تلاش دوباره برای دریافت مدرک' : 'دریافت مدرک'}
+    </button>}
+    {error && <p role="alert">دریافت مدرک انجام نشد.</p>}
+  </section>;
+}
+
 const typeLabels: Record<ApprovalEntityType, string> = {
   store_name: 'تغییر نام فروشگاه', store_slug: 'تغییر نشانی فروشگاه', custom_domain: 'اتصال دامنه',
-  product_amendment: 'ویرایش کالا', proposed_product: 'پیشنهاد کالا', product_addon: 'محصول مکمل', warranty_property: 'ضمانت', payout: 'تسویه',
+  product_amendment: 'ویرایش کالا', proposed_product: 'پیشنهاد کالا', product_addon: 'محصول مکمل', brand_request: 'ثبت برند', warranty_property: 'ضمانت', payout: 'تسویه',
 };
 const requestIcons = {
   store_name: Store, store_slug: Link2, custom_domain: Globe, product_amendment: Package, proposed_product: Package,
-  product_addon: Package, warranty_property: ShieldCheck, payout: DollarSign,
+  product_addon: Package, brand_request: ShieldCheck, warranty_property: ShieldCheck, payout: DollarSign,
 };
 
 function StoreComparison({ item }: { item: PendingApprovalItem }) {
@@ -298,7 +328,8 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
                     <Eye className="size-4" aria-hidden="true"/><span className="hidden sm:inline">جزئیات</span>
                   </button>
                 </header>
-                {item.entityType === 'product_amendment' ? <p>تغییر پیشنهادی هنوز منتشر نشده است.</p> :
+                {item.entityType === 'brand_request' ? <p>مدارک و اجازهٔ استفاده از برند را بررسی کنید.</p> :
+                item.entityType === 'product_amendment' ? <p>تغییر پیشنهادی هنوز منتشر نشده است.</p> :
                   store ? <StoreComparison item={item} /> : item.entityType === 'proposed_product' ? (
                   <p className="text-sm leading-7 text-slate-600">برای تأیید نهایی، ابتدا فیلدهای کالا را بازبینی کنید.</p>
                 ) : (
@@ -318,6 +349,8 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
                     <button type="button" onClick={() => openDetails(item)} className={approveClass}>مقایسه و بررسی تغییر</button>
                   ) : item.entityType === 'proposed_product' ? (
                     <button type="button" onClick={() => openDetails(item)} className={approveClass}>بازبینی فیلدها</button>
+                  ) : item.entityType === 'brand_request' ? (
+                    <button type="button" onClick={() => openDetails(item)} className={approveClass}>بررسی برند</button>
                   ) : !canDecide(item.entityType) ? (
                     item.entityType === 'payout'
                       ? <a className="min-h-11 flex-1 py-2 text-sm font-bold text-brand-deep underline" href={adminSectionHref('finance-payouts')}>بررسی در بخش تسویه شبا</a>
@@ -343,6 +376,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
           <p className="mb-3 text-sm font-bold leading-6 text-slate-900 [overflow-wrap:anywhere]">{inspectingItem.title}</p>
           {isStoreRequest(inspectingItem.entityType) && <StoreComparison item={inspectingItem} />}
           {inspectingItem.entityType === 'product_amendment' ? <AmendmentComparison item={inspectingItem} label={detailLabel} /> :
+          inspectingItem.entityType === 'brand_request' ? <BrandReview item={inspectingItem} /> :
           <dl className="my-3 divide-y divide-slate-100 text-xs leading-6">
             {[
               ['شناسهٔ درخواست', inspectingItem.id], ['متقاضی', inspectingItem.requestedBy], ['زمان ثبت', inspectingItem.createdAt],

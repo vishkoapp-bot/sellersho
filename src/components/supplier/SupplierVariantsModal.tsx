@@ -1,4 +1,4 @@
-import { FallbackImage } from '../common/FallbackImage';
+import { StockLabelContent } from '../common/UnitLabelSheet';
 import { SupplierUnitPrint } from './SupplierUnitPrint';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
@@ -10,48 +10,25 @@ import { extractSpncxErrorCode } from '../../services/spncxAdminApi';
 import type { UnitLabelListResponse } from '../../services/unitsApi';
 import { renderGenericCode128Svg } from '../../vendor/code128';
 import { LABEL_SPECS, normalizeLabelBrand } from '../../utils/labelSpecs';
-import { encodeQrMatrix } from '../seller/SellerLinksTab';
+
 import { Printer } from 'lucide-react';
 
 
-function VariantQrCode({ value }: { value: string }) {
-  const matrix = encodeQrMatrix(value);
-  const size = matrix.length;
-  const path = matrix.flatMap((row, y) => row.map((dark, x) => (dark ? `M${x},${y}h1v1h-1z` : ''))).join('');
-  return (
-    <svg className="variant-print-label__qr shrink-0 bg-white p-px" data-variant-qr={value}
-      viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`کد QR تنوع ${value}`}>
-      <title>{`کد QR تنوع ${value}`}</title>
-      <path d={path} fill="black" />
-    </svg>
-  );
-}
-
-function VariantPrintLabel({ spn, productTitle, label, brandName, brandLogo }: { spn: string; productTitle: string; label: { spnc: string; variant_name?: string; qr_payload?: string }; brandName?: string; brandLogo?: string }) {
+export function VariantPrintLabel({ spn, productTitle, label, brandName, brandLogo }: { spn: string; productTitle: string; label: { spnc: string; variant_name?: string; qr_payload?: string }; brandName?: string; brandLogo?: string }) {
   // A variant QR must resolve to the same SPNC shown in human text and Code128.
   // Ignore old payloads that may have contained a presentation-only value.
-  const qrPayload = label.spnc;
+
   const brand = normalizeLabelBrand({ name: brandName, logoUrl: brandLogo });
   let barcode = '';
-  try { barcode = renderGenericCode128Svg(label.spnc, { heightPx: 34 }); } catch { /* the human-readable SPNC remains printable */ }
+  try { barcode = renderGenericCode128Svg(label.spnc, { heightPx: 34 }); } catch { /* Show a validation error instead of a partial label. */ }
   return (
     <article data-label-kind="variant" data-variant-spnc={label.spnc}
       className="variant-print-label box-border border border-slate-200 bg-white p-0 text-center"
       style={{ width: `${LABEL_SPECS.unit.widthMm}mm`, height: `${LABEL_SPECS.unit.heightMm}mm` }}>
-      <div className="variant-print-label__header flex items-start gap-2 text-start">
-        <VariantQrCode value={qrPayload} />
-        <div className="min-w-0 flex-1">
-          {(brand.logoUrl || brand.name) && <div className="flex items-center gap-1 text-xs leading-3 text-slate-500">
-            {brand.logoUrl && <FallbackImage srcs={[brand.logoUrl]} fallback={null} alt="" className="size-3 object-contain" />}
-            {brand.name && <span className="truncate">{brand.name}</span>}
-          </div>}
-          <p className="text-xs font-bold leading-3 text-slate-500">کد محصول: <bdi dir="ltr">{spn}</bdi></p>
-          <h3 className="line-clamp-2 break-words text-xs font-bold leading-none text-slate-900">{productTitle}</h3>
-          {label.variant_name && <p className="truncate text-xs font-bold leading-3 text-slate-600">{label.variant_name}</p>}
-        </div>
-      </div>
-      <p className="variant-print-label__code text-xs font-bold text-slate-900" dir="ltr">{label.spnc}</p>
-      {barcode && <div className="variant-label-barcode" dir="ltr" role="img" aria-label={`بارکد ${label.spnc}`} dangerouslySetInnerHTML={{ __html: barcode }} />}
+      {barcode ? <StockLabelContent variant brand={brand} title={productTitle} name={label.variant_name} code={label.spnc}
+        barcode={<div className="variant-label-barcode" dir="ltr" role="img" aria-label={`بارکد ${label.spnc}`} dangerouslySetInnerHTML={{ __html: barcode }} />}>
+        <bdi dir="ltr">SPN {spn}</bdi>
+      </StockLabelContent> : <p role="alert">کد تنوع برای چاپ معتبر نیست.</p>}
     </article>
   );
 }

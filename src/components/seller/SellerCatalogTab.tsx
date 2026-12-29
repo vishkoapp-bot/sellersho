@@ -1068,7 +1068,7 @@ export const SellerCatalogTab: React.FC<{
               </label>
               {!scopedLoading && savedMatches > 0 && (
                 <button type="button" className="me-3 sm:ms-3 min-h-11 text-sm font-bold text-brand-deep underline"
-                  onClick={() => goTo(savedHeading.current)}>{toPersianDigits(savedMatches)} کالا در ویترین تو</button>
+                  onClick={() => { showSaved(); setSavedQuery(pickerQuery); }}>{toPersianDigits(savedMatches)} کالا در ویترین تو</button>
               )}
               {campaignChoice && !pickerQuery && !pickerTopic && !highlighted && (
                 <p role="status" className="my-2 text-sm leading-6 text-slate-700">
@@ -1193,11 +1193,11 @@ export const SellerCatalogTab: React.FC<{
 
       {scopedLoading ? (
         <PanelLoading label="در حال دریافت قیمت‌های تأمین‌کننده…" rows={4} media />
-      ) : !noTopic && (!scopedError || scopedProducts) && (!pickerOpened || savedMatches > 0) && (
+      ) : !noTopic && (!scopedError || scopedProducts) && !pickerOpened && (
         <section aria-labelledby="seller-saved-products" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 ref={savedHeading} id="seller-saved-products" tabIndex={-1} className="scroll-mt-20 text-base font-bold text-slate-900">
-              {pricingOnly ? 'تنظیم سود کالاها' : pickerOpened ? 'قبلاً به ویترین اضافه شده' : 'کالاهای ویترین من'}
+              {pricingOnly ? 'تنظیم سود کالاها' : 'کالاهای ویترین من'}
               <span className="ms-2 text-sm font-bold text-slate-600">{toPersianDigits(savedMatches)} کالا</span>
             </h3>
             {!pricingOnly && !pickerOpened && <button type="button" className="min-h-11 text-sm font-bold text-brand-deep underline"

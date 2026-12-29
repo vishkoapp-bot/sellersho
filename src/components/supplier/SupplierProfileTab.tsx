@@ -10,7 +10,7 @@ import { useSupplierResource } from './useSupplierResource';
 // Live supplier profile tab (Tn): registered name (read-only), logo upload
 // (reuses the product-image upload endpoint), description, warehouse city
 // with confirmation flag, and save.
-export const SupplierProfileTab: React.FC<{ onOpenWarehouses?: () => void }> = ({ onOpenWarehouses }) => {
+export const SupplierProfileTab: React.FC<{ onOpenWarehouses?: () => void; onOwnerSaved?: (name: string) => void }> = ({ onOpenWarehouses, onOwnerSaved }) => {
   const profile = useSupplierResource(supplierApi.getSupplierProfileFull);
   const warehouses = useSupplierResource(supplierApi.getMyWarehouses);
   const { success, error } = useToast();
@@ -33,8 +33,8 @@ export const SupplierProfileTab: React.FC<{ onOpenWarehouses?: () => void }> = (
     <div className="merchant-stack">
       <SupplierSectionHeading title="پروفایل تأمین‌کننده" description="توضیحات و لوگوی کسب‌وکار را مدیریت کنید. در صورت وجود چند انبار، مبدأ پیش‌فرض را مشخص کنید." />
       <SupplierResourceState loading={profile.loading} error={profile.error} retry={profile.reload} />
-      {!profile.loading && !profile.error && (profile.data ? <SupplierProfileForm profile={profile.data}
-        showFallbackCity={!warehouses.loading && !warehouses.error && !warehouses.data?.some(warehouse => warehouse.isActive)} /> :
+      {!profile.loading && !profile.error && (profile.data ? <SupplierProfileForm profile={profile.data} onOwnerSaved={onOwnerSaved}
+        showFallbackCity={!profile.data.warehouse_city?.trim() || !warehouses.loading && !warehouses.error && !warehouses.data?.some(warehouse => warehouse.isActive)} /> :
         <SupplierEmptyState title="اطلاعات کسب‌وکار در دسترس نیست." description="برای ویرایش پروفایل، اطلاعات را دوباره دریافت کنید."
           action={<PanelAction onClick={profile.reload}>دریافت اطلاعات</PanelAction>} />)}
       <section className="supply-form supply-rule" aria-labelledby="supplier-profile-warehouses">
@@ -64,12 +64,14 @@ export const SupplierProfileTab: React.FC<{ onOpenWarehouses?: () => void }> = (
   );
 };
 
-function SupplierProfileForm({ profile, showFallbackCity }: { profile: SupplierProfileFull; showFallbackCity: boolean }) {
+function SupplierProfileForm({ profile, showFallbackCity, onOwnerSaved }: { profile: SupplierProfileFull; showFallbackCity: boolean; onOwnerSaved?: (name: string) => void }) {
   const [logoError, setLogoError] = useState('');
   const { success, error } = useToast();
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [ownerName, setOwnerName] = useState(profile.ownerContact?.fullName || '');
+  const [email, setEmail] = useState(profile.ownerContact?.email || '');
   const [description, setDescription] = useState(profile.description || '');
   const [savedCity, setSavedCity] = useState(profile.warehouse_city?.trim() || '');
   const [city, setCity] = useState(savedCity);
@@ -129,12 +131,16 @@ function SupplierProfileForm({ profile, showFallbackCity }: { profile: SupplierP
     if (busy) return;
     setSaveError('');
     setCityError('');
+    if (profile.ownerContact && (!ownerName.replace(/[‌‍ـ]/g, '').trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()))) {
+      setSaveError('نام کامل مالک و ایمیل معتبر را وارد کنید.');
+      return;
+    }
     if (description.trim().length > 2000) {
       setSaveError('توضیحات تأمین‌کننده باید حداکثر ۲۰۰۰ نویسه باشد.');
       return;
     }
     const nextCity = city.trim();
-    if (showFallbackCity && savedCity && !nextCity) {
+    if (showFallbackCity && !nextCity) {
       setCityError('نام شهر انبار را وارد کن.');
       cityRef.current?.focus();
       return;
@@ -143,6 +149,7 @@ function SupplierProfileForm({ profile, showFallbackCity }: { profile: SupplierP
     try {
       const updated = await supplierApi.updateSupplierProfile({
         description: description.trim(),
+        ...(profile.ownerContact ? { contact_person: ownerName.trim(), email: email.trim() } : {}),
         ...(showFallbackCity && nextCity !== savedCity ? { warehouse_city: nextCity } : {}),
       });
       const updatedCity = updated.warehouse_city?.trim() || '';
@@ -150,6 +157,7 @@ function SupplierProfileForm({ profile, showFallbackCity }: { profile: SupplierP
       setSavedCity(updatedCity);
       setCity(updatedCity);
       setCityConfirmed(updated.warehouse_city_confirmed !== false);
+      if (profile.ownerContact) onOwnerSaved?.(ownerName.trim());
       success('پروفایل ذخیره شد.');
     } catch (cause: unknown) {
       setSaveError(cause instanceof Error ? cause.message : 'ذخیره پروفایل انجام نشد.');
@@ -167,6 +175,13 @@ function SupplierProfileForm({ profile, showFallbackCity }: { profile: SupplierP
           <p className="merchant-meta">نام ثبت‌شده</p>
           <strong>{profile.name || profile.company_name || '—'}</strong>
         </div>
+        {profile.ownerContact && <>
+          {(!ownerName.trim() || !email.trim()) && <p role="status">نام کامل مالک و ایمیل را تکمیل کنید.</p>}
+          <div className="supply-pair">
+            <label className="supply-field">نام و نام خانوادگی مالک<input required disabled={saving} autoComplete="name" maxLength={100} value={ownerName} onChange={e => setOwnerName(e.target.value)} /></label>
+            <label className="supply-field">ایمیل مالک<input type="email" required disabled={saving} autoComplete="email" dir="ltr" maxLength={254} value={email} onChange={e => setEmail(e.target.value)} /></label>
+          </div>
+        </>}
         <label className="supply-field" htmlFor="supplier-profile-description">توضیحات تأمین‌کننده
           <textarea id="supplier-profile-description" aria-describedby="supplier-profile-description-count" disabled={saving} title={pendingText}
             value={description} onChange={event => setDescription(event.target.value)} rows={4} maxLength={2000} placeholder="توضیح کوتاهی دربارهٔ کسب‌وکار" />
@@ -177,7 +192,7 @@ function SupplierProfileForm({ profile, showFallbackCity }: { profile: SupplierP
             <label htmlFor="supplier-profile-city">شهر مبدأ در نبود انبار فعال</label>
             <HelpExplainer title="شهر مبدأ" text="این شهر، مبدأ پیش‌فرض کالاهایی است که انبار مشخص ندارند." />
           </div>
-          <input ref={cityRef} id="supplier-profile-city" aria-required={!!savedCity} aria-invalid={!!cityError}
+          <input ref={cityRef} id="supplier-profile-city" required aria-invalid={!!cityError}
             aria-describedby={cityError ? 'supplier-profile-city-error' : undefined} disabled={saving} title={pendingText}
             type="text" value={city} onChange={event => { setCity(event.target.value); setCityError(''); }} maxLength={50} className="supply-input" />
           {cityError && <p id="supplier-profile-city-error" role="alert">{cityError}</p>}

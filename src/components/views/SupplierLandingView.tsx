@@ -39,7 +39,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
   }, []);
   const [phase, setPhase] = useState<'idle' | 'register'>('idle');
   const loading = phase !== 'idle';
-  const [form, setForm] = useState<SupplierForm>({ companyName: '', managerName: '', phone: '', email: '', warehouseCity: '' });
+  const [form, setForm] = useState<SupplierForm>({ companyName: '', managerName: currentUser?.fullName ?? '', phone: '', email: '', warehouseCity: '' });
   React.useEffect(() => {
     if (!isSessionReady || !currentUser || !verifiedSignupDraft) return;
     const draft = verifiedSignupDraft;
@@ -96,6 +96,9 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
       document.querySelector<HTMLInputElement>('#supplier-form input[name="' + field + '"]')?.focus();
     };
     if (!existing && !form.companyName.trim()) return invalid('companyName', 'نام شرکت یا برند را وارد کن.');
+    if (!existing && !form.managerName.trim()) return invalid('managerName', 'نام مالک را وارد کنید.');
+    if (!existing && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return invalid('email', 'ایمیل معتبر وارد کنید.');
+    if (!existing && !form.warehouseCity.trim()) return invalid('warehouseCity', 'شهر انبار را وارد کنید.');
     const normalizedPhone = currentUser?.mobile ?? campaignMobile(form.phone);
     if (!normalizedPhone) return invalid('phone', 'شمارهٔ موبایل را با ۰۹ و در ۱۱ رقم وارد کن.');
     record('signup_started','supplier','registration');
@@ -109,7 +112,7 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
       setProblem(null);
       const result = await authApi.registerSupplier({
         company_name: form.companyName.trim(),
-        contact_person: form.managerName.trim() || form.companyName.trim(),
+        contact_person: form.managerName.trim(),
         phone: normalizedPhone,
         email: form.email.trim(),
         warehouse_city: form.warehouseCity.trim(),
@@ -229,14 +232,11 @@ export const SupplierLandingView: React.FC<{ onBack: () => void }> = ({ onBack }
                     }}>ثبت‌نام با شمارهٔ دیگر</button>
                   </> : <>
                     {problem && <p id="signup-problem" role="alert">{problem.text}</p>}
-                    <details>
-                      <summary>اطلاعات تکمیلی (اختیاری)<ChevronDown size={16} aria-hidden="true"/></summary>
-                      <div className="grid gap-3 py-2">
-                        {!currentUser && field('managerName', 'نام مدیر', 'text', 'name')}
-                        {!currentUser && field('email', 'ایمیل', 'email', 'email')}
-                        {field('warehouseCity', 'شهر انبار', 'text', 'off')}
-                      </div>
-                    </details>
+                    <div className="grid gap-3 py-2">
+                      {field('managerName', 'نام و نام خانوادگی مالک', 'text', 'name', true)}
+                      {field('email', 'ایمیل مالک', 'email', 'email', true)}
+                      {field('warehouseCity', 'شهر انبار', 'text', 'off', true)}
+                    </div>
                     {contractAvailable && <details ref={contractDetails} className="rounded-lg bg-[var(--shop-soft)] px-3">
                       <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-bold">مطالعهٔ قرارداد تأمین‌کننده، نسخهٔ {toPersianDigits(contract.version)} <ChevronDown size={16} aria-hidden="true" /></summary>
                       <ContractReader title="قرارداد همکاری تأمین‌کننده" contract={contract} />

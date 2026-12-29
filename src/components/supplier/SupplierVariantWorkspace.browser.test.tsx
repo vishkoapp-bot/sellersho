@@ -99,7 +99,7 @@ test('mobile supplier recovers an interrupted batch, printed labels and the orig
     };
     step = 'upload and preview the stock and price edits';
     await page.goto('http://127.0.0.1:' + address.port);
-    await click('موجودی و قیمت عمده تنوع‌ها');
+    await click('موجودی و قیمت پیشنهادی شما تنوع‌ها');
     await waitText('کالای نمونه');
     step = 'set the origin without leaving the workspace';
     await click('تعیین انبار مبدأ');
@@ -132,7 +132,7 @@ test('mobile supplier recovers an interrupted batch, printed labels and the orig
     await click('متوجه شدم');
     step = 'retry only the incomplete price operation';
     await click('تلاش دوباره برای ۱ سطر');
-    await waitText('قیمت عمده ثبت شد.');
+    await waitText('قیمت پیشنهادی شما ثبت شد.');
     assert.equal(stockKeys.length, 1, 'an acknowledged stock adjustment must not be sent again');
     assert.equal(costRequests.length, 2);
     assert.deepEqual(costRequests[0], costRequests[1]);

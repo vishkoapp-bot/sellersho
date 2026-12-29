@@ -112,7 +112,7 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
       </div>}
       <span className="sr-only" role="status">{saving ? 'در حال ذخیرهٔ موضوع‌ها' : digits.format(selected.length) + ' موضوع انتخاب شده'}</span>
       <div hidden={inTree}>
-        <div className="grid gap-1 sm:grid-cols-2 xl:grid-cols-3" role="group" aria-label="موضوع‌های تخصصی">
+        <div className="grid max-h-80 gap-1 overflow-y-auto sm:grid-cols-2 xl:grid-cols-3" role="group" aria-label="موضوع‌های تخصصی">
           {topics.curated.map(row => {
             const active = selectedIds.has(row.id);
             return <button key={row.id} type="button" aria-pressed={active} disabled={disabled} onClick={() => onToggle(row.id)}

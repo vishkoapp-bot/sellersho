@@ -36,7 +36,9 @@ export const schemaReviewCaption = (key: string, proposal: any): string | undefi
     if (variant) {
       const leaf = path[2] === 'selection'
         ? proposal.productSchema?.attributes.find((attribute: any) => attribute.id === path[3])?.name
-        : ({ stock: 'موجودی', supplier_base_cost: 'قیمت عمده (تومان)', variant_name: 'نام تنوع', min_cart_qty: 'حداقل تعداد خرید', max_cart_qty: 'حداکثر تعداد خرید' } as Record<string, string>)[path[2]];
+        : ({ stock: 'موجودی', supplier_base_cost: 'قیمت پیشنهادی (تومان)', images: 'تصاویر', is_default: 'مدل پیش‌فرض',
+            length_mm: 'طول (میلی‌متر)', width_mm: 'عرض (میلی‌متر)', height_mm: 'ارتفاع (میلی‌متر)', weight_grams: 'وزن (گرم)',
+            sale_price: 'قیمت ویژه', sale_from: 'شروع تخفیف', sale_to: 'پایان تخفیف', shipping_class: 'گروه ارسال', tax_class: 'گروه مالیاتی', variant_name: 'نام تنوع', min_cart_qty: 'حداقل تعداد خرید', max_cart_qty: 'حداکثر تعداد خرید' } as Record<string, string>)[path[2]];
       if (leaf) return `تنوع / ${skuReviewLabel(proposal, variant)} / ${leaf}`;
     }
   }
@@ -73,10 +75,10 @@ export const proposalDraftRows = (proposal: any): DraftProductSKU[] => (proposal
   shippingClass: variant.shipping_class ?? variant.shippingClass ?? '',
   taxClass: variant.tax_class ?? variant.taxClass ?? '',
 }));
-export const correctionPermissions = (proposal: any, fields: Decision[]) => {
+export const correctionPermissions = (proposal: any, fields: Decision[], reviewer = false) => {
   const rejected = new Set(fields.filter(field => field.decision === 'rejected').map(field => field.field_key));
-  const root = rejected.has('/productSchema');
-  const variantsEditable = rejected.has('/variants');
+  const root = reviewer || rejected.has('/productSchema');
+  const variantsEditable = reviewer || rejected.has('/variants');
   return {
     schemaEditable: root || [...rejected].some(key => /^\/productSchema\/attributes\/[^/]+$/.test(key)),
     attributeListEditable: root,
@@ -95,8 +97,8 @@ export const correctionPermissions = (proposal: any, fields: Decision[]) => {
 const canonical = (value: any): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
 const structuralRows = (rows: DraftProductSKU[]) => rows.map(row => ({ id: row.id, selection: row.selection, is_active: row.active })).sort((a, b) => a.id.localeCompare(b.id));
 
-export const buildStructuralCorrection = (proposal: any, fields: Decision[], schema: ProductSchema, rows: DraftProductSKU[]): Record<string, any> => {
-  const permissions = correctionPermissions(proposal, fields);
+export const buildStructuralCorrection = (proposal: any, fields: Decision[], schema: ProductSchema, rows: DraftProductSKU[], reviewer = false): Record<string, any> => {
+  const permissions = correctionPermissions(proposal, fields, reviewer);
   const originalSchema: ProductSchema = proposal.productSchema;
   const previous = proposalDraftRows(proposal);
   const patch: Record<string, any> = {};

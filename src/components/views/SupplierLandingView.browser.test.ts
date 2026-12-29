@@ -14,6 +14,9 @@ for (const initialRole of ['seller', 'customer'] as const) {
       assert.equal(await page.$('#supplier-form input[name="phone"]'), null);
       assert.ok(await page.$(signup + ':disabled'));
       await fillInput(page, 'input[name="companyName"]', 'شرکت آزمایشی');
+      await fillInput(page, 'input[name="managerName"]', 'مالک نمونه');
+      await fillInput(page, 'input[name="email"]', 'owner@example.test');
+      await fillInput(page, 'input[name="warehouseCity"]', 'تهران');
       await page.click('#supplier-form input[type="checkbox"]');
       await page.click(signup);
       await page.waitForSelector('[data-panel-workspace="supplier"]', { visible: true });
@@ -27,6 +30,9 @@ for (const initialRole of ['seller', 'customer'] as const) {
 test('a guest verifies an existing seller number and returns to the same supplier form', () =>
   visit('/become-supplier?multi-role&supplier-signup=duplicate&fixture-otp-wire&access-fixture-role=seller&access-fixture-caps=seller&access-fixture-otp#supplier-form', 360, async page => {
     await fillInput(page, 'input[name="companyName"]', 'شرکت آزمایشی');
+    await fillInput(page, 'input[name="managerName"]', 'مالک نمونه');
+    await fillInput(page, 'input[name="email"]', 'owner@example.test');
+    await fillInput(page, 'input[name="warehouseCity"]', 'تهران');
     await fillInput(page, 'input[name="phone"]', '09123456789');
     await page.waitForSelector('#supplier-form input[type="checkbox"]:enabled');
     await page.click('#supplier-form input[type="checkbox"]');
@@ -45,6 +51,9 @@ test('a guest verifies an existing seller number and returns to the same supplie
 test('supplier sees progress during a slow SMS send and one registration despite repeated submits', () =>
   visit('/become-supplier?supplier-signup=success&fixture-otp-wire#supplier-form', 360, async page => {
     await fillInput(page, 'input[name="companyName"]', 'شرکت آزمایشی');
+    await fillInput(page, 'input[name="managerName"]', 'مالک نمونه');
+    await fillInput(page, 'input[name="email"]', 'owner@example.test');
+    await fillInput(page, 'input[name="warehouseCity"]', 'تهران');
     await fillInput(page, 'input[name="phone"]', '۰۹۱۲۳۴۵۶۷۸۹');
     await page.waitForSelector('#supplier-form input[type="checkbox"]:enabled');
     await page.click('#supplier-form input[type="checkbox"]');
@@ -76,6 +85,9 @@ for (const state of ['duplicate', 'response-lost', 'older'] as const) {
   test(`supplier signup recovers from ${state} with one SMS request at a time and no second registration`, () =>
     visit(`/become-supplier?supplier-signup=${state}&fixture-otp-wire#supplier-form`, 360, async page => {
       await fillInput(page, 'input[name="companyName"]', 'شرکت آزمایشی');
+      await fillInput(page, 'input[name="managerName"]', 'مالک نمونه');
+      await fillInput(page, 'input[name="email"]', 'owner@example.test');
+      await fillInput(page, 'input[name="warehouseCity"]', 'تهران');
       await fillInput(page, 'input[name="phone"]', '۰۹۱۲۳۴۵۶۷۸۹');
       await page.waitForSelector('#supplier-form input[type="checkbox"]:enabled');
       await page.click('#supplier-form input[type="checkbox"]');
@@ -136,6 +148,9 @@ for (const state of ['success', 'duplicate', 'stale']) {
   test(`mobile supplier signup continues to OTP after ${state}`, () =>
     visit(`/become-supplier?supplier-signup=${state}`, 390, async page => {
       await fillInput(page, 'input[name="companyName"]', 'شرکت آزمایشی');
+      await fillInput(page, 'input[name="managerName"]', 'مالک نمونه');
+      await fillInput(page, 'input[name="email"]', 'owner@example.test');
+      await fillInput(page, 'input[name="warehouseCity"]', 'تهران');
       await fillInput(page, 'input[name="phone"]', '۰۹۱۲۳۴۵۶۷۸۹');
       const checkbox = '#supplier-form input[type="checkbox"]';
       const submit = '#supplier-form button[type="submit"]';

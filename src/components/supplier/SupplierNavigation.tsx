@@ -19,7 +19,7 @@ const groups = [
     { id: 'shipping-methods', keywords: 'پست حمل و نقل تاپین ارسال مستقیم', label: 'روش ارسال', icon: Truck, permissions: ['orders.manage'] },
   ] },
   { id: 'catalog', label: 'کالاها', icon: Package, items: [
-    { id: 'products', keywords: 'ثبت کالا محصول پیشنهاد کالا افزودن محصول پیشنهاد محصول بارکد واریانت بازبینی قیمت عمده', label: 'کالاها و تنوع‌ها', icon: Package, permissions: ['products.manage'] },
+    { id: 'products', keywords: 'ثبت کالا محصول پیشنهاد کالا افزودن محصول پیشنهاد محصول بارکد واریانت بازبینی قیمت پیشنهادی شما', label: 'کالاها و تنوع‌ها', icon: Package, permissions: ['products.manage'] },
   ] },
   { id: 'stock', label: 'انبار و محموله', icon: Warehouse, items: [
     { id: 'inventory', keywords: 'تعداد انبار موجودی محصول', label: 'موجودی کالاها', icon: Boxes, permissions: ['inventory.manage'] },

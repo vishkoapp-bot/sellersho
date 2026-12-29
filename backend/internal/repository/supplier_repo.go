@@ -404,20 +404,20 @@ func (r *SupplierRepository) RegisterSupplierWithContract(ctx context.Context, c
 	return r.registerSupplier(ctx, companyName, contactPerson, username, "", phone, email, warehouseCity, &acceptedVersion, "")
 }
 
-func (r *SupplierRepository) ActivateSupplier(ctx context.Context, userID, companyName, contactPerson, username, warehouseCity string, acceptedVersion int) (*domain.User, *domain.Supplier, error) {
+func (r *SupplierRepository) ActivateSupplier(ctx context.Context, userID, companyName, contactPerson, username, warehouseCity string, acceptedVersion int, emails ...string) (*domain.User, *domain.Supplier, error) {
 	if userID == "" {
 		return nil, nil, ErrSupplierAccessRestricted
 	}
-	return r.registerSupplier(ctx, companyName, contactPerson, username, "", "", "", warehouseCity, &acceptedVersion, userID)
+	email := ""
+	if len(emails) > 0 {
+		email = emails[0]
+	}
+	return r.registerSupplier(ctx, companyName, contactPerson, username, "", "", email, warehouseCity, &acceptedVersion, userID)
 }
 
 func (r *SupplierRepository) registerSupplier(ctx context.Context, companyName, contactPerson, username, password, phone, email, warehouseCity string, acceptedVersion *int, existingUserID string) (*domain.User, *domain.Supplier, error) {
-	if warehouseCity == "" {
-		warehouseCity = "تهران"
-	}
-	if contactPerson == "" {
-		contactPerson = companyName
-	}
+	warehouseCity = strings.TrimSpace(warehouseCity)
+	contactPerson = strings.TrimSpace(contactPerson)
 
 	// B2 (round 2): the phone is the supplier's login identity — it
 	// must be a real, valid Iranian mobile, stored in canonical
@@ -457,7 +457,7 @@ func (r *SupplierRepository) registerSupplier(ctx context.Context, companyName, 
 	var u domain.User
 	if existingUserID != "" {
 		err = tx.QueryRowContext(ctx, `
-			SELECT id, mobile, full_name, role, is_active FROM users WHERE id = $1 FOR UPDATE
+			SELECT id, mobile, coalesce(full_name,''), role, is_active FROM users WHERE id = $1 FOR UPDATE
 		`, existingUserID).Scan(&u.ID, &u.Mobile, &u.FullName, &u.Role, &u.IsActive)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && !u.IsActive) {
 			return nil, nil, ErrSupplierAccessRestricted
@@ -491,6 +491,14 @@ func (r *SupplierRepository) registerSupplier(ctx context.Context, companyName, 
 		}
 		if hasSupplierRecord {
 			return nil, nil, ErrSupplierAccessRestricted
+		}
+		if email != "" && contactPerson != "" {
+			// Enabling a second role may fill gaps but must preserve a verified identity.
+			err = tx.QueryRowContext(ctx, `UPDATE users SET full_name=COALESCE(NULLIF(trim(full_name),''),$2),
+ email=COALESCE(NULLIF(trim(email),''),$3),updated_at=now() WHERE id=$1 RETURNING full_name,email`, u.ID, contactPerson, email).Scan(&u.FullName, &u.Email)
+			if err != nil {
+				return nil, nil, err
+			}
 		}
 	} else {
 
@@ -1331,6 +1339,18 @@ func (r *SupplierRepository) ProposeProduct(ctx context.Context, supplierID stri
 	if err = ValidateProductProposalTx(ctx, tx, data); err != nil {
 		return "", err
 	}
+	if ids := proposalTopics(data); len(ids) > 0 {
+		slug, _ := data["categorySlug"].(string)
+		if err = validateTopics(ctx, tx, slug, ids); err != nil {
+			return "", err
+		}
+	}
+	if brand, _ := data["brand"].(string); brand != "" {
+		slug, _ := data["categorySlug"].(string)
+		if err = validateBrand(ctx, tx, supplierID, slug, brand, ""); err != nil {
+			return "", err
+		}
+	}
 	proposalID := "prop-" + uuid.NewString()
 	title, _ := data["title"].(string)
 	if title == "" {
@@ -1654,6 +1674,9 @@ func (r *SupplierRepository) ApproveProposalWithWarehouse(ctx context.Context, p
 	if b, ok := data["brand"].(string); ok {
 		brand = strings.TrimSpace(b)
 	}
+	if err := validateBrand(ctx, tx, requestedBy, categorySlug, brand, productID); err != nil {
+		return "", err
+	}
 	if len([]rune(brand)) > 100 {
 		return "", fmt.Errorf("brand exceeds 100 characters")
 	}
@@ -1802,74 +1825,20 @@ func (r *SupplierRepository) ApproveProposalWithWarehouse(ctx context.Context, p
 		}
 	}
 
-	// --- Audit C6: write product_niches on approval. ---
-	// Downstream engines filter the catalog by niche (catalog_repo.go) and
-	// apply niche-tier pricing overrides (internal/pricing) via product_niches;
-	// without rows here every approved product was invisible to both.
-	//
-	// Mapping choice (documented): explicit nicheIds in the proposal payload
-	// (the supplier's/dossier's stated intent) take precedence and are
-	// validated against the niches table. Otherwise we derive from the
-	// product's category_slug: every niche carrying that category_slug gets a
-	// row. The mapping is 1:N (e.g. category 'digital' spans 5 niches), so the
-	// fallback deliberately over-assigns rather than leaving the product
-	// absent from niche filters — assignments remain admin-correctable.
-	var nicheIDs []string
-	for _, key := range []string{"nicheIds", "niche_ids"} {
-		if rawNiches, ok := data[key].([]interface{}); ok {
-			for _, n := range rawNiches {
-				if s, ok := n.(string); ok && s != "" {
-					nicheIDs = append(nicheIDs, s)
-				}
-			}
-		}
-		if len(nicheIDs) > 0 {
-			break
-		}
-	}
-	for _, nid := range nicheIDs {
-		// Unknown niche ids are skipped silently (WHERE n.id) rather than
-		// violating the FK; re-approvals are idempotent via ON CONFLICT.
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO product_niches (product_id, niche_id)
-			SELECT $1, n.id FROM niches n WHERE n.id = $2
-			ON CONFLICT (product_id, niche_id) DO NOTHING`, productID, nid); err != nil {
-			return "", fmt.Errorf("failed to link product to niche %s: %w", nid, err)
-		}
-	}
-	var linkedNiches int
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM product_niches WHERE product_id = $1`, productID).Scan(&linkedNiches); err != nil {
-		return "", err
-	}
-	if linkedNiches == 0 {
-		// No explicit (or no valid) niche ids: fall back to the category mapping.
-		nicheRows, err := tx.QueryContext(ctx,
-			`SELECT id FROM niches WHERE category_slug = $1`, categorySlug)
-		if err != nil {
-			return "", fmt.Errorf("failed to resolve niches for category %s: %w", categorySlug, err)
-		}
-		var fallback []string
-		for nicheRows.Next() {
-			var nid string
-			if err := nicheRows.Scan(&nid); err != nil {
-				nicheRows.Close()
+	// The review locks the actual proposed branch. Older requests without
+	// an explicit topic may only inherit their closest verified mapping.
+	if !existedBefore {
+		ids := proposalTopics(data)
+		if len(ids) > 0 {
+			if err := validateTopics(ctx, tx, categorySlug, ids); err != nil {
 				return "", err
 			}
-			fallback = append(fallback, nid)
+			_, err = tx.ExecContext(ctx, "INSERT INTO product_niches(product_id,niche_id) SELECT $1,unnest($2::varchar[]) ON CONFLICT DO NOTHING", productID, pq.Array(ids))
+		} else {
+			_, err = tx.ExecContext(ctx, "INSERT INTO product_niches(product_id,niche_id) SELECT $1,niche_id FROM catalog_topic_matches WHERE slug=$2 ON CONFLICT DO NOTHING", productID, categorySlug)
 		}
-		if err := nicheRows.Err(); err != nil {
-			nicheRows.Close()
+		if err != nil {
 			return "", err
-		}
-		nicheRows.Close()
-		for _, nid := range fallback {
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO product_niches (product_id, niche_id)
-				VALUES ($1, $2)
-				ON CONFLICT (product_id, niche_id) DO NOTHING`, productID, nid); err != nil {
-				return "", fmt.Errorf("failed to link product to niche %s: %w", nid, err)
-			}
 		}
 	}
 
@@ -6651,11 +6620,14 @@ func (r *SupplierRepository) ResubmitCatalogReview(ctx context.Context, supplier
 	if len(applied) == 0 {
 		return fmt.Errorf("no rejected fields corrected")
 	}
+	if len(applied) != len(rejected) {
+		return ErrOutstandingCorrections
+	}
 	merged, err := json.Marshal(parsed)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE pending_approvals SET requested_data = $1::jsonb, status = 'pending' WHERE id = $2 AND requested_by = $3`, string(merged), proposalID, supplierID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE pending_approvals SET requested_data = $1::jsonb, status = 'pending',rejection_reason=NULL,reviewed_at=NULL WHERE id = $2 AND requested_by = $3`, string(merged), proposalID, supplierID); err != nil {
 		return err
 	}
 	for _, k := range applied {
@@ -6680,7 +6652,7 @@ const (
 // FIX 49 — live supplier profile tab (Tn): partial update. Only keys the
 // caller passes are changed. A changed warehouse city resets confirmation
 // (the server decides confirmation; the client only displays the flag).
-func (r *SupplierRepository) UpdateSupplierProfile(ctx context.Context, supplierID string, description *string, warehouseCity *string, logoURL *string) (*domain.Supplier, error) {
+func (r *SupplierRepository) UpdateSupplierProfile(ctx context.Context, supplierID string, description *string, warehouseCity *string, logoURL *string, owner ...SupplierOwnerContact) (*domain.Supplier, error) {
 	sets := []string{}
 	args := []interface{}{}
 	if description != nil {
@@ -6707,12 +6679,30 @@ func (r *SupplierRepository) UpdateSupplierProfile(ctx context.Context, supplier
 		args = append(args, *logoURL)
 		sets = append(sets, fmt.Sprintf("logo_url = $%d", len(args)))
 	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if len(owner) > 0 {
+		o := owner[0]
+		result, err := tx.ExecContext(ctx, `UPDATE users u SET full_name=$3,email=$4,updated_at=now() FROM suppliers s WHERE s.id=$1 AND s.owner_user_id=u.id AND u.id::text=$2`, supplierID, o.UserID, o.FullName, o.Email)
+		if err != nil {
+			return nil, err
+		}
+		if count, err := result.RowsAffected(); err != nil || count != 1 {
+			return nil, ErrSupplierAccessRestricted
+		}
+	}
 	if len(sets) > 0 {
 		args = append(args, supplierID)
 		q := fmt.Sprintf("UPDATE suppliers SET %s WHERE id = $%d", strings.Join(sets, ", "), len(args))
-		if _, err := r.db.ExecContext(ctx, q, args...); err != nil {
+		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
 			return nil, err
 		}
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
 	}
 	return r.GetSupplierByID(ctx, supplierID)
 }
@@ -7260,7 +7250,7 @@ func (r *SupplierRepository) GetSupplierOwnerContact(ctx context.Context, suppli
 	var c SupplierOwnerContact
 	var email sql.NullString
 	err := r.db.QueryRowContext(ctx, `
-		SELECT u.id, u.full_name, u.mobile, u.email, u.is_active
+		SELECT u.id, COALESCE(u.full_name,''), u.mobile, u.email, u.is_active
 		FROM suppliers s
 		JOIN users u ON u.id = s.owner_user_id
 		WHERE s.id = $1

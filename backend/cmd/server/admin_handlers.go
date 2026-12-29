@@ -32,7 +32,7 @@ func handleGetApprovals(w http.ResponseWriter, r *http.Request, ctx context.Cont
 	if !canPublishProduct(r) {
 		visible := list[:0]
 		for _, a := range list {
-			if a.EntityType != "proposed_product" && a.EntityType != repository.ProductAmendmentKind {
+			if a.EntityType != repository.BrandRequestKind && a.EntityType != "proposed_product" && a.EntityType != repository.ProductAmendmentKind {
 				visible = append(visible, a)
 			}
 		}
@@ -57,7 +57,7 @@ func handleCreateApproval(w http.ResponseWriter, r *http.Request, ctx context.Co
 		return
 	}
 
-	if req.EntityType == repository.ProductAmendmentKind || req.EntityType == "proposed_product" {
+	if req.EntityType == repository.BrandRequestKind || req.EntityType == repository.ProductAmendmentKind || req.EntityType == "proposed_product" {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -107,7 +107,7 @@ func handleReviewApproval(w http.ResponseWriter, r *http.Request, ctx context.Co
 		writeInternalError(w, err)
 		return
 	}
-	if entityType == repository.ProductAmendmentKind || entityType == "proposed_product" {
+	if entityType == repository.BrandRequestKind || entityType == repository.ProductAmendmentKind || entityType == "proposed_product" {
 		if !canPublishProduct(r) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return

@@ -47,7 +47,7 @@ func supplierPermissionForPath(method, path string) string {
 		return "orders.manage"
 	case "cartons", "inbounds", "discrepancies", "inventory", "returns", "warehouses", "stock-share":
 		return "inventory.manage"
-	case "addons", "catalog", "price-increases", "warranties", "exclusivity-challenges":
+	case "addons", "brands", "catalog", "price-increases", "warranties", "exclusivity-challenges":
 		return "products.manage"
 	case "profile":
 		if method == http.MethodGet && sub == "" {

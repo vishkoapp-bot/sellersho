@@ -267,6 +267,7 @@ export interface SupplierWarehouseOption {
 }
 
 export interface SupplierProfileFull {
+  ownerContact?: { fullName: string; email: string } | null;
   id: string;
   name: string;
   company_name: string;
@@ -373,6 +374,8 @@ export function isAmendment(value: unknown): value is { amendmentId: string; sta
 }
 
 export const supplierApi = {
+  brandOptions: () => apiRequest<import('./catalogApi').FacetBrand[]>('/supplier/brands', { auth: true, cache: 'no-store' }),
+  requestBrand: (body: FormData) => apiRequest<{ id: string; status: string }>('/supplier/brands', { method: 'POST', auth: true, body }),
   requestModelEdit: (product: string, model: string, fields: { name: string; active: boolean; isDefault: boolean; shippingClass: string; taxClass: string }) =>
     apiRequest(`/supplier/products/${encodeURIComponent(product)}/variants/${encodeURIComponent(model)}/model`, {
       auth: true, method: 'PUT', body: JSON.stringify(fields),
@@ -536,7 +539,7 @@ export const supplierApi = {
   getSettlementHistory: () => apiRequest<SupplierPayoutDto[]>('/supplier/settlement/history', { method: 'GET', auth: true }),
   getStorageFeeCharges: () => apiRequest<{ charges: SupplierStorageFeeCharge[] }>('/supplier/settlement/storage-fees', { method: 'GET', auth: true }),
   getSupplierProfileFull: () => apiRequest<SupplierProfileFull>('/supplier/profile', { method: 'GET', auth: true }),
-  updateSupplierProfile: (payload: { description?: string; warehouse_city?: string; logo_url?: string }) => apiRequest<SupplierProfileFull>('/supplier/profile', { method: 'PUT', auth: true, body: JSON.stringify(payload) }),
+  updateSupplierProfile: (payload: { contact_person?: string; email?: string; description?: string; warehouse_city?: string; logo_url?: string }) => apiRequest<SupplierProfileFull>('/supplier/profile', { method: 'PUT', auth: true, body: JSON.stringify(payload) }),
   uploadLogoImage: async (file: File): Promise<{ imageUrl: string }> => {
     const form = new FormData();
     form.append('image', file);

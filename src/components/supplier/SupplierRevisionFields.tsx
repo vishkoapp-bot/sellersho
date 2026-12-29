@@ -37,11 +37,11 @@ export function SupplierRevisionFields({ source, prices, uploading, upload, onCh
   const lastPage = Math.max(0, Math.ceil(visible.length / pageSize) - 1);
   const current = Math.min(page, lastPage);
   return <fieldset className="supply-form supply-rule">
-      <legend className="merchant-line">{source.target.admin ? 'قیمت و موجودی' : 'قیمت عمده و تنوع‌ها'}
-        <HelpExplainer title="قیمت و موجودی" text="اگر قیمت مدل را خالی بگذارید، قیمت عمدهٔ کالا برای آن مدل استفاده می‌شود. موجودی هر مدل را با تعداد نهایی قابل فروش وارد کنید." />
+      <legend className="merchant-line">{source.target.admin ? 'قیمت و موجودی' : 'قیمت پیشنهادی شما و تنوع‌ها'}
+        <HelpExplainer title="قیمت و موجودی" text="اگر قیمت مدل را خالی بگذارید، قیمت پیشنهادی شما برای آن مدل استفاده می‌شود. موجودی هر مدل را با تعداد نهایی قابل فروش وارد کنید." />
       </legend>
       <div className="supply-pair revision-prices">
-        <label className="supply-field">قیمت عمدهٔ کالا (تومان)
+        <label className="supply-field">قیمت پیشنهادی شما (تومان)
           <GroupedInput className="supply-input" value={faText(prices.price)} onValueChange={price => onChange({ ...prices, price })} />
         </label>
         {!sku ? <label className="supply-field">موجودی کالا

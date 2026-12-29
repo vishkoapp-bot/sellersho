@@ -92,7 +92,7 @@ function Setup({ products, proposals, compact, ...navigation }: OverviewNavigati
   if (compact) return <div className="supply-next"><strong>{next.title}</strong>{action}</div>;
   return <>
     <PanelTitle title="شروع همکاری" status={fa(steps.filter(step => step.done).length) + ' از ' + fa(steps.length) + ' انجام شد'}
-      help="برای پیشنهاد کالا، عکس، مشخصات، قیمت عمده و ابعاد را آماده کن. درخواست‌های باز در بخش «در انتظار بررسی» و نتیجهٔ تأیید در «کالاهای من» نمایش داده می‌شود. برای ثبت موجودی اولیه به انبار مبدأ فعال نیاز داری. با توجه به روش ارسال، انبار مبدأ را مشخص کن یا محموله را به انبار مرکزی بفرست." />
+      help="برای پیشنهاد کالا، عکس، مشخصات، قیمت پیشنهادی شما و ابعاد را آماده کن. درخواست‌های باز در بخش «در انتظار بررسی» و نتیجهٔ تأیید در «کالاهای من» نمایش داده می‌شود. برای ثبت موجودی اولیه به انبار مبدأ فعال نیاز داری. با توجه به روش ارسال، انبار مبدأ را مشخص کن یا محموله را به انبار مرکزی بفرست." />
     <ol className="supply-steps">
       {steps.map((step, index) => <li key={step.title} aria-current={step === next ? 'step' : undefined}>
         <span aria-hidden>{step.done ? <Check size={16} /> : fa(index + 1)}</span>

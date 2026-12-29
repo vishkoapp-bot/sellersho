@@ -96,7 +96,7 @@ func TestUnapprovedPartnerContractsCannotCreateOrRenewAccounts(t *testing.T) {
 	}
 	supplier := NewSupplierHandlers(repository.NewSupplierRepository(db), nil, false)
 	registration := func(version string, phone string) *httptest.ResponseRecorder {
-		body := fmt.Sprintf(`{"company_name":"Contract fixture","phone":%q%s}`, phone, version)
+		body := fmt.Sprintf(`{"contact_person":"مالک نمونه","email":"owner@example.test","warehouse_city":"قم","company_name":"Contract fixture","phone":%q%s}`, phone, version)
 		rec := httptest.NewRecorder()
 		supplier.HandleRegister(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/supplier/register", strings.NewReader(body)))
 		return rec

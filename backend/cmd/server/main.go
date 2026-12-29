@@ -547,7 +547,7 @@ func run(signalCtx context.Context) (result error) {
 		ctx := r.Context()
 		categorySlug := r.URL.Query().Get("category")
 
-		cacheKey := fmt.Sprintf("catalog:niches:v2:%s", categorySlug)
+		cacheKey := fmt.Sprintf("catalog:niches:v3:%s", categorySlug)
 		var cached []domain.Niche
 		if redisClient != nil {
 			if found, _ := redisClient.GetJSON(ctx, cacheKey, &cached); found {
@@ -1289,6 +1289,12 @@ func run(signalCtx context.Context) (result error) {
 	mux.HandleFunc("/api/v1/admin/approvals/", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		subPath := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/approvals/")
 		id, action, ok := strings.Cut(subPath, "/")
+		if ok && id != "" && action == "brand-document" {
+			if t01MethodOnly(w, r, http.MethodGet) {
+				serveBrandDocument(w, r, adminRepo, id)
+			}
+			return
+		}
 		if !ok || id == "" || action != "review" {
 			http.NotFound(w, r)
 			return
@@ -1621,6 +1627,7 @@ func run(signalCtx context.Context) (result error) {
 		handleWebhookTrackingUpdate(w, r, r.Context(), shipmentRepo, orderRepo, cfg.TrackingWebhookSecret)
 	})
 
+	mux.HandleFunc("/api/v1/supplier/brands", RequireSupplierAccess(jwtService, supplierRepo)(supplierHandlers.handleBrands))
 	mux.HandleFunc("/api/v1/supplier/products/propose", RequireSupplierAccess(jwtService, supplierRepo)(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeMethodNotAllowed(w)

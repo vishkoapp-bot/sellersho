@@ -36,7 +36,7 @@ type FormFields = Parameters<typeof parseVariantEdit>[0];
 const buttonClass = 'min-h-11 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 const supplierActionClass = buttonClass;
 const controlClass = 'min-h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 focus:border-brand-border focus-visible:outline-2 focus-visible:outline-brand';
-const labels: Record<VariantField, string> = { stock: 'موجودی', cost: 'قیمت عمده', visible: 'نمایش', margin: 'درصد سود', weight: 'وزن', dimensions: 'ابعاد' };
+const labels: Record<VariantField, string> = { stock: 'موجودی', cost: 'قیمت پیشنهادی شما', visible: 'نمایش', margin: 'درصد سود', weight: 'وزن', dimensions: 'ابعاد' };
 const outcomeTone = { saved: 'text-emerald-700', pending: 'text-amber-800', error: 'text-rose-700', conflict: 'text-rose-700' };
 
 const money = (value: number | null | undefined) => value == null || value <= 0 ? '—' : formatPrice(value) + ' تومان';
@@ -373,7 +373,7 @@ export function VariantWorkspace({
                     <input className={controlClass + ' mt-1'} maxLength={500} value={form.reason ?? ''} onChange={event => { setForm({ ...form, reason: event.target.value }); setPreview([]); }} />
                   </label>
                 </>}
-                {canCost && <label className="text-xs font-bold text-slate-800">قیمت عمده (تومان)
+                {canCost && <label className="text-xs font-bold text-slate-800">قیمت پیشنهادی شما (تومان)
                   <input className={controlClass + ' mt-1'} placeholder="مبلغ یا inherit" value={form.base_cost ?? ''} onChange={event => { setForm({ ...form, base_cost: inputDecimal(event.target.value) }); setPreview([]); }} />
                 </label>}
                 {canCost && <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-3 sm:col-span-2">
@@ -454,7 +454,7 @@ export function VariantWorkspace({
                     {role === 'supplier' ? <>
                       <Metric label="قابل فروش" value={count(row.stock)} />
                       <Metric label="رزروشده" value={count(row.reserved)} />
-                      <Metric label="قیمت عمده" value={money(row.cost ?? row.productCost)} />
+                      <Metric label="قیمت پیشنهادی شما" value={money(row.cost ?? row.productCost)} />
                     </> : <>
                       <Metric label="نمایش" value={row.summary ? '—' : row.visible ? 'روشن' : 'پنهان'} />
                       <Metric label="سود مؤثر" value={percent(row.effectiveMargin)} />

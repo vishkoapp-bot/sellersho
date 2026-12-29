@@ -1821,6 +1821,10 @@ func (h *SupplierHandlers) HandleResubmitCatalogReview(w http.ResponseWriter, r 
 		return
 	}
 	if err := h.supplierRepo.ResubmitCatalogReview(r.Context(), supplierID, proposalID, body.Data); err != nil {
+		if errors.Is(err, repository.ErrOutstandingCorrections) || errors.Is(err, repository.ErrTopicMismatch) || errors.Is(err, repository.ErrBrandDenied) {
+			t01WriteJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
 		if err == sql.ErrNoRows {
 			http.Error(w, `{"error":"proposal not found"}`, http.StatusNotFound)
 			return

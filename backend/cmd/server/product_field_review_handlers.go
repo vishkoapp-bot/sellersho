@@ -27,12 +27,17 @@ func handleProductFieldReview(w http.ResponseWriter, r *http.Request, repo *repo
 	if r.Method == http.MethodPut {
 		var body struct {
 			Fields []repository.FieldDecision `json:"fields"`
+			Edits  map[string]any             `json:"edits"`
 		}
 		if e := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&body); e != nil {
 			fail(e)
 			return
 		}
-		if e := repo.SaveFieldReview(r.Context(), id, callerUserID(r), body.Fields); e != nil {
+		if !validProposalMedia(body.Edits) {
+			fail(errors.New("تصویر معتبر نیست."))
+			return
+		}
+		if e := repo.SaveFieldReview(r.Context(), id, callerUserID(r), body.Fields, body.Edits); e != nil {
 			fail(e)
 			return
 		}

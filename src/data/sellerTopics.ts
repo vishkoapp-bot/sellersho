@@ -73,6 +73,7 @@ export function buildSellerTopics(niches: Niche[], categories: TopicCategory[]) 
   }
   const parents = new Map(categories.map(c => [c.id, c]));
   const bySlug = new Map<string, string[]>();
+  const mappedNiches = new Set(niches.filter(n => n.topicRootCategoryIds?.length).map(n => n.id));
   const roots = new Map<string, string[]>();
   for (const niche of niches) {
     for (const id of niche.topicRootCategoryIds ?? []) {
@@ -120,7 +121,8 @@ export function buildSellerTopics(niches: Niche[], categories: TopicCategory[]) 
       // Only presentation uses category ancestry. Never write these IDs
       // back to product_niches or use them as price / discount targets.
       const explicit = getProductNicheIds(product).map(id => aliases.get(id) ?? id);
-      return [...new Set(explicit.concat(bySlug.get(product.category) ?? []))];
+      const branch = bySlug.get(product.category);
+      return [...new Set(branch ? explicit.filter(id => !mappedNiches.has(id)).concat(branch) : explicit)];
     },
   };
 }

@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
+	"github.com/drup/platform/internal/accesspolicy"
 	"github.com/drup/platform/internal/testdb"
 
 	"github.com/google/uuid"
@@ -34,10 +36,18 @@ func productModelV2Fixture(t *testing.T) *sql.DB {
 	t.Cleanup(func() { db.Exec(`DROP SCHEMA ` + schema + ` CASCADE`); db.Close() })
 	tx := skuTestTx(t, db, schema)
 	defer tx.Rollback()
-	for _, table := range []string{"products", "product_variants", "categories", "suppliers", "niches", "product_niches", "product_images", "pending_approvals", "proposal_field_reviews", "proposal_review_history", "product_draft_sku_reservations", "inventory_balances", "inventory_movements", "inventory_reservations", "dk_attributes", "dk_attribute_values", "dk_category_attributes", "dk_category_attribute_values", "dk_category_colors", "dk_category_brands", "product_attribute_values", "local_product_attributes", "local_product_attribute_values", "category_local_product_attributes", "category_local_product_attribute_values", "product_attribute_option_extensions", "category_product_attribute_option_extensions", "product_canonical_attribute_values", "platform_settings", "supplier_return_requests", "supplier_return_events", "supplier_return_parcels", "warehouse_storage_positions", "warehouse_storage_receipt_lots"} {
+	for _, table := range []string{"products", "product_variants", "categories", "suppliers", "niches", "niche_category_roots", "product_niches", "product_images", "pending_approvals", "proposal_field_reviews", "proposal_review_history", "product_draft_sku_reservations", "inventory_balances", "inventory_movements", "inventory_reservations", "dk_attributes", "dk_attribute_values", "dk_category_attributes", "dk_category_attribute_values", "dk_category_colors", "dk_category_brands", "product_attribute_values", "local_product_attributes", "local_product_attribute_values", "category_local_product_attributes", "category_local_product_attribute_values", "product_attribute_option_extensions", "category_product_attribute_option_extensions", "product_canonical_attribute_values", "platform_settings", "supplier_return_requests", "supplier_return_events", "supplier_return_parcels", "warehouse_storage_positions", "warehouse_storage_receipt_lots"} {
 		if _, err = tx.Exec(fmt.Sprintf(`CREATE TABLE %s (LIKE public.%s INCLUDING ALL)`, table, table)); err != nil {
 			t.Fatalf("clone %s: %v", table, err)
 		}
+	}
+	// Bind the migrated view to the fixture's isolated tables.
+	var definition string
+	if err := tx.QueryRow("SELECT pg_get_viewdef('public.catalog_topic_matches'::regclass)").Scan(&definition); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec("CREATE VIEW catalog_topic_matches AS " + strings.ReplaceAll(definition, "public.", "")); err != nil {
+		t.Fatal(err)
 	}
 	// Publication now creates serialized units. Install the real unit schema in
 	// this isolated fixture so its constraints are exercised with the SKU writes.
@@ -343,9 +353,14 @@ func TestProductModelV2IsolatedRequestedAxisAndDraftOwnership(t *testing.T) {
 
 func TestProductModelV2IsolatedStablePriceCorrectionKeepsOtherApprovals(t *testing.T) {
 	db := productModelV2Fixture(t)
+	if _, err := db.Exec(`WITH owner AS (
+  INSERT INTO users(mobile,full_name,role,is_active) VALUES('09000000002','Supplier owner','customer',true) RETURNING id)
+  UPDATE suppliers SET owner_user_id=(SELECT id FROM owner) WHERE id='supplier-test'`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Exec(`WITH reviewer AS (
-		INSERT INTO users(mobile,full_name,role,is_active) VALUES('09000000001','Reviewer','customer',true) RETURNING id)
-		INSERT INTO user_capabilities(user_id,capability,source_type) SELECT id,'admin','test' FROM reviewer`); err != nil {
+		INSERT INTO users(mobile,full_name,role,is_active) VALUES($1,'Reviewer','customer',true),('09000000001','Observer','customer',true) RETURNING id,mobile)
+		INSERT INTO user_capabilities(user_id,capability,source_type) SELECT id,CASE WHEN mobile=$1 THEN 'super_admin' ELSE 'admin' END,'test' FROM reviewer`, accesspolicy.SuperAdminMobiles()[0]); err != nil {
 		t.Fatal(err)
 	}
 	repo := NewSupplierRepository(db)
@@ -415,6 +430,12 @@ func TestProductModelV2IsolatedStablePriceCorrectionKeepsOtherApprovals(t *testi
 	product, err := repo.ApproveProposal(ctx, id, "")
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, kind := range []string{NotifKindProposalRejected, NotifKindProposalApproved} {
+		var n int
+		if e := db.QueryRow(`SELECT count(*) FROM notification_outbox WHERE kind=$1 AND payload->>'proposal_id'=$2 AND recipient_user_id::text=(SELECT owner_user_id::text FROM suppliers WHERE id='supplier-test')`, kind, id).Scan(&n); e != nil || n != 1 {
+			t.Fatalf("expected one owner notice for %s, got %d: %v", kind, n, e)
+		}
 	}
 	var cost int64
 	if err = db.QueryRow(`SELECT supplier_base_cost FROM product_variants WHERE product_id=$1 AND id=$2`, product, first).Scan(&cost); err != nil {

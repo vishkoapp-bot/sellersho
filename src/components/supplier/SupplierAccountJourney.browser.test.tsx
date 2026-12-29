@@ -7,6 +7,7 @@ import type { SupplierPayoutDto, SupplierProfileFull, SupplierSettlementBalance 
 
 const profile: SupplierProfileFull = {
   id: 'supplier-1', name: 'Synthetic Supplier', company_name: 'Synthetic Supplier',
+  ownerContact: { fullName: '', email: '' },
   description: '', warehouse_city: '', warehouse_city_confirmed: false, logo_url: '',
 };
 const balance: SupplierSettlementBalance = {
@@ -107,7 +108,7 @@ after(async () => {
   if (server.listening) await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
 });
 
-test('a supplier without a warehouse or city can save the description and add the city later', { timeout: 15000 }, async () => {
+test('supplier without a warehouse must provide a city before saving the profile', { timeout: 15000 }, async () => {
   const page = await browser.newPage();
   const city = '#supplier-profile-city';
   try {
@@ -115,23 +116,29 @@ test('a supplier without a warehouse or city can save the description and add th
     await page.waitForSelector(city);
     await page.type('#supplier-profile-description', 'New description');
     await page.click('form button[type=submit]');
-    await page.waitForFunction(() =>
-      document.querySelector('[data-toast-stack]')?.textContent?.includes('پروفایل ذخیره شد.') ||
-      document.querySelector('form [role=alert]'), { timeout: 5000 });
-    assert.deepEqual(profileWrites, [{ description: 'New description' }]);
-    assert.equal(await page.$eval(city, input => (input as HTMLInputElement).value), '');
+    assert.equal(await page.$eval(city, input => (input as HTMLInputElement).validity.valueMissing), true);
+    assert.deepEqual(profileWrites, []);
 
     await page.type(city, 'تهران');
+    const name = 'form input[autocomplete="name"]';
+    const email = 'form input[type="email"]';
+    assert.equal(await page.$eval(name, el => (el as HTMLInputElement).validity.valueMissing), true);
+    await page.type(name, 'مالک نمونه');
+    await page.type(email, 'owner');
+    await page.click('form button[type=submit]');
+    assert.equal(await page.$eval(email, el => (el as HTMLInputElement).validity.typeMismatch), true);
+    assert.deepEqual(profileWrites, []);
+    await page.type(email, '@example.test');
     const savedCity = page.waitForResponse(response => response.url().endsWith('/supplier/profile') && response.request().method() === 'PUT');
     await page.click('form button[type=submit]');
     assert.equal((await savedCity).status(), 200);
-    assert.deepEqual(profileWrites.at(-1), { description: 'New description', warehouse_city: 'تهران' });
+    assert.deepEqual(profileWrites.at(-1), { description: 'New description', warehouse_city: 'تهران', contact_person: 'مالک نمونه', email: 'owner@example.test' });
     await page.waitForSelector('form button[type=submit]:enabled');
     await page.$eval(city, input => (input as HTMLInputElement).select());
     await page.keyboard.press('Backspace');
     await page.click('form button[type=submit]');
-    await page.waitForSelector(`${city}[aria-invalid=true]`);
-    assert.equal(profileWrites.length, 2);
+    assert.equal(await page.$eval(city, input => (input as HTMLInputElement).validity.valueMissing), true);
+    assert.equal(profileWrites.length, 1);
   } finally {
     await page.close();
   }

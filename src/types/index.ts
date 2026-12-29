@@ -201,7 +201,8 @@ export interface StoreSlugChangeRequest {
   status: 'pending' | 'approved' | 'rejected';
 }
 
-export type ApprovalEntityType = 
+export type ApprovalEntityType =
+  | 'brand_request'
   | 'product_addon'
   | 'warranty_property'
   | 'store_name' 
@@ -550,6 +551,7 @@ export interface DisputeRecord {
 }
 
 export interface SupplierSession {
+  needsOwnerContact?: boolean;
 	permissions?: string[];
   token: string;
   supplierId: string;

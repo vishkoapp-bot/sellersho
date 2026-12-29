@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/drup/platform/internal/domain"
@@ -68,12 +69,11 @@ func (r *SupplierRepository) ApplyProductDetails(ctx context.Context, supplier, 
 			return ErrInvalidProductDetails
 		}
 	}
-	var count int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM niches WHERE id=ANY($1) AND EXISTS (SELECT 1 FROM categories WHERE slug=$2)", pq.Array(d.Niches), d.Category).Scan(&count); err != nil {
-		return err
+	if err := validateTopics(ctx, tx, d.Category, d.Niches); err != nil {
+		return errors.Join(ErrInvalidProductDetails, err)
 	}
-	if count != len(d.Niches) {
-		return ErrInvalidProductDetails
+	if err := validateBrand(ctx, tx, supplier, d.Category, d.Brand, id); err != nil {
+		return errors.Join(ErrInvalidProductDetails, err)
 	}
 	if d.Specs == nil {
 		d.Specs = map[string]string{}

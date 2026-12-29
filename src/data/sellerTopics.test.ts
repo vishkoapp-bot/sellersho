@@ -21,7 +21,7 @@ test('lookup keeps IDs stable across a category rename, resolves niche aliases a
   assert.deepEqual(topics.resolve(['category:cats', 'niche-gold', 'category:missing', 'niche-gold18']), ['category:cats', 'niche-gold18']);
   assert.deepEqual(topics.productIds({ category: 'water-bowl', nicheIds: ['audio'] }),
     ['audio', 'category:bowl', 'category:cats', 'category:pet']);
-  assert.deepEqual(topics.productIds({ category: 'gold-silver' }), ['niche-gold18']);
+  assert.deepEqual(topics.productIds({ category: 'gold-silver' }), []);
   assert.deepEqual(topics.productIds({ category: 'missing' }), []);
 });
 
@@ -48,7 +48,7 @@ test('a selected niche covers its configured branch and descendants without cons
   assert.deepEqual(tree.resolve(['category:watch', smartwatch.id, 'category:monitor']), [smartwatch.id, 'category:monitor']);
   assert.deepEqual(tree.resolve(['category:watch', 'category:wearables']), ['category:wearables']);
   assert.ok(tree.productIds({ category: 'smart-watch', nicheIds: [] }).includes(smartwatch.id));
-  assert.ok(!tree.productIds({ category: 'monitor', nicheIds: [] }).includes(smartwatch.id));
+  assert.ok(!tree.productIds({ category: 'monitor', nicheIds: [smartwatch.id] }).includes(smartwatch.id));
 });
 
 test('my-topic deals include a selected subtree without importing other stores or changing manual selections', () => {

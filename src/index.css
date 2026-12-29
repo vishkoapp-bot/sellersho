@@ -315,6 +315,29 @@ body:has([data-panel-workspace]) [data-toast-stack] {
 }
 
 
+/* Both thermal print paths share the 51 × 34 mm stock and the same quiet zones. */
+.thermal-stock {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: 12mm 9mm 5mm 4mm;
+  inline-size: 48mm;
+  margin-inline: auto;
+  color: black;
+  background: white;
+  font: 500 7pt/1.35 Vazirmatn, sans-serif;
+  text-align: start;
+  overflow: hidden;
+}
+.thermal-heading, .thermal-meta { display: flex; align-items: center; justify-content: space-between; gap: 1mm; }
+.thermal-heading > svg { inline-size: 12mm !important; block-size: 12mm !important; flex: none; }
+.thermal-heading strong { font-size: 8pt; font-weight: 700; }
+.thermal-stock :is(.spncx-barcode, .variant-label-barcode) { margin: 0; height: 9mm !important; }
+.thermal-stock :is(.spncx-barcode, .variant-label-barcode) svg { width: 100% !important; height: 9mm !important; display: block; }
+.thermal-code { text-align: center; font: bold 10pt/5mm monospace; }
+.thermal-meta { font-size: 6pt; white-space: nowrap; border-block-start: thin solid; }
+.thermal-meta img { max-inline-size: 4mm; max-block-size: 3mm; }
+.thermal-meta bdi { font-family: monospace; font-weight: bold; }
+
 /* FIX 16: .page-gutter utility, live values (14 base, 16 @640, 32 @1024,
    40 @1280, 48 @1536). Used by the deals band inner row; the live
    patch overrides it to 20px inside #Campaign_Home at >=1280px. */

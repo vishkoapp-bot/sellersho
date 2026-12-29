@@ -293,6 +293,9 @@ for (const state of ['empty', 'published']) {
 test('mobile supplier verifies the signup SMS directly, sees the next step and starts a proposal', () =>
   visit('/become-supplier?' + supplier + '&supplier-signup=success&access-fixture-otp&fixture-otp-wire#supplier-form', 390, async page => {
     await fillInput(page, 'input[name="companyName"]', 'برند فروشگاه');
+    await fillInput(page, 'input[name="managerName"]', 'مالک نمونه');
+    await fillInput(page, 'input[name="email"]', 'owner@example.test');
+    await fillInput(page, 'input[name="warehouseCity"]', 'تهران');
     await fillInput(page, 'input[name="phone"]', '۰۹۱۲۳۴۵۶۷۸۹');
     const agreement = '#supplier-form input[type="checkbox"]:enabled';
     await page.waitForSelector(agreement);
@@ -321,6 +324,9 @@ test('mobile supplier verifies the signup SMS directly, sees the next step and s
 test('a failed supplier SMS can be retried without registering twice', () =>
   visit('/become-supplier?' + supplier + '&supplier-signup=sms-retry&access-fixture-otp&fixture-otp-wire#supplier-form', 360, async page => {
     await fillInput(page, 'input[name="companyName"]', 'برند فروشگاه');
+    await fillInput(page, 'input[name="managerName"]', 'مالک نمونه');
+    await fillInput(page, 'input[name="email"]', 'owner@example.test');
+    await fillInput(page, 'input[name="warehouseCity"]', 'تهران');
     await fillInput(page, 'input[name="phone"]', '۰۹۱۲۳۴۵۶۷۸۹');
     await page.waitForSelector('#supplier-form input[type="checkbox"]:enabled');
     await page.click('#supplier-form input[type="checkbox"]');
@@ -454,6 +460,9 @@ test('the selected public product and sample percentage carry into the seller OT
 test('a supplier can read the agreement at mobile width and return without changing their draft or consent', () =>
   visit('/become-supplier?' + supplier + '&access-fixture-otp#supplier-form', 320, async page => {
     await fillInput(page, '#supplier-form input[name="companyName"]', 'فروشگاه نمونه');
+    await fillInput(page, 'input[name="managerName"]', 'مالک نمونه');
+    await fillInput(page, 'input[name="email"]', 'owner@example.test');
+    await fillInput(page, 'input[name="warehouseCity"]', 'تهران');
     const reader = '#supplier-form button[aria-haspopup="dialog"]';
     await page.click('#supplier-form details:has(button[aria-haspopup="dialog"]) > summary');
     await page.click(reader);

@@ -52,6 +52,20 @@ test('error toast paints above the auth modal at 390px', async () => {
       };
     });
     assert.equal(visible.dismissReachable, true, 'the modal overlay must not cover the toast dismiss button');
+    for (const open of [true, true, false, false]) {
+      await page.evaluate(show => {
+        if (show) document.body.appendChild(document.createElement('dialog')).showModal();
+        else document.querySelectorAll<HTMLDialogElement>('dialog[open]').item(document.querySelectorAll('dialog[open]').length - 1).remove();
+        (window as any).batch8Fixture.toast('پیام روی پنجره', 'success');
+      }, open);
+      await page.waitForFunction(selector => {
+        const container = document.querySelector(selector);
+        const button = container?.querySelector('button');
+        if (!button || container?.closest('dialog') !== (Array.from(document.querySelectorAll('dialog[open]')).at(-1) ?? null)) return false;
+        const box = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      }, {}, containerSelector);
+    }
     assert.equal(visible.withinViewport, true, 'the toast must stay inside the viewport');
   });
 });

@@ -36,7 +36,7 @@ func notifyApprovalReviewersTx(ctx context.Context, tx *sql.Tx, id string) error
 		if err := rows.Scan(&user, &mobile, &capability); err != nil {
 			return err
 		}
-		if (entity == ProductAmendmentKind || entity == "proposed_product") && capability != "super_admin" {
+		if (entity == BrandRequestKind || entity == ProductAmendmentKind || entity == "proposed_product") && capability != "super_admin" {
 			continue
 		}
 		if capability == "admin" || accesspolicy.IsSuperAdminMobile(mobile) {

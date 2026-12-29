@@ -386,15 +386,12 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     assert.ok(inMobileViewport(await page.$eval('dialog [aria-label="تأیید نام کالا"]', button => button.getBoundingClientRect().toJSON())), 'the first decision is visible without scrolling past product metadata');
     const firstField = 'dialog [data-field-key="/title"]';
     const jump = 'dialog select[aria-label="رفتن به فیلد"]';
-    assert.equal(await page.$$eval('dialog [data-field-key]', fields => fields.length), 1, 'only one decision is shown at a time');
+    assert.equal(await page.$$eval('dialog [data-field-key]', fields => fields.length), 2, 'identity fields are editable together');
     assert.equal(await page.$$eval(firstField + ' button', buttons => buttons.length), 2, 'pending fields only show the two decisions');
     await page.tap('dialog [aria-label="مورد بعدی"]');
     const description = 'dialog [data-field-key="/description"]';
-    const expandDescription = description + ' button::-p-text(نمایش کامل متن)';
-    const descriptionHeight = await page.$eval(description, row => row.getBoundingClientRect().height);
-    await page.tap(expandDescription);
-    assert.ok(await page.$eval(description, row => row.getBoundingClientRect().height) > descriptionHeight, 'long descriptions can be expanded');
-    await page.tap(description + ' button::-p-text(نمایش کمتر)');
+    await page.waitForSelector(description + ' textarea');
+    assert.equal(await page.$eval(description + ' textarea', field => (field as HTMLTextAreaElement).value), initialFields[1].value);
     await page.tap('dialog [aria-label="مورد قبلی"]');
     await page.tap('dialog [aria-label="تأیید نام کالا"]');
     await page.waitForSelector(description);
@@ -403,7 +400,7 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     assert.equal(await page.$eval('dialog [aria-label="تأیید نام کالا"]', button => button.getAttribute('aria-pressed')), 'false');
     assert.equal(await page.$$eval(firstField + ' button', buttons => buttons.length), 2);
     await page.setViewport({ width: 1018, height: 678, isMobile: true, hasTouch: true });
-    assert.equal(await page.$$eval('dialog [data-field-key]', fields => fields.length), 1, 'desktop review keeps the same single-field workflow');
+    assert.equal(await page.$$eval('dialog [data-field-key]', fields => fields.length), 2, 'desktop review shows decisions beside each field');
     assert.equal(await page.$eval('dialog[open]', dialog => dialog.scrollWidth), await page.$eval('dialog[open]', dialog => dialog.clientWidth));
     await page.setViewport({ width: 320, height: 568, isMobile: true, hasTouch: true });
     await page.tap('dialog [aria-label="رد و درخواست اصلاح نام کالا"]');
@@ -411,7 +408,7 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     assert.equal(await page.$eval('dialog button::-p-text(ارسال برای اصلاح)', button => (button as HTMLButtonElement).disabled), true);
     await page.type('dialog textarea[aria-label="دلیل رد نام کالا"]', 'نام دقیق کالا را بنویسید');
     await page.select(jump, '/imageUrl');
-    await page.waitForSelector('dialog [aria-label="تصاویر کالا"]', { visible: true });
+    await page.waitForSelector('dialog [data-field-key="/imageUrl"]', { visible: true });
     assert.equal(await page.$(firstField), null);
     await page.select(jump, '/title');
     assert.equal(await page.$eval('dialog textarea[aria-label="دلیل رد نام کالا"]', el => (el as HTMLTextAreaElement).value), 'نام دقیق کالا را بنویسید');

@@ -20,10 +20,18 @@ type SellerProductCandidate struct {
 	Pricing  *SellerCandidatePricing `json:"pricing,omitempty"`
 }
 
+// SellerCandidateVariantPrice contains only the store's resolved display prices.
+type SellerCandidateVariantPrice struct {
+	VariantID     string `json:"variantId"`
+	ReferenceCost int64  `json:"referenceCost"`
+	FinalPrice    int64  `json:"finalPrice"`
+}
+
 type SellerCandidatePricing struct {
-	ReferenceCost   int64 `json:"referenceCost"`
-	SuggestedPrice  int64 `json:"suggestedPrice"`
-	EstimatedMargin int64 `json:"estimatedMargin"`
+	VariantPrices   []SellerCandidateVariantPrice `json:"variantPrices,omitempty"`
+	ReferenceCost   int64                         `json:"referenceCost"`
+	SuggestedPrice  int64                         `json:"suggestedPrice"`
+	EstimatedMargin int64                         `json:"estimatedMargin"`
 	// Authoritative variable detection + the real effective margin range
 	// across buyable variants, so a newcomer sees their profit on the
 	// card before the product ever enters the showcase (DRP-33: a
@@ -168,12 +176,9 @@ func (r *StoreRepository) PriceSellerProductCandidates(ctx context.Context, stor
 	}
 	values := make(map[string]*SellerCandidatePricing, len(products))
 	for _, p := range products {
-		remember := func(result pricing.ReferenceResolution, variable bool) {
-			values[p.ID] = aggregateCandidatePricing(values[p.ID], result, variable)
-		}
 		models := variants[p.ID]
 		if len(models) == 0 && p.IsActive && p.Stock > 0 && p.SchemaVersion < 2 && p.ProductType != "variable" {
-			remember(pricing.ResolveReferencePricing(p, inputs.Store, inputs.Settings, inputs.Locks), false)
+			values[p.ID] = aggregateCandidatePricing(nil, pricing.ResolveReferencePricing(p, inputs.Store, inputs.Settings, inputs.Locks), false)
 		}
 		buyable := 0
 		for _, v := range models {
@@ -189,7 +194,8 @@ func (r *StoreRepository) PriceSellerProductCandidates(ctx context.Context, stor
 			if saved, ok := inputs.Overrides[p.ID+"/"+v.ID]; ok {
 				override = &saved
 			}
-			remember(pricing.ResolveReferencePricingForStoreProductVariantWithCost(p, cost, v.ID, inputs.Store, inputs.Settings, inputs.Locks, override), true)
+			result := pricing.ResolveReferencePricingForStoreProductVariantWithCost(p, cost, v.ID, inputs.Store, inputs.Settings, inputs.Locks, override)
+			values[p.ID] = addCandidateVariant(values[p.ID], v.ID, result)
 		}
 		if priced := values[p.ID]; priced != nil && priced.IsVariable {
 			priced.VariantCount = buyable
@@ -199,6 +205,17 @@ func (r *StoreRepository) PriceSellerProductCandidates(ctx context.Context, stor
 		candidates[i].Pricing = values[candidates[i].ID]
 	}
 	return tx.Commit()
+}
+
+func addCandidateVariant(current *SellerCandidatePricing, id string, result pricing.ReferenceResolution) *SellerCandidatePricing {
+	if result.PricingError != "" || result.FinalPrice <= 0 {
+		return current
+	}
+	priced := aggregateCandidatePricing(current, result, true)
+	priced.VariantPrices = append(priced.VariantPrices, SellerCandidateVariantPrice{
+		VariantID: id, ReferenceCost: result.ReferenceCost, FinalPrice: result.FinalPrice,
+	})
+	return priced
 }
 
 // aggregateCandidatePricing folds one priced variant (or the simple

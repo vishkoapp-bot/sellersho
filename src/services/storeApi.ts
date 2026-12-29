@@ -234,6 +234,7 @@ export interface SellerProductCandidate {
   inStock?: boolean;
   pricing?: {
     referenceCost: number; suggestedPrice: number; estimatedMargin: number;
+    variantPrices?: { variantId: string; referenceCost: number; finalPrice: number }[];
     isVariable?: boolean; variantCount?: number;
     marginPercentMin?: number; marginPercentMax?: number;
     profitMin?: number; profitMax?: number; marginIsAutomatic?: boolean;

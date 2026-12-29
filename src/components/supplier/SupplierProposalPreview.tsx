@@ -45,7 +45,7 @@ export function SupplierProposalPreview({ title, category, price, images, upload
             <h4>پیش‌نمایش کالا</h4>
             <HelpExplainer title="تصاویر محصول" text="تا ۸ تصویر JPG، PNG یا WEBP با حجم هرکدام حداکثر ۲ مگابایت انتخاب کنید. اولین عکس، تصویر شاخص است. برای تغییر آن ستارهٔ زیر عکس دلخواه را بزنید." />
           </div>
-          <span className="merchant-meta">{fa(images.length)} از {fa(8)}</span>
+          {!previewOnly && <span className="merchant-meta">{fa(images.length)} از {fa(8)}</span>}
         </div>
         {current ? <MerchantImage className="proposal-cover" src={current} alt={current === images[0] ? 'تصویر شاخص' : 'پیش‌نمایش تصویر انتخابی'} /> :
           <button type="button" className="proposal-upload" onClick={onUpload} disabled={uploading} aria-busy={uploading}

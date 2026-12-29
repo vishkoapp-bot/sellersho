@@ -80,7 +80,19 @@ function ProductFacts({ product: p, item }: { product: Detail; item: Selection }
   const stock = selected ? selected.stock : p.stock;
   const weight = selected?.weightGrams ?? p.weightGrams;
   const dims = [selected?.lengthMm ?? p.lengthMm, selected?.widthMm ?? p.widthMm, selected?.heightMm ?? p.heightMm];
-  const category = categories?.find(c => c.id === p.category || c.slug === p.category)?.title ?? p.category;
+  const rootTitle = categories?.find(c => c.id === p.category || c.slug === p.category)?.title;
+  const [branch, setBranch] = useState<{ slug: string; title: string }>();
+  useEffect(() => {
+    const slug = p.category;
+    if (!slug || rootTitle || isMockMode()) return;
+    let active = true;
+    void catalogApi.getCategories().then(rows => {
+      const match = rows.find(row => row.slug === slug || row.id === slug);
+      if (active && match) setBranch({ slug, title: match.title });
+    }).catch(() => { /* Keep the rest of the product available. */ });
+    return () => { active = false; };
+  }, [p.category, rootTitle]);
+  const category = rootTitle ?? (branch && branch.slug === p.category ? branch.title : undefined);
   const facts = new Map<string,string>();
   function add(label: string, value: unknown) {
     if (typeof value === 'string' && value.trim()) facts.set(label, faText(value.trim()));

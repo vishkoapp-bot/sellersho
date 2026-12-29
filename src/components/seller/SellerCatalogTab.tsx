@@ -1008,6 +1008,11 @@ export const SellerCatalogTab: React.FC<{
           : storefrontHref && <a className={secondaryAction} href={storefrontHref} target="_blank" rel="noopener noreferrer"
             aria-label="دیدن ویترین در زبانهٔ جدید">دیدن ویترین</a>}
       </div>}
+      <div ref={topicSettings} tabIndex={-1} className="scroll-mt-20">
+        <SellerTopicPicker topics={topics} selected={pendingNicheIds} limit={profile?.nicheLimit}
+          disabled={nicheSaving || productsBusy} saving={nicheSaving}
+          loading={topicLoading} failed={topicError} retry={retryTopics} onToggle={toggleNiche} onBrowseCovered={browseCoveredTopic} />
+      </div>
       {storeSlug && (
         <div ref={catalogNav} role="group" aria-label="فهرست کالاها" tabIndex={-1}
           className="merchant-tabs">
@@ -1090,7 +1095,7 @@ export const SellerCatalogTab: React.FC<{
                         className="product-media-surface absolute inset-0 size-full object-contain"/>}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="break-words font-bold text-slate-800">{preview.link({ id: product.id, title: product.title, unavailable: unavailable(product), base: product.pricing?.referenceCost, sale: product.pricing?.suggestedPrice })}</p>
+                      <p className="break-words font-bold text-slate-800">{preview.link({ id: product.id, title: product.title, unavailable: unavailable(product), models: product.pricing?.variantPrices, base: product.pricing?.referenceCost, sale: product.pricing?.suggestedPrice })}</p>
                       {highlighted?.id === product.id && <div className="mt-1 text-xs leading-5 text-brand-deep">
                         <p>انتخابت در صفحهٔ همکاری</p>
                         {campaignHint?.samplePercent !== undefined && (
@@ -1244,11 +1249,6 @@ export const SellerCatalogTab: React.FC<{
       )}
 
       {!pricingOnly && <>
-      <div ref={topicSettings} tabIndex={-1} className="scroll-mt-20">
-        <SellerTopicPicker topics={topics} selected={pendingNicheIds} limit={profile?.nicheLimit}
-          disabled={nicheSaving || productsBusy} saving={nicheSaving}
-          loading={topicLoading} failed={topicError} retry={retryTopics} onToggle={toggleNiche} onBrowseCovered={browseCoveredTopic} />
-      </div>
       {storeForWork && <SellerVariantWorkspace key={storeId} store={storeForWork} onChanged={refreshVariantRows} />}
 
       {hasChanges && (

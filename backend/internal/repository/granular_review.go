@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-var reviewKeys = strings.Fields("title brand noBrand description specs categorySlug categoryAttributes nicheIds barcode warranty imageUrl imageUrls stock supplierBaseCost variants productType fulfillmentMethod supplierWarehouseId weightGrams lengthMm widthMm heightMm packagingLengthMm packagingWidthMm packagingHeightMm preparationDays isOriginal requestedAttributes category supplier_base_cost supplier_warranty preparation_days images image image_url is_original niche_ids length_mm width_mm height_mm weight_grams warehouse suggested_platform_margin")
+var reviewKeys = strings.Fields("title brand noBrand description specs categorySlug categoryAttributes nicheIds warranty imageUrl imageUrls stock supplierBaseCost variants productType fulfillmentMethod supplierWarehouseId weightGrams lengthMm widthMm heightMm packagingLengthMm packagingWidthMm packagingHeightMm preparationDays isOriginal requestedAttributes category supplier_base_cost supplier_warranty preparation_days images image image_url is_original niche_ids length_mm width_mm height_mm weight_grams warehouse suggested_platform_margin")
 
 func pointerEscape(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "~", "~0"), "/", "~1")
@@ -74,6 +74,9 @@ func ReviewLeaves(data map[string]interface{}) map[string]interface{} {
 		case map[string]interface{}:
 			if len(x) > 0 {
 				for k, c := range x {
+					if k == "barcode" && strings.HasPrefix(path, "/variants/") && len(strings.Split(path, "/")) == 3 {
+						continue
+					}
 					if data["productType"] == "variable" && strings.HasPrefix(path, "/variants/") && len(strings.Split(path, "/")) == 3 && k == "variant_name" {
 						continue
 					}

@@ -322,7 +322,6 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   const compactEdit = !!published && !admin;
   const activeChanged = !!published && !central && active !== (published?.target.product.isActive !== false);
   const [prices, setPrices] = useState(() => published && priceStockDraft(published));
-  const [barcode, setBarcode] = useState(published?.details.barcode ?? '');
   const [specs, setSpecs] = useState<string[][]>(() => Object.entries(published?.details.specs ?? {}));
   const [supplyOption, setSupplyOption] = useState<string>(published?.proposed.supplyOption ?? '');
   const dimensionValue = (raw: string) => published && /[.٫]/.test(raw)
@@ -449,18 +448,33 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   const [brandsLoading, setBrandsLoading] = useState(false);
   const [brandsError, setBrandsError] = useState(false);
   const [brandRetry, setBrandRetry] = useState(0);
+  const [optionsRevision, refreshOptions] = useState(0);
+  const [approvedBrands, setApprovedBrands] = useState<typeof step1Brands>([]);
+  const [optionsError, setOptionsError] = useState(false);
+
+  // The request may be approved while the supplier is still editing this draft.
+  // Refresh only supplier options, leaving the open picker and its search intact.
+  useEffect(() => {
+    if (admin || !category?.isLeaf || !category.slug) return;
+    let active = true;
+    supplierApi.brandOptions().then(rows => {
+      if (!active) return;
+      if (!Array.isArray(rows)) throw new Error('فهرست برندها دریافت نشد.');
+      setApprovedBrands(rows);
+      setOptionsError(false);
+    }).catch(() => { if (active) setOptionsError(true); });
+    return () => { active = false; };
+  }, [admin, category?.slug, category?.isLeaf, brandRetry, optionsRevision]);
+  const brands = [...step1Brands, ...approvedBrands];
 
   useEffect(() => {
     setBrandsError(false);
     if (!category?.isLeaf || !category.slug) { setStep1Brands([]); setBrandsLoading(false); return; }
     let active = true;
     setBrandsLoading(true);
-    Promise.all([catalogApi.getProductAttributes(category.slug), admin ? [] : supplierApi.brandOptions().catch(() => {
-      if (active) setBrandsError(true);
-      return [];
-    })]).then(([data, custom]) => {
+    catalogApi.getProductAttributes(category.slug).then(data => {
       if (!Array.isArray(data.brands)) throw new Error('فهرست برندها دریافت نشد.');
-      if (active) setStep1Brands([...data.brands, ...(Array.isArray(custom) ? custom : [])]);
+      if (active) setStep1Brands(data.brands);
     }).catch(() => {
       if (active) { setBrandsError(true); setStep1Brands([]); }
     }).finally(() => { if (active) setBrandsLoading(false); });
@@ -654,7 +668,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     return false;
   };
   const revised: SupplierDetails | undefined = published && {
-    ...published.current, title, ...(admin ? { barcode } : {}), description, brand: noBrand ? '' : brand, warranty, isOriginal,
+    ...published.current, title, description, brand: noBrand ? '' : brand, warranty, isOriginal,
     categorySlug: category?.slug ?? published.current.categorySlug, nicheIds: selectedNicheIds,
     fulfillmentMethod: fulfillment, preparationDays: Number(prepDays),
     specs: Object.fromEntries(specs.map(([k, v]) => [k.trim(), v])),
@@ -1250,15 +1264,15 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
                 <label htmlFor={fieldId('brand')} className={labelClass}>برند محصول</label>
                 <label className="merchant-line"><input type="checkbox" checked={noBrand} onChange={(e) => { setNoBrand(e.target.checked); clearFieldError('brand'); }} />بدون برند</label>
               </div>
-              {brandsError && <PanelIssue retry={() => setBrandRetry(n => n + 1)}>فهرست برندها دریافت نشد.</PanelIssue>}
+              {(brandsError || optionsError) && <PanelIssue retry={() => setBrandRetry(n => n + 1)}>فهرست برندها دریافت نشد.</PanelIssue>}
               {brandsLoading ? <PanelLoading rows={1} label="دریافت برندها…" /> : <ProposalSelect id={fieldId('brand')} ref={refFor('brand')}
-                aria-label="برند محصول" disabled={!!brandReason} title={brandReason} value={brand}
+                aria-label="برند محصول" onOpen={admin ? undefined : () => refreshOptions(n => n + 1)} disabled={!!brandReason} title={brandReason} value={brand}
                 onPick={next => { setBrand(next); setNoBrand(false); clearFieldError('brand'); }} className={inputClass} {...invalidProps('brand')}>
                 <option value="">انتخاب برند همین دسته</option>
-                {published && brand && !step1Brands.some(b => b.titleFa === brand) && <option value={brand}>{brand}</option>}
-                {step1Brands.map((b) => <option key={b.id} value={b.titleFa}>{b.titleFa}{b.titleEn && b.titleEn !== b.titleFa ? ` (${b.titleEn})` : ''}</option>)}
+                {published && brand && !brands.some(b => b.titleFa === brand) && <option value={brand}>{brand}</option>}
+                {brands.map((b) => <option key={b.id} value={b.titleFa}>{b.titleFa}{b.titleEn && b.titleEn !== b.titleFa ? ` (${b.titleEn})` : ''}</option>)}
               </ProposalSelect>}
-              {!brandsLoading && !brandsError && category?.isLeaf && !step1Brands.length && !noBrand &&
+              {!brandsLoading && !brandsError && !optionsError && category?.isLeaf && !brands.length && !noBrand &&
                 <p className="merchant-meta">برندی برای این دسته ثبت نشده است.</p>}
               {fieldError('brand')}
               {!admin && <a className="merchant-line underline" href="#request-brand" onClick={() => savePendingDraft()}>درخواست برند جدید</a>}
@@ -1330,9 +1344,6 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           {published && prices ? <>
             <ProductSection compact={compactEdit} title="ویژگی‌های کالا" invalid={!!step2Error && invalidSpecs}
               summary={specs.length ? fa(specs.length) + ' ویژگی' : 'افزودن'}>
-            {admin && <label className="supply-field">بارکد
-              <input dir="ltr" className={inputClass} value={barcode} onChange={e => setBarcode(inputDigits(e.target.value))} />
-            </label>}
             <fieldset className="supply-form supply-rule">
               <legend className={compactEdit ? 'sr-only' : undefined}>ویژگی‌های کالا</legend>
               {specs.map((pair, index) => <div className="supply-between" key={index}>

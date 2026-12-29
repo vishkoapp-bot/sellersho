@@ -303,7 +303,7 @@ export const AdminCatalogTab: React.FC<{ canEdit?: boolean }> = ({ canEdit = fal
             <span>جستجو</span>
             <span className="relative block">
               <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-3.5 size-4 text-slate-500" />
-              <input type="search" aria-label="جستجوی صف بازبینی" placeholder="نام کالا، شمارهٔ درخواست، بارکد یا تأمین‌کننده" value={searchQuery}
+              <input type="search" aria-label="جستجوی صف بازبینی" placeholder="نام کالا، شمارهٔ درخواست یا تأمین‌کننده" value={searchQuery}
                 onChange={event => setSearchQuery(event.target.value)} className={filterControl + ' ps-9'} />
             </span>
           </label>
@@ -363,7 +363,6 @@ export const AdminCatalogTab: React.FC<{ canEdit?: boolean }> = ({ canEdit = fal
                     <h3 className="font-extrabold leading-6 [overflow-wrap:anywhere]">{item.title}</h3>
                     <p className="text-sm leading-6 text-slate-600 [overflow-wrap:anywhere]">{item.supplierName}{item.category && <> · {item.category}</>}</p>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-6 text-slate-600">
-                      {item.barcode && <span>بارکد <bdi className="[overflow-wrap:anywhere]" dir="ltr">{item.barcode}</bdi></span>}
                       {variants > 0 && <span>{toPersianDigits(variants)} تنوع</span>}
                       {submittedAt && <time dateTime={submittedAt}>{new Date(submittedAt).toLocaleDateString('fa-IR')}</time>}
                       <span>قیمت عمده <strong className="text-slate-800">{formatPrice(item.proposedCost)} تومان</strong></span>

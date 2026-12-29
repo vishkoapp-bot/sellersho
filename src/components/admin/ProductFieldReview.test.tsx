@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { FieldValue, SupplierGranularFeedback, fieldSection, ImageGallery, imageFieldUrl, allFieldsApproved } from './ProductFieldReview';
+import { FieldValue, SupplierGranularFeedback, FIELD_SECTION_ORDER, fieldSection, ImageGallery, imageFieldUrl, allFieldsApproved } from './ProductFieldReview';
 import { ToastProvider } from '../../context/ToastContext';
 
 const proposal = {
@@ -23,7 +23,9 @@ it('groups review fields into sections for the admin modal', () => {
   assert.equal(fieldSection('/categorySlug').id, 'identity');
   assert.equal(fieldSection('/imageUrls/0').id, 'images');
   assert.equal(fieldSection('/imageUrl').id, 'images');
-  assert.equal(fieldSection('/supplierBaseCost').id, 'pricing');
+  assert.deepEqual(FIELD_SECTION_ORDER.map(group => group.id), ['identity', 'images', 'variants', 'logistics']);
+  assert.equal(fieldSection('/supplierBaseCost').id, 'variants');
+  assert.equal(fieldSection('/supplier_base_cost').id, 'variants');
   assert.equal(fieldSection('/variants').id, 'variants');
   assert.equal(fieldSection('/variants/sku-a/stock').id, 'variants');
   assert.equal(fieldSection('/productSchema').id, 'variants');

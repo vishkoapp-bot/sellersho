@@ -388,11 +388,15 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     const jump = 'dialog select[aria-label="رفتن به فیلد"]';
     assert.equal(await page.$$eval('dialog [data-field-key]', fields => fields.length), 2, 'identity fields are editable together');
     assert.equal(await page.$$eval(firstField + ' button', buttons => buttons.length), 2, 'pending fields only show the two decisions');
-    await page.tap('dialog [aria-label="مورد بعدی"]');
+    assert.equal(await page.$$eval('dialog .supply-progress li', items => items.length), 4);
+    assert.equal(await page.$('dialog [aria-label="مورد بعدی"]'), null);
+    assert.equal(await page.$(jump + ' option[value="/barcode"]'), null);
+    assert.doesNotMatch(await page.$eval('dialog[open]', el => el.innerText), /بارکد|[۰-۹]+ از [۰-۹]+ مورد/);
+    await page.select(jump, '/description');
     const description = 'dialog [data-field-key="/description"]';
     await page.waitForSelector(description + ' textarea');
     assert.equal(await page.$eval(description + ' textarea', field => (field as HTMLTextAreaElement).value), initialFields[1].value);
-    await page.tap('dialog [aria-label="مورد قبلی"]');
+    await page.select(jump, '/title');
     await page.tap('dialog [aria-label="تأیید نام کالا"]');
     await page.waitForSelector(description);
     await page.select(jump, '/title');

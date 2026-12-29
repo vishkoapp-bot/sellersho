@@ -12,6 +12,7 @@ type Props = Pick<ComponentProps<'button'>, 'id' | 'ref' | 'disabled' | 'title' 
   children: ReactNode;
   value: string;
   onPick: (value: string) => void;
+  onOpen?: () => void;
 };
 
 function optionsOf(children: ReactNode) {
@@ -23,10 +24,10 @@ function optionsOf(children: ReactNode) {
 }
 
 // Shared SKU editors outside the proposal retain their native controls.
-export function ProposalSelect({ children, value, onPick, ref, ...props }: Props) {
+export function ProposalSelect({ children, value, onPick, onOpen, ref, ...props }: Props) {
   const searchable = useContext(ProposalSearch);
   const [open, setOpen] = useState(false);
-  if (!searchable) return <select {...props} value={value} onChange={event => onPick(event.target.value)}>{children}</select>;
+  if (!searchable) return <select {...props} onFocus={onOpen} value={value} onChange={event => onPick(event.target.value)}>{children}</select>;
   const options = optionsOf(children);
   const current = options.find(option => option.value === value) ?? options[0];
   const label = props['aria-label'];
@@ -34,7 +35,7 @@ export function ProposalSelect({ children, value, onPick, ref, ...props }: Props
   return <>
     <button {...props} ref={ref} type="button" value={value} aria-haspopup="dialog" aria-expanded={open}
       aria-label={label + '، ' + (current?.label || 'انتخاب کنید')} className="supply-input proposal-select"
-      onClick={() => setOpen(true)}>
+      onClick={() => { onOpen?.(); setOpen(true); }}>
       <Search size={16} aria-hidden /><span>{current?.label || 'انتخاب کنید'}</span><ChevronDown size={16} aria-hidden />
     </button>
     {open && !props.disabled && createPortal(

@@ -85,3 +85,19 @@ func TestGranularSimpleNameAndAliasCorrection(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReviewExcludesRetiredBarcodeWithoutChangingSource(t *testing.T) {
+	for _, version := range []float64{1, 2} {
+		sku := map[string]any{"id": "v", "barcode": "0012", "stock": float64(5)}
+		data := map[string]any{"schemaVersion": version, "title": "sample", "barcode": "0987", "variants": []any{sku}}
+		fields := ReviewLeaves(data)
+		for _, path := range []string{"/barcode", "/variants/0/barcode", "/variants/v/barcode"} {
+			if _, found := fields[path]; found {
+				t.Fatalf("unexpected barcode decision %s in version %v", path, version)
+			}
+		}
+		if fields["/title"] != "sample" || data["barcode"] != "0987" || sku["barcode"] != "0012" {
+			t.Fatal("review changed the original identifiers or lost the title")
+		}
+	}
+}

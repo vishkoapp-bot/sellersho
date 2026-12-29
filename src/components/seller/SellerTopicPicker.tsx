@@ -1,5 +1,5 @@
 import { PanelLoading } from '../common/MerchantUI';
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, CircleHelp, Search, X } from 'lucide-react';
 import { searchTopics, type SellerTopics } from '../../data/sellerTopics';
 
@@ -27,6 +27,8 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
   const [browse, setBrowse] = useState(false);
   const [parent, setParent] = useState('');
   const [shown, setShown] = useState(pageSize);
+  const [blockedTopic, setBlockedTopic] = useState('');
+  const warning = useRef<HTMLParagraphElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
   const searching = !!query.trim();
@@ -37,7 +39,22 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
   const chosen = selected.flatMap(id => topics.byId.get(id) ?? []);
   const inTree = browse || searching;
   const path = (ids: string[]) => ids.map(id => topics.byId.get(id)?.title).join(' / ');
+  const showLimit = !!blockedTopic && !!limit && selected.length >= limit && !selectedIds.has(blockedTopic);
+  useLayoutEffect(() => {
+    if (showLimit) warning.current?.scrollIntoView({ block: 'nearest' });
+  }, [blockedTopic, showLimit]);
+  const toggle = (id: string) => {
+    // A parent can replace selected children at capacity. Count the resolved selection.
+    if (limit && !selectedIds.has(id) && topics.resolve([...selected, id]).length > limit) {
+      if (blockedTopic === id) warning.current?.scrollIntoView({ block: 'nearest' });
+      setBlockedTopic(id);
+      return;
+    }
+    setBlockedTopic('');
+    onToggle(id);
+  };
   const reset = () => {
+    setBlockedTopic('');
     setShown(pageSize);
     if (results.current) results.current.scrollTop = 0;
   };
@@ -89,14 +106,14 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
       </div>
       {chosen.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2">
         <div role="group" aria-label="موضوع‌های انتخاب‌شده"
-        className="flex max-h-32 min-w-0 flex-1 basis-52 flex-wrap items-center gap-2 overflow-y-auto">
+        className="flex max-h-52 min-w-0 flex-1 basis-52 flex-wrap items-center gap-2 overflow-y-auto">
         {chosen.map(row => {
           const label = path([...row.ancestors, row.id]);
           return <span key={row.id} title={label}
             className="inline-flex min-h-10 max-w-full items-center gap-1 rounded-lg bg-brand-soft ps-3 text-sm font-bold text-brand-deep">
             <span className="truncate">{row.title}</span>
             {chosen.length > 1 ?
-              <button type="button" disabled={disabled} onClick={() => onToggle(row.id)} aria-label={'حذف موضوع ' + label}
+              <button type="button" disabled={disabled} onClick={() => toggle(row.id)} aria-label={'حذف موضوع ' + label}
                 className={'grid size-11 shrink-0 place-items-center rounded-lg hover:bg-brand-bg ' + focus}>
                 <X size={16} aria-hidden="true"/>
               </button> :
@@ -111,11 +128,15 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
         </button>
       </div>}
       <span className="sr-only" role="status">{saving ? 'در حال ذخیرهٔ موضوع‌ها' : digits.format(selected.length) + ' موضوع انتخاب شده'}</span>
+      {showLimit && <p key={blockedTopic} ref={warning} role="alert" className="merchant-meta scroll-my-24 rounded-lg bg-brand-bg p-3">
+        ظرفیت موضوع‌ها تکمیل شده است. در پلن فعلی حداکثر {digits.format(limit)} نیچ می‌توانی انتخاب کنی.
+        {limit > 1 && ' برای انتخاب نیچ جدید، یکی از انتخاب‌های قبلی را بردار.'}
+      </p>}
       <div hidden={inTree}>
         <div className="grid max-h-80 gap-1 overflow-y-auto sm:grid-cols-2 xl:grid-cols-3" role="group" aria-label="موضوع‌های تخصصی">
           {topics.curated.map(row => {
             const active = selectedIds.has(row.id);
-            return <button key={row.id} type="button" aria-pressed={active} disabled={disabled} onClick={() => onToggle(row.id)}
+            return <button key={row.id} type="button" aria-pressed={active} disabled={disabled} onClick={() => toggle(row.id)}
               className={button + ' flex items-center justify-between gap-2 border py-1 text-start leading-6 disabled:cursor-wait disabled:opacity-60 ' +
                 (active ? 'border-brand bg-brand text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-brand-bg')}>
               {row.title}{active && <Check size={16} aria-hidden="true" className="shrink-0"/>}
@@ -146,7 +167,7 @@ export function SellerTopicPicker({ topics, selected, limit, disabled, saving, l
               <button type="button" aria-label={(covering ? 'دیدن کالاهای ' : 'انتخاب موضوع ') + row.title}
                 aria-description={covering ? 'زیرمجموعهٔ ' + covering.title : path(row.ancestors) || undefined}
                 aria-pressed={covering ? undefined : active} disabled={disabled}
-                onClick={() => covering ? onBrowseCovered(row.id) : onToggle(row.id)}
+                onClick={() => covering ? onBrowseCovered(row.id) : toggle(row.id)}
                 className={'flex min-h-11 min-w-0 grow items-center gap-2 rounded-lg px-2 py-1 text-start text-sm leading-6 hover:bg-brand-bg disabled:opacity-60 ' + focus}>
                 <span aria-hidden="true" className={'grid size-5 shrink-0 place-items-center rounded-lg border ' +
                   (active ? 'border-brand bg-brand text-white' : covering ? 'border-brand bg-brand-soft text-brand-deep' : 'border-slate-400 bg-white')}>

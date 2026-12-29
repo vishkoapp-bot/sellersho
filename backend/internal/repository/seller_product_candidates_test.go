@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/drup/platform/internal/pricing"
@@ -62,5 +63,19 @@ func TestAggregateCandidatePricingAutomaticAndErrors(t *testing.T) {
 	simple := aggregateCandidatePricing(nil, unset, false)
 	if simple.IsVariable {
 		t.Fatal("simple product must not be marked variable")
+	}
+}
+
+func TestCandidateVariantPricesKeepPairsAndHideInternalFields(t *testing.T) {
+	got := addCandidateVariant(nil, "black", pricing.ReferenceResolution{ReferenceCost: 220, FinalPrice: 280, ActiveTier: "default"})
+	got = addCandidateVariant(got, "unpriced", pricing.ReferenceResolution{PricingError: "invalid", FinalPrice: 900})
+	got = addCandidateVariant(got, "zero", pricing.ReferenceResolution{})
+	got = addCandidateVariant(got, "white", pricing.ReferenceResolution{ReferenceCost: 110, FinalPrice: 130})
+	if got == nil || got.ReferenceCost != 110 || got.SuggestedPrice != 130 {
+		t.Fatalf("wrong headline: %+v", got)
+	}
+	data, err := json.Marshal(got.VariantPrices)
+	if err != nil || string(data) != `[{"variantId":"black","referenceCost":220,"finalPrice":280},{"variantId":"white","referenceCost":110,"finalPrice":130}]` {
+		t.Fatalf("unexpected seller variant prices %s (%v)", data, err)
 	}
 }

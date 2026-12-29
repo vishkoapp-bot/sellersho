@@ -766,6 +766,65 @@
   font-weight: 500;
   margin-block-end: var(--m-u);
 }
+.supply-attributes {
+  min-inline-size: 0;
+  & legend { font-weight: 700; }
+}
+.supply-attribute-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--m-xs) var(--m-md);
+  margin-block: var(--m-xs);
+  & label {
+    display: flex;
+    align-items: center;
+    flex: 1 1 14rem;
+    min-inline-size: 0;
+    padding-inline: var(--m-sm);
+    border: var(--m-stroke);
+    border-radius: var(--m-control);
+    background: var(--m-white);
+    color: var(--m-muted);
+  }
+  & svg { flex: none; }
+  & input[type=search] {
+    flex: 1;
+    min-inline-size: 0;
+    min-block-size: var(--m-target);
+    font-size: var(--m-body);
+    color: var(--m-ink);
+    background: transparent;
+    border: 0;
+  }
+}
+.supply-attribute-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: var(--m-u) var(--m-md);
+  & > label {
+    display: flex;
+    align-items: center;
+    gap: var(--m-xs);
+    min-block-size: var(--m-target);
+    padding: var(--m-xs) var(--m-sm);
+    border-block-end: var(--m-stroke);
+    cursor: pointer;
+  }
+  & input { flex: none; }
+  & span { overflow-wrap: anywhere; }
+  & .merchant-meta { margin-inline-start: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  & small { margin-inline-start: var(--m-xs); font-size: var(--m-caption); color: var(--m-muted); white-space: nowrap; }
+  & > label:hover:has(:enabled) { background: var(--m-warm); }
+  & > label:has(:checked) { background: var(--m-sage); color: var(--m-ink); border-radius: var(--m-control); }
+  & > label:has(:checked) > span:first-of-type { font-weight: 700; }
+  & > label:has(:disabled) { cursor: not-allowed; }
+  & > label:active:has(:enabled) { opacity: .8; }
+  & > label:has(:focus-visible) { outline: var(--m-ring) solid var(--m-forest); }
+}
+.supply-attribute-values {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
+}
 .supply-options {
   display: flex;
   flex-wrap: wrap;

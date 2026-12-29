@@ -150,6 +150,7 @@ test('requesting a brand opens a separate page, sends proof privately and preser
 
 test('a first proposal survives a niche retry and draft reload, then returns for targeted correction', { timeout: 35000 }, async t => {
   let nicheLoads = 0;
+  let brandApproved = false;
   let reviewLoads = 0;
   let state: 'pending' | 'rejected' = 'pending';
   let ownedWarehouse = false;
@@ -165,7 +166,8 @@ test('a first proposal survives a niche retry and draft reload, then returns for
       return ++nicheLoads === 1 ? { status: 503, body: { error: 'موضوع‌ها در دسترس نیستند' } } : { body: [niche] };
     }
     if (path === '/categories') return { body: [leaf] };
-    if (path === '/categories/handbag/product-attributes') return { body: { attributes: [], brands: [{ id: 'one', titleFa: 'کیف ۱۲' }] } };
+    if (path === '/supplier/brands') return { body: brandApproved ? [{ id: -1, titleFa: 'کیف ۱۲', titleEn: '' }] : [] };
+    if (path === '/categories/handbag/product-attributes') return { body: { attributes: [], brands: [] } };
     if (path === '/supplier/products/origin-warehouses') return { body: ownedWarehouse ? [
       { id: 'existing-origin', name: 'انبار اصلی', cityName: 'اصفهان', isDefault: true },
       { id: 'chosen-origin', name: 'انبار محل نگهداری', cityName: 'شیراز' },
@@ -208,6 +210,12 @@ test('a first proposal survives a niche retry and draft reload, then returns for
   await page.waitForSelector('button[aria-label^="دستهٔ اصلی، کیف"]');
   await page.locator('button[id$="-brand"]:enabled').click();
   await page.waitForSelector('dialog input[role=combobox]');
+  assert.doesNotMatch(await page.$eval('dialog[open]', el => el.textContent ?? ''), /کیف ۱۲/);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog[open]', { hidden: true });
+  brandApproved = true;
+  await page.locator('button[id$="-brand"]:enabled').click();
+  await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent?.includes('کیف ۱۲'));
   await page.keyboard.sendCharacter('كيف ١2');
   await page.keyboard.press('Enter');
   await page.waitForSelector('button[id$="-brand"][value="کیف ۱۲"]');
@@ -747,4 +755,38 @@ test('gallery and model additions and removals submit as one pending revision', 
   assert.deepEqual(edits[0].changes.images, ['/static/uploads/products/second.webp']);
   assert.deepEqual(edits[2].changes.images, [image]);
   assert.equal(edits[2].changes.name, 'مدل جایگزین');
+});
+
+test('variable features stay selected across Persian search, no results and reset', { timeout: 35000 }, async t => {
+  const attributes = ['رنگ', 'جنس بدنه', 'جنس بند', 'سایز قاب', 'فرم صفحه', 'نوع قفل بند', 'تکنولوژی‌های مکان‌یابی (GPS)']
+    .map((name, i) => ({ id: 'a' + i, name, source: 'catalog',
+      values: ['سفید', 'مشکی'].map((label, j) => ({ id: 'v' + i + j, label })) }));
+  const { page, base, clickButton } = await openSupplierFixture(t, path => {
+    if (path === '/niches') return { body: [niche] };
+    if (path === '/categories') return { body: [leaf] };
+    if (path === '/categories/handbag/product-attributes') return { body: { attributes, brands: [] } };
+  });
+  await page.setViewport({ width: 390, height: 844 });
+  await page.evaluateOnNewDocument((leaf, niche, title, cover) => {
+    const key = 'sellersho:supplier-propose-draft:v1:' + JSON.stringify(['fixture', 'fixture-user']);
+    localStorage.setItem(key, JSON.stringify({
+      version: 1, step: 2, title, noBrand: true, images: [cover], selectedNicheIds: [niche.id],
+      category: { isLeaf: true, slug: leaf.slug, title: leaf.title, path: [leaf], pathDisplay: leaf.title },
+      productType: 'variable', productSchema: { version: 2, type: 'variable', attributes: [] }, variants: [],
+    }));
+  }, leaf, niche, productTitle, cover);
+  await page.goto(base + '?section=products&view=propose');
+  const color = 'input[aria-label="انتخاب ویژگی رنگ"]';
+  const search = 'input[aria-label="جست‌وجوی ویژگی"]';
+  await page.waitForSelector(color);
+  await page.click(color);
+  await page.click('.supply-attribute-values input');
+  await page.type(search, 'مكان gps');
+  await page.waitForFunction(() => document.querySelectorAll('.supply-attributes label input[type=checkbox]').length === 1);
+  assert.match(await page.$eval('.supply-attribute-list', x => x.textContent || ''), /GPS/);
+  await page.type(search, ' ناشناخته');
+  await clickButton('نمایش همه', '.supply-attributes');
+  assert.equal(await page.$eval(color, x => (x as HTMLInputElement).checked), true);
+  assert.equal(await page.$eval('.supply-attribute-values input', x => (x as HTMLInputElement).checked), true);
+  assert.match(await page.$eval('.supply-attribute-tools', x => x.textContent || ''), /۱ از ۷/);
 });

@@ -2,7 +2,7 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'reac
 import { SupplierProposalPreview } from '../supplier/SupplierProposalPreview';
 import { ProductEditorWorkspace } from '../supplier/ProductEditorWorkspace';
 import { ProposalSelect } from '../supplier/ProposalSelect';
-import { Check, ChevronLeft, ChevronRight, Info, RotateCcw, X } from 'lucide-react';
+import { Check, Info, RotateCcw, X } from 'lucide-react';
 import { ApiError, apiRequest } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
 import type { ProposedProduct } from '../../types';
@@ -14,7 +14,7 @@ import { SupplyDialogTitle } from '../supplier/SupplierPanel';
 import { SupplierProductStructuralCorrection } from '../supplier/SupplierProductStructuralCorrection';
 import { reviewImageSource, SupplierReviewImages, SupplierReviewImageEditor } from '../supplier/SupplierReviewImages';
 export { pointerValue } from '../../utils/productReview';
-const labels: Record<string, string> = { title: 'نام کالا', brand: 'برند', noBrand: 'بدون برند', description: 'توضیحات', specs: 'مشخصات فنی', categorySlug: 'دسته‌بندی', categoryAttributes: 'ویژگی‌های دسته', nicheIds: 'موضوع کالا', barcode: 'بارکد', warranty: 'گارانتی', imageUrl: 'تصویر اصلی', imageUrls: 'تصاویر', stock: 'موجودی', supplierBaseCost: 'قیمت پیشنهادی (تومان)', supplier_base_cost: 'قیمت پیشنهادی (تومان)', variants: 'تنوع', variant_name: 'نام تنوع', attributes: 'ویژگی', productType: 'نوع محصول', fulfillmentMethod: 'روش ارسال', supplierWarehouseId: 'انبار تأمین‌کننده', weightGrams: 'وزن (گرم)', lengthMm: 'طول (میلی‌متر)', widthMm: 'عرض (میلی‌متر)', heightMm: 'ارتفاع (میلی‌متر)', packagingLengthMm: 'طول بسته', packagingWidthMm: 'عرض بسته', packagingHeightMm: 'ارتفاع بسته', preparationDays: 'آماده‌سازی (روز)', isOriginal: 'اصالت کالا', requestedAttributes: 'ویژگی پیشنهادی', colorId: 'رنگ', brandId: 'برند' };
+const labels: Record<string, string> = { title: 'نام کالا', brand: 'برند', noBrand: 'بدون برند', description: 'توضیحات', specs: 'مشخصات فنی', categorySlug: 'دسته‌بندی', categoryAttributes: 'ویژگی‌های دسته', nicheIds: 'موضوع کالا', warranty: 'گارانتی', imageUrl: 'تصویر اصلی', imageUrls: 'تصاویر', stock: 'موجودی', supplierBaseCost: 'قیمت پیشنهادی (تومان)', supplier_base_cost: 'قیمت پیشنهادی (تومان)', variants: 'تنوع', variant_name: 'نام تنوع', attributes: 'ویژگی', productType: 'نوع محصول', fulfillmentMethod: 'روش ارسال', supplierWarehouseId: 'انبار تأمین‌کننده', weightGrams: 'وزن (گرم)', lengthMm: 'طول (میلی‌متر)', widthMm: 'عرض (میلی‌متر)', heightMm: 'ارتفاع (میلی‌متر)', packagingLengthMm: 'طول بسته', packagingWidthMm: 'عرض بسته', packagingHeightMm: 'ارتفاع بسته', preparationDays: 'آماده‌سازی (روز)', isOriginal: 'اصالت کالا', requestedAttributes: 'ویژگی پیشنهادی', colorId: 'رنگ', brandId: 'برند' };
 Object.assign(labels, { category: labels.categorySlug, supplier_base_cost: labels.supplierBaseCost, supplier_warranty: labels.warranty, preparation_days: labels.preparationDays, images: labels.imageUrls, image: labels.imageUrl, image_url: labels.imageUrl, is_original: labels.isOriginal, niche_ids: labels.nicheIds, length_mm: labels.lengthMm, width_mm: labels.widthMm, height_mm: labels.heightMm, weight_grams: labels.weightGrams, warehouse: 'انبار', suggested_platform_margin: 'حاشیه پیشنهادی پلتفرم', color: 'رنگ', size: 'سایز' });
 export const reviewLabel = (key: string) => key.split('/').slice(1).map(k => { k = k.replace(/~1/g, '/').replace(/~0/g, '~'); return /^\d+$/.test(k) ? String(Number(k) + 1) : (Object.prototype.hasOwnProperty.call(labels, k) ? labels[k] : k); }).join(' / ');
 export type ReviewField = {
@@ -37,7 +37,7 @@ export function fieldSection(fieldKey: string): { id: string; title: string } {
     if (fieldKey.startsWith('/variants') || fieldKey.startsWith('/productSchema'))
         return { id: 'variants', title: 'تنوع و ویژگی‌ها' };
     if (fieldKey === '/supplierBaseCost' || fieldKey === '/supplier_base_cost' || fieldKey === '/suggested_platform_margin')
-        return { id: 'pricing', title: 'قیمت‌گذاری' };
+        return { id: 'variants', title: 'تنوع و ویژگی‌ها' };
     if (['/stock', '/weightGrams', '/weight_grams', '/lengthMm', '/widthMm', '/heightMm', '/length_mm', '/width_mm', '/height_mm', '/packagingLengthMm', '/packagingWidthMm', '/packagingHeightMm', '/preparationDays', '/preparation_days', '/fulfillmentMethod', '/supplierWarehouseId', '/warehouse'].includes(fieldKey))
         return { id: 'logistics', title: 'موجودی و ارسال' };
     return { id: 'identity', title: 'مشخصات کالا' };
@@ -45,7 +45,6 @@ export function fieldSection(fieldKey: string): { id: string; title: string } {
 export const FIELD_SECTION_ORDER: { id: string; title: string }[] = [
     { id: 'identity', title: 'مشخصات کالا' },
     { id: 'images', title: 'تصاویر' },
-    { id: 'pricing', title: 'قیمت‌گذاری' },
     { id: 'variants', title: 'تنوع و ویژگی‌ها' },
     { id: 'logistics', title: 'موجودی و ارسال' },
 ];
@@ -103,6 +102,8 @@ function FieldDecisionControl({ field, caption, disabled, readOnly, advanceOnApp
     </div>;
 }
 /** Publish gate: every field — including image fields — must be approved. */
+// Older responses can contain retired barcode decisions. Preserve the underlying inventory identifiers.
+const isReviewable = (field: ReviewField) => !/^\/(?:variants\/[^/]+\/)?barcode$/.test(field.field_key);
 export const allFieldsApproved = (fields: ReviewField[]): boolean => fields.length > 0 && fields.every(f => f.decision === 'approved');
 function useReviewReferences(proposal: any) {
     const [refs, setRefs] = useState<any>({});
@@ -390,8 +391,9 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
         };
     }, []);
     const applyReviewResponse = (data: FieldReviewResponse) => {
-        setFields(data.fields);
-        setBaseline(data.fields);
+        const reviewable = data.fields.filter(isReviewable);
+        setFields(reviewable);
+        setBaseline(reviewable);
         setEdits({});
         setProposal({ ...data.proposal, brandOptions: data.brandOptions ?? [] });
         setStructure(null);
@@ -422,7 +424,6 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
         const old = savedFields.get(field.field_key);
         return Object.hasOwn(edits, field.field_key) || !old || field.decision !== old.decision || (field.reason || '') !== (old.reason || '');
     });
-    const approvedCount = fields.filter(field => field.decision === 'approved').length;
     const rejectedCount = fields.filter(field => field.decision === 'rejected').length;
     const pendingCount = fields.filter(field => field.decision === 'pending').length;
     const publishReady = allFieldsApproved(fields);
@@ -440,7 +441,7 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                 const data = await apiRequest<FieldReviewResponse>(endpoint, { method: 'PUT', auth: true, body: JSON.stringify({ fields: dirty, edits: Object.keys(edits).length ? edits : undefined }) });
                 applyReviewResponse(data);
                 status = data.proposal.status;
-                if (publish && !allFieldsApproved(data.fields)) {
+                if (publish && !allFieldsApproved(data.fields.filter(isReviewable))) {
                     setActionError('برخی فیلدها تغییر کرده‌اند. موارد در انتظار را دوباره بررسی کنید.');
                     return;
                 }
@@ -508,10 +509,9 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     const groups = FIELD_SECTION_ORDER.map(section => ({
         ...section,
         fields: visibleFields.filter(field => fieldSection(field.field_key).id === section.id),
-    })).filter(section => section.fields.length);
+    }));
     const reviewOrder = groups.flatMap(group => group.fields);
-    const fieldIndex = Math.max(0, reviewOrder.findIndex(field => field.field_key === selectedField));
-    const activeField = reviewOrder[fieldIndex];
+    const activeField = reviewOrder.find(field => field.field_key === selectedField) ?? reviewOrder[0];
     const activeGroup = activeField ? groups.find(group => group.id === fieldSection(activeField.field_key).id) : undefined;
     const previewImages = Array.from(new Set(fields.filter(f => isImageReviewField(f.field_key))
         .map(f => reviewImageSource(f.value)).filter((url): url is string => !!url)));
@@ -527,14 +527,12 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
         setActionError('');
         setNotice('');
     };
-    const nextField = reviewOrder[fieldIndex + 1];
 
     const canToggleApproved = !readOnly && baseline.some(field => field.decision === 'approved');
     const submittedAt = proposal?.submittedAt || proposal?.createdAt || proposal?.created_at;
     const contextRows = [
         ['تأمین‌کننده', proposal?.supplierName || proposal?.supplierId],
         ['تاریخ ثبت', submittedAt && new Date(submittedAt).toLocaleDateString('fa-IR')],
-        ['بارکد', proposal?.barcode],
         ['دسته‌بندی', refs.categories?.find((category: any) => category.slug === proposal?.categorySlug)?.title || proposal?.categorySlug || proposal?.category],
         ['گارانتی', proposal?.warranty],
         ['نوع محصول', proposal?.productType && (valueLabels[proposal.productType] ?? proposal.productType)],
@@ -641,7 +639,7 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                     {!loading && !loadError && fields.length > 0 && <button type="button" disabled={unavailable || pendingCount === 0} onClick={approvePendingFields}
                         aria-describedby={approveAllHelpId} className={reviewButton}>تأیید همه</button>}
                     <span id={approveAllHelpId} className="sr-only">فقط موارد در انتظار تأیید می‌شوند. انتشار نیاز به تأیید نهایی دارد.</span>
-                    {fields.length > 0 && <p aria-live="polite" className="text-xs leading-5 text-slate-700">{toPersianDigits(pendingCount)} در انتظار{rejectedCount > 0 && <> · {toPersianDigits(rejectedCount)} نیازمند اصلاح</>}</p>}
+                    {fields.length > 0 && <p aria-live="polite" className="text-xs leading-5 text-slate-700">{publishReady ? 'آمادهٔ انتشار' : rejectedCount ? 'نیازمند اصلاح' : 'در حال بازبینی'}</p>}
                     {canRejectProduct && <button type="button" disabled={!!action} onClick={() => { setActionError(''); setRejecting(true); }}
                         className="ms-auto min-h-11 rounded-lg px-1.5 text-xs font-bold text-rose-800 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-rose-700 disabled:opacity-50 sm:px-2 sm:text-sm">رد کل کالا</button>}
                 </div>}
@@ -674,15 +672,10 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                 {proposal && refs.refsError && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-6 text-amber-900">نام بعضی دسته‌ها و ویژگی‌ها بارگذاری نشد.</p>}
                 {!loading && !loadError && activeField && <>
                     <nav aria-label="جابه‌جایی بین فیلدهای بازبینی" className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <button type="button" aria-label="مورد قبلی" disabled={fieldIndex === 0 || !!action} className={reviewButton}
-                            onClick={() => goToField(reviewOrder[fieldIndex - 1].field_key)}><ChevronRight size={16} aria-hidden="true" /></button>
-                        <span className="shrink-0 text-xs tabular-nums text-slate-700">{toPersianDigits(fieldIndex + 1)} از {toPersianDigits(reviewOrder.length)}</span>
-                        <button type="button" aria-label="مورد بعدی" disabled={!nextField || !!action} className={reviewButton}
-                            onClick={() => nextField && goToField(nextField.field_key)}><ChevronLeft size={16} aria-hidden="true" /></button>
                         <select aria-label="رفتن به فیلد" value="" disabled={!!action} onChange={event => goToField(event.target.value)}
                             className="min-h-11 min-w-24 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-base text-slate-900 sm:text-sm">
                             <option value="" disabled>رفتن به فیلد</option>
-                            {groups.map(group => <optgroup key={group.id} label={group.title}>
+                            {groups.filter(group => group.fields.length).map(group => <optgroup key={group.id} label={group.title}>
                                 {group.fields.map(field => <option key={field.field_key} value={field.field_key}>
                                     {fieldCaption(field, refs)}{field.decision === 'approved' ? ' · تأیید شده' : field.decision === 'rejected' ? ' · نیاز به اصلاح' : ''}
                                 </option>)}
@@ -696,9 +689,19 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                             onRemove={() => {}} onUpload={() => {}} onCover={() => {}} />
                     ) : undefined}>
                         <ol className="supply-progress" aria-label="بخش‌های ویرایش و بازبینی">
-                            {groups.map((group, index) => <li key={group.id} aria-current={activeGroup?.id === group.id ? 'step' : undefined}>
-                                <button type="button" onClick={() => goToField(group.fields[0].field_key)}><b>{fa(index + 1)}</b>{group.title}</button>
-                            </li>)}
+                            {groups.map((group, index) => {
+                                // Completed sections keep their original step and can be reopened.
+                                const first = group.fields[0] ?? fields.find(f => fieldSection(f.field_key).id === group.id);
+                                return <li key={group.id} aria-current={activeGroup?.id === group.id ? 'step' : undefined}>
+                                    <button type="button" disabled={!first || !!action}
+                                        title={!first ? 'این کالا در این مرحله فیلدی ندارد.' : undefined}
+                                        onClick={() => {
+                                            if (!first) return;
+                                            if (!group.fields.length) setShowApproved(true);
+                                            goToField(first.field_key);
+                                        }}><b>{fa(index + 1)}</b>{group.title}</button>
+                                </li>;
+                            })}
                         </ol>
                         {!readOnly && activeGroup?.id === 'variants' && proposal?.productSchema?.version === 2 &&
                             <div>
@@ -750,8 +753,7 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                 </div> : <p className="text-sm leading-6 text-amber-900">برای انتشار، تأمین‌کننده باید انبار مبدأ فعالی داشته باشد.</p>)}
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                     <div className="flex flex-wrap items-center gap-x-2 text-xs leading-5 text-slate-700">
-                        <p><strong>{toPersianDigits(approvedCount)} از {toPersianDigits(fields.length)}</strong> مورد تأیید شده</p>
-                        {dirty.length > 0 && <p>{toPersianDigits(dirty.length)} تغییر ذخیره‌نشده</p>}
+                        {dirty.length > 0 && <p>تغییرات ذخیره‌نشده</p>}
                         {rejectedWithoutReason && <p className="font-bold text-rose-800">برای موارد ردشده دلیل بنویسید.</p>}
                     </div>
                     <div className="grid w-full grid-cols-2 gap-2 sm:ms-auto sm:flex sm:w-auto">
@@ -778,7 +780,7 @@ export function SupplierGranularFeedback({ proposal, fields: initial, onClose, o
     const [structuralError, setStructuralError] = useState('');
     const [busy, setBusy] = useState(false);
     const refs = useReviewReferences(proposal);
-    const fields: ReviewField[] = initial.filter(f => f.field_key.startsWith('/')).map(f => { const current = pointerValue(proposal, f.field_key); return { ...f, value: current === undefined ? f.value : current }; });
+    const fields: ReviewField[] = initial.filter(isReviewable).filter(f => f.field_key.startsWith('/')).map(f => { const current = pointerValue(proposal, f.field_key); return { ...f, value: current === undefined ? f.value : current }; });
     const rejected=fields.filter(f=>f.decision==='rejected');
     const other=fields.filter(f=>f.decision!=='rejected');
     const isManaged = (key: string) => key === '/productSchema' || /^\/productSchema\/attributes\/[^/]+$/.test(key) || key === '/variants' || /^\/variants\/[^/]+\/(stock|supplier_base_cost|selection\/[^/]+)$/.test(key);

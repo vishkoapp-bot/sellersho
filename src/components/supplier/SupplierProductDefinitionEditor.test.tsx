@@ -87,10 +87,10 @@ it('renders the checkbox list as the primary picker: ticked attributes checked, 
   };
   const html = renderToStaticMarkup(<SupplierProductDefinitionEditor categorySlug="clothes" productType="variable" schema={schema}
     rows={[]} onSchema={() => {}} onRows={() => {}} brand="" noBrand={false} onBrand={() => {}} onNoBrand={() => {}} hideBrand />);
-  assert.match(html, /ویژگی‌های متغیر را یکجا تیک بزنید/);
+  assert.match(html, /انتخاب ویژگی‌های متغیر/);
   assert.match(html, /aria-label="انتخاب ویژگی رنگ" checked=""/);
   assert.match(html, /aria-label="انتخاب ویژگی سایز" checked=""/);
-  assert.match(html, /2 مقدار/);
+  assert.match(html, /۲ مقدار/);
   assert.match(html, /محور تنوع/);
   // The one-by-one dropdown is gone as the primary path.
   assert.doesNotMatch(html, /افزودن ویژگی محصول/);

@@ -6,7 +6,8 @@ import { supplierApi } from '../../services/supplierApi';
 import type { CatalogProductAttribute, ProductAttribute, ProductSchema } from '../../types/productSchema';
 import { MAX_PRODUCT_COMBINATIONS, MAX_MATRIX_ROWS } from '../../types/productSchema';
 import { buildProductMatrix, DraftProductSKU, newUuid, selectionKey } from '../../services/productModel';
-import { Trash2 } from 'lucide-react';
+import { normalizePersian } from '../../services/categorySuggest';
+import { Search, Trash2 } from 'lucide-react';
 import { MerchantImage, fa, faText, inputDigits, PanelAction, PanelIssue, PanelLoading } from '../common/MerchantUI';
 import { HelpExplainer } from '../common/HelpExplainer';
 
@@ -291,6 +292,8 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
     const [page, setPage] = useState(0);
     // P1(b) manual subset: false = build every combination (today's
     // behaviour); true = only the checked rows are created.
+    const [attributeQuery, setAttributeQuery] = useState('');
+    useEffect(() => setAttributeQuery(''), [categorySlug]);
     const [manualMode, setManualMode] = useState(false);
     // B2: radio group for the product-level default variant (one per
     // product); useId so two mounted editors never share a group.
@@ -378,20 +381,42 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
   }
 
   const simpleProposal = compactSimple && productType === 'simple';
+  const searchable = definitions.length > 6;
+  const terms = searchable ? normalizePersian(attributeQuery).split(' ').filter(Boolean) : [];
+  const matches = definitions.filter(a => {
+    const name = normalizePersian(a.name);
+    return terms.every(term => name.includes(term));
+  });
   const attributes = <>
-      {definitions.length > 0 ? <fieldset disabled={!!unavailable} title={unavailable} aria-label="انتخاب ویژگی‌های محصول" className="supply-options">
-        <legend>{productType === 'variable' ? 'ویژگی‌های متغیر را یکجا تیک بزنید' : 'ویژگی‌های محصول را تیک بزنید'}</legend>
-        {definitions.map(a => {
+      {definitions.length > 0 ? <fieldset aria-label="انتخاب ویژگی‌های محصول" className="supply-attributes">
+        <legend>{productType === 'variable' ? 'انتخاب ویژگی‌های متغیر' : 'انتخاب ویژگی‌های محصول'}</legend>
+        <div className="supply-attribute-tools">
+          {searchable && <label>
+            <Search size={20} strokeWidth={1.5} aria-hidden />
+            <input type="search" aria-label="جست‌وجوی ویژگی" placeholder="جست‌وجوی ویژگی"
+              value={attributeQuery} onChange={event => setAttributeQuery(event.target.value)}
+              onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }} />
+          </label>}
+          <span role="status" className="merchant-meta">
+            {terms.length > 0 && fa(matches.length) + ' نتیجه · '}{fa(schema.attributes.length)} از {fa(definitions.length)} ویژگی انتخاب شده
+          </span>
+        </div>
+        {!matches.length && <div className="merchant-line">
+          <span>ویژگی پیدا نشد.</span>
+          <button type="button" className="merchant-button merchant-secondary" onClick={() => setAttributeQuery('')}>نمایش همه</button>
+        </div>}
+        <div className="supply-attribute-list">
+        {matches.map(a => {
           const chosen = schema.attributes.find(v => v.id === a.id);
           const reason = unavailable || (!canEditAttribute(a.id) ? lockedField : undefined);
-          return <label key={a.id} className="merchant-line">
+          return <label key={a.id} title={reason}>
             <input type="checkbox" title={reason} aria-label={'انتخاب ویژگی ' + a.name} disabled={!!reason}
               checked={!!chosen} onChange={e => toggleAttribute(a.id, e.target.checked)} />
-            <span>{a.name}</span>
-            <span className="merchant-meta" aria-label={fa(a.values.length) + ' مقدار'}>{a.values.length} مقدار</span>
-            {chosen && <span className="supply-tag">{chosen.role === 'axis' ? 'محور تنوع' : 'ثابت'}</span>}
+            <span>{faText(a.name)}{chosen && <small>{chosen.role === 'axis' ? 'محور تنوع' : 'ثابت'}</small>}</span>
+            <span className="merchant-meta">{fa(a.values.length)} مقدار</span>
           </label>;
         })}
+        </div>
       </fieldset> : !loading && !loadError && <p className="merchant-meta">برای این دسته ویژگی‌ای ثبت نشده است. می‌توانید ویژگی تازه درخواست کنید.</p>}
       {schema.attributes.map(a => {
         const all = definitions.find(c => c.id === a.id)?.values ?? a.values;
@@ -419,9 +444,9 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
               <option value="">انتخاب یک مقدار</option>
               {all.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}
             </ProposalSelect>
-          </label> : <div className="supply-options">
-            {all.map(v => <label key={v.id} className="merchant-line">
-              <input type="checkbox" checked={a.values.some(x => x.id === v.id)} onChange={() => setValues(a.id, v.id)} />{v.label}
+          </label> : <div className="supply-attribute-list supply-attribute-values" role="group" aria-label={'مقدارهای ' + a.name}>
+            {all.map(v => <label key={v.id}>
+              <input type="checkbox" checked={a.values.some(x => x.id === v.id)} onChange={() => setValues(a.id, v.id)} /><span>{faText(v.label)}</span>
             </label>)}
           </div>}
           {a.values.filter(value => custom || value.id.startsWith('requestedv:')).map(value => <label key={value.id} className="supply-field">نام مقدار پیشنهادی

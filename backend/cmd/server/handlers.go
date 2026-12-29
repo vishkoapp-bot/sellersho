@@ -1198,6 +1198,9 @@ func assembleProductDetail(ctx context.Context, catalogRepo *repository.CatalogR
 	var images []string
 	var specs map[string]interface{}
 	var brand string
+	if p.SupplierID != "" {
+		brand = p.Brand
+	}
 	if strings.HasPrefix(p.ID, "jm-") {
 		var err error
 		images, err = catalogRepo.GetProductImages(ctx, p.ID)

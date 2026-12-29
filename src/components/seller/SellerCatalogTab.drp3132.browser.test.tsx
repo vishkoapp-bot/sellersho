@@ -252,7 +252,10 @@ test('category topics include descendants even with a separate product niche, wi
     await waitForCatalog(page);
     assert.deepEqual(await topicStock(page), [], 'unmapped items must not all appear under watches');
     await clickText(page, 'دسته‌بندی‌ها');
+    await page.waitForSelector('button[aria-label="زیردسته‌های حیوانات خانگی"]', { visible: true });
+    await page.$eval('button[aria-label="زیردسته‌های حیوانات خانگی"]', el => el.scrollIntoView({block:'center', behavior:'instant'}));
     await page.click('button[aria-label="زیردسته‌های حیوانات خانگی"]');
+    await page.waitForSelector(topicButton('لوازم گربه'), { visible: true });
     await page.click(topicButton('لوازم گربه'));
     await waitForSettings(page, 1);
     assert.deepEqual(await topicStock(page), ['غذای خشک گربه', 'ظرف آب گربه']);
@@ -296,7 +299,16 @@ test('an account at its limit can browse all branches but cannot save an extra t
     await fillInput(page, topicQuery, 'غذای گربه');
     await page.click(topicButton('غذای گربه'));
     await waitText(page, 'ظرفیت موضوع‌ها تکمیل شده');
+    assert.equal(await page.evaluate(() => {
+      const topics = document.querySelector('#seller-niche-heading')!;
+      return Boolean(topics.compareDocumentPosition(document.querySelector('#seller-add-platform-product')!) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }), true);
+    const warning = 'section[aria-labelledby="seller-niche-heading"] [role="alert"]';
+    await page.waitForSelector(warning, { visible: true });
+    assert.match(await page.$eval(warning, node => node.textContent ?? ''), /حداکثر ۱ نیچ/);
     assert.equal(await page.$eval(topicButton('غذای گربه'), node => node.getAttribute('aria-pressed')), 'false');
+    await fillInput(page, topicQuery, 'ساعت');
+    assert.equal(await page.$(warning), null);
     assert.deepEqual((await calls(page)).settingsPuts, []);
   }));
 

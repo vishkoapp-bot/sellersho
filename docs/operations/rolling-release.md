@@ -8,6 +8,14 @@ Run the Caddy cutover test on an isolated machine with `SELLERSHO_TEST_CADDY` po
 
 If a deployment is interrupted and `drup-bridge-frontend` or `drup-bridge-backend` remains, treat them as live until the active Caddy routes and canonical release version have been checked. Keep Caddy running while the temporary containers serve traffic. A new rolling deployment refuses to proceed until that state is resolved.
 
+## External HTTPS observations
+
+Run `python scripts/monitor_https.py --rounds 60 --interval 4` from a client outside the server during a release. This optional observer uses curl and does not change the rollout, readiness checks or recovery. Each round checks the public homepage, version and readiness separately. Compare the reported commit with the intended release after cutover.
+
+Each JSON line includes the UTC batch start time, path and a random ID that matches the Caddy user agent `SellershoMonitor/<id>`. Curl reports elapsed milliseconds from the start of each transfer to each connection milestone. The three GETs share a TLS connection when possible. Reused connections can show zero setup times. A 200 in Caddy confirms server handling but cannot confirm that the client received the entire body. Compare the ID, status, response size and elapsed times before attributing a timeout to the application.
+
+Each GET has a ten-second limit including up to five seconds for connection setup. Only transient transport failures get one fresh attempt. Both attempts remain in the log. Exit 0 means all first attempts passed, 2 means recovery was needed and 1 means at least one check failed. HTTP errors, invalid responses and certificate failures stay failed. Never use the observer to retry writes.
+
 ## One-time store link expansion
 
 Ordinary rolling deployment still refuses migration changes. The separately approved plan is limited to the active base `188f0d8db1e29c52da46ffff46e2c4e74dd5f14b`, the application at `873bb0d00995fdf346b50a819ee2b6abdf83f429`, and the single pinned addition `202612260001_store_link_shares.up.sql`. It adds an empty per-store table with no backfill. The route manifest is a partial check. The new seller setup endpoints are registered in a helper. The plan also pins the reviewed application tree through the permitted Git diff.

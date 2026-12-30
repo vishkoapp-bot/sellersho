@@ -234,7 +234,12 @@ func amendmentBaseline(ctx context.Context, tx *sql.Tx, supplier string, a *Prod
 			return "", ErrInvalidProductDetails
 		}
 		if stock.Variant == "" {
-			err = tx.QueryRowContext(ctx, `SELECT jsonb_build_object('stock',stock) FROM products WHERE id=$1`, a.Product).Scan(&raw)
+			// A disabled import placeholder contributes zero to the parent even
+			// when its physical stock changes. Include it in the stale-review guard.
+			err = tx.QueryRowContext(ctx, `SELECT jsonb_build_object('stock',p.stock) ||
+				COALESCE((SELECT jsonb_build_object('inactiveDefaultId',v.id,'inactiveDefaultStock',v.stock)
+					FROM product_variants v WHERE `+inactiveImportedDefaultSQL+` FOR UPDATE OF v), '{}'::jsonb)
+				FROM products p WHERE p.id=$1`, a.Product).Scan(&raw)
 		} else {
 			err = tx.QueryRowContext(ctx, `SELECT jsonb_build_object('stock',stock,'name',variant_name) FROM product_variants WHERE product_id=$1 AND id=$2 FOR UPDATE`, a.Product, stock.Variant).Scan(&raw)
 		}

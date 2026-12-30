@@ -17,6 +17,20 @@ type StockWorkspacePrecondition struct {
 	Key   string
 }
 
+// JoyMarket imports without selectable models use a synthetic, initially
+// disabled SKU. Only the single, unconfigured placeholder of a published
+// direct-shipping product represents the parent itself. Central stock has
+// separate on-demand semantics and must never be enabled by this rule.
+const inactiveImportedDefaultSQL = `v.product_id=p.id AND p.is_active AND p.product_type='legacy'
+	AND p.schema_version<2 AND p.fulfillment_method='supplier_direct' AND p.supplier_base_cost>0
+	AND v.is_default AND NOT v.is_active AND v.inventory_mode='tracked'
+	AND v.variant_name='پیش‌فرض' AND v.attributes='{}'::jsonb AND v.selection='{}'::jsonb
+	AND v.combination_key IS NULL AND v.supplier_base_cost IS NULL
+	AND NOT EXISTS (SELECT FROM product_variants sibling WHERE sibling.product_id=p.id AND sibling.id<>v.id)
+	AND EXISTS (SELECT FROM product_external_sources pe
+		JOIN product_variant_external_sources ve ON ve.source=pe.source AND ve.variant_id=v.id
+		WHERE pe.product_id=p.id AND pe.source='joymarket' AND ve.source_variant_id='product-'||pe.source_product_id)`
+
 type workspaceStockReceipt struct {
 	StockAdjustmentResult
 	Total        int    `json:"requested_stock"`
@@ -110,7 +124,8 @@ func (r *SupplierRepository) AdjustProductStock(ctx context.Context, supplier, p
 	}
 	action := "supplier_stock_update"
 	mode := "legacy"
-	if variant == "" {
+	parentEdit := variant == ""
+	if parentEdit {
 		resolved, resolveErr := ResolveLegacyPurchaseVariant(ctx, tx, product, "")
 		if resolveErr != nil {
 			return result, resolveErr
@@ -151,11 +166,29 @@ func (r *SupplierRepository) AdjustProductStock(ctx context.Context, supplier, p
 			}
 		}
 	} else {
+		// Only during a reviewed product write (including its rolled-back
+		// preview). Activate before the stock calculation so projection limits
+		// apply, even when the supplier resubmits the same physical quantity.
+		var activated int64
+		if parentEdit && total > 0 && ctx.Value(productWriteKey{}) == tx {
+			update, err := tx.ExecContext(ctx, `UPDATE product_variants v SET is_active=true
+				FROM products p WHERE p.id=$1 AND v.id=$2 AND p.supplier_id=$3 AND `+inactiveImportedDefaultSQL,
+				product, variant, supplier)
+			if err != nil {
+				return result, err
+			}
+			if activated, err = update.RowsAffected(); err != nil {
+				return result, err
+			}
+		}
 		if err = setTrackedSKUStockTx(ctx, tx, product, supplier, variant, total, reason, actor, r.inventoryHolds, &result, conditional); err != nil {
 			return result, err
 		}
 		if err = tx.QueryRowContext(ctx, `SELECT pv.stock,p.stock FROM product_variants pv JOIN products p ON p.id=pv.product_id WHERE pv.id=$1 AND p.id=$2`, variant, product).Scan(&result.Stock, &result.ProductStock); err != nil {
 			return result, err
+		}
+		if activated != 0 && (result.Stock != total || result.ProductStock != total) {
+			return result, ErrAmendmentStale
 		}
 		action = "supplier_sku_stock_update"
 	}

@@ -45,7 +45,7 @@ test('warehouse navigation opens all grouped sections at mobile and desktop widt
     assert.equal(await page.evaluate(selector => document.activeElement?.matches(selector), menuButton), true);
 
     assert.deepEqual(await page.$$eval('aside a[data-section]', links => links.map(link => (link as HTMLElement).dataset.section)), warehouseSections.map(section => section.id));
-    for (const width of [320, 1440]) {
+    for (const width of [320, 390, 768, 1024, 1240, 1440]) {
       await page.setViewport({ width, height: 820 });
       for (const { id, label } of warehouseSections) {
         await selectSection(page, id, width < 1024);
@@ -54,6 +54,71 @@ test('warehouse navigation opens all grouped sections at mobile and desktop widt
       }
     }
     assert.ok(await page.$eval('#warehouse-main', main => main.getBoundingClientRect().width > 850), 'desktop warehouse should not be limited to the mobile shell');
+  }));
+
+test('warehouse shortcuts and local filters preserve drafts without submitting warehouse actions', { timeout: 60000 }, () =>
+  visit('/warehouse?warehouse', 390, async page => {
+    await page.waitForSelector('.wh-queues');
+    await page.click('.admin-dock a[href*="receive"]');
+    await page.waitForSelector('#warehouse-carton-code');
+    await page.click('.office-help');
+    await page.waitForSelector('dialog[open][aria-labelledby="warehouse-guide"]');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#warehouse-guide', { hidden: true });
+    await page.evaluate('window.__name = value => value');
+    await page.evaluate(() => {
+      const original = window.fetch.bind(window);
+      const writes: string[] = [];
+      Object.assign(window, { warehouseWrites: writes });
+      window.fetch = async (input, init) => {
+        const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
+        if (path.includes('/warehouse/') && init?.method && init.method !== 'GET') {
+          writes.push(path);
+          return Response.json({}, { status: 409 });
+        }
+        if (path.endsWith('/warehouse/inbounds')) return Response.json({ inbounds: [
+          { id: 'IN-1', supplierName: 'بهار', status: 'pending', cartonsCount: 3 },
+          { id: 'IN-2', supplierName: 'آوا', status: 'in_transit', cartonsCount: 2 },
+          { id: 'IN-3', supplierName: 'سپید', status: 'received', cartonsCount: 5 },
+        ] });
+        if (path.endsWith('/warehouse/returns')) return Response.json({ success: true, returns: [
+          { id: 'RT-1', productTitle: 'کیف', status: 'awaiting_return_test', requestedQuantity: 1 },
+          { id: 'RT-2', productTitle: 'کتاب', status: 'received_pending_qc', requestedQuantity: 2 },
+        ] });
+        if (path.endsWith('/warehouse/return-backs')) return Response.json([
+          { id: 'RB-1', supplierName: 'بهار', status: 'received', reason: 'سفارش تکراری' },
+          { id: 'RB-2', supplierName: 'آوا', status: 'in_transit', reason: 'تغییر مقصد' },
+        ]);
+        return original(input, init);
+      };
+    });
+    await page.click('main a[href*="inbound"]');
+    await waitText(page, 'IN-1');
+    await page.type('main input[type=search]', 'آوا');
+    await waitText(page, 'IN-2');
+    assert.equal(await page.$$eval('main li button', rows => rows.length), 1);
+    await page.$eval('main input[type=search]', field => {
+      field.focus();
+      (field as HTMLInputElement).select();
+    });
+    await page.keyboard.press('Backspace');
+    await clickText(page, 'دریافت‌شده', 'main .wh-tabs button');
+    await waitText(page, 'IN-3');
+    await page.setViewport({ width: 1240, height: 850 });
+    await selectSection(page, 'returns', false);
+    const note = 'input[aria-label="یادداشت RT-1"]';
+    await page.waitForSelector(note);
+    await page.type(note, 'بازبینی');
+    await clickText(page, 'کنترل کیفیت', 'main .wh-tabs button');
+    await page.waitForSelector(note, { hidden: true });
+    await clickText(page, 'همه', 'main .wh-tabs button');
+    await page.waitForSelector(note, { visible: true });
+    assert.equal(await page.$eval(note, input => (input as HTMLInputElement).value), 'بازبینی');
+    await selectSection(page, 'return-backs', false);
+    await clickText(page, 'در راه', 'main .wh-tabs button');
+    await waitText(page, 'تغییر مقصد');
+    assert.doesNotMatch(await page.$eval('main', main => main.innerText), /سفارش تکراری/);
+    assert.deepEqual(await page.evaluate(() => (window as Window & { warehouseWrites?: string[] }).warehouseWrites), []);
   }));
 
 test('mobile receipt follows the exact line through quality control, put-away and stock verification', { timeout: 180000 }, () =>

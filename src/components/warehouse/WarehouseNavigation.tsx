@@ -1,5 +1,5 @@
 import {
-  Boxes, Layers, LayoutDashboard, Package, PackageCheck, RotateCcw,
+  Check, Boxes, Layers, LayoutDashboard, Package, PackageCheck, RotateCcw,
   ScanLine, Send, ShieldCheck, Truck, Undo2, Warehouse,
 } from 'lucide-react';
 import type { MouseEvent } from 'react';
@@ -77,19 +77,19 @@ export function WarehouseWorkflow({ section, navigate }: {
   const outbound = shippingStages.some(step => step.section === stageSection);
   if (!intake && !outbound) return null;
   const stages = intake ? receivingStages : shippingStages;
+  const position = stages.findIndex(item => item.section === stageSection);
   return (
-    <div className="space-y-2">
-      <nav aria-label={intake ? 'مراحل ورود کالا' : 'مراحل آماده‌سازی و ارسال سفارش'}
-        className="panel-surface p-1.5 sm:p-2.5">
-        <ol className="grid grid-cols-3 gap-1">
+    <div className="wh-stages">
+      <nav aria-label={intake ? 'مراحل ورود کالا' : 'مراحل آماده‌سازی و ارسال سفارش'} className="wh-track">
+        <ol>
           {stages.map((step, index) => {
             const current = step.section === stageSection;
             return (
-              <li key={step.section} className="min-w-0">
+              <li key={step.section} data-past={index < position || undefined}>
                 <a href={warehouseSectionHref(step.section)} aria-current={current ? 'step' : undefined}
                   onClick={event => followWarehouseLink(event, () => { if (!current) navigate(step.section); })}
-                  className={`flex h-full min-h-11 items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-center text-xs font-bold leading-5 sm:gap-2 sm:text-sm ${current ? 'bg-brand-deep text-white' : 'text-brand-deep hover:bg-brand-soft'}`}>
-                  <span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] ${current ? 'bg-white/15' : 'bg-brand-soft'}`}>{digits.format(index + 1)}</span>
+                  className="wh-step">
+                  <span aria-hidden="true">{index < position ? <Check size={16} /> : digits.format(index + 1)}</span>
                   {step.label}
                 </a>
               </li>
@@ -98,7 +98,7 @@ export function WarehouseWorkflow({ section, navigate }: {
         </ol>
       </nav>
       {stageSection === 'receive' && (
-        <nav aria-label="روش پیدا کردن محموله" className="flex flex-wrap items-center gap-1.5">
+        <nav aria-label="روش پیدا کردن محموله" className="wh-tabs">
           {receiptModes.map(mode => (
             <a key={mode.section} href={warehouseSectionHref(mode.section)} aria-current={mode.section === section ? 'page' : undefined}
               onClick={event => followWarehouseLink(event, () => { if (mode.section !== section) navigate(mode.section); })}

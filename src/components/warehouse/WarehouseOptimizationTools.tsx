@@ -6,7 +6,7 @@ interface Point { x: number; y: number; z: number; }
 interface Route { stops: { binCode: string; items: string[] }[]; missingBins: string[]; distanceMeters: number; algorithm: string; }
 
 const nf = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 });
-const detailClass = 'rounded-2xl border border-brand-border bg-white px-4';
+const detailClass = 'wh-tool rounded-2xl border border-brand-border bg-white px-4';
 const summaryClass = 'min-h-11 cursor-pointer py-3 text-sm font-extrabold text-brand-deep';
 const inputClass = 'min-h-11 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-brand sm:text-sm';
 const actionClass = 'min-h-11 rounded-xl bg-brand-deep px-4 py-2 text-sm font-bold text-white hover:bg-brand-deep/90 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60';
@@ -26,7 +26,11 @@ function CoordinateInputs({ value, onChange }: { value: Point; onChange: (point:
   );
 }
 
-export function BinSuggestions({ taskId, onSelect }: { taskId: string; onSelect: (bin: string) => void }) {
+export function BinSuggestions({ taskId, bins, onSelect }: {
+  taskId: string;
+  bins: { binCode: string; remainingVolumeCm3?: number }[];
+  onSelect: (bin: string) => void;
+}) {
   const [origin, setOrigin] = useState<Point>({ x: 0, y: 0, z: 0 });
   const [rows, setRows] = useState<{ binCode: string; distanceMeters: number }[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -56,13 +60,17 @@ export function BinSuggestions({ taskId, onSelect }: { taskId: string; onSelect:
         <button type="submit" disabled={busy} className={actionClass}>{busy ? 'در حال محاسبه…' : 'پیدا کردن قفسه مناسب'}</button>
         {error && <p role="alert" className="text-sm text-rose-800">{error}</p>}
         {rows?.length === 0 && <p role="status" className="text-sm text-slate-700">قفسهٔ مناسب پیدا نشد. مختصات و ظرفیت‌ها را بررسی کنید.</p>}
-        {rows?.map(bin => (
+        {rows?.map(bin => {
+          const free = bins.find(candidate => candidate.binCode === bin.binCode)?.remainingVolumeCm3;
+          return (
           <button type="button" key={bin.binCode} onClick={() => onSelect(bin.binCode)}
             className="flex min-h-11 w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-border bg-brand-bg px-3 py-2 text-sm font-medium text-brand-deep focus-visible:ring-2 focus-visible:ring-brand">
             <bdi className="break-all font-mono">{bin.binCode}</bdi>
             <span>{nf.format(bin.distanceMeters)} متر · انتخاب</span>
+            {free != null && <small className="w-full text-start">{nf.format(free)} سانتی‌متر مکعب آزاد</small>}
           </button>
-        ))}
+          );
+        })}
       </form>
     </details>
   );
@@ -106,8 +114,8 @@ export function PickingRoutePlanner({ orderIds }: { orderIds: string[] }) {
         {route && <div className="space-y-2 text-sm text-slate-700">
           {route.missingBins.length > 0 && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-amber-900">مسیر ناقص است. مختصات این قفسه‌ها در انبار ثبت نشده است. {route.missingBins.map(bin => <bdi className="me-2 break-all font-mono" key={bin}>{bin}</bdi>)}</p>}
           <p role="status" className="font-bold">{nf.format(route.distanceMeters)} متر · {route.algorithm === 'held-karp' ? 'مسیر دقیق' : 'مسیر تقریبی'}</p>
-          <ol className="space-y-2">{route.stops.map((stop, i) => <li key={stop.binCode} className="rounded-xl bg-brand-bg p-3">
-            <strong>{nf.format(i + 1)}. <bdi className="break-all font-mono">{stop.binCode}</bdi></strong>
+          <ol className="wh-route space-y-2">{route.stops.map((stop, i) => <li key={stop.binCode} className="rounded-xl bg-brand-bg p-3">
+            <strong><span>{nf.format(i + 1)}</span> <bdi className="break-all font-mono">{stop.binCode}</bdi></strong>
             {stop.items.map(item => <p key={item} className="mt-1 break-words text-slate-700">{item}</p>)}
           </li>)}</ol>
           <p>پس از آخرین قفسه به میز شروع برگردید.</p>

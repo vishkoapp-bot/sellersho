@@ -4,7 +4,7 @@ import { useToast } from '../../context/ToastContext';
 import { apiRequest } from '../../services/apiClient';
 import { listUnits, type ListUnitsResponse } from '../../services/unitsApi';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { WarehouseHeading, WarehouseProgress } from './WarehouseWorkspace';
 import { PickingRoutePlanner } from './WarehouseOptimizationTools';
 
 // Live contract (live bundles, read-only):
@@ -97,7 +97,7 @@ function PickingUnitChecklist({ orderItemId, allocatedCodes, onChecked }: {
   if (!result.codes.length) return <p className="mt-1 text-slate-600">{QUANTITY_ONLY_NOTE}</p>;
 
   return <div className="mt-1 space-y-1">
-    <p role="status" className="text-slate-500">{checkedCodes.length} از {result.codes.length} تیک خورد</p>
+    <WarehouseProgress value={checkedCodes.length} total={result.codes.length} label="کدهای بررسی‌شده" />
     <ul className="flex flex-wrap gap-2">
       {result.codes.map(code => <li key={code}>
         <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-slate-800">
@@ -196,7 +196,7 @@ export const WarehousePickingTab: React.FC<Props> = ({ onGoToPacking }) => {
 
   const firstOrderId = orders.find(order => order.status === 'picking')?.id ?? orders[0]?.id;
   return <div className="space-y-4 pb-6">
-    <SupplierSectionHeading title="جمع‌آوری سفارش" icon={<ScanLine />} description="سفارش را باز کنید و اقلام را از جایگاه‌های ثبت‌شده بردارید."
+    <WarehouseHeading title="جمع‌آوری سفارش" icon={<ScanLine />} description="سفارش را باز کنید و اقلام را از جایگاه‌های ثبت‌شده بردارید."
       action={<button type="button" aria-label="به‌روزرسانی صف جمع‌آوری" onClick={() => void reload()} disabled={loading || !!busyId}
         className="grid size-11 place-items-center rounded-xl border border-slate-200 bg-white text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
         <RefreshCw aria-hidden="true" className="size-4" />
@@ -204,11 +204,18 @@ export const WarehousePickingTab: React.FC<Props> = ({ onGoToPacking }) => {
     <SupplierResourceState loading={loading} error={loadError} retry={() => void reload()} />
     {!loading && !loadError && (orders.length ? <>
       <p className="text-sm font-bold text-brand-deep">{nf.format(orders.length)} سفارش در صف</p>
-      <div className="space-y-3">
-        {orders.map(order => <PickingOrderCard key={order.id} order={order} initiallyOpen={order.id === firstOrderId}
-          busy={!!busyId} submitting={busyId === order.id} onReview={shortage => void reviewStock(order, shortage)} onStart={() => void startPicking(order)} onComplete={() => void completePicking(order)} />)}
+      <div className="wh-columns">
+        <div className="space-y-3">
+          {orders.map(order => <PickingOrderCard key={order.id} order={order} initiallyOpen={order.id === firstOrderId}
+            busy={!!busyId} submitting={busyId === order.id} onReview={shortage => void reviewStock(order, shortage)} onStart={() => void startPicking(order)} onComplete={() => void completePicking(order)} />)}
+        </div>
+        <div className="wh-stack">
+          <div className="wh-hero"><span><ScanLine size={18} aria-hidden />صف جمع‌آوری</span>
+            <strong>{nf.format(orders.length)} سفارش</strong><p>پیش از پایان جمع‌آوری، کد واحدها را با فهرست تطبیق دهید.</p>
+          </div>
+          <PickingRoutePlanner orderIds={orders.map(order => order.id)} />
+        </div>
       </div>
-      <PickingRoutePlanner orderIds={orders.map(order => order.id)} />
     </> : <SupplierEmptyState icon={<ScanLine />} title="سفارشی در صف جمع‌آوری وجود ندارد." />)}
   </div>;
 };
@@ -269,6 +276,8 @@ function PickingOrderCard({ order, initiallyOpen, busy, submitting, onReview, on
       </ul> : <p className="text-sm text-slate-600">قلمی برای این سفارش نمایش داده نشده است.</p>}
       {typeof order.totalAmount === 'number' && <p className="text-sm text-slate-600">مبلغ سفارش <strong>{nf.format(Math.round(order.totalAmount))} تومان</strong></p>}
       {outstandingChecks && <p className="text-sm text-slate-600">برای ثبت پایان جمع‌آوری، کد همهٔ واحدهای فهرست را بررسی و علامت بزنید.</p>}
+      {order.stockReview === 'shortage' && needsStockCheck &&
+        <p className="wh-note">مغایرت ثبت شده است. بعد از اصلاح موجودی، تعداد اقلام را دوباره بررسی کنید.</p>}
       {needsStockCheck && <p className="text-sm text-slate-600">تعداد واقعی اقلام را با این فهرست تطبیق دهید و نتیجه را ثبت کنید.</p>}
       <button type="button" onClick={picking ? onComplete : needsStockCheck ? () => onReview(false) : onStart} disabled={busy || outstandingChecks || (needsStockCheck && !order.items?.length)}
         className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-deep px-4 py-2 text-sm font-bold text-white hover:bg-[#382660] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-60 sm:w-auto">

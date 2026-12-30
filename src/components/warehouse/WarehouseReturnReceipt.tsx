@@ -5,6 +5,7 @@ import { unitsApi } from '../../services/unitsApi';
 import { completeScan, unitMutationError, type ScannedUnit } from '../../utils/unitScan';
 import { UnitScanField } from '../common/UnitScanField';
 import { UnitStatusBadge } from '../common/UnitLookup';
+import { WarehouseProgress } from './WarehouseWorkspace';
 import { CustomerReturnBinEntry } from './CustomerReturnBinEntry';
 
 interface ReturnLine {
@@ -85,6 +86,7 @@ export function WarehouseReturnReceipt({ returnId, orderId, items, onReceived }:
           تعداد دریافتی
           <input type="number" value={line.quantity} readOnly dir="ltr" className="min-h-11 w-24 rounded-xl border border-slate-300 bg-white px-3 text-center" />
         </label>
+        <WarehouseProgress label="واحدهای اسکن‌شده" value={scans[line.id]?.length ?? 0} total={line.quantity} />
         <UnitScanField scans={scans[line.id] ?? []} quantity={line.quantity} disabled={busy || incomplete || !orderId}
           onChange={units => setScans(current => ({ ...current, [line.id]: units }))}
           onPending={value => setPending(current => ({ ...current, [line.id]: value }))}

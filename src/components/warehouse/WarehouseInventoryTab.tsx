@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { Layers, MapPin, RefreshCw, Search } from 'lucide-react';
 import { wmsApi, type WarehouseBinDto } from '../../services/wmsApi';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { WarehouseHeading, WarehouseProgress } from './WarehouseWorkspace';
 
 const count = new Intl.NumberFormat('fa-IR');
 const pageSize = 24;
@@ -17,6 +17,7 @@ function BinResult({ bin, showDetails }: { bin: WarehouseBinDto; showDetails: bo
         <div className="min-w-0">
           <h3 className="break-all text-base font-extrabold text-slate-900"><bdi className="font-mono">{bin.binCode}</bdi></h3>
           {location && <p className="mt-1 flex items-start gap-1.5 text-sm text-slate-600"><MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{location}</p>}
+          {bin.productTitle && <p className="font-bold text-brand-deep">{bin.productTitle}</p>}
         </div>
         {bin.capacityStatus && <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${bin.capacityStatus === 'verified' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>
           {capacityLabels[bin.capacityStatus]}
@@ -27,6 +28,9 @@ function BinResult({ bin, showDetails }: { bin: WarehouseBinDto; showDetails: bo
         <p className="font-bold">موجودی کل قفسه</p>
         <p className="font-mono">{count.format(bin.quantity)} عدد</p>
       </div>}
+      {bin.capacityVolumeCm3 != null && bin.remainingVolumeCm3 != null &&
+        <WarehouseProgress label="حجم استفاده‌شده و رزروشده (سانتی‌متر مکعب)"
+          value={bin.capacityVolumeCm3 - bin.remainingVolumeCm3} total={bin.capacityVolumeCm3} />}
       {bin.unavailableReason && <p className="text-sm text-amber-900">{bin.unavailableReason}</p>}
 
       <details open={showDetails}>
@@ -100,7 +104,7 @@ export function WarehouseBinInventory({ initialBinCode = '' }: { initialBinCode?
       {!loading && !error && results.length > 0 && (
         <>
           <p role="status" className="px-1 text-sm text-slate-600">{count.format(results.length)} قفسه</p>
-          <ul className="grid items-start gap-3">
+          <ul className="wh-inventory grid items-start gap-3">
             {results.slice(0, limit).map(bin => <BinResult key={bin.binCode} bin={bin} showDetails={results.length === 1} />)}
           </ul>
           {results.length > limit && <button type="button" onClick={() => setLimit(current => current + pageSize)}
@@ -116,7 +120,7 @@ export function WarehouseBinInventory({ initialBinCode = '' }: { initialBinCode?
 export function WarehouseInventoryTab({ initialBinCode }: { initialBinCode?: string }) {
   return (
     <div className="space-y-4 pb-6">
-      <SupplierSectionHeading title="موجودی قفسه‌ها" description="کالا و ظرفیت ثبت‌شده را در قفسه مقصد بررسی کنید." icon={<Layers />} />
+      <WarehouseHeading title="موجودی قفسه‌ها" description="کالا و ظرفیت ثبت‌شده را در قفسه مقصد بررسی کنید." icon={<Layers />} />
       <WarehouseBinInventory key={initialBinCode} initialBinCode={initialBinCode} />
     </div>
   );

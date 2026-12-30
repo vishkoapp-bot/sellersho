@@ -5,7 +5,7 @@ import { CarrierOptionDto, ReturnFinancialEventDto, ReturnParcelDto, SupplierRet
 import { apiRequest } from '../../services/apiClient';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { WarehouseHeading, WarehouseFilters, WarehouseFacts, WarehouseProgress } from './WarehouseWorkspace';
 
 const labels: Record<string, string> = {
   awaiting_return_test: 'در انتظار بررسی', approved: 'تأیید شده', rejected: 'رد شده', packed: 'بسته‌بندی شده',
@@ -442,6 +442,8 @@ export function WarehouseReturnsTab() {
           event.preventDefault();
           void run(item.id, () => warehouseReturnsApi.inspect(item.id, Number(value.accepted), Number(value.failed), note || 'نتیجه QC ثبت شد'), 'نتیجه QC ثبت شد.');
         }}>
+          <h4>بازرسی مرجوعی تأمین‌کننده</h4>
+          <WarehouseProgress value={Number(value.accepted) + Number(value.failed)} total={item.requestedQuantity} label="تعداد بررسی‌شده" />
           <div className="grid grid-cols-2 gap-2 text-sm text-slate-700">
             <label className="min-w-0 space-y-1">تعداد سالم
               <input type="number" min="0" step="1" required value={value.accepted} className={inputClass}
@@ -462,55 +464,84 @@ export function WarehouseReturnsTab() {
     return null;
   };
 
+  const [filter, setFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const matches = (item: SupplierReturnRequestDto) => {
+    const inGroup = !filter || (filter === 'qc' ? ['received_pending_qc', 'qc_failed'].includes(item.status)
+      : filter === 'requests' ? item.status === 'awaiting_return_test'
+      : ['approved', 'packed', 'pickup_pending', 'postal_pending', 'in_transit'].includes(item.status));
+    return inGroup && [item.productTitle, item.id, item.warehouseName].some(value => value?.toLowerCase().includes(search.trim().toLowerCase()));
+  };
+  const [activeId, setActiveId] = useState<string>();
+  const first = items.find(item => item.id && item.id === activeId && matches(item)) ?? items.find(matches);
   return (
     <div className="space-y-4 pb-6">
-      <SupplierSectionHeading title="مرجوعی تأمین‌کنندگان" description="درخواست‌ها، تحویل مرسوله و نتیجه کنترل کیفیت را ثبت کنید." icon={<RotateCcw />}
+      <WarehouseHeading title="مرجوعی تأمین‌کنندگان" description="درخواست‌ها، تحویل مرسوله و نتیجه کنترل کیفیت را ثبت کنید." icon={<RotateCcw />}
         action={<button type="button" onClick={() => void reload()} disabled={loading || busy !== null} className={secondaryClass}>
           <RefreshCw aria-hidden="true" className={`size-4 ${loading ? 'motion-safe:animate-spin' : ''}`} />به‌روزرسانی
         </button>} />
       <SupplierResourceState loading={loading} error={loadError} retry={() => void reload()} />
       {!loading && !loadError && items.length === 0 && <SupplierEmptyState icon={<RotateCcw />} title="درخواست مرجوعی فعالی وجود ندارد." />}
-      {!loading && !loadError && items.map(item => (
-        <section key={item.id} className="min-w-0 space-y-3 rounded-[22px] border border-brand-border bg-white p-4 shadow-sm sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h3 className="break-words text-base font-extrabold text-slate-900">{item.productTitle}</h3>
-              <p className="text-sm text-slate-600">{fa.format(item.requestedQuantity)} عدد{item.warehouseName && ` · ${item.warehouseName}`}</p>
-            </div>
-            <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-bold text-brand-deep">{labels[item.status] || item.status}</span>
-          </div>
-          {action(item)}
-          {(parcels[item.id] || []).filter(parcel => parcel.status === 'draft').map(parcel => (
-            <div key={parcel.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-bg p-3 text-sm text-slate-700">
-              <p>مرسوله {fa.format(parcel.parcelNumber)}{parcel.finalCharge != null && ` · ${fa.format(parcel.finalCharge)} تومان`}</p>
-              <button type="button" disabled={busy !== null} className={secondaryClass}
-                onClick={() => void run(item.id, async () => {
-                  await warehouseReturnsApi.confirmCharge(item.id, parcel.id);
-                  await loadParcels(item.id);
-                }, 'اثر مالی مرسوله تأیید شد.')}>تأیید مبلغ و اثر مالی</button>
-            </div>
-          ))}
-          <details className="border-t border-brand-border">
-            <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-bold text-brand-deep">جزئیات مرجوعی و مرسوله‌ها</summary>
-            <div className="space-y-2 text-sm text-slate-700">
-              <p>شناسه <bdi className="break-all font-mono">{item.id}</bdi></p>
-              <p>{item.collectionMethod === 'postal' ? 'ارسال با شرکت حمل' : 'تحویل توسط تأمین‌کننده'}</p>
-              {item.reason && <p className="break-words">علت {item.reason}</p>}
-              {(parcels[item.id] || []).map(parcel => (
-                <div key={parcel.id} className="space-y-1 rounded-xl border border-brand-border p-3">
-                  <p>مرسوله {fa.format(parcel.parcelNumber)} · {labels[parcel.status] || parcel.status} · {parcel.paymentMethod === 'sender_pays' ? 'پرداخت فرستنده' : 'پس‌کرایه گیرنده'}</p>
-                  <p>{parcel.origin} ← {parcel.destination} · {fa.format(parcel.weightGrams)} گرم · {fa.format(parcel.lengthMm)} × {fa.format(parcel.widthMm)} × {fa.format(parcel.heightMm)} میلی‌متر</p>
-                  {parcel.finalCharge != null && <p>مبلغ نهایی {fa.format(parcel.finalCharge)} تومان</p>}
-                  {(financialEvents[item.id] || []).filter(event => event.parcelId === parcel.id).map(event => <p key={event.id} className="text-emerald-800">
-                    <bdi>{event.operation}</bdi> · {fa.format(event.amount)} تومان{event.ledgerEntryId && <> · سند <bdi className="break-all font-mono">{event.ledgerEntryId}</bdi></>}
-                  </p>)}
+      {!loading && !loadError && !!items.length && <WarehouseFilters value={filter} change={setFilter}
+        options={[['', 'همه'], ['requests', 'درخواست‌ها'], ['parcels', 'مرسوله‌ها'], ['qc', 'کنترل کیفیت']]} />}
+      <div className="wh-columns">
+        <div className="wh-stack">
+          {!loading && !loadError && !!items.length && <>
+            <input type="search" className="wh-search" placeholder="نام کالا، انبار یا شناسه" aria-label="جست‌وجوی مرجوعی تأمین‌کننده"
+              value={search} onChange={event => setSearch(event.target.value)} />
+            {!first && <p role="status">مرجوعی با این مشخصات پیدا نشد.</p>}
+          </>}
+          {!loading && !loadError && items.map(item => (
+            <section hidden={!matches(item)}
+                onFocus={() => setActiveId(item.id)} onClick={() => setActiveId(item.id)} key={item.id} className="min-w-0 space-y-3 rounded-[22px] border border-brand-border bg-white p-4 shadow-sm sm:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="break-words text-base font-extrabold text-slate-900">{item.productTitle}</h3>
+                  <p className="text-sm text-slate-600">{fa.format(item.requestedQuantity)} عدد{item.warehouseName && ` · ${item.warehouseName}`}</p>
+                </div>
+                <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-bold text-brand-deep">{labels[item.status] || item.status}</span>
+              </div>
+              {action(item)}
+              {(parcels[item.id] || []).filter(parcel => parcel.status === 'draft').map(parcel => (
+                <div key={parcel.id} className="wh-charge">
+                  <h4>تأیید هزینهٔ برگشت</h4>
+                  <p>{parcel.origin} ← {parcel.destination} · {parcel.paymentMethod === 'sender_pays' ? 'پرداخت فرستنده' : 'پس‌کرایه گیرنده'}</p>
+                  <p>مرسوله {fa.format(parcel.parcelNumber)}{parcel.finalCharge != null && ` · ${fa.format(parcel.finalCharge)} تومان`}</p>
+                  <p>پیش از ثبت اثر مالی، مبلغ نهایی و پرداخت‌کننده را بررسی کنید.</p>
+                  <button type="button" disabled={busy !== null} className={secondaryClass}
+                    onClick={() => void run(item.id, async () => {
+                      await warehouseReturnsApi.confirmCharge(item.id, parcel.id);
+                      await loadParcels(item.id);
+                    }, 'اثر مالی مرسوله تأیید شد.')}>تأیید مبلغ و اثر مالی</button>
                 </div>
               ))}
-              <button type="button" onClick={() => setPriceReviewReturnId(item.id)} className={secondaryClass}>بازبینی قیمت مرجوعی</button>
-            </div>
-          </details>
-        </section>
-      ))}
+              <details className="border-t border-brand-border">
+                <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-bold text-brand-deep">جزئیات مرجوعی و مرسوله‌ها</summary>
+                <div className="space-y-2 text-sm text-slate-700">
+                  <p>شناسه <bdi className="break-all font-mono">{item.id}</bdi></p>
+                  <p>{item.collectionMethod === 'postal' ? 'ارسال با شرکت حمل' : 'تحویل توسط تأمین‌کننده'}</p>
+                  {item.reason && <p className="break-words">علت {item.reason}</p>}
+                  {(parcels[item.id] || []).map(parcel => (
+                    <div key={parcel.id} className="space-y-1 rounded-xl border border-brand-border p-3">
+                      <p>مرسوله {fa.format(parcel.parcelNumber)} · {labels[parcel.status] || parcel.status} · {parcel.paymentMethod === 'sender_pays' ? 'پرداخت فرستنده' : 'پس‌کرایه گیرنده'}</p>
+                      <p>{parcel.origin} ← {parcel.destination} · {fa.format(parcel.weightGrams)} گرم · {fa.format(parcel.lengthMm)} × {fa.format(parcel.widthMm)} × {fa.format(parcel.heightMm)} میلی‌متر</p>
+                      {parcel.finalCharge != null && <p>مبلغ نهایی {fa.format(parcel.finalCharge)} تومان</p>}
+                      {(financialEvents[item.id] || []).filter(event => event.parcelId === parcel.id).map(event => <p key={event.id} className="text-emerald-800">
+                        <bdi>{event.operation}</bdi> · {fa.format(event.amount)} تومان{event.ledgerEntryId && <> · سند <bdi className="break-all font-mono">{event.ledgerEntryId}</bdi></>}
+                      </p>)}
+                    </div>
+                  ))}
+                  <button type="button" onClick={() => setPriceReviewReturnId(item.id)} className={secondaryClass}>بازبینی قیمت مرجوعی</button>
+                </div>
+              </details>
+            </section>
+          ))}
+        </div>
+        {!loading && !loadError && first && <WarehouseFacts title={first.productTitle} rows={[
+          ['شناسه', first.id], ['تعداد', fa.format(first.requestedQuantity)], ['انبار', first.warehouseName],
+          ['وضعیت', labels[first.status] || first.status], ['علت', first.reason],
+        ]} />}
+      </div>
       {priceReviewReturnId && <SupplierDialog titleId={priceReviewTitleId} onDismiss={() => setPriceReviewReturnId(null)} wide>
         <SupplierDialogHeading id={priceReviewTitleId} title="بازبینی قیمت مرجوعی" onClose={() => setPriceReviewReturnId(null)} />
         <WarehousePriceReviewSection key={priceReviewReturnId} returnId={priceReviewReturnId} />

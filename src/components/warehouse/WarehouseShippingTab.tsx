@@ -8,7 +8,7 @@ import { wmsApi, type ShippingManifestDto } from '../../services/wmsApi';
 import { toPersianDigits } from '../../utils/formatters';
 import { normalizePersianText } from '../../utils/routing';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { WarehouseFilters, WarehouseHeading } from './WarehouseWorkspace';
 import { useWarehousePrint, WarehousePackageLabel, type WarehouseDeliveryAddress } from './WarehousePrintDocument';
 import { getOutboundOrders } from './warehouseOutboundQueue';
 
@@ -83,43 +83,56 @@ export const WarehouseShippingTab: React.FC<Props> = ({ selectedOrderNumber, sel
   };
 
   return <div className="space-y-4 pb-6">
-    <SupplierSectionHeading title="رهگیری و تحویل" icon={<Truck />} description="ابتدا کد رهگیری شرکت حمل را ثبت کنید. پس از تحویل فیزیکی بسته، تحویل را تأیید کنید."
+    <WarehouseHeading title="رهگیری و تحویل" icon={<Truck />} description="ابتدا کد رهگیری شرکت حمل را ثبت کنید. پس از تحویل فیزیکی بسته، تحویل را تأیید کنید."
       action={!shipped && <button type="button" aria-label="به‌روزرسانی صف تحویل" onClick={() => void reload()} disabled={loading || busy}
         className="grid size-11 place-items-center rounded-xl border border-slate-200 bg-white text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
         <RefreshCw aria-hidden="true" className="size-4" />
       </button>} />
-    {shipped ? <section className="space-y-3 rounded-[22px] border border-emerald-200 bg-white p-4 shadow-sm sm:p-5">
-      <div role="status" className="space-y-2">
-        <h3 ref={receiptHeading} tabIndex={-1} className="flex items-center gap-2 text-base font-extrabold text-emerald-800">
-          <CheckCircle2 aria-hidden="true" className="size-5 shrink-0" /> تحویل سفارش <bdi className="font-mono">{shipped.order.orderNumber}</bdi> ثبت شد
-        </h3>
-        <p className="break-words text-sm text-slate-700">شرکت حمل <strong>{shipped.carrier}</strong></p>
-        {shipped.trackingNumber
-          ? <p className="break-words text-sm text-slate-700">کد رهگیری شرکت حمل <bdi dir="ltr" className="font-mono font-bold">{shipped.trackingNumber}</bdi></p>
-          : <p className="text-sm text-slate-700">کد رهگیری شرکت حمل ثبت نشده است.</p>}
+    <div className="wh-columns">
+      <div className="wh-stack">
+        {shipped ? <section className="space-y-3 rounded-[22px] border border-emerald-200 bg-white p-4 shadow-sm sm:p-5">
+          <div role="status" className="space-y-2">
+            <h3 ref={receiptHeading} tabIndex={-1} className="flex items-center gap-2 text-base font-extrabold text-emerald-800">
+              <CheckCircle2 aria-hidden="true" className="size-5 shrink-0" /> تحویل سفارش <bdi className="font-mono">{shipped.order.orderNumber}</bdi> ثبت شد
+            </h3>
+            <p className="break-words text-sm text-slate-700">شرکت حمل <strong>{shipped.carrier}</strong></p>
+            {shipped.trackingNumber
+              ? <p className="break-words text-sm text-slate-700">کد رهگیری شرکت حمل <bdi dir="ltr" className="font-mono font-bold">{shipped.trackingNumber}</bdi></p>
+              : <p className="text-sm text-slate-700">کد رهگیری شرکت حمل ثبت نشده است.</p>}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <OrderSalesInvoiceButton order={shipped.order} items={shipped.order.invoiceItems ?? (shipped.order.fulfillmentMethod === 'mixed' ? [] : shipped.order.items ?? [])} logo={stores.find(store => store.id === shipped.order.storeId)?.logo} />
+            <button type="button" onClick={returnToQueue} className={secondaryButton}>بازگشت به صف تحویل</button>
+          </div>
+        </section> : <>
+          <SupplierResourceState loading={loading} error={loadError} retry={() => void reload()} />
+          {!loading && !loadError && <>
+            {!fromPacking && orders.length > 1 && <label className="block rounded-2xl border border-[#e6e2f0] bg-white p-4 text-sm font-bold text-slate-800">
+              بسته آماده تحویل
+              <select aria-label="بسته آماده تحویل" className={fieldClass} value={chosenId ?? ''} disabled={busy} onChange={event => setChosenId(event.target.value || null)}>
+                <option value="">سفارش را انتخاب کنید</option>
+                {orders.map(order => <option key={order.id} value={order.id}>{[order.orderNumber, order.storeName, order.customerName].filter(Boolean).join(' · ')}</option>)}
+              </select>
+            </label>}
+            {activeOrder ? <ShipOrderForm key={activeOrder.id} order={activeOrder} busy={busy} setBusy={setBusy} onShipped={setShipped} print={print} logo={stores.find(store => store.id === activeOrder.storeId)?.logo} />
+              : fromPacking || chosenId ? <SupplierEmptyState icon={<Truck />} title="سفارش انتخاب‌شده در صف تحویل نیست."
+                action={<button type="button" onClick={returnToQueue} className={`${secondaryButton} mx-auto`}>مشاهدهٔ صف تحویل</button>} />
+                : !orders.length && <SupplierEmptyState icon={<Truck />} title="بسته‌ای آماده تحویل نیست." description="سفارش پس از بسته‌بندی در این صف قرار می‌گیرد." />}
+            {fromPacking && activeOrder && <button type="button" className={secondaryButton} disabled={busy} onClick={returnToQueue}>مشاهدهٔ صف تحویل</button>}
+          </>}
+        </>}
       </div>
-      <div className="flex flex-wrap gap-2">
-        <OrderSalesInvoiceButton order={shipped.order} items={shipped.order.invoiceItems ?? (shipped.order.fulfillmentMethod === 'mixed' ? [] : shipped.order.items ?? [])} logo={stores.find(store => store.id === shipped.order.storeId)?.logo} />
-        <button type="button" onClick={returnToQueue} className={secondaryButton}>بازگشت به صف تحویل</button>
+      <div className="wh-stack">
+        {!shipped && !loading && !loadError && orders.length > 0 && <div className="wh-card wh-shipping">
+          <h2>صف تحویل</h2>
+          {orders.map(order => <button key={order.id} type="button" disabled={busy || fromPacking}
+            aria-pressed={activeOrder?.id === order.id} onClick={() => setChosenId(order.id)}>
+            <bdi>{order.orderNumber}</bdi><small>{order.customerCity || order.storeName}</small>
+          </button>)}
+        </div>}
+        <ShippingManifests print={print} />
       </div>
-    </section> : <>
-      <SupplierResourceState loading={loading} error={loadError} retry={() => void reload()} />
-      {!loading && !loadError && <>
-        {!fromPacking && orders.length > 1 && <label className="block rounded-2xl border border-[#e6e2f0] bg-white p-4 text-sm font-bold text-slate-800">
-          بسته آماده تحویل
-          <select aria-label="بسته آماده تحویل" className={fieldClass} value={chosenId ?? ''} disabled={busy} onChange={event => setChosenId(event.target.value || null)}>
-            <option value="">سفارش را انتخاب کنید</option>
-            {orders.map(order => <option key={order.id} value={order.id}>{[order.orderNumber, order.storeName, order.customerName].filter(Boolean).join(' · ')}</option>)}
-          </select>
-        </label>}
-        {activeOrder ? <ShipOrderForm key={activeOrder.id} order={activeOrder} busy={busy} setBusy={setBusy} onShipped={setShipped} print={print} logo={stores.find(store => store.id === activeOrder.storeId)?.logo} />
-          : fromPacking || chosenId ? <SupplierEmptyState icon={<Truck />} title="سفارش انتخاب‌شده در صف تحویل نیست."
-            action={<button type="button" onClick={returnToQueue} className={`${secondaryButton} mx-auto`}>مشاهدهٔ صف تحویل</button>} />
-            : !orders.length && <SupplierEmptyState icon={<Truck />} title="بسته‌ای آماده تحویل نیست." description="سفارش پس از بسته‌بندی در این صف قرار می‌گیرد." />}
-        {fromPacking && activeOrder && <button type="button" className={secondaryButton} disabled={busy} onClick={returnToQueue}>مشاهدهٔ صف تحویل</button>}
-      </>}
-    </>}
-    <ShippingManifests print={print} />
+    </div>
     {printable}
   </div>;
 };
@@ -218,6 +231,8 @@ function ShipOrderForm({ order, busy, setBusy, onShipped, print, logo }: {
 function ShippingManifests({ print }: { print: (sheet: React.ReactNode) => void }) {
   const { success, error } = useToast();
   const [manifests, setManifests] = useState<ShippingManifestDto[]>([]);
+  const [filter, setFilter] = useState('');
+  const visible = manifests.filter(batch => !filter || batch.status === filter);
   const [requested, setRequested] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -272,8 +287,10 @@ function ShippingManifests({ print }: { print: (sheet: React.ReactNode) => void 
         <button type="button" onClick={() => void reload()} disabled={!!dispatchingId} className={secondaryButton}>
           <RefreshCw aria-hidden="true" className="size-4" /> به‌روزرسانی مانیفست‌ها
         </button>
-        {manifests.length ? <ul className="space-y-2">
-          {manifests.map(batch => <li key={batch.id} className="space-y-2 rounded-xl bg-slate-50 p-3 text-sm">
+        {!!manifests.length && <WarehouseFilters value={filter} change={setFilter}
+          options={[['', 'همه'], ['pending_pickup', 'در انتظار تحویل'], ['handed_over', 'تحویل‌شده']]} />}
+        {visible.length ? <ul className="space-y-2">
+          {visible.map(batch => <li key={batch.id} className="space-y-2 rounded-xl bg-slate-50 p-3 text-sm">
             <div className="flex flex-wrap justify-between gap-2">
               <bdi className="break-all font-mono font-bold text-slate-900">{batch.id}</bdi>
               <span className="text-slate-700">{batch.status === 'handed_over' ? 'تحویل داده شد' : batch.status === 'pending_pickup' ? 'در انتظار تحویل' : 'وضعیت نامشخص'}</span>

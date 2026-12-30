@@ -3,7 +3,7 @@ import { ArrowLeft, CheckCircle2, Package, RefreshCw, ScanBarcode } from 'lucide
 import { type InboundShipmentDto, type UnitReceiptResult, wmsApi } from '../../services/wmsApi';
 import { normalizePersianText } from '../../utils/routing';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { WarehouseHeading, WarehouseFilters, WarehouseFacts, WarehouseProgress } from './WarehouseWorkspace';
 import { WarehouseInboundLineReceipt } from './WarehouseInboundLineReceipt';
 
 interface Props {
@@ -79,7 +79,15 @@ export function WarehouseInboundTab({ onGoToQC }: Props) {
   useEffect(() => { if (selectedId) detailHeading.current?.focus(); }, [selectedId]);
 
   const shipment = shipments.find(item => item.id === selectedId);
-  const queue = shipments.filter(item => openStatuses.has(item.status));
+  const [filter, setFilter] = useState('open');
+  const [query, setQuery] = useState('');
+  const term = normalizePersianText(query.trim()).toLowerCase();
+  const queue = shipments.filter(item => {
+    const match = filter === 'open' ? openStatuses.has(item.status)
+      : filter === 'transit' ? item.status === 'in_transit' : ['received', 'qc_passed', 'qc_failed'].includes(item.status);
+    return match && (!term || normalizePersianText([item.id, item.supplierName].join(' ')).toLowerCase().includes(term));
+  });
+  const preview = shipment ?? queue[0];
   const lines = (shipment?.items ?? []) as ManifestLine[];
   const hasExactLines = lines.some(lineIdFor);
   const isOpen = !!shipment && openStatuses.has(shipment.status);
@@ -176,106 +184,120 @@ export function WarehouseInboundTab({ onGoToQC }: Props) {
 
   return (
     <div className="space-y-4 pb-6 sm:space-y-5">
-      <SupplierSectionHeading title="محموله‌های ورودی" description="کد مانیفست را اسکن کنید یا محموله را از صف باز کنید." icon={<Package />} />
-      <form onSubmit={lookup} className="space-y-2 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-        <label htmlFor="warehouse-manifest-code" className="block text-sm font-extrabold text-[#261b41]">کد مانیفست</label>
-        <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-          <input ref={scanInput} id="warehouse-manifest-code" value={code}
-            onChange={event => { setCode(event.target.value); setLookupError(''); }} disabled={busy}
-            placeholder="کد محموله را اسکن یا وارد کنید" className={inputClass + ' font-mono'} autoComplete="off" spellCheck={false}
-            autoCapitalize="characters" enterKeyHint="search" dir="ltr" />
-          <button disabled={loading || !!loadError || busy} type="submit" className={primaryButton}>
-            <ScanBarcode aria-hidden="true" className="size-4" /> جست‌وجوی محموله
-          </button>
-        </div>
-        {lookupError && <p role="alert" className="text-sm text-rose-800">{lookupError}</p>}
-      </form>
-
-      <SupplierResourceState loading={loading} error={loadError} retry={() => void reload()} />
-
-      {shipment ? (
-        <section aria-labelledby="warehouse-manifest-details" className="space-y-4 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
-            <div className="min-w-0">
-              <h3 ref={detailHeading} tabIndex={-1} id="warehouse-manifest-details" className="text-base font-extrabold text-[#261b41]">محتویات محموله</h3>
-              <bdi dir="ltr" className="break-all font-mono text-sm font-bold text-slate-700">{shipment.id}</bdi>
+      <WarehouseHeading title="محموله‌های ورودی" description="کد مانیفست را اسکن کنید یا محموله را از صف باز کنید." icon={<Package />} />
+      <div className="wh-columns">
+        <div className="wh-stack">
+          <form onSubmit={lookup} className="space-y-2 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
+            <label htmlFor="warehouse-manifest-code" className="block text-sm font-extrabold text-[#261b41]">کد مانیفست</label>
+            <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+              <input ref={scanInput} id="warehouse-manifest-code" value={code}
+                onChange={event => { setCode(event.target.value); setLookupError(''); }} disabled={busy}
+                placeholder="کد محموله را اسکن یا وارد کنید" className={inputClass + ' font-mono'} autoComplete="off" spellCheck={false}
+                autoCapitalize="characters" enterKeyHint="search" dir="ltr" />
+              <button disabled={loading || !!loadError || busy} type="submit" className={primaryButton}>
+                <ScanBarcode aria-hidden="true" className="size-4" /> جست‌وجوی محموله
+              </button>
             </div>
-            <button type="button" className={secondaryButton} disabled={busy} onClick={returnToQueue}>بازگشت به صف</button>
-          </div>
-          <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-            <div><dt className="text-slate-600">تأمین‌کننده</dt><dd className="font-bold">{shipment.supplierName || 'ثبت نشده'}</dd></div>
-            <div><dt className="text-slate-600">حامل</dt><dd className="font-bold">{shipment.carrier || 'ثبت نشده'}</dd></div>
-            <div><dt className="text-slate-600">کارتن مورد انتظار</dt><dd className="font-bold">{shipment.cartonsCount?.toLocaleString('fa-IR') ?? '—'}</dd></div>
-            <div><dt className="text-slate-600">واحد مورد انتظار</dt><dd className="font-bold">{shipment.itemsCount?.toLocaleString('fa-IR') ?? '—'}</dd></div>
-          </dl>
-          {isOpen && hasExactLines && (
+            {lookupError && <p role="alert" className="text-sm text-rose-800">{lookupError}</p>}
+          </form>
+
+          <SupplierResourceState loading={loading} error={loadError} retry={() => void reload()} />
+
+          {shipment ? (
+            <section aria-labelledby="warehouse-manifest-details" className="space-y-4 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+                <div className="min-w-0">
+                  <h3 ref={detailHeading} tabIndex={-1} id="warehouse-manifest-details" className="text-base font-extrabold text-[#261b41]">محتویات محموله</h3>
+                  <bdi dir="ltr" className="break-all font-mono text-sm font-bold text-slate-700">{shipment.id}</bdi>
+                </div>
+                <button type="button" className={secondaryButton} disabled={busy} onClick={returnToQueue}>بازگشت به صف</button>
+              </div>
+              <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                <div><dt className="text-slate-600">تأمین‌کننده</dt><dd className="font-bold">{shipment.supplierName || 'ثبت نشده'}</dd></div>
+                <div><dt className="text-slate-600">حامل</dt><dd className="font-bold">{shipment.carrier || 'ثبت نشده'}</dd></div>
+                <div><dt className="text-slate-600">کارتن مورد انتظار</dt><dd className="font-bold">{shipment.cartonsCount?.toLocaleString('fa-IR') ?? '—'}</dd></div>
+                <div><dt className="text-slate-600">واحد مورد انتظار</dt><dd className="font-bold">{shipment.itemsCount?.toLocaleString('fa-IR') ?? '—'}</dd></div>
+              </dl>
+              {isOpen && hasExactLines && (
+                <div className="space-y-3">
+                  <p className="text-sm leading-6 text-slate-600">محتویات را بشمارید و دریافت را برای هر ردیف دارای شناسه ثبت کنید.</p>
+                  {lines.map(line => {
+                    const lineId = lineIdFor(line);
+                    return lineId && <WarehouseInboundLineReceipt key={lineId} lineId={lineId} expected={line.quantity ?? 0}
+                      title={line.productTitle || line.product_title} productId={line.productId || line.product_id}
+                      variantId={line.variantId || line.variant_id} receipt={receipts[lineId]}
+                      onReceived={result => setReceipts(current => ({ ...current, [lineId]: result }))} />;
+                  })}
+                  {lines.some(line => !lineIdFor(line)) && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">بعضی اقلام این مانیفست شناسه ردیف دریافت ندارند و به بررسی نیاز دارند.</p>}
+                </div>
+              )}
+              {isOpen && !hasExactLines && recorded.size > 0 && (
+                <form onSubmit={event => { event.preventDefault(); void receiveManifest(); }} className="space-y-3">
+                  <p className="text-sm leading-6 text-slate-600">کالاها را از روی مانیفست بشمارید و تعداد کل دریافتی هر کالا را ثبت کنید.</p>
+                  {[...recorded].map(([id, line]) => (
+                    <label key={id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-brand-bg p-3 text-sm">
+                      <span className="min-w-0">
+                        <bdi dir="ltr" className="block break-all font-mono font-bold">{id}</bdi>
+                        <span className="text-slate-600">مورد انتظار {line.declared.toLocaleString('fa-IR')} واحد{line.scanned > 0 && ' · شمارش ثبت‌شده ' + line.scanned.toLocaleString('fa-IR')}</span>
+                      </span>
+                      <span className="w-32">
+                        تعداد کل دریافتی
+                        <input type="text" inputMode="numeric" dir="ltr" required value={counts[id] ?? ''} disabled={busy}
+                          onChange={event => setCounts(current => ({ ...current, [id]: event.target.value }))} className={inputClass + ' mt-1'} />
+                      </span>
+                    </label>
+                  ))}
+                  <button data-manifest-submit type="submit" className={primaryButton + ' w-full sm:w-auto'} disabled={busy || loading || !!loadError}>
+                    {busy ? 'در حال ثبت دریافت…' : 'تأیید دریافت محموله'}
+                  </button>
+                </form>
+              )}
+              {isOpen && !hasExactLines && recorded.size === 0 && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">اطلاعات اقلام این مانیفست برای ثبت دریافت کامل نیست.</p>}
+              {!isOpen && <p className="text-sm font-bold text-slate-700">{statusLabels[shipment.status] ?? 'وضعیت نامشخص'}</p>}
+              {receiptError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{receiptError}</p>}
+              {hasReceipt && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                  <p role="status" className="flex items-center gap-2 text-sm font-bold text-emerald-800"><CheckCircle2 aria-hidden="true" className="size-4" />{completed.has(shipment.id) ? 'دریافت محموله ثبت شد.' : 'محموله دارای دریافت ثبت‌شده است.'}</p>
+                  <button type="button" onClick={() => onGoToQC(shipment.id)} disabled={busy} className={secondaryButton + ' bg-white'}>
+                    رفتن به کنترل کیفیت <ArrowLeft aria-hidden="true" className="size-4" />
+                  </button>
+                </div>
+              )}
+            </section>
+          ) : !loading && !loadError && (
             <div className="space-y-3">
-              <p className="text-sm leading-6 text-slate-600">محتویات را بشمارید و دریافت را برای هر ردیف دارای شناسه ثبت کنید.</p>
-              {lines.map(line => {
-                const lineId = lineIdFor(line);
-                return lineId && <WarehouseInboundLineReceipt key={lineId} lineId={lineId} expected={line.quantity ?? 0}
-                  title={line.productTitle || line.product_title} productId={line.productId || line.product_id}
-                  variantId={line.variantId || line.variant_id} receipt={receipts[lineId]}
-                  onReceived={result => setReceipts(current => ({ ...current, [lineId]: result }))} />;
-              })}
-              {lines.some(line => !lineIdFor(line)) && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">بعضی اقلام این مانیفست شناسه ردیف دریافت ندارند و به بررسی نیاز دارند.</p>}
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-base font-extrabold text-[#261b41]">صف دریافت</h3>
+                <button type="button" onClick={() => void reload()} className={secondaryButton}>
+                  <RefreshCw aria-hidden="true" className="size-4" /> به‌روزرسانی
+                </button>
+              </div>
+              <WarehouseFilters value={filter} change={setFilter} options={[['open', 'صف دریافت'], ['transit', 'در راه'], ['received', 'دریافت‌شده']]} />
+              <input type="search" className={inputClass} aria-label="جست‌وجوی محموله یا تأمین‌کننده" placeholder="کد محموله یا نام تأمین‌کننده"
+                value={query} onChange={event => setQuery(event.target.value)} />
+              {queue.length === 0 ? <SupplierEmptyState icon={<Package />} title={query || filter !== 'open' ? 'محموله‌ای با این مشخصات پیدا نشد.' : 'محموله‌ای در صف دریافت نیست.'} /> :
+                <ul className="space-y-2">
+                  {queue.map(item => (
+                    <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e6e2f0] bg-white p-3 shadow-sm sm:p-4">
+                      <div className="min-w-0">
+                        <bdi dir="ltr" className="block break-all font-mono text-sm font-extrabold text-[#261b41]">{item.id}</bdi>
+                        <p className="text-sm leading-6 text-slate-600">{item.supplierName || 'تأمین‌کننده ثبت نشده'} · {statusLabels[item.status]}</p>
+                      </div>
+                      <button type="button" onClick={() => inspect(item)} className={secondaryButton}>بررسی محموله</button>
+                    </li>
+                  ))}
+                </ul>}
             </div>
           )}
-          {isOpen && !hasExactLines && recorded.size > 0 && (
-            <form onSubmit={event => { event.preventDefault(); void receiveManifest(); }} className="space-y-3">
-              <p className="text-sm leading-6 text-slate-600">کالاها را از روی مانیفست بشمارید و تعداد کل دریافتی هر کالا را ثبت کنید.</p>
-              {[...recorded].map(([id, line]) => (
-                <label key={id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-brand-bg p-3 text-sm">
-                  <span className="min-w-0">
-                    <bdi dir="ltr" className="block break-all font-mono font-bold">{id}</bdi>
-                    <span className="text-slate-600">مورد انتظار {line.declared.toLocaleString('fa-IR')} واحد{line.scanned > 0 && ' · شمارش ثبت‌شده ' + line.scanned.toLocaleString('fa-IR')}</span>
-                  </span>
-                  <span className="w-32">
-                    تعداد کل دریافتی
-                    <input type="text" inputMode="numeric" dir="ltr" required value={counts[id] ?? ''} disabled={busy}
-                      onChange={event => setCounts(current => ({ ...current, [id]: event.target.value }))} className={inputClass + ' mt-1'} />
-                  </span>
-                </label>
-              ))}
-              <button data-manifest-submit type="submit" className={primaryButton + ' w-full sm:w-auto'} disabled={busy || loading || !!loadError}>
-                {busy ? 'در حال ثبت دریافت…' : 'تأیید دریافت محموله'}
-              </button>
-            </form>
-          )}
-          {isOpen && !hasExactLines && recorded.size === 0 && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">اطلاعات اقلام این مانیفست برای ثبت دریافت کامل نیست.</p>}
-          {!isOpen && <p className="text-sm font-bold text-slate-700">{statusLabels[shipment.status] ?? 'وضعیت نامشخص'}</p>}
-          {receiptError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{receiptError}</p>}
-          {hasReceipt && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-              <p role="status" className="flex items-center gap-2 text-sm font-bold text-emerald-800"><CheckCircle2 aria-hidden="true" className="size-4" />{completed.has(shipment.id) ? 'دریافت محموله ثبت شد.' : 'محموله دارای دریافت ثبت‌شده است.'}</p>
-              <button type="button" onClick={() => onGoToQC(shipment.id)} disabled={busy} className={secondaryButton + ' bg-white'}>
-                رفتن به کنترل کیفیت <ArrowLeft aria-hidden="true" className="size-4" />
-              </button>
-            </div>
-          )}
-        </section>
-      ) : !loading && !loadError && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-base font-extrabold text-[#261b41]">صف دریافت</h3>
-            <button type="button" onClick={() => void reload()} className={secondaryButton}>
-              <RefreshCw aria-hidden="true" className="size-4" /> به‌روزرسانی
-            </button>
-          </div>
-          {queue.length === 0 ? <SupplierEmptyState icon={<Package />} title="محموله‌ای در صف دریافت نیست." /> :
-            <ul className="space-y-2">
-              {queue.map(item => (
-                <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e6e2f0] bg-white p-3 shadow-sm sm:p-4">
-                  <div className="min-w-0">
-                    <bdi dir="ltr" className="block break-all font-mono text-sm font-extrabold text-[#261b41]">{item.id}</bdi>
-                    <p className="text-sm leading-6 text-slate-600">{item.supplierName || 'تأمین‌کننده ثبت نشده'} · {statusLabels[item.status]}</p>
-                  </div>
-                  <button type="button" onClick={() => inspect(item)} className={secondaryButton}>بررسی محموله</button>
-                </li>
-              ))}
-            </ul>}
         </div>
-      )}
+        {!loading && !loadError && preview && <WarehouseFacts title={preview.supplierName || 'مشخصات محموله'} rows={[
+          ['کد محموله', preview.id], ['کارتن مورد انتظار', preview.cartonsCount?.toLocaleString('fa-IR')],
+          ['تعداد کالا', preview.itemsCount?.toLocaleString('fa-IR')], ['وضعیت', statusLabels[preview.status] || preview.status],
+        ]}>
+          {preview.receivedQuantity != null && <WarehouseProgress value={preview.receivedQuantity} total={preview.itemsCount ?? 0} label="واحد ثبت‌شده" />}
+          {!shipment && <button type="button" className={primaryButton} onClick={() => inspect(preview)}>مشاهده محموله</button>}
+        </WarehouseFacts>}
+      </div>
     </div>
   );
 }

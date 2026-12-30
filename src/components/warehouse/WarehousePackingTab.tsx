@@ -8,7 +8,7 @@ import { OrderSalesInvoiceButton, OrderSalesInvoiceDocument, type SalesInvoiceLi
 import { formatPrice, toPersianDigits } from '../../utils/formatters';
 import { normalizePersianText } from '../../utils/routing';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { WarehouseHeading } from './WarehouseWorkspace';
 import { useWarehousePrint, WarehousePackageLabel, type WarehouseDeliveryAddress } from './WarehousePrintDocument';
 import { getOutboundOrders } from './warehouseOutboundQueue';
 
@@ -89,26 +89,30 @@ export const WarehousePackingTab: React.FC<Props> = ({ selectedOrderNumber, sele
     void reload(false);
   };
 
+  const labelPreview = packed && <WarehousePackageLabel order={packed.order} packageCode={packed.trackingNumber} brandName={packed.order.storeName} brandLogo={stores.find(store => store.id === packed.order.storeId)?.logo} />;
   return <div className="space-y-4 pb-6">
-    <SupplierSectionHeading title="میز بسته‌بندی" icon={<Package />} description="اقلام را بررسی کنید و مشخصات بسته را ثبت کنید."
+    <WarehouseHeading title="میز بسته‌بندی" icon={<Package />} description="اقلام را بررسی کنید و مشخصات بسته را ثبت کنید."
       action={!packed && <button type="button" aria-label="به‌روزرسانی صف بسته‌بندی" onClick={() => void reload()} disabled={loading || busy}
         className="grid size-11 place-items-center rounded-xl border border-slate-200 bg-white text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">
         <RefreshCw aria-hidden="true" className="size-4" />
       </button>} />
-    {packed ? <section className="space-y-4 rounded-[22px] border border-emerald-200 bg-white p-4 shadow-sm sm:p-5">
-      <div role="status" className="space-y-2">
-        <h3 ref={receiptHeading} tabIndex={-1} className="flex items-center gap-2 text-base font-extrabold text-emerald-800">
-          <CheckCircle2 aria-hidden="true" className="size-5 shrink-0" /> بسته‌بندی سفارش <bdi className="font-mono">{packed.order.orderNumber}</bdi> ثبت شد
-        </h3>
-        {packed.trackingNumber && <p className="break-words text-sm text-slate-700">شناسه بسته در سامانه <bdi dir="ltr" className="font-mono font-bold">{packed.trackingNumber}</bdi></p>}
-      </div>
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <OrderSalesInvoiceButton order={packed.order} items={packed.order.invoiceItems ?? (packed.order.fulfillmentMethod === 'mixed' ? [] : packed.order.items ?? [])} />
-        <button type="button" className={primaryButton} onClick={() => onGoToShipping(packed.order.orderNumber, packed.order.id)}>ادامه به تحویل <ArrowLeft aria-hidden="true" className="size-4" /></button>
-        <button type="button" className={secondaryButton} onClick={() => print(<WarehousePackageLabel order={packed.order} packageCode={packed.trackingNumber} brandName={packed.order.storeName} brandLogo={stores.find(store => store.id === packed.order.storeId)?.logo} />)}>
-          <Printer aria-hidden="true" className="size-4" />چاپ برچسب بسته
-        </button>
-        <button type="button" className={secondaryButton} onClick={returnToQueue}>بازگشت به صف بسته‌بندی</button>
+    {packed ? <section className="wh-columns">
+      <div className="wh-card wh-label">{labelPreview}</div>
+      <div className="wh-stack">
+        <div role="status" className="wh-hero">
+          <h3 ref={receiptHeading} tabIndex={-1} className="flex items-center gap-2 text-base font-extrabold text-emerald-800">
+            <CheckCircle2 aria-hidden="true" className="size-5 shrink-0" /> بسته‌بندی سفارش <bdi className="font-mono">{packed.order.orderNumber}</bdi> ثبت شد
+          </h3>
+          {packed.trackingNumber && <p className="break-words text-sm text-slate-700">شناسه بسته در سامانه <bdi dir="ltr" className="font-mono font-bold">{packed.trackingNumber}</bdi></p>}
+        </div>
+        <div className="wh-card flex flex-col gap-2">
+          <OrderSalesInvoiceButton order={packed.order} items={packed.order.invoiceItems ?? (packed.order.fulfillmentMethod === 'mixed' ? [] : packed.order.items ?? [])} />
+          <button type="button" className={primaryButton} onClick={() => onGoToShipping(packed.order.orderNumber, packed.order.id)}>ادامه به تحویل <ArrowLeft aria-hidden="true" className="size-4" /></button>
+          <button type="button" className={secondaryButton} onClick={() => print(labelPreview)}>
+            <Printer aria-hidden="true" className="size-4" />چاپ برچسب بسته
+          </button>
+          <button type="button" className={secondaryButton} onClick={returnToQueue}>بازگشت به صف بسته‌بندی</button>
+        </div>
       </div>
     </section> : <>
       <SupplierResourceState loading={loading} error={loadError} retry={() => void reload()} />
@@ -180,72 +184,77 @@ function PackingOrderForm({ order, busy, setBusy, onPacked }: {
     }
   };
 
-  return <form onSubmit={submit} className="space-y-4 rounded-[22px] border border-[#e6e2f0] bg-white p-4 shadow-sm sm:p-5" aria-busy={busy}>
-    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#e6e2f0] pb-3">
-      <div className="min-w-0">
-        <h3 className="break-words text-base font-extrabold text-slate-900">سفارش <bdi className="font-mono">{order.orderNumber}</bdi></h3>
-        {(order.customerName || order.customerCity) && <p className="mt-1 break-words text-sm text-slate-600">{[order.customerName, order.customerCity].filter(Boolean).join(' · ')}</p>}
-      </div>
-      {order.storeName && <div className="flex min-w-0 items-center gap-2 rounded-lg bg-brand-soft px-2.5 py-1.5 text-sm font-bold text-brand-deep">
-        {matchedStore?.logo && <img src={matchedStore.logo} alt="" className="size-6 shrink-0 rounded-md object-cover" />}
-        <span className="break-words">{order.storeName}</span>
-      </div>}
-    </div>
-
-    {order.items?.length ? <ul className="space-y-2">
-      {order.items.map((item, index) => {
-        const lineId = item.orderItemId ?? item.order_item_id ?? item.id;
-        return <li key={lineId ?? index} className="space-y-1 rounded-xl bg-slate-50 p-3 text-sm">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <strong className="min-w-0 break-words text-slate-900">{item.productTitle || 'کالا'}{item.variantName && ` — ${item.variantName}`}</strong>
-            <span className="font-bold text-brand-deep">{toPersianDigits(item.quantity || 0)} عدد</span>
-          </div>
-          {lineId && <PackingUnitCodes orderItemId={lineId} allocatedCodes={item.warehouseUnitCodes} />}
-        </li>;
-      })}
-    </ul> : <p className="text-sm text-slate-600">قلمی برای این سفارش نمایش داده نشده است.</p>}
-
-    <fieldset disabled={busy} className="space-y-3 print:hidden">
-      <legend className="mb-2 text-sm font-extrabold text-slate-900">مشخصات بسته</legend>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm font-semibold text-slate-800">وزن روی ترازو (گرم)
-          <input type="text" inputMode="numeric" dir="ltr" name="weightGrams" value={weightGrams} onChange={event => setWeightGrams(event.target.value)} required className={fieldClass} />
-        </label>
-        <label className="text-sm font-semibold text-slate-800">نوع بسته
-          <select value={boxSize} onChange={event => setBoxSize(event.target.value)} className={fieldClass}>
-            {boxOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
-      </div>
-      <details className="group rounded-xl border border-slate-200 px-3">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand [&::-webkit-details-marker]:hidden">
-          اندازه‌های نهایی بسته (اختیاری) <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
-        </summary>
-        <div className="grid gap-3 pb-3 sm:grid-cols-3">
-          {dimensionFields.map(([name, label], index) => <label key={name} className="text-sm font-semibold text-slate-800">{label}
-            <input type="text" name={name} inputMode="numeric" dir="ltr" value={dimensions[index]} className={fieldClass}
-              onChange={event => setDimensions(current => current.map((value, position) => position === index ? event.target.value : value))} />
-          </label>)}
+  return <form onSubmit={submit} className="wh-columns wh-pack" aria-busy={busy}>
+    <div className="wh-card space-y-4 wh-contents">
+      <h2>محتویات سفارش</h2>
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#e6e2f0] pb-3">
+        <div className="min-w-0">
+          <h3 className="break-words text-base font-extrabold text-slate-900">سفارش <bdi className="font-mono">{order.orderNumber}</bdi></h3>
+          {(order.customerName || order.customerCity) && <p className="mt-1 break-words text-sm text-slate-600">{[order.customerName, order.customerCity].filter(Boolean).join(' · ')}</p>}
         </div>
-      </details>
-    </fieldset>
-
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e6e2f0] pt-3">
-      {typeof order.totalAmount === 'number' && <span className="text-sm text-slate-700">مبلغ سفارش <strong>{formatPrice(order.totalAmount)} تومان</strong></span>}
-      <div className="flex flex-wrap gap-2">
-        <OrderSalesInvoiceButton order={order} items={invoiceItems ?? []} logo={matchedStore?.logo} />
-        {!!invoiceItems?.length && <button type="button" onClick={() => print(<OrderSalesInvoiceDocument order={order} items={invoiceItems} logo={matchedStore?.logo} />)} className={secondaryButton}>
-          <FileText aria-hidden="true" className="size-4" />چاپ فاکتور برنددار
-        </button>}
-        {!!items.length && <button type="button" onClick={() => print(<PackingDocument order={order} items={items} />)} className={secondaryButton}>
-          <Printer aria-hidden="true" className="size-4" />چاپ فهرست بسته‌بندی
-        </button>}
+        {order.storeName && <div className="flex min-w-0 items-center gap-2 rounded-lg bg-brand-soft px-2.5 py-1.5 text-sm font-bold text-brand-deep">
+          {matchedStore?.logo && <img src={matchedStore.logo} alt="" className="size-6 shrink-0 rounded-md object-cover" />}
+          <span className="break-words">{order.storeName}</span>
+        </div>}
       </div>
+
+      {order.items?.length ? <ul className="space-y-2">
+        {order.items.map((item, index) => {
+          const lineId = item.orderItemId ?? item.order_item_id ?? item.id;
+          return <li key={lineId ?? index} className="space-y-1 rounded-xl bg-slate-50 p-3 text-sm">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <strong className="min-w-0 break-words text-slate-900">{item.productTitle || 'کالا'}{item.variantName && ` — ${item.variantName}`}</strong>
+              <span className="font-bold text-brand-deep">{toPersianDigits(item.quantity || 0)} عدد</span>
+            </div>
+            {lineId && <PackingUnitCodes orderItemId={lineId} allocatedCodes={item.warehouseUnitCodes} />}
+          </li>;
+        })}
+      </ul> : <p className="text-sm text-slate-600">قلمی برای این سفارش نمایش داده نشده است.</p>}
+
     </div>
-    {formError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{formError}</p>}
-    <button type="submit" disabled={busy} className={`${primaryButton} w-full sm:w-auto`}>
-      <Package aria-hidden="true" className="size-4" />{busy ? 'در حال ثبت…' : 'ثبت بسته‌بندی'}
-    </button>
+    <div className="wh-card space-y-4">
+      <fieldset disabled={busy} className="space-y-3 print:hidden">
+        <legend className="mb-2 text-sm font-extrabold text-slate-900">مشخصات بسته</legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-sm font-semibold text-slate-800">وزن روی ترازو (گرم)
+            <input type="text" inputMode="numeric" dir="ltr" name="weightGrams" value={weightGrams} onChange={event => setWeightGrams(event.target.value)} required className={fieldClass} />
+          </label>
+          <label className="text-sm font-semibold text-slate-800">نوع بسته
+            <select value={boxSize} onChange={event => setBoxSize(event.target.value)} className={fieldClass}>
+              {boxOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+        </div>
+        <details className="group rounded-xl border border-slate-200 px-3">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg text-sm font-bold text-brand-deep focus-visible:ring-2 focus-visible:ring-brand [&::-webkit-details-marker]:hidden">
+            اندازه‌های نهایی بسته (اختیاری) <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
+          </summary>
+          <div className="grid gap-3 pb-3 sm:grid-cols-3">
+            {dimensionFields.map(([name, label], index) => <label key={name} className="text-sm font-semibold text-slate-800">{label}
+              <input type="text" name={name} inputMode="numeric" dir="ltr" value={dimensions[index]} className={fieldClass}
+                onChange={event => setDimensions(current => current.map((value, position) => position === index ? event.target.value : value))} />
+            </label>)}
+          </div>
+        </details>
+      </fieldset>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e6e2f0] pt-3">
+        {typeof order.totalAmount === 'number' && <span className="text-sm text-slate-700">مبلغ سفارش <strong>{formatPrice(order.totalAmount)} تومان</strong></span>}
+        <div className="flex flex-wrap gap-2">
+          <OrderSalesInvoiceButton order={order} items={invoiceItems ?? []} logo={matchedStore?.logo} />
+          {!!invoiceItems?.length && <button type="button" onClick={() => print(<OrderSalesInvoiceDocument order={order} items={invoiceItems} logo={matchedStore?.logo} />)} className={secondaryButton}>
+            <FileText aria-hidden="true" className="size-4" />چاپ فاکتور برنددار
+          </button>}
+          {!!items.length && <button type="button" onClick={() => print(<PackingDocument order={order} items={items} />)} className={secondaryButton}>
+            <Printer aria-hidden="true" className="size-4" />چاپ فهرست بسته‌بندی
+          </button>}
+        </div>
+      </div>
+      {formError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{formError}</p>}
+      <button type="submit" disabled={busy} className={`${primaryButton} w-full sm:w-auto`}>
+        <Package aria-hidden="true" className="size-4" />{busy ? 'در حال ثبت…' : 'ثبت بسته‌بندی'}
+      </button>
+    </div>
     {printable}
   </form>;
 }

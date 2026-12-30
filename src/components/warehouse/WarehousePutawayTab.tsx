@@ -4,7 +4,7 @@ import { useToast } from '../../context/ToastContext';
 import { ApiError } from '../../services/apiClient';
 import { wmsApi, type PutawayTaskDto, type WarehouseBinDto } from '../../services/wmsApi';
 import { SupplierEmptyState, SupplierResourceState } from '../supplier/SupplierResourceState';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { WarehouseHeading } from './WarehouseWorkspace';
 import { WarehouseBinLookupModal } from './WarehouseBinLookupModal';
 import { BinSuggestions, WarehousePositionEditor } from './WarehouseOptimizationTools';
 
@@ -43,6 +43,7 @@ function PutawayMeasurement({ task, disabled, onSave }: {
     weightGrams: String(task.weightGrams || ''),
     reason: '',
   }));
+  const volume = Number(draft.lengthMm) * Number(draft.widthMm) * Number(draft.heightMm) / 1000;
 
   return (
     <form className="space-y-3" onSubmit={event => { event.preventDefault(); void onSave(draft); }}>
@@ -61,6 +62,7 @@ function PutawayMeasurement({ task, disabled, onSave }: {
         <input aria-label="علت اندازه‌گیری" value={draft.reason} disabled={disabled} required
           onChange={event => setDraft(current => ({ ...current, reason: event.target.value }))} className={inputClass} />
       </label>
+      {Number.isFinite(volume) && volume > 0 && <p className="wh-note">حجم هر واحد · {count.format(volume)} سانتی‌متر مکعب</p>}
       <button type="submit" disabled={disabled} className={primaryClass}>
         <Ruler aria-hidden="true" className="size-4" />تأیید اندازه‌گیری
       </button>
@@ -109,7 +111,7 @@ function PutawayDestination({ task, bins, disabled, onReserve }: {
           {reservedBin ? 'تغییر قفسه و رزرو ظرفیت' : 'رزرو ظرفیت قفسه'}
         </button>
       </form>
-      {bins.length > 0 && <fieldset disabled={disabled}><BinSuggestions taskId={task.id} onSelect={setSelection} /></fieldset>}
+      {bins.length > 0 && <fieldset disabled={disabled}><BinSuggestions taskId={task.id} bins={bins} onSelect={setSelection} /></fieldset>}
     </div>
   );
 }
@@ -188,10 +190,16 @@ export function WarehousePutawayTab({ initialInboundId, initialReceiptLineId, on
   const queue = focused ? tasks.filter(task => initialReceiptLineId
     ? task.receiptLineId === initialReceiptLineId : task.inboundId === initialInboundId) : tasks;
   const disabled = loading || !!loadError || busy !== null;
+  const [activeTask, setActiveTask] = useState<string>();
+  const currentTask = queue.find(task => task.id === activeTask) ?? queue[0];
+  const destinationCode = currentTask?.status === 'assigned' ? currentTask.binLocation : undefined;
+  const target = destinationCode && bins.find(bin => bin.binCode === destinationCode);
+  const neighbors = target ? bins.filter(bin => bin.warehouseName === target.warehouseName &&
+    bin.hallName === target.hallName && bin.aisle === target.aisle && bin.binCode !== target.binCode).slice(0, 11) : [];
 
   return (
     <div className="space-y-4 pb-6">
-      <SupplierSectionHeading title="جانمایی کالا" description="کالاهای تأییدشده را به قفسه مقصد منتقل کنید." icon={<Layers />}
+      <WarehouseHeading title="جانمایی کالا" description="کالاهای تأییدشده را به قفسه مقصد منتقل کنید." icon={<Layers />}
         action={<button type="button" onClick={() => void reload()} disabled={disabled || retryTaskId !== null} className={secondaryClass}>
           <RefreshCw aria-hidden="true" className={`size-4 ${loading ? 'motion-safe:animate-spin' : ''}`} />به‌روزرسانی
         </button>} />
@@ -210,102 +218,118 @@ export function WarehousePutawayTab({ initialInboundId, initialReceiptLineId, on
       <SupplierResourceState loading={loading} error={loadError} retry={() => void reload()} />
       {focused && !loading && !loadError && <button type="button" className={secondaryClass} disabled={busy !== null}
         onClick={() => setShowFullQueue(true)}>نمایش همهٔ جانمایی‌ها</button>}
-      {!loading && !loadError && queue.length === 0 && (
-        <SupplierEmptyState icon={<Layers />} title={focused ? 'برای این دریافت جانمایی در انتظار نیست.' : 'کالایی در انتظار جانمایی نیست.'} />
-      )}
-      {queue.map(task => {
-        const isVerified = task.measurementStatus === 'verified';
-        const reservedBin = task.status === 'assigned' ? task.binLocation : '';
-        const editingDisabled = disabled || retryTaskId !== null;
-        const reservedWarehouse = bins.find(bin => bin.binCode === reservedBin)?.warehouseName;
-        const reserve = (binCode: string) => run(task, () => wmsApi.assignPutawayTask(task.id, binCode), 'رزرو ظرفیت قفسه ثبت شد.');
-        const measurement = <PutawayMeasurement key={task.measurementRevision || task.measurementStatus} task={task}
-          disabled={editingDisabled} onSave={draft => saveMeasurement(task, draft)} />;
-        const destination = <PutawayDestination key={reservedBin} task={task} bins={eligibleBins} disabled={editingDisabled} onReserve={reserve} />;
+      <div className="wh-columns">
+        <div className="wh-stack">
+          {!loading && !loadError && queue.length === 0 && (
+            <SupplierEmptyState icon={<Layers />} title={focused ? 'برای این دریافت جانمایی در انتظار نیست.' : 'کالایی در انتظار جانمایی نیست.'} />
+          )}
+          {queue.map(task => {
+            const isVerified = task.measurementStatus === 'verified';
+            const reservedBin = task.status === 'assigned' ? task.binLocation : '';
+            const editingDisabled = disabled || retryTaskId !== null;
+            const reservedWarehouse = bins.find(bin => bin.binCode === reservedBin)?.warehouseName;
+            const reserve = (binCode: string) => run(task, () => wmsApi.assignPutawayTask(task.id, binCode), 'رزرو ظرفیت قفسه ثبت شد.');
+            const measurement = <PutawayMeasurement key={task.measurementRevision || task.measurementStatus} task={task}
+              disabled={editingDisabled} onSave={draft => saveMeasurement(task, draft)} />;
+            const destination = <PutawayDestination key={reservedBin} task={task} bins={eligibleBins} disabled={editingDisabled} onReserve={reserve} />;
 
-        return (
-          <section key={task.id} className={cardClass}>
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0 space-y-1">
-                <h3 className="break-words text-base font-extrabold leading-7 text-slate-900">{task.title}</h3>
-                <p className="break-words text-sm text-slate-600">
-                  {task.variantName || (task.variantId ? 'تنوع کالا' : 'کالای بدون تنوع')}
-                  {task.variantSpnc && <> · <bdi className="font-mono">{task.variantSpnc}</bdi></>}
-                </p>
-              </div>
-              <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-bold text-brand-deep">{count.format(task.quantity)} عدد</span>
-            </div>
-            {task.reconciliationRequired ? (
-              <p className="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">برای جانمایی، موجودی و رسید این کالا باید تطبیق داده شوند.</p>
-            ) : !isVerified ? (
-              <>
-                <h4 className="text-sm font-extrabold text-slate-900">اندازه‌گیری همین کالا را تأیید کنید</h4>
-                {task.measurementStatus === 'disputed' && <p className="text-sm text-amber-900">ابعاد یا وزن ثبت‌شده مورد اختلاف است.</p>}
-                {measurement}
-              </>
-            ) : reservedBin ? (
-              <>
-                <div className="space-y-1 rounded-xl border border-brand-border bg-brand-bg p-3">
-                  <p className="text-sm font-bold text-brand-deep">قفسه رزروشده <bdi className="break-all font-mono">{reservedBin}</bdi></p>
-                  {reservedWarehouse && <p className="text-sm text-slate-700">{reservedWarehouse}</p>}
-                  <p className="text-sm leading-6 text-slate-700">بعد از قرار دادن کالا در این قفسه، جانمایی را تکمیل کنید.</p>
-                </div>
-                <button type="button" className={primaryClass} disabled={disabled || (retryTaskId !== null && retryTaskId !== task.id)} onClick={() => void run(task,
-                  () => wmsApi.confirmPutaway(task.id, reservedBin), 'جانمایی و انتقال موجودی ثبت شد.',
-                  { title: task.title, binCode: reservedBin })}>
-                  <CheckCircle2 aria-hidden="true" className="size-4" />تکمیل جانمایی
-                </button>
-                <details className="border-t border-brand-border pt-2">
-                  <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-brand-deep">تغییر قفسه مقصد</summary>
-                  <div className="space-y-3">
-                    <button type="button" disabled={editingDisabled} className={secondaryClass} onClick={() => void reserve(reservedBin)}>
-                      تازه‌سازی رزرو همین قفسه
-                    </button>
-                    {destination}
+            return (
+              <section key={task.id} className={cardClass} onFocus={() => setActiveTask(task.id)} onClick={() => setActiveTask(task.id)}>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-1">
+                    <h3 className="break-words text-base font-extrabold leading-7 text-slate-900">{task.title}</h3>
+                    <p className="break-words text-sm text-slate-600">
+                      {task.variantName || (task.variantId ? 'تنوع کالا' : 'کالای بدون تنوع')}
+                      {task.variantSpnc && <> · <bdi className="font-mono">{task.variantSpnc}</bdi></>}
+                    </p>
                   </div>
-                </details>
-              </>
-            ) : (
-              <>
-                <h4 className="text-sm font-extrabold text-slate-900">قفسه مقصد را رزرو کنید</h4>
-                {destination}
-              </>
-            )}
-            {actionError?.id === task.id && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{actionError.message}</p>}
-            {retryTaskId === task.id && <p className="text-sm text-slate-700">برای بررسی نتیجه، تکمیل جانمایی همین قفسه را دوباره تأیید کنید.</p>}
-            <details className="border-t border-brand-border pt-2">
-              <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-brand-deep">جزئیات جانمایی{isVerified && !task.reconciliationRequired && ' و اندازه‌گیری'}</summary>
-              <dl className="mb-3 space-y-1 text-sm text-slate-700">
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <dt>شناسه جانمایی</dt><dd><bdi className="break-all font-mono">{task.id}</bdi></dd>
+                  <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-bold text-brand-deep">{count.format(task.quantity)} عدد</span>
                 </div>
-                {task.inboundId && <div className="flex flex-wrap items-baseline gap-2">
-                  <dt>محموله ورودی</dt><dd><bdi className="break-all font-mono">{task.inboundId}</bdi></dd>
-                </div>}
-                {task.receiptLineId && <div className="flex flex-wrap items-baseline gap-2">
-                  <dt>ردیف دریافت</dt><dd><bdi className="break-all font-mono">{task.receiptLineId}</bdi></dd>
-                </div>}
-                {task.variantId && <div className="flex flex-wrap items-baseline gap-2">
-                  <dt>شناسه تنوع</dt><dd><bdi className="break-all font-mono">{task.variantId}</bdi></dd>
-                </div>}
-                {isVerified && <div className="flex flex-wrap items-baseline gap-2">
-                  <dt>اندازه‌گیری تأییدشده</dt><dd>{count.format(task.lengthMm)} × {count.format(task.widthMm)} × {count.format(task.heightMm)} میلی‌متر · {count.format(task.weightGrams)} گرم</dd>
-                </div>}
-              </dl>
-              {isVerified && !task.reconciliationRequired && measurement}
-            </details>
-          </section>
-        );
-      })}
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={secondaryClass} onClick={() => setLookup({})}>
-          <ScanLine aria-hidden="true" className="size-4" />استعلام قفسه
-        </button>
-        <button type="button" className={secondaryClass} disabled={busy !== null || retryTaskId !== null} onClick={onGoToPicking}>
-          صف جمع‌آوری سفارش <ArrowLeft aria-hidden="true" className="size-4" />
-        </button>
+                {task.reconciliationRequired ? (
+                  <p className="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">برای جانمایی، موجودی و رسید این کالا باید تطبیق داده شوند.</p>
+                ) : !isVerified ? (
+                  <>
+                    <h4 className="text-sm font-extrabold text-slate-900">اندازه‌گیری همین کالا را تأیید کنید</h4>
+                    {task.measurementStatus === 'disputed' && <p className="text-sm text-amber-900">ابعاد یا وزن ثبت‌شده مورد اختلاف است.</p>}
+                    {measurement}
+                  </>
+                ) : reservedBin ? (
+                  <>
+                    <div className="space-y-1 rounded-xl border border-brand-border bg-brand-bg p-3">
+                      <p className="wh-reserved">قفسه رزروشده <bdi className="break-all font-mono">{reservedBin}</bdi></p>
+                      {reservedWarehouse && <p className="text-sm text-slate-700">{reservedWarehouse}</p>}
+                      <p className="text-sm leading-6 text-slate-700">بعد از قرار دادن کالا در این قفسه، جانمایی را تکمیل کنید.</p>
+                    </div>
+                    <button type="button" className={primaryClass} disabled={disabled || (retryTaskId !== null && retryTaskId !== task.id)} onClick={() => void run(task,
+                      () => wmsApi.confirmPutaway(task.id, reservedBin), 'جانمایی و انتقال موجودی ثبت شد.',
+                      { title: task.title, binCode: reservedBin })}>
+                      <CheckCircle2 aria-hidden="true" className="size-4" />تکمیل جانمایی
+                    </button>
+                    <details className="border-t border-brand-border pt-2">
+                      <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-brand-deep">تغییر قفسه مقصد</summary>
+                      <div className="space-y-3">
+                        <button type="button" disabled={editingDisabled} className={secondaryClass} onClick={() => void reserve(reservedBin)}>
+                          تازه‌سازی رزرو همین قفسه
+                        </button>
+                        {destination}
+                      </div>
+                    </details>
+                  </>
+                ) : (
+                  <>
+                    <h4 className="text-sm font-extrabold text-slate-900">قفسه مقصد را رزرو کنید</h4>
+                    {destination}
+                  </>
+                )}
+                {actionError?.id === task.id && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{actionError.message}</p>}
+                {retryTaskId === task.id && <p className="text-sm text-slate-700">برای بررسی نتیجه، تکمیل جانمایی همین قفسه را دوباره تأیید کنید.</p>}
+                <details className="border-t border-brand-border pt-2">
+                  <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-brand-deep">جزئیات جانمایی{isVerified && !task.reconciliationRequired && ' و اندازه‌گیری'}</summary>
+                  <dl className="mb-3 space-y-1 text-sm text-slate-700">
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <dt>شناسه جانمایی</dt><dd><bdi className="break-all font-mono">{task.id}</bdi></dd>
+                    </div>
+                    {task.inboundId && <div className="flex flex-wrap items-baseline gap-2">
+                      <dt>محموله ورودی</dt><dd><bdi className="break-all font-mono">{task.inboundId}</bdi></dd>
+                    </div>}
+                    {task.receiptLineId && <div className="flex flex-wrap items-baseline gap-2">
+                      <dt>ردیف دریافت</dt><dd><bdi className="break-all font-mono">{task.receiptLineId}</bdi></dd>
+                    </div>}
+                    {task.variantId && <div className="flex flex-wrap items-baseline gap-2">
+                      <dt>شناسه تنوع</dt><dd><bdi className="break-all font-mono">{task.variantId}</bdi></dd>
+                    </div>}
+                    {isVerified && <div className="flex flex-wrap items-baseline gap-2">
+                      <dt>اندازه‌گیری تأییدشده</dt><dd>{count.format(task.lengthMm)} × {count.format(task.widthMm)} × {count.format(task.heightMm)} میلی‌متر · {count.format(task.weightGrams)} گرم</dd>
+                    </div>}
+                  </dl>
+                  {isVerified && !task.reconciliationRequired && measurement}
+                </details>
+              </section>
+            );
+          })}
+        </div>
+        <div className="wh-stack">
+          {target && !loading && !loadError && <div className="wh-card wh-bins">
+            <h2>جای قفسه <bdi>{target.binCode}</bdi></h2>
+            <p>{currentTask.title} · قفسه‌های همین راهرو</p>
+            <div>
+              {[target, ...neighbors].map(bin => <button key={bin.binCode} type="button" dir="ltr"
+                aria-current={bin.binCode === target.binCode ? 'location' : undefined}
+                onClick={() => setLookup({ binCode: bin.binCode })}>{bin.binCode}</button>)}
+            </div>
+            <p>{[target.warehouseName, target.hallName, target.aisle, target.shelf].filter(Boolean).join(' · ')}</p>
+          </div>}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={secondaryClass} onClick={() => setLookup({})}>
+              <ScanLine aria-hidden="true" className="size-4" />استعلام قفسه
+            </button>
+            <button type="button" className={secondaryClass} disabled={busy !== null || retryTaskId !== null} onClick={onGoToPicking}>
+              صف جمع‌آوری سفارش <ArrowLeft aria-hidden="true" className="size-4" />
+            </button>
+          </div>
+          <WarehousePositionEditor />
+        </div>
       </div>
-      <WarehousePositionEditor />
       {lookup && <WarehouseBinLookupModal isOpen onClose={() => setLookup(null)} initialBinCode={lookup.binCode} />}
     </div>
   );

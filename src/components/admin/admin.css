@@ -1,5 +1,5 @@
-/* Scoped to the management workspace and its dialogs. */
-.admin-office {
+/* Shared staff workspace chrome. Admin-specific rules require admin content. */
+:is(.admin-office, .warehouse-office) {
   --admin-pad: var(--m-sm);
   --admin-line: var(--m-line-size) solid var(--shop-line);
   --admin-active: var(--m-forest);

@@ -38,7 +38,7 @@ const ReturnItemForm: React.FC<{ returnID: string; source: ReturnBinSourceDto; r
     try { await wmsApi.recordMeasurement(source.productId, { variantId: source.variantId || undefined, lengthMm: values[0], widthMm: values[1], heightMm: values[2], weightGrams: values[3], reason: measurementReason.trim() }); await refresh(); }
     catch (e) { setError(message(e)); } finally { setBusy(false); }
   };
-  return <form data-item={source.returnItemId} onSubmit={submit} className="min-w-0 space-y-3 rounded-2xl border border-brand-border bg-brand-bg p-3 sm:p-4">
+  return <form aria-label="جانمایی مرجوعی مشتری" data-item={source.returnItemId} onSubmit={submit} className="min-w-0 space-y-3 rounded-2xl border border-brand-border bg-brand-bg p-3 sm:p-4">
     <div className="space-y-1 text-sm text-slate-700">
       <p className="break-words font-extrabold text-slate-900">{source.productTitle} · {source.variantName || 'موجودی کالا'} {source.variantSpnc && <bdi className="font-mono">{source.variantSpnc}</bdi>}</p>
       <p>باقی‌مانده: {fa(source.availableQuantity)} از {fa(source.quantity)} · کنترل کیفیت: {source.qcStatus === 'ok' ? 'سالم' : 'تأیید نشده'}</p>

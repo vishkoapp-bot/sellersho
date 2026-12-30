@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { warehouseNotificationsApi } from '../../services/notificationsApi';
 import { ErrorBoundary } from '../ErrorBoundary';
+import { WarehouseDock, WarehouseHelp, WarehouseStages, warehouseSidebar } from './WarehouseWorkspace';
 import { PanelWorkspace } from '../common/PanelWorkspace';
 import { pushPanelLocation } from '../../utils/panelHistory';
 import { RoleNotificationDrawer } from '../common/RoleNotificationDrawer';
@@ -49,6 +50,13 @@ export function WarehouseDashboardView({ onBackToCustomerSite }: { onBackToCusto
   const mainRef = useRef<HTMLElement>(null);
   const scope = warehouseSession ? `${warehouseSession.staffId}:${warehouseSession.role}` : undefined;
   const { section } = location;
+  const [recent, setRecent] = useState<WarehouseSection[]>([]);
+  useEffect(() => setRecent([]), [scope]);
+  useEffect(() => {
+    setRecent(visited => [section, ...visited.filter(id => id !== section)].slice(0, 4));
+  }, [section, scope]);
+  const roleLabel = warehouseSession?.role === 'logistics_specialist' ? 'لجستیک'
+    : warehouseSession?.role === 'supervisor' ? 'سرپرست' : 'انباردار';
   const activeTitle = warehouseSections.find(item => item.id === section)?.label ?? 'پیشخوان انبار';
   const handoff = scope && location.scope === scope ? location.handoff : undefined;
   const [unreadCount, setUnreadCount] = useState(0);
@@ -96,36 +104,41 @@ export function WarehouseDashboardView({ onBackToCustomerSite }: { onBackToCusto
 
   return (
     <WarehouseAuthGuard onBackToCustomerSite={onBackToCustomerSite}>
-      <PanelWorkspace id="warehouse" label="انبار" name={warehouseSession?.staffName || 'پنل انبار'}
-        title={activeTitle} current={section} home="overview" groups={warehouseNavigation} href={warehouseSectionHref} onNavigate={navigate}
-        onBackToSite={onBackToCustomerSite} onLogout={logoutWarehouse} logoutLabel="خروج از شیفت انبار"
-        onOpenNotifications={() => setNotificationsOpen(true)} unreadCount={unreadCount}
-        formatCount={toPersianDigits} mainRef={mainRef}>
-        <ErrorBoundary key={`${scope}:${section}:${JSON.stringify(handoff ?? {})}`}
-          title={activeTitle} onReset={() => navigate('overview')}>
-          <div className="space-y-4 select-text">
-            <WarehouseWorkflow section={section} navigate={navigate} />
-            {section === 'overview' && <WarehouseOverviewTab onNavigateTab={navigate} />}
-            {section === 'receive' && <WarehouseReceiveTab onGoToQC={receiptLineIds => navigate('qc', { receiptLineIds })} />}
-            {section === 'inbound' && <WarehouseInboundTab onGoToQC={goToQC} />}
-            {section === 'qc' && <WarehouseQCTab initialInboundId={handoff?.inboundId}
-              initialReceiptLineIds={handoff?.receiptLineIds} onGoToPutaway={goToPutaway} />}
-            {section === 'putaway' && <WarehousePutawayTab initialInboundId={handoff?.inboundId} initialReceiptLineId={handoff?.receiptLineId}
-              onGoToPicking={() => navigate('picking')} onGoToInventory={binCode => navigate('inventory', { binCode })} />}
-            {section === 'inventory' && <WarehouseInventoryTab initialBinCode={handoff?.binCode} />}
-            {section === 'picking' && <WarehousePickingTab onGoToPacking={(orderNumber, orderId) => navigate('packing', { orderId, orderNumber })} />}
-            {section === 'packing' && <WarehousePackingTab {...outboundSelection}
-              onGoToShipping={(orderNumber, orderId) => navigate('shipping', { orderId, orderNumber })} />}
-            {section === 'shipping' && <WarehouseShippingTab {...outboundSelection} />}
-            {section === 'returns' && <WarehouseReturnsTab />}
-            {section === 'customer-returns' && <WarehouseCustomerReturnsTab />}
-            {section === 'return-backs' && <WarehouseReturnBacksTab />}
-          </div>
-        </ErrorBoundary>
-      </PanelWorkspace>
-      <RoleNotificationDrawer isOpen={notificationsOpen} onClose={() => setNotificationsOpen(false)} title="اعلان‌های انبار"
-        emptyTitle="اعلان جدیدی نیست." emptyHint="ورود محموله و مرجوعیِ آمادهٔ کنترل کیفیت اینجا نمایش داده می‌شوند."
-        accent="brand" api={warehouseNotificationsApi} onUnreadCountChange={setUnreadCount} panelDialogId="warehouse-notifications-title" />
+      <div className="contents warehouse-office">
+        <PanelWorkspace id="warehouse" label="انبار" name={warehouseSession?.staffName || 'پنل انبار'}
+          title={activeTitle} current={section} home="overview" groups={warehouseSidebar} mobileGroups={warehouseNavigation}
+          menuHeading="همه بخش‌ها" office={{ roleLabel, recent: recent.filter(id => id !== section), help: <WarehouseHelp key={section} section={section} navigate={navigate} /> }}
+          bottomNav={open => <WarehouseDock current={section} navigate={navigate} open={open} />} href={warehouseSectionHref} onNavigate={navigate}
+          onBackToSite={onBackToCustomerSite} onLogout={logoutWarehouse} logoutLabel="خروج از شیفت انبار"
+          onOpenNotifications={() => setNotificationsOpen(true)} unreadCount={unreadCount}
+          formatCount={toPersianDigits} mainRef={mainRef}>
+          <ErrorBoundary key={`${scope}:${section}:${JSON.stringify(handoff ?? {})}`}
+            title={activeTitle} onReset={() => navigate('overview')}>
+            <div className="select-text" data-warehouse-section={section}>
+              <WarehouseStages.Provider value={<WarehouseWorkflow section={section} navigate={navigate} />}>
+                {section === 'overview' && <WarehouseOverviewTab onNavigateTab={navigate} />}
+                {section === 'receive' && <WarehouseReceiveTab onGoToQC={receiptLineIds => navigate('qc', { receiptLineIds })} />}
+                {section === 'inbound' && <WarehouseInboundTab onGoToQC={goToQC} />}
+                {section === 'qc' && <WarehouseQCTab initialInboundId={handoff?.inboundId}
+                  initialReceiptLineIds={handoff?.receiptLineIds} onGoToPutaway={goToPutaway} />}
+                {section === 'putaway' && <WarehousePutawayTab initialInboundId={handoff?.inboundId} initialReceiptLineId={handoff?.receiptLineId}
+                  onGoToPicking={() => navigate('picking')} onGoToInventory={binCode => navigate('inventory', { binCode })} />}
+                {section === 'inventory' && <WarehouseInventoryTab initialBinCode={handoff?.binCode} />}
+                {section === 'picking' && <WarehousePickingTab onGoToPacking={(orderNumber, orderId) => navigate('packing', { orderId, orderNumber })} />}
+                {section === 'packing' && <WarehousePackingTab {...outboundSelection}
+                  onGoToShipping={(orderNumber, orderId) => navigate('shipping', { orderId, orderNumber })} />}
+                {section === 'shipping' && <WarehouseShippingTab {...outboundSelection} />}
+                {section === 'returns' && <WarehouseReturnsTab />}
+                {section === 'customer-returns' && <WarehouseCustomerReturnsTab />}
+                {section === 'return-backs' && <WarehouseReturnBacksTab />}
+              </WarehouseStages.Provider>
+            </div>
+          </ErrorBoundary>
+        </PanelWorkspace>
+        <RoleNotificationDrawer isOpen={notificationsOpen} onClose={() => setNotificationsOpen(false)} title="اعلان‌های انبار"
+          emptyTitle="اعلان جدیدی نیست." emptyHint="ورود محموله و مرجوعیِ آمادهٔ کنترل کیفیت اینجا نمایش داده می‌شوند."
+          accent="brand" api={warehouseNotificationsApi} onUnreadCountChange={setUnreadCount} panelDialogId="warehouse-notifications-title" />
+      </div>
     </WarehouseAuthGuard>
   );
 }

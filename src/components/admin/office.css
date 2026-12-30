@@ -1,5 +1,5 @@
 /* Admin chrome and layout. Keep the same design tokens in native dialogs. */
-.admin-office {
+:is(.admin-office, .warehouse-office) {
   --m-radius: 1.0625rem;
   --m-control: .75rem;
   --m-forest: #006049;

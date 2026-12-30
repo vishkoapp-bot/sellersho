@@ -6,7 +6,7 @@ import { normalizePersianText } from '../../utils/routing';
 import { completeScan, unitMutationError, type ScannedUnit } from '../../utils/unitScan';
 import { UnitLookup } from '../common/UnitLookup';
 import { UnitScanField } from '../common/UnitScanField';
-import { SupplierSectionHeading } from '../supplier/SupplierSectionHeading';
+import { WarehouseHeading, WarehouseFacts, WarehouseProgress } from './WarehouseWorkspace';
 import { WarehouseUnitPrint } from './WarehouseUnitPrint';
 
 interface ShipmentItem {
@@ -232,142 +232,157 @@ export function WarehouseReceiveTab({ onGoToQC }: Props) {
 
   return (
     <div className="space-y-4 pb-6 sm:space-y-5">
-      <SupplierSectionHeading title="دریافت کارتن" description="برچسب کارتن را اسکن کنید تا اقلام همان محموله برای شمارش باز شوند." icon={<ScanLine />} />
-      <form onSubmit={event => { event.preventDefault(); void lookup(); }}
-        className="panel-surface space-y-2 p-4 sm:p-5">
-        <label htmlFor="warehouse-carton-code" className="block text-sm font-extrabold text-slate-900">کد روی کارتن</label>
-        <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-          <input ref={codeInput} id="warehouse-carton-code" name="cartonCode" value={code}
-            onChange={event => { setCode(event.target.value); setLookupError(''); }} disabled={busy || pending}
-            aria-invalid={!!lookupError} aria-describedby={lookupError ? 'warehouse-carton-code-error' : undefined}
-            placeholder="کد محموله را اسکن یا تایپ کنید" className={fieldClass + ' font-mono placeholder-shown:text-right'}
-            dir="ltr" autoComplete="off" autoCapitalize="characters" spellCheck={false} enterKeyHint="search" />
-          <button type="submit" disabled={busy || pending} className={primaryButton}>
-            <ScanLine aria-hidden="true" className="size-4" /> {lookingUp ? 'در حال جست‌وجو…' : 'باز کردن کارتن'}
-          </button>
-        </div>
-        {lookupError && <p id="warehouse-carton-code-error" role="alert" className="text-sm text-rose-800">{lookupError}</p>}
-      </form>
-
-      {shipment && (
-        <section aria-labelledby="warehouse-carton-heading" className="panel-surface space-y-4 p-4 sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
-            <div className="min-w-0 space-y-1">
-              <h3 ref={cartonHeading} tabIndex={-1} id="warehouse-carton-heading" className="text-base font-extrabold text-[#261b41]">اقلام کارتن</h3>
-              <bdi className="block break-all font-mono text-sm font-bold text-slate-700" dir="ltr">{shipment.shipment_code}</bdi>
-              {shipment.supplier_name && <p className="text-sm text-slate-600">{shipment.supplier_name}</p>}
+      <WarehouseHeading title="دریافت با کد کارتن" description="برچسب کارتن را اسکن کنید تا اقلام همان محموله برای شمارش باز شوند." icon={<ScanLine />} />
+      <div className="wh-columns">
+        <div className="wh-stack">
+          <form onSubmit={event => { event.preventDefault(); void lookup(); }}
+            className="panel-surface space-y-2 p-4 sm:p-5">
+            <label htmlFor="warehouse-carton-code" className="block text-sm font-extrabold text-slate-900">کد روی کارتن</label>
+            <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+              <input ref={codeInput} id="warehouse-carton-code" name="cartonCode" value={code}
+                onChange={event => { setCode(event.target.value); setLookupError(''); }} disabled={busy || pending}
+                aria-invalid={!!lookupError} aria-describedby={lookupError ? 'warehouse-carton-code-error' : undefined}
+                placeholder="کد محموله را اسکن یا تایپ کنید" className={fieldClass + ' font-mono placeholder-shown:text-right'}
+                dir="ltr" autoComplete="off" autoCapitalize="characters" spellCheck={false} enterKeyHint="search" />
+              <button type="submit" disabled={busy || pending} className={primaryButton}>
+                <ScanLine aria-hidden="true" className="size-4" /> {lookingUp ? 'در حال جست‌وجو…' : 'باز کردن کارتن'}
+              </button>
             </div>
-            <span className="rounded-full bg-brand-soft px-2.5 py-1 text-xs font-bold text-brand-deep">{statusLabels[shipment.status] ?? 'وضعیت نامشخص'}</span>
-          </div>
+            {lookupError && <p id="warehouse-carton-code-error" role="alert" className="text-sm text-rose-800">{lookupError}</p>}
+          </form>
 
-          {open && items.length > 0 && <p className="text-sm leading-6 text-slate-600">هر قلم را بشمارید و نتیجه بازرسی آن را تأیید کنید. اگر این کارتن قبلاً بخشی دریافت شده، تعداد کل را وارد کنید.</p>}
-          {items.length === 0 && <p role="status" className="text-sm text-slate-600">قلمی برای این کارتن ثبت نشده است.</p>}
-          <div className="space-y-3">
-            {items.map(item => {
-              const draft = drafts[item.variant_id];
-              const active = open && activeId === item.variant_id && canCount(item);
-              const found = item.received_qty ?? 0;
-              const priorCodes = item.receipt?.unit_codes;
-              const canScanArrivals = found === 0 || priorCodes?.length === found;
-              return (
-                <article key={item.variant_id} data-carton-item={item.variant_id} className="space-y-3 rounded-2xl border border-[#e6e2f0] p-3 sm:p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 space-y-1">
-                      <h4 ref={active ? lineHeading : undefined} tabIndex={active ? -1 : undefined} className="text-sm font-extrabold text-[#261b41]">
-                        {item.product_title || 'کالای محموله'}{item.variant_name && ' · ' + item.variant_name}
-                      </h4>
-                      <p className="break-all text-sm text-slate-700">SKU <bdi dir="ltr" className="font-mono font-bold">{item.spnc || item.variant_id}</bdi></p>
-                      <p className="text-sm text-slate-600">{item.expected_qty?.toLocaleString('fa-IR')} واحد مورد انتظار · {found.toLocaleString('fa-IR')} دریافت‌شده</p>
-                    </div>
-                    {open && !active && canCount(item) && (
-                      <button type="button" data-carton-open className={secondaryButton} disabled={busy || pending}
-                        onClick={() => openLine(item.variant_id)}>
-                        {draft.confirmed ? 'بازبینی قلم تأییدشده' : 'بررسی قلم'} <ChevronDown aria-hidden="true" className="size-4" />
+          {shipment && (
+            <section aria-labelledby="warehouse-carton-heading" className="panel-surface space-y-4 p-4 sm:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+                <div className="min-w-0 space-y-1">
+                  <h3 ref={cartonHeading} tabIndex={-1} id="warehouse-carton-heading" className="text-base font-extrabold text-[#261b41]">اقلام کارتن</h3>
+                  <bdi className="block break-all font-mono text-sm font-bold text-slate-700" dir="ltr">{shipment.shipment_code}</bdi>
+                  {shipment.supplier_name && <p className="text-sm text-slate-600">{shipment.supplier_name}</p>}
+                </div>
+                <span className="rounded-full bg-brand-soft px-2.5 py-1 text-xs font-bold text-brand-deep">{statusLabels[shipment.status] ?? 'وضعیت نامشخص'}</span>
+              </div>
+
+              {open && items.length > 0 && <p className="text-sm leading-6 text-slate-600">هر قلم را بشمارید و نتیجه بازرسی آن را تأیید کنید. اگر این کارتن قبلاً بخشی دریافت شده، تعداد کل را وارد کنید.</p>}
+              {items.length === 0 && <p role="status" className="text-sm text-slate-600">قلمی برای این کارتن ثبت نشده است.</p>}
+              <div className="space-y-3">
+                {items.map(item => {
+                  const draft = drafts[item.variant_id];
+                  const active = open && activeId === item.variant_id && canCount(item);
+                  const found = item.received_qty ?? 0;
+                  const priorCodes = item.receipt?.unit_codes;
+                  const canScanArrivals = found === 0 || priorCodes?.length === found;
+                  return (
+                    <article key={item.variant_id} data-carton-item={item.variant_id} className="space-y-3 rounded-2xl border border-[#e6e2f0] p-3 sm:p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0 space-y-1">
+                          <h4 ref={active ? lineHeading : undefined} tabIndex={active ? -1 : undefined} className="text-sm font-extrabold text-[#261b41]">
+                            {item.product_title || 'کالای محموله'}{item.variant_name && ' · ' + item.variant_name}
+                          </h4>
+                          <p className="break-all text-sm text-slate-700">SKU <bdi dir="ltr" className="font-mono font-bold">{item.spnc || item.variant_id}</bdi></p>
+                          <p className="text-sm text-slate-600">{item.expected_qty?.toLocaleString('fa-IR')} واحد مورد انتظار · {found.toLocaleString('fa-IR')} دریافت‌شده</p>
+                        </div>
+                        {open && !active && canCount(item) && (
+                          <button type="button" data-carton-open className={secondaryButton} disabled={busy || pending}
+                            onClick={() => openLine(item.variant_id)}>
+                            {draft.confirmed ? 'بازبینی قلم تأییدشده' : 'بررسی قلم'} <ChevronDown aria-hidden="true" className="size-4" />
+                          </button>
+                        )}
+                      </div>
+                      {active && (
+                        <div className="space-y-3 border-t border-slate-200 pt-3">
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <label className="block text-sm font-bold text-slate-700">
+                              تعداد کل دریافتی
+                              <input aria-label="تعداد کل دریافتی این قلم" type="text" inputMode="numeric" dir="ltr" value={draft.amount}
+                                disabled={busy || pending} onChange={event => updateDraft(item, { amount: event.target.value })}
+                                className={fieldClass + ' mt-1 font-mono'} />
+                            </label>
+                            <fieldset className="min-w-0 text-sm font-bold text-slate-700" disabled={busy || pending}>
+                              <legend>نتیجه بازرسی</legend>
+                              <div className="mt-1 grid grid-cols-2 gap-2">
+                                {(['pass', 'fail'] as const).map(state => (
+                                  <button type="button" key={state} aria-pressed={draft.qc === state} onClick={() => updateDraft(item, { qc: state })}
+                                    className={draft.qc === state ? primaryButton : secondaryButton}>
+                                    {state === 'pass' ? 'سالم' : 'مردود'}
+                                  </button>
+                                ))}
+                              </div>
+                            </fieldset>
+                          </div>
+                          {canScanArrivals ? (
+                            <div className="[&_button]:min-h-11 [&_input]:min-h-11 [&_input]:text-base">
+                              {found > 0 && <p className="mb-2 text-sm text-slate-600">فقط کد واحدهای تازه‌وارد را اسکن کنید.</p>}
+                              <UnitScanField key={shipment.shipment_code + '/' + item.variant_id} disabled={busy} priorCodes={priorCodes}
+                                scans={draft.scans} quantity={Math.max(0, counted(draft) - found || 0)} onPending={setPending}
+                                onChange={value => updateDraft(item, { scans: value })} />
+                              <WarehouseProgress label="کدهای اسکن‌شده" value={draft.scans.length} total={counted(draft) - found} />
+                            </div>
+                          ) : <p className="text-sm text-slate-600">دریافت قبلی کد واحد ندارد. تعداد کل را برای ثبت دریافت وارد کنید.</p>}
+                          {itemError && <p role="alert" className="text-sm text-rose-800">{itemError}</p>}
+                          <button type="button" data-carton-confirm disabled={busy || pending} onClick={() => draft.confirmed ? updateDraft(item, {}) : confirm(item, draft)}
+                            className={secondaryButton + ' w-full sm:w-auto'}>
+                            <CheckCircle2 aria-hidden="true" className="size-4" /> {draft.confirmed ? 'لغو تأیید این قلم' : 'تأیید اسکن و QC این قلم'}
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+
+              {open && confirmedItems.length > 0 && (
+                <button type="button" data-carton-submit onClick={() => void receive()} disabled={busy || pending}
+                  className={primaryButton + ' w-full sm:w-auto'}>
+                  {submitting ? 'در حال ثبت…' : 'تأیید دریافت محموله (' + confirmedItems.length + ' قلم تأییدشده)'}
+                </button>
+              )}
+              {receiveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{receiveError}</p>}
+              {!open && !['received', 'qc_passed', 'qc_failed'].includes(shipment.status) && (
+                <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">این کارتن هنوز در وضعیت قابل دریافت نیست.</p>
+              )}
+              {['received', 'qc_passed', 'qc_failed'].includes(shipment.status) && (
+                <p role="status" className="font-bold text-slate-700">این محموله به‌طور کامل دریافت شده است.</p>
+              )}
+
+              {receipts.length > 0 && (
+                <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 sm:p-4">
+                  <h3>رسید دریافت کارتن</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p role="status" className="flex items-center gap-2 text-sm font-extrabold text-emerald-900"><CheckCircle2 aria-hidden="true" className="size-4" /> {savedThisVisit ? 'دریافت محموله ثبت شد.' : 'رسیدهای ثبت‌شده این کارتن'}</p>
+                    {onGoToQC && receiptLineIds.length > 0 && (
+                      <button type="button" data-carton-next className={secondaryButton} disabled={busy || pending} onClick={() => onGoToQC(receiptLineIds)}>
+                        رفتن به کنترل کیفیت <ArrowLeft aria-hidden="true" className="size-4" />
                       </button>
                     )}
                   </div>
-                  {active && (
-                    <div className="space-y-3 border-t border-slate-200 pt-3">
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <label className="block text-sm font-bold text-slate-700">
-                          تعداد کل دریافتی
-                          <input aria-label="تعداد کل دریافتی این قلم" type="text" inputMode="numeric" dir="ltr" value={draft.amount}
-                            disabled={busy || pending} onChange={event => updateDraft(item, { amount: event.target.value })}
-                            className={fieldClass + ' mt-1 font-mono'} />
-                        </label>
-                        <fieldset className="min-w-0 text-sm font-bold text-slate-700" disabled={busy || pending}>
-                          <legend>نتیجه بازرسی</legend>
-                          <div className="mt-1 grid grid-cols-2 gap-2">
-                            {(['pass', 'fail'] as const).map(state => (
-                              <button type="button" key={state} aria-pressed={draft.qc === state} onClick={() => updateDraft(item, { qc: state })}
-                                className={draft.qc === state ? primaryButton : secondaryButton}>
-                                {state === 'pass' ? 'سالم' : 'مردود'}
-                              </button>
-                            ))}
-                          </div>
-                        </fieldset>
-                      </div>
-                      {canScanArrivals ? (
-                        <div className="[&_button]:min-h-11 [&_input]:min-h-11 [&_input]:text-base">
-                          {found > 0 && <p className="mb-2 text-sm text-slate-600">فقط کد واحدهای تازه‌وارد را اسکن کنید.</p>}
-                          <UnitScanField key={shipment.shipment_code + '/' + item.variant_id} disabled={busy} priorCodes={priorCodes}
-                            scans={draft.scans} quantity={Math.max(0, counted(draft) - found || 0)} onPending={setPending}
-                            onChange={value => updateDraft(item, { scans: value })} />
-                        </div>
-                      ) : <p className="text-sm text-slate-600">دریافت قبلی کد واحد ندارد. تعداد کل را برای ثبت دریافت وارد کنید.</p>}
-                      {itemError && <p role="alert" className="text-sm text-rose-800">{itemError}</p>}
-                      <button type="button" data-carton-confirm disabled={busy || pending} onClick={() => draft.confirmed ? updateDraft(item, {}) : confirm(item, draft)}
-                        className={secondaryButton + ' w-full sm:w-auto'}>
-                        <CheckCircle2 aria-hidden="true" className="size-4" /> {draft.confirmed ? 'لغو تأیید این قلم' : 'تأیید اسکن و QC این قلم'}
-                      </button>
+                  {receipts.map(receipt => (
+                    <div key={receipt.line_id} className="space-y-2 rounded-xl bg-white p-3 text-sm">
+                      <p>ردیف دریافت <bdi dir="ltr" className="break-all font-mono">{receipt.line_id}</bdi> · {receipt.quantity.toLocaleString('fa-IR')} واحد</p>
+                      {!!receipt.unit_codes?.length && <ul className="flex flex-wrap gap-2">{receipt.unit_codes.map(code => <li key={code}><code dir="ltr" className="break-all">{code}</code></li>)}</ul>}
+                      {receipt.quantity > 0 && <WarehouseUnitPrint receiptLineId={receipt.line_id} unitCodes={receipt.unit_codes} />}
                     </div>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-
-          {open && confirmedItems.length > 0 && (
-            <button type="button" data-carton-submit onClick={() => void receive()} disabled={busy || pending}
-              className={primaryButton + ' w-full sm:w-auto'}>
-              {submitting ? 'در حال ثبت…' : 'تأیید دریافت محموله (' + confirmedItems.length + ' قلم تأییدشده)'}
-            </button>
-          )}
-          {receiveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{receiveError}</p>}
-          {!open && !['received', 'qc_passed', 'qc_failed'].includes(shipment.status) && (
-            <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">این کارتن هنوز در وضعیت قابل دریافت نیست.</p>
-          )}
-          {['received', 'qc_passed', 'qc_failed'].includes(shipment.status) && (
-            <p role="status" className="font-bold text-slate-700">این محموله به‌طور کامل دریافت شده است.</p>
-          )}
-
-          {receipts.length > 0 && (
-            <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 sm:p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p role="status" className="flex items-center gap-2 text-sm font-extrabold text-emerald-900"><CheckCircle2 aria-hidden="true" className="size-4" /> {savedThisVisit ? 'دریافت محموله ثبت شد.' : 'رسیدهای ثبت‌شده این کارتن'}</p>
-                {onGoToQC && receiptLineIds.length > 0 && (
-                  <button type="button" data-carton-next className={secondaryButton} disabled={busy || pending} onClick={() => onGoToQC(receiptLineIds)}>
-                    رفتن به کنترل کیفیت <ArrowLeft aria-hidden="true" className="size-4" />
-                  </button>
-                )}
-              </div>
-              {receipts.map(receipt => (
-                <div key={receipt.line_id} className="space-y-2 rounded-xl bg-white p-3 text-sm">
-                  <p>ردیف دریافت <bdi dir="ltr" className="break-all font-mono">{receipt.line_id}</bdi> · {receipt.quantity.toLocaleString('fa-IR')} واحد</p>
-                  {!!receipt.unit_codes?.length && <ul className="flex flex-wrap gap-2">{receipt.unit_codes.map(code => <li key={code}><code dir="ltr" className="break-all">{code}</code></li>)}</ul>}
-                  {receipt.quantity > 0 && <WarehouseUnitPrint receiptLineId={receipt.line_id} unitCodes={receipt.unit_codes} />}
+                  ))}
                 </div>
-              ))}
-            </div>
+              )}
+              <button type="button" className={secondaryButton} disabled={busy || pending} onClick={nextCarton}>اسکن کارتن دیگر</button>
+            </section>
           )}
-          <button type="button" className={secondaryButton} disabled={busy || pending} onClick={nextCarton}>اسکن کارتن دیگر</button>
-        </section>
-      )}
-
-      <section aria-labelledby="warehouse-unit-lookup-heading" className="panel-surface space-y-2 p-4 sm:p-5">
-        <h3 id="warehouse-unit-lookup-heading" className="text-sm font-extrabold text-slate-900">جست‌وجوی واحد</h3>
-        <UnitLookup compact />
-      </section>
+        </div>
+        <div className="wh-stack">
+          {shipment && <WarehouseFacts title="مشخصات کارتن" rows={[
+            ['کارتن', shipment.shipment_code], ['تأمین‌کننده', shipment.supplier_name || '—'],
+            ['ردیف کالا', items.length.toLocaleString('fa-IR')],
+            ['وضعیت', statusLabels[shipment.status] ?? 'وضعیت نامشخص'],
+          ]}>
+            {open && <WarehouseProgress label="ردیف‌های تأییدشده" value={confirmedItems.length} total={items.length} />}
+          </WarehouseFacts>}
+          <section aria-labelledby="warehouse-unit-lookup-heading" className="panel-surface space-y-2 p-4 sm:p-5">
+            <h3 id="warehouse-unit-lookup-heading" className="text-sm font-extrabold text-slate-900">جست‌وجوی واحد</h3>
+            <p className="text-sm text-slate-600">برای بررسی وضعیت یک واحد، کد روی برچسب خود کالا را بخوانید.</p>
+            <UnitLookup compact />
+          </section>
+        </div>
+      </div>
     </div>
   );
 }

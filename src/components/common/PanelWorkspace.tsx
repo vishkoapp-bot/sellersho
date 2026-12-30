@@ -153,7 +153,7 @@ export function PanelWorkspace<Section extends string>({
             {office && <>
               <button type="button" className="office-role" aria-haspopup="dialog" aria-expanded={menuOpen}
                 title={name} aria-label={`${office.roleLabel}، ${name}، منوی حساب`} onClick={() => setMenuOpen(true)}>
-                <ShieldCheck size={18} aria-hidden />{office.roleLabel}<ChevronDown size={15} aria-hidden />
+                <Mark size={18} aria-hidden />{office.roleLabel}<ChevronDown size={15} aria-hidden />
               </button>
               {office.help}
             </>}
@@ -208,10 +208,10 @@ export function PanelWorkspace<Section extends string>({
                 guard(() => onNavigate(id));
               }}><Icon size={18} aria-hidden />{label}<ChevronLeft size={16} aria-hidden /></button>)}
             </section>}
-            {office && <div className="office-account"><ShieldCheck size={21} aria-hidden /><bdi>{name}</bdi><small>{office.roleLabel}</small></div>}
+            {office && <div className="office-account"><Mark size={21} aria-hidden /><bdi>{name}</bdi><small>{office.roleLabel}</small></div>}
             {(roleInMenu || office) && workspaceMenu}
             {mobileActions && <div className="mb-3 border-b border-brand-border pb-3">{mobileActions}</div>}
-            <PanelNavigation groups={mobileGroups ?? groups} expandGroups={merchant && id === 'seller'} current={current} href={href} label={`منوی موبایل ${label}`} onNavigate={section => {
+            <PanelNavigation groups={mobileGroups ?? groups} expandGroups={id === 'warehouse' || (merchant && id === 'seller')} current={current} href={href} label={`منوی موبایل ${label}`} onNavigate={section => {
               setMenuOpen(false);
               guard(() => onNavigate(section));
             }} />
@@ -234,7 +234,7 @@ export function PanelWorkspace<Section extends string>({
               onClick={() => setMenuOpen(true)}><LayoutGrid aria-hidden size={19} />همه بخش‌ها</button>}
             <div className="mt-3 space-y-1 border-t border-slate-200 pt-2">
               {office && <button className="office-account" type="button" aria-haspopup="dialog" onClick={() => setMenuOpen(true)}>
-                <ShieldCheck size={21} aria-hidden /><span><bdi>{name}</bdi><small>{office.roleLabel}</small></span><ChevronDown size={16} aria-hidden />
+                <Mark size={21} aria-hidden /><span><bdi>{name}</bdi><small>{office.roleLabel}</small></span><ChevronDown size={16} aria-hidden />
               </button>}
               {sidebarActions}
               {roleInMenu && workspaceMenu}

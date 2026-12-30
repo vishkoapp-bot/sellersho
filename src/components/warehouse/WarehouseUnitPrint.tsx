@@ -30,8 +30,8 @@ export function WarehouseUnitPrint({ receiptLineId, unitCodes = [] }: { receiptL
 
   if (job.failure?.message === SERIAL_UNAVAILABLE) return <p role="status">{SERIAL_UNAVAILABLE}</p>;
 
-  return <div className="space-y-2 text-xs">
-    <p>{PRINT_MARK_WARNING}</p>
+  return <div className="wh-unit-print space-y-2 text-sm">
+    <p className="wh-note">{PRINT_MARK_WARNING}</p>
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={job.busy} onClick={() => print()} className="rounded-lg bg-brand-soft p-2 text-brand-deep disabled:opacity-50">چاپ برچسب واحد</button>
       <button type="button" disabled={job.busy} onClick={() => openLookup('pick')} className="underline">انتخاب کد برای چاپ</button>
@@ -40,6 +40,7 @@ export function WarehouseUnitPrint({ receiptLineId, unitCodes = [] }: { receiptL
     {job.failure && <p role="alert" className="text-rose-700">{job.failure.message}</p>}
     {job.units?.length === 0 && <p role="status">همه واحدهای این خط چاپ شده‌اند. <button type="button" onClick={() => openLookup('reprint')} className="underline">چاپ مجدد</button></p>}
     {lookupMode && <div className="space-y-2 rounded-lg border p-2">
+      <h4>{lookupMode === 'reprint' ? 'چاپ مجدد برچسب واحد' : 'انتخاب واحد برای چاپ'}</h4>
       <UnitLookup compact onSelect={unit => {
         if (job.busy) return;
         if (lookupMode === 'reprint' && !unit.printed.printed_at) {

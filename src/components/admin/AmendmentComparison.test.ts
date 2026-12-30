@@ -30,3 +30,8 @@ test('revision pairs field aliases, preserves zero and false, and hides unchange
   assert.equal(groups[0].variant, 'v1');
   assert.equal(groups[2].rows[1].caption, 'ویژگی · رنگ');
 });
+
+test('unchanged photo order and audit notes do not create extra highlights', () => {
+  assert.deepEqual(amendmentGroups({ operation: 'images/reorder', previous: [{ id: 'a', imageUrl: '/a' }], changes: { orderedIds: ['a'] } }), []);
+  assert.deepEqual(amendmentGroups({ operation: 'stock', previous: { stock: 5 }, changes: { new_stock: 5, reason: 'شمارش' } }), []);
+});

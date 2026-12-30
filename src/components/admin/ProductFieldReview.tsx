@@ -2,7 +2,7 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'reac
 import { SupplierProposalPreview } from '../supplier/SupplierProposalPreview';
 import { ProductEditorWorkspace } from '../supplier/ProductEditorWorkspace';
 import { ProposalSelect } from '../supplier/ProposalSelect';
-import { Check, Info, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Info, RotateCcw, X } from 'lucide-react';
 import { ApiError, apiRequest } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
 import type { ProposedProduct } from '../../types';
@@ -294,7 +294,32 @@ export function FieldValue({ field, refs = {} }: { field: ReviewField; refs?: an
     return <ExpandableText text={typeof value === 'number' ? value.toLocaleString('fa-IR') : shown(value)} />;
 }
 type PublicationWarehouse = { id: string; name: string; cityName: string };
+type ReviewEvent = { action: string; field_key?: string };
+
+// History is chronological. A later reviewer decision supersedes a correction,
+// even if a subsequent edit has put that field back in the pending queue.
+export function supplierCorrections(fields: ReviewField[], history: ReviewEvent[] = []) {
+    const latest = new Map<string, number>();
+    history.forEach(({ field_key }, index) => { if (field_key) latest.set(field_key, index); });
+    const changed = new Set<string>();
+    for (const { field_key, decision } of fields) {
+        if (decision !== 'pending') continue;
+        let last = -1;
+        // A structural edit can be recorded at a parent JSON pointer.
+        let path = field_key;
+        while (path) {
+            last = Math.max(last, latest.get(path) ?? -1);
+            const parent = path.lastIndexOf('/');
+            if (parent <= 0) break;
+            path = path.slice(0, parent);
+        }
+        if (history[last]?.action === 'resubmitted') changed.add(field_key);
+    }
+    return changed;
+}
+
 type FieldReviewResponse = {
+    history?: ReviewEvent[];
     proposal: any;
     fields: ReviewField[];
     brandOptions?: { id: number; titleFa: string }[];
@@ -361,6 +386,7 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     const [publicationWarehouses, setPublicationWarehouses] = useState<PublicationWarehouse[] | null>(null);
     const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
     const [structure, setStructure] = useState<{ patch: Record<string, unknown>; error: string } | null>(null);
+    const [corrections, setCorrections] = useState<Set<string>>(new Set());
     const [showApproved, setShowApproved] = useState(false);
     const [showSummary, setShowSummary] = useState(false);
     const [selectedField, setSelectedField] = useState<string>();
@@ -392,6 +418,7 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
     }, []);
     const applyReviewResponse = (data: FieldReviewResponse) => {
         const reviewable = data.fields.filter(isReviewable);
+        setCorrections(supplierCorrections(reviewable, data.history ?? []));
         setFields(reviewable);
         setBaseline(reviewable);
         setEdits({});
@@ -406,6 +433,8 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
         setLoadError('');
         try {
             const data = await apiRequest<FieldReviewResponse>(endpoint, { auth: true, signal });
+            if (signal?.aborted) return;
+            setSelectedField(undefined);
             applyReviewResponse(data);
         } catch (e) {
             if (!signal?.aborted) setLoadError(e instanceof Error ? e.message : 'بارگذاری ناموفق بود');
@@ -505,14 +534,25 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
 
     const visibleFields = fields.filter(field => showApproved || readOnly || field.decision !== 'approved'
         || savedFields.get(field.field_key)?.decision !== 'approved')
-        .sort((a, b) => Number(b.field_key === '/title') - Number(a.field_key === '/title'));
+        .sort((a, b) => Number(corrections.has(b.field_key)) - Number(corrections.has(a.field_key))
+            || Number(b.field_key === '/title') - Number(a.field_key === '/title'));
     const groups = FIELD_SECTION_ORDER.map(section => ({
         ...section,
         fields: visibleFields.filter(field => fieldSection(field.field_key).id === section.id),
     }));
     const reviewOrder = groups.flatMap(group => group.fields);
-    const activeField = reviewOrder.find(field => field.field_key === selectedField) ?? reviewOrder[0];
+    const activeField = reviewOrder.find(field => field.field_key === selectedField)
+        ?? reviewOrder.find(field => corrections.has(field.field_key)) ?? reviewOrder[0];
     const activeGroup = activeField ? groups.find(group => group.id === fieldSection(activeField.field_key).id) : undefined;
+    const steps = groups.filter(group => fields.some(field => fieldSection(field.field_key).id === group.id));
+    const stepIndex = steps.findIndex(step => step.id === activeGroup?.id);
+    const previousStep = steps[stepIndex - 1];
+    const nextStep = steps[stepIndex + 1];
+    useLayoutEffect(() => {
+        if (loading || !corrections.size || !fieldHeading.current) return;
+        fieldHeading.current.focus({ preventScroll: true });
+        fieldHeading.current.scrollIntoView({ block: 'nearest' });
+    }, [loading, corrections]);
     const previewImages = Array.from(new Set(fields.filter(f => isImageReviewField(f.field_key))
         .map(f => reviewImageSource(f.value)).filter((url): url is string => !!url)));
     const correct = (key: string, value: unknown) => {
@@ -544,6 +584,14 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
             fieldHeading.current?.scrollIntoView({ block: 'nearest' });
             if (focus) fieldHeading.current?.focus({ preventScroll: true });
         });
+    };
+    const firstInStep = (step: typeof groups[number]) =>
+        step.fields[0] ?? fields.find(field => fieldSection(field.field_key).id === step.id);
+    const openStep = (step: typeof groups[number]) => {
+        const first = firstInStep(step);
+        if (!first || action) return;
+        if (!step.fields.length) setShowApproved(true);
+        goToField(first.field_key, true);
     };
     const setFieldDecision = (fieldKey: string, decision: string) => {
         setNotice('');
@@ -677,7 +725,7 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                             <option value="" disabled>رفتن به فیلد</option>
                             {groups.filter(group => group.fields.length).map(group => <optgroup key={group.id} label={group.title}>
                                 {group.fields.map(field => <option key={field.field_key} value={field.field_key}>
-                                    {fieldCaption(field, refs)}{field.decision === 'approved' ? ' · تأیید شده' : field.decision === 'rejected' ? ' · نیاز به اصلاح' : ''}
+                                    {fieldCaption(field, refs)}{corrections.has(field.field_key) ? ' · اصلاح تأمین‌کننده' : ''}{field.decision === 'approved' ? ' · تأیید شده' : field.decision === 'rejected' ? ' · نیاز به اصلاح' : ''}
                                 </option>)}
                             </optgroup>)}
                         </select>
@@ -691,15 +739,14 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                         <ol className="supply-progress" aria-label="بخش‌های ویرایش و بازبینی">
                             {groups.map((group, index) => {
                                 // Completed sections keep their original step and can be reopened.
-                                const first = group.fields[0] ?? fields.find(f => fieldSection(f.field_key).id === group.id);
+                                const first = firstInStep(group);
+                                const count = group.fields.filter(field => corrections.has(field.field_key)).length;
                                 return <li key={group.id} aria-current={activeGroup?.id === group.id ? 'step' : undefined}>
                                     <button type="button" disabled={!first || !!action}
                                         title={!first ? 'این کالا در این مرحله فیلدی ندارد.' : undefined}
-                                        onClick={() => {
-                                            if (!first) return;
-                                            if (!group.fields.length) setShowApproved(true);
-                                            goToField(first.field_key);
-                                        }}><b>{fa(index + 1)}</b>{group.title}</button>
+                                        onClick={() => openStep(group)}><b>{fa(index + 1)}</b>
+                                        <span>{group.title}{count > 0 && <small className="review-change-label block">{fa(count)} تغییر</small>}</span>
+                                    </button>
                                 </li>;
                             })}
                         </ol>
@@ -712,10 +759,13 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                         {activeGroup?.fields.map(field => {
                             const key = field.field_key;
                             const caption = fieldCaption(field, refs);
-                            return <article key={key} data-field-key={key} className="grid min-w-0 items-start gap-2 border-b border-brand-border pb-3 lg:grid-cols-5">
+                            const corrected = corrections.has(key);
+                            return <article key={key} data-field-key={key} data-correction={corrected || undefined} className="grid min-w-0 items-start gap-2 border-b border-brand-border pb-3 lg:grid-cols-5">
                                 <div className="min-w-0 space-y-2 lg:col-span-3">
                                     <h3 ref={key === activeField.field_key ? fieldHeading : undefined} tabIndex={-1}
-                                        className="supply-label break-words">{caption}</h3>
+                                        className="supply-label break-words">{caption}
+                                        {corrected && <span className="review-change-label ms-2">اصلاح تأمین‌کننده</span>}
+                                    </h3>
                                     {readOnly ? <FieldValue field={field} refs={refs} /> :
                                         <ReviewerInput field={field} refs={refs} id={id} disabled={!!action} update={value => correct(key, value)} />}
                                     {Object.hasOwn(edits, key) && <small className="merchant-meta">اصلاح شده · نیاز به ذخیره</small>}
@@ -726,6 +776,16 @@ export function ProductFieldReview({ id, initialTitle, onClose, onUpdated, onRej
                                 </div>
                             </article>;
                         })}
+                        {steps.length > 1 && <nav aria-label="جابه‌جایی بین مراحل بازبینی" className="review-step-links">
+                            {previousStep && <button type="button" disabled={!!action} onClick={() => openStep(previousStep)}>
+                                <ArrowRight size={20} strokeWidth={1.5} aria-hidden="true" />
+                                <span>مرحلهٔ قبل<small>{previousStep.title}</small></span>
+                            </button>}
+                            {nextStep && <button type="button" disabled={!!action} onClick={() => openStep(nextStep)} className="ms-auto">
+                                <span>مرحلهٔ بعد<small>{nextStep.title}</small></span>
+                                <ArrowLeft size={20} strokeWidth={1.5} aria-hidden="true" />
+                            </button>}
+                        </nav>}
                     </ProductEditorWorkspace>
                 </>}
                 {!loading && !loadError && canToggleApproved && <button type="button" aria-pressed={showApproved} disabled={!!action}

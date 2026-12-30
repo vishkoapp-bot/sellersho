@@ -375,7 +375,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
           <SupplierDialogHeading id="approval-details-title" title={rejecting ? 'رد درخواست' : inspectingItem.entityType === 'product_amendment' ? 'بررسی ویرایش کالا' : 'جزئیات درخواست'} onClose={closeDetails} busy={!!deciding} />
           <p className="mb-3 text-sm font-bold leading-6 text-slate-900 [overflow-wrap:anywhere]">{inspectingItem.title}</p>
           {isStoreRequest(inspectingItem.entityType) && <StoreComparison item={inspectingItem} />}
-          {inspectingItem.entityType === 'product_amendment' ? <AmendmentComparison item={inspectingItem} label={detailLabel} /> :
+          {inspectingItem.entityType === 'product_amendment' ? <AmendmentComparison key={inspectingItem.id} item={inspectingItem} label={detailLabel} /> :
           inspectingItem.entityType === 'brand_request' ? <BrandReview item={inspectingItem} /> :
           <dl className="my-3 divide-y divide-slate-100 text-xs leading-6">
             {[

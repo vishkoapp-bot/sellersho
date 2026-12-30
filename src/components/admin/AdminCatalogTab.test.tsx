@@ -256,6 +256,7 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     { field_key: '/imageUrls/0', decision: 'pending', reason: '', value_hash: 'gallery-hash', value: '/static/uploads/products/test-gallery.webp' },
   ];
   let fields = initialFields;
+  let history: { field_key: string; action: string }[] = [];
   const revisedGallery = { ...initialFields[4], value: '/static/uploads/products/revised-gallery.webp', value_hash: 'revised-gallery-hash' };
   let publicationWarehouses = [
     { id: 'warehouse-1', name: 'انبار غرب', cityName: 'تهران' },
@@ -286,7 +287,7 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
         fields = fields.map(field => parsed.fields.find((updated: typeof field) => updated.field_key === field.field_key) ?? field);
       }
       return res.end(JSON.stringify(proposal?.id === ROW.id
-        ? { proposal, fields, publicationWarehouseRequired: true, publicationWarehouses, history: [] }
+        ? { proposal, fields, publicationWarehouseRequired: true, publicationWarehouses, history }
         : { proposal, fields: [], history: [] }));
     }
     const decision = path.match(/^\/api\/v1\/admin\/approvals\/([^/]+)\/review$/);
@@ -376,8 +377,37 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     await page.select('select[aria-label="فیلتر تأمین‌کننده"]', ROW.supplierId);
     await page.waitForFunction(() => !document.querySelector('button[aria-label="بازبینی کالای دوم"]'));
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+    const stepNav = 'dialog nav[aria-label="جابه‌جایی بین مراحل بازبینی"]';
+    const corrected = 'dialog article[data-correction]';
+    const go = async (direction: 'قبل' | 'بعد') => {
+      const button = stepNav + ' button::-p-text(مرحلهٔ ' + direction + ')';
+      await page.$eval(button, el => el.scrollIntoView({ block: 'center' }));
+      await page.tap(button);
+    };
+    fields = [...initialFields, ...['/variants/0/name', '/stock'].map((field_key, i) => ({
+      ...initialFields[0], field_key, value_hash: field_key, value: i ? '0' : 'مدل سرمه‌ای',
+    }))];
+    history = ['/imageUrls/0', '/stock'].map(field_key => ({ field_key, action: 'resubmitted' }));
+    await page.tap('button[aria-label="بازبینی کالای تست"]');
+    await page.waitForSelector(corrected + '[data-field-key="/imageUrls/0"] h3:focus');
+    assert.equal(await page.$$eval(corrected, nodes => nodes.length), 1);
+    assert.deepEqual(await page.$$eval('dialog .supply-progress small', nodes => nodes.map(n => n.textContent)), ['۱ تغییر', '۱ تغییر']);
+    assert.equal(await page.$eval('dialog[open]', el => el.scrollWidth <= el.clientWidth), true);
+    await go('بعد');
+    await page.waitForSelector('dialog [data-field-key="/variants/0/name"] h3:focus');
+    assert.equal(await page.$(corrected), null);
+    await go('بعد');
+    await page.waitForSelector(corrected + '[data-field-key="/stock"] h3:focus');
+    assert.equal(await page.$$eval(stepNav + ' button', nodes => nodes.length), 1);
+    await go('قبل');
+    await page.waitForSelector('dialog [data-field-key="/variants/0/name"] h3:focus');
+    await page.tap('dialog [aria-label="بستن پنجره بازبینی"]');
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    history = [];
+    fields = initialFields;
     await page.tap('button[aria-label="بازبینی کالای تست"]');
     await page.waitForSelector('dialog[open] [data-field-key="/title"]');
+    assert.equal(await page.$(corrected), null);
     const publish = 'dialog button::-p-text(تأیید نهایی و انتشار)';
     assert.equal(await page.$eval(publish, button => (button as HTMLButtonElement).disabled), true);
     const approveAll = 'dialog button::-p-text(تأیید همه)';
@@ -411,10 +441,10 @@ test('mobile catalog review approves pending fields in bulk and requires a curre
     await page.waitForSelector('textarea[aria-label="دلیل رد نام کالا"]');
     assert.equal(await page.$eval('dialog button::-p-text(ارسال برای اصلاح)', button => (button as HTMLButtonElement).disabled), true);
     await page.type('dialog textarea[aria-label="دلیل رد نام کالا"]', 'نام دقیق کالا را بنویسید');
-    await page.select(jump, '/imageUrl');
+    await go('بعد');
     await page.waitForSelector('dialog [data-field-key="/imageUrl"]', { visible: true });
     assert.equal(await page.$(firstField), null);
-    await page.select(jump, '/title');
+    await go('قبل');
     assert.equal(await page.$eval('dialog textarea[aria-label="دلیل رد نام کالا"]', el => (el as HTMLTextAreaElement).value), 'نام دقیق کالا را بنویسید');
     await page.tap(approveAll);
     assert.match(await page.$eval(`${jump} option[value="/description"]`, option => option.textContent ?? ''), /تأیید شده/);

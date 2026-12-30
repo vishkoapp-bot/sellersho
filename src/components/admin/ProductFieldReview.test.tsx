@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { FieldValue, SupplierGranularFeedback, FIELD_SECTION_ORDER, fieldSection, ImageGallery, imageFieldUrl, allFieldsApproved } from './ProductFieldReview';
+import { FieldValue, SupplierGranularFeedback, FIELD_SECTION_ORDER, fieldSection, ImageGallery, imageFieldUrl, allFieldsApproved, supplierCorrections } from './ProductFieldReview';
 import { ToastProvider } from '../../context/ToastContext';
 
 const proposal = {
@@ -112,4 +112,13 @@ it('imageFieldUrl returns the URL only for viewable image values', () => {
   assert.equal(imageFieldUrl(imageField('/imageUrl', 'pending', '', ''), {}), null);
   assert.equal(imageFieldUrl(imageField('/imageUrl', 'pending', '', 'not-a-url'), {}), null);
   assert.equal(imageFieldUrl(imageField('/imageUrl', 'pending', '', 'https://cdn.example.com/x.jpg'), {}), 'https://cdn.example.com/x.jpg');
+});
+
+it('only outstanding supplier corrections and their exact descendants get marked', () => {
+  const keys = ['/title', '/description', '/imageUrls/1', '/imageUrls/10', '/variants/0/stock', '/stock', '/brand'];
+  const fields = keys.map(key => field(key, '', key === '/brand' ? 'approved' : 'pending'));
+  const history = ['/title', '/imageUrls/1', '/variants', '/stock', '/brand'].map(field_key => ({ field_key, action: 'resubmitted' }));
+  history.push({ field_key: '/stock', action: 'edited' }, { field_key: '/title', action: 'approved' });
+  assert.deepEqual([...supplierCorrections(fields, history)], ['/imageUrls/1', '/variants/0/stock']);
+  assert.equal(supplierCorrections(fields).size, 0);
 });

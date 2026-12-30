@@ -286,3 +286,66 @@
     }
   }
 }
+
+/* Supplier corrections in the four-step editor and the published-product comparison. */
+dialog .review-change-label {
+  color: var(--m-clay);
+  font-size: var(--m-caption);
+  font-weight: 700;
+}
+.admin-product-editor article[data-correction],
+dialog .review-proposed {
+  background: var(--m-warm);
+  border-radius: var(--m-control);
+}
+.admin-product-editor article[data-correction] {
+  border: var(--m-line-size) solid var(--m-clay);
+  padding: var(--m-sm);
+  & .supply-label:focus-visible { outline: var(--m-ring) solid var(--m-clay); }
+}
+dialog .review-difference {
+  padding: var(--m-sm) var(--m-xs);
+  margin-block-end: var(--m-xs);
+  overflow-wrap: anywhere;
+  border: var(--m-line-size) solid transparent;
+  border-block-end-color: var(--m-line);
+  scroll-margin-block: calc(3 * var(--m-target)) calc(2 * var(--m-target));
+  &[aria-current] {
+    border-color: var(--m-clay);
+    border-radius: var(--m-control);
+  }
+  &:focus-visible { outline: var(--m-ring) solid var(--m-clay); }
+}
+dialog :is(.review-change-nav, .review-step-links) {
+  display: flex;
+  gap: var(--m-xs);
+  align-items: stretch;
+  & :is(button, select) {
+    border: var(--m-stroke);
+    border-radius: var(--m-control);
+    background: var(--m-white);
+    color: var(--m-ink);
+    min-block-size: var(--m-target);
+    padding-inline: var(--m-xs);
+  }
+  & select { min-inline-size: 0; flex: 1; font-size: var(--m-body); }
+  & button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--m-u);
+    min-inline-size: var(--m-target);
+    font-weight: 700;
+    font-size: var(--m-small);
+  }
+  & :is(button, select):enabled:hover { background: var(--m-sage); }
+  & :is(button, select):focus-visible { outline: var(--m-ring) solid var(--m-forest); outline-offset: var(--m-u); }
+  & button:enabled:active { background: var(--m-line); }
+  & button:disabled { opacity: .5; cursor: not-allowed; }
+}
+dialog .review-step-links {
+  padding-block: var(--m-sm);
+  & button { padding-block: var(--m-xs); flex-basis: 50%; }
+  & small { display: block; font-size: var(--m-caption); font-weight: 400; color: var(--m-muted); }
+  & svg { flex-shrink: 0; }
+}

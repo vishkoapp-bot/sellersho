@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { PendingApprovalItem } from '../../types';
 import { fa } from '../common/MerchantUI';
 import { reviewImageSource } from '../supplier/SupplierReviewImages';
@@ -9,7 +11,7 @@ const object = (v: unknown): Fields => v && typeof v === 'object' && !Array.isAr
 const array = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
 const has = (o: Fields, key: string) => Object.hasOwn(o, key);
 const names: Record<string, string> = {
-  details: 'مشخصات کالا', pricing: 'قیمت عمده', availability: 'وضعیت فروش', stock: 'موجودی',
+  details: 'مشخصات کالا', pricing: 'قیمت پیشنهادی (تومان)', availability: 'وضعیت فروش', stock: 'موجودی',
   origin: 'مبدأ ارسال', 'supply-option': 'زمان تأمین', model: 'مشخصات تنوع', add: 'افزودن تنوع',
   remove: 'حذف تنوع', gallery: 'تصاویر', physical: 'وزن و ابعاد تنوع', sale: 'تخفیف تنوع',
   'cart-limits': 'محدودیت خرید', variants: 'افزودن تنوع',
@@ -23,7 +25,7 @@ const keys: Record<string, string> = {
 };
 const captions: Record<string, string> = {
   min: 'حداقل خرید', max: 'حداکثر خرید', sale: 'قیمت تخفیف‌دار (تومان)', from: 'شروع تخفیف', to: 'پایان تخفیف',
-  images: 'تصاویر', supplierWarehouseId: 'انبار مبدأ', supplierBaseCost: 'قیمت عمده (تومان)', productIds: 'کالاها',
+  images: 'تصاویر', supplierWarehouseId: 'انبار مبدأ', supplierBaseCost: 'قیمت پیشنهادی (تومان)', productIds: 'کالاها',
   packagingLengthMm: 'طول بسته (میلی‌متر)', packagingWidthMm: 'عرض بسته (میلی‌متر)', packagingHeightMm: 'ارتفاع بسته (میلی‌متر)',
 };
 const normalized = (value: unknown) => Object.fromEntries(Object.entries(object(value))
@@ -58,7 +60,9 @@ export function amendmentGroups(request: Fields): Group[] {
     };
     if (path.includes('images')) {
       before.images = array(previous).map(v => object(v).imageUrl);
-      return [{ ...group, rows: [{ field: 'images', before: before.images, after: gallery(previous, after, path, request.method) }] }];
+      const photos = gallery(previous, after, path, request.method);
+      return JSON.stringify(before.images) === JSON.stringify(photos) ? []
+        : [{ ...group, rows: [{ field: 'images', before: before.images, after: photos }] }];
     }
     if (line.operation === 'variants/bulk') {
       return array(after.variants).flatMap(v => amendmentGroups({ operation: 'variants', changes: v }));
@@ -89,7 +93,7 @@ export function amendmentGroups(request: Fields): Group[] {
         }
       } else compare(key, left, right);
     }
-    return group.rows.length || group.reason ? [group] : [];
+    return group.rows.length ? [group] : [];
   });
 }
 
@@ -123,28 +127,62 @@ function Value({ value, field, counterpart }: { value: unknown; field: string; c
 
 export function AmendmentComparison({ item, label }: { item: PendingApprovalItem; label: (key: string) => string }) {
   const groups = amendmentGroups(item.requestedData);
-  const count = groups.reduce((n,g) => n + g.rows.length, 0);
-  return <section className="min-w-0 space-y-4 break-words leading-8 text-brand-deep">
-    <div className="text-sm">
+  const changes = groups.flatMap(group => group.rows.map(row => {
+    const caption = row.caption ?? (has(captions, row.field) ? captions[row.field] : label(row.field));
+    const title = group.title === caption || group.title.startsWith(caption + ' · ') ? group.title
+      : group.title === names.details ? caption : group.title + ' · ' + caption;
+    return { group, row, title };
+  }));
+  const [selected, setSelected] = useState(0);
+  const position = Math.min(selected, changes.length - 1);
+  const current = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const field = current.current;
+    if (!field) return;
+    field.focus({ preventScroll: true });
+    field.scrollIntoView({ block: position ? 'start' : 'nearest' });
+  }, [position]);
+  return <section className="min-w-0 break-words leading-8 text-brand-deep">
+    <details className="text-sm">
+      <summary className="min-h-11 cursor-pointer">جزئیات درخواست · {fa(changes.length)} تغییر</summary>
       <p>شناسهٔ کالا · <bdi className="break-all">{item.targetId}</bdi></p>
-      <p>{item.createdAt} · {fa(count)} مورد تغییر</p>
-      {groups.length > 1 && <p>همهٔ تغییرات این درخواست با هم تأیید یا رد می‌شوند.</p>}
-    </div>
-    <div className="sticky -top-4 sm:-top-5 z-10 grid grid-cols-2 gap-2 bg-white py-2 text-center text-sm font-bold">
-      <span className="py-2">پیش از تغییر</span><span className="rounded-lg bg-brand-bg py-2">درخواست تأمین‌کننده</span>
-    </div>
-    {!groups.length && <p role="status">تفاوتی در اطلاعات ثبت‌شده پیدا نشد.</p>}
-    {groups.map((g, i) => <section key={i} className="min-w-0 border-t border-brand-border pt-3">
-      <h4 className="font-bold">{g.title}</h4>
-      {g.variant && <p className="break-all text-sm">شناسهٔ تنوع · <bdi>{g.variant}</bdi></p>}
-      {g.rows.map(({ field, caption, before, after }, j) => <div key={j} className="mt-3">
-          {g.title !== captions[field] && <h5 className="text-sm">{caption ?? (has(captions,field) ? captions[field] : label(field))}</h5>}
-        <div className="grid grid-cols-2 gap-2 whitespace-pre-wrap tabular-nums">
-          <div className="min-w-0 p-2"><Value field={field} value={before} counterpart={after} /></div>
-          <div className="min-w-0 rounded-lg bg-brand-bg p-2 font-bold"><Value field={field} value={after} counterpart={before} /></div>
+      <p>{item.createdAt}</p>
+      {changes.length > 1 && <p>همهٔ تغییرات این درخواست با هم تأیید یا رد می‌شوند.</p>}
+    </details>
+    {!changes.length ? <p role="status">تفاوتی در اطلاعات ثبت‌شده پیدا نشد.</p> : <>
+      <div className="sticky -top-4 z-10 bg-white py-2 sm:-top-5">
+        {changes.length > 1 && <nav aria-label="مرور تغییرات" className="review-change-nav">
+          <button type="button" aria-label="تغییر قبلی" disabled={!position} title={!position ? 'اولین تغییر' : 'تغییر قبلی'}
+            onClick={() => setSelected(position - 1)}><ChevronRight size={20} strokeWidth={1.5} /></button>
+          <select aria-label="رفتن به تغییر" value={position} onChange={event => setSelected(Number(event.target.value))}>
+            {changes.map(({ title }, index) => <option key={index} value={index}>{fa(index + 1)}. {title}</option>)}
+          </select>
+          <button type="button" aria-label="تغییر بعدی" disabled={position === changes.length - 1}
+            title={position === changes.length - 1 ? 'آخرین تغییر' : 'تغییر بعدی'}
+            onClick={() => setSelected(position + 1)}><ChevronLeft size={20} strokeWidth={1.5} /></button>
+        </nav>}
+        <div className="grid grid-cols-2 gap-2 text-center text-sm font-bold">
+          <span className="py-2">پیش از تغییر</span><span className="review-change-label py-2">پیشنهاد تأمین‌کننده</span>
         </div>
-      </div>)}
-      {g.reason && <p className="mt-2 text-sm">دلیل تغییر · {g.reason}</p>}
-    </section>)}
+      </div>
+      {changes.map(({ group, row: { field, before, after }, title }, index) => {
+        const active = position === index;
+        return <div key={index} ref={active ? current : undefined} tabIndex={-1} role="group" aria-label={title}
+          aria-current={active || undefined} className="review-difference">
+          <h4 className="flex flex-wrap items-center justify-between gap-1 font-bold">
+            <span className="min-w-0">{title}</span>
+            <small className="review-change-label">{after === undefined ? 'حذف‌شده' : before === undefined ? 'افزوده‌شده' : 'تغییریافته'}</small>
+          </h4>
+          <div className="mt-2 grid grid-cols-2 gap-2 whitespace-pre-wrap tabular-nums">
+            <div className="min-w-0 p-2"><Value field={field} value={before} counterpart={after} /></div>
+            <div className="review-proposed min-w-0 p-2 font-bold"><Value field={field} value={after} counterpart={before} /></div>
+          </div>
+          {changes[index + 1]?.group !== group && <>
+            {group.variant && <p className="break-all text-sm">شناسهٔ تنوع · <bdi>{group.variant}</bdi></p>}
+            {group.reason && <p className="mt-2 text-sm">دلیل تغییر · {group.reason}</p>}
+          </>}
+        </div>;
+      })}
+    </>}
   </section>;
 }

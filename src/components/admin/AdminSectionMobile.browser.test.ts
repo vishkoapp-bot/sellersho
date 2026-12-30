@@ -509,6 +509,15 @@ test('super admin sees grouped SKU stock and price in one review', { timeout: 60
     await waitText(page, 'کیف آبی');
     await waitText(page, 'شمارش');
     await waitText(page, '۱۲٬۰۰۰');
+    const current = 'dialog [aria-current="true"].review-difference';
+    await page.waitForSelector(current + ':focus');
+    assert.match(await page.$eval(current, el => el.textContent ?? ''), /کیف آبی/);
+    assert.match(await page.$eval(current + ' .review-proposed', el => el.textContent ?? ''), /۰/);
+    await page.click('dialog [aria-label="تغییر بعدی"]');
+    await page.waitForFunction(selector => document.querySelector(selector)?.textContent?.includes('۱۲٬۰۰۰'), {}, current);
+    assert.ok(await page.$('dialog [aria-label="تغییر بعدی"]:disabled'));
+    await page.click('dialog [aria-label="تغییر قبلی"]');
+    assert.ok(await page.$('dialog [aria-label="تغییر قبلی"]:disabled'));
     assert.equal(await page.$eval('dialog[open]', d => d.scrollWidth > d.clientWidth), false);
     await clickText(page, 'تأیید درخواست');
     await page.waitForSelector('dialog[open]', { hidden: true });
@@ -526,6 +535,11 @@ test('amendment comparison pairs old and proposed photos and filters unchanged f
       await page.setViewport({ width, height: 900 });
       assert.equal(await page.$eval('dialog[open]', d => d.scrollWidth > d.clientWidth), false);
     }
+    const jump = 'dialog [aria-label="رفتن به تغییر"]';
+    const last = await page.$eval(jump + ' option:last-child', option => (option as HTMLOptionElement).value);
+    await page.select(jump, last);
+    await page.waitForSelector('.review-difference:last-child:focus');
+    assert.ok(await page.$('dialog [aria-label="تغییر بعدی"]:disabled'));
     await clickText(page, 'رد درخواست');
     await page.waitForSelector('dialog textarea');
   }));

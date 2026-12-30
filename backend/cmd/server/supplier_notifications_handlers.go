@@ -54,6 +54,10 @@ func listNotificationsForUser(ctx context.Context, db *sql.DB, userID string) ([
 }
 
 func listNotificationsWithFilter(ctx context.Context, db *sql.DB, userID, kindFilter string, kindArgs ...any) ([]map[string]interface{}, int, bool, error) {
+	return listNotificationWindow(ctx, db, userID, kindFilter, false, kindArgs...)
+}
+
+func listNotificationWindow(ctx context.Context, db *sql.DB, userID, kindFilter string, includeReviews bool, kindArgs ...any) ([]map[string]interface{}, int, bool, error) {
 	if !t01TableExists(ctx, db, "notification_outbox") {
 		return nil, 0, false, nil
 	}
@@ -65,9 +69,29 @@ func listNotificationsWithFilter(ctx context.Context, db *sql.DB, userID, kindFi
 		WHERE recipient_user_id = $1::uuid AND status <> 'read'`+filter, args...).Scan(&unreadCount); err != nil {
 		return nil, 0, true, err
 	}
-	rows, err := db.QueryContext(ctx,
-		`SELECT id, kind, title, body, payload, status, created_at, sent_at FROM notification_outbox
-		WHERE recipient_user_id = $1::uuid`+filter+` ORDER BY created_at DESC, id DESC LIMIT 100`, args...)
+	scope := ` FROM notification_outbox WHERE recipient_user_id = $1::uuid` + filter
+	query := `SELECT id, kind, title, body, payload, status, created_at, sent_at, false` + scope + ` ORDER BY created_at DESC, id DESC LIMIT 100`
+	if includeReviews {
+		// Preserve the latest 100 notifications and include exactly one link per
+		// pending review outside that window. Both branches share the panel and
+		// recipient predicate. Reading a notice must not hide the pending review.
+		query = `WITH visible AS (
+		  SELECT id, created_at, CASE WHEN kind IN ('approval_requested','store_change_requested')
+		    THEN payload->>'approval_id' END AS receipt` + scope + `
+		), recent AS (
+		  SELECT id FROM visible ORDER BY created_at DESC, id DESC LIMIT 100
+		), open_reviews AS (
+		  SELECT DISTINCT ON (v.receipt) v.id FROM visible v
+		  JOIN pending_approvals a ON a.id=v.receipt AND a.status='pending'
+		  ORDER BY v.receipt, v.created_at DESC, v.id DESC
+		)
+		SELECT n.id,n.kind,n.title,n.body,n.payload,n.status,n.created_at,n.sent_at,o.id IS NOT NULL
+		FROM (SELECT id FROM recent UNION SELECT id FROM open_reviews) chosen
+		JOIN notification_outbox n ON n.id=chosen.id
+		LEFT JOIN open_reviews o ON o.id=chosen.id
+		ORDER BY n.created_at DESC,n.id DESC`
+	}
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, true, err
 	}
@@ -77,13 +101,17 @@ func listNotificationsWithFilter(ctx context.Context, db *sql.DB, userID, kindFi
 		var id, kind, title, body, payload, status string
 		var created time.Time
 		var sentAt sql.NullTime
-		if err := rows.Scan(&id, &kind, &title, &body, &payload, &status, &created, &sentAt); err != nil {
+		var actionable bool
+		if err := rows.Scan(&id, &kind, &title, &body, &payload, &status, &created, &sentAt, &actionable); err != nil {
 			return nil, 0, true, err
 		}
 		item := map[string]interface{}{
 			"id": id, "kind": kind, "title": title, "body": body,
 			"payload": json.RawMessage(payload),
 			"status":  status, "createdAt": created.Format(time.RFC3339),
+		}
+		if actionable {
+			item["pendingApproval"] = true
 		}
 		if sentAt.Valid {
 			item["sentAt"] = sentAt.Time.Format(time.RFC3339)

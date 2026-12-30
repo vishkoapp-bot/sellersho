@@ -99,7 +99,17 @@ func TestNotificationWriterKindBodyMatchesFilter(t *testing.T) {
 			}
 		}},
 		{"proposal rejected", "proposal_rejected", "", []string{supplier}, func(t *testing.T) {
-			NewSupplierRepository(db).notifyProposalRejected(ctx, "prop-1", "کالا", supplierID, "")
+			tx, err := db.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			if err = notifyProposalRejected(ctx, tx, "prop-1", "کالا", supplierID, ""); err != nil {
+				t.Fatal(err)
+			}
+			if err = tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
 		}},
 		{"order placed", "order_placed", "", []string{supplier, seller}, func(t *testing.T) {
 			notifyOrderPlaced(ctx, db, orderID)
@@ -185,7 +195,17 @@ func TestNotificationWriterKindBodyMatchesFilter(t *testing.T) {
 			notifySettlementCreated(ctx, db, storeID, "1405-08", "pay-1", amount)
 		}},
 		{"proposal approved", "proposal_approved", "", []string{supplier}, func(t *testing.T) {
-			notifyProposalApproved(ctx, db, "prop-1", "کالا", supplierID, productID, "")
+			tx, err := db.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			if err = notifyProposalApproved(ctx, tx, "prop-1", "کالا", supplierID, productID, ""); err != nil {
+				t.Fatal(err)
+			}
+			if err = tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
 		}},
 		{"approval rejected", "approval_rejected", "", []string{supplier}, func(t *testing.T) {
 			notifyApprovalRejected(ctx, db, "approval-1", "store", "کالا", supplierID, "")

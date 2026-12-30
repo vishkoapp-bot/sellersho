@@ -74,6 +74,6 @@ func supplierNotificationFilter(supplierID string) (string, []any) {
       AND t.requester_role='supplier' AND t.requester_user_id=$1::uuid
       AND (t.requester_account_id=$3 OR (t.requester_account_id='' AND EXISTS (
         SELECT 1 FROM suppliers s WHERE s.id=$3 AND s.owner_user_id=$1::uuid))))
-   WHEN kind IN ('payout_reviewed','payout_transfer_confirmed','request_reviewed') OR (kind='approval_rejected' AND payload ? 'supplier_id') THEN payload->>'supplier_id'=$3
+   WHEN kind IN ('payout_reviewed','payout_transfer_confirmed','request_reviewed') OR (kind IN ('approval_rejected','proposal_approved','proposal_rejected') AND payload ? 'supplier_id') THEN payload->>'supplier_id'=$3
    ELSE TRUE END`, append(args, supplierID)
 }

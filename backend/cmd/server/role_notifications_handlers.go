@@ -58,7 +58,12 @@ func handleRoleNotifications(w http.ResponseWriter, r *http.Request, db *sql.DB)
 		waitForApproval(w, r, db, userID, false)
 	}
 	filter, args := staffInbox(r)
-	items, unreadCount, exists, err := listNotificationsWithFilter(notificationContext(r), db, userID, filter, args...)
+	// A long poll uses the latest event as its cursor. Only include older
+	// actionable receipts on the supervisor's initial load / drawer refresh.
+	includeReviews := r.URL.Path == "/api/v1/admin/notifications" &&
+		r.URL.Query().Get("after") == "" && canViewRequestCenter(r, r.Context()) &&
+		r.Context().Value(warehouseInboxKey{}) != true
+	items, unreadCount, exists, err := listNotificationWindow(notificationContext(r), db, userID, filter, includeReviews, args...)
 	if err != nil {
 		writeInternalError(w, err)
 		return

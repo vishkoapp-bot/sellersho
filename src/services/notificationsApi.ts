@@ -20,6 +20,7 @@ import { apiRequest } from './apiClient';
 
 export interface OutboxNotification {
   id: string;
+  pendingApproval?: boolean;
   kind: string;
   title: string;
   body: string;

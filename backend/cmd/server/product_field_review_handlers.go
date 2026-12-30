@@ -4,9 +4,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/drup/platform/internal/repository"
 	"net/http"
 	"strings"
+
+	"github.com/drup/platform/internal/repository"
+	"github.com/lib/pq"
 )
 
 func handleProductFieldReview(w http.ResponseWriter, r *http.Request, repo *repository.SupplierRepository) {
@@ -17,6 +19,11 @@ func handleProductFieldReview(w http.ResponseWriter, r *http.Request, repo *repo
 		return
 	}
 	fail := func(e error) {
+		var dbErr *pq.Error
+		if errors.As(e, &dbErr) {
+			writeInternalError(w, e)
+			return
+		}
 		status := http.StatusBadRequest
 		if errors.Is(e, sql.ErrNoRows) {
 			status = 404

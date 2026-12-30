@@ -349,14 +349,14 @@ func (r *SupplierRepository) SaveFieldReview(ctx context.Context, id, actor stri
 	if _, e = tx.ExecContext(ctx, `UPDATE pending_approvals SET status=$2 WHERE id=$1`, id, nextStatus); e != nil {
 		return e
 	}
-	if e = tx.Commit(); e != nil {
-		return e
-	}
 	if needsCorrectionNotice {
-		notifyProposalNeedsCorrection(ctx, r.db, id, title, supplier)
+		if e = notifyProposalNeedsCorrection(ctx, tx, id, title, supplier); e != nil {
+			return e
+		}
 	}
-	return nil
+	return tx.Commit()
 }
+
 func (r *SupplierRepository) ResubmitGranularReview(ctx context.Context, supplier, id string, edits map[string]interface{}) error {
 	tx, e := r.db.BeginTx(ctx, nil)
 	if e != nil {

@@ -19,8 +19,7 @@ export const countUnreadOutboxNotifications = (items: OutboxNotification[]): num
 
 // Read/unread tabs (ITEM 3): counts and filtering are pure so the tab
 // contract is unit-testable without mounting the drawer. Tabs count
-// the FULL list; filtering never changes the bell count (the header
-// subtitle and onUnreadCountChange always derive from `notifications`).
+// loaded rows. The bell uses the server total, including older pages.
 export type NotificationTab = 'all' | 'unread' | 'read';
 
 export const NOTIFICATION_TAB_LABELS: Record<NotificationTab, string> = {
@@ -132,6 +131,8 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
   const [attempt, setAttempt] = useState(0);
   const [markError, setMarkError] = useState('');
   const [tab, setTab] = useState<NotificationTab>(initialTab ?? 'all');
+  const [showReviews, setShowReviews] = useState(false);
+  const [serverUnread, setServerUnread] = useState<number>();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -149,6 +150,7 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
       .then((res: NotificationsResponse) => {
         if (cancelled) return;
         setNotifications(res.notifications);
+        setServerUnread(res.unreadCount);
         onUnreadCountChange?.(res.unreadCount);
       })
       .catch(() => {
@@ -164,10 +166,12 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
 
   if (!isOpen) return null;
 
-  const unreadCount = countUnreadOutboxNotifications(notifications);
+  const unreadCount = serverUnread ?? countUnreadOutboxNotifications(notifications);
   const accentClasses = ACCENT_CLASSES[accent];
   const tabCounts = countOutboxNotificationsByTab(notifications);
-  const visibleNotifications = filterOutboxNotificationsByTab(notifications, tab);
+  const reviews = notifications.filter(item => item.pendingApproval && actionFor?.(item));
+  const reviewing = showReviews && reviews.length > 0;
+  const visibleNotifications = reviewing ? reviews : filterOutboxNotificationsByTab(notifications, tab);
 
   const handleMarkAllRead = async () => {
     if (unreadCount === 0) return;
@@ -177,6 +181,7 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
       // call from another tab/device) — treat any 2xx as success.
       await api.markNotificationsRead();
       setNotifications((prev) => prev.map((n) => ({ ...n, status: 'read' })));
+      setServerUnread(0);
       onUnreadCountChange?.(0);
     } catch {
       if (merchant) setMarkError('وضعیت خواندن اعلان‌ها ذخیره نشد.');
@@ -189,7 +194,9 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
     // next open re-fetches the server state.
     const next = notifications.map((n) => (n.id === item.id ? { ...n, status: 'read' } : n));
     setNotifications(next);
-    onUnreadCountChange?.(countUnreadOutboxNotifications(next));
+    const remaining = Math.max(0, unreadCount - 1);
+    setServerUnread(remaining);
+    onUnreadCountChange?.(remaining);
   };
 
   if (merchant && panelDialogId) return <MerchantInbox id={panelDialogId} title={title} close={onClose} loading={loading}
@@ -236,10 +243,16 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className={`flex flex-wrap items-center gap-2 border-b ${panelDialogId ? 'border-brand-border py-2' : 'border-slate-100 px-4 pt-3'}`}
+        <div className={`${reviews.length ? 'grid grid-cols-2' : 'flex flex-wrap'} items-center gap-2 border-b ${panelDialogId ? 'border-brand-border py-2' : 'border-slate-100 px-4 pt-3'}`}
           role={panelDialogId ? 'group' : 'tablist'} aria-label="دسته‌بندی اعلان‌ها">
+          {reviews.length > 0 && (
+            <button type="button" aria-pressed={reviewing} onClick={() => setShowReviews(true)}
+              className={`min-h-11 rounded-lg px-2 text-sm font-bold focus-visible:outline-2 focus-visible:outline-brand ${reviewing ? 'bg-brand text-white' : 'text-brand-deep hover:bg-brand-soft'}`}>
+              درخواست‌های باز {new Intl.NumberFormat('fa-IR').format(reviews.length)}
+            </button>
+          )}
           {(['all', 'unread', 'read'] as NotificationTab[]).map((t) => {
-            const active = tab === t;
+            const active = !reviewing && tab === t;
             return (
               <button
                 key={t}
@@ -247,12 +260,14 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
                 role={panelDialogId ? undefined : 'tab'}
                 aria-pressed={panelDialogId ? active : undefined}
                 aria-selected={panelDialogId ? undefined : active}
-                onClick={() => setTab(t)}
+                onClick={() => { setShowReviews(false); setTab(t); }}
                 className={panelDialogId
                   ? `min-h-11 rounded-lg px-2.5 text-xs font-bold focus-visible:outline-2 focus-visible:outline-brand ${active ? 'bg-brand-soft text-brand-deep' : 'text-slate-700 hover:bg-slate-100'}`
                   : `border-b-2 pb-2 text-[11px] font-bold transition-colors ${active ? 'border-brand-deep text-brand-deep' : 'border-transparent text-slate-400 hover:text-slate-600'}`}
               >
-                {`${NOTIFICATION_TAB_LABELS[t]} ${toPersianDigits(tabCounts[t])}`}
+                {reviews.length > 0
+                  ? ({ all: 'اعلان‌های اخیر', unread: 'خوانده‌نشده', read: 'خوانده‌شده' })[t]
+                  : `${NOTIFICATION_TAB_LABELS[t]} ${toPersianDigits(tabCounts[t])}`}
               </button>
             );
           })}
@@ -267,14 +282,7 @@ export const RoleNotificationDrawer: React.FC<Props> = ({
               <p role="alert" className="text-xs font-bold text-rose-700">{loadError}</p>
               <button
                 type="button"
-                onClick={() => {
-                  setLoading(true);
-                  setLoadError('');
-                  api.getNotifications()
-                    .then((res: NotificationsResponse) => { setNotifications(res.notifications); onUnreadCountChange?.(res.unreadCount); })
-                    .catch(() => setLoadError('دریافت اعلان‌ها انجام نشد.'))
-                    .finally(() => setLoading(false));
-                }}
+                onClick={() => setAttempt(value => value + 1)}
                 className="min-h-[40px] px-4 rounded-xl bg-rose-600 text-white text-xs font-bold"
               >
                 تلاش دوباره

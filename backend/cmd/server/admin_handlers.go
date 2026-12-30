@@ -18,6 +18,11 @@ import (
 	"github.com/drup/platform/internal/repository"
 )
 
+func canViewRequestCenter(r *http.Request, ctx context.Context) bool {
+	claims, _ := r.Context().Value(userClaimsKey).(*auth.UserClaims)
+	return canPublishProduct(r) && !claims.HasCapability("warehouse_staff") && repository.WarehouseStaffID(ctx) == ""
+}
+
 func handleGetApprovals(w http.ResponseWriter, r *http.Request, ctx context.Context, adminRepo *repository.AdminRepository) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Type", "application/json")
@@ -27,8 +32,7 @@ func handleGetApprovals(w http.ResponseWriter, r *http.Request, ctx context.Cont
 	}
 
 	if r.URL.Query().Get("scope") == "center" {
-		claims, _ := r.Context().Value(userClaimsKey).(*auth.UserClaims)
-		if !canPublishProduct(r) || claims.HasCapability("warehouse_staff") || repository.WarehouseStaffID(ctx) != "" {
+		if !canViewRequestCenter(r, ctx) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}

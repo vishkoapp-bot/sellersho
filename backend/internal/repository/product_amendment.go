@@ -374,7 +374,7 @@ func (r *SupplierRepository) ReviewAmendment(ctx context.Context, id, decision, 
 		if reason != "" {
 			title += " • " + reason
 		}
-		if err = approvalNoticeTx(ctx, tx, owner, kind, msg, title, map[string]any{"proposal_id": id, "product_id": target, "status": decision, "entity_type": ProductAmendmentKind}); err != nil {
+		if err = approvalNoticeTx(ctx, tx, owner, kind, msg, title, map[string]any{"panel": "supplier", "supplier_id": supplier, "proposal_id": id, "product_id": target, "status": decision, "entity_type": ProductAmendmentKind}); err != nil {
 			return err
 		}
 	}

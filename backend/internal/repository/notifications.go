@@ -1,11 +1,7 @@
-// notifications.go — Phase-2 best-effort outbox writers.
+// Independent events use best-effort writers. Product proposal outcomes
+// instead share the decision transaction via proposalNoticeTx.
 //
-// Contract (launch-readiness/notifications INVENTORY.md §4): every writer
-// here runs AFTER the business transaction commits, in its own separate
-// transaction, and a notify failure is logged and never fails the
-// business operation — exactly like notifyProposalRejected in
-// supplier_repo.go. Recipient resolution is verified in code, never
-// guessed:
+// Resolve recipients from the database:
 //   - customer = orders.customer_user_id
 //   - supplier owner = suppliers.owner_user_id
 //   - store owner (seller) = stores.owner_user_id
@@ -804,35 +800,45 @@ func notifySettlementCreated(ctx context.Context, db *sql.DB, storeID, period, p
 		payload, "settlement_created")
 }
 
-func notifyProposalNeedsCorrection(ctx context.Context, db *sql.DB, proposalID, productTitle, supplierID string) {
-	recipient := supplierOwnerID(ctx, db, supplierID)
-	if recipient == "" {
-		log.Printf("notify_skipped tag=proposal_needs_correction proposal_id=%s supplier_id=%s reason=recipient_unresolved", proposalID, supplierID)
-		return
+func proposalNoticeTx(ctx context.Context, tx *sql.Tx, supplierID, kind, title, body string, payload map[string]any) error {
+	var recipient sql.NullString
+	err := tx.QueryRowContext(ctx, "SELECT owner_user_id::text FROM suppliers WHERE id=$1 FOR SHARE", supplierID).Scan(&recipient)
+	if err == sql.ErrNoRows || (err == nil && !recipient.Valid) {
+		// Preserve historical orphan decisions without guessing a recipient.
+		return nil
 	}
-	payload := map[string]interface{}{
-		"proposal_id": proposalID, "event": "proposal_rejected", "entity_type": "proposed_product", "product_title": productTitle,
+	if err != nil {
+		return err
 	}
-	notifyBestEffort(ctx, db, recipient, NotifKindProposalRejected,
-		fmt.Sprintf("پیشنهاد «%s» نیاز به اصلاح دارد", truncateRunes(productTitle, 60)),
-		"برای دیدن نظر بازبین و ارسال موارد اصلاح‌شده، جزئیات پیشنهاد را باز کنید.", payload, "proposal_needs_correction")
+	payload["panel"], payload["supplier_id"] = "supplier", supplierID
+	return approvalNoticeTx(ctx, tx, recipient.String, kind, title, body, payload)
 }
 
-// notifyProposalApproved (P1-1): symmetric with proposal_rejected —
-// supplier owner. P1-17: proposal_rejected payload gains "reason".
-func notifyProposalApproved(ctx context.Context, db *sql.DB, proposalID, productTitle, supplierID, productID, notes string) {
-	recipient := supplierOwnerID(ctx, db, supplierID)
-	if recipient == "" {
-		log.Printf("notify_skipped tag=proposal_approved proposal_id=%s supplier_id=%s reason=recipient_unresolved", proposalID, supplierID)
-		return
+func notifyProposalNeedsCorrection(ctx context.Context, tx *sql.Tx, proposalID, productTitle, supplierID string) error {
+	return proposalNoticeTx(ctx, tx, supplierID, NotifKindProposalRejected,
+		fmt.Sprintf("پیشنهاد «%s» نیاز به اصلاح دارد", truncateRunes(productTitle, 60)),
+		"برای دیدن نظر بازبین و ارسال موارد اصلاح‌شده، جزئیات پیشنهاد را باز کنید.",
+		map[string]any{"proposal_id": proposalID, "event": NotifKindProposalRejected, "entity_type": "proposed_product", "product_title": productTitle})
+}
+
+func notifyProposalRejected(ctx context.Context, tx *sql.Tx, proposalID, productTitle, supplierID, reason string) error {
+	body := fmt.Sprintf("پیشنهاد کالای «%s» تأیید نشد. دلیل بازبین: %s", productTitle, reason)
+	if strings.TrimSpace(reason) == "" {
+		body = fmt.Sprintf("پیشنهاد کالای «%s» تأیید نشد. دلیلی ثبت نشده است. جزئیات بازبینی را در «کالاهای من» و سپس «نیازمند اصلاح» ببینید.", productTitle)
 	}
-	payload := map[string]interface{}{"proposal_id": proposalID, "event": "proposal_approved", "product_title": productTitle, "product_id": productID, "reason": notes}
+	return proposalNoticeTx(ctx, tx, supplierID, NotifKindProposalRejected,
+		fmt.Sprintf("پیشنهاد «%s» رد شد", truncateRunes(productTitle, 60)), body,
+		map[string]any{"proposal_id": proposalID, "event": NotifKindProposalRejected, "entity_type": "proposed_product", "product_title": productTitle, "reason": reason})
+}
+
+func notifyProposalApproved(ctx context.Context, tx *sql.Tx, proposalID, productTitle, supplierID, productID, notes string) error {
 	body := fmt.Sprintf("پیشنهاد کالای «%s» تایید شد و کالا در کاتالوگ منتشر شد.", productTitle)
 	if strings.TrimSpace(notes) != "" {
-		body = fmt.Sprintf("پیشنهاد کالای «%s» تایید شد و کالا در کاتالوگ منتشر شد. یادداشت مدیر: %s", productTitle, notes)
+		body += " یادداشت مدیر: " + notes
 	}
-	notifyBestEffort(ctx, db, recipient, NotifKindProposalApproved,
-		fmt.Sprintf("پیشنهاد «%s» تایید شد", truncateRunes(productTitle, 60)), body, payload, "proposal_approved")
+	return proposalNoticeTx(ctx, tx, supplierID, NotifKindProposalApproved,
+		fmt.Sprintf("پیشنهاد «%s» تایید شد", truncateRunes(productTitle, 60)), body,
+		map[string]any{"proposal_id": proposalID, "event": NotifKindProposalApproved, "entity_type": "proposed_product", "product_title": productTitle, "product_id": productID, "reason": notes})
 }
 
 // notifyApprovalRejected (P1-2): generic (non-product) approval rejection

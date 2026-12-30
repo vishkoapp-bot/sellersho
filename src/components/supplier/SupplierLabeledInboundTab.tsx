@@ -1,3 +1,4 @@
+import { SupplierSteps } from './SupplierGuide';
 import React, { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { useSupplierResource } from './useSupplierResource';
 import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading } from './SupplierPanel';
@@ -14,7 +15,7 @@ import { ContextSupportButton } from '../support/ContextSupportButton';
 import { SupplierCartonDetails } from './SupplierCartonDetails';
 import { renderCartonCode128Svg } from '../../vendor/code128';
 import { LABEL_SPECS, normalizeLabelBrand } from '../../utils/labelSpecs';
-import { Printer, RefreshCw, X } from 'lucide-react';
+import { MinusCircle, PlusCircle, Printer, RefreshCw, X } from 'lucide-react';
 
 const SHIPMENT_STATUS_LABELS: Record<string, string> = { draft: "پیش‌نویس", created: "ثبت‌شده", sent: "ارسال‌شده", partially_received: "بخشی رسیده", in_transit: "در راه انبار", received: "به انبار رسید", qc_passed: "کنترل کیفیت: قبول شد", qc_failed: "کنترل کیفیت: رد شد", cancelled: "لغو شده" };
 const OPEN_SHIPMENT_STATUSES = new Set(['draft', 'created', 'sent', 'in_transit', 'partially_received']);
@@ -148,6 +149,11 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
   const { success, error } = useToast();
   const products = useSupplierResource(supplierApi.getProducts);
   const [productId, setProductId] = useState('');
+  const [productQuery, setProductQuery] = useState('');
+  const searchTerm = normalizePersianText(productQuery.trim()).toLowerCase();
+  const productOptions = (products.data ?? []).filter(product => product.id === productId ||
+    !searchTerm || [product.title, product.slug, product.brand, product.id].some(value =>
+      value && normalizePersianText(value).toLowerCase().includes(searchTerm)));
   const warehouses = useSupplierResource(supplierApi.getCentralWarehouses);
   const destinations = warehouses.data ?? [];
   const hasOpenDestination = destinations.some(warehouse => warehouse.isReceivingOpen !== false);
@@ -191,6 +197,7 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
     setCreated(null);
     setDetailsId('');
     setProductId('');
+    setProductQuery('');
     setWarehouseId('');
     setSourceSelection(undefined);
     setSourceKind('transfer');
@@ -321,6 +328,11 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
     shipments.error || (pendingShipmentId !== null ? 'در حال ثبت تغییرات محموله…' : undefined);
   const hasFilters = !!(shipmentQuery || shipmentStatus);
   const nextShipment = visibleShipments.find(shipment => shipment.status === 'draft');
+  const quantities = lines.map(line => parseQuantity(line.expectedQty));
+  const units = quantities.every(q => Number.isSafeInteger(q) && q > 0 && q <= 2147483647)
+    ? quantities.reduce((sum, q) => sum + q, 0) : 0;
+  const hasOrigin = sourceKind === 'transfer' ? !!sourceId : !!externalReference.trim() && !!sourceReason.trim();
+  const preparation = !units ? 0 : !hasOrigin || !destinationId ? 1 : 2;
   const pendingText = submitting ? 'در حال ثبت محموله…' : undefined;
   const [printing, setPrinting] = useState('');
   async function printLabel(shipment: ShipmentLabel) {
@@ -333,11 +345,96 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
       <section hidden={stage === 'track'}>
         <SupplierSectionHeading title="محمولهٔ جدید" status={lines.length ? `${fa(lines.length)} تنوع در کارتن` : 'کارتن خالی'}
           help="برای انتقال از موجودی قبلی، انبار مبدأ را انتخاب کنید. کالای تازه با شمارهٔ فاکتور یا مدرک ورود ثبت می‌شود. پس از ثبت، کد کارتن را روی بسته بنویسید یا برچسب را چاپ کنید." />
-        <form onSubmit={submit} className="supply-form">
+        <div className="supplier-columns">
+        <form onSubmit={submit} className="supply-form supplier-card">
+          <span className="merchant-meta">مرحله {fa(preparation + 1)} از ۵</span>
+          <progress className="supplier-progress" aria-label="آماده‌سازی محموله" max={5} value={preparation + 1} />
+          <fieldset disabled={submitting} title={pendingText} className="supply-form supply-rule">
+            <legend>محتویات کارتن</legend>
+            <h3>کدام کالاها را می‌فرستید؟</h3>
+            <SupplierResourceState loading={products.loading} rows={1} error={products.error} retry={products.reload} />
+            {(!!productQuery || (products.data?.length ?? 0) > 5) && <>
+              <input type="search" aria-label="جست‌وجو در کالاها" placeholder="جست‌وجوی نام یا کد کالا" value={productQuery}
+                onChange={event => setProductQuery(event.target.value)}
+                onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }} />
+              {searchTerm && !productOptions.some(product => product.id !== productId) &&
+                <p role="status">کالای دیگری با این مشخصات پیدا نشد.</p>}
+            </>}
+            <label className="supply-field">افزودن کالا به محموله
+              <select id="carton-product" value={productId} onChange={event => { setProductId(event.target.value); setProductQuery(''); }}>
+                <option value="">انتخاب کالا</option>
+                {productOptions.map(product => <option key={product.id} value={product.id}>{product.title}</option>)}
+              </select>
+            </label>
+            {!products.error && !products.loading && !products.data?.length && <SupplierEmptyState title="کالایی برای ارسال ندارید."
+              description="برای ارسال به انبار، ابتدا یک کالای تأییدشده لازم است."
+              action={onProducts ? <PanelAction secondary onClick={onProducts}>رفتن به کالاها و تنوع‌ها</PanelAction> :
+                <PanelAction secondary onClick={products.reload}>دریافت دوبارهٔ کالاها</PanelAction>} />}
+            {sourceKind === 'transfer' && sourceId && (sourceInventory.error ? (
+              <SupplierResourceState loading={false} error={sourceInventory.error} retry={sourceInventory.reload} />
+            ) : (
+              <div className="merchant-line">
+                <PanelAction secondary onClick={sourceInventory.reload} pending={sourceInventory.loading}>
+                  <RefreshCw aria-hidden size={16} />به‌روزرسانی موجودی مبدأ
+                </PanelAction>
+              </div>
+            ))}
+            {productId && <SupplierResourceState loading={variants.loading} rows={1} error={variants.error} retry={variants.reload} />}
+            {productId && !variants.loading && !variants.error && variants.data && (
+              <div className="supply-form">
+                {variants.data.length === 0 ? <SupplierEmptyState title="این کالا تنوعی ندارد."
+                  description="برای ارسال کالا، ابتدا یک مدل ثبت کنید."
+                  action={onProducts ? <PanelAction secondary onClick={onProducts}>بررسی کالا و تنوع‌ها</PanelAction> :
+                    <PanelAction secondary onClick={variants.reload}>دریافت دوبارهٔ مدل‌ها</PanelAction>} /> : variants.data.map(v => {
+                  const picked = lines.some(l => l.variant.id === v.id);
+                  return <button key={v.id} type="button" onClick={() => addVariant(v)} disabled={picked}
+                    title={picked ? 'این مدل به کارتن اضافه شده است.' : undefined} className="supply-pick-model">
+                    <span>{v.variant_name}</span>
+                    <bdi dir="ltr">{v.spnc}</bdi>
+                    {showSourceStock && <span className="merchant-meta">موجودی قابل رزرو {displayStock(sourceStock.get(v.id) ?? 0)}</span>}
+                    <strong>{picked ? 'افزوده شد' : 'افزودن به کارتن'}</strong>
+                  </button>;
+                })}
+              </div>
+            )}
+            {lines.length > 0 && (
+              <ul className="supply-rows">
+                {lines.map(l => {
+                  const available = sourceStock.get(l.variant.id) ?? 0;
+                  const count = l.expectedQty ? parseQuantity(l.expectedQty) : 0;
+                  const exceedsAvailable = showSourceStock && count > available;
+                  const setQuantity = (expectedQty: string) => setLines(prev =>
+                    prev.map(x => x.variant.id === l.variant.id ? { ...x, expectedQty } : x));
+                  return <li key={l.variant.id} className="supply-carton-line">
+                    <div className="supply-form">
+                      <strong>{l.variant.variant_name}</strong>
+                      <span className="merchant-meta">{l.productTitle} · <bdi dir="ltr">{l.variant.spnc}</bdi></span>
+                      {showSourceStock && <span className="merchant-meta">
+                        موجودی قابل رزرو {displayStock(available)}{exceedsAvailable ? ' · کمتر از تعداد واردشده' : ''}
+                      </span>}
+                    </div>
+                    <button type="button" aria-label={'افزایش تعداد ' + l.variant.variant_name}
+                      disabled={!Number.isSafeInteger(count) || count >= 2147483647} onClick={() => setQuantity(String(count + 1))}>
+                      <PlusCircle size={21} aria-hidden />
+                    </button>
+                    <GroupedInput value={l.expectedQty} className="supply-input" onValueChange={setQuantity}
+                      placeholder="تعداد" aria-label={`تعداد ${l.variant.variant_name}`} />
+                    <button type="button" aria-label={'کاهش تعداد ' + l.variant.variant_name}
+                      disabled={!Number.isSafeInteger(count) || count <= 1} onClick={() => setQuantity(String(count - 1))}>
+                      <MinusCircle size={21} aria-hidden />
+                    </button>
+                    <button type="button" onClick={() => removeVariant(l.variant.id)} aria-label={`حذف ${l.variant.variant_name} از محموله`}>
+                      <X aria-hidden size={20} />
+                    </button>
+                  </li>;
+                })}
+              </ul>
+            )}
+          </fieldset>
           <fieldset disabled={submitting} title={pendingText} className="supply-form supply-rule">
             <legend>مبدأ و مقصد</legend>
             <label className="supply-field">کالا از کجا می‌آید؟
-              <select value={sourceKind} onChange={event => setSourceKind(event.target.value)}>
+              <select aria-label="نوع مبدأ محموله" value={sourceKind} onChange={event => setSourceKind(event.target.value)}>
                 <option value="transfer">از موجودی یکی از انبارهای من</option>
                 <option value="external_replenishment">ورود کالای جدید با فاکتور یا مدرک</option>
               </select>
@@ -380,76 +477,19 @@ export const SupplierLabeledInboundTab: React.FC<ShipmentFlowProps> = ({ stage, 
               description="برای ارسال محموله، باز شدن پذیرش را بررسی کنید."
               action={<PanelAction secondary onClick={warehouses.reload}>بررسی پذیرش</PanelAction>} />}
           </fieldset>
-          <fieldset disabled={submitting} title={pendingText} className="supply-form supply-rule">
-            <legend>محتویات کارتن</legend>
-            <SupplierResourceState loading={products.loading} rows={1} error={products.error} retry={products.reload} />
-            <label className="supply-field">افزودن کالا به محموله
-              <select id="carton-product" value={productId} onChange={event => setProductId(event.target.value)}>
-                <option value="">انتخاب کالا</option>
-                {(products.data ?? []).map(product => <option key={product.id} value={product.id}>{product.title}</option>)}
-              </select>
-            </label>
-            {!products.error && !products.loading && !products.data?.length && <SupplierEmptyState title="کالایی برای ارسال ندارید."
-              description="برای ارسال به انبار، ابتدا یک کالای تأییدشده لازم است."
-              action={onProducts ? <PanelAction secondary onClick={onProducts}>رفتن به کالاها و تنوع‌ها</PanelAction> :
-                <PanelAction secondary onClick={products.reload}>دریافت دوبارهٔ کالاها</PanelAction>} />}
-            {sourceKind === 'transfer' && sourceId && (sourceInventory.error ? (
-              <SupplierResourceState loading={false} error={sourceInventory.error} retry={sourceInventory.reload} />
-            ) : (
-              <div className="merchant-line">
-                <PanelAction secondary onClick={sourceInventory.reload} pending={sourceInventory.loading}>
-                  <RefreshCw aria-hidden size={16} />به‌روزرسانی موجودی مبدأ
-                </PanelAction>
-              </div>
-            ))}
-            {productId && <SupplierResourceState loading={variants.loading} rows={1} error={variants.error} retry={variants.reload} />}
-            {productId && !variants.loading && !variants.error && variants.data && (
-              <div className="supply-form">
-                {variants.data.length === 0 ? <SupplierEmptyState title="این کالا تنوعی ندارد."
-                  description="برای ارسال کالا، ابتدا یک مدل ثبت کنید."
-                  action={onProducts ? <PanelAction secondary onClick={onProducts}>بررسی کالا و تنوع‌ها</PanelAction> :
-                    <PanelAction secondary onClick={variants.reload}>دریافت دوبارهٔ مدل‌ها</PanelAction>} /> : variants.data.map(v => {
-                  const picked = lines.some(l => l.variant.id === v.id);
-                  return <button key={v.id} type="button" onClick={() => addVariant(v)} disabled={picked}
-                    title={picked ? 'این مدل به کارتن اضافه شده است.' : undefined} className="supply-pick-model">
-                    <span>{v.variant_name}</span>
-                    <bdi dir="ltr">{v.spnc}</bdi>
-                    {showSourceStock && <span className="merchant-meta">موجودی قابل رزرو {displayStock(sourceStock.get(v.id) ?? 0)}</span>}
-                    <strong>{picked ? 'افزوده شد' : 'افزودن به کارتن'}</strong>
-                  </button>;
-                })}
-              </div>
-            )}
-            {lines.length > 0 && (
-              <ul className="supply-rows">
-                {lines.map(l => {
-                  const available = sourceStock.get(l.variant.id) ?? 0;
-                  const exceedsAvailable = showSourceStock && parseQuantity(l.expectedQty) > available;
-                  return <li key={l.variant.id} className="supply-carton-line">
-                    <div className="supply-form">
-                      <strong>{l.variant.variant_name}</strong>
-                      <span className="merchant-meta">{l.productTitle} · <bdi dir="ltr">{l.variant.spnc}</bdi></span>
-                      {showSourceStock && <span className="merchant-meta">
-                        موجودی قابل رزرو {displayStock(available)}{exceedsAvailable ? ' · کمتر از تعداد واردشده' : ''}
-                      </span>}
-                    </div>
-                    <GroupedInput value={l.expectedQty} className="supply-input"
-                      onValueChange={expectedQty => setLines(prev => prev.map(x => x.variant.id === l.variant.id ? { ...x, expectedQty } : x))}
-                      placeholder="تعداد" aria-label={`تعداد ${l.variant.variant_name}`} />
-                    <button type="button" onClick={() => removeVariant(l.variant.id)} aria-label={`حذف ${l.variant.variant_name} از محموله`}>
-                      <X aria-hidden size={20} />
-                    </button>
-                  </li>;
-                })}
-              </ul>
-            )}
-          </fieldset>
+          {units > 0 && <strong>تعداد کل در کارتن · {fa(units)} عدد</strong>}
           {submitError && <p role="alert">{submitError}</p>}
           <PanelAction type="submit" pending={submitting} secondary={sourceKind === 'transfer' && sourceUnavailable}
             reason={destinationReason || (sourceKind === 'transfer' ? sourceReasonText : undefined)}>
             ثبت محموله و گرفتن کد کارتن
           </PanelAction>
         </form>
+        <div className="supplier-card merchant-stack">
+          <h3>مراحل ارسال به انبار</h3>
+          <SupplierSteps labels={['انتخاب کالا و تعداد', 'انتخاب مبدأ و مقصد', 'ثبت محموله و بسته‌بندی', 'دریافت برچسب کارتن', 'ثبت ارسال و پیگیری']} current={preparation} />
+          <p className="supplier-notice">بعد از ثبت، کد کارتن را روی بسته بنویسید یا برچسب آن را چاپ کنید.</p>
+        </div>
+        </div>
       </section>
       <section hidden={stage === 'prepare'}>
         <div className="supply-between">

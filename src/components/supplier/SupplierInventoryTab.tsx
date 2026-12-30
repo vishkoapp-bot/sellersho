@@ -547,10 +547,17 @@ export const SupplierInventoryView: React.FC<SupplierInventoryViewProps> = (prop
             {editing.product.schemaVersion === 2 && <SupplierSKUSelect product={editing.product} rows={editVariants.rows} selectedId={editing.variantId}
               label="تنوع برای اصلاح موجودی" loading={editVariants.loading} error={editVariants.error} retry={editVariants.reload} disabled={saving}
               onSelect={id => onEditVariantChange(id)} /> }
+            <p className="merchant-meta">تعداد نهایی قابل فروش را وارد کنید، مثلاً اگر ۱۲ عدد داشتید و ۴ عدد فروختید، ۸ را وارد کنید.</p>
             <label className="supply-field">موجودی کل قابل فروش (عدد)
-              <input inputMode="numeric" dir="ltr" value={formatNumber(editing.stock)}
+              <input inputMode="numeric" disabled={saving} dir="ltr" value={formatNumber(editing.stock)}
                 onChange={event => onEditStockChange(parseDigits(event.target.value))} />
             </label>
+            <div className="supply-between">
+              <button type="button" className="merchant-secondary merchant-button" disabled={saving || !!stockDisabledReason || Number(editing.stock) >= 2147483647}
+                onClick={() => onEditStockChange(String(Number(editing.stock) + 1))}>افزودن یک عدد</button>
+              <button type="button" className="merchant-secondary merchant-button" disabled={saving || !!stockDisabledReason || Number(editing.stock) < 1}
+                onClick={() => onEditStockChange(String(Number(editing.stock) - 1))}>کم کردن یک عدد</button>
+            </div>
             <PanelAction type="submit" pending={saving} reason={stockDisabledReason}>ذخیره موجودی</PanelAction>
             <PanelAction secondary disabled={saving} title={saving ? 'در حال ثبت…' : undefined} onClick={onCancelEdit}>انصراف</PanelAction>
           </form>

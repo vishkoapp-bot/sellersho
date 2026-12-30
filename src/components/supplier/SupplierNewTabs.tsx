@@ -1,3 +1,4 @@
+import { ShippingIllustration } from './SupplierGuide';
 import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading } from './SupplierPanel';
 import { GroupedInput, PanelAction, PanelEmpty, PanelIssue, PanelLoading, fa, faText, inputDigits } from '../common/MerchantUI';
 import React, { useState, useEffect, useRef } from 'react';
@@ -23,10 +24,41 @@ const formatFaDay = (t: string) => {
   return isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat("fa-IR", { day: "numeric", month: "short" }).format(d);
 };
 
-function AnalyticsChart({ daily }: { daily: { date: string; revenue: number; orders: number }[] }) {
+type DailySale = { date: string; revenue: number; orders: number };
+function AnalyticsChart({ daily: history }: { daily: DailySale[] }) {
+  const [period, setPeriod] = useState<7 | 30 | 'custom'>(7);
+  const [from, setFrom] = useState(history[0].date);
+  const [to, setTo] = useState(history[history.length - 1].date);
+  const daily = period === 'custom' ? history.filter(row => row.date >= from && row.date <= to) : history.slice(-period);
+  const total = daily.reduce((sum, row) => sum + row.revenue, 0);
+  const previous = period === 7 && history.length >= 14
+    ? history.slice(-14, -7).reduce((sum, row) => sum + row.revenue, 0) : 0;
+  const delta = previous ? Math.round((total - previous) / previous * 100) : 0;
   const max = Math.max(...daily.map(day => day.revenue));
   return <>
-    <figure aria-label="نمودار مبلغ پایه فروش ۳۰ روز گذشته" className="supply-sales">
+    <div className="merchant-tabs" role="group" aria-label="بازهٔ نمودار">
+      {([7, 30, 'custom'] as const).map(value => <button type="button" key={value} aria-pressed={value === period}
+        onClick={() => setPeriod(value)}>{value === 'custom' ? 'انتخاب تاریخ' : fa(value) + ' روز اخیر'}</button>)}
+    </div>
+    {period === 'custom' && <div className="supply-pair">
+      <label className="supply-field">از تاریخ
+        <select value={from} onChange={event => setFrom(event.target.value)}>
+          {history.map(day => <option key={day.date} value={day.date}>{formatFaDay(day.date)}</option>)}
+        </select>
+      </label>
+      <label className="supply-field">تا تاریخ
+        <select value={to} onChange={event => setTo(event.target.value)}>
+          {history.map(day => <option key={day.date} value={day.date}>{formatFaDay(day.date)}</option>)}
+        </select>
+      </label>
+    </div>}
+    {!daily.length ? <p role="alert">تاریخ پایان باید برابر یا بعد از تاریخ شروع باشد.</p> : <>
+    <div className="supplier-total" aria-live="polite">
+      <strong>{fa(total)} تومان</strong>
+      <span>{fa(daily.reduce((sum, row) => sum + row.orders, 0))} سفارش</span>
+      {previous > 0 && <span className="supply-tag" data-pending={delta < 0}>{delta === 0 ? 'بدون تغییر' : fa(Math.abs(delta)) + '٪ ' + (delta > 0 ? 'رشد' : 'کاهش')} نسبت به هفته قبل</span>}
+    </div>
+    <figure aria-label="نمودار مبلغ پایه فروش در بازهٔ انتخابی" className="supply-sales">
       <div className="supply-between merchant-meta">
         <span>بیشترین فروش روزانه</span>
         <strong>{displayNumber(max)} تومان</strong>
@@ -51,6 +83,7 @@ function AnalyticsChart({ daily }: { daily: { date: string; revenue: number; ord
         </li>)}
       </ol>
     </details>
+    </>}
   </>;
 }
 
@@ -73,7 +106,7 @@ export const SupplierAnalyticsTab: React.FC = () => {
   const returns = data?.returns;
   const percent = (r: number) => Number.isFinite(r) ? fa(Math.round(r * 1e3) / 10) + '٪' : '—';
   return <div className="merchant-stack">
-    <SupplierSectionHeading title="فروش و مرجوعی"
+    <SupplierSectionHeading title="گزارش فروش"
       description="مبلغ پایه، مبنای تسویهٔ کالاهایت است. در این گزارش فروش کل و روند روزانه را می‌بینی."
       action={available && data.orderCount > 0 && <PanelAction secondary onClick={load}>به‌روزرسانی</PanelAction>} />
     <SupplierResourceState loading={loading} error={loadError || (!available ? 'آمار فروش دریافت نشد.' : '')} retry={load} />
@@ -88,12 +121,21 @@ export const SupplierAnalyticsTab: React.FC = () => {
         {returns && <div><dt>مرجوعی نهایی‌شده</dt><dd>{displayNumber(returns.totalReturned)} عدد</dd></div>}
       </dl>
       <section className="supply-analysis">
-        <div className="merchant-sheet">
-          <h3>مبلغ پایه در ۳۰ روز گذشته</h3>
+        <div className="merchant-sheet merchant-stack">
+          <h3>مبلغ پایه فروش در بازهٔ انتخابی</h3>
           {daily.length ? <AnalyticsChart daily={daily} /> : <PanelEmpty title="هنوز گزارشی برای این دوره نداریم."
             detail="فروش روزانهٔ یک ماه اخیر اینجا می‌آید." action={<PanelAction secondary onClick={load}>بررسی دوباره</PanelAction>} />}
         </div>
         <div className="supply-form">
+          {!!data.products?.some((item: any) => item.quantity > 0) && <section className="supplier-card">
+            <h3>پرفروش‌ترین کالاها از ابتدا</h3>
+            <ol className="supply-rows">{data.products.filter((item: any) => item.quantity > 0).slice(0, 3).map((item: any) =>
+              <li key={item.productId} className="supply-between">
+                <strong>{item.name}</strong><span>{displayNumber(item.quantity)} عدد</span>
+                {item.daysLeft != null && item.daysLeft < 7 && <span className="supply-tag" data-pending>رو به اتمام</span>}
+              </li>)}</ol>
+          </section>}
+          <div className="supplier-card supply-form">
           <h3>بررسی کیفیت مرجوعی‌ها</h3>
           {returns ? <>
             <div className="supply-between"><span>سالم برگشته</span><strong>{displayNumber(returns.qcOk)}</strong></div>
@@ -105,6 +147,7 @@ export const SupplierAnalyticsTab: React.FC = () => {
               </li>)}
             </ul> : <p className="merchant-meta">علتی ثبت نشده است. پس از بررسی انبار، گزارش را به‌روز کن.</p>}
           </> : <PanelIssue retry={load}>نتیجهٔ بررسی مرجوعی‌ها دریافت نشد.</PanelIssue>}
+          </div>
         </div>
       </section>
       {data.products?.length > 0 && <section>
@@ -253,13 +296,14 @@ export const SupplierCustomerReturnsTab: React.FC = () => {
   });
   return (
     <div className="merchant-stack">
-      <SupplierSectionHeading title="پیگیری مرجوعی" description="پس از رسیدن کالا به انبار، می‌توانی درخواست بازپس‌گیری بدهی. نتیجهٔ بررسی و کد رهگیری را کنار همان کالا ببین."
+      <SupplierSectionHeading title="برگشت کالا" description="پس از رسیدن کالا به انبار، می‌توانی درخواست بازپس‌گیری بدهی. نتیجهٔ بررسی و کد رهگیری را کنار همان کالا ببین."
         status={!loading && !loadError && returns.length > 0 && fa(returns.length) + ' مرجوعی'} />
       <SupplierResourceState loading={loading} error={loadError ?? ''} retry={load} />
       {!loading && !loadError && returns.length === 0 && <SupplierEmptyState title="هنوز مرجوعی نداری."
         description="وقتی مشتری کالایی را مرجوع کند، وضعیت آن را همین‌جا می‌بینی." action={<PanelAction onClick={load}>بررسی دوباره</PanelAction>} />}
       {!loading && !loadError && returns.map((ret: any, ri: number) => (
-        <section key={ret.returnId || ri} className="supply-form">
+        <section key={ret.returnId || ri} className="supplier-columns">
+          <div className="supply-form supplier-card">
           <div className="supply-between">
             <h3>سفارش <bdi dir="ltr">{ret.orderNumber || ret.orderId}</bdi></h3>
             <span className="supply-tag">{RETURN_STATUS_LABELS[ret.status] || 'وضعیت نامشخص'}</span>
@@ -267,8 +311,8 @@ export const SupplierCustomerReturnsTab: React.FC = () => {
           <div className="supply-between merchant-meta">
             {ret.returnCode && <span>کد مرجوعی <bdi dir="ltr">{ret.returnCode}</bdi></span>}
             <span>{formatFaDate(ret.createdAt)}</span>
-            <ContextSupportButton role="supplier" kind="return" referenceId={ret.returnId} />
           </div>
+          {ret.reason && <div className="supplier-notice"><strong>دلیل برگشت از طرف مشتری</strong>{ret.reason}</div>}
           {(ret.items || []).map((item: any) => {
             const { back, maxForForm, canRequest } = returnState(item);
             const secondary = !!openFormId || item !== next;
@@ -298,10 +342,10 @@ export const SupplierCustomerReturnsTab: React.FC = () => {
                       pending={busyBackId === back.id} onClick={() => cancelBack(back, item.returnItemId)}>لغو درخواست</PanelAction>}
                     {back.status === 'shipped_back' && <PanelAction secondary={secondary} disabled={!!busyReason} title={busyReason}
                       pending={busyBackId === back.id} onClick={() => completeBack(back, item.returnItemId)}>کالا را تحویل گرفتم</PanelAction>}
-                    <details className="supply-detail">
+                    <details open className="supply-detail">
                       <summary>مراحل بازپس‌گیری</summary>
                       <ol className="space-y-2">
-                        {steps.map(step => <li key={step.label} className="flex flex-wrap items-center gap-x-2 text-sm text-slate-700"><span aria-hidden="true">{step.icon}</span><span>{step.label}</span><span className="text-slate-600">{step.done ? formatFaDate(step.at) : 'در انتظار'}</span></li>)}
+                        {steps.map(step => <li key={step.label} className="flex flex-wrap items-center gap-x-2 text-sm text-slate-700"><span aria-hidden="true">{step.icon}</span><span>{step.label}</span><span className="text-slate-600">{step.done ? formatFaDate(step.at) : back.status === 'rejected' || back.status === 'cancelled' ? '—' : 'در انتظار'}</span></li>)}
                       </ol>
                     </details>
                   </div>
@@ -337,15 +381,28 @@ export const SupplierCustomerReturnsTab: React.FC = () => {
               </div>
             );
           })}
-          <details className="supply-detail">
-            <summary className={detailSummaryClass}>دلیل، مقصد و هزینهٔ مرجوعی</summary>
+          <ContextSupportButton role="supplier" kind="return" referenceId={ret.returnId}
+            className={'merchant-button justify-center ' + (next || !!openFormId ? 'merchant-secondary' : 'merchant-primary')} />
+          </div>
+          <div className="merchant-stack">
+          <section className="supplier-card supply-form">
+            <h3>روند رسیدگی</h3>
+            <div className="supply-between"><span>ثبت درخواست مشتری</span>{formatFaDate(ret.createdAt)}</div>
+            <div className="supply-between"><span>وضعیت فعلی</span><strong>{RETURN_STATUS_LABELS[ret.status] || 'وضعیت نامشخص'}</strong></div>
+            <div className="supply-between"><span>اقلام دریافت‌شده در انبار</span>
+              <strong>{fa((ret.items || []).filter((item: any) => item.receivedAt).length)} از {fa(ret.items?.length ?? 0)}</strong>
+            </div>
+          </section>
+          <details open className="supply-detail supplier-card">
+            <summary className={detailSummaryClass}>مقصد و هزینهٔ مرجوعی</summary>
             <div className="space-y-2 pb-2">
-              {ret.reason && (<p className="text-slate-600">دلیل مرجوعی مشتری: {ret.reason}</p>)}
+
               {(ret.destinationName || ret.warehouseName) && (<p className="text-slate-600">انبار مقصد: <b>{ret.destinationName || ret.warehouseName}</b>{ret.destinationType === "supplier" ? " (انبار تأمین‌کننده)" : ret.destinationType === "central" ? " (انبار مرکزی)" : ""}{ret.warehouseCity ? ` — ${ret.warehouseCity}` : ""}</p>)}
               {ret.returnShippingBearer ? (ret.returnShippingBearer === "supplier" ? (<p className="rounded-lg bg-amber-50 p-2 text-amber-800">هزینه مرجوعی به عهده شماست{ret.returnShippingAmount != null ? `: ${formatPrice(ret.returnShippingAmount)} تومان` : ""} — پس از تأیید انبار به کیف پول مشتری واریز می‌شود.</p>) : ret.returnShippingBearer === "mixed" ? (<p className="rounded-lg bg-brand-soft p-2 text-brand-deep">بخشی از هزینه مرجوعی به عهده شماست و بخشی به عهده مشتری است{ret.returnShippingAmount != null ? ` (مجموع هزینه مرجوعی: ${formatPrice(ret.returnShippingAmount)} تومان)` : ""}.</p>) : (<p className="rounded-lg bg-slate-50 p-2 text-slate-600">هزینه مرجوعی به عهده مشتری است{ret.returnShippingAmount != null ? ` (${formatPrice(ret.returnShippingAmount)} تومان)` : ""}.</p>)) : (<p className="rounded-lg bg-slate-50 p-2 text-slate-600">انبار هنوز هزینهٔ مرجوعی را تعیین نکرده است.</p>)}
               {(chargesByReturn.get(ret.returnId) || []).map((ch: any) => (<p key={ch.id} className="rounded-lg border border-amber-100 bg-white p-2 text-xs leading-6 text-slate-700"><span className="font-bold">توضیح تسویه ({ch.bearer === "supplier" ? "به عهده شما" : "به عهده مشتری"}، {formatPrice(ch.amount)} تومان): </span>{ch.reason}</p>))}
             </div>
           </details>
+          </div>
         </section>
       ))}
     </div>
@@ -529,8 +586,8 @@ export const SupplierMyWarehousesTab: React.FC = () => {
 };
 
 const SHIPPING_METHOD_META: Record<string, { title: string; description: string }> = {
-  direct: { title: 'ارسال مستقیم', description: 'بسته‌بندی و ارسال با خودت است.' },
-  warehouse: { title: 'ارسال از انبار مرکزی', description: 'بسته‌بندی و ارسال با انبار مرکزی است.' },
+  direct: { title: 'ارسال مستقیم', description: 'کالا نزد شما می‌ماند. بسته‌بندی و ارسال با شماست.' },
+  warehouse: { title: 'ارسال از انبار مرکزی', description: 'کالا را به انبار سلرشو می‌فرستید. سلرشو سفارش مشتری را ارسال می‌کند.' },
 };
 const SHIPPING_METHOD_ORDER = ['direct', 'warehouse'];
 const SHIPPING_STATUS_META: Record<string, string> = {
@@ -729,6 +786,7 @@ export const SupplierShippingMethodsTab: React.FC<{ onWarehouses?: () => void }>
   const [methods, setMethods] = useState<{method: string; status: string}[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [selection, setSelection] = useState('');
   const [pendingMethod, setPendingMethod] = useState('');
   const [message, setMessage] = useState('');
   const attempt = useRef(0);
@@ -771,11 +829,12 @@ export const SupplierShippingMethodsTab: React.FC<{ onWarehouses?: () => void }>
   const direct = statusOf('direct') === 'enabled';
   const warehouse = statusOf('warehouse') === 'enabled';
   const route = direct && warehouse ? 'طبق روش انتخابی هر کالا' : direct ? 'ارسال مستقیم از انبار شما'
-    : warehouse ? 'ارسال از انبار مرکزی' : 'مسیر پیش‌فرض انبار مرکزی است';
+    : warehouse ? 'ارسال از انبار مرکزی' : 'هنوز روشی فعال نیست. مسیر پیش‌فرض انبار مرکزی است.';
+  const selected = actions.includes(selection) ? selection : '';
   return (
     <div className="merchant-stack shipping-methods">
       <section className="supply-form">
-        <SupplierSectionHeading title="مسیر سفارش‌های جدید"
+        <SupplierSectionHeading title="روش ارسال"
           help="اگر فقط ارسال مستقیم فعال باشد، همهٔ سفارش‌ها را خودت می‌فرستی. با فعال شدن هر دو روش، تنظیم هر کالا تعیین‌کننده است. تا پیش از فعال شدن ارسال مستقیم، مسیر پیش‌فرض انبار مرکزی است. تغییر روش روی سفارش‌های قبلی اثری ندارد." />
         <SupplierResourceState loading={loading} error={loadError} retry={() => void load()} rows={2} />
         {!loading && !loadError && <>
@@ -784,25 +843,40 @@ export const SupplierShippingMethodsTab: React.FC<{ onWarehouses?: () => void }>
             <button type="button" disabled={!!pendingMethod} title={pendingMethod ? 'در حال ثبت درخواست' : undefined} onClick={() => void load()}>به‌روزرسانی</button>
           </div>
           {message && <p role="alert">{message}</p>}
-          <ul className="supply-rows">
+          <h3>چه کسی سفارش را ارسال می‌کند؟</h3>
+          <ul className="supplier-methods">
             {SHIPPING_METHOD_ORDER.map(method => {
               const meta = SHIPPING_METHOD_META[method];
               const status = statusOf(method);
-              return <li key={method} className="supply-between">
-                <div>
-                  <div className="merchant-line"><h3>{meta.title}</h3><span className="supply-tag" role="status">{SHIPPING_STATUS_META[status] || 'وضعیت نامشخص'}</span></div>
-                  <p className="merchant-meta">{meta.description}</p>
-                </div>
-                {status === 'disabled' && <PanelAction secondary={actions[0] !== method}
-                  pending={pendingMethod === method} disabled={!!pendingMethod} title={pendingMethod ? 'ثبت درخواست فعال‌سازی…' : undefined}
-                  aria-label={'درخواست فعال‌سازی ' + meta.title} onClick={() => void request(method)}>درخواست فعال‌سازی</PanelAction>}
+              return <li key={method} data-selected={selected === method || status === 'enabled'}>
+                <label>
+                  {status === 'disabled' && <input type="radio" name="supplier-method" checked={selected === method}
+                    disabled={!!pendingMethod} onChange={() => setSelection(method)} />}
+                  <span>
+                    <strong>{method === 'direct' ? 'خودم ارسال می‌کنم' : 'سلرشو ارسال می‌کند'}</strong>
+                    <span className="supply-tag" role="status">{SHIPPING_STATUS_META[status] || 'وضعیت نامشخص'}</span>
+                    <span className="merchant-meta">{meta.description}</span>
+                  </span>
+                  <ShippingIllustration kind={method === 'warehouse' ? 'warehouse' : 'direct'} />
+                </label>
               </li>;
             })}
           </ul>
+          <details className="supply-detail">
+            <summary>مقایسه هزینه‌ها و مسئولیت‌ها</summary>
+            <p>برای ارسال مستقیم، هزینهٔ بسته‌بندی و حمل هر سفارش را بررسی کنید. برای انبار مرکزی، هزینهٔ ارسال محموله و انبارداری را هم در نظر بگیرید. مبالغ طبق شرایط همکاری شما تعیین می‌شوند.</p>
+          </details>
+          {!!actions.length && <PanelAction className="supplier-activate" pending={!!pendingMethod}
+            reason={selected ? undefined : 'ابتدا روش دلخواه را انتخاب کنید.'}
+            onClick={() => { if (selected) void request(selected); }}>
+            {selected ? 'درخواست فعال‌سازی ' + SHIPPING_METHOD_META[selected].title : 'درخواست فعال‌سازی'}
+          </PanelAction>}
+          {selected && <p className="merchant-meta">پس از تأیید، روش جدید برای سفارش‌های بعدی فعال می‌شود.</p>}
         </>}
       </section>
       {onWarehouses && <div className="supply-between pickup-link">
-        <h3>اتصال تاپین برای ارسال مستقیم</h3>
+        <h3>قدم بعدی</h3>
+        <p>برای ارسال مستقیم، نشانی محل ارسال و اتصال تاپین هر انبار را بررسی کنید.</p>
         <PanelAction secondary={actions.length > 0} onClick={onWarehouses}>تنظیم تاپین هر انبار</PanelAction>
       </div>}
       {supplierSession?.permissions?.includes('supplier.manage') && <details className="supply-fold">

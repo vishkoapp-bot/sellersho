@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { MinusCircle, PlusCircle } from 'lucide-react';
 import { ProposalSelect } from './ProposalSelect';
 import { MerchantImage, fa, faText, GroupedInput, PanelAction } from '../common/MerchantUI';
 import { HelpExplainer } from '../common/HelpExplainer';
@@ -15,6 +16,63 @@ export function ProductSection({ compact, title, summary, children, invalid }: {
     <summary><span>{title}</span><small>{summary}</small></summary>
     <div className="supply-form">{children}</div>
   </details>;
+}
+
+function StockQuantity({ label, value, previous, plain, disabled, title, onChange }: {
+  label: string; value: string; previous?: number; plain?: boolean; disabled?: boolean; title?: string; onChange: (value: string) => void;
+}) {
+  const field = <label className="supply-field">{label}
+    <GroupedInput disabled={disabled} title={title} className="supply-input" value={faText(value)} onValueChange={onChange} />
+  </label>;
+  if (plain || disabled) return field;
+  const quantity = /^\d+$/.test(value) ? Number(value) : NaN;
+  const valid = Number.isSafeInteger(quantity) && quantity <= 2147483647;
+  return <div className="supplier-quantity">
+    {field}
+    <button type="button" aria-label={'افزایش ' + label} disabled={!valid || quantity === 2147483647}
+      onClick={() => onChange(String(quantity + 1))}><PlusCircle size={22} /></button>
+    <button type="button" aria-label={'کاهش ' + label} disabled={!valid || !quantity}
+      onClick={() => onChange(String(quantity - 1))}><MinusCircle size={22} /></button>
+    {previous != null && <small aria-live="polite">موجودی قبلی {fa(previous)} عدد
+      {valid && previous !== quantity && <> · تعداد پیشنهادی {fa(quantity)} عدد</>}</small>}
+  </div>;
+}
+
+// A focused view of the exact same revision draft. The wizard still handles
+// validation, origin choice, final review and submission for every change.
+export function QuickStock({ source, prices, onChange, onExpand }: {
+  source: PublishedProduct;
+  prices: PriceStockDraft;
+  onChange: (value: PriceStockDraft) => void;
+  onExpand: () => void;
+}) {
+  const sku = source.target.product.schemaVersion === 2;
+  const [query, setQuery] = useState('');
+  const rows = prices.models.filter(row => !row.removed && [row.name, source.models.find(model => model.id === row.id)?.spnc]
+    .some(text => faText(text || '').toLowerCase().includes(faText(query.trim()).toLowerCase())));
+  const [limit, setLimit] = useState(5);
+  return <fieldset className="supply-form supplier-quick-stock">
+    <legend>{source.target.product.title}</legend>
+    {sku ? <>
+      {prices.models.length > 5 && <input type="search" aria-label="جست‌وجوی مدل" placeholder="نام یا کد مدل" value={query}
+        onChange={event => { setQuery(event.target.value); setLimit(5); }} />}
+      {!rows.length && <p>مدلی پیدا نشد. فهرست کامل کالا را بررسی کنید.</p>}
+      {rows.slice(0, limit).map(row => {
+        const model = source.models.find(item => item.id === row.id);
+        return <fieldset key={row.id} className="supply-form supply-rule">
+          <legend>{row.name} {!row.active && '· غیرفعال'}</legend>
+          <bdi dir="ltr" className="merchant-meta">{model?.spnc}</bdi>
+          {model?.inventory_mode === 'legacy' ? <p>موجودی این مدل به‌صورت مستقل قابل تغییر نیست.</p> :
+            <StockQuantity label="موجودی مدل" previous={model?.stock} value={row.stock}
+              onChange={stock => onChange({ ...prices, models: prices.models.map(item => item.id === row.id ? { ...item, stock } : item) })} />}
+        </fieldset>;
+      })}
+      {rows.length > limit && <PanelAction secondary onClick={() => setLimit(limit + 5)}>مدل‌های بیشتر</PanelAction>}
+    </> : <StockQuantity label="موجودی کالا" previous={source.target.product.stock} value={prices.stock}
+      onChange={stock => onChange({ ...prices, stock })} />}
+    <p className="merchant-meta">تعداد نهایی را بنویسید. اگر از ۱۲ عدد، ۴ عدد فروخته‌اید، ۸ را وارد کنید.</p>
+    <button className="merchant-link" type="button" onClick={onExpand}>ویرایش قیمت و سایر مشخصات</button>
+  </fieldset>;
 }
 
 export function SupplierRevisionFields({ source, prices, uploading, upload, onChange }: {
@@ -40,13 +98,15 @@ export function SupplierRevisionFields({ source, prices, uploading, upload, onCh
       <legend className="merchant-line">{source.target.admin ? 'قیمت و موجودی' : 'قیمت پیشنهادی شما و تنوع‌ها'}
         <HelpExplainer title="قیمت و موجودی" text="اگر قیمت مدل را خالی بگذارید، قیمت پیشنهادی شما برای آن مدل استفاده می‌شود. موجودی هر مدل را با تعداد نهایی قابل فروش وارد کنید." />
       </legend>
+      {!source.target.admin && source.target.canManageStock && <p className="supplier-notice">
+        تعداد نهایی قابل فروش را بنویسید. اگر ۱۲ عدد داشتید و ۴ عدد فروخته‌اید، ۸ را وارد کنید. تغییرات پس از تأیید اعمال می‌شوند.
+      </p>}
       <div className="supply-pair revision-prices">
         <label className="supply-field">قیمت پیشنهادی شما (تومان)
           <GroupedInput className="supply-input" value={faText(prices.price)} onValueChange={price => onChange({ ...prices, price })} />
         </label>
-        {!sku ? <label className="supply-field">موجودی کالا
-          <GroupedInput {...stockAccess} className="supply-input" value={faText(prices.stock)} onValueChange={stock => onChange({ ...prices, stock })} />
-        </label> : <p>موجودی مدل‌های فعال · {Number.isSafeInteger(total) && prices.models.length ? fa(total) : '—'}</p>}
+        {!sku ? <StockQuantity plain={!!source.target.admin} {...stockAccess} label="موجودی کالا" value={prices.stock}
+          previous={source.target.product.stock} onChange={stock => onChange({ ...prices, stock })} /> : <p>موجودی مدل‌های فعال · {Number.isSafeInteger(total) && prices.models.length ? fa(total) : '—'}</p>}
       </div>
       {source.target.admin && stockChanged(source, prices) && <label className="supply-field">علت اصلاح موجودی
         <input className="supply-input" maxLength={500} value={prices.reason} onChange={e => onChange({ ...prices, reason: e.target.value })} />
@@ -84,9 +144,8 @@ export function SupplierRevisionFields({ source, prices, uploading, upload, onCh
                 onValueChange={price => patch({ price })} />
             </label>
             {sku && model?.inventory_mode === 'legacy' && <p className="merchant-meta">موجودی این مدل به‌صورت مستقل قابل تغییر نیست.</p>}
-            {sku && model?.inventory_mode !== 'legacy' && <label className="supply-field">موجودی مدل
-              <GroupedInput {...stockAccess} className="supply-input" value={faText(row.stock)} onValueChange={stock => patch({ stock })} />
-            </label>}
+            {sku && model?.inventory_mode !== 'legacy' && <StockQuantity plain={!!source.target.admin} {...stockAccess}
+              label="موجودی مدل" previous={model?.stock} value={row.stock} onChange={stock => patch({ stock })} />}
           </div>
           <ProductSection compact={!!model && !source.target.admin} title="جزئیات مدل" summary={fa(row.images.length) + ' تصویر'} invalid={!row.name.trim()}>
             {model ? <div className="supply-between">

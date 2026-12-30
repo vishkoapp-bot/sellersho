@@ -1,38 +1,38 @@
 import {
-  AlertTriangle, BarChart3, Boxes, CircleHelp, FileText,
+  Ellipsis, AlertTriangle, BarChart3, Boxes, CircleHelp, FileText,
   LayoutDashboard, Megaphone, Package, PackagePlus, Receipt, RotateCcw,
   ShoppingBag, TrendingUp, Truck, User, Users, Warehouse,
 } from 'lucide-react';
 
 const groups = [
   { id: 'home', label: 'پیشخوان و رشد فروش', icon: LayoutDashboard, items: [
-    { id: 'overview', keywords: 'خانه داشبورد شروع', label: 'پیشخوان', icon: LayoutDashboard, permissions: ['supplier.manage'] },
-    { id: 'analytics', label: 'تحلیل فروش', icon: BarChart3, permissions: ['supplier.manage'] },
+    { id: 'overview', keywords: 'پیشخوان داشبورد شروع', label: 'خانه', icon: LayoutDashboard, permissions: ['supplier.manage'] },
+    { id: 'analytics', keywords: 'تحلیل فروش', label: 'گزارش فروش', icon: BarChart3, permissions: ['supplier.manage'] },
     { id: 'demand-insight', label: 'تقاضای بازار', icon: TrendingUp, permissions: ['supplier.manage'] },
     { id: 'ads', label: 'تبلیغات', icon: Megaphone, permissions: ['marketing.manage'] },
   ] },
   { id: 'sales', label: 'سفارش و مرجوعی', icon: ShoppingBag, items: [
-    { id: 'orders', keywords: 'فاکتور رهگیری سفارشات', label: 'سفارش‌های من', icon: ShoppingBag, permissions: ['orders.manage'] },
+    { id: 'orders', keywords: 'فاکتور رهگیری سفارشات', label: 'سفارش‌ها', icon: ShoppingBag, permissions: ['orders.manage'] },
     { id: 'customer-returns', keywords: 'بازگشت کالا عودت', label: 'مرجوعی‌های مشتریان', icon: RotateCcw, permissions: ['orders.manage'] },
   ] },
   { id: 'shipping', label: 'روش ارسال', icon: Truck, items: [
     { id: 'shipping-methods', keywords: 'پست حمل و نقل تاپین ارسال مستقیم', label: 'روش ارسال', icon: Truck, permissions: ['orders.manage'] },
   ] },
   { id: 'catalog', label: 'کالاها', icon: Package, items: [
-    { id: 'products', keywords: 'ثبت کالا محصول پیشنهاد کالا افزودن محصول پیشنهاد محصول بارکد واریانت بازبینی قیمت پیشنهادی شما', label: 'کالاها و تنوع‌ها', icon: Package, permissions: ['products.manage'] },
+    { id: 'products', keywords: 'تنوع‌ها ثبت کالا محصول پیشنهاد کالا افزودن محصول پیشنهاد محصول بارکد واریانت بازبینی قیمت پیشنهادی شما', label: 'کالاهای من', icon: Package, permissions: ['products.manage'] },
   ] },
   { id: 'stock', label: 'انبار و محموله', icon: Warehouse, items: [
-    { id: 'inventory', keywords: 'تعداد انبار موجودی محصول', label: 'موجودی کالاها', icon: Boxes, permissions: ['inventory.manage'] },
+    { id: 'inventory', keywords: 'تعداد انبار موجودی کالاها محصول', label: 'موجودی', icon: Boxes, permissions: ['inventory.manage'] },
     { id: 'inbound', keywords: 'محموله کارتن چاپ لیبل برچسب بسته بندی ارسال کالا', label: 'ارسال به انبار', icon: PackagePlus, permissions: ['inventory.manage'] },
     { id: 'my-warehouses', keywords: 'انبار مبدا آدرس نشانی انبار', label: 'انبارهای من', icon: Warehouse, permissions: ['inventory.manage'] },
     { id: 'discrepancies', label: 'مغایرت‌های تحویل انبار', icon: AlertTriangle, permissions: ['inventory.manage'] },
   ] },
   { id: 'money', label: 'مالی', icon: Receipt, items: [
-    { id: 'settlement', keywords: 'کیف پول شبا برداشت درآمد حساب بانکی', label: 'تسویه‌حساب', icon: Receipt, permissions: ['finance.manage'] },
+    { id: 'settlement', keywords: 'تسویه حساب کیف پول شبا برداشت درآمد حساب بانکی', label: 'درآمد من', icon: Receipt, permissions: ['finance.manage'] },
   ] },
   { id: 'account', label: 'حساب و پشتیبانی', icon: User, items: [
     { id: 'support', keywords: 'تیکت راهنما', label: 'پشتیبانی', icon: CircleHelp, permissions: [] },
-    { id: 'profile', keywords: 'مشخصات شرکت تنظیمات حساب', label: 'پروفایل', icon: User, permissions: ['supplier.manage'] },
+    { id: 'profile', keywords: 'پروفایل مشخصات شرکت تنظیمات حساب', label: 'حساب و همکاران', icon: User, permissions: ['supplier.manage'] },
     { id: 'team', keywords: 'کارمند دسترسی نقش مجوز', label: 'همکاران من', icon: Users, permissions: ['supplier.manage'] },
     { id: 'contract', label: 'قرارداد من', icon: FileText, permissions: ['supplier.manage'] },
   ] },
@@ -72,24 +72,36 @@ export function supplierMobileGroups(groups: SupplierGroups) {
   });
 }
 
+// Keep the primary tasks one click away while retaining every permitted section and its search aliases.
+export function supplierDesktopGroups(groups: SupplierGroups) {
+  const primary: SupplierSection[] = ['overview', 'products', 'inventory', 'orders', 'shipping-methods', 'settlement', 'analytics', 'support', 'profile'];
+  const entries = groups.flatMap(group => group.items.map(item => ({
+    ...item, keywords: group.label + ' ' + ('keywords' in item ? item.keywords : ''),
+  })));
+  return [...primary, ...entries.map(row => row.id).filter(id => !primary.includes(id))].flatMap(id => {
+    const item = entries.find(entry => entry.id === id);
+    return item ? [{ ...item, items: [item] }] : [];
+  });
+}
+
 const destinations: readonly [SupplierSection, string, SupplierSection[]][] = [
   ['overview', 'خانه', ['overview', 'analytics', 'demand-insight']],
   ['products', 'کالاها', ['products']],
   ['orders', 'سفارش‌ها', ['orders', 'customer-returns']],
+  ['settlement', 'درآمد', ['settlement']],
   ['shipping-methods', 'روش ارسال', ['shipping-methods']],
   ['inventory', 'انبار', ['inventory', 'inbound', 'discrepancies', 'my-warehouses']],
-  ['settlement', 'تسویه', ['settlement']],
   ['ads', 'تبلیغات', ['ads']],
   ['support', 'پشتیبانی', ['support']],
 ];
 
-export function SupplierDock({ groups, current, navigate, href }: Access) {
+export function SupplierDock({ groups, current, navigate, href, openMenu }: Access & { openMenu: () => void }) {
   const allowed = groups.flatMap(group => group.items);
   const links = destinations.flatMap(([id, label, family]) => {
     const item = allowed.find(link => link.id === id);
     return item ? [{ ...item, family, label }] : [];
-  }).slice(0, 5);
-  if (links.length < 2) return null;
+  }).slice(0, 4);
+  if (!links.length) return null;
   return <nav aria-label="دسترسی سریع پنل" className="merchant-dock supply-dock lg:hidden">
     {links.map(({ id, label, icon: Icon, family }) =>
       <a key={id} href={href(id)} aria-current={current === id ? 'page' : undefined}
@@ -101,6 +113,10 @@ export function SupplierDock({ groups, current, navigate, href }: Access) {
         }}>
         <Icon size={20} strokeWidth={1.5} aria-hidden />{label}
       </a>)}
+    <button type="button" aria-haspopup="dialog" onClick={openMenu}
+      data-active={current && !links.some(link => link.family.includes(current)) || undefined}>
+      <Ellipsis size={20} aria-hidden />بیشتر
+    </button>
   </nav>;
 }
 

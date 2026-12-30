@@ -341,7 +341,8 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       const labels = await page.$$eval(`${mobileMenu} summary`, groups => groups.map(group => group.textContent?.trim()));
       assert.ok(labels.includes('کالاها و انبار') && labels.includes('سفارش و مرجوعی'));
       assert.equal(await page.$eval(`${mobileMenu} a[data-section="shipping-methods"]`, link => link.closest('details') === null && link.offsetWidth > 0), true);
-      assert.ok(await page.$('.supply-dock a[href*="shipping-methods"]'));
+      assert.ok(await page.$('.supply-dock a[href*="settlement"]'));
+      assert.ok(await page.$('.supply-dock button[aria-haspopup="dialog"]'));
       assert.ok(await page.$(`${mobileMenu} a[aria-current="page"][data-section="overview"]`));
       await page.keyboard.press('Escape');
       await page.waitForSelector(mobileMenu, { hidden: true });
@@ -529,7 +530,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       await openSection('ads');
       await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('سابقهٔ تبلیغاتی ثبت نشده است'));
       await click('رفتن به پشتیبانی');
-      await page.waitForFunction(() => document.querySelector('main details summary')?.textContent?.includes('پیام تازه به پشتیبانی'));
+      await page.waitForFunction(() => document.querySelector('main .merchant-compose summary')?.textContent?.includes('پیام تازه به پشتیبانی'));
       assert.equal(new URL(page.url()).searchParams.get('section'), 'support');
       campaignHistory = true;
       await openSection('ads');
@@ -713,7 +714,7 @@ test('supplier sections, navigation history and daily workflows work on mobile a
       checkpoint = 'checking the navigation of a finance-only account';
       await page.setViewport({ width: 360, height: 800, isMobile: true, hasTouch: true });
       await page.goto(`${base}?finance-only=1&section=orders`);
-      await page.waitForFunction(() => document.querySelector('header h1')?.textContent === 'تسویه‌حساب');
+      await page.waitForFunction(() => document.querySelector('header h1')?.textContent === 'درآمد من');
       assert.ok((await page.$eval('main', element => element.innerText)).includes('این بخش در دسترس حساب تو نیست'));
       await page.click(menuButton);
       await page.waitForSelector(mobileMenu, { visible: true });

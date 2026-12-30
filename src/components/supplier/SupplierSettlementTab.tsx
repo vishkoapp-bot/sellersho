@@ -54,6 +54,8 @@ export const SupplierSettlementTab: React.FC = () => {
   const selectedId = savedAccounts.some(account => account.id === accountId) ? accountId
     : savedAccounts.length === 1 ? savedAccounts[0].id : '';
 
+  const destination = savedAccounts.find(account => account.id === selectedId);
+  const payoutPanel = useRef<HTMLElement>(null);
   const selectAccount = (id: string) => {
     setAccountId(id);
     setAccountError('');
@@ -109,6 +111,7 @@ export const SupplierSettlementTab: React.FC = () => {
   const validBalance = b && !balance.error && Number.isSafeInteger(b.available);
   const balanceFailure = balance.error || (!balance.loading && !validBalance ? 'موجودی قابل برداشت دریافت نشد.' : '');
   return <div className="merchant-stack supply-money">
+    <div><h2>درآمد من</h2><p className="merchant-meta">موجودی، درخواست‌های واریز و گردش حساب</p></div>
     <div className="supply-lead">
       <section className="merchant-sheet supply-balance">
         <PanelTitle title="موجودی حساب"
@@ -120,6 +123,11 @@ export const SupplierSettlementTab: React.FC = () => {
             {Number.isSafeInteger(b.reserved) && <Metric label="برداشت در انتظار بررسی" value={b.reserved} />}
             {Number.isSafeInteger(b.earned) && <Metric label="درآمد قطعی" value={b.earned} />}
           </dl>
+          {destination && !accounts.error && <p>حساب مقصد · {destination.bank_name} · پایان شبا {faText(destination.shaba_last4)}</p>}
+          <button type="button" className="merchant-button merchant-secondary" onClick={() => {
+            payoutPanel.current?.focus({ preventScroll: true });
+            payoutPanel.current?.scrollIntoView({ block: 'start' });
+          }}>{savedAccounts.length ? 'درخواست واریز به حساب من' : 'مدیریت حساب بانکی'}</button>
           {b.available <= 0 && <p className="merchant-meta">فعلاً موجودی قابل برداشت نداری. درخواست‌های قبلی را در سوابق برداشت ببین.</p>}
           {amounts.length > 0 && <details className="supply-fold">
             <summary>جزئیات موجودی <ChevronDown size={16} aria-hidden /></summary>
@@ -127,7 +135,35 @@ export const SupplierSettlementTab: React.FC = () => {
           </details>}
         </>}
       </section>
-      <section className="merchant-stack supply-payout">
+      <div className="merchant-stack">
+      <section aria-labelledby="supplier-settlement-history" className="merchant-stack supplier-card">
+        <h2 id="supplier-settlement-history">سوابق برداشت</h2>
+        <SupplierResourceState label="دریافت سوابق برداشت" rows={2} loading={history.loading} error={history.error} retry={history.reload} />
+        {!history.loading && !history.error && !history.data?.length && <div className="merchant-links">
+          <p role="status" className="merchant-meta">هنوز درخواستی برای برداشت ثبت نشده است. نتیجهٔ درخواست‌ها را اینجا می‌بینید.</p>
+          <button type="button" className="merchant-link" onClick={() => void history.reload()}>بررسی دوباره</button>
+        </div>}
+        {!history.loading && !history.error && !!history.data?.length && <ul className="supply-ledger">
+        {history.data.map(item => {
+          const reference = item.transfer_reference || (item as typeof item & { transferReference?: string }).transferReference;
+          return <li key={item.id}>
+            <div className="merchant-links">
+              <strong>{Number.isSafeInteger(item.amount) ? fa(item.amount) + ' تومان' : '—'}</strong>
+              <span>{statusLabel(item.status)}</span>
+            </div>
+            <div className="merchant-links merchant-meta">
+              {item.created_at && <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleDateString('fa-IR')}</time>}
+              {item.shaba && <span>{item.account_holder && <>{item.account_holder} · </>}شبا <bdi dir="ltr">IR••••{faText(item.shaba.slice(-4))}</bdi></span>}
+              {reference && <span>شمارهٔ پیگیری <bdi dir="ltr">{faText(reference)}</bdi></span>}
+            </div>
+          </li>;
+        })}
+        </ul>}
+      </section>
+      <p className="supplier-notice">برای دیدن جزئیات مبالغ و هزینه‌ها، گردش حساب را باز کنید.</p>
+      </div>
+    </div>
+      <section className="merchant-stack supply-payout supplier-card" ref={payoutPanel} tabIndex={-1}>
         <PanelTitle title="درخواست برداشت" help="نام صاحب حساب را مطابق اطلاعات بانک وارد کن. پس از تأیید درخواست، تیم مالی واریز بانکی را انجام می‌دهد و شمارهٔ پیگیری را در سوابق برداشت ثبت می‌کند." />
         <SupplierResourceState label="دریافت حساب‌های بانکی" rows={2} loading={accounts.loading && !accounts.data}
           error={accounts.error} retry={accounts.reload} />
@@ -145,6 +181,8 @@ export const SupplierSettlementTab: React.FC = () => {
                 className="mt-1 w-full rounded-lg border bg-white" />
               {amountError && <span id="supplier-payout-amount-error" role="alert" className="block text-sm">{amountError}</span>}
             </label>
+            {b.available > 0 && <button type="button" className="merchant-link" disabled={saving || balance.loading || accounts.loading}
+              onClick={() => { setAmount(String(b.available)); setAmountError(''); }}>انتخاب کل مبلغ قابل برداشت</button>}
             {withdrawalError && <div role="alert" className="merchant-issue">
               <p>{withdrawalError.message}</p>
               {withdrawalError.outcomeUnknown && <p>سوابق برداشت را بررسی کن. اگر لازم شد دوباره درخواست بدهی، همان مبلغ و حساب بانکی را وارد کن.</p>}
@@ -155,30 +193,6 @@ export const SupplierSettlementTab: React.FC = () => {
           </form>
         )}
       </section>
-    </div>
-    <section aria-labelledby="supplier-settlement-history" className="merchant-stack">
-      <h2 id="supplier-settlement-history">سوابق برداشت</h2>
-      <SupplierResourceState label="دریافت سوابق برداشت" rows={2} loading={history.loading} error={history.error} retry={history.reload} />
-      {!history.loading && !history.error && (!history.data?.length ? <div className="merchant-links">
-        <p role="status" className="merchant-meta">هنوز درخواستی برای برداشت ثبت نشده است. نتیجهٔ درخواست‌ها را اینجا می‌بینی.</p>
-        <button type="button" className="merchant-link" onClick={() => void history.reload()}>بررسی دوباره</button>
-      </div> : <ul className="supply-ledger">
-        {history.data.map(item => {
-          const reference = item.transfer_reference || (item as typeof item & { transferReference?: string }).transferReference;
-          return <li key={item.id}>
-            <div className="merchant-links">
-              <strong>{Number.isSafeInteger(item.amount) ? fa(item.amount) + ' تومان' : '—'}</strong>
-              <span>{statusLabel(item.status)}</span>
-            </div>
-            <div className="merchant-links merchant-meta">
-              {item.created_at && <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleDateString('fa-IR')}</time>}
-              {item.shaba && <span>{item.account_holder && <>{item.account_holder} · </>}شبا <bdi dir="ltr">IR••••{faText(item.shaba.slice(-4))}</bdi></span>}
-              {reference && <span>شمارهٔ پیگیری <bdi dir="ltr">{faText(reference)}</bdi></span>}
-            </div>
-          </li>;
-        })}
-      </ul>)}
-    </section>
     <AccountStatement role="supplier" refresh={statementRefresh} />
     {fees.error ? <PanelIssue retry={fees.reload}>هزینه‌های انبارداری دریافت نشد.</PanelIssue>
       : <details className="supply-fold">

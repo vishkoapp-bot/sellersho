@@ -1,3 +1,4 @@
+import { SupplierSteps } from './SupplierGuide';
 import { pushPanelLocation } from '../../utils/panelHistory';
 import { ArrowRight, ChevronLeft } from 'lucide-react';
 import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading } from './SupplierPanel';
@@ -729,6 +730,7 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
         <span className="supply-tag">{warehouseStatusChip(ord.status).text}</span>
       </div>
       <div className="merchant-meta">{['ارسال از انبار مرکزی', orderDate(ord.createdAt), [ord.province, ord.city].filter(Boolean).join('، ')].filter(Boolean).join(' · ')}</div>
+      <p className="supplier-notice">ارسال این سفارش با انبار مرکزی است. نیازی به ثبت ارسال از طرف شما نیست.</p>
       <h4>اقلام سفارش</h4>
       {!ord.items?.length && <p>قلمی برای این سفارش ثبت نشده است.</p>}
       {ord.items?.map((item, index) => (
@@ -748,7 +750,8 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   const renderDirect = (ord: SupplierOrder) => {
     const { text: chipText, Icon: ChipIcon } = directOrderChip(ord.status);
     const secondary = !!selectedOrder || !!confirmOrderAction;
-    return <article key={ord.id} className="supply-order">
+    return <article key={ord.id} className="supply-order supplier-columns supplier-direct">
+      <section className="supplier-card supply-form">
       <div className="supply-between order-heading">
         <h3>سفارش <bdi dir="ltr">{ord.orderNumber}</bdi></h3>
         <span className="supply-tag"><ChipIcon size={16} strokeWidth={1.5} aria-hidden />{chipText}</span>
@@ -758,6 +761,15 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
         {Number.isFinite(ord.itemCount) && <span>{fa(ord.itemCount)} عدد</span>}
       </div>
       <DispatchDeadline order={ord} />
+      <section className="supplier-order-lines">
+        <h4>اقلام سفارش</h4>
+        <SupplierOrderLines items={ord.items} />
+        {!!ord.items?.length && ord.items.every(item => Number.isFinite(item.lineTotal)) &&
+          <div className="supply-between supply-rule"><strong>جمع کالاهای شما</strong><strong>{fa(ord.items.reduce((sum, item) => sum + item.lineTotal!, 0))} تومان</strong></div>}
+      </section>
+      {isReadyOrder(ord.status) && <SupplierSteps
+        labels={['تأیید موجودی', 'بسته‌بندی و ثبت کد رهگیری', 'تحویل واقعی به مأمور حمل']}
+        current={ord.status === 'ready' && ord.trackingNumber ? 2 : ord.status === 'processing' || ord.status === 'ready' ? 1 : 0} />}
       <p className="merchant-meta">{(ord.originWarehouses?.length ?? 0) > 1 ? 'انبارهای مبدأ' : 'انبار مبدأ'}{' '}
         <strong>{ord.originWarehouses?.map(warehouse => warehouse.name).join('، ') || 'ثبت‌نشده'}</strong>
       </p>
@@ -790,22 +802,16 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
         {ord.tapin === 'unresolved' && <span role="status">نتیجهٔ ثبت در تاپین هنوز مشخص نیست.</span>}
       </div>}
       {acceptIssue?.orderId === ord.id && <p role="alert">{acceptIssue.message}</p>}
-      <div className="order-sections">
-        <section>
-          <h4>اقلام سفارش</h4>
-          <SupplierOrderLines items={ord.items} />
-          {!!ord.items?.length && ord.items.every(item => Number.isFinite(item.lineTotal)) &&
-            <div className="supply-between supply-rule"><strong>جمع کالاهای شما</strong><strong>{fa(ord.items.reduce((sum, item) => sum + item.lineTotal!, 0))} تومان</strong></div>}
-        </section>
-        <section>
+      </section>
+      <section className="merchant-stack">
+        <div className="supplier-card supply-form">
           <h4>گیرنده و نشانی ارسال</h4>
           <p>{ord.customerName || 'نام گیرنده ثبت نشده است'}</p>
           {ord.customerPhone && <p>تلفن <bdi dir="ltr">{ord.customerPhone}</bdi></p>}
           <p>{[ord.shippingAddress?.province, ord.shippingAddress?.city, ord.shippingAddress?.address].filter(Boolean).join('، ') || 'نشانی در دسترس نیست'}</p>
           {ord.shippingAddress?.postalCode && <p>کد پستی <bdi dir="ltr">{ord.shippingAddress.postalCode}</bdi></p>}
-        </section>
-      </div>
-      <div className="merchant-line supply-tools">
+        </div>
+      <div className="merchant-line supply-tools supplier-card">
         {ord.status !== 'awaiting_payment' && ord.status !== 'cancelled' && <OrderSalesInvoiceButton order={ord} label="فاکتور" items={(ord.items ?? []).map(item => ({
           orderItemId: item.orderItemId, productTitle: item.productTitle, variantName: item.variantName,
           variantSpnc: item.variantSpnc, quantity: item.quantity, unitPrice: item.saleUnitPrice,
@@ -840,6 +846,8 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
               </div>
             </>
       )}
+      <p className="supplier-notice">ثبت کد رهگیری و تحویل بسته دو مرحله جدا هستند. پس از تحویل واقعی، آن را اینجا ثبت کنید.</p>
+      </section>
     </article>;
   };
   const detailLoading = location.warehouse ? warehouseLoading || (!warehouseLoaded && !warehouseError) : loading;
@@ -847,9 +855,12 @@ export const SupplierOrdersTab: React.FC<{ initialFilter?: 'all' | 'ready' | 'ov
   return (
     <div className="merchant-stack supply-dispatch">
       {location.id ? <div className="order-detail supply-form">
-        <button type="button" className="merchant-line order-back" onClick={closeOrder}>
-          <ArrowRight size={20} strokeWidth={1.5} aria-hidden />بازگشت به سفارش‌ها
-        </button>
+        <div className="supply-between">
+          {directDetail && isReadyOrder(directDetail.status) && <h2>آماده‌سازی سفارش</h2>}
+          <button type="button" className="merchant-line order-back" onClick={closeOrder}>
+            <ArrowRight size={20} strokeWidth={1.5} aria-hidden />بازگشت به سفارش‌ها
+          </button>
+        </div>
         {directDetail ? renderDirect(directDetail) : warehouseDetail ? renderWarehouse(warehouseDetail)
           : detailLoading || detailError ? <SupplierResourceState loading={detailLoading} error={detailError}
               retry={() => location.warehouse ? void fetchWarehouseOrders() : void fetchSupplierOrders()} />

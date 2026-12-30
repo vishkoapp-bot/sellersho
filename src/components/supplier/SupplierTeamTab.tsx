@@ -16,7 +16,7 @@ const MEMBER_FIELDS = [
 ] as const;
 
 
-export const SupplierTeamTab: React.FC = () => {
+export const SupplierTeamTab: React.FC<{ summary?: boolean }> = ({ summary = false }) => {
   const { supplierSession } = useStore();
   const supplierId = supplierSession?.supplierId || '';
   const { success, error } = useToast();
@@ -142,13 +142,21 @@ export const SupplierTeamTab: React.FC = () => {
   const updateReason = updatingId ? 'در حال ثبت تغییر دسترسی…' : undefined;
   return (
     <div className="merchant-stack">
-      <SupplierSectionHeading title="همکاران من"
+      <SupplierSectionHeading title={summary ? "دسترسی همکاران" : "همکاران من"}
         status={!loading && !loadError && (members.length
           ? `${fa(members.filter(member => member.isActive).length)} همکار فعال`
           : 'هنوز همکاری ندارید. برای هر نفر یک حساب با دسترسی مشخص بسازید.')}
-        action={!loadError && add} />
+        action={!summary && !loadError && add} />
       <SupplierResourceState loading={loading} error={loadError} retry={() => setLoadAttempt(attempt => attempt + 1)} />
-      {!loading && !loadError && members.length > 0 && (
+      {summary && !loadError && !loading && <>
+        {members.slice(0, 3).map(member => <div key={member.id} className="supply-between">
+          <strong>{member.fullName}</strong>
+          <span>{member.isActive ? SUPPLIER_ROLES.find(role => role.key === member.roleKey)?.label : 'غیرفعال'}</span>
+        </div>)}
+        {add}
+        <p className="merchant-meta">هر همکار با حساب خودش وارد می‌شود. فقط دسترسی‌های موردنیازش را انتخاب کنید.</p>
+      </>}
+      {!summary && !loading && !loadError && members.length > 0 && (
         <ul className="supply-rows">
           {members.map(member => (
             <li key={member.id} className="supply-team-member">

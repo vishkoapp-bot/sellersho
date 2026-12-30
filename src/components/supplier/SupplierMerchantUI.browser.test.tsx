@@ -24,9 +24,9 @@ test('a new supplier sees one next step and all three balance figures on a phone
     const next = '.supply-priority .merchant-primary';
     await page.waitForSelector(next, { visible: true });
     await page.waitForSelector('.supply-balance .merchant-metric bdi');
-    assert.equal(await page.$$eval('.supply-dock a', links => links.length), 5);
+    assert.equal(await page.$$eval('.supply-dock :is(a, button)', links => links.length), 5);
     assert.equal(await page.$$eval('main .merchant-primary', links => links.length), 1);
-    assert.equal(await page.$$eval('.supply-steps li', rows => rows.length), 3);
+    assert.equal(await page.$$eval('.supply-steps li', rows => rows.length), 4);
     assert.equal(await page.$eval(next, link => new URL((link as HTMLAnchorElement).href).searchParams.get('view')), 'propose');
     assert.deepEqual(await page.$$eval('.supply-balance dd bdi', figures => figures.map(el => el.innerText)), ['۰', '۰', '۰']);
     assert.ok(await page.$eval('.supply-balance dd:last-child', figure => {
@@ -78,8 +78,8 @@ async function send(page: import('puppeteer').Page) {
 }
 test('stock correction opens the product editor, and a cleared quantity stays empty', () =>
   visit(start, 390, async page => {
-    const inventory = '.supply-dock a[href*="section=inventory"]';
-    await page.waitForSelector(inventory, { visible: true });
+    const inventory = 'dialog[open] a[data-section="inventory"]';
+    await page.waitForSelector('.supply-dock button', { visible: true });
     await mockEditor(page);
     await page.evaluate(() => {
       const previous = window.fetch.bind(window);
@@ -102,6 +102,10 @@ test('stock correction opens the product editor, and a cleared quantity stays em
         return previous(input, options);
       };
     });
+    await page.tap('.supply-dock button');
+    await page.waitForSelector(inventory);
+    const summary = 'dialog[open] details:not([open]):has(a[data-section="inventory"]) > summary';
+    if (await page.$(summary)) await page.tap(summary);
     await page.tap(inventory);
     const edit = 'main .supply-stock button.merchant-secondary';
     await page.waitForSelector(edit, { visible: true });
@@ -117,6 +121,10 @@ test('stock correction opens the product editor, and a cleared quantity stays em
 
     await page.waitForFunction(() => [...document.querySelectorAll<HTMLInputElement>('.proposal-editor input')].some(el => el.value === '۱۲'));
     const stock = await page.evaluateHandle(() => [...document.querySelectorAll<HTMLInputElement>('.proposal-editor input')].find(el => el.value === '۱۲')!);
+    await page.tap('.supplier-quick-stock button[aria-label^="کاهش"]');
+    assert.equal(await stock.evaluate(el => el.value), '۱۱');
+    await page.tap('.supplier-quick-stock button[aria-label^="افزایش"]');
+    assert.equal(await stock.evaluate(el => el.value), '۱۲');
     await stock.evaluate(el => { el.focus(); el.select(); });
     await page.keyboard.press('Backspace');
     await page.keyboard.press('Tab');
@@ -129,8 +137,8 @@ test('stock correction opens the product editor, and a cleared quantity stays em
   }));
 test('a supplier can select the exact SKU even when the product schema contains null attributes', () =>
   visit(start, 390, async page => {
-    const inventory = '.supply-dock a[href*="section=inventory"]';
-    await page.waitForSelector(inventory, { visible: true });
+    const inventory = 'dialog[open] a[data-section="inventory"]';
+    await page.waitForSelector('.supply-dock button', { visible: true });
     await mockEditor(page);
     await page.evaluate(() => {
       const previous = window.fetch.bind(window);
@@ -150,6 +158,10 @@ test('a supplier can select the exact SKU even when the product schema contains 
         return previous(input, options);
       };
     });
+    await page.tap('.supply-dock button');
+    await page.waitForSelector(inventory);
+    const summary = 'dialog[open] details:not([open]):has(a[data-section="inventory"]) > summary';
+    if (await page.$(summary)) await page.tap(summary);
     await page.tap(inventory);
     await page.waitForSelector('#inventory-tracked button.merchant-secondary');
     await page.tap('#inventory-tracked button.merchant-secondary');

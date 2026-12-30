@@ -5,6 +5,7 @@ import { SupplierAuthGuard } from './SupplierAuthGuard';
 import { ApiError } from '../../services/apiClient';
 import { contractApi, isUsableContract, type ContractRevision } from '../../services/contractApi';
 
+import { SupplierHelp, AccountShortcuts } from './SupplierGuide';
 import { SupplierOverviewTab } from './SupplierOverviewTab';
 import { SupplierProductsTab } from './SupplierProductsTab';
 import { SupplierInventoryTab } from './SupplierInventoryTab';
@@ -23,7 +24,7 @@ import { SupplierDialog } from './SupplierDialog';
 import { WorkspaceAlternatives } from '../common/WorkspaceAlternatives';
 import { PanelWorkspace } from '../common/PanelWorkspace';
 import { pushPanelLocation } from '../../utils/panelHistory';
-import { getSupplierNavigation, SupplierDock, supplierMobileGroups, supplierRelatedSections } from './SupplierNavigation';
+import { getSupplierNavigation, supplierDesktopGroups, SupplierDock, supplierMobileGroups, supplierRelatedSections } from './SupplierNavigation';
 import { PanelAction, RelatedSections, fa } from '../common/MerchantUI';
 
 interface Props {
@@ -223,12 +224,12 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
       <PanelWorkspace id="supplier" merchant
         mobileGroups={supplierMobileGroups(navigation)}
         menuHeading="بخش‌های تأمین‌کننده"
-        bottomNav={() => <SupplierDock groups={navigation} current={visibleTab}
+        bottomNav={openMenu => <SupplierDock openMenu={openMenu} groups={navigation} current={visibleTab}
           href={supplierSectionHref} navigate={navigateTab} />}
         sectionActions={visibleTab && <RelatedSections current={visibleTab}
           sections={supplierRelatedSections(navigation, visibleTab)} href={supplierSectionHref} navigate={navigateTab} />}
         label="تأمین‌کننده" name={supplierSession?.companyName || 'پنل تأمین‌کننده'}
-        title={activeTabLabel} current={visibleTab} home={panelHome} groups={navigation} href={supplierSectionHref} onNavigate={navigateTab}
+        title={activeTabLabel} current={visibleTab} home={panelHome} groups={supplierDesktopGroups(navigation)} href={supplierSectionHref} onNavigate={navigateTab}
         onBackToSite={onBackToCustomerSite} onLogout={logout} unreadCount={unreadNotifCount} formatCount={fa}
         onOpenNotifications={() => { latestUnreadRequest.current++; setIsNotifOpen(true); }} mainRef={mainRef}
         modal={showContractModal ? (
@@ -325,11 +326,12 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
               <SupplierMyWarehousesTab />
             </>}
             {visibleTab === 'shipping-methods' && <SupplierShippingMethodsTab onWarehouses={allowedTabs.some(t => t.id === 'my-warehouses') ? () => navigateTab('my-warehouses') : undefined} />}
-            {visibleTab === 'profile' && <SupplierProfileTab onOpenWarehouses={() => navigateTab('my-warehouses')}
+            {visibleTab === 'profile' && <AccountShortcuts navigate={navigateTab} />}
+            {visibleTab === 'profile' && <div id="supplier-profile-settings" tabIndex={-1}><SupplierProfileTab onOpenWarehouses={() => navigateTab('my-warehouses')}
               onOwnerSaved={managerName => setSupplierSession(current => current && current.supplierId === supplierSession?.supplierId
-                ? { ...current, managerName, needsOwnerContact: false } : current)} />}
+                ? { ...current, managerName, needsOwnerContact: false } : current)} /></div>}
             {visibleTab === 'contract' && <SupplierContractTab />}
-            {visibleTab === 'support' && <SellerSupportTab role="supplier" />}
+            {visibleTab === 'support' && <SupplierHelp><SellerSupportTab role="supplier" /></SupplierHelp>}
           </div>
       </PanelWorkspace>
       <SupplierNotificationDrawer

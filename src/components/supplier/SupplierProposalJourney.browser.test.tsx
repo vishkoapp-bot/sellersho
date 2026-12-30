@@ -88,7 +88,7 @@ test('opening an approval notification locates the published product by ID even 
   const queue = await page.$$eval('[id^="proposal-card-"]', cards => cards.map(c => c.id));
   assert.deepEqual(queue, ['proposal-card-pending-edit']);
   assert.deepEqual(await page.$$eval('.supply-product-tabs button', buttons => buttons.map(b => b.textContent)),
-    ['کالاهای من', 'در انتظار بررسی', 'مکمل‌ها']);
+    ['کالاهای من', 'نیازمند اصلاح', 'در انتظار بررسی', 'مکمل‌ها']);
   await page.waitForFunction(() => document.body.innerText.includes('درخواست باز انحصار'));
   assert.doesNotMatch(await page.$eval('.supply-catalog', el => el.textContent ?? ''), /یادداشت مدیر|اندازه‌ها را کامل کنید|نتیجهٔ قبلی/);
   await clickButton('کالاهای من', '.supply-product-tabs');

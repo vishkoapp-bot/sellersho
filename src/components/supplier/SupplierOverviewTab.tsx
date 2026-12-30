@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { ArrowLeft, Check, ChevronDown, ChevronLeft } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { supplierApi, isSupplierProductActive, proposalStatusCounts } from '../../services/supplierApi';
+import { supplierSettlementApi } from '../../services/supplierSettlementApi';
+import { ShippingIllustration } from './SupplierGuide';
 import { getSupplierWorkCounts } from '../../services/panelWorkApi';
 import { Metric, PanelAction, PanelEmpty, PanelIssue, PanelLoading, PanelTitle, fa } from '../common/MerchantUI';
 import { useSupplierResource } from './useSupplierResource';
@@ -15,7 +17,8 @@ type OverviewNavigation = {
 };
 type Products = ReturnType<typeof useSupplierResource<Awaited<ReturnType<typeof supplierApi.getProducts>>>>;
 type Proposals = ReturnType<typeof useSupplierResource<Awaited<ReturnType<typeof supplierApi.getProposals>>>>;
-type Step = { title: string; tab: string; destination?: Destination; action: string; done: boolean };
+type Step = { title: string; tab: string; destination?: Destination; action: string; done: boolean; waiting?: boolean; blocked?: boolean };
+const noAccounts = async () => [];
 const noShipments = async (): Promise<Awaited<ReturnType<typeof supplierApi.getShipments>>> => [];
 
 function OverviewLink({ tab, destination, children, className = 'merchant-link', onNavigateTab, sectionHref }: OverviewNavigation & {
@@ -38,6 +41,7 @@ function Setup({ products, proposals, compact, ...navigation }: OverviewNavigati
 }) {
   const { supplierSession } = useStore();
   const draft = hasProposalDraft(supplierSession?.supplierId, supplierSession?.token);
+  const accounts = useSupplierResource(compact ? noAccounts : supplierSettlementApi.listAccounts);
   const methods = useSupplierResource(supplierApi.getShippingMethods);
   const active = (products.data ?? []).filter(isSupplierProductActive);
   const warehouse = methods.data?.some(row => row.method === 'warehouse' && row.status === 'enabled');
@@ -51,7 +55,7 @@ function Setup({ products, proposals, compact, ...navigation }: OverviewNavigati
   if (resources.some(item => item.loading)) return <PanelLoading label="دریافت وضعیت راه‌اندازی" rows={compact ? 1 : 4} />;
   const submitted = proposals.data?.length;
   const needsFix = proposals.data?.some(item => item.status === 'rejected');
-  const pending = proposals.data?.some(item => item.status === 'pending');
+  const pending = proposals.data?.find(item => item.status === 'pending');
   const approved = proposals.data?.some(item => item.status === 'approved');
   const shippingReady = methods.data?.some(row => row.status === 'enabled') ?? false;
   const waiting = !shippingReady && methods.data?.some(row => row.status === 'requested');
@@ -67,18 +71,24 @@ function Setup({ products, proposals, compact, ...navigation }: OverviewNavigati
         action: 'دیدن بازخورد', done: false }
       : submitted ? { title: pending ? 'در انتظار بررسی کالا' : 'نتیجهٔ بررسی کالا', tab: 'products',
         destination: pending ? 'pending-review' : approved ? 'approved' : 'proposals',
-        action: 'پیگیری پیشنهاد کالا', done: false }
-      : { title: 'اولین کالایت را پیشنهاد بده', tab: 'products', destination: 'propose',
+        action: 'پیگیری پیشنهاد کالا', done: !!pending, waiting: !!pending }
+      : { title: 'اولین کالای خود را ثبت کنید', tab: 'products', destination: 'propose',
         action: 'پیشنهاد کالا', done: false },
     { title: waiting ? 'در انتظار تأیید روش ارسال' : shippingReady ? 'روش ارسال فعال است' : 'روش ارسال فعال نیست', tab: 'shipping-methods',
-      action: waiting ? 'دیدن وضعیت درخواست' : 'انتخاب روش ارسال', done: shippingReady },
+      action: waiting ? 'دیدن وضعیت درخواست' : 'انتخاب روش ارسال', done: shippingReady, waiting: !!waiting },
   ];
+  if (!compact) steps.push({ title: accounts.error || accounts.loading ? 'بررسی حساب بانکی' : 'ثبت حساب بانکی', tab: 'settlement',
+    action: 'مدیریت حساب بانکی', done: !accounts.error && !!accounts.data?.length, blocked: accounts.loading });
   if (missingOrigin) steps.push({ title: 'انتخاب انبار مبدأ', tab: 'my-warehouses', action: 'مدیریت انبارها', done: false });
   if (warehouse) steps.push({ title: 'ارسال اولین محموله به انبار', tab: 'inbound',
-    destination: 'prepare', action: 'آماده‌سازی محموله', done: !!sent });
+    destination: 'prepare', action: 'آماده‌سازی محموله', done: !!sent, blocked: !hasProduct });
   if (!warehouse || needsOffer) steps.push({ title: 'بررسی قیمت و موجودی',
-    tab: 'products', action: 'بررسی کالاها', done: hasProduct && !needsOffer && !missingOrigin });
-  const next = steps.find(step => !step.done);
+    tab: 'products', action: 'بررسی کالاها', blocked: !hasProduct, done: hasProduct && !needsOffer && !missingOrigin });
+  const next = steps.find(step => !step.done && !step.waiting && !step.blocked)
+    ?? steps.find(step => step.waiting) ?? steps.find(step => !step.done);
+  const completed = steps.filter(step => step.done).length;
+  const firstSubmission = pending && !hasProduct && !draft && !needsFix;
+  const choosingShipping = firstSubmission && next?.tab === 'shipping-methods' && !waiting;
   if (!next) return <div className={compact ? 'supply-next' : 'merchant-stack'}>
     <strong className="merchant-line"><Check size={16} />راه‌اندازی حساب کامل است</strong>
     <OverviewLink {...navigation} tab="products" className={compact ? 'merchant-link' : 'merchant-button merchant-primary'}>
@@ -89,22 +99,43 @@ function Setup({ products, proposals, compact, ...navigation }: OverviewNavigati
     className={compact ? 'merchant-link' : 'merchant-button merchant-primary business-overview-next-action'}>
     <span className="merchant-line">{next.action}<ArrowLeft size={20} aria-hidden /></span>
   </OverviewLink>;
-  if (compact) return <div className="supply-next"><strong>{next.title}</strong>{action}</div>;
-  return <>
-    <PanelTitle title="شروع همکاری" status={fa(steps.filter(step => step.done).length) + ' از ' + fa(steps.length) + ' انجام شد'}
+  if (compact) return <div className="supply-next">
+    <strong>{next.title}</strong>
+    {action}
+  </div>;
+  return <div className={choosingShipping ? 'supplier-onboarding' : 'merchant-stack supplier-setup'}>
+    <PanelTitle title="شروع همکاری" status={fa(completed) + ' از ' + fa(steps.length) + ' انجام شد'}
       help="برای پیشنهاد کالا، عکس، مشخصات، قیمت پیشنهادی شما و ابعاد را آماده کن. درخواست‌های باز در بخش «در انتظار بررسی» و نتیجهٔ تأیید در «کالاهای من» نمایش داده می‌شود. برای ثبت موجودی اولیه به انبار مبدأ فعال نیاز داری. با توجه به روش ارسال، انبار مبدأ را مشخص کن یا محموله را به انبار مرکزی بفرست." />
-    <ol className="supply-steps">
-      {steps.map((step, index) => <li key={step.title} aria-current={step === next ? 'step' : undefined}>
+    <div className="merchant-stack">
+    <progress className="supplier-progress" aria-label="پیشرفت شروع همکاری" max={steps.length} value={completed} />
+    {firstSubmission && <OverviewLink {...navigation} tab="products" destination="pending-review" className="supplier-notice">
+      <span className="supply-between"><strong>{pending.title}</strong><span className="supply-tag" data-pending>در حال بررسی</span></span>
+      نیازی به ثبت دوباره نیست.
+    </OverviewLink>}
+    {choosingShipping && <div className="supplier-next-action">
+      <div className="supply-between"><div><h3>قدم بعدی</h3>روش ارسال را انتخاب کنید.</div><ShippingIllustration /></div>
+      {action}
+    </div>}
+    </div>
+    <div className="merchant-stack">
+    {choosingShipping && <h3>تکمیل راه‌اندازی</h3>}
+    <ol className="supply-steps" data-first={firstSubmission || undefined}>
+      {steps.map((step, index) => (firstSubmission && !index) || (choosingShipping && next === step) ? null : <li key={step.title} aria-current={step === next ? 'step' : undefined}>
         <span aria-hidden>{step.done ? <Check size={16} /> : fa(index + 1)}</span>
-        {step === next
+        {step === next && !step.waiting
           ? <span>{step.title}<span className="merchant-kicker">قدم بعدی</span></span>
           : <OverviewLink {...navigation} tab={step.tab} destination={step.destination} className="supply-step">
-            {step.title}<span>{step.done ? 'انجام شد' : <ChevronLeft size={16} aria-hidden />}</span>
+            {step.title}<span>{step.waiting ? 'پیگیری' : step.done ? 'انجام شد' : <ChevronLeft size={16} aria-hidden />}</span>
           </OverviewLink>}
       </li>)}
     </ol>
-    {action}
-  </>;
+    {choosingShipping && <p className="supplier-notice">در زمان بررسی کالا می‌توانید سایر مراحل را انجام دهید. نتیجه را از بخش اعلان‌ها پیگیری کنید.</p>}
+    </div>
+    {!choosingShipping && <div className="supplier-next-action">
+      {next.tab === 'shipping-methods' && !waiting && <div className="supply-between"><strong>چه کسی سفارش را می‌فرستد؟</strong><ShippingIllustration /></div>}
+      {action}
+    </div>}
+  </div>;
 }
 
 function SupplyBalance({ balance, ...navigation }: OverviewNavigation & {
@@ -213,7 +244,7 @@ export function SupplierOverviewTab(navigation: OverviewNavigation) {
       <SupplyBalance balance={balance} {...navigation} />
     </div>
     {known && !priority && <details className="supply-fold">
-      <summary>کارهای امروز <span className="merchant-meta">مورد بازی نداری</span><ChevronDown size={16} /></summary>
+      <summary>کارهای امروز <span className="merchant-meta">سفارش، محموله یا مغایرت بازی ندارید</span><ChevronDown size={16} /></summary>
       {queue}
     </details>}
     {!unavailable && <section aria-labelledby="supplier-offer-progress">

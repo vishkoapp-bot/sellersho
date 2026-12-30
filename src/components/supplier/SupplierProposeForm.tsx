@@ -1,5 +1,5 @@
 import { SupplierBrandPage } from './SupplierBrandPage';
-import { ProductSection, SupplierRevisionFields } from './SupplierRevisionFields';
+import { ProductSection, QuickStock, SupplierRevisionFields } from './SupplierRevisionFields';
 import { loadPublishedProduct, priceStockDraft, priceStockIssue, revisionLines, type EditTarget, type PublishedProduct } from './supplierRevision';
 import { ProductEditorWorkspace } from './ProductEditorWorkspace';
 import { ProposalSelect } from './ProposalSelect';
@@ -333,8 +333,10 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     const s = restoredDraft?.step;
     return s === 1 || s === 2 || s === 3 || s === 4 ? s : 1;
   });
+  const [stockOnly, setStockOnly] = useState(!!published?.target.startAtStock && published.target.canManageStock && !admin);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [step2Error, setStep2Error] = useState<string | null>(null);
+  const quickStock = stockOnly && step === 2 && !step2Error && !fieldErrors.weightDims && !!published?.draft.images.length;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const fieldRefs = useRef<Record<string, HTMLElement | null>>({});
   const step2AlertRef = useRef<HTMLParagraphElement | null>(null);
@@ -374,7 +376,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
   const nichesResource = useSupplierResource(catalogApi.getNiches);
   const allNiches = nichesResource.error ? [] : nichesResource.data ?? [];
   const [selectedNicheIds, setSelectedNicheIds] = useState<string[]>(() => {
-    if (published) return published.details.nicheIds;
+    if (published) return published.details.nicheIds ?? [];
     const ids = restoredDraft?.selectedNicheIds;
     return Array.isArray(ids) && ids.length === 1 && typeof ids[0] === 'string' ? ids : [];
   });
@@ -590,6 +592,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     focusField(errs[0].field);
   };
   const blockStep2 = (msg: string) => {
+    setStockOnly(false);
     setStep2Error(msg);
     error(msg);
     setTimeout(() => {
@@ -715,7 +718,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     if (step === 2) {
       if (!typeChosen) { blockStep2('ابتدا نوع کالا را انتخاب کنید.'); return; }
       const measurements = validateProposeStep3({ editing: !!published, weightGrams, lengthCm, widthCm, heightCm, packLengthCm, packWidthCm, packHeightCm }).filter(item => item.field === 'weightDims');
-      if (measurements.length && (!published || detailsChanged)) { applyFieldErrors(measurements); return; }
+      if (measurements.length && (!published || detailsChanged)) { setStockOnly(false); applyFieldErrors(measurements); return; }
       if (published) {
         const issue = editIssue();
         if (issue) { blockStep2(issue); return; }
@@ -1104,6 +1107,18 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
 
   // Shared by the live preview and the final review.
   const nicheTitle = allNiches.find((n) => n.id === selectedNicheIds[0])?.title ?? selectedNicheIds[0] ?? '—';
+  const typeSelector = !published && (
+    <fieldset className="supply-options proposal-kind">
+      <legend className="merchant-line">آیا این کالا چند رنگ، سایز یا مدل دارد؟
+        <HelpExplainer title="نوع محصول" text="اگر برای هر مدل قیمت یا موجودی جدا دارید، چند مدل را انتخاب کنید. تغییر نوع کالا مدل‌های قبلی را پاک می‌کند." />
+      </legend>
+      {(['simple', 'variable'] as const).map(kind => <label className="merchant-line" key={kind}>
+        <input type="radio" name="productType" checked={typeChosen && productType === kind}
+          onChange={() => { setProductType(kind); setTypeChosen(true); setStep2Error(null); }} />
+        {kind === 'simple' ? 'خیر، یک مدل دارد' : 'بله، چند مدل دارد'}
+      </label>)}
+    </fieldset>
+  );
   const reviewVariantCount = prices ? prices.models.filter(row => !row.removed).length : variants.filter((v) => v.selected !== false).length;
   const reviewActiveCosts = prices ? (prices.models.length ? prices.models.filter(row => row.active && !row.removed)
     .map(row => Number(row.price || prices.price)) : [Number(prices.price)]).filter(n => Number.isSafeInteger(n) && n > 0) : variants.filter((v) => v.active && v.selected !== false).map((v) => Number(v.cost)).filter((n) => Number.isSafeInteger(n) && n > 0);
@@ -1175,11 +1190,11 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           </div>
         </SupplierDialog>
       )}
-    <div className="supply-proposal supply-form" inert={saving} aria-busy={saving}>
+    <div className="supply-proposal supply-form" data-first-step={step === 1 && !published || undefined} data-stock-edit={quickStock || undefined} inert={saving} aria-busy={saving}>
       <header className="supply-between proposal-title">
         <div className="merchant-line">
-          <h2 tabIndex={-1}>{published ? 'ویرایش کالا' : 'افزودن کالا'}</h2>
-        {published ? <p role="status" className="merchant-meta">{admin ? 'ذخیرهٔ نهایی، تغییرات را مستقیم منتشر می‌کند.' : 'تغییرات پس از تأیید سوپرادمین منتشر می‌شوند.'}</p> : !draftKey ? <p>ذخیرهٔ پیش‌نویس در دسترس نیست.</p> : draftStatus === 'error' ?
+          <h2 tabIndex={-1}>{quickStock ? 'تغییر موجودی' : published ? 'ویرایش کالا' : 'ثبت کالای جدید'}</h2>
+        {published ? <p role="status" className="merchant-meta">{quickStock ? 'تغییرات پس از تأیید اعمال می‌شوند.' : admin ? 'ذخیرهٔ نهایی، تغییرات را مستقیم منتشر می‌کند.' : 'تغییرات پس از تأیید سوپرادمین منتشر می‌شوند.'}</p> : !draftKey ? <p>ذخیرهٔ پیش‌نویس در دسترس نیست.</p> : draftStatus === 'error' ?
           <PanelIssue retry={savePendingDraft}>پیش‌نویس در این مرورگر ذخیره نشد.</PanelIssue> :
           <p className="merchant-line merchant-meta" title="ذخیرهٔ محلی در همین مرورگر" role="status">
             {draftStatus === 'saved' && <CheckCheck size={16} aria-hidden />}
@@ -1189,6 +1204,8 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
         {returnAction}
       </header>
       {published?.target.correction?.rejection_reason && <p>علت رد درخواست · {published.target.correction.rejection_reason}</p>}
+      <div className="supplier-step-list">
+      {step === 1 && !published && <h3>مراحل ثبت کالا</h3>}
       <ol aria-label="مراحل پیشنهاد کالا" className="supply-progress">
         {STEP_NAMES.map((label, index) => {
           const position = (index + 1) as WizardStep;
@@ -1212,6 +1229,8 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           </li>;
         })}
       </ol>
+      {step === 1 && !published && <p className="supplier-notice"><strong>عکس اصلی</strong>برای عکس اول یک تصویر روشن از تمام کالا با پس‌زمینه ساده انتخاب کنید.</p>}
+      </div>
       <input hidden ref={photoPicker} id="product-image-input" aria-label="افزودن تصاویر محصول" type="file"
         accept="image/jpeg,image/png,image/webp" multiple disabled={uploading} onChange={onFiles} />
       <ProductEditorWorkspace heading={fieldId('step')} preview={
@@ -1223,7 +1242,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           <div className="supply-between">
             <div className="merchant-line">
               <StepIcon size={20} aria-hidden />
-              <h3 id={fieldId('step')} ref={stepHeading} tabIndex={-1}>{published && step === 2 ? central ? 'مشخصات' : compactEdit ? 'قیمت و موجودی' : 'مشخصات، قیمت و موجودی' : STEP_LABELS[step - 1]}</h3>
+              <h3 id={fieldId('step')} ref={stepHeading} tabIndex={-1}>{quickStock ? 'تعداد قابل فروش' : published && step === 2 ? central ? 'مشخصات' : compactEdit ? 'قیمت و موجودی' : 'مشخصات، قیمت و موجودی' : STEP_LABELS[step - 1]}</h3>
             </div>
             <span className="merchant-meta">مرحلهٔ {fa(step)} از {fa(STEP_LABELS.length)}</span>
           </div>
@@ -1253,13 +1272,14 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
                 <SupplierCategoryPicker value={category} reloadSignal={categoryReloadSignal} onCategoriesLoaded={setPickerCategories} onSelect={(cat) => { categoryRef.current = cat; autoSlugRef.current = null; setAutoAppliedSlug(null); setCategory(cat); setBrand(''); clearFieldError('category'); clearFieldError('brand'); }} />
               </div>
               {autoHintVisible && category && (
-                <p className="merchant-line">
+                <p className="merchant-line supplier-notice">
                   <span>دسته بر اساس نام کالا پیشنهاد شد.</span>
                   <button type="button" onClick={clearAutoSuggestion} className="underline">حذف</button>
                 </p>
               )}
               {fieldError('category')}
             </div>
+            {typeSelector}
             <div>
               <div className="supply-between">
                 <label htmlFor={fieldId('brand')} className={labelClass}>برند محصول</label>
@@ -1312,15 +1332,11 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
         </div>
       )}
 
-      {step === 2 && (
+      {quickStock && published && prices && <QuickStock source={published} prices={prices}
+        onChange={next => { setStep2Error(null); setPrices(next); }} onExpand={() => setStockOnly(false)} />}
+      {step === 2 && !quickStock && (
         <div className={compactEdit ? 'supply-form revision-main' : 'supply-form'}>
-          {!published && (
-          <fieldset className="supply-options proposal-kind">
-            <legend className="merchant-line">کالا تکی است یا متغیر؟<HelpExplainer title="نوع محصول" text="برای کالاهایی که بر اساس رنگ، اندازه یا ویژگی دیگری قیمت یا موجودی جدا دارند، چندمدلی را انتخاب کنید. تغییر نوع کالا، مدل‌های قبلی را پاک می‌کند." /></legend>
-            <label className="merchant-line"><input type="radio" name="productType" checked={typeChosen && productType === 'simple'} onChange={() => { setProductType('simple'); setTypeChosen(true); setStep2Error(null); }} />تکی · یک قیمت و موجودی</label>
-            <label className="merchant-line"><input type="radio" name="productType" checked={typeChosen && productType === 'variable'} onChange={() => { setProductType('variable'); setTypeChosen(true); setStep2Error(null); }} />متغیر · چند رنگ، اندازه یا مدل</label>
-          </fieldset>
-          )}
+          {typeSelector}
           {published && prices && <>
             {step2Error && <p tabIndex={-1} ref={step2AlertRef} role="alert">{step2Error}</p>}
             {!central && <label className="merchant-line"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />فروش فعال است</label>}

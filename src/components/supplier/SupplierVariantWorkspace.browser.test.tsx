@@ -82,7 +82,7 @@ test('mobile supplier recovers an interrupted batch, printed labels and the orig
   step = 'open the browser';
   const browser = await puppeteer.launch({
     headless: true, pipe: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    args: ['--no-sandbox', '--disable-setuid-sandbox', `--explicitly-allowed-ports=${address.port}`],
     ...(process.platform === 'win32' ? { channel: 'chrome' as const } : {}),
   }).catch(async error => {
     server.closeAllConnections();

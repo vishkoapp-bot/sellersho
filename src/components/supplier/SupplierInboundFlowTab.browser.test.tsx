@@ -119,8 +119,11 @@ test('supplier can resume a multi-product carton draft and print only that carto
         await (await element.toElement('button')).click();
       };
       await click('Test model');
-      assert.deepEqual(await page.$$eval('#root fieldset legend', groups => groups.map(group => group.textContent)), ['مبدأ و مقصد', 'محتویات کارتن']);
+      assert.deepEqual(await page.$$eval('#root fieldset legend', groups => groups.map(group => group.textContent)), ['محتویات کارتن', 'مبدأ و مقصد']);
       await page.type('input[aria-label="تعداد Test model"]', '5');
+      await page.click('button[aria-label="افزایش تعداد Test model"]');
+      assert.equal(await page.$eval('input[aria-label="تعداد Test model"]', input => (input as HTMLInputElement).value), '6');
+      await page.click('button[aria-label="کاهش تعداد Test model"]');
       await click('رفتن به انبارهای من');
       await click('ثبت انبار و بازگشت');
       await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('select[aria-label="انبار مبدأ"]')?.value === 'active');
@@ -151,10 +154,10 @@ test('supplier can resume a multi-product carton draft and print only that carto
       await click('ارسال و برچسب‌ها');
       await click('آماده‌سازی محموله');
       assert.equal(await page.$eval('input[aria-label="تعداد Test model"]', input => (input as HTMLInputElement).value), '5');
-      await page.select('label select', 'external_replenishment');
+      await page.select('select[aria-label="نوع مبدأ محموله"]', 'external_replenishment');
       await page.type('input[aria-describedby="carton-document-help"]', 'INV-1');
       await page.type('input[placeholder="مثلاً خرید از تولیدکننده برای شارژ موجودی"]', 'Purchase');
-      await page.select('label select', 'transfer');
+      await page.select('select[aria-label="نوع مبدأ محموله"]', 'transfer');
       assert.equal(await page.$eval('select[aria-label="انبار مبدأ"]', select => (select as HTMLSelectElement).value), 'alternate');
       assert.equal(await page.$eval('select[aria-label="انبار مرکزی مقصد"] option[value="closed"]', option => (option as HTMLOptionElement).disabled), true);
       await page.select('select[aria-label="انبار مرکزی مقصد"]', 'central');

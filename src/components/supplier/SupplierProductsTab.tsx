@@ -213,7 +213,8 @@ export const SupplierProductsTab: React.FC<{
   const supplierProposedOffers = proposalsResource.error ? [] : proposalsResource.data || [];
   const rejectedProposals = supplierProposedOffers.filter((prop) => prop.status === 'rejected');
   const correcting = subTab === 'corrections';
-  const visibleProposals = correcting ? rejectedProposals : supplierProposedOffers.filter(row => row.status === 'pending');
+  const pendingProposals = supplierProposedOffers.filter(row => row.status === 'pending');
+  const visibleProposals = correcting ? rejectedProposals : pendingProposals;
   const decisions = (challenges.data ?? []).filter(row => row.status === 'approved' || row.status === 'rejected');
   const pendingChallenges = (challenges.data ?? []).filter(row => row.status === 'pending');
   const approvedNotes = new Map<string, string>();
@@ -257,7 +258,7 @@ export const SupplierProductsTab: React.FC<{
   const emptyList = subTab === 'active_products' && !productsResource.loading && !productsResource.error && !supplierProducts.length;
   const emptyProposals = subTab === 'proposed_offers' && !proposalsResource.loading && !proposalsResource.error && !visibleProposals.length && !pendingChallenges.length && !challenges.loading && !challenges.error;
   const needsCorrection = correcting && visibleProposals[0];
-  const secondary = showAddForm || showingDialog || !!needsCorrection
+  const secondary = showAddForm || showingDialog || !!needsCorrection || (subTab === 'active_products' && !!rejectedProposals.length)
     || (subTab === 'active_products' && !!(offerOnly || query) && !visibleProducts.length);
   const openButton = <button ref={proposalToggleRef} type="button" aria-expanded={showAddForm} aria-controls="supplier-proposal-form"
     className={'merchant-button supply-propose ' + (secondary ? 'merchant-secondary' : 'merchant-primary')}
@@ -285,11 +286,11 @@ export const SupplierProductsTab: React.FC<{
   const stockCount = !productsResource.loading && !productsResource.error && supplierProducts.length > 0;
   return (
     <div className="merchant-stack supply-products">
-      {!showAddForm && <SupplierSectionHeading title="مدیریت کالاها"
+      {!showAddForm && <SupplierSectionHeading title="کالاهای من"
         description={'برای تغییر مشخصات، تصاویر، قیمت یا موجودی، «ویرایش کالا» را باز کن. درخواست‌های باز را در بخش «در انتظار بررسی» ببین. درخواست‌های ردشده از «کالاهای من» قابل اصلاح‌اند.'}
         status={subTab === 'active_products' && stockCount && (
           <>{fa(activeSupplierProducts.length)} کالای فعال{inactiveSupplierProductsCount > 0 && ' · ' + fa(inactiveSupplierProductsCount) + ' غیرفعال'}</>)}
-        action={!emptyList && !emptyProposals && subTab !== 'addons' && !correcting && openButton} />}
+         />}
       <section id="supplier-proposal-form" ref={proposalFormRef} tabIndex={-1} aria-label={edit ? 'فرم ویرایش کالا' : 'فرم پیشنهاد کالای جدید'} hidden={!showAddForm}>
         {showAddForm && warrantyOptions.error && <PanelIssue retry={warrantyOptions.reload}>فهرست گارانتی دریافت نشد.</PanelIssue>}
       {showAddForm && (
@@ -314,20 +315,38 @@ export const SupplierProductsTab: React.FC<{
       )}
       </section>
       <div hidden={showAddForm} className="supply-catalog">
+        <p className="merchant-meta">وضعیت هر کالا را ببینید و تغییرات لازم را انجام دهید.</p>
+        <div className="supplier-columns">
+        <div className="merchant-stack supplier-products-list">
         <div role="group" aria-label="بخش‌های کالاها" className="merchant-tabs supply-product-tabs">
           {([
-            ['active_products', 'کالاهای من'], ['proposed_offers', 'در انتظار بررسی'], ['addons', 'مکمل‌ها'],
+            ['active_products', 'کالاهای من'], ['corrections', 'نیازمند اصلاح'], ['proposed_offers', 'در انتظار بررسی'], ['addons', 'مکمل‌ها'],
           ] as const).map(([id, label]) => (
-            <button key={id} type="button" aria-pressed={subTab === id || (correcting && id === 'active_products')} onClick={() => setSubTab(id)}>
+            <button key={id} type="button" aria-pressed={subTab === id} onClick={() => setSubTab(id)}>
               {label}
             </button>
           ))}
         </div>
       {subTab === 'active_products' && (
         <div className="merchant-stack">
-          {!!rejectedProposals.length && <PanelAction secondary onClick={() => setSubTab('corrections')}>
-            نیازمند اصلاح ({fa(rejectedProposals.length)})
-          </PanelAction>}
+          {proposalsResource.error && <PanelIssue retry={proposalsResource.reload}>وضعیت بررسی کالاها دریافت نشد.</PanelIssue>}
+          {!!rejectedProposals.length && <div className="supplier-card merchant-stack supplier-correction">
+            <div className="supply-between">
+              <strong>{rejectedProposals[0].title}</strong>
+              <span className="supply-tag">نیازمند اصلاح · {fa(rejectedProposals.length)}</span>
+            </div>
+            {rejectedProposals[0].rejection_reason && <p>{rejectedProposals[0].rejection_reason}</p>}
+            <PanelAction arrow onClick={() => {
+              const first = rejectedProposals[0];
+              if (first.entity_type === 'product_amendment') setSubTab('corrections');
+              else setFeedbackProposalId(String(first.id));
+            }}>{rejectedProposals[0].entity_type === 'product_amendment' ? 'بررسی اصلاحات' : 'اصلاح کالا'}</PanelAction>
+          </div>}
+          {!!pendingProposals.length && <button type="button" className="supplier-notice" onClick={() => setSubTab('proposed_offers')}>
+            <strong>{pendingProposals[0].title}</strong>
+            <span>{fa(pendingProposals.length)} درخواست در حال بررسی است. نیازی به ثبت دوباره نیست.</span>
+            <b>پیگیری درخواست‌ها</b>
+          </button>}
           {!!decisions.length && <details className="supply-fold">
             <summary>نتیجهٔ درخواست‌های انحصار ({fa(decisions.length)})</summary>
             {challengeRows(decisions)}
@@ -377,8 +396,8 @@ export const SupplierProductsTab: React.FC<{
               {bulkResult && <p role="status" className="pb-3 text-xs text-emerald-700">{bulkResult}</p>}
             </details>
           )}
-          {emptyList && !showAddForm && <SupplierEmptyState title="هنوز کالای تأییدشده‌ای نداری."
-            description="پس از تأیید مدیر، کالا اینجا نمایش داده می‌شود." action={openButton} />}
+          {emptyList && !showAddForm && !pendingProposals.length && !rejectedProposals.length && <SupplierEmptyState title="هنوز کالای تأییدشده‌ای نداری."
+            description="پس از تأیید مدیر، کالا اینجا نمایش داده می‌شود." action={null} />}
           {(query || offerOnly) && supplierProducts.length > 0 && !visibleProducts.length && (
             <SupplierEmptyState title={offerOnly ? 'کالای قابل عرضه‌ای با این فیلتر پیدا نشد.' : 'کالایی با این نام یا برند پیدا نشد.'}
               description="برای دیدن همهٔ کالاها، جستجو و فیلتر را پاک کن."
@@ -468,7 +487,7 @@ export const SupplierProductsTab: React.FC<{
           {!correcting && challenges.loading && <SupplierResourceState loading error="" retry={challenges.reload} />}
           {!correcting && !challenges.loading && !challenges.error && challengeRows(pendingChallenges)}
           {emptyProposals && !showAddForm && <SupplierEmptyState title="درخواستی در انتظار بررسی نیست."
-            description="کالاهای تأییدشده در «کالاهای من» هستند." action={openButton} />}
+            description="کالاهای تأییدشده در «کالاهای من» هستند." action={null} />}
           {correcting && !proposalsResource.loading && !proposalsResource.error && !visibleProposals.length &&
             <p role="status">درخواستی برای اصلاح نداری.</p>}
           {!proposalsResource.loading && !proposalsResource.error && visibleProposals.length > 0 && (
@@ -511,6 +530,16 @@ export const SupplierProductsTab: React.FC<{
       </div>
       </div>
 
+        {!showAddForm && <div className="merchant-stack">
+          <div className="supplier-card merchant-stack">
+            <h3>کالای تازه دارید؟</h3>
+            <p className="merchant-meta">با عکس و نام کالا شروع کنید.</p>
+            {openButton}
+          </div>
+          <div className="supplier-notice"><strong>پیگیری درخواست</strong>برای کالای در حال بررسی نیازی به ثبت دوباره نیست.</div>
+        </div>}
+        </div>
+      </div>
       {variantsProduct && (
         <SupplierVariantsModal key={variantsProduct.id} productId={variantsProduct.id} productTitle={variantsProduct.title}
           onClose={() => { setVariantsProduct(null); }} onUnitCountsLoaded={storeUnitCounts} />

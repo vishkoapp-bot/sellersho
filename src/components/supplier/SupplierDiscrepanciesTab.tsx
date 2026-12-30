@@ -1,3 +1,4 @@
+import { SupplierCartonDetails } from './SupplierCartonDetails';
 import { SupplierEmptyState, SupplierResourceState, SupplierSectionHeading } from './SupplierPanel';
 import { fa, PanelAction } from '../common/MerchantUI';
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
@@ -25,6 +26,7 @@ export function SupplierDiscrepanciesTab({ initialAwaitingOnly = false }: { init
   const { success, error } = useToast();
 
   const [selectedId, setSelectedId] = useState('');
+  const [receiptId, setReceiptId] = useState('');
   const [response, setResponse] = useState('');
   const [resolution, setResolution] = useState('');
   const [saving, setSaving] = useState(false);
@@ -64,7 +66,7 @@ export function SupplierDiscrepanciesTab({ initialAwaitingOnly = false }: { init
   const pendingText = saving ? 'در حال ثبت پاسخ…' : undefined;
   return (
     <div className="merchant-stack">
-      <SupplierSectionHeading title="مغایرت‌های تحویل انبار"
+      <SupplierSectionHeading title="نتیجه تحویل انبار"
         help="تعداد اعلام‌شده و تحویل‌گرفته را مقایسه کنید. پاسخ خود را تا پایان مهلت ثبت کنید. اگر پرونده به مدیر ارجاع شده باشد، همچنان می‌توانید سابقهٔ پاسخ را ببینید."
         status={!resource.loading && !resource.error && `${fa(awaiting)} مورد نیازمند پاسخ`} />
       <fieldset className="supply-options">
@@ -85,20 +87,39 @@ export function SupplierDiscrepanciesTab({ initialAwaitingOnly = false }: { init
       )}
       {!resource.loading && !resource.error && sortedItems.length > 0 && <div className="supply-rows">
         {sortedItems.map(({ item, needsResponse }, index) => {
+          const expected = item.expected_quantity;
+          const received = item.received_quantity;
+          const defects = item.defect_count;
+          const comparable = [expected, received, defects].every(n => Number.isSafeInteger(n) && n >= 0)
+            && defects <= received && expected > 0;
           const replyOpen = needsResponse && selectedId === item.id;
           const panelId = `${filterId}-reply-${item.id}`;
           const due = item.response_due_at && <time dateTime={item.response_due_at}>{new Date(item.response_due_at).toLocaleString('fa-IR')}</time>;
           return (
-            <article key={item.id} className="supply-form">
+            <article key={item.id} className="supplier-columns">
+              <div className="supply-form supplier-card">
               <div className="supply-between">
                 <h3>{item.product_title || <bdi dir="ltr">{item.product_id.slice(0, 8)}</bdi>}</h3>
-                <span className="supply-tag">{discrepancyStatus(item, needsResponse)}</span>
+                <span className="supply-tag" data-pending={needsResponse}>{discrepancyStatus(item, needsResponse)}</span>
               </div>
-              <dl className="supply-values">
-                {([['تعداد اعلام‌شده', item.expected_quantity], ['تعداد دریافتی', item.received_quantity], ['خراب یا معیوب', item.defect_count]] as const)
+              {comparable && <>
+                <div className="supplier-received" aria-hidden>
+                  <span style={{ flexGrow: received - defects }} />
+                  <span style={{ flexGrow: defects }} />
+                  <span style={{ flexGrow: Math.max(0, expected - received) }} />
+                </div>
+                <p>از {fa(expected)} عدد اعلام‌شده، {fa(received)} عدد تحویل گرفته شد.
+                  {received < expected && <strong> کسری {fa(expected - received)} عدد</strong>}
+                  {received > expected && <strong> مازاد {fa(received - expected)} عدد</strong>}
+                  {defects > 0 && <span> · {fa(defects)} عدد معیوب</span>}
+                </p>
+              </>}
+              <dl className="supplier-facts">
+                {([['تعداد اعلام‌شده', expected], ['تعداد دریافتی', received], ['خراب یا معیوب', defects],
+                  ...(comparable ? [[received > expected ? 'مازاد در تحویل' : 'کسری در تحویل', Math.abs(expected - received)] as const] : [])] as const)
                   .map(([label, quantity]) => <div key={label}>
                     <dt>{label}</dt>
-                    <dd>{typeof quantity === 'number' ? fa(quantity) : 'نامشخص'}</dd>
+                    <dd>{typeof quantity === 'number' ? fa(quantity) + ' عدد' : 'نامشخص'}</dd>
                   </div>)}
               </dl>
               {item.reason && <p>{item.reason}</p>}
@@ -126,7 +147,9 @@ export function SupplierDiscrepanciesTab({ initialAwaitingOnly = false }: { init
                   </div>
                 </form>}
               </div>
-              <details className="supply-detail">
+              </div>
+              <div className="merchant-stack">
+              <details className="supply-detail supplier-card" open>
                 <summary>جزئیات مغایرت</summary>
                 <dl className="supply-values">
                   <div><dt>کد پیگیری</dt><dd><bdi dir="ltr">{item.id}</bdi></dd></div>
@@ -135,6 +158,15 @@ export function SupplierDiscrepanciesTab({ initialAwaitingOnly = false }: { init
                   {item.supplier_response && <div><dt>پاسخ ثبت‌شده</dt><dd>{item.supplier_response}</dd></div>}
                 </dl>
               </details>
+              {item.inbound_id && <section className="supplier-card">
+                <button type="button" className="merchant-link" aria-expanded={receiptId === item.id}
+                  onClick={() => setReceiptId(receiptId === item.id ? '' : item.id)}>
+                  {receiptId === item.id ? 'بستن رسید تحویل' : 'محتویات و رسید تحویل انبار'}
+                </button>
+                {receiptId === item.id && <SupplierCartonDetails shipmentId={item.inbound_id} />}
+              </section>}
+              {needsResponse && <p className="supplier-notice">با گزارش موافق نیستید؟ تعداد مورد انتظار و دلیل اختلاف را در پاسخ بنویسید.</p>}
+              </div>
             </article>
           );
         })}

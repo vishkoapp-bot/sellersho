@@ -80,16 +80,19 @@ test('a new supplier can request either method and see persisted decisions after
     else response.end('{}');
   }, async page => {
     await page.setViewport({width:390, height:844});
-    const submit = '.shipping-methods li button';
+    const submit = '.shipping-methods li input[type=radio]';
     await page.waitForSelector(submit);
     assert.equal((await page.$$(submit)).length, 2);
     await page.click(submit);
+    assert.equal(methods.length, 0);
+    await page.click('.supplier-activate');
     await page.waitForFunction(() => document.body.innerText.includes('در انتظار تأیید'));
     assert.equal(methods[0].method, 'direct');
     methods[0].status = 'enabled';
     await page.reload();
     await page.waitForSelector(submit);
     await page.click(submit);
+    await page.click('.supplier-activate');
     await page.waitForFunction(() => document.body.innerText.includes('در انتظار تأیید'));
     assert.deepEqual(methods.map(row => row.method), ['direct', 'warehouse']);
     methods[1].status = 'enabled';

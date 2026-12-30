@@ -138,7 +138,7 @@ export const SellerReferralTab: React.FC = () => {
   const showAmount = (amount: number | null) => amount == null ? 'نامشخص' : `${formatPrice(amount)} تومان`;
   return (
     <div className="merchant-stack">
-      <PanelTitle title="معرفی همکار"
+      <PanelTitle title="دعوت و پاداش" subtitle="لینک دعوت را برای همکارت بفرست و پاداش‌هایت را پیگیری کن."
         help="لینک دعوت را برای همکارت بفرست. اگر برای فروشگاه او پاداشی ثبت شود، مبلغ و وضعیت آن را در همین بخش می‌بینی."
         status={referralsState === 'ready' ? displayStores.length > 0 ? `${toPersianDigits(displayStores.length)} فروشگاه با دعوت تو ساخته شده است.` : 'هنوز فروشگاهی با دعوت تو ساخته نشده است' : undefined} />
       {referralsState === 'loading' ? <PanelLoading label="در حال دریافت وضعیت دعوت‌ها و پاداش‌ها…" rows={2} />
@@ -151,8 +151,11 @@ export const SellerReferralTab: React.FC = () => {
       {!referralCode
         ? <PanelEmpty title="کد دعوت هنوز آماده نیست" detail="پس از صدور کد برای این فروشگاه، لینک دعوت را اینجا می‌بینی."
             action={<PanelAction onClick={() => window.location.reload()}>بررسی دوباره</PanelAction>} />
-        : <section className="merchant-stack">
-          <h3>لینک و کد دعوت</h3>
+        : <section className="merchant-stack merchant-sheet seller-invite">
+          <div className="seller-illustrated">
+            <div><p className="merchant-meta">معرفی همکار</p><h3>لینک و کد دعوت</h3></div>
+            <img width="104" height="104" alt="" src="/assets/seller-journey-1712ec44ac5f12cd.webp" />
+          </div>
           <div className="seller-invitation">
             <label htmlFor="seller-referral-link">لینک دعوت</label>
             <input id="seller-referral-link" readOnly value={referralLink} dir="ltr" onFocus={event => event.currentTarget.select()} />

@@ -29,7 +29,7 @@ import { getSellerWorkCounts } from '../../services/panelWorkApi';
 import { SellerDiscountCampaignsTab } from './SellerDiscountCampaignsTab';
 import { SellerDiscountTab } from './SellerDiscountTab';
 import { SellerLinksTab } from './SellerLinksTab';
-import { readSellerWork, sellerMobileGroups, sellerNavigation, sellerSectionHref, type SellerWorkFilter } from './SellerNavigation';
+import { readSellerWork, sellerMenu, sellerNavigation, sellerSectionHref, type SellerWorkFilter } from './SellerNavigation';
 import { SellerOrdersTab } from './SellerOrdersTab';
 import { useSellerOnboardingDraft } from '../../context/SellerOnboardingContext';
 import { SellerStep3 } from '../SellerStep3';
@@ -55,22 +55,25 @@ const tabLabel = (tab: string) => sellerNavigation.flatMap(group => group.items)
 const sectionTitle = (tab: string, work?: SellerWorkFilter) => work === 'attention' ? 'کالاهای نیازمند رسیدگی'
   : work === 'follow-up' ? 'سفارش‌های نیازمند پیگیری' : tabLabel(tab);
 
-function StorePicker({ current, stores, onSelect }: {
+function StorePicker({ current, stores, onSelect, onManage }: {
   current: Store;
   stores: Store[];
   onSelect: (store: Store) => void;
+  onManage?: () => void;
 }) {
   return (
-    <label className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-bold text-slate-700">
-      فروشگاه فعال
-      <select value={current.id} onChange={event => {
+    <div className="seller-switch">
+      {onManage && <button type="button" onClick={onManage} aria-label="مدیریت فروشگاه‌ها" title="مدیریت فروشگاه‌ها">
+        <StoreIcon aria-hidden size={18} />
+      </button>}
+      <select aria-label="فروشگاه فعال" value={current.id} onChange={event => {
         const selected = stores.find(store => store.id === event.target.value);
         if (selected) onSelect(selected);
       }} className="min-h-11 min-w-0 max-w-full flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-brand lg:max-w-52">
         {!stores.some(store => store.id === current.id) && <option value={current.id}>{current.name}</option>}
         {stores.map(store => <option value={store.id} key={store.id}>{store.name}</option>)}
       </select>
-    </label>
+    </div>
   );
 }
 
@@ -410,22 +413,44 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
         <span className="text-xs font-normal text-slate-600">{toPersianDigits(ownedStores.length)} از {toPersianDigits(maxStores)}</span>
         <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-slate-500 group-open:rotate-180" />
       </summary>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 py-3">
-        <StorePicker current={currentStore} stores={ownedStores} onSelect={selectShop} />
+      <div className="seller-management">
+        <div className="merchant-stack">
+        <ul className="seller-stores">
+          {ownedStores.map(store => <li key={store.id}>
+            <StoreIcon size={22} aria-hidden />
+            <div><strong>{store.name}</strong>{store.activeProductIds && <small>{toPersianDigits(store.activeProductIds.length)} کالا در ویترین</small>}</div>
+            {store.id === currentStore.id ? <span className="merchant-tag">فروشگاه فعال</span>
+              : <PanelAction secondary onClick={() => selectShop(store)}>انتخاب</PanelAction>}
+          </li>)}
+        </ul>
         <PanelAction secondary={!managingStores} onClick={openManagement}>
           {canCreateStore && <Plus aria-hidden="true" className="size-4" />}
           {canCreateStore ? 'ساخت فروشگاه جدید' : 'دیدن ظرفیت حساب'}
         </PanelAction>
+        </div>
+        <nav aria-label="مدیریت فروشگاه فعال" className="merchant-stack">
+          <h3><bdi>{currentStore.name}</bdi></h3>
+          <p className="merchant-meta">تغییرات فقط برای فروشگاه فعال ذخیره می‌شوند.</p>
+          {([['store-setup', 'مشخصات و نشانی'], ['template', 'ظاهر فروشگاه'], ['links', 'معرفی فروشگاه']] as const).map(([tab, label]) =>
+            <a key={tab} href={sectionHref(tab)} className="merchant-row" onClick={event => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+              event.preventDefault();
+              navigate(tab);
+            }}>{label}<ChevronLeft aria-hidden size={18} /></a>)}
+        </nav>
       </div>
     </details>
   );
-  const storePicker = ownedStores.length > 1
-    ? <StorePicker current={currentStore} stores={ownedStores} onSelect={selectShop} /> : undefined;
+  const storePicker = unavailableShop && !ownedStores.length ? undefined : ownedStores.length > 1 || unavailableShop
+    ? <StorePicker current={currentStore} stores={ownedStores} onSelect={selectShop} onManage={unavailableShop ? undefined : () => guardLeave(showStores)} />
+    : <button type="button" className="seller-switch" onClick={() => guardLeave(showStores)} aria-label={`مدیریت فروشگاه‌ها، ${currentStore.name}`}>
+      <StoreIcon size={18} aria-hidden /><bdi>{currentStore.name}</bdi><ChevronDown size={14} aria-hidden />
+    </button>;
 
   return (
     <>
-      <PanelWorkspace merchant id="seller" mobileGroups={sellerMobileGroups(navigation)} label="فروشنده" name={unavailableShop ? 'پنل دراپ‌شیپر' : currentStore.name || 'پنل دراپ‌شیپر'}
-        title={activeTitle} current={activeTab} home="overview" groups={unavailableShop ? [] : navigation} href={sectionHref} onNavigate={navigate}
+      <PanelWorkspace merchant id="seller" mobileGroups={sellerMenu(navigation)} label="فروشنده" name={unavailableShop ? 'پنل دراپ‌شیپر' : currentStore.name || 'پنل دراپ‌شیپر'}
+        title={activeTitle} current={activeTab} home="overview" groups={unavailableShop ? [] : sellerMenu(navigation, true)} href={sectionHref} onNavigate={navigate}
         onBackToSite={() => guardLeave(onBackToCustomerSite)} onLogout={logout} leaveGuard={guardLeave} onOpenNotifications={openNotifications}
         unreadCount={unreadCount} formatCount={toPersianDigits} mainRef={mainRef} sidebarActions={shopLink}
         headerNotice={live.notice && !notificationsOpen && (
@@ -444,8 +469,8 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
             </div>
           </aside>
         )}
-        headerActions={storePicker} mobileContext={storePicker} backDescription={backDescription}
-        menuHeading="فروشگاه و بخش‌های پنل"
+        headerActions={storePicker} backDescription={backDescription}
+        menuHeading="همه بخش‌ها"
         sectionActions={!unavailableShop && !switchingShop && !addFlow && !workFilter && related &&
           <RelatedSections sections={related} current={activeTab} href={sectionHref} navigate={navigate} />}
         bottomNav={unavailableShop ? undefined : openMore => (
@@ -475,8 +500,11 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
           <div data-shop-section={activeTab} className="shop-section">
           {account.profile && activeTab !== 'subscription' && <ProfileExpiry profile={account.profile} onRenew={() => navigate('subscription')} />}
           {activeTab === 'overview' && <>
-            {manageFirst && storeList}
-            <SellerOverviewTab key={currentStore.id} secondaryAction={managingStores} onWork={setOrderFollowUp} onNavigateTab={navigate} sectionHref={sectionHref} storefrontHref={storefrontHref} />
+            {manageFirst && <>
+              {managingStores && <div className="seller-page"><h2>مدیریت فروشگاه‌ها</h2><p>از اینجا بین فروشگاه‌ها جابه‌جا شو.</p></div>}
+              {storeList}
+            </>}
+            <SellerOverviewTab reviewLabel={reviewLabel} key={currentStore.id} secondaryAction={managingStores} onWork={setOrderFollowUp} onNavigateTab={navigate} sectionHref={sectionHref} storefrontHref={storefrontHref} />
             {!manageFirst && storeList}
           </>}
           {activeTab === 'goals' && <SellerGoalsTab key={currentStore.id} onWork={setOrderFollowUp} onNavigateTab={navigate} sectionHref={sectionHref} />}

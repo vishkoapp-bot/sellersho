@@ -444,8 +444,8 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
   })();
 
   return (
-    <SupplierDialog titleId="seller-profit-title" onDismiss={variantSaving || plainSaving ? undefined : onClose} wide={isVariantProduct}>
-        <SupplierDialogHeading id="seller-profit-title" title="تنظیم سود کالا" detail={product.title} onClose={onClose} busy={variantSaving || plainSaving} />
+    <SupplierDialog titleId="seller-profit-title" onDismiss={variantSaving || plainSaving ? undefined : onClose} wide>
+        <SupplierDialogHeading id="seller-profit-title" title={isVariantProduct ? 'سود و نمایش مدل‌ها' : 'تنظیم سود کالا'} detail={product.title} onClose={onClose} busy={variantSaving || plainSaving} />
 
         {isLocked && (
           <div role="status" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">
@@ -456,7 +456,8 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
         {failedRead && <PanelIssue retry={retry}>اطلاعات قیمت یا نمایش کامل دریافت نشد. پیش از تغییر، دوباره بررسی کن.</PanelIssue>}
         {!showPlainPricing && !variantCount && !centralFetchDone && <PanelLoading label="دریافت قیمت کالا" rows={3} />}
         <form onSubmit={handleInitialSubmit} className="seller-pricing space-y-4">
-          {/* Section 3.1: Single unified base price (R) */}
+          <div className="seller-price-layout">
+          <div className="min-w-0 space-y-4">
           {showPlainPricing && <div className="bg-slate-50 p-3 rounded-lg border border-slate-200/80 flex items-center justify-between gap-3">
             <span className="font-bold text-slate-700">قیمت خرید</span>
             <span className="font-bold tabular-nums text-slate-900">{baseUnknown ? 'اعلام نشده' : `${formatPrice(baseCostR)} تومان`}</span>
@@ -601,6 +602,15 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
 
           )}
 
+          </div>
+          <section className="min-w-0 space-y-3 seller-price-summary">
+          <h4>{variantCount ? 'مدل‌های کالا' : 'پیش‌نمایش قیمت'}</h4>
+          {variantSettingsReady && variantCount > 0 && <ul>
+            {pricingVariants.map(variant => <li key={variant.id}>
+              <span>{variant.variantName || variant.name}</span>
+              <strong>{visibilityInputs[variant.id] === false ? 'پنهان' : defaultInput === variant.id ? 'پیش‌فرض' : 'نمایش در فروشگاه'}</strong>
+            </li>)}
+          </ul>}
           {hasInvalidVariant ? null : variantCount > 0 && variantSummary ? (
             <div className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
               {variantSettingsReady && (
@@ -646,6 +656,8 @@ const SellerProductPricingModalContent: React.FC<ModalContentProps> = ({ product
           </div>
 
           )}
+          </section>
+          </div>
           {showPlainPricing && linkedNiche && !productNiche && (
             <p className="text-xs leading-6 text-slate-600">تغییر سود فقط برای همین کالا در موضوع «{linkedNiche.title}» است.</p>
           )}

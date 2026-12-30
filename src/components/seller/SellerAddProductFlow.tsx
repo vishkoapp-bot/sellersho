@@ -129,6 +129,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
 
   // --- candidates + current showcase, one mixed list ---
   const [query, setQuery] = useState('');
+  const [selectedTitles, setSelectedTitles] = useState<Record<string, string>>({});
   const [candidates, setCandidates] = useState<SellerProductCandidate[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -255,6 +256,8 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
       }
       setDraftIds(draftIds.filter(item => item !== id));
     } else {
+      const title = candidates.find(item => item.id === id)?.title;
+      if (title) setSelectedTitles(previous => ({ ...previous, [id]: title }));
       setDraftIds([...draftIds, id]);
     }
   };
@@ -619,7 +622,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
   const blocked = outsideRange ? 'درصد سود را اصلاح کن.' : !hasChanges ? 'یک کالا انتخاب کن یا سودش را تغییر بده.' : undefined;
   return (
     <div className="merchant-stack seller-pick">
-      <section aria-labelledby="seller-add-flow-title" className="merchant-links">
+      <section aria-labelledby="seller-add-flow-title" className="merchant-links seller-page">
         <div className="merchant-line" role="group" aria-label="قدم‌های افزودن محصول">
           <h2 id="seller-add-flow-title" aria-current="step">{saved ? 'نتیجهٔ ذخیره' : 'انتخاب کالا و سود'}</h2>
           <HelpExplainer title="انتخاب کالا و سود" text="کالا را انتخاب کن و اگر خواستی سودش را تغییر بده. انتخاب‌ها و سود کالاهای تک‌مدلی با دکمهٔ ذخیره ثبت می‌شوند. سود مدل‌های مختلف را جداگانه در پنجرهٔ مدل‌ها ذخیره کن. اگر ذخیره ناموفق بود، پیش‌نویست در همین صفحه می‌ماند." />
@@ -629,6 +632,17 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
         </button>
       </section>
       {!saved && <>
+        <section className="merchant-sheet seller-selection">
+          <div className="merchant-links">
+            <h3>انتخاب شما</h3><span className="merchant-tag">{fa(draftIds.length)} کالا</span>
+          </div>
+          {addedCount > 0 && <ul>{draftIds.filter(id => !savedIds.includes(id)).map(id =>
+            <li key={id}>{selectedTitles[id] ?? 'کالای انتخاب‌شده'}</li>)}</ul>}
+          <p className="merchant-meta">{addedCount || removedCount
+            ? `${fa(addedCount)} افزودن و ${fa(removedCount)} حذف، در انتظار ذخیره`
+            : 'کالا را انتخاب کن و پیش از ذخیره، قیمت و سودش را ببین.'}</p>
+          {productLimit > 0 && <progress aria-label="ظرفیت کالاها پس از ذخیره" value={Math.min(productLimit, accountProductCount)} max={productLimit} />}
+        </section>
         <div className="seller-filters">
           <label className="merchant-search">
             <Search aria-hidden="true" size={20} />

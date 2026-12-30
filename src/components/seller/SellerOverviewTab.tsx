@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowLeft, Check, ChevronLeft, Lock } from 'lucide-react';
+import { ArrowLeft, Check, ChevronLeft, Lock, Package, Link2, Percent, Target, Store, MessageSquareText } from 'lucide-react';
 import { fa, Metric, PanelAction, PanelIssue, PanelLoading, PanelTitle } from '../common/MerchantUI';
 import { SellerActivity } from './SellerActivity';
 import { useStore } from '../../context/StoreContext';
@@ -13,6 +13,7 @@ import { suggestedNextStep, type RoadmapStepId } from './sellerGoalRoadmap';
 
 interface Props {
   secondaryAction?: boolean;
+  reviewLabel?: string;
   onWork?: (work?: { slug: string; count: number }) => void;
   onNavigateTab: (tab: string, work?: SellerWorkFilter, options?: { flow?: 'add' }) => void;
   sectionHref: (tab: SellerDashboardTab, work?: SellerWorkFilter) => string;
@@ -43,7 +44,7 @@ const steps: Record<RoadmapStepId, [string, string]> = {
   share: ['معرفی فروشگاه', 'اشتراک‌گذاری لینک فروشگاه'],
 };
 
-export function SellerOverviewTab({ onWork, onNavigateTab, sectionHref, storefrontHref, secondaryAction }: Props) {
+export function SellerOverviewTab({ reviewLabel, onWork, onNavigateTab, sectionHref, storefrontHref, secondaryAction }: Props) {
   const { currentStore } = useStore();
   const goal = useSellerGoalSignals(onWork);
   const { signals, roadmap, report } = goal;
@@ -107,10 +108,20 @@ export function SellerOverviewTab({ onWork, onNavigateTab, sectionHref, storefro
           action: <PanelAction secondary={secondaryAction} arrow onClick={add}>افزودن محصول</PanelAction> };
 
   return <div className="merchant-stack seller-home">
+    <PanelTitle title="خانه" subtitle={setup ? 'قدم بعدی برای شروع فروش را ببین.' : 'خلاصهٔ فروشگاه، سفارش‌ها و مبلغ قابل برداشت'} />
     {signals.contractPending && <SellerShortcut {...shortcuts} tab="store-setup" className="merchant-row">
       قرارداد همکاری منتظر تأیید توست <ChevronLeft size={20} />
     </SellerShortcut>}
     <div className="seller-home-lead">
+      <div className="merchant-stack">
+      {!loading && !setup && <div className="merchant-sheet seller-sales">
+        <dl>
+          <Metric label="فروش ۳۰ روز اخیر" value={report === null ? null : report?.revenue} />
+          <div><dt>تعداد سفارش</dt><dd><span className="sr-only">۳۰ روز اخیر</span>{report?.orders == null ? '—' : fa(report.orders) + ' سفارش'}{report?.units != null && <small> · {fa(report.units)} کالا</small>}</dd></div>
+        </dl>
+        {report === null ? <button className="merchant-link" onClick={goal.retry}>تلاش دوباره</button>
+          : <SellerShortcut {...shortcuts} tab="analytics" className="merchant-link">تحلیل فروش <ChevronLeft size={16} /></SellerShortcut>}
+      </div>}
       {loading ? <section className="merchant-sheet"><PanelLoading label="دریافت وضعیت فروشگاه" rows={4} /></section>
         : missingStatus ? <section className="merchant-sheet">
           <PanelTitle title="وضعیت فروشگاه" />{retry}
@@ -136,13 +147,24 @@ export function SellerOverviewTab({ onWork, onNavigateTab, sectionHref, storefro
           </section>
         ) : (
           <section className="merchant-sheet seller-work" aria-label="کارهای امروز">
-            <p className="merchant-kicker">اولویت امروز</p>
+            <p className="merchant-kicker">اولویت امروز {hasWork && <span className="merchant-tag">نیازمند پیگیری</span>}</p>
             <h2 id="seller-active-home-title">{work.title}</h2>
             <p className="merchant-meta">{signals.publishedCount != null
               ? `${fa(signals.publishedCount)} کالا در این فروشگاه قابل خرید است` : 'وضعیت انتشار نامشخص است'}</p>
             {work.action}
           </section>
         )}
+      {!setup && !loading && (!!signals.attentionCount || !!reviewLabel) && <section className="merchant-sheet seller-today">
+        <h3>کارهای امروز</h3>
+        {!!signals.attentionCount && <SellerShortcut tab="catalog" work="attention" {...shortcuts} className="merchant-row">
+          <Package aria-hidden size={20} />{fa(signals.attentionCount)} کالا نیاز به بررسی دارد<ChevronLeft size={18} />
+        </SellerShortcut>}
+        {!!reviewLabel && <SellerShortcut tab="reviews" {...shortcuts} className="merchant-row">
+          <MessageSquareText aria-hidden size={20} />{reviewLabel} نظر در انتظار بررسی<ChevronLeft size={18} />
+        </SellerShortcut>}
+      </section>}
+      </div>
+      <div className="merchant-stack">
       <section className="merchant-sheet seller-cash" aria-label="خلاصهٔ فروش و درآمد">
         <PanelTitle title="درآمد من" help="ماندهٔ حساب و مبلغ قابل برداشت از کیف پول همین فروشگاه خوانده می‌شوند. سود در انتظار آزادسازی را به مانده اضافه نکن. درخواست‌های واریز را در کیف پول ببین."
           action={<SellerShortcut tab="wallet" {...shortcuts} className="merchant-link">کیف پول <ChevronLeft size={16} /></SellerShortcut>} />
@@ -158,25 +180,22 @@ export function SellerOverviewTab({ onWork, onNavigateTab, sectionHref, storefro
         {amounts.includes(null) &&
           <button className="merchant-link" type="button" onClick={goal.retry}>تلاش دوباره برای دریافت مبالغ</button>}
       </section>
+      <section className="merchant-sheet seller-quick">
+        <h3>دسترسی سریع</h3>
+        {!setup && <button type="button" className="merchant-row" onClick={add}><Package aria-hidden size={20} />افزودن کالا<ChevronLeft size={18} /></button>}
+        <SellerShortcut tab="links" {...shortcuts} className="merchant-row"><Link2 aria-hidden size={20} />معرفی فروشگاه<ChevronLeft size={18} /></SellerShortcut>
+        <SellerShortcut tab="goals" {...shortcuts} className="merchant-row"><Target aria-hidden size={20} />هدف‌های من <ChevronLeft size={18} /></SellerShortcut>
+        {!setup && <SellerShortcut tab="catalog" {...shortcuts} className="merchant-row">
+          <Store aria-hidden size={20} />کالاهای فروشگاه <span>{fa(signals.selectedCount)} کالا</span><ChevronLeft size={18} />
+        </SellerShortcut>}
+        {!setup && <SellerShortcut tab="pricing" {...shortcuts} className="merchant-row"><Percent aria-hidden size={20} />تنظیم سود <ChevronLeft size={18} /></SellerShortcut>}
+      </section>
+      </div>
     </div>
     {failed && (hasWork || !!signals.attentionCount) && retry}
     {shareMessage && <p role="status">{shareMessage}</p>}
-    {!loading && !setup && <section className="merchant-sheet seller-summary">
-      <div>
-        <dl><Metric label="فروش ۳۰ روز اخیر" value={report === null ? null : report?.revenue}
-          hint={report?.orders != null && report.units != null && <><span className="sr-only">۳۰ روز اخیر</span>{fa(report.orders)} سفارش · {fa(report.units)} کالا</>} /></dl>
-        {report === null ? <button className="merchant-link" onClick={goal.retry}>تلاش دوباره</button>
-          : <SellerShortcut {...shortcuts} tab="analytics" className="merchant-link">تحلیل فروش <ChevronLeft size={16} /></SellerShortcut>}
-      </div>
-      {storefrontHref && (hasWork || suggestion !== 'share-link') && <SellerStoreShare href={storefrontHref} onRecorded={goal.markShared} />}
-    </section>}
-    <div className="merchant-list">
-      <SellerShortcut tab="goals" {...shortcuts} className="merchant-row">هدف‌های من <ChevronLeft size={20} /></SellerShortcut>
-      {!setup && <SellerShortcut tab="catalog" {...shortcuts} className="merchant-row">
-        کالاهای فروشگاه <span>{fa(signals.selectedCount)} کالا</span><ChevronLeft size={20} />
-      </SellerShortcut>}
-      {!setup && <SellerShortcut tab="pricing" {...shortcuts} className="merchant-row">تنظیم سود <ChevronLeft size={20} /></SellerShortcut>}
-    </div>
+    {!loading && !setup && storefrontHref && (hasWork || suggestion !== 'share-link') &&
+      <div className="merchant-sheet"><SellerStoreShare href={storefrontHref} onRecorded={goal.markShared} /></div>}
     {!mockMode && !setup && !loading && storefrontHref && <SellerActivity key={currentStore.id} navigate={onNavigateTab} />}
   </div>;
 }

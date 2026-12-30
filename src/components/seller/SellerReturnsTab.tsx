@@ -113,11 +113,12 @@ export const SellerReturnsTab: React.FC<{ onWallet?: () => void; onOrder?: (orde
   const filtered = !!statusFilter || !!search;
   return (
     <div className="merchant-stack seller-returns">
-      <PanelTitle title="مرجوعی‌های مشتریان"
+      <PanelTitle title="مرجوعی‌ها" subtitle="وضعیت بازگشت کالا و اثر آن روی سودت را ببین."
         status={!loading && !error && returns.length > 0 ? `${fa(returns.length)} مرجوعی در این فهرست` : undefined}
         help="کالا به انبار مرکزی برمی‌گردد. پلتفرم بررسی کالا و بازپرداخت را انجام می‌دهد. در هر ردیف می‌توانی وضعیت بررسی، هزینهٔ برگشت و اثر مرجوعی بر سودت را ببینی."
         action={<button type="button" onClick={refresh} disabled={pending} aria-busy={pending}
           aria-label="تازه‌سازی مرجوعی‌ها" className="merchant-icon"><RefreshCw aria-hidden="true" size={20} /></button>} />
+      <div className="merchant-stack seller-returns-body">
       <form role="search" className="merchant-line flex-wrap" onSubmit={event => {
         event.preventDefault();
         setSearch(toLatinDigits(query.trim()).toLowerCase());
@@ -222,6 +223,17 @@ export const SellerReturnsTab: React.FC<{ onWallet?: () => void; onOrder?: (orde
         );
       })}
       {loadMore && !error && <PanelAction secondary pending={pending} onClick={loadMore}>بارگذاری مرجوعی‌های قدیمی‌تر</PanelAction>}
+      </div>
+      <section className="merchant-sheet merchant-stack seller-return-steps">
+        <h3>روند مرجوعی</h3>
+        <ol className="merchant-directory">
+          <li><div><RotateCcw aria-hidden size={20} />ثبت و بررسی درخواست</div></li>
+          <li><div><Truck aria-hidden size={20} />برگشت کالا به انبار مرکزی</div></li>
+          <li><div><Package aria-hidden size={20} />بررسی کالا و نتیجهٔ بازپرداخت</div></li>
+        </ol>
+        <p className="merchant-meta">تا وقتی مرجوعی باز است، وضعیت سود را در همان سفارش بررسی کن.</p>
+        {onWallet && !returns.length && <button type="button" className="merchant-link" onClick={onWallet}>بررسی گردش حساب</button>}
+      </section>
     </div>
   );
 };

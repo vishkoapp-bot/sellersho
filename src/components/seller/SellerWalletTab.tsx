@@ -79,6 +79,7 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
   const [shabaNumber, setShabaNumber] = useState('');
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [submitting, setSubmitting] = useState<'withdrawal' | null>(null);
+  const withdrawalPanel = useRef<HTMLElement>(null);
   const inFlight = useRef(false);
   const mounted = useRef(false);
   useEffect(() => {
@@ -246,10 +247,11 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
 
   return (
     <div className="merchant-stack seller-wallet">
-      <PanelTitle title="درآمد این فروشگاه"
+      <PanelTitle title="درآمد من" subtitle="مانده، سود و وضعیت برداشت‌ها را بررسی کن."
         help="ماندهٔ حساب، مبلغ ثبت‌شده در کیف پول است. قابل برداشت مبلغی است که اکنون می‌توانی درخواست کنی. سود هر سفارش پس از پایان مهلت مرجوعی آزاد می‌شود. برای بررسی ریز مبالغ روی عنوان آن‌ها بزن." />
       <div className="seller-wallet-main">
         <section className="merchant-sheet seller-funds">
+          <div className="seller-balance">
           <div className="merchant-line">
             <h3>{balanceLoaded && availableBalance < 0 ? 'موجودی کیف پولت منفی است' : 'موجودی قابل برداشت'}</h3>
             {balanceLoaded && availableBalance < 0 && (
@@ -265,6 +267,11 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
           </dl>}
           {balanceLoaded && !mockMode && !Number.isSafeInteger(serverBalance?.balance) &&
             <button type="button" className="merchant-link" onClick={balance.reload}>دریافت دوبارهٔ مانده</button>}
+          <button type="button" className="merchant-button merchant-secondary" onClick={() => {
+            withdrawalPanel.current?.focus({ preventScroll: true });
+            withdrawalPanel.current?.scrollIntoView({ block: 'start' });
+          }}><span>درخواست برداشت<ArrowDownToLine size={18} aria-hidden /></span></button>
+          </div>
           <div>
             <button type="button" aria-haspopup="dialog" onClick={() => setBreakdownType('pending')} className={walletStatusClass}>
               <span className="flex items-center gap-2 text-slate-600"><Eye aria-hidden="true" className="size-4 shrink-0" />در انتظار آزادسازی{!walletBreakdown && (mockMode || serverOrders.status === 'ready') && ' (برآورد محلی)'}</span>
@@ -302,7 +309,7 @@ const SellerWalletContent: React.FC<WalletProps> = ({ onSubscription }) => {
           </details>}
         </section>
 
-        <section className={panelClass}>
+        <section className={panelClass + ' seller-withdrawal'} ref={withdrawalPanel} tabIndex={-1}>
           <h3 className="merchant-line"><ArrowDownToLine aria-hidden="true" size={20} /> برداشت پول به حساب بانکی‌ات</h3>
           {breakdownFailed && <div role="status" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">
             <p>دریافت تنظیمات برداشت انجام نشد.</p>

@@ -262,7 +262,7 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
 
   return (
     <div className="merchant-stack seller-settings">
-      <PanelTitle title="مشخصات فروشگاه"
+      <PanelTitle title="مشخصات و نشانی" subtitle="نام، معرفی و نشانی فروشگاهت را تنظیم کن."
         help="نام و نشانی فروشگاه را مدیر بررسی می‌کند. تا زمان تأیید، اطلاعات کنونی در فروشگاه می‌ماند. نشانی‌های قبلی همچنان به همین فروشگاه می‌رسند. شعار و عنوان محصولات مکمل پس از ذخیره اعمال می‌شوند. در متن، پیوند، کد یا اطلاعات تماس وارد نکن."
         status={readError ? undefined : !hasRead ? <span className="merchant-placeholder" role="status" aria-label="دریافت وضعیت درخواست‌ها" />
           : pendingName || pendingSlug ? 'در انتظار تأیید مدیر'

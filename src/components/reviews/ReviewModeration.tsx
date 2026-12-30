@@ -87,7 +87,7 @@ function ModerationRow({ item, admin, busy, act }: {
   const mayPublish = (item.isVerifiedBuyer && (item.status === 'pending' || (admin && item.status === 'rejected')))
     || (admin && item.status === 'hidden');
   return (
-    <article className="min-w-0 space-y-3 px-4 py-5 sm:px-5">
+    <article id={!admin ? `seller-review-${item.id}` : undefined} className="min-w-0 space-y-3 px-4 py-5 sm:px-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1.5">
           <h3 className="text-sm font-extrabold leading-6 text-slate-900 [overflow-wrap:anywhere]">{item.productTitle || item.productId}</h3>
@@ -217,7 +217,7 @@ function ModerationPanel({ role, storeId, onPending }: ModerationProps) {
 
   return (
     <section dir="rtl" aria-label="نظرات مشتریان" className="min-w-0 space-y-4 text-start">
-      {!admin ? <PanelTitle title="بررسی نظرها"
+      {!admin ? <PanelTitle title="نظرات مشتریان" subtitle="نظر خریدارها را بررسی کن و برای نمایش در فروشگاه تأیید کن."
         help="فقط خریدارانی که تحویل سفارش را تأیید کرده‌اند می‌توانند نظر بدهند. نظر تأییدشده در همین فروشگاه و صفحهٔ همان کالا منتشر می‌شود. برای رد نظر، دلیل را بنویس."
         action={<button type="button" className="merchant-link" disabled={busy}
           aria-busy={!queue && !loadError} onClick={() => { setNotice(''); reload(); }}>
@@ -230,7 +230,18 @@ function ModerationPanel({ role, storeId, onPending }: ModerationProps) {
         action={<button type="button" className={button} disabled={busy} onClick={() => { setNotice(''); reload(); }}>
           <RefreshCw className="size-4" aria-hidden="true" /> به‌روزرسانی
         </button>} />}
-      {!admin ? <div className="merchant-line flex-wrap">
+      {!admin && <div className="seller-review-tips merchant-sheet merchant-stack">
+        <h3>راهنمای انتشار</h3>
+        <p>با تأیید، نظر روی صفحهٔ همین کالا نمایش داده می‌شود. برای رد کردن نظر، دلیل را بنویس.</p>
+        {queue?.reviews.length ? <ul>{queue.reviews.map(item =>
+          <li key={item.id}><a href={`#seller-review-${item.id}`}>{item.productTitle || item.productId}<span>{item.rating} از ۵</span></a></li>
+        )}</ul> : null}
+      </div>}
+      {!admin ? <div className="merchant-line flex-wrap seller-review-filters">
+        <div role="group" aria-label="وضعیت نظر" className="merchant-tabs">
+          {sellerFilters.map(status => <button key={status} type="button" aria-pressed={filter === status}
+            disabled={busy} onClick={() => changePage(0, status)}>{filterLabels[status]}</button>)}
+        </div>
         <label className="merchant-line flex-wrap">
           وضعیت نظر
           <select value={filter} disabled={busy} onChange={event => changePage(0, event.target.value as ReviewFilter)}>

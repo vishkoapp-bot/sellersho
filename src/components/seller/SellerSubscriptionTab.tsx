@@ -136,11 +136,13 @@ function SellerSubscriptionContent({ onManageStores }: { onManageStores: () => v
   const heading = showPaidSellerPlans ? `${profile.expired ? 'اشتراک پایان‌یافته' : 'اشتراک فعلی'}: ${profile.planName}`
     : profile.planId === 'base' ? 'طرح پایهٔ رایگان' : 'ظرفیت حساب';
   return <div className="merchant-stack">
-    <PanelTitle title={heading}
+    <PanelTitle title={heading} subtitle="ظرفیت و محدودیت‌های مشترک همهٔ فروشگاه‌ها"
       help="ظرفیت‌ها بین همهٔ فروشگاه‌های حسابت مشترک‌اند. هر کالا در هر فروشگاه یک‌بار شمرده می‌شود. موضوع‌ها برای همهٔ فروشگاه‌هایت اعمال می‌شوند. دامنه‌های در انتظار تأیید هم بخشی از ظرفیت را می‌گیرند."
       status={<>فروشگاه فعال: <bdi>{currentStore.name}</bdi>{currentStore.activeProductIds && ` · ${number(currentStore.activeProductIds.length)} کالا`}</>}
       action={<PanelAction secondary={!!uncertain} onClick={onManageStores}>مدیریت فروشگاه‌ها</PanelAction>} />
-    <section aria-label="ظرفیت حساب">
+    <div className="seller-plan">
+    <section aria-label="ظرفیت حساب" className="merchant-sheet merchant-stack">
+      <h3>ظرفیت استفاده‌شده</h3>
       <ProfileExpiry profile={profile} />
       <dl className="seller-capacity">
         {limits.map(({label, used, max}) => <div key={label}>
@@ -154,6 +156,12 @@ function SellerSubscriptionContent({ onManageStores }: { onManageStores: () => v
         </div>)}
       </dl>
     </section>
+    <section className="merchant-sheet merchant-stack">
+      <h3>مدیریت ظرفیت</h3>
+      <p className="merchant-meta">هر کالا در هر فروشگاه یک‌بار حساب می‌شود. اگر ظرفیت کالاها پر است، از ویترین فروشگاه موردنظر یک کالا را بردار.</p>
+      <p className="merchant-meta">موضوع‌ها بین فروشگاه‌ها مشترک‌اند. دامنه‌های در انتظار تأیید هم در ظرفیت دامنه‌ها حساب می‌شوند.</p>
+    </section>
+    </div>
     {showPaidSellerPlans && message && <div role="alert" className="merchant-issue">
       <p>{message}</p>
       {uncertain && <PanelAction pending={busy} onClick={() => void submit(uncertain)}>پیگیری درخواست {uncertain.plan.name}</PanelAction>}

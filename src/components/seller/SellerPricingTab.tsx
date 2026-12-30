@@ -30,14 +30,14 @@ export const SellerPricingTab: React.FC<{ onOpenCatalog?: () => void }> = ({ onO
 
   return (
     <div className="merchant-stack">
-      <PanelTitle title="سود کالاها" status={`سود خودکار ${toPersianDigits(automaticSellerMargin(maxProfit))}٪ است.`}
+      <PanelTitle title="تنظیم سود" subtitle="قیمت نهایی هر کالا و سودت را قبل از ذخیره ببین." status={`سود خودکار ${toPersianDigits(automaticSellerMargin(maxProfit))}٪ است.`}
         help="برای دیدن قیمت پایه و تغییر سود، «تنظیم سود» را کنار کالا بزن. ماشین‌حساب فقط برای پیش‌نمایش است."
         action={<a className="merchant-link" href={sellerSectionHref('catalog')} onClick={event => {
           if (!onOpenCatalog || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
           onOpenCatalog();
         }}>مدیریت ویترین</a>} />
-      <details className="merchant-fold">
+      <details className="merchant-fold seller-calculator" open={typeof window !== 'undefined' && window.matchMedia('(min-width: 1100px)').matches}>
         <summary id="seller-price-calculator" className="merchant-line">
           <Calculator size={20} aria-hidden="true" /> ماشین‌حساب سود
           <span className="merchant-meta">بدون ذخیره</span>

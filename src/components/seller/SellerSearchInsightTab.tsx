@@ -97,7 +97,7 @@ export function SellerSearchInsightTab({ onShare }: { onShare?: () => void }) {
   return (
     <div className="merchant-stack">
       {preview.dialog}
-      <PanelTitle title="مشتری‌ها چه می‌خواهند؟"
+      <PanelTitle title="جست‌وجوی مشتریان" subtitle="مشتری‌ها چه می‌خواهند و چه چیزی پیدا نمی‌کنند؟"
         help="عبارت‌هایی که مشتری‌ها در همین فروشگاه جست‌وجو کرده‌اند اینجا ثبت می‌شوند. کالاهای پیشنهادی از کاتالوگ مشترک هستند و با زدن افزودن، مستقیم در ویترین همین فروشگاه ثبت می‌شوند." />
       {error ? <PanelIssue retry={retry}>{error}</PanelIssue> : !data && <PanelLoading label="دریافت گزارش جست‌وجو" rows={3} />}
       {data && (hasData ? <>
@@ -134,8 +134,10 @@ export function SellerSearchInsightTab({ onShare }: { onShare?: () => void }) {
             </ul>
           ) : <p className="text-sm text-slate-600">جست‌وجوی بی‌نتیجه‌ای برای فروشگاه ثبت نشده است.</p>}
         </section>
+        <div className="merchant-stack seller-terms">
         <SearchDetails title="عبارت‌های پرتکرار" terms={topSearches} empty="هنوز عبارت پرتکراری ثبت نشده است." />
         <SearchDetails title="جست‌وجوهای بدون کالا در کاتالوگ" terms={unmetCatalog} empty="موردی ثبت نشده است." />
+        </div>
       </> : <PanelEmpty title="هنوز داده‌ای برای نمایش نیست." detail="با اولین جست‌وجوهای مشتریان، گزارش این صفحه به‌روز می‌شود."
         icon={<Search size={24} aria-hidden="true" />} action={<PanelAction arrow onClick={onShare ?? retry}>
           {onShare ? 'معرفی فروشگاه به مشتری‌ها' : 'تلاش دوباره'}</PanelAction>} />)}

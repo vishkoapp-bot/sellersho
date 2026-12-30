@@ -331,7 +331,7 @@ export const SellerDiscountCampaignsTab: React.FC<{ onOpenCatalog?: () => void }
     return 'کل فروشگاه';
   };
 
-  const heading = <PanelTitle title="تخفیف زمان‌دار"
+  const heading = <PanelTitle title="کمپین تخفیف" subtitle="تخفیف زمان‌دار برای کالاهای فروشگاه بساز."
     help="نام کمپین و تخفیف آن در فروشگاه نمایش داده می‌شوند. مبلغ تخفیف از سود خودت کم می‌شود و از سقف سودت بیشتر نمی‌شود. مشتری فقط قیمت نهایی را می‌بیند."
     status={!loading && !loadFailed && campaigns.length > 0 ? `${toPersianDigits(campaigns.filter(c => campaignStatus(c).label === 'در حال اجرا').length)} کمپین در حال اجرا` : undefined} />;
 

@@ -10,8 +10,7 @@ const visit = batch8Browser({
     '/src/components/storefront/templates/modern.css',
   ],
 });
-// Goal-based mobile navigation: the grouped sections live under the
-// bottom-nav "more" button instead of a hamburger menu.
+// Both the mobile dock and the desktop sidebar open the same searchable directory.
 const menuButton = 'nav[aria-label="ناوبری اصلی فروشنده"] button[aria-label="بیشتر"]';
 const mobileMenu = 'dialog[open][aria-labelledby="seller-menu-title"]';
 
@@ -44,7 +43,7 @@ test('mobile seller menu supports keyboard navigation, direct links and store sw
     await page.keyboard.press('Escape');
     await page.waitForSelector(mobileMenu, { hidden: true });
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'بیشتر');
-    const picker = await page.waitForSelector('header + div select', { visible: true });
+    const picker = await page.waitForSelector('header select', { visible: true });
     assert.ok(picker);
     await picker.select('fixture-second-store');
     await page.waitForFunction(() => document.querySelector('header p')?.textContent === 'فروشگاه دوم');
@@ -176,7 +175,7 @@ test('switching shops and returning to settings restores only that shop’s unfi
   visit('/seller?tab=store-setup&seller&multi-store&membership', 390, async page => {
     const tagline = '#seller-store-tagline';
     await fillInput(page, tagline, 'شعار تازه برای فروشگاه اول');
-    const picker = await page.waitForSelector('header + div select', { visible: true });
+    const picker = await page.waitForSelector('header select', { visible: true });
     assert.ok(picker);
     await picker.select('fixture-second-store');
     await page.waitForFunction(() => document.querySelector('header p')?.textContent === 'فروشگاه دوم');
@@ -346,4 +345,63 @@ test('direct entry into the add flow: confirmed discard really leaves the flow',
       document.querySelector('#seller-page-title')?.textContent === 'خانه');
     assert.equal(new URL(page.url()).searchParams.get('flow'), null);
     assert.equal(await page.$(flowInput), null);
+  }));
+
+test('desktop directory searches the complete menu and preserves the selected shop', () =>
+  visit('/seller?seller&tab=overview&multi-store&membership', 1240, async page => {
+    await page.waitForSelector('header select');
+    await page.select('header select', 'fixture-second-store');
+    await page.waitForFunction(() => document.querySelector('header p')?.textContent === 'فروشگاه دوم');
+    await page.click('aside .seller-sections');
+    await page.waitForSelector(mobileMenu, { visible: true });
+    assert.equal(await page.$$eval(mobileMenu + ' a[data-section]', links => links.length), SELLER_DASHBOARD_TABS.length);
+    await fillInput(page, mobileMenu + ' input[type=search]', 'تیکت');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.seller-help', { visible: true });
+    assert.equal(await page.$eval('header select', node => (node as HTMLSelectElement).value), 'fixture-second-store');
+  }));
+
+test('seller help handles Persian and Arabic searches without submitting a ticket', () =>
+  visit('/seller?seller&tab=support', 390, async page => {
+    const search = 'input[aria-label="جست‌وجو در راهنما"]';
+    await fillInput(page, search, 'اولين كالا');
+    await page.waitForFunction(() => document.querySelectorAll('.seller-help summary').length === 1);
+    await page.click('.seller-help summary');
+    await page.waitForSelector('.seller-help details[open] p', { visible: true });
+    await fillInput(page, search, 'بدون نتیجه');
+    await page.waitForSelector('.seller-help [role=status]');
+    await page.click('main .merchant-compose summary');
+    await page.waitForSelector('main .merchant-compose textarea', { visible: true });
+  }));
+
+test('seller report filters totals, days and orders together without changing lifetime totals', () =>
+  visit('/seller?seller&tab=overview', 1240, async page => {
+    await page.waitForSelector('aside a[data-section=analytics]');
+    await page.evaluate(() => {
+      const original = window.fetch;
+      window.fetch = (input, init) => {
+        if (!String(input).includes('/seller/analytics')) return original(input, init);
+        const daily = Array.from({ length: 30 }, (_, i) => ({
+          date: '2026-11-' + String(i + 1).padStart(2, '0'), orders: 1, revenue: 10,
+        }));
+        return Promise.resolve(Response.json({
+          daily, orderCount: 35, totalRevenue: 350, sellerProfit: 0, avgOrderValue: 10, views: 100,
+        }));
+      };
+    });
+    await page.click('aside a[data-section=analytics]');
+    await page.waitForSelector('.seller-period');
+    const read = () => page.$eval('.seller-period', section => [
+      section.querySelector('.seller-sales-total')?.textContent,
+      section.querySelectorAll('svg rect').length,
+      section.querySelector('.merchant-meta')?.textContent,
+    ]);
+    assert.deepEqual(await read(), ['۷۰', 7, '۷ سفارش در این بازه']);
+    await clickText(page, '۳۰ روز اخیر', '.seller-period button');
+    assert.deepEqual(await read(), ['۳۰۰', 30, '۳۰ سفارش در این بازه']);
+    await clickText(page, 'انتخاب بازه', '.seller-period button');
+    await page.select('.seller-period label:first-child select', '12');
+    await page.select('.seller-period label:last-child select', '14');
+    assert.deepEqual(await read(), ['۳۰', 3, '۳ سفارش در این بازه']);
+    assert.match(await page.$eval('.seller-metrics', el => el.textContent || ''), /۳۵۰/);
   }));

@@ -164,9 +164,10 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
 
   return (
     <div className="merchant-stack seller-orders">
-      <PanelTitle title={followUpOnly ? 'پیگیری تحویل' : 'سفارش‌های فروشگاه'}
+      <PanelTitle title={followUpOnly ? 'پیگیری سفارش' : 'سفارش‌ها'} subtitle={followUpOnly ? 'وضعیت تحویل را بررسی کن و اگر مشکلی هست به پشتیبانی پیام بده.' : 'آماده‌سازی و ارسال با سلرشو است.'}
         status={!loading && !error && filteredOrders.length > 0 ? `${fa(filteredOrders.length)} سفارش دریافت شد` : undefined}
         help="سفارش‌های دارای اختلاف تحویل یا در انتظار تأیید خریدار در بخش نیازمند پیگیری قرار دارند. آماده‌سازی و ارسال با پلتفرم است. سود هر سفارش پس از پایان مهلت مرجوعی آزاد می‌شود." />
+      <div className="merchant-stack seller-order-body">
       <div role="group" aria-label="وضعیت سفارش" className="merchant-tabs">
         {ORDER_FILTERS.map(({ followUp, label }) => (
           <button key={label} type="button" aria-pressed={followUpOnly === followUp}
@@ -271,7 +272,7 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
                   دیدن جزئیات
                 </button>
                 {!isMockMode() && (
-                  <details className="min-w-0">
+                  <details className="min-w-0" open={followUpOnly && order.status === 'delivery_disputed'}>
                     <summary className="min-h-11 cursor-pointer rounded-lg px-2 py-3 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">پشتیبانی</summary>
                     <div className="mt-1 flex flex-wrap gap-2">
                       <ContextSupportButton role="seller" kind="order" referenceId={order.id} storeId={currentStore.id} />
@@ -288,6 +289,19 @@ export const SellerOrdersTab: React.FC<SellerOrdersTabProps> = ({ onNavigateTab,
 
       {loadMore && !error && <PanelAction secondary pending={pending} onClick={loadMore}>بارگذاری سفارش‌های قدیمی‌تر</PanelAction>}
 
+      </div>
+      <div className="merchant-stack seller-order-guide">
+        <section className="merchant-sheet merchant-stack">
+          <h3>{followUpOnly ? 'وضعیت ارسال' : 'پیگیری سفارش‌ها'}</h3>
+          <p className="merchant-meta">{followUpOnly ? 'برای سفارش مورد اختلاف، جزئیات سفارش و کد رهگیری را ببین و از بخش پشتیبانی همان سفارش پیام بده.' : 'اگر مشتری تحویل را تأیید نکرده یا اختلافی ثبت کرده، سفارش را در فهرست نیازمند پیگیری می‌بینی.'}</p>
+          {!followUpOnly && onFollowUpChange && <PanelAction secondary onClick={() => onFollowUpChange(true)}>دیدن موارد نیازمند پیگیری</PanelAction>}
+        </section>
+        {onNavigateTab && <section className="merchant-sheet merchant-stack">
+          <h3>بخش‌های مرتبط</h3>
+          <button type="button" className="merchant-row" onClick={() => onNavigateTab('returns')}>مرجوعی‌ها</button>
+          <button type="button" className="merchant-row" onClick={() => onNavigateTab('reviews')}>نظرهای مشتریان</button>
+        </section>}
+      </div>
       <OrderDetailModal
         isOpen={!!selectedOrder}
         order={selectedOrder}

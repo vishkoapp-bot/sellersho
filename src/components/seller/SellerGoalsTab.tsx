@@ -55,13 +55,31 @@ export function SellerGoalsTab({ onWork, onNavigateTab, sectionHref }: Props) {
       event.preventDefault();
       onNavigateTab(tab, work, flow ? { flow } : undefined);
     };
-  return <div className="merchant-stack">
-    <section aria-label="پیشرفت فروشگاه" className="merchant-sheet">
-      <PanelTitle title="پیشرفت فروشگاه" help="قدم بعدی از روی وضعیت همین فروشگاه پیشنهاد می‌شود. قیمت و سود را می‌توانی هنگام انتخاب کالا تغییر بدهی. تخفیف فروشگاه از سود خودت کم می‌شود." />
+  const goals = sellerGoals(signals);
+  const next = goals.find(item => item.state === 'next')?.id;
+  const action = next && goalCopy[next];
+  const filter = next === 'orders' && signals.orderFollowUp ? 'follow-up' : undefined;
+  const { steps, doneCount } = goal.roadmap;
+  return <div className="merchant-stack seller-goals">
+    <PanelTitle title="هدف‌های من" subtitle="از ساخت فروشگاه تا اولین فروش" help="قدم بعدی از روی وضعیت همین فروشگاه پیشنهاد می‌شود. قیمت و سود را می‌توانی هنگام انتخاب کالا تغییر بدهی. تخفیف فروشگاه از سود خودت کم می‌شود." />
+    <section aria-label="پیشرفت فروشگاه" className="merchant-sheet merchant-stack">
+      {!failed && !goal.workLoading && <div className="seller-progress">
+        <div className="merchant-links"><h3>مسیر اولین فروش</h3><span className="merchant-tag">{fa(doneCount)} از {fa(steps.length)} مرحلهٔ راه‌اندازی</span></div>
+        <progress aria-label="پیشرفت راه‌اندازی" max={steps.length} value={doneCount} />
+        <div className="seller-illustrated">
+          <div><p className="merchant-meta">{action ? 'قدم بعدی' : 'راه‌اندازی تکمیل شد'}</p>
+            <strong>{action ? action.title : 'فروشگاهت آماده است'}</strong>
+            {next && <p className="merchant-meta">{detail[next]}</p>}
+          </div>
+          <img width="112" height="112" alt="" src="/assets/seller-journey-1712ec44ac5f12cd.webp" />
+        </div>
+        {action && <a className="merchant-button merchant-primary" href={sectionHref(action.tab, filter) + (action.flow ? '&flow=add' : '')}
+          onClick={visit(action.tab, filter, action.flow)}><span>{action.title}<ChevronLeft size={18} aria-hidden /></span></a>}
+      </div>}
       {failed && <PanelIssue retry={goal.retry}>بعضی هدف‌ها بارگذاری نشدند.</PanelIssue>}
       {goal.workLoading && !failed ? <PanelLoading label="بررسی هدف‌ها" rows={7} /> :
         <ul className="merchant-directory">
-          {sellerGoals(signals).map(({ id, state }) => {
+          {goals.map(({ id, state }) => {
             const { title, icon: Icon, tab, flow } = goalCopy[id];
             const work = id === 'orders' && signals.orderFollowUp ? 'follow-up' : undefined;
             const tag = !failed || work ? stateTag[state] : '';
@@ -88,7 +106,7 @@ export function SellerGoalsTab({ onWork, onNavigateTab, sectionHref }: Props) {
         </ul>}
       {availableBalance === null && <PanelIssue retry={goal.retry}>مبلغ قابل برداشت دریافت نشد.</PanelIssue>}
     </section>
-    {setup && <section aria-label="از معرفی تا فروش">
+    {setup && <section aria-label="از معرفی تا فروش" className="merchant-sheet merchant-stack">
       <PanelTitle title="از معرفی تا فروش" />
       <dl className="merchant-strip">
         {([['نشانی آماده', !!currentStore.slug], ['ارسال ثبت‌شده', setup.linkShared], ['اولین بازدید', setup.visited], ['خرید پرداخت‌شده', setup.paid]] as const).map(([label, done]) =>

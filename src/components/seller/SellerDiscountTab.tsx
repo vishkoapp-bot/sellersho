@@ -86,7 +86,7 @@ export const SellerDiscountTab: React.FC = () => {
 
   return (
     <div className="merchant-stack">
-      <PanelTitle title="تخفیف در پرداخت" help="کد را برای مشتری بفرست تا هنگام پرداخت وارد کند. مبلغ تخفیف از سود تو کم می‌شود. اگر تاریخ شروع و پایان را خالی بگذاری، کد از همین لحظه تا ۳۰ روز فعال می‌شود."
+      <PanelTitle title="کدهای تخفیف" subtitle="مشتری با این کد هنگام پرداخت تخفیف می‌گیرد." help="کد را برای مشتری بفرست تا هنگام پرداخت وارد کند. مبلغ تخفیف از سود تو کم می‌شود. اگر تاریخ شروع و پایان را خالی بگذاری، کد از همین لحظه تا ۳۰ روز فعال می‌شود."
         status={codesLoading || codesError || !codes.length ? undefined : `${fa(codes.length)} کد ثبت‌شده`}
         action={codes.length > 0 && <button className="merchant-link" type="button" onClick={() => document.getElementById('seller-discount-codes')?.focus()}>رفتن به کدها</button>} />
       <form onSubmit={event => { event.preventDefault(); void submitCode(); }} className="seller-code-form rounded-2xl border bg-white p-4">

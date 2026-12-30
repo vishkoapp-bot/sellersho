@@ -1,0 +1,75 @@
+[data-merchant]:is([data-panel-workspace="supplier"],[data-panel-workspace="seller"]) {
+  --m-ground: #f8faf7;
+  --m-paper: #f3f8f5;
+  --m-sage: #e2f5eb;
+  --m-forest: #006049;
+  --m-deep: #004b39;
+  --m-ink: #182d29;
+  --m-line: #dae6df;
+  --m-muted: #50675f;
+  --m-radius: 1rem;
+  --m-control: .75rem;
+  --m-stroke: 1px solid var(--m-line);
+  --m-dock: calc(4.25rem + env(safe-area-inset-bottom));
+
+  --m-side: 13.25rem;
+  & .panel-header { background: white; }
+  & .merchant-brand { display: inline-flex; align-items: center; gap: .5rem; font-size: 1.7rem; color: var(--m-forest); font-weight: 900; }
+  & .merchant-help-button { display: grid; place-items: center; min-width: 2.75rem; color: var(--m-forest); }
+  & .panel-header-inner > .merchant-brand, & .panel-mark { display: none; }
+  & .panel-heading-group > button[aria-haspopup] { background: transparent; border: none; }
+  & .panel-heading-group > button[aria-haspopup] svg { width: 1.375rem; height: 1.375rem; }
+  & .panel-heading-group > div:has(h1) { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  & .merchant-mobile-brand { display: flex; }
+  & .merchant-mobile-brand .merchant-brand { font-size: 1.4rem; }
+  & .panel-main .supply-content h2 { font-weight: 800; font-size: 1.375rem; }
+  & .supply-content .supplier-card h2 { font-size: 1.125rem; }
+  & .panel-sidebar.panel-surface {
+    background: white; padding: 1rem .875rem;
+    border-radius: 0; border: 0; border-inline-end: var(--m-stroke);
+    display: none;
+  }
+  & .merchant-identity {
+    order: 2; display: flex; align-items: center; gap: .5rem; margin-block-start: auto;
+    padding: 1rem .25rem; font-weight: 700; overflow-wrap: anywhere;
+  }
+  @media (width < 22rem) {
+    & .panel-heading-group { flex-basis: 0; }
+    & .merchant-mobile-brand svg { display: none; }
+  }
+  @media (width >= 64rem) {
+    --panel-header-height: 4.75rem;
+    & .panel-header-inner { padding-inline: 0 2rem; gap: 2rem; }
+    & .panel-header-inner > .merchant-brand {
+      display: flex; width: var(--m-side); justify-content: center; border-inline-end: var(--m-stroke);
+      align-self: stretch;
+    }
+    & .merchant-mobile-brand { display: none; }
+    & .panel-heading-group > div:has(h1) {
+      position: static; clip-path: none; width: auto; height: auto; overflow: visible;
+      display: flex; align-items: center; gap: .875rem;
+    }
+    & .panel-identity { font-size: .9375rem; font-weight: 700; }
+    & .panel-page-title { font-size: .9375rem; color: var(--m-muted); font-weight: 500; }
+    & > div:has(> .panel-main) { padding: 0; gap: 2rem; }
+    & .panel-sidebar.panel-surface {
+      display: flex; flex-direction: column; top: var(--panel-header-height);
+      height: calc(100dvh - var(--panel-header-height)); max-height: none;
+    }
+    & .panel-sidebar nav { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+    & .panel-main { padding: 1.75rem 0 2rem 2rem; }
+    & .panel-main .supply-content h2 { font-size: 1.75rem; }
+    & .panel-main .supply-content :is(.supplier-card, .supply-balance) h2 { font-size: 1.1875rem; }
+  }
+  & .panel-sidebar {
+    border: var(--m-stroke);
+    border-radius: var(--m-radius);
+    & nav > ul { gap: .25rem; }
+    & nav > ul > li { border: none; }
+    & nav > ul > li:nth-child(10) { padding-block-start: .75rem; border-block-start: var(--m-stroke); }
+    & .panel-nav-link { border-radius: var(--m-control); gap: .7rem; }
+    & .panel-nav-link svg { width: 1.2rem; height: 1.2rem; color: var(--m-forest); }
+    & .panel-nav-link[aria-current] { background: var(--m-sage); color: var(--m-deep); }
+    & .merchant-logo { color: var(--m-forest); font-size: 1.5rem; }
+  }
+}

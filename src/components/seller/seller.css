@@ -673,53 +673,6 @@
   @container shop (width >= 38rem) {
     & .shop-section .shop-catalog-counts { grid-template-columns: repeat(4,minmax(0,1fr)); }
     & .shop-section .merchant-tabs { justify-self: start; max-inline-size: 100%; }
-    & .shop-section .seller-orders { grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: center; }
-    & .seller-orders > * { grid-column: 1 / -1; }
-    & .seller-orders > .merchant-tabs { grid-column: 1; }
-    & .seller-orders > [role=search] { grid-column: 2; }
-    & .shop-section .seller-home .merchant-list { display: flex; flex-wrap: wrap; }
-    & .shop-section .seller-home .merchant-list > a { flex: 1 1 12rem; border: 0; }
-    & .shop-section .seller-home .merchant-list > a + a { border-inline-start: var(--m-stroke); }
-  }
-
-  @container shop (width >= 48rem) {
-    & .shop-section .shop-columns { display: grid; padding: var(--m-xs) var(--shop-cell); }
-    & .shop-section .shop-order-list > :is(.shop-columns,.merchant-record) {
-      grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.35fr) minmax(0,.85fr);
-      align-items: center;
-      column-gap: var(--m-sm);
-    }
-    & .shop-order-heading { display: contents; }
-    & .shop-order-heading > div:first-child { grid-area: 1 / 1; }
-    & .shop-order-heading > div + div { grid-area: 1 / 2; }
-    & .shop-order-list .merchant-record > .merchant-strip { grid-area: 1 / 3; grid-template-columns: 1fr; gap: var(--m-u); border: 0; }
-    & .shop-order-list .merchant-strip > div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--m-u); }
-    & .shop-order-actions { grid-area: 1 / 4; justify-content: start; gap: 0 var(--m-xs); }
-    & .shop-order-list .merchant-record > :is(ul,p,.shop-order-route) { grid-column: 1 / -1; }
-    & .shop-order-list .shop-order-route { border-block-start: var(--m-stroke); padding-block-start: var(--m-xs); }
-    & .shop-section :is(.shop-catalog-head,.seller-stock-line) {
-      display: grid;
-      grid-template-columns: minmax(0,2fr) repeat(3,minmax(0,1fr)) minmax(0,1.25fr);
-      gap: var(--m-sm);
-      align-items: center;
-    }
-    & .shop-section .shop-catalog-head { margin-block-end: 0; }
-    & .shop-section .shop-item-overview, & .shop-item-overview > div:has(h4), & .shop-item-overview dl { display: contents; }
-    & .shop-item-overview .seller-product-image { grid-area: 1 / 1; inline-size: calc(12 * var(--m-u)); align-self: center; }
-    & .shop-item-overview h4 { grid-area: 1 / 1; padding-inline-start: calc(15 * var(--m-u)); }
-    & .shop-item-overview > div > :not(h4,dl) { grid-column: 1 / 5; }
-    & .shop-item-overview dl > div { grid-row: 1; justify-content: start; }
-    & .shop-item-overview dl > div:first-child { grid-column: 2; }
-    & .shop-item-overview dl > div:nth-child(2) { grid-column: 3; }
-    & .shop-item-overview dl > div:nth-child(3) { grid-column: 4; }
-    & .shop-item-overview > div > .shop-no-cost { grid-area: 1 / 2 / 2 / 5; }
-    & .shop-item-overview dt { position: absolute; clip-path: inset(50%); white-space: nowrap; }
-    & .shop-item-actions { grid-area: 1 / 5; border: 0; padding: 0; justify-content: start; }
-  }
-  @container shop (width >= 60rem) {
-    & .shop-section :is(.shop-catalog-head,.seller-stock-line) {
-      grid-template-columns: minmax(0,2fr) repeat(3,minmax(0,1fr)) 16rem;
-    }
   }
 }
 

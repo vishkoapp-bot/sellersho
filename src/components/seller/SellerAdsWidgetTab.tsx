@@ -93,6 +93,7 @@ export const SellerAdsWidgetTab: React.FC<{ onOpenCatalog?: () => void }> = ({ o
   const [dealDiscounts, setDealDiscounts] = useState<Record<string, number>>(sellerDealsConfig.discounts || {});
   const { products: selectableProducts, loading: loadingProducts, incomplete: incompleteProducts, reload: reloadProducts } = useSellerPromotionProducts(currentStore.slug, products, currentStore.activeProductIds);
   const visibleProducts = selectableProducts.filter(product => matchesPromotionProduct(product, productSearch) && (!selectedOnly || selectedDealsProducts.includes(product.id)));
+  const previewProduct = selectableProducts.find(product => selectedDealsProducts.includes(product.id));
   const eligibleSelectedIds = selectedDealsProducts.filter(id => selectableProducts.some(product => product.id === id));
   const widgetProductIDs = currentStore.sellerDealsWidgetConfig?.productIds;
   const widgetEndsAt = Date.parse(currentStore.sellerDealsWidgetConfig?.endsAt || '');
@@ -204,12 +205,23 @@ export const SellerAdsWidgetTab: React.FC<{ onOpenCatalog?: () => void }> = ({ o
   const filtered = productSearch.trim() || selectedOnly;
   return (
     <div className="merchant-stack">
+      <PanelTitle title="تبلیغات فروشگاه" subtitle="کالاهای منتخب را در ویترین برجسته کن." />
       <nav aria-label="بخش‌های تبلیغات" className="merchant-tabs">
         {panels.map(([id, label]) => <button key={id} type="button" aria-pressed={panel === id}
           aria-controls={id} onClick={() => setPanel(id)}>{label}</button>)}
       </nav>
       <div hidden={panel !== 'seller-deal'} id="seller-deal">
-        <section className="merchant-stack">
+        <aside className="merchant-sheet merchant-stack seller-ad-preview" data-empty={!previewProduct || undefined}>
+          <h3>پیش‌نمایش پیشنهاد ویژه</h3>
+          <div className="seller-illustrated">
+            <div><strong>{dealTitle}</strong>
+              <p>{previewProduct?.title || 'برای پیش‌نمایش یک کالا انتخاب کن.'}</p>
+            </div>
+            {previewProduct?.image && <MerchantImage src={previewProduct.image} alt="" />}
+          </div>
+          <p className="merchant-meta">{toPersianDigits(eligibleSelectedIds.length)} کالای انتخاب‌شده</p>
+        </aside>
+        <section className="merchant-stack merchant-sheet">
           <PanelTitle title="پیشنهاد ویژهٔ فروشگاه"
             status={savedDeal ? <>{toPersianDigits(savedDeal.productIds.length)} کالا · {Number.isNaN(widgetEndsAt)
               ? 'زمان پایان مشخص نیست' : widgetEndsAt <= Date.now() ? 'پایان‌یافته' : 'تا ' + new Date(widgetEndsAt).toLocaleString('fa-IR')}</> : 'هنوز پیشنهادی ذخیره نشده است.'}

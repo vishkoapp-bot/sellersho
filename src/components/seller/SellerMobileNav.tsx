@@ -1,4 +1,4 @@
-import { Home, Package, ShoppingBag, Store, Wallet } from 'lucide-react';
+import { Home, Package, ShoppingBag, Ellipsis, Wallet } from 'lucide-react';
 import type { SellerDashboardTab } from '../../utils/routing';
 import { sellerMobileGroups, sellerNavigation } from './SellerNavigation';
 
@@ -38,8 +38,8 @@ export function SellerMobileNav({ current, href, onNavigate, onOpenMore, orderFo
       ))}
       <button type="button" data-active={active === 'store' || undefined}
         onClick={onOpenMore} aria-haspopup="dialog" aria-label="بیشتر" aria-labelledby="seller-shop-destination">
-        <Store size={20} aria-hidden="true" />
-        <span id="seller-shop-destination">فروشگاه</span>
+        <Ellipsis size={22} aria-hidden="true" />
+        <span id="seller-shop-destination">بیشتر</span>
       </button>
     </nav>
   );

@@ -373,7 +373,7 @@ export const SellerLinksTab: React.FC = () => {
 
   const waiting = loadingCampaigns || (!isMockMode() && verified?.storeId !== currentStore.id);
   return <div className="merchant-stack">
-    <PanelTitle title="معرفی فروشگاه" help="لینک بر اساس کانال انتخابی ساخته می‌شود. کد QR نشانی مستقیم فروشگاه را دارد. کپی لینک یا دریافت تصویر، ارسال به مشتری را ثبت نمی‌کند." />
+    <PanelTitle title="معرفی فروشگاه" subtitle="لینک و کد QR فروشگاهت را بگیر و به اشتراک بگذار." help="لینک بر اساس کانال انتخابی ساخته می‌شود. کد QR نشانی مستقیم فروشگاه را دارد. کپی لینک یا دریافت تصویر، ارسال به مشتری را ثبت نمی‌کند." />
     {readIssue && <PanelIssue retry={retry}>اطلاعات لینک ناقص است. پیش از ارسال، نشانی را بررسی کن.</PanelIssue>}
     <div className="seller-links">
       <section className="merchant-sheet merchant-stack">

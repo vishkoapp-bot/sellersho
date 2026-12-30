@@ -121,10 +121,10 @@ export const SalesChart: React.FC<{
   const width = 306;
   const height = 108;
   const step = width / daily.length;
-  const barWidth = Math.max(2, step * 0.62);
+  const barWidth = Math.max(2, step * 0.86);
   return (
     <div dir="ltr" className="mx-auto w-full max-w-2xl">
-      <svg viewBox="0 0 320 140" className="w-full h-auto" role="img" aria-label="نمودار فروش ۳۰ روز گذشته">
+      <svg viewBox="0 0 320 140" className="w-full h-auto" role="img" aria-label={`نمودار فروش ${toPersianDigits(daily.length)} روز`}>
         {[0.25, 0.5, 0.75, 1].map((f) => (
           <line key={f} x1={6} x2={312} y1={10 + height * (1 - f)} y2={10 + height * (1 - f)} stroke="var(--color-brand-border)" strokeWidth={1.5} strokeDasharray="3 3" />
         ))}
@@ -134,10 +134,10 @@ export const SalesChart: React.FC<{
           const y = 10 + height - barHeight;
           return (
             <g key={d.date}>
-              <rect x={x} y={y} width={barWidth} height={Math.max(barHeight, d.revenue > 0 ? 2 : 0)} rx={barWidth / 2} className={d.revenue > 0 ? 'fill-brand-deep' : 'fill-slate-100'}>
+              <rect x={x} y={y} width={barWidth} height={Math.max(barHeight, d.revenue > 0 ? 2 : 0)} rx={Math.min(3, barWidth / 2)} fill={d.revenue === peak ? '#006049' : '#8dd5b6'}>
                 <title>{`${formatChartDate(d.date)} — ${formatPrice(d.revenue)} تومان • ${toPersianDigits(d.orders)} سفارش`}</title>
               </rect>
-              {j % 6 === 0 && (
+              {j % Math.max(1, Math.ceil(daily.length / 5)) === 0 && (
                 <text x={x + barWidth / 2} y={134} textAnchor="middle" fontSize={8} fill="var(--m-muted)">
                   {formatChartDate(d.date)}
                 </text>
@@ -152,6 +152,46 @@ export const SalesChart: React.FC<{
     </div>
   );
 };
+
+export function SellerSalesPeriod({ daily, formatPrice, toPersianDigits }: React.ComponentProps<typeof SalesChart>) {
+  const [range, setRange] = useState<'week' | 'month' | 'custom'>('week');
+  const [start, setStart] = useState(0);
+  const [end, setEnd] = useState(daily.length - 1);
+  const days = range === 'custom' ? daily.slice(start, end + 1) : daily.slice(range === 'week' ? -7 : -30);
+  const total = days.reduce((sum, day) => sum + day.revenue, 0);
+  const orders = days.reduce((sum, day) => sum + day.orders, 0);
+  return <section className="merchant-stack seller-period">
+    <div className="merchant-tabs" role="group" aria-label="بازهٔ نمودار فروش">
+      {([['week', '۷ روز اخیر'], ['month', '۳۰ روز اخیر'], ['custom', 'انتخاب بازه']] as const).map(([key, label]) =>
+        <button key={key} type="button" aria-pressed={range === key} onClick={() => setRange(key)}>{label}</button>)}
+    </div>
+    <div className="merchant-sheet merchant-stack">
+      {range === 'custom' && <div className="merchant-fields">
+        <label>از تاریخ<select value={start} onChange={event => setStart(Number(event.target.value))}>
+          {daily.map(({ date }, index) => <option key={date} value={index} disabled={index > end}>{formatChartDate(date)}</option>)}
+        </select></label>
+        <label>تا تاریخ<select value={end} onChange={event => setEnd(Number(event.target.value))}>
+          {daily.map(({ date }, index) => <option key={date} value={index} disabled={index < start}>{formatChartDate(date)}</option>)}
+        </select></label>
+      </div>}
+      <div aria-live="polite">
+        <h3>مبلغ فروش (تومان)</h3>
+        <strong className="seller-sales-total">{formatPrice(total)}</strong>
+        <p className="merchant-meta">{toPersianDigits(orders)} سفارش در این بازه</p>
+      </div>
+      <SalesChart daily={days} formatPrice={formatPrice} toPersianDigits={toPersianDigits} />
+      <details>
+        <summary className={summaryClass}>فروش روزانه</summary>
+        <ul className="divide-y divide-slate-100 text-sm text-slate-700">
+          {days.map(day => <li key={day.date} className="flex flex-wrap items-center justify-between gap-x-3 py-2">
+            <time dateTime={day.date}>{formatChartDate(day.date)}</time>
+            <span>{formatPrice(day.revenue)} تومان · {toPersianDigits(day.orders)} سفارش</span>
+          </li>)}
+        </ul>
+      </details>
+    </div>
+  </section>;
+}
 
 export const SellerAnalyticsTab: React.FC<{ onCatalog?: () => void }> = ({ onCatalog }) => {
   const { currentStore, formatPrice, toPersianDigits } = useStore();
@@ -200,7 +240,7 @@ export const SellerAnalyticsTab: React.FC<{ onCatalog?: () => void }> = ({ onCat
     ];
   }, [data, formatPrice, toPersianDigits]);
 
-  const heading = <PanelTitle title="عملکرد فروشگاه" help="درآمد و تعداد خریدهای پرداخت‌شده را با دورهٔ قبل مقایسه کن. بازدیدها و روند فروش برای ۳۰ روز اخیر هستند. گزارش کالاها شامل سود پیش از برداشت و مرجوعی‌هاست." />;
+  const heading = <PanelTitle title="گزارش فروش" subtitle="عملکرد فروشگاهت را در طول زمان ببین." help="درآمد و تعداد خریدهای پرداخت‌شده را با دورهٔ قبل مقایسه کن. بازدیدها و روند فروش برای ۳۰ روز اخیر هستند. گزارش کالاها شامل سود پیش از برداشت و مرجوعی‌هاست." />;
   const pending = loading || result?.storeId !== storeId;
   if (pending || failed) {
     return (
@@ -237,6 +277,8 @@ export const SellerAnalyticsTab: React.FC<{ onCatalog?: () => void }> = ({ onCat
     <div className="merchant-stack seller-report">
         {heading}
       {!data.orderCount && !!data.views && <div className={panelClass}>فروشگاهت {toPersianDigits(data.views)} بازدید داشته و هنوز خریدی ثبت نشده است. موجودی و قیمت کالاها را بررسی کن. {onCatalog && <button type="button" className="min-h-11 px-3 font-bold text-brand-deep underline" onClick={onCatalog}>بررسی کالاها</button>}</div>}
+      {daily.length ? <SellerSalesPeriod daily={daily} key={daily[0].date + daily.length} formatPrice={formatPrice} toPersianDigits={toPersianDigits} />
+        : <p className="merchant-sheet">آمار روزانه‌ای برای این دوره ثبت نشده است.</p>}
       <dl className="merchant-strip seller-metrics">
         {cards.map(card => (
           <div key={card.label}>
@@ -249,28 +291,7 @@ export const SellerAnalyticsTab: React.FC<{ onCatalog?: () => void }> = ({ onCat
         ))}
       </dl>
 
-      <section className={panelClass}>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800"><TrendingUp aria-hidden="true" className="size-4 text-brand-deep" strokeWidth={1.5} />فروش ۳۰ روز اخیر</h3>
-          <span className="text-xs text-slate-600">تومان</span>
-        </div>
-        {daily.length > 0 ? (
-          <>
-            <SalesChart daily={daily} formatPrice={formatPrice} toPersianDigits={toPersianDigits} />
-            <details className="mt-2 border-t border-slate-100">
-              <summary className={summaryClass}>فروش روزانه</summary>
-              <ul className="divide-y divide-slate-100 text-sm text-slate-700">
-                {daily.map(day => (
-                  <li key={day.date} className="flex flex-wrap items-center justify-between gap-x-3 py-2">
-                    <time dateTime={day.date}>{formatChartDate(day.date)}</time>
-                    <span>{formatPrice(day.revenue)} تومان · {toPersianDigits(day.orders)} سفارش</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          </>
-        ) : <p className="py-3 text-sm text-slate-600">آمار روزانه‌ای برای این دوره ثبت نشده است.</p>}
-      </section>
+
 
       <section className={panelClass}>
         <div className="merchant-line"><h3>بازدید و تبدیل — ۳۰ روز اخیر</h3>
@@ -309,7 +330,7 @@ export const SellerAnalyticsTab: React.FC<{ onCatalog?: () => void }> = ({ onCat
         </details>
       )}
 
-      <section className={panelClass}>
+      <section className={panelClass + ' seller-best'}>
         <h3 className="mb-3 text-sm font-bold text-slate-800">پرفروش‌ترین محصولات (همهٔ زمان)</h3>
         {topProducts.length === 0 ? (
           <p className="text-xs text-slate-400 text-center py-4">اطلاعات جزئی محصولات هنوز ثبت نشده است.</p>

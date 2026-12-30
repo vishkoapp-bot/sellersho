@@ -42,6 +42,25 @@ export const sellerNavigation: readonly PanelNavigationGroup<SellerDashboardTab>
   ] },
 ];
 
+// Keep secondary links searchable and keyboard accessible in the full menu.
+const primarySections: SellerDashboardTab[] = [
+  'overview', 'catalog', 'pricing', 'orders', 'wallet', 'store-setup', 'analytics', 'discount-campaigns', 'support',
+];
+const desktopLabels: Partial<Record<SellerDashboardTab, string>> = {
+  catalog: 'کالاهای من', wallet: 'درآمد من', 'store-setup': 'فروشگاه من', analytics: 'گزارش‌ها', 'discount-campaigns': 'بازاریابی',
+};
+
+export function sellerMenu(groups: typeof sellerNavigation, desktop = false): typeof sellerNavigation {
+  const links = groups.flatMap(group => group.items.map(item => ({
+    ...item,
+    keywords: [group.label, item.label, item.keywords].join(' '),
+    label: desktop && desktopLabels[item.id] || item.label,
+  })));
+  const rank = (id: SellerDashboardTab) => primarySections.includes(id) ? primarySections.indexOf(id) : primarySections.length;
+  if (desktop) links.sort((a, b) => rank(a.id) - rank(b.id));
+  return links.map(item => ({ ...item, items: [item] }));
+}
+
 export function sellerMobileGroups(groups: typeof sellerNavigation) {
   const [home, products, sales, money, store, growth] = groups;
   const discounts = (item: typeof growth.items[number]) => item.id === 'discount-campaigns' || item.id === 'discount-codes';

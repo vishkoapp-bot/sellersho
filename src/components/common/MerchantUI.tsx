@@ -69,14 +69,15 @@ export function GroupedInput({ value, onValueChange, ...props }: GroupedInputPro
     }} />;
 }
 
-export function PanelTitle({ title, help, status, action }: {
-  title: string; help?: string; status?: ReactNode; action?: ReactNode;
+export function PanelTitle({ title, subtitle, help, status, action }: {
+  title: string; subtitle?: string; help?: string; status?: ReactNode; action?: ReactNode;
 }) {
-  return <div className="merchant-title">
+  return <div className={subtitle ? "merchant-title seller-page" : "merchant-title"}>
     <div className="min-w-0">
       <div className="merchant-line"><h2>{title}</h2>
         {help && <HelpExplainer title={title} text={help} />}
       </div>
+      {subtitle && <p className="merchant-subtitle">{subtitle}</p>}
       {status && <p className="merchant-meta">{status}</p>}
     </div>
     {action}

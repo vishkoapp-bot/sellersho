@@ -983,24 +983,35 @@ export const SellerCatalogTab: React.FC<{
   return (
     <div className="merchant-stack seller-catalog">
       {!pricingOnly && <>
-      {storeSlug && onAddFlow && <PanelTitle title="ویترین فروشگاه"
+      {storeSlug && onAddFlow && <PanelTitle title="کالاهای من" subtitle="کالاهای ویترین و وضعیت فروش را مدیریت کن."
         help="کالا فقط به همین فروشگاه اضافه می‌شود. آمادهٔ فروش یعنی کالای دارای قیمت معتبر و دست‌کم یک مدل موجود. قابل خرید یعنی مشتری آن را می‌بیند و می‌تواند بخرد. انتخاب موضوع‌ها برای همهٔ فروشگاه‌های حسابت مشترک است."
         action={<PanelAction onClick={onAddFlow} secondary={hasChanges || !!pickerOpened}
           disabled={saving} reason={hasChanges ? 'ابتدا تغییرات ویترین را ذخیره یا لغو کن.' : undefined}>
           <Plus aria-hidden="true" size={20} />افزودن محصول
         </PanelAction>} />}
-      {storeSlug && !isMockMode() &&
-        <SellerCatalogStatus selected={savedProductIds.length} counts={counts}
-          onAttention={onShowAttention} onRetry={refreshVariantRows} />}
+      <div className="seller-catalog-tools merchant-stack">
       {!profile && account.error && <PanelIssue retry={() => account.refresh()}>ظرفیت حساب دریافت نشد.</PanelIssue>}
-      {profile && <div className="flex flex-wrap items-center justify-between gap-2 text-sm leading-6 text-slate-700">
+      {profile && <div className="merchant-sheet merchant-stack seller-product-capacity">
         <span>ظرفیت کالاهای حساب <strong>{toPersianDigits(usedProducts)} از {profile.productLimit ? toPersianDigits(profile.productLimit) : 'نامحدود'}</strong></span>
+        {!!profile.productLimit && <progress aria-label="ظرفیت کالاهای حساب" max={profile.productLimit} value={Math.min(usedProducts, profile.productLimit)} />}
         {productsAtLimit && <p className="merchant-meta" role="status" id="seller-product-limit">
           ظرفیت کالاهای حسابت تکمیل شده است. برای افزودن، ابتدا یک کالا را از ویترین بردار.
         </p>}
         {(productsAtLimit || nichesAtLimit || profile.expired) && onSubscription &&
           <button type="button" className={secondaryAction} onClick={onSubscription}>{showPaidSellerPlans ? 'بررسی ظرفیت اشتراک' : 'بررسی ظرفیت حساب'}</button>}
       </div>}
+      <div ref={topicSettings} tabIndex={-1} className="scroll-mt-20 seller-topics">
+        <SellerTopicPicker topics={topics} selected={pendingNicheIds} limit={profile?.nicheLimit}
+          disabled={nicheSaving || productsBusy} saving={nicheSaving}
+          loading={topicLoading} failed={topicError} retry={retryTopics} onToggle={toggleNiche} onBrowseCovered={browseCoveredTopic} />
+      </div>
+      </div>
+      </>}
+      <div className="merchant-stack seller-product-list">
+      {!pricingOnly && <>
+      {storeSlug && !isMockMode() &&
+        <SellerCatalogStatus selected={savedProductIds.length} counts={counts}
+          onAttention={onShowAttention} onRetry={refreshVariantRows} />}
       {firstSave && !hasChanges && savedProductIds.length > 0 && <div ref={firstSaveNotice} role="status" tabIndex={-1} className="flex flex-wrap items-center gap-2 rounded-lg border border-brand-border bg-brand-soft p-3 text-sm text-brand-deep">
         <p className="min-w-0 grow font-bold leading-7">کالای موجود ذخیره شد. قیمت و نمایش آن را در ویترین بررسی کن.</p>
         <button type="button" className={secondaryAction} onClick={onOpenPricing}>تنظیم سود</button>
@@ -1008,11 +1019,6 @@ export const SellerCatalogTab: React.FC<{
           : storefrontHref && <a className={secondaryAction} href={storefrontHref} target="_blank" rel="noopener noreferrer"
             aria-label="دیدن ویترین در زبانهٔ جدید">دیدن ویترین</a>}
       </div>}
-      <div ref={topicSettings} tabIndex={-1} className="scroll-mt-20">
-        <SellerTopicPicker topics={topics} selected={pendingNicheIds} limit={profile?.nicheLimit}
-          disabled={nicheSaving || productsBusy} saving={nicheSaving}
-          loading={topicLoading} failed={topicError} retry={retryTopics} onToggle={toggleNiche} onBrowseCovered={browseCoveredTopic} />
-      </div>
       {storeSlug && (
         <div ref={catalogNav} role="group" aria-label="فهرست کالاها" tabIndex={-1}
           className="merchant-tabs">
@@ -1248,6 +1254,7 @@ export const SellerCatalogTab: React.FC<{
         </section>
       )}
 
+      </div>
       {!pricingOnly && <>
       {storeForWork && <SellerVariantWorkspace key={storeId} store={storeForWork} onChanged={refreshVariantRows} />}
 

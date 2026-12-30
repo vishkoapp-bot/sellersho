@@ -701,7 +701,7 @@ export const SellerTemplateTab: React.FC = () => {
 
   return (
     <div className="merchant-stack seller-appearance">
-      <PanelTitle title="ویرایش ظاهر" help="قالب، رنگ و محتوای هر فروشگاه جداست. تغییرات را پیش از انتشار در پیش‌نمایش ببین. تا وقتی ذخیره و انتشار را نزنی، مشتری همان نسخهٔ قبلی را می‌بیند." />
+      <PanelTitle title="ظاهر فروشگاه" subtitle="قالب را انتخاب کن و قبل از انتشار، نتیجه را ببین." help="قالب، رنگ و محتوای هر فروشگاه جداست. تغییرات را پیش از انتشار در پیش‌نمایش ببین. تا وقتی ذخیره و انتشار را نزنی، مشتری همان نسخهٔ قبلی را می‌بیند." />
       <div className="space-y-3">
         {!loading && draft && <div>
           <h3 className="text-base font-bold text-slate-900">قالب منتشرشده: {currentName}</h3>

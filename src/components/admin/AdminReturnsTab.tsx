@@ -1,3 +1,4 @@
+import { OfficeFacts, OfficeList } from './OfficeList';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, RefreshCw, RotateCcw } from 'lucide-react';
 import { adminReturnsApi, type AdminReturnCase, type AdminReturnDecision } from '../../services/adminReturnsApi';
@@ -192,11 +193,16 @@ export function AdminSupportReturnsTab() {
         <p className="text-sm text-slate-600">درخواست‌های مشتریان و وضعیت بازگشت کالا</p>
         <button type="button" className={secondary} disabled={pending} onClick={() => { setChanges({}); refresh(); }}><RefreshCw size={16} aria-hidden="true" /> به‌روزرسانی</button>
       </div>
+      <OfficeList rows={items.map(item => changes[item.id] ?? item)} open={setSelected} action="بررسی مرجوعی"
+        render={item => <OfficeFacts title={<Reference>{returnCode(item)}</Reference>} rows={[
+          ['وضعیت', <ReturnStatus status={item.status} />], ['تاریخ', <DateValue value={item.createdAt} />],
+          ['علت درخواست', item.reason || '—'],
+        ]} />}>
       {items.length > 0 && <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
         {items.map(item => {
           const row = changes[item.id] ?? item;
           const code = returnCode(row);
-          return <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 p-3 sm:px-4">
+          return <li key={row.id} data-office-row={row.id} className="flex flex-wrap items-center justify-between gap-2 p-3 sm:px-4">
             <div className="min-w-0 flex-1">
               <p className="text-sm font-extrabold text-slate-900">مرجوعی <Reference>{code}</Reference></p>
               {row.reason && <p className="mt-1 line-clamp-1 text-xs text-slate-600 [overflow-wrap:anywhere]">{row.reason}</p>}
@@ -210,6 +216,7 @@ export function AdminSupportReturnsTab() {
       <SupplierResourceState loading={loading} error={error ? 'خطا در دریافت مرجوعی‌ها' : ''} retry={retry} />
       {!pending && !error && items.length === 0 && <SupplierEmptyState icon={<RotateCcw />} title="مرجوعی ثبت‌شده‌ای وجود ندارد." />}
       {loadMore && !error && <button type="button" className={secondary} disabled={pending} onClick={loadMore}>نمایش مرجوعی‌های بیشتر</button>}
+      </OfficeList>
       {selected && <ReturnDetails key={selected.id} record={selected} onDismiss={() => setSelected(null)} onChange={row => setChanges(previous => ({ ...previous, [row.id]: row }))} />}
     </section>
   );

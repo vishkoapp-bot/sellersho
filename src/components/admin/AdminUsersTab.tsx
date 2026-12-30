@@ -1,3 +1,4 @@
+import { OfficeFacts, OfficeList } from './OfficeList';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpLeft, ChevronLeft, Search, Users } from 'lucide-react';
 import { apiRequest } from '../../services/apiClient';
@@ -200,6 +201,12 @@ export function AdminUsersTab() {
   }, [load, search]);
 
   return <section aria-labelledby="admin-users-title" className="min-w-0 space-y-3">
+    <OfficeList rows={page?.items ?? []} action="مشاهدهٔ حساب" open={setOpened}
+      render={user => <OfficeFacts title={displayName(user.fullName)} rows={[
+        ['نقش', roleLabel(user.role)], ['عضویت', date.format(new Date(user.createdAt))],
+        ['شماره همراه', <bdi dir="ltr">{toPersianDigits(user.mobile)}</bdi>],
+        ['وضعیت', <AccountStatus active={user.isActive} />],
+      ]} />}>
     <AdminRegistrationStats />
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
       <h2 id="admin-users-title" className="text-base font-extrabold text-slate-900">فهرست حساب‌های کاربری</h2>
@@ -216,8 +223,9 @@ export function AdminUsersTab() {
       <label className="min-w-0 text-xs font-bold">وضعیت<select className={field} value={status} onChange={event => setStatus(event.target.value)}><option value="">همهٔ وضعیت‌ها</option><option value="active">فعال</option><option value="inactive">غیرفعال</option></select></label>
     </div>
     {page?.items.length ? <ul aria-label="حساب‌های کاربری" className="panel-surface min-w-0 divide-y divide-brand-border overflow-hidden">
-      {page.items.map(user => <li key={user.id}>
+      {page.items.map(user => <li key={user.id} data-office-row={user.id}>
         <button type="button" className="flex w-full min-w-0 items-center gap-2.5 px-3 py-2.5 text-start hover:bg-brand-soft/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand sm:gap-4 sm:px-4" onClick={() => setOpened(user)}>
+          <span className="office-icon"><Users size={20} aria-hidden /></span>
           <span className="min-w-0 flex-1"><span className="block break-words text-sm font-extrabold [overflow-wrap:anywhere]">{displayName(user.fullName)}</span>
             <span className="mt-1 block text-xs text-slate-600"><bdi dir="ltr">{toPersianDigits(user.mobile)}</bdi><span className="hidden sm:inline"> · {date.format(new Date(user.createdAt))}</span></span>
             <span className="mt-1 block break-words text-xs font-medium leading-5 text-brand-deep">{[...new Set([user.role, ...user.capabilities].map(roleLabel))].join('، ')}</span>
@@ -232,6 +240,7 @@ export function AdminUsersTab() {
       (search || role || status) ? <button className={button} type="button" onClick={() => { setSearch(''); setRole(''); setStatus(''); }}>پاک کردن فیلترها</button> : undefined
     } />}
     {page?.nextCursor && !loading && !error && <button className={button} type="button" onClick={() => void load(page.nextCursor)}>نمایش بیشتر</button>}
+      </OfficeList>
     {opened && <ProfileDialog user={opened} onClose={() => setOpened(null)} />}
   </section>;
 }

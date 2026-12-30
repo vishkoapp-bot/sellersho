@@ -1,3 +1,4 @@
+import { OfficeFacts, OfficeList } from './OfficeList';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ArrowLeft, Building2, ChevronDown, FileText, Package, RefreshCw, Search, Star, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
@@ -190,7 +191,7 @@ export interface AdminSupplierCardViewProps {
 
 export function AdminSupplierCardView({ supplier, toPersianDigits, onOpenDetail }: AdminSupplierCardViewProps) {
   return (
-    <article className={surfaceClass + ' admin-partner flex min-w-0 flex-col justify-between gap-4 p-4'}>
+    <article data-office-row={supplier.id} className={surfaceClass + ' admin-partner flex min-w-0 flex-col justify-between gap-4 p-4'}>
       <div className="flex min-w-0 items-start gap-3">
         <div className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-brand-soft text-brand-deep">
           {supplier.logoUrl ? <img src={supplier.logoUrl} alt="" className="size-full object-contain" /> : <Building2 aria-hidden="true" className="size-5" />}
@@ -950,6 +951,12 @@ export function AdminSuppliersTab() {
 
   return (
     <section aria-labelledby={listTitle} dir="rtl" className="space-y-4 pb-6">
+      <OfficeList rows={visibleSuppliers} open={openDetail} action="مشاهدهٔ پرونده"
+        render={supplier => <OfficeFacts title={supplier.name} image={supplier.logoUrl || undefined} rows={[
+          ['وضعیت همکاری', <SupplierStatus status={supplier.approvalStatus} />],
+          ['شهر انبار', supplier.warehouseCity || '—'], ['تعداد کالا', toPersianDigits(supplier.totalProducts)],
+          ['امتیاز', toPersianDigits(supplier.rating)],
+        ]} />}>
       <AdminRegistrationStats />
       <div className={surfaceClass + ' space-y-4 p-4 sm:p-5'}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1011,6 +1018,7 @@ export function AdminSuppliersTab() {
         </button>
       )}
 
+      </OfficeList>
       {selectedSupplier && (
         <AdminSupplierDetailView
           supplier={selectedSupplier} detail={detail} detailLoading={detailLoading} detailError={detailError}

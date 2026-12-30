@@ -63,6 +63,11 @@ export const AdminAdFraudReport: React.FC = () => {
         </div>
       )}
       {loading && <p role="status" className="text-sm text-slate-600">در حال دریافت آمار تبلیغات…</p>}
+      {summary && clickAttempts > 0 && <div className="office-clicks">
+        <div className="office-between"><b>کلیک‌های دوره</b><span>{nf.format(clickAttempts)}</span></div>
+        <progress max={clickAttempts} value={summary.acceptedClicks} aria-label="کلیک‌های پذیرفته‌شده" />
+        <div className="office-between"><small>{nf.format(summary.acceptedClicks)} پذیرفته‌شده</small><small>{nf.format(summary.rejectedClicks)} ردشده</small></div>
+      </div>}
       <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-3 xl:grid-cols-5">{metrics.map((metric) => <div key={metric.label} className={`space-y-2 rounded-xl p-3 ${metric.tone}`}><span className="block text-[10px]">{metric.label}</span><strong className="block text-lg tabular-nums">{metric.value === undefined ? '—' : nf.format(metric.value)}</strong></div>)}</div>
       {report && <div className="flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-3 text-[10px] leading-5 text-slate-500"><span>کل ردهای ثبت‌شده: {nf.format(report.summary.totalRejectedEvents)}{report.summary.otherRejectedEvents > 0 && ` · سایر درخواست‌های ردشده: ${nf.format(report.summary.otherRejectedEvents)}`}{clickAttempts > 0 && ` · نرخ رد کلیک: ${new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 }).format(report.summary.rejectedClicks * 100 / clickAttempts)}٪`}</span><span>آخرین دریافت: {dateLabel(report.to)}</span></div>}
     </div>

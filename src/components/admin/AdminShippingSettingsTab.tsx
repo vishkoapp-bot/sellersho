@@ -14,6 +14,7 @@ const parseField = (raw: string): number | null => {
 export const AdminShippingSettingsTab: React.FC = () => {
   const [charge, setCharge] = useState('');
   const [weight, setWeight] = useState('');
+  const [savedWeight, setSavedWeight] = useState<number>();
   const [savedCharge, setSavedCharge] = useState<number | null>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -27,6 +28,7 @@ export const AdminShippingSettingsTab: React.FC = () => {
     }
     setSavedCharge(supplierReturnPostalCharge);
     setCharge(supplierReturnPostalCharge === null ? '' : formatPrice(supplierReturnPostalCharge));
+    setSavedWeight(defaultItemWeightGrams);
     setWeight(String(defaultItemWeightGrams));
   }, []);
 
@@ -141,6 +143,14 @@ export const AdminShippingSettingsTab: React.FC = () => {
           </div>
         </fieldset>
       </form>
+      {savedWeight !== undefined && <aside className="office-card office-record">
+        <h3>تنظیمات فعلی</h3>
+        <dl>
+          <div><dt>مرجوعی پستی</dt><dd>{savedCharge == null ? 'غیرفعال' : 'فعال'}</dd></div>
+          <div><dt>هزینهٔ مرجوعی</dt><dd>{savedCharge == null ? 'تعیین نشده' : formatPrice(savedCharge) + ' تومان'}</dd></div>
+          <div><dt>وزن پیش‌فرض</dt><dd>{savedWeight.toLocaleString('fa-IR')} گرم</dd></div>
+        </dl>
+      </aside>}
       {error && <div role="alert" className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{error}</div>}
     </section>
   );

@@ -1,3 +1,4 @@
+import { OfficeFacts, OfficeList } from './OfficeList';
 import { useEffect, useRef, useState } from 'react';
 import { Edit2, RefreshCw } from 'lucide-react';
 import { normalizeDigits } from '../../utils/validators';
@@ -97,6 +98,10 @@ export function AdminMembershipPlans() {
     return () => request.abort();
   }, [revision]);
   return <section aria-labelledby="membership-title" className="panel-surface divide-y divide-brand-border text-sm leading-6">
+    <OfficeList rows={plans ?? []} open={plan => { setMessage(''); setEditing(plan); }} action="ویرایش طرح"
+      render={plan => <OfficeFacts title={plan.name} rows={[
+        ['قیمت', displayPrice(plan)], ['ظرفیت حساب', planCapacity(plan)], ['وضعیت', plan.isActive ? 'فعال' : 'غیرفعال'],
+      ]} />}>
     <div className="flex flex-wrap items-center justify-between gap-3 p-4">
       <div>
         <h3 id="membership-title" className="text-base font-bold">اشتراک دراپ‌شیپرها</h3>
@@ -107,13 +112,14 @@ export function AdminMembershipPlans() {
     {message && <p role="status" className="p-3 text-brand-deep">{message}</p>}
     {!plans ? <div role="status" aria-label="دریافت طرح‌ها" className="h-28 bg-brand-bg motion-safe:animate-pulse"/> :
       !plans.length ? <p role="alert" className="p-4">دریافت طرح‌های اشتراک انجام نشد. دوباره تلاش کنید.</p> :
-      plans.map(plan => <article key={plan.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+      plans.map(plan => <article key={plan.id} data-office-row={plan.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div>
           <h4 className="font-bold">{plan.name} · {displayPrice(plan)}{!plan.isActive && ' · غیرفعال'}</h4>
           <p className="mt-1 text-slate-600">{planCapacity(plan)}</p>
         </div>
         <button type="button" className={button} aria-label={'ویرایش طرح ' + plan.name} onClick={() => { setMessage(''); setEditing(plan); }}><Edit2 aria-hidden size={16}/>ویرایش</button>
       </article>)}
+      </OfficeList>
     {editing && <EditPlan original={editing} close={() => setEditing(undefined)} saved={() => {
       setEditing(undefined); setRevision(n => n+1); setMessage('طرح ' + editing.name + ' به‌روز شد.');
     }} />}

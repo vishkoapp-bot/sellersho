@@ -1,3 +1,5 @@
+import { InAdminWorkspace } from './OfficeList';
+import { AdminHeading, AdminHelp, officeMenu } from './AdminPresentation';
 import { AdminDock, AdminSectionLinks, SupervisorSection } from './AdminWorkspace';
 import { approvalTarget, LiveApprovalNotice, useLiveApprovals } from '../common/LiveApprovalNotice';
 import type { OutboxNotification } from '../../services/notificationsApi';
@@ -58,7 +60,7 @@ import { pushPanelLocation } from '../../utils/panelHistory';
 import { ErrorBoundary } from '../ErrorBoundary';
 import {
   adminDefaultSection, adminNavigationFor, adminSectionAllowed, adminSectionHref, findAdminSection, requestedAdminSection,
-  approvalHref, requestedApprovalFilter, type ApprovalFilter,
+  approvalHref, requestedApprovalFilter, type AdminSection, type ApprovalFilter,
 } from './AdminNavigation';
 
 const AdminUsersTab = lazy(() => import('./AdminUsersTab').then(module => ({ default: module.AdminUsersTab })));
@@ -89,6 +91,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
   const permittedItem = requestedItem && adminSectionAllowed(requestedItem, roles, staffScoped) ? requestedItem : undefined;
   const activeTab = permittedItem?.id ?? (role ? adminDefaultSection[role] : undefined);
   const previousTab = useRef(activeTab);
+  const [recent, setRecent] = useState<AdminSection[]>([]);
 
   useEffect(() => {
     const restore = () => {
@@ -102,6 +105,8 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
 
   useEffect(() => {
     if (activeTab && previousTab.current && activeTab !== previousTab.current) {
+      const last = previousTab.current;
+      setRecent(items => [last, ...items.filter(id => id !== last && id !== activeTab)].slice(0, 3));
       window.scrollTo({ top: 0, behavior: 'instant' });
       mainRef.current?.focus({ preventScroll: true });
     }
@@ -127,6 +132,8 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
 
   const groups = adminNavigationFor(roles, staffScoped);
   const supervisor = role === 'super_admin';
+  const menu = officeMenu(groups);
+  const roleLabel = { super_admin: 'مدیر کل', admin: 'مدیر', finance_specialist: 'مالی', support_specialist: 'پشتیبانی', logistics_specialist: 'لجستیک' }[role];
   const group = groups.find(group => group.items.some(item => item.id === activeTab));
   const title = group?.items.find(item => item.id === activeTab)?.label ?? 'پیشخوان مدیریت';
   function navigate(value: string, filter: ApprovalFilter = 'all', requestId: string | null = null) {
@@ -229,10 +236,12 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
   });
 
   return (
-    <div className={role === 'super_admin' ? 'contents central-portal super-admin-theme' : 'contents'}>
+    <div className={role === 'super_admin' ? 'contents central-portal admin-office super-admin-theme' : 'contents central-portal admin-office'}>
       <PanelWorkspace id="admin" label="مدیریت" name={adminSession.fullName || 'پنل مدیریت'}
-        bottomNav={supervisor ? open => <AdminDock groups={groups} current={activeTab} navigate={navigate} open={open} /> : undefined}
-        title={title} current={activeTab} home={adminDefaultSection[role]} groups={groups} href={adminSectionHref} onNavigate={navigate}
+        office={{ roleLabel, recent, help: group && <AdminHelp key={activeTab} current={activeTab} group={group} navigate={navigate} /> }}
+        menuHeading="همه بخش‌ها"
+        bottomNav={open => <AdminDock groups={groups} current={activeTab} navigate={navigate} open={open} />}
+        title={title} current={activeTab} home={adminDefaultSection[role]} groups={menu} href={adminSectionHref} onNavigate={navigate}
         onBackToSite={onBackToCustomerSite} onLogout={logoutAdmin}
         onOpenNotifications={() => { live.dismiss(); setNotificationsOpen(true); }} unreadCount={unreadCount}
         formatCount={toPersianDigits} mainRef={mainRef}>
@@ -242,11 +251,14 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
           </div>
         )}
         <ErrorBoundary key={activeTab} title={title} onReset={() => navigate(adminDefaultSection[role])}>
-          <div className="select-text" data-admin-section={supervisor ? activeTab : undefined}>
-            {supervisor && group && activeTab !== 'overview' &&
-              <AdminSectionLinks group={group} current={activeTab} navigate={navigate} />}
+          <div className="select-text" data-admin-section={activeTab}>
+            <div className="office-intro">
+              <AdminHeading current={activeTab} />
+              {supervisor && group && group.items.length > 1 && activeTab !== 'overview' &&
+                <AdminSectionLinks group={group} current={activeTab} navigate={navigate} />}
+            </div>
             <SupervisorSection.Provider value={supervisor ? activeTab : undefined}>
-              <div className="admin-content">{tabs[activeTab]()}</div>
+              <InAdminWorkspace.Provider value><div className="admin-content">{tabs[activeTab]()}</div></InAdminWorkspace.Provider>
             </SupervisorSection.Provider>
           </div>
         </ErrorBoundary>

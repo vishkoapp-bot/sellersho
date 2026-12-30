@@ -1,3 +1,4 @@
+import { OfficeFacts, OfficeList } from './OfficeList';
 import { useAdminListSearch } from './useAdminListSearch';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
@@ -121,7 +122,7 @@ export const AdminStoresListView: React.FC<{ stores: StoreDirectoryRow[]; onProf
     {stores.length > 0 && <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
       {stores.map(store => {
         const status = storeStatuses[store.status ?? ''];
-        return <li key={store.id} className="admin-store-row grid min-w-0 gap-2 px-3 py-3 text-sm leading-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center sm:gap-4 sm:px-4">
+        return <li key={store.id} data-office-row={store.id} className="admin-store-row grid min-w-0 gap-2 px-3 py-3 text-sm leading-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center sm:gap-4 sm:px-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h4 className="font-bold text-slate-900 [overflow-wrap:anywhere]">{store.name}</h4>
@@ -180,7 +181,14 @@ export function AdminStoreDirectory({ dropshippersOnly = false, enabled = true }
   const button = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg disabled:opacity-50';
   if (!enabled) return null;
   return <section aria-labelledby="store-management-heading" className="space-y-2.5">
-    <AdminRegistrationStats />
+    <OfficeList rows={list.items} render={store => <>
+      <OfficeFacts title={store.name} rows={[
+        ['مالک', store.ownerName || '—'], ['نشانی', <bdi dir="ltr">{store.slug}</bdi>],
+        ['وضعیت', storeStatuses[store.status ?? '']?.label ?? 'نامشخص'],
+        ['تاریخ ثبت', store.createdAt ? formatDate(store.createdAt) : '—'],
+      ]} />
+      {store.ownerType === 'dropshipper' && <button type="button" className="office-cta" onClick={() => setSelectedStore(store)}>مشاهدهٔ پرونده</button>}
+    </>}>
     <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 sm:px-4">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <h3 id="store-management-heading" className="flex items-center gap-2 text-sm font-extrabold text-slate-900"><StoreIcon size={17} aria-hidden="true" />ویترین‌های ثبت‌شده</h3>
@@ -212,6 +220,8 @@ export function AdminStoreDirectory({ dropshippersOnly = false, enabled = true }
       {list.loadMore && !list.error && <button type="button" className={button} onClick={list.loadMore} disabled={list.pending}>{list.pending ? 'در حال دریافت…' : 'نمایش ویترین‌های بیشتر'}</button>}
     </>}
     {!list.loading && !list.error && list.items.length === 0 && <p className={emptyCls}>{search || status ? 'ویترینی با این فیلترها پیدا نشد.' : 'فروشگاهی ثبت نشده است.'}</p>}
+    </OfficeList>
+    <AdminRegistrationStats />
     {selectedStore && <AdminStoreProfileDialog key={selectedStore.id} store={selectedStore} onClose={() => setSelectedStore(undefined)} />}
   </section>;
 }
@@ -247,8 +257,14 @@ export const AdminCallbackRetriesTab: React.FC = () => {
     item => item.orderNumber || item.pspReference || '');
   return (
     <AdminListShell title="پرداخت‌های ناموفق" icon={<RefreshCw className={iconCls} strokeWidth={1.5} />} {...state}>
-      {search}
-      {(!items.length || results.length > 0) && <AdminCallbackRetriesListView retries={results} />}
+      <OfficeList rows={results} render={row => <OfficeFacts title={row.orderNumber || row.pspReference} rows={[
+        ['شناسهٔ پرداخت', <bdi>{row.pspReference}</bdi>], ['وضعیت', row.status],
+        ['تلاش‌ها', toPersianDigits(row.attemptCount) + ' از ' + toPersianDigits(row.maxAttempts)],
+        ['آخرین خطا', row.lastError || '—'], ['تاریخ', formatDate(row.createdAt)],
+      ]} />}>
+        {search}
+        {(!items.length || results.length > 0) && <AdminCallbackRetriesListView retries={results} />}
+      </OfficeList>
     </AdminListShell>
   );
 };
@@ -299,8 +315,13 @@ export const AdminStaffTab: React.FC = () => {
     item => [item.fullName, item.mobile, item.role].join(' '));
   return (
     <AdminListShell title="کارکنان انبار" icon={<Users className={iconCls} strokeWidth={1.5} />} {...state}>
-      {search}
-      {(!items.length || results.length > 0) && <AdminStaffListView staff={results} />}
+      <OfficeList rows={results} render={row => <OfficeFacts title={row.fullName} rows={[
+        ['نقش', row.role], ['وضعیت', row.isActive ? 'فعال' : 'غیرفعال'],
+        ['شماره همراه', <bdi dir="ltr">{row.mobile}</bdi>], ['ثبت حساب', formatDate(row.createdAt)],
+      ]} />}>
+        {search}
+        {(!items.length || results.length > 0) && <AdminStaffListView staff={results} />}
+      </OfficeList>
     </AdminListShell>
   );
 };

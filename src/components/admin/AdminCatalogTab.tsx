@@ -1,3 +1,4 @@
+import { OfficeFacts, OfficeList } from './OfficeList';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
@@ -274,6 +275,13 @@ export const AdminCatalogTab: React.FC<{ canEdit?: boolean }> = ({ canEdit = fal
 
   return (
     <div className="space-y-4">
+      <OfficeList rows={matchingProposals} action="بازبینی کالا" open={item => setInspectingItem(item)}
+        render={item => <OfficeFacts title={item.title} image={item.imageUrl || undefined} rows={[
+          ['تأمین‌کننده', item.supplierName], ['دسته‌بندی', item.category || '—'],
+          ['قیمت عمده', formatPrice(item.proposedCost) + ' تومان'],
+          ['تنوع‌ها', toPersianDigits(item.variants?.length ?? 0)],
+          ['وضعیت', (proposalStatus[item.status] ?? proposalStatus.pending).label],
+        ]} />}>
       <section aria-labelledby="admin-catalog-queue" className="panel-surface space-y-3 p-3 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
@@ -354,7 +362,7 @@ export const AdminCatalogTab: React.FC<{ canEdit?: boolean }> = ({ canEdit = fal
             const reviewLabel = item.status === 'approved' ? 'مشاهده بازبینی' : 'بازبینی';
             const publishedProductId = item.productId;
             return (
-              <article key={item.id} className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:flex sm:items-start sm:justify-between sm:gap-4 sm:space-y-0">
+              <article key={item.id} data-office-row={item.id} className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:flex sm:items-start sm:justify-between sm:gap-4 sm:space-y-0">
                 <div className="flex min-w-0 items-start gap-3">
                   {item.imageUrl
                     ? <img src={item.imageUrl} alt="" loading="lazy" className="product-media-surface size-12 shrink-0 rounded-xl border border-slate-200 object-cover" />
@@ -387,6 +395,7 @@ export const AdminCatalogTab: React.FC<{ canEdit?: boolean }> = ({ canEdit = fal
         </div>
       </section>
 
+      </OfficeList>
       <section aria-labelledby="admin-active-catalog" className="panel-surface space-y-3 p-3 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 ref={catalogHeading} id="admin-active-catalog" tabIndex={-1} className="scroll-mt-24 text-base font-extrabold text-slate-900">{inactive ? 'کالاهای غیرفعال' : 'کاتالوگ فعال'}</h2>

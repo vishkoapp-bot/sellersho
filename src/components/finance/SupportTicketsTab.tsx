@@ -1,3 +1,4 @@
+import { OfficeFacts, OfficeList } from '../admin/OfficeList';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowDown, ChevronDown, Headphones, LockKeyhole, RefreshCw, Search, Send } from 'lucide-react';
 import { ApiError } from '../../services/apiClient';
@@ -76,6 +77,13 @@ export function SupportTicketsTab() {
   };
 
   return <section dir="rtl" className="space-y-4 pb-6 text-slate-950">
+    <OfficeList rows={tickets} open={setActive} action="مشاهدهٔ گفت‌وگو"
+      render={ticket => <OfficeFacts title={ticket.subject} rows={[
+        ['وضعیت', <TicketStatus status={ticket.status} />],
+        ['درخواست‌کننده', staffRoleLabels[ticket.requesterRole] ?? ticket.requesterRole],
+        ['موضوع', supportCategoryLabels[ticket.category] ?? supportCategoryLabels.general],
+        ['شناسه', <bdi>{ticket.referenceLabel || ticket.relatedOrderNumber || ticket.id}</bdi>],
+      ]} />}>
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-brand-bg p-4 sm:p-5">
         <div className="flex items-start gap-3">
@@ -122,7 +130,7 @@ export function SupportTicketsTab() {
         {nextCursor ? 'تیکت‌های باقی‌مانده را نمایش دهید.' : hasFilters ? 'تیکتی با فیلترهای انتخاب‌شده پیدا نشد.' : 'تیکتی برای نمایش وجود ندارد.'}
       </p>}
       <div className="grid gap-3 lg:grid-cols-2">
-        {tickets.map(ticket => <article key={ticket.id} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+        {tickets.map(ticket => <article key={ticket.id} data-office-row={ticket.id} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <h4 className="max-w-full wrap-anywhere text-sm font-extrabold">{ticket.subject}</h4>
             <TicketStatus status={ticket.status} />
@@ -147,6 +155,7 @@ export function SupportTicketsTab() {
       </div>}
     </section>
 
+      </OfficeList>
     {active && <StaffTicketDialog key={active.id} ticket={active} onClose={() => setActive(null)} onUpdate={updateTicket} />}
   </section>;
 }

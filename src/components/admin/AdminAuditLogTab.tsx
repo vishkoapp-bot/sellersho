@@ -1,3 +1,4 @@
+import { OfficeFacts, OfficeList } from './OfficeList';
 import { useEffect, useState } from 'react';
 import { History } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
@@ -48,6 +49,10 @@ export function AdminAuditLogTab() {
 
   return (
     <section className="space-y-3" aria-label="سوابق حسابرسی">
+      <OfficeList rows={loading || error ? [] : filtered} render={row => <OfficeFacts title={row.action} rows={[
+        ['کاربر', row.operator], ['گروه', categories[row.category] || 'سیستمی'],
+        ['زمان', new Date(row.timestamp).toLocaleString('fa-IR')], ['شناسه', <bdi>{row.id}</bdi>],
+      ]} />}>
       <div className="grid min-w-0 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-[1fr_13rem]">
         <p className="flex items-center gap-2 text-sm font-bold text-slate-700 sm:col-span-2">
           <History className="size-5 text-brand-deep" aria-hidden="true" />
@@ -75,7 +80,7 @@ export function AdminAuditLogTab() {
       ) : (
         <ul className="space-y-2">
           {filtered.map(row => (
-            <li key={row.id} className="min-w-0 space-y-2 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
+            <li key={row.id} data-office-row={row.id} className="min-w-0 space-y-2 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <h2 className="min-w-0 font-extrabold text-slate-900 [overflow-wrap:anywhere]">{row.action}</h2>
                 <span className="rounded-lg bg-brand-soft px-2 py-1 text-xs font-bold text-brand-deep">{categories[row.category] || 'سیستمی'}</span>
@@ -90,6 +95,7 @@ export function AdminAuditLogTab() {
           ))}
         </ul>
       ))}
+      </OfficeList>
     </section>
   );
 }

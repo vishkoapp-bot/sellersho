@@ -18,6 +18,7 @@ import { adminApi } from '../../services/adminApi';
 // - Early withdrawal uses the admin-configured minimum and fee,
 //   with finance review within 24 hours.
 export const AdminSettlementSettingsTab: React.FC = () => {
+  const [scheduledDay, setScheduledDay] = useState<number>();
   const [day, setDay] = useState('');
   const [fee, setFee] = useState('');
   const [minimum, setMinimum] = useState('');
@@ -31,6 +32,7 @@ export const AdminSettlementSettingsTab: React.FC = () => {
     try {
       setError('');
       const s = await adminApi.getSettlementSettings();
+      setScheduledDay(s.settlementDay || 0);
       if (typeof s.settlementDay === 'number' && s.settlementDay >= 1) {
         setDay(String(s.settlementDay));
         setDayUnset(false);
@@ -149,6 +151,12 @@ export const AdminSettlementSettingsTab: React.FC = () => {
           {busy ? 'در حال ذخیره...' : 'ذخیره تنظیمات'}
         </button>
       </form>
+      <aside className="office-stack">
+        {scheduledDay !== undefined && <div className="office-hero">
+          <span>برنامهٔ ثبت‌شده</span>
+          <strong>{scheduledDay ? 'روز ' + scheduledDay.toLocaleString('fa-IR') + ' هر ماه' : 'تعیین نشده'}</strong>
+          <small>انتقال بانکی پس از بررسی مالی انجام می‌شود.</small>
+        </div>}
       <div className="space-y-2 rounded-xl border bg-white p-4 text-xs text-slate-600">
         <h3 className="text-sm font-bold text-slate-800">این تنظیمات چه می‌کنند؟</h3>
         <ul className="list-disc space-y-1 pr-4">
@@ -158,6 +166,7 @@ export const AdminSettlementSettingsTab: React.FC = () => {
           <li>برداشت زودهنگام حداقل {loadedMinimum?.toLocaleString('fa-IR') ?? '۱٬۰۰۰٬۰۰۰'} تومان است، با کارمزد تنظیم‌شده بالا، و باید حداکثر ظرف ۲۴ ساعت توسط مالی بررسی شود؛ تا وقتی در انتظار است، مبلغ آن از موجودی قابل‌برداشت قفل می‌شود.</li>
         </ul>
       </div>
+      </aside>
       {error && <div className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{error}</div>}
     </section>
   );

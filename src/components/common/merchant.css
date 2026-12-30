@@ -1,6 +1,6 @@
 /* Merchant surfaces are scoped to the selected workspace, including its portals.
    A preview in an iframe keeps the store's own typography and colours. */
-:where(.super-admin-theme, [data-merchant], body:has([data-merchant]) :is(.panel-dialog-theme, [data-toast-stack], dialog, [role="dialog"])) {
+:where(.admin-office, .super-admin-theme, [data-merchant], body:has([data-merchant]) :is(.panel-dialog-theme, [data-toast-stack], dialog, [role="dialog"])) {
   --m-forest: #0c5a43;
   --m-ink: #10382f;
   --m-deep: #103c31;

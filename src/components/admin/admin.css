@@ -1,5 +1,5 @@
-/* Super-admin only. Reuse the storefront and merchant tokens across all modules. */
-.super-admin-theme {
+/* Scoped to the management workspace and its dialogs. */
+.admin-office {
   --admin-pad: var(--m-sm);
   --admin-line: var(--m-line-size) solid var(--shop-line);
   --admin-active: var(--m-forest);
@@ -146,12 +146,7 @@
     & div { display: flex; flex-wrap: wrap; gap: var(--m-u); }
     & a { padding-inline: var(--m-sm); border-radius: var(--m-control); }
     & details > div { padding-block: var(--m-xs); border-block-start: var(--admin-line); }
-    & > div { display: none; }
-    @container office (width >= 40rem) {
-      & details { display: none; }
-      & > div { display: flex; padding-block-end: var(--m-xs); border-block-end: var(--admin-line); }
-      & > div a[aria-current=page] { background: var(--admin-active); color: var(--m-white); }
-    }
+    & details a[aria-current=page] { background: var(--shop-soft); color: var(--m-forest); }
   }
   & .admin-content .admin-stats {
     border: var(--admin-line);

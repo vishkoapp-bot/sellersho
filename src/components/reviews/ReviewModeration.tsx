@@ -1,4 +1,5 @@
 import { PanelAction, PanelEmpty, PanelLoading, PanelTitle } from '../common/MerchantUI';
+import { OfficeList, OfficeFacts } from '../admin/OfficeList';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Ban, Check, ChevronLeft, ChevronRight, EyeOff, Flag, MessageSquareText, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react';
 import { ApiError } from '../../services/apiClient';
@@ -87,7 +88,7 @@ function ModerationRow({ item, admin, busy, act }: {
   const mayPublish = (item.isVerifiedBuyer && (item.status === 'pending' || (admin && item.status === 'rejected')))
     || (admin && item.status === 'hidden');
   return (
-    <article id={!admin ? `seller-review-${item.id}` : undefined} className="min-w-0 space-y-3 px-4 py-5 sm:px-5">
+    <article data-office-row={admin ? item.id : undefined} id={!admin ? `seller-review-${item.id}` : undefined} className="min-w-0 space-y-3 px-4 py-5 sm:px-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1.5">
           <h3 className="text-sm font-extrabold leading-6 text-slate-900 [overflow-wrap:anywhere]">{item.productTitle || item.productId}</h3>
@@ -284,6 +285,10 @@ function ModerationPanel({ role, storeId, onPending }: ModerationProps) {
         </div>
       ) : (
         <>
+          <OfficeList rows={admin ? queue.reviews : []} render={item => <OfficeFacts title={item.productTitle || item.productId} rows={[
+            ['نویسنده', item.displayName], ['ویترین', item.storeName || '—'], ['امتیاز', <ReviewStars rating={item.rating} />],
+            ['وضعیت', <ReviewStatusBadge status={item.status} />], ['زمان', <ReviewDate value={item.createdAt} />],
+          ]} />}>
           <div className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">
             {queue.reviews.map(item => (
               <ModerationRow key={item.id} item={item} admin={admin} busy={busy} act={action => {
@@ -293,6 +298,7 @@ function ModerationPanel({ role, storeId, onPending }: ModerationProps) {
               }} />
             ))}
           </div>
+          </OfficeList>
           {(offset > 0 || queue.hasMore) && <nav aria-label="صفحه‌های نظرات" className="flex flex-wrap items-center justify-center gap-3 text-sm font-bold">
             <button type="button" disabled={busy || offset === 0} onClick={() => changePage(offset - pageSize)} className={button}>
               <ChevronRight className="size-4" aria-hidden="true" /> قبلی

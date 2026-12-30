@@ -1,3 +1,4 @@
+import { OfficeFacts, OfficeList } from './OfficeList';
 import { AmendmentComparison } from './AmendmentComparison';
 import { ProductFieldReview, reviewLabel } from './ProductFieldReview';
 import React, { useState, useEffect, useRef } from 'react';
@@ -250,6 +251,14 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ onDecision, requestId
 
   return (
     <div className="space-y-4 pb-6">
+      <OfficeList rows={filtered} action="بررسی درخواست" open={item => openDetails(item)}
+        render={item => <>
+          <OfficeFacts title={item.title} rows={[
+            ['نوع درخواست', typeLabels[item.entityType] ?? item.entityType], ['زمان ثبت', item.createdAt],
+          ]} />
+          {isStoreRequest(item.entityType) && <StoreComparison item={item} />}
+          {hasChanged(item) && <p className="text-amber-900">مقدار فعلی پس از ثبت این درخواست تغییر کرده است.</p>}
+        </>}>
       <div className="panel-surface space-y-3 p-3 sm:p-4">
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
@@ -320,7 +329,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ onDecision, requestId
             const storeName = store && item.requestedData.storeName;
             const outdated = hasChanged(item);
             return (
-              <article key={item.id} aria-label={item.title} className="panel-surface flex min-w-0 flex-col gap-3 p-3.5 sm:p-4">
+              <article key={item.id} data-office-row={item.id} aria-label={item.title} className="panel-surface flex min-w-0 flex-col gap-3 p-3.5 sm:p-4">
                 <header className="flex items-center gap-2.5">
                   <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-deep">
                     <Icon aria-hidden="true" className="size-5" strokeWidth={1.75} />
@@ -378,6 +387,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ onDecision, requestId
           })}
         </div>
       )}
+      </OfficeList>
       {inspectingItem?.entityType === 'proposed_product' && <ProductFieldReview id={inspectingItem.id} onClose={closeDetails} onUpdated={async () => {onDecision?.(); await fetchApprovals();}} />}
       {inspectingItem && inspectingItem.entityType !== 'proposed_product' && (
         <SupplierDialog wide={inspectingItem.entityType === 'product_amendment'} titleId="approval-details-title"  onDismiss={deciding ? undefined : closeDetails}>

@@ -1,5 +1,6 @@
 import { useStore } from '../../context/StoreContext';
 import { HelpExplainer } from '../common/HelpExplainer';
+import { OfficeList, OfficeFacts } from './OfficeList';
 import { useAdminListSearch } from './useAdminListSearch';
 import type { Store } from '../../types';
 
@@ -29,6 +30,11 @@ export function AdminReferralNetworkTab() {
     return [store.name, store.slug, parent?.name, parent?.slug].join(' ');
   });
   return (
+    <OfficeList rows={results} render={store => <OfficeFacts title={store.name} rows={[
+      ['معرف مستقیم', directory.get(store.referrerSellerId!)?.name || '—'],
+      ['نشانی ویترین', <bdi>{store.slug}</bdi>],
+      ['دعوت‌ها در فهرست فعلی', invitations.length.toLocaleString('fa-IR')],
+    ]} />}>
     <section className="panel-surface min-w-0 space-y-3 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="font-bold">دعوت‌های ثبت‌شده</h2>
@@ -57,5 +63,6 @@ export function AdminReferralNetworkTab() {
         })}
       </div>
     </section>
+    </OfficeList>
   );
 }

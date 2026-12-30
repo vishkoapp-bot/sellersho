@@ -1,3 +1,4 @@
+import { OfficeFacts, OfficeList } from './OfficeList';
 import { HelpExplainer } from '../common/HelpExplainer';
 import { useAdminListSearch } from './useAdminListSearch';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -145,6 +146,11 @@ export const AdminJobsQueueTab: React.FC = () => {
 
   return (
     <div className="space-y-4 pb-6" dir="rtl">
+      <OfficeList rows={results} render={job => <OfficeFacts title={JOB_TITLES[job.id]?.title || job.id} rows={[
+        ['برنامهٔ اجرا', SCHEDULE_LABELS[job.schedule || ''] || job.schedule || '—'],
+        ['آخرین اجرا', formatRunAt(job.lastRunAt)],
+        ['وضعیت', job.running ? 'در حال اجرا' : job.lastRunError ? 'خطا' : 'فعال'],
+      ]} />}>
       <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-brand-deep">
@@ -198,7 +204,7 @@ export const AdminJobsQueueTab: React.FC = () => {
               ? `${toPersianDigits((lastMs / 1000).toFixed(1))} ثانیه`
               : `${toPersianDigits(lastMs)} میلی‌ثانیه`;
             return (
-              <div key={job.id} className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-2xs space-y-3 text-xs">
+              <div key={job.id} data-office-row={job.id} className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-2xs space-y-3 text-xs">
                 {job.alert && (
                   <div className="flex items-start gap-2 bg-rose-50 border border-rose-300 rounded-xl p-3 text-rose-800">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
@@ -311,6 +317,7 @@ export const AdminJobsQueueTab: React.FC = () => {
         </div>
       )}
 
+      </OfficeList>
       <ConfirmDialog
         isOpen={confirmJob !== null}
         title="اجرای فوری زمان‌بند"

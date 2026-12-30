@@ -1,6 +1,6 @@
 import { useMerchantDigits } from './useMerchantDigits';
 import { useEffect, useState, type ReactNode, type Ref } from 'react';
-import { ArrowRight, ArrowUpLeft, Bell, LayoutGrid, Building2, CircleHelp, ShoppingBag, LogOut, Menu, ShieldCheck, Store, Warehouse } from 'lucide-react';
+import { ArrowRight, ArrowUpLeft, Bell, ChevronDown, ChevronLeft, LayoutGrid, Building2, CircleHelp, ShoppingBag, LogOut, Menu, ShieldCheck, Store, Warehouse } from 'lucide-react';
 import { useStoreManager } from '../../context/StoreContext';
 import { useVerifiedCapabilities, WorkspaceMenu, workspaceLinks } from './WorkspaceMenu';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
@@ -22,7 +22,7 @@ export function PanelWorkspace<Section extends string>({
   id, label, name, title, current, home, groups, href, onNavigate, onBackToSite, onLogout,
   onOpenNotifications, unreadCount, formatCount, mainRef, headerActions, headerNotice, sidebarActions,
   mobileActions, mobileContext, backDescription, modal, logoutLabel = 'خروج از حساب', children,
-  bottomNav, menuHeading, leaveGuard, mobileGroups, merchant, sectionActions,
+  bottomNav, menuHeading, leaveGuard, mobileGroups, merchant, sectionActions, office,
 }: {
   id: 'seller' | 'supplier' | 'warehouse' | 'admin';
   label: string;
@@ -33,6 +33,7 @@ export function PanelWorkspace<Section extends string>({
   groups: readonly PanelNavigationGroup<Section>[];
   mobileGroups?: readonly PanelNavigationGroup<Section>[];
   merchant?: boolean;
+  office?: { roleLabel: string; help: ReactNode; recent: Section[] };
   sectionActions?: ReactNode;
   href: (section: Section) => string;
   onNavigate: (section: Section) => void;
@@ -89,7 +90,8 @@ export function PanelWorkspace<Section extends string>({
   const allowed = groups.flatMap(group => group.items);
   const shopPanel = id === 'supplier' || id === 'seller';
   const panelHelp = shopPanel && allowed.find(item => item.id === 'support');
-  const shopBrand = shopPanel && <span className="merchant-brand"><ShoppingBag size={28} aria-hidden />سلرشو</span>;
+  const recent = office?.recent.flatMap(id => allowed.filter(item => item.id === id)) ?? [];
+  const shopBrand = (shopPanel || office) && <span className="merchant-brand"><ShoppingBag size={28} aria-hidden />سلرشو</span>;
   const mobileSections = shortcuts[id].flatMap(key => allowed.filter(item => item.id === key)).slice(0, 4);
 
   useEffect(() => {
@@ -127,7 +129,7 @@ export function PanelWorkspace<Section extends string>({
         <div className="panel-header-inner mx-auto flex w-full max-w-[1480px] items-center justify-between gap-3 px-4 sm:px-6">
           {shopBrand}
           <div className="panel-heading-group flex min-w-0 items-center gap-2 sm:gap-3">
-            {groups.length > 0 && (!bottomNav || shopPanel) && (
+            {groups.length > 0 && (!bottomNav || shopPanel || office) && (
               <button type="button" onClick={() => setMenuOpen(true)} aria-label="باز کردن منوی پنل" aria-haspopup="dialog" aria-expanded={menuOpen}
                 className="panel-nav-control inline-flex shrink-0 items-center gap-2 border border-brand-border bg-brand-soft px-3 text-xs font-bold text-brand-deep hover:bg-brand-border lg:hidden">
                 <Menu aria-hidden="true" className="size-4" strokeWidth={merchant ? 1.5 : 1.75} /> <span className="panel-menu-word">منو</span>
@@ -138,15 +140,24 @@ export function PanelWorkspace<Section extends string>({
               className="panel-nav-control inline-flex min-w-11 shrink-0 items-center justify-center gap-1.5 text-sm font-bold text-brand-deep hover:bg-brand-soft sm:px-2.5">
               <ArrowRight aria-hidden="true" className="size-5" strokeWidth={merchant ? 1.5 : 1.75} /><span className="hidden sm:inline">بازگشت</span>
             </button> : <span aria-hidden="true" className="panel-mark hidden lg:grid"><Mark className="size-5" strokeWidth={merchant ? 1.5 : 1.75} /></span>}
-            {shopPanel && <span className="merchant-mobile-brand">{shopBrand}</span>}
-            <div className="min-w-0 py-2">
+            {(shopPanel || office) && <span className="merchant-mobile-brand">{shopBrand}</span>}
+            {office ? <div className="office-crumb">
+              <b>پنل {label}</b><ChevronLeft size={17} aria-hidden /><span id={pageTitle}>{title}</span>
+            </div> : <div className="min-w-0 py-2">
               <p className="panel-identity truncate" title={name}><bdi>{name}</bdi></p>
               {id === 'seller' && <span className="seller-crumb">پنل دراپ‌شیپر</span>}
               <h1 id={pageTitle} className="panel-page-title">{title}</h1>
-            </div>
+            </div>}
           </div>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            {!roleInMenu && workspaceMenu}
+            {office && <>
+              <button type="button" className="office-role" aria-haspopup="dialog" aria-expanded={menuOpen}
+                title={name} aria-label={`${office.roleLabel}، ${name}، منوی حساب`} onClick={() => setMenuOpen(true)}>
+                <ShieldCheck size={18} aria-hidden />{office.roleLabel}<ChevronDown size={15} aria-hidden />
+              </button>
+              {office.help}
+            </>}
+            {!office && !roleInMenu && workspaceMenu}
             {headerActions && <div className="panel-header-actions hidden items-center gap-2 lg:flex">{headerActions}</div>}
             {panelHelp && <button type="button" aria-label="راهنما و پشتیبانی" className="panel-nav-control merchant-help-button"
               onClick={() => guard(() => onNavigate(panelHelp.id))}><CircleHelp aria-hidden size={20} /></button>}
@@ -190,7 +201,15 @@ export function PanelWorkspace<Section extends string>({
             <SupplierDialogHeading id={menuTitle} title={menuHeading ?? 'بخش‌های پنل'} detail={label} onClose={() => setMenuOpen(false)} />
           </div>
           <div className="panel-navigation-body">
-            {roleInMenu && workspaceMenu}
+            {recent.length > 0 && <section className="office-recent">
+              <h4>آخرین بازدیدها</h4>
+              {recent.map(({ id, icon: Icon, label }) => <button type="button" key={id} onClick={() => {
+                setMenuOpen(false);
+                guard(() => onNavigate(id));
+              }}><Icon size={18} aria-hidden />{label}<ChevronLeft size={16} aria-hidden /></button>)}
+            </section>}
+            {office && <div className="office-account"><ShieldCheck size={21} aria-hidden /><bdi>{name}</bdi><small>{office.roleLabel}</small></div>}
+            {(roleInMenu || office) && workspaceMenu}
             {mobileActions && <div className="mb-3 border-b border-brand-border pb-3">{mobileActions}</div>}
             <PanelNavigation groups={mobileGroups ?? groups} expandGroups={merchant && id === 'seller'} current={current} href={href} label={`منوی موبایل ${label}`} onNavigate={section => {
               setMenuOpen(false);
@@ -209,11 +228,14 @@ export function PanelWorkspace<Section extends string>({
       <div className={`mx-auto flex w-full max-w-[1480px] flex-1 flex-col gap-4 px-3.5 pt-4 sm:px-6 lg:flex-row lg:gap-6 lg:pt-6 ${bottomNav ? 'pb-28 lg:pb-8' : 'pb-8'}`}>
         {groups.length > 0 && (
           <aside className="panel-sidebar panel-surface hidden w-[245px] shrink-0 self-start overflow-y-auto overscroll-contain p-2.5 lg:sticky lg:block xl:w-[258px]">
-            {shopPanel ? <p className="merchant-identity"><Store size={22} aria-hidden /><bdi>{name}</bdi></p> : <p className="panel-sidebar-title">{merchant && <span className="merchant-logo">سلرشو</span>}پنل {label}</p>}
+            {office ? null : shopPanel ? <p className="merchant-identity"><Store size={22} aria-hidden /><bdi>{name}</bdi></p> : <p className="panel-sidebar-title">{merchant && <span className="merchant-logo">سلرشو</span>}پنل {label}</p>}
             <PanelNavigation groups={groups} current={current} href={href} label={`منوی پنل ${label}`} onNavigate={section => guard(() => onNavigate(section))} />
-            {id === 'seller' && <button type="button" className="seller-sections" aria-haspopup="dialog" aria-expanded={menuOpen}
+            {(id === 'seller' || office) && <button type="button" className={office ? 'office-sections' : 'seller-sections'} aria-haspopup="dialog" aria-expanded={menuOpen}
               onClick={() => setMenuOpen(true)}><LayoutGrid aria-hidden size={19} />همه بخش‌ها</button>}
             <div className="mt-3 space-y-1 border-t border-slate-200 pt-2">
+              {office && <button className="office-account" type="button" aria-haspopup="dialog" onClick={() => setMenuOpen(true)}>
+                <ShieldCheck size={21} aria-hidden /><span><bdi>{name}</bdi><small>{office.roleLabel}</small></span><ChevronDown size={16} aria-hidden />
+              </button>}
               {sidebarActions}
               {roleInMenu && workspaceMenu}
               <button type="button" onClick={() => guard(onBackToSite)} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand">

@@ -834,12 +834,14 @@ export function AdminSpncxTab() {
   </div>;
 
   return <div dir="rtl" className="space-y-4 pb-6 text-sm text-slate-800">
+    <div className="office-serial">
     <section className={panel}>
       <h2 className="font-bold">جست‌وجوی واحد</h2>
       <UnitLookup compact />
     </section>
     <SpncxCoverageSummary report={report} onRefresh={() => void refreshCoverage()} busy={coverageBusy}
       failed={!!coverageFailure} errorCode={coverageFailure?.code} />
+    </div>
     <section className={panel}>
       <h2 className="font-bold">برنامه‌ریزی سریال‌گذاری</h2>
       <form onSubmit={dryRun} className="flex flex-wrap items-end gap-2">

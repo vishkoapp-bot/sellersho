@@ -345,7 +345,7 @@ for (const [role, width] of [['super', 320], ['admin', 1366]] as const) {
       const menu = width === 320 ? 'dialog[open]' : 'aside';
       const entry = menu + ' a[data-section="approvals"]';
       await page.waitForSelector(entry, { visible: true });
-      assert.equal(await page.$eval(entry, node => node.closest('details')?.open ?? null), role === 'super' ? true : null);
+      assert.equal(await page.$eval(entry, node => node.closest('details')), null, 'the approvals shortcut should be a top-level link');
       if (width === 320) await page.keyboard.press('Escape');
       await page.click(storeChanges);
       await waitText(page, 'عنوان جدید');
@@ -574,4 +574,69 @@ for (const central of [true, false]) test('super admin edits published catalog i
     assert.equal(writes[0].version, 'snapshot1');
     if (!central) assert.deepEqual(writes[0].edits[1].changes, { weightGrams: 450 });
     assert.equal(writes[0].edits[0].changes.title, 'کیف چرمی دستی جدید');
+  }));
+
+test('desktop administration opens each permitted section and the searchable directory', { timeout: 120000 }, () =>
+  visit('/admin?admin=super', 1240, async page => {
+    await page.waitForSelector('#admin-main');
+    for (const { id } of sections) {
+      await page.$eval(`.panel-sidebar a[data-section="${id}"]`, link => (link as HTMLElement).click());
+      await page.waitForSelector(`[data-admin-section="${id}"] .office-heading h1`, { visible: true });
+      assert.equal(await hasOverflow(page), false, id);
+      assert.equal(await page.evaluate(() => window.__sellershoLastError?.message), undefined, id);
+    }
+    await page.click('.office-sections');
+    const menu = 'dialog[open][aria-labelledby="admin-menu-title"]';
+    await page.waitForSelector(menu + ' .office-recent button');
+    assert.equal(await page.$$eval(menu + ' a[data-section]', links => links.length), sections.length);
+    await fillInput(page, menu + ' input[type="search"]', 'شاپرک');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-admin-section="finance-reconciliation"]');
+    assert.equal(await page.$(menu), null);
+    await page.click('.office-help');
+    await page.waitForSelector('dialog[open] .office-guide');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$('dialog[open]'), null);
+  }));
+
+test('store preview follows records and filters, opens the existing dossier and leaves mobile controls intact', { timeout: 60000 }, () =>
+  visit('/admin?admin=super&section=stores', 1240, async page => {
+    const preview = '.office-record';
+    await page.waitForSelector(preview, { visible: true });
+    assert.equal(await page.$eval(preview + ' h3', el => el.textContent), 'ویترین نمونه');
+    await page.click(preview + ' button[aria-label="مورد بعدی"]');
+    assert.equal(await page.$eval(preview + ' h3', el => el.textContent), 'ویترین در انتظار');
+    await page.click(preview + ' button[aria-label="مورد قبلی"]');
+    await page.click(preview + ' .office-cta');
+    await waitText(page, 'owner@example.invalid');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog[open]', { hidden: true });
+    await fillInput(page, '#admin-main input[type="search"]', 'مالک دوم');
+    await page.waitForFunction(() => document.querySelector('.office-record h3')?.textContent === 'ویترین در انتظار');
+    assert.equal(await page.$(preview + ' .office-pager'), null);
+    await page.setViewport({ width: 390, height: 760 });
+    await page.waitForSelector(preview, { hidden: true });
+    await page.waitForSelector('.admin-dock', { visible: true });
+    await waitText(page, 'ویترین در انتظار');
+    assert.equal(await hasOverflow(page), false);
+  }));
+
+
+test('settlement search totals the matching transfers and locks the recipient while recording payment', () =>
+  visit('/admin?admin=super&section=finance-payouts', 1240, async page => {
+    const search = '.admin-list-search input';
+    await page.waitForSelector(search);
+    await fillInput(page, search, 'IR۸۸۰۱۲');
+    assert.equal(await page.$eval('.office-record h3', el => el.textContent), 'گیرنده دو');
+    assert.equal(await page.$$eval('.office-results article', rows => rows.length), 1);
+    assert.match(await page.$eval('.office-hero strong', el => el.textContent ?? ''), /[۲2][۰0][۰0]/);
+    await fillInput(page, search, '');
+    await page.click('.office-results article:nth-of-type(2) button');
+    assert.equal(await page.$eval(search, input => input.matches(':disabled')), true);
+    assert.equal(await page.$eval('.office-record h3', el => el.textContent), 'گیرنده دو');
+    assert.equal(await page.$('.office-pager'), null);
+    await page.setViewport({ width: 320, height: 760 });
+    await page.waitForSelector('.office-results .office-hero', { visible: true });
+    assert.equal(await hasOverflow(page), false);
+    assert.ok(await page.$('.office-results article:nth-of-type(2) form'));
   }));

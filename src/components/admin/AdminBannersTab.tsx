@@ -1,3 +1,4 @@
+import { OfficeFacts, OfficeList } from './OfficeList';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Image, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { adminApi, type AdminBannerDto } from '../../services/adminApi';
@@ -40,7 +41,7 @@ export function AdminBannersListView({ banners, onEdit }: { banners: AdminBanner
   return <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
     {banners.map(banner => {
       const status = bannerStatus(banner);
-      return <li key={banner.id} className="flex flex-wrap items-center gap-2.5 px-3 py-2.5 sm:px-4">
+      return <li key={banner.id} data-office-row={banner.id} className="flex flex-wrap items-center gap-2.5 px-3 py-2.5 sm:px-4">
       <BannerImage key={banner.imageUrl} url={banner.imageUrl} className="h-12 w-20 shrink-0 rounded-md object-cover sm:h-14 sm:w-24" />
       <div className="min-w-0 flex-1">
         <h4 className="text-sm font-extrabold leading-5 text-slate-900 [overflow-wrap:anywhere]">{banner.title}</h4>
@@ -190,6 +191,14 @@ export function AdminBannersTab() {
     .sort((a, b) => a.position.localeCompare(b.position) || a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
   const reload = () => { setError(''); setLoading(true); setRevision(value => value + 1); };
   return <section className="space-y-2.5 pb-6" aria-label="مدیریت بنرها">
+    <OfficeList rows={visible} open={setEditing} action="ویرایش بنر"
+      render={banner => <>
+        <BannerImage key={banner.imageUrl} url={banner.imageUrl} className="mt-4 w-full rounded-xl object-contain" />
+        <OfficeFacts title={banner.title} rows={[
+          ['جایگاه', placementLabel(banner.position)], ['ترتیب', toPersianDigits(banner.sortOrder)],
+          ['وضعیت', bannerStatus(banner)],
+        ]} />
+      </>}>
     <header className="flex flex-wrap items-end justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:px-4">
       <label className="w-full text-xs font-bold sm:w-auto">جایگاه نمایش <select value={placement} onChange={event => setPlacement(event.target.value)} className={field}>
         <option value="">همهٔ جایگاه‌ها</option>
@@ -205,6 +214,7 @@ export function AdminBannersTab() {
     {error && <p role="alert" className="rounded-lg bg-rose-50 p-2 text-sm text-rose-800">{error}</p>}
     {notice && <p role="status" className="rounded-lg bg-emerald-50 p-2 text-sm text-emerald-800">{notice}</p>}
     {(!loading && !error || visible.length > 0) && <AdminBannersListView banners={visible} onEdit={setEditing} />}
+      </OfficeList>
     {editing && <BannerEditor banner={editing} onClose={() => setEditing(undefined)} onSaved={saved => {
       setBanners(items => [...items.filter(banner => banner.id !== saved.id), saved]);
       setPlacement(saved.position);

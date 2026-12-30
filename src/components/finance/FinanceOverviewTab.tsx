@@ -379,6 +379,8 @@ export const FinanceOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
 
   return (
     <div className="space-y-3 pb-6">
+      <div className="office-ledger">
+      <div className="office-stack">
       {/* 1. Header Card */}
       <div className="bg-brand-deep rounded-xl p-4 text-white">
         <div className="flex items-center justify-between">
@@ -426,6 +428,8 @@ export const FinanceOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
         </div>
       )}
 
+      </div>
+      <div className="office-stack">
       {/* 2. Treasury cash position */}
       <TreasuryCashCard
         cash={currentCash?.cash ?? null}
@@ -450,6 +454,8 @@ export const FinanceOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
         toPersianDigits={toPersianDigits}
       />
 
+      </div>
+      <div className="office-stack">
       {/* 4. Key Balances */}
       <div className="grid grid-cols-2 gap-2">
         <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs">
@@ -529,6 +535,8 @@ export const FinanceOverviewTab: React.FC<Props> = ({ onNavigateTab }) => {
         <span>مشاهده اسناد روزنامه و دفتر کل</span>
       </button>
 
+      </div>
+      </div>
       <FinanceLedgerDetailModal
         isOpen={showLedgerModal}
         onClose={() => setShowLedgerModal(false)}

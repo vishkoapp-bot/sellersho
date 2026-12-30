@@ -1,3 +1,4 @@
+import { OfficeFacts, OfficeList } from './OfficeList';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { ChevronLeft, Package, Search, Truck } from 'lucide-react';
 import { apiRequest, ApiError } from '../../services/apiClient';
@@ -249,6 +250,12 @@ export function AdminOrdersTab({ supplier }: { supplier?: SupplierOrdersScope } 
 
   return (
     <div className="space-y-3 sm:space-y-4">
+      <OfficeList rows={supplier ? [] : orders} open={setSelectedOrder} action="جزئیات سفارش"
+        render={order => <OfficeFacts title={<>سفارش <TrackingNumber code={order.orderNumber} /></>} rows={[
+          ['فروشگاه', order.storeName], ['ثبت سفارش', <OrderTime value={order.createdAt} />],
+          ['وضعیت', <OrderStatus status={order.status} />], ['پرداخت', paymentStatusLabel(order.paymentStatus ?? '')],
+          ['مقصد', [order.province, order.city].filter(Boolean).join('، ') || '—'],
+        ]} />}>
       <form role="search" aria-label="جست‌وجوی سفارش‌ها" onSubmit={submitSearch} className={`${cardClass} grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(10rem,0.45fr)]`}>
         <div className="min-w-0">
           <label htmlFor={fieldId + '-search'} className="mb-1.5 block text-sm font-bold text-slate-800">شماره سفارش یا کد رهگیری</label>
@@ -279,7 +286,7 @@ export function AdminOrdersTab({ supplier }: { supplier?: SupplierOrdersScope } 
           {orders.map(order => {
             const destination = [...new Set([order.province, order.city].filter(Boolean))].join('، ');
             return (
-              <li key={order.id} className={`${cardClass} space-y-3`}>
+              <li key={order.id} data-office-row={order.id} className={`${cardClass} space-y-3`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h2 className="min-w-0 text-sm font-extrabold text-slate-900">سفارش <TrackingNumber code={order.orderNumber} /></h2>
                   <OrderStatus status={order.status} />
@@ -307,6 +314,7 @@ export function AdminOrdersTab({ supplier }: { supplier?: SupplierOrdersScope } 
         <button type="button" className={`${secondaryButtonClass} w-full sm:w-auto`}
           onClick={() => load({ ...query, cursor: nextCursor })}>سفارش‌های بیشتر</button>
       )}
+      </OfficeList>
       {selectedOrder && <OrderTrackingDetails order={selectedOrder} supplier={supplier} close={() => setSelectedOrder(undefined)} />}
     </div>
   );

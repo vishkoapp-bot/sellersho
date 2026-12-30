@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { AdminFullReportModal } from './AdminFullReportModal';
 import { apiRequest, isMockMode } from '../../services/apiClient';
-import { ShieldCheck, DollarSign, Store, Building2, Activity, FileSpreadsheet, AlertTriangle, CheckCircle2, ChevronLeft, PackageCheck, Truck } from 'lucide-react';
+import { ClipboardCheck, ArrowLeft, ShieldCheck, DollarSign, Store, Building2, Activity, FileSpreadsheet, AlertTriangle, CheckCircle2, ChevronLeft, PackageCheck, Truck } from 'lucide-react';
 import { adminSectionHref, approvalHref, type ApprovalFilter } from './AdminNavigation';
 import { RouteLoading } from '../common/RouteLoading';
 import { AdminRegistrationStats } from './AdminRegistrationStats';
@@ -340,27 +340,38 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab, supervisor })
     </div>
   );
 
-  const figures = (
-      <dl aria-label="آمار فروش و سفارش‌ها" className="admin-overview-figures panel-surface">
-        {([
-          {
-            label: 'فروش امروز', definition: 'مجموع مبلغ سفارش‌های امروز پیش از کسر سهم‌ها و هزینه‌ها',
-            value: showFigure ? formatPrice(todayGMV) : null, unit: 'تومان',
-            context: 'میانگین روزانه در ۷ روز گذشته', comparison: summary ? formatPrice(d7GMVAvg) : null,
-          },
-          {
-            label: 'سفارش‌های امروز', value: showFigure ? toPersianDigits(todayOrders) : null, unit: 'عدد',
-            context: 'میانگین روزانه در ۷ روز گذشته', comparison: summary ? toPersianDigits(d7OrdersAvg) : null,
-          },
-          {
-            label: 'سود امروز پلتفرم', value: showFigure ? formatPrice(todayProfit) : null, unit: 'تومان',
-            context: 'میانگین روزانه در ۷ روز گذشته', comparison: summary ? formatPrice(d7ProfitAvg) : null,
-          },
-          {
-            label: 'فروش ۳۰ روز گذشته', value: summary ? formatPrice(d30GMV) : null, unit: 'تومان',
-            context: 'سود همین دوره', comparison: summary ? formatPrice(d30Profit) : null,
-          },
-        ]).map(({ label, definition, value, unit, context, comparison }, index) => (
+  const week = trends?.slice(-7).map(day => day.orders) ?? [];
+  const peak = Math.max(...week, 1);
+  const pending = !errors.alerts && alerts ? alerts
+    .filter(alert => ['pendingStoreChanges', 'pendingProposals'].includes(alert.id))
+    .reduce((sum, alert) => sum + alert.count, 0) : null;
+  const figures = [
+    {
+      label: 'فروش امروز', definition: 'مجموع مبلغ سفارش‌های امروز پیش از کسر سهم‌ها و هزینه‌ها',
+      value: showFigure ? formatPrice(todayGMV) : null, unit: 'تومان',
+      context: 'میانگین روزانه در ۷ روز گذشته', comparison: summary ? formatPrice(d7GMVAvg) : null,
+    },
+    {
+      label: 'سفارش‌های امروز', value: showFigure ? toPersianDigits(todayOrders) : null, unit: 'عدد',
+      context: 'میانگین روزانه در ۷ روز گذشته', comparison: summary ? toPersianDigits(d7OrdersAvg) : null,
+    },
+    {
+      label: 'فروشگاه فعال', value: showFigure ? toPersianDigits(totalStores) : null, unit: '',
+      context: 'تأمین‌کننده فعال', comparison: showFigure ? toPersianDigits(totalSuppliers) : null,
+    },
+    {
+      label: 'سود امروز پلتفرم', value: showFigure ? formatPrice(todayProfit) : null, unit: 'تومان',
+      context: 'میانگین روزانه در ۷ روز گذشته', comparison: summary ? formatPrice(d7ProfitAvg) : null,
+    },
+    {
+      label: 'فروش ۳۰ روز گذشته', value: summary ? formatPrice(d30GMV) : null, unit: 'تومان',
+      context: 'سود همین دوره', comparison: summary ? formatPrice(d30Profit) : null,
+    },
+  ];
+  const [sales, orderVolume, activeStores, profit, monthlySales] = figures;
+  const showFigures = (items: typeof figures, label = 'آمار فروش و سفارش‌ها', compare = true) => (
+      <dl aria-label={label} className="admin-overview-figures panel-surface">
+        {items.map(({ label, definition, value, unit, context, comparison }, index) => (
           <div key={label}>
             <dt title={definition} className="text-sm font-semibold leading-6 text-[var(--ui-muted)]">
               {label} {index === 0 && <ErrorBadge errorKey="summary" />}
@@ -369,7 +380,7 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab, supervisor })
               <bdi dir="ltr" className="text-xl font-bold wrap-anywhere sm:text-2xl">{value ?? '—'}</bdi>
               {value !== null && <span className="text-sm text-[var(--ui-muted)]">{unit}</span>}
             </dd>
-            {(!supervisor || comparison !== null) && <dd className="mt-2 text-sm leading-5 text-[var(--ui-muted)]">
+            {compare && <dd className="mt-2 text-sm leading-5 text-[var(--ui-muted)]">
               <span className="block">{context}</span>
               <bdi className="font-semibold tabular-nums">{comparison ?? '—'}</bdi>
               {comparison !== null && <span className="ms-1">{unit}</span>}
@@ -410,6 +421,7 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab, supervisor })
               return (
                 <li key={alert.id}>
                   <button type="button" onClick={() => onNavigateTab(alert.tab, alert.id === 'pendingStoreChanges' ? 'stores' : 'all')} className="flex min-h-14 w-full items-center gap-3 px-2 py-2 text-start hover:bg-brand-bg">
+                    {supervisor && <span className="office-icon"><AlertTriangle size={20} aria-hidden /></span>}
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-bold text-slate-900">{alert.title}</span>
                       <span className="block text-sm leading-6 text-[var(--ui-muted)]">{alertSubtitle(alert)}</span>
@@ -578,26 +590,46 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab, supervisor })
   return (
     <div className={supervisor ? 'admin-home' : 'space-y-4 pb-6'}>
       {supervisor ? <>
-        {figures}
-        <div className="admin-queue">
-          <div className="admin-queue-heading">
-            <h2>نیازمند رسیدگی</h2>
+        <div className="office-home-primary">
+          {showFigures([orderVolume, sales, activeStores], 'آمار امروز', false)}
+          <div className="admin-queue">
+            <div className="admin-queue-heading"><h2>اولویت‌های امروز</h2></div>
+            <a className="admin-store-changes" href={approvalHref('stores')} onClick={event => {
+              if (event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+              event.preventDefault();
+              onNavigateTab('approvals', 'stores');
+            }}>
+              <span className="office-icon"><Store size={20} aria-hidden /></span>
+              تغییرات فروشگاه‌ها
+              {pendingChanges && <b>{toPersianDigits(pendingChanges.count)} در انتظار تأیید</b>}
+              <ChevronLeft size={16} strokeWidth={1.5} aria-hidden />
+            </a>
+            {inbox}
+          </div>
+        </div>
+        <div className="office-home-secondary">
+          <div className="office-hero">
+            <span><ClipboardCheck size={20} aria-hidden /> در انتظار رسیدگی</span>
+            <strong>{pending === null ? '—' : toPersianDigits(pending) + ' درخواست'}</strong>
+            <small>تغییرات فروشگاه و پیشنهادهای کالا</small>
             <a href={adminSectionHref('approvals')} onClick={event => {
               if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
               event.preventDefault();
               onNavigateTab('approvals');
-            }}>بررسی درخواست‌ها <ChevronLeft size={16} strokeWidth={1.5} aria-hidden /></a>
+            }}>بررسی درخواست‌ها <ArrowLeft size={19} aria-hidden /></a>
           </div>
-          <a className="admin-store-changes" href={approvalHref('stores')} onClick={event => {
-            if (event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-            event.preventDefault();
-            onNavigateTab('approvals', 'stores');
-          }}>
-            تغییرات فروشگاه‌ها
-            {pendingChanges && <b>{toPersianDigits(pendingChanges.count)} در انتظار تأیید</b>}
-            <ChevronLeft size={16} strokeWidth={1.5} aria-hidden />
-          </a>
-          {inbox}
+          <section className="office-card">
+            <h2>سفارش‌ها <small>۷ روز اخیر</small></h2>
+            {errors.trends ? <button type="button" onClick={loadTrends}>تلاش دوباره</button>
+              : trends === null ? <RouteLoading compact label="دریافت سفارش‌ها" />
+              : week.length ? <>
+                <div className="office-bars" role="img" aria-label={'سفارش به ترتیب روز ' + week.map(n => toPersianDigits(n)).join('، ')}>
+                  {week.map((count, day) => <span key={day} title={toPersianDigits(count) + ' سفارش'}
+                    style={{ height: count / peak * 100 + '%' }} />)}
+                </div>
+                <p className="office-between">مجموع دوره <b>{toPersianDigits(week.reduce((a, b) => a + b, 0))} سفارش</b></p>
+              </> : <p>نموداری برای این دوره ثبت نشده است.</p>}
+          </section>
         </div>
         <AdminRegistrationStats onNavigateTab={tab => onNavigateTab(tab)} />
       </> : <>
@@ -660,7 +692,14 @@ export const AdminOverviewTab: React.FC<Props> = ({ onNavigateTab, supervisor })
         </div>
       </section>
 
-      {!supervisor && figures}
+      {supervisor ? <>
+        {showFigures([profit, monthlySales], 'سود و فروش دوره')}
+        {showFigures([
+          { ...orderVolume, label: 'میانگین سفارش روزانه در ۷ روز گذشته', value: orderVolume.comparison },
+          { ...sales, label: 'میانگین فروش روزانه در ۷ روز گذشته', definition: undefined, value: sales.comparison },
+          { ...activeStores, label: activeStores.context, value: activeStores.comparison },
+        ], 'میانگین‌ها و تأمین‌کنندگان', false)}
+      </> : showFigures([sales, orderVolume, profit, monthlySales])}
       {supervisor ? <details className="admin-reports">
         <summary>گزارش فروش، سفارش‌ها و برترین‌ها</summary>
         {reports}

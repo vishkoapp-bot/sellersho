@@ -1,3 +1,5 @@
+import { useAdminListSearch } from '../admin/useAdminListSearch';
+import { OfficeFacts, OfficeList } from '../admin/OfficeList';
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { apiRequest, isMockMode } from '../../services/apiClient';
@@ -21,6 +23,8 @@ function ApprovedManualTransfers() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const { results, search } = useAdminListSearch(settlements, 'نام گیرنده، بانک، شبا یا شناسه',
+    item => [item.recipientName, item.bankName, item.shaba, item.id].join(' '));
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [trackingRef, setTrackingRef] = useState('');
   const [confirming, setConfirming] = useState(false);
@@ -95,8 +99,18 @@ function ApprovedManualTransfers() {
         </div>
       )}
       {!loading && !loadError && settlements.length === 0 && <p className="rounded-xl bg-white p-3 text-sm text-slate-600">تسویه‌ای در انتظار واریز نیست.</p>}
-      {!loading && !loadError && settlements.map(item => (
-        <article key={item.id} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-sm [overflow-wrap:anywhere]">
+      <OfficeList rows={loading || loadError ? [] : results} pinnedId={expandedId}
+        summary={!loading && !loadError && results.length > 0 && <div className="office-hero">
+          <span>مجموع این فهرست به تومان</span>
+          <strong>{formatPrice(results.reduce((sum, row) => sum + row.amount, 0))}</strong>
+          <small>{results.length.toLocaleString('fa-IR')} تسویهٔ تأییدشده</small>
+        </div>}
+        render={item => <OfficeFacts title={item.recipientName} rows={[
+            ['بانک', item.bankName || '—'], ['شماره شبا', <bdi dir="ltr">{item.shaba}</bdi>], ['مبلغ', formatPrice(item.amount) + ' تومان'],
+        ]} />}>
+      {!loading && !loadError && search && <fieldset disabled={expandedId !== null}>{search}</fieldset>}
+      {!loading && !loadError && results.map(item => (
+        <article key={item.id} data-office-row={item.id} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-sm [overflow-wrap:anywhere]">
           <div>
             <h4 className="font-bold text-slate-900">{item.recipientName}</h4>
             <bdi className="font-mono text-xs text-slate-600" dir="ltr">{item.id}</bdi>
@@ -146,6 +160,7 @@ function ApprovedManualTransfers() {
           )}
         </article>
       ))}
+      </OfficeList>
     </section>
   );
 }

@@ -104,8 +104,9 @@ export function AdminSmsTab() {
       {notice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800 [overflow-wrap:anywhere]">{notice}</p>}
       {actionError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800 [overflow-wrap:anywhere]">{actionError}</p>}
       <SupplierResourceState loading={loading} error={loadError} retry={() => void reload()} />
+      <div className="office-messages">
       {settings && !loading && (
-        <>
+        <div className="office-stack">
           <form onSubmit={save} className={card}>
             <h3 className="text-sm font-extrabold">تنظیمات اتصال IPPanel</h3>
             <fieldset disabled={busy} className="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -142,10 +143,10 @@ export function AdminSmsTab() {
             </div>
             <button type="submit" disabled={busy || !savedEnabled || !recipient.trim()} className={action}>ارسال پیامک آزمایشی</button>
           </form>
-        </>
+        </div>
       )}
       {!loading && (
-        <>
+        <div className="office-stack">
           <section className={card} aria-label="اعتبار حساب پیامک">
             <h3 className="text-sm font-extrabold">اعتبار حساب</h3>
             {credit ? <pre dir="ltr" className="whitespace-pre-wrap text-xs text-slate-700 [overflow-wrap:anywhere]">{JSON.stringify(credit, null, 2)}</pre> : <p className="text-sm text-slate-600">اعتبار در دسترس نیست.</p>}
@@ -155,8 +156,9 @@ export function AdminSmsTab() {
             {logs?.map(log => <div key={log.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2 text-sm"><bdi>{log.mobile}</bdi><span>{log.status}</span><time dateTime={log.createdAt}>{new Date(log.createdAt).toLocaleString('fa-IR')}</time></div>)}
             {!logs?.length && <p className="text-sm text-slate-600">{logs ? 'پیامکی ثبت نشده است.' : 'دریافت سابقهٔ ارسال انجام نشد.'}</p>}
           </section>
-        </>
+        </div>
       )}
+      </div>
     </section>
   );
 }

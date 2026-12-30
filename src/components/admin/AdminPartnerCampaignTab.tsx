@@ -108,7 +108,7 @@ export function AdminPartnerCampaignTab() {
     <div hidden={active!=='timing' && active!=='content'} className="space-y-4">
     {!settings && !error && <div role="status" aria-label="دریافت تنظیمات کمپین" className="h-52 rounded-xl bg-brand-soft motion-safe:animate-pulse" />}
     {settings && <>
-      <div hidden={active!=='timing'} className="space-y-4">
+      <div hidden={active!=='timing'} className="office-campaign space-y-4">
       {editing && <p role="status" className="text-sm text-amber-900">برای تغییر زمان، ابتدا ویرایش «متن و مزایا» را ذخیره یا لغو کنید.</p>}
       <form className="space-y-4 rounded-xl border border-brand-border bg-white p-4 sm:p-6" onSubmit={submit} aria-busy={busy}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border pb-4">

@@ -1,3 +1,4 @@
+import { OfficeFacts, OfficeList } from '../admin/OfficeList';
 import { HelpExplainer } from '../common/HelpExplainer';
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
@@ -117,6 +118,11 @@ export const SupportDisputesTab: React.FC = () => {
         </div>}
       </div>
 
+      <OfficeList rows={loading || loadError ? [] : filteredDisputes}
+        render={item => <OfficeFacts title={item.productTitle || item.orderNumber} rows={[
+          ['سفارش', item.orderNumber], ['فروشگاه', item.storeName], ['تأمین‌کننده', item.supplierName],
+          ['مبلغ ادعا', formatPrice(item.claimAmount) + ' تومان'], ['علت', item.reason],
+        ]} />}>
       {loadError && <div role="alert" className="panel-surface flex flex-wrap items-center justify-between gap-2 p-4">دریافت پرونده‌ها انجام نشد. <button className="min-h-11 rounded-lg border px-3" type="button" onClick={fetchDisputes}>تلاش مجدد</button></div>}
       {loading && <div role="status">در حال دریافت پرونده‌ها…</div>}
       <div className="space-y-3">
@@ -131,7 +137,7 @@ export const SupportDisputesTab: React.FC = () => {
 
             return (
               <div
-                key={d.id}
+                key={d.id} data-office-row={d.id}
                 className="p-3.5 bg-white rounded-2xl border border-slate-200/90 shadow-2xs space-y-2.5 text-xs"
               >
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2">
@@ -235,6 +241,7 @@ export const SupportDisputesTab: React.FC = () => {
         )}
       </div>
 
+      </OfficeList>
       {/* Mock-only accounting preview */}
       {isMockMode() && <div className="bg-white rounded-2xl p-3.5 border border-slate-200/90 shadow-2xs space-y-2">
         <div className="flex items-center gap-1.5 text-slate-800">

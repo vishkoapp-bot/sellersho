@@ -83,19 +83,19 @@ test('mobile admin shortcuts, grouped menu and browser history open the same thr
     assert.ok(await page.$eval('#admin-main', main => main.getBoundingClientRect().width > 850));
   }));
 
-test('super admin uses the storefront palette on mobile, including its menu and notifications', () =>
+test('super admin uses the approved mint palette on mobile, including its menu and notifications', () =>
   visit('/admin?admin=super', 390, async page => {
     await page.waitForSelector('#admin-main');
-    assert.equal(await page.$eval('[data-panel-workspace="admin"]', panel => getComputedStyle(panel).backgroundColor), 'rgb(248, 246, 239)');
-    assert.equal(await page.$eval(menuButton, button => getComputedStyle(button).backgroundColor), 'rgb(237, 242, 233)');
+    assert.equal(await page.$eval('[data-panel-workspace="admin"]', panel => getComputedStyle(panel).backgroundColor), 'rgb(249, 250, 247)');
+    assert.equal(await page.$eval(menuButton, button => getComputedStyle(button).color), 'rgb(0, 96, 73)');
     await page.click(menuButton);
     await page.waitForSelector(menu, { visible: true });
-    assert.equal(await page.$eval(`${menu} [aria-current="page"]`, link => getComputedStyle(link).color), 'rgb(14, 57, 44)');
+    assert.equal(await page.$eval(`${menu} [aria-current="page"]`, link => getComputedStyle(link).color), 'rgb(0, 96, 73)');
     await page.keyboard.press('Escape');
     await page.click('header button[aria-label^="اعلان‌ها"]');
     const currentFilter = 'dialog[open][aria-labelledby="admin-notifications-title"] button[aria-pressed="true"]';
     await page.waitForSelector(currentFilter, { visible: true });
-    assert.equal(await page.$eval(currentFilter, button => getComputedStyle(button).backgroundColor), 'rgb(237, 242, 233)');
+    assert.equal(await page.$eval(currentFilter, button => getComputedStyle(button).backgroundColor), 'rgb(227, 245, 236)');
     assert.equal(await mobileOverflow(page), false);
   }));
 

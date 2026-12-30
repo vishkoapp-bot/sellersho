@@ -6,7 +6,7 @@ import { useToast } from '../../context/ToastContext';
 import { useSellerProfile } from '../../context/SellerProfileContext';
 import { mapBackendProduct, useProducts } from '../../context/ProductContext';
 import { isMockMode } from '../../services/apiClient';
-import { availableFirst, comingSoon, unavailable } from './candidateAvailability';
+import { availableFirst, chosenQuote, comingSoon, unavailable } from './candidateAvailability';
 import { storeApi, type SellerProductCandidate, type SellerVariantEffectiveMargin } from '../../services/storeApi';
 import { fa, faText, inputDecimal, inputDigits, PanelAction, PanelIssue, PanelLoading } from '../common/MerchantUI';
 import { markedUpPrice } from '../../utils/money';
@@ -58,6 +58,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
   const currentList = useRef<HTMLHeadingElement>(null);
   const storeSlug = currentStore?.ownerType === 'dropshipper' ? currentStore.slug : undefined;
   const savedIds = useMemo(() => currentStore?.activeProductIds ?? [], [currentStore?.activeProductIds]);
+  const [variantChoices, setVariantChoices] = useState<Record<string, string[]>>({});
   const [draftIds, setDraftIds] = useState<string[]>(savedIds);
   const [marginDraft, setMarginDraft] = useState<Record<string, number>>({});
   const [editingMargin, setEditingMargin] = useState<string>();
@@ -255,6 +256,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
         return;
       }
       setDraftIds(draftIds.filter(item => item !== id));
+      setVariantChoices(prev => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== id)));
     } else {
       const title = candidates.find(item => item.id === id)?.title;
       if (title) setSelectedTitles(previous => ({ ...previous, [id]: title }));
@@ -320,7 +322,8 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
       }
       if (addedCount > 0 || removedCount > 0) {
         const result = await updateStoreActiveProducts(draftIds, addedCount > 0
-          ? draftIds.filter(id => !savedIds.includes(id)) : undefined);
+          ? draftIds.filter(id => !savedIds.includes(id)) : undefined,
+          Object.keys(variantChoices).length ? variantChoices : undefined);
         if (!result.ok) {
           setMarginDraft({});
           const marginNotice = savedMarginIds.length > 0 ? 'سودها ذخیره شدند، اما ' : '';
@@ -332,6 +335,7 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
           return;
         }
       }
+      setVariantChoices({});
       setRemovedIds(leavingIds);
       setRemovedSnapshot(leavingIds.length > 0 ? snapshot : null);
       setMarginDraft({});
@@ -503,6 +507,16 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
             automatic: variantRows.every(row => row.tier === 'default'),
           }
         : undefined;
+    const quote = chosenQuote(item.pricing, variantChoices[item.id]);
+    const details = {
+      id: item.id, title: item.title, saved: item.saved, unavailable: item.unavailable, base, sale: finalPrice,
+      models: item.pricing?.variantPrices ?? variantRows, chosen: variantChoices[item.id],
+      choose: item.saved || item.unavailable || saving || (!selected && productLimit > 0 && accountProductCount >= productLimit)
+        ? undefined : (ids: string[]) => {
+          if (!selected) toggleDraft(item.id);
+          setVariantChoices(prev => ({ ...prev, [item.id]: ids }));
+        },
+    };
     const status = item.saved
       ? selected ? 'در فروشگاهت می‌ماند' : 'از فروشگاهت حذف می‌شود'
       : selected ? 'انتخاب شده — هنوز ذخیره نشده' : '';
@@ -512,19 +526,21 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
           <FallbackImage srcs={[item.imageUrl]} alt="" className="seller-thumb"
             fallback={<span className="seller-thumb"><Package aria-hidden="true" size={24} /></span>} />
           <div>
-            <h4>{item.missing ? faText(item.title) : preview.link({ id: item.id, title: item.title, saved: item.saved, unavailable: item.unavailable, base, sale: finalPrice, models: variantRows })}</h4>
-            {status && <span className="merchant-meta" role="status">{status}</span>}
+            <h4>{item.missing ? faText(item.title) : preview.link(details)}</h4>
+            {status && <span className="merchant-meta" role="status">{status}{details.chosen && ` · ${fa(details.chosen.length)} تنوع`}</span>}
           </div>
         </div>
         {(base !== undefined || finalPrice !== undefined) &&
           <dl className="seller-quote" aria-label="قیمت‌ها به تومان">
             {base !== undefined && <div><dt>قیمت پایه</dt><dd>{fa(base)} <small>تومان</small></dd></div>}
-            {finalPrice !== undefined && <div><dt>قیمت فروش{isVariable ? ' از' : ''}</dt><dd>{fa(finalPrice)} <small>تومان</small></dd></div>}
+            {finalPrice !== undefined && <div><dt>قیمت فروش{isVariable ? ' از' : ''}</dt><dd>{fa(quote?.suggestedPrice ?? finalPrice)} <small>تومان</small></dd></div>}
           </dl>}
         {item.unavailable ? <p className="merchant-meta">فعلاً قابل افزودن نیست.</p> : item.missing ? <p className="merchant-meta">مشخصات کالا در دسترس نیست. فقط می‌توانی آن را نگه داری یا حذف کنی.</p>
           : isVariable ? (
             <>
-              {variantProfit ? <p className="merchant-meta">
+              {quote ? <p className="merchant-meta">
+                سود تنوع‌های انتخابی {fa(quote.profitMin)}{quote.profitMax !== quote.profitMin && ' تا ' + fa(quote.profitMax)} تومان
+              </p> : variantProfit ? <p className="merchant-meta">
                 سود مدل‌ها{' '}
                 {variantProfit.pctMin === variantProfit.pctMax && variantProfit.profitMin === variantProfit.profitMax
                   ? <>{fa(variantProfit.pctMin)}٪ ({fa(variantProfit.profitMin)} تومان)</>
@@ -588,6 +604,10 @@ export function SellerAddProductFlow({ onExit, onDone, storefrontHref, onDirtyCh
           aria-description={item.unavailable && !selected ? comingSoon : undefined}
           className="seller-toggle" disabled={item.unavailable && !selected}
           onClick={() => {
+            if (!selected && details.choose && (item.pricing?.isVariable || item.pricing?.variantPrices?.length)) {
+              preview.open(details);
+              return;
+            }
             toggleDraft(item.id);
             if (!selected && !item.saved && !isVariable && !pricingUnknown && !(productLimit > 0 && accountProductCount >= productLimit)) {
               setEditingMargin(item.id);

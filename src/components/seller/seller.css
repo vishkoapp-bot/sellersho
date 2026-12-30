@@ -731,6 +731,23 @@ dialog:has(.seller-detail-head) { box-shadow: none; }
   & [role=status] { color: var(--m-muted); }
   @media (width >= 40rem) { grid-template-columns: minmax(0,2fr) minmax(0,3fr); }
 }
+.seller-variant-pick {
+  min-inline-size: 0;
+  margin-block-start: var(--m-xs);
+  & legend { font-weight: 700; }
+  & > div:first-of-type, & label { display: flex; align-items: center; justify-content: space-between; gap: var(--m-xs); min-block-size: var(--m-target); }
+  & div button { color: var(--m-forest); font-weight: 700; min-block-size: var(--m-target); }
+  & .seller-variant-list { overflow: auto; max-block-size: 14rem; border: var(--m-stroke); border-radius: var(--m-control); }
+  & label { padding: var(--m-xs); cursor: pointer; }
+  & label:has(:checked) { background: var(--m-sage); }
+  & label + label { border-block-start: var(--m-stroke); }
+  & label span { flex: 1; }
+  & input { inline-size: 1.2rem; block-size: 1.2rem; accent-color: var(--m-forest); }
+  & small, & p { color: var(--m-muted); font-size: .875rem; }
+  & p { margin-block: var(--m-xs); }
+  & > button, & > button:hover { inline-size: 100%; min-block-size: var(--m-target); background: var(--m-forest); color: white; border-radius: var(--m-control); font-weight: 700; }
+  & > button:disabled { opacity: .55; }
+}
 .seller-detail-media {
   min-inline-size: 0;
   & > :first-child { display: grid; place-items: center; object-fit: contain; inline-size: 100%; block-size: min(30dvh,var(--m-side)); }

@@ -12,6 +12,8 @@ type Detail = ProductDto | Product;
 type Selection = {
   id: string; title: string; saved?: boolean; unavailable?: boolean; base?: number; sale?: number;
   models?: readonly { variantId: string; referenceCost: number; finalPrice: number }[];
+  chosen?: string[];
+  choose?: (ids: string[]) => void;
 };
 
 export function useSellerProductDetails() {
@@ -20,6 +22,7 @@ export function useSellerProductDetails() {
   const store = currentStore?.id;
   useEffect(() => { setPicked(undefined); }, [store]);
   return {
+    open: (item: Selection) => setPicked({ store, item }),
     link: (item: Selection) => (
       <button type="button" className="seller-inspect" aria-haspopup="dialog"
         aria-label={`مشاهدهٔ جزئیات ${item.title}`} onClick={() => setPicked({ store, item })}>
@@ -61,15 +64,17 @@ function ProductDetails({ item, slug, fixture, close }: {
       </header>
     }>
       {failed ? <PanelIssue retry={() => retry(n => n + 1)}>جزئیات این کالا دریافت نشد.</PanelIssue> :
-        detail ? <ProductFacts product={detail} item={item} /> :
+        detail ? <ProductFacts product={detail} item={item} close={close} /> :
           <PanelLoading label="دریافت جزئیات کالا" media rows={3} showLabel />}
     </SupplierDialog>
   );
 }
 
-function ProductFacts({ product: p, item }: { product: Detail; item: Selection }) {
+function ProductFacts({ product: p, item, close }: { product: Detail; item: Selection; close: () => void }) {
   const { categories } = useStore();
   const variants = (p.variants ?? []).filter(v => v.isActive !== false);
+  const [checked, setChecked] = useState(() => variants.filter(v => !item.chosen || item.chosen.includes(v.id)).map(v => v.id));
+  const noAvailableChoice = !!item.models?.length && !item.models.some(v => checked.includes(v.variantId));
   const [model, setModel] = useState('');
   const [photo, setPhoto] = useState('');
   const selected = variants.find(v => v.id === model);
@@ -139,7 +144,7 @@ function ProductFacts({ product: p, item }: { product: Detail; item: Selection }
         {base != null && base > 0 && <p>قیمت پایه <b>{fa(base)} تومان</b></p>}
         {price != null && price > 0 && <p>{item.saved ? 'قیمت فروش' : 'فروش پیشنهادی'} {variants.length && !selected ? 'از ' : ''}<b>{fa(price)} تومان</b></p>}
         {(!price || price <= 0) && (!base || base <= 0) && <p>قیمت در دسترس نیست.</p>}
-        {variants.length > 0 && <label>تنوع کالا
+        {variants.length > 0 && <label>{item.choose ? 'مشاهدهٔ مشخصات هر تنوع' : 'تنوع کالا'}
           <select value={model} onChange={event => { setPhoto(''); setModel(event.target.value); }}>
             <option value="">همهٔ تنوع‌ها ({fa(variants.length)})</option>
             {variants.map(v => <option key={v.id} value={v.id}>
@@ -147,6 +152,38 @@ function ProductFacts({ product: p, item }: { product: Detail; item: Selection }
             </option>)}
           </select>
         </label>}
+        {item.choose && item.models?.length && !variants.length ?
+          <p role="alert">تنوع‌ها در دسترس نیستند. پنجره را ببند و دوباره تلاش کن.</p> : null}
+        {item.choose && variants.length > 0 && <fieldset className="seller-variant-pick">
+          <legend>تنوع‌های ویترین من</legend>
+          <div>
+            <span aria-live="polite">{fa(checked.length)} از {fa(variants.length)} تنوع</span>
+            <button type="button" onClick={() => {
+              setChecked(checked.length === variants.length ? [] : variants.map(v => v.id));
+              setModel('');
+              setPhoto('');
+            }}>
+              {checked.length === variants.length ? 'لغو همه' : 'انتخاب همه'}
+            </button>
+          </div>
+          <div className="seller-variant-list">
+            {variants.map(v => <label key={v.id}>
+              <input type="checkbox" checked={checked.includes(v.id)} onChange={event => {
+                const on = event.currentTarget.checked;
+                setChecked(prev => on ? [...prev, v.id] : prev.filter(id => id !== v.id));
+                setModel(on ? v.id : checked.find(id => id !== v.id) ?? '');
+                setPhoto('');
+              }} />
+              <span>{faText(v.variantName || v.name || v.spnc)}</span>
+              {v.stock != null && <small>{v.stock > 0 ? fa(v.stock) + ' عدد' : unavailableText}</small>}
+            </label>)}
+          </div>
+          <p>{noAvailableChoice ? 'حداقل یک تنوع قابل فروش انتخاب کن.' : checked.length ? 'فقط تنوع‌های تیک‌خورده پس از ذخیره وارد ویترین می‌شوند.' : 'حداقل یک تنوع انتخاب کن.'}</p>
+          <button type="button" disabled={!checked.length || noAvailableChoice} onClick={() => {
+            item.choose?.(checked);
+            close();
+          }}>انتخاب برای ویترین ({fa(checked.length)} تنوع)</button>
+        </fieldset>}
       </div>
       {p.description?.trim() && <section><h4>معرفی کالا</h4><p dir="auto">{faText(p.description.trim())}</p></section>}
       <section>

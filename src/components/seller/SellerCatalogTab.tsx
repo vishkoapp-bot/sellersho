@@ -14,7 +14,7 @@ import { useSellerTopics } from './useSellerTopics';
 export { normalizeSelectedNicheIds } from '../../data/sellerTopics';
 import { automaticSellerMargin, resolvePricing, resolvePlatformPct } from '../../utils/pricingEngine';
 import { chosenProduct, chosenProductHint, forgetProduct } from '../../services/partnerProductChoice';
-import { availableFirst, comingSoon, unavailable } from './candidateAvailability';
+import { availableFirst, chosenQuote, comingSoon, unavailable } from './candidateAvailability';
 import { storeApi, type SellerProductCandidate, type SellerVariantEffectiveMargin } from '../../services/storeApi';
 import { useSellerProfile } from '../../context/SellerProfileContext';
 import { ApiError, isMockMode } from '../../services/apiClient';
@@ -194,7 +194,7 @@ export function buildUndoVariantSnapshot(
   return snapshot;
 }
 
-type ShowcaseDraft = { add: string[]; remove: string[]; requireAvailable?: string[] };
+type ShowcaseDraft = { add: string[]; remove: string[]; requireAvailable?: string[]; variants?: Record<string, string[]> };
 const emptyShowcaseDraft: ShowcaseDraft = { add: [], remove: [] };
 
 function readShowcaseDraft(key?: string): ShowcaseDraft {
@@ -203,11 +203,18 @@ function readShowcaseDraft(key?: string): ShowcaseDraft {
     if (Array.isArray(draft?.add) && Array.isArray(draft?.remove) &&
         [...draft.add, ...draft.remove].every(id => typeof id === 'string')) return {
       add: draft.add, remove: draft.remove,
+      variants: filterChoices(draft.variants, draft.add),
       requireAvailable: Array.isArray(draft.requireAvailable)
         ? draft.requireAvailable.filter((id: unknown) => typeof id === 'string' && draft.add.includes(id)) : [],
     };
   } catch { /* unavailable or invalid local draft */ }
   return emptyShowcaseDraft;
+}
+
+function filterChoices(variants: ShowcaseDraft['variants'], ids: string[]) {
+  const entries = Object.entries(variants ?? {}).filter(([id, chosen]) =>
+    ids.includes(id) && Array.isArray(chosen) && chosen.length && chosen.every(v => typeof v === 'string'));
+  return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
 function applyShowcaseDraft(saved: string[], draft: ShowcaseDraft): string[] {
@@ -483,14 +490,16 @@ export const SellerCatalogTab: React.FC<{
   const usedProducts = profile ? Math.max(0, profile.productCount - savedProductIds.length) + pendingProductIds.length : 0;
   const productsAtLimit = !!profile?.productLimit && usedProducts >= profile.productLimit;
   const nichesAtLimit = !!profile?.nicheLimit && pendingNicheIds.length >= profile.nicheLimit;
-  const editProducts = (update: (ids: string[]) => string[], requireAvailableId?: string) => setShowcaseDraft(previous => {
+  const editProducts = (update: (ids: string[]) => string[], requireAvailableId?: string, chosen?: string[]) => setShowcaseDraft(previous => {
     const next = update(applyShowcaseDraft(savedProductIds, previous));
     const add = addedProductIds(next, savedProductIds);
     const requireAvailable = [...(previous.requireAvailable ?? [])].filter(id => add.includes(id));
     if (requireAvailableId && add.includes(requireAvailableId) && !requireAvailable.includes(requireAvailableId)) {
       requireAvailable.push(requireAvailableId);
     }
-    return { add, remove: removedProductIds(savedProductIds, next), requireAvailable };
+    const variants = filterChoices(previous.variants, add);
+    return { add, remove: removedProductIds(savedProductIds, next), requireAvailable,
+      variants: requireAvailableId && chosen ? { ...variants, [requireAvailableId]: chosen } : variants };
   });
   const savedNichesKey = JSON.stringify([currentStore.id, savedNicheIds]);
   useEffect(() => {
@@ -557,13 +566,13 @@ export const SellerCatalogTab: React.FC<{
     }
   };
 
-  const toggleProductSelect = (id: string, selected = !pendingProductIds.includes(id), requireAvailableId?: string) => {
+  const toggleProductSelect = (id: string, selected = !pendingProductIds.includes(id), requireAvailableId?: string, chosen?: string[]) => {
     if (productsBusy || savingRef.current) return;
     if (!pendingProductIds.includes(id) && !savedProductIds.includes(id)) {
       if (profile?.expired) return error(showPaidSellerPlans ? 'برای افزودن کالا، اشتراک را تمدید کن.' : 'اعتبار دسترسی حساب تمام شده است. وضعیت را در بخش ظرفیت حساب ببین.');
       if (productsAtLimit) return error(showPaidSellerPlans ? 'ظرفیت کالاهای حسابت تکمیل شده. یک کالا را بردار یا اشتراک را ارتقا بده.' : 'ظرفیت کالاهای حسابت تکمیل شده. برای افزودن کالای جدید، یکی از کالاهای ویترین را بردار.');
     }
-    editProducts(prev => selected ? [...new Set([...prev, id])] : prev.filter(x => x !== id), requireAvailableId);
+    editProducts(prev => selected ? [...new Set([...prev, id])] : prev.filter(x => x !== id), requireAvailableId, chosen);
   };
 
   // The public catalogue never authorises a store change. Recheck this one
@@ -594,10 +603,10 @@ export const SellerCatalogTab: React.FC<{
   const highlighted = checkedChoice?.product;
   const unlisted = pickerResults.filter(product => !savedProductIds.includes(product.id));
   const pickerRows = (highlighted ? [highlighted, ...unlisted.filter(p => p.id !== highlighted.id)] : unlisted).sort(availableFirst);
-  const togglePickerProduct = (product: SellerProductCandidate, picked: boolean) => {
+  const togglePickerProduct = (product: SellerProductCandidate, picked: boolean, chosen?: string[]) => {
     if (productsBusy || (!picked && unavailable(product))) return;
     const { id, title, inStock } = product;
-    toggleProductSelect(id, !picked, inStock === true ? id : undefined);
+    toggleProductSelect(id, !picked, inStock === true || chosen ? id : undefined, chosen);
     setPickerTitleById((previous) => ({ ...previous, [id]: title }));
   };
 
@@ -640,6 +649,7 @@ export const SellerCatalogTab: React.FC<{
     if (!stale.length) return;
     const staleIds = new Set(stale);
     setShowcaseDraft(draft => ({ ...draft, add: draft.add.filter(id => !staleIds.has(id)),
+      variants: filterChoices(draft.variants, draft.add.filter(id => !staleIds.has(id))),
       requireAvailable: draft.requireAvailable?.filter(id => !staleIds.has(id)) }));
     for (const id of staleIds) {
       const title = pickerTitleById[id] ?? displayProducts.find((product) => product.id === id)?.title ?? id;
@@ -685,7 +695,8 @@ export const SellerCatalogTab: React.FC<{
         setWalkRetry(value => value + 1);
         if (additionCount > 0 && !firstSelection) success('کالاها در فهرست فروشگاه ذخیره شدند.');
       };
-      const result = await updateStoreActiveProducts(remaining, stocked.length ? stocked : undefined);
+      const variants = filterChoices(showcaseDraft.variants, added.filter(id => remaining.includes(id)));
+      const result = await updateStoreActiveProducts(remaining, stocked.length ? stocked : undefined, variants);
       if (!result.ok && result.status === 409) {
         account.refresh();
         error('ظرفیت کالا یا اعتبار اشتراک تغییر کرده. اشتراک حساب را بررسی کن.');
@@ -694,6 +705,10 @@ export const SellerCatalogTab: React.FC<{
       if (shouldRefetchCatalogAfterConfirm(remainingDiff, result)) {
         finish();
       } else {
+        if (variants && result.status === 400) {
+          error('تنوع‌های انتخابی را دوباره بررسی کن. حداقل یک تنوع باید قابل فروش باشد.');
+          return;
+        }
         const stored = await restoreProducts();
         if (stored && stored.length === remaining.length && remaining.every(id => stored.includes(id))) {
           finish();
@@ -1092,6 +1107,14 @@ export const SellerCatalogTab: React.FC<{
               <div className="seller-results">
               {pickerRows.map(product => {
                 const picked = pendingProductIds.includes(product.id);
+                const chosen = showcaseDraft.variants?.[product.id];
+                const quote = chosenQuote(product.pricing, chosen) ?? product.pricing;
+                const details = {
+                  id: product.id, title: product.title, unavailable: unavailable(product),
+                  models: product.pricing?.variantPrices, base: product.pricing?.referenceCost, sale: product.pricing?.suggestedPrice,
+                  chosen, choose: productsBusy || unavailable(product) || (!picked && productsAtLimit) ? undefined
+                    : (ids: string[]) => togglePickerProduct(product, false, ids),
+                };
                 return (
                   <div key={product.id} data-unavailable={unavailable(product) || undefined} data-campaign-choice={highlighted?.id === product.id ? product.id : undefined} className="seller-inspect-row flex items-center justify-between gap-2 border-b border-[var(--ui-line)] py-3 text-sm">
                     <span className="relative grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-50 text-slate-400">
@@ -1101,7 +1124,7 @@ export const SellerCatalogTab: React.FC<{
                         className="product-media-surface absolute inset-0 size-full object-contain"/>}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="break-words font-bold text-slate-800">{preview.link({ id: product.id, title: product.title, unavailable: unavailable(product), models: product.pricing?.variantPrices, base: product.pricing?.referenceCost, sale: product.pricing?.suggestedPrice })}</p>
+                      <p className="break-words font-bold text-slate-800">{preview.link(details)}</p>
                       {highlighted?.id === product.id && <div className="mt-1 text-xs leading-5 text-brand-deep">
                         <p>انتخابت در صفحهٔ همکاری</p>
                         {campaignHint?.samplePercent !== undefined && (
@@ -1112,12 +1135,12 @@ export const SellerCatalogTab: React.FC<{
                         <p className="mt-1 text-xs leading-5 text-amber-800">{product.isActive ? 'فعلاً قابل خرید نیست' : inactiveBadge}</p>
                       )}
                       {product.isActive && product.inStock === true && <p className="mt-1 text-xs font-bold text-brand-deep">موجود</p>}
-                        {product.pricing && <dl className="mt-1 flex flex-wrap gap-x-3 text-xs leading-6 text-slate-600">
-                          <div><dt className="inline">قیمت پایه </dt><dd className="inline font-bold">{formatPrice(product.pricing.referenceCost)} تومان</dd></div>
-                          <div><dt className="inline">فروش پیشنهادی </dt><dd className="inline font-bold">{formatPrice(product.pricing.suggestedPrice)} تومان</dd></div>
-                          <div><dt className="inline">سود پیشنهادی </dt><dd className="inline font-bold">{formatPrice(product.pricing.estimatedMargin)} تومان</dd></div>
+                        {quote && <dl className="mt-1 flex flex-wrap gap-x-3 text-xs leading-6 text-slate-600">
+                          <div><dt className="inline">قیمت پایه </dt><dd className="inline font-bold">{formatPrice(quote.referenceCost)} تومان</dd></div>
+                          <div><dt className="inline">فروش پیشنهادی </dt><dd className="inline font-bold">{formatPrice(quote.suggestedPrice)} تومان</dd></div>
+                          <div><dt className="inline">سود پیشنهادی </dt><dd className="inline font-bold">{formatPrice(quote.estimatedMargin)} تومان</dd></div>
                         </dl>}
-                        {picked && <p className="mt-1 text-xs font-bold text-amber-800">انتخاب شد · منتظر ذخیره</p>}
+                        {picked && <p className="mt-1 text-xs font-bold text-amber-800">انتخاب شد{chosen && ` · ${toPersianDigits(chosen.length)} تنوع`} · منتظر ذخیره</p>}
                     </div>
                     <button
                       type="button"
@@ -1125,13 +1148,14 @@ export const SellerCatalogTab: React.FC<{
                       aria-label={picked ? `لغو انتخاب ${product.title}` : `افزودن به ویترین، ${product.title}`}
                       onClick={event => {
                         lastPickerButton.current = event.currentTarget;
-                        togglePickerProduct(product, picked);
+                        if (!picked && details.choose && (product.pricing?.isVariable || details.models?.length)) preview.open(details);
+                        else togglePickerProduct(product, picked);
                       }}
                       aria-describedby={productsAtLimit && !picked ? 'seller-product-limit' : undefined}
                       disabled={productsBusy || (!picked && (productsAtLimit || unavailable(product)))}
                       className={secondaryAction + (picked ? ' text-amber-900' : ' text-brand-deep')}
                     >
-                      {picked ? 'لغو انتخاب' : unavailable(product) ? comingSoon : 'افزودن به ویترین'}
+                      {picked ? 'لغو انتخاب' : unavailable(product) ? comingSoon : product.pricing?.isVariable ? 'انتخاب تنوع‌ها' : 'افزودن به ویترین'}
                     </button>
                   </div>
                 );

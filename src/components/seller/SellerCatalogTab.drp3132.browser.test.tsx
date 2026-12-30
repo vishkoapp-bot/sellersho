@@ -839,6 +839,26 @@ test('the catalog offers one guided add button and the flow does not offer inact
     assert.ok(candidateCalls.length > 0 && candidateCalls.every(call => !call.inStockOnly && call.availableFirst));
   }));
 
+test('guided product flow saves only the checked variants and clears them on cancellation', () =>
+  visit('/?panel=seller&tab=catalog&seller&drp3132=picker&inspect-product&choose-models', 390, async page => {
+    await waitForCatalog(page);
+    await openAddFlow(page);
+    await searchFlow(page, speaker);
+    const picker = 'dialog[open] .seller-variant-pick';
+    await page.locator(flowSwitch(speaker)).click();
+    await page.locator(picker + ' label:last-child input').click();
+    await page.locator(picker + ' > button').click();
+    await toggleFlowProduct(page, speaker, false);
+    await page.locator(flowSwitch(speaker)).click();
+    await page.waitForSelector(picker);
+    assert.equal(await page.$$eval(picker + ' input:checked', inputs => inputs.length), 2);
+    await page.locator(picker + ' label:last-child input').click();
+    await page.locator(picker + ' > button').click();
+    await saveFlow(page);
+    await waitFlowDone(page);
+    assert.deepEqual(await page.evaluate(() => (window as any).batch8Fixture.selectedVariantIds), { 'drp32-speaker': ['m0'] });
+  }));
+
 test('picking a sole flow result keeps it identifiable and lets the seller remove it from the draft', () =>
   withCatalog('picker', async page => {
     await openAddFlow(page);

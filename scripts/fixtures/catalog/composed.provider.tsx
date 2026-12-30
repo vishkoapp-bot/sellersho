@@ -313,6 +313,12 @@ if (drp3132 !== null) {
     { id: 'drp32-speaker', title: 'اسپیکر بلوتوثی تست', imageUrl: fixtureImages[0], isActive: true },
     { id: 'drp32-watch', title: 'ساعت مچی تست', imageUrl: fixtureImages[0], isActive: true },
   ];
+  if (routeParams.has('choose-models')) {
+    candidates[1].pricing = {
+      referenceCost: 50000, suggestedPrice: 52500, estimatedMargin: 2500, isVariable: true,
+      variantPrices: [{ variantId: 'm0', referenceCost: 50000, finalPrice: 52500 }],
+    };
+  }
   if (drp3132 === 'bulk') {
     for (let index = 1; index <= 101; index += 1) {
       const suffix = String(index).padStart(3, '0');
@@ -363,7 +369,8 @@ if (drp3132 !== null) {
       drpFixture.settingsInFlight -= 1;
     }
   };
-  storeApi.saveStoreProducts = async (slug, productIds) => {
+  storeApi.saveStoreProducts = async (slug, productIds, _required, selectedVariantIds) => {
+    Object.assign(fixture, { selectedVariantIds });
     drpFixture.productsPuts.push({ slug, productIds: [...productIds] });
     if (drpFixture.failNextProductsPut) {
       drpFixture.failNextProductsPut = false;

@@ -142,6 +142,12 @@ func (r *StoreRepository) loadPanelConfig(ctx context.Context, store *domain.Sto
 }
 
 func (r *StoreRepository) SaveStoreProducts(ctx context.Context, ownerID, slug string, ids []string, requireAvailable ...string) error {
+	return r.SaveStoreProductsWithVariants(ctx, ownerID, slug, ids, nil, requireAvailable...)
+}
+
+// SaveStoreProductsWithVariants restricts new listings in the same transaction
+// as the assortment. Omitted products keep the usual all-variants behavior.
+func (r *StoreRepository) SaveStoreProductsWithVariants(ctx context.Context, ownerID, slug string, ids []string, selections map[string][]string, requireAvailable ...string) error {
 	if ids == nil {
 		ids = []string{}
 	}
@@ -163,6 +169,32 @@ func (r *StoreRepository) SaveStoreProducts(ctx context.Context, ownerID, slug s
 	defer tx.Rollback()
 	if err := checkProductSlots(ctx, tx, ownerID, store.ID, ids); err != nil {
 		return err
+	}
+	// checkProductSlots locks the store. Never overwrite visibility on a
+	// listing another tab has already saved. Check stock AFTER exclusions.
+	for productID, chosen := range selections {
+		if !seen[productID] || len(chosen) == 0 {
+			return ErrStoreInput
+		}
+		var matched int
+		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM product_variants v
+			WHERE v.product_id=$1 AND v.is_active AND v.id::text=ANY($2::text[])
+			AND NOT EXISTS (SELECT 1 FROM store_products WHERE store_id=$3 AND product_id=$1)`,
+			productID, pq.Array(chosen), store.ID).Scan(&matched)
+		if err != nil {
+			return err
+		}
+		if matched != len(chosen) {
+			return ErrStoreInput
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO store_variant_visibility (store_id,product_id,variant_id,is_visible)
+			SELECT $1,v.product_id,v.id,FALSE FROM product_variants v
+			WHERE v.product_id=$2 AND v.id::text<>ALL($3::text[])
+			ON CONFLICT (store_id,product_id,variant_id) DO UPDATE SET is_visible=FALSE,updated_at=NOW()`,
+			store.ID, productID, pq.Array(chosen)); err != nil {
+			return err
+		}
+		requireAvailable = append(requireAvailable, productID)
 	}
 	for _, id := range requireAvailable {
 		if !seen[id] {

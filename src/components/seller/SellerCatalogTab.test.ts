@@ -1,5 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { chosenQuote } from './candidateAvailability';
+
+test('draft quote excludes unchecked models and uses one real price pair', () => {
+  const pricing = {
+    referenceCost: 100, suggestedPrice: 105, estimatedMargin: 5,
+    variantPrices: [
+      { variantId: 'v1', referenceCost: 100, finalPrice: 105 },
+      { variantId: 'v2', referenceCost: 200, finalPrice: 220 },
+      { variantId: 'v3', referenceCost: 190, finalPrice: 230 },
+    ],
+  };
+  assert.deepEqual(chosenQuote(pricing, ['v2', 'v3']), {
+    referenceCost: 200, suggestedPrice: 220, estimatedMargin: 20, profitMin: 20, profitMax: 40,
+  });
+  assert.equal(chosenQuote(pricing), undefined);
+});
 import {
   addedProductIds,
   buildCatalogCostPresence,

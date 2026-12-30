@@ -106,7 +106,7 @@ export interface StoreState {
   addStore: (store: Store) => void;
   storeStatuses: { [storeId: string]: 'active' | 'suspended' };
   toggleStoreStatus: (storeId: string) => 'active' | 'suspended';
-  updateStoreActiveProducts: (productIds: string[], requireAvailableIds?: string[]) => Promise<{ ok: boolean; status?: number }>;
+  updateStoreActiveProducts: (productIds: string[], requireAvailableIds?: string[], selectedVariantIds?: Record<string, string[]>) => Promise<{ ok: boolean; status?: number }>;
   toggleCategoryActiveProducts: (categorySlug: string, enable: boolean) => void;
   updateStoreProductPriceOverride: (productId: string, profitD: number) => void;
   updateStoreProductPriceOverrideWithMode: (productId: string, profitD: number | null) => Promise<{ ok: boolean; status?: number }>;
@@ -827,7 +827,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     setStores(previous => previous.map(apply));
   };
 
-  const updateStoreActiveProducts = (productIds: string[], requireAvailableIds?: string[]): Promise<{ ok: boolean; status?: number }> => {
+  const updateStoreActiveProducts = (productIds: string[], requireAvailableIds?: string[], selectedVariantIds?: Record<string, string[]>): Promise<{ ok: boolean; status?: number }> => {
     if (!currentStore) return Promise.resolve({ ok: false });
     const { id, slug } = currentStore;
     const apply = (saved: Store) => {
@@ -840,7 +840,7 @@ const [staticPageKey, setStaticPageKey] = useState<StaticPageKey>(initialRouteSt
     if (isMockMode()) return Promise.resolve(apply({ ...currentStore, activeProductIds: productIds }));
     if (!slug) return Promise.resolve({ ok: false });
 
-    return storeApi.saveStoreProducts(slug, productIds, requireAvailableIds)
+    return storeApi.saveStoreProducts(slug, productIds, requireAvailableIds, selectedVariantIds)
       .then(apply)
       .catch((err) => {
         console.warn('Failed to persist active products:', err);

@@ -434,7 +434,7 @@ export const storeApi = {
   },
 
   saveStoreSettings: async (slug: string, config: Record<string, unknown>): Promise<Store> => apiRequest<Store>(`/stores/${encodeURIComponent(slug)}/settings`, { method: 'PUT', auth: true, body: JSON.stringify(config) }),
-  saveStoreProducts: async (slug: string, productIds: string[], requireAvailableIds?: string[]): Promise<Store> => apiRequest<Store>(`/stores/${encodeURIComponent(slug)}/products`, { method: 'PUT', auth: true, body: JSON.stringify({ productIds, requireAvailableIds }) }),
+  saveStoreProducts: async (slug: string, productIds: string[], requireAvailableIds?: string[], selectedVariantIds?: Record<string, string[]>): Promise<Store> => apiRequest<Store>(`/stores/${encodeURIComponent(slug)}/products`, { method: 'PUT', auth: true, body: JSON.stringify({ productIds, requireAvailableIds, selectedVariantIds }) }),
   getSellerProductCandidates: async (params: SellerProductCandidatesParams): Promise<SellerProductCandidatesResponse> =>
     apiRequest<SellerProductCandidatesResponse>(`/seller/product-candidates?${buildProductCandidatesQuery(params)}`, { method: 'GET', auth: true }),
   purchaseService: (slug: string, service: string, storeId: string, quote?: import('./sellerMembership').PlanQuote) => financeOperation<SellerServicePurchaseResponse>(

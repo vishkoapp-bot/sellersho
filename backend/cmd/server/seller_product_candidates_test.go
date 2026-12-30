@@ -367,4 +367,31 @@ func TestSellerProductReAddResetsVariantPreferences(t *testing.T) {
 		store.ID, product, storeDefault).Scan(&override); err != nil || override != 15 {
 		t.Fatalf("variant override after re-add = %v, want 15: %v", override, err)
 	}
+
+	save(retained)
+	exec(`UPDATE product_variants SET stock=8,inventory_mode='tracked',variant_name='Blue' WHERE id=$1`, storeDefault)
+	selectModels := func(ids ...string) error {
+		return repo.SaveStoreProductsWithVariants(ctx, owner, store.Slug, []string{retained, product},
+			map[string][]string{product: ids})
+	}
+	for _, ids := range [][]string{nil, {retainedDefault}, {storeDefault, storeDefault}, {productDefault}} {
+		if err := selectModels(ids...); err != repository.ErrStoreInput {
+			t.Fatalf("expected invalid variant selection, got %v", err)
+		}
+		assertPreferences(product, "", productDefault, storeDefault)
+	}
+	if err := selectModels(storeDefault); err != nil {
+		t.Fatal(err)
+	}
+	assertPreferences(product, "", storeDefault)
+	assertPreferences(retained, retainedDefault, retainedDefault)
+	if err := selectModels(productDefault, storeDefault); err != repository.ErrStoreInput {
+		t.Fatalf("must not overwrite existing listing: %v", err)
+	}
+	save(retained)
+	exec(`UPDATE product_variants SET variant_name='Red',stock=4 WHERE id=$1`, productDefault)
+	if err := selectModels(productDefault, storeDefault); err != nil {
+		t.Fatal(err)
+	}
+	assertPreferences(product, "", productDefault, storeDefault)
 }
